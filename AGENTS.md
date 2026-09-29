@@ -28,13 +28,20 @@ dk dropped §13's 200-line production budget on 2026-09-29; the session review b
 - One bead at a time: claim, finish, `make check`, commit, close. Then the next.
 - Stay inside the bead. Anything else you notice becomes a one-line bead, not a detour.
 - Keep commits small enough to read in one sitting. Split any change over about 150 lines.
-- Ask dk before adding a dependency, tool, directory or new kind of file.
+- Ask dk before adding a dependency, a tool or a new part (see Parts).
 - If the work stops fitting in dk's head, stop and simplify before going on.
 - End each piece of work with a short report: what changed, what is green, what is next.
 
 ## End every session with a review
 
-No session ends without it. Read the whole repo, not just today's diff, and delete:
+No session ends without it. Architecture first, because that is where the first attempt got fat:
+
+- Does every file belong to a listed part? Delete it, or bring it to dk.
+- Does each part still earn its place against the North Star?
+- Could two parts be one?
+- Can the whole architecture still be explained in a few sentences? If not, stop and simplify.
+
+Then read the whole repo, not just today's diff, and delete:
 
 - noise: dead code, unused parameters, stale comments and docs;
 - overwrought tests: tests of tests, of Kong or the standard library, duplicates;
@@ -56,12 +63,30 @@ make check-local  # the same without network; done in a QA sandbox
 
 `make test` includes the budget and case tests. Lint findings stay at zero.
 
-## Layout
+## Parts
 
-- `cmd/sdlc/`, `internal/sdlc/`: the controller. `internal/sdlc/budget_test.go` enforces the rule and fact budgets (§13).
-- `harness/`: the evaluation harness.
-- `cases/`: the routing specification. See `cases/README.md`.
-- Controller evidence lives in `.git/sdlc/`, never in the working tree.
+This is the whole system. A part is anything with its own name: a package, command, evidence file, config field, directory or concept. A new part needs dk's approval before it is built.
+
+The controller (§1–§13):
+
+- `cmd/sdlc/`: the CLI, exactly `observe`, `next`, `check` (§9).
+- `internal/sdlc/`: the snapshot, the rule table and `Route` (§6–§7), and the evidence store. `budget_test.go` enforces the rule and fact budgets (§13).
+- `.git/sdlc/`: `config.json` (check command, base tree; dk writes it until the harness does) and append-only evidence (§5). Never in the working tree.
+- `cases/`: the routing specification (§8). See `cases/README.md`.
+- Stop hook: blocks stopping until `ready_for_evaluation` (§16). Not built yet.
+
+The harness (§14–§17):
+
+- `harness/`: builds tasks, runs arms, scores. Not built yet.
+
+Support:
+
+- `Makefile`, `.github/`: the gate, locally and in CI.
+- `.golangci.yml`, `.golangci-rules/`, `tools.go`: the fleet lint pack.
+- `.sandbox/`: the fleet go-sandbox layout.
+- `.beads/`: tasks.
+- `cc`: starts Claude Code with the clean `~/.claude-sdloop` config.
+- `AGENTS.md`, `CLAUDE.md`, `README.md`, `assignment.md`: the guide, its pointer, the entry note and the spec.
 
 ## Conventions
 
