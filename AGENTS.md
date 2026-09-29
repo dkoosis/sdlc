@@ -12,6 +12,8 @@ The spec is `assignment.md`. It is frozen; only dk edits it. Go, Kong and the st
 
 > The experiment is allowed to be too simple. It is not allowed to become complicated without evidence. (§20)
 
+dk dropped §13's 200-line production budget on 2026-09-29; the session review below replaces it. The rule and fact budgets still stand.
+
 ## How to code
 
 - Write the least code that makes the current bead's acceptance true. Nothing for later.
@@ -30,6 +32,17 @@ The spec is `assignment.md`. It is frozen; only dk edits it. Go, Kong and the st
 - If the work stops fitting in dk's head, stop and simplify before going on.
 - End each piece of work with a short report: what changed, what is green, what is next.
 
+## End every session with a review
+
+No session ends without it. Read the whole repo, not just today's diff, and delete:
+
+- noise: dead code, unused parameters, stale comments and docs;
+- overwrought tests: tests of tests, of Kong or the standard library, duplicates;
+- overengineering: abstraction, options or generality no current case needs;
+- side shows: anything not moving the controller or the harness toward the North Star.
+
+Commit the cuts under their own bead, and report what went.
+
 ## Tasks
 
 Tasks live in beads: `bd ready` finds work, `bd prime` prints the command reference. No TODO lists or markdown plans. dk's open decisions are beads labeled `needs-dk`.
@@ -45,8 +58,8 @@ make check-local  # the same without network; done in a QA sandbox
 
 ## Layout
 
-- `cmd/sdlc/`, `internal/sdlc/`: the controller. Production code (controller + Stop hook) stays within 200 lines; `internal/sdlc/budget_test.go` enforces it.
-- `harness/`: the evaluation harness, outside the budget.
+- `cmd/sdlc/`, `internal/sdlc/`: the controller. `internal/sdlc/budget_test.go` enforces the rule and fact budgets (§13).
+- `harness/`: the evaluation harness.
 - `cases/`: the routing specification. See `cases/README.md`.
 - Controller evidence lives in `.git/sdlc/`, never in the working tree.
 
