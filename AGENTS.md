@@ -1,5 +1,13 @@
 # sdloop
 
+## North Star
+
+We are building an SDLC that steers each step of the work toward "done", so our agents deliver better software for the same effort. We start small and grow it only as fast as we can keep it understood and under control, measuring as we go so each addition earns its place.
+
+This is a second attempt; the first grew into chaos. Staying small and understood is the method, not a phase.
+
+## Spec
+
 The spec is `assignment.md`. It is frozen; only dk edits it. Go, Kong and the standard library.
 
 > The experiment is allowed to be too simple. It is not allowed to become complicated without evidence. (§20)
