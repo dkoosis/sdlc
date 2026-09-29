@@ -42,14 +42,14 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 	if !found {
 		return write(out, "no epic in progress or ready\nnext: open an epic and start it with bd update <epic> --status in_progress\n")
 	}
-	if !cli.Banner && !cli.Hook {
-		return write(out, text(v))
-	}
 	root, err := command(ctx, "git", "rev-parse", "--show-toplevel")
 	if err != nil {
 		return err
 	}
 	star := northStar(cli.Vault, root)
+	if !cli.Banner && !cli.Hook {
+		return write(out, text(v, star))
+	}
 	if !cli.Banner {
 		return writeHook(ctx, out, v, star)
 	}
@@ -70,7 +70,7 @@ func writeHook(ctx context.Context, out io.Writer, v view, star string) error {
 	}
 	h.SystemMessage = "\n" + banner(v, star, bannerStyle(), termWidth(ctx))
 	h.Specific.Event = "SessionStart"
-	h.Specific.Context = text(v)
+	h.Specific.Context = text(v, star)
 	b, err := json.Marshal(h)
 	if err != nil {
 		return fmt.Errorf("hook json: %w", err)
@@ -122,9 +122,10 @@ func gather(ctx context.Context) (view, bool, error) {
 	return v, true, nil
 }
 
-// text is the plain report for the agent.
-func text(v view) string {
+// text is the plain report for the agent, led by the goal it serves.
+func text(v view, star string) string {
 	var b strings.Builder
+	fmt.Fprintf(&b, "north star: %s\n", star)
 	fmt.Fprintf(&b, "epic %s: %s\nstage: %s\nbeads: %d of %d closed\n", v.Epic.ID, v.Epic.Title, v.A.Stage, v.Closed, v.Total)
 	for _, q := range v.A.Open {
 		fmt.Fprintf(&b, "open: %s: %s (needs dk)\n", q.ID, q.Title)
