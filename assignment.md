@@ -66,7 +66,7 @@ The `sdlc` repo's control model (`plugins/sdlc/control-model.yaml`), its exempla
 ## Settled
 
 - **Stage moves** follow rule 2: the agent moves an epic when the facts support it and records why; dk is asked where a move commits something hard to undo.
-- **Where state lives:** on the epic bead. The stage is a `stage:<name>` label; moves and handoffs are comments; open questions are child beads labeled `needs-dk`.
+- **Where state lives:** on the epic bead. The stage is set with `bd set-state <epic> stage=<name> --reason "…"`, which records each move as an event, and read with `bd state <epic> stage`; handoffs are comments; open questions are child beads labeled `needs-dk`.
 - **The view:** a banner at session start, after `/clear` and on demand, in the house palette. The stage strip uses `◼` for done (sage) and current (gold, name in bold), and `◻` for not started.
 - **First epic:** the banner tells the truth about one epic, used on sdloop itself.
 

@@ -12,7 +12,7 @@ We are building an SDLC that steers each step of the work toward "done", so our 
 ## Parts
 
 - `cmd/sdlc/`: the engine. Its commands arrive with the first epic.
-- Epic state lives in beads: the stage is a `stage:<name>` label on the epic, stage moves and handoffs are comments on it, and open questions are child beads labeled `needs-dk`.
+- Epic state lives in beads: the stage is set with `bd set-state <epic> stage=<name> --reason "…"` (which records the move) and read with `bd state <epic> stage`, handoffs are comments on the epic, and open questions are child beads labeled `needs-dk`.
 
 Everything else is support: the gate (`Makefile`, CI), the fleet lint pack, `.sandbox/`, `.beads/`, and `cc`, which starts Claude Code with the clean `~/.claude-sdloop` config.
 
