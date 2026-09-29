@@ -13,6 +13,9 @@ bin/
 .sandbox/setup-report.json
 .sandbox/baseline.txt
 
+# snipe index
+.snipe/
+
 # fo sidecar state
 .fo/
 
