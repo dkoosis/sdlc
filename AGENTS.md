@@ -2,6 +2,26 @@
 
 The spec is `assignment.md`. It is frozen; only dk edits it. Go, Kong and the standard library.
 
+> The experiment is allowed to be too simple. It is not allowed to become complicated without evidence. (§20)
+
+## How to code
+
+- Write the least code that makes the current bead's acceptance true. Nothing for later.
+- Plain functions and structs. No interfaces, generics, goroutines, options or config until a real case demands one.
+- One way to do each thing. Before adding code, find what already does it; extend or delete it rather than adding a second.
+- A file reads top to bottom. Names say what things are. Comments say why, and cite the assignment section a rule comes from.
+- Tests check behavior the spec cares about. No tests of tests, of Kong, or of the standard library.
+- Delete freely: dead code, unused parameters, anything speculative.
+
+## How to stay focused
+
+- One bead at a time: claim, finish, `make check`, commit, close. Then the next.
+- Stay inside the bead. Anything else you notice becomes a one-line bead, not a detour.
+- Keep commits small enough to read in one sitting. Split any change over about 150 lines.
+- Ask dk before adding a dependency, tool, directory or new kind of file.
+- If the work stops fitting in dk's head, stop and simplify before going on.
+- End each piece of work with a short report: what changed, what is green, what is next.
+
 ## Build and test
 
 ```bash
