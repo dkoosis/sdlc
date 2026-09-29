@@ -17,4 +17,4 @@ Start sessions with `./cc` (clean `~/.claude-sdloop` config). In a session start
 
 Everything else is support: the gate (`Makefile`, CI, the lint rules), `.sandbox/` (makes the repo self-sufficient in a QA sandbox), `.beads/`, and `cc`.
 
-`make check` runs vet, lint, test and build; `make check-local` is the same without the network.
+`make check` runs vet, lint, test and build, with no network.

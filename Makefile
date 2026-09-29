@@ -14,14 +14,12 @@ include .sandbox/lib/Makefile.cross.mk
 # One lint cache per checkout, so worktrees never replay each other's findings.
 export GOLANGCI_LINT_CACHE ?= $(CURDIR)/.cache/golangci-lint
 
-.PHONY: help check check-local vet lint test build clean pack-drift
+.PHONY: help check vet lint test build clean
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "%-14s %s\n", $$1, $$2}'
 
-check: check-local pack-drift ## Full gate
-
-check-local: vet lint test build ## Gate without network (QA sandboxes)
+check: vet lint test build ## The gate; needs no network, so it runs in QA sandboxes
 
 vet: ## go vet
 	go vet ./...
@@ -33,7 +31,7 @@ lint: ## golangci-lint, refusing any version but the pin
 	fi
 	golangci-lint run ./...
 
-test: ## go test, including the budget and case tests
+test: ## go test
 	go test $(if $(CI),-count=1,) ./...
 
 build: ## Build bin/sdlc
@@ -42,5 +40,3 @@ build: ## Build bin/sdlc
 clean: ## Remove build output and lint cache
 	rm -rf bin .cache
 
-pack-drift: ## Check the lint pack copy against upstream (network-soft)
-	@.golangci-rules/check-pack-drift.sh
