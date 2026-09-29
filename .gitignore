@@ -1,3 +1,25 @@
+# Build output (the prebuilt sandbox tools are tracked on purpose)
+bin/
+!.sandbox/bin/
+*.test
+*.out
+.DS_Store
+
+# Repo-local golangci-lint cache (Makefile GOLANGCI_LINT_CACHE)
+.cache/
+
+# Sandbox caches and ephemeral reports
+.sandbox/cache/
+.sandbox/setup-report.json
+.sandbox/baseline.txt
+
+# fo sidecar state
+.fo/
+
+# Claude Code scratch
+.claude/tmp/
+.claude/worktrees/
+
 
 # Beads / Dolt files (added by bd init)
 .dolt/

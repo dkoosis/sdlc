@@ -1,0 +1,217 @@
+version: "2"
+
+# Fleet lint standard: the lintbrush baseline floor + bugclasses snippet
+# (cc-plugins/plugins/lintbrush/gorules), layered under the richer linter set
+# the active fleet repos (loto, mnemd, canapay, ferret) share. Strict from the
+# first commit; a finding is fixed, never //nolint'ed without a reason.
+
+run:
+  modules-download-mode: readonly
+  tests: true
+
+linters:
+  # `standard` keeps golangci's own defaults (errcheck, govet, ineffassign,
+  # staticcheck, unused) under everything below, so the floor is never below
+  # the shared baseline.
+  default: standard
+
+  enable:
+    # Error handling
+    - err113
+    - errchkjson
+    - errorlint
+    - nilerr
+    - nilnesserr
+    - wrapcheck
+
+    # Safety
+    - bodyclose
+    - containedctx
+    - forbidigo
+    - forcetypeassert
+    - gosec
+    - noctx
+    - predeclared
+    - rowserrcheck
+    - sqlclosecheck
+
+    # Complexity
+    - cyclop
+    - funlen
+    - gocognit
+    - gocyclo
+    - nestif
+
+    # Enum & type safety
+    - exhaustive
+    - makezero
+    - musttag
+    - reassign
+
+    # Style & correctness
+    - asciicheck
+    - copyloopvar
+    - dupword
+    - durationcheck
+    - errname
+    - exptostd
+    - fatcontext
+    - gocheckcompilerdirectives
+    - gochecknoinits
+    - goconst
+    - gocritic
+    - grouper
+    - inamedparam
+    - intrange
+    - iotamixing
+    - loggercheck
+    - misspell
+    - modernize
+    - nakedret
+    - nilnil
+    - nolintlint
+    - prealloc
+    - recvcheck
+    - revive
+    - sloglint
+    - staticcheck # baseline floor: a golangci default, named so the floor is explicit
+    - unconvert
+    - unparam
+    - usestdlibvars
+    - wastedassign
+
+    # Performance
+    - mirror
+    - perfsprint
+
+    # Testing
+    - testifylint
+    - thelper
+    - usetesting
+
+  disable:
+    - godox
+    - wsl
+
+  settings:
+    errcheck:
+      # Baseline floor: only calls whose dropped error is genuinely fine.
+      exclude-functions:
+        - (io.Closer).Close
+        - (*os.File).Close
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+        - fmt.Print
+        - fmt.Printf
+        - fmt.Println
+    gocritic:
+      enabled-tags:
+        - diagnostic
+        - performance
+      enabled-checks:
+        - ruleguard
+      settings:
+        ruleguard:
+          # ${base-path} = the .golangci.yml directory. Rule 2 (raw-state-write)
+          # stays off: the list names only the default-on pack files.
+          rules: "${base-path}/.golangci-rules/bugclasses.go,${base-path}/.golangci-rules/modern.go"
+          # Fail the run on rule-compile errors, never silently skip them.
+          failOn: dsl
+      disabled-checks:
+        - appendCombine
+        - commentFormatting
+        - deprecatedComment
+        - hugeParam
+        - ifElseChain
+        - unlambda
+    forbidigo:
+      # bugclasses rule 5. sdlc is a short-lived CLI, so the ban is scoped out
+      # of the command root below; internal packages thread the caller's ctx.
+      analyze-types: true
+      forbid:
+        - pattern: '^context\.Background$'
+          msg: "thread the caller/shutdown ctx; context.Background belongs only at a daemon's root (main/startup)"
+    cyclop:
+      max-complexity: 15
+    funlen:
+      lines: 80
+      statements: 40
+    gocognit:
+      min-complexity: 15
+    gocyclo:
+      min-complexity: 15
+    nestif:
+      min-complexity: 5
+    nakedret:
+      max-func-lines: 20
+    revive:
+      severity: warning
+      rules:
+        - name: exported
+          disabled: true
+        - name: package-comments
+          disabled: true
+        - name: bare-return
+          disabled: true
+        - name: var-naming
+          disabled: false
+        - name: context-as-argument
+          disabled: false
+        - name: error-return
+          disabled: false
+        - name: dot-imports
+          disabled: false
+        - name: waitgroup-by-value
+          disabled: false
+    staticcheck:
+      checks:
+        - all
+    testifylint:
+      enable-all: true
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+
+  exclusions:
+    generated: lax
+    presets:
+      - comments
+      - common-false-positives
+      - legacy
+      - std-error-handling
+    rules:
+      # Tests: relax security, complexity and context requirements.
+      - linters:
+          - gosec
+          - noctx
+          - unparam
+        path: _test\.go
+      - linters:
+          - cyclop
+          - funlen
+          - gocognit
+          - gocyclo
+          - nestif
+        path: _test\.go
+      # bugclasses rule 5: every CLI invocation is a root, so a fresh
+      # context.Background is legitimate at the command layer. golangci reports
+      # module-relative paths with no leading slash, hence (^|/)cmd/.
+      - linters:
+          - forbidigo
+        path: '(_test\.go$|(^|/)cmd/|(^|/)main\.go$)'
+        text: 'context\.Background'
+    paths:
+      - third_party$
+      - examples$
+      - \.claude/ # sub-agent worktree copies share the module path; ./... must not lint them
+
+formatters:
+  enable:
+    - gofmt
+  exclusions:
+    generated: lax
+    paths:
+      - third_party$
+      - examples$
+      - \.claude/
