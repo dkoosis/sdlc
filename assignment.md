@@ -63,10 +63,14 @@ Each rule answers a decision that comes up while working.
 
 The `sdlc` repo's control model (`plugins/sdlc/control-model.yaml`), its exemplars and its playbooks are the stock we draw from, one piece at a time, when a piece earns its place.
 
+## Settled
+
+- **Stage moves** follow rule 2: the agent moves an epic when the facts support it and records why; dk is asked where a move commits something hard to undo.
+- **Where state lives:** on the epic bead. The stage is a `stage:<name>` label; moves and handoffs are comments; open questions are child beads labeled `needs-dk`.
+- **The view:** a banner at session start, after `/clear` and on demand, in the house palette. The stage strip uses `◼` for done (sage) and current (gold, name in bold), and `◻` for not started.
+- **First epic:** the banner tells the truth about one epic, used on sdloop itself.
+
 ## Open
 
-- Who signs off stage moves, and where dk's agreement is needed.
-- Where the handoff and the stage marker live: beads, the memory subsystem or a file.
 - Instrumentation for the North Star measures.
-- Snipe as an input. AGENTS.md currently excludes it.
-- What to keep of the code, cases and beads built for the previous assignment.
+- Snipe as an input.
