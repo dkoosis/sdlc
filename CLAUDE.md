@@ -74,4 +74,7 @@ _Add a brief overview of your project architecture_
 
 ## Conventions & Patterns
 
-_Add your project-specific conventions here_
+- Spec: `assignment.md`. Go + Kong + stdlib only.
+- Lint follows the fleet pack in `~/projects/dk/cc-plugins/plugins/lintbrush/gorules/` (baseline + snippet, installed with `adopt-pack.sh`). golangci-lint is pinned once, in `.sandbox/project.conf`.
+- `.sandbox/` follows the fleet go-sandbox layout (see `~/projects/dk/loto/.sandbox`) so QA sandboxes can run `make check-local`.
+- No old-SDLC tooling: no `conform-to-sdlc`, `selfcheck`, `.sdlc/` or `snipe`. The benchmark's context audit (§14) depends on it.
