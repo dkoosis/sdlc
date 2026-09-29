@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "sdloop",
+  "project_id": "b56f0438-bcae-4592-92e9-ce8daf7cfe99"
+}
