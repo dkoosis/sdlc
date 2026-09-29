@@ -11,7 +11,7 @@ We are building an SDLC that steers each step of the work toward "done", so our 
 
 ## Parts
 
-- `cmd/sdlc/`: the engine. Its commands arrive with the first epic.
+- `cmd/sdlc/`: the engine. `sdlc` prints where the current epic stands for the agent; `sdlc --banner` renders it for dk (on demand: `! bin/sdlc --banner`); `sdlc --hook` feeds the SessionStart hook in `.claude/settings.json`, which shows the banner at session start and after `/clear`. `make build` keeps `bin/sdlc` current.
 - Epic state lives in beads: the stage is set with `bd set-state <epic> stage=<name> --reason "…"` (which records the move) and read with `bd state <epic> stage`, handoffs are comments on the epic, and open questions are child beads labeled `needs-dk`.
 
 Everything else is support: the gate (`Makefile`, CI), the fleet lint pack, `.sandbox/`, `.beads/`, and `cc`, which starts Claude Code with the clean `~/.claude-sdloop` config.

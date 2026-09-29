@@ -15,9 +15,11 @@ import (
 )
 
 // CLI is the command tree. Bare `sdlc` prints where the epic stands, as
-// plain text for the agent; --banner renders it for dk.
+// plain text for the agent; --banner renders it for dk; --hook prints both
+// as a SessionStart hook's JSON.
 type CLI struct {
 	Banner bool   `help:"Render the banner for dk."`
+	Hook   bool   `help:"Print SessionStart hook JSON: the banner for dk, the text for the agent."`
 	Vault  string `help:"The vault holding the North Star." env:"SDLOOP_VAULT" default:"~/nugbases/dk" type:"path"`
 }
 
@@ -38,14 +40,40 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 	if !found {
 		return write(out, "no epic in progress or ready\nnext: open an epic and start it with bd update <epic> --status in_progress\n")
 	}
-	if !cli.Banner {
+	if !cli.Banner && !cli.Hook {
 		return write(out, text(v))
 	}
 	root, err := command(ctx, "git", "rev-parse", "--show-toplevel")
 	if err != nil {
 		return err
 	}
-	return write(out, banner(v, northStar(cli.Vault, root), terminalStyle()))
+	star := northStar(cli.Vault, root)
+	if !cli.Banner {
+		return writeHook(out, v, star)
+	}
+	return write(out, banner(v, star, bannerStyle()))
+}
+
+// writeHook prints the SessionStart hook output. The systemMessage reaches
+// dk and renders SGR color; additionalContext reaches only the agent
+// (css:cli surfaces.md). The banner starts on its own line, below Claude
+// Code's "SessionStart says:" prefix.
+func writeHook(out io.Writer, v view, star string) error {
+	var h struct {
+		SystemMessage string `json:"systemMessage"`
+		Specific      struct {
+			Event   string `json:"hookEventName"`
+			Context string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	h.SystemMessage = "\n" + banner(v, star, bannerStyle())
+	h.Specific.Event = "SessionStart"
+	h.Specific.Context = text(v)
+	b, err := json.Marshal(h)
+	if err != nil {
+		return fmt.Errorf("hook json: %w", err)
+	}
+	return write(out, string(b)+"\n")
 }
 
 // view is everything the engine read about the current epic.
@@ -99,21 +127,13 @@ func text(v view) string {
 	return b.String()
 }
 
-// terminalStyle follows NO_COLOR and FORCE_COLOR (css:cli): color on a
-// terminal or when forced, bold only under NO_COLOR, plain when piped.
-func terminalStyle() style {
-	fi, err := os.Stdout.Stat()
-	tty := err == nil && fi.Mode()&os.ModeCharDevice != 0
-	force := os.Getenv("FORCE_COLOR") != "" && os.Getenv("FORCE_COLOR") != "0"
-	switch {
-	case os.Getenv("NO_COLOR") != "" && tty:
+// bannerStyle is color, or bold only under NO_COLOR. The banner is for dk,
+// so it is styled even when captured by a hook or a ! command.
+func bannerStyle() style {
+	if os.Getenv("NO_COLOR") != "" {
 		return bold
-	case os.Getenv("NO_COLOR") != "":
-		return plain
-	case tty || force:
-		return color
 	}
-	return plain
+	return color
 }
 
 func write(out io.Writer, s string) error {

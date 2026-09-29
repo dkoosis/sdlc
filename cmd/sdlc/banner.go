@@ -15,8 +15,8 @@ var stages = []string{discover, plan, build, "test", "ship", "learn"}
 type style int
 
 const (
-	plain style = iota // piped: no escape codes
-	bold               // NO_COLOR on a terminal: bold only
+	plain style = iota // no escape codes
+	bold               // NO_COLOR: bold only
 	color              // house palette (css:cli): sage 108, gold 179
 )
 
