@@ -98,7 +98,10 @@ func gather(ctx context.Context) (view, bool, error) {
 	}
 	stage, err := command(ctx, "bd", "state", epic.ID, "stage")
 	if err != nil {
-		stage = "" // no stage set yet; next says so
+		return v, found, err
+	}
+	if stage == "(no stage state set)" {
+		stage = "" // next says to set one
 	}
 	var children, ready []bead
 	var comments []comment
