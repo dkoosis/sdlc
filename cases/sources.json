@@ -1,5 +1,3 @@
 {
-  "_doc": "Case-source registry (assignment.md §8). Cases may cite only repos in `development`. Repos in `benchmark_reserved` are held out for the benchmark suite and may never supply a case. The two lists must be disjoint. Only dk changes this file; record each change in docs/decisions.md.",
-  "development": [],
-  "benchmark_reserved": []
+  "development": []
 }

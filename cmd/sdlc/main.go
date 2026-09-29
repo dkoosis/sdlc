@@ -1,5 +1,5 @@
 // Command sdlc is the completion-time controller CLI. The whole CLI is
-// observe, next and check (assignment.md §9); do not add commands.
+// observe, next and check (assignment.md §9).
 package main
 
 import (
@@ -14,13 +14,11 @@ import (
 	"github.com/dkoosis/sdloop/internal/sdlc"
 )
 
-var errNotImplemented = errors.New("not implemented")
-
 // CLI is the command tree.
 type CLI struct {
 	Observe ObserveCmd `cmd:"" help:"Print the canonical snapshot."`
 	Next    NextCmd    `cmd:"" help:"Observe, route, append to evidence, print {action, reason}."`
-	Check   CheckCmd   `cmd:"" help:"Run the configured public checks; record the result against the current fingerprint."`
+	Check   CheckCmd   `cmd:"" help:"Run the public checks; record the result against the current fingerprint."`
 }
 
 // ObserveCmd implements `sdlc observe`.
@@ -54,6 +52,8 @@ func (*NextCmd) Run(out io.Writer) error {
 	return writeJSON(out, r.Decision)
 }
 
+var errNotImplemented = errors.New("not implemented")
+
 // Run runs the public checks.
 func (*CheckCmd) Run() error {
 	return fmt.Errorf("check: %w", errNotImplemented)
@@ -66,23 +66,11 @@ func writeJSON(out io.Writer, v any) error {
 	return nil
 }
 
-func newParser(cli *CLI, options ...kong.Option) (*kong.Kong, error) {
-	p, err := kong.New(cli, append([]kong.Option{kong.Name("sdlc"), kong.UsageOnError(),
-		kong.Description("Completion-time controller: given what is true now, what should happen next?")}, options...)...)
-	if err != nil {
-		return nil, fmt.Errorf("build parser: %w", err)
-	}
-	return p, nil
-}
-
 func main() {
 	var cli CLI
-	parser, err := newParser(&cli, kong.BindTo(io.Writer(os.Stdout), (*io.Writer)(nil)))
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
-	}
-	ctx, err := parser.Parse(os.Args[1:])
-	parser.FatalIfErrorf(err)
+	ctx := kong.Parse(&cli,
+		kong.Description("Completion-time controller: given what is true now, what should happen next?"),
+		kong.UsageOnError(),
+		kong.BindTo(io.Writer(os.Stdout), (*io.Writer)(nil)))
 	ctx.FatalIfErrorf(ctx.Run())
 }

@@ -37,7 +37,9 @@ var (
 	escalationRules = []Rule{}
 	// workRules is Tier 2 (§6): every valid snapshot matches exactly one (§7).
 	workRules = []Rule{}
+)
 
+var (
 	// ErrNoRule means a snapshot reached Tier 2 and matched no work rule.
 	ErrNoRule = errors.New("no work rule matches snapshot")
 	// ErrAmbiguous means a snapshot matched more than one work rule.
