@@ -144,25 +144,41 @@ func bannerStyle() style {
 }
 
 // termWidth is the width the banner may fill: dk's terminal less Claude
-// Code's indent, or 80 when there is no terminal to ask.
+// Code's indent, or 80 when there is no terminal to ask. A hook has no
+// terminal of its own, so it asks the nearest ancestor's (Claude Code's).
 func termWidth(ctx context.Context) int {
-	tty, err := os.Open("/dev/tty")
+	tty := "/dev/tty"
+	for pid := os.Getppid(); pid > 1; {
+		if n, ok := ttyCols(ctx, tty); ok {
+			return n - 6
+		}
+		out, err := command(ctx, "ps", "-o", "tty=,ppid=", "-p", strconv.Itoa(pid))
+		name, parent, _ := strings.Cut(out, " ")
+		if err != nil {
+			break
+		}
+		tty = "/dev/" + name
+		pid, _ = strconv.Atoi(strings.TrimSpace(parent))
+	}
+	return 80
+}
+
+// ttyCols asks the terminal at path how many columns it has.
+func ttyCols(ctx context.Context, path string) (int, bool) {
+	tty, err := os.Open(path)
 	if err != nil {
-		return 80
+		return 0, false
 	}
 	defer tty.Close()
 	cmd := exec.CommandContext(ctx, "stty", "size")
 	cmd.Stdin = tty
 	out, err := cmd.Output()
 	if err != nil {
-		return 80
+		return 0, false
 	}
 	_, cols, _ := strings.Cut(strings.TrimSpace(string(out)), " ")
 	n, err := strconv.Atoi(cols)
-	if err != nil || n < 40 {
-		return 80
-	}
-	return n - 6
+	return n, err == nil && n >= 40
 }
 
 func write(out io.Writer, s string) error {
