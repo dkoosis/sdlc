@@ -41,9 +41,7 @@ func report(ctx context.Context, out io.Writer) error {
 		stage = "" // no stage set yet; next says so
 	}
 	var children, ready []bead
-	var comments []struct {
-		Text string `json:"text"`
-	}
+	var comments []comment
 	if err := bdJSON(ctx, &children, "list", "--parent", epic.ID, "--status", "open,in_progress"); err != nil {
 		return err
 	}
@@ -60,8 +58,8 @@ func report(ctx context.Context, out io.Writer) error {
 	for _, q := range a.Open {
 		fmt.Fprintf(&b, "open: %s: %s (needs dk)\n", q.ID, q.Title)
 	}
-	if len(comments) > 0 {
-		fmt.Fprintf(&b, "last note: %s\n", comments[len(comments)-1].Text)
+	if h, ok := lastHandoff(comments); ok {
+		fmt.Fprintf(&b, "last %s (%s)\n", h.Text, h.CreatedAt[:min(10, len(h.CreatedAt))])
 	}
 	fmt.Fprintf(&b, "next: %s\n", a.Next)
 	return write(out, b.String())

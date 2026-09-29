@@ -1,6 +1,9 @@
 package main
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // The stages the engine has rules for (assignment.md, The map).
 const (
@@ -15,6 +18,23 @@ type bead struct {
 	Title  string   `json:"title"`
 	Status string   `json:"status"`
 	Labels []string `json:"labels"`
+}
+
+// comment is a note on the epic. A handoff is a comment that starts with
+// "handoff:" (AGENTS.md, Working).
+type comment struct {
+	Text      string `json:"text"`
+	CreatedAt string `json:"created_at"`
+}
+
+// lastHandoff is the newest handoff among the epic's comments.
+func lastHandoff(comments []comment) (comment, bool) {
+	for _, c := range slices.Backward(comments) {
+		if strings.HasPrefix(c.Text, "handoff:") {
+			return c, true
+		}
+	}
+	return comment{}, false
 }
 
 // assessment is where an epic stands: its stage, its pieces split into

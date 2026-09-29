@@ -44,3 +44,18 @@ func TestNextStep(t *testing.T) {
 		})
 	}
 }
+
+// The banner shows the newest handoff, not stage moves or other notes.
+func TestLastHandoff(t *testing.T) {
+	comments := []comment{
+		{Text: "handoff: old"},
+		{Text: "handoff: newest"},
+		{Text: "Plan → Build: pieces settled"},
+	}
+	if h, ok := lastHandoff(comments); !ok || h.Text != "handoff: newest" {
+		t.Errorf("lastHandoff = %q, %v; want the newest handoff", h.Text, ok)
+	}
+	if _, ok := lastHandoff(comments[2:]); ok {
+		t.Error("lastHandoff found a handoff among notes that have none")
+	}
+}
