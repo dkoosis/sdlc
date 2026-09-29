@@ -60,21 +60,27 @@ This protocol applies when ending a Beads implementation workflow. It is subordi
 
 ## Build & Test
 
-_Add your build and test commands here_
-
 ```bash
-# Example:
-# npm install
-# npm test
+make check        # full gate: vet + lint + test + build + pack-drift
+make check-local  # network-independent gate (QA sandboxes)
+make test         # includes size-budget, case and held-out-source tests
+make help         # every target
 ```
+
+Lint findings stay at zero. golangci-lint is pinned in `.sandbox/project.conf`; `make lint` refuses any other version.
 
 ## Architecture Overview
 
-_Add a brief overview of your project architecture_
+- `cmd/sdlc/`, `internal/sdlc/`, `hook/`: production code (controller + Stop hook). Budget: ≤ 200 nonblank, noncomment lines, enforced by `internal/sdlc/budget_test.go`.
+- `harness/`: evaluation harness (does not count toward the budget). Go code anywhere else fails a test.
+- `cases/`: the routing specification (see `cases/README.md`); `cases/sources.json` is the held-out wall.
+- `docs/decisions.md`: dated decisions; dk-only decisions are recorded there before they take effect.
+- Controller evidence lives in `.git/sdlc/`, never in the working tree.
 
 ## Conventions & Patterns
 
 - Spec: `assignment.md`. Go + Kong + stdlib only.
 - Lint follows the fleet pack in `~/projects/dk/cc-plugins/plugins/lintbrush/gorules/` (baseline + snippet, installed with `adopt-pack.sh`). golangci-lint is pinned once, in `.sandbox/project.conf`.
 - `.sandbox/` follows the fleet go-sandbox layout (see `~/projects/dk/loto/.sandbox`) so QA sandboxes can run `make check-local`.
+- Small commits straight to `main`, each naming its bead ID.
 - No old-SDLC tooling: no `conform-to-sdlc`, `selfcheck`, `.sdlc/` or `snipe`. The benchmark's context audit (§14) depends on it.
