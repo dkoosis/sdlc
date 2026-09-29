@@ -29,6 +29,13 @@ type comment struct {
 	CreatedAt string `json:"created_at"`
 }
 
+// withoutNext is a handoff's text up to its own "next:", so the engine's
+// next is the only one shown.
+func withoutNext(text string) string {
+	done, _, _ := strings.Cut(text, "next:")
+	return strings.TrimRight(done, " ;.")
+}
+
 // lastHandoff is the newest handoff among the epic's comments.
 func lastHandoff(comments []comment) (comment, bool) {
 	for _, c := range slices.Backward(comments) {
@@ -63,29 +70,22 @@ func assess(stage string, children, ready []bead) assessment {
 	return a
 }
 
-// next is the first step toward done for the epic's stage.
-func next(a assessment, ready []bead) string {
-	switch a.Stage {
-	case discover:
-		return "write the epic's goal and the North Star measure it moves, then move it to plan"
-	case plan:
-		if len(a.Open) > 0 {
-			return ask(a.Open[0])
-		}
-		return "break the epic into settled pieces (beads), then move it to build"
-	case build:
-		return nextInBuild(a, ready)
-	case test:
-		return nextInTest(a)
-	case "":
-		return "the epic has no stage: bd set-state <epic> stage=discover"
-	}
-	return "no rule for stage " + a.Stage + " yet: decide the next step with dk"
+// exitStep is what finishes each stage once no piece can move
+// (assignment.md, The map: done when…).
+var exitStep = map[string]string{
+	discover: "write the epic's goal and the North Star measure it moves, then move it to plan",
+	plan:     "break the epic into settled pieces (beads), then move it to build",
+	build:    "every piece is done: move the epic to test",
+	test:     "have someone who didn't build it (a fresh session or dk) check the epic against its goal, filing findings as child beads; once none are open, move it to ship",
 }
 
-// nextInBuild finishes claimed work before starting new work, and turns to
-// dk only when no settled piece can move.
-func nextInBuild(a assessment, ready []bead) string {
+// next is the first step toward done, in the same order at every stage:
+// finish claimed work, start ready work, ask dk, then take the stage's exit
+// step.
+func next(a assessment, ready []bead) string {
+	if a.Stage == "" {
+		return "the epic has no stage: bd set-state <epic> stage=discover"
+	}
 	for _, b := range a.Settled {
 		if b.Status == "in_progress" {
 			return "continue " + b.ID + ": " + b.Title
@@ -93,29 +93,19 @@ func nextInBuild(a assessment, ready []bead) string {
 	}
 	for _, b := range ready {
 		if !needsDK(b) {
-			return "build " + b.ID + ": " + b.Title
+			return "do " + b.ID + ": " + b.Title
 		}
 	}
 	if len(a.Open) > 0 {
 		return ask(a.Open[0])
 	}
-	if len(a.Settled) == 0 {
-		return "every piece is done: move the epic to test"
-	}
-	return "every settled piece is blocked: see bd blocked"
-}
-
-// nextInTest gets the epic reviewed by someone who didn't build it, then
-// works through the findings, filed as child beads (assignment.md: Test is
-// done when someone else agrees).
-func nextInTest(a assessment) string {
-	if len(a.Open) > 0 {
-		return ask(a.Open[0])
-	}
 	if len(a.Settled) > 0 {
-		return "answer " + a.Settled[0].ID + ": " + a.Settled[0].Title
+		return "every settled piece is blocked: see bd blocked"
 	}
-	return "have someone who didn't build it (a fresh session or dk) check the epic against its goal, filing findings as child beads; once none are open, move it to ship"
+	if step, ok := exitStep[a.Stage]; ok {
+		return step
+	}
+	return "no rule for stage " + a.Stage + " yet: decide the next step with dk"
 }
 
 func ask(b bead) string {

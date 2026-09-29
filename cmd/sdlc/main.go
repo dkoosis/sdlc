@@ -134,7 +134,7 @@ func text(v view, star string) string {
 		fmt.Fprintf(&b, "open: %s: %s (needs dk)\n", q.ID, q.Title)
 	}
 	if v.HasHandoff {
-		fmt.Fprintf(&b, "last %s (%s)\n", v.Handoff.Text, v.Handoff.CreatedAt[:min(10, len(v.Handoff.CreatedAt))])
+		fmt.Fprintf(&b, "last %s (%s)\n", withoutNext(v.Handoff.Text), v.Handoff.CreatedAt[:min(10, len(v.Handoff.CreatedAt))])
 	}
 	fmt.Fprintf(&b, "next: %s\n", v.A.Next)
 	return b.String()

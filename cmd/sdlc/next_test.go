@@ -15,21 +15,23 @@ func TestNextStep(t *testing.T) {
 		blocked = `{"id":"e.3","title":"C","status":"open"}`
 		openQ   = `{"id":"e.4","title":"Where?","status":"open","labels":["needs-dk"]}`
 		askQ    = "answer e.4"
+		doB     = "do e.2"
 	)
 	tests := []struct {
 		name, stage, children, ready, want string
 	}{
 		{"discover", discover, `[]`, `[]`, "write the epic's goal"},
+		{"discover does ready work", discover, `[` + readyB + `]`, `[` + readyB + `]`, doB},
 		{"plan asks the open question", plan, `[` + openQ + `]`, `[` + openQ + `]`, askQ},
 		{"plan with nothing open", plan, `[]`, `[]`, "break the epic into settled pieces"},
 		{"build finishes claimed work first", build, `[` + claimed + `,` + readyB + `]`, `[` + readyB + `]`, "continue e.1"},
-		{"build starts ready work", build, `[` + readyB + `,` + openQ + `]`, `[` + openQ + `,` + readyB + `]`, "build e.2"},
+		{"build starts ready work", build, `[` + readyB + `,` + openQ + `]`, `[` + openQ + `,` + readyB + `]`, doB},
 		{"build waits on dk", build, `[` + blocked + `,` + openQ + `]`, `[` + openQ + `]`, askQ},
 		{"build blocked", build, `[` + blocked + `]`, `[]`, "blocked"},
 		{"build done", build, `[]`, `[]`, "move the epic to test"},
 		{"test asks for a review", test, `[]`, `[]`, "someone who didn't build it"},
-		{"test answers a finding", test, `[` + readyB + `]`, `[` + readyB + `]`, "answer e.2"},
-		{"test waits on dk", test, `[` + readyB + `,` + openQ + `]`, `[` + readyB + `]`, askQ},
+		{"test answers a finding", test, `[` + readyB + `]`, `[` + readyB + `]`, doB},
+		{"test waits on dk", test, `[` + blocked + `,` + openQ + `]`, `[` + openQ + `]`, askQ},
 		{"no stage", "", `[]`, `[]`, "has no stage"},
 		{"stage without a rule", "ship", `[]`, `[]`, "decide the next step with dk"},
 	}

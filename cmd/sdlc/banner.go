@@ -60,8 +60,7 @@ func banner(v view, star string, st style, width int) string {
 		fmt.Fprintf(&b, "  %s %s\n", st.sgr("38;5;174", "?"), q.Title)
 	}
 	if v.HasHandoff {
-		done, _, _ := strings.Cut(v.Handoff.Text, "next:")
-		fmt.Fprintf(&b, "  %s\n", st.sgr("38;5;245", wrap(strings.TrimRight(done, " ;."), width-2, "  ")))
+		fmt.Fprintf(&b, "  %s\n", st.sgr("38;5;245", wrap(withoutNext(v.Handoff.Text), width-2, "  ")))
 	}
 	fmt.Fprintf(&b, "%s Next: %s\n", st.sgr("38;5;179", "▶"), v.A.Next)
 	return b.String()
