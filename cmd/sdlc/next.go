@@ -1,0 +1,90 @@
+package main
+
+import "slices"
+
+// The stages the engine has rules for (assignment.md, The map).
+const (
+	discover = "discover"
+	plan     = "plan"
+	build    = "build"
+)
+
+// bead is the part of a bd issue the engine reads.
+type bead struct {
+	ID     string   `json:"id"`
+	Title  string   `json:"title"`
+	Status string   `json:"status"`
+	Labels []string `json:"labels"`
+}
+
+// assessment is where an epic stands: its stage, its pieces split into
+// settled and open (assignment.md, The unit), and the next step.
+type assessment struct {
+	Stage   string
+	Settled []bead
+	Open    []bead
+	Next    string
+}
+
+// assess splits the epic's open children into settled pieces and open
+// questions (labeled needs-dk), then names the next step.
+func assess(stage string, children, ready []bead) assessment {
+	a := assessment{Stage: stage}
+	for _, b := range children {
+		if needsDK(b) {
+			a.Open = append(a.Open, b)
+		} else {
+			a.Settled = append(a.Settled, b)
+		}
+	}
+	a.Next = next(a, ready)
+	return a
+}
+
+// next is the first step toward done for the epic's stage.
+func next(a assessment, ready []bead) string {
+	switch a.Stage {
+	case discover:
+		return "write the epic's goal and the North Star measure it moves, then move it to plan"
+	case plan:
+		if len(a.Open) > 0 {
+			return ask(a.Open[0])
+		}
+		return "break the epic into settled pieces (beads), then move it to build"
+	case build:
+		return nextInBuild(a, ready)
+	case "":
+		return "the epic has no stage: bd set-state <epic> stage=discover"
+	}
+	return "no rule for stage " + a.Stage + " yet: decide the next step with dk"
+}
+
+// nextInBuild finishes claimed work before starting new work, and turns to
+// dk only when no settled piece can move.
+func nextInBuild(a assessment, ready []bead) string {
+	for _, b := range a.Settled {
+		if b.Status == "in_progress" {
+			return "continue " + b.ID + ": " + b.Title
+		}
+	}
+	for _, b := range ready {
+		if !needsDK(b) {
+			return "build " + b.ID + ": " + b.Title
+		}
+	}
+	if len(a.Open) > 0 {
+		return ask(a.Open[0])
+	}
+	if len(a.Settled) == 0 {
+		return "every piece is done: move the epic to test"
+	}
+	return "every settled piece is blocked: see bd blocked"
+}
+
+func ask(b bead) string {
+	return "answer " + b.ID + ": " + b.Title + " (needs dk)"
+}
+
+func needsDK(b bead) bool {
+	return slices.Contains(b.Labels, "needs-dk")
+}
