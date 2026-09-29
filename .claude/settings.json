@@ -1,4 +1,7 @@
 {
+  "enabledPlugins": {
+    "sdlc@sdlc": false
+  },
   "hooks": {
     "SessionStart": [
       {
