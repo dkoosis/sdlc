@@ -105,6 +105,8 @@ func gather(ctx context.Context) (view, bool, error) {
 	if err := bdJSON(ctx, &children, "list", "--parent", epic.ID, "--all"); err != nil {
 		return v, false, err
 	}
+	// Stage moves are recorded as event beads; they are history, not pieces.
+	children = slices.DeleteFunc(children, func(b bead) bool { return b.Type == "event" })
 	v.Total = len(children)
 	children = slices.DeleteFunc(children, func(b bead) bool { return b.Status == "closed" })
 	v.Closed = v.Total - len(children)

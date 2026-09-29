@@ -10,6 +10,7 @@ const (
 	discover = "discover"
 	plan     = "plan"
 	build    = "build"
+	test     = "test"
 )
 
 // bead is the part of a bd issue the engine reads.
@@ -17,6 +18,7 @@ type bead struct {
 	ID     string   `json:"id"`
 	Title  string   `json:"title"`
 	Status string   `json:"status"`
+	Type   string   `json:"issue_type"`
 	Labels []string `json:"labels"`
 }
 
@@ -73,6 +75,8 @@ func next(a assessment, ready []bead) string {
 		return "break the epic into settled pieces (beads), then move it to build"
 	case build:
 		return nextInBuild(a, ready)
+	case test:
+		return nextInTest(a)
 	case "":
 		return "the epic has no stage: bd set-state <epic> stage=discover"
 	}
@@ -99,6 +103,19 @@ func nextInBuild(a assessment, ready []bead) string {
 		return "every piece is done: move the epic to test"
 	}
 	return "every settled piece is blocked: see bd blocked"
+}
+
+// nextInTest gets the epic reviewed by someone who didn't build it, then
+// works through the findings, filed as child beads (assignment.md: Test is
+// done when someone else agrees).
+func nextInTest(a assessment) string {
+	if len(a.Open) > 0 {
+		return ask(a.Open[0])
+	}
+	if len(a.Settled) > 0 {
+		return "answer " + a.Settled[0].ID + ": " + a.Settled[0].Title
+	}
+	return "have someone who didn't build it (a fresh session or dk) check the epic against its goal, filing findings as child beads; once none are open, move it to ship"
 }
 
 func ask(b bead) string {
