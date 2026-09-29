@@ -9,6 +9,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/alecthomas/kong"
@@ -49,16 +51,16 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 	}
 	star := northStar(cli.Vault, root)
 	if !cli.Banner {
-		return writeHook(out, v, star)
+		return writeHook(ctx, out, v, star)
 	}
-	return write(out, banner(v, star, bannerStyle()))
+	return write(out, banner(v, star, bannerStyle(), termWidth(ctx)))
 }
 
 // writeHook prints the SessionStart hook output. The systemMessage reaches
 // dk and renders SGR color; additionalContext reaches only the agent
 // (css:cli surfaces.md). The banner starts on its own line, below Claude
 // Code's "SessionStart says:" prefix.
-func writeHook(out io.Writer, v view, star string) error {
+func writeHook(ctx context.Context, out io.Writer, v view, star string) error {
 	var h struct {
 		SystemMessage string `json:"systemMessage"`
 		Specific      struct {
@@ -66,7 +68,7 @@ func writeHook(out io.Writer, v view, star string) error {
 			Context string `json:"additionalContext"`
 		} `json:"hookSpecificOutput"`
 	}
-	h.SystemMessage = "\n" + banner(v, star, bannerStyle())
+	h.SystemMessage = "\n" + banner(v, star, bannerStyle(), termWidth(ctx))
 	h.Specific.Event = "SessionStart"
 	h.Specific.Context = text(v)
 	b, err := json.Marshal(h)
@@ -79,13 +81,15 @@ func writeHook(out io.Writer, v view, star string) error {
 // view is everything the engine read about the current epic.
 type view struct {
 	Epic       bead
+	Closed     int // closed children
+	Total      int // all children
 	A          assessment
 	Handoff    comment
 	HasHandoff bool
 }
 
-// gather reads the current epic from bd: its stage, its open and ready
-// pieces, and its newest handoff.
+// gather reads the current epic from bd: its stage, its children and the
+// ready ones among them, and its newest handoff.
 func gather(ctx context.Context) (view, bool, error) {
 	var v view
 	epic, found, err := currentEpic(ctx)
@@ -98,9 +102,12 @@ func gather(ctx context.Context) (view, bool, error) {
 	}
 	var children, ready []bead
 	var comments []comment
-	if err := bdJSON(ctx, &children, "list", "--parent", epic.ID, "--status", "open,in_progress"); err != nil {
+	if err := bdJSON(ctx, &children, "list", "--parent", epic.ID, "--all"); err != nil {
 		return v, false, err
 	}
+	v.Total = len(children)
+	children = slices.DeleteFunc(children, func(b bead) bool { return b.Status == "closed" })
+	v.Closed = v.Total - len(children)
 	if err := bdJSON(ctx, &ready, "ready", "--parent", epic.ID); err != nil {
 		return v, false, err
 	}
@@ -116,7 +123,7 @@ func gather(ctx context.Context) (view, bool, error) {
 // text is the plain report for the agent.
 func text(v view) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "epic %s: %s\nstage: %s\npieces: %d settled, %d open\n", v.Epic.ID, v.Epic.Title, v.A.Stage, len(v.A.Settled), len(v.A.Open))
+	fmt.Fprintf(&b, "epic %s: %s\nstage: %s\nbeads: %d of %d closed\n", v.Epic.ID, v.Epic.Title, v.A.Stage, v.Closed, v.Total)
 	for _, q := range v.A.Open {
 		fmt.Fprintf(&b, "open: %s: %s (needs dk)\n", q.ID, q.Title)
 	}
@@ -134,6 +141,28 @@ func bannerStyle() style {
 		return bold
 	}
 	return color
+}
+
+// termWidth is the width the banner may fill: dk's terminal less Claude
+// Code's indent, or 80 when there is no terminal to ask.
+func termWidth(ctx context.Context) int {
+	tty, err := os.Open("/dev/tty")
+	if err != nil {
+		return 80
+	}
+	defer tty.Close()
+	cmd := exec.CommandContext(ctx, "stty", "size")
+	cmd.Stdin = tty
+	out, err := cmd.Output()
+	if err != nil {
+		return 80
+	}
+	_, cols, _ := strings.Cut(strings.TrimSpace(string(out)), " ")
+	n, err := strconv.Atoi(cols)
+	if err != nil || n < 40 {
+		return 80
+	}
+	return n - 6
 }
 
 func write(out io.Writer, s string) error {

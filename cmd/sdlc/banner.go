@@ -28,40 +28,61 @@ func (st style) sgr(code, s string) string {
 	return "\033[" + code + "m" + s + "\033[0m"
 }
 
-// strip renders the stage strip: ◼ for done and current, ◻ for not
+// strip renders the stage strip: ▪ for done and current, ▫ for not
 // started. Color (sage done, gold current) and a bold name mark where the
 // epic is; the glyphs alone show how far it has come.
 func strip(stage string, st style) string {
 	cur := slices.Index(stages, stage)
 	parts := make([]string, len(stages))
 	for i, s := range stages {
-		name := strings.ToUpper(s[:1]) + s[1:]
 		switch {
 		case i < cur:
-			parts[i] = st.sgr("38;5;108", "◼ "+name)
+			parts[i] = st.sgr("38;5;108", "▪ "+s)
 		case i == cur:
-			parts[i] = st.sgr("38;5;179", "◼ ") + st.sgr("1", name)
+			parts[i] = st.sgr("38;5;179", "▪ ") + st.sgr("1", s)
 		default:
-			parts[i] = st.sgr("38;5;245", "◻ "+name)
+			parts[i] = st.sgr("38;5;245", "▫ "+s)
 		}
 	}
 	return strings.Join(parts, "  ")
 }
 
-// banner is the engine's answer for dk.
-func banner(v view, star string, st style) string {
+// banner is the engine's answer for dk, with the North Star wrapped to
+// width. (5/7) means 5 of the epic's 7 beads are closed; open questions
+// are listed only when there are some. The handoff's own next step is
+// dropped: the Next line says it.
+func banner(v view, star string, st style, width int) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s\n\n", st.sgr("38;5;179", "▌"), star)
-	fmt.Fprintf(&b, "◼ Epic: %s\n", v.Epic.Title)
+	fmt.Fprintf(&b, "%s %s\n\n", st.sgr("38;5;179", "▌"), wrap(star, width-2, "  "))
+	fmt.Fprintf(&b, "◼ %s (%d/%d)\n", v.Epic.Title, v.Closed, v.Total)
 	fmt.Fprintf(&b, "  %s\n", strip(v.A.Stage, st))
-	fmt.Fprintf(&b, "  %d settled · %d open\n", len(v.A.Settled), len(v.A.Open))
 	for _, q := range v.A.Open {
 		fmt.Fprintf(&b, "  %s %s\n", st.sgr("38;5;174", "?"), q.Title)
 	}
 	if v.HasHandoff {
-		fmt.Fprintf(&b, "  %s\n", st.sgr("38;5;245", v.Handoff.Text))
+		done, _, _ := strings.Cut(v.Handoff.Text, "next:")
+		fmt.Fprintf(&b, "  %s\n", st.sgr("38;5;245", strings.TrimRight(done, " ;.")))
 	}
 	fmt.Fprintf(&b, "%s Next: %s\n", st.sgr("38;5;179", "▶"), v.A.Next)
+	return b.String()
+}
+
+// wrap breaks s into lines of at most width runes, starting each line
+// after the first with indent.
+func wrap(s string, width int, indent string) string {
+	var b strings.Builder
+	n := 0
+	for i, w := range strings.Fields(s) {
+		if i > 0 && n+1+len([]rune(w)) > width {
+			b.WriteString("\n" + indent)
+			n = 0
+		} else if i > 0 {
+			b.WriteString(" ")
+			n++
+		}
+		b.WriteString(w)
+		n += len([]rune(w))
+	}
 	return b.String()
 }
 
