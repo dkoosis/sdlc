@@ -1,0 +1,49 @@
+# How sdloop keeps a session pointed at the goal.
+# Render: d2 docs/loop.d2 docs/loop.svg
+
+direction: down
+
+sources: What the engine reads {
+  grid-columns: 4
+  grid-gap: 40
+  north: "North Star\n(vault NORTH_STAR.md)"
+  bd: "bd\nepic · stage · beads\nhandoff comments"
+  git: "git\nbranch · work not\ncommitted or pushed"
+  gh: "GitHub\nopen PRs · CI · review"
+}
+
+engine: "sdlc (the engine)\nrules, no model" {
+  shape: hexagon
+}
+
+banner: "Banner\n★ North Star · epic · stage strip · handoff · PRs\n▶ next step (stage · why · alignment ask)" {
+  shape: page
+}
+
+session: "Agent + dk" {
+  shape: person
+}
+
+stages: The map: the epic's stage {
+  grid-columns: 6
+  grid-gap: 60
+  discover: "Discover\ngoal + North Star measure"
+  plan: "Plan\nbeads"
+  build: "Build\nit works"
+  test: "Test\nPR open, not green"
+  ship: "Ship\ngreen → merged"
+  learn: "Learn\nalignment + handoff"
+  discover -> plan -> build -> test -> ship -> learn
+}
+
+back: |md
+  The stage follows the facts **both ways**: merged with beads left → Build;
+  a bead reopened after Learn → Build. Every move is `bd set-state … --reason "…"`.
+|
+
+sources -> engine: "read"
+engine -> banner: "session start,\n/clear, on demand"
+banner -> session: "one next step"
+session -> stages: "act: build, open a PR, merge,\nmove the stage with a reason"
+stages -> back {style.stroke-dash: 3}
+stages -> sources: "state + handoff recorded in bd" {style.stroke-dash: 3}

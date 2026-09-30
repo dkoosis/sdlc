@@ -1,3 +1,61 @@
 # sdloop
 
-The software loop, second attempt. `./cc` starts Claude Code here with a clean config; `AGENTS.md` says how we work; `assignment.md` is the spec.
+sdloop keeps every Claude Code session pointed at the goal. When a session starts, it prints what we're trying to accomplish, where the work stands and the one next step toward done. Nobody has to restate it.
+
+![How the loop works](docs/loop.svg)
+
+<sub>Source: [`docs/loop.d2`](docs/loop.d2). Re-render with `d2 docs/loop.d2 docs/loop.svg`.</sub>
+
+## The loop
+
+1. **Read.** The engine, `sdlc`, reads four sources: the project's North Star (in the vault, `<vault>/projects/<owner>/<repo>/NORTH_STAR.md`), the current epic in `bd` (its stage, beads and handoff comments), the checkout in `git` (the branch and any work not committed or pushed), and GitHub (open PRs, their CI and review state).
+2. **Report.** It prints a banner at session start, after `/clear` and on demand (`! bin/sdlc`). The banner shows the North Star, the epic and its stage strip, the last handoff, and any open PRs. It ends with **one next step**, the stage that step serves and why. When the step moves the epic into plan, build or learn, it also asks the alignment question.
+3. **Act.** The agent and dk take the step: build a bead, open a PR, fix CI, merge, or move the epic's stage with a one-line reason.
+4. **Record.** What they did lands back in `bd` (stage moves, closed beads, handoff comments) and on GitHub, so the next session reads it at step 1.
+
+The engine is plain rules, with no model: the same facts always give the same step.
+
+## The map
+
+Each epic sits at one of six fixed stages:
+
+| Stage | Done when… | The engine knows it by |
+|---|---|---|
+| Discover | we know *why* | the epic's goal is written and names a `North Star measure:` |
+| Plan | we know *what* and *how* | the epic has beads |
+| Build | it *works* | its beads are built; no PR is open for them |
+| Test | someone else *agrees* | a PR for the epic's work is open and not yet green |
+| Ship | it's *live* | that PR is green and waits to merge |
+| Learn | the next session can *carry on* | every bead is closed; a handoff is written |
+
+The stage follows the facts both ways. A merge with beads still open sends the epic back to build, and so does a bead reopened after learn. Each move is recorded with `bd set-state <epic> stage=<name> --reason "…"`.
+
+Before a step goes through, the engine checks the checkout and the PRs. Commits not yet pushed go up first. After that, an open PR comes before new beads: fix its CI, answer its review, or merge it.
+
+## What a session sees
+
+```
+▌ ★ sdloop keeps every session and agent pointed at dk's goal: …
+
+◼ The banner tells the truth between epics and across PRs (9/11) sdloop-1sk
+  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn
+  handoff: this session finished the finish-line beads, all merged green …
+
+⎇ readme-loop · changed files: 1 · commits not pushed: 0
+
+▶ Next (plan): ask dk sdloop-1sk.6: dk decides whether sdloop's core is finished
+  why: it is an open question, and no settled bead can start
+```
+
+## Using it
+
+- `./cc` starts Claude Code here with a clean config. The SessionStart hook in `.claude/settings.json` runs `bin/sdlc --hook`.
+- `make check` runs vet, lint, the tests and the build, with no network. `make build` keeps `bin/sdlc` current.
+- `bin/sdlc --outcomes` lists the last 50 merged PRs and whether a `fix:` commit touched their files within 14 days. It's the measure of whether changes hold.
+
+## Where things are
+
+- `assignment.md`: the spec. Only dk edits it.
+- `AGENTS.md`: how agents work here, and what a reviewer checks.
+- `cmd/sdlc/`: the engine.
+- `.beads/`: the epics and beads.
