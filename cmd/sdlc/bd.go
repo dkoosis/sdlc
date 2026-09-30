@@ -1,0 +1,84 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"strings"
+)
+
+// bead is the part of a bd issue the engine reads.
+type bead struct {
+	ID          string   `json:"id"`
+	Title       string   `json:"title"`
+	Description string   `json:"description"`
+	Status      string   `json:"status"`
+	Type        string   `json:"issue_type"`
+	Labels      []string `json:"labels"`
+	ClosedAt    string   `json:"closed_at"`
+}
+
+// comment is a note on the epic. A handoff is a comment that starts with
+// "handoff:" (AGENTS.md, Working).
+type comment struct {
+	Text      string `json:"text"`
+	CreatedAt string `json:"created_at"`
+}
+
+// epicState reads the epic's beads and comments from bd. Old stage moves
+// are recorded as event beads; they are not work.
+func epicState(ctx context.Context, epic bead) (state, error) {
+	s := state{epic: epic}
+	var beads []bead
+	if err := bdJSON(ctx, &beads, "list", "--parent", epic.ID, "--all"); err != nil {
+		return s, err
+	}
+	if err := bdJSON(ctx, &s.ready, "ready", "--parent", epic.ID); err != nil {
+		return s, err
+	}
+	if err := bdJSON(ctx, &s.comments, "comments", epic.ID); err != nil {
+		return s, err
+	}
+	lastClosed := ""
+	for _, b := range beads {
+		if b.Type == "event" {
+			continue
+		}
+		s.total++
+		lastClosed = max(lastClosed, b.ClosedAt) // RFC 3339 sorts as text
+		if b.Status != "closed" {
+			s.open = append(s.open, b)
+		}
+	}
+	h, ok := lastHandoff(s.comments)
+	s.handoff = ok && h.CreatedAt > lastClosed
+	return s, nil
+}
+
+// currentEpic is the epic in progress, else the first ready one.
+func currentEpic(ctx context.Context) (bead, bool, error) {
+	var epics []bead
+	if err := bdJSON(ctx, &epics, "list", "-t", "epic", "--status", "in_progress"); err != nil {
+		return bead{}, false, err
+	}
+	if len(epics) == 0 {
+		if err := bdJSON(ctx, &epics, "ready", "-t", "epic"); err != nil {
+			return bead{}, false, err
+		}
+	}
+	if len(epics) == 0 {
+		return bead{}, false, nil
+	}
+	return epics[0], true, nil
+}
+
+// bdJSON runs a bd command with --json and decodes its output into v.
+func bdJSON(ctx context.Context, v any, args ...string) error {
+	out, err := command(ctx, "bd", append(args, "--json")...)
+	if err != nil {
+		return err
+	}
+	if err := decode(out, v); err != nil {
+		return fmt.Errorf("bd %s: %w", strings.Join(args, " "), err)
+	}
+	return nil
+}

@@ -26,9 +26,10 @@ type file struct {
 	Path string `json:"path"`
 }
 
-// outcomes is the review metric: for each of the last 50 merged PRs, whether a fix commit
-// touched its files within fixWindow. A fixed PR means the review brief
-// (AGENTS.md, Review) missed something; the tally is what to refine.
+// outcomes is the review metric: for each of the last 50 merged PRs,
+// whether a fix commit touched its files within fixWindow. A fixed PR means
+// the review brief (AGENTS.md, Review) missed something; the tally is what
+// to refine.
 func outcomes(ctx context.Context) (string, error) {
 	var prs []pr
 	raw, err := command(ctx, "gh", "pr", "list", "--state", "merged", "--limit", "50", "--json", "number,title,mergedAt,files")
@@ -57,7 +58,7 @@ func outcomes(ctx context.Context) (string, error) {
 // fixAfter is the first fix commit that touched p's files within fixWindow
 // of its merge, or "clean".
 func fixAfter(ctx context.Context, p pr) (string, error) {
-	log, err := command(ctx, "git", "log", "main", "--first-parent", "--format=%h %s", "--name-only",
+	log, err := command(ctx, "git", "log", "main", "--first-parent", "--format=%x00%h %s", "--name-only",
 		"--grep=^fix[(:]", "--since="+p.MergedAt.Format(time.RFC3339), "--until="+p.MergedAt.Add(fixWindow).Format(time.RFC3339))
 	if err != nil {
 		return "", err
@@ -65,17 +66,17 @@ func fixAfter(ctx context.Context, p pr) (string, error) {
 	return fixIn(log, p), nil
 }
 
-// fixIn reads git log --format="%h %s" --name-only output: a commit line,
-// then its files, blank-separated. A fix that is p's own merge does not
+// fixIn reads git log output where each commit line starts with a NUL and
+// its files follow, one per line. A fix that is p's own merge does not
 // count.
 func fixIn(log string, p pr) string {
 	commit := ""
 	for line := range strings.SplitSeq(log, "\n") {
-		if line == "" {
+		if rest, ok := strings.CutPrefix(line, "\x00"); ok {
+			commit = rest
 			continue
 		}
-		if strings.Contains(line, " ") {
-			commit = line
+		if line == "" {
 			continue
 		}
 		if slices.ContainsFunc(p.Files, func(f file) bool { return f.Path == line }) && !strings.Contains(commit, fmt.Sprintf("(#%d)", p.Number)) {
