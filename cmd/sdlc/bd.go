@@ -28,6 +28,13 @@ type comment struct {
 // are recorded as event beads; they are not work.
 func epicState(ctx context.Context, epic bead) (state, error) {
 	s := state{epic: epic}
+	stage, err := command(ctx, "bd", "state", epic.ID, "stage")
+	if err != nil {
+		return s, err
+	}
+	if stage != "(no stage state set)" {
+		s.stage = stage
+	}
 	var beads []bead
 	if err := bdJSON(ctx, &beads, "list", "--parent", epic.ID, "--all"); err != nil {
 		return s, err

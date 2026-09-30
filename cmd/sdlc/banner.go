@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -35,14 +36,34 @@ func bannerStyle() style {
 	return color
 }
 
+// strip renders the stage strip: ▪ for done and current, ▫ for not started.
+// Color (sage done, gold current) and a bold name mark where the epic is;
+// the glyphs alone show how far it has come.
+func strip(stage string, st style) string {
+	cur := slices.Index(stages, stage)
+	parts := make([]string, len(stages))
+	for i, s := range stages {
+		switch {
+		case i < cur:
+			parts[i] = st.sgr("38;5;108", "▪ "+s)
+		case i == cur:
+			parts[i] = st.sgr("38;5;179", "▪ ") + st.sgr("1", s)
+		default:
+			parts[i] = st.sgr("38;5;245", "▫ "+s)
+		}
+	}
+	return strings.Join(parts, "  ")
+}
+
 // banner is the report laid out to scan: ▌ the North Star, wrapped; ◼ the
-// epic and how many of its beads are closed; the last handoff, dimmed;
-// ▶ the next step. The glyphs carry the layout when color does not.
+// epic and how many of its beads are closed; its stage strip; the last
+// handoff, dimmed; ▶ the next step. The glyphs carry the layout when color does not.
 func banner(star string, e *epicView, next string, st style, width int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s %s\n", st.sgr("38;5;179", "▌"), st.sgr("1", "★ "+wrap(star, width-4, "    ")))
 	if e != nil {
 		fmt.Fprintf(&b, "\n◼ %s (%d/%d)\n", e.title, e.closed, e.total)
+		fmt.Fprintf(&b, "  %s\n", strip(e.stage, st))
 		if e.handoff != "" {
 			fmt.Fprintf(&b, "  %s\n", st.sgr("38;5;245", wrap(e.handoff, width-2, "  ")))
 		}

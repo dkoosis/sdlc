@@ -81,6 +81,7 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 // epicView is what the banner shows of the current epic.
 type epicView struct {
 	title         string
+	stage         string
 	closed, total int
 	handoff       string
 }
@@ -99,7 +100,7 @@ func report(ctx context.Context, star string, st style, width int) (string, erro
 	if err != nil {
 		return "", err
 	}
-	e := &epicView{title: epic.Title, closed: s.total - len(s.open), total: s.total}
+	e := &epicView{title: epic.Title, stage: s.stage, closed: s.total - len(s.open), total: s.total}
 	if h, ok := lastHandoff(s.comments); ok {
 		e.handoff = withoutNext(h.Text)
 	}

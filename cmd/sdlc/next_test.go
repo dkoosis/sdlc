@@ -16,6 +16,7 @@ func TestNext(t *testing.T) {
 	)
 	tests := []struct {
 		name    string
+		stage   string
 		epic    bead
 		total   int
 		open    []bead
@@ -23,18 +24,22 @@ func TestNext(t *testing.T) {
 		handoff bool
 		want    string
 	}{
-		{"no goal", bead{}, 0, nil, nil, false, "write the epic's goal"},
-		{"no beads", goal, 0, nil, nil, false, "break the epic into beads"},
-		{"finish claimed first", goal, 2, []bead{claimed, ready}, []bead{ready}, false, "continue e.1"},
-		{"start ready", goal, 2, []bead{ask, ready}, []bead{ask, ready}, false, "start e.2"},
-		{"ask dk", goal, 2, []bead{blocked, ask}, []bead{ask}, false, "ask dk e.4"},
-		{"blocked", goal, 1, []bead{blocked}, nil, false, "blocked"},
-		{"all closed, no handoff", goal, 3, nil, nil, false, "leave a handoff"},
-		{"all closed", goal, 3, nil, nil, true, "check the epic against its goal"},
+		{"no stage", "", goal, 0, nil, nil, false, "the epic has no stage: set it to plan"},
+		{"goal written, still discover", "discover", goal, 0, nil, nil, false, "move the epic to plan"},
+		{"beads made, still plan", "plan", goal, 2, []bead{ready}, []bead{ready}, false, "move the epic to build"},
+		{"all closed, still build", "build", goal, 3, nil, nil, false, "move the epic to learn"},
+		{"no goal", "build", bead{}, 0, nil, nil, false, "write the epic's goal"},
+		{"no beads", "build", goal, 0, nil, nil, false, "break the epic into beads"},
+		{"finish claimed first", "build", goal, 2, []bead{claimed, ready}, []bead{ready}, false, "continue e.1"},
+		{"start ready", "build", goal, 2, []bead{ask, ready}, []bead{ask, ready}, false, "start e.2"},
+		{"ask dk", "build", goal, 2, []bead{blocked, ask}, []bead{ask}, false, "ask dk e.4"},
+		{"blocked", "build", goal, 1, []bead{blocked}, nil, false, "blocked"},
+		{"all closed, no handoff", "learn", goal, 3, nil, nil, false, "leave a handoff"},
+		{"all closed", "learn", goal, 3, nil, nil, true, "check the epic against its goal"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := state{epic: tt.epic, total: tt.total, open: tt.open, ready: tt.ready, handoff: tt.handoff}
+			s := state{stage: tt.stage, epic: tt.epic, total: tt.total, open: tt.open, ready: tt.ready, handoff: tt.handoff}
 			if got := s.next(); !strings.Contains(got, tt.want) {
 				t.Errorf("next = %q, want it to contain %q", got, tt.want)
 			}
