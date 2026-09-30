@@ -20,7 +20,7 @@ The reviewer reads this section. Check the diff against the bead's acceptance cr
 - `Makefile`, `.golangci*`, `.github/`: the gate still runs everything it ran before, with no network.
 - `cmd/sdlc/`: the report and the next step stay true to bd and git; nothing added for later.
 
-The metric: `bin/sdlc --outcomes` lists each merged PR and whether a `fix:` commit touched its files within 14 days. A fixed PR means a line here was missing. Add it.
+The metric: `bin/sdlc --outcomes` lists the last 50 merged PRs and whether a `fix:` commit touched its files within 14 days. A fixed PR means a line here was missing. Add it.
 
 ## Parts
 

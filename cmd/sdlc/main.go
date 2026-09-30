@@ -21,7 +21,7 @@ import (
 type CLI struct {
 	Version  kong.VersionFlag `help:"Print the version and exit."`
 	Hook     bool             `help:"Print the report as SessionStart hook JSON."`
-	Outcomes bool             `help:"Print, per merged PR, whether a fix touched its files within 14 days."`
+	Outcomes bool             `help:"Print, for the last 50 merged PRs, whether a fix touched their files within 14 days."`
 	Vault    string           `help:"The vault holding the North Star." env:"SDLOOP_VAULT" default:"~/nugbases/dk" type:"path"`
 }
 

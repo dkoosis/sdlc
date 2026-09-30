@@ -27,7 +27,7 @@ type file struct {
 	Path string `json:"path"`
 }
 
-// outcomes is the review metric: for each merged PR, whether a fix commit
+// outcomes is the review metric: for each of the last 50 merged PRs, whether a fix commit
 // touched its files within fixWindow. A fixed PR means the review brief
 // (AGENTS.md, Review) missed something; the tally is what to refine.
 func outcomes(ctx context.Context, out io.Writer) error {
@@ -50,7 +50,7 @@ func outcomes(ctx context.Context, out io.Writer) error {
 		}
 		fmt.Fprintf(out, "#%d %s: %s\n", p.Number, p.Title, by)
 	}
-	fmt.Fprintf(out, "fixed after merge: %d of %d\n", fixed, len(prs))
+	fmt.Fprintf(out, "fixed after merge: %d of the last %d\n", fixed, len(prs))
 	return nil
 }
 
@@ -58,7 +58,7 @@ func outcomes(ctx context.Context, out io.Writer) error {
 // of its merge, or "clean".
 func fixAfter(ctx context.Context, p pr) (string, error) {
 	log, err := command(ctx, "git", "log", "main", "--first-parent", "--format=%h %s", "--name-only",
-		"--grep=^fix", "--since="+p.MergedAt.Format(time.RFC3339), "--until="+p.MergedAt.Add(fixWindow).Format(time.RFC3339))
+		"--grep=^fix[(:]", "--since="+p.MergedAt.Format(time.RFC3339), "--until="+p.MergedAt.Add(fixWindow).Format(time.RFC3339))
 	if err != nil {
 		return "", err
 	}
