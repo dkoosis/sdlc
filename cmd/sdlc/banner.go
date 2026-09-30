@@ -58,7 +58,8 @@ func strip(stage string, st style) string {
 // banner is the report laid out to scan: ▌ the North Star, wrapped; ◼ the
 // epic and how many of its beads are closed; its stage strip; the last
 // handoff, dimmed, or with no epic open, ◻ the closed epic with the last
-// handoff and that handoff whole; ◇ each open PR; ! each source that could not answer,
+// handoff and that handoff whole; ⎇ the branch, when it is not a clean main;
+// ◇ each open PR; ! each source that could not answer,
 // dimmed; ▶ the next step. The glyphs carry the layout when color does not.
 func banner(v view, st style, width int) string {
 	var b strings.Builder
@@ -74,8 +75,13 @@ func banner(v view, st style, width int) string {
 		fmt.Fprintf(&b, "\n◻ %s (closed) %s\n", e.title, st.sgr("38;5;245", e.id))
 		fmt.Fprintf(&b, "  %s\n", st.sgr("38;5;245", wrap(e.handoff, width-2, "  ")))
 	}
-	if len(v.prs)+len(v.notes) > 0 {
+	w := v.work
+	dirty := w.branch != "main" || w.changed+w.pending > 0
+	if dirty || len(v.prs)+len(v.notes) > 0 {
 		b.WriteString("\n")
+	}
+	if dirty {
+		fmt.Fprintf(&b, "⎇ %s · changed files: %d · commits not pushed: %d\n", w.branch, w.changed, w.pending)
 	}
 	for _, p := range v.prs {
 		fmt.Fprintf(&b, "◇ #%d %s\n", p.Number, wrap(p.Title+" · CI "+p.ci()+review(p), width-4-len(strconv.Itoa(p.Number)), "  "))

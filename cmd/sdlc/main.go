@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -76,12 +77,14 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 }
 
 // view is what the banner shows: the North Star, the current epic (nil when
-// none is open, and then the closed epic with the last handoff), the open
-// PRs, a note for each source that could not answer, and the next step.
+// none is open, and then the closed epic with the last handoff), the
+// checkout, the open PRs, a note for each source that could not answer, and
+// the next step.
 type view struct {
 	star  string
 	epic  *epicView
 	last  *epicView
+	work  work
 	prs   []pr
 	notes []string
 	next  string
@@ -109,6 +112,11 @@ func report(ctx context.Context, star string) (view, error) {
 		gh <- github{prs, note}
 	}()
 	v := view{star: star}
+	w, err := readWork(ctx)
+	if err != nil {
+		return v, err
+	}
+	v.work = w
 	epic, found, err := currentEpic(ctx)
 	if err != nil {
 		return v, err
@@ -136,6 +144,10 @@ func report(ctx context.Context, star string) (view, error) {
 	g := <-gh
 	v.prs = g.prs
 	if step, ok := prNext(v.prs); ok {
+		v.next = step
+	}
+	prOpen := slices.ContainsFunc(v.prs, func(p pr) bool { return p.Branch == w.branch })
+	if step, ok := workNext(w, prOpen); ok {
 		v.next = step
 	}
 	if g.note != "" {

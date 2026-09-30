@@ -10,7 +10,7 @@ import (
 func TestBanner(t *testing.T) {
 	star := "sdloop keeps every session and agent pointed at dk's goal"
 	e := &epicView{id: "e-1", title: "Ship it", stage: "build", closed: 2, total: 5, handoff: "handoff: built it"}
-	v := view{star: star, epic: e, next: "start x"}
+	v := view{star: star, epic: e, work: work{branch: "main"}, next: "start x"}
 	got := banner(v, plain, 24)
 	want := "▌ ★ sdloop keeps every\n    session and agent\n    pointed at dk's goal\n\n◼ Ship it (2/5) e-1\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n  handoff: built it\n\n▶ Next: start x\n"
 	if got != want {
@@ -27,8 +27,8 @@ func TestBanner(t *testing.T) {
 // Open PRs and a source that could not answer sit between the epic and the
 // next step; with no epic open, the banner still names the next step.
 func TestBannerPRsAndNotes(t *testing.T) {
-	v := view{star: "s", prs: []pr{{Number: 9, Title: "feat: x"}}, notes: []string{"GitHub unavailable: no answer in 3s"}, next: "open an epic"}
-	want := "▌ ★ s\n\n◇ #9 feat: x · CI running\n! GitHub unavailable: no answer in 3s\n\n▶ Next: open an epic\n"
+	v := view{star: "s", work: work{branch: "b", changed: 2, pending: 1}, prs: []pr{{Number: 9, Title: "feat: x"}}, notes: []string{"GitHub unavailable: no answer in 3s"}, next: "open an epic"}
+	want := "▌ ★ s\n\n⎇ b · changed files: 2 · commits not pushed: 1\n◇ #9 feat: x · CI running\n! GitHub unavailable: no answer in 3s\n\n▶ Next: open an epic\n"
 	if got := banner(v, plain, 80); got != want {
 		t.Errorf("got %q\nwant %q", got, want)
 	}
@@ -37,7 +37,7 @@ func TestBannerPRsAndNotes(t *testing.T) {
 // With no epic open, the banner shows the closed epic with the last handoff,
 // and the handoff whole, its own next included.
 func TestBannerLastHandoff(t *testing.T) {
-	v := view{star: "s", last: &epicView{id: "e-1", title: "Ship it", handoff: "handoff: shipped. next: dk names the goal"}, next: "dk names the next epic's goal"}
+	v := view{star: "s", work: work{branch: "main"}, last: &epicView{id: "e-1", title: "Ship it", handoff: "handoff: shipped. next: dk names the goal"}, next: "dk names the next epic's goal"}
 	want := "▌ ★ s\n\n◻ Ship it (closed) e-1\n  handoff: shipped. next: dk names the goal\n\n▶ Next: dk names the next epic's goal\n"
 	if got := banner(v, plain, 80); got != want {
 		t.Errorf("got %q\nwant %q", got, want)
