@@ -20,7 +20,7 @@ func openPRs(ctx context.Context) ([]pr, string) {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	var prs []pr
-	raw, err := command(ctx, "gh", "pr", "list", "--state", "open", "--json", "number,title,statusCheckRollup,reviewDecision")
+	raw, err := command(ctx, "gh", "pr", "list", "--state", "open", "--json", "number,title,headRefName,statusCheckRollup,reviewDecision")
 	if err == nil {
 		err = decode(raw, &prs)
 	}

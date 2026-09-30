@@ -1,0 +1,68 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// work is where the checkout stands: its branch, how many files have
+// changes not committed, and how many commits are not pushed.
+type work struct {
+	branch           string
+	changed, pending int
+}
+
+// readWork reads the checkout from git. A branch with no upstream counts its
+// commits not on origin/main.
+func readWork(ctx context.Context) (work, error) {
+	out, err := command(ctx, "git", "status", "--porcelain=v2", "--branch")
+	if err != nil {
+		return work{}, err
+	}
+	w, upstream := parseStatus(out)
+	if !upstream && w.branch != "main" {
+		n, err := command(ctx, "git", "rev-list", "--count", "origin/main..HEAD")
+		if err != nil {
+			return w, err
+		}
+		w.pending, _ = strconv.Atoi(n)
+	}
+	return w, nil
+}
+
+// parseStatus reads git status --porcelain=v2 --branch: headers start with
+// "# ", every other line is a changed file.
+func parseStatus(out string) (w work, upstream bool) {
+	for line := range strings.Lines(out) {
+		line = strings.TrimSpace(line)
+		switch {
+		case line == "":
+		case strings.HasPrefix(line, "# branch.head "):
+			w.branch = strings.TrimPrefix(line, "# branch.head ")
+		case strings.HasPrefix(line, "# branch.upstream "):
+			upstream = true
+		case strings.HasPrefix(line, "# branch.ab "):
+			_, _ = fmt.Sscanf(line, "# branch.ab +%d", &w.pending)
+		case !strings.HasPrefix(line, "# "):
+			w.changed++
+		}
+	}
+	return w, upstream
+}
+
+// workNext is the step the checkout needs ahead of its PR: commits not
+// pushed go up first, so a PR's CI has seen them; main takes no pushes.
+// Changes not committed matter only once a PR is open for the branch.
+func workNext(w work, prOpen bool) (string, bool) {
+	switch {
+	case w.pending > 0 && w.branch == "main":
+		return fmt.Sprintf("main has commits not pushed (%d), and GitHub refuses pushes to main: move them to a branch and open a PR", w.pending), true
+	case w.pending > 0:
+		return fmt.Sprintf("push %s (commits not pushed: %d): git push -u origin %s", w.branch, w.pending, w.branch), true
+	case w.changed > 0 && prOpen:
+		return "commit and push the changes on " + w.branch + ": its PR's CI has not seen them", true
+	}
+	return "", false
+}
