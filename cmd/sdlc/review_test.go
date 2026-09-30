@@ -15,6 +15,8 @@ func TestReviewPath(t *testing.T) {
 		names string
 	}{
 		{"code only", []string{"cmd/sdlc/next.go"}, light, ""},
+		{"tracker only", []string{".beads/issues.jsonl"}, toMain, "no PR"},
+		{"tracker and code", []string{".beads/issues.jsonl", "cmd/sdlc/main.go"}, light, ""},
 		{"docs outside the list", []string{"README.md", "docs/notes.md"}, light, ""},
 		{"steering text", []string{"cmd/sdlc/next.go", agents}, dkPath, "AGENTS.md (steers agents)"},
 		{"a skill anywhere", []string{"skills/x/SKILL.md"}, dkPath, "skills/x/SKILL.md"},
@@ -97,7 +99,7 @@ func FuzzReviewPath(f *testing.F) {
 		p, why := reviewPath(files, measure{}, nil)
 		_, sa := sensitiveWhy(a)
 		_, sb := sensitiveWhy(b)
-		if (p == dkPath) != (sa || sb) || why == "" {
+		if p != toMain && (p == dkPath) != (sa || sb) || why == "" {
 			t.Errorf("reviewPath(%q) = %s: %s; sensitive=%v,%v", files, p, why, sa, sb)
 		}
 	})

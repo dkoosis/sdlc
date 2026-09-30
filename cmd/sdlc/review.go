@@ -24,15 +24,25 @@ var sensitive = []struct {
 }
 
 // The review paths a change can take: dk when it touches the sensitive
-// list, deep when it is big or far-reaching, else light.
+// list, deep when it is big or far-reaching, else light. main is the one
+// exception: a change to nothing but the tracker needs no PR.
 const (
 	light  = "light"
 	deep   = "deep"
 	dkPath = "dk"
+	toMain = "main"
 )
+
+// noPR is what may go straight to main.
+var noPR = []string{".beads/"}
 
 // reviewPath names the path for a change touching files, with its reason.
 func reviewPath(files []string, m measure, hist []measure) (string, string) {
+	if !slices.ContainsFunc(files, func(f string) bool {
+		return !slices.ContainsFunc(noPR, func(n string) bool { return matches(n, f) })
+	}) {
+		return toMain, "only the tracker changed; no PR"
+	}
 	var hits []string
 	for _, f := range files {
 		if why, ok := sensitiveWhy(f); ok {

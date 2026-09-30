@@ -88,7 +88,7 @@ func next(a assessment, ready []bead) string {
 	}
 	for _, b := range a.Settled {
 		if b.Status == "in_progress" {
-			return "continue " + b.ID + ": " + b.Title
+			return "continue " + b.ID + ": " + b.Title + "; ship it as a PR at the path sdlc --review names"
 		}
 	}
 	for _, b := range ready {
