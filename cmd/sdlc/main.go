@@ -135,6 +135,9 @@ func report(ctx context.Context, star string) (view, error) {
 	}
 	g := <-gh
 	v.prs = g.prs
+	if step, ok := prNext(v.prs); ok {
+		v.next = step
+	}
 	if g.note != "" {
 		v.notes = append(v.notes, g.note)
 	}

@@ -14,12 +14,15 @@ const fixWindow = 14 * 24 * time.Hour
 
 const clean = "clean"
 
-// pr is the part of a merged PR the metric reads.
+// pr is the part of a PR the engine reads: the metric reads merged ones,
+// the banner open ones.
 type pr struct {
-	Number   int       `json:"number"`
-	Title    string    `json:"title"`
-	MergedAt time.Time `json:"mergedAt"`
-	Files    []file    `json:"files"`
+	Number         int       `json:"number"`
+	Title          string    `json:"title"`
+	MergedAt       time.Time `json:"mergedAt"`
+	Files          []file    `json:"files"`
+	Checks         []check   `json:"statusCheckRollup"`
+	ReviewDecision string    `json:"reviewDecision"`
 }
 
 type file struct {

@@ -28,7 +28,7 @@ func TestBanner(t *testing.T) {
 // next step; with no epic open, the banner still names the next step.
 func TestBannerPRsAndNotes(t *testing.T) {
 	v := view{star: "s", prs: []pr{{Number: 9, Title: "feat: x"}}, notes: []string{"GitHub unavailable: no answer in 3s"}, next: "open an epic"}
-	want := "▌ ★ s\n\n◇ #9 feat: x\n! GitHub unavailable: no answer in 3s\n\n▶ Next: open an epic\n"
+	want := "▌ ★ s\n\n◇ #9 feat: x · CI running\n! GitHub unavailable: no answer in 3s\n\n▶ Next: open an epic\n"
 	if got := banner(v, plain, 80); got != want {
 		t.Errorf("got %q\nwant %q", got, want)
 	}
