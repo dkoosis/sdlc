@@ -121,6 +121,15 @@ func report(ctx context.Context, star string) (view, error) {
 	if err != nil {
 		return v, err
 	}
+	var s state
+	if found {
+		if s, err = epicState(ctx, epic); err != nil {
+			return v, err
+		}
+	}
+	g := <-gh
+	v.prs = g.prs
+	moving := false
 	if !found {
 		on, h, ok, err := lastHandoffOnClosed(ctx)
 		if err != nil {
@@ -131,19 +140,15 @@ func report(ctx context.Context, star string) (view, error) {
 		}
 		v.next = step{"discover", "dk names the next epic's goal; then open the epic, write the goal and start it with bd update <epic> --status in_progress", "no epic is open"}
 	} else {
-		s, err := epicState(ctx, epic)
-		if err != nil {
-			return v, err
-		}
 		v.epic = &epicView{id: epic.ID, title: epic.Title, stage: s.stage, closed: s.total - len(s.open), total: s.total}
 		if h, ok := lastHandoff(s.comments); ok {
 			v.epic.handoff = withoutNext(h.Text)
 		}
+		s.pr, s.prUnknown = epicPR(v.prs, s), g.note != ""
+		_, _, moving = s.due()
 		v.next = s.next()
 	}
-	g := <-gh
-	v.prs = g.prs
-	if n, ok := prNext(v.prs); ok {
+	if n, ok := prNext(v.prs); ok && !moving {
 		v.next = n
 	}
 	prOpen := slices.ContainsFunc(v.prs, func(p pr) bool { return p.Branch == w.branch })

@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -9,8 +10,9 @@ import (
 var stages = []string{"discover", "plan", "build", "test", "ship", "learn"}
 
 // state is what the engine knows about the current epic: its stage, how many
-// beads it has, which are still open, which bd says can start, and whether a
-// handoff was written after its last bead closed.
+// beads it has, which are still open, which bd says can start, whether a
+// handoff was written after its last bead closed, and the open PR for its
+// work, unless GitHub could not say.
 type state struct {
 	epic        bead
 	stage       string // "" when none is set
@@ -18,24 +20,51 @@ type state struct {
 	open, ready []bead
 	comments    []comment
 	handoff     bool
+	pr          *pr
+	prUnknown   bool
 }
 
-// due is the stage the facts support, when the epic's stage must move to it:
-// a goal written is plan's door, beads is build's, every bead closed is
-// learn's. A bead reopened after learn sends the epic back. Test and ship are
-// the PR path's, so they never come due alone.
-func (s state) due() (string, bool) {
-	want := "discover"
+// due is the stage the facts support and the fact that supports it, and
+// whether the epic's stage must move there: a goal written is plan's door,
+// beads is build's, a PR for the work open is test's until it is green and
+// has no changes requested, then ship's; every bead closed is learn's. The
+// stage follows the facts both ways, so a merge with beads left sends the
+// epic back to build; while GitHub cannot answer, test and ship hold.
+func (s state) due() (want, why string, move bool) {
 	switch {
+	case s.prUnknown && (s.stage == "test" || s.stage == "ship"):
+		want, why = s.stage, "GitHub can't say where the PR stands"
+	case s.pr != nil && s.pr.ci() == "green" && s.pr.ReviewDecision != "CHANGES_REQUESTED":
+		want, why = "ship", "#"+strconv.Itoa(s.pr.Number)+" for the epic's work is green and waiting to merge"
+	case s.pr != nil:
+		want, why = "test", "#"+strconv.Itoa(s.pr.Number)+" for the epic's work is open and not yet green"
 	case s.total > 0 && len(s.open) == 0:
-		want = "learn"
+		want, why = "learn", "every bead is closed"
 	case s.total > 0:
-		want = "build"
+		want, why = "build", "the epic has beads still open and no PR for them"
 	case strings.TrimSpace(s.epic.Description) != "":
-		want = "plan"
+		want, why = "plan", "the epic's goal is written"
+	default:
+		want, why = "discover", "the epic has no goal yet"
 	}
-	return want, slices.Index(stages, s.stage) < slices.Index(stages, want) ||
-		s.stage == "learn" && want != "learn"
+	return want, why, s.stage != want
+}
+
+// epicPR is the first open PR whose title or branch names the epic or one
+// of its open beads.
+func epicPR(prs []pr, s state) *pr {
+	ids := []string{s.epic.ID}
+	for _, b := range s.open {
+		ids = append(ids, b.ID)
+	}
+	for i, p := range prs {
+		for _, id := range ids {
+			if strings.Contains(p.Title, id) || strings.Contains(p.Branch, id) {
+				return &prs[i]
+			}
+		}
+	}
+	return nil
 }
 
 // step is a next step: what to do, the stage it serves and why
@@ -44,27 +73,19 @@ type step struct {
 	stage, do, why string
 }
 
-// dueWhy is the fact that brings each stage due.
-var dueWhy = map[string]string{
-	"discover": "the epic has no goal yet",
-	"plan":     "the epic's goal is written",
-	"build":    "the epic has beads still open",
-	"learn":    "every bead is closed",
-}
-
 // next is the one step toward closing the epic, one exit rule per stage of
 // assignment.md's done-when table: discover, the epic has a goal; plan, it
-// has beads; build, test and ship, each bead is built, reviewed and merged
-// by the PR path (AGENTS.md, Working), which closes it; learn, a handoff is
+// has beads; build, test and ship, each bead is built, then its PR goes
+// green and merges (prNext names those steps); learn, a handoff is
 // written; then the epic is checked against its goal and closed. A stage
 // out of step with the facts is moved first.
 func (s state) next() step {
-	if to, move := s.due(); move {
+	if to, why, move := s.due(); move {
 		verb := "move the epic to "
 		if s.stage == "" {
 			verb = "the epic has no stage: set it to "
 		}
-		return step{to, verb + to + ": bd set-state " + s.epic.ID + " stage=" + to + ` --reason "…"`, dueWhy[to] + ", so the stage should say " + to}
+		return step{to, verb + to + ": bd set-state " + s.epic.ID + " stage=" + to + ` --reason "` + why + `"`, why + ", so the stage should say " + to}
 	}
 	switch {
 	case strings.TrimSpace(s.epic.Description) == "":
