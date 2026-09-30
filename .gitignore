@@ -10,8 +10,6 @@ bin/
 # snipe index
 .snipe/
 
-# fo sidecar state
-.fo/
 
 # Claude Code scratch
 .claude/tmp/

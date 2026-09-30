@@ -5,24 +5,6 @@ import (
 	"strings"
 )
 
-// bead is the part of a bd issue the engine reads.
-type bead struct {
-	ID          string   `json:"id"`
-	Title       string   `json:"title"`
-	Description string   `json:"description"`
-	Status      string   `json:"status"`
-	Type        string   `json:"issue_type"`
-	Labels      []string `json:"labels"`
-	ClosedAt    string   `json:"closed_at"`
-}
-
-// comment is a note on the epic. A handoff is a comment that starts with
-// "handoff:" (AGENTS.md, Working).
-type comment struct {
-	Text      string `json:"text"`
-	CreatedAt string `json:"created_at"`
-}
-
 // state is what the engine knows about the current epic: how many beads it
 // has, which are still open, which bd says can start, and whether a handoff
 // was written after its last bead closed.
