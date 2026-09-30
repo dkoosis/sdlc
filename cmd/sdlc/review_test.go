@@ -62,15 +62,27 @@ func TestBigOrFar(t *testing.T) {
 	}
 }
 
-// Every path has a reviewer, and the dk path says dk merges.
-func TestReviewerLine(t *testing.T) {
+// reviewers.tsv gives every path a reviewer; a benched one is skipped until
+// its date passes; the dk path says dk merges.
+func TestReviewers(t *testing.T) {
+	rs, err := loadReviewers("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, p := range []string{light, deep, dkPath} {
-		if len(reviewers[p]) == 0 {
-			t.Errorf("path %s has no reviewer", p)
+		if len(available(rs, p, "2026-01-01")) == 0 {
+			t.Errorf("path %s has no reviewer in reviewers.tsv", p)
 		}
 	}
-	if got := reviewerLine(dkPath); !strings.Contains(got, "dk merges") || !strings.Contains(got, "else") {
-		t.Errorf("reviewerLine(dk) = %q; want a fallback and dk merging", got)
+	rs = []reviewer{{name: "a", paths: []string{deep}, benched: "2026-06-01"}, {name: "b", paths: []string{deep}, benched: "-"}}
+	if got := available(rs, deep, "2026-05-01"); len(got) != 1 || got[0].name != "b" {
+		t.Errorf("available while a is benched = %v; want b only", got)
+	}
+	if got := available(rs, deep, "2026-07-01"); len(got) != 2 {
+		t.Errorf("available after the bench = %v; want a and b", got)
+	}
+	if got := reviewerLine(rs, dkPath); !strings.Contains(got, "dk merges") {
+		t.Errorf("reviewerLine(dk) = %q; want dk merges", got)
 	}
 }
 

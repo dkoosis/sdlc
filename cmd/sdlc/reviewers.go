@@ -4,41 +4,75 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"slices"
 	"strings"
+	"time"
 )
 
-// reviewer is a bot that reviews a PR: how it is summoned, and what one
-// review costs dk. A summon "comment:<text>" is posted on the PR;
-// "reviewer:<handle>" is added as a GitHub reviewer.
+// reviewer is one row of reviewers.tsv: a bot, the paths it serves, how it
+// is summoned, and the date it is benched until ("-" for available).
 type reviewer struct {
-	name, summon, cost string
+	name, summon, benched string
+	paths                 []string
 }
-
-// reviewers is the one table of who reviews at each path, in order of
-// preference: the first that can be summoned reviews. dk merges on the dk
-// path. Every bot is a flat subscription, so what a review costs is the
-// quota it uses; order follows the findings record (nugbase, spend finding
-// 2026-09-25: codex 356, cubic 212 inline findings in 30 days; copilot 134,
-// surmado 0, both left out). Edit here to bench a bot or change a cost.
-var reviewers = map[string][]reviewer{
-	light:  {cubic},
-	deep:   {codex, cubic},
-	dkPath: {codex, cubic},
-}
-
-var (
-	cubic = reviewer{"cubic", "comment:@cubic-dev-ai review this PR", "$40/month flat, no quota"}
-	codex = reviewer{"codex", "comment:@codex review", "$20/month ChatGPT Plus, a scarce weekly quota"}
-)
 
 var errNoReviewer = errors.New("no reviewer could be summoned")
 
-// summon asks the first available reviewer for path to review pr, and says
-// who it got and what that costs. A reviewer that cannot be summoned is
-// reported and the next tried.
-func summon(ctx context.Context, path, pr string) (string, error) {
+// loadReviewers reads reviewers.tsv at the repo root, in file order, which
+// is dk's order of preference.
+func loadReviewers(root string) ([]reviewer, error) {
+	b, err := os.ReadFile(root + "/reviewers.tsv")
+	if err != nil {
+		return nil, fmt.Errorf("reviewers: %w", err)
+	}
+	var rs []reviewer
+	for line := range strings.SplitSeq(string(b), "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		f := strings.Split(line, "\t")
+		if len(f) != 4 {
+			return nil, fmt.Errorf("reviewers.tsv: %w: want 4 tab-separated fields, got %q", errNoReviewer, line)
+		}
+		rs = append(rs, reviewer{name: f[0], paths: strings.Split(f[1], ","), summon: f[2], benched: f[3]})
+	}
+	return rs, nil
+}
+
+// available is the reviewers serving path that are not benched today.
+func available(rs []reviewer, path string, today string) []reviewer {
+	var out []reviewer
+	for _, r := range rs {
+		if slices.Contains(r.paths, path) && (r.benched == "-" || r.benched < today) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// reviewerLine says who would review at path, in order.
+func reviewerLine(rs []reviewer, path string) string {
+	avail := available(rs, path, time.Now().Format(time.DateOnly))
+	names := make([]string, 0, len(avail))
+	for _, r := range avail {
+		names = append(names, r.name)
+	}
+	line := "reviewer: " + strings.Join(names, ", else ")
+	if len(names) == 0 {
+		line = "reviewer: none available (reviewers.tsv)"
+	}
+	if path == dkPath {
+		line += "; dk merges"
+	}
+	return line
+}
+
+// summon asks the first available reviewer for path to review pr. One that
+// cannot be summoned is reported and the next tried.
+func summon(ctx context.Context, rs []reviewer, path, pr string) (string, error) {
 	var b strings.Builder
-	for _, r := range reviewers[path] {
+	for _, r := range available(rs, path, time.Now().Format(time.DateOnly)) {
 		kind, what, _ := strings.Cut(r.summon, ":")
 		var err error
 		switch kind {
@@ -53,25 +87,8 @@ func summon(ctx context.Context, path, pr string) (string, error) {
 			fmt.Fprintf(&b, "%s unavailable: %v\n", r.name, err)
 			continue
 		}
-		fmt.Fprintf(&b, "summoned %s (%s)\n", r.name, r.cost)
+		fmt.Fprintf(&b, "summoned %s\n", r.name)
 		return b.String(), nil
 	}
 	return b.String(), fmt.Errorf("%w for the %s path", errNoReviewer, path)
-}
-
-// reviewerLine says who would review at path and what it costs.
-func reviewerLine(path string) string {
-	names := make([]string, 0, len(reviewers[path]))
-	for i, r := range reviewers[path] {
-		s := r.name + " (" + r.cost + ")"
-		if i > 0 {
-			s = "else " + s
-		}
-		names = append(names, s)
-	}
-	line := "reviewer: " + strings.Join(names, ", ")
-	if path == dkPath {
-		line += "; dk merges"
-	}
-	return line
 }

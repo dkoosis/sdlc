@@ -1,0 +1,15 @@
+# reviewers.tsv — who reviews a PR at each path, in dk's order of preference.
+# sdlc --review reads it; --summon <pr> asks the first reviewer for the path
+# that is not benched, and falls through when a summon fails.
+#
+# name     short name
+# paths    comma-separated: light,deep,dk (a reviewer may serve several)
+# summon   comment:<text posted on the PR> | reviewer:<GitHub handle to add>
+# benched  until YYYY-MM-DD (quota out, misbehaving), or - when available
+#
+# Order = preference: put the bot you'd rather have first. Cost and record
+# are dk's to weigh when ordering; the engine only reads order and benched.
+#
+# name	paths	summon	benched
+codex	deep,dk	comment:@codex review	-
+cubic	light,deep,dk	comment:@cubic-dev-ai review this PR	-

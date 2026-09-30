@@ -93,10 +93,18 @@ func review(ctx context.Context, pr string) (string, error) {
 		return "", err
 	}
 	p, why := reviewPath(files, m, hist)
-	out := fmt.Sprintf("%s: %s\n%s\n", p, why, reviewerLine(p))
+	root, err := command(ctx, "git", "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", err
+	}
+	rs, err := loadReviewers(root)
+	if err != nil {
+		return "", err
+	}
+	out := fmt.Sprintf("%s: %s\n%s\n", p, why, reviewerLine(rs, p))
 	if pr == "" {
 		return out, nil
 	}
-	got, err := summon(ctx, p, pr)
+	got, err := summon(ctx, rs, p, pr)
 	return out + got, err
 }
