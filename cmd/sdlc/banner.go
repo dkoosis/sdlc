@@ -47,7 +47,7 @@ func strip(stage string, st style) string {
 		case i < cur:
 			parts[i] = st.sgr("38;5;108", "▪ "+s)
 		case i == cur:
-			parts[i] = st.sgr("38;5;179", "▪ ") + st.sgr("1", s)
+			parts[i] = st.sgr("38;5;179", "▪ "+st.sgr("1", s))
 		default:
 			parts[i] = st.sgr("38;5;245", "▫ "+s)
 		}

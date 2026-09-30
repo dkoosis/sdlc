@@ -18,7 +18,7 @@ func TestBanner(t *testing.T) {
 	if got := banner(star, e, "start x", bold, 80); strings.Contains(got, "38;5;") || !strings.Contains(got, "\033[1mNext:") {
 		t.Errorf("bold banner should only embolden: %q", got)
 	}
-	if got := banner(star, e, "start x", color, 80); !strings.Contains(got, "\033[38;5;179m▶") || !strings.Contains(got, "\033[38;5;108m▪ plan") || !strings.Contains(got, "\033[38;5;179m▪ \033[0m\033[1mbuild") {
+	if got := banner(star, e, "start x", color, 80); !strings.Contains(got, "\033[38;5;179m▶") || !strings.Contains(got, "\033[38;5;108m▪ plan") || !strings.Contains(got, "\033[38;5;179m▪ \033[1mbuild") {
 		t.Errorf("color banner should paint the marks gold: %q", got)
 	}
 }

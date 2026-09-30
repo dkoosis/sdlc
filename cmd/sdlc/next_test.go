@@ -28,6 +28,7 @@ func TestNext(t *testing.T) {
 		{"goal written, still discover", "discover", goal, 0, nil, nil, false, "move the epic to plan"},
 		{"beads made, still plan", "plan", goal, 2, []bead{ready}, []bead{ready}, false, "move the epic to build"},
 		{"all closed, still build", "build", goal, 3, nil, nil, false, "move the epic to learn"},
+		{"bead reopened after learn", "learn", goal, 3, []bead{ready}, []bead{ready}, false, "move the epic to build"},
 		{"no goal", "build", bead{}, 0, nil, nil, false, "write the epic's goal"},
 		{"no beads", "build", goal, 0, nil, nil, false, "break the epic into beads"},
 		{"finish claimed first", "build", goal, 2, []bead{claimed, ready}, []bead{ready}, false, "continue e.1"},

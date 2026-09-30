@@ -20,9 +20,10 @@ type state struct {
 	handoff     bool
 }
 
-// due is the stage the facts support, when it is ahead of the epic's stage:
+// due is the stage the facts support, when the epic's stage must move to it:
 // a goal written is plan's door, beads is build's, every bead closed is
-// learn's. Test and ship are the PR path's, so they never come due alone.
+// learn's. A bead reopened after learn sends the epic back. Test and ship are
+// the PR path's, so they never come due alone.
 func (s state) due() (string, bool) {
 	want := "discover"
 	switch {
@@ -33,7 +34,8 @@ func (s state) due() (string, bool) {
 	case strings.TrimSpace(s.epic.Description) != "":
 		want = "plan"
 	}
-	return want, slices.Index(stages, s.stage) < slices.Index(stages, want)
+	return want, slices.Index(stages, s.stage) < slices.Index(stages, want) ||
+		s.stage == "learn" && want != "learn"
 }
 
 // next is the one step toward closing the epic, one exit rule per stage of
@@ -41,9 +43,9 @@ func (s state) due() (string, bool) {
 // has beads; build, test and ship, each bead is built, reviewed and merged
 // by the PR path (AGENTS.md, Working), which closes it; learn, a handoff is
 // written; then the epic is checked against its goal and closed. A stage
-// behind the facts is moved first.
+// out of step with the facts is moved first.
 func (s state) next() string {
-	if to, behind := s.due(); behind {
+	if to, move := s.due(); move {
 		verb := "move the epic to "
 		if s.stage == "" {
 			verb = "the epic has no stage: set it to "
