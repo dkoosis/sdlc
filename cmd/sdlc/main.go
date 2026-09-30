@@ -21,16 +21,20 @@ import (
 // as a SessionStart hook's JSON; --review names the review path for the
 // change on this branch.
 type CLI struct {
-	Banner bool   `help:"Render the banner for dk."`
-	Review bool   `help:"Name the review path for the change on this branch, and who reviews at what cost."`
-	Summon string `help:"With --review: summon that path's reviewer to this PR (number or URL)." placeholder:"PR"`
-	Hook   bool   `help:"Print SessionStart hook JSON: the banner for dk, the text for the agent."`
-	Vault  string `help:"The vault holding the North Star." env:"SDLOOP_VAULT" default:"~/nugbases/dk" type:"path"`
+	Version kong.VersionFlag `help:"Print the version and exit."`
+	Banner  bool             `help:"Render the banner for dk."`
+	Review  bool             `help:"Name the review path for the change on this branch, and who reviews at what cost."`
+	Summon  string           `help:"With --review: summon that path's reviewer to this PR (number or URL)." placeholder:"PR"`
+	Hook    bool             `help:"Print SessionStart hook JSON: the banner for dk, the text for the agent."`
+	Vault   string           `help:"The vault holding the North Star." env:"SDLOOP_VAULT" default:"~/nugbases/dk" type:"path"`
 }
+
+// version is stamped by the Makefile (-X main.version).
+var version = "dev"
 
 func main() {
 	var cli CLI
-	kong.Parse(&cli, kong.Description("Where does the work stand, and what is the next step toward done?"))
+	kong.Parse(&cli, kong.Description("Where does the work stand, and what is the next step toward done?"), kong.Vars{"version": version})
 	if err := run(context.Background(), cli, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "sdlc:", err)
 		os.Exit(1)

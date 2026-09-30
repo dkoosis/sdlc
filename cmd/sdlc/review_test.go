@@ -73,3 +73,20 @@ func TestReviewerLine(t *testing.T) {
 		t.Errorf("reviewerLine(dk) = %q; want a fallback and dk merging", got)
 	}
 }
+
+// Any file list gets a path, and dk exactly when a file is on the sensitive
+// list; no name can crash or bypass it.
+func FuzzReviewPath(f *testing.F) {
+	f.Add("cmd/sdlc/next.go", "")
+	f.Add("AGENTS.md", "docs/.claude/x")
+	f.Add(".github/", "")
+	f.Fuzz(func(t *testing.T, a, b string) {
+		files := []string{a, b}
+		p, why := reviewPath(files, measure{}, nil)
+		_, sa := sensitiveWhy(a)
+		_, sb := sensitiveWhy(b)
+		if (p == dkPath) != (sa || sb) || why == "" {
+			t.Errorf("reviewPath(%q) = %s: %s; sensitive=%v,%v", files, p, why, sa, sb)
+		}
+	})
+}
