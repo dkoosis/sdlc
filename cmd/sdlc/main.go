@@ -87,7 +87,7 @@ type view struct {
 	work  work
 	prs   []pr
 	notes []string
-	next  string
+	next  step
 }
 
 // epicView is what the banner shows of the current epic.
@@ -129,7 +129,7 @@ func report(ctx context.Context, star string) (view, error) {
 		if ok {
 			v.last = &epicView{id: on.ID, title: on.Title, handoff: h.Text}
 		}
-		v.next = "dk names the next epic's goal; then open the epic, write the goal and start it with bd update <epic> --status in_progress"
+		v.next = step{"discover", "dk names the next epic's goal; then open the epic, write the goal and start it with bd update <epic> --status in_progress", "no epic is open"}
 	} else {
 		s, err := epicState(ctx, epic)
 		if err != nil {
@@ -143,12 +143,12 @@ func report(ctx context.Context, star string) (view, error) {
 	}
 	g := <-gh
 	v.prs = g.prs
-	if step, ok := prNext(v.prs); ok {
-		v.next = step
+	if n, ok := prNext(v.prs); ok {
+		v.next = n
 	}
 	prOpen := slices.ContainsFunc(v.prs, func(p pr) bool { return p.Branch == w.branch })
-	if step, ok := workNext(w, prOpen); ok {
-		v.next = step
+	if n, ok := workNext(w, prOpen); ok {
+		v.next = n
 	}
 	if g.note != "" {
 		v.notes = append(v.notes, g.note)

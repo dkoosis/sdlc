@@ -79,21 +79,21 @@ func reviewer(pr) string { return "" }
 
 // prNext is the step the first open PR needs, ahead of any bead: finish
 // what is shipping before starting more.
-func prNext(prs []pr) (string, bool) {
+func prNext(prs []pr) (step, bool) {
 	if len(prs) == 0 {
-		return "", false
+		return step{}, false
 	}
 	p := prs[0]
 	n := strconv.Itoa(p.Number)
 	switch {
 	case p.ci() == "failing":
-		return "fix CI on #" + n + ": gh pr checks " + n, true
+		return step{"build", "fix CI on #" + n + ": gh pr checks " + n, "a failing check means it doesn't work yet, and main takes only green PRs"}, true
 	case p.ReviewDecision == "CHANGES_REQUESTED":
-		return "answer the review on #" + n, true
+		return step{"test", "answer the review on #" + n, "a reviewer asked for changes"}, true
 	case p.ci() == "running":
-		return "wait for CI on #" + n + ": gh pr checks " + n + " --watch", true
+		return step{"build", "wait for CI on #" + n + ": gh pr checks " + n + " --watch", "CI has not yet shown that it works"}, true
 	case reviewer(p) != "":
-		return "ask " + reviewer(p) + " to review #" + n, true
+		return step{"test", "ask " + reviewer(p) + " to review #" + n, "someone who didn't build it has to agree"}, true
 	}
-	return "merge #" + n + ": gh pr merge " + n + " --squash --delete-branch", true
+	return step{"ship", "merge #" + n + ": gh pr merge " + n + " --squash --delete-branch", "CI is green and no review is pending: merging makes it live"}, true
 }

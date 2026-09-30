@@ -21,16 +21,17 @@ func TestWorkNext(t *testing.T) {
 		w      work
 		prOpen bool
 		want   string
+		serves string
 	}{
-		{"clean main", work{branch: "main"}, false, ""},
-		{"main ahead", work{branch: "main", pending: 1}, false, "main has commits not pushed (1)"},
-		{"branch ahead", work{branch: "x", pending: 2}, true, "push x (commits not pushed: 2)"},
-		{"changes, no PR: still building", work{branch: "x", changed: 3}, false, ""},
-		{"changes under a PR", work{branch: "x", changed: 3}, true, "commit and push the changes on x"},
+		{"clean main", work{branch: "main"}, false, "", ""},
+		{"main ahead", work{branch: "main", pending: 1}, false, "move main's commits not pushed (1)", "ship"},
+		{"branch ahead", work{branch: "x", pending: 2}, true, "push x (commits not pushed: 2)", "build"},
+		{"changes, no PR: still building", work{branch: "x", changed: 3}, false, "", ""},
+		{"changes under a PR", work{branch: "x", changed: 3}, true, "commit and push the changes on x", "build"},
 	}
 	for _, tt := range tests {
 		got, ok := workNext(tt.w, tt.prOpen)
-		if ok != (tt.want != "") || !strings.HasPrefix(got, tt.want) {
+		if ok != (tt.want != "") || !strings.HasPrefix(got.do, tt.want) || got.stage != tt.serves || ok && got.why == "" {
 			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
 		}
 	}
