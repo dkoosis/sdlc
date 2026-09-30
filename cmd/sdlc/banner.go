@@ -62,7 +62,7 @@ func banner(star string, e *epicView, next string, st style, width int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s %s\n", st.sgr("38;5;179", "▌"), st.sgr("1", "★ "+wrap(star, width-4, "    ")))
 	if e != nil {
-		fmt.Fprintf(&b, "\n◼ %s (%d/%d)\n", e.title, e.closed, e.total)
+		fmt.Fprintf(&b, "\n◼ %s (%d/%d) %s\n", e.title, e.closed, e.total, st.sgr("38;5;245", e.id))
 		fmt.Fprintf(&b, "  %s\n", strip(e.stage, st))
 		if e.handoff != "" {
 			fmt.Fprintf(&b, "  %s\n", st.sgr("38;5;245", wrap(e.handoff, width-2, "  ")))

@@ -9,9 +9,9 @@ import (
 // has no escape codes and NO_COLOR keeps only bold.
 func TestBanner(t *testing.T) {
 	star := "sdloop keeps every session and agent pointed at dk's goal"
-	e := &epicView{title: "Ship it", stage: "build", closed: 2, total: 5, handoff: "handoff: built it"}
+	e := &epicView{id: "e-1", title: "Ship it", stage: "build", closed: 2, total: 5, handoff: "handoff: built it"}
 	got := banner(star, e, "start x", plain, 24)
-	want := "▌ ★ sdloop keeps every\n    session and agent\n    pointed at dk's goal\n\n◼ Ship it (2/5)\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n  handoff: built it\n\n▶ Next: start x\n"
+	want := "▌ ★ sdloop keeps every\n    session and agent\n    pointed at dk's goal\n\n◼ Ship it (2/5) e-1\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n  handoff: built it\n\n▶ Next: start x\n"
 	if got != want {
 		t.Errorf("plain banner\n got %q\nwant %q", got, want)
 	}
