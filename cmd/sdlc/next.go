@@ -15,6 +15,7 @@ type bead struct {
 	Status      string   `json:"status"`
 	Type        string   `json:"issue_type"`
 	Labels      []string `json:"labels"`
+	ClosedAt    string   `json:"closed_at"`
 }
 
 // comment is a note on the epic. A handoff is a comment that starts with
@@ -30,7 +31,7 @@ type comment struct {
 // by the PR path (AGENTS.md, Working), which closes it; learn, a handoff is
 // written; then the epic is checked against its goal and closed. open is
 // the epic's beads not yet closed; ready is those bd says can start;
-// handoff is whether the epic has one.
+// handoff is whether the epic has one written after its last bead closed.
 func next(epic bead, total int, open, ready []bead, handoff bool) string {
 	switch {
 	case strings.TrimSpace(epic.Description) == "":

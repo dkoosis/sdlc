@@ -90,6 +90,10 @@ func report(ctx context.Context, star string) (string, error) {
 	// Old stage moves are recorded as event beads; they are not work.
 	beads = slices.DeleteFunc(beads, func(b bead) bool { return b.Type == "event" })
 	total := len(beads)
+	lastClosed := ""
+	for _, b := range beads {
+		lastClosed = max(lastClosed, b.ClosedAt) // RFC 3339 sorts as text
+	}
 	open := slices.DeleteFunc(beads, func(b bead) bool { return b.Status == "closed" })
 	if err := bdJSON(ctx, &ready, "ready", "--parent", epic.ID); err != nil {
 		return "", err
@@ -98,11 +102,11 @@ func report(ctx context.Context, star string) (string, error) {
 		return "", err
 	}
 	fmt.Fprintf(&b, "epic %s: %s (%d of %d beads closed)\n", epic.ID, epic.Title, total-len(open), total)
-	h, handoff := lastHandoff(comments)
-	if handoff {
+	h, ok := lastHandoff(comments)
+	if ok {
 		fmt.Fprintf(&b, "last %s (%s)\n", withoutNext(h.Text), h.CreatedAt[:min(10, len(h.CreatedAt))])
 	}
-	fmt.Fprintf(&b, "next: %s\n", next(epic, total, open, ready, handoff))
+	fmt.Fprintf(&b, "next: %s\n", next(epic, total, open, ready, ok && h.CreatedAt > lastClosed))
 	return b.String(), nil
 }
 
