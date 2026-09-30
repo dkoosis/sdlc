@@ -5,14 +5,15 @@ import (
 	"testing"
 )
 
-// The North Star is shown whole, wrapped under its first word; plain output
-// has no escape codes and NO_COLOR keeps only bold.
+// The North Star is shown whole, wrapped under its first word; the next
+// step has its stage, why and alignment question; plain output has no
+// escape codes and NO_COLOR keeps only bold.
 func TestBanner(t *testing.T) {
 	star := "sdloop keeps every session and agent pointed at dk's goal"
 	e := &epicView{id: "e-1", title: "Ship it", stage: "build", closed: 2, total: 5, handoff: "handoff: built it"}
-	v := view{star: star, epic: e, work: work{branch: "main"}, next: step{"build", "start x", "it is ready"}}
+	v := view{star: star, epic: e, work: work{branch: "main"}, next: step{stage: "build", do: "start x", why: "it is ready", ask: "still aligned?"}}
 	got := banner(v, plain, 24)
-	want := "▌ ★ sdloop keeps every\n    session and agent\n    pointed at dk's goal\n\n◼ Ship it (2/5) e-1\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n  handoff: built it\n\n▶ Next (build): start x\n  why: it is ready\n"
+	want := "▌ ★ sdloop keeps every\n    session and agent\n    pointed at dk's goal\n\n◼ Ship it (2/5) e-1\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n  handoff: built it\n\n▶ Next (build): start x\n  why: it is ready\n  ask: still aligned?\n"
 	if got != want {
 		t.Errorf("plain banner\n got %q\nwant %q", got, want)
 	}
@@ -27,7 +28,7 @@ func TestBanner(t *testing.T) {
 // Open PRs and a source that could not answer sit between the epic and the
 // next step; with no epic open, the banner still names the next step.
 func TestBannerPRsAndNotes(t *testing.T) {
-	v := view{star: "s", work: work{branch: "b", changed: 2, pending: 1}, prs: []pr{{Number: 9, Title: "feat: x"}}, notes: []string{"GitHub unavailable: no answer in 3s"}, next: step{"discover", "open an epic", "none is open"}}
+	v := view{star: "s", work: work{branch: "b", changed: 2, pending: 1}, prs: []pr{{Number: 9, Title: "feat: x"}}, notes: []string{"GitHub unavailable: no answer in 3s"}, next: step{stage: "discover", do: "open an epic", why: "none is open"}}
 	want := "▌ ★ s\n\n⎇ b · changed files: 2 · commits not pushed: 1\n◇ #9 feat: x · CI running\n! GitHub unavailable: no answer in 3s\n\n▶ Next (discover): open an epic\n  why: none is open\n"
 	if got := banner(v, plain, 80); got != want {
 		t.Errorf("got %q\nwant %q", got, want)
@@ -37,7 +38,7 @@ func TestBannerPRsAndNotes(t *testing.T) {
 // With no epic open, the banner shows the closed epic with the last handoff,
 // and the handoff whole, its own next included.
 func TestBannerLastHandoff(t *testing.T) {
-	v := view{star: "s", work: work{branch: "main"}, last: &epicView{id: "e-1", title: "Ship it", handoff: "handoff: shipped. next: dk names the goal"}, next: step{"discover", "dk names the next epic's goal", "no epic is open"}}
+	v := view{star: "s", work: work{branch: "main"}, last: &epicView{id: "e-1", title: "Ship it", handoff: "handoff: shipped. next: dk names the goal"}, next: step{stage: "discover", do: "dk names the next epic's goal", why: "no epic is open"}}
 	want := "▌ ★ s\n\n◻ Ship it (closed) e-1\n  handoff: shipped. next: dk names the goal\n\n▶ Next (discover): dk names the next epic's goal\n  why: no epic is open\n"
 	if got := banner(v, plain, 80); got != want {
 		t.Errorf("got %q\nwant %q", got, want)
