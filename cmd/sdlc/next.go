@@ -68,9 +68,37 @@ func epicPR(prs []pr, s state) *pr {
 }
 
 // step is a next step: what to do, the stage it serves and why
-// (assignment.md, The engine).
+// (assignment.md, The engine), and at a stage move the alignment question
+// to answer first.
 type step struct {
 	stage, do, why string
+	ask            string
+}
+
+// measure is the North Star measure the epic's goal names, from the text
+// after "North Star measure …:" to the end of that sentence.
+func measure(desc string) (string, bool) {
+	i := strings.Index(strings.ToLower(desc), "north star measure")
+	if i < 0 {
+		return "", false
+	}
+	_, rest, ok := strings.Cut(desc[i:], ":")
+	rest = strings.TrimSpace(rest)
+	if j := strings.IndexAny(rest, ".\n"); j >= 0 {
+		rest = rest[:j]
+	}
+	return rest, ok && rest != ""
+}
+
+// align is the alignment question at a move into plan, build or learn
+// (assignment.md, Alignment): upward, does the epic still move its measure;
+// downward, from build on, do its beads add up to its goal.
+func align(to, m string) string {
+	q := "does this epic still move the North Star measure: " + m + "?"
+	if to != "plan" {
+		q += " Do its beads add up to its goal?"
+	}
+	return q
 }
 
 // next is the one step toward closing the epic, one exit rule per stage of
@@ -81,40 +109,49 @@ type step struct {
 // out of step with the facts is moved first.
 func (s state) next() step {
 	if to, why, move := s.due(); move {
+		m, named := measure(s.epic.Description)
+		checked := to == "plan" || to == "build" || to == "learn"
+		if checked && !named {
+			return step{stage: "discover", do: "name the North Star measure this epic moves, in its goal: North Star measure: …", why: "the epic is ready for " + to + ", but its goal names no measure to check it against"}
+		}
 		verb := "move the epic to "
 		if s.stage == "" {
 			verb = "the epic has no stage: set it to "
 		}
-		return step{to, verb + to + ": bd set-state " + s.epic.ID + " stage=" + to + ` --reason "` + why + `"`, why + ", so the stage should say " + to}
+		st := step{stage: to, do: verb + to + ": bd set-state " + s.epic.ID + " stage=" + to + ` --reason "` + why + `"`, why: why + ", so the stage should say " + to}
+		if checked {
+			st.ask = align(to, m)
+		}
+		return st
 	}
 	switch {
 	case strings.TrimSpace(s.epic.Description) == "":
-		return step{"discover", "write the epic's goal: what will be true, and the North Star measure it moves", "without a goal nothing says what done means"}
+		return step{stage: "discover", do: "write the epic's goal: what will be true, and a line North Star measure: … naming the measure it moves", why: "without a goal nothing says what done means"}
 	case s.total == 0:
-		return step{"plan", "break the epic into beads, each titled with what will be true when it's done", "the goal is written but nothing is broken out to build"}
+		return step{stage: "plan", do: "break the epic into beads, each titled with what will be true when it's done", why: "the goal is written but nothing is broken out to build"}
 	}
 	for _, b := range s.open {
 		if b.Status == "in_progress" && !needsDK(b) {
-			return step{"build", "continue " + b.ID + ": " + b.Title, "it is already started: finish it before starting more"}
+			return step{stage: "build", do: "continue " + b.ID + ": " + b.Title, why: "it is already started: finish it before starting more"}
 		}
 	}
 	for _, b := range s.ready {
 		if !needsDK(b) {
-			return step{"build", "start " + b.ID + ": " + b.Title, "nothing is in progress and bd says this one is ready"}
+			return step{stage: "build", do: "start " + b.ID + ": " + b.Title, why: "nothing is in progress and bd says this one is ready"}
 		}
 	}
 	for _, b := range s.open {
 		if needsDK(b) {
-			return step{"plan", "ask dk " + b.ID + ": " + b.Title, "it is an open question, and no settled bead can start"}
+			return step{stage: "plan", do: "ask dk " + b.ID + ": " + b.Title, why: "it is an open question, and no settled bead can start"}
 		}
 	}
 	switch {
 	case len(s.open) > 0:
-		return step{"build", "every open bead is blocked: see bd blocked", "no open bead can start until what blocks it is done"}
+		return step{stage: "build", do: "every open bead is blocked: see bd blocked", why: "no open bead can start until what blocks it is done"}
 	case !s.handoff:
-		return step{"learn", "every bead is closed: leave a handoff on the epic, what was decided and what comes next", "the next session carries on from the handoff"}
+		return step{stage: "learn", do: "every bead is closed: leave a handoff on the epic, what was decided and what comes next", why: "the next session carries on from the handoff"}
 	}
-	return step{"learn", "every bead is closed: have someone who didn't build it check the epic against its goal, then close it", "closed beads don't prove the epic met its goal"}
+	return step{stage: "learn", do: "every bead is closed: have someone who didn't build it check the epic against its goal, then close it", why: "closed beads don't prove the epic met its goal"}
 }
 
 func needsDK(b bead) bool {

@@ -9,7 +9,7 @@ import (
 // stage it serves and why.
 func TestNext(t *testing.T) {
 	var (
-		goal    = bead{Description: "Goal: x"}
+		goal    = bead{Description: "Goal: x.\n\nNorth Star measure: fewer restatements. Today dk restates."}
 		claimed = bead{ID: "e.1", Title: "A", Status: "in_progress"}
 		ready   = bead{ID: "e.2", Title: "B", Status: "open"}
 		blocked = bead{ID: "e.3", Title: "C", Status: "open"}
@@ -57,7 +57,7 @@ func TestNext(t *testing.T) {
 // learn when no bead is left. While GitHub cannot answer, the stage holds.
 func TestNextPR(t *testing.T) {
 	var (
-		goal    = bead{ID: "e", Description: "Goal: x"}
+		goal    = bead{ID: "e", Description: "Goal: x. North Star measure: y"}
 		left    = []bead{{ID: "e.1", Title: "A", Status: "in_progress"}}
 		green   = []check{{Status: "COMPLETED", Conclusion: "SUCCESS"}}
 		running = []check{{Status: "IN_PROGRESS"}}
@@ -84,6 +84,55 @@ func TestNextPR(t *testing.T) {
 			got := s.next()
 			if !strings.Contains(got.do, tt.want) || got.stage != tt.serves || got.why == "" {
 				t.Errorf("next = %+v, want it to contain %q, serve %s and say why", got, tt.want, tt.serves)
+			}
+		})
+	}
+}
+
+// At a move into plan, build or learn, the step asks whether the epic still
+// moves its North Star measure, and from build on whether its beads add up
+// to its goal. A goal with no measure names one first.
+func TestNextAligns(t *testing.T) {
+	var (
+		goal    = bead{Description: "Goal: x.\nNorth Star measure: fewer restatements. Today dk restates."}
+		noMeas  = bead{Description: "Goal: x"}
+		ready   = []bead{{ID: "e.1", Status: "open"}}
+		running = &pr{Number: 9, Checks: []check{{Status: "IN_PROGRESS"}}}
+	)
+	tests := []struct {
+		name  string
+		stage string
+		epic  bead
+		total int
+		open  []bead
+		pr    *pr
+		want  string
+		ask   []string
+		noAsk []string
+	}{
+		{"into plan, no measure", "discover", noMeas, 0, nil, nil, "name the North Star measure", nil, nil},
+		{"into build, no measure", "plan", noMeas, 1, ready, nil, "name the North Star measure", nil, nil},
+		{"into plan", "discover", goal, 0, nil, nil, "move the epic to plan", []string{"still move the North Star measure: fewer restatements?"}, []string{"beads"}},
+		{"into build", "plan", goal, 1, ready, nil, "move the epic to build", []string{"fewer restatements?", "beads add up"}, nil},
+		{"into learn", "ship", goal, 1, nil, nil, "move the epic to learn", []string{"fewer restatements?", "beads add up"}, nil},
+		{"into test: no question", "build", noMeas, 1, ready, running, "move the epic to test", nil, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := state{stage: tt.stage, epic: tt.epic, total: tt.total, open: tt.open, pr: tt.pr}
+			got := s.next()
+			if !strings.Contains(got.do, tt.want) || got.why == "" || (tt.ask == nil) != (got.ask == "") {
+				t.Errorf("next = %+v, want it to contain %q and ask %v", got, tt.want, tt.ask)
+			}
+			for _, q := range tt.ask {
+				if !strings.Contains(got.ask, q) {
+					t.Errorf("ask = %q, want %q", got.ask, q)
+				}
+			}
+			for _, q := range tt.noAsk {
+				if strings.Contains(got.ask, q) {
+					t.Errorf("ask = %q, want no %q", got.ask, q)
+				}
 			}
 		})
 	}

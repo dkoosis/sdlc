@@ -87,13 +87,13 @@ func prNext(prs []pr) (step, bool) {
 	n := strconv.Itoa(p.Number)
 	switch {
 	case p.ci() == "failing":
-		return step{"build", "fix CI on #" + n + ": gh pr checks " + n, "a failing check means it doesn't work yet, and main takes only green PRs"}, true
+		return step{stage: "build", do: "fix CI on #" + n + ": gh pr checks " + n, why: "a failing check means it doesn't work yet, and main takes only green PRs"}, true
 	case p.ReviewDecision == "CHANGES_REQUESTED":
-		return step{"test", "answer the review on #" + n, "a reviewer asked for changes"}, true
+		return step{stage: "test", do: "answer the review on #" + n, why: "a reviewer asked for changes"}, true
 	case p.ci() == "running":
-		return step{"build", "wait for CI on #" + n + ": gh pr checks " + n + " --watch", "CI has not yet shown that it works"}, true
+		return step{stage: "build", do: "wait for CI on #" + n + ": gh pr checks " + n + " --watch", why: "CI has not yet shown that it works"}, true
 	case reviewer(p) != "":
-		return step{"test", "ask " + reviewer(p) + " to review #" + n, "someone who didn't build it has to agree"}, true
+		return step{stage: "test", do: "ask " + reviewer(p) + " to review #" + n, why: "someone who didn't build it has to agree"}, true
 	}
-	return step{"ship", "merge #" + n + ": gh pr merge " + n + " --squash --delete-branch", "CI is green and no review is pending: merging makes it live"}, true
+	return step{stage: "ship", do: "merge #" + n + ": gh pr merge " + n + " --squash --delete-branch", why: "CI is green and no review is pending: merging makes it live"}, true
 }
