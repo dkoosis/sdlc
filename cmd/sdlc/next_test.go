@@ -74,6 +74,7 @@ func TestNextPR(t *testing.T) {
 		{"PR opened", "build", left, &pr{Number: 9, Checks: running}, false, "move the epic to test", "test"},
 		{"PR green", "test", left, &pr{Number: 9, Checks: green}, false, "move the epic to ship", "ship"},
 		{"green, changes requested", "ship", left, &pr{Number: 9, Checks: green, ReviewDecision: "CHANGES_REQUESTED"}, false, "move the epic to test", "test"},
+		{"green, dk reviews", "ship", left, &pr{Number: 9, Checks: green, Files: []file{{Path: "Makefile"}}}, false, "move the epic to test", "test"},
 		{"merged, beads left", "ship", left, nil, false, "move the epic to build", "build"},
 		{"merged, none left", "ship", nil, nil, false, "move the epic to learn", "learn"},
 		{"GitHub silent", "test", left, nil, true, "continue e.1", "build"},

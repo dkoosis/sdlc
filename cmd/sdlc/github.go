@@ -20,7 +20,7 @@ func openPRs(ctx context.Context) ([]pr, string) {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	var prs []pr
-	raw, err := command(ctx, "gh", "pr", "list", "--state", "open", "--json", "number,title,headRefName,statusCheckRollup,reviewDecision")
+	raw, err := command(ctx, "gh", "pr", "list", "--state", "open", "--json", "number,title,headRefName,statusCheckRollup,reviewDecision,files")
 	if err == nil {
 		err = decode(raw, &prs)
 	}
@@ -72,10 +72,23 @@ func (p pr) ci() string {
 	return "green"
 }
 
-// reviewer is who is asked to review p. A stub on hold until snipe can
-// score a change (sdloop-1sk.2): it asks no one, and never a reviewer that
-// has a quota or costs money.
-func reviewer(pr) string { return "" }
+// dkReviews is what a PR touches that only dk reviews: the spec, the gate
+// and what steers agents. A name ending in "/" is a directory at the root.
+var dkReviews = []string{"assignment.md", "AGENTS.md", "CLAUDE.md", ".claude/", "cc", "Makefile", ".golangci.yml", ".github/"}
+
+// reviewer is who reviews p: dk when it touches dkReviews, else no one, since
+// no reviewer has budget left. A stand-in, to be replaced once snipe can
+// score a change (sdloop-1sk.2); it never asks a reviewer that costs money.
+func reviewer(p pr) string {
+	for _, f := range p.Files {
+		for _, n := range dkReviews {
+			if f.Path == n || strings.HasSuffix(n, "/") && strings.HasPrefix(f.Path, n) {
+				return "dk"
+			}
+		}
+	}
+	return ""
+}
 
 // prNext is the step the first open PR needs, ahead of any bead: finish
 // what is shipping before starting more.
@@ -92,8 +105,8 @@ func prNext(prs []pr) (step, bool) {
 		return step{stage: "test", do: "answer the review on #" + n, why: "a reviewer asked for changes"}, true
 	case p.ci() == "running":
 		return step{stage: "build", do: "wait for CI on #" + n + ": gh pr checks " + n + " --watch", why: "CI has not yet shown that it works"}, true
-	case reviewer(p) != "":
-		return step{stage: "test", do: "ask " + reviewer(p) + " to review #" + n, why: "someone who didn't build it has to agree"}, true
+	case reviewer(p) == "dk":
+		return step{stage: "test", do: "dk reviews and merges #" + n + ": gh pr diff " + n, why: "it changes the spec, the gate or what steers agents, which only dk reviews"}, true
 	}
 	return step{stage: "ship", do: "merge #" + n + ": gh pr merge " + n + " --squash --delete-branch", why: "CI is green and no review is pending: merging makes it live"}, true
 }
