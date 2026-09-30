@@ -5,23 +5,53 @@ import (
 	"strings"
 )
 
-// state is what the engine knows about the current epic: how many beads it
-// has, which are still open, which bd says can start, and whether a handoff
-// was written after its last bead closed.
+// stages is the map, in order (assignment.md, The map).
+var stages = []string{"discover", "plan", "build", "test", "ship", "learn"}
+
+// state is what the engine knows about the current epic: its stage, how many
+// beads it has, which are still open, which bd says can start, and whether a
+// handoff was written after its last bead closed.
 type state struct {
 	epic        bead
+	stage       string // "" when none is set
 	total       int
 	open, ready []bead
 	comments    []comment
 	handoff     bool
 }
 
+// due is the stage the facts support, when the epic's stage must move to it:
+// a goal written is plan's door, beads is build's, every bead closed is
+// learn's. A bead reopened after learn sends the epic back. Test and ship are
+// the PR path's, so they never come due alone.
+func (s state) due() (string, bool) {
+	want := "discover"
+	switch {
+	case s.total > 0 && len(s.open) == 0:
+		want = "learn"
+	case s.total > 0:
+		want = "build"
+	case strings.TrimSpace(s.epic.Description) != "":
+		want = "plan"
+	}
+	return want, slices.Index(stages, s.stage) < slices.Index(stages, want) ||
+		s.stage == "learn" && want != "learn"
+}
+
 // next is the one step toward closing the epic, one exit rule per stage of
 // assignment.md's done-when table: discover, the epic has a goal; plan, it
 // has beads; build, test and ship, each bead is built, reviewed and merged
 // by the PR path (AGENTS.md, Working), which closes it; learn, a handoff is
-// written; then the epic is checked against its goal and closed.
+// written; then the epic is checked against its goal and closed. A stage
+// out of step with the facts is moved first.
 func (s state) next() string {
+	if to, move := s.due(); move {
+		verb := "move the epic to "
+		if s.stage == "" {
+			verb = "the epic has no stage: set it to "
+		}
+		return verb + to + ": bd set-state " + s.epic.ID + " stage=" + to + ` --reason "…"`
+	}
 	switch {
 	case strings.TrimSpace(s.epic.Description) == "":
 		return "write the epic's goal: what will be true, and the North Star measure it moves"

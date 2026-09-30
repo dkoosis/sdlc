@@ -48,12 +48,18 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	s, err := report(ctx, northStar(cli.Vault, root))
+	star := northStar(cli.Vault, root)
+	width := termWidth(ctx)
+	s, err := report(ctx, star, bannerStyle(), width)
 	if err != nil {
 		return err
 	}
 	if !cli.Hook {
 		return write(out, s)
+	}
+	agent, err := report(ctx, star, plain, 80)
+	if err != nil {
+		return err
 	}
 	var h struct {
 		SystemMessage string `json:"systemMessage"`
@@ -64,7 +70,7 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 	}
 	h.SystemMessage = "\n" + s
 	h.Specific.Event = "SessionStart"
-	h.Specific.Context = s
+	h.Specific.Context = agent
 	b, err := json.Marshal(h)
 	if err != nil {
 		return fmt.Errorf("hook json: %w", err)
@@ -72,29 +78,33 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 	return write(out, string(b)+"\n")
 }
 
-// report reads the current epic from bd and says what it is for, how far
+// epicView is what the banner shows of the current epic.
+type epicView struct {
+	id, title     string
+	stage         string
+	closed, total int
+	handoff       string
+}
+
+// report reads the current epic from bd and lays out what it is for, how far
 // it has come, what the last session left, and the next step.
-func report(ctx context.Context, star string) (string, error) {
-	var b strings.Builder
-	fmt.Fprintf(&b, "north star: %s\n", star)
+func report(ctx context.Context, star string, st style, width int) (string, error) {
 	epic, found, err := currentEpic(ctx)
 	if err != nil {
 		return "", err
 	}
 	if !found {
-		b.WriteString("next: open an epic and start it with bd update <epic> --status in_progress\n")
-		return b.String(), nil
+		return banner(star, nil, "open an epic and start it with bd update <epic> --status in_progress", st, width), nil
 	}
 	s, err := epicState(ctx, epic)
 	if err != nil {
 		return "", err
 	}
-	fmt.Fprintf(&b, "epic %s: %s (%d of %d beads closed)\n", epic.ID, epic.Title, s.total-len(s.open), s.total)
+	e := &epicView{id: epic.ID, title: epic.Title, stage: s.stage, closed: s.total - len(s.open), total: s.total}
 	if h, ok := lastHandoff(s.comments); ok {
-		fmt.Fprintf(&b, "last %s (%s)\n", withoutNext(h.Text), h.CreatedAt[:min(10, len(h.CreatedAt))])
+		e.handoff = withoutNext(h.Text)
 	}
-	fmt.Fprintf(&b, "next: %s\n", s.next())
-	return b.String(), nil
+	return banner(star, e, s.next(), st, width), nil
 }
 
 // northStar is the ★ headline of the repo's North Star in the vault, at

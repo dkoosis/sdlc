@@ -1,0 +1,131 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// style is how much terminal styling the banner may use.
+type style int
+
+const (
+	plain style = iota // no escape codes
+	bold               // NO_COLOR: bold only
+	color              // house palette (css:cli): gold 179, grey 245
+)
+
+// sgr wraps s in an SGR sequence when the style allows it.
+func (st style) sgr(code, s string) string {
+	if st == plain || (st == bold && code != "1") {
+		return s
+	}
+	return "\033[" + code + "m" + s + "\033[0m"
+}
+
+// bannerStyle is color, or bold only under NO_COLOR. The banner is for dk,
+// so it is styled even when captured by a hook or a ! command.
+func bannerStyle() style {
+	if os.Getenv("NO_COLOR") != "" {
+		return bold
+	}
+	return color
+}
+
+// strip renders the stage strip: ▪ for done and current, ▫ for not started.
+// Color (sage done, gold current) and a bold name mark where the epic is;
+// the glyphs alone show how far it has come.
+func strip(stage string, st style) string {
+	cur := slices.Index(stages, stage)
+	parts := make([]string, len(stages))
+	for i, s := range stages {
+		switch {
+		case i < cur:
+			parts[i] = st.sgr("38;5;108", "▪ "+s)
+		case i == cur:
+			parts[i] = st.sgr("38;5;179", "▪ "+st.sgr("1", s))
+		default:
+			parts[i] = st.sgr("38;5;245", "▫ "+s)
+		}
+	}
+	return strings.Join(parts, "  ")
+}
+
+// banner is the report laid out to scan: ▌ the North Star, wrapped; ◼ the
+// epic and how many of its beads are closed; its stage strip; the last
+// handoff, dimmed; ▶ the next step. The glyphs carry the layout when color does not.
+func banner(star string, e *epicView, next string, st style, width int) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s %s\n", st.sgr("38;5;179", "▌"), st.sgr("1", "★ "+wrap(star, width-4, "    ")))
+	if e != nil {
+		fmt.Fprintf(&b, "\n◼ %s (%d/%d) %s\n", e.title, e.closed, e.total, st.sgr("38;5;245", e.id))
+		fmt.Fprintf(&b, "  %s\n", strip(e.stage, st))
+		if e.handoff != "" {
+			fmt.Fprintf(&b, "  %s\n", st.sgr("38;5;245", wrap(e.handoff, width-2, "  ")))
+		}
+	}
+	fmt.Fprintf(&b, "\n%s %s %s\n", st.sgr("38;5;179", "▶"), st.sgr("1", "Next:"), next)
+	return b.String()
+}
+
+// wrap breaks s into lines of at most width runes, starting each line
+// after the first with indent.
+func wrap(s string, width int, indent string) string {
+	var b strings.Builder
+	n := 0
+	for i, w := range strings.Fields(s) {
+		switch {
+		case i > 0 && n+1+len([]rune(w)) > width:
+			b.WriteString("\n" + indent)
+			n = 0
+		case i > 0:
+			b.WriteString(" ")
+			n++
+		}
+		b.WriteString(w)
+		n += len([]rune(w))
+	}
+	return b.String()
+}
+
+// termWidth is the width the banner may fill: dk's terminal less Claude
+// Code's indent, or 80 when there is no terminal to ask. A hook has no
+// terminal of its own, so it asks the nearest ancestor's (Claude Code's).
+func termWidth(ctx context.Context) int {
+	tty := "/dev/tty"
+	for pid := os.Getppid(); pid > 1; {
+		if n, ok := ttyCols(ctx, tty); ok {
+			return n - 6
+		}
+		out, err := command(ctx, "ps", "-o", "tty=,ppid=", "-p", strconv.Itoa(pid))
+		name, parent, _ := strings.Cut(out, " ")
+		if err != nil {
+			break
+		}
+		tty = "/dev/" + name
+		pid, _ = strconv.Atoi(strings.TrimSpace(parent))
+	}
+	return 80
+}
+
+// ttyCols asks the terminal at path how many columns it has.
+func ttyCols(ctx context.Context, path string) (int, bool) {
+	tty, err := os.Open(path)
+	if err != nil {
+		return 0, false
+	}
+	defer func() { _ = tty.Close() }()
+	cmd := exec.CommandContext(ctx, "stty", "size")
+	cmd.Stdin = tty
+	out, err := cmd.Output()
+	if err != nil {
+		return 0, false
+	}
+	_, cols, _ := strings.Cut(strings.TrimSpace(string(out)), " ")
+	n, err := strconv.Atoi(cols)
+	return n, err == nil && n >= 40
+}
