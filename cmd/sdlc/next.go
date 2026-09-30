@@ -15,6 +15,7 @@ type bead struct {
 	Status      string   `json:"status"`
 	Type        string   `json:"issue_type"`
 	Labels      []string `json:"labels"`
+	ClosedAt    string   `json:"closed_at"`
 }
 
 // comment is a note on the epic. A handoff is a comment that starts with
@@ -24,11 +25,14 @@ type comment struct {
 	CreatedAt string `json:"created_at"`
 }
 
-// next is the one step toward closing the epic: give it a goal, break it
-// into beads, finish what's claimed, start what's ready, ask dk, and once
-// every bead is closed, check the epic against its goal. open is the
-// epic's beads not yet closed; ready is those bd says can start.
-func next(epic bead, total int, open, ready []bead) string {
+// next is the one step toward closing the epic, one exit rule per stage of
+// assignment.md's done-when table: discover, the epic has a goal; plan, it
+// has beads; build, test and ship, each bead is built, reviewed and merged
+// by the PR path (AGENTS.md, Working), which closes it; learn, a handoff is
+// written; then the epic is checked against its goal and closed. open is
+// the epic's beads not yet closed; ready is those bd says can start;
+// handoff is whether the epic has one written after its last bead closed.
+func next(epic bead, total int, open, ready []bead, handoff bool) string {
 	switch {
 	case strings.TrimSpace(epic.Description) == "":
 		return "write the epic's goal: what will be true, and the North Star measure it moves"
@@ -52,6 +56,9 @@ func next(epic bead, total int, open, ready []bead) string {
 	}
 	if len(open) > 0 {
 		return "every open bead is blocked: see bd blocked"
+	}
+	if !handoff {
+		return "every bead is closed: leave a handoff on the epic, what was decided and what comes next"
 	}
 	return "every bead is closed: have someone who didn't build it check the epic against its goal, then close it"
 }

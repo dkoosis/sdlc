@@ -15,24 +15,26 @@ func TestNext(t *testing.T) {
 		ask     = bead{ID: "e.4", Title: "Where?", Status: statusOpen, Labels: []string{"needs-dk"}}
 	)
 	tests := []struct {
-		name  string
-		epic  bead
-		total int
-		open  []bead
-		ready []bead
-		want  string
+		name    string
+		epic    bead
+		total   int
+		open    []bead
+		ready   []bead
+		handoff bool
+		want    string
 	}{
-		{"no goal", bead{}, 0, nil, nil, "write the epic's goal"},
-		{"no beads", goal, 0, nil, nil, "break the epic into beads"},
-		{"finish claimed first", goal, 2, []bead{claimed, ready}, []bead{ready}, "continue e.1"},
-		{"start ready", goal, 2, []bead{ask, ready}, []bead{ask, ready}, "start e.2"},
-		{"ask dk", goal, 2, []bead{blocked, ask}, []bead{ask}, "ask dk e.4"},
-		{"blocked", goal, 1, []bead{blocked}, nil, "blocked"},
-		{"all closed", goal, 3, nil, nil, "check the epic against its goal"},
+		{"no goal", bead{}, 0, nil, nil, false, "write the epic's goal"},
+		{"no beads", goal, 0, nil, nil, false, "break the epic into beads"},
+		{"finish claimed first", goal, 2, []bead{claimed, ready}, []bead{ready}, false, "continue e.1"},
+		{"start ready", goal, 2, []bead{ask, ready}, []bead{ask, ready}, false, "start e.2"},
+		{"ask dk", goal, 2, []bead{blocked, ask}, []bead{ask}, false, "ask dk e.4"},
+		{"blocked", goal, 1, []bead{blocked}, nil, false, "blocked"},
+		{"all closed, no handoff", goal, 3, nil, nil, false, "leave a handoff"},
+		{"all closed", goal, 3, nil, nil, true, "check the epic against its goal"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := next(tt.epic, tt.total, tt.open, tt.ready); !strings.Contains(got, tt.want) {
+			if got := next(tt.epic, tt.total, tt.open, tt.ready, tt.handoff); !strings.Contains(got, tt.want) {
 				t.Errorf("next = %q, want it to contain %q", got, tt.want)
 			}
 		})
