@@ -17,7 +17,7 @@ The engine is plain rules, with no model: the same facts always give the same st
 
 ## The map
 
-Each epic sits at one of six fixed stages:
+Each epic sits at one of six fixed stages. The order is the usual direction of travel, not a one-way pipeline: expect to loop, especially between discovery and planning.
 
 | Stage | Done when… | The engine knows it by |
 |---|---|---|
@@ -28,7 +28,7 @@ Each epic sits at one of six fixed stages:
 | Ship | it's *live* | that PR is green and waits to merge |
 | Learn | the next session can *carry on* | every bead is closed; a handoff is written |
 
-The stage follows the facts both ways. A merge with beads still open sends the epic back to build, and so does a bead reopened after learn. Each move is recorded with `bd set-state <epic> stage=<name> --reason "…"`.
+Moves go back as well as forward. Planning often sends an epic back to discovery when the goal turns out unclear, and building can turn up a gap that sends it back to plan. The agent or dk makes those moves, since they're judgment. The engine moves the epic back itself where the facts show it: a merge with beads still open returns it to build, and so does a bead reopened after learn. Every move, forward or back, is recorded with `bd set-state <epic> stage=<name> --reason "…"`, so the loops stay visible.
 
 Before a step goes through, the engine checks the checkout and the PRs. Commits not yet pushed go up first. After that, an open PR comes before new beads: fix its CI, answer its review, or merge it.
 
