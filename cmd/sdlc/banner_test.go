@@ -10,15 +10,26 @@ import (
 func TestBanner(t *testing.T) {
 	star := "sdloop keeps every session and agent pointed at dk's goal"
 	e := &epicView{id: "e-1", title: "Ship it", stage: "build", closed: 2, total: 5, handoff: "handoff: built it"}
-	got := banner(star, e, "start x", plain, 24)
+	v := view{star: star, epic: e, next: "start x"}
+	got := banner(v, plain, 24)
 	want := "▌ ★ sdloop keeps every\n    session and agent\n    pointed at dk's goal\n\n◼ Ship it (2/5) e-1\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n  handoff: built it\n\n▶ Next: start x\n"
 	if got != want {
 		t.Errorf("plain banner\n got %q\nwant %q", got, want)
 	}
-	if got := banner(star, e, "start x", bold, 80); strings.Contains(got, "38;5;") || !strings.Contains(got, "\033[1mNext:") {
+	if got := banner(v, bold, 80); strings.Contains(got, "38;5;") || !strings.Contains(got, "\033[1mNext:") {
 		t.Errorf("bold banner should only embolden: %q", got)
 	}
-	if got := banner(star, e, "start x", color, 80); !strings.Contains(got, "\033[38;5;179m▶") || !strings.Contains(got, "\033[38;5;108m▪ plan") || !strings.Contains(got, "\033[38;5;179m▪ \033[1mbuild") {
+	if got := banner(v, color, 80); !strings.Contains(got, "\033[38;5;179m▶") || !strings.Contains(got, "\033[38;5;108m▪ plan") || !strings.Contains(got, "\033[38;5;179m▪ \033[1mbuild") {
 		t.Errorf("color banner should paint the marks gold: %q", got)
+	}
+}
+
+// Open PRs and a source that could not answer sit between the epic and the
+// next step; with no epic open, the banner still names the next step.
+func TestBannerPRsAndNotes(t *testing.T) {
+	v := view{star: "s", prs: []pr{{Number: 9, Title: "feat: x"}}, notes: []string{"GitHub unavailable: no answer in 3s"}, next: "open an epic"}
+	want := "▌ ★ s\n\n◇ #9 feat: x\n! GitHub unavailable: no answer in 3s\n\n▶ Next: open an epic\n"
+	if got := banner(v, plain, 80); got != want {
+		t.Errorf("got %q\nwant %q", got, want)
 	}
 }
