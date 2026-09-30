@@ -89,3 +89,25 @@ func bdJSON(ctx context.Context, v any, args ...string) error {
 	}
 	return nil
 }
+
+// lastHandoffOnClosed is the newest handoff on the most recently closed
+// epics, and the epic it is on. A handoff can come after its epic closed,
+// so the newest is not always on the last epic to close.
+func lastHandoffOnClosed(ctx context.Context) (bead, comment, bool, error) {
+	var epics []bead
+	if err := bdJSON(ctx, &epics, "list", "-t", "epic", "--status", "closed", "--sort", "closed", "--limit", "5"); err != nil {
+		return bead{}, comment{}, false, err
+	}
+	var on bead
+	var last comment
+	for _, e := range epics {
+		var comments []comment
+		if err := bdJSON(ctx, &comments, "comments", e.ID); err != nil {
+			return bead{}, comment{}, false, err
+		}
+		if h, ok := lastHandoff(comments); ok && h.CreatedAt > last.CreatedAt {
+			on, last = e, h
+		}
+	}
+	return on, last, last.Text != "", nil
+}
