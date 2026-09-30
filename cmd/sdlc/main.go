@@ -76,11 +76,12 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 }
 
 // view is what the banner shows: the North Star, the current epic (nil when
-// none is open), the open PRs, a note for each source that could not answer,
-// and the next step.
+// none is open, and then the closed epic with the last handoff), the open
+// PRs, a note for each source that could not answer, and the next step.
 type view struct {
 	star  string
 	epic  *epicView
+	last  *epicView
 	prs   []pr
 	notes []string
 	next  string
@@ -113,7 +114,14 @@ func report(ctx context.Context, star string) (view, error) {
 		return v, err
 	}
 	if !found {
-		v.next = "open an epic and start it with bd update <epic> --status in_progress"
+		on, h, ok, err := lastHandoffOnClosed(ctx)
+		if err != nil {
+			return v, err
+		}
+		if ok {
+			v.last = &epicView{id: on.ID, title: on.Title, handoff: h.Text}
+		}
+		v.next = "dk names the next epic's goal; then open the epic, write the goal and start it with bd update <epic> --status in_progress"
 	} else {
 		s, err := epicState(ctx, epic)
 		if err != nil {

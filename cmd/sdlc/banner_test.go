@@ -33,3 +33,13 @@ func TestBannerPRsAndNotes(t *testing.T) {
 		t.Errorf("got %q\nwant %q", got, want)
 	}
 }
+
+// With no epic open, the banner shows the closed epic with the last handoff,
+// and the handoff whole, its own next included.
+func TestBannerLastHandoff(t *testing.T) {
+	v := view{star: "s", last: &epicView{id: "e-1", title: "Ship it", handoff: "handoff: shipped. next: dk names the goal"}, next: "dk names the next epic's goal"}
+	want := "▌ ★ s\n\n◻ Ship it (closed) e-1\n  handoff: shipped. next: dk names the goal\n\n▶ Next: dk names the next epic's goal\n"
+	if got := banner(v, plain, 80); got != want {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+}
