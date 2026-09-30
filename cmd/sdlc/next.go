@@ -5,8 +5,6 @@ import (
 	"strings"
 )
 
-const statusOpen = "open"
-
 // bead is the part of a bd issue the engine reads.
 type bead struct {
 	ID          string   `json:"id"`
@@ -25,39 +23,48 @@ type comment struct {
 	CreatedAt string `json:"created_at"`
 }
 
+// state is what the engine knows about the current epic: how many beads it
+// has, which are still open, which bd says can start, and whether a handoff
+// was written after its last bead closed.
+type state struct {
+	epic        bead
+	total       int
+	open, ready []bead
+	comments    []comment
+	handoff     bool
+}
+
 // next is the one step toward closing the epic, one exit rule per stage of
 // assignment.md's done-when table: discover, the epic has a goal; plan, it
 // has beads; build, test and ship, each bead is built, reviewed and merged
 // by the PR path (AGENTS.md, Working), which closes it; learn, a handoff is
-// written; then the epic is checked against its goal and closed. open is
-// the epic's beads not yet closed; ready is those bd says can start;
-// handoff is whether the epic has one written after its last bead closed.
-func next(epic bead, total int, open, ready []bead, handoff bool) string {
+// written; then the epic is checked against its goal and closed.
+func (s state) next() string {
 	switch {
-	case strings.TrimSpace(epic.Description) == "":
+	case strings.TrimSpace(s.epic.Description) == "":
 		return "write the epic's goal: what will be true, and the North Star measure it moves"
-	case total == 0:
+	case s.total == 0:
 		return "break the epic into beads, each titled with what will be true when it's done"
 	}
-	for _, b := range open {
+	for _, b := range s.open {
 		if b.Status == "in_progress" && !needsDK(b) {
 			return "continue " + b.ID + ": " + b.Title
 		}
 	}
-	for _, b := range ready {
+	for _, b := range s.ready {
 		if !needsDK(b) {
 			return "start " + b.ID + ": " + b.Title
 		}
 	}
-	for _, b := range open {
+	for _, b := range s.open {
 		if needsDK(b) {
 			return "ask dk " + b.ID + ": " + b.Title
 		}
 	}
-	if len(open) > 0 {
+	switch {
+	case len(s.open) > 0:
 		return "every open bead is blocked: see bd blocked"
-	}
-	if !handoff {
+	case !s.handoff:
 		return "every bead is closed: leave a handoff on the epic, what was decided and what comes next"
 	}
 	return "every bead is closed: have someone who didn't build it check the epic against its goal, then close it"
