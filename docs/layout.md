@@ -28,18 +28,18 @@ sdloop/
 │   ├── discover/
 │   │   ├── north-star/        SKILL.md · references/exemplar.md (nug c7cb226a4fce)
 │   │   ├── pin/               SKILL.md
-│   │   ├── inquiry/           SKILL.md · exemplar.md · template.md (Brief, cites source)
-│   │   └── decision/          SKILL.md · exemplar.md
+│   │   ├── inquiry/           SKILL.md · references/exemplar.md · assets/template.md (Brief, cites source)
+│   │   └── decision/          SKILL.md · references/exemplar.md
 │   ├── plan/
-│   │   ├── spec/              SKILL.md · exemplar.md · checklist.md (CxOne, cites) · nfr.md (pending)
-│   │   ├── epic/              SKILL.md · exemplar.md · template.md (mattpocock to-spec, cites)
-│   │   ├── task/              SKILL.md · exemplar.md
-│   │   └── bug/               SKILL.md · exemplar.md
+│   │   ├── spec/              SKILL.md · references/exemplar.md · assets/checklist-requirements.md · assets/checklist-nfr.md (CxOne, cite)
+│   │   ├── epic/              SKILL.md · references/exemplar.md · assets/template.md (mattpocock to-spec, cites)
+│   │   ├── task/              SKILL.md · references/exemplar.md
+│   │   └── bug/               SKILL.md · references/exemplar.md
 │   ├── build/
-│   │   └── commit/            SKILL.md · exemplar.md
+│   │   └── commit/            SKILL.md · references/exemplar.md
 │   ├── test/
-│   │   ├── pr/                SKILL.md · exemplar.md          (runs bin/sdlc ship)
-│   │   └── findings/          SKILL.md · exemplar.md          (answer every finding)
+│   │   ├── pr/                SKILL.md · references/exemplar.md          (runs bin/sdlc ship)
+│   │   └── findings/          SKILL.md · references/exemplar.md          (answer every finding)
 │   ├── ship/
 │   │   └── land/              SKILL.md                        (runs bin/sdlc land)
 │   └── learn/
