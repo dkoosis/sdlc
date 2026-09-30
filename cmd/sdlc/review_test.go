@@ -61,3 +61,15 @@ func TestBigOrFar(t *testing.T) {
 		})
 	}
 }
+
+// Every path has a reviewer, and the dk path says dk merges.
+func TestReviewerLine(t *testing.T) {
+	for _, p := range []string{light, deep, dkPath} {
+		if len(reviewers[p]) == 0 {
+			t.Errorf("path %s has no reviewer", p)
+		}
+	}
+	if got := reviewerLine(dkPath); !strings.Contains(got, "dk merges") || !strings.Contains(got, "else") {
+		t.Errorf("reviewerLine(dk) = %q; want a fallback and dk merging", got)
+	}
+}

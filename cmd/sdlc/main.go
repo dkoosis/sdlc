@@ -22,7 +22,8 @@ import (
 // change on this branch.
 type CLI struct {
 	Banner bool   `help:"Render the banner for dk."`
-	Review bool   `help:"Name the review path for the change on this branch."`
+	Review bool   `help:"Name the review path for the change on this branch, and who reviews at what cost."`
+	Summon string `help:"With --review: summon that path's reviewer to this PR (number or URL)." placeholder:"PR"`
 	Hook   bool   `help:"Print SessionStart hook JSON: the banner for dk, the text for the agent."`
 	Vault  string `help:"The vault holding the North Star." env:"SDLOOP_VAULT" default:"~/nugbases/dk" type:"path"`
 }
@@ -38,11 +39,11 @@ func main() {
 
 func run(ctx context.Context, cli CLI, out io.Writer) error {
 	if cli.Review {
-		s, err := review(ctx)
-		if err != nil {
-			return err
+		s, err := review(ctx, cli.Summon)
+		if werr := write(out, s); werr != nil {
+			return werr
 		}
-		return write(out, s)
+		return err
 	}
 	v, found, err := gather(ctx)
 	if err != nil {

@@ -67,7 +67,7 @@ func matches(name, file string) bool {
 
 // review prints the path for the change on this branch: everything since it
 // left main, committed or not, including new files.
-func review(ctx context.Context) (string, error) {
+func review(ctx context.Context, pr string) (string, error) {
 	base, err := command(ctx, "git", "merge-base", "main", "HEAD")
 	if err != nil {
 		return "", err
@@ -93,5 +93,10 @@ func review(ctx context.Context) (string, error) {
 		return "", err
 	}
 	p, why := reviewPath(files, m, hist)
-	return fmt.Sprintf("%s: %s\n", p, why), nil
+	out := fmt.Sprintf("%s: %s\n%s\n", p, why, reviewerLine(p))
+	if pr == "" {
+		return out, nil
+	}
+	got, err := summon(ctx, p, pr)
+	return out + got, err
 }
