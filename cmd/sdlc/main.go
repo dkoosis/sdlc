@@ -98,10 +98,11 @@ func report(ctx context.Context, star string) (string, error) {
 		return "", err
 	}
 	fmt.Fprintf(&b, "epic %s: %s (%d of %d beads closed)\n", epic.ID, epic.Title, total-len(open), total)
-	if h, ok := lastHandoff(comments); ok {
+	h, handoff := lastHandoff(comments)
+	if handoff {
 		fmt.Fprintf(&b, "last %s (%s)\n", withoutNext(h.Text), h.CreatedAt[:min(10, len(h.CreatedAt))])
 	}
-	fmt.Fprintf(&b, "next: %s\n", next(epic, total, open, ready))
+	fmt.Fprintf(&b, "next: %s\n", next(epic, total, open, ready, handoff))
 	return b.String(), nil
 }
 
