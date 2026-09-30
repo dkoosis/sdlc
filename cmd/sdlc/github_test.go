@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -11,5 +12,34 @@ func TestOpenPRsWithoutGH(t *testing.T) {
 	prs, note := openPRs(context.Background())
 	if prs != nil || note != "GitHub unavailable: not installed" {
 		t.Errorf("got %v, %q", prs, note)
+	}
+}
+
+// The first open PR's step comes ahead of any bead, and nothing asks a
+// reviewer while routing is on hold.
+func TestPRNext(t *testing.T) {
+	var (
+		green   = []check{{Status: "COMPLETED", Conclusion: "SUCCESS"}, {State: "SUCCESS"}}
+		failing = []check{{Status: "COMPLETED", Conclusion: "FAILURE"}, {State: "SUCCESS"}}
+		running = []check{{Status: "IN_PROGRESS"}, {State: "SUCCESS"}}
+	)
+	tests := []struct {
+		name string
+		prs  []pr
+		want string
+	}{
+		{"no PR", nil, ""},
+		{"CI failing", []pr{{Number: 9, Checks: failing}}, "fix CI on #9"},
+		{"changes requested", []pr{{Number: 9, Checks: green, ReviewDecision: "CHANGES_REQUESTED"}}, "answer the review on #9"},
+		{"CI running", []pr{{Number: 9, Checks: running}}, "wait for CI on #9"},
+		{"no checks yet", []pr{{Number: 9}}, "wait for CI on #9"},
+		{"green: merge, no reviewer asked", []pr{{Number: 9, Checks: green}}, "merge #9: gh pr merge 9"},
+		{"first PR decides", []pr{{Number: 9, Checks: green}, {Number: 8, Checks: failing}}, "merge #9"},
+	}
+	for _, tt := range tests {
+		got, ok := prNext(tt.prs)
+		if ok != (tt.want != "") || !strings.HasPrefix(got, tt.want) {
+			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
+		}
 	}
 }

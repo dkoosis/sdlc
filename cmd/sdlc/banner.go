@@ -78,13 +78,24 @@ func banner(v view, st style, width int) string {
 		b.WriteString("\n")
 	}
 	for _, p := range v.prs {
-		fmt.Fprintf(&b, "◇ #%d %s\n", p.Number, wrap(p.Title, width-4-len(strconv.Itoa(p.Number)), "  "))
+		fmt.Fprintf(&b, "◇ #%d %s\n", p.Number, wrap(p.Title+" · CI "+p.ci()+review(p), width-4-len(strconv.Itoa(p.Number)), "  "))
 	}
 	for _, n := range v.notes {
 		fmt.Fprintf(&b, "%s\n", st.sgr("38;5;245", "! "+n))
 	}
 	fmt.Fprintf(&b, "\n%s %s %s\n", st.sgr("38;5;179", "▶"), st.sgr("1", "Next:"), v.next)
 	return b.String()
+}
+
+// review is the PR's review state, when it has one.
+func review(p pr) string {
+	switch p.ReviewDecision {
+	case "CHANGES_REQUESTED":
+		return " · changes requested"
+	case "APPROVED":
+		return " · approved"
+	}
+	return ""
 }
 
 // wrap breaks s into lines of at most width runes, starting each line
