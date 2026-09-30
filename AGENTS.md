@@ -8,13 +8,23 @@ Start sessions with `./cc` (clean `~/.claude-sdloop` config). In a session start
 
 - Least code that does the job. Plain functions and structs; nothing for later. One way to do each thing.
 - Tests check behavior the spec cares about, nothing else.
-- One task at a time: run `bin/sdlc` and take the step it names. Each task ships as a PR from a branch, naming the bead; `make check` green first. `bin/sdlc --review` names the review path and its reason; `--summon <pr>` asks that path's reviewer (`reviewers.tsv`). On the dk path, dk merges. Straight to `main` only when the change is nothing but `.beads/`.
+- One task at a time: run `bin/sdlc` and take the step it names. Each task ships as a PR from a branch, naming the bead; `make check` green first. Every PR gets a model review: comment `@codex review`, answer each finding, and land when CI is green and every finding is answered. dk merges only what spends money (spec rule 2). Straight to `main` only when the change is nothing but `.beads/`.
 - Title each bead with what will be true when it's done, in words dk understands reading it cold.
 - At the end of a session, look at the whole repo and delete what doesn't earn its place: code, tests, docs or process. Then tell dk in a few lines what changed and what's next, and leave a handoff on the epic for the next session, for example: `bd comments add sdloop-8s8 "handoff: built the engine core; decided the North Star lives in the vault; next: the banner (8s8.2) once dk approves the North Star draft"`.
 
+## Review
+
+The reviewer reads this section. Check the diff against the bead's acceptance criteria. Then, by what changed:
+
+- `AGENTS.md`, `CLAUDE.md`, `.claude/`, `cc`: an agent reading it cold must not guess, and it must not contradict `assignment.md`.
+- `Makefile`, `.golangci*`, `.github/`: the gate still runs everything it ran before, with no network.
+- `cmd/sdlc/`: the report and the next step stay true to bd and git; nothing added for later.
+
+A merged change that later needs a fix means a line here was missing. Add it.
+
 ## Parts
 
-- `cmd/sdlc/`: the engine. `sdlc` prints where the current epic stands for the agent; `sdlc --banner` renders it for dk (on demand: `! bin/sdlc --banner`); `sdlc --hook` feeds the SessionStart hook in `.claude/settings.json`. `make build` keeps `bin/sdlc` current.
+- `cmd/sdlc/`: the engine. `sdlc` prints the North Star, the current epic, the last handoff and the next step (on demand: `! bin/sdlc`); `sdlc --hook` feeds the same report to the SessionStart hook in `.claude/settings.json`. `make build` keeps `bin/sdlc` current.
 
 Everything else is support: the gate (`Makefile`, CI, the lint rules), `.beads/`, and `cc`.
 
