@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/alecthomas/kong"
 )
@@ -48,19 +49,15 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	star := northStar(cli.Vault, root)
-	width := termWidth(ctx)
-	s, err := report(ctx, star, bannerStyle(), width)
+	v, err := report(ctx, northStar(cli.Vault, root))
 	if err != nil {
 		return err
 	}
+	s := banner(v, bannerStyle(), termWidth(ctx))
 	if !cli.Hook {
 		return write(out, s)
 	}
-	agent, err := report(ctx, star, plain, 80)
-	if err != nil {
-		return err
-	}
+	agent := banner(v, plain, 80)
 	var h struct {
 		SystemMessage string `json:"systemMessage"`
 		Specific      struct {
@@ -78,6 +75,17 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 	return write(out, string(b)+"\n")
 }
 
+// view is what the banner shows: the North Star, the current epic (nil when
+// none is open), the open PRs, a note for each source that could not answer,
+// and the next step.
+type view struct {
+	star  string
+	epic  *epicView
+	prs   []pr
+	notes []string
+	next  string
+}
+
 // epicView is what the banner shows of the current epic.
 type epicView struct {
 	id, title     string
@@ -86,25 +94,43 @@ type epicView struct {
 	handoff       string
 }
 
-// report reads the current epic from bd and lays out what it is for, how far
-// it has come, what the last session left, and the next step.
-func report(ctx context.Context, star string, st style, width int) (string, error) {
+// report reads the current epic from bd and the open PRs from GitHub, at
+// the same time: what the epic is for, how far it has come, what the last
+// session left, and the next step.
+func report(ctx context.Context, star string) (view, error) {
+	type github struct {
+		prs  []pr
+		note string
+	}
+	gh := make(chan github, 1)
+	go func() {
+		prs, note := openPRs(ctx)
+		gh <- github{prs, note}
+	}()
+	v := view{star: star}
 	epic, found, err := currentEpic(ctx)
 	if err != nil {
-		return "", err
+		return v, err
 	}
 	if !found {
-		return banner(star, nil, "open an epic and start it with bd update <epic> --status in_progress", st, width), nil
+		v.next = "open an epic and start it with bd update <epic> --status in_progress"
+	} else {
+		s, err := epicState(ctx, epic)
+		if err != nil {
+			return v, err
+		}
+		v.epic = &epicView{id: epic.ID, title: epic.Title, stage: s.stage, closed: s.total - len(s.open), total: s.total}
+		if h, ok := lastHandoff(s.comments); ok {
+			v.epic.handoff = withoutNext(h.Text)
+		}
+		v.next = s.next()
 	}
-	s, err := epicState(ctx, epic)
-	if err != nil {
-		return "", err
+	g := <-gh
+	v.prs = g.prs
+	if g.note != "" {
+		v.notes = append(v.notes, g.note)
 	}
-	e := &epicView{id: epic.ID, title: epic.Title, stage: s.stage, closed: s.total - len(s.open), total: s.total}
-	if h, ok := lastHandoff(s.comments); ok {
-		e.handoff = withoutNext(h.Text)
-	}
-	return banner(star, e, s.next(), st, width), nil
+	return v, nil
 }
 
 // northStar is the ★ headline of the repo's North Star in the vault, at
@@ -130,9 +156,12 @@ func decode(raw string, v any) error {
 	return nil
 }
 
-// command runs a program and returns its trimmed output.
+// command runs a program and returns its trimmed output. Once ctx ends, it
+// waits at most a second for the program's children to let go of its output.
 func command(ctx context.Context, name string, args ...string) (string, error) {
-	out, err := exec.CommandContext(ctx, name, args...).Output()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
 	if err != nil {
 		return "", fmt.Errorf("%s %s: %w", name, strings.Join(args, " "), err)
 	}

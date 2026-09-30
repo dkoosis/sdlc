@@ -57,18 +57,28 @@ func strip(stage string, st style) string {
 
 // banner is the report laid out to scan: ▌ the North Star, wrapped; ◼ the
 // epic and how many of its beads are closed; its stage strip; the last
-// handoff, dimmed; ▶ the next step. The glyphs carry the layout when color does not.
-func banner(star string, e *epicView, next string, st style, width int) string {
+// handoff, dimmed; ◇ each open PR; ! each source that could not answer,
+// dimmed; ▶ the next step. The glyphs carry the layout when color does not.
+func banner(v view, st style, width int) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s\n", st.sgr("38;5;179", "▌"), st.sgr("1", "★ "+wrap(star, width-4, "    ")))
-	if e != nil {
+	fmt.Fprintf(&b, "%s %s\n", st.sgr("38;5;179", "▌"), st.sgr("1", "★ "+wrap(v.star, width-4, "    ")))
+	if e := v.epic; e != nil {
 		fmt.Fprintf(&b, "\n◼ %s (%d/%d) %s\n", e.title, e.closed, e.total, st.sgr("38;5;245", e.id))
 		fmt.Fprintf(&b, "  %s\n", strip(e.stage, st))
 		if e.handoff != "" {
 			fmt.Fprintf(&b, "  %s\n", st.sgr("38;5;245", wrap(e.handoff, width-2, "  ")))
 		}
 	}
-	fmt.Fprintf(&b, "\n%s %s %s\n", st.sgr("38;5;179", "▶"), st.sgr("1", "Next:"), next)
+	if len(v.prs)+len(v.notes) > 0 {
+		b.WriteString("\n")
+	}
+	for _, p := range v.prs {
+		fmt.Fprintf(&b, "◇ #%d %s\n", p.Number, wrap(p.Title, width-4-len(strconv.Itoa(p.Number)), "  "))
+	}
+	for _, n := range v.notes {
+		fmt.Fprintf(&b, "%s\n", st.sgr("38;5;245", "! "+n))
+	}
+	fmt.Fprintf(&b, "\n%s %s %s\n", st.sgr("38;5;179", "▶"), st.sgr("1", "Next:"), v.next)
 	return b.String()
 }
 
