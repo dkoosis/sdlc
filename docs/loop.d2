@@ -24,7 +24,7 @@ session: "Agent + dk" {
   shape: person
 }
 
-stages: The map: the epic's stage {
+stages: "The map: the epic's stage (moves go both ways)" {
   grid-columns: 6
   grid-gap: 60
   discover: "Discover\ngoal + North Star measure"
@@ -37,8 +37,12 @@ stages: The map: the epic's stage {
 }
 
 back: |md
-  The stage follows the facts **both ways**: merged with beads left → Build;
-  a bead reopened after Learn → Build. Every move is `bd set-state … --reason "…"`.
+  **Not a straight pipeline.** Work loops back:
+  - planning sends an epic back to discovery
+  - building turns up a gap in the plan
+  - a merge with beads left returns to build
+
+  Every move, forward or back, is `bd set-state … --reason "…"`.
 |
 
 sources -> engine: "read"
