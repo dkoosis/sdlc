@@ -17,7 +17,7 @@ Start sessions with `./cc` (clean `~/.claude-sdloop` config). In a session start
 The reviewer reads this section. Check the diff against the bead's acceptance criteria. Then, by what changed:
 
 - `AGENTS.md`, `CLAUDE.md`, `.claude/`, `cc`: an agent reading it cold must not guess, and it must not contradict `assignment.md`.
-- `Makefile`, `.golangci*`, `.github/`: `make check` still runs vet, lint, test and build with no network; a check removed is named in the PR as a decision, not lost by accident.
+- `Makefile`, `.golangci*`, `.github/`: the floor is vet, gofmt, golangci's standard linters, the tests and the build, with no network. A check above the floor stays only while it pays for itself (spec rule 6).
 - `cmd/sdlc/`: the report and the next step stay true to bd and git; nothing added for later.
 
 The metric: `bin/sdlc --outcomes` lists the last 50 merged PRs and whether a `fix:` commit touched its files within 14 days. A fixed PR means a line here was missing. Add it.
