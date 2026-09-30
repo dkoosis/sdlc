@@ -30,13 +30,11 @@ LDFLAGS := -X main.version=$(VERSION)
 # FUZZ_TIME is the per-target fuzz budget. Override: make fuzz FUZZ_TIME=5s
 FUZZ_TIME ?= 20s
 
-.PHONY: help check audit security deploy vet lint test build selfcheck race fuzz dupe nilcheck vuln install clean
+.PHONY: help check audit security deploy vet lint test build race fuzz dupe nilcheck vuln install clean
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "%-14s %s\n", $$1, $$2}'
 
-# selfcheck is not in check yet: conform enforces the old sdlc's repo shape,
-# which sdloop departs from on purpose (AGENTS.md); dk decides what applies.
 check: vet lint test build ## Fast gate: vet + lint + test + build; no network
 	@echo "=== check pass ==="
 
@@ -68,11 +66,6 @@ test: ## go test
 
 build: ## Build bin/sdlc (version-stamped)
 	go build -ldflags '$(LDFLAGS)' -o bin/sdlc ./cmd/sdlc
-
-# conform-to-sdlc is pinned as a go.mod tool dependency (go.sum-verified);
-# bumping the pin is a deliberate PR.
-selfcheck: ## Run conform-to-sdlc (fleet SDLC checker) against this repo
-	go tool conform-to-sdlc
 
 race: ## Tests under the race detector, fresh run
 	go test -race -count=1 -cover ./...
