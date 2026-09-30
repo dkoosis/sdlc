@@ -18,9 +18,11 @@ import (
 
 // CLI is the command tree. Bare `sdlc` prints where the epic stands, as
 // plain text for the agent; --banner renders it for dk; --hook prints both
-// as a SessionStart hook's JSON.
+// as a SessionStart hook's JSON; --review names the review path for the
+// change on this branch.
 type CLI struct {
 	Banner bool   `help:"Render the banner for dk."`
+	Review bool   `help:"Name the review path for the change on this branch."`
 	Hook   bool   `help:"Print SessionStart hook JSON: the banner for dk, the text for the agent."`
 	Vault  string `help:"The vault holding the North Star." env:"SDLOOP_VAULT" default:"~/nugbases/dk" type:"path"`
 }
@@ -35,6 +37,13 @@ func main() {
 }
 
 func run(ctx context.Context, cli CLI, out io.Writer) error {
+	if cli.Review {
+		s, err := review(ctx)
+		if err != nil {
+			return err
+		}
+		return write(out, s)
+	}
 	v, found, err := gather(ctx)
 	if err != nil {
 		return err
