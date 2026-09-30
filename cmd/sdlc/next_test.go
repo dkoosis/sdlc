@@ -10,9 +10,9 @@ func TestNext(t *testing.T) {
 	var (
 		goal    = bead{Description: "Goal: x"}
 		claimed = bead{ID: "e.1", Title: "A", Status: "in_progress"}
-		ready   = bead{ID: "e.2", Title: "B", Status: statusOpen}
-		blocked = bead{ID: "e.3", Title: "C", Status: statusOpen}
-		ask     = bead{ID: "e.4", Title: "Where?", Status: statusOpen, Labels: []string{"needs-dk"}}
+		ready   = bead{ID: "e.2", Title: "B", Status: "open"}
+		blocked = bead{ID: "e.3", Title: "C", Status: "open"}
+		ask     = bead{ID: "e.4", Title: "Where?", Status: "open", Labels: []string{"needs-dk"}}
 	)
 	tests := []struct {
 		name    string
@@ -34,7 +34,8 @@ func TestNext(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := next(tt.epic, tt.total, tt.open, tt.ready, tt.handoff); !strings.Contains(got, tt.want) {
+			s := state{epic: tt.epic, total: tt.total, open: tt.open, ready: tt.ready, handoff: tt.handoff}
+			if got := s.next(); !strings.Contains(got, tt.want) {
 				t.Errorf("next = %q, want it to contain %q", got, tt.want)
 			}
 		})

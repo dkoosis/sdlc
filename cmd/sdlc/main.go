@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/alecthomas/kong"
@@ -39,7 +38,11 @@ func main() {
 
 func run(ctx context.Context, cli CLI, out io.Writer) error {
 	if cli.Outcomes {
-		return outcomes(ctx, out)
+		s, err := outcomes(ctx)
+		if err != nil {
+			return err
+		}
+		return write(out, s)
 	}
 	root, err := command(ctx, "git", "rev-parse", "--show-toplevel")
 	if err != nil {
@@ -82,32 +85,46 @@ func report(ctx context.Context, star string) (string, error) {
 		b.WriteString("next: open an epic and start it with bd update <epic> --status in_progress\n")
 		return b.String(), nil
 	}
-	var beads, ready []bead
-	var comments []comment
-	if err := bdJSON(ctx, &beads, "list", "--parent", epic.ID, "--all"); err != nil {
+	s, err := epicState(ctx, epic)
+	if err != nil {
 		return "", err
 	}
-	// Old stage moves are recorded as event beads; they are not work.
-	beads = slices.DeleteFunc(beads, func(b bead) bool { return b.Type == "event" })
-	total := len(beads)
-	lastClosed := ""
-	for _, b := range beads {
-		lastClosed = max(lastClosed, b.ClosedAt) // RFC 3339 sorts as text
-	}
-	open := slices.DeleteFunc(beads, func(b bead) bool { return b.Status == "closed" })
-	if err := bdJSON(ctx, &ready, "ready", "--parent", epic.ID); err != nil {
-		return "", err
-	}
-	if err := bdJSON(ctx, &comments, "comments", epic.ID); err != nil {
-		return "", err
-	}
-	fmt.Fprintf(&b, "epic %s: %s (%d of %d beads closed)\n", epic.ID, epic.Title, total-len(open), total)
-	h, ok := lastHandoff(comments)
-	if ok {
+	fmt.Fprintf(&b, "epic %s: %s (%d of %d beads closed)\n", epic.ID, epic.Title, s.total-len(s.open), s.total)
+	if h, ok := lastHandoff(s.comments); ok {
 		fmt.Fprintf(&b, "last %s (%s)\n", withoutNext(h.Text), h.CreatedAt[:min(10, len(h.CreatedAt))])
 	}
-	fmt.Fprintf(&b, "next: %s\n", next(epic, total, open, ready, ok && h.CreatedAt > lastClosed))
+	fmt.Fprintf(&b, "next: %s\n", s.next())
 	return b.String(), nil
+}
+
+// epicState reads the epic's beads and comments from bd. Old stage moves
+// are recorded as event beads; they are not work.
+func epicState(ctx context.Context, epic bead) (state, error) {
+	s := state{epic: epic}
+	var beads []bead
+	if err := bdJSON(ctx, &beads, "list", "--parent", epic.ID, "--all"); err != nil {
+		return s, err
+	}
+	if err := bdJSON(ctx, &s.ready, "ready", "--parent", epic.ID); err != nil {
+		return s, err
+	}
+	if err := bdJSON(ctx, &s.comments, "comments", epic.ID); err != nil {
+		return s, err
+	}
+	lastClosed := ""
+	for _, b := range beads {
+		if b.Type == "event" {
+			continue
+		}
+		s.total++
+		lastClosed = max(lastClosed, b.ClosedAt) // RFC 3339 sorts as text
+		if b.Status != "closed" {
+			s.open = append(s.open, b)
+		}
+	}
+	h, ok := lastHandoff(s.comments)
+	s.handoff = ok && h.CreatedAt > lastClosed
+	return s, nil
 }
 
 // currentEpic is the epic in progress, else the first ready one.

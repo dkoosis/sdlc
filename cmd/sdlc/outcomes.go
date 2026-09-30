@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 	"time"
@@ -30,28 +29,29 @@ type file struct {
 // outcomes is the review metric: for each of the last 50 merged PRs, whether a fix commit
 // touched its files within fixWindow. A fixed PR means the review brief
 // (AGENTS.md, Review) missed something; the tally is what to refine.
-func outcomes(ctx context.Context, out io.Writer) error {
+func outcomes(ctx context.Context) (string, error) {
 	var prs []pr
 	raw, err := command(ctx, "gh", "pr", "list", "--state", "merged", "--limit", "50", "--json", "number,title,mergedAt,files")
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := decode(raw, &prs); err != nil {
-		return err
+		return "", err
 	}
+	var b strings.Builder
 	fixed := 0
 	for _, p := range prs {
 		by, err := fixAfter(ctx, p)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if by != clean {
 			fixed++
 		}
-		fmt.Fprintf(out, "#%d %s: %s\n", p.Number, p.Title, by)
+		fmt.Fprintf(&b, "#%d %s: %s\n", p.Number, p.Title, by)
 	}
-	fmt.Fprintf(out, "fixed after merge: %d of the last %d\n", fixed, len(prs))
-	return nil
+	fmt.Fprintf(&b, "fixed after merge: %d of the last %d\n", fixed, len(prs))
+	return b.String(), nil
 }
 
 // fixAfter is the first fix commit that touched p's files within fixWindow
