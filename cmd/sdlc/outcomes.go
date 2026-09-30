@@ -1,0 +1,86 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"time"
+)
+
+// fixWindow is how long after a merge a fix to the same files counts
+// against the review that let it through.
+const fixWindow = 14 * 24 * time.Hour
+
+const clean = "clean"
+
+// pr is the part of a merged PR the metric reads.
+type pr struct {
+	Number   int       `json:"number"`
+	Title    string    `json:"title"`
+	MergedAt time.Time `json:"mergedAt"`
+	Files    []file    `json:"files"`
+}
+
+type file struct {
+	Path string `json:"path"`
+}
+
+// outcomes is the review metric: for each of the last 50 merged PRs, whether a fix commit
+// touched its files within fixWindow. A fixed PR means the review brief
+// (AGENTS.md, Review) missed something; the tally is what to refine.
+func outcomes(ctx context.Context, out io.Writer) error {
+	var prs []pr
+	raw, err := command(ctx, "gh", "pr", "list", "--state", "merged", "--limit", "50", "--json", "number,title,mergedAt,files")
+	if err != nil {
+		return err
+	}
+	if err := decode(raw, &prs); err != nil {
+		return err
+	}
+	fixed := 0
+	for _, p := range prs {
+		by, err := fixAfter(ctx, p)
+		if err != nil {
+			return err
+		}
+		if by != clean {
+			fixed++
+		}
+		fmt.Fprintf(out, "#%d %s: %s\n", p.Number, p.Title, by)
+	}
+	fmt.Fprintf(out, "fixed after merge: %d of the last %d\n", fixed, len(prs))
+	return nil
+}
+
+// fixAfter is the first fix commit that touched p's files within fixWindow
+// of its merge, or "clean".
+func fixAfter(ctx context.Context, p pr) (string, error) {
+	log, err := command(ctx, "git", "log", "main", "--first-parent", "--format=%h %s", "--name-only",
+		"--grep=^fix[(:]", "--since="+p.MergedAt.Format(time.RFC3339), "--until="+p.MergedAt.Add(fixWindow).Format(time.RFC3339))
+	if err != nil {
+		return "", err
+	}
+	return fixIn(log, p), nil
+}
+
+// fixIn reads git log --format="%h %s" --name-only output: a commit line,
+// then its files, blank-separated. A fix that is p's own merge does not
+// count.
+func fixIn(log string, p pr) string {
+	commit := ""
+	for line := range strings.SplitSeq(log, "\n") {
+		if line == "" {
+			continue
+		}
+		if strings.Contains(line, " ") {
+			commit = line
+			continue
+		}
+		if slices.ContainsFunc(p.Files, func(f file) bool { return f.Path == line }) && !strings.Contains(commit, fmt.Sprintf("(#%d)", p.Number)) {
+			return "fixed by " + commit
+		}
+	}
+	return clean
+}
