@@ -16,6 +16,6 @@ Start sessions with `./cc` (clean `~/.claude-sdloop` config). In a session start
 
 - `cmd/sdlc/`: the engine. `sdlc` prints where the current epic stands for the agent; `sdlc --banner` renders it for dk (on demand: `! bin/sdlc --banner`); `sdlc --hook` feeds the SessionStart hook in `.claude/settings.json`. `make build` keeps `bin/sdlc` current.
 
-Everything else is support: the gate (`Makefile`, CI, the lint rules), `.sandbox/` (makes the repo self-sufficient in a QA sandbox), `.beads/`, and `cc`.
+Everything else is support: the gate (`Makefile`, CI, the lint rules), `.beads/`, and `cc`.
 
 `make check` runs vet, lint, test and build, with no network.

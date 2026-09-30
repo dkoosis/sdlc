@@ -12,13 +12,11 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
 
-# doctor ← Makefile.doctor.mk; cross / cross-amd64 / cross-arm64 ← Makefile.cross.mk
-include .sandbox/lib/Makefile.doctor.mk
-
-# The one golangci-lint pin lives in .sandbox/project.conf (CI reads it too).
-override GOLANGCI_LINT_VER := $(shell . ./.sandbox/project.conf && printf '%s' "$$GOLANGCI_LINT_VERSION")
-
-include .sandbox/lib/Makefile.cross.mk
+# Tool pins. CI reads them from here (awk on `NAME := value`): keep one per line.
+GOLANGCI_LINT_VER := v2.12.2
+GOVULNCHECK_VER := v1.1.4
+# nilaway publishes no tags; the pin is a pseudo-version.
+NILAWAY_VER := v0.0.0-20260808063849-8649a03c818a
 
 # One lint cache per checkout, so worktrees never replay each other's findings.
 export GOLANGCI_LINT_CACHE ?= $(CURDIR)/.cache/golangci-lint
@@ -57,7 +55,7 @@ vet: ## go vet
 lint: ## golangci-lint, refusing any version but the pin
 	@have=$$(golangci-lint version 2>/dev/null | sed -n 's/.*has version v\{0,1\}\([0-9][^ ]*\).*/\1/p'); \
 	if [ "v$$have" != "$(GOLANGCI_LINT_VER)" ]; then \
-		echo "golangci-lint: have $${have:-none}, want $(GOLANGCI_LINT_VER) (.sandbox/project.conf)"; exit 1; \
+		echo "golangci-lint: have $${have:-none}, want $(GOLANGCI_LINT_VER) (Makefile)"; exit 1; \
 	fi
 	golangci-lint run ./...
 
@@ -83,8 +81,8 @@ fuzz: ## Run every Fuzz* test for FUZZ_TIME each
 	echo "=== fuzz pass ==="
 
 # Two detectors, because one of them cannot read Go: dupl grades the .go files
-# and is required; jscpd grades the rest and is an OPTIONAL_TOOL (.sandbox/
-# project.conf): it skips, never fails, when absent. Threshold: .golangci.dupl.yml.
+# and is required; jscpd grades the rest and skips, never fails, when absent.
+# Threshold: .golangci.dupl.yml.
 dupe: ## Code duplication (dupl on Go; jscpd on the rest, skips if absent)
 	@echo "dupe: Go — golangci-lint dupl, threshold 30 (.golangci.dupl.yml)"
 	golangci-lint run --config .golangci.dupl.yml ./...
@@ -94,8 +92,7 @@ dupe: ## Code duplication (dupl on Go; jscpd on the rest, skips if absent)
 		TMP_JSCPD=$$(mktemp -d); jscpd . --output $$TMP_JSCPD; rm -rf $$TMP_JSCPD; \
 	fi
 
-# nilaway is required: a check that cannot run fails, never skips. The sandbox
-# ships it as a prebuilt; the pin is NILAWAY_VER in .sandbox/lib/Makefile.cross.mk.
+# nilaway is required: a check that cannot run fails, never skips.
 nilcheck: ## Run nilaway
 	@if ! command -v nilaway >/dev/null 2>&1; then \
 		echo "nilcheck: nilaway not installed — the check cannot run (go install go.uber.org/nilaway/cmd/nilaway@$(NILAWAY_VER))" >&2; \
@@ -109,5 +106,5 @@ vuln: ## Known vulnerabilities in dependencies (needs the network)
 install: ## Install sdlc (GOBIN, else GOPATH/bin), version-stamped
 	go install -ldflags '$(LDFLAGS)' ./cmd/sdlc
 
-clean: ## Remove build output, lint cache and sandbox build artifacts
-	rm -rf bin .cache .sandbox/bin/linux-amd64 .sandbox/bin/linux-arm64 .sandbox/cache
+clean: ## Remove build output and lint cache
+	rm -rf bin .cache
