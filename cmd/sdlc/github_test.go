@@ -24,21 +24,22 @@ func TestPRNext(t *testing.T) {
 		running = []check{{Status: "IN_PROGRESS"}, {State: "SUCCESS"}}
 	)
 	tests := []struct {
-		name string
-		prs  []pr
-		want string
+		name   string
+		prs    []pr
+		want   string
+		serves string
 	}{
-		{"no PR", nil, ""},
-		{"CI failing", []pr{{Number: 9, Checks: failing}}, "fix CI on #9"},
-		{"changes requested", []pr{{Number: 9, Checks: green, ReviewDecision: "CHANGES_REQUESTED"}}, "answer the review on #9"},
-		{"CI running", []pr{{Number: 9, Checks: running}}, "wait for CI on #9"},
-		{"no checks yet", []pr{{Number: 9}}, "wait for CI on #9"},
-		{"green: merge, no reviewer asked", []pr{{Number: 9, Checks: green}}, "merge #9: gh pr merge 9"},
-		{"first PR decides", []pr{{Number: 9, Checks: green}, {Number: 8, Checks: failing}}, "merge #9"},
+		{"no PR", nil, "", ""},
+		{"CI failing", []pr{{Number: 9, Checks: failing}}, "fix CI on #9", "build"},
+		{"changes requested", []pr{{Number: 9, Checks: green, ReviewDecision: "CHANGES_REQUESTED"}}, "answer the review on #9", "test"},
+		{"CI running", []pr{{Number: 9, Checks: running}}, "wait for CI on #9", "build"},
+		{"no checks yet", []pr{{Number: 9}}, "wait for CI on #9", "build"},
+		{"green: merge, no reviewer asked", []pr{{Number: 9, Checks: green}}, "merge #9: gh pr merge 9", "ship"},
+		{"first PR decides", []pr{{Number: 9, Checks: green}, {Number: 8, Checks: failing}}, "merge #9", "ship"},
 	}
 	for _, tt := range tests {
 		got, ok := prNext(tt.prs)
-		if ok != (tt.want != "") || !strings.HasPrefix(got, tt.want) {
+		if ok != (tt.want != "") || !strings.HasPrefix(got.do, tt.want) || got.stage != tt.serves || ok && got.why == "" {
 			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
 		}
 	}

@@ -55,14 +55,14 @@ func parseStatus(out string) (w work, upstream bool) {
 // workNext is the step the checkout needs ahead of its PR: commits not
 // pushed go up first, so a PR's CI has seen them; main takes no pushes.
 // Changes not committed matter only once a PR is open for the branch.
-func workNext(w work, prOpen bool) (string, bool) {
+func workNext(w work, prOpen bool) (step, bool) {
 	switch {
 	case w.pending > 0 && w.branch == "main":
-		return fmt.Sprintf("main has commits not pushed (%d), and GitHub refuses pushes to main: move them to a branch and open a PR", w.pending), true
+		return step{"ship", fmt.Sprintf("move main's commits not pushed (%d) to a branch and open a PR", w.pending), "GitHub refuses pushes to main"}, true
 	case w.pending > 0:
-		return fmt.Sprintf("push %s (commits not pushed: %d): git push -u origin %s", w.branch, w.pending, w.branch), true
+		return step{"build", fmt.Sprintf("push %s (commits not pushed: %d): git push -u origin %s", w.branch, w.pending, w.branch), "CI checks only what is pushed"}, true
 	case w.changed > 0 && prOpen:
-		return "commit and push the changes on " + w.branch + ": its PR's CI has not seen them", true
+		return step{"build", "commit and push the changes on " + w.branch, "its PR's CI has not seen them"}, true
 	}
-	return "", false
+	return step{}, false
 }

@@ -60,7 +60,7 @@ func strip(stage string, st style) string {
 // handoff, dimmed, or with no epic open, ◻ the closed epic with the last
 // handoff and that handoff whole; ⎇ the branch, when it is not a clean main;
 // ◇ each open PR; ! each source that could not answer,
-// dimmed; ▶ the next step. The glyphs carry the layout when color does not.
+// dimmed; ▶ the next step and its stage, with why, dimmed. The glyphs carry the layout when color does not.
 func banner(v view, st style, width int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s %s\n", st.sgr("38;5;179", "▌"), st.sgr("1", "★ "+wrap(v.star, width-4, "    ")))
@@ -89,7 +89,8 @@ func banner(v view, st style, width int) string {
 	for _, n := range v.notes {
 		fmt.Fprintf(&b, "%s\n", st.sgr("38;5;245", "! "+n))
 	}
-	fmt.Fprintf(&b, "\n%s %s %s\n", st.sgr("38;5;179", "▶"), st.sgr("1", "Next:"), v.next)
+	fmt.Fprintf(&b, "\n%s %s %s\n", st.sgr("38;5;179", "▶"), st.sgr("1", "Next ("+v.next.stage+"):"), v.next.do)
+	fmt.Fprintf(&b, "  %s\n", st.sgr("38;5;245", wrap("why: "+v.next.why, width-2, "  ")))
 	return b.String()
 }
 
