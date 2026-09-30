@@ -26,18 +26,19 @@ type state struct {
 
 // due is the stage the facts support and the fact that supports it, and
 // whether the epic's stage must move there: a goal written is plan's door,
-// beads is build's, a PR for the work open is test's until it is green and
-// has no changes requested, then ship's; every bead closed is learn's. The
-// stage follows the facts both ways, so a merge with beads left sends the
-// epic back to build; while GitHub cannot answer, test and ship hold.
+// beads is build's, a PR for the work open is test's until it is green, has
+// no changes requested and waits on no dk review, then ship's; every bead
+// closed is learn's. The stage follows the facts both ways, so a merge with
+// beads left sends the epic back to build; while GitHub cannot answer, test
+// and ship hold.
 func (s state) due() (want, why string, move bool) {
 	switch {
 	case s.prUnknown && (s.stage == "test" || s.stage == "ship"):
 		want, why = s.stage, "GitHub can't say where the PR stands"
-	case s.pr != nil && s.pr.ci() == "green" && s.pr.ReviewDecision != "CHANGES_REQUESTED":
+	case s.pr != nil && s.pr.ci() == "green" && s.pr.ReviewDecision != "CHANGES_REQUESTED" && reviewer(*s.pr) == "":
 		want, why = "ship", "#"+strconv.Itoa(s.pr.Number)+" for the epic's work is green and waiting to merge"
 	case s.pr != nil:
-		want, why = "test", "#"+strconv.Itoa(s.pr.Number)+" for the epic's work is open and not yet green"
+		want, why = "test", "#"+strconv.Itoa(s.pr.Number)+" for the epic's work is open and not ready to merge"
 	case s.total > 0 && len(s.open) == 0:
 		want, why = "learn", "every bead is closed"
 	case s.total > 0:
