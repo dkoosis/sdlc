@@ -25,18 +25,17 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: false
-      - name: golangci-lint (pinned in .sandbox/project.conf; dupe needs it too)
+      - name: golangci-lint (pinned in Makefile; dupe needs it too)
         run: |
           set -euo pipefail
-          . ./.sandbox/project.conf
           curl -sSfL --retry 3 https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh \
-            | sh -s -- -b "$(go env GOPATH)/bin" "$GOLANGCI_LINT_VERSION"
+            | sh -s -- -b "$(go env GOPATH)/bin" "$(awk '/^GOLANGCI_LINT_VER :=/{print $3}' Makefile)"
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-      - name: govulncheck and nilaway (pins from .sandbox/lib/Makefile.cross.mk)
+      - name: govulncheck and nilaway (pins from Makefile)
         run: |
           set -euo pipefail
-          go install "golang.org/x/vuln/cmd/govulncheck@$(awk '/^GOVULNCHECK_VER/{print $3}' .sandbox/lib/Makefile.cross.mk)"
-          go install "go.uber.org/nilaway/cmd/nilaway@$(awk '/^NILAWAY_VER/{print $3}' .sandbox/lib/Makefile.cross.mk)"
+          go install "golang.org/x/vuln/cmd/govulncheck@$(awk '/^GOVULNCHECK_VER :=/{print $3}' Makefile)"
+          go install "go.uber.org/nilaway/cmd/nilaway@$(awk '/^NILAWAY_VER :=/{print $3}' Makefile)"
       - name: gitleaks and osv-scanner (make security skips a missing tool; here both run)
         run: |
           set -euo pipefail

@@ -1,17 +1,11 @@
-# Build output (the prebuilt sandbox tools are tracked on purpose)
+# Build output
 bin/
-!.sandbox/bin/
 *.test
 *.out
 .DS_Store
 
 # Repo-local golangci-lint cache (Makefile GOLANGCI_LINT_CACHE)
 .cache/
-
-# Sandbox caches and ephemeral reports
-.sandbox/cache/
-.sandbox/setup-report.json
-.sandbox/baseline.txt
 
 # snipe index
 .snipe/
