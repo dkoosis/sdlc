@@ -19,9 +19,10 @@ import (
 // CLI is the command tree. Bare `sdlc` prints the report; --hook wraps it
 // as SessionStart hook JSON, for dk and the agent alike.
 type CLI struct {
-	Version kong.VersionFlag `help:"Print the version and exit."`
-	Hook    bool             `help:"Print the report as SessionStart hook JSON."`
-	Vault   string           `help:"The vault holding the North Star." env:"SDLOOP_VAULT" default:"~/nugbases/dk" type:"path"`
+	Version  kong.VersionFlag `help:"Print the version and exit."`
+	Hook     bool             `help:"Print the report as SessionStart hook JSON."`
+	Outcomes bool             `help:"Print, per merged PR, whether a fix touched its files within 14 days."`
+	Vault    string           `help:"The vault holding the North Star." env:"SDLOOP_VAULT" default:"~/nugbases/dk" type:"path"`
 }
 
 // version is stamped by the Makefile (-X main.version).
@@ -37,6 +38,9 @@ func main() {
 }
 
 func run(ctx context.Context, cli CLI, out io.Writer) error {
+	if cli.Outcomes {
+		return outcomes(ctx, out)
+	}
 	root, err := command(ctx, "git", "rev-parse", "--show-toplevel")
 	if err != nil {
 		return err
@@ -140,8 +144,15 @@ func bdJSON(ctx context.Context, v any, args ...string) error {
 	if err != nil {
 		return err
 	}
-	if err := json.Unmarshal([]byte(out), v); err != nil {
+	if err := decode(out, v); err != nil {
 		return fmt.Errorf("bd %s: %w", strings.Join(args, " "), err)
+	}
+	return nil
+}
+
+func decode(raw string, v any) error {
+	if err := json.Unmarshal([]byte(raw), v); err != nil {
+		return fmt.Errorf("json: %w", err)
 	}
 	return nil
 }
