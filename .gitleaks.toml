@@ -1,7 +1,0 @@
-# gitleaks reads this at the repo root (make security). Local, untracked tool
-# state is not ours to scan: snipe's session log carries a session key.
-[extend]
-useDefault = true
-
-[allowlist]
-paths = ['''^\.snipe/''', '''^\.cache/''', '''^\.fo/''']
