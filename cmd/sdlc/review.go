@@ -12,23 +12,27 @@ import (
 // sdloop-i5o). A name matches that file anywhere in the repo; a name ending
 // in "/" matches everything under that directory at the repo root. File type
 // decides nothing: a change is sensitive only by being on this list.
+const agents = "AGENTS.md"
+
 var sensitive = []struct {
 	why   string
 	names []string
 }{
-	{"steers agents", []string{"AGENTS.md", "CLAUDE.md", "SKILL.md", ".claude/", "cc"}},
+	{"steers agents", []string{agents, "CLAUDE.md", "SKILL.md", ".claude/", "cc"}},
 	{"the spec; only dk edits it", []string{"assignment.md"}},
 	{"the gate", []string{"Makefile", ".golangci.yml", ".golangci-rules/", ".github/"}},
 }
 
-// The review paths a change can take.
+// The review paths a change can take: dk when it touches the sensitive
+// list, deep when it is big or far-reaching, else light.
 const (
 	light  = "light"
+	deep   = "deep"
 	dkPath = "dk"
 )
 
 // reviewPath names the path for a change touching files, with its reason.
-func reviewPath(files []string) (string, string) {
+func reviewPath(files []string, m measure, hist []measure) (string, string) {
 	var hits []string
 	for _, f := range files {
 		if why, ok := sensitiveWhy(f); ok {
@@ -38,7 +42,10 @@ func reviewPath(files []string) (string, string) {
 	if len(hits) > 0 {
 		return dkPath, "touches " + strings.Join(hits, ", ")
 	}
-	return light, "touches nothing on the sensitive list"
+	if why, ok := bigOrFar(m, hist); ok {
+		return deep, why
+	}
+	return light, "touches nothing on the sensitive list; the size of a usual change here"
 }
 
 // sensitiveWhy is why file is on the sensitive list, if it is.
@@ -77,6 +84,14 @@ func review(ctx context.Context) (string, error) {
 	if len(files) == 0 {
 		return "no change since main\n", nil
 	}
-	p, why := reviewPath(files)
+	m, err := changeMeasure(ctx, base, "", files)
+	if err != nil {
+		return "", err
+	}
+	hist, err := history(ctx)
+	if err != nil {
+		return "", err
+	}
+	p, why := reviewPath(files, m, hist)
 	return fmt.Sprintf("%s: %s\n", p, why), nil
 }

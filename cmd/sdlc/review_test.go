@@ -16,14 +16,45 @@ func TestReviewPath(t *testing.T) {
 	}{
 		{"code only", []string{"cmd/sdlc/next.go"}, light, ""},
 		{"docs outside the list", []string{"README.md", "docs/notes.md"}, light, ""},
-		{"steering text", []string{"cmd/sdlc/next.go", "AGENTS.md"}, dkPath, "AGENTS.md (steers agents)"},
+		{"steering text", []string{"cmd/sdlc/next.go", agents}, dkPath, "AGENTS.md (steers agents)"},
 		{"a skill anywhere", []string{"skills/x/SKILL.md"}, dkPath, "skills/x/SKILL.md"},
 		{"under a listed directory", []string{".github/workflows/check.yml"}, dkPath, ".github/workflows/check.yml"},
 		{"a directory only at the root", []string{"docs/.claude/x"}, light, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p, why := reviewPath(tt.files)
+			p, why := reviewPath(tt.files, measure{}, nil)
+			if p != tt.want || !strings.Contains(why, tt.names) {
+				t.Errorf("reviewPath = %s: %s; want %s naming %q", p, why, tt.want, tt.names)
+			}
+		})
+	}
+}
+
+// A change bigger or farther-reaching than most recent changes on main goes
+// deep, naming the measure; sensitive still wins; too little history calls
+// nothing big.
+func TestBigOrFar(t *testing.T) {
+	code := []string{"a.go"}
+	hist := []measure{{10, 1, 0}, {20, 2, 1}, {40, 2, 1}, {80, 3, 2}, {30, 1, 0}, {50, 2, 3}, {15, 1, 1}, {60, 4, 2}}
+	tests := []struct {
+		name  string
+		files []string
+		m     measure
+		hist  []measure
+		want  string
+		names string
+	}{
+		{"usual", code, measure{30, 2, 1}, hist, light, ""},
+		{"many lines", code, measure{200, 2, 1}, hist, deep, "200 lines changed"},
+		{"many files", code, measure{30, 6, 1}, hist, deep, "6 files changed"},
+		{"far-reaching", code, measure{30, 1, 9}, hist, deep, "9 files that depend on it"},
+		{"sensitive wins", []string{agents}, measure{200, 6, 9}, hist, dkPath, agents},
+		{"little history", code, measure{200, 6, 9}, hist[:3], light, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, why := reviewPath(tt.files, tt.m, tt.hist)
 			if p != tt.want || !strings.Contains(why, tt.names) {
 				t.Errorf("reviewPath = %s: %s; want %s naming %q", p, why, tt.want, tt.names)
 			}
