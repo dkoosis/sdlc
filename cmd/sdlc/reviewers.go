@@ -16,17 +16,19 @@ type reviewer struct {
 
 // reviewers is the one table of who reviews at each path, in order of
 // preference: the first that can be summoned reviews. dk merges on the dk
-// path. Edit here to bench a bot or change what it costs (epic sdloop-i5o).
+// path. Every bot is a flat subscription, so what a review costs is the
+// quota it uses; order follows the findings record (nugbase, spend finding
+// 2026-09-25: codex 356, cubic 212 inline findings in 30 days; copilot 134,
+// surmado 0, both left out). Edit here to bench a bot or change a cost.
 var reviewers = map[string][]reviewer{
 	light:  {cubic},
-	deep:   {surmado, codex, cubic},
-	dkPath: {surmado, codex, cubic},
+	deep:   {codex, cubic},
+	dkPath: {codex, cubic},
 }
 
 var (
-	cubic   = reviewer{"cubic", "comment:@cubic-dev-ai review this PR", "free"}
-	codex   = reviewer{"codex", "comment:@codex review", "free within a shared weekly quota"}
-	surmado = reviewer{"surmado", "comment:/rerun-review", "1 of dk's 100 credits a month"}
+	cubic = reviewer{"cubic", "comment:@cubic-dev-ai review this PR", "$40/month flat, no quota"}
+	codex = reviewer{"codex", "comment:@codex review", "$20/month ChatGPT Plus, a scarce weekly quota"}
 )
 
 var errNoReviewer = errors.New("no reviewer could be summoned")
