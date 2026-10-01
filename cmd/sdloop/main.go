@@ -1,4 +1,4 @@
-// Command sdlc is the sdloop engine: it reads the current epic and names
+// Command sdloop is the engine: it reads the current epic and names
 // the next step toward closing it (assignment.md).
 package main
 
@@ -17,7 +17,7 @@ import (
 	"github.com/alecthomas/kong"
 )
 
-// CLI is the command tree. Bare `sdlc` prints the report; --hook wraps it
+// CLI is the command tree. Bare `sdloop` prints the report; --hook wraps it
 // as SessionStart hook JSON, for dk and the agent alike.
 type CLI struct {
 	Version  kong.VersionFlag `help:"Print the version and exit."`
@@ -33,7 +33,7 @@ func main() {
 	var cli CLI
 	kong.Parse(&cli, kong.Description("What are we doing, and what is the next step?"), kong.Vars{"version": version})
 	if err := run(context.Background(), cli, os.Stdout); err != nil {
-		fmt.Fprintln(os.Stderr, "sdlc:", err)
+		fmt.Fprintln(os.Stderr, "sdloop:", err)
 		os.Exit(1)
 	}
 }

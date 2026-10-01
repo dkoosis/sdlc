@@ -17,13 +17,13 @@ The reviewer reads this section. Check the diff against the bead's acceptance cr
 
 - `AGENTS.md`, `CLAUDE.md`, `.claude/`, `cc`: an agent reading it cold must not guess, and it must not contradict `assignment.md`.
 - `Makefile`, `.golangci*`, `.github/`: the floor is vet, gofmt, golangci's standard linters, the tests and the build, with no network. A check above the floor stays only while it pays for itself (spec rule 6).
-- `cmd/sdlc/`: the report and the next step stay true to bd and git; nothing added for later.
+- `cmd/sdloop/`: the report and the next step stay true to bd and git; nothing added for later.
 
-The metric: `bin/sdlc --outcomes` lists the last 50 merged PRs and whether a `fix:` commit touched its files within 14 days. A fixed PR means a line here was missing. Add it.
+The metric: `bin/sdloop --outcomes` lists the last 50 merged PRs and whether a `fix:` commit touched its files within 14 days. A fixed PR means a line here was missing. Add it.
 
 ## Parts
 
-- `cmd/sdlc/`: the engine. `sdlc` prints the North Star, the current epic, the last handoff and the next step (on demand: `! bin/sdlc`); `sdlc --hook` feeds the same report to the SessionStart hook in `.claude/settings.json`. `make build` keeps `bin/sdlc` current.
+- `cmd/sdloop/`: the engine. `sdloop` prints the North Star, the current epic, the last handoff and the next step (on demand: `! bin/sdloop`); `sdloop --hook` feeds the same report to the SessionStart hook in `.claude/settings.json`. `make build` keeps `bin/sdloop` current.
 
 Everything else is support: the gate (`Makefile`, CI, the lint rules), `.beads/`, and `cc`.
 

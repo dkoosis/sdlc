@@ -8,8 +8,8 @@ sdloop keeps every Claude Code session pointed at the goal. When a session start
 
 ## The loop
 
-1. **Read.** The engine, `sdlc`, reads four sources: the project's North Star (in the vault, `<vault>/projects/<owner>/<repo>/NORTH_STAR.md`), the current epic in `bd` (its stage, beads and handoff comments), the checkout in `git` (the branch and any work not committed or pushed), and GitHub (open PRs, their CI and review state).
-2. **Report.** It prints a banner at session start, after `/clear` and on demand (`! bin/sdlc`). The banner shows the North Star, the epic and its stage strip, the last handoff, and any open PRs. It ends with **one next step**, the stage that step serves and why. When the step moves the epic into plan, build or learn, it also asks the alignment question.
+1. **Read.** The engine, `sdloop`, reads four sources: the project's North Star (in the vault, `<vault>/projects/<owner>/<repo>/NORTH_STAR.md`), the current epic in `bd` (its stage, beads and handoff comments), the checkout in `git` (the branch and any work not committed or pushed), and GitHub (open PRs, their CI and review state).
+2. **Report.** It prints a banner at session start, after `/clear` and on demand (`! bin/sdloop`). The banner shows the North Star, the epic and its stage strip, the last handoff, and any open PRs. It ends with **one next step**, the stage that step serves and why. When the step moves the epic into plan, build or learn, it also asks the alignment question.
 3. **Act.** The agent and dk take the step: build a bead, open a PR, fix CI, merge, or move the epic's stage with a one-line reason.
 4. **Record.** What they did lands back in `bd` (stage moves, closed beads, handoff comments) and on GitHub, so the next session reads it at step 1.
 
@@ -49,13 +49,13 @@ Before a step goes through, the engine checks the checkout and the PRs. Commits 
 
 ## Using it
 
-- `./cc` starts Claude Code here with a clean config. The SessionStart hook in `.claude/settings.json` runs `bin/sdlc --hook`.
-- `make check` runs vet, lint, the tests and the build, with no network. `make build` keeps `bin/sdlc` current.
-- `bin/sdlc --outcomes` lists the last 50 merged PRs and whether a `fix:` commit touched their files within 14 days. It's the measure of whether changes hold.
+- `./cc` starts Claude Code here with a clean config. The SessionStart hook in `.claude/settings.json` runs `bin/sdloop --hook`.
+- `make check` runs vet, lint, the tests and the build, with no network. `make build` keeps `bin/sdloop` current.
+- `bin/sdloop --outcomes` lists the last 50 merged PRs and whether a `fix:` commit touched their files within 14 days. It's the measure of whether changes hold.
 
 ## Where things are
 
 - `assignment.md`: the spec. Only dk edits it.
 - `AGENTS.md`: how agents work here, and what a reviewer checks.
-- `cmd/sdlc/`: the engine.
+- `cmd/sdloop/`: the engine.
 - `.beads/`: the epics and beads.
