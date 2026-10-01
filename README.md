@@ -57,7 +57,7 @@ Before a step goes through, the engine checks the checkout and the PRs. Commits 
 
 ## Where things are
 
-- `assignment.md`: the spec. Only dk edits it.
+- `SPEC.md`: the spec. Only dk edits it.
 - `AGENTS.md`: how agents work here, and what a reviewer checks.
 - `cmd/sdloop/`: the engine; `bin/sdloop` runs it.
 - `skills/`: one folder per artifact sdloop writes, each with its recipe and exemplar.

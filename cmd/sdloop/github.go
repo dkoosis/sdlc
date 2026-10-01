@@ -74,7 +74,7 @@ func (p pr) ci() string {
 
 // dkReviews is what a PR touches that only dk reviews: the spec, the gate
 // and what steers agents. A name ending in "/" is a directory at the root.
-var dkReviews = []string{"assignment.md", "AGENTS.md", "CLAUDE.md", ".claude/", "cc", "Makefile", ".golangci.yml", ".github/"}
+var dkReviews = []string{"SPEC.md", "AGENTS.md", "CLAUDE.md", ".claude/", "cc", "Makefile", ".golangci.yml", ".github/"}
 
 // reviewer is who reviews p: dk when it touches dkReviews, else no one, since
 // no reviewer has budget left. A stand-in, to be replaced once snipe can

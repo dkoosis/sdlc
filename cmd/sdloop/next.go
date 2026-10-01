@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// stages is the map, in order (assignment.md, The map).
+// stages is the map, in order (SPEC.md, R1).
 var stages = []string{"discover", "plan", "build", "test", "ship", "learn"}
 
 // state is what the engine knows about the current epic: its stage, how many
@@ -69,7 +69,7 @@ func epicPR(prs []pr, s state) *pr {
 }
 
 // step is a next step: what to do, the stage it serves and why
-// (assignment.md, The engine), the skill that writes the artifact it
+// (SPEC.md, R8), the skill that writes the artifact it
 // produces, if any (a folder under skills/), and at a stage move the
 // alignment question to answer first.
 type step struct {
@@ -94,7 +94,7 @@ func measure(desc string) (string, bool) {
 }
 
 // align is the alignment question at a move into plan, build or learn
-// (assignment.md, Alignment): upward, does the epic still move its measure;
+// (SPEC.md, R9): upward, does the epic still move its measure;
 // downward, from build on, do its beads add up to its goal.
 func align(to, m string) string {
 	q := "does this epic still move the North Star measure: " + m + "?"
@@ -105,7 +105,7 @@ func align(to, m string) string {
 }
 
 // next is the one step toward closing the epic, one exit rule per stage of
-// assignment.md's done-when table: discover, the epic has a goal; plan, it
+// SPEC.md's done-when table (R2): discover, the epic has a goal; plan, it
 // has beads; build, test and ship, each bead is built, then its PR goes
 // green and merges (prNext names those steps); learn, a handoff is
 // written; then the epic is checked against its goal and closed. A stage
