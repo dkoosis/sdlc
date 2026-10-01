@@ -8,8 +8,8 @@ it has one. The exemplar is `references/exemplar.md`.
 
 1. Reproduce it first. A bug you cannot reproduce is written up with what
    you tried and what you saw.
-2. Title it with what will be true when it is fixed, in words dk understands
-   reading it cold.
+2. Title it by `../task/references/title.md`: what will be true when it is
+   fixed, in 60 characters or fewer.
 3. Open the description with two plain sentences: what happened, and what
    should have happened. Name where it shows (the command, the file and
    line), and quote the output.

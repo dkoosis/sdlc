@@ -9,8 +9,8 @@ description, the acceptance criteria in their own field. The exemplar is
 
 1. Read the exemplar and the epic's body (`bd show <epic>`). Each task
    serves one or more of the epic's user stories.
-2. Title it with what will be true when it is done ("skills/ holds twelve
-   folders … and a test fails when …"), not the work ("Add skills folders").
+2. Title it by `references/title.md`: what will be true when it is done,
+   in 60 characters or fewer. Its PR and its commit use the same title.
 3. Write `## Story`: one sentence, "As <actor>, I … so that …", citing the
    epic story it serves, then a line `Not: …` naming what a reader might
    expect it to cover that it does not.
