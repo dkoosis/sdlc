@@ -47,6 +47,9 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 		return write(out, s)
 	}
 	root, err := command(ctx, "git", "rev-parse", "--show-toplevel")
+	if cli.Hook && (err != nil || !exists(filepath.Join(root, ".beads"))) {
+		return nil // the plugin runs in every session; sdloop speaks only where bd tracks the work
+	}
 	if err != nil {
 		return err
 	}
@@ -194,6 +197,11 @@ func command(ctx context.Context, name string, args ...string) (string, error) {
 		return "", fmt.Errorf("%s %s: %w", name, strings.Join(args, " "), err)
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 func write(out io.Writer, s string) error {

@@ -44,3 +44,21 @@ func TestBannerLastHandoff(t *testing.T) {
 		t.Errorf("got %q\nwant %q", got, want)
 	}
 }
+
+// The plugin's hook runs in every session; outside a git repo, or in one bd
+// does not track, it prints nothing and does not fail.
+func TestHookSilentWithoutBeads(t *testing.T) {
+	for _, git := range []bool{false, true} {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		if git {
+			if _, err := command(t.Context(), "git", "init", "-q", dir); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var out strings.Builder
+		if err := run(t.Context(), CLI{Hook: true}, &out); err != nil || out.Len() > 0 {
+			t.Errorf("git=%v: run = %v, printed %q; want nothing", git, err, out.String())
+		}
+	}
+}

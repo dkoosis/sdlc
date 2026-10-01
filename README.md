@@ -49,13 +49,17 @@ Before a step goes through, the engine checks the checkout and the PRs. Commits 
 
 ## Using it
 
-- `./cc` starts Claude Code here with a clean config. The SessionStart hook in `.claude/settings.json` runs `bin/sdloop --hook`.
-- `make check` runs vet, lint, the tests and the build, with no network. `make build` keeps `bin/sdloop` current.
+- Install: `claude plugin marketplace add ~/projects/dk/sdloop`, then `claude plugin install dk@sdloop`. That is the whole install. Every session then shows the banner, `sdloop` is on the Bash tool's PATH, and the skills are typed `/dk:<name>`. The marketplace also lists loto.
+- The plugin runs from a copy in Claude Code's plugin cache. After a change merges, `claude plugin marketplace update sdloop` and `claude plugin update dk@sdloop` bring it up to date.
+- `bin/sdloop` builds the engine into `.bin/` when the source is newer (it needs Go), then runs it.
+- `make check` runs vet, lint, the tests and the build, with no network.
 - `bin/sdloop --outcomes` lists the last 50 merged PRs and whether a `fix:` commit touched their files within 14 days. It's the measure of whether changes hold.
 
 ## Where things are
 
 - `assignment.md`: the spec. Only dk edits it.
 - `AGENTS.md`: how agents work here, and what a reviewer checks.
-- `cmd/sdloop/`: the engine.
+- `cmd/sdloop/`: the engine; `bin/sdloop` runs it.
+- `skills/`: one folder per artifact sdloop writes, each with its recipe and exemplar.
+- `.claude-plugin/`, `hooks/hooks.json`: the plugin `dk` and its one hook, the banner.
 - `.beads/`: the epics and beads.

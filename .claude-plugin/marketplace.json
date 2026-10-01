@@ -1,0 +1,25 @@
+{
+  "name": "sdloop",
+  "owner": {
+    "name": "dkoosis"
+  },
+  "metadata": {
+    "description": "dk's build loop: the sdloop plugin and loto."
+  },
+  "plugins": [
+    {
+      "name": "dk",
+      "source": "./",
+      "description": "sdloop: the engine's banner and one skill per artifact, typed /dk:<name>."
+    },
+    {
+      "name": "loto",
+      "source": {
+        "source": "github",
+        "repo": "dkoosis/loto",
+        "ref": "main"
+      },
+      "description": "Cross-session file locks: a PreToolUse gate blocks a write another session holds, and a SessionEnd hook releases every lock the session took."
+    }
+  ]
+}

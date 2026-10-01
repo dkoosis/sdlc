@@ -31,7 +31,8 @@ sdloop/
 ├── SPEC.md                the project spec: numbered requirements + checks
 │                          (assignment.md becomes it)
 ├── AGENTS.md              how agents work here, and what a reviewer checks
-├── bin/sdloop             the engine, on PATH while the plugin is enabled
+├── bin/sdloop             the engine, on PATH while the plugin is enabled;
+│                          builds .bin/sdloop from cmd/ when the source is newer
 ├── cmd/sdloop/            engine source: banner, next step, ship, land, wrap's gate
 ├── hooks/hooks.json       SessionStart → bin/sdloop --hook (the banner). Only that.
 ├── skills/                twelve; each has SKILL.md · references/exemplar.md
@@ -69,7 +70,7 @@ and to scripts), an installer (hooks.json and bin/ are picked up by the
 loader), a top-level references/ (each reference lives in the folder of the
 skill it serves), a plan document (the epic and its beads are the plan), ADRs
 (decisions are nugs), the backlog sweep (one verb over `next`), and `cc` (a
-development wrapper; it goes when sessions start with plain `claude`).
+development wrapper, removed once sessions started with plain `claude`).
 
 The engine is `sdloop`, not `sdlc`: `sdlc` is the system this replaces.
 
