@@ -45,3 +45,14 @@ func TestMergeRefusal(t *testing.T) {
 		}
 	}
 }
+
+// Merge closes the beads ship named in the PR's body, and only those.
+func TestCloses(t *testing.T) {
+	body := prBody("what changed", []bead{{ID: "sdlc-a.1"}, {ID: "sdlc-a.2"}})
+	if got := closes(body); strings.Join(got, " ") != "sdlc-a.1 sdlc-a.2" {
+		t.Errorf("closes(ship's body) = %q", got)
+	}
+	if got := closes("no beads here; Closes: x mid-line"); got != nil {
+		t.Errorf("closes(no Closes line) = %q", got)
+	}
+}

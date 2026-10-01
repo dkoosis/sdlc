@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"regexp"
 	"strconv"
 )
 
@@ -34,7 +35,7 @@ const threadsQuery = `query($owner: String!, $repo: String!, $n: Int!) {
 func (m Merge) run(ctx context.Context, out io.Writer) error {
 	n := strconv.Itoa(m.PR)
 	var p pr
-	raw, err := command(ctx, "gh", "pr", "view", n, "--json", "number,title,headRefName,statusCheckRollup,reviewDecision,files")
+	raw, err := command(ctx, "gh", "pr", "view", n, "--json", "number,title,headRefName,statusCheckRollup,reviewDecision,files,body")
 	if err == nil {
 		err = decode(raw, &p)
 	}
@@ -77,7 +78,26 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 	if _, err := command(ctx, "git", forward...); err != nil {
 		return fmt.Errorf("#%s merged, but main is not fast-forwarded: %w", n, err)
 	}
-	return write(out, fmt.Sprintf("merged #%s %s; main is fast-forwarded\n", n, p.Title))
+	msg := fmt.Sprintf("merged #%s %s; main is fast-forwarded\n", n, p.Title)
+	for _, id := range closes(p.Body) {
+		if _, err := command(ctx, "bd", "close", id, "--reason", "Merged as PR "+n+": "+p.Title); err != nil {
+			return fmt.Errorf("#%s merged, but %s is not closed: %w", n, id, err)
+		}
+		msg += "closed " + id + "\n"
+	}
+	return write(out, msg)
+}
+
+var closesLine = regexp.MustCompile(`(?m)^Closes: (\S+)\s*$`)
+
+// closes is the beads a PR's body says it closes, one "Closes: <id>" line
+// each, as ship writes them (prBody).
+func closes(body string) []string {
+	var ids []string
+	for _, m := range closesLine.FindAllStringSubmatch(body, -1) {
+		ids = append(ids, m[1])
+	}
+	return ids
 }
 
 // refusal is why p must not merge, or "" when it may: CI is green, every
