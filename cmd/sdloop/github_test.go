@@ -34,7 +34,7 @@ func TestPRNext(t *testing.T) {
 		{"changes requested", []pr{{Number: 9, Checks: green, ReviewDecision: "CHANGES_REQUESTED"}}, "answer the review on #9", "test"},
 		{"CI running", []pr{{Number: 9, Checks: running}}, "wait for CI on #9", "build"},
 		{"no checks yet", []pr{{Number: 9}}, "wait for CI on #9", "build"},
-		{"green: merge, no reviewer asked", []pr{{Number: 9, Checks: green, Files: []file{{Path: "cmd/sdloop/next.go"}}}}, "merge #9: bin/sdloop land 9", "ship"},
+		{"green: merge, no reviewer asked", []pr{{Number: 9, Checks: green, Files: []file{{Path: "cmd/sdloop/next.go"}}}}, "merge #9: bin/sdloop merge 9", "ship"},
 		{"steers agents: dk", []pr{{Number: 9, Checks: green, Files: []file{{Path: "README.md"}, {Path: "AGENTS.md"}}}}, "dk reviews and merges #9", "test"},
 		{"the gate: dk", []pr{{Number: 9, Checks: green, Files: []file{{Path: ".github/workflows/check.yml"}}}}, "dk reviews and merges #9", "test"},
 		{"a file named like one: merge", []pr{{Number: 9, Checks: green, Files: []file{{Path: "cmd/cc/main.go"}, {Path: "docs/.claude/x"}}}}, "merge #9", "ship"},

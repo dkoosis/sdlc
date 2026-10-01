@@ -105,11 +105,11 @@ Check: `TestBanner`; `hooks/hooks.json` runs it at SessionStart; `bin/sdloop` pr
 
 Check: `TestBanner`; the first line of `bin/sdloop`.
 
-### Landing
+### Merging
 
-**R14.** `sdloop land <pr>`, when called, MUST merge the PR only if CI is green, every review finding has a reply or a resolution, and the PR is not one dk reviews (the spec, the gate or what steers agents). Otherwise it MUST say why and change nothing. After the merge it MUST fast-forward main.
+**R14.** `sdloop merge <pr>`, when called, MUST merge the PR only if CI is green, every review finding has a reply or a resolution, and the PR is not one dk reviews (the spec, the gate or what steers agents). Otherwise it MUST say why and change nothing. After the merge it MUST fast-forward main.
 
-Check: `TestLandRefusal` has one row for each refusal and for the merge.
+Check: `TestMergeRefusal` has one row for each refusal and for the merge.
 
 ## Decision rules
 

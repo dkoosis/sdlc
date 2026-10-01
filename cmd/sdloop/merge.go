@@ -7,8 +7,8 @@ import (
 	"strconv"
 )
 
-// Land merges a PR that is green and answered (SPEC.md, R14).
-type Land struct {
+// Merge merges a PR that is green and answered (SPEC.md, R14).
+type Merge struct {
 	PR int `arg:"" help:"The PR's number."`
 }
 
@@ -31,8 +31,8 @@ const threadsQuery = `query($owner: String!, $repo: String!, $n: Int!) {
   } }
 }`
 
-func (l Land) run(ctx context.Context, out io.Writer) error {
-	n := strconv.Itoa(l.PR)
+func (m Merge) run(ctx context.Context, out io.Writer) error {
+	n := strconv.Itoa(m.PR)
 	var p pr
 	raw, err := command(ctx, "gh", "pr", "view", n, "--json", "number,title,headRefName,statusCheckRollup,reviewDecision,files")
 	if err == nil {

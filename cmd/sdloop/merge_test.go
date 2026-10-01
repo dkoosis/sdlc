@@ -5,12 +5,12 @@ import (
 	"testing"
 )
 
-// Land merges only a PR whose CI is green, whose findings are all answered
+// Merge merges only a PR whose CI is green, whose findings are all answered
 // and which dk does not review (R14).
-func TestLandRefusal(t *testing.T) {
+func TestMergeRefusal(t *testing.T) {
 	var (
 		green  = []check{{Status: "COMPLETED", Conclusion: "SUCCESS"}}
-		code   = []file{{Path: "cmd/sdloop/land.go"}}
+		code   = []file{{Path: "cmd/sdloop/merge.go"}}
 		inline = func(resolved bool, logins ...string) []thread {
 			th := thread{Resolved: resolved, Path: "cmd/x.go"}
 			th.Comments.Nodes = make([]struct {
