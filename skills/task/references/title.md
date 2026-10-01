@@ -10,7 +10,7 @@ dk reads titles in a list: `bd list`, the GitHub PR page, `git log --oneline`. H
 
 dk picked these.
 
-- sdloop plugin loads three rules into every session
+- sdloop plugin supplies the rules kept in context (no rule files)
 - review bots only post to PR when asked
 - SPEC.md (numbered requirements) replaces assignment.md
 - bead, PR, and commit have the same short title
