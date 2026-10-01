@@ -22,4 +22,4 @@ bin/
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
-/sdlc
+/sdloop

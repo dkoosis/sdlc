@@ -77,7 +77,7 @@ and the 43 open + 8 in-progress + 19 deferred beads.
 | `sdlc:wrap` | close merged beads, comment in-flight, bd-sync, mnemd logs (friction, observation, session), raise sparks, light/full | the session leaves what the next needs | keep. Add: what was added/removed, does the epic still serve the North Star? Anything wrap does that you never read? || intent: the moment matters; the current wrap does not work well; rebuild as the end gate (counsel below) |
 | mnemd-feed-index (SessionEnd) | auto-memory into nugbase, reindex | | belongs to mnemd, not the plugin? | |
 | view-prompt-memory (UserPromptSubmit recall) | offers nugs before each turn | | you see these every turn. Do they help or are they noise? || out of scope: mnemd decides; dk does not see it |
-| `bin/sdlc --outcomes` (sdloop) | fix commits within 14 days of merge | the measure | keep; wire the other measures? | |
+| `bin/sdloop --outcomes` | fix commits within 14 days of merge | the measure | keep; wire the other measures? | |
 
 ## 6. Discover / backlog
 
