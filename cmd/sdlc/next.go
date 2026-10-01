@@ -1,8 +1,8 @@
 package main
 
 import (
+	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -11,8 +11,8 @@ var stages = []string{"discover", "plan", "build", "test", "ship", "learn"}
 
 // state is what the engine knows about the current epic: its stage, how many
 // beads it has, which are still open, which bd says can start, whether a
-// handoff was written after its last bead closed, and the open PR for its
-// work, unless GitHub could not say.
+// handoff was written after its last bead closed, and the open PRs, unless
+// GitHub could not say.
 type state struct {
 	epic        bead
 	stage       string // "" when none is set
@@ -20,29 +20,31 @@ type state struct {
 	open, ready []bead
 	comments    []comment
 	handoff     bool
-	pr          *pr
+	prs         []pr
 	prUnknown   bool
 }
 
 // due is the stage the facts support and the fact that supports it, and
 // whether the epic's stage must move there: a goal written is plan's door,
-// beads is build's, a PR for the work open is test's until it is green, has
-// no changes requested and waits on no dk review, then ship's; every bead
-// closed is learn's. The stage follows the facts both ways, so a merge with
-// beads left sends the epic back to build; while GitHub cannot answer, test
+// beads is build's; every open bead in an open PR is test's, and ship's once
+// each of those PRs is green, has no changes requested and waits on no dk
+// review; every bead closed is learn's. The stage is the epic's, not one
+// PR's: while a bead has no PR the epic is in build, whatever its PRs say.
+// The stage follows the facts both ways; while GitHub cannot answer, test
 // and ship hold.
 func (s state) due() (want, why string, move bool) {
+	inPR, ready := s.inPR()
 	switch {
 	case s.prUnknown && (s.stage == "test" || s.stage == "ship"):
-		want, why = s.stage, "GitHub can't say where the PR stands"
-	case s.pr != nil && s.pr.ci() == "green" && s.pr.ReviewDecision != "CHANGES_REQUESTED" && reviewer(*s.pr) == "":
-		want, why = "ship", "#"+strconv.Itoa(s.pr.Number)+" for the epic's work is green and waiting to merge"
-	case s.pr != nil:
-		want, why = "test", "#"+strconv.Itoa(s.pr.Number)+" for the epic's work is open and not ready to merge"
+		want, why = s.stage, "GitHub can't say where the PRs stand"
+	case inPR && ready:
+		want, why = "ship", "every open bead is in a PR that is green and waiting to merge"
+	case inPR:
+		want, why = "test", "every open bead is in a PR, and not all of them are ready to merge"
 	case s.total > 0 && len(s.open) == 0:
 		want, why = "learn", "every bead is closed"
 	case s.total > 0:
-		want, why = "build", "the epic has beads still open and no PR for them"
+		want, why = "build", "the epic has beads with no PR yet"
 	case strings.TrimSpace(s.epic.Description) != "":
 		want, why = "plan", "the epic's goal is written"
 	default:
@@ -51,18 +53,30 @@ func (s state) due() (want, why string, move bool) {
 	return want, why, s.stage != want
 }
 
-// epicPR is the first open PR whose title or branch names the epic or one
-// of its open beads.
-func epicPR(prs []pr, s state) *pr {
-	ids := []string{s.epic.ID}
-	for _, b := range s.open {
-		ids = append(ids, b.ID)
+// inPR is whether every open bead has an open PR, and whether all of those
+// PRs are green, have no changes requested and wait on no dk review.
+func (s state) inPR() (all, ready bool) {
+	if len(s.open) == 0 {
+		return false, false
 	}
+	ready = true
+	for _, b := range s.open {
+		p := prFor(s.prs, b.ID)
+		if p == nil {
+			return false, false
+		}
+		ready = ready && p.ci() == "green" && p.ReviewDecision != "CHANGES_REQUESTED" && reviewer(*p) == ""
+	}
+	return true, ready
+}
+
+// prFor is the first open PR whose title or branch names the bead id
+// exactly: sdlc-a.32-x names sdlc-a.32, not sdlc-a.3.
+func prFor(prs []pr, id string) *pr {
+	named := regexp.MustCompile(regexp.QuoteMeta(id) + `([^0-9.]|\.[^0-9]|$)`)
 	for i, p := range prs {
-		for _, id := range ids {
-			if strings.Contains(p.Title, id) || strings.Contains(p.Branch, id) {
-				return &prs[i]
-			}
+		if named.MatchString(p.Title) || named.MatchString(p.Branch) {
+			return &prs[i]
 		}
 	}
 	return nil

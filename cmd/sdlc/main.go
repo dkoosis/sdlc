@@ -180,7 +180,7 @@ func report(ctx context.Context, star string) (view, error) {
 		if h, ok := lastHandoff(s.comments); ok {
 			v.epic.handoff = withoutNext(h.Text)
 		}
-		s.pr, s.prUnknown = epicPR(v.prs, s), g.note != ""
+		s.prs, s.prUnknown = v.prs, g.note != ""
 		_, _, moving = s.due()
 		v.next = s.next()
 	}
