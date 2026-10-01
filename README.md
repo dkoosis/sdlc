@@ -59,6 +59,7 @@ Before a step goes through, the engine checks the checkout and the PRs. Commits 
 
 - `assignment.md`: the spec. Only dk edits it.
 - `AGENTS.md`: how agents work here, and what a reviewer checks.
+- `REVIEWERS.md`: the review bots: what each costs, how each is asked, where each is switched off, and how PRs are routed.
 - `cmd/sdloop/`: the engine; `bin/sdloop` runs it.
 - `skills/`: one folder per artifact sdloop writes, each with its recipe and exemplar.
 - `.claude-plugin/`, `hooks/hooks.json`: the plugin `dk` and its one hook, the banner.

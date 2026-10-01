@@ -31,6 +31,7 @@ sdloop/
 ├── SPEC.md                the project spec: numbered requirements + checks
 │                          (assignment.md becomes it)
 ├── AGENTS.md              how agents work here, and what a reviewer checks
+├── REVIEWERS.md           the review bots: cost, how each is asked, its switch, the routing
 ├── bin/sdloop             the engine, on PATH while the plugin is enabled;
 │                          builds .bin/sdloop from cmd/ when the source is newer
 ├── cmd/sdloop/            engine source: banner, next step, ship, land, wrap's gate

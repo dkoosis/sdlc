@@ -39,5 +39,3 @@ The ship gate passed. Latency gate, best of 10: capture 16.6 ms, correct
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
 Closes: mn-pux, mn-0yk
-
-Reviewer: cubic
