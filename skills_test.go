@@ -1,0 +1,99 @@
+package sdloop
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// The twelve artifacts sdloop writes, as docs/layout.md names them.
+var skills = []string{
+	"north-star", "pin", "inquiry", "decision",
+	"spec", "epic", "task", "bug",
+	"commit", "pr", "findings", "wrap",
+}
+
+var skillName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
+// Claude Code loads plugin skills only at skills/<name>/SKILL.md, and the
+// skill's name must equal its folder.
+func TestSkillsTree(t *testing.T) {
+	entries, err := os.ReadDir("skills")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			t.Errorf("skills/%s: only folders belong in skills/", e.Name())
+			continue
+		}
+		found = append(found, e.Name())
+		if !slices.Contains(skills, e.Name()) {
+			t.Errorf("skills/%s: not one of the twelve in docs/layout.md", e.Name())
+		}
+	}
+	for _, s := range skills {
+		if !slices.Contains(found, s) {
+			t.Errorf("skills/%s: missing", s)
+		}
+	}
+
+	for _, dir := range found {
+		path := filepath.Join("skills", dir, "SKILL.md")
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Errorf("%s: %v", path, err)
+			continue
+		}
+		name, desc := frontmatter(string(data))
+		if name != dir {
+			t.Errorf("%s: name %q, want %q (its folder)", path, name, dir)
+		}
+		if !skillName.MatchString(name) {
+			t.Errorf("%s: name %q must be lowercase letters, digits and hyphens", path, name)
+		}
+		if desc == "" {
+			t.Errorf("%s: no description", path)
+		}
+	}
+
+	err = filepath.WalkDir("skills", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.Name() == "SKILL.md" && strings.Count(filepath.ToSlash(path), "/") != 2 {
+			t.Errorf("%s: SKILL.md nested deeper than skills/<name>/ does not load", path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// frontmatter returns the name and description between the opening --- lines.
+func frontmatter(s string) (name, desc string) {
+	rest, ok := strings.CutPrefix(s, "---\n")
+	if !ok {
+		return "", ""
+	}
+	block, _, ok := strings.Cut(rest, "\n---")
+	if !ok {
+		return "", ""
+	}
+	for line := range strings.SplitSeq(block, "\n") {
+		k, v, _ := strings.Cut(line, ":")
+		switch k {
+		case "name":
+			name = strings.TrimSpace(v)
+		case "description":
+			desc = strings.TrimSpace(v)
+		}
+	}
+	return name, desc
+}
