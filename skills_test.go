@@ -60,6 +60,9 @@ func TestSkillsTree(t *testing.T) {
 		if desc == "" {
 			t.Errorf("%s: no description", path)
 		}
+		if _, err := os.Stat(filepath.Join("skills", dir, "references", "exemplar.md")); err != nil {
+			t.Errorf("skills/%s: no references/exemplar.md; every artifact has one", dir)
+		}
 	}
 
 	err = filepath.WalkDir("skills", func(path string, d fs.DirEntry, err error) error {

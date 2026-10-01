@@ -241,13 +241,13 @@ task recipe, not an artifact.
 | # | artifact | stage | record or document | exemplar today |
 |---|---|---|---|---|
 | 1 | North Star | discover | nugbase doc | have: c7cb226a4fce (sdlc-old) |
-| 2 | pin | discover | mnemd nug | have: any pin; one line, no hunt |
-| 3 | inquiry brief | discover | nugbase doc | curate: pick one Inquiries/*/Brief.md that ended in a decision |
-| 4 | decision | discover/plan | mnemd nug | curate: pick one (openspec-removed is a candidate) |
+| 2 | pin | discover | mnemd nug | have: 82da575afc3e, PR review worth its cost (dk, 2026-10-01) |
+| 3 | inquiry brief | discover | nugbase doc | have: lane-as-default-commit-path (dk, 2026-10-01) |
+| 4 | decision | discover/plan | mnemd nug | have: openspec-removed (dk, 2026-10-01) |
 | 5 | spec | plan | repo doc, one per project | GAP: purpose, non-goals, prior decisions, numbered shall + check, open questions |
 | 6 | epic with beads | plan | bd | have: sd-paf7 exemplar; re-check goal names a measure |
 | 7 | task bead | plan | bd | have: task-body exemplar; trim to Story + AC (+Givens) |
-| 8 | bug bead | plan | bd | GAP: Steps to Reproduce + AC (bd lint shape) |
+| 8 | bug bead | plan | bd | have: sdlc-vsq.35 (dk, 2026-10-01) |
 | 9 | commit | build | git | have: commit-message exemplar |
 | 10 | PR | test | GitHub | have: mnemd #143; body must read without the bead |
 | 11 | answered findings | test | GitHub threads | have: snipe #252 |
