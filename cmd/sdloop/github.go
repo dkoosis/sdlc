@@ -102,7 +102,7 @@ func prNext(prs []pr) (step, bool) {
 	case p.ci() == "failing":
 		return step{stage: "build", do: "fix CI on #" + n + ": gh pr checks " + n, why: "a failing check means it doesn't work yet, and main takes only green PRs"}, true
 	case p.ReviewDecision == "CHANGES_REQUESTED":
-		return step{stage: "test", do: "answer the review on #" + n, why: "a reviewer asked for changes"}, true
+		return step{stage: "test", do: "answer the review on #" + n, why: "a reviewer asked for changes", skill: "findings"}, true
 	case p.ci() == "running":
 		return step{stage: "build", do: "wait for CI on #" + n + ": gh pr checks " + n + " --watch", why: "CI has not yet shown that it works"}, true
 	case reviewer(p) == "dk":
