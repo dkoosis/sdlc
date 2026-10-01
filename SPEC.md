@@ -1,28 +1,28 @@
-# sdloop: spec
+# sdlc: spec
 
 MUST, SHOULD and MAY are used as in RFC 2119. A requirement keeps its number for good; a retired number is not reused.
 
 ## Purpose
 
-sdloop is our second attempt at an SDLC. The first, the `sdlc` repo, gathered good stages, artifacts and techniques, but nothing kept the work oriented from session to session or agent to agent, and it grew into machinery nobody could follow. sdloop replaces it.
+sdlc is our second attempt at an SDLC. The first, the `sdlc-old` repo, gathered good stages, artifacts and techniques, but nothing kept the work oriented from session to session or agent to agent, and it grew into machinery nobody could follow. sdlc replaces it.
 
-An SDLC is a state machine with a goal. At the start of every session, an agent should know, without dk restating it, what we are trying to accomplish, where things stand, and which step moves us toward the goal. A handoff alone is memory without a map; sdloop is the map.
+An SDLC is a state machine with a goal. At the start of every session, an agent should know, without dk restating it, what we are trying to accomplish, where things stand, and which step moves us toward the goal. A handoff alone is memory without a map; sdlc is the map.
 
 ## Non-goals
 
 - A pipeline. Work moves back as well as forward (R3).
 - An engine that decides or acts. It proposes; the agent and dk decide (R8).
 - Loops for the project and for the single bead. Projects, epics and beads each have a goal, shaping, a breakdown, a build and a check, but we build for the epic first and extend up or down only when use shows the need.
-- Carrying sdlc over whole. A piece comes across only when it earns its place.
+- Carrying sdlc-old over whole. A piece comes across only when it earns its place.
 - False precision in alignment (R10).
 
 ## Prior decisions
 
 - The unit is the epic.
 - The stages are fixed at six. Inside each, the techniques, tools and artifacts vary with the situation, and new ones can come in without changing the map.
-- The `sdlc` repo's control model (`plugins/sdlc/control-model.yaml`), its exemplars and its playbooks are the stock we draw from, one piece at a time.
+- The `sdlc-old` repo's control model (`plugins/sdlc/control-model.yaml`), its exemplars and its playbooks are the stock we draw from, one piece at a time.
 - The North Star lives in the vault, our memory substrate.
-- The first epic was the banner telling the truth about one epic, used on sdloop itself. It is closed.
+- The first epic was the banner telling the truth about one epic, used on sdlc itself. It is closed.
 
 ## Requirements
 
@@ -34,7 +34,7 @@ An SDLC is a state machine with a goal. At the start of every session, an agent 
 Discover → Plan → Build → Test → Ship → Learn
 ```
 
-Check: `bd state <epic> stage` prints one of the six; `stages` in `cmd/sdloop/next.go`.
+Check: `bd state <epic> stage` prints one of the six; `stages` in `cmd/sdlc/next.go`.
 
 **R2.** A stage MUST count as done only when its line here holds:
 
@@ -99,19 +99,19 @@ Check: `bd state <epic> stage` and `bd comments <epic>` show them; `TestWrapHand
 
 **R12.** The report MUST show as a banner at session start, after `/clear` and on demand, in the house palette. The stage strip uses `▪` for done (sage) and current (gold, name in bold), and `▫` for not started.
 
-Check: `TestBanner`; `hooks/hooks.json` runs it at SessionStart; `bin/sdloop` prints it on demand.
+Check: `TestBanner`; `hooks/hooks.json` runs it at SessionStart; `bin/sdlc` prints it on demand.
 
 **R13.** The North Star MUST be read from `<vault>/projects/<owner>/<repo>/NORTH_STAR.md`, and the banner MUST show its ★ headline.
 
-Check: `TestBanner`; the first line of `bin/sdloop`.
+Check: `TestBanner`; the first line of `bin/sdlc`.
 
 ### Shipping and merging
 
-**R14.** `sdloop merge <pr>`, when called, MUST merge the PR only if CI is green, every review finding has a reply or a resolution, and the PR is not one dk reviews (the spec, the gate or what steers agents). Otherwise it MUST say why and change nothing. After the merge it MUST fast-forward main.
+**R14.** `sdlc merge <pr>`, when called, MUST merge the PR only if CI is green, every review finding has a reply or a resolution, and the PR is not one dk reviews (the spec, the gate or what steers agents). Otherwise it MUST say why and change nothing. After the merge it MUST fast-forward main.
 
 Check: `TestMergeRefusal` has one row for each refusal and for the merge.
 
-**R15.** `sdloop ship`, when called, MUST push the branch and open its PR in one call. It MUST refuse without `--closes <bead>` or `--closes none`, and refuse a title that is not in the house style. The PR's body MUST carry the bead's Story and Acceptance Criteria. Run again on a branch whose PR is open, it MUST push to that PR.
+**R15.** `sdlc ship`, when called, MUST push the branch and open its PR in one call. It MUST refuse without `--closes <bead>` or `--closes none`, and refuse a title that is not in the house style. The PR's body MUST carry the bead's Story and Acceptance Criteria. Run again on a branch whose PR is open, it MUST push to that PR.
 
 Check: `TestPRBody` and `TestTitleFault`.
 
@@ -119,7 +119,7 @@ Check: `TestPRBody` and `TestTitleFault`.
 
 **Aim at the target.** We are here to get something done. Show what good looks like and how to make it (an exemplar and a recipe), and trust the agents to work toward it.
 
-Each rule answers a decision that comes up while working. They are judgment, so their check is review (`AGENTS.md`, Review) and whether changes hold (`bin/sdloop --outcomes`).
+Each rule answers a decision that comes up while working. They are judgment, so their check is review (`AGENTS.md`, Review) and whether changes hold (`bin/sdlc --outcomes`).
 
 1. **Is this done?** When the acceptance criteria are met, as shown by a test of the outcome, and it will hold without a follow-up fix. Spend effort in proportion to risk.
 2. **Should I ask dk?** Decide yourself when the choice is reversible and supported by the facts, prior decisions and dk's stated values. Ask when it's hard to undo or spends money, and bring options, trade-offs and a recommendation.

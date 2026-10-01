@@ -1,4 +1,4 @@
-# Build output (bin/sdloop is tracked: it builds .bin/sdloop on demand)
+# Build output (bin/sdlc is tracked: it builds .bin/sdlc on demand)
 .bin/
 *.test
 *.out
@@ -22,4 +22,4 @@
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
-/sdloop
+/sdlc

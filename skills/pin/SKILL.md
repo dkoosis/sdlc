@@ -13,4 +13,4 @@ Stored as a nug in the nugbase, kind `reference/pin`. The exemplar is
        mnemd capture --kind reference/pin "<the line>"
 
 3. Say `pinned: <id>` in one line and go back to the work in hand. A pin is
-   not acted on now. Shaping it later is an inquiry (`/dk:inquiry`).
+   not acted on now. Shaping it later is an inquiry (`/sdlc:inquiry`).

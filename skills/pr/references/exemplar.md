@@ -1,8 +1,8 @@
 # Exemplar — a shipped PR: mnemd #143
 
-*Copied from sdlc `exemplars/ship/reference-exemplar-pr.md`, frontmatter dropped.*
+*Copied from sdlc-old `exemplars/ship/reference-exemplar-pr.md`, frontmatter dropped.*
 
-**Why this one:** of the merged PRs across sdlc, mnemd, loto, snipe, fo and canapay that close more than one bead, it is the one whose body a reader can act on with nothing else open. It gives the behaviour after the change, the rule that makes it safe, what happens when that rule cannot hold, the tests that were red on main keyed to the bead each one proves, the gates with their numbers, and `Closes:` naming both beads. It does all that in under 40 lines.
+**Why this one:** of the merged PRs across sdlc-old, mnemd, loto, snipe, fo and canapay that close more than one bead, it is the one whose body a reader can act on with nothing else open. It gives the behaviour after the change, the rule that makes it safe, what happens when that rule cannot hold, the tests that were red on main keyed to the bead each one proves, the gates with their numbers, and `Closes:` naming both beads. It does all that in under 40 lines.
 
 *Source: mnemd PR #143, `fix(nugbase): hold one writer lock from note to cache write`, merged 2026-09-19 as `da6d1978`, 18 files. Harvested 2026-09-21 (sd-knjr.11). The body below is the PR body with the reviewer bot's HTML badge dropped and nothing else changed. How we iterate toward one: nugbase `projects/dk/sdlc/playbooks/ship/guide-pr.md`.*
 

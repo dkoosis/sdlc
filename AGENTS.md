@@ -1,25 +1,25 @@
-# sdloop
+# sdlc
 
 The spec is `SPEC.md`; only dk edits it. Its decision rules apply to all work here. Go, Kong and the standard library.
 
-Sessions start with plain `claude` and the dk plugin enabled (README, Using it). User-level rules and the old sdlc's status don't apply here; this file and the spec do.
+Sessions start with plain `claude` and the sdlc plugin enabled (README, Using it).
 
 ## Working
 
 - Least code that does the job. Plain functions and structs; nothing for later. One way to do each thing.
 - Title each bead by `skills/task/references/title.md`: what will be true when it's done, and short. Its PR and its commit use the same title.
-- At the end of a session, look at the whole repo and delete what doesn't earn its place: code, tests, docs or process. Then tell dk in a few lines what changed and what's next, and leave the handoff for the next session with `bin/sdloop wrap` (`skills/wrap/SKILL.md`).
+- At the end of a session, look at the whole repo and delete what doesn't earn its place: code, tests, docs or process. Then tell dk in a few lines what changed and what's next, and leave the handoff for the next session with `bin/sdlc wrap` (`skills/wrap/SKILL.md`).
 
 ## Review
 
 The reviewer reads this section. Check the diff against the bead's acceptance criteria. Then, by what changed:
 
-- `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.claude-plugin/`, `hooks/`, `bin/sdloop`: an agent reading it cold must not guess, and it must not contradict `SPEC.md`.
+- `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.claude-plugin/`, `hooks/`, `bin/sdlc`: an agent reading it cold must not guess, and it must not contradict `SPEC.md`.
 - `Makefile`, `.golangci*`, `.github/`: the floor is vet, gofmt, golangci's standard linters, the tests and the build, with no network. A check above the floor stays only while it pays for itself (spec rule 6).
-- `cmd/sdloop/`: the report and the next step stay true to bd and git; nothing added for later.
+- `cmd/sdlc/`: the report and the next step stay true to bd and git; nothing added for later.
 
-The metric: `bin/sdloop --outcomes` lists the last 50 merged PRs and whether a `fix:` commit touched its files within 14 days.
+The metric: `bin/sdlc --outcomes` lists the last 50 merged PRs and whether a `fix:` commit touched its files within 14 days.
 
 ## Parts
 
-`cmd/sdloop/` is the engine; `bin/sdloop --help` lists its commands, and `bin/sdloop` rebuilds it when the source is newer. `make check` runs vet, lint, test and build, with no network.
+`cmd/sdlc/` is the engine; `bin/sdlc --help` lists its commands, and `bin/sdlc` rebuilds it when the source is newer. `make check` runs vet, lint, test and build, with no network.

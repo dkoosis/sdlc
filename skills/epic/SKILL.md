@@ -7,13 +7,13 @@ Stored in bd as a bead of type epic; the whole body is its description. The
 template is `assets/template.md`; the exemplar is `references/exemplar.md`.
 
 1. Read the exemplar: its first half is the body to match. Read the
-   project's North Star (`sdloop` prints its headline; the file is
+   project's North Star (`sdlc` prints its headline; the file is
    `<vault>/projects/<owner>/<repo>/NORTH_STAR.md`).
 2. Synthesize; do not interview. Work from the conversation and the repo,
    even when the goal arrived as one line. A choice you make that is easy to
    change goes in Implementation Decisions, marked as yours. One that is
    hard to undo or spends money stays out of the body: after step 6, file
-   it as a child question (`/dk:decision`, step 3).
+   it as a child question (`/sdlc:decision`, step 3).
 3. Choose the seam the tests will stand on before writing anything else: an
    existing seam before a new one, the highest one possible, one if it can
    be one.
@@ -30,5 +30,5 @@ template is `assets/template.md`; the exemplar is `references/exemplar.md`.
        bd lint <id>
 
    Fix what lint names; it requires `## Success Criteria`.
-7. Run `sdloop`. It names the next step: the stage to record, then the
-   breakdown into tasks (`/dk:task`), which the exemplar's second half shows.
+7. Run `sdlc`. It names the next step: the stage to record, then the
+   breakdown into tasks (`/sdlc:task`), which the exemplar's second half shows.

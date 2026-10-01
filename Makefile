@@ -1,7 +1,7 @@
-# sdloop Makefile
+# sdlc Makefile
 #
 # check   — vet + lint + test + build. Pre-commit; required in CI; no network.
-# install — check, then install sdloop (GOBIN, else GOPATH/bin).
+# install — check, then install sdlc (GOBIN, else GOPATH/bin).
 # help    — this text.
 
 .DEFAULT_GOAL := check
@@ -15,7 +15,7 @@ GOLANGCI_LINT_VER := v2.12.2
 # One lint cache per checkout, so worktrees never replay each other's findings.
 export GOLANGCI_LINT_CACHE ?= $(CURDIR)/.cache/golangci-lint
 
-# Build-time version stamp, so `sdloop --version` names the commit it came from.
+# Build-time version stamp, so `sdlc --version` names the commit it came from.
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X main.version=$(VERSION)
 
@@ -40,15 +40,15 @@ lint: ## golangci-lint, refusing any version but the pin
 test: ## go test
 	go test $(if $(CI),-count=1,) ./...
 
-build: ## Build .bin/sdloop, which bin/sdloop runs (version-stamped)
-	go build -ldflags '$(LDFLAGS)' -o .bin/sdloop ./cmd/sdloop
+build: ## Build .bin/sdlc, which bin/sdlc runs (version-stamped)
+	go build -ldflags '$(LDFLAGS)' -o .bin/sdlc ./cmd/sdlc
 
 # Sub-make, not a prerequisite: under -j a prerequisite could let the install
 # start before check fails.
-install: ## Gate, then install sdloop (GOBIN, else GOPATH/bin), version-stamped
+install: ## Gate, then install sdlc (GOBIN, else GOPATH/bin), version-stamped
 	$(MAKE) check
-	go install -ldflags '$(LDFLAGS)' ./cmd/sdloop
-	@echo "=== installed: $$(command -v sdloop) $$(sdloop --version) ==="
+	go install -ldflags '$(LDFLAGS)' ./cmd/sdlc
+	@echo "=== installed: $$(command -v sdlc) $$(sdlc --version) ==="
 
 clean: ## Remove build output and lint cache
 	rm -rf .bin .cache

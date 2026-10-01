@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/sdloop\" --hook",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/sdlc\" --hook",
             "timeout": 30
           }
         ]

@@ -1,8 +1,8 @@
 # Reviewers
 
-Which review bots can post on our PRs, what each costs, how each is asked, and where each one's own trigger is switched off. This is the one place that is edited. The engine's routing rule is `reviewer` in `cmd/sdloop/github.go`; today it sends nothing to a bot (see Routing).
+Which review bots can post on our PRs, what each costs, how each is asked, and where each one's own trigger is switched off. This is the one place that is edited. The engine's routing rule is `reviewer` in `cmd/sdlc/github.go`; today it sends nothing to a bot (see Routing).
 
-Facts here were carried from sdlc on 2026-10-01 (`plugins/sdlc/references/guide-pr-review.md` and `reviewers.tsv`). Each carries the date it was last seen to be true. Before relying on one, run the command under Check.
+Facts here were carried from sdlc-old on 2026-10-01 (`plugins/sdlc/references/guide-pr-review.md` and `reviewers.tsv`). Each carries the date it was last seen to be true. Before relying on one, run the command under Check.
 
 ## The rules
 
@@ -19,10 +19,10 @@ Facts here were carried from sdlc on 2026-10-01 (`plugins/sdlc/references/guide-
 | cubic | `gh pr comment <n> --body "@cubic-dev-ai review this PR"` | Team, one seat, $40/mo | 40,000 reviewed lines a month | every repo | 1 | - |
 | codex | `gh pr comment <n> --body "@codex review"` | ChatGPT Plus, $20/mo | a shared weekly quota | every repo | 2 | - |
 | copilot | `gh pr edit <n> --add-reviewer @copilot` | Copilot Pro, $10/mo | 300 premium requests a month, 13 per review: about 23 reviews | every repo | 3 | 2026-10-01 |
-| surmado | `gh pr comment <n> --body /rerun-review` | Standard, $15/mo | 100 reviews a month; each push or rerun is one more | cc-plugins, ferret, memorybench, mnemd, orca, sdlc, snipe | 4 | 2026-12-31 |
+| surmado | `gh pr comment <n> --body /rerun-review` | Standard, $15/mo | 100 reviews a month; each push or rerun is one more | cc-plugins, ferret, memorybench, mnemd, orca, sdlc-old, snipe | 4 | 2026-12-31 |
 | CodeRabbit | not used | free on public repos | rate-limits private repos | installed, never asked | - | - |
 
-Rank 1 is best. The ranks were seeded from a measurement on 2026-09-17: cubic never refused and posted the least filler. Through 2026-09-25 cubic had answered 126 PRs with 212 inline findings and no refusals. sdloop is a private repo, and surmado has never reviewed in it.
+Rank 1 is best. The ranks were seeded from a measurement on 2026-09-17: cubic never refused and posted the least filler. Through 2026-09-25 cubic had answered 126 PRs with 212 inline findings and no refusals. sdlc is a private repo, and surmado has never reviewed in it.
 
 Check who is benched: `bat ~/.local/state/sdlc/reviewer-exhausted.tsv`.
 
@@ -40,8 +40,8 @@ Check who is benched: `bat ~/.local/state/sdlc/reviewer-exhausted.tsv`.
 
 | Seen | On | Cure | Done |
 |---|---|---|---|
-| CodeRabbit sets a commit status, "Review skipped: automatic reviews are disabled", on every PR | sdloop PRs 30, 31, 32, 2026-10-01 | Take sdloop off CodeRabbit's repo list (we never ask it), or silence the status in `.coderabbit.yaml` | no |
-| cubic adds a check run, "Automatic AI review not started after branch rewrite", after a force-push | sdloop PR 32, 2026-10-01 | Not known. Do not take the repo off cubic's list: a summon in a repo the app cannot see gets no reply and no error | no |
+| CodeRabbit sets a commit status, "Review skipped: automatic reviews are disabled", on every PR | sdlc PRs 30, 31, 32, 2026-10-01 | Take sdlc off CodeRabbit's repo list (we never ask it), or silence the status in `.coderabbit.yaml` | no |
+| cubic adds a check run, "Automatic AI review not started after branch rewrite", after a force-push | sdlc PR 32, 2026-10-01 | Not known. Do not take the repo off cubic's list: a summon in a repo the app cannot see gets no reply and no error | no |
 | Out-of-quota notices: 56 of 122 bot comments on the last 12 PRs of five repos | 2026-09-17 | Rule 1, and benching a reviewer that says it is out of quota | yes |
 
 ## Traps
@@ -54,9 +54,9 @@ Check who is benched: `bat ~/.local/state/sdlc/reviewer-exhausted.tsv`.
 
 ## Routing
 
-What the engine does today, in `reviewer` (`cmd/sdloop/github.go`):
+What the engine does today, in `reviewer` (`cmd/sdlc/github.go`):
 
 - A PR that touches the spec, `AGENTS.md`, `CLAUDE.md`, `.claude/`, the `Makefile`, the lint config or `.github/` waits for dk.
-- Every other PR merges with `bin/sdloop merge <pr>` when CI is green and every finding has a reply or a resolution. No bot is asked.
+- Every other PR merges with `bin/sdlc merge <pr>` when CI is green and every finding has a reply or a resolution. No bot is asked.
 
-Not built: reading this table, asking the best-ranked reviewer that is not benched for a PR that changes code, and benching a reviewer that answers out of quota. The sketch is in `docs/sdlc-inventory.md`, Router: a level from snipe for the change, and the cheapest reviewer trusted for that level.
+Not built: reading this table, asking the best-ranked reviewer that is not benched for a PR that changes code, and benching a reviewer that answers out of quota. The sketch is in `docs/sdlc-old-inventory.md`, Router: a level from snipe for the change, and the cheapest reviewer trusted for that level.

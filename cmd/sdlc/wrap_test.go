@@ -97,9 +97,9 @@ func TestFailures(t *testing.T) {
 // A worktree under the temp dir is ship's leftover; the checkout and any
 // other worktree are not.
 func TestLeftover(t *testing.T) {
-	porcelain := "worktree /Users/dk/sdloop\nHEAD 1\nbranch refs/heads/main\n\n" +
+	porcelain := "worktree /Users/dk/sdlc\nHEAD 1\nbranch refs/heads/main\n\n" +
 		"worktree /private/var/tmp/land-prebump.x\nHEAD 2\ndetached\nlocked\n\n" +
-		"worktree /Users/dk/sdloop-feature\nHEAD 3\nbranch refs/heads/f\n"
+		"worktree /Users/dk/sdlc-feature\nHEAD 3\nbranch refs/heads/f\n"
 	got := leftover(porcelain, []string{"/var/tmp", "/private/var/tmp"})
 	if len(got) != 1 || got[0] != "/private/var/tmp/land-prebump.x" {
 		t.Errorf("leftover = %v, want only the temp worktree", got)

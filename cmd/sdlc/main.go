@@ -1,4 +1,4 @@
-// Command sdloop is the engine: it reads the current epic and names
+// Command sdlc is the engine: it reads the current epic and names
 // the next step toward closing it (SPEC.md).
 package main
 
@@ -18,10 +18,10 @@ import (
 	"github.com/alecthomas/kong"
 )
 
-// CLI is the command tree. Bare `sdloop` prints the report; --hook wraps it
-// as SessionStart hook JSON, for dk and the agent alike; `sdloop wrap` is
-// the end-of-session gate; `sdloop ship` opens a PR and
-// `sdloop merge` merges one.
+// CLI is the command tree. Bare `sdlc` prints the report; --hook wraps it
+// as SessionStart hook JSON, for dk and the agent alike; `sdlc wrap` is
+// the end-of-session gate; `sdlc ship` opens a PR and
+// `sdlc merge` merges one.
 type CLI struct {
 	Report   struct{}         `cmd:"" default:"1" hidden:""`
 	Wrap     Wrap             `cmd:"" help:"End the session: show what changed since the last handoff, then write the handoff."`
@@ -30,7 +30,7 @@ type CLI struct {
 	Version  kong.VersionFlag `help:"Print the version and exit."`
 	Hook     bool             `help:"Print the report as SessionStart hook JSON."`
 	Outcomes bool             `help:"Print, for the last 50 merged PRs, whether a fix touched their files within 14 days."`
-	Vault    string           `help:"The vault holding the North Star." env:"SDLOOP_VAULT" default:"~/nugbases/dk" type:"path"`
+	Vault    string           `help:"The vault holding the North Star." env:"SDLC_VAULT" default:"~/nugbases/dk" type:"path"`
 }
 
 // version is stamped by the Makefile (-X main.version).
@@ -38,7 +38,7 @@ var version = "dev"
 
 func main() {
 	var cli CLI
-	k := kong.Parse(&cli, kong.Description("What are we doing, and what is the next step? With no command, sdloop prints the report: the North Star, the current epic, the last handoff and the next step."), kong.Vars{"version": version})
+	k := kong.Parse(&cli, kong.Description("What are we doing, and what is the next step? With no command, sdlc prints the report: the North Star, the current epic, the last handoff and the next step."), kong.Vars{"version": version})
 	run := run
 	switch k.Command() {
 	case "wrap":
@@ -49,7 +49,7 @@ func main() {
 		run = func(ctx context.Context, cli CLI, out io.Writer) error { return cli.Merge.run(ctx, out) }
 	}
 	if err := run(context.Background(), cli, os.Stdout); err != nil {
-		fmt.Fprintln(os.Stderr, "sdloop:", err)
+		fmt.Fprintln(os.Stderr, "sdlc:", err)
 		os.Exit(1)
 	}
 }

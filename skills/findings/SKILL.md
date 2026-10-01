@@ -16,12 +16,12 @@ Stored on GitHub, as a reply in each finding's own thread. The exemplar is
 3. Give each exactly one of three answers:
    - **fixed**: change the code, add a test that fails without the change,
      and name the commit and the test.
-   - **filed**: true, but outside this PR. Write the bead (`/dk:bug` or
-     `/dk:task`) and name its id and the reason it is out of scope.
+   - **filed**: true, but outside this PR. Write the bead (`/sdlc:bug` or
+     `/sdlc:task`) and name its id and the reason it is out of scope.
    - **wrong**: say why, with the lines or the output that show it.
 4. Reply in the finding's thread, so the answer sits under the finding:
 
        gh api repos/{owner}/{repo}/pulls/<n>/comments/<comment-id>/replies -f body="…"
 
-5. Push the fixes, then run `sdloop`. The PR merges only when no finding is
+5. Push the fixes, then run `sdlc`. The PR merges only when no finding is
    left unanswered.

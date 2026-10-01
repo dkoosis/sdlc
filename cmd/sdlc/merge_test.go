@@ -10,7 +10,7 @@ import (
 func TestMergeRefusal(t *testing.T) {
 	var (
 		green  = []check{{Status: "COMPLETED", Conclusion: "SUCCESS"}}
-		code   = []file{{Path: "cmd/sdloop/merge.go"}}
+		code   = []file{{Path: "cmd/sdlc/merge.go"}}
 		inline = func(resolved bool, logins ...string) []thread {
 			th := thread{Resolved: resolved, Path: "cmd/x.go"}
 			th.Comments.Nodes = make([]struct {

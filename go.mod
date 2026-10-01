@@ -1,4 +1,4 @@
-module github.com/dkoosis/sdloop
+module github.com/dkoosis/sdlc
 
 go 1.26.5
 

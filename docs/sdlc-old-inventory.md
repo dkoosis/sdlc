@@ -1,11 +1,11 @@
-# What sdlc does today, and what of it sdloop keeps
+# What sdlc-old does today, and what of it sdlc keeps
 
-Working file, 2026-09-30. One row per thing sdlc does. dk fills **verdict**:
+Working file, 2026-09-30. Here `sdlc:<name>`, `sdlc status`, `sdlc render` and `plugins/sdlc/` are sdlc-old's. One row per thing sdlc-old does. dk fills **verdict**:
 `keep` (intent and mechanism), `intent` (keep the intent, rebuild), `drop`, or `?`.
-Nothing enters sdloop without a row here marked keep or intent, a requirement
+Nothing enters sdlc without a row here marked keep or intent, a requirement
 in assignment.md, a test, and a home in the tree a cold reader can name.
 
-Sources: sdlc plugin.json v1.10.9, its skills, hooks, references, exemplars,
+Sources: sdlc-old plugin.json v1.10.9, its skills, hooks, references, exemplars,
 17 Go verbs (~11.4K lines non-test), home/rules, ~/.claude/settings.json,
 and the 43 open + 8 in-progress + 19 deferred beads.
 
@@ -24,27 +24,27 @@ and the 43 open + 8 in-progress + 19 deferred beads.
 
 | item | what it does | intent | question for dk | verdict |
 |---|---|---|---|---|
-| `sdlc status` + core.go 14-state table | reads bd/git/gh, first-match state, one next action | one place says where work stands | sdloop already does this with six stages. Anything in the 14 states you miss? (fix-ci, answer, land, unblock, wait) | |
+| `sdlc status` + core.go 14-state table | reads bd/git/gh, first-match state, one next action | one place says where work stands | sdlc already does this with six stages. Anything in the 14 states you miss? (fix-ci, answer, land, unblock, wait) | |
 | control-model.yaml (308 lines) | states → artifacts, predicates, skills, exemplars | one source for the map | it was never fully read by code and `sdlc render` never existed. Is a YAML map still the shape you want, or is next.go's Go ladder enough? | |
-| standard-sdlc.md states table | rule copy of the table | agent knows the states | duplicate of core.go by hand. Drop once sdloop's banner says the step? | |
-| reference-status-to-stage.md | bead status → stage | | superseded by sdloop's `due` | |
+| standard-sdlc.md states table | rule copy of the table | agent knows the states | duplicate of core.go by hand. Drop once sdlc's banner says the step? | |
+| reference-status-to-stage.md | bead status → stage | | superseded by sdlc's `due` | |
 | bd as the store; bd-sync push/pull (Dolt) | beads, epics, comments, cross-machine sync | work state never in prose | you run two machines? Is Dolt sync still live or a bead of its own (sd-430t)? || intent: git-tracked JSONL, drop Dolt sync |
 | stale-plugin hook | warns loaded plugin behind installed | | drop when plugin loads from a path | |
 
 ## 2. Artifacts and their exemplars
 
-| artifact | exemplar exists in sdlc | recipe / skill exists | question for dk | verdict |
+| artifact | exemplar exists in sdlc-old | recipe / skill exists | question for dk | verdict |
 |---|---|---|---|---|
 | North Star | discover/reference-exemplar-north-star.md (chezmoi) | none (control model names `north-star` skill, missing) | you have written three by hand this month. What did you learn is essential in one? | |
 | pin (spark) | none | `sdlc:pin` → mnemd capture | keep as is? it is small and worked | |
 | shaped idea / inquiry | guide-shape-exits.md | `sdlc:shape`, mnemd:inquiry | shape has four fields: known, undecided, type, settled. Still the right four? | |
-| spec / requirements doc | none in sdlc; sd-2z30.6 wants exemplars at three sizes | standard-plans.md (never loads) | what does a good spec look like to you? sdloop's assignment.md? || intent: EARS + RFC 2119; rule by outcome not by author; pick among dk's examples |
+| spec / requirements doc | none in sdlc-old; sd-2z30.6 wants exemplars at three sizes | standard-plans.md (never loads) | what does a good spec look like to you? sdlc's assignment.md? || intent: EARS + RFC 2119; rule by outcome not by author; pick among dk's examples |
 | epic | plan/reference-exemplar-epic-as-beads.md | none (`decompose` missing) | goal + `North Star measure:` line + beads. Anything else an epic must say? | |
 | bead (task) | plan/reference-exemplar-task-body.md, standard-task-shape.md, template-task-body/title.md | shape writes them | three copies of the bead shape drift. Which one is right today: Story · Rules · Examples · Questions, or Story · AC? || intent: Story + AC, bd lint enforces (dk 09-30, counsel below) |
 | commit message | ship/reference-exemplar-commit-message.md | lint-commit-subject githook | outcome-style subjects: keep? | |
 | PR body | ship/reference-exemplar-pr.md; sd-wqhc.3 wants body from bead | ship writes it | what must a PR body carry so it reads without its bead? | |
 | answered findings | test/reference-exemplar-answered-findings.md | `sdlc:answer-findings` (missing; pr-fixer calls it headless) | every finding answered before merge: keep. Who answers, the session or a headless fixer? | |
-| handoff | learn/reference-exemplar-handoff.md | wrap step | keep; sdloop reads it | |
+| handoff | learn/reference-exemplar-handoff.md | wrap step | keep; sdlc reads it | |
 | ADR / decision | standard-adr.md (EARS, RFC 2119) | none | do you still write ADRs, or did decision nugs replace them? | |
 | tests-then-code | build/reference-exemplar-tests-then-code.md | none (`tdd` missing) | failing tests from a separate author first: still your standard? | |
 
@@ -54,8 +54,8 @@ and the 43 open + 8 in-progress + 19 deferred beads.
 |---|---|---|---|---|
 | `route` → `ship` / `ship-plugin` (~3.1K lines) | branch, commit, push, PR, resume an open PR; plugin bump + marketplace sync | one call ships, no hand-walked git | five ways to ship collapse to one verb? plugin bump stays a flag? | |
 | `--closes` refusal | ship refuses without a bead id or `none` | every PR names its bead | keep? | |
-| `summon-reviewer` + reviewers.tsv + guide-pr-review.md | picks codex/copilot/surmado per repo, quota policy | outside eyes without dk reading | decided 2026-09-28: no paid review in sdlc, none for markdown. What is the rule for product repos now? || intent: reviewers table with quota state; the 09-28 ban was temporary, quota gone for a month |
-| `risk` (1K lines: snipe triage + claude evaluator) | low/medium/high per write-set | sets dk's checkpoints | sdloop uses a path list as stand-in. Is risk = "paths that steer agents, spec, gate" enough, or do you want snipe scoring back? || intent: snipe score → investment level; router simple (counsel below) |
+| `summon-reviewer` + reviewers.tsv + guide-pr-review.md | picks codex/copilot/surmado per repo, quota policy | outside eyes without dk reading | decided 2026-09-28: no paid review in sdlc-old, none for markdown. What is the rule for product repos now? || intent: reviewers table with quota state; the 09-28 ban was temporary, quota gone for a month |
+| `risk` (1K lines: snipe triage + claude evaluator) | low/medium/high per write-set | sets dk's checkpoints | sdlc uses a path list as stand-in. Is risk = "paths that steer agents, spec, gate" enough, or do you want snipe scoring back? || intent: snipe score → investment level; router simple (counsel below) |
 | pre-push githook ship gate; `make check` | gate before code leaves | | keep the gate at push or at PR? || keep as the backstop: push is outward |
 | format-on-edit hook (gofmt/shfmt/shellcheck) | formats on write, findings to model | | keep as a global hook, independent of the plugin? | |
 | check-vocabulary-banned | banned words gate in make check | one word per meaning | keep in the plugin or per repo? | |
@@ -66,7 +66,7 @@ and the 43 open + 8 in-progress + 19 deferred beads.
 |---|---|---|---|---|
 | `land` (~3.3K lines) | waits for CI, findings answered, risk gate, merge, bump, worktree cleanup, ff main, needs-dk label | merge without dk when safe | the intent is clear. 9 open bugs are about land misreading bots, tokens, quota. Rebuild small: CI green + findings answered + risk low → merge? || intent: rebuild small; dk never read it; perpetual friction |
 | reference-review-notices.tsv, advisory-checks.txt | bot noise that is not a finding; checks not blocked on | | keep as data files | |
-| `pr-reply`, `pr-fixer` | reply to findings; headless fixer in the PR worktree | | should sdloop ever fix findings headless, or always in-session? | |
+| `pr-reply`, `pr-fixer` | reply to findings; headless fixer in the PR worktree | | should sdlc ever fix findings headless, or always in-session? | |
 | `sweep-pr` (579 lines bash) | land every qualifying PR, fixer rounds | batch landing | is batch landing still a need, or a symptom of PRs piling up? || intent: same as backlog sweep |
 | needs-dk label, HOLD titles | marks a PR for dk | | keep one convention: which? | |
 
@@ -77,14 +77,14 @@ and the 43 open + 8 in-progress + 19 deferred beads.
 | `sdlc:wrap` | close merged beads, comment in-flight, bd-sync, mnemd logs (friction, observation, session), raise sparks, light/full | the session leaves what the next needs | keep. Add: what was added/removed, does the epic still serve the North Star? Anything wrap does that you never read? || intent: the moment matters; the current wrap does not work well; rebuild as the end gate (counsel below) |
 | mnemd-feed-index (SessionEnd) | auto-memory into nugbase, reindex | | belongs to mnemd, not the plugin? | |
 | view-prompt-memory (UserPromptSubmit recall) | offers nugs before each turn | | you see these every turn. Do they help or are they noise? || out of scope: mnemd decides; dk does not see it |
-| `bin/sdloop --outcomes` | fix commits within 14 days of merge | the measure | keep; wire the other measures? | |
+| `bin/sdlc --outcomes` | fix commits within 14 days of merge | the measure | keep; wire the other measures? | |
 
 ## 6. Discover / backlog
 
 | item | what it does | intent | question for dk | verdict |
 |---|---|---|---|---|
 | sweep-backlog: dossier, verdict, apply, dispatch (~3.3K lines) + schema + headless evaluator | triage every bead, build what is ready with up to 3 agents | the backlog never rots | a loop that never loses orientation should not need triage. Drop, or keep "build the ready beads" only? || intent: agents work the ready beads without dk; clean up, do not drop |
-| sd-i8f9 (deferred) sustained loop delegating to agents | | AFK operation | is AFK operation a goal for sdloop v1, or later? || yes: AFK operation is a goal |
+| sd-i8f9 (deferred) sustained loop delegating to agents | | AFK operation | is AFK operation a goal for sdlc v1, or later? || yes: AFK operation is a goal |
 | headless_claude.go | lean `claude -p` flags | | keep as one helper if any headless call survives | |
 
 ## 7. Machine wiring
@@ -101,7 +101,7 @@ and the 43 open + 8 in-progress + 19 deferred beads.
 
 ## 8. Open beads that carry intent (not machinery)
 
-- sd-werz — each state points at an exemplar and the skill that produces it. **This is sdloop's artifact model.**
+- sd-werz — each state points at an exemplar and the skill that produces it. **This is sdlc's artifact model.**
 - sd-2z30.6 — spec sized to the task, exemplars at three sizes.
 - sd-wqhc.3 — PR body from the bead's Story and AC.
 - sd-6mt1 — one evaluator for every judgment; a failed read never passes as a verdict. **Principle worth keeping even if the evaluator is dropped.**
@@ -110,9 +110,9 @@ and the 43 open + 8 in-progress + 19 deferred beads.
 - sd-psma — every session carries only the context it reads. **The cc wrapper's principle.**
 - sd-430t.3 — do bd 1.3 claim leases delete our own claim handling?
 - sd-2d49 — inquiry: tokens per finished bead as a measure.
-- sd-t1ch / decision 2026-09-28 — no paid review for config/markdown; none in sdlc.
+- sd-t1ch / decision 2026-09-28 — no paid review for config/markdown; none in sdlc-old.
 
-## Known dead weight in sdlc (no question needed)
+## Known dead weight in sdlc-old (no question needed)
 
 `sdlc render` never existed; six skills the control model names do not exist;
 standard-plans and standard-bd-sync never load (paths absent); standard-identity
@@ -127,11 +127,11 @@ task/feature, Steps to Reproduce on bug, Success Criteria on epic, and extra
 sections can be added per type with `bd config set lint.sections.<type>`.
 sd-k0gr.57 measured 560 beads on 09-26: Questions was empty 63% of the time and
 Givens absent on a third, nothing broke. Proposed shape, enforced by bd lint,
-no sdlc code: task = title naming the done state, `## Story` (one sentence +
+no sdlc-old code: task = title naming the done state, `## Story` (one sentence +
 `Not:`), `## Acceptance Criteria`, optional `## Givens`. Rules dropped: an AC
 case proves each rule; a rule with no case is a wish. Epic = title naming the
 done state, goal with `North Star measure:`, `## Success Criteria`. Handoffs are
-comments; open questions are child beads labelled needs-dk (sdloop already
+comments; open questions are child beads labelled needs-dk (sdlc already
 does both). One exemplar per type in the plugin; `bd lint` is the gate at wrap.
 
 **Spec.** dk: several examples, unsure which; EARS + RFC 2119 for clarity of
@@ -146,7 +146,7 @@ Reviewer table: name, max level it is trusted for, cost, benched-until date.
 Router = cheapest unbenched reviewer whose max level >= needed; level 3 = dk.
 A quota notice benches the reviewer until a date (sd-k0gr.41). A path override
 stays: spec, gate, agent-steering files → dk regardless of score. This departs
-from nug afa1cd5cd47d (verdict belongs to an sdlc evaluator; snipe supplies
+from nug afa1cd5cd47d (verdict belongs to an sdlc-old evaluator; snipe supplies
 inputs): with a numeric score the evaluator has nothing left to judge. Flag for
 dk. Snipe side: epic sn-qtjl, no children yet, design not ratified.
 
@@ -155,13 +155,13 @@ answered, level permits, merge; anything it cannot read stops loudly
 (sd-k0gr.61). Nine open land bugs are all misreads; a loud stop retires them.
 
 **Sweeps.** Keep the intent: agents build ready beads and land green PRs while
-dk is away. Rebuild as one verb over sdloop's `next`, not a second triage
+dk is away. Rebuild as one verb over sdlc's `next`, not a second triage
 engine: the ready bead is whatever `next` says.
 
 **Rules.** Scoped rules stay as the mechanism; the standing set is cut to what
 must hold mid-turn and cannot be checked at wrap. Candidate: three files.
 
-**Per-turn recall.** mnemd's call, not sdloop's.
+**Per-turn recall.** mnemd's call, not sdlc's.
 
 ## Round 2 answers (dk, 2026-09-30) and counsel
 
@@ -195,9 +195,9 @@ outward or hard-to-undo failure that wrap cannot catch afterwards?
 **Concurrency.** dk: several agents at once on one checkout is the point;
 worktrees left zombies on every disconnect; loto has worked pretty well but the
 locking is not 100% solid. Counsel: loto stays the model and stays its own
-plugin; sdloop depends on it. The one worktree that remains is ship's, created
+plugin; sdlc depends on it. The one worktree that remains is ship's, created
 and removed inside one call, and wrap removes any it finds (sd-u7vq is the
-bug). Lock soundness on disconnect (lease expiry) is a loto bead, not sdloop's.
+bug). Lock soundness on disconnect (lease expiry) is a loto bead, not sdlc's.
 
 **Bead store.** git-tracked JSONL; Dolt sync dropped, sd-430t.2 and
 standard-bd-sync.md go with it.
@@ -205,7 +205,7 @@ standard-bd-sync.md go with it.
 ## Spec and plan documents found (scan 2026-09-30)
 
 Four families, by shape:
-1. **Requirements spec, numbered shall + check.** sdlc SPEC.md (nugbase primary,
+1. **Requirements spec, numbered shall + check.** sdlc-old SPEC.md (nugbase primary,
    211 lines: 54 shall, 42 checks; A1..A5 style, each with a `Check:` test).
    a2a-cli SPEC.md (645 lines, 85 MUST, RFC 2119 conventions section, almost
    no tests). The EARS paper and the requirements-quality paper are in the
@@ -216,8 +216,8 @@ Four families, by shape:
 3. **Small design with Outcome / Non-goals / Verification.** beadwatch-design
    (85 lines), statusline-context-status-design (140), template-design.md
    (Context, Goals/Non-goals, Decisions, Risks, Open Questions).
-4. **Assignment / plan.** sdloop assignment.md (77: purpose, map, engine,
-   principles, settled, open). sdlc PLAN.md (63: why, building, measures,
+4. **Assignment / plan.** sdlc assignment.md (77: purpose, map, engine,
+   principles, settled, open). sdlc-old PLAN.md (63: why, building, measures,
    sessions, finish test, not in scope). reference-exemplar-implementation-plan
    (problem, approach, files, test plan, acceptance, risks, questions, logs).
 Prior decisions that bind: OpenSpec removed 2026-08-22, keep one spec per
@@ -240,7 +240,7 @@ task recipe, not an artifact.
 
 | # | artifact | stage | record or document | exemplar today |
 |---|---|---|---|---|
-| 1 | North Star | discover | nugbase doc | have: c7cb226a4fce (sdlc) |
+| 1 | North Star | discover | nugbase doc | have: c7cb226a4fce (sdlc-old) |
 | 2 | pin | discover | mnemd nug | have: any pin; one line, no hunt |
 | 3 | inquiry brief | discover | nugbase doc | curate: pick one Inquiries/*/Brief.md that ended in a decision |
 | 4 | decision | discover/plan | mnemd nug | curate: pick one (openspec-removed is a candidate) |
@@ -297,7 +297,7 @@ Wiegers as source.
 
 ## Standing rules: verdicts (dk, 2026-10-01)
 
-sdlc loads fourteen rule files: the thirteen in `../sdlc/home/rules` and its
+sdlc-old loads fourteen rule files: the thirteen in `../sdlc-old/home/rules` and its
 North Star, linked into `~/.claude/rules`. The test, in order, stopping at the
 first yes: the model already does it (drop); the tool can make the right thing
 the default (script); a file, command or artifact marks the moment (the skill
@@ -311,12 +311,12 @@ undone, which cannot wait to be seen.
 
 Three lines stand: name a thing by its title (line 1), run the command before
 reporting a state (line 2), and ask a secrets file only whether a name is set
-(line 3, until a hook blocks the read). Their wording is `cmd/sdloop/rules.md`,
+(line 3, until a hook blocks the read). Their wording is `cmd/sdlc/rules.md`,
 the one place it is edited.
 
 | File | Verdict | Why |
 |---|---|---|
-| north-star.md (sdlc's, loaded in every repo) | drop | The banner shows each repo's own North Star; sdlc's decision rules are the spec's. |
+| north-star.md (sdlc-old's, loaded in every repo) | drop | The banner shows each repo's own North Star; sdlc-old's decision rules are the spec's. |
 | standard-behavior.md | standing: line 2 | No hook fires when a claim is made, and a confident wrong claim does not look like a failure. The rest: "act when reversible" is the spec's decision rule 2; "capture output once" is a habit to delete and watch; "recall first" is mnemd's. |
 | standard-tasks.md | standing: line 1 | It is a fact about dk as a reader and applies to every message. The rest: "done is the acceptance criteria met" is a wrap check (`bd lint`); the `bd comments` and owning-repo lines drop. |
 | standard-tools.md | standing: line 3, until its hook | A printed secret cannot be undone. The rest (rg over grep, five evidence calls, pointers for subagents, prompts that hang) are corrections of habit: delete and watch. |
@@ -327,6 +327,6 @@ the one place it is edited.
 | standard-plans.md | drop | It never loaded. The epic and its beads are the plan. |
 | standard-bd-sync.md | drop | The bead store is JSONL in git; there is no Dolt to sync. |
 | standard-identity.md | drop | Empty. |
-| standard-nugbase.md | drop | mnemd's to carry, not sdloop's. |
+| standard-nugbase.md | drop | mnemd's to carry, not sdlc's. |
 | standard-go-tools.md | drop | snipe's own hook prints it at session start. |
-| standard-rules.md | drop | sdloop has no rule files to govern; "fix it at its cause" is the spec's decision rule 4. |
+| standard-rules.md | drop | sdlc has no rule files to govern; "fix it at its cause" is the spec's decision rule 4. |

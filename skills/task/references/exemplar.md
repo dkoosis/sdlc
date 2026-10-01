@@ -1,16 +1,16 @@
-# Exemplar: a task bead (sdloop-vsq.2)
+# Exemplar: a task bead (sdlc-vsq.2)
 
 **Why this one:** it has the 2026-09-30 shape and nothing else: a title naming
 the done state, a Story with `Not:`, Givens holding only what the repo did not
 say, and Acceptance Criteria where each clause names something a test can see.
-`bd lint` passes on it. It shipped as sdloop PR 25 without a question back to
+`bd lint` passes on it. It shipped as sdlc PR 25 without a question back to
 dk.
 
-*Source: the shape comes from sdlc's
+*Source: the shape comes from sdlc-old's
 `exemplars/plan/reference-exemplar-task-body.md`, trimmed to the 09-30 shape:
 its Rules heading is gone, and what a Rule said now lives in an AC clause. That
 bead's own subject was the Rules and Givens headings, so its body no longer
-shows the shape; this one, from sdloop's bd, does. Quoted unchanged.*
+shows the shape; this one, from sdlc's bd, does. Quoted unchanged.*
 
 ## How to iterate toward this
 
@@ -27,14 +27,14 @@ without asking what the plan was.
 
 ---
 
-**skills/ holds twelve folders, one per artifact sdloop writes, and a test fails when one lacks its SKILL.md or its name differs from its folder**
+**skills/ holds twelve folders, one per artifact sdlc writes, and a test fails when one lacks its SKILL.md or its name differs from its folder**
 
 ## Story
-As dk, I open skills/ and see the twelve things sdloop knows how to write, so I know what the plugin does without reading a skill (epic story 1).
+As dk, I open skills/ and see the twelve things sdlc knows how to write, so I know what the plugin does without reading a skill (epic story 1).
 Not: the recipes' content or the exemplars; later beads fill them.
 
 ## Givens
-- The tree is docs/layout.md's: flat, skills/<name>/SKILL.md, because Claude Code loads plugin skills one level deep (tested 2026-09-30). skills/epic/ is /dk:epic.
+- The tree is docs/layout.md's: flat, skills/<name>/SKILL.md, because Claude Code loads plugin skills one level deep (tested 2026-09-30). skills/epic/ is /sdlc:epic.
 - The twelve: north-star, pin, inquiry, decision, spec, epic, task, bug, commit, pr, findings, wrap. ship and land are verbs of the engine and get no folder.
 - The gate stays network-free, so the Go test checks the naming rules itself.
 

@@ -6,7 +6,7 @@ import (
 )
 
 func TestParseStatus(t *testing.T) {
-	out := "# branch.oid abc\n# branch.head x\n# branch.upstream origin/x\n# branch.ab +2 -0\n1 .M N... 100644 100644 100644 a b cmd/sdloop/git.go\n? new.go\n"
+	out := "# branch.oid abc\n# branch.head x\n# branch.upstream origin/x\n# branch.ab +2 -0\n1 .M N... 100644 100644 100644 a b cmd/sdlc/git.go\n? new.go\n"
 	w, upstream := parseStatus(out)
 	if w != (work{branch: "x", changed: 2, pending: 2}) || !upstream {
 		t.Errorf("got %+v, upstream %v", w, upstream)

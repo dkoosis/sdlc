@@ -27,7 +27,7 @@ description, the acceptance criteria in their own field. The exemplar is
 
 7. If it must wait for another bead: `bd dep add <this> <the one it waits for>`.
    A piece with an unanswered question is not a task yet: file the question
-   (`/dk:decision`, step 3).
+   (`/sdlc:decision`, step 3).
 
 ## Tests, then code
 
@@ -36,6 +36,6 @@ failing tests first, ideally by a different author than the builder; the
 builder then writes code until they pass and does not rewrite them. Show the
 tests bite: break the feature on purpose and watch them turn red.
 
-*Source: sdlc `exemplars/build/reference-exemplar-tests-then-code.md` (sdlc
+*Source: sdlc-old `exemplars/build/reference-exemplar-tests-then-code.md` (sdlc-old
 PR #698: a 1,438-line suite moved beside the Go port with 40 lines changed,
 266/266 green, a planted mutant turns 6 red).*

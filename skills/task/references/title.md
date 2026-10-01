@@ -10,12 +10,11 @@ dk reads titles in a list: `bd list`, the GitHub PR page, `git log --oneline`. H
 
 dk picked these.
 
-- sdloop plugin supplies the rules kept in context (no rule files)
+- sdlc plugin supplies the rules kept in context (no rule files)
 - review bots only post to PR when asked
 - SPEC.md (numbered requirements) replaces assignment.md
 - bead, PR, and commit have the same short title
-- The engine is named sdloop, not sdlc
-- sdloop plugin stops agents from printing secrets
+- sdlc plugin stops agents from printing secrets
 
 Each title starts with the subject of the change. One verb then gives the new state of the subject.
 
@@ -32,4 +31,4 @@ Each title starts with the subject of the change. One verb then gives the new st
 
 Put a Conventional Commits type before the title, with no scope in brackets: `fix: banner shows the handoff after an epic closes`. The types are feat, fix, docs, refactor, test, chore, perf, build, ci, style and revert.
 
-`sdloop` names a PR whose title has no type, or has a scope, as the next step. Nothing checks the length.
+`sdlc` names a PR whose title has no type, or has a scope, as the next step. Nothing checks the length.

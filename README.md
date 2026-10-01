@@ -1,6 +1,6 @@
-# sdloop
+# sdlc
 
-sdloop keeps every Claude Code session pointed at the goal. When a session starts, it prints what we're trying to accomplish, where the work stands and the one next step toward done. Nobody has to restate it.
+sdlc keeps every Claude Code session pointed at the goal. When a session starts, it prints what we're trying to accomplish, where the work stands and the one next step toward done. Nobody has to restate it.
 
 ![How the loop works](docs/loop.svg)
 
@@ -8,8 +8,8 @@ sdloop keeps every Claude Code session pointed at the goal. When a session start
 
 ## The loop
 
-1. **Read.** The engine, `sdloop`, reads four sources: the project's North Star (in the vault, `<vault>/projects/<owner>/<repo>/NORTH_STAR.md`), the current epic in `bd` (its stage, beads and handoff comments), the checkout in `git` (the branch and any work not committed or pushed), and GitHub (open PRs, their CI and review state).
-2. **Report.** It prints a banner at session start, after `/clear` and on demand (`! bin/sdloop`). The banner shows the North Star, the epic and its stage strip, the last handoff, and any open PRs. It ends with **one next step**, the stage that step serves and why. When the step moves the epic into plan, build or learn, it also asks the alignment question.
+1. **Read.** The engine, `sdlc`, reads four sources: the project's North Star (in the vault, `<vault>/projects/<owner>/<repo>/NORTH_STAR.md`), the current epic in `bd` (its stage, beads and handoff comments), the checkout in `git` (the branch and any work not committed or pushed), and GitHub (open PRs, their CI and review state).
+2. **Report.** It prints a banner at session start, after `/clear` and on demand (`! bin/sdlc`). The banner shows the North Star, the epic and its stage strip, the last handoff, and any open PRs. It ends with **one next step**, the stage that step serves and why. When the step moves the epic into plan, build or learn, it also asks the alignment question.
 3. **Act.** The agent and dk take the step: build a bead, open a PR, fix CI, merge, or move the epic's stage with a one-line reason.
 4. **Record.** What they did lands back in `bd` (stage moves, closed beads, handoff comments) and on GitHub, so the next session reads it at step 1.
 
@@ -30,37 +30,37 @@ Each epic sits at one of six fixed stages. The order is the usual direction of t
 
 Moves go back as well as forward. Planning often sends an epic back to discovery when the goal turns out unclear, and building can turn up a gap that sends it back to plan. The agent or dk makes those moves, since they're judgment. The engine moves the epic back itself where the facts show it: a merge with beads still open returns it to build, and so does a bead reopened after learn. Every move, forward or back, is recorded with `bd set-state <epic> stage=<name> --reason "…"`, so the loops stay visible.
 
-Before a step goes through, the engine checks the checkout and the PRs. Commits not yet pushed go up first. After that, an open PR comes before new beads: fix its CI, answer its review, or merge it. A PR that changes the spec, the gate or what steers agents waits for dk to review and merge it; any other green PR merges with `bin/sdloop merge <pr>`, once CI is green and every review finding has a reply or a resolution. That path list is a stand-in until snipe can score a change.
+Before a step goes through, the engine checks the checkout and the PRs. Commits not yet pushed go up first. After that, an open PR comes before new beads: fix its CI, answer its review, or merge it. A PR that changes the spec, the gate or what steers agents waits for dk to review and merge it; any other green PR merges with `bin/sdlc merge <pr>`, once CI is green and every review finding has a reply or a resolution. That path list is a stand-in until snipe can score a change.
 
 ## What a session sees
 
 ```
-▌ ★ sdloop keeps every session and agent pointed at dk's goal: …
+▌ ★ sdlc keeps every session and agent pointed at dk's goal: …
 
-◼ The banner tells the truth between epics and across PRs (9/11) sdloop-1sk
+◼ The banner tells the truth between epics and across PRs (9/11) sdlc-1sk
   ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn
   handoff: this session finished the finish-line beads, all merged green …
 
 ⎇ readme-loop · changed files: 1 · commits not pushed: 0
 
-▶ Next (plan): ask dk sdloop-1sk.6: dk decides whether sdloop's core is finished
+▶ Next (plan): ask dk sdlc-1sk.6: dk decides whether sdlc's core is finished
   why: it is an open question, and no settled bead can start
 ```
 
 ## Using it
 
-- Install: `claude plugin marketplace add ~/projects/dk/sdloop`, then `claude plugin install dk@sdloop`. That is the whole install. Every session then shows the banner, `sdloop` is on the Bash tool's PATH, and the skills are typed `/dk:<name>`. The marketplace also lists loto.
-- The plugin runs from a copy in Claude Code's plugin cache. After a change merges, `claude plugin marketplace update sdloop` and `claude plugin update dk@sdloop` bring it up to date.
-- `bin/sdloop` builds the engine into `.bin/` when the source is newer (it needs Go), then runs it.
+- Install: `claude plugin marketplace add dkoosis/sdlc`, then `claude plugin install sdlc@sdlc`. That is the whole install. Every session then shows the banner, `sdlc` is on the Bash tool's PATH, and the skills are typed `/sdlc:<name>`. The marketplace also lists loto.
+- The plugin runs from a copy in Claude Code's plugin cache. After a change merges, `claude plugin marketplace update sdlc` and `claude plugin update sdlc@sdlc` bring it up to date.
+- `bin/sdlc` builds the engine into `.bin/` when the source is newer (it needs Go), then runs it.
 - `make check` runs vet, lint, the tests and the build, with no network.
-- `bin/sdloop --outcomes` lists the last 50 merged PRs and whether a `fix:` commit touched their files within 14 days. It's the measure of whether changes hold.
+- `bin/sdlc --outcomes` lists the last 50 merged PRs and whether a `fix:` commit touched their files within 14 days. It's the measure of whether changes hold.
 
 ## Where things are
 
 - `SPEC.md`: the spec. Only dk edits it.
 - `AGENTS.md`: how agents work here, and what a reviewer checks.
 - `REVIEWERS.md`: the review bots: what each costs, how each is asked, where each is switched off, and how PRs are routed.
-- `cmd/sdloop/`: the engine; `bin/sdloop` runs it.
-- `skills/`: one folder per artifact sdloop writes, each with its recipe and exemplar.
-- `.claude-plugin/`, `hooks/hooks.json`: the plugin `dk` and its one hook, the banner.
+- `cmd/sdlc/`: the engine; `bin/sdlc` runs it.
+- `skills/`: one folder per artifact sdlc writes, each with its recipe and exemplar.
+- `.claude-plugin/`, `hooks/hooks.json`: the plugin and its one hook, the banner.
 - `.beads/`: the epics and beads.
