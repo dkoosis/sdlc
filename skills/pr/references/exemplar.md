@@ -8,7 +8,7 @@
 
 ---
 
-**fix(nugbase): hold one writer lock from note to cache write**
+**fix: nugbase holds one writer lock from note to cache write**
 
 Every mnemd writer now holds one vault writer lock from its first note of a
 directory until its cache transaction commits: capture, correct, link,

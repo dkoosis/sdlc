@@ -21,7 +21,7 @@ there is no separate guide yet.*
 
 ---
 
-**feat(ship): a commit subject says what changed, not which bead changed it**
+**feat: commit subject says what changed, not which bead**
 
 What was wrong: the subject copied the bead id into parens and read like an
 internal note. What changed: the subject is one plain sentence; the bead id
