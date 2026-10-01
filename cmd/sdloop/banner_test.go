@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -46,8 +47,8 @@ func TestBannerLastHandoff(t *testing.T) {
 }
 
 // The plugin's hook runs in every session; outside a git repo, or in one bd
-// does not track, it prints nothing and does not fail.
-func TestHookSilentWithoutBeads(t *testing.T) {
+// does not track, it shows dk nothing and gives the session only the rules.
+func TestHookWithoutBeads(t *testing.T) {
 	for _, git := range []bool{false, true} {
 		dir := t.TempDir()
 		t.Chdir(dir)
@@ -57,8 +58,31 @@ func TestHookSilentWithoutBeads(t *testing.T) {
 			}
 		}
 		var out strings.Builder
-		if err := run(t.Context(), CLI{Hook: true}, &out); err != nil || out.Len() > 0 {
-			t.Errorf("git=%v: run = %v, printed %q; want nothing", git, err, out.String())
+		err := run(t.Context(), CLI{Hook: true}, &out)
+		got := out.String()
+		if err != nil || strings.Contains(got, "systemMessage") || !strings.Contains(got, "give its title") {
+			t.Errorf("git=%v: run = %v, printed %q; want the rules as context and no message", git, err, got)
 		}
+	}
+}
+
+// In a repo bd tracks, the session's context is the report and then the
+// rules; what dk sees is the report alone.
+func TestHookCarriesRules(t *testing.T) {
+	var out strings.Builder
+	if err := writeHook(&out, "shown", "report\n"+rules); err != nil {
+		t.Fatal(err)
+	}
+	var h struct {
+		SystemMessage string `json:"systemMessage"`
+		Specific      struct {
+			Context string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err := json.Unmarshal([]byte(out.String()), &h); err != nil {
+		t.Fatal(err)
+	}
+	if h.SystemMessage != "shown" || !strings.HasPrefix(h.Specific.Context, "report\n") || !strings.Contains(h.Specific.Context, "run the command that shows it") {
+		t.Errorf("hook = %+v, want the report shown and the rules after it in context", h)
 	}
 }

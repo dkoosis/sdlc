@@ -23,7 +23,7 @@ The metric: `bin/sdloop --outcomes` lists the last 50 merged PRs and whether a `
 
 ## Parts
 
-- `cmd/sdloop/`: the engine. `sdloop` prints the North Star, the current epic, the last handoff and the next step (on demand: `! bin/sdloop`); `sdloop --hook` feeds the same report to the SessionStart hook in `hooks/hooks.json`. `sdloop wrap` is the end-of-session gate: it shows what changed since the last handoff and writes the next one. `bin/sdloop` builds the engine into `.bin/` whenever the source is newer.
+- `cmd/sdloop/`: the engine. `sdloop` prints the North Star, the current epic, the last handoff and the next step (on demand: `! bin/sdloop`); `sdloop --hook` feeds the same report to the SessionStart hook in `hooks/hooks.json`, followed by the rules kept in every session's context (`cmd/sdloop/rules.md`); in a repo bd does not track, it gives the rules alone. `sdloop wrap` is the end-of-session gate: it shows what changed since the last handoff and writes the next one. `bin/sdloop` builds the engine into `.bin/` whenever the source is newer.
 
 Everything else is support: the gate (`Makefile`, CI, the lint rules), `.beads/`, and the plugin manifests in `.claude-plugin/`.
 

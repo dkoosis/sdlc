@@ -309,17 +309,10 @@ dk's call: trim without mercy. A line starts deleted and comes back only when
 its absence causes a failure we see. The exception is a breach that cannot be
 undone, which cannot wait to be seen.
 
-Three lines stand, worded as they load:
-
-1. When you mention a task, pull request or note to dk, give its title, not
-   only its ID: "the task that cuts the standing rules (sdloop-vsq.8)". dk
-   does not remember IDs.
-2. Before you tell dk the state of something (a pull request merged, a task
-   claimed, what a file says), run the command that shows it and read the
-   output. What you saw earlier in the session may have changed.
-3. Ask a secrets file only whether a name is set, with a command that cannot
-   print the value: `rg -c NAME file`. This one stands until a hook blocks the
-   read, then it goes.
+Three lines stand: name a thing by its title (line 1), run the command before
+reporting a state (line 2), and ask a secrets file only whether a name is set
+(line 3, until a hook blocks the read). Their wording is `cmd/sdloop/rules.md`,
+the one place it is edited.
 
 | File | Verdict | Why |
 |---|---|---|
