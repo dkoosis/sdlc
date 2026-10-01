@@ -138,7 +138,7 @@ func report(ctx context.Context, star string) (view, error) {
 		if ok {
 			v.last = &epicView{id: on.ID, title: on.Title, handoff: h.Text}
 		}
-		v.next = step{stage: "discover", do: "dk names the next epic's goal; then open the epic, write the goal and start it with bd update <epic> --status in_progress", why: "no epic is open"}
+		v.next = step{stage: "discover", do: "dk names the next epic's goal; then open the epic, write the goal and start it with bd update <epic> --status in_progress", why: "no epic is open", skill: "epic"}
 	} else {
 		v.epic = &epicView{id: epic.ID, title: epic.Title, stage: s.stage, closed: s.total - len(s.open), total: s.total}
 		if h, ok := lastHandoff(s.comments); ok {
