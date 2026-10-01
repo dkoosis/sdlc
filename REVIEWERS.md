@@ -25,7 +25,7 @@ Facts here were carried from sdlc-old on 2026-10-01 (`plugins/sdlc/references/gu
 
 Rank 1 is best. The ranks were seeded from a measurement on 2026-09-17: cubic never refused and posted the least filler. Through 2026-09-25 cubic had answered 126 PRs with 212 inline findings and no refusals. sdlc is a private repo, and surmado has never reviewed in it.
 
-Who is benched: `cat ~/.local/state/sdlc/benched.tsv`, one line a reviewer, `name<TAB>until` (a date). `bin/sdlc review` adds a line, for 7 days, when a reviewer answers that it is out of budget; no vendor says when its budget resets in a form we read. To bench one by hand, or to end a bench, edit the file. The file is outside the plugin because the plugin runs in every repo and its own files are replaced on each update. (sdlc-old's record, `reviewer-exhausted.tsv`, was deleted by mistake on 2026-10-01; its two live rows are in the table above.)
+Who is benched: `cat ~/.local/state/sdlc/benched.tsv`, one line a reviewer, `name<TAB>until` (a date). `bin/sdlc review` adds a line when a reviewer answers that it is out of budget: until the day the answer names (cubic: "Reviews resume on 23 October 2026"), or for 7 days when it names none. To bench one by hand, or to end a bench, edit the file. The file is outside the plugin because the plugin runs in every repo and its own files are replaced on each update. (sdlc-old's record, `reviewer-exhausted.tsv`, was deleted by mistake on 2026-10-01; its two live rows are in the table above.)
 
 ## Each bot: what it leaves, and its switch
 

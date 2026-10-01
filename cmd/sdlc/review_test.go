@@ -21,7 +21,7 @@ func TestRoute(t *testing.T) {
 		}
 		askCubic = said("dkoosis", "@cubic-dev-ai review this PR", time.Minute)
 		askCodex = said("dkoosis", "@codex review", time.Minute)
-		limit    = said("cubic-dev-ai", "We can't start this review because you've reached your monthly review limit.", 0)
+		limit    = said("cubic-dev-ai", "@dkoosis cubic can't start this review because your workspace has reached its monthly review limit. Reviews resume on 23 October 2026 (in 22 days).", 0)
 	)
 	tests := []struct {
 		name    string
@@ -57,6 +57,19 @@ func TestRoute(t *testing.T) {
 		if got != tt.ask || wait != tt.wait || len(refused) != tt.refused {
 			t.Errorf("%s: ask %q, wait %q, refused %v; want ask %q, wait %q, %d refused", tt.name, got, wait, refused, tt.ask, tt.wait, tt.refused)
 		}
+	}
+}
+
+// A bench lasts until the day the refusal names, or 7 days when it names none.
+func TestBenchUntil(t *testing.T) {
+	now := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	dated := say{Body: "reached its monthly review limit. Reviews resume on 23 October 2026 (in 22 days)."}
+	dated.Author.Login = "cubic-dev-ai"
+	if got := bots[0].benchUntil(pr{Comments: []say{dated}}, now); got != "2026-10-23" {
+		t.Errorf("benchUntil(a dated refusal) = %s, want 2026-10-23", got)
+	}
+	if got := bots[1].benchUntil(pr{Comments: []say{dated}}, now); got != "2026-10-08" {
+		t.Errorf("benchUntil(no date of its own) = %s, want 2026-10-08", got)
 	}
 }
 

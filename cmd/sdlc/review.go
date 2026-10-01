@@ -28,7 +28,7 @@ type bot struct {
 
 // bots is every reviewer sdlc asks, best first (REVIEWERS.md, the table).
 var bots = []bot{
-	{"cubic", "cubic-dev-ai", "@cubic-dev-ai review this PR", regexp.MustCompile(`(?i)reached your .*review limit`)},
+	{"cubic", "cubic-dev-ai", "@cubic-dev-ai review this PR", regexp.MustCompile(`(?i)reached (its|your) .*review limit`)},
 	{"codex", "chatgpt-codex-connector", "@codex review", regexp.MustCompile(`(?i)usage limit`)},
 }
 
@@ -82,6 +82,23 @@ func (b bot) on(p pr, now time.Time) string {
 	return state
 }
 
+// resumeDay is the day a refusal says reviews resume, as cubic writes it:
+// "Reviews resume on 23 October 2026".
+var resumeDay = regexp.MustCompile(`resume on (\d{1,2} \w+ \d{4})`)
+
+// benchUntil is the day b's bench ends: the day its refusal on p names, or
+// 7 days from now when it names none.
+func (b bot) benchUntil(p pr, now time.Time) string {
+	for _, s := range slices.Concat(p.Comments, p.Reviews) {
+		if m := resumeDay.FindStringSubmatch(s.Body); m != nil && strings.HasPrefix(s.Author.Login, b.login) {
+			if day, err := time.Parse("2 January 2006", m[1]); err == nil {
+				return day.Format(time.DateOnly)
+			}
+		}
+	}
+	return now.AddDate(0, 0, 7).Format(time.DateOnly)
+}
+
 // isCode is whether a file is code: not markdown and not config, which no
 // bot reviews (dk, 2026-09-28).
 func isCode(f file) bool {
@@ -93,7 +110,7 @@ func isCode(f file) bool {
 // per PR: a reviewed PR needs nothing. Otherwise the best-ranked reviewer
 // that is not benched, has not refused and has not gone silent is asked, or
 // waited for once asked. With none left, p needs no review.
-func route(p pr, benched map[string]bool, now time.Time) (ask *bot, wait string, refused []string) {
+func route(p pr, benched map[string]bool, now time.Time) (ask *bot, wait string, refused []bot) {
 	if !slices.ContainsFunc(p.Files, isCode) {
 		return nil, "", nil
 	}
@@ -105,7 +122,7 @@ func route(p pr, benched map[string]bool, now time.Time) (ask *bot, wait string,
 	for i, b := range bots {
 		switch st := b.on(p, now); {
 		case st == "refused":
-			refused = append(refused, b.name)
+			refused = append(refused, b)
 		case st == "silent", benched[b.name]:
 		case st == "asked":
 			return nil, b.name, refused
@@ -152,12 +169,11 @@ func (r Review) run(ctx context.Context, out io.Writer) error {
 	off := benched(now)
 	ask, wait, refused := route(p, off, now)
 	var b strings.Builder
-	for _, name := range refused {
-		if off[name] {
+	for _, r := range refused {
+		if off[r.name] {
 			continue
 		}
-		// no vendor says when its budget resets in a form we read
-		until := now.AddDate(0, 0, 7).Format(time.DateOnly)
+		name, until := r.name, r.benchUntil(p, now)
 		if err := os.MkdirAll(filepath.Dir(benchFile()), 0o755); err != nil {
 			return err
 		}
