@@ -55,36 +55,42 @@ func TestNext(t *testing.T) {
 	}
 }
 
-// While the epic's work is in a PR, the stage is test until the PR is green
-// with no changes requested, then ship; once it merges, build again, or
-// learn when no bead is left. While GitHub cannot answer, the stage holds.
+// The stage is the epic's, not one PR's: while a bead has no PR the epic
+// stays in build, whatever its PRs say. With every open bead in a PR it is
+// test, then ship once each PR is green and needs no dk review; build again
+// when a bead is left without a PR, and learn when none is open. While
+// GitHub cannot answer, the stage holds.
 func TestNextPR(t *testing.T) {
 	var (
 		goal    = bead{ID: "e", Description: "Goal: x. North Star measure: y"}
-		left    = []bead{{ID: "e.1", Title: "A", Status: "in_progress"}}
+		a       = bead{ID: "e.1", Title: "A", Status: "in_progress"}
+		b       = bead{ID: "e.2", Title: "B", Status: "open"}
 		green   = []check{{Status: "COMPLETED", Conclusion: "SUCCESS"}}
 		running = []check{{Status: "IN_PROGRESS"}}
+		prA     = func(c []check) []pr { return []pr{{Number: 9, Branch: "e.1-a", Checks: c}} }
 	)
 	tests := []struct {
 		name      string
 		stage     string
 		open      []bead
-		pr        *pr
+		prs       []pr
 		prUnknown bool
 		want      string
 		serves    string
 	}{
-		{"PR opened", "build", left, &pr{Number: 9, Checks: running}, false, "move the epic to test", "test"},
-		{"PR green", "test", left, &pr{Number: 9, Checks: green}, false, "move the epic to ship", "ship"},
-		{"green, changes requested", "ship", left, &pr{Number: 9, Checks: green, ReviewDecision: "CHANGES_REQUESTED"}, false, "move the epic to test", "test"},
-		{"green, dk reviews", "ship", left, &pr{Number: 9, Checks: green, Files: []file{{Path: "Makefile"}}}, false, "move the epic to test", "test"},
-		{"merged, beads left", "ship", left, nil, false, "move the epic to build", "build"},
+		{"green PR, a bead left to build: no move", "build", []bead{a, b}, prA(green), false, "continue e.1", "build"},
+		{"PR for every bead", "build", []bead{a}, prA(running), false, "move the epic to test", "test"},
+		{"every PR green", "test", []bead{a}, prA(green), false, "move the epic to ship", "ship"},
+		{"green, changes requested", "ship", []bead{a}, []pr{{Number: 9, Branch: "e.1-a", Checks: green, ReviewDecision: "CHANGES_REQUESTED"}}, false, "move the epic to test", "test"},
+		{"green, dk reviews", "ship", []bead{a}, []pr{{Number: 9, Branch: "e.1-a", Checks: green, Files: []file{{Path: "Makefile"}}}}, false, "move the epic to test", "test"},
+		{"a bead lost its PR", "test", []bead{a, b}, prA(running), false, "move the epic to build", "build"},
 		{"merged, none left", "ship", nil, nil, false, "move the epic to learn", "learn"},
-		{"GitHub silent", "test", left, nil, true, "continue e.1", "build"},
+		{"a PR for e.10 is not e.1's", "build", []bead{a}, []pr{{Number: 9, Branch: "e.10-a", Checks: green}}, false, "continue e.1", "build"},
+		{"GitHub silent", "test", []bead{a}, nil, true, "continue e.1", "build"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := state{stage: tt.stage, epic: goal, total: 2, open: tt.open, pr: tt.pr, prUnknown: tt.prUnknown}
+			s := state{stage: tt.stage, epic: goal, total: 2, open: tt.open, prs: tt.prs, prUnknown: tt.prUnknown}
 			got := s.next()
 			if !strings.Contains(got.do, tt.want) || got.stage != tt.serves || got.why == "" {
 				t.Errorf("next = %+v, want it to contain %q, serve %s and say why", got, tt.want, tt.serves)
@@ -101,7 +107,7 @@ func TestNextAligns(t *testing.T) {
 		goal    = bead{Description: "Goal: x.\nNorth Star measure: fewer restatements. Today dk restates."}
 		noMeas  = bead{Description: "Goal: x"}
 		ready   = []bead{{ID: "e.1", Status: "open"}}
-		running = &pr{Number: 9, Checks: []check{{Status: "IN_PROGRESS"}}}
+		running = []pr{{Number: 9, Branch: "e.1-a", Checks: []check{{Status: "IN_PROGRESS"}}}}
 	)
 	tests := []struct {
 		name  string
@@ -109,7 +115,7 @@ func TestNextAligns(t *testing.T) {
 		epic  bead
 		total int
 		open  []bead
-		pr    *pr
+		prs   []pr
 		want  string
 		ask   []string
 		noAsk []string
@@ -123,7 +129,7 @@ func TestNextAligns(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := state{stage: tt.stage, epic: tt.epic, total: tt.total, open: tt.open, pr: tt.pr}
+			s := state{stage: tt.stage, epic: tt.epic, total: tt.total, open: tt.open, prs: tt.prs}
 			got := s.next()
 			if !strings.Contains(got.do, tt.want) || got.why == "" || (tt.ask == nil) != (got.ask == "") {
 				t.Errorf("next = %+v, want it to contain %q and ask %v", got, tt.want, tt.ask)
@@ -139,18 +145,6 @@ func TestNextAligns(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// A PR is the epic's when its title or branch names the epic or an open bead.
-func TestEpicPR(t *testing.T) {
-	s := state{epic: bead{ID: "sd-1"}, open: []bead{{ID: "sd-2"}}}
-	prs := []pr{{Number: 1, Title: "chore: y"}, {Number: 2, Branch: "sd-2-fix"}}
-	if p := epicPR(prs, s); p == nil || p.Number != 2 {
-		t.Errorf("epicPR = %v, want #2", p)
-	}
-	if p := epicPR(prs[:1], s); p != nil {
-		t.Errorf("epicPR = %v, want none", p)
 	}
 }
 
