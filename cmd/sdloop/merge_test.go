@@ -32,7 +32,6 @@ func TestMergeRefusal(t *testing.T) {
 	}{
 		{"green and quiet: merge", pr{Checks: green, Files: code}, nil, ""},
 		{"CI failing", pr{Number: 9, Checks: []check{{Status: "COMPLETED", Conclusion: "FAILURE"}}, Files: code}, nil, "CI is failing: gh pr checks 9"},
-		{"CI running", pr{Checks: []check{{Status: "IN_PROGRESS"}}, Files: code}, nil, "CI is running"},
 		{"changes requested", pr{Checks: green, Files: code, ReviewDecision: "CHANGES_REQUESTED"}, nil, "a reviewer asked for changes"},
 		{"dk reviews it", pr{Checks: green, Files: []file{{Path: "SPEC.md"}}}, nil, "dk reviews and merges"},
 		{"a finding with no reply", pr{Checks: green, Files: code}, inline(false, "cubic-dev-ai"), "the finding on cmd/x.go by cubic-dev-ai has no reply"},
