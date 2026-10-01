@@ -40,8 +40,8 @@ lint: ## golangci-lint, refusing any version but the pin
 test: ## go test
 	go test $(if $(CI),-count=1,) ./...
 
-build: ## Build bin/sdloop (version-stamped)
-	go build -ldflags '$(LDFLAGS)' -o bin/sdloop ./cmd/sdloop
+build: ## Build .bin/sdloop, which bin/sdloop runs (version-stamped)
+	go build -ldflags '$(LDFLAGS)' -o .bin/sdloop ./cmd/sdloop
 
 # Sub-make, not a prerequisite: under -j a prerequisite could let the install
 # start before check fails.
@@ -51,4 +51,4 @@ install: ## Gate, then install sdloop (GOBIN, else GOPATH/bin), version-stamped
 	@echo "=== installed: $$(command -v sdloop) $$(sdloop --version) ==="
 
 clean: ## Remove build output and lint cache
-	rm -rf bin .cache
+	rm -rf .bin .cache

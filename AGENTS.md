@@ -2,7 +2,7 @@
 
 The spec is `assignment.md`; only dk edits it. Its decision rules apply to all work here. Go, Kong and the standard library.
 
-Start sessions with `./cc` (clean `~/.claude-sdloop` config). In a session started any other way, user-level rules and the old sdlc's status don't apply here; this file and the spec do.
+Sessions start with plain `claude` and the dk plugin enabled (README, Using it). User-level rules and the old sdlc's status don't apply here; this file and the spec do.
 
 ## Working
 
@@ -15,7 +15,7 @@ Start sessions with `./cc` (clean `~/.claude-sdloop` config). In a session start
 
 The reviewer reads this section. Check the diff against the bead's acceptance criteria. Then, by what changed:
 
-- `AGENTS.md`, `CLAUDE.md`, `.claude/`, `cc`: an agent reading it cold must not guess, and it must not contradict `assignment.md`.
+- `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.claude-plugin/`, `hooks/`, `bin/sdloop`: an agent reading it cold must not guess, and it must not contradict `assignment.md`.
 - `Makefile`, `.golangci*`, `.github/`: the floor is vet, gofmt, golangci's standard linters, the tests and the build, with no network. A check above the floor stays only while it pays for itself (spec rule 6).
 - `cmd/sdloop/`: the report and the next step stay true to bd and git; nothing added for later.
 
@@ -23,8 +23,8 @@ The metric: `bin/sdloop --outcomes` lists the last 50 merged PRs and whether a `
 
 ## Parts
 
-- `cmd/sdloop/`: the engine. `sdloop` prints the North Star, the current epic, the last handoff and the next step (on demand: `! bin/sdloop`); `sdloop --hook` feeds the same report to the SessionStart hook in `.claude/settings.json`. `make build` keeps `bin/sdloop` current.
+- `cmd/sdloop/`: the engine. `sdloop` prints the North Star, the current epic, the last handoff and the next step (on demand: `! bin/sdloop`); `sdloop --hook` feeds the same report to the SessionStart hook in `hooks/hooks.json`. `bin/sdloop` builds the engine into `.bin/` whenever the source is newer.
 
-Everything else is support: the gate (`Makefile`, CI, the lint rules), `.beads/`, and `cc`.
+Everything else is support: the gate (`Makefile`, CI, the lint rules), `.beads/`, and the plugin manifests in `.claude-plugin/`.
 
 `make check` runs vet, lint, test and build, with no network.

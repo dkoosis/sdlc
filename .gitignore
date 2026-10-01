@@ -1,5 +1,5 @@
-# Build output
-bin/
+# Build output (bin/sdloop is tracked: it builds .bin/sdloop on demand)
+.bin/
 *.test
 *.out
 .DS_Store
