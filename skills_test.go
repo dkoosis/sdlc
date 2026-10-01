@@ -69,6 +69,15 @@ func TestSkillsTree(t *testing.T) {
 		if d.Name() == "SKILL.md" && strings.Count(filepath.ToSlash(path), "/") != 2 {
 			t.Errorf("%s: SKILL.md nested deeper than skills/<name>/ does not load", path)
 		}
+		if !d.IsDir() && filepath.Base(filepath.Dir(path)) == "assets" {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if !strings.HasPrefix(string(data), "*Source: ") {
+				t.Errorf("%s: a forked template or checklist starts with a line citing its source: *Source: …*", path)
+			}
+		}
 		return nil
 	})
 	if err != nil {
