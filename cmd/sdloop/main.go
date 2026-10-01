@@ -38,7 +38,7 @@ var version = "dev"
 
 func main() {
 	var cli CLI
-	k := kong.Parse(&cli, kong.Description("What are we doing, and what is the next step?"), kong.Vars{"version": version})
+	k := kong.Parse(&cli, kong.Description("What are we doing, and what is the next step? With no command, sdloop prints the report: the North Star, the current epic, the last handoff and the next step."), kong.Vars{"version": version})
 	run := run
 	switch k.Command() {
 	case "wrap":
