@@ -20,10 +20,11 @@ import (
 
 // CLI is the command tree. Bare `sdloop` prints the report; --hook wraps it
 // as SessionStart hook JSON, for dk and the agent alike; `sdloop wrap` is
-// the end-of-session gate.
+// the end-of-session gate; `sdloop land` merges a PR.
 type CLI struct {
 	Report   struct{}         `cmd:"" default:"1" hidden:""`
 	Wrap     Wrap             `cmd:"" help:"End the session: show what changed since the last handoff, then write the handoff."`
+	Land     Land             `cmd:"" help:"Merge a PR that is green and answered; one it cannot read goes to dk."`
 	Version  kong.VersionFlag `help:"Print the version and exit."`
 	Hook     bool             `help:"Print the report as SessionStart hook JSON."`
 	Outcomes bool             `help:"Print, for the last 50 merged PRs, whether a fix touched their files within 14 days."`
@@ -37,8 +38,11 @@ func main() {
 	var cli CLI
 	k := kong.Parse(&cli, kong.Description("What are we doing, and what is the next step?"), kong.Vars{"version": version})
 	run := run
-	if k.Command() == "wrap" {
+	switch k.Command() {
+	case "wrap":
 		run = func(ctx context.Context, cli CLI, out io.Writer) error { return cli.Wrap.run(ctx, out) }
+	case "land <pr>":
+		run = func(ctx context.Context, cli CLI, out io.Writer) error { return cli.Land.run(ctx, out) }
 	}
 	if err := run(context.Background(), cli, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "sdloop:", err)

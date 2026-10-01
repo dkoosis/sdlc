@@ -30,7 +30,7 @@ Each epic sits at one of six fixed stages. The order is the usual direction of t
 
 Moves go back as well as forward. Planning often sends an epic back to discovery when the goal turns out unclear, and building can turn up a gap that sends it back to plan. The agent or dk makes those moves, since they're judgment. The engine moves the epic back itself where the facts show it: a merge with beads still open returns it to build, and so does a bead reopened after learn. Every move, forward or back, is recorded with `bd set-state <epic> stage=<name> --reason "…"`, so the loops stay visible.
 
-Before a step goes through, the engine checks the checkout and the PRs. Commits not yet pushed go up first. After that, an open PR comes before new beads: fix its CI, answer its review, or merge it. A PR that changes the spec, the gate or what steers agents waits for dk to review and merge it; any other green PR merges without review. That path list is a stand-in until snipe can score a change.
+Before a step goes through, the engine checks the checkout and the PRs. Commits not yet pushed go up first. After that, an open PR comes before new beads: fix its CI, answer its review, or merge it. A PR that changes the spec, the gate or what steers agents waits for dk to review and merge it; any other green PR merges with `bin/sdloop land <pr>`, once every check has passed and every review finding has a reply or a resolution; land labels a PR it cannot read `needs-dk` and stops. That path list is a stand-in until snipe can score a change.
 
 ## What a session sees
 

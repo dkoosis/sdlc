@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os/exec"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -48,6 +47,8 @@ func why(ctx context.Context, err error) string {
 // check is one CI check on a PR: a check run has a status and, once
 // completed, a conclusion; a commit status has only a state.
 type check struct {
+	Name       string `json:"name"`
+	Context    string `json:"context"`
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`
 	State      string `json:"state"`
@@ -58,11 +59,10 @@ type check struct {
 func (p pr) ci() string {
 	running := len(p.Checks) == 0
 	for _, c := range p.Checks {
-		switch {
-		case slices.Contains([]string{"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"}, c.Conclusion),
-			c.State == "FAILURE", c.State == "ERROR":
+		switch c.result() {
+		case "fail":
 			return "failing"
-		case c.State == "PENDING", c.State == "" && c.Status != "COMPLETED":
+		case "running":
 			running = true
 		}
 	}
@@ -108,5 +108,5 @@ func prNext(prs []pr) (step, bool) {
 	case reviewer(p) == "dk":
 		return step{stage: "test", do: "dk reviews and merges #" + n + ": gh pr diff " + n, why: "it changes the spec, the gate or what steers agents, which only dk reviews"}, true
 	}
-	return step{stage: "ship", do: "merge #" + n + ": gh pr merge " + n + " --squash --delete-branch", why: "CI is green and no review is pending: merging makes it live"}, true
+	return step{stage: "ship", do: "merge #" + n + ": bin/sdloop land " + n, why: "CI is green and no review is pending: merging makes it live"}, true
 }
