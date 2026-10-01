@@ -2,3 +2,20 @@
 name: pr
 description: Writes a pull request body that reads without its bead: what changed, why, and how it was checked. Use when work is ready for review; bin/sdloop ship opens it.
 ---
+
+Stored on GitHub. The exemplar is `references/exemplar.md`.
+
+1. Run `make check` and keep its result; the body reports it.
+2. Title the PR with the commit subject (`/dk:commit`): it becomes the
+   squash commit, so it carries no bead id.
+3. Write the body so it reads with nothing else open: the behavior after
+   the change, why, and what happens where the change cannot hold.
+4. Say how it was checked: the tests that were red before and are green
+   now, each beside the acceptance clause it proves, and the gate's result.
+5. End with `Closes: <bead ids>`.
+6. Push the branch, whose name carries the bead id, and open the PR:
+
+       gh pr create --title "<subject>" --body-file -
+
+7. Run `sdloop`: it names what the PR waits for (CI, a review, dk, or the
+   merge).
