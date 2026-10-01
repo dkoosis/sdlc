@@ -4,7 +4,7 @@ Rule: the tree is the index. `skills/` holds one folder per artifact sdloop
 writes. Each folder holds how to produce it (`SKILL.md`), what good looks like
 (`references/exemplar.md`), and any forked template or checklist in `assets/`,
 each citing its source. The folder name is the skill name, so
-`skills/epic/SKILL.md` is `/sdloop:epic`: the name a session types is the
+`skills/epic/SKILL.md` is `/dk:epic`: the name a session types is the
 place a reader looks.
 
 Sources (fetched 09-30): code.claude.com plugin manifest reference, "Standard
@@ -24,7 +24,8 @@ skill name. Neither is true, so the tree is flat.
 ```
 sdloop/
 ├── .claude-plugin/
-│   ├── plugin.json        name, version; nothing declared, all discovered
+│   ├── plugin.json        name: dk (the prefix typed: /dk:epic), displayName: sdloop,
+│   │                      version; nothing declared, all discovered
 │   └── marketplace.json   sdloop (./) and loto (github)
 ├── README.md              what it is, the loop, the six stages and what each produces
 ├── SPEC.md                the project spec: numbered requirements + checks
@@ -90,3 +91,7 @@ folder, SKILL.md and exemplar present) and `claude plugin validate`.
 4. Decided (dk, 09-30): the engine is renamed from `sdlc` to `sdloop`.
 5. Decided (dk, 09-30): ship and land are engine verbs with no skill folder,
    so every one of the twelve folders has an exemplar, with no exceptions.
+6. Decided (dk, 09-30): the plugin's `name` is `dk`, so skills are typed
+   `/dk:epic`, `/dk:task`, `/dk:wrap`. It is short, and cannot be mistaken
+   for the old plugin's `sdlc:` names while both are enabled. The repo and
+   the engine stay `sdloop`; `displayName` keeps the plugin listed as sdloop.
