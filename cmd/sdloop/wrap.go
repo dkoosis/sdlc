@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-// Wrap is the end-of-session gate (assignment.md, Learn): it prints what
+// Wrap is the end-of-session gate (SPEC.md, R2): it prints what
 // the session changed since the epic's last handoff, then writes the
 // handoff once the session has answered for it.
 type Wrap struct {

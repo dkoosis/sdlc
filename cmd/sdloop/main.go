@@ -1,5 +1,5 @@
 // Command sdloop is the engine: it reads the current epic and names
-// the next step toward closing it (assignment.md).
+// the next step toward closing it (SPEC.md).
 package main
 
 import (
@@ -172,7 +172,7 @@ func report(ctx context.Context, star string) (view, error) {
 }
 
 // northStar is the ★ headline of the repo's North Star in the vault, at
-// <vault>/projects/<owner>/<repo>/NORTH_STAR.md (assignment.md, Settled).
+// <vault>/projects/<owner>/<repo>/NORTH_STAR.md (SPEC.md, R13).
 func northStar(vault, root string) string {
 	path := filepath.Join(vault, "projects", filepath.Base(filepath.Dir(root)), filepath.Base(root), "NORTH_STAR.md")
 	src, err := os.ReadFile(path)

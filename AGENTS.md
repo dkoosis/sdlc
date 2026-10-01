@@ -1,6 +1,6 @@
 # sdloop
 
-The spec is `assignment.md`; only dk edits it. Its decision rules apply to all work here. Go, Kong and the standard library.
+The spec is `SPEC.md`; only dk edits it. Its decision rules apply to all work here. Go, Kong and the standard library.
 
 Sessions start with plain `claude` and the dk plugin enabled (README, Using it). User-level rules and the old sdlc's status don't apply here; this file and the spec do.
 
@@ -15,7 +15,7 @@ Sessions start with plain `claude` and the dk plugin enabled (README, Using it).
 
 The reviewer reads this section. Check the diff against the bead's acceptance criteria. Then, by what changed:
 
-- `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.claude-plugin/`, `hooks/`, `bin/sdloop`: an agent reading it cold must not guess, and it must not contradict `assignment.md`.
+- `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.claude-plugin/`, `hooks/`, `bin/sdloop`: an agent reading it cold must not guess, and it must not contradict `SPEC.md`.
 - `Makefile`, `.golangci*`, `.github/`: the floor is vet, gofmt, golangci's standard linters, the tests and the build, with no network. A check above the floor stays only while it pays for itself (spec rule 6).
 - `cmd/sdloop/`: the report and the next step stay true to bd and git; nothing added for later.
 

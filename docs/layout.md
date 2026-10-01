@@ -29,7 +29,6 @@ sdloop/
 │   └── marketplace.json   sdloop (./) and loto (github)
 ├── README.md              what it is, the loop, the six stages and what each produces
 ├── SPEC.md                the project spec: numbered requirements + checks
-│                          (assignment.md becomes it)
 ├── AGENTS.md              how agents work here, and what a reviewer checks
 ├── bin/sdloop             the engine, on PATH while the plugin is enabled;
 │                          builds .bin/sdloop from cmd/ when the source is newer
