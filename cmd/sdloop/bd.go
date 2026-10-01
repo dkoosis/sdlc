@@ -14,6 +14,7 @@ type bead struct {
 	Status      string   `json:"status"`
 	Type        string   `json:"issue_type"`
 	Labels      []string `json:"labels"`
+	CreatedAt   string   `json:"created_at"`
 	ClosedAt    string   `json:"closed_at"`
 }
 

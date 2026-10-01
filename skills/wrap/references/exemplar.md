@@ -12,11 +12,13 @@ shows it as the last handoff.
 was out of date a minute after posting, so a handoff gives the command, not
 the claim. That handoff has no added/removed or alignment answer, which the
 2026-09-30 shape requires, so the text below is the handoff posted on
-sdloop-vsq at the end of the session that wrote this file, unchanged.*
+sdloop-vsq at the end of the session that wrote this file. It began
+`handoff 2026-09-30:`; the banner shows only comments that begin `handoff:`,
+so it is shown here as `bin/sdloop wrap` now writes it.*
 
 ---
 
-> handoff 2026-09-30: WHERE: vsq.2 merged (PR 25): skills/ has the twelve
+> handoff: WHERE: vsq.2 merged (PR 25): skills/ has the twelve
 > folders, and skills_test.go fails on a missing, extra, misnamed or nested
 > one. vsq.4 is PR 26: references/exemplar.md in north-star, task, epic,
 > commit, pr, findings and wrap, and tests-then-code in skills/task/SKILL.md.
