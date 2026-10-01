@@ -1,67 +1,92 @@
-# sdloop plugin layout (draft 2026-09-30)
+# sdloop plugin layout (2026-09-30, corrected the same day)
 
-Rule: the tree is the index. Stage, then artifact. One folder per artifact
-holding what good looks like (`exemplar.md`), how to produce it (`SKILL.md`),
-and any forked template or checklist, each citing its source. The skill name
-is derived from the path (`skills/plan/epic/SKILL.md` → `plan:epic`), so the
-name a session types is the place a reader looks.
-Sources: code.claude.com/docs/en/plugins/components.md, manifest-reference.md;
-agentskills.io/specification (checked 09-30): `name` must equal the skill's
-parent directory name, lowercase and hyphens only; inside a skill the
-conventions are `scripts/`, `references/` (docs loaded on demand), `assets/`
-(templates, data); keep SKILL.md under 500 lines and file references one
-level deep. So each artifact folder is: SKILL.md, references/exemplar.md,
-assets/template.md, assets/checklist.md.
+Rule: the tree is the index. `skills/` holds one folder per artifact sdloop
+writes. Each folder holds how to produce it (`SKILL.md`), what good looks like
+(`references/exemplar.md`), and any forked template or checklist in `assets/`,
+each citing its source. The folder name is the skill name, so
+`skills/epic/SKILL.md` is `/sdloop:epic`: the name a session types is the
+place a reader looks.
+
+Sources (fetched 09-30): code.claude.com plugin manifest reference, "Standard
+layout": skills live at `skills/<name>/SKILL.md`, one level deep; `bin/` is on
+the Bash tool's PATH while the plugin is enabled; `hooks/hooks.json` is
+loaded without being declared. agentskills.io/specification: `name` must equal
+the skill's parent directory name, lowercase and hyphens only; inside a skill
+the conventions are `scripts/`, `references/` (docs loaded on demand) and
+`assets/` (templates, data); keep SKILL.md under 500 lines and file references
+one level deep.
+
+Tested 09-30 with `claude --plugin-dir`: a skill at `skills/plan/epic/SKILL.md`
+does not load; one at `skills/epic/SKILL.md` does. An earlier draft of this
+file nested skills under stage folders and said the stage became part of the
+skill name. Neither is true, so the tree is flat.
 
 ```
 sdloop/
 ├── .claude-plugin/
-│   ├── plugin.json            name, version; nothing declared, all discovered
-│   └── marketplace.json       sdloop (./) and loto (github)
-├── README.md                  what it is, the loop, the map
-├── SPEC.md                    the project spec: numbered requirements + checks
-│                              (assignment.md becomes it)
-├── bin/sdlc                   the engine, on PATH while the plugin is enabled
-├── cmd/sdlc/                  engine source: banner, next, ship, land, route
-├── hooks/hooks.json           SessionStart → bin/sdlc --hook (the banner). Only that.
-├── skills/
-│   ├── discover/
-│   │   ├── north-star/        SKILL.md · references/exemplar.md (nug c7cb226a4fce)
-│   │   ├── pin/               SKILL.md
-│   │   ├── inquiry/           SKILL.md · references/exemplar.md · assets/template.md (Brief, cites source)
-│   │   └── decision/          SKILL.md · references/exemplar.md
-│   ├── plan/
-│   │   ├── spec/              SKILL.md · references/exemplar.md · assets/checklist-requirements.md · assets/checklist-nfr.md (CxOne, cite)
-│   │   ├── epic/              SKILL.md · references/exemplar.md · assets/template.md (mattpocock to-spec, cites)
-│   │   ├── task/              SKILL.md · references/exemplar.md
-│   │   └── bug/               SKILL.md · references/exemplar.md
-│   ├── build/
-│   │   └── commit/            SKILL.md · references/exemplar.md
-│   ├── test/
-│   │   ├── pr/                SKILL.md · references/exemplar.md          (runs bin/sdlc ship)
-│   │   └── findings/          SKILL.md · references/exemplar.md          (answer every finding)
-│   ├── ship/
-│   │   └── land/              SKILL.md                        (runs bin/sdlc land)
-│   └── learn/
-│       └── wrap/              SKILL.md · references/exemplar.md (a handoff)
-└── docs/                      sdlc-inventory.md, layout.md, loop.d2, loop.svg
+│   ├── plugin.json        name, version; nothing declared, all discovered
+│   └── marketplace.json   sdloop (./) and loto (github)
+├── README.md              what it is, the loop, the six stages and what each produces
+├── SPEC.md                the project spec: numbered requirements + checks
+│                          (assignment.md becomes it)
+├── AGENTS.md              how agents work here, and what a reviewer checks
+├── bin/sdloop             the engine, on PATH while the plugin is enabled
+├── cmd/sdloop/            engine source: banner, next step, ship, land, wrap's gate
+├── hooks/hooks.json       SessionStart → bin/sdloop --hook (the banner). Only that.
+├── skills/                twelve; each has SKILL.md · references/exemplar.md
+│   ├── north-star/        exemplar: nug c7cb226a4fce
+│   ├── pin/
+│   ├── inquiry/           assets/template.md (Brief, cites source)
+│   ├── decision/
+│   ├── spec/              assets/checklist-requirements.md · assets/checklist-nfr.md (CxOne, cite)
+│   ├── epic/              assets/template.md (mattpocock to-spec, cites)
+│   ├── task/
+│   ├── bug/
+│   ├── commit/
+│   ├── pr/                opened by bin/sdloop ship
+│   ├── findings/          every review finding answered
+│   └── wrap/              exemplar: a handoff
+└── docs/                  sdlc-inventory.md, layout.md, loop.d2, loop.svg
 ```
 
-Not in the tree, on purpose: rules files (enforcement moves to the handoff
-gate and to scripts), an installer (hooks.json and bin/ are picked up by the
-loader), references/ (each reference lives in the folder of the artifact it
-serves), a plan document (the epic and its beads are the plan), ADRs
-(decisions are nugs), the backlog sweep (one verb over `next`).
+Which stage each artifact belongs to is in the README's map and in the banner,
+not in a folder name:
 
-## Decisions (all three taken 2026-09-30)
+| Stage | Skills |
+|---|---|
+| Discover | north-star, pin, inquiry, decision |
+| Plan | spec, epic, task, bug |
+| Build | commit |
+| Test | pr, findings |
+| Ship | none: `bin/sdloop land` merges |
+| Learn | wrap |
 
-1. Decided (dk, 09-30): stage then artifact. The stage folder is where the
-   artifact is usually born, not a rule that it can be made nowhere else; a
+Not in the tree, on purpose: stage folders (Claude Code loads skills one level
+deep), a skill for ship or land (they are verbs of the engine; a session runs
+them, it does not write them), rules files (enforcement moves to wrap's gate
+and to scripts), an installer (hooks.json and bin/ are picked up by the
+loader), a top-level references/ (each reference lives in the folder of the
+skill it serves), a plan document (the epic and its beads are the plan), ADRs
+(decisions are nugs), the backlog sweep (one verb over `next`), and `cc` (a
+development wrapper; it goes when sessions start with plain `claude`).
+
+The engine is `sdloop`, not `sdlc`: `sdlc` is the system this replaces.
+
+Checked by: a Go test that walks `skills/` (twelve folders, name equals
+folder, SKILL.md and exemplar present) and `claude plugin validate`.
+
+## Decisions
+
+1. Decided (dk, 09-30), replacing "stage then artifact" from earlier the same
+   day: flat, one folder per artifact, named for the thing it writes. The
+   stage an artifact is usually born in is a column in the README, since a
    decision or a bug can arrive at any stage.
-2. Decided (dk, 09-30): `learn/wrap`, the one folder named for a moment,
-   not an artifact; its `references/exemplar.md` is a handoff. Its bookend
-   is `boot` at session start; the banner hook covers that today, and
-   `discover/boot` is the home if a typed start command is ever needed.
+2. Decided (dk, 09-30): `wrap` is the one skill named for a moment, not an
+   artifact; its exemplar is a handoff. Its bookend at session start is the
+   banner hook; `boot` is the name if a typed start command is ever needed.
 3. Decided (dk, 09-30): `assignment.md` becomes `SPEC.md`, rewritten in the
-   numbered form, the first spec produced by `plan:spec`. "Assignment" was
+   numbered form, the first spec produced by the spec skill. "Assignment" was
    the name while it was homework.
+4. Decided (dk, 09-30): the engine is renamed from `sdlc` to `sdloop`.
+5. Decided (dk, 09-30): ship and land are engine verbs with no skill folder,
+   so every one of the twelve folders has an exemplar, with no exceptions.

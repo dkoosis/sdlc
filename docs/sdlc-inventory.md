@@ -273,7 +273,7 @@ versions always diverge (decision nug written 09-30; narrows cc4d189d2a6e).
 CxCheck_NonFunctionalRequirement (Construx 2002), from dk's Drive; forked to
 nugbase sdlc/playbooks/plan/checklist-nfr.md on 09-30, 15 items kept of 19.
 Use: one pass per epic in Implementation Decisions; repo-wide answers in the
-project spec. Both checklists move into skills/plan/spec/ in the plugin tree.
+project spec. Both checklists move into skills/spec/assets/ in the plugin tree.
 
 **dk's Drive process kits (listed 2026-09-30, titles only).** Two complete kits:
 CxOne 2.1 (Construx, 2002): standards, checklists (Requirements, NFR,
