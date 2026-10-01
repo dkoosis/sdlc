@@ -4,7 +4,7 @@ description: Writes an inquiry: what is known, what is undecided, and the questi
 ---
 
 Stored in the vault as `<vault>/Inquiries/<slug>/Brief.md`, with its source
-material beside it in the same folder (the vault is `$SDLOOP_VAULT`, default
+material beside it in the same folder (the vault is `$SDLC_VAULT`, default
 `~/nugbases/dk`). The template is `assets/template.md`; the exemplar is
 `references/exemplar.md`.
 
@@ -20,7 +20,7 @@ material beside it in the same folder (the vault is `$SDLOOP_VAULT`, default
    Fill the other sections as they earn content; an empty section stays
    empty.
 5. Park research in the folder and point to it from **Map**.
-6. When a question is settled, record it with `/dk:decision` and link the
+6. When a question is settled, record it with `/sdlc:decision` and link the
    nug from **Decisions**. When the root question is settled, set
    `status: decided` and say in **Next** what gets planned: an epic
-   (`/dk:epic`) or nothing.
+   (`/sdlc:epic`) or nothing.

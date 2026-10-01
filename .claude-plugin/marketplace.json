@@ -1,16 +1,16 @@
 {
-  "name": "sdloop",
+  "name": "sdlc",
   "owner": {
     "name": "dkoosis"
   },
   "metadata": {
-    "description": "dk's build loop: the sdloop plugin and loto."
+    "description": "dk's build loop: the sdlc plugin and loto."
   },
   "plugins": [
     {
-      "name": "dk",
+      "name": "sdlc",
       "source": "./",
-      "description": "sdloop: the engine's banner and one skill per artifact, typed /dk:<name>."
+      "description": "sdlc: the engine's banner and one skill per artifact, typed /sdlc:<name>."
     },
     {
       "name": "loto",

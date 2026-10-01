@@ -78,7 +78,7 @@ var dkReviews = []string{"SPEC.md", "AGENTS.md", "CLAUDE.md", ".claude/", "cc", 
 
 // reviewer is who reviews p: dk when it touches dkReviews, else no one, since
 // no reviewer has budget left. A stand-in, to be replaced once snipe can
-// score a change (sdloop-1sk.2); it never asks a reviewer that costs money.
+// score a change (sdlc-1sk.2); it never asks a reviewer that costs money.
 func reviewer(p pr) string {
 	for _, f := range p.Files {
 		for _, n := range dkReviews {
@@ -110,5 +110,5 @@ func prNext(prs []pr) (step, bool) {
 	case reviewer(p) == "dk":
 		return step{stage: "test", do: "dk reviews and merges #" + n + ": gh pr diff " + n, why: "it changes the spec, the gate or what steers agents, which only dk reviews"}, true
 	}
-	return step{stage: "ship", do: "merge #" + n + ": bin/sdloop merge " + n, why: "CI is green and no review is pending: merging makes it live"}, true
+	return step{stage: "ship", do: "merge #" + n + ": bin/sdlc merge " + n, why: "CI is green and no review is pending: merging makes it live"}, true
 }

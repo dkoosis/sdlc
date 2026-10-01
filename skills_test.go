@@ -1,4 +1,4 @@
-package sdloop
+package sdlc
 
 import (
 	"io/fs"
@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// The twelve artifacts sdloop writes, as docs/layout.md names them.
+// The twelve artifacts sdlc writes, as docs/layout.md names them.
 var skills = []string{
 	"north-star", "pin", "inquiry", "decision",
 	"spec", "epic", "task", "bug",

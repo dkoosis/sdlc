@@ -1,6 +1,6 @@
-# Exemplar — a commit subject and body that say what changed: sdlc (sd-8fxi)
+# Exemplar — a commit subject and body that say what changed: sdlc-old (sd-8fxi)
 
-*Copied from sdlc `exemplars/ship/reference-exemplar-commit-message.md`, its "Built from" note and pointers to sdlc files dropped.*
+*Copied from sdlc-old `exemplars/ship/reference-exemplar-commit-message.md`, its "Built from" note and pointers to sdlc-old files dropped.*
 
 **Why this one:** dk's own complaint names the failure mode exactly —
 `fix(land): a Closes: none PR is not held to the Bead-ID trailer, pre- or
@@ -11,11 +11,11 @@ subject is one plain sentence a user of the tool can read cold, the bead id
 lives only in the trailer, and the body opens with what was wrong, what
 changed, and how it was checked — before any detail.
 
-*Source: sdlc, the commit that ships this exemplar (sd-8fxi) — there is
+*Source: sdlc-old, the commit that ships this exemplar (sd-8fxi) — there is
 no earlier one to harvest, so the message below is quoted as it was written,
 not pulled from history after the fact. Two good subjects from the same day,
 for contrast: `feat(sweep-pr): a refused PR gets fixed and retried before dk
-sees it` (sdlc #871) and `docs(plugin-dev): describe prefix-free copies as
+sees it` (sdlc-old #871) and `docs(plugin-dev): describe prefix-free copies as
 they work today, stubbed`. How we iterate toward one: this file —
 there is no separate guide yet.*
 

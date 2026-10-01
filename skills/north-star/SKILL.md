@@ -4,7 +4,7 @@ description: Writes the project's North Star: the goal in one headline and the m
 ---
 
 Stored in the vault, not the repo: `<vault>/projects/<owner>/<repo>/NORTH_STAR.md`
-(the vault is `$SDLOOP_VAULT`, default `~/nugbases/dk`). The exemplar is
+(the vault is `$SDLC_VAULT`, default `~/nugbases/dk`). The exemplar is
 `references/exemplar.md`.
 
 1. Read the exemplar. It is a decision document, about 30 lines, not a
@@ -17,4 +17,4 @@ Stored in the vault, not the repo: `<vault>/projects/<owner>/<repo>/NORTH_STAR.m
    when it needs the rule ("Should I ask dk?").
 5. Show dk the draft. It steers every session, so it is dk's to approve;
    write the file once dk has.
-6. Run `sdloop`: the banner's first line is the new headline.
+6. Run `sdlc`: the banner's first line is the new headline.

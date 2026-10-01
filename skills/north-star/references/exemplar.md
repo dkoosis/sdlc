@@ -1,4 +1,4 @@
-# Exemplar: a North Star (sdlc)
+# Exemplar: a North Star (sdlc-old)
 
 **Why this one:** dk named its shape as the one that worked (2026-09-30): one
 sentence of purpose; measures that name a direction, not a number; rules, each
@@ -7,7 +7,7 @@ decision document, not a description.
 
 *Source: nug c7cb226a4fce, `<vault>/projects/dk/sdlc/NORTH_STAR.md`, approved
 2026-09-26 (v4), frontmatter dropped and nothing else changed. It replaces
-sdlc's `exemplars/discover/reference-exemplar-north-star.md` (chezmoi), whose
+sdlc-old's `exemplars/discover/reference-exemplar-north-star.md` (chezmoi), whose
 prose statement is the longer shape dk set aside.*
 
 ---

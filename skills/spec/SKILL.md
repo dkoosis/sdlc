@@ -4,8 +4,8 @@ description: Writes a spec: numbered requirements, each with the check that show
 ---
 
 Stored as `SPEC.md` at the root of the repo it specifies. The exemplar is
-sdloop's own, named in `references/exemplar.md`. An epic's target is its
-bead body, not a file: `/dk:epic`.
+sdlc's own, named in `references/exemplar.md`. An epic's target is its
+bead body, not a file: `/sdlc:epic`.
 
 1. Read the exemplar, whole.
 2. Synthesize; do not interview. Work from the conversation, the repo and
@@ -35,6 +35,6 @@ bead body, not a file: `/dk:epic`.
    `assets/checklist-nfr.md` once over the whole; fix what they turn up.
 6. A piece you cannot settle goes under Open questions, not into a
    requirement as a guess. When the answer is hard to undo or spends
-   money, also file it for dk (`/dk:decision`, step 3).
+   money, also file it for dk (`/sdlc:decision`, step 3).
 7. Ship it as a PR whose body lists, for a rewrite, where each part of the
-   old spec went. The spec's owner approves the PR; in sdloop that is dk.
+   old spec went. The spec's owner approves the PR; in sdlc that is dk.

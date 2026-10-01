@@ -100,7 +100,7 @@ func banner(v view, st style, width int) string {
 	}
 	do := v.next.do
 	if v.next.skill != "" {
-		do += " · /dk:" + v.next.skill
+		do += " · /sdlc:" + v.next.skill
 	}
 	fmt.Fprintf(&b, "\n%s %s %s\n", st.sgr("38;5;179", "▶"), st.sgr("1", "Next ("+v.next.stage+"):"), do)
 	fmt.Fprintf(&b, "  %s\n", st.sgr("38;5;245", wrap("why: "+v.next.why, width-2, "  ")))
