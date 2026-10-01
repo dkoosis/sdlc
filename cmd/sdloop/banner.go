@@ -55,7 +55,7 @@ func strip(stage string, st style) string {
 	return strings.Join(parts, "  ")
 }
 
-// banner is the report laid out to scan: ▌ the North Star, wrapped; ◼ the
+// banner is the report laid out to scan: ▌ the North Star, the bar on every wrapped line; ◼ the
 // epic and how many of its beads are closed; its stage strip; the last
 // handoff, dimmed, or with no epic open, ◻ the closed epic with the last
 // handoff and that handoff whole; ⎇ the branch, when it is not a clean main;
@@ -65,7 +65,14 @@ func strip(stage string, st style) string {
 // skill after it. The glyphs carry the layout when color does not.
 func banner(v view, st style, width int) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s\n", st.sgr("38;5;179", "▌"), st.sgr("1", "★ "+wrap(v.star, width-4, "    ")))
+	for i, line := range strings.Split(wrap(v.star, width-4, ""), "\n") {
+		if i == 0 {
+			line = "★ " + line
+		} else {
+			line = "  " + line
+		}
+		fmt.Fprintf(&b, "%s %s\n", st.sgr("38;5;179", "▌"), st.sgr("1", line))
+	}
 	if e := v.epic; e != nil {
 		fmt.Fprintf(&b, "\n◼ %s (%d/%d) %s\n", e.title, e.closed, e.total, st.sgr("38;5;245", e.id))
 		fmt.Fprintf(&b, "  %s\n", strip(e.stage, st))

@@ -1,0 +1,102 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"strconv"
+)
+
+// Merge merges a PR that is green and answered (SPEC.md, R14).
+type Merge struct {
+	PR int `arg:"" help:"The PR's number."`
+}
+
+// thread is one inline review finding and who wrote in it, oldest first.
+type thread struct {
+	Resolved bool   `json:"isResolved"`
+	Path     string `json:"path"`
+	Comments struct {
+		Nodes []struct {
+			Author struct {
+				Login string `json:"login"`
+			} `json:"author"`
+		} `json:"nodes"`
+	} `json:"comments"`
+}
+
+const threadsQuery = `query($owner: String!, $repo: String!, $n: Int!) {
+  repository(owner: $owner, name: $repo) { pullRequest(number: $n) {
+    reviewThreads(first: 100) { nodes { isResolved path comments(first: 100) { nodes { author { login } } } } }
+  } }
+}`
+
+func (m Merge) run(ctx context.Context, out io.Writer) error {
+	n := strconv.Itoa(m.PR)
+	var p pr
+	raw, err := command(ctx, "gh", "pr", "view", n, "--json", "number,title,headRefName,statusCheckRollup,reviewDecision,files")
+	if err == nil {
+		err = decode(raw, &p)
+	}
+	if err != nil {
+		return err
+	}
+	var reply struct {
+		Data struct {
+			Repository struct {
+				PullRequest struct {
+					Threads struct {
+						Nodes []thread `json:"nodes"`
+					} `json:"reviewThreads"`
+				} `json:"pullRequest"`
+			} `json:"repository"`
+		} `json:"data"`
+	}
+	raw, err = command(ctx, "gh", "api", "graphql", "-F", "owner={owner}", "-F", "repo={repo}", "-F", "n="+n, "-f", "query="+threadsQuery)
+	if err == nil {
+		err = decode(raw, &reply)
+	}
+	if err != nil {
+		return err
+	}
+	if reason := refusal(p, reply.Data.Repository.PullRequest.Threads.Nodes); reason != "" {
+		return fmt.Errorf("#%s not merged: %s", n, reason)
+	}
+	if _, err := command(ctx, "gh", "pr", "merge", n, "--squash", "--delete-branch"); err != nil {
+		return err
+	}
+	// gh moves the checkout to main when it was on the PR's branch
+	branch, err := command(ctx, "git", "branch", "--show-current")
+	if err != nil {
+		return err
+	}
+	forward := []string{"fetch", "origin", "main:main"}
+	if branch == "main" {
+		forward = []string{"pull", "--ff-only", "origin", "main"}
+	}
+	if _, err := command(ctx, "git", forward...); err != nil {
+		return fmt.Errorf("#%s merged, but main is not fast-forwarded: %w", n, err)
+	}
+	return write(out, fmt.Sprintf("merged #%s %s; main is fast-forwarded\n", n, p.Title))
+}
+
+// refusal is why p must not merge, or "" when it may: CI is green, every
+// finding has a reply or a resolution, and dk does not review it.
+func refusal(p pr, threads []thread) string {
+	n := strconv.Itoa(p.Number)
+	switch {
+	case p.ci() != "green":
+		return "CI is " + p.ci() + ": gh pr checks " + n
+	case p.ReviewDecision == "CHANGES_REQUESTED":
+		return "a reviewer asked for changes"
+	case reviewer(p) == "dk":
+		return "it changes the spec, the gate or what steers agents, which dk reviews and merges"
+	}
+	for _, t := range threads {
+		c := t.Comments.Nodes
+		if !t.Resolved && len(c) > 0 && c[len(c)-1].Author.Login == c[0].Author.Login {
+			return "the finding on " + t.Path + " by " + c[0].Author.Login + " has no reply and is not resolved"
+		}
+	}
+	return ""
+}

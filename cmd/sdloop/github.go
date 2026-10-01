@@ -110,5 +110,5 @@ func prNext(prs []pr) (step, bool) {
 	case reviewer(p) == "dk":
 		return step{stage: "test", do: "dk reviews and merges #" + n + ": gh pr diff " + n, why: "it changes the spec, the gate or what steers agents, which only dk reviews"}, true
 	}
-	return step{stage: "ship", do: "merge #" + n + ": gh pr merge " + n + " --squash --delete-branch", why: "CI is green and no review is pending: merging makes it live"}, true
+	return step{stage: "ship", do: "merge #" + n + ": bin/sdloop merge " + n, why: "CI is green and no review is pending: merging makes it live"}, true
 }

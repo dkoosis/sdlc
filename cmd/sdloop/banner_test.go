@@ -14,7 +14,7 @@ func TestBanner(t *testing.T) {
 	e := &epicView{id: "e-1", title: "Ship it", stage: "build", closed: 2, total: 5, handoff: "handoff: built it"}
 	v := view{star: star, epic: e, work: work{branch: "main"}, next: step{stage: "build", do: "write x", why: "it is ready", skill: "task", ask: "still aligned?"}}
 	got := banner(v, plain, 24)
-	want := "▌ ★ sdloop keeps every\n    session and agent\n    pointed at dk's goal\n\n◼ Ship it (2/5) e-1\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n  handoff: built it\n\n▶ Next (build): write x · /dk:task\n  why: it is ready\n  ask: still aligned?\n"
+	want := "▌ ★ sdloop keeps every\n▌   session and agent\n▌   pointed at dk's goal\n\n◼ Ship it (2/5) e-1\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n  handoff: built it\n\n▶ Next (build): write x · /dk:task\n  why: it is ready\n  ask: still aligned?\n"
 	if got != want {
 		t.Errorf("plain banner\n got %q\nwant %q", got, want)
 	}
