@@ -44,11 +44,10 @@ func TestWrapHandoff(t *testing.T) {
 
 // The gate prints one line per fact.
 func TestGateRender(t *testing.T) {
-	g := gate{lint: "✓ clean", long: []string{"e.2"}, testsWas: 14, testsNow: 16, filesWas: 36, filesNow: 30,
+	g := gate{lint: "✓ clean", testsWas: 14, testsNow: 16, filesWas: 36, filesNow: 30,
 		failed: map[string]int{"Edit": 1, "Bash": 3}, steerAdded: 40, steerGone: 2, steerFiles: 3,
 		removed: []string{"/tmp/land-prebump.x"}}
 	want := "bd lint: ✓ clean\n" +
-		"titles over 60 characters: e.2\n" +
 		"tests: 14 → 16 (+2) · files: 36 → 30 (-6)\n" +
 		"failed tools: Bash ×3, Edit ×1\n" +
 		"skills and rules: +40 −2 lines in 3 files\n" +

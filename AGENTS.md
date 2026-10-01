@@ -8,7 +8,7 @@ Sessions start with plain `claude` and the dk plugin enabled (README, Using it).
 
 - Least code that does the job. Plain functions and structs; nothing for later. One way to do each thing.
 - Tests check behavior the spec cares about, nothing else.
-- Title each bead by `skills/task/references/title.md`: what will be true when it's done, in 60 characters or fewer. Its PR and its commit use the same title.
+- Title each bead by `skills/task/references/title.md`: what will be true when it's done, and short. Its PR and its commit use the same title.
 - At the end of a session, look at the whole repo and delete what doesn't earn its place: code, tests, docs or process. Then tell dk in a few lines what changed and what's next, and leave the handoff for the next session with `bin/sdloop wrap` (`skills/wrap/SKILL.md`).
 
 ## Review

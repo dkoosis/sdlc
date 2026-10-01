@@ -33,7 +33,6 @@ const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 // gate is what wrap shows of a session.
 type gate struct {
 	lint                  string
-	long                  []string // open beads whose titles a list cuts
 	testsWas, testsNow    int
 	filesWas, filesNow    int
 	failed                map[string]int // nil when no transcript was found
@@ -46,9 +45,6 @@ type gate struct {
 func (g gate) render() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "bd lint: %s\n", g.lint)
-	if len(g.long) > 0 {
-		fmt.Fprintf(&b, "titles over %d characters: %s\n", titleMax, strings.Join(g.long, ", "))
-	}
 	fmt.Fprintf(&b, "tests: %d → %d (%+d) · files: %d → %d (%+d)\n", g.testsWas, g.testsNow, g.testsNow-g.testsWas, g.filesWas, g.filesNow, g.filesNow-g.filesWas)
 	switch {
 	case g.failed == nil:
@@ -144,9 +140,6 @@ func readGate(ctx context.Context, s state, since string) (gate, error) {
 	ids := make([]string, len(s.open))
 	for i, b := range s.open {
 		ids[i] = b.ID
-		if tooLong(b.Title) {
-			g.long = append(g.long, b.ID)
-		}
 	}
 	g.lint = "no open beads"
 	if len(ids) > 0 {

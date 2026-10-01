@@ -39,7 +39,7 @@ func TestPRNext(t *testing.T) {
 		{"the gate: dk", []pr{{Number: 9, Checks: green, Files: []file{{Path: ".github/workflows/check.yml"}}}}, "dk reviews and merges #9", "test"},
 		{"a file named like one: merge", []pr{{Number: 9, Checks: green, Files: []file{{Path: "cmd/cc/main.go"}, {Path: "docs/.claude/x"}}}}, "merge #9", "ship"},
 		{"first PR decides", []pr{{Number: 9, Checks: green}, {Number: 8, Checks: failing}}, "merge #9", "ship"},
-		{"a title a list cuts: retitle", []pr{{Number: 9, Title: "feat(wrap): x", Checks: green}}, "retitle #9", "test"},
+		{"a title with a scope: retitle", []pr{{Number: 9, Title: "feat(wrap): x", Checks: green}}, "retitle #9", "test"},
 	}
 	for _, tt := range tests {
 		for i := range tt.prs {

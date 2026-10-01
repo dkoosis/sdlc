@@ -23,7 +23,7 @@ template is `assets/template.md`; the exemplar is `references/exemplar.md`.
    has a story. Run `../spec/assets/checklist-nfr.md` once and put each
    answer that applies in Implementation Decisions.
 5. Title it by `../task/references/title.md`: what will be true when it is
-   done, in 60 characters or fewer.
+   done, and short.
 6. Create it and lint it:
 
        bd create --type epic --title "…" --body-file -
