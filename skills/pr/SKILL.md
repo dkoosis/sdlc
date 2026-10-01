@@ -6,8 +6,9 @@ description: Writes a pull request body that reads without its bead: what change
 Stored on GitHub. The exemplar is `references/exemplar.md`.
 
 1. Run `make check` and keep its result; the body reports it.
-2. Title the PR with the commit subject (`/dk:commit`): it becomes the
-   squash commit, so it carries no bead id.
+2. Title the PR with the commit subject (`/dk:commit`), which is the
+   bead's title after its type. It becomes the squash commit, so it
+   carries no bead id.
 3. Write the body so it reads with nothing else open: the behavior after
    the change, why, and what happens where the change cannot hold.
 4. Say how it was checked: the tests that were red before and are green
