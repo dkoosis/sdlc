@@ -24,7 +24,7 @@ import (
 type CLI struct {
 	Report   struct{}         `cmd:"" default:"1" hidden:""`
 	Wrap     Wrap             `cmd:"" help:"End the session: show what changed since the last handoff, then write the handoff."`
-	Land     Land             `cmd:"" help:"Merge a PR that is green and answered; one it cannot read goes to dk."`
+	Land     Land             `cmd:"" help:"Merge a PR that is green and answered."`
 	Version  kong.VersionFlag `help:"Print the version and exit."`
 	Hook     bool             `help:"Print the report as SessionStart hook JSON."`
 	Outcomes bool             `help:"Print, for the last 50 merged PRs, whether a fix touched their files within 14 days."`

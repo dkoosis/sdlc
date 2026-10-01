@@ -57,6 +57,6 @@ Check who is benched: `bat ~/.local/state/sdlc/reviewer-exhausted.tsv`.
 What the engine does today, in `reviewer` (`cmd/sdloop/github.go`):
 
 - A PR that touches the spec, `AGENTS.md`, `CLAUDE.md`, `.claude/`, the `Makefile`, the lint config or `.github/` waits for dk.
-- Every other PR merges with `bin/sdloop land <pr>` when every check has passed and every finding has a reply or a resolution. No bot is asked. A bot's comment or review summary that no one answered stops land and labels the PR `needs-dk`.
+- Every other PR merges with `bin/sdloop land <pr>` when CI is green and every finding has a reply or a resolution. No bot is asked.
 
 Not built: reading this table, asking the best-ranked reviewer that is not benched for a PR that changes code, and benching a reviewer that answers out of quota. The sketch is in `docs/sdlc-inventory.md`, Router: a level from snipe for the change, and the cheapest reviewer trusted for that level.

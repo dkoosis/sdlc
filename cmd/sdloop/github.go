@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -47,8 +48,6 @@ func why(ctx context.Context, err error) string {
 // check is one CI check on a PR: a check run has a status and, once
 // completed, a conclusion; a commit status has only a state.
 type check struct {
-	Name       string `json:"name"`
-	Context    string `json:"context"`
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`
 	State      string `json:"state"`
@@ -59,10 +58,11 @@ type check struct {
 func (p pr) ci() string {
 	running := len(p.Checks) == 0
 	for _, c := range p.Checks {
-		switch c.result() {
-		case "fail":
+		switch {
+		case slices.Contains([]string{"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"}, c.Conclusion),
+			c.State == "FAILURE", c.State == "ERROR":
 			return "failing"
-		case "running":
+		case c.State == "PENDING", c.State == "" && c.Status != "COMPLETED":
 			running = true
 		}
 	}

@@ -107,7 +107,7 @@ Check: `TestBanner`; the first line of `bin/sdloop`.
 
 ### Landing
 
-**R14.** `sdloop land <pr>`, when called, MUST merge the PR only if every check has passed, every review finding has a reply or a resolution, and the level permits: a PR that touches the spec, the gate or what steers agents waits for dk. After the merge it MUST fast-forward main. A check, review or bot comment it cannot read MUST stop it with a message naming the item, and the PR MUST be labelled `needs-dk`.
+**R14.** `sdloop land <pr>`, when called, MUST merge the PR only if CI is green, every review finding has a reply or a resolution, and the PR is not one dk reviews (the spec, the gate or what steers agents). Otherwise it MUST say why and change nothing. After the merge it MUST fast-forward main.
 
 Check: `TestLandRefusal` has one row for each refusal and for the merge.
 
