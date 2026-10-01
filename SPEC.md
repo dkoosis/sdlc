@@ -105,6 +105,12 @@ Check: `TestBanner`; `hooks/hooks.json` runs it at SessionStart; `bin/sdloop` pr
 
 Check: `TestBanner`; the first line of `bin/sdloop`.
 
+### Landing
+
+**R14.** `sdloop land <pr>`, when called, MUST merge the PR only if every check has passed, every review finding has a reply or a resolution, and the level permits: a PR that touches the spec, the gate or what steers agents waits for dk. After the merge it MUST fast-forward main. A check, review or bot comment it cannot read MUST stop it with a message naming the item, and the PR MUST be labelled `needs-dk`.
+
+Check: `TestLandRefusal` has one row for each refusal and for the merge.
+
 ## Decision rules
 
 **Aim at the target.** We are here to get something done. Show what good looks like and how to make it (an exemplar and a recipe), and trust the agents to work toward it.
