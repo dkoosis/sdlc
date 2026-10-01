@@ -20,13 +20,14 @@ import (
 
 // CLI is the command tree. Bare `sdlc` prints the report; --hook wraps it
 // as SessionStart hook JSON, for dk and the agent alike; `sdlc wrap` is
-// the end-of-session gate; `sdlc ship` opens a PR and
-// `sdlc merge` merges one; `sdlc guard` is the PreToolUse hook.
+// the end-of-session gate; `sdlc ship` opens a PR, `sdlc review` asks a
+// reviewer and `sdlc merge` merges one; `sdlc guard` is the PreToolUse hook.
 type CLI struct {
 	Report   struct{}         `cmd:"" default:"1" hidden:""`
 	Wrap     Wrap             `cmd:"" help:"End the session: show what changed since the last handoff, then write the handoff."`
 	Merge    Merge            `cmd:"" help:"Merge a PR that is green and answered."`
 	Ship     Ship             `cmd:"" help:"Push the branch and open its PR from its bead; the PR's body is read from stdin."`
+	Review   Review           `cmd:"" help:"Ask the best reviewer with budget left to review a PR."`
 	Guard    Guard            `cmd:"" hidden:"" help:"Refuse a tool call that would print a secrets file (PreToolUse hook)."`
 	Version  kong.VersionFlag `help:"Print the version and exit."`
 	Hook     bool             `help:"Print the report as SessionStart hook JSON."`
@@ -46,6 +47,8 @@ func main() {
 		run = func(ctx context.Context, cli CLI, out io.Writer) error { return cli.Wrap.run(ctx, out) }
 	case "ship":
 		run = func(ctx context.Context, cli CLI, out io.Writer) error { return cli.Ship.run(ctx, os.Stdin, out) }
+	case "review <pr>":
+		run = func(ctx context.Context, cli CLI, out io.Writer) error { return cli.Review.run(ctx, out) }
 	case "guard":
 		run = func(ctx context.Context, cli CLI, out io.Writer) error { return cli.Guard.run(os.Stdin, out) }
 	case "merge <pr>":
@@ -184,7 +187,7 @@ func report(ctx context.Context, star string) (view, error) {
 		_, _, moving = s.due()
 		v.next = s.next()
 	}
-	if n, ok := prNext(v.prs); ok && !moving {
+	if n, ok := prNext(v.prs, benched(time.Now()), time.Now()); ok && !moving {
 		v.next = n
 	}
 	prOpen := slices.ContainsFunc(v.prs, func(p pr) bool { return p.Branch == w.branch })

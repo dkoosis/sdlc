@@ -20,7 +20,7 @@ func openPRs(ctx context.Context) ([]pr, string) {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	var prs []pr
-	raw, err := command(ctx, "gh", "pr", "list", "--state", "open", "--json", "number,title,headRefName,statusCheckRollup,reviewDecision,files")
+	raw, err := command(ctx, "gh", "pr", "list", "--state", "open", "--json", prFields)
 	if err == nil {
 		err = decode(raw, &prs)
 	}
@@ -48,6 +48,7 @@ func why(ctx context.Context, err error) string {
 // check is one CI check on a PR: a check run has a status and, once
 // completed, a conclusion; a commit status has only a state.
 type check struct {
+	Name       string `json:"name"`
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`
 	State      string `json:"state"`
@@ -78,9 +79,8 @@ func (p pr) ci() string {
 // changes. A name ending in "/" is a directory at the root.
 var dkReviews = []string{"SPEC.md", "AGENTS.md", "CLAUDE.md", ".claude/", "hooks/", "bin/sdlc", "Makefile", ".golangci.yml", ".github/"}
 
-// reviewer is who reviews p: dk when it touches dkReviews, else no one, since
-// no reviewer has budget left. A stand-in, to be replaced once snipe can
-// score a change (sdlc-1sk.2); it never asks a reviewer that costs money.
+// reviewer is who must review p besides a bot: dk when it touches
+// dkReviews, else no one. Which bot is asked is route's (review.go).
 func reviewer(p pr) string {
 	for _, f := range p.Files {
 		for _, n := range dkReviews {
@@ -93,8 +93,9 @@ func reviewer(p pr) string {
 }
 
 // prNext is the step the first open PR needs, ahead of any bead: finish
-// what is shipping before starting more.
-func prNext(prs []pr) (step, bool) {
+// what is shipping before starting more. benched is the reviewers out of
+// budget.
+func prNext(prs []pr, benched map[string]bool, now time.Time) (step, bool) {
 	if len(prs) == 0 {
 		return step{}, false
 	}
@@ -111,6 +112,12 @@ func prNext(prs []pr) (step, bool) {
 		return step{stage: "build", do: "wait for CI on #" + n + ": gh pr checks " + n + " --watch", why: "CI has not yet shown that it works"}, true
 	case reviewer(p) == "dk":
 		return step{stage: "test", do: "dk reviews and merges #" + n + ": gh pr diff " + n, why: "it changes the spec, the gate or what steers agents, which only dk reviews"}, true
+	}
+	switch ask, wait, _ := route(p, benched, now); {
+	case wait != "":
+		return step{stage: "test", do: "wait for " + wait + "'s review of #" + n + ": gh pr view " + n + " --comments", why: "it was asked and has not answered"}, true
+	case ask != nil:
+		return step{stage: "test", do: "ask " + ask.name + " to review #" + n + ": bin/sdlc review " + n, why: "it changes code, no reviewer has looked at it and " + ask.name + " has budget"}, true
 	}
 	return step{stage: "ship", do: "merge #" + n + ": bin/sdlc merge " + n, why: "CI is green and no review is pending: merging makes it live"}, true
 }

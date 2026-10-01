@@ -25,6 +25,8 @@ type pr struct {
 	Checks         []check   `json:"statusCheckRollup"`
 	ReviewDecision string    `json:"reviewDecision"`
 	Body           string    `json:"body"`
+	Comments       []say     `json:"comments"`
+	Reviews        []say     `json:"reviews"`
 }
 
 type file struct {

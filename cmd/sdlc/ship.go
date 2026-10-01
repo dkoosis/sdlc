@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -45,7 +46,10 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 		return err
 	}
 	if len(open) > 0 {
-		return write(out, fmt.Sprintf("pushed %s to #%d\n", branch, open[0].Number))
+		if err := write(out, fmt.Sprintf("pushed %s to #%d\n", branch, open[0].Number)); err != nil {
+			return err
+		}
+		return Review{PR: open[0].Number}.run(ctx, out)
 	}
 	text, err := io.ReadAll(in)
 	if err != nil {
@@ -55,7 +59,14 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return write(out, url+"\n")
+	if err := write(out, url+"\n"); err != nil {
+		return err
+	}
+	n, err := strconv.Atoi(url[strings.LastIndex(url, "/")+1:])
+	if err != nil {
+		return fmt.Errorf("the PR is open, but its number is not in %q: %w", url, err)
+	}
+	return Review{PR: n}.run(ctx, out)
 }
 
 // prBody is the PR's body: what the session wrote, then each closed bead's

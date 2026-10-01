@@ -6,6 +6,7 @@ import (
 	"io"
 	"regexp"
 	"strconv"
+	"time"
 )
 
 // Merge merges a PR that is green and answered (SPEC.md, R14).
@@ -35,7 +36,7 @@ const threadsQuery = `query($owner: String!, $repo: String!, $n: Int!) {
 func (m Merge) run(ctx context.Context, out io.Writer) error {
 	n := strconv.Itoa(m.PR)
 	var p pr
-	raw, err := command(ctx, "gh", "pr", "view", n, "--json", "number,title,headRefName,statusCheckRollup,reviewDecision,files,body")
+	raw, err := command(ctx, "gh", "pr", "view", n, "--json", prFields)
 	if err == nil {
 		err = decode(raw, &p)
 	}
@@ -60,7 +61,7 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if reason := refusal(p, reply.Data.Repository.PullRequest.Threads.Nodes); reason != "" {
+	if reason := refusal(p, reply.Data.Repository.PullRequest.Threads.Nodes, benched(time.Now()), time.Now()); reason != "" {
 		return fmt.Errorf("#%s not merged: %s", n, reason)
 	}
 	if _, err := command(ctx, "gh", "pr", "merge", n, "--squash", "--delete-branch"); err != nil {
@@ -100,9 +101,10 @@ func closes(body string) []string {
 	return ids
 }
 
-// refusal is why p must not merge, or "" when it may: CI is green, every
-// finding has a reply or a resolution, and dk does not review it.
-func refusal(p pr, threads []thread) string {
+// refusal is why p must not merge, or "" when it may: CI is green, dk does
+// not review it, a reviewer with budget has looked at its code, and every
+// finding has a reply or a resolution.
+func refusal(p pr, threads []thread, benched map[string]bool, now time.Time) string {
 	n := strconv.Itoa(p.Number)
 	switch {
 	case p.ci() != "green":
@@ -111,6 +113,12 @@ func refusal(p pr, threads []thread) string {
 		return "a reviewer asked for changes"
 	case reviewer(p) == "dk":
 		return "it changes the spec, the gate or what steers agents, which dk reviews and merges"
+	}
+	switch ask, wait, _ := route(p, benched, now); {
+	case wait != "":
+		return wait + " was asked to review it and has not answered"
+	case ask != nil:
+		return "it changes code and no reviewer has looked at it: bin/sdlc review " + n + " asks " + ask.name
 	}
 	for _, t := range threads {
 		c := t.Comments.Nodes
