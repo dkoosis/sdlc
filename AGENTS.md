@@ -9,7 +9,7 @@ Sessions start with plain `claude` and the dk plugin enabled (README, Using it).
 - Least code that does the job. Plain functions and structs; nothing for later. One way to do each thing.
 - Tests check behavior the spec cares about, nothing else.
 - Title each bead with what will be true when it's done, in words dk understands reading it cold.
-- At the end of a session, look at the whole repo and delete what doesn't earn its place: code, tests, docs or process. Then tell dk in a few lines what changed and what's next, and leave a handoff on the epic for the next session, for example: `bd comments add sdloop-8s8 "handoff: built the engine core; decided the North Star lives in the vault; next: the banner (8s8.2) once dk approves the North Star draft"`.
+- At the end of a session, look at the whole repo and delete what doesn't earn its place: code, tests, docs or process. Then tell dk in a few lines what changed and what's next, and leave the handoff for the next session with `bin/sdloop wrap` (`skills/wrap/SKILL.md`).
 
 ## Review
 
@@ -23,7 +23,7 @@ The metric: `bin/sdloop --outcomes` lists the last 50 merged PRs and whether a `
 
 ## Parts
 
-- `cmd/sdloop/`: the engine. `sdloop` prints the North Star, the current epic, the last handoff and the next step (on demand: `! bin/sdloop`); `sdloop --hook` feeds the same report to the SessionStart hook in `hooks/hooks.json`. `bin/sdloop` builds the engine into `.bin/` whenever the source is newer.
+- `cmd/sdloop/`: the engine. `sdloop` prints the North Star, the current epic, the last handoff and the next step (on demand: `! bin/sdloop`); `sdloop --hook` feeds the same report to the SessionStart hook in `hooks/hooks.json`. `sdloop wrap` is the end-of-session gate: it shows what changed since the last handoff and writes the next one. `bin/sdloop` builds the engine into `.bin/` whenever the source is newer.
 
 Everything else is support: the gate (`Makefile`, CI, the lint rules), `.beads/`, and the plugin manifests in `.claude-plugin/`.
 
