@@ -309,9 +309,9 @@ dk's call: trim without mercy. A line starts deleted and comes back only when
 its absence causes a failure we see. The exception is a breach that cannot be
 undone, which cannot wait to be seen.
 
-Three lines stand: name a thing by its title (line 1), run the command before
-reporting a state (line 2), and ask a secrets file only whether a name is set
-(line 3, until a hook blocks the read). Their wording is `cmd/sdlc/rules.md`,
+Two lines stand: name a thing by its title (line 1) and run the command before
+reporting a state (line 2). The secrets line is a hook now (`sdlc guard`
+refuses a read that would print one). Their wording is `cmd/sdlc/rules.md`,
 the one place it is edited.
 
 | File | Verdict | Why |
@@ -319,7 +319,7 @@ the one place it is edited.
 | north-star.md (sdlc-old's, loaded in every repo) | drop | The banner shows each repo's own North Star; sdlc-old's decision rules are the spec's. |
 | standard-behavior.md | standing: line 2 | No hook fires when a claim is made, and a confident wrong claim does not look like a failure. The rest: "act when reversible" is the spec's decision rule 2; "capture output once" is a habit to delete and watch; "recall first" is mnemd's. |
 | standard-tasks.md | standing: line 1 | It is a fact about dk as a reader and applies to every message. The rest: "done is the acceptance criteria met" is a wrap check (`bd lint`); the `bd comments` and owning-repo lines drop. |
-| standard-tools.md | standing: line 3, until its hook | A printed secret cannot be undone. The rest (rg over grep, five evidence calls, pointers for subagents, prompts that hang) are corrections of habit: delete and watch. |
+| standard-tools.md | hook: `sdlc guard` | A printed secret cannot be undone. The rest (rg over grep, five evidence calls, pointers for subagents, prompts that hang) are corrections of habit: delete and watch. |
 | standard-vocabulary.md | drop | The banner and `AGENTS.md` use the local terms in context, which is enough to learn them. A lint for the banned synonyms comes back if the words drift. |
 | standard-git.md | script | Ship and land are engine verbs, one call each. "Merged" is line 2. |
 | standard-sdlc.md | drop | The banner names the step; the table was a hand copy of the engine. |
