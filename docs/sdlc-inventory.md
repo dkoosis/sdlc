@@ -294,3 +294,46 @@ issues list. Take: REQ-n with priority, user classes as the actors behind user
 stories, the issues list as Open Questions. Leave: revision tables, audience
 guides, interface sections by kind. Proposed SPEC.md shape unchanged; cite
 Wiegers as source.
+
+## Standing rules: verdicts (dk, 2026-10-01)
+
+sdlc loads fourteen rule files: the thirteen in `../sdlc/home/rules` and its
+North Star, linked into `~/.claude/rules`. The test, in order, stopping at the
+first yes: the model already does it (drop); the tool can make the right thing
+the default (script); a file, command or artifact marks the moment (the skill
+or hook that loads then); the breach can be found and undone afterwards (wrap
+check). What is left is a standing line: something the model cannot work out
+and needs before it knows it needs it.
+
+dk's call: trim without mercy. A line starts deleted and comes back only when
+its absence causes a failure we see. The exception is a breach that cannot be
+undone, which cannot wait to be seen.
+
+Three lines stand, worded as they load:
+
+1. When you mention a task, pull request or note to dk, give its title, not
+   only its ID: "the task that cuts the standing rules (sdloop-vsq.8)". dk
+   does not remember IDs.
+2. Before you tell dk the state of something (a pull request merged, a task
+   claimed, what a file says), run the command that shows it and read the
+   output. What you saw earlier in the session may have changed.
+3. Ask a secrets file only whether a name is set, with a command that cannot
+   print the value: `rg -c NAME file`. This one stands until a hook blocks the
+   read, then it goes.
+
+| File | Verdict | Why |
+|---|---|---|
+| north-star.md (sdlc's, loaded in every repo) | drop | The banner shows each repo's own North Star; sdlc's decision rules are the spec's. |
+| standard-behavior.md | standing: line 2 | No hook fires when a claim is made, and a confident wrong claim does not look like a failure. The rest: "act when reversible" is the spec's decision rule 2; "capture output once" is a habit to delete and watch; "recall first" is mnemd's. |
+| standard-tasks.md | standing: line 1 | It is a fact about dk as a reader and applies to every message. The rest: "done is the acceptance criteria met" is a wrap check (`bd lint`); the `bd comments` and owning-repo lines drop. |
+| standard-tools.md | standing: line 3, until its hook | A printed secret cannot be undone. The rest (rg over grep, five evidence calls, pointers for subagents, prompts that hang) are corrections of habit: delete and watch. |
+| standard-vocabulary.md | drop | The banner and `AGENTS.md` use the local terms in context, which is enough to learn them. A lint for the banned synonyms comes back if the words drift. |
+| standard-git.md | script | Ship and land are engine verbs, one call each. "Merged" is line 2. |
+| standard-sdlc.md | drop | The banner names the step; the table was a hand copy of the engine. |
+| standard-adr.md | drop | Decisions are nugs; the decision skill says how to write one. |
+| standard-plans.md | drop | It never loaded. The epic and its beads are the plan. |
+| standard-bd-sync.md | drop | The bead store is JSONL in git; there is no Dolt to sync. |
+| standard-identity.md | drop | Empty. |
+| standard-nugbase.md | drop | mnemd's to carry, not sdloop's. |
+| standard-go-tools.md | drop | snipe's own hook prints it at session start. |
+| standard-rules.md | drop | sdloop has no rule files to govern; "fix it at its cause" is the spec's decision rule 4. |

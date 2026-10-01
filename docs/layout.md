@@ -66,7 +66,9 @@ not in a folder name:
 Not in the tree, on purpose: stage folders (Claude Code loads skills one level
 deep), a skill for ship or land (they are verbs of the engine; a session runs
 them, it does not write them), rules files (enforcement moves to wrap's gate
-and to scripts), an installer (hooks.json and bin/ are picked up by the
+and to scripts; the three lines that still stand are printed by the
+SessionStart hook under the banner, and are listed in
+`docs/sdlc-inventory.md`, Standing rules), an installer (hooks.json and bin/ are picked up by the
 loader), a top-level references/ (each reference lives in the folder of the
 skill it serves), a plan document (the epic and its beads are the plan), ADRs
 (decisions are nugs), the backlog sweep (one verb over `next`), and `cc` (a
