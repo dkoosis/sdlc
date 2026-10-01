@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -55,7 +56,9 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 	}
 	root, err := command(ctx, "git", "rev-parse", "--show-toplevel")
 	if cli.Hook && (err != nil || !exists(filepath.Join(root, ".beads"))) {
-		return nil // the plugin runs in every session; sdloop speaks only where bd tracks the work
+		// the plugin runs in every session; where bd does not track the
+		// work there is no report, only the rules
+		return writeHook(out, "", rules)
 	}
 	if err != nil {
 		return err
@@ -68,15 +71,27 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 	if !cli.Hook {
 		return write(out, s)
 	}
-	agent := banner(v, plain, 80)
+	return writeHook(out, "\n"+s, banner(v, plain, 80)+"\n"+rules)
+}
+
+// rules are the few lines kept in every session's context. The plugin
+// carries them, so no repo or machine needs rule files.
+//
+//go:embed rules.md
+var rules string
+
+// writeHook prints SessionStart hook JSON: shown is what dk sees, when
+// there is anything to show, and agent is what goes into the session's
+// context.
+func writeHook(out io.Writer, shown, agent string) error {
 	var h struct {
-		SystemMessage string `json:"systemMessage"`
+		SystemMessage string `json:"systemMessage,omitempty"`
 		Specific      struct {
 			Event   string `json:"hookEventName"`
 			Context string `json:"additionalContext"`
 		} `json:"hookSpecificOutput"`
 	}
-	h.SystemMessage = "\n" + s
+	h.SystemMessage = shown
 	h.Specific.Event = "SessionStart"
 	h.Specific.Context = agent
 	b, err := json.Marshal(h)
