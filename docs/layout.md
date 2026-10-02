@@ -96,8 +96,7 @@ does not cover; a PR adds where the change cannot hold.
 `bd lint` requires `## Acceptance Criteria` of a task and accepts it for an
 epic. `bin/sdlc ship` refuses a PR body that lacks one of its bead's clauses.
 Checked by: `TestOneShape` (the templates and exemplars carry the three, in
-order; `.github/pull_request_template.md` is `skills/pr/assets/template.md`)
-and `TestPRBody`.
+order) and `TestPRBody`.
 
 The engine is `sdlc`; `sdlc-old` is the system it replaces.
 

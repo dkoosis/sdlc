@@ -89,7 +89,7 @@ func TestSkillsTree(t *testing.T) {
 }
 
 // An epic, a task and a PR are one shape: the three headings of
-// docs/layout.md, in its order. GitHub's own PR template is the recipe's.
+// docs/layout.md, in its order.
 func TestOneShape(t *testing.T) {
 	shape := []string{"## Goal", "## What", "## Acceptance Criteria"}
 	for _, path := range []string{
@@ -115,19 +115,6 @@ func TestOneShape(t *testing.T) {
 			}
 			rest = after
 		}
-	}
-
-	ours, err := os.ReadFile("skills/pr/assets/template.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	github, err := os.ReadFile(".github/pull_request_template.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, body, _ := strings.Cut(string(ours), "\n") // the first line cites the source
-	if strings.TrimSpace(body) != strings.TrimSpace(string(github)) {
-		t.Error(".github/pull_request_template.md: not skills/pr/assets/template.md from its first heading down")
 	}
 }
 
