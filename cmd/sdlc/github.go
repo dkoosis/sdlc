@@ -17,15 +17,16 @@ const sourceWait = 3 * time.Second
 // openPRs reads the repo's open PRs from GitHub. When gh cannot answer, it
 // returns a one-line note instead, so the banner still prints.
 func openPRs(ctx context.Context) ([]pr, string) {
-	ctx, cancel := context.WithTimeout(ctx, sourceWait)
+	// the wait is gh's alone: each score has its own (score)
+	gh, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	var prs []pr
-	raw, err := command(ctx, "gh", "pr", "list", "--state", "open", "--json", prFields)
+	raw, err := command(gh, "gh", "pr", "list", "--state", "open", "--json", prFields)
 	if err == nil {
 		err = decode(raw, &prs)
 	}
 	if err != nil {
-		return nil, "GitHub unavailable: " + why(ctx, err)
+		return nil, "GitHub unavailable: " + why(gh, err)
 	}
 	for i := range prs {
 		prs[i].Score = score(ctx, prs[i])
