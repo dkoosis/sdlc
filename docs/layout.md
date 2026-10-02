@@ -110,9 +110,8 @@ folder, SKILL.md and exemplar present) and `claude plugin validate`.
    day: flat, one folder per artifact, named for the thing it writes. The
    stage an artifact is usually born in is a column in the README, since a
    decision or a bug can arrive at any stage.
-2. Decided (dk, 09-30): `wrap` is the one skill named for a moment, not an
-   artifact; its exemplar is a handoff. Its bookend at session start is the
-   banner hook; `boot` is the name if a typed start command is ever needed.
+2. Decided (dk, 09-30): the skill that ends a session keeps the name `wrap`;
+   its exemplar is a handoff. `boot` is the name for a skill that starts one.
 3. Decided (dk, 09-30): `assignment.md` becomes `SPEC.md`, rewritten in the
    numbered form, the first spec produced by the spec skill. "Assignment" was
    the name while it was homework.

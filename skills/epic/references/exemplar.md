@@ -64,7 +64,7 @@ sdlc-old has the flesh: landing, shipping, review, wrap, exemplars, and dk's yea
 - The engine, the plugin and the marketplace are named `sdlc`, so skills are typed `/sdlc:epic`, `/sdlc:task`, `/sdlc:wrap`; the repo it replaces is `sdlc-old` (dk, 2026-10-01).
 - The twelve artifacts and their exemplar status: docs/sdlc-old-inventory.md §The artifacts.
 - Epic body = this shape (mattpocock to-spec, forked, user stories kept). Task = title, Goal, What, Acceptance Criteria, optional Givens; `bd lint` enforces. Bug adds Steps to Reproduce.
-- `wrap` is the one skill named for a moment; `boot` is its reserved bookend.
+- The skill that ends a session keeps the name `wrap`; `boot` is the name for a skill that starts one (dk, 09-30).
 - Router: snipe level 0-3, reviewer table with benched-until, path override to dk (decision nug 2ab51d14ad8e). Land: CI green, findings answered, level permits, loud stop on anything unreadable.
 - Concurrency stays loto; ship's worktree is created and removed in one call.
 - Bead store is git-tracked JSONL; no Dolt sync.
