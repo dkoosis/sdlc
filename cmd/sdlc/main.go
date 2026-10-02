@@ -138,15 +138,7 @@ type epicView struct {
 // the same time: what the epic is for, how far it has come, what the last
 // session left, and the next step.
 func report(ctx context.Context, star string) (view, error) {
-	type github struct {
-		prs  []pr
-		note string
-	}
-	gh := make(chan github, 1)
-	go func() {
-		prs, note := openPRs(ctx)
-		gh <- github{prs, note}
-	}()
+	gh := readGitHub(ctx)
 	v := view{star: star}
 	w, err := readWork(ctx)
 	if err != nil {
@@ -188,14 +180,40 @@ func report(ctx context.Context, star string) (view, error) {
 	if n, ok := prNext(v.prs, off); ok && !moving {
 		v.next = n
 	}
+	if n, ok := mergedNext(g.merged, s.open); ok {
+		v.next = n
+	}
 	prOpen := slices.ContainsFunc(v.prs, func(p pr) bool { return p.Branch == w.branch })
 	if n, ok := workNext(w, prOpen); ok {
 		v.next = n
 	}
-	if g.note != "" {
-		v.notes = append(v.notes, g.note)
+	for _, n := range []string{g.note, g.mergedNote} {
+		if n != "" {
+			v.notes = append(v.notes, n)
+		}
 	}
 	return v, nil
+}
+
+// github is what the report reads from GitHub: the open PRs, the last
+// merged ones, and a note when gh could not answer.
+type github struct {
+	prs, merged      []pr
+	note, mergedNote string
+}
+
+// readGitHub reads GitHub in the background, while the report reads bd.
+func readGitHub(ctx context.Context) <-chan github {
+	gh := make(chan github, 1)
+	go func() {
+		g := github{}
+		g.prs, g.note = openPRs(ctx)
+		if g.note == "" {
+			g.merged, g.mergedNote = mergedPRs(ctx)
+		}
+		gh <- g
+	}()
+	return gh
 }
 
 // northStar is the ★ headline of the repo's North Star in the vault, at
