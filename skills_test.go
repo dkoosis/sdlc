@@ -88,6 +88,49 @@ func TestSkillsTree(t *testing.T) {
 	}
 }
 
+// An epic, a task and a PR are one shape: the three headings of
+// docs/layout.md, in its order. GitHub's own PR template is the recipe's.
+func TestOneShape(t *testing.T) {
+	shape := []string{"## Goal", "## What", "## Acceptance Criteria"}
+	for _, path := range []string{
+		"skills/epic/assets/template.md", "skills/epic/references/exemplar.md",
+		"skills/task/references/exemplar.md",
+		"skills/pr/assets/template.md", "skills/pr/references/exemplar.md",
+	} {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Errorf("%s: %v", path, err)
+			continue
+		}
+		goal, _, _ := strings.Cut(string(data), "\n## What\n")
+		if !strings.Contains(goal, "\nNorth Star measure: ") {
+			t.Errorf("%s: its Goal ends without a line North Star measure: … (docs/layout.md, One shape)", path)
+		}
+		rest := string(data)
+		for _, h := range shape {
+			_, after, ok := strings.Cut(rest, "\n"+h+"\n")
+			if !ok {
+				t.Errorf("%s: no %q heading, or it is out of order (docs/layout.md, One shape)", path, h)
+				break
+			}
+			rest = after
+		}
+	}
+
+	ours, err := os.ReadFile("skills/pr/assets/template.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	github, err := os.ReadFile(".github/pull_request_template.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, body, _ := strings.Cut(string(ours), "\n") // the first line cites the source
+	if strings.TrimSpace(body) != strings.TrimSpace(string(github)) {
+		t.Error(".github/pull_request_template.md: not skills/pr/assets/template.md from its first heading down")
+	}
+}
+
 // frontmatter returns the name and description between the opening --- lines.
 func frontmatter(s string) (name, desc string) {
 	rest, ok := strings.CutPrefix(s, "---\n")

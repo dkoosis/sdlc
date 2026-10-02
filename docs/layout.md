@@ -45,7 +45,7 @@ sdlc/
 │   ├── task/
 │   ├── bug/
 │   ├── commit/
-│   ├── pr/                opened by bin/sdlc ship
+│   ├── pr/                assets/template.md; opened by bin/sdlc ship
 │   ├── findings/          every review finding answered
 │   └── wrap/              exemplar: a handoff
 └── docs/                  sdlc-old-inventory.md, layout.md, loop.d2, loop.svg
@@ -73,6 +73,32 @@ skill it serves), a plan document (the epic and its beads are the plan), ADRs
 (decisions are nugs), the backlog sweep (one verb over `next`), and `cc` (a
 development wrapper, removed once sessions started with plain `claude`).
 
+## One shape
+
+Every unit of work opens with the same three headings, in this order: an
+epic, a task and a PR are that shape at three sizes. It starts from what we
+reach for, not from what is wrong: the Goal is written working backwards, a
+picture of the finished state in the present tense, as the person who
+benefits sees it, and ends with the line `North Star measure: …` quoting the
+measure of the project's North Star it serves. Anything else is detail: in an epic it
+follows the three (Today, the problem as it stands, is one such section), in a
+task it is Givens, in a PR it is folded under Detail.
+
+| Question | Heading | Epic | Task | PR |
+|---|---|---|---|---|
+| what it looks like when it is done | `## Goal` | the finished state, then `North Star measure: …` | one or two sentences citing the epic story it serves, then `North Star measure: …` | from the task's Goal, with its measure |
+| what will be true | `## What` | the done state as that person sees it | one or two sentences | the behavior after the change |
+| how we know it is done | `## Acceptance Criteria` | checked when every child is closed | one clause a line, in bd's acceptance field | the task's clauses word for word, one box each, ticked with the test that proves it |
+
+What ends with one line, `Not: …`, naming what a reader might expect that it
+does not cover; a PR adds where the change cannot hold.
+
+`bd lint` requires `## Acceptance Criteria` of a task and accepts it for an
+epic. `bin/sdlc ship` refuses a PR body that lacks one of its bead's clauses.
+Checked by: `TestOneShape` (the templates and exemplars carry the three, in
+order; `.github/pull_request_template.md` is `skills/pr/assets/template.md`)
+and `TestPRBody`.
+
 The engine is `sdlc`; `sdlc-old` is the system it replaces.
 
 Checked by: a Go test that walks `skills/` (twelve folders, name equals
@@ -84,9 +110,8 @@ folder, SKILL.md and exemplar present) and `claude plugin validate`.
    day: flat, one folder per artifact, named for the thing it writes. The
    stage an artifact is usually born in is a column in the README, since a
    decision or a bug can arrive at any stage.
-2. Decided (dk, 09-30): `wrap` is the one skill named for a moment, not an
-   artifact; its exemplar is a handoff. Its bookend at session start is the
-   banner hook; `boot` is the name if a typed start command is ever needed.
+2. Decided (dk, 09-30): the skill that ends a session keeps the name `wrap`;
+   its exemplar is a handoff. `boot` is the name for a skill that starts one.
 3. Decided (dk, 09-30): `assignment.md` becomes `SPEC.md`, rewritten in the
    numbered form, the first spec produced by the spec skill. "Assignment" was
    the name while it was homework.
