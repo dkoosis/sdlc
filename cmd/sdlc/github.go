@@ -17,18 +17,25 @@ const sourceWait = 3 * time.Second
 // openPRs reads the repo's open PRs from GitHub. When gh cannot answer, it
 // returns a one-line note instead, so the banner still prints.
 func openPRs(ctx context.Context) ([]pr, string) {
-	ctx, cancel := context.WithTimeout(ctx, sourceWait)
+	// the wait is gh's alone: each score has its own (score)
+	gh, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	var prs []pr
-	raw, err := command(ctx, "gh", "pr", "list", "--state", "open", "--json", "number,title,headRefName,statusCheckRollup,reviewDecision,files")
+	raw, err := command(gh, "gh", "pr", "list", "--state", "open", "--json", prFields)
 	if err == nil {
 		err = decode(raw, &prs)
 	}
 	if err != nil {
-		return nil, "GitHub unavailable: " + why(ctx, err)
+		return nil, "GitHub unavailable: " + why(gh, err)
+	}
+	for i := range prs {
+		prs[i].Score = score(ctx, prs[i])
 	}
 	return prs, ""
 }
+
+// prFields is what the engine reads of an open PR.
+const prFields = "number,title,body,headRefName,statusCheckRollup,reviewDecision,files,comments,reviews"
 
 // why is the short reason a source failed.
 func why(ctx context.Context, err error) string {
@@ -74,27 +81,14 @@ func (p pr) ci() string {
 
 // dkReviews is what a PR touches that only dk reviews: the spec, the gate
 // and what steers agents, hooks included, since a hook runs in every
-// session. Not .claude-plugin/: a version bump only carries reviewed
+// session. reviewer (review.go) reads it. Not .claude-plugin/: a version bump only carries reviewed
 // changes. A name ending in "/" is a directory at the root.
 var dkReviews = []string{"SPEC.md", "AGENTS.md", "CLAUDE.md", ".claude/", "hooks/", "bin/sdlc", "Makefile", ".golangci.yml", ".github/"}
 
-// reviewer is who reviews p: dk when it touches dkReviews, else no one, since
-// no reviewer has budget left. A stand-in, to be replaced once snipe can
-// score a change (sdlc-1sk.2); it never asks a reviewer that costs money.
-func reviewer(p pr) string {
-	for _, f := range p.Files {
-		for _, n := range dkReviews {
-			if f.Path == n || strings.HasSuffix(n, "/") && strings.HasPrefix(f.Path, n) {
-				return "dk"
-			}
-		}
-	}
-	return ""
-}
-
 // prNext is the step the first open PR needs, ahead of any bead: finish
-// what is shipping before starting more.
-func prNext(prs []pr) (step, bool) {
+// what is shipping before starting more. benched is the reviewers out of
+// budget.
+func prNext(prs []pr, benched map[string]bool) (step, bool) {
 	if len(prs) == 0 {
 		return step{}, false
 	}
@@ -109,8 +103,11 @@ func prNext(prs []pr) (step, bool) {
 		return step{stage: "test", do: "retitle #" + n + ": gh pr edit " + n + " --title …", why: titleFault(p.Title) + ", and the title becomes the commit subject", skill: "commit"}, true
 	case p.ci() == "running":
 		return step{stage: "build", do: "wait for CI on #" + n + ": gh pr checks " + n + " --watch", why: "CI has not yet shown that it works"}, true
-	case reviewer(p) == "dk":
-		return step{stage: "test", do: "dk reviews and merges #" + n + ": gh pr diff " + n, why: "it changes the spec, the gate or what steers agents, which only dk reviews"}, true
+	case reviewer(p, benched) == "dk":
+		return step{stage: "test", do: "dk reviews and merges #" + n + ": gh pr diff " + n, why: "it changes the spec, the gate or what steers agents, or snipe scores it high: only dk reviews those"}, true
+	}
+	if s, ok := reviewStep(p, benched); ok {
+		return s, true
 	}
 	return step{stage: "ship", do: "merge #" + n + ": bin/sdlc merge " + n, why: "CI is green and no review is pending: merging makes it live"}, true
 }

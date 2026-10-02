@@ -25,10 +25,16 @@ type pr struct {
 	Checks         []check   `json:"statusCheckRollup"`
 	ReviewDecision string    `json:"reviewDecision"`
 	Body           string    `json:"body"`
+	Comments       []say     `json:"comments"`
+	Reviews        []say     `json:"reviews"`
+	// Score is snipe's risk score for the diff (score, review.go).
+	Score int `json:"-"`
 }
 
 type file struct {
-	Path string `json:"path"`
+	Path      string `json:"path"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
 }
 
 // outcomes is the review metric: for each of the last 50 merged PRs,

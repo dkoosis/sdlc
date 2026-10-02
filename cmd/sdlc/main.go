@@ -165,6 +165,7 @@ func report(ctx context.Context, star string) (view, error) {
 	}
 	g := <-gh
 	v.prs = g.prs
+	off := benched(time.Now())
 	moving := false
 	if !found {
 		on, h, ok, err := lastHandoffOnClosed(ctx)
@@ -180,11 +181,11 @@ func report(ctx context.Context, star string) (view, error) {
 		if h, ok := lastHandoff(s.comments); ok {
 			v.epic.handoff = withoutNext(h.Text)
 		}
-		s.prs, s.prUnknown = v.prs, g.note != ""
+		s.prs, s.prUnknown, s.benched = v.prs, g.note != "", off
 		_, _, moving = s.due()
 		v.next = s.next()
 	}
-	if n, ok := prNext(v.prs); ok && !moving {
+	if n, ok := prNext(v.prs, off); ok && !moving {
 		v.next = n
 	}
 	prOpen := slices.ContainsFunc(v.prs, func(p pr) bool { return p.Branch == w.branch })

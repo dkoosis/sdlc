@@ -1,6 +1,6 @@
 # Reviewers
 
-Which review bots can post on our PRs, what each costs, how each is asked, and where each one's own trigger is switched off. This is the one place that is edited. The engine's routing rule is `reviewer` in `cmd/sdlc/github.go`; today it sends nothing to a bot (see Routing).
+Which review bots can post on our PRs, what each costs, how each is asked, and where each one's own trigger is switched off. This is the one place that is edited. The engine's routing rule is `reviewer` in `cmd/sdlc/review.go` (see Routing).
 
 Facts here were carried from sdlc-old on 2026-10-01 (`plugins/sdlc/references/guide-pr-review.md` and `reviewers.tsv`). Each carries the date it was last seen to be true. Before relying on one, run the command under Check.
 
@@ -24,7 +24,7 @@ Facts here were carried from sdlc-old on 2026-10-01 (`plugins/sdlc/references/gu
 
 Rank 1 is best. The ranks were seeded from a measurement on 2026-09-17: cubic never refused and posted the least filler. Through 2026-09-25 cubic had answered 126 PRs with 212 inline findings and no refusals. sdlc is a private repo, and surmado has never reviewed in it.
 
-Check who is benched: `bat ~/.local/state/sdlc/reviewer-exhausted.tsv`.
+Check who is benched: `bat ~/.local/state/sdlc/benched.tsv`. Each line is a reviewer's name, a tab and the day it resumes.
 
 ## Each bot: what it leaves, and its switch
 
@@ -54,9 +54,20 @@ Check who is benched: `bat ~/.local/state/sdlc/reviewer-exhausted.tsv`.
 
 ## Routing
 
-What the engine does today, in `reviewer` (`cmd/sdlc/github.go`):
+Review is spent by what the change is, not by who has budget (dk, 2026-10-01). The engine reads snipe's risk score for the PR's diff (`snipe risk`) and the lines of code it changes, and `reviewer` in `cmd/sdlc/review.go` picks from this table:
 
-- A PR that touches the spec, `AGENTS.md`, `CLAUDE.md`, `.claude/`, the `Makefile`, the lint config or `.github/` waits for dk.
-- Every other PR merges with `bin/sdlc merge <pr>` when CI is green and every finding has a reply or a resolution. No bot is asked.
+| The change | Reviewer |
+|---|---|
+| touches the spec, `AGENTS.md`, `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config or `.github/` | dk |
+| changes no code (markdown and Go tests are not counted) | no one; green CI is enough |
+| score 7 or more (snipe's "high") | dk |
+| score 2 to 6 (snipe's "medium") | cubic, or codex when cubic is benched |
+| score 0 or 1, 25 lines of code or more | codex, or cubic when codex is benched |
+| score 0 or 1, under 25 lines of code | no one; green CI is enough |
 
-Not built: reading this table, asking the best-ranked reviewer that is not benched for a PR that changes code, and benching a reviewer that answers out of quota. The sketch is in `docs/sdlc-old-inventory.md`, Router: a level from snipe for the change, and the cheapest reviewer trusted for that level.
+The numbers came from sdlc's first 30 code PRs: 14 of the 15 that scored medium needed a later fix, 2 of the 15 that scored lower did, and none of the 5 that were also under 25 lines. Change them in `review.go` as `bin/sdlc --outcomes` shows what holds.
+
+- The banner's next step names the comment that asks the bot. `bin/sdlc merge <pr>` refuses until that bot has left a review, then until every finding has a reply or a resolution.
+- A review is a review object from the bot's login. The engine does not read a bot's prose. A bot that answers with a comment instead (out of budget, cannot see the repo) has not reviewed: read the comment, and bench the bot by adding its line to `benched.tsv`. The next reviewer in the row is then named, or no one.
+- When snipe gives no score (no Go, not installed, branch not fetched) the score is 0 and the lines of code decide.
+- copilot and surmado are not in the table yet.
