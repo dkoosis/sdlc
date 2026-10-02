@@ -1,4 +1,4 @@
-*Source: written here (sdlc, 2026-10-02); the three headings are those of `docs/layout.md`, One shape. Copy from the first line under this one down; drop each comment as you fill its section. `.github/pull_request_template.md` is the same text, for a PR opened on github.com.*
+*Source: written here (sdlc, 2026-10-02); the three headings are those of `docs/layout.md`, One shape. Copy from the first line under this one down; drop each comment as you fill its section. It is the only PR template: a copy in `.github/` would be a clone `make dupe` refuses, and agents open PRs from the command line, where GitHub's own template does not apply.*
 
 <!-- Keep this box only when the PR needs a decision from dk; say what he decides, with your recommendation. -->
 > [!IMPORTANT]
