@@ -2,17 +2,35 @@ version: "2"
 
 # golangci's standard set (errcheck, govet, ineffassign, staticcheck, unused)
 # plus gofmt. Nothing more until a finding here would have paid for it.
+#
+# Shape ceilings (sdlc-vsq.38): gocognit, funlen, nestif and dupl, each set
+# to the worst non-test function of 2026-10-02, so no function gets worse
+# than today's worst. Only dk raises one; lower one when that function is
+# fixed. Tests are left out: their size is capped in the Makefile.
 run:
   modules-download-mode: readonly
 
 linters:
   default: standard
+  enable: [gocognit, funlen, nestif, dupl]
   settings:
     staticcheck:
       checks: [all]
+    gocognit:
+      min-complexity: 21 # (state).next
+    funlen:
+      lines: 58 # report
+      statements: -1
+    nestif:
+      min-complexity: 5 # report
+    dupl:
+      threshold: 50
   exclusions:
     paths:
       - \.claude/ # sub-agent worktree copies share the module path
+    rules:
+      - path: _test\.go
+        linters: [gocognit, funlen, nestif, dupl]
 
 formatters:
   enable: [gofmt]
