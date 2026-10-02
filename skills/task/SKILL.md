@@ -1,21 +1,22 @@
 ---
 name: task
-description: Writes a task bead: a title naming the done state, why, what will be true, what it is not, and acceptance criteria. Use when breaking an epic into work an agent can build without guessing.
+description: Writes a task bead: a title naming the done state, its goal, what will be true, and acceptance criteria. Use when breaking an epic into work an agent can build without guessing.
 ---
 
-Stored in bd as a child bead of its epic: Why, What, Not and Givens in the
-description, the acceptance criteria in their own field. The four are the
-headings an epic and a PR also have (`docs/layout.md`, One shape). The exemplar is
+Stored in bd as a child bead of its epic: Goal, What and Givens in the
+description, the acceptance criteria in their own field. Goal, What and
+Acceptance Criteria are the headings an epic and a PR also have
+(`docs/layout.md`, One shape). The exemplar is
 `references/exemplar.md`.
 
 1. Read the exemplar and the epic's body (`bd show <epic>`). Each task
    serves one or more of the epic's user stories.
 2. Title it by `references/title.md`: what will be true when it is done,
    and short. Its PR and its commit use the same title.
-3. Write `## Why`: one sentence, what is wrong or missing today and for
-   whom, citing the epic story it serves. `## What`: one or two sentences,
-   what will be true as that person sees it. `## Not`: what a reader might
-   expect it to cover that it does not.
+3. Write `## Goal`: one sentence, what someone gains and who, citing the
+   epic story it serves. Say the benefit, not the fault. `## What`: one or
+   two sentences, what will be true as that person sees it, then a line
+   `Not: …` naming what a reader might expect it to cover that it does not.
 4. Read the draft as a stranger. Each thing you would assume that the repo
    does not say is a line under `## Givens`. None, no heading.
 5. Write the acceptance criteria, one clause a line: each line becomes one

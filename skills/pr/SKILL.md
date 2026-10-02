@@ -1,6 +1,6 @@
 ---
 name: pr
-description: Writes a pull request body dk can judge in seconds and that reads without its bead: why, what changed, what it is not, and each acceptance clause ticked with its proof. Use when work is ready for review; bin/sdlc ship opens it.
+description: Writes a pull request body dk can judge in seconds and that reads without its bead: its goal, what changed, and each acceptance clause ticked with its proof. Use when work is ready for review; bin/sdlc ship opens it.
 ---
 
 Stored on GitHub. The template is `assets/template.md`; the exemplar is
@@ -10,11 +10,11 @@ Stored on GitHub. The template is `assets/template.md`; the exemplar is
 2. Title the PR with the commit subject (`/sdlc:commit`), which is the
    bead's title after its type. It becomes the squash commit, so it
    carries no bead id.
-3. Fill `assets/template.md`. Its four headings are the bead's
-   (`docs/layout.md`, One shape), so start from `bd show <bead id>`. Why
-   and What are for a five-second read: What is the behavior after the
-   change, as it now stands. Not adds what happens where the change cannot
-   hold.
+3. Fill `assets/template.md`. Its three headings are the bead's
+   (`docs/layout.md`, One shape), so start from `bd show <bead id>`. Goal
+   and What are for a five-second read: Goal is the benefit, said
+   positively; What is the behavior after the change. What's `Not:` line
+   adds what happens where the change cannot hold.
 4. Under Acceptance Criteria, copy the bead's clauses word for word, one
    box each. Tick a clause when a test or a command proves it, and name
    that test beside it. A clause that waits for dk stays unticked.

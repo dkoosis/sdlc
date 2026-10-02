@@ -88,10 +88,10 @@ func TestSkillsTree(t *testing.T) {
 	}
 }
 
-// An epic, a task and a PR are one shape: the four headings of
+// An epic, a task and a PR are one shape: the three headings of
 // docs/layout.md, in its order. GitHub's own PR template is the recipe's.
 func TestOneShape(t *testing.T) {
-	shape := []string{"## Why", "## What", "## Not", "## Acceptance Criteria"}
+	shape := []string{"## Goal", "## What", "## Acceptance Criteria"}
 	for _, path := range []string{
 		"skills/epic/assets/template.md", "skills/epic/references/exemplar.md",
 		"skills/task/references/exemplar.md",

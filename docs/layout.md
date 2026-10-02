@@ -75,21 +75,24 @@ development wrapper, removed once sessions started with plain `claude`).
 
 ## One shape
 
-Every unit of work answers the same four questions, under the same four
-headings, in this order: an epic, a task and a PR are that shape at three
-sizes. Anything else is detail: in an epic it follows the four, in a task it
-is Givens, in a PR it is folded under Detail.
+Every unit of work opens with the same three headings, in this order: an
+epic, a task and a PR are that shape at three sizes. It starts from what we
+reach for, not from what is wrong. Anything else is detail: in an epic it
+follows the three (Today, the problem as it stands, is one such section), in a
+task it is Givens, in a PR it is folded under Detail.
 
 | Question | Heading | Epic | Task | PR |
 |---|---|---|---|---|
-| why | `## Why` | the problem, as the person who has it says it | one sentence, citing the epic story it serves | from the task's Why |
-| what will be true | `## What` | the done state, then `North Star measure: …` | one or two sentences | the behavior after the change |
-| what is excluded | `## Not` | where that work lives instead | what a reader might expect | adds where the change cannot hold |
+| what we gain, for whom | `## Goal` | the benefit, as the person who gets it would say it, then `North Star measure: …` | one sentence, citing the epic story it serves | from the task's Goal |
+| what will be true | `## What` | the done state as that person sees it | one or two sentences | the behavior after the change |
 | how we know it is done | `## Acceptance Criteria` | checked when every child is closed | one clause a line, in bd's acceptance field | the task's clauses word for word, one box each, ticked with the test that proves it |
+
+What ends with one line, `Not: …`, naming what a reader might expect that it
+does not cover; a PR adds where the change cannot hold.
 
 `bd lint` requires `## Acceptance Criteria` of a task and accepts it for an
 epic. `bin/sdlc ship` refuses a PR body that lacks one of its bead's clauses.
-Checked by: `TestOneShape` (the templates and exemplars carry the four, in
+Checked by: `TestOneShape` (the templates and exemplars carry the three, in
 order; `.github/pull_request_template.md` is `skills/pr/assets/template.md`)
 and `TestPRBody`.
 

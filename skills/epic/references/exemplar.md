@@ -1,10 +1,10 @@
 # Exemplar: an epic, its body and its beads
 
 **Why this one:** two real epics, one move each. The body is sdlc-vsq's: the
-shape of `docs/layout.md` (Why, What with a `North Star measure:` line, Not
-and Acceptance Criteria, the four headings a task and a PR also have; then a
-long list of User Stories, Implementation Decisions, and Testing Decisions
-naming the seam). The breakdown is sd-paf7's: of sdlc-old's
+shape of `docs/layout.md`: Goal with its `North Star measure:` line, What
+ending in `Not:`, and Acceptance Criteria, the three headings a task and a PR
+also have; then Today, a long list of User Stories, Implementation Decisions,
+and Testing Decisions naming the seam. The breakdown is sd-paf7's: of sdlc-old's
 closed epics it is the one whose graph shows every move at once: spikes fanned
 into one child, edges left out on purpose, found work marked as found, the
 boundary written down. All 18 children shipped.
@@ -20,21 +20,17 @@ dropped. The breakdown is sdlc-old's `exemplars/plan/reference-exemplar-epic-as-
 
 **sdlc is the plugin that replaces sdlc: one engine and twelve skills, each the recipe and exemplar for one artifact**
 
-## Why
+## Goal
 
-sdlc-old has the flesh: landing, shipping, review, wrap, exemplars, and dk's years of process opinion. It has almost no bones, 24K lines nobody can follow, five copies of its state table, and rules that dilute each other to zero. sdlc has the bones: a 935-line engine that reads facts and names one step. It has no flesh: no artifact has an exemplar or a recipe, and a session cannot ship, land, or wrap from it.
+Every session works from one small engine and twelve recipes, each with a good example beside it, so it starts the right work and writes each artifact in the agreed shape without dk explaining either again.
+
+North Star measure: dk can hold the whole system in mind; a session starts the right work without dk restating direction.
 
 ## What
 
 sdlc becomes the plugin that replaces sdlc-old. The tree is the index: `skills/<artifact>/` holds `SKILL.md` (how to produce it), `references/exemplar.md` (what good looks like), and any forked template or checklist citing its source. Twelve skills, one per artifact, flat, as Claude Code loads them (`/sdlc:<artifact>`). The six stages live in the engine, the banner and the README, not in folder names. ship and land are verbs of the engine, not skills. One engine, one hook. sdlc-old is a quarry: intent transfers through a requirement and a test, code only where a function already does exactly that. Nothing enters without a home a cold reader can name.
 
-North Star measure: dk can hold the whole system in mind; a session starts the right work without dk restating direction.
-
-## Not
-
-- Snipe's scorer (sn-qtjl) and lock soundness on disconnect (loto). sdlc depends on both and builds neither.
-- The backlog sweep as a triage engine. Building ready beads while dk is away is a later epic over `next`.
-- Retiring sdlc-old's repo. It is frozen and quarried; cutover is the last step, not this epic.
+Not: snipe's scorer (sn-qtjl) or lock soundness on disconnect (loto), which sdlc depends on and does not build; the backlog sweep that builds ready beads while dk is away, a later epic over `next`; retiring sdlc-old's repo, the step after this epic.
 
 ## Acceptance Criteria
 
@@ -44,6 +40,10 @@ North Star measure: dk can hold the whole system in mind; a session starts the r
 - sdlc ships and lands a PR of its own through its own `ship` and `land`.
 - The standing rules loaded by a session are three files or fewer.
 - Nothing from sdlc-old entered without a row in docs/sdlc-old-inventory.md marked keep or intent.
+
+## Today
+
+sdlc-old has the flesh: landing, shipping, review, wrap, exemplars, and dk's years of process opinion. It has almost no bones, 24K lines nobody can follow, five copies of its state table, and rules that dilute each other to zero. sdlc has the bones: a 935-line engine that reads facts and names one step. It has no flesh: no artifact has an exemplar or a recipe, and a session cannot ship, land, or wrap from it.
 
 ## User Stories
 
@@ -63,7 +63,7 @@ North Star measure: dk can hold the whole system in mind; a session starts the r
 - Layout per agentskills.io and code.claude.com plugin docs: `skills/<name>/SKILL.md` one level deep, name equals folder, `references/` and `assets/` inside each skill (docs/layout.md). Tested 2026-09-30: a skill nested two deep does not load.
 - The engine, the plugin and the marketplace are named `sdlc`, so skills are typed `/sdlc:epic`, `/sdlc:task`, `/sdlc:wrap`; the repo it replaces is `sdlc-old` (dk, 2026-10-01).
 - The twelve artifacts and their exemplar status: docs/sdlc-old-inventory.md §The artifacts.
-- Epic body = this shape (mattpocock to-spec, forked, user stories kept). Task = title, Why, What, Not, Acceptance Criteria, optional Givens; `bd lint` enforces. Bug adds Steps to Reproduce.
+- Epic body = this shape (mattpocock to-spec, forked, user stories kept). Task = title, Goal, What, Acceptance Criteria, optional Givens; `bd lint` enforces. Bug adds Steps to Reproduce.
 - `wrap` is the one skill named for a moment; `boot` is its reserved bookend.
 - Router: snipe level 0-3, reviewer table with benched-until, path override to dk (decision nug 2ab51d14ad8e). Land: CI green, findings answered, level permits, loud stop on anything unreadable.
 - Concurrency stays loto; ship's worktree is created and removed in one call.

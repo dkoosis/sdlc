@@ -2,17 +2,15 @@
 > [!IMPORTANT]
 > dk decides:
 
-## Why
+## Goal
 
-<!-- One or two sentences: what was wrong or missing before, and for whom. From the bead's Why. -->
+<!-- One or two sentences: what someone gains, and who. From the bead's Goal. The benefit, not the fault. -->
 
 ## What
 
 <!-- Two or three sentences dk takes in at a glance: the behavior after the change. No file paths. -->
 
-## Not
-
-<!-- What a reader might expect this PR to do that it does not, and where the change cannot hold. -->
+Not: <!-- what a reader might expect this PR to do that it does not, and where the change cannot hold -->
 
 ## Acceptance Criteria
 

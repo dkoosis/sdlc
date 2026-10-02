@@ -1,6 +1,6 @@
 ---
 name: epic
-description: Writes an epic bead: a title naming the done state, why, what will be true and the North Star measure it moves, what it is not, and its acceptance criteria. Use when a goal is too big for one bead.
+description: Writes an epic bead: a title naming the done state, its goal and the North Star measure it moves, what will be true, and its acceptance criteria. Use when a goal is too big for one bead.
 ---
 
 Stored in bd as a bead of type epic; the whole body is its description. The
@@ -17,11 +17,12 @@ template is `assets/template.md`; the exemplar is `references/exemplar.md`.
 3. Choose the seam the tests will stand on before writing anything else: an
    existing seam before a new one, the highest one possible, one if it can
    be one.
-4. Fill `assets/template.md`, every section. The first four headings are
-   the ones a task and a PR also have (`docs/layout.md`, One shape). What
-   ends with a line `North Star measure: …` quoting the one measure the
-   epic moves; the engine reads that line. User Stories is long: every part
-   of What has a story. Run `../spec/assets/checklist-nfr.md` once and put each
+4. Fill `assets/template.md`, every section. The first three headings are
+   the ones a task and a PR also have (`docs/layout.md`, One shape). Goal
+   states the benefit, positively, and ends with a line
+   `North Star measure: …` quoting the one measure the epic moves; the
+   engine reads that line. User Stories is long: every part of What has a
+   story. Run `../spec/assets/checklist-nfr.md` once and put each
    answer that applies in Implementation Decisions.
 5. Title it by `../task/references/title.md`: what will be true when it is
    done, and short.

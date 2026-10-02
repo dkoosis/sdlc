@@ -1,13 +1,14 @@
 # Exemplar: a task bead (sdlc-vsq.2)
 
 **Why this one:** it has the shape and nothing else: a title naming the done
-state, Why, What and Not (the headings an epic and a PR also have), Givens
+state, Goal and What (headings an epic and a PR also have; the Goal names
+the benefit, the What ends with `Not:`), Givens
 holding only what the repo did not say, and Acceptance Criteria one clause a
 line, each naming something a test can see. `bd lint` passes on it. It shipped
 as sdlc PR 25 without a question back to dk.
 
-*Source: sdlc bead sdlc-vsq.2. Its Story and `Not:` line are recast here as
-Why, What and Not (sdlc-vsq.25, 2026-10-02), and its acceptance criteria are
+*Source: sdlc bead sdlc-vsq.2. Its Story is recast here as Goal and What
+(sdlc-vsq.25, 2026-10-02), and its acceptance criteria are
 split one clause a line; the Givens are quoted unchanged. The shape before
 that came from sdlc-old's `exemplars/plan/reference-exemplar-task-body.md`.*
 
@@ -29,14 +30,12 @@ without asking what the plan was.
 
 **skills/ holds twelve folders, one per artifact sdlc writes, and a test fails when one lacks its SKILL.md or its name differs from its folder**
 
-## Why
-dk cannot see what the plugin knows how to write without reading every skill (epic story 1).
+## Goal
+dk knows what the plugin can write by opening one folder, without reading a skill (epic story 1).
 
 ## What
-dk opens skills/ and sees the twelve things sdlc writes, one folder each, and a test keeps it that way.
-
-## Not
-The recipes' content or the exemplars; later beads fill them.
+skills/ holds the twelve things sdlc writes, one folder each, and a test keeps it that way.
+Not: the recipes' content or the exemplars; later beads fill them.
 
 ## Givens
 - The tree is docs/layout.md's: flat, skills/<name>/SKILL.md, because Claude Code loads plugin skills one level deep (tested 2026-09-30). skills/epic/ is /sdlc:epic.
