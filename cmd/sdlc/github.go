@@ -34,6 +34,34 @@ func openPRs(ctx context.Context) ([]pr, string) {
 	return prs, ""
 }
 
+// mergedPRs reads the repo's last merged PRs, for the beads they close. When
+// gh cannot answer it returns none: openPRs has already said so.
+func mergedPRs(ctx context.Context) []pr {
+	gh, cancel := context.WithTimeout(ctx, sourceWait)
+	defer cancel()
+	var prs []pr
+	raw, err := command(gh, "gh", "pr", "list", "--state", "merged", "--limit", "20", "--json", "number,title,body")
+	if err != nil || decode(raw, &prs) != nil {
+		return nil
+	}
+	return prs
+}
+
+// mergedNext is the step a bead needs when a merged PR closes it and bd
+// still holds it open: close it, naming the PR. sdlc merge closes a PR's
+// beads, but dk merges the PRs he reviews on GitHub, where nothing does.
+func mergedNext(merged []pr, open []bead) (step, bool) {
+	for _, p := range merged {
+		for _, id := range closes(p.Body) {
+			if slices.ContainsFunc(open, func(b bead) bool { return b.ID == id }) {
+				n := strconv.Itoa(p.Number)
+				return step{stage: "ship", do: "close " + id + ": bd close " + id + ` --reason "Merged as PR ` + n + ": " + p.Title + `"`, why: "PR #" + n + " closes it and has merged, but bd still holds it open"}, true
+			}
+		}
+	}
+	return step{}, false
+}
+
 // prFields is what the engine reads of an open PR.
 const prFields = "number,title,body,headRefName,statusCheckRollup,reviewDecision,files,comments,reviews"
 

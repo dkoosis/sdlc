@@ -61,3 +61,29 @@ func TestPRNext(t *testing.T) {
 		}
 	}
 }
+
+// A bead that a merged PR closes but bd still holds open is closed first,
+// with the PR named: dk merges his PRs on GitHub, where nothing closes the
+// bead. A bead closed already, or a PR with no Closes line, adds no step.
+func TestMergedNext(t *testing.T) {
+	merged := []pr{
+		{Number: 47, Title: "build: ceilings", Body: "What.\n\nCloses: e.1\n"},
+		{Number: 46, Title: "feat: one shape", Body: "What.\n\nCloses: e.2\nCloses: e.3\n"},
+		{Number: 45, Title: "feat: no bead", Body: "Closes: none mentioned mid-line"},
+	}
+	tests := []struct {
+		name string
+		open []bead
+		want string
+	}{
+		{"merged, still open", []bead{{ID: "e.3", Status: "in_progress"}}, `close e.3: bd close e.3 --reason "Merged as PR 46: feat: one shape"`},
+		{"merged and closed", []bead{{ID: "e.9"}}, ""},
+		{"nothing open", nil, ""},
+	}
+	for _, tt := range tests {
+		got, ok := mergedNext(merged, tt.open)
+		if ok != (tt.want != "") || !strings.Contains(got.do, tt.want) || ok && (got.stage != "ship" || got.why == "") {
+			t.Errorf("%s: got %+v, %v; want %q", tt.name, got, ok, tt.want)
+		}
+	}
+}
