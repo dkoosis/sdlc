@@ -1,25 +1,33 @@
 ---
 name: pr
-description: Writes a pull request body that reads without its bead: what changed, why, and how it was checked. Use when work is ready for review; bin/sdlc ship opens it.
+description: Writes a pull request body dk can judge in seconds and that reads without its bead: why, what changed, what it is not, and each acceptance clause ticked with its proof. Use when work is ready for review; bin/sdlc ship opens it.
 ---
 
-Stored on GitHub. The exemplar is `references/exemplar.md`.
+Stored on GitHub. The template is `assets/template.md`; the exemplar is
+`references/exemplar.md`.
 
 1. Run `make check` and keep its result; the body reports it.
 2. Title the PR with the commit subject (`/sdlc:commit`), which is the
    bead's title after its type. It becomes the squash commit, so it
    carries no bead id.
-3. Write the body so it reads with nothing else open: the behavior after
-   the change, why, and what happens where the change cannot hold.
-4. Say how it was checked: the tests that were red before and are green
-   now, each beside the acceptance clause it proves, and the gate's result.
-5. Push the branch, whose name carries the bead id, and open the PR, with
+3. Fill `assets/template.md`. Its four headings are the bead's
+   (`docs/layout.md`, One shape), so start from `bd show <bead id>`. Why
+   and What are for a five-second read: What is the behavior after the
+   change, as it now stands. Not adds what happens where the change cannot
+   hold.
+4. Under Acceptance Criteria, copy the bead's clauses word for word, one
+   box each. Tick a clause when a test or a command proves it, and name
+   that test beside it. A clause that waits for dk stays unticked.
+5. Put everything else a reviewer needs inside the fold: the gate's
+   result, the tests that were red before and are green now, how the
+   change is made.
+6. Push the branch, whose name carries the bead id, and open the PR, with
    the body on stdin:
 
        bin/sdlc ship --closes <bead id> --title "<subject>"
 
-   It adds the bead's Story and Acceptance Criteria and `Closes:` under
-   the body. For work with no bead, `--closes none`. Run again after more
-   commits, it pushes them to the same PR.
-6. Run `sdlc`: it names what the PR waits for (CI, a review, dk, or the
+   It refuses a body that lacks one of the bead's acceptance clauses, and
+   adds `Closes:` under the body. For work with no bead, `--closes none`.
+   Run again after more commits, it pushes them to the same PR.
+7. Run `sdlc`: it names what the PR waits for (CI, a review, dk, or the
    merge).

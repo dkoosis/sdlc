@@ -51,20 +51,34 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("read the PR body from stdin: %w", err)
 	}
-	url, err := command(ctx, "gh", "pr", "create", "--head", branch, "--title", s.Title, "--body", prBody(string(text), closes))
+	body, err := prBody(string(text), closes)
+	if err != nil {
+		return err
+	}
+	url, err := command(ctx, "gh", "pr", "create", "--head", branch, "--title", s.Title, "--body", body)
 	if err != nil {
 		return err
 	}
 	return write(out, url+"\n")
 }
 
-// prBody is the PR's body: what the session wrote, then each closed bead's
-// Story and Acceptance Criteria, so the PR reads without its bead.
-func prBody(text string, closes []bead) string {
+// prBody is the PR's body: what the session wrote, then a Closes line for
+// each bead. It refuses a body that lacks one of a bead's acceptance clauses
+// (one a line) word for word, so the PR reads without its bead.
+func prBody(text string, closes []bead) (string, error) {
 	var b strings.Builder
-	b.WriteString(strings.TrimSpace(text))
-	for _, c := range closes {
-		fmt.Fprintf(&b, "\n\n---\n\n%s\n\n## Acceptance criteria\n\n%s\n\nCloses: %s", strings.TrimSpace(c.Description), strings.TrimSpace(c.Acceptance), c.ID)
+	b.WriteString(strings.TrimSpace(text) + "\n")
+	for i, c := range closes {
+		for clause := range strings.SplitSeq(c.Acceptance, "\n") {
+			clause = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(clause), "- "))
+			if !strings.Contains(text, clause) {
+				return "", fmt.Errorf("not shipped: the body lacks an acceptance clause of %s, word for word: %s", c.ID, clause)
+			}
+		}
+		if i == 0 {
+			b.WriteString("\n")
+		}
+		fmt.Fprintf(&b, "Closes: %s\n", c.ID)
 	}
-	return strings.TrimSpace(b.String()) + "\n"
+	return b.String(), nil
 }

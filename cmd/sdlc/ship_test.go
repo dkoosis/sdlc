@@ -1,16 +1,24 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
-// The PR reads without its bead: the body carries the bead's Story and
-// Acceptance Criteria and names it under Closes (R15).
+// The PR reads without its bead: the body holds each of the bead's
+// acceptance clauses word for word, and names the bead under Closes (R15).
 func TestPRBody(t *testing.T) {
-	b := bead{ID: "x-1", Description: "## Story\n\nAs a session, I ship with one call.", Acceptance: "ship refuses a bad title."}
-	want := "What changed.\n\n---\n\n## Story\n\nAs a session, I ship with one call.\n\n## Acceptance criteria\n\nship refuses a bad title.\n\nCloses: x-1\n"
-	if got := prBody("What changed.\n", []bead{b}); got != want {
-		t.Errorf("got %q, want %q", got, want)
+	b := bead{ID: "x-1", Acceptance: "ship refuses a bad title.\n- ship pushes the branch.\n"}
+	body := "## Acceptance Criteria\n\n- [x] ship refuses a bad title. `TestTitleFault`\n- [ ] ship pushes the branch.\n"
+	got, err := prBody(body, []bead{b, {ID: "x-2"}})
+	if want := body + "\nCloses: x-1\nCloses: x-2\n"; err != nil || got != want {
+		t.Errorf("got %q, %v; want %q", got, err, want)
 	}
-	if got := prBody("What changed.\n", nil); got != "What changed.\n" {
-		t.Errorf("closes none: got %q", got)
+	_, err = prBody("## Acceptance Criteria\n\n- [x] ship refuses a bad title.\n", []bead{b})
+	if err == nil || !strings.Contains(err.Error(), "x-1") || !strings.Contains(err.Error(), "ship pushes the branch.") {
+		t.Errorf("a missing clause: got %v, want a refusal naming the bead and the clause", err)
+	}
+	if got, err := prBody("What changed.\n", nil); err != nil || got != "What changed.\n" {
+		t.Errorf("closes none: got %q, %v", got, err)
 	}
 }

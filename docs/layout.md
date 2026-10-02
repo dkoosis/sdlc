@@ -45,7 +45,7 @@ sdlc/
 │   ├── task/
 │   ├── bug/
 │   ├── commit/
-│   ├── pr/                opened by bin/sdlc ship
+│   ├── pr/                assets/template.md; opened by bin/sdlc ship
 │   ├── findings/          every review finding answered
 │   └── wrap/              exemplar: a handoff
 └── docs/                  sdlc-old-inventory.md, layout.md, loop.d2, loop.svg
@@ -72,6 +72,26 @@ loader), a top-level references/ (each reference lives in the folder of the
 skill it serves), a plan document (the epic and its beads are the plan), ADRs
 (decisions are nugs), the backlog sweep (one verb over `next`), and `cc` (a
 development wrapper, removed once sessions started with plain `claude`).
+
+## One shape
+
+Every unit of work answers the same four questions, under the same four
+headings, in this order: an epic, a task and a PR are that shape at three
+sizes. Anything else is detail: in an epic it follows the four, in a task it
+is Givens, in a PR it is folded under Detail.
+
+| Question | Heading | Epic | Task | PR |
+|---|---|---|---|---|
+| why | `## Why` | the problem, as the person who has it says it | one sentence, citing the epic story it serves | from the task's Why |
+| what will be true | `## What` | the done state, then `North Star measure: …` | one or two sentences | the behavior after the change |
+| what is excluded | `## Not` | where that work lives instead | what a reader might expect | adds where the change cannot hold |
+| how we know it is done | `## Acceptance Criteria` | checked when every child is closed | one clause a line, in bd's acceptance field | the task's clauses word for word, one box each, ticked with the test that proves it |
+
+`bd lint` requires `## Acceptance Criteria` of a task and accepts it for an
+epic. `bin/sdlc ship` refuses a PR body that lacks one of its bead's clauses.
+Checked by: `TestOneShape` (the templates and exemplars carry the four, in
+order; `.github/pull_request_template.md` is `skills/pr/assets/template.md`)
+and `TestPRBody`.
 
 The engine is `sdlc`; `sdlc-old` is the system it replaces.
 

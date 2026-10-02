@@ -1,6 +1,6 @@
 ---
 name: epic
-description: Writes an epic bead: a title naming the done state, the goal and the North Star measure it moves, and its success criteria. Use when a goal is too big for one bead.
+description: Writes an epic bead: a title naming the done state, why, what will be true and the North Star measure it moves, what it is not, and its acceptance criteria. Use when a goal is too big for one bead.
 ---
 
 Stored in bd as a bead of type epic; the whole body is its description. The
@@ -17,10 +17,11 @@ template is `assets/template.md`; the exemplar is `references/exemplar.md`.
 3. Choose the seam the tests will stand on before writing anything else: an
    existing seam before a new one, the highest one possible, one if it can
    be one.
-4. Fill `assets/template.md`, every section. The Solution ends with a line
-   `North Star measure: …` quoting the one measure the epic moves; the
-   engine reads that line. User Stories is long: every part of the solution
-   has a story. Run `../spec/assets/checklist-nfr.md` once and put each
+4. Fill `assets/template.md`, every section. The first four headings are
+   the ones a task and a PR also have (`docs/layout.md`, One shape). What
+   ends with a line `North Star measure: …` quoting the one measure the
+   epic moves; the engine reads that line. User Stories is long: every part
+   of What has a story. Run `../spec/assets/checklist-nfr.md` once and put each
    answer that applies in Implementation Decisions.
 5. Title it by `../task/references/title.md`: what will be true when it is
    done, and short.
@@ -29,6 +30,6 @@ template is `assets/template.md`; the exemplar is `references/exemplar.md`.
        bd create --type epic --title "…" --body-file -
        bd lint <id>
 
-   Fix what lint names; it requires `## Success Criteria`.
+   Fix what lint names; it requires `## Acceptance Criteria`.
 7. Run `sdlc`. It names the next step: the stage to record, then the
    breakdown into tasks (`/sdlc:task`), which the exemplar's second half shows.
