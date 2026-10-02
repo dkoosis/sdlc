@@ -22,16 +22,19 @@ var (
 	cubic = bot{"cubic", "cubic-dev-ai", "@cubic-dev-ai review this PR"}
 )
 
-// The routing table: who reviews a change, by snipe's risk score and the
-// lines of code changed. A score of high and up goes to dk, medium and up
-// to the stronger bot first, a lower one to the cheaper bot first, and a
-// low score under small lines to no one: green CI is enough. The scores
-// are where snipe's own verdict turns medium and high. Of sdlc's first 30
-// code PRs, 14 of the 15 scored medium needed a later fix, 2 of the 15
-// scored lower did, and none of the 5 that were also under small.
+// The routing table: who reviews a change, by snipe's 0-1 risk score and
+// the lines of code changed. A high score goes to dk, a medium one to the
+// stronger bot first, a lower one to the cheaper bot first, and a low score
+// under small lines to no one: green CI is enough. No score means snipe
+// could not measure; it is not taken for low, and no bot is asked.
+//
+// Baseline, 2026-10-02, rough: each merged PR scored by snipe against
+// --outcomes. 0.35 and up, 5 of 6 later fixed; 0.25 to 0.35, 11 of 13;
+// under 0.25, 7 of 13; no score, 6 of 15, all by one docs fix (#48).
+// Tune these as --outcomes grows, and again when snipe's weights_version moves.
 const (
-	high   = 7
-	medium = 2
+	high   = 0.35
+	medium = 0.25
 	small  = 25
 )
 
@@ -61,7 +64,11 @@ func (p pr) codeLines() int {
 
 // weight is the facts p is routed on, in words.
 func (p pr) weight() string {
-	return "snipe scores it " + strconv.Itoa(p.Score) + " and it changes " + strconv.Itoa(p.codeLines()) + " lines of code"
+	lines := " and it changes " + strconv.Itoa(p.codeLines()) + " lines of code"
+	if p.Score == nil {
+		return "snipe could not score it (" + p.Unscored + ")" + lines
+	}
+	return fmt.Sprintf("snipe scores it %.2f", *p.Score) + lines
 }
 
 // reviewer is who reviews p: dk when it touches dkReviews or scores high;
@@ -78,11 +85,11 @@ func reviewer(p pr, benched map[string]bool) string {
 	lines := p.codeLines()
 	row := forLow
 	switch {
-	case lines == 0:
+	case lines == 0, p.Score == nil:
 		return ""
-	case p.Score >= high:
+	case *p.Score >= high:
 		return "dk"
-	case p.Score >= medium:
+	case *p.Score >= medium:
 		row = forMedium
 	case lines < small:
 		return ""
@@ -121,31 +128,46 @@ func awaitsReview(p pr, benched map[string]bool) bool {
 	return bot || reviewer(p, benched) == "dk"
 }
 
-// score is snipe's risk score for p's diff, 0 when snipe cannot give one:
-// the repo has no Go, snipe is not installed, or the branch is not fetched.
-// The index is refreshed first: on a stale one snipe scores every change
-// low and does not say so (sn-qtjl.2).
-func score(ctx context.Context, p pr) int {
+// score is snipe's 0-1 risk score for p's diff, or nil and why snipe could
+// not give one: no index, no changed Go files, the branch not fetched, or
+// snipe not installed. The index is refreshed first: snipe heals a stale
+// one only for small changes, and gives no score on the rest.
+func score(ctx context.Context, p pr) (*float64, string) {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	head := "origin/" + p.Branch
 	base, err := command(ctx, "git", "merge-base", "origin/main", head)
 	if err != nil {
-		return 0
+		return nil, head + " is not fetched"
 	}
 	if _, err := command(ctx, "snipe", "index", "--embed-mode=off"); err != nil {
-		return 0
-	}
-	var reply struct {
-		Results []struct {
-			Score int `json:"score"`
-		} `json:"results"`
+		return nil, "snipe index: " + why(ctx, err)
 	}
 	raw, err := command(ctx, "snipe", "risk", base, head, "--format=json")
-	if err != nil || decode(raw, &reply) != nil || len(reply.Results) == 0 {
-		return 0
+	if err != nil {
+		return nil, "snipe risk: " + why(ctx, err)
 	}
-	return reply.Results[0].Score
+	return risk(raw)
+}
+
+// risk reads snipe risk's JSON (snipe's docs/contracts/risk-json.md): the
+// score, or nil and snipe's note when it is degraded.
+func risk(raw string) (*float64, string) {
+	var reply struct {
+		Results []struct {
+			Score    *float64 `json:"score"`
+			Degraded bool     `json:"degraded"`
+			Note     string   `json:"note"`
+		} `json:"results"`
+	}
+	if err := decode(raw, &reply); err != nil || len(reply.Results) == 0 {
+		return nil, "snipe risk gave no result"
+	}
+	r := reply.Results[0]
+	if r.Degraded || r.Score == nil {
+		return nil, r.Note
+	}
+	return r.Score, ""
 }
 
 // benchFile is the record of who is out of budget, a line "name<TAB>until"

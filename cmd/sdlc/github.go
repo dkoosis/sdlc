@@ -29,7 +29,7 @@ func openPRs(ctx context.Context) ([]pr, string) {
 		return nil, "GitHub unavailable: " + why(gh, err)
 	}
 	for i := range prs {
-		prs[i].Score = score(ctx, prs[i])
+		prs[i].Score, prs[i].Unscored = score(ctx, prs[i])
 	}
 	return prs, ""
 }
@@ -147,5 +147,9 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 	if s, ok := reviewStep(p, benched); ok {
 		return s, true
 	}
-	return step{stage: "ship", do: "merge #" + n + ": bin/sdlc merge " + n, why: "CI is green and no review is pending: merging makes it live"}, true
+	why := "CI is green and no review is pending: merging makes it live"
+	if p.Score == nil && p.codeLines() > 0 {
+		why += "; " + p.weight()
+	}
+	return step{stage: "ship", do: "merge #" + n + ": bin/sdlc merge " + n, why: why}, true
 }

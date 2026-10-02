@@ -14,6 +14,9 @@ func by(login, body string) say {
 	return s
 }
 
+// at is a score.
+func at(s float64) *float64 { return &s }
+
 // The routing table, one row per rule: who reviews a change follows its
 // snipe score and its lines of code, not who has budget.
 func TestReviewer(t *testing.T) {
@@ -24,15 +27,16 @@ func TestReviewer(t *testing.T) {
 		benched map[string]bool
 		want    string
 	}{
-		{"markdown only: no one", pr{Score: 9, Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
+		{"markdown only: no one", pr{Score: at(0.9), Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
 		{"tests only: no one", pr{Files: []file{{Path: "cmd/sdlc/next_test.go", Additions: 400}}}, nil, ""},
-		{"low and small: no one", pr{Score: 1, Files: code(24)}, nil, ""},
-		{"low and not small: the cheaper bot", pr{Score: 1, Files: code(25)}, nil, "codex"},
-		{"low, codex benched: cubic", pr{Score: 1, Files: code(25)}, map[string]bool{"codex": true}, "cubic"},
-		{"medium, however small: the stronger bot", pr{Score: 2, Files: code(3)}, nil, "cubic"},
-		{"medium, cubic benched: codex", pr{Score: 6, Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
-		{"medium, every bot benched: no one", pr{Score: 6, Files: code(3)}, map[string]bool{"cubic": true, "codex": true}, ""},
-		{"high: dk", pr{Score: 7, Files: code(3)}, nil, "dk"},
+		{"low and small: no one", pr{Score: at(0.1), Files: code(24)}, nil, ""},
+		{"low and not small: the cheaper bot", pr{Score: at(0.1), Files: code(25)}, nil, "codex"},
+		{"low, codex benched: cubic", pr{Score: at(0.1), Files: code(25)}, map[string]bool{"codex": true}, "cubic"},
+		{"medium, however small: the stronger bot", pr{Score: at(0.25), Files: code(3)}, nil, "cubic"},
+		{"medium, cubic benched: codex", pr{Score: at(0.3), Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
+		{"medium, every bot benched: no one", pr{Score: at(0.3), Files: code(3)}, map[string]bool{"cubic": true, "codex": true}, ""},
+		{"high: dk", pr{Score: at(0.35), Files: code(3)}, nil, "dk"},
+		{"no score, however large: no one", pr{Files: code(400)}, nil, ""},
 		{"the spec, whatever the score: dk", pr{Files: []file{{Path: "SPEC.md", Additions: 1}}}, nil, "dk"},
 	}
 	for _, tt := range tests {
@@ -45,7 +49,7 @@ func TestReviewer(t *testing.T) {
 // A bot's review is a review object from its login. Its comment is not
 // one: an out-of-budget notice arrives as a comment and must not pass.
 func TestAwaits(t *testing.T) {
-	medium := pr{Score: 4, Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}}
+	medium := pr{Score: at(0.3), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}}
 	with := func(comments, reviews []say) pr {
 		p := medium
 		p.Comments, p.Reviews = comments, reviews
@@ -89,5 +93,18 @@ func TestBenched(t *testing.T) {
 	}
 	if got := benched(now); !got["cubic"] || got["codex"] {
 		t.Errorf("got %v, want cubic only", got)
+	}
+}
+
+// snipe risk's JSON as its contract shows it: a 0-1 score, or no score and
+// a note when it could not measure.
+func TestRisk(t *testing.T) {
+	got, note := risk(`{"results":[{"score":0.351,"factors":{"reach":0.222},"degraded":false}]}`)
+	if got == nil || *got != 0.351 || note != "" {
+		t.Errorf("measured: got %v %q", got, note)
+	}
+	got, note = risk(`{"results":[{"score":null,"degraded":true,"note":"index is stale: go.mod changed — run: snipe index"}]}`)
+	if got != nil || note != "index is stale: go.mod changed — run: snipe index" {
+		t.Errorf("degraded: got %v %q", got, note)
 	}
 }

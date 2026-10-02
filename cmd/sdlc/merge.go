@@ -61,7 +61,7 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	p.Score = score(ctx, p)
+	p.Score, p.Unscored = score(ctx, p)
 	if reason := refusal(p, reply.Data.Repository.PullRequest.Threads.Nodes, benched(time.Now())); reason != "" {
 		return fmt.Errorf("#%s not merged: %s", n, reason)
 	}
