@@ -187,8 +187,10 @@ func report(ctx context.Context, star string) (view, error) {
 	if n, ok := workNext(w, prOpen); ok {
 		v.next = n
 	}
-	if g.note != "" {
-		v.notes = append(v.notes, g.note)
+	for _, n := range []string{g.note, g.mergedNote} {
+		if n != "" {
+			v.notes = append(v.notes, n)
+		}
 	}
 	return v, nil
 }
@@ -196,20 +198,20 @@ func report(ctx context.Context, star string) (view, error) {
 // github is what the report reads from GitHub: the open PRs, the last
 // merged ones, and a note when gh could not answer.
 type github struct {
-	prs, merged []pr
-	note        string
+	prs, merged      []pr
+	note, mergedNote string
 }
 
 // readGitHub reads GitHub in the background, while the report reads bd.
 func readGitHub(ctx context.Context) <-chan github {
 	gh := make(chan github, 1)
 	go func() {
-		prs, note := openPRs(ctx)
-		var merged []pr
-		if note == "" {
-			merged = mergedPRs(ctx)
+		g := github{}
+		g.prs, g.note = openPRs(ctx)
+		if g.note == "" {
+			g.merged, g.mergedNote = mergedPRs(ctx)
 		}
-		gh <- github{prs, merged, note}
+		gh <- g
 	}()
 	return gh
 }

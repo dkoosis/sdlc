@@ -35,16 +35,20 @@ func openPRs(ctx context.Context) ([]pr, string) {
 }
 
 // mergedPRs reads the repo's last merged PRs, for the beads they close. When
-// gh cannot answer it returns none: openPRs has already said so.
-func mergedPRs(ctx context.Context) []pr {
+// gh cannot answer, it returns a one-line note instead, so the banner says
+// it could not check.
+func mergedPRs(ctx context.Context) ([]pr, string) {
 	gh, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	var prs []pr
 	raw, err := command(gh, "gh", "pr", "list", "--state", "merged", "--limit", "20", "--json", "number,title,body")
-	if err != nil || decode(raw, &prs) != nil {
-		return nil
+	if err == nil {
+		err = decode(raw, &prs)
 	}
-	return prs
+	if err != nil {
+		return nil, "merged PRs unavailable, so a bead they closed may still show open: " + why(gh, err)
+	}
+	return prs, ""
 }
 
 // mergedNext is the step a bead needs when a merged PR closes it and bd
@@ -55,11 +59,17 @@ func mergedNext(merged []pr, open []bead) (step, bool) {
 		for _, id := range closes(p.Body) {
 			if slices.ContainsFunc(open, func(b bead) bool { return b.ID == id }) {
 				n := strconv.Itoa(p.Number)
-				return step{stage: "ship", do: "close " + id + ": bd close " + id + ` --reason "Merged as PR ` + n + ": " + p.Title + `"`, why: "PR #" + n + " closes it and has merged, but bd still holds it open"}, true
+				return step{stage: "ship", do: "close " + id + ": bd close " + id + " --reason " + shellQuote("Merged as PR "+n+": "+p.Title), why: "PR #" + n + " closes it and has merged, but bd still holds it open"}, true
 			}
 		}
 	}
 	return step{}, false
+}
+
+// shellQuote is s as one shell word, so a step run as written passes it
+// unchanged, whatever a PR title holds.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // prFields is what the engine reads of an open PR.

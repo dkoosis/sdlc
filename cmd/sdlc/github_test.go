@@ -62,6 +62,16 @@ func TestPRNext(t *testing.T) {
 	}
 }
 
+// Without gh, the merged PRs give way to a note, so the banner says it could
+// not check for a bead left open.
+func TestMergedPRsWithoutGH(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	prs, note := mergedPRs(context.Background())
+	if prs != nil || !strings.HasSuffix(note, ": not installed") {
+		t.Errorf("got %v, %q", prs, note)
+	}
+}
+
 // A bead that a merged PR closes but bd still holds open is closed first,
 // with the PR named: dk merges his PRs on GitHub, where nothing closes the
 // bead. A bead closed already, or a PR with no Closes line, adds no step.
@@ -70,14 +80,16 @@ func TestMergedNext(t *testing.T) {
 		{Number: 47, Title: "build: ceilings", Body: "What.\n\nCloses: e.1\n"},
 		{Number: 46, Title: "feat: one shape", Body: "What.\n\nCloses: e.2\nCloses: e.3\n"},
 		{Number: 45, Title: "feat: no bead", Body: "Closes: none mentioned mid-line"},
+		{Number: 44, Title: `fix: "it's" $(rm -rf x)`, Body: "Closes: e.4\n"},
 	}
 	tests := []struct {
 		name string
 		open []bead
 		want string
 	}{
-		{"merged, still open", []bead{{ID: "e.3", Status: "in_progress"}}, `close e.3: bd close e.3 --reason "Merged as PR 46: feat: one shape"`},
+		{"merged, still open", []bead{{ID: "e.3", Status: "in_progress"}}, `close e.3: bd close e.3 --reason 'Merged as PR 46: feat: one shape'`},
 		{"merged and closed", []bead{{ID: "e.9"}}, ""},
+		{"a title with quotes and $(…) stays one word", []bead{{ID: "e.4"}}, `--reason 'Merged as PR 44: fix: "it'\''s" $(rm -rf x)'`},
 		{"nothing open", nil, ""},
 	}
 	for _, tt := range tests {
