@@ -1,8 +1,9 @@
 # Exemplar: a task bead (sdlc-vsq.2)
 
 **Why this one:** it has the shape and nothing else: a title naming the done
-state, Goal and What (headings an epic and a PR also have; the Goal names
-the benefit, the What ends with `Not:`), Givens
+state, Goal and What (headings an epic and a PR also have; the Goal is the
+finished state written working backwards, with its North Star measure, and
+the What ends with `Not:`), Givens
 holding only what the repo did not say, and Acceptance Criteria one clause a
 line, each naming something a test can see. `bd lint` passes on it. It shipped
 as sdlc PR 25 without a question back to dk.
@@ -31,7 +32,8 @@ without asking what the plan was.
 **skills/ holds twelve folders, one per artifact sdlc writes, and a test fails when one lacks its SKILL.md or its name differs from its folder**
 
 ## Goal
-dk knows what the plugin can write by opening one folder, without reading a skill (epic story 1).
+dk opens skills/ and sees the twelve things sdlc can write, one folder each; he knows what the plugin does without reading a skill (epic story 1).
+North Star measure: dk can hold the whole system in mind.
 
 ## What
 skills/ holds the twelve things sdlc writes, one folder each, and a test keeps it that way.

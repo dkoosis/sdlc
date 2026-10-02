@@ -1,8 +1,8 @@
-*Source: mattpocock/skills `skills/engineering/to-spec/SKILL.md`, its spec template (https://github.com/mattpocock/skills, v1.2.3, MIT), forked 2026-09-30. Changed here: the three headings every unit of work shares come first, under the names in `docs/layout.md`, One shape: Goal (new, the benefit, with the `North Star measure:` line), What (its Solution, ending with a `Not:` line that replaces Out of Scope) and Acceptance Criteria (added; `bd lint` requires it). Its Problem follows as Today. Testing Decisions names the seam; Further Notes is dropped. Copy from the first heading down; drop each comment as you fill its section.*
+*Source: mattpocock/skills `skills/engineering/to-spec/SKILL.md`, its spec template (https://github.com/mattpocock/skills, v1.2.3, MIT), forked 2026-09-30. Changed here: the three headings every unit of work shares come first, under the names in `docs/layout.md`, One shape: Goal (new: the finished state, written working backwards, with the `North Star measure:` line), What (its Solution, ending with a `Not:` line that replaces Out of Scope) and Acceptance Criteria (added; `bd lint` requires it). Its Problem follows as Today. Testing Decisions names the seam; Further Notes is dropped. Copy from the first heading down; drop each comment as you fill its section.*
 
 ## Goal
 
-<!-- What we gain, and for whom, as the person who gets it would say it. Positive: the benefit we reach for, not the fault we remove. -->
+<!-- Working backwards: what it looks like when this is done, in the present tense, as the person who benefits sees it. The picture we reach for, not the fault we remove. -->
 
 North Star measure: <!-- the one measure this epic moves, quoted from the project's North Star -->
 

@@ -22,7 +22,7 @@ dropped. The breakdown is sdlc-old's `exemplars/plan/reference-exemplar-epic-as-
 
 ## Goal
 
-Every session works from one small engine and twelve recipes, each with a good example beside it, so it starts the right work and writes each artifact in the agreed shape without dk explaining either again.
+A session opens on sdlc's banner and starts the right work. When it has to write an epic, a task or a PR, the recipe and a good example sit beside it, so dk never explains the direction or the shape again, and he can still hold the whole system in mind.
 
 North Star measure: dk can hold the whole system in mind; a session starts the right work without dk restating direction.
 

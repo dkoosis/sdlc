@@ -4,7 +4,9 @@
 
 ## Goal
 
-<!-- One or two sentences: what someone gains, and who. From the bead's Goal. The benefit, not the fault. -->
+<!-- From the bead's Goal: what it looks like now that this is done, in the present tense, as the person who benefits sees it. -->
+
+North Star measure: <!-- the measure it serves, quoted from the project's North Star -->
 
 ## What
 

@@ -19,7 +19,8 @@ template is `assets/template.md`; the exemplar is `references/exemplar.md`.
    be one.
 4. Fill `assets/template.md`, every section. The first three headings are
    the ones a task and a PR also have (`docs/layout.md`, One shape). Goal
-   states the benefit, positively, and ends with a line
+   is written working backwards: the finished state in the present tense,
+   as the person who benefits sees it. It ends with a line
    `North Star measure: …` quoting the one measure the epic moves; the
    engine reads that line. User Stories is long: every part of What has a
    story. Run `../spec/assets/checklist-nfr.md` once and put each

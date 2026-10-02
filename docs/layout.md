@@ -77,13 +77,16 @@ development wrapper, removed once sessions started with plain `claude`).
 
 Every unit of work opens with the same three headings, in this order: an
 epic, a task and a PR are that shape at three sizes. It starts from what we
-reach for, not from what is wrong. Anything else is detail: in an epic it
+reach for, not from what is wrong: the Goal is written working backwards, a
+picture of the finished state in the present tense, as the person who
+benefits sees it, and ends with the line `North Star measure: …` quoting the
+measure of the project's North Star it serves. Anything else is detail: in an epic it
 follows the three (Today, the problem as it stands, is one such section), in a
 task it is Givens, in a PR it is folded under Detail.
 
 | Question | Heading | Epic | Task | PR |
 |---|---|---|---|---|
-| what we gain, for whom | `## Goal` | the benefit, as the person who gets it would say it, then `North Star measure: …` | one sentence, citing the epic story it serves | from the task's Goal |
+| what it looks like when it is done | `## Goal` | the finished state, then `North Star measure: …` | one or two sentences citing the epic story it serves, then `North Star measure: …` | from the task's Goal, with its measure |
 | what will be true | `## What` | the done state as that person sees it | one or two sentences | the behavior after the change |
 | how we know it is done | `## Acceptance Criteria` | checked when every child is closed | one clause a line, in bd's acceptance field | the task's clauses word for word, one box each, ticked with the test that proves it |
 

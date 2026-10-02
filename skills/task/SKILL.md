@@ -13,8 +13,10 @@ Acceptance Criteria are the headings an epic and a PR also have
    serves one or more of the epic's user stories.
 2. Title it by `references/title.md`: what will be true when it is done,
    and short. Its PR and its commit use the same title.
-3. Write `## Goal`: one sentence, what someone gains and who, citing the
-   epic story it serves. Say the benefit, not the fault. `## What`: one or
+3. Write `## Goal` working backwards: one or two sentences in the present
+   tense, what it looks like when this is done, as the person who benefits
+   sees it, citing the epic story it serves. Then a line
+   `North Star measure: …` quoting the North Star measure it serves. `## What`: one or
    two sentences, what will be true as that person sees it, then a line
    `Not: …` naming what a reader might expect it to cover that it does not.
 4. Read the draft as a stranger. Each thing you would assume that the repo
