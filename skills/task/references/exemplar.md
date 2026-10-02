@@ -32,7 +32,7 @@ without asking what the plan was.
 **skills/ holds twelve folders, one per artifact sdlc writes, and a test fails when one lacks its SKILL.md or its name differs from its folder**
 
 ## Goal
-dk opens skills/ and sees the twelve things sdlc can write, one folder each; he knows what the plugin does without reading a skill (epic story 1).
+dk opens skills/ and sees each thing sdlc can write or do, one folder each; he knows what the plugin does without reading a skill (epic story 1).
 North Star measure: dk can hold the whole system in mind.
 
 ## What
