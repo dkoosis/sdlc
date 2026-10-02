@@ -5,8 +5,9 @@ import (
 	"testing"
 )
 
-// Merge merges only a PR whose CI is green, whose findings are all answered
-// and which dk does not review (R14).
+// Merge merges only a PR whose CI is green, whose findings are all answered,
+// which dk does not review (R14) and which the bot its score calls for has
+// reviewed.
 func TestMergeRefusal(t *testing.T) {
 	var (
 		green  = []check{{Status: "COMPLETED", Conclusion: "SUCCESS"}}
@@ -37,12 +38,15 @@ func TestMergeRefusal(t *testing.T) {
 		{"a hook: dk reviews it", pr{Checks: green, Files: []file{{Path: "hooks/hooks.json"}}}, nil, "dk reviews and merges"},
 		{"bin/sdlc: dk reviews it", pr{Checks: green, Files: []file{{Path: "bin/sdlc"}}}, nil, "dk reviews and merges"},
 		{"a version bump: merge", pr{Checks: green, Files: []file{{Path: ".claude-plugin/plugin.json"}}}, nil, ""},
+		{"medium score, no review", pr{Number: 9, Checks: green, Score: 4, Files: []file{{Path: "cmd/x.go", Additions: 60}}}, nil, "snipe scores it 4 and it changes 60 lines of code: ask cubic to review #9"},
+		{"medium score, reviewed: merge", pr{Checks: green, Score: 4, Files: []file{{Path: "cmd/x.go", Additions: 60}}, Reviews: []say{by("cubic-dev-ai", "")}}, nil, ""},
+		{"high score: dk reviews it", pr{Checks: green, Score: 7, Files: []file{{Path: "cmd/x.go", Additions: 60}}}, nil, "dk reviews and merges"},
 		{"a finding with no reply", pr{Checks: green, Files: code}, inline(false, "cubic-dev-ai"), "the finding on cmd/x.go by cubic-dev-ai has no reply"},
 		{"a finding replied to: merge", pr{Checks: green, Files: code}, inline(false, "cubic-dev-ai", "dkoosis"), ""},
 		{"a finding resolved: merge", pr{Checks: green, Files: code}, inline(true, "cubic-dev-ai"), ""},
 	}
 	for _, tt := range tests {
-		got := refusal(tt.pr, tt.threads)
+		got := refusal(tt.pr, tt.threads, nil)
 		if (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
 			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
 		}

@@ -22,12 +22,13 @@ type state struct {
 	handoff     bool
 	prs         []pr
 	prUnknown   bool
+	benched     map[string]bool
 }
 
 // due is the stage the facts support and the fact that supports it, and
 // whether the epic's stage must move there: a goal written is plan's door,
 // beads is build's; every open bead in an open PR is test's, and ship's once
-// each of those PRs is green, has no changes requested and waits on no dk
+// each of those PRs is green, has no changes requested and waits on no
 // review; every bead closed is learn's. The stage is the epic's, not one
 // PR's: while a bead has no PR the epic is in build, whatever its PRs say.
 // The stage follows the facts both ways; while GitHub cannot answer, test
@@ -54,7 +55,7 @@ func (s state) due() (want, why string, move bool) {
 }
 
 // inPR is whether every open bead has an open PR, and whether all of those
-// PRs are green, have no changes requested and wait on no dk review.
+// PRs are green, have no changes requested and wait on no review.
 func (s state) inPR() (all, ready bool) {
 	if len(s.open) == 0 {
 		return false, false
@@ -65,7 +66,7 @@ func (s state) inPR() (all, ready bool) {
 		if p == nil {
 			return false, false
 		}
-		ready = ready && p.ci() == "green" && p.ReviewDecision != "CHANGES_REQUESTED" && reviewer(*p) == ""
+		ready = ready && p.ci() == "green" && p.ReviewDecision != "CHANGES_REQUESTED" && !awaitsReview(*p, s.benched)
 	}
 	return true, ready
 }

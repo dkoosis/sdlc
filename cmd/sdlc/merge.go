@@ -6,6 +6,7 @@ import (
 	"io"
 	"regexp"
 	"strconv"
+	"time"
 )
 
 // Merge merges a PR that is green and answered (SPEC.md, R14).
@@ -35,7 +36,7 @@ const threadsQuery = `query($owner: String!, $repo: String!, $n: Int!) {
 func (m Merge) run(ctx context.Context, out io.Writer) error {
 	n := strconv.Itoa(m.PR)
 	var p pr
-	raw, err := command(ctx, "gh", "pr", "view", n, "--json", "number,title,headRefName,statusCheckRollup,reviewDecision,files,body")
+	raw, err := command(ctx, "gh", "pr", "view", n, "--json", prFields)
 	if err == nil {
 		err = decode(raw, &p)
 	}
@@ -60,7 +61,8 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if reason := refusal(p, reply.Data.Repository.PullRequest.Threads.Nodes); reason != "" {
+	p.Score = score(ctx, p)
+	if reason := refusal(p, reply.Data.Repository.PullRequest.Threads.Nodes, benched(time.Now())); reason != "" {
 		return fmt.Errorf("#%s not merged: %s", n, reason)
 	}
 	if _, err := command(ctx, "gh", "pr", "merge", n, "--squash", "--delete-branch"); err != nil {
@@ -101,16 +103,20 @@ func closes(body string) []string {
 }
 
 // refusal is why p must not merge, or "" when it may: CI is green, every
-// finding has a reply or a resolution, and dk does not review it.
-func refusal(p pr, threads []thread) string {
+// finding has a reply or a resolution, dk does not review it, and the bot
+// its score calls for, if any, has reviewed it.
+func refusal(p pr, threads []thread, benched map[string]bool) string {
 	n := strconv.Itoa(p.Number)
 	switch {
 	case p.ci() != "green":
 		return "CI is " + p.ci() + ": gh pr checks " + n
 	case p.ReviewDecision == "CHANGES_REQUESTED":
 		return "a reviewer asked for changes"
-	case reviewer(p) == "dk":
-		return "it changes the spec, the gate or what steers agents, which dk reviews and merges"
+	case reviewer(p, benched) == "dk":
+		return "it changes the spec, the gate or what steers agents, or snipe scores it high: dk reviews and merges those"
+	}
+	if s, ok := reviewStep(p, benched); ok {
+		return p.weight() + ": " + s.do
 	}
 	for _, t := range threads {
 		c := t.Comments.Nodes
