@@ -42,11 +42,11 @@ func TestPRNext(t *testing.T) {
 		{"the gate: dk", []pr{{Number: 9, Checks: green, Files: []file{{Path: ".github/workflows/check.yml"}}}}, nil, "dk reviews and merges #9", "test"},
 		{"a file named like one: merge", []pr{{Number: 9, Checks: green, Files: []file{{Path: "cmd/cc/main.go"}, {Path: "docs/.claude/x"}}}}, nil, "merge #9", "ship"},
 		{"first PR decides", []pr{{Number: 9, Checks: green}, {Number: 8, Checks: failing}}, nil, "merge #9", "ship"},
-		{"medium score: ask cubic", []pr{{Number: 9, Checks: green, Score: 4, Files: risky}}, nil, `ask cubic to review #9: gh pr comment 9 --body "@cubic-dev-ai review this PR"`, "test"},
-		{"cubic benched: ask codex", []pr{{Number: 9, Checks: green, Score: 4, Files: risky}}, map[string]bool{"cubic": true}, `ask codex to review #9: gh pr comment 9 --body "@codex review"`, "test"},
-		{"asked: wait", []pr{{Number: 9, Checks: green, Score: 4, Files: risky, Comments: []say{by("dkoosis", cubic.ask)}}}, nil, "wait for cubic's review on #9", "test"},
-		{"reviewed: merge", []pr{{Number: 9, Checks: green, Score: 4, Files: risky, Reviews: []say{by(cubic.login, "")}}}, nil, "merge #9", "ship"},
-		{"high score: dk", []pr{{Number: 9, Checks: green, Score: 7, Files: risky}}, nil, "dk reviews and merges #9", "test"},
+		{"medium score: ask cubic", []pr{{Number: 9, Checks: green, Score: at(0.3), Files: risky}}, nil, `ask cubic to review #9: gh pr comment 9 --body "@cubic-dev-ai review this PR"`, "test"},
+		{"cubic benched: ask codex", []pr{{Number: 9, Checks: green, Score: at(0.3), Files: risky}}, map[string]bool{"cubic": true}, `ask codex to review #9: gh pr comment 9 --body "@codex review"`, "test"},
+		{"asked: wait", []pr{{Number: 9, Checks: green, Score: at(0.3), Files: risky, Comments: []say{by("dkoosis", cubic.ask)}}}, nil, "wait for cubic's review on #9", "test"},
+		{"reviewed: merge", []pr{{Number: 9, Checks: green, Score: at(0.3), Files: risky, Reviews: []say{by(cubic.login, "")}}}, nil, "merge #9", "ship"},
+		{"high score: dk", []pr{{Number: 9, Checks: green, Score: at(0.35), Files: risky}}, nil, "dk reviews and merges #9", "test"},
 		{"a title with a scope: retitle", []pr{{Number: 9, Title: "feat(wrap): x", Checks: green}}, nil, "retitle #9", "test"},
 	}
 	for _, tt := range tests {

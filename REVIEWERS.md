@@ -60,14 +60,15 @@ Review is spent by what the change is, not by who has budget (dk, 2026-10-01). T
 |---|---|
 | touches the spec, `AGENTS.md`, `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config or `.github/` | dk |
 | changes no code (markdown and Go tests are not counted) | no one; green CI is enough |
-| score 7 or more (snipe's "high") | dk |
-| score 2 to 6 (snipe's "medium") | cubic, or codex when cubic is benched |
-| score 0 or 1, 25 lines of code or more | codex, or cubic when codex is benched |
-| score 0 or 1, under 25 lines of code | no one; green CI is enough |
+| no score: snipe could not measure | no bot; the banner says why |
+| score 0.35 or more | dk |
+| score 0.25 to under 0.35 | cubic, or codex when cubic is benched |
+| score under 0.25, 25 lines of code or more | codex, or cubic when codex is benched |
+| score under 0.25, under 25 lines of code | no one; green CI is enough |
 
-The numbers came from sdlc's first 30 code PRs: 14 of the 15 that scored medium needed a later fix, 2 of the 15 that scored lower did, and none of the 5 that were also under 25 lines. Change them in `review.go` as `bin/sdlc --outcomes` shows what holds.
+snipe's score runs from 0 to 1 and has no bands; the cut-offs are sdlc's (snipe's `docs/contracts/risk-json.md`). They are a rough baseline from 2026-10-02, and `review.go` notes what they rest on. Change them there as `bin/sdlc --outcomes` shows what holds.
 
 - The banner's next step names the comment that asks the bot. `bin/sdlc merge <pr>` refuses until that bot has left a review, then until every finding has a reply or a resolution.
 - A review is a review object from the bot's login. The engine does not read a bot's prose. A bot that answers with a comment instead (out of budget, cannot see the repo) has not reviewed: read the comment, and bench the bot by adding its line to `benched.tsv`. The next reviewer in the row is then named, or no one.
-- When snipe gives no score (no Go, not installed, branch not fetched) the score is 0 and the lines of code decide.
+- snipe gives no score when it cannot measure: no changed Go files, a stale or missing index, the branch not fetched, or snipe not installed. No score is not a low score.
 - copilot and surmado are not in the table yet.

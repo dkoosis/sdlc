@@ -23,7 +23,7 @@ MAX_ALWAYS_ON_BYTES := 2015
 MAX_GO_DEPS := 1
 MAX_MD_WORDS := 20700
 MAX_GO_LINES := 2000
-MAX_TEST_LINES := 930
+MAX_TEST_LINES := 940
 MAX_FILES := 80
 
 # One lint cache per checkout, so worktrees never replay each other's findings.

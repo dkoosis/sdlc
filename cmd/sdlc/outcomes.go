@@ -27,8 +27,10 @@ type pr struct {
 	Body           string    `json:"body"`
 	Comments       []say     `json:"comments"`
 	Reviews        []say     `json:"reviews"`
-	// Score is snipe's risk score for the diff (score, review.go).
-	Score int `json:"-"`
+	// Score is snipe's 0-1 risk score for the diff, nil when it gave none,
+	// and Unscored is why (score, review.go).
+	Score    *float64 `json:"-"`
+	Unscored string   `json:"-"`
 }
 
 type file struct {
