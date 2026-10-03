@@ -7,7 +7,7 @@ import (
 
 // A sweep merges what merge allows, asks the bot the routing table names
 // once, waits on CI or an asked bot, and leaves the rest for dk, a PR dk
-// reviews above all.
+// reviews above all. Who reviews what is TestReviewer's.
 func TestSweepStep(t *testing.T) {
 	var (
 		green = []check{{Status: "COMPLETED", Conclusion: "SUCCESS"}}
@@ -22,10 +22,8 @@ func TestSweepStep(t *testing.T) {
 		{"CI failing: dk", "dk", "", pr{Checks: []check{{Conclusion: "FAILURE"}}, Files: code}},
 		{"a bot is due: ask it", "ask", "cubic", pr{Checks: green, Score: at(0.3), Files: code}},
 		{"asked: wait for it", "wait", "cubic", pr{Checks: green, Score: at(0.3), Files: code, Comments: []say{by("dkoosis", cubic.ask)}}},
-		{"reviewed: merge", "merge", "", pr{Checks: green, Score: at(0.3), Files: code, Reviews: []say{by(cubic.login, "")}}},
 		{"dk reviews it: never merged", "dk", "", pr{Checks: green, Files: []file{{Path: "SPEC.md"}}}},
-		{"high score: dk", "dk", "", pr{Checks: green, Score: at(0.5), Files: code}},
-		{"changes requested: dk", "dk", "", pr{Checks: green, Files: code, ReviewDecision: "CHANGES_REQUESTED"}},
+		{"changes requested, a bot due: dk, not ask", "dk", "", pr{Checks: green, Score: at(0.3), Files: code, ReviewDecision: "CHANGES_REQUESTED"}},
 	}
 	for _, tt := range tests {
 		do, b, why := sweepStep(tt.pr, nil, nil)
