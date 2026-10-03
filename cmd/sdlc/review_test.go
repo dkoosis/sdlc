@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -96,15 +97,12 @@ func TestBenched(t *testing.T) {
 	}
 }
 
-// snipe risk's JSON as its contract shows it: a 0-1 score, or no score and
-// a note when it could not measure.
+// snipe risk's JSON as its contract shows it; a degraded one merges on green CI, and the banner says why.
 func TestRisk(t *testing.T) {
-	got, note := risk(`{"results":[{"score":0.351,"factors":{"reach":0.222},"degraded":false}]}`)
-	if got == nil || *got != 0.351 || note != "" {
-		t.Errorf("measured: got %v %q", got, note)
-	}
-	got, note = risk(`{"results":[{"score":null,"degraded":true,"note":"index is stale: go.mod changed — run: snipe index"}]}`)
-	if got != nil || note != "index is stale: go.mod changed — run: snipe index" {
-		t.Errorf("degraded: got %v %q", got, note)
+	s, _ := risk(`{"results":[{"score":0.351,"factors":{"reach":0.222},"degraded":false}]}`)
+	p := pr{Number: 9, Title: "feat: x", Checks: []check{{State: "SUCCESS"}}, Files: []file{{Path: "x.go", Additions: 60}}}
+	p.Score, p.Unscored = risk(`{"results":[{"score":null,"degraded":true,"note":"index is stale"}]}`)
+	if got, _ := prNext([]pr{p}, nil); s == nil || *s != 0.351 || p.Score != nil || !strings.HasPrefix(got.do, "merge #9") || !strings.Contains(got.why, "snipe could not score it (index is stale)") {
+		t.Errorf("got %v %v, %q, %q", s, p.Score, got.do, got.why)
 	}
 }

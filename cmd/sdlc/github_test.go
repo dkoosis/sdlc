@@ -99,12 +99,3 @@ func TestMergedNext(t *testing.T) {
 		}
 	}
 }
-
-// A code PR snipe could not score merges on green CI, and its why says so.
-func TestPRNextUnscored(t *testing.T) {
-	p := pr{Number: 9, Title: "feat: x", Checks: []check{{State: "SUCCESS"}}, Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}, Unscored: "no changed Go files"}
-	got, _ := prNext([]pr{p}, nil)
-	if !strings.HasPrefix(got.do, "merge #9") || !strings.Contains(got.why, "snipe could not score it (no changed Go files)") {
-		t.Errorf("got %q, %q", got.do, got.why)
-	}
-}
