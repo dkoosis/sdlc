@@ -1,6 +1,9 @@
 package main
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -49,9 +52,19 @@ func TestMergeRefusal(t *testing.T) {
 	}
 }
 
-// Merge closes only the beads on a Closes line (TestPRBody: those ship named).
-func TestCloses(t *testing.T) {
-	if got := closes("no beads here; Closes: x mid-line"); got != nil {
-		t.Errorf("closes(no Closes line) = %q", got)
+// When git cannot fast-forward main after the PR merged on GitHub, land still
+// closes each bead the PR names and says main is not fast-forwarded.
+func TestLandClosesWhenMainBlocked(t *testing.T) {
+	dir := t.TempDir()
+	script := `case $(basename $0) in git) [ "$1" = branch ] && echo main || exit 1;; esac`
+	for _, name := range []string{"gh", "bd", "git"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	msg, err := land(context.Background(), pr{Number: 7, Title: "x", Body: "Closes: a.1\nCloses: a.2\n"})
+	if err == nil || !strings.Contains(err.Error(), "main is not fast-forwarded") || !strings.Contains(msg, "closed a.1\nclosed a.2\n") {
+		t.Errorf("got %q, %v", msg, err)
 	}
 }
