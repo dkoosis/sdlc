@@ -1,7 +1,8 @@
 name: shape
 
 # A PR body must be in the one shape of skills/pr/assets/template.md
-# (docs/layout.md, One shape); a body edit re-runs this.
+# (docs/layout.md, One shape); a body edit re-runs this. sdlc ship checks
+# the same lines before it opens a PR (prBody, cmd/sdlc/ship.go).
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened]

@@ -27,9 +27,10 @@ Stored on GitHub. The template is `assets/template.md`; the exemplar is
 
        bin/sdlc ship --closes <bead id> --title "<subject>"
 
-   It refuses a body that lacks one of the bead's acceptance clauses, and
-   adds `Closes:` under the body. CI's shape check fails a body that lacks
-   one of the template's headings, lines or boxes. For work with no bead, `--closes none`.
+   It refuses a body that lacks one of the template's headings, lines or
+   boxes, or one of the bead's acceptance clauses, and adds `Closes:` under
+   the body. It is the only way to open a PR: where bd tracks the work, the
+   plugin's guard refuses `gh pr create`. For work with no bead, `--closes none`.
    Run again after more commits, it pushes them to the same PR.
 7. Run `sdlc`: it names what the PR waits for (CI, a review, dk, or the
    merge).

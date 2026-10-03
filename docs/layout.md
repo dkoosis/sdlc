@@ -94,7 +94,9 @@ What ends with one line, `Not: …`, naming what a reader might expect that it
 does not cover; a PR adds where the change cannot hold.
 
 `bd lint` requires `## Acceptance Criteria` of a task and accepts it for an
-epic. `bin/sdlc ship` refuses a PR body that lacks one of its bead's clauses.
+epic. `bin/sdlc ship` refuses a PR body that lacks one of its bead's clauses or
+one of the template's lines, and the guard refuses `gh pr create`, so in
+every repo bd tracks an agent's PR is in the shape.
 Checked by: `TestOneShape` (the templates and exemplars carry the three, in
 order) and `TestPRBody`.
 

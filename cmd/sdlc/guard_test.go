@@ -9,12 +9,14 @@ import (
 // name-only query through.
 func TestGuard(t *testing.T) {
 	for call, deny := range map[string]bool{
-		`{"tool_name":"Read","tool_input":{"file_path":"/repo/.env"}}`:              true,
-		`{"tool_name":"Bash","tool_input":{"command":"cat .env | head"}}`:           true,
-		`{"tool_name":"Bash","tool_input":{"command":"rg -c OPENAI_API_KEY .env"}}`: false,
-		`{"tool_name":"Bash","tool_input":{"command":"rg -c KEY .env; cat .env"}}`:  true,
-		`{"tool_name":"Read","tool_input":{"file_path":"/repo/.env.example"}}`:      false,
-		`{"tool_name":"Grep","tool_input":{"path":".env","output_mode":"content"}}`: true,
+		`{"tool_name":"Read","tool_input":{"file_path":"/repo/.env"}}`:                       true,
+		`{"tool_name":"Bash","tool_input":{"command":"cat .env | head"}}`:                    true,
+		`{"tool_name":"Bash","tool_input":{"command":"rg -c OPENAI_API_KEY .env"}}`:          false,
+		`{"tool_name":"Bash","tool_input":{"command":"rg -c KEY .env; cat .env"}}`:           true,
+		`{"tool_name":"Read","tool_input":{"file_path":"/repo/.env.example"}}`:               false,
+		`{"tool_name":"Grep","tool_input":{"path":".env","output_mode":"content"}}`:          true,
+		`{"cwd":"../..","tool_name":"Bash","tool_input":{"command":"cd x && gh pr create"}}`: true,
+		`{"cwd":"/","tool_name":"Bash","tool_input":{"command":"gh pr create"}}`:             false,
 	} {
 		var out strings.Builder
 		if err := (Guard{}).run(strings.NewReader(call), &out); err != nil {
