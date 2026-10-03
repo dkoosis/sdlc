@@ -38,11 +38,17 @@ func TestReviewer(t *testing.T) {
 		{"medium, every bot benched: no one", pr{Score: at(0.3), Files: code(3)}, map[string]bool{"cubic": true, "codex": true}, ""},
 		{"high: dk", pr{Score: at(0.35), Files: code(3)}, nil, "dk"},
 		{"no score, however large: no one", pr{Files: code(400)}, nil, ""},
-		{"the spec, whatever the score: dk", pr{Files: []file{{Path: "SPEC.md", Additions: 1}}}, nil, "dk"},
 	}
 	for _, tt := range tests {
 		if got := reviewer(tt.pr, tt.benched); got != tt.want {
 			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
+		}
+	}
+	// What dk reviews whatever the score; a directory counts only at the root.
+	for path, want := range map[string]string{"SPEC.md": "dk", "AGENTS.md": "dk", "hooks/hooks.json": "dk", "bin/sdlc": "dk", ".github/workflows/check.yml": "dk",
+		"Makefile": "dk", "cmd/cc/main.go": "", "docs/.claude/x": "", ".claude-plugin/plugin.json": ""} {
+		if got := reviewer(pr{Files: []file{{Path: path, Additions: 1}}}, nil); got != want {
+			t.Errorf("%s: got %q, want %q", path, got, want)
 		}
 	}
 }
