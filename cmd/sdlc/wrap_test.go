@@ -46,17 +46,18 @@ func TestWrapHandoff(t *testing.T) {
 func TestGateRender(t *testing.T) {
 	g := gate{lint: "✓ clean", testsWas: 14, testsNow: 16, filesWas: 36, filesNow: 30,
 		failed: map[string]int{"Edit": 1, "Bash": 3}, steerAdded: 40, steerGone: 2, steerFiles: 3,
-		removed: []string{"/tmp/land-prebump.x"}}
+		removed: []string{"worktree /tmp/x"}, unsaved: []string{"stash 0"}}
 	want := "bd lint: ✓ clean\n" +
 		"tests: 14 → 16 (+2) · files: 36 → 30 (-6)\n" +
 		"failed tools: Bash ×3, Edit ×1\n" +
 		"skills and rules: +40 −2 lines in 3 files\n" +
-		"leftover worktree removed: /tmp/land-prebump.x\n"
+		"removed: worktree /tmp/x\n" +
+		"not on GitHub, kept: stash 0\n"
 	if got := g.render(); got != want {
 		t.Errorf("render\n got %q\nwant %q", got, want)
 	}
 	quiet := gate{lint: "no open beads", failed: map[string]int{}}.render()
-	for _, line := range []string{"failed tools: none\n", "leftover worktrees: none\n"} {
+	for _, line := range []string{"failed tools: none\n"} {
 		if !strings.Contains(quiet, line) {
 			t.Errorf("render = %q, want %q", quiet, line)
 		}
@@ -91,17 +92,5 @@ func TestFailures(t *testing.T) {
 	got := failures(strings.NewReader(transcript), since)
 	if len(got) != 1 || got["Bash"] != 1 {
 		t.Errorf("failures = %v, want Bash ×1", got)
-	}
-}
-
-// A worktree under the temp dir is ship's leftover; the checkout and any
-// other worktree are not.
-func TestLeftover(t *testing.T) {
-	porcelain := "worktree /Users/dk/sdlc\nHEAD 1\nbranch refs/heads/main\n\n" +
-		"worktree /private/var/tmp/land-prebump.x\nHEAD 2\ndetached\nlocked\n\n" +
-		"worktree /Users/dk/sdlc-feature\nHEAD 3\nbranch refs/heads/f\n"
-	got := leftover(porcelain, []string{"/var/tmp", "/private/var/tmp"})
-	if len(got) != 1 || got[0] != "/private/var/tmp/land-prebump.x" {
-		t.Errorf("leftover = %v, want only the temp worktree", got)
 	}
 }

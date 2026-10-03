@@ -25,6 +25,7 @@ type Wrap struct {
 	Added   string `help:"What was added, and what was removed or refused."`
 	Aligned string `help:"Does the epic still serve the North Star, and why."`
 	Next    string `help:"The likely next step."`
+	Drop    bool   `help:"Write the handoff although work is not on GitHub; dk said to drop it. wrap still keeps it."`
 }
 
 // emptyTree is git's empty tree, the base when no commit predates the session.
@@ -38,7 +39,7 @@ type gate struct {
 	failed                map[string]int // nil when no transcript was found
 	steerAdded, steerGone int
 	steerFiles            int
-	removed               []string // leftover ship worktrees wrap removed
+	removed, unsaved      []string // what tidy removed; work it kept that is not on GitHub
 }
 
 // render lays the gate out one fact per line.
@@ -59,11 +60,11 @@ func (g gate) render() string {
 		fmt.Fprintf(&b, "failed tools: %s\n", strings.Join(parts, ", "))
 	}
 	fmt.Fprintf(&b, "skills and rules: +%d −%d lines in %d files\n", g.steerAdded, g.steerGone, g.steerFiles)
-	if len(g.removed) == 0 {
-		b.WriteString("leftover worktrees: none\n")
+	for _, r := range g.removed {
+		fmt.Fprintf(&b, "removed: %s\n", r)
 	}
-	for _, w := range g.removed {
-		fmt.Fprintf(&b, "leftover worktree removed: %s\n", w)
+	for _, u := range g.unsaved {
+		fmt.Fprintf(&b, "not on GitHub, kept: %s\n", u)
 	}
 	return b.String()
 }
@@ -118,11 +119,29 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	common, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return err
+	}
+	var tidyErr error
+	g.removed, g.unsaved, tidyErr = tidy(ctx, filepath.Dir(common), func(b string) bool {
+		n, err := command(ctx, "gh", "pr", "list", "--head", b, "--state", "merged", "--json", "number", "--jq", "length")
+		return err == nil && n != "0"
+	})
+	if repair, _ := exec.CommandContext(ctx, "loto", "doctor", "-repair").CombinedOutput(); len(repair) > 0 {
+		g.removed = append(g.removed, "loto doctor: "+strings.Join(strings.Fields(string(repair)), " "))
+	}
 	if err := write(out, "wrap "+epic.ID+", since "+since+"\n"+g.render()); err != nil {
 		return err
 	}
+	if tidyErr != nil {
+		return tidyErr
+	}
 	if w == (Wrap{}) {
 		return write(out, questions)
+	}
+	if len(g.unsaved) > 0 && !w.Drop {
+		return fmt.Errorf("no handoff written: save the work above to GitHub, or run wrap again with --drop if dk said to drop it")
 	}
 	text, err := w.handoff()
 	if err != nil {
@@ -171,16 +190,6 @@ func readGate(ctx context.Context, s state, since string) (gate, error) {
 	}
 	g.steerAdded, g.steerGone, g.steerFiles = sumNumstat(numstat)
 	g.failed = transcriptFailures(ctx, since)
-	porcelain, err := command(ctx, "git", "worktree", "list", "--porcelain")
-	if err != nil {
-		return g, err
-	}
-	for _, wt := range leftover(porcelain, tempDirs()) {
-		if _, err := command(ctx, "git", "worktree", "remove", "--force", "--force", wt); err != nil {
-			return g, err
-		}
-		g.removed = append(g.removed, wt)
-	}
 	return g, nil
 }
 
@@ -214,34 +223,6 @@ func sumNumstat(out string) (added, gone, files int) {
 		added, gone, files = added+a, gone+d, files+1
 	}
 	return added, gone, files
-}
-
-// leftover is each worktree under a temp dir, where ship makes its own and
-// should remove it in the same call (sd-u7vq: it stays behind, locked).
-func leftover(porcelain string, temps []string) []string {
-	var wts []string
-	for line := range strings.Lines(porcelain) {
-		p, ok := strings.CutPrefix(strings.TrimSpace(line), "worktree ")
-		if !ok {
-			continue
-		}
-		for _, t := range temps {
-			if strings.HasPrefix(p, t+string(filepath.Separator)) {
-				wts = append(wts, p)
-				break
-			}
-		}
-	}
-	return wts
-}
-
-// tempDirs is the temp dir as given and as git reports it, links resolved.
-func tempDirs() []string {
-	t := filepath.Clean(os.TempDir())
-	if r, err := filepath.EvalSymlinks(t); err == nil && r != t {
-		return []string{t, r}
-	}
-	return []string{t}
 }
 
 // transcriptFailures counts, by tool, the tool calls that failed since the
