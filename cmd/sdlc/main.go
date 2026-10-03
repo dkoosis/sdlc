@@ -98,16 +98,10 @@ var rules string
 // there is anything to show, and agent is what goes into the session's
 // context.
 func writeHook(out io.Writer, shown, agent string) error {
-	var h struct {
-		SystemMessage string `json:"systemMessage,omitempty"`
-		Specific      struct {
-			Event   string `json:"hookEventName"`
-			Context string `json:"additionalContext"`
-		} `json:"hookSpecificOutput"`
+	h := map[string]any{"hookSpecificOutput": map[string]string{"hookEventName": "SessionStart", "additionalContext": agent}}
+	if shown != "" {
+		h["systemMessage"] = shown
 	}
-	h.SystemMessage = shown
-	h.Specific.Event = "SessionStart"
-	h.Specific.Context = agent
 	b, err := json.Marshal(h)
 	if err != nil {
 		return fmt.Errorf("hook json: %w", err)

@@ -64,8 +64,14 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 
 // prBody is the PR's body: what the session wrote, then a Closes line for
 // each bead. It refuses a body that lacks one of a bead's acceptance clauses
-// (one a line) word for word, so the PR reads without its bead.
+// (one a line) word for word, so the PR reads without its bead, or one of
+// the template's lines, which .github/workflows/shape.yml also checks.
 func prBody(text string, closes []bead) (string, error) {
+	for _, want := range []string{"## Goal\n", "North Star measure:", "## What\n", "Not:", "## Acceptance Criteria\n", "- ["} {
+		if !strings.Contains("\n"+text, "\n"+want) {
+			return "", fmt.Errorf("not shipped: the body lacks the line %q of skills/pr/assets/template.md; write it with /sdlc:pr", strings.TrimSpace(want))
+		}
+	}
 	var b strings.Builder
 	b.WriteString(strings.TrimSpace(text) + "\n")
 	for i, c := range closes {
