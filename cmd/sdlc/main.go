@@ -27,6 +27,7 @@ type CLI struct {
 	Wrap     Wrap             `cmd:"" help:"End the session: show what changed since the last handoff, then write the handoff."`
 	Merge    Merge            `cmd:"" help:"Merge a PR that is green and answered."`
 	Ship     Ship             `cmd:"" help:"Push the branch and open its PR from its bead; the PR's body is read from stdin."`
+	Sweep    Sweep            `cmd:"" help:"Work while dk is away: merge each open PR that merge allows, ask the bot the routing table names, and say what was done, one line each."`
 	Guard    Guard            `cmd:"" hidden:"" help:"Refuse a tool call that would print a secrets file (PreToolUse hook)."`
 	Version  kong.VersionFlag `help:"Print the version and exit."`
 	Hook     bool             `help:"Print the report as SessionStart hook JSON."`
@@ -50,6 +51,8 @@ func main() {
 		run = func(ctx context.Context, cli CLI, out io.Writer) error { return cli.Guard.run(os.Stdin, out) }
 	case "merge <pr>":
 		run = func(ctx context.Context, cli CLI, out io.Writer) error { return cli.Merge.run(ctx, out) }
+	case "sweep":
+		run = func(ctx context.Context, cli CLI, out io.Writer) error { return cli.Sweep.run(ctx, out) }
 	}
 	if err := run(context.Background(), cli, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "sdlc:", err)
