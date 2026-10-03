@@ -35,13 +35,30 @@ const threadsQuery = `query($owner: String!, $repo: String!, $n: Int!) {
 
 func (m Merge) run(ctx context.Context, out io.Writer) error {
 	n := strconv.Itoa(m.PR)
+	p, threads, err := readPR(ctx, n)
+	if err != nil {
+		return err
+	}
+	if reason := refusal(p, threads, benched(time.Now())); reason != "" {
+		return fmt.Errorf("#%s not merged: %s", n, reason)
+	}
+	msg, err := land(ctx, p)
+	if err != nil {
+		return err
+	}
+	return write(out, msg)
+}
+
+// readPR reads PR n as merge judges it: its state, its snipe score and its
+// review threads.
+func readPR(ctx context.Context, n string) (pr, []thread, error) {
 	var p pr
 	raw, err := command(ctx, "gh", "pr", "view", n, "--json", prFields)
 	if err == nil {
 		err = decode(raw, &p)
 	}
 	if err != nil {
-		return err
+		return p, nil, err
 	}
 	var reply struct {
 		Data struct {
@@ -59,35 +76,39 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 		err = decode(raw, &reply)
 	}
 	if err != nil {
-		return err
+		return p, nil, err
 	}
 	p.Score, p.Unscored = score(ctx, p)
-	if reason := refusal(p, reply.Data.Repository.PullRequest.Threads.Nodes, benched(time.Now())); reason != "" {
-		return fmt.Errorf("#%s not merged: %s", n, reason)
-	}
+	return p, reply.Data.Repository.PullRequest.Threads.Nodes, nil
+}
+
+// land merges p, fast-forwards main and closes the beads p closes. Call it
+// only once refusal has none.
+func land(ctx context.Context, p pr) (string, error) {
+	n := strconv.Itoa(p.Number)
 	if _, err := command(ctx, "gh", "pr", "merge", n, "--squash", "--delete-branch"); err != nil {
-		return err
+		return "", err
 	}
 	// gh moves the checkout to main when it was on the PR's branch
 	branch, err := command(ctx, "git", "branch", "--show-current")
 	if err != nil {
-		return err
+		return "", err
 	}
 	forward := []string{"fetch", "origin", "main:main"}
 	if branch == "main" {
 		forward = []string{"pull", "--ff-only", "origin", "main"}
 	}
 	if _, err := command(ctx, "git", forward...); err != nil {
-		return fmt.Errorf("#%s merged, but main is not fast-forwarded: %w", n, err)
+		return "", fmt.Errorf("#%s merged, but main is not fast-forwarded: %w", n, err)
 	}
 	msg := fmt.Sprintf("merged #%s %s; main is fast-forwarded\n", n, p.Title)
 	for _, id := range closes(p.Body) {
 		if _, err := command(ctx, "bd", "close", id, "--reason", "Merged as PR "+n+": "+p.Title); err != nil {
-			return fmt.Errorf("#%s merged, but %s is not closed: %w", n, id, err)
+			return "", fmt.Errorf("#%s merged, but %s is not closed: %w", n, id, err)
 		}
 		msg += "closed " + id + "\n"
 	}
-	return write(out, msg)
+	return msg, nil
 }
 
 var closesLine = regexp.MustCompile(`(?m)^Closes: (\S+)\s*$`)

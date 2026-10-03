@@ -20,6 +20,7 @@ type pr struct {
 	Number         int       `json:"number"`
 	Branch         string    `json:"headRefName"`
 	Title          string    `json:"title"`
+	Draft          bool      `json:"isDraft"`
 	MergedAt       time.Time `json:"mergedAt"`
 	Files          []file    `json:"files"`
 	Checks         []check   `json:"statusCheckRollup"`
