@@ -148,15 +148,10 @@ func (s state) next() step {
 	case s.total == 0:
 		return step{stage: "plan", do: "break the epic into beads, each titled with what will be true when it's done", why: "the goal is written but nothing is broken out to build", skill: "task"}
 	}
-	for _, b := range s.open {
-		if b.Status == "in_progress" && !needsDK(b) {
-			return step{stage: "build", do: "continue " + b.ID + ": " + b.Title, why: "it is already started: finish it before starting more"}
-		}
-	}
-	for _, b := range s.ready {
-		if !needsDK(b) {
-			return step{stage: "build", do: "start " + b.ID + ": " + b.Title, why: "nothing is in progress and bd says this one is ready"}
-		}
+	if b, ok := s.toBuild(nil); ok && b.Status == "in_progress" {
+		return step{stage: "build", do: "continue " + b.ID + ": " + b.Title, why: "it is already started: finish it before starting more"}
+	} else if ok {
+		return step{stage: "build", do: "start " + b.ID + ": " + b.Title, why: "nothing is in progress and bd says this one is ready"}
 	}
 	for _, b := range s.open {
 		if needsDK(b) {
@@ -170,6 +165,24 @@ func (s state) next() step {
 		return step{stage: "learn", do: "every bead is closed: leave a handoff on the epic, what was decided and what comes next", why: "the next session carries on from the handoff", skill: "wrap"}
 	}
 	return step{stage: "learn", do: "every bead is closed: have someone who didn't build it check the epic against its goal, then close it", why: "closed beads don't prove the epic met its goal"}
+}
+
+// toBuild is the bead to build next: one already started, then one bd says
+// is ready; never one that waits on dk, or one in skip. The banner and the
+// sweep both build from it.
+func (s state) toBuild(skip map[string]bool) (bead, bool) {
+	can := func(b bead) bool { return !needsDK(b) && !skip[b.ID] }
+	for _, b := range s.open {
+		if b.Status == "in_progress" && can(b) {
+			return b, true
+		}
+	}
+	for _, b := range s.ready {
+		if can(b) {
+			return b, true
+		}
+	}
+	return bead{}, false
 }
 
 func needsDK(b bead) bool {
