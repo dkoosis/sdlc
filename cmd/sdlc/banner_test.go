@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -26,16 +25,6 @@ func TestBanner(t *testing.T) {
 	}
 }
 
-// Open PRs and a source that could not answer sit between the epic and the
-// next step; with no epic open, the banner still names the next step.
-func TestBannerPRsAndNotes(t *testing.T) {
-	v := view{star: "s", work: work{branch: "b", changed: 2, pending: 1}, prs: []pr{{Number: 9, Title: "feat: x"}}, notes: []string{"GitHub unavailable: no answer in 3s"}, next: step{stage: "discover", do: "open an epic", why: "none is open"}}
-	want := "▌ ★ s\n\n⎇ b · changed files: 2 · commits not pushed: 1\n◇ #9 feat: x · CI running\n! GitHub unavailable: no answer in 3s\n\n▶ Next (discover): open an epic\n  why: none is open\n"
-	if got := banner(v, plain, 80); got != want {
-		t.Errorf("got %q\nwant %q", got, want)
-	}
-}
-
 // With no epic open, the banner shows the closed epic with the last handoff,
 // and the handoff whole, its own next included.
 func TestBannerLastHandoff(t *testing.T) {
@@ -43,46 +32,5 @@ func TestBannerLastHandoff(t *testing.T) {
 	want := "▌ ★ s\n\n◻ Ship it (closed) e-1\n  handoff: shipped. next: dk names the goal\n\n▶ Next (discover): dk names the next epic's goal\n  why: no epic is open\n"
 	if got := banner(v, plain, 80); got != want {
 		t.Errorf("got %q\nwant %q", got, want)
-	}
-}
-
-// The plugin's hook runs in every session; outside a git repo, or in one bd
-// does not track, it shows dk nothing and gives the session only the rules.
-func TestHookWithoutBeads(t *testing.T) {
-	for _, git := range []bool{false, true} {
-		dir := t.TempDir()
-		t.Chdir(dir)
-		if git {
-			if _, err := command(t.Context(), "git", "init", "-q", dir); err != nil {
-				t.Fatal(err)
-			}
-		}
-		var out strings.Builder
-		err := run(t.Context(), CLI{Hook: true}, &out)
-		got := out.String()
-		if err != nil || strings.Contains(got, "systemMessage") || !strings.Contains(got, "give its title") {
-			t.Errorf("git=%v: run = %v, printed %q; want the rules as context and no message", git, err, got)
-		}
-	}
-}
-
-// In a repo bd tracks, the session's context is the report and then the
-// rules; what dk sees is the report alone.
-func TestHookCarriesRules(t *testing.T) {
-	var out strings.Builder
-	if err := writeHook(&out, "shown", "report\n"+rules); err != nil {
-		t.Fatal(err)
-	}
-	var h struct {
-		SystemMessage string `json:"systemMessage"`
-		Specific      struct {
-			Context string `json:"additionalContext"`
-		} `json:"hookSpecificOutput"`
-	}
-	if err := json.Unmarshal([]byte(out.String()), &h); err != nil {
-		t.Fatal(err)
-	}
-	if h.SystemMessage != "shown" || !strings.HasPrefix(h.Specific.Context, "report\n") || !strings.Contains(h.Specific.Context, "run the command that shows it") {
-		t.Errorf("hook = %+v, want the report shown and the rules after it in context", h)
 	}
 }

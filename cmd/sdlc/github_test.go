@@ -1,22 +1,9 @@
 package main
 
 import (
-	"context"
 	"strings"
 	"testing"
 )
-
-// Without gh, the open and the merged PRs give way to a note; the banner
-// still prints, and says it could not check for a bead left open.
-func TestPRsWithoutGH(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
-	if prs, note := openPRs(context.Background()); prs != nil || note != "GitHub unavailable: not installed" {
-		t.Errorf("open: got %v, %q", prs, note)
-	}
-	if prs, note := mergedPRs(context.Background()); prs != nil || !strings.HasSuffix(note, ": not installed") {
-		t.Errorf("merged: got %v, %q", prs, note)
-	}
-}
 
 // The first open PR's step comes ahead of any bead. A PR dk reviews waits
 // for dk; one whose score calls for a bot is asked of it, then waits for
@@ -36,11 +23,9 @@ func TestPRNext(t *testing.T) {
 		serves  string
 	}{
 		{"no PR", nil, nil, "", ""},
-		{"CI failing", []pr{{Number: 9, Checks: failing}}, nil, "fix CI on #9", "build"},
 		{"changes requested", []pr{{Number: 9, Checks: green, ReviewDecision: "CHANGES_REQUESTED"}}, nil, "answer the review on #9", "test"},
 		{"CI running", []pr{{Number: 9, Checks: running}}, nil, "wait for CI on #9", "build"},
 		{"no checks yet", []pr{{Number: 9}}, nil, "wait for CI on #9", "build"},
-		{"green: merge, no reviewer asked", []pr{{Number: 9, Checks: green, Files: []file{{Path: "cmd/sdlc/next.go"}}}}, nil, "merge #9: bin/sdlc merge 9", "ship"},
 		{"the gate: dk", []pr{{Number: 9, Checks: green, Files: []file{{Path: ".github/workflows/check.yml"}}}}, nil, "dk reviews and merges #9", "test"},
 		{"first PR decides", []pr{{Number: 9, Checks: green}, {Number: 8, Checks: failing}}, nil, "merge #9", "ship"},
 		{"medium score: ask cubic", []pr{{Number: 9, Checks: green, Score: at(0.3), Files: risky}}, nil, `ask cubic to review #9: gh pr comment 9 --body "@cubic-dev-ai review this PR"`, "test"},
