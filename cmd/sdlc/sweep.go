@@ -106,20 +106,8 @@ func sweepBead(ctx context.Context, tried map[string]bool) (bead, bool, error) {
 }
 
 // builder is the headless session that builds one bead, given its prompt
-// on stdin.
+// on stdin: one bead, through to its PR, with no one to ask.
 var builder = []string{"claude", "-p", "--permission-mode", "bypassPermissions"}
-
-// buildPrompt is what a builder is told: one bead, through to its PR, with
-// no one to ask.
-func buildPrompt(b bead) string {
-	return "Build bead " + b.ID + " (" + b.Title + ") through to its PR. No one is watching, so ask no questions.\n" +
-		"1. Read it: bd show " + b.ID + ". Claim it: bd update " + b.ID + " --claim.\n" +
-		"2. From origin/main, make a branch named " + b.ID + "-<a few words>.\n" +
-		"3. Write the tests its acceptance criteria name, then the code, until make check passes.\n" +
-		"4. Commit with /sdlc:commit, write the body with /sdlc:pr, and open the PR: bin/sdlc ship --closes " + b.ID + ". Do not merge it.\n" +
-		"5. If it cannot be built without a decision from dk, build nothing; add a comment saying what is needed: bd comments add " + b.ID + " \"…\".\n" +
-		"Leave no uncommitted changes."
-}
 
 // runBuilder runs the builder on b and says what came of it. Its output
 // goes to a log under the state directory.
@@ -133,8 +121,15 @@ func runBuilder(ctx context.Context, b bead) string {
 		return "not built: " + err.Error()
 	}
 	defer func() { _ = f.Close() }()
+	prompt := "Build bead " + b.ID + " (" + b.Title + ") through to its PR. No one is watching, so ask no questions.\n" +
+		"1. Read it: bd show " + b.ID + ". Claim it: bd update " + b.ID + " --claim.\n" +
+		"2. From origin/main, make a branch named " + b.ID + "-<a few words>.\n" +
+		"3. Write the tests its acceptance criteria name, then the code, until make check passes.\n" +
+		"4. Commit with /sdlc:commit, write the body with /sdlc:pr, and open the PR: bin/sdlc ship --closes " + b.ID + ". Do not merge it.\n" +
+		"5. If it cannot be built without a decision from dk, build nothing; add a comment saying what is needed: bd comments add " + b.ID + " \"…\".\n" +
+		"Leave no uncommitted changes."
 	cmd := exec.CommandContext(ctx, builder[0], builder[1:]...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(buildPrompt(b)), f, f
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(prompt), f, f
 	if err := cmd.Run(); err != nil {
 		return "the builder failed (" + err.Error() + "), see " + log
 	}
