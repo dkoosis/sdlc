@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,7 +10,8 @@ import (
 )
 
 // tidy removes branches whose PR merged or whose upstream is gone, and
-// leftover worktrees; it keeps and names a stash and an unpushed branch.
+// leftover worktrees; it keeps and names a stash, an unpushed branch, a
+// merged branch with new commits, a dirty worktree and a detached commit.
 func TestTidy(t *testing.T) {
 	ctx := t.Context()
 	root, _ := filepath.EvalSymlinks(t.TempDir())
@@ -26,11 +28,20 @@ func TestTidy(t *testing.T) {
 	git(root, "clone", "-q", origin, work)
 	git(work, "commit", "-q", "--allow-empty", "-m", "one")
 	git(work, "push", "-q", "origin", "main")
-	for _, b := range []string{"merged", "gone"} {
-		git(work, "switch", "-q", "-c", b)
-		git(work, "commit", "-q", "--allow-empty", "-m", b)
+	heads := map[string][]string{}
+	for _, b := range []string{"gone", "held", "merged", "reused"} {
+		git(work, "switch", "-q", "-c", b, "main")
+		if b == "merged" || b == "reused" {
+			git(work, "commit", "-q", "--allow-empty", "-m", b)
+			heads[b] = []string{git(work, "rev-parse", b)}
+		}
 		git(work, "push", "-q", "-u", "origin", b)
 	}
+	git(work, "commit", "-q", "--allow-empty", "-m", "more")
+	git(work, "push", "-q", "origin", "--delete", "merged", "held") // squash merged
+	git(work, "worktree", "add", "-q", root+"/held", "held")
+	git(work, "worktree", "add", "-q", "--detach", root+"/detached", "main")
+	git(root+"/detached", "commit", "-q", "--allow-empty", "-m", "detached")
 	git(work, "switch", "-q", "-c", "unpushed", "main")
 	git(work, "commit", "-q", "--allow-empty", "-m", "unpushed")
 	git(work, "worktree", "add", "-q", root+"/leftover", "-b", "leftover", "main")
@@ -42,13 +53,13 @@ func TestTidy(t *testing.T) {
 	git(work, "push", "-q", "origin", "tmp:main")
 	git(work, "switch", "-q", "main")
 	git(work, "branch", "-D", "tmp")
-	if err := os.WriteFile(work+"/f", []byte("x"), 0o644); err != nil {
+	if err := errors.Join(os.WriteFile(work+"/f", []byte("x"), 0o644), os.WriteFile(root+"/held/f", nil, 0o644)); err != nil {
 		t.Fatal(err)
 	}
 	git(work, "add", "f")
 	git(work, "stash", "-q")
 
-	removed, unsaved, err := tidy(ctx, work, func(b string) bool { return b == "merged" })
+	removed, unsaved, err := tidy(ctx, work, func(b string) []string { return heads[b] })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,12 +69,12 @@ func TestTidy(t *testing.T) {
 		}
 	}
 	got := strings.Join(unsaved, "\n")
-	for _, want := range []string{"stash ", "branch unpushed: 1 commits not on GitHub"} {
+	for _, want := range []string{"stash ", "branch unpushed: 1 commits not on GitHub", "branch reused: 1 commits", "changes in worktree " + root + "/held", root + "/detached: 1 commits on no branch"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("unsaved = %q, want %q", got, want)
 		}
 	}
-	if len(unsaved) != 2 || len(removed) != 4 {
+	if len(unsaved) != 5 || len(removed) != 4 {
 		t.Errorf("removed %q, unsaved %q", removed, unsaved)
 	}
 	if branches := git(work, "branch", "--format=%(refname:short)"); strings.Contains(branches, "merged") || !strings.Contains(branches, "unpushed") {

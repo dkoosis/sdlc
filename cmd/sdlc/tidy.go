@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -10,8 +11,9 @@ import (
 type tidier struct {
 	ctx           context.Context
 	dir           string
-	merged        func(branch string) bool
+	merged        func(branch string) (heads []string)
 	removed, kept []string
+	held          []string
 	dirty         bool
 	current       string
 	mainUnpushed  bool
@@ -25,7 +27,8 @@ func (t *tidier) git(args ...string) (string, error) {
 // branches whose PR is merged or whose upstream is gone, removes every
 // worktree but dir, and moves main up to origin/main. Work not on GitHub
 // (changes, a stash, commits no remote has) is never touched; tidy names it.
-func tidy(ctx context.Context, dir string, merged func(branch string) bool) (removed, unsaved []string, err error) {
+// merged gives the head commits of a branch's merged PRs.
+func tidy(ctx context.Context, dir string, merged func(branch string) []string) (removed, unsaved []string, err error) {
 	t := &tidier{ctx: ctx, dir: dir, merged: merged}
 	for _, step := range []func() error{t.worktrees, t.changes, t.branches, t.moveMain} {
 		if err = step(); err != nil {
@@ -43,13 +46,23 @@ func (t *tidier) worktrees() error {
 	if err != nil {
 		return err
 	}
-	for line := range strings.Lines(porcelain) {
-		wt, ok := strings.CutPrefix(strings.TrimSpace(line), "worktree ")
-		if !ok || wt == t.dir {
+	for block := range strings.SplitSeq(porcelain, "\n\n") {
+		f := map[string]string{}
+		for line := range strings.Lines(block) {
+			k, v, _ := strings.Cut(strings.TrimSpace(line), " ")
+			f[k] = v
+		}
+		wt := f["worktree"]
+		if wt == "" || wt == t.dir {
 			continue
 		}
 		if dirty, _ := command(t.ctx, "git", "-C", wt, "status", "--porcelain"); dirty != "" {
 			t.kept = append(t.kept, "uncommitted changes in worktree "+wt)
+			t.held = append(t.held, strings.TrimPrefix(f["branch"], "refs/heads/"))
+			continue
+		}
+		if n, _ := t.git("rev-list", "--count", f["HEAD"], "--not", "--branches", "--remotes"); n != "0" {
+			t.kept = append(t.kept, fmt.Sprintf("worktree %s: %s commits on no branch", wt, n))
 			continue
 		}
 		if _, err = t.git("worktree", "remove", "--force", "--force", wt); err != nil {
@@ -84,16 +97,33 @@ func (t *tidier) branches() error {
 	}
 	for ref := range strings.Lines(refs) {
 		name, track, _ := strings.Cut(strings.TrimSpace(ref), " ")
-		if name != "main" && (track == "[gone]" || t.merged(name)) {
+		if slices.Contains(t.held, name) {
+			continue
+		}
+		var heads []string
+		if name != "main" {
+			heads = t.merged(name)
+		}
+		n, _ := t.git("rev-list", "--count", name, "--not", "--remotes")
+		if (track == "[gone]" || len(heads) > 0) && (n == "0" || t.shipped(name, heads)) {
 			if err = t.delete(name); err != nil {
 				return err
 			}
-		} else if n, _ := t.git("rev-list", "--count", name, "--not", "--remotes"); n != "0" {
+		} else if n != "0" {
 			t.kept = append(t.kept, fmt.Sprintf("branch %s: %s commits not on GitHub", name, n))
 			t.mainUnpushed = t.mainUnpushed || name == "main"
 		}
 	}
 	return nil
+}
+
+// shipped reports whether branch's tip is in one of the merged PR heads,
+// which a squash merge leaves on no remote.
+func (t *tidier) shipped(branch string, heads []string) bool {
+	return slices.ContainsFunc(heads, func(h string) bool {
+		_, err := t.git("merge-base", "--is-ancestor", branch, h)
+		return err == nil
+	})
 }
 
 // delete removes a branch, leaving it first for main when it is checked out.

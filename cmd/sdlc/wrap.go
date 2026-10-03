@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -124,12 +125,15 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	var tidyErr error
-	g.removed, g.unsaved, tidyErr = tidy(ctx, filepath.Dir(common), func(b string) bool {
-		n, err := command(ctx, "gh", "pr", "list", "--head", b, "--state", "merged", "--json", "number", "--jq", "length")
-		return err == nil && n != "0"
+	g.removed, g.unsaved, tidyErr = tidy(ctx, filepath.Dir(common), func(b string) []string {
+		heads, _ := command(ctx, "gh", "pr", "list", "--head", b, "--state", "merged", "--json", "headRefOid", "--jq", ".[].headRefOid")
+		return strings.Fields(heads)
 	})
-	if repair, _ := exec.CommandContext(ctx, "loto", "doctor", "-repair").CombinedOutput(); len(repair) > 0 {
-		g.removed = append(g.removed, "loto doctor: "+strings.Join(strings.Fields(string(repair)), " "))
+	repair, err := exec.CommandContext(ctx, "loto", "doctor", "-repair").CombinedOutput()
+	if msg := strings.Join(strings.Fields(string(repair)), " "); err != nil {
+		tidyErr = errors.Join(tidyErr, fmt.Errorf("loto doctor -repair: %w %s", err, msg))
+	} else if msg != "" {
+		g.removed = append(g.removed, "loto doctor: "+msg)
 	}
 	if err := write(out, "wrap "+epic.ID+", since "+since+"\n"+g.render()); err != nil {
 		return err
