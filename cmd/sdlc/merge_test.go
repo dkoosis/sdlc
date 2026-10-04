@@ -98,13 +98,17 @@ func TestRefreshPlugin(t *testing.T) {
 		}
 	}
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-	if msg := refreshPlugin(context.Background()); msg != "" {
-		t.Errorf("outside the plugin repo: %q", msg)
-	}
-	if err := os.MkdirAll(filepath.Join(repo, ".claude-plugin"), 0o755); err != nil {
+	manifest := filepath.Join(repo, ".claude-plugin", "plugin.json")
+	if err := os.MkdirAll(filepath.Dir(manifest), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(repo, ".claude-plugin", "plugin.json"), nil, 0o644); err != nil {
+	if err := os.WriteFile(manifest, []byte(`{"name": "other"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if msg := refreshPlugin(context.Background()); msg != "" {
+		t.Errorf("in another plugin's repo: %q", msg)
+	}
+	if err := os.WriteFile(manifest, []byte(`{"name": "sdlc"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if msg := refreshPlugin(context.Background()); !strings.Contains(msg, "refreshed") {

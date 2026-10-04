@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -112,9 +113,11 @@ func land(ctx context.Context, p pr) (string, error) {
 		_, err = command(ctx, "git", forward...)
 	}
 	if err != nil {
-		return msg, errors.Join(append(failed, fmt.Errorf("#%s merged, but main is not fast-forwarded: %w", n, err))...)
+		failed = append(failed, fmt.Errorf("#%s merged, but main is not fast-forwarded: %w", n, err))
+	} else {
+		msg += "main is fast-forwarded\n"
 	}
-	return msg + "main is fast-forwarded\n" + refreshPlugin(ctx), errors.Join(failed...)
+	return msg + refreshPlugin(ctx), errors.Join(failed...)
 }
 
 // refreshPlugin brings this machine's installed sdlc plugin up to the commit
@@ -126,7 +129,9 @@ func refreshPlugin(ctx context.Context) string {
 	if err != nil {
 		return ""
 	}
-	if _, err := os.Stat(filepath.Join(strings.TrimSpace(top), ".claude-plugin", "plugin.json")); err != nil {
+	manifest, _ := os.ReadFile(filepath.Join(strings.TrimSpace(top), ".claude-plugin", "plugin.json"))
+	var plugin struct{ Name string }
+	if json.Unmarshal(manifest, &plugin) != nil || plugin.Name != "sdlc" {
 		return ""
 	}
 	for _, args := range [][]string{{"plugin", "marketplace", "update", "sdlc"}, {"plugin", "update", "sdlc@sdlc"}} {
