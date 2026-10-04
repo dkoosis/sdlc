@@ -42,6 +42,8 @@ func TestPRNext(t *testing.T) {
 		{"no checks yet", []pr{{Number: 9}}, nil, "wait for CI on #9", "build"},
 		{"green: merge, no reviewer asked", []pr{{Number: 9, Checks: green, Files: []file{{Path: "cmd/sdlc/next.go"}}}}, nil, "merge #9: bin/sdlc merge 9", "ship"},
 		{"the gate: dk", []pr{{Number: 9, Checks: green, Files: []file{{Path: ".github/workflows/check.yml"}}}}, nil, "dk reviews and merges #9", "test"},
+		{"the module map: dk", []pr{{Number: 9, Checks: green, Files: []file{{Path: "docs/module-map.yaml"}}}}, nil, "dk reviews and merges #9", "test"},
+		{"another doc: merge", []pr{{Number: 9, Checks: green, Files: []file{{Path: "docs/ROADMAP.md"}}}}, nil, "merge #9", "ship"},
 		{"first PR decides", []pr{{Number: 9, Checks: green}, {Number: 8, Checks: failing}}, nil, "merge #9", "ship"},
 		{"medium score: ask cubic", []pr{{Number: 9, Checks: green, Score: at(0.3), Files: risky}}, nil, `ask cubic to review #9: gh pr comment 9 --body "@cubic-dev-ai review this PR"`, "test"},
 		{"asked: wait", []pr{{Number: 9, Checks: green, Score: at(0.3), Files: risky, Comments: []say{by("dkoosis", cubic.ask)}}}, nil, "wait for cubic's review on #9", "test"},
