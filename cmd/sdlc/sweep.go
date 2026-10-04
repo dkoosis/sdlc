@@ -32,14 +32,14 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	if dirty, err := command(ctx, "git", "status", "--porcelain"); err != nil || dirty != "" {
 		return fmt.Errorf("the checkout has uncommitted changes or is not a git repo: a sweep starts clean")
 	}
-	if err := sweepPRs(ctx, out); err != nil {
+	if err := s.sweepPRs(ctx, out); err != nil {
 		return err
 	}
 	return s.build(ctx, out)
 }
 
 // sweepPRs gives each open PR, oldest first, drafts skipped, its step.
-func sweepPRs(ctx context.Context, out io.Writer) error {
+func (s Sweep) sweepPRs(ctx context.Context, out io.Writer) error {
 	var open []pr
 	raw, err := command(ctx, "gh", "pr", "list", "--state", "open", "--json", "number,isDraft")
 	if err == nil {
@@ -54,7 +54,7 @@ func sweepPRs(ctx context.Context, out io.Writer) error {
 		if o.Draft {
 			continue
 		}
-		if err := write(out, sweepPR(ctx, strconv.Itoa(o.Number), bench)+"\n"); err != nil {
+		if err := write(out, s.sweepPR(ctx, out, strconv.Itoa(o.Number), bench)+"\n"); err != nil {
 			return err
 		}
 	}
@@ -75,7 +75,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer) error {
 		if err := write(out, b.ID+" "+b.Title+": building\n"); err != nil {
 			return err
 		}
-		line := b.ID + " " + b.Title + ": " + s.runBuilder(ctx, out, b)
+		line := b.ID + " " + b.Title + ": " + s.built(ctx, out, b)
 		if dirty, _ := command(ctx, "git", "status", "--porcelain"); dirty != "" {
 			return write(out, line+"; stopped: the builder left uncommitted changes\n")
 		}
@@ -178,17 +178,43 @@ func buildPrompt(b bead) string {
 		"Leave no uncommitted changes."
 }
 
-// runBuilder runs the builder on b, narrating it to out, and says what came
-// of it, with its time and cost. Its output goes to a log under the state
-// directory as it arrives, so tail -f shows progress. A builder past
-// s.Minutes is stopped, whatever builder it is; s.Dollars is Claude's own
-// flag, and past it claude exits non-zero, a failed builder.
-func (s Sweep) runBuilder(ctx context.Context, out io.Writer, b bead) string {
-	log := filepath.Join(filepath.Dir(benchFile()), "sweep", b.ID+".log")
+// fixPrompt is what the builder is told on the branch of a PR whose review
+// merge refuses: answer every finding, and push.
+func fixPrompt(p pr) string {
+	n := strconv.Itoa(p.Number)
+	return "Answer every review finding on PR #" + n + " (" + p.Title + "). Its branch, " + p.Branch + ", is checked out. No one is watching, so ask no questions.\n" +
+		"1. Follow /sdlc:findings for each finding: check it against the code, then fix it, file it or say why it is wrong, and reply in its thread.\n" +
+		"2. Run make check, commit with /sdlc:commit and push the branch. Do not merge the PR.\n" +
+		"Leave no uncommitted changes."
+}
+
+// fix runs the builder on p's branch to answer its findings, goes back to
+// main and waits for CI on what was pushed. It returns why it could not.
+func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
+	n := strconv.Itoa(p.Number)
+	if _, err := command(ctx, "git", "switch", "-q", p.Branch); err != nil {
+		return err.Error()
+	}
+	fail, _ := s.runBuilder(ctx, out, "pr-"+n, fixPrompt(p))
+	if _, err := command(ctx, "git", "switch", "-q", "main"); err != nil {
+		return err.Error()
+	}
+	_, _ = command(ctx, "gh", "pr", "checks", n, "--watch") // the next round reads what CI said
+	return fail
+}
+
+// runBuilder runs the builder with prompt, narrating it to out, and returns
+// why it failed, if it did, and its time and cost. Its output goes to a log
+// named name under the state directory as it arrives, so tail -f shows
+// progress. A builder past s.Minutes is stopped, whatever builder it is;
+// s.Dollars is Claude's own flag, and past it claude exits non-zero, a
+// failed builder.
+func (s Sweep) runBuilder(ctx context.Context, out io.Writer, name, prompt string) (fail, took string) {
+	log := sweepLog(name)
 	_ = os.MkdirAll(filepath.Dir(log), 0o755) // Create says why if it failed
 	f, err := os.Create(log)
 	if err != nil {
-		return "not built: " + err.Error()
+		return "not built: " + err.Error(), ""
 	}
 	defer func() { _ = f.Close() }()
 	limit := time.Duration(s.Minutes * float64(time.Minute))
@@ -199,33 +225,67 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, b bead) string {
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 10 * time.Second
 	stream, w := io.Pipe()
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(buildPrompt(b)), io.MultiWriter(f, w), f
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(prompt), io.MultiWriter(f, w), f
 	said := make(chan string, 1)
 	go func() { said <- narrate(stream, out) }()
 	err = cmd.Run()
 	_ = w.Close()
-	took := <-said
+	took = <-said
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return "stopped at the time limit (" + limit.String() + "), see " + log
+		return "stopped at the time limit (" + limit.String() + "), see " + log, ""
 	case err != nil:
-		return "the builder failed (" + err.Error() + "), see " + log + took
+		return "the builder failed (" + err.Error() + "), see " + log + took, took
+	}
+	return "", took
+}
+
+// built runs the builder on b and says what came of it.
+func (s Sweep) built(ctx context.Context, out io.Writer, b bead) string {
+	fail, took := s.runBuilder(ctx, out, b.ID, buildPrompt(b))
+	if fail != "" {
+		return fail
 	}
 	prs, _ := openPRs(ctx)
 	if p := prFor(prs, b.ID); p != nil {
 		return fmt.Sprintf("shipped as #%d", p.Number) + took
 	}
-	return "no PR opened, see " + log + took
+	return "no PR opened, see " + sweepLog(b.ID) + took
 }
 
-// sweepPR takes PR n's step and says what it did.
-func sweepPR(ctx context.Context, n string, bench map[string]bool) string {
+func sweepLog(name string) string {
+	return filepath.Join(filepath.Dir(benchFile()), "sweep", name+".log")
+}
+
+// fixRounds is how often a sweep has the builder answer a PR's findings
+// before it leaves the PR for dk (dk, 2026-10-03, nug 6428044cb5c6).
+const fixRounds = 2
+
+// sweepPR takes PR n's step and says what it did. A PR refused for its
+// review is given to the builder to answer, then read again, fixRounds
+// times at most.
+func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[string]bool) string {
 	p, threads, err := readPR(ctx, n)
 	if err != nil {
 		return "#" + n + ": not read: " + err.Error()
 	}
 	head := fmt.Sprintf("#%d %s: ", p.Number, p.Title)
 	do, b, why := sweepStep(p, threads, bench)
+	for round := 0; do == "fix"; round++ {
+		if round == fixRounds {
+			return fmt.Sprintf("%sleft for dk after %d rounds of answers: %s", head, fixRounds, why)
+		}
+		if err := write(out, head+"answering its review\n"); err != nil {
+			return head + err.Error()
+		}
+		if fail := s.fix(ctx, out, p); fail != "" {
+			return head + "left for dk: " + fail
+		}
+		if p, threads, err = readPR(ctx, n); err != nil {
+			return head + "not read: " + err.Error()
+		}
+		do, b, why = sweepStep(p, threads, bench)
+	}
 	switch do {
 	case "merge":
 		if _, err := land(ctx, p); err != nil {
@@ -244,7 +304,9 @@ func sweepPR(ctx context.Context, n string, bench map[string]bool) string {
 }
 
 // sweepStep is what a sweep does with p: merge it, ask the bot b the
-// routing table names, wait for CI or that bot, or leave it for dk.
+// routing table names, wait for CI or that bot, fix it when green and
+// refused only for its review, or leave it for dk. A PR dk reviews is
+// never fixed.
 func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bot, why string) {
 	why = refusal(p, threads, benched)
 	if why == "" {
@@ -254,8 +316,10 @@ func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bo
 	switch {
 	case p.ci() == "running":
 		return "wait", bot{}, why
-	case p.ci() != "green", p.ReviewDecision == "CHANGES_REQUESTED", !ok:
+	case p.ci() != "green", reviewer(p, benched) == "dk":
 		return "dk", bot{}, why
+	case p.ReviewDecision == "CHANGES_REQUESTED", !ok:
+		return "fix", bot{}, why
 	case !asked:
 		return "ask", b, why
 	}

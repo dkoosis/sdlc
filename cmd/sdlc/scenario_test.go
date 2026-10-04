@@ -262,6 +262,35 @@ func TestScenarioSweep(t *testing.T) {
 	}
 }
 
+// A green PR refused for a finding with no reply is given to the builder to
+// answer, then read again: merged once the finding is answered, and left for
+// dk, with merge's reason, after two rounds that leave it refused.
+func TestScenarioSweepAnswersFindings(t *testing.T) {
+	open := `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`
+	for name, tt := range map[string]struct{ answers, want string }{
+		"answered":     {"echo '{}' > \"$WORLD/gh/threads\"\n", "#5 feat: x: answering its review\n#5 feat: x: merged\n"},
+		"not answered": {"", "#5 feat: x: answering its review\n#5 feat: x: answering its review\n#5 feat: x: left for dk after 2 rounds of answers: the finding on cmd/x.go by cubic-dev-ai has no reply and is not resolved\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic("build")
+			w.branch("feat")
+			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+			w.write("gh/pr-view-5", pull(5, ""))
+			w.write("gh/threads", open)
+			w.script("claude", "cat >> \"$WORLD/prompt\"\ngit branch --show-current >> \"$WORLD/prompt\"\n"+tt.answers)
+			got, err := w.sdlc("", "sweep", "--beads", "0")
+			if err != nil || !strings.HasPrefix(got+"\n", tt.want) {
+				t.Fatalf("got %v\n%s\nwant\n%s", err, got, tt.want)
+			}
+			p, _ := os.ReadFile(w.dir + "/prompt")
+			if rounds := strings.Count(tt.want, "answering"); strings.Count(string(p), "/sdlc:findings") != rounds || strings.Count(string(p), "changes.feat\n") != rounds {
+				t.Errorf("the builder was not run %d times on the PR's branch with the findings prompt: %s", rounds, p)
+			}
+		})
+	}
+}
+
 // A builder past its time limit is stopped. The sweep goes on to the next
 // bead when the checkout is clean, and stops when it is not. The first
 // builder here never exits; the second ends at once.
