@@ -35,7 +35,8 @@ sdlc/
 ├── bin/sdlc             the engine, on PATH while the plugin is enabled;
 │                          builds .bin/sdlc from cmd/ when the source is newer
 ├── cmd/sdlc/            engine source: banner, next step, ship, land, wrap's gate
-├── hooks/hooks.json       SessionStart → bin/sdlc --hook (the banner). Only that.
+├── hooks/hooks.json       SessionStart → bin/sdlc --hook (the banner);
+│                          PreToolUse → bin/sdlc guard (R17). Only those.
 ├── skills/                the table below; each has SKILL.md · references/exemplar.md
 │   ├── north-star/        exemplar: nug 35adaf9beb4b
 │   ├── pin/

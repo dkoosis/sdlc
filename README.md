@@ -52,7 +52,7 @@ Before a step goes through, the engine checks the checkout and the PRs. Commits 
 - Install: `claude plugin marketplace add dkoosis/sdlc`, then `claude plugin install sdlc@sdlc`. That is the whole install. Every session then shows the banner, `sdlc` is on the Bash tool's PATH, and the skills are typed `/sdlc:<name>`. The marketplace also lists loto.
 - The plugin runs from a copy in Claude Code's plugin cache, and it stays current without dk: the marketplace has autoUpdate on, and `sdlc merge` refreshes the plugin as it merges a PR in this repo, so the next session runs the merge. The manifest names no version, so the commit is the version; a version line would hold every install at the cached copy.
 - `bin/sdlc` builds the engine into `.bin/` when the source is newer (it needs Go), then runs it.
-- `make check` runs vet, lint, the tests and the build, with no network.
+- `make check` runs vet, lint, the tests, the build, the size ceilings (`budget`) and the clone check (`dupe`, which needs `jscpd`), with no network.
 - `bin/sdlc --outcomes` lists the last 50 merged PRs and whether a `fix:` commit touched their files within 14 days. It's the measure of whether changes hold.
 
 ## Where things are
@@ -62,5 +62,5 @@ Before a step goes through, the engine checks the checkout and the PRs. Commits 
 - `REVIEWERS.md`: the review bots: what each costs, how each is asked, where each is switched off, and how PRs are routed.
 - `cmd/sdlc/`: the engine; `bin/sdlc` runs it.
 - `skills/`: one folder for each thing sdlc writes or does that needs judgment, each with its recipe and exemplar; `docs/layout.md` lists them.
-- `.claude-plugin/`, `hooks/hooks.json`: the plugin and its one hook, the banner.
+- `.claude-plugin/`, `hooks/hooks.json`: the plugin and its two hooks: the banner at session start, and the guard before Read, Grep and Bash.
 - `.beads/`: the epics and beads.
