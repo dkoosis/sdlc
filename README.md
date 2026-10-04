@@ -50,7 +50,7 @@ Before a step goes through, the engine checks the checkout and the PRs. Commits 
 ## Using it
 
 - Install: `claude plugin marketplace add dkoosis/sdlc`, then `claude plugin install sdlc@sdlc`. That is the whole install. Every session then shows the banner, `sdlc` is on the Bash tool's PATH, and the skills are typed `/sdlc:<name>`. The marketplace also lists loto.
-- The plugin runs from a copy in Claude Code's plugin cache. After a change merges, `claude plugin marketplace update sdlc` and `claude plugin update sdlc@sdlc` bring it up to date. The manifest names no version, so the commit is the version and the update takes every merge; a version line would hold every install at the cached copy.
+- The plugin runs from a copy in Claude Code's plugin cache, and it stays current without dk: the marketplace has autoUpdate on, and `sdlc merge` refreshes the plugin as it merges a PR in this repo, so the next session runs the merge. The manifest names no version, so the commit is the version; a version line would hold every install at the cached copy.
 - `bin/sdlc` builds the engine into `.bin/` when the source is newer (it needs Go), then runs it.
 - `make check` runs vet, lint, the tests and the build, with no network.
 - `bin/sdlc --outcomes` lists the last 50 merged PRs and whether a `fix:` commit touched their files within 14 days. It's the measure of whether changes hold.

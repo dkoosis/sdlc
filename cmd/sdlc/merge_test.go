@@ -87,3 +87,38 @@ func TestCloses(t *testing.T) {
 		t.Errorf("closes(no Closes line) = %q", got)
 	}
 }
+
+// Merging in the plugin's own repo refreshes the installed plugin; in any
+// other repo it does nothing.
+func TestRefreshPlugin(t *testing.T) {
+	dir, repo, log := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "log")
+	for name, body := range map[string]string{
+		"git":    "echo " + repo,
+		"claude": `echo "$@" >> ` + log,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	manifest := filepath.Join(repo, ".claude-plugin", "plugin.json")
+	if err := os.MkdirAll(filepath.Dir(manifest), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manifest, []byte(`{"name": "other"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if msg := refreshPlugin(context.Background()); msg != "" {
+		t.Errorf("in another plugin's repo: %q", msg)
+	}
+	if err := os.WriteFile(manifest, []byte(`{"name": "sdlc"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if msg := refreshPlugin(context.Background()); !strings.Contains(msg, "refreshed") {
+		t.Errorf("in the plugin repo: %q", msg)
+	}
+	got, _ := os.ReadFile(log)
+	if want := "plugin marketplace update sdlc\nplugin update sdlc@sdlc\n"; string(got) != want {
+		t.Errorf("claude ran %q, want %q", got, want)
+	}
+}
