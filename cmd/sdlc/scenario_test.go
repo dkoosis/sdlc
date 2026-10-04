@@ -418,7 +418,8 @@ func TestWrapScenarios(t *testing.T) {
 		t.Errorf("--drop: got %v\n%s", err, got)
 	}
 	got, _ = w.sdlc("")
-	if !strings.Contains(got, "handoff: PR 9 merged. Added, removed or refused: a test. Still serves the North Star: yes\n") || strings.Contains(got, "vsq.6") {
+	if !strings.Contains(strings.Join(strings.Fields(got), " "), "handoff: PR 9 merged. Added, removed or refused: a test. Still serves the North Star: yes") || // the banner wraps to the terminal's width
+		strings.Contains(got, "vsq.6") {
 		t.Errorf("the banner shows the handoff without its next: got\n%s", got)
 	}
 }
