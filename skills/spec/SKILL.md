@@ -18,8 +18,6 @@ bead body, not a file: `/sdlc:epic`.
    - **Prior decisions**: what is already decided and not up for
      discussion here.
    - **Requirements**: numbered `R1`, `R2`, …, grouped under plain headings.
-   - **Decision rules**: only when the project has rules for choosing
-     between goals; numbered, each headed by the question it answers.
    - **Open questions**: numbered `Q1`, `Q2`, …, each a question someone
      can answer.
 4. Write each requirement as one obligation:

@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -71,8 +70,8 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 	root, err := command(ctx, "git", "rev-parse", "--show-toplevel")
 	if cli.Hook && (err != nil || !exists(filepath.Join(root, ".beads"))) {
 		// the plugin runs in every session; where bd does not track the
-		// work there is no report, only the rules
-		return writeHook(out, "", rules)
+		// work there is no report
+		return nil
 	}
 	if err != nil {
 		return err
@@ -85,14 +84,8 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 	if !cli.Hook {
 		return write(out, s)
 	}
-	return writeHook(out, "\n"+s, banner(v, plain, 80)+"\n"+rules)
+	return writeHook(out, "\n"+s, banner(v, plain, 80))
 }
-
-// rules are the few lines kept in every session's context. The plugin
-// carries them, so no repo or machine needs rule files.
-//
-//go:embed rules.md
-var rules string
 
 // writeHook prints SessionStart hook JSON: shown is what dk sees, when
 // there is anything to show, and agent is what goes into the session's

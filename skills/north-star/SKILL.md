@@ -7,14 +7,14 @@ Stored in the vault, not the repo: `<vault>/projects/<owner>/<repo>/NORTH_STAR.m
 (the vault is `$SDLC_VAULT`, default `~/nugbases/dk`). The exemplar is
 `references/exemplar.md`.
 
-1. Read the exemplar. It is a decision document, about 30 lines, not a
+1. Read the exemplar. It is a headline and its measures, about 15 lines, not a
    description of the project.
 2. Write one sentence of purpose on a line that starts with `★`. The banner
    shows that line at the start of every session.
 3. Write about five measures. Each names a direction (decreases, without dk
    restating), not a number.
-4. Write about five rules. Head each with the question an agent is facing
-   when it needs the rule ("Should I ask dk?").
+4. Write nothing else: no rules, no description. A rule belongs in the repo's
+   spec.
 5. Show dk the draft. It steers every session, so it is dk's to approve;
    write the file once dk has.
 6. Run `sdlc`: the banner's first line is the new headline.

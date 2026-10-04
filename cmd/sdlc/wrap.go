@@ -78,7 +78,7 @@ var addedFunc = regexp.MustCompile(`^\+func (?:\([^)]*\) )?(\w+)`)
 // settings files touched. A group with nothing is not shown. The session
 // judges each line (skills/wrap/SKILL.md); nothing here refuses one.
 func changes(ctx context.Context, base string) string {
-	diff, _ := command(ctx, "git", "diff", "-U0", base, "--", "*.go", "AGENTS.md", "CLAUDE.md", "cmd/sdlc/rules.md", ".claude/rules")
+	diff, _ := command(ctx, "git", "diff", "-U0", base, "--", "*.go", "AGENTS.md", "CLAUDE.md", ".claude/rules")
 	var code, tests, steer []string
 	file := ""
 	for line := range strings.SplitSeq(diff, "\n") {

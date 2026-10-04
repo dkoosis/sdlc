@@ -193,7 +193,7 @@ func TestScenarioBanner(t *testing.T) {
 	if err != nil || json.Unmarshal([]byte(hook), &h) != nil {
 		t.Fatalf("--hook is not JSON: %v\n%s", err, hook)
 	}
-	if escapes.ReplaceAllString(strings.TrimSpace(h.SystemMessage), "") != strings.TrimSpace(report) || !strings.Contains(h.HookSpecificOutput.AdditionalContext, "run the command that shows it") {
+	if escapes.ReplaceAllString(strings.TrimSpace(h.SystemMessage), "") != strings.TrimSpace(report) || strings.TrimSpace(h.HookSpecificOutput.AdditionalContext) != strings.TrimSpace(report) {
 		t.Errorf("--hook: systemMessage %q, context %q", h.SystemMessage, h.HookSpecificOutput.AdditionalContext)
 	}
 }
