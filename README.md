@@ -61,6 +61,6 @@ Before a step goes through, the engine checks the checkout and the PRs. Commits 
 - `AGENTS.md`: how agents work here, and what a reviewer checks.
 - `REVIEWERS.md`: the review bots: what each costs, how each is asked, where each is switched off, and how PRs are routed.
 - `cmd/sdlc/`: the engine; `bin/sdlc` runs it.
-- `skills/`: one folder per artifact sdlc writes, each with its recipe and exemplar.
+- `skills/`: one folder for each thing sdlc writes or does that needs judgment, each with its recipe and exemplar; `docs/layout.md` lists them.
 - `.claude-plugin/`, `hooks/hooks.json`: the plugin and its one hook, the banner.
 - `.beads/`: the epics and beads.
