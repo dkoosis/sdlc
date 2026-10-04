@@ -40,6 +40,8 @@ func TestMergeRefusal(t *testing.T) {
 		{"dk reviews it", pr{Checks: green, Files: []file{{Path: "SPEC.md"}}}, nil, "dk reviews and merges"},
 		{"medium score, no review", pr{Number: 9, Checks: green, Score: at(0.3), Files: []file{{Path: "cmd/x.go", Additions: 60}}}, nil, "snipe scores it 0.30 and it changes 60 lines of code: ask cubic to review #9"},
 		{"medium score, reviewed: merge", pr{Checks: green, Score: at(0.3), Files: []file{{Path: "cmd/x.go", Additions: 60}}, Reviews: []say{by("cubic-dev-ai", "")}}, nil, ""},
+		{"deletes test lines, no review", pr{Number: 9, Checks: green, Files: []file{{Path: "cmd/x_test.go", Deletions: 5}}}, nil, "it deletes test lines: ask codex to review #9"},
+		{"deletes test lines, reviewed: merge", pr{Checks: green, Files: []file{{Path: "cmd/x_test.go", Deletions: 5}}, Reviews: []say{by(codex.login, "")}}, nil, ""},
 		{"a finding with no reply", pr{Checks: green, Files: code}, inline(false, "cubic-dev-ai"), "the finding on cmd/x.go by cubic-dev-ai has no reply"},
 		{"a finding replied to: merge", pr{Checks: green, Files: code}, inline(false, "cubic-dev-ai", "dkoosis"), ""},
 		{"a finding resolved: merge", pr{Checks: green, Files: code}, inline(true, "cubic-dev-ai"), ""},

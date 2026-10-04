@@ -59,6 +59,7 @@ Review is spent by what the change is, not by who has budget (dk, 2026-10-01). T
 | The change | Reviewer |
 |---|---|
 | touches the spec, `AGENTS.md`, `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config, `.github/` or `docs/module-map.yaml` | dk |
+| deletes lines from a Go test file, and no other row names dk or a bot | codex, or cubic when codex is benched; with both benched it waits |
 | changes no code (markdown and Go tests are not counted) | no one; green CI is enough |
 | no score: snipe could not measure | no bot; the banner says why |
 | score 0.35 or more | dk |

@@ -62,9 +62,18 @@ func (p pr) codeLines() int {
 	return n
 }
 
+// cutsTests is whether p deletes lines from a Go test file. CI passes more
+// easily with fewer tests, so a deletion buys a second reader (sdlc-4w6.6).
+func (p pr) cutsTests() bool {
+	return slices.ContainsFunc(p.Files, func(f file) bool { return strings.HasSuffix(f.Path, "_test.go") && f.Deletions > 0 })
+}
+
 // weight is the facts p is routed on, in words.
 func (p pr) weight() string {
 	lines := " and it changes " + strconv.Itoa(p.codeLines()) + " lines of code"
+	if p.cutsTests() {
+		lines += ", and it deletes test lines"
+	}
 	if p.Score == nil {
 		return "snipe could not score it (" + p.Unscored + ")" + lines
 	}
@@ -73,7 +82,9 @@ func (p pr) weight() string {
 
 // reviewer is who reviews p: dk when it touches dkReviews or scores high;
 // else the first bot in the score's row of the routing table that is not
-// benched; else no one.
+// benched; else no one. A PR that deletes test lines always gets a bot: the
+// low row's when nothing else names one, and when every bot is benched the
+// row's first, so the PR waits and does not merge unread.
 func reviewer(p pr, benched map[string]bool) string {
 	for _, f := range p.Files {
 		for _, n := range dkReviews {
@@ -82,22 +93,27 @@ func reviewer(p pr, benched map[string]bool) string {
 			}
 		}
 	}
-	lines := p.codeLines()
+	lines, cuts := p.codeLines(), p.cutsTests()
 	row := forLow
 	switch {
 	case lines == 0, p.Score == nil:
-		return ""
+		if !cuts {
+			return ""
+		}
 	case *p.Score >= high:
 		return "dk"
 	case *p.Score >= medium:
 		row = forMedium
-	case lines < small:
+	case lines < small && !cuts:
 		return ""
 	}
 	for _, b := range row {
 		if !benched[b.name] {
 			return b.name
 		}
+	}
+	if cuts {
+		return row[0].name
 	}
 	return ""
 }
