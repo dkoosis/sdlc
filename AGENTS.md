@@ -22,4 +22,4 @@ The metric: `bin/sdlc --outcomes` lists the last 50 merged PRs and whether a `fi
 
 ## Parts
 
-`cmd/sdlc/` is the engine; `bin/sdlc --help` lists its commands, and `bin/sdlc` rebuilds it when the source is newer. `make check` runs vet, lint, test and build, with no network.
+`cmd/sdlc/` is the engine; `bin/sdlc --help` lists its commands, and `bin/sdlc` rebuilds it when the source is newer. `make check` runs vet, lint, test, build, budget and dupe, with no network.
