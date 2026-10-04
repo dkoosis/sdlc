@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -43,10 +44,10 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 		return fmt.Errorf("#%s not merged: %s", n, reason)
 	}
 	msg, err := land(ctx, p)
-	if err != nil {
-		return err
+	if werr := write(out, msg); err == nil {
+		err = werr
 	}
-	return write(out, msg)
+	return err
 }
 
 // readPR reads PR n as merge judges it: its state, its snipe score and its
@@ -82,33 +83,35 @@ func readPR(ctx context.Context, n string) (pr, []thread, error) {
 	return p, reply.Data.Repository.PullRequest.Threads.Nodes, nil
 }
 
-// land merges p, fast-forwards main and closes the beads p closes. Call it
-// only once refusal has none.
+// land merges p, closes the beads p closes and fast-forwards main. A step
+// that fails does not stop the ones after it, and land returns what it did. Call it only once refusal has none.
 func land(ctx context.Context, p pr) (string, error) {
 	n := strconv.Itoa(p.Number)
 	if _, err := command(ctx, "gh", "pr", "merge", n, "--squash", "--delete-branch"); err != nil {
 		return "", err
 	}
+	msg := fmt.Sprintf("merged #%s %s\n", n, p.Title)
+	var failed []error
+	for _, id := range closes(p.Body) {
+		if _, err := command(ctx, "bd", "close", id, "--reason", "Merged as PR "+n+": "+p.Title); err != nil {
+			failed = append(failed, fmt.Errorf("#%s merged, but %s is not closed: %w", n, id, err))
+			continue
+		}
+		msg += "closed " + id + "\n"
+	}
 	// gh moves the checkout to main when it was on the PR's branch
 	branch, err := command(ctx, "git", "branch", "--show-current")
-	if err != nil {
-		return "", err
-	}
 	forward := []string{"fetch", "origin", "main:main"}
 	if branch == "main" {
 		forward = []string{"pull", "--ff-only", "origin", "main"}
 	}
-	if _, err := command(ctx, "git", forward...); err != nil {
-		return "", fmt.Errorf("#%s merged, but main is not fast-forwarded: %w", n, err)
+	if err == nil {
+		_, err = command(ctx, "git", forward...)
 	}
-	msg := fmt.Sprintf("merged #%s %s; main is fast-forwarded\n", n, p.Title)
-	for _, id := range closes(p.Body) {
-		if _, err := command(ctx, "bd", "close", id, "--reason", "Merged as PR "+n+": "+p.Title); err != nil {
-			return "", fmt.Errorf("#%s merged, but %s is not closed: %w", n, id, err)
-		}
-		msg += "closed " + id + "\n"
+	if err != nil {
+		return msg, errors.Join(append(failed, fmt.Errorf("#%s merged, but main is not fast-forwarded: %w", n, err))...)
 	}
-	return msg, nil
+	return msg + "main is fast-forwarded\n", errors.Join(failed...)
 }
 
 var closesLine = regexp.MustCompile(`(?m)^Closes: (\S+)\s*$`)
