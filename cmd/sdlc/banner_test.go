@@ -56,7 +56,7 @@ func TestBannerLastHandoff(t *testing.T) {
 }
 
 // The plugin's hook runs in every session; outside a git repo, or in one bd
-// does not track, it shows dk nothing and gives the session only the rules.
+// does not track, it prints nothing.
 func TestHookWithoutBeads(t *testing.T) {
 	for _, git := range []bool{false, true} {
 		dir := t.TempDir()
@@ -69,17 +69,17 @@ func TestHookWithoutBeads(t *testing.T) {
 		var out strings.Builder
 		err := run(t.Context(), CLI{Hook: true}, &out)
 		got := out.String()
-		if err != nil || strings.Contains(got, "systemMessage") || !strings.Contains(got, "give its title") {
-			t.Errorf("git=%v: run = %v, printed %q; want the rules as context and no message", git, err, got)
+		if err != nil || got != "" {
+			t.Errorf("git=%v: run = %v, printed %q; want nothing", git, err, got)
 		}
 	}
 }
 
-// In a repo bd tracks, the session's context is the report and then the
-// rules; what dk sees is the report alone.
-func TestHookCarriesRules(t *testing.T) {
+// In a repo bd tracks, dk sees the styled report and the session's context
+// is the plain one.
+func TestHookSplitsReport(t *testing.T) {
 	var out strings.Builder
-	if err := writeHook(&out, "shown", "report\n"+rules); err != nil {
+	if err := writeHook(&out, "shown", "report"); err != nil {
 		t.Fatal(err)
 	}
 	var h struct {
@@ -91,7 +91,7 @@ func TestHookCarriesRules(t *testing.T) {
 	if err := json.Unmarshal([]byte(out.String()), &h); err != nil {
 		t.Fatal(err)
 	}
-	if h.SystemMessage != "shown" || !strings.HasPrefix(h.Specific.Context, "report\n") || !strings.Contains(h.Specific.Context, "run the command that shows it") {
-		t.Errorf("hook = %+v, want the report shown and the rules after it in context", h)
+	if h.SystemMessage != "shown" || h.Specific.Context != "report" {
+		t.Errorf("hook = %+v, want the report shown and in context", h)
 	}
 }

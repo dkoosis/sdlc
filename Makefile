@@ -59,7 +59,7 @@ build: ## Build .bin/sdlc, which bin/sdlc runs (version-stamped)
 budget: ## Fail when the repo is past a ceiling (MAX_* above)
 	@fail=0; files() { git ls-files -co --exclude-standard -- "$$@" ':!.beads'; }; \
 	over() { printf '%-15s %6d / %d\n' "$$1" "$$2" "$$3"; if [ "$$2" -gt "$$3" ]; then echo "  over: cut it back, or ask dk to raise the ceiling"; fail=1; fi; }; \
-	over always-on "$$(cat AGENTS.md CLAUDE.md cmd/sdlc/rules.md | wc -c)" $(MAX_ALWAYS_ON_BYTES); \
+	over always-on "$$(cat AGENTS.md CLAUDE.md | wc -c)" $(MAX_ALWAYS_ON_BYTES); \
 	over md-words "$$(files '*.md' | xargs cat | wc -w)" $(MAX_MD_WORDS); \
 	over go-lines "$$(files '*.go' ':!*_test.go' | xargs cat | wc -l)" $(MAX_GO_LINES); \
 	over go-deps "$$(go list -m -f '{{if not (or .Main .Indirect)}}{{.Path}}{{end}}' all | grep -c .)" $(MAX_GO_DEPS); \

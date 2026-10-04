@@ -37,7 +37,7 @@ sdlc/
 ├── cmd/sdlc/            engine source: banner, next step, ship, land, wrap's gate
 ├── hooks/hooks.json       SessionStart → bin/sdlc --hook (the banner). Only that.
 ├── skills/                the table below; each has SKILL.md · references/exemplar.md
-│   ├── north-star/        exemplar: nug c7cb226a4fce
+│   ├── north-star/        exemplar: nug 35adaf9beb4b
 │   ├── pin/
 │   ├── inquiry/           assets/template.md (Brief, cites source)
 │   ├── decision/
@@ -75,8 +75,7 @@ skill: `bin/sdlc merge` merges.
 Not in the tree, on purpose: stage folders (Claude Code loads skills one level
 deep), a skill for ship or land (they are verbs of the engine; a session runs
 them, it does not write them), rules files (enforcement moves to wrap's gate
-and to scripts; the few rules kept in every session's context are
-`cmd/sdlc/rules.md`, which the SessionStart hook carries), an installer (hooks.json and bin/ are picked up by the
+and to scripts; no rules ride in a session's context), an installer (hooks.json and bin/ are picked up by the
 loader), a top-level references/ (each reference lives in the folder of the
 skill it serves), a plan document (the epic and its beads are the plan), ADRs
 (decisions are nugs), the backlog sweep (one verb over `next`), and `cc` (a

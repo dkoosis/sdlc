@@ -127,9 +127,8 @@ func (p pr) ci() string {
 // session. reviewer (review.go) reads it. Not .claude-plugin/: a version bump only carries reviewed
 // changes. A name ending in "/" is a directory at the root. The module map
 // holds a repo's walls and test ceilings (mnemd); a repo without one is not
-// affected. rules.md is in every session's context, so a line added to it
-// is dk's yes to give, at the merge.
-var dkReviews = []string{"SPEC.md", "AGENTS.md", "CLAUDE.md", ".claude/", "hooks/", "bin/sdlc", "Makefile", ".golangci.yml", ".github/", "docs/module-map.yaml", "cmd/sdlc/rules.md"}
+// affected.
+var dkReviews = []string{"SPEC.md", "AGENTS.md", "CLAUDE.md", ".claude/", "hooks/", "bin/sdlc", "Makefile", ".golangci.yml", ".github/", "docs/module-map.yaml"}
 
 // prNext is the step the first open PR needs, ahead of any bead: finish
 // what is shipping before starting more. benched is the reviewers out of

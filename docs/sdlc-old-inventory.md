@@ -225,11 +225,9 @@ capability that changes fold into; one lifecycle 2026-08-25, requirements work
 is a toolkit not a stage.
 
 **North Star, the shape that worked (dk, 2026-09-30, nug c7cb226a4fce).**
-~30 lines: one sentence of purpose; five measures that name a direction, not a
-number; five rules, each headed by the question an agent is facing when it needs
-the rule ("Should I ask dk?", "Something went wrong. What do I change?"). It is
-a decision document, not a description. Carry the pattern: every steering
-artifact is indexed by the decision it answers.
+One sentence of purpose and five measures that name a direction, not a number.
+That North Star also had five rules. dk cut the rules from every North Star on
+2026-10-04: they duplicated the spec and grew unchecked.
 
 ## The artifacts (proposed 2026-09-30; dk curates the exemplars)
 
@@ -309,10 +307,11 @@ dk's call: trim without mercy. A line starts deleted and comes back only when
 its absence causes a failure we see. The exception is a breach that cannot be
 undone, which cannot wait to be seen.
 
-Two lines stand: name a thing by its title (line 1) and run the command before
-reporting a state (line 2). The secrets line is a hook now (`sdlc guard`
-refuses a read that would print one). Their wording is `cmd/sdlc/rules.md`,
-the one place it is edited.
+Two lines stood until 2026-10-04: name a thing by its title (line 1) and run
+the command before reporting a state (line 2). Both are deleted now and no line
+rides in a session's context; one comes back only when its absence causes a
+failure we see. The secrets line is a hook (`sdlc guard` refuses a read that
+would print one).
 
 | File | Verdict | Why |
 |---|---|---|
