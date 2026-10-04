@@ -65,7 +65,8 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 // prBody is the PR's body: what the session wrote, then a Closes line for
 // each bead. It refuses a body that lacks one of a bead's acceptance clauses
 // (one a line) word for word, so the PR reads without its bead, or one of
-// the template's lines, which .github/workflows/shape.yml also checks.
+// the template's lines. It is the one check of a PR's shape: the guard sends
+// gh pr create here.
 func prBody(text string, closes []bead) (string, error) {
 	for _, want := range []string{"## Goal\n", "North Star measure:", "## What\n", "Not:", "## Acceptance Criteria\n", "- ["} {
 		if !strings.Contains("\n"+text, "\n"+want) {

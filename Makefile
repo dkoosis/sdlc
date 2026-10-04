@@ -17,14 +17,13 @@ JSCPD_VER := 5.1.2
 # one (the Makefile is a dk path, cmd/sdlc/github.go); lower one when the
 # repo shrinks. Always-on (the bytes in every session's context: AGENTS.md,
 # CLAUDE.md, the rules) and Go deps sit at the count of 2026-10-02, so any
-# growth is dk's; the rest have about 10% room over it, so ordinary work
-# fits and dk is asked when the room runs out, not at each function.
+# growth is dk's; markdown and Go have about 10% room over it. Tests and
+# files have no ceiling: a full one made builders cut working checks to fit
+# (the sweep of 2026-10-03).
 MAX_ALWAYS_ON_BYTES := 2015
 MAX_GO_DEPS := 1
 MAX_MD_WORDS := 20700
 MAX_GO_LINES := 2530
-MAX_TEST_LINES := 1150
-MAX_FILES := 80
 
 # One lint cache per checkout, so worktrees never replay each other's findings.
 export GOLANGCI_LINT_CACHE ?= $(CURDIR)/.cache/golangci-lint
@@ -63,8 +62,6 @@ budget: ## Fail when the repo is past a ceiling (MAX_* above)
 	over always-on "$$(cat AGENTS.md CLAUDE.md cmd/sdlc/rules.md | wc -c)" $(MAX_ALWAYS_ON_BYTES); \
 	over md-words "$$(files '*.md' | xargs cat | wc -w)" $(MAX_MD_WORDS); \
 	over go-lines "$$(files '*.go' ':!*_test.go' | xargs cat | wc -l)" $(MAX_GO_LINES); \
-	over test-lines "$$(files '*_test.go' | xargs cat | wc -l)" $(MAX_TEST_LINES); \
-	over files "$$(files | wc -l)" $(MAX_FILES); \
 	over go-deps "$$(go list -m -f '{{if not (or .Main .Indirect)}}{{.Path}}{{end}}' all | grep -c .)" $(MAX_GO_DEPS); \
 	exit $$fail
 
