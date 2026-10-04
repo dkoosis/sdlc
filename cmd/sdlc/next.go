@@ -205,5 +205,5 @@ func withoutNext(text string) string {
 	if i := strings.Index(strings.ToLower(text), "next:"); i >= 0 {
 		text = text[:i]
 	}
-	return strings.TrimRight(text, " ;.")
+	return strings.TrimRight(text, " ;.\n")
 }

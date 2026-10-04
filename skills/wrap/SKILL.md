@@ -21,7 +21,11 @@ Then write the handoff:
 
     bin/sdlc wrap --where "…" --added "…" --aligned "…" --next "…"
 
-`--where` says what landed and where things stand; for anything that can
-change after you post it, give the command that shows it, not the claim.
-wrap refuses while `--where`, `--added` or `--aligned` is blank. The next
-banner shows the handoff. The exemplar is `references/exemplar.md`.
+The handoff holds only what bd and git cannot show: what dk decided, what
+was refused and why. Merged PRs, closed beads and counts are already there.
+`--where` says where things stand; for anything that can change after you
+post it, give the command that shows it, not the claim. wrap refuses while
+`--where`, `--added` or `--aligned` is blank, and refuses an answer over 40
+words. The next banner shows the handoff, one line per answer; the whole
+comment stays readable with `bd comments <epic>`. The exemplar is
+`references/exemplar.md`.

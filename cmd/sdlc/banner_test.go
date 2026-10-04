@@ -18,6 +18,11 @@ func TestBanner(t *testing.T) {
 	if got != want {
 		t.Errorf("plain banner\n got %q\nwant %q", got, want)
 	}
+	// a handoff as wrap writes it: each answer on its own line, wrapped under itself
+	e.handoff = "handoff:\nwhere: PR 9 merged and main is green\nadded: a test"
+	if got, want := banner(v, plain, 24), "  handoff:\n  where: PR 9 merged\n    and main is green\n  added: a test\n\n▶"; !strings.Contains(got, want) {
+		t.Errorf("a handoff in lines\n got %q\nwant %q", got, want)
+	}
 	if got := banner(v, bold, 80); strings.Contains(got, "38;5;") || !strings.Contains(got, "\033[1mNext (build):") {
 		t.Errorf("bold banner should only embolden: %q", got)
 	}

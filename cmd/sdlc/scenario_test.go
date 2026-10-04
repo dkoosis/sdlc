@@ -272,7 +272,7 @@ func TestScenarioWrap(t *testing.T) {
 	if got, err := w.sdlc("", answers...); err != nil || !strings.HasSuffix(got, "handoff written on "+epic) {
 		t.Fatalf("got %v\n%s", err, got)
 	}
-	if got := w.bd("comments", epic); !strings.Contains(got, "handoff: PR 9 merged.") {
+	if got := w.bd("comments", epic); !strings.Contains(got, "where: PR 9 merged.") {
 		t.Errorf("the handoff is not on the epic: %s", got)
 	}
 	branches := w.git("branch", "--format=%(refname:short)")
@@ -280,7 +280,7 @@ func TestScenarioWrap(t *testing.T) {
 		t.Errorf("wrap should delete the merged branch and keep the unpushed one; branches:\n%s", branches)
 	}
 	got, _ := w.sdlc("")
-	if !strings.Contains(strings.Join(strings.Fields(got), " "), "handoff: PR 9 merged. Added, removed or refused: a test. Still serves the North Star: yes") { // the banner wraps to the terminal's width
+	if !strings.Contains(strings.Join(strings.Fields(got), " "), "handoff: where: PR 9 merged. added: a test. aligned: yes") { // the banner wraps to the terminal's width
 		t.Errorf("the banner does not show the handoff: got\n%s", got)
 	}
 }
