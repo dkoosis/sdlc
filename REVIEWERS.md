@@ -34,13 +34,13 @@ Check who is benched: `bat ~/.local/state/sdlc/benched.tsv`. Each line is a revi
 | codex | comments from `chatgpt-codex-connector[bot]` | its comment | chatgpt.com/codex/settings/code-review: one personal "Auto review" switch; a repo follows it or overrides it to on. No API | personal switch off, every repo on "follow", 2026-09-17 |
 | copilot | a review from `copilot-pull-request-reviewer[bot]` | its review event | a repo ruleset named `copilot-review`; `gh api repos/dkoosis/<repo>/rulesets` lists it | account setting off, 16 rulesets deleted, 2026-09-17 |
 | surmado | a comment from `surmado-code-review[bot]` | its comment | `surmado-code-review.yml` in the private `dkoosis/.github` repo, `auto_review_on_open: false`, for every repo. A repo's own copy overrides it: keep none | off for every repo, 2026-09-21 |
-| CodeRabbit | a review from `coderabbitai[bot]`, and a commit status | - | github.com/apps/coderabbitai, Configure, repo list; `.coderabbit.yaml` optional | automatic review off, 2026-09-17 |
+| CodeRabbit | a review from `coderabbitai[bot]`, and a commit status | - | github.com/apps/coderabbitai, Configure, repo list; `dkoosis/coderabbit` holds the one `.coderabbit.yaml` | automatic review off, 2026-09-17 |
 
 ## Noise seen, and its cure
 
 | Seen | On | Cure | Done |
 |---|---|---|---|
-| CodeRabbit sets a commit status, "Review skipped: automatic reviews are disabled", on every PR | sdlc PRs 30, 31, 32, 2026-10-01 | `.coderabbit.yaml` with `reviews.commit_status: false` and `reviews.review_status: false`. Do not take the repo off its list | sdlc: yes, checked 2026-10-04 on PR 80. Other repos: no; each needs the file |
+| CodeRabbit sets a commit status, "Review skipped: automatic reviews are disabled", on every PR | sdlc PRs 30, 31, 32, 2026-10-01 | One `.coderabbit.yaml` for every repo, in the private repo `dkoosis/coderabbit`, with `reviews.commit_status: false` and `reviews.review_status: false`; a repo needs no file of its own. Do not take a repo off CodeRabbit's list | every repo: yes, checked 2026-10-04 on upcheck PR 7, which has no file, and on the PR that removed sdlc's own |
 | cubic adds a check run, "Automatic AI review not started after branch rewrite", after a force-push | sdlc PR 32, 2026-10-01 | Not known. Do not take the repo off cubic's list: a summon in a repo the app cannot see gets no reply and no error | no |
 | Out-of-quota notices: 56 of 122 bot comments on the last 12 PRs of five repos | 2026-09-17 | Rule 1, and benching a reviewer that says it is out of quota | yes |
 
