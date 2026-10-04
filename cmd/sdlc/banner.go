@@ -111,15 +111,15 @@ func banner(v view, st style, width int) string {
 }
 
 // handoffLines is a handoff, dimmed: each answer on its own line, its label
-// first, wrapped under itself. One in the old one-paragraph form is one
-// block.
+// first, wrapped under itself. One in the old one-paragraph form, which
+// does not open "handoff:" on a line of its own, is one block.
 func handoffLines(h string, st style, width int) string {
-	indent := "  "
-	if strings.Contains(h, "\n") {
-		indent = "    "
+	indent, lines := "  ", []string{h}
+	if strings.HasPrefix(h, "handoff:\n") {
+		indent, lines = "    ", strings.Split(h, "\n")
 	}
 	var b strings.Builder
-	for line := range strings.SplitSeq(h, "\n") {
+	for _, line := range lines {
 		fmt.Fprintf(&b, "  %s\n", st.sgr("38;5;245", wrap(line, width-len(indent), indent)))
 	}
 	return b.String()
