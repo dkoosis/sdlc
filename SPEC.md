@@ -11,7 +11,7 @@ An SDLC is a state machine with a goal. At the start of every session, an agent 
 ## Non-goals
 
 - A pipeline. Work moves back as well as forward (R3).
-- An engine that decides or acts. It proposes; the agent and dk decide (R8).
+- A report that decides or acts. It proposes; the agent and dk decide (R8). `sdlc sweep` acts, and only on what the report proposes (R18).
 - Loops for the project and for the single bead. Projects, epics and beads each have a goal, shaping, a breakdown, a build and a check, but we build for the epic first and extend up or down only when use shows the need.
 - Carrying sdlc-old over whole. A piece comes across only when it earns its place.
 - False precision in alignment (R10).
@@ -67,6 +67,10 @@ Check: `bd ready` lists settled beads while a sibling is still open.
 
 Check: `bd list --label needs-dk`; `TestNext` has the engine name the question as the next step.
 
+**R19.** An epic MUST say what it changes in this spec, in a line `Spec: …` or `Spec: none`. When the epic closes, that change MUST be opened as a PR to `SPEC.md`.
+
+Check: `TestNext` has the engine name the PR as part of closing an epic whose line is not `none`.
+
 ### The engine
 
 **R7.** The engine MUST be a small, mostly deterministic tool that reads:
@@ -75,9 +79,9 @@ Check: `bd list --label needs-dk`; `TestNext` has the engine name the question a
 - the state: each epic's stage, its artifacts and beads, and code health and activity (Snipe, Git, GitHub);
 - the handoff: the last session's context and its likely next step.
 
-Check: `TestBanner`, `TestBannerPRsAndNotes` and `TestLastHandoff`; the tests run with no model and no network. Snipe is not read yet (Q2).
+Check: `TestBanner`, `TestBannerPRsAndNotes` and `TestLastHandoff`; the tests run with no model and no network. Snipe's risk score routes review (R16); its code health is not in the report yet (Q2).
 
-**R8.** The engine MUST propose one or two next steps, each with its reason and the stage it serves. It MUST NOT take the step: the agent and dk decide.
+**R8.** The report MUST propose one or two next steps, each with its reason and the stage it serves. It MUST NOT take the step: the agent and dk decide. Only `sdlc sweep` takes steps without them, and only the ones the report names (R18).
 
 Check: `TestNext`; the report's `▶ Next (<stage>): …` and `why:` lines.
 
@@ -97,9 +101,9 @@ Check: `TestNextAligns` has the engine stop a move when the epic's goal names no
 
 Check: `bd state <epic> stage` and `bd comments <epic>` show them; `TestWrapHandoff`.
 
-**R12.** The report MUST show as a banner at session start, after `/clear` and on demand, in the house palette. The stage strip uses `▪` for done (sage) and current (gold, name in bold), and `▫` for not started.
+**R12.** The report MUST show as a banner at session start, after `/clear` and on demand, in the house palette. The stage strip uses `▪` for done (sage) and current (gold, name in bold), and `▫` for not started. At session start the session's context MUST get the report and nothing else, and in a repo bd does not track, nothing.
 
-Check: `TestBanner`; `hooks/hooks.json` runs it at SessionStart; `bin/sdlc` prints it on demand.
+Check: `TestBanner`, `TestHookSplitsReport` and `TestHookWithoutBeads`; `hooks/hooks.json` runs it at SessionStart; `bin/sdlc` prints it on demand.
 
 **R13.** The North Star MUST be read from `<vault>/projects/<owner>/<repo>/NORTH_STAR.md`, and the banner MUST show its ★ headline.
 
@@ -107,13 +111,29 @@ Check: `TestBanner`; the first line of `bin/sdlc`.
 
 ### Shipping and merging
 
-**R14.** `sdlc merge <pr>`, when called, MUST merge the PR only if CI is green, every review finding has a reply or a resolution, and the PR is not one dk reviews (the spec, the gate or what steers agents). Otherwise it MUST say why and change nothing. After the merge it MUST fast-forward main.
+**R14.** `sdlc merge <pr>`, when called, MUST merge the PR only if CI is green, the review its rating calls for is done (R16), every review finding has a reply or a resolution, and the PR is not one dk reviews. Otherwise it MUST say why and change nothing. After the merge it MUST close the beads the PR closes and fast-forward main, and in sdlc's own repo refresh the installed plugin; one of these failing MUST NOT stop the others.
 
-Check: `TestMergeRefusal` has one row for each refusal and for the merge.
+Check: `TestMergeRefusal` has one row for each refusal and for the merge; `TestLandKeepsGoing`; `TestRefreshPlugin`.
 
-**R15.** `sdlc ship`, when called, MUST push the branch and open its PR in one call. It MUST refuse without `--closes <bead>` or `--closes none`, and refuse a title that is not in the house style. The PR's body MUST carry the bead's Story and Acceptance Criteria. Run again on a branch whose PR is open, it MUST push to that PR.
+**R15.** `sdlc ship`, when called, MUST push the branch and open its PR in one call. It MUST refuse without `--closes <bead>` or `--closes none`, and refuse a title that is not in the house style. It MUST refuse, before it pushes, a body that lacks the Goal, What or Acceptance Criteria heading or one of the bead's acceptance clauses. Run again on a branch whose PR is open, it MUST push to that PR.
 
-Check: `TestPRBody` and `TestTitleFault`.
+Check: `TestPRBody`, `TestTitleFault` and `TestScenarioShipRefusesBadBodyBeforePushing`.
+
+**R17.** Where bd tracks the work, a PR MUST be opened only by `sdlc ship`: the plugin's guard MUST refuse a tool call that opens one another way. The guard MUST also refuse a tool call that would print a secrets file, because a printed secret cannot be taken back.
+
+Check: `TestGuard`; `hooks/hooks.json` runs `sdlc guard` before Read, Grep and Bash.
+
+### Review
+
+**R16.** Each PR MUST be rated high, medium, low or none, from what it touches, snipe's risk score for its diff and the lines of code it changes; the table is in `REVIEWERS.md`. The rating and its reason MUST be on the PR, as the `sdlc/review` status on its head commit, so a push is rated again. The rating decides who reviews: dk at high, a review bot at medium and low, no one at none, where green CI is enough. A PR that touches the spec, the gate or what steers agents is high. A PR that deletes lines from a test MUST get a reviewer. No score from snipe is not a low score.
+
+Check: `TestRate`, `TestReviewer` and `TestScenarioRating`; `gh pr checks <n>` shows the rating.
+
+### Working while dk is away
+
+**R18.** `sdlc sweep`, when called, MUST give each open PR the step `sdlc merge` and the report give it: merge it, ask the bot its rating names, have a builder answer its findings (twice at most), or leave it for dk. It MUST then build the beads the report would name next, one at a time, each through to a PR, within its limits on beads, minutes and dollars. It MUST NOT merge or fix a PR dk reviews, and MUST NOT build a bead that waits on a question. It MUST print one line for each PR and bead: what it did, or why it did not.
+
+Check: `TestSweepStep`, `TestToBuild`, `TestScenarioSweep`, `TestScenarioSweepAnswersFindings` and `TestScenarioSweepTimeLimit`.
 
 ## Decision rules
 
@@ -132,4 +152,4 @@ Each rule answers a decision that comes up while working. They are judgment, so 
 
 **Q1.** How are the North Star measures instrumented?
 
-**Q2.** How does Snipe become an input to the engine (R7)?
+**Q2.** How does Snipe's code health become an input to the report (R7)? Its risk score already routes review (R16).
