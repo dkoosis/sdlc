@@ -93,17 +93,22 @@ func why(ctx context.Context, err error) string {
 // check is one CI check on a PR: a check run has a status and, once
 // completed, a conclusion; a commit status has only a state.
 type check struct {
+	Name       string `json:"name"`
+	StartedAt  string `json:"startedAt"`
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`
 	State      string `json:"state"`
 }
 
 // ci is the PR's checks in one word: failing, running or green. A PR with
-// no checks yet is running: main requires the check job.
+// no checks yet is running: main requires the check job. A run that a newer
+// run of the same check replaced is not read: GitHub cancels the first of
+// two runs started together, and a re-run answers a failure.
 func (p pr) ci() string {
 	running := len(p.Checks) == 0
 	for _, c := range p.Checks {
 		switch {
+		case c.Name != "" && slices.ContainsFunc(p.Checks, func(o check) bool { return o.Name == c.Name && o.StartedAt > c.StartedAt }):
 		case slices.Contains([]string{"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"}, c.Conclusion),
 			c.State == "FAILURE", c.State == "ERROR":
 			return "failing"
