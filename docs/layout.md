@@ -100,7 +100,8 @@ task it is Givens, in a PR it is folded under Detail.
 | how we know it is done | `## Acceptance Criteria` | checked when every child is closed | one clause a line, in bd's acceptance field | the task's clauses word for word, one box each, ticked with the test that proves it |
 
 What ends with one line, `Not: …`, naming what a reader might expect that it
-does not cover; a PR adds where the change cannot hold.
+does not cover; a PR adds where the change cannot hold. An epic's What also ends
+with a line `Spec: …`: what SPEC.md gains or changes when it ships, or none.
 
 `bd lint` requires `## Acceptance Criteria` of a task and accepts it for an
 epic. `bin/sdlc ship` refuses a PR body that lacks one of its bead's clauses or

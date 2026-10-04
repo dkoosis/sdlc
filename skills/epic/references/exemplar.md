@@ -2,7 +2,7 @@
 
 **Why this one:** two real epics, one move each. The body is sdlc-vsq's: the
 shape of `docs/layout.md`: Goal with its `North Star measure:` line, What
-ending in `Not:`, and Acceptance Criteria, the three headings a task and a PR
+ending in `Not:` and `Spec:`, and Acceptance Criteria, the three headings a task and a PR
 also have; then Today, a long list of User Stories, Implementation Decisions,
 and Testing Decisions naming the seam. The breakdown is sd-paf7's: of sdlc-old's
 closed epics it is the one whose graph shows every move at once: spikes fanned
@@ -11,7 +11,7 @@ boundary written down. All 18 children shipped.
 
 *Sources: the body is bd epic `sdlc-vsq`, quoted with today's names (dk, 2026-10-01: this system is `sdlc` and the one it replaces is `sdlc-old`); sdlc-old's epic
 exemplar had no North Star measure and an older body shape, so its body is
-dropped. The breakdown is sdlc-old's `exemplars/plan/reference-exemplar-epic-as-beads.md`
+dropped. Its `Spec:` line was added here on 2026-10-04, when dk decided each epic states its spec change. The breakdown is sdlc-old's `exemplars/plan/reference-exemplar-epic-as-beads.md`
 (epic `sd-paf7`), its children, edges and "Not split out" quoted unchanged.*
 
 ---
@@ -31,6 +31,8 @@ North Star measure: dk can hold the whole system in mind; a session starts the r
 sdlc becomes the plugin that replaces sdlc-old. The tree is the index: `skills/<artifact>/` holds `SKILL.md` (how to produce it), `references/exemplar.md` (what good looks like), and any forked template or checklist citing its source. Twelve skills, one per artifact, flat, as Claude Code loads them (`/sdlc:<artifact>`). The six stages live in the engine, the banner and the README, not in folder names. ship and land are verbs of the engine, not skills. One engine, one hook. sdlc-old is a quarry: intent transfers through a requirement and a test, code only where a function already does exactly that. Nothing enters without a home a cold reader can name.
 
 Not: snipe's scorer (sn-qtjl) or lock soundness on disconnect (loto), which sdlc depends on and does not build; the backlog sweep that builds ready beads while dk is away, a later epic over `next`; retiring sdlc-old's repo, the step after this epic.
+
+Spec: adds SPEC.md itself, the numbered requirements that replace `assignment.md`.
 
 ## Acceptance Criteria
 

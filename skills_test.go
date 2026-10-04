@@ -111,6 +111,11 @@ func TestOneShape(t *testing.T) {
 		if !strings.Contains(goal, "\nNorth Star measure: ") {
 			t.Errorf("%s: its Goal ends without a line North Star measure: … (docs/layout.md, One shape)", path)
 		}
+		_, what, _ := strings.Cut(string(data), "\n## What\n")
+		what, _, _ = strings.Cut(what, "\n## Acceptance Criteria\n")
+		if strings.HasPrefix(path, "skills/epic/") && !strings.Contains(what, "\nSpec: ") {
+			t.Errorf("%s: its What has no line Spec: … (what SPEC.md gains or changes, or none)", path)
+		}
 		rest := string(data)
 		for _, h := range shape {
 			_, after, ok := strings.Cut(rest, "\n"+h+"\n")

@@ -22,7 +22,11 @@ template is `assets/template.md`; the exemplar is `references/exemplar.md`.
    is written working backwards: the finished state in the present tense,
    as the person who benefits sees it. It ends with a line
    `North Star measure: …` quoting the one measure the epic moves; the
-   engine reads that line. User Stories is long: every part of What has a
+   engine reads that line. What ends with a line `Spec: …`: what SPEC.md
+   gains or changes when the epic ships (`adds …; changes R<n> …`), or
+   `none`. When the epic closes, an agent opens a PR to SPEC.md holding that
+   line's change and nothing else, and it waits for dk (nug ad86f14a8778).
+   User Stories is long: every part of What has a
    story. Run `../spec/assets/checklist-nfr.md` once and put each
    answer that applies in Implementation Decisions.
 5. Title it by `../task/references/title.md`: what will be true when it is
