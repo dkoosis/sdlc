@@ -1,9 +1,10 @@
 # sdlc plugin layout (2026-09-30, corrected the same day)
 
-Rule: the tree is the index. `skills/` holds one folder per artifact sdlc
-writes. Each folder holds how to produce it (`SKILL.md`), what good looks like
-(`references/exemplar.md`), and any forked template or checklist in `assets/`,
-each citing its source. The folder name is the skill name, so
+Rule: the tree is the index. `skills/` holds one folder for each thing sdlc
+writes or does that needs judgment; steps where the same facts always give the
+same action stay in the engine. Each folder holds how to do it (`SKILL.md`),
+what good looks like (`references/exemplar.md`), and any forked template or
+checklist in `assets/`, each citing its source. The folder name is the skill name, so
 `skills/epic/SKILL.md` is `/sdlc:epic`: the name a session types is the
 place a reader looks.
 
@@ -35,7 +36,7 @@ sdlc/
 │                          builds .bin/sdlc from cmd/ when the source is newer
 ├── cmd/sdlc/            engine source: banner, next step, ship, land, wrap's gate
 ├── hooks/hooks.json       SessionStart → bin/sdlc --hook (the banner). Only that.
-├── skills/                twelve; each has SKILL.md · references/exemplar.md
+├── skills/                the table below; each has SKILL.md · references/exemplar.md
 │   ├── north-star/        exemplar: nug c7cb226a4fce
 │   ├── pin/
 │   ├── inquiry/           assets/template.md (Brief, cites source)
@@ -51,17 +52,25 @@ sdlc/
 └── docs/                  sdlc-old-inventory.md, layout.md, loop.d2, loop.svg
 ```
 
-Which stage each artifact belongs to is in the README's map and in the banner,
-not in a folder name:
+Every skill is a row here, and a new one arrives as a folder and a row
+(`TestSkillsTree` fails on a folder with no row or a row with no folder). The
+stage is where it is usually used; it is not in a folder name. Ship has no
+skill: `bin/sdlc merge` merges.
 
-| Stage | Skills |
-|---|---|
-| Discover | north-star, pin, inquiry, decision |
-| Plan | spec, epic, task, bug |
-| Build | commit |
-| Test | pr, findings |
-| Ship | none: `bin/sdlc land` merges |
-| Learn | wrap |
+| Skill | Writes or does | Stage |
+|---|---|---|
+| `north-star` | writes the project's North Star | Discover |
+| `pin` | writes a spark, kept and not acted on | Discover |
+| `inquiry` | writes an inquiry | Discover |
+| `decision` | writes a decision | Discover |
+| `spec` | writes a spec | Plan |
+| `epic` | writes an epic bead | Plan |
+| `task` | writes a task bead | Plan |
+| `bug` | writes a bug bead | Plan |
+| `commit` | writes a commit message | Build |
+| `pr` | writes a PR body | Test |
+| `findings` | does: answers every review finding | Test |
+| `wrap` | does: ends a session, and writes the handoff | Learn |
 
 Not in the tree, on purpose: stage folders (Claude Code loads skills one level
 deep), a skill for ship or land (they are verbs of the engine; a session runs
@@ -102,15 +111,16 @@ order) and `TestPRBody`.
 
 The engine is `sdlc`; `sdlc-old` is the system it replaces.
 
-Checked by: a Go test that walks `skills/` (twelve folders, name equals
-folder, SKILL.md and exemplar present) and `claude plugin validate`.
+Checked by: a Go test that walks `skills/` (the table's folders and no
+others, name equals folder, SKILL.md and exemplar present) and `claude plugin
+validate`.
 
 ## Decisions
 
 1. Decided (dk, 09-30), replacing "stage then artifact" from earlier the same
-   day: flat, one folder per artifact, named for the thing it writes. The
-   stage an artifact is usually born in is a column in the README, since a
-   decision or a bug can arrive at any stage.
+   day: flat, one folder each, named for the thing it writes. The stage is a
+   column in the table above, since a decision or a bug can arrive at any
+   stage. Widened by 6.
 2. Decided (dk, 09-30): the skill that ends a session keeps the name `wrap`;
    its exemplar is a handoff. `boot` is the name for a skill that starts one.
 3. Decided (dk, 09-30): `assignment.md` becomes `SPEC.md`, rewritten in the
@@ -120,4 +130,9 @@ folder, SKILL.md and exemplar present) and `claude plugin validate`.
    `sdlc`, and skills are typed `/sdlc:epic`, `/sdlc:task`, `/sdlc:wrap`. The
    repo this replaces is `sdlc-old`, archived.
 5. Decided (dk, 09-30): ship and land are engine verbs with no skill folder,
-   so every one of the twelve folders has an exemplar, with no exceptions.
+   so every skill folder has an exemplar, with no exceptions.
+6. Decided (dk, 10-02): a skill is for work that needs judgment, whether it
+   writes something or does something, such as sweeping open PRs or scanning
+   the work for bloat. Steps where the same facts always give the same action
+   stay in the engine. Whoever builds a new piece decides skill or engine by
+   this rule.

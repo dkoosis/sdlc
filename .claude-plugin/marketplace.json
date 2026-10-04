@@ -10,7 +10,7 @@
     {
       "name": "sdlc",
       "source": "./",
-      "description": "sdlc: the engine's banner and one skill per artifact, typed /sdlc:<name>."
+      "description": "sdlc: the engine's banner and one skill for each thing sdlc writes or does with judgment, typed /sdlc:<name>."
     },
     {
       "name": "loto",

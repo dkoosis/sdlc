@@ -10,18 +10,23 @@ import (
 	"testing"
 )
 
-// The twelve artifacts sdlc writes, as docs/layout.md names them.
-var skills = []string{
-	"north-star", "pin", "inquiry", "decision",
-	"spec", "epic", "task", "bug",
-	"commit", "pr", "findings", "wrap",
-}
+// skillRow is a row of the skills table in docs/layout.md: its first cell is
+// the skill's name in backticks.
+var skillRow = regexp.MustCompile("(?m)^\\| `([a-z0-9-]+)` \\|")
 
 var skillName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 // Claude Code loads plugin skills only at skills/<name>/SKILL.md, and the
 // skill's name must equal its folder.
 func TestSkillsTree(t *testing.T) {
+	layout, err := os.ReadFile("docs/layout.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var skills []string
+	for _, m := range skillRow.FindAllStringSubmatch(string(layout), -1) {
+		skills = append(skills, m[1])
+	}
 	entries, err := os.ReadDir("skills")
 	if err != nil {
 		t.Fatal(err)
@@ -34,12 +39,12 @@ func TestSkillsTree(t *testing.T) {
 		}
 		found = append(found, e.Name())
 		if !slices.Contains(skills, e.Name()) {
-			t.Errorf("skills/%s: not one of the twelve in docs/layout.md", e.Name())
+			t.Errorf("skills/%s: no row in the skills table of docs/layout.md", e.Name())
 		}
 	}
 	for _, s := range skills {
 		if !slices.Contains(found, s) {
-			t.Errorf("skills/%s: missing", s)
+			t.Errorf("skills/%s: a row in docs/layout.md, but no folder", s)
 		}
 	}
 
@@ -61,7 +66,7 @@ func TestSkillsTree(t *testing.T) {
 			t.Errorf("%s: no description", path)
 		}
 		if _, err := os.Stat(filepath.Join("skills", dir, "references", "exemplar.md")); err != nil {
-			t.Errorf("skills/%s: no references/exemplar.md; every artifact has one", dir)
+			t.Errorf("skills/%s: no references/exemplar.md; every skill has one", dir)
 		}
 	}
 
