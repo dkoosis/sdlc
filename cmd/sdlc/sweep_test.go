@@ -17,8 +17,10 @@ func TestSweepStep(t *testing.T) {
 		name, want, bot string
 		pr              pr
 	}{
+		{"green, no review due: merge", "merge", "", pr{Checks: green, Files: code}},
 		{"CI running: wait", "wait", "", pr{Files: code}},
 		{"CI failing: dk", "dk", "", pr{Checks: []check{{Conclusion: "FAILURE"}}, Files: code}},
+		{"a bot is due: ask it", "ask", "cubic", pr{Checks: green, Score: at(0.3), Files: code}},
 		{"asked: wait for it", "wait", "cubic", pr{Checks: green, Score: at(0.3), Files: code, Comments: []say{by("dkoosis", cubic.ask)}}},
 		{"dk reviews it: never merged", "dk", "", pr{Checks: green, Files: []file{{Path: "SPEC.md"}}}},
 		{"changes requested, a bot due: dk, not ask", "dk", "", pr{Checks: green, Score: at(0.3), Files: code, ReviewDecision: "CHANGES_REQUESTED"}},
