@@ -56,6 +56,23 @@ func TestReviewer(t *testing.T) {
 	}
 }
 
+// The rating a PR carries: one of four levels, each with its reason.
+func TestRate(t *testing.T) {
+	code := func(lines int) []file { return []file{{Path: "cmd/sdlc/next.go", Additions: lines}} }
+	for want, p := range map[string]pr{
+		"high: it changes SPEC.md, which only dk reviews":                          {Score: at(0.1), Files: []file{{Path: "SPEC.md", Additions: 1}}},
+		"high: snipe scores it 0.40 and it changes 3 lines of code":                {Score: at(0.4), Files: code(3)},
+		"medium: snipe scores it 0.27 and it changes 78 lines of code":             {Score: at(0.27), Files: code(78)},
+		"low: snipe scores it 0.10 and it changes 25 lines of code":                {Score: at(0.1), Files: code(25)},
+		"none: snipe scores it 0.10 and it changes 24 lines of code":               {Score: at(0.1), Files: code(24)},
+		"none: snipe could not score it (no index) and it changes 9 lines of code": {Unscored: "no index", Files: code(9)},
+	} {
+		if level, why := rate(p); level+": "+why != want {
+			t.Errorf("got %q, want %q", level+": "+why, want)
+		}
+	}
+}
+
 // A bot's review is a review object from its login. Its comment is not
 // one: an out-of-budget notice arrives as a comment and must not pass.
 func TestAwaits(t *testing.T) {

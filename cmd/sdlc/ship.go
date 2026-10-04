@@ -45,6 +45,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 		if _, err := command(ctx, "git", "push", "-u", "origin", branch); err != nil {
 			return err
 		}
+		rateHead(ctx, branch)
 		return write(out, fmt.Sprintf("pushed %s to #%d\n", branch, open[0].Number))
 	}
 	text, err := io.ReadAll(in)
@@ -62,7 +63,20 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	rateHead(ctx, branch)
 	return write(out, url+"\n")
+}
+
+// rateHead rates the PR of branch at the head just pushed, and writes the
+// rating on it (rated). While GitHub still shows the old head, its files
+// are the old diff, so the PR is left for its next reader to rate: the
+// banner, merge or the sweep. So is a PR that cannot be read.
+func rateHead(ctx context.Context, branch string) {
+	var p pr
+	raw, err := command(ctx, "gh", "pr", "view", branch, "--json", prFields)
+	if head, _ := command(ctx, "git", "rev-parse", "HEAD"); err == nil && decode(raw, &p) == nil && p.Head == head {
+		rated(ctx, p)
+	}
 }
 
 // prBody is the PR's body: what the session wrote, then a Closes line for

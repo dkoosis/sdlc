@@ -19,6 +19,7 @@ const clean = "clean"
 type pr struct {
 	Number         int       `json:"number"`
 	Branch         string    `json:"headRefName"`
+	Head           string    `json:"headRefOid"`
 	Title          string    `json:"title"`
 	Draft          bool      `json:"isDraft"`
 	MergedAt       time.Time `json:"mergedAt"`
@@ -32,6 +33,9 @@ type pr struct {
 	// and Unscored is why (score, review.go).
 	Score    *float64 `json:"-"`
 	Unscored string   `json:"-"`
+	// Rating is the rating on the PR's head, "<level>: <why>" (rated,
+	// review.go); "" when the head carries none.
+	Rating string `json:"-"`
 }
 
 type file struct {

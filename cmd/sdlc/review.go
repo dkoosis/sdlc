@@ -68,8 +68,12 @@ func (p pr) cutsTests() bool {
 	return slices.ContainsFunc(p.Files, func(f file) bool { return strings.HasSuffix(f.Path, "_test.go") && f.Deletions > 0 })
 }
 
-// weight is the facts p is routed on, in words.
+// weight is the facts p is routed on, in words: the reason on the PR, or
+// the one rate gives when the PR carries none.
 func (p pr) weight() string {
+	if _, why, ok := strings.Cut(p.Rating, ": "); ok {
+		return why
+	}
 	lines := " and it changes " + strconv.Itoa(p.codeLines()) + " lines of code"
 	if p.cutsTests() {
 		lines += ", and it deletes test lines"
@@ -80,39 +84,87 @@ func (p pr) weight() string {
 	return fmt.Sprintf("snipe scores it %.2f", *p.Score) + lines
 }
 
-// reviewer is who reviews p: dk when it touches dkReviews or scores high;
-// else the first bot in the score's row of the routing table that is not
-// benched; else no one. A PR that deletes test lines always gets a bot: the
-// low row's when nothing else names one, and when every bot is benched the
-// row's first, so the PR waits and does not merge unread.
-func reviewer(p pr, benched map[string]bool) string {
+// rate is p's review level and why: high when it touches dkReviews or
+// scores high, medium, low, or none, when green CI is enough. A PR that
+// deletes test lines is never none.
+func rate(p pr) (level, why string) {
 	for _, f := range p.Files {
 		for _, n := range dkReviews {
 			if f.Path == n || strings.HasSuffix(n, "/") && strings.HasPrefix(f.Path, n) {
-				return "dk"
+				return "high", "it changes " + f.Path + ", which only dk reviews"
 			}
 		}
 	}
 	lines, cuts := p.codeLines(), p.cutsTests()
-	row := forLow
+	level = "low"
 	switch {
 	case lines == 0, p.Score == nil:
 		if !cuts {
-			return ""
+			level = "none"
 		}
 	case *p.Score >= high:
-		return "dk"
+		level = "high"
 	case *p.Score >= medium:
-		row = forMedium
+		level = "medium"
 	case lines < small && !cuts:
+		level = "none"
+	}
+	return level, p.weight()
+}
+
+// ratingStatus is the commit status that holds a PR's rating: its text is
+// "<level>: <why>", on the PR's head commit, where gh pr checks shows it.
+const ratingStatus = "sdlc/review"
+
+// rated is p with the rating its head commit carries. A head with none is
+// rated now and the rating written there, so a push is rated again and an
+// old rating cannot stay current. If GitHub does not take it, p is routed
+// on rate alone.
+func rated(ctx context.Context, p pr) pr {
+	gh, cancel := context.WithTimeout(ctx, 2*sourceWait)
+	defer cancel()
+	repo := "repos/{owner}/{repo}/"
+	if slices.ContainsFunc(p.Checks, func(c check) bool { return c.Context == ratingStatus }) {
+		p.Rating, _ = command(gh, "gh", "api", repo+"commits/"+p.Head+"/statuses", "--jq", `first(.[]|select(.context=="`+ratingStatus+`")).description`)
+		if p.Rating != "" {
+			return p
+		}
+	}
+	p.Score, p.Unscored = score(ctx, p)
+	level, why := rate(p)
+	text := []rune(level + ": " + why)
+	text = text[:min(len(text), 140)] // GitHub's limit
+	if _, err := command(gh, "gh", "api", repo+"statuses/"+p.Head, "-f", "state=success", "-f", "context="+ratingStatus, "-f", "description="+string(text)); err == nil {
+		p.Rating = string(text)
+	}
+	return p
+}
+
+// reviewer is who reviews p, from the rating on the PR: dk at high; no one
+// at none; else the first bot in the level's row of the routing table that
+// is not benched. A PR that deletes test lines always gets a bot: when
+// every bot is benched the row's first, so the PR waits and does not merge
+// unread.
+func reviewer(p pr, benched map[string]bool) string {
+	level, _, ok := strings.Cut(p.Rating, ": ")
+	if !ok {
+		level, _ = rate(p)
+	}
+	row := forLow
+	switch level {
+	case "high":
+		return "dk"
+	case "none":
 		return ""
+	case "medium":
+		row = forMedium
 	}
 	for _, b := range row {
 		if !benched[b.name] {
 			return b.name
 		}
 	}
-	if cuts {
+	if p.cutsTests() {
 		return row[0].name
 	}
 	return ""

@@ -29,7 +29,7 @@ func openPRs(ctx context.Context) ([]pr, string) {
 		return nil, "GitHub unavailable: " + why(gh, err)
 	}
 	for i := range prs {
-		prs[i].Score, prs[i].Unscored = score(ctx, prs[i])
+		prs[i] = rated(ctx, prs[i])
 	}
 	return prs, ""
 }
@@ -73,7 +73,7 @@ func shellQuote(s string) string {
 }
 
 // prFields is what the engine reads of an open PR.
-const prFields = "number,title,body,headRefName,statusCheckRollup,reviewDecision,files,comments,reviews"
+const prFields = "number,title,body,headRefName,headRefOid,statusCheckRollup,reviewDecision,files,comments,reviews"
 
 // why is the short reason a source failed.
 func why(ctx context.Context, err error) string {
@@ -94,6 +94,7 @@ func why(ctx context.Context, err error) string {
 // completed, a conclusion; a commit status has only a state.
 type check struct {
 	Name       string `json:"name"`
+	Context    string `json:"context"`
 	StartedAt  string `json:"startedAt"`
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`
@@ -103,9 +104,10 @@ type check struct {
 // ci is the PR's checks in one word: failing, running or green. A PR with
 // no checks yet is running: main requires the check job. A run that a newer
 // run of the same check replaced is not read: GitHub cancels the first of
-// two runs started together, and a re-run answers a failure.
+// two runs started together, and a re-run answers a failure. The rating
+// (ratingStatus) is not a check: a PR that has only it is still running.
 func (p pr) ci() string {
-	running := len(p.Checks) == 0
+	running := !slices.ContainsFunc(p.Checks, func(c check) bool { return c.Context != ratingStatus })
 	for _, c := range p.Checks {
 		switch {
 		case c.Name != "" && slices.ContainsFunc(p.Checks, func(o check) bool { return o.Name == c.Name && o.StartedAt > c.StartedAt }):
@@ -155,7 +157,7 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 		return s, true
 	}
 	why := "CI is green and no review is pending: merging makes it live"
-	if p.Score == nil && p.codeLines() > 0 {
+	if strings.HasPrefix(p.weight(), "snipe could not") && p.codeLines() > 0 {
 		why += "; " + p.weight()
 	}
 	return step{stage: "ship", do: "merge #" + n + ": bin/sdlc merge " + n, why: why}, true
