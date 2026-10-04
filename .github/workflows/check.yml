@@ -26,8 +26,11 @@ jobs:
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: jscpd (pinned in Makefile)
         run: npm install -g "jscpd@$(awk '/^JSCPD_VER :=/{print $3}' Makefile)"
-      - name: bd (the scenarios run the real one; same version and build tags as dk's)
+      - name: bd (the scenarios run the real one; the release dk runs, checked by its sha256)
         run: |
-          go install -tags gms_pure_go,netgo github.com/steveyegge/beads/cmd/bd@v1.3.0
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          set -euo pipefail
+          curl -sSfL --retry 3 -o /tmp/bd.tgz https://github.com/steveyegge/beads/releases/download/v1.3.0/beads_1.3.0_linux_amd64.tar.gz
+          echo "2f92b904ecf35b607e44dc5c39229173af69c54f1183e8d709f1773540cdcf3b  /tmp/bd.tgz" | sha256sum -c -
+          tar -xzf /tmp/bd.tgz -C "$(go env GOPATH)/bin" bd
+          bd version
       - run: make check
