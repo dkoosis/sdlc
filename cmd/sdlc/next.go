@@ -66,7 +66,7 @@ func (s state) inPR() (all, ready bool) {
 		if p == nil {
 			return false, false
 		}
-		ready = ready && p.ci() == "green" && p.ReviewDecision != "CHANGES_REQUESTED" && !awaitsReview(*p, s.benched)
+		ready = ready && refusal(*p, nil, s.benched) == ""
 	}
 	return true, ready
 }

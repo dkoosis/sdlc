@@ -122,3 +122,14 @@ func TestRefreshPlugin(t *testing.T) {
 		t.Errorf("claude ran %q, want %q", got, want)
 	}
 }
+
+// The banner, merge and the sweep read one order of what a PR waits on:
+// with CI running and changes requested, all three name the review.
+func TestOnePRCascade(t *testing.T) {
+	p := pr{Number: 9, Title: "feat: x", Checks: []check{{Status: "IN_PROGRESS"}}, Files: []file{{Path: "cmd/x.go"}}, ReviewDecision: "CHANGES_REQUESTED"}
+	next, _ := prNext([]pr{p}, nil)
+	do, _, _ := sweepStep(p, nil, nil)
+	if got := refusal(p, nil, nil); !strings.HasPrefix(next.do, "answer the review") || got != "a reviewer asked for changes" || do != "fix" {
+		t.Errorf("banner %q, merge %q, sweep %q", next.do, got, do)
+	}
+}

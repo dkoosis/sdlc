@@ -190,12 +190,6 @@ func awaits(p pr, benched map[string]bool) (b bot, asked, ok bool) {
 	return b, asked, true
 }
 
-// awaitsReview is whether p waits for a review, dk's or a bot's.
-func awaitsReview(p pr, benched map[string]bool) bool {
-	_, _, bot := awaits(p, benched)
-	return bot || reviewer(p, benched) == "dk"
-}
-
 // score is snipe's 0-1 risk score for p's diff, or nil and why snipe could
 // not give one: no index, no changed Go files, the branch not fetched, or
 // snipe not installed. The index is refreshed first: snipe heals a stale
@@ -261,16 +255,11 @@ func benched(now time.Time) map[string]bool {
 	return out
 }
 
-// reviewStep is the step p's bot review needs, when it needs one: ask the
-// bot, or wait for it.
-func reviewStep(p pr, benched map[string]bool) (step, bool) {
-	b, asked, ok := awaits(p, benched)
-	if !ok {
-		return step{}, false
-	}
+// reviewStep is the step p's review by bot b needs: ask it, or wait for it.
+func reviewStep(p pr, b bot, asked bool) step {
 	n := strconv.Itoa(p.Number)
 	if !asked {
-		return step{stage: "test", do: fmt.Sprintf("ask %s to review #%s: gh pr comment %s --body %q", b.name, n, n, b.ask), why: p.weight() + ", which is worth a review by " + b.name}, true
+		return step{stage: "test", do: fmt.Sprintf("ask %s to review #%s: gh pr comment %s --body %q", b.name, n, n, b.ask), why: p.weight() + ", which is worth a review by " + b.name}
 	}
-	return step{stage: "test", do: "wait for " + b.name + "'s review on #" + n + ": gh pr view " + n + " --comments", why: b.name + " was asked and has left no review; if its comment says it is out of budget, add the line \"" + b.name + "<TAB>the day it resumes, as YYYY-MM-DD\" to " + benchFile()}, true
+	return step{stage: "test", do: "wait for " + b.name + "'s review on #" + n + ": gh pr view " + n + " --comments", why: b.name + " was asked and has left no review; if its comment says it is out of budget, add the line \"" + b.name + "<TAB>the day it resumes, as YYYY-MM-DD\" to " + benchFile()}
 }

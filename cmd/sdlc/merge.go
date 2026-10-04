@@ -153,27 +153,40 @@ func closes(body string) []string {
 	return ids
 }
 
-// refusal is why p must not merge, or "" when it may: CI is green, every
-// finding has a reply or a resolution, dk does not review it, and the bot
-// its score calls for, if any, has reviewed it.
-func refusal(p pr, threads []thread, benched map[string]bool) string {
+// waitsOn is what an open PR waits on before it may merge (failing,
+// changes, running, dk, ask, wait or finding, and "" when it may merge), the
+// bot to ask or wait for, and why, in merge's words. It is the one order the
+// banner (prNext), merge (refusal) and the sweep (sweepStep) read: failing
+// CI, changes requested, running CI, dk's review, the bot its rating calls
+// for, then a finding with no reply or resolution. The banner has no threads.
+func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bot, why string) {
 	n := strconv.Itoa(p.Number)
+	b, asked, due := awaits(p, benched)
 	switch {
-	case p.ci() != "green":
-		return "CI is " + p.ci() + ": gh pr checks " + n
+	case p.ci() == "failing":
+		return "failing", bot{}, "CI is failing: gh pr checks " + n
 	case p.ReviewDecision == "CHANGES_REQUESTED":
-		return "a reviewer asked for changes"
+		return "changes", bot{}, "a reviewer asked for changes"
+	case p.ci() == "running":
+		return "running", bot{}, "CI is running: gh pr checks " + n
 	case reviewer(p, benched) == "dk":
-		return "it changes the spec, the gate or what steers agents, or snipe scores it high: dk reviews and merges those"
-	}
-	if s, ok := reviewStep(p, benched); ok {
-		return p.weight() + ": " + s.do
+		return "dk", bot{}, "it changes the spec, the gate or what steers agents, or snipe scores it high: dk reviews and merges those"
+	case due && asked:
+		return "wait", b, p.weight() + ": " + reviewStep(p, b, asked).do
+	case due:
+		return "ask", b, p.weight() + ": " + reviewStep(p, b, asked).do
 	}
 	for _, t := range threads {
 		c := t.Comments.Nodes
 		if !t.Resolved && len(c) > 0 && c[len(c)-1].Author.Login == c[0].Author.Login {
-			return "the finding on " + t.Path + " by " + c[0].Author.Login + " has no reply and is not resolved"
+			return "finding", bot{}, "the finding on " + t.Path + " by " + c[0].Author.Login + " has no reply and is not resolved"
 		}
 	}
-	return ""
+	return "", bot{}, ""
+}
+
+// refusal is why p must not merge, or "" when it may (R14).
+func refusal(p pr, threads []thread, benched map[string]bool) string {
+	_, _, why := waitsOn(p, threads, benched)
+	return why
 }

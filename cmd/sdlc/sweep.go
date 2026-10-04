@@ -311,25 +311,23 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 	return head + "left for dk: " + why
 }
 
-// sweepStep is what a sweep does with p: merge it, ask the bot b the
-// routing table names, wait for CI or that bot, fix it when green and
-// refused only for its review, or leave it for dk. A PR dk reviews is
-// never fixed.
+// sweepStep is what a sweep does with what p waits on (waitsOn): merge it,
+// ask bot b, wait, fix it, or leave it for dk. A PR dk reviews is never fixed.
 func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bot, why string) {
-	why = refusal(p, threads, benched)
-	if why == "" {
-		return "merge", bot{}, ""
+	what, b, why := waitsOn(p, threads, benched)
+	switch what {
+	case "":
+		do = "merge"
+	case "running", "wait":
+		do = "wait"
+	case "ask":
+		do = "ask"
+	case "failing", "dk":
+		do = "dk"
+	default:
+		if do = "fix"; reviewer(p, benched) == "dk" {
+			do = "dk"
+		}
 	}
-	b, asked, ok := awaits(p, benched)
-	switch {
-	case p.ci() == "running":
-		return "wait", bot{}, why
-	case p.ci() != "green", reviewer(p, benched) == "dk":
-		return "dk", bot{}, why
-	case p.ReviewDecision == "CHANGES_REQUESTED", !ok:
-		return "fix", bot{}, why
-	case !asked:
-		return "ask", b, why
-	}
-	return "wait", b, why
+	return do, b, why
 }

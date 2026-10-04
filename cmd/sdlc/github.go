@@ -141,20 +141,20 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 	}
 	p := prs[0]
 	n := strconv.Itoa(p.Number)
+	what, b, _ := waitsOn(p, nil, benched)
 	switch {
-	case p.ci() == "failing":
+	case what == "failing":
 		return step{stage: "build", do: "fix CI on #" + n + ": gh pr checks " + n, why: "a failing check means it doesn't work yet, and main takes only green PRs"}, true
-	case p.ReviewDecision == "CHANGES_REQUESTED":
+	case what == "changes":
 		return step{stage: "test", do: "answer the review on #" + n, why: "a reviewer asked for changes", skill: "findings"}, true
 	case titleFault(p.Title) != "":
 		return step{stage: "test", do: "retitle #" + n + ": gh pr edit " + n + " --title …", why: titleFault(p.Title) + ", and the title becomes the commit subject", skill: "commit"}, true
-	case p.ci() == "running":
+	case what == "running":
 		return step{stage: "build", do: "wait for CI on #" + n + ": gh pr checks " + n + " --watch", why: "CI has not yet shown that it works"}, true
-	case reviewer(p, benched) == "dk":
+	case what == "dk":
 		return step{stage: "test", do: "dk reviews and merges #" + n + ": gh pr diff " + n, why: "it changes the spec, the gate or what steers agents, or snipe scores it high: only dk reviews those"}, true
-	}
-	if s, ok := reviewStep(p, benched); ok {
-		return s, true
+	case what != "":
+		return reviewStep(p, b, what == "wait"), true
 	}
 	why := "CI is green and no review is pending: merging makes it live"
 	if strings.HasPrefix(p.weight(), "snipe could not") && p.codeLines() > 0 {
