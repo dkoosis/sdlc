@@ -148,6 +148,9 @@ func (s state) next() step {
 	case s.total == 0:
 		return step{stage: "plan", do: "break the epic into beads, each titled with what will be true when it's done", why: "the goal is written but nothing is broken out to build", skill: "task"}
 	}
+	if asks(s.comments) && !slices.ContainsFunc(s.open, needsDK) {
+		return step{stage: "plan", do: `open a bead for the question in the epic's last comment: bd create "dk decides …" --parent ` + s.epic.ID + " --labels needs-dk", why: "the epic's last comment asks a question and no open bead is labeled needs-dk, so nothing shows dk that it waits on him", skill: "decision"}
+	}
 	if b, ok := s.toBuild(nil); ok && b.Status == "in_progress" {
 		return step{stage: "build", do: "continue " + b.ID + ": " + b.Title, why: "it is already started: finish it before starting more"}
 	} else if ok {
@@ -187,6 +190,21 @@ func (s state) toBuild(skip map[string]bool) (bead, bool) {
 
 func needsDK(b bead) bool {
 	return slices.Contains(b.Labels, "needs-dk")
+}
+
+// asks is whether the epic's newest comment, a handoff or a note, has a line
+// that ends in a question. A question goes to dk as a needs-dk bead (SPEC.md,
+// R6); one left in a comment is counted nowhere.
+func asks(comments []comment) bool {
+	if len(comments) == 0 {
+		return false
+	}
+	for line := range strings.SplitSeq(comments[len(comments)-1].Text, "\n") {
+		if strings.HasSuffix(strings.TrimSpace(line), "?") {
+			return true
+		}
+	}
+	return false
 }
 
 // lastHandoff is the newest handoff among the epic's comments.
