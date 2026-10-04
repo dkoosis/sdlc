@@ -125,13 +125,13 @@ type event struct {
 			Text string `json:"text"`
 		} `json:"content"`
 	} `json:"message"`
-	DurationMS int64   `json:"duration_ms"`
-	Cost       float64 `json:"total_cost_usd"`
+	DurationMS int64    `json:"duration_ms"`
+	Cost       *float64 `json:"total_cost_usd"` // null when the builder cannot say
 }
 
 // narrate prints what the builder says as it says it, each cut to one short
 // line, dimmed, and returns how long it ran and what it cost, or "" when it
-// printed no result. Tool calls are not shown; there are too many.
+// printed no result; a cost it does not know is left out, not shown as $0. Tool calls are not shown; there are too many.
 func narrate(stream io.Reader, out io.Writer) string {
 	took := ""
 	sc := bufio.NewScanner(stream)
@@ -151,7 +151,11 @@ func narrate(stream io.Reader, out io.Writer) string {
 			}
 		}
 		if e.Type == "result" {
-			took = fmt.Sprintf(" (%s, $%.2f)", (time.Duration(e.DurationMS) * time.Millisecond).Round(time.Second), e.Cost)
+			took = " (" + (time.Duration(e.DurationMS) * time.Millisecond).Round(time.Second).String()
+			if e.Cost != nil {
+				took += fmt.Sprintf(", $%.2f", *e.Cost)
+			}
+			took += ")"
 		}
 	}
 	_, _ = io.Copy(io.Discard, stream) // a line too long to scan must not block the builder
