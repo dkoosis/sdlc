@@ -42,7 +42,7 @@ func TestNext(t *testing.T) {
 		{"ask dk", "build", goal, 2, []bead{blocked, ask}, []bead{ask}, false, "ask dk e.4", "plan"},
 		{"blocked", "build", goal, 1, []bead{blocked}, nil, false, "blocked", "build"},
 		{"all closed, no handoff", "learn", goal, 3, nil, nil, false, "leave a handoff", "learn"},
-		{"all closed", "learn", goal, 3, nil, nil, true, "check the epic against its goal", "learn"},
+		{"all closed", "learn", goal, 3, nil, nil, true, "open its Spec: line as a PR to SPEC.md", "learn"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

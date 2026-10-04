@@ -167,7 +167,7 @@ func (s state) next() step {
 	case !s.handoff:
 		return step{stage: "learn", do: "every bead is closed: leave a handoff on the epic, what was decided and what comes next", why: "the next session carries on from the handoff", skill: "wrap"}
 	}
-	return step{stage: "learn", do: "every bead is closed: have someone who didn't build it check the epic against its goal, then close it", why: "closed beads don't prove the epic met its goal"}
+	return step{stage: "learn", do: "every bead is closed: have someone who didn't build it check the epic against its goal, open its Spec: line as a PR to SPEC.md for dk, then close it", why: "closed beads don't prove the epic met its goal"}
 }
 
 // toBuild is the bead to build next: one already started, then one bd says
