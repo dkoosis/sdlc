@@ -154,6 +154,9 @@ func TestLastHandoff(t *testing.T) {
 	if h, ok := lastHandoff(comments); !ok || h.Text != "handoff: newest" {
 		t.Errorf("lastHandoff = %q, %v; want the newest handoff", h.Text, ok)
 	}
+	if _, ok := lastHandoff(comments[2:]); ok {
+		t.Error("lastHandoff found a handoff among notes that have none")
+	}
 }
 
 // The engine's next is the only one shown, however the handoff spells it.
@@ -168,17 +171,28 @@ func TestWithoutNext(t *testing.T) {
 // Every skill a step names has its folder under skills/, so the banner
 // never points at a recipe that is not there.
 func TestStepSkillsExist(t *testing.T) {
-	src, _ := filepath.Glob("[a-z]*.go")
+	src, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
 	named := regexp.MustCompile(`skill: "([^"]*)"`)
+	n := 0
 	for _, f := range src {
-		data, err := os.ReadFile(f)
-		if err != nil || strings.HasSuffix(f, "_test.go") {
+		if strings.HasSuffix(f, "_test.go") {
 			continue
 		}
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
 		for _, m := range named.FindAllStringSubmatch(string(data), -1) {
+			n++
 			if _, err := os.Stat(filepath.Join("..", "..", "skills", m[1], "SKILL.md")); err != nil {
 				t.Errorf("%s names skill %q, but skills/%s/SKILL.md is missing", f, m[1], m[1])
 			}
 		}
+	}
+	if n == 0 {
+		t.Error("no step names a skill")
 	}
 }
