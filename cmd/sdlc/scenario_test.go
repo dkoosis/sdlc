@@ -269,8 +269,8 @@ func TestScenarioSweep(t *testing.T) {
 	w.write("gh/pr-view-5", pull(5, ""))
 	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
 	w.script("claude", "echo \"$*\" > \"$WORLD/argv\"\ncat > \"$WORLD/prompt\"\ngit switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-open\"\n")
-	got, err := w.sdlc("", "sweep")
-	if want := "#5 feat: x: merged\n" + bead + " Build it: building\n" + bead + " Build it: shipped as #8\nno bead left to build"; err != nil || got != want {
+	got, err := w.sdlc("", "sweep", "--builder", "haiku")
+	if want := "#5 feat: x: merged\n" + bead + " Build it: building\n" + bead + " Build it: haiku: shipped as #8\nno bead left to build"; err != nil || got != want {
 		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
 	}
 	if !strings.Contains(w.calls(), "pr merge 5 --squash") {
@@ -279,8 +279,8 @@ func TestScenarioSweep(t *testing.T) {
 	if p, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(p), "bin/sdlc ship --closes "+bead) {
 		t.Errorf("the builder was not told to ship the bead: %s", p)
 	}
-	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--max-budget-usd 5") {
-		t.Errorf("the builder was not given the sweep's dollar limit: %s", a)
+	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--model haiku --max-budget-usd 5") {
+		t.Errorf("the builder was not run as haiku with the sweep's dollar limit: %s", a)
 	}
 	if w.git("branch", "--show-current") != "main" {
 		t.Error("the sweep left the checkout off main")
@@ -327,7 +327,7 @@ func TestScenarioSweepTimeLimit(t *testing.T) {
 			w.bd("create", "Build more", "--parent", epic, "--silent")
 			w.script("claude", "[ -e \"$WORLD/second\" ] && exit 0\ntouch \"$WORLD/second\"\n"+leaves+"exec sleep 1000")
 			got, err := w.sdlc("", "sweep", "--minutes", "0.01")
-			stopped, went := strings.Count(got, ": stopped at the time limit (600ms)"), strings.Contains(got, ": no PR opened")
+			stopped, went := strings.Count(got, ": claude: stopped at the time limit (600ms)"), strings.Contains(got, ": no PR opened")
 			if err != nil || stopped != 1 || went != (leaves == "") || !went && !strings.HasSuffix(got, "; stopped: the builder left uncommitted changes") {
 				t.Errorf("got %v\n%s", err, got)
 			}
@@ -373,7 +373,7 @@ func TestScenarioSweepNarrates(t *testing.T) {
 		t.Errorf("the log does not hold the builder's events while it runs: %q", log)
 	}
 	w.write("seen", "")
-	if got := <-lines; !strings.HasPrefix(got, bead+" Build it: no PR opened") || !strings.HasSuffix(got, " (1m1s, $1.50)") {
+	if got := <-lines; !strings.HasPrefix(got, bead+" Build it: claude: no PR opened") || !strings.HasSuffix(got, " (1m1s, $1.50)") {
 		t.Errorf("the closing line lacks the builder's time or cost: %q", got)
 	}
 	for range lines {

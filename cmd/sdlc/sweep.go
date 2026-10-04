@@ -26,6 +26,7 @@ type Sweep struct {
 	Beads   int     `default:"3" help:"The most beads to build in one sweep."`
 	Minutes float64 `default:"30" help:"The longest one builder may run, in minutes."`
 	Dollars float64 `default:"5" help:"The most one builder may spend, in dollars."`
+	Builder string  `default:"claude" enum:"claude,haiku" help:"What builds: claude, or haiku, Claude Code on its cheaper model."`
 }
 
 func (s Sweep) run(ctx context.Context, out io.Writer) error {
@@ -75,7 +76,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer) error {
 		if err := write(out, b.ID+" "+b.Title+": building\n"); err != nil {
 			return err
 		}
-		line := b.ID + " " + b.Title + ": " + s.built(ctx, out, b)
+		line := b.ID + " " + b.Title + ": " + s.Builder + ": " + s.built(ctx, out, b)
 		if dirty, _ := command(ctx, "git", "status", "--porcelain"); dirty != "" {
 			return write(out, line+"; stopped: the builder left uncommitted changes\n")
 		}
@@ -114,9 +115,15 @@ func sweepBead(ctx context.Context, tried map[string]bool) (bead, bool, error) {
 	return b, ok, nil
 }
 
-// builder is the headless session that builds one bead, given its prompt
-// on stdin. It prints one JSON event a line as it works (claude -p --help).
-var builder = []string{"claude", "-p", "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose"}
+// builders are the headless sessions a sweep can build with, by name
+// (--builder), each given its prompt on stdin. Both print one JSON event a
+// line as they work and take --max-budget-usd (claude -p --help). One on a
+// local model needs a harness that edits files and runs commands; none is
+// here yet (sdlc-4w6.4).
+var builders = map[string][]string{
+	"claude": {"claude", "-p", "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose"},
+	"haiku":  {"claude", "-p", "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose", "--model", "haiku"},
+}
 
 // event is a line of the builder's output: an assistant event carries what
 // it says between tool calls, and the last, the result, how long it ran and
@@ -220,7 +227,8 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, name, prompt strin
 	limit := time.Duration(s.Minutes * float64(time.Minute))
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, builder[0], append(builder[1:len(builder):len(builder)], "--max-budget-usd", strconv.FormatFloat(s.Dollars, 'f', -1, 64))...)
+	argv := append(slices.Clone(builders[s.Builder]), "--max-budget-usd", strconv.FormatFloat(s.Dollars, 'f', -1, 64))
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	// at the limit, ask it to end, and after WaitDelay stop waiting for it
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 10 * time.Second
