@@ -70,21 +70,32 @@ func (g gate) render() string {
 	return b.String()
 }
 
-// handoff is the comment wrap leaves on the epic, or which answers are
-// blank. It starts "handoff:" so the next banner shows it.
+// answerWords is the most words one answer may run to: the banner shows the
+// handoff in every session, and bd and git hold the rest (dk, 2026-10-02).
+const answerWords = 40
+
+// handoff is the comment wrap leaves on the epic: "handoff:", then one line
+// per answer, its label first, so the next banner shows it a line each. It
+// refuses a blank answer and one over answerWords, and names the flag.
 func (w Wrap) handoff() (string, error) {
-	var blank []string
-	for _, a := range []struct{ flag, v string }{{"--where", w.Where}, {"--added", w.Added}, {"--aligned", w.Aligned}} {
-		if strings.TrimSpace(a.v) == "" {
-			blank = append(blank, a.flag)
+	var blank, long []string
+	s := "handoff:"
+	for _, a := range []struct{ label, v string }{{"where", w.Where}, {"added", w.Added}, {"aligned", w.Aligned}, {"next", w.Next}} {
+		words := strings.Fields(a.v)
+		switch {
+		case len(words) == 0 && a.label != "next":
+			blank = append(blank, "--"+a.label)
+		case len(words) > answerWords:
+			long = append(long, fmt.Sprintf("--%s is %d words", a.label, len(words)))
+		case len(words) > 0:
+			s += "\n" + a.label + ": " + strings.Join(words, " ")
 		}
 	}
-	if len(blank) > 0 {
+	switch {
+	case len(blank) > 0:
 		return "", fmt.Errorf("no handoff written: answer %s", strings.Join(blank, ", "))
-	}
-	s := "handoff: " + strings.TrimSpace(w.Where) + " Added, removed or refused: " + strings.TrimSpace(w.Added) + " Still serves the North Star: " + strings.TrimSpace(w.Aligned)
-	if n := strings.TrimSpace(w.Next); n != "" {
-		s += " Next: " + n
+	case len(long) > 0:
+		return "", fmt.Errorf("no handoff written: %s; an answer is at most %d words, and holds only what bd and git cannot show", strings.Join(long, ", "), answerWords)
 	}
 	return s, nil
 }
@@ -96,6 +107,7 @@ Answer, then run wrap again with the answers:
   --added    what was added, and what was removed or refused
   --aligned  does the epic still serve the North Star?
   --next     the likely next step (optional)
+Each is at most 40 words: only what bd and git cannot show.
 `
 
 // wrap prints the gate for the current epic and, when the session has

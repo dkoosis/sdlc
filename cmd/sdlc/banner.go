@@ -77,12 +77,12 @@ func banner(v view, st style, width int) string {
 		fmt.Fprintf(&b, "\n◼ %s (%d/%d) %s\n", e.title, e.closed, e.total, st.sgr("38;5;245", e.id))
 		fmt.Fprintf(&b, "  %s\n", strip(e.stage, st))
 		if e.handoff != "" {
-			fmt.Fprintf(&b, "  %s\n", st.sgr("38;5;245", wrap(e.handoff, width-2, "  ")))
+			b.WriteString(handoffLines(e.handoff, st, width))
 		}
 	}
 	if e := v.last; v.epic == nil && e != nil {
 		fmt.Fprintf(&b, "\n◻ %s (closed) %s\n", e.title, st.sgr("38;5;245", e.id))
-		fmt.Fprintf(&b, "  %s\n", st.sgr("38;5;245", wrap(e.handoff, width-2, "  ")))
+		b.WriteString(handoffLines(e.handoff, st, width))
 	}
 	w := v.work
 	dirty := w.branch != "main" || w.changed+w.pending > 0
@@ -106,6 +106,21 @@ func banner(v view, st style, width int) string {
 	fmt.Fprintf(&b, "  %s\n", st.sgr("38;5;245", wrap("why: "+v.next.why, width-2, "  ")))
 	if v.next.ask != "" {
 		fmt.Fprintf(&b, "  %s\n", wrap("ask: "+v.next.ask, width-2, "  "))
+	}
+	return b.String()
+}
+
+// handoffLines is a handoff, dimmed: each answer on its own line, its label
+// first, wrapped under itself. One in the old one-paragraph form is one
+// block.
+func handoffLines(h string, st style, width int) string {
+	indent := "  "
+	if strings.Contains(h, "\n") {
+		indent = "    "
+	}
+	var b strings.Builder
+	for line := range strings.SplitSeq(h, "\n") {
+		fmt.Fprintf(&b, "  %s\n", st.sgr("38;5;245", wrap(line, width-len(indent), indent)))
 	}
 	return b.String()
 }

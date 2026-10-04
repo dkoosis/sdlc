@@ -26,19 +26,31 @@ func TestWrapRefusesBlankAnswers(t *testing.T) {
 	}
 }
 
-// The handoff starts "handoff:" so the next banner shows it, carries both
-// answers, and its next is the part the banner drops.
+// The handoff starts "handoff:" so the next banner shows it, then has one
+// line per answer, its label first; its next is the part the banner drops.
 func TestWrapHandoff(t *testing.T) {
 	got, err := Wrap{Where: "PR 9 merged.", Added: "wrap; removed cc.", Aligned: "yes.", Next: "vsq.6"}.handoff()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "handoff: PR 9 merged. Added, removed or refused: wrap; removed cc. Still serves the North Star: yes. Next: vsq.6"
+	want := "handoff:\nwhere: PR 9 merged.\nadded: wrap; removed cc.\naligned: yes.\nnext: vsq.6"
 	if got != want {
 		t.Errorf("handoff = %q\nwant %q", got, want)
 	}
-	if h, ok := lastHandoff([]comment{{Text: got}}); !ok || strings.Contains(withoutNext(h.Text), "vsq.6") {
+	if h, ok := lastHandoff([]comment{{Text: got}}); !ok || withoutNext(h.Text) != "handoff:\nwhere: PR 9 merged.\nadded: wrap; removed cc.\naligned: yes" {
 		t.Errorf("the banner would not show %q without its next", got)
+	}
+	if got, _ := (Wrap{Where: "x", Added: "y", Aligned: "z"}).handoff(); got != "handoff:\nwhere: x\nadded: y\naligned: z" {
+		t.Errorf("with no next: handoff = %q", got)
+	}
+}
+
+// Wrap writes no handoff while an answer runs past 40 words, and names its
+// flag; 40 words pass.
+func TestWrapRefusesLongAnswers(t *testing.T) {
+	w := Wrap{Where: strings.Repeat("word ", 40), Added: strings.Repeat("word ", 41), Aligned: "yes"}
+	if _, err := w.handoff(); err == nil || !strings.Contains(err.Error(), "--added is 41 words") || strings.Contains(err.Error(), "--where") {
+		t.Errorf("handoff() error = %v, want it to name --added alone", err)
 	}
 }
 
