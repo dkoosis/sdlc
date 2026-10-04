@@ -33,9 +33,6 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 			return err
 		}
 	}
-	if _, err := command(ctx, "git", "push", "-u", "origin", branch); err != nil {
-		return err
-	}
 	var open []pr
 	raw, err := command(ctx, "gh", "pr", "list", "--head", branch, "--state", "open", "--json", "number")
 	if err == nil {
@@ -45,6 +42,9 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 		return err
 	}
 	if len(open) > 0 {
+		if _, err := command(ctx, "git", "push", "-u", "origin", branch); err != nil {
+			return err
+		}
 		return write(out, fmt.Sprintf("pushed %s to #%d\n", branch, open[0].Number))
 	}
 	text, err := io.ReadAll(in)
@@ -53,6 +53,9 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 	}
 	body, err := prBody(string(text), closes)
 	if err != nil {
+		return err
+	}
+	if _, err := command(ctx, "git", "push", "-u", "origin", branch); err != nil {
 		return err
 	}
 	url, err := command(ctx, "gh", "pr", "create", "--head", branch, "--title", s.Title, "--body", body)

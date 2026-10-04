@@ -236,6 +236,31 @@ func TestScenarioShip(t *testing.T) {
 	}
 }
 
+func TestScenarioShipRefusesBadBodyBeforePushing(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic("build")
+	w.bd("update", bead, "--acceptance", "the body is not checked when a PR is open.")
+	w.git("switch", "-q", "-c", bead+"-bad")
+	badBody := "## Goal\n\nNo North Star measure here\n\n## What\n\nNot: n\n\n## Acceptance Criteria\n\n- [x] test\n"
+	got, err := w.sdlc(badBody, "ship", "--closes", bead, "--title", "feat: bad body")
+	if err == nil {
+		t.Fatalf("ship should refuse a body lacking North Star measure, but got %q", got)
+	}
+	if !strings.Contains(got, "not shipped: the body lacks the line") {
+		t.Errorf("the error should mention the missing line, got: %s", got)
+	}
+	rev, _ := w.run(w.dir, "", "git", "--git-dir=origin.git", "rev-parse", bead+"-bad")
+	if rev != "" && !strings.Contains(rev, "fatal") {
+		t.Error("the branch should not be on origin after a refused body")
+	}
+	w.write("gh/pr-list-open", `[{"number":99,"isDraft":false}]`)
+	w.write("gh/pr-view-99", pull(99, "## Goal\n\nNorth Star measure: m\n\n## What\n\nNot: n\n\n## Acceptance Criteria\n\n- [x] test. `TestShip`\n\nCloses: "+bead+"\n"))
+	goodGot, goodErr := w.sdlc("ignored", "ship", "--closes", "none", "--title", "feat: already open")
+	if goodErr != nil || goodGot != "pushed "+bead+"-bad to #99" {
+		t.Fatalf("ship should push an already-open PR without reading the body; got %v\n%s", goodErr, goodGot)
+	}
+}
+
 func TestScenarioSweep(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic("build")
