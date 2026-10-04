@@ -45,6 +45,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 		if _, err := command(ctx, "git", "push", "-u", "origin", branch); err != nil {
 			return err
 		}
+		rateHead(ctx, branch)
 		return write(out, fmt.Sprintf("pushed %s to #%d\n", branch, open[0].Number))
 	}
 	text, err := io.ReadAll(in)
@@ -62,7 +63,21 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	rateHead(ctx, branch)
 	return write(out, url+"\n")
+}
+
+// rateHead rates the PR of branch at the head just pushed, and writes the
+// rating on it (rated). A PR that cannot be read is rated by its next
+// reader: the banner, merge or the sweep.
+func rateHead(ctx context.Context, branch string) {
+	var p pr
+	raw, err := command(ctx, "gh", "pr", "view", branch, "--json", prFields)
+	if err == nil && decode(raw, &p) == nil {
+		p.Head, _ = command(ctx, "git", "rev-parse", "HEAD")
+		p.Checks = nil // GitHub may still show the old head's
+		rated(ctx, p)
+	}
 }
 
 // prBody is the PR's body: what the session wrote, then a Closes line for

@@ -58,6 +58,7 @@ case "$1 $2" in
 "pr view") f=pr-view-$3;;
 "pr create") echo https://github.com/o/r/pull/9; exit 0;;
 "api graphql") f=threads;;
+"api repos/"*/statuses) cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
 *) exit 0;;
 esac
 cat "$WORLD/gh/$f" 2>/dev/null || echo '[]'`,
@@ -218,12 +219,38 @@ func TestScenarioMerge(t *testing.T) {
 	}
 }
 
+// The rating is on the PR's head commit: merge follows the one it finds
+// there, and a head with none is rated and the rating written.
+func TestScenarioRating(t *testing.T) {
+	const rated = `{"number":7,"title":"feat: x","headRefName":"feat","headRefOid":"abc","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":""}`
+	w := newWorld(t)
+	w.epic("ship")
+	w.branch("feat")
+	w.write("gh/pr-view-7", rated)
+	w.write("gh/rating", "high: snipe scores it 0.40 and it changes 10 lines of code\n")
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "dk reviews and merges those") || strings.Contains(w.calls(), "pr merge") {
+		t.Fatalf("a PR rated high on its head merged, or the refusal is wrong: %v\n%s", err, got)
+	}
+	if c := w.calls(); !strings.Contains(c, "api repos/{owner}/{repo}/commits/abc/statuses") || strings.Contains(c, "context=sdlc/review") {
+		t.Errorf("the rating was not read from the head commit, or it was written again; calls:\n%s", c)
+	}
+	w.write("gh/pr-view-7", strings.Replace(rated, `,{"context":"sdlc/review","state":"SUCCESS"}`, "", 1)) // a new push: the head has no rating
+	w.git("push", "-q", "origin", "feat:main")
+	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.Contains(got, "merged #7") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if want := "api repos/{owner}/{repo}/statuses/abc -f state=success -f context=sdlc/review -f description=none: snipe scores it 0.00 and it changes 10 lines of code"; !strings.Contains(w.calls(), want) {
+		t.Errorf("the new head was not rated on the PR; want %q in calls:\n%s", want, w.calls())
+	}
+}
+
 func TestScenarioShip(t *testing.T) {
 	const shape = "## Goal\n\nNorth Star measure: m\n\n## What\n\nNot: n\n\n## Acceptance Criteria\n\n- [x] ship refuses a bad title. `TestShip`\n"
 	w := newWorld(t)
 	_, bead := w.epic("build")
 	w.bd("update", bead, "--acceptance", "ship refuses a bad title.")
 	w.git("switch", "-q", "-c", bead+"-ship")
+	w.write("gh/pr-view-"+bead+"-ship", pull(9, ""))
 	got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship opens PRs")
 	if err != nil || got != "https://github.com/o/r/pull/9" {
 		t.Fatalf("got %v\n%s", err, got)
@@ -233,6 +260,9 @@ func TestScenarioShip(t *testing.T) {
 	}
 	if w.must(w.dir, "git", "--git-dir=origin.git", "rev-parse", bead+"-ship") != w.git("rev-parse", "HEAD") {
 		t.Error("the branch is not on origin at its head")
+	}
+	if want := "statuses/" + w.git("rev-parse", "HEAD") + " -f state=success -f context=sdlc/review -f description=none: "; !strings.Contains(w.calls(), want) {
+		t.Errorf("ship did not rate the PR it opened; want %q in calls:\n%s", want, w.calls())
 	}
 }
 

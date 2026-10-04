@@ -29,7 +29,7 @@ func openPRs(ctx context.Context) ([]pr, string) {
 		return nil, "GitHub unavailable: " + why(gh, err)
 	}
 	for i := range prs {
-		prs[i].Score, prs[i].Unscored = score(ctx, prs[i])
+		prs[i] = rated(ctx, prs[i])
 	}
 	return prs, ""
 }
@@ -73,7 +73,7 @@ func shellQuote(s string) string {
 }
 
 // prFields is what the engine reads of an open PR.
-const prFields = "number,title,body,headRefName,statusCheckRollup,reviewDecision,files,comments,reviews"
+const prFields = "number,title,body,headRefName,headRefOid,statusCheckRollup,reviewDecision,files,comments,reviews"
 
 // why is the short reason a source failed.
 func why(ctx context.Context, err error) string {
@@ -94,6 +94,7 @@ func why(ctx context.Context, err error) string {
 // completed, a conclusion; a commit status has only a state.
 type check struct {
 	Name       string `json:"name"`
+	Context    string `json:"context"`
 	StartedAt  string `json:"startedAt"`
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`
@@ -155,7 +156,7 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 		return s, true
 	}
 	why := "CI is green and no review is pending: merging makes it live"
-	if p.Score == nil && p.codeLines() > 0 {
+	if strings.HasPrefix(p.weight(), "snipe could not") && p.codeLines() > 0 {
 		why += "; " + p.weight()
 	}
 	return step{stage: "ship", do: "merge #" + n + ": bin/sdlc merge " + n, why: why}, true

@@ -54,18 +54,18 @@ Check who is benched: `bat ~/.local/state/sdlc/benched.tsv`. Each line is a revi
 
 ## Routing
 
-Review is spent by what the change is, not by who has budget (dk, 2026-10-01). The engine reads snipe's risk score for the PR's diff (`snipe risk`) and the lines of code it changes, and `reviewer` in `cmd/sdlc/review.go` picks from this table:
+Review is spent by what the change is, not by who has budget (dk, 2026-10-01). The engine reads snipe's risk score for the PR's diff (`snipe risk`) and the lines of code it changes, and `rate` in `cmd/sdlc/review.go` gives the PR a level from this table. The level and its reason are written on the PR's head commit as the commit status `sdlc/review` (`gh pr checks <n>` shows it), and the banner, merge and the sweep read it from there. A new push has no rating until it is rated again: by `bin/sdlc ship`, or by the first of those three to read the PR.
 
-| The change | Reviewer |
-|---|---|
-| touches the spec, `AGENTS.md`, `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config, `.github/` or `docs/module-map.yaml` | dk |
-| deletes lines from a Go test file, and no other row names dk or a bot | codex, or cubic when codex is benched; with both benched it waits |
-| changes no code (markdown and Go tests are not counted) | no one; green CI is enough |
-| no score: snipe could not measure | no bot; the banner says why |
-| score 0.35 or more | dk |
-| score 0.25 to under 0.35 | cubic, or codex when cubic is benched |
-| score under 0.25, 25 lines of code or more | codex, or cubic when codex is benched |
-| score under 0.25, under 25 lines of code | no one; green CI is enough |
+| The change | Level | Reviewer |
+|---|---|---|
+| touches the spec, `AGENTS.md`, `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config, `.github/` or `docs/module-map.yaml` | high | dk |
+| deletes lines from a Go test file, and no other row names dk or a bot | low | codex, or cubic when codex is benched; with both benched it waits |
+| changes no code (markdown and Go tests are not counted) | none | no one; green CI is enough |
+| no score: snipe could not measure | none | no bot; the banner says why |
+| score 0.35 or more | high | dk |
+| score 0.25 to under 0.35 | medium | cubic, or codex when cubic is benched |
+| score under 0.25, 25 lines of code or more | low | codex, or cubic when codex is benched |
+| score under 0.25, under 25 lines of code | none | no one; green CI is enough |
 
 snipe's score runs from 0 to 1 and has no bands; the cut-offs are sdlc's (snipe's `docs/contracts/risk-json.md`). They are a rough baseline from 2026-10-02, and `review.go` notes what they rest on. Change them there as `bin/sdlc --outcomes` shows what holds.
 

@@ -79,8 +79,7 @@ func readPR(ctx context.Context, n string) (pr, []thread, error) {
 	if err != nil {
 		return p, nil, err
 	}
-	p.Score, p.Unscored = score(ctx, p)
-	return p, reply.Data.Repository.PullRequest.Threads.Nodes, nil
+	return rated(ctx, p), reply.Data.Repository.PullRequest.Threads.Nodes, nil
 }
 
 // land merges p, closes the beads p closes and fast-forwards main. A step
