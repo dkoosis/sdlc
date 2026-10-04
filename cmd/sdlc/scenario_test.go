@@ -250,7 +250,10 @@ func TestScenarioShip(t *testing.T) {
 	_, bead := w.epic("build")
 	w.bd("update", bead, "--acceptance", "ship refuses a bad title.")
 	w.git("switch", "-q", "-c", bead+"-ship")
-	w.write("gh/pr-view-"+bead+"-ship", pull(9, ""))
+	view := func() {
+		w.write("gh/pr-view-"+bead+"-ship", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+	}
+	view()
 	got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship opens PRs")
 	if err != nil || got != "https://github.com/o/r/pull/9" {
 		t.Fatalf("got %v\n%s", err, got)
@@ -263,6 +266,21 @@ func TestScenarioShip(t *testing.T) {
 	}
 	if want := "statuses/" + w.git("rev-parse", "HEAD") + " -f state=success -f context=sdlc/review -f description=none: "; !strings.Contains(w.calls(), want) {
 		t.Errorf("ship did not rate the PR it opened; want %q in calls:\n%s", want, w.calls())
+	}
+	// a second push, while GitHub still shows the old head and its files: not rated
+	w.write("gh/pr-list-open", `[{"number":9}]`)
+	w.write("work/cmd/y.go", "package main\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "more")
+	if got, err := w.sdlc("", "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err != nil || !strings.Contains(got, "to #9") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if strings.Contains(w.calls(), "statuses/"+w.git("rev-parse", "HEAD")) {
+		t.Errorf("ship rated the new head from the old head's files; calls:\n%s", w.calls())
+	}
+	view() // GitHub has caught up
+	if _, err := w.sdlc("", "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err != nil || !strings.Contains(w.calls(), "statuses/"+w.git("rev-parse", "HEAD")) {
+		t.Errorf("ship did not rate the new head once GitHub showed it: %v; calls:\n%s", err, w.calls())
 	}
 }
 

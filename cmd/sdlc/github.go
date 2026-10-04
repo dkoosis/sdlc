@@ -104,9 +104,10 @@ type check struct {
 // ci is the PR's checks in one word: failing, running or green. A PR with
 // no checks yet is running: main requires the check job. A run that a newer
 // run of the same check replaced is not read: GitHub cancels the first of
-// two runs started together, and a re-run answers a failure.
+// two runs started together, and a re-run answers a failure. The rating
+// (ratingStatus) is not a check: a PR that has only it is still running.
 func (p pr) ci() string {
-	running := len(p.Checks) == 0
+	running := !slices.ContainsFunc(p.Checks, func(c check) bool { return c.Context != ratingStatus })
 	for _, c := range p.Checks {
 		switch {
 		case c.Name != "" && slices.ContainsFunc(p.Checks, func(o check) bool { return o.Name == c.Name && o.StartedAt > c.StartedAt }):

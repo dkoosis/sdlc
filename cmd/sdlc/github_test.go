@@ -45,6 +45,7 @@ func TestPRNext(t *testing.T) {
 		{"a passing run, replaced by one that failed", []pr{{Number: 9, Checks: rerun("SUCCESS", "FAILURE")}}, nil, "fix CI on #9", "build"},
 		{"CI running", []pr{{Number: 9, Checks: running}}, nil, "wait for CI on #9", "build"},
 		{"no checks yet", []pr{{Number: 9}}, nil, "wait for CI on #9", "build"},
+		{"no check yet but the rating", []pr{{Number: 9, Checks: []check{{Context: ratingStatus, State: "SUCCESS"}}}}, nil, "wait for CI on #9", "build"},
 		{"green: merge, no reviewer asked", []pr{{Number: 9, Checks: green, Files: []file{{Path: "cmd/sdlc/next.go"}}}}, nil, "merge #9: bin/sdlc merge 9", "ship"},
 		{"the gate: dk", []pr{{Number: 9, Checks: green, Files: []file{{Path: ".github/workflows/check.yml"}}}}, nil, "dk reviews and merges #9", "test"},
 		{"the module map: dk", []pr{{Number: 9, Checks: green, Files: []file{{Path: "docs/module-map.yaml"}}}}, nil, "dk reviews and merges #9", "test"},
