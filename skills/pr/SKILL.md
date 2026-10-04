@@ -21,7 +21,8 @@ Stored on GitHub. The template is `assets/template.md`; the exemplar is
    that test beside it. A clause that waits for dk stays unticked.
 5. Put everything else a reviewer needs inside the fold: the gate's
    result, the tests that were red before and are green now, how the
-   change is made.
+   change is made. No line naming the agent or tool that wrote it
+   (dk, 2026-10-04).
 6. Push the branch, whose name carries the bead id, and open the PR, with
    the body on stdin:
 

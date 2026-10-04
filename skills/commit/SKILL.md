@@ -13,6 +13,8 @@ Stored in git. The exemplar is `references/exemplar.md`.
    the branch name, which is how the banner finds a bead's PR, and in the PR
    body's `Closes`.
 3. Open the body with three plain lines: what was wrong, what changed, how
-   it was checked. Detail comes below them, by file.
+   it was checked. Detail comes below them, by file. No `Co-authored-by`
+   or other line naming the agent or tool, whatever older commits carry
+   (dk, 2026-10-04).
 4. Commit only the paths this work changed: `git add <path>…`, then
    `git commit`.
