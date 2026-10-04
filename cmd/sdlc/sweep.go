@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -21,7 +23,9 @@ import (
 // time, and says what it did, one line each (epic sdlc-4w6; dk, 2026-10-03,
 // nug 6428044cb5c6).
 type Sweep struct {
-	Beads int `default:"3" help:"The most beads to build in one sweep."`
+	Beads   int     `default:"3" help:"The most beads to build in one sweep."`
+	Minutes float64 `default:"30" help:"The longest one builder may run, in minutes."`
+	Dollars float64 `default:"5" help:"The most one builder may spend, in dollars."`
 }
 
 func (s Sweep) run(ctx context.Context, out io.Writer) error {
@@ -71,7 +75,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer) error {
 		if err := write(out, b.ID+" "+b.Title+": building\n"); err != nil {
 			return err
 		}
-		line := b.ID + " " + b.Title + ": " + runBuilder(ctx, out, b)
+		line := b.ID + " " + b.Title + ": " + s.runBuilder(ctx, out, b)
 		if dirty, _ := command(ctx, "git", "status", "--porcelain"); dirty != "" {
 			return write(out, line+"; stopped: the builder left uncommitted changes\n")
 		}
@@ -176,8 +180,10 @@ func buildPrompt(b bead) string {
 
 // runBuilder runs the builder on b, narrating it to out, and says what came
 // of it, with its time and cost. Its output goes to a log under the state
-// directory as it arrives, so tail -f shows progress.
-func runBuilder(ctx context.Context, out io.Writer, b bead) string {
+// directory as it arrives, so tail -f shows progress. A builder past
+// s.Minutes is stopped, whatever builder it is; s.Dollars is Claude's own
+// flag, and past it claude exits non-zero, a failed builder.
+func (s Sweep) runBuilder(ctx context.Context, out io.Writer, b bead) string {
 	log := filepath.Join(filepath.Dir(benchFile()), "sweep", b.ID+".log")
 	_ = os.MkdirAll(filepath.Dir(log), 0o755) // Create says why if it failed
 	f, err := os.Create(log)
@@ -185,17 +191,24 @@ func runBuilder(ctx context.Context, out io.Writer, b bead) string {
 		return "not built: " + err.Error()
 	}
 	defer func() { _ = f.Close() }()
-	cmd := exec.CommandContext(ctx, builder[0], builder[1:]...)
-	cmd.Stdin, cmd.Stderr = strings.NewReader(buildPrompt(b)), f
-	stream, err := cmd.StdoutPipe()
-	if err == nil {
-		err = cmd.Start()
-	}
-	if err != nil {
-		return "the builder failed (" + err.Error() + "), see " + log
-	}
-	took := narrate(io.TeeReader(stream, f), out)
-	if err := cmd.Wait(); err != nil {
+	limit := time.Duration(s.Minutes * float64(time.Minute))
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, builder[0], append(builder[1:len(builder):len(builder)], "--max-budget-usd", strconv.FormatFloat(s.Dollars, 'f', -1, 64))...)
+	// at the limit, ask it to end, and after WaitDelay stop waiting for it
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = 10 * time.Second
+	stream, w := io.Pipe()
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(buildPrompt(b)), io.MultiWriter(f, w), f
+	said := make(chan string, 1)
+	go func() { said <- narrate(stream, out) }()
+	err = cmd.Run()
+	_ = w.Close()
+	took := <-said
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return "stopped at the time limit (" + limit.String() + "), see " + log
+	case err != nil:
 		return "the builder failed (" + err.Error() + "), see " + log + took
 	}
 	prs, _ := openPRs(ctx)

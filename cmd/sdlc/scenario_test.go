@@ -243,7 +243,7 @@ func TestScenarioSweep(t *testing.T) {
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pull(5, ""))
 	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
-	w.script("claude", "cat > \"$WORLD/prompt\"\ngit switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-open\"\n")
+	w.script("claude", "echo \"$*\" > \"$WORLD/argv\"\ncat > \"$WORLD/prompt\"\ngit switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-open\"\n")
 	got, err := w.sdlc("", "sweep")
 	if want := "#5 feat: x: merged\n" + bead + " Build it: building\n" + bead + " Build it: shipped as #8\nno bead left to build"; err != nil || got != want {
 		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
@@ -254,8 +254,30 @@ func TestScenarioSweep(t *testing.T) {
 	if p, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(p), "bin/sdlc ship --closes "+bead) {
 		t.Errorf("the builder was not told to ship the bead: %s", p)
 	}
+	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--max-budget-usd 5") {
+		t.Errorf("the builder was not given the sweep's dollar limit: %s", a)
+	}
 	if w.git("branch", "--show-current") != "main" {
 		t.Error("the sweep left the checkout off main")
+	}
+}
+
+// A builder past its time limit is stopped. The sweep goes on to the next
+// bead when the checkout is clean, and stops when it is not. The first
+// builder here never exits; the second ends at once.
+func TestScenarioSweepTimeLimit(t *testing.T) {
+	for name, leaves := range map[string]string{"clean": "", "dirty": "touch stray\n"} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			epic, _ := w.epic("build")
+			w.bd("create", "Build more", "--parent", epic, "--silent")
+			w.script("claude", "[ -e \"$WORLD/second\" ] && exit 0\ntouch \"$WORLD/second\"\n"+leaves+"exec sleep 1000")
+			got, err := w.sdlc("", "sweep", "--minutes", "0.01")
+			stopped, went := strings.Count(got, ": stopped at the time limit (600ms)"), strings.Contains(got, ": no PR opened")
+			if err != nil || stopped != 1 || went != (leaves == "") || !went && !strings.HasSuffix(got, "; stopped: the builder left uncommitted changes") {
+				t.Errorf("got %v\n%s", err, got)
+			}
+		})
 	}
 }
 
