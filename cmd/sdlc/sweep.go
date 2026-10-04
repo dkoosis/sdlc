@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"maps"
@@ -66,7 +68,10 @@ func (s Sweep) build(ctx context.Context, out io.Writer) error {
 			return write(out, "no bead left to build\n")
 		}
 		tried[b.ID] = true
-		line := b.ID + " " + b.Title + ": " + runBuilder(ctx, b)
+		if err := write(out, b.ID+" "+b.Title+": building\n"); err != nil {
+			return err
+		}
+		line := b.ID + " " + b.Title + ": " + runBuilder(ctx, out, b)
 		if dirty, _ := command(ctx, "git", "status", "--porcelain"); dirty != "" {
 			return write(out, line+"; stopped: the builder left uncommitted changes\n")
 		}
@@ -106,8 +111,52 @@ func sweepBead(ctx context.Context, tried map[string]bool) (bead, bool, error) {
 }
 
 // builder is the headless session that builds one bead, given its prompt
-// on stdin.
-var builder = []string{"claude", "-p", "--permission-mode", "bypassPermissions"}
+// on stdin. It prints one JSON event a line as it works (claude -p --help).
+var builder = []string{"claude", "-p", "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose"}
+
+// event is a line of the builder's output: an assistant event carries what
+// it says between tool calls, and the last, the result, how long it ran and
+// what it cost (field names read from a run on 2026-10-03).
+type event struct {
+	Type    string `json:"type"`
+	Message struct {
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+	} `json:"message"`
+	DurationMS int64   `json:"duration_ms"`
+	Cost       float64 `json:"total_cost_usd"`
+}
+
+// narrate prints what the builder says as it says it, each cut to one short
+// line, dimmed, and returns how long it ran and what it cost, or "" when it
+// printed no result. Tool calls are not shown; there are too many.
+func narrate(stream io.Reader, out io.Writer) string {
+	took := ""
+	sc := bufio.NewScanner(stream)
+	sc.Buffer(nil, 64<<20)
+	for sc.Scan() {
+		var e event
+		if json.Unmarshal(sc.Bytes(), &e) != nil {
+			continue
+		}
+		for _, c := range e.Message.Content {
+			line, _, _ := strings.Cut(strings.TrimSpace(c.Text), "\n")
+			if r := []rune(line); len(r) > 100 {
+				line = string(r[:99]) + "…"
+			}
+			if e.Type == "assistant" && c.Type == "text" && line != "" {
+				_ = write(out, "  "+bannerStyle().sgr("38;5;245", line)+"\n") // the closing line still prints
+			}
+		}
+		if e.Type == "result" {
+			took = fmt.Sprintf(" (%s, $%.2f)", (time.Duration(e.DurationMS) * time.Millisecond).Round(time.Second), e.Cost)
+		}
+	}
+	_, _ = io.Copy(io.Discard, stream) // a line too long to scan must not block the builder
+	return took
+}
 
 // buildPrompt is what a builder is told: one bead, through to its PR, with
 // no one to ask.
@@ -121,9 +170,10 @@ func buildPrompt(b bead) string {
 		"Leave no uncommitted changes."
 }
 
-// runBuilder runs the builder on b and says what came of it. Its output
-// goes to a log under the state directory.
-func runBuilder(ctx context.Context, b bead) string {
+// runBuilder runs the builder on b, narrating it to out, and says what came
+// of it, with its time and cost. Its output goes to a log under the state
+// directory as it arrives, so tail -f shows progress.
+func runBuilder(ctx context.Context, out io.Writer, b bead) string {
 	log := filepath.Join(filepath.Dir(benchFile()), "sweep", b.ID+".log")
 	_ = os.MkdirAll(filepath.Dir(log), 0o755) // Create says why if it failed
 	f, err := os.Create(log)
@@ -132,15 +182,23 @@ func runBuilder(ctx context.Context, b bead) string {
 	}
 	defer func() { _ = f.Close() }()
 	cmd := exec.CommandContext(ctx, builder[0], builder[1:]...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(buildPrompt(b)), f, f
-	if err := cmd.Run(); err != nil {
+	cmd.Stdin, cmd.Stderr = strings.NewReader(buildPrompt(b)), f
+	stream, err := cmd.StdoutPipe()
+	if err == nil {
+		err = cmd.Start()
+	}
+	if err != nil {
 		return "the builder failed (" + err.Error() + "), see " + log
+	}
+	took := narrate(io.TeeReader(stream, f), out)
+	if err := cmd.Wait(); err != nil {
+		return "the builder failed (" + err.Error() + "), see " + log + took
 	}
 	prs, _ := openPRs(ctx)
 	if p := prFor(prs, b.ID); p != nil {
-		return fmt.Sprintf("shipped as #%d", p.Number)
+		return fmt.Sprintf("shipped as #%d", p.Number) + took
 	}
-	return "no PR opened, see " + log
+	return "no PR opened, see " + log + took
 }
 
 // sweepPR takes PR n's step and says what it did.
