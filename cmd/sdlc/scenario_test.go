@@ -1,0 +1,286 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// One scenario per command, for the wiring no unit test reaches: the built
+// sdlc runs in a scratch world of real git with an origin and real bd, with
+// fakes for gh, snipe and loto ahead on PATH that answer from canned files and
+// log what they were asked. The sweep's builder is a stub claude.
+
+var sdlcBin, bdTemplate, gitConfig string
+
+// TestMain builds sdlc once, and a checkout with bd set up (about 4s) that
+// each world copies.
+func TestMain(m *testing.M) {
+	if _, err := exec.LookPath("bd"); err != nil {
+		fmt.Fprintln(os.Stderr, "the scenarios need the real bd on PATH (CI installs it):", err)
+		os.Exit(1)
+	}
+	dir, err := os.MkdirTemp("", "sdlc-scenarios")
+	sdlcBin, bdTemplate, gitConfig = filepath.Join(dir, "sdlc"), filepath.Join(dir, "template"), filepath.Join(dir, "gitconfig")
+	if err == nil {
+		err = os.WriteFile(gitConfig, []byte("[user]\nname=a\nemail=a@b\n[init]\ndefaultBranch=main\n[commit]\ngpgsign=false\n[core]\nhooksPath=/dev/null\n"), 0o644)
+	}
+	if err != nil {
+		panic(err)
+	}
+	for _, c := range [][]string{{"go", "build", "-o", sdlcBin, "."}, {"git", "init", "-q", bdTemplate}, {"bd", "init", "--quiet", "--setup-exclude", "--non-interactive"}} {
+		cmd := exec.Command(c[0], c[1:]...)
+		if c[0] == "bd" {
+			cmd.Dir = bdTemplate
+		}
+		cmd.Env = append(os.Environ(), "HOME="+dir, "GIT_CONFIG_GLOBAL="+gitConfig)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			fmt.Fprintf(os.Stderr, "%s%v\n", out, err)
+			os.Exit(1)
+		}
+	}
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+var fakes = map[string]string{
+	"gh": `echo "$*" >> "$WORLD/gh.log"
+case "$1 $2" in
+"pr list") f=pr-list-open; case "$*" in *--jq*) f=heads-$4;; *merged*) f=pr-list-merged;; esac;;
+"pr view") f=pr-view-$3;;
+"pr create") echo https://github.com/o/r/pull/9; exit 0;;
+"api graphql") f=threads;;
+*) exit 0;;
+esac
+cat "$WORLD/gh/$f" 2>/dev/null || echo '[]'`,
+	"snipe": `[ "$1" = risk ] && echo '{"results":[{"score":0,"degraded":false}]}'
+exit 0`,
+	"loto": `exit 0`,
+}
+
+// world is a scratch checkout of origin with its own HOME, git config and PATH.
+type world struct {
+	t         *testing.T
+	dir, work string
+	env       []string
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	t.Parallel()
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
+	w := &world{t: t, dir: dir, work: dir + "/work"}
+	w.env = append(os.Environ(), "WORLD="+dir, "HOME="+dir, "PATH="+dir+"/bin:"+os.Getenv("PATH"),
+		"XDG_STATE_HOME="+dir+"/state", "CLAUDE_CONFIG_DIR="+dir+"/claude", "SDLC_VAULT="+dir+"/vault",
+		"NO_COLOR=1", "GIT_CONFIG_GLOBAL="+gitConfig, "GIT_CONFIG_NOSYSTEM=1")
+	for name, script := range fakes {
+		w.script(name, script)
+	}
+	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}`)
+	w.must(dir, "git", "init", "-q", "--bare", "origin.git")
+	w.must(dir, "cp", "-R", bdTemplate, "work")
+	w.must(dir, "bd", "metrics", "off") // else bd's first run prints a notice
+	w.git("remote", "add", "origin", dir+"/origin.git")
+	w.write("work/main.go", "package main\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "one")
+	w.git("push", "-q", "-u", "origin", "main")
+	return w
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// write puts content at path in the world; a relative path is under dir.
+func (w *world) write(path, content string) {
+	w.t.Helper()
+	path = filepath.Join(w.dir, path)
+	must(w.t, os.MkdirAll(filepath.Dir(path), 0o755))
+	must(w.t, os.WriteFile(path, []byte(content), 0o644))
+}
+
+// script puts an executable shell script on the world's PATH.
+func (w *world) script(name, body string) {
+	w.write("bin/"+name, "#!/bin/sh\n"+body+"\n")
+	must(w.t, os.Chmod(w.dir+"/bin/"+name, 0o755))
+}
+
+// run runs a program in dir with the world's environment and returns its
+// output, stderr included.
+func (w *world) run(dir, stdin, name string, args ...string) (string, error) {
+	cmd := exec.Command(name, args...)
+	cmd.Dir, cmd.Env, cmd.Stdin = dir, w.env, strings.NewReader(stdin)
+	out, err := cmd.CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+}
+
+func (w *world) must(dir, name string, args ...string) string {
+	w.t.Helper()
+	out, err := w.run(dir, "", name, args...)
+	if err != nil {
+		w.t.Fatalf("%s %v: %v\n%s", name, args, err, out)
+	}
+	return out
+}
+
+func (w *world) git(args ...string) string { w.t.Helper(); return w.must(w.work, "git", args...) }
+func (w *world) bd(args ...string) string  { w.t.Helper(); return w.must(w.work, "bd", args...) }
+
+var escapes = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+// sdlc runs the binary in the checkout; the banner's bold is dropped.
+func (w *world) sdlc(stdin string, args ...string) (string, error) {
+	out, err := w.run(w.work, stdin, sdlcBin, args...)
+	return escapes.ReplaceAllString(out, ""), err
+}
+
+// branch pushes a branch that changes cmd/x.go, and goes back to main.
+func (w *world) branch(name string) {
+	w.t.Helper()
+	w.git("switch", "-q", "-c", name)
+	w.write("work/cmd/x.go", "package main\n// "+name+"\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", name)
+	w.git("push", "-q", "-u", "origin", name)
+	w.git("switch", "-q", "main")
+}
+
+// calls is what the fake gh was asked, one line a call.
+func (w *world) calls() string {
+	b, _ := os.ReadFile(w.dir + "/gh.log")
+	return string(b)
+}
+
+// epic opens an epic at stage with one bead to build, and returns both ids.
+func (w *world) epic(stage string) (epic, bead string) {
+	epic = w.bd("create", "Ship it", "-t", "epic", "--description", "Goal: x.\nNorth Star measure: m", "--silent")
+	w.bd("update", epic, "--status", "in_progress")
+	w.bd("set-state", epic, "stage="+stage, "--reason", "test")
+	return epic, w.bd("create", "Build it", "--parent", epic, "--silent")
+}
+
+const green = `[{"status":"COMPLETED","conclusion":"SUCCESS"}]`
+
+// pull is green PR n on branch feat, changing cmd/x.go, as gh prints it.
+func pull(n int, body string) string {
+	return fmt.Sprintf(`{"number":%d,"title":"feat: x","headRefName":"feat","statusCheckRollup":%s,"files":[{"path":"cmd/x.go","additions":10}],"body":%q}`, n, green, body)
+}
+
+func TestScenarioBanner(t *testing.T) {
+	w := newWorld(t)
+	epic, bead := w.epic("build")
+	report, err := w.sdlc("")
+	if want := "Ship it (0/1) " + epic + "\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n\n▶ Next (build): start " + bead; err != nil || !strings.Contains(report, want) {
+		t.Fatalf("got %v\n%s\nwant %q", err, report, want)
+	}
+	hook, err := w.sdlc("", "--hook")
+	var h struct {
+		SystemMessage      string
+		HookSpecificOutput struct{ AdditionalContext string }
+	}
+	if err != nil || json.Unmarshal([]byte(hook), &h) != nil {
+		t.Fatalf("--hook is not JSON: %v\n%s", err, hook)
+	}
+	if escapes.ReplaceAllString(strings.TrimSpace(h.SystemMessage), "") != strings.TrimSpace(report) || !strings.Contains(h.HookSpecificOutput.AdditionalContext, "run the command that shows it") {
+		t.Errorf("--hook: systemMessage %q, context %q", h.SystemMessage, h.HookSpecificOutput.AdditionalContext)
+	}
+}
+
+func TestScenarioMerge(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic("ship")
+	w.branch("feat")
+	w.write("gh/pr-view-7", pull(7, "What.\n\nCloses: "+bead+"\n"))
+	w.git("push", "-q", "origin", "feat:main") // GitHub squashes the PR into main
+	if got, err := w.sdlc("", "merge", "7"); err != nil || got != "merged #7 feat: x\nclosed "+bead+"\nmain is fast-forwarded" {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if !strings.Contains(w.calls(), "pr merge 7 --squash") {
+		t.Errorf("gh was not asked to squash-merge; calls:\n%s", w.calls())
+	}
+	if w.git("rev-parse", "main") != w.git("rev-parse", "origin/main") {
+		t.Error("local main did not move to origin/main")
+	}
+	if got := w.bd("show", bead, "--json"); !strings.Contains(got, `"status": "closed"`) {
+		t.Errorf("the bead is still open: %s", got)
+	}
+}
+
+func TestScenarioShip(t *testing.T) {
+	const shape = "## Goal\n\nNorth Star measure: m\n\n## What\n\nNot: n\n\n## Acceptance Criteria\n\n- [x] ship refuses a bad title. `TestShip`\n"
+	w := newWorld(t)
+	_, bead := w.epic("build")
+	w.bd("update", bead, "--acceptance", "ship refuses a bad title.")
+	w.git("switch", "-q", "-c", bead+"-ship")
+	got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship opens PRs")
+	if err != nil || got != "https://github.com/o/r/pull/9" {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if c := w.calls(); !strings.Contains(c, "pr create --head "+bead+"-ship --title feat: ship opens PRs --body "+shape) || !strings.Contains(c, "\nCloses: "+bead) {
+		t.Errorf("gh was not asked for the PR with its body and Closes line; calls:\n%s", c)
+	}
+	if w.must(w.dir, "git", "--git-dir=origin.git", "rev-parse", bead+"-ship") != w.git("rev-parse", "HEAD") {
+		t.Error("the branch is not on origin at its head")
+	}
+}
+
+func TestScenarioSweep(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic("build")
+	w.branch("feat")
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+	w.write("gh/pr-view-5", pull(5, ""))
+	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
+	w.script("claude", "cat > \"$WORLD/prompt\"\ngit switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-open\"\n")
+	got, err := w.sdlc("", "sweep")
+	if want := "#5 feat: x: merged\n" + bead + " Build it: shipped as #8\nno bead left to build"; err != nil || got != want {
+		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
+	}
+	if !strings.Contains(w.calls(), "pr merge 5 --squash") {
+		t.Errorf("gh was not asked to merge #5; calls:\n%s", w.calls())
+	}
+	if p, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(p), "bin/sdlc ship --closes "+bead) {
+		t.Errorf("the builder was not told to ship the bead: %s", p)
+	}
+	if w.git("branch", "--show-current") != "main" {
+		t.Error("the sweep left the checkout off main")
+	}
+}
+
+func TestScenarioWrap(t *testing.T) {
+	w := newWorld(t)
+	epic, _ := w.epic("build")
+	w.git("switch", "-q", "-c", "merged", "main")
+	w.git("commit", "-q", "--allow-empty", "-m", "merged")
+	w.write("gh/heads-merged", w.git("rev-parse", "merged"))
+	w.git("push", "-q", "-u", "origin", "merged")
+	w.git("push", "-q", "origin", "--delete", "merged")
+	w.git("switch", "-q", "-c", "unpushed", "main")
+	w.git("commit", "-q", "--allow-empty", "-m", "not on GitHub")
+	w.git("switch", "-q", "main")
+	answers := []string{"wrap", "--where", "PR 9 merged.", "--added", "a test.", "--aligned", "yes.", "--next", "vsq.6", "--drop"}
+	if got, err := w.sdlc("", answers...); err != nil || !strings.HasSuffix(got, "handoff written on "+epic) {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if got := w.bd("comments", epic); !strings.Contains(got, "handoff: PR 9 merged.") {
+		t.Errorf("the handoff is not on the epic: %s", got)
+	}
+	branches := w.git("branch", "--format=%(refname:short)")
+	if strings.Contains(branches, "merged") || !strings.Contains(branches, "unpushed") {
+		t.Errorf("wrap should delete the merged branch and keep the unpushed one; branches:\n%s", branches)
+	}
+	got, _ := w.sdlc("")
+	if !strings.Contains(strings.Join(strings.Fields(got), " "), "handoff: PR 9 merged. Added, removed or refused: a test. Still serves the North Star: yes") { // the banner wraps to the terminal's width
+		t.Errorf("the banner does not show the handoff: got\n%s", got)
+	}
+}
