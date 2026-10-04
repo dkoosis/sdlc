@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -71,5 +72,17 @@ func TestMergedNext(t *testing.T) {
 		if ok != (tt.want != "") || !strings.Contains(got.do, tt.want) || ok && (got.stage != "ship" || got.why == "") {
 			t.Errorf("%s: got %+v, %v; want %q", tt.name, got, ok, tt.want)
 		}
+	}
+}
+
+// Without gh, the open and the merged PRs give way to a note; the banner
+// still prints, and says it could not check for a bead left open.
+func TestPRsWithoutGH(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	if prs, note := openPRs(context.Background()); prs != nil || note != "GitHub unavailable: not installed" {
+		t.Errorf("open: got %v, %q", prs, note)
+	}
+	if prs, note := mergedPRs(context.Background()); prs != nil || !strings.HasSuffix(note, ": not installed") {
+		t.Errorf("merged: got %v, %q", prs, note)
 	}
 }

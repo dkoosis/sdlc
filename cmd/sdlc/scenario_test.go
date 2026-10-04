@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -395,6 +396,15 @@ func TestWrapScenarios(t *testing.T) {
 	for _, x := range want {
 		if err != nil || !strings.Contains(got, x) {
 			t.Errorf("wrap with no answers: got %v\n%s\nwant %q", err, got, x)
+		}
+	}
+	if n, k := strings.Count(got, "removed: "), strings.Count(got, "kept: "); n != 5 || k != 5 {
+		t.Errorf("wrap printed %d removed and %d kept lines, want 5 and 5:\n%s", n, k, got)
+	}
+	branches := strings.Fields(w.git("branch", "--format=%(refname:short)"))
+	for b, kept := range map[string]bool{"gone": false, "merged": false, "leftover": false, "unpushed": true, "reused": true, "held": true, "main": true} {
+		if slices.Contains(branches, b) != kept {
+			t.Errorf("branch %s kept = %v after wrap, want %v (branches %q)", b, !kept, kept, branches)
 		}
 	}
 	if got, err := w.sdlc("", "wrap", "--next", "vsq.6", "--drop"); err == nil || !strings.Contains(got, "answer --where, --added, --aligned") {

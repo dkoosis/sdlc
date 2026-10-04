@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -26,6 +27,24 @@ func TestSweepStep(t *testing.T) {
 		do, b, why := sweepStep(tt.pr, nil, nil)
 		if do != tt.want || b.name != tt.bot || do != "merge" && why == "" {
 			t.Errorf("%s: got %s %q %q", tt.name, do, b.name, why)
+		}
+	}
+}
+
+// A sweep skips a bead it tried or one in a PR; the order is TestNext's.
+func TestToBuild(t *testing.T) {
+	started, ready := bead{ID: "e.1", Status: "in_progress"}, bead{ID: "e.2", Status: "open"}
+	s := state{open: []bead{started, ready}, ready: []bead{ready}}
+	if got, _ := s.toBuild(map[string]bool{"e.1": true}); got.ID != "e.2" {
+		t.Errorf("got %q, want e.2", got.ID)
+	}
+}
+
+// The builder is told the bead, and to take it through make check to a PR.
+func TestBuildPrompt(t *testing.T) {
+	for _, want := range []string{"bd show e.7", "--claim", "make check passes", "bin/sdlc ship --closes e.7", "Do not merge"} {
+		if !strings.Contains(buildPrompt(bead{ID: "e.7"}), want) {
+			t.Errorf("the prompt lacks %q", want)
 		}
 	}
 }
