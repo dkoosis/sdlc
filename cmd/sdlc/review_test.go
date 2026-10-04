@@ -30,6 +30,9 @@ func TestReviewer(t *testing.T) {
 	}{
 		{"markdown only: no one", pr{Score: at(0.9), Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
 		{"tests only: no one", pr{Files: []file{{Path: "cmd/sdlc/next_test.go", Additions: 400}}}, nil, ""},
+		{"only deletes test lines: a bot", pr{Files: []file{{Path: "cmd/sdlc/next_test.go", Deletions: 5}}}, nil, "codex"},
+		{"low and small, deletes test lines: a bot", pr{Score: at(0.1), Files: append(code(24), file{Path: "cmd/sdlc/next_test.go", Deletions: 5})}, nil, "codex"},
+		{"deletes test lines, every bot benched: it waits for one", pr{Files: []file{{Path: "cmd/sdlc/next_test.go", Deletions: 5}}}, map[string]bool{"cubic": true, "codex": true}, "codex"},
 		{"low and small: no one", pr{Score: at(0.1), Files: code(24)}, nil, ""},
 		{"low and not small: the cheaper bot", pr{Score: at(0.1), Files: code(25)}, nil, "codex"},
 		{"low, codex benched: cubic", pr{Score: at(0.1), Files: code(25)}, map[string]bool{"codex": true}, "cubic"},
