@@ -27,6 +27,9 @@ func TestPRNext(t *testing.T) {
 		failing = []check{{Status: "COMPLETED", Conclusion: "FAILURE"}, {State: "SUCCESS"}}
 		running = []check{{Status: "IN_PROGRESS"}, {State: "SUCCESS"}}
 		risky   = []file{{Path: "cmd/sdlc/next.go", Additions: 60}}
+		rerun   = func(first, last string) []check {
+			return []check{{Name: "lint", Status: "COMPLETED", Conclusion: first, StartedAt: "2026-10-04T04:36:48Z"}, {Name: "lint", Status: "COMPLETED", Conclusion: last, StartedAt: "2026-10-04T04:36:59Z"}}
+		}
 	)
 	tests := []struct {
 		name    string
@@ -38,6 +41,8 @@ func TestPRNext(t *testing.T) {
 		{"no PR", nil, nil, "", ""},
 		{"CI failing", []pr{{Number: 9, Checks: failing}}, nil, "fix CI on #9", "build"},
 		{"changes requested", []pr{{Number: 9, Checks: green, ReviewDecision: "CHANGES_REQUESTED"}}, nil, "answer the review on #9", "test"},
+		{"a cancelled run, replaced by one that passed: green", []pr{{Number: 9, Checks: rerun("CANCELLED", "SUCCESS")}}, nil, "merge #9", "ship"},
+		{"a passing run, replaced by one that failed", []pr{{Number: 9, Checks: rerun("SUCCESS", "FAILURE")}}, nil, "fix CI on #9", "build"},
 		{"CI running", []pr{{Number: 9, Checks: running}}, nil, "wait for CI on #9", "build"},
 		{"no checks yet", []pr{{Number: 9}}, nil, "wait for CI on #9", "build"},
 		{"green: merge, no reviewer asked", []pr{{Number: 9, Checks: green, Files: []file{{Path: "cmd/sdlc/next.go"}}}}, nil, "merge #9: bin/sdlc merge 9", "ship"},
