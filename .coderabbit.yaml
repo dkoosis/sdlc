@@ -1,0 +1,5 @@
+# sdlc does not ask CodeRabbit for reviews (REVIEWERS.md). These two stop the
+# status it sets on every PR, "Review skipped: automatic reviews are disabled".
+reviews:
+  commit_status: false
+  review_status: false
