@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // One scenario per command, for the wiring no unit test reaches: the built
@@ -243,7 +245,7 @@ func TestScenarioSweep(t *testing.T) {
 	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
 	w.script("claude", "cat > \"$WORLD/prompt\"\ngit switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-open\"\n")
 	got, err := w.sdlc("", "sweep")
-	if want := "#5 feat: x: merged\n" + bead + " Build it: shipped as #8\nno bead left to build"; err != nil || got != want {
+	if want := "#5 feat: x: merged\n" + bead + " Build it: building\n" + bead + " Build it: shipped as #8\nno bead left to build"; err != nil || got != want {
 		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
 	}
 	if !strings.Contains(w.calls(), "pr merge 5 --squash") {
@@ -255,6 +257,52 @@ func TestScenarioSweep(t *testing.T) {
 	if w.git("branch", "--show-current") != "main" {
 		t.Error("the sweep left the checkout off main")
 	}
+}
+
+// A sweep prints what the builder says as it says it, and the bead's log
+// fills as it goes: this builder says two things, then waits for the test to
+// have seen both before it prints its result.
+func TestScenarioSweepNarrates(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic("build")
+	say := func(text string) string {
+		return `printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"` + text + `"}]}}'` + "\n"
+	}
+	w.script("claude", "cat > /dev/null\n"+say("Reading the bead.")+say(`Running the tests.\nThen more.`)+
+		"i=0; until [ -e \"$WORLD/seen\" ] || [ $i -ge 100 ]; do sleep 0.1; i=$((i+1)); done\n"+
+		`printf '%s\n' '{"type":"result","duration_ms":61000,"total_cost_usd":1.5}'`)
+	cmd := exec.Command(sdlcBin, "sweep")
+	cmd.Dir, cmd.Env = w.work, w.env
+	out, err := cmd.StdoutPipe()
+	must(t, err)
+	must(t, cmd.Start())
+	lines := make(chan string)
+	go func() {
+		for sc := bufio.NewScanner(out); sc.Scan(); {
+			lines <- sc.Text()
+		}
+		close(lines)
+	}()
+	for _, want := range []string{bead + " Build it: building", "  Reading the bead.", "  Running the tests."} {
+		select {
+		case got := <-lines:
+			if got != want {
+				t.Fatalf("got %q, want %q", got, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("the sweep did not print %q while the builder ran", want)
+		}
+	}
+	if log, _ := os.ReadFile(w.dir + "/state/sdlc/sweep/" + bead + ".log"); !strings.Contains(string(log), "Running the tests.") {
+		t.Errorf("the log does not hold the builder's events while it runs: %q", log)
+	}
+	w.write("seen", "")
+	if got := <-lines; !strings.HasPrefix(got, bead+" Build it: no PR opened") || !strings.HasSuffix(got, " (1m1s, $1.50)") {
+		t.Errorf("the closing line lacks the builder's time or cost: %q", got)
+	}
+	for range lines {
+	}
+	must(t, cmd.Wait())
 }
 
 func TestScenarioWrap(t *testing.T) {

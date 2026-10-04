@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"strings"
 	"testing"
 )
@@ -39,6 +40,13 @@ func TestToBuild(t *testing.T) {
 	s := state{open: []bead{started, ready}, ready: []bead{ready}}
 	if got, _ := s.toBuild(map[string]bool{"e.1": true}); got.ID != "e.2" {
 		t.Errorf("got %q, want e.2", got.ID)
+	}
+}
+
+// A result with no cost gives the time alone, not $0.00.
+func TestNarrateUnknownCost(t *testing.T) {
+	if got := narrate(strings.NewReader(`{"type":"result","duration_ms":61000,"total_cost_usd":null}`), io.Discard); got != " (1m1s)" {
+		t.Errorf("got %q", got)
 	}
 }
 
