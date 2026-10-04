@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -82,33 +83,35 @@ func readPR(ctx context.Context, n string) (pr, []thread, error) {
 	return p, reply.Data.Repository.PullRequest.Threads.Nodes, nil
 }
 
-// land merges p, closes the beads p closes and fast-forwards main. It returns
-// what it did even when a step fails. Call it only once refusal has none.
+// land merges p, closes the beads p closes and fast-forwards main. A step
+// that fails does not stop the ones after it, and land returns what it did. Call it only once refusal has none.
 func land(ctx context.Context, p pr) (string, error) {
 	n := strconv.Itoa(p.Number)
 	if _, err := command(ctx, "gh", "pr", "merge", n, "--squash", "--delete-branch"); err != nil {
 		return "", err
 	}
 	msg := fmt.Sprintf("merged #%s %s\n", n, p.Title)
+	var failed []error
 	for _, id := range closes(p.Body) {
 		if _, err := command(ctx, "bd", "close", id, "--reason", "Merged as PR "+n+": "+p.Title); err != nil {
-			return msg, fmt.Errorf("#%s merged, but %s is not closed: %w", n, id, err)
+			failed = append(failed, fmt.Errorf("#%s merged, but %s is not closed: %w", n, id, err))
+			continue
 		}
 		msg += "closed " + id + "\n"
 	}
 	// gh moves the checkout to main when it was on the PR's branch
 	branch, err := command(ctx, "git", "branch", "--show-current")
-	if err != nil {
-		return msg, err
-	}
 	forward := []string{"fetch", "origin", "main:main"}
 	if branch == "main" {
 		forward = []string{"pull", "--ff-only", "origin", "main"}
 	}
-	if _, err := command(ctx, "git", forward...); err != nil {
-		return msg, fmt.Errorf("#%s merged, but main is not fast-forwarded: %w", n, err)
+	if err == nil {
+		_, err = command(ctx, "git", forward...)
 	}
-	return msg + "main is fast-forwarded\n", nil
+	if err != nil {
+		return msg, errors.Join(append(failed, fmt.Errorf("#%s merged, but main is not fast-forwarded: %w", n, err))...)
+	}
+	return msg + "main is fast-forwarded\n", errors.Join(failed...)
 }
 
 var closesLine = regexp.MustCompile(`(?m)^Closes: (\S+)\s*$`)

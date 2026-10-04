@@ -52,20 +52,27 @@ func TestMergeRefusal(t *testing.T) {
 	}
 }
 
-// When git cannot fast-forward main after the PR merged on GitHub, land still
-// closes each bead the PR names and says main is not fast-forwarded.
-func TestLandClosesWhenMainBlocked(t *testing.T) {
+// After the PR merged on GitHub, a step that fails does not stop the others:
+// land closes the beads when git cannot move main, and moves main when bd
+// cannot close a bead, and its error names what is not done.
+func TestLandKeepsGoing(t *testing.T) {
 	dir := t.TempDir()
-	script := `case $(basename $0) in git) [ "$1" = branch ] && echo main || exit 1;; esac`
+	script := `[ "$(basename $0)" = "$FAILS" ] || exit 0; [ "$1" = branch ] && echo main || exit 1`
 	for _, name := range []string{"gh", "bd", "git"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-	msg, err := land(context.Background(), pr{Number: 7, Title: "x", Body: "Closes: a.1\nCloses: a.2\n"})
-	if err == nil || !strings.Contains(err.Error(), "main is not fast-forwarded") || !strings.Contains(msg, "closed a.1\nclosed a.2\n") {
-		t.Errorf("got %q, %v", msg, err)
+	for fails, want := range map[string][2]string{
+		"git": {"closed a.1\nclosed a.2\n", "main is not fast-forwarded"},
+		"bd":  {"main is fast-forwarded", "a.2 is not closed"},
+	} {
+		t.Setenv("FAILS", fails)
+		msg, err := land(context.Background(), pr{Number: 7, Title: "x", Body: "Closes: a.1\nCloses: a.2\n"})
+		if err == nil || !strings.Contains(err.Error(), want[1]) || !strings.Contains(msg, want[0]) {
+			t.Errorf("%s fails: got %q, %v", fails, msg, err)
+		}
 	}
 }
 
