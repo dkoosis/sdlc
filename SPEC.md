@@ -127,7 +127,6 @@ Each rule answers a decision that comes up while working. They are judgment, so 
 4. **Something went wrong. What do I change?** Change what allowed it: the program, the data, the instruction or the exemplar. Then delete whatever the fix makes unnecessary.
 5. **How do I write a spec, prompt or task?** Describe the target directly: what good looks like, with an example, and how to get there.
 6. **Should I add this step, check or part?** When it clearly pays for itself and dk can still hold the whole thing in mind.
-7. **Where does this go?** Somewhere the next session can read it.
 
 ## Open questions
 

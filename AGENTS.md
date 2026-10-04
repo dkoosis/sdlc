@@ -1,6 +1,6 @@
 # sdlc
 
-The spec is `SPEC.md`; only dk edits it. Its decision rules apply to all work here. Go, Kong and the standard library.
+The spec is `SPEC.md`. Its decision rules apply to all work here. Go, Kong and the standard library.
 
 Sessions start with plain `claude` and the sdlc plugin enabled (README, Using it).
 

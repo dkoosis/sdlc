@@ -57,7 +57,7 @@ Before a step goes through, the engine checks the checkout and the PRs. Commits 
 
 ## Where things are
 
-- `SPEC.md`: the spec. Only dk edits it.
+- `SPEC.md`: the spec.
 - `AGENTS.md`: how agents work here, and what a reviewer checks.
 - `REVIEWERS.md`: the review bots: what each costs, how each is asked, where each is switched off, and how PRs are routed.
 - `cmd/sdlc/`: the engine; `bin/sdlc` runs it.
