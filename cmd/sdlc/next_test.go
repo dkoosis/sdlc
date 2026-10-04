@@ -55,6 +55,31 @@ func TestNext(t *testing.T) {
 	}
 }
 
+// A question in the epic's newest comment with no needs-dk bead open is the
+// step: label it, so dk's count of what waits on him can see it.
+func TestNextQuestion(t *testing.T) {
+	var (
+		ready    = bead{ID: "e.2", Title: "B", Status: "open"}
+		ask      = bead{ID: "e.4", Title: "Where?", Status: "open", Labels: []string{"needs-dk"}}
+		question = []comment{{Text: "a note"}, {Text: "handoff:\nwhere: PR 9 is open. Should the rule go?\nnext: e.2"}}
+	)
+	for _, tt := range []struct {
+		name     string
+		open     []bead
+		comments []comment
+		want     string
+	}{
+		{"a question, no needs-dk bead", []bead{ready}, question, "--parent e --labels needs-dk"},
+		{"a question with its bead", []bead{ready, ask}, question, "start e.2"},
+		{"an older question, answered since", []bead{ready}, append(question, comment{Text: "dk: yes."}), "start e.2"},
+	} {
+		s := state{stage: "build", epic: bead{ID: "e", Description: "Goal: x. North Star measure: y"}, total: 2, open: tt.open, ready: []bead{ready}, comments: tt.comments}
+		if got := s.next(); !strings.Contains(got.do, tt.want) || got.why == "" {
+			t.Errorf("%s: next = %+v, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
 // The stage is the epic's, not one PR's: while a bead has no PR the epic
 // stays in build, whatever its PRs say. With every open bead in a PR it is
 // test, then ship once each PR is green and needs no dk review; build again
