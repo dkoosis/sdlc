@@ -41,6 +41,7 @@ type gate struct {
 	steerAdded, steerGone int
 	steerFiles            int
 	removed, unsaved      []string // what tidy removed; work it kept that is not on GitHub
+	changes               string   // each change, by group, for the session to judge
 }
 
 // render lays the gate out one fact per line.
@@ -67,7 +68,68 @@ func (g gate) render() string {
 	for _, u := range g.unsaved {
 		fmt.Fprintf(&b, "not on GitHub, kept: %s\n", u)
 	}
-	return b.String()
+	return b.String() + g.changes
+}
+
+var addedFunc = regexp.MustCompile(`^\+func (?:\([^)]*\) )?(\w+)`)
+
+// changes lists what was added since base, from git, one a line under its
+// group: Go functions, tests, lines of always-on context, and the hook and
+// settings files touched. A group with nothing is not shown. The session
+// judges each line (skills/wrap/SKILL.md); nothing here refuses one.
+func changes(ctx context.Context, base string) string {
+	diff, _ := command(ctx, "git", "diff", "-U0", base, "--", "*.go", "AGENTS.md", "CLAUDE.md", "cmd/sdlc/rules.md", ".claude/rules")
+	var code, tests, steer []string
+	file := ""
+	for line := range strings.SplitSeq(diff, "\n") {
+		m, test := addedFunc.FindStringSubmatch(line), strings.HasSuffix(file, "_test.go")
+		switch {
+		case strings.HasPrefix(line, "+++ "):
+			file = strings.TrimPrefix(line, "+++ b/")
+		case m != nil && test && strings.HasPrefix(m[1], "Test"):
+			tests = append(tests, file+":"+m[1])
+		case m != nil && !test:
+			code = append(code, file+": "+m[1])
+		case !strings.HasSuffix(file, ".go") && strings.HasPrefix(line, "+") && strings.TrimSpace(line[1:]) != "":
+			steer = append(steer, file+": "+strings.TrimSpace(line[1:]))
+		}
+	}
+	hooks, _ := command(ctx, "git", "diff", "--name-only", base, "--", "hooks", ".claude/settings.json", ".claude/settings.local.json", ".claude-plugin")
+	return group("code", code) + group("tests", tests) + group("always-on context", steer) + group("hooks and settings", strings.Fields(hooks))
+}
+
+// group is a heading and its items, or nothing when there are none.
+func group(name string, items []string) string {
+	if len(items) == 0 {
+		return ""
+	}
+	return name + ":\n  " + strings.Join(items, "\n  ") + "\n"
+}
+
+// tracked lists the beads opened and the PRs opened or merged since the
+// handoff, from bd and GitHub.
+func tracked(ctx context.Context, since string) string {
+	var opened []bead
+	_ = bdJSON(ctx, &opened, "list", "--all", "--created-after", since) // a source that cannot answer adds no group
+	var beads, prs []string
+	for _, b := range opened {
+		if b.Type != "event" {
+			beads = append(beads, b.ID+" "+b.Title)
+		}
+	}
+	var all []struct {
+		Number                            int
+		Title, State, CreatedAt, MergedAt string
+	}
+	if raw, err := command(ctx, "gh", "pr", "list", "--state", "all", "--limit", "50", "--json", "number,title,state,createdAt,mergedAt"); err == nil {
+		_ = decode(raw, &all)
+	}
+	for _, p := range all {
+		if p.CreatedAt > since || p.MergedAt > since {
+			prs = append(prs, fmt.Sprintf("#%d %s (%s)", p.Number, p.Title, strings.ToLower(p.State)))
+		}
+	}
+	return group("beads opened", beads) + group("PRs opened or merged", prs)
 }
 
 // answerWords is the most words one answer may run to: the banner shows the
@@ -206,6 +268,7 @@ func readGate(ctx context.Context, s state, since string) (gate, error) {
 	}
 	g.steerAdded, g.steerGone, g.steerFiles = sumNumstat(numstat)
 	g.failed = transcriptFailures(ctx, since)
+	g.changes = changes(ctx, base) + tracked(ctx, since)
 	return g, nil
 }
 

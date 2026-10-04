@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -76,6 +78,41 @@ func TestGateRender(t *testing.T) {
 	}
 	if got := (gate{}).render(); !strings.Contains(got, "failed tools: no transcript found") {
 		t.Errorf("render = %q, want it to say no transcript was found", got)
+	}
+}
+
+// wrap lists what a session added, by group, from git: a fixture repo with
+// one new function, one new test, one new AGENTS.md line and a hook file
+// shows each under its group; with nothing changed there are no groups.
+func TestChanges(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("GIT_CONFIG_GLOBAL", gitConfig)
+	git := func(args ...string) string {
+		out, err := command(t.Context(), "git", args...)
+		must(t, err)
+		return out
+	}
+	put := func(path, s string) {
+		must(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		must(t, os.WriteFile(path, []byte(s), 0o644))
+	}
+	git("init", "-q")
+	put("AGENTS.md", "# a\n")
+	put("x.go", "package x\n")
+	git("add", "-A")
+	git("commit", "-q", "-m", "one")
+	base := git("rev-parse", "HEAD")
+	if got := changes(t.Context(), base); got != "" {
+		t.Errorf("no changes: got %q, want no groups", got)
+	}
+	put("AGENTS.md", "# a\n- Be brief.\n")
+	put("x.go", "package x\n\nfunc (s S) Do() {}\n")
+	put("x_test.go", "package x\n\nfunc TestDo(t *testing.T) {}\n\nfunc helper() {}\n")
+	put("hooks/hooks.json", "{}")
+	git("add", "-A")
+	want := "code:\n  x.go: Do\ntests:\n  x_test.go:TestDo\nalways-on context:\n  AGENTS.md: - Be brief.\nhooks and settings:\n  hooks/hooks.json\n"
+	if got := changes(t.Context(), base); got != want {
+		t.Errorf("got %q\nwant %q", got, want)
 	}
 }
 
