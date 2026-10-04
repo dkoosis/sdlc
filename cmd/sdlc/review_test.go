@@ -49,7 +49,7 @@ func TestReviewer(t *testing.T) {
 	}
 	// What dk reviews whatever the score; a directory counts only at the root.
 	for path, want := range map[string]string{"SPEC.md": "dk", "AGENTS.md": "dk", "hooks/hooks.json": "dk", "bin/sdlc": "dk", ".github/workflows/check.yml": "dk",
-		"Makefile": "dk", "cmd/cc/main.go": "", "docs/.claude/x": "", ".claude-plugin/plugin.json": ""} {
+		"Makefile": "dk", "cmd/sdlc/rules.md": "dk", "cmd/cc/main.go": "", "docs/.claude/x": "", ".claude-plugin/plugin.json": ""} {
 		if got := reviewer(pr{Files: []file{{Path: path, Additions: 1}}}, nil); got != want {
 			t.Errorf("%s: got %q, want %q", path, got, want)
 		}

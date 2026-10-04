@@ -4,17 +4,31 @@ description: Ends a session: checks the epic still serves the North Star, notes 
 ---
 
 Run `bin/sdlc wrap`. It prints what the session changed since the epic's
-last handoff (bd lint on the open beads, test and file counts, tools that
-failed, lines added and removed in skills and rule files). It also tidies:
-it deletes branches whose PR is merged or whose upstream is gone, removes
+last handoff, from commands and not memory: bd lint on the open beads, test
+and file counts, tools that failed, then every change under its group: Go
+functions added, tests added, each line added to always-on context, hook and
+settings files, beads opened, PRs opened or merged. It also tidies: it
+deletes branches whose PR is merged or whose upstream is gone, removes
 worktrees, moves main to origin/main and runs `loto doctor -repair`, one
 line per thing removed. Work not on GitHub (changes, a stash, an unpushed
 branch) it keeps and names, and it refuses the handoff until you save it;
 `--drop` writes the handoff anyway, only when dk said to drop that work.
-Read it, then answer two questions:
 
-1. What was added, and what was removed or refused? If something was added
-   and nothing removed, say why it earns its place.
+Open a task list (TaskCreate) with one item per lens, each carrying its
+sentence, then one for the handoff:
+
+- **Bloat:** delete what no one asked for and nothing needs, like extra flags, fields, helpers, tests that restate the code, or tasks split off that could have been one.
+- **Friction:** remove any new step, prompt, hold, or wait a person or agent now has to get through, unless it blocks a failure that has actually happened.
+- **Complication:** replace any new mechanism with the simpler thing that does the same job, or with a fix at the cause.
+- **Confusion:** make each name, rule, and switch say what it does, where the next session will see it. Remove anything that now has two names, two homes, or a hidden off switch.
+- **Chaos:** clear stray state (branches, worktrees, locks, backups, half-done tasks), so one place holds the truth about what stands.
+
+For each change wrap listed, apply the five lenses and say keep, simplify
+or delete, with one reason; then do it. wrap's tidy does most of Chaos. A
+line added to always-on context is listed, not refused: dk says yes or no
+when he reviews its PR. Then answer two questions:
+
+1. What was added, and what was removed or refused?
 2. Does the epic still serve the North Star? Name the measure it moves.
 
 Then write the handoff:
