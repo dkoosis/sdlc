@@ -26,4 +26,8 @@ jobs:
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: jscpd (pinned in Makefile)
         run: npm install -g "jscpd@$(awk '/^JSCPD_VER :=/{print $3}' Makefile)"
+      - name: bd (the scenarios run the real one; same version and build tags as dk's)
+        run: |
+          go install -tags gms_pure_go,netgo github.com/steveyegge/beads/cmd/bd@v1.3.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - run: make check
