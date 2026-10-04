@@ -24,10 +24,19 @@ func TestSweepStep(t *testing.T) {
 		{"a bot is due: ask it", "ask", "cubic", pr{Checks: green, Score: at(0.3), Files: code}},
 		{"asked: wait for it", "wait", "cubic", pr{Checks: green, Score: at(0.3), Files: code, Comments: []say{by("dkoosis", cubic.ask)}}},
 		{"dk reviews it: never merged", "dk", "", pr{Checks: green, Files: []file{{Path: "SPEC.md"}}}},
-		{"changes requested, a bot due: dk, not ask", "dk", "", pr{Checks: green, Score: at(0.3), Files: code, ReviewDecision: "CHANGES_REQUESTED"}},
+		{"changes requested, a bot due: fix, not ask", "fix", "", pr{Checks: green, Score: at(0.3), Files: code, ReviewDecision: "CHANGES_REQUESTED"}},
+		{"a finding with no reply: fix", "fix", "", pr{Checks: green, Files: code}},
+		{"dk reviews it, changes requested: never fixed", "dk", "", pr{Checks: green, Files: []file{{Path: "SPEC.md"}}, ReviewDecision: "CHANGES_REQUESTED"}},
+		{"CI failing, a finding with no reply: dk", "dk", "", pr{Checks: []check{{Conclusion: "FAILURE"}}, Files: code}},
 	}
+	finding := []thread{{Path: "cmd/x.go"}}
+	finding[0].Comments.Nodes = make([]struct {
+		Author struct {
+			Login string `json:"login"`
+		} `json:"author"`
+	}, 1)
 	for _, tt := range tests {
-		do, b, why := sweepStep(tt.pr, nil, nil)
+		do, b, why := sweepStep(tt.pr, finding[:strings.Count(tt.name, "finding")], nil)
 		if do != tt.want || b.name != tt.bot || do != "merge" && why == "" {
 			t.Errorf("%s: got %s %q %q", tt.name, do, b.name, why)
 		}
