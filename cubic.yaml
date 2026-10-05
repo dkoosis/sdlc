@@ -1,0 +1,3 @@
+# cubic reviews only when summoned (REVIEWERS.md). Beats the dashboard.
+reviews:
+  enabled: false
