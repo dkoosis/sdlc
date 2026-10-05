@@ -40,7 +40,7 @@ Check who is benched: `bat ~/.local/state/sdlc/benched.tsv`. Each line is a revi
 
 | Seen | On | Cure | Done |
 |---|---|---|---|
-| CodeRabbit sets a commit status, "Review skipped: automatic reviews are disabled", on every PR | sdlc PRs 30, 31, 32, 2026-10-01 | One `.coderabbit.yaml` for every repo, in the private repo `dkoosis/coderabbit`, with `reviews.commit_status: false` and `reviews.review_status: false`; a repo needs no file of its own. Do not take a repo off CodeRabbit's list | every repo: yes, checked 2026-10-04 on upcheck PR 7, which has no file, and on the PR that removed sdlc's own |
+| CodeRabbit sets a commit status, "Review skipped: automatic reviews are disabled", on every PR | sdlc PRs 30, 31, 32, 2026-10-01 | One `.coderabbit.yaml` for every repo, in the private repo `dkoosis/coderabbit`, with `reviews.commit_status: false` and `reviews.review_status: false`. It also needs `reviews.auto_review.enabled: false`: the file replaces the dashboard's settings, and without that key CodeRabbit reviewed every PR. A repo needs no file of its own. Do not take a repo off CodeRabbit's list | every repo: yes, checked 2026-10-04 on upcheck PR 7, which has no file, and on the PR that removed sdlc's own; no automatic review, checked 2026-10-05 on mnemd PRs 360, 364 and 367 |
 | cubic adds a check run, "Automatic AI review not started after branch rewrite", after a force-push | sdlc PR 32, 2026-10-01 | Not known. Do not take the repo off cubic's list: a summon in a repo the app cannot see gets no reply and no error | no |
 | Out-of-quota notices: 56 of 122 bot comments on the last 12 PRs of five repos | 2026-09-17 | Rule 1, and benching a reviewer that says it is out of quota | yes |
 
