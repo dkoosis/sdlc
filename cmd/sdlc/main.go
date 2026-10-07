@@ -28,6 +28,7 @@ type CLI struct {
 	Ship     Ship             `cmd:"" help:"Push the branch and open its PR from its bead; the PR's body is read from stdin."`
 	Sweep    Sweep            `cmd:"" help:"Work while dk is away: merge each open PR that merge allows, ask the bot the routing table names, build the beads the banner would name, one at a time, and say what was done, one line each."`
 	Guard    Guard            `cmd:"" hidden:"" help:"Refuse a tool call that would print a secrets file (PreToolUse hook)."`
+	Card     Card             `cmd:"" hidden:"" help:"Replay the pick card's detector over past transcripts: the cards it would have shown each day, and each cited nug's rank."`
 	Version  kong.VersionFlag `help:"Print the version and exit."`
 	Hook     bool             `help:"Print the report as SessionStart hook JSON."`
 	Outcomes bool             `help:"Print, for the last 50 merged PRs, whether a fix touched their files within 14 days."`
@@ -50,6 +51,8 @@ func main() {
 		run = func(ctx context.Context, cli CLI, out io.Writer) error { return cli.Guard.run(os.Stdin, out) }
 	case "merge <pr>":
 		run = func(ctx context.Context, cli CLI, out io.Writer) error { return cli.Merge.run(ctx, out) }
+	case "card":
+		run = func(ctx context.Context, cli CLI, out io.Writer) error { return cli.Card.run(ctx, out) }
 	case "sweep":
 		run = func(ctx context.Context, cli CLI, out io.Writer) error { return cli.Sweep.run(ctx, out) }
 	}
