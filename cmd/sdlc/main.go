@@ -51,7 +51,7 @@ func main() {
 		run = func(ctx context.Context, cli CLI, out io.Writer) error { return cli.Guard.run(os.Stdin, out) }
 	case "merge <pr>":
 		run = func(ctx context.Context, cli CLI, out io.Writer) error { return cli.Merge.run(ctx, out) }
-	case "card":
+	case "card <transcripts>":
 		run = func(ctx context.Context, cli CLI, out io.Writer) error { return cli.Card.run(ctx, out) }
 	case "sweep":
 		run = func(ctx context.Context, cli CLI, out io.Writer) error { return cli.Sweep.run(ctx, out) }

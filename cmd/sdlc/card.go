@@ -4,317 +4,168 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
-	"maps"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
 )
 
-// The pick card (mnemd mn-f4l4.8): after a memory turn where recall did
-// badly on dk's words, Claude shows a card naming the nug the reply leaned
-// on, and dk's pick becomes a benchmark question. A memory turn is found by
-// what Claude did: the reply cites a nug id or the turn ran mnemd recall.
-// This file is the detector the Stop hook will run; `sdlc card` replays it
-// over past transcripts.
+// Card replays the pick card's detector (mnemd mn-f4l4.8), which the Stop
+// hook will run: turns, cited and judge.
+type Card struct {
+	Transcripts []string `arg:"" type:"existingfile" help:"Transcripts to replay."`
+	Days        int      `default:"14" help:"Replay only turns this many days old or newer."`
+	Bench       string   `default:"~/Projects/dk/mnemd/bench/recall.json" type:"path" help:"mnemd's recall benchmark."`
+}
 
-// turn is one prompt dk typed and what Claude did until his next one.
+// turn is a prompt dk typed and what Claude did until his next one; work is
+// a file edit, a nug written, a bead changed, a PR or a commit.
 type turn struct {
-	at       time.Time
-	prompt   string
-	reply    string // every text block Claude wrote
-	recalled bool   // ran mnemd recall
-	edited   bool   // made a file edit; a mnemd write is one
-	next     string // dk's next prompt, "" when there is none yet
+	at                  time.Time
+	prompt, reply, next string
+	work                bool
 }
 
 var (
-	hex12     = regexp.MustCompile(`(?:^|[^0-9a-f])([0-9a-f]{12})(?:$|[^0-9a-f])`)
-	ranRecall = regexp.MustCompile(`\bmnemd\b[^|;&\n]*\brecall\b`)
-	wroteNug  = regexp.MustCompile(`\bmnemd\b[^|;&\n]*\b(capture|correct|link|delete)\b`)
-	pushback  = regexp.MustCompile(`(?i)^\W*(no\b|nope|wrong|not (that|this|it|quite|what|the one)|that'?s not|that isn'?t|i meant|you missed)`)
+	hex12    = regexp.MustCompile(`\b[0-9a-f]{12}\b`)
+	didWork  = regexp.MustCompile(`^(Edit|Write|MultiEdit|NotebookEdit) |\bmnemd\b[^|;&\n]*\b(capture|correct|link|delete)\b|\bbd (create|update|close)\b|\bgh pr\b|\bgit commit\b`)
+	pushback = regexp.MustCompile(`(?i)^\W*(no\b|nope|wrong|not (that|this|it|quite|what|the one)|that'?s not|i meant|you missed)`)
 )
 
-// turns reads one transcript. A headless session (sdk-cli) has no dk to
-// show a card to, so it has no turns.
-func turns(r io.Reader) ([]turn, error) {
+// turns reads one transcript; a headless one (sdk-cli) has no dk to ask.
+func turns(r io.Reader) []turn {
 	var ts []turn
-	br := bufio.NewReader(r)
-	for {
-		line, err := br.ReadBytes('\n')
+	sc := bufio.NewScanner(r)
+	sc.Buffer(nil, 256<<20)
+	for sc.Scan() {
 		var e struct {
 			Type, Entrypoint string
-			IsMeta           bool `json:"isMeta"`
+			IsMeta           bool
 			Timestamp        time.Time
 			Message          struct{ Content json.RawMessage }
 		}
-		if json.Unmarshal(line, &e) == nil && !e.IsMeta {
-			if e.Entrypoint == "sdk-cli" {
-				return nil, nil
+		var bs []struct {
+			Type, Text, Name string
+			Input            struct{ Command string }
+		}
+		if json.Unmarshal(sc.Bytes(), &e) != nil || e.IsMeta {
+			continue
+		} else if e.Entrypoint == "sdk-cli" {
+			return nil
+		}
+		text, did, result := "", false, false
+		if json.Unmarshal(e.Message.Content, &text) != nil && json.Unmarshal(e.Message.Content, &bs) != nil {
+			continue
+		}
+		for _, b := range bs {
+			text, result = text+b.Text, result || b.Type == "tool_result"
+			did = did || didWork.MatchString(b.Name+" "+b.Input.Command)
+		}
+		n, text := len(ts), strings.TrimSpace(text)
+		if e.Type == "assistant" && n > 0 {
+			ts[n-1].reply, ts[n-1].work = ts[n-1].reply+text+"\n", ts[n-1].work || did
+		} else if e.Type == "user" && !result && text != "" && !strings.HasPrefix(text, "<") && !strings.HasPrefix(text, "[Request interrupted") {
+			if n > 0 {
+				ts[n-1].next = text
 			}
-			ts = addEntry(ts, e.Type, e.Timestamp, e.Message.Content)
-		}
-		if errors.Is(err, io.EOF) {
-			return ts, nil
-		}
-		if err != nil {
-			return nil, fmt.Errorf("transcript: %w", err)
-		}
-	}
-}
-
-func addEntry(ts []turn, kind string, at time.Time, content json.RawMessage) []turn {
-	var s string
-	var blocks []struct {
-		Type, Text, Name string
-		Input            struct{ Command string }
-	}
-	if json.Unmarshal(content, &s) != nil && json.Unmarshal(content, &blocks) != nil {
-		return ts
-	}
-	if kind == "user" {
-		for _, b := range blocks {
-			if b.Type == "tool_result" {
-				return ts
-			}
-			s += b.Text
-		}
-		s = strings.TrimSpace(s)
-		if s == "" || strings.HasPrefix(s, "<") || strings.HasPrefix(s, "[Request interrupted") {
-			return ts
-		}
-		if n := len(ts); n > 0 {
-			ts[n-1].next = s
-		}
-		return append(ts, turn{at: at, prompt: s})
-	}
-	if kind != "assistant" || len(ts) == 0 {
-		return ts
-	}
-	t := &ts[len(ts)-1]
-	for _, b := range blocks {
-		switch {
-		case b.Type == "text":
-			t.reply += b.Text + "\n"
-		case b.Type != "tool_use":
-		case slices.Contains([]string{"Edit", "Write", "MultiEdit", "NotebookEdit"}, b.Name),
-			b.Name == "Bash" && wroteNug.MatchString(b.Input.Command):
-			t.edited = true
-		case b.Name == "Bash" && ranRecall.MatchString(b.Input.Command):
-			t.recalled = true
+			ts = append(ts, turn{at: e.Timestamp, prompt: text})
 		}
 	}
 	return ts
 }
 
-// cited is each nug id the reply names, the one it leaned on first: the
-// id named most often, ties to the earliest. isNug tells a nug id from a
-// commit or a content hash.
+// cited is each nug the reply names, the one it leaned on first: named most
+// often, ties to the earliest. isNug tells a nug id from a commit hash.
 func cited(reply string, isNug func(string) bool) []string {
 	var ids []string
 	n := map[string]int{}
-	for _, m := range hex12.FindAllStringSubmatch(reply, -1) {
-		if n[m[1]] == 0 && !isNug(m[1]) {
-			continue
-		}
-		if n[m[1]]++; n[m[1]] == 1 {
-			ids = append(ids, m[1])
+	for _, id := range hex12.FindAllString(reply, -1) {
+		if n[id]++; n[id] == 1 && isNug(id) {
+			ids = append(ids, id)
 		}
 	}
 	slices.SortStableFunc(ids, func(a, b string) int { return n[b] - n[a] })
 	return ids
 }
 
-// ask is why a memory turn earns a card, "" when it does not: rank is the
-// leaned-on nug's rank for dk's words (0 when recall did not return it),
-// hits how many nugs recall returned, next dk's next prompt.
-func ask(rank, hits int, next string) string {
+// judge says whether a turn gets a card, given its leaned-on nug's rank for
+// dk's words (0: not returned), how many nugs recall returned, the questions
+// in bench/recall.json and the cards already shown, which a card joins.
+func judge(t turn, rank, hits int, bench map[string]bool, shown *[]time.Time) string {
+	day := func(at time.Time) string { return at.Local().Format(time.DateOnly) }
+	today := len(slices.DeleteFunc(slices.Clone(*shown), func(c time.Time) bool { return day(c) != day(t.at) }))
+	why := ""
 	switch {
 	case hits == 0:
-		return "recall returned nothing"
+		why = "recall returned nothing"
 	case rank == 0 || rank > 3:
-		return "ranked below third"
-	case pushback.MatchString(next):
-		return "dk pushed back"
+		why = "ranked below third"
+	case pushback.MatchString(t.next):
+		why = "dk pushed back"
 	}
-	return ""
-}
-
-// judge is what the hook does after a memory turn whose reply leaned on
-// a nug that ranked rank for dk's words: "card: <ask rule>" when it shows
-// the card (and p counts it), else why not.
-func judge(t turn, rank, hits int, p *pace, bench map[string]bool) string {
-	why := ask(rank, hits, t.next)
-	hold := p.hold(t.prompt, t.at, bench)
+	words := len(strings.Fields(t.prompt))
 	switch {
-	case t.edited:
-		return "no card: made a file edit"
+	case t.work:
+		return "no card: the turn did work"
 	case why == "":
 		return "no card: recall did well"
-	case hold != "":
-		return "held: " + hold
+	case words < 4 || words > 30:
+		return "held: under 4 or over 30 words"
+	case bench[norm(t.prompt)]:
+		return "held: already a benchmark question"
+	case len(*shown) > 0 && t.at.Sub((*shown)[len(*shown)-1]) < 20*time.Minute:
+		return "held: within 20 minutes of the last card"
+	case today >= 4:
+		return "held: 4 cards today"
 	}
-	p.show(t.at)
+	*shown = append(*shown, t.at)
 	return "card: " + why
-}
-
-// pace is the cards already shown: when the last one was and how many today.
-type pace struct {
-	last  time.Time
-	day   string
-	shown int
-}
-
-// hold is why a card that earned its place is not shown, "" when it is.
-// bench holds the questions already in mnemd's bench/recall.json.
-func (p pace) hold(prompt string, at time.Time, bench map[string]bool) string {
-	n := len(strings.Fields(prompt))
-	switch {
-	case n < 4:
-		return "under 4 words"
-	case n > 30:
-		return "over 30 words"
-	case bench[norm(prompt)]:
-		return "already a benchmark question"
-	case at.Sub(p.last) < 20*time.Minute:
-		return "within 20 minutes of the last card"
-	case p.day == at.Local().Format(time.DateOnly) && p.shown >= 4:
-		return "4 cards today"
-	}
-	return ""
-}
-
-func (p *pace) show(at time.Time) {
-	if d := at.Local().Format(time.DateOnly); d != p.day {
-		p.day, p.shown = d, 0
-	}
-	p.shown++
-	p.last = at
 }
 
 func norm(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
 
-// benchQuestions reads the questions of mnemd's bench/recall.json.
-func benchQuestions(path string) (map[string]bool, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("bench: %w", err)
-	}
-	var f struct{ Rows []struct{ Question string } }
-	if err := json.Unmarshal(b, &f); err != nil {
-		return nil, fmt.Errorf("bench %s: %w", path, err)
-	}
-	q := map[string]bool{}
-	for _, r := range f.Rows {
-		q[norm(r.Question)] = true
-	}
-	return q, nil
-}
-
-// recall is the ids mnemd ranks for words, best first, from the nugbase
-// MNEMD_NUGBASE names.
-func recall(ctx context.Context, words string) ([]string, error) {
-	out, err := command(ctx, "mnemd", "--json", "recall", "--limit", "0", "--", words)
-	var ids []string
-	for line := range strings.Lines(out) {
-		var h struct{ ID string }
-		if json.Unmarshal([]byte(line), &h) == nil && h.ID != "" {
-			ids = append(ids, h.ID)
-		}
-	}
-	return ids, err
-}
-
-// Card replays the detector over past transcripts and prints the cards it
-// would have shown.
-type Card struct {
-	Days        int    `help:"How many days back to replay." default:"14"`
-	Transcripts string `help:"Claude Code's transcripts." default:"~/.claude/projects" type:"path"`
-	Bench       string `help:"mnemd's recall benchmark." default:"~/Projects/dk/mnemd/bench/recall.json" type:"path"`
-}
-
+// run prints one line per turn that cited a nug: its verdict, then each
+// cited nug's rank for dk's words, the leaned-on one first.
 func (c Card) run(ctx context.Context, out io.Writer) error {
-	bench, err := benchQuestions(c.Bench)
-	if err != nil {
-		return err
+	var b struct{ Rows []struct{ Question string } }
+	raw, err := os.ReadFile(c.Bench)
+	if err != nil || json.Unmarshal(raw, &b) != nil {
+		return fmt.Errorf("bench %s: not readable", c.Bench)
 	}
-	since := time.Now().AddDate(0, 0, -c.Days)
-	var all []turn
-	err = filepath.WalkDir(c.Transcripts, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".jsonl") || strings.Contains(path, "/subagents/") {
-			return err
-		}
-		if info, err := d.Info(); err != nil || info.ModTime().Before(since) {
-			return err
-		}
-		f, err := os.Open(path)
+	bench, all, shown, s := map[string]bool{}, []turn{}, []time.Time{}, strings.Builder{}
+	for _, r := range b.Rows {
+		bench[norm(r.Question)] = true
+	}
+	for _, path := range c.Transcripts {
+		raw, err := os.ReadFile(path)
 		if err != nil {
 			return fmt.Errorf("transcript: %w", err)
 		}
-		defer func() { _ = f.Close() }()
-		ts, err := turns(f)
-		all = append(all, ts...)
-		return err
-	})
-	if err != nil {
-		return err
+		all = append(all, turns(strings.NewReader(string(raw)))...)
 	}
 	slices.SortFunc(all, func(a, b turn) int { return a.at.Compare(b.at) })
-	nugs := map[string]bool{}
-	isNug := func(id string) bool {
-		if _, ok := nugs[id]; !ok {
-			_, err := command(ctx, "mnemd", "--json", "recall", "--id", id)
-			nugs[id] = err == nil
-		}
-		return nugs[id]
-	}
-	var b strings.Builder
-	var p pace
-	counts := map[string]int{}
-	day := ""
+	isNug := func(id string) bool { _, err := command(ctx, "mnemd", "recall", "--id", id); return err == nil }
 	for _, t := range all {
 		ids := cited(t.reply, isNug)
-		if t.at.Before(since) || (len(ids) == 0 && !t.recalled) {
+		if len(ids) == 0 || time.Since(t.at) > time.Duration(c.Days)*24*time.Hour {
 			continue
 		}
-		counts["memory turns"]++
-		if d := t.at.Local().Format(time.DateOnly); d != day {
-			day = d
-			fmt.Fprintf(&b, "%s\n", d)
+		hits, err := command(ctx, "mnemd", "--json", "recall", "--limit", "0", "--", t.prompt)
+		if err != nil {
+			return err
 		}
-		verdict, ranks := "no nug cited", ""
-		if len(ids) > 0 {
-			hits, err := recall(ctx, t.prompt)
-			if err != nil {
-				return err
-			}
-			for i, id := range ids {
-				ranks += fmt.Sprintf(" %s#%d", id, slices.Index(hits, id)+1)
-				if i == 0 {
-					ranks += "*"
-				}
-			}
-			rank := slices.Index(hits, ids[0]) + 1
-			verdict = judge(t, rank, len(hits), &p, bench)
-			if strings.HasPrefix(verdict, "card") {
-				counts["cards on "+day]++
-				if rank == 0 || rank > 3 {
-					counts["cards with rank above 3"]++
-				}
-			}
+		lines, ranks := strings.Split(hits, "\n"), ""
+		rank := func(id string) int {
+			return slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, `"id":"`+id+`"`) }) + 1
 		}
-		counts[verdict]++
-		fmt.Fprintf(&b, "  %s  %-40.40q %s;%s\n", t.at.Local().Format("15:04"), t.prompt, verdict, ranks)
+		for _, id := range ids {
+			ranks += fmt.Sprintf(" %s#%d", id, rank(id))
+		}
+		verdict := judge(t, rank(ids[0]), len(strings.Fields(hits)), bench, &shown)
+		fmt.Fprintf(&s, "%s %s;%s %.60q\n", t.at.Local().Format("2006-01-02 15:04"), verdict, ranks, t.prompt)
 	}
-	b.WriteString("\n* the nug the reply leaned on; #0 = recall did not return it\n\n")
-	for _, k := range slices.Sorted(maps.Keys(counts)) {
-		fmt.Fprintf(&b, "%-32s %d\n", k, counts[k])
-	}
-	return write(out, b.String())
+	return write(out, s.String())
 }

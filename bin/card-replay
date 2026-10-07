@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# card-replay: replay the pick card's detector (sdlc card, mnemd mn-f4l4.8)
+# over the last 14 days of Claude Code transcripts. Prints each turn that
+# cited a nug, then the cards per day. Reads only; ranks come from the
+# nugbase MNEMD_NUGBASE names. Usage: MNEMD_NUGBASE=~/nugbases/dk bin/card-replay
+set -euo pipefail
+files=()
+while IFS= read -r -d '' f; do files+=("$f"); done < <(find "${CLAUDE_PROJECTS:-$HOME/.claude/projects}" -name '*.jsonl' -mtime -14 -not -path '*/subagents/*' -print0)
+"$(dirname "$0")/sdlc" card --days 14 "${files[@]}" |
+	awk '{ print } $3 == "card:" { n[$1]++; c++ } $3 == "held:" { h++ } / the turn did work;/ { w++ } / recall did well;/ { g++ }
+	END { print ""; for (d in n) print "cards on " d ": " n[d] | "sort"; close("sort")
+	      printf "cards %d, held %d, no card because the turn did work %d, because recall did well %d\n", c, h, w, g }'
