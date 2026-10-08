@@ -33,12 +33,14 @@ when he reviews its PR. Then answer two questions:
 
 Then write the handoff:
 
-    bin/sdlc wrap --where "…" --added "…" --aligned "…" --next "…"
+    bin/sdlc wrap --where '…' --added '…' --aligned '…' --next '…'
 
 The handoff holds only what bd and git cannot show: what dk decided, what
 was refused and why. Merged PRs, closed beads and counts are already there.
-`--where` says where things stand; for anything that can change after you
-post it, give the command that shows it, not the claim. wrap refuses while
+`--where` says where things stand, and only what this session saw; mark
+anything assumed as assumed, since the next session will not check it. For
+anything that can change after you post it, give the command that shows it,
+not the claim. wrap refuses while
 `--where`, `--added` or `--aligned` is blank, and refuses an answer over 40
 words. The next banner shows the handoff, one line per answer; the whole
 comment stays readable with `bd comments <epic>`. The exemplar is
