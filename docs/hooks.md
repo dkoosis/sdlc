@@ -17,7 +17,7 @@ run in parallel, so the cost of a hook is noise and false refusals, not time.
 | settings | PostToolUse and PostToolUseFailure, same matcher | `loto hook post` records the state after | 14 ms | 703; 0 | keep: pairs with pre |
 | settings | PostToolUse, Bash | `dispatch-posttool.sh` refreshes the gh counts after a gh command | not measured | ≤17,016; spoke 7, blocked 2 | keep: the status line stays true |
 | settings | PostToolUse, Edit or Write | `format-on-edit.sh` runs gofmt, shfmt and shellcheck | not measured | ≤834; 63 shellcheck refusals | keep: 63 faults caught at the edit |
-| settings | UserPromptSubmit | `view-prompt-memory.sh` offers mnemd notes that match the prompt | 140 ms | 2,973 offers on about 3,978 prompts | keep: it is how a session recalls |
+| settings | UserPromptSubmit | `view-prompt-memory.sh` offers mnemd notes that match the prompt; its source is mnemd's `adapters/clients/claude-code/hooks/`, installed by mnemd's `make install`, and mnemd's `make check` grades what it offers (scripts/offer-gate) | 140 ms | 2,973 offers on about 3,978 prompts | keep: it is how a session recalls |
 | settings | Stop | `deep-links.py` blocks a reply that names a nug or bead with no link | not measured | 18 blocks | keep |
 | settings | SessionEnd | `mnemd-feed-index.sh` reindexes mnemd | not measured | not recorded | keep: off the tool path |
 | sdlc | SessionStart | `sdlc --hook` prints the banner | not measured | 74 | keep: it is the report |
