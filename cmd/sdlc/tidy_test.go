@@ -80,4 +80,11 @@ func TestTidy(t *testing.T) {
 	if branches := git(work, "branch", "--format=%(refname:short)"); strings.Contains(branches, "merged") || !strings.Contains(branches, "unpushed") {
 		t.Errorf("branches = %q, want unpushed kept and merged gone", branches)
 	}
+
+	// With no remote, tidy keeps nothing back, so wrap writes the handoff.
+	git(work, "remote", "remove", "origin")
+	removed, unsaved, err = tidy(ctx, work, func(string) []string { return nil })
+	if err != nil || len(unsaved) != 0 || !slices.Equal(removed, []string{"nothing: no remote to tidy against"}) {
+		t.Errorf("no remote: removed %q, unsaved %q, err %v", removed, unsaved, err)
+	}
 }
