@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -93,5 +95,27 @@ func TestHookSplitsReport(t *testing.T) {
 	}
 	if h.SystemMessage != "shown" || h.Specific.Context != "report" {
 		t.Errorf("hook = %+v, want the report shown and in context", h)
+	}
+}
+
+// At the vault root the ★ line sends dk to the cockpit and the hook carries
+// the page; a vault without one says so.
+func TestCockpit(t *testing.T) {
+	vault := t.TempDir()
+	if star, page := cockpit(vault); !strings.Contains(star, "no areas/cockpit.md") || page != "" {
+		t.Errorf("missing page: got %q, %q", star, page)
+	}
+	if err := os.MkdirAll(filepath.Join(vault, "areas"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(vault, "areas", "cockpit.md"), []byte("# Cockpit\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	star, page := cockpit(vault)
+	if !strings.Contains(star, "areas/cockpit.md") || !strings.Contains(star, "journal/") || !strings.Contains(page, "# Cockpit") {
+		t.Errorf("got %q, %q", star, page)
+	}
+	if !isVault(vault, vault+"/") || isVault(vault, t.TempDir()) {
+		t.Error("isVault")
 	}
 }

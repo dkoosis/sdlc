@@ -76,7 +76,11 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	v, err := report(ctx, northStar(cli.Vault, root))
+	star, page := northStar(cli.Vault, root), ""
+	if isVault(cli.Vault, root) {
+		star, page = cockpit(cli.Vault)
+	}
+	v, err := report(ctx, star)
 	if err != nil {
 		return err
 	}
@@ -84,7 +88,28 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 	if !cli.Hook {
 		return write(out, s)
 	}
-	return writeHook(out, "\n"+s, banner(v, plain, 80))
+	return writeHook(out, "\n"+s, banner(v, plain, 80)+page)
+}
+
+// isVault reports whether the checkout is the vault itself: a session
+// opened there is a day's start, not a repo's.
+func isVault(vault, root string) bool {
+	a, err1 := os.Stat(vault)
+	b, err2 := os.Stat(root)
+	return err1 == nil && err2 == nil && os.SameFile(a, b)
+}
+
+// cockpit is the ★ line for a session at the vault root, and the cockpit
+// page whole for the session's context, so the agent is oriented before
+// dk asks. The page is areas/cockpit.md: every live thread, its state and
+// next action; dk picks from it and writes the pick into today's journal.
+func cockpit(vault string) (star, page string) {
+	src, err := os.ReadFile(filepath.Join(vault, "areas", "cockpit.md"))
+	if err != nil {
+		return "dk: the vault has no areas/cockpit.md", ""
+	}
+	star = "dk: a day starts here. Read areas/cockpit.md, pick, write the pick under Focus in journal/" + time.Now().Format("2006/2006-01-02") + ".md"
+	return star, "\n--- areas/cockpit.md ---\n" + string(src)
 }
 
 // writeHook prints SessionStart hook JSON: shown is what dk sees, when
