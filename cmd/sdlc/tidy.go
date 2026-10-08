@@ -27,9 +27,13 @@ func (t *tidier) git(args ...string) (string, error) {
 // branches whose PR is merged or whose upstream is gone, removes every
 // worktree but dir, and moves main up to origin/main. Work not on GitHub
 // (changes, a stash, commits no remote has) is never touched; tidy names it.
-// merged gives the head commits of a branch's merged PRs.
+// merged gives the head commits of a branch's merged PRs. With no origin
+// there is nothing to tidy against; tidy says so and touches nothing.
 func tidy(ctx context.Context, dir string, merged func(branch string) []string) (removed, unsaved []string, err error) {
 	t := &tidier{ctx: ctx, dir: dir, merged: merged}
+	if _, err := t.git("remote", "get-url", "origin"); err != nil {
+		return []string{"nothing: no remote to tidy against"}, nil, nil
+	}
 	for _, step := range []func() error{t.worktrees, t.changes, t.branches, t.moveMain} {
 		if err = step(); err != nil {
 			break
