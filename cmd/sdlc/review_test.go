@@ -73,8 +73,9 @@ func TestRate(t *testing.T) {
 	}
 }
 
-// A bot's review is a review object from its login. Its comment is not
-// one: an out-of-budget notice arrives as a comment and must not pass.
+// A bot's review is a review object from its login, or codex's comment that
+// it found nothing. Its other comments are not: an out-of-budget notice or
+// codex's running summary must not pass.
 func TestAwaits(t *testing.T) {
 	medium := pr{Score: at(0.3), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}}
 	with := func(comments, reviews []say) pr {
@@ -93,6 +94,8 @@ func TestAwaits(t *testing.T) {
 		{"asked", with([]say{ask}, nil), "cubic", true},
 		{"the bot commented: still waiting", with([]say{ask, by(cubic.login, "cubic can't start this review")}, nil), "cubic", true},
 		{"the bot reviewed: no one", with([]say{ask}, []say{by(cubic.login, "")}), "", false},
+		{"codex found nothing: no one", with([]say{by(codex.login, "Codex Review: Didn't find any major issues. Swish!")}, nil), "", false},
+		{"codex is running: still the bot", with([]say{ask, by(codex.login, "<!-- codex-pull-request-review-summary -->\n## Codex Review Summary")}, nil), "cubic", true},
 		{"another bot reviewed: no one", with(nil, []say{by(codex.login, "")}), "", false},
 		{"dk reviewed: still the bot", with(nil, []say{by("dkoosis", "")}), "cubic", false},
 	}
