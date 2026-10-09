@@ -115,9 +115,9 @@ Check: `TestBanner`; the first line of `bin/sdlc`.
 
 Check: `TestMergeRefusal` has one row for each refusal and for the merge; `TestScenarioMergeBehind`; `TestScenarioMergeAlreadyMerged`; `TestLandKeepsGoing`; `TestRefreshPlugin`.
 
-**R15.** `sdlc ship`, when called, MUST push the branch and open its PR in one call. It MUST refuse without `--closes <bead>` or `--closes none`, and refuse a title that is not in the house style. It MUST refuse, before it pushes, a body that lacks the Goal, What or Acceptance Criteria heading or one of the bead's acceptance clauses. Run again on a branch whose PR is open, it MUST push to that PR.
+**R15.** `sdlc ship`, when called, MUST push the branch and open its PR in one call. It MUST refuse without `--closes <bead>` or `--closes none`, and refuse a title that is not in the house style. It MUST refuse, before it pushes, a body that lacks the Goal, What or Acceptance Criteria heading or one of the bead's acceptance clauses. Run again on a branch whose PR is open, it MUST push to that PR, and given a body, check it the same way and replace the PR's body.
 
-Check: `TestPRBody`, `TestTitleFault` and `TestScenarioShipRefusesBadBodyBeforePushing`.
+Check: `TestPRBody`, `TestTitleFault`, `TestScenarioShip` and `TestScenarioShipRefusesBadBodyBeforePushing`.
 
 **R17.** Where bd tracks the work, a PR MUST be opened only by `sdlc ship`: the plugin's guard MUST refuse a tool call that opens one another way. The guard MUST also refuse a tool call that would print a secrets file, because a printed secret cannot be taken back.
 

@@ -10,7 +10,8 @@ import (
 )
 
 // Ship pushes the branch and opens its PR from its bead (SPEC.md, R15).
-// Run again on a branch whose PR is open, it only pushes.
+// Run again on a branch whose PR is open, it pushes and, given a body,
+// checks it and replaces the PR's.
 type Ship struct {
 	Closes []string `required:"" help:"The beads the PR closes, or none."`
 	Title  string   `required:"" help:"The PR's title: the bead's title behind its type, as in 'feat: …'."`
@@ -42,33 +43,39 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if len(open) > 0 {
-		if titleErr != nil {
-			return titleErr
-		}
-		if _, err := command(ctx, "git", "push", "-u", "origin", branch); err != nil {
-			return err
-		}
-		rateHead(ctx, branch)
-		return write(out, fmt.Sprintf("pushed %s to #%d\n", branch, open[0].Number))
-	}
 	text, err := io.ReadAll(in)
 	if err != nil {
 		return fmt.Errorf("read the PR body from stdin: %w", err)
 	}
-	body, err := prBody(string(text), closes)
+	var body string
+	if len(open) == 0 || strings.TrimSpace(string(text)) != "" {
+		body, err = prBody(string(text), closes)
+	}
 	if err = errors.Join(titleErr, err); err != nil {
 		return err
 	}
 	if _, err := command(ctx, "git", "push", "-u", "origin", branch); err != nil {
 		return err
 	}
-	url, err := command(ctx, "gh", "pr", "create", "--head", branch, "--title", s.Title, "--body", body)
-	if err != nil {
-		return err
+	var said string
+	switch {
+	case len(open) == 0:
+		url, err := command(ctx, "gh", "pr", "create", "--head", branch, "--title", s.Title, "--body", body)
+		if err != nil {
+			return err
+		}
+		said = url + "\n"
+	case body != "":
+		n := fmt.Sprint(open[0].Number)
+		if _, err := command(ctx, "gh", "pr", "edit", n, "--body", body); err != nil {
+			return err
+		}
+		said = fmt.Sprintf("pushed %s to #%s and replaced its body\n", branch, n)
+	default:
+		said = fmt.Sprintf("pushed %s to #%d\n", branch, open[0].Number)
 	}
 	rateHead(ctx, branch)
-	return write(out, url+"\n")
+	return write(out, said)
 }
 
 // rateHead rates the PR of branch at the head just pushed, and writes the
