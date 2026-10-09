@@ -325,6 +325,17 @@ func TestScenarioShip(t *testing.T) {
 	if _, err := w.sdlc("", "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err != nil || !strings.Contains(w.calls(), "statuses/"+w.git("rev-parse", "HEAD")) {
 		t.Errorf("ship did not rate the new head once GitHub showed it: %v; calls:\n%s", err, w.calls())
 	}
+	if strings.Contains(w.calls(), "pr edit") {
+		t.Errorf("ship with no body edited the PR; calls:\n%s", w.calls())
+	}
+	// a body on stdin, with the PR open: checked, then it replaces the PR's
+	if got, err := w.sdlc("## Goal\n", "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err == nil || strings.Contains(w.calls(), "pr edit") {
+		t.Errorf("ship took a bad body for the open PR: %v\n%s", err, got)
+	}
+	second := strings.Replace(shape, "Not: n", "Not: m", 1)
+	if got, err := w.sdlc(second, "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err != nil || !strings.Contains(got, "replaced its body") || !strings.Contains(w.calls(), "pr edit 9 --body "+second) {
+		t.Errorf("ship did not replace the open PR's body: %v\n%s\ncalls:\n%s", err, got, w.calls())
+	}
 }
 
 func TestScenarioShipRefusesBadBodyBeforePushing(t *testing.T) {
@@ -346,9 +357,9 @@ func TestScenarioShipRefusesBadBodyBeforePushing(t *testing.T) {
 	}
 	w.write("gh/pr-list-open", `[{"number":99,"isDraft":false}]`)
 	w.write("gh/pr-view-99", pull(99, "## Goal\n\nNorth Star measure: m\n\n## What\n\nNot: n\n\n## Acceptance Criteria\n\n- [x] test. `TestShip`\n\nCloses: "+bead+"\n"))
-	goodGot, goodErr := w.sdlc("ignored", "ship", "--closes", "none", "--title", "feat: already open")
+	goodGot, goodErr := w.sdlc("", "ship", "--closes", "none", "--title", "feat: already open")
 	if goodErr != nil || goodGot != "pushed "+bead+"-bad to #99" {
-		t.Fatalf("ship should push an already-open PR without reading the body; got %v\n%s", goodErr, goodGot)
+		t.Fatalf("ship with no body should only push to an already-open PR; got %v\n%s", goodErr, goodGot)
 	}
 }
 
