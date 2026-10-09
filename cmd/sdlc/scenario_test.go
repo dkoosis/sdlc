@@ -532,7 +532,7 @@ func TestScenarioWrapNoEpic(t *testing.T) {
 }
 
 // With no epic in progress, the newest handoff's next: is the next step,
-// not the first ready epic's.
+// not the first ready epic's, even behind beads closed since without one.
 func TestScenarioBannerFollowsHandoff(t *testing.T) {
 	w := newWorld(t)
 	w.bd("create", "First", "-t", "epic", "--silent")
@@ -540,6 +540,9 @@ func TestScenarioBannerFollowsHandoff(t *testing.T) {
 	done := w.bd("create", "Fix it", "-t", "task", "--silent")
 	w.bd("close", done)
 	w.bd("comments", "add", done, "handoff:\nwhere: fixed.\nnext: start "+second)
+	for i := range 6 { // merges between sessions close beads with no handoff
+		w.bd("close", w.bd("create", fmt.Sprint("Merged ", i), "-t", "task", "--silent"))
+	}
 	got, err := w.sdlc("")
 	if want := "▶ Next (build): start " + second + "\n  why: the last session's handoff, on " + done + ", names it"; err != nil || !strings.Contains(got, want) {
 		t.Fatalf("got %v\n%s\nwant %q", err, got, want)

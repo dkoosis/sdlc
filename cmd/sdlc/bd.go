@@ -100,24 +100,23 @@ func lastClosed(ctx context.Context, n string) ([]bead, error) {
 	return beads, err
 }
 
-// lastHandoffOnClosed is the newest handoff on the most recently closed
-// beads, and the bead it is on. A handoff can come after its bead closed,
-// so the newest is not always on the last bead to close.
+// lastHandoffOnClosed is the last handoff on the most recently closed bead
+// that has one, among the last 30 to close, and that bead. wrap writes on
+// the bead that closed last, so the first found is the newest in practice,
+// and merges since the last session do not push it out of reach.
 func lastHandoffOnClosed(ctx context.Context) (bead, comment, bool, error) {
-	beads, err := lastClosed(ctx, "5")
+	beads, err := lastClosed(ctx, "30")
 	if err != nil {
 		return bead{}, comment{}, false, err
 	}
-	var on bead
-	var last comment
-	for _, e := range beads {
+	for _, b := range beads {
 		var comments []comment
-		if err := bdJSON(ctx, &comments, "comments", e.ID); err != nil {
+		if err := bdJSON(ctx, &comments, "comments", b.ID); err != nil {
 			return bead{}, comment{}, false, err
 		}
-		if h, ok := lastHandoff(comments); ok && h.CreatedAt > last.CreatedAt {
-			on, last = e, h
+		if h, ok := lastHandoff(comments); ok {
+			return b, h, true, nil
 		}
 	}
-	return on, last, last.Text != "", nil
+	return bead{}, comment{}, false, nil
 }
