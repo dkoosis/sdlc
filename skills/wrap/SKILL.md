@@ -31,11 +31,14 @@ line added to always-on context is listed, not refused: dk says yes or no
 when he reviews its PR. Then answer two questions:
 
 1. What was added, and what was removed or refused?
-2. Does the epic still serve the North Star? Name the measure it moves.
+2. Does the epic still serve the North Star? Name the measure it moves. Do its beads add up to its goal?
 
 Then write the handoff:
 
     bin/sdlc wrap --where '…' --added '…' --aligned '…' --next '…'
+
+When wrap's `stage:` line shows a move, wrap records it on the epic with
+its reason as it writes the handoff.
 
 The handoff holds only what bd and git cannot show: what dk decided, what
 was refused and why. Merged PRs, closed beads and counts are already there.

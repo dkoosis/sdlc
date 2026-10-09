@@ -9,9 +9,9 @@ sdlc keeps every Claude Code session pointed at the goal. When a session starts,
 ## The loop
 
 1. **Read.** The engine, `sdlc`, reads four sources: the project's North Star (in the vault, `<vault>/projects/<owner>/<repo>/NORTH_STAR.md`), the current epic in `bd` (its stage, beads and handoff comments), the checkout in `git` (the branch and any work not committed or pushed), and GitHub (open PRs, their CI and review state).
-2. **Report.** It prints a banner at session start, after `/clear` and on demand (`! bin/sdlc`). The banner shows the North Star, the epic and its stage strip, the last handoff, and any open PRs. It ends with **one next step**, the stage that step serves and why. When the step moves the epic into plan, build or learn, it also asks the alignment question.
-3. **Act.** The agent and dk take the step: build a bead, open a PR, fix CI, merge, or move the epic's stage with a one-line reason.
-4. **Record.** What they did lands back in `bd` (stage moves, closed beads, handoff comments) and on GitHub, so the next session reads it at step 1.
+2. **Report.** It prints a banner at session start, after `/clear` and on demand (`! bin/sdlc`). The banner shows the North Star, the epic and its stage strip, the last handoff, and any open PRs. The strip shows the stage the facts support. It ends with **one next step**, the stage that step serves and why; the step is always work, never a stage to set.
+3. **Act.** The agent and dk take the step: build a bead, open a PR, fix CI or merge.
+4. **Record.** What they did lands back in `bd` (closed beads, handoff comments) and on GitHub, so the next session reads it at step 1. `bin/sdlc wrap` asks the alignment question and records the stage move with its reason.
 
 The engine is plain rules, with no model: the same facts always give the same step.
 
@@ -28,7 +28,7 @@ Each epic sits at one of six fixed stages. The order is the usual direction of t
 | Ship | it's *live* | that PR is green and waits to merge |
 | Learn | the next session can *carry on* | every bead is closed; a handoff is written |
 
-Moves go back as well as forward. Planning often sends an epic back to discovery when the goal turns out unclear, and building can turn up a gap that sends it back to plan. The agent or dk makes those moves, since they're judgment. The engine moves the epic back itself where the facts show it: a merge with beads still open returns it to build, and so does a bead reopened after learn. Every move, forward or back, is recorded with `bd set-state <epic> stage=<name> --reason "…"`, so the loops stay visible.
+Moves go back as well as forward. Planning often sends an epic back to discovery when the goal turns out unclear, and building can turn up a gap that sends it back to plan. The agent or dk makes those moves, since they're judgment. The engine follows the facts back as well: a merge with beads still open returns it to build, and so does a bead reopened after learn; wrap records each move. Every move, forward or back, is recorded with `bd set-state <epic> stage=<name> --reason "…"`, so the loops stay visible.
 
 Before a step goes through, the engine checks the checkout and the PRs. Commits not yet pushed go up first. After that, an open PR comes before new beads: fix its CI, answer its review, or merge it. A PR that changes the spec, the gate or what steers agents waits for dk to review and merge it; so does one snipe scores high. Any other PR merges with `bin/sdlc merge <pr>` once CI is green, the review bot the routing table names has reviewed it (REVIEWERS.md), and every review finding has a reply or a resolution. `bin/sdlc sweep` does this for every open PR while dk is away, one line each.
 

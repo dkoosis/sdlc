@@ -173,7 +173,6 @@ func report(ctx context.Context, star string) (view, error) {
 	g := <-gh
 	v.prs = g.prs
 	off := benched(time.Now())
-	moving := false
 	if !found {
 		on, h, ok, err := lastHandoffOnClosed(ctx)
 		if err != nil {
@@ -184,15 +183,15 @@ func report(ctx context.Context, star string) (view, error) {
 		}
 		v.next = step{stage: "discover", do: "dk names the next epic's goal; then open the epic, write the goal and start it with bd update <epic> --status in_progress", why: "no epic is open", skill: "epic"}
 	} else {
-		v.epic = &epicView{id: epic.ID, title: epic.Title, stage: s.stage, closed: s.total - len(s.open), total: s.total}
+		s.prs, s.prUnknown, s.benched = v.prs, g.note != "", off
+		stage, _ := s.due()
+		v.epic = &epicView{id: epic.ID, title: epic.Title, stage: stage, closed: s.total - len(s.open), total: s.total}
 		if h, ok := lastHandoff(s.comments); ok {
 			v.epic.handoff = withoutNext(h.Text)
 		}
-		s.prs, s.prUnknown, s.benched = v.prs, g.note != "", off
-		_, _, moving = s.due()
 		v.next = s.next()
 	}
-	if n, ok := prNext(v.prs, off); ok && !moving {
+	if n, ok := prNext(v.prs, off); ok {
 		v.next = n
 	}
 	if n, ok := mergedNext(g.merged, s.open); ok {

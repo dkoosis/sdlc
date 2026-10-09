@@ -47,15 +47,15 @@ Check: `bd state <epic> stage` prints one of the six; `stages` in `cmd/sdlc/next
 | Ship | it's *live*: merged |
 | Learn | the next session can *carry on*: alignment checked, handoff written |
 
-Check: `TestNext` and `TestNextPR` hold one exit rule per stage; `TestWrapHandoff` and `TestWrapRefusesBlankAnswers` hold Learn's.
+Check: `TestNext` and `TestDue` hold one exit rule per stage; `TestWrapHandoff` and `TestWrapRefusesBlankAnswers` hold Learn's.
 
 **R3.** An epic MAY move back a stage as well as forward: planning can send it back to discovery. Every move, forward or back, MUST be recorded with a one-line reason, so the loops are visible.
 
 Check: `bd set-state <epic> stage=<name> --reason "…"` is the only way a stage is set, and each call leaves an event on the epic.
 
-**R4.** When the facts support a stage move, the move MUST be made and its reason recorded without asking dk. Where a move commits something hard to undo, dk MUST be asked first (decision rule 2).
+**R4.** When the facts support a stage move, the move MUST be made and its reason recorded without asking dk. The banner shows the stage the facts support and names work as the next step, never a stage to set; `sdlc wrap` records the move. Where a move commits something hard to undo, dk MUST be asked first (decision rule 2).
 
-Check: review of the recorded reasons; `TestNext` shows the engine proposing a move the facts support.
+Check: review of the recorded reasons; `TestDue` shows the stage the facts support; `TestWrapRecord` and `TestScenarioWrap` show wrap recording it with its reason.
 
 ### The plan
 
@@ -87,13 +87,13 @@ Check: `TestNext`; the report's `▶ Next (<stage>): …` and `why:` lines.
 
 ### Alignment
 
-**R9.** When an epic moves stage, alignment MUST be checked upward (does the epic still serve the North Star?) and downward (do its beads add up to the epic?).
+**R9.** When an epic moves stage, alignment MUST be checked upward (does the epic still serve the North Star?) and downward (do its beads add up to the epic?). `sdlc wrap` asks both in its `--aligned` question and records the move only with the answer.
 
-Check: `TestNextAligns`; the report's `ask:` line at a move.
+Check: `TestWrapRefusesBlankAnswers` has wrap refuse a blank `--aligned`; `TestScenarioWrap` has wrap record the move with the handoff.
 
 **R10.** Each epic MUST say which North Star measure it means to move. Alignment is partly calculated and partly judgment, and SHOULD be directional, not falsely precise.
 
-Check: `TestNextAligns` has the engine stop a move when the epic's goal names no measure.
+Check: `TestWrapRecord` has wrap stop a move when the epic's goal names no measure.
 
 ### Where things live
 
