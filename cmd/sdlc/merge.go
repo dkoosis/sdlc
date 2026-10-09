@@ -44,7 +44,10 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	reason := refusal(p, threads, benched(time.Now()))
+	what, _, reason := waitsOn(p, threads, benched(time.Now()))
+	if what == "dk" && terminal() {
+		reason = "" // dk, at a terminal: no agent has one
+	}
 	if p.State == "CLOSED" {
 		reason = "it is closed"
 	}
@@ -190,7 +193,7 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 	case p.ci() == "running":
 		return "running", bot{}, "CI is running: gh pr checks " + n
 	case reviewer(p, benched) == "dk":
-		return "dk", bot{}, "it changes the spec, the gate or what steers agents, or snipe scores it high: dk reviews and merges those"
+		return "dk", bot{}, "it changes the spec, the gate or what steers agents, or snipe scores it high: dk reviews and merges those, on GitHub or with sdlc merge " + n + " in a terminal"
 	case due && asked:
 		return "wait", b, p.weight() + ": " + reviewStep(p, b, asked).do
 	case due:
@@ -212,4 +215,10 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 func refusal(p pr, threads []thread, benched map[string]bool) string {
 	_, _, why := waitsOn(p, threads, benched)
 	return why
+}
+
+// terminal says whether stdin is a terminal: dk typing, not an agent's tool call.
+func terminal() bool {
+	fi, err := os.Stdin.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
 }
