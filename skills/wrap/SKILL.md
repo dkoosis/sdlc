@@ -13,6 +13,8 @@ worktrees, moves main to origin/main and runs `loto doctor -repair`, one
 line per thing removed. Work not on GitHub (changes, a stash, an unpushed
 branch) it keeps and names, and it refuses the handoff until you save it;
 `--drop` writes the handoff anyway, only when dk said to drop that work.
+With no epic open, wrap only tidies: there is no handoff to write, so tell
+dk what changed and stop.
 
 Open a task list (TaskCreate) with one item per lens, each carrying its
 sentence, then one for the handoff:
