@@ -111,7 +111,7 @@ Check: `TestBanner`; the first line of `bin/sdlc`.
 
 ### Shipping and merging
 
-**R14.** `sdlc merge <pr>`, when called, MUST merge the PR only if CI is green on a head that main is not ahead of, the review its rating calls for is done (R16), every review finding has a reply or a resolution, and the PR is not one dk reviews. Otherwise it MUST say why and change nothing. After the merge it MUST close the beads the PR closes and fast-forward main, and in sdlc's own repo refresh the installed plugin; one of these failing MUST NOT stop the others.
+**R14.** `sdlc merge <pr>`, when called, MUST merge the PR only if CI is green and the PR has every commit on main, the review its rating calls for is done (R16), every review finding has a reply or a resolution, and the PR is not one dk reviews. Otherwise it MUST say why and change nothing. After the merge it MUST close the beads the PR closes and fast-forward main, and in sdlc's own repo refresh the installed plugin; one of these failing MUST NOT stop the others.
 
 Check: `TestMergeRefusal` has one row for each refusal and for the merge; `TestScenarioMergeBehind`; `TestLandKeepsGoing`; `TestRefreshPlugin`.
 
@@ -131,7 +131,7 @@ Check: `TestRate`, `TestReviewer` and `TestScenarioRating`; `gh pr checks <n>` s
 
 ### Working while dk is away
 
-**R18.** `sdlc sweep`, when called, MUST give each open PR the step `sdlc merge` and the report give it: merge it, ask the bot its rating names, bring a PR behind main up to date (`gh pr update-branch`) so its CI runs again, have a builder answer its findings (twice at most), or leave it for dk. It MUST then build the beads the report would name next, one at a time, each through to a PR, within its limits on beads, minutes and dollars. It MUST NOT merge or fix a PR dk reviews, and MUST NOT build a bead that waits on a question. It MUST print one line for each PR and bead: what it did, or why it did not.
+**R18.** `sdlc sweep`, when called, MUST give each open PR the step `sdlc merge` and the report give it: merge it, ask the bot its rating names, have a builder answer its findings (twice at most), bring a PR behind main up to date (`gh pr update-branch`) so its CI runs again, or leave it for dk. It MUST then build the beads the report would name next, one at a time, each through to a PR, within its limits on beads, minutes and dollars. It MUST NOT merge or fix a PR dk reviews, and MUST NOT build a bead that waits on a question. It MUST print one line for each PR and bead: what it did, or why it did not.
 
 Check: `TestSweepStep`, `TestToBuild`, `TestScenarioSweep`, `TestScenarioSweepUpdatesBehind`, `TestScenarioSweepAnswersFindings` and `TestScenarioSweepTimeLimit`.
 
