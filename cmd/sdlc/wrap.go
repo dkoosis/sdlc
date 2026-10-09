@@ -62,13 +62,19 @@ func (g gate) render() string {
 		fmt.Fprintf(&b, "failed tools: %s\n", strings.Join(parts, ", "))
 	}
 	fmt.Fprintf(&b, "skills and rules: +%d −%d lines in %d files\n", g.steerAdded, g.steerGone, g.steerFiles)
-	for _, r := range g.removed {
+	return b.String() + tidied(g.removed, g.unsaved) + g.changes
+}
+
+// tidied lists what tidy removed and the work it kept that is not on GitHub.
+func tidied(removed, unsaved []string) string {
+	var b strings.Builder
+	for _, r := range removed {
 		fmt.Fprintf(&b, "removed: %s\n", r)
 	}
-	for _, u := range g.unsaved {
+	for _, u := range unsaved {
 		fmt.Fprintf(&b, "not on GitHub, kept: %s\n", u)
 	}
-	return b.String() + g.changes
+	return b.String()
 }
 
 var addedFunc = regexp.MustCompile(`^\+func (?:\([^)]*\) )?(\w+)`)
@@ -173,14 +179,19 @@ Each is at most 40 words: only what bd and git cannot show.
 `
 
 // wrap prints the gate for the current epic and, when the session has
-// answered, writes the handoff. Answering some but not all refuses.
+// answered, writes the handoff. Answering some but not all refuses. With no
+// epic open, it only tidies.
 func (w Wrap) run(ctx context.Context, out io.Writer) error {
 	epic, found, err := currentEpic(ctx)
 	if err != nil {
 		return err
 	}
 	if !found {
-		return fmt.Errorf("no epic is open to wrap")
+		removed, unsaved, err := cleanUp(ctx)
+		if werr := write(out, tidied(removed, unsaved)+"no epic is open, so no handoff is written\n"); werr != nil {
+			return werr
+		}
+		return err
 	}
 	s, err := epicState(ctx, epic)
 	if err != nil {
@@ -194,21 +205,8 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	common, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil {
-		return err
-	}
 	var tidyErr error
-	g.removed, g.unsaved, tidyErr = tidy(ctx, filepath.Dir(common), func(b string) []string {
-		heads, _ := command(ctx, "gh", "pr", "list", "--head", b, "--state", "merged", "--json", "headRefOid", "--jq", ".[].headRefOid")
-		return strings.Fields(heads)
-	})
-	repair, err := exec.CommandContext(ctx, "loto", "doctor", "-repair").CombinedOutput()
-	if msg := strings.Join(strings.Fields(string(repair)), " "); err != nil {
-		tidyErr = errors.Join(tidyErr, fmt.Errorf("loto doctor -repair: %w %s", err, msg))
-	} else if msg != "" {
-		g.removed = append(g.removed, "loto doctor: "+msg)
-	}
+	g.removed, g.unsaved, tidyErr = cleanUp(ctx)
 	if err := write(out, "wrap "+epic.ID+", since "+since+"\n"+g.render()); err != nil {
 		return err
 	}
@@ -229,6 +227,26 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	return write(out, "handoff written on "+epic.ID+"\n")
+}
+
+// cleanUp runs tidy on the checkout and loto doctor -repair, and returns
+// what they removed and the work kept that is not on GitHub.
+func cleanUp(ctx context.Context) (removed, unsaved []string, err error) {
+	common, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return nil, nil, err
+	}
+	removed, unsaved, err = tidy(ctx, filepath.Dir(common), func(b string) []string {
+		heads, _ := command(ctx, "gh", "pr", "list", "--head", b, "--state", "merged", "--json", "headRefOid", "--jq", ".[].headRefOid")
+		return strings.Fields(heads)
+	})
+	repair, rerr := exec.CommandContext(ctx, "loto", "doctor", "-repair").CombinedOutput()
+	if msg := strings.Join(strings.Fields(string(repair)), " "); rerr != nil {
+		err = errors.Join(err, fmt.Errorf("loto doctor -repair: %w %s", rerr, msg))
+	} else if msg != "" {
+		removed = append(removed, "loto doctor: "+msg)
+	}
+	return removed, unsaved, err
 }
 
 // readGate gathers the gate from bd, git and the session's transcript.

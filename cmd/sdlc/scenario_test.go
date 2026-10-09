@@ -464,9 +464,9 @@ func TestScenarioSweepNarrates(t *testing.T) {
 	must(t, cmd.Wait())
 }
 
-func TestScenarioWrap(t *testing.T) {
-	w := newWorld(t)
-	epic, _ := w.epic("build")
+// leaveBranches leaves a branch whose PR merged and one never pushed, for
+// wrap to tidy.
+func (w *world) leaveBranches() {
 	w.git("switch", "-q", "-c", "merged", "main")
 	w.git("commit", "-q", "--allow-empty", "-m", "merged")
 	w.write("gh/heads-merged", w.git("rev-parse", "merged"))
@@ -475,6 +475,22 @@ func TestScenarioWrap(t *testing.T) {
 	w.git("switch", "-q", "-c", "unpushed", "main")
 	w.git("commit", "-q", "--allow-empty", "-m", "not on GitHub")
 	w.git("switch", "-q", "main")
+}
+
+// assertTidied fails unless wrap deleted the merged branch and kept the
+// unpushed one.
+func (w *world) assertTidied(t *testing.T) {
+	t.Helper()
+	branches := w.git("branch", "--format=%(refname:short)")
+	if strings.Contains(branches, "merged") || !strings.Contains(branches, "unpushed") {
+		t.Errorf("wrap should delete the merged branch and keep the unpushed one; branches:\n%s", branches)
+	}
+}
+
+func TestScenarioWrap(t *testing.T) {
+	w := newWorld(t)
+	epic, _ := w.epic("build")
+	w.leaveBranches()
 	answers := []string{"wrap", "--where", "PR 9 merged.", "--added", "a test.", "--aligned", "yes.", "--next", "vsq.6", "--drop"}
 	if got, err := w.sdlc("", answers...); err != nil || !strings.HasSuffix(got, "handoff written on "+epic) {
 		t.Fatalf("got %v\n%s", err, got)
@@ -482,12 +498,19 @@ func TestScenarioWrap(t *testing.T) {
 	if got := w.bd("comments", epic); !strings.Contains(got, "where: PR 9 merged.") {
 		t.Errorf("the handoff is not on the epic: %s", got)
 	}
-	branches := w.git("branch", "--format=%(refname:short)")
-	if strings.Contains(branches, "merged") || !strings.Contains(branches, "unpushed") {
-		t.Errorf("wrap should delete the merged branch and keep the unpushed one; branches:\n%s", branches)
-	}
+	w.assertTidied(t)
 	got, _ := w.sdlc("")
 	if !strings.Contains(strings.Join(strings.Fields(got), " "), "handoff: where: PR 9 merged. added: a test. aligned: yes") { // the banner wraps to the terminal's width
 		t.Errorf("the banner does not show the handoff: got\n%s", got)
 	}
+}
+
+// Between epics, wrap still tidies, and says it wrote no handoff.
+func TestScenarioWrapNoEpic(t *testing.T) {
+	w := newWorld(t)
+	w.leaveBranches()
+	if got, err := w.sdlc("", "wrap"); err != nil || !strings.HasSuffix(got, "no epic is open, so no handoff is written") || !strings.Contains(got, "not on GitHub, kept: ") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	w.assertTidied(t)
 }
