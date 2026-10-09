@@ -554,12 +554,40 @@ func TestScenarioWrap(t *testing.T) {
 	}
 }
 
-// Between epics, wrap still tidies, and says it wrote no handoff.
+// With no epic in progress, wrap tidies and writes the handoff on the bead
+// that closed last, whatever its type; with none closed, it writes none.
 func TestScenarioWrapNoEpic(t *testing.T) {
 	w := newWorld(t)
 	w.leaveBranches()
-	if got, err := w.sdlc("", "wrap"); err != nil || !strings.HasSuffix(got, "no epic is open, so no handoff is written") || !strings.Contains(got, "not on GitHub, kept: ") {
+	if got, err := w.sdlc("", "wrap"); err != nil || !strings.HasSuffix(got, "no epic is in progress and no bead is closed, so no handoff is written") || !strings.Contains(got, "not on GitHub, kept: ") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	w.assertTidied(t)
+	done := w.bd("create", "Fix it", "-t", "task", "--silent")
+	w.bd("close", done)
+	answers := []string{"wrap", "--where", "PR 9 merged.", "--added", "a test.", "--aligned", "yes.", "--next", "start x", "--drop"}
+	if got, err := w.sdlc("", answers...); err != nil || !strings.HasSuffix(got, "handoff written on "+done) {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if got := w.bd("comments", done); !strings.Contains(got, "where: PR 9 merged.") {
+		t.Errorf("the handoff is not on the closed task: %s", got)
+	}
+}
+
+// With no epic in progress, the newest handoff's next: is the next step,
+// not the first ready epic's, even behind beads closed since without one.
+func TestScenarioBannerFollowsHandoff(t *testing.T) {
+	w := newWorld(t)
+	w.bd("create", "First", "-t", "epic", "--silent")
+	second := w.bd("create", "Second", "-t", "epic", "--silent")
+	done := w.bd("create", "Fix it", "-t", "task", "--silent")
+	w.bd("close", done)
+	w.bd("comments", "add", done, "handoff:\nwhere: fixed.\nnext: start "+second)
+	for i := range 6 { // merges between sessions close beads with no handoff
+		w.bd("close", w.bd("create", fmt.Sprint("Merged ", i), "-t", "task", "--silent"))
+	}
+	got, err := w.sdlc("")
+	if want := "▶ Next (build): start " + second + "\n  why: the last session's handoff, on " + done + ", names it"; err != nil || !strings.Contains(got, want) {
+		t.Fatalf("got %v\n%s\nwant %q", err, got, want)
+	}
 }

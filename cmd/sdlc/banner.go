@@ -57,7 +57,7 @@ func strip(stage string, st style) string {
 
 // banner is the report laid out to scan: ▌ the North Star, the bar on every wrapped line; ◼ the
 // epic and how many of its beads are closed; its stage strip; the last
-// handoff, dimmed, or with no epic open, ◻ the closed epic with the last
+// handoff, dimmed, or with no epic open, ◻ the closed bead with the last
 // handoff and that handoff whole; ⎇ the branch, when it is not a clean main;
 // ◇ each open PR; ! each source that could not answer,
 // dimmed; ▶ the next step and its stage, with why, dimmed. A step that

@@ -77,9 +77,9 @@ Check: `TestNext` has the engine name the PR as part of closing an epic whose li
 
 - the goal: the project's North Star, and the epic's goal and acceptance criteria;
 - the state: each epic's stage, its artifacts and beads, and code health and activity (Snipe, Git, GitHub);
-- the handoff: the last session's context and its likely next step.
+- the handoff: the last session's context and its likely next step. With no epic in progress, the newest handoff's next step is the report's.
 
-Check: `TestBanner`, `TestBannerPRsAndNotes` and `TestLastHandoff`; the tests run with no model and no network. Snipe's risk score routes review (R16); its code health is not in the report yet (Q2).
+Check: `TestBanner`, `TestBannerPRsAndNotes`, `TestLastHandoff` and `TestScenarioBannerFollowsHandoff`; the tests run with no model and no network. Snipe's risk score routes review (R16); its code health is not in the report yet (Q2).
 
 **R8.** The report MUST propose one or two next steps, each with its reason and the stage it serves. It MUST NOT take the step: the agent and dk decide. Only `sdlc sweep` takes steps without them, and only the ones the report names (R18).
 
@@ -97,9 +97,9 @@ Check: `TestWrapRecord` has wrap stop a move when the epic's goal names no measu
 
 ### Where things live
 
-**R11.** An epic's state MUST live on its bead: the stage is set with `bd set-state <epic> stage=<name> --reason "…"` and read with `bd state <epic> stage`; a handoff is a comment; an open question is a child bead labeled `needs-dk`.
+**R11.** An epic's state MUST live on its bead: the stage is set with `bd set-state <epic> stage=<name> --reason "…"` and read with `bd state <epic> stage`; a handoff is a comment, on the epic in progress or, with none, on the bead that closed last; an open question is a child bead labeled `needs-dk`.
 
-Check: `bd state <epic> stage` and `bd comments <epic>` show them; `TestWrapHandoff`.
+Check: `bd state <epic> stage` and `bd comments <epic>` show them; `TestWrapHandoff` and `TestScenarioWrapNoEpic`.
 
 **R12.** The report MUST show as a banner at session start, after `/clear` and on demand, in the house palette. The stage strip uses `▪` for done (sage) and current (gold, name in bold), and `▫` for not started. At session start the session's context MUST get the report and nothing else, and in a repo bd does not track, nothing.
 

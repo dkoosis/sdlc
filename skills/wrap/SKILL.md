@@ -13,8 +13,10 @@ worktrees, moves main to origin/main and runs `loto doctor -repair`, one
 line per thing removed. Work not on GitHub (changes, a stash, an unpushed
 branch) it keeps and names, and it refuses the handoff until you save it;
 `--drop` writes the handoff anyway, only when dk said to drop that work.
-With no epic open, wrap only tidies: there is no handoff to write, so tell
-dk what changed and stop.
+With no epic in progress, wrap writes the handoff on the bead that closed
+last, whatever its type, and the next banner names its `--next` as the next
+step; answer the alignment question for that work. With no bead closed
+either, wrap only tidies: tell dk what changed and stop.
 
 Open a task list (TaskCreate) with one item per lens, each carrying its
 sentence, then one for the handoff:
@@ -48,5 +50,5 @@ anything that can change after you post it, give the command that shows it,
 not the claim. wrap refuses while
 `--where`, `--added` or `--aligned` is blank, and refuses an answer over 40
 words. The next banner shows the handoff, one line per answer; the whole
-comment stays readable with `bd comments <epic>`. The exemplar is
+comment stays readable with `bd comments <bead>`. The exemplar is
 `references/exemplar.md`.
