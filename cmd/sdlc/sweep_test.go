@@ -28,6 +28,7 @@ func TestSweepStep(t *testing.T) {
 		{"a finding with no reply: fix", "fix", "", pr{Checks: green, Files: code}},
 		{"dk reviews it, changes requested: never fixed", "dk", "", pr{Checks: green, Files: []file{{Path: "SPEC.md"}}, ReviewDecision: "CHANGES_REQUESTED"}},
 		{"CI failing, a finding with no reply: dk", "dk", "", pr{Checks: []check{{Conclusion: "FAILURE"}}, Files: code}},
+		{"green, behind main: update", "update", "", pr{Checks: green, Files: code, Behind: 1}},
 	}
 	finding := []thread{{Path: "cmd/x.go"}}
 	finding[0].Comments.Nodes = make([]struct {

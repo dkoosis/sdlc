@@ -36,6 +36,9 @@ type pr struct {
 	// Rating is the rating on the PR's head, "<level>: <why>" (rated,
 	// review.go); "" when the head carries none.
 	Rating string `json:"-"`
+	// Behind is how many commits main has that the head lacks (readPR,
+	// merge.go); 0 when the banner lists PRs, which does not ask.
+	Behind int `json:"-"`
 }
 
 type file struct {

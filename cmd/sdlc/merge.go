@@ -54,8 +54,8 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 	return err
 }
 
-// readPR reads PR n as merge judges it: its state, its snipe score and its
-// review threads.
+// readPR reads PR n as merge judges it: its state, its snipe score, its
+// review threads and how far its head is behind main.
 func readPR(ctx context.Context, n string) (pr, []thread, error) {
 	var p pr
 	raw, err := command(ctx, "gh", "pr", "view", n, "--json", prFields)
@@ -82,6 +82,13 @@ func readPR(ctx context.Context, n string) (pr, []thread, error) {
 	}
 	if err != nil {
 		return p, nil, err
+	}
+	raw, err = command(ctx, "gh", "api", "repos/{owner}/{repo}/compare/main..."+p.Head, "--jq", ".behind_by")
+	if err == nil {
+		p.Behind, err = strconv.Atoi(raw)
+	}
+	if err != nil {
+		return p, nil, fmt.Errorf("#%s: how far it is behind main: %w", n, err)
 	}
 	return rated(ctx, p), reply.Data.Repository.PullRequest.Threads.Nodes, nil
 }
@@ -154,11 +161,13 @@ func closes(body string) []string {
 }
 
 // waitsOn is what an open PR waits on before it may merge (failing,
-// changes, running, dk, ask, wait or finding, and "" when it may merge), the
-// bot to ask or wait for, and why, in merge's words. It is the one order the
-// banner (prNext), merge (refusal) and the sweep (sweepStep) read: failing
-// CI, changes requested, running CI, dk's review, the bot its rating calls
-// for, then a finding with no reply or resolution. The banner has no threads.
+// changes, running, dk, ask, wait, finding or behind, and "" when it may
+// merge), the bot to ask or wait for, and why, in merge's words. It is the
+// one order the banner (prNext), merge (refusal) and the sweep (sweepStep)
+// read: failing CI, changes requested, running CI, dk's review, the bot its
+// rating calls for, a finding with no reply or resolution, then a head
+// behind main, whose green CI ran on an older main. The banner has no
+// threads and does not ask how far behind a head is.
 func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bot, why string) {
 	n := strconv.Itoa(p.Number)
 	b, asked, due := awaits(p, benched)
@@ -181,6 +190,9 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 		if !t.Resolved && len(c) > 0 && c[len(c)-1].Author.Login == c[0].Author.Login {
 			return "finding", bot{}, "the finding on " + t.Path + " by " + c[0].Author.Login + " has no reply and is not resolved"
 		}
+	}
+	if p.Behind > 0 {
+		return "behind", bot{}, fmt.Sprintf("it is %d commits behind main, so its CI did not run on main as it is: gh pr update-branch %s", p.Behind, n)
 	}
 	return "", bot{}, ""
 }
