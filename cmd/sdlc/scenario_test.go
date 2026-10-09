@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // One scenario per command, for the wiring no unit test reaches: the built
@@ -437,6 +438,9 @@ func TestScenarioSweepNarrates(t *testing.T) {
 	out, err := cmd.StdoutPipe()
 	must(t, err)
 	must(t, cmd.Start())
+	// a hung sweep is killed, which closes its output and fails the test,
+	// long after a loaded machine would have finished it
+	defer time.AfterFunc(time.Minute, func() { _ = cmd.Process.Kill() }).Stop()
 	lines := make(chan string)
 	go func() {
 		for sc := bufio.NewScanner(out); sc.Scan(); {
