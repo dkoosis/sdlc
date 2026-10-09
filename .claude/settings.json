@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(bin/sdlc merge:*)",
+      "Bash(sdlc merge:*)"
+    ]
+  }
+}

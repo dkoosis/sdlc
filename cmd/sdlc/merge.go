@@ -190,7 +190,7 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 	case p.ci() == "running":
 		return "running", bot{}, "CI is running: gh pr checks " + n
 	case reviewer(p, benched) == "dk":
-		return "dk", bot{}, "it changes the spec, the gate or what steers agents, or snipe scores it high: dk reviews and merges those"
+		return "dk", bot{}, "it changes the spec, the gate or what steers agents, or snipe scores it high: dk reviews and merges those, on GitHub; then sdlc merge " + n + " tidies up"
 	case due && asked:
 		return "wait", b, p.weight() + ": " + reviewStep(p, b, asked).do
 	case due:
