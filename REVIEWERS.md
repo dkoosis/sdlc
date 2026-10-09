@@ -70,6 +70,6 @@ Review is spent by what the change is, not by who has budget (dk, 2026-10-01). T
 snipe's score runs from 0 to 1 and has no bands; the cut-offs are sdlc's (snipe's `docs/contracts/risk-json.md`). They are a rough baseline from 2026-10-02, and `review.go` notes what they rest on. Change them there as `bin/sdlc --outcomes` shows what holds.
 
 - The banner's next step names the comment that asks the bot. `bin/sdlc merge <pr>` refuses until that bot has left a review, then until every finding has a reply or a resolution.
-- A review is a review object from the bot's login. The engine does not read a bot's prose. A bot that answers with a comment instead (out of budget, cannot see the repo) has not reviewed: read the comment, and bench the bot by adding its line to `benched.tsv`. The next reviewer in the row is then named, or no one.
+- A review is a review object from the bot's login, or codex's comment that it found nothing, which starts `Codex Review:`. The engine reads no other bot prose. A bot that answers with any other comment (out of budget, cannot see the repo) has not reviewed: read the comment, and bench the bot by adding its line to `benched.tsv`. The next reviewer in the row is then named, or no one.
 - snipe gives no score when it cannot measure: no changed Go files, a stale or missing index, the branch not fetched, or snipe not installed. No score is not a low score.
 - copilot and surmado are not in the table yet.
