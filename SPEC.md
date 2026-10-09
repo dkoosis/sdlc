@@ -115,7 +115,7 @@ Check: `TestBanner`; the first line of `bin/sdlc`.
 
 Check: `TestMergeRefusal` has one row for each refusal and for the merge; `TestScenarioMergeBehind`; `TestLandKeepsGoing`; `TestRefreshPlugin`.
 
-**R15.** `sdlc ship`, when called, MUST push the branch and open its PR in one call. It MUST refuse without `--closes <bead>` or `--closes none`, and refuse a title that is not in the house style. It MUST refuse, before it pushes, a body that lacks the Goal, What or Acceptance Criteria heading or one of the bead's acceptance clauses. Run again on a branch whose PR is open, it MUST push to that PR.
+**R15.** `sdlc ship`, when called, MUST push the branch and open its PR in one call. It MUST refuse without `--closes <bead>` or `--closes none`, and refuse a title that is not in the house style. It MUST refuse, before it pushes, a body that lacks the Goal, What or Acceptance Criteria heading or one of the bead's acceptance clauses, naming every fault of the title and the body in one refusal. Run again on a branch whose PR is open, it MUST push to that PR.
 
 Check: `TestPRBody`, `TestTitleFault` and `TestScenarioShipRefusesBadBodyBeforePushing`.
 

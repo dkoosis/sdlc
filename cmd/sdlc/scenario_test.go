@@ -326,6 +326,23 @@ func TestScenarioShipRefusesBadBodyBeforePushing(t *testing.T) {
 	}
 }
 
+func TestScenarioShipNamesEveryFault(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic("build")
+	w.bd("update", bead, "--acceptance", "ship names the title.\n- ship names the line.")
+	w.git("switch", "-q", "-c", bead+"-faults")
+	body := "## Goal\n\nNo measure.\n\n## What\n\nNot: n\n\n## Acceptance Criteria\n\n- [x] nothing\n"
+	got, err := w.sdlc(body, "ship", "--closes", bead, "--title", "feat(x): faults")
+	if err == nil {
+		t.Fatalf("ship should refuse, got %q", got)
+	}
+	for _, want := range []string{"scope in brackets", "North Star measure:", "ship names the title.", "ship names the line."} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the refusal does not name %q:\n%s", want, got)
+		}
+	}
+}
+
 func TestScenarioSweep(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic("build")
