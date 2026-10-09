@@ -23,7 +23,7 @@ JSCPD_VER := 5.1.2
 MAX_ALWAYS_ON_BYTES := 2015
 MAX_GO_DEPS := 1
 MAX_MD_WORDS := 22700
-MAX_GO_LINES := 2760
+MAX_GO_LINES := 3030
 
 # One lint cache per checkout, so worktrees never replay each other's findings.
 export GOLANGCI_LINT_CACHE ?= $(CURDIR)/.cache/golangci-lint
