@@ -48,6 +48,7 @@ func TestMergeRefusal(t *testing.T) {
 		{"a finding with no reply", pr{Checks: green, Files: code}, inline(false, "cubic-dev-ai"), "the finding on cmd/x.go by cubic-dev-ai has no reply"},
 		{"a finding replied to: merge", pr{Checks: green, Files: code}, inline(false, "cubic-dev-ai", "dkoosis"), ""},
 		{"a finding resolved: merge", pr{Checks: green, Files: code}, inline(true, "cubic-dev-ai"), ""},
+		{"behind main", pr{Number: 9, Checks: green, Files: code, Behind: 2}, nil, "it is 2 commits behind main, so its CI did not run on main as it is: gh pr update-branch 9"},
 	}
 	for _, tt := range tests {
 		got := refusal(tt.pr, tt.threads, nil)

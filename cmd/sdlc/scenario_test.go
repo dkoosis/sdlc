@@ -59,6 +59,7 @@ case "$1 $2" in
 "pr create") echo https://github.com/o/r/pull/9; exit 0;;
 "api graphql") f=threads;;
 "api repos/"*/statuses) cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
+"api repos/"*/compare/*) cat "$WORLD/gh/behind" 2>/dev/null || echo 0; exit 0;;
 *) exit 0;;
 esac
 cat "$WORLD/gh/$f" 2>/dev/null || echo '[]'`,
@@ -219,6 +220,22 @@ func TestScenarioMerge(t *testing.T) {
 	}
 }
 
+// A PR behind main is not merged: its green CI ran on an older main. merge
+// asks GitHub how far behind the head is.
+func TestScenarioMergeBehind(t *testing.T) {
+	w := newWorld(t)
+	w.epic("ship")
+	w.branch("feat")
+	w.write("gh/pr-view-7", pull(7, ""))
+	w.write("gh/behind", "3\n")
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "3 commits behind main") || strings.Contains(w.calls(), "pr merge") {
+		t.Fatalf("a PR behind main merged, or the refusal is wrong: %v\n%s", err, got)
+	}
+	if !strings.Contains(w.calls(), "/compare/main...") {
+		t.Errorf("merge did not compare the head with main; calls:\n%s", w.calls())
+	}
+}
+
 // The rating is on the PR's head commit: merge follows the one it finds
 // there, and a head with none is rated and the rating written.
 func TestScenarioRating(t *testing.T) {
@@ -332,6 +349,24 @@ func TestScenarioSweep(t *testing.T) {
 	}
 	if w.git("branch", "--show-current") != "main" {
 		t.Error("the sweep left the checkout off main")
+	}
+}
+
+// A green PR behind main is brought up to date, not merged, so its CI runs
+// again on main as it is.
+func TestScenarioSweepUpdatesBehind(t *testing.T) {
+	w := newWorld(t)
+	w.epic("build")
+	w.branch("feat")
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+	w.write("gh/pr-view-5", pull(5, ""))
+	w.write("gh/behind", "1\n")
+	got, err := w.sdlc("", "sweep", "--beads", "0")
+	if err != nil || !strings.HasPrefix(got+"\n", "#5 feat: x: brought up to main; its CI runs again\n") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if c := w.calls(); !strings.Contains(c, "pr update-branch 5") || strings.Contains(c, "pr merge") {
+		t.Errorf("the sweep did not update #5, or merged it; calls:\n%s", c)
 	}
 }
 

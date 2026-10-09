@@ -307,12 +307,17 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		return head + "asked " + b.name + ": " + p.weight()
 	case "wait":
 		return head + "waiting: " + why
+	case "update":
+		if _, err := command(ctx, "gh", "pr", "update-branch", n); err != nil {
+			return head + "not brought up to main: " + err.Error()
+		}
+		return head + "brought up to main; its CI runs again"
 	}
 	return head + "left for dk: " + why
 }
 
 // sweepStep is what a sweep does with what p waits on (waitsOn): merge it,
-// ask bot b, wait, fix it, or leave it for dk. A PR dk reviews is never fixed.
+// ask bot b, wait, bring it up to main, fix it, or leave it for dk. A PR dk reviews is never fixed.
 func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bot, why string) {
 	what, b, why := waitsOn(p, threads, benched)
 	switch what {
@@ -322,6 +327,8 @@ func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bo
 		do = "wait"
 	case "ask":
 		do = "ask"
+	case "behind":
+		do = "update"
 	case "failing", "dk":
 		do = "dk"
 	default:
