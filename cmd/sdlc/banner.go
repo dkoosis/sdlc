@@ -60,9 +60,8 @@ func strip(stage string, st style) string {
 // handoff, dimmed, or with no epic open, ◻ the closed epic with the last
 // handoff and that handoff whole; ⎇ the branch, when it is not a clean main;
 // ◇ each open PR; ! each source that could not answer,
-// dimmed; ▶ the next step and its stage, with why, dimmed, and at a stage
-// move the alignment question. A step that writes an artifact names its
-// skill after it. The glyphs carry the layout when color does not.
+// dimmed; ▶ the next step and its stage, with why, dimmed. A step that
+// writes an artifact names its skill after it. The glyphs carry the layout when color does not.
 func banner(v view, st style, width int) string {
 	var b strings.Builder
 	for i, line := range strings.Split(wrap(v.star, width-4, ""), "\n") {
@@ -104,9 +103,6 @@ func banner(v view, st style, width int) string {
 	}
 	fmt.Fprintf(&b, "\n%s %s %s\n", st.sgr("38;5;179", "▶"), st.sgr("1", "Next ("+v.next.stage+"):"), do)
 	fmt.Fprintf(&b, "  %s\n", st.sgr("38;5;245", wrap("why: "+v.next.why, width-2, "  ")))
-	if v.next.ask != "" {
-		fmt.Fprintf(&b, "  %s\n", wrap("ask: "+v.next.ask, width-2, "  "))
-	}
 	return b.String()
 }
 

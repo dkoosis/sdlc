@@ -29,14 +29,10 @@ func TestNext(t *testing.T) {
 		want    string
 		serves  string
 	}{
-		{"no stage", "", goal, 0, nil, nil, false, "the epic has no stage: set it to plan", "plan"},
-		{"goal written, still discover", "discover", goal, 0, nil, nil, false, "move the epic to plan", "plan"},
-		{"beads made, still plan", "plan", goal, 2, []bead{ready}, []bead{ready}, false, "move the epic to build", "build"},
-		{"all closed, still build", "build", goal, 3, nil, nil, false, "move the epic to learn", "learn"},
-		{"bead reopened after learn", "learn", goal, 3, []bead{ready}, []bead{ready}, false, "move the epic to build", "build"},
+		{"no stage, one bead ready", "", goal, 3, []bead{ready}, []bead{ready}, false, "start e.2", "build"},
+		{"goal written, still discover", "discover", goal, 0, nil, nil, false, "break the epic into beads", "plan"},
 		{"no goal", "discover", bead{}, 0, nil, nil, false, "write the epic's goal", "discover"},
 		{"no beads", "plan", goal, 0, nil, nil, false, "break the epic into beads", "plan"},
-		{"beads gone, still build", "build", goal, 0, nil, nil, false, "move the epic to plan", "plan"},
 		{"finish claimed first", "build", goal, 2, []bead{claimed, ready}, []bead{ready}, false, "continue e.1", "build"},
 		{"start ready", "build", goal, 2, []bead{ask, ready}, []bead{ask, ready}, false, "start e.2", "build"},
 		{"ask dk", "build", goal, 2, []bead{blocked, ask}, []bead{ask}, false, "ask dk e.4", "plan"},
@@ -82,12 +78,13 @@ func TestNextQuestion(t *testing.T) {
 	}
 }
 
-// The stage is the epic's, not one PR's: while a bead has no PR the epic
-// stays in build, whatever its PRs say. With every open bead in a PR it is
-// test, then ship once each PR is green and needs no dk review; build again
-// when a bead is left without a PR, and learn when none is open. While
-// GitHub cannot answer, the stage holds.
-func TestNextPR(t *testing.T) {
+// The stage is the epic's, not one PR's: while an open bead has no PR the
+// epic stays in build, whatever its PRs say; a closed bead counts as built,
+// PR or not. With every open bead in a PR it is test, then ship once each
+// PR is green and needs no dk review; build again when a bead is left
+// without a PR, and learn when none is open. While GitHub cannot answer,
+// test and ship hold.
+func TestDue(t *testing.T) {
 	var (
 		goal    = bead{ID: "e", Description: "Goal: x. North Star measure: y"}
 		a       = bead{ID: "e.1", Title: "A", Status: "in_progress"}
@@ -103,73 +100,22 @@ func TestNextPR(t *testing.T) {
 		prs       []pr
 		prUnknown bool
 		want      string
-		serves    string
 	}{
-		{"green PR, a bead left to build: no move", "build", []bead{a, b}, prA(green), false, "continue e.1", "build"},
-		{"PR for every bead", "build", []bead{a}, prA(running), false, "move the epic to test", "test"},
-		{"every PR green", "test", []bead{a}, prA(green), false, "move the epic to ship", "ship"},
-		{"green, changes requested", "ship", []bead{a}, []pr{{Number: 9, Branch: "e.1-a", Checks: green, ReviewDecision: "CHANGES_REQUESTED"}}, false, "move the epic to test", "test"},
-		{"green, dk reviews", "ship", []bead{a}, []pr{{Number: 9, Branch: "e.1-a", Checks: green, Files: []file{{Path: "Makefile"}}}}, false, "move the epic to test", "test"},
-		{"a bead lost its PR", "test", []bead{a, b}, prA(running), false, "move the epic to build", "build"},
-		{"merged, none left", "ship", nil, nil, false, "move the epic to learn", "learn"},
-		{"a PR for e.10 is not e.1's", "build", []bead{a}, []pr{{Number: 9, Branch: "e.10-a", Checks: green}}, false, "continue e.1", "build"},
-		{"GitHub silent", "test", []bead{a}, nil, true, "continue e.1", "build"},
+		{"green PR, a bead left to build", "build", []bead{a, b}, prA(green), false, "build"},
+		{"a closed bead had no PR, the open one is in a PR", "build", []bead{a}, prA(running), false, "test"},
+		{"every PR green", "test", []bead{a}, prA(green), false, "ship"},
+		{"green, changes requested", "ship", []bead{a}, []pr{{Number: 9, Branch: "e.1-a", Checks: green, ReviewDecision: "CHANGES_REQUESTED"}}, false, "test"},
+		{"green, dk reviews", "ship", []bead{a}, []pr{{Number: 9, Branch: "e.1-a", Checks: green, Files: []file{{Path: "Makefile"}}}}, false, "test"},
+		{"a bead lost its PR", "test", []bead{a, b}, prA(running), false, "build"},
+		{"merged, none left", "ship", nil, nil, false, "learn"},
+		{"a PR for e.10 is not e.1's", "build", []bead{a}, []pr{{Number: 9, Branch: "e.10-a", Checks: green}}, false, "build"},
+		{"GitHub silent", "test", []bead{a}, nil, true, "test"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := state{stage: tt.stage, epic: goal, total: 2, open: tt.open, prs: tt.prs, prUnknown: tt.prUnknown}
-			got := s.next()
-			if !strings.Contains(got.do, tt.want) || got.stage != tt.serves || got.why == "" {
-				t.Errorf("next = %+v, want it to contain %q, serve %s and say why", got, tt.want, tt.serves)
-			}
-		})
-	}
-}
-
-// At a move into plan, build or learn, the step asks whether the epic still
-// moves its North Star measure, and from build on whether its beads add up
-// to its goal. A goal with no measure names one first.
-func TestNextAligns(t *testing.T) {
-	var (
-		goal    = bead{Description: "Goal: x.\nNorth Star measure: fewer restatements. Today dk restates."}
-		noMeas  = bead{Description: "Goal: x"}
-		ready   = []bead{{ID: "e.1", Status: "open"}}
-		running = []pr{{Number: 9, Branch: "e.1-a", Checks: []check{{Status: "IN_PROGRESS"}}}}
-	)
-	tests := []struct {
-		name  string
-		stage string
-		epic  bead
-		total int
-		open  []bead
-		prs   []pr
-		want  string
-		ask   []string
-		noAsk []string
-	}{
-		{"into plan, no measure", "discover", noMeas, 0, nil, nil, "name the North Star measure", nil, nil},
-		{"into build, no measure", "plan", noMeas, 1, ready, nil, "name the North Star measure", nil, nil},
-		{"into plan", "discover", goal, 0, nil, nil, "move the epic to plan", []string{"still move the North Star measure: fewer restatements?"}, []string{"beads"}},
-		{"into build", "plan", goal, 1, ready, nil, "move the epic to build", []string{"fewer restatements?", "beads add up"}, nil},
-		{"into learn", "ship", goal, 1, nil, nil, "move the epic to learn", []string{"fewer restatements?", "beads add up"}, nil},
-		{"into test: no question", "build", noMeas, 1, ready, running, "move the epic to test", nil, nil},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			s := state{stage: tt.stage, epic: tt.epic, total: tt.total, open: tt.open, prs: tt.prs}
-			got := s.next()
-			if !strings.Contains(got.do, tt.want) || got.why == "" || (tt.ask == nil) != (got.ask == "") {
-				t.Errorf("next = %+v, want it to contain %q and ask %v", got, tt.want, tt.ask)
-			}
-			for _, q := range tt.ask {
-				if !strings.Contains(got.ask, q) {
-					t.Errorf("ask = %q, want %q", got.ask, q)
-				}
-			}
-			for _, q := range tt.noAsk {
-				if strings.Contains(got.ask, q) {
-					t.Errorf("ask = %q, want no %q", got.ask, q)
-				}
+			if got, why := s.due(); got != tt.want || why == "" {
+				t.Errorf("due = %s (%q), want %s and why", got, why, tt.want)
 			}
 		})
 	}

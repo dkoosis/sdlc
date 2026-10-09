@@ -25,15 +25,15 @@ type state struct {
 	benched     map[string]bool
 }
 
-// due is the stage the facts support and the fact that supports it, and
-// whether the epic's stage must move there: a goal written is plan's door,
-// beads is build's; every open bead in an open PR is test's, and ship's once
-// each of those PRs is green, has no changes requested and waits on no
-// review; every bead closed is learn's. The stage is the epic's, not one
-// PR's: while a bead has no PR the epic is in build, whatever its PRs say.
-// The stage follows the facts both ways; while GitHub cannot answer, test
-// and ship hold.
-func (s state) due() (want, why string, move bool) {
+// due is the stage the facts support and the fact that supports it: a goal
+// written is plan's door, beads is build's; every open bead in an open PR is
+// test's, and ship's once each of those PRs is green, has no changes
+// requested and waits on no review; every bead closed is learn's, whether
+// or not it had a PR. The stage is the epic's, not one PR's: while an open
+// bead has no PR the epic is in build, whatever its PRs say. The stage
+// follows the facts both ways; while GitHub cannot answer, test and ship
+// hold. The banner shows it; wrap records it on the epic.
+func (s state) due() (want, why string) {
 	inPR, ready := s.inPR()
 	switch {
 	case s.prUnknown && (s.stage == "test" || s.stage == "ship"):
@@ -45,13 +45,13 @@ func (s state) due() (want, why string, move bool) {
 	case s.total > 0 && len(s.open) == 0:
 		want, why = "learn", "every bead is closed"
 	case s.total > 0:
-		want, why = "build", "the epic has beads with no PR yet"
+		want, why = "build", "an open bead has no PR yet"
 	case strings.TrimSpace(s.epic.Description) != "":
 		want, why = "plan", "the epic's goal is written"
 	default:
 		want, why = "discover", "the epic has no goal yet"
 	}
-	return want, why, s.stage != want
+	return want, why
 }
 
 // inPR is whether every open bead has an open PR, and whether all of those
@@ -84,13 +84,11 @@ func prFor(prs []pr, id string) *pr {
 }
 
 // step is a next step: what to do, the stage it serves and why
-// (SPEC.md, R8), the skill that writes the artifact it
-// produces, if any (a folder under skills/), and at a stage move the
-// alignment question to answer first.
+// (SPEC.md, R8), and the skill that writes the artifact it produces, if
+// any (a folder under skills/).
 type step struct {
 	stage, do, why string
 	skill          string
-	ask            string
 }
 
 // measure is the North Star measure the epic's goal names, from the text
@@ -108,40 +106,13 @@ func measure(desc string) (string, bool) {
 	return rest, ok && rest != ""
 }
 
-// align is the alignment question at a move into plan, build or learn
-// (SPEC.md, R9): upward, does the epic still move its measure;
-// downward, from build on, do its beads add up to its goal.
-func align(to, m string) string {
-	q := "does this epic still move the North Star measure: " + m + "?"
-	if to != "plan" {
-		q += " Do its beads add up to its goal?"
-	}
-	return q
-}
-
 // next is the one step toward closing the epic, one exit rule per stage of
 // SPEC.md's done-when table (R2): discover, the epic has a goal; plan, it
 // has beads; build, test and ship, each bead is built, then its PR goes
 // green and merges (prNext names those steps); learn, a handoff is
-// written; then the epic is checked against its goal and closed. A stage
-// out of step with the facts is moved first.
+// written; then the epic is checked against its goal and closed. It names
+// work, never a stage to set: wrap records the stage.
 func (s state) next() step {
-	if to, why, move := s.due(); move {
-		m, named := measure(s.epic.Description)
-		checked := to == "plan" || to == "build" || to == "learn"
-		if checked && !named {
-			return step{stage: "discover", do: "name the North Star measure this epic moves, in its goal: North Star measure: …", why: "the epic is ready for " + to + ", but its goal names no measure to check it against", skill: "epic"}
-		}
-		verb := "move the epic to "
-		if s.stage == "" {
-			verb = "the epic has no stage: set it to "
-		}
-		st := step{stage: to, do: verb + to + ": bd set-state " + s.epic.ID + " stage=" + to + ` --reason "` + why + `"`, why: why + ", so the stage should say " + to}
-		if checked {
-			st.ask = align(to, m)
-		}
-		return st
-	}
 	switch {
 	case strings.TrimSpace(s.epic.Description) == "":
 		return step{stage: "discover", do: "write the epic's goal: what will be true, and a line North Star measure: … naming the measure it moves", why: "without a goal nothing says what done means", skill: "epic"}

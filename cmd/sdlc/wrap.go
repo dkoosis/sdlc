@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,12 +20,13 @@ import (
 )
 
 // Wrap is the end-of-session gate (SPEC.md, R2): it prints what
-// the session changed since the epic's last handoff, then writes the
-// handoff once the session has answered for it.
+// the session changed since the epic's last handoff, then, once the session
+// has answered for it, records the stage the facts support and writes the
+// handoff.
 type Wrap struct {
 	Where   string `help:"What landed and where things stand, with the command for anything that can change."`
 	Added   string `help:"What was added, and what was removed or refused."`
-	Aligned string `help:"Does the epic still serve the North Star, and why."`
+	Aligned string `help:"Does the epic still serve the North Star, and do its beads add up to its goal; why."`
 	Next    string `help:"The likely next step."`
 	Drop    bool   `help:"Write the handoff although work is not on GitHub; dk said to drop it. wrap still keeps it."`
 }
@@ -173,14 +175,29 @@ const questions = `
 Answer, then run wrap again with the answers:
   --where    what landed and where things stand
   --added    what was added, and what was removed or refused
-  --aligned  does the epic still serve the North Star?
+  --aligned  does the epic still serve the North Star? Do its beads add up to its goal?
   --next     the likely next step (optional)
 Each is at most 40 words: only what bd and git cannot show.
 `
 
+// record is the bd call that sets the epic's stage to the one the facts
+// support, with their reason (SPEC.md, R3, R4), or nil when the stage
+// already says it. Past discover the alignment answer needs a North Star
+// measure to check against, so with none named it refuses (R10).
+func (s state) record() ([]string, error) {
+	want, why := s.due()
+	if want == s.stage {
+		return nil, nil
+	}
+	if _, named := measure(s.epic.Description); !named && want != "discover" {
+		return nil, fmt.Errorf("no handoff written: the epic is ready for %s, but its goal names no North Star measure to check it against; add a line North Star measure: … to its description", want)
+	}
+	return []string{"set-state", s.epic.ID, "stage=" + want, "--reason", why}, nil
+}
+
 // wrap prints the gate for the current epic and, when the session has
-// answered, writes the handoff. Answering some but not all refuses. With no
-// epic open, it only tidies.
+// answered, records the stage and writes the handoff. Answering some but
+// not all refuses. With no epic open, it only tidies.
 func (w Wrap) run(ctx context.Context, out io.Writer) error {
 	epic, found, err := currentEpic(ctx)
 	if err != nil {
@@ -197,6 +214,14 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	var note string
+	s.prs, note = openPRs(ctx)
+	s.prUnknown, s.benched = note != "", benched(time.Now())
+	want, why := s.due()
+	stage := "stage: " + want + "\n"
+	if want != s.stage {
+		stage = "stage: " + cmp.Or(s.stage, "none") + " → " + want + ", recorded with the handoff: " + why + "\n"
+	}
 	since := epic.CreatedAt
 	if h, ok := lastHandoff(s.comments); ok {
 		since = h.CreatedAt
@@ -207,7 +232,7 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 	}
 	var tidyErr error
 	g.removed, g.unsaved, tidyErr = cleanUp(ctx)
-	if err := write(out, "wrap "+epic.ID+", since "+since+"\n"+g.render()); err != nil {
+	if err := write(out, "wrap "+epic.ID+", since "+since+"\n"+stage+g.render()); err != nil {
 		return err
 	}
 	if tidyErr != nil {
@@ -222,6 +247,15 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 	text, err := w.handoff()
 	if err != nil {
 		return err
+	}
+	set, err := s.record()
+	if err != nil {
+		return err
+	}
+	if set != nil {
+		if _, err := command(ctx, "bd", set...); err != nil {
+			return err
+		}
 	}
 	if _, err := command(ctx, "bd", "comments", "add", epic.ID, text); err != nil {
 		return err

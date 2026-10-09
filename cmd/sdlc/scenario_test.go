@@ -488,16 +488,21 @@ func (w *world) assertTidied(t *testing.T) {
 	}
 }
 
+// wrap writes the handoff and records the stage the facts support: an epic
+// left at plan with a bead to build moves to build.
 func TestScenarioWrap(t *testing.T) {
 	w := newWorld(t)
-	epic, _ := w.epic("build")
+	epic, _ := w.epic("plan")
 	w.leaveBranches()
 	answers := []string{"wrap", "--where", "PR 9 merged.", "--added", "a test.", "--aligned", "yes.", "--next", "vsq.6", "--drop"}
-	if got, err := w.sdlc("", answers...); err != nil || !strings.HasSuffix(got, "handoff written on "+epic) {
+	if got, err := w.sdlc("", answers...); err != nil || !strings.HasSuffix(got, "handoff written on "+epic) || !strings.Contains(got, "stage: plan → build") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if got := w.bd("comments", epic); !strings.Contains(got, "where: PR 9 merged.") {
 		t.Errorf("the handoff is not on the epic: %s", got)
+	}
+	if got := w.bd("state", epic, "stage"); got != "build" {
+		t.Errorf("stage = %q, want wrap to record build", got)
 	}
 	w.assertTidied(t)
 	got, _ := w.sdlc("")

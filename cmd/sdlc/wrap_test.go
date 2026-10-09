@@ -8,6 +8,41 @@ import (
 	"time"
 )
 
+// Wrap records the stage the facts support, with their reason, when the
+// epic's stage says otherwise; past discover it needs the North Star
+// measure the alignment answer is checked against.
+func TestWrapRecord(t *testing.T) {
+	var (
+		goal   = bead{ID: "e", Description: "Goal: x.\nNorth Star measure: fewer restatements."}
+		noMeas = bead{ID: "e", Description: "Goal: x"}
+		ready  = []bead{{ID: "e.1", Status: "open"}}
+	)
+	tests := []struct {
+		name  string
+		stage string
+		epic  bead
+		total int
+		open  []bead
+		want  string
+		fault string
+	}{
+		{"no stage, beads", "", goal, 3, ready, "set-state e stage=build --reason an open bead has no PR yet", ""},
+		{"all closed, still build", "build", goal, 3, nil, "set-state e stage=learn --reason every bead is closed", ""},
+		{"stage already says it", "build", goal, 3, ready, "", ""},
+		{"no goal, no stage", "", bead{ID: "e"}, 0, nil, "set-state e stage=discover --reason the epic has no goal yet", ""},
+		{"into build, no measure", "plan", noMeas, 1, ready, "", "names no North Star measure"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := state{stage: tt.stage, epic: tt.epic, total: tt.total, open: tt.open}
+			set, err := s.record()
+			if got := strings.Join(set, " "); got != tt.want || (tt.fault == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), tt.fault) {
+				t.Errorf("record = %q, %v; want %q, %q", got, err, tt.want, tt.fault)
+			}
+		})
+	}
+}
+
 // Wrap writes no handoff while an answer is blank, and says which.
 func TestWrapRefusesBlankAnswers(t *testing.T) {
 	tests := []struct {
