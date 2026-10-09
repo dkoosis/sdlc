@@ -44,7 +44,11 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if reason := refusal(p, threads, benched(time.Now())); reason != "" {
+	reason := refusal(p, threads, benched(time.Now()))
+	if p.State == "CLOSED" {
+		reason = "it is closed"
+	}
+	if reason != "" && p.State != "MERGED" {
 		return fmt.Errorf("#%s not merged: %s", n, reason)
 	}
 	msg, err := land(ctx, p)
@@ -62,8 +66,8 @@ func readPR(ctx context.Context, n string) (pr, []thread, error) {
 	if err == nil {
 		err = decode(raw, &p)
 	}
-	if err != nil {
-		return p, nil, err
+	if err != nil || p.State != "OPEN" && p.State != "" {
+		return p, nil, err // a merged or closed PR has no threads to answer and no head to compare
 	}
 	var reply struct {
 		Data struct {
@@ -93,14 +97,21 @@ func readPR(ctx context.Context, n string) (pr, []thread, error) {
 	return rated(ctx, p), reply.Data.Repository.PullRequest.Threads.Nodes, nil
 }
 
-// land merges p, closes the beads p closes and fast-forwards main. A step
-// that fails does not stop the ones after it, and land returns what it did. Call it only once refusal has none.
+// land merges p, or finds it merged, then settles it. Call it only once refusal has none.
 func land(ctx context.Context, p pr) (string, error) {
 	n := strconv.Itoa(p.Number)
+	if p.State == "MERGED" {
+		return settle(ctx, p, "#"+n+" was already merged\n")
+	}
 	if _, err := command(ctx, "gh", "pr", "merge", n, "--squash", "--delete-branch"); err != nil {
 		return "", err
 	}
-	msg := fmt.Sprintf("merged #%s %s\n", n, p.Title)
+	return settle(ctx, p, fmt.Sprintf("merged #%s %s\n", n, p.Title))
+}
+
+// settle closes the beads a merged p closes and fast-forwards main; a failed step does not stop the rest.
+func settle(ctx context.Context, p pr, msg string) (string, error) {
+	n := strconv.Itoa(p.Number)
 	var failed []error
 	for _, id := range closes(p.Body) {
 		if _, err := command(ctx, "bd", "close", id, "--reason", "Merged as PR "+n+": "+p.Title); err != nil {

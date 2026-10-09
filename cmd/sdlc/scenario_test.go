@@ -220,6 +220,32 @@ func TestScenarioMerge(t *testing.T) {
 	}
 }
 
+// A PR merged outside sdlc is not merged again: merge says so, closes its
+// beads and fast-forwards main. A closed PR that never merged is refused.
+func TestScenarioMergeAlreadyMerged(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic("ship")
+	w.branch("feat")
+	w.git("push", "-q", "origin", "feat:main") // someone else squashed it into main
+	w.write("gh/pr-view-7", strings.Replace(pull(7, "What.\n\nCloses: "+bead+"\n"), "{", `{"state":"MERGED",`, 1))
+	if got, err := w.sdlc("", "merge", "7"); err != nil || got != "#7 was already merged\nclosed "+bead+"\nmain is fast-forwarded" {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if strings.Contains(w.calls(), "pr merge") {
+		t.Errorf("gh was asked to merge a merged PR; calls:\n%s", w.calls())
+	}
+	if w.git("rev-parse", "main") != w.git("rev-parse", "origin/main") {
+		t.Error("local main did not move to origin/main")
+	}
+	if got := w.bd("show", bead, "--json"); !strings.Contains(got, `"status": "closed"`) {
+		t.Errorf("the bead is still open: %s", got)
+	}
+	w.write("gh/pr-view-8", strings.Replace(pull(8, ""), "{", `{"state":"CLOSED",`, 1))
+	if got, err := w.sdlc("", "merge", "8"); err == nil || !strings.Contains(got, "#8 not merged: it is closed") {
+		t.Fatalf("a closed PR was not refused: %v\n%s", err, got)
+	}
+}
+
 // A PR behind main is not merged: its green CI ran on an older main. merge
 // asks GitHub how far behind the head is.
 func TestScenarioMergeBehind(t *testing.T) {

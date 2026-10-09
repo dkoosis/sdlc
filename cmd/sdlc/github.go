@@ -72,8 +72,8 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// prFields is what the engine reads of an open PR.
-const prFields = "number,title,body,headRefName,headRefOid,statusCheckRollup,reviewDecision,files,comments,reviews"
+// prFields is what the engine reads of a PR.
+const prFields = "number,state,title,body,headRefName,headRefOid,statusCheckRollup,reviewDecision,files,comments,reviews"
 
 // why is the short reason a source failed.
 func why(ctx context.Context, err error) string {
