@@ -144,8 +144,8 @@ func tracked(ctx context.Context, since string) string {
 // handoff in every session, and bd and git hold the rest (dk, 2026-10-02).
 const answerWords = 40
 
-// handoff is the comment wrap leaves on the epic: "handoff:", then one line
-// per answer, its label first, so the next banner shows it a line each. It
+// handoff is the comment wrap leaves: "handoff:", then one line per
+// answer, its label first, so the next banner shows it a line each. It
 // refuses a blank answer and one over answerWords, and names the flag.
 func (w Wrap) handoff() (string, error) {
 	var blank, long []string
@@ -195,20 +195,17 @@ func (s state) record() ([]string, error) {
 	return []string{"set-state", s.epic.ID, "stage=" + want, "--reason", why}, nil
 }
 
-// wrap prints the gate for the current epic and, when the session has
+// wrap prints the gate for the epic in progress and, when the session has
 // answered, records the stage and writes the handoff. Answering some but
-// not all refuses. With no epic open, it only tidies.
+// not all refuses. With no epic in progress, it writes the handoff on the
+// bead that closed last, whatever its type, and records no stage.
 func (w Wrap) run(ctx context.Context, out io.Writer) error {
-	epic, found, err := currentEpic(ctx)
+	epic, _, err := currentEpic(ctx)
 	if err != nil {
 		return err
 	}
-	if !found {
-		removed, unsaved, err := cleanUp(ctx)
-		if werr := write(out, tidied(removed, unsaved)+"no epic is open, so no handoff is written\n"); werr != nil {
-			return werr
-		}
-		return err
+	if epic.Status != "in_progress" {
+		return w.loose(ctx, out)
 	}
 	s, err := epicState(ctx, epic)
 	if err != nil {
@@ -226,13 +223,44 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 	if h, ok := lastHandoff(s.comments); ok {
 		since = h.CreatedAt
 	}
+	return w.finish(ctx, out, s, epic, since, stage)
+}
+
+// loose is wrap with no epic in progress: the handoff goes on the bead that
+// closed last, and the gate runs since the newest handoff on a closed bead.
+func (w Wrap) loose(ctx context.Context, out io.Writer) error {
+	closed, err := lastClosed(ctx, "1")
+	if err != nil {
+		return err
+	}
+	if len(closed) == 0 {
+		removed, unsaved, err := cleanUp(ctx)
+		if werr := write(out, tidied(removed, unsaved)+"no epic is in progress and no bead is closed, so no handoff is written\n"); werr != nil {
+			return werr
+		}
+		return err
+	}
+	_, h, ok, err := lastHandoffOnClosed(ctx)
+	if err != nil {
+		return err
+	}
+	since := closed[0].ClosedAt
+	if ok {
+		since = h.CreatedAt
+	}
+	return w.finish(ctx, out, state{}, closed[0], since, "")
+}
+
+// finish shows the gate since the last handoff and, once answered, records
+// the epic's stage, when there is an epic, and writes the handoff on the bead.
+func (w Wrap) finish(ctx context.Context, out io.Writer, s state, on bead, since, stage string) error {
 	g, err := readGate(ctx, s, since)
 	if err != nil {
 		return err
 	}
 	var tidyErr error
 	g.removed, g.unsaved, tidyErr = cleanUp(ctx)
-	if err := write(out, "wrap "+epic.ID+", since "+since+"\n"+stage+g.render()); err != nil {
+	if err := write(out, "wrap "+on.ID+", since "+since+"\n"+stage+g.render()); err != nil {
 		return err
 	}
 	if tidyErr != nil {
@@ -248,19 +276,21 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	set, err := s.record()
-	if err != nil {
-		return err
-	}
-	if set != nil {
-		if _, err := command(ctx, "bd", set...); err != nil {
+	if s.epic.ID != "" {
+		set, err := s.record()
+		if err != nil {
 			return err
 		}
+		if set != nil {
+			if _, err := command(ctx, "bd", set...); err != nil {
+				return err
+			}
+		}
 	}
-	if _, err := command(ctx, "bd", "comments", "add", epic.ID, text); err != nil {
+	if _, err := command(ctx, "bd", "comments", "add", on.ID, text); err != nil {
 		return err
 	}
-	return write(out, "handoff written on "+epic.ID+"\n")
+	return write(out, "handoff written on "+on.ID+"\n")
 }
 
 // cleanUp runs tidy on the checkout and loto doctor -repair, and returns

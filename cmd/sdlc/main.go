@@ -128,7 +128,7 @@ func writeHook(out io.Writer, shown, agent string) error {
 }
 
 // view is what the banner shows: the North Star, the current epic (nil when
-// none is open, and then the closed epic with the last handoff), the
+// none is open, and then the closed bead with the last handoff), the
 // checkout, the open PRs, a note for each source that could not answer, and
 // the next step.
 type view struct {
@@ -151,7 +151,8 @@ type epicView struct {
 
 // report reads the current epic from bd and the open PRs from GitHub, at
 // the same time: what the epic is for, how far it has come, what the last
-// session left, and the next step.
+// session left, and the next step. With no epic in progress, the newest
+// handoff on a closed bead names the next step when it has a next: line.
 func report(ctx context.Context, star string) (view, error) {
 	gh := readGitHub(ctx)
 	v := view{star: star}
@@ -165,6 +166,13 @@ func report(ctx context.Context, star string) (view, error) {
 		return v, err
 	}
 	var s state
+	var on bead
+	var h comment
+	if epic.Status != "in_progress" {
+		if on, h, _, err = lastHandoffOnClosed(ctx); err != nil {
+			return v, err
+		}
+	}
 	if found {
 		if s, err = epicState(ctx, epic); err != nil {
 			return v, err
@@ -174,11 +182,7 @@ func report(ctx context.Context, star string) (view, error) {
 	v.prs = g.prs
 	off := benched(time.Now())
 	if !found {
-		on, h, ok, err := lastHandoffOnClosed(ctx)
-		if err != nil {
-			return v, err
-		}
-		if ok {
+		if h.Text != "" {
 			v.last = &epicView{id: on.ID, title: on.Title, handoff: h.Text}
 		}
 		v.next = step{stage: "discover", do: "dk names the next epic's goal; then open the epic, write the goal and start it with bd update <epic> --status in_progress", why: "no epic is open", skill: "epic"}
@@ -190,6 +194,9 @@ func report(ctx context.Context, star string) (view, error) {
 			v.epic.handoff = withoutNext(h.Text)
 		}
 		v.next = s.next()
+	}
+	if n := handoffNext(h.Text); n != "" {
+		v.next = step{stage: "build", do: n, why: "the last session's handoff, on " + on.ID + ", names it"}
 	}
 	if n, ok := prNext(v.prs, off); ok {
 		v.next = n

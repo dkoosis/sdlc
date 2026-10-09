@@ -192,6 +192,17 @@ func lastHandoff(comments []comment) (comment, bool) {
 	return comment{}, false
 }
 
+// handoffNext is a handoff's own next step: the rest of the line after its
+// "next:", however spelled; "" when it names none.
+func handoffNext(text string) string {
+	i := strings.Index(strings.ToLower(text), "next:")
+	if i < 0 {
+		return ""
+	}
+	line, _, _ := strings.Cut(text[i+len("next:"):], "\n")
+	return strings.TrimSpace(line)
+}
+
 // withoutNext is a handoff's text up to its own "next:", however spelled,
 // so the engine's next is the only one shown.
 func withoutNext(text string) string {

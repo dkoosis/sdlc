@@ -19,7 +19,7 @@ type bead struct {
 	ClosedAt    string   `json:"closed_at"`
 }
 
-// comment is a note on the epic. A handoff is a comment that starts with
+// comment is a note on a bead. A handoff is a comment that starts with
 // "handoff:" (AGENTS.md, Working).
 type comment struct {
 	Text      string `json:"text"`
@@ -92,17 +92,25 @@ func bdJSON(ctx context.Context, v any, args ...string) error {
 	return nil
 }
 
+// lastClosed is the most recently closed beads of any type, newest first,
+// at most n; stage-move events are not work.
+func lastClosed(ctx context.Context, n string) ([]bead, error) {
+	var beads []bead
+	err := bdJSON(ctx, &beads, "list", "--status", "closed", "--exclude-type", "event", "--sort", "closed", "--limit", n)
+	return beads, err
+}
+
 // lastHandoffOnClosed is the newest handoff on the most recently closed
-// epics, and the epic it is on. A handoff can come after its epic closed,
-// so the newest is not always on the last epic to close.
+// beads, and the bead it is on. A handoff can come after its bead closed,
+// so the newest is not always on the last bead to close.
 func lastHandoffOnClosed(ctx context.Context) (bead, comment, bool, error) {
-	var epics []bead
-	if err := bdJSON(ctx, &epics, "list", "-t", "epic", "--status", "closed", "--sort", "closed", "--limit", "5"); err != nil {
+	beads, err := lastClosed(ctx, "5")
+	if err != nil {
 		return bead{}, comment{}, false, err
 	}
 	var on bead
 	var last comment
-	for _, e := range epics {
+	for _, e := range beads {
 		var comments []comment
 		if err := bdJSON(ctx, &comments, "comments", e.ID); err != nil {
 			return bead{}, comment{}, false, err
