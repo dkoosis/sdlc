@@ -111,9 +111,9 @@ Check: `TestBanner`; the first line of `bin/sdlc`.
 
 ### Shipping and merging
 
-**R14.** `sdlc merge <pr>`, when called, MUST merge the PR only if CI is green and the PR has every commit on main, the review its rating calls for is done (R16), every review finding has a reply or a resolution, and the PR is not one dk reviews. Otherwise it MUST say why and change nothing. After the merge it MUST close the beads the PR closes and fast-forward main, and in sdlc's own repo refresh the installed plugin; one of these failing MUST NOT stop the others.
+**R14.** `sdlc merge <pr>`, when called, MUST merge the PR only if CI is green and the PR has every commit on main, the review its rating calls for is done (R16), every review finding has a reply or a resolution, and the PR is not one dk reviews. Otherwise it MUST say why and change nothing; a PR already merged outside sdlc is not merged again, and one closed unmerged is refused. After the merge, or on a PR found already merged, it MUST close the beads the PR closes and fast-forward main, and in sdlc's own repo refresh the installed plugin; one of these failing MUST NOT stop the others.
 
-Check: `TestMergeRefusal` has one row for each refusal and for the merge; `TestScenarioMergeBehind`; `TestLandKeepsGoing`; `TestRefreshPlugin`.
+Check: `TestMergeRefusal` has one row for each refusal and for the merge; `TestScenarioMergeBehind`; `TestScenarioMergeAlreadyMerged`; `TestLandKeepsGoing`; `TestRefreshPlugin`.
 
 **R15.** `sdlc ship`, when called, MUST push the branch and open its PR in one call. It MUST refuse without `--closes <bead>` or `--closes none`, and refuse a title that is not in the house style. It MUST refuse, before it pushes, a body that lacks the Goal, What or Acceptance Criteria heading or one of the bead's acceptance clauses. Run again on a branch whose PR is open, it MUST push to that PR.
 

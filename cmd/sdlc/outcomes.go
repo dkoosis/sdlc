@@ -18,6 +18,7 @@ const clean = "clean"
 // the banner open ones.
 type pr struct {
 	Number         int       `json:"number"`
+	State          string    `json:"state"`
 	Branch         string    `json:"headRefName"`
 	Head           string    `json:"headRefOid"`
 	Title          string    `json:"title"`
