@@ -171,12 +171,18 @@ func reviewer(p pr, benched map[string]bool) string {
 }
 
 // awaits is the bot p still needs a review from, and whether it has been
-// asked. A review is a review object from the bot's login; its comments
-// are not read. One reviewer per PR: once any bot has reviewed, p awaits
-// no one.
+// asked. A review is a review object from the bot's login, or codex's
+// comment that it found nothing, which starts "Codex Review:"; its other
+// comments are not read. One reviewer per PR: once any bot has reviewed,
+// p awaits no one.
 func awaits(p pr, benched map[string]bool) (b bot, asked, ok bool) {
 	for _, r := range p.Reviews {
 		if r.Author.Login == codex.login || r.Author.Login == cubic.login {
+			return bot{}, false, false
+		}
+	}
+	for _, c := range p.Comments {
+		if c.Author.Login == codex.login && strings.HasPrefix(c.Body, "Codex Review:") {
 			return bot{}, false, false
 		}
 	}
