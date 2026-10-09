@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 )
 
 // One scenario per command, for the wiring no unit test reaches: the built
@@ -427,8 +426,11 @@ func TestScenarioSweepNarrates(t *testing.T) {
 	say := func(text string) string {
 		return `printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"` + text + `"}]}}'` + "\n"
 	}
+	// The builder speaks, then waits for the test to have read its words, so
+	// words read while it waits were narrated as it ran; if no one reads them
+	// it gives up and fails, and the closing line says so.
 	w.script("claude", "cat > /dev/null\n"+say("Reading the bead.")+say(`Running the tests.\nThen more.`)+
-		"i=0; until [ -e \"$WORLD/seen\" ] || [ $i -ge 100 ]; do sleep 0.1; i=$((i+1)); done\n"+
+		"i=0; until [ -e \"$WORLD/seen\" ]; do [ $i -ge 100 ] && exit 1; sleep 0.1; i=$((i+1)); done\n"+
 		`printf '%s\n' '{"type":"result","duration_ms":61000,"total_cost_usd":1.5}'`)
 	cmd := exec.Command(sdlcBin, "sweep")
 	cmd.Dir, cmd.Env = w.work, w.env
@@ -443,13 +445,8 @@ func TestScenarioSweepNarrates(t *testing.T) {
 		close(lines)
 	}()
 	for _, want := range []string{bead + " Build it: building", "  Reading the bead.", "  Running the tests."} {
-		select {
-		case got := <-lines:
-			if got != want {
-				t.Fatalf("got %q, want %q", got, want)
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatalf("the sweep did not print %q while the builder ran", want)
+		if got := <-lines; got != want {
+			t.Fatalf("got %q, want %q", got, want)
 		}
 	}
 	if log, _ := os.ReadFile(w.dir + "/state/sdlc/sweep/" + bead + ".log"); !strings.Contains(string(log), "Running the tests.") {
@@ -457,7 +454,7 @@ func TestScenarioSweepNarrates(t *testing.T) {
 	}
 	w.write("seen", "")
 	if got := <-lines; !strings.HasPrefix(got, bead+" Build it: claude: no PR opened") || !strings.HasSuffix(got, " (1m1s, $1.50)") {
-		t.Errorf("the closing line lacks the builder's time or cost: %q", got)
+		t.Errorf("the builder's words came only after it stopped, or the closing line lacks its time or cost: %q", got)
 	}
 	for range lines {
 	}
