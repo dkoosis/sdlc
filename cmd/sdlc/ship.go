@@ -17,8 +17,9 @@ type Ship struct {
 }
 
 func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
+	var titleErr error
 	if fault := titleFault(s.Title); fault != "" {
-		return errors.New("not shipped: the title is not in the house style: " + fault)
+		titleErr = errors.New("not shipped: the title is not in the house style: " + fault)
 	}
 	branch, err := command(ctx, "git", "branch", "--show-current")
 	if err != nil {
@@ -42,6 +43,9 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 		return err
 	}
 	if len(open) > 0 {
+		if titleErr != nil {
+			return titleErr
+		}
 		if _, err := command(ctx, "git", "push", "-u", "origin", branch); err != nil {
 			return err
 		}
@@ -53,7 +57,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 		return fmt.Errorf("read the PR body from stdin: %w", err)
 	}
 	body, err := prBody(string(text), closes)
-	if err != nil {
+	if err = errors.Join(titleErr, err); err != nil {
 		return err
 	}
 	if _, err := command(ctx, "git", "push", "-u", "origin", branch); err != nil {
@@ -82,12 +86,14 @@ func rateHead(ctx context.Context, branch string) {
 // prBody is the PR's body: what the session wrote, then a Closes line for
 // each bead. It refuses a body that lacks one of a bead's acceptance clauses
 // (one a line) word for word, so the PR reads without its bead, or one of
-// the template's lines. It is the one check of a PR's shape: the guard sends
-// gh pr create here.
+// the template's lines. It names every fault, one a line, so one run tells
+// the writer all of them. It is the one check of a PR's shape: the guard
+// sends gh pr create here.
 func prBody(text string, closes []bead) (string, error) {
+	var faults []error
 	for _, want := range []string{"## Goal\n", "North Star measure:", "## What\n", "Not:", "## Acceptance Criteria\n", "- ["} {
 		if !strings.Contains("\n"+text, "\n"+want) {
-			return "", fmt.Errorf("not shipped: the body lacks the line %q of skills/pr/assets/template.md; write it with /sdlc:pr", strings.TrimSpace(want))
+			faults = append(faults, fmt.Errorf("not shipped: the body lacks the line %q of skills/pr/assets/template.md; write it with /sdlc:pr", strings.TrimSpace(want)))
 		}
 	}
 	var b strings.Builder
@@ -96,13 +102,16 @@ func prBody(text string, closes []bead) (string, error) {
 		for clause := range strings.SplitSeq(c.Acceptance, "\n") {
 			clause = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(clause), "- "))
 			if !strings.Contains(text, clause) {
-				return "", fmt.Errorf("not shipped: the body lacks an acceptance clause of %s, word for word: %s", c.ID, clause)
+				faults = append(faults, fmt.Errorf("not shipped: the body lacks an acceptance clause of %s, word for word: %s", c.ID, clause))
 			}
 		}
 		if i == 0 {
 			b.WriteString("\n")
 		}
 		fmt.Fprintf(&b, "Closes: %s\n", c.ID)
+	}
+	if len(faults) > 0 {
+		return "", errors.Join(faults...)
 	}
 	return b.String(), nil
 }
