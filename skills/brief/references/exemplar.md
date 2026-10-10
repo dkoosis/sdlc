@@ -8,6 +8,8 @@ questions became the epic's needs-dk children (.3, .9, .10).
 
 *Source: nug 019be152a280, captured 2026-10-09; frontmatter dropped, body unchanged. Not yet picked by dk.*
 
+*Background: Anthropic's AI-Native SDLC Playbook, nug 7744a197cc7b; its Applicability section compares its intent.md, the source of this template, with the brief.*
+
 ---
 
 # Brief: sdlc artifacts each have a kind, a home and a skill
