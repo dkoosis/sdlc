@@ -144,7 +144,7 @@ func openWork(ctx context.Context) (epics, drift []bead, err error) {
 			epics = append(epics, b)
 		default:
 			p, ok := byID[b.Parent]
-			for ok && !(p.Type == "epic" && active(p)) {
+			for ok && (p.Type != "epic" || !active(p)) {
 				p, ok = byID[p.Parent]
 			}
 			if !ok {
