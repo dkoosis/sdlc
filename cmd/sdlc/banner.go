@@ -60,7 +60,7 @@ func strip(stage string, st style) string {
 // every wrapped line and each line a link to its note; ◼ the epic and how
 // many of its beads are closed; its brief's line; its stage strip; what the
 // last session left, dimmed, or with no epic open, ◻ the closed bead with
-// the last handoff and what that session left; ◼ each other open epic, its stage and its
+// the last handoff and what that session left; ◼ each other open epic and its
 // brief's line; ○ each open bead with no open epic; ⎇ the branch, when it
 // is not a clean main, and its counts that are not zero; ◇ each open PR; ! each source that could not answer,
 // dimmed; ▶ the next step and its stage, with why, dimmed. A step that
@@ -95,7 +95,7 @@ func banner(v view, st style, width int) string {
 		b.WriteString("\n")
 	}
 	for _, e := range v.epics {
-		fmt.Fprintf(&b, "◼ %s (%s) %s\n", e.title, e.stage, st.sgr("38;5;245", e.id))
+		fmt.Fprintf(&b, "◼ %s %s\n", e.title, st.sgr("38;5;245", e.id))
 		b.WriteString(briefLines(e.brief, width))
 	}
 	for _, d := range v.drift {

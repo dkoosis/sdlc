@@ -39,9 +39,6 @@ Then write the handoff:
 
     bin/sdlc wrap --where '…' --added '…' --aligned '…' --next '…'
 
-When wrap's `stage:` line shows a move, wrap records it on the epic with
-its reason as it writes the handoff.
-
 The handoff holds only what bd and git cannot show: what dk decided, what
 was refused and why. Merged PRs, closed beads and counts are already there.
 `--where` says where things stand, and only what this session saw; mark
