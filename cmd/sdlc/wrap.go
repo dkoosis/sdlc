@@ -1,20 +1,14 @@
 package main
 
 import (
-	"bufio"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"maps"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -36,35 +30,14 @@ const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
 // gate is what wrap shows of a session.
 type gate struct {
-	lint                  string
-	testsWas, testsNow    int
-	filesWas, filesNow    int
-	failed                map[string]int // nil when no transcript was found
-	steerAdded, steerGone int
-	steerFiles            int
-	removed, unsaved      []string // what tidy removed; work it kept that is not on GitHub
-	changes               string   // each change, by group, for the session to judge
+	lint             string
+	removed, unsaved []string // what tidy removed; work it kept that is not on GitHub
+	changes          string   // each change, by group, for the session to judge
 }
 
 // render lays the gate out one fact per line.
 func (g gate) render() string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "bd lint: %s\n", g.lint)
-	fmt.Fprintf(&b, "tests: %d → %d (%+d) · files: %d → %d (%+d)\n", g.testsWas, g.testsNow, g.testsNow-g.testsWas, g.filesWas, g.filesNow, g.filesNow-g.filesWas)
-	switch {
-	case g.failed == nil:
-		b.WriteString("failed tools: no transcript found\n")
-	case len(g.failed) == 0:
-		b.WriteString("failed tools: none\n")
-	default:
-		var parts []string
-		for _, name := range slices.Sorted(maps.Keys(g.failed)) {
-			parts = append(parts, fmt.Sprintf("%s ×%d", name, g.failed[name]))
-		}
-		fmt.Fprintf(&b, "failed tools: %s\n", strings.Join(parts, ", "))
-	}
-	fmt.Fprintf(&b, "skills and rules: +%d −%d lines in %d files\n", g.steerAdded, g.steerGone, g.steerFiles)
-	return b.String() + tidied(g.removed, g.unsaved) + g.changes
+	return "bd lint: " + g.lint + "\n" + tidied(g.removed, g.unsaved) + g.changes
 }
 
 // tidied lists what tidy removed and the work it kept that is not on GitHub.
@@ -291,8 +264,9 @@ func (w Wrap) finish(ctx context.Context, out io.Writer, s state, on bead, since
 	return write(out, "handoff written on "+on.ID+"\n")
 }
 
-// cleanUp runs tidy on the checkout and loto doctor -repair, and returns
-// what they removed and the work kept that is not on GitHub.
+// cleanUp runs tidy on the checkout and, where loto is installed, loto
+// doctor -repair, and returns what they removed and the work kept that is
+// not on GitHub.
 func cleanUp(ctx context.Context) (removed, unsaved []string, err error) {
 	common, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
@@ -302,6 +276,9 @@ func cleanUp(ctx context.Context) (removed, unsaved []string, err error) {
 		heads, _ := command(ctx, "gh", "pr", "list", "--head", b, "--state", "merged", "--json", "headRefOid", "--jq", ".[].headRefOid")
 		return strings.Fields(heads)
 	})
+	if _, lerr := exec.LookPath("loto"); lerr != nil {
+		return removed, unsaved, err
+	}
 	repair, rerr := exec.CommandContext(ctx, "loto", "doctor", "-repair").CombinedOutput()
 	if msg := strings.Join(strings.Fields(string(repair)), " "); rerr != nil {
 		err = errors.Join(err, fmt.Errorf("loto doctor -repair: %w %s", rerr, msg))
@@ -311,7 +288,7 @@ func cleanUp(ctx context.Context) (removed, unsaved []string, err error) {
 	return removed, unsaved, err
 }
 
-// readGate gathers the gate from bd, git and the session's transcript.
+// readGate gathers the gate from bd, git and GitHub.
 func readGate(ctx context.Context, s state, since string) (gate, error) {
 	var g gate
 	ids := make([]string, len(s.open))
@@ -330,131 +307,6 @@ func readGate(ctx context.Context, s state, since string) (gate, error) {
 	if base == "" {
 		base = emptyTree
 	}
-	was, _ := command(ctx, "git", "grep", "-c", "^func Test", base, "--", "*_test.go")
-	now, _ := command(ctx, "git", "grep", "-c", "^func Test", "--", "*_test.go")
-	g.testsWas, g.testsNow = sumCounts(was), sumCounts(now)
-	files, err := command(ctx, "git", "ls-tree", "-r", "--name-only", base)
-	if err != nil {
-		return g, err
-	}
-	g.filesWas = lines(files)
-	if files, err = command(ctx, "git", "ls-files"); err != nil {
-		return g, err
-	}
-	g.filesNow = lines(files)
-	numstat, err := command(ctx, "git", "diff", "--numstat", base, "--", "skills", "AGENTS.md", "CLAUDE.md", ".claude")
-	if err != nil {
-		return g, err
-	}
-	g.steerAdded, g.steerGone, g.steerFiles = sumNumstat(numstat)
-	g.failed = transcriptFailures(ctx, since)
 	g.changes = changes(ctx, base) + tracked(ctx, since)
 	return g, nil
-}
-
-// sumCounts adds the counts in git grep -c output, one "path:count" a line.
-func sumCounts(out string) int {
-	n := 0
-	for line := range strings.Lines(out) {
-		i := strings.LastIndex(line, ":")
-		c, _ := strconv.Atoi(strings.TrimSpace(line[i+1:]))
-		n += c
-	}
-	return n
-}
-
-func lines(s string) int {
-	if s == "" {
-		return 0
-	}
-	return strings.Count(s, "\n") + 1
-}
-
-// sumNumstat totals git diff --numstat: lines added, lines removed, files.
-func sumNumstat(out string) (added, gone, files int) {
-	for line := range strings.Lines(out) {
-		f := strings.Fields(line)
-		if len(f) < 3 {
-			continue
-		}
-		a, _ := strconv.Atoi(f[0]) // "-" for a binary file counts 0
-		d, _ := strconv.Atoi(f[1])
-		added, gone, files = added+a, gone+d, files+1
-	}
-	return added, gone, files
-}
-
-// transcriptFailures counts, by tool, the tool calls that failed since the
-// handoff in this checkout's newest Claude Code transcript; nil when there
-// is none.
-func transcriptFailures(ctx context.Context, since string) map[string]int {
-	root, err := command(ctx, "git", "rev-parse", "--show-toplevel")
-	if err != nil {
-		return nil
-	}
-	dir := os.Getenv("CLAUDE_CONFIG_DIR")
-	if dir == "" {
-		home, _ := os.UserHomeDir()
-		dir = filepath.Join(home, ".claude")
-	}
-	slug := regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(root, "-")
-	paths, _ := filepath.Glob(filepath.Join(dir, "projects", slug, "*.jsonl"))
-	var newest string
-	var at time.Time
-	for _, p := range paths {
-		if fi, err := os.Stat(p); err == nil && fi.ModTime().After(at) {
-			newest, at = p, fi.ModTime()
-		}
-	}
-	if newest == "" {
-		return nil
-	}
-	f, err := os.Open(newest)
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = f.Close() }()
-	t, _ := time.Parse(time.RFC3339, since)
-	return failures(f, t)
-}
-
-// failures counts failed tool results after since, by the name of the
-// tool that was called.
-func failures(r io.Reader, since time.Time) map[string]int {
-	type part struct {
-		Type    string `json:"type"`
-		ID      string `json:"id"`
-		Name    string `json:"name"`
-		UseID   string `json:"tool_use_id"`
-		IsError bool   `json:"is_error"`
-	}
-	var entry struct {
-		Timestamp time.Time `json:"timestamp"`
-		Message   struct {
-			Content json.RawMessage `json:"content"`
-		} `json:"message"`
-	}
-	names := map[string]string{}
-	failed := map[string]int{}
-	sc := bufio.NewScanner(r)
-	sc.Buffer(nil, 64<<20)
-	for sc.Scan() {
-		entry.Message.Content = nil
-		if json.Unmarshal(sc.Bytes(), &entry) != nil {
-			continue
-		}
-		var parts []part
-		if json.Unmarshal(entry.Message.Content, &parts) != nil {
-			continue
-		}
-		for _, p := range parts {
-			switch {
-			case p.Type == "tool_use":
-				names[p.ID] = p.Name
-			case p.Type == "tool_result" && p.IsError && !entry.Timestamp.Before(since):
-				failed[names[p.UseID]]++
-			}
-		}
-	}
-	return failed
 }

@@ -4,13 +4,13 @@ description: Ends a session: checks the epic still serves the North Star, notes 
 ---
 
 Run `bin/sdlc wrap`. It prints what the session changed since the epic's
-last handoff, from commands and not memory: bd lint on the open beads, test
-and file counts, tools that failed, then every change under its group: Go
-functions added, tests added, each line added to always-on context, hook and
-settings files, beads opened, PRs opened or merged. It also tidies: it
-deletes branches whose PR is merged or whose upstream is gone, removes
-worktrees, moves main to origin/main and runs `loto doctor -repair`, one
-line per thing removed. Work not on GitHub (changes, a stash, an unpushed
+last handoff, from commands and not memory: bd lint on the open beads, then
+every change under its group: Go functions added, tests added, each line
+added to always-on context, hook and settings files, beads opened, PRs
+opened or merged. It also tidies: it deletes branches whose PR is merged or
+whose upstream is gone, removes worktrees, moves main to origin/main and,
+where loto is installed, runs `loto doctor -repair`, one line per thing
+removed. Work not on GitHub (changes, a stash, an unpushed
 branch) it keeps and names, and it refuses the handoff until you save it;
 `--drop` writes the handoff anyway, only when dk said to drop that work.
 With no epic in progress, wrap writes the handoff on the bead that closed
