@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -8,11 +9,11 @@ import (
 	"testing"
 )
 
-// The North Star is shown whole, wrapped under its first word; the next
-// step has its stage and why; plain output has no escape codes and
-// NO_COLOR keeps only bold.
+// The North Star, found through mnemd by kind and project, is shown whole,
+// wrapped under its first word; the next step has its stage and why; plain
+// output has no escape codes and NO_COLOR keeps only bold.
 func TestBanner(t *testing.T) {
-	star := "sdlc keeps every session and agent pointed at dk's goal"
+	star := fakeNorthStar(t)
 	e := &epicView{id: "e-1", title: "Ship it", stage: "build", closed: 2, total: 5, handoff: "handoff: built it"}
 	v := view{star: star, epic: e, work: work{branch: "main"}, next: step{stage: "build", do: "write x", why: "it is ready", skill: "task"}}
 	got := banner(v, plain, 24)
@@ -118,4 +119,29 @@ func TestCockpit(t *testing.T) {
 	if !isVault(vault, vault+"/") || isVault(vault, t.TempDir()) {
 		t.Error("isVault")
 	}
+}
+
+// fakeNorthStar puts a fake mnemd on PATH that finds two North Stars, and
+// returns the headline northStar reads for the one whose project is sdlc.
+// Without mnemd the banner says so.
+func fakeNorthStar(t *testing.T) string {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	if got := northStar(context.Background(), "/p/dk/sdlc"); got != "sdlc: no North Star, mnemd did not answer" {
+		t.Errorf("without mnemd: %q", got)
+	}
+	files := map[string]string{
+		"other.md": "---\nproject: mnemd\n---\n★ **not this one**\n",
+		"ns.md":    "---\nkind: project/north-star\nproject: 'sdlc'\n---\n# SDLC\n\n★ **sdlc keeps every session and agent pointed at dk's goal**\n",
+		"mnemd":    "#!/bin/sh\n[ \"$*\" = \"--json recall --kind project/north-star --limit 0\" ] || exit 2\necho '{\"path\":\"" + dir + "/other.md\"}'\necho '{\"path\":\"" + dir + "/ns.md\"}'\n",
+	}
+	for name, src := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := northStar(context.Background(), "/p/dk/snipe"); got != "snipe: no North Star in mnemd" {
+		t.Errorf("no North Star for the project: %q", got)
+	}
+	return northStar(context.Background(), "/p/dk/sdlc")
 }

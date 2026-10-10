@@ -4,8 +4,8 @@
 direction, not a number. Nothing else: no rules, no description of the project.
 Decision rules live in the repo's spec, never here.
 
-*Source: nug 35adaf9beb4b, `<vault>/projects/dk/sdlc/NORTH_STAR.md`, approved
-2026-09-29 (v1), frontmatter dropped and nothing else changed.*
+*Source: nug 35adaf9beb4b, approved 2026-09-29 (v1), frontmatter dropped and
+nothing else changed.*
 
 ---
 

@@ -8,7 +8,7 @@ sdlc keeps every Claude Code session pointed at the goal. When a session starts,
 
 ## The loop
 
-1. **Read.** The engine, `sdlc`, reads four sources: the project's North Star (in the vault, `<vault>/projects/<owner>/<repo>/NORTH_STAR.md`), the current epic in `bd` (its stage, beads and handoff comments), the checkout in `git` (the branch and any work not committed or pushed), and GitHub (open PRs, their CI and review state).
+1. **Read.** The engine, `sdlc`, reads four sources: the project's North Star (in the vault, a nug of kind `project/north-star` found through mnemd), the current epic in `bd` (its stage, beads and handoff comments), the checkout in `git` (the branch and any work not committed or pushed), and GitHub (open PRs, their CI and review state).
 2. **Report.** It prints a banner at session start, after `/clear` and on demand (`! bin/sdlc`). The banner shows the North Star, the epic and its stage strip, the last handoff, and any open PRs. The strip shows the stage the facts support. It ends with **one next step**, the stage that step serves and why; the step is always work, never a stage to set.
 3. **Act.** The agent and dk take the step: build a bead, open a PR, fix CI or merge.
 4. **Record.** What they did lands back in `bd` (closed beads, handoff comments) and on GitHub, so the next session reads it at step 1. `bin/sdlc wrap` asks the alignment question and records the stage move with its reason. With no epic in progress, wrap leaves the handoff on the bead that closed last, and the next banner's step is that handoff's `next:`.
