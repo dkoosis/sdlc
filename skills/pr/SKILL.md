@@ -11,7 +11,7 @@ Stored on GitHub. The template is `assets/template.md`; the exemplar is
    bead's title after its type. It becomes the squash commit, so it
    carries no bead id.
 3. Fill `assets/template.md`. Its three headings are the bead's
-   (`docs/layout.md`, One shape), so start from `bd show <bead id>`. Goal
+   (README, One shape), so start from `bd show <bead id>`. Goal
    and What are for a five-second read: Goal is the bead's picture of the
    finished state, with its `North Star measure:` line; What is the
    behavior after the change. What's `Not:` line

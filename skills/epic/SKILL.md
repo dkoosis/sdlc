@@ -20,7 +20,7 @@ template is `assets/template.md`; the exemplar is `references/exemplar.md`.
    existing seam before a new one, the highest one possible, one if it can
    be one.
 4. Fill `assets/template.md`, every section. The first three headings are
-   the ones a task and a PR also have (`docs/layout.md`, One shape). The
+   the ones a task and a PR also have (README, One shape). The
    body opens `Brief: nug <id>`. Goal is the brief's Outcome in two or three
    sentences, ending with its `North Star measure: …` line, copied; the
    engine reads that line. Today is the brief's Problem, as short. What ends with a line `Spec: …`: what SPEC.md

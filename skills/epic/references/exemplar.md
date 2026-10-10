@@ -1,7 +1,7 @@
 # Exemplar: an epic, its body and its beads
 
 **Why this one:** two real epics, one move each. The body is sdlc-vsq's: the
-shape of `docs/layout.md`: Goal with its `North Star measure:` line, What
+one shape (README, One shape): Goal with its `North Star measure:` line, What
 ending in `Not:` and `Spec:`, and Acceptance Criteria, the three headings a task and a PR
 also have; then Today, a long list of User Stories, Implementation Decisions,
 and Testing Decisions naming the seam. The breakdown is sd-paf7's: of sdlc-old's

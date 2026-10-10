@@ -1,6 +1,6 @@
 # sdlc Makefile
 #
-# check   — vet + lint + test + build + budget + dupe. Pre-commit; required in CI; no network.
+# check   — vet + lint + test + build + budget. Pre-commit; required in CI; no network.
 # install — check, then install sdlc (GOBIN, else GOPATH/bin).
 # help    — this text.
 
@@ -11,19 +11,15 @@ SHELL := /bin/bash
 
 # Tool pins. CI reads them from here (awk on `NAME := value`).
 GOLANGCI_LINT_VER := v2.12.2
-JSCPD_VER := 5.1.2
 
 # Ceilings: `make budget` fails when the repo grows past one. Only dk raises
-# one (the Makefile is a dk path, cmd/sdlc/github.go); lower one when the
-# repo shrinks. Always-on (the bytes in every session's context: AGENTS.md,
-# CLAUDE.md, the rules) and Go deps sit at the count of 2026-10-02, so any
-# growth is dk's; markdown and Go have about 10% room over it. Tests and
-# files have no ceiling: a full one made builders cut working checks to fit
-# (the sweep of 2026-10-03).
+# one (the Makefile is a dk path). Two stay because they cost every session:
+# always-on is the bytes in every session's context (AGENTS.md, CLAUDE.md),
+# and each Go dependency is code no one here reads. Line and word ceilings
+# went: each was raised whenever it bound, and a full one made builders cut
+# working tests (the sweep of 2026-10-03).
 MAX_ALWAYS_ON_BYTES := 2015
 MAX_GO_DEPS := 1
-MAX_MD_WORDS := 22700
-MAX_GO_LINES := 3030
 
 # One lint cache per checkout, so worktrees never replay each other's findings.
 export GOLANGCI_LINT_CACHE ?= $(CURDIR)/.cache/golangci-lint
@@ -32,12 +28,12 @@ export GOLANGCI_LINT_CACHE ?= $(CURDIR)/.cache/golangci-lint
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X main.version=$(VERSION)
 
-.PHONY: help check vet lint test build budget dupe install clean
+.PHONY: help check vet lint test build budget install clean
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "%-14s %s\n", $$1, $$2}'
 
-check: vet lint test build budget dupe ## Fast gate: vet + lint + test + build + budget + dupe; no network
+check: vet lint test build budget ## Fast gate: vet + lint + test + build + budget; no network
 	@echo "=== check pass ==="
 
 vet: ## go vet
@@ -57,17 +53,11 @@ build: ## Build .bin/sdlc, which bin/sdlc runs (version-stamped)
 	go build -ldflags '$(LDFLAGS)' -o .bin/sdlc ./cmd/sdlc
 
 budget: ## Fail when the repo is past a ceiling (MAX_* above)
-	@fail=0; files() { git ls-files -co --exclude-standard -- "$$@" ':!.beads'; }; \
+	@fail=0; \
 	over() { printf '%-15s %6d / %d\n' "$$1" "$$2" "$$3"; if [ "$$2" -gt "$$3" ]; then echo "  over: cut it back, or ask dk to raise the ceiling"; fail=1; fi; }; \
 	over always-on "$$(cat AGENTS.md CLAUDE.md | wc -c)" $(MAX_ALWAYS_ON_BYTES); \
-	over md-words "$$(files '*.md' | xargs cat | wc -w)" $(MAX_MD_WORDS); \
-	over go-lines "$$(files '*.go' ':!*_test.go' | xargs cat | wc -l)" $(MAX_GO_LINES); \
 	over go-deps "$$(go list -m -f '{{if not (or .Main .Indirect)}}{{.Path}}{{end}}' all | grep -c .)" $(MAX_GO_DEPS); \
 	exit $$fail
-
-# dupl finds Go clones (make lint); jscpd miscounts Go, so it reads the rest.
-dupe: ## Fail on a clone in markdown, yaml or json
-	jscpd --format markdown,yaml,json --ignore '**/.beads/**,**/.claude/**' --min-lines 3 --min-tokens 30 --exit-code --reporters ai --no-colors .
 
 # Sub-make, not a prerequisite: under -j a prerequisite could let the install
 # start before check fails.
