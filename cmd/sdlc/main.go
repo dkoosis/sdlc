@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,7 +33,7 @@ type CLI struct {
 	Version  kong.VersionFlag `help:"Print the version and exit."`
 	Hook     bool             `help:"Print the report as SessionStart hook JSON."`
 	Outcomes bool             `help:"Print, for the last 50 merged PRs, whether a fix touched their files within 14 days."`
-	Vault    string           `help:"The vault; a session at its root opens on the cockpit." env:"SDLC_VAULT" default:"~/nugbases/dk" type:"path"`
+	Vault    string           `help:"The vault; a session at its root opens on the threads page." env:"SDLC_VAULT" default:"~/nugbases/dk" type:"path"`
 }
 
 // version is stamped by the Makefile (-X main.version).
@@ -77,9 +78,12 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	star, page := northStar(ctx, root), ""
+	var star link
+	var page string
 	if isVault(cli.Vault, root) {
-		star, page = cockpit(cli.Vault)
+		star, page = threads(cli.Vault)
+	} else {
+		star = northStar(ctx, root)
 	}
 	v, err := report(ctx, star)
 	if err != nil {
@@ -100,22 +104,29 @@ func isVault(vault, root string) bool {
 	return err1 == nil && err2 == nil && os.SameFile(a, b)
 }
 
-// cockpit is the ★ line for a session at the vault root, and the cockpit
+// threads is the ★ line for a session at the vault root, and the threads
 // page whole for the session's context, so the agent is oriented before
-// dk asks. The ★ line is one terminal hyperlink (OSC 8), "daily brief", to
-// today's journal page as an obsidian:// URL: a file:// URL opens Zed, and a
-// bare obsidian:// URL is not clickable (banner-exemplars, 2026-09-28). The
-// page is areas/cockpit.md: every live thread,
-// its state and next action; dk picks from it and writes the pick into
-// today's journal.
-func cockpit(vault string) (star, page string) {
-	src, err := os.ReadFile(filepath.Join(vault, "areas", "cockpit.md"))
+// dk asks. The ★ line, "daily brief", links to today's journal page. The
+// page is areas/threads.md: every live thread, its state and next action;
+// dk picks from it and writes the pick into today's journal.
+func threads(vault string) (star link, page string) {
+	src, err := os.ReadFile(filepath.Join(vault, "areas", "threads.md"))
 	if err != nil {
-		return "dk: the vault has no areas/cockpit.md", ""
+		return link{text: "dk: the vault has no areas/threads.md"}, ""
 	}
-	day := "obsidian://open?vault=" + filepath.Base(vault) + "&file=journal/" + time.Now().Format("2006/2006-01-02")
-	star = "dk: \x1b]8;;" + day + "\x1b\\daily brief\x1b]8;;\x1b\\"
-	return star, "\n--- areas/cockpit.md ---\n" + string(src)
+	day := obsidian(filepath.Join(vault, "journal", time.Now().Format("2006/2006-01-02")+".md"))
+	return link{text: "dk: daily brief", url: day}, "\n--- areas/threads.md ---\n" + string(src)
+}
+
+// link is text the banner draws as a terminal hyperlink (OSC 8) to url,
+// when it has one and the style allows escape codes.
+type link struct{ text, url string }
+
+// obsidian is the obsidian:// URL that opens the note at path, an absolute
+// path: a file:// URL opens Zed, and a bare obsidian:// URL is not
+// clickable, so the banner wraps it in OSC 8 (banner-exemplars, 2026-09-28).
+func obsidian(path string) string {
+	return "obsidian://open?path=" + strings.ReplaceAll(url.QueryEscape(path), "+", "%20")
 }
 
 // writeHook prints SessionStart hook JSON: shown is what dk sees, when
@@ -138,7 +149,7 @@ func writeHook(out io.Writer, shown, agent string) error {
 // checkout, the open PRs, a note for each source that could not answer, and
 // the next step.
 type view struct {
-	star  string
+	star  link
 	epic  *epicView
 	last  *epicView
 	epics []epicView // the other open epics
@@ -162,7 +173,7 @@ type epicView struct {
 // the same time: what the epic is for, how far it has come, what the last
 // session left, and the next step. With no epic in progress, the newest
 // handoff on a closed bead names the next step when it has a next: line.
-func report(ctx context.Context, star string) (view, error) {
+func report(ctx context.Context, star link) (view, error) {
 	gh := readGitHub(ctx)
 	v := view{star: star}
 	w, err := readWork(ctx)
@@ -260,14 +271,15 @@ func readGitHub(ctx context.Context) <-chan github {
 	return gh
 }
 
-// northStar is the ★ headline of the repo's North Star: the nug of kind
-// project/north-star whose project is the repo's name, found through mnemd
-// (SPEC.md, R13).
-func northStar(ctx context.Context, root string) string {
-	repo := filepath.Base(root)
+// northStar is the ★ headline of the repo's North Star, linked to its note
+// in the vault: the nug of kind project/north-star whose project is the
+// repo's name, found through mnemd (SPEC.md, R13). Without one, the line
+// says so.
+func northStar(ctx context.Context, root string) link {
+	repo, missing := filepath.Base(root), link{text: "north star missing!"}
 	raw, err := command(ctx, "mnemd", "--json", "recall", "--kind", "project/north-star", "--limit", "0")
 	if err != nil {
-		return repo + ": no North Star, mnemd did not answer"
+		return missing
 	}
 	for line := range strings.Lines(raw) {
 		var nug struct{ Path string }
@@ -287,14 +299,11 @@ func northStar(ctx context.Context, root string) string {
 				star = strings.Trim(strings.TrimSpace(rest), "*")
 			}
 		}
-		switch {
-		case mine && star != "":
-			return star
-		case mine:
-			return repo + ": the North Star has no ★ headline"
+		if mine && star != "" {
+			return link{text: star, url: obsidian(nug.Path)}
 		}
 	}
-	return repo + ": no North Star in mnemd"
+	return missing
 }
 
 func decode(raw string, v any) error {

@@ -105,7 +105,7 @@ Check: `bd state <epic> stage` and `bd comments <epic>` show them; `TestWrapHand
 
 Check: `TestBanner`, `TestHookSplitsReport` and `TestHookWithoutBeads`; `hooks/hooks.json` runs it at SessionStart; `bin/sdlc` prints it on demand.
 
-**R13.** The North Star MUST be found through mnemd by kind and project: the nug of kind `project/north-star` whose `project` is the repo's name. The banner MUST show its ★ headline, and say so when mnemd does not answer or finds none.
+**R13.** The North Star MUST be found through mnemd by kind and project: the nug of kind `project/north-star` whose `project` is the repo's name. The banner MUST show its ★ headline, linked to the nug in Obsidian, or `north star missing!`.
 
 Check: `TestBanner`, with mnemd faked; the first line of `bin/sdlc`.
 
