@@ -15,7 +15,7 @@ import (
 
 // One scenario per command, for the wiring no unit test reaches: the built
 // sdlc runs in a scratch world of real git with an origin and real bd, with
-// fakes for gh, snipe and loto ahead on PATH that answer from canned files and
+// fakes for gh, snipe, loto and mnemd ahead on PATH that answer from canned files and
 // log what they were asked. The sweep's builder is a stub claude.
 
 var sdlcBin, bdTemplate, gitConfig string
@@ -65,7 +65,8 @@ esac
 cat "$WORLD/gh/$f" 2>/dev/null || echo '[]'`,
 	"snipe": `[ "$1" = risk ] && echo '{"results":[{"score":0,"degraded":false}]}'
 exit 0`,
-	"loto": `exit 0`,
+	"loto":  `exit 0`,
+	"mnemd": `exit 0`,
 }
 
 // world is a scratch checkout of origin with its own HOME, git config and PATH.

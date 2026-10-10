@@ -32,7 +32,7 @@ type CLI struct {
 	Version  kong.VersionFlag `help:"Print the version and exit."`
 	Hook     bool             `help:"Print the report as SessionStart hook JSON."`
 	Outcomes bool             `help:"Print, for the last 50 merged PRs, whether a fix touched their files within 14 days."`
-	Vault    string           `help:"The vault holding the North Star." env:"SDLC_VAULT" default:"~/nugbases/dk" type:"path"`
+	Vault    string           `help:"The vault; a session at its root opens on the cockpit." env:"SDLC_VAULT" default:"~/nugbases/dk" type:"path"`
 }
 
 // version is stamped by the Makefile (-X main.version).
@@ -77,7 +77,7 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	star, page := northStar(cli.Vault, root), ""
+	star, page := northStar(ctx, root), ""
 	if isVault(cli.Vault, root) {
 		star, page = cockpit(cli.Vault)
 	}
@@ -243,20 +243,41 @@ func readGitHub(ctx context.Context) <-chan github {
 	return gh
 }
 
-// northStar is the ★ headline of the repo's North Star in the vault, at
-// <vault>/projects/<owner>/<repo>/NORTH_STAR.md (SPEC.md, R13).
-func northStar(vault, root string) string {
-	path := filepath.Join(vault, "projects", filepath.Base(filepath.Dir(root)), filepath.Base(root), "NORTH_STAR.md")
-	src, err := os.ReadFile(path)
+// northStar is the ★ headline of the repo's North Star: the nug of kind
+// project/north-star whose project is the repo's name, found through mnemd
+// (SPEC.md, R13).
+func northStar(ctx context.Context, root string) string {
+	repo := filepath.Base(root)
+	raw, err := command(ctx, "mnemd", "--json", "recall", "--kind", "project/north-star", "--limit", "0")
 	if err != nil {
-		return filepath.Base(root) + ": no North Star in the vault"
+		return repo + ": no North Star, mnemd did not answer"
 	}
-	for line := range strings.Lines(string(src)) {
-		if rest, ok := strings.CutPrefix(line, "★"); ok {
-			return strings.Trim(strings.TrimSpace(rest), "*")
+	for line := range strings.Lines(raw) {
+		var nug struct{ Path string }
+		if decode(line, &nug) != nil {
+			continue
+		}
+		src, err := os.ReadFile(nug.Path)
+		if err != nil {
+			continue
+		}
+		mine, star := false, ""
+		for l := range strings.Lines(string(src)) {
+			if v, ok := strings.CutPrefix(l, "project:"); ok {
+				mine = strings.Trim(strings.TrimSpace(v), `'"`) == repo
+			}
+			if rest, ok := strings.CutPrefix(l, "★"); ok && star == "" {
+				star = strings.Trim(strings.TrimSpace(rest), "*")
+			}
+		}
+		switch {
+		case mine && star != "":
+			return star
+		case mine:
+			return repo + ": the North Star has no ★ headline"
 		}
 	}
-	return filepath.Base(root) + ": the North Star has no ★ headline"
+	return repo + ": no North Star in mnemd"
 }
 
 func decode(raw string, v any) error {

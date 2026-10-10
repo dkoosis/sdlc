@@ -105,9 +105,9 @@ Check: `bd state <epic> stage` and `bd comments <epic>` show them; `TestWrapHand
 
 Check: `TestBanner`, `TestHookSplitsReport` and `TestHookWithoutBeads`; `hooks/hooks.json` runs it at SessionStart; `bin/sdlc` prints it on demand.
 
-**R13.** The North Star MUST be read from `<vault>/projects/<owner>/<repo>/NORTH_STAR.md`, and the banner MUST show its ★ headline.
+**R13.** The North Star MUST be found through mnemd by kind and project: the nug of kind `project/north-star` whose `project` is the repo's name. The banner MUST show its ★ headline, and say so when mnemd does not answer or finds none.
 
-Check: `TestBanner`; the first line of `bin/sdlc`.
+Check: `TestBanner`, with mnemd faked; the first line of `bin/sdlc`.
 
 ### Shipping and merging
 

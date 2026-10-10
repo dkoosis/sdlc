@@ -3,9 +3,9 @@ name: north-star
 description: Writes the project's North Star: the goal in one headline and the measures it moves, each pointing in a direction. Use when a project has no North Star, or its goal has changed.
 ---
 
-Stored in the vault, not the repo: `<vault>/projects/<owner>/<repo>/NORTH_STAR.md`
-(the vault is `$SDLC_VAULT`, default `~/nugbases/dk`). The exemplar is
-`references/exemplar.md`.
+Stored in the vault, not the repo, as a nug of kind `project/north-star` whose
+`project` is the repo's name; `sdlc` finds it through mnemd by those two. The
+exemplar is `references/exemplar.md`.
 
 1. Read the exemplar. It is a headline and its measures, about 15 lines, not a
    description of the project.
@@ -16,5 +16,10 @@ Stored in the vault, not the repo: `<vault>/projects/<owner>/<repo>/NORTH_STAR.m
 4. Write nothing else: no rules, no description. A rule belongs in the repo's
    spec.
 5. Show dk the draft. It steers every session, so it is dk's to approve;
-   write the file once dk has.
+   once dk has, write it with
+
+       mnemd capture --kind project/north-star --meta "name=<Repo> North Star" \
+         --meta project=<repo> < north-star.md
+
+   or, when it has changed, `mnemd correct` its nug.
 6. Run `sdlc`: the banner's first line is the new headline.
