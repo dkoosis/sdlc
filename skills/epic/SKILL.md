@@ -30,13 +30,22 @@ template is `assets/template.md`; the exemplar is `references/exemplar.md`.
    User Stories is long: every part of What has a
    story. Run `../spec/assets/checklist-nfr.md` once and put each
    answer that applies in Implementation Decisions.
-5. Title it by `../task/references/title.md`: what will be true when it is
+5. Words. The body's terms of art are the words every bead and PR under it
+   will reuse, so each is one the nugbase defines. For each, `mnemd recall
+   --kind reference/vocabulary <word>`: defined, use it in that sense; not
+   defined, mint it, one line saying what it is and what it is not:
+
+       mnemd capture --kind reference/vocabulary --meta term=<word> "<definition>. Not: <the words it replaces>."
+
+   A word already in SPEC.md or README is a term of art; a word used once in
+   passing is not.
+6. Title it by `../task/references/title.md`: what will be true when it is
    done, and short.
-6. Create it and lint it:
+7. Create it and lint it:
 
        bd create --type epic --title "…" --body-file -
        bd lint <id>
 
    Fix what lint names; it requires `## Acceptance Criteria`.
-7. Run `sdlc`. It names the next step: the breakdown into tasks
+8. Run `sdlc`. It names the next step: the breakdown into tasks
    (`/sdlc:task`), which the exemplar's second half shows.
