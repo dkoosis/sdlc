@@ -16,21 +16,12 @@ import (
 // NO_COLOR keeps only bold.
 func TestBanner(t *testing.T) {
 	star := fakeNorthStar(t)
-	e := &epicView{id: "e-1", title: "Ship it", stage: "build", closed: 2, total: 5, handoff: "handoff: built it"}
+	e := &epicView{id: "e-1", title: "Ship it", stage: "build", closed: 2, total: 5, handoff: "last session: built it"}
 	v := view{star: star, epic: e, work: work{branch: "main"}, next: step{stage: "build", do: "write x", why: "it is ready", skill: "task"}}
 	got := banner(v, plain, 24)
-	want := "▌ ★ sdlc keeps every\n▌   session and agent\n▌   pointed at dk's goal\n\n◼ Ship it (2/5) e-1\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n  handoff: built it\n\n▶ Next (build): write x · /sdlc:task\n  why: it is ready\n"
+	want := "▌ ★ sdlc keeps every\n▌   session and agent\n▌   pointed at dk's goal\n\n◼ Ship it (2/5) e-1\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n  last session: built\n    it\n\n▶ Next (build): write x · /sdlc:task\n  why: it is ready\n"
 	if got != want {
 		t.Errorf("plain banner\n got %q\nwant %q", got, want)
-	}
-	// a handoff as wrap writes it: each answer on its own line, wrapped under itself
-	e.handoff = "handoff:\nwhere: PR 9 merged and main is green\nadded: a test"
-	if got, want := banner(v, plain, 24), "  handoff:\n  where: PR 9 merged\n    and main is green\n  added: a test\n\n▶"; !strings.Contains(got, want) {
-		t.Errorf("a handoff in lines\n got %q\nwant %q", got, want)
-	}
-	e.handoff = "handoff: built\nit all"
-	if got, want := banner(v, plain, 24), "  handoff: built it all\n\n▶"; !strings.Contains(got, want) {
-		t.Errorf("an old handoff with a line end is one block\n got %q\nwant %q", got, want)
 	}
 	// each open epic with its brief's line, and a bead with no open epic named
 	e.handoff, e.brief = "", "dk sees each epic."
@@ -58,13 +49,42 @@ func TestBannerPRsAndNotes(t *testing.T) {
 	if got := banner(v, plain, 80); got != want {
 		t.Errorf("got %q\nwant %q", got, want)
 	}
+	v.work.changed = 0
+	if got := banner(v, plain, 80); !strings.Contains(got, "⎇ b · commits not pushed: 1\n") {
+		t.Errorf("a zero count should not show: %q", got)
+	}
+}
+
+// What the last session left is its handoff's where:, or an old handoff up
+// to its own next, named the last session's and dated.
+func TestLastSession(t *testing.T) {
+	for in, want := range map[string]string{
+		"handoff:\nwhere: PR 9 merged\nadded: a test\naligned: yes\nnext: ship it": "last session (10-09): PR 9 merged",
+		"handoff: shipped it. Next: dk names the goal":                             "last session (10-09): shipped it",
+	} {
+		if got := lastSession(comment{Text: in, CreatedAt: "2026-10-09T15:00:00Z"}); got != want {
+			t.Errorf("lastSession(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A repo with no remote has no GitHub to read: no PRs, and no note saying so.
+func TestNoRemote(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if _, err := command(t.Context(), "git", "init", "-q", dir); err != nil {
+		t.Fatal(err)
+	}
+	if g := <-readGitHub(t.Context()); g.note != "" || g.mergedNote != "" || g.prs != nil {
+		t.Errorf("got %+v, want nothing", g)
+	}
 }
 
 // With no epic open, the banner shows the closed epic with the last handoff,
-// and the handoff whole, its own next included.
+// and what that session left.
 func TestBannerLastHandoff(t *testing.T) {
-	v := view{star: link{text: "s"}, work: work{branch: "main"}, last: &epicView{id: "e-1", title: "Ship it", handoff: "handoff: shipped. next: dk names the goal"}, next: step{stage: "discover", do: "dk names the next epic's goal", why: "no epic is open"}}
-	want := "▌ ★ s\n\n◻ Ship it (closed) e-1\n  handoff: shipped. next: dk names the goal\n\n▶ Next (discover): dk names the next epic's goal\n  why: no epic is open\n"
+	v := view{star: link{text: "s"}, work: work{branch: "main"}, last: &epicView{id: "e-1", title: "Ship it", handoff: "last session (10-09): shipped"}, next: step{stage: "discover", do: "dk names the next epic's goal", why: "no epic is open"}}
+	want := "▌ ★ s\n\n◻ Ship it (closed) e-1\n  last session (10-09): shipped\n\n▶ Next (discover): dk names the next epic's goal\n  why: no epic is open\n"
 	if got := banner(v, plain, 80); got != want {
 		t.Errorf("got %q\nwant %q", got, want)
 	}

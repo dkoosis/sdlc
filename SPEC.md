@@ -77,9 +77,9 @@ Check: `TestNext` has the engine name the PR as part of closing an epic whose li
 
 - the goal: the project's North Star, and the epic's goal and acceptance criteria;
 - the state: each epic's stage, its artifacts and beads, and code health and activity (Snipe, Git, GitHub);
-- the handoff: the last session's context and its likely next step. With no epic in progress, the newest handoff's next step is the report's.
+- the handoff: where the last session left off, dated and named the last session's, and its likely next step. With no epic in progress, the newest handoff's next step is the report's.
 
-Check: `TestBanner`, `TestBannerPRsAndNotes`, `TestLastHandoff` and `TestScenarioBannerFollowsHandoff`; the tests run with no model and no network. Snipe's risk score routes review (R16); its code health is not in the report yet (Q2).
+Check: `TestBanner`, `TestBannerPRsAndNotes`, `TestLastSession`, `TestNoRemote`, `TestLastHandoff` and `TestScenarioBannerFollowsHandoff`; the tests run with no model and no network. Snipe's risk score routes review (R16); its code health is not in the report yet (Q2).
 
 **R8.** The report MUST propose one or two next steps, each with its reason and the stage it serves. It MUST NOT take the step: the agent and dk decide. Only `sdlc sweep` takes steps without them, and only the ones the report names (R18).
 

@@ -203,7 +203,7 @@ func report(ctx context.Context, star link) (view, error) {
 	off := benched(time.Now())
 	if !found {
 		if h.Text != "" {
-			v.last = &epicView{id: on.ID, title: on.Title, handoff: h.Text}
+			v.last = &epicView{id: on.ID, title: on.Title, handoff: lastSession(h)}
 		}
 		v.next = step{stage: "discover", do: "dk names the next epic's goal; then open the epic, write the goal and start it with bd update <epic> --status in_progress", why: "no epic is open", skill: "epic"}
 	} else {
@@ -211,7 +211,7 @@ func report(ctx context.Context, star link) (view, error) {
 		stage, _ := s.due()
 		v.epic = &epicView{id: epic.ID, title: epic.Title, stage: stage, closed: s.total - len(s.open), total: s.total}
 		if h, ok := lastHandoff(s.comments); ok {
-			v.epic.handoff = withoutNext(h.Text)
+			v.epic.handoff = lastSession(h)
 		}
 		v.next = s.next()
 	}
@@ -257,11 +257,16 @@ type github struct {
 	note, mergedNote string
 }
 
-// readGitHub reads GitHub in the background, while the report reads bd.
+// readGitHub reads GitHub in the background, while the report reads bd. A
+// repo with no remote has no GitHub to read, and nothing to say about it.
 func readGitHub(ctx context.Context) <-chan github {
 	gh := make(chan github, 1)
 	go func() {
 		g := github{}
+		if remotes, err := command(ctx, "git", "remote"); err == nil && strings.TrimSpace(remotes) == "" {
+			gh <- g
+			return
+		}
 		g.prs, g.note = openPRs(ctx)
 		if g.note == "" {
 			g.merged, g.mergedNote = mergedPRs(ctx)
