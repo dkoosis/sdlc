@@ -40,7 +40,7 @@ sdlc/
 ├── skills/                the table below; each has SKILL.md · references/exemplar.md
 │   ├── north-star/        exemplar: nug 35adaf9beb4b
 │   ├── pin/
-│   ├── inquiry/           assets/template.md (Brief, cites source)
+│   ├── inquiry/           assets/template.md (mnemd inquiry, cites source)
 │   ├── decision/
 │   ├── brief/             assets/template.md (Anthropic intent.md, cites)
 │   ├── spec/              assets/checklist-requirements.md · assets/checklist-nfr.md (CxOne, cite)

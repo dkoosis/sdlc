@@ -1,12 +1,12 @@
-*Source: mnemd plugin `skills/inquiry-protocol/references/brief-template.md` (cc-plugins mnemd 0.1.20), forked 2026-09-30, sections unchanged. Copy from the `---` line down; replace each `{{…}}` and drop each comment as you fill its section.*
+*Source: mnemd plugin `skills/inquiry-protocol/references/brief-template.md` (cc-plugins mnemd 0.1.20), forked 2026-09-30, sections unchanged; frontmatter set to kind `reference/inquiry` 2026-10-09. Copy from the `---` line down; replace each `{{…}}` and drop each comment as you fill its section.*
 
 ---
-type: project
-name: Brief
+kind: reference/inquiry
+name: "Inquiry — {{TOPIC_TITLE}}"
 tags:
-    - project
+    - inquiry
 cssclasses:
-    - project
+    - reference-inquiry
 status: {{STATUS}}
 last_distilled: "{{DATE}}"
 ---
@@ -34,7 +34,7 @@ last_distilled: "{{DATE}}"
 
 ## Decisions
 
-<!-- Settled calls. LINK to Reference/decision/ nugs ([[nug `id` — title]]); do not copy them in. -->
+<!-- Settled calls. LINK to reference/decision nugs ([[nug `id` — title]]); do not copy them in. -->
 
 -
 
