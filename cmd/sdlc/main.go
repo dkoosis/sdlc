@@ -102,14 +102,19 @@ func isVault(vault, root string) bool {
 
 // cockpit is the ★ line for a session at the vault root, and the cockpit
 // page whole for the session's context, so the agent is oriented before
-// dk asks. The page is areas/cockpit.md: every live thread, its state and
-// next action; dk picks from it and writes the pick into today's journal.
+// dk asks. The ★ line is one terminal hyperlink (OSC 8), "daily brief", to
+// today's journal page as an obsidian:// URL: a file:// URL opens Zed, and a
+// bare obsidian:// URL is not clickable (banner-exemplars, 2026-09-28). The
+// page is areas/cockpit.md: every live thread,
+// its state and next action; dk picks from it and writes the pick into
+// today's journal.
 func cockpit(vault string) (star, page string) {
 	src, err := os.ReadFile(filepath.Join(vault, "areas", "cockpit.md"))
 	if err != nil {
 		return "dk: the vault has no areas/cockpit.md", ""
 	}
-	star = "dk: a day starts here. Read areas/cockpit.md, pick, write the pick under Focus in journal/" + time.Now().Format("2006/2006-01-02") + ".md"
+	day := "obsidian://open?vault=" + filepath.Base(vault) + "&file=journal/" + time.Now().Format("2006/2006-01-02")
+	star = "dk: \x1b]8;;" + day + "\x1b\\daily brief\x1b]8;;\x1b\\"
 	return star, "\n--- areas/cockpit.md ---\n" + string(src)
 }
 

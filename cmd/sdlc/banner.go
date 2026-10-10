@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -139,7 +140,7 @@ func wrap(s string, width int, indent string) string {
 	n := 0
 	for i, w := range strings.Fields(s) {
 		switch {
-		case i > 0 && n+1+len([]rune(w)) > width:
+		case i > 0 && n+1+visible(w) > width:
 			b.WriteString("\n" + indent)
 			n = 0
 		case i > 0:
@@ -147,9 +148,18 @@ func wrap(s string, width int, indent string) string {
 			n++
 		}
 		b.WriteString(w)
-		n += len([]rune(w))
+		n += visible(w)
 	}
 	return b.String()
+}
+
+// termEscapes is every terminal escape a word may carry: a CSI colour or an
+// OSC 8 hyperlink; they take no columns.
+var termEscapes = regexp.MustCompile("\x1b\\[[0-9;]*m|\x1b]8;;[^\x1b]*\x1b\\\\")
+
+// visible is the columns a word fills on screen.
+func visible(w string) int {
+	return len([]rune(termEscapes.ReplaceAllString(w, "")))
 }
 
 // termWidth is the width the banner may fill: dk's terminal less Claude

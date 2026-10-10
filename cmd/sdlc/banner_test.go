@@ -112,7 +112,7 @@ func TestCockpit(t *testing.T) {
 		t.Fatal(err)
 	}
 	star, page := cockpit(vault)
-	if !strings.Contains(star, "areas/cockpit.md") || !strings.Contains(star, "journal/") || !strings.Contains(page, "# Cockpit") {
+	if !strings.Contains(star, "\x1b]8;;obsidian://open?vault="+filepath.Base(vault)+"&file=journal/") || !strings.Contains(star, "daily brief") || !strings.Contains(page, "# Cockpit") {
 		t.Errorf("got %q, %q", star, page)
 	}
 	if !isVault(vault, vault+"/") || isVault(vault, t.TempDir()) {
