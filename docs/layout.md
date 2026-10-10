@@ -56,14 +56,17 @@ sdlc/
 Every skill is a row here, and a new one arrives as a folder and a row
 (`TestSkillsTree` fails on a folder with no row or a row with no folder). The
 stage is where it is usually used; it is not in a folder name. Ship has no
-skill: `bin/sdlc merge` merges.
+skill: `bin/sdlc merge` merges. Pin, inquiry and decision are loops of their
+own, in the vault, for any of dk's work: they meet an epic at the edges (a pin
+becomes a bug, an inquiry starts an epic, a decision informs a plan), so their
+stage is "own loop".
 
 | Skill | Writes or does | Stage |
 |---|---|---|
 | `north-star` | writes the project's North Star | Discover |
-| `pin` | writes a spark, kept and not acted on | Discover |
-| `inquiry` | writes an inquiry | Discover |
-| `decision` | writes a decision | Discover |
+| `pin` | writes a spark, kept and not acted on | own loop |
+| `inquiry` | writes an inquiry | own loop |
+| `decision` | writes a decision | own loop |
 | `spec` | writes a spec | Plan |
 | `epic` | writes an epic bead | Plan |
 | `task` | writes a task bead | Plan |
