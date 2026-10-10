@@ -51,3 +51,26 @@ banner -> session: "one next step"
 session -> stages: "act: build, open a PR, merge,\nmove the stage with a reason"
 stages -> back {style.stroke-dash: 3}
 stages -> sources: "state + handoff recorded in bd" {style.stroke-dash: 3}
+
+side: "Loops of their own: in the vault, inside a project or not" {
+  grid-rows: 1
+  grid-gap: 60
+  pin: "Pin" {
+    direction: right
+    capture: "capture\na spark"
+    triage: "triage later:\na bug, an inquiry,\nor let it go"
+    capture -> triage
+  }
+  inquiry: "Inquiry" {
+    direction: right
+    frame: "frame\nthe question"
+    research: "research\nprior art"
+    distill: "distill"
+    conclude: "conclude:\ndecisions, maybe\na new epic"
+    frame -> research -> distill -> conclude
+    distill -> frame: "reframe" {style.stroke-dash: 3}
+  }
+  decision: "Decision\n(an ADR, when\nit is software)"
+}
+
+stages -> side: "they meet at the edges:\na pin becomes a bug or an inquiry,\nan inquiry starts an epic,\na decision informs a plan" {style.stroke-dash: 3}
