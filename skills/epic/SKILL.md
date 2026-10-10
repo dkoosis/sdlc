@@ -32,10 +32,11 @@ template is `assets/template.md`; the exemplar is `references/exemplar.md`.
    answer that applies in Implementation Decisions.
 5. Words. The body's terms of art are the words every bead and PR under it
    will reuse, so each is one the nugbase defines. For each, `mnemd recall
-   --kind reference/vocabulary <word>`: defined, use it in that sense; not
-   defined, mint it, one line saying what it is and what it is not:
+   --kind reference/term <word>`: defined, use it in that sense; not
+   defined, mint it, the word as its heading and one line saying what it is
+   and what it is not:
 
-       mnemd capture --kind reference/vocabulary --meta term=<word> "<definition>. Not: <the words it replaces>."
+       printf '# <word>\n\n<definition>. Not: <the words it replaces>.\n' | mnemd capture --kind reference/term
 
    A word already in SPEC.md or README is a term of art; a word used once in
    passing is not.
