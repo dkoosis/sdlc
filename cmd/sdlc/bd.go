@@ -124,28 +124,32 @@ func lastHandoffOnClosed(ctx context.Context) (bead, comment, bool, error) {
 }
 
 // openWork is the open epics, and the open beads that serve none: a bead
-// serves an open epic when its parent, or a parent of that, is one.
+// serves an open epic when its parent, or a parent of that, is one. A
+// closed or deferred parent still links a bead to the epic above it.
 // Deferred beads are parked on purpose and are not read.
 func openWork(ctx context.Context) (epics, drift []bead, err error) {
 	var all []bead
-	if err := bdJSON(ctx, &all, "list", "--status", "open,in_progress,blocked", "--exclude-type", "event", "--limit", "0"); err != nil {
+	if err := bdJSON(ctx, &all, "list", "--all", "--exclude-type", "event", "--limit", "0"); err != nil {
 		return nil, nil, err
 	}
 	byID := map[string]bead{}
 	for _, b := range all {
 		byID[b.ID] = b
 	}
+	active := func(b bead) bool { return b.Status != "closed" && b.Status != "deferred" }
 	for _, b := range all {
-		if b.Type == "epic" {
+		switch {
+		case !active(b):
+		case b.Type == "epic":
 			epics = append(epics, b)
-			continue
-		}
-		p, ok := byID[b.Parent]
-		for ok && p.Type != "epic" {
-			p, ok = byID[p.Parent]
-		}
-		if !ok {
-			drift = append(drift, b)
+		default:
+			p, ok := byID[b.Parent]
+			for ok && !(p.Type == "epic" && active(p)) {
+				p, ok = byID[p.Parent]
+			}
+			if !ok {
+				drift = append(drift, b)
+			}
 		}
 	}
 	return epics, drift, nil
@@ -166,32 +170,36 @@ func stageLabel(b bead) string {
 var briefID = regexp.MustCompile(`Brief: nug ([0-9a-f]+)`)
 
 // briefLine is what the epic is for, from the brief its body names, read
-// from mnemd; "" when it names none.
+// from mnemd within ctx's deadline; "" when it names none.
 func briefLine(ctx context.Context, desc string) string {
 	m := briefID.FindStringSubmatch(desc)
 	if m == nil {
 		return ""
 	}
-	c, cancel := context.WithTimeout(ctx, sourceWait)
-	defer cancel()
-	out, err := command(c, "mnemd", "recall", "--id", m[1])
+	out, err := command(ctx, "mnemd", "recall", "--id", m[1])
 	if err != nil {
-		return "brief " + m[1] + " unavailable: " + why(c, err)
+		return "brief " + m[1] + " unavailable: " + why(ctx, err)
 	}
 	return outcome(out)
 }
 
-// outcome is a brief's one line: the first sentence under its Outcome
-// heading (skills/brief/assets/template.md).
+// outcome is a brief's one line: the first sentence of the paragraph under
+// its Outcome heading (skills/brief/assets/template.md), however it wraps.
 func outcome(nug string) string {
 	_, after, _ := strings.Cut(nug, "## Outcome")
+	var para []string
 	for line := range strings.Lines(after) {
-		if line = strings.TrimSpace(line); line != "" {
-			if i := strings.Index(line, ". "); i >= 0 {
-				line = line[:i+1]
-			}
-			return line
+		line = strings.TrimSpace(line)
+		if line == "" && len(para) > 0 {
+			break
+		}
+		if line != "" {
+			para = append(para, line)
 		}
 	}
-	return ""
+	text := strings.Join(para, " ")
+	if i := strings.Index(text, ". "); i >= 0 {
+		text = text[:i+1]
+	}
+	return text
 }

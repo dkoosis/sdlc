@@ -208,11 +208,13 @@ func report(ctx context.Context, star string) (view, error) {
 	if err != nil {
 		return v, err
 	}
+	briefs, cancel := context.WithTimeout(ctx, sourceWait) // one deadline for every brief
+	defer cancel()
 	for _, e := range epics {
 		if v.epic != nil && e.ID == v.epic.id {
-			v.epic.brief = briefLine(ctx, e.Description)
+			v.epic.brief = briefLine(briefs, e.Description)
 		} else {
-			v.epics = append(v.epics, epicView{id: e.ID, title: e.Title, stage: stageLabel(e), brief: briefLine(ctx, e.Description)})
+			v.epics = append(v.epics, epicView{id: e.ID, title: e.Title, stage: stageLabel(e), brief: briefLine(briefs, e.Description)})
 		}
 	}
 	v.drift = drift

@@ -200,6 +200,13 @@ func TestScenarioBanner(t *testing.T) {
 	if escapes.ReplaceAllString(strings.TrimSpace(h.SystemMessage), "") != strings.TrimSpace(report) || strings.TrimSpace(h.HookSpecificOutput.AdditionalContext) != strings.TrimSpace(report) {
 		t.Errorf("--hook: systemMessage %q, context %q", h.SystemMessage, h.HookSpecificOutput.AdditionalContext)
 	}
+	// a bead under a closed parent still serves the epic above it
+	mid := w.bd("create", "Mid", "--parent", epic, "--silent")
+	w.bd("create", "Deep", "--parent", mid, "--silent")
+	w.bd("close", mid, "--force")
+	if deep, _ := w.sdlc(""); strings.Contains(deep, "Deep (no open epic)") {
+		t.Errorf("a bead under a closed parent is not drift:\n%s", deep)
+	}
 }
 
 func TestScenarioMerge(t *testing.T) {
