@@ -51,7 +51,7 @@ sdlc/
 │   ├── pr/                assets/template.md; opened by bin/sdlc ship
 │   ├── findings/          every review finding answered
 │   └── wrap/              exemplar: a handoff
-└── docs/                  sdlc-old-inventory.md, layout.md, hooks.md, loop.d2, loop.svg
+└── docs/                  layout.md, hooks.md, loop.d2, loop.svg
 ```
 
 Every skill is a row here, and a new one arrives as a folder and a row
