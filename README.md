@@ -62,7 +62,7 @@ An epic, a task and a PR open with the same three headings, in this order: `## G
 - The plugin runs from a copy in Claude Code's plugin cache, and it stays current without dk: the marketplace has autoUpdate on, and `sdlc merge` refreshes the plugin as it merges a PR in this repo, so the next session runs the merge. The manifest names no version, so the commit is the version; a version line would hold every install at the cached copy.
 - `bin/sdlc` builds the engine into `.bin/` when the source is newer (it needs Go), then runs it.
 - `make check` runs vet, lint (with `dupl` for Go clones), the tests, the build and two ceilings (`budget`: the always-on bytes and the Go dependencies), with no network.
-- `bin/sdlc --outcomes` lists the last 50 merged PRs and whether a `fix:` commit touched their files within 14 days. It's the measure of whether changes hold.
+- `bin/sdlc --outcomes` lists the last 50 merged PRs and whether a `fix:` commit touched their lines within 14 days, then every handoff and whether the next session took the step its `next:` named. The two measures: changes hold, and sessions start the right work.
 
 ## Where things are
 

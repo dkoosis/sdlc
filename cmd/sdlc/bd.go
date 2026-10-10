@@ -19,6 +19,7 @@ type bead struct {
 	Parent      string   `json:"parent"`
 	CreatedAt   string   `json:"created_at"`
 	ClosedAt    string   `json:"closed_at"`
+	UpdatedAt   string   `json:"updated_at"`
 	Comments    int      `json:"comment_count"`
 }
 
