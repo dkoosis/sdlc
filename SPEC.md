@@ -34,7 +34,7 @@ An SDLC is a state machine with a goal. At the start of every session, an agent 
 Discover → Plan → Build → Test → Ship → Learn
 ```
 
-Check: `bd state <epic> stage` prints one of the six; `stages` in `cmd/sdlc/next.go`.
+Check: `stages` in `cmd/sdlc/next.go`; the banner's stage strip.
 
 **R2.** A stage MUST count as done only when its line here holds:
 
@@ -49,13 +49,13 @@ Check: `bd state <epic> stage` prints one of the six; `stages` in `cmd/sdlc/next
 
 Check: `TestNext` and `TestDue` hold one exit rule per stage; `TestWrapHandoff` and `TestWrapRefusesBlankAnswers` hold Learn's.
 
-**R3.** An epic MAY move back a stage as well as forward: planning can send it back to discovery. Every move, forward or back, MUST be recorded with a one-line reason, so the loops are visible.
+**R3.** An epic MAY move back a stage as well as forward: planning can send it back to discovery. The stage is read from the artifacts (R2) each time the report runs, and the engine MUST NOT store it anywhere: a stored copy and the facts disagree, and the map lies.
 
-Check: `bd set-state <epic> stage=<name> --reason "…"` is the only way a stage is set, and each call leaves an event on the epic.
+Check: `TestDue` moves an epic back when a bead loses its PR; `bd set-state` appears nowhere in `cmd/sdlc/`.
 
-**R4.** When the facts support a stage move, the move MUST be made and its reason recorded without asking dk. The banner shows the stage the facts support and names work as the next step, never a stage to set; `sdlc wrap` records the move. Where a move commits something hard to undo, dk MUST be asked first (decision rule 2).
+**R4.** The banner shows the stage the facts support and names work as the next step, never a stage to set. Where a step commits something hard to undo, dk MUST be asked first (decision rule 2).
 
-Check: review of the recorded reasons; `TestDue` shows the stage the facts support; `TestWrapRecord` and `TestScenarioWrap` show wrap recording it with its reason.
+Check: `TestDue` shows the stage the facts support; `TestNext` names work.
 
 ### The plan
 
@@ -87,19 +87,19 @@ Check: `TestNext`; the report's `▶ Next (<stage>): …` and `why:` lines.
 
 ### Alignment
 
-**R9.** When an epic moves stage, alignment MUST be checked upward (does the epic still serve the North Star?) and downward (do its beads add up to the epic?). `sdlc wrap` asks both in its `--aligned` question and records the move only with the answer.
+**R9.** At the end of a session, alignment MUST be checked upward (does the epic still serve the North Star?) and downward (do its beads add up to the epic?). `sdlc wrap` asks both in its `--aligned` question and writes the handoff only with the answer.
 
-Check: `TestWrapRefusesBlankAnswers` has wrap refuse a blank `--aligned`; `TestScenarioWrap` has wrap record the move with the handoff.
+Check: `TestWrapRefusesBlankAnswers` has wrap refuse a blank `--aligned`; `TestScenarioWrap` has wrap write the handoff.
 
 **R10.** Each epic MUST say which North Star measure it means to move. Alignment is partly calculated and partly judgment, and SHOULD be directional, not falsely precise.
 
-Check: `TestWrapRecord` has wrap stop a move when the epic's goal names no measure.
+Check: `skills/epic/assets/template.md` has the `North Star measure:` line; `TestNext` names writing it as discover's step.
 
 ### Where things live
 
-**R11.** An epic's state MUST live on its bead: the stage is set with `bd set-state <epic> stage=<name> --reason "…"` and read with `bd state <epic> stage`; a handoff is a comment, on the epic in progress or, with none, on the bead that closed last; an open question is a child bead labeled `needs-dk`.
+**R11.** What cannot be read from the artifacts MUST live on the epic's bead: a handoff is a comment, on the epic in progress or, with none, on the bead that closed last; an open question is a child bead labeled `needs-dk`.
 
-Check: `bd state <epic> stage` and `bd comments <epic>` show them; `TestWrapHandoff` and `TestScenarioWrapNoEpic`.
+Check: `bd comments <epic>` shows them; `TestWrapHandoff` and `TestScenarioWrapNoEpic`.
 
 **R12.** The report MUST show as a banner at session start, after `/clear` and on demand, in the house palette. The stage strip uses `▪` for done (sage) and current (gold, name in bold), and `▫` for not started. At session start the session's context MUST get the report and nothing else, and in a repo bd does not track, nothing.
 

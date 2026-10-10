@@ -3,7 +3,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -219,7 +218,7 @@ func report(ctx context.Context, star link) (view, error) {
 		if v.epic != nil && e.ID == v.epic.id {
 			v.epic.brief = briefLine(briefs, e.Description)
 		} else {
-			v.epics = append(v.epics, epicView{id: e.ID, title: e.Title, stage: cmp.Or(stageLabel(e), "no stage"), brief: briefLine(briefs, e.Description)})
+			v.epics = append(v.epics, epicView{id: e.ID, title: e.Title, brief: briefLine(briefs, e.Description)})
 		}
 	}
 	v.drift = drift

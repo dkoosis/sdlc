@@ -38,5 +38,5 @@ template is `assets/template.md`; the exemplar is `references/exemplar.md`.
        bd lint <id>
 
    Fix what lint names; it requires `## Acceptance Criteria`.
-7. Run `sdlc`. It names the next step: the stage to record, then the
-   breakdown into tasks (`/sdlc:task`), which the exemplar's second half shows.
+7. Run `sdlc`. It names the next step: the breakdown into tasks
+   (`/sdlc:task`), which the exemplar's second half shows.

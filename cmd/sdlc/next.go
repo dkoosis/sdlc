@@ -10,13 +10,12 @@ import (
 // stages is the map, in order (SPEC.md, R1).
 var stages = []string{"discover", "plan", "build", "test", "ship", "learn"}
 
-// state is what the engine knows about the current epic: its stage, how many
+// state is what the engine knows about the current epic: how many
 // beads it has, which are still open, which bd says can start, whether a
 // handoff was written after its last bead closed, and the open PRs, unless
 // GitHub could not say.
 type state struct {
 	epic        bead
-	stage       string // "" when none is set
 	total       int
 	open, ready []bead
 	comments    []comment
@@ -32,13 +31,13 @@ type state struct {
 // requested and waits on no review; every bead closed is learn's, whether
 // or not it had a PR. The stage is the epic's, not one PR's: while an open
 // bead has no PR the epic is in build, whatever its PRs say. The stage
-// follows the facts both ways; while GitHub cannot answer, test and ship
-// hold. The banner shows it; wrap records it on the epic.
+// follows the facts both ways, and is stored nowhere: the banner shows it.
+// While GitHub cannot answer, an open bead counts as build.
 func (s state) due() (want, why string) {
 	inPR, ready := s.inPR()
 	switch {
-	case s.prUnknown && (s.stage == "test" || s.stage == "ship"):
-		want, why = s.stage, "GitHub can't say where the PRs stand"
+	case s.prUnknown && len(s.open) > 0:
+		want, why = "build", "GitHub can't say where the PRs stand"
 	case inPR && ready:
 		want, why = "ship", "every open bead is in a PR that is green and waiting to merge"
 	case inPR:
@@ -93,21 +92,6 @@ type step struct {
 	skill          string
 }
 
-// measure is the North Star measure the epic's goal names, from the text
-// after "North Star measure …:" to the end of that sentence.
-func measure(desc string) (string, bool) {
-	i := strings.Index(strings.ToLower(desc), "north star measure")
-	if i < 0 {
-		return "", false
-	}
-	_, rest, ok := strings.Cut(desc[i:], ":")
-	rest = strings.TrimSpace(rest)
-	if j := strings.IndexAny(rest, ".\n"); j >= 0 {
-		rest = rest[:j]
-	}
-	return rest, ok && rest != ""
-}
-
 // nextStep is the report's one step: the first that applies, in this
 // order. The checkout's own (workNext); a bead a merged PR closes and bd
 // holds open (mergedNext); the first open PR's (prNext); the next: line of
@@ -138,7 +122,7 @@ func nextStep(s state, found bool, w work, merged []pr, h comment, on string) st
 // has beads; build, test and ship, each bead is built, then its PR goes
 // green and merges (prNext names those steps); learn, a handoff is
 // written; then the epic is checked against its goal and closed. It names
-// work, never a stage to set: wrap records the stage.
+// work, never a stage to set.
 func (s state) next() step {
 	switch {
 	case strings.TrimSpace(s.epic.Description) == "":

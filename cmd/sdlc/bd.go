@@ -32,7 +32,7 @@ type comment struct {
 // epicState reads the epic's beads and comments from bd. Old stage moves
 // are recorded as event beads; they are not work.
 func epicState(ctx context.Context, epic bead) (state, error) {
-	s := state{epic: epic, stage: stageLabel(epic)}
+	s := state{epic: epic}
 	var beads []bead
 	if err := bdJSON(ctx, &beads, "list", "--parent", epic.ID, "--all"); err != nil {
 		return s, err
@@ -150,17 +150,6 @@ func openWork(ctx context.Context) (epics, drift []bead, err error) {
 		}
 	}
 	return epics, drift, nil
-}
-
-// stageLabel is the stage bd set-state recorded on an epic, as its
-// stage:<name> label; "" when it has none.
-func stageLabel(b bead) string {
-	for _, l := range b.Labels {
-		if s, ok := strings.CutPrefix(l, "stage:"); ok {
-			return s
-		}
-	}
-	return ""
 }
 
 // briefID is the nug id an epic's body names its brief by.

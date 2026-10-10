@@ -166,11 +166,10 @@ func (w *world) calls() string {
 	return string(b)
 }
 
-// epic opens an epic at stage with one bead to build, and returns both ids.
-func (w *world) epic(stage string) (epic, bead string) {
+// epic opens an epic in progress with one bead to build, and returns both ids.
+func (w *world) epic() (epic, bead string) {
 	epic = w.bd("create", "Ship it", "-t", "epic", "--description", "Goal: x.\nNorth Star measure: m", "--silent")
 	w.bd("update", epic, "--status", "in_progress")
-	w.bd("set-state", epic, "stage="+stage, "--reason", "test")
 	return epic, w.bd("create", "Build it", "--parent", epic, "--silent")
 }
 
@@ -183,7 +182,7 @@ func pull(n int, body string) string {
 
 func TestScenarioBanner(t *testing.T) {
 	w := newWorld(t)
-	epic, bead := w.epic("build")
+	epic, bead := w.epic()
 	loose := w.bd("create", "Loose", "--silent")
 	report, err := w.sdlc("")
 	if want := "Ship it (0/1) " + epic + "\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n\n○ Loose (no open epic) " + loose + "\n\n▶ Next (build): start " + bead; err != nil || !strings.Contains(report, want) {
@@ -211,7 +210,7 @@ func TestScenarioBanner(t *testing.T) {
 
 func TestScenarioMerge(t *testing.T) {
 	w := newWorld(t)
-	_, bead := w.epic("ship")
+	_, bead := w.epic()
 	w.branch("feat")
 	w.write("gh/pr-view-7", pull(7, "What.\n\nCloses: "+bead+"\n"))
 	w.git("push", "-q", "origin", "feat:main") // GitHub squashes the PR into main
@@ -233,7 +232,7 @@ func TestScenarioMerge(t *testing.T) {
 // beads and fast-forwards main. A closed PR that never merged is refused.
 func TestScenarioMergeAlreadyMerged(t *testing.T) {
 	w := newWorld(t)
-	_, bead := w.epic("ship")
+	_, bead := w.epic()
 	w.branch("feat")
 	w.git("push", "-q", "origin", "feat:main") // someone else squashed it into main
 	w.write("gh/pr-view-7", strings.Replace(pull(7, "What.\n\nCloses: "+bead+"\n"), "{", `{"state":"MERGED",`, 1))
@@ -259,7 +258,7 @@ func TestScenarioMergeAlreadyMerged(t *testing.T) {
 // asks GitHub how far behind the head is.
 func TestScenarioMergeBehind(t *testing.T) {
 	w := newWorld(t)
-	w.epic("ship")
+	w.epic()
 	w.branch("feat")
 	w.write("gh/pr-view-7", pull(7, ""))
 	w.write("gh/behind", "3\n")
@@ -276,7 +275,7 @@ func TestScenarioMergeBehind(t *testing.T) {
 func TestScenarioRating(t *testing.T) {
 	const rated = `{"number":7,"title":"feat: x","headRefName":"feat","headRefOid":"abc","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":""}`
 	w := newWorld(t)
-	w.epic("ship")
+	w.epic()
 	w.branch("feat")
 	w.write("gh/pr-view-7", rated)
 	w.write("gh/rating", "high: snipe scores it 0.40 and it changes 10 lines of code\n")
@@ -299,7 +298,7 @@ func TestScenarioRating(t *testing.T) {
 func TestScenarioShip(t *testing.T) {
 	const shape = "## Goal\n\nNorth Star measure: m\n\n## What\n\nNot: n\n\n## Acceptance Criteria\n\n- [x] ship refuses a bad title. `TestShip`\n"
 	w := newWorld(t)
-	_, bead := w.epic("build")
+	_, bead := w.epic()
 	w.bd("update", bead, "--acceptance", "ship refuses a bad title.")
 	w.git("switch", "-q", "-c", bead+"-ship")
 	view := func() {
@@ -349,7 +348,7 @@ func TestScenarioShip(t *testing.T) {
 
 func TestScenarioShipRefusesBadBodyBeforePushing(t *testing.T) {
 	w := newWorld(t)
-	_, bead := w.epic("build")
+	_, bead := w.epic()
 	w.bd("update", bead, "--acceptance", "the body is not checked when a PR is open.")
 	w.git("switch", "-q", "-c", bead+"-bad")
 	badBody := "## Goal\n\nNo North Star measure here\n\n## What\n\nNot: n\n\n## Acceptance Criteria\n\n- [x] test\n"
@@ -374,7 +373,7 @@ func TestScenarioShipRefusesBadBodyBeforePushing(t *testing.T) {
 
 func TestScenarioShipNamesEveryFault(t *testing.T) {
 	w := newWorld(t)
-	_, bead := w.epic("build")
+	_, bead := w.epic()
 	w.bd("update", bead, "--acceptance", "ship names the title.\n- ship names the line.")
 	w.git("switch", "-q", "-c", bead+"-faults")
 	body := "## Goal\n\nNo measure.\n\n## What\n\nNot: n\n\n## Acceptance Criteria\n\n- [x] nothing\n"
@@ -391,7 +390,7 @@ func TestScenarioShipNamesEveryFault(t *testing.T) {
 
 func TestScenarioSweep(t *testing.T) {
 	w := newWorld(t)
-	_, bead := w.epic("build")
+	_, bead := w.epic()
 	w.branch("feat")
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pull(5, ""))
@@ -419,7 +418,7 @@ func TestScenarioSweep(t *testing.T) {
 // again on main as it is.
 func TestScenarioSweepUpdatesBehind(t *testing.T) {
 	w := newWorld(t)
-	w.epic("build")
+	w.epic()
 	w.branch("feat")
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pull(5, ""))
@@ -444,7 +443,7 @@ func TestScenarioSweepAnswersFindings(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
-			w.epic("build")
+			w.epic()
 			w.branch("feat")
 			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 			w.write("gh/pr-view-5", pull(5, ""))
@@ -469,7 +468,7 @@ func TestScenarioSweepTimeLimit(t *testing.T) {
 	for name, leaves := range map[string]string{"clean": "", "dirty": "touch stray\n"} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
-			epic, _ := w.epic("build")
+			epic, _ := w.epic()
 			w.bd("create", "Build more", "--parent", epic, "--silent")
 			w.script("claude", "[ -e \"$WORLD/second\" ] && exit 0\ntouch \"$WORLD/second\"\n"+leaves+"exec sleep 1000")
 			got, err := w.sdlc("", "sweep", "--minutes", "0.01")
@@ -486,7 +485,7 @@ func TestScenarioSweepTimeLimit(t *testing.T) {
 // have seen both before it prints its result.
 func TestScenarioSweepNarrates(t *testing.T) {
 	w := newWorld(t)
-	_, bead := w.epic("build")
+	_, bead := w.epic()
 	say := func(text string) string {
 		return `printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"` + text + `"}]}}'` + "\n"
 	}
@@ -551,21 +550,17 @@ func (w *world) assertTidied(t *testing.T) {
 	}
 }
 
-// wrap writes the handoff and records the stage the facts support: an epic
-// left at plan with a bead to build moves to build.
+// wrap tidies and writes the handoff on the epic in progress.
 func TestScenarioWrap(t *testing.T) {
 	w := newWorld(t)
-	epic, _ := w.epic("plan")
+	epic, _ := w.epic()
 	w.leaveBranches()
 	answers := []string{"wrap", "--where", "PR 9 merged.", "--added", "a test.", "--aligned", "yes.", "--next", "vsq.6", "--drop"}
-	if got, err := w.sdlc("", answers...); err != nil || !strings.HasSuffix(got, "handoff written on "+epic) || !strings.Contains(got, "stage: plan → build") {
+	if got, err := w.sdlc("", answers...); err != nil || !strings.HasSuffix(got, "handoff written on "+epic) {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if got := w.bd("comments", epic); !strings.Contains(got, "where: PR 9 merged.") {
 		t.Errorf("the handoff is not on the epic: %s", got)
-	}
-	if got := w.bd("state", epic, "stage"); got != "build" {
-		t.Errorf("stage = %q, want wrap to record build", got)
 	}
 	w.assertTidied(t)
 	got, _ := w.sdlc("")
