@@ -6,23 +6,24 @@ description: Writes an epic bead: a title naming the done state, its goal and th
 Stored in bd as a bead of type epic; the whole body is its description. The
 template is `assets/template.md`; the exemplar is `references/exemplar.md`.
 
-1. Read the exemplar: its first half is the body to match. Read the
-   project's North Star (`sdlc` prints its headline; the file is
-   `<vault>/projects/<owner>/<repo>/NORTH_STAR.md`).
-2. Synthesize; do not interview. Work from the conversation and the repo,
-   even when the goal arrived as one line. A choice you make that is easy to
+1. Read the exemplar: its first half is the body to match. Read the epic's
+   brief, the why dk confirmed (`/sdlc:brief`): `mnemd recall` its nug id,
+   or ask for one. With no brief, write it first; the epic does not write
+   the why itself.
+2. Synthesize the plan; do not interview. Work from the brief, the
+   conversation and the repo. A choice you make that is easy to
    change goes in Implementation Decisions, marked as yours. One that is
    hard to undo or spends money stays out of the body: after step 6, file
-   it as a child question (`/sdlc:decision`, step 3).
+   it as a child question (`/sdlc:decision`, step 3), as is each of the
+   brief's open questions.
 3. Choose the seam the tests will stand on before writing anything else: an
    existing seam before a new one, the highest one possible, one if it can
    be one.
 4. Fill `assets/template.md`, every section. The first three headings are
-   the ones a task and a PR also have (`docs/layout.md`, One shape). Goal
-   is written working backwards: the finished state in the present tense,
-   as the person who benefits sees it. It ends with a line
-   `North Star measure: …` quoting the one measure the epic moves; the
-   engine reads that line. What ends with a line `Spec: …`: what SPEC.md
+   the ones a task and a PR also have (`docs/layout.md`, One shape). The
+   body opens `Brief: nug <id>`. Goal is the brief's Outcome in two or three
+   sentences, ending with its `North Star measure: …` line, copied; the
+   engine reads that line. Today is the brief's Problem, as short. What ends with a line `Spec: …`: what SPEC.md
    gains or changes when the epic ships (`adds …; changes R<n> …`), or
    `none`. When the epic closes, an agent opens a PR to SPEC.md holding that
    line's change and nothing else, and it waits for dk (nug ad86f14a8778).

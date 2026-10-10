@@ -42,6 +42,7 @@ sdlc/
 │   ├── pin/
 │   ├── inquiry/           assets/template.md (Brief, cites source)
 │   ├── decision/
+│   ├── brief/             assets/template.md (Anthropic intent.md, cites)
 │   ├── spec/              assets/checklist-requirements.md · assets/checklist-nfr.md (CxOne, cite)
 │   ├── epic/              assets/template.md (mattpocock to-spec, cites)
 │   ├── task/
@@ -67,6 +68,7 @@ stage is "own loop".
 | `pin` | writes a spark, kept and not acted on | own loop |
 | `inquiry` | writes an inquiry | own loop |
 | `decision` | writes a decision | own loop |
+| `brief` | grills dk, writes an epic's brief | Discover |
 | `spec` | writes a spec | Plan |
 | `epic` | writes an epic bead | Plan |
 | `task` | writes a task bead | Plan |
