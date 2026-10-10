@@ -36,11 +36,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 		}
 	}
 	var open []pr
-	raw, err := command(ctx, "gh", "pr", "list", "--head", branch, "--state", "open", "--json", "number")
-	if err == nil {
-		err = decode(raw, &open)
-	}
-	if err != nil {
+	if err := ghJSON(ctx, &open, "pr", "list", "--head", branch, "--state", "open", "--json", "number"); err != nil {
 		return err
 	}
 	text, err := io.ReadAll(in)
@@ -84,8 +80,8 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 // banner, merge or the sweep. So is a PR that cannot be read.
 func rateHead(ctx context.Context, branch string) {
 	var p pr
-	raw, err := command(ctx, "gh", "pr", "view", branch, "--json", prFields)
-	if head, _ := command(ctx, "git", "rev-parse", "HEAD"); err == nil && decode(raw, &p) == nil && p.Head == head {
+	err := ghJSON(ctx, &p, "pr", "view", branch, "--json", prFields)
+	if head, _ := command(ctx, "git", "rev-parse", "HEAD"); err == nil && p.Head == head {
 		rated(ctx, p)
 	}
 }

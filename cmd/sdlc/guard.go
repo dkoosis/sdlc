@@ -49,11 +49,7 @@ func (Guard) run(in io.Reader, out io.Writer) error {
 	case file == "":
 		return nil
 	}
-	b, err := json.Marshal(map[string]any{"hookSpecificOutput": map[string]string{"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}})
-	if err != nil {
-		return fmt.Errorf("guard json: %w", err)
-	}
-	return write(out, string(b)+"\n")
+	return json.NewEncoder(out).Encode(map[string]any{"hookSpecificOutput": map[string]string{"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}})
 }
 
 // secretCommand is the secrets file a shell command names, "" when it
@@ -61,7 +57,7 @@ func (Guard) run(in io.Reader, out io.Writer) error {
 func secretCommand(cmd string) string {
 	words := strings.FieldsFunc(cmd, func(r rune) bool { return strings.ContainsRune(" \t\n'\"|;&<>()`$=", r) })
 	file := secretIn(words)
-	if file == "" || len(words) == 0 {
+	if file == "" {
 		return file
 	}
 	counts := slices.ContainsFunc(words[1:], func(w string) bool { return w == "-c" || w == "-q" })

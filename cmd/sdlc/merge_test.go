@@ -17,13 +17,8 @@ func TestMergeRefusal(t *testing.T) {
 		code   = []file{{Path: "cmd/sdlc/merge.go"}}
 		inline = func(resolved bool, logins ...string) []thread {
 			th := thread{Resolved: resolved, Path: "cmd/x.go"}
-			th.Comments.Nodes = make([]struct {
-				Author struct {
-					Login string `json:"login"`
-				} `json:"author"`
-			}, len(logins))
-			for i, l := range logins {
-				th.Comments.Nodes[i].Author.Login = l
+			for _, l := range logins {
+				th.Comments.Nodes = append(th.Comments.Nodes, by(l, ""))
 			}
 			return []thread{th}
 		}
@@ -51,7 +46,7 @@ func TestMergeRefusal(t *testing.T) {
 		{"behind main", pr{Number: 9, Checks: green, Files: code, Behind: 2}, nil, "it is 2 commits behind main, so its CI did not run on main as it is: gh pr update-branch 9"},
 	}
 	for _, tt := range tests {
-		got := refusal(tt.pr, tt.threads, nil)
+		_, _, got := waitsOn(tt.pr, tt.threads, nil)
 		if (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
 			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
 		}
@@ -130,7 +125,7 @@ func TestOnePRCascade(t *testing.T) {
 	p := pr{Number: 9, Title: "feat: x", Checks: []check{{Status: "IN_PROGRESS"}}, Files: []file{{Path: "cmd/x.go"}}, ReviewDecision: "CHANGES_REQUESTED"}
 	next, _ := prNext([]pr{p}, nil)
 	do, _, _ := sweepStep(p, nil, nil)
-	if got := refusal(p, nil, nil); !strings.HasPrefix(next.do, "answer the review") || got != "a reviewer asked for changes" || do != "fix" {
+	if _, _, got := waitsOn(p, nil, nil); !strings.HasPrefix(next.do, "answer the review") || got != "a reviewer asked for changes" || do != "fix" {
 		t.Errorf("banner %q, merge %q, sweep %q", next.do, got, do)
 	}
 }

@@ -132,11 +132,11 @@ func TestLastHandoff(t *testing.T) {
 	}
 }
 
-// The engine's next is the only one shown, however the handoff spells it.
-func TestWithoutNext(t *testing.T) {
+// A handoff splits at its own next, however it spells it.
+func TestCutNext(t *testing.T) {
 	for _, text := range []string{"handoff: built it; next: ship", "handoff: built it. Next: ship", "handoff: built it; NEXT: ship"} {
-		if got := withoutNext(text); got != "handoff: built it" {
-			t.Errorf("withoutNext(%q) = %q", text, got)
+		if before, next := cutNext(text); before != "handoff: built it" || next != "ship" {
+			t.Errorf("cutNext(%q) = %q, %q", text, before, next)
 		}
 	}
 }

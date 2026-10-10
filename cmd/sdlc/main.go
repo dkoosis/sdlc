@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -42,20 +43,23 @@ var version = "dev"
 func main() {
 	var cli CLI
 	k := kong.Parse(&cli, kong.Description("What are we doing, and what is the next step? With no command, sdlc prints the report: the North Star, the current epic, the last handoff and the next step."), kong.Vars{"version": version})
-	run := run
+	ctx, out := context.Background(), os.Stdout
+	var err error
 	switch k.Command() {
 	case "wrap":
-		run = func(ctx context.Context, cli CLI, out io.Writer) error { return cli.Wrap.run(ctx, out) }
+		err = cli.Wrap.run(ctx, out)
 	case "ship":
-		run = func(ctx context.Context, cli CLI, out io.Writer) error { return cli.Ship.run(ctx, os.Stdin, out) }
+		err = cli.Ship.run(ctx, os.Stdin, out)
 	case "guard":
-		run = func(ctx context.Context, cli CLI, out io.Writer) error { return cli.Guard.run(os.Stdin, out) }
+		err = cli.Guard.run(os.Stdin, out)
 	case "merge <pr>":
-		run = func(ctx context.Context, cli CLI, out io.Writer) error { return cli.Merge.run(ctx, out) }
+		err = cli.Merge.run(ctx, out)
 	case "sweep":
-		run = func(ctx context.Context, cli CLI, out io.Writer) error { return cli.Sweep.run(ctx, out) }
+		err = cli.Sweep.run(ctx, out)
+	default:
+		err = run(ctx, cli, out)
 	}
-	if err := run(context.Background(), cli, os.Stdout); err != nil {
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "sdlc:", err)
 		os.Exit(1)
 	}
@@ -137,11 +141,7 @@ func writeHook(out io.Writer, shown, agent string) error {
 	if shown != "" {
 		h["systemMessage"] = shown
 	}
-	b, err := json.Marshal(h)
-	if err != nil {
-		return fmt.Errorf("hook json: %w", err)
-	}
-	return write(out, string(b)+"\n")
+	return json.NewEncoder(out).Encode(h)
 }
 
 // view is what the banner shows: the North Star, the current epic (nil when
@@ -225,11 +225,11 @@ func report(ctx context.Context, star link) (view, error) {
 		if v.epic != nil && e.ID == v.epic.id {
 			v.epic.brief = briefLine(briefs, e.Description)
 		} else {
-			v.epics = append(v.epics, epicView{id: e.ID, title: e.Title, stage: stageLabel(e), brief: briefLine(briefs, e.Description)})
+			v.epics = append(v.epics, epicView{id: e.ID, title: e.Title, stage: cmp.Or(stageLabel(e), "no stage"), brief: briefLine(briefs, e.Description)})
 		}
 	}
 	v.drift = drift
-	if n := handoffNext(h.Text); n != "" {
+	if _, n := cutNext(h.Text); n != "" {
 		v.next = step{stage: "build", do: n, why: "the last session's handoff, on " + on.ID + ", names it"}
 	}
 	if n, ok := prNext(v.prs, off); ok {
@@ -316,6 +316,15 @@ func decode(raw string, v any) error {
 		return fmt.Errorf("json: %w", err)
 	}
 	return nil
+}
+
+// ghJSON runs a gh command and decodes its output into v.
+func ghJSON(ctx context.Context, v any, args ...string) error {
+	raw, err := command(ctx, "gh", args...)
+	if err != nil {
+		return err
+	}
+	return decode(raw, v)
 }
 
 // command runs a program and returns its trimmed output. Once ctx ends, it

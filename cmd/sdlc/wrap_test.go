@@ -74,7 +74,8 @@ func TestWrapHandoff(t *testing.T) {
 	if got != want {
 		t.Errorf("handoff = %q\nwant %q", got, want)
 	}
-	if h, ok := lastHandoff([]comment{{Text: got}}); !ok || withoutNext(h.Text) != "handoff:\nwhere: PR 9 merged.\nadded: wrap; removed cc.\naligned: yes" {
+	h, ok := lastHandoff([]comment{{Text: got}})
+	if before, _ := cutNext(h.Text); !ok || before != "handoff:\nwhere: PR 9 merged.\nadded: wrap; removed cc.\naligned: yes" {
 		t.Errorf("the banner would not show %q without its next", got)
 	}
 	if got, _ := (Wrap{Where: "x", Added: "y", Aligned: "z"}).handoff(); got != "handoff:\nwhere: x\nadded: y\naligned: z" {

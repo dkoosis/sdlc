@@ -21,11 +21,7 @@ func openPRs(ctx context.Context) ([]pr, string) {
 	gh, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	var prs []pr
-	raw, err := command(gh, "gh", "pr", "list", "--state", "open", "--json", prFields)
-	if err == nil {
-		err = decode(raw, &prs)
-	}
-	if err != nil {
+	if err := ghJSON(gh, &prs, "pr", "list", "--state", "open", "--json", prFields); err != nil {
 		return nil, "GitHub unavailable: " + why(gh, err)
 	}
 	for i := range prs {
@@ -41,11 +37,7 @@ func mergedPRs(ctx context.Context) ([]pr, string) {
 	gh, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	var prs []pr
-	raw, err := command(gh, "gh", "pr", "list", "--state", "merged", "--limit", "20", "--json", "number,title,body")
-	if err == nil {
-		err = decode(raw, &prs)
-	}
-	if err != nil {
+	if err := ghJSON(gh, &prs, "pr", "list", "--state", "merged", "--limit", "20", "--json", "number,title,body"); err != nil {
 		return nil, "merged PRs unavailable, so a bead they closed may still show open: " + why(gh, err)
 	}
 	return prs, ""
@@ -59,7 +51,7 @@ func mergedNext(merged []pr, open []bead) (step, bool) {
 		for _, id := range closes(p.Body) {
 			if slices.ContainsFunc(open, func(b bead) bool { return b.ID == id }) {
 				n := strconv.Itoa(p.Number)
-				return step{stage: "ship", do: "close " + id + ": bd close " + id + " --reason " + shellQuote("Merged as PR "+n+": "+p.Title), why: "PR #" + n + " closes it and has merged, but bd still holds it open"}, true
+				return step{stage: "ship", do: "close " + id + ": bd close " + id + " --reason " + shellQuote(closeReason(p)), why: "PR #" + n + " closes it and has merged, but bd still holds it open"}, true
 			}
 		}
 	}

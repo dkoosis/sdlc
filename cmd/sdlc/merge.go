@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -10,7 +9,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -24,11 +22,7 @@ type thread struct {
 	Resolved bool   `json:"isResolved"`
 	Path     string `json:"path"`
 	Comments struct {
-		Nodes []struct {
-			Author struct {
-				Login string `json:"login"`
-			} `json:"author"`
-		} `json:"nodes"`
+		Nodes []say `json:"nodes"`
 	} `json:"comments"`
 }
 
@@ -44,7 +38,7 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	reason := refusal(p, threads, benched(time.Now()))
+	_, _, reason := waitsOn(p, threads, benched(time.Now()))
 	if p.State == "CLOSED" {
 		reason = "it is closed"
 	}
@@ -62,10 +56,7 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 // review threads and how far its head is behind main.
 func readPR(ctx context.Context, n string) (pr, []thread, error) {
 	var p pr
-	raw, err := command(ctx, "gh", "pr", "view", n, "--json", prFields)
-	if err == nil {
-		err = decode(raw, &p)
-	}
+	err := ghJSON(ctx, &p, "pr", "view", n, "--json", prFields)
 	if err != nil || p.State != "OPEN" && p.State != "" {
 		return p, nil, err // a merged or closed PR has no threads to answer and no head to compare
 	}
@@ -80,14 +71,10 @@ func readPR(ctx context.Context, n string) (pr, []thread, error) {
 			} `json:"repository"`
 		} `json:"data"`
 	}
-	raw, err = command(ctx, "gh", "api", "graphql", "-F", "owner={owner}", "-F", "repo={repo}", "-F", "n="+n, "-f", "query="+threadsQuery)
-	if err == nil {
-		err = decode(raw, &reply)
-	}
-	if err != nil {
+	if err := ghJSON(ctx, &reply, "api", "graphql", "-F", "owner={owner}", "-F", "repo={repo}", "-F", "n="+n, "-f", "query="+threadsQuery); err != nil {
 		return p, nil, err
 	}
-	raw, err = command(ctx, "gh", "api", "repos/{owner}/{repo}/compare/main..."+p.Head, "--jq", ".behind_by")
+	raw, err := command(ctx, "gh", "api", "repos/{owner}/{repo}/compare/main..."+p.Head, "--jq", ".behind_by")
 	if err == nil {
 		p.Behind, err = strconv.Atoi(raw)
 	}
@@ -97,7 +84,7 @@ func readPR(ctx context.Context, n string) (pr, []thread, error) {
 	return rated(ctx, p), reply.Data.Repository.PullRequest.Threads.Nodes, nil
 }
 
-// land merges p, or finds it merged, then settles it. Call it only once refusal has none.
+// land merges p, or finds it merged, then settles it. Call it only once waitsOn has nothing.
 func land(ctx context.Context, p pr) (string, error) {
 	n := strconv.Itoa(p.Number)
 	if p.State == "MERGED" {
@@ -114,7 +101,7 @@ func settle(ctx context.Context, p pr, msg string) (string, error) {
 	n := strconv.Itoa(p.Number)
 	var failed []error
 	for _, id := range closes(p.Body) {
-		if _, err := command(ctx, "bd", "close", id, "--reason", "Merged as PR "+n+": "+p.Title); err != nil {
+		if _, err := command(ctx, "bd", "close", id, "--reason", closeReason(p)); err != nil {
 			failed = append(failed, fmt.Errorf("#%s merged, but %s is not closed: %w", n, id, err))
 			continue
 		}
@@ -146,9 +133,9 @@ func refreshPlugin(ctx context.Context) string {
 	if err != nil {
 		return ""
 	}
-	manifest, _ := os.ReadFile(filepath.Join(strings.TrimSpace(top), ".claude-plugin", "plugin.json"))
+	manifest, _ := os.ReadFile(filepath.Join(top, ".claude-plugin", "plugin.json"))
 	var plugin struct{ Name string }
-	if json.Unmarshal(manifest, &plugin) != nil || plugin.Name != "sdlc" {
+	if decode(string(manifest), &plugin) != nil || plugin.Name != "sdlc" {
 		return ""
 	}
 	for _, args := range [][]string{{"plugin", "marketplace", "update", "sdlc"}, {"plugin", "update", "sdlc@sdlc"}} {
@@ -160,6 +147,11 @@ func refreshPlugin(ctx context.Context) string {
 }
 
 var closesLine = regexp.MustCompile(`(?m)^Closes: (\S+)\s*$`)
+
+// closeReason is what bd records when a merged PR closes a bead.
+func closeReason(p pr) string {
+	return "Merged as PR " + strconv.Itoa(p.Number) + ": " + p.Title
+}
 
 // closes is the beads a PR's body says it closes, one "Closes: <id>" line
 // each, as ship writes them (prBody).
@@ -174,7 +166,7 @@ func closes(body string) []string {
 // waitsOn is what an open PR waits on before it may merge (failing,
 // changes, running, dk, ask, wait, finding or behind, and "" when it may
 // merge), the bot to ask or wait for, and why, in merge's words. It is the
-// one order the banner (prNext), merge (refusal) and the sweep (sweepStep)
+// one order the banner (prNext), merge and the sweep (sweepStep)
 // read: failing CI, changes requested, running CI, dk's review, the bot its
 // rating calls for, a finding with no reply or resolution, then a head
 // behind main, whose green CI ran on an older main. The banner has no
@@ -191,10 +183,12 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 		return "running", bot{}, "CI is running: gh pr checks " + n
 	case reviewer(p, benched) == "dk":
 		return "dk", bot{}, "it changes the spec, the gate or what steers agents, or snipe scores it high: dk reviews and merges those, on GitHub; then sdlc merge " + n + " tidies up"
-	case due && asked:
-		return "wait", b, p.weight() + ": " + reviewStep(p, b, asked).do
 	case due:
-		return "ask", b, p.weight() + ": " + reviewStep(p, b, asked).do
+		what := "ask"
+		if asked {
+			what = "wait"
+		}
+		return what, b, p.weight() + ": " + reviewStep(p, b, asked).do
 	}
 	for _, t := range threads {
 		c := t.Comments.Nodes
@@ -206,10 +200,4 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 		return "behind", bot{}, fmt.Sprintf("it is %d commits behind main, so its CI did not run on main as it is: gh pr update-branch %s", p.Behind, n)
 	}
 	return "", bot{}, ""
-}
-
-// refusal is why p must not merge, or "" when it may (R14).
-func refusal(p pr, threads []thread, benched map[string]bool) string {
-	_, _, why := waitsOn(p, threads, benched)
-	return why
 }

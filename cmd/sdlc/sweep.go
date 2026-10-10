@@ -42,11 +42,7 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 // sweepPRs gives each open PR, oldest first, drafts skipped, its step.
 func (s Sweep) sweepPRs(ctx context.Context, out io.Writer) error {
 	var open []pr
-	raw, err := command(ctx, "gh", "pr", "list", "--state", "open", "--json", "number,isDraft")
-	if err == nil {
-		err = decode(raw, &open)
-	}
-	if err != nil {
+	if err := ghJSON(ctx, &open, "pr", "list", "--state", "open", "--json", "number,isDraft"); err != nil {
 		return err
 	}
 	slices.SortFunc(open, func(a, b pr) int { return a.Number - b.Number })
@@ -115,14 +111,15 @@ func sweepBead(ctx context.Context, tried map[string]bool) (bead, bool, error) {
 	return b, ok, nil
 }
 
-// builders are the headless sessions a sweep can build with, by name
-// (--builder), each given its prompt on stdin. Both print one JSON event a
-// line as they work and take --max-budget-usd (claude -p --help). One on a
-// local model needs a harness that edits files and runs commands; none is
-// here yet (sdlc-4w6.4).
-var builders = map[string][]string{
-	"claude": {"claude", "-p", "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose"},
-	"haiku":  {"claude", "-p", "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose", "--model", "haiku"},
+// builder is the headless session a sweep builds with, given its prompt on
+// stdin; --builder haiku runs it on the cheaper model. It prints one JSON
+// event a line as it works and takes --max-budget-usd (claude -p --help).
+func (s Sweep) builder() []string {
+	argv := []string{"claude", "-p", "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose"}
+	if s.Builder == "haiku" {
+		argv = append(argv, "--model", "haiku")
+	}
+	return append(argv, "--max-budget-usd", strconv.FormatFloat(s.Dollars, 'f', -1, 64))
 }
 
 // event is a line of the builder's output: an assistant event carries what
@@ -227,7 +224,7 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, name, prompt strin
 	limit := time.Duration(s.Minutes * float64(time.Minute))
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	argv := append(slices.Clone(builders[s.Builder]), "--max-budget-usd", strconv.FormatFloat(s.Dollars, 'f', -1, 64))
+	argv := s.builder()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	// at the limit, ask it to end, and after WaitDelay stop waiting for it
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }

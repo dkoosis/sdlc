@@ -19,6 +19,7 @@ type bead struct {
 	Parent      string   `json:"parent"`
 	CreatedAt   string   `json:"created_at"`
 	ClosedAt    string   `json:"closed_at"`
+	Comments    int      `json:"comment_count"`
 }
 
 // comment is a note on a bead. A handoff is a comment that starts with
@@ -31,14 +32,7 @@ type comment struct {
 // epicState reads the epic's beads and comments from bd. Old stage moves
 // are recorded as event beads; they are not work.
 func epicState(ctx context.Context, epic bead) (state, error) {
-	s := state{epic: epic}
-	stage, err := command(ctx, "bd", "state", epic.ID, "stage")
-	if err != nil {
-		return s, err
-	}
-	if stage != "(no stage state set)" {
-		s.stage = stage
-	}
+	s := state{epic: epic, stage: stageLabel(epic)}
 	var beads []bead
 	if err := bdJSON(ctx, &beads, "list", "--parent", epic.ID, "--all"); err != nil {
 		return s, err
@@ -112,6 +106,9 @@ func lastHandoffOnClosed(ctx context.Context) (bead, comment, bool, error) {
 		return bead{}, comment{}, false, err
 	}
 	for _, b := range beads {
+		if b.Comments == 0 {
+			continue // no handoff, and no bd call to find that out
+		}
 		var comments []comment
 		if err := bdJSON(ctx, &comments, "comments", b.ID); err != nil {
 			return bead{}, comment{}, false, err
@@ -156,14 +153,14 @@ func openWork(ctx context.Context) (epics, drift []bead, err error) {
 }
 
 // stageLabel is the stage bd set-state recorded on an epic, as its
-// stage:<name> label.
+// stage:<name> label; "" when it has none.
 func stageLabel(b bead) string {
 	for _, l := range b.Labels {
 		if s, ok := strings.CutPrefix(l, "stage:"); ok {
 			return s
 		}
 	}
-	return "no stage"
+	return ""
 }
 
 // briefID is the nug id an epic's body names its brief by.
