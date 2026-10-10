@@ -24,4 +24,14 @@ Stored as a nug in the nugbase, kind `reference/pin`. The exemplar is
        Context: <what prompted it>"
 
 4. Say `pinned: <id>` in one line and go back to the work in hand. A pin is
-   not acted on now. Shaping it later is an inquiry (`/sdlc:inquiry`).
+   not acted on now.
+5. A pin is triaged at the start of dk's day: the prompt is `/morning` and
+   the home page (nug b6bf58fc0339). It leaves by one exit:
+   - a bead in the repo it concerns (`/sdlc:bug` or `/sdlc:task`);
+   - an inquiry (`/sdlc:inquiry`);
+   - a decision (`/sdlc:decision`);
+   - a mnemd intention, when it is a lesson for agents;
+   - dropped.
+
+   Whichever exit, tick its box, so `task-todo:.` lists only pins not yet
+   triaged.
