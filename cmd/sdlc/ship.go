@@ -76,8 +76,8 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 
 // rateHead rates the PR of branch at the head just pushed, and writes the
 // rating on it (rated). While GitHub still shows the old head, its files
-// are the old diff, so the PR is left for its next reader to rate: the
-// banner, merge or the sweep. So is a PR that cannot be read.
+// are the old diff, so the PR is left for merge or the sweep to rate; the
+// banner only reads a rating. So is a PR that cannot be read.
 func rateHead(ctx context.Context, branch string) {
 	var p pr
 	err := ghJSON(ctx, &p, "pr", "view", branch, "--json", prFields)

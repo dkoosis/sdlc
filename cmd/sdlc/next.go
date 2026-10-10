@@ -108,6 +108,31 @@ func measure(desc string) (string, bool) {
 	return rest, ok && rest != ""
 }
 
+// nextStep is the report's one step: the first that applies, in this
+// order. The checkout's own (workNext); a bead a merged PR closes and bd
+// holds open (mergedNext); the first open PR's (prNext); the next: line of
+// the last handoff on a closed bead, on; the epic's (next); with no epic,
+// naming one.
+func nextStep(s state, found bool, w work, merged []pr, h comment, on string) step {
+	prOpen := slices.ContainsFunc(s.prs, func(p pr) bool { return p.Branch == w.branch })
+	if n, ok := workNext(w, prOpen); ok {
+		return n
+	}
+	if n, ok := mergedNext(merged, s.open); ok {
+		return n
+	}
+	if n, ok := prNext(s.prs, s.benched); ok {
+		return n
+	}
+	if _, n := cutNext(h.Text); n != "" {
+		return step{stage: "build", do: n, why: "the last session's handoff, on " + on + ", names it"}
+	}
+	if !found {
+		return step{stage: "discover", do: "dk names the next epic's goal; then open the epic, write the goal and start it with bd update <epic> --status in_progress", why: "no epic is open", skill: "epic"}
+	}
+	return s.next()
+}
+
 // next is the one step toward closing the epic, one exit rule per stage of
 // SPEC.md's done-when table (R2): discover, the epic has a goal; plan, it
 // has beads; build, test and ship, each bead is built, then its PR goes

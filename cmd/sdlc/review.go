@@ -116,25 +116,35 @@ func rate(p pr) (level, why string) {
 // "<level>: <why>", on the PR's head commit, where gh pr checks shows it.
 const ratingStatus = "sdlc/review"
 
+// rating is p with the rating its head commit carries, read and never
+// written: the banner reads PRs this way. A head with none is routed on
+// rate alone, with no score; merge and the sweep rate it (rated) first.
+func rating(ctx context.Context, p pr) pr {
+	if !slices.ContainsFunc(p.Checks, func(c check) bool { return c.Context == ratingStatus }) {
+		p.Unscored = "its head is not rated yet; bin/sdlc merge rates it"
+		return p
+	}
+	gh, cancel := context.WithTimeout(ctx, sourceWait)
+	defer cancel()
+	p.Rating, _ = command(gh, "gh", "api", "repos/{owner}/{repo}/commits/"+p.Head+"/statuses", "--jq", `first(.[]|select(.context=="`+ratingStatus+`")).description`)
+	return p
+}
+
 // rated is p with the rating its head commit carries. A head with none is
 // rated now and the rating written there, so a push is rated again and an
 // old rating cannot stay current. If GitHub does not take it, p is routed
 // on rate alone.
 func rated(ctx context.Context, p pr) pr {
+	if p = rating(ctx, p); p.Rating != "" {
+		return p
+	}
 	gh, cancel := context.WithTimeout(ctx, 2*sourceWait)
 	defer cancel()
-	repo := "repos/{owner}/{repo}/"
-	if slices.ContainsFunc(p.Checks, func(c check) bool { return c.Context == ratingStatus }) {
-		p.Rating, _ = command(gh, "gh", "api", repo+"commits/"+p.Head+"/statuses", "--jq", `first(.[]|select(.context=="`+ratingStatus+`")).description`)
-		if p.Rating != "" {
-			return p
-		}
-	}
 	p.Score, p.Unscored = score(ctx, p)
 	level, why := rate(p)
 	text := []rune(level + ": " + why)
 	text = text[:min(len(text), 140)] // GitHub's limit
-	if _, err := command(gh, "gh", "api", repo+"statuses/"+p.Head, "-f", "state=success", "-f", "context="+ratingStatus, "-f", "description="+string(text)); err == nil {
+	if _, err := command(gh, "gh", "api", "repos/{owner}/{repo}/statuses/"+p.Head, "-f", "state=success", "-f", "context="+ratingStatus, "-f", "description="+string(text)); err == nil {
 		p.Rating = string(text)
 	}
 	return p

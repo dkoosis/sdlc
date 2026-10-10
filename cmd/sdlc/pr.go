@@ -1,0 +1,230 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// pr is the part of a PR the engine reads: the metric reads merged ones,
+// the banner open ones.
+type pr struct {
+	Number         int       `json:"number"`
+	State          string    `json:"state"`
+	Branch         string    `json:"headRefName"`
+	Head           string    `json:"headRefOid"`
+	Title          string    `json:"title"`
+	Draft          bool      `json:"isDraft"`
+	MergedAt       time.Time `json:"mergedAt"`
+	Files          []file    `json:"files"`
+	Checks         []check   `json:"statusCheckRollup"`
+	ReviewDecision string    `json:"reviewDecision"`
+	Body           string    `json:"body"`
+	Comments       []say     `json:"comments"`
+	Reviews        []say     `json:"reviews"`
+	// Score is snipe's 0-1 risk score for the diff, nil when it gave none,
+	// and Unscored is why (score, review.go).
+	Score    *float64 `json:"-"`
+	Unscored string   `json:"-"`
+	// Rating is the rating on the PR's head, "<level>: <why>" (rated,
+	// review.go); "" when the head carries none.
+	Rating string `json:"-"`
+	// Behind is how many commits main has that the head lacks (readPR,
+	// merge.go); 0 when the banner lists PRs, which does not ask.
+	Behind int `json:"-"`
+}
+
+type file struct {
+	Path      string `json:"path"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+}
+
+// check is one CI check on a PR: a check run has a status and, once
+// completed, a conclusion; a commit status has only a state.
+type check struct {
+	Name       string `json:"name"`
+	Context    string `json:"context"`
+	StartedAt  string `json:"startedAt"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+	State      string `json:"state"`
+}
+
+// ci is the PR's checks in one word: failing, running or green. A PR with
+// no checks yet is running: main requires the check job. A run that a newer
+// run of the same check replaced is not read: GitHub cancels the first of
+// two runs started together, and a re-run answers a failure. The rating
+// (ratingStatus) is not a check: a PR that has only it is still running.
+func (p pr) ci() string {
+	running := !slices.ContainsFunc(p.Checks, func(c check) bool { return c.Context != ratingStatus })
+	for _, c := range p.Checks {
+		switch {
+		case c.Name != "" && slices.ContainsFunc(p.Checks, func(o check) bool { return o.Name == c.Name && o.StartedAt > c.StartedAt }):
+		case slices.Contains([]string{"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"}, c.Conclusion),
+			c.State == "FAILURE", c.State == "ERROR":
+			return "failing"
+		case c.State == "PENDING", c.State == "" && c.Status != "COMPLETED":
+			running = true
+		}
+	}
+	if running {
+		return "running"
+	}
+	return "green"
+}
+
+// prNext is the step the first open PR needs, ahead of any bead: finish
+// what is shipping before starting more. benched is the reviewers out of
+// budget.
+func prNext(prs []pr, benched map[string]bool) (step, bool) {
+	if len(prs) == 0 {
+		return step{}, false
+	}
+	p := prs[0]
+	n := strconv.Itoa(p.Number)
+	what, b, _ := waitsOn(p, nil, benched)
+	switch {
+	case what == "failing":
+		return step{stage: "build", do: "fix CI on #" + n + ": gh pr checks " + n, why: "a failing check means it doesn't work yet, and main takes only green PRs"}, true
+	case what == "changes":
+		return step{stage: "test", do: "answer the review on #" + n, why: "a reviewer asked for changes", skill: "findings"}, true
+	case titleFault(p.Title) != "":
+		return step{stage: "test", do: "retitle #" + n + ": gh pr edit " + n + " --title …", why: titleFault(p.Title) + ", and the title becomes the commit subject", skill: "commit"}, true
+	case what == "running":
+		return step{stage: "build", do: "wait for CI on #" + n + ": gh pr checks " + n + " --watch", why: "CI has not yet shown that it works"}, true
+	case what == "dk":
+		return step{stage: "test", do: "dk reviews and merges #" + n + ": gh pr diff " + n, why: "it changes the spec, the gate or what steers agents, or snipe scores it high: only dk reviews those"}, true
+	case what != "":
+		return reviewStep(p, b, what == "wait"), true
+	}
+	why := "CI is green and no review is pending: merging makes it live"
+	if strings.HasPrefix(p.weight(), "snipe could not") && p.codeLines() > 0 {
+		why += "; " + p.weight()
+	}
+	return step{stage: "ship", do: "merge #" + n + ": bin/sdlc merge " + n, why: why}, true
+}
+
+// waitsOn is what an open PR waits on before it may merge (failing,
+// changes, running, dk, ask, wait, finding or behind, and "" when it may
+// merge), the bot to ask or wait for, and why, in merge's words. It is the
+// one order the banner (prNext), merge and the sweep (sweepStep)
+// read: failing CI, changes requested, running CI, dk's review, the bot its
+// rating calls for, a finding with no reply or resolution, then a head
+// behind main, whose green CI ran on an older main. The banner has no
+// threads and does not ask how far behind a head is.
+func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bot, why string) {
+	n := strconv.Itoa(p.Number)
+	b, asked, due := awaits(p, benched)
+	switch {
+	case p.ci() == "failing":
+		return "failing", bot{}, "CI is failing: gh pr checks " + n
+	case p.ReviewDecision == "CHANGES_REQUESTED":
+		return "changes", bot{}, "a reviewer asked for changes"
+	case p.ci() == "running":
+		return "running", bot{}, "CI is running: gh pr checks " + n
+	case reviewer(p, benched) == "dk":
+		return "dk", bot{}, "it changes the spec, the gate or what steers agents, or snipe scores it high: dk reviews and merges those, on GitHub; then sdlc merge " + n + " tidies up"
+	case due:
+		what := "ask"
+		if asked {
+			what = "wait"
+		}
+		return what, b, p.weight() + ": " + reviewStep(p, b, asked).do
+	}
+	for _, t := range threads {
+		c := t.Comments.Nodes
+		if !t.Resolved && len(c) > 0 && c[len(c)-1].Author.Login == c[0].Author.Login {
+			return "finding", bot{}, "the finding on " + t.Path + " by " + c[0].Author.Login + " has no reply and is not resolved"
+		}
+	}
+	if p.Behind > 0 {
+		return "behind", bot{}, fmt.Sprintf("it is %d commits behind main, so its CI did not run on main as it is: gh pr update-branch %s", p.Behind, n)
+	}
+	return "", bot{}, ""
+}
+
+// sourceWait is how long a source other than bd may take before the banner
+// goes on without it, well inside the hook's 30s.
+const sourceWait = 3 * time.Second
+
+// openPRs reads the repo's open PRs from GitHub. When gh cannot answer, it
+// returns a one-line note instead, so the banner still prints.
+func openPRs(ctx context.Context) ([]pr, string) {
+	// the wait is gh's alone: each rating read has its own (rating)
+	gh, cancel := context.WithTimeout(ctx, sourceWait)
+	defer cancel()
+	var prs []pr
+	if err := ghJSON(gh, &prs, "pr", "list", "--state", "open", "--json", prFields); err != nil {
+		return nil, "GitHub unavailable: " + why(gh, err)
+	}
+	for i := range prs {
+		prs[i] = rating(ctx, prs[i])
+	}
+	return prs, ""
+}
+
+// mergedPRs reads the repo's last merged PRs, for the beads they close. When
+// gh cannot answer, it returns a one-line note instead, so the banner says
+// it could not check.
+func mergedPRs(ctx context.Context) ([]pr, string) {
+	gh, cancel := context.WithTimeout(ctx, sourceWait)
+	defer cancel()
+	var prs []pr
+	if err := ghJSON(gh, &prs, "pr", "list", "--state", "merged", "--limit", "20", "--json", "number,title,body"); err != nil {
+		return nil, "merged PRs unavailable, so a bead they closed may still show open: " + why(gh, err)
+	}
+	return prs, ""
+}
+
+// mergedNext is the step a bead needs when a merged PR closes it and bd
+// still holds it open: close it, naming the PR. sdlc merge closes a PR's
+// beads, but dk merges the PRs he reviews on GitHub, where nothing does.
+func mergedNext(merged []pr, open []bead) (step, bool) {
+	for _, p := range merged {
+		for _, id := range closes(p.Body) {
+			if slices.ContainsFunc(open, func(b bead) bool { return b.ID == id }) {
+				n := strconv.Itoa(p.Number)
+				return step{stage: "ship", do: "close " + id + ": bd close " + id + " --reason " + shellQuote(closeReason(p)), why: "PR #" + n + " closes it and has merged, but bd still holds it open"}, true
+			}
+		}
+	}
+	return step{}, false
+}
+
+// shellQuote is s as one shell word, so a step run as written passes it
+// unchanged, whatever a PR title holds.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// prFields is what the engine reads of a PR.
+const prFields = "number,state,title,body,headRefName,headRefOid,statusCheckRollup,reviewDecision,files,comments,reviews"
+
+// why is the short reason a source failed.
+func why(ctx context.Context, err error) string {
+	var exit *exec.ExitError
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return "no answer in " + sourceWait.String()
+	case errors.Is(err, exec.ErrNotFound):
+		return "not installed"
+	case errors.As(err, &exit) && len(exit.Stderr) > 0:
+		line, _, _ := strings.Cut(strings.TrimSpace(string(exit.Stderr)), "\n")
+		return line
+	}
+	return err.Error()
+}
+
+// dkReviews is what a PR touches that only dk reviews: the spec, the gate
+// and what steers agents, hooks included, since a hook runs in every
+// session. reviewer (review.go) reads it. Not .claude-plugin/: a version bump only carries reviewed
+// changes. A name ending in "/" is a directory at the root. The module map
+// holds a repo's walls and test ceilings (mnemd); a repo without one is not
+// affected.
+var dkReviews = []string{"SPEC.md", "AGENTS.md", "CLAUDE.md", ".claude/", "hooks/", "bin/sdlc", "Makefile", ".golangci.yml", ".github/", "docs/module-map.yaml"}
