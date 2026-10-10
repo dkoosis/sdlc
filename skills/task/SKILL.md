@@ -6,7 +6,7 @@ description: Writes a task bead: a title naming the done state, its goal, what w
 Stored in bd as a child bead of its epic: Goal, What and Givens in the
 description, the acceptance criteria in their own field. Goal, What and
 Acceptance Criteria are the headings an epic and a PR also have
-(`docs/layout.md`, One shape). The exemplar is
+(README, One shape). The exemplar is
 `references/exemplar.md`.
 
 1. Read the exemplar and the epic's body (`bd show <epic>`). Each task

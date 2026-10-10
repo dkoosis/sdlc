@@ -52,12 +52,16 @@ Pins, inquiries and decisions are not stages of an epic. Each is a loop of its o
   why: it is an open question, and no settled bead can start
 ```
 
+## One shape
+
+An epic, a task and a PR open with the same three headings, in this order: `## Goal` (the finished state, written working backwards, ending with a line `North Star measure: …`), `## What` (what will be true, ending with `Not: …`; an epic adds `Spec: …`, what SPEC.md gains or changes, or none) and `## Acceptance Criteria` (one clause a line; a PR ticks its task's clauses word for word, each with its proof). Anything else follows the three. `bd lint` requires a task's Acceptance Criteria, and `bin/sdlc ship` refuses a PR body that lacks a heading or one of its bead's clauses.
+
 ## Using it
 
 - Install: `claude plugin marketplace add dkoosis/sdlc`, then `claude plugin install sdlc@sdlc`. That is the whole install. Every session then shows the banner, `sdlc` is on the Bash tool's PATH, and the skills are typed `/sdlc:<name>`. The marketplace also lists loto.
 - The plugin runs from a copy in Claude Code's plugin cache, and it stays current without dk: the marketplace has autoUpdate on, and `sdlc merge` refreshes the plugin as it merges a PR in this repo, so the next session runs the merge. The manifest names no version, so the commit is the version; a version line would hold every install at the cached copy.
 - `bin/sdlc` builds the engine into `.bin/` when the source is newer (it needs Go), then runs it.
-- `make check` runs vet, lint, the tests, the build, the size ceilings (`budget`) and the clone check (`dupe`, which needs `jscpd`), with no network.
+- `make check` runs vet, lint (with `dupl` for Go clones), the tests, the build and two ceilings (`budget`: the always-on bytes and the Go dependencies), with no network.
 - `bin/sdlc --outcomes` lists the last 50 merged PRs and whether a `fix:` commit touched their files within 14 days. It's the measure of whether changes hold.
 
 ## Where things are
@@ -66,6 +70,6 @@ Pins, inquiries and decisions are not stages of an epic. Each is a loop of its o
 - `AGENTS.md`: how agents work here, and what a reviewer checks.
 - `REVIEWERS.md`: the review bots: what each costs, how each is asked, where each is switched off, and how PRs are routed.
 - `cmd/sdlc/`: the engine; `bin/sdlc` runs it.
-- `skills/`: one folder for each thing sdlc writes or does that needs judgment, each with its recipe and exemplar; `docs/layout.md` lists them.
+- `skills/`: one folder for each thing sdlc writes or does that needs judgment. The folder name is the skill name (`skills/epic/` is `/sdlc:epic`), one level deep, because Claude Code loads plugin skills only there. Each holds its recipe (`SKILL.md`), what good looks like (`references/exemplar.md`) and any forked template in `assets/`, citing its source. Steps where the same facts always give the same action stay in the engine.
 - `.claude-plugin/`, `hooks/hooks.json`: the plugin and its two hooks: the banner at session start, and the guard before Read, Grep and Bash.
 - `.beads/`: the epics and beads.
