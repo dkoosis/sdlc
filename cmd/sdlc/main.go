@@ -141,6 +141,8 @@ type view struct {
 	star  string
 	epic  *epicView
 	last  *epicView
+	epics []epicView // the other open epics
+	drift []bead     // open beads with no open epic
 	work  work
 	prs   []pr
 	notes []string
@@ -152,6 +154,7 @@ type epicView struct {
 	id, title     string
 	stage         string
 	closed, total int
+	brief         string // its brief's one line
 	handoff       string
 }
 
@@ -201,6 +204,18 @@ func report(ctx context.Context, star string) (view, error) {
 		}
 		v.next = s.next()
 	}
+	epics, drift, err := openWork(ctx)
+	if err != nil {
+		return v, err
+	}
+	for _, e := range epics {
+		if v.epic != nil && e.ID == v.epic.id {
+			v.epic.brief = briefLine(ctx, e.Description)
+		} else {
+			v.epics = append(v.epics, epicView{id: e.ID, title: e.Title, stage: stageLabel(e), brief: briefLine(ctx, e.Description)})
+		}
+	}
+	v.drift = drift
 	if n := handoffNext(h.Text); n != "" {
 		v.next = step{stage: "build", do: n, why: "the last session's handoff, on " + on.ID + ", names it"}
 	}

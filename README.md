@@ -40,8 +40,11 @@ Pins, inquiries and decisions are not stages of an epic. Each is a loop of its o
 ▌ ★ sdlc keeps every session and agent pointed at dk's goal: …
 
 ◼ The banner tells the truth between epics and across PRs (9/11) sdlc-1sk
+  dk can see where each epic stands without asking.
   ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn
   handoff: this session finished the finish-line beads, all merged green …
+
+○ session banner shows only what starts the session (no open epic) sdlc-b6j
 
 ⎇ readme-loop · changed files: 1 · commits not pushed: 0
 

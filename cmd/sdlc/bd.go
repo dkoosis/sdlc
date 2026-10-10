@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -15,6 +16,7 @@ type bead struct {
 	Status      string   `json:"status"`
 	Type        string   `json:"issue_type"`
 	Labels      []string `json:"labels"`
+	Parent      string   `json:"parent"`
 	CreatedAt   string   `json:"created_at"`
 	ClosedAt    string   `json:"closed_at"`
 }
@@ -119,4 +121,77 @@ func lastHandoffOnClosed(ctx context.Context) (bead, comment, bool, error) {
 		}
 	}
 	return bead{}, comment{}, false, nil
+}
+
+// openWork is the open epics, and the open beads that serve none: a bead
+// serves an open epic when its parent, or a parent of that, is one.
+// Deferred beads are parked on purpose and are not read.
+func openWork(ctx context.Context) (epics, drift []bead, err error) {
+	var all []bead
+	if err := bdJSON(ctx, &all, "list", "--status", "open,in_progress,blocked", "--exclude-type", "event", "--limit", "0"); err != nil {
+		return nil, nil, err
+	}
+	byID := map[string]bead{}
+	for _, b := range all {
+		byID[b.ID] = b
+	}
+	for _, b := range all {
+		if b.Type == "epic" {
+			epics = append(epics, b)
+			continue
+		}
+		p, ok := byID[b.Parent]
+		for ok && p.Type != "epic" {
+			p, ok = byID[p.Parent]
+		}
+		if !ok {
+			drift = append(drift, b)
+		}
+	}
+	return epics, drift, nil
+}
+
+// stageLabel is the stage bd set-state recorded on an epic, as its
+// stage:<name> label.
+func stageLabel(b bead) string {
+	for _, l := range b.Labels {
+		if s, ok := strings.CutPrefix(l, "stage:"); ok {
+			return s
+		}
+	}
+	return "no stage"
+}
+
+// briefID is the nug id an epic's body names its brief by.
+var briefID = regexp.MustCompile(`Brief: nug ([0-9a-f]+)`)
+
+// briefLine is what the epic is for, from the brief its body names, read
+// from mnemd; "" when it names none.
+func briefLine(ctx context.Context, desc string) string {
+	m := briefID.FindStringSubmatch(desc)
+	if m == nil {
+		return ""
+	}
+	c, cancel := context.WithTimeout(ctx, sourceWait)
+	defer cancel()
+	out, err := command(c, "mnemd", "recall", "--id", m[1])
+	if err != nil {
+		return "brief " + m[1] + " unavailable: " + why(c, err)
+	}
+	return outcome(out)
+}
+
+// outcome is a brief's one line: the first sentence under its Outcome
+// heading (skills/brief/assets/template.md).
+func outcome(nug string) string {
+	_, after, _ := strings.Cut(nug, "## Outcome")
+	for line := range strings.Lines(after) {
+		if line = strings.TrimSpace(line); line != "" {
+			if i := strings.Index(line, ". "); i >= 0 {
+				line = line[:i+1]
+			}
+			return line
+		}
+	}
+	return ""
 }

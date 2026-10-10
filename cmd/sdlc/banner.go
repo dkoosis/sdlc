@@ -57,9 +57,10 @@ func strip(stage string, st style) string {
 }
 
 // banner is the report laid out to scan: ▌ the North Star, the bar on every wrapped line; ◼ the
-// epic and how many of its beads are closed; its stage strip; the last
+// epic and how many of its beads are closed; its brief's line; its stage strip; the last
 // handoff, dimmed, or with no epic open, ◻ the closed bead with the last
-// handoff and that handoff whole; ⎇ the branch, when it is not a clean main;
+// handoff and that handoff whole; ◼ each other open epic, its stage and its
+// brief's line; ○ each open bead with no open epic; ⎇ the branch, when it is not a clean main;
 // ◇ each open PR; ! each source that could not answer,
 // dimmed; ▶ the next step and its stage, with why, dimmed. A step that
 // writes an artifact names its skill after it. The glyphs carry the layout when color does not.
@@ -75,6 +76,7 @@ func banner(v view, st style, width int) string {
 	}
 	if e := v.epic; e != nil {
 		fmt.Fprintf(&b, "\n◼ %s (%d/%d) %s\n", e.title, e.closed, e.total, st.sgr("38;5;245", e.id))
+		b.WriteString(briefLines(e.brief, width))
 		fmt.Fprintf(&b, "  %s\n", strip(e.stage, st))
 		if e.handoff != "" {
 			b.WriteString(handoffLines(e.handoff, st, width))
@@ -83,6 +85,16 @@ func banner(v view, st style, width int) string {
 	if e := v.last; v.epic == nil && e != nil {
 		fmt.Fprintf(&b, "\n◻ %s (closed) %s\n", e.title, st.sgr("38;5;245", e.id))
 		b.WriteString(handoffLines(e.handoff, st, width))
+	}
+	if len(v.epics)+len(v.drift) > 0 {
+		b.WriteString("\n")
+	}
+	for _, e := range v.epics {
+		fmt.Fprintf(&b, "◼ %s (%s) %s\n", e.title, e.stage, st.sgr("38;5;245", e.id))
+		b.WriteString(briefLines(e.brief, width))
+	}
+	for _, d := range v.drift {
+		fmt.Fprintf(&b, "○ %s (no open epic) %s\n", d.Title, st.sgr("38;5;245", d.ID))
 	}
 	w := v.work
 	dirty := w.branch != "main" || w.changed+w.pending > 0
@@ -105,6 +117,15 @@ func banner(v view, st style, width int) string {
 	fmt.Fprintf(&b, "\n%s %s %s\n", st.sgr("38;5;179", "▶"), st.sgr("1", "Next ("+v.next.stage+"):"), do)
 	fmt.Fprintf(&b, "  %s\n", st.sgr("38;5;245", wrap("why: "+v.next.why, width-2, "  ")))
 	return b.String()
+}
+
+// briefLines is an epic's brief line, wrapped under itself; nothing when it
+// has none.
+func briefLines(brief string, width int) string {
+	if brief == "" {
+		return ""
+	}
+	return "  " + wrap(brief, width-2, "  ") + "\n"
 }
 
 // handoffLines is a handoff, dimmed: each answer on its own line, its label

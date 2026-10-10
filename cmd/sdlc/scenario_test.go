@@ -184,8 +184,9 @@ func pull(n int, body string) string {
 func TestScenarioBanner(t *testing.T) {
 	w := newWorld(t)
 	epic, bead := w.epic("build")
+	loose := w.bd("create", "Loose", "--silent")
 	report, err := w.sdlc("")
-	if want := "Ship it (0/1) " + epic + "\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n\n▶ Next (build): start " + bead; err != nil || !strings.Contains(report, want) {
+	if want := "Ship it (0/1) " + epic + "\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n\n○ Loose (no open epic) " + loose + "\n\n▶ Next (build): start " + bead; err != nil || !strings.Contains(report, want) {
 		t.Fatalf("got %v\n%s\nwant %q", err, report, want)
 	}
 	hook, err := w.sdlc("", "--hook")
