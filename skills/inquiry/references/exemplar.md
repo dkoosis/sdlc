@@ -1,10 +1,10 @@
 # Exemplar: an inquiry that ended in a decision (lane as the default commit path)
 
-**Why this one:** it is the inquiry that went the whole way. The Question is one question with numbered faces. The Hypothesis was revised when dk gave a direction, and it says so. The measurement was designed before any prototype, with a baseline. Non-goals and prior decisions are named by id. Status says `decided`, links the decision nug, and says what gets built next.
+**Why this one:** it went through all four steps. Frame: one question with numbered faces. Research: the survey it rests on is its own note, cited by id. Distill: the Hypothesis was rewritten when dk gave a direction, and says so; the measurement was designed before any prototype, with a baseline. Conclude: Status says `decided`, links the decision nug and says what gets built next.
 
-Its section names are older than `assets/template.md`: Hypothesis, Eval design and Status do the work of Current thinking, Open questions and Next. Follow the template's names; follow this Brief's discipline.
+Its section names are older than `assets/template.md`: Hypothesis, Eval design and Status do the work of Current thinking, Open questions and Next. Follow the template's names; follow this inquiry's discipline.
 
-*Source: vault `Inquiries/lane-as-default-commit-path/Brief.md`, opened and decided 2026-09-07 (decision nug e10cdeda65c9). dk picked it, 2026-10-01. Frontmatter dropped except its status; the body is unchanged.*
+*Source: vault nug fe3569d11cfc, opened and decided 2026-09-07 (decision nug e10cdeda65c9). dk picked it, 2026-10-01. Frontmatter dropped except its status; the body is unchanged.*
 
 ---
 
