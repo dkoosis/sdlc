@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // style is how much terminal styling the banner may use.
@@ -56,17 +56,22 @@ func strip(stage string, st style) string {
 	return strings.Join(parts, "  ")
 }
 
-// banner is the report laid out to scan: ▌ the North Star, the bar on every wrapped line; ◼ the
-// epic and how many of its beads are closed; its brief's line; its stage strip; the last
+// banner is the report laid out to scan: ▌ the North Star, the bar on
+// every wrapped line and each line a link to its note; ◼ the epic and how
+// many of its beads are closed; its brief's line; its stage strip; the last
 // handoff, dimmed, or with no epic open, ◻ the closed bead with the last
 // handoff and that handoff whole; ◼ each other open epic, its stage and its
-// brief's line; ○ each open bead with no open epic; ⎇ the branch, when it is not a clean main;
-// ◇ each open PR; ! each source that could not answer,
+// brief's line; ○ each open bead with no open epic; ⎇ the branch, when it
+// is not a clean main; ◇ each open PR; ! each source that could not answer,
 // dimmed; ▶ the next step and its stage, with why, dimmed. A step that
-// writes an artifact names its skill after it. The glyphs carry the layout when color does not.
+// writes an artifact names its skill after it. The glyphs carry the layout
+// when color does not.
 func banner(v view, st style, width int) string {
 	var b strings.Builder
-	for i, line := range strings.Split(wrap(v.star, width-4, ""), "\n") {
+	for i, line := range strings.Split(wrap(v.star.text, width-4, ""), "\n") {
+		if v.star.url != "" && st != plain {
+			line = "\x1b]8;;" + v.star.url + "\x1b\\" + line + "\x1b]8;;\x1b\\"
+		}
 		if i == 0 {
 			line = "★ " + line
 		} else {
@@ -161,7 +166,7 @@ func wrap(s string, width int, indent string) string {
 	n := 0
 	for i, w := range strings.Fields(s) {
 		switch {
-		case i > 0 && n+1+visible(w) > width:
+		case i > 0 && n+1+utf8.RuneCountInString(w) > width:
 			b.WriteString("\n" + indent)
 			n = 0
 		case i > 0:
@@ -169,18 +174,9 @@ func wrap(s string, width int, indent string) string {
 			n++
 		}
 		b.WriteString(w)
-		n += visible(w)
+		n += utf8.RuneCountInString(w)
 	}
 	return b.String()
-}
-
-// termEscapes is every terminal escape a word may carry: a CSI colour or an
-// OSC 8 hyperlink; they take no columns.
-var termEscapes = regexp.MustCompile("\x1b\\[[0-9;]*m|\x1b]8;;[^\x1b]*\x1b\\\\")
-
-// visible is the columns a word fills on screen.
-func visible(w string) int {
-	return len([]rune(termEscapes.ReplaceAllString(w, "")))
 }
 
 // termWidth is the width the banner may fill: dk's terminal less Claude

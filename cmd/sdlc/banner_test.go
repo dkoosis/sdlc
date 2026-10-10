@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,8 +11,9 @@ import (
 )
 
 // The North Star, found through mnemd by kind and project, is shown whole,
-// wrapped under its first word; the next step has its stage and why; plain
-// output has no escape codes and NO_COLOR keeps only bold.
+// wrapped under its first word, each line a link to its note when styled;
+// the next step has its stage and why; plain output has no escape codes and
+// NO_COLOR keeps only bold.
 func TestBanner(t *testing.T) {
 	star := fakeNorthStar(t)
 	e := &epicView{id: "e-1", title: "Ship it", stage: "build", closed: 2, total: 5, handoff: "handoff: built it"}
@@ -40,6 +42,9 @@ func TestBanner(t *testing.T) {
 	if got := banner(v, bold, 80); strings.Contains(got, "38;5;") || !strings.Contains(got, "\033[1mNext (build):") {
 		t.Errorf("bold banner should only embolden: %q", got)
 	}
+	if got := banner(v, color, 24); strings.Count(got, "\x1b]8;;"+star.url+"\x1b\\") != 3 {
+		t.Errorf("each North Star line should link to its note: %q", got)
+	}
 	if got := banner(v, color, 80); !strings.Contains(got, "\033[38;5;179m▶") || !strings.Contains(got, "\033[38;5;108m▪ plan") || !strings.Contains(got, "\033[38;5;179m▪ \033[1mbuild") {
 		t.Errorf("color banner should paint the marks gold: %q", got)
 	}
@@ -48,7 +53,7 @@ func TestBanner(t *testing.T) {
 // Open PRs and a source that could not answer sit between the epic and the
 // next step; with no epic open, the banner still names the next step.
 func TestBannerPRsAndNotes(t *testing.T) {
-	v := view{star: "s", work: work{branch: "b", changed: 2, pending: 1}, prs: []pr{{Number: 9, Title: "feat: x"}}, notes: []string{"GitHub unavailable: no answer in 3s"}, next: step{stage: "discover", do: "open an epic", why: "none is open"}}
+	v := view{star: link{text: "s"}, work: work{branch: "b", changed: 2, pending: 1}, prs: []pr{{Number: 9, Title: "feat: x"}}, notes: []string{"GitHub unavailable: no answer in 3s"}, next: step{stage: "discover", do: "open an epic", why: "none is open"}}
 	want := "▌ ★ s\n\n⎇ b · changed files: 2 · commits not pushed: 1\n◇ #9 feat: x · CI running\n! GitHub unavailable: no answer in 3s\n\n▶ Next (discover): open an epic\n  why: none is open\n"
 	if got := banner(v, plain, 80); got != want {
 		t.Errorf("got %q\nwant %q", got, want)
@@ -58,7 +63,7 @@ func TestBannerPRsAndNotes(t *testing.T) {
 // With no epic open, the banner shows the closed epic with the last handoff,
 // and the handoff whole, its own next included.
 func TestBannerLastHandoff(t *testing.T) {
-	v := view{star: "s", work: work{branch: "main"}, last: &epicView{id: "e-1", title: "Ship it", handoff: "handoff: shipped. next: dk names the goal"}, next: step{stage: "discover", do: "dk names the next epic's goal", why: "no epic is open"}}
+	v := view{star: link{text: "s"}, work: work{branch: "main"}, last: &epicView{id: "e-1", title: "Ship it", handoff: "handoff: shipped. next: dk names the goal"}, next: step{stage: "discover", do: "dk names the next epic's goal", why: "no epic is open"}}
 	want := "▌ ★ s\n\n◻ Ship it (closed) e-1\n  handoff: shipped. next: dk names the goal\n\n▶ Next (discover): dk names the next epic's goal\n  why: no epic is open\n"
 	if got := banner(v, plain, 80); got != want {
 		t.Errorf("got %q\nwant %q", got, want)
@@ -106,21 +111,21 @@ func TestHookSplitsReport(t *testing.T) {
 	}
 }
 
-// At the vault root the ★ line sends dk to the cockpit and the hook carries
+// At the vault root the ★ line sends dk to the threads page and the hook carries
 // the page; a vault without one says so.
-func TestCockpit(t *testing.T) {
+func TestThreads(t *testing.T) {
 	vault := t.TempDir()
-	if star, page := cockpit(vault); !strings.Contains(star, "no areas/cockpit.md") || page != "" {
+	if star, page := threads(vault); !strings.Contains(star.text, "no areas/threads.md") || star.url != "" || page != "" {
 		t.Errorf("missing page: got %q, %q", star, page)
 	}
 	if err := os.MkdirAll(filepath.Join(vault, "areas"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(vault, "areas", "cockpit.md"), []byte("# Cockpit\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(vault, "areas", "threads.md"), []byte("# Threads\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	star, page := cockpit(vault)
-	if !strings.Contains(star, "\x1b]8;;obsidian://open?vault="+filepath.Base(vault)+"&file=journal/") || !strings.Contains(star, "daily brief") || !strings.Contains(page, "# Cockpit") {
+	star, page := threads(vault)
+	if !strings.HasPrefix(star.url, "obsidian://open?path="+url.QueryEscape(filepath.Join(vault, "journal")+"/")) || star.text != "dk: daily brief" || !strings.Contains(page, "# Threads") {
 		t.Errorf("got %q, %q", star, page)
 	}
 	if !isVault(vault, vault+"/") || isVault(vault, t.TempDir()) {
@@ -129,12 +134,13 @@ func TestCockpit(t *testing.T) {
 }
 
 // fakeNorthStar puts a fake mnemd on PATH that finds two North Stars, and
-// returns the headline northStar reads for the one whose project is sdlc.
-// Without mnemd the banner says so.
-func fakeNorthStar(t *testing.T) string {
+// returns the line northStar reads for the one whose project is sdlc: its
+// headline, linked to its note. Without mnemd, or without one for the
+// project, the line says it is missing.
+func fakeNorthStar(t *testing.T) link {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
-	if got := northStar(context.Background(), "/p/dk/sdlc"); got != "sdlc: no North Star, mnemd did not answer" {
+	if got := northStar(context.Background(), "/p/dk/sdlc"); got != (link{text: "north star missing!"}) {
 		t.Errorf("without mnemd: %q", got)
 	}
 	files := map[string]string{
@@ -147,8 +153,12 @@ func fakeNorthStar(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	if got := northStar(context.Background(), "/p/dk/snipe"); got != "snipe: no North Star in mnemd" {
+	if got := northStar(context.Background(), "/p/dk/snipe"); got != (link{text: "north star missing!"}) {
 		t.Errorf("no North Star for the project: %q", got)
 	}
-	return northStar(context.Background(), "/p/dk/sdlc")
+	star := northStar(context.Background(), "/p/dk/sdlc")
+	if want := "obsidian://open?path=" + strings.ReplaceAll(url.QueryEscape(dir+"/ns.md"), "+", "%20"); star.url != want {
+		t.Errorf("link: got %q, want %q", star.url, want)
+	}
+	return star
 }
