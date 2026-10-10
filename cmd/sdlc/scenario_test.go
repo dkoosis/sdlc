@@ -569,8 +569,8 @@ func TestScenarioWrap(t *testing.T) {
 	}
 	w.assertTidied(t)
 	got, _ := w.sdlc("")
-	if !strings.Contains(strings.Join(strings.Fields(got), " "), "handoff: where: PR 9 merged. added: a test. aligned: yes") { // the banner wraps to the terminal's width
-		t.Errorf("the banner does not show the handoff: got\n%s", got)
+	if g := strings.Join(strings.Fields(got), " "); !strings.Contains(g, ": PR 9 merged.") || strings.Contains(g, "added:") { // the banner wraps to the terminal's width
+		t.Errorf("the banner should show only where the last session left off: got\n%s", got)
 	}
 }
 

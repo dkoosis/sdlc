@@ -58,11 +58,11 @@ func strip(stage string, st style) string {
 
 // banner is the report laid out to scan: ▌ the North Star, the bar on
 // every wrapped line and each line a link to its note; ◼ the epic and how
-// many of its beads are closed; its brief's line; its stage strip; the last
-// handoff, dimmed, or with no epic open, ◻ the closed bead with the last
-// handoff and that handoff whole; ◼ each other open epic, its stage and its
+// many of its beads are closed; its brief's line; its stage strip; what the
+// last session left, dimmed, or with no epic open, ◻ the closed bead with
+// the last handoff and what that session left; ◼ each other open epic, its stage and its
 // brief's line; ○ each open bead with no open epic; ⎇ the branch, when it
-// is not a clean main; ◇ each open PR; ! each source that could not answer,
+// is not a clean main, and its counts that are not zero; ◇ each open PR; ! each source that could not answer,
 // dimmed; ▶ the next step and its stage, with why, dimmed. A step that
 // writes an artifact names its skill after it. The glyphs carry the layout
 // when color does not.
@@ -107,7 +107,14 @@ func banner(v view, st style, width int) string {
 		b.WriteString("\n")
 	}
 	if dirty {
-		fmt.Fprintf(&b, "⎇ %s · changed files: %d · commits not pushed: %d\n", w.branch, w.changed, w.pending)
+		line := "⎇ " + w.branch
+		if w.changed > 0 {
+			line += " · changed files: " + strconv.Itoa(w.changed)
+		}
+		if w.pending > 0 {
+			line += " · commits not pushed: " + strconv.Itoa(w.pending)
+		}
+		b.WriteString(line + "\n")
 	}
 	for _, p := range v.prs {
 		fmt.Fprintf(&b, "◇ #%d %s\n", p.Number, wrap(p.Title+" · CI "+p.ci()+review(p), width-4-len(strconv.Itoa(p.Number)), "  "))
@@ -133,19 +140,9 @@ func briefLines(brief string, width int) string {
 	return "  " + wrap(brief, width-2, "  ") + "\n"
 }
 
-// handoffLines is a handoff, dimmed: each answer on its own line, its label
-// first, wrapped under itself. One in the old one-paragraph form, which
-// does not open "handoff:" on a line of its own, is one block.
+// handoffLines is what the last session left, dimmed, wrapped under itself.
 func handoffLines(h string, st style, width int) string {
-	indent, lines := "  ", []string{h}
-	if strings.HasPrefix(h, "handoff:\n") {
-		indent, lines = "    ", strings.Split(h, "\n")
-	}
-	var b strings.Builder
-	for _, line := range lines {
-		fmt.Fprintf(&b, "  %s\n", st.sgr("38;5;245", wrap(line, width-len(indent), indent)))
-	}
-	return b.String()
+	return "  " + st.sgr("38;5;245", wrap(h, width-4, "    ")) + "\n"
 }
 
 // review is the PR's review state, when it has one.

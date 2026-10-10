@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 // stages is the map, in order (SPEC.md, R1).
@@ -201,6 +202,23 @@ func handoffNext(text string) string {
 	}
 	line, _, _ := strings.Cut(text[i+len("next:"):], "\n")
 	return strings.TrimSpace(line)
+}
+
+// lastSession is what the banner shows of a handoff: its where: answer, or
+// an old one-paragraph handoff up to its own next, named the last session's
+// and dated, so a side quest's note does not read as the epic's state.
+func lastSession(h comment) string {
+	text := strings.TrimSpace(strings.TrimPrefix(withoutNext(h.Text), "handoff:"))
+	for line := range strings.Lines(h.Text) {
+		if where, ok := strings.CutPrefix(line, "where:"); ok {
+			text = strings.TrimSpace(where)
+		}
+	}
+	label := "last session"
+	if t, err := time.Parse(time.RFC3339, h.CreatedAt); err == nil {
+		label += " (" + t.Local().Format("01-02") + ")"
+	}
+	return label + ": " + text
 }
 
 // withoutNext is a handoff's text up to its own "next:", however spelled,
