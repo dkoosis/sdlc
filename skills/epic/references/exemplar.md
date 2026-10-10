@@ -14,6 +14,8 @@ exemplar had no North Star measure and an older body shape, so its body is
 dropped. Its `Spec:` line was added here on 2026-10-04, when dk decided each epic states its spec change. The breakdown is sdlc-old's `exemplars/plan/reference-exemplar-epic-as-beads.md`
 (epic `sd-paf7`), its children, edges and "Not split out" quoted unchanged.*
 
+*Background: Anthropic's AI-Native SDLC Playbook, nug 7744a197cc7b; its Applicability section compares its spec.md and plan.md with the epic and its beads.*
+
 ---
 
 ## The body: sdlc-vsq
