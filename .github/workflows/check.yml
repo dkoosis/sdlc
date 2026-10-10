@@ -24,8 +24,6 @@ jobs:
           curl -sSfL --retry 3 https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh \
             | sh -s -- -b "$(go env GOPATH)/bin" "$(awk '/^GOLANGCI_LINT_VER :=/{print $3}' Makefile)"
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-      - name: jscpd (pinned in Makefile)
-        run: npm install -g "jscpd@$(awk '/^JSCPD_VER :=/{print $3}' Makefile)"
       - name: bd (the scenarios run the real one; the release dk runs, checked by its sha256)
         run: |
           set -euo pipefail

@@ -1,7 +1,7 @@
 # Exemplar: a PR in the one shape (sdlc PR 46)
 
-**Why this one:** it is the first PR in the shape of `docs/layout.md`, One
-shape, and the PR on which dk judged that shape. The callout names the one
+**Why this one:** it is the first PR in the one shape (README, One
+shape), and the PR on which dk judged that shape. The callout names the one
 thing dk decides. Goal and What read in seconds; the Goal pictures the finished state and names the North Star measure it serves. The checklist is the
 bead's acceptance clauses word for word, each ticked with its proof, and the
 one that waits for dk is left open. The gate, the red-then-green tests and how

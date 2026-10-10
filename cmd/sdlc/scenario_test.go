@@ -575,10 +575,16 @@ func TestScenarioWrap(t *testing.T) {
 }
 
 // With no epic in progress, wrap tidies and writes the handoff on the bead
-// that closed last, whatever its type; with none closed, it writes none.
+// that closed last, whatever its type; with none closed, it writes none. It
+// runs where loto is not installed: only bd and the system's tools are on PATH.
 func TestScenarioWrapNoEpic(t *testing.T) {
 	w := newWorld(t)
 	w.leaveBranches()
+	bd, err := exec.LookPath("bd")
+	must(t, err)
+	must(t, os.Remove(w.dir+"/bin/loto"))
+	must(t, os.Symlink(bd, w.dir+"/bin/bd"))
+	w.env = append(w.env, "PATH="+w.dir+"/bin:/usr/bin:/bin")
 	if got, err := w.sdlc("", "wrap"); err != nil || !strings.HasSuffix(got, "no epic is in progress and no bead is closed, so no handoff is written") || !strings.Contains(got, "not on GitHub, kept: ") {
 		t.Fatalf("got %v\n%s", err, got)
 	}

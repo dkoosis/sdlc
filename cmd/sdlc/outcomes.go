@@ -14,40 +14,6 @@ const fixWindow = 14 * 24 * time.Hour
 
 const clean = "clean"
 
-// pr is the part of a PR the engine reads: the metric reads merged ones,
-// the banner open ones.
-type pr struct {
-	Number         int       `json:"number"`
-	State          string    `json:"state"`
-	Branch         string    `json:"headRefName"`
-	Head           string    `json:"headRefOid"`
-	Title          string    `json:"title"`
-	Draft          bool      `json:"isDraft"`
-	MergedAt       time.Time `json:"mergedAt"`
-	Files          []file    `json:"files"`
-	Checks         []check   `json:"statusCheckRollup"`
-	ReviewDecision string    `json:"reviewDecision"`
-	Body           string    `json:"body"`
-	Comments       []say     `json:"comments"`
-	Reviews        []say     `json:"reviews"`
-	// Score is snipe's 0-1 risk score for the diff, nil when it gave none,
-	// and Unscored is why (score, review.go).
-	Score    *float64 `json:"-"`
-	Unscored string   `json:"-"`
-	// Rating is the rating on the PR's head, "<level>: <why>" (rated,
-	// review.go); "" when the head carries none.
-	Rating string `json:"-"`
-	// Behind is how many commits main has that the head lacks (readPR,
-	// merge.go); 0 when the banner lists PRs, which does not ask.
-	Behind int `json:"-"`
-}
-
-type file struct {
-	Path      string `json:"path"`
-	Additions int    `json:"additions"`
-	Deletions int    `json:"deletions"`
-}
-
 // outcomes is the review metric: for each of the last 50 merged PRs, whether
 // a fix within fixWindow changed lines it wrote. A fixed PR means the review
 // brief (AGENTS.md, Review) missed something; the tally is what to refine.

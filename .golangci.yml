@@ -3,8 +3,7 @@ version: "2"
 # golangci's standard set (errcheck, govet, ineffassign, staticcheck, unused)
 # plus gofmt. Nothing more until a finding here would have paid for it.
 #
-# dupl is the one addition: it finds Go clones, which jscpd miscounts (make
-# dupe reads the rest). Tests are left out.
+# dupl is the one addition: it finds Go clones. Tests are left out.
 run:
   modules-download-mode: readonly
 

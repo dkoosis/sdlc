@@ -1,6 +1,6 @@
 # Reviewers
 
-Which review bots can post on our PRs, what each costs, how each is asked, and where each one's own trigger is switched off. This is the one place that is edited. The engine's routing rule is `reviewer` in `cmd/sdlc/review.go` (see Routing).
+Which review bots can post on our PRs, what each costs, how each is asked, and where each one's own trigger is switched off. Who is asked comes from the code, not this file: the routing in `cmd/sdlc/review.go` (`reviewer`, `forMedium`, `forLow`) is the source, and only cubic and codex are wired into it. This file holds what the code cannot: cost, limits, switches and traps (see Routing).
 
 Facts here were carried from sdlc-old on 2026-10-01 (`plugins/sdlc/references/guide-pr-review.md` and `reviewers.tsv`). Each carries the date it was last seen to be true. Before relying on one, run the command under Check.
 
@@ -18,8 +18,8 @@ Facts here were carried from sdlc-old on 2026-10-01 (`plugins/sdlc/references/gu
 |---|---|---|---|---|---|---|
 | cubic | `gh pr comment <n> --body "@cubic-dev-ai review this PR"` | Team, one seat, $40/mo | 40,000 reviewed lines a month | every repo | 1 | - |
 | codex | `gh pr comment <n> --body "@codex review"` | ChatGPT Plus, $20/mo | a shared weekly quota | every repo | 2 | - |
-| copilot | `gh pr edit <n> --add-reviewer @copilot` | Copilot Pro, $10/mo | 300 premium requests a month, 13 per review: about 23 reviews | every repo | 3 | 2026-10-01 |
-| surmado | `gh pr comment <n> --body /rerun-review` | Standard, $15/mo | 100 reviews a month; each push or rerun is one more | cc-plugins, ferret, memorybench, mnemd, orca, sdlc-old, snipe | 4 | 2026-12-31 |
+| copilot (not wired) | `gh pr edit <n> --add-reviewer @copilot` | Copilot Pro, $10/mo | 300 premium requests a month, 13 per review: about 23 reviews | every repo | 3 | 2026-10-01 |
+| surmado (not wired) | `gh pr comment <n> --body /rerun-review` | Standard, $15/mo | 100 reviews a month; each push or rerun is one more | cc-plugins, ferret, memorybench, mnemd, orca, sdlc-old, snipe | 4 | 2026-12-31 |
 | CodeRabbit | not used | free on public repos | rate-limits private repos | installed, never asked | - | - |
 
 Rank 1 is best. The ranks were seeded from a measurement on 2026-09-17: cubic never refused and posted the least filler. Through 2026-09-25 cubic had answered 126 PRs with 212 inline findings and no refusals. sdlc is a private repo, and surmado has never reviewed in it.
@@ -72,4 +72,4 @@ snipe's score runs from 0 to 1 and has no bands; the cut-offs are sdlc's (snipe'
 - The banner's next step names the comment that asks the bot. `bin/sdlc merge <pr>` refuses until that bot has left a review, then until every finding has a reply or a resolution.
 - A review is a review object from the bot's login, or codex's comment that it found nothing, which starts `Codex Review:`. The engine reads no other bot prose. A bot that answers with any other comment (out of budget, cannot see the repo) has not reviewed: read the comment, and bench the bot by adding its line to `benched.tsv`. The next reviewer in the row is then named, or no one.
 - snipe gives no score when it cannot measure: no changed Go files, a stale or missing index, the branch not fetched, or snipe not installed. No score is not a low score.
-- copilot and surmado are not in the table yet.
+- copilot and surmado are not wired: the engine never asks them.
