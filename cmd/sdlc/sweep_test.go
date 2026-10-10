@@ -31,11 +31,7 @@ func TestSweepStep(t *testing.T) {
 		{"green, behind main: update", "update", "", pr{Checks: green, Files: code, Behind: 1}},
 	}
 	finding := []thread{{Path: "cmd/x.go"}}
-	finding[0].Comments.Nodes = make([]struct {
-		Author struct {
-			Login string `json:"login"`
-		} `json:"author"`
-	}, 1)
+	finding[0].Comments.Nodes = []say{by("", "")}
 	for _, tt := range tests {
 		do, b, why := sweepStep(tt.pr, finding[:strings.Count(tt.name, "finding")], nil)
 		if do != tt.want || b.name != tt.bot || do != "merge" && why == "" {

@@ -54,11 +54,7 @@ type file struct {
 // to refine.
 func outcomes(ctx context.Context) (string, error) {
 	var prs []pr
-	raw, err := command(ctx, "gh", "pr", "list", "--state", "merged", "--limit", "50", "--json", "number,title,mergedAt,files")
-	if err != nil {
-		return "", err
-	}
-	if err := decode(raw, &prs); err != nil {
+	if err := ghJSON(ctx, &prs, "pr", "list", "--state", "merged", "--limit", "50", "--json", "number,title,mergedAt,files"); err != nil {
 		return "", err
 	}
 	var b strings.Builder

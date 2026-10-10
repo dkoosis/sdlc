@@ -129,9 +129,7 @@ func tracked(ctx context.Context, since string) string {
 		Number                            int
 		Title, State, CreatedAt, MergedAt string
 	}
-	if raw, err := command(ctx, "gh", "pr", "list", "--state", "all", "--limit", "50", "--json", "number,title,state,createdAt,mergedAt"); err == nil {
-		_ = decode(raw, &all)
-	}
+	_ = ghJSON(ctx, &all, "pr", "list", "--state", "all", "--limit", "50", "--json", "number,title,state,createdAt,mergedAt")
 	for _, p := range all {
 		if p.CreatedAt > since || p.MergedAt > since {
 			prs = append(prs, fmt.Sprintf("#%d %s (%s)", p.Number, p.Title, strings.ToLower(p.State)))

@@ -67,7 +67,8 @@ func (s state) inPR() (all, ready bool) {
 		if p == nil {
 			return false, false
 		}
-		ready = ready && refusal(*p, nil, s.benched) == ""
+		what, _, _ := waitsOn(*p, nil, s.benched)
+		ready = ready && what == ""
 	}
 	return true, ready
 }
@@ -193,22 +194,12 @@ func lastHandoff(comments []comment) (comment, bool) {
 	return comment{}, false
 }
 
-// handoffNext is a handoff's own next step: the rest of the line after its
-// "next:", however spelled; "" when it names none.
-func handoffNext(text string) string {
-	i := strings.Index(strings.ToLower(text), "next:")
-	if i < 0 {
-		return ""
-	}
-	line, _, _ := strings.Cut(text[i+len("next:"):], "\n")
-	return strings.TrimSpace(line)
-}
-
 // lastSession is what the banner shows of a handoff: its where: answer, or
 // an old one-paragraph handoff up to its own next, named the last session's
 // and dated, so a side quest's note does not read as the epic's state.
 func lastSession(h comment) string {
-	text := strings.TrimSpace(strings.TrimPrefix(withoutNext(h.Text), "handoff:"))
+	before, _ := cutNext(h.Text)
+	text := strings.TrimSpace(strings.TrimPrefix(before, "handoff:"))
 	for line := range strings.Lines(h.Text) {
 		if where, ok := strings.CutPrefix(line, "where:"); ok {
 			text = strings.TrimSpace(where)
@@ -221,11 +212,14 @@ func lastSession(h comment) string {
 	return label + ": " + text
 }
 
-// withoutNext is a handoff's text up to its own "next:", however spelled,
-// so the engine's next is the only one shown.
-func withoutNext(text string) string {
-	if i := strings.Index(strings.ToLower(text), "next:"); i >= 0 {
-		text = text[:i]
+// cutNext splits a handoff at its own "next:", however spelled: the text
+// before it, so the engine's next is the only one shown, and the rest of
+// that line, the step it names ("" when it names none).
+func cutNext(text string) (before, next string) {
+	i := strings.Index(strings.ToLower(text), "next:")
+	if i < 0 {
+		return strings.TrimRight(text, " ;.\n"), ""
 	}
-	return strings.TrimRight(text, " ;.\n")
+	line, _, _ := strings.Cut(text[i+len("next:"):], "\n")
+	return strings.TrimRight(text[:i], " ;.\n"), strings.TrimSpace(line)
 }
