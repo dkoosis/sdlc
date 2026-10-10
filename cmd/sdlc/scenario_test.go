@@ -184,8 +184,9 @@ func pull(n int, body string) string {
 func TestScenarioBanner(t *testing.T) {
 	w := newWorld(t)
 	epic, bead := w.epic("build")
+	loose := w.bd("create", "Loose", "--silent")
 	report, err := w.sdlc("")
-	if want := "Ship it (0/1) " + epic + "\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n\n▶ Next (build): start " + bead; err != nil || !strings.Contains(report, want) {
+	if want := "Ship it (0/1) " + epic + "\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n\n○ Loose (no open epic) " + loose + "\n\n▶ Next (build): start " + bead; err != nil || !strings.Contains(report, want) {
 		t.Fatalf("got %v\n%s\nwant %q", err, report, want)
 	}
 	hook, err := w.sdlc("", "--hook")
@@ -198,6 +199,13 @@ func TestScenarioBanner(t *testing.T) {
 	}
 	if escapes.ReplaceAllString(strings.TrimSpace(h.SystemMessage), "") != strings.TrimSpace(report) || strings.TrimSpace(h.HookSpecificOutput.AdditionalContext) != strings.TrimSpace(report) {
 		t.Errorf("--hook: systemMessage %q, context %q", h.SystemMessage, h.HookSpecificOutput.AdditionalContext)
+	}
+	// a bead under a closed parent still serves the epic above it
+	mid := w.bd("create", "Mid", "--parent", epic, "--silent")
+	w.bd("create", "Deep", "--parent", mid, "--silent")
+	w.bd("close", mid, "--force")
+	if deep, _ := w.sdlc(""); strings.Contains(deep, "Deep (no open epic)") {
+		t.Errorf("a bead under a closed parent is not drift:\n%s", deep)
 	}
 }
 
