@@ -66,7 +66,7 @@ func TestPublish(t *testing.T) {
 case "$*" in
   "plugin marketplace list --json") echo '[{"name":"cc-plugins","repo":"dkoosis/cc-plugins","installLocation":"` + market + `"}]';;
   "plugin list --json") echo '` + list + `';;
-  "plugin update boot@cc-plugins") mkdir -p ` + cache + `;;
+  "plugin update boot@cc-plugins") [ -n "$FAIL" ] && exit 1; mkdir -p ` + cache + `;;
 esac`,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
@@ -89,5 +89,18 @@ esac`,
 	}
 	if msg := publish(context.Background(), pr{Files: []file{{Path: "scripts/x.sh"}}}); msg != "" {
 		t.Errorf("a PR that touches no plugin published: %q", msg)
+	}
+
+	// A failed update keeps the cached copy and does not claim it published.
+	if err := os.WriteFile(stale, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAIL", "1")
+	msg = publish(context.Background(), pr{Files: []file{{Path: "plugins/boot/hooks/hooks.json"}}})
+	if !strings.HasPrefix(msg, "✗ boot@cc-plugins not published") || strings.Contains(msg, "published boot") {
+		t.Errorf("after a failed update: %q", msg)
+	}
+	if !exists(stale) {
+		t.Error("a failed update lost the cached copy")
 	}
 }

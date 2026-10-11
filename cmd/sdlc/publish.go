@@ -82,21 +82,36 @@ func publish(ctx context.Context, p pr) string {
 		return msg.String() + "✗ not published: no marketplace on this machine lists " + strings.Join(names, ", ") + "\n"
 	}
 	before := installedPlugins(ctx)
+	failed := map[string]bool{}
 	for _, id := range ids {
 		want := wantVersion(show, plugins, strings.Split(id, "@")[0])
 		args := []string{"plugin", "update", id}
-		if have, ok := before[id]; !ok {
+		have, ok := before[id]
+		aside := ""
+		if !ok {
 			args = []string{"plugin", "install", id}
-		} else if want != "" && have.Version == want {
-			// Same version: claude keeps the cached copy, so drop it and let update fetch the merged one.
-			_ = os.RemoveAll(have.Path)
+		} else if want != "" && have.Version == want && os.Rename(have.Path, have.Path+".stale") == nil {
+			// Same version: claude keeps the cached copy, so move it aside and
+			// let update fetch the merged one; it comes back if the update fails.
+			aside = have.Path + ".stale"
 		}
-		if _, err := command(ctx, "claude", args...); err != nil {
+		_, err := command(ctx, "claude", args...)
+		if err != nil {
+			failed[id] = true
 			fmt.Fprintf(&msg, "✗ %s not published: %v\n", id, err)
+		}
+		if aside != "" && err != nil {
+			_ = os.RemoveAll(have.Path)
+			_ = os.Rename(aside, have.Path)
+		} else if aside != "" {
+			_ = os.RemoveAll(aside)
 		}
 	}
 	after := installedPlugins(ctx)
 	for _, id := range ids {
+		if failed[id] {
+			continue
+		}
 		got, want := after[id], wantVersion(show, plugins, strings.Split(id, "@")[0])
 		switch {
 		case got.ID == "" || !exists(got.Path):
