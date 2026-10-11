@@ -58,7 +58,7 @@ An epic, a task and a PR open with the same three headings, in this order: `## G
 
 ## Using it
 
-- Install: `claude plugin marketplace add dkoosis/sdlc`, then `claude plugin install sdlc@sdlc`. That is the whole install. Every session then shows the banner, `sdlc` is on the Bash tool's PATH, and the skills are typed `/sdlc:<name>`. The marketplace also lists loto.
+- Install: `claude plugin marketplace add dkoosis/sdlc`, then `claude plugin install sdlc@sdlc`. That is the whole install. Every session then shows the banner, `sdlc` is on the Bash tool's PATH, and the skills are typed `/sdlc:<name>`; `/sdlc:help` says which one fits and where each artifact lives. The marketplace also lists loto.
 - The plugin runs from a copy in Claude Code's plugin cache, and it stays current without dk: the marketplace has autoUpdate on, and `sdlc merge` refreshes the plugin as it merges a PR in this repo, so the next session runs the merge. The manifest names no version, so the commit is the version; a version line would hold every install at the cached copy.
 - `bin/sdlc` builds the engine into `.bin/` when the source is newer (it needs Go), then runs it.
 - `make check` runs vet, lint (with `dupl` for Go clones), the tests, the build and two ceilings (`budget`: the always-on bytes and the Go dependencies), with no network.

@@ -1,0 +1,48 @@
+---
+name: help
+description: Says which sdlc skill fits the situation, and where each artifact sdlc writes lives. Use when dk or an agent does not know what is open, which skill to use, or where a thing belongs.
+---
+
+Recommend the next thing to type; don't run it. Open a skill's `SKILL.md` before saying what it does.
+
+## What is open
+
+- this repo: `bin/sdlc`
+- epics, all repos: `for d in ~/Projects/dk/*/; do [ -d "$d.beads" ] && (cd "$d" && bd list --type epic --status open 2>/dev/null | grep '\[epic\]' | sed "s|^|$(basename "$d") |"); done`
+- inquiries: `mnemd recall --kind reference/inquiry --limit 0` (kind in frontmatter, not folder)
+- open pins: `mnemd recall --kind reference/pin --limit 0 | grep -B1 -- '- \[ \]'`
+
+## Situation → skill (first match)
+
+| situation | skill |
+|---|---|
+| passing idea, not now | `/sdlc:pin` |
+| doesn't work as specified | `/sdlc:bug` |
+| choice settled, later work depends on it | `/sdlc:decision` |
+| idea needs shaping before planning | `/sdlc:inquiry` |
+| project has no goal / goal changed | `/sdlc:north-star` |
+| target needs stating | `/sdlc:spec` |
+| epic needs its why | `/sdlc:brief` |
+| goal too big for one bead | `/sdlc:epic` |
+| epic → buildable work | `/sdlc:task` |
+| work ready | `/sdlc:commit` → `/sdlc:pr` |
+| review came back | `/sdlc:findings` |
+| session ending | `/sdlc:wrap` |
+| none | `bin/sdlc`, take its next step |
+
+## Artifact → home
+
+| artifact | stored | named by |
+|---|---|---|
+| North Star | vault | kind `project/north-star`, `project:` repo |
+| spec | repo | `SPEC.md` at root |
+| brief | vault, with its project | kind `project/brief` |
+| inquiry | vault, `inquiries/<slug>/` beside what it serves | kind `reference/inquiry` |
+| decision | vault | kind `reference/decision` (open question = bead) |
+| pin | vault | kind `reference/pin` |
+| epic / task / bug | bd | bead type; task under its epic |
+| commit | git | `<type>: <bead title>` |
+| PR, finding replies | GitHub | bead title |
+| handoff | bd, comment on the epic | `bin/sdlc wrap` |
+
+Layout: repo → README, Where things are. Vault → nug `2a060c98481e`. Outside the vault name a note by nug id, never path.
