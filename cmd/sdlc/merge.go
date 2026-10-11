@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"time"
@@ -121,29 +119,7 @@ func settle(ctx context.Context, p pr, msg string) (string, error) {
 	} else {
 		msg += "main is fast-forwarded\n"
 	}
-	return msg + refreshPlugin(ctx), errors.Join(failed...)
-}
-
-// refreshPlugin brings this machine's installed sdlc plugin up to the commit
-// just merged, so the next session runs it without dk doing anything. It does
-// nothing in any repo but the plugin's own, and a failure is reported, not
-// fatal: Claude Code's autoUpdate still catches up at the next start.
-func refreshPlugin(ctx context.Context) string {
-	top, err := command(ctx, "git", "rev-parse", "--show-toplevel")
-	if err != nil {
-		return ""
-	}
-	manifest, _ := os.ReadFile(filepath.Join(top, ".claude-plugin", "plugin.json"))
-	var plugin struct{ Name string }
-	if decode(string(manifest), &plugin) != nil || plugin.Name != "sdlc" {
-		return ""
-	}
-	for _, args := range [][]string{{"plugin", "marketplace", "update", "sdlc"}, {"plugin", "update", "sdlc@sdlc"}} {
-		if _, err := command(ctx, "claude", args...); err != nil {
-			return "sdlc plugin not refreshed (the next session may run the old one): " + err.Error() + "\n"
-		}
-	}
-	return "sdlc plugin refreshed: the next session runs this merge\n"
+	return msg + publish(ctx, p), errors.Join(failed...)
 }
 
 var closesLine = regexp.MustCompile(`(?m)^Closes: (\S+)\s*$`)
