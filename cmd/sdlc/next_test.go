@@ -139,8 +139,9 @@ func TestCutNext(t *testing.T) {
 	}
 }
 
-// Every skill a step names has its folder under skills/, so the banner
-// never points at a recipe that is not there.
+// Every sdlc skill a step names has its folder under skills/, so the banner
+// never points at a recipe that is not there. A skill from another plugin
+// is named by its plugin and not checked here.
 func TestStepSkillsExist(t *testing.T) {
 	src, err := filepath.Glob("*.go")
 	if err != nil {
@@ -158,8 +159,16 @@ func TestStepSkillsExist(t *testing.T) {
 		}
 		for _, m := range named.FindAllStringSubmatch(string(data), -1) {
 			n++
-			if _, err := os.Stat(filepath.Join("..", "..", "skills", m[1], "SKILL.md")); err != nil {
-				t.Errorf("%s names skill %q, but skills/%s/SKILL.md is missing", f, m[1], m[1])
+			plugin, name, ok := strings.Cut(m[1], ":")
+			if !ok {
+				t.Errorf("%s names skill %q without its plugin", f, m[1])
+				continue
+			}
+			if plugin != "sdlc" {
+				continue
+			}
+			if _, err := os.Stat(filepath.Join("..", "..", "skills", name, "SKILL.md")); err != nil {
+				t.Errorf("%s names skill %q, but skills/%s/SKILL.md is missing", f, m[1], name)
 			}
 		}
 	}

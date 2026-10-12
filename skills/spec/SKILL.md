@@ -33,6 +33,6 @@ bead body, not a file: `/sdlc:epic`.
    `assets/checklist-nfr.md` once over the whole; fix what they turn up.
 6. A piece you cannot settle goes under Open questions, not into a
    requirement as a guess. When the answer is hard to undo or spends
-   money, also file it for dk (`/sdlc:decision`, step 3).
+   money, also file it for dk (`/mnemd:decision`, step 3).
 7. Ship it as a PR whose body lists, for a rewrite, where each part of the
    old spec went. The spec's owner approves the PR; in sdlc that is dk.

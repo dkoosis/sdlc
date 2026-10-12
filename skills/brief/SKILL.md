@@ -20,7 +20,7 @@ nug id. The template is `assets/template.md`; the exemplar is
    one of three ways; say which:
    - a brief: go on to step 4;
    - an inquiry, when a question needs research before anyone can plan
-     (`/sdlc:inquiry`);
+     (`/mnemd:inquiry`);
    - nothing, when the work does not serve the North Star.
 4. Fill `assets/template.md`. Keep it short enough to read in a minute: the
    why and its bounds, no plan, no acceptance criteria. The measure is quoted

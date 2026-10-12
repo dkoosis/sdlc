@@ -86,7 +86,8 @@ func prFor(prs []pr, id string) *pr {
 
 // step is a next step: what to do, the stage it serves and why
 // (SPEC.md, R8), and the skill that writes the artifact it produces, if
-// any (a folder under skills/).
+// any, as "plugin:name"; an sdlc skill is a folder under skills/, and a
+// mnemd one lives in cc-plugins/plugins/mnemd.
 type step struct {
 	stage, do, why string
 	skill          string
@@ -112,7 +113,7 @@ func nextStep(s state, found bool, w work, merged []pr, open []bead, h comment, 
 		return step{stage: "build", do: n, why: "the last session's handoff, on " + on + ", names it"}
 	}
 	if !found {
-		return step{stage: "discover", do: "dk names the next epic's goal; then open the epic, write the goal and start it with bd update <epic> --status in_progress", why: "no epic is open", skill: "epic"}
+		return step{stage: "discover", do: "dk names the next epic's goal; then open the epic, write the goal and start it with bd update <epic> --status in_progress", why: "no epic is open", skill: "sdlc:epic"}
 	}
 	return s.next()
 }
@@ -126,12 +127,12 @@ func nextStep(s state, found bool, w work, merged []pr, open []bead, h comment, 
 func (s state) next() step {
 	switch {
 	case strings.TrimSpace(s.epic.Description) == "":
-		return step{stage: "discover", do: "write the epic's goal: what will be true, and a line North Star measure: … naming the measure it moves", why: "without a goal nothing says what done means", skill: "epic"}
+		return step{stage: "discover", do: "write the epic's goal: what will be true, and a line North Star measure: … naming the measure it moves", why: "without a goal nothing says what done means", skill: "sdlc:epic"}
 	case s.total == 0:
-		return step{stage: "plan", do: "break the epic into beads, each titled with what will be true when it's done", why: "the goal is written but nothing is broken out to build", skill: "task"}
+		return step{stage: "plan", do: "break the epic into beads, each titled with what will be true when it's done", why: "the goal is written but nothing is broken out to build", skill: "sdlc:task"}
 	}
 	if asks(s.comments) && !slices.ContainsFunc(s.open, needsDK) {
-		return step{stage: "plan", do: `open a bead for the question in the epic's last comment: bd create "dk decides …" --parent ` + s.epic.ID + " --labels needs-dk", why: "the epic's last comment asks a question and no open bead is labeled needs-dk, so nothing shows dk that it waits on him", skill: "decision"}
+		return step{stage: "plan", do: `open a bead for the question in the epic's last comment: bd create "dk decides …" --parent ` + s.epic.ID + " --labels needs-dk", why: "the epic's last comment asks a question and no open bead is labeled needs-dk, so nothing shows dk that it waits on him", skill: "mnemd:decision"}
 	}
 	if b, ok := s.toBuild(nil); ok && b.Status == "in_progress" {
 		return step{stage: "build", do: "continue " + b.ID + ": " + b.Title, why: "it is already started: finish it before starting more"}
@@ -140,14 +141,14 @@ func (s state) next() step {
 	}
 	for _, b := range s.open {
 		if needsDK(b) {
-			return step{stage: "plan", do: "ask dk " + b.ID + ": " + b.Title, why: "it is an open question, and no settled bead can start", skill: "decision"}
+			return step{stage: "plan", do: "ask dk " + b.ID + ": " + b.Title, why: "it is an open question, and no settled bead can start", skill: "mnemd:decision"}
 		}
 	}
 	switch {
 	case len(s.open) > 0:
 		return step{stage: "build", do: "every open bead is blocked: see bd blocked", why: "no open bead can start until what blocks it is done"}
 	case !s.handoff:
-		return step{stage: "learn", do: "every bead is closed: leave a handoff on the epic, what was decided and what comes next", why: "the next session carries on from the handoff", skill: "wrap"}
+		return step{stage: "learn", do: "every bead is closed: leave a handoff on the epic, what was decided and what comes next", why: "the next session carries on from the handoff", skill: "sdlc:wrap"}
 	}
 	spec := ""
 	if _, after, ok := strings.Cut("\n"+s.epic.Description, "\nSpec: "); ok && !strings.HasPrefix(after, "none") {

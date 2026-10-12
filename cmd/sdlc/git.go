@@ -58,11 +58,11 @@ func parseStatus(out string) (w work, upstream bool) {
 func workNext(w work, prOpen bool) (step, bool) {
 	switch {
 	case w.pending > 0 && w.branch == "main":
-		return step{stage: "ship", do: fmt.Sprintf("move main's commits not pushed (%d) to a branch and open a PR", w.pending), why: "GitHub refuses pushes to main", skill: "pr"}, true
+		return step{stage: "ship", do: fmt.Sprintf("move main's commits not pushed (%d) to a branch and open a PR", w.pending), why: "GitHub refuses pushes to main", skill: "sdlc:pr"}, true
 	case w.pending > 0:
 		return step{stage: "build", do: fmt.Sprintf("push %s (commits not pushed: %d): git push -u origin %s", w.branch, w.pending, w.branch), why: "CI checks only what is pushed"}, true
 	case w.changed > 0 && prOpen:
-		return step{stage: "build", do: "commit and push the changes on " + w.branch, why: "its PR's CI has not seen them", skill: "commit"}, true
+		return step{stage: "build", do: "commit and push the changes on " + w.branch, why: "its PR's CI has not seen them", skill: "sdlc:commit"}, true
 	}
 	return step{}, false
 }
