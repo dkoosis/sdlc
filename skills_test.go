@@ -41,6 +41,23 @@ func TestSkillsTree(t *testing.T) {
 	}
 }
 
+// /sdlc:help is the router over the skills, so it must name every one.
+func TestHelpNamesEverySkill(t *testing.T) {
+	help, err := os.ReadFile(filepath.Join("skills", "help", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir("skills")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.IsDir() && e.Name() != "help" && !strings.Contains(string(help), "`/sdlc:"+e.Name()+"`") {
+			t.Errorf("skills/help/SKILL.md: no row names /sdlc:%s", e.Name())
+		}
+	}
+}
+
 // frontmatter returns the name and description between the opening --- lines.
 func frontmatter(s string) (name, desc string) {
 	rest, ok := strings.CutPrefix(s, "---\n")
