@@ -18,7 +18,7 @@ import (
 func TestBanner(t *testing.T) {
 	star := fakeNorthStar(t)
 	e := &epicView{id: "e-1", title: "Ship it", stage: "build", closed: 2, total: 5, handoff: "last session: built it"}
-	v := view{star: star, epic: e, work: work{branch: "main"}, next: step{stage: "build", do: "write x", why: "it is ready", skill: "task"}}
+	v := view{star: star, epic: e, work: work{branch: "main"}, next: step{stage: "build", do: "write x", why: "it is ready", skill: "sdlc:task"}}
 	got := banner(v, plain, 24)
 	want := "▌ ★ sdlc keeps every\n▌   session and agent\n▌   pointed at dk's goal\n\n◼ Ship it (2/5) e-1\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n  last session: built\n    it\n\n▶ Next (build): write x · /sdlc:task\n  why: it is ready\n"
 	if got != want {

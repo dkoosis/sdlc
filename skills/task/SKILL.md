@@ -33,7 +33,7 @@ Acceptance Criteria are the headings an epic and a PR also have
 
 7. If it must wait for another bead: `bd dep add <this> <the one it waits for>`.
    A piece with an unanswered question is not a task yet: file the question
-   (`/sdlc:decision`, step 3).
+   (`/mnemd:decision`, step 3).
 
 ## Tests, then code
 

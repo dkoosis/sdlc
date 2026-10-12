@@ -32,7 +32,7 @@ Moves go back as well as forward. Planning often sends an epic back to discovery
 
 Before a step goes through, the engine checks the checkout and the PRs. Commits not yet pushed go up first. After that, an open PR comes before new beads: fix its CI, answer its review, or merge it. A PR rated high waits for dk to review and merge it: one that changes a file on REVIEWERS.md's dk row, or one snipe scores high. The banner names which. Any other PR merges with `sdlc merge <pr>` once CI is green, the review bot the routing table names has reviewed it (REVIEWERS.md), and every review finding has a reply or a resolution. `sdlc sweep` does this for every open PR while dk is away, one line each.
 
-Pins, inquiries and decisions are not stages of an epic. Each is a loop of its own, kept in the vault and used for any of dk's work: a pin is captured and triaged later, an inquiry frames a question, researches it and concludes, and a decision records a choice. They meet an epic at the edges: a pin becomes a bug, an inquiry starts an epic, a decision informs a plan.
+Pins, inquiries and decisions are not stages of an epic, and not sdlc's. Each is a loop of its own, kept in the vault and used for any of dk's work, software or not, so its skill lives with the vault (`/mnemd:pin`, `/mnemd:inquiry`, `/mnemd:decision`): a pin is captured and triaged later, an inquiry frames a question, researches it and concludes, and a decision records a choice. They meet an epic at the edges: a pin becomes a bug, an inquiry starts an epic, a decision informs a plan.
 
 ## What a session sees
 

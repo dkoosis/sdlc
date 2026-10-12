@@ -16,10 +16,10 @@ Recommend the next thing to type; don't run it. Open a skill's `SKILL.md` before
 
 | situation | skill |
 |---|---|
-| passing idea, not now | `/sdlc:pin` |
+| passing idea, not now | `/mnemd:pin` |
 | doesn't work as specified | `/sdlc:bug` |
-| choice settled, later work depends on it | `/sdlc:decision` |
-| idea needs shaping before planning | `/sdlc:inquiry` |
+| choice settled, later work depends on it | `/mnemd:decision` |
+| idea needs shaping before planning | `/mnemd:inquiry` |
 | project has no goal / goal changed | `/sdlc:north-star` |
 | target needs stating | `/sdlc:spec` |
 | epic needs its why | `/sdlc:brief` |

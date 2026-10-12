@@ -14,7 +14,7 @@ template is `assets/template.md`; the exemplar is `references/exemplar.md`.
    conversation and the repo. A choice you make that is easy to
    change goes in Implementation Decisions, marked as yours. One that is
    hard to undo or spends money stays out of the body: after step 6, file
-   it as a child question (`/sdlc:decision`, step 3), as is each of the
+   it as a child question (`/mnemd:decision`, step 3), as is each of the
    brief's open questions.
 3. Choose the seam the tests will stand on before writing anything else: an
    existing seam before a new one, the highest one possible, one if it can
