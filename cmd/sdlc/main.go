@@ -32,7 +32,7 @@ type CLI struct {
 	Version  kong.VersionFlag `help:"Print the version and exit."`
 	Hook     bool             `help:"Print the report as SessionStart hook JSON."`
 	Outcomes bool             `help:"Print, for the last 50 merged PRs, whether a fix touched their lines within 14 days, and for each handoff, whether the next session took the step it named."`
-	Vault    string           `help:"The vault; a session at its root opens on the threads page." env:"SDLC_VAULT" default:"~/nugbases/dk" type:"path"`
+	Vault    string           `help:"The vault; a session at its root opens on dk's daily brief." env:"SDLC_VAULT" default:"~/nugbases/dk" type:"path"`
 }
 
 // version is stamped by the Makefile (-X main.version).
@@ -83,13 +83,16 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 	var star link
 	var page string
 	if isVault(cli.Vault, root) {
-		star, page = threads(cli.Vault)
+		star, page = dailyBrief(cli.Vault, time.Now())
 	} else {
 		star = northStar(ctx, root)
 	}
 	v, err := report(ctx, star)
 	if err != nil {
 		return err
+	}
+	if page != "" {
+		v.next = step{} // the morning is dk's, not bd's
 	}
 	s := banner(v, bannerStyle(), termWidth(ctx))
 	if !cli.Hook {
@@ -106,18 +109,17 @@ func isVault(vault, root string) bool {
 	return err1 == nil && err2 == nil && os.SameFile(a, b)
 }
 
-// threads is the ★ line for a session at the vault root, and the threads
-// page whole for the session's context, so the agent is oriented before
-// dk asks. The ★ line, "daily brief", links to today's journal page. The
-// page is areas/threads.md: every live thread, its state and next action;
-// dk picks from it and writes the pick into today's journal.
-func threads(vault string) (star link, page string) {
-	src, err := os.ReadFile(filepath.Join(vault, "areas", "threads.md"))
-	if err != nil {
-		return link{text: "dk: the vault has no areas/threads.md"}, ""
+// dailyBrief is the ★ line for a session at the vault root, linked to
+// today's journal page, and the instruction that opens the morning by
+// dk's spec, projects/dk/daily-brief.md.
+func dailyBrief(vault string, now time.Time) (star link, say string) {
+	page := filepath.Join(vault, "journal", now.Format("2006/2006-01-02")+".md")
+	star = link{text: "dk: daily brief", url: obsidian(page)}
+	say = "\nBefore anything else, read projects/dk/daily-brief.md. Then open the morning with the link to today's page, " + page + ", and step 1 of that spec."
+	if !exists(page) {
+		say += " Today's page is missing; say so."
 	}
-	day := obsidian(filepath.Join(vault, "journal", time.Now().Format("2006/2006-01-02")+".md"))
-	return link{text: "dk: daily brief", url: day}, "\n--- areas/threads.md ---\n" + string(src)
+	return star, say + "\n"
 }
 
 // link is text the banner draws as a terminal hyperlink (OSC 8) to url,

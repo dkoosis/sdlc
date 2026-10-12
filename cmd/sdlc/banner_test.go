@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The North Star, found through mnemd by kind and project, is shown whole,
@@ -131,22 +132,27 @@ func TestHookSplitsReport(t *testing.T) {
 	}
 }
 
-// At the vault root the ★ line sends dk to the threads page and the hook carries
-// the page; a vault without one says so.
-func TestThreads(t *testing.T) {
+// At the vault root the ★ line links today's journal page and the hook
+// tells the agent to read the daily brief spec first; a missing page is said.
+func TestDailyBrief(t *testing.T) {
 	vault := t.TempDir()
-	if star, page := threads(vault); !strings.Contains(star.text, "no areas/threads.md") || star.url != "" || page != "" {
-		t.Errorf("missing page: got %q, %q", star, page)
+	now := time.Date(2026, 10, 12, 7, 0, 0, 0, time.Local)
+	page := filepath.Join(vault, "journal", "2026", "2026-10-12.md")
+	star, say := dailyBrief(vault, now)
+	if star.text != "dk: daily brief" || star.url != obsidian(page) || !strings.Contains(say, "projects/dk/daily-brief.md") || !strings.Contains(say, "missing") {
+		t.Errorf("missing page: got %q, %q", star, say)
 	}
-	if err := os.MkdirAll(filepath.Join(vault, "areas"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(page), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(vault, "areas", "threads.md"), []byte("# Threads\n"), 0o644); err != nil {
+	if err := os.WriteFile(page, []byte("# 2026-10-12\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	star, page := threads(vault)
-	if !strings.HasPrefix(star.url, "obsidian://open?path="+url.QueryEscape(filepath.Join(vault, "journal")+"/")) || star.text != "dk: daily brief" || !strings.Contains(page, "# Threads") {
-		t.Errorf("got %q, %q", star, page)
+	if _, say := dailyBrief(vault, now); strings.Contains(say, "missing") || !strings.Contains(say, page) {
+		t.Errorf("got %q", say)
+	}
+	if got := banner(view{star: star}, plain, 80); strings.Contains(got, "Next") {
+		t.Errorf("vault banner has a Next line: %q", got)
 	}
 	if !isVault(vault, vault+"/") || isVault(vault, t.TempDir()) {
 		t.Error("isVault")

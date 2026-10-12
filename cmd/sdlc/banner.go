@@ -122,6 +122,9 @@ func banner(v view, st style, width int) string {
 	for _, n := range v.notes {
 		fmt.Fprintf(&b, "%s\n", st.sgr("38;5;245", "! "+n))
 	}
+	if v.next.do == "" {
+		return b.String()
+	}
 	do := v.next.do
 	if v.next.skill != "" {
 		do += " · /sdlc:" + v.next.skill
