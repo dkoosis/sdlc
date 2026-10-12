@@ -623,3 +623,47 @@ func TestScenarioBannerFollowsHandoff(t *testing.T) {
 		t.Fatalf("got %v\n%s\nwant %q", err, got, want)
 	}
 }
+
+// inflight lists every open epic under the projects folder, every inquiry
+// and every unticked pin in the vault, each with its next skill, and counts
+// the inquiry folders with no kind; it reads them again on every run.
+func TestScenarioInflight(t *testing.T) {
+	w := newWorld(t)
+	epic := w.bd("create", "Ship it", "-t", "epic", "--silent")
+	w.write("vault/a/inquiries/feeds/index.md", "---\nkind: reference/inquiry\nstatus: exploring\nlast_distilled: \"2026-10-08\"\n---\n# Feeds\n")
+	w.write("vault/a/inquiries/loose/index.md", "---\nname: loose\n---\n")
+	w.write("vault/a/inquiries/bare/notes.md", "no index\n")
+	w.write("vault/.trash/old.md", "---\nkind: reference/inquiry\nstatus: exploring\n---\n")
+	w.write("vault/reference/pin/p.md", "---\nkind: 'reference/pin'\n---\n\n- [ ] Label beads by model\n")
+	w.write("vault/reference/pin/done.md", "---\nkind: reference/pin\n---\n\n- [x] Done already\n")
+	inflight := func() string {
+		t.Helper()
+		got, err := w.sdlc("", "inflight", "--projects", w.dir)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, got)
+		}
+		return got
+	}
+	got := inflight()
+	for _, want := range []string{
+		"work  " + epic + "  Ship it → /sdlc:brief",
+		"a/inquiries/feeds/index.md  exploring, distilled 2026-10-08 → /mnemd:inquiry distill",
+		"Label beads by model  reference/pin/p.md → /mnemd:pin",
+		"2 folders under inquiries/ have no kind",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in:\n%s", want, got)
+		}
+	}
+	for _, not := range []string{".trash", "Done already"} {
+		if strings.Contains(got, not) {
+			t.Errorf("%q in:\n%s", not, got)
+		}
+	}
+	w.bd("update", epic, "--description", "Brief: nug abc123")
+	w.write("vault/reference/pin/p.md", "---\nkind: reference/pin\n---\n\n- [x] Label beads by model\n")
+	got = inflight()
+	if !strings.Contains(got, epic+"  Ship it → /sdlc:task") || strings.Contains(got, "Label beads") {
+		t.Errorf("a second run does not show the change:\n%s", got)
+	}
+}
