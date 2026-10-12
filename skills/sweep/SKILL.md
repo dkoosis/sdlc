@@ -3,10 +3,12 @@ name: sweep
 description: Merges every open PR in this repo that sdlc merge allows, then builds the ready beads, one line each. Use when dk says sweep, clear the PRs, or make progress on the open beads.
 ---
 
-Run `sdlc sweep --beads=0`. Relay its lines as they are: merged, or held
+Run `sdlc sweep -t 0`. Relay its lines as they are: merged, or held
 and why. When dk asks for progress on the open beads ("make progress on
-any of these", "work the backlog"), run `sdlc sweep --beads=N` with N the
-number he names, or all of them; it builds the epic's next bead, then any
-ready bead in the repo, each within the time and spend limits
-`sdlc sweep --help` lists, and ends with one line per bead it passed over
-and why. Relay those lines; they are the questions left for dk.
+any of these", "work the backlog", "sweep for two hours"), run
+`sdlc sweep -t <time>` with the time he names, else the default; it
+builds the epic's next bead, then any ready bead in the repo, in bd's
+priority order, one builder at a time within the limits `sdlc sweep --help`
+lists, until the time is up or nothing is left, and ends with one line per
+bead it passed over and why. Relay those lines; they are the questions
+left for dk.

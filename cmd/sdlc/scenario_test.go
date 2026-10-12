@@ -434,7 +434,7 @@ func TestScenarioSweepUpdatesBehind(t *testing.T) {
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pull(5, ""))
 	w.write("gh/behind", "1\n")
-	got, err := w.sdlc("", "sweep", "--beads", "0")
+	got, err := w.sdlc("", "sweep", "-t", "0")
 	if err != nil || !strings.HasPrefix(got+"\n", "#5 feat: x: brought up to main; its CI runs again\n") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
@@ -460,7 +460,7 @@ func TestScenarioSweepAnswersFindings(t *testing.T) {
 			w.write("gh/pr-view-5", pull(5, ""))
 			w.write("gh/threads", open)
 			w.script("claude", "cat >> \"$WORLD/prompt\"\ngit branch --show-current >> \"$WORLD/prompt\"\n"+tt.answers)
-			got, err := w.sdlc("", "sweep", "--beads", "0")
+			got, err := w.sdlc("", "sweep", "-t", "0")
 			if err != nil || !strings.HasPrefix(got+"\n", tt.want) {
 				t.Fatalf("got %v\n%s\nwant\n%s", err, got, tt.want)
 			}

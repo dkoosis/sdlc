@@ -23,10 +23,10 @@ import (
 // time, and says what it did, one line each (epic sdlc-4w6; dk, 2026-10-03,
 // nug 6428044cb5c6).
 type Sweep struct {
-	Beads   int     `default:"3" help:"The most beads to build in one sweep."`
-	Minutes float64 `default:"30" help:"The longest one builder may run, in minutes."`
-	Dollars float64 `default:"5" help:"The most one builder may spend, in dollars."`
-	Builder string  `default:"claude" enum:"claude,haiku" help:"What builds: claude, or haiku, Claude Code on its cheaper model."`
+	T       time.Duration `name:"time" short:"t" default:"2h" help:"How long the sweep keeps starting beads; 0 merges PRs and builds nothing."`
+	Minutes float64       `default:"30" help:"The longest one builder may run, in minutes."`
+	Dollars float64       `default:"5" help:"The most one builder may spend, in dollars."`
+	Builder string        `default:"claude" enum:"claude,haiku" help:"What builds: claude, or haiku, Claude Code on its cheaper model."`
 }
 
 func (s Sweep) run(ctx context.Context, out io.Writer) error {
@@ -58,12 +58,15 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer) error {
 	return nil
 }
 
-// build runs the builder on the bead to build next, one at a time, up to
-// s.Beads, back on main between beads. It stops at the first bead whose
-// builder leaves the checkout dirty.
+// build runs the builder on the bead to build next, one at a time, back on
+// main between beads, starting another while s.T has time left; a builder
+// gets the shorter of s.Minutes and what is left. It stops at the first bead
+// whose builder leaves the checkout dirty.
 func (s Sweep) build(ctx context.Context, out io.Writer) error {
 	tried := map[string]bool{}
-	for range s.Beads {
+	end := time.Now().Add(s.T)
+	for left := s.T; left > 0; left = time.Until(end) {
+		s.Minutes = min(s.Minutes, left.Minutes())
 		b, ok, skipped, err := sweepBead(ctx, tried)
 		if err != nil || !ok {
 			return write(out, strings.Join(append(skipped, "no bead left to build"), "\n")+"\n")
@@ -82,6 +85,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer) error {
 		if err := write(out, line+"\n"); err != nil {
 			return err
 		}
+	}
+	if s.T > 0 {
+		return write(out, "time's up\n")
 	}
 	return nil
 }
