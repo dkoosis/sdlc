@@ -21,12 +21,14 @@ import (
 // CLI is the command tree. Bare `sdlc` prints the report; --hook wraps it
 // as SessionStart hook JSON, for dk and the agent alike; `sdlc wrap` is
 // the end-of-session gate; `sdlc ship` opens a PR and
-// `sdlc merge` merges one; `sdlc guard` is the PreToolUse hook.
+// `sdlc merge` merges one; `sdlc deploy` makes the
+// checkout's plugins live here; `sdlc guard` is the PreToolUse hook.
 type CLI struct {
 	Report   struct{}         `cmd:"" default:"1" hidden:""`
 	Wrap     Wrap             `cmd:"" help:"End the session: show what changed since the last handoff, then write the handoff."`
 	Merge    Merge            `cmd:"" help:"Merge a PR that is green and answered."`
 	Ship     Ship             `cmd:"" help:"Push the branch and open its PR from its bead; the PR's body is read from stdin."`
+	Deploy   Deploy           `cmd:"" help:"Make this checkout's plugins live on this machine as they stand: the next session runs them."`
 	Sweep    Sweep            `cmd:"" help:"Work while dk is away: merge each open PR that merge allows, ask the bot the routing table names, build the beads the banner would name, one at a time, and say what was done, one line each."`
 	Guard    Guard            `cmd:"" hidden:"" help:"Refuse a tool call that would print a secrets file (PreToolUse hook)."`
 	Version  kong.VersionFlag `help:"Print the version and exit."`
@@ -52,6 +54,8 @@ func main() {
 		err = cli.Guard.run(os.Stdin, out)
 	case "merge <pr>":
 		err = cli.Merge.run(ctx, out)
+	case "deploy":
+		err = cli.Deploy.run(ctx, out)
 	case "sweep":
 		err = cli.Sweep.run(ctx, out)
 	default:
