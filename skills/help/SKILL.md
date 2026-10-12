@@ -25,7 +25,10 @@ Recommend the next thing to type; don't run it. Open a skill's `SKILL.md` before
 | epic needs its why | `/sdlc:brief` |
 | goal too big for one bead | `/sdlc:epic` |
 | epic → buildable work | `/sdlc:task` |
-| work ready | `/sdlc:commit` → `/sdlc:pr` |
+| work ready | `/sdlc:commit` → `/sdlc:ship` (body by `/sdlc:pr`) |
+| open PRs to merge | `/sdlc:sweep` |
+| one PR to merge | `/sdlc:merge` |
+| plugin changes to try | `/sdlc:deploy` |
 | review came back | `/sdlc:findings` |
 | session ending | `/sdlc:wrap` |
 | none | `sdlc`, take its next step |
