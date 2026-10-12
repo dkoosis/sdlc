@@ -3,7 +3,7 @@ name: wrap
 description: Ends a session: checks the epic still serves the North Star, notes what was added and removed, and writes the handoff. Use at the end of every session.
 ---
 
-Run `bin/sdlc wrap`. It prints what the session changed since the epic's
+Run `sdlc wrap`. It prints what the session changed since the epic's
 last handoff, from commands and not memory: bd lint on the open beads, then
 every change under its group: Go functions added, tests added, each line
 added to always-on context, hook and settings files, beads opened, PRs
@@ -37,7 +37,7 @@ when he reviews its PR. Then answer two questions:
 
 Then write the handoff:
 
-    bin/sdlc wrap --where '…' --added '…' --aligned '…' --next '…'
+    sdlc wrap --where '…' --added '…' --aligned '…' --next '…'
 
 The handoff holds only what bd and git cannot show: what dk decided, what
 was refused and why. Merged PRs, closed beads and counts are already there.

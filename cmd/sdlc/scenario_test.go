@@ -403,7 +403,7 @@ func TestScenarioSweep(t *testing.T) {
 	if !strings.Contains(w.calls(), "pr merge 5 --squash") {
 		t.Errorf("gh was not asked to merge #5; calls:\n%s", w.calls())
 	}
-	if p, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(p), "bin/sdlc ship --closes "+bead) {
+	if p, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(p), "sdlc ship --closes "+bead) {
 		t.Errorf("the builder was not told to ship the bead: %s", p)
 	}
 	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--model haiku --max-budget-usd 5") {

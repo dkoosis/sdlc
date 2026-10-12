@@ -177,7 +177,7 @@ func buildPrompt(b bead) string {
 		"1. Read it: bd show " + b.ID + ". Claim it: bd update " + b.ID + " --claim.\n" +
 		"2. From origin/main, make a branch named " + b.ID + "-<a few words>.\n" +
 		"3. Write the tests its acceptance criteria name, then the code, until make check passes.\n" +
-		"4. Commit with /sdlc:commit, write the body with /sdlc:pr, and open the PR: bin/sdlc ship --closes " + b.ID + ". Do not merge it.\n" +
+		"4. Commit with /sdlc:commit, write the body with /sdlc:pr, and open the PR: sdlc ship --closes " + b.ID + ". Do not merge it.\n" +
 		"5. If it cannot be built without a decision from dk, build nothing; add a comment saying what is needed: bd comments add " + b.ID + " \"…\".\n" +
 		"Leave no uncommitted changes."
 }

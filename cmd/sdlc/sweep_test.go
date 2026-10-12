@@ -58,7 +58,7 @@ func TestNarrateUnknownCost(t *testing.T) {
 
 // The builder is told the bead, and to take it through make check to a PR.
 func TestBuildPrompt(t *testing.T) {
-	for _, want := range []string{"bd show e.7", "--claim", "make check passes", "bin/sdlc ship --closes e.7", "Do not merge"} {
+	for _, want := range []string{"bd show e.7", "--claim", "make check passes", "sdlc ship --closes e.7", "Do not merge"} {
 		if !strings.Contains(buildPrompt(bead{ID: "e.7"}), want) {
 			t.Errorf("the prompt lacks %q", want)
 		}

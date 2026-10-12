@@ -9,9 +9,9 @@ sdlc keeps every Claude Code session pointed at the goal. When a session starts,
 ## The loop
 
 1. **Read.** The engine, `sdlc`, reads four sources: the project's North Star (in the vault, a nug of kind `project/north-star` found through mnemd), the current epic in `bd` (its stage, beads and handoff comments), the checkout in `git` (the branch and any work not committed or pushed), and GitHub (open PRs, their CI and review state).
-2. **Report.** It prints a banner at session start, after `/clear` and on demand (`! bin/sdlc`). The banner shows the North Star, the epic and its stage strip, where the last session left off, and any open PRs. The strip shows the stage the facts support. It ends with **one next step**, the stage that step serves and why; the step is always work, never a stage to set.
+2. **Report.** It prints a banner at session start, after `/clear` and on demand (`! sdlc`). The banner shows the North Star, the epic and its stage strip, where the last session left off, and any open PRs. The strip shows the stage the facts support. It ends with **one next step**, the stage that step serves and why; the step is always work, never a stage to set.
 3. **Act.** The agent and dk take the step: build a bead, open a PR, fix CI or merge.
-4. **Record.** What they did lands back in `bd` (closed beads, handoff comments) and on GitHub, so the next session reads it at step 1. `bin/sdlc wrap` asks the alignment question and writes the handoff. With no epic in progress, wrap leaves the handoff on the bead that closed last, and the next banner's step is that handoff's `next:`.
+4. **Record.** What they did lands back in `bd` (closed beads, handoff comments) and on GitHub, so the next session reads it at step 1. `sdlc wrap` asks the alignment question and writes the handoff. With no epic in progress, wrap leaves the handoff on the bead that closed last, and the next banner's step is that handoff's `next:`.
 
 The engine is plain rules, with no model: the same facts always give the same step.
 
@@ -30,7 +30,7 @@ Each epic sits at one of six fixed stages. The order is the usual direction of t
 
 Moves go back as well as forward. Planning often sends an epic back to discovery when the goal turns out unclear, and building can turn up a gap that sends it back to plan. The stage follows the facts, so a move back holds only while the facts support it: the agent or dk moves an epic back by changing the facts. Reopening a bead after learn returns it to build, a merge with beads still open does the same, and clearing the epic's goal returns it to discover. The stage is stored nowhere; the banner reads it from the artifacts each time, so it cannot go stale.
 
-Before a step goes through, the engine checks the checkout and the PRs. Commits not yet pushed go up first. After that, an open PR comes before new beads: fix its CI, answer its review, or merge it. A PR that changes the spec, the gate or what steers agents waits for dk to review and merge it; so does one snipe scores high. Any other PR merges with `bin/sdlc merge <pr>` once CI is green, the review bot the routing table names has reviewed it (REVIEWERS.md), and every review finding has a reply or a resolution. `bin/sdlc sweep` does this for every open PR while dk is away, one line each.
+Before a step goes through, the engine checks the checkout and the PRs. Commits not yet pushed go up first. After that, an open PR comes before new beads: fix its CI, answer its review, or merge it. A PR that changes the spec, the gate or what steers agents waits for dk to review and merge it; so does one snipe scores high. Any other PR merges with `sdlc merge <pr>` once CI is green, the review bot the routing table names has reviewed it (REVIEWERS.md), and every review finding has a reply or a resolution. `sdlc sweep` does this for every open PR while dk is away, one line each.
 
 Pins, inquiries and decisions are not stages of an epic. Each is a loop of its own, kept in the vault and used for any of dk's work: a pin is captured and triaged later, an inquiry frames a question, researches it and concludes, and a decision records a choice. They meet an epic at the edges: a pin becomes a bug, an inquiry starts an epic, a decision informs a plan.
 
@@ -54,7 +54,7 @@ Pins, inquiries and decisions are not stages of an epic. Each is a loop of its o
 
 ## One shape
 
-An epic, a task and a PR open with the same three headings, in this order: `## Goal` (the finished state, written working backwards, ending with a line `North Star measure: …`), `## What` (what will be true, ending with `Not: …`; an epic adds `Spec: …`, what SPEC.md gains or changes, or none) and `## Acceptance Criteria` (one clause a line; a PR ticks its task's clauses word for word, each with its proof). Anything else follows the three. `bd lint` requires a task's Acceptance Criteria, and `bin/sdlc ship` refuses a PR body that lacks a heading or one of its bead's clauses.
+An epic, a task and a PR open with the same three headings, in this order: `## Goal` (the finished state, written working backwards, ending with a line `North Star measure: …`), `## What` (what will be true, ending with `Not: …`; an epic adds `Spec: …`, what SPEC.md gains or changes, or none) and `## Acceptance Criteria` (one clause a line; a PR ticks its task's clauses word for word, each with its proof). Anything else follows the three. `bd lint` requires a task's Acceptance Criteria, and `sdlc ship` refuses a PR body that lacks a heading or one of its bead's clauses.
 
 ## Using it
 
@@ -62,7 +62,7 @@ An epic, a task and a PR open with the same three headings, in this order: `## G
 - The plugin runs from a copy in Claude Code's plugin cache, and it stays current without dk: the marketplace has autoUpdate on, and `sdlc merge` refreshes the plugin as it merges a PR in this repo, so the next session runs the merge. The manifest names no version, so the commit is the version; a version line would hold every install at the cached copy.
 - `bin/sdlc` builds the engine into `.bin/` when the source is newer (it needs Go), then runs it.
 - `make check` runs vet, lint (with `dupl` for Go clones), the tests, the build and two ceilings (`budget`: the always-on bytes and the Go dependencies), with no network.
-- `bin/sdlc --outcomes` lists the last 50 merged PRs and whether a `fix:` commit touched their lines within 14 days, then every handoff and whether the next session took the step its `next:` named. The two measures: changes hold, and sessions start the right work.
+- `sdlc --outcomes` lists the last 50 merged PRs and whether a `fix:` commit touched their lines within 14 days, then every handoff and whether the next session took the step its `next:` named. The two measures: changes hold, and sessions start the right work.
 
 ## Where things are
 

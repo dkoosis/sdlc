@@ -107,7 +107,7 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 	if strings.HasPrefix(p.weight(), "snipe could not") && p.codeLines() > 0 {
 		why += "; " + p.weight()
 	}
-	return step{stage: "ship", do: "merge #" + n + ": bin/sdlc merge " + n, why: why}, true
+	return step{stage: "ship", do: "merge #" + n + ": sdlc merge " + n, why: why}, true
 }
 
 // waitsOn is what an open PR waits on before it may merge (failing,

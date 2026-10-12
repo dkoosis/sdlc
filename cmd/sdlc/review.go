@@ -121,7 +121,7 @@ const ratingStatus = "sdlc/review"
 // rate alone, with no score; merge and the sweep rate it (rated) first.
 func rating(ctx context.Context, p pr) pr {
 	if !slices.ContainsFunc(p.Checks, func(c check) bool { return c.Context == ratingStatus }) {
-		p.Unscored = "its head is not rated yet; bin/sdlc merge rates it"
+		p.Unscored = "its head is not rated yet; sdlc merge rates it"
 		return p
 	}
 	gh, cancel := context.WithTimeout(ctx, sourceWait)
