@@ -23,10 +23,10 @@ import (
 // time, and says what it did, one line each (epic sdlc-4w6; dk, 2026-10-03,
 // nug 6428044cb5c6).
 type Sweep struct {
-	Beads   int     `default:"3" help:"The most beads to build in one sweep."`
-	Minutes float64 `default:"30" help:"The longest one builder may run, in minutes."`
-	Dollars float64 `default:"5" help:"The most one builder may spend, in dollars."`
-	Builder string  `default:"claude" enum:"claude,haiku" help:"What builds: claude, or haiku, Claude Code on its cheaper model."`
+	T       time.Duration `name:"time" short:"t" default:"2h" help:"How long the sweep keeps starting beads; 0 merges PRs and builds nothing."`
+	Minutes float64       `default:"30" help:"The longest one builder may run, in minutes."`
+	Dollars float64       `default:"5" help:"The most one builder may spend, in dollars."`
+	Builder string        `default:"claude" enum:"claude,haiku" help:"What builds: claude, or haiku, Claude Code on its cheaper model."`
 }
 
 func (s Sweep) run(ctx context.Context, out io.Writer) error {
@@ -58,15 +58,18 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer) error {
 	return nil
 }
 
-// build runs the builder on the bead to build next, one at a time, up to
-// s.Beads, back on main between beads. It stops at the first bead whose
-// builder leaves the checkout dirty.
+// build runs the builder on the bead to build next, one at a time, back on
+// main between beads, starting another while s.T has time left; a builder
+// gets the shorter of s.Minutes and what is left. It stops at the first bead
+// whose builder leaves the checkout dirty.
 func (s Sweep) build(ctx context.Context, out io.Writer) error {
 	tried := map[string]bool{}
-	for range s.Beads {
-		b, ok, err := sweepBead(ctx, tried)
+	end := time.Now().Add(s.T)
+	for left := s.T; left > 0; left = time.Until(end) {
+		s.Minutes = min(s.Minutes, left.Minutes())
+		b, ok, skipped, err := sweepBead(ctx, tried)
 		if err != nil || !ok {
-			return write(out, "no bead left to build\n")
+			return write(out, strings.Join(append(skipped, "no bead left to build"), "\n")+"\n")
 		}
 		tried[b.ID] = true
 		if err := write(out, b.ID+" "+b.Title+": building\n"); err != nil {
@@ -83,32 +86,78 @@ func (s Sweep) build(ctx context.Context, out io.Writer) error {
 			return err
 		}
 	}
+	if s.T > 0 {
+		return write(out, "time's up\n")
+	}
 	return nil
 }
 
-// sweepBead is the bead the banner would build next, leaving out those
-// tried this sweep and those already in an open PR.
-func sweepBead(ctx context.Context, tried map[string]bool) (bead, bool, error) {
+// sweepBead is the bead to build next: the one the banner would name on
+// the epic, else any ready bead in the repo (sdlc-ta5: a bead with no epic
+// is work too). Left out: epics, needs-dk beads, those tried this sweep
+// and those already in an open PR. When nothing is left, skipped says why
+// each open bead not built this sweep was passed over, one line each.
+func sweepBead(ctx context.Context, tried map[string]bool) (b bead, ok bool, skipped []string, err error) {
+	var st state
 	epic, found, err := currentEpic(ctx)
-	if err != nil || !found {
-		return bead{}, false, err
-	}
-	st, err := epicState(ctx, epic)
 	if err != nil {
-		return bead{}, false, err
+		return bead{}, false, nil, err
+	}
+	if found {
+		if st, err = epicState(ctx, epic); err != nil {
+			return bead{}, false, nil, err
+		}
+	}
+	var ready []bead
+	if err := bdJSON(ctx, &ready, "ready", "--limit", "0"); err != nil {
+		return bead{}, false, nil, err
 	}
 	prs, note := openPRs(ctx)
 	if note != "" {
-		return bead{}, false, fmt.Errorf("%s", note)
+		return bead{}, false, nil, fmt.Errorf("%s", note)
 	}
+	b, ok, skipped = pickBead(st, ready, prs, tried)
+	return b, ok, skipped, nil
+}
+
+// pickBead chooses from the epic's state first, then from every ready bead.
+func pickBead(st state, ready []bead, prs []pr, tried map[string]bool) (bead, bool, []string) {
 	skip := maps.Clone(tried)
-	for _, b := range st.open {
+	if skip == nil {
+		skip = map[string]bool{}
+	}
+	for _, b := range slices.Concat(st.open, ready) {
 		if prFor(prs, b.ID) != nil {
 			skip[b.ID] = true
 		}
 	}
-	b, ok := st.toBuild(skip)
-	return b, ok, nil
+	if b, ok := st.toBuild(skip); ok {
+		return b, true, nil
+	}
+	for _, b := range ready {
+		if b.Type != "epic" && !needsDK(b) && !skip[b.ID] {
+			return b, true, nil
+		}
+	}
+	var skipped []string
+	seen := map[string]bool{}
+	for _, b := range slices.Concat(st.open, ready) {
+		if seen[b.ID] || tried[b.ID] {
+			continue
+		}
+		seen[b.ID] = true
+		why := "blocked"
+		switch {
+		case prFor(prs, b.ID) != nil:
+			why = "in PR #" + strconv.Itoa(prFor(prs, b.ID).Number)
+		case needsDK(b):
+			why = "waits on dk"
+		case b.Type == "epic":
+			why = "an epic; its beads are the work"
+		}
+		skipped = append(skipped, b.ID+" "+b.Title+": skipped, "+why)
+	}
+	return bead{}, false, skipped
 }
 
 // builder is the headless session a sweep builds with, given its prompt on
