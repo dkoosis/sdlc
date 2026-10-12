@@ -208,6 +208,17 @@ func TestScenarioBanner(t *testing.T) {
 	}
 }
 
+// A PR dk merged on GitHub leaves its bead open; the next step closes it,
+// whether or not an epic is open (sdlc-1k0).
+func TestScenarioMergedLeftOpen(t *testing.T) {
+	w := newWorld(t)
+	loose := w.bd("create", "Loose", "--silent")
+	w.write("gh/pr-list-merged", `[{"number":134,"title":"fix: x","body":"Closes: `+loose+`\n"}]`)
+	if got, _ := w.sdlc(""); !strings.Contains(got, "close "+loose+": bd close "+loose) {
+		t.Errorf("the next step does not close %s:\n%s", loose, got)
+	}
+}
+
 func TestScenarioMerge(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic()

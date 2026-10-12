@@ -97,12 +97,12 @@ type step struct {
 // holds open (mergedNext); the first open PR's (prNext); the next: line of
 // the last handoff on a closed bead, on; the epic's (next); with no epic,
 // naming one.
-func nextStep(s state, found bool, w work, merged []pr, h comment, on string) step {
+func nextStep(s state, found bool, w work, merged []pr, open []bead, h comment, on string) step {
 	prOpen := slices.ContainsFunc(s.prs, func(p pr) bool { return p.Branch == w.branch })
 	if n, ok := workNext(w, prOpen); ok {
 		return n
 	}
-	if n, ok := mergedNext(merged, s.open); ok {
+	if n, ok := mergedNext(merged, open); ok {
 		return n
 	}
 	if n, ok := prNext(s.prs, s.benched); ok {

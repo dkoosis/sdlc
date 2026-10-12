@@ -228,7 +228,13 @@ func report(ctx context.Context, star link) (view, error) {
 		}
 	}
 	v.drift = drift
-	v.next = nextStep(s, found, w, g.merged, h, on.ID)
+	var open []bead // every open bead, epic or not: dk merges his PRs on GitHub
+	if len(g.merged) > 0 {
+		if err := bdJSON(ctx, &open, "list", "--limit", "0"); err != nil {
+			return v, err
+		}
+	}
+	v.next = nextStep(s, found, w, g.merged, open, h, on.ID)
 	for _, n := range []string{g.note, g.mergedNote} {
 		if n != "" {
 			v.notes = append(v.notes, n)
