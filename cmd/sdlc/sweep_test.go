@@ -2,6 +2,7 @@ package main
 
 import (
 	"io"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -62,5 +63,25 @@ func TestBuildPrompt(t *testing.T) {
 		if !strings.Contains(buildPrompt(bead{ID: "e.7"}), want) {
 			t.Errorf("the prompt lacks %q", want)
 		}
+	}
+}
+
+// A sweep builds a ready bead with no epic once the epic's path is blocked,
+// and when nothing is left it says why each open bead was passed over
+// (sdlc-ta5).
+func TestPickBeadStandalone(t *testing.T) {
+	blocked := bead{ID: "e.1", Status: "open", Labels: []string{"needs-dk"}}
+	alone := bead{ID: "s-1", Title: "alone", Status: "open"}
+	inPR := bead{ID: "s-2", Title: "shipped", Status: "open"}
+	st := state{open: []bead{blocked}}
+	prs := []pr{{Number: 7, Title: "s-2 shipped"}}
+	got, ok, _ := pickBead(st, []bead{inPR, alone}, prs, nil)
+	if !ok || got.ID != "s-1" {
+		t.Fatalf("got %q %v, want s-1", got.ID, ok)
+	}
+	_, ok, skipped := pickBead(st, []bead{inPR, alone}, prs, map[string]bool{"s-1": true})
+	want := []string{"e.1 : skipped, waits on dk", "s-2 shipped: skipped, in PR #7"}
+	if ok || !slices.Equal(skipped, want) {
+		t.Errorf("got %v %q, want %q", ok, skipped, want)
 	}
 }
