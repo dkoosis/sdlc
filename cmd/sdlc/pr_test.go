@@ -96,3 +96,21 @@ func TestMergedNext(t *testing.T) {
 		}
 	}
 }
+
+// A PR that waits for dk says why: the file on the dk list it changes, or
+// the score that rated it high, never a category to interpret.
+func TestPRNextNamesWhyDK(t *testing.T) {
+	green := []check{{Name: "check", Status: "COMPLETED", Conclusion: "SUCCESS"}}
+	for _, tt := range []struct {
+		name string
+		p    pr
+		want string
+	}{
+		{"a dk file", pr{Number: 9, Title: "feat: x", Checks: green, Files: []file{{Path: ".github/workflows/check.yml"}}}, "rated high: it changes .github/workflows/check.yml, which only dk reviews"},
+		{"a high score", pr{Number: 9, Title: "feat: x", Checks: green, Rating: "high: snipe scores it 0.80 and it changes 40 lines of code"}, "rated high: snipe scores it 0.80 and it changes 40 lines of code"},
+	} {
+		if got, _ := prNext([]pr{tt.p}, nil); got.why != tt.want {
+			t.Errorf("%s: why %q, want %q", tt.name, got.why, tt.want)
+		}
+	}
+}
