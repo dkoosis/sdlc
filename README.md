@@ -70,6 +70,6 @@ An epic, a task and a PR open with the same three headings, in this order: `## G
 - `AGENTS.md`: how agents work here, and what a reviewer checks.
 - `REVIEWERS.md`: the review bots: what each costs, how each is asked, where each is switched off, and how PRs are routed.
 - `cmd/sdlc/`: the engine; `bin/sdlc` runs it.
-- `skills/`: one folder for each thing sdlc writes or does that needs judgment. The folder name is the skill name (`skills/epic/` is `/sdlc:epic`), one level deep, because Claude Code loads plugin skills only there. Each holds its recipe (`SKILL.md`), what good looks like (`references/exemplar.md`) and any forked template in `assets/`, citing its source. Steps where the same facts always give the same action stay in the engine.
+- `skills/`: one folder for each thing sdlc writes or does that needs judgment, and one for each `sdlc` command dk invokes, so he types `/sdlc:<name>` for everything. The folder name is the skill name (`skills/epic/` is `/sdlc:epic`), one level deep, because Claude Code loads plugin skills only there. Each holds its recipe (`SKILL.md`), what good looks like (`references/exemplar.md`) and any forked template in `assets/`, citing its source. Steps where the same facts always give the same action stay in the engine.
 - `.claude-plugin/`, `hooks/hooks.json`: the plugin and its two hooks: the banner at session start, and the guard before Read, Grep and Bash.
 - `.beads/`: the epics and beads.
