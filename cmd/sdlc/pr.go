@@ -99,7 +99,8 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 	case what == "running":
 		return step{stage: "build", do: "wait for CI on #" + n + ": gh pr checks " + n + " --watch", why: "CI has not yet shown that it works"}, true
 	case what == "dk":
-		return step{stage: "test", do: "dk reviews and merges #" + n + ": gh pr diff " + n, why: "it changes the spec, the gate or what steers agents, or snipe scores it high: only dk reviews those"}, true
+		_, why := rate(p)
+		return step{stage: "test", do: "dk reviews and merges #" + n + ": gh pr diff " + n, why: "rated high: " + why}, true
 	case what != "":
 		return reviewStep(p, b, what == "wait"), true
 	}
@@ -129,7 +130,8 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 	case p.ci() == "running":
 		return "running", bot{}, "CI is running: gh pr checks " + n
 	case reviewer(p, benched) == "dk":
-		return "dk", bot{}, "it changes the spec, the gate or what steers agents, or snipe scores it high: dk reviews and merges those, on GitHub; then sdlc merge " + n + " tidies up"
+		_, why := rate(p)
+		return "dk", bot{}, "rated high: " + why + ": dk reviews and merges it, on GitHub; then sdlc merge " + n + " tidies up"
 	case due:
 		what := "ask"
 		if asked {
@@ -221,8 +223,8 @@ func why(ctx context.Context, err error) string {
 	return err.Error()
 }
 
-// dkReviews is what a PR touches that only dk reviews: the spec, the gate
-// and what steers agents, hooks included, since a hook runs in every
+// dkReviews is what a PR touches that only dk reviews: the spec, the gate,
+// the always-on agent instructions and hooks, since a hook runs in every
 // session. reviewer (review.go) reads it. Not .claude-plugin/: a version bump only carries reviewed
 // changes. A name ending in "/" is a directory at the root. The module map
 // holds a repo's walls and test ceilings (mnemd); a repo without one is not
