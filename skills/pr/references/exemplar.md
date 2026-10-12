@@ -24,7 +24,7 @@ North Star measure: dk can hold the whole system in mind.
 
 ## What
 
-All three open with the same three headings: Goal (the finished state, written working backwards, with the North Star measure it serves), What (what will be true, ending with one `Not:` line) and Acceptance Criteria. A PR's checklist is its task's acceptance clauses word for word, ticked with the test that proves each, and everything else folds under Detail. `bin/sdlc ship` refuses a body that drops a clause.
+All three open with the same three headings: Goal (the finished state, written working backwards, with the North Star measure it serves), What (what will be true, ending with one `Not:` line) and Acceptance Criteria. A PR's checklist is its task's acceptance clauses word for word, ticked with the test that proves each, and everything else folds under Detail. `sdlc ship` refuses a body that drops a clause.
 
 Not: a new review process; who reviews and when a PR merges are unchanged. Bugs keep their own shape, and beads written before today keep theirs until someone works them. `SPEC.md` R15 still says ship copies the bead's Story into the PR; only dk edits the spec.
 

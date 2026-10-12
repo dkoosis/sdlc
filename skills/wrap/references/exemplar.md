@@ -7,7 +7,7 @@ that can change after it is posted (an open PR), it gives the command that
 shows the state, not the claim.
 
 *Source: the handoff posted on sdlc-vsq on 2026-09-30, cut on 2026-10-03 to
-the form `bin/sdlc wrap` now writes. What it listed that bd and git already
+the form `sdlc wrap` now writes. What it listed that bd and git already
 show (the PR merged, the files added) is gone. The lesson of sdlc-old's
 `exemplars/learn/reference-exemplar-handoff.md` (epic sd-1jcm) is kept: its
 "Open: … PR #701" line was out of date a minute after posting.*

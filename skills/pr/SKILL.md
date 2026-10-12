@@ -1,6 +1,6 @@
 ---
 name: pr
-description: Writes a pull request body dk can judge in seconds and that reads without its bead: its goal, what changed, and each acceptance clause ticked with its proof. Use when work is ready for review; bin/sdlc ship opens it.
+description: Writes a pull request body dk can judge in seconds and that reads without its bead: its goal, what changed, and each acceptance clause ticked with its proof. Use when work is ready for review; sdlc ship opens it.
 ---
 
 Stored on GitHub. The template is `assets/template.md`; the exemplar is
@@ -26,7 +26,7 @@ Stored on GitHub. The template is `assets/template.md`; the exemplar is
 6. Push the branch, whose name carries the bead id, and open the PR, with
    the body on stdin:
 
-       bin/sdlc ship --closes <bead id> --title "<subject>"
+       sdlc ship --closes <bead id> --title "<subject>"
 
    It refuses a body that lacks one of the template's headings, lines or
    boxes, or one of the bead's acceptance clauses, and adds `Closes:` under
