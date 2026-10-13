@@ -51,8 +51,8 @@ func TestPRNext(t *testing.T) {
 		{"the module map: dk", []pr{{Number: 9, Checks: green, Files: []file{{Path: "docs/module-map.yaml"}}}}, nil, "dk reviews and merges #9", "test"},
 		{"another doc: merge", []pr{{Number: 9, Checks: green, Files: []file{{Path: "docs/ROADMAP.md"}}}}, nil, "merge #9", "ship"},
 		{"first PR decides", []pr{{Number: 9, Checks: green}, {Number: 8, Checks: failing}}, nil, "merge #9", "ship"},
-		{"medium score: ask cubic", []pr{{Number: 9, Checks: green, Score: at(0.3), Files: risky}}, nil, `ask cubic to review #9: gh pr comment 9 --body "@cubic-dev-ai review this PR"`, "test"},
-		{"asked: wait", []pr{{Number: 9, Checks: green, Score: at(0.3), Files: risky, Comments: []say{by("dkoosis", cubic.ask)}}}, nil, "wait for cubic's review on #9", "test"},
+		{"medium score: ask its turn's bot", []pr{{Number: 9, Checks: green, Score: at(0.3), Files: risky}}, nil, `ask codex to review #9: gh pr comment 9 --body "@codex review"`, "test"},
+		{"asked: wait", []pr{{Number: 9, Checks: green, Score: at(0.3), Files: risky, Comments: []say{by("dkoosis", codex.ask)}}}, nil, "wait for codex's review on #9", "test"},
 		{"reviewed: merge", []pr{{Number: 9, Checks: green, Score: at(0.3), Files: risky, Reviews: []say{by(cubic.login, "")}}}, nil, "merge #9", "ship"},
 		{"a title with a scope: retitle", []pr{{Number: 9, Title: "feat(wrap): x", Checks: green}}, nil, "retitle #9", "test"},
 	}

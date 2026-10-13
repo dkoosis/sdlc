@@ -1,6 +1,6 @@
 # Reviewers
 
-Which review bots can post on our PRs, what each costs, how each is asked, and where each one's own trigger is switched off. Who is asked comes from the code, not this file: the routing in `cmd/sdlc/review.go` (`reviewer`, `forMedium`, `forLow`) is the source, and only cubic and codex are wired into it. This file holds what the code cannot: cost, limits, switches and traps (see Routing).
+Which review bots can post on our PRs, what each costs, how each is asked, and where each one's own trigger is switched off. Who is asked comes from the code, not this file: the routing in `cmd/sdlc/review.go` (`reviewer`, `rotation`) is the source, and only cubic and codex are wired into it. This file holds what the code cannot: cost, limits, switches and traps (see Routing).
 
 Facts here were carried from sdlc-old on 2026-10-01 (`plugins/sdlc/references/guide-pr-review.md` and `reviewers.tsv`). Each carries the date it was last seen to be true. Before relying on one, run the command under Check.
 
@@ -14,15 +14,15 @@ Facts here were carried from sdlc-old on 2026-10-01 (`plugins/sdlc/references/gu
 
 ## The table
 
-| Reviewer | Ask it with | Paid by | Limit | Sees | Rank | Benched until |
+| Reviewer | Ask it with | Paid by | Limit | Sees | Turn | Benched until |
 |---|---|---|---|---|---|---|
 | cubic | `gh pr comment <n> --body "@cubic-dev-ai review this PR"` | Team, one seat, $40/mo | 40,000 reviewed lines a month | every repo | 1 | - |
 | codex | `gh pr comment <n> --body "@codex review"` | ChatGPT Plus, $20/mo | a shared weekly quota | every repo | 2 | - |
-| copilot (not wired) | `gh pr edit <n> --add-reviewer @copilot` | Copilot Pro, $10/mo | 300 premium requests a month, 13 per review: about 23 reviews | every repo | 3 | 2026-10-01 |
-| surmado (not wired) | `gh pr comment <n> --body /rerun-review` | Standard, $15/mo | 100 reviews a month; each push or rerun is one more | cc-plugins, ferret, memorybench, mnemd, orca, sdlc-old, snipe | 4 | 2026-12-31 |
+| copilot (not wired) | `gh pr edit <n> --add-reviewer @copilot` | Copilot Pro, $10/mo | 300 premium requests a month, 13 per review: about 23 reviews | every repo | - | 2026-10-01 |
+| surmado (not wired) | `gh pr comment <n> --body /rerun-review` | Standard, $15/mo | 100 reviews a month; each push or rerun is one more | cc-plugins, ferret, memorybench, mnemd, orca, sdlc-old, snipe | - | 2026-12-31 |
 | CodeRabbit | not used | free on public repos | rate-limits private repos | installed, never asked | - | - |
 
-Rank 1 is best. The ranks were seeded from a measurement on 2026-09-17: cubic never refused and posted the least filler. Through 2026-09-25 cubic had answered 126 PRs with 212 inline findings and no refusals. sdlc is a private repo, and surmado has never reviewed in it.
+The bots take turns: Turn is a bot's place in the rotation (`rotation` in `cmd/sdlc/review.go`), and a bot with none is not in it. No bot ranks above another. A PR that gets a bot takes the next one in turn by its number, among the bots not benched, so each bot's quota lasts the month. Through 2026-09-25 cubic had answered 126 PRs with 212 inline findings and no refusals. sdlc is a private repo, and surmado has never reviewed in it.
 
 Check who is benched: `bat ~/.local/state/sdlc/benched.tsv`. Each line is a reviewer's name, a tab and the day it resumes.
 
@@ -54,24 +54,26 @@ Check who is benched: `bat ~/.local/state/sdlc/benched.tsv`. Each line is a revi
 
 ## Routing
 
-**Why this table exists.** Automated review is scarce and costly. The only reason the engine scores a change's risk and size is to invest that review where it pays: the strongest bot on the riskiest changes, a cheaper one on lesser ones, none on the easy ones. A change that matters more never gets less bot review than one that matters less. dk's own review is on top of the bot's, not instead of it (dk, 2026-10-12).
+**Why this table exists.** Automated review is scarce and costly. The only reason the engine scores a change's risk and size is to invest that review where it pays: a bot on the changes worth one, none on the easy ones. A change that matters more never gets less bot review than one that matters less. dk's own review is on top of the bot's, not instead of it (dk, 2026-10-12).
 
 Review is spent by what the change is, not by who has budget (dk, 2026-10-01). The engine reads snipe's risk score for the PR's diff (`snipe risk`) and the lines of code it changes, and `rate` in `cmd/sdlc/review.go` gives the PR a level from this table. The level and its reason are written on the PR's head commit as the commit status `sdlc/review` (`gh pr checks <n>` shows it), and the banner, merge and the sweep read it from there. A new push has no rating until it is rated again: by `bin/sdlc ship`, or by the first of those three to read the PR.
 
+Every level that gets a bot gets the rotation's: the bots take turns by PR number among those not benched, so PR n takes the bot at place n mod their count, counted in Turn order. A bot benched is skipped, and its turns go to the rest.
+
 | The change | Level | Reviewer |
 |---|---|---|
-| touches the spec, `AGENTS.md`, `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config, `.github/` or `docs/module-map.yaml` | high | cubic, or codex when cubic is benched, then dk; with both benched it waits for cubic; with no code changed, dk alone |
-| deletes lines from a Go test file, and no other row names dk or a bot | low | codex, or cubic when codex is benched; with both benched it waits |
+| touches the spec, `AGENTS.md`, `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config, `.github/` or `docs/module-map.yaml` | high | the rotation, then dk; with every bot benched it waits for the rotation's first; with no code changed, dk alone |
+| deletes lines from a Go test file, and no other row names dk or a bot | low | the rotation; with every bot benched it waits for the rotation's first |
 | changes no code (markdown and Go tests are not counted) | none | no one; green CI is enough |
 | no score: snipe could not measure | none | no bot; the banner says why |
-| score 0.35 or more | high | cubic, or codex when cubic is benched, then dk; with both benched it waits for cubic |
-| score 0.25 to under 0.35 | medium | cubic, or codex when cubic is benched |
-| score under 0.25, 25 lines of code or more | low | codex, or cubic when codex is benched |
+| score 0.35 or more | high | the rotation, then dk; with every bot benched it waits for the rotation's first |
+| score 0.25 to under 0.35 | medium | the rotation; with every bot benched, no one |
+| score under 0.25, 25 lines of code or more | low | the rotation; with every bot benched, no one |
 | score under 0.25, under 25 lines of code | none | no one; green CI is enough |
 
 snipe's score runs from 0 to 1 and has no bands; the cut-offs are sdlc's (snipe's `docs/contracts/risk-json.md`). They are a rough baseline from 2026-10-02, and `review.go` notes what they rest on. Change them there as `bin/sdlc --outcomes` shows what holds.
 
 - The banner's next step names the comment that asks the bot. `bin/sdlc merge <pr>` refuses until that bot has left a review, then until every finding has a reply or a resolution.
-- A review is a review object from the bot's login, or codex's comment that it found nothing, which starts `Codex Review:`. The engine reads no other bot prose. A bot that answers with any other comment (out of budget, cannot see the repo) has not reviewed: read the comment, and bench the bot by adding its line to `benched.tsv`. The next reviewer in the row is then named, or no one.
+- A review is a review object from the bot's login, or codex's comment that it found nothing, which starts `Codex Review:`. The engine reads no other bot prose. A bot that answers with any other comment (out of budget, cannot see the repo) has not reviewed: read the comment, and bench the bot by adding its line to `benched.tsv`. The PR's turn then falls among the bots left, or to no one.
 - snipe gives no score when it cannot measure: no changed Go files, a stale or missing index, the branch not fetched, or snipe not installed. No score is not a low score.
 - copilot and surmado are not wired: the engine never asks them.
