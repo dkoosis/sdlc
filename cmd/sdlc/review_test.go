@@ -39,7 +39,10 @@ func TestReviewer(t *testing.T) {
 		{"medium, however small: the stronger bot", pr{Score: at(0.25), Files: code(3)}, nil, "cubic"},
 		{"medium, cubic benched: codex", pr{Score: at(0.3), Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
 		{"medium, every bot benched: no one", pr{Score: at(0.3), Files: code(3)}, map[string]bool{"cubic": true, "codex": true}, ""},
-		{"high: dk", pr{Score: at(0.35), Files: code(3)}, nil, "dk"},
+		{"high: the stronger bot, then dk", pr{Score: at(0.35), Files: code(3)}, nil, "cubic"},
+		{"high, cubic benched: codex", pr{Score: at(0.4), Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
+		{"on dk's row, markdown only: no bot", pr{Files: []file{{Path: "SPEC.md", Additions: 40}}}, nil, ""},
+		{"on dk's row, with code: the stronger bot", pr{Files: []file{{Path: "Makefile", Additions: 4}}}, nil, "cubic"},
 		{"no score, however large: no one", pr{Files: code(400)}, nil, ""},
 	}
 	for _, tt := range tests {
@@ -48,10 +51,10 @@ func TestReviewer(t *testing.T) {
 		}
 	}
 	// What dk reviews whatever the score; a directory counts only at the root.
-	for path, want := range map[string]string{"SPEC.md": "dk", "AGENTS.md": "dk", "hooks/hooks.json": "dk", "bin/sdlc": "dk", ".github/workflows/check.yml": "dk",
-		"Makefile": "dk", "cmd/cc/main.go": "", "docs/.claude/x": "", ".claude-plugin/plugin.json": ""} {
-		if got := reviewer(pr{Files: []file{{Path: path, Additions: 1}}}, nil); got != want {
-			t.Errorf("%s: got %q, want %q", path, got, want)
+	for path, want := range map[string]bool{"SPEC.md": true, "AGENTS.md": true, "hooks/hooks.json": true, "bin/sdlc": true, ".github/workflows/check.yml": true,
+		"Makefile": true, "cmd/cc/main.go": false, "docs/.claude/x": false, ".claude-plugin/plugin.json": false} {
+		if got := (pr{Files: []file{{Path: path, Additions: 1}}}).level() == "high"; got != want {
+			t.Errorf("%s: high is %v, want %v", path, got, want)
 		}
 	}
 }
