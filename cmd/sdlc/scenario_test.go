@@ -482,6 +482,25 @@ func TestScenarioSweep(t *testing.T) {
 	}
 }
 
+// On Copilot's turn the sweep asks it as a reviewer, once: a review request,
+// not a comment.
+func TestScenarioSweepAsksCopilot(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch("feat")
+	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
+exit 0`)
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+	w.write("gh/pr-view-5", pull(5, ""))
+	got, err := w.sdlc("", "sweep", "-t", "0")
+	if err != nil || !strings.HasPrefix(got+"\n", "#5 feat: x: asked copilot: snipe scores it 0.30 and it changes 10 lines of code\n") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if c := w.calls(); strings.Count(c, "pr edit 5 --add-reviewer @copilot") != 1 || strings.Contains(c, "pr comment") || strings.Contains(c, "pr merge") {
+		t.Errorf("the sweep did not ask copilot once as a reviewer; calls:\n%s", c)
+	}
+}
+
 // A green PR behind main is brought up to date, not merged, so its CI runs
 // again on main as it is.
 func TestScenarioSweepUpdatesBehind(t *testing.T) {

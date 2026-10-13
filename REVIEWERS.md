@@ -1,6 +1,6 @@
 # Reviewers
 
-Which review bots can post on our PRs, what each costs, how each is asked, and where each one's own trigger is switched off. Who is asked comes from the code, not this file: the routing in `cmd/sdlc/review.go` (`reviewer`, `rotation`) is the source, and only cubic and codex are wired into it. This file holds what the code cannot: cost, limits, switches and traps (see Routing).
+Which review bots can post on our PRs, what each costs, how each is asked, and where each one's own trigger is switched off. Who is asked comes from the code, not this file: the routing in `cmd/sdlc/review.go` (`reviewer`, `rotation`) is the source, and cubic, codex and copilot are wired into it. This file holds what the code cannot: cost, limits, switches and traps (see Routing).
 
 Facts here were carried from sdlc-old on 2026-10-01 (`plugins/sdlc/references/guide-pr-review.md` and `reviewers.tsv`). Each carries the date it was last seen to be true. Before relying on one, run the command under Check.
 
@@ -18,7 +18,7 @@ Facts here were carried from sdlc-old on 2026-10-01 (`plugins/sdlc/references/gu
 |---|---|---|---|---|---|---|
 | cubic | `gh pr comment <n> --body "@cubic-dev-ai review this PR"` | Team, one seat, $40/mo | 40,000 reviewed lines a month | every repo | 1 | - |
 | codex | `gh pr comment <n> --body "@codex review"` | ChatGPT Plus, $20/mo | a shared weekly quota | every repo | 2 | - |
-| copilot (not wired) | `gh pr edit <n> --add-reviewer @copilot` | Copilot Pro, $10/mo | 300 premium requests a month, 13 per review: about 23 reviews | every repo | - | 2026-10-01 |
+| copilot | `gh pr edit <n> --add-reviewer @copilot` | Copilot Pro, $10/mo | 1,500 premium requests a month, resetting on the 1st (`gh api /copilot_internal/user`, 2026-10-12) | every repo | 3 | - |
 | surmado (not wired) | `gh pr comment <n> --body /rerun-review` | Standard, $15/mo | 100 reviews a month; each push or rerun is one more | cc-plugins, ferret, memorybench, mnemd, orca, sdlc-old, snipe | - | 2026-12-31 |
 | CodeRabbit | not used | free on public repos | rate-limits private repos | installed, never asked | - | - |
 
@@ -32,7 +32,7 @@ Check who is benched: `bat ~/.local/state/sdlc/benched.tsv`. Each line is a revi
 |---|---|---|---|---|
 | cubic | a review from `cubic-dev-ai[bot]` | its check run `cubic · AI code reviewer` completes; a clean pass may leave no written review | cubic's dashboard, per repo; or a root `cubic.yaml` with `reviews: enabled: false`, which beats the dashboard | automatic review off, 2026-09-17 |
 | codex | comments from `chatgpt-codex-connector[bot]` | its comment | chatgpt.com/codex/settings/code-review: one personal "Auto review" switch; a repo follows it or overrides it to on. No API | personal switch off, every repo on "follow", 2026-09-17 |
-| copilot | a review from `copilot-pull-request-reviewer[bot]` | its review event | a repo ruleset named `copilot-review`; `gh api repos/dkoosis/<repo>/rulesets` lists it | account setting off, 16 rulesets deleted, 2026-09-17 |
+| copilot | a review from `copilot-pull-request-reviewer[bot]`; gh gives the login without `[bot]`. A refusal is a review whose body matches `Copilot was unable to review this pull request because .* quota` or `Copilot (encountered an error\|was unable to review)`, and is not a review | its review event | a repo ruleset named `copilot-review`; `gh api repos/dkoosis/<repo>/rulesets` lists it | account setting off, 16 rulesets deleted, 2026-09-17 |
 | surmado | a comment from `surmado-code-review[bot]` | its comment | `surmado-code-review.yml` in the private `dkoosis/.github` repo, `auto_review_on_open: false`, for every repo. A repo's own copy overrides it: keep none | off for every repo, 2026-09-21 |
 | CodeRabbit | a review from `coderabbitai[bot]`, and a commit status | - | github.com/apps/coderabbitai, Configure, repo list; `dkoosis/coderabbit` holds the one `.coderabbit.yaml` | automatic review off, 2026-09-17 |
 
@@ -73,7 +73,7 @@ Every level that gets a bot gets the rotation's: the bots take turns by PR numbe
 
 snipe's score runs from 0 to 1 and has no bands; the cut-offs are sdlc's (snipe's `docs/contracts/risk-json.md`). They are a rough baseline from 2026-10-02, and `review.go` notes what they rest on. Change them there as `bin/sdlc --outcomes` shows what holds.
 
-- The banner's next step names the comment that asks the bot. `bin/sdlc merge <pr>` refuses until that bot has left a review, then until every finding has a reply or a resolution.
-- A review is a review object from the bot's login, or codex's comment that it found nothing, which starts `Codex Review:`. The engine reads no other bot prose. A bot that answers with any other comment (out of budget, cannot see the repo) has not reviewed: read the comment, and bench the bot by adding its line to `benched.tsv`. The PR's turn then falls among the bots left, or to no one.
+- The banner's next step names the command that asks the bot: a PR comment, or for copilot a review request, so copilot's ask is read from the PR's review requests, not its comments. `bin/sdlc merge <pr>` refuses until that bot has left a review, then until every finding has a reply or a resolution.
+- A review is a review object from the bot's login that is not a refusal (copilot's refusal wordings are in the table above), or codex's comment that it found nothing, which starts `Codex Review:`. The engine reads no other bot prose. A bot that answers with any other comment (out of budget, cannot see the repo) has not reviewed: read the comment, and bench the bot by adding its line to `benched.tsv`. The PR's turn then falls among the bots left, or to no one.
 - snipe gives no score when it cannot measure: no changed Go files, a stale or missing index, the branch not fetched, or snipe not installed. No score is not a low score.
-- copilot and surmado are not wired: the engine never asks them.
+- surmado is not wired: the engine never asks it (dk, 2026-10-13).
