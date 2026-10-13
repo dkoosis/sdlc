@@ -60,11 +60,11 @@ Review is spent by what the change is, not by who has budget (dk, 2026-10-01). T
 
 | The change | Level | Reviewer |
 |---|---|---|
-| touches the spec, `AGENTS.md`, `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config, `.github/` or `docs/module-map.yaml` | high | cubic, or codex when cubic is benched, then dk; with no code changed, dk alone |
+| touches the spec, `AGENTS.md`, `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config, `.github/` or `docs/module-map.yaml` | high | cubic, or codex when cubic is benched, then dk; with both benched it waits for cubic; with no code changed, dk alone |
 | deletes lines from a Go test file, and no other row names dk or a bot | low | codex, or cubic when codex is benched; with both benched it waits |
 | changes no code (markdown and Go tests are not counted) | none | no one; green CI is enough |
 | no score: snipe could not measure | none | no bot; the banner says why |
-| score 0.35 or more | high | cubic, or codex when cubic is benched, then dk |
+| score 0.35 or more | high | cubic, or codex when cubic is benched, then dk; with both benched it waits for cubic |
 | score 0.25 to under 0.35 | medium | cubic, or codex when cubic is benched |
 | score under 0.25, 25 lines of code or more | low | codex, or cubic when codex is benched |
 | score under 0.25, under 25 lines of code | none | no one; green CI is enough |

@@ -41,6 +41,8 @@ func TestReviewer(t *testing.T) {
 		{"medium, every bot benched: no one", pr{Score: at(0.3), Files: code(3)}, map[string]bool{"cubic": true, "codex": true}, ""},
 		{"high: the stronger bot, then dk", pr{Score: at(0.35), Files: code(3)}, nil, "cubic"},
 		{"high, cubic benched: codex", pr{Score: at(0.4), Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
+		{"high, every bot benched: it waits for cubic", pr{Score: at(0.4), Files: code(3)}, map[string]bool{"cubic": true, "codex": true}, "cubic"},
+		{"on dk's row, markdown only, every bot benched: no bot", pr{Files: []file{{Path: "SPEC.md", Additions: 40}}}, map[string]bool{"cubic": true, "codex": true}, ""},
 		{"on dk's row, markdown only: no bot", pr{Files: []file{{Path: "SPEC.md", Additions: 40}}}, nil, ""},
 		{"on dk's row, with code: the stronger bot", pr{Files: []file{{Path: "Makefile", Additions: 4}}}, nil, "cubic"},
 		{"no score, however large: no one", pr{Files: code(400)}, nil, ""},

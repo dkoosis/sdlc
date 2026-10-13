@@ -166,9 +166,9 @@ func (p pr) level() string {
 // reviewer is the bot that reviews p, from its level: the first bot in the
 // level's row of the routing table that is not benched, and no one at none.
 // High is the stronger bot's row, and dk reviews after it; a high PR that
-// changes no code gets no bot. A PR that deletes test lines always gets a
-// bot: when every bot is benched the row's first, so the PR waits and does
-// not merge unread.
+// changes no code gets no bot. A high PR that changes code, and a PR that
+// deletes test lines, always get a bot: when every bot is benched the row's
+// first, so the PR waits for it.
 func reviewer(p pr, benched map[string]bool) string {
 	row := forLow
 	switch p.level() {
@@ -187,7 +187,7 @@ func reviewer(p pr, benched map[string]bool) string {
 			return b.name
 		}
 	}
-	if p.cutsTests() {
+	if p.cutsTests() || p.level() == "high" {
 		return row[0].name
 	}
 	return ""
@@ -199,15 +199,8 @@ func reviewer(p pr, benched map[string]bool) string {
 // comments are not read. One reviewer per PR: once any bot has reviewed,
 // p awaits no one.
 func awaits(p pr, benched map[string]bool) (b bot, asked, ok bool) {
-	for _, r := range p.Reviews {
-		if r.Author.Login == codex.login || r.Author.Login == cubic.login {
-			return bot{}, false, false
-		}
-	}
-	for _, c := range p.Comments {
-		if c.Author.Login == codex.login && strings.HasPrefix(c.Body, "Codex Review:") {
-			return bot{}, false, false
-		}
+	if reviewedBy(p) != "" {
+		return bot{}, false, false
 	}
 	name := reviewer(p, benched)
 	i := slices.IndexFunc(forLow, func(b bot) bool { return b.name == name })
@@ -217,6 +210,44 @@ func awaits(p pr, benched map[string]bool) (b bot, asked, ok bool) {
 	b = forLow[i]
 	asked = slices.ContainsFunc(p.Comments, func(c say) bool { return strings.TrimSpace(c.Body) == b.ask })
 	return b, asked, true
+}
+
+// reviewedBy is the bot that has reviewed p, or "" when none has.
+func reviewedBy(p pr) string {
+	for _, r := range p.Reviews {
+		for _, b := range forLow {
+			if r.Author.Login == b.login {
+				return b.name
+			}
+		}
+	}
+	for _, c := range p.Comments {
+		if c.Author.Login == codex.login && strings.HasPrefix(c.Body, "Codex Review:") {
+			return codex.name
+		}
+	}
+	return ""
+}
+
+// dkWhy is why a PR rated high waits for dk, and which bot has reviewed it,
+// or that none does, as it changes no code.
+func dkWhy(p pr) string {
+	_, why := rate(p)
+	if name := reviewedBy(p); name != "" {
+		why += "; " + name + " has reviewed it"
+	} else {
+		why += "; no bot reviews it, as it changes no code"
+	}
+	return "rated high: " + why
+}
+
+// benchNote says that bot b is benched and p waits for it all the same, or
+// is "" when b is not benched.
+func benchNote(b bot, benched map[string]bool) string {
+	if !benched[b.name] {
+		return ""
+	}
+	return "; " + b.name + " is benched, and this PR waits for it: every bot is benched, and a PR rated high or that deletes test lines is never left unreviewed"
 }
 
 // score is snipe's 0-1 risk score for p's diff, or nil and why snipe could

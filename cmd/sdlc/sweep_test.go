@@ -42,6 +42,11 @@ func TestSweepStep(t *testing.T) {
 			t.Errorf("%s: got %s %q %q", tt.name, do, b.name, why)
 		}
 	}
+	// Left for dk, a high PR says which bot has reviewed it.
+	high := pr{Checks: green, Score: at(0.5), Files: code, Reviews: []say{by(cubic.login, "")}}
+	if _, _, why := sweepStep(high, nil, nil); !strings.Contains(why, "cubic has reviewed it") {
+		t.Errorf("high, reviewed: why %q does not name cubic", why)
+	}
 }
 
 // A sweep skips a bead it tried or one in a PR; the order is TestNext's.
