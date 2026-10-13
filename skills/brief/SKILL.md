@@ -1,6 +1,6 @@
 ---
 name: brief
-description: Grills dk and writes an epic's brief: the problem, the outcome and the North Star measure it moves, who and what it affects, its constraints and open questions. Use before an epic is planned.
+description: Grills dk and writes an epic's brief. It states the problem, the outcome and the North Star measure it moves, who and what it affects, its constraints and open questions. Use before an epic is planned.
 ---
 
 Stored in the vault as a nug of kind `project/brief`, placed with the project

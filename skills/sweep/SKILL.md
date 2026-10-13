@@ -1,6 +1,6 @@
 ---
 name: sweep
-description: Merges every open PR in this repo that sdlc merge allows, then builds the ready beads, one line each. Use when dk says sweep, clear the PRs, or make progress on the open beads.
+description: Merges every open PR sdlc allows, then builds ready beads. sdlc merge decides which PRs merge, and the report gives one line per bead. Use when dk says sweep, clear the PRs, or make progress on the open beads.
 ---
 
 Run `sdlc sweep -t 0`. Relay its lines as they are: merged, or held
