@@ -119,7 +119,10 @@ func settle(ctx context.Context, p pr, msg string) (string, error) {
 	} else {
 		msg += "main is fast-forwarded\n"
 	}
-	return msg + publish(ctx, p), errors.Join(failed...)
+	for _, line := range freshen(ctx) {
+		msg += line + "\n"
+	}
+	return msg, errors.Join(failed...)
 }
 
 var closesLine = regexp.MustCompile(`(?m)^Closes: (\S+)\s*$`)

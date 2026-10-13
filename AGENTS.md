@@ -8,7 +8,7 @@ Sessions start with plain `claude` and the sdlc plugin enabled (README, Using it
 
 - Least code that does the job. Plain functions and structs; nothing for later. One way to do each thing.
 - Title each bead by `skills/task/references/title.md`: what will be true when it's done, and short. Its PR and its commit use the same title.
-- A plugin change is deployed when its PR opens. Agents merge what needs no review, unasked; dk merges on GitHub and runs nothing locally.
+- Only merged work is installed. Agents merge what needs no review, unasked; dk merges on GitHub and runs nothing locally; the next session's report installs it.
 - At the end of a session, look at the whole repo and delete what doesn't earn its place: code, tests, docs or process. Then tell dk in a few lines what changed and what's next, and leave the handoff for the next session with `bin/sdlc wrap` (`skills/wrap/SKILL.md`).
 
 ## Review
