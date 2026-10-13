@@ -99,8 +99,7 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 	case what == "running":
 		return step{stage: "build", do: "wait for CI on #" + n + ": gh pr checks " + n + " --watch", why: "CI has not yet shown that it works"}, true
 	case what == "dk":
-		_, why := rate(p)
-		return step{stage: "test", do: "dk reviews and merges #" + n + ", on GitHub", why: "rated high: " + why}, true
+		return step{stage: "test", do: "dk reviews and merges #" + n + ", on GitHub", why: dkWhy(p, benched)}, true
 	case what != "":
 		return reviewStep(p, b, what == "wait"), true
 	}
@@ -136,8 +135,7 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 		}
 		return what, b, p.weight() + ": " + reviewStep(p, b, asked).do
 	case p.level() == "high":
-		_, why := rate(p)
-		return "dk", bot{}, "rated high: " + why + ": dk reviews and merges it, on GitHub"
+		return "dk", bot{}, dkWhy(p, benched) + ": dk reviews and merges it, on GitHub"
 	}
 	for _, t := range threads {
 		c := t.Comments.Nodes

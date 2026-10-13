@@ -70,18 +70,23 @@ func TestPRNext(t *testing.T) {
 }
 
 // A PR that waits for dk says why: the file on the dk list it changes, or
-// the score that rated it high, never a category to interpret.
+// the score that rated it high, never a category to interpret; and which
+// bot has reviewed it, or why none did.
 func TestPRNextNamesWhyDK(t *testing.T) {
 	green := []check{{Name: "check", Status: "COMPLETED", Conclusion: "SUCCESS"}}
+	code := []file{{Path: "cmd/x.go", Additions: 40}}
+	reviewed := []say{by(cubic.login, "")}
 	for _, tt := range []struct {
-		name string
-		p    pr
-		want string
+		name    string
+		p       pr
+		benched map[string]bool
+		want    string
 	}{
-		{"a dk file", pr{Number: 9, Title: "feat: x", Checks: green, Files: []file{{Path: ".github/workflows/check.yml"}}}, "rated high: it changes .github/workflows/check.yml, which only dk reviews"},
-		{"a high score", pr{Number: 9, Title: "feat: x", Checks: green, Rating: "high: snipe scores it 0.80 and it changes 40 lines of code"}, "rated high: snipe scores it 0.80 and it changes 40 lines of code"},
+		{"a dk file, no code", pr{Number: 9, Title: "feat: x", Checks: green, Files: []file{{Path: ".github/workflows/check.yml"}}}, nil, "rated high: it changes .github/workflows/check.yml, which only dk reviews; no bot reviews it, as it changes no code"},
+		{"a high score, cubic has reviewed", pr{Number: 9, Title: "feat: x", Checks: green, Files: code, Reviews: reviewed, Rating: "high: snipe scores it 0.80 and it changes 40 lines of code"}, nil, "rated high: snipe scores it 0.80 and it changes 40 lines of code; cubic has reviewed it"},
+		{"a high score, every bot benched", pr{Number: 9, Title: "feat: x", Checks: green, Files: code, Rating: "high: snipe scores it 0.80 and it changes 40 lines of code"}, map[string]bool{"cubic": true, "codex": true}, "rated high: snipe scores it 0.80 and it changes 40 lines of code; no bot has reviewed it, as every bot is benched"},
 	} {
-		if got, _ := prNext([]pr{tt.p}, nil); got.why != tt.want {
+		if got, _ := prNext([]pr{tt.p}, tt.benched); got.why != tt.want {
 			t.Errorf("%s: why %q, want %q", tt.name, got.why, tt.want)
 		}
 	}
