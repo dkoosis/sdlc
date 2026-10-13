@@ -21,7 +21,7 @@ func TestDeploy(t *testing.T) {
 	if got := installPaths(have, "x"); !slices.Equal(got, []string{"/c/a/x/1", "/c/b/x/2"}) {
 		t.Errorf("installPaths = %v", got)
 	}
-	if got := deployOne(context.Background(), t.TempDir(), "x", nil); !strings.Contains(got, "not installed") {
+	if got := deployOne(context.Background(), t.TempDir(), "x", nil, ""); !strings.Contains(got, "not installed") {
 		t.Errorf("no install: %q", got)
 	}
 
@@ -39,10 +39,13 @@ func TestDeploy(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got := deployOne(context.Background(), src, "x", []string{dst}); !strings.HasPrefix(got, "deployed x") {
+	if got := deployOne(context.Background(), src, "x", []string{dst}, "abc"); !strings.HasPrefix(got, "deployed x") {
 		t.Fatalf("deploy: %q", got)
 	}
 	if !exists(filepath.Join(dst, "new.md")) || exists(filepath.Join(dst, "old.md")) || exists(filepath.Join(dst, ".bin")) {
 		t.Error("the install is not the source: want new.md, and no old.md or .bin")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dst, stampFile)); string(b) != "abc\n" {
+		t.Errorf("the install is not stamped with the main it was deployed against: %q", b)
 	}
 }

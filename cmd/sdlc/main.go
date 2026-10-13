@@ -201,12 +201,20 @@ func report(ctx context.Context, star link) (view, error) {
 			return v, err
 		}
 	}
+	g := <-gh
+	// the tidy-up a merge on GitHub needs, before the beads are counted
+	var open []bead // every open bead, epic or not: dk merges his PRs on GitHub
+	if len(g.merged) > 0 {
+		if err := bdJSON(ctx, &open, "list", "--limit", "0"); err != nil {
+			return v, err
+		}
+	}
+	v.notes = append(closeMerged(ctx, g.merged, open), deployMain(ctx, g.prs)...)
 	if found {
 		if s, err = epicState(ctx, epic); err != nil {
 			return v, err
 		}
 	}
-	g := <-gh
 	v.prs = g.prs
 	s.prs, s.prUnknown, s.benched = v.prs, g.note != "", benched(time.Now())
 	if !found && h.Text != "" {
@@ -232,13 +240,7 @@ func report(ctx context.Context, star link) (view, error) {
 		}
 	}
 	v.drift = drift
-	var open []bead // every open bead, epic or not: dk merges his PRs on GitHub
-	if len(g.merged) > 0 {
-		if err := bdJSON(ctx, &open, "list", "--limit", "0"); err != nil {
-			return v, err
-		}
-	}
-	v.next = nextStep(s, found, w, g.merged, open, h, on.ID)
+	v.next = nextStep(s, found, w, h, on.ID)
 	for _, n := range []string{g.note, g.mergedNote} {
 		if n != "" {
 			v.notes = append(v.notes, n)
@@ -254,8 +256,9 @@ type github struct {
 	note, mergedNote string
 }
 
-// readGitHub reads GitHub in the background, while the report reads bd. A
-// repo with no remote has no GitHub to read, and nothing to say about it.
+// readGitHub reads GitHub in the background, while the report reads bd, and
+// fetches main, so the report sees a merge made on GitHub. A repo with no
+// remote has no GitHub to read, and nothing to say about it.
 func readGitHub(ctx context.Context) <-chan github {
 	gh := make(chan github, 1)
 	go func() {
@@ -264,6 +267,9 @@ func readGitHub(ctx context.Context) <-chan github {
 			gh <- g
 			return
 		}
+		fetch, cancel := context.WithTimeout(ctx, sourceWait)
+		_, _ = command(fetch, "git", "fetch", "-q", "origin", "main")
+		cancel()
 		g.prs, g.note = openPRs(ctx)
 		if g.note == "" {
 			g.merged, g.mergedNote = mergedPRs(ctx)

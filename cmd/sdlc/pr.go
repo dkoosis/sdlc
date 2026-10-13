@@ -100,11 +100,11 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 		return step{stage: "build", do: "wait for CI on #" + n + ": gh pr checks " + n + " --watch", why: "CI has not yet shown that it works"}, true
 	case what == "dk":
 		_, why := rate(p)
-		return step{stage: "test", do: "dk reviews and merges #" + n + ": gh pr diff " + n, why: "rated high: " + why}, true
+		return step{stage: "test", do: "dk reviews and merges #" + n + ", on GitHub", why: "rated high: " + why}, true
 	case what != "":
 		return reviewStep(p, b, what == "wait"), true
 	}
-	why := "CI is green and no review is pending: merging makes it live"
+	why := "CI is green and no review is pending: an agent merges it, unasked, and that makes it live"
 	if strings.HasPrefix(p.weight(), "snipe could not") && p.codeLines() > 0 {
 		why += "; " + p.weight()
 	}
@@ -131,7 +131,7 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 		return "running", bot{}, "CI is running: gh pr checks " + n
 	case reviewer(p, benched) == "dk":
 		_, why := rate(p)
-		return "dk", bot{}, "rated high: " + why + ": dk reviews and merges it, on GitHub; then sdlc merge " + n + " tidies up"
+		return "dk", bot{}, "rated high: " + why + ": dk reviews and merges it, on GitHub"
 	case due:
 		what := "ask"
 		if asked {
@@ -184,25 +184,24 @@ func mergedPRs(ctx context.Context) ([]pr, string) {
 	return prs, ""
 }
 
-// mergedNext is the step a bead needs when a merged PR closes it and bd
-// still holds it open: close it, naming the PR. sdlc merge closes a PR's
-// beads, but dk merges the PRs he reviews on GitHub, where nothing does.
-func mergedNext(merged []pr, open []bead) (step, bool) {
+// closeMerged closes each bead a merged PR closes and bd still holds open,
+// naming the PR, one line each. sdlc merge closes a PR's beads, but dk
+// merges on GitHub, where nothing does, so the report does it.
+func closeMerged(ctx context.Context, merged []pr, open []bead) []string {
+	var said []string
 	for _, p := range merged {
 		for _, id := range closes(p.Body) {
-			if slices.ContainsFunc(open, func(b bead) bool { return b.ID == id }) {
-				n := strconv.Itoa(p.Number)
-				return step{stage: "ship", do: "close " + id + ": bd close " + id + " --reason " + shellQuote(closeReason(p)), why: "PR #" + n + " closes it and has merged, but bd still holds it open"}, true
+			if !slices.ContainsFunc(open, func(b bead) bool { return b.ID == id }) {
+				continue
 			}
+			if _, err := command(ctx, "bd", "close", id, "--reason", closeReason(p)); err != nil {
+				said = append(said, fmt.Sprintf("#%d merged, but %s is not closed: %v", p.Number, id, err))
+				continue
+			}
+			said = append(said, fmt.Sprintf("closed %s: #%d merged", id, p.Number))
 		}
 	}
-	return step{}, false
-}
-
-// shellQuote is s as one shell word, so a step run as written passes it
-// unchanged, whatever a PR title holds.
-func shellQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	return said
 }
 
 // prFields is what the engine reads of a PR.

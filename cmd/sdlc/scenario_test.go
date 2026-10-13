@@ -208,14 +208,69 @@ func TestScenarioBanner(t *testing.T) {
 	}
 }
 
-// A PR dk merged on GitHub leaves its bead open; the next step closes it,
-// whether or not an epic is open (sdlc-1k0).
+// A PR dk merged on GitHub leaves its bead open; the report closes it,
+// whether or not an epic is open, and says so; it asks dk for nothing
+// (sdlc-1k0, sdlc-b3l).
 func TestScenarioMergedLeftOpen(t *testing.T) {
 	w := newWorld(t)
 	loose := w.bd("create", "Loose", "--silent")
 	w.write("gh/pr-list-merged", `[{"number":134,"title":"fix: x","body":"Closes: `+loose+`\n"}]`)
-	if got, _ := w.sdlc(""); !strings.Contains(got, "close "+loose+": bd close "+loose) {
-		t.Errorf("the next step does not close %s:\n%s", loose, got)
+	got, _ := w.sdlc("")
+	if !strings.Contains(got, "closed "+loose+": #134 merged") || strings.Contains(got, "bd close") {
+		t.Errorf("the report does not say it closed %s, or asks dk to:\n%s", loose, got)
+	}
+	if s := w.bd("show", loose, "--json"); !strings.Contains(s, `"closed"`) {
+		t.Errorf("%s is still open:\n%s", loose, s)
+	}
+}
+
+// A plugin change is live on this machine without anyone asking: ship
+// deploys the branch that changes it, which stays installed while its PR is
+// open, and once no open PR holds it the report deploys main wherever an
+// install differs from it, however the PR merged (sdlc-b3l).
+func TestScenarioDeploysOnShipAndMerge(t *testing.T) {
+	w := newWorld(t)
+	install := w.dir + "/install"
+	w.script("claude", `[ "$1 $2" = "plugin list" ] && echo '[{"id":"p@m","installPath":"`+install+`"}]'
+exit 0`)
+	w.write("work/.claude-plugin/plugin.json", `{"name":"p"}`)
+	w.write("work/skills/s.md", "one\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "plugin")
+	w.git("push", "-q", "origin", "main")
+	skill := func() string { b, _ := os.ReadFile(install + "/skills/s.md"); return string(b) }
+
+	if got, _ := w.sdlc(""); !strings.Contains(got, "main changed: deployed p → "+install) || skill() != "one\n" {
+		t.Fatalf("an install never deployed is not deployed from main:\n%s", got)
+	}
+	if got, _ := w.sdlc(""); strings.Contains(got, "deployed") {
+		t.Errorf("the install is main, but the report deployed again:\n%s", got)
+	}
+
+	w.git("switch", "-q", "-c", "try")
+	w.write("work/skills/s.md", "two\n")
+	w.git("commit", "-q", "-am", "two")
+	const shape = "## Goal\n\nNorth Star measure: m\n\n## What\n\nNot: n\n\n## Acceptance Criteria\n\n- [x] x\n"
+	if got, err := w.sdlc(shape, "ship", "--closes", "none", "--title", "feat: two"); err != nil || !strings.Contains(got, "deployed p → "+install) || skill() != "two\n" {
+		t.Fatalf("ship did not deploy the branch: %v\n%s", err, got)
+	}
+	w.write("gh/pr-list-open", `[{"number":9,"title":"feat: two","headRefName":"try","headRefOid":"`+w.git("rev-parse", "HEAD")+`","files":[{"path":"skills/s.md"}]}]`)
+
+	// another change lands on main while dk reviews #9
+	w.git("switch", "-q", "main")
+	w.write("work/skills/s.md", "three\n")
+	w.git("commit", "-q", "-am", "three")
+	w.git("push", "-q", "origin", "main")
+	w.git("reset", "-q", "--hard", "HEAD~1")
+	w.git("switch", "-q", "try")
+	if got, _ := w.sdlc(""); !strings.Contains(got, "#9 changes p: its branch stays installed") || strings.Contains(got, "deployed") || skill() != "two\n" {
+		t.Errorf("the branch of an open PR was not kept, or the report did not say so:\n%s", got)
+	}
+
+	// dk merges #9 on GitHub
+	w.write("gh/pr-list-open", `[]`)
+	if got, _ := w.sdlc(""); !strings.Contains(got, "main changed: deployed p") || skill() != "three\n" {
+		t.Errorf("once #9 is no longer open, main is not deployed:\n%s", got)
 	}
 }
 
