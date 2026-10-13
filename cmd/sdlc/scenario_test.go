@@ -345,7 +345,7 @@ func TestScenarioRating(t *testing.T) {
 	w.branch("feat")
 	w.write("gh/pr-view-7", rated)
 	w.write("gh/rating", "high: snipe scores it 0.40 and it changes 10 lines of code\n")
-	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "dk reviews and merges it") || strings.Contains(w.calls(), "pr merge") {
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "ask cubic to review #7") || strings.Contains(w.calls(), "pr merge") {
 		t.Fatalf("a PR rated high on its head merged, or the refusal is wrong: %v\n%s", err, got)
 	}
 	if c := w.calls(); !strings.Contains(c, "api repos/{owner}/{repo}/commits/abc/statuses") || strings.Contains(c, "context=sdlc/review") {

@@ -23,9 +23,11 @@ var (
 )
 
 // The routing table: who reviews a change, by snipe's 0-1 risk score and
-// the lines of code changed. A high score goes to dk, a medium one to the
-// stronger bot first, a lower one to the cheaper bot first, and a low score
-// under small lines to no one: green CI is enough. No score means snipe
+// the lines of code changed. Bot review is scarce and costly, and scoring
+// exists only to spend it where it pays: a high or medium score goes to the
+// stronger bot first, and a high one to dk after it; a lower one to the
+// cheaper bot first; and a low score under small lines to no one: green CI
+// is enough. No score means snipe
 // could not measure; it is not taken for low, and no bot is asked.
 //
 // Baseline, 2026-10-02, rough: each merged PR scored by snipe against
@@ -150,22 +152,32 @@ func rated(ctx context.Context, p pr) pr {
 	return p
 }
 
-// reviewer is who reviews p, from the rating on the PR: dk at high; no one
-// at none; else the first bot in the level's row of the routing table that
-// is not benched. A PR that deletes test lines always gets a bot: when
-// every bot is benched the row's first, so the PR waits and does not merge
-// unread.
-func reviewer(p pr, benched map[string]bool) string {
+// level is p's review level, from the rating on the PR, or from rate when
+// it carries none.
+func (p pr) level() string {
 	level, _, ok := strings.Cut(p.Rating, ": ")
 	if !ok {
 		level, _ = rate(p)
 	}
+	return level
+}
+
+// reviewer is the bot that reviews p, from its level: the first bot in the
+// level's row of the routing table that is not benched, and no one at none.
+// High is the stronger bot's row, and dk reviews after it; a high PR that
+// changes no code gets no bot. A PR that deletes test lines always gets a
+// bot: when every bot is benched the row's first, so the PR waits and does
+// not merge unread.
+func reviewer(p pr, benched map[string]bool) string {
 	row := forLow
-	switch level {
-	case "high":
-		return "dk"
+	switch p.level() {
 	case "none":
 		return ""
+	case "high":
+		if p.codeLines() == 0 && !p.cutsTests() {
+			return ""
+		}
+		row = forMedium
 	case "medium":
 		row = forMedium
 	}

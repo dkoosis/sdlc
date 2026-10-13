@@ -115,8 +115,8 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 // changes, running, dk, ask, wait, finding or behind, and "" when it may
 // merge), the bot to ask or wait for, and why, in merge's words. It is the
 // one order the banner (prNext), merge and the sweep (sweepStep)
-// read: failing CI, changes requested, running CI, dk's review, the bot its
-// rating calls for, a finding with no reply or resolution, then a head
+// read: failing CI, changes requested, running CI, the bot its rating calls
+// for, dk's review, a finding with no reply or resolution, then a head
 // behind main, whose green CI ran on an older main. The banner has no
 // threads and does not ask how far behind a head is.
 func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bot, why string) {
@@ -129,15 +129,15 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 		return "changes", bot{}, "a reviewer asked for changes"
 	case p.ci() == "running":
 		return "running", bot{}, "CI is running: gh pr checks " + n
-	case reviewer(p, benched) == "dk":
-		_, why := rate(p)
-		return "dk", bot{}, "rated high: " + why + ": dk reviews and merges it, on GitHub"
 	case due:
 		what := "ask"
 		if asked {
 			what = "wait"
 		}
 		return what, b, p.weight() + ": " + reviewStep(p, b, asked).do
+	case p.level() == "high":
+		_, why := rate(p)
+		return "dk", bot{}, "rated high: " + why + ": dk reviews and merges it, on GitHub"
 	}
 	for _, t := range threads {
 		c := t.Comments.Nodes

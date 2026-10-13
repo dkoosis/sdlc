@@ -54,15 +54,17 @@ Check who is benched: `bat ~/.local/state/sdlc/benched.tsv`. Each line is a revi
 
 ## Routing
 
+**Why this table exists.** Automated review is scarce and costly. The only reason the engine scores a change's risk and size is to invest that review where it pays: the strongest bot on the riskiest changes, a cheaper one on lesser ones, none on the easy ones. A change that matters more never gets less bot review than one that matters less. dk's own review is on top of the bot's, not instead of it (dk, 2026-10-12).
+
 Review is spent by what the change is, not by who has budget (dk, 2026-10-01). The engine reads snipe's risk score for the PR's diff (`snipe risk`) and the lines of code it changes, and `rate` in `cmd/sdlc/review.go` gives the PR a level from this table. The level and its reason are written on the PR's head commit as the commit status `sdlc/review` (`gh pr checks <n>` shows it), and the banner, merge and the sweep read it from there. A new push has no rating until it is rated again: by `bin/sdlc ship`, or by the first of those three to read the PR.
 
 | The change | Level | Reviewer |
 |---|---|---|
-| touches the spec, `AGENTS.md`, `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config, `.github/` or `docs/module-map.yaml` | high | dk |
+| touches the spec, `AGENTS.md`, `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config, `.github/` or `docs/module-map.yaml` | high | cubic, or codex when cubic is benched, then dk; with no code changed, dk alone |
 | deletes lines from a Go test file, and no other row names dk or a bot | low | codex, or cubic when codex is benched; with both benched it waits |
 | changes no code (markdown and Go tests are not counted) | none | no one; green CI is enough |
 | no score: snipe could not measure | none | no bot; the banner says why |
-| score 0.35 or more | high | dk |
+| score 0.35 or more | high | cubic, or codex when cubic is benched, then dk |
 | score 0.25 to under 0.35 | medium | cubic, or codex when cubic is benched |
 | score under 0.25, 25 lines of code or more | low | codex, or cubic when codex is benched |
 | score under 0.25, under 25 lines of code | none | no one; green CI is enough |
