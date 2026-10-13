@@ -50,7 +50,8 @@ type say struct {
 	Author struct {
 		Login string `json:"login"`
 	} `json:"author"`
-	Body string `json:"body"`
+	Body string    `json:"body"`
+	At   time.Time `json:"createdAt"`
 }
 
 // codeLines is the lines p adds and removes outside markdown and Go tests.
@@ -269,6 +270,55 @@ func benchFile() string {
 		dir = filepath.Join(os.Getenv("HOME"), ".local", "state")
 	}
 	return filepath.Join(dir, "sdlc", "benched.tsv")
+}
+
+// overdue is how long a bot may take to review once asked before the
+// banner says it has not.
+const overdue = 2 * time.Hour
+
+// reviewNotes is what the banner says about the bots, so a bot that stops
+// reviewing is seen the same day and not weeks later: each bot benched,
+// until when; and each open PR whose bot was asked over two hours ago and
+// has not reviewed, with what the bot last said there, if anything. Codex
+// and cubic show no quota anywhere sdlc can read, so a silence on the PR is
+// the sign.
+func reviewNotes(prs []pr, now time.Time) []string {
+	var notes []string
+	data, _ := os.ReadFile(benchFile())
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if name, until, ok := strings.Cut(line, "\t"); ok && until > now.Format(time.DateOnly) {
+			notes = append(notes, name+" is benched until "+until+", in "+benchFile()+": check its account, and take the line out once it can review")
+		}
+	}
+	bench := benched(now)
+	for _, p := range prs {
+		b, asked, ok := awaits(p, bench)
+		if !ok || !asked {
+			continue
+		}
+		i := slices.IndexFunc(p.Comments, func(c say) bool { return strings.TrimSpace(c.Body) == b.ask })
+		if now.Sub(p.Comments[i].At) < overdue {
+			continue
+		}
+		note := fmt.Sprintf("#%d: %s was asked %dh ago and has not reviewed", p.Number, b.name, int(now.Sub(p.Comments[i].At).Hours()))
+		for _, c := range slices.Backward(p.Comments[i:]) {
+			if c.Author.Login == b.login {
+				note += fmt.Sprintf("; it said %q", firstLine(c.Body, 100))
+				break
+			}
+		}
+		notes = append(notes, note)
+	}
+	return notes
+}
+
+// firstLine is s's first line, cut to n runes.
+func firstLine(s string, n int) string {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
 }
 
 // benched is the reviewers benched past today. No file, no one.
