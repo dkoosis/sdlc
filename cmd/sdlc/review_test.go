@@ -18,10 +18,13 @@ func by(login, body string) say {
 // at is a score.
 func at(s float64) *float64 { return &s }
 
-// The routing table, one row per rule: who reviews a change follows its
-// snipe score and its lines of code, not who has budget.
+// The routing table, one row per rule: whether a change gets a bot follows
+// its snipe score and its lines of code, not who has budget; which bot is
+// the PR number's turn in the rotation, among the bots not benched.
 func TestReviewer(t *testing.T) {
 	code := func(lines int) []file { return []file{{Path: "cmd/sdlc/next.go", Additions: lines}} }
+	cuts := []file{{Path: "cmd/sdlc/next_test.go", Deletions: 5}}
+	all := map[string]bool{"cubic": true, "codex": true}
 	tests := []struct {
 		name    string
 		pr      pr
@@ -30,21 +33,25 @@ func TestReviewer(t *testing.T) {
 	}{
 		{"markdown only: no one", pr{Score: at(0.9), Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
 		{"tests only: no one", pr{Files: []file{{Path: "cmd/sdlc/next_test.go", Additions: 400}}}, nil, ""},
-		{"only deletes test lines: a bot", pr{Files: []file{{Path: "cmd/sdlc/next_test.go", Deletions: 5}}}, nil, "codex"},
-		{"low and small, deletes test lines: a bot", pr{Score: at(0.1), Files: append(code(24), file{Path: "cmd/sdlc/next_test.go", Deletions: 5})}, nil, "codex"},
-		{"deletes test lines, every bot benched: it waits for one", pr{Files: []file{{Path: "cmd/sdlc/next_test.go", Deletions: 5}}}, map[string]bool{"cubic": true, "codex": true}, "codex"},
+		{"only deletes test lines: a bot", pr{Number: 1, Files: cuts}, nil, "codex"},
+		{"low and small, deletes test lines: a bot", pr{Number: 2, Score: at(0.1), Files: append(code(24), cuts...)}, nil, "cubic"},
+		{"deletes test lines, every bot benched: it waits for the rotation's first", pr{Number: 1, Files: cuts}, all, "cubic"},
 		{"low and small: no one", pr{Score: at(0.1), Files: code(24)}, nil, ""},
-		{"low and not small: the cheaper bot", pr{Score: at(0.1), Files: code(25)}, nil, "codex"},
-		{"low, codex benched: cubic", pr{Score: at(0.1), Files: code(25)}, map[string]bool{"codex": true}, "cubic"},
-		{"medium, however small: the stronger bot", pr{Score: at(0.25), Files: code(3)}, nil, "cubic"},
-		{"medium, cubic benched: codex", pr{Score: at(0.3), Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
-		{"medium, every bot benched: no one", pr{Score: at(0.3), Files: code(3)}, map[string]bool{"cubic": true, "codex": true}, ""},
-		{"high: the stronger bot, then dk", pr{Score: at(0.35), Files: code(3)}, nil, "cubic"},
-		{"high, cubic benched: codex", pr{Score: at(0.4), Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
-		{"high, every bot benched: it waits for cubic", pr{Score: at(0.4), Files: code(3)}, map[string]bool{"cubic": true, "codex": true}, "cubic"},
-		{"on dk's row, markdown only, every bot benched: no bot", pr{Files: []file{{Path: "SPEC.md", Additions: 40}}}, map[string]bool{"cubic": true, "codex": true}, ""},
+		{"low, an even PR: cubic's turn", pr{Number: 4, Score: at(0.1), Files: code(25)}, nil, "cubic"},
+		{"low, the next PR: codex's turn", pr{Number: 5, Score: at(0.1), Files: code(25)}, nil, "codex"},
+		{"medium, the same number as the low: the same bot", pr{Number: 4, Score: at(0.25), Files: code(3)}, nil, "cubic"},
+		{"medium, the next PR: codex's turn", pr{Number: 5, Score: at(0.3), Files: code(3)}, nil, "codex"},
+		{"low, codex benched: cubic on codex's turn", pr{Number: 5, Score: at(0.1), Files: code(25)}, map[string]bool{"codex": true}, "cubic"},
+		{"low, codex benched: cubic on its own", pr{Number: 4, Score: at(0.1), Files: code(25)}, map[string]bool{"codex": true}, "cubic"},
+		{"medium, cubic benched: codex on cubic's turn", pr{Number: 4, Score: at(0.3), Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
+		{"medium, cubic benched: codex on its own", pr{Number: 5, Score: at(0.3), Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
+		{"medium, every bot benched: no one", pr{Score: at(0.3), Files: code(3)}, all, ""},
+		{"high: the PR's turn, then dk", pr{Number: 5, Score: at(0.35), Files: code(3)}, nil, "codex"},
+		{"high, cubic benched: codex", pr{Number: 4, Score: at(0.4), Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
+		{"high, every bot benched: it waits for the rotation's first", pr{Number: 5, Score: at(0.4), Files: code(3)}, all, "cubic"},
+		{"on dk's row, markdown only, every bot benched: no bot", pr{Files: []file{{Path: "SPEC.md", Additions: 40}}}, all, ""},
 		{"on dk's row, markdown only: no bot", pr{Files: []file{{Path: "SPEC.md", Additions: 40}}}, nil, ""},
-		{"on dk's row, with code: the stronger bot", pr{Files: []file{{Path: "Makefile", Additions: 4}}}, nil, "cubic"},
+		{"on dk's row, with code: the PR's turn", pr{Number: 7, Files: []file{{Path: "Makefile", Additions: 4}}}, nil, "codex"},
 		{"no score, however large: no one", pr{Files: code(400)}, nil, ""},
 	}
 	for _, tt := range tests {
@@ -147,7 +154,7 @@ func TestReviewNotes(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
 	now := time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
-	medium := pr{Number: 9, Score: at(0.3), Files: []file{{Path: "cmd/x.go", Additions: 60}}}
+	medium := pr{Number: 8, Score: at(0.3), Files: []file{{Path: "cmd/x.go", Additions: 60}}}
 	asked := func(ago time.Duration, more ...say) pr {
 		p := medium
 		ask := by("dkoosis", cubic.ask)
@@ -159,7 +166,7 @@ func TestReviewNotes(t *testing.T) {
 		t.Errorf("not asked, or asked within two hours: got %q", got)
 	}
 	got := reviewNotes([]pr{asked(5*time.Hour, by(cubic.login, "You have used your monthly review quota.\nUpgrade."))}, now)
-	if want := `#9: cubic was asked 5h ago and has not reviewed; it said "You have used your monthly review quota."`; len(got) != 1 || got[0] != want {
+	if want := `#8: cubic was asked 5h ago and has not reviewed; it said "You have used your monthly review quota."`; len(got) != 1 || got[0] != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "sdlc"), 0o755); err != nil {

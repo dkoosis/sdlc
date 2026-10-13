@@ -24,11 +24,10 @@ var (
 
 // The routing table: who reviews a change, by snipe's 0-1 risk score and
 // the lines of code changed. Bot review is scarce and costly, and scoring
-// exists only to spend it where it pays: a high or medium score goes to the
-// stronger bot first, and a high one to dk after it; a lower one to the
-// cheaper bot first; and a low score under small lines to no one: green CI
-// is enough. No score means snipe
-// could not measure; it is not taken for low, and no bot is asked.
+// exists only to spend it where it pays: a high, medium or low score goes
+// to the bot whose turn it is, and a high one to dk after it; and a low
+// score under small lines to no one: green CI is enough. No score means
+// snipe could not measure; it is not taken for low, and no bot is asked.
 //
 // Baseline, 2026-10-02, rough: each merged PR scored by snipe against
 // --outcomes. 0.35 and up, 5 of 6 later fixed; 0.25 to 0.35, 11 of 13;
@@ -40,10 +39,8 @@ const (
 	small  = 25
 )
 
-var (
-	forMedium = []bot{cubic, codex}
-	forLow    = []bot{codex, cubic}
-)
+// rotation is the bots that take turns on the PRs that get one, in order.
+var rotation = []bot{cubic, codex}
 
 // say is a comment or a review on a PR.
 type say struct {
@@ -163,32 +160,28 @@ func (p pr) level() string {
 	return level
 }
 
-// reviewer is the bot that reviews p, from its level: the first bot in the
-// level's row of the routing table that is not benched, and no one at none.
-// High is the stronger bot's row, and dk reviews after it; a high PR that
-// changes no code gets no bot. A high PR that changes code, and a PR that
-// deletes test lines, always get a bot: when every bot is benched the row's
-// first, so the PR waits for it.
+// reviewer is the bot that reviews p: no one at none, and otherwise the
+// PR number's turn among the bots in the rotation not benched, so PR n
+// takes the (n mod their count)th. dk reviews a high PR after its bot; a
+// high PR that changes no code gets no bot. A high PR that changes code,
+// and a PR that deletes test lines, always get a bot: when every bot is
+// benched the rotation's first, so the PR waits for it.
 func reviewer(p pr, benched map[string]bool) string {
-	row := forLow
-	switch p.level() {
-	case "none":
+	level := p.level()
+	if level == "none" || level == "high" && p.codeLines() == 0 && !p.cutsTests() {
 		return ""
-	case "high":
-		if p.codeLines() == 0 && !p.cutsTests() {
-			return ""
-		}
-		row = forMedium
-	case "medium":
-		row = forMedium
 	}
-	for _, b := range row {
+	var free []bot
+	for _, b := range rotation {
 		if !benched[b.name] {
-			return b.name
+			free = append(free, b)
 		}
 	}
-	if p.cutsTests() || p.level() == "high" {
-		return row[0].name
+	if len(free) > 0 {
+		return free[p.Number%len(free)].name
+	}
+	if p.cutsTests() || level == "high" {
+		return rotation[0].name
 	}
 	return ""
 }
@@ -203,11 +196,11 @@ func awaits(p pr, benched map[string]bool) (b bot, asked, ok bool) {
 		return bot{}, false, false
 	}
 	name := reviewer(p, benched)
-	i := slices.IndexFunc(forLow, func(b bot) bool { return b.name == name })
+	i := slices.IndexFunc(rotation, func(b bot) bool { return b.name == name })
 	if i < 0 {
 		return bot{}, false, false
 	}
-	b = forLow[i]
+	b = rotation[i]
 	asked = slices.ContainsFunc(p.Comments, func(c say) bool { return strings.TrimSpace(c.Body) == b.ask })
 	return b, asked, true
 }
@@ -215,7 +208,7 @@ func awaits(p pr, benched map[string]bool) (b bot, asked, ok bool) {
 // reviewedBy is the bot that has reviewed p, or "" when none has.
 func reviewedBy(p pr) string {
 	for _, r := range p.Reviews {
-		for _, b := range forLow {
+		for _, b := range rotation {
 			if r.Author.Login == b.login {
 				return b.name
 			}
