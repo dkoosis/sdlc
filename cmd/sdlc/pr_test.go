@@ -84,10 +84,15 @@ func TestPRNextNamesWhyDK(t *testing.T) {
 	}{
 		{"a dk file, no code", pr{Number: 9, Title: "feat: x", Checks: green, Files: []file{{Path: ".github/workflows/check.yml"}}}, nil, "rated high: it changes .github/workflows/check.yml, which only dk reviews; no bot reviews it, as it changes no code"},
 		{"a high score, cubic has reviewed", pr{Number: 9, Title: "feat: x", Checks: green, Files: code, Reviews: reviewed, Rating: "high: snipe scores it 0.80 and it changes 40 lines of code"}, nil, "rated high: snipe scores it 0.80 and it changes 40 lines of code; cubic has reviewed it"},
-		{"a high score, every bot benched", pr{Number: 9, Title: "feat: x", Checks: green, Files: code, Rating: "high: snipe scores it 0.80 and it changes 40 lines of code"}, map[string]bool{"cubic": true, "codex": true}, "rated high: snipe scores it 0.80 and it changes 40 lines of code; no bot has reviewed it, as every bot is benched"},
 	} {
 		if got, _ := prNext([]pr{tt.p}, tt.benched); got.why != tt.want {
 			t.Errorf("%s: why %q, want %q", tt.name, got.why, tt.want)
 		}
+	}
+	// Every bot benched: a high PR that changes code waits for cubic, and says so.
+	p := pr{Number: 9, Title: "feat: x", Checks: green, Files: code, Rating: "high: snipe scores it 0.80 and it changes 40 lines of code"}
+	got, _ := prNext([]pr{p}, map[string]bool{"cubic": true, "codex": true})
+	if !strings.HasPrefix(got.do, "ask cubic") || !strings.Contains(got.why, "cubic is benched, and this PR waits for it") {
+		t.Errorf("high, every bot benched: got %q", got)
 	}
 }

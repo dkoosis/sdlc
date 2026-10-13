@@ -165,9 +165,9 @@ func (p pr) level() string {
 // reviewer is the bot that reviews p, from its level: the first bot in the
 // level's row of the routing table that is not benched, and no one at none.
 // High is the stronger bot's row, and dk reviews after it; a high PR that
-// changes no code gets no bot. A PR that deletes test lines always gets a
-// bot: when every bot is benched the row's first, so the PR waits and does
-// not merge unread.
+// changes no code gets no bot. A high PR that changes code, and a PR that
+// deletes test lines, always get a bot: when every bot is benched the row's
+// first, so the PR waits for it.
 func reviewer(p pr, benched map[string]bool) string {
 	row := forLow
 	switch p.level() {
@@ -186,7 +186,7 @@ func reviewer(p pr, benched map[string]bool) string {
 			return b.name
 		}
 	}
-	if p.cutsTests() {
+	if p.cutsTests() || p.level() == "high" {
 		return row[0].name
 	}
 	return ""
@@ -229,20 +229,24 @@ func reviewedBy(p pr) string {
 }
 
 // dkWhy is why a PR rated high waits for dk, and which bot has reviewed it,
-// or why none did.
-func dkWhy(p pr, benched map[string]bool) string {
+// or that none does, as it changes no code.
+func dkWhy(p pr) string {
 	_, why := rate(p)
-	switch name := reviewedBy(p); {
-	case name != "":
+	if name := reviewedBy(p); name != "" {
 		why += "; " + name + " has reviewed it"
-	case reviewer(p, benched) == "":
-		if p.codeLines() == 0 && !p.cutsTests() {
-			why += "; no bot reviews it, as it changes no code"
-		} else {
-			why += "; no bot has reviewed it, as every bot is benched"
-		}
+	} else {
+		why += "; no bot reviews it, as it changes no code"
 	}
 	return "rated high: " + why
+}
+
+// benchNote says that bot b is benched and p waits for it all the same, or
+// is "" when b is not benched.
+func benchNote(b bot, benched map[string]bool) string {
+	if !benched[b.name] {
+		return ""
+	}
+	return "; " + b.name + " is benched, and this PR waits for it: every bot is benched, and a PR rated high or that deletes test lines is never left unreviewed"
 }
 
 // score is snipe's 0-1 risk score for p's diff, or nil and why snipe could
