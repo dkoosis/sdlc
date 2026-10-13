@@ -22,7 +22,8 @@ import (
 // as SessionStart hook JSON, for dk and the agent alike; `sdlc wrap` is
 // the end-of-session gate; `sdlc ship` opens a PR and
 // `sdlc merge` merges one; `sdlc deploy` makes the
-// checkout's plugins live here; `sdlc guard` is the PreToolUse hook.
+// checkout's plugins live here; `sdlc inflight` lists what is open across
+// dk's work; `sdlc guard` is the PreToolUse hook.
 type CLI struct {
 	Report   struct{}         `cmd:"" default:"1" hidden:""`
 	Wrap     Wrap             `cmd:"" help:"End the session: show what changed since the last handoff, then write the handoff."`
@@ -30,6 +31,7 @@ type CLI struct {
 	Ship     Ship             `cmd:"" help:"Push the branch and open its PR from its bead; the PR's body is read from stdin."`
 	Deploy   Deploy           `cmd:"" help:"Make this checkout's plugins live on this machine as they stand: the next session runs them."`
 	Sweep    Sweep            `cmd:"" help:"Work while dk is away: merge each open PR that merge allows, ask the bot the routing table names, build the beads the banner would name, one at a time, and say what was done, one line each."`
+	Inflight Inflight         `cmd:"" help:"List every open epic under the projects folder, every inquiry and every unticked pin in the vault, each with the skill for its next step."`
 	Guard    Guard            `cmd:"" hidden:"" help:"Refuse a tool call that would print a secrets file (PreToolUse hook)."`
 	Version  kong.VersionFlag `help:"Print the version and exit."`
 	Hook     bool             `help:"Print the report as SessionStart hook JSON."`
@@ -58,6 +60,8 @@ func main() {
 		err = cli.Deploy.run(ctx, out)
 	case "sweep":
 		err = cli.Sweep.run(ctx, out)
+	case "inflight":
+		err = cli.Inflight.run(ctx, cli.Vault, out)
 	default:
 		err = run(ctx, cli, out)
 	}
