@@ -215,6 +215,7 @@ func report(ctx context.Context, star link) (view, error) {
 	}
 	v.prs = g.prs
 	s.prs, s.prUnknown, s.benched = v.prs, g.note != "", benched(time.Now())
+	v.notes = append(v.notes, reviewNotes(v.prs, time.Now())...)
 	if !found && h.Text != "" {
 		v.last = &epicView{id: on.ID, title: on.Title, handoff: lastSession(h)}
 	} else if found {

@@ -138,3 +138,36 @@ func TestRisk(t *testing.T) {
 		t.Errorf("got %v %v, %q, %q", s, p.Score, got.do, got.why)
 	}
 }
+
+// The banner says when a bot is benched and when one asked has gone quiet,
+// with what it last said, so a bot out of budget is seen the same day.
+func TestReviewNotes(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	now := time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
+	medium := pr{Number: 9, Score: at(0.3), Files: []file{{Path: "cmd/x.go", Additions: 60}}}
+	asked := func(ago time.Duration, more ...say) pr {
+		p := medium
+		ask := by("dkoosis", cubic.ask)
+		ask.At = now.Add(-ago)
+		p.Comments = append([]say{ask}, more...)
+		return p
+	}
+	if got := reviewNotes([]pr{medium, asked(time.Hour)}, now); len(got) != 0 {
+		t.Errorf("not asked, or asked within two hours: got %q", got)
+	}
+	got := reviewNotes([]pr{asked(5*time.Hour, by(cubic.login, "You have used your monthly review quota.\nUpgrade."))}, now)
+	if want := `#9: cubic was asked 5h ago and has not reviewed; it said "You have used your monthly review quota."`; len(got) != 1 || got[0] != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "sdlc"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sdlc", "benched.tsv"), []byte("cubic\t2026-10-23\ncodex\t2026-10-01\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got = reviewNotes(nil, now)
+	if len(got) != 1 || !strings.HasPrefix(got[0], "cubic is benched until 2026-10-23") {
+		t.Errorf("benched: got %q", got)
+	}
+}
