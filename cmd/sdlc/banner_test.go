@@ -175,8 +175,8 @@ func fakeNorthStar(t *testing.T) link {
 	return star
 }
 
-// The banner shows the last recap in the newest transcript that has one,
-// never the current session's, and says so when there is none.
+// The banner shows the newest recap by its own time, from any transcript
+// but the current session's, and says so when there is none.
 func TestLastRecap(t *testing.T) {
 	folder := t.TempDir()
 	if got := lastRecap(folder, ""); got != "Last time: no recap found" {
@@ -189,6 +189,7 @@ func TestLastRecap(t *testing.T) {
 	for i, f := range []struct{ name, body string }{
 		{"old", recap("old session", "2026-10-08T15:00:00Z")},
 		{"prior", `{"type":"user"}` + "\n" + recap("built it", "2026-10-09T14:00:00Z") + recap("shipped it (disable recaps in /config)", "2026-10-09T15:00:00Z")},
+		{"side", recap("a side session's older recap", "2026-10-09T12:00:00Z")}, // written to last, recapped earlier
 		{"none", `{"type":"user","content":"no recap here"}` + "\n"},
 		{"now", recap("this session", "2026-10-10T15:00:00Z")},
 	} {
