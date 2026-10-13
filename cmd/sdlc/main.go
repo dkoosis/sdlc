@@ -21,15 +21,13 @@ import (
 // CLI is the command tree. Bare `sdlc` prints the report; --hook wraps it
 // as SessionStart hook JSON, for dk and the agent alike; `sdlc wrap` is
 // the end-of-session gate; `sdlc ship` opens a PR and
-// `sdlc merge` merges one; `sdlc deploy` makes the
-// checkout's plugins live here; `sdlc inflight` lists what is open across
+// `sdlc merge` merges one; `sdlc inflight` lists what is open across
 // dk's work; `sdlc guard` is the PreToolUse hook.
 type CLI struct {
 	Report   struct{}         `cmd:"" default:"1" hidden:""`
 	Wrap     Wrap             `cmd:"" help:"End the session: show what changed since the last handoff, then write the handoff."`
 	Merge    Merge            `cmd:"" help:"Merge a PR that is green and answered."`
 	Ship     Ship             `cmd:"" help:"Push the branch and open its PR from its bead; the PR's body is read from stdin."`
-	Deploy   Deploy           `cmd:"" help:"Make this checkout's plugins live on this machine as they stand: the next session runs them."`
 	Sweep    Sweep            `cmd:"" help:"Work while dk is away: merge each open PR that merge allows, ask the bot the routing table names, build the beads the banner would name, one at a time, and say what was done, one line each."`
 	Inflight Inflight         `cmd:"" help:"List every open epic under the projects folder, every inquiry and every unticked pin in the vault, each with the skill for its next step."`
 	Guard    Guard            `cmd:"" hidden:"" help:"Refuse a tool call that would print a secrets file (PreToolUse hook)."`
@@ -56,8 +54,6 @@ func main() {
 		err = cli.Guard.run(os.Stdin, out)
 	case "merge <pr>":
 		err = cli.Merge.run(ctx, out)
-	case "deploy":
-		err = cli.Deploy.run(ctx, out)
 	case "sweep":
 		err = cli.Sweep.run(ctx, out)
 	case "inflight":
@@ -183,6 +179,8 @@ type epicView struct {
 // handoff on a closed bead names the next step when it has a next: line.
 func report(ctx context.Context, star link) (view, error) {
 	gh := readGitHub(ctx)
+	fresh := make(chan []string, 1)
+	go func() { fresh <- freshen(ctx) }()
 	v := view{star: star}
 	w, err := readWork(ctx)
 	if err != nil {
@@ -209,7 +207,7 @@ func report(ctx context.Context, star link) (view, error) {
 			return v, err
 		}
 	}
-	v.notes = append(closeMerged(ctx, g.merged, open), deployMain(ctx, g.prs)...)
+	v.notes = append(closeMerged(ctx, g.merged, open), <-fresh...)
 	if found {
 		if s, err = epicState(ctx, epic); err != nil {
 			return v, err

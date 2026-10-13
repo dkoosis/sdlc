@@ -5,7 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -50,6 +54,9 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 	if err = errors.Join(titleErr, err); err != nil {
 		return err
 	}
+	if err := bumpPlugins(ctx); err != nil {
+		return err
+	}
 	if _, err := command(ctx, "git", "push", "-u", "origin", branch); err != nil {
 		return err
 	}
@@ -71,28 +78,80 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 		said = fmt.Sprintf("pushed %s to #%d\n", branch, open[0].Number)
 	}
 	rateHead(ctx, branch)
-	return write(out, said+deployShipped(ctx))
+	return write(out, said)
 }
 
-// deployShipped deploys the branch when it changes a plugin the repo
-// publishes, so dk's next session runs what was shipped.
-func deployShipped(ctx context.Context) string {
+// bumpPlugins readies each plugin the branch changes for its merge: claude
+// must validate it, and a manifest that names a version gets its patch
+// number bumped, once per branch, in a commit of its own; claude keeps a
+// cached copy whose version did not move. A manifest with no version is
+// versioned by its commit, so every merge moves it.
+func bumpPlugins(ctx context.Context) error {
 	root, err := command(ctx, "git", "rev-parse", "--show-toplevel")
 	if err != nil {
-		return ""
+		return err
 	}
 	diff, _ := command(ctx, "git", "diff", "--name-only", "origin/main...HEAD")
 	var files []file
 	for f := range strings.Lines(diff) {
 		files = append(files, file{Path: strings.TrimSpace(f)})
 	}
-	plugins := treePlugins(root)
-	names := touched(plugins, files)
-	plugins = slices.DeleteFunc(plugins, func(o owned) bool { return !slices.Contains(names, o.name) })
-	if len(plugins) == 0 {
-		return ""
+	read := func(p string) string { b, _ := os.ReadFile(filepath.Join(root, p)); return string(b) }
+	plugins := ownedPlugins(read(".claude-plugin/marketplace.json"), read(".claude-plugin/plugin.json"))
+	var bumped []string
+	for _, o := range plugins {
+		if !slices.Contains(touched([]owned{o}, files), o.name) {
+			continue
+		}
+		if msg, err := exec.CommandContext(ctx, "claude", "plugin", "validate", filepath.Join(root, o.dir)).CombinedOutput(); err != nil {
+			return fmt.Errorf("not shipped: claude plugin validate %s: %s", o.name, strings.TrimSpace(string(msg)))
+		}
+		manifest := filepath.Join(o.dir, ".claude-plugin", "plugin.json")
+		have := read(manifest)
+		was, _ := command(ctx, "git", "show", "origin/main:"+manifest)
+		if v := manifestVersion(have); v == "" || v != manifestVersion(was) {
+			continue
+		}
+		next, ok := bumpPatch(have)
+		if !ok {
+			return fmt.Errorf("not shipped: %s names a version that is not x.y.z", manifest)
+		}
+		if err := os.WriteFile(filepath.Join(root, manifest), []byte(next), 0o644); err != nil {
+			return err
+		}
+		bumped = append(bumped, manifest)
 	}
-	return deployTree(ctx, root, plugins)
+	if len(bumped) == 0 {
+		return nil
+	}
+	if _, err := command(ctx, "git", append([]string{"-C", root, "add", "--"}, bumped...)...); err != nil {
+		return err
+	}
+	_, err = command(ctx, "git", "-C", root, "commit", "-q", "-m", "build: bump the version of each plugin this branch changes")
+	return err
+}
+
+// manifestVersion is the version a plugin.json names, "" for none.
+func manifestVersion(manifest string) string {
+	var m struct{ Version string }
+	_ = decode(manifest, &m)
+	return m.Version
+}
+
+// bumpPatch is manifest with its x.y.z version's z one higher, the rest of
+// the file as it was.
+func bumpPatch(manifest string) (string, bool) {
+	v := manifestVersion(manifest)
+	parts := strings.Split(v, ".")
+	if len(parts) != 3 {
+		return "", false
+	}
+	z, err := strconv.Atoi(parts[2])
+	if err != nil {
+		return "", false
+	}
+	next := parts[0] + "." + parts[1] + "." + strconv.Itoa(z+1)
+	return strings.Replace(manifest, `"`+v+`"`, `"`+next+`"`, 1), true
 }
 
 // rateHead rates the PR of branch at the head just pushed, and writes the

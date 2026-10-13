@@ -65,9 +65,15 @@ esac
 cat "$WORLD/gh/$f" 2>/dev/null || echo '[]'`,
 	"snipe": `[ "$1" = risk ] && echo '{"results":[{"score":0,"degraded":false}]}'
 exit 0`,
-	"loto":  `exit 0`,
-	"mnemd": `exit 0`,
+	"loto":   `exit 0`,
+	"mnemd":  `exit 0`,
+	"claude": noPlugins,
 }
+
+// noPlugins answers claude's plugin commands as a machine with no plugins
+// does, so a fake builder can start with it.
+const noPlugins = `case "$*" in plugin*--json) echo '[]'; exit;; plugin*) exit;; esac
+`
 
 // world is a scratch checkout of origin with its own HOME, git config and PATH.
 type world struct {
@@ -224,53 +230,49 @@ func TestScenarioMergedLeftOpen(t *testing.T) {
 	}
 }
 
-// A plugin change is live on this machine without anyone asking: ship
-// deploys the branch that changes it, which stays installed while its PR is
-// open, and once no open PR holds it the report deploys main wherever an
-// install differs from it, however the PR merged (sdlc-b3l).
-func TestScenarioDeploysOnShipAndMerge(t *testing.T) {
+// Only merged work is installed (sdlc-b3l): ship deploys nothing, and bumps
+// the version of a plugin its branch changes, once; after a merge, however
+// it was made, the report updates the plugin and enables it.
+func TestScenarioPluginsGoLiveOnMerge(t *testing.T) {
 	w := newWorld(t)
-	install := w.dir + "/install"
-	w.script("claude", `[ "$1 $2" = "plugin list" ] && echo '[{"id":"p@m","installPath":"`+install+`"}]'
-exit 0`)
-	w.write("work/.claude-plugin/plugin.json", `{"name":"p"}`)
-	w.write("work/skills/s.md", "one\n")
+	w.write("market/.claude-plugin/marketplace.json", `{"plugins":[{"name":"p","source":"./p"}]}`)
+	w.write("market/p/.claude-plugin/plugin.json", `{"name":"p","version":"1.0.1"}`)
+	w.write("installed", "1.0.0")
+	w.script("claude", `echo "$*" >> "$WORLD/claude.log"
+case "$*" in
+  "plugin marketplace list --json") echo '[{"name":"m","installLocation":"'"$WORLD"'/market"}]';;
+  "plugin list --json") echo '[{"id":"p@m","version":"'"$(cat "$WORLD/installed")"'","installPath":"'"$WORLD"'","enabled":false}]';;
+  "plugin update p@m") cp "$WORLD/market/p/.claude-plugin/plugin.json" "$WORLD/x" && echo 1.0.1 > "$WORLD/installed";;
+esac`)
+	if got, _ := w.sdlc(""); !strings.Contains(got, "updated p@m to 1.0.1") {
+		t.Fatalf("a merged version was not installed:\n%s", got)
+	}
+	log, _ := os.ReadFile(w.dir + "/claude.log")
+	for _, want := range []string{"plugin marketplace update\n", "plugin update p@m\n", "plugin enable p@m\n"} {
+		if !strings.Contains(string(log), want) {
+			t.Errorf("claude never ran %q; ran:\n%s", want, log)
+		}
+	}
+	if got, _ := w.sdlc(""); strings.Contains(got, "updated") {
+		t.Errorf("the install is current, but the report updated it again:\n%s", got)
+	}
+
+	w.write("work/.claude-plugin/plugin.json", `{"name":"q","version":"0.2.9"}`)
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "plugin")
 	w.git("push", "-q", "origin", "main")
-	skill := func() string { b, _ := os.ReadFile(install + "/skills/s.md"); return string(b) }
-
-	if got, _ := w.sdlc(""); !strings.Contains(got, "main changed: deployed p → "+install) || skill() != "one\n" {
-		t.Fatalf("an install never deployed is not deployed from main:\n%s", got)
-	}
-	if got, _ := w.sdlc(""); strings.Contains(got, "deployed") {
-		t.Errorf("the install is main, but the report deployed again:\n%s", got)
-	}
-
 	w.git("switch", "-q", "-c", "try")
 	w.write("work/skills/s.md", "two\n")
-	w.git("commit", "-q", "-am", "two")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "two")
 	const shape = "## Goal\n\nNorth Star measure: m\n\n## What\n\nNot: n\n\n## Acceptance Criteria\n\n- [x] x\n"
-	if got, err := w.sdlc(shape, "ship", "--closes", "none", "--title", "feat: two"); err != nil || !strings.Contains(got, "deployed p → "+install) || skill() != "two\n" {
-		t.Fatalf("ship did not deploy the branch: %v\n%s", err, got)
+	for range 2 {
+		if _, err := w.sdlc(shape, "ship", "--closes", "none", "--title", "feat: two"); err != nil {
+			t.Fatal(err)
+		}
 	}
-	w.write("gh/pr-list-open", `[{"number":9,"title":"feat: two","headRefName":"try","headRefOid":"`+w.git("rev-parse", "HEAD")+`","files":[{"path":"skills/s.md"}]}]`)
-
-	// another change lands on main while dk reviews #9
-	w.git("switch", "-q", "main")
-	w.write("work/skills/s.md", "three\n")
-	w.git("commit", "-q", "-am", "three")
-	w.git("push", "-q", "origin", "main")
-	w.git("reset", "-q", "--hard", "HEAD~1")
-	w.git("switch", "-q", "try")
-	if got, _ := w.sdlc(""); !strings.Contains(got, "#9 changes p: its branch stays installed") || strings.Contains(got, "deployed") || skill() != "two\n" {
-		t.Errorf("the branch of an open PR was not kept, or the report did not say so:\n%s", got)
-	}
-
-	// dk merges #9 on GitHub
-	w.write("gh/pr-list-open", `[]`)
-	if got, _ := w.sdlc(""); !strings.Contains(got, "main changed: deployed p") || skill() != "three\n" {
-		t.Errorf("once #9 is no longer open, main is not deployed:\n%s", got)
+	if got := w.git("show", "origin/try:.claude-plugin/plugin.json"); !strings.Contains(got, `"0.2.10"`) {
+		t.Errorf("ship did not bump the version once:\n%s", got)
 	}
 }
 
@@ -461,7 +463,7 @@ func TestScenarioSweep(t *testing.T) {
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pull(5, ""))
 	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
-	w.script("claude", "echo \"$*\" > \"$WORLD/argv\"\ncat > \"$WORLD/prompt\"\ngit switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-open\"\n")
+	w.script("claude", noPlugins+"echo \"$*\" > \"$WORLD/argv\"\ncat > \"$WORLD/prompt\"\ngit switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-open\"\n")
 	got, err := w.sdlc("", "sweep", "--builder", "haiku")
 	if want := "#5 feat: x: merged\n" + bead + " Build it: building\n" + bead + " Build it: haiku: shipped as #8\nno bead left to build"; err != nil || got != want {
 		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
@@ -514,7 +516,7 @@ func TestScenarioSweepAnswersFindings(t *testing.T) {
 			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 			w.write("gh/pr-view-5", pull(5, ""))
 			w.write("gh/threads", open)
-			w.script("claude", "cat >> \"$WORLD/prompt\"\ngit branch --show-current >> \"$WORLD/prompt\"\n"+tt.answers)
+			w.script("claude", noPlugins+"cat >> \"$WORLD/prompt\"\ngit branch --show-current >> \"$WORLD/prompt\"\n"+tt.answers)
 			got, err := w.sdlc("", "sweep", "-t", "0")
 			if err != nil || !strings.HasPrefix(got+"\n", tt.want) {
 				t.Fatalf("got %v\n%s\nwant\n%s", err, got, tt.want)
@@ -536,7 +538,7 @@ func TestScenarioSweepTimeLimit(t *testing.T) {
 			w := newWorld(t)
 			epic, _ := w.epic()
 			w.bd("create", "Build more", "--parent", epic, "--silent")
-			w.script("claude", "[ -e \"$WORLD/second\" ] && exit 0\ntouch \"$WORLD/second\"\n"+leaves+"exec sleep 1000")
+			w.script("claude", noPlugins+"[ -e \"$WORLD/second\" ] && exit 0\ntouch \"$WORLD/second\"\n"+leaves+"exec sleep 1000")
 			got, err := w.sdlc("", "sweep", "--minutes", "0.01")
 			stopped, went := strings.Count(got, ": claude: stopped at the time limit (600ms)"), strings.Contains(got, ": no PR opened")
 			if err != nil || stopped != 1 || went != (leaves == "") || !went && !strings.HasSuffix(got, "; stopped: the builder left uncommitted changes") {
@@ -558,7 +560,7 @@ func TestScenarioSweepNarrates(t *testing.T) {
 	// The builder speaks, then waits for the test to have read its words, so
 	// words read while it waits were narrated as it ran; if no one reads them
 	// it gives up and fails, and the closing line says so.
-	w.script("claude", "cat > /dev/null\n"+say("Reading the bead.")+say(`Running the tests.\nThen more.`)+
+	w.script("claude", noPlugins+"cat > /dev/null\n"+say("Reading the bead.")+say(`Running the tests.\nThen more.`)+
 		"i=0; until [ -e \"$WORLD/seen\" ]; do [ $i -ge 100 ] && exit 1; sleep 0.1; i=$((i+1)); done\n"+
 		`printf '%s\n' '{"type":"result","duration_ms":61000,"total_cost_usd":1.5}'`)
 	cmd := exec.Command(sdlcBin, "sweep")
