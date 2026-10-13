@@ -122,7 +122,7 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 // threads and does not ask how far behind a head is.
 func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bot, why string) {
 	n := strconv.Itoa(p.Number)
-	b, asked, due := awaits(p, benched)
+	b, asked, due := awaits(p, benched, time.Now())
 	switch {
 	case p.ci() == "failing":
 		return "failing", bot{}, "CI is failing: gh pr checks " + n

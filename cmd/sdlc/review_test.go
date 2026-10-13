@@ -8,9 +8,9 @@ import (
 	"time"
 )
 
-// by is a comment or a review from login.
+// by is a comment or a review from login, made now.
 func by(login, body string) say {
-	s := say{Body: body}
+	s := say{Body: body, At: time.Now()}
 	s.Author.Login = login
 	return s
 }
@@ -112,10 +112,51 @@ func TestAwaits(t *testing.T) {
 		{"dk reviewed: still the bot", with(nil, []say{by("dkoosis", "")}), "cubic", false},
 	}
 	for _, tt := range tests {
-		b, asked, ok := awaits(tt.pr, nil)
+		b, asked, ok := awaits(tt.pr, nil, time.Now())
 		if b.name != tt.wantBot || asked != tt.wantAsked || ok != (tt.wantBot != "") {
 			t.Errorf("%s: got %q asked=%v ok=%v", tt.name, b.name, asked, ok)
 		}
+	}
+}
+
+// A bot asked over two hours ago that has neither reviewed nor replied is
+// passed over for the next in turn, on that PR alone and once: a second
+// silence is waited on, a reply or a benched next bot keeps the first,
+// and the silent bot is not benched (sdlc-sow.4).
+func TestAwaitsPassesOverSilence(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	now := time.Now()
+	ago := func(login, body string, d time.Duration) say {
+		s := by(login, body)
+		s.At = now.Add(-d)
+		return s
+	}
+	with := func(comments ...say) pr {
+		return pr{Score: at(0.3), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}, Comments: comments}
+	}
+	tests := []struct {
+		name      string
+		pr        pr
+		benched   map[string]bool
+		wantBot   string
+		wantAsked bool
+	}{
+		{"asked 1h ago: wait for it", with(ago("dkoosis", cubic.ask, time.Hour)), nil, "cubic", true},
+		{"asked 3h ago, silent: the next in turn, not yet asked", with(ago("dkoosis", cubic.ask, 3*time.Hour)), nil, "codex", false},
+		{"asked 3h ago, it replied: wait for it", with(ago("dkoosis", cubic.ask, 3*time.Hour), ago(cubic.login, "cubic is thinking", 2*time.Hour)), nil, "cubic", true},
+		{"a reply before the ask does not count", with(ago(cubic.login, "hi", 4*time.Hour), ago("dkoosis", cubic.ask, 3*time.Hour)), nil, "codex", false},
+		{"passed over once, the next asked 3h ago and silent too: not passed over again", with(ago("dkoosis", cubic.ask, 6*time.Hour), ago("dkoosis", codex.ask, 3*time.Hour)), nil, "codex", true},
+		{"the next in turn benched: wait for the first", with(ago("dkoosis", cubic.ask, 3*time.Hour)), map[string]bool{"codex": true}, "cubic", true},
+	}
+	for _, tt := range tests {
+		b, asked, ok := awaits(tt.pr, tt.benched, now)
+		if b.name != tt.wantBot || asked != tt.wantAsked || !ok {
+			t.Errorf("%s: got %q asked=%v ok=%v", tt.name, b.name, asked, ok)
+		}
+	}
+	if data, err := os.ReadFile(benchFile()); err == nil || len(benched(now)) != 0 {
+		t.Errorf("passing over benched a bot: %q", data)
 	}
 }
 
@@ -168,6 +209,10 @@ func TestReviewNotes(t *testing.T) {
 	got := reviewNotes([]pr{asked(5*time.Hour, by(cubic.login, "You have used your monthly review quota.\nUpgrade."))}, now)
 	if want := `#8: cubic was asked 5h ago and has not reviewed; it said "You have used your monthly review quota."`; len(got) != 1 || got[0] != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+	passedOver := asked(5*time.Hour, by("dkoosis", codex.ask))
+	if got := reviewNotes([]pr{passedOver}, now); len(got) != 1 || !strings.HasPrefix(got[0], "#8: cubic was asked 5h ago") {
+		t.Errorf("passed over, the silence is still noted: got %q", got)
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "sdlc"), 0o755); err != nil {
 		t.Fatal(err)
