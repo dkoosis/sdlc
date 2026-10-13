@@ -1,6 +1,6 @@
 ---
 name: task
-description: Writes a task bead: a title naming the done state, its goal, what will be true, and acceptance criteria. Use when breaking an epic into work an agent can build without guessing.
+description: Writes a task bead with its goal and acceptance criteria. Its title names the done state, and it says what will be true. Use when breaking an epic into work an agent can build without guessing.
 ---
 
 Stored in bd as a child bead of its epic: Goal, What and Givens in the

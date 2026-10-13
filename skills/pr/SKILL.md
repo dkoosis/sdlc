@@ -1,6 +1,6 @@
 ---
 name: pr
-description: Writes a pull request body dk can judge in seconds and that reads without its bead: its goal, what changed, and each acceptance clause ticked with its proof. Use when work is ready for review; sdlc ship opens it.
+description: Writes a PR body dk can judge in seconds. The pull request body reads without its bead: its goal, what changed, and each acceptance clause ticked with its proof. Use when work is ready for review; sdlc ship opens it.
 ---
 
 Stored on GitHub. The template is `assets/template.md`; the exemplar is
