@@ -71,7 +71,28 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 		said = fmt.Sprintf("pushed %s to #%d\n", branch, open[0].Number)
 	}
 	rateHead(ctx, branch)
-	return write(out, said)
+	return write(out, said+deployShipped(ctx))
+}
+
+// deployShipped deploys the branch when it changes a plugin the repo
+// publishes, so dk's next session runs what was shipped.
+func deployShipped(ctx context.Context) string {
+	root, err := command(ctx, "git", "rev-parse", "--show-toplevel")
+	if err != nil {
+		return ""
+	}
+	diff, _ := command(ctx, "git", "diff", "--name-only", "origin/main...HEAD")
+	var files []file
+	for f := range strings.Lines(diff) {
+		files = append(files, file{Path: strings.TrimSpace(f)})
+	}
+	plugins := treePlugins(root)
+	names := touched(plugins, files)
+	plugins = slices.DeleteFunc(plugins, func(o owned) bool { return !slices.Contains(names, o.name) })
+	if len(plugins) == 0 {
+		return ""
+	}
+	return deployTree(ctx, root, plugins)
 }
 
 // rateHead rates the PR of branch at the head just pushed, and writes the
