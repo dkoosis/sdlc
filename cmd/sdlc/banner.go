@@ -58,9 +58,8 @@ func strip(stage string, st style) string {
 
 // banner is the report laid out to scan: ▌ the North Star, the bar on
 // every wrapped line and each line a link to its note; ◼ the epic and how
-// many of its beads are closed; its brief's line; its stage strip; what the
-// last session left, dimmed, or with no epic open, ◻ the closed bead with
-// the last handoff and what that session left; ◼ each other open epic and its
+// many of its beads are closed; its brief's line; its stage strip; the last
+// session's recap, dimmed, under the epic or alone; ◼ each other open epic and its
 // brief's line; ○ each open bead with no open epic; ⎇ the branch, when it
 // is not a clean main, and its counts that are not zero; ◇ each open PR; ! each source that could not answer,
 // dimmed; ▶ the next step and its stage, with why, dimmed. A step that
@@ -83,13 +82,11 @@ func banner(v view, st style, width int) string {
 		fmt.Fprintf(&b, "\n◼ %s (%d/%d) %s\n", e.title, e.closed, e.total, st.sgr("38;5;245", e.id))
 		b.WriteString(briefLines(e.brief, width))
 		fmt.Fprintf(&b, "  %s\n", strip(e.stage, st))
-		if e.handoff != "" {
-			b.WriteString(handoffLines(e.handoff, st, width))
-		}
+	} else if v.recap != "" {
+		b.WriteString("\n")
 	}
-	if e := v.last; v.epic == nil && e != nil {
-		fmt.Fprintf(&b, "\n◻ %s (closed) %s\n", e.title, st.sgr("38;5;245", e.id))
-		b.WriteString(handoffLines(e.handoff, st, width))
+	if v.recap != "" {
+		b.WriteString("  " + st.sgr("38;5;245", wrap(v.recap, width-4, "    ")) + "\n")
 	}
 	if len(v.epics)+len(v.drift) > 0 {
 		b.WriteString("\n")
@@ -141,11 +138,6 @@ func briefLines(brief string, width int) string {
 		return ""
 	}
 	return "  " + wrap(brief, width-2, "  ") + "\n"
-}
-
-// handoffLines is what the last session left, dimmed, wrapped under itself.
-func handoffLines(h string, st style, width int) string {
-	return "  " + st.sgr("38;5;245", wrap(h, width-4, "    ")) + "\n"
 }
 
 // review is the PR's review state, when it has one.

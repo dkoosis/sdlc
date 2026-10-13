@@ -4,22 +4,19 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 )
 
 // stages is the map, in order (SPEC.md, R1).
 var stages = []string{"discover", "plan", "build", "test", "ship", "learn"}
 
 // state is what the engine knows about the current epic: how many
-// beads it has, which are still open, which bd says can start, whether a
-// handoff was written after its last bead closed, and the open PRs, unless
-// GitHub could not say.
+// beads it has, which are still open, which bd says can start, and the
+// open PRs, unless GitHub could not say.
 type state struct {
 	epic        bead
 	total       int
 	open, ready []bead
 	comments    []comment
-	handoff     bool
 	prs         []pr
 	prUnknown   bool
 	benched     map[string]bool
@@ -95,18 +92,14 @@ type step struct {
 
 // nextStep is the report's one step: the first that applies, in this
 // order. The checkout's own (workNext); the first open PR's (prNext); the
-// next: line of the last handoff on a closed bead, on; the epic's (next);
-// with no epic, naming one.
-func nextStep(s state, found bool, w work, h comment, on string) step {
+// epic's (next); with no epic, naming one.
+func nextStep(s state, found bool, w work) step {
 	prOpen := slices.ContainsFunc(s.prs, func(p pr) bool { return p.Branch == w.branch })
 	if n, ok := workNext(w, prOpen); ok {
 		return n
 	}
 	if n, ok := prNext(s.prs, s.benched); ok {
 		return n
-	}
-	if _, n := cutNext(h.Text); n != "" {
-		return step{stage: "build", do: n, why: "the last session's handoff, on " + on + ", names it"}
 	}
 	if !found {
 		return step{stage: "discover", do: "dk names the next epic's goal; then open the epic, write the goal and start it with bd update <epic> --status in_progress", why: "no epic is open", skill: "sdlc:epic"}
@@ -117,8 +110,8 @@ func nextStep(s state, found bool, w work, h comment, on string) step {
 // next is the one step toward closing the epic, one exit rule per stage of
 // SPEC.md's done-when table (R2): discover, the epic has a goal; plan, it
 // has beads; build, test and ship, each bead is built, then its PR goes
-// green and merges (prNext names those steps); learn, a handoff is
-// written; then the epic is checked against its goal and closed. It names
+// green and merges (prNext names those steps); learn, the epic is checked
+// against its goal and closed. It names
 // work, never a stage to set.
 func (s state) next() step {
 	switch {
@@ -140,11 +133,8 @@ func (s state) next() step {
 			return step{stage: "plan", do: "ask dk " + b.ID + ": " + b.Title, why: "it is an open question, and no settled bead can start", skill: "mnemd:decision"}
 		}
 	}
-	switch {
-	case len(s.open) > 0:
+	if len(s.open) > 0 {
 		return step{stage: "build", do: "every open bead is blocked: see bd blocked", why: "no open bead can start until what blocks it is done"}
-	case !s.handoff:
-		return step{stage: "learn", do: "every bead is closed: leave a handoff on the epic, what was decided and what comes next", why: "the next session carries on from the handoff", skill: "sdlc:wrap"}
 	}
 	spec := ""
 	if _, after, ok := strings.Cut("\n"+s.epic.Description, "\nSpec: "); ok && !strings.HasPrefix(after, "none") {
@@ -200,27 +190,9 @@ func lastHandoff(comments []comment) (comment, bool) {
 	return comment{}, false
 }
 
-// lastSession is what the banner shows of a handoff: its where: answer, or
-// an old one-paragraph handoff up to its own next, named the last session's
-// and dated, so a side quest's note does not read as the epic's state.
-func lastSession(h comment) string {
-	before, _ := cutNext(h.Text)
-	text := strings.TrimSpace(strings.TrimPrefix(before, "handoff:"))
-	for line := range strings.Lines(h.Text) {
-		if where, ok := strings.CutPrefix(line, "where:"); ok {
-			text = strings.TrimSpace(where)
-		}
-	}
-	label := "last session"
-	if t, err := time.Parse(time.RFC3339, h.CreatedAt); err == nil {
-		label += " (" + t.Local().Format("01-02") + ")"
-	}
-	return label + ": " + text
-}
-
 // cutNext splits a handoff at its own "next:", however spelled: the text
-// before it, so the engine's next is the only one shown, and the rest of
-// that line, the step it names ("" when it names none).
+// before it, and the rest of that line, the step it names ("" when it
+// names none).
 func cutNext(text string) (before, next string) {
 	i := strings.Index(strings.ToLower(text), "next:")
 	if i < 0 {

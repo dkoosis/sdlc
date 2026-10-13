@@ -95,6 +95,7 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	v.recap = lastRecap(transcripts(os.Getenv("HOME"), cwd()), session(cli.Hook))
 	if page != "" {
 		v.next = step{} // the morning is dk's, not bd's
 	}
@@ -148,14 +149,32 @@ func writeHook(out io.Writer, shown, agent string) error {
 	return json.NewEncoder(out).Encode(h)
 }
 
+// cwd is the folder the session opened in, "" when it cannot be read.
+func cwd() string {
+	d, _ := os.Getwd()
+	return d
+}
+
+// session is the id of the session the report is for, so its own recaps are
+// not shown: the SessionStart hook's input names it, and a session's shell
+// has it in CLAUDE_CODE_SESSION_ID.
+func session(hook bool) string {
+	var in struct {
+		ID string `json:"session_id"`
+	}
+	if hook && json.NewDecoder(os.Stdin).Decode(&in) == nil && in.ID != "" {
+		return in.ID
+	}
+	return os.Getenv("CLAUDE_CODE_SESSION_ID")
+}
+
 // view is what the banner shows: the North Star, the current epic (nil when
-// none is open, and then the closed bead with the last handoff), the
-// checkout, the open PRs, a note for each source that could not answer, and
-// the next step.
+// none is open), the last session's recap, the checkout, the open PRs, a
+// note for each source that could not answer, and the next step.
 type view struct {
 	star  link
 	epic  *epicView
-	last  *epicView
+	recap string
 	epics []epicView // the other open epics
 	drift []bead     // open beads with no open epic
 	work  work
@@ -170,13 +189,11 @@ type epicView struct {
 	stage         string
 	closed, total int
 	brief         string // its brief's one line
-	handoff       string
 }
 
 // report reads the current epic from bd and the open PRs from GitHub, at
-// the same time: what the epic is for, how far it has come, what the last
-// session left, and the next step. With no epic in progress, the newest
-// handoff on a closed bead names the next step when it has a next: line.
+// the same time: what the epic is for, how far it has come, and the next
+// step.
 func report(ctx context.Context, star link) (view, error) {
 	gh := readGitHub(ctx)
 	fresh := make(chan []string, 1)
@@ -192,13 +209,6 @@ func report(ctx context.Context, star link) (view, error) {
 		return v, err
 	}
 	var s state
-	var on bead
-	var h comment
-	if epic.Status != "in_progress" {
-		if on, h, _, err = lastHandoffOnClosed(ctx); err != nil {
-			return v, err
-		}
-	}
 	g := <-gh
 	// the tidy-up a merge on GitHub needs, before the beads are counted
 	var open []bead // every open bead, epic or not: dk merges his PRs on GitHub
@@ -216,14 +226,9 @@ func report(ctx context.Context, star link) (view, error) {
 	v.prs = g.prs
 	s.prs, s.prUnknown, s.benched = v.prs, g.note != "", benched(time.Now())
 	v.notes = append(v.notes, reviewNotes(v.prs, time.Now())...)
-	if !found && h.Text != "" {
-		v.last = &epicView{id: on.ID, title: on.Title, handoff: lastSession(h)}
-	} else if found {
+	if found {
 		stage, _ := s.due()
 		v.epic = &epicView{id: epic.ID, title: epic.Title, stage: stage, closed: s.total - len(s.open), total: s.total}
-		if h, ok := lastHandoff(s.comments); ok {
-			v.epic.handoff = lastSession(h)
-		}
 	}
 	epics, drift, err := openWork(ctx)
 	if err != nil {
@@ -239,7 +244,7 @@ func report(ctx context.Context, star link) (view, error) {
 		}
 	}
 	v.drift = drift
-	v.next = nextStep(s, found, w, h, on.ID)
+	v.next = nextStep(s, found, w)
 	for _, n := range []string{g.note, g.mergedNote} {
 		if n != "" {
 			v.notes = append(v.notes, n)
