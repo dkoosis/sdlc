@@ -322,6 +322,38 @@ func TestScenarioMergeAlreadyMerged(t *testing.T) {
 	}
 }
 
+// A PR whose rating called for a bot merges with every bot benched, and
+// says so on the PR, with each bench and its reason; a PR a bot has
+// reviewed, and one rated none, get no such comment.
+func TestScenarioMergeNoBotSaysSo(t *testing.T) {
+	const medium = `{"number":%d,"title":"feat: x","headRefName":"feat","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":"",%s}`
+	w := newWorld(t)
+	w.epic()
+	w.branch("feat")
+	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\n")
+	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
+	w.write("gh/pr-view-7", fmt.Sprintf(medium, 7, `"reviews":[]`))
+	w.git("push", "-q", "origin", "feat:main")
+	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.Contains(got, "merged #7") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	want := "pr comment 7 --body Merged with no bot review: cubic benched until 2999-10-23 (monthly limit), codex benched until 2999-10-20\n"
+	if c := w.calls(); strings.Count(c, "Merged with no bot review:") != 1 || !strings.Contains(c, want) || strings.Index(c, want) > strings.Index(c, "pr merge 7") {
+		t.Errorf("want one %q before the merge; calls:\n%s", want, c)
+	}
+	w.write("gh/pr-view-8", fmt.Sprintf(medium, 8, `"reviews":[{"author":{"login":"cubic-dev-ai"}}]`))
+	w.write("gh/pr-view-9", fmt.Sprintf(medium, 9, `"reviews":[]`))
+	w.write("gh/rating", "none: snipe scores it 0.10 and it changes 10 lines of code\n")
+	for _, n := range []string{"8", "9"} {
+		if got, err := w.sdlc("", "merge", n); err != nil || !strings.Contains(got, "merged #"+n) {
+			t.Fatalf("#%s: got %v\n%s", n, err, got)
+		}
+	}
+	if c := w.calls(); strings.Count(c, "Merged with no bot review:") != 1 {
+		t.Errorf("a reviewed PR or one rated none got the comment; calls:\n%s", c)
+	}
+}
+
 // A PR behind main is not merged: its green CI ran on an older main. merge
 // asks GitHub how far behind the head is.
 func TestScenarioMergeBehind(t *testing.T) {

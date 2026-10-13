@@ -82,11 +82,18 @@ func readPR(ctx context.Context, n string) (pr, []thread, error) {
 	return rated(ctx, p), reply.Data.Repository.PullRequest.Threads.Nodes, nil
 }
 
-// land merges p, or finds it merged, then settles it. Call it only once waitsOn has nothing.
+// land merges p, or finds it merged, then settles it. Call it only once
+// waitsOn has nothing. A PR whose rating called for a bot, with every bot
+// benched, says so on the PR first (unreviewed).
 func land(ctx context.Context, p pr) (string, error) {
 	n := strconv.Itoa(p.Number)
 	if p.State == "MERGED" {
 		return settle(ctx, p, "#"+n+" was already merged\n")
+	}
+	if note := unreviewed(p, time.Now()); note != "" {
+		if _, err := command(ctx, "gh", "pr", "comment", n, "--body", note); err != nil {
+			return "", err
+		}
 	}
 	if _, err := command(ctx, "gh", "pr", "merge", n, "--squash", "--delete-branch"); err != nil {
 		return "", err

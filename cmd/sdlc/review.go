@@ -308,11 +308,8 @@ const overdue = 2 * time.Hour
 // the sign.
 func reviewNotes(prs []pr, now time.Time) []string {
 	var notes []string
-	data, _ := os.ReadFile(benchFile())
-	for line := range strings.SplitSeq(string(data), "\n") {
-		if name, until, ok := strings.Cut(line, "\t"); ok && until > now.Format(time.DateOnly) {
-			notes = append(notes, name+" is benched until "+until+", in "+benchFile()+": check its account, and take the line out once it can review")
-		}
+	for _, b := range benches(now) {
+		notes = append(notes, b.name+" is benched until "+b.until+", in "+benchFile()+": check its account, and take the line out once it can review")
 	}
 	bench := benched(now)
 	for _, p := range prs {
@@ -345,16 +342,62 @@ func firstLine(s string, n int) string {
 	return s
 }
 
-// benched is the reviewers benched past today. No file, no one.
-func benched(now time.Time) map[string]bool {
+// bench is one line of benchFile: a bot out until a day, and why, if the
+// line says.
+type bench struct {
+	name, until, why string
+}
+
+// String is the bench as a PR comment names it: "cubic benched until
+// 2026-10-23 (monthly limit)".
+func (b bench) String() string {
+	s := b.name + " benched until " + b.until
+	if b.why != "" {
+		s += " (" + b.why + ")"
+	}
+	return s
+}
+
+// benches is the bots benched past today, in the file's order. No file, no one.
+func benches(now time.Time) []bench {
 	data, _ := os.ReadFile(benchFile())
-	out := map[string]bool{}
+	var out []bench
 	for line := range strings.SplitSeq(string(data), "\n") {
-		if name, until, ok := strings.Cut(line, "\t"); ok && until > now.Format(time.DateOnly) {
-			out[name] = true
+		f := strings.Split(line, "\t")
+		if len(f) < 2 || f[1] <= now.Format(time.DateOnly) {
+			continue
 		}
+		b := bench{name: f[0], until: f[1]}
+		if len(f) > 2 {
+			b.why = f[2]
+		}
+		out = append(out, b)
 	}
 	return out
+}
+
+// benched is the reviewers benched past today, by name.
+func benched(now time.Time) map[string]bool {
+	out := map[string]bool{}
+	for _, b := range benches(now) {
+		out[b.name] = true
+	}
+	return out
+}
+
+// unreviewed is the comment that says p merges with no bot review, or ""
+// when p needs none: its rating called for a bot (reviewer names one with
+// no bench), none could give one (it names none with the bench), and none
+// has reviewed. The merge is never silent (sdlc-sow, story 5).
+func unreviewed(p pr, now time.Time) string {
+	if reviewedBy(p) != "" || reviewer(p, nil) == "" || reviewer(p, benched(now)) != "" {
+		return ""
+	}
+	var out []string
+	for _, b := range benches(now) {
+		out = append(out, b.String())
+	}
+	return "Merged with no bot review: " + strings.Join(out, ", ")
 }
 
 // reviewStep is the step p's review by bot b needs: ask it, or wait for it.

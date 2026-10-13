@@ -130,11 +130,14 @@ func TestBenched(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "sdlc"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(benchFile(), []byte("cubic\t2026-10-23\ncodex\t2026-10-02\n"), 0o644); err != nil {
+	if err := os.WriteFile(benchFile(), []byte("cubic\t2026-10-23\tmonthly limit\ncodex\t2026-10-02\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got := benched(now); !got["cubic"] || got["codex"] {
 		t.Errorf("got %v, want cubic only", got)
+	}
+	if got := benches(now); len(got) != 1 || got[0].String() != "cubic benched until 2026-10-23 (monthly limit)" {
+		t.Errorf("got %v, want cubic with its reason", got)
 	}
 }
 
