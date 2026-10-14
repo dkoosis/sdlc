@@ -122,7 +122,7 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 // merge), the bot to ask or wait for, and why, in merge's words. It is the
 // one order the banner (prNext), merge and the sweep (sweepStep)
 // read: failing CI, changes requested, running CI, the bot its rating calls
-// for, dk's review, a finding with no reply or resolution, then a head
+// for, a finding with no reply or resolution, dk's review, then a head
 // behind main, whose green CI ran on an older main. The banner has no
 // threads and does not ask how far behind a head is.
 func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bot, why string) {
@@ -141,14 +141,16 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 			what = "wait"
 		}
 		return what, b, p.weight() + ": " + reviewStep(p, b, asked).do + benchNote(b, benched)
-	case p.level() == "high":
-		return "dk", bot{}, dkWhy(p) + ": dk reviews and merges it, on GitHub"
 	}
+	// dk is last: a bot's findings are answered before the PR is his
 	for _, t := range threads {
 		c := t.Comments.Nodes
 		if !t.Resolved && len(c) > 0 && c[len(c)-1].Author.Login == c[0].Author.Login {
 			return "finding", bot{}, "the finding on " + t.Path + " by " + c[0].Author.Login + " has no reply and is not resolved"
 		}
+	}
+	if p.level() == "high" {
+		return "dk", bot{}, dkWhy(p) + ": dk reviews and merges it, on GitHub"
 	}
 	if p.Behind > 0 {
 		return "behind", bot{}, fmt.Sprintf("it is %d commits behind main, so its CI did not run on main as it is: gh pr update-branch %s", p.Behind, n)

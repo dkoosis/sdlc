@@ -394,6 +394,8 @@ func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bo
 		do = "update"
 	case "failing", "dk":
 		do = "dk"
+	case "finding":
+		do = "fix"
 	default:
 		if do = "fix"; p.level() == "high" {
 			do = "dk"
