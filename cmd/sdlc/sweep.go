@@ -358,7 +358,7 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		}
 		return head + "merged"
 	case "ask":
-		if _, err := command(ctx, "gh", "pr", "comment", n, "--body", b.ask); err != nil {
+		if _, err := command(ctx, "gh", b.askArgs(n)...); err != nil {
 			return head + "not asked: " + err.Error()
 		}
 		return head + "asked " + b.name + ": " + p.weight()
