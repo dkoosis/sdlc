@@ -323,21 +323,22 @@ func readQuotas() []quota {
 	return qs
 }
 
-// paces is, for each recorded bot whose vendor reports its quota, its pace:
-// the share of quota used against the share of its month gone, the month
-// running to the day it resets. A bot on pace to run out before it resets
-// names the day it would; with all false, only those bots are given.
+// paces is, for each recorded bot whose vendor reports its quota, its pace
+// as of its last check: the share of quota used against the share of its
+// month gone then, the month running to the day it resets. A bot on pace to
+// run out before it resets names the day it would; with all false, only
+// those bots are given. A check from before the last reset has no pace.
 func paces(now time.Time, all bool) []string {
 	var lines []string
 	for _, q := range readQuotas() {
 		to, err := time.ParseInLocation(time.DateOnly, q.resets, time.Local)
-		if err != nil {
+		if err != nil || !now.Before(to) {
 			continue
 		}
 		from := to.AddDate(0, -1, 0)
-		gone := float64(now.Sub(from)) / float64(to.Sub(from))
+		gone := float64(q.at.Sub(from)) / float64(to.Sub(from))
 		line := fmt.Sprintf("%s: %.0f%% of quota used, %.0f%% of the month gone", q.name, q.used*100, gone*100)
-		out := from.Add(time.Duration(float64(now.Sub(from)) / q.used))
+		out := from.Add(time.Duration(float64(q.at.Sub(from)) / q.used))
 		fast := q.used > 0 && q.used < 1 && out.Before(to)
 		if fast {
 			line += "; out by about the " + ordinal(out.Day())

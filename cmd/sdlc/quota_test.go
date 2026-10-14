@@ -57,10 +57,11 @@ esac`,
 	}
 }
 
-// A recorded Copilot result with half its quota used on the 3rd of a
-// 31-day month is on pace to run out, and names the day; on the 20th it is
-// not, and only --outcomes (all) shows its pace. A bot whose check reports
-// no quota has no pace.
+// A Copilot result with half its quota used, checked on the 3rd of a
+// 31-day month, is on pace to run out and names the day, and still does on
+// the 20th with no new check: the pace is as of the check. Checked on the
+// 20th it is not, and only --outcomes (all) shows its pace. After the
+// reset, the old check has no pace.
 func TestPaces(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
@@ -69,19 +70,25 @@ func TestPaces(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\necho '{\"copilot_plan\":\"individual\",\"quota_reset_date\":\"2026-11-01\",\"quota_snapshots\":{\"premium_interactions\":{\"entitlement\":300,\"remaining\":150,\"percent_remaining\":50}}}'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	checkQuotas(context.Background(), time.Now())
 	third := time.Date(2026, 10, 3, 12, 0, 0, 0, time.Local)
-	want := []string{"copilot: 50% of quota used, 8% of the month gone; out by about the 6th"}
-	if got := paces(third, false); !slices.Equal(got, want) {
-		t.Errorf("on the 3rd: got %q, want %q", got, want)
-	}
 	twentieth := time.Date(2026, 10, 20, 12, 0, 0, 0, time.Local)
+	checkQuotas(context.Background(), third)
+	want := []string{"copilot: 50% of quota used, 8% of the month gone; out by about the 6th"}
+	for _, now := range []time.Time{third, twentieth} {
+		if got := paces(now, false); !slices.Equal(got, want) {
+			t.Errorf("checked on the 3rd, read on the %s: got %q, want %q", ordinal(now.Day()), got, want)
+		}
+	}
+	if got := paces(time.Date(2026, 11, 2, 12, 0, 0, 0, time.Local), true); got != nil {
+		t.Errorf("after the reset: got %q, want no pace", got)
+	}
+	checkQuotas(context.Background(), twentieth)
 	if got := paces(twentieth, false); got != nil {
-		t.Errorf("on the 20th: got %q, want no pace line", got)
+		t.Errorf("checked on the 20th: got %q, want no pace line", got)
 	}
 	want = []string{"copilot: 50% of quota used, 63% of the month gone"}
 	if got := paces(twentieth, true); !slices.Equal(got, want) {
-		t.Errorf("--outcomes on the 20th: got %q, want %q", got, want)
+		t.Errorf("--outcomes, checked on the 20th: got %q, want %q", got, want)
 	}
 }
 
