@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -19,7 +20,7 @@ const clean = "clean"
 // brief (AGENTS.md, Review) missed something; the tally is what to refine.
 func outcomes(ctx context.Context) (string, error) {
 	var prs []pr
-	err := ghJSON(ctx, &prs, "pr", "list", "--state", "merged", "--limit", "50", "--json", "number,title,mergedAt")
+	err := ghJSON(ctx, &prs, "pr", "list", "--state", "merged", "--limit", "50", "--json", "number,title,mergedAt,reviews,comments")
 	var fixes []fix
 	if err == nil && len(prs) > 0 {
 		fixes, err = readFixes(ctx, prs[len(prs)-1].MergedAt)
@@ -37,6 +38,7 @@ func outcomes(ctx context.Context) (string, error) {
 		fmt.Fprintf(&b, "#%d %s: %s\n", p.Number, p.Title, by)
 	}
 	fmt.Fprintf(&b, "fixed after merge: %d of the last %d\n", fixed, len(prs))
+	b.WriteString(botRates(prs, fixes))
 	hs, byID, err := readHandoffs(ctx)
 	var all []pr // every merged PR a handoff could name, not only the last 50
 	if err == nil {
@@ -47,6 +49,28 @@ func outcomes(ctx context.Context) (string, error) {
 	}
 	b.WriteString(followed(hs, byID, all, time.Now()))
 	return b.String(), nil
+}
+
+// botRates is, for each bot that reviewed any of prs, how many of those PRs
+// were fixed later, and the same for the PRs no bot reviewed, so dk can see
+// which bot's reviews hold up. Each line says how many PRs it rests on.
+func botRates(prs []pr, fixes []fix) string {
+	reviewed, fixed := map[string]int{}, map[string]int{}
+	for _, p := range prs {
+		name := reviewedBy(p)
+		reviewed[name]++
+		if fixedBy(p, fixes) != clean {
+			fixed[name]++
+		}
+	}
+	var b strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(reviewed)) {
+		if name != "" {
+			fmt.Fprintf(&b, "%s: %d of %d reviewed PRs fixed later\n", name, fixed[name], reviewed[name])
+		}
+	}
+	fmt.Fprintf(&b, "no bot: %d of %d unreviewed PRs fixed later\n", fixed[""], reviewed[""])
+	return b.String()
 }
 
 // handoff is a handoff comment: when it was written and the step its next:

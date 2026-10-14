@@ -57,6 +57,7 @@ case "$1 $2" in
 "pr list") f=pr-list-open; case "$*" in *--jq*) f=heads-$4;; *merged*) f=pr-list-merged;; esac;;
 "pr view") f=pr-view-$3;;
 "pr create") echo https://github.com/o/r/pull/9; exit 0;;
+"pr merge") [ ! -e "$WORLD/gh/merge-fails" ]; exit;;
 "api graphql") f=threads;;
 "api repos/"*/statuses) cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
 "api repos/"*/compare/*) cat "$WORLD/gh/behind" 2>/dev/null || echo 0; exit 0;;
@@ -89,7 +90,7 @@ func newWorld(t *testing.T) *world {
 	w := &world{t: t, dir: dir, work: dir + "/work"}
 	w.env = append(os.Environ(), "WORLD="+dir, "HOME="+dir, "PATH="+dir+"/bin:"+os.Getenv("PATH"),
 		"XDG_STATE_HOME="+dir+"/state", "XDG_CONFIG_HOME="+dir+"/config", "CLAUDE_CONFIG_DIR="+dir+"/claude", "SDLC_VAULT="+dir+"/vault",
-		"NO_COLOR=1", "GIT_CONFIG_GLOBAL="+gitConfig, "GIT_CONFIG_NOSYSTEM=1")
+		"NO_COLOR=1", "GIT_CONFIG_GLOBAL="+gitConfig, "GIT_CONFIG_NOSYSTEM=1", "SDLC_HEADLESS=")
 	for name, script := range fakes {
 		w.script(name, script)
 	}
@@ -205,6 +206,12 @@ func TestScenarioBanner(t *testing.T) {
 	if escapes.ReplaceAllString(strings.TrimSpace(h.SystemMessage), "") != strings.TrimSpace(report) || strings.TrimSpace(h.HookSpecificOutput.AdditionalContext) != strings.TrimSpace(report) {
 		t.Errorf("--hook: systemMessage %q, context %q", h.SystemMessage, h.HookSpecificOutput.AdditionalContext)
 	}
+	// a headless session, such as a sweep's builder, starts without it
+	w.env = append(w.env, "SDLC_HEADLESS=1")
+	if hook, err := w.sdlc("", "--hook"); err != nil || hook != "" {
+		t.Errorf("--hook in a headless session: %v\n%s", err, hook)
+	}
+	w.env = w.env[:len(w.env)-1]
 	// a bead under a closed parent still serves the epic above it
 	mid := w.bd("create", "Mid", "--parent", epic, "--silent")
 	w.bd("create", "Deep", "--parent", mid, "--silent")
@@ -274,6 +281,10 @@ esac`)
 	if got := w.git("show", "origin/try:.claude-plugin/plugin.json"); !strings.Contains(got, `"0.2.10"`) {
 		t.Errorf("ship did not bump the version once:\n%s", got)
 	}
+	// cc-plugins' commit check takes these types, and no others.
+	if got := w.git("log", "-1", "--format=%s", "origin/try"); !regexp.MustCompile(`^(feat|fix|docs|chore|refactor|test|perf|ci)!?: .`).MatchString(got) {
+		t.Errorf("the bump commit's subject fails cc-plugins' commit check: %s", got)
+	}
 }
 
 func TestScenarioMerge(t *testing.T) {
@@ -319,6 +330,44 @@ func TestScenarioMergeAlreadyMerged(t *testing.T) {
 	w.write("gh/pr-view-8", strings.Replace(pull(8, ""), "{", `{"state":"CLOSED",`, 1))
 	if got, err := w.sdlc("", "merge", "8"); err == nil || !strings.Contains(got, "#8 not merged: it is closed") {
 		t.Fatalf("a closed PR was not refused: %v\n%s", err, got)
+	}
+}
+
+// A PR whose rating called for a bot merges with every bot benched, and
+// says so on the PR once it has merged, with each bench and its reason; a
+// merge that fails says nothing, and a PR a bot has reviewed, and one rated
+// none, get no such comment.
+func TestScenarioMergeNoBotSaysSo(t *testing.T) {
+	const medium = `{"number":%d,"title":"feat: x","headRefName":"feat","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":"",%s}`
+	w := newWorld(t)
+	w.epic()
+	w.branch("feat")
+	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n")
+	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
+	w.write("gh/pr-view-7", fmt.Sprintf(medium, 7, `"reviews":[]`))
+	w.git("push", "-q", "origin", "feat:main")
+	w.write("gh/merge-fails", "")
+	if _, err := w.sdlc("", "merge", "7"); err == nil || strings.Contains(w.calls(), "Merged with no bot review:") {
+		t.Fatalf("a failed merge succeeded, or left a comment that says it merged: %v\n%s", err, w.calls())
+	}
+	must(t, os.Remove(filepath.Join(w.dir, "gh/merge-fails")))
+	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.Contains(got, "merged #7") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	want := "pr comment 7 --body Merged with no bot review: cubic benched until 2999-10-23 (monthly limit), codex benched until 2999-10-20, copilot benched until 2999-10-21\n"
+	if c := w.calls(); strings.Count(c, "Merged with no bot review:") != 1 || strings.Index(c, want) < strings.LastIndex(c, "pr merge 7") {
+		t.Errorf("want one %q after the merge; calls:\n%s", want, c)
+	}
+	w.write("gh/pr-view-8", fmt.Sprintf(medium, 8, `"reviews":[{"author":{"login":"cubic-dev-ai"}}]`))
+	w.write("gh/pr-view-9", fmt.Sprintf(medium, 9, `"reviews":[]`))
+	w.write("gh/rating", "none: snipe scores it 0.10 and it changes 10 lines of code\n")
+	for _, n := range []string{"8", "9"} {
+		if got, err := w.sdlc("", "merge", n); err != nil || !strings.Contains(got, "merged #"+n) {
+			t.Fatalf("#%s: got %v\n%s", n, err, got)
+		}
+	}
+	if c := w.calls(); strings.Count(c, "Merged with no bot review:") != 1 {
+		t.Errorf("a reviewed PR or one rated none got the comment; calls:\n%s", c)
 	}
 }
 
@@ -463,7 +512,8 @@ func TestScenarioSweep(t *testing.T) {
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pull(5, ""))
 	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
-	w.script("claude", noPlugins+"echo \"$*\" > \"$WORLD/argv\"\ncat > \"$WORLD/prompt\"\ngit switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-open\"\n")
+	w.script("claude", `case "$*" in plugin*--json) echo '[{"id":"sdlc@sdlc","enabled":true},{"id":"boot@cc-plugins","enabled":true},{"id":"off@x","enabled":false}]'; exit;; plugin*) exit;; esac
+`+"echo \"$*\" > \"$WORLD/argv\"\necho \"$SDLC_HEADLESS\" > \"$WORLD/headless\"\ncat > \"$WORLD/prompt\"\ngit switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-open\"\n")
 	got, err := w.sdlc("", "sweep", "--builder", "haiku")
 	if want := "#5 feat: x: merged\n" + bead + " Build it: building\n" + bead + " Build it: haiku: shipped as #8\nno bead left to build"; err != nil || got != want {
 		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
@@ -477,8 +527,35 @@ func TestScenarioSweep(t *testing.T) {
 	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--model haiku --max-budget-usd 5") {
 		t.Errorf("the builder was not run as haiku with the sweep's dollar limit: %s", a)
 	}
+	// a headless builder starts with sdlc's plugins only, no MCP servers,
+	// and no banner
+	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), `--strict-mcp-config --settings {"enabledPlugins":{"boot@cc-plugins":false}}`) {
+		t.Errorf("the builder was not started without the plugins it does not use: %s", a)
+	}
+	if h, _ := os.ReadFile(w.dir + "/headless"); string(h) != "1\n" {
+		t.Errorf("the builder was not told it is headless: %q", h)
+	}
 	if w.git("branch", "--show-current") != "main" {
 		t.Error("the sweep left the checkout off main")
+	}
+}
+
+// On Copilot's turn the sweep asks it as a reviewer, once: a review request,
+// not a comment.
+func TestScenarioSweepAsksCopilot(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch("feat")
+	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
+exit 0`)
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+	w.write("gh/pr-view-5", pull(5, ""))
+	got, err := w.sdlc("", "sweep", "-t", "0")
+	if err != nil || !strings.HasPrefix(got+"\n", "#5 feat: x: asked copilot: snipe scores it 0.30 and it changes 10 lines of code\n") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if c := w.calls(); strings.Count(c, "pr edit 5 --add-reviewer @copilot") != 1 || strings.Contains(c, "pr comment") || strings.Contains(c, "pr merge") {
+		t.Errorf("the sweep did not ask copilot once as a reviewer; calls:\n%s", c)
 	}
 }
 
@@ -497,6 +574,41 @@ func TestScenarioSweepUpdatesBehind(t *testing.T) {
 	}
 	if c := w.calls(); !strings.Contains(c, "pr update-branch 5") || strings.Contains(c, "pr merge") {
 		t.Errorf("the sweep did not update #5, or merged it; calls:\n%s", c)
+	}
+}
+
+// A sweep passes a silent bot over: PR #3, cubic's turn, whose bot was
+// asked three hours ago, with no review and no reply, gets the next bot in turn asked, and
+// the silent bot stays unbenched; one asked an hour ago is waited on
+// (sdlc-sow.4).
+func TestScenarioSweepPassesOverSilentBot(t *testing.T) {
+	for name, tt := range map[string]struct {
+		ago  time.Duration
+		want string
+	}{
+		"asked 3h ago": {3 * time.Hour, "#3 feat: x: asked codex: "},
+		"asked 1h ago": {time.Hour, "#3 feat: x: waiting: "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			w.branch("feat")
+			w.write("gh/pr-list-open", `[{"number":3,"isDraft":false}]`)
+			w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 60 lines of code")
+			ask := fmt.Sprintf(`,"headRefOid":"abc","comments":[{"author":{"login":"dkoosis"},"body":%q,"createdAt":%q}]}`, cubic.ask, time.Now().Add(-tt.ago).UTC().Format(time.RFC3339))
+			p := strings.Replace(pull(3, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
+			w.write("gh/pr-view-3", strings.TrimSuffix(p, "}")+ask)
+			got, err := w.sdlc("", "sweep", "-t", "0")
+			if err != nil || !strings.HasPrefix(got, tt.want) {
+				t.Fatalf("got %v\n%s\nwant %q", err, got, tt.want)
+			}
+			if asked := strings.Contains(w.calls(), "pr comment 3 --body "+codex.ask); asked != (tt.ago > overdue) {
+				t.Errorf("codex asked: %v; calls:\n%s", asked, w.calls())
+			}
+			if data, err := os.ReadFile(w.dir + "/state/sdlc/benched.tsv"); err == nil {
+				t.Errorf("the sweep benched a bot: %q", data)
+			}
+		})
 	}
 }
 

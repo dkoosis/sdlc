@@ -77,9 +77,9 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 		return write(out, s)
 	}
 	root, err := command(ctx, "git", "rev-parse", "--show-toplevel")
-	if cli.Hook && (err != nil || !exists(filepath.Join(root, ".beads"))) {
+	if cli.Hook && (err != nil || !exists(filepath.Join(root, ".beads")) || os.Getenv("SDLC_HEADLESS") != "") {
 		// the plugin runs in every session; where bd does not track the
-		// work there is no report
+		// work, or a sweep's builder runs headless, there is no report
 		return nil
 	}
 	if err != nil {
