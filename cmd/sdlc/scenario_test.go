@@ -274,6 +274,10 @@ esac`)
 	if got := w.git("show", "origin/try:.claude-plugin/plugin.json"); !strings.Contains(got, `"0.2.10"`) {
 		t.Errorf("ship did not bump the version once:\n%s", got)
 	}
+	// cc-plugins' commit check takes these types, and no others.
+	if got := w.git("log", "-1", "--format=%s", "origin/try"); !regexp.MustCompile(`^(feat|fix|docs|chore|refactor|test|perf|ci)!?: .`).MatchString(got) {
+		t.Errorf("the bump commit's subject fails cc-plugins' commit check: %s", got)
+	}
 }
 
 func TestScenarioMerge(t *testing.T) {
