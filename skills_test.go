@@ -58,6 +58,19 @@ func TestHelpNamesEverySkill(t *testing.T) {
 	}
 }
 
+// A bare /sdlc:sweep builds ready beads, as its description says, so the
+// skill runs sdlc sweep with the CLI's default time, not -t 0.
+func TestSweepBuildsByDefault(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("skills", "sweep", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(data)
+	if !strings.Contains(body, "With no argument, run `sdlc sweep`.") {
+		t.Error("skills/sweep/SKILL.md: a bare /sdlc:sweep must run `sdlc sweep` with no -t")
+	}
+}
+
 // frontmatter returns the name and description between the opening --- lines.
 func frontmatter(s string) (name, desc string) {
 	rest, ok := strings.CutPrefix(s, "---\n")

@@ -1,6 +1,6 @@
 ---
 name: spec
-description: Writes a spec: numbered requirements, each with the check that shows it is met. Use when a project or epic needs its target stated before planning.
+description: Writes a spec of numbered requirements, each with its check. Each check shows its requirement is met. Use when a project or epic needs its target stated before planning.
 ---
 
 Stored as `SPEC.md` at the root of the repo it specifies. The exemplar is

@@ -1,6 +1,6 @@
 ---
 name: bug
-description: Writes a bug bead: what happened, what should have happened, and the steps to reproduce it. Use when something does not work as specified.
+description: Writes a bug bead, with the steps to reproduce it. It says what happened and what should have happened. Use when something does not work as specified.
 ---
 
 Stored in bd as a bead of type bug, a child of the epic it belongs to when
