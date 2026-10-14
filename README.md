@@ -44,7 +44,8 @@ Pins, inquiries and decisions are not stages of an epic, and not sdlc's. Each is
   ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn
   last session (10-06): the finish-line beads are merged, all green …
 
-○ session banner shows only what starts the session (no open epic) sdlc-b6j
+Other open work
+○ session banner shows only what starts the session sdlc-b6j · #155 CI green
 
 ⎇ readme-loop · changed files: 1
 

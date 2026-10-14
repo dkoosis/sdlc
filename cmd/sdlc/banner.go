@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -40,8 +41,10 @@ func bannerStyle() style {
 // every wrapped line and each line a link to its note; ◼ the epic and how
 // many of its beads are merged, in review and to build; its goal's line; the last
 // session's recap, dimmed, under the epic or alone; ◼ each other open epic and its
-// goal's line; ○ each open bead with no open epic; ⎇ the branch, when it
-// is not a clean main, and its counts that are not zero; ◇ each open PR; ! each source that could not answer,
+// goal's line; under "Other open work", ○ each open bead with no open epic,
+// with its open PR when it has one; ⎇ the branch, when it is not a clean
+// main, and its counts that are not zero; ◇ each other open PR; ! each
+// source that could not answer,
 // dimmed; ▶ the next step and its stage, with why, dimmed. A step that
 // writes an artifact names its skill after it. The glyphs carry the layout
 // when color does not.
@@ -74,12 +77,21 @@ func banner(v view, st style, width int) string {
 		fmt.Fprintf(&b, "◼ %s %s\n", e.title, st.sgr("38;5;245", e.id))
 		b.WriteString(goalLines(e.goal, width))
 	}
+	if len(v.drift) > 0 {
+		b.WriteString("Other open work\n")
+	}
+	prs := slices.Clone(v.prs) // the open PRs no loose bead carries
 	for _, d := range v.drift {
-		fmt.Fprintf(&b, "○ %s (no open epic) %s\n", d.Title, st.sgr("38;5;245", d.ID))
+		line := "○ " + d.Title + " " + st.sgr("38;5;245", d.ID)
+		if p := prFor(v.prs, d.ID); p != nil {
+			line += " · #" + strconv.Itoa(p.Number) + " CI " + p.ci() + review(*p)
+			prs = slices.DeleteFunc(prs, func(q pr) bool { return q.Number == p.Number })
+		}
+		b.WriteString(line + "\n")
 	}
 	w := v.work
 	dirty := w.branch != "main" || w.changed+w.pending > 0
-	if dirty || len(v.prs)+len(v.notes) > 0 {
+	if dirty || len(prs)+len(v.notes) > 0 {
 		b.WriteString("\n")
 	}
 	if dirty {
@@ -92,7 +104,7 @@ func banner(v view, st style, width int) string {
 		}
 		b.WriteString(line + "\n")
 	}
-	for _, p := range v.prs {
+	for _, p := range prs {
 		fmt.Fprintf(&b, "◇ #%d %s\n", p.Number, wrap(p.Title+" · CI "+p.ci()+review(p), width-4-len(strconv.Itoa(p.Number)), "  "))
 	}
 	for _, n := range v.notes {
