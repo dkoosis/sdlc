@@ -100,13 +100,6 @@ type world struct {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	t.Parallel()
-	return serialWorld(t)
-}
-
-// serialWorld is a world for a test timed alone: it runs before the
-// parallel tests start.
-func serialWorld(t *testing.T) *world {
-	t.Helper()
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	w := &world{t: t, dir: dir, work: dir + "/work"}
 	w.env = append(os.Environ(), "WORLD="+dir, "HOME="+dir, "PATH="+dir+"/bin:"+os.Getenv("PATH"),
@@ -1053,18 +1046,17 @@ func TestScenarioSweepAsksCubicWhenItsKeyFails(t *testing.T) {
 	}
 }
 
-// The banner reads no vendor: with every vendor hanging it finishes within
-// the source deadline and asks neither. It runs alone, so its time is its
-// own.
+// The banner reads no vendor: with every vendor hanging it asks neither.
+// The fakes log a call before they hang, so the logs prove it; the time
+// would not, as bd alone can take most of the source deadline on CI.
 func TestScenarioBannerReadsNoVendor(t *testing.T) {
-	w := serialWorld(t)
+	w := newWorld(t)
 	w.epic()
 	w.codexAuth()
 	w.write("hang", "")
-	start := time.Now()
 	got, err := w.sdlc("")
-	if took := time.Since(start); err != nil || took >= sourceWait {
-		t.Fatalf("took %v: %v\n%s", took, err, got)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, got)
 	}
 	if _, err := os.Stat(w.dir + "/curl.log"); err == nil || strings.Contains(w.calls(), "copilot_internal") {
 		t.Errorf("the banner asked a vendor; gh calls:\n%s", w.calls())

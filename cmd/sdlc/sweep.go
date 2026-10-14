@@ -153,6 +153,8 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool) (bead, bo
 			why = "in PR #" + strconv.Itoa(prFor(prs, b.ID).Number)
 		case needsDK(b):
 			why = "waits on dk"
+		case b.Status == "deferred":
+			why = "deferred"
 		case b.Type == "epic":
 			why = "an epic; its beads are the work"
 		}

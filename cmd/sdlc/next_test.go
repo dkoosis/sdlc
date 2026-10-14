@@ -17,6 +17,8 @@ func TestNext(t *testing.T) {
 		ready   = bead{ID: "e.2", Title: "B", Status: "open"}
 		blocked = bead{ID: "e.3", Title: "C", Status: "open"}
 		ask     = bead{ID: "e.4", Title: "Where?", Status: "open", Labels: []string{"needs-dk"}}
+		sooner  = bead{ID: "e.6", Title: "E", Status: "deferred", DeferUntil: "2026-10-20T00:00:00Z"}
+		iced    = bead{ID: "e.7", Title: "F", Status: "deferred"}
 	)
 	tests := []struct {
 		name   string
@@ -35,6 +37,8 @@ func TestNext(t *testing.T) {
 		{"start ready", goal, 2, []bead{ask, ready}, []bead{ask, ready}, "start e.2", "build"},
 		{"ask dk", goal, 2, []bead{blocked, ask}, []bead{ask}, "ask dk e.4", "plan"},
 		{"blocked", goal, 1, []bead{blocked}, nil, "blocked", "build"},
+		{"blocked and deferred", goal, 2, []bead{blocked, sooner}, nil, "blocked", "build"},
+		{"all deferred, none dated", goal, 6, []bead{iced}, nil, "wait for e.7", "build"},
 		{"all closed", goal, 3, nil, nil, "check the epic against its goal, then close it", "learn"},
 		{"all closed, Spec: none", bead{Description: goal.Description + "\nSpec: none\n"}, 3, nil, nil, "check the epic against its goal, then close it", "learn"},
 		{"all closed, a spec change", bead{Description: goal.Description + "\nSpec: adds R16, sweep\n"}, 3, nil, nil, "open its Spec: line as a PR to SPEC.md", "learn"},
@@ -182,5 +186,19 @@ func TestStepSkillsExist(t *testing.T) {
 	}
 	if n == 0 {
 		t.Error("no step names a skill")
+	}
+}
+
+// With every open bead deferred, the step names the wait and its date, not
+// a block: bd blocked lists nothing then.
+func TestNextDeferred(t *testing.T) {
+	s := state{epic: bead{Description: "Goal: x."}, total: 6, open: []bead{
+		{ID: "e.7", Status: "deferred"},
+		{ID: "e.5", Status: "deferred", DeferUntil: "2026-10-27T00:00:00Z"},
+		{ID: "e.6", Status: "deferred", DeferUntil: "2026-10-20T00:00:00Z"},
+	}}
+	got := s.next()
+	if !strings.Contains(got.do, "e.6") || !strings.Contains(got.why, "deferred until 2026-10-20") || strings.Contains(got.do+got.why, "blocked") {
+		t.Errorf("next = %+v, want the wait for e.6 until 2026-10-20 and no block", got)
 	}
 }
