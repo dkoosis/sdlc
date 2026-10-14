@@ -41,7 +41,8 @@ func (b bot) askArgs(n string) []string {
 // a refusal is one and GitHub drops the request once it answers.
 func (b bot) asked(p pr) bool {
 	if b.ask != "" {
-		return slices.ContainsFunc(p.Comments, func(c say) bool { return strings.TrimSpace(c.Body) == b.ask })
+		ok, _ := askedAt(p, b)
+		return ok
 	}
 	return slices.ContainsFunc(p.ReviewRequests, func(r struct {
 		Login string `json:"login"`
