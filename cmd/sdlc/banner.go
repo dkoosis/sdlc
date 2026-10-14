@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"slices"
@@ -28,6 +29,24 @@ func (st style) sgr(code, s string) string {
 	return "\033[" + code + "m" + s + "\033[0m"
 }
 
+// link wraps text in an OSC 8 hyperlink to url, written the way the status
+// line writes its strand links; none when the style is plain or there is no url.
+func (st style) link(url, text string) string {
+	if st == plain || url == "" {
+		return text
+	}
+	return "\x1b]8;;" + url + "\a" + text + "\x1b]8;;\a"
+}
+
+// strand is the URL that opens bead id of the repo at root in strand.
+func strand(root, id string) string {
+	base := os.Getenv("STRAND_URL")
+	if base == "" {
+		base = "http://127.0.0.1:7777"
+	}
+	return base + "/?repo=" + url.PathEscape(root) + "&bead=" + url.QueryEscape(id)
+}
+
 // bannerStyle is color, or bold only under NO_COLOR. The banner is for dk,
 // so it is styled even when captured by a hook or a ! command.
 func bannerStyle() style {
@@ -45,15 +64,14 @@ func bannerStyle() style {
 // with its open PR when it has one; ⎇ the branch, when it is not a clean
 // main, and its counts that are not zero; ◇ each other open PR; ! each
 // source that could not answer,
-// dimmed; ▶ the next step and its stage, with why, dimmed. A step that
+// dimmed; ▶ the next step and its stage, with why, dimmed. Each bead ID
+// links to it in strand and each PR number to it on GitHub. A step that
 // writes an artifact names its skill after it. The glyphs carry the layout
 // when color does not.
 func banner(v view, st style, width int) string {
 	var b strings.Builder
 	for i, line := range strings.Split(wrap(v.star.text, width-4, ""), "\n") {
-		if v.star.url != "" && st != plain {
-			line = "\x1b]8;;" + v.star.url + "\x1b\\" + line + "\x1b]8;;\x1b\\"
-		}
+		line = st.link(v.star.url, line)
 		if i == 0 {
 			line = "★ " + line
 		} else {
@@ -62,7 +80,7 @@ func banner(v view, st style, width int) string {
 		fmt.Fprintf(&b, "%s %s\n", st.sgr("38;5;179", "▌"), st.sgr("1", line))
 	}
 	if e := v.epic; e != nil {
-		fmt.Fprintf(&b, "\n◼ %s (%d merged · %d in review · %d to build) %s\n", e.title, e.merged, e.review, e.build, st.sgr("38;5;245", e.id))
+		fmt.Fprintf(&b, "\n◼ %s (%d merged · %d in review · %d to build) %s\n", e.title, e.merged, e.review, e.build, st.sgr("38;5;245", st.link(strand(v.repo, e.id), e.id)))
 		b.WriteString(goalLines(e.goal, width))
 	} else if v.recap != "" {
 		b.WriteString("\n")
@@ -74,7 +92,7 @@ func banner(v view, st style, width int) string {
 		b.WriteString("\n")
 	}
 	for _, e := range v.epics {
-		fmt.Fprintf(&b, "◼ %s %s\n", e.title, st.sgr("38;5;245", e.id))
+		fmt.Fprintf(&b, "◼ %s %s\n", e.title, st.sgr("38;5;245", st.link(strand(v.repo, e.id), e.id)))
 		b.WriteString(goalLines(e.goal, width))
 	}
 	if len(v.drift) > 0 {
@@ -82,9 +100,9 @@ func banner(v view, st style, width int) string {
 	}
 	prs := slices.Clone(v.prs) // the open PRs no loose bead carries
 	for _, d := range v.drift {
-		line := "○ " + d.Title + " " + st.sgr("38;5;245", d.ID)
+		line := "○ " + d.Title + " " + st.sgr("38;5;245", st.link(strand(v.repo, d.ID), d.ID))
 		if p := prFor(v.prs, d.ID); p != nil {
-			line += " · #" + strconv.Itoa(p.Number) + " CI " + p.ci() + review(*p)
+			line += " · " + st.link(p.URL, "#"+strconv.Itoa(p.Number)) + " CI " + p.ci() + review(*p)
 			prs = slices.DeleteFunc(prs, func(q pr) bool { return q.Number == p.Number })
 		}
 		b.WriteString(line + "\n")
@@ -105,7 +123,7 @@ func banner(v view, st style, width int) string {
 		b.WriteString(line + "\n")
 	}
 	for _, p := range prs {
-		fmt.Fprintf(&b, "◇ #%d %s\n", p.Number, wrap(p.Title+" · CI "+p.ci()+review(p), width-4-len(strconv.Itoa(p.Number)), "  "))
+		fmt.Fprintf(&b, "◇ %s %s\n", st.link(p.URL, "#"+strconv.Itoa(p.Number)), wrap(p.Title+" · CI "+p.ci()+review(p), width-4-len(strconv.Itoa(p.Number)), "  "))
 	}
 	for _, n := range v.notes {
 		fmt.Fprintf(&b, "%s\n", st.sgr("38;5;245", "! "+n))

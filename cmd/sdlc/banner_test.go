@@ -39,8 +39,24 @@ func TestBanner(t *testing.T) {
 	if got := banner(v, bold, 80); strings.Contains(got, "38;5;") || !strings.Contains(got, "\033[1mNext (build):") {
 		t.Errorf("bold banner should only embolden: %q", got)
 	}
-	if got := banner(v, color, 24); strings.Count(got, "\x1b]8;;"+star.url+"\x1b\\") != 3 {
+	if got := banner(v, color, 24); strings.Count(got, "\x1b]8;;"+star.url+"\a") != 3 {
 		t.Errorf("each North Star line should link to its note: %q", got)
+	}
+	// each bead ID links to it in strand, in this repo, as the status line writes it
+	t.Setenv("STRAND_URL", "")
+	v.repo = "/p/dk/my repo"
+	got = banner(v, color, 80)
+	for _, id := range []string{"e-1", "e-2", "e-3", "b-9"} {
+		if want := "\x1b]8;;http://127.0.0.1:7777/?repo=%2Fp%2Fdk%2Fmy%20repo&bead=" + id + "\a" + id + "\x1b]8;;\a"; !strings.Contains(got, want) {
+			t.Errorf("bead %s should link to strand: %q", id, got)
+		}
+	}
+	t.Setenv("STRAND_URL", "http://s:1")
+	if got := banner(v, color, 80); !strings.Contains(got, "\x1b]8;;http://s:1/?repo=") {
+		t.Errorf("STRAND_URL should set strand's address: %q", got)
+	}
+	if got := banner(v, plain, 80); strings.Contains(got, "\x1b") {
+		t.Errorf("plain banner should print no escape: %q", got)
 	}
 	if got := banner(v, color, 80); !strings.Contains(got, "\033[38;5;179m▶") {
 		t.Errorf("color banner should paint the mark gold: %q", got)
@@ -68,6 +84,13 @@ func TestBannerPRsAndNotes(t *testing.T) {
 	v.work.changed = 0
 	if got := banner(v, plain, 80); !strings.Contains(got, "⎇ b · commits not pushed: 1\n") {
 		t.Errorf("a zero count should not show: %q", got)
+	}
+	v.prs[0].URL = "https://github.com/o/r/pull/9"
+	if got := banner(v, plain, 80); strings.Contains(got, "\x1b") {
+		t.Errorf("plain banner should print no escape: %q", got)
+	}
+	if got := banner(v, color, 80); !strings.Contains(got, "◇ \x1b]8;;https://github.com/o/r/pull/9\a#9\x1b]8;;\a feat: x") {
+		t.Errorf("the PR number should link to GitHub: %q", got)
 	}
 }
 

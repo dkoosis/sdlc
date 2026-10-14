@@ -96,6 +96,7 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	v.repo = root
 	dir, _ := os.Getwd()
 	v.recap = lastRecap(transcripts(os.Getenv("HOME"), dir), session(cli.Hook))
 	if page != "" {
@@ -164,11 +165,12 @@ func session(hook bool) string {
 	return os.Getenv("CLAUDE_CODE_SESSION_ID")
 }
 
-// view is what the banner shows: the North Star, the current epic (nil when
+// view is what the banner shows: the North Star, the repo, the current epic (nil when
 // none is open), the last session's recap, the checkout, the open PRs, a
 // note for each source that could not answer, and the next step.
 type view struct {
 	star  link
+	repo  string // the checkout's root, for strand's links
 	epic  *epicView
 	recap string
 	epics []epicView // the other open epics
