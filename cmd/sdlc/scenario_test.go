@@ -75,7 +75,12 @@ grep -q '^Authorization: Bearer ' && [ -e "$WORLD/curl/$f" ] || { echo 'curl: (2
 cat "$WORLD/curl/$f"`,
 	"keyring": `[ "$*" = "get --raw sdlc cubic" ] && [ -e "$WORLD/keyring" ] || exit "$(cat "$WORLD/keyring-exit" 2>/dev/null || echo 3)"
 cat "$WORLD/keyring"`,
-	"loto":   `exit 0`,
+	"loto": `[ "$1" = doctor ] || exit 0
+echo "⚠ enforcement-stats since=24h0m0s ref_refused=0"
+echo "✗ guard=pre-commit-gate unreachable reason=hooksPath-foreign"
+echo "✗ stale_locks=1 expired_claims=0 integrity=ok"
+echo "✗ stale target=cmd/sdlc/wrap.go owner=abc expires_at=2026-10-13T00:00:00Z host=mac pid=1"
+echo "✓ repaired"`,
 	"mnemd":  `exit 0`,
 	"claude": noPlugins,
 }
@@ -785,6 +790,9 @@ func TestScenarioWrap(t *testing.T) {
 		t.Errorf("the handoff is not on the epic: %s", got)
 	}
 	w.assertTidied(t)
+	if got, _ := w.sdlc("", answers...); !strings.Contains(got, "removed: lock cmd/sdlc/wrap.go\n") || strings.Contains(got, "stale_locks") || strings.Contains(got, "guard=") {
+		t.Errorf("wrap names each lock doctor reclaimed and nothing else from its report: got\n%s", got)
+	}
 	if got, _ := w.sdlc(""); strings.Contains(got, "PR 9 merged") || strings.Contains(got, "vsq.6") {
 		t.Errorf("the banner reads the handoff; it shows the last recap instead: got\n%s", got)
 	}

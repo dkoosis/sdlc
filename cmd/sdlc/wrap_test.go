@@ -102,3 +102,27 @@ func TestChanges(t *testing.T) {
 		t.Errorf("got %q\nwant %q", got, want)
 	}
 }
+
+// doctorRemoved names each lock and stamp loto doctor -repair reclaimed and
+// nothing else from its report: no stats, guards or stale rows it left alone.
+func TestDoctorRemoved(t *testing.T) {
+	report := "⚠ enforcement-stats since=24h ref_refused=0\n" +
+		"✗ guard=pre-commit-gate unreachable reason=hooksPath-foreign\n" +
+		"✗ stale_locks=2 expired_claims=0 stale_worktree_stamps=1 integrity=ok\n" +
+		"✗ stale target=cmd/sdlc/wrap.go owner=abc expires_at=2026-10-13T00:00:00Z host=mac pid=1\n" +
+		"✗ stale target=docs/release notes.md owner=abc expires_at=2026-10-13T00:00:00Z host=mac pid=1\n" +
+		"⚠ stale_worktree_stamp old=/Users/me/My Project locks=1 claims=0 owners=abc\n" +
+		"✓ repaired\n" +
+		"✓ repaired-worktree-stamps count=1\n"
+	got := doctorRemoved(report)
+	want := []string{"lock cmd/sdlc/wrap.go", "lock docs/release notes.md", "stamp /Users/me/My Project"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got := doctorRemoved("✓ healthy\n✓ repaired\n"); len(got) != 0 {
+		t.Errorf("a healthy report removes nothing; got %q", got)
+	}
+	if got := doctorRemoved("⚠ stale_worktree_stamp old=/tmp/old locks=1 claims=0 owners=abc\n✓ repaired\n"); len(got) != 0 {
+		t.Errorf("a stamp doctor did not repair is not removed; got %q", got)
+	}
+}
