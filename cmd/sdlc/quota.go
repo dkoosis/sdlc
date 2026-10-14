@@ -192,8 +192,11 @@ func cubicQuota(ctx context.Context, now time.Time) quota {
 	case errors.As(err, &exit) && exit.ExitCode() == 4:
 		q.why = "the keychain is locked: unlock it for keyring get sdlc cubic"
 		return q
-	case err != nil || key == "":
+	case err != nil:
 		q.why = "keyring get sdlc cubic: " + why(ctx, err)
+		return q
+	case key == "":
+		q.why = "the key is empty: keyring set sdlc cubic"
 		return q
 	}
 	headers := "Authorization: Bearer " + key + "\nContent-Type: application/json\nAccept: application/json, text/event-stream"
@@ -216,7 +219,7 @@ func cubicQuota(ctx context.Context, now time.Time) quota {
 		}
 		return head, reply, nil
 	}
-	head, _, err := call(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"sdlc","version":"1"}}}`)
+	head, reply, err := call(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"sdlc","version":"1"}}}`)
 	if err != nil {
 		q.why = err.Error()
 		return q
@@ -226,11 +229,20 @@ func cubicQuota(ctx context.Context, now time.Time) quota {
 			headers += "\nMcp-Session-Id: " + strings.TrimSpace(v)
 		}
 	}
+	// every request after initialize names the version the server agreed to
+	var init struct {
+		Result struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		} `json:"result"`
+	}
+	if decode(reply, &init) == nil && init.Result.ProtocolVersion != "" {
+		headers += "\nMCP-Protocol-Version: " + init.Result.ProtocolVersion
+	}
 	if _, _, err := call(`{"jsonrpc":"2.0","method":"notifications/initialized"}`); err != nil {
 		q.why = err.Error()
 		return q
 	}
-	_, reply, err := call(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_subscription","arguments":{"organization":"` + cubicOrg + `"}}}`)
+	_, reply, err = call(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_subscription","arguments":{"organization":"` + cubicOrg + `"}}}`)
 	if err != nil {
 		q.why = err.Error()
 		return q
