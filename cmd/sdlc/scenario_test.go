@@ -192,7 +192,7 @@ func TestScenarioBanner(t *testing.T) {
 	epic, bead := w.epic()
 	loose := w.bd("create", "Loose", "--silent")
 	report, err := w.sdlc("")
-	if want := "Ship it (0/1) " + epic + "\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n  Last time: no recap found\n\n○ Loose (no open epic) " + loose + "\n\n▶ Next (build): start " + bead; err != nil || !strings.Contains(report, want) {
+	if want := "Ship it (0 merged · 0 in review · 1 to build) " + epic + "\n  Last time: no recap found\n\n○ Loose (no open epic) " + loose + "\n\n▶ Next (build): start " + bead; err != nil || !strings.Contains(report, want) {
 		t.Fatalf("got %v\n%s\nwant %q", err, report, want)
 	}
 	hook, err := w.sdlc("", "--hook")

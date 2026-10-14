@@ -13,14 +13,15 @@ import (
 
 // The North Star, found through mnemd by kind and project, is shown whole,
 // wrapped under its first word, each line a link to its note when styled;
-// the next step has its stage and why; plain output has no escape codes and
+// the epic counts its beads merged, in review and to build, with no stage
+// strip; the next step has its stage and why; plain output has no escape codes and
 // NO_COLOR keeps only bold.
 func TestBanner(t *testing.T) {
 	star := fakeNorthStar(t)
-	e := &epicView{id: "e-1", title: "Ship it", stage: "build", closed: 2, total: 5}
+	e := &epicView{id: "e-1", title: "Ship it", merged: 1, review: 4, build: 5}
 	v := view{star: star, epic: e, recap: "Last time: built it", work: work{branch: "main"}, next: step{stage: "build", do: "write x", why: "it is ready", skill: "sdlc:task"}}
 	got := banner(v, plain, 24)
-	want := "▌ ★ sdlc keeps every\n▌   session and agent\n▌   pointed at dk's goal\n\n◼ Ship it (2/5) e-1\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n  Last time: built it\n\n▶ Next (build): write x · /sdlc:task\n  why: it is ready\n"
+	want := "▌ ★ sdlc keeps every\n▌   session and agent\n▌   pointed at dk's goal\n\n◼ Ship it (1 merged · 4 in review · 5 to build) e-1\n  Last time: built it\n\n▶ Next (build): write x · /sdlc:task\n  why: it is ready\n"
 	if got != want {
 		t.Errorf("plain banner\n got %q\nwant %q", got, want)
 	}
@@ -32,7 +33,7 @@ func TestBanner(t *testing.T) {
 		{id: "e-3", title: "Bare", goal: goal("Goal: inline, not a heading.\n")},
 	}
 	v.drift = []bead{{ID: "b-9", Title: "Stray"}}
-	if got, want := banner(v, plain, 80), "◼ Ship it (2/5) e-1\n  dk sees each epic.\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n\n◼ Later e-2\n  dk can find it.\n◼ Bare e-3\n○ Stray (no open epic) b-9\n\n▶"; !strings.Contains(got, want) {
+	if got, want := banner(v, plain, 80), "◼ Ship it (1 merged · 4 in review · 5 to build) e-1\n  dk sees each epic.\n\n◼ Later e-2\n  dk can find it.\n◼ Bare e-3\n○ Stray (no open epic) b-9\n\n▶"; !strings.Contains(got, want) {
 		t.Errorf("open epics and drift\n got %q\nwant %q", got, want)
 	}
 	if got := banner(v, bold, 80); strings.Contains(got, "38;5;") || !strings.Contains(got, "\033[1mNext (build):") {
@@ -41,8 +42,8 @@ func TestBanner(t *testing.T) {
 	if got := banner(v, color, 24); strings.Count(got, "\x1b]8;;"+star.url+"\x1b\\") != 3 {
 		t.Errorf("each North Star line should link to its note: %q", got)
 	}
-	if got := banner(v, color, 80); !strings.Contains(got, "\033[38;5;179m▶") || !strings.Contains(got, "\033[38;5;108m▪ plan") || !strings.Contains(got, "\033[38;5;179m▪ \033[1mbuild") {
-		t.Errorf("color banner should paint the marks gold: %q", got)
+	if got := banner(v, color, 80); !strings.Contains(got, "\033[38;5;179m▶") {
+		t.Errorf("color banner should paint the mark gold: %q", got)
 	}
 }
 
