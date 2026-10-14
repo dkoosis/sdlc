@@ -57,6 +57,7 @@ case "$1 $2" in
 "pr list") f=pr-list-open; case "$*" in *--jq*) f=heads-$4;; *merged*) f=pr-list-merged;; esac;;
 "pr view") f=pr-view-$3;;
 "pr create") echo https://github.com/o/r/pull/9; exit 0;;
+"pr merge") [ ! -e "$WORLD/gh/merge-fails" ]; exit;;
 "api graphql") f=threads;;
 "api repos/"*/statuses) cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
 "api repos/"*/compare/*) cat "$WORLD/gh/behind" 2>/dev/null || echo 0; exit 0;;
@@ -329,6 +330,44 @@ func TestScenarioMergeAlreadyMerged(t *testing.T) {
 	w.write("gh/pr-view-8", strings.Replace(pull(8, ""), "{", `{"state":"CLOSED",`, 1))
 	if got, err := w.sdlc("", "merge", "8"); err == nil || !strings.Contains(got, "#8 not merged: it is closed") {
 		t.Fatalf("a closed PR was not refused: %v\n%s", err, got)
+	}
+}
+
+// A PR whose rating called for a bot merges with every bot benched, and
+// says so on the PR once it has merged, with each bench and its reason; a
+// merge that fails says nothing, and a PR a bot has reviewed, and one rated
+// none, get no such comment.
+func TestScenarioMergeNoBotSaysSo(t *testing.T) {
+	const medium = `{"number":%d,"title":"feat: x","headRefName":"feat","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":"",%s}`
+	w := newWorld(t)
+	w.epic()
+	w.branch("feat")
+	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n")
+	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
+	w.write("gh/pr-view-7", fmt.Sprintf(medium, 7, `"reviews":[]`))
+	w.git("push", "-q", "origin", "feat:main")
+	w.write("gh/merge-fails", "")
+	if _, err := w.sdlc("", "merge", "7"); err == nil || strings.Contains(w.calls(), "Merged with no bot review:") {
+		t.Fatalf("a failed merge succeeded, or left a comment that says it merged: %v\n%s", err, w.calls())
+	}
+	must(t, os.Remove(filepath.Join(w.dir, "gh/merge-fails")))
+	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.Contains(got, "merged #7") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	want := "pr comment 7 --body Merged with no bot review: cubic benched until 2999-10-23 (monthly limit), codex benched until 2999-10-20, copilot benched until 2999-10-21\n"
+	if c := w.calls(); strings.Count(c, "Merged with no bot review:") != 1 || strings.Index(c, want) < strings.LastIndex(c, "pr merge 7") {
+		t.Errorf("want one %q after the merge; calls:\n%s", want, c)
+	}
+	w.write("gh/pr-view-8", fmt.Sprintf(medium, 8, `"reviews":[{"author":{"login":"cubic-dev-ai"}}]`))
+	w.write("gh/pr-view-9", fmt.Sprintf(medium, 9, `"reviews":[]`))
+	w.write("gh/rating", "none: snipe scores it 0.10 and it changes 10 lines of code\n")
+	for _, n := range []string{"8", "9"} {
+		if got, err := w.sdlc("", "merge", n); err != nil || !strings.Contains(got, "merged #"+n) {
+			t.Fatalf("#%s: got %v\n%s", n, err, got)
+		}
+	}
+	if c := w.calls(); strings.Count(c, "Merged with no bot review:") != 1 {
+		t.Errorf("a reviewed PR or one rated none got the comment; calls:\n%s", c)
 	}
 }
 
