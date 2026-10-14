@@ -10,6 +10,9 @@ With no argument, run `sdlc sweep`. With a time (`/sdlc:sweep 30m`, or
 It merges each open PR merge allows, then builds the epic's next bead,
 then any ready bead in the repo, in bd's priority order, one builder at
 a time within the limits `sdlc sweep --help` lists, until the time is up
-or nothing is left. Relay its lines as they are: each PR merged or held
-and why, and one line per bead it passed over and why; those are the
-questions left for dk.
+or nothing is left. A sweep outlasts a foreground command, so run it in
+the background with its output unfiltered (no `tail`, no `head`), and
+watch that output with the Monitor tool, one event per line that does
+not start with two spaces (those are the builder's narration). Relay each
+line as it comes, as it is: each PR merged or held and why, and one line
+per bead it passed over and why; those are the questions left for dk.
