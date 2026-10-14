@@ -21,6 +21,7 @@ type bead struct {
 	ClosedAt    string   `json:"closed_at"`
 	UpdatedAt   string   `json:"updated_at"`
 	Comments    int      `json:"comment_count"`
+	DeferUntil  string   `json:"defer_until"`
 }
 
 // comment is a note on a bead. A handoff is a comment that starts with

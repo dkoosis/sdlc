@@ -141,6 +141,13 @@ func (s state) next() step {
 			return step{stage: "plan", do: "ask dk " + b.ID + ": " + b.Title, why: "it is an open question, and no settled bead can start", skill: "mnemd:decision"}
 		}
 	}
+	if b, ok := s.wakesFirst(); ok {
+		when := "it is deferred with no date: bd undefer " + b.ID + " to start it"
+		if b.DeferUntil != "" {
+			when = "it is deferred until " + b.DeferUntil[:min(len(b.DeferUntil), 10)]
+		}
+		return step{stage: "build", do: "wait for " + b.ID + ": " + b.Title, why: "every open bead is deferred, so nothing in this epic can start before the first wakes; " + when}
+	}
 	if len(s.open) > 0 {
 		return step{stage: "build", do: "every open bead is blocked: see bd blocked", why: "no open bead can start until what blocks it is done"}
 	}
@@ -167,6 +174,21 @@ func (s state) toBuild(skip map[string]bool) (bead, bool) {
 		}
 	}
 	return bead{}, false
+}
+
+// wakesFirst is the deferred bead that wakes first, an undated one last,
+// when every open bead is deferred: then the epic waits, and nothing blocks
+// it (bd blocked lists none).
+func (s state) wakesFirst() (bead, bool) {
+	if len(s.open) == 0 || slices.ContainsFunc(s.open, func(b bead) bool { return b.Status != "deferred" }) {
+		return bead{}, false
+	}
+	return slices.MinFunc(s.open, func(a, b bead) int {
+		if (a.DeferUntil == "") != (b.DeferUntil == "") {
+			return len(b.DeferUntil) - len(a.DeferUntil)
+		}
+		return strings.Compare(a.DeferUntil, b.DeferUntil)
+	}), true
 }
 
 func needsDK(b bead) bool {
