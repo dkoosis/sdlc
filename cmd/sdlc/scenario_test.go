@@ -90,7 +90,7 @@ func newWorld(t *testing.T) *world {
 	w := &world{t: t, dir: dir, work: dir + "/work"}
 	w.env = append(os.Environ(), "WORLD="+dir, "HOME="+dir, "PATH="+dir+"/bin:"+os.Getenv("PATH"),
 		"XDG_STATE_HOME="+dir+"/state", "XDG_CONFIG_HOME="+dir+"/config", "CLAUDE_CONFIG_DIR="+dir+"/claude", "SDLC_VAULT="+dir+"/vault",
-		"NO_COLOR=1", "GIT_CONFIG_GLOBAL="+gitConfig, "GIT_CONFIG_NOSYSTEM=1")
+		"NO_COLOR=1", "GIT_CONFIG_GLOBAL="+gitConfig, "GIT_CONFIG_NOSYSTEM=1", "SDLC_HEADLESS=")
 	for name, script := range fakes {
 		w.script(name, script)
 	}
@@ -206,6 +206,12 @@ func TestScenarioBanner(t *testing.T) {
 	if escapes.ReplaceAllString(strings.TrimSpace(h.SystemMessage), "") != strings.TrimSpace(report) || strings.TrimSpace(h.HookSpecificOutput.AdditionalContext) != strings.TrimSpace(report) {
 		t.Errorf("--hook: systemMessage %q, context %q", h.SystemMessage, h.HookSpecificOutput.AdditionalContext)
 	}
+	// a headless session, such as a sweep's builder, starts without it
+	w.env = append(w.env, "SDLC_HEADLESS=1")
+	if hook, err := w.sdlc("", "--hook"); err != nil || hook != "" {
+		t.Errorf("--hook in a headless session: %v\n%s", err, hook)
+	}
+	w.env = w.env[:len(w.env)-1]
 	// a bead under a closed parent still serves the epic above it
 	mid := w.bd("create", "Mid", "--parent", epic, "--silent")
 	w.bd("create", "Deep", "--parent", mid, "--silent")
@@ -274,6 +280,10 @@ esac`)
 	}
 	if got := w.git("show", "origin/try:.claude-plugin/plugin.json"); !strings.Contains(got, `"0.2.10"`) {
 		t.Errorf("ship did not bump the version once:\n%s", got)
+	}
+	// cc-plugins' commit check takes these types, and no others.
+	if got := w.git("log", "-1", "--format=%s", "origin/try"); !regexp.MustCompile(`^(feat|fix|docs|chore|refactor|test|perf|ci)!?: .`).MatchString(got) {
+		t.Errorf("the bump commit's subject fails cc-plugins' commit check: %s", got)
 	}
 }
 
@@ -502,7 +512,8 @@ func TestScenarioSweep(t *testing.T) {
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pull(5, ""))
 	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
-	w.script("claude", noPlugins+"echo \"$*\" > \"$WORLD/argv\"\ncat > \"$WORLD/prompt\"\ngit switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-open\"\n")
+	w.script("claude", `case "$*" in plugin*--json) echo '[{"id":"sdlc@sdlc","enabled":true},{"id":"boot@cc-plugins","enabled":true},{"id":"off@x","enabled":false}]'; exit;; plugin*) exit;; esac
+`+"echo \"$*\" > \"$WORLD/argv\"\necho \"$SDLC_HEADLESS\" > \"$WORLD/headless\"\ncat > \"$WORLD/prompt\"\ngit switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-open\"\n")
 	got, err := w.sdlc("", "sweep", "--builder", "haiku")
 	if want := "#5 feat: x: merged\n" + bead + " Build it: building\n" + bead + " Build it: haiku: shipped as #8\nno bead left to build"; err != nil || got != want {
 		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
@@ -516,8 +527,35 @@ func TestScenarioSweep(t *testing.T) {
 	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--model haiku --max-budget-usd 5") {
 		t.Errorf("the builder was not run as haiku with the sweep's dollar limit: %s", a)
 	}
+	// a headless builder starts with sdlc's plugins only, no MCP servers,
+	// and no banner
+	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), `--strict-mcp-config --settings {"enabledPlugins":{"boot@cc-plugins":false}}`) {
+		t.Errorf("the builder was not started without the plugins it does not use: %s", a)
+	}
+	if h, _ := os.ReadFile(w.dir + "/headless"); string(h) != "1\n" {
+		t.Errorf("the builder was not told it is headless: %q", h)
+	}
 	if w.git("branch", "--show-current") != "main" {
 		t.Error("the sweep left the checkout off main")
+	}
+}
+
+// On Copilot's turn the sweep asks it as a reviewer, once: a review request,
+// not a comment.
+func TestScenarioSweepAsksCopilot(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch("feat")
+	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
+exit 0`)
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+	w.write("gh/pr-view-5", pull(5, ""))
+	got, err := w.sdlc("", "sweep", "-t", "0")
+	if err != nil || !strings.HasPrefix(got+"\n", "#5 feat: x: asked copilot: snipe scores it 0.30 and it changes 10 lines of code\n") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if c := w.calls(); strings.Count(c, "pr edit 5 --add-reviewer @copilot") != 1 || strings.Contains(c, "pr comment") || strings.Contains(c, "pr merge") {
+		t.Errorf("the sweep did not ask copilot once as a reviewer; calls:\n%s", c)
 	}
 }
 
@@ -536,6 +574,41 @@ func TestScenarioSweepUpdatesBehind(t *testing.T) {
 	}
 	if c := w.calls(); !strings.Contains(c, "pr update-branch 5") || strings.Contains(c, "pr merge") {
 		t.Errorf("the sweep did not update #5, or merged it; calls:\n%s", c)
+	}
+}
+
+// A sweep passes a silent bot over: PR #3, cubic's turn, whose bot was
+// asked three hours ago, with no review and no reply, gets the next bot in turn asked, and
+// the silent bot stays unbenched; one asked an hour ago is waited on
+// (sdlc-sow.4).
+func TestScenarioSweepPassesOverSilentBot(t *testing.T) {
+	for name, tt := range map[string]struct {
+		ago  time.Duration
+		want string
+	}{
+		"asked 3h ago": {3 * time.Hour, "#3 feat: x: asked codex: "},
+		"asked 1h ago": {time.Hour, "#3 feat: x: waiting: "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			w.branch("feat")
+			w.write("gh/pr-list-open", `[{"number":3,"isDraft":false}]`)
+			w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 60 lines of code")
+			ask := fmt.Sprintf(`,"headRefOid":"abc","comments":[{"author":{"login":"dkoosis"},"body":%q,"createdAt":%q}]}`, cubic.ask, time.Now().Add(-tt.ago).UTC().Format(time.RFC3339))
+			p := strings.Replace(pull(3, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
+			w.write("gh/pr-view-3", strings.TrimSuffix(p, "}")+ask)
+			got, err := w.sdlc("", "sweep", "-t", "0")
+			if err != nil || !strings.HasPrefix(got, tt.want) {
+				t.Fatalf("got %v\n%s\nwant %q", err, got, tt.want)
+			}
+			if asked := strings.Contains(w.calls(), "pr comment 3 --body "+codex.ask); asked != (tt.ago > overdue) {
+				t.Errorf("codex asked: %v; calls:\n%s", asked, w.calls())
+			}
+			if data, err := os.ReadFile(w.dir + "/state/sdlc/benched.tsv"); err == nil {
+				t.Errorf("the sweep benched a bot: %q", data)
+			}
+		})
 	}
 }
 

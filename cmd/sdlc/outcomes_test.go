@@ -23,6 +23,32 @@ func TestFixedBy(t *testing.T) {
 	}
 }
 
+// botRates says, for each bot, how many of the PRs it reviewed were fixed
+// later, and the same for the PRs no bot reviewed. A PR no bot reviewed
+// counts only in the no-bot line.
+func TestBotRates(t *testing.T) {
+	merged := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	by := func(login, body string) []say {
+		s := say{Body: body}
+		s.Author.Login = login
+		return []say{s}
+	}
+	prs := []pr{
+		{Number: 1, MergedAt: merged, Reviews: by("cubic-dev-ai", "")},
+		{Number: 2, MergedAt: merged, Reviews: by("cubic-dev-ai", "")},
+		{Number: 3, MergedAt: merged, Comments: by("chatgpt-codex-connector", "Codex Review: no issues")},
+		{Number: 4, MergedAt: merged},
+		{Number: 5, MergedAt: merged, Comments: by("dkoosis", "looks fine")},
+	}
+	fixes := []fix{{line: "abc fix: x", at: merged.Add(time.Hour), wrote: []string{"(#1)", "(#4)"}}}
+	want := "codex: 0 of 1 reviewed PRs fixed later\n" +
+		"cubic: 1 of 2 reviewed PRs fixed later\n" +
+		"no bot: 1 of 2 unreviewed PRs fixed later\n"
+	if got := botRates(prs, fixes); got != want {
+		t.Errorf("botRates =\n%s\nwant\n%s", got, want)
+	}
+}
+
 func TestChanged(t *testing.T) {
 	diff := "--- a/README.md\n+++ b/README.md\n@@ -14 +14 @@ x\n-a\n+b\n@@ -20,3 +20,0 @@\n@@ -30,0 +31,2 @@\n--- /dev/null\n+++ b/new.go\n@@ -0,0 +1 @@\n"
 	got := changed(diff)
