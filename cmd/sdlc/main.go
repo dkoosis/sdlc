@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -207,7 +208,8 @@ func report(ctx context.Context, star link) (view, error) {
 			return v, err
 		}
 	}
-	v.notes = append(closeMerged(ctx, g.merged, open), <-fresh...)
+	v.notes = closeMerged(ctx, g.merged, open)
+	plugins := len(v.notes) // freshen's lines go here, once it is done
 	if found {
 		if s, err = epicState(ctx, epic); err != nil {
 			return v, err
@@ -240,6 +242,7 @@ func report(ctx context.Context, star link) (view, error) {
 	}
 	v.drift = drift
 	v.next = nextStep(s, found, w, h, on.ID)
+	v.notes = slices.Insert(v.notes, plugins, <-fresh...)
 	for _, n := range []string{g.note, g.mergedNote} {
 		if n != "" {
 			v.notes = append(v.notes, n)
@@ -269,9 +272,15 @@ func readGitHub(ctx context.Context) <-chan github {
 		fetch, cancel := context.WithTimeout(ctx, sourceWait)
 		_, _ = command(fetch, "git", "fetch", "-q", "origin", "main")
 		cancel()
+		merged := make(chan github, 1)
+		go func() {
+			var m github
+			m.merged, m.mergedNote = mergedPRs(ctx)
+			merged <- m
+		}()
 		g.prs, g.note = openPRs(ctx)
-		if g.note == "" {
-			g.merged, g.mergedNote = mergedPRs(ctx)
+		if m := <-merged; g.note == "" {
+			g.merged, g.mergedNote = m.merged, m.mergedNote
 		}
 		gh <- g
 	}()
