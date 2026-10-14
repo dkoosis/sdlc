@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -286,7 +287,42 @@ func TestReviewNotes(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = reviewNotes(nil, now)
-	if len(got) != 1 || !strings.HasPrefix(got[0], "cubic is benched until 2026-10-23") {
+	if len(got) != 1 || !strings.HasPrefix(got[0], "cubic benched until 2026-10-23: it resumes then") {
 		t.Errorf("benched: got %q", got)
+	}
+}
+
+// A bot's bench or broken check is noted once for its cause; a new cause
+// is noted again, once (sdlc-sow.6).
+func TestBotNotesOnce(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	now := time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
+	if err := os.MkdirAll(filepath.Join(dir, "sdlc"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	put := func(name, data string) {
+		if err := os.WriteFile(filepath.Join(dir, "sdlc", name), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("benched.tsv", "cubic\t2026-10-23\tmonthly limit\n")
+	put("quota.tsv", "codex\tusable\t\tplus plan, under its limit\t2026-10-12T11:00:00Z\ncopilot\tunknown\t\tgh api /copilot_internal/user: HTTP 500\t2026-10-12T11:00:00Z\n")
+	want := []string{
+		"cubic benched until 2026-10-23 (monthly limit): it resumes then, or sooner with flex capacity or credits on its plan at https://www.cubic.dev/settings",
+		"copilot's quota check broke (gh api /copilot_internal/user: HTTP 500): sdlc still asks it, and a limit notice in its reply on a PR still benches it",
+	}
+	if got := botNotes(now); !slices.Equal(got, want) {
+		t.Errorf("first:\n got %q\nwant %q", got, want)
+	}
+	if got := botNotes(now); len(got) != 0 {
+		t.Errorf("the same causes again: got %q", got)
+	}
+	put("benched.tsv", "cubic\t2026-10-23\tweekly limit\n")
+	if got := botNotes(now); len(got) != 1 || !strings.HasPrefix(got[0], "cubic benched until 2026-10-23 (weekly limit)") {
+		t.Errorf("a new reason: got %q", got)
+	}
+	if got := botNotes(now); len(got) != 0 {
+		t.Errorf("the new reason again: got %q", got)
 	}
 }
