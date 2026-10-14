@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -52,6 +53,42 @@ esac`,
 	for _, c := range calls[1:] {
 		if !strings.Contains(c, "MCP-Protocol-Version: 2025-06-18") {
 			t.Errorf("a call after initialize has no MCP-Protocol-Version: %q", c)
+		}
+	}
+}
+
+// A recorded Copilot result with half its quota used on the 3rd of a
+// 31-day month is on pace to run out, and names the day; on the 20th it is
+// not, and only --outcomes (all) shows its pace. A bot whose check reports
+// no quota has no pace.
+func TestPaces(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	t.Setenv("PATH", dir)
+	t.Setenv("HOME", dir)
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\necho '{\"copilot_plan\":\"individual\",\"quota_reset_date\":\"2026-11-01\",\"quota_snapshots\":{\"premium_interactions\":{\"entitlement\":300,\"remaining\":150,\"percent_remaining\":50}}}'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	checkQuotas(context.Background(), time.Now())
+	third := time.Date(2026, 10, 3, 12, 0, 0, 0, time.Local)
+	want := []string{"copilot: 50% of quota used, 8% of the month gone; out by about the 6th"}
+	if got := paces(third, false); !slices.Equal(got, want) {
+		t.Errorf("on the 3rd: got %q, want %q", got, want)
+	}
+	twentieth := time.Date(2026, 10, 20, 12, 0, 0, 0, time.Local)
+	if got := paces(twentieth, false); got != nil {
+		t.Errorf("on the 20th: got %q, want no pace line", got)
+	}
+	want = []string{"copilot: 50% of quota used, 63% of the month gone"}
+	if got := paces(twentieth, true); !slices.Equal(got, want) {
+		t.Errorf("--outcomes on the 20th: got %q, want %q", got, want)
+	}
+}
+
+func TestOrdinal(t *testing.T) {
+	for n, want := range map[int]string{1: "1st", 2: "2nd", 3: "3rd", 4: "4th", 11: "11th", 12: "12th", 13: "13th", 21: "21st", 22: "22nd", 31: "31st"} {
+		if got := ordinal(n); got != want {
+			t.Errorf("ordinal(%d) = %q, want %q", n, got, want)
 		}
 	}
 }

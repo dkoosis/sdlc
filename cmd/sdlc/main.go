@@ -34,7 +34,7 @@ type CLI struct {
 	Guard    Guard            `cmd:"" hidden:"" help:"Refuse a tool call that would print a secrets file (PreToolUse hook)."`
 	Version  kong.VersionFlag `help:"Print the version and exit."`
 	Hook     bool             `help:"Print the report as SessionStart hook JSON."`
-	Outcomes bool             `help:"Print, for the last 50 merged PRs, whether a fix touched their lines within 14 days, and for each handoff, whether the next session took the step it named."`
+	Outcomes bool             `help:"Print, for the last 50 merged PRs, whether a fix touched their lines within 14 days, for each handoff, whether the next session took the step it named, and each checked bot's pace."`
 	Vault    string           `help:"The vault; a session at its root opens on dk's daily brief." env:"SDLC_VAULT" default:"~/nugbases/dk" type:"path"`
 }
 
@@ -177,6 +177,7 @@ type view struct {
 	prs   []pr
 	notes []string
 	next  step
+	pace  []string // each bot on pace to run out of quota before it resets
 }
 
 // epicView is what the banner shows of the current epic.
@@ -240,6 +241,7 @@ func report(ctx context.Context, star link) (view, error) {
 	}
 	v.drift = drift
 	v.next = nextStep(s, found, w)
+	v.pace = paces(time.Now(), false)
 	v.notes = slices.Insert(v.notes, plugins, <-fresh...)
 	for _, n := range []string{g.note, g.mergedNote} {
 		if n != "" {

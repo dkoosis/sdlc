@@ -45,7 +45,8 @@ func bannerStyle() style {
 // with its open PR when it has one; ⎇ the branch, when it is not a clean
 // main, and its counts that are not zero; ◇ each other open PR; ! each
 // source that could not answer,
-// dimmed; ▶ the next step and its stage, with why, dimmed. A step that
+// dimmed; ▶ the next step and its stage, with why, dimmed; ~ each bot on
+// pace to run out of quota before it resets, dimmed. A step that
 // writes an artifact names its skill after it. The glyphs carry the layout
 // when color does not.
 func banner(v view, st style, width int) string {
@@ -110,15 +111,20 @@ func banner(v view, st style, width int) string {
 	for _, n := range v.notes {
 		fmt.Fprintf(&b, "%s\n", st.sgr("38;5;245", "! "+n))
 	}
-	if v.next.do == "" {
-		return b.String()
+	if v.next.do != "" {
+		do := v.next.do
+		if v.next.skill != "" {
+			do += " · /" + v.next.skill
+		}
+		fmt.Fprintf(&b, "\n%s %s %s\n", st.sgr("38;5;179", "▶"), st.sgr("1", "Next ("+v.next.stage+"):"), do)
+		fmt.Fprintf(&b, "  %s\n", st.sgr("38;5;245", wrap("why: "+v.next.why, width-2, "  ")))
 	}
-	do := v.next.do
-	if v.next.skill != "" {
-		do += " · /" + v.next.skill
+	if len(v.pace) > 0 {
+		b.WriteString("\n")
 	}
-	fmt.Fprintf(&b, "\n%s %s %s\n", st.sgr("38;5;179", "▶"), st.sgr("1", "Next ("+v.next.stage+"):"), do)
-	fmt.Fprintf(&b, "  %s\n", st.sgr("38;5;245", wrap("why: "+v.next.why, width-2, "  ")))
+	for _, p := range v.pace {
+		fmt.Fprintf(&b, "%s\n", st.sgr("38;5;245", "~ "+wrap(p, width-2, "  ")))
+	}
 	return b.String()
 }
 

@@ -18,6 +18,7 @@ const clean = "clean"
 // outcomes is the review metric: for each of the last 50 merged PRs, whether
 // a fix within fixWindow changed lines it wrote. A fixed PR means the review
 // brief (AGENTS.md, Review) missed something; the tally is what to refine.
+// Last, each checked bot's pace, from its last recorded quota.
 func outcomes(ctx context.Context) (string, error) {
 	var prs []pr
 	err := ghJSON(ctx, &prs, "pr", "list", "--state", "merged", "--limit", "50", "--json", "number,title,mergedAt,reviews,comments")
@@ -48,6 +49,9 @@ func outcomes(ctx context.Context) (string, error) {
 		return "", err
 	}
 	b.WriteString(followed(hs, byID, all, time.Now()))
+	for _, line := range paces(time.Now(), true) {
+		b.WriteString(line + "\n")
+	}
 	return b.String(), nil
 }
 
