@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"slices"
 	"testing"
+	"time"
 )
 
 // Each repo shape names the plugins a PR touched: a marketplace of folders
@@ -38,8 +40,8 @@ func TestTouched(t *testing.T) {
 	}
 }
 
-// A marketplace is refreshed only when its clone is behind its origin, or is
-// not a clone at all (claude-plugins-official is a snapshot).
+// A marketplace is refreshed only when its clone is behind its origin; one
+// that is not a clone (claude-plugins-official is a snapshot) is claude's.
 func TestBehind(t *testing.T) {
 	git := func(dir string, args ...string) {
 		t.Helper()
@@ -61,7 +63,24 @@ func TestBehind(t *testing.T) {
 	if err := os.WriteFile(snapshot+"/marketplace.json", nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if !behind(t.Context(), snapshot) {
-		t.Error("a folder that is not a clone does not count as behind")
+	if behind(t.Context(), snapshot) {
+		t.Error("a folder that is not a clone counts as behind")
+	}
+}
+
+// A refresh past its deadline is stopped, and the banner says so in one note.
+func TestRefreshTimesOut(t *testing.T) {
+	slow := func(ctx context.Context) []string {
+		<-ctx.Done()
+		return []string{"✗ sdlc not refreshed: signal: killed"}
+	}
+	got := <-refresh(t.Context(), 10*time.Millisecond, slow)
+	want := []string{"✗ plugins not refreshed: timed out after 10ms"}
+	if !slices.Equal(got, want) {
+		t.Errorf("refresh = %q, want %q", got, want)
+	}
+	quick := func(context.Context) []string { return []string{"updated sdlc@sdlc"} }
+	if got := <-refresh(t.Context(), time.Second, quick); !slices.Equal(got, []string{"updated sdlc@sdlc"}) {
+		t.Errorf("refresh in time = %q, want freshen's lines", got)
 	}
 }

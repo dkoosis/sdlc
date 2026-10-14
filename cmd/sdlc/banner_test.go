@@ -139,6 +139,25 @@ func TestHookSplitsReport(t *testing.T) {
 	}
 }
 
+// A report slower than the hook's deadline still answers, in one line, before
+// Claude Code kills the hook and shows nothing.
+func TestHookTimesOut(t *testing.T) {
+	var out strings.Builder
+	slow := func() (string, string, error) { time.Sleep(time.Second); return "banner", "report", nil }
+	if err := hook(&out, 10*time.Millisecond, slow); err != nil {
+		t.Fatal(err)
+	}
+	var h struct {
+		SystemMessage string `json:"systemMessage"`
+	}
+	if err := json.Unmarshal([]byte(out.String()), &h); err != nil {
+		t.Fatal(err)
+	}
+	if want := "sdlc banner timed out after 10ms; ! sdlc prints it"; h.SystemMessage != want {
+		t.Errorf("systemMessage = %q, want %q", h.SystemMessage, want)
+	}
+}
+
 // At the vault root the ★ line links today's journal page and the hook
 // tells the agent to read the daily brief spec first; a missing page is said.
 func TestDailyBrief(t *testing.T) {

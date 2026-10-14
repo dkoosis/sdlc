@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // A plugin this repo publishes, and the folder that holds it ("." for the root).
@@ -111,12 +112,32 @@ func freshen(ctx context.Context) []string {
 	return said
 }
 
+// freshWait is how long the banner waits for freshen.
+const freshWait = 15 * time.Second
+
+// refresh runs fresh, freshen in the banner, and stops it once wait has
+// passed: the banner then says so in one note.
+func refresh(ctx context.Context, wait time.Duration, fresh func(context.Context) []string) <-chan []string {
+	said := make(chan []string, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(ctx, wait)
+		defer cancel()
+		lines := fresh(ctx)
+		if ctx.Err() != nil {
+			lines = []string{fmt.Sprintf("✗ plugins not refreshed: timed out after %s", wait)}
+		}
+		said <- lines
+	}()
+	return said
+}
+
 // behind is whether a marketplace's clone is not at its origin's HEAD, so
-// refreshing it would bring something new. One that is not a git clone, or
-// whose origin cannot be read, counts as behind.
+// refreshing it would bring something new. One whose origin cannot be read
+// counts as behind. One that is not a git clone (claude-plugins-official)
+// does not: claude updates it itself, and refreshing it takes a minute.
 func behind(ctx context.Context, dir string) bool {
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
-		return true
+		return false
 	}
 	head, err := command(ctx, "git", "-C", dir, "rev-parse", "HEAD")
 	if err != nil {
