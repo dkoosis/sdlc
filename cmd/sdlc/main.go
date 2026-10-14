@@ -95,7 +95,8 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	v.recap = lastRecap(transcripts(os.Getenv("HOME"), cwd()), session(cli.Hook))
+	dir, _ := os.Getwd()
+	v.recap = lastRecap(transcripts(os.Getenv("HOME"), dir), session(cli.Hook))
 	if page != "" {
 		v.next = step{} // the morning is dk's, not bd's
 	}
@@ -147,12 +148,6 @@ func writeHook(out io.Writer, shown, agent string) error {
 		h["systemMessage"] = shown
 	}
 	return json.NewEncoder(out).Encode(h)
-}
-
-// cwd is the folder the session opened in, "" when it cannot be read.
-func cwd() string {
-	d, _ := os.Getwd()
-	return d
 }
 
 // session is the id of the session the report is for, so its own recaps are
