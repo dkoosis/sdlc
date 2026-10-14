@@ -14,17 +14,17 @@ Facts here were carried from sdlc-old on 2026-10-01 (`plugins/sdlc/references/gu
 
 ## The table
 
-| Reviewer | Ask it with | Paid by | Limit | Sees | Turn | Benched until |
-|---|---|---|---|---|---|---|
-| cubic | `gh pr comment <n> --body "@cubic-dev-ai review this PR"` | Team, one seat, $40/mo | 40,000 reviewed lines a month | every repo | 1 | - |
-| codex | `gh pr comment <n> --body "@codex review"` | ChatGPT Plus, $20/mo | a shared weekly quota | every repo | 2 | - |
-| copilot | `gh pr edit <n> --add-reviewer @copilot` | Copilot Pro, $10/mo | 1,500 premium requests a month, resetting on the 1st (`gh api /copilot_internal/user`, 2026-10-12) | every repo | 3 | - |
-| surmado (not wired) | `gh pr comment <n> --body /rerun-review` | Standard, $15/mo | 100 reviews a month; each push or rerun is one more | cc-plugins, ferret, memorybench, mnemd, orca, sdlc-old, snipe | - | 2026-12-31 |
-| CodeRabbit | not used | free on public repos | rate-limits private repos | installed, never asked | - | - |
+| Reviewer | Ask it with | Paid by | Limit | Sees | Turn |
+|---|---|---|---|---|---|
+| cubic | `gh pr comment <n> --body "@cubic-dev-ai review this PR"` | Team, one seat, $40/mo | 40,000 reviewed lines a month | every repo | 1 |
+| codex | `gh pr comment <n> --body "@codex review"` | ChatGPT Plus, $20/mo | a shared weekly quota | every repo | 2 |
+| copilot | `gh pr edit <n> --add-reviewer @copilot` | Copilot Pro, $10/mo | 1,500 premium requests a month, resetting on the 1st (`gh api /copilot_internal/user`, 2026-10-12) | every repo | 3 |
+| surmado (not wired) | `gh pr comment <n> --body /rerun-review` | Standard, $15/mo | 100 reviews a month; each push or rerun is one more | cc-plugins, ferret, memorybench, mnemd, orca, sdlc-old, snipe | - |
+| CodeRabbit | not used | free on public repos | rate-limits private repos | installed, never asked | - |
 
 The bots take turns: Turn is a bot's place in the rotation (`rotation` in `cmd/sdlc/review.go`), and a bot with none is not in it. No bot ranks above another. A PR that gets a bot takes the next one in turn by its number, among the bots not benched, so each bot's quota lasts the month. Through 2026-09-25 cubic had answered 126 PRs with 212 inline findings and no refusals. sdlc is a private repo, and surmado has never reviewed in it.
 
-Check who is benched: `bat ~/.local/state/sdlc/benched.tsv`. Each line is a reviewer's name, a tab and the day it resumes.
+sdlc writes `~/.local/state/sdlc/benched.tsv`; no one edits it by hand. Each line is a reviewer's name, a tab, the day it resumes and, after another tab, why: the first line of its limit notice. When the sweep or `bin/sdlc merge` reads a PR, a bot's own comment or review there that is its limit notice (`limit` beside its login in `cmd/sdlc/review.go`) benches it until the day the notice names; a notice that names none benches codex for 7 days, copilot until the 1st of next month, and any other bot for 7 days. A later bench replaces the bot's line but never shortens it. Check who is benched: `bat ~/.local/state/sdlc/benched.tsv`.
 
 ## Each bot: what it leaves, and its switch
 
@@ -74,6 +74,6 @@ Every level that gets a bot gets the rotation's: the bots take turns by PR numbe
 snipe's score runs from 0 to 1 and has no bands; the cut-offs are sdlc's (snipe's `docs/contracts/risk-json.md`). They are a rough baseline from 2026-10-02, and `review.go` notes what they rest on. Change them there as `bin/sdlc --outcomes` shows what holds.
 
 - The banner's next step names the command that asks the bot: a PR comment, or for copilot a review request, so copilot's ask is read from the PR's review requests, not its comments. `bin/sdlc merge <pr>` refuses until that bot has left a review, then until every finding has a reply or a resolution.
-- A review is a review object from the bot's login that is not a refusal (copilot's refusal wordings are in the table above), or codex's comment that it found nothing, which starts `Codex Review:`. The engine reads no other bot prose. A bot that answers with any other comment (out of budget, cannot see the repo) has not reviewed: read the comment, and bench the bot by adding its line to `benched.tsv`. The PR's turn then falls among the bots left, or to no one.
+- A review is a review object from the bot's login that is not a refusal (copilot's refusal wordings are in the table above), or codex's comment that it found nothing, which starts `Codex Review:`. The engine reads no other bot prose. A bot that answers with any other comment has not reviewed. A limit notice benches it (above), and the PR's turn then falls among the bots left, or to no one; any other reply (cannot see the repo) is for dk to read.
 - snipe gives no score when it cannot measure: no changed Go files, a stale or missing index, the branch not fetched, or snipe not installed. No score is not a low score.
 - surmado is not wired: the engine never asks it (dk, 2026-10-13).

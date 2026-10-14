@@ -16,17 +16,37 @@ import (
 // asked (REVIEWERS.md, the table): the PR comment that asks it, or, with
 // none, a review request for its login. refuses matches the body of a
 // review that is a refusal, not a review; nil when the bot refuses only in
-// comments.
+// comments. limit matches its notice that it is out of quota, in a comment
+// or a review (benchNotices).
 type bot struct {
 	name, login, ask string
-	refuses          *regexp.Regexp
+	refuses, limit   *regexp.Regexp
 }
 
 var (
-	codex   = bot{"codex", "chatgpt-codex-connector", "@codex review", nil}
-	cubic   = bot{"cubic", "cubic-dev-ai", "@cubic-dev-ai review this PR", nil}
-	copilot = bot{"copilot", "copilot-pull-request-reviewer", "", regexp.MustCompile(`Copilot was unable to review this pull request because .* quota|Copilot (encountered an error|was unable to review)`)}
+	codex   = bot{"codex", "chatgpt-codex-connector", "@codex review", nil, regexp.MustCompile(`reached your Codex usage limits|Codex usage limit reached`)}
+	cubic   = bot{"cubic", "cubic-dev-ai", "@cubic-dev-ai review this PR", nil, regexp.MustCompile(`cubic can.t start this review because (you.ve|your workspace has) reached (its|your) .*review limit`)}
+	copilot = bot{"copilot", "copilot-pull-request-reviewer", "", regexp.MustCompile(`Copilot was unable to review this pull request because .* quota|Copilot (encountered an error|was unable to review)`), regexp.MustCompile(`Copilot was unable to review this pull request because .* quota`)}
 )
+
+// resumes is the date a notice says reviews resume on, as cubic's does.
+var resumes = regexp.MustCompile(`[Rr]esume on (\d{1,2} [A-Z][a-z]+ \d{4})`)
+
+// until is the day b, whose limit notice body was posted at at, may review
+// again: the day the notice names, or with none, the 1st of next month for
+// copilot, whose quota resets then, and a week on for any other, codex's
+// window being weekly.
+func (b bot) until(body string, at time.Time) string {
+	if m := resumes.FindStringSubmatch(body); m != nil {
+		if d, err := time.Parse("2 January 2006", m[1]); err == nil {
+			return d.Format(time.DateOnly)
+		}
+	}
+	if b.name == copilot.name {
+		return time.Date(at.Year(), at.Month()+1, 1, 0, 0, 0, 0, at.Location()).Format(time.DateOnly)
+	}
+	return at.AddDate(0, 0, 7).Format(time.DateOnly)
+}
 
 // askArgs is the gh command that asks b to review PR n.
 func (b bot) askArgs(n string) []string {
@@ -346,9 +366,10 @@ func risk(raw string) (*float64, string) {
 	return r.Score, ""
 }
 
-// benchFile is the record of who is out of budget, a line "name<TAB>until"
-// each, written by hand when a bot says so. It is outside the plugin, whose
-// files every update replaces.
+// benchFile is the record of who is out of budget, a line
+// "name<TAB>until<TAB>why" each, written by sdlc when a bot says so
+// (benchNotices); a line without why still reads. It is outside the plugin,
+// whose files every update replaces.
 func benchFile() string {
 	dir := os.Getenv("XDG_STATE_HOME")
 	if dir == "" {
@@ -448,6 +469,49 @@ func benched(now time.Time) map[string]bool {
 	return out
 }
 
+// benchNotices benches each bot in the rotation whose own comment or review
+// on p is its limit notice, until the day the notice gives (bot.until), with
+// the notice's first line as why, and is the benches it wrote. Anyone else
+// quoting a notice benches no one, and a notice whose day has come is
+// passed by.
+func benchNotices(p pr, now time.Time) []bench {
+	var out []bench
+	for _, s := range append(slices.Clone(p.Comments), p.Reviews...) {
+		for _, b := range rotation {
+			if s.Author.Login != b.login || !b.limit.MatchString(s.Body) {
+				continue
+			}
+			n := bench{name: b.name, until: b.until(s.Body, s.At), why: strings.ReplaceAll(firstLine(s.Body, 200), "\t", " ")}
+			if n.until > now.Format(time.DateOnly) && writeBench(n) {
+				out = append(out, n)
+			}
+		}
+	}
+	return out
+}
+
+// writeBench puts n in benchFile in place of its bot's line, unless that
+// line holds n's day or a later one, so a bench is never shortened, and is
+// whether it did.
+func writeBench(n bench) bool {
+	data, _ := os.ReadFile(benchFile())
+	var lines []string
+	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
+		f := strings.Split(line, "\t")
+		if f[0] == n.name && len(f) > 1 && f[1] >= n.until {
+			return false
+		}
+		if line != "" && f[0] != n.name {
+			lines = append(lines, line)
+		}
+	}
+	lines = append(lines, n.name+"\t"+n.until+"\t"+n.why)
+	if os.MkdirAll(filepath.Dir(benchFile()), 0o755) != nil {
+		return false
+	}
+	return os.WriteFile(benchFile(), []byte(strings.Join(lines, "\n")+"\n"), 0o644) == nil
+}
+
 // unreviewed is the comment that says p merges with no bot review, or ""
 // when p needs none: its rating called for a bot (reviewer names one with
 // no bench), none could give one (it names none with the bench), and none
@@ -469,7 +533,7 @@ func reviewStep(p pr, b bot, asked bool) step {
 	if !asked {
 		return step{stage: "test", do: "ask " + b.name + " to review #" + n + ": gh " + shellWords(b.askArgs(n)), why: p.weight() + ", which is worth a review by " + b.name}
 	}
-	return step{stage: "test", do: "wait for " + b.name + "'s review on #" + n + ": gh pr view " + n + " --comments", why: b.name + " was asked and has left no review; if its comment says it is out of budget, add the line \"" + b.name + "<TAB>the day it resumes, as YYYY-MM-DD\" to " + benchFile()}
+	return step{stage: "test", do: "wait for " + b.name + "'s review on #" + n + ": gh pr view " + n + " --comments", why: b.name + " was asked and has left no review; a limit notice from it benches it when the sweep or merge next reads the PR"}
 }
 
 // shellWords is args as one shell command line, each word with a space

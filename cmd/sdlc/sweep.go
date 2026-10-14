@@ -326,7 +326,8 @@ func sweepLog(name string) string {
 // before it leaves the PR for dk (dk, 2026-10-03, nug 6428044cb5c6).
 const fixRounds = 2
 
-// sweepPR takes PR n's step and says what it did. A PR refused for its
+// sweepPR takes PR n's step and says what it did. A bot's limit notice on
+// it benches the bot first, for this PR and the rest. A PR refused for its
 // review is given to the builder to answer, then read again, fixRounds
 // times at most.
 func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[string]bool) string {
@@ -335,6 +336,10 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		return "#" + n + ": not read: " + err.Error()
 	}
 	head := fmt.Sprintf("#%d %s: ", p.Number, p.Title)
+	for _, n := range benchNotices(p, time.Now()) {
+		bench[n.name] = true
+		head += n.name + " benched until " + n.until + "; "
+	}
 	do, b, why := sweepStep(p, threads, bench)
 	for round := 0; do == "fix"; round++ {
 		if round == fixRounds {
