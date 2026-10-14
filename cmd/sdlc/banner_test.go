@@ -14,7 +14,8 @@ import (
 // The North Star, found through mnemd by kind and project, is shown whole,
 // wrapped under its first word, each line a link to its note when styled;
 // the epic counts its beads merged, in review and to build, with no stage
-// strip; the next step has its stage and why; plain output has no escape codes and
+// strip; the next step has its stage and why; a bot's pace comes after the
+// next step, not in the head; plain output has no escape codes and
 // NO_COLOR keeps only bold.
 func TestBanner(t *testing.T) {
 	star := fakeNorthStar(t)
@@ -25,6 +26,11 @@ func TestBanner(t *testing.T) {
 	if got != want {
 		t.Errorf("plain banner\n got %q\nwant %q", got, want)
 	}
+	v.pace = []string{"copilot: 50% of quota used, 8% of the month gone; out by about the 6th"}
+	if got, want := banner(v, plain, 80), "  why: it is ready\n\n~ copilot: 50% of quota used, 8% of the month gone; out by about the 6th\n"; !strings.HasSuffix(got, want) {
+		t.Errorf("pace line\n got %q\nwant suffix %q", got, want)
+	}
+	v.pace = nil
 	// each open epic with the first sentence of its ## Goal, and a bead with
 	// no open epic named; an epic with no ## Goal has no line
 	v.recap, e.goal = "", "dk sees each epic."

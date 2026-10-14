@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -14,15 +15,18 @@ import (
 
 // quota is what a vendor says of a bot's plan and usage, as last read:
 // usable, benched until a day and why, or unknown and why. Unknown never
-// benches: a limit notice on the PR still does (benchNotices).
+// benches: a limit notice on the PR still does (benchNotices). A bot whose
+// vendor reports its quota has the share used and the day it resets.
 type quota struct {
 	name, state, until, why string
 	at                      time.Time
+	used                    float64
+	resets                  string
 }
 
 // quotaFile is the record of each vendor read, a line
-// "name<TAB>state<TAB>until<TAB>why<TAB>read at" each, beside benchFile.
-// The banner reads benchFile, never a vendor.
+// "name<TAB>state<TAB>until<TAB>why<TAB>read at<TAB>used<TAB>resets" each,
+// beside benchFile. The banner reads these files, never a vendor.
 func quotaFile() string {
 	return filepath.Join(filepath.Dir(benchFile()), "quota.tsv")
 }
@@ -41,7 +45,11 @@ func checkQuotas(ctx context.Context, now time.Time) []quota {
 	var lines []string
 	for _, q := range qs {
 		q.why = strings.NewReplacer("\t", " ", "\n", " ").Replace(q.why)
-		lines = append(lines, strings.Join([]string{q.name, q.state, q.until, q.why, q.at.Format(time.RFC3339)}, "\t"))
+		used := ""
+		if q.resets != "" {
+			used = strconv.FormatFloat(q.used, 'g', -1, 64)
+		}
+		lines = append(lines, strings.Join([]string{q.name, q.state, q.until, q.why, q.at.Format(time.RFC3339), used, q.resets}, "\t"))
 		if q.state == "usable" {
 			forget(q.name)
 		}
@@ -72,6 +80,7 @@ func copilotQuota(ctx context.Context, now time.Time) quota {
 		Snaps struct {
 			Premium *struct {
 				Remaining *float64 `json:"remaining"`
+				Percent   *float64 `json:"percent_remaining"`
 				Unlimited bool     `json:"unlimited"`
 			} `json:"premium_interactions"`
 		} `json:"quota_snapshots"`
@@ -80,11 +89,14 @@ func copilotQuota(ctx context.Context, now time.Time) quota {
 		q.why = "gh api /copilot_internal/user gave no quota_snapshots.premium_interactions.remaining"
 		return q
 	}
+	day, err := time.ParseInLocation(time.DateOnly, reply.Reset[:min(len(reply.Reset), 10)], time.Local)
 	if p := reply.Snaps.Premium; p.Unlimited || *p.Remaining > 0 {
 		q.state, q.why = "usable", fmt.Sprintf("%s plan, %.0f premium requests left", reply.Plan, *p.Remaining)
+		if !p.Unlimited && p.Percent != nil && err == nil {
+			q.used, q.resets = 1-*p.Percent/100, day.Format(time.DateOnly)
+		}
 		return q
 	}
-	day, err := time.Parse(time.DateOnly, reply.Reset[:min(len(reply.Reset), 10)])
 	if err != nil {
 		q.why = "Copilot has no premium requests left and gave no quota_reset_date"
 		return q
@@ -288,4 +300,68 @@ func cubicQuota(ctx context.Context, now time.Time) quota {
 	day := reset.Local().Add(24*time.Hour - time.Nanosecond).Format(time.DateOnly)
 	q.state, q.until, q.why = "benched", day, fmt.Sprintf("%s plan: %.0f of %.0f review lines used until %s", s.Plan, s.Usage.Used, s.Usage.Limit, reset.Local().Format(time.RFC3339))
 	return q
+}
+
+// readQuotas is quotaFile's lines, as checkQuotas last wrote them. No file,
+// none.
+func readQuotas() []quota {
+	data, _ := os.ReadFile(quotaFile())
+	var qs []quota
+	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
+		f := strings.Split(line, "\t")
+		if len(f) < 5 {
+			continue
+		}
+		q := quota{name: f[0], state: f[1], until: f[2], why: f[3]}
+		q.at, _ = time.Parse(time.RFC3339, f[4])
+		if len(f) >= 7 {
+			q.used, _ = strconv.ParseFloat(f[5], 64)
+			q.resets = f[6]
+		}
+		qs = append(qs, q)
+	}
+	return qs
+}
+
+// paces is, for each recorded bot whose vendor reports its quota, its pace
+// as of its last check: the share of quota used against the share of its
+// month gone then, the month running to the day it resets. A bot on pace to
+// run out before it resets names the day it would; with all false, only
+// those bots are given. A check from before the last reset has no pace.
+func paces(now time.Time, all bool) []string {
+	var lines []string
+	for _, q := range readQuotas() {
+		to, err := time.ParseInLocation(time.DateOnly, q.resets, time.Local)
+		if err != nil || !now.Before(to) {
+			continue
+		}
+		from := to.AddDate(0, -1, 0)
+		gone := float64(q.at.Sub(from)) / float64(to.Sub(from))
+		line := fmt.Sprintf("%s: %.0f%% of quota used, %.0f%% of the month gone", q.name, q.used*100, gone*100)
+		out := from.Add(time.Duration(float64(q.at.Sub(from)) / q.used))
+		fast := q.used > 0 && q.used < 1 && out.Before(to)
+		if fast {
+			line += "; out by about the " + ordinal(out.Day())
+		}
+		if fast || all {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+// ordinal is n as "1st", "2nd", "3rd" or "11th".
+func ordinal(n int) string {
+	suffix := "th"
+	if n%100 < 11 || n%100 > 13 {
+		switch n % 10 {
+		case 1:
+			suffix = "st"
+		case 2:
+			suffix = "nd"
+		case 3:
+			suffix = "rd"
+		}
+	}
+	return strconv.Itoa(n) + suffix
 }
