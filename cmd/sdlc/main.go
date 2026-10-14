@@ -184,7 +184,7 @@ type epicView struct {
 	id, title     string
 	stage         string
 	closed, total int
-	brief         string // its brief's one line
+	goal          string // the first sentence of its ## Goal
 }
 
 // report reads the current epic from bd and the open PRs from GitHub, at
@@ -231,13 +231,11 @@ func report(ctx context.Context, star link) (view, error) {
 	if err != nil {
 		return v, err
 	}
-	briefs, cancel := context.WithTimeout(ctx, sourceWait) // one deadline for every brief
-	defer cancel()
 	for _, e := range epics {
 		if v.epic != nil && e.ID == v.epic.id {
-			v.epic.brief = briefLine(briefs, e.Description)
+			v.epic.goal = goal(e.Description)
 		} else {
-			v.epics = append(v.epics, epicView{id: e.ID, title: e.Title, brief: briefLine(briefs, e.Description)})
+			v.epics = append(v.epics, epicView{id: e.ID, title: e.Title, goal: goal(e.Description)})
 		}
 	}
 	v.drift = drift

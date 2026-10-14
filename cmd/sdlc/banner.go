@@ -58,9 +58,9 @@ func strip(stage string, st style) string {
 
 // banner is the report laid out to scan: ▌ the North Star, the bar on
 // every wrapped line and each line a link to its note; ◼ the epic and how
-// many of its beads are closed; its brief's line; its stage strip; the last
+// many of its beads are closed; its goal's line; its stage strip; the last
 // session's recap, dimmed, under the epic or alone; ◼ each other open epic and its
-// brief's line; ○ each open bead with no open epic; ⎇ the branch, when it
+// goal's line; ○ each open bead with no open epic; ⎇ the branch, when it
 // is not a clean main, and its counts that are not zero; ◇ each open PR; ! each source that could not answer,
 // dimmed; ▶ the next step and its stage, with why, dimmed. A step that
 // writes an artifact names its skill after it. The glyphs carry the layout
@@ -80,7 +80,7 @@ func banner(v view, st style, width int) string {
 	}
 	if e := v.epic; e != nil {
 		fmt.Fprintf(&b, "\n◼ %s (%d/%d) %s\n", e.title, e.closed, e.total, st.sgr("38;5;245", e.id))
-		b.WriteString(briefLines(e.brief, width))
+		b.WriteString(goalLines(e.goal, width))
 		fmt.Fprintf(&b, "  %s\n", strip(e.stage, st))
 	} else if v.recap != "" {
 		b.WriteString("\n")
@@ -93,7 +93,7 @@ func banner(v view, st style, width int) string {
 	}
 	for _, e := range v.epics {
 		fmt.Fprintf(&b, "◼ %s %s\n", e.title, st.sgr("38;5;245", e.id))
-		b.WriteString(briefLines(e.brief, width))
+		b.WriteString(goalLines(e.goal, width))
 	}
 	for _, d := range v.drift {
 		fmt.Fprintf(&b, "○ %s (no open epic) %s\n", d.Title, st.sgr("38;5;245", d.ID))
@@ -131,13 +131,13 @@ func banner(v view, st style, width int) string {
 	return b.String()
 }
 
-// briefLines is an epic's brief line, wrapped under itself; nothing when it
+// goalLines is an epic's goal line, wrapped under itself; nothing when it
 // has none.
-func briefLines(brief string, width int) string {
-	if brief == "" {
+func goalLines(goal string, width int) string {
+	if goal == "" {
 		return ""
 	}
-	return "  " + wrap(brief, width-2, "  ") + "\n"
+	return "  " + wrap(goal, width-2, "  ") + "\n"
 }
 
 // review is the PR's review state, when it has one.

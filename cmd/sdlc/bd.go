@@ -152,24 +152,14 @@ func openWork(ctx context.Context) (epics, drift []bead, err error) {
 // briefID is the nug id an epic's body names its brief by.
 var briefID = regexp.MustCompile(`Brief: nug ([0-9a-f]+)`)
 
-// briefLine is what the epic is for, from the brief its body names, read
-// from mnemd within ctx's deadline; "" when it names none.
-func briefLine(ctx context.Context, desc string) string {
-	m := briefID.FindStringSubmatch(desc)
-	if m == nil {
+// goal is the line under an epic in the banner: the first sentence of the
+// paragraph under its ## Goal heading (skills/epic/assets/template.md),
+// however it wraps; "" when it has none.
+func goal(desc string) string {
+	_, after, ok := strings.Cut(desc, "## Goal\n")
+	if !ok {
 		return ""
 	}
-	out, err := command(ctx, "mnemd", "recall", "--id", m[1])
-	if err != nil {
-		return "brief " + m[1] + " unavailable: " + why(ctx, err)
-	}
-	return outcome(out)
-}
-
-// outcome is a brief's one line: the first sentence of the paragraph under
-// its Outcome heading (skills/brief/assets/template.md), however it wraps.
-func outcome(nug string) string {
-	_, after, _ := strings.Cut(nug, "## Outcome")
 	var para []string
 	for line := range strings.Lines(after) {
 		line = strings.TrimSpace(line)

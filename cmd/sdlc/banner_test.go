@@ -24,11 +24,15 @@ func TestBanner(t *testing.T) {
 	if got != want {
 		t.Errorf("plain banner\n got %q\nwant %q", got, want)
 	}
-	// each open epic with its brief's line, and a bead with no open epic named
-	v.recap, e.brief = "", "dk sees each epic."
-	v.epics = []epicView{{id: "e-2", title: "Later", brief: outcome("id path project\n  # Brief: Later\n\n  ## Outcome\n\n  dk can\n  find it. Then more.\n\n  Not this.\n")}}
+	// each open epic with the first sentence of its ## Goal, and a bead with
+	// no open epic named; an epic with no ## Goal has no line
+	v.recap, e.goal = "", "dk sees each epic."
+	v.epics = []epicView{
+		{id: "e-2", title: "Later", goal: goal("Brief: nug 1a\n\n## Goal\n\ndk can\nfind it. Then more.\n\nNorth Star measure: m\n")},
+		{id: "e-3", title: "Bare", goal: goal("Goal: inline, not a heading.\n")},
+	}
 	v.drift = []bead{{ID: "b-9", Title: "Stray"}}
-	if got, want := banner(v, plain, 80), "◼ Ship it (2/5) e-1\n  dk sees each epic.\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n\n◼ Later e-2\n  dk can find it.\n○ Stray (no open epic) b-9\n\n▶"; !strings.Contains(got, want) {
+	if got, want := banner(v, plain, 80), "◼ Ship it (2/5) e-1\n  dk sees each epic.\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n\n◼ Later e-2\n  dk can find it.\n◼ Bare e-3\n○ Stray (no open epic) b-9\n\n▶"; !strings.Contains(got, want) {
 		t.Errorf("open epics and drift\n got %q\nwant %q", got, want)
 	}
 	if got := banner(v, bold, 80); strings.Contains(got, "38;5;") || !strings.Contains(got, "\033[1mNext (build):") {
