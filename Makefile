@@ -10,7 +10,7 @@ SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
 
 # Tool pins. CI reads them from here (awk on `NAME := value`).
-GOLANGCI_LINT_VER := v2.12.2
+GOLANGCI_LINT_VER := v2.14.0
 
 # Ceilings: `make budget` fails when the repo grows past one. Only dk raises
 # one (the Makefile is a dk path). Two stay because they cost every session:
