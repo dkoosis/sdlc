@@ -8,8 +8,8 @@ import (
 )
 
 // A sweep merges what merge allows, asks the bot the routing table names
-// once, waits on CI or an asked bot, and leaves the rest for dk, a PR dk
-// reviews above all. Who reviews what is TestReviewer's.
+// once, waits on CI or an asked bot, has a builder answer a bot's findings,
+// and leaves the rest for dk, a PR dk reviews alone above all. Who reviews what is TestReviewer's.
 func TestSweepStep(t *testing.T) {
 	var (
 		green = []check{{Status: "COMPLETED", Conclusion: "SUCCESS"}}
@@ -27,7 +27,9 @@ func TestSweepStep(t *testing.T) {
 		{"dk reviews it: never merged", "dk", "", pr{Checks: green, Files: []file{{Path: "SPEC.md"}}}},
 		{"high, the bot not asked: ask it", "ask", "cubic", pr{Checks: green, Score: at(0.5), Files: code}},
 		{"high, the bot has reviewed: dk", "dk", "", pr{Checks: green, Score: at(0.5), Files: code, Reviews: []say{by(cubic.login, "")}}},
-		{"high, a finding with no reply: never fixed", "dk", "", pr{Checks: green, Score: at(0.5), Files: code, Reviews: []say{by(cubic.login, "")}}},
+		{"high, the bot has reviewed, a finding with no reply: fix", "fix", "", pr{Checks: green, Score: at(0.5), Files: code, Reviews: []say{by(cubic.login, "")}}},
+		{"high, the bot asked for changes: fix", "fix", "", pr{Checks: green, Score: at(0.5), Files: code, Reviews: []say{by(cubic.login, "")}, ReviewDecision: "CHANGES_REQUESTED"}},
+		{"dk reviews it, a finding with no reply: never fixed", "dk", "", pr{Checks: green, Files: []file{{Path: "SPEC.md"}}}},
 		{"changes requested, a bot due: fix, not ask", "fix", "", pr{Checks: green, Score: at(0.3), Files: code, ReviewDecision: "CHANGES_REQUESTED"}},
 		{"a finding with no reply: fix", "fix", "", pr{Checks: green, Files: code}},
 		{"dk reviews it, changes requested: never fixed", "dk", "", pr{Checks: green, Files: []file{{Path: "SPEC.md"}}, ReviewDecision: "CHANGES_REQUESTED"}},
