@@ -271,12 +271,12 @@ func doctorRemoved(report string) []string {
 		}
 		switch f[1] {
 		case "stale":
-			if len(f) > 2 && strings.HasPrefix(f[2], "target=") {
-				locks = append(locks, "lock "+strings.TrimPrefix(f[2], "target="))
+			if p, ok := between(line, " target=", " owner="); ok {
+				locks = append(locks, "lock "+p)
 			}
 		case "stale_worktree_stamp":
-			if len(f) > 2 && strings.HasPrefix(f[2], "old=") {
-				stamps = append(stamps, "stamp "+strings.TrimPrefix(f[2], "old="))
+			if p, ok := between(line, " old=", " locks="); ok {
+				stamps = append(stamps, "stamp "+p)
 			}
 		case "repaired":
 			repaired = true
@@ -291,6 +291,16 @@ func doctorRemoved(report string) []string {
 		stamps = nil
 	}
 	return append(locks, stamps...)
+}
+
+// between is the part of line after from and before the last to: loto
+// prints paths unquoted, so a path may hold spaces.
+func between(line, from, to string) (string, bool) {
+	_, rest, ok := strings.Cut(line, from)
+	if i := strings.LastIndex(rest, to); ok && i > 0 {
+		return rest[:i], true
+	}
+	return "", false
 }
 
 // readGate gathers the gate from bd, git and GitHub.

@@ -110,12 +110,12 @@ func TestDoctorRemoved(t *testing.T) {
 		"✗ guard=pre-commit-gate unreachable reason=hooksPath-foreign\n" +
 		"✗ stale_locks=2 expired_claims=0 stale_worktree_stamps=1 integrity=ok\n" +
 		"✗ stale target=cmd/sdlc/wrap.go owner=abc expires_at=2026-10-13T00:00:00Z host=mac pid=1\n" +
-		"✗ stale target=docs/a.md owner=abc expires_at=2026-10-13T00:00:00Z host=mac pid=1\n" +
-		"⚠ stale_worktree_stamp old=/tmp/old locks=1 claims=0 owners=abc\n" +
+		"✗ stale target=docs/release notes.md owner=abc expires_at=2026-10-13T00:00:00Z host=mac pid=1\n" +
+		"⚠ stale_worktree_stamp old=/Users/me/My Project locks=1 claims=0 owners=abc\n" +
 		"✓ repaired\n" +
 		"✓ repaired-worktree-stamps count=1\n"
 	got := doctorRemoved(report)
-	want := []string{"lock cmd/sdlc/wrap.go", "lock docs/a.md", "stamp /tmp/old"}
+	want := []string{"lock cmd/sdlc/wrap.go", "lock docs/release notes.md", "stamp /Users/me/My Project"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("got %q, want %q", got, want)
 	}
