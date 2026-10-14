@@ -33,7 +33,7 @@ func TestBanner(t *testing.T) {
 		{id: "e-3", title: "Bare", goal: goal("Goal: inline, not a heading.\n")},
 	}
 	v.drift = []bead{{ID: "b-9", Title: "Stray"}}
-	if got, want := banner(v, plain, 80), "◼ Ship it (1 merged · 4 in review · 5 to build) e-1\n  dk sees each epic.\n\n◼ Later e-2\n  dk can find it.\n◼ Bare e-3\n○ Stray (no open epic) b-9\n\n▶"; !strings.Contains(got, want) {
+	if got, want := banner(v, plain, 80), "◼ Ship it (1 merged · 4 in review · 5 to build) e-1\n  dk sees each epic.\n\n◼ Later e-2\n  dk can find it.\n◼ Bare e-3\nOther open work\n○ Stray b-9\n\n▶"; !strings.Contains(got, want) {
 		t.Errorf("open epics and drift\n got %q\nwant %q", got, want)
 	}
 	if got := banner(v, bold, 80); strings.Contains(got, "38;5;") || !strings.Contains(got, "\033[1mNext (build):") {
@@ -44,6 +44,16 @@ func TestBanner(t *testing.T) {
 	}
 	if got := banner(v, color, 80); !strings.Contains(got, "\033[38;5;179m▶") {
 		t.Errorf("color banner should paint the mark gold: %q", got)
+	}
+}
+
+// A loose bead with an open PR shows once, carrying the PR, and the PR is
+// not listed again; no line says "(no open epic)".
+func TestBannerLooseBeadPR(t *testing.T) {
+	v := view{star: link{text: "s"}, work: work{branch: "main"}, drift: []bead{{ID: "b-1", Title: "Loose"}, {ID: "b-2", Title: "Bare"}}, prs: []pr{{Number: 155, Title: "feat: loose", Branch: "b-1-loose"}, {Number: 9, Title: "feat: x"}}}
+	want := "▌ ★ s\n\nOther open work\n○ Loose b-1 · #155 CI running\n○ Bare b-2\n\n◇ #9 feat: x · CI running\n"
+	if got := banner(v, plain, 80); got != want {
+		t.Errorf("got %q\nwant %q", got, want)
 	}
 }
 

@@ -192,7 +192,7 @@ func TestScenarioBanner(t *testing.T) {
 	epic, bead := w.epic()
 	loose := w.bd("create", "Loose", "--silent")
 	report, err := w.sdlc("")
-	if want := "Ship it (0 merged · 0 in review · 1 to build) " + epic + "\n  Last time: no recap found\n\n○ Loose (no open epic) " + loose + "\n\n▶ Next (build): start " + bead; err != nil || !strings.Contains(report, want) {
+	if want := "Ship it (0 merged · 0 in review · 1 to build) " + epic + "\n  Last time: no recap found\n\nOther open work\n○ Loose " + loose + "\n\n▶ Next (build): start " + bead; err != nil || !strings.Contains(report, want) {
 		t.Fatalf("got %v\n%s\nwant %q", err, report, want)
 	}
 	hook, err := w.sdlc("", "--hook")
@@ -216,7 +216,7 @@ func TestScenarioBanner(t *testing.T) {
 	mid := w.bd("create", "Mid", "--parent", epic, "--silent")
 	w.bd("create", "Deep", "--parent", mid, "--silent")
 	w.bd("close", mid, "--force")
-	if deep, _ := w.sdlc(""); strings.Contains(deep, "Deep (no open epic)") {
+	if deep, _ := w.sdlc(""); strings.Contains(deep, "○ Deep") {
 		t.Errorf("a bead under a closed parent is not drift:\n%s", deep)
 	}
 }
