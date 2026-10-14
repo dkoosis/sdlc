@@ -181,10 +181,9 @@ type view struct {
 
 // epicView is what the banner shows of the current epic.
 type epicView struct {
-	id, title     string
-	stage         string
-	closed, total int
-	goal          string // the first sentence of its ## Goal
+	id, title             string
+	merged, review, build int    // its beads closed, open with a PR, open with none
+	goal                  string // the first sentence of its ## Goal
 }
 
 // report reads the current epic from bd and the open PRs from GitHub, at
@@ -224,8 +223,8 @@ func report(ctx context.Context, star link) (view, error) {
 	s.prs, s.prUnknown, s.benched = v.prs, g.note != "", benched(time.Now())
 	v.notes = append(v.notes, reviewNotes(v.prs, time.Now())...)
 	if found {
-		stage, _ := s.due()
-		v.epic = &epicView{id: epic.ID, title: epic.Title, stage: stage, closed: s.total - len(s.open), total: s.total}
+		m, r, b := s.counts()
+		v.epic = &epicView{id: epic.ID, title: epic.Title, merged: m, review: r, build: b}
 	}
 	epics, drift, err := openWork(ctx)
 	if err != nil {

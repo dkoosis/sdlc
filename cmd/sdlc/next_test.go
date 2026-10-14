@@ -117,6 +117,16 @@ func TestDue(t *testing.T) {
 	}
 }
 
+// An epic's beads count as merged when closed, in review when open with
+// an open PR, and to build when open with none.
+func TestCounts(t *testing.T) {
+	open := []bead{{ID: "e.2"}, {ID: "e.3"}, {ID: "e.4"}}
+	s := state{total: 4, open: open, prs: []pr{{Number: 9, Branch: "e.2-a"}, {Number: 10, Title: "feat: x (e.4)"}}}
+	if m, r, b := s.counts(); m != 1 || r != 2 || b != 1 {
+		t.Errorf("counts = %d merged, %d in review, %d to build; want 1, 2, 1", m, r, b)
+	}
+}
+
 // The report shows the newest handoff, not other notes.
 func TestLastHandoff(t *testing.T) {
 	comments := []comment{{Text: "handoff: old"}, {Text: "handoff: newest"}, {Text: "a note"}}

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -37,28 +36,9 @@ func bannerStyle() style {
 	return color
 }
 
-// strip renders the stage strip: ▪ for done and current, ▫ for not started.
-// Color (sage done, gold current) and a bold name mark where the epic is;
-// the glyphs alone show how far it has come.
-func strip(stage string, st style) string {
-	cur := slices.Index(stages, stage)
-	parts := make([]string, len(stages))
-	for i, s := range stages {
-		switch {
-		case i < cur:
-			parts[i] = st.sgr("38;5;108", "▪ "+s)
-		case i == cur:
-			parts[i] = st.sgr("38;5;179", "▪ "+st.sgr("1", s))
-		default:
-			parts[i] = st.sgr("38;5;245", "▫ "+s)
-		}
-	}
-	return strings.Join(parts, "  ")
-}
-
 // banner is the report laid out to scan: ▌ the North Star, the bar on
 // every wrapped line and each line a link to its note; ◼ the epic and how
-// many of its beads are closed; its goal's line; its stage strip; the last
+// many of its beads are merged, in review and to build; its goal's line; the last
 // session's recap, dimmed, under the epic or alone; ◼ each other open epic and its
 // goal's line; ○ each open bead with no open epic; ⎇ the branch, when it
 // is not a clean main, and its counts that are not zero; ◇ each open PR; ! each source that could not answer,
@@ -79,9 +59,8 @@ func banner(v view, st style, width int) string {
 		fmt.Fprintf(&b, "%s %s\n", st.sgr("38;5;179", "▌"), st.sgr("1", line))
 	}
 	if e := v.epic; e != nil {
-		fmt.Fprintf(&b, "\n◼ %s (%d/%d) %s\n", e.title, e.closed, e.total, st.sgr("38;5;245", e.id))
+		fmt.Fprintf(&b, "\n◼ %s (%d merged · %d in review · %d to build) %s\n", e.title, e.merged, e.review, e.build, st.sgr("38;5;245", e.id))
 		b.WriteString(goalLines(e.goal, width))
-		fmt.Fprintf(&b, "  %s\n", strip(e.stage, st))
 	} else if v.recap != "" {
 		b.WriteString("\n")
 	}

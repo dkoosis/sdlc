@@ -6,9 +6,6 @@ import (
 	"strings"
 )
 
-// stages is the map, in order (SPEC.md, R1).
-var stages = []string{"discover", "plan", "build", "test", "ship", "learn"}
-
 // state is what the engine knows about the current epic: how many
 // beads it has, which are still open, which bd says can start, and the
 // open PRs, unless GitHub could not say.
@@ -67,6 +64,17 @@ func (s state) inPR() (all, ready bool) {
 		ready = ready && what == ""
 	}
 	return true, ready
+}
+
+// counts is the epic's beads by where they stand: merged (closed), in
+// review (open, with an open PR) and to build (open, with none).
+func (s state) counts() (merged, review, build int) {
+	for _, b := range s.open {
+		if prFor(s.prs, b.ID) != nil {
+			review++
+		}
+	}
+	return s.total - len(s.open), review, len(s.open) - review
 }
 
 // prFor is the first open PR whose title or branch names the bead id

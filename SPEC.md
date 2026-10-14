@@ -34,7 +34,7 @@ An SDLC is a state machine with a goal. At the start of every session, an agent 
 Discover → Plan → Build → Test → Ship → Learn
 ```
 
-Check: `stages` in `cmd/sdlc/next.go`; the banner's stage strip.
+Check: `due` in `cmd/sdlc/next.go`; the banner's Next names the stage.
 
 **R2.** A stage MUST count as done only when its line here holds:
 
@@ -101,7 +101,7 @@ Check: `skills/epic/assets/template.md` has the `North Star measure:` line; `Tes
 
 Check: `bd comments <epic>` shows them; `TestWrapHandoff` and `TestScenarioWrapNoEpic`.
 
-**R12.** The report MUST show as a banner at session start, after `/clear` and on demand, in the house palette. The stage strip uses `▪` for done (sage) and current (gold, name in bold), and `▫` for not started. At session start the session's context MUST get the report and nothing else, and in a repo bd does not track, nothing.
+**R12.** The report MUST show as a banner at session start, after `/clear` and on demand, in the house palette. It counts the epic's beads as merged, in review and to build. At session start the session's context MUST get the report and nothing else, and in a repo bd does not track, nothing.
 
 Check: `TestBanner`, `TestHookSplitsReport` and `TestHookWithoutBeads`; `hooks/hooks.json` runs it at SessionStart; `bin/sdlc` prints it on demand.
 
