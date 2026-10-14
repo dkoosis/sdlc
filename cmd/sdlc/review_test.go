@@ -54,7 +54,8 @@ func TestReviewer(t *testing.T) {
 		{"on dk's row, markdown only, every bot benched: no bot", pr{Files: []file{{Path: "SPEC.md", Additions: 40}}}, all, ""},
 		{"on dk's row, markdown only: no bot", pr{Files: []file{{Path: "SPEC.md", Additions: 40}}}, nil, ""},
 		{"on dk's row, with code: the PR's turn", pr{Number: 7, Files: []file{{Path: "Makefile", Additions: 4}}}, nil, "codex"},
-		{"no score, however large: no one", pr{Files: code(400)}, nil, ""},
+		{"no score, with code: the PR's turn", pr{Number: 4, Files: code(400)}, nil, "codex"},
+		{"no score, no code: no one", pr{Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
 	}
 	for _, tt := range tests {
 		if got := reviewer(tt.pr, tt.benched); got != tt.want {
@@ -74,12 +75,13 @@ func TestReviewer(t *testing.T) {
 func TestRate(t *testing.T) {
 	code := func(lines int) []file { return []file{{Path: "cmd/sdlc/next.go", Additions: lines}} }
 	for want, p := range map[string]pr{
-		"high: it changes SPEC.md, which only dk reviews":                          {Score: at(0.1), Files: []file{{Path: "SPEC.md", Additions: 1}}},
-		"high: snipe scores it 0.40 and it changes 3 lines of code":                {Score: at(0.4), Files: code(3)},
-		"medium: snipe scores it 0.27 and it changes 78 lines of code":             {Score: at(0.27), Files: code(78)},
-		"low: snipe scores it 0.10 and it changes 25 lines of code":                {Score: at(0.1), Files: code(25)},
-		"none: snipe scores it 0.10 and it changes 24 lines of code":               {Score: at(0.1), Files: code(24)},
-		"none: snipe could not score it (no index) and it changes 9 lines of code": {Unscored: "no index", Files: code(9)},
+		"high: it changes SPEC.md, which only dk reviews":                            {Score: at(0.1), Files: []file{{Path: "SPEC.md", Additions: 1}}},
+		"high: snipe scores it 0.40 and it changes 3 lines of code":                  {Score: at(0.4), Files: code(3)},
+		"medium: snipe scores it 0.27 and it changes 78 lines of code":               {Score: at(0.27), Files: code(78)},
+		"low: snipe scores it 0.10 and it changes 25 lines of code":                  {Score: at(0.1), Files: code(25)},
+		"none: snipe scores it 0.10 and it changes 24 lines of code":                 {Score: at(0.1), Files: code(24)},
+		"medium: snipe could not score it (no index) and it changes 9 lines of code": {Unscored: "no index", Files: code(9)},
+		"none: snipe could not score it (no index) and it changes 0 lines of code":   {Unscored: "no index", Files: []file{{Path: "README.md", Additions: 9}}},
 	} {
 		if level, why := rate(p); level+": "+why != want {
 			t.Errorf("got %q, want %q", level+": "+why, want)
@@ -250,7 +252,7 @@ func TestRisk(t *testing.T) {
 	s, _ := risk(`{"results":[{"score":0.351,"factors":{"reach":0.222},"degraded":false}]}`)
 	p := pr{Number: 9, Title: "feat: x", Checks: []check{{State: "SUCCESS"}}, Files: []file{{Path: "x.go", Additions: 60}}}
 	p.Score, p.Unscored = risk(`{"results":[{"score":null,"degraded":true,"note":"index is stale"}]}`)
-	if got, _ := prNext([]pr{p}, nil); s == nil || *s != 0.351 || p.Score != nil || !strings.HasPrefix(got.do, "merge #9") || !strings.Contains(got.why, "snipe could not score it (index is stale)") {
+	if got, _ := prNext([]pr{p}, nil); s == nil || *s != 0.351 || p.Score != nil || !strings.HasPrefix(got.do, "ask cubic to review #9") || !strings.Contains(got.why, "snipe could not score it (index is stale)") {
 		t.Errorf("got %v %v, %q, %q", s, p.Score, got.do, got.why)
 	}
 }

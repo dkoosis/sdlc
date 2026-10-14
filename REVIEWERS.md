@@ -65,7 +65,7 @@ Every level that gets a bot gets the rotation's: the bots take turns by PR numbe
 | touches the spec, `AGENTS.md`, `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config, `.github/` or `docs/module-map.yaml` | high | the rotation, then dk; with every bot benched it waits for the rotation's first; with no code changed, dk alone |
 | deletes lines from a Go test file, and no other row names dk or a bot | low | the rotation; with every bot benched it waits for the rotation's first |
 | changes no code (markdown and Go tests are not counted) | none | no one; green CI is enough |
-| no score: snipe could not measure | none | no bot; the banner says why |
+| no score: snipe could not measure, and code changed | medium | the rotation; with every bot benched, no one; the banner says why |
 | score 0.35 or more | high | the rotation, then dk; with every bot benched it waits for the rotation's first |
 | score 0.25 to under 0.35 | medium | the rotation; with every bot benched, no one |
 | score under 0.25, 25 lines of code or more | low | the rotation; with every bot benched, no one |
