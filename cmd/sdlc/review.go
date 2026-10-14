@@ -218,9 +218,14 @@ func reviewer(p pr, benched map[string]bool) string {
 // awaits is the bot p still needs a review from, and whether it has been
 // asked. A review is a review object from the bot's login that is not a
 // refusal, or codex's comment that it found nothing, which starts "Codex
-// Review:"; its other comments are not read. One reviewer per PR: once any bot has reviewed,
-// p awaits no one.
-func awaits(p pr, benched map[string]bool) (b bot, asked, ok bool) {
+// Review:"; its other comments are not read. One reviewer per PR: once any
+// bot has reviewed, p awaits no one. A bot asked over overdue ago that has
+// neither reviewed nor replied is passed over, once, for the next bot in
+// turn among those not benched: it may only be slow, so it is not benched,
+// and a second silence on the PR is waited on (sdlc-sow.4). A bot asked by
+// review request leaves no comment to date the ask by, so it is not passed
+// over.
+func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool) {
 	if reviewedBy(p) != "" {
 		return bot{}, false, false
 	}
@@ -230,7 +235,34 @@ func awaits(p pr, benched map[string]bool) (b bot, asked, ok bool) {
 		return bot{}, false, false
 	}
 	b = rotation[i]
+	dated, at := askedAt(p, b)
+	if !dated || now.Sub(at) < overdue || replied(p, b, at) {
+		return b, b.asked(p), true
+	}
+	for k := 1; k < len(rotation); k++ {
+		if next := rotation[(i+k)%len(rotation)]; !benched[next.name] {
+			b = next
+			break
+		}
+	}
 	return b, b.asked(p), true
+}
+
+// askedAt is whether bot b has been asked to review p by comment, and when.
+func askedAt(p pr, b bot) (bool, time.Time) {
+	if b.ask == "" {
+		return false, time.Time{}
+	}
+	i := slices.IndexFunc(p.Comments, func(c say) bool { return strings.TrimSpace(c.Body) == b.ask })
+	if i < 0 {
+		return false, time.Time{}
+	}
+	return true, p.Comments[i].At
+}
+
+// replied is whether bot b has said anything on p since it was asked at at.
+func replied(p pr, b bot, at time.Time) bool {
+	return slices.ContainsFunc(p.Comments, func(c say) bool { return c.Author.Login == b.login && !c.At.Before(at) })
 }
 
 // reviewedBy is the bot that has reviewed p, or "" when none has.
@@ -331,10 +363,11 @@ const overdue = 2 * time.Hour
 // reviewNotes is what the banner says about the bots, so a bot that stops
 // reviewing is seen the same day and not weeks later: each bot benched,
 // until when; and each open PR whose bot was asked over two hours ago and
-// has not reviewed, with what the bot last said there, if anything. Codex
-// and cubic show no quota anywhere sdlc can read, so a silence on the PR is
-// the sign. A bot asked by review request leaves no comment to date the ask
-// by, so its silence is not noted.
+// has not reviewed, with what the bot last said there, if anything, even
+// once the PR has passed it over (awaits). Codex and cubic show no quota
+// anywhere sdlc can read, so a silence on the PR is the sign. A bot asked by
+// review request leaves no comment to date the ask by, so its silence is not
+// noted.
 func reviewNotes(prs []pr, now time.Time) []string {
 	var notes []string
 	data, _ := os.ReadFile(benchFile())
@@ -343,24 +376,24 @@ func reviewNotes(prs []pr, now time.Time) []string {
 			notes = append(notes, name+" is benched until "+until+", in "+benchFile()+": check its account, and take the line out once it can review")
 		}
 	}
-	bench := benched(now)
 	for _, p := range prs {
-		b, asked, ok := awaits(p, bench)
-		if !ok || !asked {
+		if reviewedBy(p) != "" {
 			continue
 		}
-		i := slices.IndexFunc(p.Comments, func(c say) bool { return strings.TrimSpace(c.Body) == b.ask })
-		if i < 0 || now.Sub(p.Comments[i].At) < overdue {
-			continue
-		}
-		note := fmt.Sprintf("#%d: %s was asked %dh ago and has not reviewed", p.Number, b.name, int(now.Sub(p.Comments[i].At).Hours()))
-		for _, c := range slices.Backward(p.Comments[i:]) {
-			if c.Author.Login == b.login {
-				note += fmt.Sprintf("; it said %q", firstLine(c.Body, 100))
-				break
+		for _, b := range rotation {
+			asked, at := askedAt(p, b)
+			if !asked || now.Sub(at) < overdue {
+				continue
 			}
+			note := fmt.Sprintf("#%d: %s was asked %dh ago and has not reviewed", p.Number, b.name, int(now.Sub(at).Hours()))
+			for _, c := range slices.Backward(p.Comments) {
+				if c.Author.Login == b.login && !c.At.Before(at) {
+					note += fmt.Sprintf("; it said %q", firstLine(c.Body, 100))
+					break
+				}
+			}
+			notes = append(notes, note)
 		}
-		notes = append(notes, note)
 	}
 	return notes
 }

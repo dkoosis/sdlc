@@ -538,6 +538,41 @@ func TestScenarioSweepUpdatesBehind(t *testing.T) {
 	}
 }
 
+// A sweep passes a silent bot over: PR #3, cubic's turn, whose bot was
+// asked three hours ago, with no review and no reply, gets the next bot in turn asked, and
+// the silent bot stays unbenched; one asked an hour ago is waited on
+// (sdlc-sow.4).
+func TestScenarioSweepPassesOverSilentBot(t *testing.T) {
+	for name, tt := range map[string]struct {
+		ago  time.Duration
+		want string
+	}{
+		"asked 3h ago": {3 * time.Hour, "#3 feat: x: asked codex: "},
+		"asked 1h ago": {time.Hour, "#3 feat: x: waiting: "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			w.branch("feat")
+			w.write("gh/pr-list-open", `[{"number":3,"isDraft":false}]`)
+			w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 60 lines of code")
+			ask := fmt.Sprintf(`,"headRefOid":"abc","comments":[{"author":{"login":"dkoosis"},"body":%q,"createdAt":%q}]}`, cubic.ask, time.Now().Add(-tt.ago).UTC().Format(time.RFC3339))
+			p := strings.Replace(pull(3, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
+			w.write("gh/pr-view-3", strings.TrimSuffix(p, "}")+ask)
+			got, err := w.sdlc("", "sweep", "-t", "0")
+			if err != nil || !strings.HasPrefix(got, tt.want) {
+				t.Fatalf("got %v\n%s\nwant %q", err, got, tt.want)
+			}
+			if asked := strings.Contains(w.calls(), "pr comment 3 --body "+codex.ask); asked != (tt.ago > overdue) {
+				t.Errorf("codex asked: %v; calls:\n%s", asked, w.calls())
+			}
+			if data, err := os.ReadFile(w.dir + "/state/sdlc/benched.tsv"); err == nil {
+				t.Errorf("the sweep benched a bot: %q", data)
+			}
+		})
+	}
+}
+
 // A green PR refused for a finding with no reply is given to the builder to
 // answer, then read again: merged once the finding is answered, and left for
 // dk, with merge's reason, after two rounds that leave it refused.
