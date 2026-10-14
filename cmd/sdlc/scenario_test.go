@@ -612,6 +612,32 @@ func TestScenarioSweepPassesOverSilentBot(t *testing.T) {
 	}
 }
 
+// cubic's limit notice on its turn's PR benches it, with its day and the
+// notice's first line, and the PR goes to the next bot in turn, which is
+// asked.
+func TestScenarioSweepBenchesOnLimitNotice(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch("feat")
+	w.write("gh/pr-list-open", `[{"number":6,"isDraft":false}]`)
+	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 60 lines of code")
+	at := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
+	notice := "cubic can't start this review because your workspace has reached its monthly review limit.\n\nReviews resume on 23 October 2999."
+	comments := fmt.Sprintf(`,"headRefOid":"abc","comments":[{"author":{"login":"dkoosis"},"body":%q,"createdAt":%q},{"author":{"login":"cubic-dev-ai"},"body":%q,"createdAt":%q}]}`, cubic.ask, at, notice, at)
+	p := strings.Replace(pull(6, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
+	w.write("gh/pr-view-6", strings.TrimSuffix(p, "}")+comments)
+	got, err := w.sdlc("", "sweep", "-t", "0")
+	if want := "#6 feat: x: cubic benched until 2999-10-23; asked codex: "; err != nil || !strings.HasPrefix(got, want) {
+		t.Fatalf("got %v\n%s\nwant %q", err, got, want)
+	}
+	if data, _ := os.ReadFile(w.dir + "/state/sdlc/benched.tsv"); string(data) != "cubic\t2999-10-23\tcubic can't start this review because your workspace has reached its monthly review limit.\n" {
+		t.Errorf("bench file: %q", data)
+	}
+	if c := w.calls(); !strings.Contains(c, "pr comment 6 --body "+codex.ask) {
+		t.Errorf("codex was not asked; calls:\n%s", c)
+	}
+}
+
 // A green PR refused for a finding with no reply is given to the builder to
 // answer, then read again: merged once the finding is answered, and left for
 // dk, with merge's reason, after two rounds that leave it refused.

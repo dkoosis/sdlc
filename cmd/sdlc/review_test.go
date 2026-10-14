@@ -190,18 +190,61 @@ func TestBenched(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "sdlc"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(benchFile(), []byte("cubic\t2026-10-23\tmonthly limit\ncodex\t2026-10-02\n"), 0o644); err != nil {
+	if err := os.WriteFile(benchFile(), []byte("cubic\t2026-10-23\tmonthly limit\ncodex\t2026-10-02\ncopilot\t2026-11-01\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := benched(now); !got["cubic"] || got["codex"] {
-		t.Errorf("got %v, want cubic only", got)
+	if got := benched(now); !got["cubic"] || got["codex"] || !got["copilot"] {
+		t.Errorf("got %v, want cubic, and copilot by a line with no why", got)
 	}
-	if got := benches(now); len(got) != 1 || got[0].String() != "cubic benched until 2026-10-23 (monthly limit)" {
+	if got := benches(now); len(got) != 2 || got[0].String() != "cubic benched until 2026-10-23 (monthly limit)" {
 		t.Errorf("got %v, want cubic with its reason", got)
 	}
 }
 
 // snipe risk's JSON as its contract shows it; a degraded one merges on green CI, and the banner says why.
+// A bot's own limit notice on a PR benches it until the day the notice
+// names, or a default, with the notice's first line; a later bench is
+// never shortened, and anyone else quoting a notice benches no one.
+func TestBenchNotices(t *testing.T) {
+	now := time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
+	cubicSays := "cubic can't start this review because your workspace has reached its monthly review limit.\n\nReviews resume on 23 October 2026."
+	codexSays := "You have reached your Codex usage limits for code reviews. Try again later."
+	from := func(login, body string, at time.Time) say {
+		s := by(login, body)
+		s.At = at
+		return s
+	}
+	tests := []struct {
+		name, file string
+		pr         pr
+		want       string
+	}{
+		{"cubic names its day", "", pr{Comments: []say{from(cubic.login, cubicSays, now)}},
+			"cubic\t2026-10-23\tcubic can't start this review because your workspace has reached its monthly review limit.\n"},
+		{"codex names none: 7 days from its comment", "", pr{Comments: []say{from(codex.login, codexSays, now.AddDate(0, 0, -3))}},
+			"codex\t2026-10-17\t" + codexSays + "\n"},
+		{"copilot's refusal for quota: the 1st of next month", "", pr{Reviews: []say{from(copilot.login, "Copilot was unable to review this pull request because the user has exceeded their premium request quota.", now)}},
+			"copilot\t2026-11-01\tCopilot was unable to review this pull request because the user has exceeded their premium request quota.\n"},
+		{"anyone else quoting it: no one", "", pr{Comments: []say{from("dkoosis", "> "+cubicSays, now), from(codex.login, "> "+cubicSays, now)}}, ""},
+		{"a notice whose day has come: no one", "", pr{Comments: []say{from(codex.login, codexSays, now.AddDate(0, 0, -8))}}, ""},
+		{"a later bench is not shortened", "codex\t2026-12-01\n", pr{Comments: []say{from(codex.login, codexSays, now)}}, "codex\t2026-12-01\n"},
+		{"an earlier one is replaced, others kept", "codex\t2026-10-14\ncubic\t2026-10-30\n", pr{Comments: []say{from(codex.login, codexSays, now)}},
+			"cubic\t2026-10-30\ncodex\t2026-10-20\t" + codexSays + "\n"},
+	}
+	for _, tt := range tests {
+		dir := t.TempDir()
+		t.Setenv("XDG_STATE_HOME", dir)
+		if tt.file != "" {
+			must(t, os.MkdirAll(filepath.Join(dir, "sdlc"), 0o755))
+			must(t, os.WriteFile(benchFile(), []byte(tt.file), 0o644))
+		}
+		benchNotices(tt.pr, now)
+		if got, _ := os.ReadFile(benchFile()); string(got) != tt.want {
+			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
 func TestRisk(t *testing.T) {
 	s, _ := risk(`{"results":[{"score":0.351,"factors":{"reach":0.222},"degraded":false}]}`)
 	p := pr{Number: 9, Title: "feat: x", Checks: []check{{State: "SUCCESS"}}, Files: []file{{Path: "x.go", Additions: 60}}}
