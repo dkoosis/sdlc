@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -27,6 +28,10 @@ type pr struct {
 	Body           string    `json:"body"`
 	Comments       []say     `json:"comments"`
 	Reviews        []say     `json:"reviews"`
+	// ReviewRequests is who is asked to review and has not yet answered.
+	ReviewRequests []struct {
+		Login string `json:"login"`
+	} `json:"reviewRequests"`
 	// Score is snipe's 0-1 risk score for the diff, nil when it gave none,
 	// and Unscored is why (score, review.go).
 	Score    *float64 `json:"-"`
@@ -122,7 +127,7 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 // threads and does not ask how far behind a head is.
 func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bot, why string) {
 	n := strconv.Itoa(p.Number)
-	b, asked, due := awaits(p, benched)
+	b, asked, due := awaits(p, benched, time.Now())
 	switch {
 	case p.ci() == "failing":
 		return "failing", bot{}, "CI is failing: gh pr checks " + n
@@ -165,9 +170,11 @@ func openPRs(ctx context.Context) ([]pr, string) {
 	if err := ghJSON(gh, &prs, "pr", "list", "--state", "open", "--json", prFields); err != nil {
 		return nil, "GitHub unavailable: " + why(gh, err)
 	}
+	var wg sync.WaitGroup
 	for i := range prs {
-		prs[i] = rating(ctx, prs[i])
+		wg.Go(func() { prs[i] = rating(ctx, prs[i]) })
 	}
+	wg.Wait()
 	return prs, ""
 }
 
@@ -205,7 +212,7 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) []string {
 }
 
 // prFields is what the engine reads of a PR.
-const prFields = "number,state,title,body,headRefName,headRefOid,statusCheckRollup,reviewDecision,files,comments,reviews"
+const prFields = "number,state,title,body,headRefName,headRefOid,statusCheckRollup,reviewDecision,files,comments,reviews,reviewRequests"
 
 // why is the short reason a source failed.
 func why(ctx context.Context, err error) string {

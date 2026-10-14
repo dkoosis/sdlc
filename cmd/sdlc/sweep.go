@@ -163,8 +163,18 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool) (bead, bo
 // builder is the headless session a sweep builds with, given its prompt on
 // stdin; --builder haiku runs it on the cheaper model. It prints one JSON
 // event a line as it works and takes --max-budget-usd (claude -p --help).
-func (s Sweep) builder() []string {
-	argv := []string{"claude", "-p", "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose"}
+// It starts with sdlc's own plugins only and no MCP servers: the others'
+// hooks and skills cost it some 8k tokens it does not use (sdlc-fq8).
+func (s Sweep) builder(ctx context.Context) []string {
+	off := map[string]bool{}
+	for id, p := range installedPlugins(ctx) {
+		if p.Enabled && !strings.HasSuffix(id, "@sdlc") {
+			off[id] = false
+		}
+	}
+	settings, _ := json.Marshal(map[string]any{"enabledPlugins": off})
+	argv := []string{"claude", "-p", "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose",
+		"--strict-mcp-config", "--settings", string(settings)}
 	if s.Builder == "haiku" {
 		argv = append(argv, "--model", "haiku")
 	}
@@ -273,8 +283,9 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, name, prompt strin
 	limit := time.Duration(s.Minutes * float64(time.Minute))
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	argv := s.builder()
+	argv := s.builder(ctx)
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Env = append(os.Environ(), "SDLC_HEADLESS=1") // its banner stays quiet; no one reads it
 	// at the limit, ask it to end, and after WaitDelay stop waiting for it
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 10 * time.Second
@@ -347,7 +358,7 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		}
 		return head + "merged"
 	case "ask":
-		if _, err := command(ctx, "gh", "pr", "comment", n, "--body", b.ask); err != nil {
+		if _, err := command(ctx, "gh", b.askArgs(n)...); err != nil {
 			return head + "not asked: " + err.Error()
 		}
 		return head + "asked " + b.name + ": " + p.weight()

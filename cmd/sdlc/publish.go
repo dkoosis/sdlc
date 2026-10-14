@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // A plugin this repo publishes, and the folder that holds it ("." for the root).
@@ -41,22 +42,34 @@ type entry struct {
 
 // freshen makes every merged plugin change live on this machine, whoever
 // merged it and in whichever repo (cc-plugins, sdlc, lintbrush): it
-// refreshes every marketplace, updates each installed plugin whose
-// marketplace now names another version, enables it in settings, and checks
-// that the installed version is the marketplace's, one line each. A failure
-// is reported, not fatal. What it installs loads on /reload-plugins or in
-// the next session: plugins load before the SessionStart hook runs.
+// refreshes each marketplace GitHub has news for, updates each installed
+// plugin whose marketplace now names another version, enables it in
+// settings, and checks that the installed version is the marketplace's, one
+// line each. A failure is reported, not fatal. What it installs loads on
+// /reload-plugins or in the next session: plugins load before the
+// SessionStart hook runs.
 func freshen(ctx context.Context) []string {
-	if _, err := command(ctx, "claude", "plugin", "marketplace", "update"); err != nil {
-		return []string{"✗ plugins not refreshed: claude plugin marketplace update: " + err.Error()}
-	}
 	var markets []market
 	if raw, err := command(ctx, "claude", "plugin", "marketplace", "list", "--json"); err != nil || decode(raw, &markets) != nil {
 		return []string{fmt.Sprintf("✗ plugins not refreshed: claude plugin marketplace list: %v", err)}
 	}
+	var said []string
+	stale := make([]bool, len(markets))
+	var wg sync.WaitGroup
+	for i, m := range markets {
+		wg.Go(func() { stale[i] = behind(ctx, m.Location) })
+	}
+	wg.Wait()
+	for i, m := range markets { // one at a time: each writes claude's marketplace list
+		if !stale[i] {
+			continue
+		}
+		if _, err := command(ctx, "claude", "plugin", "marketplace", "update", m.Name); err != nil {
+			said = append(said, fmt.Sprintf("✗ %s not refreshed: claude plugin marketplace update: %v", m.Name, err))
+		}
+	}
 	have := installedPlugins(ctx)
 	want := map[string]string{}
-	var said []string
 	for _, m := range markets {
 		var c catalog
 		raw, _ := os.ReadFile(filepath.Join(m.Location, ".claude-plugin", "marketplace.json"))
@@ -82,7 +95,10 @@ func freshen(ctx context.Context) []string {
 			want[id] = v
 		}
 	}
-	after := installedPlugins(ctx)
+	after := have
+	if len(want) > 0 {
+		after = installedPlugins(ctx)
+	}
 	for id, v := range want {
 		switch got := after[id]; {
 		case got.Version != v || !exists(got.Path):
@@ -93,6 +109,21 @@ func freshen(ctx context.Context) []string {
 	}
 	slices.Sort(said)
 	return said
+}
+
+// behind is whether a marketplace's clone is not at its origin's HEAD, so
+// refreshing it would bring something new. One that is not a git clone, or
+// whose origin cannot be read, counts as behind.
+func behind(ctx context.Context, dir string) bool {
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
+		return true
+	}
+	head, err := command(ctx, "git", "-C", dir, "rev-parse", "HEAD")
+	if err != nil {
+		return true
+	}
+	remote, err := command(ctx, "git", "-C", dir, "ls-remote", "origin", "HEAD")
+	return err != nil || !strings.HasPrefix(remote, head)
 }
 
 // marketVersion is the version a marketplace names for a plugin: the one
