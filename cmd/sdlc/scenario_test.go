@@ -192,7 +192,7 @@ func TestScenarioBanner(t *testing.T) {
 	epic, bead := w.epic()
 	loose := w.bd("create", "Loose", "--silent")
 	report, err := w.sdlc("")
-	if want := "Ship it (0/1) " + epic + "\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n\n○ Loose (no open epic) " + loose + "\n\n▶ Next (build): start " + bead; err != nil || !strings.Contains(report, want) {
+	if want := "Ship it (0/1) " + epic + "\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n  Last time: no recap found\n\n○ Loose (no open epic) " + loose + "\n\n▶ Next (build): start " + bead; err != nil || !strings.Contains(report, want) {
 		t.Fatalf("got %v\n%s\nwant %q", err, report, want)
 	}
 	hook, err := w.sdlc("", "--hook")
@@ -743,9 +743,8 @@ func TestScenarioWrap(t *testing.T) {
 		t.Errorf("the handoff is not on the epic: %s", got)
 	}
 	w.assertTidied(t)
-	got, _ := w.sdlc("")
-	if g := strings.Join(strings.Fields(got), " "); !strings.Contains(g, ": PR 9 merged.") || strings.Contains(g, "added:") { // the banner wraps to the terminal's width
-		t.Errorf("the banner should show only where the last session left off: got\n%s", got)
+	if got, _ := w.sdlc(""); strings.Contains(got, "PR 9 merged") || strings.Contains(got, "vsq.6") {
+		t.Errorf("the banner reads the handoff; it shows the last recap instead: got\n%s", got)
 	}
 }
 
@@ -772,24 +771,6 @@ func TestScenarioWrapNoEpic(t *testing.T) {
 	}
 	if got := w.bd("comments", done); !strings.Contains(got, "where: PR 9 merged.") {
 		t.Errorf("the handoff is not on the closed task: %s", got)
-	}
-}
-
-// With no epic in progress, the newest handoff's next: is the next step,
-// not the first ready epic's, even behind beads closed since without one.
-func TestScenarioBannerFollowsHandoff(t *testing.T) {
-	w := newWorld(t)
-	w.bd("create", "First", "-t", "epic", "--silent")
-	second := w.bd("create", "Second", "-t", "epic", "--silent")
-	done := w.bd("create", "Fix it", "-t", "task", "--silent")
-	w.bd("close", done)
-	w.bd("comments", "add", done, "handoff:\nwhere: fixed.\nnext: start "+second)
-	for i := range 6 { // merges between sessions close beads with no handoff
-		w.bd("close", w.bd("create", fmt.Sprint("Merged ", i), "-t", "task", "--silent"))
-	}
-	got, err := w.sdlc("")
-	if want := "▶ Next (build): start " + second + "\n  why: the last session's handoff, on " + done + ", names it"; err != nil || !strings.Contains(got, want) {
-		t.Fatalf("got %v\n%s\nwant %q", err, got, want)
 	}
 }
 

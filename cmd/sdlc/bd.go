@@ -44,19 +44,15 @@ func epicState(ctx context.Context, epic bead) (state, error) {
 	if err := bdJSON(ctx, &s.comments, "comments", epic.ID); err != nil {
 		return s, err
 	}
-	lastClosed := ""
 	for _, b := range beads {
 		if b.Type == "event" {
 			continue
 		}
 		s.total++
-		lastClosed = max(lastClosed, b.ClosedAt) // RFC 3339 sorts as text
 		if b.Status != "closed" {
 			s.open = append(s.open, b)
 		}
 	}
-	h, ok := lastHandoff(s.comments)
-	s.handoff = ok && h.CreatedAt > lastClosed
 	return s, nil
 }
 

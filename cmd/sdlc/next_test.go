@@ -19,31 +19,29 @@ func TestNext(t *testing.T) {
 		ask     = bead{ID: "e.4", Title: "Where?", Status: "open", Labels: []string{"needs-dk"}}
 	)
 	tests := []struct {
-		name    string
-		epic    bead
-		total   int
-		open    []bead
-		ready   []bead
-		handoff bool
-		want    string
-		serves  string
+		name   string
+		epic   bead
+		total  int
+		open   []bead
+		ready  []bead
+		want   string
+		serves string
 	}{
-		{"no stage, one bead ready", goal, 3, []bead{ready}, []bead{ready}, false, "start e.2", "build"},
-		{"goal written, still discover", goal, 0, nil, nil, false, "break the epic into beads", "plan"},
-		{"no goal", bead{}, 0, nil, nil, false, "write the epic's goal", "discover"},
-		{"no beads", goal, 0, nil, nil, false, "break the epic into beads", "plan"},
-		{"finish claimed first", goal, 2, []bead{claimed, ready}, []bead{ready}, false, "continue e.1", "build"},
-		{"start ready", goal, 2, []bead{ask, ready}, []bead{ask, ready}, false, "start e.2", "build"},
-		{"ask dk", goal, 2, []bead{blocked, ask}, []bead{ask}, false, "ask dk e.4", "plan"},
-		{"blocked", goal, 1, []bead{blocked}, nil, false, "blocked", "build"},
-		{"all closed, no handoff", goal, 3, nil, nil, false, "leave a handoff", "learn"},
-		{"all closed", goal, 3, nil, nil, true, "check the epic against its goal, then close it", "learn"},
-		{"all closed, Spec: none", bead{Description: goal.Description + "\nSpec: none\n"}, 3, nil, nil, true, "check the epic against its goal, then close it", "learn"},
-		{"all closed, a spec change", bead{Description: goal.Description + "\nSpec: adds R16, sweep\n"}, 3, nil, nil, true, "open its Spec: line as a PR to SPEC.md", "learn"},
+		{"no stage, one bead ready", goal, 3, []bead{ready}, []bead{ready}, "start e.2", "build"},
+		{"goal written, still discover", goal, 0, nil, nil, "break the epic into beads", "plan"},
+		{"no goal", bead{}, 0, nil, nil, "write the epic's goal", "discover"},
+		{"no beads", goal, 0, nil, nil, "break the epic into beads", "plan"},
+		{"finish claimed first", goal, 2, []bead{claimed, ready}, []bead{ready}, "continue e.1", "build"},
+		{"start ready", goal, 2, []bead{ask, ready}, []bead{ask, ready}, "start e.2", "build"},
+		{"ask dk", goal, 2, []bead{blocked, ask}, []bead{ask}, "ask dk e.4", "plan"},
+		{"blocked", goal, 1, []bead{blocked}, nil, "blocked", "build"},
+		{"all closed", goal, 3, nil, nil, "check the epic against its goal, then close it", "learn"},
+		{"all closed, Spec: none", bead{Description: goal.Description + "\nSpec: none\n"}, 3, nil, nil, "check the epic against its goal, then close it", "learn"},
+		{"all closed, a spec change", bead{Description: goal.Description + "\nSpec: adds R16, sweep\n"}, 3, nil, nil, "open its Spec: line as a PR to SPEC.md", "learn"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := state{epic: tt.epic, total: tt.total, open: tt.open, ready: tt.ready, handoff: tt.handoff}
+			s := state{epic: tt.epic, total: tt.total, open: tt.open, ready: tt.ready}
 			got := s.next()
 			if !strings.Contains(got.do, tt.want) || got.stage != tt.serves || got.why == "" {
 				t.Errorf("next = %+v, want it to contain %q, serve %s and say why", got, tt.want, tt.serves)

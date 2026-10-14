@@ -17,15 +17,15 @@ import (
 // NO_COLOR keeps only bold.
 func TestBanner(t *testing.T) {
 	star := fakeNorthStar(t)
-	e := &epicView{id: "e-1", title: "Ship it", stage: "build", closed: 2, total: 5, handoff: "last session: built it"}
-	v := view{star: star, epic: e, work: work{branch: "main"}, next: step{stage: "build", do: "write x", why: "it is ready", skill: "sdlc:task"}}
+	e := &epicView{id: "e-1", title: "Ship it", stage: "build", closed: 2, total: 5}
+	v := view{star: star, epic: e, recap: "Last time: built it", work: work{branch: "main"}, next: step{stage: "build", do: "write x", why: "it is ready", skill: "sdlc:task"}}
 	got := banner(v, plain, 24)
-	want := "▌ ★ sdlc keeps every\n▌   session and agent\n▌   pointed at dk's goal\n\n◼ Ship it (2/5) e-1\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n  last session: built\n    it\n\n▶ Next (build): write x · /sdlc:task\n  why: it is ready\n"
+	want := "▌ ★ sdlc keeps every\n▌   session and agent\n▌   pointed at dk's goal\n\n◼ Ship it (2/5) e-1\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n  Last time: built it\n\n▶ Next (build): write x · /sdlc:task\n  why: it is ready\n"
 	if got != want {
 		t.Errorf("plain banner\n got %q\nwant %q", got, want)
 	}
 	// each open epic with its brief's line, and a bead with no open epic named
-	e.handoff, e.brief = "", "dk sees each epic."
+	v.recap, e.brief = "", "dk sees each epic."
 	v.epics = []epicView{{id: "e-2", title: "Later", brief: outcome("id path project\n  # Brief: Later\n\n  ## Outcome\n\n  dk can\n  find it. Then more.\n\n  Not this.\n")}}
 	v.drift = []bead{{ID: "b-9", Title: "Stray"}}
 	if got, want := banner(v, plain, 80), "◼ Ship it (2/5) e-1\n  dk sees each epic.\n  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn\n\n◼ Later e-2\n  dk can find it.\n○ Stray (no open epic) b-9\n\n▶"; !strings.Contains(got, want) {
@@ -56,19 +56,6 @@ func TestBannerPRsAndNotes(t *testing.T) {
 	}
 }
 
-// What the last session left is its handoff's where:, or an old handoff up
-// to its own next, named the last session's and dated.
-func TestLastSession(t *testing.T) {
-	for in, want := range map[string]string{
-		"handoff:\nwhere: PR 9 merged\nadded: a test\naligned: yes\nnext: ship it": "last session (10-09): PR 9 merged",
-		"handoff: shipped it. Next: dk names the goal":                             "last session (10-09): shipped it",
-	} {
-		if got := lastSession(comment{Text: in, CreatedAt: "2026-10-09T15:00:00Z"}); got != want {
-			t.Errorf("lastSession(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 // A repo with no remote has no GitHub to read: no PRs, and no note saying so.
 func TestNoRemote(t *testing.T) {
 	dir := t.TempDir()
@@ -81,11 +68,10 @@ func TestNoRemote(t *testing.T) {
 	}
 }
 
-// With no epic open, the banner shows the closed epic with the last handoff,
-// and what that session left.
-func TestBannerLastHandoff(t *testing.T) {
-	v := view{star: link{text: "s"}, work: work{branch: "main"}, last: &epicView{id: "e-1", title: "Ship it", handoff: "last session (10-09): shipped"}, next: step{stage: "discover", do: "dk names the next epic's goal", why: "no epic is open"}}
-	want := "▌ ★ s\n\n◻ Ship it (closed) e-1\n  last session (10-09): shipped\n\n▶ Next (discover): dk names the next epic's goal\n  why: no epic is open\n"
+// With no epic open, the banner still shows the last session's recap.
+func TestBannerRecapWithoutEpic(t *testing.T) {
+	v := view{star: link{text: "s"}, recap: "Last time (10-09): shipped", work: work{branch: "main"}, next: step{stage: "discover", do: "dk names the next epic's goal", why: "no epic is open"}}
+	want := "▌ ★ s\n\n  Last time (10-09): shipped\n\n▶ Next (discover): dk names the next epic's goal\n  why: no epic is open\n"
 	if got := banner(v, plain, 80); got != want {
 		t.Errorf("got %q\nwant %q", got, want)
 	}
@@ -187,4 +173,39 @@ func fakeNorthStar(t *testing.T) link {
 		t.Errorf("link: got %q, want %q", star.url, want)
 	}
 	return star
+}
+
+// The banner shows the newest recap by its own time, from any transcript
+// but the current session's, and says so when there is none.
+func TestLastRecap(t *testing.T) {
+	folder := t.TempDir()
+	if got := lastRecap(folder, ""); got != "Last time: no recap found" {
+		t.Errorf("no transcripts: got %q", got)
+	}
+	recap := func(text, at string) string {
+		return `{"type":"system","subtype":"away_summary","content":"` + text + `","timestamp":"` + at + `"}` + "\n"
+	}
+	at := time.Date(2026, 10, 9, 15, 0, 0, 0, time.UTC)
+	for i, f := range []struct{ name, body string }{
+		{"old", recap("old session", "2026-10-08T15:00:00Z")},
+		{"prior", `{"type":"user"}` + "\n" + recap("built it", "2026-10-09T14:00:00Z") + recap("shipped it (disable recaps in /config)", "2026-10-09T15:00:00Z")},
+		{"side", recap("a side session's older recap", "2026-10-09T12:00:00Z")}, // written to last, recapped earlier
+		{"none", `{"type":"user","content":"no recap here"}` + "\n"},
+		{"now", recap("this session", "2026-10-10T15:00:00Z")},
+	} {
+		p := filepath.Join(folder, f.name+".jsonl")
+		if err := os.WriteFile(p, []byte(f.body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, at, at.Add(time.Duration(i)*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := "Last time (" + at.Local().Format("01-02") + "): shipped it"
+	if got := lastRecap(folder, "now"); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got := transcripts("/h", "/Users/dk/Projects/dk/sdlc.x"); got != "/h/.claude/projects/-Users-dk-Projects-dk-sdlc-x" {
+		t.Errorf("transcripts = %q", got)
+	}
 }
