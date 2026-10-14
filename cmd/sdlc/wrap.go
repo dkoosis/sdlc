@@ -248,12 +248,49 @@ func cleanUp(ctx context.Context) (removed, unsaved []string, err error) {
 		return removed, unsaved, err
 	}
 	repair, rerr := exec.CommandContext(ctx, "loto", "doctor", "-repair").CombinedOutput()
-	if msg := strings.Join(strings.Fields(string(repair)), " "); rerr != nil {
+	if rerr != nil {
+		msg := strings.Join(strings.Fields(string(repair)), " ")
 		err = errors.Join(err, fmt.Errorf("loto doctor -repair: %w %s", rerr, msg))
-	} else if msg != "" {
-		removed = append(removed, "loto doctor: "+msg)
+	} else {
+		removed = append(removed, doctorRemoved(string(repair))...)
 	}
 	return removed, unsaved, err
+}
+
+// doctorRemoved names each lock and worktree stamp loto doctor -repair
+// reclaimed, read from the report it prints: a stale lock row is reclaimed
+// when the report says repaired, a stale stamp only when it says the stamps
+// were repaired too.
+func doctorRemoved(report string) []string {
+	var locks, stamps []string
+	var repaired, stampsRepaired bool
+	for _, line := range strings.Split(report, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 2 {
+			continue
+		}
+		switch f[1] {
+		case "stale":
+			if len(f) > 2 && strings.HasPrefix(f[2], "target=") {
+				locks = append(locks, "lock "+strings.TrimPrefix(f[2], "target="))
+			}
+		case "stale_worktree_stamp":
+			if len(f) > 2 && strings.HasPrefix(f[2], "old=") {
+				stamps = append(stamps, "stamp "+strings.TrimPrefix(f[2], "old="))
+			}
+		case "repaired":
+			repaired = true
+		case "repaired-worktree-stamps":
+			stampsRepaired = true
+		}
+	}
+	if !repaired {
+		return nil
+	}
+	if !stampsRepaired {
+		stamps = nil
+	}
+	return append(locks, stamps...)
 }
 
 // readGate gathers the gate from bd, git and GitHub.
