@@ -189,9 +189,9 @@ func rated(ctx context.Context, p pr) pr {
 	if p = rating(ctx, p); p.Rating != "" {
 		return p
 	}
+	p.Score, p.Unscored = score(ctx, p)
 	gh, cancel := context.WithTimeout(ctx, 2*sourceWait)
 	defer cancel()
-	p.Score, p.Unscored = score(ctx, p)
 	level, why := rate(p)
 	text := []rune(level + ": " + why)
 	text = text[:min(len(text), 140)] // GitHub's limit
@@ -328,17 +328,23 @@ func benchNote(b bot, benched map[string]bool) string {
 // score is snipe's 0-1 risk score for p's diff, or nil and why snipe could
 // not give one: no index, no changed Go files, the branch not fetched, or
 // snipe not installed. The index is refreshed first: snipe heals a stale
-// one only for small changes, and gives no score on the rest.
+// one only for small changes, and gives no score on the rest. A full
+// rebuild takes longer than sourceWait, so the refresh has indexWait.
 func score(ctx context.Context, p pr) (*float64, string) {
-	ctx, cancel := context.WithTimeout(ctx, sourceWait)
+	index, cancel := context.WithTimeout(ctx, indexWait)
+	defer cancel()
+	if _, err := command(index, "snipe", "index", "--embed-mode=off"); err != nil {
+		if index.Err() != nil {
+			return nil, "snipe index: no answer in " + indexWait.String()
+		}
+		return nil, "snipe index: " + why(index, err)
+	}
+	ctx, cancel = context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	head := "origin/" + p.Branch
 	base, err := command(ctx, "git", "merge-base", "origin/main", head)
 	if err != nil {
 		return nil, head + " is not fetched"
-	}
-	if _, err := command(ctx, "snipe", "index", "--embed-mode=off"); err != nil {
-		return nil, "snipe index: " + why(ctx, err)
 	}
 	raw, err := command(ctx, "snipe", "risk", base, head, "--format=json")
 	if err != nil {
@@ -346,6 +352,11 @@ func score(ctx context.Context, p pr) (*float64, string) {
 	}
 	return risk(raw)
 }
+
+// indexWait is how long snipe may take to refresh its index before a PR
+// goes unscored. Only merge, ship and the sweep score; the banner reads the
+// rating, so this wait never holds it up.
+const indexWait = 60 * time.Second
 
 // risk reads snipe risk's JSON (snipe's docs/contracts/risk-json.md): the
 // score, or nil and snipe's note when it is degraded.
