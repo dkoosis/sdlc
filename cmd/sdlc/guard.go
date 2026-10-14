@@ -69,14 +69,15 @@ func secretCommand(cmd string) string {
 }
 
 // secretIn is the first path that names a secrets file: .env and its
-// variants (not the examples), .envrc, and keys. A key file has a name
-// before its suffix: the bare suffix is how jq names a field.
+// variants (not the examples), .envrc, keys, and codex's auth.json.
+// A key file has a name before its suffix: the bare suffix is how jq names
+// a field.
 func secretIn(paths []string) string {
 	for _, p := range paths {
 		b := filepath.Base(p)
 		switch {
 		case strings.HasSuffix(b, ".example"), strings.HasSuffix(b, ".sample"), strings.HasSuffix(b, ".template"), b == ".pem", b == ".key":
-		case b == ".env", b == ".envrc", strings.HasPrefix(b, ".env."),
+		case b == ".env", b == ".envrc", strings.HasPrefix(b, ".env."), b == "auth.json" && filepath.Base(filepath.Dir(p)) == ".codex",
 			strings.HasSuffix(b, ".pem"), strings.HasSuffix(b, ".key"):
 			return p
 		}
