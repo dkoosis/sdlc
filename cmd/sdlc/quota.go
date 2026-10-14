@@ -42,6 +42,9 @@ func checkQuotas(ctx context.Context, now time.Time) []quota {
 	for _, q := range qs {
 		q.why = strings.NewReplacer("\t", " ", "\n", " ").Replace(q.why)
 		lines = append(lines, strings.Join([]string{q.name, q.state, q.until, q.why, q.at.Format(time.RFC3339)}, "\t"))
+		if q.state == "usable" {
+			forget(q.name)
+		}
 		if q.state == "benched" && q.until > now.Format(time.DateOnly) {
 			writeBench(bench{name: q.name, until: q.until, why: q.why})
 		}

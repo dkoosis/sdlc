@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -383,18 +384,15 @@ func benchFile() string {
 const overdue = 2 * time.Hour
 
 // reviewNotes is what the banner says about the bots, so a bot that stops
-// reviewing is seen the same day and not weeks later: each bot benched,
-// until when; and each open PR whose bot was asked over two hours ago and
+// reviewing is seen the same day and not weeks later: each bot newly
+// benched or whose check newly broke (botNotes); and each open PR whose bot was asked over two hours ago and
 // has not reviewed, with what the bot last said there, if anything, even
 // once the PR has passed it over (awaits). Codex and cubic show no quota
 // anywhere sdlc can read, so a silence on the PR is the sign. A bot asked by
 // review request leaves no comment to date the ask by, so its silence is not
-// noted.
-func reviewNotes(prs []pr, now time.Time) []string {
-	var notes []string
-	for _, b := range benches(now) {
-		notes = append(notes, b.name+" is benched until "+b.until+", in "+benchFile()+": check its account, and take the line out once it can review")
-	}
+// noted. ack marks botNotes' causes seen, once the banner holds them.
+func reviewNotes(prs []pr, now time.Time) (notes []string, ack func()) {
+	notes, ack = botNotes(now)
 	for _, p := range prs {
 		if reviewedBy(p) != "" {
 			continue
@@ -414,7 +412,72 @@ func reviewNotes(prs []pr, now time.Time) []string {
 			notes = append(notes, note)
 		}
 	}
-	return notes
+	return notes, ack
+}
+
+// seenFile is the causes the banner has shown, a line "name<TAB>why" each,
+// beside benchFile.
+func seenFile() string {
+	return filepath.Join(filepath.Dir(benchFile()), "seen.tsv")
+}
+
+// plans is where each bot's plan, flex capacity or credits are bought.
+var plans = map[string]string{
+	"cubic":   "https://www.cubic.dev/settings",
+	"codex":   "https://chatgpt.com/codex/settings/usage",
+	"copilot": "https://github.com/settings/copilot",
+}
+
+// botNotes is a line for each bot benched (benchFile) or whose quota check
+// broke (quotaFile), on the first banner that sees its cause and not after:
+// the cause is the bot and its why. ack writes seenFile, the causes that
+// still hold, so one that ends and comes back is shown again; forget drops a
+// bot's causes when sdlc sees it usable or benches it anew between banners.
+func botNotes(now time.Time) (notes []string, ack func()) {
+	data, _ := os.ReadFile(seenFile())
+	seen := strings.Split(string(data), "\n")
+	var causes []string
+	note := func(name, why, line string) {
+		cause := name + "\t" + why
+		causes = append(causes, cause)
+		if !slices.Contains(seen, cause) {
+			notes = append(notes, line)
+		}
+	}
+	for _, b := range benches(now) {
+		note(b.name, cmp.Or(b.why, b.until), b.String()+": it resumes then, or sooner with flex capacity or credits on its plan at "+plans[b.name])
+	}
+	quotas, _ := os.ReadFile(quotaFile())
+	for line := range strings.SplitSeq(string(quotas), "\n") {
+		if f := strings.Split(line, "\t"); len(f) > 3 && f[1] == "unknown" {
+			note(f[0], f[3], f[0]+"'s quota check broke ("+f[3]+"): sdlc still asks it, and a limit notice in its reply on a PR still benches it")
+		}
+	}
+	return notes, func() { writeSeen(causes) }
+}
+
+// writeSeen puts causes in seenFile, or removes it when there are none.
+func writeSeen(causes []string) {
+	if len(causes) == 0 {
+		_ = os.Remove(seenFile())
+	} else if os.MkdirAll(filepath.Dir(seenFile()), 0o755) == nil {
+		_ = os.WriteFile(seenFile(), []byte(strings.Join(causes, "\n")+"\n"), 0o644)
+	}
+}
+
+// forget drops name's causes from seenFile, so its next one is shown.
+func forget(name string) {
+	data, err := os.ReadFile(seenFile())
+	if err != nil {
+		return
+	}
+	var causes []string
+	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
+		if line != "" && !strings.HasPrefix(line, name+"\t") {
+			causes = append(causes, line)
+		}
+	}
+	writeSeen(causes)
 }
 
 // firstLine is s's first line, cut to n runes.
@@ -509,6 +572,7 @@ func writeBench(n bench) bool {
 	if os.MkdirAll(filepath.Dir(benchFile()), 0o755) != nil {
 		return false
 	}
+	forget(n.name)
 	return os.WriteFile(benchFile(), []byte(strings.Join(lines, "\n")+"\n"), 0o644) == nil
 }
 

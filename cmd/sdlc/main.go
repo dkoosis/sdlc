@@ -221,7 +221,8 @@ func report(ctx context.Context, star link) (view, error) {
 	}
 	v.prs = g.prs
 	s.prs, s.prUnknown, s.benched = v.prs, g.note != "", benched(time.Now())
-	v.notes = append(v.notes, reviewNotes(v.prs, time.Now())...)
+	bots, ack := reviewNotes(v.prs, time.Now())
+	v.notes = append(v.notes, bots...)
 	if found {
 		m, r, b := s.counts()
 		v.epic = &epicView{id: epic.ID, title: epic.Title, merged: m, review: r, build: b}
@@ -245,6 +246,7 @@ func report(ctx context.Context, star link) (view, error) {
 			v.notes = append(v.notes, n)
 		}
 	}
+	ack()
 	return v, nil
 }
 

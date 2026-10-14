@@ -1071,3 +1071,25 @@ func TestScenarioBannerReadsNoVendor(t *testing.T) {
 	}
 	w.noToken(got)
 }
+
+// The banner says once that cubic is newly benched, with its resume date
+// and what to do, and not on the next run; with no bot benched and every
+// check usable it says nothing of bots (sdlc-sow.6).
+func TestScenarioBannerBotOnce(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.write("state/sdlc/quota.tsv", "codex\tusable\t\tplus plan, under its limit\t2999-01-01T00:00:00Z\ncopilot\tusable\t\tindividual plan, 300 premium requests left\t2999-01-01T00:00:00Z\n")
+	quiet, err := w.sdlc("")
+	if err != nil || strings.Contains(quiet, "cubic") || strings.Contains(quiet, "codex") || strings.Contains(quiet, "copilot") {
+		t.Errorf("every bot usable: %v\n%s", err, quiet)
+	}
+	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\n")
+	first, err := w.sdlc("")
+	want := "cubic benched until 2999-10-23 (monthly limit): it resumes then, or sooner with flex capacity or credits on its plan at https://www.cubic.dev/settings"
+	if err != nil || len(regexp.MustCompile(`(?m)^.*cubic.*$`).FindAllString(first, -1)) != 1 || !strings.Contains(first, want) {
+		t.Errorf("newly benched: %v\n%s\nwant one line %q", err, first, want)
+	}
+	if again, err := w.sdlc(""); err != nil || strings.Contains(again, "cubic") {
+		t.Errorf("the same bench again: %v\n%s", err, again)
+	}
+}
