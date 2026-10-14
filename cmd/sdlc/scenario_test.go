@@ -342,7 +342,7 @@ func TestScenarioMergeNoBotSaysSo(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
 	w.branch("feat")
-	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\n")
+	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n")
 	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
 	w.write("gh/pr-view-7", fmt.Sprintf(medium, 7, `"reviews":[]`))
 	w.git("push", "-q", "origin", "feat:main")
@@ -354,7 +354,7 @@ func TestScenarioMergeNoBotSaysSo(t *testing.T) {
 	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.Contains(got, "merged #7") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
-	want := "pr comment 7 --body Merged with no bot review: cubic benched until 2999-10-23 (monthly limit), codex benched until 2999-10-20\n"
+	want := "pr comment 7 --body Merged with no bot review: cubic benched until 2999-10-23 (monthly limit), codex benched until 2999-10-20, copilot benched until 2999-10-21\n"
 	if c := w.calls(); strings.Count(c, "Merged with no bot review:") != 1 || strings.Index(c, want) < strings.LastIndex(c, "pr merge 7") {
 		t.Errorf("want one %q after the merge; calls:\n%s", want, c)
 	}
