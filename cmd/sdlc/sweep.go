@@ -46,6 +46,7 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	slices.SortFunc(open, func(a, b pr) int { return a.Number - b.Number })
+	checkQuotas(ctx, time.Now())
 	bench := benched(time.Now())
 	for _, o := range open {
 		if o.Draft {

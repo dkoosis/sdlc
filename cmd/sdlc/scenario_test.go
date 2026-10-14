@@ -15,7 +15,7 @@ import (
 
 // One scenario per command, for the wiring no unit test reaches: the built
 // sdlc runs in a scratch world of real git with an origin and real bd, with
-// fakes for gh, snipe, loto and mnemd ahead on PATH that answer from canned files and
+// fakes for gh, curl, snipe, loto and mnemd ahead on PATH that answer from canned files and
 // log what they were asked. The sweep's builder is a stub claude.
 
 var sdlcBin, bdTemplate, gitConfig string
@@ -60,12 +60,17 @@ case "$1 $2" in
 "pr merge") [ ! -e "$WORLD/gh/merge-fails" ]; exit;;
 "api graphql") f=threads;;
 "api repos/"*/statuses) cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
+"api /copilot_internal/user") [ -e "$WORLD/hang" ] && sleep 30; f=copilot; [ -e "$WORLD/gh/copilot" ] || { echo 'HTTP 500' >&2; exit 1; };;
 "api repos/"*/compare/*) cat "$WORLD/gh/behind" 2>/dev/null || echo 0; exit 0;;
 *) exit 0;;
 esac
 cat "$WORLD/gh/$f" 2>/dev/null || echo '[]'`,
 	"snipe": `[ "$1" = risk ] && echo '{"results":[{"score":0,"degraded":false}]}'
 exit 0`,
+	"curl": `echo "$*" >> "$WORLD/curl.log"
+[ -e "$WORLD/hang" ] && sleep 30
+grep -q '^Authorization: Bearer ' && [ -e "$WORLD/curl/usage" ] || { echo 'curl: (22) The requested URL returned error: 401' >&2; exit 22; }
+cat "$WORLD/curl/usage"`,
 	"loto":   `exit 0`,
 	"mnemd":  `exit 0`,
 	"claude": noPlugins,
@@ -86,6 +91,13 @@ type world struct {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	t.Parallel()
+	return serialWorld(t)
+}
+
+// serialWorld is a world for a test timed alone: it runs before the
+// parallel tests start.
+func serialWorld(t *testing.T) *world {
+	t.Helper()
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	w := &world{t: t, dir: dir, work: dir + "/work"}
 	w.env = append(os.Environ(), "WORLD="+dir, "HOME="+dir, "PATH="+dir+"/bin:"+os.Getenv("PATH"),
@@ -842,4 +854,126 @@ func TestScenarioInflight(t *testing.T) {
 	if !strings.Contains(got, epic+"  Ship it → /sdlc:task") || strings.Contains(got, "Label beads") {
 		t.Errorf("a second run does not show the change:\n%s", got)
 	}
+}
+
+// token is the faked codex access token, which nothing may print or write.
+const token = "tok-SECRET-123"
+
+// codexAuth writes the world's ~/.codex/auth.json with token.
+func (w *world) codexAuth() {
+	w.write(".codex/auth.json", `{"tokens":{"access_token":"`+token+`","account_id":"acct-1"}}`)
+}
+
+// noToken fails t if the output or any file sdlc writes or logs holds token.
+func (w *world) noToken(out string) {
+	w.t.Helper()
+	for _, f := range []string{"state/sdlc/benched.tsv", "state/sdlc/quota.tsv", "gh.log", "curl.log"} {
+		if b, _ := os.ReadFile(w.dir + "/" + f); strings.Contains(string(b), token) {
+			w.t.Errorf("%s holds the token:\n%s", f, b)
+		}
+	}
+	if strings.Contains(out, token) {
+		w.t.Errorf("the output holds the token:\n%s", out)
+	}
+}
+
+// A vendor that says a bot is out of quota benches it before it is asked:
+// Copilot with no premium requests left until its reset day, and codex at
+// its limit until its window resets; the PR goes to the next bot in turn
+// (sdlc-sow.5).
+func TestScenarioSweepBenchesOnQuota(t *testing.T) {
+	reset := time.Date(2999, 10, 20, 0, 0, 0, 0, time.Local).Unix()
+	for name, tt := range map[string]struct {
+		pr          int
+		fake, reply string
+		want, bench string
+	}{
+		"copilot": {5, "gh/copilot", `{"copilot_plan":"individual","quota_reset_date":"2999-11-01","quota_snapshots":{"premium_interactions":{"entitlement":300,"remaining":0,"percent_remaining":0}}}`,
+			"#5 feat: x: asked codex: ", "copilot\t2999-11-01\tindividual plan: no premium requests left until 2999-11-01\n"},
+		"codex": {4, "curl/usage", fmt.Sprintf(`{"plan_type":"plus","rate_limit":{"limit_reached":true,"primary_window":{"used_percent":40,"reset_at":1},"secondary_window":{"used_percent":100,"reset_at":%d}},"code_review_rate_limit":null}`, reset),
+			"#4 feat: x: asked cubic: ", "codex\t2999-10-20\tplus plan: limit reached until " + time.Unix(reset, 0).Format(time.RFC3339) + "\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			w.branch("feat")
+			w.codexAuth()
+			w.write(tt.fake, tt.reply)
+			w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 60 lines of code")
+			w.write("gh/pr-list-open", fmt.Sprintf(`[{"number":%d,"isDraft":false}]`, tt.pr))
+			p := strings.Replace(pull(tt.pr, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
+			w.write(fmt.Sprintf("gh/pr-view-%d", tt.pr), p)
+			got, err := w.sdlc("", "sweep", "-t", "0")
+			if err != nil || !strings.HasPrefix(got, tt.want) {
+				t.Fatalf("got %v\n%s\nwant %q", err, got, tt.want)
+			}
+			if data, _ := os.ReadFile(w.dir + "/state/sdlc/benched.tsv"); string(data) != tt.bench {
+				t.Errorf("bench file: %q, want %q", data, tt.bench)
+			}
+			w.noToken(got)
+		})
+	}
+}
+
+// A vendor read that fails, hangs or gives JSON without its fields records
+// unknown, with why, benches no one, and the bot is asked all the same; the
+// token is never printed or written.
+func TestScenarioSweepAsksWhenQuotaUnknown(t *testing.T) {
+	for name, tt := range map[string]struct {
+		copilot, why string
+	}{
+		"error":           {"", "HTTP 500"},
+		"timeout":         {"hang", "no answer in " + sourceWait.String()},
+		"unexpected JSON": {`{"copilot_plan":"individual"}`, "gave no quota_snapshots.premium_interactions.remaining"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			w.branch("feat")
+			w.codexAuth()
+			switch tt.copilot {
+			case "":
+			case "hang":
+				w.write("hang", "")
+			default:
+				w.write("gh/copilot", tt.copilot)
+			}
+			w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
+exit 0`)
+			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+			w.write("gh/pr-view-5", pull(5, ""))
+			got, err := w.sdlc("", "sweep", "-t", "0")
+			if err != nil || !strings.HasPrefix(got, "#5 feat: x: asked copilot: ") {
+				t.Fatalf("got %v\n%s", err, got)
+			}
+			data, _ := os.ReadFile(w.dir + "/state/sdlc/quota.tsv")
+			lines := strings.Split(string(data), "\n")
+			if len(lines) != 3 || !strings.HasPrefix(lines[0], "codex\tunknown\t\tcurl ") || !strings.HasPrefix(lines[1], "copilot\tunknown\t\t") || !strings.Contains(lines[1], tt.why) {
+				t.Errorf("quota file:\n%s", data)
+			}
+			if _, err := os.Stat(w.dir + "/state/sdlc/benched.tsv"); err == nil {
+				t.Error("an unknown quota benched a bot")
+			}
+			w.noToken(got)
+		})
+	}
+}
+
+// The banner reads no vendor: with every vendor hanging it finishes within
+// the source deadline and asks neither. It runs alone, so its time is its
+// own.
+func TestScenarioBannerReadsNoVendor(t *testing.T) {
+	w := serialWorld(t)
+	w.epic()
+	w.codexAuth()
+	w.write("hang", "")
+	start := time.Now()
+	got, err := w.sdlc("")
+	if took := time.Since(start); err != nil || took >= sourceWait {
+		t.Fatalf("took %v: %v\n%s", took, err, got)
+	}
+	if _, err := os.Stat(w.dir + "/curl.log"); err == nil || strings.Contains(w.calls(), "copilot_internal") {
+		t.Errorf("the banner asked a vendor; gh calls:\n%s", w.calls())
+	}
+	w.noToken(got)
 }

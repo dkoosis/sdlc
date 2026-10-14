@@ -36,6 +36,7 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	checkQuotas(ctx, time.Now())
 	benchNotices(p, time.Now())
 	_, _, reason := waitsOn(p, threads, benched(time.Now()))
 	if p.State == "CLOSED" {
