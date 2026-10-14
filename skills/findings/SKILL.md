@@ -1,6 +1,6 @@
 ---
 name: findings
-description: Answers every review finding on a pull request: fixed, or declined with a reason. Use when a review has come back and before the PR merges.
+description: Answers every review finding on a PR: fixed, or declined. A declined finding on the pull request carries its reason. Use when a review has come back and before the PR merges.
 ---
 
 Stored on GitHub, as a reply in each finding's own thread. The exemplar is

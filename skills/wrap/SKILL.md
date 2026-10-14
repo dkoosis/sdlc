@@ -1,6 +1,6 @@
 ---
 name: wrap
-description: Ends a session: checks the epic still serves the North Star, notes what was added and removed, and writes the handoff. Use at the end of every session.
+description: Ends a session and writes the handoff. It checks the epic still serves the North Star and notes what was added and removed. Use at the end of every session.
 ---
 
 Run `sdlc wrap`. It prints what the session changed since the epic's

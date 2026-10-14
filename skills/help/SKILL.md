@@ -1,6 +1,6 @@
 ---
 name: help
-description: Says which sdlc skill fits the situation, and where each artifact sdlc writes lives. Use when dk or an agent does not know what is open, which skill to use, or where a thing belongs.
+description: Says which sdlc skill fits the situation. It also says where each artifact sdlc writes lives. Use when dk or an agent does not know what is open, which skill to use, or where a thing belongs.
 ---
 
 Recommend the next thing to type; don't run it. Open a skill's `SKILL.md` before saying what it does.

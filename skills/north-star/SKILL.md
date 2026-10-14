@@ -1,6 +1,6 @@
 ---
 name: north-star
-description: Writes the project's North Star: the goal in one headline and the measures it moves, each pointing in a direction. Use when a project has no North Star, or its goal has changed.
+description: Writes the project's North Star, its goal and measures. The goal is one headline, and each measure it moves points in a direction. Use when a project has no North Star, or its goal has changed.
 ---
 
 Stored in the vault, not the repo, as a nug of kind `project/north-star` whose
