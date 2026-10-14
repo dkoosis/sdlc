@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"os/exec"
 	"slices"
 	"testing"
 )
@@ -33,5 +35,33 @@ func TestTouched(t *testing.T) {
 		if got := touched(tt.plugins, files); !slices.Equal(got, tt.want) {
 			t.Errorf("%s: got %v, want %v", tt.name, got, tt.want)
 		}
+	}
+}
+
+// A marketplace is refreshed only when its clone is behind its origin, or is
+// not a clone at all (claude-plugins-official is a snapshot).
+func TestBehind(t *testing.T) {
+	git := func(dir string, args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	origin, clone, snapshot := t.TempDir(), t.TempDir(), t.TempDir()
+	git(origin, "init", "-q")
+	git(origin, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--no-verify", "--allow-empty", "-m", "one")
+	git(clone, "clone", "-q", origin, ".")
+	if behind(t.Context(), clone) {
+		t.Error("an up-to-date clone counts as behind")
+	}
+	git(origin, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--no-verify", "--allow-empty", "-m", "two")
+	if !behind(t.Context(), clone) {
+		t.Error("a clone its origin has moved past does not count as behind")
+	}
+	if err := os.WriteFile(snapshot+"/marketplace.json", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !behind(t.Context(), snapshot) {
+		t.Error("a folder that is not a clone does not count as behind")
 	}
 }

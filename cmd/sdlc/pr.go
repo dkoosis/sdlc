@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -165,9 +166,11 @@ func openPRs(ctx context.Context) ([]pr, string) {
 	if err := ghJSON(gh, &prs, "pr", "list", "--state", "open", "--json", prFields); err != nil {
 		return nil, "GitHub unavailable: " + why(gh, err)
 	}
+	var wg sync.WaitGroup
 	for i := range prs {
-		prs[i] = rating(ctx, prs[i])
+		wg.Go(func() { prs[i] = rating(ctx, prs[i]) })
 	}
+	wg.Wait()
 	return prs, ""
 }
 

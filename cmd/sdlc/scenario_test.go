@@ -248,7 +248,7 @@ esac`)
 		t.Fatalf("a merged version was not installed:\n%s", got)
 	}
 	log, _ := os.ReadFile(w.dir + "/claude.log")
-	for _, want := range []string{"plugin marketplace update\n", "plugin update p@m\n", "plugin enable p@m\n"} {
+	for _, want := range []string{"plugin marketplace update m\n", "plugin update p@m\n", "plugin enable p@m\n"} {
 		if !strings.Contains(string(log), want) {
 			t.Errorf("claude never ran %q; ran:\n%s", want, log)
 		}
