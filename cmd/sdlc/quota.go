@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -26,14 +27,16 @@ func quotaFile() string {
 	return filepath.Join(filepath.Dir(benchFile()), "quota.tsv")
 }
 
-// checkQuotas reads codex's and Copilot's plan and usage from each vendor
-// at once, before the sweep or merge asks either, records what each said,
-// and benches a bot out of quota until its reset day.
+// checkQuotas reads cubic's, codex's and Copilot's plan and usage from
+// each vendor at once, before the sweep or merge asks any, records what each
+// said, and benches a bot out of quota until its reset day.
 func checkQuotas(ctx context.Context, now time.Time) []quota {
-	qs := make([]quota, 2)
+	reads := []func(context.Context, time.Time) quota{cubicQuota, codexQuota, copilotQuota}
+	qs := make([]quota, len(reads))
 	var wg sync.WaitGroup
-	wg.Go(func() { qs[0] = codexQuota(ctx, now) })
-	wg.Go(func() { qs[1] = copilotQuota(ctx, now) })
+	for i, read := range reads {
+		wg.Go(func() { qs[i] = read(ctx, now) })
+	}
 	wg.Wait()
 	var lines []string
 	for _, q := range qs {
@@ -109,10 +112,7 @@ func codexQuota(ctx context.Context, now time.Time) quota {
 		q.why = "~/.codex/auth.json holds no tokens.access_token"
 		return q
 	}
-	cmd := exec.CommandContext(ctx, "curl", "-sS", "--fail", "-H", "@-", codexUsage)
-	cmd.WaitDelay = time.Second
-	cmd.Stdin = strings.NewReader("Authorization: Bearer " + auth.Tokens.Access + "\nChatGPT-Account-Id: " + auth.Tokens.Account + "\n")
-	out, err := cmd.Output()
+	out, err := curl(ctx, "Authorization: Bearer "+auth.Tokens.Access+"\nChatGPT-Account-Id: "+auth.Tokens.Account, codexUsage)
 	if err != nil {
 		q.why = "curl " + codexUsage + ": " + why(ctx, err)
 		return q
@@ -156,5 +156,133 @@ func codexQuota(ctx context.Context, now time.Time) quota {
 	// the day it resets on is still out, unless it resets at its start
 	day := time.Unix(reset, 0).Add(24*time.Hour - time.Nanosecond).Format(time.DateOnly)
 	q.state, q.until, q.why = "benched", day, reply.Plan+" plan: limit reached until "+time.Unix(reset, 0).Format(time.RFC3339)
+	return q
+}
+
+// curl runs curl with headers on stdin, so a secret among them is never in
+// an argument, an error or a log.
+func curl(ctx context.Context, headers string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "curl", append([]string{"-sS", "--fail", "-H", "@-"}, args...)...)
+	cmd.WaitDelay = time.Second
+	cmd.Stdin = strings.NewReader(headers + "\n")
+	return cmd.Output()
+}
+
+// cubicMCP is cubic's MCP server; cubicOrg is dk's organization there, as
+// its list_organizations names it.
+const (
+	cubicMCP = "https://www.cubic.dev/api/mcp"
+	cubicOrg = "dkoosis"
+)
+
+// cubicQuota reads cubic's subscription through its MCP server with dk's
+// personal key, from keyring at call time: reviewUsage at or over its limit
+// benches cubic until it resets. The same key can call tools that spend
+// money, so only initialize and get_subscription are ever sent.
+func cubicQuota(ctx context.Context, now time.Time) quota {
+	ctx, cancel := context.WithTimeout(ctx, sourceWait)
+	defer cancel()
+	q := quota{name: cubic.name, state: "unknown", at: now}
+	key, err := command(ctx, "keyring", "get", "--raw", "sdlc", "cubic")
+	var exit *exec.ExitError
+	switch {
+	case errors.As(err, &exit) && exit.ExitCode() == 3:
+		q.why = "no key: keyring set sdlc cubic"
+		return q
+	case errors.As(err, &exit) && exit.ExitCode() == 4:
+		q.why = "the keychain is locked: unlock it for keyring get sdlc cubic"
+		return q
+	case err != nil:
+		q.why = "keyring get sdlc cubic: " + why(ctx, err)
+		return q
+	case key == "":
+		q.why = "the key is empty: keyring set sdlc cubic"
+		return q
+	}
+	headers := "Authorization: Bearer " + key + "\nContent-Type: application/json\nAccept: application/json, text/event-stream"
+	call := func(body string) (head, reply string, err error) {
+		out, err := curl(ctx, headers, "-i", "--data", body, cubicMCP)
+		if w := ""; err != nil {
+			if w = why(ctx, err); strings.Contains(w, "401") {
+				w = "the key is dead: make a new one at cubic.dev, Settings, API, CLI & MCP, and keyring set sdlc cubic"
+			} else {
+				w = "curl " + cubicMCP + ": " + w
+			}
+			return "", "", errors.New(w)
+		}
+		head, reply, _ = strings.Cut(strings.ReplaceAll(string(out), "\r\n", "\n"), "\n\n")
+		// a streamed reply is server-sent events: its JSON is the last data line
+		for line := range strings.Lines(reply) {
+			if d, ok := strings.CutPrefix(line, "data: "); ok {
+				reply = d
+			}
+		}
+		return head, reply, nil
+	}
+	head, reply, err := call(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"sdlc","version":"1"}}}`)
+	if err != nil {
+		q.why = err.Error()
+		return q
+	}
+	for line := range strings.Lines(head) {
+		if k, v, _ := strings.Cut(line, ":"); strings.EqualFold(k, "Mcp-Session-Id") {
+			headers += "\nMcp-Session-Id: " + strings.TrimSpace(v)
+		}
+	}
+	// every request after initialize names the version the server agreed to
+	var init struct {
+		Result struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		} `json:"result"`
+	}
+	if decode(reply, &init) == nil && init.Result.ProtocolVersion != "" {
+		headers += "\nMCP-Protocol-Version: " + init.Result.ProtocolVersion
+	}
+	if _, _, err := call(`{"jsonrpc":"2.0","method":"notifications/initialized"}`); err != nil {
+		q.why = err.Error()
+		return q
+	}
+	_, reply, err = call(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_subscription","arguments":{"organization":"` + cubicOrg + `"}}}`)
+	if err != nil {
+		q.why = err.Error()
+		return q
+	}
+	var sub struct {
+		Result struct {
+			Sub struct {
+				Plan   string `json:"plan"`
+				Status string `json:"status"`
+				Usage  *struct {
+					Used   float64 `json:"used"`
+					Limit  float64 `json:"limit"`
+					Resets string  `json:"resetsAt"`
+				} `json:"reviewUsage"`
+				Flex struct {
+					Failed bool `json:"hasFailedPayment"`
+				} `json:"flexCapacity"`
+			} `json:"structuredContent"`
+		} `json:"result"`
+	}
+	s := &sub.Result.Sub
+	if decode(reply, &sub) != nil || s.Usage == nil || s.Status == "" {
+		q.why = cubicMCP + " get_subscription gave no status or reviewUsage"
+		return q
+	}
+	if s.Status != "active" || s.Flex.Failed {
+		q.why = fmt.Sprintf("the %s plan is unpaid: status %s, failed payment %t", s.Plan, s.Status, s.Flex.Failed)
+		return q
+	}
+	if s.Usage.Used < s.Usage.Limit {
+		q.state, q.why = "usable", fmt.Sprintf("%s plan, %.0f of %.0f review lines used", s.Plan, s.Usage.Used, s.Usage.Limit)
+		return q
+	}
+	reset, err := time.Parse(time.RFC3339, s.Usage.Resets)
+	if err != nil {
+		q.why = "cubic has used its review lines and gave no reviewUsage.resetsAt"
+		return q
+	}
+	// the day it resets on is still out, unless it resets at its start
+	day := reset.Local().Add(24*time.Hour - time.Nanosecond).Format(time.DateOnly)
+	q.state, q.until, q.why = "benched", day, fmt.Sprintf("%s plan: %.0f of %.0f review lines used until %s", s.Plan, s.Usage.Used, s.Usage.Limit, reset.Local().Format(time.RFC3339))
 	return q
 }
