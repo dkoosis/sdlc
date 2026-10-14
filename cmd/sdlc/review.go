@@ -5,22 +5,51 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// bot is a review bot: the login its reviews arrive under and the PR
-// comment that asks it (REVIEWERS.md, the table).
+// bot is a review bot: the login its reviews arrive under and how it is
+// asked (REVIEWERS.md, the table): the PR comment that asks it, or, with
+// none, a review request for its login. refuses matches the body of a
+// review that is a refusal, not a review; nil when the bot refuses only in
+// comments.
 type bot struct {
 	name, login, ask string
+	refuses          *regexp.Regexp
 }
 
 var (
-	codex = bot{"codex", "chatgpt-codex-connector", "@codex review"}
-	cubic = bot{"cubic", "cubic-dev-ai", "@cubic-dev-ai review this PR"}
+	codex   = bot{"codex", "chatgpt-codex-connector", "@codex review", nil}
+	cubic   = bot{"cubic", "cubic-dev-ai", "@cubic-dev-ai review this PR", nil}
+	copilot = bot{"copilot", "copilot-pull-request-reviewer", "", regexp.MustCompile(`Copilot was unable to review this pull request because .* quota|Copilot (encountered an error|was unable to review)`)}
 )
+
+// askArgs is the gh command that asks b to review PR n.
+func (b bot) askArgs(n string) []string {
+	if b.ask == "" {
+		return []string{"pr", "edit", n, "--add-reviewer", "@" + b.name}
+	}
+	return []string{"pr", "comment", n, "--body", b.ask}
+}
+
+// asked is whether b has been asked to review p: its ask comment is on p,
+// or b is a requested reviewer, or it has answered with a review event, as
+// a refusal is one and GitHub drops the request once it answers.
+func (b bot) asked(p pr) bool {
+	if b.ask != "" {
+		return slices.ContainsFunc(p.Comments, func(c say) bool { return strings.TrimSpace(c.Body) == b.ask })
+	}
+	return slices.ContainsFunc(p.ReviewRequests, func(r struct {
+		Login string `json:"login"`
+	}) bool {
+		return r.Login == b.login
+	}) ||
+		slices.ContainsFunc(p.Reviews, func(r say) bool { return r.Author.Login == b.login })
+}
 
 // The routing table: who reviews a change, by snipe's 0-1 risk score and
 // the lines of code changed. Bot review is scarce and costly, and scoring
@@ -40,7 +69,7 @@ const (
 )
 
 // rotation is the bots that take turns on the PRs that get one, in order.
-var rotation = []bot{cubic, codex}
+var rotation = []bot{cubic, codex, copilot}
 
 // say is a comment or a review on a PR.
 type say struct {
@@ -187,13 +216,15 @@ func reviewer(p pr, benched map[string]bool) string {
 }
 
 // awaits is the bot p still needs a review from, and whether it has been
-// asked. A review is a review object from the bot's login, or codex's
-// comment that it found nothing, which starts "Codex Review:"; its other
-// comments are not read. One reviewer per PR: once any bot has reviewed,
-// p awaits no one. A bot asked over overdue ago that has neither reviewed
-// nor replied is passed over, once, for the next bot in turn among those
-// not benched: it may only be slow, so it is not benched, and a second
-// silence on the PR is waited on (sdlc-sow.4).
+// asked. A review is a review object from the bot's login that is not a
+// refusal, or codex's comment that it found nothing, which starts "Codex
+// Review:"; its other comments are not read. One reviewer per PR: once any
+// bot has reviewed, p awaits no one. A bot asked over overdue ago that has
+// neither reviewed nor replied is passed over, once, for the next bot in
+// turn among those not benched: it may only be slow, so it is not benched,
+// and a second silence on the PR is waited on (sdlc-sow.4). A bot asked by
+// review request leaves no comment to date the ask by, so it is not passed
+// over.
 func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool) {
 	if reviewedBy(p) != "" {
 		return bot{}, false, false
@@ -204,9 +235,9 @@ func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool
 		return bot{}, false, false
 	}
 	b = rotation[i]
-	asked, at := askedAt(p, b)
-	if !asked || now.Sub(at) < overdue || replied(p, b, at) {
-		return b, asked, true
+	dated, at := askedAt(p, b)
+	if !dated || now.Sub(at) < overdue || replied(p, b, at) {
+		return b, b.asked(p), true
 	}
 	for k := 1; k < len(rotation); k++ {
 		if next := rotation[(i+k)%len(rotation)]; !benched[next.name] {
@@ -214,12 +245,14 @@ func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool
 			break
 		}
 	}
-	asked, _ = askedAt(p, b)
-	return b, asked, true
+	return b, b.asked(p), true
 }
 
-// askedAt is whether bot b has been asked to review p, and when.
+// askedAt is whether bot b has been asked to review p by comment, and when.
 func askedAt(p pr, b bot) (bool, time.Time) {
+	if b.ask == "" {
+		return false, time.Time{}
+	}
 	i := slices.IndexFunc(p.Comments, func(c say) bool { return strings.TrimSpace(c.Body) == b.ask })
 	if i < 0 {
 		return false, time.Time{}
@@ -236,7 +269,7 @@ func replied(p pr, b bot, at time.Time) bool {
 func reviewedBy(p pr) string {
 	for _, r := range p.Reviews {
 		for _, b := range rotation {
-			if r.Author.Login == b.login {
+			if r.Author.Login == b.login && (b.refuses == nil || !b.refuses.MatchString(r.Body)) {
 				return b.name
 			}
 		}
@@ -332,7 +365,9 @@ const overdue = 2 * time.Hour
 // until when; and each open PR whose bot was asked over two hours ago and
 // has not reviewed, with what the bot last said there, if anything, even
 // once the PR has passed it over (awaits). Codex and cubic show no quota
-// anywhere sdlc can read, so a silence on the PR is the sign.
+// anywhere sdlc can read, so a silence on the PR is the sign. A bot asked by
+// review request leaves no comment to date the ask by, so its silence is not
+// noted.
 func reviewNotes(prs []pr, now time.Time) []string {
 	var notes []string
 	data, _ := os.ReadFile(benchFile())
@@ -388,7 +423,20 @@ func benched(now time.Time) map[string]bool {
 func reviewStep(p pr, b bot, asked bool) step {
 	n := strconv.Itoa(p.Number)
 	if !asked {
-		return step{stage: "test", do: fmt.Sprintf("ask %s to review #%s: gh pr comment %s --body %q", b.name, n, n, b.ask), why: p.weight() + ", which is worth a review by " + b.name}
+		return step{stage: "test", do: "ask " + b.name + " to review #" + n + ": gh " + shellWords(b.askArgs(n)), why: p.weight() + ", which is worth a review by " + b.name}
 	}
 	return step{stage: "test", do: "wait for " + b.name + "'s review on #" + n + ": gh pr view " + n + " --comments", why: b.name + " was asked and has left no review; if its comment says it is out of budget, add the line \"" + b.name + "<TAB>the day it resumes, as YYYY-MM-DD\" to " + benchFile()}
+}
+
+// shellWords is args as one shell command line, each word with a space
+// quoted.
+func shellWords(args []string) string {
+	words := make([]string, len(args))
+	for i, a := range args {
+		if strings.ContainsAny(a, " \t") {
+			a = strconv.Quote(a)
+		}
+		words[i] = a
+	}
+	return strings.Join(words, " ")
 }

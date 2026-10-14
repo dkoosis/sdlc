@@ -1,6 +1,6 @@
 ---
 name: ship
-description: Opens the pull request for the work on this branch, or pushes new commits to it. Use when dk says ship, open the PR, or the work is ready for review.
+description: Opens the PR for this branch, or pushes new commits to it. The pull request carries the work on this branch. Use when dk says ship, open the PR, or the work is ready for review.
 ---
 
 Follow `/sdlc:pr`: it writes the body and ends by running

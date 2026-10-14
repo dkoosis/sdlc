@@ -127,7 +127,7 @@ func bumpPlugins(ctx context.Context) error {
 	if _, err := command(ctx, "git", append([]string{"-C", root, "add", "--"}, bumped...)...); err != nil {
 		return err
 	}
-	_, err = command(ctx, "git", "-C", root, "commit", "-q", "-m", "build: bump the version of each plugin this branch changes")
+	_, err = command(ctx, "git", "-C", root, "commit", "-q", "-m", "chore: bump the version of each plugin this branch changes")
 	return err
 }
 

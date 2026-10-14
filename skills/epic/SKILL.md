@@ -1,6 +1,6 @@
 ---
 name: epic
-description: Writes an epic bead: a title naming the done state, its goal and the North Star measure it moves, what will be true, and its acceptance criteria. Use when a goal is too big for one bead.
+description: Writes an epic bead with its goal and acceptance criteria. Its title names the done state, and it names the North Star measure it moves and what will be true. Use when a goal is too big for one bead.
 ---
 
 Stored in bd as a bead of type epic; the whole body is its description. The

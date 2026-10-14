@@ -24,7 +24,7 @@ func at(s float64) *float64 { return &s }
 func TestReviewer(t *testing.T) {
 	code := func(lines int) []file { return []file{{Path: "cmd/sdlc/next.go", Additions: lines}} }
 	cuts := []file{{Path: "cmd/sdlc/next_test.go", Deletions: 5}}
-	all := map[string]bool{"cubic": true, "codex": true}
+	all := map[string]bool{"cubic": true, "codex": true, "copilot": true}
 	tests := []struct {
 		name    string
 		pr      pr
@@ -34,20 +34,21 @@ func TestReviewer(t *testing.T) {
 		{"markdown only: no one", pr{Score: at(0.9), Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
 		{"tests only: no one", pr{Files: []file{{Path: "cmd/sdlc/next_test.go", Additions: 400}}}, nil, ""},
 		{"only deletes test lines: a bot", pr{Number: 1, Files: cuts}, nil, "codex"},
-		{"low and small, deletes test lines: a bot", pr{Number: 2, Score: at(0.1), Files: append(code(24), cuts...)}, nil, "cubic"},
+		{"low and small, deletes test lines: a bot", pr{Number: 2, Score: at(0.1), Files: append(code(24), cuts...)}, nil, "copilot"},
 		{"deletes test lines, every bot benched: it waits for the rotation's first", pr{Number: 1, Files: cuts}, all, "cubic"},
 		{"low and small: no one", pr{Score: at(0.1), Files: code(24)}, nil, ""},
-		{"low, an even PR: cubic's turn", pr{Number: 4, Score: at(0.1), Files: code(25)}, nil, "cubic"},
-		{"low, the next PR: codex's turn", pr{Number: 5, Score: at(0.1), Files: code(25)}, nil, "codex"},
-		{"medium, the same number as the low: the same bot", pr{Number: 4, Score: at(0.25), Files: code(3)}, nil, "cubic"},
-		{"medium, the next PR: codex's turn", pr{Number: 5, Score: at(0.3), Files: code(3)}, nil, "codex"},
-		{"low, codex benched: cubic on codex's turn", pr{Number: 5, Score: at(0.1), Files: code(25)}, map[string]bool{"codex": true}, "cubic"},
-		{"low, codex benched: cubic on its own", pr{Number: 4, Score: at(0.1), Files: code(25)}, map[string]bool{"codex": true}, "cubic"},
-		{"medium, cubic benched: codex on cubic's turn", pr{Number: 4, Score: at(0.3), Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
-		{"medium, cubic benched: codex on its own", pr{Number: 5, Score: at(0.3), Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
+		{"low, PR 3: cubic's turn", pr{Number: 3, Score: at(0.1), Files: code(25)}, nil, "cubic"},
+		{"low, PR 4: codex's turn", pr{Number: 4, Score: at(0.1), Files: code(25)}, nil, "codex"},
+		{"low, PR 5: copilot's turn", pr{Number: 5, Score: at(0.1), Files: code(25)}, nil, "copilot"},
+		{"medium, the same number as the low: the same bot", pr{Number: 4, Score: at(0.25), Files: code(3)}, nil, "codex"},
+		{"medium, PR 5: copilot's turn", pr{Number: 5, Score: at(0.3), Files: code(3)}, nil, "copilot"},
+		{"low, codex benched: the two left take turns", pr{Number: 4, Score: at(0.1), Files: code(25)}, map[string]bool{"codex": true}, "cubic"},
+		{"low, codex benched: copilot on the next", pr{Number: 5, Score: at(0.1), Files: code(25)}, map[string]bool{"codex": true}, "copilot"},
+		{"medium, cubic benched: codex on cubic's turn", pr{Number: 6, Score: at(0.3), Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
+		{"medium, cubic and codex benched: copilot on its own", pr{Number: 4, Score: at(0.3), Files: code(3)}, map[string]bool{"cubic": true, "codex": true}, "copilot"},
 		{"medium, every bot benched: no one", pr{Score: at(0.3), Files: code(3)}, all, ""},
-		{"high: the PR's turn, then dk", pr{Number: 5, Score: at(0.35), Files: code(3)}, nil, "codex"},
-		{"high, cubic benched: codex", pr{Number: 4, Score: at(0.4), Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
+		{"high: the PR's turn, then dk", pr{Number: 5, Score: at(0.35), Files: code(3)}, nil, "copilot"},
+		{"high, cubic benched: codex", pr{Number: 6, Score: at(0.4), Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
 		{"high, every bot benched: it waits for the rotation's first", pr{Number: 5, Score: at(0.4), Files: code(3)}, all, "cubic"},
 		{"on dk's row, markdown only, every bot benched: no bot", pr{Files: []file{{Path: "SPEC.md", Additions: 40}}}, all, ""},
 		{"on dk's row, markdown only: no bot", pr{Files: []file{{Path: "SPEC.md", Additions: 40}}}, nil, ""},
@@ -96,6 +97,18 @@ func TestAwaits(t *testing.T) {
 		return p
 	}
 	ask := by("dkoosis", cubic.ask)
+	// turn is a PR on copilot's turn, with the reviewers requested and the
+	// reviews left.
+	turn := func(requested []string, reviews []say) pr {
+		p := with(nil, reviews)
+		p.Number = 5
+		for _, login := range requested {
+			p.ReviewRequests = append(p.ReviewRequests, struct {
+				Login string `json:"login"`
+			}{login})
+		}
+		return p
+	}
 	tests := []struct {
 		name      string
 		pr        pr
@@ -110,6 +123,11 @@ func TestAwaits(t *testing.T) {
 		{"codex is running: still the bot", with([]say{ask, by(codex.login, "<!-- codex-pull-request-review-summary -->\n## Codex Review Summary")}, nil), "cubic", true},
 		{"another bot reviewed: no one", with(nil, []say{by(codex.login, "")}), "", false},
 		{"dk reviewed: still the bot", with(nil, []say{by("dkoosis", "")}), "cubic", false},
+		{"copilot's turn, not asked", turn(nil, nil), "copilot", false},
+		{"copilot requested: asked", turn([]string{copilot.login}, nil), "copilot", true},
+		{"copilot reviewed: no one", turn(nil, []say{by(copilot.login, "## Pull Request Overview")}), "", false},
+		{"copilot refused for quota: asked, still the bot", turn(nil, []say{by(copilot.login, "Copilot was unable to review this pull request because you have exceeded your quota.")}), "copilot", true},
+		{"copilot hit an error: asked, still the bot", turn(nil, []say{by(copilot.login, "Copilot encountered an error and was unable to review this pull request.")}), "copilot", true},
 	}
 	for _, tt := range tests {
 		b, asked, ok := awaits(tt.pr, nil, time.Now())
@@ -147,7 +165,8 @@ func TestAwaitsPassesOverSilence(t *testing.T) {
 		{"asked 3h ago, it replied: wait for it", with(ago("dkoosis", cubic.ask, 3*time.Hour), ago(cubic.login, "cubic is thinking", 2*time.Hour)), nil, "cubic", true},
 		{"a reply before the ask does not count", with(ago(cubic.login, "hi", 4*time.Hour), ago("dkoosis", cubic.ask, 3*time.Hour)), nil, "codex", false},
 		{"passed over once, the next asked 3h ago and silent too: not passed over again", with(ago("dkoosis", cubic.ask, 6*time.Hour), ago("dkoosis", codex.ask, 3*time.Hour)), nil, "codex", true},
-		{"the next in turn benched: wait for the first", with(ago("dkoosis", cubic.ask, 3*time.Hour)), map[string]bool{"codex": true}, "cubic", true},
+		{"the next in turn benched: the one after it", with(ago("dkoosis", cubic.ask, 3*time.Hour)), map[string]bool{"codex": true}, "copilot", false},
+		{"every other bot benched: wait for the first", with(ago("dkoosis", cubic.ask, 3*time.Hour)), map[string]bool{"codex": true, "copilot": true}, "cubic", true},
 	}
 	for _, tt := range tests {
 		b, asked, ok := awaits(tt.pr, tt.benched, now)
@@ -195,7 +214,7 @@ func TestReviewNotes(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
 	now := time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
-	medium := pr{Number: 8, Score: at(0.3), Files: []file{{Path: "cmd/x.go", Additions: 60}}}
+	medium := pr{Number: 6, Score: at(0.3), Files: []file{{Path: "cmd/x.go", Additions: 60}}}
 	asked := func(ago time.Duration, more ...say) pr {
 		p := medium
 		ask := by("dkoosis", cubic.ask)
@@ -207,11 +226,11 @@ func TestReviewNotes(t *testing.T) {
 		t.Errorf("not asked, or asked within two hours: got %q", got)
 	}
 	got := reviewNotes([]pr{asked(5*time.Hour, by(cubic.login, "You have used your monthly review quota.\nUpgrade."))}, now)
-	if want := `#8: cubic was asked 5h ago and has not reviewed; it said "You have used your monthly review quota."`; len(got) != 1 || got[0] != want {
+	if want := `#6: cubic was asked 5h ago and has not reviewed; it said "You have used your monthly review quota."`; len(got) != 1 || got[0] != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	passedOver := asked(5*time.Hour, by("dkoosis", codex.ask))
-	if got := reviewNotes([]pr{passedOver}, now); len(got) != 1 || !strings.HasPrefix(got[0], "#8: cubic was asked 5h ago") {
+	if got := reviewNotes([]pr{passedOver}, now); len(got) != 1 || !strings.HasPrefix(got[0], "#6: cubic was asked 5h ago") {
 		t.Errorf("passed over, the silence is still noted: got %q", got)
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "sdlc"), 0o755); err != nil {

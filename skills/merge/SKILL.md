@@ -1,6 +1,6 @@
 ---
 name: merge
-description: Merges one PR if it is green and its review findings are answered. Use when dk names a PR to merge.
+description: Merges one PR if it is green and every finding is answered. Use when dk names a PR to merge.
 ---
 
 Run `sdlc merge <pr>`. If it refuses, tell dk why in one line and the
