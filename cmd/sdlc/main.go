@@ -85,6 +85,47 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if cli.Hook {
+		return hook(out, hookWait, func() (string, string, error) { return reports(ctx, cli, root) })
+	}
+	s, _, err := reports(ctx, cli, root)
+	if err != nil {
+		return err
+	}
+	return write(out, s)
+}
+
+// hookWait is how long the hook waits for the report: Claude Code kills a
+// SessionStart hook at 30s, and a killed hook shows nothing.
+const hookWait = 25 * time.Second
+
+// hook writes the report as SessionStart hook JSON once report returns it,
+// or, past wait, one line saying the banner timed out.
+func hook(out io.Writer, wait time.Duration, report func() (shown, agent string, err error)) error {
+	type result struct {
+		shown, agent string
+		err          error
+	}
+	done := make(chan result, 1)
+	go func() {
+		shown, agent, err := report()
+		done <- result{shown, agent, err}
+	}()
+	select {
+	case r := <-done:
+		if r.err != nil {
+			return r.err
+		}
+		return writeHook(out, "\n"+r.shown, r.agent)
+	case <-time.After(wait):
+		say := fmt.Sprintf("sdlc banner timed out after %s; ! sdlc prints it", wait)
+		return writeHook(out, say, say)
+	}
+}
+
+// reports is the banner dk sees and the plain one, with the daily brief's
+// instruction at the vault root, that goes into the session's context.
+func reports(ctx context.Context, cli CLI, root string) (shown, agent string, err error) {
 	var star link
 	var page string
 	if isVault(cli.Vault, root) {
@@ -94,18 +135,14 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 	}
 	v, err := report(ctx, star)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	dir, _ := os.Getwd()
 	v.recap = lastRecap(transcripts(os.Getenv("HOME"), dir), session(cli.Hook))
 	if page != "" {
 		v.next = step{} // the morning is dk's, not bd's
 	}
-	s := banner(v, bannerStyle(), termWidth(ctx))
-	if !cli.Hook {
-		return write(out, s)
-	}
-	return writeHook(out, "\n"+s, banner(v, plain, 80)+page)
+	return banner(v, bannerStyle(), termWidth(ctx)), banner(v, plain, 80) + page, nil
 }
 
 // isVault reports whether the checkout is the vault itself: a session
@@ -192,8 +229,7 @@ type epicView struct {
 // step.
 func report(ctx context.Context, star link) (view, error) {
 	gh := readGitHub(ctx)
-	fresh := make(chan []string, 1)
-	go func() { fresh <- freshen(ctx) }()
+	fresh := refresh(ctx, freshWait, freshen)
 	v := view{star: star}
 	w, err := readWork(ctx)
 	if err != nil {
