@@ -15,7 +15,7 @@ import (
 
 // One scenario per command, for the wiring no unit test reaches: the built
 // sdlc runs in a scratch world of real git with an origin and real bd, with
-// fakes for gh, curl, snipe, loto and mnemd ahead on PATH that answer from canned files and
+// fakes for gh, curl, keyring, snipe, loto and mnemd ahead on PATH that answer from canned files and
 // log what they were asked. The sweep's builder is a stub claude.
 
 var sdlcBin, bdTemplate, gitConfig string
@@ -69,8 +69,12 @@ cat "$WORLD/gh/$f" 2>/dev/null || echo '[]'`,
 exit 0`,
 	"curl": `echo "$*" >> "$WORLD/curl.log"
 [ -e "$WORLD/hang" ] && sleep 30
-grep -q '^Authorization: Bearer ' && [ -e "$WORLD/curl/usage" ] || { echo 'curl: (22) The requested URL returned error: 401' >&2; exit 22; }
-cat "$WORLD/curl/usage"`,
+f=usage
+case "$*" in *cubic.dev*) f=cubic; case "$*" in *'"method":"initialize"'*) f=cubic-init;; *notifications/initialized*) f=cubic-ack;; esac;; esac
+grep -q '^Authorization: Bearer ' && [ -e "$WORLD/curl/$f" ] || { echo 'curl: (22) The requested URL returned error: 401' >&2; exit 22; }
+cat "$WORLD/curl/$f"`,
+	"keyring": `[ "$*" = "get --raw sdlc cubic" ] && [ -e "$WORLD/keyring" ] || exit "$(cat "$WORLD/keyring-exit" 2>/dev/null || echo 3)"
+cat "$WORLD/keyring"`,
 	"loto":   `exit 0`,
 	"mnemd":  `exit 0`,
 	"claude": noPlugins,
@@ -877,6 +881,17 @@ func (w *world) noToken(out string) {
 	}
 }
 
+// cubicFakes are the world's files for a cubic that answers with dk's key
+// and whose get_subscription gives sub as its structuredContent.
+func cubicFakes(sub string) map[string]string {
+	return map[string]string{
+		"keyring":         "cbk_" + token,
+		"curl/cubic-init": "HTTP/2 200\r\nmcp-session-id: s-1\r\n\r\nevent: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n",
+		"curl/cubic-ack":  "HTTP/2 202\r\n\r\n",
+		"curl/cubic":      "HTTP/2 200\r\ncontent-type: text/event-stream\r\n\r\nevent: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"structuredContent\":" + sub + "}}\n",
+	}
+}
+
 // A vendor that says a bot is out of quota benches it before it is asked:
 // Copilot with no premium requests left until its reset day, and codex at
 // its limit until its window resets; the PR goes to the next bot in turn
@@ -885,12 +900,14 @@ func TestScenarioSweepBenchesOnQuota(t *testing.T) {
 	reset := time.Date(2999, 10, 20, 0, 0, 0, 0, time.Local).Unix()
 	for name, tt := range map[string]struct {
 		pr          int
-		fake, reply string
+		fakes       map[string]string
 		want, bench string
 	}{
-		"copilot": {5, "gh/copilot", `{"copilot_plan":"individual","quota_reset_date":"2999-11-01","quota_snapshots":{"premium_interactions":{"entitlement":300,"remaining":0,"percent_remaining":0}}}`,
+		"cubic": {3, cubicFakes(`{"plan":"team","status":"active","reviewUsage":{"used":41352,"limit":40000,"resetsAt":"2999-10-23T00:00:00Z"},"flexCapacity":{"enabled":false,"hasFailedPayment":false}}`),
+			"#3 feat: x: asked copilot: ", "cubic\t" + time.Date(2999, 10, 23, 0, 0, 0, 0, time.UTC).Local().Add(24*time.Hour-time.Nanosecond).Format(time.DateOnly) + "\tteam plan: 41352 of 40000 review lines used until " + time.Date(2999, 10, 23, 0, 0, 0, 0, time.UTC).Local().Format(time.RFC3339) + "\n"},
+		"copilot": {5, map[string]string{"gh/copilot": `{"copilot_plan":"individual","quota_reset_date":"2999-11-01","quota_snapshots":{"premium_interactions":{"entitlement":300,"remaining":0,"percent_remaining":0}}}`},
 			"#5 feat: x: asked codex: ", "copilot\t2999-11-01\tindividual plan: no premium requests left until 2999-11-01\n"},
-		"codex": {4, "curl/usage", fmt.Sprintf(`{"plan_type":"plus","rate_limit":{"limit_reached":true,"primary_window":{"used_percent":40,"reset_at":1},"secondary_window":{"used_percent":100,"reset_at":%d}},"code_review_rate_limit":null}`, reset),
+		"codex": {4, map[string]string{"curl/usage": fmt.Sprintf(`{"plan_type":"plus","rate_limit":{"limit_reached":true,"primary_window":{"used_percent":40,"reset_at":1},"secondary_window":{"used_percent":100,"reset_at":%d}},"code_review_rate_limit":null}`, reset)},
 			"#4 feat: x: asked cubic: ", "codex\t2999-10-20\tplus plan: limit reached until " + time.Unix(reset, 0).Format(time.RFC3339) + "\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -898,7 +915,9 @@ func TestScenarioSweepBenchesOnQuota(t *testing.T) {
 			w.epic()
 			w.branch("feat")
 			w.codexAuth()
-			w.write(tt.fake, tt.reply)
+			for f, reply := range tt.fakes {
+				w.write(f, reply)
+			}
 			w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 60 lines of code")
 			w.write("gh/pr-list-open", fmt.Sprintf(`[{"number":%d,"isDraft":false}]`, tt.pr))
 			p := strings.Replace(pull(tt.pr, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
@@ -910,7 +929,10 @@ func TestScenarioSweepBenchesOnQuota(t *testing.T) {
 			if data, _ := os.ReadFile(w.dir + "/state/sdlc/benched.tsv"); string(data) != tt.bench {
 				t.Errorf("bench file: %q, want %q", data, tt.bench)
 			}
+			w.cubicCalls()
 			w.noToken(got)
+			banner, _ := w.sdlc("")
+			w.noToken(banner)
 		})
 	}
 }
@@ -948,12 +970,76 @@ exit 0`)
 			}
 			data, _ := os.ReadFile(w.dir + "/state/sdlc/quota.tsv")
 			lines := strings.Split(string(data), "\n")
-			if len(lines) != 3 || !strings.HasPrefix(lines[0], "codex\tunknown\t\tcurl ") || !strings.HasPrefix(lines[1], "copilot\tunknown\t\t") || !strings.Contains(lines[1], tt.why) {
+			if len(lines) != 4 || !strings.HasPrefix(lines[1], "codex\tunknown\t\tcurl ") || !strings.HasPrefix(lines[2], "copilot\tunknown\t\t") || !strings.Contains(lines[2], tt.why) {
 				t.Errorf("quota file:\n%s", data)
 			}
 			if _, err := os.Stat(w.dir + "/state/sdlc/benched.tsv"); err == nil {
 				t.Error("an unknown quota benched a bot")
 			}
+			w.noToken(got)
+		})
+	}
+}
+
+// cubic's check sends no tool but get_subscription, after initialize, with
+// the session cubic gave it: the same key can call tools that spend money.
+func (w *world) cubicCalls() {
+	w.t.Helper()
+	b, _ := os.ReadFile(w.dir + "/curl.log")
+	for line := range strings.Lines(string(b)) {
+		if !strings.Contains(line, "cubic.dev") {
+			continue
+		}
+		_, body, _ := strings.Cut(line, "--data ")
+		var call struct {
+			Method string `json:"method"`
+			Params struct {
+				Name string `json:"name"`
+			} `json:"params"`
+		}
+		body = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(body), "https://www.cubic.dev/api/mcp"))
+		if err := json.Unmarshal([]byte(body), &call); err != nil {
+			w.t.Errorf("cubic was sent %q: %v", line, err)
+			continue
+		}
+		switch call.Method + " " + call.Params.Name {
+		case "initialize ", "notifications/initialized ", "tools/call list_organizations", "tools/call get_subscription":
+		default:
+			w.t.Errorf("cubic was sent %s %s", call.Method, call.Params.Name)
+		}
+	}
+}
+
+// With no key stored, a locked keychain or a dead key, cubic's read records
+// unknown with what to do, and cubic is asked all the same (sdlc-sow.10).
+func TestScenarioSweepAsksCubicWhenItsKeyFails(t *testing.T) {
+	for name, tt := range map[string]struct {
+		fakes map[string]string
+		why   string
+	}{
+		"no key":   {nil, "no key: keyring set sdlc cubic"},
+		"locked":   {map[string]string{"keyring-exit": "4"}, "the keychain is locked"},
+		"dead key": {map[string]string{"keyring": "cbk_" + token}, "the key is dead: make a new one at cubic.dev"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			w.branch("feat")
+			for f, reply := range tt.fakes {
+				w.write(f, reply)
+			}
+			w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 60 lines of code")
+			w.write("gh/pr-list-open", `[{"number":3,"isDraft":false}]`)
+			w.write("gh/pr-view-3", strings.Replace(pull(3, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1))
+			got, err := w.sdlc("", "sweep", "-t", "0")
+			if err != nil || !strings.HasPrefix(got, "#3 feat: x: asked cubic: ") {
+				t.Fatalf("got %v\n%s", err, got)
+			}
+			data, _ := os.ReadFile(w.dir + "/state/sdlc/quota.tsv")
+			if !strings.HasPrefix(string(data), "cubic\tunknown\t\t"+tt.why) {
+				t.Errorf("quota file:\n%s", data)
+			}
+			w.cubicCalls()
 			w.noToken(got)
 		})
 	}
