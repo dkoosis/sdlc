@@ -813,6 +813,37 @@ func TestScenarioWrap(t *testing.T) {
 	}
 }
 
+// wrap --tidy-only --unattended, as the plugin's mod runs it, refuses and
+// touches nothing while loto shows another session holding the repo; with
+// none, it tidies and writes no handoff. Where bd does not track the work, it
+// does nothing.
+func TestScenarioWrapTidyOnlyUnattended(t *testing.T) {
+	w := newWorld(t)
+	w.leaveBranches()
+	if err := os.Rename(w.work+"/.beads", w.dir+"/beads"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := w.sdlc("", "wrap", "--tidy-only", "--unattended"); err != nil || got != "" || !strings.Contains(w.git("branch"), "merged") {
+		t.Fatalf("untracked repo: got %v %q, want nothing done", err, got)
+	}
+	if err := os.Rename(w.dir+"/beads", w.work+"/.beads"); err != nil {
+		t.Fatal(err)
+	}
+	w.script("loto", `[ "$1" = status ] && echo '✓ target=a.go owner=12df epoch=1 mode=exclusive'
+exit 0`)
+	if got, err := w.sdlc("", "wrap", "--tidy-only", "--unattended"); err == nil || !strings.Contains(got, "tidy refused: loto shows another session holding the repo: target=a.go owner=12df") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if branches := w.git("branch", "--format=%(refname:short)"); !strings.Contains(branches, "merged") {
+		t.Errorf("a refused tidy deleted a branch:\n%s", branches)
+	}
+	w.script("loto", fakes["loto"])
+	if got, err := w.sdlc("", "wrap", "--tidy-only", "--unattended"); err != nil || !strings.Contains(got, "removed: branch merged") || strings.Contains(got, "handoff") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	w.assertTidied(t)
+}
+
 // With no epic in progress, wrap tidies and writes the handoff on the bead
 // that closed last, whatever its type; with none closed, it writes none. It
 // runs where loto is not installed: only bd and the system's tools are on PATH.

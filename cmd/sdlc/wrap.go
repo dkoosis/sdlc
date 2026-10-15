@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -21,6 +22,10 @@ type Wrap struct {
 	Aligned string `help:"Does the epic still serve the North Star, and do its beads add up to its goal; why."`
 	Next    string `help:"The likely next step."`
 	Drop    bool   `help:"Write the handoff although work is not on GitHub; dk said to drop it. wrap still keeps it."`
+
+	TidyOnly   bool `help:"Only tidy the checkout and say what changed: no gate, no handoff."`
+	Unattended bool `help:"No one is watching: never switch the checked-out branch, and refuse while loto shows another session holding the repo."`
+	NoFetch    bool `help:"Tidy against origin as last fetched."`
 }
 
 // emptyTree is git's empty tree, the base when no commit predates the session.
@@ -152,8 +157,19 @@ Each is at most 40 words: only what bd and git cannot show.
 // wrap prints the gate for the epic in progress and, when the session has
 // answered, writes the handoff. Answering some but not all refuses. With no
 // epic in progress, it writes the handoff on the bead that closed last,
-// whatever its type.
+// whatever its type. --tidy-only only tidies; unattended, as the plugin's mod
+// runs it in every session, it does nothing where bd does not track the work.
 func (w Wrap) run(ctx context.Context, out io.Writer) error {
+	if w.TidyOnly {
+		if root, err := command(ctx, "git", "rev-parse", "--show-toplevel"); w.Unattended && (err != nil || !exists(filepath.Join(root, ".beads"))) {
+			return nil
+		}
+		removed, unsaved, err := cleanUp(ctx, w.Unattended, !w.NoFetch)
+		if werr := write(out, tidied(removed, unsaved)); werr != nil {
+			return werr
+		}
+		return err
+	}
 	epic, _, err := currentEpic(ctx)
 	if err != nil {
 		return err
@@ -184,7 +200,7 @@ func (w Wrap) loose(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	if len(closed) == 0 {
-		removed, unsaved, err := cleanUp(ctx)
+		removed, unsaved, err := cleanUp(ctx, false, true)
 		if werr := write(out, tidied(removed, unsaved)+"no epic is in progress and no bead is closed, so no handoff is written\n"); werr != nil {
 			return werr
 		}
@@ -209,7 +225,7 @@ func (w Wrap) finish(ctx context.Context, out io.Writer, s state, on bead, since
 		return err
 	}
 	var tidyErr error
-	g.removed, g.unsaved, tidyErr = cleanUp(ctx)
+	g.removed, g.unsaved, tidyErr = cleanUp(ctx, false, true)
 	if err := write(out, "wrap "+on.ID+", since "+since+"\n"+stage+g.render()); err != nil {
 		return err
 	}
@@ -234,17 +250,28 @@ func (w Wrap) finish(ctx context.Context, out io.Writer, s state, on bead, since
 
 // cleanUp runs tidy on the checkout and, where loto is installed, loto
 // doctor -repair, and returns what they removed and the work kept that is
-// not on GitHub.
-func cleanUp(ctx context.Context) (removed, unsaved []string, err error) {
+// not on GitHub. Unattended, it touches nothing while loto shows another
+// session holding the repo: a shared tree may be in use.
+func cleanUp(ctx context.Context, unattended, fetch bool) (removed, unsaved []string, err error) {
 	common, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
 		return nil, nil, err
 	}
+	_, lerr := exec.LookPath("loto")
+	if unattended && lerr == nil {
+		status, serr := command(ctx, "loto", "status")
+		if serr != nil {
+			return nil, nil, fmt.Errorf("tidy refused: loto status: %w", serr)
+		}
+		if h := otherHolder(status); h != "" {
+			return nil, nil, fmt.Errorf("tidy refused: loto shows another session holding the repo: %s", h)
+		}
+	}
 	removed, unsaved, err = tidy(ctx, filepath.Dir(common), func(b string) []string {
 		heads, _ := command(ctx, "gh", "pr", "list", "--head", b, "--state", "merged", "--json", "headRefOid", "--jq", ".[].headRefOid")
 		return strings.Fields(heads)
-	})
-	if _, lerr := exec.LookPath("loto"); lerr != nil {
+	}, unattended, fetch)
+	if lerr != nil {
 		return removed, unsaved, err
 	}
 	repair, rerr := exec.CommandContext(ctx, "loto", "doctor", "-repair").CombinedOutput()
@@ -301,6 +328,18 @@ func between(line, from, to string) (string, bool) {
 		return rest[:i], true
 	}
 	return "", false
+}
+
+// otherHolder is the first lock or claim in loto status held by another
+// session, or "" when there is none.
+func otherHolder(status string) string {
+	for line := range strings.Lines(status) {
+		f := strings.Fields(line)
+		if slices.ContainsFunc(f, func(s string) bool { return strings.HasPrefix(s, "owner=") }) && !slices.Contains(f, "self=true") {
+			return strings.Join(f[1:min(3, len(f))], " ")
+		}
+	}
+	return ""
 }
 
 // readGate gathers the gate from bd, git and GitHub.

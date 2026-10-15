@@ -59,7 +59,7 @@ func TestTidy(t *testing.T) {
 	git(work, "add", "f")
 	git(work, "stash", "-q")
 
-	removed, unsaved, err := tidy(ctx, work, func(b string) []string { return heads[b] })
+	removed, unsaved, err := tidy(ctx, work, func(b string) []string { return heads[b] }, false, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,8 +83,60 @@ func TestTidy(t *testing.T) {
 
 	// With no remote, tidy keeps nothing back, so wrap writes the handoff.
 	git(work, "remote", "remove", "origin")
-	removed, unsaved, err = tidy(ctx, work, func(string) []string { return nil })
+	removed, unsaved, err = tidy(ctx, work, func(string) []string { return nil }, false, true)
 	if err != nil || len(unsaved) != 0 || !slices.Equal(removed, []string{"nothing: no remote to tidy against"}) {
 		t.Errorf("no remote: removed %q, unsaved %q, err %v", removed, unsaved, err)
+	}
+}
+
+// Unattended, tidy never switches the checked-out branch: a merged branch
+// that is checked out stays, and main still moves up to origin/main. A locked
+// worktree and its branch stay until the lock goes.
+func TestTidyUnattendedStaysOnBranch(t *testing.T) {
+	ctx := t.Context()
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := command(ctx, "git", append([]string{"-C", root + "/work", "-c", "user.email=a@b", "-c", "user.name=a", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if _, err := command(ctx, "git", "init", "-q", "--bare", "-b", "main", root+"/origin.git"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := command(ctx, "git", "clone", "-q", root+"/origin.git", root+"/work"); err != nil {
+		t.Fatal(err)
+	}
+	git("commit", "-q", "--allow-empty", "-m", "one")
+	git("push", "-q", "origin", "main")
+	heads := map[string][]string{}
+	for _, b := range []string{"done", "here"} {
+		git("switch", "-q", "-c", b, "main")
+		git("commit", "-q", "--allow-empty", "-m", b)
+		heads[b] = []string{git("rev-parse", b)}
+		git("push", "-q", "-u", "origin", b)
+		git("push", "-q", "origin", "--delete", b) // squash merged
+	}
+	git("push", "-q", "origin", "here:main")
+	git("worktree", "add", "-q", "--lock", root+"/busy", "done")
+
+	removed, kept, err := tidy(ctx, root+"/work", func(b string) []string { return heads[b] }, true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(kept, "worktree "+root+"/busy: in use") || slices.Contains(removed, "branch done") || !slices.Contains(removed, "main moved to origin/main") || slices.Contains(removed, "branch here") {
+		t.Errorf("removed %q, kept %q: want the locked worktree, its branch and here kept, main moved", removed, kept)
+	}
+	if cur := git("rev-parse", "--abbrev-ref", "HEAD"); cur != "here" {
+		t.Errorf("checked out %q after an unattended tidy, want here", cur)
+	}
+	if main, origin := git("rev-parse", "main"), git("rev-parse", "origin/main"); main != origin {
+		t.Errorf("main at %s, origin/main at %s", main, origin)
+	}
+	git("worktree", "unlock", root+"/busy")
+	if removed, _, err = tidy(ctx, root+"/work", func(b string) []string { return heads[b] }, true, true); err != nil || !slices.Contains(removed, "branch done") {
+		t.Errorf("unlocked: removed %q, err %v; want branch done deleted", removed, err)
 	}
 }

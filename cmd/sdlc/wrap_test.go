@@ -126,3 +126,19 @@ func TestDoctorRemoved(t *testing.T) {
 		t.Errorf("a stamp doctor did not repair is not removed; got %q", got)
 	}
 }
+
+// otherHolder finds a lock or claim another session holds in loto status,
+// and passes over this session's own.
+func TestOtherHolder(t *testing.T) {
+	mine := "✓ target=a.txt owner=b4d5 epoch=1 mode=exclusive self=true\n✓ prefix=sub owner=b4d5 intent=\"why\" self=true\n"
+	for _, c := range []struct{ status, want string }{
+		{"✓ no locks\n✓ no claims\n", ""},
+		{mine, ""},
+		{mine + "✓ target=b.txt owner=12df epoch=1 mode=exclusive\n", "target=b.txt owner=12df"},
+		{"✓ prefix=cmd owner=12df intent=\"x\"\n", "prefix=cmd owner=12df"},
+	} {
+		if got := otherHolder(c.status); got != c.want {
+			t.Errorf("otherHolder(%q) = %q, want %q", c.status, got, c.want)
+		}
+	}
+}
