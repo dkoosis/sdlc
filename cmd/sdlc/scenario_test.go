@@ -55,7 +55,7 @@ var fakes = map[string]string{
 	"gh": `echo "$*" >> "$WORLD/gh.log"
 case "$1 $2" in
 "pr list") f=pr-list-open; case "$*" in *--jq*) f=heads-$4;; *merged*) f=pr-list-merged;; esac;;
-"pr view") f=pr-view-$3; [ -e "$WORLD/gh/$f.next" ] && { cat "$WORLD/gh/$f"; mv "$WORLD/gh/$f.next" "$WORLD/gh/$f"; exit 0; };;
+"pr view") f=pr-view-$3; [ -e "$WORLD/gh/$f.hangs" ] && sleep 120; [ -e "$WORLD/gh/$f.next" ] && { cat "$WORLD/gh/$f"; mv "$WORLD/gh/$f.next" "$WORLD/gh/$f"; exit 0; };;
 "pr create") echo https://github.com/o/r/pull/9; exit 0;;
 "pr merge") [ ! -e "$WORLD/gh/merge-fails" ]; exit;;
 "pr comment") [ ! -e "$WORLD/gh/comment-fails" ]; exit;;
@@ -508,7 +508,7 @@ func TestScenarioShip(t *testing.T) {
 	w.write("work/cmd/y.go", "package main\n")
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "more")
-	if got, err := w.sdlc("", "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err != nil || !strings.Contains(got, "to #9\nnot rated: GitHub still shows its old head") {
+	if got, err := w.sdlc("", "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err != nil || !strings.Contains(got, "to #9\nnot rated: GitHub did not show its new head within 10s") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if strings.Contains(w.calls(), "statuses/"+w.git("rev-parse", "HEAD")) {
@@ -544,14 +544,16 @@ func TestScenarioShip(t *testing.T) {
 // changes no code are not asked (sdlc-sow.12).
 func TestScenarioShipAsksBot(t *testing.T) {
 	const shape = "## Goal\n\nNorth Star measure: m\n\n## What\n\nNot: n\n\n## Acceptance Criteria\n\n- [x] ship asks a bot. `TestShip`\n"
+	notice := fmt.Sprintf(`,"comments":[{"author":{"login":"chatgpt-codex-connector"},"body":"You have reached your Codex usage limits.","createdAt":%q}]`, time.Now().Add(-time.Hour).UTC().Format(time.RFC3339))
 	for name, tt := range map[string]struct {
-		score, files, bench, want string
+		score, files, bench, comments, want string
 	}{
-		"medium, codex's turn":    {"0.3", `[{"path":"cmd/x.go","additions":10}]`, "", "asked codex: "},
-		"none":                    {"0.1", `[{"path":"cmd/x.go","additions":10}]`, "", ""},
-		"every bot benched":       {"0.3", `[{"path":"cmd/x.go","additions":10}]`, "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n", ""},
-		"high, every bot benched": {"0.4", `[{"path":"cmd/x.go","additions":10}]`, "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n", ""},
-		"high, no code":           {"0.3", `[{"path":"SPEC.md","additions":3}]`, "", ""},
+		"medium, codex's turn":       {"0.3", `[{"path":"cmd/x.go","additions":10}]`, "", "", "asked codex: "},
+		"codex's limit notice on it": {"0.3", `[{"path":"cmd/x.go","additions":10}]`, "", notice, "asked cubic: "},
+		"none":                       {"0.1", `[{"path":"cmd/x.go","additions":10}]`, "", "", ""},
+		"every bot benched":          {"0.3", `[{"path":"cmd/x.go","additions":10}]`, "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n", "", ""},
+		"high, every bot benched":    {"0.4", `[{"path":"cmd/x.go","additions":10}]`, "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n", "", ""},
+		"high, no code":              {"0.3", `[{"path":"SPEC.md","additions":3}]`, "", "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -564,6 +566,7 @@ exit 0`)
 			}
 			w.git("switch", "-q", "-c", "feat")
 			view := strings.Replace(pull(10, ""), `"files":[{"path":"cmd/x.go","additions":10}]`, `"files":`+tt.files, 1)
+			view = strings.TrimSuffix(view, "}") + tt.comments + "}"
 			w.write("gh/pr-view-feat", strings.Replace(view, "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
 			got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship asks a bot")
 			if err != nil {
@@ -576,8 +579,9 @@ exit 0`)
 				}
 				return
 			}
-			if !strings.Contains(got, "\n"+tt.want) || asks != 1 || !strings.Contains(w.calls(), "pr comment 10 --body @codex review") {
-				t.Errorf("ship did not ask codex once; got:\n%s\ncalls:\n%s", got, w.calls())
+			name, _, _ := strings.Cut(strings.TrimPrefix(tt.want, "asked "), ":")
+			if b := map[string]bot{"codex": codex, "cubic": cubic}[name]; !strings.Contains(got, "\n"+tt.want) || asks != 1 || !strings.Contains(w.calls(), "pr comment 10 --body "+b.ask) {
+				t.Errorf("ship did not ask %s once; got:\n%s\ncalls:\n%s", name, got, w.calls())
 			}
 		})
 	}
@@ -611,6 +615,31 @@ exit 0`)
 	_, rating := shipRated(t, w, `[{"path":"SPEC.md","additions":3},{"path":"cmd/x.go","additions":10}]`)
 	if want := "high: it changes SPEC.md, which only dk reviews; snipe scores it 0.41 and it changes 10 lines of code"; rating != want {
 		t.Errorf("rating %q, want %q", rating, want)
+	}
+}
+
+// A PR whose path to a dk file is long keeps its score: GitHub keeps 140
+// runes of the rating, so the path is cut, not the score.
+func TestScenarioShipRatesLongDkPathWithScore(t *testing.T) {
+	w := newWorld(t)
+	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.41,"degraded":false}]}'
+exit 0`)
+	long := ".github/workflows/check-command-line-interface-compatibility-on-supported-platforms.yml"
+	_, rating := shipRated(t, w, `[{"path":"`+long+`","additions":3},{"path":"cmd/x.go","additions":10}]`)
+	if len([]rune(rating)) > 140 || !strings.HasSuffix(rating, ", which only dk reviews; snipe scores it 0.41 and it changes 13 lines of code") {
+		t.Errorf("rating %q lost its score", rating)
+	}
+}
+
+// A gh pr view that hangs does not hold ship past headWait: it still says
+// the PR is not rated.
+func TestScenarioShipStopsWaitingOnHungRead(t *testing.T) {
+	w := newWorld(t)
+	w.write("gh/pr-view-feat.hangs", "")
+	start := time.Now()
+	said, _ := shipRated(t, w, `[{"path":"cmd/x.go","additions":10}]`)
+	if took := time.Since(start); took > time.Minute || !strings.Contains(said, "not rated: GitHub did not show its new head within 10s") {
+		t.Errorf("after %s ship said:\n%s", took, said)
 	}
 }
 

@@ -146,14 +146,14 @@ func rate(p pr) (level, why string) {
 	for _, f := range p.Files {
 		for _, n := range dkReviews {
 			if f.Path == n || strings.HasSuffix(n, "/") && strings.HasPrefix(f.Path, n) {
-				why = "it changes " + f.Path + ", which only dk reviews"
-				switch {
-				case p.Rating != "":
-					why = p.weight() // the rating's own words
-				case lines > 0 || cuts:
-					why += "; " + p.weight()
+				if p.Rating != "" {
+					return "high", p.weight() // the rating's own words
 				}
-				return "high", why
+				tail := ", which only dk reviews"
+				if lines > 0 || cuts {
+					tail += "; " + p.weight()
+				}
+				return "high", "it changes " + shortPath(f.Path, statusLen-len([]rune("high: it changes "+tail))) + tail
 			}
 		}
 	}
@@ -174,6 +174,19 @@ func rate(p pr) (level, why string) {
 	}
 	return level, p.weight()
 }
+
+// shortPath is path in at most n runes, its start cut to "…" when it is
+// longer, so a long path leaves room for the score after it.
+func shortPath(path string, n int) string {
+	r := []rune(path)
+	if len(r) <= n || n < 1 {
+		return path
+	}
+	return "…" + string(r[len(r)-n+1:])
+}
+
+// statusLen is the most runes GitHub keeps of a commit status's text.
+const statusLen = 140
 
 // ratingStatus is the commit status that holds a PR's rating: its text is
 // "<level>: <why>", on the PR's head commit, where gh pr checks shows it.
@@ -206,7 +219,7 @@ func rated(ctx context.Context, p pr) pr {
 	defer cancel()
 	level, why := rate(p)
 	text := []rune(level + ": " + why)
-	text = text[:min(len(text), 140)] // GitHub's limit
+	text = text[:min(len(text), statusLen)]
 	if _, err := command(gh, "gh", "api", "repos/{owner}/{repo}/statuses/"+p.Head, "-f", "state=success", "-f", "context="+ratingStatus, "-f", "description="+string(text)); err == nil {
 		p.Rating = string(text)
 	}

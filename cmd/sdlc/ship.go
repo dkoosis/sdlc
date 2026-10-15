@@ -175,14 +175,22 @@ func rateHead(ctx context.Context, branch string) (pr, error) {
 	if err != nil {
 		return pr{}, err
 	}
-	for start := time.Now(); ; time.Sleep(time.Second) {
+	poll, cancel := context.WithTimeout(ctx, headWait)
+	defer cancel()
+	var last error // the last read's error, but for one cut off by headWait
+	for {
 		var p pr
-		err := ghJSON(ctx, &p, "pr", "view", branch, "--json", prFields)
+		err := ghJSON(poll, &p, "pr", "view", branch, "--json", prFields)
 		if err == nil && p.Head == head {
 			return rated(ctx, p), nil
 		}
-		if time.Since(start) >= headWait {
-			return p, cmp.Or(err, errors.New("GitHub still shows its old head after "+headWait.String()))
+		if poll.Err() == nil {
+			last = err
+		}
+		select {
+		case <-poll.Done():
+			return p, cmp.Or(last, errors.New("GitHub did not show its new head within "+headWait.String()))
+		case <-time.After(time.Second):
 		}
 	}
 }
@@ -192,11 +200,13 @@ const headWait = 10 * time.Second
 
 // askBot asks the bot whose turn p is (awaits) to review it, once, as soon
 // as it is open, so a PR dk merges on GitHub has had its bot asked; merge
-// and the sweep ask only when they run. A benched bot is not asked. It says
+// and the sweep ask only when they run. A benched bot, or one whose limit
+// notice is on p (benchNotices), is not asked. It says
 // whom it asked, one line, or nothing.
 func askBot(ctx context.Context, p pr) string {
 	now := time.Now()
 	checkQuotas(ctx, now)
+	benchNotices(p, now)
 	bench := benched(now)
 	b, asked, ok := awaits(p, bench, now)
 	if !ok || asked || bench[b.name] {
