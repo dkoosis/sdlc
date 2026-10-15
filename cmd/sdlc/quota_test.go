@@ -21,7 +21,7 @@ func TestCubicQuota(t *testing.T) {
 		"curl": `{ echo ---; cat; } >> "$LOG"
 case "$*" in
 *initialize\"*) printf 'HTTP/1.1 200 OK\r\nMcp-Session-Id: s1\r\n\r\n{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18"}}' ;;
-*get_subscription*) printf 'HTTP/1.1 200 OK\r\n\r\n{"result":{"structuredContent":{"plan":"pro","status":"active","reviewUsage":{"used":1,"limit":10}}}}' ;;
+*get_subscription*) printf 'HTTP/1.1 200 OK\r\n\r\n{"result":{"structuredContent":{"plan":"pro","status":"active","reviewUsage":{"used":1,"limit":10,"resetsAt":"2026-11-01T12:00:00Z"}}}}' ;;
 *) printf 'HTTP/1.1 202 Accepted\r\n\r\n' ;;
 esac`,
 	}
@@ -39,8 +39,9 @@ esac`,
 	}
 
 	t.Setenv("KEY", "k")
-	if q := cubicQuota(context.Background(), time.Now()); q.state != "usable" {
-		t.Errorf("a live key: got %s, %q", q.state, q.why)
+	day := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC).Local().Format(time.DateOnly)
+	if q := cubicQuota(context.Background(), time.Now()); q.state != "usable" || q.used != 0.1 || q.resets != day {
+		t.Errorf("a live key: got %s, %q, used %g, resets %q; want usable, used 0.1, resets %s", q.state, q.why, q.used, q.resets, day)
 	}
 	raw, err := os.ReadFile(log)
 	if err != nil {
@@ -57,7 +58,7 @@ esac`,
 	}
 }
 
-// A Copilot result with half its quota used, checked on the 3rd of a
+// A cubic and a Copilot result each with half its quota used, checked on the 3rd of a
 // 31-day month, is on pace to run out and names the day, and still does on
 // the 20th with no new check: the pace is as of the check. Checked on the
 // 20th it is not, and only --outcomes (all) shows its pace. After the
@@ -70,10 +71,23 @@ func TestPaces(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\necho '{\"copilot_plan\":\"individual\",\"quota_reset_date\":\"2026-11-01\",\"quota_snapshots\":{\"premium_interactions\":{\"entitlement\":300,\"remaining\":150,\"percent_remaining\":50}}}'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	reset := time.Date(2026, 11, 1, 0, 0, 0, 0, time.Local).Format(time.RFC3339)
+	fake := map[string]string{
+		"keyring": "echo k",
+		"curl": `case "$*" in
+*get_subscription*) printf 'HTTP/1.1 200 OK\r\n\r\n{"result":{"structuredContent":{"plan":"pro","status":"active","reviewUsage":{"used":5,"limit":10,"resetsAt":"` + reset + `"}}}}' ;;
+*) printf 'HTTP/1.1 200 OK\r\n\r\n{}' ;;
+esac`,
+	}
+	for name, script := range fake {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	third := time.Date(2026, 10, 3, 12, 0, 0, 0, time.Local)
 	twentieth := time.Date(2026, 10, 20, 12, 0, 0, 0, time.Local)
 	checkQuotas(context.Background(), third)
-	want := []string{"copilot: 50% of quota used, 8% of the month gone; out by about the 6th"}
+	want := []string{"cubic: 50% of quota used, 8% of the month gone; out by about the 6th", "copilot: 50% of quota used, 8% of the month gone; out by about the 6th"}
 	for _, now := range []time.Time{third, twentieth} {
 		if got := paces(now, false); !slices.Equal(got, want) {
 			t.Errorf("checked on the 3rd, read on the %s: got %q, want %q", ordinal(now.Day()), got, want)
@@ -86,7 +100,7 @@ func TestPaces(t *testing.T) {
 	if got := paces(twentieth, false); got != nil {
 		t.Errorf("checked on the 20th: got %q, want no pace line", got)
 	}
-	want = []string{"copilot: 50% of quota used, 63% of the month gone"}
+	want = []string{"cubic: 50% of quota used, 63% of the month gone", "copilot: 50% of quota used, 63% of the month gone"}
 	if got := paces(twentieth, true); !slices.Equal(got, want) {
 		t.Errorf("--outcomes, checked on the 20th: got %q, want %q", got, want)
 	}
@@ -96,6 +110,86 @@ func TestOrdinal(t *testing.T) {
 	for n, want := range map[int]string{1: "1st", 2: "2nd", 3: "3rd", 4: "4th", 11: "11th", 12: "12th", 13: "13th", 21: "21st", 22: "22nd", 31: "31st"} {
 		if got := ordinal(n); got != want {
 			t.Errorf("ordinal(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
+// fakeBins writes each script as an executable named for it in dir, and
+// puts dir first on PATH.
+func fakeBins(t *testing.T, dir string, scripts map[string]string) {
+	t.Helper()
+	for name, script := range scripts {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+}
+
+// cubicReplies is a fake curl for cubic's MCP server whose get_subscription
+// result is $SUB.
+const cubicReplies = `case "$*" in
+*initialize\"*) printf 'HTTP/1.1 200 OK\r\n\r\n{"result":{"protocolVersion":"2025-06-18"}}' ;;
+*get_subscription*) printf 'HTTP/1.1 200 OK\r\n\r\n{"result":{"structuredContent":%s}}' "$SUB" ;;
+*) printf 'HTTP/1.1 202 Accepted\r\n\r\n' ;;
+esac`
+
+// An unpaid or failed-payment cubic plan benches cubic until the next
+// check, with that reason, and the banner says to pay on its billing page.
+func TestCubicUnpaid(t *testing.T) {
+	now := time.Date(2026, 10, 15, 12, 0, 0, 0, time.Local)
+	for _, sub := range []string{
+		`{"plan":"pro","status":"past_due","reviewUsage":{"used":1,"limit":10}}`,
+		`{"plan":"pro","status":"active","reviewUsage":{"used":1,"limit":10},"flexCapacity":{"hasFailedPayment":true}}`,
+	} {
+		dir := t.TempDir()
+		t.Setenv("XDG_STATE_HOME", dir)
+		t.Setenv("HOME", dir)
+		t.Setenv("SUB", sub)
+		fakeBins(t, dir, map[string]string{"keyring": "echo k", "curl": cubicReplies, "gh": "exit 1"})
+		checkQuotas(context.Background(), now)
+		if got := benches(now); len(got) != 1 || got[0].name != "cubic" || got[0].until != "2026-10-16" || !strings.Contains(got[0].why, "unpaid") {
+			t.Errorf("%s: benches %v, want cubic until 2026-10-16, unpaid", sub, got)
+		}
+		notes, _ := botNotes(now)
+		if !slices.ContainsFunc(notes, func(n string) bool {
+			return strings.HasPrefix(n, "cubic benched") && strings.Contains(n, "billing page, "+plans["cubic"])
+		}) {
+			t.Errorf("%s: no banner line names cubic's billing page: %q", sub, notes)
+		}
+	}
+}
+
+// A cubic reply with no reviewUsage or status is unknown, never usable.
+func TestCubicChangedReply(t *testing.T) {
+	for _, sub := range []string{
+		`{"plan":"pro","status":"active"}`,
+		`{"plan":"pro","reviewUsage":{"used":1,"limit":10}}`,
+	} {
+		t.Setenv("SUB", sub)
+		fakeBins(t, t.TempDir(), map[string]string{"keyring": "echo k", "curl": cubicReplies})
+		if q := cubicQuota(context.Background(), time.Now()); q.state != "unknown" {
+			t.Errorf("%s: got %s, %q, want unknown", sub, q.state, q.why)
+		}
+	}
+}
+
+// codex under its limit is usable; a reply with no limit_reached is
+// unknown, never usable.
+func TestCodexQuota(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	must(t, os.MkdirAll(filepath.Join(dir, ".codex"), 0o755))
+	must(t, os.WriteFile(filepath.Join(dir, ".codex", "auth.json"), []byte(`{"tokens":{"access_token":"a","account_id":"b"}}`), 0o644))
+	fakeBins(t, dir, map[string]string{"curl": `cat > /dev/null; printf '%s' "$REPLY"`})
+	for reply, want := range map[string]string{
+		`{"plan_type":"plus","rate_limit":{"limit_reached":false,"primary_window":{"used_percent":40,"reset_at":1}}}`: "usable",
+		`{"plan_type":"plus","rate_limit":{"primary_window":{"used_percent":40,"reset_at":1}}}`:                       "unknown",
+		`{"plan_type":"plus","usage":{"reached":false}}`:                                                              "unknown",
+	} {
+		t.Setenv("REPLY", reply)
+		if q := codexQuota(context.Background(), time.Now()); q.state != want {
+			t.Errorf("%s: got %s, %q, want %s", reply, q.state, q.why, want)
 		}
 	}
 }
