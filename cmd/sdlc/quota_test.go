@@ -99,3 +99,83 @@ func TestOrdinal(t *testing.T) {
 		}
 	}
 }
+
+// fakeBins writes each script as an executable named for it in dir, and
+// puts dir first on PATH.
+func fakeBins(t *testing.T, dir string, scripts map[string]string) {
+	t.Helper()
+	for name, script := range scripts {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+}
+
+// cubicReplies is a fake curl for cubic's MCP server whose get_subscription
+// result is $SUB.
+const cubicReplies = `case "$*" in
+*initialize\"*) printf 'HTTP/1.1 200 OK\r\n\r\n{"result":{"protocolVersion":"2025-06-18"}}' ;;
+*get_subscription*) printf 'HTTP/1.1 200 OK\r\n\r\n{"result":{"structuredContent":%s}}' "$SUB" ;;
+*) printf 'HTTP/1.1 202 Accepted\r\n\r\n' ;;
+esac`
+
+// An unpaid or failed-payment cubic plan benches cubic until the next
+// check, with that reason, and the banner says to pay on its billing page.
+func TestCubicUnpaid(t *testing.T) {
+	now := time.Date(2026, 10, 15, 12, 0, 0, 0, time.Local)
+	for _, sub := range []string{
+		`{"plan":"pro","status":"past_due","reviewUsage":{"used":1,"limit":10}}`,
+		`{"plan":"pro","status":"active","reviewUsage":{"used":1,"limit":10},"flexCapacity":{"hasFailedPayment":true}}`,
+	} {
+		dir := t.TempDir()
+		t.Setenv("XDG_STATE_HOME", dir)
+		t.Setenv("HOME", dir)
+		t.Setenv("SUB", sub)
+		fakeBins(t, dir, map[string]string{"keyring": "echo k", "curl": cubicReplies, "gh": "exit 1"})
+		checkQuotas(context.Background(), now)
+		if got := benches(now); len(got) != 1 || got[0].name != "cubic" || got[0].until != "2026-10-16" || !strings.Contains(got[0].why, "unpaid") {
+			t.Errorf("%s: benches %v, want cubic until 2026-10-16, unpaid", sub, got)
+		}
+		notes, _ := botNotes(now)
+		if !slices.ContainsFunc(notes, func(n string) bool {
+			return strings.HasPrefix(n, "cubic benched") && strings.Contains(n, "billing page, "+plans["cubic"])
+		}) {
+			t.Errorf("%s: no banner line names cubic's billing page: %q", sub, notes)
+		}
+	}
+}
+
+// A cubic reply with no reviewUsage or status is unknown, never usable.
+func TestCubicChangedReply(t *testing.T) {
+	for _, sub := range []string{
+		`{"plan":"pro","status":"active"}`,
+		`{"plan":"pro","reviewUsage":{"used":1,"limit":10}}`,
+	} {
+		t.Setenv("SUB", sub)
+		fakeBins(t, t.TempDir(), map[string]string{"keyring": "echo k", "curl": cubicReplies})
+		if q := cubicQuota(context.Background(), time.Now()); q.state != "unknown" {
+			t.Errorf("%s: got %s, %q, want unknown", sub, q.state, q.why)
+		}
+	}
+}
+
+// codex under its limit is usable; a reply with no limit_reached is
+// unknown, never usable.
+func TestCodexQuota(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	must(t, os.MkdirAll(filepath.Join(dir, ".codex"), 0o755))
+	must(t, os.WriteFile(filepath.Join(dir, ".codex", "auth.json"), []byte(`{"tokens":{"access_token":"a","account_id":"b"}}`), 0o644))
+	fakeBins(t, dir, map[string]string{"curl": `cat > /dev/null; printf '%s' "$REPLY"`})
+	for reply, want := range map[string]string{
+		`{"plan_type":"plus","rate_limit":{"limit_reached":false,"primary_window":{"used_percent":40,"reset_at":1}}}`: "usable",
+		`{"plan_type":"plus","rate_limit":{"primary_window":{"used_percent":40,"reset_at":1}}}`:                       "unknown",
+		`{"plan_type":"plus","usage":{"reached":false}}`:                                                              "unknown",
+	} {
+		t.Setenv("REPLY", reply)
+		if q := codexQuota(context.Background(), time.Now()); q.state != want {
+			t.Errorf("%s: got %s, %q, want %s", reply, q.state, q.why, want)
+		}
+	}
+}

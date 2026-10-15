@@ -192,7 +192,7 @@ const (
 
 // cubicQuota reads cubic's subscription through its MCP server with dk's
 // personal key, from keyring at call time: reviewUsage at or over its limit
-// benches cubic until it resets. The same key can call tools that spend
+// benches cubic until it resets, and an unpaid plan until it is paid. The same key can call tools that spend
 // money, so only initialize and get_subscription are ever sent.
 func cubicQuota(ctx context.Context, now time.Time) quota {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
@@ -283,8 +283,11 @@ func cubicQuota(ctx context.Context, now time.Time) quota {
 		q.why = cubicMCP + " get_subscription gave no status or reviewUsage"
 		return q
 	}
+	// an unpaid plan is benched a day at a time: each check benches it again
+	// until it is paid
 	if s.Status != "active" || s.Flex.Failed {
-		q.why = fmt.Sprintf("the %s plan is unpaid: status %s, failed payment %t", s.Plan, s.Status, s.Flex.Failed)
+		q.state, q.until = "benched", now.AddDate(0, 0, 1).Format(time.DateOnly)
+		q.why = fmt.Sprintf("the %s plan is unpaid, status %s, failed payment %t: pay it on cubic's billing page, %s", s.Plan, s.Status, s.Flex.Failed, plans[cubic.name])
 		return q
 	}
 	if s.Usage.Used < s.Usage.Limit {

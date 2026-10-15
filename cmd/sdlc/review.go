@@ -460,7 +460,11 @@ func botNotes(now time.Time) (notes []string, ack func()) {
 		}
 	}
 	for _, b := range benches(now) {
-		note(b.name, cmp.Or(b.why, b.until), b.String()+": it resumes then, or sooner with flex capacity or credits on its plan at "+plans[b.name])
+		line := b.String() + ": it resumes then, or sooner with flex capacity or credits on its plan at " + plans[b.name]
+		if strings.Contains(b.why, plans[b.name]) {
+			line = b.String() // its why says what to do
+		}
+		note(b.name, cmp.Or(b.why, b.until), line)
 	}
 	quotas, _ := os.ReadFile(quotaFile())
 	for line := range strings.SplitSeq(string(quotas), "\n") {
