@@ -290,11 +290,14 @@ func cubicQuota(ctx context.Context, now time.Time) quota {
 		q.why = fmt.Sprintf("the %s plan is unpaid, status %s, failed payment %t: pay it on cubic's billing page, %s", s.Plan, s.Status, s.Flex.Failed, plans[cubic.name])
 		return q
 	}
+	reset, err := time.Parse(time.RFC3339, s.Usage.Resets)
+	if err == nil && s.Usage.Limit > 0 {
+		q.used, q.resets = s.Usage.Used/s.Usage.Limit, reset.Local().Format(time.DateOnly)
+	}
 	if s.Usage.Used < s.Usage.Limit {
 		q.state, q.why = "usable", fmt.Sprintf("%s plan, %.0f of %.0f review lines used", s.Plan, s.Usage.Used, s.Usage.Limit)
 		return q
 	}
-	reset, err := time.Parse(time.RFC3339, s.Usage.Resets)
 	if err != nil {
 		q.why = "cubic has used its review lines and gave no reviewUsage.resetsAt"
 		return q

@@ -21,7 +21,7 @@ func TestCubicQuota(t *testing.T) {
 		"curl": `{ echo ---; cat; } >> "$LOG"
 case "$*" in
 *initialize\"*) printf 'HTTP/1.1 200 OK\r\nMcp-Session-Id: s1\r\n\r\n{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18"}}' ;;
-*get_subscription*) printf 'HTTP/1.1 200 OK\r\n\r\n{"result":{"structuredContent":{"plan":"pro","status":"active","reviewUsage":{"used":1,"limit":10}}}}' ;;
+*get_subscription*) printf 'HTTP/1.1 200 OK\r\n\r\n{"result":{"structuredContent":{"plan":"pro","status":"active","reviewUsage":{"used":1,"limit":10,"resetsAt":"2026-11-01T12:00:00Z"}}}}' ;;
 *) printf 'HTTP/1.1 202 Accepted\r\n\r\n' ;;
 esac`,
 	}
@@ -39,8 +39,9 @@ esac`,
 	}
 
 	t.Setenv("KEY", "k")
-	if q := cubicQuota(context.Background(), time.Now()); q.state != "usable" {
-		t.Errorf("a live key: got %s, %q", q.state, q.why)
+	day := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC).Local().Format(time.DateOnly)
+	if q := cubicQuota(context.Background(), time.Now()); q.state != "usable" || q.used != 0.1 || q.resets != day {
+		t.Errorf("a live key: got %s, %q, used %g, resets %q; want usable, used 0.1, resets %s", q.state, q.why, q.used, q.resets, day)
 	}
 	raw, err := os.ReadFile(log)
 	if err != nil {
@@ -57,7 +58,7 @@ esac`,
 	}
 }
 
-// A Copilot result with half its quota used, checked on the 3rd of a
+// A cubic and a Copilot result each with half its quota used, checked on the 3rd of a
 // 31-day month, is on pace to run out and names the day, and still does on
 // the 20th with no new check: the pace is as of the check. Checked on the
 // 20th it is not, and only --outcomes (all) shows its pace. After the
@@ -70,10 +71,23 @@ func TestPaces(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\necho '{\"copilot_plan\":\"individual\",\"quota_reset_date\":\"2026-11-01\",\"quota_snapshots\":{\"premium_interactions\":{\"entitlement\":300,\"remaining\":150,\"percent_remaining\":50}}}'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	reset := time.Date(2026, 11, 1, 0, 0, 0, 0, time.Local).Format(time.RFC3339)
+	fake := map[string]string{
+		"keyring": "echo k",
+		"curl": `case "$*" in
+*get_subscription*) printf 'HTTP/1.1 200 OK\r\n\r\n{"result":{"structuredContent":{"plan":"pro","status":"active","reviewUsage":{"used":5,"limit":10,"resetsAt":"` + reset + `"}}}}' ;;
+*) printf 'HTTP/1.1 200 OK\r\n\r\n{}' ;;
+esac`,
+	}
+	for name, script := range fake {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	third := time.Date(2026, 10, 3, 12, 0, 0, 0, time.Local)
 	twentieth := time.Date(2026, 10, 20, 12, 0, 0, 0, time.Local)
 	checkQuotas(context.Background(), third)
-	want := []string{"copilot: 50% of quota used, 8% of the month gone; out by about the 6th"}
+	want := []string{"cubic: 50% of quota used, 8% of the month gone; out by about the 6th", "copilot: 50% of quota used, 8% of the month gone; out by about the 6th"}
 	for _, now := range []time.Time{third, twentieth} {
 		if got := paces(now, false); !slices.Equal(got, want) {
 			t.Errorf("checked on the 3rd, read on the %s: got %q, want %q", ordinal(now.Day()), got, want)
@@ -86,7 +100,7 @@ func TestPaces(t *testing.T) {
 	if got := paces(twentieth, false); got != nil {
 		t.Errorf("checked on the 20th: got %q, want no pace line", got)
 	}
-	want = []string{"copilot: 50% of quota used, 63% of the month gone"}
+	want = []string{"cubic: 50% of quota used, 63% of the month gone", "copilot: 50% of quota used, 63% of the month gone"}
 	if got := paces(twentieth, true); !slices.Equal(got, want) {
 		t.Errorf("--outcomes, checked on the 20th: got %q, want %q", got, want)
 	}
