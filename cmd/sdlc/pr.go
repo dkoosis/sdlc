@@ -144,9 +144,8 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 	}
 	// dk is last: a bot's findings are answered before the PR is his
 	for _, t := range threads {
-		c := t.Comments.Nodes
-		if !t.Resolved && len(c) > 0 && c[len(c)-1].Author.Login == c[0].Author.Login {
-			return "finding", bot{}, "the finding on " + t.Path + " by " + c[0].Author.Login + " has no reply and is not resolved"
+		if t.unanswered() {
+			return "finding", bot{}, "the finding on " + t.Path + " by " + t.Comments.Nodes[0].Author.Login + " has no reply and is not resolved"
 		}
 	}
 	if p.level() == "high" {
@@ -191,6 +190,60 @@ func mergedPRs(ctx context.Context) ([]pr, string) {
 		return nil, "merged PRs unavailable, so a bead they closed may still show open: " + why(gh, err)
 	}
 	return prs, ""
+}
+
+// mergedThreadsQuery reads the review threads of the merged PRs updated
+// last: a finding posted after the merge updates its PR.
+const mergedThreadsQuery = `query($owner: String!, $repo: String!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequests(states: MERGED, first: 30, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { number mergedAt
+      reviewThreads(first: 100) { nodes { isResolved path comments(first: 100) { nodes { author { login } } } } } } }
+  }
+}`
+
+// mergedPR is a merged PR and its review threads.
+type mergedPR struct {
+	Number   int       `json:"number"`
+	MergedAt time.Time `json:"mergedAt"`
+	Threads  struct {
+		Nodes []thread `json:"nodes"`
+	} `json:"reviewThreads"`
+}
+
+// mergedFindings is one line for each PR merged in the 14 days before now
+// with a finding unanswered, naming its file: merge sees only open PRs, so
+// a finding posted after the merge, or a PR dk merged first, would
+// otherwise go unanswered. When gh cannot answer, it returns a note.
+func mergedFindings(ctx context.Context, now time.Time) []string {
+	gh, cancel := context.WithTimeout(ctx, sourceWait)
+	defer cancel()
+	var reply struct {
+		Data struct {
+			Repository struct {
+				PRs struct {
+					Nodes []mergedPR `json:"nodes"`
+				} `json:"pullRequests"`
+			} `json:"repository"`
+		} `json:"data"`
+	}
+	if err := ghJSON(gh, &reply, "api", "graphql", "-F", "owner={owner}", "-F", "repo={repo}", "-f", "query="+mergedThreadsQuery); err != nil {
+		return []string{"merged PRs' findings unavailable: " + why(gh, err)}
+	}
+	return unansweredMerged(reply.Data.Repository.PRs.Nodes, now)
+}
+
+// unansweredMerged is mergedFindings' lines for prs.
+func unansweredMerged(prs []mergedPR, now time.Time) []string {
+	var lines []string
+	for _, p := range prs {
+		if now.Sub(p.MergedAt) > 14*24*time.Hour {
+			continue
+		}
+		if i := slices.IndexFunc(p.Threads.Nodes, thread.unanswered); i >= 0 {
+			lines = append(lines, fmt.Sprintf("#%d merged with a finding unanswered on %s: /sdlc:findings %d", p.Number, p.Threads.Nodes[i].Path, p.Number))
+		}
+	}
+	return lines
 }
 
 // closeMerged closes each bead a merged PR closes and bd still holds open,

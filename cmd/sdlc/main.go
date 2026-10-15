@@ -260,6 +260,7 @@ func report(ctx context.Context, star link) (view, error) {
 	s.prs, s.prUnknown, s.benched = v.prs, g.note != "", benched(time.Now())
 	bots, ack := reviewNotes(v.prs, g.repo, time.Now())
 	v.notes = append(v.notes, bots...)
+	v.notes = append(v.notes, g.findings...)
 	if found {
 		m, r, b := s.counts()
 		v.epic = &epicView{id: epic.ID, title: epic.Title, merged: m, review: r, build: b}
@@ -294,6 +295,7 @@ func report(ctx context.Context, star link) (view, error) {
 type github struct {
 	prs, merged            []pr
 	note, mergedNote, repo string
+	findings               []string // merged PRs' unanswered findings (mergedFindings)
 }
 
 // readGitHub reads GitHub in the background, while the report reads bd, and
@@ -314,11 +316,12 @@ func readGitHub(ctx context.Context) <-chan github {
 		go func() {
 			var m github
 			m.merged, m.mergedNote = mergedPRs(ctx)
+			m.findings = mergedFindings(ctx, time.Now())
 			merged <- m
 		}()
 		g.prs, g.note = openPRs(ctx)
 		if m := <-merged; g.note == "" {
-			g.merged, g.mergedNote = m.merged, m.mergedNote
+			g.merged, g.mergedNote, g.findings = m.merged, m.mergedNote, m.findings
 			origin, _ := command(ctx, "git", "remote", "get-url", "origin")
 			g.repo = strings.TrimSpace(origin)
 		}

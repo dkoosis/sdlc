@@ -25,3 +25,7 @@ Stored on GitHub, as a reply in each finding's own thread. The exemplar is
 
 5. Push the fixes, then run `sdlc`. The PR merges only when no finding is
    left unanswered.
+
+On a merged PR, which the banner names until its findings are answered,
+answer each the same three ways and reply in its thread. The PR cannot
+change, so a fix is **filed**: write the bead, and name its id in the reply.
