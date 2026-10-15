@@ -274,16 +274,15 @@ func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool
 	return b, b.asked(p), true
 }
 
-// askedAt is whether bot b has been asked to review p by comment, and when.
+// askedAt is whether bot b has been asked to review p by comment, and when
+// it was last asked: a new ask starts its wait anew.
 func askedAt(p pr, b bot) (bool, time.Time) {
-	if b.ask == "" {
-		return false, time.Time{}
+	for _, c := range slices.Backward(p.Comments) {
+		if b.ask != "" && strings.TrimSpace(c.Body) == b.ask {
+			return true, c.At
+		}
 	}
-	i := slices.IndexFunc(p.Comments, func(c say) bool { return strings.TrimSpace(c.Body) == b.ask })
-	if i < 0 {
-		return false, time.Time{}
-	}
-	return true, p.Comments[i].At
+	return false, time.Time{}
 }
 
 // replied is whether bot b has said anything on p since it was asked at at.
@@ -408,11 +407,12 @@ const overdue = 2 * time.Hour
 //
 // Each note is on the first banner that sees its cause and not after, even
 // once the PR has passed the bot over: the cause is the bot and its why, or
-// the PR and the ask. ack writes seenFile, the causes that still hold, once
-// the banner holds them, so one that ends and comes back is shown again;
-// forget drops a bot's causes when sdlc sees it usable or benches it anew
-// between banners.
-func reviewNotes(prs []pr, now time.Time) (notes []string, ack func()) {
+// the PR, by repo, and the ask. ack writes seenFile, the causes that still
+// hold, once the banner holds them, so one that ends and comes back is
+// shown again; it keeps the PR causes of every other repo, and of this one
+// when repo is "" because its PRs could not be read. forget drops a bot's
+// causes when sdlc sees it usable or benches it anew between banners.
+func reviewNotes(prs []pr, repo string, now time.Time) (notes []string, ack func()) {
 	data, _ := os.ReadFile(seenFile())
 	seen := strings.Split(string(data), "\n")
 	var causes []string
@@ -448,14 +448,19 @@ func reviewNotes(prs []pr, now time.Time) (notes []string, ack func()) {
 					break
 				}
 			}
-			note(fmt.Sprintf("#%d", p.Number), b.name+" asked "+at.UTC().Format(time.RFC3339), line)
+			note(fmt.Sprintf("%s#%d", repo, p.Number), b.name+" asked "+at.UTC().Format(time.RFC3339), line)
+		}
+	}
+	for _, cause := range seen {
+		if name, _, _ := strings.Cut(cause, "\t"); strings.Contains(name, "#") && (repo == "" || !strings.HasPrefix(name, repo+"#")) && !slices.Contains(causes, cause) {
+			causes = append(causes, cause)
 		}
 	}
 	return notes, func() { writeSeen(causes) }
 }
 
 // seenFile is the causes the banner has shown, a line "name<TAB>why" each,
-// beside benchFile.
+// beside benchFile; a PR's name is its repo's origin and "#N".
 func seenFile() string {
 	return filepath.Join(filepath.Dir(benchFile()), "seen.tsv")
 }

@@ -1183,3 +1183,59 @@ func TestScenarioBannerBotOnce(t *testing.T) {
 		t.Errorf("the same bench again: %v\n%s", err, again)
 	}
 }
+
+// overdue is PR #3 on the banner's list, with cubic asked at each of ats
+// and no review.
+func (w *world) overdue(ats ...time.Time) {
+	w.t.Helper()
+	var asks []string
+	for _, at := range ats {
+		asks = append(asks, fmt.Sprintf(`{"author":{"login":"dkoosis"},"body":%q,"createdAt":%q}`, cubic.ask, at.UTC().Format(time.RFC3339)))
+	}
+	w.write("gh/pr-list-open", "["+strings.TrimSuffix(pull(3, ""), "}")+`,"comments":[`+strings.Join(asks, ",")+"]}]")
+}
+
+// The banner names a bot's overdue ask once, and names it again when the
+// bot is asked anew: the wait runs from the last ask (sdlc-sow.17).
+func TestScenarioBannerReAsk(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	first := time.Now().Add(-5 * time.Hour)
+	w.overdue(first)
+	if got, err := w.sdlc(""); err != nil || !strings.Contains(got, "#3: cubic was asked 5h ago and has not reviewed") {
+		t.Fatalf("first banner: %v\n%s", err, got)
+	}
+	if got, err := w.sdlc(""); err != nil || strings.Contains(got, "#3: cubic") {
+		t.Errorf("the same ask again: %v\n%s", err, got)
+	}
+	w.overdue(first, time.Now().Add(-3*time.Hour))
+	if got, err := w.sdlc(""); err != nil || !strings.Contains(got, "#3: cubic was asked 3h ago and has not reviewed") {
+		t.Errorf("asked anew: %v\n%s", err, got)
+	}
+}
+
+// A banner that cannot read the PRs keeps the overdue asks it has shown, so
+// the next one does not name them again; and a banner keeps every other
+// repo's, as seen.tsv is one for all repos (sdlc-sow.17).
+func TestScenarioBannerKeepsSeenAsks(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	other := "git@github.com:o/other.git#1\tcubic asked 2026-01-01T00:00:00Z"
+	w.write("state/sdlc/seen.tsv", other+"\n")
+	asked := time.Now().Add(-5 * time.Hour)
+	w.overdue(asked)
+	if got, err := w.sdlc(""); err != nil || !strings.Contains(got, "#3: cubic was asked 5h ago") {
+		t.Fatalf("first banner: %v\n%s", err, got)
+	}
+	w.write("gh/pr-list-open", "not json")
+	if got, err := w.sdlc(""); err != nil || !strings.Contains(got, "GitHub unavailable") {
+		t.Fatalf("GitHub unavailable: %v\n%s", err, got)
+	}
+	w.overdue(asked)
+	if got, err := w.sdlc(""); err != nil || strings.Contains(got, "#3: cubic") {
+		t.Errorf("after a banner without the PRs: %v\n%s", err, got)
+	}
+	if seen, _ := os.ReadFile(w.dir + "/state/sdlc/seen.tsv"); !strings.Contains(string(seen), other+"\n") {
+		t.Errorf("another repo's ask is gone: %q", seen)
+	}
+}
