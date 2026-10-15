@@ -167,10 +167,15 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool) (bead, bo
 // stdin; --builder haiku runs it on the cheaper model. It prints one JSON
 // event a line as it works and takes --max-budget-usd (claude -p --help).
 // It starts with sdlc's own plugins only and no MCP servers: the others'
-// hooks and skills cost it some 8k tokens it does not use (sdlc-fq8).
-func (s Sweep) builder(ctx context.Context) []string {
+// hooks and skills cost it some 8k tokens it does not use (sdlc-fq8). When
+// it cannot read the plugin list, it builds nothing, not a builder with them all.
+func (s Sweep) builder(ctx context.Context) ([]string, error) {
+	have, err := installedPlugins(ctx)
+	if err != nil {
+		return nil, err
+	}
 	off := map[string]bool{}
-	for id, p := range installedPlugins(ctx) {
+	for id, p := range have {
 		if p.Enabled && !strings.HasSuffix(id, "@sdlc") {
 			off[id] = false
 		}
@@ -181,7 +186,7 @@ func (s Sweep) builder(ctx context.Context) []string {
 	if s.Builder == "haiku" {
 		argv = append(argv, "--model", "haiku")
 	}
-	return append(argv, "--max-budget-usd", strconv.FormatFloat(s.Dollars, 'f', -1, 64))
+	return append(argv, "--max-budget-usd", strconv.FormatFloat(s.Dollars, 'f', -1, 64)), nil
 }
 
 // event is a line of the builder's output: an assistant event carries what
@@ -286,7 +291,10 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, name, prompt strin
 	limit := time.Duration(s.Minutes * float64(time.Minute))
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	argv := s.builder(ctx)
+	argv, err := s.builder(ctx)
+	if err != nil {
+		return "not built: " + err.Error(), ""
+	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Env = append(os.Environ(), "SDLC_HEADLESS=1") // its banner stays quiet; no one reads it
 	// at the limit, ask it to end, and after WaitDelay stop waiting for it

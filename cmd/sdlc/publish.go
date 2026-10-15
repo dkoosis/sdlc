@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -69,7 +70,7 @@ func freshen(ctx context.Context) []string {
 			said = append(said, fmt.Sprintf("✗ %s not refreshed: claude plugin marketplace update: %v", m.Name, err))
 		}
 	}
-	have := installedPlugins(ctx)
+	have, _ := installedPlugins(ctx) // none read, none updated
 	want := map[string]string{}
 	for _, m := range markets {
 		var c catalog
@@ -98,7 +99,7 @@ func freshen(ctx context.Context) []string {
 	}
 	after := have
 	if len(want) > 0 {
-		after = installedPlugins(ctx)
+		after, _ = installedPlugins(ctx)
 	}
 	for id, v := range want {
 		switch got := after[id]; {
@@ -209,13 +210,15 @@ func touched(plugins []owned, files []file) []string {
 	return names
 }
 
-func installedPlugins(ctx context.Context) map[string]installed {
+func installedPlugins(ctx context.Context) (map[string]installed, error) {
 	var list []installed
-	raw, _ := command(ctx, "claude", "plugin", "list", "--json")
-	_ = decode(raw, &list)
+	raw, err := command(ctx, "claude", "plugin", "list", "--json")
+	if err == nil && decode(raw, &list) != nil {
+		err = errors.New("claude plugin list --json: its output is not the list")
+	}
 	byID := map[string]installed{}
 	for _, i := range list {
 		byID[i.ID] = i
 	}
-	return byID
+	return byID, err
 }
