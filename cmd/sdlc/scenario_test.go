@@ -755,6 +755,26 @@ func TestScenarioSweepClosesMerged(t *testing.T) {
 	}
 }
 
+// A merged PR whose bead bd cannot close stops the sweep before it picks a
+// bead: it would build that bead again.
+func TestScenarioSweepStopsWhenMergedBeadStaysOpen(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	bd, err := exec.LookPath("bd")
+	must(t, err)
+	w.script("bd", `[ "$1" = close ] && { echo 'database is locked' >&2; exit 1; }
+exec `+bd+` "$@"`)
+	w.write("gh/pr-list-merged", `[{"number":180,"title":"fix: x","body":"Closes: `+bead+`\n"}]`)
+	w.script("claude", noPlugins+`touch "$WORLD/built"`)
+	got, _ := w.sdlc("", "sweep")
+	if !strings.HasSuffix(got, "no bead built: a merged PR's bead is still open") || !strings.Contains(got, "#180 merged, but "+bead+" is not closed") {
+		t.Fatalf("got\n%s", got)
+	}
+	if _, err := os.Stat(w.dir + "/built"); err == nil {
+		t.Error("the sweep built a bead whose PR has merged")
+	}
+}
+
 // A sweep that cannot read the plugin list starts no builder, rather than
 // one with every plugin on (sdlc-wg9).
 // When GitHub cannot list the open PRs, the sweep says the build stopped

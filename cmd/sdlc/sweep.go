@@ -70,11 +70,11 @@ func (s Sweep) build(ctx context.Context, out io.Writer) error {
 	for left := s.T; left > 0; left = time.Until(end) {
 		s.Minutes = min(s.Minutes, left.Minutes())
 		said, err := closeMergedBeads(ctx)
-		if err != nil {
-			return write(out, "no bead built: "+err.Error()+"\n")
-		}
 		if err := write(out, strings.Join(append(said, ""), "\n")); err != nil {
 			return err
+		}
+		if err != nil {
+			return write(out, "no bead built: "+err.Error()+"\n")
 		}
 		b, ok, skipped, err := sweepBead(ctx, tried)
 		if err != nil {
@@ -106,7 +106,8 @@ func (s Sweep) build(ctx context.Context, out io.Writer) error {
 
 // closeMergedBeads closes each bead a merged PR closes, as the report does,
 // so a PR dk merged on GitHub since the last banner is not built again
-// (sdlc-sow.21). When gh or bd cannot say, it says why and nothing is built.
+// (sdlc-sow.21). When gh or bd cannot say, or bd cannot close one, it says
+// why and nothing is built: the bead would be built again.
 func closeMergedBeads(ctx context.Context) ([]string, error) {
 	merged, note := mergedPRs(ctx)
 	if note != "" {
@@ -116,7 +117,11 @@ func closeMergedBeads(ctx context.Context) ([]string, error) {
 	if err := bdJSON(ctx, &open, "list", "--limit", "0"); err != nil {
 		return nil, err
 	}
-	return closeMerged(ctx, merged, open), nil
+	said, ok := closeMerged(ctx, merged, open)
+	if !ok {
+		return said, errors.New("a merged PR's bead is still open")
+	}
+	return said, nil
 }
 
 // sweepBead is the bead to build next: the one the banner would name on
