@@ -554,6 +554,28 @@ func TestScenarioSweep(t *testing.T) {
 	}
 }
 
+// A sweep that cannot read the plugin list starts no builder, rather than
+// one with every plugin on (sdlc-wg9).
+func TestScenarioSweepNoPluginList(t *testing.T) {
+	for name, list := range map[string]string{"fails": "exit 1", "unreadable": "echo nope; exit", "null": "echo null; exit", "no id": "echo '[{}]'; exit"} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			w.write("gh/pr-list-open", `[]`)
+			w.script("claude", `case "$*" in plugin*--json) `+list+`;; plugin*) exit;; esac
+touch "$WORLD/built"
+`)
+			got, _ := w.sdlc("", "sweep")
+			if !strings.Contains(got, bead+" Build it: claude: not built: claude plugin list --json: ") {
+				t.Errorf("the bead was not reported unbuilt for the plugin list:\n%s", got)
+			}
+			if _, err := os.Stat(w.dir + "/built"); err == nil {
+				t.Error("a builder started without the plugin list")
+			}
+		})
+	}
+}
+
 // On Copilot's turn the sweep asks it as a reviewer, once: a review request,
 // not a comment.
 func TestScenarioSweepAsksCopilot(t *testing.T) {
