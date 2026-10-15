@@ -192,13 +192,13 @@ func mergedPRs(ctx context.Context) ([]pr, string) {
 	return prs, ""
 }
 
-// mergedThreadsQuery reads the review threads of the merged PRs updated
-// last: a finding posted after the merge updates its PR.
-const mergedThreadsQuery = `query($owner: String!, $repo: String!) {
-  repository(owner: $owner, name: $repo) {
-    pullRequests(states: MERGED, first: 30, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { number mergedAt
-      reviewThreads(first: 100) { nodes { isResolved path comments(first: 100) { nodes { author { login } } } } } } }
-  }
+// mergedThreadsQuery reads the review threads of the PRs its search $q
+// finds, 100 PRs a page: 50 threads of 50 comments each keeps a page under
+// GitHub's 500,000 nodes, and a page costs a round trip.
+const mergedThreadsQuery = `query($q: String!, $endCursor: String) {
+  search(query: $q, type: ISSUE, first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor }
+    nodes { ... on PullRequest { number mergedAt
+      reviewThreads(first: 50) { nodes { isResolved path comments(first: 50) { nodes { author { login } } } } } } } }
 }`
 
 // mergedPR is a merged PR and its review threads.
@@ -217,19 +217,23 @@ type mergedPR struct {
 func mergedFindings(ctx context.Context, now time.Time) []string {
 	gh, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
-	var reply struct {
+	// the search finds only PRs merged in the window, so its pages are few
+	var pages []struct {
 		Data struct {
-			Repository struct {
-				PRs struct {
-					Nodes []mergedPR `json:"nodes"`
-				} `json:"pullRequests"`
-			} `json:"repository"`
+			Search struct {
+				Nodes []mergedPR `json:"nodes"`
+			} `json:"search"`
 		} `json:"data"`
 	}
-	if err := ghJSON(gh, &reply, "api", "graphql", "-F", "owner={owner}", "-F", "repo={repo}", "-f", "query="+mergedThreadsQuery); err != nil {
+	q := "repo:{owner}/{repo} is:pr is:merged merged:>=" + now.Add(-14*24*time.Hour).UTC().Format(time.DateOnly)
+	if err := ghJSON(gh, &pages, "api", "graphql", "--paginate", "--slurp", "-F", "q="+q, "-f", "query="+mergedThreadsQuery); err != nil {
 		return []string{"merged PRs' findings unavailable: " + why(gh, err)}
 	}
-	return unansweredMerged(reply.Data.Repository.PRs.Nodes, now)
+	var prs []mergedPR
+	for _, p := range pages {
+		prs = append(prs, p.Data.Search.Nodes...)
+	}
+	return unansweredMerged(prs, now)
 }
 
 // unansweredMerged is mergedFindings' lines for prs.

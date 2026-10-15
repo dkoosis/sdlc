@@ -320,8 +320,10 @@ func readGitHub(ctx context.Context) <-chan github {
 			merged <- m
 		}()
 		g.prs, g.note = openPRs(ctx)
-		if m := <-merged; g.note == "" {
-			g.merged, g.mergedNote, g.findings = m.merged, m.mergedNote, m.findings
+		m := <-merged
+		g.findings = m.findings // they need no open PRs; the merged ones do
+		if g.note == "" {
+			g.merged, g.mergedNote = m.merged, m.mergedNote
 			origin, _ := command(ctx, "git", "remote", "get-url", "origin")
 			g.repo = strings.TrimSpace(origin)
 		}
