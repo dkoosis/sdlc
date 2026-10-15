@@ -399,56 +399,20 @@ func benchFile() string {
 const overdue = 2 * time.Hour
 
 // reviewNotes is what the banner says about the bots, so a bot that stops
-// reviewing is seen the same day and not weeks later: each bot newly
-// benched or whose check newly broke (botNotes); and each open PR whose bot was asked over two hours ago and
-// has not reviewed, with what the bot last said there, if anything, even
-// once the PR has passed it over (awaits). Codex and cubic show no quota
-// anywhere sdlc can read, so a silence on the PR is the sign. A bot asked by
-// review request leaves no comment to date the ask by, so its silence is not
-// noted. ack marks botNotes' causes seen, once the banner holds them.
+// reviewing is seen the same day and not weeks later: each bot benched
+// (benchFile) or whose quota check broke (quotaFile); and each open PR whose
+// bot was asked over two hours ago and has not reviewed, with what the bot
+// last said there, if anything. Codex and cubic show no quota anywhere sdlc
+// can read, so a silence on the PR is the sign. A bot asked by review
+// request leaves no comment to date the ask by, so its silence is not noted.
+//
+// Each note is on the first banner that sees its cause and not after, even
+// once the PR has passed the bot over: the cause is the bot and its why, or
+// the PR and the ask. ack writes seenFile, the causes that still hold, once
+// the banner holds them, so one that ends and comes back is shown again;
+// forget drops a bot's causes when sdlc sees it usable or benches it anew
+// between banners.
 func reviewNotes(prs []pr, now time.Time) (notes []string, ack func()) {
-	notes, ack = botNotes(now)
-	for _, p := range prs {
-		if reviewedBy(p) != "" {
-			continue
-		}
-		for _, b := range rotation {
-			asked, at := askedAt(p, b)
-			if !asked || now.Sub(at) < overdue {
-				continue
-			}
-			note := fmt.Sprintf("#%d: %s was asked %dh ago and has not reviewed", p.Number, b.name, int(now.Sub(at).Hours()))
-			for _, c := range slices.Backward(p.Comments) {
-				if c.Author.Login == b.login && !c.At.Before(at) {
-					note += fmt.Sprintf("; it said %q", firstLine(c.Body, 100))
-					break
-				}
-			}
-			notes = append(notes, note)
-		}
-	}
-	return notes, ack
-}
-
-// seenFile is the causes the banner has shown, a line "name<TAB>why" each,
-// beside benchFile.
-func seenFile() string {
-	return filepath.Join(filepath.Dir(benchFile()), "seen.tsv")
-}
-
-// plans is where each bot's plan, flex capacity or credits are bought.
-var plans = map[string]string{
-	"cubic":   "https://www.cubic.dev/settings",
-	"codex":   "https://chatgpt.com/codex/settings/usage",
-	"copilot": "https://github.com/settings/copilot",
-}
-
-// botNotes is a line for each bot benched (benchFile) or whose quota check
-// broke (quotaFile), on the first banner that sees its cause and not after:
-// the cause is the bot and its why. ack writes seenFile, the causes that
-// still hold, so one that ends and comes back is shown again; forget drops a
-// bot's causes when sdlc sees it usable or benches it anew between banners.
-func botNotes(now time.Time) (notes []string, ack func()) {
 	data, _ := os.ReadFile(seenFile())
 	seen := strings.Split(string(data), "\n")
 	var causes []string
@@ -468,7 +432,39 @@ func botNotes(now time.Time) (notes []string, ack func()) {
 			note(f[0], f[3], f[0]+"'s quota check broke ("+f[3]+"): sdlc still asks it, and a limit notice in its reply on a PR still benches it")
 		}
 	}
+	for _, p := range prs {
+		if reviewedBy(p) != "" {
+			continue
+		}
+		for _, b := range rotation {
+			asked, at := askedAt(p, b)
+			if !asked || now.Sub(at) < overdue {
+				continue
+			}
+			line := fmt.Sprintf("#%d: %s was asked %dh ago and has not reviewed", p.Number, b.name, int(now.Sub(at).Hours()))
+			for _, c := range slices.Backward(p.Comments) {
+				if c.Author.Login == b.login && !c.At.Before(at) {
+					line += fmt.Sprintf("; it said %q", firstLine(c.Body, 100))
+					break
+				}
+			}
+			note(fmt.Sprintf("#%d", p.Number), b.name+" asked "+at.UTC().Format(time.RFC3339), line)
+		}
+	}
 	return notes, func() { writeSeen(causes) }
+}
+
+// seenFile is the causes the banner has shown, a line "name<TAB>why" each,
+// beside benchFile.
+func seenFile() string {
+	return filepath.Join(filepath.Dir(benchFile()), "seen.tsv")
+}
+
+// plans is where each bot's plan, flex capacity or credits are bought.
+var plans = map[string]string{
+	"cubic":   "https://www.cubic.dev/settings",
+	"codex":   "https://chatgpt.com/codex/settings/usage",
+	"copilot": "https://github.com/settings/copilot",
 }
 
 // writeSeen puts causes in seenFile, or removes it when there are none.
