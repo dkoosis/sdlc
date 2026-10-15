@@ -364,3 +364,22 @@ func TestBotNotesOnce(t *testing.T) {
 		t.Errorf("ended and back: got %q", got)
 	}
 }
+
+// REVIEWERS.md quotes each bot's limit notice as the code matches it, and
+// names the vendor call that reads its quota.
+func TestReviewersNamesQuotaAndNotice(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "REVIEWERS.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(data)
+	want := []string{"get_subscription", cubicMCP, codexUsage, "gh api /copilot_internal/user"}
+	for _, b := range []bot{cubic, codex, copilot} {
+		want = append(want, "`"+strings.ReplaceAll(b.limit.String(), "|", `\|`)+"`")
+	}
+	for _, w := range want {
+		if !strings.Contains(doc, w) {
+			t.Errorf("REVIEWERS.md does not name %s", w)
+		}
+	}
+}

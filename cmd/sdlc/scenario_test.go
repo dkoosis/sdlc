@@ -58,6 +58,7 @@ case "$1 $2" in
 "pr view") f=pr-view-$3;;
 "pr create") echo https://github.com/o/r/pull/9; exit 0;;
 "pr merge") [ ! -e "$WORLD/gh/merge-fails" ]; exit;;
+"pr comment") [ ! -e "$WORLD/gh/comment-fails" ]; exit;;
 "api graphql") f=threads;;
 "api repos/"*/statuses) cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
 "api /copilot_internal/user") [ -e "$WORLD/hang" ] && sleep 30; f=copilot; [ -e "$WORLD/gh/copilot" ] || { echo 'HTTP 500' >&2; exit 1; };;
@@ -382,6 +383,57 @@ func TestScenarioMergeNoBotSaysSo(t *testing.T) {
 	}
 	if c := w.calls(); strings.Count(c, "Merged with no bot review:") != 1 {
 		t.Errorf("a reviewed PR or one rated none got the comment; calls:\n%s", c)
+	}
+}
+
+// A PR merged on GitHub whose rating called for a bot, with no bot review,
+// gets the note from the next report, once; one a bot reviewed gets none.
+// merge finding it already merged, and noted, does not note it again.
+func TestScenarioReportNotesMergeWithNoBot(t *testing.T) {
+	const merged = `{"number":%d,"title":"feat: x","headRefOid":"abc","statusCheckRollup":[{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":"Closes: %s\n",%s}`
+	w := newWorld(t)
+	_, bead := w.epic()
+	other := w.bd("create", "Other", "--silent")
+	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
+	w.write("gh/pr-list-merged", "["+fmt.Sprintf(merged, 7, bead, `"reviews":[]`)+","+fmt.Sprintf(merged, 8, other, `"reviews":[{"author":{"login":"cubic-dev-ai"}}]`)+"]")
+	for range 2 {
+		if _, err := w.sdlc(""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c := w.calls(); strings.Count(c, "pr comment") != 1 || !strings.Contains(c, "pr comment 7 --body Merged with no bot review\n") {
+		t.Errorf("want one note, on #7; calls:\n%s", c)
+	}
+	w.write("gh/pr-view-7", `{"state":"MERGED",`+strings.TrimPrefix(fmt.Sprintf(merged, 7, bead, `"comments":[{"body":"Merged with no bot review"}]`), "{"))
+	if _, err := w.sdlc("", "merge", "7"); err != nil {
+		t.Fatal(err)
+	}
+	if c := w.calls(); strings.Count(c, "pr comment") != 1 {
+		t.Errorf("merge noted a PR already noted; calls:\n%s", c)
+	}
+}
+
+// A note that does not post leaves the PR's bead open, so the next report
+// posts it and then closes the bead.
+func TestScenarioReportRetriesNoteThatFailed(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
+	w.write("gh/pr-list-merged", `[{"number":7,"title":"feat: x","headRefOid":"abc","statusCheckRollup":[{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":"Closes: `+bead+`\n","reviews":[]}]`)
+	w.write("gh/comment-fails", "")
+	got, _ := w.sdlc("")
+	if !strings.Contains(got, "#7 merged, but its comment that no bot reviewed it is not posted") {
+		t.Fatalf("got\n%s", got)
+	}
+	if s := w.bd("show", bead, "--json"); strings.Contains(s, `"closed"`) {
+		t.Fatalf("%s closed with its note unposted", bead)
+	}
+	must(t, os.Remove(w.dir+"/gh/comment-fails"))
+	if got, _ := w.sdlc(""); !strings.Contains(got, "closed "+bead+": #7 merged") {
+		t.Fatalf("got\n%s", got)
+	}
+	if c := w.calls(); strings.Count(c, "pr comment 7 --body Merged with no bot review\n") != 2 {
+		t.Errorf("want the note tried twice; calls:\n%s", c)
 	}
 }
 
