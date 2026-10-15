@@ -53,7 +53,7 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 }
 
 // readPR reads PR n as merge judges it: its state, its snipe score, its
-// review threads and how far its head is behind main.
+// review threads, when Copilot was asked, and how far its head is behind main.
 func readPR(ctx context.Context, n string) (pr, []thread, error) {
 	var p pr
 	err := ghJSON(ctx, &p, "pr", "view", n, "--json", prFields)
@@ -81,7 +81,7 @@ func readPR(ctx context.Context, n string) (pr, []thread, error) {
 	if err != nil {
 		return p, nil, fmt.Errorf("#%s: how far it is behind main: %w", n, err)
 	}
-	return rated(ctx, p), reply.Data.Repository.PullRequest.Threads.Nodes, nil
+	return requested(ctx, rated(ctx, p)), reply.Data.Repository.PullRequest.Threads.Nodes, nil
 }
 
 // land merges p, or finds it merged, then settles it. Call it only once

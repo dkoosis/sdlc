@@ -58,7 +58,7 @@ case "$1 $2" in
 "pr view") f=pr-view-$3;;
 "pr create") echo https://github.com/o/r/pull/9; exit 0;;
 "pr merge") [ ! -e "$WORLD/gh/merge-fails" ]; exit;;
-"api graphql") f=threads;;
+"api graphql") f=threads; case "$*" in *ReviewRequestedEvent*) f=requested;; esac;;
 "api repos/"*/statuses) cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
 "api /copilot_internal/user") [ -e "$WORLD/hang" ] && sleep 30; f=copilot; [ -e "$WORLD/gh/copilot" ] || { echo 'HTTP 500' >&2; exit 1; };;
 "api repos/"*/compare/*) cat "$WORLD/gh/behind" 2>/dev/null || echo 0; exit 0;;
@@ -637,6 +637,32 @@ exit 0`)
 	}
 	if c := w.calls(); strings.Count(c, "pr edit 5 --add-reviewer @copilot") != 1 || strings.Contains(c, "pr comment") || strings.Contains(c, "pr merge") {
 		t.Errorf("the sweep did not ask copilot once as a reviewer; calls:\n%s", c)
+	}
+}
+
+// A silent Copilot is passed over like the other bots: PR #5, Copilot's
+// turn, requested three hours ago with no review, gets the next bot in
+// turn asked by the sweep, and the banner names the overdue ask; the ask's
+// time is the timeline's review request (sdlc-sow.15).
+func TestScenarioSweepPassesOverSilentCopilot(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch("feat")
+	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
+exit 0`)
+	p := strings.TrimSuffix(pull(5, ""), "}") + `,"reviewRequests":[{"login":"` + copilot.login + `"}]}`
+	w.write("gh/pr-list-open", "["+p+"]")
+	w.write("gh/pr-view-5", p)
+	w.write("gh/requested", time.Now().Add(-3*time.Hour).UTC().Format(time.RFC3339)+"\n")
+	got, err := w.sdlc("", "sweep", "-t", "0")
+	if err != nil || !strings.HasPrefix(got, "#5 feat: x: asked cubic: ") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if c := w.calls(); !strings.Contains(c, "pr comment 5 --body "+cubic.ask) || strings.Contains(c, "--add-reviewer") {
+		t.Errorf("the sweep did not ask cubic, or asked copilot again; calls:\n%s", c)
+	}
+	if got, _ := w.sdlc(""); !strings.Contains(got, "#5: copilot was asked 3h ago and has not reviewed") {
+		t.Errorf("the banner does not name copilot's overdue ask:\n%s", got)
 	}
 }
 
