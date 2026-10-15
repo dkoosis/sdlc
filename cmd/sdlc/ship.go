@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -78,7 +79,14 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 	default:
 		said = fmt.Sprintf("pushed %s to #%d\n", branch, open[0].Number)
 	}
-	if p, ok := rateHead(ctx, branch); ok {
+	p, err := rateHead(ctx, branch)
+	switch {
+	case err != nil:
+		said += "not rated: " + err.Error() + "; sdlc merge rates it\n"
+	case p.Rating == "":
+		said += "not rated: GitHub did not take its rating; sdlc merge rates it\n"
+		fallthrough
+	default:
 		said += askBot(ctx, p)
 	}
 	return write(out, said)
@@ -158,18 +166,29 @@ func bumpPatch(manifest string) (string, bool) {
 }
 
 // rateHead rates the PR of branch at the head just pushed, and writes the
-// rating on it (rated), and is the PR so rated. While GitHub still shows the
-// old head, its files are the old diff, so the PR is left for merge or the
-// sweep to rate; the banner only reads a rating. So is a PR that cannot be
-// read.
-func rateHead(ctx context.Context, branch string) (pr, bool) {
-	var p pr
-	err := ghJSON(ctx, &p, "pr", "view", branch, "--json", prFields)
-	if head, _ := command(ctx, "git", "rev-parse", "HEAD"); err == nil && p.Head == head {
-		return rated(ctx, p), true
+// rating on it (rated), and is the PR so rated. GitHub can show the old head
+// and its files, the old diff, for a few seconds after a push, so the PR is
+// read again until it shows this head, for headWait. It says why when it
+// cannot read the PR at this head; merge or the sweep rates it then.
+func rateHead(ctx context.Context, branch string) (pr, error) {
+	head, err := command(ctx, "git", "rev-parse", "HEAD")
+	if err != nil {
+		return pr{}, err
 	}
-	return p, false
+	for start := time.Now(); ; time.Sleep(time.Second) {
+		var p pr
+		err := ghJSON(ctx, &p, "pr", "view", branch, "--json", prFields)
+		if err == nil && p.Head == head {
+			return rated(ctx, p), nil
+		}
+		if time.Since(start) >= headWait {
+			return p, cmp.Or(err, errors.New("GitHub still shows its old head after "+headWait.String()))
+		}
+	}
 }
+
+// headWait is how long ship waits for GitHub to show the head it pushed.
+const headWait = 10 * time.Second
 
 // askBot asks the bot whose turn p is (awaits) to review it, once, as soon
 // as it is open, so a PR dk merges on GitHub has had its bot asked; merge

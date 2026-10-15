@@ -55,12 +55,13 @@ var fakes = map[string]string{
 	"gh": `echo "$*" >> "$WORLD/gh.log"
 case "$1 $2" in
 "pr list") f=pr-list-open; case "$*" in *--jq*) f=heads-$4;; *merged*) f=pr-list-merged;; esac;;
-"pr view") f=pr-view-$3;;
+"pr view") f=pr-view-$3; [ -e "$WORLD/gh/$f.next" ] && { cat "$WORLD/gh/$f"; mv "$WORLD/gh/$f.next" "$WORLD/gh/$f"; exit 0; };;
 "pr create") echo https://github.com/o/r/pull/9; exit 0;;
 "pr merge") [ ! -e "$WORLD/gh/merge-fails" ]; exit;;
 "pr comment") [ ! -e "$WORLD/gh/comment-fails" ]; exit;;
 "api graphql") f=threads;;
 "api repos/"*/statuses) cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
+"api repos/"*/statuses/*) [ -e "$WORLD/gh/slow" ] && sleep 2.5; exit 0;;
 "api /copilot_internal/user") [ -e "$WORLD/hang" ] && sleep 30; f=copilot; [ -e "$WORLD/gh/copilot" ] || { echo 'HTTP 500' >&2; exit 1; };;
 "api repos/"*/compare/*) cat "$WORLD/gh/behind" 2>/dev/null || echo 0; exit 0;;
 *) exit 0;;
@@ -501,20 +502,28 @@ func TestScenarioShip(t *testing.T) {
 	if want := "statuses/" + w.git("rev-parse", "HEAD") + " -f state=success -f context=sdlc/review -f description=medium: "; !strings.Contains(w.calls(), want) {
 		t.Errorf("ship did not rate the PR it opened; want %q in calls:\n%s", want, w.calls())
 	}
-	// a second push, while GitHub still shows the old head and its files: not rated
+	// a second push, while GitHub goes on showing the old head and its files:
+	// not rated, and ship says so
 	w.write("gh/pr-list-open", `[{"number":9}]`)
 	w.write("work/cmd/y.go", "package main\n")
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "more")
-	if got, err := w.sdlc("", "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err != nil || !strings.Contains(got, "to #9") {
+	if got, err := w.sdlc("", "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err != nil || !strings.Contains(got, "to #9\nnot rated: GitHub still shows its old head") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if strings.Contains(w.calls(), "statuses/"+w.git("rev-parse", "HEAD")) {
 		t.Errorf("ship rated the new head from the old head's files; calls:\n%s", w.calls())
 	}
-	view() // GitHub has caught up
-	if _, err := w.sdlc("", "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err != nil || !strings.Contains(w.calls(), "statuses/"+w.git("rev-parse", "HEAD")) {
-		t.Errorf("ship did not rate the new head once GitHub showed it: %v; calls:\n%s", err, w.calls())
+	// a third push, GitHub showing the old head at first: the new head is
+	// rated before ship returns
+	old := w.git("rev-parse", "HEAD")
+	w.write("work/cmd/z.go", "package main\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "more")
+	w.write("gh/pr-view-"+bead+"-ship", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+old+`",`, 1))
+	w.write("gh/pr-view-"+bead+"-ship.next", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+	if got, err := w.sdlc("", "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err != nil || strings.Contains(got, "not rated") || !strings.Contains(w.calls(), "statuses/"+w.git("rev-parse", "HEAD")) {
+		t.Errorf("ship did not rate the new head once GitHub showed it: %v\n%s\ncalls:\n%s", err, got, w.calls())
 	}
 	if strings.Contains(w.calls(), "pr edit") {
 		t.Errorf("ship with no body edited the PR; calls:\n%s", w.calls())
@@ -574,6 +583,53 @@ exit 0`)
 	}
 }
 
+// shipRated ships branch feat as PR 10 changing files, and is what ship said
+// and the rating it wrote on the head, or "".
+func shipRated(t *testing.T, w *world, files string) (said, rating string) {
+	t.Helper()
+	const shape = "## Goal\n\nNorth Star measure: m\n\n## What\n\nNot: n\n\n## Acceptance Criteria\n\n- [x] ship rates it. `TestShip`\n"
+	_, bead := w.epic()
+	w.bd("update", bead, "--acceptance", "ship rates it.")
+	w.git("switch", "-q", "-c", "feat")
+	view := strings.Replace(pull(10, ""), `"files":[{"path":"cmd/x.go","additions":10}]`, `"files":`+files, 1)
+	w.write("gh/pr-view-feat", strings.Replace(view, "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+	said, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship rates it")
+	if err != nil {
+		t.Fatalf("got %v\n%s", err, said)
+	}
+	_, rating, _ = strings.Cut(w.calls(), "context=sdlc/review -f description=")
+	rating, _, _ = strings.Cut(rating, "\n")
+	return said, rating
+}
+
+// A PR dk reviews that changes code is rated with snipe's score as well
+// (sdlc-sow.19): #134 and #144-#146 were rated on the file alone.
+func TestScenarioShipRatesDkFileWithScore(t *testing.T) {
+	w := newWorld(t)
+	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.41,"degraded":false}]}'
+exit 0`)
+	_, rating := shipRated(t, w, `[{"path":"SPEC.md","additions":3},{"path":"cmd/x.go","additions":10}]`)
+	if want := "high: it changes SPEC.md, which only dk reviews; snipe scores it 0.41 and it changes 10 lines of code"; rating != want {
+		t.Errorf("rating %q, want %q", rating, want)
+	}
+}
+
+// The cause of #147-#174's missing ratings: the time to write the rating
+// ran from before snipe scored, so a slow index left the write too little
+// and it failed unsaid. The index here takes 3.5s and the write 2.5s, more
+// than the 6s the write had then (sdlc-sow.19).
+func TestScenarioShipRatesAfterSlowIndex(t *testing.T) {
+	w := newWorld(t)
+	w.script("snipe", `[ "$1" = index ] && sleep 3.5
+[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
+exit 0`)
+	w.write("gh/slow", "")
+	said, rating := shipRated(t, w, `[{"path":"cmd/x.go","additions":10}]`)
+	if strings.Contains(said, "not rated") || !strings.HasPrefix(rating, "medium: snipe scores it 0.30") {
+		t.Errorf("a slow index cost the PR its rating: %q\n%s", rating, said)
+	}
+}
+
 func TestScenarioShipRefusesBadBodyBeforePushing(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic()
@@ -592,9 +648,9 @@ func TestScenarioShipRefusesBadBodyBeforePushing(t *testing.T) {
 		t.Error("the branch should not be on origin after a refused body")
 	}
 	w.write("gh/pr-list-open", `[{"number":99,"isDraft":false}]`)
-	w.write("gh/pr-view-99", pull(99, "## Goal\n\nNorth Star measure: m\n\n## What\n\nNot: n\n\n## Acceptance Criteria\n\n- [x] test. `TestShip`\n\nCloses: "+bead+"\n"))
+	w.write("gh/pr-view-"+bead+"-bad", strings.Replace(pull(99, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
 	goodGot, goodErr := w.sdlc("", "ship", "--closes", "none", "--title", "feat: already open")
-	if goodErr != nil || goodGot != "pushed "+bead+"-bad to #99" {
+	if goodErr != nil || !strings.HasPrefix(goodGot, "pushed "+bead+"-bad to #99\n") || strings.Contains(w.calls(), "pr edit") {
 		t.Fatalf("ship with no body should only push to an already-open PR; got %v\n%s", goodErr, goodGot)
 	}
 }

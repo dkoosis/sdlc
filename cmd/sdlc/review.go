@@ -139,16 +139,24 @@ func (p pr) weight() string {
 // rate is p's review level and why: high when it touches dkReviews or
 // scores high, medium, low, or none, when green CI is enough. A PR that
 // deletes test lines is never none, and one that changes code with no
-// score is medium.
+// score is medium. A high PR for dk that changes code names its score too,
+// so --outcomes can set every score against later fixes.
 func rate(p pr) (level, why string) {
+	lines, cuts := p.codeLines(), p.cutsTests()
 	for _, f := range p.Files {
 		for _, n := range dkReviews {
 			if f.Path == n || strings.HasSuffix(n, "/") && strings.HasPrefix(f.Path, n) {
-				return "high", "it changes " + f.Path + ", which only dk reviews"
+				why = "it changes " + f.Path + ", which only dk reviews"
+				switch {
+				case p.Rating != "":
+					why = p.weight() // the rating's own words
+				case lines > 0 || cuts:
+					why += "; " + p.weight()
+				}
+				return "high", why
 			}
 		}
 	}
-	lines, cuts := p.codeLines(), p.cutsTests()
 	level = "low"
 	switch {
 	case lines == 0:
