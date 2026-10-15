@@ -437,7 +437,7 @@ func TestScenarioShip(t *testing.T) {
 	}
 	view()
 	got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship opens PRs")
-	if err != nil || got != "https://github.com/o/r/pull/9" {
+	if err != nil || !strings.HasPrefix(got, "https://github.com/o/r/pull/9\nasked cubic: ") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if c := w.calls(); !strings.Contains(c, "pr create --head "+bead+"-ship --title feat: ship opens PRs --body "+shape) || !strings.Contains(c, "\nCloses: "+bead) {
@@ -474,6 +474,51 @@ func TestScenarioShip(t *testing.T) {
 	second := strings.Replace(shape, "Not: n", "Not: m", 1)
 	if got, err := w.sdlc(second, "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err != nil || !strings.Contains(got, "replaced its body") || !strings.Contains(w.calls(), "pr edit 9 --body "+second) {
 		t.Errorf("ship did not replace the open PR's body: %v\n%s\ncalls:\n%s", err, got, w.calls())
+	}
+}
+
+// ship asks the bot whose turn the PR is as soon as it opens it, so a PR
+// dk merges on GitHub has had its bot asked before any sweep or merge runs;
+// a PR rated none, one whose bots are all benched, and one rated high that
+// changes no code are not asked (sdlc-sow.12).
+func TestScenarioShipAsksBot(t *testing.T) {
+	const shape = "## Goal\n\nNorth Star measure: m\n\n## What\n\nNot: n\n\n## Acceptance Criteria\n\n- [x] ship asks a bot. `TestShip`\n"
+	for name, tt := range map[string]struct {
+		score, files, bench, want string
+	}{
+		"medium, codex's turn":    {"0.3", `[{"path":"cmd/x.go","additions":10}]`, "", "asked codex: "},
+		"none":                    {"0.1", `[{"path":"cmd/x.go","additions":10}]`, "", ""},
+		"every bot benched":       {"0.3", `[{"path":"cmd/x.go","additions":10}]`, "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n", ""},
+		"high, every bot benched": {"0.4", `[{"path":"cmd/x.go","additions":10}]`, "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n", ""},
+		"high, no code":           {"0.3", `[{"path":"SPEC.md","additions":3}]`, "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			w.bd("update", bead, "--acceptance", "ship asks a bot.")
+			w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":`+tt.score+`,"degraded":false}]}'
+exit 0`)
+			if tt.bench != "" {
+				w.write("state/sdlc/benched.tsv", tt.bench)
+			}
+			w.git("switch", "-q", "-c", "feat")
+			view := strings.Replace(pull(10, ""), `"files":[{"path":"cmd/x.go","additions":10}]`, `"files":`+tt.files, 1)
+			w.write("gh/pr-view-feat", strings.Replace(view, "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+			got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship asks a bot")
+			if err != nil {
+				t.Fatalf("got %v\n%s", err, got)
+			}
+			asks := strings.Count(w.calls(), "pr comment 10") + strings.Count(w.calls(), "--add-reviewer")
+			if tt.want == "" {
+				if asks != 0 || strings.Contains(got, "asked") {
+					t.Errorf("ship asked a bot it should not have: %s\ncalls:\n%s", got, w.calls())
+				}
+				return
+			}
+			if !strings.Contains(got, "\n"+tt.want) || asks != 1 || !strings.Contains(w.calls(), "pr comment 10 --body @codex review") {
+				t.Errorf("ship did not ask codex once; got:\n%s\ncalls:\n%s", got, w.calls())
+			}
+		})
 	}
 }
 

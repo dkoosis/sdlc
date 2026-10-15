@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Ship pushes the branch and opens its PR from its bead (SPEC.md, R15).
@@ -77,7 +78,9 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 	default:
 		said = fmt.Sprintf("pushed %s to #%d\n", branch, open[0].Number)
 	}
-	rateHead(ctx, branch)
+	if p, ok := rateHead(ctx, branch); ok {
+		said += askBot(ctx, p)
+	}
 	return write(out, said)
 }
 
@@ -155,15 +158,35 @@ func bumpPatch(manifest string) (string, bool) {
 }
 
 // rateHead rates the PR of branch at the head just pushed, and writes the
-// rating on it (rated). While GitHub still shows the old head, its files
-// are the old diff, so the PR is left for merge or the sweep to rate; the
-// banner only reads a rating. So is a PR that cannot be read.
-func rateHead(ctx context.Context, branch string) {
+// rating on it (rated), and is the PR so rated. While GitHub still shows the
+// old head, its files are the old diff, so the PR is left for merge or the
+// sweep to rate; the banner only reads a rating. So is a PR that cannot be
+// read.
+func rateHead(ctx context.Context, branch string) (pr, bool) {
 	var p pr
 	err := ghJSON(ctx, &p, "pr", "view", branch, "--json", prFields)
 	if head, _ := command(ctx, "git", "rev-parse", "HEAD"); err == nil && p.Head == head {
-		rated(ctx, p)
+		return rated(ctx, p), true
 	}
+	return p, false
+}
+
+// askBot asks the bot whose turn p is (awaits) to review it, once, as soon
+// as it is open, so a PR dk merges on GitHub has had its bot asked; merge
+// and the sweep ask only when they run. A benched bot is not asked. It says
+// whom it asked, one line, or nothing.
+func askBot(ctx context.Context, p pr) string {
+	now := time.Now()
+	checkQuotas(ctx, now)
+	bench := benched(now)
+	b, asked, ok := awaits(p, bench, now)
+	if !ok || asked || bench[b.name] {
+		return ""
+	}
+	if _, err := command(ctx, "gh", b.askArgs(strconv.Itoa(p.Number))...); err != nil {
+		return "not asked " + b.name + ": " + err.Error() + "\n"
+	}
+	return "asked " + b.name + ": " + p.weight() + "\n"
 }
 
 // prBody is the PR's body: what the session wrote, then a Closes line for

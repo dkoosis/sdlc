@@ -32,7 +32,7 @@ func quotaFile() string {
 }
 
 // checkQuotas reads cubic's, codex's and Copilot's plan and usage from
-// each vendor at once, before the sweep or merge asks any, records what each
+// each vendor at once, before ship, the sweep or merge asks any, records what each
 // said, and benches a bot out of quota until its reset day.
 func checkQuotas(ctx context.Context, now time.Time) []quota {
 	reads := []func(context.Context, time.Time) quota{cubicQuota, codexQuota, copilotQuota}
