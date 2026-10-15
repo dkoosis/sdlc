@@ -85,23 +85,20 @@ func readPR(ctx context.Context, n string) (pr, []thread, error) {
 }
 
 // land merges p, or finds it merged, then settles it. Call it only once
-// waitsOn has nothing. A PR whose rating called for a bot, with every bot
-// benched, says so on the PR once it has merged (unreviewed): a failed
+// waitsOn has nothing. A PR whose rating called for a bot, with no bot
+// review, says so on the PR once it has merged (unreviewed): a failed
 // merge leaves no comment that says it merged.
 func land(ctx context.Context, p pr) (string, error) {
 	n := strconv.Itoa(p.Number)
 	if p.State == "MERGED" {
-		return settle(ctx, p, "#"+n+" was already merged\n")
+		noted := sayUnreviewed(ctx, rating(ctx, p))
+		msg, err := settle(ctx, p, "#"+n+" was already merged\n")
+		return msg, errors.Join(noted, err)
 	}
 	if _, err := command(ctx, "gh", "pr", "merge", n, "--squash", "--delete-branch"); err != nil {
 		return "", err
 	}
-	var noted error
-	if note := unreviewed(p, time.Now()); note != "" {
-		if _, err := command(ctx, "gh", "pr", "comment", n, "--body", note); err != nil {
-			noted = fmt.Errorf("#%s merged, but its comment that no bot reviewed it is not posted: %w", n, err)
-		}
-	}
+	noted := sayUnreviewed(ctx, p)
 	msg, err := settle(ctx, p, fmt.Sprintf("merged #%s %s\n", n, p.Title))
 	return msg, errors.Join(noted, err)
 }

@@ -460,7 +460,11 @@ func botNotes(now time.Time) (notes []string, ack func()) {
 		}
 	}
 	for _, b := range benches(now) {
-		note(b.name, cmp.Or(b.why, b.until), b.String()+": it resumes then, or sooner with flex capacity or credits on its plan at "+plans[b.name])
+		line := b.String() + ": it resumes then, or sooner with flex capacity or credits on its plan at " + plans[b.name]
+		if strings.Contains(b.why, plans[b.name]) {
+			line = b.String() // its why says what to do
+		}
+		note(b.name, cmp.Or(b.why, b.until), line)
 	}
 	quotas, _ := os.ReadFile(quotaFile())
 	for line := range strings.SplitSeq(string(quotas), "\n") {
@@ -591,19 +595,38 @@ func writeBench(n bench) bool {
 	return os.WriteFile(benchFile(), []byte(strings.Join(lines, "\n")+"\n"), 0o644) == nil
 }
 
-// unreviewed is the comment that says p merges with no bot review, or ""
-// when p needs none: its rating called for a bot (reviewer names one with
-// no bench), none could give one (it names none with the bench), and none
-// has reviewed. The merge is never silent (sdlc-sow, story 5).
+// unreviewedNote starts the comment that says a PR merged with no bot review.
+const unreviewedNote = "Merged with no bot review"
+
+// unreviewed is the comment that says p merges with no bot review, with
+// each bench, or "" when p needs none: its rating called for a bot
+// (reviewer names one with no bench), none has reviewed, and p does not
+// say so already. The merge is never silent, whoever merged it (sdlc-sow,
+// story 5).
 func unreviewed(p pr, now time.Time) string {
-	if reviewedBy(p) != "" || reviewer(p, nil) == "" || reviewer(p, benched(now)) != "" {
+	if reviewedBy(p) != "" || reviewer(p, nil) == "" || slices.ContainsFunc(p.Comments, func(c say) bool { return strings.HasPrefix(c.Body, unreviewedNote) }) {
 		return ""
 	}
 	var out []string
 	for _, b := range benches(now) {
 		out = append(out, b.String())
 	}
-	return "Merged with no bot review: " + strings.Join(out, ", ")
+	if len(out) == 0 {
+		return unreviewedNote
+	}
+	return unreviewedNote + ": " + strings.Join(out, ", ")
+}
+
+// sayUnreviewed posts unreviewed's comment on a merged p, if it has one.
+func sayUnreviewed(ctx context.Context, p pr) error {
+	note := unreviewed(p, time.Now())
+	if note == "" {
+		return nil
+	}
+	if _, err := command(ctx, "gh", "pr", "comment", strconv.Itoa(p.Number), "--body", note); err != nil {
+		return fmt.Errorf("#%d merged, but its comment that no bot reviewed it is not posted: %w", p.Number, err)
+	}
+	return nil
 }
 
 // reviewStep is the step p's review by bot b needs: ask it, or wait for it.
