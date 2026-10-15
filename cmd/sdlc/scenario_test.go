@@ -385,6 +385,33 @@ func TestScenarioMergeNoBotSaysSo(t *testing.T) {
 	}
 }
 
+// A PR merged on GitHub whose rating called for a bot, with no bot review,
+// gets the note from the next report, once; one a bot reviewed gets none.
+// merge finding it already merged, and noted, does not note it again.
+func TestScenarioReportNotesMergeWithNoBot(t *testing.T) {
+	const merged = `{"number":%d,"title":"feat: x","headRefOid":"abc","statusCheckRollup":[{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":"Closes: %s\n",%s}`
+	w := newWorld(t)
+	_, bead := w.epic()
+	other := w.bd("create", "Other", "--silent")
+	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
+	w.write("gh/pr-list-merged", "["+fmt.Sprintf(merged, 7, bead, `"reviews":[]`)+","+fmt.Sprintf(merged, 8, other, `"reviews":[{"author":{"login":"cubic-dev-ai"}}]`)+"]")
+	for range 2 {
+		if _, err := w.sdlc(""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c := w.calls(); strings.Count(c, "pr comment") != 1 || !strings.Contains(c, "pr comment 7 --body Merged with no bot review\n") {
+		t.Errorf("want one note, on #7; calls:\n%s", c)
+	}
+	w.write("gh/pr-view-7", `{"state":"MERGED",`+strings.TrimPrefix(fmt.Sprintf(merged, 7, bead, `"comments":[{"body":"Merged with no bot review"}]`), "{"))
+	if _, err := w.sdlc("", "merge", "7"); err != nil {
+		t.Fatal(err)
+	}
+	if c := w.calls(); strings.Count(c, "pr comment") != 1 {
+		t.Errorf("merge noted a PR already noted; calls:\n%s", c)
+	}
+}
+
 // A PR behind main is not merged: its green CI ran on an older main. merge
 // asks GitHub how far behind the head is.
 func TestScenarioMergeBehind(t *testing.T) {
