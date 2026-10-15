@@ -61,13 +61,21 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer) error {
 
 // build runs the builder on the bead to build next, one at a time, back on
 // main between beads, starting another while s.T has time left; a builder
-// gets the shorter of s.Minutes and what is left. It stops at the first bead
-// whose builder leaves the checkout dirty.
+// gets the shorter of s.Minutes and what is left. Before each, it closes the
+// beads merged PRs close. It stops at the first bead whose builder leaves
+// the checkout dirty.
 func (s Sweep) build(ctx context.Context, out io.Writer) error {
 	tried := map[string]bool{}
 	end := time.Now().Add(s.T)
 	for left := s.T; left > 0; left = time.Until(end) {
 		s.Minutes = min(s.Minutes, left.Minutes())
+		said, err := closeMergedBeads(ctx)
+		if err != nil {
+			return write(out, "no bead built: "+err.Error()+"\n")
+		}
+		if err := write(out, strings.Join(append(said, ""), "\n")); err != nil {
+			return err
+		}
 		b, ok, skipped, err := sweepBead(ctx, tried)
 		if err != nil {
 			return write(out, "build stopped: "+err.Error()+"\n")
@@ -94,6 +102,21 @@ func (s Sweep) build(ctx context.Context, out io.Writer) error {
 		return write(out, "time's up\n")
 	}
 	return nil
+}
+
+// closeMergedBeads closes each bead a merged PR closes, as the report does,
+// so a PR dk merged on GitHub since the last banner is not built again
+// (sdlc-sow.21). When gh or bd cannot say, it says why and nothing is built.
+func closeMergedBeads(ctx context.Context) ([]string, error) {
+	merged, note := mergedPRs(ctx)
+	if note != "" {
+		return nil, errors.New(note)
+	}
+	var open []bead
+	if err := bdJSON(ctx, &open, "list", "--limit", "0"); err != nil {
+		return nil, err
+	}
+	return closeMerged(ctx, merged, open), nil
 }
 
 // sweepBead is the bead to build next: the one the banner would name on
