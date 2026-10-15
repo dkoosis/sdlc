@@ -557,7 +557,7 @@ func TestScenarioSweep(t *testing.T) {
 // A sweep that cannot read the plugin list starts no builder, rather than
 // one with every plugin on (sdlc-wg9).
 func TestScenarioSweepNoPluginList(t *testing.T) {
-	for name, list := range map[string]string{"fails": "exit 1", "unreadable": "echo nope; exit"} {
+	for name, list := range map[string]string{"fails": "exit 1", "unreadable": "echo nope; exit", "null": "echo null; exit", "no id": "echo '[{}]'; exit"} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			_, bead := w.epic()

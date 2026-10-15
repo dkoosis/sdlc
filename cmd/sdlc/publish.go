@@ -213,7 +213,7 @@ func touched(plugins []owned, files []file) []string {
 func installedPlugins(ctx context.Context) (map[string]installed, error) {
 	var list []installed
 	raw, err := command(ctx, "claude", "plugin", "list", "--json")
-	if err == nil && decode(raw, &list) != nil {
+	if err == nil && (decode(raw, &list) != nil || list == nil || slices.ContainsFunc(list, func(i installed) bool { return i.ID == "" })) {
 		err = errors.New("claude plugin list --json: its output is not the list")
 	}
 	byID := map[string]installed{}
