@@ -131,17 +131,6 @@ func TestCounts(t *testing.T) {
 	}
 }
 
-// The report shows the newest handoff, not other notes.
-func TestLastHandoff(t *testing.T) {
-	comments := []comment{{Text: "handoff: old"}, {Text: "handoff: newest"}, {Text: "a note"}}
-	if h, ok := lastHandoff(comments); !ok || h.Text != "handoff: newest" {
-		t.Errorf("lastHandoff = %q, %v; want the newest handoff", h.Text, ok)
-	}
-	if _, ok := lastHandoff(comments[2:]); ok {
-		t.Error("lastHandoff found a handoff among notes that have none")
-	}
-}
-
 // A handoff splits at its own next, however it spells it.
 func TestCutNext(t *testing.T) {
 	for _, text := range []string{"handoff: built it; next: ship", "handoff: built it. Next: ship", "handoff: built it; NEXT: ship"} {

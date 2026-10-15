@@ -8,10 +8,10 @@ sdlc keeps every Claude Code session pointed at the goal. When a session starts,
 
 ## The loop
 
-1. **Read.** The engine, `sdlc`, reads four sources: the project's North Star (in the vault, a nug of kind `project/north-star` found through mnemd), the current epic in `bd` (its stage, beads and handoff comments), the checkout in `git` (the branch and any work not committed or pushed), and GitHub (open PRs, their CI and review state).
+1. **Read.** The engine, `sdlc`, reads four sources: the project's North Star (in the vault, a nug of kind `project/north-star` found through mnemd), the current epic in `bd` (its stage, beads and comments), the checkout in `git` (the branch and any work not committed or pushed), and GitHub (open PRs, their CI and review state).
 2. **Report.** It prints a banner at session start, after `/clear` and on demand (`! sdlc`). The banner shows the North Star, the epic and how many of its beads are merged, in review and to build, where the last session left off, and any open PRs. It ends with **one next step**, the stage that step serves and why; the step is always work, never a stage to set.
 3. **Act.** The agent and dk take the step: build a bead, open a PR, fix CI or merge.
-4. **Record.** What they did lands back in `bd` (closed beads, handoff comments) and on GitHub, so the next session reads it at step 1. `sdlc wrap` asks the alignment question and writes the handoff. With no epic in progress, wrap leaves the handoff on the bead that closed last, and the next banner's step is that handoff's `next:`.
+4. **Record.** What they did lands back in `bd` (closed beads) and on GitHub, so the next session reads it at step 1, and the banner shows the last session's recap. When dk asks, `/sdlc:wrap` reviews what the session changed and asks the alignment question.
 
 The engine is plain rules, with no model: the same facts always give the same step.
 
@@ -26,7 +26,7 @@ Each epic sits at one of six fixed stages. The order is the usual direction of t
 | Build | it *works* | its beads are built; no PR is open for them |
 | Test | someone else *agrees* | a PR for the epic's work is open and not yet green |
 | Ship | it's *live* | that PR is green and waits to merge |
-| Learn | the next session can *carry on* | every bead is closed; a handoff is written |
+| Learn | the next session can *carry on* | every bead is closed; the epic is checked against its goal |
 
 Moves go back as well as forward. Planning often sends an epic back to discovery when the goal turns out unclear, and building can turn up a gap that sends it back to plan. The stage follows the facts, so a move back holds only while the facts support it: the agent or dk moves an epic back by changing the facts. Reopening a bead after learn returns it to build, a merge with beads still open does the same, and clearing the epic's goal returns it to discover. The stage is stored nowhere; the banner reads it from the artifacts each time, so it cannot go stale.
 
@@ -63,7 +63,7 @@ An epic, a task and a PR open with the same three headings, in this order: `## G
 - The plugin runs from a copy in Claude Code's plugin cache, and it stays current without dk. Only merged work is installed: `sdlc ship` bumps the version of each plugin its branch changes, and after a merge, by an agent or by dk on GitHub, the report at the start of the next session refreshes every marketplace and updates and enables each plugin whose version moved; `/reload-plugins` loads it at once. The sdlc manifest names no version, so its commit is the version.
 - `bin/sdlc` builds the engine into `.bin/` when the source is newer (it needs Go), then runs it.
 - `make check` runs vet, lint (with `dupl` for Go clones), the tests, the build and two ceilings (`budget`: the always-on bytes and the Go dependencies), with no network.
-- `sdlc --outcomes` lists the last 50 merged PRs and whether a `fix:` commit touched their lines within 14 days, then every handoff and whether the next session took the step its `next:` named. The two measures: changes hold, and sessions start the right work. Last comes each checked bot's pace: its share of quota used against the share of its month gone.
+- `sdlc --outcomes` lists the last 50 merged PRs and whether a `fix:` commit touched their lines within 14 days, then every handoff sessions once wrote and whether the next session took the step its `next:` named. The two measures: changes hold, and sessions start the right work. Last comes each checked bot's pace: its share of quota used against the share of its month gone.
 
 ## Where things are
 

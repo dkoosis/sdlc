@@ -837,30 +837,40 @@ func (w *world) assertTidied(t *testing.T) {
 	}
 }
 
-// wrap tidies and writes the handoff on the epic in progress.
+// wrap lists what the session changed since its transcript's first entry,
+// with or without an epic in progress, and writes nothing to bd. Without a
+// transcript it refuses, and it takes no handoff answers.
 func TestScenarioWrap(t *testing.T) {
 	w := newWorld(t)
+	w.env = append(w.env, "CLAUDE_CODE_SESSION_ID=s1")
+	if got, err := w.sdlc("", "wrap"); err == nil || !strings.Contains(got, `found none for session "s1"`) {
+		t.Fatalf("no transcript: got %v\n%s", err, got)
+	}
+	w.write(strings.TrimPrefix(transcripts(w.dir, w.work), w.dir+"/")+"/s1.jsonl", `{"type":"summary"}`+"\n"+`{"type":"user","timestamp":"2026-01-02T03:04:05.000Z"}`+"\n")
+	w.write("work/added.go", "package main\n\nfunc Added() {}\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "added")
+	got, err := w.sdlc("", "wrap")
+	if err != nil || !strings.HasPrefix(got, "wrap, since 2026-01-02T03:04:05Z\nbd lint: no open beads\n") || !strings.Contains(got, "added.go: Added") {
+		t.Fatalf("no epic: got %v\n%s", err, got)
+	}
 	epic, _ := w.epic()
-	w.leaveBranches()
-	answers := []string{"wrap", "--where", "PR 9 merged.", "--added", "a test.", "--aligned", "yes.", "--next", "vsq.6", "--drop"}
-	if got, err := w.sdlc("", answers...); err != nil || !strings.HasSuffix(got, "handoff written on "+epic) {
-		t.Fatalf("got %v\n%s", err, got)
+	if got, err := w.sdlc("", "wrap"); err != nil || strings.Contains(got, "no open beads") || !strings.Contains(got, "beads opened:") || !strings.Contains(got, "added.go: Added") {
+		t.Fatalf("epic in progress: got %v\n%s", err, got)
 	}
-	if got := w.bd("comments", epic); !strings.Contains(got, "where: PR 9 merged.") {
-		t.Errorf("the handoff is not on the epic: %s", got)
+	if got := w.bd("comments", epic); strings.Contains(got, "handoff") {
+		t.Errorf("wrap wrote a handoff: %s", got)
 	}
-	w.assertTidied(t)
-	if got, _ := w.sdlc("", answers...); !strings.Contains(got, "removed: lock cmd/sdlc/wrap.go\n") || strings.Contains(got, "stale_locks") || strings.Contains(got, "guard=") {
-		t.Errorf("wrap names each lock doctor reclaimed and nothing else from its report: got\n%s", got)
-	}
-	if got, _ := w.sdlc(""); strings.Contains(got, "PR 9 merged") || strings.Contains(got, "vsq.6") {
-		t.Errorf("the banner reads the handoff; it shows the last recap instead: got\n%s", got)
+	for _, flag := range []string{"--where", "--added", "--aligned", "--next", "--drop"} {
+		if _, err := w.sdlc("", "wrap", flag, "x"); err == nil {
+			t.Errorf("wrap accepted %s", flag)
+		}
 	}
 }
 
 // wrap --tidy-only --unattended, as the plugin's mod runs it, refuses and
 // touches nothing while loto shows another session holding the repo; with
-// none, it tidies and writes no handoff. Where bd does not track the work, it
+// none, it tidies and names each lock loto doctor reclaimed. Where bd does not track the work, it
 // does nothing.
 func TestScenarioWrapTidyOnlyUnattended(t *testing.T) {
 	w := newWorld(t)
@@ -883,16 +893,19 @@ exit 0`)
 		t.Errorf("a refused tidy deleted a branch:\n%s", branches)
 	}
 	w.script("loto", fakes["loto"])
-	if got, err := w.sdlc("", "wrap", "--tidy-only", "--unattended"); err != nil || !strings.Contains(got, "removed: branch merged") || strings.Contains(got, "handoff") {
+	got, err := w.sdlc("", "wrap", "--tidy-only", "--unattended")
+	if err != nil || !strings.Contains(got, "removed: branch merged") {
 		t.Fatalf("got %v\n%s", err, got)
+	}
+	if !strings.Contains(got, "removed: lock cmd/sdlc/wrap.go\n") || strings.Contains(got, "stale_locks") || strings.Contains(got, "guard=") {
+		t.Errorf("wrap names each lock doctor reclaimed and nothing else from its report: got\n%s", got)
 	}
 	w.assertTidied(t)
 }
 
-// With no epic in progress, wrap tidies and writes the handoff on the bead
-// that closed last, whatever its type; with none closed, it writes none. It
-// runs where loto is not installed: only bd and the system's tools are on PATH.
-func TestScenarioWrapNoEpic(t *testing.T) {
+// wrap --tidy-only tidies where loto is not installed: only bd and the
+// system's tools are on PATH. It names the work it keeps.
+func TestScenarioWrapTidyWithoutLoto(t *testing.T) {
 	w := newWorld(t)
 	w.leaveBranches()
 	bd, err := exec.LookPath("bd")
@@ -900,19 +913,10 @@ func TestScenarioWrapNoEpic(t *testing.T) {
 	must(t, os.Remove(w.dir+"/bin/loto"))
 	must(t, os.Symlink(bd, w.dir+"/bin/bd"))
 	w.env = append(w.env, "PATH="+w.dir+"/bin:/usr/bin:/bin")
-	if got, err := w.sdlc("", "wrap"); err != nil || !strings.HasSuffix(got, "no epic is in progress and no bead is closed, so no handoff is written") || !strings.Contains(got, "not on GitHub, kept: ") {
+	if got, err := w.sdlc("", "wrap", "--tidy-only"); err != nil || !strings.Contains(got, "not on GitHub, kept: ") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	w.assertTidied(t)
-	done := w.bd("create", "Fix it", "-t", "task", "--silent")
-	w.bd("close", done)
-	answers := []string{"wrap", "--where", "PR 9 merged.", "--added", "a test.", "--aligned", "yes.", "--next", "start x", "--drop"}
-	if got, err := w.sdlc("", answers...); err != nil || !strings.HasSuffix(got, "handoff written on "+done) {
-		t.Fatalf("got %v\n%s", err, got)
-	}
-	if got := w.bd("comments", done); !strings.Contains(got, "where: PR 9 merged.") {
-		t.Errorf("the handoff is not on the closed task: %s", got)
-	}
 }
 
 // inflight lists every open epic under the projects folder, every inquiry

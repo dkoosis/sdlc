@@ -45,9 +45,9 @@ Check: `due` in `cmd/sdlc/next.go`; the banner's Next names the stage.
 | Build | it *works*: the acceptance tests pass |
 | Test | someone else *agrees*: review done, findings answered |
 | Ship | it's *live*: merged |
-| Learn | the next session can *carry on*: alignment checked, handoff written |
+| Learn | the next session can *carry on*: the epic checked against its goal |
 
-Check: `TestNext` and `TestDue` hold one exit rule per stage; `TestWrapHandoff` and `TestWrapRefusesBlankAnswers` hold Learn's.
+Check: `TestNext` and `TestDue` hold one exit rule per stage.
 
 **R3.** An epic MAY move back a stage as well as forward: planning can send it back to discovery. The stage is read from the artifacts (R2) each time the report runs, and the engine MUST NOT store it anywhere: a stored copy and the facts disagree, and the map lies.
 
@@ -77,9 +77,9 @@ Check: `TestNext` has the engine name the PR as part of closing an epic whose li
 
 - the goal: the project's North Star, and the epic's goal and acceptance criteria;
 - the state: each epic's stage, its artifacts and beads, and code health and activity (Snipe, Git, GitHub);
-- the handoff: where the last session left off, dated and named the last session's, and its likely next step. With no epic in progress, the newest handoff's next step is the report's.
+- where the last session left off: its last recap, dated.
 
-Check: `TestBanner`, `TestBannerPRsAndNotes`, `TestLastSession`, `TestNoRemote`, `TestLastHandoff` and `TestScenarioBannerFollowsHandoff`; the tests run with no model and no network. Snipe's risk score routes review (R16); its code health is not in the report yet (Q2).
+Check: `TestBanner`, `TestBannerPRsAndNotes`, `TestNoRemote`, `TestLastRecap` and `TestBannerRecapWithoutEpic`; the tests run with no model and no network. Snipe's risk score routes review (R16); its code health is not in the report yet (Q2).
 
 **R8.** The report MUST propose one or two next steps, each with its reason and the stage it serves. It MUST NOT take the step: the agent and dk decide. Only `sdlc sweep` takes steps without them, and only the ones the report names (R18).
 
@@ -87,9 +87,9 @@ Check: `TestNext`; the report's `▶ Next (<stage>): …` and `why:` lines.
 
 ### Alignment
 
-**R9.** At the end of a session, alignment MUST be checked upward (does the epic still serve the North Star?) and downward (do its beads add up to the epic?). `sdlc wrap` asks both in its `--aligned` question and writes the handoff only with the answer.
+**R9.** When dk asks, at the end of a session, alignment MUST be checked upward (does the epic still serve the North Star?) and downward (do its beads add up to the epic?). `/sdlc:wrap` asks both, over what `sdlc wrap` lists the session changed.
 
-Check: `TestWrapRefusesBlankAnswers` has wrap refuse a blank `--aligned`; `TestScenarioWrap` has wrap write the handoff.
+Check: `skills/wrap/SKILL.md` asks both; `TestScenarioWrap` has wrap list the session's changes.
 
 **R10.** Each epic MUST say which North Star measure it means to move. Alignment is partly calculated and partly judgment, and SHOULD be directional, not falsely precise.
 
@@ -97,9 +97,9 @@ Check: `skills/epic/assets/template.md` has the `North Star measure:` line; `Tes
 
 ### Where things live
 
-**R11.** What cannot be read from the artifacts MUST live on the epic's bead: a handoff is a comment, on the epic in progress or, with none, on the bead that closed last; an open question is a child bead labeled `needs-dk`.
+**R11.** What cannot be read from the artifacts MUST live on the epic's bead: an open question is a child bead labeled `needs-dk`.
 
-Check: `bd comments <epic>` shows them; `TestWrapHandoff` and `TestScenarioWrapNoEpic`.
+Check: `bd list --label needs-dk`.
 
 **R12.** The report MUST show as a banner at session start, after `/clear` and on demand, in the house palette. It counts the epic's beads as merged, in review and to build. At session start the session's context MUST get the report and nothing else, and in a repo bd does not track, nothing.
 

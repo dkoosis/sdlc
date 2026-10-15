@@ -29,7 +29,7 @@ Recommend the next thing to type; don't run it. Open a skill's `SKILL.md` before
 | open PRs to merge | `/sdlc:sweep` |
 | one PR to merge | `/sdlc:merge` |
 | review came back | `/sdlc:findings` |
-| session ending | `/sdlc:wrap` |
+| reviewing a whole session, when dk asks | `/sdlc:wrap` |
 | none | `sdlc`, take its next step |
 
 ## Artifact → home
@@ -45,6 +45,5 @@ Recommend the next thing to type; don't run it. Open a skill's `SKILL.md` before
 | epic / task / bug | bd | bead type; task under its epic |
 | commit | git | `<type>: <bead title>` |
 | PR, finding replies | GitHub | bead title |
-| handoff | bd, comment on the epic | `sdlc wrap` |
 
 Layout: repo → README, Where things are. Vault → nug `2a060c98481e`. Outside the vault name a note by nug id, never path.

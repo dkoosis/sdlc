@@ -26,7 +26,7 @@ import (
 // dk's work; `sdlc guard` is the PreToolUse hook.
 type CLI struct {
 	Report   struct{}         `cmd:"" default:"1" hidden:""`
-	Wrap     Wrap             `cmd:"" help:"End the session: show what changed since the last handoff, then write the handoff."`
+	Wrap     Wrap             `cmd:"" help:"Show what this session changed, for its review; --tidy-only tidies the checkout."`
 	Merge    Merge            `cmd:"" help:"Merge a PR that is green and answered."`
 	Ship     Ship             `cmd:"" help:"Push the branch and open its PR from its bead; the PR's body is read from stdin."`
 	Sweep    Sweep            `cmd:"" help:"Work while dk is away: merge each open PR that merge allows, ask the bot the routing table names, build the beads the banner would name, one at a time, and say what was done, one line each."`
@@ -43,7 +43,7 @@ var version = "dev"
 
 func main() {
 	var cli CLI
-	k := kong.Parse(&cli, kong.Description("What are we doing, and what is the next step? With no command, sdlc prints the report: the North Star, the current epic, the last handoff and the next step."), kong.Vars{"version": version})
+	k := kong.Parse(&cli, kong.Description("What are we doing, and what is the next step? With no command, sdlc prints the report: the North Star, the current epic, the last session's recap and the next step."), kong.Vars{"version": version})
 	ctx, out := context.Background(), os.Stdout
 	var err error
 	switch k.Command() {

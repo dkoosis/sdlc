@@ -9,7 +9,7 @@ Sessions start with plain `claude` and the sdlc plugin enabled (README, Using it
 - Least code that does the job. Plain functions and structs; nothing for later. One way to do each thing.
 - Title each bead by `skills/task/references/title.md`: what will be true when it's done, and short. Its PR and its commit use the same title.
 - Only merged work is installed. Agents merge what needs no review, unasked; dk merges on GitHub and runs nothing locally; the next session's report installs it.
-- At the end of a session, look at the whole repo and delete what doesn't earn its place: code, tests, docs or process. Then tell dk in a few lines what changed and what's next, and leave the handoff for the next session with `bin/sdlc wrap` (`skills/wrap/SKILL.md`).
+- At the end of a session, look at the whole repo and delete what doesn't earn its place: code, tests, docs or process. Then tell dk in a few lines what changed and what's next. The plugin tidies the checkout and the next banner shows this session's recap; `/sdlc:wrap` reviews the whole session when dk asks for it.
 
 ## Review
 
@@ -19,7 +19,7 @@ The reviewer reads this section. Check the diff against the bead's acceptance cr
 - `Makefile`, `.golangci*`, `.github/`: the floor is vet, gofmt, golangci's standard linters, the tests and the build, with no network. A check above the floor stays only while it pays for itself (spec rule 6).
 - `cmd/sdlc/`: the report and the next step stay true to bd and git; nothing added for later.
 
-The metric: `bin/sdlc --outcomes` lists the last 50 merged PRs and whether a `fix:` commit touched their lines within 14 days, and every handoff and whether the next session took the step it named.
+The metric: `bin/sdlc --outcomes` lists the last 50 merged PRs and whether a `fix:` commit touched their lines within 14 days, and every handoff sessions once wrote and whether the next session took the step it named.
 
 ## Parts
 

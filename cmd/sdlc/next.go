@@ -210,16 +210,6 @@ func asks(comments []comment) bool {
 	return false
 }
 
-// lastHandoff is the newest handoff among the epic's comments.
-func lastHandoff(comments []comment) (comment, bool) {
-	for _, c := range slices.Backward(comments) {
-		if strings.HasPrefix(c.Text, "handoff:") {
-			return c, true
-		}
-	}
-	return comment{}, false
-}
-
 // cutNext splits a handoff at its own "next:", however spelled: the text
 // before it, and the rest of that line, the step it names ("" when it
 // names none).
