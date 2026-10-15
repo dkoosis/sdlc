@@ -197,7 +197,8 @@ func mergedPRs(ctx context.Context) ([]pr, string) {
 // naming the PR, one line each. sdlc merge closes a PR's beads, but dk
 // merges on GitHub, where nothing does, so the report does it. Such a PR
 // whose rating called for a bot, with no bot review, says so on the PR
-// (unreviewed).
+// (unreviewed); while it cannot, its beads stay open, so the next report
+// tries again.
 func closeMerged(ctx context.Context, merged []pr, open []bead) []string {
 	var said []string
 	for _, p := range merged {
@@ -207,6 +208,7 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) []string {
 		if len(ids) > 0 {
 			if err := sayUnreviewed(ctx, rating(ctx, p)); err != nil {
 				said = append(said, err.Error())
+				continue
 			}
 		}
 		for _, id := range ids {
