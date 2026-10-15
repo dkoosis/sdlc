@@ -13,15 +13,15 @@ import (
 func TestSweepStep(t *testing.T) {
 	var (
 		green = []check{{Status: "COMPLETED", Conclusion: "SUCCESS"}}
-		code  = []file{{Path: "cmd/sdlc/next.go", Additions: 60}}
+		code  = []file{{Path: "cmd/sdlc/next.go", Additions: 10}}
 	)
 	tests := []struct {
 		name, want, bot string
 		pr              pr
 	}{
-		{"green, no review due: merge", "merge", "", pr{Checks: green, Files: code}},
-		{"CI running: wait", "wait", "", pr{Files: code}},
-		{"CI failing: dk", "dk", "", pr{Checks: []check{{Conclusion: "FAILURE"}}, Files: code}},
+		{"green, no review due: merge", "merge", "", pr{Checks: green, Score: at(0.1), Files: code}},
+		{"CI running: wait", "wait", "", pr{Score: at(0.1), Files: code}},
+		{"CI failing: dk", "dk", "", pr{Checks: []check{{Conclusion: "FAILURE"}}, Score: at(0.1), Files: code}},
 		{"a bot is due: ask it", "ask", "cubic", pr{Checks: green, Score: at(0.3), Files: code}},
 		{"asked: wait for it", "wait", "cubic", pr{Checks: green, Score: at(0.3), Files: code, Comments: []say{by("dkoosis", cubic.ask)}}},
 		{"dk reviews it: never merged", "dk", "", pr{Checks: green, Files: []file{{Path: "SPEC.md"}}}},
@@ -31,10 +31,10 @@ func TestSweepStep(t *testing.T) {
 		{"high, the bot asked for changes: fix", "fix", "", pr{Checks: green, Score: at(0.5), Files: code, Reviews: []say{by(cubic.login, "")}, ReviewDecision: "CHANGES_REQUESTED"}},
 		{"dk reviews it, a finding with no reply: never fixed", "dk", "", pr{Checks: green, Files: []file{{Path: "SPEC.md"}}}},
 		{"changes requested, a bot due: fix, not ask", "fix", "", pr{Checks: green, Score: at(0.3), Files: code, ReviewDecision: "CHANGES_REQUESTED"}},
-		{"a finding with no reply: fix", "fix", "", pr{Checks: green, Files: code}},
+		{"a finding with no reply: fix", "fix", "", pr{Checks: green, Score: at(0.1), Files: code}},
 		{"dk reviews it, changes requested: never fixed", "dk", "", pr{Checks: green, Files: []file{{Path: "SPEC.md"}}, ReviewDecision: "CHANGES_REQUESTED"}},
-		{"CI failing, a finding with no reply: dk", "dk", "", pr{Checks: []check{{Conclusion: "FAILURE"}}, Files: code}},
-		{"green, behind main: update", "update", "", pr{Checks: green, Files: code, Behind: 1}},
+		{"CI failing, a finding with no reply: dk", "dk", "", pr{Checks: []check{{Conclusion: "FAILURE"}}, Score: at(0.1), Files: code}},
+		{"green, behind main: update", "update", "", pr{Checks: green, Score: at(0.1), Files: code, Behind: 1}},
 	}
 	finding := []thread{{Path: "cmd/x.go"}}
 	finding[0].Comments.Nodes = []say{by("", "")}

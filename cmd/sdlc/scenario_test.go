@@ -446,7 +446,7 @@ func TestScenarioShip(t *testing.T) {
 	if w.must(w.dir, "git", "--git-dir=origin.git", "rev-parse", bead+"-ship") != w.git("rev-parse", "HEAD") {
 		t.Error("the branch is not on origin at its head")
 	}
-	if want := "statuses/" + w.git("rev-parse", "HEAD") + " -f state=success -f context=sdlc/review -f description=none: "; !strings.Contains(w.calls(), want) {
+	if want := "statuses/" + w.git("rev-parse", "HEAD") + " -f state=success -f context=sdlc/review -f description=medium: "; !strings.Contains(w.calls(), want) {
 		t.Errorf("ship did not rate the PR it opened; want %q in calls:\n%s", want, w.calls())
 	}
 	// a second push, while GitHub still shows the old head and its files: not rated

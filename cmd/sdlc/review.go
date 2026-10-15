@@ -78,7 +78,8 @@ func (b bot) asked(p pr) bool {
 // exists only to spend it where it pays: a high, medium or low score goes
 // to the bot whose turn it is, and a high one to dk after it; and a low
 // score under small lines to no one: green CI is enough. No score means
-// snipe could not measure; it is not taken for low, and no bot is asked.
+// snipe could not measure; it is not taken for low, so code changed with
+// no score is medium: its risk is unknown, and missing is not safe.
 //
 // Baseline, 2026-10-02, rough: each merged PR scored by snipe against
 // --outcomes. 0.35 and up, 5 of 6 later fixed; 0.25 to 0.35, 11 of 13;
@@ -137,7 +138,8 @@ func (p pr) weight() string {
 
 // rate is p's review level and why: high when it touches dkReviews or
 // scores high, medium, low, or none, when green CI is enough. A PR that
-// deletes test lines is never none.
+// deletes test lines is never none, and one that changes code with no
+// score is medium.
 func rate(p pr) (level, why string) {
 	for _, f := range p.Files {
 		for _, n := range dkReviews {
@@ -149,10 +151,12 @@ func rate(p pr) (level, why string) {
 	lines, cuts := p.codeLines(), p.cutsTests()
 	level = "low"
 	switch {
-	case lines == 0, p.Score == nil:
+	case lines == 0:
 		if !cuts {
 			level = "none"
 		}
+	case p.Score == nil:
+		level = "medium"
 	case *p.Score >= high:
 		level = "high"
 	case *p.Score >= medium:
