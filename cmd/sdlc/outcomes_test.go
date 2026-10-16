@@ -94,3 +94,29 @@ func TestFollowed(t *testing.T) {
 		t.Errorf("followed =\n%s\nwant\n%s", got, want)
 	}
 }
+
+// prLines shows each PR's snipe score and level from its rating, a dash
+// where it has none, and for each level how many of its PRs were fixed.
+func TestPRLines(t *testing.T) {
+	merged := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	prs := []pr{
+		{Number: 1, Title: "feat: a", MergedAt: merged, Rating: "high: snipe scores it 0.41 and it changes 50 lines of code"},
+		{Number: 2, Title: "feat: b", MergedAt: merged, Rating: "low: snipe scores it 0.18 and it changes 40 lines of code"},
+		{Number: 3, Title: "feat: c", MergedAt: merged, Rating: "medium: snipe could not score it (snipe risk: x) and it changes 9 lines of code"},
+		{Number: 4, Title: "docs: d", MergedAt: merged},
+		{Number: 5, Title: "feat: e", MergedAt: merged, Rating: "high: snipe scores it 0.50 and it changes 20 lines of code"},
+	}
+	fixes := []fix{{line: "abc fix: x", at: merged.Add(time.Hour), wrote: []string{"(#1)", "(#4)"}}}
+	want := "#1 feat: a: 0.41 high, fixed by abc fix: x\n" +
+		"#2 feat: b: 0.18 low, clean\n" +
+		"#3 feat: c: - medium, clean\n" +
+		"#4 docs: d: - -, fixed by abc fix: x\n" +
+		"#5 feat: e: 0.50 high, clean\n" +
+		"fixed after merge: 2 of the last 5\n" +
+		"rated high: 1 of 2 fixed later\n" +
+		"rated low: 0 of 1 fixed later\n" +
+		"rated medium: 0 of 1 fixed later\n"
+	if got := prLines(prs, fixes); got != want {
+		t.Errorf("prLines =\n%s\nwant\n%s", got, want)
+	}
+}
