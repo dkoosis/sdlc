@@ -18,7 +18,8 @@ type tidier struct {
 	current       string
 	mainUnpushed  bool
 	unattended    bool   // never switch the checked-out branch
-	here          string // unattended, the worktree tidy runs in
+	peer          bool   // another session holds the repo: keep every worktree
+	here          string // the worktree tidy runs in
 	fetch         bool
 }
 
@@ -32,15 +33,14 @@ func (t *tidier) git(args ...string) (string, error) {
 // (changes, a stash, commits no remote has) is never touched; tidy names it.
 // merged gives the head commits of a branch's merged PRs. With no origin
 // there is nothing to tidy against; tidy says so and touches nothing.
-// Unattended, it never switches the checked-out branch, so a merged branch
-// that is checked out stays, and it keeps the worktree it runs in and every
-// locked one: a session may be in it. Without fetch, it tidies against origin
-// as last fetched.
-func tidy(ctx context.Context, dir string, merged func(branch string) []string, unattended, fetch bool) (removed, unsaved []string, err error) {
-	t := &tidier{ctx: ctx, dir: dir, merged: merged, unattended: unattended, fetch: fetch}
-	if unattended {
-		t.here, _ = command(ctx, "git", "rev-parse", "--show-toplevel")
-	}
+// It keeps the worktree it runs in and every locked one, and with a peer
+// holding the repo, every worktree: a session may be in it. Unattended or
+// with a peer, it never switches the checked-out branch, so a merged branch
+// that is checked out stays. Without fetch, it tidies against origin as last
+// fetched.
+func tidy(ctx context.Context, dir string, merged func(branch string) []string, unattended, peer, fetch bool) (removed, unsaved []string, err error) {
+	t := &tidier{ctx: ctx, dir: dir, merged: merged, unattended: unattended || peer, peer: peer, fetch: fetch}
+	t.here, _ = command(ctx, "git", "rev-parse", "--show-toplevel")
 	if _, err := t.git("remote", "get-url", "origin"); err != nil {
 		return []string{"nothing: no remote to tidy against"}, nil, nil
 	}
@@ -72,8 +72,7 @@ func (t *tidier) worktrees() error {
 		if wt == "" || wt == t.dir {
 			continue
 		}
-		if _, locked := f["locked"]; t.unattended && (locked || wt == t.here) {
-			t.kept = append(t.kept, "worktree "+wt+": in use")
+		if _, locked := f["locked"]; locked || wt == t.here || t.peer {
 			t.held = append(t.held, strings.TrimPrefix(f["branch"], "refs/heads/"))
 			continue
 		}
