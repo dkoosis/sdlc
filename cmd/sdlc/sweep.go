@@ -33,14 +33,15 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	if dirty, err := command(ctx, "git", "status", "--porcelain"); err != nil || dirty != "" {
 		return fmt.Errorf("the checkout has uncommitted changes or is not a git repo: a sweep starts clean")
 	}
-	if err := s.sweepPRs(ctx, out); err != nil {
+	if err := s.sweepPRs(ctx, out, nil); err != nil {
 		return err
 	}
 	return s.build(ctx, out)
 }
 
-// sweepPRs gives each open PR, oldest first, drafts skipped, its step.
-func (s Sweep) sweepPRs(ctx context.Context, out io.Writer) error {
+// sweepPRs gives each open PR, oldest first, drafts skipped, its step; with
+// only, just the PRs it names.
+func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool) error {
 	var open []pr
 	if err := ghJSON(ctx, &open, "pr", "list", "--state", "open", "--json", "number,isDraft"); err != nil {
 		return err
@@ -49,7 +50,7 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer) error {
 	checkQuotas(ctx, time.Now())
 	bench := benched(time.Now())
 	for _, o := range open {
-		if o.Draft {
+		if o.Draft || only != nil && !only[o.Number] {
 			continue
 		}
 		if err := write(out, s.sweepPR(ctx, out, strconv.Itoa(o.Number), bench)+"\n"); err != nil {
@@ -61,10 +62,12 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer) error {
 
 // build runs the builder on the bead to build next, one at a time, back on
 // main between beads, starting another while s.T has time left; a builder
-// gets the shorter of s.Minutes and what is left. It stops at the first bead
-// whose builder leaves the checkout dirty.
+// gets the shorter of s.Minutes and what is left. After each bead it gives
+// the PRs it has shipped their step again, so findings bots left on them
+// while it ran are answered before it ends (sdlc-sow.22). It stops at the
+// first bead whose builder leaves the checkout dirty.
 func (s Sweep) build(ctx context.Context, out io.Writer) error {
-	tried := map[string]bool{}
+	tried, shipped := map[string]bool{}, map[int]bool{}
 	end := time.Now().Add(s.T)
 	for left := s.T; left > 0; left = time.Until(end) {
 		s.Minutes = min(s.Minutes, left.Minutes())
@@ -76,7 +79,8 @@ func (s Sweep) build(ctx context.Context, out io.Writer) error {
 		if err := write(out, b.ID+" "+b.Title+": building\n"); err != nil {
 			return err
 		}
-		line := b.ID + " " + b.Title + ": " + s.Builder + ": " + s.built(ctx, out, b)
+		said, n := s.built(ctx, out, b)
+		line := b.ID + " " + b.Title + ": " + s.Builder + ": " + said
 		if dirty, _ := command(ctx, "git", "status", "--porcelain"); dirty != "" {
 			return write(out, line+"; stopped: the builder left uncommitted changes\n")
 		}
@@ -85,6 +89,14 @@ func (s Sweep) build(ctx context.Context, out io.Writer) error {
 		}
 		if err := write(out, line+"\n"); err != nil {
 			return err
+		}
+		if n != 0 {
+			shipped[n] = true
+		}
+		if len(shipped) > 0 {
+			if err := s.sweepPRs(ctx, out, shipped); err != nil {
+				return err
+			}
 		}
 	}
 	if s.T > 0 {
@@ -316,17 +328,18 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, name, prompt strin
 	return "", took
 }
 
-// built runs the builder on b and says what came of it.
-func (s Sweep) built(ctx context.Context, out io.Writer, b bead) string {
+// built runs the builder on b and says what came of it, and the number of
+// the PR it shipped, if it did.
+func (s Sweep) built(ctx context.Context, out io.Writer, b bead) (string, int) {
 	fail, took := s.runBuilder(ctx, out, b.ID, buildPrompt(b))
 	if fail != "" {
-		return fail
+		return fail, 0
 	}
 	prs, _ := openPRs(ctx)
 	if p := prFor(prs, b.ID); p != nil {
-		return fmt.Sprintf("shipped as #%d", p.Number) + took
+		return fmt.Sprintf("shipped as #%d", p.Number) + took, p.Number
 	}
-	return "no PR opened, see " + sweepLog(b.ID) + took
+	return "no PR opened, see " + sweepLog(b.ID) + took, 0
 }
 
 func sweepLog(name string) string {
