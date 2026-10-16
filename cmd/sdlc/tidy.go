@@ -72,17 +72,20 @@ func (t *tidier) worktrees() error {
 		if wt == "" || wt == t.dir {
 			continue
 		}
-		if _, locked := f["locked"]; locked || wt == t.here || t.peer {
-			t.held = append(t.held, strings.TrimPrefix(f["branch"], "refs/heads/"))
-			continue
-		}
+		branch := strings.TrimPrefix(f["branch"], "refs/heads/")
+		_, locked := f["locked"]
+		inUse := locked || wt == t.here || t.peer
 		if dirty, _ := command(t.ctx, "git", "-C", wt, "status", "--porcelain"); dirty != "" {
 			t.kept = append(t.kept, "uncommitted changes in worktree "+wt)
-			t.held = append(t.held, strings.TrimPrefix(f["branch"], "refs/heads/"))
+			t.held = append(t.held, branch)
 			continue
 		}
 		if n, _ := t.git("rev-list", "--count", f["HEAD"], "--not", "--branches", "--remotes"); n != "0" {
 			t.kept = append(t.kept, fmt.Sprintf("worktree %s: %s commits on no branch", wt, n))
+			continue
+		}
+		if inUse {
+			t.held = append(t.held, branch)
 			continue
 		}
 		if _, err = t.git("worktree", "remove", "--force", "--force", wt); err != nil {
@@ -117,15 +120,15 @@ func (t *tidier) branches() error {
 	}
 	for ref := range strings.Lines(refs) {
 		name, track, _ := strings.Cut(strings.TrimSpace(ref), " ")
-		if slices.Contains(t.held, name) {
-			continue
-		}
 		var heads []string
 		if name != "main" {
 			heads = t.merged(name)
 		}
 		n, _ := t.git("rev-list", "--count", name, "--not", "--remotes")
 		if (track == "[gone]" || len(heads) > 0) && (n == "0" || t.shipped(name, heads)) {
+			if slices.Contains(t.held, name) {
+				continue
+			}
 			if err = t.delete(name); err != nil {
 				return err
 			}
