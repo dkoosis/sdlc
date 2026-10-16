@@ -139,7 +139,7 @@ Check: `TestSweepStep`, `TestToBuild`, `TestScenarioSweep`, `TestScenarioSweepUp
 
 **Aim at the target.** We are here to get something done. Show what good looks like and how to make it (an exemplar and a recipe), and trust the agents to work toward it.
 
-Each rule answers a decision that comes up while working. They are judgment, so their check is review (`AGENTS.md`, Review) and whether changes hold (`bin/sdlc --outcomes`).
+Each rule answers a decision that comes up while working. They are judgment, so their check is review (`AGENTS.md`, Review) and whether changes hold (`bin/sdlc --outcomes`: no merged PR that closed a bug bead changed their lines within 14 days).
 
 1. **Is this done?** When the acceptance criteria are met, as shown by a test of the outcome, and it will hold without a follow-up fix. Spend effort in proportion to risk.
 2. **Should I ask dk?** Decide yourself when the choice is reversible and supported by the facts, prior decisions and dk's stated values. Ask when it's hard to undo or spends money, and bring options, trade-offs and a recommendation.
