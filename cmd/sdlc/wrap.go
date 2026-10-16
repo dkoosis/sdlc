@@ -123,9 +123,14 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 		}
 		return err
 	}
-	dir, _ := os.Getwd()
 	id := os.Getenv("CLAUDE_CODE_SESSION_ID")
-	since, ok := sessionStart(filepath.Join(transcripts(os.Getenv("HOME"), dir), id+".jsonl"))
+	// The session's folder is where it opened, not where wrap runs, so
+	// wrap finds the transcript by its id in any project's folder.
+	found, _ := filepath.Glob(filepath.Join(os.Getenv("HOME"), ".claude", "projects", "*", id+".jsonl"))
+	since, ok := "", false
+	if len(found) > 0 {
+		since, ok = sessionStart(found[0])
+	}
 	if id == "" || !ok {
 		return fmt.Errorf("wrap reads when the session started from its transcript, and found none for session %q", id)
 	}

@@ -838,8 +838,9 @@ func (w *world) assertTidied(t *testing.T) {
 }
 
 // wrap lists what the session changed since its transcript's first entry,
-// with or without an epic in progress, and writes nothing to bd. Without a
-// transcript it refuses, and it takes no handoff answers.
+// with or without an epic in progress, and from a folder below where the
+// session opened, and writes nothing to bd. Without a transcript it refuses,
+// and it takes no handoff answers.
 func TestScenarioWrap(t *testing.T) {
 	w := newWorld(t)
 	w.env = append(w.env, "CLAUDE_CODE_SESSION_ID=s1")
@@ -853,6 +854,10 @@ func TestScenarioWrap(t *testing.T) {
 	got, err := w.sdlc("", "wrap")
 	if err != nil || !strings.HasPrefix(got, "wrap, since 2026-01-02T03:04:05Z\nbd lint: no open beads\n") || !strings.Contains(got, "added.go: Added") {
 		t.Fatalf("no epic: got %v\n%s", err, got)
+	}
+	w.write("work/sub/.keep", "")
+	if got, err := w.run(w.work+"/sub", "", sdlcBin, "wrap"); err != nil || !strings.HasPrefix(got, "wrap, since 2026-01-02T03:04:05Z\n") {
+		t.Fatalf("run from a subdirectory: got %v\n%s", err, got)
 	}
 	epic, _ := w.epic()
 	if got, err := w.sdlc("", "wrap"); err != nil || strings.Contains(got, "no open beads") || !strings.Contains(got, "beads opened:") || !strings.Contains(got, "added.go: Added") {
