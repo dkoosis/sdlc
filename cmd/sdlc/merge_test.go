@@ -79,6 +79,28 @@ func TestLandKeepsGoing(t *testing.T) {
 	}
 }
 
+// land merges with --repo, so gh deletes only the remote branch: a local
+// branch switch or delete, which loto refuses while a peer shares the
+// checkout, would fail the merge after GitHub made it and skip settle.
+func TestLandLeavesCheckout(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(dir, "gh.log")
+	gh := `[ "$1" = repo ] && echo o/r && exit 0; echo "$@" >> ` + log
+	for name, body := range map[string]string{"gh": gh, "bd": "exit 0", "git": "echo main"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	if _, err := land(context.Background(), pr{Number: 7, Title: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(log)
+	if !strings.Contains(string(got), "pr merge 7 --squash --delete-branch --repo o/r") {
+		t.Errorf("gh calls %q: the merge does not name its repo", got)
+	}
+}
+
 // Merge closes only the beads on a Closes line (TestPRBody: those ship named).
 func TestCloses(t *testing.T) {
 	if got := closes("no beads here; Closes: x mid-line"); got != nil {
