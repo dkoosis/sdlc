@@ -26,7 +26,7 @@ type Sweep struct {
 	T       time.Duration `name:"time" short:"t" default:"2h" help:"How long the sweep keeps starting beads; 0 merges PRs and builds nothing."`
 	Minutes float64       `default:"30" help:"The longest one builder may run, in minutes."`
 	Dollars float64       `default:"5" help:"The most one builder may spend, in dollars."`
-	Builder string        `default:"claude" enum:"claude,haiku" help:"What builds: claude, or haiku, Claude Code on its cheaper model."`
+	Builder string        `default:"opus" enum:"opus,fable,haiku" help:"The model Claude Code builds on: opus by default, good enough for everyday coding at less than fable; fable for tougher work; haiku for the cheapest."`
 }
 
 func (s Sweep) run(ctx context.Context, out io.Writer) error {
@@ -164,7 +164,8 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool) (bead, bo
 }
 
 // builder is the headless session a sweep builds with, given its prompt on
-// stdin; --builder haiku runs it on the cheaper model. It prints one JSON
+// stdin, on the model --builder names: opus unless dk names fable, which
+// costs too much for every bead, or haiku (sdlc-sow.24). It prints one JSON
 // event a line as it works and takes --max-budget-usd (claude -p --help).
 // It starts with sdlc's own plugins only and no MCP servers: the others'
 // hooks and skills cost it some 8k tokens it does not use (sdlc-fq8). When
@@ -182,10 +183,7 @@ func (s Sweep) builder(ctx context.Context) ([]string, error) {
 	}
 	settings, _ := json.Marshal(map[string]any{"enabledPlugins": off})
 	argv := []string{"claude", "-p", "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose",
-		"--strict-mcp-config", "--settings", string(settings)}
-	if s.Builder == "haiku" {
-		argv = append(argv, "--model", "haiku")
-	}
+		"--strict-mcp-config", "--settings", string(settings), "--model", s.Builder}
 	return append(argv, "--max-budget-usd", strconv.FormatFloat(s.Dollars, 'f', -1, 64)), nil
 }
 
