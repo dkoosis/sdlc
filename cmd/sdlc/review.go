@@ -139,16 +139,24 @@ func (p pr) weight() string {
 // rate is p's review level and why: high when it touches dkReviews or
 // scores high, medium, low, or none, when green CI is enough. A PR that
 // deletes test lines is never none, and one that changes code with no
-// score is medium.
+// score is medium. A high PR for dk that changes code names its score too,
+// so --outcomes can set every score against later fixes.
 func rate(p pr) (level, why string) {
+	lines, cuts := p.codeLines(), p.cutsTests()
 	for _, f := range p.Files {
 		for _, n := range dkReviews {
 			if f.Path == n || strings.HasSuffix(n, "/") && strings.HasPrefix(f.Path, n) {
-				return "high", "it changes " + f.Path + ", which only dk reviews"
+				if p.Rating != "" {
+					return "high", p.weight() // the rating's own words
+				}
+				tail := ", which only dk reviews"
+				if lines > 0 || cuts {
+					tail += "; " + p.weight()
+				}
+				return "high", "it changes " + shortPath(f.Path, statusLen-len([]rune("high: it changes "+tail))) + tail
 			}
 		}
 	}
-	lines, cuts := p.codeLines(), p.cutsTests()
 	level = "low"
 	switch {
 	case lines == 0:
@@ -166,6 +174,19 @@ func rate(p pr) (level, why string) {
 	}
 	return level, p.weight()
 }
+
+// shortPath is path in at most n runes, its start cut to "…" when it is
+// longer, so a long path leaves room for the score after it.
+func shortPath(path string, n int) string {
+	r := []rune(path)
+	if len(r) <= n || n < 1 {
+		return path
+	}
+	return "…" + string(r[len(r)-n+1:])
+}
+
+// statusLen is the most runes GitHub keeps of a commit status's text.
+const statusLen = 140
 
 // ratingStatus is the commit status that holds a PR's rating: its text is
 // "<level>: <why>", on the PR's head commit, where gh pr checks shows it.
@@ -198,7 +219,7 @@ func rated(ctx context.Context, p pr) pr {
 	defer cancel()
 	level, why := rate(p)
 	text := []rune(level + ": " + why)
-	text = text[:min(len(text), 140)] // GitHub's limit
+	text = text[:min(len(text), statusLen)]
 	if _, err := command(gh, "gh", "api", "repos/{owner}/{repo}/statuses/"+p.Head, "-f", "state=success", "-f", "context="+ratingStatus, "-f", "description="+string(text)); err == nil {
 		p.Rating = string(text)
 	}
