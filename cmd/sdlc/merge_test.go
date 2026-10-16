@@ -85,7 +85,7 @@ func TestLandKeepsGoing(t *testing.T) {
 func TestLandLeavesCheckout(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "gh.log")
-	gh := `[ "$1" = repo ] && echo o/r && exit 0; echo "$@" >> ` + log
+	gh := `[ "$1" = repo ] && echo https://ghe.example/o/r && exit 0; echo "$@" >> ` + log
 	for name, body := range map[string]string{"gh": gh, "bd": "exit 0", "git": "echo main"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
 			t.Fatal(err)
@@ -96,7 +96,7 @@ func TestLandLeavesCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(log)
-	if !strings.Contains(string(got), "pr merge 7 --squash --delete-branch --repo o/r") {
+	if !strings.Contains(string(got), "pr merge 7 --squash --delete-branch --repo ghe.example/o/r") {
 		t.Errorf("gh calls %q: the merge does not name its repo", got)
 	}
 }

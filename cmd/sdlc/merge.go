@@ -7,6 +7,7 @@ import (
 	"io"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -99,10 +100,13 @@ func land(ctx context.Context, p pr) (string, error) {
 	// alone: a local branch switch or delete, refused by loto while a peer
 	// shares the checkout, would fail the merge after GitHub had made it, and
 	// settle would not run. wrap's tidy deletes the merged local branch.
-	repo, err := command(ctx, "gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner")
+	// The URL keeps the host, so --repo is HOST/OWNER/REPO and an enterprise
+	// checkout merges on its own host.
+	url, err := command(ctx, "gh", "repo", "view", "--json", "url", "--jq", ".url")
 	if err != nil {
 		return "", err
 	}
+	repo := strings.TrimPrefix(url, "https://")
 	if _, err := command(ctx, "gh", "pr", "merge", n, "--squash", "--delete-branch", "--repo", repo); err != nil {
 		return "", err
 	}
