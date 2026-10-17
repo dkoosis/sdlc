@@ -30,7 +30,7 @@ type Sweep struct {
 }
 
 func (s Sweep) run(ctx context.Context, out io.Writer) error {
-	if dirty, err := command(ctx, "git", "status", "--porcelain"); err != nil || dirty != "" {
+	if dirty, err := command(ctx, "git", "status", "--porcelain", "--untracked-files=no"); err != nil || dirty != "" {
 		return fmt.Errorf("the checkout has uncommitted changes or is not a git repo: a sweep starts clean")
 	}
 	rounds := map[int]int{}
@@ -86,7 +86,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		}
 		said, n := s.built(ctx, out, b)
 		line := b.ID + " " + b.Title + ": " + s.Builder + ": " + said
-		if dirty, _ := command(ctx, "git", "status", "--porcelain"); dirty != "" {
+		if dirty, _ := command(ctx, "git", "status", "--porcelain", "--untracked-files=no"); dirty != "" {
 			return write(out, line+"; stopped: the builder left uncommitted changes\n")
 		}
 		if _, err := command(ctx, "git", "switch", "-q", "main"); err != nil {
