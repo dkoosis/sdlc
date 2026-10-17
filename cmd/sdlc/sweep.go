@@ -401,7 +401,7 @@ func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bo
 	switch what {
 	case "":
 		do = "merge"
-	case "running", "wait":
+	case "unknown", "running", "wait":
 		do = "wait"
 	case "ask":
 		do = "ask"

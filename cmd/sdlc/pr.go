@@ -33,7 +33,8 @@ type pr struct {
 		Login string `json:"login"`
 	} `json:"reviewRequests"`
 	// Mergeable is CONFLICTING when the PR conflicts with main; GitHub then
-	// runs no CI on it, as it has no merge commit to run on.
+	// runs no CI on it, as it has no merge commit to run on. It is UNKNOWN
+	// while GitHub is still working that out, seconds after a push.
 	Mergeable string `json:"mergeable"`
 	// Score is snipe's 0-1 risk score for the diff, nil when it gave none,
 	// and Unscored is why (score, review.go).
@@ -109,6 +110,8 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 		return step{stage: "test", do: "answer the review on #" + n, why: "a reviewer asked for changes", skill: "sdlc:findings"}, true
 	case titleFault(p.Title) != "":
 		return step{stage: "test", do: "retitle #" + n + ": gh pr edit " + n + " --title …", why: titleFault(p.Title) + ", and the title becomes the commit subject", skill: "sdlc:commit"}, true
+	case what == "unknown":
+		return step{stage: "build", do: "run sdlc again for #" + n, why: "GitHub has not yet said whether #" + n + " conflicts with main, and runs no CI until it has"}, true
 	case what == "running":
 		return step{stage: "build", do: "wait for CI on #" + n + ": gh pr checks " + n + " --watch", why: "CI has not yet shown that it works"}, true
 	case what == "dk":
@@ -126,10 +129,11 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 }
 
 // waitsOn is what an open PR waits on before it may merge (conflicts,
-// failing, changes, running, dk, ask, wait, finding or behind, and "" when it may
+// failing, changes, unknown, running, dk, ask, wait, finding or behind, and "" when it may
 // merge), the bot to ask or wait for, and why, in merge's words. It is the
 // one order the banner (prNext), merge and the sweep (sweepStep)
-// read: a conflict with main, failing CI, changes requested, running CI, the bot its rating calls
+// read: a conflict with main, failing CI, changes requested, a conflict
+// GitHub has not yet ruled out, running CI, the bot its rating calls
 // for, a finding with no reply or resolution, dk's review, then a head
 // behind main, whose green CI ran on an older main. The banner has no
 // threads and does not ask how far behind a head is.
@@ -143,6 +147,8 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 		return "failing", bot{}, "CI is failing: gh pr checks " + n
 	case p.ReviewDecision == "CHANGES_REQUESTED":
 		return "changes", bot{}, "a reviewer asked for changes"
+	case p.Mergeable == "UNKNOWN" && p.ci() == "running":
+		return "unknown", bot{}, "GitHub has not yet said whether it conflicts with main: run sdlc again"
 	case p.ci() == "running":
 		return "running", bot{}, "CI is running: gh pr checks " + n
 	case due:

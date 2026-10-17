@@ -56,6 +56,8 @@ func TestPRNext(t *testing.T) {
 		{"reviewed: merge", []pr{{Number: 9, Checks: green, Score: at(0.3), Files: risky, Reviews: []say{by(cubic.login, "")}}}, nil, "merge #9", "ship"},
 		{"conflicts with main, only the rating: rebase", []pr{{Number: 9, Branch: "feat", Mergeable: "CONFLICTING", Checks: []check{{Context: ratingStatus, State: "SUCCESS"}}}}, nil, "rebase feat onto main and push #9", "build"},
 		{"conflicts with main, CI failing: rebase first", []pr{{Number: 9, Branch: "feat", Mergeable: "CONFLICTING", Checks: failing}}, nil, "rebase feat onto main and push", "build"},
+		{"mergeability unknown, only the rating: run again, not 'CI is running'", []pr{{Number: 9, Mergeable: "UNKNOWN", Checks: []check{{Context: ratingStatus, State: "SUCCESS"}}}}, nil, "run sdlc again for #9", "build"},
+		{"mergeability unknown, CI failing: fix CI", []pr{{Number: 9, Mergeable: "UNKNOWN", Checks: failing}}, nil, "fix CI on #9", "build"},
 		{"a title with a scope: retitle", []pr{{Number: 9, Title: "feat(wrap): x", Checks: green}}, nil, "retitle #9", "test"},
 	}
 	for _, tt := range tests {

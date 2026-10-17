@@ -35,6 +35,7 @@ func TestSweepStep(t *testing.T) {
 		{"dk reviews it, changes requested: never fixed", "dk", "", pr{Checks: green, Files: []file{{Path: "SPEC.md"}}, ReviewDecision: "CHANGES_REQUESTED"}},
 		{"CI failing, a finding with no reply: dk", "dk", "", pr{Checks: []check{{Conclusion: "FAILURE"}}, Score: at(0.1), Files: code}},
 		{"conflicts with main, only the rating: dk, never wait", "dk", "", pr{Mergeable: "CONFLICTING", Checks: []check{{Context: ratingStatus, State: "SUCCESS"}}, Score: at(0.1), Files: code}},
+		{"mergeability unknown, only the rating: wait", "wait", "", pr{Mergeable: "UNKNOWN", Checks: []check{{Context: ratingStatus, State: "SUCCESS"}}, Score: at(0.1), Files: code}},
 		{"green, behind main: update", "update", "", pr{Checks: green, Score: at(0.1), Files: code, Behind: 1}},
 	}
 	finding := []thread{{Path: "cmd/x.go"}}
