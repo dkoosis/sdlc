@@ -75,6 +75,17 @@ func TestBannerPRsAndNotes(t *testing.T) {
 	if got := banner(v, plain, 80); !strings.Contains(got, "⎇ b · commits not pushed: 1\n") {
 		t.Errorf("a zero count should not show: %q", got)
 	}
+	// Each PR says how long it has been open (sdlc-sow.34).
+	v.prs[0].CreatedAt = time.Now().Add(-50 * time.Hour)
+	if got := banner(v, plain, 80); !strings.Contains(got, "◇ #9 feat: x · CI running · open 2d\n") {
+		t.Errorf("a PR open two days: %q", got)
+	}
+	now := time.Now()
+	for open, want := range map[time.Duration]string{30 * time.Minute: " · open under 1h", 5 * time.Hour: " · open 5h", 49 * time.Hour: " · open 2d"} {
+		if got := age(pr{CreatedAt: now.Add(-open)}, now); got != want {
+			t.Errorf("open %s: got %q, want %q", open, got, want)
+		}
+	}
 }
 
 // A repo with no remote has no GitHub to read: no PRs, and no note saying so.

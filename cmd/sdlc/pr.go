@@ -23,6 +23,7 @@ type pr struct {
 	Title          string    `json:"title"`
 	Draft          bool      `json:"isDraft"`
 	MergedAt       time.Time `json:"mergedAt"`
+	CreatedAt      time.Time `json:"createdAt"`
 	Files          []file    `json:"files"`
 	Checks         []check   `json:"statusCheckRollup"`
 	ReviewDecision string    `json:"reviewDecision"`
@@ -330,7 +331,7 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 }
 
 // prFields is what the engine reads of a PR.
-const prFields = "number,state,title,body,headRefName,headRefOid,statusCheckRollup,reviewDecision,mergeable,files,comments,reviews,reviewRequests,url"
+const prFields = "number,state,title,body,headRefName,headRefOid,statusCheckRollup,reviewDecision,mergeable,files,comments,reviews,reviewRequests,url,createdAt"
 
 // why is the short reason a source failed.
 func why(ctx context.Context, err error) string {
