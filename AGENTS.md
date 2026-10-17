@@ -19,7 +19,7 @@ The reviewer reads this section. Check the diff against the bead's acceptance cr
 - `Makefile`, `.golangci*`, `.github/`: the floor is vet, gofmt, golangci's standard linters, the tests and the build, with no network. A check above the floor stays only while it pays for itself (spec rule 6).
 - `cmd/sdlc/`: the report and the next step stay true to bd and git; nothing added for later.
 
-The metric: `bin/sdlc --outcomes` lists the last 50 merged PRs and whether a `fix:` commit touched their lines within 14 days, and every handoff and whether the next session took the step it named.
+The metric: `bin/sdlc --outcomes` lists the last 50 merged PRs and whether a merged PR that closed a bug bead touched their lines within 14 days, and every handoff and whether the next session took the step it named.
 
 ## Parts
 
