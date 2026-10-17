@@ -785,10 +785,11 @@ func TestScenarioSweep(t *testing.T) {
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pull(5, ""))
 	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
+	w.write("gh/pr-view-8", pull(8, ""))
 	w.script("claude", `case "$*" in plugin*--json) echo '[{"id":"sdlc@sdlc","enabled":true},{"id":"boot@cc-plugins","enabled":true},{"id":"off@x","enabled":false}]'; exit;; plugin*) exit;; esac
 `+"echo \"$*\" > \"$WORLD/argv\"\necho \"$SDLC_HEADLESS\" > \"$WORLD/headless\"\ncat > \"$WORLD/prompt\"\ngit switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-open\"\n")
 	got, err := w.sdlc("", "sweep", "--builder", "haiku")
-	if want := "#5 feat: x: merged\n" + bead + " Build it: building\n" + bead + " Build it: haiku: shipped as #8\nno bead left to build"; err != nil || got != want {
+	if want := "#5 feat: x: merged\n" + bead + " Build it: building\n" + bead + " Build it: haiku: shipped as #8\n#8 feat: x: merged\nno bead left to build"; err != nil || got != want {
 		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
 	}
 	if !strings.Contains(w.calls(), "pr merge 5 --squash") {
@@ -835,6 +836,28 @@ func TestScenarioSweepSaysWhyItBuiltNothing(t *testing.T) {
 	}
 }
 
+// the builder runs on opus unless --builder names another model
+func TestScenarioSweepBuilderModel(t *testing.T) {
+	for flag, model := range map[string]string{"": "opus", "opus": "opus", "fable": "fable", "haiku": "haiku"} {
+		t.Run(model+flag, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			w.write("gh/pr-list-open", `[]`)
+			w.script("claude", `case "$*" in plugin*--json) echo '[]'; exit;; plugin*) exit;; esac
+echo "$*" > "$WORLD/argv"
+`)
+			args := []string{"sweep"}
+			if flag != "" {
+				args = append(args, "--builder", flag)
+			}
+			_, _ = w.sdlc("", args...)
+			if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--model "+model+" --max-budget-usd 5") {
+				t.Errorf("the builder was not run on %s: %s", model, a)
+			}
+		})
+	}
+}
+
 func TestScenarioSweepNoPluginList(t *testing.T) {
 	for name, list := range map[string]string{"fails": "exit 1", "unreadable": "echo nope; exit", "null": "echo null; exit", "no id": "echo '[{}]'; exit"} {
 		t.Run(name, func(t *testing.T) {
@@ -845,7 +868,7 @@ func TestScenarioSweepNoPluginList(t *testing.T) {
 touch "$WORLD/built"
 `)
 			got, _ := w.sdlc("", "sweep")
-			if !strings.Contains(got, bead+" Build it: claude: not built: claude plugin list --json: ") {
+			if !strings.Contains(got, bead+" Build it: opus: not built: claude plugin list --json: ") {
 				t.Errorf("the bead was not reported unbuilt for the plugin list:\n%s", got)
 			}
 			if _, err := os.Stat(w.dir + "/built"); err == nil {
@@ -1008,19 +1031,74 @@ func TestScenarioSweepAnswersFindings(t *testing.T) {
 	}
 }
 
+// A finding a bot leaves on a PR the sweep shipped is answered before the
+// sweep ends: the builder ships #8, cubic leaves a finding on it, and the
+// sweep has the builder answer it on #8's branch, then merges #8
+// (sdlc-sow.22).
+func TestScenarioSweepAnswersFindingsOnWhatItShips(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.write("gh/pr-list-open", `[]`)
+	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
+	w.write("gh/pr-view-built", strings.Replace(pull(8, ""), `"feat"`, `"`+bead+`-it"`, 1))
+	w.write("gh/threads-built", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
+	w.script("claude", noPlugins+`if grep -q /sdlc:findings; then git branch --show-current > "$WORLD/fixed-on"; echo '{}' > "$WORLD/gh/threads"; exit; fi
+git switch -q -c `+bead+`-it
+git commit -q --allow-empty -m built
+git push -q -u origin `+bead+`-it
+cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8 && cp threads-built threads
+`)
+	got, err := w.sdlc("", "sweep")
+	want := bead + " Build it: building\n" + bead + " Build it: opus: shipped as #8\n#8 feat: x: answering its review\n#8 feat: x: merged\nno bead left to build"
+	if err != nil || got != want {
+		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
+	}
+	if on, _ := os.ReadFile(w.dir + "/fixed-on"); string(on) != bead+"-it\n" {
+		t.Errorf("the finding was not answered on #8's branch: %q", on)
+	}
+}
+
+// A finding on a PR the sweep shipped that two rounds leave unanswered is
+// left for dk for the rest of the sweep: the next bead built does not give
+// the builder two more rounds on it.
+func TestScenarioSweepKeepsRoundsAcrossBeads(t *testing.T) {
+	w := newWorld(t)
+	epic, bead := w.epic()
+	w.bd("create", "Build more", "--parent", epic, "--silent")
+	w.write("gh/pr-list-open", `[]`)
+	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
+	w.write("gh/pr-view-built", strings.Replace(pull(8, ""), `"feat"`, `"`+bead+`-it"`, 1))
+	w.write("gh/threads-built", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
+	w.script("claude", noPlugins+`if grep -q /sdlc:findings; then echo >> "$WORLD/answered"; exit; fi
+[ -e "$WORLD/shipped" ] && exit
+touch "$WORLD/shipped"
+git switch -q -c `+bead+`-it
+git commit -q --allow-empty -m built
+git push -q -u origin `+bead+`-it
+cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8 && cp threads-built threads
+`)
+	got, err := w.sdlc("", "sweep")
+	if left := strings.Count(got, "#8 feat: x: left for dk after 2 rounds"); err != nil || left != 2 {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if a, _ := os.ReadFile(w.dir + "/answered"); len(a) != 2 {
+		t.Errorf("the builder answered #8 %d times, want 2:\n%s", len(a), got)
+	}
+}
+
 // A builder past its time limit is stopped. The sweep goes on to the next
-// bead when the checkout is clean, and stops when it is not. The first
-// builder here never exits; the second ends at once.
+// bead when the checkout has no changes to tracked files, and stops when it
+// has. The first builder here never exits; the second ends at once.
 func TestScenarioSweepTimeLimit(t *testing.T) {
-	for name, leaves := range map[string]string{"clean": "", "dirty": "touch stray\n"} {
+	for name, leaves := range map[string]string{"clean": "", "untracked": "touch stray\n", "dirty": "echo x >> main.go\n"} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			epic, _ := w.epic()
 			w.bd("create", "Build more", "--parent", epic, "--silent")
 			w.script("claude", noPlugins+"[ -e \"$WORLD/second\" ] && exit 0\ntouch \"$WORLD/second\"\n"+leaves+"exec sleep 1000")
 			got, err := w.sdlc("", "sweep", "--minutes", "0.01")
-			stopped, went := strings.Count(got, ": claude: stopped at the time limit (600ms)"), strings.Contains(got, ": no PR opened")
-			if err != nil || stopped != 1 || went != (leaves == "") || !went && !strings.HasSuffix(got, "; stopped: the builder left uncommitted changes") {
+			stopped, went := strings.Count(got, ": opus: stopped at the time limit (600ms)"), strings.Contains(got, ": no PR opened")
+			if err != nil || stopped != 1 || went != (name != "dirty") || !went && !strings.HasSuffix(got, "; stopped: the builder left uncommitted changes") {
 				t.Errorf("got %v\n%s", err, got)
 			}
 		})
@@ -1066,7 +1144,7 @@ func TestScenarioSweepNarrates(t *testing.T) {
 		t.Errorf("the log does not hold the builder's events while it runs: %q", log)
 	}
 	w.write("seen", "")
-	if got := <-lines; !strings.HasPrefix(got, bead+" Build it: claude: no PR opened") || !strings.HasSuffix(got, " (1m1s, $1.50)") {
+	if got := <-lines; !strings.HasPrefix(got, bead+" Build it: opus: no PR opened") || !strings.HasSuffix(got, " (1m1s, $1.50)") {
 		t.Errorf("the builder's words came only after it stopped, or the closing line lacks its time or cost: %q", got)
 	}
 	for range lines {

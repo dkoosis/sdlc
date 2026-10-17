@@ -33,7 +33,8 @@ func readWork(ctx context.Context) (work, error) {
 }
 
 // parseStatus reads git status --porcelain=v2 --branch: headers start with
-// "# ", every other line is a changed file.
+// "# ", untracked files "? ", and every other line is a changed tracked file.
+// Untracked files are in no commit, so they are not work to commit.
 func parseStatus(out string) (w work, upstream bool) {
 	for line := range strings.Lines(out) {
 		line = strings.TrimSpace(line)
@@ -45,7 +46,7 @@ func parseStatus(out string) (w work, upstream bool) {
 			upstream = true
 		case strings.HasPrefix(line, "# branch.ab "):
 			_, _ = fmt.Sscanf(line, "# branch.ab +%d", &w.pending)
-		case !strings.HasPrefix(line, "# "):
+		case !strings.HasPrefix(line, "# ") && !strings.HasPrefix(line, "? "):
 			w.changed++
 		}
 	}

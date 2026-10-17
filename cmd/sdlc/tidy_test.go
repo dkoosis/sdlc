@@ -186,3 +186,59 @@ func TestTidyPeerNamesHeldWork(t *testing.T) {
 		}
 	}
 }
+
+// An untracked file is not an uncommitted change: tidy still leaves a merged
+// branch for main. An edited tracked file keeps the checkout as it is.
+func TestTidyIgnoresUntracked(t *testing.T) {
+	ctx := t.Context()
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	work := root + "/work"
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := command(ctx, "git", append([]string{"-C", work, "-c", "user.email=a@b", "-c", "user.name=a", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if _, err := command(ctx, "git", "init", "-q", "--bare", "-b", "main", root+"/origin.git"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := command(ctx, "git", "clone", "-q", root+"/origin.git", work); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(work+"/tracked", nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "tracked")
+	git("commit", "-q", "-m", "one")
+	git("push", "-q", "origin", "main")
+	heads := map[string][]string{}
+	merged := func(b string) {
+		git("switch", "-q", "-c", b, "main")
+		git("commit", "-q", "--allow-empty", "-m", b)
+		heads[b] = []string{git("rev-parse", b)}
+		git("push", "-q", "-u", "origin", b)
+		git("push", "-q", "origin", "--delete", b) // squash merged
+	}
+	merged("untracked")
+	if err := os.MkdirAll(work+"/snapshots", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(work+"/snapshots/a", nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	removed, kept, err := tidy(ctx, work, func(b string) []string { return heads[b] }, false, false, true)
+	if err != nil || !slices.Contains(removed, "branch untracked") || slices.ContainsFunc(kept, func(k string) bool { return strings.Contains(k, "uncommitted") }) {
+		t.Errorf("untracked file: removed %q, kept %q, err %v; want branch untracked left for main", removed, kept, err)
+	}
+
+	merged("edited")
+	if err := os.WriteFile(work+"/tracked", []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	removed, kept, err = tidy(ctx, work, func(b string) []string { return heads[b] }, false, false, true)
+	if err != nil || slices.Contains(removed, "branch edited") || !slices.Contains(kept, "uncommitted changes in "+work) {
+		t.Errorf("edited file: removed %q, kept %q, err %v; want the checkout kept", removed, kept, err)
+	}
+}
