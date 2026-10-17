@@ -1035,10 +1035,10 @@ cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8 &&
 }
 
 // A builder past its time limit is stopped. The sweep goes on to the next
-// bead when the checkout is clean, and stops when it is not. The first
-// builder here never exits; the second ends at once.
+// bead when the checkout has no changes to tracked files, and stops when it
+// has. The first builder here never exits; the second ends at once.
 func TestScenarioSweepTimeLimit(t *testing.T) {
-	for name, leaves := range map[string]string{"clean": "", "dirty": "touch stray\n"} {
+	for name, leaves := range map[string]string{"clean": "", "untracked": "touch stray\n", "dirty": "echo x >> main.go\n"} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			epic, _ := w.epic()
@@ -1046,7 +1046,7 @@ func TestScenarioSweepTimeLimit(t *testing.T) {
 			w.script("claude", noPlugins+"[ -e \"$WORLD/second\" ] && exit 0\ntouch \"$WORLD/second\"\n"+leaves+"exec sleep 1000")
 			got, err := w.sdlc("", "sweep", "--minutes", "0.01")
 			stopped, went := strings.Count(got, ": opus: stopped at the time limit (600ms)"), strings.Contains(got, ": no PR opened")
-			if err != nil || stopped != 1 || went != (leaves == "") || !went && !strings.HasSuffix(got, "; stopped: the builder left uncommitted changes") {
+			if err != nil || stopped != 1 || went != (name != "dirty") || !went && !strings.HasSuffix(got, "; stopped: the builder left uncommitted changes") {
 				t.Errorf("got %v\n%s", err, got)
 			}
 		})

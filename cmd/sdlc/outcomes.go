@@ -17,18 +17,29 @@ const fixWindow = 14 * 24 * time.Hour
 const clean = "clean"
 
 // outcomes is the review metric: for each of the last 50 merged PRs, whether
-// a fix within fixWindow changed lines it wrote. A fixed PR means the review
-// brief (AGENTS.md, Review) missed something; the tally is what to refine.
-// Last, each checked bot's pace, from its last recorded quota.
+// a fix within fixWindow changed lines it wrote. A fix is a merged PR that
+// closed a bug bead; a fix: commit that closes none is follow-on work. A
+// fixed PR means the review brief (AGENTS.md, Review) missed something; the
+// tally is what to refine. Last, each checked bot's pace, from its last
+// recorded quota.
 func outcomes(ctx context.Context) (string, error) {
 	var prs []pr
-	err := ghJSON(ctx, &prs, "pr", "list", "--state", "merged", "--limit", "50", "--json", "number,title,mergedAt,reviews,comments,headRefOid,statusCheckRollup")
+	err := ghJSON(ctx, &prs, "pr", "list", "--state", "merged", "--limit", "50", "--json", "number,title,mergedAt,body,reviews,comments,headRefOid,statusCheckRollup")
 	for i := 0; err == nil && i < len(prs); i++ {
 		prs[i], err = rating(ctx, prs[i]) // a failed read is not "unrated"
 	}
+	var all []pr // every merged PR a fix or a handoff could name, not only the last 50
+	if err == nil {
+		err = ghJSON(ctx, &all, "pr", "list", "--state", "merged", "--limit", "500", "--json", "number,title,mergedAt,body")
+	}
+	var hs []handoff
+	var byID map[string]bead
+	if err == nil {
+		hs, byID, err = readHandoffs(ctx)
+	}
 	var fixes []fix
-	if err == nil && len(prs) > 0 {
-		fixes, err = readFixes(ctx, prs[len(prs)-1].MergedAt)
+	if err == nil {
+		fixes, err = readFixes(ctx, bugFixes(all, prs, byID))
 	}
 	if err != nil {
 		return "", err
@@ -36,14 +47,6 @@ func outcomes(ctx context.Context) (string, error) {
 	var b strings.Builder
 	b.WriteString(prLines(prs, fixes))
 	b.WriteString(botRates(prs, fixes))
-	hs, byID, err := readHandoffs(ctx)
-	var all []pr // every merged PR a handoff could name, not only the last 50
-	if err == nil {
-		err = ghJSON(ctx, &all, "pr", "list", "--state", "merged", "--limit", "500", "--json", "number,mergedAt")
-	}
-	if err != nil {
-		return "", err
-	}
 	b.WriteString(followed(hs, byID, all, time.Now()))
 	for _, line := range paces(time.Now(), true) {
 		b.WriteString(line + "\n")
@@ -223,27 +226,59 @@ func followed(hs []handoff, byID map[string]bead, prs []pr, now time.Time) strin
 	return b.String()
 }
 
-// fix is a fix commit on main: its hash and subject, when it landed, and
-// the PRs that wrote the lines it changed or removed, each as "(#N)".
+// fix is a merged PR that closed a bug bead: its number and title, when it
+// merged, and the PRs that wrote the lines it changed or removed, each as
+// "(#N)".
 type fix struct {
 	line  string
 	at    time.Time
 	wrote []string
 }
 
-// readFixes reads the fix commits on main since a time, each with the PRs
-// that wrote the lines it changed or removed, by blame at its parent.
-func readFixes(ctx context.Context, since time.Time) ([]fix, error) {
-	log, err := command(ctx, "git", "log", "main", "--first-parent", "--format=%cI %h %s", "--grep=^fix[(:]", "--since="+since.Format(time.RFC3339))
+// bugFixes is the PRs among all, merged after the oldest of prs, whose body
+// closes a bead of type bug. gh lists PRs by when they were opened, so a fix
+// opened before the oldest of prs can still have merged after it.
+func bugFixes(all, prs []pr, byID map[string]bead) []pr {
+	var since time.Time
+	for _, p := range prs {
+		if since.IsZero() || p.MergedAt.Before(since) {
+			since = p.MergedAt
+		}
+	}
+	var out []pr
+	for _, p := range all {
+		if p.MergedAt.After(since) && slices.ContainsFunc(closes(p.Body), func(id string) bool { return byID[id].Type == "bug" }) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// readFixes blames each PR in prs at its squash-merge commit on main, the
+// one whose subject ends "(#N)": the PRs that wrote the lines it changed or
+// removed, by blame at its parent. A PR with no such commit is skipped.
+func readFixes(ctx context.Context, prs []pr) ([]fix, error) {
+	if len(prs) == 0 {
+		return nil, nil
+	}
+	log, err := command(ctx, "git", "log", "main", "--first-parent", "--format=%h %s")
 	if err != nil {
 		return nil, err
 	}
-	var fixes []fix
+	merges := map[string]string{} // "(#N)" to the commit hash
 	for line := range strings.Lines(log) {
-		date, rest, _ := strings.Cut(strings.TrimSpace(line), " ")
-		hash, _, _ := strings.Cut(rest, " ")
-		at, _ := time.Parse(time.RFC3339, date)
-		f := fix{line: rest, at: at}
+		hash, subject, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if m := mergedAs.FindStringSubmatch(subject); m != nil {
+			merges[m[1]] = hash
+		}
+	}
+	var fixes []fix
+	for _, p := range prs {
+		hash, ok := merges[fmt.Sprintf("(#%d)", p.Number)]
+		if !ok {
+			continue
+		}
+		f := fix{line: fmt.Sprintf("#%d %s", p.Number, p.Title), at: p.MergedAt}
 		diff, err := command(ctx, "git", "diff", "-U0", "--no-renames", hash+"^", hash)
 		for path, ranges := range changed(diff) {
 			var blame string
@@ -261,6 +296,9 @@ func readFixes(ctx context.Context, since time.Time) ([]fix, error) {
 	}
 	return fixes, nil
 }
+
+// mergedAs finds the "(#N)" that ends a squash-merge commit's subject.
+var mergedAs = regexp.MustCompile(`(\(#\d+\))$`)
 
 // changed is, for each file a diff -U0 changes, the -L ranges of the old
 // lines it changed or removed; a hunk that only adds lines has none.
@@ -284,7 +322,7 @@ func changed(diff string) map[string][]string {
 var wroteBy = regexp.MustCompile(`(?m)^summary .*(\(#\d+\))$`)
 
 // fixedBy is the first fix within fixWindow after p merged that changed
-// lines p wrote, or "clean". fixes are newest first, as git log gives them.
+// lines p wrote, or "clean". fixes are newest first, as gh gives them.
 func fixedBy(p pr, fixes []fix) string {
 	for _, f := range slices.Backward(fixes) {
 		if f.at.After(p.MergedAt) && !f.at.After(p.MergedAt.Add(fixWindow)) && slices.Contains(f.wrote, fmt.Sprintf("(#%d)", p.Number)) {
