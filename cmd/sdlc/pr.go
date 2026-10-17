@@ -36,6 +36,7 @@ type pr struct {
 	// runs no CI on it, as it has no merge commit to run on. It is UNKNOWN
 	// while GitHub is still working that out, seconds after a push.
 	Mergeable string `json:"mergeable"`
+	URL       string `json:"url"`
 	// Score is snipe's 0-1 risk score for the diff, nil when it gave none,
 	// and Unscored is why (score, review.go).
 	Score    *float64 `json:"-"`
@@ -117,11 +118,9 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 	case what == "running":
 		return step{stage: "build", do: "wait for CI on #" + n + ": gh pr checks " + n + " --watch", why: "CI has not yet shown that it works"}, true
 	case what == "dk":
-		return step{stage: "test", do: "dk reviews and merges #" + n + ", on GitHub", why: dkWhy(p)}, true
+		return step{stage: "test", do: "dk reviews and merges #" + n + ", on GitHub", why: dkWhy(p, benched, time.Now())}, true
 	case what != "":
-		s := reviewStep(p, b, what == "wait")
-		s.why += benchNote(b, benched)
-		return s, true
+		return reviewStep(p, b, what == "wait"), true
 	}
 	why := "CI is green and no review is pending: an agent merges it, unasked, and that makes it live"
 	if strings.HasPrefix(p.weight(), "snipe could not") && p.codeLines() > 0 {
@@ -158,7 +157,7 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 		if asked {
 			what = "wait"
 		}
-		return what, b, p.weight() + ": " + reviewStep(p, b, asked).do + benchNote(b, benched)
+		return what, b, p.weight() + ": " + reviewStep(p, b, asked).do
 	}
 	// dk is last: a bot's findings are answered before the PR is his
 	for _, t := range threads {
@@ -166,8 +165,8 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 			return "finding", bot{}, "the finding on " + t.Path + " by " + t.Comments.Nodes[0].Author.Login + " has no reply and is not resolved"
 		}
 	}
-	if p.level() == "high" {
-		return "dk", bot{}, dkWhy(p) + ": dk reviews and merges it, on GitHub"
+	if p.level() == "high" || p.cutsTests() && reviewedBy(p) == "" {
+		return "dk", bot{}, dkWhy(p, benched, time.Now()) + ": dk reviews and merges it, on GitHub"
 	}
 	if p.Behind > 0 {
 		return "behind", bot{}, fmt.Sprintf("it is %d commits behind main, so its CI did not run on main as it is: gh pr update-branch %s", p.Behind, n)
@@ -299,7 +298,7 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 }
 
 // prFields is what the engine reads of a PR.
-const prFields = "number,state,title,body,headRefName,headRefOid,statusCheckRollup,reviewDecision,mergeable,files,comments,reviews,reviewRequests"
+const prFields = "number,state,title,body,headRefName,headRefOid,statusCheckRollup,reviewDecision,mergeable,files,comments,reviews,reviewRequests,url"
 
 // why is the short reason a source failed.
 func why(ctx context.Context, err error) string {
@@ -324,3 +323,13 @@ func why(ctx context.Context, err error) string {
 // holds a repo's walls and test ceilings (mnemd); a repo without one is not
 // affected.
 var dkReviews = []string{"CLAUDE.md", ".claude/", "hooks/", "bin/sdlc", "Makefile", ".golangci.yml", ".github/", "docs/module-map.yaml"}
+
+// name is p as a note across repos names it, "sdlc#205", or "#205" when
+// its URL was not read.
+func (p pr) name() string {
+	repo, _, _ := strings.Cut(strings.TrimPrefix(p.URL, "https://github.com/"), "/pull/")
+	if _, r, ok := strings.Cut(repo, "/"); ok {
+		return r + "#" + strconv.Itoa(p.Number)
+	}
+	return "#" + strconv.Itoa(p.Number)
+}

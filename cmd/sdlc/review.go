@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -254,9 +255,9 @@ func (p pr) level() string {
 // reviewer is the bot that reviews p: no one at none, and otherwise the
 // PR number's turn among the bots in the rotation not benched, so PR n
 // takes the (n mod their count)th. dk reviews a high PR after its bot; a
-// high PR that changes no code gets no bot. A high PR that changes code,
-// and a PR that deletes test lines, always get a bot: when every bot is
-// benched the rotation's first, so the PR waits for it.
+// high PR that changes no code gets no bot. With every bot benched, no
+// one: a PR that must have a reviewer, rated high or deleting test lines,
+// is then dk's (waitsOn).
 func reviewer(p pr, benched map[string]bool) string {
 	level := p.level()
 	if level == "none" || level == "high" && p.codeLines() == 0 && !p.cutsTests() {
@@ -268,46 +269,83 @@ func reviewer(p pr, benched map[string]bool) string {
 			free = append(free, b)
 		}
 	}
-	if len(free) > 0 {
-		return free[p.Number%len(free)].name
+	if len(free) == 0 {
+		return ""
 	}
-	if p.cutsTests() || level == "high" {
-		return rotation[0].name
-	}
-	return ""
+	return free[p.Number%len(free)].name
 }
 
 // awaits is the bot p still needs a review from, and whether it has been
 // asked. A review is a review object from the bot's login that is not a
 // refusal, or codex's comment that it found nothing, which starts "Codex
 // Review:"; its other comments are not read. One reviewer per PR: once any
-// bot has reviewed, p awaits no one. A bot asked over overdue ago that has
-// neither reviewed nor replied is passed over, once, for the next bot in
-// turn among those not benched: it may only be slow, so it is not benched,
-// and a second silence on the PR is waited on (sdlc-sow.4). A bot asked by
-// review request is dated by the request (requested), as it leaves no
-// comment.
+// bot has reviewed, p awaits no one. A bot asked and not yet overdue is
+// waited on, so a bench made elsewhere does not ask a second. Each bot
+// silent on p past overdue is passed over for the next in turn among those
+// not benched, whatever it said there, and with none left p awaits no one
+// (sdlc-sow.31).
 func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool) {
-	if reviewedBy(p) != "" {
+	if reviewedBy(p) != "" || reviewer(p, nil) == "" {
 		return bot{}, false, false
 	}
-	name := reviewer(p, benched)
-	i := slices.IndexFunc(rotation, func(b bot) bool { return b.name == name })
+	skip := map[string]bool{}
+	maps.Copy(skip, benched)
+	for _, s := range silences(p, now) {
+		skip[s.name] = true
+	}
+	for _, b := range rotation {
+		if dated, _ := askedAt(p, b); dated && !skip[b.name] {
+			return b, true, true
+		}
+	}
+	i := slices.IndexFunc(rotation, func(b bot) bool { return b.name == reviewer(p, skip) })
 	if i < 0 {
 		return bot{}, false, false
 	}
-	b = rotation[i]
-	dated, at := askedAt(p, b)
-	if !dated || now.Sub(at) < overdue || replied(p, b, at) {
-		return b, b.asked(p), true
+	return rotation[i], rotation[i].asked(p), true
+}
+
+// silences is a bench for each bot in the rotation asked to review p over
+// overdue ago that has not, whatever it said there: a reply sdlc cannot
+// read as a review is no review, so a new wording is not waited on for
+// good. Each lasts to the day after the ask, so an old PR still open does
+// not bench its bots again each day; its why names the PR and quotes what
+// the bot last said there.
+func silences(p pr, now time.Time) []bench {
+	if reviewedBy(p) != "" {
+		return nil
 	}
-	for k := 1; k < len(rotation); k++ {
-		if next := rotation[(i+k)%len(rotation)]; !benched[next.name] {
-			b = next
-			break
+	var out []bench
+	for _, b := range rotation {
+		dated, at := askedAt(p, b)
+		if !dated || now.Sub(at) < overdue {
+			continue
+		}
+		why := silentWhy + p.name() + " since it was asked on " + at.Local().Format("Jan 2 at 15:04")
+		for _, c := range slices.Backward(p.Comments) {
+			if c.Author.Login == b.login && !c.At.Before(at) {
+				why += fmt.Sprintf("; it said %q", firstLine(uncommented(c.Body), 100))
+				break
+			}
+		}
+		out = append(out, bench{name: b.name, until: at.Local().AddDate(0, 0, 1).Format(time.DateOnly), why: why})
+	}
+	return out
+}
+
+// silentWhy starts the why of a bench for silence (silences).
+const silentWhy = "has not reviewed "
+
+// benchSilences writes silences' benches for p that hold past today and
+// is those it wrote, as benchNotices does for limit notices.
+func benchSilences(p pr, now time.Time) []bench {
+	var out []bench
+	for _, n := range silences(p, now) {
+		if n.until > now.Format(time.DateOnly) && writeBench(n) {
+			out = append(out, n)
 		}
 	}
-	return b, b.asked(p), true
+	return out
 }
 
 // askedAt is whether bot b has been asked to review p, and when it was last
@@ -350,11 +388,6 @@ func requested(ctx context.Context, p pr) pr {
 	return p
 }
 
-// replied is whether bot b has said anything on p since it was asked at at.
-func replied(p pr, b bot, at time.Time) bool {
-	return slices.ContainsFunc(p.Comments, func(c say) bool { return c.Author.Login == b.login && !c.At.Before(at) })
-}
-
 // reviewedBy is the bot that has reviewed p, or "" when none has.
 func reviewedBy(p pr) string {
 	for _, r := range p.Reviews {
@@ -389,25 +422,34 @@ func uncommented(body string) string {
 	}
 }
 
-// dkWhy is why a PR rated high waits for dk, and which bot has reviewed it,
-// or that none does, as it changes no code.
-func dkWhy(p pr) string {
+// dkWhy is why a PR waits for dk: its rating, and which bot has reviewed
+// it, or that none does, as it changes no code or as no bot is free.
+func dkWhy(p pr, benched map[string]bool, now time.Time) string {
 	_, why := rate(p)
-	if name := reviewedBy(p); name != "" {
+	switch name := reviewedBy(p); {
+	case name != "":
 		why += "; " + name + " has reviewed it"
-	} else {
+	case reviewer(p, nil) == "":
 		why += "; no bot reviews it, as it changes no code"
+	default:
+		why += "; no bot is free to review it: " + unfree(p, benched, now)
 	}
-	return "rated high: " + why
+	return "rated " + p.level() + ": " + why
 }
 
-// benchNote says that bot b is benched and p waits for it all the same, or
-// is "" when b is not benched.
-func benchNote(b bot, benched map[string]bool) string {
-	if !benched[b.name] {
-		return ""
+// unfree is why no bot is free to review p: each bot's bench, by its silence
+// on p or as benchFile has it.
+func unfree(p pr, benched map[string]bool, now time.Time) string {
+	var out []string
+	held := slices.Concat(silences(p, now), benches(now))
+	for _, b := range rotation {
+		if i := slices.IndexFunc(held, func(h bench) bool { return h.name == b.name }); i >= 0 {
+			out = append(out, held[i].String())
+		} else if benched[b.name] {
+			out = append(out, b.name+" benched")
+		}
 	}
-	return "; " + b.name + " is benched, and this PR waits for it: every bot is benched, and a PR rated high or that deletes test lines is never left unreviewed"
+	return strings.Join(out, ", ")
 }
 
 // score is snipe's 0-1 risk score for p's diff, or nil and why snipe could
@@ -535,26 +577,24 @@ func benchFile() string {
 	return filepath.Join(dir, "sdlc", "benched.tsv")
 }
 
-// overdue is how long a bot may take to review once asked before the
-// banner says it has not.
+// overdue is how long a bot may take to review once asked before sdlc
+// benches it (silences).
 const overdue = 2 * time.Hour
 
 // reviewNotes is what the banner says about the bots, so a bot that stops
 // reviewing is seen the same day and not weeks later: each bot benched
-// (benchFile) or whose quota check broke (quotaFile); and each open PR whose
-// bot was asked over two hours ago and has not reviewed, with what the bot
-// last said there, if anything. Codex and cubic show no quota anywhere sdlc
-// can read, so a silence on the PR is the sign. A bot asked by review
-// request is dated by the request (requested).
+// (benchFile), by its vendor, its limit notice or its silence on one of
+// prs, and each bot whose quota check broke (quotaFile). A silence on prs
+// that no sweep or merge has benched yet is said all the same.
 //
-// Each note is on the first banner that sees its cause and not after, even
-// once the PR has passed the bot over: the cause is the bot and its why, or
-// the PR, by repo, and the ask. ack writes seenFile, the causes that still
-// hold, once the banner holds them, so one that ends and comes back is
-// shown again; it keeps the PR causes of every other repo, and of this one
-// when repo is "" because its PRs could not be read. forget drops a bot's
-// causes when sdlc sees it usable or benches it anew between banners.
-func reviewNotes(prs []pr, repo string, now time.Time) (notes []string, ack func()) {
+// Each note is on the first banner that sees its cause, the bot and its
+// why, and not after. ack writes seenFile, the causes that still hold, once
+// the banner holds them, so one that ends and comes back is shown again;
+// it keeps every silence shown, as its why names its ask, so a banner in
+// another repo, or one that could not read the PRs, does not show it
+// again. forget drops a bot's causes when sdlc benches it anew between
+// banners.
+func reviewNotes(prs []pr, now time.Time) (notes []string, ack func()) {
 	data, _ := os.ReadFile(seenFile())
 	seen := strings.Split(string(data), "\n")
 	var causes []string
@@ -565,9 +605,20 @@ func reviewNotes(prs []pr, repo string, now time.Time) (notes []string, ack func
 			notes = append(notes, line)
 		}
 	}
-	for _, b := range benches(now) {
+	held := benches(now)
+	for _, p := range prs {
+		for _, s := range silences(p, now) {
+			if s.until > now.Format(time.DateOnly) && !slices.ContainsFunc(held, func(h bench) bool { return h.name == s.name }) {
+				held = append(held, s)
+			}
+		}
+	}
+	for _, b := range held {
 		line := b.String() + ": it resumes then, or sooner with flex capacity or credits on its plan at " + plans[b.name]
-		if strings.Contains(b.why, plans[b.name]) {
+		switch {
+		case strings.HasPrefix(b.why, silentWhy):
+			line = b.String() + ": sdlc asks the next bot in turn until then"
+		case strings.Contains(b.why, plans[b.name]):
 			line = b.String() // its why says what to do
 		}
 		note(b.name, cmp.Or(b.why, b.until), line)
@@ -578,27 +629,8 @@ func reviewNotes(prs []pr, repo string, now time.Time) (notes []string, ack func
 			note(f[0], f[3], f[0]+"'s quota check broke ("+f[3]+"): sdlc still asks it, and a limit notice in its reply on a PR still benches it")
 		}
 	}
-	for _, p := range prs {
-		if reviewedBy(p) != "" {
-			continue
-		}
-		for _, b := range rotation {
-			asked, at := askedAt(p, b)
-			if !asked || now.Sub(at) < overdue {
-				continue
-			}
-			line := fmt.Sprintf("#%d: %s was asked %dh ago and has not reviewed", p.Number, b.name, int(now.Sub(at).Hours()))
-			for _, c := range slices.Backward(p.Comments) {
-				if c.Author.Login == b.login && !c.At.Before(at) {
-					line += fmt.Sprintf("; it said %q", firstLine(c.Body, 100))
-					break
-				}
-			}
-			note(fmt.Sprintf("%s#%d", repo, p.Number), b.name+" asked "+at.UTC().Format(time.RFC3339), line)
-		}
-	}
 	for _, cause := range seen {
-		if name, _, _ := strings.Cut(cause, "\t"); strings.Contains(name, "#") && (repo == "" || !strings.HasPrefix(name, repo+"#")) && !slices.Contains(causes, cause) {
+		if _, why, _ := strings.Cut(cause, "\t"); strings.HasPrefix(why, silentWhy) && !slices.Contains(causes, cause) {
 			causes = append(causes, cause)
 		}
 	}
@@ -606,7 +638,7 @@ func reviewNotes(prs []pr, repo string, now time.Time) (notes []string, ack func
 }
 
 // seenFile is the causes the banner has shown, a line "name<TAB>why" each,
-// beside benchFile; a PR's name is its repo's origin and "#N".
+// beside benchFile.
 func seenFile() string {
 	return filepath.Join(filepath.Dir(benchFile()), "seen.tsv")
 }
@@ -734,7 +766,9 @@ func writeBench(n bench) bool {
 	if os.MkdirAll(filepath.Dir(benchFile()), 0o755) != nil {
 		return false
 	}
-	forget(n.name)
+	if !strings.HasPrefix(n.why, silentWhy) {
+		forget(n.name) // a silence's why names its ask, so a new one is said anyway
+	}
 	return os.WriteFile(benchFile(), []byte(strings.Join(lines, "\n")+"\n"), 0o644) == nil
 }
 

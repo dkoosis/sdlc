@@ -151,7 +151,7 @@ func TestCubicUnpaid(t *testing.T) {
 		if got := benches(now); len(got) != 1 || got[0].name != "cubic" || got[0].until != "2026-10-16" || !strings.Contains(got[0].why, "unpaid") {
 			t.Errorf("%s: benches %v, want cubic until 2026-10-16, unpaid", sub, got)
 		}
-		notes, _ := reviewNotes(nil, "", now)
+		notes, _ := reviewNotes(nil, now)
 		if !slices.ContainsFunc(notes, func(n string) bool {
 			return strings.HasPrefix(n, "cubic benched") && strings.Contains(n, "billing page, "+plans["cubic"])
 		}) {
