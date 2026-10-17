@@ -74,7 +74,10 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 	for left := s.T; left > 0; left = time.Until(end) {
 		s.Minutes = min(s.Minutes, left.Minutes())
 		b, ok, skipped, err := sweepBead(ctx, tried)
-		if err != nil || !ok {
+		if err != nil {
+			return write(out, "build stopped: "+err.Error()+"\n")
+		}
+		if !ok {
 			return write(out, strings.Join(append(skipped, "no bead left to build"), "\n")+"\n")
 		}
 		tried[b.ID] = true
@@ -413,13 +416,13 @@ func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bo
 	switch what {
 	case "":
 		do = "merge"
-	case "running", "wait":
+	case "unknown", "running", "wait":
 		do = "wait"
 	case "ask":
 		do = "ask"
 	case "behind":
 		do = "update"
-	case "failing", "dk":
+	case "conflicts", "failing", "dk":
 		do = "dk"
 	default: // changes or finding
 		if do = "fix"; p.level() == "high" && reviewer(p, benched) == "" {
