@@ -37,11 +37,31 @@ func TestBugFixes(t *testing.T) {
 		a,
 	}
 	var fixes []fix
-	for _, p := range bugFixes(prs, byID) {
+	for _, p := range bugFixes(prs, prs, byID) {
 		fixes = append(fixes, fix{line: fmt.Sprintf("#%d %s", p.Number, p.Title), at: p.MergedAt, wrote: []string{"(#3)"}})
 	}
 	if got := fixedBy(a, fixes); got != "fixed by #11 fix: the bug" {
 		t.Errorf("got %q, want fixed by #11", got)
+	}
+}
+
+// A fix opened before the last 50 PRs but merged after one of them still
+// counts; a bug fix merged before the oldest of them is not a candidate.
+func TestBugFixesOutsidePage(t *testing.T) {
+	merged := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	byID := map[string]bead{"sdlc-b": {ID: "sdlc-b", Type: "bug"}}
+	prs := []pr{{Number: 30, MergedAt: merged}}
+	all := []pr{
+		{Number: 31, MergedAt: merged.Add(time.Hour)},
+		{Number: 5, Title: "fix: old branch", MergedAt: merged.Add(2 * time.Hour), Body: "Closes: sdlc-b"},
+		{Number: 4, Title: "fix: before", MergedAt: merged.Add(-time.Hour), Body: "Closes: sdlc-b"},
+	}
+	var got []int
+	for _, p := range bugFixes(all, prs, byID) {
+		got = append(got, p.Number)
+	}
+	if !slices.Equal(got, []int{5}) {
+		t.Errorf("got %v, want [5]", got)
 	}
 }
 
@@ -55,7 +75,7 @@ func TestFixCommitNoBug(t *testing.T) {
 		{Number: 9, Title: "fix: no bead", MergedAt: merged.Add(time.Hour)},
 	}
 	var fixes []fix
-	for _, p := range bugFixes(prs, byID) {
+	for _, p := range bugFixes(prs, prs, byID) {
 		fixes = append(fixes, fix{line: p.Title, at: p.MergedAt, wrote: []string{"(#3)"}})
 	}
 	if got := fixedBy(pr{Number: 3, MergedAt: merged}, fixes); got != clean {

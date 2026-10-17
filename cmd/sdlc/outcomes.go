@@ -24,6 +24,10 @@ const clean = "clean"
 func outcomes(ctx context.Context) (string, error) {
 	var prs []pr
 	err := ghJSON(ctx, &prs, "pr", "list", "--state", "merged", "--limit", "50", "--json", "number,title,mergedAt,body,reviews,comments")
+	var all []pr // every merged PR a fix or a handoff could name, not only the last 50
+	if err == nil {
+		err = ghJSON(ctx, &all, "pr", "list", "--state", "merged", "--limit", "500", "--json", "number,title,mergedAt,body")
+	}
 	var hs []handoff
 	var byID map[string]bead
 	if err == nil {
@@ -31,7 +35,7 @@ func outcomes(ctx context.Context) (string, error) {
 	}
 	var fixes []fix
 	if err == nil {
-		fixes, err = readFixes(ctx, bugFixes(prs, byID))
+		fixes, err = readFixes(ctx, bugFixes(all, prs, byID))
 	}
 	if err != nil {
 		return "", err
@@ -47,10 +51,6 @@ func outcomes(ctx context.Context) (string, error) {
 	}
 	fmt.Fprintf(&b, "fixed after merge: %d of the last %d\n", fixed, len(prs))
 	b.WriteString(botRates(prs, fixes))
-	var all []pr // every merged PR a handoff could name, not only the last 50
-	if err := ghJSON(ctx, &all, "pr", "list", "--state", "merged", "--limit", "500", "--json", "number,mergedAt"); err != nil {
-		return "", err
-	}
 	b.WriteString(followed(hs, byID, all, time.Now()))
 	for _, line := range paces(time.Now(), true) {
 		b.WriteString(line + "\n")
@@ -205,11 +205,19 @@ type fix struct {
 	wrote []string
 }
 
-// bugFixes is the PRs among prs whose body closes a bead of type bug.
-func bugFixes(prs []pr, byID map[string]bead) []pr {
-	var out []pr
+// bugFixes is the PRs among all, merged after the oldest of prs, whose body
+// closes a bead of type bug. gh lists PRs by when they were opened, so a fix
+// opened before the oldest of prs can still have merged after it.
+func bugFixes(all, prs []pr, byID map[string]bead) []pr {
+	var since time.Time
 	for _, p := range prs {
-		if slices.ContainsFunc(closes(p.Body), func(id string) bool { return byID[id].Type == "bug" }) {
+		if since.IsZero() || p.MergedAt.Before(since) {
+			since = p.MergedAt
+		}
+	}
+	var out []pr
+	for _, p := range all {
+		if p.MergedAt.After(since) && slices.ContainsFunc(closes(p.Body), func(id string) bool { return byID[id].Type == "bug" }) {
 			out = append(out, p)
 		}
 	}
