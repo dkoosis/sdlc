@@ -354,11 +354,28 @@ func reviewedBy(p pr) string {
 		}
 	}
 	for _, c := range p.Comments {
-		if c.Author.Login == codex.login && strings.HasPrefix(c.Body, "Codex Review:") {
+		if c.Author.Login == codex.login && strings.HasPrefix(uncommented(c.Body), "Codex Review:") {
 			return codex.name
 		}
 	}
 	return ""
+}
+
+// uncommented is body without its leading HTML comments, such as the
+// receipt marker Codex puts before its review.
+func uncommented(body string) string {
+	for {
+		body = strings.TrimSpace(body)
+		rest, ok := strings.CutPrefix(body, "<!--")
+		if !ok {
+			return body
+		}
+		_, after, closed := strings.Cut(rest, "-->")
+		if !closed {
+			return body
+		}
+		body = after
+	}
 }
 
 // dkWhy is why a PR rated high waits for dk, and which bot has reviewed it,

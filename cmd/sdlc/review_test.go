@@ -142,6 +142,21 @@ func TestAwaits(t *testing.T) {
 	}
 }
 
+// Codex's no-issues receipt is its review, bare or behind its receipt
+// marker; its summary comment is not (sdlc-sow.27).
+func TestReviewedByCodex(t *testing.T) {
+	tests := []struct{ body, want string }{
+		{"<!-- codex-review-receipt:v1 -->\n\nCodex Review: Didn't find any major issues. Swish!", "codex"},
+		{"Codex Review: Didn't find any major issues. Swish!", "codex"},
+		{"<!-- codex-pull-request-review-summary -->\n## Codex Review Summary", ""},
+	}
+	for _, tt := range tests {
+		if got := reviewedBy(pr{Comments: []say{by(codex.login, tt.body)}}); got != tt.want {
+			t.Errorf("reviewedBy(%q) = %q, want %q", tt.body, got, tt.want)
+		}
+	}
+}
+
 // A bot asked over two hours ago that has neither reviewed nor replied is
 // passed over for the next in turn, on that PR alone and once: a second
 // silence is waited on, a reply or a benched next bot keeps the first,
