@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A sweep merges what merge allows, asks the bot the routing table names
@@ -37,6 +38,9 @@ func TestSweepStep(t *testing.T) {
 		{"conflicts with main, only the rating: dk, never wait", "dk", "", pr{Mergeable: "CONFLICTING", Checks: []check{{Context: ratingStatus, State: "SUCCESS"}}, Score: at(0.1), Files: code}},
 		{"mergeability unknown, only the rating: wait", "wait", "", pr{Mergeable: "UNKNOWN", Checks: []check{{Context: ratingStatus, State: "SUCCESS"}}, Score: at(0.1), Files: code}},
 		{"green, behind main: update", "update", "", pr{Checks: green, Score: at(0.1), Files: code, Behind: 1}},
+		{"a check running 2h: dk", "dk", "", pr{Checks: []check{{Name: "check", Status: "IN_PROGRESS", StartedAt: time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339)}}, Score: at(0.1), Files: code}},
+		{"a check running 30m: wait", "wait", "", pr{Checks: []check{{Name: "check", Status: "IN_PROGRESS", StartedAt: time.Now().Add(-30 * time.Minute).UTC().Format(time.RFC3339)}}, Score: at(0.1), Files: code}},
+		{"a check queued, no start: wait", "wait", "", pr{Checks: []check{{Name: "check", Status: "QUEUED", StartedAt: "0001-01-01T00:00:00Z"}}, Score: at(0.1), Files: code}},
 	}
 	finding := []thread{{Path: "cmd/x.go"}}
 	finding[0].Comments.Nodes = []say{by("", "")}
@@ -45,6 +49,18 @@ func TestSweepStep(t *testing.T) {
 		if do != tt.want || b.name != tt.bot || do != "merge" && why == "" {
 			t.Errorf("%s: got %s %q %q", tt.name, do, b.name, why)
 		}
+	}
+	// A hung check is named, with how long it has run, on the banner too
+	// (sdlc-sow.33).
+	hung := pr{Number: 7, Title: "feat: x", Checks: []check{{Name: "check", Status: "IN_PROGRESS", StartedAt: time.Now().Add(-3 * time.Hour).UTC().Format(time.RFC3339)}}, Score: at(0.1), Files: code}
+	if got, _ := prNext([]pr{hung}, nil); got.do != "see why CI hangs on #7: gh pr checks 7" || !strings.HasPrefix(got.why, "CI check check has run for 3h without finishing") {
+		t.Errorf("hung CI on the banner: got %q", got)
+	}
+	// Of two hung checks, the oldest is named, whatever their order.
+	ago := func(h time.Duration) string { return time.Now().Add(-h * time.Hour).UTC().Format(time.RFC3339) }
+	two := pr{Checks: []check{{Name: "lint", Status: "IN_PROGRESS", StartedAt: ago(2)}, {Name: "test", Status: "IN_PROGRESS", StartedAt: ago(5)}}}
+	if got := two.hung(time.Now()); got != "CI check test has run for 5h without finishing" {
+		t.Errorf("two hung checks: got %q", got)
 	}
 	// Left for dk, a high PR says which bot has reviewed it.
 	high := pr{Checks: green, Score: at(0.5), Files: code, Reviews: []say{by(cubic.login, "")}}
