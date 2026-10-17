@@ -913,6 +913,34 @@ cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8 &&
 	}
 }
 
+// A finding on a PR the sweep shipped that two rounds leave unanswered is
+// left for dk for the rest of the sweep: the next bead built does not give
+// the builder two more rounds on it.
+func TestScenarioSweepKeepsRoundsAcrossBeads(t *testing.T) {
+	w := newWorld(t)
+	epic, bead := w.epic()
+	w.bd("create", "Build more", "--parent", epic, "--silent")
+	w.write("gh/pr-list-open", `[]`)
+	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
+	w.write("gh/pr-view-built", strings.Replace(pull(8, ""), `"feat"`, `"`+bead+`-it"`, 1))
+	w.write("gh/threads-built", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
+	w.script("claude", noPlugins+`if grep -q /sdlc:findings; then echo >> "$WORLD/answered"; exit; fi
+[ -e "$WORLD/shipped" ] && exit
+touch "$WORLD/shipped"
+git switch -q -c `+bead+`-it
+git commit -q --allow-empty -m built
+git push -q -u origin `+bead+`-it
+cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8 && cp threads-built threads
+`)
+	got, err := w.sdlc("", "sweep")
+	if left := strings.Count(got, "#8 feat: x: left for dk after 2 rounds"); err != nil || left != 2 {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if a, _ := os.ReadFile(w.dir + "/answered"); len(a) != 2 {
+		t.Errorf("the builder answered #8 %d times, want 2:\n%s", len(a), got)
+	}
+}
+
 // A builder past its time limit is stopped. The sweep goes on to the next
 // bead when the checkout is clean, and stops when it is not. The first
 // builder here never exits; the second ends at once.

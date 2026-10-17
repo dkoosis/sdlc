@@ -33,15 +33,17 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	if dirty, err := command(ctx, "git", "status", "--porcelain"); err != nil || dirty != "" {
 		return fmt.Errorf("the checkout has uncommitted changes or is not a git repo: a sweep starts clean")
 	}
-	if err := s.sweepPRs(ctx, out, nil); err != nil {
+	rounds := map[int]int{}
+	if err := s.sweepPRs(ctx, out, nil, rounds); err != nil {
 		return err
 	}
-	return s.build(ctx, out)
+	return s.build(ctx, out, rounds)
 }
 
 // sweepPRs gives each open PR, oldest first, drafts skipped, its step; with
-// only, just the PRs it names.
-func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool) error {
+// only, just the PRs it names. rounds counts each PR's rounds of answers
+// across the sweep.
+func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, rounds map[int]int) error {
 	var open []pr
 	if err := ghJSON(ctx, &open, "pr", "list", "--state", "open", "--json", "number,isDraft"); err != nil {
 		return err
@@ -53,7 +55,7 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool) e
 		if o.Draft || only != nil && !only[o.Number] {
 			continue
 		}
-		if err := write(out, s.sweepPR(ctx, out, strconv.Itoa(o.Number), bench)+"\n"); err != nil {
+		if err := write(out, s.sweepPR(ctx, out, strconv.Itoa(o.Number), bench, rounds)+"\n"); err != nil {
 			return err
 		}
 	}
@@ -66,7 +68,7 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool) e
 // the PRs it has shipped their step again, so findings bots left on them
 // while it ran are answered before it ends (sdlc-sow.22). It stops at the
 // first bead whose builder leaves the checkout dirty.
-func (s Sweep) build(ctx context.Context, out io.Writer) error {
+func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) error {
 	tried, shipped := map[string]bool{}, map[int]bool{}
 	end := time.Now().Add(s.T)
 	for left := s.T; left > 0; left = time.Until(end) {
@@ -94,7 +96,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer) error {
 			shipped[n] = true
 		}
 		if len(shipped) > 0 {
-			if err := s.sweepPRs(ctx, out, shipped); err != nil {
+			if err := s.sweepPRs(ctx, out, shipped, rounds); err != nil {
 				return err
 			}
 		}
@@ -353,8 +355,8 @@ const fixRounds = 2
 // sweepPR takes PR n's step and says what it did. A bot's limit notice on
 // it benches the bot first, for this PR and the rest. A PR refused for its
 // review is given to the builder to answer, then read again, fixRounds
-// times at most.
-func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[string]bool) string {
+// times at most in the sweep, counted in rounds.
+func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[string]bool, rounds map[int]int) string {
 	p, threads, err := readPR(ctx, n)
 	if err != nil {
 		return "#" + n + ": not read: " + err.Error()
@@ -365,8 +367,8 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		head += n.name + " benched until " + n.until + "; "
 	}
 	do, b, why := sweepStep(p, threads, bench)
-	for round := 0; do == "fix"; round++ {
-		if round == fixRounds {
+	for ; do == "fix"; rounds[p.Number]++ {
+		if rounds[p.Number] >= fixRounds {
 			return fmt.Sprintf("%sleft for dk after %d rounds of answers: %s", head, fixRounds, why)
 		}
 		if err := write(out, head+"answering its review\n"); err != nil {
