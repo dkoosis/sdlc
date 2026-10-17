@@ -86,9 +86,11 @@ func (b bot) asked(p pr) bool {
 // a bug bead. 0.35 and up, 12 of 25 later fixed; 0.25 to 0.35, 3 of 10;
 // under 0.25, 1 of 8; no score, 1 of 7. High separates from the
 // others; medium and low are too few PRs to tell apart.
+// 2026-10-16, dk: high raised from 0.35 to 0.50. Every PR to this one small
+// package scored 0.35 to 0.46, so every one rated high and the sweep merged none.
 // Tune these as --outcomes grows, and again when snipe's weights_version moves.
 const (
-	high   = 0.35
+	high   = 0.50
 	medium = 0.25
 	small  = 25
 )
