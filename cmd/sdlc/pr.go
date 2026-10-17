@@ -37,6 +37,7 @@ type pr struct {
 	// runs no CI on it, as it has no merge commit to run on. It is UNKNOWN
 	// while GitHub is still working that out, seconds after a push.
 	Mergeable string `json:"mergeable"`
+	URL       string `json:"url"`
 	// Score is snipe's 0-1 risk score for the diff, nil when it gave none,
 	// and Unscored is why (score, review.go).
 	Score    *float64 `json:"-"`
@@ -329,7 +330,7 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 }
 
 // prFields is what the engine reads of a PR.
-const prFields = "number,state,title,body,headRefName,headRefOid,statusCheckRollup,reviewDecision,mergeable,files,comments,reviews,reviewRequests"
+const prFields = "number,state,title,body,headRefName,headRefOid,statusCheckRollup,reviewDecision,mergeable,files,comments,reviews,reviewRequests,url"
 
 // why is the short reason a source failed.
 func why(ctx context.Context, err error) string {
@@ -354,3 +355,13 @@ func why(ctx context.Context, err error) string {
 // holds a repo's walls and test ceilings (mnemd); a repo without one is not
 // affected.
 var dkReviews = []string{"CLAUDE.md", ".claude/", "hooks/", "bin/sdlc", "Makefile", ".golangci.yml", ".github/", "docs/module-map.yaml"}
+
+// name is p as a note across repos names it, "sdlc#205", or "#205" when
+// its URL was not read.
+func (p pr) name() string {
+	repo, _, _ := strings.Cut(strings.TrimPrefix(p.URL, "https://github.com/"), "/pull/")
+	if _, r, ok := strings.Cut(repo, "/"); ok {
+		return r + "#" + strconv.Itoa(p.Number)
+	}
+	return "#" + strconv.Itoa(p.Number)
+}

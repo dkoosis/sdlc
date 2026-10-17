@@ -215,6 +215,7 @@ type view struct {
 	notes []string
 	next  step
 	pace  []string // each bot on pace to run out of quota before it resets
+	stale string   // that this sdlc is an old copy (outdated), or ""
 }
 
 // epicView is what the banner shows of the current epic.
@@ -257,8 +258,8 @@ func report(ctx context.Context, star link) (view, error) {
 		}
 	}
 	v.prs = g.prs
-	s.prs, s.prUnknown, s.benched = v.prs, g.note != "", benched(time.Now())
-	bots, ack := reviewNotes(v.prs, g.repo, time.Now())
+	bots, ack := reviewNotes(v.prs, time.Now())
+	s.prs, s.prUnknown, s.benched = v.prs, g.note != "", benched(time.Now()) // after reviewNotes benches silences
 	v.notes = append(v.notes, bots...)
 	v.notes = append(v.notes, g.findings...)
 	if found {
@@ -285,17 +286,17 @@ func report(ctx context.Context, star link) (view, error) {
 			v.notes = append(v.notes, n)
 		}
 	}
+	v.stale = selfOutdated() // after freshen, which may have installed a newer one
 	ack()
 	return v, nil
 }
 
 // github is what the report reads from GitHub: the open PRs, the last
-// merged ones, a note when gh could not answer, and the repo's origin when
-// the open PRs were read.
+// merged ones, and a note when gh could not answer.
 type github struct {
-	prs, merged            []pr
-	note, mergedNote, repo string
-	findings               []string // merged PRs' unanswered findings (mergedFindings)
+	prs, merged      []pr
+	note, mergedNote string
+	findings         []string // merged PRs' unanswered findings (mergedFindings)
 }
 
 // readGitHub reads GitHub in the background, while the report reads bd, and
@@ -324,8 +325,6 @@ func readGitHub(ctx context.Context) <-chan github {
 		g.findings = m.findings // they need no open PRs; the merged ones do
 		if g.note == "" {
 			g.merged, g.mergedNote = m.merged, m.mergedNote
-			origin, _ := command(ctx, "git", "remote", "get-url", "origin")
-			g.repo = strings.TrimSpace(origin)
 		}
 		gh <- g
 	}()

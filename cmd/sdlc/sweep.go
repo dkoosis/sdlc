@@ -42,7 +42,8 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 
 // sweepPRs gives each open PR, oldest first, drafts skipped, its step; with
 // only, just the PRs it names. rounds counts each PR's rounds of answers
-// across the sweep.
+// across the sweep. An old copy of sdlc (outdated) touches none, and a
+// merge that installs a newer one stops it before the next PR.
 func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, rounds map[int]int) error {
 	var open []pr
 	if err := ghJSON(ctx, &open, "pr", "list", "--state", "open", "--json", "number,isDraft"); err != nil {
@@ -54,6 +55,9 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 	for _, o := range open {
 		if o.Draft || only != nil && !only[o.Number] {
 			continue
+		}
+		if old := selfOutdated(); old != "" {
+			return errors.New(old)
 		}
 		if err := write(out, s.sweepPR(ctx, out, strconv.Itoa(o.Number), bench, rounds)+"\n"); err != nil {
 			return err
@@ -67,12 +71,16 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 // gets the shorter of s.Minutes and what is left. After each bead it gives
 // the PRs it has shipped their step again, so findings bots left on them
 // while it ran are answered before it ends (sdlc-sow.22). Before each, it
-// closes the beads merged PRs close. It stops at the
+// closes the beads merged PRs close. It stops once sdlc is an old copy
+// (outdated), as a merge in sdlc's own repo makes it, and at the
 // first bead whose builder leaves the checkout dirty.
 func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) error {
 	tried, shipped := map[string]bool{}, map[int]bool{}
 	end := time.Now().Add(s.T)
 	for left := s.T; left > 0; left = time.Until(end) {
+		if old := selfOutdated(); old != "" {
+			return errors.New(old)
+		}
 		s.Minutes = min(s.Minutes, left.Minutes())
 		closed, err := closeMergedBeads(ctx)
 		if err := write(out, strings.Join(append(closed, ""), "\n")); err != nil {
@@ -391,7 +399,7 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		return "#" + n + ": not read: " + err.Error()
 	}
 	head := fmt.Sprintf("#%d %s: ", p.Number, p.Title)
-	for _, n := range benchNotices(p, time.Now()) {
+	for _, n := range append(benchNotices(p, time.Now()), benchSilences(p, time.Now())...) {
 		bench[n.name] = true
 		head += n.name + " benched until " + n.until + "; "
 	}
@@ -451,7 +459,7 @@ func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bo
 	case "conflicts", "failing", "hung", "dk":
 		do = "dk"
 	default: // changes or finding
-		if do = "fix"; p.level() == "high" && reviewer(p, benched) == "" {
+		if do = "fix"; p.level() == "high" && reviewer(p, nil) == "" {
 			do = "dk"
 		}
 	}
