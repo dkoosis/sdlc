@@ -91,7 +91,8 @@ func readPR(ctx context.Context, n string) (pr, []thread, error) {
 func land(ctx context.Context, p pr) (string, error) {
 	n := strconv.Itoa(p.Number)
 	if p.State == "MERGED" {
-		noted := sayUnreviewed(ctx, rating(ctx, p))
+		r, _ := rating(ctx, p)
+		noted := sayUnreviewed(ctx, r)
 		msg, err := settle(ctx, p, "#"+n+" was already merged\n")
 		return msg, errors.Join(noted, err)
 	}

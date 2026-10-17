@@ -23,15 +23,15 @@ const clean = "clean"
 func outcomes(ctx context.Context) (string, error) {
 	var prs []pr
 	err := ghJSON(ctx, &prs, "pr", "list", "--state", "merged", "--limit", "50", "--json", "number,title,mergedAt,reviews,comments,headRefOid,statusCheckRollup")
+	for i := 0; err == nil && i < len(prs); i++ {
+		prs[i], err = rating(ctx, prs[i]) // a failed read is not "unrated"
+	}
 	var fixes []fix
 	if err == nil && len(prs) > 0 {
 		fixes, err = readFixes(ctx, prs[len(prs)-1].MergedAt)
 	}
 	if err != nil {
 		return "", err
-	}
-	for i := range prs {
-		prs[i] = rating(ctx, prs[i])
 	}
 	var b strings.Builder
 	b.WriteString(prLines(prs, fixes))
