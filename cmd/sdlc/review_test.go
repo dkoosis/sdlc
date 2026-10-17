@@ -49,10 +49,11 @@ func TestReviewer(t *testing.T) {
 		{"medium, cubic and codex benched: copilot on its own", pr{Number: 4, Score: at(0.3), Files: code(3)}, map[string]bool{"cubic": true, "codex": true}, "copilot"},
 		{"medium, every bot benched: no one", pr{Score: at(0.3), Files: code(3)}, all, ""},
 		{"high: the PR's turn, then dk", pr{Number: 5, Score: at(0.5), Files: code(3)}, nil, "copilot"},
-		{"high, cubic benched: codex", pr{Number: 6, Score: at(0.6), Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
-		{"high, every bot benched: it waits for the rotation's first", pr{Number: 5, Score: at(0.6), Files: code(3)}, all, "cubic"},
-		{"on dk's row, markdown only, every bot benched: no bot", pr{Files: []file{{Path: "SPEC.md", Additions: 40}}}, all, ""},
-		{"on dk's row, markdown only: no bot", pr{Files: []file{{Path: "SPEC.md", Additions: 40}}}, nil, ""},
+		{"high, cubic benched: codex", pr{Number: 6, Score: at(0.5), Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
+		{"high, every bot benched: it waits for the rotation's first", pr{Number: 5, Score: at(0.5), Files: code(3)}, all, "cubic"},
+		{"a rule, markdown only, every bot benched: no bot", pr{Rules: "R9 in SPEC.md", Files: []file{{Path: "SPEC.md", Additions: 40}}}, all, ""},
+		{"a rule, markdown only: no bot", pr{Rules: "R9 in SPEC.md", Files: []file{{Path: "SPEC.md", Additions: 40}}}, nil, ""},
+		{"SPEC.md with no rule changed: no one", pr{Files: []file{{Path: "SPEC.md", Additions: 40}}}, nil, ""},
 		{"on dk's row, with code: the PR's turn", pr{Number: 7, Files: []file{{Path: "Makefile", Additions: 4}}}, nil, "codex"},
 		{"no score, with code: the PR's turn", pr{Number: 4, Files: code(400)}, nil, "codex"},
 		{"no score, no code: no one", pr{Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
@@ -63,7 +64,8 @@ func TestReviewer(t *testing.T) {
 		}
 	}
 	// What dk reviews whatever the score; a directory counts only at the root.
-	for path, want := range map[string]bool{"SPEC.md": true, "AGENTS.md": true, "hooks/hooks.json": true, "bin/sdlc": true, ".github/workflows/check.yml": true,
+	// SPEC.md and AGENTS.md are his only by a changed rule (TestRules).
+	for path, want := range map[string]bool{"SPEC.md": false, "AGENTS.md": false, "CLAUDE.md": true, "hooks/hooks.json": true, "bin/sdlc": true, ".github/workflows/check.yml": true,
 		"Makefile": true, "cmd/cc/main.go": false, "docs/.claude/x": false, ".claude-plugin/plugin.json": false} {
 		if got := (pr{Files: []file{{Path: path, Additions: 1}}}).level() == "high"; got != want {
 			t.Errorf("%s: high is %v, want %v", path, got, want)
@@ -75,18 +77,40 @@ func TestReviewer(t *testing.T) {
 func TestRate(t *testing.T) {
 	code := func(lines int) []file { return []file{{Path: "cmd/sdlc/next.go", Additions: lines}} }
 	for want, p := range map[string]pr{
-		"high: it changes SPEC.md, which only dk reviews":                            {Score: at(0.1), Files: []file{{Path: "SPEC.md", Additions: 1}}},
-		"high: snipe scores it 0.50 and it changes 3 lines of code":                  {Score: at(0.5), Files: code(3)},
-		"medium: snipe scores it 0.49 and it changes 3 lines of code":                {Score: at(0.49), Files: code(3)},
-		"medium: snipe scores it 0.35 and it changes 3 lines of code":                {Score: at(0.35), Files: code(3)},
-		"medium: snipe scores it 0.27 and it changes 78 lines of code":               {Score: at(0.27), Files: code(78)},
-		"low: snipe scores it 0.10 and it changes 25 lines of code":                  {Score: at(0.1), Files: code(25)},
-		"none: snipe scores it 0.10 and it changes 24 lines of code":                 {Score: at(0.1), Files: code(24)},
-		"medium: snipe could not score it (no index) and it changes 9 lines of code": {Unscored: "no index", Files: code(9)},
-		"none: snipe could not score it (no index) and it changes 0 lines of code":   {Unscored: "no index", Files: []file{{Path: "README.md", Additions: 9}}},
+		"high: it changes R16 in SPEC.md, which only dk reviews":                                                           {Rules: "R16 in SPEC.md", Score: at(0.1), Files: []file{{Path: "SPEC.md", Additions: 1}}},
+		"high: it changes a rule in AGENTS.md, which only dk reviews; snipe scores it 0.10 and it changes 3 lines of code": {Rules: "a rule in AGENTS.md", Score: at(0.1), Files: append(code(3), file{Path: "AGENTS.md", Additions: 1})},
+		"high: it changes CLAUDE.md, which only dk reviews":                                                                {Score: at(0.1), Files: []file{{Path: "CLAUDE.md", Additions: 1}}},
+		"none: snipe scores it 0.10 and it changes 0 lines of code":                                                        {Score: at(0.1), Files: []file{{Path: "SPEC.md", Additions: 1}}},
+		"high: snipe scores it 0.50 and it changes 3 lines of code":                                                        {Score: at(0.5), Files: code(3)},
+		"medium: snipe scores it 0.49 and it changes 3 lines of code":                                                      {Score: at(0.49), Files: code(3)},
+		"medium: snipe scores it 0.27 and it changes 78 lines of code":                                                     {Score: at(0.27), Files: code(78)},
+		"low: snipe scores it 0.10 and it changes 25 lines of code":                                                        {Score: at(0.1), Files: code(25)},
+		"none: snipe scores it 0.10 and it changes 24 lines of code":                                                       {Score: at(0.1), Files: code(24)},
+		"medium: snipe could not score it (no index) and it changes 9 lines of code":                                       {Unscored: "no index", Files: code(9)},
+		"none: snipe could not score it (no index) and it changes 0 lines of code":                                         {Unscored: "no index", Files: []file{{Path: "README.md", Additions: 9}}},
 	} {
 		if level, why := rate(p); level+": "+why != want {
 			t.Errorf("got %q, want %q", level+": "+why, want)
+		}
+	}
+}
+
+// A rule is a numbered rule or question line in SPEC.md, or a bullet in
+// AGENTS.md; a Check line, the preamble or README prose beside them is not
+// (sdlc-sow.29: #197 reached dk for the metric sentence alone).
+func TestRules(t *testing.T) {
+	for diff, want := range map[string]string{
+		"": "",
+		"+++ b/SPEC.md\n@@ -1 +1 @@\n-Check: `TestA`.\n+Check: `TestA` and `TestB`.\n":               "",
+		"+++ b/SPEC.md\n@@ -1 +1 @@\n-**R9.** Old.\n+**R9.** New.\n":                                 "R9 in SPEC.md",
+		"+++ b/SPEC.md\n@@ -1 +1 @@\n+**Q3.** Why?\n-**R9.** Old.\n+**R9.** New.\n+**R11.** Also.\n": "Q3, R9 and R11 in SPEC.md",
+		"+++ b/AGENTS.md\n@@ -1 +1 @@\n-The metric: old.\n+The metric: new.\n":                       "",
+		"+++ b/AGENTS.md\n@@ -1 +1 @@\n-- Least code.\n+- Least code that does the job.\n":           "a rule in AGENTS.md",
+		"+++ b/SPEC.md\n@@ -1 +1 @@\n+**R9.** New.\n+++ b/AGENTS.md\n@@ -1 +1 @@\n+- Be brief.\n":    "R9 in SPEC.md and a rule in AGENTS.md",
+		"--- a/SPEC.md\n+++ /dev/null\n@@ -1 +0,0 @@\n-**R9.** Old.\n":                               "R9 in SPEC.md",
+	} {
+		if got := rulesIn(diff); got != want {
+			t.Errorf("%q: got %q, want %q", diff, got, want)
 		}
 	}
 }

@@ -125,9 +125,9 @@ Check: `TestGuard`; `hooks/hooks.json` runs `sdlc guard` before Read, Grep and B
 
 ### Review
 
-**R16.** Each PR MUST be rated high, medium, low or none, from what it touches, snipe's risk score for its diff and the lines of code it changes; the table is in `REVIEWERS.md`. The rating and its reason MUST be on the PR, as the `sdlc/review` status on its head commit, so a push is rated again. The rating exists only to invest scarce, costly bot review where it pays, so it decides who reviews: the stronger bot at high and medium, then dk at high; the cheaper bot at low; no one at none, where green CI is enough. A PR rated high that changes no code goes to dk alone. A PR that touches a file on `REVIEWERS.md`'s dk row is high. A PR that deletes lines from a test MUST get a reviewer. No score from snipe is not a low score.
+**R16.** Each PR MUST be rated high, medium, low or none, from what it touches, snipe's risk score for its diff and the lines of code it changes; the table is in `REVIEWERS.md`. The rating and its reason MUST be on the PR, as the `sdlc/review` status on its head commit, so a push is rated again. The rating exists only to invest scarce, costly bot review where it pays, so it decides who reviews: the stronger bot at high and medium, then dk at high; the cheaper bot at low; no one at none, where green CI is enough. A PR rated high that changes no code goes to dk alone. A PR that changes a rule, a numbered rule or question in this file or a bullet in `AGENTS.md`, or touches a file on `REVIEWERS.md`'s dk row, is high, and its rating names the rule; an edit to either file that changes no rule is rated like the rest of the PR. A PR that deletes lines from a test MUST get a reviewer. No score from snipe is not a low score.
 
-Check: `TestRate`, `TestReviewer` and `TestScenarioRating`; `gh pr checks <n>` shows the rating.
+Check: `TestRate`, `TestRules`, `TestReviewer`, `TestScenarioRating` and `TestScenarioShipRatesSpecProse`; `gh pr checks <n>` shows the rating.
 
 ### Working while dk is away
 

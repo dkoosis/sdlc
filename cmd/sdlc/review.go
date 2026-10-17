@@ -86,9 +86,11 @@ func (b bot) asked(p pr) bool {
 // a bug bead. 0.35 and up, 12 of 25 later fixed; 0.25 to 0.35, 3 of 10;
 // under 0.25, 1 of 8; no score, 1 of 7. High separates from the
 // others; medium and low are too few PRs to tell apart.
-// 2026-10-16, dk: high raised from 0.35 to 0.50. Every PR to this one small
-// package scored 0.35 to 0.46, so every one rated high and the sweep merged none.
-// Tune these as --outcomes grows, and again when snipe's weights_version moves.
+// 2026-10-16: at 0.35, high was 9 of 18 later fixed against 21 of 50
+// overall, and nearly every code PR scored 0.30 to 0.47, so the cut moved
+// to 0.50. `bin/sdlc --outcomes` is the check: move the cut again when
+// highs are not fixed later more often than mediums, and when snipe's
+// weights_version moves.
 const (
 	high   = 0.50
 	medium = 0.25
@@ -140,26 +142,32 @@ func (p pr) weight() string {
 	return fmt.Sprintf("snipe scores it %.2f", *p.Score) + lines
 }
 
-// rate is p's review level and why: high when it touches dkReviews or
-// scores high, medium, low, or none, when green CI is enough. A PR that
-// deletes test lines is never none, and one that changes code with no
-// score is medium. A high PR for dk that changes code names its score too,
-// so --outcomes can set every score against later fixes.
+// rate is p's review level and why: high when it changes a rule or touches
+// dkReviews or scores high, medium, low, or none, when green CI is enough.
+// A PR that deletes test lines is never none, and one that changes code
+// with no score is medium. A high PR for dk that changes code names its
+// score too, so --outcomes can set every score against later fixes.
 func rate(p pr) (level, why string) {
 	lines, cuts := p.codeLines(), p.cutsTests()
-	for _, f := range p.Files {
-		for _, n := range dkReviews {
-			if f.Path == n || strings.HasSuffix(n, "/") && strings.HasPrefix(f.Path, n) {
-				if p.Rating != "" {
-					return "high", p.weight() // the rating's own words
+	what := p.Rules
+	if what == "" {
+		for _, f := range p.Files {
+			for _, n := range dkReviews {
+				if f.Path == n || strings.HasSuffix(n, "/") && strings.HasPrefix(f.Path, n) {
+					what = f.Path
 				}
-				tail := ", which only dk reviews"
-				if lines > 0 || cuts {
-					tail += "; " + p.weight()
-				}
-				return "high", "it changes " + shortPath(f.Path, statusLen-len([]rune("high: it changes "+tail))) + tail
 			}
 		}
+	}
+	if what != "" {
+		if p.Rating != "" {
+			return "high", p.weight() // the rating's own words
+		}
+		tail := ", which only dk reviews"
+		if lines > 0 || cuts {
+			tail += "; " + p.weight()
+		}
+		return "high", "it changes " + shortPath(what, statusLen-len([]rune("high: it changes "+tail))) + tail
 	}
 	level = "low"
 	switch {
@@ -221,6 +229,7 @@ func rated(ctx context.Context, p pr) pr {
 		return p
 	}
 	p.Score, p.Unscored = score(ctx, p)
+	p.Rules = rules(ctx, p)
 	gh, cancel := context.WithTimeout(ctx, 2*sourceWait)
 	defer cancel()
 	level, why := rate(p)
@@ -427,6 +436,66 @@ func score(ctx context.Context, p pr) (*float64, string) {
 		return nil, "snipe risk: " + why(ctx, err)
 	}
 	return risk(raw)
+}
+
+// rules is the rules p's diff changes, which only dk reviews: "R9 and R11
+// in SPEC.md", "a rule in AGENTS.md", or "" when it changes none or the
+// branch is not fetched. An edit to either file that changes no rule line
+// (a Check line, an example, the preamble) is rated like the code beside it
+// (sdlc-sow.29): a file is not a decision.
+func rules(ctx context.Context, p pr) string {
+	ctx, cancel := context.WithTimeout(ctx, sourceWait)
+	defer cancel()
+	head := "origin/" + p.Branch
+	base, err := command(ctx, "git", "merge-base", "origin/main", head)
+	if err != nil {
+		return ""
+	}
+	diff, _ := command(ctx, "git", "diff", "-U0", "--no-renames", base, head, "--", "SPEC.md", "AGENTS.md")
+	return rulesIn(diff)
+}
+
+// ruleLine is a numbered rule or question in SPEC.md, added or removed.
+var ruleLine = regexp.MustCompile(`^[+-]\*\*([RQ]\d+)\.`)
+
+// rulesIn is the rules a -U0 diff of SPEC.md and AGENTS.md changes: SPEC.md's
+// numbered rules and questions, named; AGENTS.md's bullets, as one rule. A
+// deleted file's lines count under its old path: "+++ /dev/null" names none.
+func rulesIn(diff string) string {
+	var file string
+	var named []string
+	agents := false
+	for line := range strings.Lines(diff) {
+		switch {
+		case strings.HasPrefix(line, "--- a/"):
+			file = strings.TrimSpace(strings.TrimPrefix(line, "--- a/"))
+		case strings.HasPrefix(line, "+++ b/"):
+			file = strings.TrimSpace(strings.TrimPrefix(line, "+++ b/"))
+		case strings.HasPrefix(line, "---"), strings.HasPrefix(line, "+++"), strings.HasPrefix(line, "@@"):
+		case file == "SPEC.md":
+			if m := ruleLine.FindStringSubmatch(line); m != nil && !slices.Contains(named, m[1]) {
+				named = append(named, m[1])
+			}
+		case file == "AGENTS.md":
+			agents = agents || strings.HasPrefix(line, "+- ") || strings.HasPrefix(line, "-- ")
+		}
+	}
+	var what []string
+	if len(named) > 0 {
+		what = append(what, list(named)+" in SPEC.md")
+	}
+	if agents {
+		what = append(what, "a rule in AGENTS.md")
+	}
+	return strings.Join(what, " and ")
+}
+
+// list is names as prose: "R9", "R9 and R11", "R9, R11 and R14".
+func list(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
 // indexWait is how long snipe may take to refresh its index before a PR
