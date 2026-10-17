@@ -440,16 +440,19 @@ func rules(ctx context.Context, p pr) string {
 var ruleLine = regexp.MustCompile(`^[+-]\*\*([RQ]\d+)\.`)
 
 // rulesIn is the rules a -U0 diff of SPEC.md and AGENTS.md changes: SPEC.md's
-// numbered rules and questions, named; AGENTS.md's bullets, as one rule.
+// numbered rules and questions, named; AGENTS.md's bullets, as one rule. A
+// deleted file's lines count under its old path: "+++ /dev/null" names none.
 func rulesIn(diff string) string {
 	var file string
 	var named []string
 	agents := false
 	for line := range strings.Lines(diff) {
 		switch {
-		case strings.HasPrefix(line, "+++ "):
+		case strings.HasPrefix(line, "--- a/"):
+			file = strings.TrimSpace(strings.TrimPrefix(line, "--- a/"))
+		case strings.HasPrefix(line, "+++ b/"):
 			file = strings.TrimSpace(strings.TrimPrefix(line, "+++ b/"))
-		case strings.HasPrefix(line, "---"), strings.HasPrefix(line, "@@"):
+		case strings.HasPrefix(line, "---"), strings.HasPrefix(line, "+++"), strings.HasPrefix(line, "@@"):
 		case file == "SPEC.md":
 			if m := ruleLine.FindStringSubmatch(line); m != nil && !slices.Contains(named, m[1]) {
 				named = append(named, m[1])
