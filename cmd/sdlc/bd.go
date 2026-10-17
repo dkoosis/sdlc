@@ -24,8 +24,8 @@ type bead struct {
 	DeferUntil  string   `json:"defer_until"`
 }
 
-// comment is a note on a bead. A handoff is a comment that starts with
-// "handoff:" (AGENTS.md, Working).
+// comment is a note on a bead. A handoff, which sessions once wrote, is a
+// comment that starts with "handoff:"; --outcomes still reads them.
 type comment struct {
 	Text      string `json:"text"`
 	CreatedAt string `json:"created_at"`
@@ -84,38 +84,6 @@ func bdJSON(ctx context.Context, v any, args ...string) error {
 		return fmt.Errorf("bd %s: %w", strings.Join(args, " "), err)
 	}
 	return nil
-}
-
-// lastClosed is the most recently closed beads of any type, newest first,
-// at most n; stage-move events are not work.
-func lastClosed(ctx context.Context, n string) ([]bead, error) {
-	var beads []bead
-	err := bdJSON(ctx, &beads, "list", "--status", "closed", "--exclude-type", "event", "--sort", "closed", "--limit", n)
-	return beads, err
-}
-
-// lastHandoffOnClosed is the last handoff on the most recently closed bead
-// that has one, among the last 30 to close, and that bead. wrap writes on
-// the bead that closed last, so the first found is the newest in practice,
-// and merges since the last session do not push it out of reach.
-func lastHandoffOnClosed(ctx context.Context) (bead, comment, bool, error) {
-	beads, err := lastClosed(ctx, "30")
-	if err != nil {
-		return bead{}, comment{}, false, err
-	}
-	for _, b := range beads {
-		if b.Comments == 0 {
-			continue // no handoff, and no bd call to find that out
-		}
-		var comments []comment
-		if err := bdJSON(ctx, &comments, "comments", b.ID); err != nil {
-			return bead{}, comment{}, false, err
-		}
-		if h, ok := lastHandoff(comments); ok {
-			return b, h, true, nil
-		}
-	}
-	return bead{}, comment{}, false, nil
 }
 
 // openWork is the open epics, and the open beads that serve none: a bead

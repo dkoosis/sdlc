@@ -86,7 +86,7 @@ func TestTidy(t *testing.T) {
 		t.Errorf("the locked worktree was removed: %v", err)
 	}
 
-	// With no remote, tidy keeps nothing back, so wrap writes the handoff.
+	// With no remote, tidy keeps nothing back.
 	git(work, "remote", "remove", "origin")
 	removed, unsaved, err = tidy(ctx, work, func(string) []string { return nil }, false, false, true)
 	if err != nil || len(unsaved) != 0 || !slices.Equal(removed, []string{"nothing: no remote to tidy against"}) {

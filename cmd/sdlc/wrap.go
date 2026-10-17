@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -13,17 +14,11 @@ import (
 	"time"
 )
 
-// Wrap is the end-of-session gate (SPEC.md, R2): it prints what
-// the session changed since the epic's last handoff, then, once the session
-// has answered for it, writes the handoff.
+// Wrap is the end-of-session review (skills/wrap/SKILL.md): it prints what
+// the session changed, for the session to judge. --tidy-only is the plugin's
+// tidy, run after every session.
 type Wrap struct {
-	Where   string `help:"What landed and where things stand, with the command for anything that can change."`
-	Added   string `help:"What was added, and what was removed or refused."`
-	Aligned string `help:"Does the epic still serve the North Star, and do its beads add up to its goal; why."`
-	Next    string `help:"The likely next step."`
-	Drop    bool   `help:"Write the handoff although work is not on GitHub; dk said to drop it. wrap still keeps it."`
-
-	TidyOnly   bool `help:"Only tidy the checkout and say what changed: no gate, no handoff. Tidy keeps locked worktrees and the one it runs in, and every worktree while loto shows another session holding the repo."`
+	TidyOnly   bool `help:"Only tidy the checkout and say what changed. Tidy keeps locked worktrees and the one it runs in, and every worktree while loto shows another session holding the repo."`
 	Unattended bool `help:"No one is watching: never switch the checked-out branch."`
 	NoFetch    bool `help:"Tidy against origin as last fetched."`
 }
@@ -33,14 +28,13 @@ const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
 // gate is what wrap shows of a session.
 type gate struct {
-	lint             string
-	removed, unsaved []string // what tidy removed; work it kept that is not on GitHub
-	changes          string   // each change, by group, for the session to judge
+	lint    string
+	changes string // each change, by group, for the session to judge
 }
 
 // render lays the gate out one fact per line.
 func (g gate) render() string {
-	return "bd lint: " + g.lint + "\n" + tidied(g.removed, g.unsaved) + g.changes
+	return "bd lint: " + g.lint + "\n" + g.changes
 }
 
 // tidied lists what tidy removed and the work it kept that is not on GitHub.
@@ -91,7 +85,7 @@ func group(name string, items []string) string {
 }
 
 // tracked lists the beads opened and the PRs opened or merged since the
-// handoff, from bd and GitHub.
+// session started, from bd and GitHub.
 func tracked(ctx context.Context, since string) string {
 	var opened []bead
 	_ = bdJSON(ctx, &opened, "list", "--all", "--created-after", since) // a source that cannot answer adds no group
@@ -114,51 +108,10 @@ func tracked(ctx context.Context, since string) string {
 	return group("beads opened", beads) + group("PRs opened or merged", prs)
 }
 
-// answerWords is the most words one answer may run to: the banner shows the
-// handoff in every session, and bd and git hold the rest (dk, 2026-10-02).
-const answerWords = 40
-
-// handoff is the comment wrap leaves: "handoff:", then one line per
-// answer, its label first, so the next banner shows it a line each. It
-// refuses a blank answer and one over answerWords, and names the flag.
-func (w Wrap) handoff() (string, error) {
-	var blank, long []string
-	s := "handoff:"
-	for _, a := range []struct{ label, v string }{{"where", w.Where}, {"added", w.Added}, {"aligned", w.Aligned}, {"next", w.Next}} {
-		words := strings.Fields(a.v)
-		switch {
-		case len(words) == 0 && a.label != "next":
-			blank = append(blank, "--"+a.label)
-		case len(words) > answerWords:
-			long = append(long, fmt.Sprintf("--%s is %d words", a.label, len(words)))
-		case len(words) > 0:
-			s += "\n" + a.label + ": " + strings.Join(words, " ")
-		}
-	}
-	switch {
-	case len(blank) > 0:
-		return "", fmt.Errorf("no handoff written: answer %s", strings.Join(blank, ", "))
-	case len(long) > 0:
-		return "", fmt.Errorf("no handoff written: %s; an answer is at most %d words, and holds only what bd and git cannot show", strings.Join(long, ", "), answerWords)
-	}
-	return s, nil
-}
-
-// questions is what the session must answer before wrap writes the handoff.
-const questions = `
-Answer, then run wrap again with the answers:
-  --where    what landed and where things stand
-  --added    what was added, and what was removed or refused
-  --aligned  does the epic still serve the North Star? Do its beads add up to its goal?
-  --next     the likely next step (optional)
-Each is at most 40 words: only what bd and git cannot show.
-`
-
-// wrap prints the gate for the epic in progress and, when the session has
-// answered, writes the handoff. Answering some but not all refuses. With no
-// epic in progress, it writes the handoff on the bead that closed last,
-// whatever its type. --tidy-only only tidies; unattended, as the plugin's mod
-// runs it in every session, it does nothing where bd does not track the work.
+// wrap prints the gate since the session started: bd lint on the epic's open
+// beads, then each change the session made. --tidy-only only tidies;
+// unattended, as the plugin's mod runs it in every session, it does nothing
+// where bd does not track the work.
 func (w Wrap) run(ctx context.Context, out io.Writer) error {
 	if w.TidyOnly {
 		if root, err := command(ctx, "git", "rev-parse", "--show-toplevel"); w.Unattended && (err != nil || !exists(filepath.Join(root, ".beads"))) {
@@ -170,82 +123,50 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 		}
 		return err
 	}
+	id := os.Getenv("CLAUDE_CODE_SESSION_ID")
+	// The session's folder is where it opened, not where wrap runs, so
+	// wrap finds the transcript by its id in any project's folder.
+	found, _ := filepath.Glob(filepath.Join(os.Getenv("HOME"), ".claude", "projects", "*", id+".jsonl"))
+	since, ok := "", false
+	if len(found) > 0 {
+		since, ok = sessionStart(found[0])
+	}
+	if id == "" || !ok {
+		return fmt.Errorf("wrap reads when the session started from its transcript, and found none for session %q", id)
+	}
 	epic, _, err := currentEpic(ctx)
 	if err != nil {
 		return err
 	}
-	if epic.Status != "in_progress" {
-		return w.loose(ctx, out)
-	}
-	s, err := epicState(ctx, epic)
-	if err != nil {
-		return err
-	}
-	var note string
-	s.prs, note = openPRs(ctx)
-	s.prUnknown, s.benched = note != "", benched(time.Now())
-	want, _ := s.due()
-	since := epic.CreatedAt
-	if h, ok := lastHandoff(s.comments); ok {
-		since = h.CreatedAt
-	}
-	return w.finish(ctx, out, s, epic, since, "stage: "+want+"\n")
-}
-
-// loose is wrap with no epic in progress: the handoff goes on the bead that
-// closed last, and the gate runs since the newest handoff on a closed bead.
-func (w Wrap) loose(ctx context.Context, out io.Writer) error {
-	closed, err := lastClosed(ctx, "1")
-	if err != nil {
-		return err
-	}
-	if len(closed) == 0 {
-		removed, unsaved, err := cleanUp(ctx, false, true)
-		if werr := write(out, tidied(removed, unsaved)+"no epic is in progress and no bead is closed, so no handoff is written\n"); werr != nil {
-			return werr
+	var s state
+	if epic.Status == "in_progress" {
+		if s, err = epicState(ctx, epic); err != nil {
+			return err
 		}
-		return err
 	}
-	_, h, ok, err := lastHandoffOnClosed(ctx)
-	if err != nil {
-		return err
-	}
-	since := closed[0].ClosedAt
-	if ok {
-		since = h.CreatedAt
-	}
-	return w.finish(ctx, out, state{}, closed[0], since, "")
-}
-
-// finish shows the gate since the last handoff and, once answered, writes
-// the handoff on the bead.
-func (w Wrap) finish(ctx context.Context, out io.Writer, s state, on bead, since, stage string) error {
 	g, err := readGate(ctx, s, since)
 	if err != nil {
 		return err
 	}
-	var tidyErr error
-	g.removed, g.unsaved, tidyErr = cleanUp(ctx, false, true)
-	if err := write(out, "wrap "+on.ID+", since "+since+"\n"+stage+g.render()); err != nil {
-		return err
-	}
-	if tidyErr != nil {
-		return tidyErr
-	}
-	if w == (Wrap{}) {
-		return write(out, questions)
-	}
-	if len(g.unsaved) > 0 && !w.Drop {
-		return fmt.Errorf("no handoff written: save the work above to GitHub, or run wrap again with --drop if dk said to drop it")
-	}
-	text, err := w.handoff()
+	return write(out, "wrap, since "+since+"\n"+g.render())
+}
+
+// sessionStart is the time of the first entry in the transcript f, as
+// RFC 3339: when the session started.
+func sessionStart(f string) (string, bool) {
+	src, err := os.ReadFile(f)
 	if err != nil {
-		return err
+		return "", false
 	}
-	if _, err := command(ctx, "bd", "comments", "add", on.ID, text); err != nil {
-		return err
+	for line := range strings.Lines(string(src)) {
+		var e struct{ Timestamp string }
+		if decode(line, &e) == nil {
+			if at, err := time.Parse(time.RFC3339, e.Timestamp); err == nil {
+				return at.UTC().Format(time.RFC3339), true
+			}
+		}
 	}
-	return write(out, "handoff written on "+on.ID+"\n")
+	return "", false
 }
 
 // cleanUp runs tidy on the checkout and, where loto is installed, loto

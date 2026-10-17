@@ -7,61 +7,28 @@ import (
 	"testing"
 )
 
-// Wrap writes no handoff while an answer is blank, and says which.
-func TestWrapRefusesBlankAnswers(t *testing.T) {
-	tests := []struct {
-		name string
-		w    Wrap
-		want string
-	}{
-		{"no added", Wrap{Where: "PR 9 merged", Aligned: "yes"}, "answer --added"},
-		{"blank aligned", Wrap{Where: "PR 9 merged", Added: "a test", Aligned: "  "}, "answer --aligned"},
-		{"only next", Wrap{Next: "vsq.6"}, "answer --where, --added, --aligned"},
+// A session starts at its transcript's first entry with a time; with no
+// transcript, or no time in it, there is no start.
+func TestSessionStart(t *testing.T) {
+	dir := t.TempDir()
+	f := filepath.Join(dir, "s.jsonl")
+	must(t, os.WriteFile(f, []byte("{\"type\":\"summary\"}\nnot json\n{\"timestamp\":\"2026-10-15T09:00:00.123+02:00\"}\n{\"timestamp\":\"2026-10-15T10:00:00Z\"}\n"), 0o644))
+	if got, ok := sessionStart(f); !ok || got != "2026-10-15T07:00:00Z" {
+		t.Errorf("sessionStart = %q, %v; want the first entry's time in UTC", got, ok)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if _, err := tt.w.handoff(); err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Errorf("handoff() error = %v, want %q", err, tt.want)
-			}
-		})
+	if _, ok := sessionStart(filepath.Join(dir, "none.jsonl")); ok {
+		t.Error("sessionStart found a start with no transcript")
 	}
-}
-
-// The handoff starts "handoff:" so the next banner shows it, then has one
-// line per answer, its label first; its next is the part the banner drops.
-func TestWrapHandoff(t *testing.T) {
-	got, err := Wrap{Where: "PR 9 merged.", Added: "wrap; removed cc.", Aligned: "yes.", Next: "vsq.6"}.handoff()
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "handoff:\nwhere: PR 9 merged.\nadded: wrap; removed cc.\naligned: yes.\nnext: vsq.6"
-	if got != want {
-		t.Errorf("handoff = %q\nwant %q", got, want)
-	}
-	h, ok := lastHandoff([]comment{{Text: got}})
-	if before, _ := cutNext(h.Text); !ok || before != "handoff:\nwhere: PR 9 merged.\nadded: wrap; removed cc.\naligned: yes" {
-		t.Errorf("the banner would not show %q without its next", got)
-	}
-	if got, _ := (Wrap{Where: "x", Added: "y", Aligned: "z"}).handoff(); got != "handoff:\nwhere: x\nadded: y\naligned: z" {
-		t.Errorf("with no next: handoff = %q", got)
-	}
-}
-
-// Wrap writes no handoff while an answer runs past 40 words, and names its
-// flag; 40 words pass.
-func TestWrapRefusesLongAnswers(t *testing.T) {
-	w := Wrap{Where: strings.Repeat("word ", 40), Added: strings.Repeat("word ", 41), Aligned: "yes"}
-	if _, err := w.handoff(); err == nil || !strings.Contains(err.Error(), "--added is 41 words") || strings.Contains(err.Error(), "--where") {
-		t.Errorf("handoff() error = %v, want it to name --added alone", err)
+	must(t, os.WriteFile(f, []byte("{\"type\":\"summary\"}\n"), 0o644))
+	if _, ok := sessionStart(f); ok {
+		t.Error("sessionStart found a start in a transcript with no time")
 	}
 }
 
 // The gate prints one line per fact.
 func TestGateRender(t *testing.T) {
-	g := gate{lint: "✓ clean", removed: []string{"worktree /tmp/x"}, unsaved: []string{"stash 0"}, changes: "code:\n  x.go: Do\n"}
+	g := gate{lint: "✓ clean", changes: "code:\n  x.go: Do\n"}
 	want := "bd lint: ✓ clean\n" +
-		"removed: worktree /tmp/x\n" +
-		"not on GitHub, kept: stash 0\n" +
 		"code:\n  x.go: Do\n"
 	if got := g.render(); got != want {
 		t.Errorf("render\n got %q\nwant %q", got, want)
