@@ -267,13 +267,13 @@ func unansweredMerged(prs []mergedPR, now time.Time) []string {
 }
 
 // closeMerged closes each bead a merged PR closes and bd still holds open,
-// naming the PR, one line each. sdlc merge closes a PR's beads, but dk
-// merges on GitHub, where nothing does, so the report does it. Such a PR
-// whose rating called for a bot, with no bot review, says so on the PR
-// (unreviewed); while it cannot, its beads stay open, so the next report
-// tries again.
-func closeMerged(ctx context.Context, merged []pr, open []bead) []string {
-	var said []string
+// naming the PR, one line each, and is false when one stays open. sdlc
+// merge closes a PR's beads, but dk merges on GitHub, where nothing does,
+// so the report does it. Such a PR whose rating called for a bot, with no
+// bot review, says so on the PR (unreviewed); while it cannot, its beads
+// stay open, so the next report tries again.
+func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, ok bool) {
+	ok = true
 	for _, p := range merged {
 		ids := slices.DeleteFunc(closes(p.Body), func(id string) bool {
 			return !slices.ContainsFunc(open, func(b bead) bool { return b.ID == id })
@@ -281,19 +281,19 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) []string {
 		if len(ids) > 0 {
 			r, _ := rating(ctx, p)
 			if err := sayUnreviewed(ctx, r); err != nil {
-				said = append(said, err.Error())
+				said, ok = append(said, err.Error()), false
 				continue
 			}
 		}
 		for _, id := range ids {
 			if _, err := command(ctx, "bd", "close", id, "--reason", closeReason(p)); err != nil {
-				said = append(said, fmt.Sprintf("#%d merged, but %s is not closed: %v", p.Number, id, err))
+				said, ok = append(said, fmt.Sprintf("#%d merged, but %s is not closed: %v", p.Number, id, err)), false
 				continue
 			}
 			said = append(said, fmt.Sprintf("closed %s: #%d merged", id, p.Number))
 		}
 	}
-	return said
+	return said, ok
 }
 
 // prFields is what the engine reads of a PR.

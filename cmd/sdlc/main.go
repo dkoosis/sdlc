@@ -249,7 +249,7 @@ func report(ctx context.Context, star link) (view, error) {
 			return v, err
 		}
 	}
-	v.notes = closeMerged(ctx, g.merged, open)
+	v.notes, _ = closeMerged(ctx, g.merged, open)
 	plugins := len(v.notes) // freshen's lines go here, once it is done
 	if found {
 		if s, err = epicState(ctx, epic); err != nil {
