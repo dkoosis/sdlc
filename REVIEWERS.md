@@ -62,13 +62,13 @@ Every level that gets a bot gets the rotation's: the bots take turns by PR numbe
 
 | The change | Level | Reviewer |
 |---|---|---|
-| changes a rule: a numbered rule or question line in `SPEC.md`, or a bullet in `AGENTS.md`; the rating names it | high | the rotation, then dk; with every bot benched, dk; with no code changed, dk alone |
+| changes a rule: a numbered rule or question line in `SPEC.md`, or a bullet in `AGENTS.md`; the rating names it | high | the rotation, then dk; with every bot benched it waits for the rotation's first; with no code changed, dk alone |
 | touches `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config, `.github/` or `docs/module-map.yaml` | high | the same |
 | edits `SPEC.md` or `AGENTS.md` without changing a rule (a Check line, an example, the preamble) | by the rows below | a file is not a decision (dk, 2026-10-16) |
-| deletes lines from a Go test file, and no other row names dk or a bot | low | the rotation; with every bot benched, dk |
+| deletes lines from a Go test file, and no other row names dk or a bot | low | the rotation; with every bot benched it waits for the rotation's first |
 | changes no code (markdown and Go tests are not counted) | none | no one; green CI is enough |
 | no score: snipe could not measure, and code changed | medium | the rotation; with every bot benched, no one; the banner says why |
-| score 0.50 or more | high | the rotation, then dk; with every bot benched, dk |
+| score 0.50 or more | high | the rotation, then dk; with every bot benched it waits for the rotation's first |
 | score 0.25 to under 0.50 | medium | the rotation; with every bot benched, no one |
 | score under 0.25, 25 lines of code or more | low | the rotation; with every bot benched, no one |
 | score under 0.25, under 25 lines of code | none | no one; green CI is enough |

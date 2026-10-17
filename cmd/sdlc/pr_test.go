@@ -94,15 +94,16 @@ func TestPRNextNamesWhyDK(t *testing.T) {
 			t.Errorf("%s: why %q, want %q", tt.name, got.why, tt.want)
 		}
 	}
-	// Every bot benched: a PR that must have a reviewer is dk's, and says
-	// why; one that need not merges (sdlc-sow.32).
+	// Every bot benched: a PR that must have a bot review waits for the
+	// rotation's first, and says so, never dk's unreviewed (R14); one that
+	// need not merges.
 	all := map[string]bool{"cubic": true, "codex": true, "copilot": true}
 	p := pr{Number: 9, Title: "feat: x", Checks: green, Files: code, Rating: "high: snipe scores it 0.80 and it changes 40 lines of code"}
-	if got, _ := prNext([]pr{p}, all); got.do != "dk reviews and merges #9, on GitHub" || got.why != "rated high: snipe scores it 0.80 and it changes 40 lines of code; no bot is free to review it: cubic benched, codex benched, copilot benched" {
+	if got, _ := prNext([]pr{p}, all); !strings.HasPrefix(got.do, "ask cubic") || !strings.Contains(got.why, "cubic is benched, and this PR waits for it") {
 		t.Errorf("high, every bot benched: got %q", got)
 	}
 	p.Rating, p.Files = "low: snipe scores it 0.10 and it changes 0 lines of code", []file{{Path: "cmd/x_test.go", Deletions: 5}}
-	if got, _ := prNext([]pr{p}, all); got.do != "dk reviews and merges #9, on GitHub" || !strings.HasPrefix(got.why, "rated low: ") {
+	if got, _ := prNext([]pr{p}, all); !strings.HasPrefix(got.do, "ask cubic") {
 		t.Errorf("deletes test lines, every bot benched: got %q", got)
 	}
 	p.Rating, p.Files = "medium: snipe scores it 0.30 and it changes 40 lines of code", code

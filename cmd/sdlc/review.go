@@ -273,9 +273,9 @@ func (p pr) level() string {
 // reviewer is the bot that reviews p: no one at none, and otherwise the
 // PR number's turn among the bots in the rotation not benched, so PR n
 // takes the (n mod their count)th. dk reviews a high PR after its bot; a
-// high PR that changes no code gets no bot. With every bot benched, no
-// one: a PR that must have a reviewer, rated high or deleting test lines,
-// is then dk's (waitsOn).
+// high PR that changes no code gets no bot. A high PR that changes code,
+// and a PR that deletes test lines, always get a bot: when every bot is
+// benched the rotation's first, so the PR waits for it (R14).
 func reviewer(p pr, benched map[string]bool) string {
 	level := p.level()
 	if level == "none" || level == "high" && p.codeLines() == 0 && !p.cutsTests() {
@@ -287,10 +287,13 @@ func reviewer(p pr, benched map[string]bool) string {
 			free = append(free, b)
 		}
 	}
-	if len(free) == 0 {
-		return ""
+	if len(free) > 0 {
+		return free[p.Number%len(free)].name
 	}
-	return free[p.Number%len(free)].name
+	if p.cutsTests() || level == "high" {
+		return rotation[0].name
+	}
+	return ""
 }
 
 // awaits is the bot p still needs a review from, and whether it has been
@@ -300,8 +303,8 @@ func reviewer(p pr, benched map[string]bool) string {
 // bot has reviewed, p awaits no one. A bot asked and not yet overdue is
 // waited on, so a bench made elsewhere does not ask a second. Each bot
 // silent on p past overdue is passed over for the next in turn among those
-// not benched, whatever it said there, and with none left p awaits no one
-// (sdlc-sow.31).
+// not benched, whatever it said there, and with none left p awaits no one,
+// or the rotation's first when it must have a bot (reviewer; sdlc-sow.31).
 func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool) {
 	if reviewedBy(p) != "" || reviewer(p, nil) == "" {
 		return bot{}, false, false
@@ -443,34 +446,25 @@ func uncommented(body string) string {
 	}
 }
 
-// dkWhy is why a PR waits for dk: its rating, and which bot has reviewed
-// it, or that none does, as it changes no code or as no bot is free.
-func dkWhy(p pr, benched map[string]bool, now time.Time) string {
+// dkWhy is why a PR rated high waits for dk, and which bot has reviewed it,
+// or that none does, as it changes no code.
+func dkWhy(p pr) string {
 	_, why := rate(p)
-	switch name := reviewedBy(p); {
-	case name != "":
+	if name := reviewedBy(p); name != "" {
 		why += "; " + name + " has reviewed it"
-	case reviewer(p, nil) == "":
+	} else {
 		why += "; no bot reviews it, as it changes no code"
-	default:
-		why += "; no bot is free to review it: " + unfree(p, benched, now)
 	}
-	return "rated " + p.level() + ": " + why
+	return "rated high: " + why
 }
 
-// unfree is why no bot is free to review p: each bot's bench, by its silence
-// on p or as benchFile has it.
-func unfree(p pr, benched map[string]bool, now time.Time) string {
-	var out []string
-	held := slices.Concat(silences(p, now), benches(now))
-	for _, b := range rotation {
-		if i := slices.IndexFunc(held, func(h bench) bool { return h.name == b.name }); i >= 0 {
-			out = append(out, held[i].String())
-		} else if benched[b.name] {
-			out = append(out, b.name+" benched")
-		}
+// benchNote says that bot b is benched and p waits for it all the same, or
+// is "" when b is not benched.
+func benchNote(b bot, benched map[string]bool) string {
+	if !benched[b.name] {
+		return ""
 	}
-	return strings.Join(out, ", ")
+	return "; " + b.name + " is benched, and this PR waits for it: every bot is benched, and a PR rated high or that deletes test lines is never left unreviewed"
 }
 
 // score is snipe's 0-1 risk score for p's diff, or nil and why snipe could

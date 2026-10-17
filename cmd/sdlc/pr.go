@@ -118,9 +118,11 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 	case what == "running":
 		return step{stage: "build", do: "wait for CI on #" + n + ": gh pr checks " + n + " --watch", why: "CI has not yet shown that it works"}, true
 	case what == "dk":
-		return step{stage: "test", do: "dk reviews and merges #" + n + ", on GitHub", why: dkWhy(p, benched, time.Now())}, true
+		return step{stage: "test", do: "dk reviews and merges #" + n + ", on GitHub", why: dkWhy(p)}, true
 	case what != "":
-		return reviewStep(p, b, what == "wait"), true
+		s := reviewStep(p, b, what == "wait")
+		s.why += benchNote(b, benched)
+		return s, true
 	}
 	why := "CI is green and no review is pending: an agent merges it, unasked, and that makes it live"
 	if strings.HasPrefix(p.weight(), "snipe could not") && p.codeLines() > 0 {
@@ -157,7 +159,7 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 		if asked {
 			what = "wait"
 		}
-		return what, b, p.weight() + ": " + reviewStep(p, b, asked).do
+		return what, b, p.weight() + ": " + reviewStep(p, b, asked).do + benchNote(b, benched)
 	}
 	// dk is last: a bot's findings are answered before the PR is his
 	for _, t := range threads {
@@ -165,8 +167,8 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 			return "finding", bot{}, "the finding on " + t.Path + " by " + t.Comments.Nodes[0].Author.Login + " has no reply and is not resolved"
 		}
 	}
-	if p.level() == "high" || p.cutsTests() && reviewedBy(p) == "" {
-		return "dk", bot{}, dkWhy(p, benched, time.Now()) + ": dk reviews and merges it, on GitHub"
+	if p.level() == "high" {
+		return "dk", bot{}, dkWhy(p) + ": dk reviews and merges it, on GitHub"
 	}
 	if p.Behind > 0 {
 		return "behind", bot{}, fmt.Sprintf("it is %d commits behind main, so its CI did not run on main as it is: gh pr update-branch %s", p.Behind, n)
