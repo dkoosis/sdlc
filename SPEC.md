@@ -133,13 +133,13 @@ Check: `TestRate`, `TestRules`, `TestReviewer`, `TestScenarioRating` and `TestSc
 
 **R18.** `sdlc sweep`, when called, MUST give each open PR the step `sdlc merge` and the report give it: merge it, ask the bot its rating names, have a builder answer its findings (twice at most), bring a PR behind main up to date (`gh pr update-branch`) so its CI runs again, or leave it for dk. It MUST then build the beads the report would name next, one at a time, each through to a PR, within its limits on beads, minutes and dollars. It MUST NOT merge a PR dk reviews, but MUST have a builder answer its bot's findings before it is his, as for any PR; a PR that goes to dk alone (R16) it MUST NOT fix. It MUST NOT build a bead that waits on a question. It MUST print one line for each PR and bead: what it did, or why it did not.
 
-Check: `TestSweepStep`, `TestToBuild`, `TestScenarioSweep`, `TestScenarioSweepUpdatesBehind`, `TestScenarioSweepAnswersFindings` and `TestScenarioSweepTimeLimit`.
+Check: `TestSweepStep`, `TestToBuild`, `TestScenarioSweep`, `TestScenarioSweepUpdatesBehind`, `TestScenarioSweepAnswersFindings`, `TestScenarioSweepKeepsRoundsAcrossBeads` and `TestScenarioSweepTimeLimit`.
 
 ## Decision rules
 
 **Aim at the target.** We are here to get something done. Show what good looks like and how to make it (an exemplar and a recipe), and trust the agents to work toward it.
 
-Each rule answers a decision that comes up while working. They are judgment, so their check is review (`AGENTS.md`, Review) and whether changes hold (`bin/sdlc --outcomes`).
+Each rule answers a decision that comes up while working. They are judgment, so their check is review (`AGENTS.md`, Review) and whether changes hold (`bin/sdlc --outcomes`: no merged PR that closed a bug bead changed their lines within 14 days).
 
 1. **Is this done?** When the acceptance criteria are met, as shown by a test of the outcome, and it will hold without a follow-up fix. Spend effort in proportion to risk.
 2. **Should I ask dk?** Decide yourself when the choice is reversible and supported by the facts, prior decisions and dk's stated values. Ask when it's hard to undo or spends money, and bring options, trade-offs and a recommendation.

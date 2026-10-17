@@ -81,9 +81,11 @@ func (b bot) asked(p pr) bool {
 // snipe could not measure; it is not taken for low, so code changed with
 // no score is medium: its risk is unknown, and missing is not safe.
 //
-// Baseline, 2026-10-02, rough: each merged PR scored by snipe against
-// --outcomes. 0.35 and up, 5 of 6 later fixed; 0.25 to 0.35, 11 of 13;
-// under 0.25, 7 of 13; no score, 6 of 15, all by one docs fix (#48).
+// Baseline, 2026-10-16, rough: the last 50 merged PRs, each squash commit
+// scored by snipe today, against --outcomes, where a fix is a PR that closed
+// a bug bead. 0.35 and up, 12 of 25 later fixed; 0.25 to 0.35, 3 of 10;
+// under 0.25, 1 of 8; no score, 1 of 7. High separates from the
+// others; medium and low are too few PRs to tell apart.
 // 2026-10-16: at 0.35, high was 9 of 18 later fixed against 21 of 50
 // overall, and nearly every code PR scored 0.30 to 0.47, so the cut moved
 // to 0.45. `bin/sdlc --outcomes` is the check: move the cut again when
