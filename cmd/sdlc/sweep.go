@@ -42,11 +42,9 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 
 // sweepPRs gives each open PR, oldest first, drafts skipped, its step; with
 // only, just the PRs it names. rounds counts each PR's rounds of answers
-// across the sweep. An old copy of sdlc (outdated) touches none.
+// across the sweep. An old copy of sdlc (outdated) touches none, and a
+// merge that installs a newer one stops it before the next PR.
 func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, rounds map[int]int) error {
-	if old := selfOutdated(); old != "" {
-		return errors.New(old)
-	}
 	var open []pr
 	if err := ghJSON(ctx, &open, "pr", "list", "--state", "open", "--json", "number,isDraft"); err != nil {
 		return err
@@ -57,6 +55,9 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 	for _, o := range open {
 		if o.Draft || only != nil && !only[o.Number] {
 			continue
+		}
+		if old := selfOutdated(); old != "" {
+			return errors.New(old)
 		}
 		if err := write(out, s.sweepPR(ctx, out, strconv.Itoa(o.Number), bench, rounds)+"\n"); err != nil {
 			return err

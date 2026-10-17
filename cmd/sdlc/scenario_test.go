@@ -1651,3 +1651,31 @@ func TestScenarioBannerKeepsSeenAsks(t *testing.T) {
 		t.Errorf("another repo's ask is gone: %q", seen)
 	}
 }
+
+// A sweep run from the plugin cache stops at the first merge that installs a
+// newer sdlc: the old copy touches no PR after it (sdlc-sow.30).
+func TestScenarioSweepStopsOnceOutdated(t *testing.T) {
+	w := newWorld(t)
+	w.branch("feat")
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false},{"number":6,"isDraft":false}]`)
+	w.write("gh/pr-view-5", pull(5, ""))
+	w.write("gh/pr-view-6", pull(6, ""))
+	root := w.dir + "/.claude/plugins/cache/sdlc/sdlc/"
+	installed := func(copy string) string {
+		return `{"version":2,"plugins":{"sdlc@sdlc":[{"installPath":"` + root + copy + `","lastUpdated":"2026-10-17T04:45:49.942Z"}]}}`
+	}
+	w.write(".claude/plugins/installed_plugins.json", installed("old"))
+	w.write("new-plugins.json", installed("new"))
+	w.script("gh", `[ "$1 $2" = "pr merge" ] && cp "$WORLD/new-plugins.json" "$WORLD/.claude/plugins/installed_plugins.json"
+`+fakes["gh"])
+	exe := root + "old/.bin/sdlc"
+	w.must(w.dir, "mkdir", "-p", filepath.Dir(exe))
+	w.must(w.dir, "cp", sdlcBin, exe)
+	got, err := w.run(w.work, "", exe, "sweep", "-t", "0")
+	if err == nil || !strings.HasPrefix(got, "#5 feat: x: merged\n") || !strings.Contains(got, "restart Claude Code") {
+		t.Errorf("got %v\n%s", err, got)
+	}
+	if strings.Contains(w.calls(), "pr view 6") {
+		t.Errorf("the outdated sweep went on to #6; calls:\n%s", w.calls())
+	}
+}
