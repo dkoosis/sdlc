@@ -162,9 +162,8 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 	}
 	// dk is last: a bot's findings are answered before the PR is his
 	for _, t := range threads {
-		c := t.Comments.Nodes
-		if !t.Resolved && len(c) > 0 && c[len(c)-1].Author.Login == c[0].Author.Login {
-			return "finding", bot{}, "the finding on " + t.Path + " by " + c[0].Author.Login + " has no reply and is not resolved"
+		if t.unanswered() {
+			return "finding", bot{}, "the finding on " + t.Path + " by " + t.Comments.Nodes[0].Author.Login + " has no reply and is not resolved"
 		}
 	}
 	if p.level() == "high" {
@@ -211,14 +210,72 @@ func mergedPRs(ctx context.Context) ([]pr, string) {
 	return prs, ""
 }
 
+// mergedThreadsQuery reads the review threads of the PRs its search $q
+// finds, 100 PRs a page: 50 threads of 50 comments each keeps a page under
+// GitHub's 500,000 nodes, and a page costs a round trip.
+const mergedThreadsQuery = `query($q: String!, $endCursor: String) {
+  search(query: $q, type: ISSUE, first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor }
+    nodes { ... on PullRequest { number mergedAt
+      reviewThreads(first: 50) { nodes { isResolved path comments(first: 50) { nodes { author { login } } } } } } } }
+}`
+
+// mergedPR is a merged PR and its review threads.
+type mergedPR struct {
+	Number   int       `json:"number"`
+	MergedAt time.Time `json:"mergedAt"`
+	Threads  struct {
+		Nodes []thread `json:"nodes"`
+	} `json:"reviewThreads"`
+}
+
+// mergedFindings is one line for each PR merged in the 14 days before now
+// with a finding unanswered, naming its file: merge sees only open PRs, so
+// a finding posted after the merge, or a PR dk merged first, would
+// otherwise go unanswered. When gh cannot answer, it returns a note.
+func mergedFindings(ctx context.Context, now time.Time) []string {
+	gh, cancel := context.WithTimeout(ctx, sourceWait)
+	defer cancel()
+	// the search finds only PRs merged in the window, so its pages are few
+	var pages []struct {
+		Data struct {
+			Search struct {
+				Nodes []mergedPR `json:"nodes"`
+			} `json:"search"`
+		} `json:"data"`
+	}
+	q := "repo:{owner}/{repo} is:pr is:merged merged:>=" + now.Add(-14*24*time.Hour).UTC().Format(time.DateOnly)
+	if err := ghJSON(gh, &pages, "api", "graphql", "--paginate", "--slurp", "-F", "q="+q, "-f", "query="+mergedThreadsQuery); err != nil {
+		return []string{"merged PRs' findings unavailable: " + why(gh, err)}
+	}
+	var prs []mergedPR
+	for _, p := range pages {
+		prs = append(prs, p.Data.Search.Nodes...)
+	}
+	return unansweredMerged(prs, now)
+}
+
+// unansweredMerged is mergedFindings' lines for prs.
+func unansweredMerged(prs []mergedPR, now time.Time) []string {
+	var lines []string
+	for _, p := range prs {
+		if now.Sub(p.MergedAt) > 14*24*time.Hour {
+			continue
+		}
+		if i := slices.IndexFunc(p.Threads.Nodes, thread.unanswered); i >= 0 {
+			lines = append(lines, fmt.Sprintf("#%d merged with a finding unanswered on %s: /sdlc:findings %d", p.Number, p.Threads.Nodes[i].Path, p.Number))
+		}
+	}
+	return lines
+}
+
 // closeMerged closes each bead a merged PR closes and bd still holds open,
-// naming the PR, one line each. sdlc merge closes a PR's beads, but dk
-// merges on GitHub, where nothing does, so the report does it. Such a PR
-// whose rating called for a bot, with no bot review, says so on the PR
-// (unreviewed); while it cannot, its beads stay open, so the next report
-// tries again.
-func closeMerged(ctx context.Context, merged []pr, open []bead) []string {
-	var said []string
+// naming the PR, one line each, and is false when one stays open. sdlc
+// merge closes a PR's beads, but dk merges on GitHub, where nothing does,
+// so the report does it. Such a PR whose rating called for a bot, with no
+// bot review, says so on the PR (unreviewed); while it cannot, its beads
+// stay open, so the next report tries again.
+func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, ok bool) {
+	ok = true
 	for _, p := range merged {
 		ids := slices.DeleteFunc(closes(p.Body), func(id string) bool {
 			return !slices.ContainsFunc(open, func(b bead) bool { return b.ID == id })
@@ -226,19 +283,19 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) []string {
 		if len(ids) > 0 {
 			r, _ := rating(ctx, p)
 			if err := sayUnreviewed(ctx, r); err != nil {
-				said = append(said, err.Error())
+				said, ok = append(said, err.Error()), false
 				continue
 			}
 		}
 		for _, id := range ids {
 			if _, err := command(ctx, "bd", "close", id, "--reason", closeReason(p)); err != nil {
-				said = append(said, fmt.Sprintf("#%d merged, but %s is not closed: %v", p.Number, id, err))
+				said, ok = append(said, fmt.Sprintf("#%d merged, but %s is not closed: %v", p.Number, id, err)), false
 				continue
 			}
 			said = append(said, fmt.Sprintf("closed %s: #%d merged", id, p.Number))
 		}
 	}
-	return said
+	return said, ok
 }
 
 // prFields is what the engine reads of a PR.

@@ -60,7 +60,7 @@ case "$1 $2" in
 "pr create") echo https://github.com/o/r/pull/9; exit 0;;
 "pr merge") [ ! -e "$WORLD/gh/merge-fails" ]; exit;;
 "pr comment") [ ! -e "$WORLD/gh/comment-fails" ]; exit;;
-"api graphql") f=threads; case "$*" in *ReviewRequestedEvent*) f=requested;; esac;;
+"api graphql") f=threads; case "$*" in *ReviewRequestedEvent*) f=requested;; *"search("*) f=merged-threads;; esac;;
 "api repos/"*/statuses) cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
 "api repos/"*/statuses/*) [ -e "$WORLD/gh/slow" ] && sleep 2.5; exit 0;;
 "api /copilot_internal/user") [ -e "$WORLD/hang" ] && sleep 30; f=copilot; [ -e "$WORLD/gh/copilot" ] || { echo 'HTTP 500' >&2; exit 1; };;
@@ -113,6 +113,7 @@ func newWorld(t *testing.T) *world {
 		w.script(name, script)
 	}
 	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}`)
+	w.write("gh/merged-threads", `[]`)
 	w.must(dir, "git", "init", "-q", "--bare", "origin.git")
 	w.must(dir, "cp", "-R", bdTemplate, "work")
 	w.must(dir, "bd", "metrics", "off") // else bd's first run prints a notice
@@ -275,6 +276,57 @@ func TestScenarioMergedLeftOpen(t *testing.T) {
 	}
 	if s := w.bd("show", loose, "--json"); !strings.Contains(s, `"closed"`) {
 		t.Errorf("%s is still open:\n%s", loose, s)
+	}
+}
+
+// A finding on a merged PR that no one answered, because it came after the
+// merge or dk merged first, shows in the banner while the PR is under 14
+// days merged, on any page of the search; one with a reply or a resolution
+// does not (sdlc-51z). It shows even when the open PRs cannot be read.
+func TestScenarioMergedFindingUnanswered(t *testing.T) {
+	at := func(days int) time.Time { return time.Now().Add(-time.Duration(days) * 24 * time.Hour).UTC() }
+	finding := func(path string, resolved bool, by ...string) string {
+		var c []string
+		for _, b := range by {
+			c = append(c, `{"author":{"login":"`+b+`"}}`)
+		}
+		return fmt.Sprintf(`{"isResolved":%t,"path":%q,"comments":{"nodes":[%s]}}`, resolved, path, strings.Join(c, ","))
+	}
+	merged := func(n, days int, threads ...string) string {
+		return fmt.Sprintf(`{"number":%d,"mergedAt":%q,"reviewThreads":{"nodes":[%s]}}`, n, at(days).Format(time.RFC3339), strings.Join(threads, ","))
+	}
+	page := func(prs ...string) string {
+		return `{"data":{"search":{"nodes":[` + strings.Join(prs, ",") + `]}}}`
+	}
+	pages := `[` + page(
+		merged(160, 2, finding("cmd/c.go", false, "codex", "a"), finding("cmd/d.go", true, "codex")),
+		merged(120, 15, finding("cmd/e.go", false, "codex")),
+	) + `,` + page(
+		merged(159, 1, finding("cmd/a.go", false, "codex"), finding("cmd/b.go", false, "codex")),
+	) + `]`
+	for _, openFails := range []bool{false, true} {
+		t.Run(fmt.Sprint("open PRs fail ", openFails), func(t *testing.T) {
+			w := newWorld(t)
+			w.write("gh/merged-threads", pages)
+			if openFails {
+				w.write("gh/pr-list-open", `not json`)
+			}
+			got, _ := w.sdlc("")
+			if strings.Contains(got, "GitHub unavailable") != openFails {
+				t.Errorf("open PRs fail %t, but the banner says otherwise:\n%s", openFails, got)
+			}
+			if want := "! #159 merged with a finding unanswered on cmd/a.go: /sdlc:findings 159"; strings.Count(got, want) != 1 {
+				t.Errorf("the banner does not name #159's finding once, as %q:\n%s", want, got)
+			}
+			for _, n := range []string{"#160", "#120"} {
+				if strings.Contains(got, n) {
+					t.Errorf("%s has no finding to answer within 14 days, but the banner names it:\n%s", n, got)
+				}
+			}
+			if want := "--paginate --slurp -F q=repo:{owner}/{repo} is:pr is:merged merged:>=" + at(14).Format(time.DateOnly); !strings.Contains(w.calls(), want) {
+				t.Errorf("the search does not page through the PRs merged within 14 days, with %q:\n%s", want, w.calls())
+			}
+		})
 	}
 }
 
@@ -789,6 +841,45 @@ func TestScenarioSweep(t *testing.T) {
 	}
 }
 
+// A PR dk merged on GitHub, with no banner since, leaves its bead open; the
+// sweep closes it and does not build it (sdlc-sow.21).
+func TestScenarioSweepClosesMerged(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.write("gh/pr-list-merged", `[{"number":180,"title":"fix: x","body":"Closes: `+bead+`\n"}]`)
+	w.script("claude", noPlugins+`touch "$WORLD/built"`)
+	got, err := w.sdlc("", "sweep")
+	if want := "closed " + bead + ": #180 merged\nno bead left to build"; err != nil || got != want {
+		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
+	}
+	if _, err := os.Stat(w.dir + "/built"); err == nil {
+		t.Error("the sweep built a bead whose PR has merged")
+	}
+	if s := w.bd("show", bead, "--json"); !strings.Contains(s, `"closed"`) {
+		t.Errorf("%s is still open:\n%s", bead, s)
+	}
+}
+
+// A merged PR whose bead bd cannot close stops the sweep before it picks a
+// bead: it would build that bead again.
+func TestScenarioSweepStopsWhenMergedBeadStaysOpen(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	bd, err := exec.LookPath("bd")
+	must(t, err)
+	w.script("bd", `[ "$1" = close ] && { echo 'database is locked' >&2; exit 1; }
+exec `+bd+` "$@"`)
+	w.write("gh/pr-list-merged", `[{"number":180,"title":"fix: x","body":"Closes: `+bead+`\n"}]`)
+	w.script("claude", noPlugins+`touch "$WORLD/built"`)
+	got, _ := w.sdlc("", "sweep")
+	if !strings.HasSuffix(got, "no bead built: a merged PR's bead is still open") || !strings.Contains(got, "#180 merged, but "+bead+" is not closed") {
+		t.Fatalf("got\n%s", got)
+	}
+	if _, err := os.Stat(w.dir + "/built"); err == nil {
+		t.Error("the sweep built a bead whose PR has merged")
+	}
+}
+
 // A sweep that cannot read the plugin list starts no builder, rather than
 // one with every plugin on (sdlc-wg9).
 // When GitHub cannot list the open PRs, the sweep says the build stopped
@@ -811,6 +902,28 @@ func TestScenarioSweepSaysWhyItBuiltNothing(t *testing.T) {
 	}
 }
 
+// the builder runs on opus unless --builder names another model
+func TestScenarioSweepBuilderModel(t *testing.T) {
+	for flag, model := range map[string]string{"": "opus", "opus": "opus", "fable": "fable", "haiku": "haiku"} {
+		t.Run(model+flag, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			w.write("gh/pr-list-open", `[]`)
+			w.script("claude", `case "$*" in plugin*--json) echo '[]'; exit;; plugin*) exit;; esac
+echo "$*" > "$WORLD/argv"
+`)
+			args := []string{"sweep"}
+			if flag != "" {
+				args = append(args, "--builder", flag)
+			}
+			_, _ = w.sdlc("", args...)
+			if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--model "+model+" --max-budget-usd 5") {
+				t.Errorf("the builder was not run on %s: %s", model, a)
+			}
+		})
+	}
+}
+
 func TestScenarioSweepNoPluginList(t *testing.T) {
 	for name, list := range map[string]string{"fails": "exit 1", "unreadable": "echo nope; exit", "null": "echo null; exit", "no id": "echo '[{}]'; exit"} {
 		t.Run(name, func(t *testing.T) {
@@ -821,7 +934,7 @@ func TestScenarioSweepNoPluginList(t *testing.T) {
 touch "$WORLD/built"
 `)
 			got, _ := w.sdlc("", "sweep")
-			if !strings.Contains(got, bead+" Build it: claude: not built: claude plugin list --json: ") {
+			if !strings.Contains(got, bead+" Build it: opus: not built: claude plugin list --json: ") {
 				t.Errorf("the bead was not reported unbuilt for the plugin list:\n%s", got)
 			}
 			if _, err := os.Stat(w.dir + "/built"); err == nil {
@@ -1002,7 +1115,7 @@ git push -q -u origin `+bead+`-it
 cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8 && cp threads-built threads
 `)
 	got, err := w.sdlc("", "sweep")
-	want := bead + " Build it: building\n" + bead + " Build it: claude: shipped as #8\n#8 feat: x: answering its review\n#8 feat: x: merged\nno bead left to build"
+	want := bead + " Build it: building\n" + bead + " Build it: opus: shipped as #8\n#8 feat: x: answering its review\n#8 feat: x: merged\nno bead left to build"
 	if err != nil || got != want {
 		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
 	}
@@ -1050,7 +1163,7 @@ func TestScenarioSweepTimeLimit(t *testing.T) {
 			w.bd("create", "Build more", "--parent", epic, "--silent")
 			w.script("claude", noPlugins+"[ -e \"$WORLD/second\" ] && exit 0\ntouch \"$WORLD/second\"\n"+leaves+"exec sleep 1000")
 			got, err := w.sdlc("", "sweep", "--minutes", "0.01")
-			stopped, went := strings.Count(got, ": claude: stopped at the time limit (600ms)"), strings.Contains(got, ": no PR opened")
+			stopped, went := strings.Count(got, ": opus: stopped at the time limit (600ms)"), strings.Contains(got, ": no PR opened")
 			if err != nil || stopped != 1 || went != (name != "dirty") || !went && !strings.HasSuffix(got, "; stopped: the builder left uncommitted changes") {
 				t.Errorf("got %v\n%s", err, got)
 			}
@@ -1097,7 +1210,7 @@ func TestScenarioSweepNarrates(t *testing.T) {
 		t.Errorf("the log does not hold the builder's events while it runs: %q", log)
 	}
 	w.write("seen", "")
-	if got := <-lines; !strings.HasPrefix(got, bead+" Build it: claude: no PR opened") || !strings.HasSuffix(got, " (1m1s, $1.50)") {
+	if got := <-lines; !strings.HasPrefix(got, bead+" Build it: opus: no PR opened") || !strings.HasSuffix(got, " (1m1s, $1.50)") {
 		t.Errorf("the builder's words came only after it stopped, or the closing line lacks its time or cost: %q", got)
 	}
 	for range lines {
