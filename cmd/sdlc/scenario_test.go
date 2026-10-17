@@ -54,7 +54,7 @@ func TestMain(m *testing.M) {
 var fakes = map[string]string{
 	"gh": `echo "$*" >> "$WORLD/gh.log"
 case "$1 $2" in
-"pr list") f=pr-list-open; case "$*" in *--jq*) f=heads-$4;; *merged*) f=pr-list-merged;; esac;;
+"pr list") case "$*" in *reviewRequests*) [ -e "$WORLD/gh/list-fails" ] && { echo 'net/http: TLS handshake timeout' >&2; exit 1; };; esac; f=pr-list-open; case "$*" in *--jq*) f=heads-$4;; *merged*) f=pr-list-merged;; esac;;
 "pr view") f=pr-view-$3; [ -e "$WORLD/gh/$f.hangs" ] && sleep 120; [ -e "$WORLD/gh/$f.next" ] && { cat "$WORLD/gh/$f"; mv "$WORLD/gh/$f.next" "$WORLD/gh/$f"; exit 0; };;
 "pr create") echo https://github.com/o/r/pull/9; exit 0;;
 "pr merge") [ ! -e "$WORLD/gh/merge-fails" ]; exit;;
@@ -738,6 +738,26 @@ func TestScenarioSweep(t *testing.T) {
 
 // A sweep that cannot read the plugin list starts no builder, rather than
 // one with every plugin on (sdlc-wg9).
+// When GitHub cannot list the open PRs, the sweep says the build stopped
+// and why, not that the queue is empty; an empty queue still says so.
+func TestScenarioSweepSaysWhyItBuiltNothing(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.write("gh/pr-list-open", `[{"number":8,"isDraft":false,"headRefName":"`+bead+`-it"}]`)
+	w.write("gh/pr-view-8", pull(8, ""))
+	w.write("gh/merge-fails", "")
+	w.write("gh/list-fails", "")
+	got, _ := w.sdlc("", "sweep")
+	if !strings.HasSuffix(got, "build stopped: GitHub unavailable: net/http: TLS handshake timeout") || strings.Contains(got, "no bead left") {
+		t.Errorf("a GitHub failure was not named:\n%s", got)
+	}
+	must(t, os.Remove(w.dir+"/gh/list-fails"))
+	got, _ = w.sdlc("", "sweep")
+	if !strings.HasSuffix(got, "no bead left to build") || strings.Contains(got, "build stopped") {
+		t.Errorf("an empty queue was not named:\n%s", got)
+	}
+}
+
 func TestScenarioSweepNoPluginList(t *testing.T) {
 	for name, list := range map[string]string{"fails": "exit 1", "unreadable": "echo nope; exit", "null": "echo null; exit", "no id": "echo '[{}]'; exit"} {
 		t.Run(name, func(t *testing.T) {
