@@ -88,11 +88,11 @@ func (b bot) asked(p pr) bool {
 // others; medium and low are too few PRs to tell apart.
 // 2026-10-16: at 0.35, high was 9 of 18 later fixed against 21 of 50
 // overall, and nearly every code PR scored 0.30 to 0.47, so the cut moved
-// to 0.45. `bin/sdlc --outcomes` is the check: move the cut again when
+// to 0.50. `bin/sdlc --outcomes` is the check: move the cut again when
 // highs are not fixed later more often than mediums, and when snipe's
 // weights_version moves.
 const (
-	high   = 0.45
+	high   = 0.50
 	medium = 0.25
 	small  = 25
 )
