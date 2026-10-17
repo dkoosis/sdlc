@@ -25,6 +25,13 @@ type thread struct {
 	} `json:"comments"`
 }
 
+// unanswered reports whether no one but the finding's author has written
+// in the thread and it is not resolved.
+func (t thread) unanswered() bool {
+	c := t.Comments.Nodes
+	return !t.Resolved && len(c) > 0 && c[len(c)-1].Author.Login == c[0].Author.Login
+}
+
 const threadsQuery = `query($owner: String!, $repo: String!, $n: Int!) {
   repository(owner: $owner, name: $repo) { pullRequest(number: $n) {
     reviewThreads(first: 100) { nodes { isResolved path comments(first: 100) { nodes { author { login } } } } }
@@ -54,7 +61,7 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 }
 
 // readPR reads PR n as merge judges it: its state, its snipe score, its
-// review threads and how far its head is behind main.
+// review threads, when Copilot was asked, and how far its head is behind main.
 func readPR(ctx context.Context, n string) (pr, []thread, error) {
 	var p pr
 	err := ghJSON(ctx, &p, "pr", "view", n, "--json", prFields)
@@ -82,7 +89,7 @@ func readPR(ctx context.Context, n string) (pr, []thread, error) {
 	if err != nil {
 		return p, nil, fmt.Errorf("#%s: how far it is behind main: %w", n, err)
 	}
-	return rated(ctx, p), reply.Data.Repository.PullRequest.Threads.Nodes, nil
+	return requested(ctx, rated(ctx, p)), reply.Data.Repository.PullRequest.Threads.Nodes, nil
 }
 
 // land merges p, or finds it merged, then settles it. Call it only once
