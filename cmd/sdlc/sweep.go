@@ -407,7 +407,7 @@ func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bo
 		do = "ask"
 	case "behind":
 		do = "update"
-	case "failing", "dk":
+	case "conflicts", "failing", "dk":
 		do = "dk"
 	default: // changes or finding
 		if do = "fix"; p.level() == "high" && reviewer(p, benched) == "" {

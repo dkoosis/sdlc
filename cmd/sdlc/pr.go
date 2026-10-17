@@ -32,6 +32,9 @@ type pr struct {
 	ReviewRequests []struct {
 		Login string `json:"login"`
 	} `json:"reviewRequests"`
+	// Mergeable is CONFLICTING when the PR conflicts with main; GitHub then
+	// runs no CI on it, as it has no merge commit to run on.
+	Mergeable string `json:"mergeable"`
 	// Score is snipe's 0-1 risk score for the diff, nil when it gave none,
 	// and Unscored is why (score, review.go).
 	Score    *float64 `json:"-"`
@@ -95,6 +98,8 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 	n := strconv.Itoa(p.Number)
 	what, b, _ := waitsOn(p, nil, benched)
 	switch {
+	case what == "conflicts":
+		return step{stage: "build", do: "rebase " + p.Branch + " onto main and push #" + n, why: "#" + n + " conflicts with main, so GitHub runs no CI on it"}, true
 	case what == "failing":
 		return step{stage: "build", do: "fix CI on #" + n + ": gh pr checks " + n, why: "a failing check means it doesn't work yet, and main takes only green PRs"}, true
 	case what == "changes":
@@ -117,11 +122,11 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 	return step{stage: "ship", do: "merge #" + n + ": sdlc merge " + n, why: why}, true
 }
 
-// waitsOn is what an open PR waits on before it may merge (failing,
-// changes, running, dk, ask, wait, finding or behind, and "" when it may
+// waitsOn is what an open PR waits on before it may merge (conflicts,
+// failing, changes, running, dk, ask, wait, finding or behind, and "" when it may
 // merge), the bot to ask or wait for, and why, in merge's words. It is the
 // one order the banner (prNext), merge and the sweep (sweepStep)
-// read: failing CI, changes requested, running CI, the bot its rating calls
+// read: a conflict with main, failing CI, changes requested, running CI, the bot its rating calls
 // for, a finding with no reply or resolution, dk's review, then a head
 // behind main, whose green CI ran on an older main. The banner has no
 // threads and does not ask how far behind a head is.
@@ -129,6 +134,8 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 	n := strconv.Itoa(p.Number)
 	b, asked, due := awaits(p, benched, time.Now())
 	switch {
+	case p.Mergeable == "CONFLICTING":
+		return "conflicts", bot{}, "conflicts with main: rebase " + p.Branch + " onto main and push"
 	case p.ci() == "failing":
 		return "failing", bot{}, "CI is failing: gh pr checks " + n
 	case p.ReviewDecision == "CHANGES_REQUESTED":
@@ -224,7 +231,7 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) []string {
 }
 
 // prFields is what the engine reads of a PR.
-const prFields = "number,state,title,body,headRefName,headRefOid,statusCheckRollup,reviewDecision,files,comments,reviews,reviewRequests"
+const prFields = "number,state,title,body,headRefName,headRefOid,statusCheckRollup,reviewDecision,mergeable,files,comments,reviews,reviewRequests"
 
 // why is the short reason a source failed.
 func why(ctx context.Context, err error) string {
