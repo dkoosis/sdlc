@@ -784,6 +784,28 @@ func TestScenarioSweepSaysWhyItBuiltNothing(t *testing.T) {
 	}
 }
 
+// the builder runs on opus unless --builder names another model
+func TestScenarioSweepBuilderModel(t *testing.T) {
+	for flag, model := range map[string]string{"": "opus", "opus": "opus", "fable": "fable", "haiku": "haiku"} {
+		t.Run(model+flag, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			w.write("gh/pr-list-open", `[]`)
+			w.script("claude", `case "$*" in plugin*--json) echo '[]'; exit;; plugin*) exit;; esac
+echo "$*" > "$WORLD/argv"
+`)
+			args := []string{"sweep"}
+			if flag != "" {
+				args = append(args, "--builder", flag)
+			}
+			_, _ = w.sdlc("", args...)
+			if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--model "+model+" --max-budget-usd 5") {
+				t.Errorf("the builder was not run on %s: %s", model, a)
+			}
+		})
+	}
+}
+
 func TestScenarioSweepNoPluginList(t *testing.T) {
 	for name, list := range map[string]string{"fails": "exit 1", "unreadable": "echo nope; exit", "null": "echo null; exit", "no id": "echo '[{}]'; exit"} {
 		t.Run(name, func(t *testing.T) {
@@ -794,7 +816,7 @@ func TestScenarioSweepNoPluginList(t *testing.T) {
 touch "$WORLD/built"
 `)
 			got, _ := w.sdlc("", "sweep")
-			if !strings.Contains(got, bead+" Build it: claude: not built: claude plugin list --json: ") {
+			if !strings.Contains(got, bead+" Build it: opus: not built: claude plugin list --json: ") {
 				t.Errorf("the bead was not reported unbuilt for the plugin list:\n%s", got)
 			}
 			if _, err := os.Stat(w.dir + "/built"); err == nil {
@@ -975,7 +997,7 @@ git push -q -u origin `+bead+`-it
 cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8 && cp threads-built threads
 `)
 	got, err := w.sdlc("", "sweep")
-	want := bead + " Build it: building\n" + bead + " Build it: claude: shipped as #8\n#8 feat: x: answering its review\n#8 feat: x: merged\nno bead left to build"
+	want := bead + " Build it: building\n" + bead + " Build it: opus: shipped as #8\n#8 feat: x: answering its review\n#8 feat: x: merged\nno bead left to build"
 	if err != nil || got != want {
 		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
 	}
@@ -1023,7 +1045,7 @@ func TestScenarioSweepTimeLimit(t *testing.T) {
 			w.bd("create", "Build more", "--parent", epic, "--silent")
 			w.script("claude", noPlugins+"[ -e \"$WORLD/second\" ] && exit 0\ntouch \"$WORLD/second\"\n"+leaves+"exec sleep 1000")
 			got, err := w.sdlc("", "sweep", "--minutes", "0.01")
-			stopped, went := strings.Count(got, ": claude: stopped at the time limit (600ms)"), strings.Contains(got, ": no PR opened")
+			stopped, went := strings.Count(got, ": opus: stopped at the time limit (600ms)"), strings.Contains(got, ": no PR opened")
 			if err != nil || stopped != 1 || went != (name != "dirty") || !went && !strings.HasSuffix(got, "; stopped: the builder left uncommitted changes") {
 				t.Errorf("got %v\n%s", err, got)
 			}
@@ -1070,7 +1092,7 @@ func TestScenarioSweepNarrates(t *testing.T) {
 		t.Errorf("the log does not hold the builder's events while it runs: %q", log)
 	}
 	w.write("seen", "")
-	if got := <-lines; !strings.HasPrefix(got, bead+" Build it: claude: no PR opened") || !strings.HasSuffix(got, " (1m1s, $1.50)") {
+	if got := <-lines; !strings.HasPrefix(got, bead+" Build it: opus: no PR opened") || !strings.HasSuffix(got, " (1m1s, $1.50)") {
 		t.Errorf("the builder's words came only after it stopped, or the closing line lacks its time or cost: %q", got)
 	}
 	for range lines {
