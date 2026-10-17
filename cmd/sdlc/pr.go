@@ -177,20 +177,20 @@ func openPRs(ctx context.Context) ([]pr, string) {
 	}
 	var wg sync.WaitGroup
 	for i := range prs {
-		wg.Go(func() { prs[i] = requested(ctx, rating(ctx, prs[i])) })
+		wg.Go(func() { p, _ := rating(ctx, prs[i]); prs[i] = requested(ctx, p) })
 	}
 	wg.Wait()
 	return prs, ""
 }
 
-// mergedPRs reads the repo's last merged PRs, for the beads they close. When
-// gh cannot answer, it returns a one-line note instead, so the banner says
-// it could not check.
+// mergedPRs reads the repo's last merged PRs, for the beads they close and
+// whether a bot reviewed them. When gh cannot answer, it returns a one-line
+// note instead, so the banner says it could not check.
 func mergedPRs(ctx context.Context) ([]pr, string) {
 	gh, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	var prs []pr
-	if err := ghJSON(gh, &prs, "pr", "list", "--state", "merged", "--limit", "20", "--json", "number,title,body"); err != nil {
+	if err := ghJSON(gh, &prs, "pr", "list", "--state", "merged", "--limit", "20", "--json", "number,title,body,headRefOid,statusCheckRollup,files,comments,reviews"); err != nil {
 		return nil, "merged PRs unavailable, so a bead they closed may still show open: " + why(gh, err)
 	}
 	return prs, ""
@@ -198,14 +198,24 @@ func mergedPRs(ctx context.Context) ([]pr, string) {
 
 // closeMerged closes each bead a merged PR closes and bd still holds open,
 // naming the PR, one line each. sdlc merge closes a PR's beads, but dk
-// merges on GitHub, where nothing does, so the report does it.
+// merges on GitHub, where nothing does, so the report does it. Such a PR
+// whose rating called for a bot, with no bot review, says so on the PR
+// (unreviewed); while it cannot, its beads stay open, so the next report
+// tries again.
 func closeMerged(ctx context.Context, merged []pr, open []bead) []string {
 	var said []string
 	for _, p := range merged {
-		for _, id := range closes(p.Body) {
-			if !slices.ContainsFunc(open, func(b bead) bool { return b.ID == id }) {
+		ids := slices.DeleteFunc(closes(p.Body), func(id string) bool {
+			return !slices.ContainsFunc(open, func(b bead) bool { return b.ID == id })
+		})
+		if len(ids) > 0 {
+			r, _ := rating(ctx, p)
+			if err := sayUnreviewed(ctx, r); err != nil {
+				said = append(said, err.Error())
 				continue
 			}
+		}
+		for _, id := range ids {
 			if _, err := command(ctx, "bd", "close", id, "--reason", closeReason(p)); err != nil {
 				said = append(said, fmt.Sprintf("#%d merged, but %s is not closed: %v", p.Number, id, err))
 				continue

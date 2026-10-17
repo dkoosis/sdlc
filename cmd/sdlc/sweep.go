@@ -69,7 +69,10 @@ func (s Sweep) build(ctx context.Context, out io.Writer) error {
 	for left := s.T; left > 0; left = time.Until(end) {
 		s.Minutes = min(s.Minutes, left.Minutes())
 		b, ok, skipped, err := sweepBead(ctx, tried)
-		if err != nil || !ok {
+		if err != nil {
+			return write(out, "build stopped: "+err.Error()+"\n")
+		}
+		if !ok {
 			return write(out, strings.Join(append(skipped, "no bead left to build"), "\n")+"\n")
 		}
 		tried[b.ID] = true
