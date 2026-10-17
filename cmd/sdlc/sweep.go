@@ -399,7 +399,7 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		return "#" + n + ": not read: " + err.Error()
 	}
 	head := fmt.Sprintf("#%d %s: ", p.Number, p.Title)
-	for _, n := range benchNotices(p, time.Now()) {
+	for _, n := range append(benchNotices(p, time.Now()), benchSilences(p, time.Now())...) {
 		bench[n.name] = true
 		head += n.name + " benched until " + n.until + "; "
 	}
@@ -459,7 +459,7 @@ func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bo
 	case "conflicts", "failing", "dk":
 		do = "dk"
 	default: // changes or finding
-		if do = "fix"; p.level() == "high" && reviewer(p, benched) == "" {
+		if do = "fix"; p.level() == "high" && reviewer(p, nil) == "" {
 			do = "dk"
 		}
 	}

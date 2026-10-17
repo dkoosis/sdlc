@@ -50,8 +50,8 @@ func checkQuotas(ctx context.Context, now time.Time) []quota {
 			used = strconv.FormatFloat(q.used, 'g', -1, 64)
 		}
 		lines = append(lines, strings.Join([]string{q.name, q.state, q.until, q.why, q.at.Format(time.RFC3339), used, q.resets}, "\t"))
-		if q.state == "usable" {
-			forget(q.name)
+		if q.state == "usable" && !benched(now)[q.name] {
+			forget(q.name) // a bench, as for silence, is said once all the same
 		}
 		if q.state == "benched" && q.until > now.Format(time.DateOnly) {
 			writeBench(bench{name: q.name, until: q.until, why: q.why})

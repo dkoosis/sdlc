@@ -963,10 +963,10 @@ exit 0`)
 	}
 }
 
-// A silent Copilot is passed over like the other bots: PR #5, Copilot's
-// turn, requested three hours ago with no review, gets the next bot in
-// turn asked by the sweep, and the banner names the overdue ask; the ask's
-// time is the timeline's review request (sdlc-sow.15).
+// A silent Copilot is benched like the other bots: PR #5, Copilot's turn,
+// requested three hours ago with no review, gets the turn of the bots left
+// asked by the sweep, and the banner names the bench; the ask's time is
+// the timeline's review request (sdlc-sow.15, sdlc-sow.31).
 func TestScenarioSweepPassesOverSilentCopilot(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
@@ -978,14 +978,14 @@ exit 0`)
 	w.write("gh/pr-view-5", p)
 	w.write("gh/requested", time.Now().Add(-3*time.Hour).UTC().Format(time.RFC3339)+"\n")
 	got, err := w.sdlc("", "sweep", "-t", "0")
-	if err != nil || !strings.HasPrefix(got, "#5 feat: x: asked cubic: ") {
+	if err != nil || !strings.HasPrefix(got, "#5 feat: x: copilot benched until ") || !strings.Contains(got, "; asked codex: ") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
-	if c := w.calls(); !strings.Contains(c, "pr comment 5 --body "+cubic.ask) || strings.Contains(c, "--add-reviewer") {
-		t.Errorf("the sweep did not ask cubic, or asked copilot again; calls:\n%s", c)
+	if c := w.calls(); !strings.Contains(c, "pr comment 5 --body "+codex.ask) || strings.Contains(c, "--add-reviewer") {
+		t.Errorf("the sweep did not ask codex, or asked copilot again; calls:\n%s", c)
 	}
-	if got, _ := w.sdlc(""); !strings.Contains(got, "#5: copilot was asked 3h ago and has not reviewed") {
-		t.Errorf("the banner does not name copilot's overdue ask:\n%s", got)
+	if got, _ := w.sdlc(""); !strings.Contains(got, "(has not reviewed #5 since it was asked on ") {
+		t.Errorf("the banner does not name copilot's bench:\n%s", got)
 	}
 }
 
@@ -1007,16 +1007,16 @@ func TestScenarioSweepUpdatesBehind(t *testing.T) {
 	}
 }
 
-// A sweep passes a silent bot over: PR #3, cubic's turn, whose bot was
-// asked three hours ago, with no review and no reply, gets the next bot in turn asked, and
-// the silent bot stays unbenched; one asked an hour ago is waited on
-// (sdlc-sow.4).
+// A sweep benches a silent bot: PR #3, cubic's turn, whose bot was asked
+// three hours ago with no review, gets the turn of the bots left, copilot,
+// asked, and cubic is benched to the day after the ask; one asked an hour
+// ago is waited on (sdlc-sow.4, sdlc-sow.31).
 func TestScenarioSweepPassesOverSilentBot(t *testing.T) {
 	for name, tt := range map[string]struct {
 		ago  time.Duration
 		want string
 	}{
-		"asked 3h ago": {3 * time.Hour, "#3 feat: x: asked codex: "},
+		"asked 3h ago": {3 * time.Hour, "#3 feat: x: cubic benched until "},
 		"asked 1h ago": {time.Hour, "#3 feat: x: waiting: "},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1032,11 +1032,11 @@ func TestScenarioSweepPassesOverSilentBot(t *testing.T) {
 			if err != nil || !strings.HasPrefix(got, tt.want) {
 				t.Fatalf("got %v\n%s\nwant %q", err, got, tt.want)
 			}
-			if asked := strings.Contains(w.calls(), "pr comment 3 --body "+codex.ask); asked != (tt.ago > overdue) {
-				t.Errorf("codex asked: %v; calls:\n%s", asked, w.calls())
+			if asked := strings.Contains(w.calls(), "pr edit 3 --add-reviewer @copilot"); asked != (tt.ago > overdue) {
+				t.Errorf("copilot asked: %v; calls:\n%s", asked, w.calls())
 			}
-			if data, err := os.ReadFile(w.dir + "/state/sdlc/benched.tsv"); err == nil {
-				t.Errorf("the sweep benched a bot: %q", data)
+			if data, _ := os.ReadFile(w.dir + "/state/sdlc/benched.tsv"); strings.HasPrefix(string(data), "cubic\t") != (tt.ago > overdue) {
+				t.Errorf("cubic benched: %q", data)
 			}
 		})
 	}
@@ -1607,36 +1607,42 @@ func (w *world) overdue(ats ...time.Time) {
 	w.write("gh/pr-list-open", "["+strings.TrimSuffix(pull(3, ""), "}")+`,"comments":[`+strings.Join(asks, ",")+"]}]")
 }
 
-// The banner names a bot's overdue ask once, and names it again when the
+// silent is the banner's line for cubic's silence on #3 since at.
+func silent(at time.Time) string {
+	return "has not reviewed #3 since it was asked on " + at.Local().Format("Jan 2 at 15:04")
+}
+
+// The banner names a bot's silence once, and names it again when the
 // bot is asked anew: the wait runs from the last ask (sdlc-sow.17).
 func TestScenarioBannerReAsk(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
 	first := time.Now().Add(-5 * time.Hour)
 	w.overdue(first)
-	if got, err := w.sdlc(""); err != nil || !strings.Contains(got, "#3: cubic was asked 5h ago and has not reviewed") {
+	if got, err := w.sdlc(""); err != nil || !strings.Contains(got, silent(first)) {
 		t.Fatalf("first banner: %v\n%s", err, got)
 	}
-	if got, err := w.sdlc(""); err != nil || strings.Contains(got, "#3: cubic") {
+	if got, err := w.sdlc(""); err != nil || strings.Contains(got, "cubic benched") {
 		t.Errorf("the same ask again: %v\n%s", err, got)
 	}
-	w.overdue(first, time.Now().Add(-3*time.Hour))
-	if got, err := w.sdlc(""); err != nil || !strings.Contains(got, "#3: cubic was asked 3h ago and has not reviewed") {
+	again := time.Now().Add(-3 * time.Hour)
+	w.overdue(first, again)
+	if got, err := w.sdlc(""); err != nil || !strings.Contains(got, silent(again)) {
 		t.Errorf("asked anew: %v\n%s", err, got)
 	}
 }
 
-// A banner that cannot read the PRs keeps the overdue asks it has shown, so
+// A banner that cannot read the PRs keeps the silences it has shown, so
 // the next one does not name them again; and a banner keeps every other
 // repo's, as seen.tsv is one for all repos (sdlc-sow.17).
 func TestScenarioBannerKeepsSeenAsks(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
-	other := "git@github.com:o/other.git#1\tcubic asked 2026-01-01T00:00:00Z"
+	other := "codex\thas not reviewed other#1 since it was asked on Jan 1 at 00:00"
 	w.write("state/sdlc/seen.tsv", other+"\n")
 	asked := time.Now().Add(-5 * time.Hour)
 	w.overdue(asked)
-	if got, err := w.sdlc(""); err != nil || !strings.Contains(got, "#3: cubic was asked 5h ago") {
+	if got, err := w.sdlc(""); err != nil || !strings.Contains(got, silent(asked)) {
 		t.Fatalf("first banner: %v\n%s", err, got)
 	}
 	w.write("gh/pr-list-open", "not json")
@@ -1644,7 +1650,7 @@ func TestScenarioBannerKeepsSeenAsks(t *testing.T) {
 		t.Fatalf("GitHub unavailable: %v\n%s", err, got)
 	}
 	w.overdue(asked)
-	if got, err := w.sdlc(""); err != nil || strings.Contains(got, "#3: cubic") {
+	if got, err := w.sdlc(""); err != nil || strings.Contains(got, "cubic benched") {
 		t.Errorf("after a banner without the PRs: %v\n%s", err, got)
 	}
 	if seen, _ := os.ReadFile(w.dir + "/state/sdlc/seen.tsv"); !strings.Contains(string(seen), other+"\n") {
