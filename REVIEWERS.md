@@ -62,16 +62,18 @@ Every level that gets a bot gets the rotation's: the bots take turns by PR numbe
 
 | The change | Level | Reviewer |
 |---|---|---|
-| touches the spec, `AGENTS.md`, `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config, `.github/` or `docs/module-map.yaml` | high | the rotation, then dk; with every bot benched it waits for the rotation's first; with no code changed, dk alone |
+| changes a rule: a numbered rule or question line in `SPEC.md`, or a bullet in `AGENTS.md`; the rating names it | high | the rotation, then dk; with every bot benched it waits for the rotation's first; with no code changed, dk alone |
+| touches `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config, `.github/` or `docs/module-map.yaml` | high | the same |
+| edits `SPEC.md` or `AGENTS.md` without changing a rule (a Check line, an example, the preamble) | by the rows below | a file is not a decision (dk, 2026-10-16) |
 | deletes lines from a Go test file, and no other row names dk or a bot | low | the rotation; with every bot benched it waits for the rotation's first |
 | changes no code (markdown and Go tests are not counted) | none | no one; green CI is enough |
 | no score: snipe could not measure, and code changed | medium | the rotation; with every bot benched, no one; the banner says why |
-| score 0.35 or more | high | the rotation, then dk; with every bot benched it waits for the rotation's first |
-| score 0.25 to under 0.35 | medium | the rotation; with every bot benched, no one |
+| score 0.45 or more | high | the rotation, then dk; with every bot benched it waits for the rotation's first |
+| score 0.25 to under 0.45 | medium | the rotation; with every bot benched, no one |
 | score under 0.25, 25 lines of code or more | low | the rotation; with every bot benched, no one |
 | score under 0.25, under 25 lines of code | none | no one; green CI is enough |
 
-snipe's score runs from 0 to 1 and has no bands; the cut-offs are sdlc's (snipe's `docs/contracts/risk-json.md`). They are a rough baseline from 2026-10-02, and `review.go` notes what they rest on. Change them there as `bin/sdlc --outcomes` shows what holds.
+snipe's score runs from 0 to 1 and has no bands; the cut-offs are sdlc's (snipe's `docs/contracts/risk-json.md`). They are a rough baseline from 2026-10-02, raised on 2026-10-16 when high at 0.35 was fixed later 9 of 18 times against 21 of 50 overall, and `review.go` notes what they rest on. Change them there as `bin/sdlc --outcomes` shows what holds: high must be fixed later more often than medium, or the cut is wrong.
 
 - The banner's next step names the command that asks the bot: a PR comment, or for copilot a review request, so copilot's ask is read from the PR's review requests, not its comments. `bin/sdlc merge <pr>` refuses until that bot has left a review, then until every finding has a reply or a resolution.
 - A review is a review object from the bot's login that is not a refusal (copilot's refusal wordings are in the table above), or codex's comment that it found nothing, which starts `Codex Review:`. The engine reads no other bot prose. A bot that answers with any other comment has not reviewed. A limit notice benches it (above), and the PR's turn then falls among the bots left, or to no one; any other reply (cannot see the repo) is for dk to read.

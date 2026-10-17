@@ -43,6 +43,8 @@ type pr struct {
 	// Rating is the rating on the PR's head, "<level>: <why>" (rated,
 	// review.go); "" when the head carries none.
 	Rating string `json:"-"`
+	// Rules is the rules the diff changes, "" for none (rules, review.go).
+	Rules string `json:"-"`
 	// Requested is when a bot asked by review request was last requested,
 	// from the PR's timeline (requested, review.go); zero when unread.
 	Requested time.Time `json:"-"`
@@ -257,10 +259,11 @@ func why(ctx context.Context, err error) string {
 	return err.Error()
 }
 
-// dkReviews is what a PR touches that only dk reviews: the spec, the gate,
-// the always-on agent instructions and hooks, since a hook runs in every
-// session. reviewer (review.go) reads it. Not .claude-plugin/: a version bump only carries reviewed
+// dkReviews is what a PR touches that only dk reviews: the gate, the
+// always-on hooks and settings, since a hook runs in every session. rate
+// (review.go) reads it. Not SPEC.md or AGENTS.md: there only a changed rule
+// is his (rules, review.go). Not .claude-plugin/: a version bump only carries reviewed
 // changes. A name ending in "/" is a directory at the root. The module map
 // holds a repo's walls and test ceilings (mnemd); a repo without one is not
 // affected.
-var dkReviews = []string{"SPEC.md", "AGENTS.md", "CLAUDE.md", ".claude/", "hooks/", "bin/sdlc", "Makefile", ".golangci.yml", ".github/", "docs/module-map.yaml"}
+var dkReviews = []string{"CLAUDE.md", ".claude/", "hooks/", "bin/sdlc", "Makefile", ".golangci.yml", ".github/", "docs/module-map.yaml"}

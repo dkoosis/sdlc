@@ -552,8 +552,8 @@ func TestScenarioShipAsksBot(t *testing.T) {
 		"codex's limit notice on it": {"0.3", `[{"path":"cmd/x.go","additions":10}]`, "", notice, "asked cubic: "},
 		"none":                       {"0.1", `[{"path":"cmd/x.go","additions":10}]`, "", "", ""},
 		"every bot benched":          {"0.3", `[{"path":"cmd/x.go","additions":10}]`, "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n", "", ""},
-		"high, every bot benched":    {"0.4", `[{"path":"cmd/x.go","additions":10}]`, "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n", "", ""},
-		"high, no code":              {"0.3", `[{"path":"SPEC.md","additions":3}]`, "", "", ""},
+		"high, every bot benched":    {"0.5", `[{"path":"cmd/x.go","additions":10}]`, "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n", "", ""},
+		"high, no code":              {"0.3", `[{"path":"CLAUDE.md","additions":3}]`, "", "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -594,7 +594,7 @@ func shipRated(t *testing.T, w *world, files string) (said, rating string) {
 	const shape = "## Goal\n\nNorth Star measure: m\n\n## What\n\nNot: n\n\n## Acceptance Criteria\n\n- [x] ship rates it. `TestShip`\n"
 	_, bead := w.epic()
 	w.bd("update", bead, "--acceptance", "ship rates it.")
-	w.git("switch", "-q", "-c", "feat")
+	w.git("switch", "-q", "-C", "feat")
 	view := strings.Replace(pull(10, ""), `"files":[{"path":"cmd/x.go","additions":10}]`, `"files":`+files, 1)
 	w.write("gh/pr-view-feat", strings.Replace(view, "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
 	said, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship rates it")
@@ -607,13 +607,40 @@ func shipRated(t *testing.T, w *world, files string) (said, rating string) {
 }
 
 // A PR dk reviews that changes code is rated with snipe's score as well
-// (sdlc-sow.19): #134 and #144-#146 were rated on the file alone.
+// (sdlc-sow.19): #134 and #144-#146 were rated on the file alone. It is his
+// for the rule it changes, named (sdlc-sow.29).
 func TestScenarioShipRatesDkFileWithScore(t *testing.T) {
 	w := newWorld(t)
 	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.41,"degraded":false}]}'
 exit 0`)
+	w.write("work/SPEC.md", "**R9.** Old.\n\nCheck: `TestA`.\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "spec")
+	w.git("push", "-q", "origin", "main")
+	w.git("switch", "-q", "-c", "feat")
+	w.write("work/SPEC.md", "**R9.** New.\n\nCheck: `TestA`.\n")
+	w.git("commit", "-q", "-am", "rule")
 	_, rating := shipRated(t, w, `[{"path":"SPEC.md","additions":3},{"path":"cmd/x.go","additions":10}]`)
-	if want := "high: it changes SPEC.md, which only dk reviews; snipe scores it 0.41 and it changes 10 lines of code"; rating != want {
+	if want := "high: it changes R9 in SPEC.md, which only dk reviews; snipe scores it 0.41 and it changes 10 lines of code"; rating != want {
+		t.Errorf("rating %q, want %q", rating, want)
+	}
+}
+
+// A PR that edits SPEC.md without changing a rule is rated from its score
+// and lines alone (sdlc-sow.29): a Check line is the builder's to keep true.
+func TestScenarioShipRatesSpecProse(t *testing.T) {
+	w := newWorld(t)
+	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
+exit 0`)
+	w.write("work/SPEC.md", "**R9.** Rule.\n\nCheck: `TestA`.\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "spec")
+	w.git("push", "-q", "origin", "main")
+	w.git("switch", "-q", "-c", "feat")
+	w.write("work/SPEC.md", "**R9.** Rule.\n\nCheck: `TestA` and `TestB`.\n")
+	w.git("commit", "-q", "-am", "check")
+	_, rating := shipRated(t, w, `[{"path":"SPEC.md","additions":1},{"path":"cmd/x.go","additions":10}]`)
+	if want := "medium: snipe scores it 0.30 and it changes 10 lines of code"; rating != want {
 		t.Errorf("rating %q, want %q", rating, want)
 	}
 }

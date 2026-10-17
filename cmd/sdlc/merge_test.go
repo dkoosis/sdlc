@@ -32,7 +32,7 @@ func TestMergeRefusal(t *testing.T) {
 		{"green and quiet: merge", pr{Checks: green, Files: code}, nil, ""},
 		{"CI failing", pr{Number: 9, Checks: []check{{Status: "COMPLETED", Conclusion: "FAILURE"}}, Files: code}, nil, "CI is failing: gh pr checks 9"},
 		{"changes requested", pr{Checks: green, Files: code, ReviewDecision: "CHANGES_REQUESTED"}, nil, "a reviewer asked for changes"},
-		{"dk reviews it", pr{Checks: green, Files: []file{{Path: "SPEC.md"}}}, nil, "dk reviews and merges"},
+		{"dk reviews it", pr{Checks: green, Files: []file{{Path: "CLAUDE.md"}}}, nil, "dk reviews and merges"},
 		{"medium score, no review", pr{Number: 9, Checks: green, Score: at(0.3), Files: []file{{Path: "cmd/x.go", Additions: 60}}}, nil, "snipe scores it 0.30 and it changes 60 lines of code: ask cubic to review #9"},
 		{"medium score, reviewed: merge", pr{Checks: green, Score: at(0.3), Files: []file{{Path: "cmd/x.go", Additions: 60}}, Reviews: []say{by("cubic-dev-ai", "")}}, nil, ""},
 		{"deletes test lines, no review", pr{Number: 9, Checks: green, Files: []file{{Path: "cmd/x_test.go", Deletions: 5}}}, nil, "it deletes test lines: ask cubic to review #9"},
