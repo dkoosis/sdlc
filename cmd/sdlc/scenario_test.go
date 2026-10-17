@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -102,6 +103,7 @@ type world struct {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	t.Parallel()
+	slot(t)
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	w := &world{t: t, dir: dir, work: dir + "/work"}
 	w.env = append(os.Environ(), "WORLD="+dir, "HOME="+dir, "PATH="+dir+"/bin:"+os.Getenv("PATH"),
@@ -120,6 +122,29 @@ func newWorld(t *testing.T) *world {
 	w.git("commit", "-q", "-m", "one")
 	w.git("push", "-q", "-u", "origin", "main")
 	return w
+}
+
+// slots caps the worlds alive at once across every go test on the machine.
+// Past four the scenarios take no less time in all (about 130s on 18 cores),
+// but each world runs slower: under two parallel make checks the banner's
+// report outran hookWait, and its orphaned children broke TempDir's cleanup
+// (sdlc-53t). A slot is a lock file, which the kernel frees when its holder dies.
+const slots = 4
+
+// slot waits for a free slot and holds it until the world's TempDir is gone.
+func slot(t *testing.T) {
+	for {
+		for i := range slots {
+			f, err := os.OpenFile(filepath.Join(os.TempDir(), fmt.Sprintf("sdlc-scenario-%d.lock", i)), os.O_CREATE|os.O_RDWR, 0o644)
+			must(t, err)
+			if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
+				t.Cleanup(func() { _ = f.Close() })
+				return
+			}
+			_ = f.Close()
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 func must(t *testing.T, err error) {
