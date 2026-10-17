@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -22,6 +23,7 @@ type pr struct {
 	Title          string    `json:"title"`
 	Draft          bool      `json:"isDraft"`
 	MergedAt       time.Time `json:"mergedAt"`
+	CreatedAt      time.Time `json:"createdAt"`
 	Files          []file    `json:"files"`
 	Checks         []check   `json:"statusCheckRollup"`
 	ReviewDecision string    `json:"reviewDecision"`
@@ -32,6 +34,11 @@ type pr struct {
 	ReviewRequests []struct {
 		Login string `json:"login"`
 	} `json:"reviewRequests"`
+	// Mergeable is CONFLICTING when the PR conflicts with main; GitHub then
+	// runs no CI on it, as it has no merge commit to run on. It is UNKNOWN
+	// while GitHub is still working that out, seconds after a push.
+	Mergeable string `json:"mergeable"`
+	URL       string `json:"url"`
 	// Score is snipe's 0-1 risk score for the diff, nil when it gave none,
 	// and Unscored is why (score, review.go).
 	Score    *float64 `json:"-"`
@@ -39,6 +46,11 @@ type pr struct {
 	// Rating is the rating on the PR's head, "<level>: <why>" (rated,
 	// review.go); "" when the head carries none.
 	Rating string `json:"-"`
+	// Rules is the rules the diff changes, "" for none (rules, review.go).
+	Rules string `json:"-"`
+	// Requested is when a bot asked by review request was last requested,
+	// from the PR's timeline (requested, review.go); zero when unread.
+	Requested time.Time `json:"-"`
 	// Behind is how many commits main has that the head lacks (readPR,
 	// merge.go); 0 when the banner lists PRs, which does not ask.
 	Behind int `json:"-"`
@@ -93,14 +105,20 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 	}
 	p := prs[0]
 	n := strconv.Itoa(p.Number)
-	what, b, _ := waitsOn(p, nil, benched)
+	what, b, why := waitsOn(p, nil, benched)
 	switch {
+	case what == "conflicts":
+		return step{stage: "build", do: "rebase " + p.Branch + " onto main and push #" + n, why: "#" + n + " conflicts with main, so GitHub runs no CI on it"}, true
 	case what == "failing":
 		return step{stage: "build", do: "fix CI on #" + n + ": gh pr checks " + n, why: "a failing check means it doesn't work yet, and main takes only green PRs"}, true
 	case what == "changes":
 		return step{stage: "test", do: "answer the review on #" + n, why: "a reviewer asked for changes", skill: "sdlc:findings"}, true
 	case titleFault(p.Title) != "":
 		return step{stage: "test", do: "retitle #" + n + ": gh pr edit " + n + " --title …", why: titleFault(p.Title) + ", and the title becomes the commit subject", skill: "sdlc:commit"}, true
+	case what == "hung":
+		return step{stage: "build", do: "see why CI hangs on #" + n + ": gh pr checks " + n, why: why}, true
+	case what == "unknown":
+		return step{stage: "build", do: "run sdlc again for #" + n, why: "GitHub has not yet said whether #" + n + " conflicts with main, and runs no CI until it has"}, true
 	case what == "running":
 		return step{stage: "build", do: "wait for CI on #" + n + ": gh pr checks " + n + " --watch", why: "CI has not yet shown that it works"}, true
 	case what == "dk":
@@ -110,18 +128,20 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 		s.why += benchNote(b, benched)
 		return s, true
 	}
-	why := "CI is green and no review is pending: an agent merges it, unasked, and that makes it live"
+	why = "CI is green and no review is pending: an agent merges it, unasked, and that makes it live"
 	if strings.HasPrefix(p.weight(), "snipe could not") && p.codeLines() > 0 {
 		why += "; " + p.weight()
 	}
 	return step{stage: "ship", do: "merge #" + n + ": sdlc merge " + n, why: why}, true
 }
 
-// waitsOn is what an open PR waits on before it may merge (failing,
-// changes, running, dk, ask, wait, finding or behind, and "" when it may
+// waitsOn is what an open PR waits on before it may merge (conflicts,
+// failing, changes, hung, unknown, running, dk, ask, wait, finding or behind, and "" when it may
 // merge), the bot to ask or wait for, and why, in merge's words. It is the
 // one order the banner (prNext), merge and the sweep (sweepStep)
-// read: failing CI, changes requested, running CI, the bot its rating calls
+// read: a conflict with main, failing CI, changes requested, a check
+// running over hangsAfter, a conflict
+// GitHub has not yet ruled out, running CI, the bot its rating calls
 // for, a finding with no reply or resolution, dk's review, then a head
 // behind main, whose green CI ran on an older main. The banner has no
 // threads and does not ask how far behind a head is.
@@ -129,10 +149,16 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 	n := strconv.Itoa(p.Number)
 	b, asked, due := awaits(p, benched, time.Now())
 	switch {
+	case p.Mergeable == "CONFLICTING":
+		return "conflicts", bot{}, "conflicts with main: rebase " + p.Branch + " onto main and push"
 	case p.ci() == "failing":
 		return "failing", bot{}, "CI is failing: gh pr checks " + n
 	case p.ReviewDecision == "CHANGES_REQUESTED":
 		return "changes", bot{}, "a reviewer asked for changes"
+	case p.ci() == "running" && p.hung(time.Now()) != "":
+		return "hung", bot{}, p.hung(time.Now()) + ", so it may never finish: gh pr checks " + n
+	case p.Mergeable == "UNKNOWN" && p.ci() == "running":
+		return "unknown", bot{}, "GitHub has not yet said whether it conflicts with main: run sdlc again"
 	case p.ci() == "running":
 		return "running", bot{}, "CI is running: gh pr checks " + n
 	case due:
@@ -144,9 +170,8 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 	}
 	// dk is last: a bot's findings are answered before the PR is his
 	for _, t := range threads {
-		c := t.Comments.Nodes
-		if !t.Resolved && len(c) > 0 && c[len(c)-1].Author.Login == c[0].Author.Login {
-			return "finding", bot{}, "the finding on " + t.Path + " by " + c[0].Author.Login + " has no reply and is not resolved"
+		if t.unanswered() {
+			return "finding", bot{}, "the finding on " + t.Path + " by " + t.Comments.Nodes[0].Author.Login + " has no reply and is not resolved"
 		}
 	}
 	if p.level() == "high" {
@@ -156,6 +181,30 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 		return "behind", bot{}, fmt.Sprintf("it is %d commits behind main, so its CI did not run on main as it is: gh pr update-branch %s", p.Behind, n)
 	}
 	return "", bot{}, ""
+}
+
+// hangsAfter is how long a CI check may run before sdlc stops waiting on it.
+const hangsAfter = time.Hour
+
+// hung says which of p's checks has run longest over hangsAfter without
+// finishing, and for how long, or is "". A check with no start time, as a
+// queued one, is waited on.
+func (p pr) hung(now time.Time) string {
+	var name string
+	var longest time.Duration
+	for _, c := range p.Checks {
+		at, err := time.Parse(time.RFC3339, c.StartedAt)
+		if err != nil || at.IsZero() || c.Status == "COMPLETED" || c.State != "" && c.State != "PENDING" {
+			continue
+		}
+		if ran := now.Sub(at); ran > hangsAfter && ran > longest {
+			name, longest = cmp.Or(c.Name, c.Context), ran
+		}
+	}
+	if longest == 0 {
+		return ""
+	}
+	return fmt.Sprintf("CI check %s has run for %dh without finishing", name, int(longest.Hours()))
 }
 
 // sourceWait is how long a source other than bd may take before the banner
@@ -174,7 +223,7 @@ func openPRs(ctx context.Context) ([]pr, string) {
 	}
 	var wg sync.WaitGroup
 	for i := range prs {
-		wg.Go(func() { prs[i], _ = rating(ctx, prs[i]) })
+		wg.Go(func() { p, _ := rating(ctx, prs[i]); prs[i] = requested(ctx, p) })
 	}
 	wg.Wait()
 	return prs, ""
@@ -193,14 +242,72 @@ func mergedPRs(ctx context.Context) ([]pr, string) {
 	return prs, ""
 }
 
+// mergedThreadsQuery reads the review threads of the PRs its search $q
+// finds, 100 PRs a page: 50 threads of 50 comments each keeps a page under
+// GitHub's 500,000 nodes, and a page costs a round trip.
+const mergedThreadsQuery = `query($q: String!, $endCursor: String) {
+  search(query: $q, type: ISSUE, first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor }
+    nodes { ... on PullRequest { number mergedAt
+      reviewThreads(first: 50) { nodes { isResolved path comments(first: 50) { nodes { author { login } } } } } } } }
+}`
+
+// mergedPR is a merged PR and its review threads.
+type mergedPR struct {
+	Number   int       `json:"number"`
+	MergedAt time.Time `json:"mergedAt"`
+	Threads  struct {
+		Nodes []thread `json:"nodes"`
+	} `json:"reviewThreads"`
+}
+
+// mergedFindings is one line for each PR merged in the 14 days before now
+// with a finding unanswered, naming its file: merge sees only open PRs, so
+// a finding posted after the merge, or a PR dk merged first, would
+// otherwise go unanswered. When gh cannot answer, it returns a note.
+func mergedFindings(ctx context.Context, now time.Time) []string {
+	gh, cancel := context.WithTimeout(ctx, sourceWait)
+	defer cancel()
+	// the search finds only PRs merged in the window, so its pages are few
+	var pages []struct {
+		Data struct {
+			Search struct {
+				Nodes []mergedPR `json:"nodes"`
+			} `json:"search"`
+		} `json:"data"`
+	}
+	q := "repo:{owner}/{repo} is:pr is:merged merged:>=" + now.Add(-14*24*time.Hour).UTC().Format(time.DateOnly)
+	if err := ghJSON(gh, &pages, "api", "graphql", "--paginate", "--slurp", "-F", "q="+q, "-f", "query="+mergedThreadsQuery); err != nil {
+		return []string{"merged PRs' findings unavailable: " + why(gh, err)}
+	}
+	var prs []mergedPR
+	for _, p := range pages {
+		prs = append(prs, p.Data.Search.Nodes...)
+	}
+	return unansweredMerged(prs, now)
+}
+
+// unansweredMerged is mergedFindings' lines for prs.
+func unansweredMerged(prs []mergedPR, now time.Time) []string {
+	var lines []string
+	for _, p := range prs {
+		if now.Sub(p.MergedAt) > 14*24*time.Hour {
+			continue
+		}
+		if i := slices.IndexFunc(p.Threads.Nodes, thread.unanswered); i >= 0 {
+			lines = append(lines, fmt.Sprintf("#%d merged with a finding unanswered on %s: /sdlc:findings %d", p.Number, p.Threads.Nodes[i].Path, p.Number))
+		}
+	}
+	return lines
+}
+
 // closeMerged closes each bead a merged PR closes and bd still holds open,
-// naming the PR, one line each. sdlc merge closes a PR's beads, but dk
-// merges on GitHub, where nothing does, so the report does it. Such a PR
-// whose rating called for a bot, with no bot review, says so on the PR
-// (unreviewed); while it cannot, its beads stay open, so the next report
-// tries again.
-func closeMerged(ctx context.Context, merged []pr, open []bead) []string {
-	var said []string
+// naming the PR, one line each, and is false when one stays open. sdlc
+// merge closes a PR's beads, but dk merges on GitHub, where nothing does,
+// so the report does it. Such a PR whose rating called for a bot, with no
+// bot review, says so on the PR (unreviewed); while it cannot, its beads
+// stay open, so the next report tries again.
+func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, ok bool) {
+	ok = true
 	for _, p := range merged {
 		ids := slices.DeleteFunc(closes(p.Body), func(id string) bool {
 			return !slices.ContainsFunc(open, func(b bead) bool { return b.ID == id })
@@ -208,23 +315,23 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) []string {
 		if len(ids) > 0 {
 			r, _ := rating(ctx, p)
 			if err := sayUnreviewed(ctx, r); err != nil {
-				said = append(said, err.Error())
+				said, ok = append(said, err.Error()), false
 				continue
 			}
 		}
 		for _, id := range ids {
 			if _, err := command(ctx, "bd", "close", id, "--reason", closeReason(p)); err != nil {
-				said = append(said, fmt.Sprintf("#%d merged, but %s is not closed: %v", p.Number, id, err))
+				said, ok = append(said, fmt.Sprintf("#%d merged, but %s is not closed: %v", p.Number, id, err)), false
 				continue
 			}
 			said = append(said, fmt.Sprintf("closed %s: #%d merged", id, p.Number))
 		}
 	}
-	return said
+	return said, ok
 }
 
 // prFields is what the engine reads of a PR.
-const prFields = "number,state,title,body,headRefName,headRefOid,statusCheckRollup,reviewDecision,files,comments,reviews,reviewRequests"
+const prFields = "number,state,title,body,headRefName,headRefOid,statusCheckRollup,reviewDecision,mergeable,files,comments,reviews,reviewRequests,url,createdAt"
 
 // why is the short reason a source failed.
 func why(ctx context.Context, err error) string {
@@ -241,10 +348,21 @@ func why(ctx context.Context, err error) string {
 	return err.Error()
 }
 
-// dkReviews is what a PR touches that only dk reviews: the spec, the gate,
-// the always-on agent instructions and hooks, since a hook runs in every
-// session. reviewer (review.go) reads it. Not .claude-plugin/: a version bump only carries reviewed
+// dkReviews is what a PR touches that only dk reviews: the gate, the
+// always-on hooks and settings, since a hook runs in every session. rate
+// (review.go) reads it. Not SPEC.md or AGENTS.md: there only a changed rule
+// is his (rules, review.go). Not .claude-plugin/: a version bump only carries reviewed
 // changes. A name ending in "/" is a directory at the root. The module map
 // holds a repo's walls and test ceilings (mnemd); a repo without one is not
 // affected.
-var dkReviews = []string{"SPEC.md", "AGENTS.md", "CLAUDE.md", ".claude/", "hooks/", "bin/sdlc", "Makefile", ".golangci.yml", ".github/", "docs/module-map.yaml"}
+var dkReviews = []string{"CLAUDE.md", ".claude/", "hooks/", "bin/sdlc", "Makefile", ".golangci.yml", ".github/", "docs/module-map.yaml"}
+
+// name is p as a note across repos names it, "sdlc#205", or "#205" when
+// its URL was not read.
+func (p pr) name() string {
+	repo, _, _ := strings.Cut(strings.TrimPrefix(p.URL, "https://github.com/"), "/pull/")
+	if _, r, ok := strings.Cut(repo, "/"); ok {
+		return r + "#" + strconv.Itoa(p.Number)
+	}
+	return "#" + strconv.Itoa(p.Number)
+}

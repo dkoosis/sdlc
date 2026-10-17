@@ -26,21 +26,25 @@ type Sweep struct {
 	T       time.Duration `name:"time" short:"t" default:"2h" help:"How long the sweep keeps starting beads; 0 merges PRs and builds nothing."`
 	Minutes float64       `default:"30" help:"The longest one builder may run, in minutes."`
 	Dollars float64       `default:"5" help:"The most one builder may spend, in dollars."`
-	Builder string        `default:"claude" enum:"claude,haiku" help:"What builds: claude, or haiku, Claude Code on its cheaper model."`
+	Builder string        `default:"opus" enum:"opus,fable,haiku" help:"The model Claude Code builds on: opus by default, good enough for everyday coding at less than fable; fable for tougher work; haiku for the cheapest."`
 }
 
 func (s Sweep) run(ctx context.Context, out io.Writer) error {
-	if dirty, err := command(ctx, "git", "status", "--porcelain"); err != nil || dirty != "" {
+	if dirty, err := command(ctx, "git", "status", "--porcelain", "--untracked-files=no"); err != nil || dirty != "" {
 		return fmt.Errorf("the checkout has uncommitted changes or is not a git repo: a sweep starts clean")
 	}
-	if err := s.sweepPRs(ctx, out); err != nil {
+	rounds := map[int]int{}
+	if err := s.sweepPRs(ctx, out, nil, rounds); err != nil {
 		return err
 	}
-	return s.build(ctx, out)
+	return s.build(ctx, out, rounds)
 }
 
-// sweepPRs gives each open PR, oldest first, drafts skipped, its step.
-func (s Sweep) sweepPRs(ctx context.Context, out io.Writer) error {
+// sweepPRs gives each open PR, oldest first, drafts skipped, its step; with
+// only, just the PRs it names. rounds counts each PR's rounds of answers
+// across the sweep. An old copy of sdlc (outdated) touches none, and a
+// merge that installs a newer one stops it before the next PR.
+func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, rounds map[int]int) error {
 	var open []pr
 	if err := ghJSON(ctx, &open, "pr", "list", "--state", "open", "--json", "number,isDraft"); err != nil {
 		return err
@@ -49,10 +53,13 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer) error {
 	checkQuotas(ctx, time.Now())
 	bench := benched(time.Now())
 	for _, o := range open {
-		if o.Draft {
+		if o.Draft || only != nil && !only[o.Number] {
 			continue
 		}
-		if err := write(out, s.sweepPR(ctx, out, strconv.Itoa(o.Number), bench)+"\n"); err != nil {
+		if old := selfOutdated(); old != "" {
+			return errors.New(old)
+		}
+		if err := write(out, s.sweepPR(ctx, out, strconv.Itoa(o.Number), bench, rounds)+"\n"); err != nil {
 			return err
 		}
 	}
@@ -61,13 +68,27 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer) error {
 
 // build runs the builder on the bead to build next, one at a time, back on
 // main between beads, starting another while s.T has time left; a builder
-// gets the shorter of s.Minutes and what is left. It stops at the first bead
-// whose builder leaves the checkout dirty.
-func (s Sweep) build(ctx context.Context, out io.Writer) error {
-	tried := map[string]bool{}
+// gets the shorter of s.Minutes and what is left. After each bead it gives
+// the PRs it has shipped their step again, so findings bots left on them
+// while it ran are answered before it ends (sdlc-sow.22). Before each, it
+// closes the beads merged PRs close. It stops once sdlc is an old copy
+// (outdated), as a merge in sdlc's own repo makes it, and at the
+// first bead whose builder leaves the checkout dirty.
+func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) error {
+	tried, shipped := map[string]bool{}, map[int]bool{}
 	end := time.Now().Add(s.T)
 	for left := s.T; left > 0; left = time.Until(end) {
+		if old := selfOutdated(); old != "" {
+			return errors.New(old)
+		}
 		s.Minutes = min(s.Minutes, left.Minutes())
+		closed, err := closeMergedBeads(ctx)
+		if err := write(out, strings.Join(append(closed, ""), "\n")); err != nil {
+			return err
+		}
+		if err != nil {
+			return write(out, "no bead built: "+err.Error()+"\n")
+		}
 		b, ok, skipped, err := sweepBead(ctx, tried)
 		if err != nil {
 			return write(out, "build stopped: "+err.Error()+"\n")
@@ -79,8 +100,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer) error {
 		if err := write(out, b.ID+" "+b.Title+": building\n"); err != nil {
 			return err
 		}
-		line := b.ID + " " + b.Title + ": " + s.Builder + ": " + s.built(ctx, out, b)
-		if dirty, _ := command(ctx, "git", "status", "--porcelain"); dirty != "" {
+		said, n := s.built(ctx, out, b)
+		line := b.ID + " " + b.Title + ": " + s.Builder + ": " + said
+		if dirty, _ := command(ctx, "git", "status", "--porcelain", "--untracked-files=no"); dirty != "" {
 			return write(out, line+"; stopped: the builder left uncommitted changes\n")
 		}
 		if _, err := command(ctx, "git", "switch", "-q", "main"); err != nil {
@@ -89,11 +111,39 @@ func (s Sweep) build(ctx context.Context, out io.Writer) error {
 		if err := write(out, line+"\n"); err != nil {
 			return err
 		}
+		if n != 0 {
+			shipped[n] = true
+		}
+		if len(shipped) > 0 {
+			if err := s.sweepPRs(ctx, out, shipped, rounds); err != nil {
+				return err
+			}
+		}
 	}
 	if s.T > 0 {
 		return write(out, "time's up\n")
 	}
 	return nil
+}
+
+// closeMergedBeads closes each bead a merged PR closes, as the report does,
+// so a PR dk merged on GitHub since the last banner is not built again
+// (sdlc-sow.21). When gh or bd cannot say, or bd cannot close one, it says
+// why and nothing is built: the bead would be built again.
+func closeMergedBeads(ctx context.Context) ([]string, error) {
+	merged, note := mergedPRs(ctx)
+	if note != "" {
+		return nil, errors.New(note)
+	}
+	var open []bead
+	if err := bdJSON(ctx, &open, "list", "--limit", "0"); err != nil {
+		return nil, err
+	}
+	said, ok := closeMerged(ctx, merged, open)
+	if !ok {
+		return said, errors.New("a merged PR's bead is still open")
+	}
+	return said, nil
 }
 
 // sweepBead is the bead to build next: the one the banner would name on
@@ -167,7 +217,8 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool) (bead, bo
 }
 
 // builder is the headless session a sweep builds with, given its prompt on
-// stdin; --builder haiku runs it on the cheaper model. It prints one JSON
+// stdin, on the model --builder names: opus unless dk names fable, which
+// costs too much for every bead, or haiku (sdlc-sow.24). It prints one JSON
 // event a line as it works and takes --max-budget-usd (claude -p --help).
 // It starts with sdlc's own plugins only and no MCP servers: the others'
 // hooks and skills cost it some 8k tokens it does not use (sdlc-fq8). When
@@ -185,10 +236,7 @@ func (s Sweep) builder(ctx context.Context) ([]string, error) {
 	}
 	settings, _ := json.Marshal(map[string]any{"enabledPlugins": off})
 	argv := []string{"claude", "-p", "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose",
-		"--strict-mcp-config", "--settings", string(settings)}
-	if s.Builder == "haiku" {
-		argv = append(argv, "--model", "haiku")
-	}
+		"--strict-mcp-config", "--settings", string(settings), "--model", s.Builder}
 	return append(argv, "--max-budget-usd", strconv.FormatFloat(s.Dollars, 'f', -1, 64)), nil
 }
 
@@ -319,17 +367,18 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, name, prompt strin
 	return "", took
 }
 
-// built runs the builder on b and says what came of it.
-func (s Sweep) built(ctx context.Context, out io.Writer, b bead) string {
+// built runs the builder on b and says what came of it, and the number of
+// the PR it shipped, if it did.
+func (s Sweep) built(ctx context.Context, out io.Writer, b bead) (string, int) {
 	fail, took := s.runBuilder(ctx, out, b.ID, buildPrompt(b))
 	if fail != "" {
-		return fail
+		return fail, 0
 	}
 	prs, _ := openPRs(ctx)
 	if p := prFor(prs, b.ID); p != nil {
-		return fmt.Sprintf("shipped as #%d", p.Number) + took
+		return fmt.Sprintf("shipped as #%d", p.Number) + took, p.Number
 	}
-	return "no PR opened, see " + sweepLog(b.ID) + took
+	return "no PR opened, see " + sweepLog(b.ID) + took, 0
 }
 
 func sweepLog(name string) string {
@@ -343,20 +392,20 @@ const fixRounds = 2
 // sweepPR takes PR n's step and says what it did. A bot's limit notice on
 // it benches the bot first, for this PR and the rest. A PR refused for its
 // review is given to the builder to answer, then read again, fixRounds
-// times at most.
-func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[string]bool) string {
+// times at most in the sweep, counted in rounds.
+func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[string]bool, rounds map[int]int) string {
 	p, threads, err := readPR(ctx, n)
 	if err != nil {
 		return "#" + n + ": not read: " + err.Error()
 	}
 	head := fmt.Sprintf("#%d %s: ", p.Number, p.Title)
-	for _, n := range benchNotices(p, time.Now()) {
+	for _, n := range append(benchNotices(p, time.Now()), benchSilences(p, time.Now())...) {
 		bench[n.name] = true
 		head += n.name + " benched until " + n.until + "; "
 	}
 	do, b, why := sweepStep(p, threads, bench)
-	for round := 0; do == "fix"; round++ {
-		if round == fixRounds {
+	for ; do == "fix"; rounds[p.Number]++ {
+		if rounds[p.Number] >= fixRounds {
 			return fmt.Sprintf("%sleft for dk after %d rounds of answers: %s", head, fixRounds, why)
 		}
 		if err := write(out, head+"answering its review\n"); err != nil {
@@ -401,16 +450,16 @@ func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bo
 	switch what {
 	case "":
 		do = "merge"
-	case "running", "wait":
+	case "unknown", "running", "wait":
 		do = "wait"
 	case "ask":
 		do = "ask"
 	case "behind":
 		do = "update"
-	case "failing", "dk":
+	case "conflicts", "failing", "hung", "dk":
 		do = "dk"
 	default: // changes or finding
-		if do = "fix"; p.level() == "high" && reviewer(p, benched) == "" {
+		if do = "fix"; p.level() == "high" && reviewer(p, nil) == "" {
 			do = "dk"
 		}
 	}

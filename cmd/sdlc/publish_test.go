@@ -4,7 +4,9 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -82,5 +84,53 @@ func TestRefreshTimesOut(t *testing.T) {
 	quick := func(context.Context) []string { return []string{"updated sdlc@sdlc"} }
 	if got := <-refresh(t.Context(), time.Second, quick); !slices.Equal(got, []string{"updated sdlc@sdlc"}) {
 		t.Errorf("refresh in time = %q, want freshen's lines", got)
+	}
+}
+
+// An sdlc run from the plugin cache is outdated once the copy installed
+// there is another, and says so in plain words; one run from a checkout, or
+// the copy installed, says nothing (sdlc-sow.30).
+func TestOutdated(t *testing.T) {
+	home := t.TempDir()
+	plugins := filepath.Join(home, ".claude", "plugins")
+	old := filepath.Join(plugins, "cache", "sdlc", "sdlc", "ddefae7")
+	installed := func(paths ...string) {
+		var copies []string
+		for _, p := range paths {
+			copies = append(copies, `{"scope":"user","installPath":"`+p+`","lastUpdated":"2026-10-17T04:45:49.942Z"}`)
+		}
+		json := `{"version":2,"plugins":{"other@x":[{"installPath":"/elsewhere/a"}],"sdlc@sdlc":[` + strings.Join(copies, ",") + `]}}`
+		if err := os.MkdirAll(plugins, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(plugins, "installed_plugins.json"), []byte(json), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exe := filepath.Join(old, ".bin", "sdlc")
+	if got := outdated(exe, home); got != "" {
+		t.Errorf("no installed_plugins.json: got %q", got)
+	}
+	installed(old)
+	if got := outdated(exe, home); got != "" {
+		t.Errorf("the copy installed: got %q", got)
+	}
+	newer := filepath.Join(plugins, "cache", "sdlc", "sdlc", "ed9671c")
+	installed(newer)
+	at := time.Date(2026, 10, 17, 4, 45, 49, 0, time.UTC).Local().Format("on Jan 2 at 15:04")
+	if got, want := outdated(exe, home), "sdlc was updated "+at+", after this session started, and this session still runs the old copy, which can misread PRs and reviews: restart Claude Code to use the new one"; got != want {
+		t.Errorf("an old copy\n got %q\nwant %q", got, want)
+	}
+	installed(newer, old)
+	if got := outdated(exe, home); got != "" {
+		t.Errorf("one of two scopes holds the copy running: got %q", got)
+	}
+	installed(newer)
+	if got := outdated("/Users/dk/Projects/dk/sdlc/.bin/sdlc", home); got != "" {
+		t.Errorf("a checkout: got %q", got)
+	}
+	v := view{star: link{text: "s"}, stale: "sdlc was updated", next: step{stage: "build", do: "x", why: "y"}}
+	if got := banner(v, plain, 80); !strings.HasPrefix(got, "⚠ sdlc was updated\n\n▌ ★ s\n") {
+		t.Errorf("the banner says it first: %q", got)
 	}
 }

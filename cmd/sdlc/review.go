@@ -3,7 +3,9 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -81,12 +83,18 @@ func (b bot) asked(p pr) bool {
 // snipe could not measure; it is not taken for low, so code changed with
 // no score is medium: its risk is unknown, and missing is not safe.
 //
-// Baseline, 2026-10-02, rough: each merged PR scored by snipe against
-// --outcomes. 0.35 and up, 5 of 6 later fixed; 0.25 to 0.35, 11 of 13;
-// under 0.25, 7 of 13; no score, 6 of 15, all by one docs fix (#48).
-// Tune these as --outcomes grows, and again when snipe's weights_version moves.
+// Baseline, 2026-10-16, rough: the last 50 merged PRs, each squash commit
+// scored by snipe today, against --outcomes, where a fix is a PR that closed
+// a bug bead. 0.35 and up, 12 of 25 later fixed; 0.25 to 0.35, 3 of 10;
+// under 0.25, 1 of 8; no score, 1 of 7. High separates from the
+// others; medium and low are too few PRs to tell apart.
+// 2026-10-16: at 0.35, high was 9 of 18 later fixed against 21 of 50
+// overall, and nearly every code PR scored 0.30 to 0.47, so the cut moved
+// to 0.50. `bin/sdlc --outcomes` is the check: move the cut again when
+// highs are not fixed later more often than mediums, and when snipe's
+// weights_version moves.
 const (
-	high   = 0.35
+	high   = 0.50
 	medium = 0.25
 	small  = 25
 )
@@ -94,13 +102,30 @@ const (
 // rotation is the bots that take turns on the PRs that get one, in order.
 var rotation = []bot{cubic, codex, copilot}
 
-// say is a comment or a review on a PR.
+// say is a comment or a review on a PR. At is when it was posted: gh
+// names it createdAt on a comment and submittedAt on a review.
 type say struct {
 	Author struct {
 		Login string `json:"login"`
 	} `json:"author"`
 	Body string    `json:"body"`
 	At   time.Time `json:"createdAt"`
+}
+
+func (s *say) UnmarshalJSON(data []byte) error {
+	type plain say
+	var r struct {
+		plain
+		Submitted time.Time `json:"submittedAt"`
+	}
+	if err := json.Unmarshal(data, &r); err != nil {
+		return err
+	}
+	*s = say(r.plain)
+	if s.At.IsZero() {
+		s.At = r.Submitted
+	}
+	return nil
 }
 
 // codeLines is the lines p adds and removes outside markdown and Go tests.
@@ -136,26 +161,32 @@ func (p pr) weight() string {
 	return fmt.Sprintf("snipe scores it %.2f", *p.Score) + lines
 }
 
-// rate is p's review level and why: high when it touches dkReviews or
-// scores high, medium, low, or none, when green CI is enough. A PR that
-// deletes test lines is never none, and one that changes code with no
-// score is medium. A high PR for dk that changes code names its score too,
-// so --outcomes can set every score against later fixes.
+// rate is p's review level and why: high when it changes a rule or touches
+// dkReviews or scores high, medium, low, or none, when green CI is enough.
+// A PR that deletes test lines is never none, and one that changes code
+// with no score is medium. A high PR for dk that changes code names its
+// score too, so --outcomes can set every score against later fixes.
 func rate(p pr) (level, why string) {
 	lines, cuts := p.codeLines(), p.cutsTests()
-	for _, f := range p.Files {
-		for _, n := range dkReviews {
-			if f.Path == n || strings.HasSuffix(n, "/") && strings.HasPrefix(f.Path, n) {
-				if p.Rating != "" {
-					return "high", p.weight() // the rating's own words
+	what := p.Rules
+	if what == "" {
+		for _, f := range p.Files {
+			for _, n := range dkReviews {
+				if f.Path == n || strings.HasSuffix(n, "/") && strings.HasPrefix(f.Path, n) {
+					what = f.Path
 				}
-				tail := ", which only dk reviews"
-				if lines > 0 || cuts {
-					tail += "; " + p.weight()
-				}
-				return "high", "it changes " + shortPath(f.Path, statusLen-len([]rune("high: it changes "+tail))) + tail
 			}
 		}
+	}
+	if what != "" {
+		if p.Rating != "" {
+			return "high", p.weight() // the rating's own words
+		}
+		tail := ", which only dk reviews"
+		if lines > 0 || cuts {
+			tail += "; " + p.weight()
+		}
+		return "high", "it changes " + shortPath(what, statusLen-len([]rune("high: it changes "+tail))) + tail
 	}
 	level = "low"
 	switch {
@@ -217,6 +248,7 @@ func rated(ctx context.Context, p pr) pr {
 		return p
 	}
 	p.Score, p.Unscored = score(ctx, p)
+	p.Rules = rules(ctx, p)
 	gh, cancel := context.WithTimeout(ctx, 2*sourceWait)
 	defer cancel()
 	level, why := rate(p)
@@ -243,7 +275,7 @@ func (p pr) level() string {
 // takes the (n mod their count)th. dk reviews a high PR after its bot; a
 // high PR that changes no code gets no bot. A high PR that changes code,
 // and a PR that deletes test lines, always get a bot: when every bot is
-// benched the rotation's first, so the PR waits for it.
+// benched the rotation's first, so the PR waits for it (R14).
 func reviewer(p pr, benched map[string]bool) string {
 	level := p.level()
 	if level == "none" || level == "high" && p.codeLines() == 0 && !p.cutsTests() {
@@ -268,49 +300,116 @@ func reviewer(p pr, benched map[string]bool) string {
 // asked. A review is a review object from the bot's login that is not a
 // refusal, or codex's comment that it found nothing, which starts "Codex
 // Review:"; its other comments are not read. One reviewer per PR: once any
-// bot has reviewed, p awaits no one. A bot asked over overdue ago that has
-// neither reviewed nor replied is passed over, once, for the next bot in
-// turn among those not benched: it may only be slow, so it is not benched,
-// and a second silence on the PR is waited on (sdlc-sow.4). A bot asked by
-// review request leaves no comment to date the ask by, so it is not passed
-// over.
+// bot has reviewed, p awaits no one. A bot asked and not yet overdue is
+// waited on, so a bench made elsewhere does not ask a second. Each bot
+// silent on p past overdue is passed over for the next in turn among those
+// not benched, whatever it said there, and with none left p awaits no one,
+// or the rotation's first when it must have a bot (reviewer; sdlc-sow.31).
 func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool) {
-	if reviewedBy(p) != "" {
+	if reviewedBy(p) != "" || reviewer(p, nil) == "" {
 		return bot{}, false, false
 	}
-	name := reviewer(p, benched)
-	i := slices.IndexFunc(rotation, func(b bot) bool { return b.name == name })
+	skip := map[string]bool{}
+	maps.Copy(skip, benched)
+	for _, s := range silences(p, now) {
+		skip[s.name] = true
+	}
+	for _, b := range rotation {
+		if dated, _ := askedAt(p, b); dated && !skip[b.name] {
+			return b, true, true
+		}
+	}
+	i := slices.IndexFunc(rotation, func(b bot) bool { return b.name == reviewer(p, skip) })
 	if i < 0 {
 		return bot{}, false, false
 	}
-	b = rotation[i]
-	dated, at := askedAt(p, b)
-	if !dated || now.Sub(at) < overdue || replied(p, b, at) {
-		return b, b.asked(p), true
-	}
-	for k := 1; k < len(rotation); k++ {
-		if next := rotation[(i+k)%len(rotation)]; !benched[next.name] {
-			b = next
-			break
-		}
-	}
-	return b, b.asked(p), true
+	return rotation[i], rotation[i].asked(p), true
 }
 
-// askedAt is whether bot b has been asked to review p by comment, and when
-// it was last asked: a new ask starts its wait anew.
+// silences is a bench for each bot in the rotation asked to review p over
+// overdue ago that has not, whatever it said there: a reply sdlc cannot
+// read as a review is no review, so a new wording is not waited on for
+// good. Each lasts to the day after the ask, so an old PR still open does
+// not bench its bots again each day; its why names the PR and quotes what
+// the bot last said there.
+func silences(p pr, now time.Time) []bench {
+	if reviewedBy(p) != "" {
+		return nil
+	}
+	var out []bench
+	for _, b := range rotation {
+		dated, at := askedAt(p, b)
+		if !dated || now.Sub(at) < overdue {
+			continue
+		}
+		why := silentWhy + p.name() + " since it was asked on " + at.Local().Format("Jan 2 at 15:04")
+		var last *say
+		for _, c := range slices.Concat(p.Comments, p.Reviews) {
+			if c.Author.Login == b.login && !c.At.Before(at) && (last == nil || !c.At.Before(last.At)) {
+				last = &c
+			}
+		}
+		if last != nil {
+			why += fmt.Sprintf("; it said %q", firstLine(uncommented(last.Body), 100))
+		}
+		out = append(out, bench{name: b.name, until: at.Local().AddDate(0, 0, 1).Format(time.DateOnly), why: why})
+	}
+	return out
+}
+
+// silentWhy starts the why of a bench for silence (silences).
+const silentWhy = "has not reviewed "
+
+// benchSilences writes silences' benches for p that hold past today and
+// is those it wrote, as benchNotices does for limit notices.
+func benchSilences(p pr, now time.Time) []bench {
+	var out []bench
+	for _, n := range silences(p, now) {
+		if n.until > now.Format(time.DateOnly) && writeBench(n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// askedAt is whether bot b has been asked to review p, and when it was last
+// asked: by its comment, a new ask starting its wait anew, or for a bot asked
+// by review request, by the request's time (requested), when it was read.
 func askedAt(p pr, b bot) (bool, time.Time) {
+	if b.ask == "" {
+		return !p.Requested.IsZero(), p.Requested
+	}
 	for _, c := range slices.Backward(p.Comments) {
-		if b.ask != "" && strings.TrimSpace(c.Body) == b.ask {
+		if strings.TrimSpace(c.Body) == b.ask {
 			return true, c.At
 		}
 	}
 	return false, time.Time{}
 }
 
-// replied is whether bot b has said anything on p since it was asked at at.
-func replied(p pr, b bot, at time.Time) bool {
-	return slices.ContainsFunc(p.Comments, func(c say) bool { return c.Author.Login == b.login && !c.At.Before(at) })
+// requestedQuery is the times PR $n's reviews were requested, and from whom.
+const requestedQuery = `query($owner: String!, $repo: String!, $n: Int!) {
+  repository(owner: $owner, name: $repo) { pullRequest(number: $n) {
+    timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT], last: 50) { nodes { ... on ReviewRequestedEvent { createdAt requestedReviewer { ... on Bot { login } } } } }
+  } }
+}`
+
+// requested is p with the time Copilot, the bot asked by review request,
+// was last requested on it, read from its timeline when Copilot has been
+// asked and no bot has reviewed. When gh cannot say, p is unchanged, and
+// Copilot is waited on.
+func requested(ctx context.Context, p pr) pr {
+	if !copilot.asked(p) || reviewedBy(p) != "" {
+		return p
+	}
+	gh, cancel := context.WithTimeout(ctx, sourceWait)
+	defer cancel()
+	raw, _ := command(gh, "gh", "api", "graphql", "-F", "owner={owner}", "-F", "repo={repo}", "-F", "n="+strconv.Itoa(p.Number), "-f", "query="+requestedQuery,
+		"--jq", `[.data.repository.pullRequest.timelineItems.nodes[]|select(.requestedReviewer.login=="`+copilot.login+`")]|last|.createdAt // ""`)
+	if at, err := time.Parse(time.RFC3339, raw); err == nil {
+		p.Requested = at
+	}
+	return p
 }
 
 // reviewedBy is the bot that has reviewed p, or "" when none has.
@@ -323,11 +422,28 @@ func reviewedBy(p pr) string {
 		}
 	}
 	for _, c := range p.Comments {
-		if c.Author.Login == codex.login && strings.HasPrefix(c.Body, "Codex Review:") {
+		if c.Author.Login == codex.login && strings.HasPrefix(uncommented(c.Body), "Codex Review:") {
 			return codex.name
 		}
 	}
 	return ""
+}
+
+// uncommented is body without its leading HTML comments, such as the
+// receipt marker Codex puts before its review.
+func uncommented(body string) string {
+	for {
+		body = strings.TrimSpace(body)
+		rest, ok := strings.CutPrefix(body, "<!--")
+		if !ok {
+			return body
+		}
+		_, after, closed := strings.Cut(rest, "-->")
+		if !closed {
+			return body
+		}
+		body = after
+	}
 }
 
 // dkWhy is why a PR rated high waits for dk, and which bot has reviewed it,
@@ -379,6 +495,66 @@ func score(ctx context.Context, p pr) (*float64, string) {
 	return risk(raw)
 }
 
+// rules is the rules p's diff changes, which only dk reviews: "R9 and R11
+// in SPEC.md", "a rule in AGENTS.md", or "" when it changes none or the
+// branch is not fetched. An edit to either file that changes no rule line
+// (a Check line, an example, the preamble) is rated like the code beside it
+// (sdlc-sow.29): a file is not a decision.
+func rules(ctx context.Context, p pr) string {
+	ctx, cancel := context.WithTimeout(ctx, sourceWait)
+	defer cancel()
+	head := "origin/" + p.Branch
+	base, err := command(ctx, "git", "merge-base", "origin/main", head)
+	if err != nil {
+		return ""
+	}
+	diff, _ := command(ctx, "git", "diff", "-U0", "--no-renames", base, head, "--", "SPEC.md", "AGENTS.md")
+	return rulesIn(diff)
+}
+
+// ruleLine is a numbered rule or question in SPEC.md, added or removed.
+var ruleLine = regexp.MustCompile(`^[+-]\*\*([RQ]\d+)\.`)
+
+// rulesIn is the rules a -U0 diff of SPEC.md and AGENTS.md changes: SPEC.md's
+// numbered rules and questions, named; AGENTS.md's bullets, as one rule. A
+// deleted file's lines count under its old path: "+++ /dev/null" names none.
+func rulesIn(diff string) string {
+	var file string
+	var named []string
+	agents := false
+	for line := range strings.Lines(diff) {
+		switch {
+		case strings.HasPrefix(line, "--- a/"):
+			file = strings.TrimSpace(strings.TrimPrefix(line, "--- a/"))
+		case strings.HasPrefix(line, "+++ b/"):
+			file = strings.TrimSpace(strings.TrimPrefix(line, "+++ b/"))
+		case strings.HasPrefix(line, "---"), strings.HasPrefix(line, "+++"), strings.HasPrefix(line, "@@"):
+		case file == "SPEC.md":
+			if m := ruleLine.FindStringSubmatch(line); m != nil && !slices.Contains(named, m[1]) {
+				named = append(named, m[1])
+			}
+		case file == "AGENTS.md":
+			agents = agents || strings.HasPrefix(line, "+- ") || strings.HasPrefix(line, "-- ")
+		}
+	}
+	var what []string
+	if len(named) > 0 {
+		what = append(what, list(named)+" in SPEC.md")
+	}
+	if agents {
+		what = append(what, "a rule in AGENTS.md")
+	}
+	return strings.Join(what, " and ")
+}
+
+// list is names as prose: "R9", "R9 and R11", "R9, R11 and R14".
+func list(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
 // indexWait is how long snipe may take to refresh its index before a PR
 // goes unscored. Only merge, ship and the sweep score; the banner reads the
 // rating, so this wait never holds it up.
@@ -416,26 +592,25 @@ func benchFile() string {
 	return filepath.Join(dir, "sdlc", "benched.tsv")
 }
 
-// overdue is how long a bot may take to review once asked before the
-// banner says it has not.
+// overdue is how long a bot may take to review once asked before sdlc
+// benches it (silences).
 const overdue = 2 * time.Hour
 
 // reviewNotes is what the banner says about the bots, so a bot that stops
 // reviewing is seen the same day and not weeks later: each bot benched
-// (benchFile) or whose quota check broke (quotaFile); and each open PR whose
-// bot was asked over two hours ago and has not reviewed, with what the bot
-// last said there, if anything. Codex and cubic show no quota anywhere sdlc
-// can read, so a silence on the PR is the sign. A bot asked by review
-// request leaves no comment to date the ask by, so its silence is not noted.
+// (benchFile), by its vendor, its limit notice or its silence on one of
+// prs, and each bot whose quota check broke (quotaFile). It benches each
+// silence on prs first, so the next step and every PR shipped after it
+// route around the bot.
 //
-// Each note is on the first banner that sees its cause and not after, even
-// once the PR has passed the bot over: the cause is the bot and its why, or
-// the PR, by repo, and the ask. ack writes seenFile, the causes that still
-// hold, once the banner holds them, so one that ends and comes back is
-// shown again; it keeps the PR causes of every other repo, and of this one
-// when repo is "" because its PRs could not be read. forget drops a bot's
-// causes when sdlc sees it usable or benches it anew between banners.
-func reviewNotes(prs []pr, repo string, now time.Time) (notes []string, ack func()) {
+// Each note is on the first banner that sees its cause, the bot and its
+// why, and not after. ack writes seenFile, the causes that still hold, once
+// the banner holds them, so one that ends and comes back is shown again;
+// it keeps every silence shown, as its why names its ask, so a banner in
+// another repo, or one that could not read the PRs, does not show it
+// again. forget drops a bot's causes when sdlc benches it anew between
+// banners.
+func reviewNotes(prs []pr, now time.Time) (notes []string, ack func()) {
 	data, _ := os.ReadFile(seenFile())
 	seen := strings.Split(string(data), "\n")
 	var causes []string
@@ -446,9 +621,27 @@ func reviewNotes(prs []pr, repo string, now time.Time) (notes []string, ack func
 			notes = append(notes, line)
 		}
 	}
-	for _, b := range benches(now) {
+	for _, p := range prs {
+		benchSilences(p, now)
+	}
+	held := benches(now)
+	for _, p := range prs {
+		for _, s := range silences(p, now) {
+			// a bot asked anew the same day holds its first bench; the note
+			// names the last ask
+			if i := slices.IndexFunc(held, func(h bench) bool {
+				return h.name == s.name && h.until == s.until && strings.HasPrefix(h.why, silentWhy)
+			}); i >= 0 {
+				held[i] = s
+			}
+		}
+	}
+	for _, b := range held {
 		line := b.String() + ": it resumes then, or sooner with flex capacity or credits on its plan at " + plans[b.name]
-		if strings.Contains(b.why, plans[b.name]) {
+		switch {
+		case strings.HasPrefix(b.why, silentWhy):
+			line = b.String() + ": sdlc asks the next bot in turn until then"
+		case strings.Contains(b.why, plans[b.name]):
 			line = b.String() // its why says what to do
 		}
 		note(b.name, cmp.Or(b.why, b.until), line)
@@ -459,27 +652,8 @@ func reviewNotes(prs []pr, repo string, now time.Time) (notes []string, ack func
 			note(f[0], f[3], f[0]+"'s quota check broke ("+f[3]+"): sdlc still asks it, and a limit notice in its reply on a PR still benches it")
 		}
 	}
-	for _, p := range prs {
-		if reviewedBy(p) != "" {
-			continue
-		}
-		for _, b := range rotation {
-			asked, at := askedAt(p, b)
-			if !asked || now.Sub(at) < overdue {
-				continue
-			}
-			line := fmt.Sprintf("#%d: %s was asked %dh ago and has not reviewed", p.Number, b.name, int(now.Sub(at).Hours()))
-			for _, c := range slices.Backward(p.Comments) {
-				if c.Author.Login == b.login && !c.At.Before(at) {
-					line += fmt.Sprintf("; it said %q", firstLine(c.Body, 100))
-					break
-				}
-			}
-			note(fmt.Sprintf("%s#%d", repo, p.Number), b.name+" asked "+at.UTC().Format(time.RFC3339), line)
-		}
-	}
 	for _, cause := range seen {
-		if name, _, _ := strings.Cut(cause, "\t"); strings.Contains(name, "#") && (repo == "" || !strings.HasPrefix(name, repo+"#")) && !slices.Contains(causes, cause) {
+		if _, why, _ := strings.Cut(cause, "\t"); strings.HasPrefix(why, silentWhy) && !slices.Contains(causes, cause) {
 			causes = append(causes, cause)
 		}
 	}
@@ -487,7 +661,7 @@ func reviewNotes(prs []pr, repo string, now time.Time) (notes []string, ack func
 }
 
 // seenFile is the causes the banner has shown, a line "name<TAB>why" each,
-// beside benchFile; a PR's name is its repo's origin and "#N".
+// beside benchFile.
 func seenFile() string {
 	return filepath.Join(filepath.Dir(benchFile()), "seen.tsv")
 }
@@ -615,7 +789,9 @@ func writeBench(n bench) bool {
 	if os.MkdirAll(filepath.Dir(benchFile()), 0o755) != nil {
 		return false
 	}
-	forget(n.name)
+	if !strings.HasPrefix(n.why, silentWhy) {
+		forget(n.name) // a silence's why names its ask, so a new one is said anyway
+	}
 	return os.WriteFile(benchFile(), []byte(strings.Join(lines, "\n")+"\n"), 0o644) == nil
 }
 

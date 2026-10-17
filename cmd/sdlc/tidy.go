@@ -98,7 +98,7 @@ func (t *tidier) worktrees() error {
 
 // changes names the checkout's uncommitted changes and its stash.
 func (t *tidier) changes() error {
-	status, err := t.git("status", "--porcelain")
+	status, err := t.git("status", "--porcelain", "--untracked-files=no")
 	if err != nil {
 		return err
 	}

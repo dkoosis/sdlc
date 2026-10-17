@@ -34,7 +34,7 @@ type CLI struct {
 	Guard    Guard            `cmd:"" hidden:"" help:"Refuse a tool call that would print a secrets file (PreToolUse hook)."`
 	Version  kong.VersionFlag `help:"Print the version and exit."`
 	Hook     bool             `help:"Print the report as SessionStart hook JSON."`
-	Outcomes bool             `help:"Print, for the last 50 merged PRs, whether a fix touched their lines within 14 days, for each handoff, whether the next session took the step it named, and each checked bot's pace."`
+	Outcomes bool             `help:"Print, for the last 50 merged PRs, whether a fix touched their lines within 14 days (a fix is a merged PR that closed a bug bead), for each handoff, whether the next session took the step it named, and each checked bot's pace."`
 	Vault    string           `help:"The vault; a session at its root opens on dk's daily brief." env:"SDLC_VAULT" default:"~/nugbases/dk" type:"path"`
 }
 
@@ -215,6 +215,7 @@ type view struct {
 	notes []string
 	next  step
 	pace  []string // each bot on pace to run out of quota before it resets
+	stale string   // that this sdlc is an old copy (outdated), or ""
 }
 
 // epicView is what the banner shows of the current epic.
@@ -249,7 +250,7 @@ func report(ctx context.Context, star link) (view, error) {
 			return v, err
 		}
 	}
-	v.notes = closeMerged(ctx, g.merged, open)
+	v.notes, _ = closeMerged(ctx, g.merged, open)
 	plugins := len(v.notes) // freshen's lines go here, once it is done
 	if found {
 		if s, err = epicState(ctx, epic); err != nil {
@@ -257,9 +258,10 @@ func report(ctx context.Context, star link) (view, error) {
 		}
 	}
 	v.prs = g.prs
-	s.prs, s.prUnknown, s.benched = v.prs, g.note != "", benched(time.Now())
-	bots, ack := reviewNotes(v.prs, g.repo, time.Now())
+	bots, ack := reviewNotes(v.prs, time.Now())
+	s.prs, s.prUnknown, s.benched = v.prs, g.note != "", benched(time.Now()) // after reviewNotes benches silences
 	v.notes = append(v.notes, bots...)
+	v.notes = append(v.notes, g.findings...)
 	if found {
 		m, r, b := s.counts()
 		v.epic = &epicView{id: epic.ID, title: epic.Title, merged: m, review: r, build: b}
@@ -284,16 +286,17 @@ func report(ctx context.Context, star link) (view, error) {
 			v.notes = append(v.notes, n)
 		}
 	}
+	v.stale = selfOutdated() // after freshen, which may have installed a newer one
 	ack()
 	return v, nil
 }
 
 // github is what the report reads from GitHub: the open PRs, the last
-// merged ones, a note when gh could not answer, and the repo's origin when
-// the open PRs were read.
+// merged ones, and a note when gh could not answer.
 type github struct {
-	prs, merged            []pr
-	note, mergedNote, repo string
+	prs, merged      []pr
+	note, mergedNote string
+	findings         []string // merged PRs' unanswered findings (mergedFindings)
 }
 
 // readGitHub reads GitHub in the background, while the report reads bd, and
@@ -314,13 +317,14 @@ func readGitHub(ctx context.Context) <-chan github {
 		go func() {
 			var m github
 			m.merged, m.mergedNote = mergedPRs(ctx)
+			m.findings = mergedFindings(ctx, time.Now())
 			merged <- m
 		}()
 		g.prs, g.note = openPRs(ctx)
-		if m := <-merged; g.note == "" {
+		m := <-merged
+		g.findings = m.findings // they need no open PRs; the merged ones do
+		if g.note == "" {
 			g.merged, g.mergedNote = m.merged, m.mergedNote
-			origin, _ := command(ctx, "git", "remote", "get-url", "origin")
-			g.repo = strings.TrimSpace(origin)
 		}
 		gh <- g
 	}()

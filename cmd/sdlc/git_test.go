@@ -8,8 +8,16 @@ import (
 func TestParseStatus(t *testing.T) {
 	out := "# branch.oid abc\n# branch.head x\n# branch.upstream origin/x\n# branch.ab +2 -0\n1 .M N... 100644 100644 100644 a b cmd/sdlc/git.go\n? new.go\n"
 	w, upstream := parseStatus(out)
-	if w != (work{branch: "x", changed: 2, pending: 2}) || !upstream {
+	if w != (work{branch: "x", changed: 1, pending: 2}) || !upstream {
 		t.Errorf("got %+v, upstream %v", w, upstream)
+	}
+	// Untracked files are in no commit: often tool state, never work to commit.
+	w, _ = parseStatus("# branch.head feat\n# branch.upstream origin/feat\n# branch.ab +0 -0\n? .beads/\n? snapshots/\n")
+	if w.changed != 0 {
+		t.Errorf("only untracked files: changed = %d, want 0", w.changed)
+	}
+	if s, ok := workNext(w, true); ok {
+		t.Errorf("only untracked files: step %q, want none", s.do)
 	}
 }
 

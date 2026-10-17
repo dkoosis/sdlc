@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,6 +25,71 @@ func TestFixedBy(t *testing.T) {
 	}
 	if got := fixedBy(b, fixes); got != clean {
 		t.Errorf("a PR that only shared the file: got %q, want %q", got, clean)
+	}
+}
+
+// A fix is a later merged PR that closed a bug bead. Of two later PRs that
+// changed #3's lines, the one closing a task is follow-on work; only the
+// one closing a bug counts.
+func TestBugFixes(t *testing.T) {
+	merged := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	byID := map[string]bead{"sdlc-a": {ID: "sdlc-a", Type: "task"}, "sdlc-b": {ID: "sdlc-b", Type: "bug"}}
+	a := pr{Number: 3, MergedAt: merged}
+	prs := []pr{
+		{Number: 11, Title: "fix: the bug", MergedAt: merged.Add(2 * time.Hour), Body: "Closes: sdlc-b"},
+		{Number: 10, Title: "feat: more", MergedAt: merged.Add(time.Hour), Body: "Closes: sdlc-a"},
+		a,
+	}
+	var fixes []fix
+	for _, p := range bugFixes(prs, prs, byID) {
+		fixes = append(fixes, fix{line: fmt.Sprintf("#%d %s", p.Number, p.Title), at: p.MergedAt, wrote: []string{"(#3)"}})
+	}
+	if got := fixedBy(a, fixes); got != "fixed by #11 fix: the bug" {
+		t.Errorf("got %q, want fixed by #11", got)
+	}
+}
+
+// A fix opened before the last 50 PRs but merged after one of them still
+// counts; a bug fix merged before the oldest of them is not a candidate.
+func TestBugFixesOutsidePage(t *testing.T) {
+	merged := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	byID := map[string]bead{"sdlc-b": {ID: "sdlc-b", Type: "bug"}}
+	prs := []pr{{Number: 30, MergedAt: merged}}
+	all := []pr{
+		{Number: 31, MergedAt: merged.Add(time.Hour)},
+		{Number: 5, Title: "fix: old branch", MergedAt: merged.Add(2 * time.Hour), Body: "Closes: sdlc-b"},
+		{Number: 4, Title: "fix: before", MergedAt: merged.Add(-time.Hour), Body: "Closes: sdlc-b"},
+	}
+	var got []int
+	for _, p := range bugFixes(all, prs, byID) {
+		got = append(got, p.Number)
+	}
+	if !slices.Equal(got, []int{5}) {
+		t.Errorf("got %v, want [5]", got)
+	}
+}
+
+// A later fix: commit on main whose PR closes no bug bead leaves the PR
+// clean.
+func TestFixCommitNoBug(t *testing.T) {
+	merged := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	byID := map[string]bead{"sdlc-a": {ID: "sdlc-a", Type: "task"}}
+	prs := []pr{
+		{Number: 10, Title: "fix: follow-on", MergedAt: merged.Add(time.Hour), Body: "Closes: sdlc-a"},
+		{Number: 9, Title: "fix: no bead", MergedAt: merged.Add(time.Hour)},
+	}
+	var fixes []fix
+	for _, p := range bugFixes(prs, prs, byID) {
+		fixes = append(fixes, fix{line: p.Title, at: p.MergedAt, wrote: []string{"(#3)"}})
+	}
+	if got := fixedBy(pr{Number: 3, MergedAt: merged}, fixes); got != clean {
+		t.Errorf("got %q, want %q", got, clean)
+	}
+}
+
+func TestMergedAs(t *testing.T) {
+	if m := mergedAs.FindStringSubmatch("fix: wrap leaves alone a worktree (#193)"); m == nil || m[1] != "(#193)" {
+		t.Errorf("got %v, want (#193)", m)
 	}
 }
 
