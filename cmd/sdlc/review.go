@@ -274,8 +274,8 @@ func reviewer(p pr, benched map[string]bool) string {
 // neither reviewed nor replied is passed over, once, for the next bot in
 // turn among those not benched: it may only be slow, so it is not benched,
 // and a second silence on the PR is waited on (sdlc-sow.4). A bot asked by
-// review request leaves no comment to date the ask by, so it is not passed
-// over.
+// review request is dated by the request (requested), as it leaves no
+// comment.
 func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool) {
 	if reviewedBy(p) != "" {
 		return bot{}, false, false
@@ -299,15 +299,44 @@ func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool
 	return b, b.asked(p), true
 }
 
-// askedAt is whether bot b has been asked to review p by comment, and when
-// it was last asked: a new ask starts its wait anew.
+// askedAt is whether bot b has been asked to review p, and when it was last
+// asked: by its comment, a new ask starting its wait anew, or for a bot asked
+// by review request, by the request's time (requested), when it was read.
 func askedAt(p pr, b bot) (bool, time.Time) {
+	if b.ask == "" {
+		return !p.Requested.IsZero(), p.Requested
+	}
 	for _, c := range slices.Backward(p.Comments) {
-		if b.ask != "" && strings.TrimSpace(c.Body) == b.ask {
+		if strings.TrimSpace(c.Body) == b.ask {
 			return true, c.At
 		}
 	}
 	return false, time.Time{}
+}
+
+// requestedQuery is the times PR $n's reviews were requested, and from whom.
+const requestedQuery = `query($owner: String!, $repo: String!, $n: Int!) {
+  repository(owner: $owner, name: $repo) { pullRequest(number: $n) {
+    timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT], last: 50) { nodes { ... on ReviewRequestedEvent { createdAt requestedReviewer { ... on Bot { login } } } } }
+  } }
+}`
+
+// requested is p with the time Copilot, the bot asked by review request,
+// was last requested on it, read from its timeline when Copilot has been
+// asked and no bot has reviewed. When gh cannot say, p is unchanged, and
+// Copilot is waited on.
+func requested(ctx context.Context, p pr) pr {
+	if !copilot.asked(p) || reviewedBy(p) != "" {
+		return p
+	}
+	gh, cancel := context.WithTimeout(ctx, sourceWait)
+	defer cancel()
+	raw, _ := command(gh, "gh", "api", "graphql", "-F", "owner={owner}", "-F", "repo={repo}", "-F", "n="+strconv.Itoa(p.Number), "-f", "query="+requestedQuery,
+		"--jq", `[.data.repository.pullRequest.timelineItems.nodes[]|select(.requestedReviewer.login=="`+copilot.login+`")]|last|.createdAt // ""`)
+	if at, err := time.Parse(time.RFC3339, raw); err == nil {
+		p.Requested = at
+	}
+	return p
 }
 
 // replied is whether bot b has said anything on p since it was asked at at.
@@ -325,11 +354,28 @@ func reviewedBy(p pr) string {
 		}
 	}
 	for _, c := range p.Comments {
-		if c.Author.Login == codex.login && strings.HasPrefix(c.Body, "Codex Review:") {
+		if c.Author.Login == codex.login && strings.HasPrefix(uncommented(c.Body), "Codex Review:") {
 			return codex.name
 		}
 	}
 	return ""
+}
+
+// uncommented is body without its leading HTML comments, such as the
+// receipt marker Codex puts before its review.
+func uncommented(body string) string {
+	for {
+		body = strings.TrimSpace(body)
+		rest, ok := strings.CutPrefix(body, "<!--")
+		if !ok {
+			return body
+		}
+		_, after, closed := strings.Cut(rest, "-->")
+		if !closed {
+			return body
+		}
+		body = after
+	}
 }
 
 // dkWhy is why a PR rated high waits for dk, and which bot has reviewed it,
@@ -428,7 +474,7 @@ const overdue = 2 * time.Hour
 // bot was asked over two hours ago and has not reviewed, with what the bot
 // last said there, if anything. Codex and cubic show no quota anywhere sdlc
 // can read, so a silence on the PR is the sign. A bot asked by review
-// request leaves no comment to date the ask by, so its silence is not noted.
+// request is dated by the request (requested).
 //
 // Each note is on the first banner that sees its cause and not after, even
 // once the PR has passed the bot over: the cause is the bot and its why, or
