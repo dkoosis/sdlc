@@ -25,6 +25,13 @@ type thread struct {
 	} `json:"comments"`
 }
 
+// unanswered reports whether no one but the finding's author has written
+// in the thread and it is not resolved.
+func (t thread) unanswered() bool {
+	c := t.Comments.Nodes
+	return !t.Resolved && len(c) > 0 && c[len(c)-1].Author.Login == c[0].Author.Login
+}
+
 const threadsQuery = `query($owner: String!, $repo: String!, $n: Int!) {
   repository(owner: $owner, name: $repo) { pullRequest(number: $n) {
     reviewThreads(first: 100) { nodes { isResolved path comments(first: 100) { nodes { author { login } } } } }

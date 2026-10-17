@@ -60,7 +60,7 @@ case "$1 $2" in
 "pr create") echo https://github.com/o/r/pull/9; exit 0;;
 "pr merge") [ ! -e "$WORLD/gh/merge-fails" ]; exit;;
 "pr comment") [ ! -e "$WORLD/gh/comment-fails" ]; exit;;
-"api graphql") f=threads; case "$*" in *ReviewRequestedEvent*) f=requested;; esac;;
+"api graphql") f=threads; case "$*" in *ReviewRequestedEvent*) f=requested;; *"search("*) f=merged-threads;; esac;;
 "api repos/"*/statuses) cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
 "api repos/"*/statuses/*) [ -e "$WORLD/gh/slow" ] && sleep 2.5; exit 0;;
 "api /copilot_internal/user") [ -e "$WORLD/hang" ] && sleep 30; f=copilot; [ -e "$WORLD/gh/copilot" ] || { echo 'HTTP 500' >&2; exit 1; };;
@@ -113,6 +113,7 @@ func newWorld(t *testing.T) *world {
 		w.script(name, script)
 	}
 	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}`)
+	w.write("gh/merged-threads", `[]`)
 	w.must(dir, "git", "init", "-q", "--bare", "origin.git")
 	w.must(dir, "cp", "-R", bdTemplate, "work")
 	w.must(dir, "bd", "metrics", "off") // else bd's first run prints a notice
@@ -275,6 +276,57 @@ func TestScenarioMergedLeftOpen(t *testing.T) {
 	}
 	if s := w.bd("show", loose, "--json"); !strings.Contains(s, `"closed"`) {
 		t.Errorf("%s is still open:\n%s", loose, s)
+	}
+}
+
+// A finding on a merged PR that no one answered, because it came after the
+// merge or dk merged first, shows in the banner while the PR is under 14
+// days merged, on any page of the search; one with a reply or a resolution
+// does not (sdlc-51z). It shows even when the open PRs cannot be read.
+func TestScenarioMergedFindingUnanswered(t *testing.T) {
+	at := func(days int) time.Time { return time.Now().Add(-time.Duration(days) * 24 * time.Hour).UTC() }
+	finding := func(path string, resolved bool, by ...string) string {
+		var c []string
+		for _, b := range by {
+			c = append(c, `{"author":{"login":"`+b+`"}}`)
+		}
+		return fmt.Sprintf(`{"isResolved":%t,"path":%q,"comments":{"nodes":[%s]}}`, resolved, path, strings.Join(c, ","))
+	}
+	merged := func(n, days int, threads ...string) string {
+		return fmt.Sprintf(`{"number":%d,"mergedAt":%q,"reviewThreads":{"nodes":[%s]}}`, n, at(days).Format(time.RFC3339), strings.Join(threads, ","))
+	}
+	page := func(prs ...string) string {
+		return `{"data":{"search":{"nodes":[` + strings.Join(prs, ",") + `]}}}`
+	}
+	pages := `[` + page(
+		merged(160, 2, finding("cmd/c.go", false, "codex", "a"), finding("cmd/d.go", true, "codex")),
+		merged(120, 15, finding("cmd/e.go", false, "codex")),
+	) + `,` + page(
+		merged(159, 1, finding("cmd/a.go", false, "codex"), finding("cmd/b.go", false, "codex")),
+	) + `]`
+	for _, openFails := range []bool{false, true} {
+		t.Run(fmt.Sprint("open PRs fail ", openFails), func(t *testing.T) {
+			w := newWorld(t)
+			w.write("gh/merged-threads", pages)
+			if openFails {
+				w.write("gh/pr-list-open", `not json`)
+			}
+			got, _ := w.sdlc("")
+			if strings.Contains(got, "GitHub unavailable") != openFails {
+				t.Errorf("open PRs fail %t, but the banner says otherwise:\n%s", openFails, got)
+			}
+			if want := "! #159 merged with a finding unanswered on cmd/a.go: /sdlc:findings 159"; strings.Count(got, want) != 1 {
+				t.Errorf("the banner does not name #159's finding once, as %q:\n%s", want, got)
+			}
+			for _, n := range []string{"#160", "#120"} {
+				if strings.Contains(got, n) {
+					t.Errorf("%s has no finding to answer within 14 days, but the banner names it:\n%s", n, got)
+				}
+			}
+			if want := "--paginate --slurp -F q=repo:{owner}/{repo} is:pr is:merged merged:>=" + at(14).Format(time.DateOnly); !strings.Contains(w.calls(), want) {
+				t.Errorf("the search does not page through the PRs merged within 14 days, with %q:\n%s", want, w.calls())
+			}
+		})
 	}
 }
 
