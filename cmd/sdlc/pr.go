@@ -42,6 +42,9 @@ type pr struct {
 	// Rating is the rating on the PR's head, "<level>: <why>" (rated,
 	// review.go); "" when the head carries none.
 	Rating string `json:"-"`
+	// Requested is when a bot asked by review request was last requested,
+	// from the PR's timeline (requested, review.go); zero when unread.
+	Requested time.Time `json:"-"`
 	// Behind is how many commits main has that the head lacks (readPR,
 	// merge.go); 0 when the banner lists PRs, which does not ask.
 	Behind int `json:"-"`
@@ -181,7 +184,7 @@ func openPRs(ctx context.Context) ([]pr, string) {
 	}
 	var wg sync.WaitGroup
 	for i := range prs {
-		wg.Go(func() { prs[i], _ = rating(ctx, prs[i]) })
+		wg.Go(func() { p, _ := rating(ctx, prs[i]); prs[i] = requested(ctx, p) })
 	}
 	wg.Wait()
 	return prs, ""
