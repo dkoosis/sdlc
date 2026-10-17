@@ -84,9 +84,11 @@ func (b bot) asked(p pr) bool {
 // Baseline, 2026-10-02, rough: each merged PR scored by snipe against
 // --outcomes. 0.35 and up, 5 of 6 later fixed; 0.25 to 0.35, 11 of 13;
 // under 0.25, 7 of 13; no score, 6 of 15, all by one docs fix (#48).
+// 2026-10-16, dk: high raised from 0.35 to 0.50. Every PR to this one small
+// package scored 0.35 to 0.46, so every one rated high and the sweep merged none.
 // Tune these as --outcomes grows, and again when snipe's weights_version moves.
 const (
-	high   = 0.35
+	high   = 0.50
 	medium = 0.25
 	small  = 25
 )

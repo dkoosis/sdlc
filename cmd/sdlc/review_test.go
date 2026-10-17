@@ -48,9 +48,9 @@ func TestReviewer(t *testing.T) {
 		{"medium, cubic benched: codex on cubic's turn", pr{Number: 6, Score: at(0.3), Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
 		{"medium, cubic and codex benched: copilot on its own", pr{Number: 4, Score: at(0.3), Files: code(3)}, map[string]bool{"cubic": true, "codex": true}, "copilot"},
 		{"medium, every bot benched: no one", pr{Score: at(0.3), Files: code(3)}, all, ""},
-		{"high: the PR's turn, then dk", pr{Number: 5, Score: at(0.35), Files: code(3)}, nil, "copilot"},
-		{"high, cubic benched: codex", pr{Number: 6, Score: at(0.4), Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
-		{"high, every bot benched: it waits for the rotation's first", pr{Number: 5, Score: at(0.4), Files: code(3)}, all, "cubic"},
+		{"high: the PR's turn, then dk", pr{Number: 5, Score: at(0.5), Files: code(3)}, nil, "copilot"},
+		{"high, cubic benched: codex", pr{Number: 6, Score: at(0.6), Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
+		{"high, every bot benched: it waits for the rotation's first", pr{Number: 5, Score: at(0.6), Files: code(3)}, all, "cubic"},
 		{"on dk's row, markdown only, every bot benched: no bot", pr{Files: []file{{Path: "SPEC.md", Additions: 40}}}, all, ""},
 		{"on dk's row, markdown only: no bot", pr{Files: []file{{Path: "SPEC.md", Additions: 40}}}, nil, ""},
 		{"on dk's row, with code: the PR's turn", pr{Number: 7, Files: []file{{Path: "Makefile", Additions: 4}}}, nil, "codex"},
@@ -76,7 +76,9 @@ func TestRate(t *testing.T) {
 	code := func(lines int) []file { return []file{{Path: "cmd/sdlc/next.go", Additions: lines}} }
 	for want, p := range map[string]pr{
 		"high: it changes SPEC.md, which only dk reviews":                            {Score: at(0.1), Files: []file{{Path: "SPEC.md", Additions: 1}}},
-		"high: snipe scores it 0.40 and it changes 3 lines of code":                  {Score: at(0.4), Files: code(3)},
+		"high: snipe scores it 0.50 and it changes 3 lines of code":                  {Score: at(0.5), Files: code(3)},
+		"medium: snipe scores it 0.49 and it changes 3 lines of code":                {Score: at(0.49), Files: code(3)},
+		"medium: snipe scores it 0.35 and it changes 3 lines of code":                {Score: at(0.35), Files: code(3)},
 		"medium: snipe scores it 0.27 and it changes 78 lines of code":               {Score: at(0.27), Files: code(78)},
 		"low: snipe scores it 0.10 and it changes 25 lines of code":                  {Score: at(0.1), Files: code(25)},
 		"none: snipe scores it 0.10 and it changes 24 lines of code":                 {Score: at(0.1), Files: code(24)},
