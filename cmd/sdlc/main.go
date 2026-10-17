@@ -257,8 +257,8 @@ func report(ctx context.Context, star link) (view, error) {
 		}
 	}
 	v.prs = g.prs
-	s.prs, s.prUnknown, s.benched = v.prs, g.note != "", benched(time.Now())
 	bots, ack := reviewNotes(v.prs, time.Now())
+	s.prs, s.prUnknown, s.benched = v.prs, g.note != "", benched(time.Now()) // after reviewNotes benches silences
 	v.notes = append(v.notes, bots...)
 	v.notes = append(v.notes, g.findings...)
 	if found {

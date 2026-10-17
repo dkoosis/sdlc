@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -101,13 +102,30 @@ const (
 // rotation is the bots that take turns on the PRs that get one, in order.
 var rotation = []bot{cubic, codex, copilot}
 
-// say is a comment or a review on a PR.
+// say is a comment or a review on a PR. At is when it was posted: gh
+// names it createdAt on a comment and submittedAt on a review.
 type say struct {
 	Author struct {
 		Login string `json:"login"`
 	} `json:"author"`
 	Body string    `json:"body"`
 	At   time.Time `json:"createdAt"`
+}
+
+func (s *say) UnmarshalJSON(data []byte) error {
+	type plain say
+	var r struct {
+		plain
+		Submitted time.Time `json:"submittedAt"`
+	}
+	if err := json.Unmarshal(data, &r); err != nil {
+		return err
+	}
+	*s = say(r.plain)
+	if s.At.IsZero() {
+		s.At = r.Submitted
+	}
+	return nil
 }
 
 // codeLines is the lines p adds and removes outside markdown and Go tests.
@@ -322,11 +340,14 @@ func silences(p pr, now time.Time) []bench {
 			continue
 		}
 		why := silentWhy + p.name() + " since it was asked on " + at.Local().Format("Jan 2 at 15:04")
-		for _, c := range slices.Backward(p.Comments) {
-			if c.Author.Login == b.login && !c.At.Before(at) {
-				why += fmt.Sprintf("; it said %q", firstLine(uncommented(c.Body), 100))
-				break
+		var last *say
+		for _, c := range slices.Concat(p.Comments, p.Reviews) {
+			if c.Author.Login == b.login && !c.At.Before(at) && (last == nil || !c.At.Before(last.At)) {
+				last = &c
 			}
+		}
+		if last != nil {
+			why += fmt.Sprintf("; it said %q", firstLine(uncommented(last.Body), 100))
 		}
 		out = append(out, bench{name: b.name, until: at.Local().AddDate(0, 0, 1).Format(time.DateOnly), why: why})
 	}
@@ -584,8 +605,9 @@ const overdue = 2 * time.Hour
 // reviewNotes is what the banner says about the bots, so a bot that stops
 // reviewing is seen the same day and not weeks later: each bot benched
 // (benchFile), by its vendor, its limit notice or its silence on one of
-// prs, and each bot whose quota check broke (quotaFile). A silence on prs
-// that no sweep or merge has benched yet is said all the same.
+// prs, and each bot whose quota check broke (quotaFile). It benches each
+// silence on prs first, so the next step and every PR shipped after it
+// route around the bot.
 //
 // Each note is on the first banner that sees its cause, the bot and its
 // why, and not after. ack writes seenFile, the causes that still hold, once
@@ -605,11 +627,18 @@ func reviewNotes(prs []pr, now time.Time) (notes []string, ack func()) {
 			notes = append(notes, line)
 		}
 	}
+	for _, p := range prs {
+		benchSilences(p, now)
+	}
 	held := benches(now)
 	for _, p := range prs {
 		for _, s := range silences(p, now) {
-			if s.until > now.Format(time.DateOnly) && !slices.ContainsFunc(held, func(h bench) bool { return h.name == s.name }) {
-				held = append(held, s)
+			// a bot asked anew the same day holds its first bench; the note
+			// names the last ask
+			if i := slices.IndexFunc(held, func(h bench) bool {
+				return h.name == s.name && h.until == s.until && strings.HasPrefix(h.why, silentWhy)
+			}); i >= 0 {
+				held[i] = s
 			}
 		}
 	}

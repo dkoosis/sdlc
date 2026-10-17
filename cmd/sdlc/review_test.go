@@ -235,6 +235,15 @@ func TestSilenceBenches(t *testing.T) {
 	if got := benchSilences(with(ago("dkoosis", codex.ask, 30*time.Hour)), now); len(got) != 0 {
 		t.Errorf("an ask from yesterday benches no one today: %v", got)
 	}
+	// a reply as a review object, as copilot's error is, is quoted too
+	p = with()
+	p.Requested = now.Add(-3 * time.Hour)
+	var refusal say
+	must(t, decode(`{"author":{"login":"`+copilot.login+`"},"body":"Copilot encountered an error and was unable to review this pull request.","submittedAt":"`+now.Add(-2*time.Hour).Format(time.RFC3339)+`"}`, &refusal))
+	p.Reviews = []say{refusal}
+	if got := silences(p, now); len(got) != 1 || !strings.HasSuffix(got[0].why, `; it said "Copilot encountered an error and was unable to review this pull request."`) {
+		t.Errorf("copilot's review-object reply is not quoted: %v", got)
+	}
 }
 
 // A reviewer is benched until its day; a day that has come frees it.
@@ -334,6 +343,10 @@ func TestReviewNotes(t *testing.T) {
 	if want := `cubic benched until 2026-10-13 (has not reviewed #6 since it was asked on Oct 12 at 07:00; it said "You have used your monthly review quota."): sdlc asks the next bot in turn until then`; len(got) != 1 || got[0] != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
+	if !benched(now)["cubic"] {
+		t.Error("the banner said cubic is benched but did not bench it, so the next step still routes PRs to it")
+	}
+	must(t, os.Remove(benchFile()))
 	// Shown once, the silence is not noted again, an hour later or once a
 	// sweep has benched the bot for it (sdlc-sow.17).
 	quiet := asked(5 * time.Hour)
