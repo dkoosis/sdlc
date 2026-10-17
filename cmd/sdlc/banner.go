@@ -37,7 +37,8 @@ func bannerStyle() style {
 	return color
 }
 
-// banner is the report laid out to scan: ▌ the North Star, the bar on
+// banner is the report laid out to scan: ⚠ first, that this sdlc is an
+// old copy, when it is; ▌ the North Star, the bar on
 // every wrapped line and each line a link to its note; ◼ the epic and how
 // many of its beads are merged, in review and to build; its goal's line; the last
 // session's recap, dimmed, under the epic or alone; ◼ each other open epic and its
@@ -51,6 +52,9 @@ func bannerStyle() style {
 // when color does not.
 func banner(v view, st style, width int) string {
 	var b strings.Builder
+	if v.stale != "" {
+		fmt.Fprintf(&b, "%s %s\n\n", st.sgr("38;5;179", "⚠"), st.sgr("1", wrap(v.stale, width-2, "  ")))
+	}
 	for i, line := range strings.Split(wrap(v.star.text, width-4, ""), "\n") {
 		if v.star.url != "" && st != plain {
 			line = "\x1b]8;;" + v.star.url + "\x1b\\" + line + "\x1b]8;;\x1b\\"

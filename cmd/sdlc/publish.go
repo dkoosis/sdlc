@@ -222,3 +222,50 @@ func installedPlugins(ctx context.Context) (map[string]installed, error) {
 	}
 	return byID, err
 }
+
+// outdated says, in dk's words, that this sdlc is an old copy, or is "":
+// exe runs from the plugin cache under home, and the copy installed there
+// now is another. Claude Code puts a plugin's bin/ on PATH when the session
+// starts, so an update since (freshen) leaves the session on the old copy
+// until it restarts; that copy can misread a PR and wait on it for good.
+// A run from a checkout is never outdated.
+func outdated(exe, home string) string {
+	plugins := filepath.Join(home, ".claude", "plugins")
+	if !strings.HasPrefix(exe, filepath.Join(plugins, "cache")+string(filepath.Separator)) {
+		return ""
+	}
+	root := filepath.Dir(filepath.Dir(exe)) // exe is <root>/.bin/sdlc
+	data, _ := os.ReadFile(filepath.Join(plugins, "installed_plugins.json"))
+	var list struct {
+		Plugins map[string][]struct {
+			Path    string    `json:"installPath"`
+			Updated time.Time `json:"lastUpdated"`
+		} `json:"plugins"`
+	}
+	if decode(string(data), &list) != nil {
+		return ""
+	}
+	for _, copies := range list.Plugins {
+		var newer *time.Time
+		for _, c := range copies {
+			if c.Path == root {
+				newer = nil
+				break
+			}
+			if filepath.Dir(c.Path) == filepath.Dir(root) {
+				newer = &c.Updated
+			}
+		}
+		if newer != nil {
+			return "sdlc was updated " + newer.Local().Format("on Jan 2 at 15:04") + ", after this session started, and this session still runs the old copy, which can misread PRs and reviews: restart Claude Code to use the new one"
+		}
+	}
+	return ""
+}
+
+// selfOutdated is outdated for the running sdlc.
+func selfOutdated() string {
+	exe, _ := os.Executable()
+	exe, _ = filepath.EvalSymlinks(exe)
+	return outdated(exe, os.Getenv("HOME"))
+}
