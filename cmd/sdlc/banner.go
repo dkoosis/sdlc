@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -44,7 +45,8 @@ func bannerStyle() style {
 // session's recap, dimmed, under the epic or alone; ◼ each other open epic and its
 // goal's line; under "Other open work", ○ each open bead with no open epic,
 // with its open PR when it has one; ⎇ the branch, when it is not a clean
-// main, and its counts that are not zero; ◇ each other open PR; ! each
+// main, and its counts that are not zero; ◇ each other open PR, with how
+// long it has been open; ! each
 // source that could not answer,
 // dimmed; ▶ the next step and its stage, with why, dimmed; ~ each bot on
 // pace to run out of quota before it resets, dimmed. A step that
@@ -110,7 +112,7 @@ func banner(v view, st style, width int) string {
 		b.WriteString(line + "\n")
 	}
 	for _, p := range prs {
-		fmt.Fprintf(&b, "◇ #%d %s\n", p.Number, wrap(p.Title+" · CI "+p.ci()+review(p), width-4-len(strconv.Itoa(p.Number)), "  "))
+		fmt.Fprintf(&b, "◇ #%d %s\n", p.Number, wrap(p.Title+" · CI "+p.ci()+review(p)+age(p, time.Now()), width-4-len(strconv.Itoa(p.Number)), "  "))
 	}
 	for _, n := range v.notes {
 		fmt.Fprintf(&b, "%s\n", st.sgr("38;5;245", "! "+n))
@@ -150,6 +152,21 @@ func review(p pr) string {
 		return " · approved"
 	}
 	return ""
+}
+
+// age is how long p has been open, " · open 5h" or " · open 2d", so a PR
+// that has waited long is seen; "" when its opening was not read.
+func age(p pr, now time.Time) string {
+	switch open := now.Sub(p.CreatedAt); {
+	case p.CreatedAt.IsZero():
+		return ""
+	case open < time.Hour:
+		return " · open under 1h"
+	case open < 24*time.Hour:
+		return fmt.Sprintf(" · open %dh", int(open.Hours()))
+	default:
+		return fmt.Sprintf(" · open %dd", int(open.Hours()/24))
+	}
 }
 
 // wrap breaks s into lines of at most width runes, starting each line
