@@ -215,6 +215,7 @@ type view struct {
 	notes []string
 	next  step
 	pace  []string // each bot on pace to run out of quota before it resets
+	stale string   // that this sdlc is an old copy (outdated), or ""
 }
 
 // epicView is what the banner shows of the current epic.
@@ -285,6 +286,7 @@ func report(ctx context.Context, star link) (view, error) {
 			v.notes = append(v.notes, n)
 		}
 	}
+	v.stale = selfOutdated() // after freshen, which may have installed a newer one
 	ack()
 	return v, nil
 }
