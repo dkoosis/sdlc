@@ -195,15 +195,17 @@ const ratingStatus = "sdlc/review"
 // rating is p with the rating its head commit carries, read and never
 // written: the banner reads PRs this way. A head with none is routed on
 // rate alone, with no score; merge and the sweep rate it (rated) first.
-func rating(ctx context.Context, p pr) pr {
+// The error is gh's, when the head is rated but the read failed.
+func rating(ctx context.Context, p pr) (pr, error) {
 	if !slices.ContainsFunc(p.Checks, func(c check) bool { return c.Context == ratingStatus }) {
 		p.Unscored = "its head is not rated yet; sdlc merge rates it"
-		return p
+		return p, nil
 	}
 	gh, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
-	p.Rating, _ = command(gh, "gh", "api", "repos/{owner}/{repo}/commits/"+p.Head+"/statuses", "--jq", `first(.[]|select(.context=="`+ratingStatus+`")).description`)
-	return p
+	var err error
+	p.Rating, err = command(gh, "gh", "api", "repos/{owner}/{repo}/commits/"+p.Head+"/statuses", "--jq", `first(.[]|select(.context=="`+ratingStatus+`")).description`)
+	return p, err
 }
 
 // rated is p with the rating its head commit carries. A head with none is
@@ -211,7 +213,7 @@ func rating(ctx context.Context, p pr) pr {
 // old rating cannot stay current. If GitHub does not take it, p is routed
 // on rate alone.
 func rated(ctx context.Context, p pr) pr {
-	if p = rating(ctx, p); p.Rating != "" {
+	if p, _ = rating(ctx, p); p.Rating != "" {
 		return p
 	}
 	p.Score, p.Unscored = score(ctx, p)
