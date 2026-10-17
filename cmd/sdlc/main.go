@@ -258,7 +258,7 @@ func report(ctx context.Context, star link) (view, error) {
 	}
 	v.prs = g.prs
 	s.prs, s.prUnknown, s.benched = v.prs, g.note != "", benched(time.Now())
-	bots, ack := reviewNotes(v.prs, time.Now())
+	bots, ack := reviewNotes(v.prs, g.repo, time.Now())
 	v.notes = append(v.notes, bots...)
 	if found {
 		m, r, b := s.counts()
@@ -289,10 +289,11 @@ func report(ctx context.Context, star link) (view, error) {
 }
 
 // github is what the report reads from GitHub: the open PRs, the last
-// merged ones, and a note when gh could not answer.
+// merged ones, a note when gh could not answer, and the repo's origin when
+// the open PRs were read.
 type github struct {
-	prs, merged      []pr
-	note, mergedNote string
+	prs, merged            []pr
+	note, mergedNote, repo string
 }
 
 // readGitHub reads GitHub in the background, while the report reads bd, and
@@ -318,6 +319,8 @@ func readGitHub(ctx context.Context) <-chan github {
 		g.prs, g.note = openPRs(ctx)
 		if m := <-merged; g.note == "" {
 			g.merged, g.mergedNote = m.merged, m.mergedNote
+			origin, _ := command(ctx, "git", "remote", "get-url", "origin")
+			g.repo = strings.TrimSpace(origin)
 		}
 		gh <- g
 	}()

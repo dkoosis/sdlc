@@ -11,7 +11,8 @@ import (
 
 // tidy removes branches whose PR merged or whose upstream is gone, and
 // leftover worktrees; it keeps and names a stash, an unpushed branch, a
-// merged branch with new commits, a dirty worktree and a detached commit.
+// merged branch with new commits, a dirty worktree and a detached commit. It
+// keeps a locked worktree, whose work is all on GitHub, without naming it.
 func TestTidy(t *testing.T) {
 	ctx := t.Context()
 	root, _ := filepath.EvalSymlinks(t.TempDir())
@@ -45,6 +46,7 @@ func TestTidy(t *testing.T) {
 	git(work, "switch", "-q", "-c", "unpushed", "main")
 	git(work, "commit", "-q", "--allow-empty", "-m", "unpushed")
 	git(work, "worktree", "add", "-q", root+"/leftover", "-b", "leftover", "main")
+	git(work, "worktree", "add", "-q", "--lock", root+"/busy", "-b", "busy", "main")
 	git(work, "switch", "-q", "main")
 	git(work, "push", "-q", "origin", "--delete", "gone")
 	// origin/main moves ahead of the local main
@@ -59,7 +61,7 @@ func TestTidy(t *testing.T) {
 	git(work, "add", "f")
 	git(work, "stash", "-q")
 
-	removed, unsaved, err := tidy(ctx, work, func(b string) []string { return heads[b] }, false, true)
+	removed, unsaved, err := tidy(ctx, work, func(b string) []string { return heads[b] }, false, false, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,10 +82,13 @@ func TestTidy(t *testing.T) {
 	if branches := git(work, "branch", "--format=%(refname:short)"); strings.Contains(branches, "merged") || !strings.Contains(branches, "unpushed") {
 		t.Errorf("branches = %q, want unpushed kept and merged gone", branches)
 	}
+	if _, err := os.Stat(root + "/busy"); err != nil {
+		t.Errorf("the locked worktree was removed: %v", err)
+	}
 
 	// With no remote, tidy keeps nothing back.
 	git(work, "remote", "remove", "origin")
-	removed, unsaved, err = tidy(ctx, work, func(string) []string { return nil }, false, true)
+	removed, unsaved, err = tidy(ctx, work, func(string) []string { return nil }, false, false, true)
 	if err != nil || len(unsaved) != 0 || !slices.Equal(removed, []string{"nothing: no remote to tidy against"}) {
 		t.Errorf("no remote: removed %q, unsaved %q, err %v", removed, unsaved, err)
 	}
@@ -122,11 +127,11 @@ func TestTidyUnattendedStaysOnBranch(t *testing.T) {
 	git("push", "-q", "origin", "here:main")
 	git("worktree", "add", "-q", "--lock", root+"/busy", "done")
 
-	removed, kept, err := tidy(ctx, root+"/work", func(b string) []string { return heads[b] }, true, true)
+	removed, kept, err := tidy(ctx, root+"/work", func(b string) []string { return heads[b] }, true, false, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(kept, "worktree "+root+"/busy: in use") || slices.Contains(removed, "branch done") || !slices.Contains(removed, "main moved to origin/main") || slices.Contains(removed, "branch here") {
+	if _, err := os.Stat(root + "/busy"); err != nil || len(kept) != 0 || slices.Contains(removed, "branch done") || !slices.Contains(removed, "main moved to origin/main") || slices.Contains(removed, "branch here") {
 		t.Errorf("removed %q, kept %q: want the locked worktree, its branch and here kept, main moved", removed, kept)
 	}
 	if cur := git("rev-parse", "--abbrev-ref", "HEAD"); cur != "here" {
@@ -136,7 +141,48 @@ func TestTidyUnattendedStaysOnBranch(t *testing.T) {
 		t.Errorf("main at %s, origin/main at %s", main, origin)
 	}
 	git("worktree", "unlock", root+"/busy")
-	if removed, _, err = tidy(ctx, root+"/work", func(b string) []string { return heads[b] }, true, true); err != nil || !slices.Contains(removed, "branch done") {
+	if removed, _, err = tidy(ctx, root+"/work", func(b string) []string { return heads[b] }, true, false, true); err != nil || !slices.Contains(removed, "branch done") {
 		t.Errorf("unlocked: removed %q, err %v; want branch done deleted", removed, err)
+	}
+}
+
+// With a peer holding the repo, tidy keeps every worktree but still names
+// the work in them that is not on GitHub, so wrap does not write the handoff
+// without it.
+func TestTidyPeerNamesHeldWork(t *testing.T) {
+	ctx := t.Context()
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	git := func(dir string, args ...string) {
+		t.Helper()
+		if _, err := command(ctx, "git", append([]string{"-C", dir, "-c", "user.email=a@b", "-c", "user.name=a", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"}, args...)...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	work := root + "/work"
+	git(root, "init", "-q", "--bare", "-b", "main", root+"/origin.git")
+	git(root, "clone", "-q", root+"/origin.git", work)
+	git(work, "commit", "-q", "--allow-empty", "-m", "one")
+	git(work, "push", "-q", "origin", "main")
+	git(work, "worktree", "add", "-q", root+"/dirty", "-b", "dirty", "main")
+	git(work, "worktree", "add", "-q", root+"/ahead", "-b", "ahead", "main")
+	git(root+"/ahead", "commit", "-q", "--allow-empty", "-m", "ahead")
+	if err := os.WriteFile(root+"/dirty/f", nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, unsaved, err := tidy(ctx, work, func(string) []string { return nil }, false, true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(unsaved, "\n")
+	for _, want := range []string{"uncommitted changes in worktree " + root + "/dirty", "branch ahead: 1 commits not on GitHub"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("unsaved = %q, want %q", got, want)
+		}
+	}
+	for _, wt := range []string{"/dirty", "/ahead"} {
+		if _, err := os.Stat(root + wt); err != nil {
+			t.Errorf("worktree %s removed with a peer holding the repo: %v", wt, err)
+		}
 	}
 }

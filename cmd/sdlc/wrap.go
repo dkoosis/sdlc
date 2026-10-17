@@ -18,8 +18,8 @@ import (
 // the session changed, for the session to judge. --tidy-only is the plugin's
 // tidy, run after every session.
 type Wrap struct {
-	TidyOnly   bool `help:"Only tidy the checkout and say what changed."`
-	Unattended bool `help:"No one is watching: never switch the checked-out branch, and refuse while loto shows another session holding the repo."`
+	TidyOnly   bool `help:"Only tidy the checkout and say what changed. Tidy keeps locked worktrees and the one it runs in, and every worktree while loto shows another session holding the repo."`
+	Unattended bool `help:"No one is watching: never switch the checked-out branch."`
 	NoFetch    bool `help:"Tidy against origin as last fetched."`
 }
 
@@ -171,27 +171,31 @@ func sessionStart(f string) (string, bool) {
 
 // cleanUp runs tidy on the checkout and, where loto is installed, loto
 // doctor -repair, and returns what they removed and the work kept that is
-// not on GitHub. Unattended, it touches nothing while loto shows another
-// session holding the repo: a shared tree may be in use.
+// not on GitHub. While loto shows another session holding the repo, tidy
+// keeps every worktree and the checked-out branch: the peer may be in one.
 func cleanUp(ctx context.Context, unattended, fetch bool) (removed, unsaved []string, err error) {
 	common, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
 		return nil, nil, err
 	}
 	_, lerr := exec.LookPath("loto")
-	if unattended && lerr == nil {
+	var peer string
+	if lerr == nil {
 		status, serr := command(ctx, "loto", "status")
 		if serr != nil {
 			return nil, nil, fmt.Errorf("tidy refused: loto status: %w", serr)
 		}
 		if h := otherHolder(status); h != "" {
-			return nil, nil, fmt.Errorf("tidy refused: loto shows another session holding the repo: %s", h)
+			peer = "no worktree: loto shows another session holding the repo: " + h
 		}
 	}
 	removed, unsaved, err = tidy(ctx, filepath.Dir(common), func(b string) []string {
 		heads, _ := command(ctx, "gh", "pr", "list", "--head", b, "--state", "merged", "--json", "headRefOid", "--jq", ".[].headRefOid")
 		return strings.Fields(heads)
-	}, unattended, fetch)
+	}, unattended, peer != "", fetch)
+	if peer != "" {
+		removed = append(removed, peer)
+	}
 	if lerr != nil {
 		return removed, unsaved, err
 	}
