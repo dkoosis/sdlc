@@ -42,8 +42,11 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 
 // sweepPRs gives each open PR, oldest first, drafts skipped, its step; with
 // only, just the PRs it names. rounds counts each PR's rounds of answers
-// across the sweep.
+// across the sweep. An old copy of sdlc (outdated) touches none.
 func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, rounds map[int]int) error {
+	if old := selfOutdated(); old != "" {
+		return errors.New(old)
+	}
 	var open []pr
 	if err := ghJSON(ctx, &open, "pr", "list", "--state", "open", "--json", "number,isDraft"); err != nil {
 		return err
@@ -67,12 +70,16 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 // gets the shorter of s.Minutes and what is left. After each bead it gives
 // the PRs it has shipped their step again, so findings bots left on them
 // while it ran are answered before it ends (sdlc-sow.22). Before each, it
-// closes the beads merged PRs close. It stops at the
+// closes the beads merged PRs close. It stops once sdlc is an old copy
+// (outdated), as a merge in sdlc's own repo makes it, and at the
 // first bead whose builder leaves the checkout dirty.
 func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) error {
 	tried, shipped := map[string]bool{}, map[int]bool{}
 	end := time.Now().Add(s.T)
 	for left := s.T; left > 0; left = time.Until(end) {
+		if old := selfOutdated(); old != "" {
+			return errors.New(old)
+		}
 		s.Minutes = min(s.Minutes, left.Minutes())
 		closed, err := closeMergedBeads(ctx)
 		if err := write(out, strings.Join(append(closed, ""), "\n")); err != nil {

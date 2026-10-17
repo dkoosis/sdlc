@@ -39,6 +39,9 @@ const threadsQuery = `query($owner: String!, $repo: String!, $n: Int!) {
 }`
 
 func (m Merge) run(ctx context.Context, out io.Writer) error {
+	if old := selfOutdated(); old != "" {
+		return errors.New(old)
+	}
 	n := strconv.Itoa(m.PR)
 	p, threads, err := readPR(ctx, n)
 	if err != nil {
