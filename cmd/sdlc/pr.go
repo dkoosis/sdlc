@@ -174,7 +174,7 @@ func openPRs(ctx context.Context) ([]pr, string) {
 	}
 	var wg sync.WaitGroup
 	for i := range prs {
-		wg.Go(func() { prs[i] = rating(ctx, prs[i]) })
+		wg.Go(func() { prs[i], _ = rating(ctx, prs[i]) })
 	}
 	wg.Wait()
 	return prs, ""
@@ -206,7 +206,8 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) []string {
 			return !slices.ContainsFunc(open, func(b bead) bool { return b.ID == id })
 		})
 		if len(ids) > 0 {
-			if err := sayUnreviewed(ctx, rating(ctx, p)); err != nil {
+			r, _ := rating(ctx, p)
+			if err := sayUnreviewed(ctx, r); err != nil {
 				said = append(said, err.Error())
 				continue
 			}

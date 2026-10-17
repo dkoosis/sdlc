@@ -7,6 +7,7 @@ import (
 	"io"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -91,11 +92,23 @@ func readPR(ctx context.Context, n string) (pr, []thread, error) {
 func land(ctx context.Context, p pr) (string, error) {
 	n := strconv.Itoa(p.Number)
 	if p.State == "MERGED" {
-		noted := sayUnreviewed(ctx, rating(ctx, p))
+		r, _ := rating(ctx, p)
+		noted := sayUnreviewed(ctx, r)
 		msg, err := settle(ctx, p, "#"+n+" was already merged\n")
 		return msg, errors.Join(noted, err)
 	}
-	if _, err := command(ctx, "gh", "pr", "merge", n, "--squash", "--delete-branch"); err != nil {
+	// With --repo, gh deletes only the remote branch and leaves the checkout
+	// alone: a local branch switch or delete, refused by loto while a peer
+	// shares the checkout, would fail the merge after GitHub had made it, and
+	// settle would not run. wrap's tidy deletes the merged local branch.
+	// The URL keeps the host, so --repo is HOST/OWNER/REPO and an enterprise
+	// checkout merges on its own host.
+	url, err := command(ctx, "gh", "repo", "view", "--json", "url", "--jq", ".url")
+	if err != nil {
+		return "", err
+	}
+	repo := strings.TrimPrefix(url, "https://")
+	if _, err := command(ctx, "gh", "pr", "merge", n, "--squash", "--delete-branch", "--repo", repo); err != nil {
 		return "", err
 	}
 	noted := sayUnreviewed(ctx, p)
@@ -114,7 +127,7 @@ func settle(ctx context.Context, p pr, msg string) (string, error) {
 		}
 		msg += "closed " + id + "\n"
 	}
-	// gh moves the checkout to main when it was on the PR's branch
+	// on main, pull moves the tree with it; on any other branch, fetch moves only the ref
 	branch, err := command(ctx, "git", "branch", "--show-current")
 	forward := []string{"fetch", "origin", "main:main"}
 	if branch == "main" {

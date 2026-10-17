@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -23,7 +24,10 @@ const clean = "clean"
 // recorded quota.
 func outcomes(ctx context.Context) (string, error) {
 	var prs []pr
-	err := ghJSON(ctx, &prs, "pr", "list", "--state", "merged", "--limit", "50", "--json", "number,title,mergedAt,body,reviews,comments")
+	err := ghJSON(ctx, &prs, "pr", "list", "--state", "merged", "--limit", "50", "--json", "number,title,mergedAt,body,reviews,comments,headRefOid,statusCheckRollup")
+	for i := 0; err == nil && i < len(prs); i++ {
+		prs[i], err = rating(ctx, prs[i]) // a failed read is not "unrated"
+	}
 	var all []pr // every merged PR a fix or a handoff could name, not only the last 50
 	if err == nil {
 		err = ghJSON(ctx, &all, "pr", "list", "--state", "merged", "--limit", "500", "--json", "number,title,mergedAt,body")
@@ -41,15 +45,7 @@ func outcomes(ctx context.Context) (string, error) {
 		return "", err
 	}
 	var b strings.Builder
-	fixed := 0
-	for _, p := range prs {
-		by := fixedBy(p, fixes)
-		if by != clean {
-			fixed++
-		}
-		fmt.Fprintf(&b, "#%d %s: %s\n", p.Number, p.Title, by)
-	}
-	fmt.Fprintf(&b, "fixed after merge: %d of the last %d\n", fixed, len(prs))
+	b.WriteString(prLines(prs, fixes))
 	b.WriteString(botRates(prs, fixes))
 	b.WriteString(followed(hs, byID, all, time.Now()))
 	for _, line := range paces(time.Now(), true) {
@@ -57,6 +53,40 @@ func outcomes(ctx context.Context) (string, error) {
 	}
 	return b.String(), nil
 }
+
+// prLines is a line for each PR: its snipe score and rating level, and
+// whether a fix touched its lines later; a dash where it has none. Then,
+// for each level, how many of its PRs were fixed later, so dk can tune the
+// thresholds (high, medium) from evidence.
+func prLines(prs []pr, fixes []fix) string {
+	var b strings.Builder
+	fixed := 0
+	rated, rfixed := map[string]int{}, map[string]int{}
+	for _, p := range prs {
+		by := fixedBy(p, fixes)
+		level, why, _ := strings.Cut(p.Rating, ": ")
+		rated[level]++
+		if by != clean {
+			fixed++
+			rfixed[level]++
+		}
+		s := "-"
+		if m := scored.FindStringSubmatch(why); m != nil {
+			s = m[1]
+		}
+		fmt.Fprintf(&b, "#%d %s: %s %s, %s\n", p.Number, p.Title, s, cmp.Or(level, "-"), by)
+	}
+	fmt.Fprintf(&b, "fixed after merge: %d of the last %d\n", fixed, len(prs))
+	for _, level := range slices.Sorted(maps.Keys(rated)) {
+		if level != "" {
+			fmt.Fprintf(&b, "rated %s: %d of %d fixed later\n", level, rfixed[level], rated[level])
+		}
+	}
+	return b.String()
+}
+
+// scored finds the score in a rating's reason (weight, review.go).
+var scored = regexp.MustCompile(`snipe scores it (\d+\.\d+)`)
 
 // botRates is, for each bot that reviewed any of prs, how many of those PRs
 // were fixed later, and the same for the PRs no bot reviewed, so dk can see

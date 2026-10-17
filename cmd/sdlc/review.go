@@ -197,15 +197,17 @@ const ratingStatus = "sdlc/review"
 // rating is p with the rating its head commit carries, read and never
 // written: the banner reads PRs this way. A head with none is routed on
 // rate alone, with no score; merge and the sweep rate it (rated) first.
-func rating(ctx context.Context, p pr) pr {
+// The error is gh's, when the head is rated but the read failed.
+func rating(ctx context.Context, p pr) (pr, error) {
 	if !slices.ContainsFunc(p.Checks, func(c check) bool { return c.Context == ratingStatus }) {
 		p.Unscored = "its head is not rated yet; sdlc merge rates it"
-		return p
+		return p, nil
 	}
 	gh, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
-	p.Rating, _ = command(gh, "gh", "api", "repos/{owner}/{repo}/commits/"+p.Head+"/statuses", "--jq", `first(.[]|select(.context=="`+ratingStatus+`")).description`)
-	return p
+	var err error
+	p.Rating, err = command(gh, "gh", "api", "repos/{owner}/{repo}/commits/"+p.Head+"/statuses", "--jq", `first(.[]|select(.context=="`+ratingStatus+`")).description`)
+	return p, err
 }
 
 // rated is p with the rating its head commit carries. A head with none is
@@ -213,7 +215,7 @@ func rating(ctx context.Context, p pr) pr {
 // old rating cannot stay current. If GitHub does not take it, p is routed
 // on rate alone.
 func rated(ctx context.Context, p pr) pr {
-	if p = rating(ctx, p); p.Rating != "" {
+	if p, _ = rating(ctx, p); p.Rating != "" {
 		return p
 	}
 	p.Score, p.Unscored = score(ctx, p)
@@ -297,16 +299,15 @@ func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool
 	return b, b.asked(p), true
 }
 
-// askedAt is whether bot b has been asked to review p by comment, and when.
+// askedAt is whether bot b has been asked to review p by comment, and when
+// it was last asked: a new ask starts its wait anew.
 func askedAt(p pr, b bot) (bool, time.Time) {
-	if b.ask == "" {
-		return false, time.Time{}
+	for _, c := range slices.Backward(p.Comments) {
+		if b.ask != "" && strings.TrimSpace(c.Body) == b.ask {
+			return true, c.At
+		}
 	}
-	i := slices.IndexFunc(p.Comments, func(c say) bool { return strings.TrimSpace(c.Body) == b.ask })
-	if i < 0 {
-		return false, time.Time{}
-	}
-	return true, p.Comments[i].At
+	return false, time.Time{}
 }
 
 // replied is whether bot b has said anything on p since it was asked at at.
@@ -422,56 +423,21 @@ func benchFile() string {
 const overdue = 2 * time.Hour
 
 // reviewNotes is what the banner says about the bots, so a bot that stops
-// reviewing is seen the same day and not weeks later: each bot newly
-// benched or whose check newly broke (botNotes); and each open PR whose bot was asked over two hours ago and
-// has not reviewed, with what the bot last said there, if anything, even
-// once the PR has passed it over (awaits). Codex and cubic show no quota
-// anywhere sdlc can read, so a silence on the PR is the sign. A bot asked by
-// review request leaves no comment to date the ask by, so its silence is not
-// noted. ack marks botNotes' causes seen, once the banner holds them.
-func reviewNotes(prs []pr, now time.Time) (notes []string, ack func()) {
-	notes, ack = botNotes(now)
-	for _, p := range prs {
-		if reviewedBy(p) != "" {
-			continue
-		}
-		for _, b := range rotation {
-			asked, at := askedAt(p, b)
-			if !asked || now.Sub(at) < overdue {
-				continue
-			}
-			note := fmt.Sprintf("#%d: %s was asked %dh ago and has not reviewed", p.Number, b.name, int(now.Sub(at).Hours()))
-			for _, c := range slices.Backward(p.Comments) {
-				if c.Author.Login == b.login && !c.At.Before(at) {
-					note += fmt.Sprintf("; it said %q", firstLine(c.Body, 100))
-					break
-				}
-			}
-			notes = append(notes, note)
-		}
-	}
-	return notes, ack
-}
-
-// seenFile is the causes the banner has shown, a line "name<TAB>why" each,
-// beside benchFile.
-func seenFile() string {
-	return filepath.Join(filepath.Dir(benchFile()), "seen.tsv")
-}
-
-// plans is where each bot's plan, flex capacity or credits are bought.
-var plans = map[string]string{
-	"cubic":   "https://www.cubic.dev/settings",
-	"codex":   "https://chatgpt.com/codex/settings/usage",
-	"copilot": "https://github.com/settings/copilot",
-}
-
-// botNotes is a line for each bot benched (benchFile) or whose quota check
-// broke (quotaFile), on the first banner that sees its cause and not after:
-// the cause is the bot and its why. ack writes seenFile, the causes that
-// still hold, so one that ends and comes back is shown again; forget drops a
-// bot's causes when sdlc sees it usable or benches it anew between banners.
-func botNotes(now time.Time) (notes []string, ack func()) {
+// reviewing is seen the same day and not weeks later: each bot benched
+// (benchFile) or whose quota check broke (quotaFile); and each open PR whose
+// bot was asked over two hours ago and has not reviewed, with what the bot
+// last said there, if anything. Codex and cubic show no quota anywhere sdlc
+// can read, so a silence on the PR is the sign. A bot asked by review
+// request leaves no comment to date the ask by, so its silence is not noted.
+//
+// Each note is on the first banner that sees its cause and not after, even
+// once the PR has passed the bot over: the cause is the bot and its why, or
+// the PR, by repo, and the ask. ack writes seenFile, the causes that still
+// hold, once the banner holds them, so one that ends and comes back is
+// shown again; it keeps the PR causes of every other repo, and of this one
+// when repo is "" because its PRs could not be read. forget drops a bot's
+// causes when sdlc sees it usable or benches it anew between banners.
+func reviewNotes(prs []pr, repo string, now time.Time) (notes []string, ack func()) {
 	data, _ := os.ReadFile(seenFile())
 	seen := strings.Split(string(data), "\n")
 	var causes []string
@@ -495,7 +461,44 @@ func botNotes(now time.Time) (notes []string, ack func()) {
 			note(f[0], f[3], f[0]+"'s quota check broke ("+f[3]+"): sdlc still asks it, and a limit notice in its reply on a PR still benches it")
 		}
 	}
+	for _, p := range prs {
+		if reviewedBy(p) != "" {
+			continue
+		}
+		for _, b := range rotation {
+			asked, at := askedAt(p, b)
+			if !asked || now.Sub(at) < overdue {
+				continue
+			}
+			line := fmt.Sprintf("#%d: %s was asked %dh ago and has not reviewed", p.Number, b.name, int(now.Sub(at).Hours()))
+			for _, c := range slices.Backward(p.Comments) {
+				if c.Author.Login == b.login && !c.At.Before(at) {
+					line += fmt.Sprintf("; it said %q", firstLine(c.Body, 100))
+					break
+				}
+			}
+			note(fmt.Sprintf("%s#%d", repo, p.Number), b.name+" asked "+at.UTC().Format(time.RFC3339), line)
+		}
+	}
+	for _, cause := range seen {
+		if name, _, _ := strings.Cut(cause, "\t"); strings.Contains(name, "#") && (repo == "" || !strings.HasPrefix(name, repo+"#")) && !slices.Contains(causes, cause) {
+			causes = append(causes, cause)
+		}
+	}
 	return notes, func() { writeSeen(causes) }
+}
+
+// seenFile is the causes the banner has shown, a line "name<TAB>why" each,
+// beside benchFile; a PR's name is its repo's origin and "#N".
+func seenFile() string {
+	return filepath.Join(filepath.Dir(benchFile()), "seen.tsv")
+}
+
+// plans is where each bot's plan, flex capacity or credits are bought.
+var plans = map[string]string{
+	"cubic":   "https://www.cubic.dev/settings",
+	"codex":   "https://chatgpt.com/codex/settings/usage",
+	"copilot": "https://github.com/settings/copilot",
 }
 
 // writeSeen puts causes in seenFile, or removes it when there are none.

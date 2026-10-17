@@ -54,7 +54,7 @@ func TestMain(m *testing.M) {
 var fakes = map[string]string{
 	"gh": `echo "$*" >> "$WORLD/gh.log"
 case "$1 $2" in
-"pr list") f=pr-list-open; case "$*" in *--jq*) f=heads-$4;; *merged*) f=pr-list-merged;; esac;;
+"pr list") case "$*" in *reviewRequests*) [ -e "$WORLD/gh/list-fails" ] && { echo 'net/http: TLS handshake timeout' >&2; exit 1; };; esac; f=pr-list-open; case "$*" in *--jq*) f=heads-$4;; *merged*) f=pr-list-merged;; esac;;
 "pr view") f=pr-view-$3; [ -e "$WORLD/gh/$f.hangs" ] && sleep 120; [ -e "$WORLD/gh/$f.next" ] && { cat "$WORLD/gh/$f"; mv "$WORLD/gh/$f.next" "$WORLD/gh/$f"; exit 0; };;
 "pr create") echo https://github.com/o/r/pull/9; exit 0;;
 "pr merge") [ ! -e "$WORLD/gh/merge-fails" ]; exit;;
@@ -738,6 +738,26 @@ func TestScenarioSweep(t *testing.T) {
 
 // A sweep that cannot read the plugin list starts no builder, rather than
 // one with every plugin on (sdlc-wg9).
+// When GitHub cannot list the open PRs, the sweep says the build stopped
+// and why, not that the queue is empty; an empty queue still says so.
+func TestScenarioSweepSaysWhyItBuiltNothing(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.write("gh/pr-list-open", `[{"number":8,"isDraft":false,"headRefName":"`+bead+`-it"}]`)
+	w.write("gh/pr-view-8", pull(8, ""))
+	w.write("gh/merge-fails", "")
+	w.write("gh/list-fails", "")
+	got, _ := w.sdlc("", "sweep")
+	if !strings.HasSuffix(got, "build stopped: GitHub unavailable: net/http: TLS handshake timeout") || strings.Contains(got, "no bead left") {
+		t.Errorf("a GitHub failure was not named:\n%s", got)
+	}
+	must(t, os.Remove(w.dir+"/gh/list-fails"))
+	got, _ = w.sdlc("", "sweep")
+	if !strings.HasSuffix(got, "no bead left to build") || strings.Contains(got, "build stopped") {
+		t.Errorf("an empty queue was not named:\n%s", got)
+	}
+}
+
 func TestScenarioSweepNoPluginList(t *testing.T) {
 	for name, list := range map[string]string{"fails": "exit 1", "unreadable": "echo nope; exit", "null": "echo null; exit", "no id": "echo '[{}]'; exit"} {
 		t.Run(name, func(t *testing.T) {
@@ -1326,5 +1346,61 @@ func TestScenarioBannerBotOnce(t *testing.T) {
 	}
 	if again, err := w.sdlc(""); err != nil || strings.Contains(again, "cubic") {
 		t.Errorf("the same bench again: %v\n%s", err, again)
+	}
+}
+
+// overdue is PR #3 on the banner's list, with cubic asked at each of ats
+// and no review.
+func (w *world) overdue(ats ...time.Time) {
+	w.t.Helper()
+	var asks []string
+	for _, at := range ats {
+		asks = append(asks, fmt.Sprintf(`{"author":{"login":"dkoosis"},"body":%q,"createdAt":%q}`, cubic.ask, at.UTC().Format(time.RFC3339)))
+	}
+	w.write("gh/pr-list-open", "["+strings.TrimSuffix(pull(3, ""), "}")+`,"comments":[`+strings.Join(asks, ",")+"]}]")
+}
+
+// The banner names a bot's overdue ask once, and names it again when the
+// bot is asked anew: the wait runs from the last ask (sdlc-sow.17).
+func TestScenarioBannerReAsk(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	first := time.Now().Add(-5 * time.Hour)
+	w.overdue(first)
+	if got, err := w.sdlc(""); err != nil || !strings.Contains(got, "#3: cubic was asked 5h ago and has not reviewed") {
+		t.Fatalf("first banner: %v\n%s", err, got)
+	}
+	if got, err := w.sdlc(""); err != nil || strings.Contains(got, "#3: cubic") {
+		t.Errorf("the same ask again: %v\n%s", err, got)
+	}
+	w.overdue(first, time.Now().Add(-3*time.Hour))
+	if got, err := w.sdlc(""); err != nil || !strings.Contains(got, "#3: cubic was asked 3h ago and has not reviewed") {
+		t.Errorf("asked anew: %v\n%s", err, got)
+	}
+}
+
+// A banner that cannot read the PRs keeps the overdue asks it has shown, so
+// the next one does not name them again; and a banner keeps every other
+// repo's, as seen.tsv is one for all repos (sdlc-sow.17).
+func TestScenarioBannerKeepsSeenAsks(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	other := "git@github.com:o/other.git#1\tcubic asked 2026-01-01T00:00:00Z"
+	w.write("state/sdlc/seen.tsv", other+"\n")
+	asked := time.Now().Add(-5 * time.Hour)
+	w.overdue(asked)
+	if got, err := w.sdlc(""); err != nil || !strings.Contains(got, "#3: cubic was asked 5h ago") {
+		t.Fatalf("first banner: %v\n%s", err, got)
+	}
+	w.write("gh/pr-list-open", "not json")
+	if got, err := w.sdlc(""); err != nil || !strings.Contains(got, "GitHub unavailable") {
+		t.Fatalf("GitHub unavailable: %v\n%s", err, got)
+	}
+	w.overdue(asked)
+	if got, err := w.sdlc(""); err != nil || strings.Contains(got, "#3: cubic") {
+		t.Errorf("after a banner without the PRs: %v\n%s", err, got)
+	}
+	if seen, _ := os.ReadFile(w.dir + "/state/sdlc/seen.tsv"); !strings.Contains(string(seen), other+"\n") {
+		t.Errorf("another repo's ask is gone: %q", seen)
 	}
 }
