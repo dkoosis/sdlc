@@ -140,6 +140,21 @@ func TestAwaits(t *testing.T) {
 	}
 }
 
+// Codex's no-issues receipt is its review, bare or behind its receipt
+// marker; its summary comment is not (sdlc-sow.27).
+func TestReviewedByCodex(t *testing.T) {
+	tests := []struct{ body, want string }{
+		{"<!-- codex-review-receipt:v1 -->\n\nCodex Review: Didn't find any major issues. Swish!", "codex"},
+		{"Codex Review: Didn't find any major issues. Swish!", "codex"},
+		{"<!-- codex-pull-request-review-summary -->\n## Codex Review Summary", ""},
+	}
+	for _, tt := range tests {
+		if got := reviewedBy(pr{Comments: []say{by(codex.login, tt.body)}}); got != tt.want {
+			t.Errorf("reviewedBy(%q) = %q, want %q", tt.body, got, tt.want)
+		}
+	}
+}
+
 // A bot asked over two hours ago that has neither reviewed nor replied is
 // passed over for the next in turn, on that PR alone and once: a second
 // silence is waited on, a reply or a benched next bot keeps the first,
@@ -271,24 +286,44 @@ func TestReviewNotes(t *testing.T) {
 		p.Comments = append([]say{ask}, more...)
 		return p
 	}
-	if got, _ := reviewNotes([]pr{medium, asked(time.Hour)}, now); len(got) != 0 {
+	if got, _ := reviewNotes([]pr{medium, asked(time.Hour)}, "o/r", now); len(got) != 0 {
 		t.Errorf("not asked, or asked within two hours: got %q", got)
 	}
-	got, _ := reviewNotes([]pr{asked(5*time.Hour, by(cubic.login, "You have used your monthly review quota.\nUpgrade."))}, now)
+	got, _ := reviewNotes([]pr{asked(5*time.Hour, by(cubic.login, "You have used your monthly review quota.\nUpgrade."))}, "o/r", now)
 	if want := `#6: cubic was asked 5h ago and has not reviewed; it said "You have used your monthly review quota."`; len(got) != 1 || got[0] != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	passedOver := asked(5*time.Hour, by("dkoosis", codex.ask))
-	if got, _ := reviewNotes([]pr{passedOver}, now); len(got) != 1 || !strings.HasPrefix(got[0], "#6: cubic was asked 5h ago") {
-		t.Errorf("passed over, the silence is still noted: got %q", got)
+	if got, _ := reviewNotes([]pr{passedOver}, "o/r", now); len(got) != 1 || !strings.HasPrefix(got[0], "#6: cubic was asked 5h ago") {
+		t.Errorf("passed over and not yet shown, the silence is noted: got %q", got)
 	}
+	// Shown once, the silence is not noted again for the same PR and bot,
+	// an hour later or once the PR has passed it over (sdlc-sow.17).
+	quiet := asked(5 * time.Hour)
+	if got, ack := reviewNotes([]pr{quiet}, "o/r", now); len(got) != 1 {
+		t.Errorf("first banner: got %q", got)
+	} else {
+		ack()
+	}
+	if got, ack := reviewNotes([]pr{quiet}, "o/r", now.Add(time.Hour)); len(got) != 0 {
+		t.Errorf("an hour later: got %q", got)
+	} else {
+		ack()
+	}
+	quiet.Comments = append(quiet.Comments, by("dkoosis", codex.ask))
+	if got, ack := reviewNotes([]pr{quiet}, "o/r", now.Add(time.Hour)); len(got) != 0 {
+		t.Errorf("passed over: got %q", got)
+	} else {
+		ack()
+	}
+	writeSeen(nil)
 	if err := os.MkdirAll(filepath.Join(dir, "sdlc"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "sdlc", "benched.tsv"), []byte("cubic\t2026-10-23\ncodex\t2026-10-01\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got, _ = reviewNotes(nil, now)
+	got, _ = reviewNotes(nil, "", now)
 	if len(got) != 1 || !strings.HasPrefix(got[0], "cubic benched until 2026-10-23: it resumes then") {
 		t.Errorf("benched: got %q", got)
 	}
@@ -315,11 +350,11 @@ func TestBotNotesOnce(t *testing.T) {
 		"copilot's quota check broke (gh api /copilot_internal/user: HTTP 500): sdlc still asks it, and a limit notice in its reply on a PR still benches it",
 	}
 	notes := func() []string {
-		got, ack := botNotes(now)
+		got, ack := reviewNotes(nil, "", now)
 		ack()
 		return got
 	}
-	if got, _ := botNotes(now); !slices.Equal(got, want) {
+	if got, _ := reviewNotes(nil, "", now); !slices.Equal(got, want) {
 		t.Errorf("first:\n got %q\nwant %q", got, want)
 	}
 	if got := notes(); !slices.Equal(got, want) {
