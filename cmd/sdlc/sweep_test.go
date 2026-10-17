@@ -56,6 +56,12 @@ func TestSweepStep(t *testing.T) {
 	if got, _ := prNext([]pr{hung}, nil); got.do != "see why CI hangs on #7: gh pr checks 7" || !strings.HasPrefix(got.why, "CI check check has run for 3h without finishing") {
 		t.Errorf("hung CI on the banner: got %q", got)
 	}
+	// Of two hung checks, the oldest is named, whatever their order.
+	ago := func(h time.Duration) string { return time.Now().Add(-h * time.Hour).UTC().Format(time.RFC3339) }
+	two := pr{Checks: []check{{Name: "lint", Status: "IN_PROGRESS", StartedAt: ago(2)}, {Name: "test", Status: "IN_PROGRESS", StartedAt: ago(5)}}}
+	if got := two.hung(time.Now()); got != "CI check test has run for 5h without finishing" {
+		t.Errorf("two hung checks: got %q", got)
+	}
 	// Left for dk, a high PR says which bot has reviewed it.
 	high := pr{Checks: green, Score: at(0.5), Files: code, Reviews: []say{by(cubic.login, "")}}
 	if _, _, why := sweepStep(high, nil, nil); !strings.Contains(why, "cubic has reviewed it") {

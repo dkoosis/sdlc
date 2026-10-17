@@ -184,20 +184,25 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 // hangsAfter is how long a CI check may run before sdlc stops waiting on it.
 const hangsAfter = time.Hour
 
-// hung says which of p's checks has run over hangsAfter without finishing,
-// and for how long, or is "". A check with no start time, as a queued one,
-// is waited on.
+// hung says which of p's checks has run longest over hangsAfter without
+// finishing, and for how long, or is "". A check with no start time, as a
+// queued one, is waited on.
 func (p pr) hung(now time.Time) string {
+	var name string
+	var longest time.Duration
 	for _, c := range p.Checks {
 		at, err := time.Parse(time.RFC3339, c.StartedAt)
 		if err != nil || at.IsZero() || c.Status == "COMPLETED" || c.State != "" && c.State != "PENDING" {
 			continue
 		}
-		if ran := now.Sub(at); ran > hangsAfter {
-			return fmt.Sprintf("CI check %s has run for %dh without finishing", cmp.Or(c.Name, c.Context), int(ran.Hours()))
+		if ran := now.Sub(at); ran > hangsAfter && ran > longest {
+			name, longest = cmp.Or(c.Name, c.Context), ran
 		}
 	}
-	return ""
+	if longest == 0 {
+		return ""
+	}
+	return fmt.Sprintf("CI check %s has run for %dh without finishing", name, int(longest.Hours()))
 }
 
 // sourceWait is how long a source other than bd may take before the banner
