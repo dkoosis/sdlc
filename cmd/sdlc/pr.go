@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -102,7 +103,7 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 	}
 	p := prs[0]
 	n := strconv.Itoa(p.Number)
-	what, b, _ := waitsOn(p, nil, benched)
+	what, b, why := waitsOn(p, nil, benched)
 	switch {
 	case what == "conflicts":
 		return step{stage: "build", do: "rebase " + p.Branch + " onto main and push #" + n, why: "#" + n + " conflicts with main, so GitHub runs no CI on it"}, true
@@ -112,6 +113,8 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 		return step{stage: "test", do: "answer the review on #" + n, why: "a reviewer asked for changes", skill: "sdlc:findings"}, true
 	case titleFault(p.Title) != "":
 		return step{stage: "test", do: "retitle #" + n + ": gh pr edit " + n + " --title …", why: titleFault(p.Title) + ", and the title becomes the commit subject", skill: "sdlc:commit"}, true
+	case what == "hung":
+		return step{stage: "build", do: "see why CI hangs on #" + n + ": gh pr checks " + n, why: why}, true
 	case what == "unknown":
 		return step{stage: "build", do: "run sdlc again for #" + n, why: "GitHub has not yet said whether #" + n + " conflicts with main, and runs no CI until it has"}, true
 	case what == "running":
@@ -123,7 +126,7 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 		s.why += benchNote(b, benched)
 		return s, true
 	}
-	why := "CI is green and no review is pending: an agent merges it, unasked, and that makes it live"
+	why = "CI is green and no review is pending: an agent merges it, unasked, and that makes it live"
 	if strings.HasPrefix(p.weight(), "snipe could not") && p.codeLines() > 0 {
 		why += "; " + p.weight()
 	}
@@ -131,10 +134,11 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 }
 
 // waitsOn is what an open PR waits on before it may merge (conflicts,
-// failing, changes, unknown, running, dk, ask, wait, finding or behind, and "" when it may
+// failing, changes, hung, unknown, running, dk, ask, wait, finding or behind, and "" when it may
 // merge), the bot to ask or wait for, and why, in merge's words. It is the
 // one order the banner (prNext), merge and the sweep (sweepStep)
-// read: a conflict with main, failing CI, changes requested, a conflict
+// read: a conflict with main, failing CI, changes requested, a check
+// running over hangsAfter, a conflict
 // GitHub has not yet ruled out, running CI, the bot its rating calls
 // for, a finding with no reply or resolution, dk's review, then a head
 // behind main, whose green CI ran on an older main. The banner has no
@@ -149,6 +153,8 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 		return "failing", bot{}, "CI is failing: gh pr checks " + n
 	case p.ReviewDecision == "CHANGES_REQUESTED":
 		return "changes", bot{}, "a reviewer asked for changes"
+	case p.ci() == "running" && p.hung(time.Now()) != "":
+		return "hung", bot{}, p.hung(time.Now()) + ", so it may never finish: gh pr checks " + n
 	case p.Mergeable == "UNKNOWN" && p.ci() == "running":
 		return "unknown", bot{}, "GitHub has not yet said whether it conflicts with main: run sdlc again"
 	case p.ci() == "running":
@@ -173,6 +179,25 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 		return "behind", bot{}, fmt.Sprintf("it is %d commits behind main, so its CI did not run on main as it is: gh pr update-branch %s", p.Behind, n)
 	}
 	return "", bot{}, ""
+}
+
+// hangsAfter is how long a CI check may run before sdlc stops waiting on it.
+const hangsAfter = time.Hour
+
+// hung says which of p's checks has run over hangsAfter without finishing,
+// and for how long, or is "". A check with no start time, as a queued one,
+// is waited on.
+func (p pr) hung(now time.Time) string {
+	for _, c := range p.Checks {
+		at, err := time.Parse(time.RFC3339, c.StartedAt)
+		if err != nil || at.IsZero() || c.Status == "COMPLETED" || c.State != "" && c.State != "PENDING" {
+			continue
+		}
+		if ran := now.Sub(at); ran > hangsAfter {
+			return fmt.Sprintf("CI check %s has run for %dh without finishing", cmp.Or(c.Name, c.Context), int(ran.Hours()))
+		}
+	}
+	return ""
 }
 
 // sourceWait is how long a source other than bd may take before the banner
