@@ -268,13 +268,17 @@ func TestScenarioBanner(t *testing.T) {
 // A PR dk merged on GitHub leaves its bead open; the report closes it,
 // whether or not an epic is open, and says so; it asks dk for nothing
 // (sdlc-1k0, sdlc-b3l). A PR merged into a branch other than main shipped
-// nothing, so its bead stays open, and the report names the branch (sdlc-itj).
+// nothing, so its bead stays open, and the report names the branch, unless
+// a PR merged into main closes it too (sdlc-itj).
 func TestScenarioMergedLeftOpen(t *testing.T) {
 	w := newWorld(t)
 	loose := w.bd("create", "Loose", "--silent")
 	stacked := w.bd("create", "Stacked", "--silent")
+	rebuilt := w.bd("create", "Rebuilt", "--silent")
 	w.write("gh/pr-list-merged", `[{"number":134,"title":"fix: x","baseRefName":"main","body":"Closes: `+loose+`\n"},`+
-		`{"number":166,"title":"feat: y","baseRefName":"sdlc-4wx-a","body":"Closes: `+stacked+`\n"}]`)
+		`{"number":166,"title":"feat: y","baseRefName":"sdlc-4wx-a","body":"Closes: `+stacked+`\n"},`+
+		`{"number":167,"title":"feat: z","baseRefName":"main","body":"Closes: `+rebuilt+`\n"},`+
+		`{"number":165,"title":"feat: z","baseRefName":"sdlc-4wx-a","body":"Closes: `+rebuilt+`\n"}]`)
 	got, _ := w.sdlc("")
 	if !strings.Contains(got, "closed "+loose+": #134 merged") || strings.Contains(got, "bd close") {
 		t.Errorf("the report does not say it closed %s, or asks dk to:\n%s", loose, got)
@@ -287,6 +291,10 @@ func TestScenarioMergedLeftOpen(t *testing.T) {
 	}
 	if s := w.bd("show", stacked, "--json"); strings.Contains(s, `"closed"`) {
 		t.Errorf("%s closed, though #166 merged into a branch:\n%s", stacked, s)
+	}
+	// a bead rebuilt into main after an earlier merge into a branch is closed, not also left open
+	if !strings.Contains(got, "closed "+rebuilt+": #167 merged") || strings.Contains(got, "left "+rebuilt+" open") {
+		t.Errorf("the report does not say only that it closed %s:\n%s", rebuilt, got)
 	}
 }
 
@@ -476,28 +484,32 @@ func TestScenarioMergeNoBotSaysSo(t *testing.T) {
 }
 
 // A PR merged on GitHub whose rating called for a bot, with no bot review,
-// gets the note from the next report, once; one a bot reviewed gets none.
-// merge finding it already merged, and noted, does not note it again.
+// gets the note from the next report, once, even merged into a branch other
+// than main; one a bot reviewed gets none. merge finding it already merged,
+// and noted, does not note it again.
 func TestScenarioReportNotesMergeWithNoBot(t *testing.T) {
 	const merged = `{"number":%d,"title":"feat: x","baseRefName":"main","headRefOid":"abc","statusCheckRollup":[{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":"Closes: %s\n",%s}`
 	w := newWorld(t)
 	_, bead := w.epic()
 	other := w.bd("create", "Other", "--silent")
+	stacked := w.bd("create", "Stacked", "--silent")
 	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
-	w.write("gh/pr-list-merged", "["+fmt.Sprintf(merged, 7, bead, `"reviews":[]`)+","+fmt.Sprintf(merged, 8, other, `"reviews":[{"author":{"login":"cubic-dev-ai"}}]`)+"]")
-	for range 2 {
+	// #9's bead stays open, so the next report reads #9 again, now with its note
+	for _, nine := range []string{`"reviews":[]`, `"reviews":[],"comments":[{"body":"Merged with no bot review"}]`} {
+		w.write("gh/pr-list-merged", "["+fmt.Sprintf(merged, 7, bead, `"reviews":[]`)+","+fmt.Sprintf(merged, 8, other, `"reviews":[{"author":{"login":"cubic-dev-ai"}}]`)+","+
+			strings.Replace(fmt.Sprintf(merged, 9, stacked, nine), `"main"`, `"sdlc-4wx-a"`, 1)+"]")
 		if _, err := w.sdlc(""); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if c := w.calls(); strings.Count(c, "pr comment") != 1 || !strings.Contains(c, "pr comment 7 --body Merged with no bot review\n") {
-		t.Errorf("want one note, on #7; calls:\n%s", c)
+	if c := w.calls(); strings.Count(c, "pr comment") != 2 || !strings.Contains(c, "pr comment 7 --body Merged with no bot review\n") || !strings.Contains(c, "pr comment 9 --body Merged with no bot review\n") {
+		t.Errorf("want one note each, on #7 and #9; calls:\n%s", c)
 	}
 	w.write("gh/pr-view-7", `{"state":"MERGED",`+strings.TrimPrefix(fmt.Sprintf(merged, 7, bead, `"comments":[{"body":"Merged with no bot review"}]`), "{"))
 	if _, err := w.sdlc("", "merge", "7"); err != nil {
 		t.Fatal(err)
 	}
-	if c := w.calls(); strings.Count(c, "pr comment") != 1 {
+	if c := w.calls(); strings.Count(c, "pr comment") != 2 {
 		t.Errorf("merge noted a PR already noted; calls:\n%s", c)
 	}
 }
