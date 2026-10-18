@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: '17 9 * * *' # make audit, daily on main
+  workflow_dispatch: # make audit, on demand
 
 permissions:
   contents: read
@@ -25,6 +28,7 @@ jobs:
             | sh -s -- -b "$(go env GOPATH)/bin" "$(awk '/^GOLANGCI_LINT_VER :=/{print $3}' Makefile)"
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: bd (the scenarios run the real one; the release dk runs, checked by its sha256)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: |
           set -euo pipefail
           curl -sSfL --retry 3 -o /tmp/bd.tgz https://github.com/steveyegge/beads/releases/download/v1.3.0/beads_1.3.0_linux_amd64.tar.gz
@@ -32,3 +36,6 @@ jobs:
           tar -xzf /tmp/bd.tgz -C "$(go env GOPATH)/bin" bd
           bd version
       - run: make check
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+      - run: make audit
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

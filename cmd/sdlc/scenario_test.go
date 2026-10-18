@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -18,13 +19,19 @@ import (
 // One scenario per command, for the wiring no unit test reaches: the built
 // sdlc runs in a scratch world of real git with an origin and real bd, with
 // fakes for gh, curl, keyring, snipe, loto and mnemd ahead on PATH that answer from canned files and
-// log what they were asked. The sweep's builder is a stub claude.
+// log what they were asked. The sweep's builder is a stub claude. Each
+// world runs the real bd about 30 times, so a scenario takes about 10s:
+// make check runs go test -short, which skips them, and make audit runs them.
 
 var sdlcBin, bdTemplate, gitConfig string
 
 // TestMain builds sdlc once, at .bin/sdlc beside the repo's skills as in
 // the plugin, and a checkout with bd set up (about 4s) that each world copies.
+// With -short there is no world, so it builds nothing.
 func TestMain(m *testing.M) {
+	if flag.Parse(); testing.Short() {
+		os.Exit(m.Run())
+	}
 	if _, err := exec.LookPath("bd"); err != nil {
 		fmt.Fprintln(os.Stderr, "the scenarios need the real bd on PATH (CI installs it):", err)
 		os.Exit(1)
@@ -108,6 +115,9 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("a scenario: make audit runs it")
+	}
 	t.Parallel()
 	slot(t)
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
