@@ -113,8 +113,10 @@ const codexUsage = "https://chatgpt.com/backend-api/wham/usage"
 
 // codexQuota reads codex's usage with the token in ~/.codex/auth.json,
 // sent to curl on stdin so it is never in an argument, an error or a log:
-// rate_limit.limit_reached benches codex until its spent window resets. A
-// null code_review_rate_limit, as on Plus, says nothing either way.
+// rate_limit.limit_reached benches codex until its spent window resets;
+// under the limit, the fuller of its windows gives the share used and the
+// reset day. A null code_review_rate_limit, as on Plus, says nothing either
+// way.
 func codexQuota(ctx context.Context, now time.Time) quota {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
@@ -153,6 +155,12 @@ func codexQuota(ctx context.Context, now time.Time) quota {
 	}
 	if !*reply.Limit.Reached {
 		q.state, q.why = "usable", reply.Plan+" plan, under its limit"
+		// the share used is the fuller window's, with the day it resets
+		for _, w := range []*window{reply.Limit.Primary, reply.Limit.Secondary} {
+			if w != nil && w.Reset > 0 && (q.resets == "" || w.Used/100 > q.used) {
+				q.used, q.resets = w.Used/100, time.Unix(w.Reset, 0).Format(time.DateOnly)
+			}
+		}
 		return q
 	}
 	// the latest reset among the spent windows, or among all when none says so
@@ -332,16 +340,18 @@ func readQuotas() []quota {
 	return qs
 }
 
-// paces is, for each recorded bot whose vendor reports its quota, its pace
+// paces is, for each recorded bot whose quota runs by the month, its pace
 // as of its last check: the share of quota used against the share of its
 // month gone then, the month running to the day it resets. A bot on pace to
 // run out before it resets names the day it would; with all false, only
 // those bots are given. A check from before the last reset has no pace.
+// codex has none: its windows are 5 hours and a week, so a month's pace
+// would read its week nearly gone (sdlc-u5x).
 func paces(now time.Time, all bool) []string {
 	var lines []string
 	for _, q := range readQuotas() {
 		to, err := time.ParseInLocation(time.DateOnly, q.resets, time.Local)
-		if err != nil || !now.Before(to) {
+		if err != nil || !now.Before(to) || q.name == codex.name {
 			continue
 		}
 		from := to.AddDate(0, -1, 0)

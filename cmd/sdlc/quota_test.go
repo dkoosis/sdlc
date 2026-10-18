@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -62,7 +63,8 @@ esac`,
 // 31-day month, is on pace to run out and names the day, and still does on
 // the 20th with no new check: the pace is as of the check. Checked on the
 // 20th it is not, and only --outcomes (all) shows its pace. After the
-// reset, the old check has no pace.
+// reset, the old check has no pace. codex, half through a week that resets
+// on the 25th, has no pace at all: its windows are not a month.
 func TestPaces(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
@@ -71,11 +73,15 @@ func TestPaces(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\necho '{\"copilot_plan\":\"individual\",\"quota_reset_date\":\"2026-11-01\",\"quota_snapshots\":{\"premium_interactions\":{\"entitlement\":300,\"remaining\":150,\"percent_remaining\":50}}}'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	must(t, os.MkdirAll(filepath.Join(dir, ".codex"), 0o755))
+	must(t, os.WriteFile(filepath.Join(dir, ".codex", "auth.json"), []byte(`{"tokens":{"access_token":"a","account_id":"b"}}`), 0o644))
 	reset := time.Date(2026, 11, 1, 0, 0, 0, 0, time.Local).Format(time.RFC3339)
+	week := strconv.FormatInt(time.Date(2026, 10, 25, 12, 0, 0, 0, time.Local).Unix(), 10)
 	fake := map[string]string{
 		"keyring": "echo k",
 		"curl": `case "$*" in
 *get_subscription*) printf 'HTTP/1.1 200 OK\r\n\r\n{"result":{"structuredContent":{"plan":"pro","status":"active","reviewUsage":{"used":5,"limit":10,"resetsAt":"` + reset + `"}}}}' ;;
+*wham/usage*) printf '{"plan_type":"plus","rate_limit":{"limit_reached":false,"secondary_window":{"used_percent":50,"reset_at":` + week + `}}}' ;;
 *) printf 'HTTP/1.1 200 OK\r\n\r\n{}' ;;
 esac`,
 	}
@@ -194,8 +200,9 @@ func TestCubicChangedReply(t *testing.T) {
 	}
 }
 
-// codex under its limit is usable; a reply with no limit_reached is
-// unknown, never usable.
+// codex under its limit is usable, with the higher window's share used and
+// its reset day (sdlc-u5x); a reply with no limit_reached is unknown, never
+// usable.
 func TestCodexQuota(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
@@ -211,5 +218,11 @@ func TestCodexQuota(t *testing.T) {
 		if q := codexQuota(context.Background(), time.Now()); q.state != want {
 			t.Errorf("%s: got %s, %q, want %s", reply, q.state, q.why, want)
 		}
+	}
+
+	week := time.Date(2026, 10, 24, 9, 0, 0, 0, time.Local)
+	t.Setenv("REPLY", `{"plan_type":"plus","rate_limit":{"limit_reached":false,"primary_window":{"used_percent":12,"reset_at":1},"secondary_window":{"used_percent":37,"reset_at":`+strconv.FormatInt(week.Unix(), 10)+`}}}`)
+	if q := codexQuota(context.Background(), time.Now()); q.state != "usable" || q.used != 0.37 || q.resets != "2026-10-24" {
+		t.Errorf("under the limit: got %s, used %g, resets %q; want usable, used 0.37, resets 2026-10-24", q.state, q.used, q.resets)
 	}
 }
