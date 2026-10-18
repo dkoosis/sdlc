@@ -107,14 +107,76 @@ func TestPickBeadStandalone(t *testing.T) {
 	inPR := bead{ID: "s-2", Title: "shipped", Status: "open"}
 	st := state{open: []bead{blocked}}
 	prs := []pr{{Number: 7, Title: "s-2 shipped"}}
-	got, ok, _ := pickBead(st, []bead{inPR, alone}, prs, nil)
+	got, ok, _ := pickBead(st, []bead{inPR, alone}, prs, nil, nil)
 	if !ok || got.ID != "s-1" {
 		t.Fatalf("got %q %v, want s-1", got.ID, ok)
 	}
-	_, ok, skipped := pickBead(st, []bead{inPR, alone}, prs, map[string]bool{"s-1": true})
+	_, ok, skipped := pickBead(st, []bead{inPR, alone}, prs, map[string]bool{"s-1": true}, nil)
 	want := []item{{Kind: "bead", ID: "e.1", Outcome: "left", Why: "waits on dk"}, {Kind: "bead", ID: "s-2", Title: "shipped", Outcome: "left", Why: "in PR #7"}}
 	if ok || !slices.Equal(skipped, want) {
 		t.Errorf("got %v %+v, want %+v", ok, skipped, want)
+	}
+}
+
+// An epic whose beads have all closed is checked once a sweep, after the
+// beads to build; one with an open bead is still passed over (sdlc-2o8).
+func TestPickBeadEpic(t *testing.T) {
+	e, alone := bead{ID: "e", Title: "goal", Type: "epic", Status: "open"}, bead{ID: "s-1", Status: "open"}
+	all := []bead{e, {ID: "e.1", Parent: "e", Status: "closed"}, {ID: "f", Type: "epic"}, {ID: "f.1", Parent: "f", Status: "closed"}, {ID: "f.2", Parent: "f", Status: "open"}}
+	done := beadsClosed(all)
+	if !done["e"] || done["f"] || done["s-1"] {
+		t.Fatalf("beads closed: got %v, want e alone", done)
+	}
+	if got, ok, _ := pickBead(state{}, []bead{e, alone}, nil, nil, done); !ok || got.ID != "s-1" {
+		t.Errorf("got %q, want the bead to build before the epic", got.ID)
+	}
+	if got, ok, _ := pickBead(state{}, []bead{e, alone}, nil, map[string]bool{"s-1": true}, done); !ok || got.ID != "e" {
+		t.Errorf("got %q, want epic e checked", got.ID)
+	}
+	if got, ok, _ := pickBead(state{epic: e}, nil, nil, nil, done); !ok || got.ID != "e" {
+		t.Errorf("got %q, want the current epic checked", got.ID)
+	}
+	_, ok, skipped := pickBead(state{}, []bead{e}, nil, map[string]bool{"e": true}, done)
+	if ok || len(skipped) != 0 {
+		t.Errorf("an epic checked this sweep was offered again: %v %+v", ok, skipped)
+	}
+	_, ok, skipped = pickBead(state{}, []bead{{ID: "f", Title: "open", Type: "epic"}}, nil, nil, done)
+	if want := []item{{Kind: "bead", ID: "f", Title: "open", Outcome: "left", Why: "an epic; its beads are the work"}}; ok || !slices.Equal(skipped, want) {
+		t.Errorf("an epic with an open bead: got %v %+v", ok, skipped)
+	}
+}
+
+// The checker is told the epic, to judge each criterion and the North Star
+// measure with proof, and the three ways to end; no builder's log.
+func TestCheckPrompt(t *testing.T) {
+	p := checkPrompt(bead{ID: "e", Title: "goal"})
+	for _, want := range []string{"bd show e", "each acceptance criterion", "North Star measure", "proof", "bd close e", "--parent e", "--labels needs-dk", "Edit no code"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("the prompt lacks %q", want)
+		}
+	}
+	if strings.Contains(p, ".log") {
+		t.Errorf("the prompt names a builder's transcript:\n%s", p)
+	}
+}
+
+// What a check decided is one line, read back from bd.
+func TestCheckSaid(t *testing.T) {
+	tests := []struct {
+		name, want string
+		all        []bead
+	}{
+		{"closed", "closed", []bead{{ID: "e", Status: "closed"}, {ID: "e.1", Parent: "e", Status: "closed"}}},
+		{"gaps", "gaps filed: e.2, e.3", []bead{{ID: "e", Status: "open"}, {ID: "e.1", Parent: "e", Status: "closed"}, {ID: "e.2", Parent: "e", Status: "open"}, {ID: "e.3", Parent: "e", Status: "open"}, {ID: "x", Status: "open"}}},
+		{"held", "held for dk: e.2 dk decides: does it read well?", []bead{{ID: "e", Status: "open"}, {ID: "e.2", Parent: "e", Status: "open", Title: "dk decides: does it read well?", Labels: []string{"needs-dk"}}}},
+	}
+	for _, tt := range tests {
+		if got, ok := checkSaid("e", tt.all); !ok || got != tt.want {
+			t.Errorf("%s: got %q %v, want %q", tt.name, got, ok, tt.want)
+		}
+	}
+	if got, ok := checkSaid("e", []bead{{ID: "e", Status: "open"}}); ok || !strings.HasPrefix(got, "checked, but neither closed nor filed a bead") {
+		t.Errorf("nothing decided: got %q %v", got, ok)
 	}
 }
 
