@@ -867,10 +867,17 @@ cat "$WORLD/answer"`)
 		if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nsonnet: 0 fixed since the first read\n- declined P1 cmd/x.go:2 the gate leaks: it is closed by the caller\n") || strings.Contains(c, "gone") {
 			t.Errorf("the body lacks the declined finding and its why, or keeps a dropped one; calls:\n%s", c)
 		}
-		e, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 1000, "total_cost_usd": 0.12, "result": `{"findings":0}`})
-		w.write("answer", string(e)+"\n")
+		answer := func(a string) {
+			e, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 1000, "total_cost_usd": 0.12, "result": a})
+			w.write("answer", string(e)+"\n")
+		}
 		w.write("gh/pr-list-open", `[{"number":9}]`)
-		if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err != nil || !strings.Contains(w.calls(), "pr edit 9 --body "+shape+"\n## Pre-push review\n\nnone found by sonnet, 1 fixed since the first read\n") {
+		answer(`{"path":"cmd/x.go","line":2,"severity":"P2","title":"a later leak","body":"found on a later read"}`)
+		if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err == nil {
+			t.Fatalf("a P2 found on a later read did not stop the push:\n%s", got)
+		}
+		answer(`{"findings":0}`)
+		if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err != nil || !strings.Contains(w.calls(), "pr edit 9 --body "+shape+"\n## Pre-push review\n\nnone found by sonnet, 2 fixed since the first read\n") {
 			t.Errorf("a review that found none did not ship with 'none found': %v\n%s\ncalls:\n%s", err, got, w.calls())
 		}
 	})

@@ -130,9 +130,9 @@ func makeCheck(ctx context.Context) error {
 // print, and whether the push is refused: while a P1 or P2 is not declined
 // by a --despite naming its title. What it prints ends in the review's
 // closing line, which carries its cost for the sweep. A review that cannot
-// run refuses nothing; the section says why. The first read's count of P1s
-// and P2s is kept by branch, so the section can say how many were fixed
-// since.
+// run refuses nothing; the section says why. Each refused read's count of
+// open P1s and P2s is added up by branch: each was fixed since, or is
+// declined now, so the section can say how many were fixed.
 func (s Ship) review(ctx context.Context, branch string) (section, said string, refused bool) {
 	rd, err := Review{Base: "origin/main"}.review(ctx)
 	if err != nil {
@@ -142,7 +142,7 @@ func (s Ship) review(ctx context.Context, branch string) (section, said string, 
 		return rd.String() + "\n", "", false // nothing ran, so nothing to say
 	}
 	var found, listed strings.Builder
-	blocking := 0
+	blocking, open := 0, 0
 	for _, f := range rd.findings {
 		at := fmt.Sprintf("%s %s:%d %s", f.Severity, f.Path, f.Line, f.Title)
 		why, declined := s.declined(f.Title)
@@ -153,18 +153,17 @@ func (s Ship) review(ctx context.Context, branch string) (section, said string, 
 			blocking++
 			fmt.Fprintf(&listed, "- declined %s: %s\n", at, why)
 		default:
-			blocking++
+			blocking, open = blocking+1, open+1
 			refused = true
 			fmt.Fprintf(&found, "%s\n  %s\n", at, f.Body)
 		}
 	}
-	first := reviewPath(branch, ".first")
-	n, err := os.ReadFile(first)
-	if err != nil {
-		n = []byte(strconv.Itoa(blocking))
-		_ = os.WriteFile(first, n, 0o644) // unwritten, the next read counts as the first
-	}
+	answered := reviewPath(branch, ".answered")
+	n, _ := os.ReadFile(answered)
 	was, _ := strconv.Atoi(string(n))
+	if refused {
+		_ = os.WriteFile(answered, []byte(strconv.Itoa(was+open)), 0o644) // unwritten, they go uncounted
+	}
 	fixed := fmt.Sprintf(", %d fixed since the first read", max(was-blocking, 0))
 	section = rd.model + ":" + fixed[1:] + "\n" + listed.String()
 	if len(rd.findings) == 0 {
