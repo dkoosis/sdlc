@@ -1,0 +1,45 @@
+---
+name: triage
+description: Settles one thing that waits on dk, or briefs him on it. A PR, a bead or a mnemd proposal that the North Star, the epic's goal, dk's values or his recorded decisions settle is acted on; the rest get a sitrep that ends in a recommendation. Use when dk presses ◎ in glance, or names a PR, a bead or a proposal and asks what to do with it.
+---
+
+`/sdlc:triage <ref>`: a PR number (`231` or `#231`), a bead id
+(`sdlc-146`) or a mnemd proposal (`proposal 359`: the `proposal` field of
+its nug under the vault's `_review/`).
+
+1. Read it: `gh pr view <n> --comments` and what `sdlc` says the PR waits
+   for; `bd show <id>`, its parent and its comments; for a proposal,
+   `grep -l "^proposal: '<n>'" ~/nugbases/dk/_review/*.md` and the nug.
+2. Ask each source, in this order, and stop at the first that settles it:
+   - the North Star: the ★ line `sdlc` prints, and the nug
+     `mnemd recall --kind project/north-star <repo>`;
+   - the epic's goal: `sdlc` names the epic; `bd show <epic>` has its
+     `Goal:` and the measure it moves;
+   - dk's values and decisions: `mnemd recall <the question's words>`,
+     `mnemd recall --kind reference/decision <words>`, and what dk said in
+     the bead's comments or the PR's threads.
+
+   A source settles it when the answer follows from it with no guess
+   (spec decision rule 2: reversible, and supported by the facts, his
+   decisions and his values). A proposal that deletes or rewrites something
+   dk wrote, or reverses a decision of his, is never settled: it gets the
+   sitrep.
+3. Settled: act, then say in one line what was done and which source
+   settled it, quoting its words.
+   - a PR: answer what it asks dk, in its thread or in the body, then
+     `sdlc merge <n>`. Merge takes it only when green and answered, and
+     says otherwise why; a PR dk reviews stays his, so that line goes in
+     the sitrep.
+   - a bead: `bd close <id> --reason "<the answer and its source>"`, or
+     `bd comments add <id> "<the answer>"` and `bd label remove <id>
+     needs-dk`, so the work it held can go on.
+   - a proposal: nothing acts on one. `mnemd-refine review` walks every
+     pending proposal at a terminal and `--accept-all` takes them all;
+     dk's tick on `accept` in the nug accepts, deleting the note declines,
+     and the next garden pass reads either. So a proposal gets the sitrep.
+4. Not settled: a sitrep of at most ~10 lines: what it is and what it
+   waits on; what each source says, or that it is silent; the options and
+   their tradeoffs; last, a recommendation. dk answers in chat; carry his
+   answer out as in step 3. For a proposal, his yes is
+   `mnemd correct --if-hash <h> --meta accept=true <id>` and his no is
+   `mnemd delete <id>`.
