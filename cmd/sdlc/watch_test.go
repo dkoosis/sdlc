@@ -251,11 +251,8 @@ func TestWatchLock(t *testing.T) {
 }
 
 // A watch under a headless claude (a sweep's builder, claude -p), or in a
-// repo bd does not track, exits 0 at once and leaves the lock free.
+// repo bd does not track, exits 0 at once and never takes the lock.
 func TestWatchRunExitsWhenHeadless(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	common, err := command(t.Context(), "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
-	must(t, err)
 	untracked := t.TempDir()
 	must(t, exec.Command("git", "init", "-q", untracked).Run())
 	for _, c := range []struct{ name, headless, entry, dir string }{
@@ -264,6 +261,8 @@ func TestWatchRunExitsWhenHeadless(t *testing.T) {
 		{"a repo bd does not track", "", "cli", untracked},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			state := t.TempDir()
+			t.Setenv("XDG_STATE_HOME", state)
 			t.Setenv("SDLC_HEADLESS", c.headless)
 			t.Setenv("CLAUDE_CODE_ENTRYPOINT", c.entry)
 			if c.dir != "" {
@@ -274,11 +273,9 @@ func TestWatchRunExitsWhenHeadless(t *testing.T) {
 			if code := (Watch{Every: time.Hour, For: 10 * time.Second}).run(t.Context(), io.Discard); code != 0 || time.Since(start) > 5*time.Second {
 				t.Errorf("exited %d after %s; want 0 at once", code, time.Since(start))
 			}
-			f, ok := watchLock(filepath.Dir(common))
-			if !ok {
-				t.Fatal("it left the lock held")
+			if exists(filepath.Join(state, "sdlc", "watch")) {
+				t.Error("it took the repo's lock")
 			}
-			_ = f.Close()
 		})
 	}
 }
