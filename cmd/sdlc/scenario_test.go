@@ -1089,6 +1089,22 @@ func TestScenarioSweepUpdateFailsCI(t *testing.T) {
 	}
 }
 
+// Once checks show, the watch runs as long as CI does, though that is longer
+// than the wait for checks to show (sdlc-bxi).
+func TestWatchChecksOutlastsChecksWait(t *testing.T) {
+	dir := t.TempDir()
+	script := "#!/bin/sh\n[ -e " + dir + "/asked ] || { touch " + dir + "/asked; echo \"no checks reported on the 'feat' branch\" >&2; exit 1; }\nsleep 2; touch " + dir + "/done\n"
+	must(t, os.WriteFile(dir+"/gh", []byte(script), 0o755))
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	old := checksWait
+	checksWait = 1500 * time.Millisecond
+	defer func() { checksWait = old }()
+	watchChecks(t.Context(), "5")
+	if !exists(dir + "/done") {
+		t.Error("the watch was cut short before CI finished")
+	}
+}
+
 // A PR brought up to main may show no check at first: gh pr checks says so
 // and exits, and the sweep waits for the check to show and finish, then
 // merges the PR, not leaves it waiting (sdlc-bxi).

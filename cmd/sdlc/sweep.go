@@ -705,17 +705,17 @@ func (p *progress) save() {
 
 // checksWait is how long watchChecks waits for GitHub to show a check on a
 // PR's new head.
-const checksWait = 2 * time.Minute
+var checksWait = 2 * time.Minute
 
 // watchChecks waits for PR n's CI to finish. Right after a push GitHub may
 // show no check yet, and gh then exits at once, so it asks again until a
-// check shows or checksWait passes.
+// check shows or checksWait passes. Once checks show, the watch runs as
+// long as CI does.
 func watchChecks(ctx context.Context, n string) {
-	ctx, cancel := context.WithTimeout(ctx, checksWait)
-	defer cancel()
+	stop := time.Now().Add(checksWait)
 	for {
 		_, err := command(ctx, "gh", "pr", "checks", n, "--watch")
-		if err == nil || !strings.Contains(err.Error(), "no checks reported") {
+		if err == nil || !strings.Contains(err.Error(), "no checks reported") || time.Now().After(stop) {
 			return // the read after says what CI said
 		}
 		select {
