@@ -63,7 +63,7 @@ case "$1 $2" in
 "pr update-branch") echo 0 > "$WORLD/gh/behind-h$3"; exit 0;;
 "pr comment") [ ! -e "$WORLD/gh/comment-fails" ]; exit;;
 "api graphql") f=threads; case "$*" in *ReviewRequestedEvent*) f=requested;; *"search("*) f=merged-threads;; esac;;
-"api repos/"*/statuses) cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
+"api repos/"*/statuses) [ ! -e "$WORLD/gh/rating-fails" ] || exit 1; cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
 "api repos/"*/statuses/*) [ -e "$WORLD/gh/slow" ] && sleep 2.5; exit 0;;
 "api /copilot_internal/user") [ -e "$WORLD/hang" ] && sleep 30; f=copilot; [ -e "$WORLD/gh/copilot" ] || { echo 'HTTP 500' >&2; exit 1; };;
 "api repos/"*/compare/*) cat "$WORLD/gh/behind-${2##*...}" 2>/dev/null || cat "$WORLD/gh/behind" 2>/dev/null || echo 0; exit 0;;
@@ -557,6 +557,19 @@ func TestScenarioReportRetriesBranchNoteAfterMainCloses(t *testing.T) {
 	}
 	if c := w.calls(); strings.Count(c, "pr comment 9 --body Merged with no bot review\n") != 2 {
 		t.Errorf("want #9's note tried twice; calls:\n%s", c)
+	}
+}
+
+// A merged PR whose rating cannot be read gets no note, which would read
+// the missing rating as a call for a bot; the next report tries again.
+func TestScenarioReportSkipsNoteWhenRatingFails(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.write("gh/pr-list-merged", `[{"number":9,"title":"feat: x","baseRefName":"main","headRefOid":"abc","statusCheckRollup":[{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":"Closes: `+bead+`\n","reviews":[]}]`)
+	w.write("gh/rating-fails", "")
+	got, _ := w.sdlc("")
+	if !strings.Contains(got, "#9 merged, but its rating is not read") || strings.Contains(w.calls(), "pr comment 9") || strings.Contains(got, "closed "+bead) {
+		t.Fatalf("got\n%s\ncalls:\n%s", got, w.calls())
 	}
 }
 

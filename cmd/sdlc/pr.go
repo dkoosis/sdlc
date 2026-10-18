@@ -305,8 +305,8 @@ func unansweredMerged(prs []mergedPR, now time.Time) []string {
 // naming the PR, one line each, and is false when one stays open. sdlc
 // merge closes a PR's beads, but dk merges on GitHub, where nothing does,
 // so the report does it. Such a PR whose rating called for a bot, with no
-// bot review, says so on the PR (unreviewed); while it cannot, its beads
-// stay open, so the next report tries again. A PR merged into a branch
+// bot review, says so on the PR (unreviewed); while it cannot, or cannot
+// read the rating, its beads stay open, so the next report tries again. A PR merged into a branch
 // other than main shipped nothing (R2): its beads stay open, and it says
 // so, unless a PR merged into main closes them too. Such a PR is tried for
 // the note while it lacks one, even once main has closed its beads.
@@ -317,7 +317,11 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 			return !slices.ContainsFunc(open, func(b bead) bool { return b.ID == id })
 		})
 		if len(ids) > 0 || p.Base != "main" && len(closes(p.Body)) > 0 && !settled(p) {
-			r, _ := rating(ctx, p)
+			r, err := rating(ctx, p)
+			if err != nil {
+				said, ok = append(said, fmt.Sprintf("#%d merged, but its rating is not read: %s", p.Number, why(ctx, err))), false
+				continue
+			}
 			if err := sayUnreviewed(ctx, r); err != nil {
 				said, ok = append(said, err.Error()), false
 				continue
