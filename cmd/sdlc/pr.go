@@ -307,25 +307,28 @@ func unansweredMerged(prs []mergedPR, now time.Time) []string {
 // so the report does it. Such a PR whose rating called for a bot, with no
 // bot review, says so on the PR (unreviewed); while it cannot, its beads
 // stay open, so the next report tries again. A PR merged into a branch
-// other than main shipped nothing (R2): its beads stay open, and it says so.
+// other than main shipped nothing (R2): its beads stay open, and it says
+// so, unless a PR merged into main closes them too.
 func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, ok bool) {
 	ok = true
 	for _, p := range merged {
 		ids := slices.DeleteFunc(closes(p.Body), func(id string) bool {
 			return !slices.ContainsFunc(open, func(b bead) bool { return b.ID == id })
 		})
-		if p.Base != "main" {
-			for _, id := range ids {
-				said = append(said, leftOpen(id, p))
-			}
-			continue
-		}
 		if len(ids) > 0 {
 			r, _ := rating(ctx, p)
 			if err := sayUnreviewed(ctx, r); err != nil {
 				said, ok = append(said, err.Error()), false
 				continue
 			}
+		}
+		if p.Base != "main" {
+			for _, id := range ids {
+				if !slices.ContainsFunc(merged, func(q pr) bool { return q.Base == "main" && slices.Contains(closes(q.Body), id) }) {
+					said = append(said, leftOpen(id, p))
+				}
+			}
+			continue
 		}
 		for _, id := range ids {
 			if _, err := command(ctx, "bd", "close", id, "--reason", closeReason(p)); err != nil {
