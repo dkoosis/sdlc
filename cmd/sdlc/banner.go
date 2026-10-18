@@ -152,6 +152,78 @@ func banner(v view, st style, width int) string {
 	return b.String()
 }
 
+// short is the banner dk sees at session start, at most seven lines, each clipped to width
+// rather than wrapped (dk, 2026-10-18): ★ the North Star; ◼ the epic and
+// its counts; the last recap, dimmed; ⎇ the branch and each open PR's number
+// and CI; ! the first note (an old copy, a source that could not answer, a
+// bot's pace) and how many more, dimmed; ▶ the next step; its why, dimmed.
+// A line with nothing to say is left out. The session's context gets the
+// whole banner, so the agent can name what dk does not see, and bare sdlc
+// prints it for dk.
+func short(v view, st style, width int) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s %s\n", st.sgr("38;5;179", "▌"), st.sgr("1", st.link(v.star.url, clip("★ "+v.star.text, width-2))))
+	if e := v.epic; e != nil {
+		counts := fmt.Sprintf(" (%d merged · %d in review · %d to build) ", e.merged, e.review, e.build)
+		if width-2-utf8.RuneCountInString(counts+e.id) < 10 { // a narrow terminal keeps the title
+			counts = " "
+		}
+		title := clip(e.title, width-2-utf8.RuneCountInString(counts+e.id))
+		fmt.Fprintf(&b, "◼ %s%s%s\n", title, counts, st.sgr("38;5;245", st.link(strand(v.repo, e.id), e.id)))
+	}
+	if v.recap != "" {
+		b.WriteString("  " + st.sgr("38;5;245", clip(v.recap, width-2)) + "\n")
+	}
+	w := v.work
+	if w.branch != "main" || w.changed+w.pending > 0 || len(v.prs) > 0 {
+		head := "⎇ " + w.branch
+		if w.changed+w.pending > 0 {
+			head += fmt.Sprintf(" · %d changed · %d not pushed", w.changed, w.pending)
+		}
+		head = clip(head, width-len(" · +99 PRs"))
+		line, n := head, utf8.RuneCountInString(head)
+		for i, p := range v.prs {
+			num, ci := "#"+strconv.Itoa(p.Number), " CI "+p.ci()
+			if n+3+len(num+ci) > width-len(" · +99 PRs") {
+				line += fmt.Sprintf(" · +%d PRs", len(v.prs)-i)
+				break
+			}
+			line += " · " + st.link(p.URL, num) + ci
+			n += 3 + len(num+ci)
+		}
+		b.WriteString(line + "\n")
+	}
+	notes := slices.Concat(v.notes, v.pace)
+	if v.stale != "" {
+		notes = slices.Insert(notes, 0, v.stale)
+	}
+	if len(notes) > 0 {
+		more := ""
+		if len(notes) > 1 {
+			more = fmt.Sprintf(" (+%d more)", len(notes)-1)
+		}
+		b.WriteString(st.sgr("38;5;245", clip("! "+notes[0], width-len(more))+more) + "\n")
+	}
+	if v.next.do != "" {
+		do := v.next.do
+		if v.next.skill != "" {
+			do += " · /" + v.next.skill
+		}
+		head := "Next (" + v.next.stage + "):"
+		fmt.Fprintf(&b, "%s %s %s\n", st.sgr("38;5;179", "▶"), st.sgr("1", head), clip(do, width-3-len(head)))
+		b.WriteString("  " + st.sgr("38;5;245", clip("why: "+v.next.why, width-2)) + "\n")
+	}
+	return b.String()
+}
+
+// clip is s cut to width runes, ending in … when it was longer.
+func clip(s string, width int) string {
+	if utf8.RuneCountInString(s) <= width {
+		return s
+	}
+	return string([]rune(s)[:max(width-1, 0)]) + "…"
+}
+
 // goalLines is an epic's goal line, wrapped under itself; nothing when it
 // has none.
 func goalLines(goal string, width int) string {
