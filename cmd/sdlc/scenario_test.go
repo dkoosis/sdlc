@@ -1122,6 +1122,27 @@ exit 0`)
 	}
 }
 
+// A builder that leaves changes git will not carry back to main keeps them:
+// the next PR's switch is not tried, so nothing resets them (sdlc-lfq).
+func TestScenarioSweepKeepsBuilderChangesAfterRefusedSwitch(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch("feat")
+	w.branch("feat2")
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false},{"number":6,"isDraft":false}]`)
+	w.write("gh/pr-view-5", pull(5, ""))
+	w.write("gh/pr-view-6", strings.Replace(pull(6, ""), `"feat"`, `"feat2"`, 1))
+	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
+	w.script("claude", noPlugins+"echo '// unsaved' >> cmd/x.go\n")
+	got, err := w.sdlc("", "sweep", "-t", "0")
+	if err != nil || !strings.Contains(got, "#6 feat: x: left for dk: the checkout has uncommitted changes") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if b, _ := os.ReadFile(w.work + "/cmd/x.go"); !strings.Contains(string(b), "// unsaved") {
+		t.Errorf("the builder's change was lost: %q\nsweep:\n%s", b, got)
+	}
+}
+
 // A finding a bot leaves on a PR the sweep shipped is answered before the
 // sweep ends: the builder ships #8, cubic leaves a finding on it, and the
 // sweep has the builder answer it on #8's branch, then merges #8
