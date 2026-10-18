@@ -23,6 +23,18 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/sdlc\" watch",
+            "asyncRewake": true,
+            "timeout": 28800
+          }
+        ]
+      }
     ]
   }
 }
