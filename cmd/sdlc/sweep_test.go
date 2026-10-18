@@ -1,9 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -205,5 +207,38 @@ func TestRunBuilderStopsChildren(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("the builder's child %d still runs", pid)
 		}
+	}
+}
+
+// status.json's ends is the time build stops starting beads, through a PR
+// phase that takes time too (sdlc-v0s.2): unset until build sets it.
+func TestSweepEnds(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	status := filepath.Join(dir, "sdlc", "sweep", "status.json")
+	files := map[string]string{
+		"git": "#!/bin/sh\n",
+		"bd":  "#!/bin/sh\nexit 1\n",
+		"gh":  "#!/bin/sh\ncase \"$*\" in 'pr list --state open --json number,isDraft') cp " + status + " " + dir + "/during.json; sleep 1.1; echo '[]';; *) exit 1;; esac\n",
+	}
+	for name, src := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = Sweep{T: time.Hour}.run(t.Context(), io.Discard)
+	var during, after progress
+	for path, p := range map[string]*progress{dir + "/during.json": &during, status: &after} {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(data, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if after.Ends == "" || during.Ends != "" && during.Ends != after.Ends {
+		t.Errorf("ends during the PR phase %q, build's deadline %q", during.Ends, after.Ends)
 	}
 }
