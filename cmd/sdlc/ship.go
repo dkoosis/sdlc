@@ -336,9 +336,16 @@ func claudeReview(ctx context.Context, p pr, dir string) (string, float64) {
 		return "#" + n + " is rated " + p.level() + ": no review\n", 0
 	}
 	// the diff against p's own base, so a stacked PR is read without its parent
-	rd, err := Review{Base: "origin/" + p.Base, dir: dir}.read(ctx, model)
+	rd, err := Review{Base: "origin/" + p.Base, dir: dir, branch: p.Branch}.read(ctx, model)
 	if err != nil {
 		return "not reviewed by claude: " + err.Error() + "; the next sweep, or sdlc review --pr " + n + ", tries again\n", rd.cost
+	}
+	// the read takes minutes, in which a sweep or another session may have
+	// posted its own: one reviewer per PR, so the later read posts nothing
+	if fresh, _, err := readPR(ctx, n); err == nil {
+		if by := reviewedBy(fresh); by != "" {
+			return "#" + n + " was reviewed by " + by + " while claude read it: posted nothing\n", rd.cost
+		}
 	}
 	missed, err := postReview(ctx, p, rd)
 	if err != nil {
@@ -358,6 +365,7 @@ func claudeReviewAt(ctx context.Context, p pr) (string, float64) {
 		_, err = command(ctx, "git", "worktree", "add", "-q", "--detach", dir, p.Head)
 	}
 	if err != nil {
+		_ = os.RemoveAll(dir) // no worktree to remove, so the dir goes here
 		return "not reviewed by claude: " + err.Error() + "\n", 0
 	}
 	defer func() { _, _ = command(context.WithoutCancel(ctx), "git", "worktree", "remove", "--force", dir) }()
