@@ -2,8 +2,11 @@ package main
 
 import (
 	"io"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -111,5 +114,27 @@ func TestPickBeadStandalone(t *testing.T) {
 	want := []item{{Kind: "bead", ID: "e.1", Outcome: "left", Why: "waits on dk"}, {Kind: "bead", ID: "s-2", Title: "shipped", Outcome: "left", Why: "in PR #7"}}
 	if ok || !slices.Equal(skipped, want) {
 		t.Errorf("got %v %+v, want %+v", ok, skipped, want)
+	}
+}
+
+// A builder stopped at the time limit takes the tools it started with it:
+// nothing of it goes on editing the checkout (sdlc-0xa).
+func TestRunBuilderStopsChildren(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	fakeBins(t, dir, map[string]string{"claude": noPlugins + "sleep 300 & echo $! > " + dir + "/pid\nwait"})
+	fail, _ := Sweep{Minutes: 0.01, status: &progress{}}.runBuilder(t.Context(), io.Discard, "b", "")
+	if !strings.HasPrefix(fail, "stopped at the time limit") {
+		t.Fatalf("got %q", fail)
+	}
+	raw, err := os.ReadFile(dir + "/pid")
+	pid, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil || pid == 0 {
+		t.Fatalf("the builder did not start its child: %v", err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	time.Sleep(100 * time.Millisecond) // the child is gone once init has reaped it
+	if syscall.Kill(pid, 0) == nil {
+		t.Errorf("the builder's child %d still runs", pid)
 	}
 }

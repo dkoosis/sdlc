@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -34,6 +35,10 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	if dirty, err := command(ctx, "git", "status", "--porcelain", "--untracked-files=no"); err != nil || dirty != "" {
 		return fmt.Errorf("the checkout has uncommitted changes or is not a git repo: a sweep starts clean")
 	}
+	// a builder runs in its own process group, out of reach of the terminal's
+	// ^C, so the sweep stops it when it is stopped itself
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	s.status = newProgress(ctx, s.T)
 	rounds := map[int]int{}
 	err := s.sweepPRs(ctx, out, nil, rounds)
@@ -382,8 +387,10 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, name, prompt strin
 	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Env = append(os.Environ(), "SDLC_HEADLESS=1") // its banner stays quiet; no one reads it
-	// at the limit, ask it to end, and after WaitDelay stop waiting for it
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	// It runs in its own process group, so at the limit the tools it started
+	// are asked to end with it, and after WaitDelay stop waiting for them.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
 	cmd.WaitDelay = 10 * time.Second
 	stream, w := io.Pipe()
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(prompt), io.MultiWriter(f, w), f
@@ -391,6 +398,9 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, name, prompt strin
 	said := make(chan struct{})
 	go func() { took, cost = narrate(stream, out); close(said) }()
 	err = cmd.Run()
+	if ctx.Err() != nil && cmd.Process != nil {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // nothing of a stopped builder may go on editing the checkout
+	}
 	_ = w.Close()
 	<-said
 	s.status.spend(cost)
