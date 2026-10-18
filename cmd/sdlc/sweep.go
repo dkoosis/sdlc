@@ -349,6 +349,10 @@ func fixPrompt(p pr) string {
 func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 	n := strconv.Itoa(p.Number)
 	if _, err := command(ctx, "git", "switch", "-q", p.Branch); err != nil {
+		// git writes the branch's tree before the HEAD move a hook (loto's)
+		// may refuse; put main's back, with no ref written, so the sweep
+		// goes on from main as it found it
+		_, _ = command(ctx, "git", "read-tree", "--reset", "-u", "HEAD")
 		return err.Error()
 	}
 	fail, _ := s.runBuilder(ctx, out, "pr-"+n, fixPrompt(p))

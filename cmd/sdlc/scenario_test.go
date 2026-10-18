@@ -1098,6 +1098,30 @@ func TestScenarioSweepAnswersFindings(t *testing.T) {
 	}
 }
 
+// A branch switch that git refuses halfway, as loto's reference-transaction
+// hook does while a peer shares the checkout, leaves main as it was: git has
+// written feat's tree before the hook aborts the HEAD move, and the sweep
+// puts it back before it goes on (sdlc-lfq).
+func TestScenarioSweepRestoresMainWhenSwitchRefused(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch("feat")
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+	w.write("gh/pr-view-5", pull(5, ""))
+	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
+	w.script("hooks/reference-transaction", `[ "$1" = prepared ] && grep -q 'ref:refs/heads/feat HEAD' && { echo '✗ ref-refused' >&2; exit 1; }
+exit 0`)
+	w.git("config", "core.hooksPath", w.dir+"/bin/hooks")
+	head := w.git("rev-parse", "HEAD")
+	got, err := w.sdlc("", "sweep", "-t", "0")
+	if err != nil || !strings.Contains(got, "#5 feat: x: left for dk: git switch -q feat: exit status 128") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if st, now, on := w.git("status", "--porcelain"), w.git("rev-parse", "HEAD"), w.git("branch", "--show-current"); st != "" || now != head || on != "main" {
+		t.Errorf("main was not left as it was: on %s at %s, want %s; status:\n%s\nsweep:\n%s", on, now, head, st, got)
+	}
+}
+
 // A finding a bot leaves on a PR the sweep shipped is answered before the
 // sweep ends: the builder ships #8, cubic leaves a finding on it, and the
 // sweep has the builder answer it on #8's branch, then merges #8
