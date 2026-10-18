@@ -66,6 +66,7 @@ case "$1 $2" in
 "pr merge") [ ! -e "$WORLD/gh/merge-fails" ] || exit 1; rm -f "$WORLD"/gh/behind-*; exit;;
 "pr update-branch") echo 0 > "$WORLD/gh/behind-h$3"; exit 0;;
 "pr comment") [ ! -e "$WORLD/gh/comment-fails" ]; exit;;
+"api --method") p=$(cat); printf "%s\n" "$p" >> "$WORLD/gh/posted"; case "$p" in *'"line":'*) [ ! -e "$WORLD/gh/line-fails" ] || { echo 'HTTP 422: Line could not be resolved' >&2; exit 1; };; esac; exit 0;;
 "api graphql") f=threads; case "$*" in *ReviewRequestedEvent*) f=requested;; *"search("*) f=merged-threads;; esac;;
 "api repos/"*/statuses) [ ! -e "$WORLD/gh/rating-fails" ] || exit 1; cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
 "api repos/"*/statuses/*) [ -e "$WORLD/gh/slow" ] && sleep 2.5; exit 0;;
@@ -449,33 +450,27 @@ func TestScenarioMergeAlreadyMerged(t *testing.T) {
 	}
 }
 
-// A PR whose rating called for a bot merges with every bot benched, and
-// says so on the PR once it has merged, with each bench and its reason; a
-// merge that fails says nothing, and a PR a bot has reviewed, and one rated
-// none, get no such comment.
+// A PR whose rating called for a bot, merged on GitHub with no review while
+// every bot was benched, is noted by merge once, with each bench and its
+// reason; a PR a bot has reviewed, and one rated none, get no such comment.
 func TestScenarioMergeNoBotSaysSo(t *testing.T) {
-	const medium = `{"number":%d,"title":"feat: x","headRefName":"feat","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":"",%s}`
+	const medium = `{"number":%d,"state":"%s","title":"feat: x","headRefName":"feat","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":"",%s}`
 	w := newWorld(t)
 	w.epic()
 	w.branch("feat")
 	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n")
 	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
-	w.write("gh/pr-view-7", fmt.Sprintf(medium, 7, `"reviews":[]`))
+	w.write("gh/pr-view-7", fmt.Sprintf(medium, 7, "MERGED", `"reviews":[]`))
 	w.git("push", "-q", "origin", "feat:main")
-	w.write("gh/merge-fails", "")
-	if _, err := w.sdlc("", "merge", "7"); err == nil || strings.Contains(w.calls(), "Merged with no bot review:") {
-		t.Fatalf("a failed merge succeeded, or left a comment that says it merged: %v\n%s", err, w.calls())
-	}
-	must(t, os.Remove(filepath.Join(w.dir, "gh/merge-fails")))
-	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.Contains(got, "merged #7") {
+	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.Contains(got, "#7 was already merged") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	want := "pr comment 7 --body Merged with no bot review: cubic benched until 2999-10-23 (monthly limit), codex benched until 2999-10-20, copilot benched until 2999-10-21\n"
-	if c := w.calls(); strings.Count(c, "Merged with no bot review:") != 1 || strings.Index(c, want) < strings.LastIndex(c, "pr merge 7") {
-		t.Errorf("want one %q after the merge; calls:\n%s", want, c)
+	if c := w.calls(); strings.Count(c, "Merged with no bot review:") != 1 || !strings.Contains(c, want) {
+		t.Errorf("want one %q; calls:\n%s", want, c)
 	}
-	w.write("gh/pr-view-8", fmt.Sprintf(medium, 8, `"reviews":[{"author":{"login":"cubic-dev-ai"}}]`))
-	w.write("gh/pr-view-9", fmt.Sprintf(medium, 9, `"reviews":[]`))
+	w.write("gh/pr-view-8", fmt.Sprintf(medium, 8, "OPEN", `"reviews":[{"author":{"login":"cubic-dev-ai"}}]`))
+	w.write("gh/pr-view-9", fmt.Sprintf(medium, 9, "OPEN", `"reviews":[]`))
 	w.write("gh/rating", "none: snipe scores it 0.10 and it changes 10 lines of code\n")
 	for _, n := range []string{"8", "9"} {
 		if got, err := w.sdlc("", "merge", n); err != nil || !strings.Contains(got, "merged #"+n) {
@@ -930,6 +925,109 @@ func TestScenarioShipRefusesBadBodyBeforePushing(t *testing.T) {
 	goodGot, goodErr := w.sdlc("", "ship", "--closes", "none", "--title", "feat: already open")
 	if goodErr != nil || !strings.HasPrefix(goodGot, "pushed "+bead+"-bad to #99\n") || strings.Contains(w.calls(), "pr edit") {
 		t.Fatalf("ship with no body should only push to an already-open PR; got %v\n%s", goodErr, goodGot)
+	}
+}
+
+// ship, after the push, with every bot benched, has a fresh claude read the
+// PR on the model its rating names and posts what it finds as one review
+// whose first line names it, a comment on each finding's line; with none, a
+// body that says so. GitHub refusing a line puts the findings in the body.
+// A PR that has the Claude review already is not read again (REVIEWERS.md
+// rule 2), a review that cannot run posts nothing and says why, and with a
+// bot free ship asks the bot and posts nothing.
+func TestScenarioShipPostsClaudeReview(t *testing.T) {
+	const shape = "Ship checks the title.\n\nMeets R1.\n\n- [x] ship posts a review. `TestShip`\n"
+	result := func(lines string) string {
+		e, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 12000, "total_cost_usd": 0.03, "result": lines})
+		return string(e) + "\n"
+	}
+	finds := `{"path":"cmd/x.go","line":2,"severity":"P2","title":"a wrong sum","body":"x"}` + "\n" + `{"path":"cmd/y.go","line":9,"severity":"P3","title":"a lost error","body":"y"}`
+	for name, tt := range map[string]struct {
+		answer, reviews, lineFails, said string
+		free                             bool     // a bot is not benched
+		posts                            []string // what each post holds, in order
+	}{
+		"findings": {result(finds), "", "", "review: $0.03 ", false,
+			[]string{`"body":"Review: claude/sonnet\n\n2 findings, each on its line"`, `{"path":"cmd/x.go","line":2,"body":"Review: claude/sonnet · P2 · a wrong sum\n\nx"}`, `"event":"COMMENT"`}},
+		"none": {result(`{"findings":0}`), "", "", ", sonnet: 0 findings, posted on #10", false,
+			[]string{`"body":"Review: claude/sonnet\n\nnone found","comments":[]`}},
+		"a line GitHub refuses": {result(finds), "", "yes", ", sonnet: 2 findings, posted on #10", false,
+			[]string{`"line":2`, `GitHub took no comment on their lines:\n- P2 cmd/x.go:2 a wrong sum: x\n- P3 cmd/y.go:9 a lost error: y","comments":[]`}},
+		"already on the PR": {result(finds), `,"reviews":[{"author":{"login":"dkoosis"},"body":"Review: claude/sonnet\n\nnone found"}]`, "", "", false, nil},
+		"claude fails":      {"", "", "", "not reviewed by claude: claude failed (exit status 1)", false, nil},
+		"a bot free":        {result(`{"findings":0}`), "", "", "asked codex", true, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			w.bd("update", bead, "--acceptance", "ship posts a review.")
+			w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
+exit 0`)
+			if tt.answer != "" {
+				w.write("answer", tt.answer)
+			}
+			if !tt.free {
+				w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n")
+			}
+			if tt.lineFails != "" {
+				w.write("gh/line-fails", "")
+			}
+			w.script("claude", noPlugins+`echo "$*" > "$WORLD/argv"
+cat > /dev/null
+cat "$WORLD/answer"`)
+			w.git("switch", "-q", "-c", "feat")
+			head := w.git("rev-parse", "HEAD")
+			w.write("gh/pr-view-feat", strings.Replace(strings.TrimSuffix(pull(10, ""), "}")+tt.reviews+"}", "{", `{"headRefOid":"`+head+`",`, 1))
+			got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship posts a review")
+			if err != nil || !strings.Contains(got, tt.said) {
+				t.Fatalf("got %v\n%s\nwant %q", err, got, tt.said)
+			}
+			posted, _ := os.ReadFile(w.dir + "/gh/posted")
+			if len(tt.posts) == 0 {
+				if len(posted) > 0 {
+					t.Errorf("ship posted a review: %s", posted)
+				}
+				return
+			}
+			for _, want := range tt.posts {
+				if !strings.Contains(string(posted), want) {
+					t.Errorf("the review lacks %s:\n%s", want, posted)
+				}
+			}
+			if argv, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(argv), "--model sonnet") || !strings.Contains(string(posted), `"commit_id":"`+head+`"`) {
+				t.Errorf("not the model the rating names, or not on the head pushed: %s\n%s", argv, posted)
+			}
+		})
+	}
+}
+
+// merge on a medium PR, with every bot benched, waits for the Claude review
+// until it is on the PR, then for each of its findings as for any bot's; the
+// builder's reply, from dk's login like the finding, answers it.
+func TestScenarioMergeWaitsForClaude(t *testing.T) {
+	const medium = `{"number":7,"title":"feat: x","headRefName":"feat","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":""%s}`
+	const thread = `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[%s]},"opener":{"nodes":[{"body":"Review: claude/sonnet · P2 · a wrong sum\n\nx"}]}}]}}}}}`
+	w := newWorld(t)
+	w.epic()
+	w.branch("feat")
+	w.git("push", "-q", "origin", "feat:main")
+	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n")
+	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
+	w.write("gh/pr-view-7", fmt.Sprintf(medium, ""))
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "post the Claude review on #7: git switch feat && sdlc ship") {
+		t.Fatalf("merged with no Claude review, or the refusal is wrong: %v\n%s", err, got)
+	}
+	w.write("gh/pr-view-7", fmt.Sprintf(medium, `,"reviews":[{"author":{"login":"dkoosis"},"body":"Review: claude/sonnet\n\n1 findings, each on its line"}]`))
+	w.write("gh/threads", fmt.Sprintf(thread, `{"author":{"login":"dkoosis"}}`))
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "the finding on cmd/x.go by dkoosis has no reply") {
+		t.Fatalf("merged with claude's finding unanswered, or the refusal is wrong: %v\n%s", err, got)
+	}
+	w.write("gh/threads", fmt.Sprintf(thread, `{"author":{"login":"dkoosis"}},{"author":{"login":"dkoosis"}}`))
+	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.Contains(got, "merged #7") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if strings.Contains(w.calls(), "pr comment 7") {
+		t.Errorf("merge asked a bot or noted no review; calls:\n%s", w.calls())
 	}
 }
 

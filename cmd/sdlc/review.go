@@ -32,6 +32,17 @@ var (
 	copilot = bot{"copilot", "copilot-pull-request-reviewer", "", regexp.MustCompile(`Copilot was unable to review this pull request because .* quota|Copilot (encountered an error|was unable to review)`), regexp.MustCompile(`Copilot was unable to review this pull request because .* quota`)}
 )
 
+// claude is the reviewer when every bot in the rotation is benched: the
+// engine runs it rather than asks it. sdlc ship reads the PR's diff with a
+// fresh claude (Review) on the model the PR's rating names, and posts what
+// it finds as one review from dk's login whose first line is claudeMark
+// and the model. It has no quota to read and is never benched.
+var claude = bot{name: "claude"}
+
+// claudeMark starts the first line of the Claude reviewer's review, and of
+// each comment on a line in it: "Review: claude/sonnet".
+const claudeMark = "Review: claude/"
+
 // resumes is the date a notice says reviews resume on, as cubic's does.
 var resumes = regexp.MustCompile(`[Rr]esume on (\d{1,2} [A-Z][a-z]+ \d{4})`)
 
@@ -78,8 +89,9 @@ func (b bot) asked(p pr) bool {
 // The routing table: who reviews a change, by snipe's 0-1 risk score and
 // the lines of code changed. Bot review is scarce and costly, and scoring
 // exists only to spend it where it pays: a high, medium or low score goes
-// to the bot whose turn it is, and a high one to dk after it; and a low
-// score under small lines to no one: green CI is enough. No score means
+// to the bot whose turn it is, or to the Claude reviewer when every bot is
+// benched, and a high one to dk after it; and a low score under small
+// lines to no one: green CI is enough. No score means
 // snipe could not measure; it is not taken for low, so code changed with
 // no score is medium: its risk is unknown, and missing is not safe.
 //
@@ -272,10 +284,9 @@ func (p pr) level() string {
 
 // reviewer is the bot that reviews p: no one at none, and otherwise the
 // PR number's turn among the bots in the rotation not benched, so PR n
-// takes the (n mod their count)th. dk reviews a high PR after its bot; a
-// high PR that changes no code gets no bot. A high PR that changes code,
-// and a PR that deletes test lines, always get a bot: when every bot is
-// benched the rotation's first, so the PR waits for it (R14).
+// takes the (n mod their count)th, or the Claude reviewer when every bot
+// is benched, so no PR waits on a bench. One reviewer per PR. dk reviews a
+// high PR after its bot; a high PR that changes no code gets no bot.
 func reviewer(p pr, benched map[string]bool) string {
 	level := p.level()
 	if level == "none" || level == "high" && p.codeLines() == 0 && !p.cutsTests() {
@@ -287,13 +298,10 @@ func reviewer(p pr, benched map[string]bool) string {
 			free = append(free, b)
 		}
 	}
-	if len(free) > 0 {
-		return free[p.Number%len(free)].name
+	if len(free) == 0 {
+		return claude.name
 	}
-	if p.cutsTests() || level == "high" {
-		return rotation[0].name
-	}
-	return ""
+	return free[p.Number%len(free)].name
 }
 
 // awaits is the bot p still needs a review from, and whether it has been
@@ -303,8 +311,8 @@ func reviewer(p pr, benched map[string]bool) string {
 // bot has reviewed, p awaits no one. A bot asked and not yet overdue is
 // waited on, so a bench made elsewhere does not ask a second. Each bot
 // silent on p past overdue is passed over for the next in turn among those
-// not benched, whatever it said there, and with none left p awaits no one,
-// or the rotation's first when it must have a bot (reviewer; sdlc-sow.31).
+// not benched, whatever it said there, and with none left p awaits the
+// Claude reviewer (reviewer), which is never asked.
 func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool) {
 	if reviewedBy(p) != "" || reviewer(p, nil) == "" {
 		return bot{}, false, false
@@ -319,10 +327,11 @@ func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool
 			return b, true, true
 		}
 	}
-	i := slices.IndexFunc(rotation, func(b bot) bool { return b.name == reviewer(p, skip) })
-	if i < 0 {
-		return bot{}, false, false
+	name := reviewer(p, skip)
+	if name == claude.name {
+		return claude, false, true
 	}
+	i := slices.IndexFunc(rotation, func(b bot) bool { return b.name == name })
 	return rotation[i], rotation[i].asked(p), true
 }
 
@@ -413,9 +422,14 @@ func requested(ctx context.Context, p pr) pr {
 	return p
 }
 
-// reviewedBy is the bot that has reviewed p, or "" when none has.
+// reviewedBy is the bot that has reviewed p, or "" when none has. The
+// Claude reviewer is named by its review's first line (claudeMark), never
+// by the login, which is dk's: a review from dk's login without it is dk's.
 func reviewedBy(p pr) string {
 	for _, r := range p.Reviews {
+		if strings.HasPrefix(r.Body, claudeMark) {
+			return claude.name
+		}
 		for _, b := range rotation {
 			if r.Author.Login == b.login && (b.refuses == nil || !b.refuses.MatchString(r.Body)) {
 				return b.name
@@ -457,15 +471,6 @@ func dkWhy(p pr) string {
 		why += "; no bot reviews it, as it changes no code"
 	}
 	return "rated high: " + why
-}
-
-// benchNote says that bot b is benched and p waits for it all the same, or
-// is "" when b is not benched.
-func benchNote(b bot, benched map[string]bool) string {
-	if !benched[b.name] {
-		return ""
-	}
-	return "; " + b.name + " is benched, and this PR waits for it: every bot is benched, and a PR rated high or that deletes test lines is never left unreviewed"
 }
 
 // score is snipe's 0-1 risk score for the diff of head against base, or
@@ -835,8 +840,14 @@ func sayUnreviewed(ctx context.Context, p pr) error {
 }
 
 // reviewStep is the step p's review by bot b needs: ask it, or wait for it.
+// The Claude reviewer is not asked: sdlc ship on p's branch posts its
+// review, on a PR already open too.
 func reviewStep(p pr, b bot, asked bool) step {
 	n := strconv.Itoa(p.Number)
+	if b.name == claude.name {
+		return step{stage: "test", do: "post the Claude review on #" + n + ": git switch " + p.Branch + " && sdlc ship --closes none --title " + strconv.Quote(p.Title) + " < /dev/null",
+			why: p.weight() + ", and every bot is benched, so a Claude review stands in, which sdlc ship posts"}
+	}
 	if !asked {
 		return step{stage: "test", do: "ask " + b.name + " to review #" + n + ": gh " + shellWords(b.askArgs(n)), why: p.weight() + ", which is worth a review by " + b.name}
 	}

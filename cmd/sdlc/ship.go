@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -295,21 +297,77 @@ const headWait = 10 * time.Second
 // askBot asks the bot whose turn p is (awaits) to review it, once, as soon
 // as it is open, so a PR dk merges on GitHub has had its bot asked; merge
 // and the sweep ask only when they run. A benched bot, or one whose limit
-// notice is on p (benchNotices), is not asked. It says
-// whom it asked, one line, or nothing.
+// notice is on p (benchNotices), is not asked. When every bot is benched it
+// runs the Claude reviewer instead (claudeReview). It says whom it asked,
+// one line, or nothing.
 func askBot(ctx context.Context, p pr) string {
 	now := time.Now()
 	checkQuotas(ctx, now)
 	benchNotices(p, now)
 	bench := benched(now)
 	b, asked, ok := awaits(p, bench, now)
-	if !ok || asked || bench[b.name] {
+	switch {
+	case !ok || asked || bench[b.name]:
 		return ""
+	case b.name == claude.name:
+		return claudeReview(ctx, p)
 	}
 	if _, err := command(ctx, "gh", b.askArgs(strconv.Itoa(p.Number))...); err != nil {
 		return "not asked " + b.name + ": " + err.Error() + "\n"
 	}
 	return "asked " + b.name + ": " + p.weight() + "\n"
+}
+
+// claudeReview has a fresh Claude read p at the head just pushed (Review),
+// on the model p's rating names, and posts what it finds as one review. It
+// says what it posted, with the review's cost and time, one line, or why
+// it posted nothing.
+func claudeReview(ctx context.Context, p pr) string {
+	rd, err := Review{Base: "origin/main"}.read(ctx, reviewModels[p.level()])
+	if err != nil {
+		return "not reviewed by claude: " + err.Error() + "; sdlc ship on its branch tries again\n"
+	}
+	if err := postReview(ctx, p, rd); err != nil {
+		return "not posted, claude's review: " + err.Error() + "; sdlc ship on its branch tries again\n"
+	}
+	return rd.String() + ", posted on #" + strconv.Itoa(p.Number) + "\n"
+}
+
+// postReview posts rd on p as one review from dk's login whose first
+// line names the reviewer, with a comment on each finding's line. GitHub
+// refuses the whole review when a finding's line is not in the diff; the
+// findings then go in the review's body, one a line.
+func postReview(ctx context.Context, p pr, rd reading) error {
+	mark := claudeMark + rd.model
+	type comment struct {
+		Path string `json:"path"`
+		Line int    `json:"line"`
+		Body string `json:"body"`
+	}
+	body := mark + "\n\nnone found"
+	comments := []comment{} // GitHub takes [] for no comments, not null
+	var listed strings.Builder
+	for _, f := range rd.findings {
+		comments = append(comments, comment{f.Path, f.Line, mark + " · " + f.Severity + " · " + f.Title + "\n\n" + f.Body})
+		fmt.Fprintf(&listed, "\n- %s %s:%d %s: %s", f.Severity, f.Path, f.Line, f.Title, f.Body)
+	}
+	if len(comments) > 0 {
+		body = fmt.Sprintf("%s\n\n%d findings, each on its line", mark, len(comments))
+	}
+	post := func(body string, comments []comment) error {
+		payload, _ := json.Marshal(map[string]any{"commit_id": p.Head, "event": "COMMENT", "body": body, "comments": comments})
+		cmd := exec.CommandContext(ctx, "gh", "api", "--method", "POST", "repos/{owner}/{repo}/pulls/"+strconv.Itoa(p.Number)+"/reviews", "--input", "-")
+		cmd.Stdin = bytes.NewReader(payload)
+		if msg, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("gh api: %w: %s", err, strings.TrimSpace(string(msg)))
+		}
+		return nil
+	}
+	err := post(body, comments)
+	if err != nil && len(comments) > 0 {
+		err = post(fmt.Sprintf("%s\n\n%d findings; GitHub took no comment on their lines:%s", mark, len(comments), listed.String()), []comment{})
+	}
+	return err
 }
 
 // prBody is the PR's body: what the session wrote, then a Closes line for

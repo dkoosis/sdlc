@@ -101,10 +101,15 @@ func (r Review) review(ctx context.Context) (reading, error) {
 		return reading{}, err
 	}
 	level, _ := rate(p)
-	model := reviewModels[level]
-	if model == "" {
+	if reviewModels[level] == "" {
 		return reading{}, nil
 	}
+	return r.read(ctx, reviewModels[level])
+}
+
+// read runs the reviewer on model on the diff of HEAD against r.Base, and
+// returns what it found: a PR's review takes the model its rating names.
+func (r Review) read(ctx context.Context, model string) (reading, error) {
 	exe, _ := os.Executable()
 	exe, _ = filepath.EvalSymlinks(exe)
 	skill := filepath.Join(filepath.Dir(filepath.Dir(exe)), "skills", "review") // exe is <root>/.bin/sdlc

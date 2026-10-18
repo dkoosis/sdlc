@@ -109,9 +109,11 @@ func TestBotRates(t *testing.T) {
 		{Number: 3, MergedAt: merged, Comments: by("chatgpt-codex-connector", "Codex Review: no issues")},
 		{Number: 4, MergedAt: merged},
 		{Number: 5, MergedAt: merged, Comments: by("dkoosis", "looks fine")},
+		{Number: 6, MergedAt: merged, Reviews: by("dkoosis", "Review: claude/sonnet\n\nnone found")},
 	}
 	fixes := []fix{{line: "abc fix: x", at: merged.Add(time.Hour), wrote: []string{"(#1)", "(#4)"}}}
-	want := "codex: 0 of 1 reviewed PRs fixed later\n" +
+	want := "claude: 0 of 1 reviewed PRs fixed later\n" +
+		"codex: 0 of 1 reviewed PRs fixed later\n" +
 		"cubic: 1 of 2 reviewed PRs fixed later\n" +
 		"no bot: 1 of 2 unreviewed PRs fixed later\n"
 	if got := botRates(prs, fixes); got != want {

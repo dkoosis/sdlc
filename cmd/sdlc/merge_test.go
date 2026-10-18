@@ -22,6 +22,15 @@ func TestMergeRefusal(t *testing.T) {
 			}
 			return []thread{th}
 		}
+		// claudeThread is a finding the Claude reviewer posted from dk's login, and the replies in it.
+		claudeThread = func(replies int) []thread {
+			th := inline(false, "dkoosis")[0]
+			th.Opener.Nodes = []say{by("dkoosis", "Review: claude/sonnet · P2 · x")}
+			for range replies {
+				th.Comments.Nodes = append(th.Comments.Nodes, by("dkoosis", "fixed in abc"))
+			}
+			return []thread{th}
+		}
 	)
 	tests := []struct {
 		name    string
@@ -35,6 +44,9 @@ func TestMergeRefusal(t *testing.T) {
 		{"dk reviews it", pr{Checks: green, Files: []file{{Path: "CLAUDE.md"}}}, nil, "dk reviews and merges"},
 		{"medium score, no review", pr{Number: 9, Checks: green, Score: at(0.3), Files: []file{{Path: "cmd/x.go", Additions: 60}}}, nil, "snipe scores it 0.30 and it changes 60 lines of code: ask cubic to review #9"},
 		{"medium score, reviewed: merge", pr{Checks: green, Score: at(0.3), Files: []file{{Path: "cmd/x.go", Additions: 60}}, Reviews: []say{by("cubic-dev-ai", "")}}, nil, ""},
+		{"medium score, claude has reviewed: merge", pr{Checks: green, Score: at(0.3), Files: []file{{Path: "cmd/x.go", Additions: 60}}, Reviews: []say{posted}}, nil, ""},
+		{"claude's finding with no reply", pr{Checks: green, Score: at(0.3), Files: []file{{Path: "cmd/x.go", Additions: 60}}, Reviews: []say{posted}}, claudeThread(0), "the finding on cmd/x.go by dkoosis has no reply"},
+		{"claude's finding replied to from dk's login: merge", pr{Checks: green, Score: at(0.3), Files: []file{{Path: "cmd/x.go", Additions: 60}}, Reviews: []say{posted}}, claudeThread(1), ""},
 		{"deletes test lines, no review", pr{Number: 9, Checks: green, Files: []file{{Path: "cmd/x_test.go", Deletions: 5}}}, nil, "it deletes test lines: ask cubic to review #9"},
 		{"deletes test lines, reviewed: merge", pr{Checks: green, Files: []file{{Path: "cmd/x_test.go", Deletions: 5}}, Reviews: []say{by(codex.login, "")}}, nil, ""},
 		{"rated high on the PR, whatever its score: the bot first", pr{Number: 9, Checks: green, Score: at(0.1), Files: []file{{Path: "cmd/x.go", Additions: 3}}, Rating: "high: snipe scores it 0.40 and it changes 3 lines of code"}, nil, "ask cubic to review #9"},
