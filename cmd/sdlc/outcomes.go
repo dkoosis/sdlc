@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -629,7 +630,7 @@ func changed(diff string) map[string][]hunk {
 
 // blamable is, for each file a git diff -U0 changes, the runs of old lines
 // it deleted or changed that a fix can blame (Herbold et al.): code, not
-// in a test or a doc, and not blank or a comment.
+// in a test or a doc, and not blank or a comment in its file's language.
 func blamable(diff string) map[string][]hunk {
 	out, path, old := map[string][]hunk{}, "", 0
 	for line := range strings.Lines(diff) {
@@ -646,7 +647,7 @@ func blamable(diff string) map[string][]hunk {
 			_, _ = fmt.Sscanf(line, "@@ -%d", &old)
 		case strings.HasPrefix(line, "-"):
 			text := strings.TrimSpace(line[1:])
-			if path != "" && text != "" && !strings.HasPrefix(text, "//") && !strings.HasPrefix(text, "/*") && !strings.HasPrefix(text, "#") {
+			if path != "" && text != "" && !commented(path, text) {
 				hs := out[path]
 				if n := len(hs); n > 0 && hs[n-1].start+hs[n-1].n == old {
 					hs[n-1].n++
@@ -661,10 +662,26 @@ func blamable(diff string) map[string][]hunk {
 }
 
 // code is whether path holds code, not a test or a doc: a fix's change to
-// a test or a doc blames no one.
+// a test or a doc blames no one. A doc is a README, a file under docs/, or
+// markdown at the top (AGENTS.md, SPEC.md); markdown elsewhere, a skill's
+// SKILL.md and its references, is what the plugin ships, so it is code.
 func code(path string) bool {
-	return !strings.HasSuffix(path, "_test.go") && !strings.Contains("/"+path, "/testdata/") &&
-		!strings.HasSuffix(path, ".md") && !strings.HasPrefix(path, "docs/")
+	doc := strings.HasPrefix(path, "docs/") || filepath.Base(path) == "README.md" ||
+		strings.HasSuffix(path, ".md") && !strings.Contains(path, "/")
+	return !doc && !strings.HasSuffix(path, "_test.go") && !strings.Contains("/"+path, "/testdata/")
+}
+
+// commented is whether text, a line of path, is a comment: "//" or "/*" in Go
+// and TypeScript, "#" in shell, YAML and the Makefile; markdown has none,
+// as its "#" is a heading.
+func commented(path, text string) bool {
+	switch filepath.Ext(path) {
+	case ".md":
+		return false
+	case ".go", ".ts":
+		return strings.HasPrefix(text, "//") || strings.HasPrefix(text, "/*")
+	}
+	return strings.HasPrefix(text, "#")
 }
 
 // wroteBy finds, in git blame --porcelain, the "(#N)" that ends the summary
