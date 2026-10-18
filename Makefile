@@ -47,6 +47,7 @@ lint: ## golangci-lint, refusing any version but the pin
 	golangci-lint run ./...
 
 test: ## go test
+	@echo "=== test: the scenarios take about 3 minutes and print nothing until done ==="
 	go test $(if $(CI),-count=1,) ./...
 
 build: ## Build .bin/sdlc, which bin/sdlc runs (version-stamped)
