@@ -160,6 +160,26 @@ func TestCubicUnpaid(t *testing.T) {
 	}
 }
 
+// A bot benched for quota is usable from the first check after its reset,
+// not from the day after: codex's limit reset at 02:59 and it sat benched all
+// day (sdlc-rbl). A silence bench is not a quota matter and stays.
+func TestUsableLiftsQuotaBench(t *testing.T) {
+	now := time.Date(2026, 10, 18, 14, 0, 0, 0, time.Local)
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	t.Setenv("HOME", dir)
+	must(t, os.MkdirAll(filepath.Join(dir, ".codex"), 0o755))
+	must(t, os.WriteFile(filepath.Join(dir, ".codex", "auth.json"), []byte(`{"tokens":{"access_token":"a","account_id":"b"}}`), 0o644))
+	fakeBins(t, dir, map[string]string{"keyring": "exit 3", "gh": "exit 1",
+		"curl": `cat > /dev/null; echo '{"plan_type":"plus","rate_limit":{"limit_reached":false,"primary_window":{"used_percent":40,"reset_at":1}}}'`})
+	writeBench(bench{name: "codex", until: "2026-10-19", why: "plus plan: limit reached until 2026-10-18T02:59:19-04:00"})
+	writeBench(bench{name: "copilot", until: "2026-10-19", why: silentWhy + "#9 in 2h"})
+	checkQuotas(context.Background(), now)
+	if got := benches(now); len(got) != 1 || got[0].name != "copilot" {
+		t.Errorf("benches after codex is usable: %v, want copilot's silence alone", got)
+	}
+}
+
 // A cubic reply with no reviewUsage or status is unknown, never usable.
 func TestCubicChangedReply(t *testing.T) {
 	for _, sub := range []string{

@@ -50,7 +50,10 @@ func checkQuotas(ctx context.Context, now time.Time) []quota {
 			used = strconv.FormatFloat(q.used, 'g', -1, 64)
 		}
 		lines = append(lines, strings.Join([]string{q.name, q.state, q.until, q.why, q.at.Format(time.RFC3339), used, q.resets}, "\t"))
-		if q.state == "usable" && !benched(now)[q.name] {
+		if q.state == "usable" {
+			// the vendor says the bot has quota, so a quota bench ends now,
+			// not at the end of its reset day; a silence bench stays
+			liftBench(q.name)
 			forget(q.name) // a bench, as for silence, is said once all the same
 		}
 		if q.state == "benched" && q.until > now.Format(time.DateOnly) {

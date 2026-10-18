@@ -799,6 +799,23 @@ func writeBench(n bench) bool {
 	return os.WriteFile(benchFile(), []byte(strings.Join(lines, "\n")+"\n"), 0o644) == nil
 }
 
+// liftBench drops name's line from benchFile, unless it is a silence bench
+// (silentWhy), which the bot's quota says nothing about.
+func liftBench(name string) {
+	data, err := os.ReadFile(benchFile())
+	if err != nil {
+		return
+	}
+	var lines []string
+	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
+		f := strings.Split(line, "\t")
+		if line != "" && (f[0] != name || len(f) > 2 && strings.HasPrefix(f[2], silentWhy)) {
+			lines = append(lines, line)
+		}
+	}
+	_ = os.WriteFile(benchFile(), []byte(strings.Join(lines, "\n")+"\n"), 0o644)
+}
+
 // unreviewedNote starts the comment that says a PR merged with no bot review.
 const unreviewedNote = "Merged with no bot review"
 
