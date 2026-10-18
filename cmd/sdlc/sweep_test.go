@@ -78,10 +78,10 @@ func TestToBuild(t *testing.T) {
 	}
 }
 
-// A result with no cost gives the time alone, not $0.00.
+// A result with no cost gives the time alone, not $0.00, and costs 0.
 func TestNarrateUnknownCost(t *testing.T) {
-	if got := narrate(strings.NewReader(`{"type":"result","duration_ms":61000,"total_cost_usd":null}`), io.Discard); got != " (1m1s)" {
-		t.Errorf("got %q", got)
+	if got, cost := narrate(strings.NewReader(`{"type":"result","duration_ms":61000,"total_cost_usd":null}`), io.Discard); got != " (1m1s)" || cost != 0 {
+		t.Errorf("got %q %v", got, cost)
 	}
 }
 
@@ -108,8 +108,8 @@ func TestPickBeadStandalone(t *testing.T) {
 		t.Fatalf("got %q %v, want s-1", got.ID, ok)
 	}
 	_, ok, skipped := pickBead(st, []bead{inPR, alone}, prs, map[string]bool{"s-1": true})
-	want := []string{"e.1 : skipped, waits on dk", "s-2 shipped: skipped, in PR #7"}
+	want := []item{{Kind: "bead", ID: "e.1", Outcome: "left", Why: "waits on dk"}, {Kind: "bead", ID: "s-2", Title: "shipped", Outcome: "left", Why: "in PR #7"}}
 	if ok || !slices.Equal(skipped, want) {
-		t.Errorf("got %v %q, want %q", ok, skipped, want)
+		t.Errorf("got %v %+v, want %+v", ok, skipped, want)
 	}
 }

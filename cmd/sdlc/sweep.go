@@ -27,17 +27,26 @@ type Sweep struct {
 	Minutes float64       `default:"30" help:"The longest one builder may run, in minutes."`
 	Dollars float64       `default:"5" help:"The most one builder may spend, in dollars."`
 	Builder string        `default:"opus" enum:"opus,fable,haiku" help:"The model Claude Code builds on: opus by default, good enough for everyday coding at less than fable; fable for tougher work; haiku for the cheapest."`
+	status  *progress
 }
 
 func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	if dirty, err := command(ctx, "git", "status", "--porcelain", "--untracked-files=no"); err != nil || dirty != "" {
 		return fmt.Errorf("the checkout has uncommitted changes or is not a git repo: a sweep starts clean")
 	}
+	s.status = newProgress(ctx, s.T)
 	rounds := map[int]int{}
-	if err := s.sweepPRs(ctx, out, nil, rounds); err != nil {
-		return err
+	err := s.sweepPRs(ctx, out, nil, rounds)
+	if err == nil {
+		err = s.build(ctx, out, rounds)
 	}
-	return s.build(ctx, out, rounds)
+	switch {
+	case err != nil:
+		s.status.end("stopped: " + err.Error())
+	case s.status.Ended == nil: // -t 0 builds nothing and says nothing more
+		s.status.end("time's up")
+	}
+	return err
 }
 
 // sweepPRs gives each open PR, oldest first, drafts skipped, its step; with
@@ -59,9 +68,11 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 		if old := selfOutdated(); old != "" {
 			return errors.New(old)
 		}
-		if err := write(out, s.sweepPR(ctx, out, strconv.Itoa(o.Number), bench, rounds)+"\n"); err != nil {
+		line, d := s.sweepPR(ctx, out, strconv.Itoa(o.Number), bench, rounds)
+		if err := write(out, line+"\n"); err != nil {
 			return err
 		}
+		s.status.done(d)
 	}
 	return nil
 }
@@ -77,6 +88,7 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) error {
 	tried, shipped := map[string]bool{}, map[int]bool{}
 	end := time.Now().Add(s.T)
+	s.status.ends(end)
 	for left := s.T; left > 0; left = time.Until(end) {
 		if old := selfOutdated(); old != "" {
 			return errors.New(old)
@@ -87,30 +99,44 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			return err
 		}
 		if err != nil {
-			return write(out, "no bead built: "+err.Error()+"\n")
+			return s.stop(out, "", "no bead built: "+err.Error())
 		}
 		b, ok, skipped, err := sweepBead(ctx, tried)
 		if err != nil {
-			return write(out, "build stopped: "+err.Error()+"\n")
+			return s.stop(out, "", "build stopped: "+err.Error())
 		}
 		if !ok {
-			return write(out, strings.Join(append(skipped, "no bead left to build"), "\n")+"\n")
+			for _, d := range skipped {
+				if err := write(out, d.ID+" "+d.Title+": skipped, "+d.Why+"\n"); err != nil {
+					return err
+				}
+				s.status.done(d)
+			}
+			return s.stop(out, "", "no bead left to build")
 		}
 		tried[b.ID] = true
 		if err := write(out, b.ID+" "+b.Title+": building\n"); err != nil {
 			return err
 		}
+		s.status.doing("bead", b.ID, b.Title)
 		said, n := s.built(ctx, out, b)
 		line := b.ID + " " + b.Title + ": " + s.Builder + ": " + said
+		d := item{Kind: "bead", ID: b.ID, Title: b.Title, Outcome: "shipped", PR: n}
+		if n == 0 {
+			d.Outcome, d.Why = "failed", said
+		}
 		if dirty, _ := command(ctx, "git", "status", "--porcelain", "--untracked-files=no"); dirty != "" {
-			return write(out, line+"; stopped: the builder left uncommitted changes\n")
+			s.status.done(d)
+			return s.stop(out, line+"; ", "stopped: the builder left uncommitted changes")
 		}
 		if _, err := command(ctx, "git", "switch", "-q", "main"); err != nil {
-			return write(out, line+"; stopped: "+err.Error()+"\n")
+			s.status.done(d)
+			return s.stop(out, line+"; ", "stopped: "+err.Error())
 		}
 		if err := write(out, line+"\n"); err != nil {
 			return err
 		}
+		s.status.done(d)
 		if n != 0 {
 			shipped[n] = true
 		}
@@ -121,9 +147,16 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		}
 	}
 	if s.T > 0 {
-		return write(out, "time's up\n")
+		return s.stop(out, "", "time's up")
 	}
 	return nil
+}
+
+// stop prints the sweep's last line, its closing reason after head, and
+// keeps the reason as how the sweep ended.
+func (s Sweep) stop(out io.Writer, head, why string) error {
+	s.status.end(why)
+	return write(out, head+why+"\n")
 }
 
 // closeMergedBeads closes each bead a merged PR closes, as the report does,
@@ -150,8 +183,8 @@ func closeMergedBeads(ctx context.Context) ([]string, error) {
 // the epic, else any ready bead in the repo (sdlc-ta5: a bead with no epic
 // is work too). Left out: epics, needs-dk beads, those tried this sweep
 // and those already in an open PR. When nothing is left, skipped says why
-// each open bead not built this sweep was passed over, one line each.
-func sweepBead(ctx context.Context, tried map[string]bool) (b bead, ok bool, skipped []string, err error) {
+// each open bead not built this sweep was passed over, one each.
+func sweepBead(ctx context.Context, tried map[string]bool) (b bead, ok bool, skipped []item, err error) {
 	var st state
 	epic, found, err := currentEpic(ctx)
 	if err != nil {
@@ -175,7 +208,7 @@ func sweepBead(ctx context.Context, tried map[string]bool) (b bead, ok bool, ski
 }
 
 // pickBead chooses from the epic's state first, then from every ready bead.
-func pickBead(st state, ready []bead, prs []pr, tried map[string]bool) (bead, bool, []string) {
+func pickBead(st state, ready []bead, prs []pr, tried map[string]bool) (bead, bool, []item) {
 	skip := maps.Clone(tried)
 	if skip == nil {
 		skip = map[string]bool{}
@@ -193,7 +226,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool) (bead, bo
 			return b, true, nil
 		}
 	}
-	var skipped []string
+	var skipped []item
 	seen := map[string]bool{}
 	for _, b := range slices.Concat(st.open, ready) {
 		if seen[b.ID] || tried[b.ID] {
@@ -211,7 +244,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool) (bead, bo
 		case b.Type == "epic":
 			why = "an epic; its beads are the work"
 		}
-		skipped = append(skipped, b.ID+" "+b.Title+": skipped, "+why)
+		skipped = append(skipped, item{Kind: "bead", ID: b.ID, Title: b.Title, Outcome: "left", Why: why})
 	}
 	return bead{}, false, skipped
 }
@@ -257,9 +290,9 @@ type event struct {
 
 // narrate prints what the builder says as it says it, each cut to one short
 // line, dimmed, and returns how long it ran and what it cost, or "" when it
-// printed no result; a cost it does not know is left out, not shown as $0. Tool calls are not shown; there are too many.
-func narrate(stream io.Reader, out io.Writer) string {
-	took := ""
+// printed no result, and what it cost; a cost it does not know is left
+// out, not shown as $0, and counts 0. Tool calls are not shown; there are too many.
+func narrate(stream io.Reader, out io.Writer) (took string, cost float64) {
 	sc := bufio.NewScanner(stream)
 	sc.Buffer(nil, 64<<20)
 	for sc.Scan() {
@@ -280,12 +313,13 @@ func narrate(stream io.Reader, out io.Writer) string {
 			took = " (" + (time.Duration(e.DurationMS) * time.Millisecond).Round(time.Second).String()
 			if e.Cost != nil {
 				took += fmt.Sprintf(", $%.2f", *e.Cost)
+				cost = *e.Cost
 			}
 			took += ")"
 		}
 	}
 	_, _ = io.Copy(io.Discard, stream) // a line too long to scan must not block the builder
-	return took
+	return took, cost
 }
 
 // buildPrompt is what a builder is told: one bead, through to its PR, with
@@ -330,7 +364,7 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 // named name under the state directory as it arrives, so tail -f shows
 // progress. A builder past s.Minutes is stopped, whatever builder it is;
 // s.Dollars is Claude's own flag, and past it claude exits non-zero, a
-// failed builder.
+// failed builder. What it cost goes to the sweep's status.
 func (s Sweep) runBuilder(ctx context.Context, out io.Writer, name, prompt string) (fail, took string) {
 	log := sweepLog(name)
 	_ = os.MkdirAll(filepath.Dir(log), 0o755) // Create says why if it failed
@@ -353,11 +387,13 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, name, prompt strin
 	cmd.WaitDelay = 10 * time.Second
 	stream, w := io.Pipe()
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(prompt), io.MultiWriter(f, w), f
-	said := make(chan string, 1)
-	go func() { said <- narrate(stream, out) }()
+	var cost float64
+	said := make(chan struct{})
+	go func() { took, cost = narrate(stream, out); close(said) }()
 	err = cmd.Run()
 	_ = w.Close()
-	took = <-said
+	<-said
+	s.status.spend(cost)
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return "stopped at the time limit (" + limit.String() + "), see " + log, ""
@@ -393,52 +429,57 @@ const fixRounds = 2
 // it benches the bot first, for this PR and the rest. A PR refused for its
 // review is given to the builder to answer, then read again, fixRounds
 // times at most in the sweep, counted in rounds.
-func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[string]bool, rounds map[int]int) string {
+func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[string]bool, rounds map[int]int) (string, item) {
 	p, threads, err := readPR(ctx, n)
 	if err != nil {
-		return "#" + n + ": not read: " + err.Error()
+		return "#" + n + ": not read: " + err.Error(), item{Kind: "pr", ID: n, Outcome: "failed", Why: "not read: " + err.Error()}
 	}
+	s.status.doing("pr", n, p.Title)
 	head := fmt.Sprintf("#%d %s: ", p.Number, p.Title)
 	for _, n := range append(benchNotices(p, time.Now()), benchSilences(p, time.Now())...) {
 		bench[n.name] = true
 		head += n.name + " benched until " + n.until + "; "
 	}
+	// said is the PR's line and its entry in the status
+	said := func(outcome, why string) (string, item) {
+		return head + why, item{Kind: "pr", ID: n, Title: p.Title, Outcome: outcome, Why: why, PR: p.Number}
+	}
 	do, b, why := sweepStep(p, threads, bench)
 	for ; do == "fix"; rounds[p.Number]++ {
 		if rounds[p.Number] >= fixRounds {
-			return fmt.Sprintf("%sleft for dk after %d rounds of answers: %s", head, fixRounds, why)
+			return said("left", fmt.Sprintf("left for dk after %d rounds of answers: %s", fixRounds, why))
 		}
 		if err := write(out, head+"answering its review\n"); err != nil {
-			return head + err.Error()
+			return said("failed", err.Error())
 		}
 		if fail := s.fix(ctx, out, p); fail != "" {
-			return head + "left for dk: " + fail
+			return said("left", "left for dk: "+fail)
 		}
 		if p, threads, err = readPR(ctx, n); err != nil {
-			return head + "not read: " + err.Error()
+			return said("failed", "not read: "+err.Error())
 		}
 		do, b, why = sweepStep(p, threads, bench)
 	}
 	switch do {
 	case "merge":
 		if _, err := land(ctx, p); err != nil {
-			return head + "not merged: " + err.Error()
+			return said("failed", "not merged: "+err.Error())
 		}
-		return head + "merged"
+		return said("merged", "merged")
 	case "ask":
 		if _, err := command(ctx, "gh", b.askArgs(n)...); err != nil {
-			return head + "not asked: " + err.Error()
+			return said("failed", "not asked: "+err.Error())
 		}
-		return head + "asked " + b.name + ": " + p.weight()
+		return said("waiting", "asked "+b.name+": "+p.weight())
 	case "wait":
-		return head + "waiting: " + why
+		return said("waiting", "waiting: "+why)
 	case "update":
 		if _, err := command(ctx, "gh", "pr", "update-branch", n); err != nil {
-			return head + "not brought up to main: " + err.Error()
+			return said("failed", "not brought up to main: "+err.Error())
 		}
-		return head + "brought up to main; its CI runs again"
+		return said("waiting", "brought up to main; its CI runs again")
 	}
-	return head + "left for dk: " + why
+	return said("left", "left for dk: "+why)
 }
 
 // sweepStep is what a sweep does with what p waits on (waitsOn): merge it,
@@ -464,4 +505,62 @@ func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bo
 		}
 	}
 	return do, b, why
+}
+
+// progress is what a running sweep is doing and has done, for the /glance
+// pane (sdlc-v0s.1). It is rewritten at each line the sweep prints and
+// stays after the sweep, with Ended set; one sweep runs per machine, so one
+// file is enough.
+type progress struct {
+	PID   int     `json:"pid"`  // a dead pid with no Ended is a sweep that died
+	Repo  string  `json:"repo"` // the main root of the checkout
+	Ends  string  `json:"ends"` // RFC 3339: when it starts no more beads
+	Doing *item   `json:"doing"`
+	Done  []item  `json:"done"`
+	Spent float64 `json:"spent"` // the finished builders' cost; one that cannot say adds 0
+	Ended *string `json:"ended"` // the closing line, as the sweep prints it
+}
+
+// item is a PR or bead the sweep is on, with when it started, or is done
+// with, with its outcome: merged, shipped, waiting, left or failed.
+type item struct {
+	Kind    string `json:"kind"` // bead or pr
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Since   string `json:"since,omitempty"`
+	Outcome string `json:"outcome,omitempty"`
+	Why     string `json:"why,omitempty"`
+	PR      int    `json:"pr,omitempty"`
+}
+
+func newProgress(ctx context.Context, t time.Duration) *progress {
+	common, _ := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	p := &progress{PID: os.Getpid(), Repo: filepath.Dir(common), Done: []item{}}
+	p.ends(time.Now().Add(t))
+	return p
+}
+
+func (p *progress) ends(t time.Time) { p.Ends = t.Format(time.RFC3339); p.save() }
+
+func (p *progress) doing(kind, id, title string) {
+	p.Doing = &item{Kind: kind, ID: id, Title: title, Since: time.Now().Format(time.RFC3339)}
+	p.save()
+}
+
+func (p *progress) done(d item) { p.Doing, p.Done = nil, append(p.Done, d); p.save() }
+
+func (p *progress) spend(cost float64) { p.Spent += cost; p.save() }
+
+func (p *progress) end(why string) { p.Doing, p.Ended = nil, &why; p.save() }
+
+// save writes the file whole, to a temporary file renamed over it, so a
+// reader never sees half of it. A file it cannot write does not stop the
+// sweep: only the pane reads it.
+func (p *progress) save() {
+	path := filepath.Join(filepath.Dir(sweepLog("")), "status.json")
+	data, _ := json.Marshal(p)
+	_ = os.MkdirAll(filepath.Dir(path), 0o755)
+	if os.WriteFile(path+".tmp", data, 0o644) == nil {
+		_ = os.Rename(path+".tmp", path)
+	}
 }
