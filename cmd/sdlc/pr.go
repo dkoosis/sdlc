@@ -308,14 +308,15 @@ func unansweredMerged(prs []mergedPR, now time.Time) []string {
 // bot review, says so on the PR (unreviewed); while it cannot, its beads
 // stay open, so the next report tries again. A PR merged into a branch
 // other than main shipped nothing (R2): its beads stay open, and it says
-// so, unless a PR merged into main closes them too.
+// so, unless a PR merged into main closes them too. Such a PR is tried for
+// the note while it lacks one, even once main has closed its beads.
 func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, ok bool) {
 	ok = true
 	for _, p := range merged {
 		ids := slices.DeleteFunc(closes(p.Body), func(id string) bool {
 			return !slices.ContainsFunc(open, func(b bead) bool { return b.ID == id })
 		})
-		if len(ids) > 0 {
+		if len(ids) > 0 || p.Base != "main" && len(closes(p.Body)) > 0 && !settled(p) {
 			r, _ := rating(ctx, p)
 			if err := sayUnreviewed(ctx, r); err != nil {
 				said, ok = append(said, err.Error()), false

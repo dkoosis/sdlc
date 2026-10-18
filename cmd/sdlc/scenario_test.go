@@ -538,6 +538,28 @@ func TestScenarioReportRetriesNoteThatFailed(t *testing.T) {
 	}
 }
 
+// A PR merged into a branch whose note does not post gets it from the next
+// report, though a PR merged into main closed its bead meanwhile (sdlc-4wx.13).
+func TestScenarioReportRetriesBranchNoteAfterMainCloses(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
+	w.write("gh/pr-list-merged", `[{"number":10,"title":"feat: x","baseRefName":"main","headRefOid":"abc","body":"Closes: `+bead+`\n","reviews":[{"author":{"login":"cubic-dev-ai"}}]},`+
+		`{"number":9,"title":"feat: x","baseRefName":"sdlc-4wx-a","headRefOid":"abc","statusCheckRollup":[{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":"Closes: `+bead+`\n","reviews":[]}]`)
+	w.write("gh/comment-fails", "")
+	got, _ := w.sdlc("")
+	if !strings.Contains(got, "#9 merged, but its comment that no bot reviewed it is not posted") || !strings.Contains(got, "closed "+bead+": #10 merged") {
+		t.Fatalf("got\n%s", got)
+	}
+	must(t, os.Remove(w.dir+"/gh/comment-fails"))
+	if _, err := w.sdlc(""); err != nil {
+		t.Fatal(err)
+	}
+	if c := w.calls(); strings.Count(c, "pr comment 9 --body Merged with no bot review\n") != 2 {
+		t.Errorf("want #9's note tried twice; calls:\n%s", c)
+	}
+}
+
 // A PR behind main is not merged: its green CI ran on an older main. merge
 // asks GitHub how far behind the head is.
 func TestScenarioMergeBehind(t *testing.T) {
