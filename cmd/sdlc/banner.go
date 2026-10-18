@@ -165,6 +165,9 @@ func short(v view, st style, width int) string {
 	fmt.Fprintf(&b, "%s %s\n", st.sgr("38;5;179", "▌"), st.sgr("1", st.link(v.star.url, clip("★ "+v.star.text, width-2))))
 	if e := v.epic; e != nil {
 		counts := fmt.Sprintf(" (%d merged · %d in review · %d to build) ", e.merged, e.review, e.build)
+		if width-2-utf8.RuneCountInString(counts+e.id) < 10 { // a narrow terminal keeps the title
+			counts = " "
+		}
 		title := clip(e.title, width-2-utf8.RuneCountInString(counts+e.id))
 		fmt.Fprintf(&b, "◼ %s%s%s\n", title, counts, st.sgr("38;5;245", st.link(strand(v.repo, e.id), e.id)))
 	}

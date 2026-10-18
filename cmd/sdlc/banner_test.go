@@ -159,6 +159,13 @@ func TestShortBanner(t *testing.T) {
 		stale: "sdlc was updated",
 		next:  step{stage: "build", do: long, why: long},
 	}
+	for _, width := range []int{34, 50} { // termWidth is never under 34
+		for _, l := range strings.Split(short(v, plain, width), "\n") {
+			if n := utf8.RuneCountInString(l); n > width {
+				t.Errorf("line of %d runes is wider than %d: %q", n, width, l)
+			}
+		}
+	}
 	got := short(v, plain, 60)
 	lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
 	if len(lines) != 7 {
