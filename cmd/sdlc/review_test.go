@@ -35,6 +35,7 @@ func TestAwaitsClaude(t *testing.T) {
 		{"every bot benched, claude's review on it: no one", "", with(medium, posted), all},
 		{"claude's review on it, a bot free again: no one", "", with(medium, posted), nil},
 		{"every bot benched, dk's own review: still claude", "claude", with(medium, by("dkoosis", "LGTM")), all},
+		{"every bot benched, claude's mark from another login: still claude", "claude", with(medium, by("someone", "Review: claude/sonnet\n\nnone found")), all},
 	}
 	for _, tt := range tests {
 		if b, asked, ok := awaits(tt.pr, tt.benched, time.Now()); b.name != tt.want || asked || ok != (tt.want != "") {

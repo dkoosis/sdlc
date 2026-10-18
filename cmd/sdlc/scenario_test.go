@@ -78,7 +78,7 @@ case "$1 $2" in
 "pr merge") [ ! -e "$WORLD/gh/merge-fails" ] || exit 1; rm -f "$WORLD"/gh/behind-*; exit;;
 "pr update-branch") echo 0 > "$WORLD/gh/behind-h$3"; exit 0;;
 "pr comment") [ ! -e "$WORLD/gh/comment-fails" ]; exit;;
-"api --method") p=$(cat); printf "%s\n" "$p" >> "$WORLD/gh/posted"; case "$p" in *'"line":'*) [ ! -e "$WORLD/gh/line-fails" ] || { echo 'HTTP 422: Line could not be resolved' >&2; exit 1; };; esac; exit 0;;
+"api --method") p=$(cat); printf "%s\n" "$p" >> "$WORLD/gh/posted"; case "$p" in *'"line":'*) [ ! -e "$WORLD/gh/line-fails" ] || { echo 'HTTP 422: Line could not be resolved' >&2; exit 1; };; esac; case "$p" in *'a lost error'*) [ ! -e "$WORLD/gh/y-fails" ] || { echo 'HTTP 500' >&2; exit 1; };; esac; exit 0;;
 "api graphql") f=threads; case "$*" in *ReviewRequestedEvent*) f=requested;; *"search("*) f=merged-threads;; esac;;
 "api repos/"*/statuses) [ ! -e "$WORLD/gh/rating-fails" ] || exit 1; cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
 "api repos/"*/statuses/*) [ -e "$WORLD/gh/slow" ] && sleep 2.5; exit 0;;
@@ -971,6 +971,8 @@ func TestScenarioShipPostsClaudeReview(t *testing.T) {
 		"a line GitHub refuses": {result(finds), "", "yes", ", sonnet: 2 findings, posted on #10", false,
 			[]string{`"line":2`, `"body":"Review: claude/sonnet\n\n2 findings, each a comment of its own","comments":[]`,
 				`{"body":"Review: claude/sonnet · P2 · a wrong sum\n\nx","commit_id":"`, `","path":"cmd/x.go","subject_type":"file"}`, `","path":"cmd/y.go","subject_type":"file"}`}},
+		"a comment GitHub refuses too": {result(finds), "", "partly", ", sonnet: 2 findings, posted on #10; 1 of 2 findings could not be posted: P3 cmd/y.go:9 a lost error", false,
+			[]string{`"body":"Review: claude/sonnet\n\n2 findings, each a comment of its own","comments":[]`, `","path":"cmd/x.go","subject_type":"file"}`}},
 		"already on the PR": {result(finds), `,"reviews":[{"author":{"login":"dkoosis"},"body":"Review: claude/sonnet\n\nnone found"}]`, "", "", false, nil},
 		"claude fails":      {"", "", "", "not reviewed by claude: claude failed (exit status 1)", false, nil},
 		"a bot free":        {result(`{"findings":0}`), "", "", "asked codex", true, nil},
@@ -989,6 +991,9 @@ exit 0`)
 			}
 			if tt.lineFails != "" {
 				w.write("gh/line-fails", "")
+			}
+			if tt.lineFails == "partly" {
+				w.write("gh/y-fails", "") // every post of the second finding fails
 			}
 			w.script("claude", noPlugins+`echo "$*" > "$WORLD/argv"
 cat > /dev/null

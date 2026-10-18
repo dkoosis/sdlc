@@ -154,8 +154,17 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 	argv := []string{"claude", "-p", "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", reviewTools,
 		"--add-dir", skill, "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", settings, "--model", model}
 	prompt := string(text) + "\nThis skill's folder is " + skill + ". The base is " + r.Base + ".\n"
-	branch, _ := command(ctx, "git", "branch", "--show-current")
-	log := reviewPath(branch, ".log")
+	// the log is named for what is read: the branch, or in a detached
+	// worktree of a PR's head (claudeReviewAt), its commit
+	git := []string{"git"}
+	if r.dir != "" {
+		git = append(git, "-C", r.dir)
+	}
+	name, _ := command(ctx, git[0], append(git[1:], "branch", "--show-current")...)
+	if name == "" {
+		name, _ = command(ctx, git[0], append(git[1:], "rev-parse", "--short", "HEAD")...)
+	}
+	log := reviewPath(name, ".log")
 	f, err := os.Create(log)
 	if err != nil {
 		return reading{}, err

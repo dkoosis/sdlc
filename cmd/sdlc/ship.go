@@ -327,14 +327,24 @@ func askBot(ctx context.Context, p pr) string {
 // finds as one review. It says what it posted, with the review's cost and
 // time, one line, or why it posted nothing, and what the read cost.
 func claudeReview(ctx context.Context, p pr, dir string) (string, float64) {
-	rd, err := Review{Base: "origin/main", dir: dir}.read(ctx, reviewModels[p.level()])
+	n := strconv.Itoa(p.Number)
+	if by := reviewedBy(p); by != "" {
+		return "#" + n + " is reviewed by " + by + ": posted nothing\n", 0
+	}
+	model := reviewModels[p.level()]
+	if model == "" {
+		return "#" + n + " is rated " + p.level() + ": no review\n", 0
+	}
+	// the diff against p's own base, so a stacked PR is read without its parent
+	rd, err := Review{Base: "origin/" + p.Base, dir: dir}.read(ctx, model)
 	if err != nil {
-		return "not reviewed by claude: " + err.Error() + "; the next sweep, or sdlc review --pr " + strconv.Itoa(p.Number) + ", tries again\n", rd.cost
+		return "not reviewed by claude: " + err.Error() + "; the next sweep, or sdlc review --pr " + n + ", tries again\n", rd.cost
 	}
-	if err := postReview(ctx, p, rd); err != nil {
-		return "not posted, claude's review: " + err.Error() + "; the next sweep, or sdlc review --pr " + strconv.Itoa(p.Number) + ", tries again\n", rd.cost
+	missed, err := postReview(ctx, p, rd)
+	if err != nil {
+		return "not posted, claude's review: " + err.Error() + "; the next sweep, or sdlc review --pr " + n + ", tries again\n", rd.cost
 	}
-	return rd.String() + ", posted on #" + strconv.Itoa(p.Number) + "\n", rd.cost
+	return rd.String() + ", posted on #" + n + missed + "\n", rd.cost
 }
 
 // claudeReviewAt is claudeReview on p's head checked out in a worktree of
@@ -342,7 +352,7 @@ func claudeReview(ctx context.Context, p pr, dir string) (string, float64) {
 func claudeReviewAt(ctx context.Context, p pr) (string, float64) {
 	dir, err := os.MkdirTemp("", "sdlc-review-")
 	if err == nil {
-		_, err = command(ctx, "git", "fetch", "-q", "origin", p.Branch)
+		_, err = command(ctx, "git", "fetch", "-q", "origin", p.Base, p.Branch) // the base too, so the diff is p's alone
 	}
 	if err == nil {
 		_, err = command(ctx, "git", "worktree", "add", "-q", "--detach", dir, p.Head)
@@ -357,11 +367,13 @@ func claudeReviewAt(ctx context.Context, p pr) (string, float64) {
 // postReview posts rd on p as one review from dk's login whose first
 // line names the reviewer, with a comment on each finding's line. GitHub
 // refuses the whole review when a finding's line is not in the diff; then
-// each finding is a comment of its own: on its line, else on its file, else
-// on p's first file, saying where it is, and the review goes after them
-// with no comments, only once every one is posted. Each finding is so a
-// thread, which merge waits on (unanswered).
-func postReview(ctx context.Context, p pr, rd reading) error {
+// the review goes up first, with no comments, as the record that p is
+// reviewed, and each finding follows as a comment of its own: on its line,
+// else on its file, else on p's first file, saying where it is. Each is so
+// a thread, which merge waits on (unanswered). A finding that cannot be
+// posted is named in what is returned, and not posted again: the review is
+// on p, so no later read repeats the ones that are.
+func postReview(ctx context.Context, p pr, rd reading) (missed string, err error) {
 	mark := claudeMark + rd.model
 	post := func(path string, payload map[string]any) error {
 		payload["commit_id"] = p.Head
@@ -381,9 +393,12 @@ func postReview(ctx context.Context, p pr, rd reading) error {
 	if len(comments) > 0 {
 		body = fmt.Sprintf("%s\n\n%d findings, each on its line", mark, len(comments))
 	}
-	err := post("/reviews", map[string]any{"event": "COMMENT", "body": body, "comments": comments})
+	err = post("/reviews", map[string]any{"event": "COMMENT", "body": body, "comments": comments})
 	if err == nil || len(comments) == 0 {
-		return err
+		return "", err
+	}
+	if err := post("/reviews", map[string]any{"event": "COMMENT", "body": fmt.Sprintf("%s\n\n%d findings, each a comment of its own", mark, len(comments)), "comments": []any{}}); err != nil {
+		return "", err // nothing is on p, so the next read posts it all
 	}
 	var failed []error
 	for i, c := range comments {
@@ -395,12 +410,14 @@ func postReview(ctx context.Context, p pr, rd reading) error {
 		if err != nil && len(p.Files) > 0 {
 			err = post("/comments", map[string]any{"path": p.Files[0].Path, "subject_type": "file", "body": fmt.Sprintf("%s\n\nat %s:%d, outside this PR's diff", c["body"], f.Path, f.Line)})
 		}
-		failed = append(failed, err)
+		if err != nil {
+			failed = append(failed, fmt.Errorf("%s %s:%d %s: %w", f.Severity, f.Path, f.Line, f.Title, err))
+		}
 	}
-	if err := errors.Join(failed...); err != nil {
-		return err // no review, so the next read posts them all again
+	if len(failed) > 0 {
+		missed = fmt.Sprintf("; %d of %d findings could not be posted: %v", len(failed), len(comments), errors.Join(failed...))
 	}
-	return post("/reviews", map[string]any{"event": "COMMENT", "body": fmt.Sprintf("%s\n\n%d findings, each a comment of its own", mark, len(comments)), "comments": []any{}})
+	return missed, nil
 }
 
 // prBody is the PR's body: what the session wrote, then a Closes line for
