@@ -94,6 +94,8 @@ func (r Review) review(ctx context.Context) ([]finding, string, error) {
 	if err != nil {
 		return nil, "", fmt.Errorf("no review skill: %w", err)
 	}
+	ctx, cancel := context.WithTimeout(ctx, reviewWait)
+	defer cancel()
 	settings, err := sdlcOnly(ctx)
 	if err != nil {
 		return nil, "", err
@@ -109,7 +111,7 @@ func (r Review) review(ctx context.Context) ([]finding, string, error) {
 		return nil, "", err
 	}
 	defer func() { _ = f.Close() }()
-	took, result, _, err := headless(ctx, argv, prompt, reviewWait, f, io.Discard)
+	took, result, _, err := headless(ctx, argv, prompt, f, io.Discard)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return nil, "", fmt.Errorf("stopped at the time limit (%s), see %s", reviewWait, log)

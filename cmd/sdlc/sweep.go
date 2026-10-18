@@ -442,13 +442,13 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, name, prompt strin
 	}
 	defer func() { _ = f.Close() }()
 	limit := time.Duration(s.Minutes * float64(time.Minute))
-	list, cancel := context.WithTimeout(ctx, limit) // the plugin list, too, is held to the limit
-	argv, err := s.builder(list)
-	cancel()
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	argv, err := s.builder(ctx)
 	if err != nil {
 		return "not built: " + err.Error(), ""
 	}
-	took, _, cost, err := headless(ctx, argv, prompt, limit, f, out)
+	took, _, cost, err := headless(ctx, argv, prompt, f, out)
 	s.status.spend(cost)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
@@ -462,10 +462,8 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, name, prompt strin
 // headless runs argv, a claude -p that prints stream-json, with prompt on
 // stdin, its output to log as it arrives and what it says narrated to out,
 // and returns what narrate read and why it failed: context.DeadlineExceeded
-// when it ran past limit and was stopped.
-func headless(ctx context.Context, argv []string, prompt string, limit time.Duration, log, out io.Writer) (took, result string, cost float64, err error) {
-	ctx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
+// when it ran past ctx's deadline and was stopped.
+func headless(ctx context.Context, argv []string, prompt string, log, out io.Writer) (took, result string, cost float64, err error) {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Env = append(os.Environ(), "SDLC_HEADLESS=1") // its banner stays quiet; no one reads it
 	// It runs in its own process group, so at the limit the tools it started

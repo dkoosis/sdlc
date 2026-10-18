@@ -9,6 +9,8 @@ writes.
 
 ## Read
 
+Take every step before you print; a review that skips one is not done.
+
 1. The diff: `git diff <base>...HEAD`, with the base you are given, or
    main. `git log <base>..HEAD` says what it means to do.
 2. The Review section of `AGENTS.md` at the repo root, read from the file,
