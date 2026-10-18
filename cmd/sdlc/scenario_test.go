@@ -1601,13 +1601,15 @@ printf '%s\n' '{"type":"result","result":`+string(answer)+`}'`)
 
 // wrap --tidy-only --unattended, as the plugin's mod runs it: while loto
 // shows another session holding the repo, it removes no worktree and says so,
-// and still deletes merged branches. With no peer, it tidies, names each lock
-// loto doctor reclaimed, and writes no handoff. Where bd does not track the
-// work, it does nothing.
+// and still deletes merged branches. It keeps a clean worktree loto check
+// --branch refuses (a session with no lock is in it) and one on no branch.
+// With no peer, it tidies, names each lock loto doctor reclaimed, and writes
+// no handoff. Where bd does not track the work, it does nothing.
 func TestScenarioWrapTidyOnlyUnattended(t *testing.T) {
 	w := newWorld(t)
 	w.leaveBranches()
-	w.git("worktree", "add", "-q", "--detach", w.dir+"/peer", "main")
+	w.git("worktree", "add", "-q", w.dir+"/peer", "-b", "peer", "main")
+	w.git("worktree", "add", "-q", "--detach", w.dir+"/detached", "main")
 	if err := os.Rename(w.work+"/.beads", w.dir+"/beads"); err != nil {
 		t.Fatal(err)
 	}
@@ -1627,10 +1629,21 @@ exit 0`)
 		t.Errorf("wrap removed a worktree while a peer held the repo: %v", err)
 	}
 	w.assertTidied(t)
+	w.script("loto", `[ "$1 $2" = "check --branch" ] && [ "$3" = peer ] && exit 1
+`+fakes["loto"])
+	if got, err := w.sdlc("", "wrap", "--tidy-only", "--unattended"); err != nil || strings.Contains(got, "worktree "+w.dir) {
+		t.Fatalf("loto check refuses peer: got %v\n%s", err, got)
+	}
+	if _, err := os.Stat(w.dir + "/peer"); err != nil {
+		t.Errorf("wrap removed a worktree loto check refused: %v", err)
+	}
 	w.script("loto", fakes["loto"])
 	got, err := w.sdlc("", "wrap", "--tidy-only", "--unattended")
 	if err != nil || !strings.Contains(got, "removed: worktree "+w.dir+"/peer") || strings.Contains(got, "handoff") {
 		t.Fatalf("got %v\n%s", err, got)
+	}
+	if _, err := os.Stat(w.dir + "/detached"); err != nil {
+		t.Errorf("wrap removed a worktree on no branch while loto is installed: %v", err)
 	}
 	if !strings.Contains(got, "removed: lock cmd/sdlc/wrap.go\n") || strings.Contains(got, "stale_locks") || strings.Contains(got, "guard=") {
 		t.Errorf("wrap names each lock doctor reclaimed and nothing else from its report: got\n%s", got)
