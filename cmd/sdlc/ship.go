@@ -17,10 +17,13 @@ import (
 
 // Ship pushes the branch and opens its PR from its bead (SPEC.md, R15).
 // Run again on a branch whose PR is open, it pushes and, given a body,
-// checks it and replaces the PR's.
+// checks it and replaces the PR's. It pushes nothing while make check fails
+// or a fresh review has a P1 or P2 that is neither fixed nor declined
+// (sdlc-c6t.3).
 type Ship struct {
-	Closes []string `required:"" help:"The beads the PR closes, or none."`
-	Title  string   `required:"" help:"The PR's title: the bead's title behind its type, as in 'feat: …'."`
+	Closes  []string `required:"" help:"The beads the PR closes, or none."`
+	Title   string   `required:"" help:"The PR's title: the bead's title behind its type, as in 'feat: …'."`
+	Despite []string `help:"A finding of the review declined, as '<finding title>: <why it stands>'; once for each."`
 }
 
 func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
@@ -59,6 +62,17 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 	if err := bumpPlugins(ctx); err != nil {
 		return err
 	}
+	if err := makeCheck(ctx); err != nil {
+		return err
+	}
+	section, reviewed, refused := s.review(ctx, branch)
+	if refused {
+		_ = write(out, reviewed)
+		return errors.New("not shipped: fix each in a commit, or ship again with --despite '<finding title>: <why it stands>' for each you decline")
+	}
+	if body != "" {
+		body, _ = prBody(strings.TrimSpace(string(text))+"\n\n## Pre-push review\n\n"+section, closes) // the body passed above
+	}
 	if _, err := command(ctx, "git", "push", "-u", "origin", branch); err != nil {
 		return err
 	}
@@ -79,6 +93,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 	default:
 		said = fmt.Sprintf("pushed %s to #%d\n", branch, open[0].Number)
 	}
+	said += reviewed
 	p, err := rateHead(ctx, branch)
 	switch {
 	case err != nil:
@@ -90,6 +105,85 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 		said += askBot(ctx, p)
 	}
 	return write(out, said)
+}
+
+// makeCheck runs make check, in a repo with a Makefile, and when it fails
+// says so with the last 20 lines it printed, the failing target's.
+func makeCheck(ctx context.Context) error {
+	root, err := command(ctx, "git", "rev-parse", "--show-toplevel")
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(filepath.Join(root, "Makefile")); err != nil {
+		return nil // no Makefile, no make check
+	}
+	got, err := exec.CommandContext(ctx, "make", "-C", root, "check").CombinedOutput()
+	if err == nil {
+		return nil
+	}
+	lines := strings.Split(strings.TrimRight(string(got), "\n"), "\n")
+	return errors.New("not shipped: make check failed:\n" + strings.Join(lines[max(0, len(lines)-20):], "\n"))
+}
+
+// review has a fresh Claude read the branch against origin/main before
+// the push, and returns the PR body's Pre-push review section, what to
+// print, and whether the push is refused: while a P1 or P2 is not declined
+// by a --despite naming its title. What it prints ends in the review's
+// closing line, which carries its cost for the sweep. A review that cannot
+// run refuses nothing; the section says why. Each refused read's count of
+// open P1s and P2s is added up by branch: each was fixed since, or is
+// declined now, so the section can say how many were fixed.
+func (s Ship) review(ctx context.Context, branch string) (section, said string, refused bool) {
+	rd, err := Review{Base: "origin/main"}.review(ctx)
+	if err != nil {
+		return "review did not run: " + err.Error() + "\n", "not reviewed: " + err.Error() + "\n", false
+	}
+	if rd.model == "" {
+		return rd.String() + "\n", "", false // nothing ran, so nothing to say
+	}
+	var found, listed strings.Builder
+	blocking, open := 0, 0
+	for _, f := range rd.findings {
+		at := fmt.Sprintf("%s %s:%d %s", f.Severity, f.Path, f.Line, f.Title)
+		why, declined := s.declined(f.Title)
+		switch {
+		case !f.blocks():
+			fmt.Fprintf(&listed, "- %s\n", at)
+		case declined:
+			blocking++
+			fmt.Fprintf(&listed, "- declined %s: %s\n", at, why)
+		default:
+			blocking, open = blocking+1, open+1
+			refused = true
+			fmt.Fprintf(&found, "%s\n  %s\n", at, f.Body)
+		}
+	}
+	answered := reviewPath(branch, ".answered")
+	n, _ := os.ReadFile(answered)
+	was, _ := strconv.Atoi(string(n))
+	if refused {
+		_ = os.WriteFile(answered, []byte(strconv.Itoa(was+open)), 0o644) // unwritten, they go uncounted
+	}
+	fixed := fmt.Sprintf(", %d fixed since the first read", max(was-blocking, 0))
+	section = rd.model + ":" + fixed[1:] + "\n" + listed.String()
+	if len(rd.findings) == 0 {
+		section = "none found by " + rd.model
+		if was > 0 {
+			section += fixed
+		}
+		section += "\n"
+	}
+	return section, found.String() + rd.String() + "\n", refused
+}
+
+// declined is the why of the --despite that names title, if one does.
+func (s Ship) declined(title string) (string, bool) {
+	for _, d := range s.Despite {
+		if why, ok := strings.CutPrefix(d, title+":"); ok && strings.TrimSpace(why) != "" {
+			return strings.TrimSpace(why), true
+		}
+	}
+	return "", false
 }
 
 // bumpPlugins readies each plugin the branch changes for its merge: claude

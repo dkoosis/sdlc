@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -388,10 +389,14 @@ func buildPrompt(b bead) string {
 		"1. Read it: bd show " + b.ID + ". Claim it: bd update " + b.ID + " --claim.\n" +
 		"2. From origin/main, make a branch named " + b.ID + "-<a few words>.\n" +
 		"3. Write the tests its acceptance criteria name, then the code, until make check passes.\n" +
-		"4. Commit with /sdlc:commit, write the body with /sdlc:pr, and open the PR: sdlc ship --closes " + b.ID + ". Do not merge it.\n" +
+		"4. Commit with /sdlc:commit, write the body with /sdlc:pr, and open the PR: sdlc ship --closes " + b.ID + ". Do not merge it. " + shipGate + "\n" +
 		"5. If it cannot be built without a decision from dk, build nothing; add a comment saying what is needed: bd comments add " + b.ID + " \"…\".\n" +
 		"Leave no uncommitted changes."
 }
+
+// shipGate is what a builder is told of ship's refusals (sdlc-c6t.3).
+const shipGate = "sdlc ship runs make check and a fresh review first, and pushes nothing while make check fails or the review prints a P1 or P2: " +
+	"fix each finding in a commit, or ship again with --despite '<finding title>: <why it stands>' for each you decline."
 
 // fixPrompt is what the builder is told on the branch of a PR whose review
 // merge refuses: answer every finding, and push.
@@ -399,7 +404,7 @@ func fixPrompt(p pr) string {
 	n := strconv.Itoa(p.Number)
 	return "Answer every review finding on PR #" + n + " (" + p.Title + "). Its branch, " + p.Branch + ", is checked out. No one is watching, so ask no questions.\n" +
 		"1. Follow /sdlc:findings for each finding: check it against the code, then fix it, file it or say why it is wrong, and reply in its thread.\n" +
-		"2. Run make check, commit with /sdlc:commit and push the branch. Do not merge the PR.\n" +
+		"2. Commit with /sdlc:commit and push: sdlc ship --closes none --title '" + strings.ReplaceAll(p.Title, "'", `'\''`) + "' < /dev/null. Do not merge the PR. " + shipGate + "\n" +
 		"Leave no uncommitted changes."
 }
 
@@ -449,6 +454,10 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, name, prompt strin
 		return "not built: " + err.Error(), ""
 	}
 	took, _, cost, err := headless(ctx, argv, prompt, f, out)
+	if r := reviewCost(log); r > 0 {
+		cost += r
+		took = strings.Replace(took, ")", fmt.Sprintf(", review $%.2f)", r), 1)
+	}
 	s.status.spend(cost)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
@@ -458,6 +467,45 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, name, prompt strin
 	}
 	return "", took
 }
+
+// reviewCost is what the reviews ship ran for a builder cost, read from
+// the builder's log: each line of a tool's result that is a whole closing
+// line (reading.String). What the builder says, and a file it reads that
+// quotes one, are not counted.
+func reviewCost(log string) float64 {
+	data, _ := os.ReadFile(log)
+	var sum float64
+	for line := range strings.Lines(string(data)) {
+		var e struct {
+			Type    string `json:"type"`
+			Message struct {
+				Content []struct {
+					Content json.RawMessage `json:"content"` // a string, or text blocks
+				} `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal([]byte(line), &e) != nil || e.Type != "user" { // a tool's result comes back as the user's
+			continue
+		}
+		for _, c := range e.Message.Content {
+			var text string
+			if json.Unmarshal(c.Content, &text) != nil {
+				var blocks []struct{ Text string }
+				_ = json.Unmarshal(c.Content, &blocks)
+				for _, b := range blocks {
+					text += b.Text + "\n"
+				}
+			}
+			for _, m := range reviewLine.FindAllStringSubmatch(text, -1) {
+				c, _ := strconv.ParseFloat(m[1], 64)
+				sum += c
+			}
+		}
+	}
+	return sum
+}
+
+var reviewLine = regexp.MustCompile(`(?m)^review: \$([0-9]+\.[0-9]{2}) \S+, \S+: [0-9]+ findings$`)
 
 // headless runs argv, a claude -p that prints stream-json, with prompt on
 // stdin, its output to log as it arrives and what it says narrated to out,

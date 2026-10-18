@@ -825,6 +825,89 @@ exit 0`)
 	}
 }
 
+// Ship pushes nothing while the pre-push review has a P1 that is neither
+// fixed nor declined; declined with --despite, it pushes and the body
+// carries the why; a review that finds none, or cannot run, pushes too
+// (sdlc-c6t.3).
+func TestScenarioShipRefusesUnreviewed(t *testing.T) {
+	const shape = "Ship gates the push.\n\nMeets R1.\n\n- [x] ship reviews first. `TestShip`\n"
+	setup := func(t *testing.T, answer string) (*world, string) {
+		w := newWorld(t)
+		_, bead := w.epic()
+		w.bd("update", bead, "--acceptance", "ship reviews first.")
+		w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
+exit 0`)
+		w.script("claude", noPlugins+`cat > /dev/null
+cat "$WORLD/answer"`)
+		e, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 1000, "total_cost_usd": 0.12, "result": answer})
+		w.write("answer", string(e)+"\n")
+		w.git("switch", "-q", "-c", bead+"-gate")
+		w.write("work/cmd/x.go", "package main\n// gate\n")
+		w.git("add", "-A")
+		w.git("commit", "-q", "-m", "gate")
+		w.write("gh/pr-view-"+bead+"-gate", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+		return w, bead
+	}
+	pushed := func(w *world, bead string) bool {
+		rev, _ := w.run(w.dir, "", "git", "--git-dir=origin.git", "rev-parse", "--verify", "-q", bead+"-gate")
+		return rev == w.git("rev-parse", "HEAD")
+	}
+
+	t.Run("declined", func(t *testing.T) {
+		w, bead := setup(t, `{"path":"cmd/x.go","line":2,"severity":"P1","title":"the gate leaks","body":"it does"}`)
+		got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push")
+		if err == nil || pushed(w, bead) || !strings.Contains(got, "P1 cmd/x.go:2 the gate leaks\n  it does\nreview: $0.12 ") ||
+			!strings.Contains(got, "fix each in a commit, or ship again with --despite '<finding title>: <why it stands>' for each you decline") {
+			t.Fatalf("an unanswered P1 did not stop the push: %v\n%s", err, got)
+		}
+		got, err = w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push", "--despite", "the gate leaks: it is closed by the caller", "--despite", "gone: no longer printed")
+		if err != nil || !pushed(w, bead) {
+			t.Fatalf("a declined P1 still stopped the push: %v\n%s", err, got)
+		}
+		if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nsonnet: 0 fixed since the first read\n- declined P1 cmd/x.go:2 the gate leaks: it is closed by the caller\n") || strings.Contains(c, "gone") {
+			t.Errorf("the body lacks the declined finding and its why, or keeps a dropped one; calls:\n%s", c)
+		}
+		answer := func(a string) {
+			e, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 1000, "total_cost_usd": 0.12, "result": a})
+			w.write("answer", string(e)+"\n")
+		}
+		w.write("gh/pr-list-open", `[{"number":9}]`)
+		answer(`{"path":"cmd/x.go","line":2,"severity":"P2","title":"a later leak","body":"found on a later read"}`)
+		if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err == nil {
+			t.Fatalf("a P2 found on a later read did not stop the push:\n%s", got)
+		}
+		answer(`{"findings":0}`)
+		if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err != nil || !strings.Contains(w.calls(), "pr edit 9 --body "+shape+"\n## Pre-push review\n\nnone found by sonnet, 2 fixed since the first read\n") {
+			t.Errorf("a review that found none did not ship with 'none found': %v\n%s\ncalls:\n%s", err, got, w.calls())
+		}
+	})
+	t.Run("not run", func(t *testing.T) {
+		w, bead := setup(t, "Looks good to me.")
+		got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push")
+		if err != nil || !pushed(w, bead) || !strings.Contains(got, "not reviewed: claude printed no findings to read") ||
+			!strings.Contains(w.calls(), "## Pre-push review\n\nreview did not run: claude printed no findings to read") {
+			t.Errorf("a review that could not run stopped the push or went unsaid: %v\n%s\ncalls:\n%s", err, got, w.calls())
+		}
+	})
+}
+
+// Ship pushes nothing while make check fails, and prints the failing
+// target's last lines (sdlc-c6t.3).
+func TestScenarioShipRefusesRedCheck(t *testing.T) {
+	w := newWorld(t)
+	w.write("work/Makefile", "check:\n\t@seq 1 30; echo boom; exit 1\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "make")
+	w.git("switch", "-q", "-c", "red")
+	got, err := w.sdlc("", "ship", "--closes", "none", "--title", "feat: red check")
+	if err == nil || !strings.Contains(got, "not shipped: make check failed:\n") || !strings.Contains(got, "\n30\nboom\n") || strings.Contains(got, "\n11\n") {
+		t.Errorf("a red make check did not stop ship with its last 20 lines: %v\n%s", err, got)
+	}
+	if rev, _ := w.run(w.dir, "", "git", "--git-dir=origin.git", "rev-parse", "--verify", "-q", "red"); rev != "" {
+		t.Error("the branch is on origin after a red make check")
+	}
+}
+
 func TestScenarioShipRefusesBadBodyBeforePushing(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic()
@@ -2048,8 +2131,8 @@ func TestScenarioReview(t *testing.T) {
 		code                     int
 	}{
 		{"findings", "cmd/x.go", answer(examples), "P1 cmd/sdlc/sweep.go:408 a refused switch wipes a builder's edits\n" +
-			"P3 cmd/sdlc/pr.go:197 the hung check's error drops gh's output\nsonnet: 2 findings (12s, $0.03)", 1},
-		{"none found", "cmd/x.go", answer(none), "sonnet: 0 findings (12s, $0.03)", 0},
+			"P3 cmd/sdlc/pr.go:197 the hung check's error drops gh's output\nreview: $0.03 Ns, sonnet: 2 findings", 1},
+		{"none found", "cmd/x.go", answer(none), "review: $0.03 Ns, sonnet: 0 findings", 0},
 		{"prose", "cmd/x.go", answer([]string{"Looks good to me."}), "not reviewed: claude printed no findings to read, see ", 2},
 		{"claude fails", "cmd/x.go", "", "not reviewed: claude failed (exit status 1), see ", 2},
 		{"rated none", "notes.md", "", "rated none: no review", 0},
@@ -2070,6 +2153,7 @@ cat "$WORLD/answer"`)
 			w.git("add", "-A")
 			w.git("commit", "-q", "-m", "feat")
 			got, err := w.sdlc("", "review")
+			got = regexp.MustCompile(`(review: \S+) \S+,`).ReplaceAllString(got, "$1 Ns,") // its time is the clock's
 			code := 0
 			if e, ok := err.(*exec.ExitError); ok {
 				code = e.ExitCode()

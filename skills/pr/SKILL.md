@@ -31,5 +31,9 @@ Stored on GitHub. The template is `assets/template.md`; the exemplar is
    only way to open a PR: where bd tracks the work, the plugin's guard
    refuses `gh pr create`. For work with no bead, `--closes none`.
    Run again after more commits, it pushes them to the same PR.
+   It first runs `make check` and a fresh review, and pushes nothing while
+   either fails; fix each finding in a commit, or decline it with
+   `--despite '<finding title>: <why it stands>'`. It adds the review's
+   result to the body as `Pre-push review`.
 7. Run `sdlc`: it names what the PR waits for (CI, a review, dk, or the
    merge).

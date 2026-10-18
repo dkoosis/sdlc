@@ -242,3 +242,33 @@ func TestSweepEnds(t *testing.T) {
 		t.Errorf("ends during the PR phase %q, build's deadline %q", during.Ends, after.Ends)
 	}
 }
+
+// The reviews ship ran for a builder are counted from what its tools
+// printed, each closing line once; the builder quoting one is not, nor a
+// source file it reads that quotes one.
+func TestReviewCost(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "log")
+	lines := []string{
+		`{"type":"user","message":{"content":[{"type":"tool_result","content":"P1 a.go:2 t\n  b\nreview: $0.12 1m2s, sonnet: 1 findings\nsdlc: not shipped"}]}}`,
+		`{"type":"assistant","message":{"content":[{"type":"text","text":"The review said review: $0.12 1m2s, so I fix it."}]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","content":[{"type":"text","text":"review: $0.30 2m0s, sonnet: 0 findings\nhttps://github.com/o/r/pull/9"}]}]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","content":"  82\t// form, review: $0.12 1m2s, which the sweep finds\ncmd/sdlc/fresh.go:83:// review: $0.12 1m2s, sonnet: 1 findings"}]}}`,
+	}
+	must(t, os.WriteFile(log, []byte(strings.Join(lines, "\n")+"\n"), 0o644))
+	if got := strconv.FormatFloat(reviewCost(log), 'f', 2, 64); got != "0.42" {
+		t.Errorf("got $%s, want $0.42", got)
+	}
+}
+
+// The fix prompt's ship command keeps the PR's title as the shell reads
+// it, whatever it holds.
+func TestFixPromptQuotesTitle(t *testing.T) {
+	title := "fix: dk's `$HOME` stays"
+	prompt := fixPrompt(pr{Number: 9, Title: title, Branch: "b"})
+	_, cmd, _ := strings.Cut(prompt, "push: ")
+	cmd, _, _ = strings.Cut(cmd, " < /dev/null")
+	got, err := exec.Command("sh", "-c", "printf %s "+strings.TrimPrefix(cmd, "sdlc ship --closes none --title ")).Output()
+	if err != nil || string(got) != title {
+		t.Errorf("the shell reads %q (%v), want %q", got, err, title)
+	}
+}

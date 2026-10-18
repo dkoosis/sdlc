@@ -47,82 +47,108 @@ type finding struct {
 // blocks is whether f stops a push: a P1 or a P2.
 func (f finding) blocks() bool { return f.Severity == "P1" || f.Severity == "P2" }
 
-// run prints each finding, then the review's model, time and cost, and
+// run prints each finding, then the review's cost, time and model, and
 // returns the exit status: 1 when a finding blocks, 2 when there is no
 // review to read, and why.
 func (r Review) run(ctx context.Context, out io.Writer) int {
-	fs, last, err := r.review(ctx)
+	rd, err := r.review(ctx)
 	if err != nil {
 		_ = write(out, "not reviewed: "+err.Error()+"\n")
 		return 2
 	}
 	code := 0
 	var b strings.Builder
-	for _, f := range fs {
+	for _, f := range rd.findings {
 		fmt.Fprintf(&b, "%s %s:%d %s\n", f.Severity, f.Path, f.Line, f.Title)
 		if f.blocks() {
 			code = 1
 		}
 	}
-	if write(out, b.String()+last+"\n") != nil {
+	if write(out, b.String()+rd.String()+"\n") != nil {
 		return 2
 	}
 	return code
 }
 
+// reading is what a review found, on which model, and what it cost.
+type reading struct {
+	findings []finding
+	model    string // "" when the diff is rated none and was not read
+	cost     float64
+	took     time.Duration
+}
+
+// String is the review's closing line. Its cost comes first, in a fixed
+// form, review: $0.12 1m2s, which the sweep finds in its builder's log and
+// adds to what it spent (reviewCost).
+func (rd reading) String() string {
+	if rd.model == "" {
+		return "rated none: no review"
+	}
+	return fmt.Sprintf("review: $%.2f %s, %s: %d findings", rd.cost, rd.took, rd.model, len(rd.findings))
+}
+
 // review runs the reviewer on the diff of HEAD against r.Base, on the
-// model the diff's rating names, and returns its findings and its closing
-// line, as the sweep closes a builder's. A diff rated none is not read.
-func (r Review) review(ctx context.Context) ([]finding, string, error) {
+// model the diff's rating names, and returns what it read. A diff rated
+// none is not read.
+func (r Review) review(ctx context.Context) (reading, error) {
 	base, err := command(ctx, "git", "merge-base", r.Base, "HEAD")
 	if err != nil {
-		return nil, "", fmt.Errorf("HEAD and %s have no merge base: %w", r.Base, err)
+		return reading{}, fmt.Errorf("HEAD and %s have no merge base: %w", r.Base, err)
 	}
 	p, err := branchPR(ctx, base)
 	if err != nil {
-		return nil, "", err
+		return reading{}, err
 	}
 	level, _ := rate(p)
 	model := reviewModels[level]
 	if model == "" {
-		return nil, "rated none: no review", nil
+		return reading{}, nil
 	}
 	exe, _ := os.Executable()
 	exe, _ = filepath.EvalSymlinks(exe)
 	skill := filepath.Join(filepath.Dir(filepath.Dir(exe)), "skills", "review") // exe is <root>/.bin/sdlc
 	text, err := os.ReadFile(filepath.Join(skill, "SKILL.md"))
 	if err != nil {
-		return nil, "", fmt.Errorf("no review skill: %w", err)
+		return reading{}, fmt.Errorf("no review skill: %w", err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, reviewWait)
 	defer cancel()
 	settings, err := sdlcOnly(ctx)
 	if err != nil {
-		return nil, "", err
+		return reading{}, err
 	}
 	argv := []string{"claude", "-p", "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", reviewTools,
 		"--add-dir", skill, "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", settings, "--model", model}
 	prompt := string(text) + "\nThis skill's folder is " + skill + ". The base is " + r.Base + ".\n"
 	branch, _ := command(ctx, "git", "branch", "--show-current")
-	log := filepath.Join(filepath.Dir(benchFile()), "review", strings.ReplaceAll(cmp.Or(branch, "HEAD"), "/", "-")+".log")
-	_ = os.MkdirAll(filepath.Dir(log), 0o755) // Create says why if it failed
+	log := reviewPath(branch, ".log")
 	f, err := os.Create(log)
 	if err != nil {
-		return nil, "", err
+		return reading{}, err
 	}
 	defer func() { _ = f.Close() }()
-	took, result, _, err := headless(ctx, argv, prompt, f, io.Discard)
+	start := time.Now()
+	_, result, cost, err := headless(ctx, argv, prompt, f, io.Discard)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		return nil, "", fmt.Errorf("stopped at the time limit (%s), see %s", reviewWait, log)
+		return reading{}, fmt.Errorf("stopped at the time limit (%s), see %s", reviewWait, log)
 	case err != nil:
-		return nil, "", fmt.Errorf("claude failed (%w), see %s", err, log)
+		return reading{}, fmt.Errorf("claude failed (%w), see %s", err, log)
 	}
 	fs, ok := findings(result)
 	if !ok {
-		return nil, "", errors.New("claude printed no findings to read, see " + log)
+		return reading{}, errors.New("claude printed no findings to read, see " + log)
 	}
-	return fs, fmt.Sprintf("%s: %d findings%s", model, len(fs), took), nil
+	return reading{fs, model, cost, time.Since(start).Round(time.Second)}, nil
+}
+
+// reviewPath is the file under the state directory where the review of
+// branch keeps what ext names: its log, or ship's count of its first read.
+func reviewPath(branch, ext string) string {
+	p := filepath.Join(filepath.Dir(benchFile()), "review", strings.ReplaceAll(cmp.Or(branch, "HEAD"), "/", "-")+ext)
+	_ = os.MkdirAll(filepath.Dir(p), 0o755) // a write there says why if it failed
+	return p
 }
 
 // branchPR is the diff of HEAD against base as rate reads a PR: the files
