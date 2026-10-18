@@ -3,6 +3,7 @@ package main
 import (
 	"io"
 	"os"
+	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -133,8 +134,13 @@ func TestRunBuilderStopsChildren(t *testing.T) {
 		t.Fatalf("the builder did not start its child: %v", err)
 	}
 	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
-	time.Sleep(100 * time.Millisecond) // the child is gone once init has reaped it
-	if syscall.Kill(pid, 0) == nil {
-		t.Errorf("the builder's child %d still runs", pid)
+	// a zombie no one reaps cannot run either, so it counts as stopped
+	for deadline := time.Now().Add(5 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(50 * time.Millisecond) {
+		if st, _ := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output(); strings.HasPrefix(strings.TrimSpace(string(st)), "Z") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the builder's child %d still runs", pid)
+		}
 	}
 }
