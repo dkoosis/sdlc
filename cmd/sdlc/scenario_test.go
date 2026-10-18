@@ -228,7 +228,7 @@ const green = `[{"status":"COMPLETED","conclusion":"SUCCESS"}]`
 
 // pull is green PR n on branch feat, changing cmd/x.go, as gh prints it.
 func pull(n int, body string) string {
-	return fmt.Sprintf(`{"number":%d,"title":"feat: x","headRefName":"feat","statusCheckRollup":%s,"files":[{"path":"cmd/x.go","additions":10}],"body":%q}`, n, green, body)
+	return fmt.Sprintf(`{"number":%d,"title":"feat: x","headRefName":"feat","baseRefName":"main","statusCheckRollup":%s,"files":[{"path":"cmd/x.go","additions":10}],"body":%q}`, n, green, body)
 }
 
 func TestScenarioBanner(t *testing.T) {
@@ -267,17 +267,26 @@ func TestScenarioBanner(t *testing.T) {
 
 // A PR dk merged on GitHub leaves its bead open; the report closes it,
 // whether or not an epic is open, and says so; it asks dk for nothing
-// (sdlc-1k0, sdlc-b3l).
+// (sdlc-1k0, sdlc-b3l). A PR merged into a branch other than main shipped
+// nothing, so its bead stays open, and the report names the branch (sdlc-itj).
 func TestScenarioMergedLeftOpen(t *testing.T) {
 	w := newWorld(t)
 	loose := w.bd("create", "Loose", "--silent")
-	w.write("gh/pr-list-merged", `[{"number":134,"title":"fix: x","body":"Closes: `+loose+`\n"}]`)
+	stacked := w.bd("create", "Stacked", "--silent")
+	w.write("gh/pr-list-merged", `[{"number":134,"title":"fix: x","baseRefName":"main","body":"Closes: `+loose+`\n"},`+
+		`{"number":166,"title":"feat: y","baseRefName":"sdlc-4wx-a","body":"Closes: `+stacked+`\n"}]`)
 	got, _ := w.sdlc("")
 	if !strings.Contains(got, "closed "+loose+": #134 merged") || strings.Contains(got, "bd close") {
 		t.Errorf("the report does not say it closed %s, or asks dk to:\n%s", loose, got)
 	}
 	if s := w.bd("show", loose, "--json"); !strings.Contains(s, `"closed"`) {
 		t.Errorf("%s is still open:\n%s", loose, s)
+	}
+	if !strings.Contains(got, "left "+stacked+" open: #166 merged into sdlc-4wx-a, not main") {
+		t.Errorf("the report does not say it left %s open:\n%s", stacked, got)
+	}
+	if s := w.bd("show", stacked, "--json"); strings.Contains(s, `"closed"`) {
+		t.Errorf("%s closed, though #166 merged into a branch:\n%s", stacked, s)
 	}
 }
 
@@ -470,7 +479,7 @@ func TestScenarioMergeNoBotSaysSo(t *testing.T) {
 // gets the note from the next report, once; one a bot reviewed gets none.
 // merge finding it already merged, and noted, does not note it again.
 func TestScenarioReportNotesMergeWithNoBot(t *testing.T) {
-	const merged = `{"number":%d,"title":"feat: x","headRefOid":"abc","statusCheckRollup":[{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":"Closes: %s\n",%s}`
+	const merged = `{"number":%d,"title":"feat: x","baseRefName":"main","headRefOid":"abc","statusCheckRollup":[{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":"Closes: %s\n",%s}`
 	w := newWorld(t)
 	_, bead := w.epic()
 	other := w.bd("create", "Other", "--silent")
@@ -499,7 +508,7 @@ func TestScenarioReportRetriesNoteThatFailed(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic()
 	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
-	w.write("gh/pr-list-merged", `[{"number":7,"title":"feat: x","headRefOid":"abc","statusCheckRollup":[{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":"Closes: `+bead+`\n","reviews":[]}]`)
+	w.write("gh/pr-list-merged", `[{"number":7,"title":"feat: x","baseRefName":"main","headRefOid":"abc","statusCheckRollup":[{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":"Closes: `+bead+`\n","reviews":[]}]`)
 	w.write("gh/comment-fails", "")
 	got, _ := w.sdlc("")
 	if !strings.Contains(got, "#7 merged, but its comment that no bot reviewed it is not posted") {
@@ -848,7 +857,7 @@ func TestScenarioSweep(t *testing.T) {
 func TestScenarioSweepClosesMerged(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic()
-	w.write("gh/pr-list-merged", `[{"number":180,"title":"fix: x","body":"Closes: `+bead+`\n"}]`)
+	w.write("gh/pr-list-merged", `[{"number":180,"title":"fix: x","baseRefName":"main","body":"Closes: `+bead+`\n"}]`)
 	w.script("claude", noPlugins+`touch "$WORLD/built"`)
 	got, err := w.sdlc("", "sweep")
 	if want := "closed " + bead + ": #180 merged\nno bead left to build"; err != nil || got != want {
@@ -871,7 +880,7 @@ func TestScenarioSweepStopsWhenMergedBeadStaysOpen(t *testing.T) {
 	must(t, err)
 	w.script("bd", `[ "$1" = close ] && { echo 'database is locked' >&2; exit 1; }
 exec `+bd+` "$@"`)
-	w.write("gh/pr-list-merged", `[{"number":180,"title":"fix: x","body":"Closes: `+bead+`\n"}]`)
+	w.write("gh/pr-list-merged", `[{"number":180,"title":"fix: x","baseRefName":"main","body":"Closes: `+bead+`\n"}]`)
 	w.script("claude", noPlugins+`touch "$WORLD/built"`)
 	got, _ := w.sdlc("", "sweep")
 	if !strings.HasSuffix(got, "no bead built: a merged PR's bead is still open") || !strings.Contains(got, "#180 merged, but "+bead+" is not closed") {

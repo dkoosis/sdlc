@@ -127,11 +127,16 @@ func land(ctx context.Context, p pr) (string, error) {
 	return msg, errors.Join(noted, err)
 }
 
-// settle closes the beads a merged p closes and fast-forwards main; a failed step does not stop the rest.
+// settle closes the beads a merged p closes, if it merged into main, and
+// fast-forwards main; a failed step does not stop the rest.
 func settle(ctx context.Context, p pr, msg string) (string, error) {
 	n := strconv.Itoa(p.Number)
 	var failed []error
 	for _, id := range closes(p.Body) {
+		if p.Base != "main" {
+			msg += leftOpen(id, p) + "\n"
+			continue
+		}
 		if _, err := command(ctx, "bd", "close", id, "--reason", closeReason(p)); err != nil {
 			failed = append(failed, fmt.Errorf("#%s merged, but %s is not closed: %w", n, id, err))
 			continue
@@ -163,6 +168,11 @@ var closesLine = regexp.MustCompile(`(?m)^Closes: (\S+)\s*$`)
 // closeReason is what bd records when a merged PR closes a bead.
 func closeReason(p pr) string {
 	return "Merged as PR " + strconv.Itoa(p.Number) + ": " + p.Title
+}
+
+// leftOpen says bead id stays open because p merged into a branch other than main.
+func leftOpen(id string, p pr) string {
+	return fmt.Sprintf("left %s open: #%d merged into %s, not main", id, p.Number, p.Base)
 }
 
 // closes is the beads a PR's body says it closes, one "Closes: <id>" line
