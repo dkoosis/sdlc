@@ -1089,6 +1089,30 @@ func TestScenarioSweepUpdateFailsCI(t *testing.T) {
 	}
 }
 
+// A PR brought up to main may show no check at first: gh pr checks says so
+// and exits, and the sweep waits for the check to show and finish, then
+// merges the PR, not leaves it waiting (sdlc-bxi).
+func TestScenarioSweepWaitsForChecksToShow(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch("feat")
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+	w.write("gh/pr-view-5", pull(5, ""))
+	w.write("gh/pr-view-5.green", pull(5, ""))
+	w.write("gh/behind", "1\n")
+	// the update leaves the head with no check; the first ask finds none,
+	// the second finishes and the head shows its green check
+	g := strings.Replace(fakes["gh"], `"pr update-branch") `, `"pr update-branch") rm "$WORLD/gh/behind"; sed 's/"statusCheckRollup":[^]]*]/"statusCheckRollup":[]/' "$WORLD/gh/pr-view-5.green" > "$WORLD/gh/pr-view-5"; touch "$WORLD/gh/none"; `, 1)
+	g = strings.Replace(g, `"pr comment")`, `"pr checks") [ -e "$WORLD/gh/none" ] && { rm "$WORLD/gh/none"; echo "no checks reported on the 'feat' branch" >&2; exit 1; }; cp "$WORLD/gh/pr-view-5.green" "$WORLD/gh/pr-view-5"; exit 0;;
+"pr comment")`, 1)
+	w.script("gh", g)
+	got, err := w.sdlc("", "sweep", "-t", "0")
+	want := "#5 feat: x: bringing it up to main and waiting for its CI\n#5 feat: x: merged\n"
+	if err != nil || !strings.HasPrefix(got+"\n", want) {
+		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
+	}
+}
+
 // A sweep benches a silent bot: PR #3, cubic's turn, whose bot was asked
 // three hours ago with no review, gets the turn of the bots left, copilot,
 // asked, and cubic is benched to the day after the ask; one asked an hour
