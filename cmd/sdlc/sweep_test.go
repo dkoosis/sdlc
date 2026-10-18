@@ -86,7 +86,7 @@ func TestToBuild(t *testing.T) {
 
 // A result with no cost gives the time alone, not $0.00, and costs 0.
 func TestNarrateUnknownCost(t *testing.T) {
-	if got, cost := narrate(strings.NewReader(`{"type":"result","duration_ms":61000,"total_cost_usd":null}`), io.Discard); got != " (1m1s)" || cost != 0 {
+	if got, _, cost := narrate(strings.NewReader(`{"type":"result","duration_ms":61000,"total_cost_usd":null}`), io.Discard); got != " (1m1s)" || cost != 0 {
 		t.Errorf("got %q %v", got, cost)
 	}
 }

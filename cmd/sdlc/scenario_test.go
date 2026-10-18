@@ -22,15 +22,19 @@ import (
 
 var sdlcBin, bdTemplate, gitConfig string
 
-// TestMain builds sdlc once, and a checkout with bd set up (about 4s) that
-// each world copies.
+// TestMain builds sdlc once, at .bin/sdlc beside the repo's skills as in
+// the plugin, and a checkout with bd set up (about 4s) that each world copies.
 func TestMain(m *testing.M) {
 	if _, err := exec.LookPath("bd"); err != nil {
 		fmt.Fprintln(os.Stderr, "the scenarios need the real bd on PATH (CI installs it):", err)
 		os.Exit(1)
 	}
 	dir, err := os.MkdirTemp("", "sdlc-scenarios")
-	sdlcBin, bdTemplate, gitConfig = filepath.Join(dir, "sdlc"), filepath.Join(dir, "template"), filepath.Join(dir, "gitconfig")
+	sdlcBin, bdTemplate, gitConfig = filepath.Join(dir, ".bin", "sdlc"), filepath.Join(dir, "template"), filepath.Join(dir, "gitconfig")
+	skills, _ := filepath.Abs("../../skills")
+	if err == nil {
+		err = os.Symlink(skills, filepath.Join(dir, "skills"))
+	}
 	if err == nil {
 		err = os.WriteFile(gitConfig, []byte("[user]\nname=a\nemail=a@b\n[init]\ndefaultBranch=main\n[commit]\ngpgsign=false\n[core]\nhooksPath=/dev/null\n[gc]\nauto=0\n[maintenance]\nauto=false\n"), 0o644)
 	}
@@ -2012,5 +2016,82 @@ func TestScenarioSweepEndedKeepsLine(t *testing.T) {
 	}
 	if *p.Ended != last {
 		t.Errorf("ended %q, the sweep printed %q", *p.Ended, last)
+	}
+}
+
+// sdlc review runs a fresh claude on the branch, on the model its rating
+// names, with the review skill as its prompt, and prints the findings it
+// answers with and the review's time and cost; its exit status says
+// whether one blocks a push. The stub answers with the skill's own example
+// lines, so the skill and the parser cannot drift apart.
+func TestScenarioReview(t *testing.T) {
+	skill, err := os.ReadFile("../../skills/review/SKILL.md")
+	must(t, err)
+	var examples, none []string
+	for line := range strings.Lines(string(skill)) {
+		switch {
+		case strings.HasPrefix(line, `{"path"`):
+			examples = append(examples, line)
+		case strings.HasPrefix(line, `{"findings":0}`):
+			none = append(none, line)
+		}
+	}
+	if len(examples) != 2 || len(none) != 1 {
+		t.Fatalf("the skill gives %d example findings and %d none lines, want 2 and 1", len(examples), len(none))
+	}
+	answer := func(lines []string) string {
+		e, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 12000, "total_cost_usd": 0.03, "result": strings.Join(lines, "")})
+		return string(e)
+	}
+	tests := []struct {
+		name, file, answer, want string // claude fails when answer is ""
+		code                     int
+	}{
+		{"findings", "cmd/x.go", answer(examples), "P1 cmd/sdlc/sweep.go:408 a refused switch wipes a builder's edits\n" +
+			"P3 cmd/sdlc/pr.go:197 the hung check's error drops gh's output\nsonnet: 2 findings (12s, $0.03)", 1},
+		{"none found", "cmd/x.go", answer(none), "sonnet: 0 findings (12s, $0.03)", 0},
+		{"prose", "cmd/x.go", answer([]string{"Looks good to me."}), "not reviewed: claude printed no findings to read, see ", 2},
+		{"claude fails", "cmd/x.go", "", "not reviewed: claude failed (exit status 1), see ", 2},
+		{"rated none", "notes.md", "", "rated none: no review", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
+exit 0`)
+			if tt.answer != "" {
+				w.write("answer", tt.answer+"\n")
+			}
+			w.script("claude", noPlugins+`echo "$*" > "$WORLD/argv"
+cat > "$WORLD/prompt"
+cat "$WORLD/answer"`)
+			w.git("switch", "-q", "-c", "feat")
+			w.write("work/"+tt.file, "package main\n// feat\n")
+			w.git("add", "-A")
+			w.git("commit", "-q", "-m", "feat")
+			got, err := w.sdlc("", "review")
+			code := 0
+			if e, ok := err.(*exec.ExitError); ok {
+				code = e.ExitCode()
+			}
+			if code != tt.code || !strings.HasPrefix(got, tt.want) {
+				t.Errorf("exit %d, want %d; got\n%s\nwant\n%s", code, tt.code, got, tt.want)
+			}
+			argv, _ := os.ReadFile(w.dir + "/argv")
+			if tt.name == "rated none" {
+				if len(argv) > 0 {
+					t.Errorf("claude ran on a diff rated none: %s", argv)
+				}
+				return
+			}
+			for _, want := range []string{"-p --permission-mode dontAsk --tools Read,Grep,Glob,Bash --allowedTools Read,Grep,Glob,Bash(git diff *)", "--strict-mcp-config", "--model sonnet"} {
+				if !strings.Contains(string(argv), want) {
+					t.Errorf("claude's argv lacks %q: %s", want, argv)
+				}
+			}
+			if prompt, _ := os.ReadFile(w.dir + "/prompt"); !strings.HasPrefix(string(prompt), string(skill)) || !strings.Contains(string(prompt), "The base is main.") {
+				t.Errorf("the prompt is not the skill and its base:\n%s", prompt)
+			}
+		})
 	}
 }
