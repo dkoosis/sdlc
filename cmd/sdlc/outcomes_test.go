@@ -187,8 +187,64 @@ func TestAddressed(t *testing.T) {
 		"cubic: 3 findings, 1 addressed, 1 declined, $40.00 per addressed finding\n" +
 		"dkoosis: 1 findings, 0 addressed, 0 declined, not priced\n" +
 		"pre-push: 3 findings, 2 addressed, 1 declined, $0.12 per addressed finding\n"
-	if got := addressed(prs, remarks, commits); got != want {
+	if got := addressed(count(prs, remarks, commits)); got != want {
 		t.Errorf("addressed =\n%s\nwant\n%s", got, want)
+	}
+}
+
+// A bug fix blames, SZZ style, the PR that wrote a code line it deleted
+// or changed: #3 deletes a line #1 wrote, and in the same fix reindents a
+// line, rewords a comment and changes a test, all #2's, which blames no
+// one. Each blamed pair is listed, and counts against each reviewer of the
+// blamed PR, merged within 30 days before the fix (#5 blames #1 40 days
+// late, so not), beside the findings it got addressed.
+func TestEscapes(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("GIT_CONFIG_GLOBAL", gitConfig)
+	commit := func(subject string, files map[string]string) {
+		for path, s := range files {
+			must(t, os.WriteFile(path, []byte(s), 0o644))
+		}
+		for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", subject}} {
+			_, err := command(t.Context(), "git", args...)
+			must(t, err)
+		}
+	}
+	_, err := command(t.Context(), "git", "init", "-q", "-b", "main")
+	must(t, err)
+	commit("feat: a (#1)", map[string]string{"a.go": "package a\n\nfunc A() int {\n\tx := 1\n\treturn x\n}\n"})
+	commit("feat: b (#2)", map[string]string{
+		"b.go":      "package a\n\n// B is two.\nfunc B() int {\n\treturn 2\n}\n",
+		"b_test.go": "package a\n\nvar y = 1\n",
+	})
+	commit("fix: a (#3)", map[string]string{
+		"a.go":      "package a\n\nfunc A() int {\n\treturn 3\n}\n",
+		"b.go":      "package a\n\n// B is 2.\nfunc B() int {\n    return 2\n}\n",
+		"b_test.go": "package a\n\nvar y = 2\n",
+	})
+	day := func(d int) time.Time { return time.Date(2026, 9, d, 0, 0, 0, 0, time.UTC) }
+	fixes, err := readFixes(t.Context(), []pr{{Number: 3, Title: "fix: a", MergedAt: day(10)}})
+	must(t, err)
+	if len(fixes) != 1 || !slices.Equal(fixes[0].wrote, []string{"(#1)"}) {
+		t.Fatalf("readFixes = %+v, want #3 to blame #1 alone", fixes)
+	}
+	fixes = append(fixes, fix{number: 5, at: day(1).AddDate(0, 0, 40), wrote: []string{"(#1)"}})
+	by := func(login string) []say {
+		s := say{}
+		s.Author.Login = login
+		return []say{s}
+	}
+	prs := []pr{
+		{Number: 1, MergedAt: day(1), Reviews: by("cubic-dev-ai"), Body: "## Pre-push review\n\nsonnet, $0.10: 1 findings, 1 fixed, 0 declined\n"},
+		{Number: 2, MergedAt: day(2), Reviews: by("cubic-dev-ai")},
+		{Number: 4, MergedAt: day(3)},
+	}
+	want := "fix #3 blames #1\n" +
+		"cubic escape ratio: 2 addressed of 3, 1 escaped, on 2 reviewed PRs\n" +
+		"pre-push escape ratio: 1 addressed of 2, 1 escaped, on 1 reviewed PRs\n" +
+		"no reviewer: 0 escaped, on 1 PRs\n"
+	if got := escaped(prs, nil, map[string]int{"cubic": 2, "pre-push": 1}, blamed(prs, fixes)); got != want {
+		t.Errorf("escaped =\n%s\nwant\n%s", got, want)
 	}
 }
 

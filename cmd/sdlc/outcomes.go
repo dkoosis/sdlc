@@ -50,10 +50,12 @@ func outcomes(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	t := count(prs, remarks, commits)
 	var b strings.Builder
 	b.WriteString(prLines(prs, fixes))
 	b.WriteString(botRates(prs, fixes))
-	b.WriteString(addressed(prs, remarks, commits))
+	b.WriteString(addressed(t))
+	b.WriteString(escaped(prs, remarks, t.done, blamed(prs, fixes)))
 	b.WriteString(followed(hs, byID, all, time.Now()))
 	for _, line := range paces(time.Now(), true) {
 		b.WriteString(line + "\n")
@@ -215,17 +217,21 @@ var fees = map[string]float64{cubic.name: 40, codex.name: 20, copilot.name: 10}
 // the read's model, cost, findings, and how many were fixed and declined.
 var prePush = regexp.MustCompile(`(?m)^\w+, \$(\d+\.\d+): (\d+) findings, (\d+) fixed, (\d+) declined`)
 
-// addressed is a line for each reviewer with a finding on prs: its
-// findings, how many were addressed, how many declined, and its dollars
-// per addressed finding, so dk can compare reviewers on one scale. A
-// bot's finding is a remark that is not a reply; it is addressed when a
+// tally is, for each reviewer with a finding on prs, its findings, how
+// many were addressed and how many declined, and what its reviews cost.
+type tally struct {
+	found, done, declined map[string]int
+	cost                  map[string]float64
+}
+
+// count counts each reviewer's findings on prs. A bot's finding is a remark that is not a reply; it is addressed when a
 // commit of the PR authored after it (commits) changed its file within 3
 // lines (Bosu, Greiler and Bird 2015, with 3 for drift), else declined
 // when a reply answers it. The pre-push read's come from the PR body: the
 // blocking findings fixed since its first read are addressed. A paid bot
 // is priced from fees; the pre-push read from what claude reported; the
 // rest, dk's own review among them, are not priced.
-func addressed(prs []pr, remarks map[int][]remark, commits map[int][]change) string {
+func count(prs []pr, remarks map[int][]remark, commits map[int][]change) tally {
 	found, done, declined, cost := map[string]int{}, map[string]int{}, map[string]int{}, map[string]float64{}
 	reviews := map[string]int{} // a bot's reviews in a month, by name and month
 	for _, p := range prs {
@@ -261,17 +267,113 @@ func addressed(prs []pr, remarks map[int][]remark, commits map[int][]change) str
 			}
 		}
 	}
+	return tally{found, done, declined, cost}
+}
+
+// addressed is a line for each reviewer with a finding: its findings, how
+// many were addressed, how many declined, and its dollars per addressed
+// finding, so dk can compare reviewers on one scale.
+func addressed(t tally) string {
 	var b strings.Builder
-	for _, name := range slices.Sorted(maps.Keys(found)) {
+	for _, name := range slices.Sorted(maps.Keys(t.found)) {
 		per := "not priced"
 		switch {
-		case cost[name] > 0 && done[name] > 0:
-			per = fmt.Sprintf("$%.2f per addressed finding", cost[name]/float64(done[name]))
-		case cost[name] > 0:
-			per = fmt.Sprintf("$%.2f for none addressed", cost[name])
+		case t.cost[name] > 0 && t.done[name] > 0:
+			per = fmt.Sprintf("$%.2f per addressed finding", t.cost[name]/float64(t.done[name]))
+		case t.cost[name] > 0:
+			per = fmt.Sprintf("$%.2f for none addressed", t.cost[name])
 		}
-		fmt.Fprintf(&b, "%s: %d findings, %d addressed, %d declined, %s\n", name, found[name], done[name], declined[name], per)
+		fmt.Fprintf(&b, "%s: %d findings, %d addressed, %d declined, %s\n", name, t.found[name], t.done[name], t.declined[name], per)
 	}
+	return b.String()
+}
+
+// escapeWindow is how long before a bug fix a PR that wrote its lines
+// merged, for the fix to count as a bug that escaped the PR's review
+// (ISBSG's 30 days).
+const escapeWindow = 30 * 24 * time.Hour
+
+// escape is a bug fix and a PR it blames, by number.
+type escape struct{ fix, pr int }
+
+// blamed is each fix and each of prs it blames, by fix then PR: the PR
+// merged within escapeWindow before the fix and wrote a code line the fix
+// deleted or changed (readFixes). A PR outside prs is not listed, as its
+// reviews are not read.
+func blamed(prs []pr, fixes []fix) []escape {
+	var out []escape
+	for _, f := range fixes {
+		for _, p := range prs {
+			if p.MergedAt.Before(f.at) && f.at.Sub(p.MergedAt) <= escapeWindow && slices.Contains(f.wrote, fmt.Sprintf("(#%d)", p.Number)) {
+				out = append(out, escape{f.number, p.Number})
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b escape) int { return cmp.Or(cmp.Compare(a.fix, b.fix), cmp.Compare(a.pr, b.pr)) })
+	return out
+}
+
+// reviewers is everyone who reviewed p: each bot or Claude review on it
+// (reviewOn, one review at a time), the pre-push read when its body
+// records one, and whoever left a finding on it (rs).
+func reviewers(p pr, rs []remark) []string {
+	var names []string
+	add := func(name string) {
+		if name != "" && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	for _, s := range p.Reviews {
+		add(reviewedBy(pr{Reviews: []say{s}}))
+	}
+	for _, s := range p.Comments {
+		add(reviewedBy(pr{Comments: []say{s}}))
+	}
+	if prePush.MatchString(p.Body) {
+		add("pre-push")
+	}
+	for _, r := range rs {
+		if r.ReplyTo == 0 {
+			add(r.reviewer())
+		}
+	}
+	return names
+}
+
+// escaped is each blamed pair, as "fix #n blames #m", so dk can check one
+// by hand; then each reviewer's escape ratio, Capers Jones's defect removal
+// efficiency: its addressed findings (done) over those plus the escapes
+// blamed on PRs it reviewed, with how many PRs it reviewed; last, the
+// escapes on PRs no one reviewed. An escape counts against every reviewer
+// of its PR.
+func escaped(prs []pr, remarks map[int][]remark, done map[string]int, es []escape) string {
+	var b strings.Builder
+	for _, e := range es {
+		fmt.Fprintf(&b, "fix #%d blames #%d\n", e.fix, e.pr)
+	}
+	reviewed, missed := map[string]int{}, map[string]int{}
+	for _, p := range prs {
+		names := reviewers(p, remarks[p.Number])
+		if len(names) == 0 {
+			names = []string{""}
+		}
+		n := 0
+		for _, e := range es {
+			if e.pr == p.Number {
+				n++
+			}
+		}
+		for _, name := range names {
+			reviewed[name]++
+			missed[name] += n
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(reviewed)) {
+		if name != "" {
+			fmt.Fprintf(&b, "%s escape ratio: %d addressed of %d, %d escaped, on %d reviewed PRs\n", name, done[name], done[name]+missed[name], missed[name], reviewed[name])
+		}
+	}
+	fmt.Fprintf(&b, "no reviewer: %d escaped, on %d PRs\n", missed[""], reviewed[""])
 	return b.String()
 }
 
@@ -397,13 +499,14 @@ func followed(hs []handoff, byID map[string]bead, prs []pr, now time.Time) strin
 	return b.String()
 }
 
-// fix is a merged PR that closed a bug bead: its number and title, when it
-// merged, and the PRs that wrote the lines it changed or removed, each as
-// "(#N)".
+// fix is a merged PR that closed a bug bead: its number, its number and
+// title as one line, when it merged, and the PRs that wrote the code lines
+// it changed or removed, each as "(#N)".
 type fix struct {
-	line  string
-	at    time.Time
-	wrote []string
+	number int
+	line   string
+	at     time.Time
+	wrote  []string
 }
 
 // bugFixes is the PRs among all, merged after the oldest of prs, whose body
@@ -426,8 +529,10 @@ func bugFixes(all, prs []pr, byID map[string]bead) []pr {
 }
 
 // readFixes blames each PR in prs at its squash-merge commit on main, the
-// one whose subject ends "(#N)": the PRs that wrote the lines it changed or
-// removed, by blame at its parent. A PR with no such commit is skipped.
+// one whose subject ends "(#N)": the PRs that wrote the code lines it
+// changed or removed (blamable), by blame at its parent, SZZ style. Both
+// the diff and the blame ignore whitespace, so a reindent blames no one. A
+// PR with no such commit is skipped.
 func readFixes(ctx context.Context, prs []pr) ([]fix, error) {
 	if len(prs) == 0 {
 		return nil, nil
@@ -449,25 +554,23 @@ func readFixes(ctx context.Context, prs []pr) ([]fix, error) {
 		if !ok {
 			continue
 		}
-		f := fix{line: fmt.Sprintf("#%d %s", p.Number, p.Title), at: p.MergedAt}
-		diff, err := command(ctx, "git", "diff", "-U0", "--no-renames", hash+"^", hash)
-		for path, hunks := range changed(diff) {
-			args := []string{"blame", "--porcelain"}
+		diff, err := command(ctx, "git", "diff", "-U0", "-w", "--no-renames", hash+"^", hash)
+		if err != nil {
+			return nil, err
+		}
+		f := fix{number: p.Number, line: fmt.Sprintf("#%d %s", p.Number, p.Title), at: p.MergedAt}
+		for path, hunks := range blamable(diff) {
+			args := []string{"blame", "--porcelain", "-w"}
 			for _, h := range hunks {
-				if h.n > 0 {
-					args = append(args, "-L", fmt.Sprintf("%d,%d", h.start, h.start+h.n-1))
-				}
+				args = append(args, "-L", fmt.Sprintf("%d,%d", h.start, h.start+h.n-1))
 			}
-			var blame string
-			if err == nil && len(args) > 2 {
-				blame, err = command(ctx, "git", append(args, hash+"^", "--", path)...)
+			blame, err := command(ctx, "git", append(args, hash+"^", "--", path)...)
+			if err != nil {
+				return nil, err
 			}
 			for _, m := range wroteBy.FindAllStringSubmatch(blame, -1) {
 				f.wrote = append(f.wrote, m[1])
 			}
-		}
-		if err != nil {
-			return nil, err
 		}
 		fixes = append(fixes, f)
 	}
@@ -522,6 +625,46 @@ func changed(diff string) map[string][]hunk {
 		}
 	}
 	return out
+}
+
+// blamable is, for each file a git diff -U0 changes, the runs of old lines
+// it deleted or changed that a fix can blame (Herbold et al.): code, not
+// in a test or a doc, and not blank or a comment.
+func blamable(diff string) map[string][]hunk {
+	out, path, old := map[string][]hunk{}, "", 0
+	for line := range strings.Lines(diff) {
+		switch {
+		case strings.HasPrefix(line, "--- a/"):
+			path = strings.TrimSpace(strings.TrimPrefix(line, "--- a/"))
+			if !code(path) {
+				path = ""
+			}
+		case strings.HasPrefix(line, "--- "):
+			path = "" // a new file
+		case strings.HasPrefix(line, "+++ "):
+		case strings.HasPrefix(line, "@@ -"):
+			_, _ = fmt.Sscanf(line, "@@ -%d", &old)
+		case strings.HasPrefix(line, "-"):
+			text := strings.TrimSpace(line[1:])
+			if path != "" && text != "" && !strings.HasPrefix(text, "//") && !strings.HasPrefix(text, "/*") && !strings.HasPrefix(text, "#") {
+				hs := out[path]
+				if n := len(hs); n > 0 && hs[n-1].start+hs[n-1].n == old {
+					hs[n-1].n++
+				} else {
+					out[path] = append(hs, hunk{old, 1})
+				}
+			}
+			old++
+		}
+	}
+	return out
+}
+
+// code is whether path holds code, not a test or a doc: a fix's change to
+// a test or a doc blames no one.
+func code(path string) bool {
+	return !strings.HasSuffix(path, "_test.go") && !strings.Contains("/"+path, "/testdata/") &&
+		!strings.HasSuffix(path, ".md") && !strings.HasPrefix(path, "docs/")
 }
 
 // wroteBy finds, in git blame --porcelain, the "(#N)" that ends the summary
