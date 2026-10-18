@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,23 +9,6 @@ import (
 	"testing"
 	"time"
 )
-
-func TestFixedBy(t *testing.T) {
-	merged := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
-	a, b := pr{Number: 3, MergedAt: merged}, pr{Number: 4, MergedAt: merged}
-	// a fix to README lines #3 wrote, where #4 touched README elsewhere;
-	// a fix to #4's lines, but past the window
-	fixes := []fix{
-		{line: "def fix: late", at: merged.Add(20 * 24 * time.Hour), wrote: []string{"(#4)"}},
-		{line: "abc fix: readme", at: merged.Add(time.Hour), wrote: []string{"(#3)"}},
-	}
-	if got := fixedBy(a, fixes); got != "fixed by abc fix: readme" {
-		t.Errorf("the PR that wrote the lines: got %q", got)
-	}
-	if got := fixedBy(b, fixes); got != clean {
-		t.Errorf("a PR that only shared the file: got %q, want %q", got, clean)
-	}
-}
 
 // A fix is a later merged PR that closed a bug bead. Of two later PRs that
 // changed #3's lines, the one closing a task is follow-on work; only the
@@ -40,12 +22,12 @@ func TestBugFixes(t *testing.T) {
 		{Number: 10, Title: "feat: more", MergedAt: merged.Add(time.Hour), Body: "Closes: sdlc-a"},
 		a,
 	}
-	var fixes []fix
+	var got []int
 	for _, p := range bugFixes(prs, prs, byID) {
-		fixes = append(fixes, fix{line: fmt.Sprintf("#%d %s", p.Number, p.Title), at: p.MergedAt, wrote: []string{"(#3)"}})
+		got = append(got, p.Number)
 	}
-	if got := fixedBy(a, fixes); got != "fixed by #11 fix: the bug" {
-		t.Errorf("got %q, want fixed by #11", got)
+	if !slices.Equal(got, []int{11}) {
+		t.Errorf("got %v, want [11]", got)
 	}
 }
 
@@ -69,55 +51,23 @@ func TestBugFixesOutsidePage(t *testing.T) {
 	}
 }
 
-// A later fix: commit on main whose PR closes no bug bead leaves the PR
-// clean.
+// A later fix: commit on main whose PR closes no bug bead is no fix.
 func TestFixCommitNoBug(t *testing.T) {
 	merged := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	byID := map[string]bead{"sdlc-a": {ID: "sdlc-a", Type: "task"}}
 	prs := []pr{
 		{Number: 10, Title: "fix: follow-on", MergedAt: merged.Add(time.Hour), Body: "Closes: sdlc-a"},
 		{Number: 9, Title: "fix: no bead", MergedAt: merged.Add(time.Hour)},
+		{Number: 3, MergedAt: merged},
 	}
-	var fixes []fix
-	for _, p := range bugFixes(prs, prs, byID) {
-		fixes = append(fixes, fix{line: p.Title, at: p.MergedAt, wrote: []string{"(#3)"}})
-	}
-	if got := fixedBy(pr{Number: 3, MergedAt: merged}, fixes); got != clean {
-		t.Errorf("got %q, want %q", got, clean)
+	if got := bugFixes(prs, prs, byID); len(got) != 0 {
+		t.Errorf("got %v, want no fix", got)
 	}
 }
 
 func TestMergedAs(t *testing.T) {
 	if m := mergedAs.FindStringSubmatch("fix: wrap leaves alone a worktree (#193)"); m == nil || m[1] != "(#193)" {
 		t.Errorf("got %v, want (#193)", m)
-	}
-}
-
-// botRates says, for each bot, how many of the PRs it reviewed were fixed
-// later, and the same for the PRs no bot reviewed. A PR no bot reviewed
-// counts only in the no-bot line.
-func TestBotRates(t *testing.T) {
-	merged := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
-	by := func(login, body string) []say {
-		s := say{Body: body}
-		s.Author.Login = login
-		return []say{s}
-	}
-	prs := []pr{
-		{Number: 1, MergedAt: merged, Reviews: by("cubic-dev-ai", "")},
-		{Number: 2, MergedAt: merged, Reviews: by("cubic-dev-ai", "")},
-		{Number: 3, MergedAt: merged, Comments: by("chatgpt-codex-connector", "Codex Review: no issues")},
-		{Number: 4, MergedAt: merged},
-		{Number: 5, MergedAt: merged, Comments: by("dkoosis", "looks fine")},
-		{Number: 6, MergedAt: merged, Reviews: by("dkoosis", "Review: claude/sonnet\n\nnone found")},
-	}
-	fixes := []fix{{line: "abc fix: x", at: merged.Add(time.Hour), wrote: []string{"(#1)", "(#4)"}}}
-	want := "claude: 0 of 1 reviewed PRs fixed later\n" +
-		"codex: 0 of 1 reviewed PRs fixed later\n" +
-		"cubic: 1 of 2 reviewed PRs fixed later\n" +
-		"no bot: 1 of 2 unreviewed PRs fixed later\n"
-	if got := botRates(prs, fixes); got != want {
-		t.Errorf("botRates =\n%s\nwant\n%s", got, want)
 	}
 }
 
@@ -295,28 +245,42 @@ func TestFollowed(t *testing.T) {
 	}
 }
 
-// prLines shows each PR's snipe score and level from its rating, a dash
-// where it has none, and for each level how many of its PRs were fixed.
-func TestPRLines(t *testing.T) {
-	merged := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+// A PR is reworked when it is reverted, by a GitHub revert PR ("Reverts
+// o/r#N") or a git revert commit on main ("This reverts commit <hash>"),
+// or a bug fix blames it, within 30 days of its merge (#2's revert comes
+// 40 days on, so not); one both reverted and blamed (#1) is reworked once.
+// prLines shows each PR's snipe score, its rating level, a dash where it
+// has none, and what reworked it; then, for each level, how many of its
+// PRs were reworked.
+func TestRework(t *testing.T) {
+	day := func(d int) time.Time { return time.Date(2026, 10, d, 0, 0, 0, 0, time.UTC) }
 	prs := []pr{
-		{Number: 1, Title: "feat: a", MergedAt: merged, Rating: "high: snipe scores it 0.41 and it changes 50 lines of code"},
-		{Number: 2, Title: "feat: b", MergedAt: merged, Rating: "low: snipe scores it 0.18 and it changes 40 lines of code"},
-		{Number: 3, Title: "feat: c", MergedAt: merged, Rating: "medium: snipe could not score it (snipe risk: x) and it changes 9 lines of code"},
-		{Number: 4, Title: "docs: d", MergedAt: merged},
-		{Number: 5, Title: "feat: e", MergedAt: merged, Rating: "high: snipe scores it 0.50 and it changes 20 lines of code"},
+		{Number: 1, Title: "feat: a", MergedAt: day(1), Rating: "high: snipe scores it 0.61 and it changes 50 lines of code"},
+		{Number: 2, Title: "feat: b", MergedAt: day(1), Rating: "low: snipe scores it 0.18 and it changes 40 lines of code"},
+		{Number: 3, Title: "feat: c", MergedAt: day(1), Rating: "medium: snipe could not score it (snipe risk: x) and it changes 9 lines of code"},
+		{Number: 4, Title: "docs: d", MergedAt: day(1)},
+		{Number: 5, Title: "feat: e", MergedAt: day(1), Rating: "high: snipe scores it 0.50 and it changes 20 lines of code"},
 	}
-	fixes := []fix{{line: "abc fix: x", at: merged.Add(time.Hour), wrote: []string{"(#1)", "(#4)"}}}
-	want := "#1 feat: a: 0.41 high, fixed by abc fix: x\n" +
+	all := append([]pr{
+		{Number: 9, Title: `Revert "feat: a"`, MergedAt: day(3), Body: "Reverts dkoosis/sdlc#1"},
+		{Number: 8, Title: "feat: f", MergedAt: day(2), Body: "Reverts dkoosis/sdlc#3, no revert by its title"},
+	}, prs...)
+	log := "aaa\x1f" + day(4).Format(time.RFC3339) + "\x1fRevert \"feat: c\"\x1fThis reverts commit ccc.\n\x1e\n" +
+		"bbb\x1f" + day(1).AddDate(0, 0, 40).Format(time.RFC3339) + "\x1fRevert \"feat: b\"\x1fThis reverts commit ddd.\n\x1e\n" +
+		"ccc\x1f" + day(1).Format(time.RFC3339) + "\x1ffeat: c (#3)\x1f\x1e\n" +
+		"ddd\x1f" + day(1).Format(time.RFC3339) + "\x1ffeat: b (#2)\x1f\x1e\n"
+	undone := reverts(log, all)
+	es := []escape{{fix: 7, pr: 1}, {fix: 7, pr: 4}}
+	want := "#1 feat: a: 0.61 high, reverted by #9\n" +
 		"#2 feat: b: 0.18 low, clean\n" +
-		"#3 feat: c: - medium, clean\n" +
-		"#4 docs: d: - -, fixed by abc fix: x\n" +
+		"#3 feat: c: - medium, reverted by aaa\n" +
+		"#4 docs: d: - -, fixed by #7\n" +
 		"#5 feat: e: 0.50 high, clean\n" +
-		"fixed after merge: 2 of the last 5\n" +
-		"rated high: 1 of 2 fixed later\n" +
-		"rated low: 0 of 1 fixed later\n" +
-		"rated medium: 0 of 1 fixed later\n"
-	if got := prLines(prs, fixes); got != want {
+		"reworked within 30 days: 3 of the last 5\n" +
+		"rated high: 1 of 2 reworked\n" +
+		"rated low: 0 of 1 reworked\n" +
+		"rated medium: 1 of 1 reworked\n"
+	if got := prLines(prs, reworked(prs, undone, es)); got != want {
 		t.Errorf("prLines =\n%s\nwant\n%s", got, want)
 	}
 }
