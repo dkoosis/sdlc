@@ -469,25 +469,43 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, name, prompt strin
 }
 
 // reviewCost is what the reviews ship ran for a builder cost, read from
-// the builder's log: each closing line, review: $0.12 1m2s, in what a tool
-// it called printed. What the builder itself says is not counted.
+// the builder's log: each line of a tool's result that is a whole closing
+// line (reading.String). What the builder says, and a file it reads that
+// quotes one, are not counted.
 func reviewCost(log string) float64 {
 	data, _ := os.ReadFile(log)
 	var sum float64
 	for line := range strings.Lines(string(data)) {
-		var e event
+		var e struct {
+			Type    string `json:"type"`
+			Message struct {
+				Content []struct {
+					Content json.RawMessage `json:"content"` // a string, or text blocks
+				} `json:"content"`
+			} `json:"message"`
+		}
 		if json.Unmarshal([]byte(line), &e) != nil || e.Type != "user" { // a tool's result comes back as the user's
 			continue
 		}
-		for _, m := range reviewLine.FindAllStringSubmatch(line, -1) {
-			c, _ := strconv.ParseFloat(m[1], 64)
-			sum += c
+		for _, c := range e.Message.Content {
+			var text string
+			if json.Unmarshal(c.Content, &text) != nil {
+				var blocks []struct{ Text string }
+				_ = json.Unmarshal(c.Content, &blocks)
+				for _, b := range blocks {
+					text += b.Text + "\n"
+				}
+			}
+			for _, m := range reviewLine.FindAllStringSubmatch(text, -1) {
+				c, _ := strconv.ParseFloat(m[1], 64)
+				sum += c
+			}
 		}
 	}
 	return sum
 }
 
-var reviewLine = regexp.MustCompile(`review: \$([0-9]+\.[0-9]{2}) `)
+var reviewLine = regexp.MustCompile(`(?m)^review: \$([0-9]+\.[0-9]{2}) \S+, \S+: [0-9]+ findings$`)
 
 // headless runs argv, a claude -p that prints stream-json, with prompt on
 // stdin, its output to log as it arrives and what it says narrated to out,
