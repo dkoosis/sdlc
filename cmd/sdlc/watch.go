@@ -19,8 +19,8 @@ import (
 // changes, or the repo's sweep ends. It then prints what changed on stderr,
 // one line each, and exits 2, which wakes an idle session from a background
 // Stop hook (epic sdlc-dsv). It reads gh and the sweep's status file and
-// takes no step: no merge, no ask, no bd write, no vendor call. readPR
-// still rates a PR that carries no rating, as the banner does.
+// takes no step and writes nothing to GitHub: no merge, no ask, no
+// rating, no bd write, no vendor call.
 type Watch struct {
 	Every time.Duration `default:"90s" help:"How often it reads the open PRs through gh; it reads the sweep's status file every 5s, or as often as this when that is sooner."`
 	For   time.Duration `name:"for" default:"7h59m" help:"How long it watches before it exits 0 with nothing to say; under the Stop hook's 8-hour timeout, as a hook killed at its timeout wakes no one."`
@@ -74,8 +74,10 @@ type watcher struct {
 
 // watch is the lines to wake the session with, or none: at until, when a
 // gh call fails, or when its parent is gone (Claude Code has exited, and
-// the watch is handed to launchd or init). It compares each PR open at the
-// start with its step then, and the sweep with how it stood then. While
+// the watch is handed to launchd or init). It compares what each PR open at
+// the start is to have done (do) with what it was then, not why, whose
+// text can change with nothing to do: a hung check's hours count up. It
+// compares the sweep with how it stood then. While
 // this repo's sweep runs, PRs are not compared: the sweep is taking their
 // steps, and its end wakes the session with what it did.
 func watch(ctx context.Context, w watcher) []string {
@@ -116,7 +118,7 @@ func watch(ctx context.Context, w watcher) []string {
 				if err != nil {
 					return nil
 				}
-				if now.do != start[n].do || now.why != start[n].why {
+				if now.do != start[n].do {
 					lines = append(lines, now.line(n))
 				}
 			}
@@ -156,10 +158,11 @@ func watchedPRs(ctx context.Context) ([]int, error) {
 	return nums, nil
 }
 
-// prStepOf reads PR n as merge does and is the step a sweep would give it,
-// with the bench as last written: a watch benches no one.
+// prStepOf reads PR n as merge does, but rating nothing (peekPR), and is
+// the step a sweep would give it, with the bench as last written: a watch
+// benches no one.
 func prStepOf(ctx context.Context, n int) (prStep, error) {
-	p, threads, err := readPR(ctx, strconv.Itoa(n))
+	p, threads, err := peekPR(ctx, strconv.Itoa(n))
 	if err != nil {
 		return prStep{}, err
 	}

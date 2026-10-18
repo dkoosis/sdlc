@@ -69,8 +69,8 @@ func TestWatch(t *testing.T) {
 	}}
 	for _, c := range []struct {
 		name   string
-		before *progress // the sweep as the watch begins
-		at     time.Duration
+		before *progress     // the sweep as the watch begins
+		at     time.Duration // when change comes; 0 is before the watch begins
 		change func(*fakeWatch)
 		want   []string
 		took   time.Duration // when the watch ends
@@ -83,6 +83,16 @@ func TestWatch(t *testing.T) {
 			[]string{"#6 feat: y: merged"}, 90 * time.Second},
 		{"a bot's comment leaves the step as it was", nil, time.Minute + time.Second, func(f *fakeWatch) {
 			f.steps[5] = prStep{title: "feat: x", do: "wait", why: waiting.why}
+		}, nil, deadline},
+		{"a check hung for three hours counts its hours", nil, 0, func(f *fakeWatch) {
+			f.steps[5] = prStep{title: "feat: x", do: "dk", why: "CI check test has run for 1h without finishing"}
+			go func() {
+				for h := 2; h <= 4; h++ {
+					f.set(time.Hour, func(f *fakeWatch) {
+						f.steps[5] = prStep{title: "feat: x", do: "dk", why: "CI check test has run for " + strconv.Itoa(h) + "h without finishing"}
+					})
+				}
+			}()
 		}, nil, deadline},
 		{"the sweep ends", nil, 10*time.Minute + time.Second, func(f *fakeWatch) { f.sweep = ended }, []string{
 			"sweep ended: no bead left to build",
@@ -98,7 +108,10 @@ func TestWatch(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				f := &fakeWatch{steps: map[int]prStep{5: waiting, 6: other}, sweep: c.before, parent: 4242}
-				if c.change != nil {
+				switch {
+				case c.change != nil && c.at == 0: // as the watch begins
+					c.change(f)
+				case c.change != nil:
 					go f.set(c.at, c.change)
 				}
 				start := time.Now()
@@ -225,7 +238,8 @@ func TestScenarioWatch(t *testing.T) {
 	if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 2 || got != "#5 feat: x: dk: CI is failing: gh pr checks 5" {
 		t.Fatalf("got %v\n%s", err, got)
 	}
-	for _, step := range []string{"pr merge", "pr comment", "pr update-branch", "api --method"} {
+	// #5 carries no rating: the watch judges it unrated and posts none
+	for _, step := range []string{"pr merge", "pr comment", "pr update-branch", "api --method", "-f state="} {
 		if strings.Contains(w.calls(), step) {
 			t.Errorf("the watch took a step, gh %s; calls:\n%s", step, w.calls())
 		}
