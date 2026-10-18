@@ -220,17 +220,11 @@ func askBot(ctx context.Context, p pr) string {
 
 // prBody is the PR's body: what the session wrote, then a Closes line for
 // each bead. It refuses a body that lacks one of a bead's acceptance clauses
-// (one a line) word for word, so the PR reads without its bead, or one of
-// the template's lines. It names every fault, one a line, so one run tells
-// the writer all of them. It is the one check of a PR's shape: the guard
+// (one a line) word for word, so the PR reads without its bead. It names
+// every fault, one a line, so one run tells the writer all of them. It is the one check of a PR's shape: the guard
 // sends gh pr create here.
 func prBody(text string, closes []bead) (string, error) {
 	var faults []error
-	for _, want := range []string{"## Goal\n", "North Star measure:", "## What\n", "Not:", "## Acceptance Criteria\n", "- ["} {
-		if !strings.Contains("\n"+text, "\n"+want) {
-			faults = append(faults, fmt.Errorf("not shipped: the body lacks the line %q of skills/pr/assets/template.md; write it with /sdlc:pr", strings.TrimSpace(want)))
-		}
-	}
 	var b strings.Builder
 	b.WriteString(strings.TrimSpace(text) + "\n")
 	for i, c := range closes {

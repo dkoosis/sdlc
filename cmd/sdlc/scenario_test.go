@@ -384,7 +384,7 @@ esac`)
 	w.write("work/skills/s.md", "two\n")
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "two")
-	const shape = "## Goal\n\nNorth Star measure: m\n\n## What\n\nNot: n\n\n## Acceptance Criteria\n\n- [x] x\n"
+	const shape = "Ship checks the title.\n\nMeets R1.\n\n- [x] x\n"
 	for range 2 {
 		if _, err := w.sdlc(shape, "ship", "--closes", "none", "--title", "feat: two"); err != nil {
 			t.Fatal(err)
@@ -615,7 +615,7 @@ func TestScenarioRating(t *testing.T) {
 }
 
 func TestScenarioShip(t *testing.T) {
-	const shape = "## Goal\n\nNorth Star measure: m\n\n## What\n\nNot: n\n\n## Acceptance Criteria\n\n- [x] ship refuses a bad title. `TestShip`\n"
+	const shape = "Ship checks the title.\n\nMeets R1.\n\n- [x] ship refuses a bad title. `TestShip`\n"
 	w := newWorld(t)
 	_, bead := w.epic()
 	w.bd("update", bead, "--acceptance", "ship refuses a bad title.")
@@ -667,7 +667,7 @@ func TestScenarioShip(t *testing.T) {
 	if got, err := w.sdlc("## Goal\n", "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err == nil || strings.Contains(w.calls(), "pr edit") {
 		t.Errorf("ship took a bad body for the open PR: %v\n%s", err, got)
 	}
-	second := strings.Replace(shape, "Not: n", "Not: m", 1)
+	second := strings.Replace(shape, "R1", "R2", 1)
 	if got, err := w.sdlc(second, "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err != nil || !strings.Contains(got, "replaced its body") || !strings.Contains(w.calls(), "pr edit 9 --body "+second) {
 		t.Errorf("ship did not replace the open PR's body: %v\n%s\ncalls:\n%s", err, got, w.calls())
 	}
@@ -678,7 +678,7 @@ func TestScenarioShip(t *testing.T) {
 // a PR rated none, one whose bots are all benched, and one rated high that
 // changes no code are not asked (sdlc-sow.12).
 func TestScenarioShipAsksBot(t *testing.T) {
-	const shape = "## Goal\n\nNorth Star measure: m\n\n## What\n\nNot: n\n\n## Acceptance Criteria\n\n- [x] ship asks a bot. `TestShip`\n"
+	const shape = "Ship checks the title.\n\nMeets R1.\n\n- [x] ship asks a bot. `TestShip`\n"
 	notice := fmt.Sprintf(`,"comments":[{"author":{"login":"chatgpt-codex-connector"},"body":"You have reached your Codex usage limits.","createdAt":%q}]`, time.Now().Add(-time.Hour).UTC().Format(time.RFC3339))
 	for name, tt := range map[string]struct {
 		score, files, bench, comments, want string
@@ -726,7 +726,7 @@ exit 0`)
 // and the rating it wrote on the head, or "".
 func shipRated(t *testing.T, w *world, files string) (said, rating string) {
 	t.Helper()
-	const shape = "## Goal\n\nNorth Star measure: m\n\n## What\n\nNot: n\n\n## Acceptance Criteria\n\n- [x] ship rates it. `TestShip`\n"
+	const shape = "Ship checks the title.\n\nMeets R1.\n\n- [x] ship rates it. `TestShip`\n"
 	_, bead := w.epic()
 	w.bd("update", bead, "--acceptance", "ship rates it.")
 	w.git("switch", "-q", "-C", "feat")
@@ -826,13 +826,13 @@ func TestScenarioShipRefusesBadBodyBeforePushing(t *testing.T) {
 	_, bead := w.epic()
 	w.bd("update", bead, "--acceptance", "the body is not checked when a PR is open.")
 	w.git("switch", "-q", "-c", bead+"-bad")
-	badBody := "## Goal\n\nNo North Star measure here\n\n## What\n\nNot: n\n\n## Acceptance Criteria\n\n- [x] test\n"
+	badBody := "Ship checks the body.\n\nMeets R1.\n\n- [x] test\n"
 	got, err := w.sdlc(badBody, "ship", "--closes", bead, "--title", "feat: bad body")
 	if err == nil {
-		t.Fatalf("ship should refuse a body lacking North Star measure, but got %q", got)
+		t.Fatalf("ship should refuse a body lacking a clause, but got %q", got)
 	}
-	if !strings.Contains(got, "not shipped: the body lacks the line") {
-		t.Errorf("the error should mention the missing line, got: %s", got)
+	if !strings.Contains(got, "not shipped: the body lacks an acceptance clause of") {
+		t.Errorf("the error should mention the missing clause, got: %s", got)
 	}
 	rev, _ := w.run(w.dir, "", "git", "--git-dir=origin.git", "rev-parse", bead+"-bad")
 	if rev != "" && !strings.Contains(rev, "fatal") {
@@ -851,12 +851,12 @@ func TestScenarioShipNamesEveryFault(t *testing.T) {
 	_, bead := w.epic()
 	w.bd("update", bead, "--acceptance", "ship names the title.\n- ship names the line.")
 	w.git("switch", "-q", "-c", bead+"-faults")
-	body := "## Goal\n\nNo measure.\n\n## What\n\nNot: n\n\n## Acceptance Criteria\n\n- [x] nothing\n"
+	body := "Nothing here.\n\n- [x] nothing\n"
 	got, err := w.sdlc(body, "ship", "--closes", bead, "--title", "feat(x): faults")
 	if err == nil {
 		t.Fatalf("ship should refuse, got %q", got)
 	}
-	for _, want := range []string{"scope in brackets", "North Star measure:", "ship names the title.", "ship names the line."} {
+	for _, want := range []string{"scope in brackets", "ship names the title.", "ship names the line."} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the refusal does not name %q:\n%s", want, got)
 		}
