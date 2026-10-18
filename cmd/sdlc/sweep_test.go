@@ -242,3 +242,18 @@ func TestSweepEnds(t *testing.T) {
 		t.Errorf("ends during the PR phase %q, build's deadline %q", during.Ends, after.Ends)
 	}
 }
+
+// The reviews ship ran for a builder are counted from what its tools
+// printed, each closing line once; the builder quoting one is not.
+func TestReviewCost(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "log")
+	lines := []string{
+		`{"type":"user","message":{"content":[{"type":"tool_result","content":"P1 a.go:2 t\n  b\nreview: $0.12 1m2s, sonnet: 1 findings\nsdlc: not shipped"}]}}`,
+		`{"type":"assistant","message":{"content":[{"type":"text","text":"The review said review: $0.12 1m2s, so I fix it."}]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","content":"review: $0.30 2m0s, sonnet: 0 findings\nhttps://github.com/o/r/pull/9"}]}}`,
+	}
+	must(t, os.WriteFile(log, []byte(strings.Join(lines, "\n")+"\n"), 0o644))
+	if got := strconv.FormatFloat(reviewCost(log), 'f', 2, 64); got != "0.42" {
+		t.Errorf("got $%s, want $0.42", got)
+	}
+}
