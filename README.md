@@ -34,7 +34,7 @@ Before a step goes through, the engine checks the checkout and the PRs. Commits 
 
 Pins, inquiries and decisions are not stages of an epic, and not sdlc's. Each is a loop of its own, kept in the vault and used for any of dk's work, software or not, so its skill lives with the vault (`/mnemd:pin`, `/mnemd:inquiry`, `/mnemd:decision`): a pin is captured and triaged later, an inquiry frames a question, researches it and concludes, and a decision records a choice. They meet an epic at the edges: a pin becomes a bug, an inquiry starts an epic, a decision informs a plan.
 
-## What a session sees
+## The banner
 
 ```
 ▌ ★ sdlc keeps every session and agent pointed at dk's goal: …
@@ -53,9 +53,16 @@ Other open work
   why: it is an open question, and no settled bead can start
 ```
 
-## One shape
+## Two readers
 
-An epic, a task and a PR open with the same three headings, in this order: `## Goal` (the finished state, written working backwards, ending with a line `North Star measure: …`), `## What` (what will be true, ending with `Not: …`; an epic adds `Spec: …`, what SPEC.md gains or changes, or none) and `## Acceptance Criteria` (one clause a line; a PR ticks its task's clauses word for word, each with its proof). Anything else follows the three. `bd lint` requires a task's Acceptance Criteria, and `sdlc ship` refuses a PR body that lacks a heading or one of its bead's clauses.
+A bead is written for Claude and a PR for dk; the title serves both, in 60 characters or fewer (decision cd3e1d8d4f05). A bead's body is fields and bullets, no paragraph longer than two sentences, and each recipe sets its metadata `shape` to 2, which `sdlc --outcomes` reads.
+
+- A task opens with `## Goal` (one or two sentences, then `North Star measure: …`, `Meets: …` naming the epic's requirements by number, and `Not: …`) and `## Givens` (each fact the repo does not state). Its acceptance criteria are one clause a line, each following from a requirement in `Meets:`.
+- An epic's Goal is followed by `## Requirements`, what SPEC.md gains or changes when it ships, numbered and worded as SPEC.md will read; then `## Not`, `## Acceptance Criteria`, `## Givens` and `## Implementation Decisions`. Its brief and decision are bd metadata, not lines in the body.
+- A bug opens with `Happened:`, `Expected:` and `Meets:`, then `## Steps to Reproduce`.
+- A PR is written once, in plain English: what changed, `Meets:`, and the bead's acceptance clauses word for word, each ticked with its proof.
+
+`bd lint` requires a task's Acceptance Criteria, and `sdlc ship` refuses a PR body that lacks one of its bead's clauses.
 
 ## Using it
 

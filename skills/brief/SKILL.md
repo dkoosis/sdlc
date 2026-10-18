@@ -4,8 +4,8 @@ description: Grills dk and writes an epic's brief. It states the problem, the ou
 ---
 
 Stored in the vault as a nug of kind `project/brief`, placed with the project
-it serves. It is written for dk; the epic bead, written for agents, names it by
-nug id. The template is `assets/template.md`; the exemplar is
+it serves. It is written for dk; the epic bead, written for Claude, carries its
+nug id as `brief` metadata. The template is `assets/template.md`; the exemplar is
 `references/exemplar.md`.
 
 1. Read the exemplar and the project's North Star (`sdlc` prints its
@@ -31,4 +31,5 @@ nug id. The template is `assets/template.md`; the exemplar is
          --meta project=<repo> < brief.md
 
    It prints the nug id.
-6. Write the epic with `/sdlc:epic`, its body opening `Brief: nug <id>`.
+6. Write the epic with `/sdlc:epic`; it sets the epic's `brief` metadata
+   to that id.
