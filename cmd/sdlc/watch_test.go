@@ -147,6 +147,46 @@ func TestWatchLeavesPRsToARunningSweep(t *testing.T) {
 	})
 }
 
+// A sweep that ends after the last status read and before the next gh read
+// still wakes with its closing lines, not with a PR it changed.
+func TestWatchSweepEndsBeforeAPRRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakeWatch{steps: map[int]prStep{5: {title: "feat: x", do: "merge"}, 6: {title: "feat: y", do: "merge"}}, parent: 4242}
+		f.sweep = &progress{PID: os.Getpid()}
+		go f.set(time.Minute, func(f *fakeWatch) {
+			why := "time's up"
+			f.steps[5] = prStep{title: "feat: x", do: "merged"}
+			f.sweep = &progress{PID: os.Getpid(), Ended: &why, Done: []item{{Kind: "pr", ID: "5", Title: "feat: x", Outcome: "merged", Why: "merged"}}}
+		})
+		w := f.watcher()
+		w.status = time.Hour // no status read between the sweep's end and the gh read
+		if got, want := watch(t.Context(), w), []string{"sweep ended: time's up", "#5 feat: x: merged"}; !slices.Equal(got, want) {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	})
+}
+
+// A repo with more open PRs than gh lists by default has them all watched.
+func TestWatchedPRsListsAll(t *testing.T) {
+	dir := t.TempDir()
+	fakeBins(t, dir, map[string]string{"gh": `case "$*" in *"--limit 1000"*) echo '[{"number":31}]' ;; *) echo '[]' ;; esac`})
+	if got, err := watchedPRs(t.Context()); err != nil || !slices.Equal(got, []int{31}) {
+		t.Errorf("watchedPRs = %v, %v; want [31], with a limit past gh's 30", got, err)
+	}
+}
+
+// A tick of zero or less never comes, so such a watch is refused.
+func TestWatchValidate(t *testing.T) {
+	for _, w := range []Watch{{Every: 0, For: time.Hour}, {Every: -time.Second, For: time.Hour}, {Every: time.Second}} {
+		if w.Validate() == nil {
+			t.Errorf("%+v was accepted", w)
+		}
+	}
+	if err := (Watch{Every: time.Second, For: time.Hour}).Validate(); err != nil {
+		t.Error(err)
+	}
+}
+
 // The status file is read the way /glance reads it: this repo's sweep, and
 // a missing or half-written file, or another repo's, is no sweep.
 func TestReadSweep(t *testing.T) {

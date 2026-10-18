@@ -26,6 +26,15 @@ type Watch struct {
 	For   time.Duration `name:"for" default:"7h59m" help:"How long it watches before it exits 0 with nothing to say; under the Stop hook's 8-hour timeout, as a hook killed at its timeout wakes no one."`
 }
 
+// Validate refuses a watch that would never read anything: a tick of zero
+// or less never comes.
+func (w Watch) Validate() error {
+	if w.Every <= 0 || w.For <= 0 {
+		return errors.New("--every and --for must be more than 0")
+	}
+	return nil
+}
+
 // statusEvery is how often a watch reads the sweep's status file and
 // checks its parent.
 const statusEvery = 5 * time.Second
@@ -109,7 +118,11 @@ func watch(ctx context.Context, w watcher) []string {
 				return sweepLines(s)
 			}
 		case <-prTick:
-			if running(w.sweep()) {
+			// a sweep that ended since the last status read wakes with its
+			// lines, not with a PR it changed
+			if s := w.sweep(); ended(before, s) {
+				return sweepLines(s)
+			} else if running(s) {
 				continue
 			}
 			var lines []string
@@ -146,7 +159,7 @@ func (s prStep) line(n int) string {
 // sweep takes them.
 func watchedPRs(ctx context.Context) ([]int, error) {
 	var open []pr
-	if err := ghJSON(ctx, &open, "pr", "list", "--state", "open", "--json", "number,isDraft"); err != nil {
+	if err := ghJSON(ctx, &open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,isDraft"); err != nil {
 		return nil, err
 	}
 	var nums []int
