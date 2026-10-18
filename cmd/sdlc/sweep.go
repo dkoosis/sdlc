@@ -120,15 +120,22 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			return s.stop(out, "", "no bead left to build")
 		}
 		tried[b.ID] = true
-		if err := write(out, b.ID+" "+b.Title+": building\n"); err != nil {
+		doing, work := "building", s.built
+		if b.Type == "epic" {
+			doing, work = "checking", s.checked
+		}
+		if err := write(out, b.ID+" "+b.Title+": "+doing+"\n"); err != nil {
 			return err
 		}
 		s.status.doing("bead", b.ID, b.Title)
-		said, n := s.built(ctx, out, b)
+		said, n, ok := work(ctx, out, b)
 		line := b.ID + " " + b.Title + ": " + s.Builder + ": " + said
 		d := item{Kind: "bead", ID: b.ID, Title: b.Title, Outcome: "shipped", PR: n}
-		if n == 0 {
+		switch {
+		case !ok:
 			d.Outcome, d.Why = "failed", said
+		case b.Type == "epic":
+			d.Outcome, d.Why = "checked", said
 		}
 		if dirty, _ := command(ctx, "git", "status", "--porcelain", "--untracked-files=no"); dirty != "" {
 			s.status.done(d)
@@ -186,9 +193,11 @@ func closeMergedBeads(ctx context.Context) ([]string, error) {
 
 // sweepBead is the bead to build next: the one the banner would name on
 // the epic, else any ready bead in the repo (sdlc-ta5: a bead with no epic
-// is work too). Left out: epics, needs-dk beads, those tried this sweep
-// and those already in an open PR. When nothing is left, skipped says why
-// each open bead not built this sweep was passed over, one each.
+// is work too), else an epic whose beads have all closed, to check against
+// its goal (sdlc-2o8). Left out: other epics, needs-dk beads, those tried
+// this sweep and those already in an open PR. When nothing is left,
+// skipped says why each open bead not built this sweep was passed over,
+// one each.
 func sweepBead(ctx context.Context, tried map[string]bool) (b bead, ok bool, skipped []item, err error) {
 	var st state
 	epic, found, err := currentEpic(ctx)
@@ -208,12 +217,40 @@ func sweepBead(ctx context.Context, tried map[string]bool) (b bead, ok bool, ski
 	if note != "" {
 		return bead{}, false, nil, fmt.Errorf("%s", note)
 	}
-	b, ok, skipped = pickBead(st, ready, prs, tried)
+	var all []bead
+	if err := bdJSON(ctx, &all, "list", "--all", "--exclude-type", "event", "--limit", "0"); err != nil {
+		return bead{}, false, nil, err
+	}
+	b, ok, skipped = pickBead(st, ready, prs, tried, beadsClosed(all))
 	return b, ok, skipped, nil
 }
 
-// pickBead chooses from the epic's state first, then from every ready bead.
-func pickBead(st state, ready []bead, prs []pr, tried map[string]bool) (bead, bool, []item) {
+// beadsClosed is the epics that have beads, every one of them closed,
+// counting beads beneath a bead as well as those directly under the epic.
+func beadsClosed(all []bead) map[string]bool {
+	parent := map[string]string{}
+	for _, b := range all {
+		parent[b.ID] = b.Parent
+	}
+	done := map[string]bool{}
+	for _, b := range all {
+		seen := map[string]bool{}
+		for p := b.Parent; p != "" && !seen[p]; p = parent[p] {
+			seen[p] = true
+			if _, ok := done[p]; !ok {
+				done[p] = true
+			}
+			if b.Status != "closed" {
+				done[p] = false
+			}
+		}
+	}
+	return done
+}
+
+// pickBead chooses from the epic's state first, then from every ready
+// bead, then an epic in done, one whose beads have all closed.
+func pickBead(st state, ready []bead, prs []pr, tried, done map[string]bool) (bead, bool, []item) {
 	skip := maps.Clone(tried)
 	if skip == nil {
 		skip = map[string]bool{}
@@ -228,6 +265,11 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool) (bead, bo
 	}
 	for _, b := range ready {
 		if b.Type != "epic" && !needsDK(b) && !skip[b.ID] {
+			return b, true, nil
+		}
+	}
+	for _, b := range append([]bead{st.epic}, ready...) {
+		if b.Type == "epic" && done[b.ID] && !skip[b.ID] {
 			return b, true, nil
 		}
 	}
@@ -422,18 +464,84 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, name, prompt strin
 	return "", took
 }
 
-// built runs the builder on b and says what came of it, and the number of
-// the PR it shipped, if it did.
-func (s Sweep) built(ctx context.Context, out io.Writer, b bead) (string, int) {
+// built runs the builder on b and says what came of it, the number of
+// the PR it shipped, and whether it did.
+func (s Sweep) built(ctx context.Context, out io.Writer, b bead) (string, int, bool) {
 	fail, took := s.runBuilder(ctx, out, b.ID, buildPrompt(b))
 	if fail != "" {
-		return fail, 0
+		return fail, 0, false
 	}
 	prs, _ := openPRs(ctx)
 	if p := prFor(prs, b.ID); p != nil {
-		return fmt.Sprintf("shipped as #%d", p.Number) + took, p.Number
+		return fmt.Sprintf("shipped as #%d", p.Number) + took, p.Number, true
 	}
-	return "no PR opened, see " + sweepLog(b.ID) + took, 0
+	return "no PR opened, see " + sweepLog(b.ID) + took, 0, false
+}
+
+// checkPrompt is what a checker is told: one epic whose beads have all
+// closed, judged against its goal by a session that built none of it
+// (SPEC.md R2, Learn).
+func checkPrompt(e bead) string {
+	return "Check epic " + e.ID + " (" + e.Title + ") against its goal: every bead of it has closed. You built none of it. No one is watching, so ask no questions. Edit no code.\n" +
+		"1. Read it: bd show " + e.ID + "; its beads: bd list --parent " + e.ID + " --all; the PRs that merged them: gh pr list --state merged --search " + e.ID + "; and the code they changed.\n" +
+		"2. Judge each acceptance criterion, and the North Star measure it names, met or not, each with its proof: a test, a command's output or a line of code.\n" +
+		"3. For each criterion not met, file a bead for the gap with /sdlc:task: bd create \"…\" --parent " + e.ID + ". For a criterion only dk can judge, such as what he sees or feels, file one whose title asks him the question: bd create \"…\" --parent " + e.ID + " --labels needs-dk.\n" +
+		"4. If every criterion is met: when its Spec: line is not none, open that change to SPEC.md as a PR, written with /sdlc:pr and opened with sdlc ship; then close it: bd close " + e.ID + ".\n" +
+		"Leave no uncommitted changes."
+}
+
+// checked runs a checker on epic e and says what it decided, read back
+// from bd: closed, the gaps it filed, or the question it holds for dk; and
+// the number of the SPEC.md PR it opened, if it did.
+func (s Sweep) checked(ctx context.Context, out io.Writer, e bead) (string, int, bool) {
+	fail, took := s.runBuilder(ctx, out, e.ID+"-check", checkPrompt(e))
+	if fail != "" {
+		return fail, 0, false
+	}
+	var all []bead
+	if err := bdJSON(ctx, &all, "list", "--all", "--exclude-type", "event", "--limit", "0"); err != nil {
+		return "checked, but not read back: " + err.Error(), 0, false
+	}
+	said, ok := checkSaid(e.ID, all)
+	n := 0
+	if prs, _ := openPRs(ctx); prFor(prs, e.ID) != nil {
+		n = prFor(prs, e.ID).Number
+		said += fmt.Sprintf("; its Spec opened as #%d", n)
+	}
+	return said + took, n, ok
+}
+
+// checkSaid is what a check of epic id decided, from bd's beads after it:
+// closed, the open beads under it as gaps filed or questions for dk, or
+// that it did neither.
+func checkSaid(id string, all []bead) (string, bool) {
+	var gaps, held []string
+	closed := false
+	for _, b := range all {
+		switch {
+		case b.ID == id:
+			closed = b.Status == "closed"
+		case b.Parent != id || b.Status == "closed":
+		case needsDK(b):
+			held = append(held, b.ID+" "+b.Title)
+		default:
+			gaps = append(gaps, b.ID)
+		}
+	}
+	var said []string
+	if closed {
+		said = append(said, "closed")
+	}
+	if len(gaps) > 0 {
+		said = append(said, "gaps filed: "+strings.Join(gaps, ", "))
+	}
+	if len(held) > 0 {
+		said = append(said, "held for dk: "+strings.Join(held, "; "))
+	}
+	if len(said) == 0 {
+		return "checked, but neither closed nor filed a bead, see " + sweepLog(id+"-check"), false
+	}
+	return strings.Join(said, "; "), true
 }
 
 func sweepLog(name string) string {
@@ -552,7 +660,7 @@ type progress struct {
 }
 
 // item is a PR or bead the sweep is on, with when it started, or is done
-// with, with its outcome: merged, shipped, waiting, left or failed.
+// with, with its outcome: merged, shipped, checked, waiting, left or failed.
 type item struct {
 	Kind    string `json:"kind"` // bead or pr
 	ID      string `json:"id"`

@@ -852,15 +852,46 @@ func TestScenarioSweep(t *testing.T) {
 	}
 }
 
+// An epic whose beads have all closed is checked by a session given only
+// the epic, once; the gap bead it files is built in the same sweep
+// (sdlc-2o8).
+func TestScenarioSweepChecksEpic(t *testing.T) {
+	w := newWorld(t)
+	epic, bead := w.epic()
+	w.bd("close", bead)
+	w.write("gh/pr-list-open", `[]`)
+	w.script("claude", noPlugins+`p=$(cat)
+case "$p" in "Check epic"*) echo "$p" > "$WORLD/check-prompt"; echo >> "$WORLD/checks"; bd create "Fill the gap" --parent `+epic+` --silent > "$WORLD/gap";;
+*) echo "$p" | head -1 >> "$WORLD/built";; esac
+`)
+	got, err := w.sdlc("", "sweep")
+	gap, _ := os.ReadFile(w.dir + "/gap")
+	g := strings.TrimSpace(string(gap))
+	want := epic + " Ship it: checking\n" + epic + " Ship it: opus: gaps filed: " + g + "\n" + g + " Fill the gap: building\n"
+	if err != nil || g == "" || !strings.HasPrefix(got, want) {
+		t.Fatalf("got %v\n%s\nwant it to start\n%s", err, got, want)
+	}
+	if p, _ := os.ReadFile(w.dir + "/check-prompt"); !strings.Contains(string(p), "bd show "+epic) || strings.Contains(string(p), bead) {
+		t.Errorf("the checker was not given the epic alone:\n%s", p)
+	}
+	if c, _ := os.ReadFile(w.dir + "/checks"); len(c) != 1 {
+		t.Errorf("the epic was checked %d times, want once:\n%s", len(c), got)
+	}
+	if b, _ := os.ReadFile(w.dir + "/built"); !strings.Contains(string(b), g) {
+		t.Errorf("the gap bead was not built: %q", b)
+	}
+}
+
 // A PR dk merged on GitHub, with no banner since, leaves its bead open; the
 // sweep closes it and does not build it (sdlc-sow.21).
 func TestScenarioSweepClosesMerged(t *testing.T) {
 	w := newWorld(t)
-	_, bead := w.epic()
+	epic, bead := w.epic()
 	w.write("gh/pr-list-merged", `[{"number":180,"title":"fix: x","baseRefName":"main","body":"Closes: `+bead+`\n"}]`)
-	w.script("claude", noPlugins+`touch "$WORLD/built"`)
+	w.script("claude", noPlugins+`grep -q "^Build bead" && touch "$WORLD/built"
+bd close `+epic+` >/dev/null`)
 	got, err := w.sdlc("", "sweep")
-	if want := "closed " + bead + ": #180 merged\nno bead left to build"; err != nil || got != want {
+	if want := "closed " + bead + ": #180 merged\n" + epic + " Ship it: checking\n" + epic + " Ship it: opus: closed\nno bead left to build"; err != nil || got != want {
 		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
 	}
 	if _, err := os.Stat(w.dir + "/built"); err == nil {
