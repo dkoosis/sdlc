@@ -447,7 +447,9 @@ const fixRounds = 2
 // sweepPR takes PR n's step and says what it did. A bot's limit notice on
 // it benches the bot first, for this PR and the rest. A PR refused for its
 // review is given to the builder to answer, then read again, fixRounds
-// times at most in the sweep, counted in rounds.
+// times at most in the sweep, counted in rounds. A PR behind main is
+// brought up to it once, and read again when its CI has run, so a green
+// one merges in this sweep (sdlc-pko).
 func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[string]bool, rounds map[int]int) (string, item) {
 	p, threads, err := readPR(ctx, n)
 	if err != nil {
@@ -464,15 +466,29 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		return head + why, item{Kind: "pr", ID: n, Title: p.Title, Outcome: outcome, Why: why, PR: p.Number}
 	}
 	do, b, why := sweepStep(p, threads, bench)
-	for ; do == "fix"; rounds[p.Number]++ {
-		if rounds[p.Number] >= fixRounds {
+	for updated := false; do == "fix" || do == "update"; {
+		switch {
+		case do == "update" && updated: // main moved again while its CI ran
+			return said("waiting", "brought up to main; its CI runs again")
+		case do == "update":
+			if err := write(out, head+"bringing it up to main and waiting for its CI\n"); err != nil {
+				return said("failed", err.Error())
+			}
+			if _, err := command(ctx, "gh", "pr", "update-branch", n); err != nil {
+				return said("failed", "not brought up to main: "+err.Error())
+			}
+			_, _ = command(ctx, "gh", "pr", "checks", n, "--watch") // the read below says what CI said
+			updated = true
+		case rounds[p.Number] >= fixRounds:
 			return said("left", fmt.Sprintf("left for dk after %d rounds of answers: %s", fixRounds, why))
-		}
-		if err := write(out, head+"answering its review\n"); err != nil {
-			return said("failed", err.Error())
-		}
-		if fail := s.fix(ctx, out, p); fail != "" {
-			return said("left", "left for dk: "+fail)
+		default:
+			if err := write(out, head+"answering its review\n"); err != nil {
+				return said("failed", err.Error())
+			}
+			if fail := s.fix(ctx, out, p); fail != "" {
+				return said("left", "left for dk: "+fail)
+			}
+			rounds[p.Number]++
 		}
 		if p, threads, err = readPR(ctx, n); err != nil {
 			return said("failed", "not read: "+err.Error())
@@ -492,11 +508,6 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		return said("waiting", "asked "+b.name+": "+p.weight())
 	case "wait":
 		return said("waiting", "waiting: "+why)
-	case "update":
-		if _, err := command(ctx, "gh", "pr", "update-branch", n); err != nil {
-			return said("failed", "not brought up to main: "+err.Error())
-		}
-		return said("waiting", "brought up to main; its CI runs again")
 	}
 	return said("left", "left for dk: "+why)
 }
