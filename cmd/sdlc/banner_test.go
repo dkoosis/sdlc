@@ -57,6 +57,10 @@ func TestBanner(t *testing.T) {
 			t.Errorf("bead %s should link to strand: %q", id, got)
 		}
 	}
+	// & and + in the path stay inside the repo value
+	if got, want := strand("/p/a&b+c", "e-1"), "http://127.0.0.1:7777/?repo=%2Fp%2Fa%26b%2Bc&bead=e-1"; got != want {
+		t.Errorf("strand should escape the repo as a query value\n got %q\nwant %q", got, want)
+	}
 	t.Setenv("STRAND_URL", "http://s:1")
 	if got := banner(v, color, 80); !strings.Contains(got, "\x1b]8;;http://s:1/?repo=") {
 		t.Errorf("STRAND_URL should set strand's address: %q", got)

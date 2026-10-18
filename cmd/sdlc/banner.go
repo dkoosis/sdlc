@@ -45,7 +45,7 @@ func strand(root, id string) string {
 	if base == "" {
 		base = "http://127.0.0.1:7777"
 	}
-	return base + "/?repo=" + url.PathEscape(root) + "&bead=" + url.QueryEscape(id)
+	return base + "/?repo=" + strings.ReplaceAll(url.QueryEscape(root), "+", "%20") + "&bead=" + url.QueryEscape(id)
 }
 
 // bannerStyle is color, or bold only under NO_COLOR. The banner is for dk,
