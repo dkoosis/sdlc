@@ -192,9 +192,9 @@ func (w *world) must(dir, name string, args ...string) string {
 func (w *world) git(args ...string) string { w.t.Helper(); return w.must(w.work, "git", args...) }
 func (w *world) bd(args ...string) string  { w.t.Helper(); return w.must(w.work, "bd", args...) }
 
-var escapes = regexp.MustCompile("\x1b\\[[0-9;]*m")
+var escapes = regexp.MustCompile("\x1b\\[[0-9;]*m|\x1b]8;;[^\a]*\a")
 
-// sdlc runs the binary in the checkout; the banner's bold is dropped.
+// sdlc runs the binary in the checkout; the banner's bold and links are dropped.
 func (w *world) sdlc(stdin string, args ...string) (string, error) {
 	out, err := w.run(w.work, stdin, sdlcBin, args...)
 	return escapes.ReplaceAllString(out, ""), err
