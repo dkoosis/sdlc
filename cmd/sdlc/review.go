@@ -329,9 +329,10 @@ func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool
 // silences is a bench for each bot in the rotation asked to review p over
 // overdue ago that has not, whatever it said there: a reply sdlc cannot
 // read as a review is no review, so a new wording is not waited on for
-// good. Each lasts to the day after the ask, so an old PR still open does
-// not bench its bots again each day; its why names the PR and quotes what
-// the bot last said there.
+// good. Each lasts to tomorrow, and only an ask under a day old benches,
+// so a bot asked late in the day is benched past midnight and an old PR
+// still open does not bench its bots again each day; its why names the PR
+// and quotes what the bot last said there.
 func silences(p pr, now time.Time) []bench {
 	if reviewedBy(p) != "" {
 		return nil
@@ -339,7 +340,7 @@ func silences(p pr, now time.Time) []bench {
 	var out []bench
 	for _, b := range rotation {
 		dated, at := askedAt(p, b)
-		if !dated || now.Sub(at) < overdue {
+		if since := now.Sub(at); !dated || since < overdue || since >= 24*time.Hour {
 			continue
 		}
 		why := silentWhy + p.name() + " since it was asked on " + at.Local().Format("Jan 2 at 15:04")
@@ -352,7 +353,7 @@ func silences(p pr, now time.Time) []bench {
 		if last != nil {
 			why += fmt.Sprintf("; it said %q", firstLine(uncommented(last.Body), 100))
 		}
-		out = append(out, bench{name: b.name, until: at.Local().AddDate(0, 0, 1).Format(time.DateOnly), why: why})
+		out = append(out, bench{name: b.name, until: now.Local().AddDate(0, 0, 1).Format(time.DateOnly), why: why})
 	}
 	return out
 }

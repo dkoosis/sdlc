@@ -235,6 +235,14 @@ func TestSilenceBenches(t *testing.T) {
 	if got := benchSilences(with(ago("dkoosis", codex.ask, 30*time.Hour)), now); len(got) != 0 {
 		t.Errorf("an ask from yesterday benches no one today: %v", got)
 	}
+	// an ask late yesterday, seen silent after midnight, is benched through today
+	late := time.Date(2026, 10, 13, 0, 15, 0, 0, time.Local) // a bench day is a local day, as time.Now is
+	asked := by("dkoosis", codex.ask)
+	asked.At = late.Add(-3 * time.Hour)
+	if got := benchSilences(with(asked), late); len(got) != 1 || got[0].until != "2026-10-14" || !benched(late)["codex"] {
+		t.Errorf("a silence seen past midnight does not bench: %v", got)
+	}
+	must(t, os.Remove(benchFile()))
 	// a reply as a review object, as copilot's error is, is quoted too
 	p = with()
 	p.Requested = now.Add(-3 * time.Hour)
