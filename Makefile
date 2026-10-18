@@ -1,6 +1,7 @@
 # sdlc Makefile
 #
 # check   — vet + lint + test + build + budget. Pre-commit; required in CI; no network.
+# audit   — every test, the scenarios too. CI runs it daily on main.
 # install — check, then install sdlc (GOBIN, else GOPATH/bin).
 # help    — this text.
 
@@ -28,7 +29,7 @@ export GOLANGCI_LINT_CACHE ?= $(CURDIR)/.cache/golangci-lint
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X main.version=$(VERSION)
 
-.PHONY: help check vet lint test build budget install clean
+.PHONY: help check vet lint test audit build budget install clean
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "%-14s %s\n", $$1, $$2}'
@@ -46,11 +47,16 @@ lint: ## golangci-lint, refusing any version but the pin
 	fi
 	golangci-lint run ./...
 
-# go test's default 10m timeout panics when several worktrees run check at once
+# -short skips the scenarios: each runs the real bd about 30 times, and all
+# of them take about 4 minutes. audit runs them.
+test: ## go test -short: the unit tests, not the scenarios
+	go test -short $(if $(CI),-count=1,) ./...
+
+# go test's default 10m timeout panics when several worktrees run audit at once
 # (sdlc-74o): the scenarios queue for the machine's test slots.
-test: ## go test
-	@echo "=== test: the scenarios take about 4 minutes (longer beside other runs) and print nothing until done ==="
-	go test -timeout 30m $(if $(CI),-count=1,) ./...
+audit: ## Every test, the scenarios too, uncached (about 4 minutes)
+	@echo "=== audit: the scenarios take about 4 minutes (longer beside other runs) and print nothing until done ==="
+	go test -count=1 -timeout 30m ./...
 
 build: ## Build .bin/sdlc, which bin/sdlc runs (version-stamped)
 	go build -ldflags '$(LDFLAGS)' -o .bin/sdlc ./cmd/sdlc
