@@ -5,7 +5,7 @@ description: Says which sdlc skill fits the situation. It also says where each a
 
 Recommend the next thing to type; don't run it. Open a skill's `SKILL.md` before saying what it does.
 
-## What is open
+## Open work
 
 - this repo: `sdlc`
 - epics, all repos: `for d in ~/Projects/dk/*/; do [ -d "$d.beads" ] && (cd "$d" && bd list --type epic --status open 2>/dev/null | grep '\[epic\]' | sed "s|^|$(basename "$d") |"); done`

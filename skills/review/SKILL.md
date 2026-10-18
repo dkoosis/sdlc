@@ -32,7 +32,7 @@ Take every step before you print; a review that skips one is not done.
 5. The code a finding turns on, from the file at its path, not from
    memory or a search hit. Quote the line in the finding's body.
 
-## What is a finding
+## A finding
 
 Real defects only: a trigger you can name (an input, a state, a timing)
 that gives a wrong result, a crash, lost data, a leak or a race. No style,
@@ -49,7 +49,7 @@ behaves is a finding only once you have read that behaviour.
 A defect on a path no test reaches (`snipe tests`) is one level more
 severe.
 
-## What to print
+## The output
 
 Print only this, as your last message: one JSON object a line, nothing
 before or after, no code fence. `path` is from the repo root, `line` is in

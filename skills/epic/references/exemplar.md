@@ -1,85 +1,83 @@
 # Exemplar: an epic, its body and its beads
 
-**Why this one:** two real epics, one move each. The body is sdlc-vsq's: the
-one shape (README, One shape): Goal with its `North Star measure:` line, What
-ending in `Not:` and `Spec:`, and Acceptance Criteria, the three headings a task and a PR
-also have; then Today, a long list of User Stories, Implementation Decisions,
-and Testing Decisions naming the seam. The breakdown is sd-paf7's: of sdlc-old's
-closed epics it is the one whose graph shows every move at once: spikes fanned
-into one child, edges left out on purpose, found work marked as found, the
-boundary written down. All 18 children shipped.
+**Why this one:** two real epics, one move each. The body is sdlc-4na's: the
+shape of an epic written for Claude (README, Two readers): Goal with its
+`North Star measure:` line, Requirements numbered and worded as SPEC.md will
+read, Not, Acceptance Criteria, Givens holding what the repo does not state,
+and Implementation Decisions marked as the writer's. Its brief and decision
+are bd metadata, so no line in the body steers the engine. Every child task
+names one of its requirements in `Meets:`. The breakdown is sd-paf7's: of
+sdlc-old's closed epics it is the one whose graph shows every move at once:
+spikes fanned into one child, edges left out on purpose, found work marked as
+found, the boundary written down. All 18 children shipped.
 
-*Sources: the body is bd epic `sdlc-vsq`, quoted with today's names (dk, 2026-10-01: this system is `sdlc` and the one it replaces is `sdlc-old`); sdlc-old's epic
-exemplar had no North Star measure and an older body shape, so its body is
-dropped. Its `Spec:` line was added here on 2026-10-04, when dk decided each epic states its spec change. The breakdown is sdlc-old's `exemplars/plan/reference-exemplar-epic-as-beads.md`
-(epic `sd-paf7`), its children, edges and "Not split out" quoted unchanged.*
+*Sources: the body is bd epic `sdlc-4na` (dk, 2026-10-13), quoted as of
+2026-10-18 with its brief line dropped, since the engine reads the brief from
+metadata (R24, sdlc-4na.1), and its Givens trimmed of the two lines that
+described that interim. The breakdown is sdlc-old's
+`exemplars/plan/reference-exemplar-epic-as-beads.md` (epic `sd-paf7`), its
+children, edges and "Not split out" quoted unchanged.*
 
 *Background: Anthropic's AI-Native SDLC Playbook, nug 7744a197cc7b; its Applicability section compares its spec.md and plan.md with the epic and its beads.*
 
 ---
 
-## The body: sdlc-vsq
+## The body: sdlc-4na
 
-**sdlc is the plugin that replaces sdlc: one engine and twelve skills, each the recipe and exemplar for one artifact**
+**beads are clear to dk by title and buildable by any Claude**
+
+Metadata: `shape` 2, `brief` 64b6e48bae96, `decision` cd3e1d8d4f05.
 
 ## Goal
 
-A session opens on sdlc's banner and starts the right work. When it has to write an epic, a task or a PR, the recipe and a good example sit beside it, so dk never explains the direction or the shape again, and he can still hold the whole system in mind.
+dk knows each bead's purpose from its title; any Claude handed a bead builds the right thing from the bead alone.
 
-North Star measure: dk can hold the whole system in mind; a session starts the right work without dk restating direction.
+North Star measure: changes are high quality and need no follow-up fix.
+Target: PRs from new-shape beads: <=10 of 50 get a fix within 14 days (today 20 of 50, bin/sdlc --outcomes).
 
-## What
+## Requirements
 
-sdlc becomes the plugin that replaces sdlc-old. The tree is the index: `skills/<artifact>/` holds `SKILL.md` (how to produce it), `references/exemplar.md` (what good looks like), and any forked template or checklist citing its source. Twelve skills, one per artifact, flat, as Claude Code loads them (`/sdlc:<artifact>`). The six stages live in the engine, the banner and the README, not in folder names. ship and land are verbs of the engine, not skills. One engine, one hook. sdlc-old is a quarry: intent transfers through a requirement and a test, code only where a function already does exactly that. Nothing enters without a home a cold reader can name.
+Each line goes into SPEC.md as written when the epic closes (replaces R19's spec line).
 
-Not: snipe's scorer (sn-qtjl) or lock soundness on disconnect (loto), which sdlc depends on and does not build; the backlog sweep that builds ready beads while dk is away, a later epic over `next`; retiring sdlc-old's repo, the step after this epic.
+- R20 (adds). A bead's title MUST say what will be true when it is done, in words dk already uses, in 60 characters or fewer. An epic's title MUST say what dk will be able to do or see.
+- R21 (adds). When sdlc wrap runs, it MUST give each bead title written or changed in the session a cold read by the most capable model configured, not the session's own, and print each title the reader flags with its reason. It MUST NOT block writing a bead.
+- R22 (adds). A task bead's body MUST be written for Claude: its goal, the requirements it meets by number, what it does not cover, and the facts the repo does not state, as fields and bullets, not paragraphs. Each acceptance clause MUST follow from a requirement it names.
+- R23 (changes R19). An epic's body MUST hold its goal, its North Star measure and the SPEC.md requirements it adds or changes, numbered and worded as SPEC.md will read. When the epic closes, those requirements MUST be opened as a PR to SPEC.md.
+- R24 (adds). The engine MUST read an epic's brief and decision links from bd fields, never from words in a bead's body or comments, except the handoff, which sdlc wrap writes.
+- R25 (changes R15). A PR body MUST be written once, for dk, in plain English, from the bead and the diff: what changed, the requirements it meets, and each acceptance clause ticked with its proof. sdlc ship MUST refuse a body that lacks one of the bead's acceptance clauses; it no longer requires the Goal and What headings.
+- R26 (adds). sdlc --outcomes MUST show the follow-up fix rate for PRs built from new-shape beads apart from older ones.
 
-Spec: adds SPEC.md itself, the numbered requirements that replace `assignment.md`.
+## Not
+
+- Rewriting open epic bodies (sdlc-sow, sdlc-4wx); only their titles change.
+- Converting SPEC.md to EARS; its MUST/MAY lines count as written.
+- Any write-time gate on bd create.
 
 ## Acceptance Criteria
 
-- `skills/` has twelve skill folders, one level deep; each has `SKILL.md` and `references/exemplar.md`; a test asserts it and `claude plugin validate` passes.
-- `SPEC.md` exists in numbered form and `assignment.md` is gone.
-- `wrap` runs the gate and writes a handoff the next banner reads.
-- sdlc ships and lands a PR of its own through its own `ship` and `land`.
-- The standing rules loaded by a session are three files or fewer.
-- Nothing from sdlc-old entered without a row in docs/sdlc-old-inventory.md marked keep or intent.
+- SPEC.md holds R20–R26 as written in this epic, merged by dk.
+- The task, epic and bug recipes and their exemplars write the new shape; the task exemplar's body has no paragraph longer than two sentences.
+- sdlc wrap prints each title the cold read flags; a test with a planted part-for-whole title sees it flagged.
+- A grep for the brief line and the Spec line over cmd/sdlc/*.go finds nothing outside tests, and the banner still shows an epic's brief.
+- sdlc ship accepts a PR body without Goal and What headings and refuses one missing an acceptance clause.
+- sdlc --outcomes prints two fix rates: new-shape and older.
+- Every open and deferred bead title is 60 characters or fewer.
 
-## Today
+## Givens
 
-sdlc-old has the flesh: landing, shipping, review, wrap, exemplars, and dk's years of process opinion. It has almost no bones, 24K lines nobody can follow, five copies of its state table, and rules that dilute each other to zero. sdlc has the bones: a 935-line engine that reads facts and names one step. It has no flesh: no artifact has an exemplar or a recipe, and a session cannot ship, land, or wrap from it.
-
-## User Stories
-
-1. As dk, I want to open `skills/` and see the twelve things sdlc knows how to write, so that I know what the plugin does without reading a skill.
-2. As dk, I want to type `/sdlc:epic` and have the session produce an epic body in the agreed shape, so that I never explain the shape again.
-3. As a session, I want every artifact I am asked to produce to have an exemplar beside its recipe, so that I copy a good one instead of guessing.
-4. As a session, I want `wrap` to run the end-of-session gate (bd lint, added and removed, failed tools, the alignment question) and write the handoff, so that the next session reads where things stand.
-5. As dk, I want the standing rules cut to what must hold mid-turn, so that a session is not sclerotic and a rule that fires is read.
-6. As dk, I want borrowed templates forked into the artifact folder with their source cited, so that our version can diverge without losing where it came from.
-7. As dk, I want `SPEC.md` to be sdlc's own spec in numbered form, so that the spec recipe is proven on the first day.
-8. As a session, I want the banner's next step to name the artifact and its skill, so that the step and the recipe are one click apart.
-9. As dk, I want sdlc-old to stay readable and frozen until sdlc can ship and land its own PRs, so that no intent is lost in the move.
-10. As dk, I want the plugin to install by being enabled, with hooks and bin picked up by the loader, so that there is no installer to maintain.
+- Brief 64b6e48bae96; decision cd3e1d8d4f05 (bead written for Claude, title for dk); narrows ad86f14a8778 (the spec line).
+- Text the engine reads today: the Spec line and a last-comment line ending in ? (next.go), handoff:/where:/next: (written by wrap, kept).
+- bd 1.3 fields: --metadata, --set-metadata k=v, --spec-id.
+- Other repos (itzy, mnemd, ferret) use these skills; recipe changes reach them on the next plugin refresh.
+- The cold-read model is set in one place in the engine; dk chose the most capable model for it (2026-10-13).
 
 ## Implementation Decisions
 
-- Layout per agentskills.io and code.claude.com plugin docs: `skills/<name>/SKILL.md` one level deep, name equals folder, `references/` and `assets/` inside each skill (docs/layout.md). Tested 2026-09-30: a skill nested two deep does not load.
-- The engine, the plugin and the marketplace are named `sdlc`, so skills are typed `/sdlc:epic`, `/sdlc:task`, `/sdlc:wrap`; the repo it replaces is `sdlc-old` (dk, 2026-10-01).
-- The twelve artifacts and their exemplar status: docs/sdlc-old-inventory.md §The artifacts.
-- Epic body = this shape (mattpocock to-spec, forked, user stories kept). Task = title, Goal, What, Acceptance Criteria, optional Givens; `bd lint` enforces. Bug adds Steps to Reproduce.
-- The skill that ends a session keeps the name `wrap`; `boot` is the name for a skill that starts one (dk, 09-30).
-- Router: snipe level 0-3, reviewer table with benched-until, path override to dk (decision nug 2ab51d14ad8e). Land: CI green, findings answered, level permits, loud stop on anything unreadable.
-- Concurrency stays loto; ship's worktree is created and removed in one call.
-- Bead store is git-tracked JSONL; no Dolt sync.
-- sdlc-old's engine verbs are not moved as files. Each organ is rebuilt from its requirement; the order is land, then ship and review, then wrap, then discover.
+Mine, reversible.
 
-## Testing Decisions
-
-- The seam is the tree and the skill listing: a test walks `skills/` and asserts every artifact folder has `SKILL.md` and `references/exemplar.md`, and every `name` equals its folder.
-- `claude plugin validate` passes on the plugin.
-- The engine's existing tests stay; each transplanted organ arrives with a requirement in SPEC.md and a test that names the artifact and the observer.
-- The loop closes on itself: sdlc ships and lands the PR that carries each organ.
+- New-shape beads for R26: beads created after the PR that changes the task recipe merges, recorded as bd metadata shape=2 by the recipes.
+- The open and deferred beads' titles are rewritten in one task, shown to dk as before/after.
+- Terms: cold read (reference/term).
 
 ---
 
