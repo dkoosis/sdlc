@@ -63,7 +63,7 @@ case "$1 $2" in
 "pr update-branch") echo 0 > "$WORLD/gh/behind-h$3"; exit 0;;
 "pr comment") [ ! -e "$WORLD/gh/comment-fails" ]; exit;;
 "api graphql") f=threads; case "$*" in *ReviewRequestedEvent*) f=requested;; *"search("*) f=merged-threads;; esac;;
-"api repos/"*/statuses) cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
+"api repos/"*/statuses) [ ! -e "$WORLD/gh/rating-fails" ] || exit 1; cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
 "api repos/"*/statuses/*) [ -e "$WORLD/gh/slow" ] && sleep 2.5; exit 0;;
 "api /copilot_internal/user") [ -e "$WORLD/hang" ] && sleep 30; f=copilot; [ -e "$WORLD/gh/copilot" ] || { echo 'HTTP 500' >&2; exit 1; };;
 "api repos/"*/compare/*) cat "$WORLD/gh/behind-${2##*...}" 2>/dev/null || cat "$WORLD/gh/behind" 2>/dev/null || echo 0; exit 0;;
@@ -535,6 +535,41 @@ func TestScenarioReportRetriesNoteThatFailed(t *testing.T) {
 	}
 	if c := w.calls(); strings.Count(c, "pr comment 7 --body Merged with no bot review\n") != 2 {
 		t.Errorf("want the note tried twice; calls:\n%s", c)
+	}
+}
+
+// A PR merged into a branch whose note does not post gets it from the next
+// report, though a PR merged into main closed its bead meanwhile (sdlc-4wx.13).
+func TestScenarioReportRetriesBranchNoteAfterMainCloses(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
+	w.write("gh/pr-list-merged", `[{"number":10,"title":"feat: x","baseRefName":"main","headRefOid":"abc","body":"Closes: `+bead+`\n","reviews":[{"author":{"login":"cubic-dev-ai"}}]},`+
+		`{"number":9,"title":"feat: x","baseRefName":"sdlc-4wx-a","headRefOid":"abc","statusCheckRollup":[{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":"Closes: `+bead+`\n","reviews":[]}]`)
+	w.write("gh/comment-fails", "")
+	got, _ := w.sdlc("")
+	if !strings.Contains(got, "#9 merged, but its comment that no bot reviewed it is not posted") || !strings.Contains(got, "closed "+bead+": #10 merged") {
+		t.Fatalf("got\n%s", got)
+	}
+	must(t, os.Remove(w.dir+"/gh/comment-fails"))
+	if _, err := w.sdlc(""); err != nil {
+		t.Fatal(err)
+	}
+	if c := w.calls(); strings.Count(c, "pr comment 9 --body Merged with no bot review\n") != 2 {
+		t.Errorf("want #9's note tried twice; calls:\n%s", c)
+	}
+}
+
+// A merged PR whose rating cannot be read gets no note, which would read
+// the missing rating as a call for a bot; the next report tries again.
+func TestScenarioReportSkipsNoteWhenRatingFails(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.write("gh/pr-list-merged", `[{"number":9,"title":"feat: x","baseRefName":"main","headRefOid":"abc","statusCheckRollup":[{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":"Closes: `+bead+`\n","reviews":[]}]`)
+	w.write("gh/rating-fails", "")
+	got, _ := w.sdlc("")
+	if !strings.Contains(got, "#9 merged, but its rating is not read") || strings.Contains(w.calls(), "pr comment 9") || strings.Contains(got, "closed "+bead) {
+		t.Fatalf("got\n%s\ncalls:\n%s", got, w.calls())
 	}
 }
 
@@ -1915,5 +1950,30 @@ echo '{"type":"result","duration_ms":1000,"total_cost_usd":'$c'}'`)
 	}
 	if p.Doing != nil || p.Spent != 0.75 || p.Ended == nil || *p.Ended != lines[len(lines)-1] {
 		t.Errorf("doing %+v, spent %v, ended %v; the sweep printed\n%s", p.Doing, p.Spent, p.Ended, got)
+	}
+}
+
+// A sweep a builder stops by leaving uncommitted changes keeps, as how it
+// ended, the closing line it printed, the bead's result included
+// (sdlc-v0s.3).
+func TestScenarioSweepEndedKeepsLine(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.script("claude", noPlugins+"echo x >> main.go\n")
+	got, err := w.sdlc("", "sweep")
+	lines := strings.Split(strings.TrimSpace(got), "\n")
+	last := lines[len(lines)-1]
+	if err != nil || !strings.HasSuffix(last, "; stopped: the builder left uncommitted changes") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	var p progress
+	data, err := os.ReadFile(w.dir + "/state/sdlc/sweep/status.json")
+	must(t, err)
+	must(t, json.Unmarshal(data, &p))
+	if p.Ended == nil {
+		t.Fatal("no ended")
+	}
+	if *p.Ended != last {
+		t.Errorf("ended %q, the sweep printed %q", *p.Ended, last)
 	}
 }

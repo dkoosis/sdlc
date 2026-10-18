@@ -39,7 +39,7 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	// ^C, so the sweep stops it when it is stopped itself
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	s.status = newProgress(ctx, s.T)
+	s.status = newProgress(ctx)
 	rounds := map[int]int{}
 	err := s.sweepPRs(ctx, out, nil, rounds)
 	if err == nil {
@@ -165,9 +165,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 }
 
 // stop prints the sweep's last line, its closing reason after head, and
-// keeps the reason as how the sweep ended.
+// keeps that line as how the sweep ended.
 func (s Sweep) stop(out io.Writer, head, why string) error {
-	s.status.end(why)
+	s.status.end(head + why)
 	return write(out, head+why+"\n")
 }
 
@@ -650,9 +650,9 @@ func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bo
 // stays after the sweep, with Ended set; one sweep runs per machine, so one
 // file is enough.
 type progress struct {
-	PID   int     `json:"pid"`  // a dead pid with no Ended is a sweep that died
-	Repo  string  `json:"repo"` // the main root of the checkout
-	Ends  string  `json:"ends"` // RFC 3339: when it starts no more beads
+	PID   int     `json:"pid"`            // a dead pid with no Ended is a sweep that died
+	Repo  string  `json:"repo"`           // the main root of the checkout
+	Ends  string  `json:"ends,omitempty"` // RFC 3339: when it starts no more beads; unset until build starts (sdlc-v0s.2)
 	Doing *item   `json:"doing"`
 	Done  []item  `json:"done"`
 	Spent float64 `json:"spent"` // the finished builders' cost; one that cannot say adds 0
@@ -671,10 +671,10 @@ type item struct {
 	PR      int    `json:"pr,omitempty"`
 }
 
-func newProgress(ctx context.Context, t time.Duration) *progress {
+func newProgress(ctx context.Context) *progress {
 	common, _ := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
 	p := &progress{PID: os.Getpid(), Repo: filepath.Dir(common), Done: []item{}}
-	p.ends(time.Now().Add(t))
+	p.save()
 	return p
 }
 
