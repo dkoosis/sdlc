@@ -75,7 +75,9 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 	if body != "" {
 		body, _ = prBody(strings.TrimSpace(string(text))+"\n\n## Pre-push review\n\n"+section, closes) // the body passed above
 	}
-	if _, err := command(ctx, "git", "push", "-u", "origin", branch); err != nil {
+	// A branch rebased on main replaces its own commits; the lease still
+	// refuses to drop any pushed since it was last fetched.
+	if _, err := command(ctx, "git", "push", "--force-with-lease", "-u", "origin", branch); err != nil {
 		return err
 	}
 	var said string
