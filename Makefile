@@ -3,6 +3,7 @@
 # check   — vet + lint + test + build + budget. Pre-commit; required in CI; no network.
 # audit   — every test, the scenarios too. CI runs it daily on main.
 # install — check, then install sdlc (GOBIN, else GOPATH/bin).
+# deploy  — install, under the name other repos use.
 # help    — this text.
 
 .DEFAULT_GOAL := check
@@ -29,7 +30,7 @@ export GOLANGCI_LINT_CACHE ?= $(CURDIR)/.cache/golangci-lint
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X main.version=$(VERSION)
 
-.PHONY: help check vet lint test audit build budget install clean
+.PHONY: help check vet lint test audit build budget install deploy clean
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "%-14s %s\n", $$1, $$2}'
@@ -74,6 +75,8 @@ install: ## Gate, then install sdlc (GOBIN, else GOPATH/bin), version-stamped
 	$(MAKE) check
 	go install -ldflags '$(LDFLAGS)' ./cmd/sdlc
 	@echo "=== installed: $$(command -v sdlc) $$(sdlc --version) ==="
+
+deploy: install ## Same as install: the name other repos use
 
 clean: ## Remove build output and lint cache
 	rm -rf .bin .cache
