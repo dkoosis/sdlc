@@ -436,7 +436,7 @@ func TestBotNotesOnce(t *testing.T) {
 	put("benched.tsv", "cubic\t2026-10-23\tmonthly limit\n")
 	put("quota.tsv", "codex\tusable\t\tplus plan, under its limit\t2026-10-12T11:00:00Z\ncopilot\tunknown\t\tgh api /copilot_internal/user: HTTP 500\t2026-10-12T11:00:00Z\n")
 	want := []string{
-		"cubic benched until 2026-10-23 (monthly limit): it resumes then, or sooner with flex capacity or credits on its plan at https://www.cubic.dev/settings",
+		"cubic benched until 2026-10-23 (monthly limit): it resumes then, or sooner with flex capacity or credits on its plan at https://www.cubic.dev/settings/billing",
 		"copilot's quota check broke (gh api /copilot_internal/user: HTTP 500): sdlc still asks it, and a limit notice in its reply on a PR still benches it",
 	}
 	notes := func() []string {

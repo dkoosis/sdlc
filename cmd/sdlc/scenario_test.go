@@ -2039,7 +2039,7 @@ exit 0`)
 			}
 			data, _ := os.ReadFile(w.dir + "/state/sdlc/quota.tsv")
 			lines := strings.Split(string(data), "\n")
-			if len(lines) != 4 || !strings.HasPrefix(lines[1], "codex\tunknown\t\tcurl ") || !strings.HasPrefix(lines[2], "copilot\tunknown\t\t") || !strings.Contains(lines[2], tt.why) {
+			if len(lines) != 5 || !strings.HasPrefix(lines[1], "codex\tunknown\t\tcurl ") || !strings.HasPrefix(lines[2], "copilot\tunknown\t\t") || !strings.Contains(lines[2], tt.why) || !strings.HasPrefix(lines[3], "claude\tunknown\t\t") {
 				t.Errorf("quota file:\n%s", data)
 			}
 			if _, err := os.Stat(w.dir + "/state/sdlc/benched.tsv"); err == nil {
@@ -2145,7 +2145,7 @@ func TestScenarioBannerBotOnce(t *testing.T) {
 	}
 	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\n")
 	first, err := w.sdlc("")
-	want := "cubic benched until 2999-10-23 (monthly limit): it resumes then, or sooner with flex capacity or credits on its plan at https://www.cubic.dev/settings"
+	want := "cubic benched until 2999-10-23 (monthly limit): it resumes then, or sooner with flex capacity or credits on its plan at https://www.cubic.dev/settings/billing"
 	if err != nil || len(regexp.MustCompile(`(?m)^.*cubic.*$`).FindAllString(first, -1)) != 1 || !strings.Contains(first, want) {
 		t.Errorf("newly benched: %v\n%s\nwant one line %q", err, first, want)
 	}
