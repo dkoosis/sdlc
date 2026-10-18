@@ -23,7 +23,8 @@ import (
 // as SessionStart hook JSON, for dk and the agent alike; `sdlc wrap` is
 // the end-of-session gate; `sdlc review` has a fresh Claude read the
 // branch; `sdlc ship` opens a PR and `sdlc merge` merges one; `sdlc inflight` lists what is open across
-// dk's work; `sdlc guard` is the PreToolUse hook.
+// dk's work; `sdlc watch` waits to wake an idle session; `sdlc guard` is
+// the PreToolUse hook.
 type CLI struct {
 	Report   struct{}         `cmd:"" default:"1" hidden:""`
 	Wrap     Wrap             `cmd:"" help:"Show what this session changed, for its review; --tidy-only tidies the checkout."`
@@ -31,6 +32,7 @@ type CLI struct {
 	Review   Review           `cmd:"" help:"Have a Claude that wrote none of it read the branch's diff and print the bugs it finds; exit 1 for a P1 or P2, 2 when there is no review."`
 	Ship     Ship             `cmd:"" help:"Push the branch and open its PR from its bead; the PR's body is read from stdin."`
 	Sweep    Sweep            `cmd:"" help:"Work while dk is away: merge each open PR that merge allows, ask the bot the routing table names, build the beads the banner would name, one at a time, and say what was done, one line each."`
+	Watch    Watch            `cmd:"" help:"Wait for something a session can act on: exit 2 with one line on stderr for each open PR whose step changes, or with a sweep's closing lines when this repo's sweep ends; exit 0 with nothing at its deadline, when gh fails, or when its parent is gone. One per repo; it takes no step."`
 	Inflight Inflight         `cmd:"" help:"List every open epic under the projects folder, every inquiry and every unticked pin in the vault, each with the skill for its next step."`
 	Guard    Guard            `cmd:"" hidden:"" help:"Refuse a tool call that would print a secrets file (PreToolUse hook)."`
 	Version  kong.VersionFlag `help:"Print the version and exit."`
@@ -62,6 +64,8 @@ func main() {
 		err = cli.Sweep.run(ctx, out)
 	case "inflight":
 		err = cli.Inflight.run(ctx, cli.Vault, out)
+	case "watch":
+		os.Exit(cli.Watch.run(ctx, os.Stderr))
 	default:
 		err = run(ctx, cli, out)
 	}
