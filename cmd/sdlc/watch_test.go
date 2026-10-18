@@ -282,6 +282,25 @@ func TestWatchRunExitsWhenHeadless(t *testing.T) {
 	}
 }
 
+// A worktree whose .beads bd tracks arms a watch, though its main repo is
+// bare and holds none.
+func TestWatchRunArmsInWorktreeOfBareRepo(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("SDLC_HEADLESS", "")
+	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
+	dir := t.TempDir()
+	for _, args := range [][]string{{"init", "-q", "--bare", dir + "/r.git"}, {"-C", dir + "/r.git", "worktree", "add", "-q", dir + "/wt"}} {
+		must(t, exec.Command("git", args...).Run())
+	}
+	must(t, os.MkdirAll(dir+"/wt/.beads", 0o755))
+	t.Chdir(dir + "/wt")
+	fakeBins(t, t.TempDir(), map[string]string{"gh": "echo '[]'"})
+	start := time.Now()
+	if code := (Watch{Every: time.Hour, For: 300 * time.Millisecond}).run(t.Context(), io.Discard); code != 0 || time.Since(start) < 300*time.Millisecond {
+		t.Errorf("exited %d after %s; want 0 at its deadline", code, time.Since(start))
+	}
+}
+
 // The plugin's Stop hook runs sdlc watch in the background, waking the
 // session on exit 2, with a timeout the watch's deadline comes in under: a
 // hook killed at its timeout wakes no one.

@@ -55,7 +55,7 @@ func (w Watch) run(ctx context.Context, out io.Writer) int {
 		return 0
 	}
 	repo := filepath.Dir(common)
-	if !exists(filepath.Join(repo, ".beads")) {
+	if top, err := command(ctx, "git", "rev-parse", "--show-toplevel"); err != nil || !exists(filepath.Join(top, ".beads")) {
 		return 0
 	}
 	// a newer watch's SIGTERM ends this one quietly, unless it has lines
