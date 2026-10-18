@@ -46,9 +46,11 @@ lint: ## golangci-lint, refusing any version but the pin
 	fi
 	golangci-lint run ./...
 
+# go test's default 10m timeout panics when several worktrees run check at once
+# (sdlc-74o): the scenarios queue for the machine's test slots.
 test: ## go test
-	@echo "=== test: the scenarios take about 3 minutes and print nothing until done ==="
-	go test $(if $(CI),-count=1,) ./...
+	@echo "=== test: the scenarios take about 4 minutes (longer beside other runs) and print nothing until done ==="
+	go test -timeout 30m $(if $(CI),-count=1,) ./...
 
 build: ## Build .bin/sdlc, which bin/sdlc runs (version-stamped)
 	go build -ldflags '$(LDFLAGS)' -o .bin/sdlc ./cmd/sdlc
