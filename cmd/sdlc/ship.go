@@ -353,39 +353,50 @@ func claudeReviewAt(ctx context.Context, p pr) (string, float64) {
 
 // postReview posts rd on p as one review from dk's login whose first
 // line names the reviewer, with a comment on each finding's line. GitHub
-// refuses the whole review when a finding's line is not in the diff; the
-// findings then go in the review's body, one a line.
+// refuses the whole review when a finding's line is not in the diff; then
+// the review goes with no comments, and each finding is a comment of its
+// own: on its line, else on its file, else on p's first file, saying where
+// it is. Each finding is so a thread, which merge waits on (unanswered).
 func postReview(ctx context.Context, p pr, rd reading) error {
 	mark := claudeMark + rd.model
-	type comment struct {
-		Path string `json:"path"`
-		Line int    `json:"line"`
-		Body string `json:"body"`
-	}
-	body := mark + "\n\nnone found"
-	comments := []comment{} // GitHub takes [] for no comments, not null
-	var listed strings.Builder
-	for _, f := range rd.findings {
-		comments = append(comments, comment{f.Path, f.Line, mark + " · " + f.Severity + " · " + f.Title + "\n\n" + f.Body})
-		fmt.Fprintf(&listed, "\n- %s %s:%d %s: %s", f.Severity, f.Path, f.Line, f.Title, f.Body)
-	}
-	if len(comments) > 0 {
-		body = fmt.Sprintf("%s\n\n%d findings, each on its line", mark, len(comments))
-	}
-	post := func(body string, comments []comment) error {
-		payload, _ := json.Marshal(map[string]any{"commit_id": p.Head, "event": "COMMENT", "body": body, "comments": comments})
-		cmd := exec.CommandContext(ctx, "gh", "api", "--method", "POST", "repos/{owner}/{repo}/pulls/"+strconv.Itoa(p.Number)+"/reviews", "--input", "-")
-		cmd.Stdin = bytes.NewReader(payload)
+	post := func(path string, payload map[string]any) error {
+		payload["commit_id"] = p.Head
+		in, _ := json.Marshal(payload)
+		cmd := exec.CommandContext(ctx, "gh", "api", "--method", "POST", "repos/{owner}/{repo}/pulls/"+strconv.Itoa(p.Number)+path, "--input", "-")
+		cmd.Stdin = bytes.NewReader(in)
 		if msg, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("gh api: %w: %s", err, strings.TrimSpace(string(msg)))
 		}
 		return nil
 	}
-	err := post(body, comments)
-	if err != nil && len(comments) > 0 {
-		err = post(fmt.Sprintf("%s\n\n%d findings; GitHub took no comment on their lines:%s", mark, len(comments), listed.String()), []comment{})
+	comments := []map[string]any{} // GitHub takes [] for no comments, not null
+	for _, f := range rd.findings {
+		comments = append(comments, map[string]any{"path": f.Path, "line": f.Line, "body": mark + " · " + f.Severity + " · " + f.Title + "\n\n" + f.Body})
 	}
-	return err
+	body := mark + "\n\nnone found"
+	if len(comments) > 0 {
+		body = fmt.Sprintf("%s\n\n%d findings, each on its line", mark, len(comments))
+	}
+	err := post("/reviews", map[string]any{"event": "COMMENT", "body": body, "comments": comments})
+	if err == nil || len(comments) == 0 {
+		return err
+	}
+	if err := post("/reviews", map[string]any{"event": "COMMENT", "body": fmt.Sprintf("%s\n\n%d findings, each a comment of its own", mark, len(comments)), "comments": []any{}}); err != nil {
+		return err
+	}
+	var failed []error
+	for i, c := range comments {
+		f := rd.findings[i]
+		err := post("/comments", c)
+		if err != nil {
+			err = post("/comments", map[string]any{"path": f.Path, "subject_type": "file", "body": c["body"]})
+		}
+		if err != nil && len(p.Files) > 0 {
+			err = post("/comments", map[string]any{"path": p.Files[0].Path, "subject_type": "file", "body": fmt.Sprintf("%s\n\nat %s:%d, outside this PR's diff", c["body"], f.Path, f.Line)})
+		}
+		failed = append(failed, err)
+	}
+	return errors.Join(failed...)
 }
 
 // prBody is the PR's body: what the session wrote, then a Closes line for

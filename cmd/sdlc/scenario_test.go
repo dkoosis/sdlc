@@ -931,7 +931,8 @@ func TestScenarioShipRefusesBadBodyBeforePushing(t *testing.T) {
 // ship, after the push, with every bot benched, has a fresh claude read the
 // PR on the model its rating names and posts what it finds as one review
 // whose first line names it, a comment on each finding's line; with none, a
-// body that says so. GitHub refusing a line puts the findings in the body.
+// body that says so. GitHub refusing a line makes each finding a comment
+// on its file.
 // A PR that has the Claude review already is not read again (REVIEWERS.md
 // rule 2), a review that cannot run posts nothing and says why, and with a
 // bot free ship asks the bot and posts nothing.
@@ -948,11 +949,12 @@ func TestScenarioShipPostsClaudeReview(t *testing.T) {
 		posts                            []string // what each post holds, in order
 	}{
 		"findings": {result(finds), "", "", "review: $0.03 ", false,
-			[]string{`"body":"Review: claude/sonnet\n\n2 findings, each on its line"`, `{"path":"cmd/x.go","line":2,"body":"Review: claude/sonnet · P2 · a wrong sum\n\nx"}`, `"event":"COMMENT"`}},
+			[]string{`"body":"Review: claude/sonnet\n\n2 findings, each on its line"`, `{"body":"Review: claude/sonnet · P2 · a wrong sum\n\nx","line":2,"path":"cmd/x.go"}`, `"event":"COMMENT"`}},
 		"none": {result(`{"findings":0}`), "", "", ", sonnet: 0 findings, posted on #10", false,
 			[]string{`"body":"Review: claude/sonnet\n\nnone found","comments":[]`}},
 		"a line GitHub refuses": {result(finds), "", "yes", ", sonnet: 2 findings, posted on #10", false,
-			[]string{`"line":2`, `GitHub took no comment on their lines:\n- P2 cmd/x.go:2 a wrong sum: x\n- P3 cmd/y.go:9 a lost error: y","comments":[]`}},
+			[]string{`"line":2`, `"body":"Review: claude/sonnet\n\n2 findings, each a comment of its own","comments":[]`,
+				`{"body":"Review: claude/sonnet · P2 · a wrong sum\n\nx","commit_id":"`, `","path":"cmd/x.go","subject_type":"file"}`, `","path":"cmd/y.go","subject_type":"file"}`}},
 		"already on the PR": {result(finds), `,"reviews":[{"author":{"login":"dkoosis"},"body":"Review: claude/sonnet\n\nnone found"}]`, "", "", false, nil},
 		"claude fails":      {"", "", "", "not reviewed by claude: claude failed (exit status 1)", false, nil},
 		"a bot free":        {result(`{"findings":0}`), "", "", "asked codex", true, nil},
