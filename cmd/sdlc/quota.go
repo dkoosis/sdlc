@@ -340,16 +340,18 @@ func readQuotas() []quota {
 	return qs
 }
 
-// paces is, for each recorded bot whose vendor reports its quota, its pace
+// paces is, for each recorded bot whose quota runs by the month, its pace
 // as of its last check: the share of quota used against the share of its
 // month gone then, the month running to the day it resets. A bot on pace to
 // run out before it resets names the day it would; with all false, only
 // those bots are given. A check from before the last reset has no pace.
+// codex has none: its windows are 5 hours and a week, so a month's pace
+// would read its week nearly gone (sdlc-u5x).
 func paces(now time.Time, all bool) []string {
 	var lines []string
 	for _, q := range readQuotas() {
 		to, err := time.ParseInLocation(time.DateOnly, q.resets, time.Local)
-		if err != nil || !now.Before(to) {
+		if err != nil || !now.Before(to) || q.name == codex.name {
 			continue
 		}
 		from := to.AddDate(0, -1, 0)
