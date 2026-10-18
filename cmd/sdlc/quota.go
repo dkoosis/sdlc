@@ -113,8 +113,10 @@ const codexUsage = "https://chatgpt.com/backend-api/wham/usage"
 
 // codexQuota reads codex's usage with the token in ~/.codex/auth.json,
 // sent to curl on stdin so it is never in an argument, an error or a log:
-// rate_limit.limit_reached benches codex until its spent window resets. A
-// null code_review_rate_limit, as on Plus, says nothing either way.
+// rate_limit.limit_reached benches codex until its spent window resets;
+// under the limit, the fuller of its windows gives the share used and the
+// reset day. A null code_review_rate_limit, as on Plus, says nothing either
+// way.
 func codexQuota(ctx context.Context, now time.Time) quota {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
@@ -153,6 +155,12 @@ func codexQuota(ctx context.Context, now time.Time) quota {
 	}
 	if !*reply.Limit.Reached {
 		q.state, q.why = "usable", reply.Plan+" plan, under its limit"
+		// the share used is the fuller window's, with the day it resets
+		for _, w := range []*window{reply.Limit.Primary, reply.Limit.Secondary} {
+			if w != nil && w.Reset > 0 && (q.resets == "" || w.Used/100 > q.used) {
+				q.used, q.resets = w.Used/100, time.Unix(w.Reset, 0).Format(time.DateOnly)
+			}
+		}
 		return q
 	}
 	// the latest reset among the spent windows, or among all when none says so

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -194,8 +195,9 @@ func TestCubicChangedReply(t *testing.T) {
 	}
 }
 
-// codex under its limit is usable; a reply with no limit_reached is
-// unknown, never usable.
+// codex under its limit is usable, with the higher window's share used and
+// its reset day (sdlc-u5x); a reply with no limit_reached is unknown, never
+// usable.
 func TestCodexQuota(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
@@ -211,5 +213,11 @@ func TestCodexQuota(t *testing.T) {
 		if q := codexQuota(context.Background(), time.Now()); q.state != want {
 			t.Errorf("%s: got %s, %q, want %s", reply, q.state, q.why, want)
 		}
+	}
+
+	week := time.Date(2026, 10, 24, 9, 0, 0, 0, time.Local)
+	t.Setenv("REPLY", `{"plan_type":"plus","rate_limit":{"limit_reached":false,"primary_window":{"used_percent":12,"reset_at":1},"secondary_window":{"used_percent":37,"reset_at":`+strconv.FormatInt(week.Unix(), 10)+`}}}`)
+	if q := codexQuota(context.Background(), time.Now()); q.state != "usable" || q.used != 0.37 || q.resets != "2026-10-24" {
+		t.Errorf("under the limit: got %s, used %g, resets %q; want usable, used 0.37, resets 2026-10-24", q.state, q.used, q.resets)
 	}
 }
