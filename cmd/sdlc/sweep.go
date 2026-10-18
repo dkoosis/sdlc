@@ -353,7 +353,16 @@ func fixPrompt(p pr) string {
 // main and waits for CI on what was pushed. It returns why it could not.
 func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 	n := strconv.Itoa(p.Number)
+	// an earlier builder's changes stay for dk, so the reset below only ever
+	// undoes what a refused switch wrote
+	if dirty, _ := command(ctx, "git", "status", "--porcelain", "--untracked-files=no"); dirty != "" {
+		return "the checkout has uncommitted changes"
+	}
 	if _, err := command(ctx, "git", "switch", "-q", p.Branch); err != nil {
+		// git writes the branch's tree before the HEAD move a hook (loto's)
+		// may refuse; put main's back, with no ref written, so the sweep
+		// goes on from main as it found it
+		_, _ = command(ctx, "git", "read-tree", "--reset", "-u", "HEAD")
 		return err.Error()
 	}
 	fail, _ := s.runBuilder(ctx, out, "pr-"+n, fixPrompt(p))
