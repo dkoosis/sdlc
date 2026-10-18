@@ -180,6 +180,11 @@ func TestShortBanner(t *testing.T) {
 	if got, want := short(view{star: link{text: "s"}, work: work{branch: "main"}}, plain, 80), "▌ ★ s\n"; got != want {
 		t.Errorf("empty view\n got %q\nwant %q", got, want)
 	}
+	// a branch name too long for the line leaves room for the PR count
+	v.work.branch = strings.Repeat("b", 80)
+	if got := strings.Split(short(v, plain, 60), "\n")[3]; utf8.RuneCountInString(got) > 60 || !strings.HasSuffix(got, " · +5 PRs") {
+		t.Errorf("long branch line: %q", got)
+	}
 	if got := short(v, color, 60); strings.Count(got, "\n") != 7 {
 		t.Errorf("styled banner should keep 7 lines: %q", got)
 	}

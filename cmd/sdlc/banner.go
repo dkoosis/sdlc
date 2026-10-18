@@ -177,7 +177,7 @@ func short(v view, st style, width int) string {
 		if w.changed+w.pending > 0 {
 			head += fmt.Sprintf(" · %d changed · %d not pushed", w.changed, w.pending)
 		}
-		head = clip(head, width)
+		head = clip(head, width-len(" · +99 PRs"))
 		line, n := head, utf8.RuneCountInString(head)
 		for i, p := range v.prs {
 			num, ci := "#"+strconv.Itoa(p.Number), " CI "+p.ci()
