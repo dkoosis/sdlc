@@ -1,0 +1,252 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// Watch parks until a session has something to act on: an open PR's step
+// changes, or the repo's sweep ends. It then prints what changed on stderr,
+// one line each, and exits 2, which wakes an idle session from a background
+// Stop hook (epic sdlc-dsv). It reads gh and the sweep's status file and
+// takes no step: no merge, no ask, no bd write, no vendor call. readPR
+// still rates a PR that carries no rating, as the banner does.
+type Watch struct {
+	Every time.Duration `default:"90s" help:"How often it reads the open PRs through gh; it reads the sweep's status file every 5s, or as often as this when that is sooner."`
+	For   time.Duration `name:"for" default:"7h59m" help:"How long it watches before it exits 0 with nothing to say; under the Stop hook's 8-hour timeout, as a hook killed at its timeout wakes no one."`
+}
+
+// statusEvery is how often a watch reads the sweep's status file and
+// checks its parent.
+const statusEvery = 5 * time.Second
+
+// run watches the repo the working directory is in and is the exit code:
+// 2 with lines on out, else 0. Never 1: a hook's exit 1 shows dk a hook
+// error, and a watch that cannot read gh has nothing to say; the next Stop
+// starts another.
+func (w Watch) run(ctx context.Context, out io.Writer) int {
+	common, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return 0
+	}
+	repo := filepath.Dir(common)
+	lock, ok := watchLock(repo)
+	if !ok {
+		return 0
+	}
+	defer func() { _ = lock.Close() }()
+	lines := watch(ctx, watcher{
+		every:  w.Every,
+		status: min(statusEvery, w.Every),
+		until:  time.Now().Add(w.For),
+		open:   watchedPRs,
+		step:   prStepOf,
+		sweep:  func() *progress { return readSweep(repo) },
+		parent: os.Getppid,
+	})
+	if len(lines) == 0 {
+		return 0
+	}
+	_ = write(out, strings.Join(lines, "\n")+"\n")
+	return 2
+}
+
+// watcher is what a watch reads, so a test can stand in for gh, the status
+// file and the parent.
+type watcher struct {
+	every, status time.Duration
+	until         time.Time
+	open          func(context.Context) ([]int, error)
+	step          func(context.Context, int) (prStep, error)
+	sweep         func() *progress // this repo's sweep, or nil
+	parent        func() int
+}
+
+// watch is the lines to wake the session with, or none: at until, when a
+// gh call fails, or when its parent is gone (Claude Code has exited, and
+// the watch is handed to launchd or init). It compares each PR open at the
+// start with its step then, and the sweep with how it stood then. While
+// this repo's sweep runs, PRs are not compared: the sweep is taking their
+// steps, and its end wakes the session with what it did.
+func watch(ctx context.Context, w watcher) []string {
+	ctx, cancel := context.WithDeadline(ctx, w.until)
+	defer cancel()
+	ppid := w.parent()
+	nums, err := w.open(ctx)
+	if err != nil {
+		return nil
+	}
+	start := map[int]prStep{}
+	for _, n := range nums {
+		if start[n], err = w.step(ctx, n); err != nil {
+			return nil
+		}
+	}
+	slices.Sort(nums)
+	before := w.sweep()
+	prTick, statusTick := time.Tick(w.every), time.Tick(w.status)
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-statusTick:
+			if w.parent() != ppid {
+				return nil
+			}
+			if s := w.sweep(); ended(before, s) {
+				return sweepLines(s)
+			}
+		case <-prTick:
+			if running(w.sweep()) {
+				continue
+			}
+			var lines []string
+			for _, n := range nums {
+				now, err := w.step(ctx, n)
+				if err != nil {
+					return nil
+				}
+				if now.do != start[n].do || now.why != start[n].why {
+					lines = append(lines, now.line(n))
+				}
+			}
+			if len(lines) > 0 {
+				return lines
+			}
+		}
+	}
+}
+
+// prStep is the step sweepStep gives a PR, with its title; a merged or
+// closed PR's do is merged or closed.
+type prStep struct{ title, do, why string }
+
+// line is the PR's line in a wake: "#5 feat: x: dk: CI is failing: …".
+func (s prStep) line(n int) string {
+	line := fmt.Sprintf("#%d %s: %s", n, s.title, s.do)
+	if s.why != "" {
+		line += ": " + s.why
+	}
+	return line
+}
+
+// watchedPRs is the numbers of the repo's open PRs, drafts left out, as the
+// sweep takes them.
+func watchedPRs(ctx context.Context) ([]int, error) {
+	var open []pr
+	if err := ghJSON(ctx, &open, "pr", "list", "--state", "open", "--json", "number,isDraft"); err != nil {
+		return nil, err
+	}
+	var nums []int
+	for _, o := range open {
+		if !o.Draft {
+			nums = append(nums, o.Number)
+		}
+	}
+	return nums, nil
+}
+
+// prStepOf reads PR n as merge does and is the step a sweep would give it,
+// with the bench as last written: a watch benches no one.
+func prStepOf(ctx context.Context, n int) (prStep, error) {
+	p, threads, err := readPR(ctx, strconv.Itoa(n))
+	if err != nil {
+		return prStep{}, err
+	}
+	if p.State == "MERGED" || p.State == "CLOSED" {
+		return prStep{title: p.Title, do: strings.ToLower(p.State)}, nil
+	}
+	do, _, why := sweepStep(p, threads, benched(time.Now()))
+	return prStep{title: p.Title, do: do, why: why}, nil
+}
+
+// readSweep is the sweep's status file when it is repo's sweep; a missing or
+// half-written file, or another repo's sweep, is none.
+func readSweep(repo string) *progress {
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(sweepLog("")), "status.json"))
+	var p progress
+	if err != nil || json.Unmarshal(data, &p) != nil || p.Repo != repo {
+		return nil
+	}
+	return &p
+}
+
+// ended reports whether now is a sweep that has ended since before was read.
+func ended(before, now *progress) bool {
+	if now == nil || now.Ended == nil {
+		return false
+	}
+	return before == nil || before.Ended == nil || before.PID != now.PID || *before.Ended != *now.Ended
+}
+
+// running reports whether s is a sweep still at work: not ended, its pid alive.
+func running(s *progress) bool {
+	return s != nil && s.Ended == nil && alive(s.PID)
+}
+
+// sweepLines is an ended sweep's closing line, then each PR and bead it
+// did, with its outcome and why.
+func sweepLines(s *progress) []string {
+	lines := []string{"sweep ended: " + *s.Ended}
+	for _, d := range s.Done {
+		id := d.ID
+		if d.Kind == "pr" {
+			id = "#" + id
+		}
+		said := d.Outcome
+		switch {
+		case d.Why != "" && strings.HasPrefix(d.Why, d.Outcome):
+			said = d.Why // "left for dk: …", not "left: left for dk: …"
+		case d.Why != "":
+			said += ": " + d.Why
+		case d.Kind == "bead" && d.PR != 0:
+			said += fmt.Sprintf(" as #%d", d.PR)
+		}
+		lines = append(lines, id+" "+d.Title+": "+said)
+	}
+	return lines
+}
+
+// alive reports whether process pid runs (or runs as another user).
+func alive(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	err := syscall.Kill(pid, 0)
+	return err == nil || errors.Is(err, syscall.EPERM)
+}
+
+// watchLock takes the repo's watch lock, a file under the state directory
+// holding the watcher's pid, and is the open file, which holds it until
+// closed, and whether it was taken. The pid is a beacon for anyone looking;
+// the lock is an flock, which the kernel lets go when the watcher dies, so
+// a dead watcher's file is taken over and no two watchers can both take it.
+func watchLock(repo string) (*os.File, bool) {
+	path := filepath.Join(filepath.Dir(benchFile()), "watch", strings.ReplaceAll(strings.Trim(repo, "/"), "/", "-")+".pid")
+	if os.MkdirAll(filepath.Dir(path), 0o755) != nil {
+		return nil, false
+	}
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
+	if err != nil {
+		return nil, false
+	}
+	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil || f.Truncate(0) != nil {
+		_ = f.Close()
+		return nil, false
+	}
+	if _, err := f.WriteAt([]byte(strconv.Itoa(os.Getpid())+"\n"), 0); err != nil {
+		_ = f.Close()
+		return nil, false
+	}
+	return f, true
+}
