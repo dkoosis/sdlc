@@ -74,12 +74,14 @@ var fakes = map[string]string{
 case "$1 $2" in
 "pr list") case "$*" in *reviewRequests*) [ -e "$WORLD/gh/list-fails" ] && { echo 'net/http: TLS handshake timeout' >&2; exit 1; };; esac; f=pr-list-open; case "$*" in *--jq*) f=heads-$4;; *merged*) f=pr-list-merged;; esac;;
 "pr view") f=pr-view-$3; [ -e "$WORLD/gh/$f.hangs" ] && sleep 120; [ -e "$WORLD/gh/$f.next" ] && { cat "$WORLD/gh/$f"; mv "$WORLD/gh/$f.next" "$WORLD/gh/$f"; exit 0; };;
-"pr create") echo https://github.com/o/r/pull/9; exit 0;;
+"pr create") while [ $# -gt 0 ]; do [ "$1" = --body ] && printf %s "$2" > "$WORLD/gh/body"; shift; done; echo https://github.com/o/r/pull/9; exit 0;;
 "pr merge") [ ! -e "$WORLD/gh/merge-fails" ] || exit 1; rm -f "$WORLD"/gh/behind-*; exit;;
 "pr update-branch") echo 0 > "$WORLD/gh/behind-h$3"; exit 0;;
 "pr comment") [ ! -e "$WORLD/gh/comment-fails" ]; exit;;
 "api --method") p=$(cat); printf "%s\n" "$p" >> "$WORLD/gh/posted"; case "$p" in *'"line":'*) [ ! -e "$WORLD/gh/line-fails" ] || { echo 'HTTP 422: Line could not be resolved' >&2; exit 1; };; esac; exit 0;;
 "api graphql") f=threads; case "$*" in *ReviewRequestedEvent*) f=requested;; *"search("*) f=merged-threads;; esac;;
+"api --paginate") n=${4#*/pulls/}; f=${4##*/}-${n%%/*};;
+"api -H") f=diff-${4##*/};;
 "api repos/"*/statuses) [ ! -e "$WORLD/gh/rating-fails" ] || exit 1; cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
 "api repos/"*/statuses/*) [ -e "$WORLD/gh/slow" ] && sleep 2.5; exit 0;;
 "api /copilot_internal/user") [ -e "$WORLD/hang" ] && sleep 30; f=copilot; [ -e "$WORLD/gh/copilot" ] || { echo 'HTTP 500' >&2; exit 1; };;
@@ -875,7 +877,7 @@ cat "$WORLD/answer"`)
 		if err != nil || !pushed(w, bead) {
 			t.Fatalf("a declined P1 still stopped the push: %v\n%s", err, got)
 		}
-		if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nsonnet: 0 fixed since the first read\n- declined P1 cmd/x.go:2 the gate leaks: it is closed by the caller\n") || strings.Contains(c, "gone") {
+		if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nsonnet, $0.24: 1 findings, 0 fixed, 1 declined\n- declined P1 cmd/x.go:2 the gate leaks: it is closed by the caller\n") || strings.Contains(c, "gone") {
 			t.Errorf("the body lacks the declined finding and its why, or keeps a dropped one; calls:\n%s", c)
 		}
 		answer := func(a string) {
@@ -888,7 +890,7 @@ cat "$WORLD/answer"`)
 			t.Fatalf("a P2 found on a later read did not stop the push:\n%s", got)
 		}
 		answer(`{"findings":0}`)
-		if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err != nil || !strings.Contains(w.calls(), "pr edit 9 --body "+shape+"\n## Pre-push review\n\nnone found by sonnet, 2 fixed since the first read\n") {
+		if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err != nil || !strings.Contains(w.calls(), "pr edit 9 --body "+shape+"\n## Pre-push review\n\nsonnet, $0.48: 2 findings, 2 fixed, 0 declined\n") {
 			t.Errorf("a review that found none did not ship with 'none found': %v\n%s\ncalls:\n%s", err, got, w.calls())
 		}
 	})
@@ -941,6 +943,59 @@ func TestScenarioShipRefusesBadBodyBeforePushing(t *testing.T) {
 	goodGot, goodErr := w.sdlc("", "ship", "--closes", "none", "--title", "feat: already open")
 	if goodErr != nil || !strings.HasPrefix(goodGot, "pushed "+bead+"-bad to #99\n") || strings.Contains(w.calls(), "pr edit") {
 		t.Fatalf("ship with no body should only push to an already-open PR; got %v\n%s", goodErr, goodGot)
+	}
+}
+
+// A PR ship opens carries its pre-push read's model, cost over every read
+// of the branch, finding count, and how many were fixed and declined, in
+// its Pre-push review section; once merged, --outcomes reads them back as
+// the pre-push reviewer's line, beside a bot's findings read from the PR's
+// inline comments and the diff of each commit authored after them.
+func TestScenarioShipRecordsPrePush(t *testing.T) {
+	const shape = "Ship records the read.\n\nMeets R1.\n\n- [x] ship records the read. `TestShip`\n"
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.bd("update", bead, "--acceptance", "ship records the read.")
+	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
+exit 0`)
+	w.script("claude", noPlugins+`cat > /dev/null
+cat "$WORLD/answer"`)
+	e, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 1000, "total_cost_usd": 0.12, "result": `{"path":"cmd/x.go","line":2,"severity":"P1","title":"the gate leaks","body":"it does"}`})
+	w.write("answer", string(e)+"\n")
+	w.git("switch", "-q", "-c", bead+"-read")
+	w.write("work/cmd/x.go", "package main\n// read\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "read")
+	head := w.git("rev-parse", "HEAD")
+	w.write("gh/pr-view-"+bead+"-read", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+head+`",`, 1))
+	if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship records the read"); err == nil {
+		t.Fatalf("an unanswered P1 did not stop the push:\n%s", got)
+	}
+	got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship records the read", "--despite", "the gate leaks: it is closed by the caller")
+	if err != nil {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	body, _ := os.ReadFile(w.dir + "/gh/body")
+	if want := "## Pre-push review\n\nsonnet, $0.24: 1 findings, 0 fixed, 1 declined\n- declined P1 cmd/x.go:2 the gate leaks: it is closed by the caller\n"; !strings.Contains(string(body), want) {
+		t.Fatalf("the body lacks the read's model, cost and counts; want %q in:\n%s", want, body)
+	}
+	// merged, with cubic's finding at line 2, left an hour ago, and a commit
+	// authored since that changed line 3
+	at := time.Now().UTC().Format(time.RFC3339)
+	merged, _ := json.Marshal([]map[string]any{{"number": 9, "title": "feat: ship records the read", "mergedAt": at, "headRefOid": head, "body": string(body),
+		"reviews": []map[string]any{{"author": map[string]string{"login": "cubic-dev-ai"}, "body": "1 issue found", "submittedAt": at}}}})
+	w.write("gh/pr-list-merged", string(merged))
+	w.write("gh/comments-9", `[[{"id":1,"path":"cmd/x.go","original_line":2,"created_at":"`+time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)+`","body":"a leak","user":{"login":"cubic-dev-ai[bot]"}}]]`)
+	w.write("gh/commits-9", `[[{"sha":"`+head+`","commit":{"author":{"date":"`+at+`"}}}]]`)
+	w.write("gh/diff-"+head, "--- a/cmd/x.go\n+++ b/cmd/x.go\n@@ -1,3 +1,3 @@\n package main\n // read\n-\n+// more\n")
+	got, err = w.sdlc("", "--outcomes")
+	for _, want := range []string{
+		"cubic: 1 findings, 1 addressed, 0 declined, $40.00 per addressed finding\n",
+		"pre-push: 1 findings, 0 addressed, 1 declined, $0.24 for none addressed\n",
+	} {
+		if err != nil || !strings.Contains(got, want) {
+			t.Errorf("--outcomes lacks %q: %v\n%s", want, err, got)
+		}
 	}
 }
 

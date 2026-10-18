@@ -7,6 +7,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -41,12 +42,18 @@ func outcomes(ctx context.Context) (string, error) {
 	if err == nil {
 		fixes, err = readFixes(ctx, bugFixes(all, prs, byID))
 	}
+	var remarks map[int][]remark
+	var commits map[int][]change
+	if err == nil {
+		remarks, commits, err = readFindings(ctx, prs)
+	}
 	if err != nil {
 		return "", err
 	}
 	var b strings.Builder
 	b.WriteString(prLines(prs, fixes))
 	b.WriteString(botRates(prs, fixes))
+	b.WriteString(addressed(prs, remarks, commits))
 	b.WriteString(followed(hs, byID, all, time.Now()))
 	for _, line := range paces(time.Now(), true) {
 		b.WriteString(line + "\n")
@@ -108,6 +115,170 @@ func botRates(prs []pr, fixes []fix) string {
 	}
 	fmt.Fprintf(&b, "no bot: %d of %d unreviewed PRs fixed later\n", fixed[""], reviewed[""])
 	return b.String()
+}
+
+// remark is an inline review comment on a PR, as gh api pulls/N/comments
+// gives it: a finding, or with ReplyTo, a reply in a finding's thread. Line
+// is where it was left, which a later commit may have moved.
+type remark struct {
+	ID      int       `json:"id"`
+	ReplyTo int       `json:"in_reply_to_id"`
+	Path    string    `json:"path"`
+	Line    int       `json:"original_line"`
+	Body    string    `json:"body"`
+	At      time.Time `json:"created_at"`
+	User    struct {
+		Login string `json:"login"`
+	} `json:"user"`
+}
+
+// change is a commit on a PR: when it was authored, and its diff.
+type change struct {
+	at   time.Time
+	diff string
+}
+
+// reviewer is who left r: the bot whose login it carries (copilot's inline
+// comments come from "Copilot", not its review's login), claude for the
+// Claude reviewer's, posted from dk's login under claudeMark, else the
+// login, dk's own.
+func (r remark) reviewer() string {
+	if strings.HasPrefix(r.Body, claudeMark) {
+		return claude.name
+	}
+	login := strings.TrimSuffix(r.User.Login, "[bot]")
+	for _, b := range rotation {
+		if b.login == login || strings.EqualFold(b.name, login) {
+			return b.name
+		}
+	}
+	return login
+}
+
+// readFindings reads each PR's inline review comments and, on a PR with a
+// finding, the PR's commits authored after its first finding, each with
+// its diff. The PR's commits are read as they were merged, by author date:
+// a rebase rewrites them and the commit a finding was left on, but keeps
+// when each was authored, so a finding's own commit is never counted as a
+// change after it.
+func readFindings(ctx context.Context, prs []pr) (map[int][]remark, map[int][]change, error) {
+	remarks, commits := map[int][]remark{}, map[int][]change{}
+	for _, p := range prs {
+		var pages [][]remark
+		if err := ghJSON(ctx, &pages, "api", "--paginate", "--slurp", fmt.Sprintf("repos/{owner}/{repo}/pulls/%d/comments", p.Number)); err != nil {
+			return nil, nil, err
+		}
+		var first time.Time
+		for _, page := range pages {
+			remarks[p.Number] = append(remarks[p.Number], page...)
+			for _, r := range page {
+				if r.ReplyTo == 0 && (first.IsZero() || r.At.Before(first)) {
+					first = r.At
+				}
+			}
+		}
+		if first.IsZero() {
+			continue
+		}
+		var listed [][]struct {
+			SHA    string `json:"sha"`
+			Commit struct {
+				Author struct {
+					Date time.Time `json:"date"`
+				} `json:"author"`
+			} `json:"commit"`
+		}
+		if err := ghJSON(ctx, &listed, "api", "--paginate", "--slurp", fmt.Sprintf("repos/{owner}/{repo}/pulls/%d/commits", p.Number)); err != nil {
+			return nil, nil, err
+		}
+		for _, page := range listed {
+			for _, c := range page {
+				if !c.Commit.Author.Date.After(first) {
+					continue
+				}
+				diff, err := command(ctx, "gh", "api", "-H", "Accept: application/vnd.github.diff", "repos/{owner}/{repo}/commits/"+c.SHA)
+				if err != nil {
+					return nil, nil, err
+				}
+				commits[p.Number] = append(commits[p.Number], change{c.Commit.Author.Date, diff})
+			}
+		}
+	}
+	return remarks, commits, nil
+}
+
+// fees is each paid bot's monthly fee in dollars (REVIEWERS.md, Paid by).
+// A review costs the fee over the reviews the bot posted that month.
+var fees = map[string]float64{cubic.name: 40, codex.name: 20, copilot.name: 10}
+
+// prePush finds, in a PR body's Pre-push review section (Ship.review),
+// the read's model, cost, findings, and how many were fixed and declined.
+var prePush = regexp.MustCompile(`(?m)^\w+, \$(\d+\.\d+): (\d+) findings, (\d+) fixed, (\d+) declined`)
+
+// addressed is a line for each reviewer with a finding on prs: its
+// findings, how many were addressed, how many declined, and its dollars
+// per addressed finding, so dk can compare reviewers on one scale. A
+// bot's finding is a remark that is not a reply; it is addressed when a
+// commit of the PR authored after it (commits) changed its file within 3
+// lines (Bosu, Greiler and Bird 2015, with 3 for drift), else declined
+// when a reply answers it. The pre-push read's come from the PR body: the
+// blocking findings fixed since its first read are addressed. A paid bot
+// is priced from fees; the pre-push read from what claude reported; the
+// rest, dk's own review among them, are not priced.
+func addressed(prs []pr, remarks map[int][]remark, commits map[int][]change) string {
+	found, done, declined, cost := map[string]int{}, map[string]int{}, map[string]int{}, map[string]float64{}
+	reviews := map[string]int{} // a bot's reviews in a month, by name and month
+	for _, p := range prs {
+		if name, s := reviewOn(p); fees[name] > 0 {
+			reviews[name+s.At.Format("2006-01")]++
+		}
+	}
+	for _, p := range prs {
+		if name, s := reviewOn(p); fees[name] > 0 {
+			cost[name] += fees[name] / float64(reviews[name+s.At.Format("2006-01")])
+		}
+		if m := prePush.FindStringSubmatch(p.Body); m != nil {
+			dollars, _ := strconv.ParseFloat(m[1], 64)
+			n, _ := strconv.Atoi(m[2])
+			fixed, _ := strconv.Atoi(m[3])
+			refused, _ := strconv.Atoi(m[4])
+			found["pre-push"] += n
+			done["pre-push"] += fixed
+			declined["pre-push"] += refused
+			cost["pre-push"] += dollars
+		}
+		for _, r := range remarks[p.Number] {
+			if r.ReplyTo != 0 {
+				continue
+			}
+			name := r.reviewer()
+			found[name]++
+			switch {
+			case slices.ContainsFunc(commits[p.Number], func(c change) bool { return c.at.After(r.At) && near(changed(c.diff)[r.Path], r.Line) }):
+				done[name]++
+			case slices.ContainsFunc(remarks[p.Number], func(o remark) bool { return o.ReplyTo == r.ID }):
+				declined[name]++
+			}
+		}
+	}
+	var b strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(found)) {
+		per := "not priced"
+		switch {
+		case cost[name] > 0 && done[name] > 0:
+			per = fmt.Sprintf("$%.2f per addressed finding", cost[name]/float64(done[name]))
+		case cost[name] > 0:
+			per = fmt.Sprintf("$%.2f for none addressed", cost[name])
+		}
+		fmt.Fprintf(&b, "%s: %d findings, %d addressed, %d declined, %s\n", name, found[name], done[name], declined[name], per)
+	}
+	return b.String()
+}
+
+// near is whether hs, the old lines a later diff changed in a file, come
+// within 3 lines of line.
+func near(hs []hunk, line int) bool {
+	return slices.ContainsFunc(hs, func(h hunk) bool { return line >= h.start-3 && line <= h.start+max(h.n, 1)+2 })
 }
 
 // handoff is a handoff comment: when it was written and the step its next:
@@ -280,10 +451,16 @@ func readFixes(ctx context.Context, prs []pr) ([]fix, error) {
 		}
 		f := fix{line: fmt.Sprintf("#%d %s", p.Number, p.Title), at: p.MergedAt}
 		diff, err := command(ctx, "git", "diff", "-U0", "--no-renames", hash+"^", hash)
-		for path, ranges := range changed(diff) {
+		for path, hunks := range changed(diff) {
+			args := []string{"blame", "--porcelain"}
+			for _, h := range hunks {
+				if h.n > 0 {
+					args = append(args, "-L", fmt.Sprintf("%d,%d", h.start, h.start+h.n-1))
+				}
+			}
 			var blame string
-			if err == nil {
-				blame, err = command(ctx, "git", append(append([]string{"blame", "--porcelain"}, ranges...), hash+"^", "--", path)...)
+			if err == nil && len(args) > 2 {
+				blame, err = command(ctx, "git", append(args, hash+"^", "--", path)...)
 			}
 			for _, m := range wroteBy.FindAllStringSubmatch(blame, -1) {
 				f.wrote = append(f.wrote, m[1])
@@ -300,18 +477,48 @@ func readFixes(ctx context.Context, prs []pr) ([]fix, error) {
 // mergedAs finds the "(#N)" that ends a squash-merge commit's subject.
 var mergedAs = regexp.MustCompile(`(\(#\d+\))$`)
 
-// changed is, for each file a diff -U0 changes, the -L ranges of the old
-// lines it changed or removed; a hunk that only adds lines has none.
-func changed(diff string) map[string][]string {
-	out, path := map[string][]string{}, ""
+// hunk is a run of old lines a diff changed or removed: the first and how
+// many; a run of added lines is 0 lines after the one it follows.
+type hunk struct{ start, n int }
+
+// changed is, for each file a unified diff changes, its hunks, read from
+// the lines inside each "@@" rather than its header, so git's -U0 and
+// GitHub's diffs, with 3 lines of context, read the same. A new file
+// changes no old line.
+func changed(diff string) map[string][]hunk {
+	out, path, old := map[string][]hunk{}, "", 0
 	for line := range strings.Lines(diff) {
-		if p, ok := strings.CutPrefix(line, "--- a/"); ok {
-			path = strings.TrimSpace(p)
+		hs := out[path]
+		last := hunk{}
+		if len(hs) > 0 {
+			last = hs[len(hs)-1]
 		}
-		start, n := 0, 1 // "@@ -14 +14 @@" is one line
-		_, _ = fmt.Sscanf(line, "@@ -%d,%d", &start, &n)
-		if start > 0 && n > 0 {
-			out[path] = append(out[path], "-L", fmt.Sprintf("%d,%d", start, start+n-1))
+		switch {
+		case strings.HasPrefix(line, "--- a/"):
+			path = strings.TrimSpace(strings.TrimPrefix(line, "--- a/"))
+		case strings.HasPrefix(line, "--- /dev/null"):
+			path = ""
+		case strings.HasPrefix(line, "+++ "):
+		case strings.HasPrefix(line, "@@ -"):
+			start, n := 0, 1 // "@@ -14 +14 @@" is one line
+			_, _ = fmt.Sscanf(line, "@@ -%d,%d", &start, &n)
+			old = start
+			if n == 0 {
+				old++ // a hunk that only adds names the line before it
+			}
+		case strings.HasPrefix(line, "-"):
+			if last.n > 0 && last.start+last.n == old {
+				hs[len(hs)-1].n++
+			} else {
+				out[path] = append(hs, hunk{old, 1})
+			}
+			old++
+		case strings.HasPrefix(line, "+"):
+			if path != "" && (len(hs) == 0 || last.start+max(last.n, 1) != old) {
+				out[path] = append(hs, hunk{old - 1, 0})
+			}
+		default:
+			old++
 		}
 	}
 	return out
