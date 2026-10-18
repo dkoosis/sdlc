@@ -378,8 +378,9 @@ func TestScenarioWatchReplaces(t *testing.T) {
 	}
 }
 
-// A rebuild that fails exits 1, which shows dk a hook error, not 2, which
-// would wake the session, end its turn and start the failing build again.
+// A rebuild that fails under watch exits 1, which shows dk a hook error,
+// not 2, which would wake the session, end its turn and start the failing
+// build again; under guard it exits 2, which refuses the call.
 func TestRebuildFailureWakesNoOne(t *testing.T) {
 	root := t.TempDir()
 	must(t, os.MkdirAll(root+"/bin", 0o755))
@@ -388,9 +389,11 @@ func TestRebuildFailureWakesNoOne(t *testing.T) {
 	must(t, err)
 	must(t, os.WriteFile(root+"/bin/sdlc", script, 0o755))
 	fakeBins(t, t.TempDir(), map[string]string{"make": "exit 2"})
-	err = exec.Command(root+"/bin/sdlc", "watch").Run()
-	if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 1 {
-		t.Errorf("a failed rebuild ended with %v; want exit 1", err)
+	for command, want := range map[string]int{"watch": 1, "guard": 2} {
+		err = exec.Command(root+"/bin/sdlc", command).Run()
+		if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != want {
+			t.Errorf("a failed rebuild under %s ended with %v; want exit %d", command, err, want)
+		}
 	}
 }
 
