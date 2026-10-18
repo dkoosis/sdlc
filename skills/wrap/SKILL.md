@@ -28,3 +28,7 @@ dk, in a few lines:
 
 1. What was added, and what was removed or refused?
 2. Does the epic still serve the North Star? Name the measure it moves. Do its beads add up to its goal?
+
+These lines become the recap the next banner shows, read by someone who
+sees only the banner: no "above", "below" or "the questions"; name each
+thing by its id, or by the words the banner shows.
