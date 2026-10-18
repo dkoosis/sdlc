@@ -1423,7 +1423,8 @@ cat "$WORLD/answer"`)
 	}
 	if strings.Contains(w.calls(), "pr comment 6") {
 		t.Errorf("a bot was asked; calls:\n%s", w.calls())
-	}	// The banner's step does the same by hand.
+	}
+	// The banner's step does the same by hand.
 	if got, err := w.sdlc("", "review", "--pr", "6"); err != nil || !strings.Contains(got, "posted on #6") {
 		t.Errorf("sdlc review --pr: got %v\n%s", err, got)
 	}
