@@ -32,7 +32,7 @@ func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "sdlc-scenarios")
 	sdlcBin, bdTemplate, gitConfig = filepath.Join(dir, "sdlc"), filepath.Join(dir, "template"), filepath.Join(dir, "gitconfig")
 	if err == nil {
-		err = os.WriteFile(gitConfig, []byte("[user]\nname=a\nemail=a@b\n[init]\ndefaultBranch=main\n[commit]\ngpgsign=false\n[core]\nhooksPath=/dev/null\n"), 0o644)
+		err = os.WriteFile(gitConfig, []byte("[user]\nname=a\nemail=a@b\n[init]\ndefaultBranch=main\n[commit]\ngpgsign=false\n[core]\nhooksPath=/dev/null\n[gc]\nauto=0\n[maintenance]\nauto=false\n"), 0o644)
 	}
 	if err != nil {
 		panic(err)
