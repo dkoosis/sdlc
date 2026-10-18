@@ -331,6 +331,7 @@ type event struct {
 			Text string `json:"text"`
 		} `json:"content"`
 	} `json:"message"`
+	Result     string   `json:"result"` // what it answered, in the result event
 	DurationMS int64    `json:"duration_ms"`
 	Cost       *float64 `json:"total_cost_usd"` // null when the builder cannot say
 }

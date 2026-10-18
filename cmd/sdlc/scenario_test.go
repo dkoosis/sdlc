@@ -1404,6 +1404,39 @@ func TestScenarioWrap(t *testing.T) {
 	}
 }
 
+// wrap gives the session's bead titles one cold read, on fable with no
+// tools, telling it only each title's id and epic, and prints each title it
+// flags with the reason: here a part named for the whole. When claude
+// fails, wrap prints the same gate, one line saying the cold read did not
+// run, and still exits 0.
+func TestScenarioWrapColdRead(t *testing.T) {
+	w := newWorld(t)
+	w.env = append(w.env, "CLAUDE_CODE_SESSION_ID=s1")
+	w.write(strings.TrimPrefix(transcripts(w.dir, w.work), w.dir+"/")+"/s1.jsonl", `{"type":"user","timestamp":"2026-01-02T03:04:05.000Z"}`+"\n")
+	epic, plain := w.epic()
+	seat := w.bd("create", "car seat inflates a bag when the car stops fast", "--parent", epic, "--silent")
+	answer, _ := json.Marshal("```json\n" + `[{"id":"` + seat + `","reads_as":"a seat","flag":true,"reason":"names the seat, a part, for the car"},` +
+		`{"id":"` + plain + `","reads_as":"builds it","flag":false,"reason":""}]` + "\n```")
+	w.script("claude", noPlugins+`echo "$*" > "$WORLD/argv"; cat > "$WORLD/prompt"
+printf '%s\n' '{"type":"result","result":`+string(answer)+`}'`)
+	got, err := w.sdlc("", "wrap")
+	flagged := "titles the cold read flags:\n  " + seat + " car seat inflates a bag when the car stops fast: names the seat, a part, for the car"
+	if err != nil || !strings.HasSuffix(got, flagged) || strings.Contains(got, plain+" Build it:") {
+		t.Fatalf("got %v\n%s\nwant it to end %q", err, got, flagged)
+	}
+	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--model fable --max-budget-usd 1 --tools") || !strings.Contains(string(a), "--strict-mcp-config") {
+		t.Errorf("argv: %s", a)
+	}
+	if p, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(p), seat+" | epic: Ship it | title: car seat inflates") || strings.Contains(string(p), "Goal: x") {
+		t.Errorf("prompt: %s", p)
+	}
+	w.script("claude", noPlugins+"exit 1")
+	failed, err := w.sdlc("", "wrap")
+	if want := strings.TrimSuffix(got, flagged) + "cold read did not run: claude: exit status 1"; err != nil || failed != want {
+		t.Errorf("claude fails: got %v\n%s\nwant\n%s", err, failed, want)
+	}
+}
+
 // wrap --tidy-only --unattended, as the plugin's mod runs it: while loto
 // shows another session holding the repo, it removes no worktree and says so,
 // and still deletes merged branches. With no peer, it tidies, names each lock
