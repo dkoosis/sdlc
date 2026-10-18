@@ -13,7 +13,6 @@ type state struct {
 	epic        bead
 	total       int
 	open, ready []bead
-	comments    []comment
 	prs         []pr
 	prUnknown   bool
 	benched     map[string]bool
@@ -128,9 +127,6 @@ func (s state) next() step {
 	case s.total == 0:
 		return step{stage: "plan", do: "break the epic into beads, each titled with what will be true when it's done", why: "the goal is written but nothing is broken out to build", skill: "sdlc:task"}
 	}
-	if asks(s.comments) && !slices.ContainsFunc(s.open, needsDK) {
-		return step{stage: "plan", do: `open a bead for the question in the epic's last comment: bd create "dk decides …" --parent ` + s.epic.ID + " --labels needs-dk", why: "the epic's last comment asks a question and no open bead is labeled needs-dk, so nothing shows dk that it waits on him", skill: "mnemd:decision"}
-	}
 	if b, ok := s.toBuild(nil); ok && b.Status == "in_progress" {
 		return step{stage: "build", do: "continue " + b.ID + ": " + b.Title, why: "it is already started: finish it before starting more"}
 	} else if ok {
@@ -151,11 +147,7 @@ func (s state) next() step {
 	if len(s.open) > 0 {
 		return step{stage: "build", do: "every open bead is blocked: see bd blocked", why: "no open bead can start until what blocks it is done"}
 	}
-	spec := ""
-	if _, after, ok := strings.Cut("\n"+s.epic.Description, "\nSpec: "); ok && !strings.HasPrefix(after, "none") {
-		spec = "open its Spec: line as a PR to SPEC.md for dk, "
-	}
-	return step{stage: "learn", do: "every bead is closed: have someone who didn't build it check the epic against its goal, " + spec + "then close it", why: "closed beads don't prove the epic met its goal"}
+	return step{stage: "learn", do: "every bead is closed: have someone who didn't build it check the epic against its goal, open its requirements as a PR to SPEC.md for dk when SPEC.md does not hold them yet, then close it", why: "closed beads don't prove the epic met its goal"}
 }
 
 // toBuild is the bead to build next: one already started, then one bd says
@@ -193,21 +185,6 @@ func (s state) wakesFirst() (bead, bool) {
 
 func needsDK(b bead) bool {
 	return slices.Contains(b.Labels, "needs-dk")
-}
-
-// asks is whether the epic's newest comment, a handoff or a note, has a line
-// that ends in a question. A question goes to dk as a needs-dk bead (SPEC.md,
-// R6); one left in a comment is counted nowhere.
-func asks(comments []comment) bool {
-	if len(comments) == 0 {
-		return false
-	}
-	for line := range strings.SplitSeq(comments[len(comments)-1].Text, "\n") {
-		if strings.HasSuffix(strings.TrimSpace(line), "?") {
-			return true
-		}
-	}
-	return false
 }
 
 // cutNext splits a handoff at its own "next:", however spelled: the text

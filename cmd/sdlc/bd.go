@@ -3,25 +3,25 @@ package main
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"strings"
 )
 
 // bead is the part of a bd issue the engine reads.
 type bead struct {
-	ID          string   `json:"id"`
-	Title       string   `json:"title"`
-	Description string   `json:"description"`
-	Acceptance  string   `json:"acceptance_criteria"`
-	Status      string   `json:"status"`
-	Type        string   `json:"issue_type"`
-	Labels      []string `json:"labels"`
-	Parent      string   `json:"parent"`
-	CreatedAt   string   `json:"created_at"`
-	ClosedAt    string   `json:"closed_at"`
-	UpdatedAt   string   `json:"updated_at"`
-	Comments    int      `json:"comment_count"`
-	DeferUntil  string   `json:"defer_until"`
+	ID          string         `json:"id"`
+	Title       string         `json:"title"`
+	Description string         `json:"description"`
+	Acceptance  string         `json:"acceptance_criteria"`
+	Status      string         `json:"status"`
+	Type        string         `json:"issue_type"`
+	Labels      []string       `json:"labels"`
+	Parent      string         `json:"parent"`
+	CreatedAt   string         `json:"created_at"`
+	ClosedAt    string         `json:"closed_at"`
+	UpdatedAt   string         `json:"updated_at"`
+	Comments    int            `json:"comment_count"`
+	DeferUntil  string         `json:"defer_until"`
+	Metadata    map[string]any `json:"metadata"`
 }
 
 // comment is a note on a bead. A handoff, which sessions once wrote, is a
@@ -31,7 +31,7 @@ type comment struct {
 	CreatedAt string `json:"created_at"`
 }
 
-// epicState reads the epic's beads and comments from bd. Old stage moves
+// epicState reads the epic's beads from bd. Old stage moves
 // are recorded as event beads; they are not work.
 func epicState(ctx context.Context, epic bead) (state, error) {
 	s := state{epic: epic}
@@ -40,9 +40,6 @@ func epicState(ctx context.Context, epic bead) (state, error) {
 		return s, err
 	}
 	if err := bdJSON(ctx, &s.ready, "ready", "--parent", epic.ID); err != nil {
-		return s, err
-	}
-	if err := bdJSON(ctx, &s.comments, "comments", epic.ID); err != nil {
 		return s, err
 	}
 	for _, b := range beads {
@@ -118,8 +115,12 @@ func openWork(ctx context.Context) (epics, drift []bead, err error) {
 	return epics, drift, nil
 }
 
-// briefID is the nug id an epic's body names its brief by.
-var briefID = regexp.MustCompile(`Brief: nug ([0-9a-f]+)`)
+// brief is the nug id of the epic's brief, from its bd metadata; "" when it
+// has none. Nothing in a bead's body or comments names it (SPEC.md R24).
+func (b bead) brief() string {
+	id, _ := b.Metadata["brief"].(string)
+	return strings.TrimSpace(id)
+}
 
 // goal is the line under an epic in the banner: the first sentence of the
 // paragraph under its ## Goal heading (skills/epic/assets/template.md),

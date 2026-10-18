@@ -39,9 +39,7 @@ func TestNext(t *testing.T) {
 		{"blocked", goal, 1, []bead{blocked}, nil, "blocked", "build"},
 		{"blocked and deferred", goal, 2, []bead{blocked, sooner}, nil, "blocked", "build"},
 		{"all deferred, none dated", goal, 6, []bead{iced}, nil, "wait for e.7", "build"},
-		{"all closed", goal, 3, nil, nil, "check the epic against its goal, then close it", "learn"},
-		{"all closed, Spec: none", bead{Description: goal.Description + "\nSpec: none\n"}, 3, nil, nil, "check the epic against its goal, then close it", "learn"},
-		{"all closed, a spec change", bead{Description: goal.Description + "\nSpec: adds R16, sweep\n"}, 3, nil, nil, "open its Spec: line as a PR to SPEC.md", "learn"},
+		{"all closed, no Spec: line", goal, 3, nil, nil, "check the epic against its goal, open its requirements as a PR to SPEC.md for dk when SPEC.md does not hold them yet, then close it", "learn"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -54,28 +52,20 @@ func TestNext(t *testing.T) {
 	}
 }
 
-// A question in the epic's newest comment with no needs-dk bead open is the
-// step: label it, so dk's count of what waits on him can see it.
-func TestNextQuestion(t *testing.T) {
-	var (
-		ready    = bead{ID: "e.2", Title: "B", Status: "open"}
-		ask      = bead{ID: "e.4", Title: "Where?", Status: "open", Labels: []string{"needs-dk"}}
-		question = []comment{{Text: "a note"}, {Text: "handoff:\nwhere: PR 9 is open. Should the rule go?\nnext: e.2"}}
-	)
-	for _, tt := range []struct {
-		name     string
-		open     []bead
-		comments []comment
-		want     string
-	}{
-		{"a question, no needs-dk bead", []bead{ready}, question, "--parent e --labels needs-dk"},
-		{"a question with its bead", []bead{ready, ask}, question, "start e.2"},
-		{"an older question, answered since", []bead{ready}, append(question, comment{Text: "dk: yes."}), "start e.2"},
-	} {
-		s := state{epic: bead{ID: "e", Description: "Goal: x. North Star measure: y"}, total: 2, open: tt.open, ready: []bead{ready}, comments: tt.comments}
-		if got := s.next(); !strings.Contains(got.do, tt.want) || got.why == "" {
-			t.Errorf("%s: next = %+v, want %q", tt.name, got, tt.want)
-		}
+// A question in the epic's newest comment does not steer the step: the
+// engine reads no words in comments (SPEC.md R24), so the report names the
+// step it names with no comment.
+func TestScenarioNextIgnoresQuestion(t *testing.T) {
+	w := newWorld(t)
+	epic, bead := w.epic()
+	before, err := w.sdlc("")
+	must(t, err)
+	w.bd("comments", "add", epic, "handoff:\nwhere: PR 9 is open. Should the rule go?")
+	after, err := w.sdlc("")
+	must(t, err)
+	want := "▶ Next (build): start " + bead
+	if !strings.Contains(before, want) || !strings.Contains(after, want) {
+		t.Errorf("want %q with and without the question; got\n%s\nthen\n%s", want, before, after)
 	}
 }
 
