@@ -805,7 +805,7 @@ const unreviewedNote = "Merged with no bot review"
 // say so already. The merge is never silent, whoever merged it (sdlc-sow,
 // story 5).
 func unreviewed(p pr, now time.Time) string {
-	if reviewedBy(p) != "" || reviewer(p, nil) == "" || slices.ContainsFunc(p.Comments, func(c say) bool { return strings.HasPrefix(c.Body, unreviewedNote) }) {
+	if settled(p) || reviewer(p, nil) == "" {
 		return ""
 	}
 	var out []string
@@ -816,6 +816,12 @@ func unreviewed(p pr, now time.Time) string {
 		return unreviewedNote
 	}
 	return unreviewedNote + ": " + strings.Join(out, ", ")
+}
+
+// settled is whether a merged p needs no note whatever its rating: a bot
+// reviewed it, or it says so already.
+func settled(p pr) bool {
+	return reviewedBy(p) != "" || slices.ContainsFunc(p.Comments, func(c say) bool { return strings.HasPrefix(c.Body, unreviewedNote) })
 }
 
 // sayUnreviewed posts unreviewed's comment on a merged p, if it has one.
