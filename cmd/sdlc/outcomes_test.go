@@ -121,11 +121,74 @@ func TestBotRates(t *testing.T) {
 	}
 }
 
+// changed reads the old lines a diff changes or removes, from git's -U0 and
+// from GitHub's, with 3 lines of context: a run of added lines is a hunk of
+// 0 lines after the line it follows, and a new file changes no old line.
 func TestChanged(t *testing.T) {
-	diff := "--- a/README.md\n+++ b/README.md\n@@ -14 +14 @@ x\n-a\n+b\n@@ -20,3 +20,0 @@\n@@ -30,0 +31,2 @@\n--- /dev/null\n+++ b/new.go\n@@ -0,0 +1 @@\n"
+	diff := "--- a/README.md\n+++ b/README.md\n@@ -14 +14 @@ x\n-a\n+b\n@@ -20,3 +20,0 @@\n-c\n-d\n-e\n@@ -30,0 +31,2 @@\n+f\n+g\n" +
+		"--- a/ctx.go\n+++ b/ctx.go\n@@ -10,7 +10,8 @@\n a\n b\n c\n-d\n+D\n+E\n e\n f\n g\n" +
+		"--- /dev/null\n+++ b/new.go\n@@ -0,0 +1 @@\n+n\n"
 	got := changed(diff)
-	if want := []string{"-L", "14,14", "-L", "20,22"}; len(got) != 1 || !slices.Equal(got["README.md"], want) {
-		t.Errorf("got %v, want README.md %v", got, want)
+	want := map[string][]hunk{"README.md": {{14, 1}, {20, 3}, {30, 0}}, "ctx.go": {{13, 1}}}
+	if len(got) != 2 || !slices.Equal(got["README.md"], want["README.md"]) || !slices.Equal(got["ctx.go"], want["ctx.go"]) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// addressed is a line for each reviewer with a finding: a finding is
+// addressed when a commit authored after it changed its file within 3
+// lines (cubic's at line 10, with line 12 changed an hour later), declined
+// when it has a reply and no such change (line 22, 10 lines off; the
+// commit that changed line 22 came before the finding), and neither
+// otherwise (#2, with no later commit). A paid bot's review costs its
+// monthly fee over its reviews that month: cubic's two in October are $20
+// each, $40 for its one addressed finding. The pre-push read is read back
+// from the PR body, its cost over what it fixed; a Claude PR review with
+// no cost on the PR, and dk, are not priced.
+func TestAddressed(t *testing.T) {
+	oct := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	review := func(login, body string, at time.Time) []say {
+		s := say{Body: body, At: at}
+		s.Author.Login = login
+		return []say{s}
+	}
+	left := func(id int, login, path string, line int) remark {
+		r := remark{ID: id, Path: path, Line: line, Body: "a finding", At: oct.Add(time.Hour)}
+		r.User.Login = login
+		return r
+	}
+	prs := []pr{
+		{Number: 1, Head: "h1", MergedAt: oct, Reviews: review("cubic-dev-ai", "", oct)},
+		{Number: 2, Head: "h2", MergedAt: oct, Reviews: review("cubic-dev-ai", "", oct.AddDate(0, 0, 3))},
+		{Number: 3, Head: "h3", MergedAt: oct, Reviews: review("dkoosis", "Review: claude/sonnet\n\n1 findings, each on its line", oct)},
+		{Number: 4, Head: "h4", MergedAt: oct, Body: "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 3 findings, 2 fixed, 1 declined\n- declined P1 cmd/x.go:2 leaks: no\n"},
+		{Number: 5, Head: "h5", MergedAt: oct, Reviews: review("copilot-pull-request-reviewer", "", oct)},
+	}
+	reply := left(13, "dkoosis", "cmd/a.go", 22)
+	reply.ReplyTo = 12
+	claude := left(31, "dkoosis", "cmd/c.go", 7)
+	claude.Body = "Review: claude/sonnet · P2 · a wrong sum\n\nx"
+	remarks := map[int][]remark{
+		1: {left(11, "cubic-dev-ai[bot]", "cmd/a.go", 10), left(12, "cubic-dev-ai[bot]", "cmd/a.go", 22), reply},
+		2: {left(21, "cubic-dev-ai[bot]", "cmd/b.go", 5)},
+		3: {claude},
+		4: {left(41, "dkoosis", "cmd/d.go", 1)},
+		5: {left(51, "Copilot", "cmd/e.go", 1)}, // copilot's inline login
+	}
+	commits := map[int][]change{
+		1: {
+			{oct.Add(2 * time.Hour), "--- a/cmd/a.go\n+++ b/cmd/a.go\n@@ -12 +12 @@\n-x\n+y\n"},
+			{oct, "--- a/cmd/a.go\n+++ b/cmd/a.go\n@@ -22 +22 @@\n-x\n+y\n"},
+		},
+		3: {{oct.Add(2 * time.Hour), "--- a/cmd/c.go\n+++ b/cmd/c.go\n@@ -4,7 +4,7 @@\n a\n b\n c\n-d\n+D\n e\n f\n g\n"}},
+	}
+	want := "claude: 1 findings, 1 addressed, 0 declined, not priced\n" +
+		"copilot: 1 findings, 0 addressed, 0 declined, $10.00 for none addressed\n" +
+		"cubic: 3 findings, 1 addressed, 1 declined, $40.00 per addressed finding\n" +
+		"dkoosis: 1 findings, 0 addressed, 0 declined, not priced\n" +
+		"pre-push: 3 findings, 2 addressed, 1 declined, $0.12 per addressed finding\n"
+	if got := addressed(prs, remarks, commits); got != want {
+		t.Errorf("addressed =\n%s\nwant\n%s", got, want)
 	}
 }
 

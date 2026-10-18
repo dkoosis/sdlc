@@ -422,26 +422,33 @@ func requested(ctx context.Context, p pr) pr {
 	return p
 }
 
-// reviewedBy is the bot that has reviewed p, or "" when none has. The
-// Claude reviewer is named by its review's first line (claudeMark), never
-// by the login, which is dk's: a review from dk's login without it is dk's.
+// reviewedBy is the bot that has reviewed p, or "" when none has.
 func reviewedBy(p pr) string {
+	name, _ := reviewOn(p)
+	return name
+}
+
+// reviewOn is the bot that has reviewed p and its review, or "" when none
+// has. The Claude reviewer is named by its review's first line
+// (claudeMark), never by the login, which is dk's: a review from dk's login
+// without it is dk's.
+func reviewOn(p pr) (string, say) {
 	for _, r := range p.Reviews {
 		if strings.HasPrefix(r.Body, claudeMark) {
-			return claude.name
+			return claude.name, r
 		}
 		for _, b := range rotation {
 			if r.Author.Login == b.login && (b.refuses == nil || !b.refuses.MatchString(r.Body)) {
-				return b.name
+				return b.name, r
 			}
 		}
 	}
 	for _, c := range p.Comments {
 		if c.Author.Login == codex.login && strings.HasPrefix(uncommented(c.Body), "Codex Review:") {
-			return codex.name
+			return codex.name, c
 		}
 	}
-	return ""
+	return "", say{}
 }
 
 // uncommented is body without its leading HTML comments, such as the
