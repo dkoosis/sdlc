@@ -212,31 +212,36 @@ func claudeQuota(_ context.Context, now time.Time) quota {
 		return q
 	}
 	data, _ := os.ReadFile(newest)
-	var week struct {
-		Used  float64 `json:"utilization"`
-		Reset int64   `json:"resetsAt"`
+	type window struct {
+		Used  *float64 `json:"utilization"`
+		Reset int64    `json:"resetsAt"`
 	}
+	var week window
 	for line := range strings.SplitSeq(string(data), "\n") {
 		var event struct {
 			Type string `json:"type"`
 			Info struct {
 				Windows struct {
-					Week *json.RawMessage `json:"seven_day"`
+					Week *window `json:"seven_day"`
 				} `json:"unifiedWindows"`
 			} `json:"rate_limit_info"`
 		}
-		if json.Unmarshal([]byte(line), &event) == nil && event.Type == "rate_limit_event" && event.Info.Windows.Week != nil {
-			_ = json.Unmarshal(*event.Info.Windows.Week, &week)
+		// a window without its share or reset is unknown, not usable at 0%
+		if json.Unmarshal([]byte(line), &event) == nil && event.Type == "rate_limit_event" {
+			if w := event.Info.Windows.Week; w != nil && w.Used != nil && w.Reset > 0 {
+				week = *w
+			}
 		}
 	}
-	if week.Reset == 0 {
-		q.why = newest + " holds no rate_limit_event with a seven_day window"
+	if week.Used == nil {
+		q.why = newest + " holds no rate_limit_event with a seven_day window's utilization and resetsAt"
 		return q
 	}
+	used := *week.Used
 	reset := time.Unix(week.Reset, 0)
-	q.at, q.used, q.resets = at, week.Used, reset.Format(time.DateOnly)
-	if week.Used < 1 {
-		q.state, q.why = "usable", fmt.Sprintf("%.0f%% of the week's quota used, as of %s", week.Used*100, filepath.Base(newest))
+	q.at, q.used, q.resets = at, used, reset.Format(time.DateOnly)
+	if used < 1 {
+		q.state, q.why = "usable", fmt.Sprintf("%.0f%% of the week's quota used, as of %s", used*100, filepath.Base(newest))
 		return q
 	}
 	// the day it resets on is still out, unless it resets at its start

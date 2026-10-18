@@ -144,6 +144,11 @@ func TestClaudeQuota(t *testing.T) {
 	}
 	must(t, os.MkdirAll(filepath.Join(dir, "sdlc", "review"), 0o755))
 	must(t, os.MkdirAll(filepath.Join(dir, "sdlc", "sweep"), 0o755))
+	noShare := fmt.Sprintf(`{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"resetsAt":%d}}}}`, reset.Unix())
+	must(t, os.WriteFile(filepath.Join(dir, "sdlc", "review", "x.log"), []byte(noShare), 0o644))
+	if q := claudeQuota(context.Background(), now); q.state != "unknown" {
+		t.Errorf("a window with no utilization: got %s, %q; want unknown", q.state, q.why)
+	}
 	must(t, os.WriteFile(filepath.Join(dir, "sdlc", "review", "x.log"), []byte(event(0.14)), 0o644))
 	must(t, os.Chtimes(filepath.Join(dir, "sdlc", "review", "x.log"), now.Add(-time.Hour), now.Add(-time.Hour)))
 	if q := claudeQuota(context.Background(), now); q.state != "usable" || q.used != 0.14 || q.resets != "2026-10-24" || !q.at.Equal(now.Add(-time.Hour)) {
