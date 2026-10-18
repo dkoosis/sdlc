@@ -1016,7 +1016,7 @@ func TestScenarioMergeWaitsForClaude(t *testing.T) {
 	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n")
 	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
 	w.write("gh/pr-view-7", fmt.Sprintf(medium, ""))
-	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "post the Claude review on #7: git switch feat && sdlc ship") {
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "post the Claude review on #7: sdlc review --pr 7") {
 		t.Fatalf("merged with no Claude review, or the refusal is wrong: %v\n%s", err, got)
 	}
 	w.write("gh/pr-view-7", fmt.Sprintf(medium, `,"reviews":[{"author":{"login":"dkoosis"},"body":"Review: claude/sonnet\n\n1 findings, each on its line"}]`))
@@ -1388,7 +1388,8 @@ func TestScenarioSweepPassesOverSilentBot(t *testing.T) {
 
 // With every bot benched, the sweep posts the Claude review itself, read in
 // a worktree of the PR's head that it removes after, and leaves the sweep's
-// checkout where it was; the read's cost goes to the sweep's spend.
+// checkout where it was; the read's cost goes to the sweep's spend. sdlc
+// review --pr, the banner's step, posts it the same way.
 func TestScenarioSweepPostsClaudeReview(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
@@ -1422,6 +1423,9 @@ cat "$WORLD/answer"`)
 	}
 	if strings.Contains(w.calls(), "pr comment 6") {
 		t.Errorf("a bot was asked; calls:\n%s", w.calls())
+	}	// The banner's step does the same by hand.
+	if got, err := w.sdlc("", "review", "--pr", "6"); err != nil || !strings.Contains(got, "posted on #6") {
+		t.Errorf("sdlc review --pr: got %v\n%s", err, got)
 	}
 }
 

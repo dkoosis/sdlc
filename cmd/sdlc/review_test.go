@@ -44,7 +44,7 @@ func TestAwaitsClaude(t *testing.T) {
 	if got := reviewedBy(with(medium, posted)); got != "claude" {
 		t.Errorf("reviewedBy: got %q, want claude", got)
 	}
-	if got := reviewStep(medium, claude, false).do; !strings.Contains(got, "sdlc ship") || strings.Contains(got, "gh pr comment") {
+	if got := reviewStep(medium, claude, false).do; got != "post the Claude review on #3: sdlc review --pr 3" {
 		t.Errorf("the step for a missing Claude review: %q", got)
 	}
 }

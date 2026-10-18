@@ -840,13 +840,13 @@ func sayUnreviewed(ctx context.Context, p pr) error {
 }
 
 // reviewStep is the step p's review by bot b needs: ask it, or wait for it.
-// The Claude reviewer is not asked: the sweep, or sdlc ship on p's branch,
-// posts its review, on a PR already open too.
+// The Claude reviewer is not asked: the sweep, or sdlc review --pr, posts
+// its review.
 func reviewStep(p pr, b bot, asked bool) step {
 	n := strconv.Itoa(p.Number)
 	if b.name == claude.name {
-		return step{stage: "test", do: "post the Claude review on #" + n + ": git switch " + p.Branch + " && sdlc ship --closes none --title " + strconv.Quote(p.Title) + " < /dev/null",
-			why: p.weight() + ", and every bot is benched, so a Claude review stands in, which the sweep or sdlc ship posts"}
+		return step{stage: "test", do: "post the Claude review on #" + n + ": sdlc review --pr " + n,
+			why: p.weight() + ", and every bot is benched, so a Claude review stands in"}
 	}
 	if !asked {
 		return step{stage: "test", do: "ask " + b.name + " to review #" + n + ": gh " + shellWords(b.askArgs(n)), why: p.weight() + ", which is worth a review by " + b.name}

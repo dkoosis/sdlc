@@ -95,7 +95,7 @@ func TestPRNextNamesWhyDK(t *testing.T) {
 		}
 	}
 	// Every bot benched: a PR that gets a bot gets the Claude review
-	// instead, and its step is sdlc ship on its branch, which posts it.
+	// instead, and its step is sdlc review --pr, which posts it.
 	all := map[string]bool{"cubic": true, "codex": true, "copilot": true}
 	p := pr{Number: 9, Title: "feat: x", Checks: green, Files: code, Rating: "high: snipe scores it 0.80 and it changes 40 lines of code"}
 	if got, _ := prNext([]pr{p}, all); !strings.HasPrefix(got.do, "post the Claude review on #9") || !strings.Contains(got.why, "every bot is benched") {

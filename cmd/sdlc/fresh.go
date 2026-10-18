@@ -20,6 +20,7 @@ import (
 // ship, acts on: 1 for a P1 or P2, 2 when there is no review to read.
 type Review struct {
 	Base string `default:"main" help:"The branch the diff is taken against."`
+	PR   int    `help:"Post the Claude review on this open PR instead, read at its head in a worktree of its own."`
 	dir  string // the checkout claude reads; "" is this one
 }
 
@@ -52,6 +53,9 @@ func (f finding) blocks() bool { return f.Severity == "P1" || f.Severity == "P2"
 // returns the exit status: 1 when a finding blocks, 2 when there is no
 // review to read, and why.
 func (r Review) run(ctx context.Context, out io.Writer) int {
+	if r.PR != 0 {
+		return r.post(ctx, out)
+	}
 	rd, err := r.review(ctx)
 	if err != nil {
 		_ = write(out, "not reviewed: "+err.Error()+"\n")
@@ -69,6 +73,21 @@ func (r Review) run(ctx context.Context, out io.Writer) int {
 		return 2
 	}
 	return code
+}
+
+// post is run's --pr: it posts the Claude review on PR r.PR (claudeReviewAt)
+// and says what it posted, and returns 2 when it posted none.
+func (r Review) post(ctx context.Context, out io.Writer) int {
+	p, _, err := readPR(ctx, strconv.Itoa(r.PR))
+	if err != nil {
+		_ = write(out, "not reviewed: "+err.Error()+"\n")
+		return 2
+	}
+	said, _ := claudeReviewAt(ctx, p)
+	if write(out, said) != nil || !strings.Contains(said, "posted on #") {
+		return 2
+	}
+	return 0
 }
 
 // reading is what a review found, on which model, and what it cost.

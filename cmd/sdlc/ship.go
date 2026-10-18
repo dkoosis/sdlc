@@ -326,10 +326,10 @@ func askBot(ctx context.Context, p pr) string {
 func claudeReview(ctx context.Context, p pr, dir string) (string, float64) {
 	rd, err := Review{Base: "origin/main", dir: dir}.read(ctx, reviewModels[p.level()])
 	if err != nil {
-		return "not reviewed by claude: " + err.Error() + "; the next sdlc ship or sweep tries again\n", rd.cost
+		return "not reviewed by claude: " + err.Error() + "; the next sweep, or sdlc review --pr " + strconv.Itoa(p.Number) + ", tries again\n", rd.cost
 	}
 	if err := postReview(ctx, p, rd); err != nil {
-		return "not posted, claude's review: " + err.Error() + "; the next sdlc ship or sweep tries again\n", rd.cost
+		return "not posted, claude's review: " + err.Error() + "; the next sweep, or sdlc review --pr " + strconv.Itoa(p.Number) + ", tries again\n", rd.cost
 	}
 	return rd.String() + ", posted on #" + strconv.Itoa(p.Number) + "\n", rd.cost
 }
@@ -354,9 +354,10 @@ func claudeReviewAt(ctx context.Context, p pr) (string, float64) {
 // postReview posts rd on p as one review from dk's login whose first
 // line names the reviewer, with a comment on each finding's line. GitHub
 // refuses the whole review when a finding's line is not in the diff; then
-// the review goes with no comments, and each finding is a comment of its
-// own: on its line, else on its file, else on p's first file, saying where
-// it is. Each finding is so a thread, which merge waits on (unanswered).
+// each finding is a comment of its own: on its line, else on its file, else
+// on p's first file, saying where it is, and the review goes after them
+// with no comments, only once every one is posted. Each finding is so a
+// thread, which merge waits on (unanswered).
 func postReview(ctx context.Context, p pr, rd reading) error {
 	mark := claudeMark + rd.model
 	post := func(path string, payload map[string]any) error {
@@ -381,9 +382,6 @@ func postReview(ctx context.Context, p pr, rd reading) error {
 	if err == nil || len(comments) == 0 {
 		return err
 	}
-	if err := post("/reviews", map[string]any{"event": "COMMENT", "body": fmt.Sprintf("%s\n\n%d findings, each a comment of its own", mark, len(comments)), "comments": []any{}}); err != nil {
-		return err
-	}
 	var failed []error
 	for i, c := range comments {
 		f := rd.findings[i]
@@ -396,7 +394,10 @@ func postReview(ctx context.Context, p pr, rd reading) error {
 		}
 		failed = append(failed, err)
 	}
-	return errors.Join(failed...)
+	if err := errors.Join(failed...); err != nil {
+		return err // no review, so the next read posts them all again
+	}
+	return post("/reviews", map[string]any{"event": "COMMENT", "body": fmt.Sprintf("%s\n\n%d findings, each a comment of its own", mark, len(comments)), "comments": []any{}})
 }
 
 // prBody is the PR's body: what the session wrote, then a Closes line for
