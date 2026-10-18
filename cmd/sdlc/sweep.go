@@ -225,15 +225,24 @@ func sweepBead(ctx context.Context, tried map[string]bool) (b bead, ok bool, ski
 	return b, ok, skipped, nil
 }
 
-// beadsClosed is the epics that have beads, every one of them closed.
+// beadsClosed is the epics that have beads, every one of them closed,
+// counting beads beneath a bead as well as those directly under the epic.
 func beadsClosed(all []bead) map[string]bool {
+	parent := map[string]string{}
+	for _, b := range all {
+		parent[b.ID] = b.Parent
+	}
 	done := map[string]bool{}
 	for _, b := range all {
-		if _, seen := done[b.Parent]; !seen && b.Parent != "" {
-			done[b.Parent] = true
-		}
-		if b.Status != "closed" {
-			done[b.Parent] = false
+		seen := map[string]bool{}
+		for p := b.Parent; p != "" && !seen[p]; p = parent[p] {
+			seen[p] = true
+			if _, ok := done[p]; !ok {
+				done[p] = true
+			}
+			if b.Status != "closed" {
+				done[p] = false
+			}
 		}
 	}
 	return done

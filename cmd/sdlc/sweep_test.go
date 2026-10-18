@@ -122,9 +122,10 @@ func TestPickBeadStandalone(t *testing.T) {
 // beads to build; one with an open bead is still passed over (sdlc-2o8).
 func TestPickBeadEpic(t *testing.T) {
 	e, alone := bead{ID: "e", Title: "goal", Type: "epic", Status: "open"}, bead{ID: "s-1", Status: "open"}
-	all := []bead{e, {ID: "e.1", Parent: "e", Status: "closed"}, {ID: "f", Type: "epic"}, {ID: "f.1", Parent: "f", Status: "closed"}, {ID: "f.2", Parent: "f", Status: "open"}}
+	all := []bead{e, {ID: "e.1", Parent: "e", Status: "closed"}, {ID: "f", Type: "epic"}, {ID: "f.1", Parent: "f", Status: "closed"}, {ID: "f.2", Parent: "f", Status: "open"},
+		{ID: "g", Type: "epic"}, {ID: "g.1", Parent: "g", Status: "closed"}, {ID: "g.1.1", Parent: "g.1", Status: "open"}}
 	done := beadsClosed(all)
-	if !done["e"] || done["f"] || done["s-1"] {
+	if !done["e"] || done["f"] || done["g"] || done["s-1"] {
 		t.Fatalf("beads closed: got %v, want e alone", done)
 	}
 	if got, ok, _ := pickBead(state{}, []bead{e, alone}, nil, nil, done); !ok || got.ID != "s-1" {
