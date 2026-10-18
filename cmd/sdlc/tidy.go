@@ -17,9 +17,9 @@ type tidier struct {
 	dirty         bool
 	current       string
 	mainUnpushed  bool
-	unattended    bool   // never switch the checked-out branch
-	peer          bool   // another session holds the repo: keep every worktree
-	here          string // the worktree tidy runs in
+	unattended    bool                     // never switch the checked-out branch
+	occupied      func(branch string) bool // a session may be in the worktree on branch
+	here          string                   // the worktree tidy runs in
 	fetch         bool
 }
 
@@ -33,13 +33,12 @@ func (t *tidier) git(args ...string) (string, error) {
 // (changes, a stash, commits no remote has) is never touched; tidy names it.
 // merged gives the head commits of a branch's merged PRs. With no origin
 // there is nothing to tidy against; tidy says so and touches nothing.
-// It keeps the worktree it runs in and every locked one, and with a peer
-// holding the repo, every worktree: a session may be in it. Unattended or
-// with a peer, it never switches the checked-out branch, so a merged branch
-// that is checked out stays. Without fetch, it tidies against origin as last
-// fetched.
-func tidy(ctx context.Context, dir string, merged func(branch string) []string, unattended, peer, fetch bool) (removed, unsaved []string, err error) {
-	t := &tidier{ctx: ctx, dir: dir, merged: merged, unattended: unattended || peer, peer: peer, fetch: fetch}
+// It keeps the worktree it runs in, every locked one, and every one occupied
+// says a session may be in (nil: none). Unattended, it never switches the
+// checked-out branch, so a merged branch that is checked out stays. Without
+// fetch, it tidies against origin as last fetched.
+func tidy(ctx context.Context, dir string, merged func(branch string) []string, unattended bool, occupied func(branch string) bool, fetch bool) (removed, unsaved []string, err error) {
+	t := &tidier{ctx: ctx, dir: dir, merged: merged, unattended: unattended, occupied: occupied, fetch: fetch}
 	t.here, _ = command(ctx, "git", "rev-parse", "--show-toplevel")
 	if _, err := t.git("remote", "get-url", "origin"); err != nil {
 		return []string{"nothing: no remote to tidy against"}, nil, nil
@@ -74,7 +73,7 @@ func (t *tidier) worktrees() error {
 		}
 		branch := strings.TrimPrefix(f["branch"], "refs/heads/")
 		_, locked := f["locked"]
-		inUse := locked || wt == t.here || t.peer
+		inUse := locked || wt == t.here || t.occupied != nil && t.occupied(branch)
 		if dirty, _ := command(t.ctx, "git", "-C", wt, "status", "--porcelain"); dirty != "" {
 			t.kept = append(t.kept, "uncommitted changes in worktree "+wt)
 			t.held = append(t.held, branch)

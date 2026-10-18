@@ -61,7 +61,7 @@ func TestTidy(t *testing.T) {
 	git(work, "add", "f")
 	git(work, "stash", "-q")
 
-	removed, unsaved, err := tidy(ctx, work, func(b string) []string { return heads[b] }, false, false, true)
+	removed, unsaved, err := tidy(ctx, work, func(b string) []string { return heads[b] }, false, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestTidy(t *testing.T) {
 
 	// With no remote, tidy keeps nothing back.
 	git(work, "remote", "remove", "origin")
-	removed, unsaved, err = tidy(ctx, work, func(string) []string { return nil }, false, false, true)
+	removed, unsaved, err = tidy(ctx, work, func(string) []string { return nil }, false, nil, true)
 	if err != nil || len(unsaved) != 0 || !slices.Equal(removed, []string{"nothing: no remote to tidy against"}) {
 		t.Errorf("no remote: removed %q, unsaved %q, err %v", removed, unsaved, err)
 	}
@@ -127,7 +127,7 @@ func TestTidyUnattendedStaysOnBranch(t *testing.T) {
 	git("push", "-q", "origin", "here:main")
 	git("worktree", "add", "-q", "--lock", root+"/busy", "done")
 
-	removed, kept, err := tidy(ctx, root+"/work", func(b string) []string { return heads[b] }, true, false, true)
+	removed, kept, err := tidy(ctx, root+"/work", func(b string) []string { return heads[b] }, true, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestTidyUnattendedStaysOnBranch(t *testing.T) {
 		t.Errorf("main at %s, origin/main at %s", main, origin)
 	}
 	git("worktree", "unlock", root+"/busy")
-	if removed, _, err = tidy(ctx, root+"/work", func(b string) []string { return heads[b] }, true, false, true); err != nil || !slices.Contains(removed, "branch done") {
+	if removed, _, err = tidy(ctx, root+"/work", func(b string) []string { return heads[b] }, true, nil, true); err != nil || !slices.Contains(removed, "branch done") {
 		t.Errorf("unlocked: removed %q, err %v; want branch done deleted", removed, err)
 	}
 }
@@ -170,7 +170,7 @@ func TestTidyPeerNamesHeldWork(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, unsaved, err := tidy(ctx, work, func(string) []string { return nil }, false, true, false)
+	_, unsaved, err := tidy(ctx, work, func(string) []string { return nil }, true, func(string) bool { return true }, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ func TestTidyIgnoresUntracked(t *testing.T) {
 	if err := os.WriteFile(work+"/snapshots/a", nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	removed, kept, err := tidy(ctx, work, func(b string) []string { return heads[b] }, false, false, true)
+	removed, kept, err := tidy(ctx, work, func(b string) []string { return heads[b] }, false, nil, true)
 	if err != nil || !slices.Contains(removed, "branch untracked") || slices.ContainsFunc(kept, func(k string) bool { return strings.Contains(k, "uncommitted") }) {
 		t.Errorf("untracked file: removed %q, kept %q, err %v; want branch untracked left for main", removed, kept, err)
 	}
@@ -237,7 +237,7 @@ func TestTidyIgnoresUntracked(t *testing.T) {
 	if err := os.WriteFile(work+"/tracked", []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	removed, kept, err = tidy(ctx, work, func(b string) []string { return heads[b] }, false, false, true)
+	removed, kept, err = tidy(ctx, work, func(b string) []string { return heads[b] }, false, nil, true)
 	if err != nil || slices.Contains(removed, "branch edited") || !slices.Contains(kept, "uncommitted changes in "+work) {
 		t.Errorf("edited file: removed %q, kept %q, err %v; want the checkout kept", removed, kept, err)
 	}

@@ -176,6 +176,9 @@ func sessionStart(f string) (string, bool) {
 // doctor -repair, and returns what they removed and the work kept that is
 // not on GitHub. While loto shows another session holding the repo, tidy
 // keeps every worktree and the checked-out branch: the peer may be in one.
+// Otherwise it keeps each worktree loto check --branch refuses: a session
+// with no lock may still be in it. A worktree on no branch cannot be checked,
+// so it stays while loto is installed.
 func cleanUp(ctx context.Context, unattended, fetch bool) (removed, unsaved []string, err error) {
 	common, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
@@ -195,7 +198,16 @@ func cleanUp(ctx context.Context, unattended, fetch bool) (removed, unsaved []st
 	removed, unsaved, err = tidy(ctx, filepath.Dir(common), func(b string) []string {
 		heads, _ := command(ctx, "gh", "pr", "list", "--head", b, "--state", "merged", "--json", "headRefOid", "--jq", ".[].headRefOid")
 		return strings.Fields(heads)
-	}, unattended, peer != "", fetch)
+	}, unattended || peer != "", func(branch string) bool {
+		if lerr != nil {
+			return false
+		}
+		if peer != "" || branch == "" {
+			return true
+		}
+		_, err := command(ctx, "loto", "check", "--branch", branch)
+		return err != nil
+	}, fetch)
 	if peer != "" {
 		removed = append(removed, peer)
 	}
