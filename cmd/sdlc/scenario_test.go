@@ -1384,6 +1384,45 @@ func TestScenarioSweepPassesOverSilentBot(t *testing.T) {
 	}
 }
 
+// With every bot benched, the sweep posts the Claude review itself, read in
+// a worktree of the PR's head that it removes after, and leaves the sweep's
+// checkout where it was; the read's cost goes to the sweep's spend.
+func TestScenarioSweepPostsClaudeReview(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch("feat")
+	head := strings.TrimSpace(w.git("rev-parse", "feat"))
+	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n")
+	w.write("gh/pr-list-open", `[{"number":6,"isDraft":false}]`)
+	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 60 lines of code")
+	p := strings.Replace(pull(6, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
+	w.write("gh/pr-view-6", strings.TrimSuffix(p, "}")+`,"headRefOid":"`+head+`"}`)
+	e, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 12000, "total_cost_usd": 0.03, "result": `{"findings":0}`})
+	w.write("answer", string(e)+"\n")
+	w.script("claude", noPlugins+`pwd > "$WORLD/cwd"
+cat > /dev/null
+cat "$WORLD/answer"`)
+	got, err := w.sdlc("", "sweep", "-t", "0")
+	if want := "#6 feat: x: review: $0.03 "; err != nil || !strings.HasPrefix(got, want) || !strings.Contains(got, "posted on #6") {
+		t.Fatalf("got %v\n%s\nwant %q", err, got, want)
+	}
+	if posted, _ := os.ReadFile(w.dir + "/gh/posted"); !strings.Contains(string(posted), `"commit_id":"`+head+`"`) || !strings.Contains(string(posted), "Review: claude/sonnet") {
+		t.Errorf("not claude's review on the PR's head: %s", posted)
+	}
+	cwd, _ := os.ReadFile(w.dir + "/cwd")
+	if dir := strings.TrimSpace(string(cwd)); !strings.Contains(dir, "sdlc-review-") {
+		t.Errorf("claude read %s, not a worktree of its own", dir)
+	} else if _, err := os.Stat(dir); err == nil {
+		t.Errorf("the worktree %s is left behind", dir)
+	}
+	if b := strings.TrimSpace(w.git("branch", "--show-current")); b != "main" {
+		t.Errorf("the sweep's checkout moved to %q", b)
+	}
+	if strings.Contains(w.calls(), "pr comment 6") {
+		t.Errorf("a bot was asked; calls:\n%s", w.calls())
+	}
+}
+
 // cubic's limit notice on its turn's PR benches it, with its day and the
 // notice's first line, and the PR goes to the next bot in turn, which is
 // asked.

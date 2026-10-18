@@ -50,7 +50,7 @@ func TestHeadlessStopsAtLimit(t *testing.T) {
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
-	_, _, _, err := headless(ctx, []string{"claude", "-p"}, "", io.Discard, io.Discard)
+	_, _, _, err := headless(ctx, "", []string{"claude", "-p"}, "", io.Discard, io.Discard)
 	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 15*time.Second {
 		t.Errorf("got %v after %s", err, time.Since(start))
 	}

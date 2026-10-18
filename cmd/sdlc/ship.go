@@ -310,7 +310,8 @@ func askBot(ctx context.Context, p pr) string {
 	case !ok || asked || bench[b.name]:
 		return ""
 	case b.name == claude.name:
-		return claudeReview(ctx, p)
+		said, _ := claudeReview(ctx, p, "") // its line carries the cost, for a sweep's builder (reviewCost)
+		return said
 	}
 	if _, err := command(ctx, "gh", b.askArgs(strconv.Itoa(p.Number))...); err != nil {
 		return "not asked " + b.name + ": " + err.Error() + "\n"
@@ -318,19 +319,36 @@ func askBot(ctx context.Context, p pr) string {
 	return "asked " + b.name + ": " + p.weight() + "\n"
 }
 
-// claudeReview has a fresh Claude read p at the head just pushed (Review),
-// on the model p's rating names, and posts what it finds as one review. It
-// says what it posted, with the review's cost and time, one line, or why
-// it posted nothing.
-func claudeReview(ctx context.Context, p pr) string {
-	rd, err := Review{Base: "origin/main"}.read(ctx, reviewModels[p.level()])
+// claudeReview has a fresh Claude read p's head checked out in dir ("" is
+// this checkout) (Review), on the model p's rating names, and posts what it
+// finds as one review. It says what it posted, with the review's cost and
+// time, one line, or why it posted nothing, and what the read cost.
+func claudeReview(ctx context.Context, p pr, dir string) (string, float64) {
+	rd, err := Review{Base: "origin/main", dir: dir}.read(ctx, reviewModels[p.level()])
 	if err != nil {
-		return "not reviewed by claude: " + err.Error() + "; sdlc ship on its branch tries again\n"
+		return "not reviewed by claude: " + err.Error() + "; the next sdlc ship or sweep tries again\n", rd.cost
 	}
 	if err := postReview(ctx, p, rd); err != nil {
-		return "not posted, claude's review: " + err.Error() + "; sdlc ship on its branch tries again\n"
+		return "not posted, claude's review: " + err.Error() + "; the next sdlc ship or sweep tries again\n", rd.cost
 	}
-	return rd.String() + ", posted on #" + strconv.Itoa(p.Number) + "\n"
+	return rd.String() + ", posted on #" + strconv.Itoa(p.Number) + "\n", rd.cost
+}
+
+// claudeReviewAt is claudeReview on p's head checked out in a worktree of
+// its own, which it removes after, so the sweep's checkout stays as it is.
+func claudeReviewAt(ctx context.Context, p pr) (string, float64) {
+	dir, err := os.MkdirTemp("", "sdlc-review-")
+	if err == nil {
+		_, err = command(ctx, "git", "fetch", "-q", "origin", p.Branch)
+	}
+	if err == nil {
+		_, err = command(ctx, "git", "worktree", "add", "-q", "--detach", dir, p.Head)
+	}
+	if err != nil {
+		return "not reviewed by claude: " + err.Error() + "\n", 0
+	}
+	defer func() { _, _ = command(context.WithoutCancel(ctx), "git", "worktree", "remove", "--force", dir) }()
+	return claudeReview(ctx, p, dir)
 }
 
 // postReview posts rd on p as one review from dk's login whose first

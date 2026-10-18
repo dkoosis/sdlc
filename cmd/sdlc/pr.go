@@ -162,7 +162,7 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 		return "running", bot{}, "CI is running: gh pr checks " + n
 	case due:
 		what := "ask"
-		if asked || b.name == claude.name { // no one asks claude: ship posts its review
+		if asked {
 			what = "wait"
 		}
 		return what, b, p.weight() + ": " + reviewStep(p, b, asked).do
@@ -247,7 +247,7 @@ func mergedPRs(ctx context.Context) ([]pr, string) {
 const mergedThreadsQuery = `query($q: String!, $endCursor: String) {
   search(query: $q, type: ISSUE, first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor }
     nodes { ... on PullRequest { number mergedAt
-      reviewThreads(first: 50) { nodes { isResolved path comments(first: 50) { nodes { author { login } } } } } } } }
+      reviewThreads(first: 50) { nodes { ` + threadFields + ` } } } } }
 }`
 
 // mergedPR is a merged PR and its review threads.

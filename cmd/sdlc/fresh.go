@@ -20,6 +20,7 @@ import (
 // ship, acts on: 1 for a P1 or P2, 2 when there is no review to read.
 type Review struct {
 	Base string `default:"main" help:"The branch the diff is taken against."`
+	dir  string // the checkout claude reads; "" is this one
 }
 
 // reviewWait is the longest a review may run before it is stopped.
@@ -134,7 +135,7 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 	}
 	defer func() { _ = f.Close() }()
 	start := time.Now()
-	_, result, cost, err := headless(ctx, argv, prompt, f, io.Discard)
+	_, result, cost, err := headless(ctx, r.dir, argv, prompt, f, io.Discard)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return reading{}, fmt.Errorf("stopped at the time limit (%s), see %s", reviewWait, log)
