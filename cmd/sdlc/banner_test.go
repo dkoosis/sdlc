@@ -196,6 +196,39 @@ func TestDailyBrief(t *testing.T) {
 	}
 }
 
+// At the vault root the session's context is the report and then the daily
+// brief's instruction; in a repo it is the report alone (R12).
+func TestVaultHookAddsDailyBrief(t *testing.T) {
+	vault := t.TempDir()
+	t.Chdir(vault)
+	t.Setenv("HOME", t.TempDir())
+	if _, err := command(t.Context(), "git", "init", "-q", "-b", "main", vault); err != nil {
+		t.Fatal(err)
+	}
+	fakeBins(t, t.TempDir(), map[string]string{"bd": "echo '[]'", "claude": "echo '[]'", "mnemd": "exit 1"})
+	_, say := dailyBrief(vault, time.Now())
+	for _, c := range []struct {
+		vault string
+		brief bool
+	}{{vault, true}, {t.TempDir(), false}} {
+		var out strings.Builder
+		if err := hook(&out, hookWait, func() (string, string, error) { return reports(t.Context(), CLI{Vault: c.vault}, vault) }); err != nil {
+			t.Fatal(err)
+		}
+		var h struct {
+			Specific struct {
+				Context string `json:"additionalContext"`
+			} `json:"hookSpecificOutput"`
+		}
+		if err := json.Unmarshal([]byte(out.String()), &h); err != nil {
+			t.Fatal(err)
+		}
+		if got := h.Specific.Context; strings.HasSuffix(got, say) != c.brief || strings.Contains(got, "daily-brief.md") != c.brief {
+			t.Errorf("vault root %v: additionalContext = %q", c.brief, got)
+		}
+	}
+}
+
 // fakeNorthStar puts a fake mnemd on PATH that finds two North Stars, and
 // returns the line northStar reads for the one whose project is sdlc: its
 // headline, linked to its note. Without mnemd, or without one for the

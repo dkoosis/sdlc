@@ -101,9 +101,9 @@ Check: `skills/epic/assets/template.md` has the `North Star measure:` line; `Tes
 
 Check: `bd list --label needs-dk`.
 
-**R12.** The report MUST show as a banner at session start, after `/clear` and on demand, in the house palette. It counts the epic's beads as merged, in review and to build. At session start the session's context MUST get the report and nothing else, and in a repo bd does not track, nothing.
+**R12.** The report MUST show as a banner at session start, after `/clear` and on demand, in the house palette. It counts the epic's beads as merged, in review and to build. At session start the session's context MUST get the report and nothing else, except that at the vault root it also gets the daily brief instruction; in a repo bd does not track, nothing.
 
-Check: `TestBanner`, `TestHookSplitsReport` and `TestHookWithoutBeads`; `hooks/hooks.json` runs it at SessionStart; `bin/sdlc` prints it on demand.
+Check: `TestBanner`, `TestHookSplitsReport`, `TestHookWithoutBeads` and `TestVaultHookAddsDailyBrief`; `hooks/hooks.json` runs it at SessionStart; `bin/sdlc` prints it on demand.
 
 **R13.** The North Star MUST be found through mnemd by kind and project: the nug of kind `project/north-star` whose `project` is the repo's name. The banner MUST show its ★ headline, linked to the nug in Obsidian, or `north star missing!`.
 
