@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -120,6 +121,62 @@ func TestOrdinal(t *testing.T) {
 	}
 }
 
+// claude's seven-day share and reset day come from the last rate_limit_event
+// in the newest log a headless claude wrote, a review's or the sweep's; the
+// share is as of that log. A spent window benches it until the day after
+// it resets; no log is unknown. quota.tsv then has a claude line with a
+// share and a reset day, and every line ends in its bot's usage page
+// (sdlc-c6t.6). Its week gets no month's pace, as codex's does not.
+func TestClaudeQuota(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	t.Setenv("HOME", dir)
+	fakeBins(t, dir, map[string]string{"keyring": "exit 3", "gh": "exit 1", "curl": "exit 7"})
+	now := time.Date(2026, 10, 18, 14, 0, 0, 0, time.Local)
+	if q := claudeQuota(context.Background(), now); q.state != "unknown" || q.resets != "" {
+		t.Errorf("no log: got %s, %q, resets %q; want unknown", q.state, q.why, q.resets)
+	}
+	reset := time.Date(2026, 10, 24, 9, 0, 0, 0, time.Local)
+	event := func(used float64) string {
+		return `{"type":"system","subtype":"init"}` + "\n" +
+			fmt.Sprintf(`{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.5,"resetsAt":1},"seven_day":{"utilization":%g,"resetsAt":%d}}}}`, used, reset.Unix()) + "\n" +
+			`{"type":"result","result":"{\"findings\":0}"}` + "\n"
+	}
+	must(t, os.MkdirAll(filepath.Join(dir, "sdlc", "review"), 0o755))
+	must(t, os.MkdirAll(filepath.Join(dir, "sdlc", "sweep"), 0o755))
+	noShare := fmt.Sprintf(`{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"resetsAt":%d}}}}`, reset.Unix())
+	must(t, os.WriteFile(filepath.Join(dir, "sdlc", "review", "x.log"), []byte(noShare), 0o644))
+	if q := claudeQuota(context.Background(), now); q.state != "unknown" {
+		t.Errorf("a window with no utilization: got %s, %q; want unknown", q.state, q.why)
+	}
+	must(t, os.WriteFile(filepath.Join(dir, "sdlc", "review", "x.log"), []byte(event(0.14)), 0o644))
+	must(t, os.Chtimes(filepath.Join(dir, "sdlc", "review", "x.log"), now.Add(-time.Hour), now.Add(-time.Hour)))
+	if q := claudeQuota(context.Background(), now); q.state != "usable" || q.used != 0.14 || q.resets != "2026-10-24" || !q.at.Equal(now.Add(-time.Hour)) {
+		t.Errorf("one log: got %s, %q, used %g, resets %q, at %s; want usable, used 0.14, resets 2026-10-24, at the log's time", q.state, q.why, q.used, q.resets, q.at)
+	}
+	must(t, os.WriteFile(filepath.Join(dir, "sdlc", "sweep", "y.log"), []byte(event(1)), 0o644))
+	must(t, os.Chtimes(filepath.Join(dir, "sdlc", "sweep", "y.log"), now, now))
+	if q := claudeQuota(context.Background(), now); q.state != "benched" || q.until != "2026-10-25" || q.used != 1 || q.resets != "2026-10-24" {
+		t.Errorf("a newer spent log: got %s, until %q, %q, used %g, resets %q; want benched until 2026-10-25, used 1, resets 2026-10-24", q.state, q.until, q.why, q.used, q.resets)
+	}
+	must(t, os.Remove(filepath.Join(dir, "sdlc", "sweep", "y.log")))
+	checkQuotas(context.Background(), now)
+	data, err := os.ReadFile(quotaFile())
+	must(t, err)
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	for _, line := range lines {
+		if f := strings.Split(line, "\t"); len(f) != 8 || !strings.HasPrefix(f[7], "https://") {
+			t.Errorf("no usage page on %q", line)
+		}
+	}
+	if i := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "claude\t") }); i < 0 || !strings.Contains(lines[i], "\t0.14\t2026-10-24\thttps://claude.ai/settings/usage") {
+		t.Errorf("no claude line with a share, a reset day and its usage page:\n%s", data)
+	}
+	if got := paces(now, true); got != nil {
+		t.Errorf("claude's week got a month's pace: %q", got)
+	}
+}
+
 // fakeBins writes each script as an executable named for it in dir, and
 // puts dir first on PATH.
 func fakeBins(t *testing.T, dir string, scripts map[string]string) {
@@ -159,7 +216,7 @@ func TestCubicUnpaid(t *testing.T) {
 		}
 		notes, _ := reviewNotes(nil, now)
 		if !slices.ContainsFunc(notes, func(n string) bool {
-			return strings.HasPrefix(n, "cubic benched") && strings.Contains(n, "billing page, "+plans["cubic"])
+			return strings.HasPrefix(n, "cubic benched") && strings.Contains(n, "billing page, "+pages["cubic"])
 		}) {
 			t.Errorf("%s: no banner line names cubic's billing page: %q", sub, notes)
 		}

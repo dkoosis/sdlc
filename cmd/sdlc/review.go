@@ -648,11 +648,11 @@ func reviewNotes(prs []pr, now time.Time) (notes []string, ack func()) {
 		}
 	}
 	for _, b := range held {
-		line := b.String() + ": it resumes then, or sooner with flex capacity or credits on its plan at " + plans[b.name]
+		line := b.String() + ": it resumes then, or sooner with flex capacity or credits on its plan at " + pages[b.name]
 		switch {
 		case strings.HasPrefix(b.why, silentWhy):
 			line = b.String() + ": sdlc asks the next bot in turn until then"
-		case strings.Contains(b.why, plans[b.name]):
+		case strings.Contains(b.why, pages[b.name]):
 			line = b.String() // its why says what to do
 		}
 		note(b.name, cmp.Or(b.why, b.until), line)
@@ -677,11 +677,14 @@ func seenFile() string {
 	return filepath.Join(filepath.Dir(benchFile()), "seen.tsv")
 }
 
-// plans is where each bot's plan, flex capacity or credits are bought.
-var plans = map[string]string{
-	"cubic":   "https://www.cubic.dev/settings",
+// pages is each reviewer's usage page, where its share shows and its plan,
+// flex capacity or credits are bought: quota.tsv's last column, and where
+// a bench note sends dk.
+var pages = map[string]string{
+	"cubic":   "https://www.cubic.dev/settings/billing",
 	"codex":   "https://chatgpt.com/codex/settings/usage",
-	"copilot": "https://github.com/settings/copilot",
+	"copilot": "https://github.com/settings/copilot/features",
+	"claude":  "https://claude.ai/settings/usage",
 }
 
 // writeSeen puts causes in seenFile, or removes it when there are none.
