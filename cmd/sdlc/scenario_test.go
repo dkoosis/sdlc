@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -1687,5 +1688,66 @@ func TestScenarioSweepStopsOnceOutdated(t *testing.T) {
 	}
 	if strings.Contains(w.calls(), "pr view 6") {
 		t.Errorf("the outdated sweep went on to #6; calls:\n%s", w.calls())
+	}
+}
+
+// While a sweep runs, status.json says what it is doing and what it has
+// done, one entry for each PR and bead it printed a line for, and keeps
+// how it ended and what its builders spent (sdlc-v0s.1). The stub builders
+// read the file as they run, and open no PR.
+func TestScenarioSweepStatus(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.bd("create", "Alone", "--silent")
+	w.bd("create", "Ask dk", "--labels", "needs-dk", "--silent")
+	w.branch("feat")
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+	w.write("gh/pr-view-5", pull(5, ""))
+	w.script("claude", noPlugins+`n=$(($(cat "$WORLD/n" 2>/dev/null || echo 0) + 1)); echo $n > "$WORLD/n"
+cp "$WORLD/state/sdlc/sweep/status.json" "$WORLD/doing-$n"
+c=0.25; [ $n = 2 ] && c=0.5
+echo '{"type":"result","duration_ms":1000,"total_cost_usd":'$c'}'`)
+	got, err := w.sdlc("", "sweep")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, got)
+	}
+	read := func(name string) (p progress) {
+		data, err := os.ReadFile(w.dir + "/" + name)
+		must(t, err)
+		must(t, json.Unmarshal(data, &p))
+		return p
+	}
+	lines := strings.Split(got, "\n")
+	var want, built []string
+	for _, l := range lines[:len(lines)-1] {
+		id, _, _ := strings.Cut(strings.TrimPrefix(l, "#"), " ")
+		if strings.HasSuffix(l, ": building") {
+			built = append(built, id)
+		} else {
+			want = append(want, id)
+		}
+	}
+	if len(built) != 2 {
+		t.Fatalf("want two beads built:\n%s", got)
+	}
+	for i, id := range built {
+		p := read(fmt.Sprintf("doing-%d", i+1))
+		if p.Doing == nil || p.Doing.Kind != "bead" || p.Doing.ID != id || p.Doing.Since == "" {
+			t.Errorf("while %s builds, doing is %+v", id, p.Doing)
+		}
+	}
+	p := read("state/sdlc/sweep/status.json")
+	var done []string
+	for _, d := range p.Done {
+		done = append(done, d.ID)
+	}
+	if _, err := time.Parse(time.RFC3339, p.Ends); err != nil || p.PID == 0 || p.Repo != w.work {
+		t.Errorf("pid %d, repo %q, ends %q", p.PID, p.Repo, p.Ends)
+	}
+	if !slices.Equal(done, want) || p.Done[0].Outcome != "merged" || p.Done[1].Outcome != "failed" || p.Done[len(p.Done)-1].Outcome != "left" {
+		t.Errorf("done %+v, want ids %q from\n%s", p.Done, want, got)
+	}
+	if p.Doing != nil || p.Spent != 0.75 || p.Ended == nil || *p.Ended != lines[len(lines)-1] {
+		t.Errorf("doing %+v, spent %v, ended %v; the sweep printed\n%s", p.Doing, p.Spent, p.Ended, got)
 	}
 }
