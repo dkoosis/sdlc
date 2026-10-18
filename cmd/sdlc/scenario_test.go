@@ -27,15 +27,9 @@ var sdlcBin, bdTemplate, gitConfig string
 
 // TestMain builds sdlc once, at .bin/sdlc beside the repo's skills as in
 // the plugin, and a checkout with bd set up (about 4s) that each world copies.
-// With -short there is no world, so it builds nothing.
+// With -short there is no world, so it writes only the git config.
 func TestMain(m *testing.M) {
-	if flag.Parse(); testing.Short() {
-		os.Exit(m.Run())
-	}
-	if _, err := exec.LookPath("bd"); err != nil {
-		fmt.Fprintln(os.Stderr, "the scenarios need the real bd on PATH (CI installs it):", err)
-		os.Exit(1)
-	}
+	flag.Parse()
 	dir, err := os.MkdirTemp("", "sdlc-scenarios")
 	sdlcBin, bdTemplate, gitConfig = filepath.Join(dir, ".bin", "sdlc"), filepath.Join(dir, "template"), filepath.Join(dir, "gitconfig")
 	skills, _ := filepath.Abs("../../skills")
@@ -48,6 +42,20 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
+	if !testing.Short() {
+		setup(dir)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+// setup builds sdlc and the bd template in dir, or exits.
+func setup(dir string) {
+	if _, err := exec.LookPath("bd"); err != nil {
+		fmt.Fprintln(os.Stderr, "the scenarios need the real bd on PATH (CI installs it):", err)
+		os.Exit(1)
+	}
 	for _, c := range [][]string{{"go", "build", "-o", sdlcBin, "."}, {"git", "init", "-q", bdTemplate}, {"bd", "init", "--quiet", "--setup-exclude", "--non-interactive"}} {
 		cmd := exec.Command(c[0], c[1:]...)
 		if c[0] == "bd" {
@@ -59,9 +67,6 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 	}
-	code := m.Run()
-	_ = os.RemoveAll(dir)
-	os.Exit(code)
 }
 
 var fakes = map[string]string{
