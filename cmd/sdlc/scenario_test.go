@@ -1495,6 +1495,10 @@ func TestScenarioInflight(t *testing.T) {
 		}
 	}
 	w.bd("update", epic, "--description", "Brief: nug abc123")
+	if got := inflight(); !strings.Contains(got, epic+"  Ship it → /sdlc:brief") {
+		t.Errorf("a Brief: line with no metadata counts as a brief:\n%s", got)
+	}
+	w.bd("update", epic, "--description", "## Goal", "--set-metadata", "brief=abc123")
 	w.write("vault/reference/pin/p.md", "---\nkind: reference/pin\n---\n\n- [x] Label beads by model\n")
 	got = inflight()
 	if !strings.Contains(got, epic+"  Ship it → /sdlc:task") || strings.Contains(got, "Label beads") {
