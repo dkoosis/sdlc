@@ -1912,3 +1912,28 @@ echo '{"type":"result","duration_ms":1000,"total_cost_usd":'$c'}'`)
 		t.Errorf("doing %+v, spent %v, ended %v; the sweep printed\n%s", p.Doing, p.Spent, p.Ended, got)
 	}
 }
+
+// A sweep a builder stops by leaving uncommitted changes keeps, as how it
+// ended, the closing line it printed, the bead's result included
+// (sdlc-v0s.3).
+func TestScenarioSweepEndedKeepsLine(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.script("claude", noPlugins+"echo x >> main.go\n")
+	got, err := w.sdlc("", "sweep")
+	lines := strings.Split(strings.TrimSpace(got), "\n")
+	last := lines[len(lines)-1]
+	if err != nil || !strings.HasSuffix(last, "; stopped: the builder left uncommitted changes") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	var p progress
+	data, err := os.ReadFile(w.dir + "/state/sdlc/sweep/status.json")
+	must(t, err)
+	must(t, json.Unmarshal(data, &p))
+	if p.Ended == nil {
+		t.Fatal("no ended")
+	}
+	if *p.Ended != last {
+		t.Errorf("ended %q, the sweep printed %q", *p.Ended, last)
+	}
+}

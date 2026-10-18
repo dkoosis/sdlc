@@ -165,9 +165,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 }
 
 // stop prints the sweep's last line, its closing reason after head, and
-// keeps the reason as how the sweep ended.
+// keeps that line as how the sweep ended.
 func (s Sweep) stop(out io.Writer, head, why string) error {
-	s.status.end(why)
+	s.status.end(head + why)
 	return write(out, head+why+"\n")
 }
 
