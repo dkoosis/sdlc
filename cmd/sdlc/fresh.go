@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/dkoosis/sdlc"
 )
 
 // Review has a Claude that wrote none of the branch read its diff against
@@ -130,9 +132,15 @@ func (r Review) review(ctx context.Context) (reading, error) {
 // read runs the reviewer on model on the diff of HEAD against r.Base, and
 // returns what it found: a PR's review takes the model its rating names.
 func (r Review) read(ctx context.Context, model string) (reading, error) {
-	exe, _ := os.Executable()
-	exe, _ = filepath.EvalSymlinks(exe)
-	skill := filepath.Join(filepath.Dir(filepath.Dir(exe)), "skills", "review") // exe is <root>/.bin/sdlc
+	tmp, err := os.MkdirTemp("", "sdlc-review-")
+	if err != nil {
+		return reading{}, err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	if err := os.CopyFS(tmp, sdlc.ReviewSkill); err != nil {
+		return reading{}, fmt.Errorf("no review skill: %w", err)
+	}
+	skill := filepath.Join(tmp, "skills", "review")
 	text, err := os.ReadFile(filepath.Join(skill, "SKILL.md"))
 	if err != nil {
 		return reading{}, fmt.Errorf("no review skill: %w", err)

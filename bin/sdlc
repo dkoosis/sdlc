@@ -5,7 +5,7 @@
 set -e
 root=$(cd "$(dirname "$0")/.." && pwd)
 exe="$root/.bin/sdlc"
-if [ ! -x "$exe" ] || [ -n "$(find "$root/cmd/sdlc" "$root/go.mod" "$root/go.sum" -newer "$exe" | head -1)" ]; then
+if [ ! -x "$exe" ] || [ -n "$(find "$root/cmd/sdlc" "$root/skills/review" "$root/review.go" "$root/go.mod" "$root/go.sum" -newer "$exe" | head -1)" ]; then
 	make -s -C "$root" build >&2
 fi
 exec "$exe" "$@"
