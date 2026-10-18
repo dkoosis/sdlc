@@ -59,13 +59,14 @@ case "$1 $2" in
 "pr list") case "$*" in *reviewRequests*) [ -e "$WORLD/gh/list-fails" ] && { echo 'net/http: TLS handshake timeout' >&2; exit 1; };; esac; f=pr-list-open; case "$*" in *--jq*) f=heads-$4;; *merged*) f=pr-list-merged;; esac;;
 "pr view") f=pr-view-$3; [ -e "$WORLD/gh/$f.hangs" ] && sleep 120; [ -e "$WORLD/gh/$f.next" ] && { cat "$WORLD/gh/$f"; mv "$WORLD/gh/$f.next" "$WORLD/gh/$f"; exit 0; };;
 "pr create") echo https://github.com/o/r/pull/9; exit 0;;
-"pr merge") [ ! -e "$WORLD/gh/merge-fails" ]; exit;;
+"pr merge") [ ! -e "$WORLD/gh/merge-fails" ] || exit 1; rm -f "$WORLD"/gh/behind-*; exit;;
+"pr update-branch") echo 0 > "$WORLD/gh/behind-h$3"; exit 0;;
 "pr comment") [ ! -e "$WORLD/gh/comment-fails" ]; exit;;
 "api graphql") f=threads; case "$*" in *ReviewRequestedEvent*) f=requested;; *"search("*) f=merged-threads;; esac;;
 "api repos/"*/statuses) cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
 "api repos/"*/statuses/*) [ -e "$WORLD/gh/slow" ] && sleep 2.5; exit 0;;
 "api /copilot_internal/user") [ -e "$WORLD/hang" ] && sleep 30; f=copilot; [ -e "$WORLD/gh/copilot" ] || { echo 'HTTP 500' >&2; exit 1; };;
-"api repos/"*/compare/*) cat "$WORLD/gh/behind" 2>/dev/null || echo 0; exit 0;;
+"api repos/"*/compare/*) cat "$WORLD/gh/behind-${2##*...}" 2>/dev/null || cat "$WORLD/gh/behind" 2>/dev/null || echo 0; exit 0;;
 *) exit 0;;
 esac
 cat "$WORLD/gh/$f" 2>/dev/null || echo '[]'`,
@@ -990,21 +991,49 @@ exit 0`)
 	}
 }
 
-// A green PR behind main is brought up to date, not merged, so its CI runs
-// again on main as it is.
+// One sweep merges two green PRs behind main: it brings each up to main,
+// waits for its CI and merges it, though the first merge puts the second
+// behind again (sdlc-pko). Head hN is PR N's; a merge puts every head behind
+// main, and gh pr update-branch brings one up to it.
 func TestScenarioSweepUpdatesBehind(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch("feat")
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false},{"number":6,"isDraft":false}]`)
+	for _, n := range []string{"5", "6"} {
+		w.write("gh/pr-view-"+n, strings.Replace(pull(5, ""), `"number":5`, `"number":`+n+`,"headRefOid":"h`+n+`"`, 1))
+	}
+	w.write("gh/behind", "1\n")
+	got, err := w.sdlc("", "sweep", "-t", "0")
+	want := "#5 feat: x: bringing it up to main and waiting for its CI\n#5 feat: x: merged\n#6 feat: x: bringing it up to main and waiting for its CI\n#6 feat: x: merged\n"
+	if err != nil || !strings.HasPrefix(got+"\n", want) {
+		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
+	}
+	c := w.calls()
+	for _, call := range []string{"pr update-branch 5", "pr checks 5 --watch", "pr merge 5", "pr update-branch 6", "pr checks 6 --watch", "pr merge 6"} {
+		if !strings.Contains(c, call) {
+			t.Errorf("gh was not asked %q; calls:\n%s", call, c)
+		}
+	}
+}
+
+// A PR whose CI fails once it is brought up to main is left for dk, with why.
+func TestScenarioSweepUpdateFailsCI(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
 	w.branch("feat")
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pull(5, ""))
+	w.write("gh/pr-view-5.next", strings.Replace(pull(5, ""), "SUCCESS", "FAILURE", 1))
 	w.write("gh/behind", "1\n")
+	w.script("gh", strings.Replace(fakes["gh"], `"pr update-branch") `, `"pr update-branch") rm "$WORLD/gh/behind"; `, 1))
 	got, err := w.sdlc("", "sweep", "-t", "0")
-	if err != nil || !strings.HasPrefix(got+"\n", "#5 feat: x: brought up to main; its CI runs again\n") {
-		t.Fatalf("got %v\n%s", err, got)
+	want := "#5 feat: x: bringing it up to main and waiting for its CI\n#5 feat: x: left for dk: CI is failing: gh pr checks 5\n"
+	if err != nil || !strings.HasPrefix(got+"\n", want) {
+		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
 	}
-	if c := w.calls(); !strings.Contains(c, "pr update-branch 5") || strings.Contains(c, "pr merge") {
-		t.Errorf("the sweep did not update #5, or merged it; calls:\n%s", c)
+	if strings.Contains(w.calls(), "pr merge") {
+		t.Errorf("the sweep merged #5; calls:\n%s", w.calls())
 	}
 }
 
