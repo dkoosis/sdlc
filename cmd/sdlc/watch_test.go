@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -248,10 +250,76 @@ func TestWatchLock(t *testing.T) {
 	}
 }
 
+// A watch under a headless claude (a sweep's builder, claude -p), or in a
+// repo bd does not track, exits 0 at once and leaves the lock free.
+func TestWatchRunExitsWhenHeadless(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	common, err := command(t.Context(), "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	must(t, err)
+	untracked := t.TempDir()
+	must(t, exec.Command("git", "init", "-q", untracked).Run())
+	for _, c := range []struct{ name, headless, entry, dir string }{
+		{"a sweep's builder", "1", "cli", ""},
+		{"claude -p", "", "sdk-cli", ""},
+		{"a repo bd does not track", "", "cli", untracked},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("SDLC_HEADLESS", c.headless)
+			t.Setenv("CLAUDE_CODE_ENTRYPOINT", c.entry)
+			if c.dir != "" {
+				t.Chdir(c.dir)
+				fakeBins(t, t.TempDir(), map[string]string{"gh": "echo '[]'"})
+			}
+			start := time.Now()
+			if code := (Watch{Every: time.Hour, For: 10 * time.Second}).run(t.Context(), io.Discard); code != 0 || time.Since(start) > 5*time.Second {
+				t.Errorf("exited %d after %s; want 0 at once", code, time.Since(start))
+			}
+			f, ok := watchLock(filepath.Dir(common))
+			if !ok {
+				t.Fatal("it left the lock held")
+			}
+			_ = f.Close()
+		})
+	}
+}
+
+// The plugin's Stop hook runs sdlc watch in the background, waking the
+// session on exit 2, with a timeout the watch's deadline comes in under: a
+// hook killed at its timeout wakes no one.
+func TestStopHook(t *testing.T) {
+	data, err := os.ReadFile("../../hooks/hooks.json")
+	must(t, err)
+	var file struct {
+		Hooks map[string][]struct {
+			Hooks []struct {
+				Command     string `json:"command"`
+				AsyncRewake bool   `json:"asyncRewake"`
+				Timeout     int    `json:"timeout"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	must(t, json.Unmarshal(data, &file))
+	if len(file.Hooks["Stop"]) != 1 || len(file.Hooks["Stop"][0].Hooks) != 1 {
+		t.Fatalf("want one Stop hook, got %+v", file.Hooks["Stop"])
+	}
+	h := file.Hooks["Stop"][0].Hooks[0]
+	if !strings.HasSuffix(h.Command, `/bin/sdlc" watch`) || !h.AsyncRewake || h.Timeout != 28800 {
+		t.Errorf("the Stop hook is %+v; want sdlc watch, asyncRewake, timeout 28800", h)
+	}
+	field, _ := reflect.TypeFor[Watch]().FieldByName("For")
+	deadline, err := time.ParseDuration(field.Tag.Get("default"))
+	must(t, err)
+	if time.Duration(h.Timeout)*time.Second <= deadline {
+		t.Errorf("the hook's timeout %ds does not outlast the watch's deadline %s", h.Timeout, deadline)
+	}
+}
+
 // A watch started while another holds the repo's lock exits 0 at once,
 // with nothing to say.
 func TestWatchRunExitsWhenLocked(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("SDLC_HEADLESS", "")
+	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
 	common, err := command(t.Context(), "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
 	must(t, err)
 	held, ok := watchLock(filepath.Dir(common))
