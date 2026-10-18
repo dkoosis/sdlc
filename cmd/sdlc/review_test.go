@@ -16,6 +16,39 @@ func by(login, body string) say {
 	return s
 }
 
+// posted is the Claude reviewer's review, posted from dk's login.
+var posted = by("dkoosis", "Review: claude/sonnet\n\nnone found")
+
+// The Claude reviewer stands in only when every bot is benched, one
+// reviewer per PR, and is named by its review's first line, not the login.
+func TestAwaitsClaude(t *testing.T) {
+	all := map[string]bool{"cubic": true, "codex": true, "copilot": true}
+	medium := pr{Number: 3, Score: at(0.3), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}}
+	with := func(p pr, reviews ...say) pr { p.Reviews = reviews; return p }
+	tests := []struct {
+		name, want string
+		pr         pr
+		benched    map[string]bool
+	}{
+		{"a bot free: the bot", "cubic", medium, nil},
+		{"every bot benched: claude", "claude", medium, all},
+		{"every bot benched, claude's review on it: no one", "", with(medium, posted), all},
+		{"claude's review on it, a bot free again: no one", "", with(medium, posted), nil},
+		{"every bot benched, dk's own review: still claude", "claude", with(medium, by("dkoosis", "LGTM")), all},
+	}
+	for _, tt := range tests {
+		if b, asked, ok := awaits(tt.pr, tt.benched, time.Now()); b.name != tt.want || asked || ok != (tt.want != "") {
+			t.Errorf("%s: got %q asked=%v ok=%v, want %q", tt.name, b.name, asked, ok, tt.want)
+		}
+	}
+	if got := reviewedBy(with(medium, posted)); got != "claude" {
+		t.Errorf("reviewedBy: got %q, want claude", got)
+	}
+	if got := reviewStep(medium, claude, false).do; got != "post the Claude review on #3: sdlc review --pr 3" {
+		t.Errorf("the step for a missing Claude review: %q", got)
+	}
+}
+
 // at is a score.
 func at(s float64) *float64 { return &s }
 
@@ -36,7 +69,7 @@ func TestReviewer(t *testing.T) {
 		{"tests only: no one", pr{Files: []file{{Path: "cmd/sdlc/next_test.go", Additions: 400}}}, nil, ""},
 		{"only deletes test lines: a bot", pr{Number: 1, Files: cuts}, nil, "codex"},
 		{"low and small, deletes test lines: a bot", pr{Number: 2, Score: at(0.1), Files: append(code(24), cuts...)}, nil, "copilot"},
-		{"deletes test lines, every bot benched: it waits for the rotation's first", pr{Number: 1, Files: cuts}, all, "cubic"},
+		{"deletes test lines, every bot benched: claude", pr{Number: 1, Files: cuts}, all, "claude"},
 		{"low and small: no one", pr{Score: at(0.1), Files: code(24)}, nil, ""},
 		{"low, PR 3: cubic's turn", pr{Number: 3, Score: at(0.1), Files: code(25)}, nil, "cubic"},
 		{"low, PR 4: codex's turn", pr{Number: 4, Score: at(0.1), Files: code(25)}, nil, "codex"},
@@ -47,10 +80,12 @@ func TestReviewer(t *testing.T) {
 		{"low, codex benched: copilot on the next", pr{Number: 5, Score: at(0.1), Files: code(25)}, map[string]bool{"codex": true}, "copilot"},
 		{"medium, cubic benched: codex on cubic's turn", pr{Number: 6, Score: at(0.3), Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
 		{"medium, cubic and codex benched: copilot on its own", pr{Number: 4, Score: at(0.3), Files: code(3)}, map[string]bool{"cubic": true, "codex": true}, "copilot"},
-		{"medium, every bot benched: no one", pr{Score: at(0.3), Files: code(3)}, all, ""},
+		{"medium, every bot benched: claude", pr{Score: at(0.3), Files: code(3)}, all, "claude"},
 		{"high: the PR's turn, then dk", pr{Number: 5, Score: at(0.5), Files: code(3)}, nil, "copilot"},
 		{"high, cubic benched: codex", pr{Number: 6, Score: at(0.5), Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
-		{"high, every bot benched: it waits for the rotation's first", pr{Number: 5, Score: at(0.5), Files: code(3)}, all, "cubic"},
+		{"high, every bot benched: claude, then dk", pr{Number: 5, Score: at(0.5), Files: code(3)}, all, "claude"},
+		{"low, every bot benched: claude", pr{Number: 3, Score: at(0.1), Files: code(25)}, all, "claude"},
+		{"low and small, every bot benched: no one", pr{Score: at(0.1), Files: code(24)}, all, ""},
 		{"a rule, markdown only, every bot benched: no bot", pr{Rules: "R9 in SPEC.md", Files: []file{{Path: "SPEC.md", Additions: 40}}}, all, ""},
 		{"a rule, markdown only: no bot", pr{Rules: "R9 in SPEC.md", Files: []file{{Path: "SPEC.md", Additions: 40}}}, nil, ""},
 		{"SPEC.md with no rule changed: no one", pr{Files: []file{{Path: "SPEC.md", Additions: 40}}}, nil, ""},
@@ -218,8 +253,8 @@ func TestSilenceBenches(t *testing.T) {
 			t.Errorf("%s: got %q asked=%v ok=%v", tt.name, b.name, asked, ok)
 		}
 	}
-	if _, _, ok := awaits(with(ago("dkoosis", cubic.ask, 3*time.Hour)), map[string]bool{"codex": true, "copilot": true}, now); ok {
-		t.Error("every other bot benched: the PR awaits no one")
+	if b, asked, ok := awaits(with(ago("dkoosis", cubic.ask, 3*time.Hour)), map[string]bool{"codex": true, "copilot": true}, now); b.name != claude.name || asked || !ok {
+		t.Errorf("every other bot benched: got %q asked=%v ok=%v, want claude, not asked", b.name, asked, ok)
 	}
 	if data, err := os.ReadFile(benchFile()); err == nil {
 		t.Errorf("awaits benched a bot: %q", data)

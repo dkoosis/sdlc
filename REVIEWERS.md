@@ -58,19 +58,19 @@ sdlc writes `~/.local/state/sdlc/benched.tsv`; no one edits it by hand. Each lin
 
 Review is spent by what the change is, not by who has budget (dk, 2026-10-01). The engine reads snipe's risk score for the PR's diff (`snipe risk`) and the lines of code it changes, and `rate` in `cmd/sdlc/review.go` gives the PR a level from this table. The level and its reason are written on the PR's head commit as the commit status `sdlc/review` (`gh pr checks <n>` shows it), and the banner, merge and the sweep read it from there. A new push has no rating until it is rated again: by `bin/sdlc ship`, or by the first of those three to read the PR.
 
-Every level that gets a bot gets the rotation's: the bots take turns by PR number among those not benched, so PR n takes the bot at place n mod their count, counted in Turn order. A bot benched is skipped, and its turns go to the rest.
+Every level that gets a bot gets the rotation's: the bots take turns by PR number among those not benched, so PR n takes the bot at place n mod their count, counted in Turn order. A bot benched is skipped, and its turns go to the rest. With every bot benched, the PR gets a Claude review instead, on the model its rating names (haiku at low, sonnet at medium, opus at high), so no PR waits on a bench: `bin/sdlc ship` runs a fresh claude on the PR's diff and posts its findings as one review from dk's login whose first line is `Review: claude/<model>`. It is the PR's one reviewer, has no quota to read and is never benched; a reply from dk's login answers its finding. At high, dk still reads the PR after it.
 
 | The change | Level | Reviewer |
 |---|---|---|
-| changes a rule: a numbered rule or question line in `SPEC.md`, or a bullet in `AGENTS.md`; the rating names it | high | the rotation, then dk; with every bot benched it waits for the rotation's first; with no code changed, dk alone |
+| changes a rule: a numbered rule or question line in `SPEC.md`, or a bullet in `AGENTS.md`; the rating names it | high | the rotation, then dk; with every bot benched, claude; with no code changed, dk alone |
 | touches `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config, `.github/` or `docs/module-map.yaml` | high | the same |
 | edits `SPEC.md` or `AGENTS.md` without changing a rule (a Check line, an example, the preamble) | by the rows below | a file is not a decision (dk, 2026-10-16) |
-| deletes lines from a Go test file, and no other row names dk or a bot | low | the rotation; with every bot benched it waits for the rotation's first |
+| deletes lines from a Go test file, and no other row names dk or a bot | low | the rotation; with every bot benched, claude |
 | changes no code (markdown and Go tests are not counted) | none | no one; green CI is enough |
-| no score: snipe could not measure, and code changed | medium | the rotation; with every bot benched, no one; the banner says why |
-| score 0.50 or more | high | the rotation, then dk; with every bot benched it waits for the rotation's first |
-| score 0.25 to under 0.50 | medium | the rotation; with every bot benched, no one |
-| score under 0.25, 25 lines of code or more | low | the rotation; with every bot benched, no one |
+| no score: snipe could not measure, and code changed | medium | the rotation; with every bot benched, claude |
+| score 0.50 or more | high | the rotation, then dk; with every bot benched, claude |
+| score 0.25 to under 0.50 | medium | the rotation; with every bot benched, claude |
+| score under 0.25, 25 lines of code or more | low | the rotation; with every bot benched, claude |
 | score under 0.25, under 25 lines of code | none | no one; green CI is enough |
 
 snipe's score runs from 0 to 1 and has no bands; the cut-offs are sdlc's (snipe's `docs/contracts/risk-json.md`). They are a rough baseline from 2026-10-02, raised to 0.50 on 2026-10-16 when nearly every code PR scored 0.30 to 0.47 and so rated high, and `review.go` notes what they rest on. Change them there as `bin/sdlc --outcomes` shows what holds: high must be fixed later more often than medium, or the cut is wrong.

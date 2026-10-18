@@ -20,6 +20,8 @@ import (
 // ship, acts on: 1 for a P1 or P2, 2 when there is no review to read.
 type Review struct {
 	Base string `default:"main" help:"The branch the diff is taken against."`
+	PR   int    `help:"Post the Claude review on this open PR instead, read at its head in a worktree of its own."`
+	dir  string // the checkout claude reads; "" is this one
 }
 
 // reviewWait is the longest a review may run before it is stopped.
@@ -51,6 +53,9 @@ func (f finding) blocks() bool { return f.Severity == "P1" || f.Severity == "P2"
 // returns the exit status: 1 when a finding blocks, 2 when there is no
 // review to read, and why.
 func (r Review) run(ctx context.Context, out io.Writer) int {
+	if r.PR != 0 {
+		return r.post(ctx, out)
+	}
 	rd, err := r.review(ctx)
 	if err != nil {
 		_ = write(out, "not reviewed: "+err.Error()+"\n")
@@ -68,6 +73,21 @@ func (r Review) run(ctx context.Context, out io.Writer) int {
 		return 2
 	}
 	return code
+}
+
+// post is run's --pr: it posts the Claude review on PR r.PR (claudeReviewAt)
+// and says what it posted, and returns 2 when it posted none.
+func (r Review) post(ctx context.Context, out io.Writer) int {
+	p, _, err := readPR(ctx, strconv.Itoa(r.PR))
+	if err != nil {
+		_ = write(out, "not reviewed: "+err.Error()+"\n")
+		return 2
+	}
+	said, _ := claudeReviewAt(ctx, p)
+	if write(out, said) != nil || !strings.Contains(said, "posted on #") {
+		return 2
+	}
+	return 0
 }
 
 // reading is what a review found, on which model, and what it cost.
@@ -101,10 +121,15 @@ func (r Review) review(ctx context.Context) (reading, error) {
 		return reading{}, err
 	}
 	level, _ := rate(p)
-	model := reviewModels[level]
-	if model == "" {
+	if reviewModels[level] == "" {
 		return reading{}, nil
 	}
+	return r.read(ctx, reviewModels[level])
+}
+
+// read runs the reviewer on model on the diff of HEAD against r.Base, and
+// returns what it found: a PR's review takes the model its rating names.
+func (r Review) read(ctx context.Context, model string) (reading, error) {
 	exe, _ := os.Executable()
 	exe, _ = filepath.EvalSymlinks(exe)
 	skill := filepath.Join(filepath.Dir(filepath.Dir(exe)), "skills", "review") // exe is <root>/.bin/sdlc
@@ -129,7 +154,7 @@ func (r Review) review(ctx context.Context) (reading, error) {
 	}
 	defer func() { _ = f.Close() }()
 	start := time.Now()
-	_, result, cost, err := headless(ctx, argv, prompt, f, io.Discard)
+	_, result, cost, err := headless(ctx, r.dir, argv, prompt, f, io.Discard)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return reading{}, fmt.Errorf("stopped at the time limit (%s), see %s", reviewWait, log)

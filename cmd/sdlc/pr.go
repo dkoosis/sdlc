@@ -125,9 +125,7 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 	case what == "dk":
 		return step{stage: "test", do: "dk reviews and merges #" + n + ", on GitHub", why: dkWhy(p)}, true
 	case what != "":
-		s := reviewStep(p, b, what == "wait")
-		s.why += benchNote(b, benched)
-		return s, true
+		return reviewStep(p, b, what == "wait"), true
 	}
 	why = "CI is green and no review is pending: an agent merges it, unasked, and that makes it live"
 	if strings.HasPrefix(p.weight(), "snipe could not") && p.codeLines() > 0 {
@@ -167,7 +165,7 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 		if asked {
 			what = "wait"
 		}
-		return what, b, p.weight() + ": " + reviewStep(p, b, asked).do + benchNote(b, benched)
+		return what, b, p.weight() + ": " + reviewStep(p, b, asked).do
 	}
 	// dk is last: a bot's findings are answered before the PR is his
 	for _, t := range threads {
@@ -249,7 +247,7 @@ func mergedPRs(ctx context.Context) ([]pr, string) {
 const mergedThreadsQuery = `query($q: String!, $endCursor: String) {
   search(query: $q, type: ISSUE, first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor }
     nodes { ... on PullRequest { number mergedAt
-      reviewThreads(first: 50) { nodes { isResolved path comments(first: 50) { nodes { author { login } } } } } } } }
+      reviewThreads(first: 50) { nodes { ` + threadFields + ` } } } } }
 }`
 
 // mergedPR is a merged PR and its review threads.

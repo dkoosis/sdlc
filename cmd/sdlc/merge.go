@@ -16,25 +16,37 @@ type Merge struct {
 	PR int `arg:"" help:"The PR's number."`
 }
 
-// thread is one inline review finding and who wrote in it, oldest first.
+// thread is one inline review finding and who wrote in it, oldest first,
+// and the finding's own text (opener).
 type thread struct {
 	Resolved bool   `json:"isResolved"`
 	Path     string `json:"path"`
 	Comments struct {
 		Nodes []say `json:"nodes"`
 	} `json:"comments"`
+	Opener struct {
+		Nodes []say `json:"nodes"`
+	} `json:"opener"`
 }
 
 // unanswered reports whether no one but the finding's author has written
-// in the thread and it is not resolved.
+// in the thread and it is not resolved. The Claude reviewer's finding is
+// posted from dk's login, as is the builder's reply, so any reply answers it.
 func (t thread) unanswered() bool {
 	c := t.Comments.Nodes
+	if len(t.Opener.Nodes) > 0 && strings.HasPrefix(t.Opener.Nodes[0].Body, claudeMark) {
+		return !t.Resolved && len(c) == 1
+	}
 	return !t.Resolved && len(c) > 0 && c[len(c)-1].Author.Login == c[0].Author.Login
 }
 
+// threadFields is what the engine reads of a review thread: the authors in
+// it and the first comment's text alone, as bots write long comments.
+const threadFields = `isResolved path comments(first: 50) { nodes { author { login } } } opener: comments(first: 1) { nodes { body } }`
+
 const threadsQuery = `query($owner: String!, $repo: String!, $n: Int!) {
   repository(owner: $owner, name: $repo) { pullRequest(number: $n) {
-    reviewThreads(first: 100) { nodes { isResolved path comments(first: 100) { nodes { author { login } } } } }
+    reviewThreads(first: 100) { nodes { ` + threadFields + ` } }
   } }
 }`
 
@@ -97,9 +109,9 @@ func readPR(ctx context.Context, n string) (pr, []thread, error) {
 }
 
 // land merges p, or finds it merged, then settles it. Call it only once
-// waitsOn has nothing. A PR whose rating called for a bot, with no bot
-// review, says so on the PR once it has merged (unreviewed): a failed
-// merge leaves no comment that says it merged.
+// waitsOn has nothing, so a PR it merges has the review its rating called
+// for; one found merged on GitHub without it says so on the PR
+// (unreviewed).
 func land(ctx context.Context, p pr) (string, error) {
 	n := strconv.Itoa(p.Number)
 	if p.State == "MERGED" {
@@ -122,9 +134,7 @@ func land(ctx context.Context, p pr) (string, error) {
 	if _, err := command(ctx, "gh", "pr", "merge", n, "--squash", "--delete-branch", "--repo", repo); err != nil {
 		return "", err
 	}
-	noted := sayUnreviewed(ctx, p)
-	msg, err := settle(ctx, p, fmt.Sprintf("merged #%s %s\n", n, p.Title))
-	return msg, errors.Join(noted, err)
+	return settle(ctx, p, fmt.Sprintf("merged #%s %s\n", n, p.Title))
 }
 
 // settle closes the beads a merged p closes, if it merged into main, and

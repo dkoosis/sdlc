@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -295,21 +297,107 @@ const headWait = 10 * time.Second
 // askBot asks the bot whose turn p is (awaits) to review it, once, as soon
 // as it is open, so a PR dk merges on GitHub has had its bot asked; merge
 // and the sweep ask only when they run. A benched bot, or one whose limit
-// notice is on p (benchNotices), is not asked. It says
-// whom it asked, one line, or nothing.
+// notice is on p (benchNotices), is not asked. When every bot is benched it
+// runs the Claude reviewer instead (claudeReview). It says whom it asked,
+// one line, or nothing.
 func askBot(ctx context.Context, p pr) string {
 	now := time.Now()
 	checkQuotas(ctx, now)
 	benchNotices(p, now)
 	bench := benched(now)
 	b, asked, ok := awaits(p, bench, now)
-	if !ok || asked || bench[b.name] {
+	switch {
+	case !ok || asked || bench[b.name]:
 		return ""
+	case b.name == claude.name:
+		said, _ := claudeReview(ctx, p, "") // its line carries the cost, for a sweep's builder (reviewCost)
+		return said
 	}
 	if _, err := command(ctx, "gh", b.askArgs(strconv.Itoa(p.Number))...); err != nil {
 		return "not asked " + b.name + ": " + err.Error() + "\n"
 	}
 	return "asked " + b.name + ": " + p.weight() + "\n"
+}
+
+// claudeReview has a fresh Claude read p's head checked out in dir ("" is
+// this checkout) (Review), on the model p's rating names, and posts what it
+// finds as one review. It says what it posted, with the review's cost and
+// time, one line, or why it posted nothing, and what the read cost.
+func claudeReview(ctx context.Context, p pr, dir string) (string, float64) {
+	rd, err := Review{Base: "origin/main", dir: dir}.read(ctx, reviewModels[p.level()])
+	if err != nil {
+		return "not reviewed by claude: " + err.Error() + "; the next sweep, or sdlc review --pr " + strconv.Itoa(p.Number) + ", tries again\n", rd.cost
+	}
+	if err := postReview(ctx, p, rd); err != nil {
+		return "not posted, claude's review: " + err.Error() + "; the next sweep, or sdlc review --pr " + strconv.Itoa(p.Number) + ", tries again\n", rd.cost
+	}
+	return rd.String() + ", posted on #" + strconv.Itoa(p.Number) + "\n", rd.cost
+}
+
+// claudeReviewAt is claudeReview on p's head checked out in a worktree of
+// its own, which it removes after, so the sweep's checkout stays as it is.
+func claudeReviewAt(ctx context.Context, p pr) (string, float64) {
+	dir, err := os.MkdirTemp("", "sdlc-review-")
+	if err == nil {
+		_, err = command(ctx, "git", "fetch", "-q", "origin", p.Branch)
+	}
+	if err == nil {
+		_, err = command(ctx, "git", "worktree", "add", "-q", "--detach", dir, p.Head)
+	}
+	if err != nil {
+		return "not reviewed by claude: " + err.Error() + "\n", 0
+	}
+	defer func() { _, _ = command(context.WithoutCancel(ctx), "git", "worktree", "remove", "--force", dir) }()
+	return claudeReview(ctx, p, dir)
+}
+
+// postReview posts rd on p as one review from dk's login whose first
+// line names the reviewer, with a comment on each finding's line. GitHub
+// refuses the whole review when a finding's line is not in the diff; then
+// each finding is a comment of its own: on its line, else on its file, else
+// on p's first file, saying where it is, and the review goes after them
+// with no comments, only once every one is posted. Each finding is so a
+// thread, which merge waits on (unanswered).
+func postReview(ctx context.Context, p pr, rd reading) error {
+	mark := claudeMark + rd.model
+	post := func(path string, payload map[string]any) error {
+		payload["commit_id"] = p.Head
+		in, _ := json.Marshal(payload)
+		cmd := exec.CommandContext(ctx, "gh", "api", "--method", "POST", "repos/{owner}/{repo}/pulls/"+strconv.Itoa(p.Number)+path, "--input", "-")
+		cmd.Stdin = bytes.NewReader(in)
+		if msg, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("gh api: %w: %s", err, strings.TrimSpace(string(msg)))
+		}
+		return nil
+	}
+	comments := []map[string]any{} // GitHub takes [] for no comments, not null
+	for _, f := range rd.findings {
+		comments = append(comments, map[string]any{"path": f.Path, "line": f.Line, "body": mark + " · " + f.Severity + " · " + f.Title + "\n\n" + f.Body})
+	}
+	body := mark + "\n\nnone found"
+	if len(comments) > 0 {
+		body = fmt.Sprintf("%s\n\n%d findings, each on its line", mark, len(comments))
+	}
+	err := post("/reviews", map[string]any{"event": "COMMENT", "body": body, "comments": comments})
+	if err == nil || len(comments) == 0 {
+		return err
+	}
+	var failed []error
+	for i, c := range comments {
+		f := rd.findings[i]
+		err := post("/comments", c)
+		if err != nil {
+			err = post("/comments", map[string]any{"path": f.Path, "subject_type": "file", "body": c["body"]})
+		}
+		if err != nil && len(p.Files) > 0 {
+			err = post("/comments", map[string]any{"path": p.Files[0].Path, "subject_type": "file", "body": fmt.Sprintf("%s\n\nat %s:%d, outside this PR's diff", c["body"], f.Path, f.Line)})
+		}
+		failed = append(failed, err)
+	}
+	if err := errors.Join(failed...); err != nil {
+		return err // no review, so the next read posts them all again
+	}
+	return post("/reviews", map[string]any{"event": "COMMENT", "body": fmt.Sprintf("%s\n\n%d findings, each a comment of its own", mark, len(comments)), "comments": []any{}})
 }
 
 // prBody is the PR's body: what the session wrote, then a Closes line for

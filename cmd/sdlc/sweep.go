@@ -453,7 +453,7 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, name, prompt strin
 	if err != nil {
 		return "not built: " + err.Error(), ""
 	}
-	took, _, cost, err := headless(ctx, argv, prompt, f, out)
+	took, _, cost, err := headless(ctx, "", argv, prompt, f, out)
 	if r := reviewCost(log); r > 0 {
 		cost += r
 		took = strings.Replace(took, ")", fmt.Sprintf(", review $%.2f)", r), 1)
@@ -511,8 +511,9 @@ var reviewLine = regexp.MustCompile(`(?m)^review: \$([0-9]+\.[0-9]{2}) \S+, \S+:
 // stdin, its output to log as it arrives and what it says narrated to out,
 // and returns what narrate read and why it failed: context.DeadlineExceeded
 // when it ran past ctx's deadline and was stopped.
-func headless(ctx context.Context, argv []string, prompt string, log, out io.Writer) (took, result string, cost float64, err error) {
+func headless(ctx context.Context, dir string, argv []string, prompt string, log, out io.Writer) (took, result string, cost float64, err error) {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Dir = dir                                     // "" is this checkout
 	cmd.Env = append(os.Environ(), "SDLC_HEADLESS=1") // its banner stays quiet; no one reads it
 	// It runs in its own process group, so at the limit the tools it started
 	// are asked to end with it, and after WaitDelay stop waiting for them.
@@ -681,6 +682,11 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		}
 		return said("merged", "merged")
 	case "ask":
+		if b.name == claude.name {
+			line, cost := claudeReviewAt(ctx, p)
+			s.status.spend(cost)
+			return said("waiting", strings.TrimSpace(line))
+		}
 		if _, err := command(ctx, "gh", b.askArgs(n)...); err != nil {
 			return said("failed", "not asked: "+err.Error())
 		}
