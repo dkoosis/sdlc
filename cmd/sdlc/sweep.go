@@ -404,7 +404,7 @@ func fixPrompt(p pr) string {
 	n := strconv.Itoa(p.Number)
 	return "Answer every review finding on PR #" + n + " (" + p.Title + "). Its branch, " + p.Branch + ", is checked out. No one is watching, so ask no questions.\n" +
 		"1. Follow /sdlc:findings for each finding: check it against the code, then fix it, file it or say why it is wrong, and reply in its thread.\n" +
-		"2. Commit with /sdlc:commit and push: sdlc ship --closes none --title " + strconv.Quote(p.Title) + " < /dev/null. Do not merge the PR. " + shipGate + "\n" +
+		"2. Commit with /sdlc:commit and push: sdlc ship --closes none --title '" + strings.ReplaceAll(p.Title, "'", `'\''`) + "' < /dev/null. Do not merge the PR. " + shipGate + "\n" +
 		"Leave no uncommitted changes."
 }
 

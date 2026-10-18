@@ -257,3 +257,16 @@ func TestReviewCost(t *testing.T) {
 		t.Errorf("got $%s, want $0.42", got)
 	}
 }
+
+// The fix prompt's ship command keeps the PR's title as the shell reads
+// it, whatever it holds.
+func TestFixPromptQuotesTitle(t *testing.T) {
+	title := "fix: dk's `$HOME` stays"
+	prompt := fixPrompt(pr{Number: 9, Title: title, Branch: "b"})
+	_, cmd, _ := strings.Cut(prompt, "push: ")
+	cmd, _, _ = strings.Cut(cmd, " < /dev/null")
+	got, err := exec.Command("sh", "-c", "printf %s "+strings.TrimPrefix(cmd, "sdlc ship --closes none --title ")).Output()
+	if err != nil || string(got) != title {
+		t.Errorf("the shell reads %q (%v), want %q", got, err, title)
+	}
+}
