@@ -211,10 +211,12 @@ func TestReadSweep(t *testing.T) {
 	}
 }
 
-// One watcher per repo: one that runs holds the lock, and a second exits;
-// a file left by a watcher that died is taken over, with the new pid in it.
+// One watcher per repo: one that runs holds the lock, and a second that
+// cannot make it let go exits; a file left by a watcher that died is taken
+// over, with the new pid in it.
 func TestWatchLock(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	setLockWait(t, 100*time.Millisecond)
 	held, ok := watchLock("/Users/dk/r")
 	if !ok {
 		t.Fatal("the first watcher did not take the lock")
@@ -311,10 +313,11 @@ func TestStopHook(t *testing.T) {
 	}
 }
 
-// A watch started while another holds the repo's lock exits 0 at once,
-// with nothing to say.
+// A watch started while another holds the repo's lock and will not let go
+// exits 0 at once, with nothing to say.
 func TestWatchRunExitsWhenLocked(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	setLockWait(t, 100*time.Millisecond)
 	t.Setenv("SDLC_HEADLESS", "")
 	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
 	common, err := command(t.Context(), "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
@@ -328,6 +331,66 @@ func TestWatchRunExitsWhenLocked(t *testing.T) {
 	start := time.Now()
 	if code := (Watch{Every: time.Hour, For: time.Hour}).run(t.Context(), &out); code != 0 || out.Len() > 0 || time.Since(start) > 5*time.Second {
 		t.Errorf("a second watch exited %d after %s, saying %q", code, time.Since(start), out.String())
+	}
+}
+
+// setLockWait shortens how long watchLock waits for a holder to let go.
+func setLockWait(t *testing.T, d time.Duration) {
+	old := lockWait
+	lockWait = d
+	t.Cleanup(func() { lockWait = old })
+}
+
+// The built sdlc: a watch started at a later turn's end replaces the one
+// parked since an earlier turn, which exits 0 and wakes no one.
+func TestScenarioWatchReplaces(t *testing.T) {
+	w := newWorld(t)
+	w.write("gh/pr-list-open", `[]`)
+	parked := exec.Command(sdlcBin, "watch", "--every", "1h", "--for", "1m")
+	parked.Dir, parked.Env = w.work, w.env
+	must(t, parked.Start())
+	done := make(chan error, 1)
+	go func() { done <- parked.Wait() }()
+	pid := strconv.Itoa(parked.Process.Pid) + "\n"
+	for until := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		files, _ := filepath.Glob(w.dir + "/state/sdlc/watch/*.pid")
+		if len(files) == 1 {
+			if b, _ := os.ReadFile(files[0]); string(b) == pid {
+				break
+			}
+		}
+		if time.Now().After(until) {
+			_ = parked.Process.Kill()
+			t.Fatal("the first watch never took the lock")
+		}
+	}
+	if got, err := w.sdlc("", "watch", "--every", "100ms", "--for", "1s"); err != nil || got != "" {
+		t.Errorf("the new watch: %v %q; want exit 0, nothing said", err, got)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("the parked watch ended with %v; want exit 0", err)
+		}
+	case <-time.After(5 * time.Second):
+		_ = parked.Process.Kill()
+		t.Error("the parked watch still runs after a newer one started")
+	}
+}
+
+// A rebuild that fails exits 1, which shows dk a hook error, not 2, which
+// would wake the session, end its turn and start the failing build again.
+func TestRebuildFailureWakesNoOne(t *testing.T) {
+	root := t.TempDir()
+	must(t, os.MkdirAll(root+"/bin", 0o755))
+	must(t, os.MkdirAll(root+"/cmd/sdlc", 0o755))
+	script, err := os.ReadFile("../../bin/sdlc")
+	must(t, err)
+	must(t, os.WriteFile(root+"/bin/sdlc", script, 0o755))
+	fakeBins(t, t.TempDir(), map[string]string{"make": "exit 2"})
+	err = exec.Command(root+"/bin/sdlc", "watch").Run()
+	if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 1 {
+		t.Errorf("a failed rebuild ended with %v; want exit 1", err)
 	}
 }
 

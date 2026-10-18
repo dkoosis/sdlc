@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -57,6 +58,9 @@ func (w Watch) run(ctx context.Context, out io.Writer) int {
 	if !exists(filepath.Join(repo, ".beads")) {
 		return 0
 	}
+	// a newer watch's SIGTERM ends this one quietly, unless it has lines
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM)
+	defer stop()
 	lock, ok := watchLock(repo)
 	if !ok {
 		return 0
@@ -250,11 +254,17 @@ func alive(pid int) bool {
 	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
+// lockWait is how long a watch waits for the watch it replaces to let go.
+var lockWait = 5 * time.Second
+
 // watchLock takes the repo's watch lock, a file under the state directory
 // holding the watcher's pid, and is the open file, which holds it until
 // closed, and whether it was taken. The pid is a beacon for anyone looking;
 // the lock is an flock, which the kernel lets go when the watcher dies, so
 // a dead watcher's file is taken over and no two watchers can both take it.
+// A live watcher is sent SIGTERM and replaced: it read the open PRs and
+// their steps at an earlier turn's end, so it misses a PR opened since and
+// would wake the session with a step the session took itself.
 func watchLock(repo string) (*os.File, bool) {
 	path := filepath.Join(filepath.Dir(benchFile()), "watch", strings.ReplaceAll(strings.Trim(repo, "/"), "/", "-")+".pid")
 	if os.MkdirAll(filepath.Dir(path), 0o755) != nil {
@@ -264,7 +274,20 @@ func watchLock(repo string) (*os.File, bool) {
 	if err != nil {
 		return nil, false
 	}
-	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil || f.Truncate(0) != nil {
+	take := func() bool { return syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil }
+	if !take() {
+		b, _ := os.ReadFile(path)
+		if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && pid != os.Getpid() {
+			_ = syscall.Kill(pid, syscall.SIGTERM)
+		}
+		for until := time.Now().Add(lockWait); !take(); time.Sleep(50 * time.Millisecond) {
+			if time.Now().After(until) {
+				_ = f.Close()
+				return nil, false
+			}
+		}
+	}
+	if f.Truncate(0) != nil {
 		_ = f.Close()
 		return nil, false
 	}
