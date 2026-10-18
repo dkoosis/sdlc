@@ -242,13 +242,15 @@ func report(ctx context.Context, star link) (view, error) {
 		return v, err
 	}
 	var s state
+	// every open bead, epic or not, read while GitHub answers: dk merges
+	// his PRs on GitHub
+	var open []bead
+	listed := make(chan error, 1)
+	go func() { listed <- bdJSON(ctx, &open, "list", "--limit", "0") }()
 	g := <-gh
 	// the tidy-up a merge on GitHub needs, before the beads are counted
-	var open []bead // every open bead, epic or not: dk merges his PRs on GitHub
-	if len(g.merged) > 0 {
-		if err := bdJSON(ctx, &open, "list", "--limit", "0"); err != nil {
-			return v, err
-		}
+	if err := <-listed; err != nil && len(g.merged) > 0 {
+		return v, err
 	}
 	v.notes, _ = closeMerged(ctx, g.merged, open)
 	plugins := len(v.notes) // freshen's lines go here, once it is done
@@ -310,22 +312,28 @@ func readGitHub(ctx context.Context) <-chan github {
 			gh <- g
 			return
 		}
-		fetch, cancel := context.WithTimeout(ctx, sourceWait)
-		_, _ = command(fetch, "git", "fetch", "-q", "origin", "main")
-		cancel()
-		merged := make(chan github, 1)
+		// each a round trip, so they run side by side
+		fetched := make(chan struct{})
+		go func() {
+			fetch, cancel := context.WithTimeout(ctx, sourceWait)
+			_, _ = command(fetch, "git", "fetch", "-q", "origin", "main")
+			cancel()
+			close(fetched)
+		}()
+		merged, findings := make(chan github, 1), make(chan []string, 1)
 		go func() {
 			var m github
 			m.merged, m.mergedNote = mergedPRs(ctx)
-			m.findings = mergedFindings(ctx, time.Now())
 			merged <- m
 		}()
+		go func() { findings <- mergedFindings(ctx, time.Now()) }()
 		g.prs, g.note = openPRs(ctx)
 		m := <-merged
-		g.findings = m.findings // they need no open PRs; the merged ones do
+		g.findings = <-findings // they need no open PRs; the merged ones do
 		if g.note == "" {
 			g.merged, g.mergedNote = m.merged, m.mergedNote
 		}
+		<-fetched
 		gh <- g
 	}()
 	return gh
