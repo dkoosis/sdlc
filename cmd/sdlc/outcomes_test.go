@@ -219,12 +219,14 @@ func TestEscapes(t *testing.T) {
 	commit("feat: b (#2)", map[string]string{
 		"b.go":      "package a\n\n// B is two.\nfunc B() int {\n\treturn 2\n}\n",
 		"b_test.go": "package a\n\nvar y = 1\n",
+		"b.test.ts": "const y = 1;\n",
 	})
 	commit("feat: skill (#6)", map[string]string{"skills/x/SKILL.md": "# x\n\n## Steps\n\n1. Do x.\n"})
 	commit("fix: a (#3)", map[string]string{
 		"a.go":              "package a\n\nfunc A() int {\n\treturn 3\n}\n",
 		"b.go":              "package a\n\n// B is 2.\nfunc B() int {\n    return 2\n}\n",
 		"b_test.go":         "package a\n\nvar y = 2\n",
+		"b.test.ts":         "const y = 2;\n",
 		"skills/x/SKILL.md": "# x\n\n## Then\n\n1. Do x.\n",
 		"README.md":         "# a\n\nIt does b.\n",
 		"SPEC.md":           "R1 b.\n",
