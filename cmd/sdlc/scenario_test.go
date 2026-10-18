@@ -251,7 +251,8 @@ func TestScenarioBanner(t *testing.T) {
 	if err != nil || json.Unmarshal([]byte(hook), &h) != nil {
 		t.Fatalf("--hook is not JSON: %v\n%s", err, hook)
 	}
-	if escapes.ReplaceAllString(strings.TrimSpace(h.SystemMessage), "") != strings.TrimSpace(report) || strings.TrimSpace(h.HookSpecificOutput.AdditionalContext) != strings.TrimSpace(report) {
+	// dk sees the short banner; the context gets the whole report
+	if shown := strings.TrimSpace(h.SystemMessage); strings.Count(shown, "\n") > 6 || !strings.Contains(shown, "Ship it") || strings.Contains(shown, "Loose") || strings.TrimSpace(h.HookSpecificOutput.AdditionalContext) != strings.TrimSpace(report) {
 		t.Errorf("--hook: systemMessage %q, context %q", h.SystemMessage, h.HookSpecificOutput.AdditionalContext)
 	}
 	// a headless session, such as a sweep's builder, starts without it

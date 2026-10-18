@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // The North Star, found through mnemd by kind and project, is shown whole,
@@ -137,6 +138,50 @@ func TestBannerRecapWithoutEpic(t *testing.T) {
 	want := "▌ ★ s\n\n  Last time (10-09): shipped\n\n▶ Next (discover): dk names the next epic's goal\n  why: no epic is open\n"
 	if got := banner(v, plain, 80); got != want {
 		t.Errorf("got %q\nwant %q", got, want)
+	}
+}
+
+// The banner dk sees is at most seven lines, each clipped to the width: the
+// other epics and loose beads are left to the session's context, the PRs
+// that do not fit are counted, and every note after the first is counted.
+func TestShortBanner(t *testing.T) {
+	long := strings.Repeat("word ", 40)
+	v := view{
+		star:  link{text: long},
+		epic:  &epicView{id: "e-1", title: long, merged: 13, build: 2},
+		recap: "Last time (10-18): " + long,
+		epics: []epicView{{id: "e-2", title: "Later"}},
+		drift: []bead{{ID: "b-9", Title: "Stray"}},
+		work:  work{branch: "b", pending: 1},
+		prs:   []pr{{Number: 231}, {Number: 9}, {Number: 10}, {Number: 11}, {Number: 12}},
+		notes: []string{long, "#219 merged with a finding unanswered"},
+		pace:  []string{"copilot: out by the 6th"},
+		stale: "sdlc was updated",
+		next:  step{stage: "build", do: long, why: long},
+	}
+	got := short(v, plain, 60)
+	lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
+	if len(lines) != 7 {
+		t.Errorf("want 7 lines, got %d: %q", len(lines), got)
+	}
+	for _, l := range lines {
+		if n := utf8.RuneCountInString(l); n > 60 {
+			t.Errorf("line of %d runes is wider than 60: %q", n, l)
+		}
+	}
+	for _, want := range []string{"◼ word", "… (13 merged · 0 in review · 2 to build) e-1\n", "⎇ b · 0 changed · 1 not pushed · #231 CI ", " PRs\n", "! sdlc was updated (+3 more)\n", "▶ Next (build): word"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %q", want, got)
+		}
+	}
+	if strings.Contains(got, "Later") || strings.Contains(got, "Stray") {
+		t.Errorf("other epics and loose beads are for the context only: %q", got)
+	}
+	if got, want := short(view{star: link{text: "s"}, work: work{branch: "main"}}, plain, 80), "▌ ★ s\n"; got != want {
+		t.Errorf("empty view\n got %q\nwant %q", got, want)
+	}
+	if got := short(v, color, 60); strings.Count(got, "\n") != 7 {
+		t.Errorf("styled banner should keep 7 lines: %q", got)
 	}
 }
 

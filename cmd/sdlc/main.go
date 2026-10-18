@@ -126,8 +126,9 @@ func hook(out io.Writer, wait time.Duration, report func() (shown, agent string,
 	}
 }
 
-// reports is the banner dk sees and the plain one, with the daily brief's
-// instruction at the vault root, that goes into the session's context.
+// reports is the banner dk sees, short at session start and whole on
+// demand, and the plain one, with the daily brief's instruction at the
+// vault root, that goes into the session's context.
 func reports(ctx context.Context, cli CLI, root string) (shown, agent string, err error) {
 	var star link
 	var page string
@@ -146,7 +147,11 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 	if page != "" {
 		v.next = step{} // the morning is dk's, not bd's
 	}
-	return banner(v, bannerStyle(), termWidth(ctx)), banner(v, plain, 80) + page, nil
+	shown = banner(v, bannerStyle(), termWidth(ctx))
+	if cli.Hook {
+		shown = short(v, bannerStyle(), termWidth(ctx))
+	}
+	return shown, banner(v, plain, 80) + page, nil
 }
 
 // isVault reports whether the checkout is the vault itself: a session
