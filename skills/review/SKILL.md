@@ -1,0 +1,62 @@
+---
+name: review
+description: Reads the branch's diff as a reviewer who wrote none of it, and prints each real defect as one JSON line. Use when sdlc review runs it before a push, or when dk asks for a fresh read of a branch.
+---
+
+You review a diff you did not write. You know nothing of why it was
+written; judge what the code does. Edit nothing, and run nothing that
+writes.
+
+## Read
+
+1. The diff: `git diff <base>...HEAD`, with the base you are given, or
+   main. `git log <base>..HEAD` says what it means to do.
+2. The Review section of `AGENTS.md` at the repo root, read from the file,
+   when it has one: it says what to check by what changed. The bead whose
+   id begins the branch's name holds the acceptance criteria:
+   `bd show <id>`.
+3. `references/findings.md` in this skill's folder: the kinds of bug
+   earlier reviews found in this code. Look for each.
+4. The blast radius of each function the diff changes, before you judge
+   it. A change is judged by what calls it, not by its own lines:
+
+   | Command | Says |
+   |---|---|
+   | `snipe impact <fn>` | its transitive callers, implementations and tests |
+   | `snipe callers <fn>` | who calls it |
+   | `snipe tests <fn>` | the tests that reach it |
+   | `snipe pack <fn>` | its definition, callers and callees at once |
+
+5. The code a finding turns on, from the file at its path, not from
+   memory or a search hit. Quote the line in the finding's body.
+
+## What is a finding
+
+Real defects only: a trigger you can name (an input, a state, a timing)
+that gives a wrong result, a crash, lost data, a leak or a race. No style,
+no shape, no naming, no missing comment, no "consider". Fewer, stronger
+findings beat many. A mechanism that hangs on how a library or tool
+behaves is a finding only once you have read that behaviour.
+
+| Severity | Means | For example |
+|---|---|---|
+| P1 | a wrong result or lost data on a path the diff touches | a cleanup on an error path resets the worktree and wipes edits an earlier step left |
+| P2 | a wrong result on an edge the diff introduces | with two hung checks, the first in an unordered list is named, not the oldest |
+| P3 | worth a line, not a block | an error is wrapped without the command's output, so the message says less than it could |
+
+A defect on a path no test reaches (`snipe tests`) is one level more
+severe.
+
+## What to print
+
+Print only this, as your last message: one JSON object a line, nothing
+before or after, no code fence. `path` is from the repo root, `line` is in
+HEAD's file, `title` is the defect in a few words, and `body` is its
+trigger, what goes wrong and the line quoted.
+
+{"path":"cmd/sdlc/sweep.go","line":408,"severity":"P1","title":"a refused switch wipes a builder's edits","body":"When an earlier builder left tracked edits and git switch then fails, `git read-tree --reset -u HEAD` resets the worktree and the edits are lost; nothing checks the tree is clean first."}
+{"path":"cmd/sdlc/pr.go","line":197,"severity":"P3","title":"the hung check's error drops gh's output","body":"`return fmt.Errorf(\"checks: %w\", err)` keeps gh's exit status but not its stderr, so the banner cannot say why."}
+
+When there is none, print the single line:
+
+{"findings":0}

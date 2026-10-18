@@ -1,0 +1,24 @@
+# Findings earlier reviews made here
+
+The 19 findings bots left on sdlc PRs 202 to 222, each true. One line each:
+the bug's kind, and the shape of code it hid in.
+
+- #202 `pr.go`: an API's third state read as one of the other two: `mergeable` UNKNOWN (still being worked out) fell through to "CI running".
+- #204 `review.go`: a deleted file's lines lost: a diff parser took the path from `+++` only, which is `/dev/null` for a deletion.
+- #205 `sweep.go`: a guard checked once before a loop whose body can change what it guards (a merge installs a newer sdlc).
+- #206 `review.go`: a fallback that drops a required step when every option is out: "no bot left, so no reviewer", where the rule says wait for the first.
+- #206 `review.go`: a state found for display and never written back, so later decisions in the same run read the old map.
+- #206 `review.go`: a search over one of two lists the same event lands in: comments searched, reviews not.
+- #207 `pr.go`: the first match in an unordered slice taken where the rule wants the extreme: the first hung check, not the oldest.
+- #209 `sweep.go`: one value written by two places from different starts: a deadline published at start, then a fresh one later.
+- #209 `sweep.go`: a function prints one string and records another: the stored copy drops the prefix the caller passed.
+- #212 `sweep_test.go`: a test sleeps a fixed time, then checks a process is gone; a zombie or a loaded machine fails it.
+- #213 `sweep.go`: an unconditional reset on an error path destroys work an earlier step left: cleanup that assumes a clean start.
+- #214 `sweep.go`: a CLI's wait returns at once in the window right after a write (no checks registered yet), and the caller reads it as done.
+- #215 `banner.go`: the wrong escaper for the context: `url.PathEscape` on a query value leaves `&` and `+` raw.
+- #217 `pr.go`: each turn of a loop filters against a snapshot taken before it, while earlier turns change what is true.
+- #217 `pr.go`: an early `continue` placed before a side effect every case needs.
+- #218 `sweep.go`: a tree rolled up one level only: each node updates its parent, not every ancestor.
+- #219 `pr.go`: a retry that hangs on state the same pass removes: the bead closes, so a failed note is never tried again.
+- #221 `pr.go`: an error thrown away, so a failed read looks like an empty value and a permanent action is taken on the default.
+- #222 `sweep.go`: a timeout meant for one phase wraps the whole loop and kills the long phase after it.

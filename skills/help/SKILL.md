@@ -26,6 +26,7 @@ Recommend the next thing to type; don't run it. Open a skill's `SKILL.md` before
 | goal too big for one bead | `/sdlc:epic` |
 | epic → buildable work | `/sdlc:task` |
 | work ready | `/sdlc:commit` → `/sdlc:ship` (body by `/sdlc:pr`) |
+| a fresh read of the branch for bugs | `/sdlc:review` (`sdlc review` runs it) |
 | open PRs to merge | `/sdlc:sweep` |
 | one PR to merge | `/sdlc:merge` |
 | review came back | `/sdlc:findings` |

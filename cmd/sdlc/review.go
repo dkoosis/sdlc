@@ -247,8 +247,8 @@ func rated(ctx context.Context, p pr) pr {
 	if p, _ = rating(ctx, p); p.Rating != "" {
 		return p
 	}
-	p.Score, p.Unscored = score(ctx, p)
-	p.Rules = rules(ctx, p)
+	p.Score, p.Unscored = score(ctx, "origin/main", "origin/"+p.Branch)
+	p.Rules = rules(ctx, "origin/main", "origin/"+p.Branch)
 	gh, cancel := context.WithTimeout(ctx, 2*sourceWait)
 	defer cancel()
 	level, why := rate(p)
@@ -468,12 +468,12 @@ func benchNote(b bot, benched map[string]bool) string {
 	return "; " + b.name + " is benched, and this PR waits for it: every bot is benched, and a PR rated high or that deletes test lines is never left unreviewed"
 }
 
-// score is snipe's 0-1 risk score for p's diff, or nil and why snipe could
-// not give one: no index, no changed Go files, the branch not fetched, or
-// snipe not installed. The index is refreshed first: snipe heals a stale
-// one only for small changes, and gives no score on the rest. A full
-// rebuild takes longer than sourceWait, so the refresh has indexWait.
-func score(ctx context.Context, p pr) (*float64, string) {
+// score is snipe's 0-1 risk score for the diff of head against base, or
+// nil and why snipe could not give one: no index, no changed Go files, the
+// branch not fetched, or snipe not installed. The index is refreshed first:
+// snipe heals a stale one only for small changes, and gives no score on the
+// rest. A full rebuild takes longer than sourceWait, so the refresh has indexWait.
+func score(ctx context.Context, base, head string) (*float64, string) {
 	index, cancel := context.WithTimeout(ctx, indexWait)
 	defer cancel()
 	if _, err := command(index, "snipe", "index", "--embed-mode=off"); err != nil {
@@ -484,8 +484,7 @@ func score(ctx context.Context, p pr) (*float64, string) {
 	}
 	ctx, cancel = context.WithTimeout(ctx, sourceWait)
 	defer cancel()
-	head := "origin/" + p.Branch
-	base, err := command(ctx, "git", "merge-base", "origin/main", head)
+	base, err := command(ctx, "git", "merge-base", base, head)
 	if err != nil {
 		return nil, head + " is not fetched"
 	}
@@ -496,16 +495,15 @@ func score(ctx context.Context, p pr) (*float64, string) {
 	return risk(raw)
 }
 
-// rules is the rules p's diff changes, which only dk reviews: "R9 and R11
-// in SPEC.md", "a rule in AGENTS.md", or "" when it changes none or the
-// branch is not fetched. An edit to either file that changes no rule line
+// rules is the rules the diff of head against base changes, which only dk
+// reviews: "R9 and R11 in SPEC.md", "a rule in AGENTS.md", or "" when it
+// changes none or the branch is not fetched. An edit to either file that changes no rule line
 // (a Check line, an example, the preamble) is rated like the code beside it
 // (sdlc-sow.29): a file is not a decision.
-func rules(ctx context.Context, p pr) string {
+func rules(ctx context.Context, base, head string) string {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
-	head := "origin/" + p.Branch
-	base, err := command(ctx, "git", "merge-base", "origin/main", head)
+	base, err := command(ctx, "git", "merge-base", base, head)
 	if err != nil {
 		return ""
 	}

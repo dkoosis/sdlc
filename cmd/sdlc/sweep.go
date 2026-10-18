@@ -300,13 +300,24 @@ func pickBead(st state, ready []bead, prs []pr, tried, done map[string]bool) (be
 // stdin, on the model --builder names: opus unless dk names fable, which
 // costs too much for every bead, or haiku (sdlc-sow.24). It prints one JSON
 // event a line as it works and takes --max-budget-usd (claude -p --help).
-// It starts with sdlc's own plugins only and no MCP servers: the others'
-// hooks and skills cost it some 8k tokens it does not use (sdlc-fq8). When
-// it cannot read the plugin list, it builds nothing, not a builder with them all.
 func (s Sweep) builder(ctx context.Context) ([]string, error) {
-	have, err := installedPlugins(ctx)
+	settings, err := sdlcOnly(ctx)
 	if err != nil {
 		return nil, err
+	}
+	argv := []string{"claude", "-p", "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose",
+		"--strict-mcp-config", "--settings", settings, "--model", s.Builder}
+	return append(argv, "--max-budget-usd", strconv.FormatFloat(s.Dollars, 'f', -1, 64)), nil
+}
+
+// sdlcOnly is the --settings a headless claude starts with: sdlc's own
+// plugins only, and with --strict-mcp-config no MCP servers. The others'
+// hooks and skills cost it some 8k tokens it does not use (sdlc-fq8). When
+// it cannot read the plugin list, it says so, and no claude starts with them all.
+func sdlcOnly(ctx context.Context) (string, error) {
+	have, err := installedPlugins(ctx)
+	if err != nil {
+		return "", err
 	}
 	off := map[string]bool{}
 	for id, p := range have {
@@ -315,9 +326,7 @@ func (s Sweep) builder(ctx context.Context) ([]string, error) {
 		}
 	}
 	settings, _ := json.Marshal(map[string]any{"enabledPlugins": off})
-	argv := []string{"claude", "-p", "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose",
-		"--strict-mcp-config", "--settings", string(settings), "--model", s.Builder}
-	return append(argv, "--max-budget-usd", strconv.FormatFloat(s.Dollars, 'f', -1, 64)), nil
+	return string(settings), nil
 }
 
 // event is a line of the builder's output: an assistant event carries what
@@ -338,9 +347,10 @@ type event struct {
 
 // narrate prints what the builder says as it says it, each cut to one short
 // line, dimmed, and returns how long it ran and what it cost, or "" when it
-// printed no result, and what it cost; a cost it does not know is left
-// out, not shown as $0, and counts 0. Tool calls are not shown; there are too many.
-func narrate(stream io.Reader, out io.Writer) (took string, cost float64) {
+// printed no result, its answer, and what it cost; a cost it does not know
+// is left out, not shown as $0, and counts 0. Tool calls are not shown;
+// there are too many.
+func narrate(stream io.Reader, out io.Writer) (took, result string, cost float64) {
 	sc := bufio.NewScanner(stream)
 	sc.Buffer(nil, 64<<20)
 	for sc.Scan() {
@@ -358,6 +368,7 @@ func narrate(stream io.Reader, out io.Writer) (took string, cost float64) {
 			}
 		}
 		if e.Type == "result" {
+			result = e.Result
 			took = " (" + (time.Duration(e.DurationMS) * time.Millisecond).Round(time.Second).String()
 			if e.Cost != nil {
 				took += fmt.Sprintf(", $%.2f", *e.Cost)
@@ -367,7 +378,7 @@ func narrate(stream io.Reader, out io.Writer) (took string, cost float64) {
 		}
 	}
 	_, _ = io.Copy(io.Discard, stream) // a line too long to scan must not block the builder
-	return took, cost
+	return took, result, cost
 }
 
 // buildPrompt is what a builder is told: one bead, through to its PR, with
@@ -431,12 +442,30 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, name, prompt strin
 	}
 	defer func() { _ = f.Close() }()
 	limit := time.Duration(s.Minutes * float64(time.Minute))
-	ctx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
-	argv, err := s.builder(ctx)
+	list, cancel := context.WithTimeout(ctx, limit) // the plugin list, too, is held to the limit
+	argv, err := s.builder(list)
+	cancel()
 	if err != nil {
 		return "not built: " + err.Error(), ""
 	}
+	took, _, cost, err := headless(ctx, argv, prompt, limit, f, out)
+	s.status.spend(cost)
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "stopped at the time limit (" + limit.String() + "), see " + log, ""
+	case err != nil:
+		return "the builder failed (" + err.Error() + "), see " + log + took, took
+	}
+	return "", took
+}
+
+// headless runs argv, a claude -p that prints stream-json, with prompt on
+// stdin, its output to log as it arrives and what it says narrated to out,
+// and returns what narrate read and why it failed: context.DeadlineExceeded
+// when it ran past limit and was stopped.
+func headless(ctx context.Context, argv []string, prompt string, limit time.Duration, log, out io.Writer) (took, result string, cost float64, err error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Env = append(os.Environ(), "SDLC_HEADLESS=1") // its banner stays quiet; no one reads it
 	// It runs in its own process group, so at the limit the tools it started
@@ -445,24 +474,19 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, name, prompt strin
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
 	cmd.WaitDelay = 10 * time.Second
 	stream, w := io.Pipe()
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(prompt), io.MultiWriter(f, w), f
-	var cost float64
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(prompt), io.MultiWriter(log, w), log
 	said := make(chan struct{})
-	go func() { took, cost = narrate(stream, out); close(said) }()
+	go func() { took, result, cost = narrate(stream, out); close(said) }()
 	err = cmd.Run()
 	if ctx.Err() != nil && cmd.Process != nil {
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // nothing of a stopped builder may go on editing the checkout
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // nothing of a stopped claude may go on editing the checkout
 	}
 	_ = w.Close()
 	<-said
-	s.status.spend(cost)
-	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return "stopped at the time limit (" + limit.String() + "), see " + log, ""
-	case err != nil:
-		return "the builder failed (" + err.Error() + "), see " + log + took, took
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		err = context.DeadlineExceeded
 	}
-	return "", took
+	return took, result, cost, err
 }
 
 // built runs the builder on b and says what came of it, the number of

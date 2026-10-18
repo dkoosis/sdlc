@@ -21,13 +21,14 @@ import (
 
 // CLI is the command tree. Bare `sdlc` prints the report; --hook wraps it
 // as SessionStart hook JSON, for dk and the agent alike; `sdlc wrap` is
-// the end-of-session gate; `sdlc ship` opens a PR and
-// `sdlc merge` merges one; `sdlc inflight` lists what is open across
+// the end-of-session gate; `sdlc review` has a fresh Claude read the
+// branch; `sdlc ship` opens a PR and `sdlc merge` merges one; `sdlc inflight` lists what is open across
 // dk's work; `sdlc guard` is the PreToolUse hook.
 type CLI struct {
 	Report   struct{}         `cmd:"" default:"1" hidden:""`
 	Wrap     Wrap             `cmd:"" help:"Show what this session changed, for its review; --tidy-only tidies the checkout."`
 	Merge    Merge            `cmd:"" help:"Merge a PR that is green and answered."`
+	Review   Review           `cmd:"" help:"Have a Claude that wrote none of it read the branch's diff and print the bugs it finds; exit 1 for a P1 or P2, 2 when there is no review."`
 	Ship     Ship             `cmd:"" help:"Push the branch and open its PR from its bead; the PR's body is read from stdin."`
 	Sweep    Sweep            `cmd:"" help:"Work while dk is away: merge each open PR that merge allows, ask the bot the routing table names, build the beads the banner would name, one at a time, and say what was done, one line each."`
 	Inflight Inflight         `cmd:"" help:"List every open epic under the projects folder, every inquiry and every unticked pin in the vault, each with the skill for its next step."`
@@ -49,6 +50,8 @@ func main() {
 	switch k.Command() {
 	case "wrap":
 		err = cli.Wrap.run(ctx, out)
+	case "review":
+		os.Exit(cli.Review.run(ctx, out))
 	case "ship":
 		err = cli.Ship.run(ctx, os.Stdin, out)
 	case "guard":
