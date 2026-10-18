@@ -1,7 +1,9 @@
 package main
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -148,7 +150,8 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return write(out, "wrap, since "+since+"\n"+g.render())
+	root, _ := command(ctx, "git", "rev-parse", "--show-toplevel")
+	return write(out, "wrap, since "+since+"\n"+g.render()+coldRead(ctx, northStar(ctx, root).text, since))
 }
 
 // sessionStart is the time of the first entry in the transcript f, as
@@ -288,4 +291,88 @@ func readGate(ctx context.Context, s state, since string) (gate, error) {
 	}
 	g.changes = changes(ctx, base) + tracked(ctx, since)
 	return g, nil
+}
+
+// coldReadModel is the model that reads the session's bead titles cold: the
+// most capable one sweep's --builder knows (dk chose, 2026-10-13).
+const coldReadModel = "fable"
+
+// coldReadLimit is how long the cold read may take.
+const coldReadLimit = 3 * time.Minute
+
+// coldRead gives each bead title written or changed since the session
+// started one cold read (nug d25515b985f5): a fresh claude, started as a
+// sweep's builder is but with no tools, sees only the North Star headline
+// and each title's id and epic. It lists each title the reader flags, with
+// its reason. When the reader cannot answer, it says so in one line; it
+// never fails wrap.
+func coldRead(ctx context.Context, star, since string) string {
+	var beads, epics []bead
+	if err := bdJSON(ctx, &beads, "list", "--all", "--updated-after", since, "--exclude-type", "event", "--limit", "0"); err != nil {
+		return "cold read did not run: " + err.Error() + "\n"
+	}
+	if len(beads) == 0 {
+		return ""
+	}
+	_ = bdJSON(ctx, &epics, "list", "--all", "-t", "epic", "--limit", "0") // a title with no epic is read without one
+	epic := map[string]string{}
+	for _, e := range epics {
+		epic[e.ID] = e.Title
+	}
+	var p strings.Builder
+	p.WriteString("You read bead titles cold. dk sees each title alone in a list and must know from it what the bead delivers. You know only the project's North Star and each bead's epic.\n" +
+		"North Star: " + star + "\n" +
+		"For each title, say what you think the bead delivers, and flag it when it names a part instead of the whole or uses a word dk does not know.\n" +
+		`Answer with JSON only, one object per title: [{"id": "...", "reads_as": "...", "flag": true, "reason": "..."}]` + "\n\n")
+	title := map[string]string{}
+	for _, b := range beads {
+		title[b.ID] = b.Title
+		fmt.Fprintf(&p, "%s | epic: %s | title: %s\n", b.ID, cmp.Or(epic[b.Parent], "none"), b.Title)
+	}
+	answer, err := askCold(ctx, p.String())
+	var reads []struct {
+		ID, Reason string
+		Flag       bool
+	}
+	if i, j := strings.Index(answer, "["), strings.LastIndex(answer, "]"); err == nil && (i < 0 || j < i || json.Unmarshal([]byte(answer[i:j+1]), &reads) != nil) {
+		err = fmt.Errorf("its answer is not the JSON asked for: %q", answer)
+	}
+	if err != nil {
+		return "cold read did not run: " + err.Error() + "\n"
+	}
+	var flagged []string
+	for _, r := range reads {
+		if t, ok := title[r.ID]; ok && r.Flag {
+			flagged = append(flagged, r.ID+" "+t+": "+r.Reason)
+		}
+	}
+	return group("titles the cold read flags", flagged)
+}
+
+// askCold runs the cold reader on prompt and returns its answer.
+func askCold(ctx context.Context, prompt string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, coldReadLimit)
+	defer cancel()
+	argv, err := Sweep{Builder: coldReadModel, Dollars: 1}.builder(ctx)
+	if err != nil {
+		return "", err
+	}
+	cmd := exec.CommandContext(ctx, argv[0], append(argv[1:], "--tools", "")...)
+	cmd.Env = append(os.Environ(), "SDLC_HEADLESS=1") // its banner stays quiet
+	cmd.Stdin = strings.NewReader(prompt)
+	raw, err := cmd.Output()
+	switch {
+	case ctx.Err() != nil:
+		return "", fmt.Errorf("claude took longer than %s", coldReadLimit)
+	case err != nil:
+		return "", fmt.Errorf("claude: %w", err)
+	}
+	answer := ""
+	for line := range strings.Lines(string(raw)) {
+		var e event
+		if decode(line, &e) == nil && e.Type == "result" {
+			answer = e.Result
+		}
+	}
+	return answer, nil
 }

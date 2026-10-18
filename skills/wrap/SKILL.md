@@ -7,7 +7,10 @@ Run `sdlc wrap`. It prints what this session changed, from commands and
 not memory, counted from the session's start in its transcript: bd lint on
 the epic's open beads, then every change under its group: Go functions
 added, tests added, each line added to always-on context, hook and settings
-files, beads opened, PRs opened or merged.
+files, beads opened, PRs opened or merged. Last come the titles the cold
+read flags: a fresh model read each bead title the session wrote or
+changed. For each flagged title, rewrite it (`bd update <id> --title`) or
+say why it stands.
 
 Open a task list (TaskCreate) with one item per lens, each carrying its
 sentence:
