@@ -57,7 +57,8 @@ func TestMergeRefusal(t *testing.T) {
 
 // After the PR merged on GitHub, a step that fails does not stop the others:
 // land closes the beads when git cannot move main, and moves main when bd
-// cannot close a bead, and its error names what is not done.
+// cannot close a bead, and its error names what is not done. A PR merged
+// into a branch other than main closes no bead (sdlc-itj).
 func TestLandKeepsGoing(t *testing.T) {
 	dir := t.TempDir()
 	script := `[ "$(basename $0)" = "$FAILS" ] || exit 0; [ "$1" = branch ] && echo main || exit 1`
@@ -72,10 +73,16 @@ func TestLandKeepsGoing(t *testing.T) {
 		"bd":  {"main is fast-forwarded", "a.2 is not closed"},
 	} {
 		t.Setenv("FAILS", fails)
-		msg, err := land(context.Background(), pr{Number: 7, Title: "x", Body: "Closes: a.1\nCloses: a.2\n"})
+		msg, err := land(context.Background(), pr{Number: 7, Title: "x", Base: "main", Body: "Closes: a.1\nCloses: a.2\n"})
 		if err == nil || !strings.Contains(err.Error(), want[1]) || !strings.Contains(msg, want[0]) {
 			t.Errorf("%s fails: got %q, %v", fails, msg, err)
 		}
+	}
+	// a PR merged into another branch shipped nothing, so its beads stay open
+	t.Setenv("FAILS", "")
+	msg, _ := land(context.Background(), pr{Number: 8, Title: "y", Base: "a", Body: "Closes: a.3\n"})
+	if !strings.Contains(msg, "left a.3 open: #8 merged into a, not main") || strings.Contains(msg, "closed a.3") {
+		t.Errorf("merged into a branch: got %q", msg)
 	}
 }
 

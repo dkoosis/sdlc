@@ -19,6 +19,7 @@ type pr struct {
 	Number         int       `json:"number"`
 	State          string    `json:"state"`
 	Branch         string    `json:"headRefName"`
+	Base           string    `json:"baseRefName"`
 	Head           string    `json:"headRefOid"`
 	Title          string    `json:"title"`
 	Draft          bool      `json:"isDraft"`
@@ -236,7 +237,7 @@ func mergedPRs(ctx context.Context) ([]pr, string) {
 	gh, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	var prs []pr
-	if err := ghJSON(gh, &prs, "pr", "list", "--state", "merged", "--limit", "20", "--json", "number,title,body,headRefOid,statusCheckRollup,files,comments,reviews"); err != nil {
+	if err := ghJSON(gh, &prs, "pr", "list", "--state", "merged", "--limit", "20", "--json", "number,title,body,baseRefName,headRefOid,statusCheckRollup,files,comments,reviews"); err != nil {
 		return nil, "merged PRs unavailable, so a bead they closed may still show open: " + why(gh, err)
 	}
 	return prs, ""
@@ -305,13 +306,20 @@ func unansweredMerged(prs []mergedPR, now time.Time) []string {
 // merge closes a PR's beads, but dk merges on GitHub, where nothing does,
 // so the report does it. Such a PR whose rating called for a bot, with no
 // bot review, says so on the PR (unreviewed); while it cannot, its beads
-// stay open, so the next report tries again.
+// stay open, so the next report tries again. A PR merged into a branch
+// other than main shipped nothing (R2): its beads stay open, and it says so.
 func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, ok bool) {
 	ok = true
 	for _, p := range merged {
 		ids := slices.DeleteFunc(closes(p.Body), func(id string) bool {
 			return !slices.ContainsFunc(open, func(b bead) bool { return b.ID == id })
 		})
+		if p.Base != "main" {
+			for _, id := range ids {
+				said = append(said, leftOpen(id, p))
+			}
+			continue
+		}
 		if len(ids) > 0 {
 			r, _ := rating(ctx, p)
 			if err := sayUnreviewed(ctx, r); err != nil {
@@ -331,7 +339,7 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 }
 
 // prFields is what the engine reads of a PR.
-const prFields = "number,state,title,body,headRefName,headRefOid,statusCheckRollup,reviewDecision,mergeable,files,comments,reviews,reviewRequests,url,createdAt"
+const prFields = "number,state,title,body,headRefName,baseRefName,headRefOid,statusCheckRollup,reviewDecision,mergeable,files,comments,reviews,reviewRequests,url,createdAt"
 
 // why is the short reason a source failed.
 func why(ctx context.Context, err error) string {
