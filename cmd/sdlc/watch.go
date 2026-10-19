@@ -207,7 +207,7 @@ func prStepOf(ctx context.Context, n int) (prStep, error) {
 func readSweep(common string) *progress {
 	data, err := os.ReadFile(filepath.Join(filepath.Dir(sweepLog("")), "status.json"))
 	var p progress
-	if err != nil || json.Unmarshal(data, &p) != nil || p.Repo != common {
+	if err != nil || json.Unmarshal(data, &p) != nil || p.Common != common {
 		return nil
 	}
 	return &p

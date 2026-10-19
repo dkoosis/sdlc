@@ -199,7 +199,7 @@ func TestReadSweep(t *testing.T) {
 	}
 	must(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	why := "time's up"
-	data, _ := json.Marshal(progress{PID: 9, Repo: "/r", Ended: &why, Done: []item{{Kind: "pr", ID: "5", Outcome: "merged"}}})
+	data, _ := json.Marshal(progress{PID: 9, Common: "/r", Ended: &why, Done: []item{{Kind: "pr", ID: "5", Outcome: "merged"}}})
 	for _, c := range []struct {
 		data, repo string
 		ok         bool

@@ -2337,7 +2337,7 @@ echo '{"type":"result","duration_ms":1000,"total_cost_usd":'$c'}'`)
 	for _, d := range p.Done {
 		done = append(done, d.ID)
 	}
-	if _, err := time.Parse(time.RFC3339, p.Ends); err != nil || p.PID == 0 || p.Repo != w.work+"/.git" {
+	if _, err := time.Parse(time.RFC3339, p.Ends); err != nil || p.PID == 0 || p.Repo != w.work {
 		t.Errorf("pid %d, repo %q, ends %q", p.PID, p.Repo, p.Ends)
 	}
 	if !slices.Equal(done, want) || p.Done[0].Outcome != "merged" || p.Done[1].Outcome != "failed" || p.Done[len(p.Done)-1].Outcome != "left" {
