@@ -129,6 +129,11 @@ func TestRate(t *testing.T) {
 			t.Errorf("got %q, want %q", level+": "+why, want)
 		}
 	}
+	// GitHub keeps 140 runes of the rating, so a long path is cut, not the score
+	long := pr{Score: at(0.41), Files: append(code(10), file{Path: ".github/workflows/check-command-line-interface-compatibility-on-supported-platforms.yml", Additions: 3})}
+	if level, why := rate(long); len([]rune(level+": "+why)) > statusLen || !strings.HasSuffix(why, ", which only dk reviews; snipe scores it 0.41 and it changes 13 lines of code") {
+		t.Errorf("a long path lost the score: %q", why)
+	}
 }
 
 // A rule is a numbered rule or question line in SPEC.md, or a bullet in

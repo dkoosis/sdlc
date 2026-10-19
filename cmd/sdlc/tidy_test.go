@@ -14,6 +14,7 @@ import (
 // merged branch with new commits, a dirty worktree and a detached commit. It
 // keeps a locked worktree, whose work is all on GitHub, without naming it.
 func TestTidy(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root, _ := filepath.EvalSymlinks(t.TempDir())
 	git := func(dir string, args ...string) string {
@@ -98,6 +99,7 @@ func TestTidy(t *testing.T) {
 // that is checked out stays, and main still moves up to origin/main. A locked
 // worktree and its branch stay until the lock goes.
 func TestTidyUnattendedStaysOnBranch(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root, _ := filepath.EvalSymlinks(t.TempDir())
 	git := func(args ...string) string {
@@ -190,6 +192,7 @@ func TestTidyPeerNamesHeldWork(t *testing.T) {
 // An untracked file is not an uncommitted change: tidy still leaves a merged
 // branch for main. An edited tracked file keeps the checkout as it is.
 func TestTidyIgnoresUntracked(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	root, _ := filepath.EvalSymlinks(t.TempDir())
 	work := root + "/work"

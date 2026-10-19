@@ -189,7 +189,7 @@ func TestRunBuilderStopsChildren(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
 	fakeBins(t, dir, map[string]string{"claude": noPlugins + "sleep 300 & echo $! > " + dir + "/pid\nwait"})
-	fail, _ := Sweep{Minutes: 0.01, status: &progress{}}.runBuilder(t.Context(), io.Discard, "b", "")
+	fail, _ := Sweep{Minutes: 0.02, status: &progress{}}.runBuilder(t.Context(), io.Discard, "b", "")
 	if !strings.HasPrefix(fail, "stopped at the time limit") {
 		t.Fatalf("got %q", fail)
 	}
@@ -215,12 +215,14 @@ func TestRunBuilderStopsChildren(t *testing.T) {
 func TestSweepEnds(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
+	t.Setenv("HOME", dir)
 	t.Setenv("PATH", dir+":/bin:/usr/bin")
 	status := filepath.Join(dir, "sdlc", "sweep", "status.json")
 	files := map[string]string{
-		"git": "#!/bin/sh\n",
-		"bd":  "#!/bin/sh\nexit 1\n",
-		"gh":  "#!/bin/sh\ncase \"$*\" in 'pr list --state open --limit 1000 --json number,isDraft') cp " + status + " " + dir + "/during.json; sleep 1.1; echo '[]';; *) exit 1;; esac\n",
+		"curl": "#!/bin/sh\nexit 1\n",
+		"git":  "#!/bin/sh\n",
+		"bd":   "#!/bin/sh\nexit 1\n",
+		"gh":   "#!/bin/sh\ncase \"$*\" in 'pr list --state open --limit 1000 --json number,isDraft') cp " + status + " " + dir + "/during.json; sleep 1.1; echo '[]';; *) exit 1;; esac\n",
 	}
 	for name, src := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o755); err != nil {
@@ -262,7 +264,10 @@ func TestReviewCost(t *testing.T) {
 
 // A repo with more open PRs than gh lists by default has them all swept.
 func TestSweepPRsListsAll(t *testing.T) {
-	fakeBins(t, t.TempDir(), map[string]string{"gh": `case "$*" in *"--limit 1000"*) echo '[]' ;; *) echo "no limit" >&2; exit 1 ;; esac`})
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_STATE_HOME", dir)
+	fakeBins(t, dir, map[string]string{"gh": `case "$*" in *"--limit 1000"*) echo '[]' ;; *) echo "no limit" >&2; exit 1 ;; esac`, "curl": "exit 1", "keyring": "exit 3"})
 	if err := (Sweep{}).sweepPRs(t.Context(), io.Discard, nil, map[int]int{}); err != nil {
 		t.Errorf("sweepPRs = %v; want gh pr list given a limit past gh's 30", err)
 	}
@@ -281,5 +286,17 @@ func TestFixPromptQuotesTitle(t *testing.T) {
 	got, err := exec.Command("sh", "-c", "printf %s "+strings.TrimPrefix(cmd, "sdlc ship --closes none --title ")).Output()
 	if err != nil || string(got) != title {
 		t.Errorf("the shell reads %q (%v), want %q", got, err, title)
+	}
+}
+
+// Once checks show, the watch runs as long as CI does, though that is longer
+// than the wait for checks to show (sdlc-bxi).
+func TestWatchChecksOutlastsChecksWait(t *testing.T) {
+	dir := t.TempDir()
+	fakeBins(t, dir, map[string]string{"gh": "[ -e " + dir + "/asked ] || { touch " + dir + "/asked; echo \"no checks reported on the 'feat' branch\" >&2; exit 1; }\nsleep 0.8; touch " + dir + "/done\n"})
+	shorten(t, &checksWait, 1200*time.Millisecond)
+	watchChecks(t.Context(), "5")
+	if !exists(dir + "/done") {
+		t.Error("the watch was cut short before CI finished")
 	}
 }

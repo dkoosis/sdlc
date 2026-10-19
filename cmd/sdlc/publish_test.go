@@ -45,6 +45,7 @@ func TestTouched(t *testing.T) {
 // A marketplace is refreshed only when its clone is behind its origin; one
 // that is not a clone (claude-plugins-official is a snapshot) is claude's.
 func TestBehind(t *testing.T) {
+	t.Parallel()
 	git := func(dir string, args ...string) {
 		t.Helper()
 		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
@@ -132,5 +133,19 @@ func TestOutdated(t *testing.T) {
 	v := view{star: link{text: "s"}, stale: "sdlc was updated", next: step{stage: "build", do: "x", why: "y"}}
 	if got := banner(v, plain, 80); !strings.HasPrefix(got, "⚠ sdlc was updated\n\n▌ ★ s\n") {
 		t.Errorf("the banner says it first: %q", got)
+	}
+}
+
+// A plugin list that fails, or is not a list of plugins with ids, is no list.
+func TestInstalledPlugins(t *testing.T) {
+	for name, list := range map[string]string{"fails": "exit 1", "unreadable": "echo nope", "null": "echo null", "no id": "echo '[{}]'"} {
+		fakeBins(t, t.TempDir(), map[string]string{"claude": list})
+		if _, err := installedPlugins(t.Context()); err == nil {
+			t.Errorf("%s: read as a list", name)
+		}
+	}
+	fakeBins(t, t.TempDir(), map[string]string{"claude": `echo '[{"id":"p@m","version":"1.0.0"}]'`})
+	if have, err := installedPlugins(t.Context()); err != nil || have["p@m"].Version != "1.0.0" {
+		t.Errorf("got %v, %v", have, err)
 	}
 }

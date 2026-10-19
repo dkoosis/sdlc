@@ -283,3 +283,32 @@ func TestCodexQuota(t *testing.T) {
 		t.Errorf("under the limit: got %s, used %g, resets %q; want usable, used 0.37, resets 2026-10-24", q.state, q.used, q.resets)
 	}
 }
+
+// Copilot out of premium requests is benched until its reset day; a read
+// that fails, hangs or gives JSON without its fields is unknown, with why.
+func TestCopilotQuota(t *testing.T) {
+	shorten(t, &sourceWait, 300*time.Millisecond)
+	now := time.Now()
+	for gh, want := range map[string]quota{
+		`echo '{"copilot_plan":"individual","quota_reset_date":"2999-11-01","quota_snapshots":{"premium_interactions":{"entitlement":300,"remaining":0,"percent_remaining":0}}}'`: {state: "benched", until: "2999-11-01", why: "individual plan: no premium requests left until 2999-11-01"},
+		"echo 'HTTP 500' >&2; exit 1":          {state: "unknown", why: "gh api /copilot_internal/user: HTTP 500"},
+		"exec sleep 5":                         {state: "unknown", why: "gh api /copilot_internal/user: no answer in 300ms"},
+		`echo '{"copilot_plan":"individual"}'`: {state: "unknown", why: "gh api /copilot_internal/user gave no quota_snapshots.premium_interactions.remaining"},
+	} {
+		fakeBins(t, t.TempDir(), map[string]string{"gh": gh})
+		if q := copilotQuota(t.Context(), now); q.state != want.state || q.until != want.until || q.why != want.why {
+			t.Errorf("gh %s: got %+v, want %+v", gh, q, want)
+		}
+	}
+}
+
+// With no key stored or a locked keychain, cubic's read is unknown and says
+// what to do.
+func TestCubicNoKey(t *testing.T) {
+	for exit, want := range map[string]string{"3": "no key: keyring set sdlc cubic", "4": "the keychain is locked"} {
+		fakeBins(t, t.TempDir(), map[string]string{"keyring": "exit " + exit})
+		if q := cubicQuota(t.Context(), time.Now()); q.state != "unknown" || !strings.HasPrefix(q.why, want) {
+			t.Errorf("keyring exits %s: got %+v, want %q", exit, q, want)
+		}
+	}
+}

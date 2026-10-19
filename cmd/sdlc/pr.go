@@ -208,7 +208,7 @@ func (p pr) hung(now time.Time) string {
 
 // sourceWait is how long a source other than bd may take before the banner
 // goes on without it, well inside the hook's 30s.
-const sourceWait = 3 * time.Second
+var sourceWait = 3 * time.Second
 
 // openPRs reads the repo's open PRs from GitHub. When gh cannot answer, it
 // returns a one-line note instead, so the banner still prints.

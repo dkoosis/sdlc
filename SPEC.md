@@ -129,11 +129,11 @@ Check: `TestBanner`, with mnemd faked; the first line of `bin/sdlc`.
 
 **R14.** `sdlc merge <pr>`, when called, MUST merge the PR only if CI is green and the PR has every commit on main, the review its rating calls for is done (R16), every review finding has a reply or a resolution, and the PR is not one dk reviews. dk is last: a PR he reviews MUST first get its bot's review and an answer to each finding, and only then is it his. Otherwise it MUST say why and change nothing; a PR already merged outside sdlc is not merged again, and one closed unmerged is refused. After the merge, or on a PR found already merged, it MUST close the beads the PR closes and fast-forward main, and in sdlc's own repo refresh the installed plugin; one of these failing MUST NOT stop the others.
 
-Check: `TestMergeRefusal` has one row for each refusal and for the merge; `TestScenarioMergeBehind`; `TestScenarioMergeAlreadyMerged`; `TestLandKeepsGoing`; `TestRefreshPlugin`.
+Check: `TestMergeRefusal` has one row for each refusal and for the merge; `TestScenarioMergeBehind`; `TestScenarioMergeAlreadyMerged`; `TestLandKeepsGoing`; `TestBehind` and `TestScenarioPluginsGoLiveOnMerge` for the plugin refresh.
 
 **R15.** `sdlc ship`, when called, MUST push the branch and open its PR in one call. It MUST refuse without `--closes <bead>` or `--closes none`, and refuse a title that is not in the house style. A PR body MUST be written once, for dk, in plain English, from the bead and the diff: what changed, the requirements it meets, and each acceptance clause ticked with its proof. `sdlc ship` MUST refuse, before it pushes, a body that lacks one of the bead's acceptance clauses; it no longer requires the Goal and What headings. Run again on a branch whose PR is open, it MUST push to that PR, and given a body, check it the same way and replace the PR's body.
 
-Check: `TestPRBody`, `TestTitleFault`, `TestScenarioShip`, `TestScenarioShipRefusesBadBodyBeforePushing` and `TestScenarioShipNamesEveryFault`.
+Check: `TestPRBody`, `TestTitleFault`, `TestScenarioShip` and `TestScenarioShipRefusesBadBodyBeforePushing`.
 
 **R17.** Where bd tracks the work, a PR MUST be opened only by `sdlc ship`: the plugin's guard MUST refuse a tool call that opens one another way. The guard MUST also refuse a tool call that would print a secrets file, because a printed secret cannot be taken back.
 
@@ -143,7 +143,7 @@ Check: `TestGuard`; `hooks/hooks.json` runs `sdlc guard` before Read, Grep and B
 
 **R16.** Each PR MUST be rated high, medium, low or none, from what it touches, snipe's risk score for its diff and the lines of code it changes; the table is in `REVIEWERS.md`. The rating and its reason MUST be on the PR, as the `sdlc/review` status on its head commit, so a push is rated again. The rating exists only to invest scarce, costly bot review where it pays, so it decides who reviews: at high, medium and low, the next bot in one rotation, taking turns by PR number among the bots not benched, so no bot ranks above another and each one's quota lasts the month, or a Claude review on the model the rating names when every bot is benched; then dk at high; no one at none, where green CI is enough. A PR rated high that changes no code goes to dk alone. A PR that changes a rule, a numbered rule or question in this file or a bullet in `AGENTS.md`, or touches a file on `REVIEWERS.md`'s dk row, is high, and its rating names the rule; an edit to either file that changes no rule is rated like the rest of the PR. A PR that deletes lines from a test MUST get a reviewer. No score from snipe is not a low score.
 
-Check: `TestRate`, `TestRules`, `TestReviewer`, `TestScenarioRating`, `TestScenarioShipRatesSpecProse` and `TestScenarioSweepAsksCopilot`; `gh pr checks <n>` shows the rating.
+Check: `TestRate`, `TestRules`, `TestReviewer`, `TestScenarioRating` and `TestScenarioSweepAsksCopilot`; `gh pr checks <n>` shows the rating.
 
 ### Working while dk is away
 

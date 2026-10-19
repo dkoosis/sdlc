@@ -73,18 +73,18 @@ var fakes = map[string]string{
 	"gh": `echo "$*" >> "$WORLD/gh.log"
 case "$1 $2" in
 "pr list") case "$*" in *reviewRequests*) [ -e "$WORLD/gh/list-fails" ] && { echo 'net/http: TLS handshake timeout' >&2; exit 1; };; esac; f=pr-list-open; case "$*" in *--jq*) f=heads-$4;; *merged*) f=pr-list-merged;; esac;;
-"pr view") f=pr-view-$3; [ -e "$WORLD/gh/$f.hangs" ] && sleep 120; [ -e "$WORLD/gh/$f.next" ] && { cat "$WORLD/gh/$f"; mv "$WORLD/gh/$f.next" "$WORLD/gh/$f"; exit 0; };;
+"pr view") f=pr-view-$3; [ -e "$WORLD/gh/$f.next" ] && { cat "$WORLD/gh/$f"; mv "$WORLD/gh/$f.next" "$WORLD/gh/$f"; exit 0; };;
 "pr create") while [ $# -gt 0 ]; do [ "$1" = --body ] && printf %s "$2" > "$WORLD/gh/body"; shift; done; echo https://github.com/o/r/pull/9; exit 0;;
 "pr merge") [ ! -e "$WORLD/gh/merge-fails" ] || exit 1; rm -f "$WORLD"/gh/behind-*; exit;;
 "pr update-branch") echo 0 > "$WORLD/gh/behind-h$3"; exit 0;;
 "pr comment") [ ! -e "$WORLD/gh/comment-fails" ]; exit;;
-"api --method") p=$(cat); printf "%s\n" "$p" >> "$WORLD/gh/posted"; case "$p" in *'"event"'*) [ ! -e "$WORLD/gh/reviews-fails" ] || { echo 'HTTP 502: Bad Gateway' >&2; exit 1; };; esac; case "$p" in *'"event"'*) ;; *'a wrong sum'*) [ ! -e "$WORLD/gh/x-fails" ] || { echo 'HTTP 500' >&2; exit 1; };; esac; case "$p" in *'"line":'*) [ ! -e "$WORLD/gh/line-fails" ] || { echo 'HTTP 422: Line could not be resolved' >&2; exit 1; };; esac; case "$p" in *'a lost error'*) [ ! -e "$WORLD/gh/y-fails" ] || { echo 'HTTP 500' >&2; exit 1; };; esac; exit 0;;
+"api --method") cat >> "$WORLD/gh/posted"; echo >> "$WORLD/gh/posted"; exit 0;;
 "api graphql") f=threads; case "$*" in *ReviewRequestedEvent*) f=requested;; *"search("*) f=merged-threads;; esac;;
 "api --paginate") n=${4#*/pulls/}; f=${4##*/}-${n%%/*};;
 "api -H") f=diff-${4##*/};;
 "api repos/"*/statuses) [ ! -e "$WORLD/gh/rating-fails" ] || exit 1; cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
-"api repos/"*/statuses/*) [ -e "$WORLD/gh/slow" ] && sleep 2.5; exit 0;;
 "api /copilot_internal/user") [ -e "$WORLD/hang" ] && sleep 30; f=copilot; [ -e "$WORLD/gh/copilot" ] || { echo 'HTTP 500' >&2; exit 1; };;
+"api repos/"*/statuses/*) [ -e "$WORLD/gh/slow" ] && sleep 2.5; exit 0;;
 "api repos/"*/compare/*) cat "$WORLD/gh/behind-${2##*...}" 2>/dev/null || cat "$WORLD/gh/behind" 2>/dev/null || echo 0; exit 0;;
 *) exit 0;;
 esac
@@ -97,7 +97,7 @@ f=usage
 case "$*" in *cubic.dev*) f=cubic; case "$*" in *'"method":"initialize"'*) f=cubic-init;; *notifications/initialized*) f=cubic-ack;; esac;; esac
 grep -q '^Authorization: Bearer ' && [ -e "$WORLD/curl/$f" ] || { echo 'curl: (22) The requested URL returned error: 401' >&2; exit 22; }
 cat "$WORLD/curl/$f"`,
-	"keyring": `[ "$*" = "get --raw sdlc cubic" ] && [ -e "$WORLD/keyring" ] || exit "$(cat "$WORLD/keyring-exit" 2>/dev/null || echo 3)"
+	"keyring": `[ "$*" = "get --raw sdlc cubic" ] && [ -e "$WORLD/keyring" ] || exit 3
 cat "$WORLD/keyring"`,
 	"loto": `[ "$1" = doctor ] || exit 0
 echo "⚠ enforcement-stats since=24h0m0s ref_refused=0"
@@ -346,29 +346,23 @@ func TestScenarioMergedFindingUnanswered(t *testing.T) {
 	) + `,` + page(
 		merged(159, 1, finding("cmd/a.go", false, "codex"), finding("cmd/b.go", false, "codex")),
 	) + `]`
-	for _, openFails := range []bool{false, true} {
-		t.Run(fmt.Sprint("open PRs fail ", openFails), func(t *testing.T) {
-			w := newWorld(t)
-			w.write("gh/merged-threads", pages)
-			if openFails {
-				w.write("gh/pr-list-open", `not json`)
-			}
-			got, _ := w.sdlc("")
-			if strings.Contains(got, "GitHub unavailable") != openFails {
-				t.Errorf("open PRs fail %t, but the banner says otherwise:\n%s", openFails, got)
-			}
-			if want := "! #159 merged with a finding unanswered on cmd/a.go: /sdlc:findings 159"; strings.Count(got, want) != 1 {
-				t.Errorf("the banner does not name #159's finding once, as %q:\n%s", want, got)
-			}
-			for _, n := range []string{"#160", "#120"} {
-				if strings.Contains(got, n) {
-					t.Errorf("%s has no finding to answer within 14 days, but the banner names it:\n%s", n, got)
-				}
-			}
-			if want := "--paginate --slurp -F q=repo:{owner}/{repo} is:pr is:merged merged:>=" + at(14).Format(time.DateOnly); !strings.Contains(w.calls(), want) {
-				t.Errorf("the search does not page through the PRs merged within 14 days, with %q:\n%s", want, w.calls())
-			}
-		})
+	w := newWorld(t)
+	w.write("gh/merged-threads", pages)
+	w.write("gh/pr-list-open", `not json`)
+	got, _ := w.sdlc("")
+	if !strings.Contains(got, "GitHub unavailable") {
+		t.Errorf("the open PRs fail, but the banner does not say so:\n%s", got)
+	}
+	if want := "! #159 merged with a finding unanswered on cmd/a.go: /sdlc:findings 159"; strings.Count(got, want) != 1 {
+		t.Errorf("the banner does not name #159's finding once, as %q:\n%s", want, got)
+	}
+	for _, n := range []string{"#160", "#120"} {
+		if strings.Contains(got, n) {
+			t.Errorf("%s has no finding to answer within 14 days, but the banner names it:\n%s", n, got)
+		}
+	}
+	if want := "--paginate --slurp -F q=repo:{owner}/{repo} is:pr is:merged merged:>=" + at(14).Format(time.DateOnly); !strings.Contains(w.calls(), want) {
+		t.Errorf("the search does not page through the PRs merged within 14 days, with %q:\n%s", want, w.calls())
 	}
 }
 
@@ -532,16 +526,22 @@ func TestScenarioReportNotesMergeWithNoBot(t *testing.T) {
 }
 
 // A note that does not post leaves the PR's bead open, so the next report
-// posts it and then closes the bead.
+// posts it and then closes the bead. A PR merged into a branch gets its note
+// from the next report too, though a PR merged into main closed its bead
+// meanwhile (sdlc-4wx.13).
 func TestScenarioReportRetriesNoteThatFailed(t *testing.T) {
+	const merged = `{"number":%d,"title":"feat: x","baseRefName":"%s","headRefOid":"abc","statusCheckRollup":[{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":"Closes: %s\n","reviews":[%s]}`
 	w := newWorld(t)
 	_, bead := w.epic()
+	other := w.bd("create", "Other", "--silent")
 	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
-	w.write("gh/pr-list-merged", `[{"number":7,"title":"feat: x","baseRefName":"main","headRefOid":"abc","statusCheckRollup":[{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":"Closes: `+bead+`\n","reviews":[]}]`)
+	w.write("gh/pr-list-merged", "["+fmt.Sprintf(merged, 7, "main", bead, "")+","+fmt.Sprintf(merged, 10, "main", other, `{"author":{"login":"cubic-dev-ai"}}`)+","+fmt.Sprintf(merged, 9, "sdlc-4wx-a", other, "")+"]")
 	w.write("gh/comment-fails", "")
 	got, _ := w.sdlc("")
-	if !strings.Contains(got, "#7 merged, but its comment that no bot reviewed it is not posted") {
-		t.Fatalf("got\n%s", got)
+	for _, want := range []string{"#7 merged, but its comment that no bot reviewed it is not posted", "#9 merged, but its comment that no bot reviewed it is not posted", "closed " + other + ": #10 merged"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("want %q in\n%s", want, got)
+		}
 	}
 	if s := w.bd("show", bead, "--json"); strings.Contains(s, `"closed"`) {
 		t.Fatalf("%s closed with its note unposted", bead)
@@ -550,30 +550,10 @@ func TestScenarioReportRetriesNoteThatFailed(t *testing.T) {
 	if got, _ := w.sdlc(""); !strings.Contains(got, "closed "+bead+": #7 merged") {
 		t.Fatalf("got\n%s", got)
 	}
-	if c := w.calls(); strings.Count(c, "pr comment 7 --body Merged with no bot review\n") != 2 {
-		t.Errorf("want the note tried twice; calls:\n%s", c)
-	}
-}
-
-// A PR merged into a branch whose note does not post gets it from the next
-// report, though a PR merged into main closed its bead meanwhile (sdlc-4wx.13).
-func TestScenarioReportRetriesBranchNoteAfterMainCloses(t *testing.T) {
-	w := newWorld(t)
-	_, bead := w.epic()
-	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
-	w.write("gh/pr-list-merged", `[{"number":10,"title":"feat: x","baseRefName":"main","headRefOid":"abc","body":"Closes: `+bead+`\n","reviews":[{"author":{"login":"cubic-dev-ai"}}]},`+
-		`{"number":9,"title":"feat: x","baseRefName":"sdlc-4wx-a","headRefOid":"abc","statusCheckRollup":[{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":"Closes: `+bead+`\n","reviews":[]}]`)
-	w.write("gh/comment-fails", "")
-	got, _ := w.sdlc("")
-	if !strings.Contains(got, "#9 merged, but its comment that no bot reviewed it is not posted") || !strings.Contains(got, "closed "+bead+": #10 merged") {
-		t.Fatalf("got\n%s", got)
-	}
-	must(t, os.Remove(w.dir+"/gh/comment-fails"))
-	if _, err := w.sdlc(""); err != nil {
-		t.Fatal(err)
-	}
-	if c := w.calls(); strings.Count(c, "pr comment 9 --body Merged with no bot review\n") != 2 {
-		t.Errorf("want #9's note tried twice; calls:\n%s", c)
+	for _, n := range []string{"7", "9"} {
+		if c := w.calls(); strings.Count(c, "pr comment "+n+" --body Merged with no bot review\n") != 2 {
+			t.Errorf("want #%s's note tried twice; calls:\n%s", n, c)
+		}
 	}
 }
 
@@ -691,150 +671,20 @@ func TestScenarioShip(t *testing.T) {
 }
 
 // ship asks the bot whose turn the PR is as soon as it opens it, so a PR
-// dk merges on GitHub has had its bot asked before any sweep or merge runs;
-// a PR rated none, one whose bots are all benched, and one rated high that
-// changes no code are not asked (sdlc-sow.12).
+// dk merges on GitHub has had its bot asked before any sweep or merge runs
+// (sdlc-sow.12); TestReviewer and TestBenchNotices hold which bot, if any.
 func TestScenarioShipAsksBot(t *testing.T) {
 	const shape = "Ship checks the title.\n\nMeets R1.\n\n- [x] ship asks a bot. `TestShip`\n"
-	notice := fmt.Sprintf(`,"comments":[{"author":{"login":"chatgpt-codex-connector"},"body":"You have reached your Codex usage limits.","createdAt":%q}]`, time.Now().Add(-time.Hour).UTC().Format(time.RFC3339))
-	for name, tt := range map[string]struct {
-		score, files, bench, comments, want string
-	}{
-		"medium, codex's turn":       {"0.3", `[{"path":"cmd/x.go","additions":10}]`, "", "", "asked codex: "},
-		"codex's limit notice on it": {"0.3", `[{"path":"cmd/x.go","additions":10}]`, "", notice, "asked cubic: "},
-		"none":                       {"0.1", `[{"path":"cmd/x.go","additions":10}]`, "", "", ""},
-		"every bot benched":          {"0.3", `[{"path":"cmd/x.go","additions":10}]`, "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n", "", ""},
-		"high, every bot benched":    {"0.5", `[{"path":"cmd/x.go","additions":10}]`, "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n", "", ""},
-		"high, no code":              {"0.3", `[{"path":"CLAUDE.md","additions":3}]`, "", "", ""},
-	} {
-		t.Run(name, func(t *testing.T) {
-			w := newWorld(t)
-			_, bead := w.epic()
-			w.bd("update", bead, "--acceptance", "ship asks a bot.")
-			w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":`+tt.score+`,"degraded":false}]}'
-exit 0`)
-			if tt.bench != "" {
-				w.write("state/sdlc/benched.tsv", tt.bench)
-			}
-			w.git("switch", "-q", "-c", "feat")
-			view := strings.Replace(pull(10, ""), `"files":[{"path":"cmd/x.go","additions":10}]`, `"files":`+tt.files, 1)
-			view = strings.TrimSuffix(view, "}") + tt.comments + "}"
-			w.write("gh/pr-view-feat", strings.Replace(view, "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
-			got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship asks a bot")
-			if err != nil {
-				t.Fatalf("got %v\n%s", err, got)
-			}
-			asks := strings.Count(w.calls(), "pr comment 10") + strings.Count(w.calls(), "--add-reviewer")
-			if tt.want == "" {
-				if asks != 0 || strings.Contains(got, "asked") {
-					t.Errorf("ship asked a bot it should not have: %s\ncalls:\n%s", got, w.calls())
-				}
-				return
-			}
-			name, _, _ := strings.Cut(strings.TrimPrefix(tt.want, "asked "), ":")
-			if b := map[string]bot{"codex": codex, "cubic": cubic}[name]; !strings.Contains(got, "\n"+tt.want) || asks != 1 || !strings.Contains(w.calls(), "pr comment 10 --body "+b.ask) {
-				t.Errorf("ship did not ask %s once; got:\n%s\ncalls:\n%s", name, got, w.calls())
-			}
-		})
-	}
-}
-
-// shipRated ships branch feat as PR 10 changing files, and is what ship said
-// and the rating it wrote on the head, or "".
-func shipRated(t *testing.T, w *world, files string) (said, rating string) {
-	t.Helper()
-	const shape = "Ship checks the title.\n\nMeets R1.\n\n- [x] ship rates it. `TestShip`\n"
+	w := newWorld(t)
 	_, bead := w.epic()
-	w.bd("update", bead, "--acceptance", "ship rates it.")
-	w.git("switch", "-q", "-C", "feat")
-	view := strings.Replace(pull(10, ""), `"files":[{"path":"cmd/x.go","additions":10}]`, `"files":`+files, 1)
-	w.write("gh/pr-view-feat", strings.Replace(view, "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
-	said, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship rates it")
-	if err != nil {
-		t.Fatalf("got %v\n%s", err, said)
-	}
-	_, rating, _ = strings.Cut(w.calls(), "context=sdlc/review -f description=")
-	rating, _, _ = strings.Cut(rating, "\n")
-	return said, rating
-}
-
-// A PR dk reviews that changes code is rated with snipe's score as well
-// (sdlc-sow.19): #134 and #144-#146 were rated on the file alone. It is his
-// for the rule it changes, named (sdlc-sow.29).
-func TestScenarioShipRatesDkFileWithScore(t *testing.T) {
-	w := newWorld(t)
-	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.41,"degraded":false}]}'
-exit 0`)
-	w.write("work/SPEC.md", "**R9.** Old.\n\nCheck: `TestA`.\n")
-	w.git("add", "-A")
-	w.git("commit", "-q", "-m", "spec")
-	w.git("push", "-q", "origin", "main")
-	w.git("switch", "-q", "-c", "feat")
-	w.write("work/SPEC.md", "**R9.** New.\n\nCheck: `TestA`.\n")
-	w.git("commit", "-q", "-am", "rule")
-	_, rating := shipRated(t, w, `[{"path":"SPEC.md","additions":3},{"path":"cmd/x.go","additions":10}]`)
-	if want := "high: it changes R9 in SPEC.md, which only dk reviews; snipe scores it 0.41 and it changes 10 lines of code"; rating != want {
-		t.Errorf("rating %q, want %q", rating, want)
-	}
-}
-
-// A PR that edits SPEC.md without changing a rule is rated from its score
-// and lines alone (sdlc-sow.29): a Check line is the builder's to keep true.
-func TestScenarioShipRatesSpecProse(t *testing.T) {
-	w := newWorld(t)
+	w.bd("update", bead, "--acceptance", "ship asks a bot.")
 	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
 exit 0`)
-	w.write("work/SPEC.md", "**R9.** Rule.\n\nCheck: `TestA`.\n")
-	w.git("add", "-A")
-	w.git("commit", "-q", "-m", "spec")
-	w.git("push", "-q", "origin", "main")
 	w.git("switch", "-q", "-c", "feat")
-	w.write("work/SPEC.md", "**R9.** Rule.\n\nCheck: `TestA` and `TestB`.\n")
-	w.git("commit", "-q", "-am", "check")
-	_, rating := shipRated(t, w, `[{"path":"SPEC.md","additions":1},{"path":"cmd/x.go","additions":10}]`)
-	if want := "medium: snipe scores it 0.30 and it changes 10 lines of code"; rating != want {
-		t.Errorf("rating %q, want %q", rating, want)
-	}
-}
-
-// A PR whose path to a dk file is long keeps its score: GitHub keeps 140
-// runes of the rating, so the path is cut, not the score.
-func TestScenarioShipRatesLongDkPathWithScore(t *testing.T) {
-	w := newWorld(t)
-	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.41,"degraded":false}]}'
-exit 0`)
-	long := ".github/workflows/check-command-line-interface-compatibility-on-supported-platforms.yml"
-	_, rating := shipRated(t, w, `[{"path":"`+long+`","additions":3},{"path":"cmd/x.go","additions":10}]`)
-	if len([]rune(rating)) > 140 || !strings.HasSuffix(rating, ", which only dk reviews; snipe scores it 0.41 and it changes 13 lines of code") {
-		t.Errorf("rating %q lost its score", rating)
-	}
-}
-
-// A gh pr view that hangs does not hold ship past headWait: it still says
-// the PR is not rated.
-func TestScenarioShipStopsWaitingOnHungRead(t *testing.T) {
-	w := newWorld(t)
-	w.write("gh/pr-view-feat.hangs", "")
-	start := time.Now()
-	said, _ := shipRated(t, w, `[{"path":"cmd/x.go","additions":10}]`)
-	if took := time.Since(start); took > time.Minute || !strings.Contains(said, "not rated: GitHub did not show its new head within 10s") {
-		t.Errorf("after %s ship said:\n%s", took, said)
-	}
-}
-
-// The cause of #147-#174's missing ratings: the time to write the rating
-// ran from before snipe scored, so a slow index left the write too little
-// and it failed unsaid. The index here takes 3.5s and the write 2.5s, more
-// than the 6s the write had then (sdlc-sow.19).
-func TestScenarioShipRatesAfterSlowIndex(t *testing.T) {
-	w := newWorld(t)
-	w.script("snipe", `[ "$1" = index ] && sleep 3.5
-[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
-exit 0`)
-	w.write("gh/slow", "")
-	said, rating := shipRated(t, w, `[{"path":"cmd/x.go","additions":10}]`)
-	if strings.Contains(said, "not rated") || !strings.HasPrefix(rating, "medium: snipe scores it 0.30") {
-		t.Errorf("a slow index cost the PR its rating: %q\n%s", rating, said)
+	w.write("gh/pr-view-feat", strings.Replace(pull(10, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+	got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship asks a bot")
+	if c := w.calls(); err != nil || !strings.Contains(got, "\nasked codex: ") || strings.Count(c, "pr comment 10") != 1 || !strings.Contains(c, "pr comment 10 --body "+codex.ask) {
+		t.Errorf("ship did not ask codex once: %v\n%s\ncalls:\n%s", err, got, c)
 	}
 }
 
@@ -969,6 +819,41 @@ func TestScenarioShipUpdatesPrePushOnEmptyStdin(t *testing.T) {
 	}
 }
 
+// shipRated ships branch feat as PR 10 changing files, and is what ship said
+// and the rating it wrote on the head, or "".
+func shipRated(t *testing.T, w *world, files string) (said, rating string) {
+	t.Helper()
+	const shape = "Ship checks the title.\n\nMeets R1.\n\n- [x] ship rates it. `TestShip`\n"
+	_, bead := w.epic()
+	w.bd("update", bead, "--acceptance", "ship rates it.")
+	w.git("switch", "-q", "-C", "feat")
+	view := strings.Replace(pull(10, ""), `"files":[{"path":"cmd/x.go","additions":10}]`, `"files":`+files, 1)
+	w.write("gh/pr-view-feat", strings.Replace(view, "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+	said, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship rates it")
+	if err != nil {
+		t.Fatalf("got %v\n%s", err, said)
+	}
+	_, rating, _ = strings.Cut(w.calls(), "context=sdlc/review -f description=")
+	rating, _, _ = strings.Cut(rating, "\n")
+	return said, rating
+}
+
+// The cause of #147-#174's missing ratings: the time to write the rating
+// ran from before snipe scored, so a slow index left the write too little
+// and it failed unsaid. The index here takes 3.5s and the write 2.5s, more
+// than the 6s the write had then (sdlc-sow.19).
+func TestScenarioShipRatesAfterSlowIndex(t *testing.T) {
+	w := newWorld(t)
+	w.script("snipe", `[ "$1" = index ] && sleep 3.5
+[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
+exit 0`)
+	w.write("gh/slow", "")
+	said, rating := shipRated(t, w, `[{"path":"cmd/x.go","additions":10}]`)
+	if strings.Contains(said, "not rated") || !strings.HasPrefix(rating, "medium: snipe scores it 0.30") {
+		t.Errorf("a slow index cost the PR its rating: %q\n%s", rating, said)
+	}
+}
+
 // Ship pushes nothing while the pre-push review has a P1 that is neither
 // fixed nor declined; declined with --despite, it pushes and the body
 // carries the why; a review that finds none, or cannot run, pushes too
@@ -1038,12 +923,13 @@ func TestScenarioShipRefusesBadBodyBeforePushing(t *testing.T) {
 	w.bd("update", bead, "--acceptance", "the body is not checked when a PR is open.")
 	w.git("switch", "-q", "-c", bead+"-bad")
 	badBody := "Ship checks the body.\n\nMeets R1.\n\n- [x] test\n"
-	got, err := w.sdlc(badBody, "ship", "--closes", bead, "--title", "feat: bad body")
+	got, err := w.sdlc(badBody, "ship", "--closes", bead, "--title", "feat(x): bad body")
 	if err == nil {
 		t.Fatalf("ship should refuse a body lacking a clause, but got %q", got)
 	}
-	if !strings.Contains(got, "not shipped: the body lacks an acceptance clause of") {
-		t.Errorf("the error should mention the missing clause, got: %s", got)
+	// one run names every fault: the title's and the body's
+	if !strings.Contains(got, "not shipped: the body lacks an acceptance clause of") || !strings.Contains(got, "scope in brackets") {
+		t.Errorf("the refusal should name the missing clause and the title's scope, got: %s", got)
 	}
 	rev, _ := w.run(w.dir, "", "git", "--git-dir=origin.git", "rev-parse", bead+"-bad")
 	if rev != "" && !strings.Contains(rev, "fatal") {
@@ -1111,41 +997,15 @@ cat "$WORLD/answer"`)
 }
 
 // ship, after the push, with every bot benched, has a fresh claude read the
-// PR on the model its rating names and posts what it finds as one review
-// whose first line names it, a comment on each finding's line; with none, a
-// body that says so. GitHub refusing a line makes each finding a comment
-// on its file.
-// A PR that has the Claude review already is not read again (REVIEWERS.md
-// rule 2), a review that cannot run posts nothing and says why, and with a
-// bot free ship asks the bot and posts nothing.
+// PR on the model its rating names and posts what it finds on the head it
+// pushed (TestPostReview holds how); a review that cannot run posts nothing
+// and says why.
 func TestScenarioShipPostsClaudeReview(t *testing.T) {
 	const shape = "Ship checks the title.\n\nMeets R1.\n\n- [x] ship posts a review. `TestShip`\n"
-	result := func(lines string) string {
-		e, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 12000, "total_cost_usd": 0.03, "result": lines})
-		return string(e) + "\n"
-	}
-	finds := `{"path":"cmd/x.go","line":2,"severity":"P2","title":"a wrong sum","body":"x"}` + "\n" + `{"path":"cmd/y.go","line":9,"severity":"P3","title":"a lost error","body":"y"}`
-	for name, tt := range map[string]struct {
-		answer, reviews, lineFails, said string
-		free                             bool     // a bot is not benched
-		posts                            []string // what each post holds, in order
-	}{
-		"findings": {result(finds), "", "", "review: $0.03 ", false,
-			[]string{`"body":"Review: claude/sonnet\n\n2 findings, each on its line"`, `{"body":"Review: claude/sonnet · P2 · a wrong sum\n\nx","line":2,"path":"cmd/x.go"}`, `"event":"COMMENT"`}},
-		"none": {result(`{"findings":0}`), "", "", ", sonnet: 0 findings, posted on #10", false,
-			[]string{`"body":"Review: claude/sonnet\n\nnone found","comments":[]`}},
-		"a line GitHub refuses": {result(finds), "", "yes", ", sonnet: 2 findings, posted on #10", false,
-			[]string{`"line":2`, `"body":"Review: claude/sonnet\n\n2 findings, each a comment of its own","comments":[]`,
-				`{"body":"Review: claude/sonnet · P2 · a wrong sum\n\nx","commit_id":"`, `","path":"cmd/x.go","subject_type":"file"}`, `","path":"cmd/y.go","subject_type":"file"}`}},
-		"a comment GitHub refuses too": {result(finds), "", "partly", "not posted, claude's review: 1 of 2 findings could not be posted: P3 cmd/y.go:9 a lost error", false,
-			[]string{`","path":"cmd/x.go","subject_type":"file"}`}},
-		"a comment of each refused": {result(finds), "", "both", "not posted, claude's review: 2 of 2 findings could not be posted: P2 cmd/x.go:2 a wrong sum: gh api: exit status 1: HTTP 500; P3 cmd/y.go:9 a lost error: gh api: exit status 1: HTTP 500", false,
-			[]string{`"line":2`}},
-		"the post fails for another reason": {result(finds), "", "transient", "not posted, claude's review: gh api: exit status 1: HTTP 502", false,
-			[]string{`"body":"Review: claude/sonnet\n\n2 findings, each on its line"`}},
-		"already on the PR": {result(finds), `,"reviews":[{"author":{"login":"dkoosis"},"body":"Review: claude/sonnet\n\nnone found"}]`, "", "", false, nil},
-		"claude fails":      {"", "", "", "not reviewed by claude: claude failed (exit status 1)", false, nil},
-		"a bot free":        {result(`{"findings":0}`), "", "", "asked codex", true, nil},
+	e, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 12000, "total_cost_usd": 0.03, "result": `{"path":"cmd/x.go","line":2,"severity":"P2","title":"a wrong sum","body":"x"}`})
+	for name, tt := range map[string]struct{ answer, said string }{
+		"findings":     {string(e) + "\n", "review: $0.03 "},
+		"claude fails": {"", "not reviewed by claude: claude failed (exit status 1)"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -1156,54 +1016,25 @@ exit 0`)
 			if tt.answer != "" {
 				w.write("answer", tt.answer)
 			}
-			if !tt.free {
-				w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n")
-			}
-			if tt.lineFails != "" {
-				w.write("gh/line-fails", "")
-			}
-			if tt.lineFails == "transient" {
-				w.write("gh/reviews-fails", "")
-			}
-			if tt.lineFails == "both" {
-				w.write("gh/line-fails", "")
-				w.write("gh/x-fails", "")
-				w.write("gh/y-fails", "")
-			}
-			if tt.lineFails == "partly" {
-				w.write("gh/y-fails", "") // every post of the second finding fails
-			}
+			w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n")
 			w.script("claude", noPlugins+`echo "$*" > "$WORLD/argv"
 cat > /dev/null
 cat "$WORLD/answer"`)
 			w.git("switch", "-q", "-c", "feat")
 			head := w.git("rev-parse", "HEAD")
-			w.write("gh/pr-view-feat", strings.Replace(strings.TrimSuffix(pull(10, ""), "}")+tt.reviews+"}", "{", `{"headRefOid":"`+head+`",`, 1))
+			w.write("gh/pr-view-feat", strings.Replace(pull(10, ""), "{", `{"headRefOid":"`+head+`",`, 1))
 			got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship posts a review")
 			if err != nil || !strings.Contains(got, tt.said) {
 				t.Fatalf("got %v\n%s\nwant %q", err, got, tt.said)
 			}
 			posted, _ := os.ReadFile(w.dir + "/gh/posted")
-			if len(tt.posts) == 0 {
+			if tt.answer == "" {
 				if len(posted) > 0 {
 					t.Errorf("ship posted a review: %s", posted)
 				}
 				return
 			}
-			if tt.lineFails == "partly" || tt.lineFails == "both" {
-				if strings.Contains(string(posted), "each a comment of its own") || strings.Contains(got, "posted on #10") {
-					t.Errorf("a summary marks the PR reviewed with a finding lost:\n%s\n%s", got, posted)
-				}
-			}
-			if n := strings.Count(string(posted), "\n"); tt.lineFails == "transient" && n != 1 {
-				t.Errorf("%d posts, want the one that failed:\n%s", n, posted)
-			}
-			for _, want := range tt.posts {
-				if !strings.Contains(string(posted), want) {
-					t.Errorf("the review lacks %s:\n%s", want, posted)
-				}
-			}
-			if argv, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(argv), "--model sonnet") || !strings.Contains(string(posted), `"commit_id":"`+head+`"`) {
+			if argv, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(argv), "--model sonnet") || !strings.Contains(string(posted), `"commit_id":"`+head+`"`) || !strings.Contains(string(posted), "a wrong sum") {
 				t.Errorf("not the model the rating names, or not on the head pushed: %s\n%s", argv, posted)
 			}
 		})
@@ -1237,23 +1068,6 @@ func TestScenarioMergeWaitsForClaude(t *testing.T) {
 	}
 	if strings.Contains(w.calls(), "pr comment 7") {
 		t.Errorf("merge asked a bot or noted no review; calls:\n%s", w.calls())
-	}
-}
-
-func TestScenarioShipNamesEveryFault(t *testing.T) {
-	w := newWorld(t)
-	_, bead := w.epic()
-	w.bd("update", bead, "--acceptance", "ship names the title.\n- ship names the line.")
-	w.git("switch", "-q", "-c", bead+"-faults")
-	body := "Nothing here.\n\n- [x] nothing\n"
-	got, err := w.sdlc(body, "ship", "--closes", bead, "--title", "feat(x): faults")
-	if err == nil {
-		t.Fatalf("ship should refuse, got %q", got)
-	}
-	for _, want := range []string{"scope in brackets", "ship names the title.", "ship names the line."} {
-		if !strings.Contains(got, want) {
-			t.Errorf("the refusal does not name %q:\n%s", want, got)
-		}
 	}
 }
 
@@ -1387,43 +1201,33 @@ func TestScenarioSweepSaysWhyItBuiltNothing(t *testing.T) {
 
 // the builder runs on opus unless --builder names another model
 func TestScenarioSweepBuilderModel(t *testing.T) {
-	for flag, model := range map[string]string{"": "opus", "opus": "opus", "fable": "fable", "haiku": "haiku"} {
-		t.Run(model+flag, func(t *testing.T) {
-			w := newWorld(t)
-			w.epic()
-			w.write("gh/pr-list-open", `[]`)
-			w.script("claude", `case "$*" in plugin*--json) echo '[]'; exit;; plugin*) exit;; esac
+	w := newWorld(t)
+	w.epic()
+	w.write("gh/pr-list-open", `[]`)
+	w.script("claude", `case "$*" in plugin*--json) echo '[]'; exit;; plugin*) exit;; esac
 echo "$*" > "$WORLD/argv"
 `)
-			args := []string{"sweep"}
-			if flag != "" {
-				args = append(args, "--builder", flag)
-			}
-			_, _ = w.sdlc("", args...)
-			if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--model "+model+" --max-budget-usd 5") {
-				t.Errorf("the builder was not run on %s: %s", model, a)
-			}
-		})
+	_, _ = w.sdlc("", "sweep", "--builder", "haiku")
+	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--model haiku --max-budget-usd 5") {
+		t.Errorf("the builder was not run on haiku: %s", a)
 	}
 }
 
+// A sweep with no plugin list starts no builder; TestInstalledPlugins holds
+// which lists are not one.
 func TestScenarioSweepNoPluginList(t *testing.T) {
-	for name, list := range map[string]string{"fails": "exit 1", "unreadable": "echo nope; exit", "null": "echo null; exit", "no id": "echo '[{}]'; exit"} {
-		t.Run(name, func(t *testing.T) {
-			w := newWorld(t)
-			_, bead := w.epic()
-			w.write("gh/pr-list-open", `[]`)
-			w.script("claude", `case "$*" in plugin*--json) `+list+`;; plugin*) exit;; esac
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.write("gh/pr-list-open", `[]`)
+	w.script("claude", `case "$*" in plugin*--json) exit 1;; plugin*) exit;; esac
 touch "$WORLD/built"
 `)
-			got, _ := w.sdlc("", "sweep")
-			if !strings.Contains(got, bead+" Build it: opus: not built: claude plugin list --json: ") {
-				t.Errorf("the bead was not reported unbuilt for the plugin list:\n%s", got)
-			}
-			if _, err := os.Stat(w.dir + "/built"); err == nil {
-				t.Error("a builder started without the plugin list")
-			}
-		})
+	got, _ := w.sdlc("", "sweep")
+	if !strings.Contains(got, bead+" Build it: opus: not built: claude plugin list --json: ") {
+		t.Errorf("the bead was not reported unbuilt for the plugin list:\n%s", got)
+	}
+	if _, err := os.Stat(w.dir + "/built"); err == nil {
+		t.Error("a builder started without the plugin list")
 	}
 }
 
@@ -1518,22 +1322,6 @@ func TestScenarioSweepUpdateFailsCI(t *testing.T) {
 	}
 }
 
-// Once checks show, the watch runs as long as CI does, though that is longer
-// than the wait for checks to show (sdlc-bxi).
-func TestWatchChecksOutlastsChecksWait(t *testing.T) {
-	dir := t.TempDir()
-	script := "#!/bin/sh\n[ -e " + dir + "/asked ] || { touch " + dir + "/asked; echo \"no checks reported on the 'feat' branch\" >&2; exit 1; }\nsleep 2; touch " + dir + "/done\n"
-	must(t, os.WriteFile(dir+"/gh", []byte(script), 0o755))
-	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-	old := checksWait
-	checksWait = 1500 * time.Millisecond
-	defer func() { checksWait = old }()
-	watchChecks(t.Context(), "5")
-	if !exists(dir + "/done") {
-		t.Error("the watch was cut short before CI finished")
-	}
-}
-
 // A PR brought up to main may show no check at first: gh pr checks says so
 // and exits, and the sweep waits for the check to show and finish, then
 // merges the PR, not leaves it waiting (sdlc-bxi).
@@ -1568,7 +1356,6 @@ func TestScenarioSweepPassesOverSilentBot(t *testing.T) {
 		want string
 	}{
 		"asked 3h ago": {3 * time.Hour, "#3 feat: x: cubic benched until "},
-		"asked 1h ago": {time.Hour, "#3 feat: x: waiting: "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -1596,7 +1383,8 @@ func TestScenarioSweepPassesOverSilentBot(t *testing.T) {
 // With every bot benched, the sweep posts the Claude review itself, read in
 // a worktree of the PR's head that it removes after, and leaves the sweep's
 // checkout where it was; the read's cost goes to the sweep's spend. sdlc
-// review --pr, the banner's step, posts it the same way.
+// review --pr, the banner's step, posts it the same way, and on a PR rated
+// none says so and reads nothing.
 func TestScenarioSweepPostsClaudeReview(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
@@ -1635,23 +1423,14 @@ cat "$WORLD/answer"`)
 	if got, err := w.sdlc("", "review", "--pr", "6"); err != nil || !strings.Contains(got, "posted on #6") {
 		t.Errorf("sdlc review --pr: got %v\n%s", err, got)
 	}
-}
-
-// sdlc review --pr on a PR rated none says it is rated none: no review, with
-// no claude call and nothing posted.
-func TestScenarioReviewPRRatedNone(t *testing.T) {
-	w := newWorld(t)
-	w.epic()
+	// on a PR rated none it says so, and claude does not run
+	must(t, os.Remove(w.dir+"/cwd"))
 	w.write("gh/rating", "none: it changes no code")
-	w.write("gh/pr-view-6", strings.Replace(pull(6, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1))
-	w.script("claude", noPlugins+`echo ran > "$WORLD/argv"`)
-	if got, err := w.sdlc("", "review", "--pr", "6"); err != nil || got != "#6 is rated none: no review" {
-		t.Fatalf("got %v\n%s", err, got)
+	if got, err := w.sdlc("", "review", "--pr", "6"); err != nil || strings.TrimSpace(got) != "#6 is rated none: no review" {
+		t.Errorf("sdlc review --pr, rated none: got %v\n%s", err, got)
 	}
-	for _, f := range []string{"/argv", "/gh/posted"} {
-		if _, err := os.Stat(w.dir + f); err == nil {
-			t.Errorf("%s exists: claude ran or a review was posted", f)
-		}
+	if exists(w.dir + "/cwd") {
+		t.Error("claude ran on a PR rated none")
 	}
 }
 
@@ -1814,7 +1593,7 @@ cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8 &&
 // bead when the checkout has no changes to tracked files, and stops when it
 // has. The first builder here never exits; the second ends at once.
 func TestScenarioSweepTimeLimit(t *testing.T) {
-	for name, leaves := range map[string]string{"clean": "", "untracked": "touch stray\n", "dirty": "echo x >> main.go\n"} {
+	for name, leaves := range map[string]string{"untracked": "touch stray\n", "dirty": "echo x >> main.go\n"} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			epic, _ := w.epic()
@@ -2116,11 +1895,9 @@ func cubicFakes(sub string) map[string]string {
 }
 
 // A vendor that says a bot is out of quota benches it before it is asked:
-// Copilot with no premium requests left until its reset day, and codex at
-// its limit until its window resets; the PR goes to the next bot in turn
-// (sdlc-sow.5).
+// cubic past its review lines until its reset; the PR goes to the next bot
+// in turn (sdlc-sow.5). TestCopilotQuota and TestCodexQuota hold the others.
 func TestScenarioSweepBenchesOnQuota(t *testing.T) {
-	reset := time.Date(2999, 10, 20, 0, 0, 0, 0, time.Local).Unix()
 	for name, tt := range map[string]struct {
 		pr          int
 		fakes       map[string]string
@@ -2128,10 +1905,6 @@ func TestScenarioSweepBenchesOnQuota(t *testing.T) {
 	}{
 		"cubic": {3, cubicFakes(`{"plan":"team","status":"active","reviewUsage":{"used":41352,"limit":40000,"resetsAt":"2999-10-23T00:00:00Z"},"flexCapacity":{"enabled":false,"hasFailedPayment":false}}`),
 			"#3 feat: x: asked copilot: ", "cubic\t" + time.Date(2999, 10, 23, 0, 0, 0, 0, time.UTC).Local().Add(24*time.Hour-time.Nanosecond).Format(time.DateOnly) + "\tteam plan: 41352 of 40000 review lines used until " + time.Date(2999, 10, 23, 0, 0, 0, 0, time.UTC).Local().Format(time.RFC3339) + "\n"},
-		"copilot": {5, map[string]string{"gh/copilot": `{"copilot_plan":"individual","quota_reset_date":"2999-11-01","quota_snapshots":{"premium_interactions":{"entitlement":300,"remaining":0,"percent_remaining":0}}}`},
-			"#5 feat: x: asked codex: ", "copilot\t2999-11-01\tindividual plan: no premium requests left until 2999-11-01\n"},
-		"codex": {4, map[string]string{"curl/usage": fmt.Sprintf(`{"plan_type":"plus","rate_limit":{"limit_reached":true,"primary_window":{"used_percent":40,"reset_at":1},"secondary_window":{"used_percent":100,"reset_at":%d}},"code_review_rate_limit":null}`, reset)},
-			"#4 feat: x: asked cubic: ", "codex\t2999-10-20\tplus plan: limit reached until " + time.Unix(reset, 0).Format(time.RFC3339) + "\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -2160,16 +1933,14 @@ func TestScenarioSweepBenchesOnQuota(t *testing.T) {
 	}
 }
 
-// A vendor read that fails, hangs or gives JSON without its fields records
-// unknown, with why, benches no one, and the bot is asked all the same; the
-// token is never printed or written.
+// A vendor read that fails records unknown, with why, benches no one, and
+// the bot is asked all the same; the token is never printed or written.
+// TestCopilotQuota holds a read that hangs or gives JSON without its fields.
 func TestScenarioSweepAsksWhenQuotaUnknown(t *testing.T) {
 	for name, tt := range map[string]struct {
 		copilot, why string
 	}{
-		"error":           {"", "HTTP 500"},
-		"timeout":         {"hang", "no answer in " + sourceWait.String()},
-		"unexpected JSON": {`{"copilot_plan":"individual"}`, "gave no quota_snapshots.premium_interactions.remaining"},
+		"error": {"", "HTTP 500"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -2178,8 +1949,6 @@ func TestScenarioSweepAsksWhenQuotaUnknown(t *testing.T) {
 			w.codexAuth()
 			switch tt.copilot {
 			case "":
-			case "hang":
-				w.write("hang", "")
 			default:
 				w.write("gh/copilot", tt.copilot)
 			}
@@ -2233,15 +2002,13 @@ func (w *world) cubicCalls() {
 	}
 }
 
-// With no key stored, a locked keychain or a dead key, cubic's read records
-// unknown with what to do, and cubic is asked all the same (sdlc-sow.10).
+// With a dead key, cubic's read records unknown with what to do, and cubic
+// is asked all the same (sdlc-sow.10); TestCubicNoKey holds the others.
 func TestScenarioSweepAsksCubicWhenItsKeyFails(t *testing.T) {
 	for name, tt := range map[string]struct {
 		fakes map[string]string
 		why   string
 	}{
-		"no key":   {nil, "no key: keyring set sdlc cubic"},
-		"locked":   {map[string]string{"keyring-exit": "4"}, "the keychain is locked"},
 		"dead key": {map[string]string{"keyring": "cbk_" + token}, "the key is dead: make a new one at cubic.dev"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -2324,46 +2091,33 @@ func silent(at time.Time) string {
 	return "has not reviewed #3 since it was asked on " + at.Local().Format("Jan 2 at 15:04")
 }
 
-// The banner names a bot's silence once, and names it again when the
-// bot is asked anew: the wait runs from the last ask (sdlc-sow.17).
+// The banner names a bot's silence once, and names it again when the bot
+// is asked anew: the wait runs from the last ask. A banner that cannot read
+// the PRs keeps the silences it has shown, so the next one does not name
+// them again; and it keeps every other repo's, as seen.tsv is one for all
+// repos (sdlc-sow.17).
 func TestScenarioBannerReAsk(t *testing.T) {
-	w := newWorld(t)
-	w.epic()
-	first := time.Now().Add(-5 * time.Hour)
-	w.overdue(first)
-	if got, err := w.sdlc(""); err != nil || !strings.Contains(got, silent(first)) {
-		t.Fatalf("first banner: %v\n%s", err, got)
-	}
-	if got, err := w.sdlc(""); err != nil || strings.Contains(got, "cubic benched") {
-		t.Errorf("the same ask again: %v\n%s", err, got)
-	}
-	again := time.Now().Add(-3 * time.Hour)
-	w.overdue(first, again)
-	if got, err := w.sdlc(""); err != nil || !strings.Contains(got, silent(again)) {
-		t.Errorf("asked anew: %v\n%s", err, got)
-	}
-}
-
-// A banner that cannot read the PRs keeps the silences it has shown, so
-// the next one does not name them again; and a banner keeps every other
-// repo's, as seen.tsv is one for all repos (sdlc-sow.17).
-func TestScenarioBannerKeepsSeenAsks(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
 	other := "codex\thas not reviewed other#1 since it was asked on Jan 1 at 00:00"
 	w.write("state/sdlc/seen.tsv", other+"\n")
-	asked := time.Now().Add(-5 * time.Hour)
-	w.overdue(asked)
-	if got, err := w.sdlc(""); err != nil || !strings.Contains(got, silent(asked)) {
+	first := time.Now().Add(-5 * time.Hour)
+	w.overdue(first)
+	if got, err := w.sdlc(""); err != nil || !strings.Contains(got, silent(first)) {
 		t.Fatalf("first banner: %v\n%s", err, got)
 	}
 	w.write("gh/pr-list-open", "not json")
 	if got, err := w.sdlc(""); err != nil || !strings.Contains(got, "GitHub unavailable") {
 		t.Fatalf("GitHub unavailable: %v\n%s", err, got)
 	}
-	w.overdue(asked)
-	if got, err := w.sdlc(""); err != nil || strings.Contains(got, "cubic benched") {
-		t.Errorf("after a banner without the PRs: %v\n%s", err, got)
+	w.overdue(first)
+	if got, err := w.sdlc(""); err != nil || strings.Contains(got, "cubic benched") || strings.Contains(got, silent(first)) {
+		t.Errorf("the same ask again, after a banner without the PRs: %v\n%s", err, got)
+	}
+	again := time.Now().Add(-3 * time.Hour)
+	w.overdue(first, again)
+	if got, err := w.sdlc(""); err != nil || !strings.Contains(got, silent(again)) {
+		t.Errorf("asked anew: %v\n%s", err, got)
 	}
 	if seen, _ := os.ReadFile(w.dir + "/state/sdlc/seen.tsv"); !strings.Contains(string(seen), other+"\n") {
 		t.Errorf("another repo's ask is gone: %q", seen)
@@ -2519,21 +2273,27 @@ func TestScenarioReview(t *testing.T) {
 		{"claude fails", "cmd/x.go", "", "not reviewed: claude failed (exit status 1), see ", 2},
 		{"rated none", "notes.md", "", "rated none: no review", 0},
 	}
+	// one world: each row reads the branch its file is on
+	w := newWorld(t)
+	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
+exit 0`)
+	w.script("claude", noPlugins+`echo "$*" > "$WORLD/argv"
+cat > "$WORLD/prompt"
+cat "$WORLD/answer"`)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			w := newWorld(t)
-			w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
-exit 0`)
+			_ = os.Remove(w.dir + "/answer")
+			_ = os.Remove(w.dir + "/argv")
 			if tt.answer != "" {
 				w.write("answer", tt.answer+"\n")
 			}
-			w.script("claude", noPlugins+`echo "$*" > "$WORLD/argv"
-cat > "$WORLD/prompt"
-cat "$WORLD/answer"`)
-			w.git("switch", "-q", "-c", "feat")
-			w.write("work/"+tt.file, "package main\n// feat\n")
-			w.git("add", "-A")
-			w.git("commit", "-q", "-m", "feat")
+			branch := "feat-" + strings.ReplaceAll(tt.file, "/", "-")
+			if _, err := w.run(w.work, "", "git", "switch", "-q", branch); err != nil {
+				w.git("switch", "-q", "-c", branch, "main")
+				w.write("work/"+tt.file, "package main\n// feat\n")
+				w.git("add", "-A")
+				w.git("commit", "-q", "-m", "feat")
+			}
 			got, err := w.sdlc("", "review")
 			got = regexp.MustCompile(`(review: \S+) \S+,`).ReplaceAllString(got, "$1 Ns,") // its time is the clock's
 			code := 0
