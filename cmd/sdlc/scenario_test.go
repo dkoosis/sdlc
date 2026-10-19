@@ -910,6 +910,19 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 			t.Errorf("reads [A], [A], [A]: want 0 fixed, got:\n%s", got)
 		}
 	})
+	t.Run("a P3 near a fixed A does not hide the fix", func(t *testing.T) {
+		w, bead := gateWorld(t, a)
+		if got, err := ship(w, bead); err == nil {
+			t.Fatalf("A did not stop the push:\n%s", got)
+		}
+		readAnswers(w, 0.12, `{"path":"a.go","line":12,"severity":"P3","title":"Z","body":"z"}`)
+		if got, err := ship(w, bead); err != nil {
+			t.Fatalf("a P3 stopped the push: %v\n%s", err, got)
+		}
+		if got := section(w); !strings.HasPrefix(got, "sonnet, $0.24: 2 findings, 1 fixed, 0 declined\n") {
+			t.Errorf("reads [A], [P3 near A]: want A fixed, got:\n%s", got)
+		}
+	})
 	t.Run("a despite declines a reworded finding", func(t *testing.T) {
 		w, bead := gateWorld(t, a)
 		if got, err := ship(w, bead, "X: it stands"); err != nil {
