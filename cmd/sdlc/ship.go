@@ -354,6 +354,9 @@ func claudeReview(ctx context.Context, p pr, dir string) (string, float64) {
 // claudeReviewAt is claudeReview on p's head checked out in a worktree of
 // its own, which it removes after, so the sweep's checkout stays as it is.
 func claudeReviewAt(ctx context.Context, p pr) (string, float64) {
+	if reviewModels[p.level()] == "" {
+		return claudeReview(ctx, p, "") // rated none: it says so, with no worktree and no claude
+	}
 	dir, err := os.MkdirTemp("", "sdlc-review-")
 	if err == nil {
 		_, err = command(ctx, "git", "fetch", "-q", "origin", p.Base, p.Branch) // the base too, so the diff is p's alone
@@ -371,7 +374,7 @@ func claudeReviewAt(ctx context.Context, p pr) (string, float64) {
 
 // postReview posts rd on p as one review from dk's login whose first
 // line names the reviewer, with a comment on each finding's line. GitHub
-// refuses the whole review when a finding's line is not in the diff; then
+// refuses the whole review (HTTP 422) when a finding's line is not in the diff; then
 // the review goes up first, with no comments, as the record that p is
 // reviewed, and each finding follows as a comment of its own: on its line,
 // else on its file, else on p's first file, saying where it is. Each is so
@@ -399,13 +402,13 @@ func postReview(ctx context.Context, p pr, rd reading) (missed string, err error
 		body = fmt.Sprintf("%s\n\n%d findings, each on its line", mark, len(comments))
 	}
 	err = post("/reviews", map[string]any{"event": "COMMENT", "body": body, "comments": comments})
-	if err == nil || len(comments) == 0 {
-		return "", err
+	if err == nil || len(comments) == 0 || !strings.Contains(err.Error(), "HTTP 422") {
+		return "", err // only a refused line falls back; any other failure posted nothing, so the next read posts it all
 	}
 	if err := post("/reviews", map[string]any{"event": "COMMENT", "body": fmt.Sprintf("%s\n\n%d findings, each a comment of its own", mark, len(comments)), "comments": []any{}}); err != nil {
 		return "", err // nothing is on p, so the next read posts it all
 	}
-	var failed []error
+	var failed []string
 	for i, c := range comments {
 		f := rd.findings[i]
 		err := post("/comments", c)
@@ -416,11 +419,11 @@ func postReview(ctx context.Context, p pr, rd reading) (missed string, err error
 			err = post("/comments", map[string]any{"path": p.Files[0].Path, "subject_type": "file", "body": fmt.Sprintf("%s\n\nat %s:%d, outside this PR's diff", c["body"], f.Path, f.Line)})
 		}
 		if err != nil {
-			failed = append(failed, fmt.Errorf("%s %s:%d %s: %w", f.Severity, f.Path, f.Line, f.Title, err))
+			failed = append(failed, fmt.Sprintf("%s %s:%d %s: %s", f.Severity, f.Path, f.Line, f.Title, strings.Join(strings.Fields(err.Error()), " ")))
 		}
 	}
 	if len(failed) > 0 {
-		missed = fmt.Sprintf("; %d of %d findings could not be posted: %v", len(failed), len(comments), errors.Join(failed...))
+		missed = fmt.Sprintf("; %d of %d findings could not be posted: %s", len(failed), len(comments), strings.Join(failed, "; "))
 	}
 	return missed, nil
 }

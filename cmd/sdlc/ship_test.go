@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -21,5 +22,21 @@ func TestPRBody(t *testing.T) {
 	}
 	if got, err := prBody("What changed.\n", nil); err != nil || got != "What changed.\n" {
 		t.Errorf("no bead closed: got %q, %v; want the body, unrefused", got, err)
+	}
+}
+
+// A PR rated none gets no Claude review: the line says so, with no claude
+// call (the model would be ""), no worktree and nothing posted.
+func TestClaudeReviewRatedNone(t *testing.T) {
+	p := pr{Number: 24, Rating: "none: it changes no code"}
+	for name, f := range map[string]func(context.Context, pr) (string, float64){
+		"the sweep and review --pr": claudeReviewAt,
+		"ship":                      func(ctx context.Context, p pr) (string, float64) { return claudeReview(ctx, p, "") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got, cost := f(context.Background(), p); got != "#24 is rated none: no review\n" || cost != 0 {
+				t.Errorf("got %q, %v", got, cost)
+			}
+		})
 	}
 }

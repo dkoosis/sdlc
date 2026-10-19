@@ -96,6 +96,9 @@ func (r Review) post(ctx context.Context, out io.Writer) int {
 		why = "it is " + strings.ToLower(p.State)
 	case !ok && reviewedBy(p) != "":
 		why = "it is reviewed by " + reviewedBy(p)
+	case p.level() == "none":
+		_ = write(out, "#"+strconv.Itoa(r.PR)+" is rated none: no review\n")
+		return 0
 	case !ok:
 		why = "its rating calls for none"
 	case b.name != claude.name:
