@@ -69,6 +69,9 @@ func TestSweepBuildsByDefault(t *testing.T) {
 	if !strings.Contains(body, "With no argument, run `sdlc sweep`.") {
 		t.Error("skills/sweep/SKILL.md: a bare /sdlc:sweep must run `sdlc sweep` with no -t")
 	}
+	if strings.Contains(body, "Monitor") {
+		t.Error("skills/sweep/SKILL.md: the sweep runs in the background and the watch wakes the session; it names no Monitor")
+	}
 }
 
 // frontmatter returns the name and description between the opening --- lines.
