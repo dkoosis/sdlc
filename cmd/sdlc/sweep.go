@@ -61,7 +61,7 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 // merge that installs a newer one stops it before the next PR.
 func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, rounds map[int]int) error {
 	var open []pr
-	if err := ghJSON(ctx, &open, "pr", "list", "--state", "open", "--json", "number,isDraft"); err != nil {
+	if err := ghJSON(ctx, &open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,isDraft"); err != nil {
 		return err
 	}
 	slices.SortFunc(open, func(a, b pr) int { return a.Number - b.Number })
