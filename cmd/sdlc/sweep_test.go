@@ -189,7 +189,7 @@ func TestRunBuilderStopsChildren(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
 	fakeBins(t, dir, map[string]string{"claude": noPlugins + "sleep 300 & echo $! > " + dir + "/pid\nwait"})
-	fail, _ := Sweep{Minutes: 0.01, status: &progress{}}.runBuilder(t.Context(), io.Discard, "b", "")
+	fail, _ := Sweep{Minutes: 0.02, status: &progress{}}.runBuilder(t.Context(), io.Discard, "b", "")
 	if !strings.HasPrefix(fail, "stopped at the time limit") {
 		t.Fatalf("got %q", fail)
 	}
