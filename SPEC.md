@@ -73,7 +73,7 @@ Check: `TestNext` has the engine name the PR as part of closing an epic; `TestSk
 
 **R21.** A bead's title MUST say what will be true when it is done, in words dk already uses, in 60 characters or fewer. An epic's title MUST say what dk will be able to do or see.
 
-Check: `skills/task/references/title.md` states the rule, and `TestSkillsWriteTerseBeads` holds the recipes to it. No test counts the characters of a bead's title.
+Check: `skills/task/references/title.md` states the rule. No test checks a bead's title.
 
 **R22.** When sdlc wrap runs, it MUST give each bead title written or changed in the session a cold read by the most capable model configured, not the session's own, and print each title the reader flags with its reason. It MUST NOT block writing a bead.
 
