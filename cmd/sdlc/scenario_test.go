@@ -838,29 +838,143 @@ exit 0`)
 	}
 }
 
+const shape = "Ship gates the push.\n\nMeets R1.\n\n- [x] ship reviews first. `TestShip`\n"
+
+// gateWorld is a world on a branch, bead-gate, whose pre-push read answers
+// answer at $0.12, and whose PR, once open, is #9.
+func gateWorld(t *testing.T, answer string) (*world, string) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.bd("update", bead, "--acceptance", "ship reviews first.")
+	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
+exit 0`)
+	w.script("claude", noPlugins+`cat > /dev/null
+cat "$WORLD/answer"`)
+	readAnswers(w, 0.12, answer)
+	w.git("switch", "-q", "-c", bead+"-gate")
+	w.write("work/cmd/x.go", "package main\n// gate\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "gate")
+	w.write("gh/pr-view-"+bead+"-gate", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+	return w, bead
+}
+
+// readAnswers sets the next pre-push read to answer a at cost.
+func readAnswers(w *world, cost float64, a string) {
+	e, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 1000, "total_cost_usd": cost, "result": a})
+	w.write("answer", string(e)+"\n")
+}
+
+// Ship knows a pre-push finding across reads by its file and nearby line,
+// not its title, which a fresh reviewer rewords: it counts each fixed once
+// (sdlc-hqn), and a --despite declines it however it is worded, but not a
+// finding in another file (sdlc-uje).
+func TestScenarioShipKnowsAFinding(t *testing.T) {
+	const a, b = `{"path":"a.go","line":10,"severity":"P2","title":"X","body":"x"}`, `{"path":"b.go","line":10,"severity":"P2","title":"Y","body":"y"}`
+	ship := func(w *world, bead string, despite ...string) (string, error) {
+		args := []string{"ship", "--closes", bead, "--title", "feat: ship gates the push"}
+		for _, d := range despite {
+			args = append(args, "--despite", d)
+		}
+		return w.sdlc(shape, args...)
+	}
+	section := func(w *world) string {
+		body, _ := os.ReadFile(w.dir + "/gh/body")
+		_, s, _ := strings.Cut(string(body), "## Pre-push review\n\n")
+		return s
+	}
+	t.Run("reads A then B fix one", func(t *testing.T) {
+		w, bead := gateWorld(t, a)
+		if got, err := ship(w, bead); err == nil {
+			t.Fatalf("A did not stop the push:\n%s", got)
+		}
+		readAnswers(w, 0.12, b)
+		if got, err := ship(w, bead, "Y: it stands"); err != nil {
+			t.Fatalf("a declined B stopped the push: %v\n%s", err, got)
+		}
+		if got := section(w); !strings.HasPrefix(got, "sonnet, $0.24: 2 findings, 1 fixed, 1 declined\n") {
+			t.Errorf("reads [A], [B]: want 1 fixed, got:\n%s", got)
+		}
+	})
+	t.Run("reads A, A, A fix none", func(t *testing.T) {
+		w, bead := gateWorld(t, a)
+		for range 2 {
+			if got, err := ship(w, bead); err == nil {
+				t.Fatalf("A did not stop the push:\n%s", got)
+			}
+		}
+		if got, err := ship(w, bead, "X: it stands"); err != nil {
+			t.Fatalf("a declined A stopped the push: %v\n%s", err, got)
+		}
+		if got := section(w); !strings.HasPrefix(got, "sonnet, $0.36: 1 findings, 0 fixed, 1 declined\n") {
+			t.Errorf("reads [A], [A], [A]: want 0 fixed, got:\n%s", got)
+		}
+	})
+	t.Run("a P3 near a fixed A does not hide the fix", func(t *testing.T) {
+		w, bead := gateWorld(t, a)
+		if got, err := ship(w, bead); err == nil {
+			t.Fatalf("A did not stop the push:\n%s", got)
+		}
+		readAnswers(w, 0.12, `{"path":"a.go","line":12,"severity":"P3","title":"Z","body":"z"}`)
+		if got, err := ship(w, bead); err != nil {
+			t.Fatalf("a P3 stopped the push: %v\n%s", err, got)
+		}
+		if got := section(w); !strings.HasPrefix(got, "sonnet, $0.24: 2 findings, 1 fixed, 0 declined\n") {
+			t.Errorf("reads [A], [P3 near A]: want A fixed, got:\n%s", got)
+		}
+	})
+	t.Run("a despite declines a reworded finding", func(t *testing.T) {
+		w, bead := gateWorld(t, a)
+		if got, err := ship(w, bead, "X: it stands"); err != nil {
+			t.Fatalf("a declined X stopped the push: %v\n%s", err, got)
+		}
+		readAnswers(w, 0.12, strings.Replace(a, `"X"`, `"X reworded"`, 1))
+		if got, err := ship(w, bead, "X: it stands"); err != nil {
+			t.Fatalf("the --despite on X did not decline 'X reworded' at a.go:10: %v\n%s", err, got)
+		}
+		if got := section(w); !strings.Contains(got, "- declined P2 a.go:10 X reworded: it stands\n") {
+			t.Errorf("the body lacks the reworded finding declined:\n%s", got)
+		}
+	})
+	t.Run("a despite stays in its file", func(t *testing.T) {
+		w, bead := gateWorld(t, a)
+		if got, err := ship(w, bead, "X: it stands"); err != nil {
+			t.Fatalf("a declined X stopped the push: %v\n%s", err, got)
+		}
+		readAnswers(w, 0.12, strings.Replace(b, `"Y"`, `"X reworded"`, 1))
+		if got, err := ship(w, bead, "X: it stands"); err == nil || !strings.Contains(got, "P2 b.go:10 X reworded\n") {
+			t.Fatalf("the --despite on X at a.go declined a finding in b.go: %v\n%s", err, got)
+		}
+	})
+}
+
+// A push with no body to an open PR replaces the PR body's Pre-push review
+// section with the new read's, so --outcomes reads every read's cost
+// (sdlc-9yf).
+func TestScenarioShipUpdatesPrePushOnEmptyStdin(t *testing.T) {
+	w, bead := gateWorld(t, `{"findings":0}`)
+	if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err != nil {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	body, _ := os.ReadFile(w.dir + "/gh/body")
+	open, _ := json.Marshal([]map[string]any{{"number": 9, "body": string(body)}})
+	w.write("gh/pr-list-open", string(open))
+	readAnswers(w, 0.30, `{"findings":0}`)
+	if got, err := w.sdlc("", "ship", "--closes", "none", "--title", "feat: ship gates the push"); err != nil {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	want := strings.Replace(string(body), "sonnet, $0.12:", "sonnet, $0.42:", 1)
+	if want == string(body) || !strings.Contains(w.calls(), "pr edit 9 --body "+want) {
+		t.Errorf("the PR's section does not show the second read's total; want the body\n%s\ncalls:\n%s", want, w.calls())
+	}
+}
+
 // Ship pushes nothing while the pre-push review has a P1 that is neither
 // fixed nor declined; declined with --despite, it pushes and the body
 // carries the why; a review that finds none, or cannot run, pushes too
 // (sdlc-c6t.3).
 func TestScenarioShipRefusesUnreviewed(t *testing.T) {
-	const shape = "Ship gates the push.\n\nMeets R1.\n\n- [x] ship reviews first. `TestShip`\n"
-	setup := func(t *testing.T, answer string) (*world, string) {
-		w := newWorld(t)
-		_, bead := w.epic()
-		w.bd("update", bead, "--acceptance", "ship reviews first.")
-		w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
-exit 0`)
-		w.script("claude", noPlugins+`cat > /dev/null
-cat "$WORLD/answer"`)
-		e, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 1000, "total_cost_usd": 0.12, "result": answer})
-		w.write("answer", string(e)+"\n")
-		w.git("switch", "-q", "-c", bead+"-gate")
-		w.write("work/cmd/x.go", "package main\n// gate\n")
-		w.git("add", "-A")
-		w.git("commit", "-q", "-m", "gate")
-		w.write("gh/pr-view-"+bead+"-gate", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
-		return w, bead
-	}
+	setup := gateWorld
 	pushed := func(w *world, bead string) bool {
 		rev, _ := w.run(w.dir, "", "git", "--git-dir=origin.git", "rev-parse", "--verify", "-q", bead+"-gate")
 		return rev == w.git("rev-parse", "HEAD")
@@ -880,12 +994,9 @@ cat "$WORLD/answer"`)
 		if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nsonnet, $0.24: 1 findings, 0 fixed, 1 declined\n- declined P1 cmd/x.go:2 the gate leaks: it is closed by the caller\n") || strings.Contains(c, "gone") {
 			t.Errorf("the body lacks the declined finding and its why, or keeps a dropped one; calls:\n%s", c)
 		}
-		answer := func(a string) {
-			e, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 1000, "total_cost_usd": 0.12, "result": a})
-			w.write("answer", string(e)+"\n")
-		}
+		answer := func(a string) { readAnswers(w, 0.12, a) }
 		w.write("gh/pr-list-open", `[{"number":9}]`)
-		answer(`{"path":"cmd/x.go","line":2,"severity":"P2","title":"a later leak","body":"found on a later read"}`)
+		answer(`{"path":"cmd/y.go","line":40,"severity":"P2","title":"a later leak","body":"found on a later read"}`)
 		if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err == nil {
 			t.Fatalf("a P2 found on a later read did not stop the push:\n%s", got)
 		}
