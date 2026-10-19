@@ -40,13 +40,13 @@ func (w Watch) Validate() error {
 // checks its parent.
 const statusEvery = 5 * time.Second
 
-// run watches the repo the working directory is in and is the exit code:
-// 2 with lines on out, else 0. Never 1: a hook's exit 1 shows dk a hook
-// error, and a watch that cannot read gh has nothing to say; the next Stop
-// starts another. A headless claude (a sweep's builder, or claude -p, whose
+// run watches the repo the working directory is in, for the session the
+// Stop hook's input, in, names, and is the exit code: 2 with lines on out,
+// else 0. Never 1: a hook's exit 1 shows dk a hook error, and a watch that
+// cannot read gh has nothing to say; the next Stop starts another. A headless claude (a sweep's builder, or claude -p, whose
 // entrypoint is sdk-cli) has no one to wake: it waits for the hook and is
 // woken by it, up to nine times. A repo bd does not track is not sdlc's.
-func (w Watch) run(ctx context.Context, out io.Writer) int {
+func (w Watch) run(ctx context.Context, in io.Reader, out io.Writer) int {
 	if os.Getenv("SDLC_HEADLESS") != "" || strings.HasPrefix(os.Getenv("CLAUDE_CODE_ENTRYPOINT"), "sdk") {
 		return 0
 	}
@@ -61,7 +61,8 @@ func (w Watch) run(ctx context.Context, out io.Writer) int {
 	// a newer watch's SIGTERM ends this one quietly, unless it has lines
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM)
 	defer stop()
-	lock, ok := watchLock(repo)
+	// one watch per session in each repo: a newer one replaces only its own
+	lock, ok := watchLock(filepath.Join(common, session(in)))
 	if !ok {
 		return 0
 	}
@@ -257,16 +258,16 @@ func alive(pid int) bool {
 // lockWait is how long a watch waits for the watch it replaces to let go.
 var lockWait = 5 * time.Second
 
-// watchLock takes the repo's watch lock, a file under the state directory
-// holding the watcher's pid, and is the open file, which holds it until
-// closed, and whether it was taken. The pid is a beacon for anyone looking;
+// watchLock takes the watch lock for key, a repo's git common dir and a
+// session: a file under the state directory holding the watcher's pid. It
+// is the open file, which holds it until closed, and whether it was taken. The pid is a beacon for anyone looking;
 // the lock is an flock, which the kernel lets go when the watcher dies, so
 // a dead watcher's file is taken over and no two watchers can both take it.
 // A live watcher is sent SIGTERM and replaced: it read the open PRs and
 // their steps at an earlier turn's end, so it misses a PR opened since and
 // would wake the session with a step the session took itself.
-func watchLock(repo string) (*os.File, bool) {
-	path := filepath.Join(filepath.Dir(benchFile()), "watch", strings.ReplaceAll(strings.Trim(repo, "/"), "/", "-")+".pid")
+func watchLock(key string) (*os.File, bool) {
+	path := filepath.Join(filepath.Dir(benchFile()), "watch", strings.ReplaceAll(strings.Trim(key, "/"), "/", "-")+".pid")
 	if os.MkdirAll(filepath.Dir(path), 0o755) != nil {
 		return nil, false
 	}

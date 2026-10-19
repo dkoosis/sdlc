@@ -32,7 +32,7 @@ type CLI struct {
 	Review   Review           `cmd:"" help:"Have a Claude that wrote none of it read the branch's diff and print the bugs it finds; exit 1 for a P1 or P2, 2 when there is no review."`
 	Ship     Ship             `cmd:"" help:"Push the branch and open its PR from its bead; the PR's body is read from stdin."`
 	Sweep    Sweep            `cmd:"" help:"Work while dk is away: merge each open PR that merge allows, ask the bot the routing table names, build the beads the banner would name, one at a time, and say what was done, one line each."`
-	Watch    Watch            `cmd:"" help:"Wait for something a session can act on: exit 2 with one line on stderr for each open PR whose step changes, or with a sweep's closing lines when this repo's sweep ends; exit 0 with nothing at its deadline, when gh fails, or when its parent is gone. One per repo; it takes no step."`
+	Watch    Watch            `cmd:"" help:"Wait for something a session can act on: exit 2 with one line on stderr for each open PR whose step changes, or with a sweep's closing lines when this repo's sweep ends; exit 0 with nothing at its deadline, when gh fails, or when its parent is gone. One per session in each repo; it takes no step."`
 	Inflight Inflight         `cmd:"" help:"List every open epic under the projects folder, every inquiry and every unticked pin in the vault, each with the skill for its next step."`
 	Guard    Guard            `cmd:"" hidden:"" help:"Refuse a tool call that would print a secrets file (PreToolUse hook)."`
 	Version  kong.VersionFlag `help:"Print the version and exit."`
@@ -65,7 +65,7 @@ func main() {
 	case "inflight":
 		err = cli.Inflight.run(ctx, cli.Vault, out)
 	case "watch":
-		os.Exit(cli.Watch.run(ctx, os.Stderr))
+		os.Exit(cli.Watch.run(ctx, os.Stdin, os.Stderr))
 	default:
 		err = run(ctx, cli, out)
 	}
@@ -147,7 +147,12 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 	}
 	v.repo = root
 	dir, _ := os.Getwd()
-	v.recap = lastRecap(transcripts(os.Getenv("HOME"), dir), session(cli.Hook))
+	var in io.Reader
+	if cli.Hook {
+		in = os.Stdin
+	}
+	// the session's own recaps are not shown
+	v.recap = lastRecap(transcripts(os.Getenv("HOME"), dir), session(in))
 	if page != "" {
 		v.next = step{} // the morning is dk's, not bd's
 	}
@@ -201,15 +206,15 @@ func writeHook(out io.Writer, shown, agent string) error {
 	return json.NewEncoder(out).Encode(h)
 }
 
-// session is the id of the session the report is for, so its own recaps are
-// not shown: the SessionStart hook's input names it, and a session's shell
-// has it in CLAUDE_CODE_SESSION_ID.
-func session(hook bool) string {
-	var in struct {
+// session is the id of the session a hook or a shell runs in: a hook's
+// input, in, names it, and a session's shell has it in
+// CLAUDE_CODE_SESSION_ID. in is nil outside a hook.
+func session(in io.Reader) string {
+	var hook struct {
 		ID string `json:"session_id"`
 	}
-	if hook && json.NewDecoder(os.Stdin).Decode(&in) == nil && in.ID != "" {
-		return in.ID
+	if in != nil && json.NewDecoder(in).Decode(&hook) == nil && hook.ID != "" {
+		return hook.ID
 	}
 	return os.Getenv("CLAUDE_CODE_SESSION_ID")
 }

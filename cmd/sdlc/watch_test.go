@@ -211,9 +211,9 @@ func TestReadSweep(t *testing.T) {
 	}
 }
 
-// One watcher per repo: one that runs holds the lock, and a second that
-// cannot make it let go exits; a file left by a watcher that died is taken
-// over, with the new pid in it.
+// One watcher per key, a repo and a session: one that runs holds the lock,
+// and a second that cannot make it let go exits; a file left by a watcher
+// that died is taken over, with the new pid in it.
 func TestWatchLock(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	setLockWait(t, 100*time.Millisecond)
@@ -272,11 +272,11 @@ func TestWatchRunExitsWhenHeadless(t *testing.T) {
 				fakeBins(t, t.TempDir(), map[string]string{"gh": "echo '[]'"})
 			}
 			start := time.Now()
-			if code := (Watch{Every: time.Hour, For: 10 * time.Second}).run(t.Context(), io.Discard); code != 0 || time.Since(start) > 5*time.Second {
+			if code := (Watch{Every: time.Hour, For: 10 * time.Second}).run(t.Context(), strings.NewReader(""), io.Discard); code != 0 || time.Since(start) > 5*time.Second {
 				t.Errorf("exited %d after %s; want 0 at once", code, time.Since(start))
 			}
 			if exists(filepath.Join(state, "sdlc", "watch")) {
-				t.Error("it took the repo's lock")
+				t.Error("it took a watch lock")
 			}
 		})
 	}
@@ -296,7 +296,7 @@ func TestWatchRunArmsInWorktreeOfBareRepo(t *testing.T) {
 	t.Chdir(dir + "/wt")
 	fakeBins(t, t.TempDir(), map[string]string{"gh": "echo '[]'"})
 	start := time.Now()
-	if code := (Watch{Every: time.Hour, For: 300 * time.Millisecond}).run(t.Context(), io.Discard); code != 0 || time.Since(start) < 300*time.Millisecond {
+	if code := (Watch{Every: time.Hour, For: 300 * time.Millisecond}).run(t.Context(), strings.NewReader(""), io.Discard); code != 0 || time.Since(start) < 300*time.Millisecond {
 		t.Errorf("exited %d after %s; want 0 at its deadline", code, time.Since(start))
 	}
 }
@@ -332,7 +332,7 @@ func TestStopHook(t *testing.T) {
 	}
 }
 
-// A watch started while another holds the repo's lock and will not let go
+// A watch started while another holds its session's lock and will not let go
 // exits 0 at once, with nothing to say.
 func TestWatchRunExitsWhenLocked(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
@@ -341,14 +341,14 @@ func TestWatchRunExitsWhenLocked(t *testing.T) {
 	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
 	common, err := command(t.Context(), "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
 	must(t, err)
-	held, ok := watchLock(filepath.Dir(common))
+	held, ok := watchLock(filepath.Join(common, "s1"))
 	if !ok {
 		t.Fatal("no lock")
 	}
 	defer func() { _ = held.Close() }()
 	var out strings.Builder
 	start := time.Now()
-	if code := (Watch{Every: time.Hour, For: time.Hour}).run(t.Context(), &out); code != 0 || out.Len() > 0 || time.Since(start) > 5*time.Second {
+	if code := (Watch{Every: time.Hour, For: time.Hour}).run(t.Context(), strings.NewReader(`{"session_id":"s1"}`), &out); code != 0 || out.Len() > 0 || time.Since(start) > 5*time.Second {
 		t.Errorf("a second watch exited %d after %s, saying %q", code, time.Since(start), out.String())
 	}
 }
@@ -361,29 +361,54 @@ func setLockWait(t *testing.T, d time.Duration) {
 }
 
 // The built sdlc: a watch started at a later turn's end replaces the one
-// parked since an earlier turn, which exits 0 and wakes no one.
+// parked since an earlier turn of the same session, which exits 0 and wakes
+// no one. Another session's watch in the same repo, or a watch in another
+// bare repo in the same folder, leaves it be.
 func TestScenarioWatchReplaces(t *testing.T) {
 	w := newWorld(t)
 	w.write("gh/pr-list-open", `[]`)
+	if !replaced(w, w.work, "s1", w.work, "s1") {
+		t.Error("the parked watch still runs after a newer one in its session started")
+	}
+	if replaced(w, w.work, "s1", w.work, "s2") {
+		t.Error("another session's watch replaced the parked one")
+	}
+	for _, args := range [][]string{
+		{"init", "-q", "--bare", w.dir + "/bare/a.git"}, {"-C", w.dir + "/bare/a.git", "worktree", "add", "-q", w.dir + "/a"},
+		{"init", "-q", "--bare", w.dir + "/bare/b.git"}, {"-C", w.dir + "/bare/b.git", "worktree", "add", "-q", w.dir + "/b"},
+	} {
+		w.must(w.dir, "git", args...)
+	}
+	must(t, os.MkdirAll(w.dir+"/a/.beads", 0o755))
+	must(t, os.MkdirAll(w.dir+"/b/.beads", 0o755))
+	if replaced(w, w.dir+"/a", "s1", w.dir+"/b", "s1") {
+		t.Error("a watch in another bare repo in the same folder replaced the parked one")
+	}
+}
+
+// replaced parks a watch in dir a for session sa, runs one for a second in
+// dir b for session sb, each session named in the Stop hook's input, and
+// reports whether the parked one then exited 0.
+func replaced(w *world, a, sa, b, sb string) bool {
+	t := w.t
+	t.Helper()
 	parked := exec.Command(sdlcBin, "watch", "--every", "1h", "--for", "1m")
-	parked.Dir, parked.Env = w.work, w.env
+	parked.Dir, parked.Env, parked.Stdin = a, w.env, strings.NewReader(`{"session_id":"`+sa+`"}`)
 	must(t, parked.Start())
+	defer func() { _ = parked.Process.Kill() }()
 	done := make(chan error, 1)
 	go func() { done <- parked.Wait() }()
 	pid := strconv.Itoa(parked.Process.Pid) + "\n"
 	for until := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		files, _ := filepath.Glob(w.dir + "/state/sdlc/watch/*.pid")
-		if len(files) == 1 {
-			if b, _ := os.ReadFile(files[0]); string(b) == pid {
-				break
-			}
+		if slices.ContainsFunc(files, func(f string) bool { b, _ := os.ReadFile(f); return string(b) == pid }) {
+			break
 		}
 		if time.Now().After(until) {
-			_ = parked.Process.Kill()
-			t.Fatal("the first watch never took the lock")
+			t.Fatal("the parked watch never took its lock")
 		}
 	}
-	if got, err := w.sdlc("", "watch", "--every", "100ms", "--for", "1s"); err != nil || got != "" {
+	if got, err := w.run(b, `{"session_id":"`+sb+`"}`, sdlcBin, "watch", "--every", "100ms", "--for", "1s"); err != nil || got != "" {
 		t.Errorf("the new watch: %v %q; want exit 0, nothing said", err, got)
 	}
 	select {
@@ -391,9 +416,9 @@ func TestScenarioWatchReplaces(t *testing.T) {
 		if err != nil {
 			t.Errorf("the parked watch ended with %v; want exit 0", err)
 		}
-	case <-time.After(5 * time.Second):
-		_ = parked.Process.Kill()
-		t.Error("the parked watch still runs after a newer one started")
+		return true
+	case <-time.After(time.Second):
+		return false
 	}
 }
 
