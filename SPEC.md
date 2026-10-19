@@ -155,7 +155,7 @@ Check: `TestSweepStep`, `TestToBuild`, `TestScenarioSweep`, `TestScenarioSweepUp
 
 Check: `TestBenched`, `TestBenchNotices`, `TestCubicQuota`, `TestScenarioSweepBenchesOnQuota`, `TestScenarioSweepAsksWhenQuotaUnknown`, `TestScenarioSweepAsksCubicWhenItsKeyFails`, `TestBotNotesOnce`, `TestScenarioBannerBotOnce`, `TestPaces`, `TestScenarioMergeNoBotSaysSo`, `TestAddressed`, `TestEscapes`, `TestRework` and `TestOutcomesFailsOnUnreadRating`.
 
-**R25.** `sdlc --outcomes` MUST show the follow-up fix rate for PRs built from new-shape beads apart from older ones.
+**R25.** `sdlc --outcomes` MUST show the rework rate for PRs built from new-shape beads apart from older ones.
 
 Check: `TestReworkByShape`.
 
