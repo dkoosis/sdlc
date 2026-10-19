@@ -67,9 +67,21 @@ Check: `bd ready` lists settled beads while a sibling is still open.
 
 Check: `bd list --label needs-dk`; `TestNext` has the engine name the question as the next step.
 
-**R19.** An epic MUST say what it changes in this spec, in a line `Spec: …` or `Spec: none`. When the epic closes, that change MUST be opened as a PR to `SPEC.md`.
+**R19.** An epic's body MUST hold its goal, its North Star measure and the SPEC.md requirements it adds or changes, numbered and worded as SPEC.md will read. When the epic closes, those requirements MUST be opened as a PR to SPEC.md.
 
-Check: `TestNext` has the engine name the PR as part of closing an epic whose line is not `none`.
+Check: `TestNext` has the engine name the PR as part of closing an epic; `TestSkillsWriteTerseBeads` finds the `## Requirements` section in the epic template.
+
+**R21.** A bead's title MUST say what will be true when it is done, in words dk already uses, in 60 characters or fewer. An epic's title MUST say what dk will be able to do or see.
+
+Check: `skills/task/references/title.md` states the rule. No test checks a bead's title.
+
+**R22.** When sdlc wrap runs, it MUST give each bead title written or changed in the session a cold read by the most capable model configured, not the session's own, and print each title the reader flags with its reason. It MUST NOT block writing a bead.
+
+Check: `TestScenarioWrapColdRead` plants a part-for-whole title, sees it flagged with its reason, and sees wrap still exit 0 when the reader fails.
+
+**R23.** A task bead's body MUST be written for Claude: its goal, the requirements it meets by number, what it does not cover, and the facts the repo does not state, as fields and bullets, not paragraphs. Each acceptance clause MUST follow from a requirement it names.
+
+Check: `TestSkillsWriteTerseBeads` holds the task exemplar to a `Meets:` line naming requirements by number and to paragraphs of two sentences or fewer.
 
 ### The engine
 
@@ -84,6 +96,10 @@ Check: `TestBanner`, `TestBannerPRsAndNotes`, `TestNoRemote`, `TestLastRecap` an
 **R8.** The report MUST propose one or two next steps, each with its reason and the stage it serves. It MUST NOT take the step: the agent and dk decide. Only `sdlc sweep` takes steps without them, and only the ones the report names (R18).
 
 Check: `TestNext`; the report's `▶ Next (<stage>): …` and `why:` lines.
+
+**R24.** The engine MUST read an epic's brief and decision links from bd fields, never from words in a bead's body or comments, except the handoff, which sdlc wrap writes.
+
+Check: `TestNext` and `TestScenarioNextIgnoresQuestion` show a comment's words do not steer the next step; `TestScenarioInflight` reads the brief from bd metadata.
 
 ### Alignment
 
@@ -115,9 +131,9 @@ Check: `TestBanner`, with mnemd faked; the first line of `bin/sdlc`.
 
 Check: `TestMergeRefusal` has one row for each refusal and for the merge; `TestScenarioMergeBehind`; `TestScenarioMergeAlreadyMerged`; `TestLandKeepsGoing`; `TestRefreshPlugin`.
 
-**R15.** `sdlc ship`, when called, MUST push the branch and open its PR in one call. It MUST refuse without `--closes <bead>` or `--closes none`, and refuse a title that is not in the house style. It MUST refuse, before it pushes, a body that lacks the Goal, What or Acceptance Criteria heading or one of the bead's acceptance clauses. Run again on a branch whose PR is open, it MUST push to that PR, and given a body, check it the same way and replace the PR's body.
+**R15.** `sdlc ship`, when called, MUST push the branch and open its PR in one call. It MUST refuse without `--closes <bead>` or `--closes none`, and refuse a title that is not in the house style. A PR body MUST be written once, for dk, in plain English, from the bead and the diff: what changed, the requirements it meets, and each acceptance clause ticked with its proof. `sdlc ship` MUST refuse, before it pushes, a body that lacks one of the bead's acceptance clauses; it no longer requires the Goal and What headings. Run again on a branch whose PR is open, it MUST push to that PR, and given a body, check it the same way and replace the PR's body.
 
-Check: `TestPRBody`, `TestTitleFault`, `TestScenarioShip` and `TestScenarioShipRefusesBadBodyBeforePushing`.
+Check: `TestPRBody`, `TestTitleFault`, `TestScenarioShip`, `TestScenarioShipRefusesBadBodyBeforePushing` and `TestScenarioShipNamesEveryFault`.
 
 **R17.** Where bd tracks the work, a PR MUST be opened only by `sdlc ship`: the plugin's guard MUST refuse a tool call that opens one another way. The guard MUST also refuse a tool call that would print a secrets file, because a printed secret cannot be taken back.
 
@@ -135,9 +151,13 @@ Check: `TestRate`, `TestRules`, `TestReviewer`, `TestScenarioRating`, `TestScena
 
 Check: `TestSweepStep`, `TestToBuild`, `TestScenarioSweep`, `TestScenarioSweepUpdatesBehind`, `TestScenarioSweepAnswersFindings`, `TestScenarioSweepKeepsRoundsAcrossBeads`, `TestScenarioSweepTimeLimit`, `TestScenarioSweepPassesOverSilentBot` and `TestScenarioSweepBenchesOnLimitNotice`.
 
-**R20.** sdlc MUST know each review bot's state before it asks one. A bot's limit notice on a PR MUST bench it until the day the notice names, or a default, with the notice as the reason; only sdlc writes the bench. Before asking, it MUST read the usage of each bot whose vendor reports it and bench one out of quota until its reset; a check that fails or returns something unexpected MUST report unknown, never usable, and bench no one. The banner MUST read the last check and call no vendor. It MUST say once when a bot becomes unusable, with the cause and what to do, and not again for the same cause, and show a pace line only while a bot is on pace to run out before it resets. A PR merged without the bot its rating called for, because none was available, MUST get a one-line note saying so. `--outcomes` MUST show each bot's share of later-fixed PRs. No check spends money, changes a vendor setting or prints a key.
+**R20.** sdlc MUST know each review bot's state before it asks one. A bot's limit notice on a PR MUST bench it until the day the notice names, or a default, with the notice as the reason; only sdlc writes the bench. Before asking, it MUST read the usage of each bot whose vendor reports it and bench one out of quota until its reset; a check that fails or returns something unexpected MUST report unknown, never usable, and bench no one. The banner MUST read the last check and call no vendor. It MUST say once when a bot becomes unusable, with the cause and what to do, and not again for the same cause, and show a pace line only while a bot is on pace to run out before it resets. A PR merged without the bot its rating called for, because none was available, MUST get a one-line note saying so. `--outcomes` MUST show each reviewer's addressed rate, cost per addressed finding and escape ratio, and the rework rate by rating level. No check spends money, changes a vendor setting or prints a key.
 
-Check: `TestBenched`, `TestBenchNotices`, `TestCubicQuota`, `TestScenarioSweepBenchesOnQuota`, `TestScenarioSweepAsksWhenQuotaUnknown`, `TestScenarioSweepAsksCubicWhenItsKeyFails`, `TestBotNotesOnce`, `TestScenarioBannerBotOnce`, `TestPaces`, `TestScenarioMergeNoBotSaysSo` and `TestBotRates`.
+Check: `TestBenched`, `TestBenchNotices`, `TestCubicQuota`, `TestScenarioSweepBenchesOnQuota`, `TestScenarioSweepAsksWhenQuotaUnknown`, `TestScenarioSweepAsksCubicWhenItsKeyFails`, `TestBotNotesOnce`, `TestScenarioBannerBotOnce`, `TestPaces`, `TestScenarioMergeNoBotSaysSo`, `TestAddressed`, `TestEscapes`, `TestRework` and `TestOutcomesFailsOnUnreadRating`.
+
+**R25.** `sdlc --outcomes` MUST show the rework rate for PRs built from new-shape beads apart from older ones.
+
+Check: `TestReworkByShape`.
 
 ## Decision rules
 
