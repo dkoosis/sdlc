@@ -78,7 +78,7 @@ case "$1 $2" in
 "pr merge") [ ! -e "$WORLD/gh/merge-fails" ] || exit 1; rm -f "$WORLD"/gh/behind-*; exit;;
 "pr update-branch") echo 0 > "$WORLD/gh/behind-h$3"; exit 0;;
 "pr comment") [ ! -e "$WORLD/gh/comment-fails" ]; exit;;
-"api --method") p=$(cat); printf "%s\n" "$p" >> "$WORLD/gh/posted"; case "$p" in *'"line":'*) [ ! -e "$WORLD/gh/line-fails" ] || { echo 'HTTP 422: Line could not be resolved' >&2; exit 1; };; esac; exit 0;;
+"api --method") p=$(cat); printf "%s\n" "$p" >> "$WORLD/gh/posted"; case "$p" in *'"event"'*) [ ! -e "$WORLD/gh/reviews-fails" ] || { echo 'HTTP 502: Bad Gateway' >&2; exit 1; };; esac; case "$p" in *'"event"'*) ;; *'a wrong sum'*) [ ! -e "$WORLD/gh/x-fails" ] || { echo 'HTTP 500' >&2; exit 1; };; esac; case "$p" in *'"line":'*) [ ! -e "$WORLD/gh/line-fails" ] || { echo 'HTTP 422: Line could not be resolved' >&2; exit 1; };; esac; case "$p" in *'a lost error'*) [ ! -e "$WORLD/gh/y-fails" ] || { echo 'HTTP 500' >&2; exit 1; };; esac; exit 0;;
 "api graphql") f=threads; case "$*" in *ReviewRequestedEvent*) f=requested;; *"search("*) f=merged-threads;; esac;;
 "api --paginate") n=${4#*/pulls/}; f=${4##*/}-${n%%/*};;
 "api -H") f=diff-${4##*/};;
@@ -1026,6 +1026,12 @@ func TestScenarioShipPostsClaudeReview(t *testing.T) {
 		"a line GitHub refuses": {result(finds), "", "yes", ", sonnet: 2 findings, posted on #10", false,
 			[]string{`"line":2`, `"body":"Review: claude/sonnet\n\n2 findings, each a comment of its own","comments":[]`,
 				`{"body":"Review: claude/sonnet · P2 · a wrong sum\n\nx","commit_id":"`, `","path":"cmd/x.go","subject_type":"file"}`, `","path":"cmd/y.go","subject_type":"file"}`}},
+		"a comment GitHub refuses too": {result(finds), "", "partly", "not posted, claude's review: 1 of 2 findings could not be posted: P3 cmd/y.go:9 a lost error", false,
+			[]string{`","path":"cmd/x.go","subject_type":"file"}`}},
+		"a comment of each refused": {result(finds), "", "both", "not posted, claude's review: 2 of 2 findings could not be posted: P2 cmd/x.go:2 a wrong sum: gh api: exit status 1: HTTP 500; P3 cmd/y.go:9 a lost error: gh api: exit status 1: HTTP 500", false,
+			[]string{`"line":2`}},
+		"the post fails for another reason": {result(finds), "", "transient", "not posted, claude's review: gh api: exit status 1: HTTP 502", false,
+			[]string{`"body":"Review: claude/sonnet\n\n2 findings, each on its line"`}},
 		"already on the PR": {result(finds), `,"reviews":[{"author":{"login":"dkoosis"},"body":"Review: claude/sonnet\n\nnone found"}]`, "", "", false, nil},
 		"claude fails":      {"", "", "", "not reviewed by claude: claude failed (exit status 1)", false, nil},
 		"a bot free":        {result(`{"findings":0}`), "", "", "asked codex", true, nil},
@@ -1045,6 +1051,17 @@ exit 0`)
 			if tt.lineFails != "" {
 				w.write("gh/line-fails", "")
 			}
+			if tt.lineFails == "transient" {
+				w.write("gh/reviews-fails", "")
+			}
+			if tt.lineFails == "both" {
+				w.write("gh/line-fails", "")
+				w.write("gh/x-fails", "")
+				w.write("gh/y-fails", "")
+			}
+			if tt.lineFails == "partly" {
+				w.write("gh/y-fails", "") // every post of the second finding fails
+			}
 			w.script("claude", noPlugins+`echo "$*" > "$WORLD/argv"
 cat > /dev/null
 cat "$WORLD/answer"`)
@@ -1061,6 +1078,14 @@ cat "$WORLD/answer"`)
 					t.Errorf("ship posted a review: %s", posted)
 				}
 				return
+			}
+			if tt.lineFails == "partly" || tt.lineFails == "both" {
+				if strings.Contains(string(posted), "each a comment of its own") || strings.Contains(got, "posted on #10") {
+					t.Errorf("a summary marks the PR reviewed with a finding lost:\n%s\n%s", got, posted)
+				}
+			}
+			if n := strings.Count(string(posted), "\n"); tt.lineFails == "transient" && n != 1 {
+				t.Errorf("%d posts, want the one that failed:\n%s", n, posted)
 			}
 			for _, want := range tt.posts {
 				if !strings.Contains(string(posted), want) {
@@ -1498,6 +1523,24 @@ cat "$WORLD/answer"`)
 	// The banner's step does the same by hand.
 	if got, err := w.sdlc("", "review", "--pr", "6"); err != nil || !strings.Contains(got, "posted on #6") {
 		t.Errorf("sdlc review --pr: got %v\n%s", err, got)
+	}
+}
+
+// sdlc review --pr on a PR rated none says it is rated none: no review, with
+// no claude call and nothing posted.
+func TestScenarioReviewPRRatedNone(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.write("gh/rating", "none: it changes no code")
+	w.write("gh/pr-view-6", pull(6, ""))
+	w.script("claude", noPlugins+`echo ran > "$WORLD/argv"`)
+	if got, err := w.sdlc("", "review", "--pr", "6"); err != nil || got != "#6 is rated none: no review\n" {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	for _, f := range []string{"/argv", "/gh/posted"} {
+		if _, err := os.Stat(w.dir + f); err == nil {
+			t.Errorf("%s exists: claude ran or a review was posted", f)
+		}
 	}
 }
 

@@ -324,27 +324,47 @@ func askBot(ctx context.Context, p pr) string {
 // finds as one review. It says what it posted, with the review's cost and
 // time, one line, or why it posted nothing, and what the read cost.
 func claudeReview(ctx context.Context, p pr, dir string) (string, float64) {
-	rd, err := Review{Base: "origin/main", dir: dir}.read(ctx, reviewModels[p.level()])
+	n := strconv.Itoa(p.Number)
+	if by := reviewedBy(p); by != "" {
+		return "#" + n + " is reviewed by " + by + ": posted nothing\n", 0
+	}
+	model := reviewModels[p.level()]
+	if model == "" {
+		return "#" + n + " is rated " + p.level() + ": no review\n", 0
+	}
+	// the diff against p's own base, so a stacked PR is read without its parent
+	rd, err := Review{Base: "origin/" + p.Base, dir: dir, branch: p.Branch}.read(ctx, model)
 	if err != nil {
-		return "not reviewed by claude: " + err.Error() + "; the next sweep, or sdlc review --pr " + strconv.Itoa(p.Number) + ", tries again\n", rd.cost
+		return "not reviewed by claude: " + err.Error() + "; the next sweep, or sdlc review --pr " + n + ", tries again\n", rd.cost
+	}
+	// the read takes minutes, in which a sweep or another session may have
+	// posted its own: one reviewer per PR, so the later read posts nothing
+	if fresh, _, err := readPR(ctx, n); err == nil {
+		if by := reviewedBy(fresh); by != "" {
+			return "#" + n + " was reviewed by " + by + " while claude read it: posted nothing\n", rd.cost
+		}
 	}
 	if err := postReview(ctx, p, rd); err != nil {
-		return "not posted, claude's review: " + err.Error() + "; the next sweep, or sdlc review --pr " + strconv.Itoa(p.Number) + ", tries again\n", rd.cost
+		return "not posted, claude's review: " + err.Error() + "; the next sweep, or sdlc review --pr " + n + ", tries again\n", rd.cost
 	}
-	return rd.String() + ", posted on #" + strconv.Itoa(p.Number) + "\n", rd.cost
+	return rd.String() + ", posted on #" + n + "\n", rd.cost
 }
 
 // claudeReviewAt is claudeReview on p's head checked out in a worktree of
 // its own, which it removes after, so the sweep's checkout stays as it is.
 func claudeReviewAt(ctx context.Context, p pr) (string, float64) {
+	if reviewModels[p.level()] == "" {
+		return claudeReview(ctx, p, "") // rated none: it says so, with no worktree and no claude
+	}
 	dir, err := os.MkdirTemp("", "sdlc-review-")
 	if err == nil {
-		_, err = command(ctx, "git", "fetch", "-q", "origin", p.Branch)
+		_, err = command(ctx, "git", "fetch", "-q", "origin", p.Base, p.Branch) // the base too, so the diff is p's alone
 	}
 	if err == nil {
 		_, err = command(ctx, "git", "worktree", "add", "-q", "--detach", dir, p.Head)
 	}
 	if err != nil {
+		_ = os.RemoveAll(dir) // no worktree to remove, so the dir goes here
 		return "not reviewed by claude: " + err.Error() + "\n", 0
 	}
 	defer func() { _, _ = command(context.WithoutCancel(ctx), "git", "worktree", "remove", "--force", dir) }()
@@ -353,11 +373,14 @@ func claudeReviewAt(ctx context.Context, p pr) (string, float64) {
 
 // postReview posts rd on p as one review from dk's login whose first
 // line names the reviewer, with a comment on each finding's line. GitHub
-// refuses the whole review when a finding's line is not in the diff; then
-// each finding is a comment of its own: on its line, else on its file, else
-// on p's first file, saying where it is, and the review goes after them
-// with no comments, only once every one is posted. Each finding is so a
-// thread, which merge waits on (unanswered).
+// refuses the whole review (HTTP 422) when a finding's line is not in the diff; then
+// each finding goes up as a comment of its own: on its line, else on its
+// file, else on p's first file, saying where it is. Each is so a thread,
+// which merge waits on (unanswered). The summary review, which marks p as
+// reviewed, goes up last, and only when every finding is on p. When one
+// cannot be posted, no summary is, and the error names it, so nothing marks
+// p reviewed and the next read posts again; a finding already up may then
+// be posted twice, each copy a thread that gets answered.
 func postReview(ctx context.Context, p pr, rd reading) error {
 	mark := claudeMark + rd.model
 	post := func(path string, payload map[string]any) error {
@@ -379,10 +402,10 @@ func postReview(ctx context.Context, p pr, rd reading) error {
 		body = fmt.Sprintf("%s\n\n%d findings, each on its line", mark, len(comments))
 	}
 	err := post("/reviews", map[string]any{"event": "COMMENT", "body": body, "comments": comments})
-	if err == nil || len(comments) == 0 {
-		return err
+	if err == nil || len(comments) == 0 || !strings.Contains(err.Error(), "HTTP 422") {
+		return err // only a refused line falls back; any other failure posted nothing, so the next read posts it all
 	}
-	var failed []error
+	var failed []string
 	for i, c := range comments {
 		f := rd.findings[i]
 		err := post("/comments", c)
@@ -392,10 +415,12 @@ func postReview(ctx context.Context, p pr, rd reading) error {
 		if err != nil && len(p.Files) > 0 {
 			err = post("/comments", map[string]any{"path": p.Files[0].Path, "subject_type": "file", "body": fmt.Sprintf("%s\n\nat %s:%d, outside this PR's diff", c["body"], f.Path, f.Line)})
 		}
-		failed = append(failed, err)
+		if err != nil {
+			failed = append(failed, fmt.Sprintf("%s %s:%d %s: %s", f.Severity, f.Path, f.Line, f.Title, strings.Join(strings.Fields(err.Error()), " ")))
+		}
 	}
-	if err := errors.Join(failed...); err != nil {
-		return err // no review, so the next read posts them all again
+	if len(failed) > 0 {
+		return fmt.Errorf("%d of %d findings could not be posted: %s", len(failed), len(comments), strings.Join(failed, "; "))
 	}
 	return post("/reviews", map[string]any{"event": "COMMENT", "body": fmt.Sprintf("%s\n\n%d findings, each a comment of its own", mark, len(comments)), "comments": []any{}})
 }

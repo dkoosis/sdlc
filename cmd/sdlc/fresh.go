@@ -21,9 +21,10 @@ import (
 // line (sdlc-c6t.2). It posts nothing; its exit status is what an agent, or
 // ship, acts on: 1 for a P1 or P2, 2 when there is no review to read.
 type Review struct {
-	Base string `default:"main" help:"The branch the diff is taken against."`
-	PR   int    `help:"Post the Claude review on this open PR instead, read at its head in a worktree of its own."`
-	dir  string // the checkout claude reads; "" is this one
+	Base   string `default:"main" help:"The branch the diff is taken against."`
+	PR     int    `help:"Post the Claude review on this open PR instead, read at its head in a worktree of its own."`
+	dir    string // the checkout claude reads; "" is this one
+	branch string // the branch read in dir, named to the reviewer when dir is detached at a PR's head
 }
 
 // reviewWait is the longest a review may run before it is stopped.
@@ -83,6 +84,28 @@ func (r Review) post(ctx context.Context, out io.Writer) int {
 	p, _, err := readPR(ctx, strconv.Itoa(r.PR))
 	if err != nil {
 		_ = write(out, "not reviewed: "+err.Error()+"\n")
+		return 2
+	}
+	// only a PR that awaits the Claude reviewer gets one: not one a paid bot
+	// can take, nor one merged or closed
+	now := time.Now()
+	b, _, ok := awaits(p, benched(now), now)
+	var why string
+	switch {
+	case p.State == "MERGED" || p.State == "CLOSED":
+		why = "it is " + strings.ToLower(p.State)
+	case !ok && reviewedBy(p) != "":
+		why = "it is reviewed by " + reviewedBy(p)
+	case p.level() == "none":
+		_ = write(out, "#"+strconv.Itoa(r.PR)+" is rated none: no review\n")
+		return 0
+	case !ok:
+		why = "its rating calls for none"
+	case b.name != claude.name:
+		why = "it is " + b.name + "'s turn"
+	}
+	if why != "" {
+		_ = write(out, "#"+strconv.Itoa(r.PR)+" gets no Claude review: "+why+"\n")
 		return 2
 	}
 	said, _ := claudeReviewAt(ctx, p)
@@ -153,9 +176,22 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 	}
 	argv := []string{"claude", "-p", "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", reviewTools,
 		"--add-dir", skill, "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", settings, "--model", model}
-	prompt := string(text) + "\nThis skill's folder is " + skill + ". The base is " + r.Base + ".\n"
-	branch, _ := command(ctx, "git", "branch", "--show-current")
-	log := reviewPath(branch, ".log")
+	prompt := string(text) + "\nThis skill's folder is " + skill + ". The base is " + r.Base + "."
+	if r.branch != "" {
+		prompt += " The branch is " + r.branch + "."
+	}
+	prompt += "\n"
+	// the log is named for what is read: the branch, or in a detached
+	// worktree of a PR's head (claudeReviewAt), its commit
+	git := []string{"git"}
+	if r.dir != "" {
+		git = append(git, "-C", r.dir)
+	}
+	name, _ := command(ctx, git[0], append(git[1:], "branch", "--show-current")...)
+	if name == "" {
+		name, _ = command(ctx, git[0], append(git[1:], "rev-parse", "--short", "HEAD")...)
+	}
+	log := reviewPath(name, ".log")
 	f, err := os.Create(log)
 	if err != nil {
 		return reading{}, err

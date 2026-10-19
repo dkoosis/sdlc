@@ -37,7 +37,9 @@ var (
 // fresh claude (Review) on the model the PR's rating names, and posts what
 // it finds as one review from dk's login whose first line is claudeMark
 // and the model. It has no quota to read and is never benched.
-var claude = bot{name: "claude"}
+// The Claude reviewer posts from dk's login, so its review is told from dk's
+// own by its first line (claudeMark), and from anyone else's by the login.
+var claude = bot{name: "claude", login: "dkoosis"}
 
 // claudeMark starts the first line of the Claude reviewer's review, and of
 // each comment on a line in it: "Review: claude/sonnet".
@@ -434,7 +436,7 @@ func reviewedBy(p pr) string {
 // without it is dk's.
 func reviewOn(p pr) (string, say) {
 	for _, r := range p.Reviews {
-		if strings.HasPrefix(r.Body, claudeMark) {
+		if r.Author.Login == claude.login && strings.HasPrefix(r.Body, claudeMark) {
 			return claude.name, r
 		}
 		for _, b := range rotation {
