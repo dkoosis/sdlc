@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -25,17 +26,19 @@ type quota struct {
 }
 
 // quotaFile is the record of each vendor read, a line
-// "name<TAB>state<TAB>until<TAB>why<TAB>read at<TAB>used<TAB>resets" each,
-// beside benchFile. The banner reads these files, never a vendor.
+// "name<TAB>state<TAB>until<TAB>why<TAB>read at<TAB>used<TAB>resets<TAB>usage page"
+// each, beside benchFile. The banner reads these files, never a vendor;
+// glance draws them.
 func quotaFile() string {
 	return filepath.Join(filepath.Dir(benchFile()), "quota.tsv")
 }
 
 // checkQuotas reads cubic's, codex's and Copilot's plan and usage from
-// each vendor at once, before ship, the sweep or merge asks any, records what each
-// said, and benches a bot out of quota until its reset day.
+// each vendor at once, and claude's from its last log, before ship, the
+// sweep or merge asks any, records what each said, and benches a bot out
+// of quota until its reset day.
 func checkQuotas(ctx context.Context, now time.Time) []quota {
-	reads := []func(context.Context, time.Time) quota{cubicQuota, codexQuota, copilotQuota}
+	reads := []func(context.Context, time.Time) quota{cubicQuota, codexQuota, copilotQuota, claudeQuota}
 	qs := make([]quota, len(reads))
 	var wg sync.WaitGroup
 	for i, read := range reads {
@@ -49,7 +52,7 @@ func checkQuotas(ctx context.Context, now time.Time) []quota {
 		if q.resets != "" {
 			used = strconv.FormatFloat(q.used, 'g', -1, 64)
 		}
-		lines = append(lines, strings.Join([]string{q.name, q.state, q.until, q.why, q.at.Format(time.RFC3339), used, q.resets}, "\t"))
+		lines = append(lines, strings.Join([]string{q.name, q.state, q.until, q.why, q.at.Format(time.RFC3339), used, q.resets, pages[q.name]}, "\t"))
 		if q.state == "usable" {
 			// the vendor says the bot has quota, so a quota bench ends now,
 			// not at the end of its reset day; a silence bench stays
@@ -113,8 +116,10 @@ const codexUsage = "https://chatgpt.com/backend-api/wham/usage"
 
 // codexQuota reads codex's usage with the token in ~/.codex/auth.json,
 // sent to curl on stdin so it is never in an argument, an error or a log:
-// rate_limit.limit_reached benches codex until its spent window resets. A
-// null code_review_rate_limit, as on Plus, says nothing either way.
+// rate_limit.limit_reached benches codex until its spent window resets;
+// under the limit, the fuller of its windows gives the share used and the
+// reset day. A null code_review_rate_limit, as on Plus, says nothing either
+// way.
 func codexQuota(ctx context.Context, now time.Time) quota {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
@@ -153,6 +158,12 @@ func codexQuota(ctx context.Context, now time.Time) quota {
 	}
 	if !*reply.Limit.Reached {
 		q.state, q.why = "usable", reply.Plan+" plan, under its limit"
+		// the share used is the fuller window's, with the day it resets
+		for _, w := range []*window{reply.Limit.Primary, reply.Limit.Secondary} {
+			if w != nil && w.Reset > 0 && (q.resets == "" || w.Used/100 > q.used) {
+				q.used, q.resets = w.Used/100, time.Unix(w.Reset, 0).Format(time.DateOnly)
+			}
+		}
 		return q
 	}
 	// the latest reset among the spent windows, or among all when none says so
@@ -174,6 +185,68 @@ func codexQuota(ctx context.Context, now time.Time) quota {
 	// the day it resets on is still out, unless it resets at its start
 	day := time.Unix(reset, 0).Add(24*time.Hour - time.Nanosecond).Format(time.DateOnly)
 	q.state, q.until, q.why = "benched", day, reply.Plan+" plan: limit reached until "+time.Unix(reset, 0).Format(time.RFC3339)
+	return q
+}
+
+// claudeQuota reads Claude Code's seven-day window, the one the statusline
+// shows, from the newest log a headless claude wrote (headless: a review's
+// under review/, the sweep's under sweep/): its last rate_limit_event has
+// unifiedWindows.seven_day.utilization and resetsAt. Claude Code keeps no
+// usage file and nothing is called, so the share is as of that log, and at
+// is its time. A spent window benches claude until the day after it resets.
+func claudeQuota(_ context.Context, now time.Time) quota {
+	q := quota{name: claude.name, state: "unknown", at: now}
+	var newest string
+	var at time.Time
+	for _, sub := range []string{"review", "sweep"} {
+		dir := filepath.Join(filepath.Dir(benchFile()), sub)
+		entries, _ := os.ReadDir(dir)
+		for _, e := range entries {
+			if info, err := e.Info(); err == nil && strings.HasSuffix(e.Name(), ".log") && info.ModTime().After(at) {
+				newest, at = filepath.Join(dir, e.Name()), info.ModTime()
+			}
+		}
+	}
+	if newest == "" {
+		q.why = "no headless claude log under " + filepath.Dir(benchFile()) + " yet: the next Claude review or sweep writes one"
+		return q
+	}
+	data, _ := os.ReadFile(newest)
+	type window struct {
+		Used  *float64 `json:"utilization"`
+		Reset int64    `json:"resetsAt"`
+	}
+	var week window
+	for line := range strings.SplitSeq(string(data), "\n") {
+		var event struct {
+			Type string `json:"type"`
+			Info struct {
+				Windows struct {
+					Week *window `json:"seven_day"`
+				} `json:"unifiedWindows"`
+			} `json:"rate_limit_info"`
+		}
+		// a window without its share or reset is unknown, not usable at 0%
+		if json.Unmarshal([]byte(line), &event) == nil && event.Type == "rate_limit_event" {
+			if w := event.Info.Windows.Week; w != nil && w.Used != nil && w.Reset > 0 {
+				week = *w
+			}
+		}
+	}
+	if week.Used == nil {
+		q.why = newest + " holds no rate_limit_event with a seven_day window's utilization and resetsAt"
+		return q
+	}
+	used := *week.Used
+	reset := time.Unix(week.Reset, 0)
+	q.at, q.used, q.resets = at, used, reset.Format(time.DateOnly)
+	if used < 1 {
+		q.state, q.why = "usable", fmt.Sprintf("%.0f%% of the week's quota used, as of %s", used*100, filepath.Base(newest))
+		return q
+	}
+	// the day it resets on is still out, unless it resets at its start
+	day := reset.Add(24*time.Hour - time.Nanosecond).Format(time.DateOnly)
+	q.state, q.until, q.why = "benched", day, "the week's quota is spent until "+reset.Format(time.RFC3339)
 	return q
 }
 
@@ -290,7 +363,7 @@ func cubicQuota(ctx context.Context, now time.Time) quota {
 	// until it is paid
 	if s.Status != "active" || s.Flex.Failed {
 		q.state, q.until = "benched", now.AddDate(0, 0, 1).Format(time.DateOnly)
-		q.why = fmt.Sprintf("the %s plan is unpaid, status %s, failed payment %t: pay it on cubic's billing page, %s", s.Plan, s.Status, s.Flex.Failed, plans[cubic.name])
+		q.why = fmt.Sprintf("the %s plan is unpaid, status %s, failed payment %t: pay it on cubic's billing page, %s", s.Plan, s.Status, s.Flex.Failed, pages[cubic.name])
 		return q
 	}
 	reset, err := time.Parse(time.RFC3339, s.Usage.Resets)
@@ -332,16 +405,18 @@ func readQuotas() []quota {
 	return qs
 }
 
-// paces is, for each recorded bot whose vendor reports its quota, its pace
+// paces is, for each recorded bot whose quota runs by the month, its pace
 // as of its last check: the share of quota used against the share of its
 // month gone then, the month running to the day it resets. A bot on pace to
 // run out before it resets names the day it would; with all false, only
 // those bots are given. A check from before the last reset has no pace.
+// codex and claude have none: their windows are 5 hours and a week, so a
+// month's pace would read the week nearly gone (sdlc-u5x).
 func paces(now time.Time, all bool) []string {
 	var lines []string
 	for _, q := range readQuotas() {
 		to, err := time.ParseInLocation(time.DateOnly, q.resets, time.Local)
-		if err != nil || !now.Before(to) {
+		if err != nil || !now.Before(to) || q.name == codex.name || q.name == claude.name {
 			continue
 		}
 		from := to.AddDate(0, -1, 0)

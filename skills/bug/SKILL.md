@@ -4,22 +4,28 @@ description: Writes a bug bead, with the steps to reproduce it. It says what hap
 ---
 
 Stored in bd as a bead of type bug, a child of the epic it belongs to when
-it has one. The exemplar is `references/exemplar.md`.
+it has one, with metadata `shape` 2. The body is written for Claude (README,
+Two readers): three fields and a numbered list. The exemplar is
+`references/exemplar.md`.
 
 1. Reproduce it first. A bug you cannot reproduce is written up with what
    you tried and what you saw.
 2. Title it by `../task/references/title.md`: what will be true when it is
-   fixed, and short.
-3. Open the description with two plain sentences: what happened, and what
-   should have happened. Name where it shows (the command, the file and
-   line), and quote the output.
+   fixed, in 60 characters or fewer.
+3. Open the body with three fields, a blank line between them:
+   `Happened: …`, what you saw, quoting the output, and where it shows
+   (the command, the file and line); `Expected: …`, what should have
+   happened, and the rule that says so; `Meets: R<n>.`, the requirement
+   the fix meets, by number.
 4. Write `## Steps to Reproduce`: numbered, from a clean checkout, ending
    with the wrong result.
-5. Write the acceptance criteria: the right result after those same steps,
-   and the test that is red today and green when it is fixed.
+5. Write the acceptance criteria, one clause a line: the right result after
+   those same steps, and the test that is red today and green when it is
+   fixed. Each clause follows from a requirement in `Meets:`.
 6. Create it and lint it:
 
-       bd create --type bug [--parent <epic>] --title "…" --acceptance "…" --body-file -
+       bd create --type bug [--parent <epic>] --title "…" --metadata '{"shape":"2"}' \
+         --acceptance "…" --body-file -
        bd lint <id>
 
    lint requires Steps to Reproduce and acceptance criteria.

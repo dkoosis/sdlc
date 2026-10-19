@@ -1,0 +1,79 @@
+package main
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// The task recipe's exemplar is a bead body written for Claude (sdlc-4na,
+// R22): a Meets: line names requirements by number, no heading says What,
+// and no paragraph (a run of non-blank lines that is not a heading or a
+// list item) in the body before its acceptance criteria runs past two
+// sentences. The epic template holds the requirements SPEC.md gains, and
+// neither README nor a skill names the old shape's lines.
+func TestSkillsWriteTerseBeads(t *testing.T) {
+	exemplar := readRepoFile(t, "skills/task/references/exemplar.md")
+	body := exemplar[strings.LastIndex(exemplar, "\n---\n"):]
+	body, _, _ = strings.Cut(body, "## Acceptance Criteria")
+	if !regexp.MustCompile(`(?m)^Meets: .*R\d+`).MatchString(body) {
+		t.Error("the task exemplar's body has no Meets: line naming a requirement by number")
+	}
+	for _, p := range paragraphs(body) {
+		if n := strings.Count(p, ". ") + strings.Count(p, "? ") + strings.Count(p, "! ") + 1; n > 2 {
+			t.Errorf("the task exemplar has a paragraph of %d sentences: %q", n, p)
+		}
+	}
+	if !strings.Contains(readRepoFile(t, "skills/epic/assets/template.md"), "\n## Requirements\n") {
+		t.Error("the epic template has no ## Requirements section")
+	}
+	old := regexp.MustCompile(`Brief: nug|Spec: |## What`)
+	files := []string{"README.md"}
+	must(t, filepath.WalkDir(filepath.Join("..", "..", "skills"), func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(path, ".md") {
+			files = append(files, strings.TrimPrefix(path, filepath.Join("..", "..")+string(filepath.Separator)))
+		}
+		return err
+	}))
+	for _, f := range files {
+		for i, line := range strings.Split(readRepoFile(t, f), "\n") {
+			if old.MatchString(line) {
+				t.Errorf("%s:%d names the old shape: %s", f, i+1, line)
+			}
+		}
+	}
+}
+
+// paragraphs splits a markdown body into its paragraphs, each with its lines
+// joined by a space; headings and list items are not paragraphs.
+func paragraphs(body string) []string {
+	var out, cur []string
+	flush := func() {
+		if len(cur) > 0 {
+			out = append(out, strings.Join(cur, " "))
+			cur = nil
+		}
+	}
+	numbered := regexp.MustCompile(`^\d+\. `)
+	for line := range strings.Lines(body) {
+		line = strings.TrimSpace(line)
+		switch {
+		case line == "", strings.HasPrefix(line, "#"), strings.HasPrefix(line, "- "), numbered.MatchString(line):
+			flush()
+		default:
+			cur = append(cur, line)
+		}
+	}
+	flush()
+	return out
+}
+
+func readRepoFile(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", name))
+	must(t, err)
+	return string(b)
+}

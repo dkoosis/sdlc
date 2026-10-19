@@ -135,9 +135,12 @@ func makeCheck(ctx context.Context) error {
 // print, and whether the push is refused: while a P1 or P2 is not declined
 // by a --despite naming its title. What it prints ends in the review's
 // closing line, which carries its cost for the sweep. A review that cannot
-// run refuses nothing; the section says why. Each refused read's count of
-// open P1s and P2s is added up by branch: each was fixed since, or is
-// declined now, so the section can say how many were fixed.
+// run refuses nothing; the section says why. Each read's cost, and each
+// refused read's count of open P1s and P2s, are added up by branch: each
+// open one was fixed since, or is declined now. The section's first line
+// is the model, what the branch's reads cost, the findings (this read's
+// and those fixed), and how many were fixed and declined, in the form
+// --outcomes reads back (prePush).
 func (s Ship) review(ctx context.Context, branch string) (section, said string, refused bool) {
 	rd, err := Review{Base: "origin/main"}.review(ctx)
 	if err != nil {
@@ -165,19 +168,13 @@ func (s Ship) review(ctx context.Context, branch string) (section, said string, 
 	}
 	answered := reviewPath(branch, ".answered")
 	n, _ := os.ReadFile(answered)
-	was, _ := strconv.Atoi(string(n))
-	if refused {
-		_ = os.WriteFile(answered, []byte(strconv.Itoa(was+open)), 0o644) // unwritten, they go uncounted
-	}
-	fixed := fmt.Sprintf(", %d fixed since the first read", max(was-blocking, 0))
-	section = rd.model + ":" + fixed[1:] + "\n" + listed.String()
-	if len(rd.findings) == 0 {
-		section = "none found by " + rd.model
-		if was > 0 {
-			section += fixed
-		}
-		section += "\n"
-	}
+	var was int
+	var spent float64
+	_, _ = fmt.Sscan(string(n), &was, &spent) // an older file holds the count alone
+	spent += rd.cost
+	_ = os.WriteFile(answered, fmt.Appendf(nil, "%d %.4f", was+open, spent), 0o644) // unwritten, they go uncounted
+	fixed := max(was-blocking, 0)
+	section = fmt.Sprintf("%s, $%.2f: %d findings, %d fixed, %d declined\n%s", rd.model, spent, len(rd.findings)+fixed, fixed, blocking-open, listed.String())
 	return section, found.String() + rd.String() + "\n", refused
 }
 

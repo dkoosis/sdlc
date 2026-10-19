@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -62,7 +64,8 @@ esac`,
 // 31-day month, is on pace to run out and names the day, and still does on
 // the 20th with no new check: the pace is as of the check. Checked on the
 // 20th it is not, and only --outcomes (all) shows its pace. After the
-// reset, the old check has no pace.
+// reset, the old check has no pace. codex, half through a week that resets
+// on the 25th, has no pace at all: its windows are not a month.
 func TestPaces(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
@@ -71,11 +74,15 @@ func TestPaces(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\necho '{\"copilot_plan\":\"individual\",\"quota_reset_date\":\"2026-11-01\",\"quota_snapshots\":{\"premium_interactions\":{\"entitlement\":300,\"remaining\":150,\"percent_remaining\":50}}}'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	must(t, os.MkdirAll(filepath.Join(dir, ".codex"), 0o755))
+	must(t, os.WriteFile(filepath.Join(dir, ".codex", "auth.json"), []byte(`{"tokens":{"access_token":"a","account_id":"b"}}`), 0o644))
 	reset := time.Date(2026, 11, 1, 0, 0, 0, 0, time.Local).Format(time.RFC3339)
+	week := strconv.FormatInt(time.Date(2026, 10, 25, 12, 0, 0, 0, time.Local).Unix(), 10)
 	fake := map[string]string{
 		"keyring": "echo k",
 		"curl": `case "$*" in
 *get_subscription*) printf 'HTTP/1.1 200 OK\r\n\r\n{"result":{"structuredContent":{"plan":"pro","status":"active","reviewUsage":{"used":5,"limit":10,"resetsAt":"` + reset + `"}}}}' ;;
+*wham/usage*) printf '{"plan_type":"plus","rate_limit":{"limit_reached":false,"secondary_window":{"used_percent":50,"reset_at":` + week + `}}}' ;;
 *) printf 'HTTP/1.1 200 OK\r\n\r\n{}' ;;
 esac`,
 	}
@@ -111,6 +118,62 @@ func TestOrdinal(t *testing.T) {
 		if got := ordinal(n); got != want {
 			t.Errorf("ordinal(%d) = %q, want %q", n, got, want)
 		}
+	}
+}
+
+// claude's seven-day share and reset day come from the last rate_limit_event
+// in the newest log a headless claude wrote, a review's or the sweep's; the
+// share is as of that log. A spent window benches it until the day after
+// it resets; no log is unknown. quota.tsv then has a claude line with a
+// share and a reset day, and every line ends in its bot's usage page
+// (sdlc-c6t.6). Its week gets no month's pace, as codex's does not.
+func TestClaudeQuota(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	t.Setenv("HOME", dir)
+	fakeBins(t, dir, map[string]string{"keyring": "exit 3", "gh": "exit 1", "curl": "exit 7"})
+	now := time.Date(2026, 10, 18, 14, 0, 0, 0, time.Local)
+	if q := claudeQuota(context.Background(), now); q.state != "unknown" || q.resets != "" {
+		t.Errorf("no log: got %s, %q, resets %q; want unknown", q.state, q.why, q.resets)
+	}
+	reset := time.Date(2026, 10, 24, 9, 0, 0, 0, time.Local)
+	event := func(used float64) string {
+		return `{"type":"system","subtype":"init"}` + "\n" +
+			fmt.Sprintf(`{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.5,"resetsAt":1},"seven_day":{"utilization":%g,"resetsAt":%d}}}}`, used, reset.Unix()) + "\n" +
+			`{"type":"result","result":"{\"findings\":0}"}` + "\n"
+	}
+	must(t, os.MkdirAll(filepath.Join(dir, "sdlc", "review"), 0o755))
+	must(t, os.MkdirAll(filepath.Join(dir, "sdlc", "sweep"), 0o755))
+	noShare := fmt.Sprintf(`{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"resetsAt":%d}}}}`, reset.Unix())
+	must(t, os.WriteFile(filepath.Join(dir, "sdlc", "review", "x.log"), []byte(noShare), 0o644))
+	if q := claudeQuota(context.Background(), now); q.state != "unknown" {
+		t.Errorf("a window with no utilization: got %s, %q; want unknown", q.state, q.why)
+	}
+	must(t, os.WriteFile(filepath.Join(dir, "sdlc", "review", "x.log"), []byte(event(0.14)), 0o644))
+	must(t, os.Chtimes(filepath.Join(dir, "sdlc", "review", "x.log"), now.Add(-time.Hour), now.Add(-time.Hour)))
+	if q := claudeQuota(context.Background(), now); q.state != "usable" || q.used != 0.14 || q.resets != "2026-10-24" || !q.at.Equal(now.Add(-time.Hour)) {
+		t.Errorf("one log: got %s, %q, used %g, resets %q, at %s; want usable, used 0.14, resets 2026-10-24, at the log's time", q.state, q.why, q.used, q.resets, q.at)
+	}
+	must(t, os.WriteFile(filepath.Join(dir, "sdlc", "sweep", "y.log"), []byte(event(1)), 0o644))
+	must(t, os.Chtimes(filepath.Join(dir, "sdlc", "sweep", "y.log"), now, now))
+	if q := claudeQuota(context.Background(), now); q.state != "benched" || q.until != "2026-10-25" || q.used != 1 || q.resets != "2026-10-24" {
+		t.Errorf("a newer spent log: got %s, until %q, %q, used %g, resets %q; want benched until 2026-10-25, used 1, resets 2026-10-24", q.state, q.until, q.why, q.used, q.resets)
+	}
+	must(t, os.Remove(filepath.Join(dir, "sdlc", "sweep", "y.log")))
+	checkQuotas(context.Background(), now)
+	data, err := os.ReadFile(quotaFile())
+	must(t, err)
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	for _, line := range lines {
+		if f := strings.Split(line, "\t"); len(f) != 8 || !strings.HasPrefix(f[7], "https://") {
+			t.Errorf("no usage page on %q", line)
+		}
+	}
+	if i := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "claude\t") }); i < 0 || !strings.Contains(lines[i], "\t0.14\t2026-10-24\thttps://claude.ai/settings/usage") {
+		t.Errorf("no claude line with a share, a reset day and its usage page:\n%s", data)
+	}
+	if got := paces(now, true); got != nil {
+		t.Errorf("claude's week got a month's pace: %q", got)
 	}
 }
 
@@ -153,7 +216,7 @@ func TestCubicUnpaid(t *testing.T) {
 		}
 		notes, _ := reviewNotes(nil, now)
 		if !slices.ContainsFunc(notes, func(n string) bool {
-			return strings.HasPrefix(n, "cubic benched") && strings.Contains(n, "billing page, "+plans["cubic"])
+			return strings.HasPrefix(n, "cubic benched") && strings.Contains(n, "billing page, "+pages["cubic"])
 		}) {
 			t.Errorf("%s: no banner line names cubic's billing page: %q", sub, notes)
 		}
@@ -194,8 +257,9 @@ func TestCubicChangedReply(t *testing.T) {
 	}
 }
 
-// codex under its limit is usable; a reply with no limit_reached is
-// unknown, never usable.
+// codex under its limit is usable, with the higher window's share used and
+// its reset day (sdlc-u5x); a reply with no limit_reached is unknown, never
+// usable.
 func TestCodexQuota(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
@@ -211,5 +275,11 @@ func TestCodexQuota(t *testing.T) {
 		if q := codexQuota(context.Background(), time.Now()); q.state != want {
 			t.Errorf("%s: got %s, %q, want %s", reply, q.state, q.why, want)
 		}
+	}
+
+	week := time.Date(2026, 10, 24, 9, 0, 0, 0, time.Local)
+	t.Setenv("REPLY", `{"plan_type":"plus","rate_limit":{"limit_reached":false,"primary_window":{"used_percent":12,"reset_at":1},"secondary_window":{"used_percent":37,"reset_at":`+strconv.FormatInt(week.Unix(), 10)+`}}}`)
+	if q := codexQuota(context.Background(), time.Now()); q.state != "usable" || q.used != 0.37 || q.resets != "2026-10-24" {
+		t.Errorf("under the limit: got %s, used %g, resets %q; want usable, used 0.37, resets 2026-10-24", q.state, q.used, q.resets)
 	}
 }

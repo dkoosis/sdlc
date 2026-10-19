@@ -1,45 +1,39 @@
-*Source: mattpocock/skills `skills/engineering/to-spec/SKILL.md`, its spec template (https://github.com/mattpocock/skills, v1.2.3, MIT), forked 2026-09-30. Changed here: the three headings every unit of work shares come first, under the names in README, One shape: Goal (new: the finished state, written working backwards, with the `North Star measure:` line), What (its Solution, ending with a `Not:` line that replaces Out of Scope, and a `Spec:` line, new) and Acceptance Criteria (added; `bd lint` requires it). Its Problem follows as Today. Testing Decisions names the seam; Further Notes is dropped. Copy from the `Brief:` line down; drop each comment as you fill its section.*
-
-Brief: nug <!-- the brief's nug id (/sdlc:brief) -->
+*Source: the body of sdlc epic sdlc-4na (dk, 2026-10-18; decision cd3e1d8d4f05: the body is for Claude, the title for dk). Before it, mattpocock/skills `skills/engineering/to-spec/SKILL.md`, its spec template (https://github.com/mattpocock/skills, v1.2.3, MIT), forked 2026-09-30; its Problem, User Stories and Testing Decisions are dropped here: the Requirements say what, and the seam is an Implementation Decision. The brief and the decision are bd metadata, not lines in the body. Copy from the first heading down; drop each comment as you fill its section.*
 
 ## Goal
 
-<!-- The brief's Outcome in two or three sentences: what it looks like when this is done, in the present tense, as the person who benefits sees it. -->
+<!-- The brief's Outcome in one or two sentences: what dk can do or see when this is done, in the present tense. -->
 
 North Star measure: <!-- the one measure this epic moves, quoted from the project's North Star -->
+Target: <!-- the measure's value when the epic is done, against today's, and the command that reads it; drop the line while the measure is not instrumented -->
 
-## What
+## Requirements
 
-<!-- What will be true when the epic is done, as that person would see it. No file paths. -->
+<!-- What SPEC.md gains or changes when this ships: each numbered after SPEC.md's last, worded as SPEC.md will read, with its check; (adds) for a new rule, (changes R<n>) for one it rewrites. When the epic closes, an agent opens a PR to SPEC.md holding these lines and nothing else, and it waits for dk. -->
 
-Not: <!-- what a reader might expect this epic to do that it does not, and where that work lives instead -->
+- R<n> (adds). … MUST …
+- R<n> (changes R<m>). … MUST …
 
-Spec: <!-- what SPEC.md gains or changes when this ships: adds …; changes R<n> …; or none. When the epic closes, this line becomes a PR to SPEC.md that waits for dk. -->
+## Not
+
+<!-- What a reader might expect this epic to do that it does not, and where that work lives instead. -->
+
+-
 
 ## Acceptance Criteria
 
-<!-- What can be checked when every child is closed. Each line names something seen: a file, a command's output, a test. -->
+<!-- What can be checked when every child is closed. Each line names something seen: a file, a command's output, a test. bd lint requires this heading. -->
 
 -
 
-## Today
+## Givens
 
-<!-- How things stand now, and what that costs. Short: it is the gap the Goal closes. -->
+<!-- Each fact a child's builder would need that the repo does not state: the brief's and the decision's nug ids, what dk decided and when, what the engine reads today, which other repos use the result. -->
 
-## User Stories
-
-<!-- A long numbered list covering every part of What. Each child task later cites the story it serves. -->
-
-1. As <actor>, I want <feature>, so that <benefit>.
+-
 
 ## Implementation Decisions
 
-<!-- Decisions already made: the parts built or changed, their interfaces, contracts and schemas, and who decided and when. No file paths or code, which go stale; a snippet only when it states a decision more exactly than prose can. One pass over ../spec/assets/checklist-nfr.md: write a line for each item that applies. -->
-
--
-
-## Testing Decisions
-
-<!-- The seam the tests stand on: an existing one before a new one, the highest one possible, one if it can be one. Then what a good test here checks (behavior seen from outside) and the tests already in the repo that are like it. -->
+<!-- Choices made here that are easy to change, marked as yours: the seam the tests stand on (an existing one before a new one, the highest one possible), the parts built or changed, the terms minted. One pass over ../spec/assets/checklist-nfr.md: a line for each item that applies. A choice hard to undo or spending money is a child question, not a line here. -->
 
 -

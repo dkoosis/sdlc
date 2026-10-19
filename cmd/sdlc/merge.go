@@ -78,7 +78,19 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 
 // readPR reads PR n as merge judges it: its state, its snipe score, its
 // review threads, when Copilot was asked, and how far its head is behind main.
+// A head with no rating is rated, and the rating written on it (rated).
 func readPR(ctx context.Context, n string) (pr, []thread, error) {
+	return readPRWith(ctx, n, rated)
+}
+
+// peekPR reads PR n as readPR does but writes nothing to GitHub: a head
+// with no rating is judged as it is, on rate, and stays unrated.
+func peekPR(ctx context.Context, n string) (pr, []thread, error) {
+	return readPRWith(ctx, n, func(ctx context.Context, p pr) pr { p, _ = rating(ctx, p); return p })
+}
+
+// readPRWith is readPR, with rate giving the open PR its rating.
+func readPRWith(ctx context.Context, n string, rate func(context.Context, pr) pr) (pr, []thread, error) {
 	var p pr
 	err := ghJSON(ctx, &p, "pr", "view", n, "--json", prFields)
 	if err != nil || p.State != "OPEN" && p.State != "" {
@@ -105,7 +117,7 @@ func readPR(ctx context.Context, n string) (pr, []thread, error) {
 	if err != nil {
 		return p, nil, fmt.Errorf("#%s: how far it is behind main: %w", n, err)
 	}
-	return requested(ctx, rated(ctx, p)), reply.Data.Repository.PullRequest.Threads.Nodes, nil
+	return requested(ctx, rate(ctx, p)), reply.Data.Repository.PullRequest.Threads.Nodes, nil
 }
 
 // land merges p, or finds it merged, then settles it. Call it only once

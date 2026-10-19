@@ -3,6 +3,9 @@ name: merge
 description: Merges one PR if it is green and every finding is answered. Use when dk names a PR to merge.
 ---
 
-Run `sdlc merge <pr>`. If it refuses, tell dk why in one line and the
-skill that clears it: `/sdlc:findings` for unanswered findings; a PR that
-waits for dk, he merges himself.
+Run `sdlc merge <pr>`. If it refuses for an unanswered finding, follow
+`/sdlc:findings <pr>` yourself, then run `sdlc merge <pr>` again. Do not
+hand dk the skill to run.
+
+Tell dk, in one line, only a refusal you cannot clear: checks that are red
+or still running, or a PR that waits for dk, which he merges himself.

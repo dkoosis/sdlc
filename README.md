@@ -34,7 +34,7 @@ Before a step goes through, the engine checks the checkout and the PRs. Commits 
 
 Pins, inquiries and decisions are not stages of an epic, and not sdlc's. Each is a loop of its own, kept in the vault and used for any of dk's work, software or not, so its skill lives with the vault (`/mnemd:pin`, `/mnemd:inquiry`, `/mnemd:decision`): a pin is captured and triaged later, an inquiry frames a question, researches it and concludes, and a decision records a choice. They meet an epic at the edges: a pin becomes a bug, an inquiry starts an epic, a decision informs a plan.
 
-## What a session sees
+## The banner
 
 ```
 ▌ ★ sdlc keeps every session and agent pointed at dk's goal: …
@@ -53,9 +53,16 @@ Other open work
   why: it is an open question, and no settled bead can start
 ```
 
-## One shape
+## Two readers
 
-An epic, a task and a PR open with the same three headings, in this order: `## Goal` (the finished state, written working backwards, ending with a line `North Star measure: …`), `## What` (what will be true, ending with `Not: …`; an epic adds `Spec: …`, what SPEC.md gains or changes, or none) and `## Acceptance Criteria` (one clause a line; a PR ticks its task's clauses word for word, each with its proof). Anything else follows the three. `bd lint` requires a task's Acceptance Criteria, and `sdlc ship` refuses a PR body that lacks a heading or one of its bead's clauses.
+A bead is written for Claude and a PR for dk; the title serves both, in 60 characters or fewer (decision cd3e1d8d4f05). A bead's body is fields and bullets, no paragraph longer than two sentences, and each recipe sets its metadata `shape` to 2, which `sdlc --outcomes` reads.
+
+- A task opens with `## Goal` (one or two sentences, then `North Star measure: …`, `Meets: …` naming the epic's requirements by number, and `Not: …`) and `## Givens` (each fact the repo does not state). Its acceptance criteria are one clause a line, each following from a requirement in `Meets:`.
+- An epic's Goal is followed by `## Requirements`, what SPEC.md gains or changes when it ships, numbered and worded as SPEC.md will read; then `## Not`, `## Acceptance Criteria`, `## Givens` and `## Implementation Decisions`. Its brief and decision are bd metadata, not lines in the body.
+- A bug opens with `Happened:`, `Expected:` and `Meets:`, then `## Steps to Reproduce`.
+- A PR is written once, in plain English: what changed, `Meets:`, and the bead's acceptance clauses word for word, each ticked with its proof.
+
+`bd lint` requires a task's Acceptance Criteria, and `sdlc ship` refuses a PR body that lacks one of its bead's clauses.
 
 ## Using it
 
@@ -63,7 +70,7 @@ An epic, a task and a PR open with the same three headings, in this order: `## G
 - The plugin runs from a copy in Claude Code's plugin cache, and it stays current without dk. Only merged work is installed: `sdlc ship` bumps the version of each plugin its branch changes, and after a merge, by an agent or by dk on GitHub, the report at the start of the next session refreshes every marketplace and updates and enables each plugin whose version moved; `/reload-plugins` loads it at once. The sdlc manifest names no version, so its commit is the version.
 - `bin/sdlc` builds the engine into `.bin/` when the source is newer (it needs Go), then runs it.
 - `make check` runs vet, lint (with `dupl` for Go clones), the unit tests, the build and two ceilings (`budget`: the always-on bytes and the Go dependencies), with no network. `make audit` runs every test, the end-to-end scenarios too; CI runs it daily on main.
-- `sdlc --outcomes` lists the last 50 merged PRs and whether a merged PR that closed a bug bead touched their lines within 14 days, then every handoff sessions once wrote and whether the next session took the step its `next:` named. The two measures: changes hold, and sessions start the right work. Last comes each checked bot's pace: its share of quota used against the share of its month gone.
+- `sdlc --outcomes` lists the last 50 merged PRs and whether each was reworked within 30 days, reverted or blamed by a bug fix, with the rework rate for each rating level, then for each reviewer with a finding on them (each bot, the Claude PR review, the pre-push read, dk) its findings, how many a later commit addressed, how many a reply declined, and its dollars per addressed finding, then each bug fix and the PR it blames (the PR, merged within 30 days before, wrote a code line the fix deleted or changed; tests, docs, comments and whitespace blame no one) and each reviewer's escape ratio, its addressed findings over those plus the escapes on PRs it reviewed, then every handoff sessions once wrote and whether the next session took the step its `next:` named. The measures: changes hold, review is worth its cost, and sessions start the right work. Last comes each checked bot's pace: its share of quota used against the share of its month gone.
 
 ## Where things are
 

@@ -1,51 +1,63 @@
-# Exemplar: a task bead (sdlc-vsq.2)
+# Exemplar: a task bead (sdlc-4na.1)
 
-**Why this one:** it has the shape and nothing else: a title naming the done
-state, Goal and What (headings an epic and a PR also have; the Goal is the
-finished state written working backwards, with its North Star measure, and
-the What ends with `Not:`), Givens
-holding only what the repo did not say, and Acceptance Criteria one clause a
-line, each naming something a test can see. `bd lint` passes on it. It shipped
-as sdlc PR 25 without a question back to dk.
+**Why this one:** it is written for Claude and nothing else. The Goal says
+what is true when it is done and which requirement it serves; `Meets:`
+names the requirement by number; `Not:` names the sibling that does the
+rest; each Given is a fact the repo did not state; each acceptance clause
+follows from R24 and names what is seen. It shipped as sdlc PR 226 without
+a question back to dk.
 
-*Source: sdlc bead sdlc-vsq.2. Its Story is recast here as Goal and What
-(sdlc-vsq.25, 2026-10-02), and its acceptance criteria are
-split one clause a line; the Givens are quoted unchanged. The shape before
-that came from sdlc-old's `exemplars/plan/reference-exemplar-task-body.md`.*
+*Source: sdlc bead sdlc-4na.1, recast to the shape of R22 on 2026-10-18
+(decision cd3e1d8d4f05: the body is for Claude, the title for dk): its
+What bullets became Givens, and its fields stand one a line. The
+acceptance criteria are quoted with the old shape's two body lines named
+without their colons.*
 
 ## How to iterate toward this
 
-1. **Title the done state.** "skills/ holds twelve folders … and a test fails
-   when …", not "Add skills folders".
-2. **Move every guess into Givens.** Read the body as a stranger: each place
-   you would assume something the repo does not say is a Givens line. None,
-   no heading.
-3. **Every AC clause names what is seen and fails when the feature is off.**
-   A folder, a test that fails, a command's output; never "X works". One
-   clause a line: each becomes one box in the PR.
+1. **Title the done state,** in 60 characters or fewer: "engine reads an
+   epic's brief from bd metadata, not its body", not "Add metadata support".
+2. **Name the requirement.** Every clause follows from a line in `Meets:`;
+   a clause that follows from none is a sign the epic is missing a
+   requirement or the clause is scope creep.
+3. **Move every guess into Givens.** Read the body as a stranger: each
+   fact you would need that the repo does not state is a bullet. None, no
+   heading.
+4. **Every clause names what is seen and fails while the feature is off.**
+   A grep that finds nothing, a test that is red today; never "X works".
 
 Then hand the bead alone to a fresh session. It should write the tests
 without asking what the plan was.
 
 ---
 
-**skills/ holds twelve folders, one per artifact sdlc writes, and a test fails when one lacks its SKILL.md or its name differs from its folder**
+**engine reads an epic's brief from bd metadata, not its body**
 
 ## Goal
-dk opens skills/ and sees each thing sdlc can write or do, one folder each; he knows what the plugin does without reading a skill (epic story 1).
-North Star measure: dk can hold the whole system in mind.
 
-## What
-skills/ holds the twelve things sdlc writes, one folder each, and a test keeps it that way.
-Not: the recipes' content or the exemplars; later beads fill them.
+The engine finds an epic's brief in bd metadata, so no word in a bead's body or comments steers it (epic sdlc-4na, R24).
+
+North Star measure: changes are high quality and need no follow-up fix.
+Meets: sdlc-4na R24.
+
+Not: removing the brief line from the epic template or recipes (sibling "task, epic and bug recipes write terse beads for Claude"); editing existing epic bodies.
 
 ## Givens
-- The tree is docs/layout.md's: flat, skills/<name>/SKILL.md, because Claude Code loads plugin skills one level deep (tested 2026-09-30). skills/epic/ is /sdlc:epic.
-- The twelve: north-star, pin, inquiry, decision, spec, epic, task, bug, commit, pr, findings, wrap. ship and land are verbs of the engine and get no folder.
-- The gate stays network-free, so the Go test checks the naming rules itself.
+
+- bd 1.3: `bd create --metadata '{"k":"v"}'`; `bd update --set-metadata k=v`. Metadata values may be any JSON; read `brief` as a string.
+- `bead` (cmd/sdlc/bd.go) lacks the metadata object `bd list --json` prints; add it.
+- `repoEpics` (cmd/sdlc/inflight.go) counts an epic as briefed by the `briefID` regex over its body; it is to read metadata `brief` instead, and the regex goes.
+- The learn step (`state.next`, cmd/sdlc/next.go) reads a `Spec:` line; it is to say always: open the epic's requirements as a PR to SPEC.md for dk when SPEC.md does not hold them yet, then close it. `checkPrompt` (cmd/sdlc/sweep.go) says the same; the checker judges from the epic body and SPEC.md.
+- `asks` and the plan step it drives (next.go) read words in the newest comment, which R24 forbids; delete them. A question reaches dk as a needs-dk bead (SPEC.md R6).
+- sdlc-4na already has metadata `brief` and `decision`. sdlc-4wx, sdlc-auh and sdlc-v0s have none; sdlc-v0s says its brief is none, so it stays unbriefed. Backfill each open epic in each bd repo under ~/Projects/dk whose body names a brief nug and whose metadata has none: `bd -C <repo> update <epic> --set-metadata brief=<id>`; the PR lists each one.
+- "The banner still shows an epic's brief" (epic AC) means: `sdlc inflight` names /sdlc:task or sdlc for a briefed epic, not /sdlc:brief. Nothing else in the engine reads the brief.
+- No session writes handoffs any more (comment on `comment`, bd.go). `--outcomes` reads old ones; R24 allows that.
+- The inflight scenario test (cmd/sdlc/scenario_test.go) sets the brief in the body; change it to set metadata.
 
 ## Acceptance Criteria
-skills/ has exactly the twelve folders named in docs/layout.md, one level deep.
-Each has a SKILL.md whose frontmatter name equals the folder (lowercase, hyphens) and whose description says what the artifact is and when to produce it.
-A Go test walks skills/ and fails on a missing SKILL.md, a name that differs from its folder, a SKILL.md nested deeper than one level, or a folder not among the twelve.
-make check runs it.
+
+A grep for the Brief line and the Spec line over cmd/sdlc/*.go finds nothing outside tests.
+A scenario test shows sdlc inflight naming /sdlc:task for an epic with metadata brief and no Brief line, and /sdlc:brief for one whose body has a Brief line but no metadata.
+A next test shows the learn step names opening the epic's requirements as a PR to SPEC.md, for an epic whose body has no Spec line.
+grep -n 'func asks' cmd/sdlc/*.go finds nothing, and a next test shows an epic whose last comment ends in ? gets the step it would get with no comment.
+The PR lists each epic it backfilled, by repo, with its brief id.

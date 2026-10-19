@@ -1,0 +1,355 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+// fakeWatch is a watcher over two open PRs whose steps the test sets, the
+// sweep the test writes, and a parent that stays; time is synctest's.
+type fakeWatch struct {
+	mu     sync.Mutex
+	steps  map[int]prStep
+	fail   bool
+	sweep  *progress
+	parent int
+}
+
+// set changes what the watch reads, after a while.
+func (f *fakeWatch) set(after time.Duration, change func(*fakeWatch)) {
+	time.Sleep(after)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	change(f)
+}
+
+func (f *fakeWatch) watcher() watcher {
+	return watcher{
+		every:  90 * time.Second,
+		status: statusEvery,
+		until:  time.Now().Add(7*time.Hour + 59*time.Minute),
+		open:   func(context.Context) ([]int, error) { return []int{6, 5}, nil },
+		step: func(_ context.Context, n int) (prStep, error) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if f.fail {
+				return prStep{}, errors.New("gh: TLS handshake timeout")
+			}
+			return f.steps[n], nil
+		},
+		sweep:  func() *progress { f.mu.Lock(); defer f.mu.Unlock(); return f.sweep },
+		parent: func() int { f.mu.Lock(); defer f.mu.Unlock(); return f.parent },
+	}
+}
+
+// Each change comes a second past a whole minute, between the polls; gh is
+// read every 90s, and the status file and the parent every 5s.
+func TestWatch(t *testing.T) {
+	const deadline = 7*time.Hour + 59*time.Minute
+	waiting := prStep{title: "feat: x", do: "wait", why: "CI is running: gh pr checks 5"}
+	other := prStep{title: "feat: y", do: "ask", why: "low: ask cubic"}
+	why := "no bead left to build"
+	ended := &progress{PID: 7, Ended: &why, Done: []item{
+		{Kind: "pr", ID: "5", Title: "feat: x", Outcome: "merged", Why: "merged"},
+		{Kind: "pr", ID: "6", Title: "feat: y", Outcome: "left", Why: "left for dk: CI is failing"},
+		{Kind: "bead", ID: "sdlc-1", Title: "Build it", Outcome: "shipped", PR: 8},
+		{Kind: "bead", ID: "sdlc-2", Title: "Fix it", Outcome: "failed", Why: "spent its $5"},
+	}}
+	for _, c := range []struct {
+		name   string
+		before *progress     // the sweep as the watch begins
+		at     time.Duration // when change comes; 0 is before the watch begins
+		change func(*fakeWatch)
+		want   []string
+		took   time.Duration // when the watch ends
+	}{
+		{"nothing changes until the deadline", nil, 0, nil, nil, deadline},
+		{"CI finishes red on one PR", nil, 2*time.Hour + time.Second, func(f *fakeWatch) {
+			f.steps[5] = prStep{title: "feat: x", do: "dk", why: "CI is failing: gh pr checks 5"}
+		}, []string{"#5 feat: x: dk: CI is failing: gh pr checks 5"}, 2*time.Hour + 90*time.Second},
+		{"a PR merges", nil, time.Minute + time.Second, func(f *fakeWatch) { f.steps[6] = prStep{title: "feat: y", do: "merged"} },
+			[]string{"#6 feat: y: merged"}, 90 * time.Second},
+		{"a bot's comment leaves the step as it was", nil, time.Minute + time.Second, func(f *fakeWatch) {
+			f.steps[5] = prStep{title: "feat: x", do: "wait", why: waiting.why}
+		}, nil, deadline},
+		{"a check hung for three hours counts its hours", nil, 0, func(f *fakeWatch) {
+			f.steps[5] = prStep{title: "feat: x", do: "dk", why: "CI check test has run for 1h without finishing"}
+			go func() {
+				for h := 2; h <= 4; h++ {
+					f.set(time.Hour, func(f *fakeWatch) {
+						f.steps[5] = prStep{title: "feat: x", do: "dk", why: "CI check test has run for " + strconv.Itoa(h) + "h without finishing"}
+					})
+				}
+			}()
+		}, nil, deadline},
+		{"the sweep ends", nil, 10*time.Minute + time.Second, func(f *fakeWatch) { f.sweep = ended }, []string{
+			"sweep ended: no bead left to build",
+			"#5 feat: x: merged",
+			"#6 feat: y: left for dk: CI is failing",
+			"sdlc-1 Build it: shipped as #8",
+			"sdlc-2 Fix it: failed: spent its $5",
+		}, 10*time.Minute + 5*time.Second},
+		{"the sweep had ended before the watch began", ended, 0, nil, nil, deadline},
+		{"a gh read fails", nil, time.Hour + time.Second, func(f *fakeWatch) { f.fail = true }, nil, time.Hour + 90*time.Second},
+		{"Claude Code exits", nil, time.Hour + time.Second, func(f *fakeWatch) { f.parent = 1 }, nil, time.Hour + 5*time.Second},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := &fakeWatch{steps: map[int]prStep{5: waiting, 6: other}, sweep: c.before, parent: 4242}
+				switch {
+				case c.change != nil && c.at == 0: // as the watch begins
+					c.change(f)
+				case c.change != nil:
+					go f.set(c.at, c.change)
+				}
+				start := time.Now()
+				got := watch(t.Context(), f.watcher())
+				if !slices.Equal(got, c.want) {
+					t.Errorf("got %q, want %q", got, c.want)
+				}
+				if took := time.Since(start); took != c.took {
+					t.Errorf("the watch ended after %s, want %s", took, c.took)
+				}
+			})
+		})
+	}
+}
+
+// While this repo's sweep runs, its PRs are its own: a step it changes
+// wakes no one until it ends, and then its closing lines do.
+func TestWatchLeavesPRsToARunningSweep(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakeWatch{steps: map[int]prStep{5: {title: "feat: x", do: "merge"}, 6: {title: "feat: y", do: "merge"}}, parent: 4242}
+		f.sweep = &progress{PID: os.Getpid()}
+		go func() {
+			f.set(time.Minute+time.Second, func(f *fakeWatch) { f.steps[5] = prStep{title: "feat: x", do: "merged"} })
+			why := "time's up"
+			f.set(time.Hour, func(f *fakeWatch) {
+				f.sweep = &progress{PID: os.Getpid(), Ended: &why, Done: []item{{Kind: "pr", ID: "5", Title: "feat: x", Outcome: "merged", Why: "merged"}}}
+			})
+		}()
+		got := watch(t.Context(), f.watcher())
+		if want := []string{"sweep ended: time's up", "#5 feat: x: merged"}; !slices.Equal(got, want) {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	})
+}
+
+// A sweep that ends after the last status read and before the next gh read
+// still wakes with its closing lines, not with a PR it changed.
+func TestWatchSweepEndsBeforeAPRRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakeWatch{steps: map[int]prStep{5: {title: "feat: x", do: "merge"}, 6: {title: "feat: y", do: "merge"}}, parent: 4242}
+		f.sweep = &progress{PID: os.Getpid()}
+		go f.set(time.Minute, func(f *fakeWatch) {
+			why := "time's up"
+			f.steps[5] = prStep{title: "feat: x", do: "merged"}
+			f.sweep = &progress{PID: os.Getpid(), Ended: &why, Done: []item{{Kind: "pr", ID: "5", Title: "feat: x", Outcome: "merged", Why: "merged"}}}
+		})
+		w := f.watcher()
+		w.status = time.Hour // no status read between the sweep's end and the gh read
+		if got, want := watch(t.Context(), w), []string{"sweep ended: time's up", "#5 feat: x: merged"}; !slices.Equal(got, want) {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	})
+}
+
+// A repo with more open PRs than gh lists by default has them all watched.
+func TestWatchedPRsListsAll(t *testing.T) {
+	dir := t.TempDir()
+	fakeBins(t, dir, map[string]string{"gh": `case "$*" in *"--limit 1000"*) echo '[{"number":31}]' ;; *) echo '[]' ;; esac`})
+	if got, err := watchedPRs(t.Context()); err != nil || !slices.Equal(got, []int{31}) {
+		t.Errorf("watchedPRs = %v, %v; want [31], with a limit past gh's 30", got, err)
+	}
+}
+
+// A tick of zero or less never comes, so such a watch is refused.
+func TestWatchValidate(t *testing.T) {
+	for _, w := range []Watch{{Every: 0, For: time.Hour}, {Every: -time.Second, For: time.Hour}, {Every: time.Second}} {
+		if w.Validate() == nil {
+			t.Errorf("%+v was accepted", w)
+		}
+	}
+	if err := (Watch{Every: time.Second, For: time.Hour}).Validate(); err != nil {
+		t.Error(err)
+	}
+}
+
+// The status file is read the way /glance reads it: this repo's sweep, and
+// a missing or half-written file, or another repo's, is no sweep.
+func TestReadSweep(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	path := filepath.Join(filepath.Dir(sweepLog("")), "status.json")
+	if readSweep("/r") != nil {
+		t.Error("no file read as a sweep")
+	}
+	must(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	why := "time's up"
+	data, _ := json.Marshal(progress{PID: 9, Repo: "/r", Ended: &why, Done: []item{{Kind: "pr", ID: "5", Outcome: "merged"}}})
+	for _, c := range []struct {
+		data, repo string
+		ok         bool
+	}{{string(data), "/r", true}, {string(data[:20]), "/r", false}, {string(data), "/other", false}} {
+		must(t, os.WriteFile(path, []byte(c.data), 0o644))
+		if got := readSweep(c.repo); (got != nil) != c.ok || c.ok && (*got.Ended != why || len(got.Done) != 1) {
+			t.Errorf("readSweep(%s) of %.20q = %+v", c.repo, c.data, got)
+		}
+	}
+}
+
+// One watcher per repo: one that runs holds the lock, and a second exits;
+// a file left by a watcher that died is taken over, with the new pid in it.
+func TestWatchLock(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	held, ok := watchLock("/Users/dk/r")
+	if !ok {
+		t.Fatal("the first watcher did not take the lock")
+	}
+	path := held.Name()
+	if b, _ := os.ReadFile(path); string(b) != strconv.Itoa(os.Getpid())+"\n" {
+		t.Errorf("the lock holds %q, not the watcher's pid", b)
+	}
+	if f, ok := watchLock("/Users/dk/r"); ok {
+		_ = f.Close()
+		t.Fatal("a second watcher took the lock a live one holds")
+	}
+	if f, ok := watchLock("/Users/dk/other"); !ok {
+		t.Error("another repo's watcher did not take its own lock")
+	} else {
+		_ = f.Close()
+	}
+	_ = held.Close()
+
+	dead := exec.Command("true")
+	must(t, dead.Run())
+	must(t, os.WriteFile(path, []byte(strconv.Itoa(dead.Process.Pid)+"\n"), 0o644))
+	if syscall.Kill(dead.Process.Pid, 0) == nil {
+		t.Skip("the dead watcher's pid was reused")
+	}
+	f, ok := watchLock("/Users/dk/r")
+	if !ok {
+		t.Fatal("a stale lock, its watcher dead, was not taken over")
+	}
+	defer func() { _ = f.Close() }()
+	if b, _ := os.ReadFile(path); string(b) != strconv.Itoa(os.Getpid())+"\n" {
+		t.Errorf("the lock taken over holds %q, not the new watcher's pid", b)
+	}
+}
+
+// A watch under a headless claude (a sweep's builder, claude -p), or in a
+// repo bd does not track, exits 0 at once and leaves the lock free.
+func TestWatchRunExitsWhenHeadless(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	common, err := command(t.Context(), "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	must(t, err)
+	untracked := t.TempDir()
+	must(t, exec.Command("git", "init", "-q", untracked).Run())
+	for _, c := range []struct{ name, headless, entry, dir string }{
+		{"a sweep's builder", "1", "cli", ""},
+		{"claude -p", "", "sdk-cli", ""},
+		{"a repo bd does not track", "", "cli", untracked},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("SDLC_HEADLESS", c.headless)
+			t.Setenv("CLAUDE_CODE_ENTRYPOINT", c.entry)
+			if c.dir != "" {
+				t.Chdir(c.dir)
+				fakeBins(t, t.TempDir(), map[string]string{"gh": "echo '[]'"})
+			}
+			start := time.Now()
+			if code := (Watch{Every: time.Hour, For: 10 * time.Second}).run(t.Context(), io.Discard); code != 0 || time.Since(start) > 5*time.Second {
+				t.Errorf("exited %d after %s; want 0 at once", code, time.Since(start))
+			}
+			f, ok := watchLock(filepath.Dir(common))
+			if !ok {
+				t.Fatal("it left the lock held")
+			}
+			_ = f.Close()
+		})
+	}
+}
+
+// The plugin's Stop hook runs sdlc watch in the background, waking the
+// session on exit 2, with a timeout the watch's deadline comes in under: a
+// hook killed at its timeout wakes no one.
+func TestStopHook(t *testing.T) {
+	data, err := os.ReadFile("../../hooks/hooks.json")
+	must(t, err)
+	var file struct {
+		Hooks map[string][]struct {
+			Hooks []struct {
+				Command     string `json:"command"`
+				AsyncRewake bool   `json:"asyncRewake"`
+				Timeout     int    `json:"timeout"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	must(t, json.Unmarshal(data, &file))
+	if len(file.Hooks["Stop"]) != 1 || len(file.Hooks["Stop"][0].Hooks) != 1 {
+		t.Fatalf("want one Stop hook, got %+v", file.Hooks["Stop"])
+	}
+	h := file.Hooks["Stop"][0].Hooks[0]
+	if !strings.HasSuffix(h.Command, `/bin/sdlc" watch`) || !h.AsyncRewake || h.Timeout != 28800 {
+		t.Errorf("the Stop hook is %+v; want sdlc watch, asyncRewake, timeout 28800", h)
+	}
+	field, _ := reflect.TypeFor[Watch]().FieldByName("For")
+	deadline, err := time.ParseDuration(field.Tag.Get("default"))
+	must(t, err)
+	if time.Duration(h.Timeout)*time.Second <= deadline {
+		t.Errorf("the hook's timeout %ds does not outlast the watch's deadline %s", h.Timeout, deadline)
+	}
+}
+
+// A watch started while another holds the repo's lock exits 0 at once,
+// with nothing to say.
+func TestWatchRunExitsWhenLocked(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("SDLC_HEADLESS", "")
+	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
+	common, err := command(t.Context(), "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	must(t, err)
+	held, ok := watchLock(filepath.Dir(common))
+	if !ok {
+		t.Fatal("no lock")
+	}
+	defer func() { _ = held.Close() }()
+	var out strings.Builder
+	start := time.Now()
+	if code := (Watch{Every: time.Hour, For: time.Hour}).run(t.Context(), &out); code != 0 || out.Len() > 0 || time.Since(start) > 5*time.Second {
+		t.Errorf("a second watch exited %d after %s, saying %q", code, time.Since(start), out.String())
+	}
+}
+
+// The built sdlc, with the fake gh: a PR's CI goes red between two reads,
+// and the watch says so on one line and exits 2.
+func TestScenarioWatch(t *testing.T) {
+	w := newWorld(t)
+	w.branch("feat")
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+	w.write("gh/pr-view-5", pull(5, ""))
+	w.write("gh/pr-view-5.next", strings.Replace(pull(5, ""), green, `[{"status":"COMPLETED","conclusion":"FAILURE"}]`, 1))
+	got, err := w.sdlc("", "watch", "--every", "100ms", "--for", "30s")
+	if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 2 || got != "#5 feat: x: dk: CI is failing: gh pr checks 5" {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	// #5 carries no rating: the watch judges it unrated and posts none
+	for _, step := range []string{"pr merge", "pr comment", "pr update-branch", "api --method", "-f state="} {
+		if strings.Contains(w.calls(), step) {
+			t.Errorf("the watch took a step, gh %s; calls:\n%s", step, w.calls())
+		}
+	}
+}

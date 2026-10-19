@@ -5,7 +5,7 @@ description: Says which sdlc skill fits the situation. It also says where each a
 
 Recommend the next thing to type; don't run it. Open a skill's `SKILL.md` before saying what it does.
 
-## What is open
+## Open work
 
 - this repo: `sdlc`
 - epics, all repos: `for d in ~/Projects/dk/*/; do [ -d "$d.beads" ] && (cd "$d" && bd list --type epic --status open 2>/dev/null | grep '\[epic\]' | sed "s|^|$(basename "$d") |"); done`
@@ -29,6 +29,7 @@ Recommend the next thing to type; don't run it. Open a skill's `SKILL.md` before
 | a fresh read of the branch for bugs | `/sdlc:review` (`sdlc review` runs it) |
 | open PRs to merge | `/sdlc:sweep` |
 | one PR to merge | `/sdlc:merge` |
+| a PR, bead or proposal waits on dk | `/sdlc:triage` |
 | review came back | `/sdlc:findings` |
 | reviewing a whole session, when dk asks | `/sdlc:wrap` |
 | none | `sdlc`, take its next step |

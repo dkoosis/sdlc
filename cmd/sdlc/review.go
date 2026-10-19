@@ -105,7 +105,7 @@ func (b bot) asked(p pr) bool {
 // 2026-10-16: at 0.35, high was 9 of 18 later fixed against 21 of 50
 // overall, and nearly every code PR scored 0.30 to 0.47, so the cut moved
 // to 0.50. `bin/sdlc --outcomes` is the check: move the cut again when
-// highs are not fixed later more often than mediums, and when snipe's
+// highs are not reworked more often than mediums, and when snipe's
 // weights_version moves.
 const (
 	high   = 0.50
@@ -424,27 +424,33 @@ func requested(ctx context.Context, p pr) pr {
 	return p
 }
 
-// reviewedBy is the bot that has reviewed p, or "" when none has. The
-// Claude reviewer is named by its review's first line (claudeMark) from
-// dk's login: a review from his login without it is dk's, and one with it
-// from another login is no review at all.
+// reviewedBy is the bot that has reviewed p, or "" when none has.
 func reviewedBy(p pr) string {
+	name, _ := reviewOn(p)
+	return name
+}
+
+// reviewOn is the bot that has reviewed p and its review, or "" when none
+// has. The Claude reviewer is named by its review's first line
+// (claudeMark), never by the login, which is dk's: a review from dk's login
+// without it is dk's.
+func reviewOn(p pr) (string, say) {
 	for _, r := range p.Reviews {
 		if r.Author.Login == claude.login && strings.HasPrefix(r.Body, claudeMark) {
-			return claude.name
+			return claude.name, r
 		}
 		for _, b := range rotation {
 			if r.Author.Login == b.login && (b.refuses == nil || !b.refuses.MatchString(r.Body)) {
-				return b.name
+				return b.name, r
 			}
 		}
 	}
 	for _, c := range p.Comments {
 		if c.Author.Login == codex.login && strings.HasPrefix(uncommented(c.Body), "Codex Review:") {
-			return codex.name
+			return codex.name, c
 		}
 	}
-	return ""
+	return "", say{}
 }
 
 // uncommented is body without its leading HTML comments, such as the
@@ -644,11 +650,11 @@ func reviewNotes(prs []pr, now time.Time) (notes []string, ack func()) {
 		}
 	}
 	for _, b := range held {
-		line := b.String() + ": it resumes then, or sooner with flex capacity or credits on its plan at " + plans[b.name]
+		line := b.String() + ": it resumes then, or sooner with flex capacity or credits on its plan at " + pages[b.name]
 		switch {
 		case strings.HasPrefix(b.why, silentWhy):
 			line = b.String() + ": sdlc asks the next bot in turn until then"
-		case strings.Contains(b.why, plans[b.name]):
+		case strings.Contains(b.why, pages[b.name]):
 			line = b.String() // its why says what to do
 		}
 		note(b.name, cmp.Or(b.why, b.until), line)
@@ -673,11 +679,14 @@ func seenFile() string {
 	return filepath.Join(filepath.Dir(benchFile()), "seen.tsv")
 }
 
-// plans is where each bot's plan, flex capacity or credits are bought.
-var plans = map[string]string{
-	"cubic":   "https://www.cubic.dev/settings",
+// pages is each reviewer's usage page, where its share shows and its plan,
+// flex capacity or credits are bought: quota.tsv's last column, and where
+// a bench note sends dk.
+var pages = map[string]string{
+	"cubic":   "https://www.cubic.dev/settings/billing",
 	"codex":   "https://chatgpt.com/codex/settings/usage",
-	"copilot": "https://github.com/settings/copilot",
+	"copilot": "https://github.com/settings/copilot/features",
+	"claude":  "https://claude.ai/settings/usage",
 }
 
 // writeSeen puts causes in seenFile, or removes it when there are none.
