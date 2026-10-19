@@ -54,6 +54,8 @@ func (w Watch) run(ctx context.Context, in io.Reader, out io.Writer) int {
 	if err != nil {
 		return 0
 	}
+	// the sweep's status file names its repo so; two bare repos in one
+	// folder share it until sweep.go keys it by common (bug sdlc-dsv.6)
 	repo := filepath.Dir(common)
 	if top, err := command(ctx, "git", "rev-parse", "--show-toplevel"); err != nil || !exists(filepath.Join(top, ".beads")) {
 		return 0
