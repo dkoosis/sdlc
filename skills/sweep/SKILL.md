@@ -7,13 +7,13 @@ With no argument, run `sdlc sweep`. With a time (`/sdlc:sweep 30m`, or
 "sweep for two hours"), run `sdlc sweep -t <time>`; `/sdlc:sweep 0` runs
 `sdlc sweep -t 0`, which merges PRs and builds nothing.
 
-It merges each open PR merge allows, then builds the epic's next bead,
-then any ready bead in the repo, in bd's priority order, one builder at
-a time within the limits `sdlc sweep --help` lists, until the time is up
-or nothing is left. After each bead it gives the PRs it has shipped
-their step again, so it answers the findings bots leave on them. A sweep outlasts a foreground command, so run it in
-the background with its output unfiltered (no `tail`, no `head`), and
-watch that output with the Monitor tool, one event per line that does
-not start with two spaces (those are the builder's narration). Relay each
-line as it comes, as it is: each PR merged or held and why, and one line
-per bead it passed over and why; those are the questions left for dk.
+Run it in the background, say so in one line, and end the turn. Do not
+wait on it or relay its output: the Stop hook's `sdlc watch` wakes the
+session with a system reminder of stderr lines.
+
+- `sweep ended: …`, then a line for each PR and bead it did: relay them to
+  dk as they are. These are the questions left for him.
+- `#<n> <title>: <step>[: why]`, a PR whose step changed: take the step.
+  `merge`: `sdlc merge <n>`. `fix`: answer its findings with
+  `/sdlc:findings`. `ask`, `update`, `wait`: `sdlc merge <n>` says what to
+  do. `dk`: tell him why. `merged`, `closed`: nothing.
