@@ -217,7 +217,7 @@ func openPRs(ctx context.Context) ([]pr, string) {
 	gh, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	var prs []pr
-	if err := ghJSON(gh, &prs, "pr", "list", "--state", "open", "--json", prFields); err != nil {
+	if err := ghJSON(gh, &prs, "pr", "list", "--state", "open", "--limit", "1000", "--json", prFields); err != nil {
 		return nil, "GitHub unavailable: " + why(gh, err)
 	}
 	var wg sync.WaitGroup

@@ -10,6 +10,9 @@ writes.
 ## Read
 
 Take every step before you print; a review that skips one is not done.
+Run each command below alone, one to a Bash call, as written: a call
+that chains commands (`&&`, `;`, `|`) or runs any other is refused. Read
+files with Read. If a call is refused, run its commands one at a time.
 
 1. The diff: `git diff <base>...HEAD`, with the base you are given, or
    main. `git log <base>..HEAD` says what it means to do.

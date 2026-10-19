@@ -53,7 +53,9 @@ func outcomes(ctx context.Context) (string, error) {
 	t := count(prs, remarks, commits)
 	es := blamed(prs, fixes)
 	var b strings.Builder
-	b.WriteString(prLines(prs, reworked(prs, reverts(log, all), es)))
+	rework := reworked(prs, reverts(log, all), es)
+	b.WriteString(prLines(prs, rework))
+	b.WriteString(shapeLines(prs, rework, byID))
 	b.WriteString(addressed(t))
 	b.WriteString(escaped(prs, remarks, t.done, es))
 	b.WriteString(followed(hs, byID, all, time.Now()))
@@ -90,6 +92,25 @@ func prLines(prs []pr, rework map[int]string) string {
 		}
 	}
 	return b.String()
+}
+
+// shapeLines is the rework rate of PRs that closed a bead of shape 2 apart
+// from every other PR, one that closes no bead included.
+func shapeLines(prs []pr, rework map[int]string, byID map[string]bead) string {
+	var redone, total [2]int // [0] new-shape, [1] older
+	for _, p := range prs {
+		g := 1
+		for _, id := range closes(p.Body) {
+			if fmt.Sprint(byID[id].Metadata["shape"]) == "2" {
+				g = 0
+			}
+		}
+		total[g]++
+		if _, ok := rework[p.Number]; ok {
+			redone[g]++
+		}
+	}
+	return fmt.Sprintf("rework rate, new-shape beads: %d of %d\nrework rate, older beads: %d of %d\n", redone[0], total[0], redone[1], total[1])
 }
 
 // scored finds the score in a rating's reason (weight, review.go).
