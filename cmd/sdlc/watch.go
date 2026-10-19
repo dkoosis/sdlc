@@ -56,8 +56,6 @@ func (w Watch) run(ctx context.Context, in io.Reader, out io.Writer) int {
 	if err != nil {
 		return 0
 	}
-	// the sweep's status file names its repo so; two bare repos in one
-	// folder share it until sweep.go keys it by common (bug sdlc-dsv.6)
 	repo := filepath.Dir(common)
 	if top, err := command(ctx, "git", "rev-parse", "--show-toplevel"); err != nil || !exists(filepath.Join(top, ".beads")) && !exists(filepath.Join(repo, ".beads")) {
 		return 0
@@ -77,7 +75,7 @@ func (w Watch) run(ctx context.Context, in io.Reader, out io.Writer) int {
 		until:  time.Now().Add(w.For),
 		open:   watchedPRs,
 		step:   prStepOf,
-		sweep:  func() *progress { return readSweep(repo) },
+		sweep:  func() *progress { return readSweep(common) },
 		parent: os.Getppid,
 	})
 	if len(lines) == 0 {
@@ -203,12 +201,13 @@ func prStepOf(ctx context.Context, n int) (prStep, error) {
 	return prStep{title: p.Title, do: do, why: why}, nil
 }
 
-// readSweep is the sweep's status file when it is repo's sweep; a missing or
-// half-written file, or another repo's sweep, is none.
-func readSweep(repo string) *progress {
+// readSweep is the sweep's status file when it is the sweep of the repo whose
+// common git dir is common; a missing or half-written file, or another
+// repo's sweep, is none.
+func readSweep(common string) *progress {
 	data, err := os.ReadFile(filepath.Join(filepath.Dir(sweepLog("")), "status.json"))
 	var p progress
-	if err != nil || json.Unmarshal(data, &p) != nil || p.Repo != repo {
+	if err != nil || json.Unmarshal(data, &p) != nil || p.Repo != common {
 		return nil
 	}
 	return &p

@@ -750,7 +750,7 @@ type item struct {
 
 func newProgress(ctx context.Context) *progress {
 	common, _ := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
-	p := &progress{PID: os.Getpid(), Repo: filepath.Dir(common), Done: []item{}}
+	p := &progress{PID: os.Getpid(), Repo: common, Done: []item{}}
 	p.save()
 	return p
 }

@@ -211,6 +211,24 @@ func TestReadSweep(t *testing.T) {
 	}
 }
 
+// Two bare repos in one folder each have their own sweep: b's watch does not
+// take a's.
+func TestReadSweepTwoBareReposOneFolder(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	x, _ := filepath.EvalSymlinks(t.TempDir())
+	for _, r := range []string{"a.git", "b.git"} {
+		must(t, exec.Command("git", "init", "-q", "--bare", filepath.Join(x, r)).Run())
+	}
+	t.Chdir(filepath.Join(x, "a.git"))
+	newProgress(t.Context())
+	if readSweep(filepath.Join(x, "a.git")) == nil {
+		t.Error("a's watch did not read a's sweep")
+	}
+	if readSweep(filepath.Join(x, "b.git")) != nil {
+		t.Error("b's watch took a's sweep")
+	}
+}
+
 // One watcher per key, a repo and a session: one that runs holds the lock,
 // and a second that cannot make it let go exits; a file left by a watcher
 // that died is taken over, with the new pid in it.
