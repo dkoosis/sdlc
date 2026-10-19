@@ -285,6 +285,33 @@ func TestRework(t *testing.T) {
 	}
 }
 
+// A PR is new-shape when a bead it closes has metadata shape 2 (a string or
+// a number); every other PR, one that closes no bead too, is older. Each
+// line counts the reworked PRs of its group.
+func TestReworkByShape(t *testing.T) {
+	byID := map[string]bead{
+		"s-1": {ID: "s-1", Metadata: map[string]any{"shape": "2"}},
+		"s-2": {ID: "s-2", Metadata: map[string]any{"shape": float64(2)}},
+		"s-3": {ID: "s-3"},
+	}
+	prs := []pr{
+		{Number: 1, Body: "Closes: s-1"},
+		{Number: 2, Body: "Closes: s-3"},
+		{Number: 3, Body: "no bead"},
+		{Number: 4, Body: "Closes: s-2"},
+	}
+	got := shapeLines(prs, map[int]string{1: "fixed by #9", 3: "fixed by #9"}, byID)
+	want := "rework rate, new-shape beads: 1 of 2\nrework rate, older beads: 1 of 2\n"
+	if got != want {
+		t.Errorf("shapeLines =\n%s\nwant\n%s", got, want)
+	}
+	got = shapeLines(prs[:2], map[int]string{1: "fixed by #9"}, byID)
+	want = "rework rate, new-shape beads: 1 of 1\nrework rate, older beads: 0 of 1\n"
+	if got != want {
+		t.Errorf("shapeLines =\n%s\nwant\n%s", got, want)
+	}
+}
+
 // A rated PR whose rating gh cannot read fails the report, so it is not
 // counted as unrated.
 func TestOutcomesFailsOnUnreadRating(t *testing.T) {
