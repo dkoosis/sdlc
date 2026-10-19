@@ -52,11 +52,11 @@ func TestRateHeadStopsOnHungRead(t *testing.T) {
 // and it failed unsaid (sdlc-sow.19). Here the index and the write together
 // take longer than the write's own wait.
 func TestRatedAfterSlowIndex(t *testing.T) {
-	shorten(t, &sourceWait, 300*time.Millisecond)
+	shorten(t, &sourceWait, 600*time.Millisecond)
 	fakeBins(t, t.TempDir(), map[string]string{
 		"git":   "echo abc",
-		"snipe": `[ "$1" = index ] && sleep 0.7` + "\n" + `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'` + "\nexit 0",
-		"gh":    "sleep 0.4",
+		"snipe": `[ "$1" = index ] && sleep 0.9` + "\n" + `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'` + "\nexit 0",
+		"gh":    "sleep 0.7",
 	})
 	p := rated(t.Context(), pr{Number: 7, Head: "abc", Branch: "feat", Files: []file{{Path: "cmd/x.go", Additions: 10}}})
 	if !strings.HasPrefix(p.Rating, "medium: snipe scores it 0.30") {
