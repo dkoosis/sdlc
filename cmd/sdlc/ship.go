@@ -19,7 +19,8 @@ import (
 
 // Ship pushes the branch and opens its PR from its bead (SPEC.md, R15).
 // Run again on a branch whose PR is open, it pushes and, given a body,
-// checks it and replaces the PR's. It pushes nothing while make check fails
+// checks it and replaces the PR's; given none, it replaces the body's
+// Pre-push review section. It pushes nothing while make check fails
 // or a fresh review has a P1 or P2 that is neither fixed nor declined
 // (sdlc-c6t.3).
 type Ship struct {
@@ -47,7 +48,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 		}
 	}
 	var open []pr
-	if err := ghJSON(ctx, &open, "pr", "list", "--head", branch, "--state", "open", "--json", "number"); err != nil {
+	if err := ghJSON(ctx, &open, "pr", "list", "--head", branch, "--state", "open", "--json", "number,body"); err != nil {
 		return err
 	}
 	text, err := io.ReadAll(in)
@@ -74,6 +75,8 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 	}
 	if body != "" {
 		body, _ = prBody(strings.TrimSpace(string(text))+"\n\n## Pre-push review\n\n"+section, closes) // the body passed above
+	} else {
+		body = withSection(open[0].Body, section)
 	}
 	// A branch rebased on main replaces its own commits. The lease, with
 	// --force-if-includes, still refuses to drop a commit pushed by anyone
@@ -112,6 +115,20 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 	return write(out, said)
 }
 
+// withSection is body with its Pre-push review section's text, up to the
+// next blank line, replaced by section; "" when body has no such section.
+func withSection(body, section string) string {
+	const head = "## Pre-push review\n\n"
+	before, after, ok := strings.Cut(body, head)
+	if !ok {
+		return ""
+	}
+	if i := strings.Index(after, "\n\n"); i >= 0 {
+		return before + head + section + after[i+1:]
+	}
+	return before + head + section
+}
+
 // makeCheck runs make check, in a repo with a Makefile, and when it fails
 // says so with the last 20 lines it printed, the failing target's.
 func makeCheck(ctx context.Context) error {
@@ -133,14 +150,14 @@ func makeCheck(ctx context.Context) error {
 // review has a fresh Claude read the branch against origin/main before
 // the push, and returns the PR body's Pre-push review section, what to
 // print, and whether the push is refused: while a P1 or P2 is not declined
-// by a --despite naming its title. What it prints ends in the review's
-// closing line, which carries its cost for the sweep. A review that cannot
-// run refuses nothing; the section says why. Each read's cost, and each
-// refused read's count of open P1s and P2s, are added up by branch: each
-// open one was fixed since, or is declined now. The section's first line
-// is the model, what the branch's reads cost, the findings (this read's
-// and those fixed), and how many were fixed and declined, in the form
-// --outcomes reads back (prePush).
+// by a --despite naming one of its titles. What it prints ends in the
+// review's closing line, which carries its cost for the sweep. A review that
+// cannot run refuses nothing; the section says why. Each read's cost, and
+// each P1 and P2 found (seen), are kept by branch: one an earlier read found
+// that this read does not was fixed. The section's first line is the model,
+// what the branch's reads cost, the findings (this read's and those fixed),
+// and how many were fixed and declined, in the form --outcomes reads back
+// (prePush).
 func (s Ship) review(ctx context.Context, branch string) (section, said string, refused bool) {
 	rd, err := Review{Base: "origin/main"}.review(ctx)
 	if err != nil {
@@ -149,40 +166,76 @@ func (s Ship) review(ctx context.Context, branch string) (section, said string, 
 	if rd.model == "" {
 		return rd.String() + "\n", "", false // nothing ran, so nothing to say
 	}
+	answered := reviewPath(branch, ".answered")
+	var st struct {
+		Spent float64
+		Seen  []seen
+	}
+	n, _ := os.ReadFile(answered)
+	if json.Unmarshal(n, &st) != nil {
+		_, _ = fmt.Sscan(string(n), new(int), &st.Spent) // an older file holds a count and the cost
+	}
+	st.Spent += rd.cost
+	still := make([]bool, len(st.Seen)) // whether this read found it again
 	var found, listed strings.Builder
-	blocking, open := 0, 0
+	declined := 0
 	for _, f := range rd.findings {
 		at := fmt.Sprintf("%s %s:%d %s", f.Severity, f.Path, f.Line, f.Title)
-		why, declined := s.declined(f.Title)
-		switch {
-		case !f.blocks():
+		i := slices.IndexFunc(st.Seen, func(e seen) bool { return e.is(f) })
+		if i >= 0 && i < len(still) {
+			still[i] = true
+		}
+		if !f.blocks() {
 			fmt.Fprintf(&listed, "- %s\n", at)
-		case declined:
-			blocking++
+			continue
+		}
+		if i < 0 {
+			i, st.Seen = len(st.Seen), append(st.Seen, seen{Path: f.Path})
+		}
+		e := &st.Seen[i]
+		e.Line = f.Line // lines shift with each fix
+		if !slices.Contains(e.Titles, f.Title) {
+			e.Titles = append(e.Titles, f.Title)
+		}
+		if why, ok := s.declined(e.Titles); ok {
+			declined++
 			fmt.Fprintf(&listed, "- declined %s: %s\n", at, why)
-		default:
-			blocking, open = blocking+1, open+1
+		} else {
 			refused = true
 			fmt.Fprintf(&found, "%s\n  %s\n", at, f.Body)
 		}
 	}
-	answered := reviewPath(branch, ".answered")
-	n, _ := os.ReadFile(answered)
-	var was int
-	var spent float64
-	_, _ = fmt.Sscan(string(n), &was, &spent) // an older file holds the count alone
-	spent += rd.cost
-	_ = os.WriteFile(answered, fmt.Appendf(nil, "%d %.4f", was+open, spent), 0o644) // unwritten, they go uncounted
-	fixed := max(was-blocking, 0)
-	section = fmt.Sprintf("%s, $%.2f: %d findings, %d fixed, %d declined\n%s", rd.model, spent, len(rd.findings)+fixed, fixed, blocking-open, listed.String())
+	j, _ := json.Marshal(st)
+	_ = os.WriteFile(answered, j, 0o644) // unwritten, they go uncounted
+	fixed := 0
+	for _, again := range still {
+		if !again {
+			fixed++
+		}
+	}
+	section = fmt.Sprintf("%s, $%.2f: %d findings, %d fixed, %d declined\n%s", rd.model, st.Spent, len(rd.findings)+fixed, fixed, declined, listed.String())
 	return section, found.String() + rd.String() + "\n", refused
 }
 
-// declined is the why of the --despite that names title, if one does.
-func (s Ship) declined(title string) (string, bool) {
+// seen is a P1 or P2 a read of the branch found: where it was last read,
+// and each title it was read under, as the reviewer rewords it each read.
+type seen struct {
+	Path   string
+	Line   int
+	Titles []string
+}
+
+// is reports whether f is the finding e: in its file, within 10 lines.
+// Its limit: two findings within 10 lines of each other in one file are one.
+func (e seen) is(f finding) bool { return e.Path == f.Path && max(e.Line-f.Line, f.Line-e.Line) <= 10 }
+
+// declined is the why of the --despite that names one of titles, if one does.
+func (s Ship) declined(titles []string) (string, bool) {
 	for _, d := range s.Despite {
-		if why, ok := strings.CutPrefix(d, title+":"); ok && strings.TrimSpace(why) != "" {
-			return strings.TrimSpace(why), true
+		for _, t := range titles {
+			if why, ok := strings.CutPrefix(d, t+":"); ok && strings.TrimSpace(why) != "" {
+				return strings.TrimSpace(why), true
+			}
 		}
 	}
 	return "", false
