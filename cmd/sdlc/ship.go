@@ -26,7 +26,7 @@ import (
 type Ship struct {
 	Closes  []string `required:"" help:"The beads the PR closes, or none."`
 	Title   string   `required:"" help:"The PR's title: the bead's title behind its type, as in 'feat: …'."`
-	Despite []string `help:"A finding of the review declined, as '<finding title>: <why it stands>'; once for each."`
+	Despite []string `sep:"none" help:"A finding of the review declined, as '<finding title>: <why it stands>'; once for each."`
 }
 
 func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
