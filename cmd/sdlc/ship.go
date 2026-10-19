@@ -181,13 +181,13 @@ func (s Ship) review(ctx context.Context, branch string) (section, said string, 
 	declined := 0
 	for _, f := range rd.findings {
 		at := fmt.Sprintf("%s %s:%d %s", f.Severity, f.Path, f.Line, f.Title)
-		i := slices.IndexFunc(st.Seen, func(e seen) bool { return e.is(f) })
-		if i >= 0 && i < len(still) {
-			still[i] = true
-		}
 		if !f.blocks() {
 			fmt.Fprintf(&listed, "- %s\n", at)
 			continue
+		}
+		i := slices.IndexFunc(st.Seen, func(e seen) bool { return e.is(f) })
+		if i >= 0 && i < len(still) {
+			still[i] = true
 		}
 		if i < 0 {
 			i, st.Seen = len(st.Seen), append(st.Seen, seen{Path: f.Path})
