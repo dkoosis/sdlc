@@ -282,22 +282,37 @@ func TestWatchRunExitsWhenHeadless(t *testing.T) {
 	}
 }
 
-// A worktree whose .beads bd tracks arms a watch, though its main repo is
-// bare and holds none.
+// A worktree arms a watch where bd tracks the repo: its .beads is in the
+// worktree, though the main repo is bare and holds none, or in the main
+// checkout only, where git does not track it.
 func TestWatchRunArmsInWorktreeOfBareRepo(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("SDLC_HEADLESS", "")
 	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
-	dir := t.TempDir()
-	for _, args := range [][]string{{"init", "-q", "--bare", dir + "/r.git"}, {"-C", dir + "/r.git", "worktree", "add", "-q", dir + "/wt"}} {
-		must(t, exec.Command("git", args...).Run())
-	}
-	must(t, os.MkdirAll(dir+"/wt/.beads", 0o755))
-	t.Chdir(dir + "/wt")
 	fakeBins(t, t.TempDir(), map[string]string{"gh": "echo '[]'"})
-	start := time.Now()
-	if code := (Watch{Every: time.Hour, For: 300 * time.Millisecond}).run(t.Context(), strings.NewReader(""), io.Discard); code != 0 || time.Since(start) < 300*time.Millisecond {
-		t.Errorf("exited %d after %s; want 0 at its deadline", code, time.Since(start))
+	for _, c := range []struct {
+		name, beads string
+		git         [][]string
+	}{
+		{"a bare repo", "wt", [][]string{{"init", "-q", "--bare", "r.git"}, {"-C", "r.git", "worktree", "add", "-q", "../wt"}}},
+		{".beads untracked in the main checkout", "r", [][]string{{"init", "-q", "r"}, {"-C", "r", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"}, {"-C", "r", "worktree", "add", "-q", "../wt"}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for _, args := range c.git {
+				cmd := exec.Command("git", args...)
+				cmd.Dir, cmd.Env = dir, append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("git %v: %v\n%s", args, err, out)
+				}
+			}
+			must(t, os.MkdirAll(dir+"/"+c.beads+"/.beads", 0o755))
+			t.Chdir(dir + "/wt")
+			start := time.Now()
+			if code := (Watch{Every: time.Hour, For: 300 * time.Millisecond}).run(t.Context(), strings.NewReader(""), io.Discard); code != 0 || time.Since(start) < 300*time.Millisecond {
+				t.Errorf("exited %d after %s; want 0 at its deadline", code, time.Since(start))
+			}
+		})
 	}
 }
 
