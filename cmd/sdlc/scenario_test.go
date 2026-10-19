@@ -1026,10 +1026,10 @@ func TestScenarioShipPostsClaudeReview(t *testing.T) {
 		"a line GitHub refuses": {result(finds), "", "yes", ", sonnet: 2 findings, posted on #10", false,
 			[]string{`"line":2`, `"body":"Review: claude/sonnet\n\n2 findings, each a comment of its own","comments":[]`,
 				`{"body":"Review: claude/sonnet · P2 · a wrong sum\n\nx","commit_id":"`, `","path":"cmd/x.go","subject_type":"file"}`, `","path":"cmd/y.go","subject_type":"file"}`}},
-		"a comment GitHub refuses too": {result(finds), "", "partly", ", sonnet: 2 findings, posted on #10; 1 of 2 findings could not be posted: P3 cmd/y.go:9 a lost error", false,
-			[]string{`"body":"Review: claude/sonnet\n\n2 findings, each a comment of its own","comments":[]`, `","path":"cmd/x.go","subject_type":"file"}`}},
-		"a comment of each refused": {result(finds), "", "both", ", sonnet: 2 findings, posted on #10; 2 of 2 findings could not be posted: P2 cmd/x.go:2 a wrong sum: gh api: exit status 1: HTTP 500; P3 cmd/y.go:9 a lost error: gh api: exit status 1: HTTP 500", false,
-			[]string{`"body":"Review: claude/sonnet\n\n2 findings, each a comment of its own","comments":[]`}},
+		"a comment GitHub refuses too": {result(finds), "", "partly", "not posted, claude's review: 1 of 2 findings could not be posted: P3 cmd/y.go:9 a lost error", false,
+			[]string{`","path":"cmd/x.go","subject_type":"file"}`}},
+		"a comment of each refused": {result(finds), "", "both", "not posted, claude's review: 2 of 2 findings could not be posted: P2 cmd/x.go:2 a wrong sum: gh api: exit status 1: HTTP 500; P3 cmd/y.go:9 a lost error: gh api: exit status 1: HTTP 500", false,
+			[]string{`"line":2`}},
 		"the post fails for another reason": {result(finds), "", "transient", "not posted, claude's review: gh api: exit status 1: HTTP 502", false,
 			[]string{`"body":"Review: claude/sonnet\n\n2 findings, each on its line"`}},
 		"already on the PR": {result(finds), `,"reviews":[{"author":{"login":"dkoosis"},"body":"Review: claude/sonnet\n\nnone found"}]`, "", "", false, nil},
@@ -1078,6 +1078,11 @@ cat "$WORLD/answer"`)
 					t.Errorf("ship posted a review: %s", posted)
 				}
 				return
+			}
+			if tt.lineFails == "partly" || tt.lineFails == "both" {
+				if strings.Contains(string(posted), "each a comment of its own") || strings.Contains(got, "posted on #10") {
+					t.Errorf("a summary marks the PR reviewed with a finding lost:\n%s\n%s", got, posted)
+				}
 			}
 			if n := strings.Count(string(posted), "\n"); tt.lineFails == "transient" && n != 1 {
 				t.Errorf("%d posts, want the one that failed:\n%s", n, posted)

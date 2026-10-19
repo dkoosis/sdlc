@@ -344,11 +344,10 @@ func claudeReview(ctx context.Context, p pr, dir string) (string, float64) {
 			return "#" + n + " was reviewed by " + by + " while claude read it: posted nothing\n", rd.cost
 		}
 	}
-	missed, err := postReview(ctx, p, rd)
-	if err != nil {
+	if err := postReview(ctx, p, rd); err != nil {
 		return "not posted, claude's review: " + err.Error() + "; the next sweep, or sdlc review --pr " + n + ", tries again\n", rd.cost
 	}
-	return rd.String() + ", posted on #" + n + missed + "\n", rd.cost
+	return rd.String() + ", posted on #" + n + "\n", rd.cost
 }
 
 // claudeReviewAt is claudeReview on p's head checked out in a worktree of
@@ -375,13 +374,14 @@ func claudeReviewAt(ctx context.Context, p pr) (string, float64) {
 // postReview posts rd on p as one review from dk's login whose first
 // line names the reviewer, with a comment on each finding's line. GitHub
 // refuses the whole review (HTTP 422) when a finding's line is not in the diff; then
-// the review goes up first, with no comments, as the record that p is
-// reviewed, and each finding follows as a comment of its own: on its line,
-// else on its file, else on p's first file, saying where it is. Each is so
-// a thread, which merge waits on (unanswered). A finding that cannot be
-// posted is named in what is returned, and not posted again: the review is
-// on p, so no later read repeats the ones that are.
-func postReview(ctx context.Context, p pr, rd reading) (missed string, err error) {
+// each finding goes up as a comment of its own: on its line, else on its
+// file, else on p's first file, saying where it is. Each is so a thread,
+// which merge waits on (unanswered). The summary review, which marks p as
+// reviewed, goes up last, and only when every finding is on p. When one
+// cannot be posted, no summary is, and the error names it, so nothing marks
+// p reviewed and the next read posts again; a finding already up may then
+// be posted twice, each copy a thread that gets answered.
+func postReview(ctx context.Context, p pr, rd reading) error {
 	mark := claudeMark + rd.model
 	post := func(path string, payload map[string]any) error {
 		payload["commit_id"] = p.Head
@@ -401,12 +401,9 @@ func postReview(ctx context.Context, p pr, rd reading) (missed string, err error
 	if len(comments) > 0 {
 		body = fmt.Sprintf("%s\n\n%d findings, each on its line", mark, len(comments))
 	}
-	err = post("/reviews", map[string]any{"event": "COMMENT", "body": body, "comments": comments})
+	err := post("/reviews", map[string]any{"event": "COMMENT", "body": body, "comments": comments})
 	if err == nil || len(comments) == 0 || !strings.Contains(err.Error(), "HTTP 422") {
-		return "", err // only a refused line falls back; any other failure posted nothing, so the next read posts it all
-	}
-	if err := post("/reviews", map[string]any{"event": "COMMENT", "body": fmt.Sprintf("%s\n\n%d findings, each a comment of its own", mark, len(comments)), "comments": []any{}}); err != nil {
-		return "", err // nothing is on p, so the next read posts it all
+		return err // only a refused line falls back; any other failure posted nothing, so the next read posts it all
 	}
 	var failed []string
 	for i, c := range comments {
@@ -423,9 +420,9 @@ func postReview(ctx context.Context, p pr, rd reading) (missed string, err error
 		}
 	}
 	if len(failed) > 0 {
-		missed = fmt.Sprintf("; %d of %d findings could not be posted: %s", len(failed), len(comments), strings.Join(failed, "; "))
+		return fmt.Errorf("%d of %d findings could not be posted: %s", len(failed), len(comments), strings.Join(failed, "; "))
 	}
-	return missed, nil
+	return post("/reviews", map[string]any{"event": "COMMENT", "body": fmt.Sprintf("%s\n\n%d findings, each a comment of its own", mark, len(comments)), "comments": []any{}})
 }
 
 // prBody is the PR's body: what the session wrote, then a Closes line for
