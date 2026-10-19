@@ -6,6 +6,8 @@ set -e
 root=$(cd "$(dirname "$0")/.." && pwd)
 exe="$root/.bin/sdlc"
 if [ ! -x "$exe" ] || [ -n "$(find "$root/cmd/sdlc" "$root/skills/review" "$root/review.go" "$root/go.mod" "$root/go.sum" -newer "$exe" | head -1)" ]; then
-	make -s -C "$root" build >&2
+	# a failed build exits 2, which refuses a guarded call; watch's 2 would
+	# wake the session from its Stop hook to fail again, so it exits 1
+	make -s -C "$root" build >&2 || { [ "$1" = watch ] && exit 1; exit 2; }
 fi
 exec "$exe" "$@"

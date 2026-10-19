@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -39,13 +40,15 @@ func (w Watch) Validate() error {
 // checks its parent.
 const statusEvery = 5 * time.Second
 
-// run watches the repo the working directory is in and is the exit code:
-// 2 with lines on out, else 0. Never 1: a hook's exit 1 shows dk a hook
-// error, and a watch that cannot read gh has nothing to say; the next Stop
-// starts another. A headless claude (a sweep's builder, or claude -p, whose
-// entrypoint is sdk-cli) has no one to wake: it waits for the hook and is
-// woken by it, up to nine times. A repo bd does not track is not sdlc's.
-func (w Watch) run(ctx context.Context, out io.Writer) int {
+// run watches the repo the working directory is in, for the session the
+// Stop hook's input, in, names, and is the exit code: 2 with lines on out,
+// else 0. Never 1: a hook's exit 1 shows dk a hook error, and a watch that
+// cannot read gh has nothing to say; the next Stop starts another. A
+// headless claude (a sweep's builder, or claude -p, whose entrypoint is
+// sdk-cli) has no one to wake: it waits for the hook and is woken by it, up
+// to nine times. A repo bd does not track, in the worktree or in its main
+// checkout (.beads may be untracked there), is not sdlc's.
+func (w Watch) run(ctx context.Context, in io.Reader, out io.Writer) int {
 	if os.Getenv("SDLC_HEADLESS") != "" || strings.HasPrefix(os.Getenv("CLAUDE_CODE_ENTRYPOINT"), "sdk") {
 		return 0
 	}
@@ -53,11 +56,17 @@ func (w Watch) run(ctx context.Context, out io.Writer) int {
 	if err != nil {
 		return 0
 	}
+	// the sweep's status file names its repo so; two bare repos in one
+	// folder share it until sweep.go keys it by common (bug sdlc-dsv.6)
 	repo := filepath.Dir(common)
-	if !exists(filepath.Join(repo, ".beads")) {
+	if top, err := command(ctx, "git", "rev-parse", "--show-toplevel"); err != nil || !exists(filepath.Join(top, ".beads")) && !exists(filepath.Join(repo, ".beads")) {
 		return 0
 	}
-	lock, ok := watchLock(repo)
+	// a newer watch's SIGTERM ends this one quietly, unless it has lines
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM)
+	defer stop()
+	// one watch per session in each repo: a newer one replaces only its own
+	lock, ok := watchLock(filepath.Join(common, session(in)))
 	if !ok {
 		return 0
 	}
@@ -250,13 +259,19 @@ func alive(pid int) bool {
 	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
-// watchLock takes the repo's watch lock, a file under the state directory
-// holding the watcher's pid, and is the open file, which holds it until
-// closed, and whether it was taken. The pid is a beacon for anyone looking;
+// lockWait is how long a watch waits for the watch it replaces to let go.
+var lockWait = 5 * time.Second
+
+// watchLock takes the watch lock for key, a repo's git common dir and a
+// session: a file under the state directory holding the watcher's pid. It
+// is the open file, which holds it until closed, and whether it was taken. The pid is a beacon for anyone looking;
 // the lock is an flock, which the kernel lets go when the watcher dies, so
 // a dead watcher's file is taken over and no two watchers can both take it.
-func watchLock(repo string) (*os.File, bool) {
-	path := filepath.Join(filepath.Dir(benchFile()), "watch", strings.ReplaceAll(strings.Trim(repo, "/"), "/", "-")+".pid")
+// A live watcher is sent SIGTERM and replaced: it read the open PRs and
+// their steps at an earlier turn's end, so it misses a PR opened since and
+// would wake the session with a step the session took itself.
+func watchLock(key string) (*os.File, bool) {
+	path := filepath.Join(filepath.Dir(benchFile()), "watch", strings.ReplaceAll(strings.Trim(key, "/"), "/", "-")+".pid")
 	if os.MkdirAll(filepath.Dir(path), 0o755) != nil {
 		return nil, false
 	}
@@ -264,7 +279,20 @@ func watchLock(repo string) (*os.File, bool) {
 	if err != nil {
 		return nil, false
 	}
-	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil || f.Truncate(0) != nil {
+	take := func() bool { return syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil }
+	if !take() {
+		b, _ := os.ReadFile(path)
+		if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && pid != os.Getpid() {
+			_ = syscall.Kill(pid, syscall.SIGTERM)
+		}
+		for until := time.Now().Add(lockWait); !take(); time.Sleep(50 * time.Millisecond) {
+			if time.Now().After(until) {
+				_ = f.Close()
+				return nil, false
+			}
+		}
+	}
+	if f.Truncate(0) != nil {
 		_ = f.Close()
 		return nil, false
 	}
