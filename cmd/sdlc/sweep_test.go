@@ -266,6 +266,9 @@ func TestSweepPRsListsAll(t *testing.T) {
 	if err := (Sweep{}).sweepPRs(t.Context(), io.Discard, nil, map[int]int{}); err != nil {
 		t.Errorf("sweepPRs = %v; want gh pr list given a limit past gh's 30", err)
 	}
+	if _, note := openPRs(t.Context()); note != "" {
+		t.Errorf("openPRs = %q; want gh pr list given a limit past gh's 30", note)
+	}
 }
 
 // The fix prompt's ship command keeps the PR's title as the shell reads
