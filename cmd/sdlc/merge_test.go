@@ -74,7 +74,7 @@ func TestMergeRefusal(t *testing.T) {
 func TestLandKeepsGoing(t *testing.T) {
 	dir := t.TempDir()
 	script := `[ "$(basename $0)" = "$FAILS" ] || exit 0; [ "$1" = branch ] && echo main || exit 1`
-	for _, name := range []string{"gh", "bd", "git"} {
+	for _, name := range []string{"gh", "bd", "git", "claude"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -105,7 +105,7 @@ func TestLandLeavesCheckout(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "gh.log")
 	gh := `[ "$1" = repo ] && echo https://ghe.example/o/r && exit 0; echo "$@" >> ` + log
-	for name, body := range map[string]string{"gh": gh, "bd": "exit 0", "git": "echo main"} {
+	for name, body := range map[string]string{"gh": gh, "bd": "exit 0", "git": "echo main", "claude": "exit 1"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
 			t.Fatal(err)
 		}

@@ -345,7 +345,7 @@ func rateHead(ctx context.Context, branch string) (pr, error) {
 }
 
 // headWait is how long ship waits for GitHub to show the head it pushed.
-const headWait = 10 * time.Second
+var headWait = 10 * time.Second
 
 // askBot asks the bot whose turn p is (awaits) to review it, once, as soon
 // as it is open, so a PR dk merges on GitHub has had its bot asked; merge
