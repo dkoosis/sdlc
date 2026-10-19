@@ -220,7 +220,7 @@ func TestSweepEnds(t *testing.T) {
 	files := map[string]string{
 		"git": "#!/bin/sh\n",
 		"bd":  "#!/bin/sh\nexit 1\n",
-		"gh":  "#!/bin/sh\ncase \"$*\" in 'pr list --state open --json number,isDraft') cp " + status + " " + dir + "/during.json; sleep 1.1; echo '[]';; *) exit 1;; esac\n",
+		"gh":  "#!/bin/sh\ncase \"$*\" in 'pr list --state open --limit 1000 --json number,isDraft') cp " + status + " " + dir + "/during.json; sleep 1.1; echo '[]';; *) exit 1;; esac\n",
 	}
 	for name, src := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o755); err != nil {
@@ -257,6 +257,14 @@ func TestReviewCost(t *testing.T) {
 	must(t, os.WriteFile(log, []byte(strings.Join(lines, "\n")+"\n"), 0o644))
 	if got := strconv.FormatFloat(reviewCost(log), 'f', 2, 64); got != "0.42" {
 		t.Errorf("got $%s, want $0.42", got)
+	}
+}
+
+// A repo with more open PRs than gh lists by default has them all swept.
+func TestSweepPRsListsAll(t *testing.T) {
+	fakeBins(t, t.TempDir(), map[string]string{"gh": `case "$*" in *"--limit 1000"*) echo '[]' ;; *) echo "no limit" >&2; exit 1 ;; esac`})
+	if err := (Sweep{}).sweepPRs(t.Context(), io.Discard, nil, map[int]int{}); err != nil {
+		t.Errorf("sweepPRs = %v; want gh pr list given a limit past gh's 30", err)
 	}
 }
 
