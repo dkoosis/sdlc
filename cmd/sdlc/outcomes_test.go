@@ -137,7 +137,7 @@ func TestAddressed(t *testing.T) {
 		"cubic: 3 findings, 1 addressed, 1 declined, $40.00 per addressed finding\n" +
 		"dkoosis: 1 findings, 0 addressed, 0 declined, not priced\n" +
 		"pre-push: 3 findings, 2 addressed, 1 declined, $0.12 per addressed finding\n"
-	if got := addressed(count(prs, remarks, commits)); got != want {
+	if got := addressed(count(prs, prs, remarks, commits)); got != want {
 		t.Errorf("addressed =\n%s\nwant\n%s", got, want)
 	}
 }
@@ -326,5 +326,24 @@ esac`
 	}
 	if _, err := outcomes(context.Background()); err == nil || !strings.Contains(err.Error(), "HTTP 502") {
 		t.Errorf("outcomes with an unread rating: err %v, want gh's HTTP 502", err)
+	}
+}
+
+// A window that holds 2 of a bot's 20 reviews for the month prices each at
+// the fee over 20, not over 2.
+func TestCountPricesWholeMonth(t *testing.T) {
+	oct := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	var all []pr
+	for i := range 20 {
+		s := say{At: oct}
+		s.Author.Login = "cubic-dev-ai"
+		all = append(all, pr{Number: i + 1, Reviews: []say{s}})
+	}
+	remarks := map[int][]remark{1: {{ID: 1, Path: "a.go", Line: 1, User: struct {
+		Login string `json:"login"`
+	}{"cubic-dev-ai[bot]"}}}}
+	got := count(all[:2], all, remarks, nil).cost["cubic"]
+	if want := fees["cubic"] / 20 * 2; got != want {
+		t.Errorf("cubic cost = %v, want %v", got, want)
 	}
 }
