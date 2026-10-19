@@ -199,7 +199,7 @@ func TestReadSweep(t *testing.T) {
 	}
 	must(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	why := "time's up"
-	data, _ := json.Marshal(progress{PID: 9, Repo: "/r", Ended: &why, Done: []item{{Kind: "pr", ID: "5", Outcome: "merged"}}})
+	data, _ := json.Marshal(progress{PID: 9, Common: "/r", Ended: &why, Done: []item{{Kind: "pr", ID: "5", Outcome: "merged"}}})
 	for _, c := range []struct {
 		data, repo string
 		ok         bool
@@ -208,6 +208,24 @@ func TestReadSweep(t *testing.T) {
 		if got := readSweep(c.repo); (got != nil) != c.ok || c.ok && (*got.Ended != why || len(got.Done) != 1) {
 			t.Errorf("readSweep(%s) of %.20q = %+v", c.repo, c.data, got)
 		}
+	}
+}
+
+// Two bare repos in one folder each have their own sweep: b's watch does not
+// take a's.
+func TestReadSweepTwoBareReposOneFolder(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	x, _ := filepath.EvalSymlinks(t.TempDir())
+	for _, r := range []string{"a.git", "b.git"} {
+		must(t, exec.Command("git", "init", "-q", "--bare", filepath.Join(x, r)).Run())
+	}
+	t.Chdir(filepath.Join(x, "a.git"))
+	newProgress(t.Context())
+	if readSweep(filepath.Join(x, "a.git")) == nil {
+		t.Error("a's watch did not read a's sweep")
+	}
+	if readSweep(filepath.Join(x, "b.git")) != nil {
+		t.Error("b's watch took a's sweep")
 	}
 }
 

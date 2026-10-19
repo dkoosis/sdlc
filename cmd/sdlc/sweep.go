@@ -727,13 +727,14 @@ func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bo
 // stays after the sweep, with Ended set; one sweep runs per machine, so one
 // file is enough.
 type progress struct {
-	PID   int     `json:"pid"`            // a dead pid with no Ended is a sweep that died
-	Repo  string  `json:"repo"`           // the main root of the checkout
-	Ends  string  `json:"ends,omitempty"` // RFC 3339: when it starts no more beads; unset until build starts (sdlc-v0s.2)
-	Doing *item   `json:"doing"`
-	Done  []item  `json:"done"`
-	Spent float64 `json:"spent"` // the finished builders' cost; one that cannot say adds 0
-	Ended *string `json:"ended"` // the closing line, as the sweep prints it
+	PID    int     `json:"pid"`            // a dead pid with no Ended is a sweep that died
+	Repo   string  `json:"repo"`           // the main root of the checkout
+	Common string  `json:"common"`         // the repo's common dir: a watch reads only its own repo's sweep
+	Ends   string  `json:"ends,omitempty"` // RFC 3339: when it starts no more beads; unset until build starts (sdlc-v0s.2)
+	Doing  *item   `json:"doing"`
+	Done   []item  `json:"done"`
+	Spent  float64 `json:"spent"` // the finished builders' cost; one that cannot say adds 0
+	Ended  *string `json:"ended"` // the closing line, as the sweep prints it
 }
 
 // item is a PR or bead the sweep is on, with when it started, or is done
@@ -750,7 +751,7 @@ type item struct {
 
 func newProgress(ctx context.Context) *progress {
 	common, _ := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
-	p := &progress{PID: os.Getpid(), Repo: filepath.Dir(common), Done: []item{}}
+	p := &progress{PID: os.Getpid(), Repo: filepath.Dir(common), Common: common, Done: []item{}}
 	p.save()
 	return p
 }
