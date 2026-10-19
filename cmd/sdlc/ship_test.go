@@ -47,23 +47,6 @@ func TestRateHeadStopsOnHungRead(t *testing.T) {
 	}
 }
 
-// The cause of #147-#174's missing ratings: the time to write the rating
-// ran from before snipe scored, so a slow index left the write too little
-// and it failed unsaid (sdlc-sow.19). Here the index and the write together
-// take longer than the write's own wait.
-func TestRatedAfterSlowIndex(t *testing.T) {
-	shorten(t, &sourceWait, 600*time.Millisecond)
-	fakeBins(t, t.TempDir(), map[string]string{
-		"git":   "echo abc",
-		"snipe": `[ "$1" = index ] && sleep 0.9` + "\n" + `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'` + "\nexit 0",
-		"gh":    "sleep 0.7",
-	})
-	p := rated(t.Context(), pr{Number: 7, Head: "abc", Branch: "feat", Files: []file{{Path: "cmd/x.go", Additions: 10}}})
-	if !strings.HasPrefix(p.Rating, "medium: snipe scores it 0.30") {
-		t.Errorf("a slow index cost the PR its rating: %q (%s)", p.Rating, p.Unscored)
-	}
-}
-
 // The PR reads without its bead: the body holds each of the bead's
 // acceptance clauses word for word, in any shape, and names the beads under
 // Closes, where merge reads them (R15, R25).

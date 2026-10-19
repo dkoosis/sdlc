@@ -84,6 +84,7 @@ case "$1 $2" in
 "api -H") f=diff-${4##*/};;
 "api repos/"*/statuses) [ ! -e "$WORLD/gh/rating-fails" ] || exit 1; cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
 "api /copilot_internal/user") [ -e "$WORLD/hang" ] && sleep 30; f=copilot; [ -e "$WORLD/gh/copilot" ] || { echo 'HTTP 500' >&2; exit 1; };;
+"api repos/"*/statuses/*) [ -e "$WORLD/gh/slow" ] && sleep 2.5; exit 0;;
 "api repos/"*/compare/*) cat "$WORLD/gh/behind-${2##*...}" 2>/dev/null || cat "$WORLD/gh/behind" 2>/dev/null || echo 0; exit 0;;
 *) exit 0;;
 esac
@@ -815,6 +816,41 @@ func TestScenarioShipUpdatesPrePushOnEmptyStdin(t *testing.T) {
 	want := strings.Replace(string(body), "sonnet, $0.12:", "sonnet, $0.42:", 1)
 	if want == string(body) || !strings.Contains(w.calls(), "pr edit 9 --body "+want) {
 		t.Errorf("the PR's section does not show the second read's total; want the body\n%s\ncalls:\n%s", want, w.calls())
+	}
+}
+
+// shipRated ships branch feat as PR 10 changing files, and is what ship said
+// and the rating it wrote on the head, or "".
+func shipRated(t *testing.T, w *world, files string) (said, rating string) {
+	t.Helper()
+	const shape = "Ship checks the title.\n\nMeets R1.\n\n- [x] ship rates it. `TestShip`\n"
+	_, bead := w.epic()
+	w.bd("update", bead, "--acceptance", "ship rates it.")
+	w.git("switch", "-q", "-C", "feat")
+	view := strings.Replace(pull(10, ""), `"files":[{"path":"cmd/x.go","additions":10}]`, `"files":`+files, 1)
+	w.write("gh/pr-view-feat", strings.Replace(view, "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+	said, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship rates it")
+	if err != nil {
+		t.Fatalf("got %v\n%s", err, said)
+	}
+	_, rating, _ = strings.Cut(w.calls(), "context=sdlc/review -f description=")
+	rating, _, _ = strings.Cut(rating, "\n")
+	return said, rating
+}
+
+// The cause of #147-#174's missing ratings: the time to write the rating
+// ran from before snipe scored, so a slow index left the write too little
+// and it failed unsaid. The index here takes 3.5s and the write 2.5s, more
+// than the 6s the write had then (sdlc-sow.19).
+func TestScenarioShipRatesAfterSlowIndex(t *testing.T) {
+	w := newWorld(t)
+	w.script("snipe", `[ "$1" = index ] && sleep 3.5
+[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
+exit 0`)
+	w.write("gh/slow", "")
+	said, rating := shipRated(t, w, `[{"path":"cmd/x.go","additions":10}]`)
+	if strings.Contains(said, "not rated") || !strings.HasPrefix(rating, "medium: snipe scores it 0.30") {
+		t.Errorf("a slow index cost the PR its rating: %q\n%s", rating, said)
 	}
 }
 
