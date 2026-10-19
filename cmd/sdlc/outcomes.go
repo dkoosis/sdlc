@@ -27,7 +27,7 @@ func outcomes(ctx context.Context) (string, error) {
 	}
 	var all []pr // every merged PR a fix or a handoff could name, not only the last 50
 	if err == nil {
-		err = ghJSON(ctx, &all, "pr", "list", "--state", "merged", "--limit", "500", "--json", "number,title,mergedAt,body")
+		err = ghJSON(ctx, &all, "pr", "list", "--state", "merged", "--limit", "500", "--json", "number,title,mergedAt,body,reviews,comments")
 	}
 	var hs []handoff
 	var byID map[string]bead
@@ -50,7 +50,7 @@ func outcomes(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	t := count(prs, remarks, commits)
+	t := count(prs, all, remarks, commits)
 	es := blamed(prs, fixes)
 	var b strings.Builder
 	rework := reworked(prs, reverts(log, all), es)
@@ -300,10 +300,11 @@ type tally struct {
 // blocking findings fixed since its first read are addressed. A paid bot
 // is priced from fees; the pre-push read from what claude reported; the
 // rest, dk's own review among them, are not priced.
-func count(prs []pr, remarks map[int][]remark, commits map[int][]change) tally {
+func count(prs, all []pr, remarks map[int][]remark, commits map[int][]change) tally {
 	found, done, declined, cost := map[string]int{}, map[string]int{}, map[string]int{}, map[string]float64{}
 	reviews := map[string]int{} // a bot's reviews in a month, by name and month
-	for _, p := range prs {
+	// the whole billed month, beyond the window
+	for _, p := range all {
 		if name, s := reviewOn(p); fees[name] > 0 {
 			reviews[name+s.At.Format("2006-01")]++
 		}
