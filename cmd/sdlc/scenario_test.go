@@ -1532,9 +1532,9 @@ func TestScenarioReviewPRRatedNone(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
 	w.write("gh/rating", "none: it changes no code")
-	w.write("gh/pr-view-6", pull(6, ""))
+	w.write("gh/pr-view-6", strings.Replace(pull(6, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1))
 	w.script("claude", noPlugins+`echo ran > "$WORLD/argv"`)
-	if got, err := w.sdlc("", "review", "--pr", "6"); err != nil || got != "#6 is rated none: no review\n" {
+	if got, err := w.sdlc("", "review", "--pr", "6"); err != nil || got != "#6 is rated none: no review" {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	for _, f := range []string{"/argv", "/gh/posted"} {
