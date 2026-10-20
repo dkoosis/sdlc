@@ -178,9 +178,14 @@ func isVault(vault, root string) bool {
 func dailyBrief(vault string, now time.Time) (star link, say string) {
 	page := filepath.Join(vault, "journal", now.Format("2006/2006-01-02")+".md")
 	star = link{text: "dk: daily brief", url: obsidian(page)}
-	say = "\nBefore anything else, read projects/dk/daily-brief.md. Then open the morning with the link to today's page, " + page + ", and step 1 of that spec."
-	if !exists(page) {
-		say += " Today's page is missing; say so."
+	say = "\nBefore anything else, read projects/dk/daily-brief.md. Then open the morning with today's page and step 1 of that spec."
+	switch id := frontmatter(page)["id"]; {
+	case !exists(page):
+		say += " Today's page is missing; say so. Once it is built, name it by its nug id in plain prose, so glance links it."
+	case id == "":
+		say += " Today's page, " + page + ", has no nug id yet; name it by its id once mnemd gives it one."
+	default:
+		say += " Name the page as nug " + id + ", the id in plain prose: glance links it. ✗ backticks around the id (glance skips code), ✗ a markdown obsidian:// link (the terminal does not open it) (nug c271a8f8acad)."
 	}
 	return star, say + "\n"
 }
