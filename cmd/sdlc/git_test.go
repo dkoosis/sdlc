@@ -60,15 +60,16 @@ func TestLeftovers(t *testing.T) {
 	}
 	git("init", "-q", "-b", "main")
 	git("commit", "-q", "--allow-empty", "-m", "one")
+	git("tag", "main") // makes refname:short say heads/main
 	if n := leftovers(ctx, root, "main"); n != "" {
 		t.Errorf("only main: note %q, want none", n)
 	}
-	git("branch", "here")
+	git("branch", "here", "HEAD")
 	if n := leftovers(ctx, root, "here"); n != "" {
 		t.Errorf("only main and the current branch: note %q, want none", n)
 	}
-	git("branch", "old")
-	git("worktree", "add", "-q", root+"/wt", "-b", "wt")
+	git("branch", "old", "HEAD")
+	git("worktree", "add", "-q", root+"/wt", "-b", "wt", "HEAD")
 	if n, want := leftovers(ctx, root, "here"), "besides main: branches old, wt; 1 other worktrees."; !strings.HasPrefix(n, want) {
 		t.Errorf("note %q, want it to start %q", n, want)
 	}

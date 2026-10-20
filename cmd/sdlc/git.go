@@ -73,7 +73,7 @@ func workNext(w work, prOpen bool) (step, bool) {
 // current, and counting its other worktrees: what tidy kept, which the mod
 // that runs it does not show. "" when there are none.
 func leftovers(ctx context.Context, dir, current string) string {
-	refs, _ := command(ctx, "git", "-C", dir, "for-each-ref", "--format=%(refname:short)", "refs/heads")
+	refs, _ := command(ctx, "git", "-C", dir, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads")
 	var parts []string
 	if branches := slices.DeleteFunc(strings.Fields(refs), func(b string) bool { return b == "main" || b == current }); len(branches) > 0 {
 		parts = append(parts, "branches "+strings.Join(branches, ", "))
