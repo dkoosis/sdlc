@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -178,11 +179,32 @@ func isVault(vault, root string) bool {
 func dailyBrief(vault string, now time.Time) (star link, say string) {
 	page := filepath.Join(vault, "journal", now.Format("2006/2006-01-02")+".md")
 	star = link{text: "dk: daily brief", url: obsidian(page)}
-	say = "\nBefore anything else, read projects/dk/daily-brief.md. Then open the morning with the link to today's page, " + page + ", and step 1 of that spec."
-	if !exists(page) {
-		say += " Today's page is missing; say so."
+	say = "\nBefore anything else, read projects/dk/daily-brief.md. Then open the morning with today's page and step 1 of that spec."
+	if id := nugID(page); id != "" {
+		say += " Name the page as nug " + id + ", the id in plain prose: glance links it. ✗ backticks around the id (glance skips code), ✗ a markdown obsidian:// link (the terminal does not open it) (nug c271a8f8acad)."
+	} else {
+		say += " Today's page is missing; say so. Once it is built, name it by its nug id in plain prose, so glance links it."
 	}
 	return star, say + "\n"
+}
+
+// nugID is the id: in the frontmatter of the note at path, or "" when the
+// note is missing or has none.
+func nugID(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil || !bytes.HasPrefix(b, []byte("---\n")) {
+		return ""
+	}
+	for line := range strings.Lines(string(b[4:])) {
+		line = strings.TrimSpace(line)
+		if line == "---" {
+			break
+		}
+		if v, ok := strings.CutPrefix(line, "id:"); ok {
+			return strings.Trim(strings.TrimSpace(v), `'"`)
+		}
+	}
+	return ""
 }
 
 // link is text the banner draws as a terminal hyperlink (OSC 8) to url,

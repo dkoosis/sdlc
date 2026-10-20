@@ -270,10 +270,10 @@ func TestDailyBrief(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(page), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(page, []byte("# 2026-10-12\n"), 0o644); err != nil {
+	if err := os.WriteFile(page, []byte("---\nid: '43f8e8c37982'\nkind: log/day\n---\n# 2026-10-12\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, say := dailyBrief(vault, now); strings.Contains(say, "missing") || !strings.Contains(say, page) {
+	if _, say := dailyBrief(vault, now); strings.Contains(say, "missing") || !strings.Contains(say, "nug 43f8e8c37982") || strings.Contains(say, page) {
 		t.Errorf("got %q", say)
 	}
 	if got := banner(view{star: star}, plain, 80); strings.Contains(got, "Next") {
