@@ -835,7 +835,8 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 }
 
 // A push with no body to an open PR replaces the PR body's Pre-push review
-// section with the new read's, so --outcomes reads every read's cost
+// section with the new read's, its clauses those of the beads the PR
+// closes, so --outcomes reads every read's cost
 // (sdlc-9yf).
 func TestScenarioShipUpdatesPrePushOnEmptyStdin(t *testing.T) {
 	w, bead := gateWorld(t, `{"findings":0}`)
@@ -846,7 +847,7 @@ func TestScenarioShipUpdatesPrePushOnEmptyStdin(t *testing.T) {
 	open, _ := json.Marshal([]map[string]any{{"number": 9, "body": string(body)}})
 	w.write("gh/pr-list-open", string(open))
 	readAnswers(w, 0.30, `{"findings":0}`)
-	if got, err := w.sdlc("", "ship", "--closes", bead, "--title", "feat: ship gates the push"); err != nil {
+	if got, err := w.sdlc("", "ship", "--closes", "none", "--title", "feat: ship gates the push"); err != nil {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	want := strings.Replace(string(body), "sonnet, $0.12:", "sonnet, $0.42:", 1)

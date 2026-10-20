@@ -41,15 +41,25 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 	if branch == "main" || branch == "" {
 		return errors.New("not shipped: ship from the work's branch, not main")
 	}
+	var open []pr
+	if err := ghJSON(ctx, &open, "pr", "list", "--head", branch, "--state", "open", "--json", "number,body"); err != nil {
+		return err
+	}
+	var onPR []string // the beads the open PR closes
+	if len(open) > 0 {
+		onPR = closes(open[0].Body)
+	}
 	var closes []bead
 	if !slices.Equal(s.Closes, []string{"none"}) {
 		if err := bdJSON(ctx, &closes, append([]string{"show"}, s.Closes...)...); err != nil {
 			return err
 		}
 	}
-	var open []pr
-	if err := ghJSON(ctx, &open, "pr", "list", "--head", branch, "--state", "open", "--json", "number,body"); err != nil {
-		return err
+	judge := closes // a re-push with --closes none judges the clauses of the beads its PR closes
+	if len(judge) == 0 && len(onPR) > 0 {
+		if err := bdJSON(ctx, &judge, append([]string{"show"}, onPR...)...); err != nil {
+			return err
+		}
 	}
 	text, err := io.ReadAll(in)
 	if err != nil {
@@ -75,7 +85,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 		return err
 	}
 	var clauses []string
-	for _, c := range closes {
+	for _, c := range judge {
 		clauses = append(clauses, acceptance(c)...)
 	}
 	section, reviewed, refused := s.review(ctx, branch, clauses)
