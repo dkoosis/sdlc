@@ -295,6 +295,9 @@ func report(ctx context.Context, star link) (view, error) {
 	s.prs, s.prUnknown, s.benched = v.prs, g.note != "", benched(time.Now()) // after reviewNotes benches silences
 	v.notes = append(v.notes, bots...)
 	v.notes = append(v.notes, g.findings...)
+	if n := leftovers(ctx, ".", w.branch); n != "" {
+		v.notes = append(v.notes, n)
+	}
 	if found {
 		m, r, b := s.counts()
 		v.epic = &epicView{id: epic.ID, title: epic.Title, merged: m, review: r, build: b}

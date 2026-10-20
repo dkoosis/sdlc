@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -42,5 +43,34 @@ func TestWorkNext(t *testing.T) {
 		if ok != (tt.want != "") || !strings.HasPrefix(got.do, tt.want) || got.stage != tt.serves || ok && got.why == "" {
 			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
 		}
+	}
+}
+
+// The report names branches besides main and the one checked out, and
+// counts other worktrees; with neither it says nothing.
+func TestLeftovers(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	git := func(args ...string) {
+		t.Helper()
+		if _, err := command(ctx, "git", append([]string{"-C", root, "-c", "user.email=a@b", "-c", "user.name=a", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"}, args...)...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-q", "-b", "main")
+	git("commit", "-q", "--allow-empty", "-m", "one")
+	git("tag", "main") // makes refname:short say heads/main
+	if n := leftovers(ctx, root, "main"); n != "" {
+		t.Errorf("only main: note %q, want none", n)
+	}
+	git("branch", "here", "HEAD")
+	if n := leftovers(ctx, root, "here"); n != "" {
+		t.Errorf("only main and the current branch: note %q, want none", n)
+	}
+	git("branch", "old", "HEAD")
+	git("worktree", "add", "-q", root+"/wt", "-b", "wt", "HEAD")
+	if n, want := leftovers(ctx, root, "here"), "besides main: branches old, wt; 1 other worktrees."; !strings.HasPrefix(n, want) {
+		t.Errorf("note %q, want it to start %q", n, want)
 	}
 }
