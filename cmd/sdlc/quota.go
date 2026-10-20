@@ -37,7 +37,10 @@ func quotaFile() string {
 // checkQuotas reads cubic's, codex's and Copilot's plan and usage from
 // each vendor at once, and claude's from its last log, before ship, the
 // sweep or merge asks any, records what each said, and benches a bot out
-// of quota until its reset day.
+// of quota until its reset day. A read that comes back unknown keeps the
+// bot's share used and reset from its last line while that reset is still
+// ahead, so a vendor that times out does not blank the figure glance draws;
+// a reset already past is dropped.
 func checkQuotas(ctx context.Context, now time.Time) []quota {
 	reads := []func(context.Context, time.Time) quota{cubicQuota, codexQuota, copilotQuota, claudeQuota}
 	qs := make([]quota, len(reads))
@@ -46,8 +49,18 @@ func checkQuotas(ctx context.Context, now time.Time) []quota {
 		wg.Go(func() { qs[i] = read(ctx, now) })
 	}
 	wg.Wait()
+	last := map[string]quota{}
+	for _, q := range readQuotas() {
+		last[q.name] = q
+	}
 	var lines []string
-	for _, q := range qs {
+	for i, q := range qs {
+		if p, ok := last[q.name]; ok && q.state == "unknown" && q.resets == "" && p.resets != "" {
+			if to, err := resetTime(p.resets); err == nil && to.After(now) {
+				q.used, q.resets = p.used, p.resets
+				qs[i] = q
+			}
+		}
 		q.why = strings.NewReplacer("\t", " ", "\n", " ").Replace(q.why)
 		used := ""
 		if q.resets != "" {
@@ -441,12 +454,13 @@ func resetTime(s string) (time.Time, error) {
 // run out before it resets names the day it would; with all false, only
 // those bots are given. A check from before the last reset has no pace.
 // codex and claude have none: their windows are 5 hours and a week, so a
-// month's pace would read the week nearly gone (sdlc-u5x).
+// month's pace would read the week nearly gone (sdlc-u5x). An unknown line
+// has no pace: its share is the last read's, not as of its read time.
 func paces(now time.Time, all bool) []string {
 	var lines []string
 	for _, q := range readQuotas() {
 		to, err := resetTime(q.resets)
-		if err != nil || !now.Before(to) || q.name == codex.name || q.name == claude.name {
+		if err != nil || !now.Before(to) || q.state == "unknown" || q.name == codex.name || q.name == claude.name {
 			continue
 		}
 		from := to.AddDate(0, -1, 0)

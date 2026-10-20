@@ -324,3 +324,34 @@ func TestCubicNoKey(t *testing.T) {
 		}
 	}
 }
+
+// A failed check keeps the bot's last share and reset while that reset is
+// ahead: cubic's MCP timed out and glance drew its bar empty though the last
+// read said 103% used. A reset already past is dropped.
+func TestUnknownKeepsLastFigure(t *testing.T) {
+	now := time.Date(2026, 10, 20, 14, 0, 0, 0, time.Local)
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	t.Setenv("HOME", dir)
+	fakeBins(t, dir, map[string]string{"keyring": "exit 3", "gh": "exit 1", "curl": "exit 7"})
+	ahead := now.Add(72 * time.Hour).Format(time.RFC3339)
+	past := now.Add(-time.Hour).Format(time.RFC3339)
+	must(t, os.MkdirAll(filepath.Dir(quotaFile()), 0o755))
+	must(t, os.WriteFile(quotaFile(), []byte(
+		"cubic\tbenched\t2026-10-23\tpro plan\t"+now.Add(-time.Hour).Format(time.RFC3339)+"\t1.03\t"+ahead+"\t"+pages["cubic"]+"\n"+
+			"copilot\tusable\t\tpro plan\t"+now.Add(-2*time.Hour).Format(time.RFC3339)+"\t0.5\t"+past+"\t"+pages["copilot"]+"\n"), 0o644))
+	checkQuotas(context.Background(), now)
+	got := map[string]quota{}
+	for _, q := range readQuotas() {
+		got[q.name] = q
+	}
+	if q := got["cubic"]; q.state != "unknown" || q.why != "no key: keyring set sdlc cubic" || q.used != 1.03 || q.resets != ahead {
+		t.Errorf("cubic: got %s, %q, used %g, resets %q; want unknown, the new why, used 1.03, resets %s", q.state, q.why, q.used, q.resets, ahead)
+	}
+	if q := got["copilot"]; q.state != "unknown" || q.used != 0 || q.resets != "" {
+		t.Errorf("copilot: got %s, used %g, resets %q; want unknown with no figure, its reset past", q.state, q.used, q.resets)
+	}
+	if p := paces(now, true); p != nil {
+		t.Errorf("an unknown line got a pace: %q", p)
+	}
+}
