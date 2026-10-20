@@ -22,7 +22,7 @@ import (
 // the session changed, for the session to judge. --tidy-only is the plugin's
 // tidy, run after every session.
 type Wrap struct {
-	TidyOnly   bool `help:"Only tidy the checkout and say what changed. Tidy keeps locked worktrees and the one it runs in, and every worktree while loto shows another session holding the repo, until its HEAD has not moved for a day."`
+	TidyOnly   bool `help:"Only tidy the checkout and say what changed. Tidy keeps locked worktrees and the one it runs in, and every worktree while loto shows another session holding the repo."`
 	Unattended bool `help:"No one is watching: never switch the checked-out branch."`
 	NoFetch    bool `help:"Tidy against origin as last fetched."`
 }
@@ -180,8 +180,7 @@ func sessionStart(f string) (string, bool) {
 // keeps every worktree and the checked-out branch: the peer may be in one.
 // Otherwise it keeps each worktree loto check --branch refuses: a session
 // with no lock may still be in it. A worktree on no branch cannot be checked,
-// so it stays while loto is installed. Any of these goes once it is clean
-// and its HEAD has not moved for a day.
+// so it stays while loto is installed.
 func cleanUp(ctx context.Context, unattended, fetch bool) (removed, unsaved []string, err error) {
 	common, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {

@@ -3,10 +3,8 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
-	"time"
 )
 
 // tidier is a tidy in progress: what it has removed and what it kept.
@@ -37,8 +35,7 @@ func (t *tidier) git(args ...string) (string, error) {
 // merged gives the head commits of a branch's merged PRs. With no origin
 // there is nothing to tidy against; tidy says so and touches nothing.
 // It keeps the worktree it runs in, every locked one, and every one occupied
-// says a session may be in (nil: none) unless its HEAD has not moved for a
-// day. Unattended, it never switches the
+// says a session may be in (nil: none). Unattended, it never switches the
 // checked-out branch, so a merged branch that is checked out stays. Without
 // fetch, it tidies against origin as last fetched.
 func tidy(ctx context.Context, dir string, merged func(branch string) []string, unattended bool, occupied func(branch string) bool, fetch bool) (removed, unsaved []string, err error) {
@@ -77,7 +74,7 @@ func (t *tidier) worktrees() error {
 		}
 		branch := strings.TrimPrefix(f["branch"], "refs/heads/")
 		_, locked := f["locked"]
-		inUse := locked || wt == t.here || t.occupied != nil && t.occupied(branch) && !abandoned(t.ctx, wt)
+		inUse := locked || wt == t.here || t.occupied != nil && t.occupied(branch)
 		if dirty, _ := command(t.ctx, "git", "-C", wt, "status", "--porcelain"); dirty != "" {
 			t.kept = append(t.kept, "uncommitted changes in worktree "+wt)
 			t.held = append(t.held, branch)
@@ -158,18 +155,6 @@ func (t *tidier) inMain(branch string) bool {
 	tree, err := t.git("merge-tree", "--write-tree", "origin/main", branch)
 	main, _ := t.git("rev-parse", "origin/main^{tree}")
 	return err == nil && tree == main
-}
-
-// abandoned reports whether the HEAD of the worktree at wt has not moved for
-// a day. A worktree loto never stamped fails loto check for good, so a clean
-// one no commit or checkout has touched since is let go.
-func abandoned(ctx context.Context, wt string) bool {
-	log, err := command(ctx, "git", "-C", wt, "rev-parse", "--path-format=absolute", "--git-path", "logs/HEAD")
-	if err != nil {
-		return false
-	}
-	fi, err := os.Stat(log)
-	return err == nil && time.Since(fi.ModTime()) > 24*time.Hour
 }
 
 // delete removes a branch, leaving it first for main when it is checked out

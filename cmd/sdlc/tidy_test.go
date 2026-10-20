@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 )
 
 // tidy removes branches whose PR merged or whose upstream is gone, and
@@ -258,40 +257,5 @@ func TestTidyIgnoresUntracked(t *testing.T) {
 	removed, kept, err = tidy(ctx, work, func(b string) []string { return heads[b] }, false, nil, true)
 	if err != nil || slices.Contains(removed, "branch edited") || !slices.Contains(kept, "uncommitted changes in "+work) {
 		t.Errorf("edited file: removed %q, kept %q, err %v; want the checkout kept", removed, kept, err)
-	}
-}
-
-// A clean worktree whose HEAD has not moved for a day goes even when occupied
-// says a session may be in it; a fresh one stays.
-func TestTidyAbandonedWorktree(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-	root, _ := filepath.EvalSymlinks(t.TempDir())
-	git := func(dir string, args ...string) string {
-		t.Helper()
-		out, err := command(ctx, "git", append([]string{"-C", dir, "-c", "user.email=a@b", "-c", "user.name=a", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"}, args...)...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return out
-	}
-	work := root + "/work"
-	git(root, "init", "-q", "--bare", "-b", "main", root+"/origin.git")
-	git(root, "clone", "-q", root+"/origin.git", work)
-	git(work, "commit", "-q", "--allow-empty", "-m", "one")
-	git(work, "push", "-q", "origin", "main")
-	git(work, "worktree", "add", "-q", root+"/old", "-b", "old", "main")
-	git(work, "worktree", "add", "-q", root+"/fresh", "-b", "fresh", "main")
-	day := time.Now().Add(-25 * time.Hour)
-	if err := os.Chtimes(git(root+"/old", "rev-parse", "--path-format=absolute", "--git-path", "logs/HEAD"), day, day); err != nil {
-		t.Fatal(err)
-	}
-
-	removed, _, err := tidy(ctx, work, func(string) []string { return nil }, true, func(string) bool { return true }, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Contains(removed, "worktree "+root+"/old") || slices.Contains(removed, "worktree "+root+"/fresh") {
-		t.Errorf("removed %q, want old gone and fresh kept", removed)
 	}
 }
