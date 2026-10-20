@@ -44,10 +44,11 @@ is `references/exemplar.md`.
 
 ## Tests, then code
 
-The acceptance criteria name the tests before any code exists. Write the
-failing tests first, ideally by a different author than the builder; the
-builder then writes code until they pass and does not rewrite them. Show the
-tests bite: break the feature on purpose and watch them turn red.
+The acceptance criteria name the tests before any code exists. The builder
+writes the failing tests first, then code until they pass. Show the tests
+bite: break the feature on purpose and watch them turn red. An agent that did
+not build it then verifies the change from the acceptance criteria, not the
+builder's tests (SPEC.md R26).
 
 *Source: sdlc-old `exemplars/build/reference-exemplar-tests-then-code.md` (sdlc-old
 PR #698: a 1,438-line suite moved beside the Go port with 40 lines changed,
