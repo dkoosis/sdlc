@@ -55,14 +55,7 @@ func TestScenarioStartRefuses(t *testing.T) {
 		{"uncommitted", "uncommitted changes", func(w *world, _ string) { w.write("work/main.go", "package main\n// edited\n") }},
 		{"closed", "is closed", func(w *world, bead string) { w.bd("close", bead) }},
 		{"claimed", "already claimed", func(w *world, bead string) { w.bd("update", bead, "--claim", "--actor", "someone") }},
-		{"switch refused", "would be overwritten", func(w *world, _ string) {
-			// origin/main gains a file the checkout holds untracked, so git refuses the switch after the claim
-			w.write("work/new.go", "package main\n")
-			w.git("add", "-A")
-			w.git("commit", "-q", "-m", "two")
-			w.git("push", "-q", "origin", "main")
-			w.git("reset", "-q", "HEAD~1")
-		}},
+		{"switch refused", "would be overwritten", untrackedClash},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorld(t)
@@ -97,6 +90,7 @@ func TestScenarioStartResumes(t *testing.T) {
 	w.git("commit", "-q", "-m", "half")
 	half := w.git("rev-parse", "HEAD")
 	w.git("switch", "-q", "main")
+	w.git("remote", "set-url", "origin", w.dir+"/gone.git") // taking up a branch needs no fetch
 	out, err := w.sdlc("", "start", bead)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
@@ -107,4 +101,14 @@ func TestScenarioStartResumes(t *testing.T) {
 	if got := w.git("rev-parse", "HEAD"); got != half {
 		t.Errorf("HEAD is %s, want the branch's commit %s", got, half)
 	}
+}
+
+// untrackedClash gives origin/main a file the checkout holds untracked, so
+// git refuses the switch after the claim.
+func untrackedClash(w *world, _ string) {
+	w.write("work/new.go", "package main\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "two")
+	w.git("push", "-q", "origin", "main")
+	w.git("reset", "-q", "HEAD~1")
 }
