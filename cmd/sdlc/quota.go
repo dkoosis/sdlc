@@ -118,7 +118,8 @@ const codexUsage = "https://chatgpt.com/backend-api/wham/usage"
 // sent to curl on stdin so it is never in an argument, an error or a log:
 // rate_limit.limit_reached benches codex until its spent window resets;
 // under the limit, the fuller of its windows gives the share used and the
-// reset day. A null code_review_rate_limit, as on Plus, says nothing either
+// reset day. A window's reset_at, or reset_after_seconds from the read
+// time when reset_at is absent, gives its reset. A null code_review_rate_limit, as on Plus, says nothing either
 // way.
 func codexQuota(ctx context.Context, now time.Time) quota {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
@@ -140,10 +141,7 @@ func codexQuota(ctx context.Context, now time.Time) quota {
 		q.why = "curl " + codexUsage + ": " + why(ctx, err)
 		return q
 	}
-	type window struct {
-		Used  float64 `json:"used_percent"`
-		Reset int64   `json:"reset_at"`
-	}
+	type window = codexWindow
 	var reply struct {
 		Plan  string `json:"plan_type"`
 		Limit struct {
@@ -160,32 +158,54 @@ func codexQuota(ctx context.Context, now time.Time) quota {
 		q.state, q.why = "usable", reply.Plan+" plan, under its limit"
 		// the share used is the fuller window's, with the day it resets
 		for _, w := range []*window{reply.Limit.Primary, reply.Limit.Secondary} {
-			if w != nil && w.Reset > 0 && (q.resets == "" || w.Used/100 > q.used) {
-				q.used, q.resets = w.Used/100, time.Unix(w.Reset, 0).Format(time.DateOnly)
+			if at := w.resetAt(now); !at.IsZero() && (q.resets == "" || w.Used/100 > q.used) {
+				q.used, q.resets = w.Used/100, at.Format(time.DateOnly)
 			}
 		}
 		return q
 	}
 	// the latest reset among the spent windows, or among all when none says so
-	var reset int64
+	var reset time.Time
 	for _, spent := range []bool{true, false} {
 		for _, w := range []*window{reply.Limit.Primary, reply.Limit.Secondary} {
-			if w != nil && (w.Used >= 100 || !spent) {
-				reset = max(reset, w.Reset)
+			if at := w.resetAt(now); w != nil && (w.Used >= 100 || !spent) && at.After(reset) {
+				reset = at
 			}
 		}
-		if reset > 0 {
+		if !reset.IsZero() {
 			break
 		}
 	}
-	if reset == 0 {
-		q.why = "codex has reached its limit and gave no window's reset_at"
+	if reset.IsZero() {
+		q.why = "codex has reached its limit and gave no window's reset_at or reset_after_seconds"
 		return q
 	}
 	// the day it resets on is still out, unless it resets at its start
-	day := time.Unix(reset, 0).Add(24*time.Hour - time.Nanosecond).Format(time.DateOnly)
-	q.state, q.until, q.why = "benched", day, reply.Plan+" plan: limit reached until "+time.Unix(reset, 0).Format(time.RFC3339)
+	day := reset.Add(24*time.Hour - time.Nanosecond).Format(time.DateOnly)
+	q.state, q.until, q.why = "benched", day, reply.Plan+" plan: limit reached until "+reset.Format(time.RFC3339)
 	return q
+}
+
+// codexWindow is one of codex's rate-limit windows. The server may leave
+// reset_at out; the codex CLI then counts reset_after_seconds from the read.
+type codexWindow struct {
+	Used       float64 `json:"used_percent"`
+	Reset      int64   `json:"reset_at"`
+	ResetAfter int64   `json:"reset_after_seconds"`
+}
+
+// resetAt is when w resets: reset_at, else reset_after_seconds from now,
+// else zero. A nil window has no reset.
+func (w *codexWindow) resetAt(now time.Time) time.Time {
+	switch {
+	case w == nil:
+		return time.Time{}
+	case w.Reset > 0:
+		return time.Unix(w.Reset, 0)
+	case w.ResetAfter > 0:
+		return now.Add(time.Duration(w.ResetAfter) * time.Second)
+	}
+	return time.Time{}
 }
 
 // claudeQuota reads Claude Code's seven-day window, the one the statusline

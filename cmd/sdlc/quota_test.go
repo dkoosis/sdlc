@@ -282,6 +282,18 @@ func TestCodexQuota(t *testing.T) {
 	if q := codexQuota(context.Background(), time.Now()); q.state != "usable" || q.used != 0.37 || q.resets != "2026-10-24" {
 		t.Errorf("under the limit: got %s, used %g, resets %q; want usable, used 0.37, resets 2026-10-24", q.state, q.used, q.resets)
 	}
+
+	// reset_at absent: reset_after_seconds counts from the read (sdlc quota.tsv
+	// had codex usable with no share or reset day)
+	now := time.Date(2026, 10, 20, 23, 30, 0, 0, time.Local)
+	t.Setenv("REPLY", `{"plan_type":"plus","rate_limit":{"limit_reached":false,"primary_window":{"used_percent":40,"limit_window_seconds":18000,"reset_after_seconds":3600}}}`)
+	if q := codexQuota(context.Background(), now); q.state != "usable" || q.used != 0.4 || q.resets != "2026-10-21" {
+		t.Errorf("reset_after_seconds only: got %s, used %g, resets %q; want usable, used 0.4, resets 2026-10-21", q.state, q.used, q.resets)
+	}
+	t.Setenv("REPLY", `{"plan_type":"plus","rate_limit":{"limit_reached":true,"primary_window":{"used_percent":100,"reset_after_seconds":3600},"secondary_window":{"used_percent":60,"reset_after_seconds":86400}}}`)
+	if q := codexQuota(context.Background(), now); q.state != "benched" || q.until != "2026-10-22" {
+		t.Errorf("benched, reset_after_seconds only: got %s, until %q, %q; want benched until 2026-10-22", q.state, q.until, q.why)
+	}
 }
 
 // Copilot out of premium requests is benched until its reset day; a read
