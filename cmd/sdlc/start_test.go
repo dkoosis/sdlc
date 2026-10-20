@@ -55,20 +55,31 @@ func TestScenarioStartRefuses(t *testing.T) {
 		{"uncommitted", "uncommitted changes", func(w *world, _ string) { w.write("work/main.go", "package main\n// edited\n") }},
 		{"closed", "is closed", func(w *world, bead string) { w.bd("close", bead) }},
 		{"claimed", "already claimed", func(w *world, bead string) { w.bd("update", bead, "--claim", "--actor", "someone") }},
+		{"switch refused", "would be overwritten", func(w *world, _ string) {
+			// origin/main gains a file the checkout holds untracked, so git refuses the switch after the claim
+			w.write("work/new.go", "package main\n")
+			w.git("add", "-A")
+			w.git("commit", "-q", "-m", "two")
+			w.git("push", "-q", "origin", "main")
+			w.git("reset", "-q", "HEAD~1")
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorld(t)
 			_, bead := w.epic()
 			c.set(w, bead)
-			before := w.bd("show", bead, "--json")
+			claim := func() string {
+				return w.must(w.work, "sh", "-c", "bd show "+bead+" --json | jq -c '.[0] | [.status, .assignee]'")
+			}
+			before := claim()
 			out, err := w.sdlc("", "start", bead)
 			if err == nil || !strings.Contains(out, c.want) {
 				t.Errorf("want a refusal naming %q: got %v\n%s", c.want, err, out)
 			}
-			if got := w.git("branch", "--show-current"); got != "main" {
-				t.Errorf("branch: got %q, want main", got)
+			if got := w.git("branch", "--list", bead+"-*"); w.git("branch", "--show-current") != "main" || got != "" {
+				t.Errorf("want main and no new branch: on %q, made %q", w.git("branch", "--show-current"), got)
 			}
-			if after := w.bd("show", bead, "--json"); after != before {
+			if after := claim(); after != before {
 				t.Errorf("the bead changed:\nbefore %s\nafter %s", before, after)
 			}
 		})

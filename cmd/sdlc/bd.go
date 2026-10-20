@@ -13,6 +13,7 @@ type bead struct {
 	Description string         `json:"description"`
 	Acceptance  string         `json:"acceptance_criteria"`
 	Status      string         `json:"status"`
+	Assignee    string         `json:"assignee"`
 	Type        string         `json:"issue_type"`
 	Labels      []string       `json:"labels"`
 	Parent      string         `json:"parent"`

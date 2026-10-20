@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -41,19 +42,13 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 	} else if _, err := command(ctx, "git", "fetch", "-q", "origin", "main"); err != nil {
 		return err
 	}
-	back := []string{"switch", "-q"}
-	if cur, err := command(ctx, "git", "branch", "--show-current"); err != nil {
-		return err
-	} else if cur != "" {
-		back = append(back, cur)
-	} else if head, err := command(ctx, "git", "rev-parse", "HEAD"); err != nil {
-		return err
-	} else { // a detached HEAD goes back to its commit
-		back = append(back, "--detach", head)
+	// bd refuses, writing nothing, a bead another has claimed
+	if _, err := command(ctx, "bd", "update", b.ID, "--claim"); err != nil {
+		return fmt.Errorf("not started: %w", err)
 	}
-	name := branchName(b)
 	// a branch an earlier start made, whose work did not reach a PR, is
 	// taken up again with its commits
+	name := branchName(b)
 	_, err = command(ctx, "git", "rev-parse", "--verify", "-q", "refs/heads/"+name)
 	made := err != nil
 	if made {
@@ -62,27 +57,17 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 		_, err = command(ctx, "git", "switch", "-q", name)
 		said = "which it already had"
 	}
-	if err != nil {
-		// git writes the branch's tree before the HEAD move a hook (loto's)
-		// may refuse; put HEAD's back, and drop a ref the refused -c wrote,
-		// as the sweep does
+	// a hook may fail after HEAD moved, or refuse the move after git wrote
+	// the tree, so where HEAD is, not git's exit, says whether it switched
+	if cur, _ := command(ctx, "git", "branch", "--show-current"); cur != name {
 		_, _ = command(ctx, "git", "read-tree", "--reset", "-u", "HEAD")
 		if made {
 			_, _ = command(ctx, "git", "branch", "-q", "-D", name)
 		}
-		return fmt.Errorf("not started: %w", err)
-	}
-	// bd refuses, writing nothing, a bead another has claimed; then the
-	// checkout goes back where it was, without a branch start made
-	if _, err := command(ctx, "bd", "update", b.ID, "--claim"); err != nil {
-		if _, berr := command(ctx, "git", back...); berr != nil {
-			_, _ = command(ctx, "git", "read-tree", "--reset", "-u", "HEAD")
-			return fmt.Errorf("not started: %w; the switch back was refused too, so the checkout is on %s: %w", err, name, berr)
+		if b.Status != "in_progress" { // the claim was this call's: give it back
+			_, _ = command(ctx, "bd", "update", b.ID, "--status", b.Status, "--assignee", b.Assignee)
 		}
-		if made {
-			_, _ = command(ctx, "git", "branch", "-q", "-D", name)
-		}
-		return fmt.Errorf("not started: %w", err)
+		return fmt.Errorf("not started: %w", cmp.Or(err, errors.New("git did not switch to "+name)))
 	}
 	shown, err := command(ctx, "bd", "show", b.ID)
 	if err != nil {
