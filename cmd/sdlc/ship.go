@@ -26,7 +26,7 @@ import (
 type Ship struct {
 	Closes  []string `required:"" help:"The beads the PR closes, or none."`
 	Title   string   `required:"" help:"The PR's title: the bead's title behind its type, as in 'feat: …'."`
-	Despite []string `sep:"none" help:"A finding of the review declined, as '<finding title>: <why it stands>'; once for each."`
+	Despite []string `sep:"none" help:"A finding of the review declined, as '<finding title>: <why it stands>', or 'title: <why>' for a title the cold read flags; once for each."`
 }
 
 func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
@@ -61,6 +61,12 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 	}
 	if err = errors.Join(titleErr, err); err != nil {
 		return err
+	}
+	var titleSaid string
+	if len(open) == 0 { // a re-push leaves the title as it is
+		if titleSaid, err = s.readTitle(ctx, closes); err != nil {
+			return err
+		}
 	}
 	if err := bumpPlugins(ctx); err != nil {
 		return err
@@ -101,7 +107,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 	default:
 		said = fmt.Sprintf("pushed %s to #%d\n", branch, open[0].Number)
 	}
-	said += reviewed
+	said += titleSaid + reviewed
 	p, err := rateHead(ctx, branch)
 	switch {
 	case err != nil:
@@ -113,6 +119,33 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 		said += askBot(ctx, p)
 	}
 	return write(out, said)
+}
+
+// readTitle gives the PR's title, the type cut, a cold read (readTitles),
+// and refuses it when the reader flags it, unless a --despite on "title"
+// declines that. A read that cannot run refuses nothing, and says why.
+func (s Ship) readTitle(ctx context.Context, closes []bead) (string, error) {
+	_, title, _ := strings.Cut(s.Title, ": ")
+	epic := "none"
+	if len(closes) > 0 && closes[0].Parent != "" {
+		var e []bead
+		if bdJSON(ctx, &e, "show", closes[0].Parent) == nil && len(e) > 0 {
+			epic = e[0].Title
+		}
+	}
+	root, _ := command(ctx, "git", "rev-parse", "--show-toplevel")
+	reasons, err := readTitles(ctx, northStar(ctx, root).text, []titled{{"pr", epic, title}})
+	if err != nil {
+		return "title not read cold: " + err.Error() + "\n", nil
+	}
+	why, flagged := reasons["pr"]
+	if !flagged {
+		return "", nil
+	}
+	if d, ok := s.declined([]string{"title"}); ok {
+		return "title flagged, declined: " + why + ": " + d + "\n", nil
+	}
+	return "", errors.New("not shipped: the cold read flags the title: " + why + "\nretitle it, or ship again with --despite 'title: <why it stands>'")
 }
 
 // withSection is body with its Pre-push review section's text, up to the

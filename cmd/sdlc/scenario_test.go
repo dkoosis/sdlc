@@ -622,7 +622,7 @@ func TestScenarioShip(t *testing.T) {
 	}
 	view()
 	got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship opens PRs")
-	if err != nil || !strings.HasPrefix(got, "https://github.com/o/r/pull/9\nasked cubic: ") {
+	if err != nil || !strings.HasPrefix(got, "https://github.com/o/r/pull/9\n") || !strings.Contains(got, "\nasked cubic: ") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if c := w.calls(); !strings.Contains(c, "pr create --head "+bead+"-ship --title feat: ship opens PRs --body "+shape) || !strings.Contains(c, "\nCloses: "+bead) {
@@ -667,6 +667,37 @@ func TestScenarioShip(t *testing.T) {
 	second := strings.Replace(shape, "R1", "R2", 1)
 	if got, err := w.sdlc(second, "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err != nil || !strings.Contains(got, "replaced its body") || !strings.Contains(w.calls(), "pr edit 9 --body "+second) {
 		t.Errorf("ship did not replace the open PR's body: %v\n%s\ncalls:\n%s", err, got, w.calls())
+	}
+}
+
+// Before it opens a PR, ship gives its title, the type cut, a cold read
+// against title.md, Orwell's rules with it: a flagged title stops the push
+// with the reader's reason, a --despite on title declines it, and a read
+// that cannot run stops nothing and says so.
+func TestScenarioShipReadsTitle(t *testing.T) {
+	const shape = "Ship reads the title.\n\nMeets R1.\n\n- [x] ship reads the title. `TestShip`\n"
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.bd("update", bead, "--acceptance", "ship reads the title.")
+	w.git("switch", "-q", "-c", bead+"-title")
+	w.write("gh/pr-view-"+bead+"-title", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+	answer, _ := json.Marshal(`[{"id":"pr","reads_as":"a check","flag":true,"reason":"rule 5: non-builder is made up"}]`)
+	w.script("claude", noPlugins+`p=$(cat); case "$p" in *"You read titles cold"*) printf %s "$p" > "$WORLD/prompt"; printf '%s\n' '{"type":"result","result":`+string(answer)+`}';; esac`)
+	got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "docs: a change is done once a non-builder verifies it")
+	if err == nil || !strings.Contains(err.Error()+got, "not shipped: the cold read flags the title: rule 5: non-builder is made up") || strings.Contains(w.calls(), "pr create") {
+		t.Fatalf("a flagged title was shipped: %v\n%s", err, got)
+	}
+	if p, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(p), "## Orwell's rules") || !strings.Contains(string(p), "pr | epic: Ship it | title: a change is done once a non-builder verifies it") {
+		t.Errorf("prompt: %s", p)
+	}
+	got, err = w.sdlc(shape, "ship", "--closes", bead, "--title", "docs: a change is done once a non-builder verifies it", "--despite", "title: dk chose it")
+	if err != nil || !strings.Contains(got, "title flagged, declined: rule 5: non-builder is made up: dk chose it\n") {
+		t.Fatalf("--despite did not decline the title: %v\n%s", err, got)
+	}
+	w.git("push", "-q", "origin", "--delete", bead+"-title")
+	w.script("claude", noPlugins+"exit 1")
+	if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "docs: SPEC.md requires a second agent"); err != nil || !strings.Contains(got, "title not read cold: claude: exit status 1\n") {
+		t.Errorf("a read that failed: %v\n%s", err, got)
 	}
 }
 
@@ -1662,7 +1693,7 @@ func TestScenarioWrap(t *testing.T) {
 }
 
 // wrap gives the session's bead titles one cold read, on fable with no
-// tools, telling it only each title's id and epic, and prints each title it
+// tools, telling it only title.md's rules and each title's id and epic, and prints each title it
 // flags with the reason: here a part named for the whole. When claude
 // fails, wrap prints the same gate, one line saying the cold read did not
 // run, and still exits 0.
@@ -1684,7 +1715,7 @@ printf '%s\n' '{"type":"result","result":`+string(answer)+`}'`)
 	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--model fable --max-budget-usd 1 --tools") || !strings.Contains(string(a), "--strict-mcp-config") {
 		t.Errorf("argv: %s", a)
 	}
-	if p, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(p), seat+" | epic: Ship it | title: car seat inflates") || strings.Contains(string(p), "Goal: x") {
+	if p, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(p), seat+" | epic: Ship it | title: car seat inflates") || !strings.Contains(string(p), "## Orwell's rules") || strings.Contains(string(p), "Goal: x") {
 		t.Errorf("prompt: %s", p)
 	}
 	w.script("claude", noPlugins+"exit 1")
