@@ -213,10 +213,11 @@ func linkFake(dir, name, script string) error {
 	if err := os.WriteFile(body, []byte(script+"\n"), 0o644); err != nil {
 		return err
 	}
-	shell := filepath.Join(os.TempDir(), "sdlc-fake")
-	if _, err := os.Stat(shell); err != nil {
+	// one left by another run is reused only if it is this shell
+	shell, src := filepath.Join(os.TempDir(), "sdlc-fake"), "#!/bin/sh\n. \"${0%/*}/.${0##*/}\"\n"
+	if have, err := os.ReadFile(shell); err != nil || string(have) != src {
 		tmp := fmt.Sprintf("%s.%d", shell, os.Getpid())
-		if err := os.WriteFile(tmp, []byte("#!/bin/sh\n. \"${0%/*}/.${0##*/}\"\n"), 0o755); err != nil {
+		if err := os.WriteFile(tmp, []byte(src), 0o755); err != nil {
 			return err
 		}
 		if err := os.Rename(tmp, shell); err != nil {
