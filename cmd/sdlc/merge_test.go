@@ -74,12 +74,7 @@ func TestMergeRefusal(t *testing.T) {
 func TestLandKeepsGoing(t *testing.T) {
 	dir := t.TempDir()
 	script := `[ "$(basename $0)" = "$FAILS" ] || exit 0; [ "$1" = branch ] && echo main || exit 1`
-	for _, name := range []string{"gh", "bd", "git", "claude"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	fakeBins(t, dir, map[string]string{"gh": script, "bd": script, "git": script, "claude": script})
 	for fails, want := range map[string][2]string{
 		"git": {"closed a.1\nclosed a.2\n", "main is not fast-forwarded"},
 		"bd":  {"main is fast-forwarded", "a.2 is not closed"},
@@ -105,12 +100,7 @@ func TestLandLeavesCheckout(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "gh.log")
 	gh := `[ "$1" = repo ] && echo https://ghe.example/o/r && exit 0; echo "$@" >> ` + log
-	for name, body := range map[string]string{"gh": gh, "bd": "exit 0", "git": "echo main", "claude": "exit 1"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	fakeBins(t, dir, map[string]string{"gh": gh, "bd": "exit 0", "git": "echo main", "claude": "exit 1"})
 	if _, err := land(context.Background(), pr{Number: 7, Title: "x"}); err != nil {
 		t.Fatal(err)
 	}

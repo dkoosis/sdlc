@@ -219,15 +219,15 @@ func TestSweepEnds(t *testing.T) {
 	t.Setenv("PATH", dir+":/bin:/usr/bin")
 	status := filepath.Join(dir, "sdlc", "sweep", "status.json")
 	files := map[string]string{
-		"curl": "#!/bin/sh\nexit 1\n",
-		"git":  "#!/bin/sh\n",
-		"bd":   "#!/bin/sh\nexit 1\n",
-		"gh":   "#!/bin/sh\ncase \"$*\" in 'pr list --state open --limit 1000 --json number,isDraft') cp " + status + " " + dir + "/during.json; echo '[]';; *) exit 1;; esac\n",
+		"curl": "exit 1",
+		"git":  "",
+		"bd":   "exit 1",
+		"gh":   "case \"$*\" in 'pr list --state open --limit 1000 --json number,isDraft') cp \"$STATUS\" \"$DURING\"; echo '[]';; *) exit 1;; esac",
 	}
-	for name, src := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o755); err != nil {
-			t.Fatal(err)
-		}
+	t.Setenv("STATUS", status)
+	t.Setenv("DURING", dir+"/during.json")
+	for name, script := range files {
+		fakeBin(t, dir, name, script)
 	}
 	_ = Sweep{T: time.Hour}.run(t.Context(), io.Discard)
 	var during, after progress

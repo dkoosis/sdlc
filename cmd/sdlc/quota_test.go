@@ -27,12 +27,7 @@ case "$*" in
 *) printf 'HTTP/1.1 202 Accepted\r\n\r\n' ;;
 esac`,
 	}
-	for name, script := range fake {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	fakeBins(t, dir, fake)
 	t.Setenv("LOG", log)
 
 	t.Setenv("KEY", "")
@@ -87,9 +82,7 @@ func TestPaces(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", dir)
 	t.Setenv("PATH", dir)
 	t.Setenv("HOME", dir)
-	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\necho '{\"copilot_plan\":\"individual\",\"quota_reset_date\":\"2026-11-01\",\"quota_snapshots\":{\"premium_interactions\":{\"entitlement\":300,\"remaining\":150,\"percent_remaining\":50}}}'\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	fakeBin(t, dir, "gh", `echo '{"copilot_plan":"individual","quota_reset_date":"2026-11-01","quota_snapshots":{"premium_interactions":{"entitlement":300,"remaining":150,"percent_remaining":50}}}'`)
 	must(t, os.MkdirAll(filepath.Join(dir, ".codex"), 0o755))
 	must(t, os.WriteFile(filepath.Join(dir, ".codex", "auth.json"), []byte(`{"tokens":{"access_token":"a","account_id":"b"}}`), 0o644))
 	reset := time.Date(2026, 11, 1, 0, 0, 0, 0, time.Local).Format(time.RFC3339)
@@ -103,9 +96,7 @@ func TestPaces(t *testing.T) {
 esac`,
 	}
 	for name, script := range fake {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		fakeBin(t, dir, name, script)
 	}
 	third := time.Date(2026, 10, 3, 12, 0, 0, 0, time.Local)
 	twentieth := time.Date(2026, 10, 20, 12, 0, 0, 0, time.Local)
@@ -193,16 +184,50 @@ func TestClaudeQuota(t *testing.T) {
 	}
 }
 
-// fakeBins writes each script as an executable named for it in dir, and
-// puts dir first on PATH.
+// fakeBins puts each script in dir as an executable named for it, and puts
+// dir first on PATH.
 func fakeBins(t *testing.T, dir string, scripts map[string]string) {
 	t.Helper()
 	for name, script := range scripts {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		fakeBin(t, dir, name, script)
 	}
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+}
+
+// fakeBin puts a shell script in dir as an executable named name.
+func fakeBin(t *testing.T, dir, name, script string) {
+	t.Helper()
+	must(t, linkFake(dir, name, script))
+}
+
+// linkFake puts script in dir as a hidden body, and links dir/name to one
+// shell that sources the body named for how it was called. macOS scans an
+// executable the first time it runs, up to half a second under load, so the
+// fakes share one, scanned once per machine.
+func linkFake(dir, name, script string) error {
+	link := filepath.Join(dir, name)
+	body := filepath.Join(filepath.Dir(link), "."+filepath.Base(link))
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(body, []byte(script+"\n"), 0o644); err != nil {
+		return err
+	}
+	// one left by another run is reused only if it is this shell
+	shell, src := filepath.Join(os.TempDir(), "sdlc-fake"), "#!/bin/sh\n. \"${0%/*}/.${0##*/}\"\n"
+	if have, err := os.ReadFile(shell); err != nil || string(have) != src {
+		tmp := fmt.Sprintf("%s.%d", shell, os.Getpid())
+		if err := os.WriteFile(tmp, []byte(src), 0o755); err != nil {
+			return err
+		}
+		if err := os.Rename(tmp, shell); err != nil {
+			return err
+		}
+	}
+	if err := os.Remove(link); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return os.Symlink(shell, link)
 }
 
 // cubicReplies is a fake curl for cubic's MCP server whose get_subscription
