@@ -17,7 +17,8 @@ import (
 // quota is what a vendor says of a bot's plan and usage, as last read:
 // usable, benched until a day and why, or unknown and why. Unknown never
 // benches: a limit notice on the PR still does (benchNotices). A bot whose
-// vendor reports its quota has the share used and the day it resets.
+// vendor reports its quota has the share used and when it resets: the time,
+// in RFC 3339, when the vendor gives one, else the day.
 type quota struct {
 	name, state, until, why string
 	at                      time.Time
@@ -159,7 +160,7 @@ func codexQuota(ctx context.Context, now time.Time) quota {
 		// the share used is the fuller window's, with the day it resets
 		for _, w := range []*window{reply.Limit.Primary, reply.Limit.Secondary} {
 			if at := w.resetAt(now); !at.IsZero() && (q.resets == "" || w.Used/100 > q.used) {
-				q.used, q.resets = w.Used/100, at.Format(time.DateOnly)
+				q.used, q.resets = w.Used/100, at.Local().Format(time.RFC3339)
 			}
 		}
 		return q
@@ -259,7 +260,7 @@ func claudeQuota(_ context.Context, now time.Time) quota {
 	}
 	used := *week.Used
 	reset := time.Unix(week.Reset, 0)
-	q.at, q.used, q.resets = at, used, reset.Format(time.DateOnly)
+	q.at, q.used, q.resets = at, used, reset.Local().Format(time.RFC3339)
 	if used < 1 {
 		q.state, q.why = "usable", fmt.Sprintf("%.0f%% of the week's quota used, as of %s", used*100, filepath.Base(newest))
 		return q
@@ -388,7 +389,7 @@ func cubicQuota(ctx context.Context, now time.Time) quota {
 	}
 	reset, err := time.Parse(time.RFC3339, s.Usage.Resets)
 	if err == nil && s.Usage.Limit > 0 {
-		q.used, q.resets = s.Usage.Used/s.Usage.Limit, reset.Local().Format(time.DateOnly)
+		q.used, q.resets = s.Usage.Used/s.Usage.Limit, reset.Local().Format(time.RFC3339)
 	}
 	if s.Usage.Used < s.Usage.Limit {
 		q.state, q.why = "usable", fmt.Sprintf("%s plan, %.0f of %.0f review lines used", s.Plan, s.Usage.Used, s.Usage.Limit)
@@ -425,6 +426,15 @@ func readQuotas() []quota {
 	return qs
 }
 
+// resetTime is a quota line's resets: an RFC 3339 time, or a day's local
+// midnight.
+func resetTime(s string) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t, nil
+	}
+	return time.ParseInLocation(time.DateOnly, s, time.Local)
+}
+
 // paces is, for each recorded bot whose quota runs by the month, its pace
 // as of its last check: the share of quota used against the share of its
 // month gone then, the month running to the day it resets. A bot on pace to
@@ -435,7 +445,7 @@ func readQuotas() []quota {
 func paces(now time.Time, all bool) []string {
 	var lines []string
 	for _, q := range readQuotas() {
-		to, err := time.ParseInLocation(time.DateOnly, q.resets, time.Local)
+		to, err := resetTime(q.resets)
 		if err != nil || !now.Before(to) || q.name == codex.name || q.name == claude.name {
 			continue
 		}

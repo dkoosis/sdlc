@@ -41,7 +41,7 @@ esac`,
 	}
 
 	t.Setenv("KEY", "k")
-	day := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC).Local().Format(time.DateOnly)
+	day := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC).Local().Format(time.RFC3339)
 	if q := cubicQuota(context.Background(), time.Now()); q.state != "usable" || q.used != 0.1 || q.resets != day {
 		t.Errorf("a live key: got %s, %q, used %g, resets %q; want usable, used 0.1, resets %s", q.state, q.why, q.used, q.resets, day)
 	}
@@ -151,13 +151,13 @@ func TestClaudeQuota(t *testing.T) {
 	}
 	must(t, os.WriteFile(filepath.Join(dir, "sdlc", "review", "x.log"), []byte(event(0.14)), 0o644))
 	must(t, os.Chtimes(filepath.Join(dir, "sdlc", "review", "x.log"), now.Add(-time.Hour), now.Add(-time.Hour)))
-	if q := claudeQuota(context.Background(), now); q.state != "usable" || q.used != 0.14 || q.resets != "2026-10-24" || !q.at.Equal(now.Add(-time.Hour)) {
-		t.Errorf("one log: got %s, %q, used %g, resets %q, at %s; want usable, used 0.14, resets 2026-10-24, at the log's time", q.state, q.why, q.used, q.resets, q.at)
+	if q := claudeQuota(context.Background(), now); q.state != "usable" || q.used != 0.14 || q.resets != time.Date(2026, 10, 24, 9, 0, 0, 0, time.Local).Format(time.RFC3339) || !q.at.Equal(now.Add(-time.Hour)) {
+		t.Errorf("one log: got %s, %q, used %g, resets %q, at %s; want usable, used 0.14, resets 2026-10-24 09:00, at the log's time", q.state, q.why, q.used, q.resets, q.at)
 	}
 	must(t, os.WriteFile(filepath.Join(dir, "sdlc", "sweep", "y.log"), []byte(event(1)), 0o644))
 	must(t, os.Chtimes(filepath.Join(dir, "sdlc", "sweep", "y.log"), now, now))
-	if q := claudeQuota(context.Background(), now); q.state != "benched" || q.until != "2026-10-25" || q.used != 1 || q.resets != "2026-10-24" {
-		t.Errorf("a newer spent log: got %s, until %q, %q, used %g, resets %q; want benched until 2026-10-25, used 1, resets 2026-10-24", q.state, q.until, q.why, q.used, q.resets)
+	if q := claudeQuota(context.Background(), now); q.state != "benched" || q.until != "2026-10-25" || q.used != 1 || q.resets != time.Date(2026, 10, 24, 9, 0, 0, 0, time.Local).Format(time.RFC3339) {
+		t.Errorf("a newer spent log: got %s, until %q, %q, used %g, resets %q; want benched until 2026-10-25, used 1, resets 2026-10-24 09:00", q.state, q.until, q.why, q.used, q.resets)
 	}
 	must(t, os.Remove(filepath.Join(dir, "sdlc", "sweep", "y.log")))
 	checkQuotas(context.Background(), now)
@@ -169,8 +169,8 @@ func TestClaudeQuota(t *testing.T) {
 			t.Errorf("no usage page on %q", line)
 		}
 	}
-	if i := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "claude\t") }); i < 0 || !strings.Contains(lines[i], "\t0.14\t2026-10-24\thttps://claude.ai/settings/usage") {
-		t.Errorf("no claude line with a share, a reset day and its usage page:\n%s", data)
+	if i := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "claude\t") }); i < 0 || !strings.Contains(lines[i], "\t0.14\t"+time.Date(2026, 10, 24, 9, 0, 0, 0, time.Local).Format(time.RFC3339)+"\thttps://claude.ai/settings/usage") {
+		t.Errorf("no claude line with a share, a reset time and its usage page:\n%s", data)
 	}
 	if got := paces(now, true); got != nil {
 		t.Errorf("claude's week got a month's pace: %q", got)
@@ -279,16 +279,16 @@ func TestCodexQuota(t *testing.T) {
 
 	week := time.Date(2026, 10, 24, 9, 0, 0, 0, time.Local)
 	t.Setenv("REPLY", `{"plan_type":"plus","rate_limit":{"limit_reached":false,"primary_window":{"used_percent":12,"reset_at":1},"secondary_window":{"used_percent":37,"reset_at":`+strconv.FormatInt(week.Unix(), 10)+`}}}`)
-	if q := codexQuota(context.Background(), time.Now()); q.state != "usable" || q.used != 0.37 || q.resets != "2026-10-24" {
-		t.Errorf("under the limit: got %s, used %g, resets %q; want usable, used 0.37, resets 2026-10-24", q.state, q.used, q.resets)
+	if q := codexQuota(context.Background(), time.Now()); q.state != "usable" || q.used != 0.37 || q.resets != week.Format(time.RFC3339) {
+		t.Errorf("under the limit: got %s, used %g, resets %q; want usable, used 0.37, resets 2026-10-24 09:00", q.state, q.used, q.resets)
 	}
 
 	// reset_at absent: reset_after_seconds counts from the read (sdlc quota.tsv
 	// had codex usable with no share or reset day)
 	now := time.Date(2026, 10, 20, 23, 30, 0, 0, time.Local)
 	t.Setenv("REPLY", `{"plan_type":"plus","rate_limit":{"limit_reached":false,"primary_window":{"used_percent":40,"limit_window_seconds":18000,"reset_after_seconds":3600}}}`)
-	if q := codexQuota(context.Background(), now); q.state != "usable" || q.used != 0.4 || q.resets != "2026-10-21" {
-		t.Errorf("reset_after_seconds only: got %s, used %g, resets %q; want usable, used 0.4, resets 2026-10-21", q.state, q.used, q.resets)
+	if q := codexQuota(context.Background(), now); q.state != "usable" || q.used != 0.4 || q.resets != now.Add(time.Hour).Format(time.RFC3339) {
+		t.Errorf("reset_after_seconds only: got %s, used %g, resets %q; want usable, used 0.4, resets an hour on", q.state, q.used, q.resets)
 	}
 	t.Setenv("REPLY", `{"plan_type":"plus","rate_limit":{"limit_reached":true,"primary_window":{"used_percent":100,"reset_after_seconds":3600},"secondary_window":{"used_percent":60,"reset_after_seconds":86400}}}`)
 	if q := codexQuota(context.Background(), now); q.state != "benched" || q.until != "2026-10-22" {
