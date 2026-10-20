@@ -622,7 +622,7 @@ func TestScenarioShip(t *testing.T) {
 	}
 	view()
 	got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship opens PRs")
-	if err != nil || !strings.HasPrefix(got, "https://github.com/o/r/pull/9\n") || !strings.Contains(got, "\nasked cubic: ") {
+	if err != nil || !strings.Contains(got, "https://github.com/o/r/pull/9\n") || !strings.Contains(got, "\nasked cubic: ") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if c := w.calls(); !strings.Contains(c, "pr create --head "+bead+"-ship --title feat: ship opens PRs --body "+shape) || !strings.Contains(c, "\nCloses: "+bead) {
@@ -672,8 +672,9 @@ func TestScenarioShip(t *testing.T) {
 
 // Before it opens a PR, ship gives its title, the type cut, a cold read
 // against title.md, Orwell's rules with it: a flagged title stops the push
-// with the reader's reason, a --despite on title declines it, and a read
-// that cannot run stops nothing and says so.
+// with the reader's reason, whatever id the reader gives it, a --despite on
+// title declines it, and a read that cannot run stops nothing and says so,
+// first, so a later refusal does not lose it.
 func TestScenarioShipReadsTitle(t *testing.T) {
 	const shape = "Ship reads the title.\n\nMeets R1.\n\n- [x] ship reads the title. `TestShip`\n"
 	w := newWorld(t)
@@ -681,23 +682,26 @@ func TestScenarioShipReadsTitle(t *testing.T) {
 	w.bd("update", bead, "--acceptance", "ship reads the title.")
 	w.git("switch", "-q", "-c", bead+"-title")
 	w.write("gh/pr-view-"+bead+"-title", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
-	answer, _ := json.Marshal(`[{"id":"pr","reads_as":"a check","flag":true,"reason":"rule 5: non-builder is made up"}]`)
-	w.script("claude", noPlugins+`p=$(cat); case "$p" in *"You read titles cold"*) printf %s "$p" > "$WORLD/prompt"; printf '%s\n' '{"type":"result","result":`+string(answer)+`}';; esac`)
+	answer, _ := json.Marshal(`[{"id":"title","reads_as":"a check","flag":true,"reason":"rule 5: non-builder is made up"}]`) // not the id it was given
+	w.script("claude", noPlugins+`p=$(cat); case "$p" in *"You read titles cold"*) printf %s "$p" > "$WORLD/prompt"; printf '%s\n' '{"type":"result","total_cost_usd":0.04,"result":`+string(answer)+`}';; esac`)
 	got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "docs: a change is done once a non-builder verifies it")
-	if err == nil || !strings.Contains(err.Error()+got, "not shipped: the cold read flags the title: rule 5: non-builder is made up") || strings.Contains(w.calls(), "pr create") {
+	if err == nil || !strings.HasPrefix(got, "title read: $0.04, fable: flagged: rule 5: non-builder is made up\n") || strings.Contains(w.calls(), "pr create") {
 		t.Fatalf("a flagged title was shipped: %v\n%s", err, got)
 	}
 	if p, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(p), "## Orwell's rules") || !strings.Contains(string(p), "pr | epic: Ship it | title: a change is done once a non-builder verifies it") {
 		t.Errorf("prompt: %s", p)
 	}
 	got, err = w.sdlc(shape, "ship", "--closes", bead, "--title", "docs: a change is done once a non-builder verifies it", "--despite", "title: dk chose it")
-	if err != nil || !strings.Contains(got, "title flagged, declined: rule 5: non-builder is made up: dk chose it\n") {
+	if err != nil || !strings.HasPrefix(got, "title read: $0.04, fable: flagged, declined: rule 5: non-builder is made up: dk chose it\n") {
 		t.Fatalf("--despite did not decline the title: %v\n%s", err, got)
 	}
 	w.git("push", "-q", "origin", "--delete", bead+"-title")
 	w.script("claude", noPlugins+"exit 1")
-	if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "docs: SPEC.md requires a second agent"); err != nil || !strings.Contains(got, "title not read cold: claude: exit status 1\n") {
-		t.Errorf("a read that failed: %v\n%s", err, got)
+	w.write("work/Makefile", "check:\n\tfalse\n") // a later refusal does not lose what the read said
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "red")
+	if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "docs: SPEC.md requires a second agent"); err == nil || !strings.HasPrefix(got, "title read: $0.00, fable: not read: claude: exit status 1\n") {
+		t.Errorf("a read that failed, then a red make check: %v\n%s", err, got)
 	}
 }
 

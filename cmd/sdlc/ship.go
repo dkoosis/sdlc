@@ -62,10 +62,10 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 	if err = errors.Join(titleErr, err); err != nil {
 		return err
 	}
-	var titleSaid string
 	if len(open) == 0 { // a re-push leaves the title as it is
-		if titleSaid, err = s.readTitle(ctx, closes); err != nil {
-			return err
+		said, err := s.readTitle(ctx, closes)
+		if werr := write(out, said); err != nil || werr != nil { // said now, so a later refusal does not lose it
+			return cmp.Or(err, werr)
 		}
 	}
 	if err := bumpPlugins(ctx); err != nil {
@@ -107,7 +107,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 	default:
 		said = fmt.Sprintf("pushed %s to #%d\n", branch, open[0].Number)
 	}
-	said += titleSaid + reviewed
+	said += reviewed
 	p, err := rateHead(ctx, branch)
 	switch {
 	case err != nil:
@@ -123,7 +123,9 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 
 // readTitle gives the PR's title, the type cut, a cold read (readTitles),
 // and refuses it when the reader flags it, unless a --despite on "title"
-// declines that. A read that cannot run refuses nothing, and says why.
+// declines that. A read that cannot run refuses nothing. What it says starts
+// with the read's cost, in a form the sweep adds to what it spent
+// (reviewCost).
 func (s Ship) readTitle(ctx context.Context, closes []bead) (string, error) {
 	_, title, _ := strings.Cut(s.Title, ": ")
 	epic := "none"
@@ -134,18 +136,22 @@ func (s Ship) readTitle(ctx context.Context, closes []bead) (string, error) {
 		}
 	}
 	root, _ := command(ctx, "git", "rev-parse", "--show-toplevel")
-	reasons, err := readTitles(ctx, northStar(ctx, root).text, []titled{{"pr", epic, title}})
+	reasons, cost, err := readTitles(ctx, northStar(ctx, root).text, []titled{{"pr", epic, title}})
+	said := fmt.Sprintf("title read: $%.2f, %s: ", cost, coldReadModel)
 	if err != nil {
-		return "title not read cold: " + err.Error() + "\n", nil
+		return said + "not read: " + err.Error() + "\n", nil
 	}
-	why, flagged := reasons["pr"]
-	if !flagged {
-		return "", nil
+	var why string
+	for _, r := range reasons { // one title, so a flag under any id is its
+		why = r
+	}
+	if len(reasons) == 0 {
+		return said + "not flagged\n", nil
 	}
 	if d, ok := s.declined([]string{"title"}); ok {
-		return "title flagged, declined: " + why + ": " + d + "\n", nil
+		return said + "flagged, declined: " + why + ": " + d + "\n", nil
 	}
-	return "", errors.New("not shipped: the cold read flags the title: " + why + "\nretitle it, or ship again with --despite 'title: <why it stands>'")
+	return said + "flagged: " + why + "\n", errors.New("not shipped: retitle it, or ship again with --despite 'title: <why it stands>'")
 }
 
 // withSection is body with its Pre-push review section's text, up to the
