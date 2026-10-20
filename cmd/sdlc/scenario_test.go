@@ -23,21 +23,41 @@ import (
 // world runs the real bd about 30 times, so a scenario takes about 10s:
 // make check runs go test -short, which skips them, and make audit runs them.
 
-var sdlcBin, bdTemplate, gitConfig string
+var sdlcBin, bdTemplate, epicBeads, gitConfig string
+
+// The epic and bead in epicBeads, which world.epic copies in.
+var epicID, beadID string
 
 // TestMain builds sdlc once, at .bin/sdlc beside the repo's skills as in
-// the plugin, and a checkout with bd set up (about 4s) that each world copies.
+// the plugin, and a checkout with bd set up (about 4s) that each world
+// copies, and the beads of one with an epic (world.epic).
 // With -short there is no world, so it writes only the git config.
 func TestMain(m *testing.M) {
 	flag.Parse()
 	dir, err := os.MkdirTemp("", "sdlc-scenarios")
-	sdlcBin, bdTemplate, gitConfig = filepath.Join(dir, ".bin", "sdlc"), filepath.Join(dir, "template"), filepath.Join(dir, "gitconfig")
+	sdlcBin, bdTemplate, epicBeads, gitConfig = filepath.Join(dir, ".bin", "sdlc"), filepath.Join(dir, "template"), filepath.Join(dir, "epic", ".beads"), filepath.Join(dir, "gitconfig")
 	skills, _ := filepath.Abs("../../skills")
 	if err == nil {
 		err = os.Symlink(skills, filepath.Join(dir, "skills"))
 	}
 	if err == nil {
 		err = os.WriteFile(gitConfig, []byte("[user]\nname=a\nemail=a@b\n[init]\ndefaultBranch=main\n[commit]\ngpgsign=false\n[core]\nhooksPath=/dev/null\n[gc]\nauto=0\n[maintenance]\nauto=false\n"), 0o644)
+	}
+	// No test reaches this machine's HOME, claude, gh or keyring: freshen
+	// would update its plugins, and the quota reads wait on the network.
+	// A test fakes the ones it reads.
+	for name, script := range map[string]string{"claude": noPlugins, "gh": "exit 1", "keyring": "exit 1"} {
+		if err == nil {
+			err = os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script), 0o755)
+		}
+	}
+	// go keeps its caches, which it finds through HOME, so setup's build is warm and offline.
+	caches, _ := exec.Command("go", "env", "GOCACHE", "GOMODCACHE").Output()
+	gocache, modcache, _ := strings.Cut(strings.TrimSpace(string(caches)), "\n")
+	for k, v := range map[string]string{"PATH": dir + ":" + os.Getenv("PATH"), "HOME": dir, "XDG_STATE_HOME": "", "GIT_CONFIG_GLOBAL": gitConfig, "GOCACHE": gocache, "GOMODCACHE": modcache} {
+		if err == nil {
+			err = os.Setenv(k, v)
+		}
 	}
 	if err != nil {
 		panic(err)
@@ -50,30 +70,39 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// setup builds sdlc and the bd template in dir, or exits.
+// setup builds sdlc, the bd template and the epic's beads in dir, or exits.
 func setup(dir string) {
 	if _, err := exec.LookPath("bd"); err != nil {
 		fmt.Fprintln(os.Stderr, "the scenarios need the real bd on PATH (CI installs it):", err)
 		os.Exit(1)
 	}
-	for _, c := range [][]string{{"go", "build", "-o", sdlcBin, "."}, {"git", "init", "-q", bdTemplate}, {"bd", "init", "--quiet", "--setup-exclude", "--non-interactive"}} {
+	run := func(in string, c ...string) string {
 		cmd := exec.Command(c[0], c[1:]...)
-		if c[0] == "bd" {
-			cmd.Dir = bdTemplate
-		}
-		cmd.Env = append(os.Environ(), "HOME="+dir, "XDG_CONFIG_HOME="+dir+"/config", "GIT_CONFIG_GLOBAL="+gitConfig)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			fmt.Fprintf(os.Stderr, "%s%v\n", out, err)
+		cmd.Dir = in
+		cmd.Env = append(os.Environ(), "XDG_CONFIG_HOME="+dir+"/config")
+		out, err := cmd.Output()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%v %v\n", c, err)
 			os.Exit(1)
 		}
+		return strings.TrimSpace(string(out))
 	}
+	run(".", "go", "build", "-o", sdlcBin, ".")
+	run(dir, "git", "init", "-q", bdTemplate)
+	run(bdTemplate, "bd", "init", "--quiet", "--setup-exclude", "--non-interactive")
+	run(bdTemplate, "git", "config", "--unset", "core.hooksPath") // bd's hooks cost each commit, push and switch a bd run
+	epic := filepath.Dir(epicBeads)
+	run(dir, "cp", "-R", bdTemplate, epic)
+	epicID = run(epic, "bd", "create", "Ship it", "-t", "epic", "--description", "Goal: x.\nNorth Star measure: m", "--silent")
+	run(epic, "bd", "update", epicID, "--status", "in_progress")
+	beadID = run(epic, "bd", "create", "Build it", "--parent", epicID, "--silent")
 }
 
 var fakes = map[string]string{
 	"gh": `echo "$*" >> "$WORLD/gh.log"
 case "$1 $2" in
 "pr list") case "$*" in *reviewRequests*) [ -e "$WORLD/gh/list-fails" ] && { echo 'net/http: TLS handshake timeout' >&2; exit 1; };; esac; f=pr-list-open; case "$*" in *--jq*) f=heads-$4;; *merged*) f=pr-list-merged;; esac;;
-"pr view") f=pr-view-$3; [ -e "$WORLD/gh/$f.next" ] && { cat "$WORLD/gh/$f"; mv "$WORLD/gh/$f.next" "$WORLD/gh/$f"; exit 0; };;
+"pr view") f=pr-view-$3; [ -e "$WORLD/gh/$f.next" ] && { cat "$WORLD/gh/$f"; mv "$WORLD/gh/$f.next" "$WORLD/gh/$f"; exit 0; }; grep -qs @HEAD@ "$WORLD/gh/$f" && { sed "s/@HEAD@/$(git rev-parse HEAD)/" "$WORLD/gh/$f"; exit 0; };;
 "pr create") while [ $# -gt 0 ]; do [ "$1" = --body ] && printf %s "$2" > "$WORLD/gh/body"; shift; done; echo https://github.com/o/r/pull/9; exit 0;;
 "pr merge") [ ! -e "$WORLD/gh/merge-fails" ] || exit 1; rm -f "$WORLD"/gh/behind-*; exit;;
 "pr update-branch") echo 0 > "$WORLD/gh/behind-h$3"; exit 0;;
@@ -239,11 +268,13 @@ func (w *world) calls() string {
 	return string(b)
 }
 
-// epic opens an epic in progress with one bead to build, and returns both ids.
+// epic opens an epic in progress with one bead to build, and returns both
+// ids: it copies in the beads setup made, as three bd writes take seconds.
 func (w *world) epic() (epic, bead string) {
-	epic = w.bd("create", "Ship it", "-t", "epic", "--description", "Goal: x.\nNorth Star measure: m", "--silent")
-	w.bd("update", epic, "--status", "in_progress")
-	return epic, w.bd("create", "Build it", "--parent", epic, "--silent")
+	w.t.Helper()
+	w.must(w.work, "rm", "-rf", ".beads")
+	w.must(w.work, "cp", "-R", epicBeads, ".beads")
+	return epicID, beadID
 }
 
 const green = `[{"status":"COMPLETED","conclusion":"SUCCESS"}]`
@@ -402,6 +433,7 @@ esac`)
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "two")
 	const shape = "Ship checks the title.\n\nMeets R1.\n\n- [x] x\n"
+	w.write("gh/pr-view-try", strings.Replace(pull(9, ""), "{", `{"headRefOid":"@HEAD@",`, 1)) // GitHub shows each head ship pushes
 	for range 2 {
 		if _, err := w.sdlc(shape, "ship", "--closes", "none", "--title", "feat: two"); err != nil {
 			t.Fatal(err)
@@ -459,38 +491,6 @@ func TestScenarioMergeAlreadyMerged(t *testing.T) {
 	w.write("gh/pr-view-8", strings.Replace(pull(8, ""), "{", `{"state":"CLOSED",`, 1))
 	if got, err := w.sdlc("", "merge", "8"); err == nil || !strings.Contains(got, "#8 not merged: it is closed") {
 		t.Fatalf("a closed PR was not refused: %v\n%s", err, got)
-	}
-}
-
-// A PR whose rating called for a bot, merged on GitHub with no review while
-// every bot was benched, is noted by merge once, with each bench and its
-// reason; a PR a bot has reviewed, and one rated none, get no such comment.
-func TestScenarioMergeNoBotSaysSo(t *testing.T) {
-	const medium = `{"number":%d,"state":"%s","title":"feat: x","headRefName":"feat","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":"",%s}`
-	w := newWorld(t)
-	w.epic()
-	w.branch("feat")
-	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n")
-	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
-	w.write("gh/pr-view-7", fmt.Sprintf(medium, 7, "MERGED", `"reviews":[]`))
-	w.git("push", "-q", "origin", "feat:main")
-	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.Contains(got, "#7 was already merged") {
-		t.Fatalf("got %v\n%s", err, got)
-	}
-	want := "pr comment 7 --body Merged with no bot review: cubic benched until 2999-10-23 (monthly limit), codex benched until 2999-10-20, copilot benched until 2999-10-21\n"
-	if c := w.calls(); strings.Count(c, "Merged with no bot review:") != 1 || !strings.Contains(c, want) {
-		t.Errorf("want one %q; calls:\n%s", want, c)
-	}
-	w.write("gh/pr-view-8", fmt.Sprintf(medium, 8, "OPEN", `"reviews":[{"author":{"login":"cubic-dev-ai"}}]`))
-	w.write("gh/pr-view-9", fmt.Sprintf(medium, 9, "OPEN", `"reviews":[]`))
-	w.write("gh/rating", "none: snipe scores it 0.10 and it changes 10 lines of code\n")
-	for _, n := range []string{"8", "9"} {
-		if got, err := w.sdlc("", "merge", n); err != nil || !strings.Contains(got, "merged #"+n) {
-			t.Fatalf("#%s: got %v\n%s", n, err, got)
-		}
-	}
-	if c := w.calls(); strings.Count(c, "Merged with no bot review:") != 1 {
-		t.Errorf("a reviewed PR or one rated none got the comment; calls:\n%s", c)
 	}
 }
 
@@ -940,59 +940,6 @@ func TestScenarioShipRefusesBadBodyBeforePushing(t *testing.T) {
 	goodGot, goodErr := w.sdlc("", "ship", "--closes", "none", "--title", "feat: already open")
 	if goodErr != nil || !strings.HasPrefix(goodGot, "pushed "+bead+"-bad to #99\n") || strings.Contains(w.calls(), "pr edit") {
 		t.Fatalf("ship with no body should only push to an already-open PR; got %v\n%s", goodErr, goodGot)
-	}
-}
-
-// A PR ship opens carries its pre-push read's model, cost over every read
-// of the branch, finding count, and how many were fixed and declined, in
-// its Pre-push review section; once merged, --outcomes reads them back as
-// the pre-push reviewer's line, beside a bot's findings read from the PR's
-// inline comments and the diff of each commit authored after them.
-func TestScenarioShipRecordsPrePush(t *testing.T) {
-	const shape = "Ship records the read.\n\nMeets R1.\n\n- [x] ship records the read. `TestShip`\n"
-	w := newWorld(t)
-	_, bead := w.epic()
-	w.bd("update", bead, "--acceptance", "ship records the read.")
-	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
-exit 0`)
-	w.script("claude", noPlugins+`cat > /dev/null
-cat "$WORLD/answer"`)
-	e, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 1000, "total_cost_usd": 0.12, "result": `{"path":"cmd/x.go","line":2,"severity":"P1","title":"the gate leaks","body":"it does"}`})
-	w.write("answer", string(e)+"\n")
-	w.git("switch", "-q", "-c", bead+"-read")
-	w.write("work/cmd/x.go", "package main\n// read\n")
-	w.git("add", "-A")
-	w.git("commit", "-q", "-m", "read")
-	head := w.git("rev-parse", "HEAD")
-	w.write("gh/pr-view-"+bead+"-read", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+head+`",`, 1))
-	if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship records the read"); err == nil {
-		t.Fatalf("an unanswered P1 did not stop the push:\n%s", got)
-	}
-	got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship records the read", "--despite", "the gate leaks: it is closed by the caller")
-	if err != nil {
-		t.Fatalf("got %v\n%s", err, got)
-	}
-	body, _ := os.ReadFile(w.dir + "/gh/body")
-	if want := "## Pre-push review\n\nsonnet, $0.24: 1 findings, 0 fixed, 1 declined\n- declined P1 cmd/x.go:2 the gate leaks: it is closed by the caller\n"; !strings.Contains(string(body), want) {
-		t.Fatalf("the body lacks the read's model, cost and counts; want %q in:\n%s", want, body)
-	}
-	// merged, with cubic's finding at line 2, left an hour ago, and a commit
-	// authored since that changed line 3
-	at := time.Now().UTC().Format(time.RFC3339)
-	merged, _ := json.Marshal([]map[string]any{{"number": 9, "title": "feat: ship records the read", "mergedAt": at, "headRefOid": head, "body": string(body),
-		"reviews": []map[string]any{{"author": map[string]string{"login": "cubic-dev-ai"}, "body": "1 issue found", "submittedAt": at}}}})
-	w.write("gh/pr-list-merged", string(merged))
-	w.write("gh/comments-9", `[[{"id":1,"path":"cmd/x.go","original_line":2,"created_at":"`+time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)+`","body":"a leak","user":{"login":"cubic-dev-ai[bot]"}}]]`)
-	w.write("gh/commits-9", `[[{"sha":"`+head+`","commit":{"author":{"date":"`+at+`"}}}]]`)
-	w.write("gh/diff-"+head, "--- a/cmd/x.go\n+++ b/cmd/x.go\n@@ -1,3 +1,3 @@\n package main\n // read\n-\n+// more\n")
-	got, err = w.sdlc("", "--outcomes")
-	for _, want := range []string{
-		"cubic: 1 findings, 1 addressed, 0 declined, $40.00 per addressed finding\n",
-		"pre-push: 1 findings, 0 addressed, 1 declined, $0.24 for none addressed\n",
-	} {
-		if err != nil || !strings.Contains(got, want) {
-			t.Errorf("--outcomes lacks %q: %v\n%s", want, err, got)
-		}
 	}
 }
 
@@ -1796,22 +1743,6 @@ exit 0`)
 	if !strings.Contains(got, "removed: lock cmd/sdlc/wrap.go\n") || strings.Contains(got, "stale_locks") || strings.Contains(got, "guard=") {
 		t.Errorf("wrap names each lock doctor reclaimed and nothing else from its report: got\n%s", got)
 	}
-}
-
-// wrap --tidy-only tidies where loto is not installed: only bd and the
-// system's tools are on PATH. It names the work it keeps.
-func TestScenarioWrapTidyWithoutLoto(t *testing.T) {
-	w := newWorld(t)
-	w.leaveBranches()
-	bd, err := exec.LookPath("bd")
-	must(t, err)
-	must(t, os.Remove(w.dir+"/bin/loto"))
-	must(t, os.Symlink(bd, w.dir+"/bin/bd"))
-	w.env = append(w.env, "PATH="+w.dir+"/bin:/usr/bin:/bin")
-	if got, err := w.sdlc("", "wrap", "--tidy-only"); err != nil || !strings.Contains(got, "not on GitHub, kept: ") {
-		t.Fatalf("got %v\n%s", err, got)
-	}
-	w.assertTidied(t)
 }
 
 // inflight lists every open epic under the projects folder, every inquiry

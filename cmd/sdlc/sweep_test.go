@@ -222,7 +222,7 @@ func TestSweepEnds(t *testing.T) {
 		"curl": "#!/bin/sh\nexit 1\n",
 		"git":  "#!/bin/sh\n",
 		"bd":   "#!/bin/sh\nexit 1\n",
-		"gh":   "#!/bin/sh\ncase \"$*\" in 'pr list --state open --limit 1000 --json number,isDraft') cp " + status + " " + dir + "/during.json; sleep 1.1; echo '[]';; *) exit 1;; esac\n",
+		"gh":   "#!/bin/sh\ncase \"$*\" in 'pr list --state open --limit 1000 --json number,isDraft') cp " + status + " " + dir + "/during.json; echo '[]';; *) exit 1;; esac\n",
 	}
 	for name, src := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o755); err != nil {
@@ -240,7 +240,7 @@ func TestSweepEnds(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if after.Ends == "" || during.Ends != "" && during.Ends != after.Ends {
+	if after.Ends == "" || during.Ends != "" {
 		t.Errorf("ends during the PR phase %q, build's deadline %q", during.Ends, after.Ends)
 	}
 }
