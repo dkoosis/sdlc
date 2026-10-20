@@ -151,7 +151,7 @@ Check: `TestRate`, `TestRules`, `TestReviewer`, `TestScenarioRating` and `TestSc
 
 **R26.** A change MUST count as done only when an agent that did not build it has verified it against the bead's acceptance criteria (nug 2b87869c41a9). The builder MAY write the tests: the acceptance criteria, then tests, then code, until green. The verifier MUST start from the acceptance criteria, not the builder's tests; judge both the code and whether the tests under- or over-specify each clause; run them; and MAY add independent tests. The builder MUST NOT change the verifier's tests or evidence to make the change pass. Tests written first by a separate author are an escalation for high-risk work, not the default.
 
-Check: none yet; sdlc-8bx builds it into `sdlc ship` and names its tests.
+Check: `TestShipVerifiesClauses`: the pre-push review judges each acceptance clause, a clause not met or not judged stops the push unless declined, and ship alone writes the Pre-push review section.
 
 ### Working while dk is away
 
