@@ -40,13 +40,26 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 	} else if _, err := command(ctx, "git", "fetch", "-q", "origin", "main"); err != nil {
 		return err
 	}
-	// bd refuses, writing nothing, a bead another has claimed
-	if _, err := command(ctx, "bd", "update", b.ID, "--claim"); err != nil {
-		return fmt.Errorf("not started: %w", err)
+	back := []string{"switch", "-q"}
+	if cur, err := command(ctx, "git", "branch", "--show-current"); err != nil {
+		return err
+	} else if cur != "" {
+		back = append(back, cur)
+	} else if head, err := command(ctx, "git", "rev-parse", "HEAD"); err != nil {
+		return err
+	} else { // a detached HEAD goes back to its commit
+		back = append(back, "--detach", head)
 	}
 	name := branchName(b)
 	if _, err := command(ctx, "git", "switch", "-q", "-c", name, "--no-track", base); err != nil {
-		return fmt.Errorf("claimed %s, but made no branch: %w", b.ID, err)
+		return fmt.Errorf("not started: %w", err)
+	}
+	// bd refuses, writing nothing, a bead another has claimed; then the
+	// branch goes, and the checkout is back where it was
+	if _, err := command(ctx, "bd", "update", b.ID, "--claim"); err != nil {
+		_, _ = command(ctx, "git", back...)
+		_, _ = command(ctx, "git", "branch", "-q", "-D", name)
+		return fmt.Errorf("not started: %w", err)
 	}
 	shown, err := command(ctx, "bd", "show", b.ID)
 	if err != nil {

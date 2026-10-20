@@ -55,6 +55,7 @@ func TestScenarioStartRefuses(t *testing.T) {
 		{"uncommitted", "uncommitted changes", func(w *world, _ string) { w.write("work/main.go", "package main\n// edited\n") }},
 		{"closed", "is closed", func(w *world, bead string) { w.bd("close", bead) }},
 		{"claimed", "already claimed", func(w *world, bead string) { w.bd("update", bead, "--claim", "--actor", "someone") }},
+		{"branch left", "already exists", func(w *world, bead string) { w.git("branch", bead+"-build-it") }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorld(t)
