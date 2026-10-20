@@ -360,7 +360,7 @@ func readTitles(ctx context.Context, star string, ts []titled) (map[string]strin
 	var p strings.Builder
 	p.WriteString("You read titles cold. dk sees each title alone in a list and must know from it what the work delivers. You know only the project's North Star and each title's epic.\n" +
 		"North Star: " + star + "\n" +
-		"For each title, say what you think the work delivers, and flag it when it breaks a rule of the guide below: it names a part instead of the whole, uses a word dk does not know, or breaks one of Orwell's rules. A reason names the rule broken and gives a better title.\n" +
+		"For each title, say what you think the work delivers, and flag it when it breaks a rule of the guide below: it names a part instead of the whole, uses a word dk does not know, breaks one of Orwell's rules or takes a click-speak shape. A reason names the rule or shape broken and gives a better title that breaks none.\n" +
 		`Answer with JSON only, one object per title: [{"id": "...", "reads_as": "...", "flag": true, "reason": "..."}]` + "\n\n" +
 		sdlc.TitleRules + "\nThe titles:\n")
 	for _, t := range ts {

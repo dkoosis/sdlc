@@ -42,6 +42,18 @@ A title follows Orwell's six rules, as they apply to a title:
 ✗ a change is done only once a non-builder verifies it: "non-builder" is made up, "done only once" hides the verb, and it does not start with what changes.
 ✓ SPEC.md requires a second agent to verify each change
 
+## No click-speak
+
+Click-speak makes the reader wait for the fact, or tells them how to react to it, and dk distrusts a title that does it (nug 8452821b92b3). A title delivers a fact, not a promise of one, and shows what changes, not that it matters. The shapes a title takes:
+
+| Shape | ✗ | ✓ |
+|---|---|---|
+| Teaser: a weight or count, the noun held back | the title check that matters | sdlc ship reads each PR title cold |
+| Slogan: an aphorism where a fact belongs | titles say what, not how | title.md requires the subject first |
+| Made-up contrast: a "not Y" nobody claimed | sdlc ship reads the title, not the code | sdlc ship reads each PR title cold |
+| Unpoisoned food: what it will not do, as the selling point | sdlc ship never ships a bad title | sdlc ship refuses a title the cold read flags |
+| Amplifier: a word that rates the change | merge is much faster now | sdlc merge waits 10s for CI, down from 60s |
+
 ## On a PR and its commit
 
 Put a Conventional Commits type before the title, with no scope in brackets: `fix: banner shows the handoff after an epic closes`. The types are feat, fix, docs, refactor, test, chore, perf, build, ci, style and revert.
