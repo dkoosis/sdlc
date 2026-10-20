@@ -278,9 +278,9 @@ func branchPR(ctx context.Context, base string) (pr, error) {
 
 // findings reads the reviewer's answer: a finding or a clause's verdict on
 // each line that holds a JSON object, or the line {"findings":0}. Other
-// lines are not read. It is not ok when no line gives a finding or says
-// none, or a line that holds an object is none of the three: a finding that
-// does not parse may be a P1.
+// lines are not read. It is not ok when no line gives a finding or a
+// verdict or says none, or a line that holds an object is none of the
+// three: a finding that does not parse may be a P1.
 func findings(answer string) (fs []finding, vs []verdict, ok bool) {
 	for line := range strings.Lines(answer) {
 		line = strings.TrimSpace(line)
@@ -296,7 +296,7 @@ func findings(answer string) (fs []finding, vs []verdict, ok bool) {
 		case err != nil:
 			return nil, nil, false
 		case f.Clause != "" && f.Met != nil && f.Path == "":
-			vs = append(vs, f.verdict)
+			vs, ok = append(vs, f.verdict), true
 		case f.Findings != nil && *f.Findings == 0 && f.Path == "":
 			ok = true
 		case f.Path == "" || f.Title == "" || f.Severity != "P1" && f.Severity != "P2" && f.Severity != "P3":
