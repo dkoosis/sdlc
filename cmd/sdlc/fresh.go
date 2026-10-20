@@ -21,10 +21,11 @@ import (
 // line (sdlc-c6t.2). It posts nothing; its exit status is what an agent, or
 // ship, acts on: 1 for a P1 or P2, 2 when there is no review to read.
 type Review struct {
-	Base   string `default:"main" help:"The branch the diff is taken against."`
-	PR     int    `help:"Post the Claude review on this open PR instead, read at its head in a worktree of its own."`
-	dir    string // the checkout claude reads; "" is this one
-	branch string // the branch read in dir, named to the reviewer when dir is detached at a PR's head
+	Base    string   `default:"main" help:"The branch the diff is taken against."`
+	PR      int      `help:"Post the Claude review on this open PR instead, read at its head in a worktree of its own."`
+	dir     string   // the checkout claude reads; "" is this one
+	branch  string   // the branch read in dir, named to the reviewer when dir is detached at a PR's head
+	clauses []string // the acceptance clauses the reviewer judges, word for word (ship's, R26)
 }
 
 // reviewWait is the longest a review may run before it is stopped.
@@ -51,6 +52,27 @@ type finding struct {
 
 // blocks is whether f stops a push: a P1 or a P2.
 func (f finding) blocks() bool { return f.Severity == "P1" || f.Severity == "P2" }
+
+// verdict is the reviewer's judgment of one acceptance clause, one JSON
+// object a line beside the findings: met or not, its proof, and whether the
+// tests under- or over-specify it (R26).
+type verdict struct {
+	Clause string `json:"clause"`
+	Met    *bool  `json:"met"`
+	Proof  string `json:"proof"`
+	Tests  string `json:"tests"`
+}
+
+// String is v as the Pre-push review section lists it, on one line: the
+// section ends at a blank line (withSection).
+func (v verdict) String() string {
+	met := "met"
+	if !*v.Met {
+		met = "not met"
+	}
+	one := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	return fmt.Sprintf("%s: %s: %s; tests: %s", met, v.Clause, one(v.Proof), one(v.Tests))
+}
 
 // run prints each finding, then the review's cost, time and model, and
 // returns the exit status: 1 when a finding blocks, 2 when there is no
@@ -118,6 +140,7 @@ func (r Review) post(ctx context.Context, out io.Writer) int {
 // reading is what a review found, on which model, and what it cost.
 type reading struct {
 	findings []finding
+	verdicts []verdict
 	model    string // "" when the diff is rated none and was not read
 	cost     float64
 	took     time.Duration
@@ -181,6 +204,9 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 		prompt += " The branch is " + r.branch + "."
 	}
 	prompt += "\n"
+	if len(r.clauses) > 0 {
+		prompt += "make check has passed at HEAD. Judge each of these acceptance clauses (Each clause):\n- " + strings.Join(r.clauses, "\n- ") + "\n"
+	}
 	// the log is named for what is read: the branch, or in a detached
 	// worktree of a PR's head (claudeReviewAt), its commit
 	git := []string{"git"}
@@ -205,11 +231,11 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 	case err != nil:
 		return reading{}, fmt.Errorf("claude failed (%w), see %s", err, log)
 	}
-	fs, ok := findings(result)
+	fs, vs, ok := findings(result)
 	if !ok {
 		return reading{}, errors.New("claude printed no findings to read, see " + log)
 	}
-	return reading{fs, model, cost, time.Since(start).Round(time.Second)}, nil
+	return reading{fs, vs, model, cost, time.Since(start).Round(time.Second)}, nil
 }
 
 // reviewPath is the file under the state directory where the review of
@@ -241,11 +267,12 @@ func branchPR(ctx context.Context, base string) (pr, error) {
 	return p, nil
 }
 
-// findings reads the reviewer's answer: a finding on each line that holds
-// a JSON object, or the line {"findings":0}. Other lines are not read. It
-// is not ok when no line says either, or a line that holds an object is
-// not one of the two: a finding that does not parse may be a P1.
-func findings(answer string) (fs []finding, ok bool) {
+// findings reads the reviewer's answer: a finding or a clause's verdict on
+// each line that holds a JSON object, or the line {"findings":0}. Other
+// lines are not read. It is not ok when no line gives a finding or says
+// none, or a line that holds an object is none of the three: a finding that
+// does not parse may be a P1.
+func findings(answer string) (fs []finding, vs []verdict, ok bool) {
 	for line := range strings.Lines(answer) {
 		line = strings.TrimSpace(line)
 		if !strings.HasPrefix(line, "{") {
@@ -253,18 +280,21 @@ func findings(answer string) (fs []finding, ok bool) {
 		}
 		var f struct {
 			finding
+			verdict
 			Findings *int `json:"findings"`
 		}
 		switch err := json.Unmarshal([]byte(line), &f); {
 		case err != nil:
-			return nil, false
+			return nil, nil, false
+		case f.Clause != "" && f.Met != nil && f.Path == "":
+			vs = append(vs, f.verdict)
 		case f.Findings != nil && *f.Findings == 0 && f.Path == "":
 			ok = true
 		case f.Path == "" || f.Title == "" || f.Severity != "P1" && f.Severity != "P2" && f.Severity != "P3":
-			return nil, false
+			return nil, nil, false
 		default:
 			fs, ok = append(fs, f.finding), true
 		}
 	}
-	return fs, ok
+	return fs, vs, ok
 }

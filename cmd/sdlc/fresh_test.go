@@ -36,7 +36,7 @@ func TestFindings(t *testing.T) {
 		{"broken", p1 + "\n" + `{"path":"a.go",`, 0, false},
 	}
 	for _, tt := range tests {
-		if fs, ok := findings(tt.answer); len(fs) != tt.n || ok != tt.ok {
+		if fs, _, ok := findings(tt.answer); len(fs) != tt.n || ok != tt.ok {
 			t.Errorf("%s: got %d findings, %v; want %d, %v", tt.name, len(fs), ok, tt.n, tt.ok)
 		}
 	}

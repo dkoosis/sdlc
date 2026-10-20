@@ -137,3 +137,37 @@ exit 0`
 		})
 	}
 }
+
+// The pre-push review judges each acceptance clause: met or not, with its
+// proof and how the tests fit it. A clause not met, or not judged, stops the
+// push unless a --despite names it word for word, and the section lists every
+// verdict. A body passed in that holds the section is refused: ship writes it
+// (R26).
+func TestShipVerifiesClauses(t *testing.T) {
+	answer := `{"clause":"a.","met":true,"proof":"TestA","tests":"fit"}
+{"clause":"b.","met":false,"proof":"no test\n\nreaches it","tests":"under: none"}
+{"findings":0}`
+	fs, vs, ok := findings(answer)
+	if len(fs) != 0 || len(vs) != 2 || !ok {
+		t.Fatalf("read %d findings, %d verdicts, %v; want 0, 2, true", len(fs), len(vs), ok)
+	}
+	clauses := []string{"a.", "b.", "c."}
+	for _, tt := range []struct {
+		name, section, unmet string
+		despite              []string
+	}{
+		{"b not met, c not judged", "- met: a.: TestA; tests: fit\n- not met: b.: no test reaches it; tests: under: none\n- not judged: c.\n",
+			"not met: b.: no test reaches it; tests: under: none\nnot judged: c.\n", nil},
+		{"both declined", "- met: a.: TestA; tests: fit\n- declined, not met: b.: no test reaches it; tests: under: none: dk tests it by hand\n- declined, not judged: c.: a later bead\n",
+			"", []string{"b.: dk tests it by hand", "c.: a later bead"}},
+	} {
+		section, unmet := Ship{Despite: tt.despite}.judged(clauses, vs)
+		if section != tt.section || unmet != tt.unmet {
+			t.Errorf("%s: got section %q, unmet %q; want %q, %q", tt.name, section, unmet, tt.section, tt.unmet)
+		}
+	}
+	b := bead{ID: "x-1", Acceptance: "a."}
+	if _, err := prBody("- [x] a.\n\n## Pre-push review\n\nhaiku, $0.01: 0 findings, 0 fixed, 0 declined\n- met: a.\n", []bead{b}); err == nil || !strings.Contains(err.Error(), "ship writes it") {
+		t.Errorf("a body with its own Pre-push review: got %v, want a refusal", err)
+	}
+}

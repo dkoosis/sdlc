@@ -743,8 +743,10 @@ cat "$WORLD/answer"`)
 	return w, bead
 }
 
-// readAnswers sets the next pre-push read to answer a at cost.
+// readAnswers sets the next pre-push read to answer a at cost, with the
+// gate's clause judged met.
 func readAnswers(w *world, cost float64, a string) {
+	a += "\n" + `{"clause":"ship reviews first.","met":true,"proof":"TestShip","tests":"fit"}`
 	e, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 1000, "total_cost_usd": cost, "result": a})
 	w.write("answer", string(e)+"\n")
 }
@@ -844,7 +846,7 @@ func TestScenarioShipUpdatesPrePushOnEmptyStdin(t *testing.T) {
 	open, _ := json.Marshal([]map[string]any{{"number": 9, "body": string(body)}})
 	w.write("gh/pr-list-open", string(open))
 	readAnswers(w, 0.30, `{"findings":0}`)
-	if got, err := w.sdlc("", "ship", "--closes", "none", "--title", "feat: ship gates the push"); err != nil {
+	if got, err := w.sdlc("", "ship", "--closes", bead, "--title", "feat: ship gates the push"); err != nil {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	want := strings.Replace(string(body), "sonnet, $0.12:", "sonnet, $0.42:", 1)
@@ -903,7 +905,7 @@ func TestScenarioShipRefusesUnreviewed(t *testing.T) {
 		w, bead := setup(t, `{"path":"cmd/x.go","line":2,"severity":"P1","title":"the gate leaks","body":"it does"}`)
 		got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push")
 		if err == nil || pushed(w, bead) || !strings.Contains(got, "P1 cmd/x.go:2 the gate leaks\n  it does\nreview: $0.12 ") ||
-			!strings.Contains(got, "fix each in a commit, or ship again with --despite '<finding title>: <why it stands>' for each you decline") {
+			!strings.Contains(got, "fix each in a commit, or ship again with --despite '<finding title or clause>: <why it stands>' for each you decline") {
 			t.Fatalf("an unanswered P1 did not stop the push: %v\n%s", err, got)
 		}
 		got, err = w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push", "--despite", "the gate leaks: it is closed by the caller", "--despite", "gone: no longer printed")
