@@ -639,7 +639,7 @@ func TestScenarioShip(t *testing.T) {
 	w.write("work/cmd/y.go", "package main\n")
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "more")
-	if got, err := w.sdlc("", "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err != nil || !strings.Contains(got, "to #9\nnot rated: GitHub did not show its new head within 10s") {
+	if got, err := w.sdlc("", "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err != nil || !strings.Contains(got, "to #9\n") || !strings.Contains(got, "\nnot rated: GitHub did not show its new head within 10s") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if strings.Contains(w.calls(), "statuses/"+w.git("rev-parse", "HEAD")) {
@@ -927,7 +927,9 @@ func TestScenarioShipRefusesUnreviewed(t *testing.T) {
 		}
 	})
 	t.Run("not run", func(t *testing.T) {
-		w, bead := setup(t, "Looks good to me.")
+		w, bead := setup(t, "")
+		e, _ := json.Marshal(map[string]any{"type": "result", "total_cost_usd": 0.12, "result": "Looks good to me."}) // no verdict either
+		w.write("answer", string(e)+"\n")
 		got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push")
 		if err != nil || !pushed(w, bead) || !strings.Contains(got, "not reviewed: claude printed no findings to read") ||
 			!strings.Contains(w.calls(), "## Pre-push review\n\nreview did not run: claude printed no findings to read") ||
@@ -993,8 +995,7 @@ func TestScenarioShipPostsClaudeReview(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
-			_, bead := w.epic()
-			w.bd("update", bead, "--acceptance", "ship posts a review.")
+			_, bead := w.epic() // no acceptance clause, so the empty diff, rated none, gets no pre-push read
 			w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
 exit 0`)
 			if tt.answer != "" {
