@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -321,9 +320,7 @@ func TestOutcomesFailsOnUnreadRating(t *testing.T) {
 "pr list"*) echo '[{"number":7,"title":"feat: a","mergedAt":"2026-10-01T00:00:00Z","headRefOid":"abc","statusCheckRollup":[{"context":"sdlc/review","state":"SUCCESS"}]}]';;
 *statuses*) echo 'HTTP 502' >&2; exit 1;;
 esac`
-	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\n"+gh+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	fakeBin(t, dir, "gh", gh)
 	if _, err := outcomes(context.Background()); err == nil || !strings.Contains(err.Error(), "HTTP 502") {
 		t.Errorf("outcomes with an unread rating: err %v, want gh's HTTP 502", err)
 	}

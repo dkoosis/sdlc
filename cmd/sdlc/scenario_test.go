@@ -48,7 +48,7 @@ func TestMain(m *testing.M) {
 	// A test fakes the ones it reads.
 	for name, script := range map[string]string{"claude": noPlugins, "gh": "exit 1", "keyring": "exit 1"} {
 		if err == nil {
-			err = os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script), 0o755)
+			err = linkFake(dir, name, script)
 		}
 	}
 	// go keeps its caches, which it finds through HOME, so setup's build is warm and offline.
@@ -218,8 +218,7 @@ func (w *world) write(path, content string) {
 
 // script puts an executable shell script on the world's PATH.
 func (w *world) script(name, body string) {
-	w.write("bin/"+name, "#!/bin/sh\n"+body+"\n")
-	must(w.t, os.Chmod(w.dir+"/bin/"+name, 0o755))
+	must(w.t, linkFake(w.dir+"/bin", name, body))
 }
 
 // run runs a program in dir with the world's environment and returns its
