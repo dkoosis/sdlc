@@ -64,9 +64,8 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 		if made {
 			_, _ = command(ctx, "git", "branch", "-q", "-D", name)
 		}
-		if b.Status != "in_progress" { // the claim was this call's: give it back
-			_, _ = command(ctx, "bd", "update", b.ID, "--status", b.Status, "--assignee", b.Assignee)
-		}
+		// the bead goes back as it was; a claim already this session's is unchanged
+		_, _ = command(ctx, "bd", "update", b.ID, "--status", b.Status, "--assignee", b.Assignee)
 		return fmt.Errorf("not started: %w", cmp.Or(err, errors.New("git did not switch to "+name)))
 	}
 	shown, err := command(ctx, "bd", "show", b.ID)
