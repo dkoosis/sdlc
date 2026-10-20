@@ -270,6 +270,12 @@ func TestDailyBrief(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(page), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(page, []byte("# 2026-10-12\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, say := dailyBrief(vault, now); strings.Contains(say, "missing") || !strings.Contains(say, "no nug id") {
+		t.Errorf("page without id: got %q", say)
+	}
 	if err := os.WriteFile(page, []byte("---\nid: '43f8e8c37982'\nkind: log/day\n---\n# 2026-10-12\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
