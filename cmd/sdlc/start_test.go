@@ -55,7 +55,6 @@ func TestScenarioStartRefuses(t *testing.T) {
 		{"uncommitted", "uncommitted changes", func(w *world, _ string) { w.write("work/main.go", "package main\n// edited\n") }},
 		{"closed", "is closed", func(w *world, bead string) { w.bd("close", bead) }},
 		{"claimed", "already claimed", func(w *world, bead string) { w.bd("update", bead, "--claim", "--actor", "someone") }},
-		{"branch left", "already exists", func(w *world, bead string) { w.git("branch", bead+"-build-it") }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorld(t)
@@ -73,5 +72,28 @@ func TestScenarioStartRefuses(t *testing.T) {
 				t.Errorf("the bead changed:\nbefore %s\nafter %s", before, after)
 			}
 		})
+	}
+}
+
+// A bead whose branch an earlier start made is taken up on that branch,
+// with its commits, so a sweep can build it again (R27).
+func TestScenarioStartResumes(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.git("switch", "-q", "-c", bead+"-build-it")
+	w.write("work/half.go", "package main\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "half")
+	half := w.git("rev-parse", "HEAD")
+	w.git("switch", "-q", "main")
+	out, err := w.sdlc("", "start", bead)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, "on branch "+bead+"-build-it, which it already had") {
+		t.Errorf("start says it took up the branch: got\n%s", out)
+	}
+	if got := w.git("rev-parse", "HEAD"); got != half {
+		t.Errorf("HEAD is %s, want the branch's commit %s", got, half)
 	}
 }

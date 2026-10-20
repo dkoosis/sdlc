@@ -10,7 +10,8 @@ import (
 )
 
 // Start prints a bead, claims it and makes its branch from origin/main, in
-// one call (SPEC.md R27): the five steps a session took to start work.
+// one call (SPEC.md R27): the five steps a session took to start work. A
+// branch of that name already there is switched to, not made.
 type Start struct {
 	Bead string `arg:"" help:"The bead to start."`
 }
@@ -51,14 +52,26 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 		back = append(back, "--detach", head)
 	}
 	name := branchName(b)
-	if _, err := command(ctx, "git", "switch", "-q", "-c", name, "--no-track", base); err != nil {
+	// a branch an earlier start made, whose work did not reach a PR, is
+	// taken up again with its commits
+	_, err = command(ctx, "git", "rev-parse", "--verify", "-q", "refs/heads/"+name)
+	made := err != nil
+	if made {
+		_, err = command(ctx, "git", "switch", "-q", "-c", name, "--no-track", base)
+	} else {
+		_, err = command(ctx, "git", "switch", "-q", name)
+		said = "which it already had"
+	}
+	if err != nil {
 		return fmt.Errorf("not started: %w", err)
 	}
 	// bd refuses, writing nothing, a bead another has claimed; then the
-	// branch goes, and the checkout is back where it was
+	// checkout goes back where it was, without a branch start made
 	if _, err := command(ctx, "bd", "update", b.ID, "--claim"); err != nil {
 		_, _ = command(ctx, "git", back...)
-		_, _ = command(ctx, "git", "branch", "-q", "-D", name)
+		if made {
+			_, _ = command(ctx, "git", "branch", "-q", "-D", name)
+		}
 		return fmt.Errorf("not started: %w", err)
 	}
 	shown, err := command(ctx, "bd", "show", b.ID)
