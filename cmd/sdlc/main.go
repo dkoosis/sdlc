@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -313,7 +314,7 @@ func report(ctx context.Context, star link) (view, error) {
 			v.notes = append(v.notes, n)
 		}
 	}
-	v.stale = selfOutdated() // after freshen, which may have installed a newer one
+	v.stale = cmp.Or(selfOutdated(), selfStray()) // after freshen, which may have installed a newer one
 	ack()
 	return v, nil
 }
