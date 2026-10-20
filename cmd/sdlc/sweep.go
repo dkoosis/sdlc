@@ -386,11 +386,10 @@ func narrate(stream io.Reader, out io.Writer) (took, result string, cost float64
 // no one to ask.
 func buildPrompt(b bead) string {
 	return "Build bead " + b.ID + " (" + b.Title + ") through to its PR. No one is watching, so ask no questions.\n" +
-		"1. Read it: bd show " + b.ID + ". Claim it: bd update " + b.ID + " --claim.\n" +
-		"2. From origin/main, make a branch named " + b.ID + "-<a few words>.\n" +
-		"3. Write the tests its acceptance criteria name, then the code, until make check passes.\n" +
-		"4. Commit with /sdlc:commit, write the body with /sdlc:pr, and open the PR: sdlc ship --closes " + b.ID + ". Do not merge it. " + shipGate + "\n" +
-		"5. If it cannot be built without a decision from dk, build nothing; add a comment saying what is needed: bd comments add " + b.ID + " \"…\".\n" +
+		"1. Start it: sdlc start " + b.ID + ". It prints the bead, claims it and makes its branch from origin/main.\n" +
+		"2. Write the tests its acceptance criteria name, then the code, until make check passes.\n" +
+		"3. Commit with /sdlc:commit, write the body with /sdlc:pr, and open the PR: sdlc ship --closes " + b.ID + ". Do not merge it. " + shipGate + "\n" +
+		"4. If it cannot be built without a decision from dk, build nothing; add a comment saying what is needed: bd comments add " + b.ID + " \"…\".\n" +
 		"Leave no uncommitted changes."
 }
 

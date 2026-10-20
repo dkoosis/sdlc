@@ -1,0 +1,86 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"unicode"
+)
+
+// Start prints a bead, claims it and makes its branch from origin/main, in
+// one call (SPEC.md R27): the five steps a session took to start work. A
+// branch of that name already there is switched to, not made.
+type Start struct {
+	Bead string `arg:"" help:"The bead to start."`
+}
+
+func (s Start) run(ctx context.Context, out io.Writer) error {
+	dirty, err := command(ctx, "git", "status", "--porcelain", "--untracked-files=no")
+	if err != nil {
+		return err
+	}
+	if dirty != "" {
+		return errors.New("not started: the checkout has uncommitted changes")
+	}
+	var bs []bead
+	if err := bdJSON(ctx, &bs, "show", s.Bead); err != nil {
+		return err
+	}
+	if len(bs) == 0 {
+		return fmt.Errorf("not started: bd has no bead %s", s.Bead)
+	}
+	b := bs[0]
+	if b.Status == "closed" {
+		return fmt.Errorf("not started: %s is closed", b.ID)
+	}
+	// a branch an earlier start made, whose work did not reach a PR, is
+	// taken up again with its commits, and needs nothing from origin
+	name := branchName(b)
+	_, err = command(ctx, "git", "rev-parse", "--verify", "-q", "refs/heads/"+name)
+	made := err != nil
+	base, said := "origin/main", "from origin/main"
+	if !made {
+		said = "which it already had"
+	} else if _, err := command(ctx, "git", "remote", "get-url", "origin"); err != nil {
+		base, said = "main", "from main; there is no origin to fetch"
+	} else if _, err := command(ctx, "git", "fetch", "-q", "origin", "main"); err != nil {
+		return err
+	}
+	// bd refuses, writing nothing, a bead another has claimed
+	if _, err := command(ctx, "bd", "update", b.ID, "--claim"); err != nil {
+		return fmt.Errorf("not started: %w", err)
+	}
+	if made {
+		_, err = command(ctx, "git", "switch", "-q", "-c", name, "--no-track", base)
+	} else {
+		_, err = command(ctx, "git", "switch", "-q", name)
+	}
+	// a hook may fail after HEAD moved, or refuse the move after git wrote
+	// the tree, so where HEAD is, not git's exit, says whether it switched
+	if cur, _ := command(ctx, "git", "branch", "--show-current"); cur != name {
+		_, _ = command(ctx, "git", "read-tree", "--reset", "-u", "HEAD")
+		if made {
+			_, _ = command(ctx, "git", "branch", "-q", "-D", name)
+		}
+		// the bead goes back as it was; a claim already this session's is unchanged
+		_, _ = command(ctx, "bd", "update", b.ID, "--status", b.Status, "--assignee", b.Assignee)
+		return fmt.Errorf("not started: %w", cmp.Or(err, errors.New("git did not switch to "+name)))
+	}
+	shown, err := command(ctx, "bd", "show", b.ID)
+	if err != nil {
+		return err
+	}
+	return write(out, shown+"\n\nclaimed "+b.ID+"; on branch "+name+", "+said+"\n")
+}
+
+// branchName is the bead's id and up to four words of its title, lower
+// case, letters and digits only, so the banner finds its PR (prFor).
+func branchName(b bead) string {
+	words := strings.FieldsFunc(strings.ToLower(b.Title), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	return strings.Join(append([]string{b.ID}, words[:min(4, len(words))]...), "-")
+}

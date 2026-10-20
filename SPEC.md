@@ -135,6 +135,10 @@ Check: `TestMergeRefusal` has one row for each refusal and for the merge; `TestS
 
 Check: `TestPRBody`, `TestTitleFault`, `TestScenarioShip` and `TestScenarioShipRefusesBadBodyBeforePushing`.
 
+**R27.** `sdlc start <bead>`, when called, MUST print the bead, claim it, and make its branch from origin/main named `<bead id>-<a few words of its title>`, in one call. When that branch already exists, it MUST switch to it and keep its commits. It MUST refuse, and change nothing, when the checkout has uncommitted changes, the bead is closed, or another has claimed it.
+
+Check: `TestScenarioStart`, `TestScenarioStartResumes` and `TestScenarioStartRefuses`.
+
 **R17.** Where bd tracks the work, a PR MUST be opened only by `sdlc ship`: the plugin's guard MUST refuse a tool call that opens one another way. The guard MUST also refuse a tool call that would print a secrets file, because a printed secret cannot be taken back.
 
 Check: `TestGuard`; `hooks/hooks.json` runs `sdlc guard` before Read, Grep and Bash.
