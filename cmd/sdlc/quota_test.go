@@ -66,6 +66,16 @@ func aMonth(s int64) bool {
 	return d >= 30*24*time.Hour-time.Hour && d <= 31*24*time.Hour+time.Hour
 }
 
+// A month before the 31st, after a shorter month, is that month's last day.
+func TestMonthWindow(t *testing.T) {
+	for reset, days := range map[string]int64{"2026-03-31": 31, "2026-10-31": 31, "2026-03-15": 28, "2028-03-30": 30} {
+		r, _ := time.Parse(time.DateOnly, reset)
+		if got := monthWindow(r); got != days*86400 {
+			t.Errorf("monthWindow(%s) = %d days, want %d", reset, got/86400, days)
+		}
+	}
+}
+
 // A cubic and a Copilot result each with half its quota used, checked on the 3rd of a
 // 31-day month, is on pace to run out and names the day, and still does on
 // the 20th with no new check: the pace is as of the check. Checked on the

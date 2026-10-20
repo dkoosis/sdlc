@@ -456,7 +456,17 @@ func readQuotas() []quota {
 
 // monthWindow is the length in seconds of the month that ends at reset.
 func monthWindow(reset time.Time) int64 {
-	return int64(reset.Sub(reset.AddDate(0, -1, 0)) / time.Second)
+	return int64(reset.Sub(monthBefore(reset)) / time.Second)
+}
+
+// monthBefore is t a month earlier, on the same day or, when that month is
+// shorter, its last: March 31 gives February 28, not AddDate's March 3.
+func monthBefore(t time.Time) time.Time {
+	from := t.AddDate(0, -1, 0)
+	if from.Month() == t.Month() {
+		from = from.AddDate(0, 0, -from.Day())
+	}
+	return from
 }
 
 // resetTime is a quota line's resets: an RFC 3339 time, or a day's local
@@ -483,7 +493,7 @@ func paces(now time.Time, all bool) []string {
 		if err != nil || !now.Before(to) || q.state == "unknown" || q.name == codex.name || q.name == claude.name {
 			continue
 		}
-		from := to.AddDate(0, -1, 0)
+		from := monthBefore(to)
 		gone := float64(q.at.Sub(from)) / float64(to.Sub(from))
 		line := fmt.Sprintf("%s: %.0f%% of quota used, %.0f%% of the month gone", q.name, q.used*100, gone*100)
 		out := from.Add(time.Duration(float64(q.at.Sub(from)) / q.used))
