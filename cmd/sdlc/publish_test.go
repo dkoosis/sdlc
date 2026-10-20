@@ -91,6 +91,23 @@ func TestRefreshTimesOut(t *testing.T) {
 // An sdlc run from the plugin cache is outdated once the copy installed
 // there is another, and says so in plain words; one run from a checkout, or
 // the copy installed, says nothing (sdlc-sow.30).
+func TestStray(t *testing.T) {
+	home := "/Users/dk"
+	exe := home + "/.claude/plugins/cache/sdlc/sdlc/ed9671c/.bin/sdlc"
+	for onPath, want := range map[string]string{
+		"/usr/local/bin/sdlc": "a stray sdlc at /usr/local/bin/sdlc runs in place of the plugin's and goes stale: delete it",
+		home + "/.claude/plugins/cache/sdlc/sdlc/ed9671c/bin/sdlc": "",
+		"": "",
+	} {
+		if got := stray(exe, onPath, home); got != want {
+			t.Errorf("%q: got %q, want %q", onPath, got, want)
+		}
+	}
+	if got := stray(home+"/Projects/dk/sdlc/.bin/sdlc", "/usr/local/bin/sdlc", home); got != "" {
+		t.Errorf("a checkout: got %q", got)
+	}
+}
+
 func TestOutdated(t *testing.T) {
 	home := t.TempDir()
 	plugins := filepath.Join(home, ".claude", "plugins")

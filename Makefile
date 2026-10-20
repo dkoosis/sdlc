@@ -2,8 +2,6 @@
 #
 # check   — vet + lint + test + build + budget. Pre-commit; required in CI; no network.
 # audit   — every test, the scenarios too. CI runs it daily on main.
-# install — check, then install sdlc (GOBIN, else GOPATH/bin).
-# deploy  — install, under the name other repos use.
 # help    — this text.
 
 .DEFAULT_GOAL := check
@@ -30,7 +28,7 @@ export GOLANGCI_LINT_CACHE ?= $(CURDIR)/.cache/golangci-lint
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X main.version=$(VERSION)
 
-.PHONY: help check vet lint test audit build budget install deploy clean
+.PHONY: help check vet lint test audit build budget clean
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "%-14s %s\n", $$1, $$2}'
@@ -68,15 +66,6 @@ budget: ## Fail when the repo is past a ceiling (MAX_* above)
 	over always-on "$$(cat AGENTS.md CLAUDE.md | wc -c)" $(MAX_ALWAYS_ON_BYTES); \
 	over go-deps "$$(go list -m -f '{{if not (or .Main .Indirect)}}{{.Path}}{{end}}' all | grep -c .)" $(MAX_GO_DEPS); \
 	exit $$fail
-
-# Sub-make, not a prerequisite: under -j a prerequisite could let the install
-# start before check fails.
-install: ## Gate, then install sdlc (GOBIN, else GOPATH/bin), version-stamped
-	$(MAKE) check
-	go install -ldflags '$(LDFLAGS)' ./cmd/sdlc
-	@echo "=== installed: $$(command -v sdlc) $$(sdlc --version) ==="
-
-deploy: install ## Same as install: the name other repos use
 
 clean: ## Remove build output and lint cache
 	rm -rf .bin .cache
