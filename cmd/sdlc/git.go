@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -66,4 +67,23 @@ func workNext(w work, prOpen bool) (step, bool) {
 		return step{stage: "build", do: "commit and push the changes on " + w.branch, why: "its PR's CI has not seen them", skill: "sdlc:commit"}, true
 	}
 	return step{}, false
+}
+
+// leftovers is a note naming the local branches in dir besides main and
+// current, and counting its other worktrees: what tidy kept, which the mod
+// that runs it does not show. "" when there are none.
+func leftovers(ctx context.Context, dir, current string) string {
+	refs, _ := command(ctx, "git", "-C", dir, "for-each-ref", "--format=%(refname:short)", "refs/heads")
+	var parts []string
+	if branches := slices.DeleteFunc(strings.Fields(refs), func(b string) bool { return b == "main" || b == current }); len(branches) > 0 {
+		parts = append(parts, "branches "+strings.Join(branches, ", "))
+	}
+	list, _ := command(ctx, "git", "-C", dir, "worktree", "list", "--porcelain")
+	if n := strings.Count("\n"+list, "\nworktree ") - 1; n > 0 {
+		parts = append(parts, fmt.Sprintf("%d other worktrees", n))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "besides main: " + strings.Join(parts, "; ") + ". sdlc wrap --tidy-only clears what shipped and names why the rest stays"
 }
