@@ -18,17 +18,20 @@ import (
 // usable, benched until a day and why, or unknown and why. Unknown never
 // benches: a limit notice on the PR still does (benchNotices). A bot whose
 // vendor reports its quota has the share used and when it resets: the time,
-// in RFC 3339, when the vendor gives one, else the day.
+// in RFC 3339, when the vendor gives one, else the day, and the length in
+// seconds of the window they describe (0 when the vendor gives none).
 type quota struct {
 	name, state, until, why string
 	at                      time.Time
 	used                    float64
 	resets                  string
+	window                  int64
 }
 
 // quotaFile is the record of each vendor read, a line
-// "name<TAB>state<TAB>until<TAB>why<TAB>read at<TAB>used<TAB>resets<TAB>usage page"
-// each, beside benchFile. The banner reads these files, never a vendor;
+// "name<TAB>state<TAB>until<TAB>why<TAB>read at<TAB>used<TAB>resets<TAB>usage page<TAB>window"
+// each, beside benchFile; window is the length in whole seconds of the
+// window used and resets describe, empty when unknown. The banner reads these files, never a vendor;
 // glance draws them.
 func quotaFile() string {
 	return filepath.Join(filepath.Dir(benchFile()), "quota.tsv")
@@ -38,7 +41,7 @@ func quotaFile() string {
 // each vendor at once, and claude's from its last log, before ship, the
 // sweep or merge asks any, records what each said, and benches a bot out
 // of quota until its reset day. A read that comes back unknown keeps the
-// bot's share used and reset from its last line while that reset is still
+// bot's share used, reset and window from its last line while that reset is still
 // ahead, so a vendor that times out does not blank the figure glance draws;
 // a reset already past is dropped.
 func checkQuotas(ctx context.Context, now time.Time) []quota {
@@ -57,7 +60,7 @@ func checkQuotas(ctx context.Context, now time.Time) []quota {
 	for i, q := range qs {
 		if p, ok := last[q.name]; ok && q.state == "unknown" && q.resets == "" && p.resets != "" {
 			if to, err := resetTime(p.resets); err == nil && to.After(now) {
-				q.used, q.resets = p.used, p.resets
+				q.used, q.resets, q.window = p.used, p.resets, p.window
 				qs[i] = q
 			}
 		}
@@ -66,7 +69,11 @@ func checkQuotas(ctx context.Context, now time.Time) []quota {
 		if q.resets != "" {
 			used = strconv.FormatFloat(q.used, 'g', -1, 64)
 		}
-		lines = append(lines, strings.Join([]string{q.name, q.state, q.until, q.why, q.at.Format(time.RFC3339), used, q.resets, pages[q.name]}, "\t"))
+		window := ""
+		if q.window > 0 {
+			window = strconv.FormatInt(q.window, 10)
+		}
+		lines = append(lines, strings.Join([]string{q.name, q.state, q.until, q.why, q.at.Format(time.RFC3339), used, q.resets, pages[q.name], window}, "\t"))
 		if q.state == "usable" {
 			// the vendor says the bot has quota, so a quota bench ends now,
 			// not at the end of its reset day; a silence bench stays
@@ -110,6 +117,9 @@ func copilotQuota(ctx context.Context, now time.Time) quota {
 		return q
 	}
 	day, err := time.ParseInLocation(time.DateOnly, reply.Reset[:min(len(reply.Reset), 10)], time.Local)
+	if err == nil {
+		q.window = monthWindow(day)
+	}
 	if p := reply.Snaps.Premium; p.Unlimited || *p.Remaining > 0 {
 		q.state, q.why = "usable", fmt.Sprintf("%s plan, %.0f premium requests left", reply.Plan, *p.Remaining)
 		if !p.Unlimited && p.Percent != nil && err == nil {
@@ -173,7 +183,7 @@ func codexQuota(ctx context.Context, now time.Time) quota {
 		// the share used is the fuller window's, with the day it resets
 		for _, w := range []*window{reply.Limit.Primary, reply.Limit.Secondary} {
 			if at := w.resetAt(now); !at.IsZero() && (q.resets == "" || w.Used/100 > q.used) {
-				q.used, q.resets = w.Used/100, at.Local().Format(time.RFC3339)
+				q.used, q.resets, q.window = w.Used/100, at.Local().Format(time.RFC3339), w.Window
 			}
 		}
 		return q
@@ -183,7 +193,7 @@ func codexQuota(ctx context.Context, now time.Time) quota {
 	for _, spent := range []bool{true, false} {
 		for _, w := range []*window{reply.Limit.Primary, reply.Limit.Secondary} {
 			if at := w.resetAt(now); w != nil && (w.Used >= 100 || !spent) && at.After(reset) {
-				reset = at
+				reset, q.window = at, w.Window
 			}
 		}
 		if !reset.IsZero() {
@@ -202,10 +212,12 @@ func codexQuota(ctx context.Context, now time.Time) quota {
 
 // codexWindow is one of codex's rate-limit windows. The server may leave
 // reset_at out; the codex CLI then counts reset_after_seconds from the read.
+// limit_window_seconds is its length; 0 when absent.
 type codexWindow struct {
 	Used       float64 `json:"used_percent"`
 	Reset      int64   `json:"reset_at"`
 	ResetAfter int64   `json:"reset_after_seconds"`
+	Window     int64   `json:"limit_window_seconds"`
 }
 
 // resetAt is when w resets: reset_at, else reset_after_seconds from now,
@@ -273,7 +285,7 @@ func claudeQuota(_ context.Context, now time.Time) quota {
 	}
 	used := *week.Used
 	reset := time.Unix(week.Reset, 0)
-	q.at, q.used, q.resets = at, used, reset.Local().Format(time.RFC3339)
+	q.at, q.used, q.resets, q.window = at, used, reset.Local().Format(time.RFC3339), int64(7*24*time.Hour/time.Second)
 	if used < 1 {
 		q.state, q.why = "usable", fmt.Sprintf("%.0f%% of the week's quota used, as of %s", used*100, filepath.Base(newest))
 		return q
@@ -402,7 +414,7 @@ func cubicQuota(ctx context.Context, now time.Time) quota {
 	}
 	reset, err := time.Parse(time.RFC3339, s.Usage.Resets)
 	if err == nil && s.Usage.Limit > 0 {
-		q.used, q.resets = s.Usage.Used/s.Usage.Limit, reset.Local().Format(time.RFC3339)
+		q.used, q.resets, q.window = s.Usage.Used/s.Usage.Limit, reset.Local().Format(time.RFC3339), monthWindow(reset.Local())
 	}
 	if s.Usage.Used < s.Usage.Limit {
 		q.state, q.why = "usable", fmt.Sprintf("%s plan, %.0f of %.0f review lines used", s.Plan, s.Usage.Used, s.Usage.Limit)
@@ -434,9 +446,17 @@ func readQuotas() []quota {
 			q.used, _ = strconv.ParseFloat(f[5], 64)
 			q.resets = f[6]
 		}
+		if len(f) >= 9 {
+			q.window, _ = strconv.ParseInt(f[8], 10, 64)
+		}
 		qs = append(qs, q)
 	}
 	return qs
+}
+
+// monthWindow is the length in seconds of the month that ends at reset.
+func monthWindow(reset time.Time) int64 {
+	return int64(reset.Sub(reset.AddDate(0, -1, 0)) / time.Second)
 }
 
 // resetTime is a quota line's resets: an RFC 3339 time, or a day's local
