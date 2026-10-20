@@ -75,9 +75,9 @@ Check: `TestNext` has the engine name the PR as part of closing an epic; `TestSk
 
 Check: `skills/task/references/title.md` states the rule. No test checks a bead's title.
 
-**R22.** When sdlc wrap runs, it MUST give each bead title written or changed in the session a cold read by the most capable model configured, not the session's own, and print each title the reader flags with its reason. It MUST NOT block writing a bead.
+**R22.** A title MUST get a cold read by the most capable model configured, not the session's own, against `skills/task/references/title.md`, Orwell's rules with it. Before it opens a PR, `sdlc ship` MUST read its title so and refuse one the reader flags, with the reason, unless a `--despite` on `title` declines it; a read that cannot run refuses nothing and says so. When sdlc wrap runs, it MUST read each bead title written or changed in the session so and print each the reader flags with its reason. Neither read blocks writing a bead.
 
-Check: `TestScenarioWrapColdRead` plants a part-for-whole title, sees it flagged with its reason, and sees wrap still exit 0 when the reader fails.
+Check: `TestScenarioShipReadsTitle` sees a flagged title refused, declined, and shipped when the reader fails; `TestScenarioWrapColdRead` plants a part-for-whole title, sees it flagged with its reason, and sees wrap still exit 0 when the reader fails.
 
 **R23.** A task bead's body MUST be written for Claude: its goal, the requirements it meets by number, what it does not cover, and the facts the repo does not state, as fields and bullets, not paragraphs. Each acceptance clause MUST follow from a requirement it names.
 

@@ -470,8 +470,8 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, name, prompt strin
 
 // reviewCost is what the reviews ship ran for a builder cost, read from
 // the builder's log: each line of a tool's result that is a whole closing
-// line (reading.String). What the builder says, and a file it reads that
-// quotes one, are not counted.
+// line (reading.String) or a title read's (Ship.readTitle). What the
+// builder says, and a file it reads that quotes one, are not counted.
 func reviewCost(log string) float64 {
 	data, _ := os.ReadFile(log)
 	var sum float64
@@ -497,7 +497,7 @@ func reviewCost(log string) float64 {
 				}
 			}
 			for _, m := range reviewLine.FindAllStringSubmatch(text, -1) {
-				c, _ := strconv.ParseFloat(m[1], 64)
+				c, _ := strconv.ParseFloat(m[1]+m[2], 64) // one of the two is empty
 				sum += c
 			}
 		}
@@ -505,7 +505,7 @@ func reviewCost(log string) float64 {
 	return sum
 }
 
-var reviewLine = regexp.MustCompile(`(?m)^review: \$([0-9]+\.[0-9]{2}) \S+, \S+: [0-9]+ findings$`)
+var reviewLine = regexp.MustCompile(`(?m)^(?:review: \$([0-9]+\.[0-9]{2}) \S+, \S+: [0-9]+ findings|title read: \$([0-9]+\.[0-9]{2}), \S+: .*)$`)
 
 // headless runs argv, a claude -p that prints stream-json, with prompt on
 // stdin, its output to log as it arrives and what it says narrated to out,

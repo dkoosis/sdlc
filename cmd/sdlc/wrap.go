@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/dkoosis/sdlc"
 )
 
 // Wrap is the end-of-session review (skills/wrap/SKILL.md): it prints what
@@ -313,10 +315,8 @@ const coldReadModel = "fable"
 const coldReadLimit = 3 * time.Minute
 
 // coldRead gives each bead title written or changed since the session
-// started one cold read (nug d25515b985f5): a fresh claude, started as a
-// sweep's builder is but with no tools, sees only the North Star headline
-// and each title's id and epic. It lists each title the reader flags, with
-// its reason. When the reader cannot answer, it says so in one line; it
+// started one cold read (readTitles) and lists each title the reader flags,
+// with its reason. When the reader cannot answer, it says so in one line; it
 // never fails wrap.
 func coldRead(ctx context.Context, star, since string) string {
 	var beads, epics []bead
@@ -331,43 +331,69 @@ func coldRead(ctx context.Context, star, since string) string {
 	for _, e := range epics {
 		epic[e.ID] = e.Title
 	}
-	var p strings.Builder
-	p.WriteString("You read bead titles cold. dk sees each title alone in a list and must know from it what the bead delivers. You know only the project's North Star and each bead's epic.\n" +
-		"North Star: " + star + "\n" +
-		"For each title, say what you think the bead delivers, and flag it when it names a part instead of the whole or uses a word dk does not know.\n" +
-		`Answer with JSON only, one object per title: [{"id": "...", "reads_as": "...", "flag": true, "reason": "..."}]` + "\n\n")
-	title := map[string]string{}
+	ts := make([]titled, 0, len(beads))
 	for _, b := range beads {
-		title[b.ID] = b.Title
-		fmt.Fprintf(&p, "%s | epic: %s | title: %s\n", b.ID, cmp.Or(epic[b.Parent], "none"), b.Title)
+		ts = append(ts, titled{b.ID, cmp.Or(epic[b.Parent], "none"), b.Title})
 	}
-	answer, err := askCold(ctx, p.String())
-	var reads []struct {
-		ID, Reason string
-		Flag       bool
-	}
-	if i, j := strings.Index(answer, "["), strings.LastIndex(answer, "]"); err == nil && (i < 0 || j < i || json.Unmarshal([]byte(answer[i:j+1]), &reads) != nil) {
-		err = fmt.Errorf("its answer is not the JSON asked for: %q", answer)
-	}
+	reasons, _, err := readTitles(ctx, star, ts)
 	if err != nil {
 		return "cold read did not run: " + err.Error() + "\n"
 	}
 	var flagged []string
-	for _, r := range reads {
-		if t, ok := title[r.ID]; ok && r.Flag {
-			flagged = append(flagged, r.ID+" "+t+": "+r.Reason)
+	for _, b := range beads {
+		if why, ok := reasons[b.ID]; ok {
+			flagged = append(flagged, b.ID+" "+b.Title+": "+why)
 		}
 	}
 	return group("titles the cold read flags", flagged)
 }
 
-// askCold runs the cold reader on prompt and returns its answer.
-func askCold(ctx context.Context, prompt string) (string, error) {
+// titled is a title to read cold: what it names, its epic's title, or
+// "none", and the title.
+type titled struct{ id, epic, title string }
+
+// readTitles gives each title one cold read (nug d25515b985f5): a fresh
+// claude, started as a sweep's builder is but with no tools, sees only the
+// North Star headline, title.md's rules and each title's id and epic. It
+// returns the reason for each title the reader flags, by id, and what the
+// read cost.
+func readTitles(ctx context.Context, star string, ts []titled) (map[string]string, float64, error) {
+	var p strings.Builder
+	p.WriteString("You read titles cold. dk sees each title alone in a list and must know from it what the work delivers. You know only the project's North Star and each title's epic.\n" +
+		"North Star: " + star + "\n" +
+		"For each title, say what you think the work delivers, and flag it when it breaks a rule of the guide below: it names a part instead of the whole, uses a word dk does not know, breaks one of Orwell's rules or takes a click-speak shape. A reason names the rule or shape broken and gives a better title that breaks none.\n" +
+		`Answer with JSON only, one object per title: [{"id": "...", "reads_as": "...", "flag": true, "reason": "..."}]` + "\n\n" +
+		sdlc.TitleRules + "\nThe titles:\n")
+	for _, t := range ts {
+		fmt.Fprintf(&p, "%s | epic: %s | title: %s\n", t.id, t.epic, t.title)
+	}
+	answer, cost, err := askCold(ctx, p.String())
+	if err != nil {
+		return nil, cost, err
+	}
+	var reads []struct {
+		ID, Reason string
+		Flag       bool
+	}
+	if i, j := strings.Index(answer, "["), strings.LastIndex(answer, "]"); i < 0 || j < i || json.Unmarshal([]byte(answer[i:j+1]), &reads) != nil {
+		return nil, cost, fmt.Errorf("its answer is not the JSON asked for: %q", answer)
+	}
+	reasons := map[string]string{}
+	for _, r := range reads {
+		if r.Flag {
+			reasons[r.ID] = r.Reason
+		}
+	}
+	return reasons, cost, nil
+}
+
+// askCold runs the cold reader on prompt and returns its answer and cost.
+func askCold(ctx context.Context, prompt string) (string, float64, error) {
 	ctx, cancel := context.WithTimeout(ctx, coldReadLimit)
 	defer cancel()
 	argv, err := Sweep{Builder: coldReadModel, Dollars: 1}.builder(ctx)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	cmd := exec.CommandContext(ctx, argv[0], append(argv[1:], "--tools", "")...)
 	cmd.Env = append(os.Environ(), "SDLC_HEADLESS=1") // its banner stays quiet
@@ -375,16 +401,19 @@ func askCold(ctx context.Context, prompt string) (string, error) {
 	raw, err := cmd.Output()
 	switch {
 	case ctx.Err() != nil:
-		return "", fmt.Errorf("claude took longer than %s", coldReadLimit)
+		return "", 0, fmt.Errorf("claude took longer than %s", coldReadLimit)
 	case err != nil:
-		return "", fmt.Errorf("claude: %w", err)
+		return "", 0, fmt.Errorf("claude: %w", err)
 	}
-	answer := ""
+	answer, cost := "", 0.0
 	for line := range strings.Lines(string(raw)) {
 		var e event
 		if decode(line, &e) == nil && e.Type == "result" {
 			answer = e.Result
+			if e.Cost != nil {
+				cost = *e.Cost
+			}
 		}
 	}
-	return answer, nil
+	return answer, cost, nil
 }

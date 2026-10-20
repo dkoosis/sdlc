@@ -28,8 +28,34 @@ Each title starts with the subject of the change. One verb then gives the new st
 5. If the title is longer than 60 characters, look for two outcomes in it. Keep the main outcome in the title. Put the second outcome in the body, or make a second task for it.
 6. Read the title in the list with the other titles. If dk can confuse it with another title, add the word that shows the difference.
 
+## Orwell's rules
+
+A title follows Orwell's six rules, as they apply to a title:
+
+1. No figure of speech: say the thing itself.
+2. No long word where a short one will do.
+3. Cut every word you can.
+4. Active voice: the subject does the verb.
+5. No jargon and no word made up for the work, when an everyday word will do.
+6. Break any of these rules sooner than write a title that reads badly.
+
+✗ a change is done only once a non-builder verifies it: "non-builder" is made up, "done only once" hides the verb, and it does not start with what changes.
+✓ SPEC.md requires a second agent to verify each change
+
+## No click-speak
+
+Click-speak makes the reader wait for the fact, or tells them how to react to it, and dk distrusts a title that does it (nug 8452821b92b3). A title delivers a fact, not a promise of one, and shows what changes, not that it matters. The shapes a title takes:
+
+| Shape | ✗ | ✓ |
+|---|---|---|
+| Teaser: a weight or count, the noun held back | the title check that matters | sdlc ship reads each PR title cold |
+| Slogan: an aphorism where a fact belongs | titles say what, not how | title.md requires the subject first |
+| Made-up contrast: a "not Y" nobody claimed | sdlc ship reads the title, not the code | sdlc ship reads each PR title cold |
+| Unpoisoned food: what it will not do, as the selling point | sdlc ship never ships a bad title | sdlc ship refuses a title the cold read flags |
+| Amplifier: a word that rates the change | merge is much faster now | sdlc merge waits 10s for CI, down from 60s |
+
 ## On a PR and its commit
 
 Put a Conventional Commits type before the title, with no scope in brackets: `fix: banner shows the handoff after an epic closes`. The types are feat, fix, docs, refactor, test, chore, perf, build, ci, style and revert.
 
-`sdlc` names a PR whose title has no type, or has a scope, as the next step. Nothing blocks a long title; `sdlc wrap` gives each title the session wrote a cold read and prints the ones it flags.
+`sdlc` names a PR whose title has no type, or has a scope, as the next step. Before it opens a PR, `sdlc ship` gives its title a cold read against this file and refuses one the reader flags, unless `--despite 'title: <why it stands>'`. `sdlc wrap` gives each bead title the session wrote the same read and prints the ones it flags.
