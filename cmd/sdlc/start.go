@@ -63,6 +63,13 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 		said = "which it already had"
 	}
 	if err != nil {
+		// git writes the branch's tree before the HEAD move a hook (loto's)
+		// may refuse; put HEAD's back, and drop a ref the refused -c wrote,
+		// as the sweep does
+		_, _ = command(ctx, "git", "read-tree", "--reset", "-u", "HEAD")
+		if made {
+			_, _ = command(ctx, "git", "branch", "-q", "-D", name)
+		}
 		return fmt.Errorf("not started: %w", err)
 	}
 	// bd refuses, writing nothing, a bead another has claimed; then the
