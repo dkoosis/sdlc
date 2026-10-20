@@ -205,8 +205,9 @@ func makeCheck(ctx context.Context) error {
 // (prePush).
 func (s Ship) review(ctx context.Context, branch string, clauses []string) (section, said string, refused bool) {
 	rd, err := Review{Base: "origin/main", clauses: clauses}.review(ctx)
-	if err != nil {
-		return "review did not run: " + err.Error() + "\n", "not reviewed: " + err.Error() + "\n", false
+	if err != nil { // an outage refuses nothing, but the section shows each clause unjudged
+		judged, _ := s.judged(clauses, nil)
+		return "review did not run: " + err.Error() + "\n" + judged, "not reviewed: " + err.Error() + "\n", false
 	}
 	if rd.model == "" {
 		return rd.String() + "\n", "", false // nothing ran, so nothing to say

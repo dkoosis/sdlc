@@ -158,7 +158,7 @@ func (rd reading) String() string {
 
 // review runs the reviewer on the diff of HEAD against r.Base, on the
 // model the diff's rating names, and returns what it read. A diff rated
-// none is not read.
+// none is not read, unless it has clauses to judge (R26): then haiku reads it.
 func (r Review) review(ctx context.Context) (reading, error) {
 	base, err := command(ctx, "git", "merge-base", r.Base, "HEAD")
 	if err != nil {
@@ -169,10 +169,19 @@ func (r Review) review(ctx context.Context) (reading, error) {
 		return reading{}, err
 	}
 	level, _ := rate(p)
-	if reviewModels[level] == "" {
+	if r.model(level) == "" {
 		return reading{}, nil
 	}
-	return r.read(ctx, reviewModels[level])
+	return r.read(ctx, r.model(level))
+}
+
+// model is the model that reads a diff rated level: reviewModels', or
+// haiku for a diff rated none with clauses to judge (R26).
+func (r Review) model(level string) string {
+	if level == "none" && len(r.clauses) > 0 {
+		return reviewModels["low"]
+	}
+	return reviewModels[level]
 }
 
 // read runs the reviewer on model on the diff of HEAD against r.Base, and
