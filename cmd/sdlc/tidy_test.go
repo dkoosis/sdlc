@@ -10,8 +10,9 @@ import (
 )
 
 // tidy removes branches whose PR merged or whose upstream is gone, and
-// leftover worktrees; it keeps and names a stash, an unpushed branch, a
-// merged branch with new commits, a dirty worktree and a detached commit. It
+// leftover worktrees, and a merged branch whose new commits main already has;
+// it keeps and names a stash, an unpushed branch, a merged branch with new
+// commits main lacks, a dirty worktree and a detached commit. It
 // keeps a locked worktree, whose work is all on GitHub, without naming it.
 func TestTidy(t *testing.T) {
 	t.Parallel()
@@ -31,15 +32,28 @@ func TestTidy(t *testing.T) {
 	git(work, "commit", "-q", "--allow-empty", "-m", "one")
 	git(work, "push", "-q", "origin", "main")
 	heads := map[string][]string{}
-	for _, b := range []string{"gone", "held", "merged", "reused"} {
+	for _, b := range []string{"gone", "held", "merged", "reused", "reshipped"} {
 		git(work, "switch", "-q", "-c", b, "main")
-		if b == "merged" || b == "reused" {
+		if b == "merged" || b == "reused" || b == "reshipped" {
 			git(work, "commit", "-q", "--allow-empty", "-m", b)
 			heads[b] = []string{git(work, "rev-parse", b)}
 		}
 		git(work, "push", "-q", "-u", "origin", b)
 	}
-	git(work, "commit", "-q", "--allow-empty", "-m", "more")
+	// after their PRs merge, reused gains a commit main lacks and reshipped
+	// one that main gets in a later squash
+	commitFile := func(name string) {
+		t.Helper()
+		if err := os.WriteFile(work+"/"+name, []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		git(work, "add", name)
+		git(work, "commit", "-q", "-m", name)
+	}
+	for _, b := range []string{"reused", "reshipped"} {
+		git(work, "switch", "-q", b)
+		commitFile(b)
+	}
 	git(work, "push", "-q", "origin", "--delete", "merged", "held") // squash merged
 	git(work, "worktree", "add", "-q", root+"/held", "held")
 	git(work, "worktree", "add", "-q", "--detach", root+"/detached", "main")
@@ -52,7 +66,7 @@ func TestTidy(t *testing.T) {
 	git(work, "push", "-q", "origin", "--delete", "gone")
 	// origin/main moves ahead of the local main
 	git(work, "switch", "-q", "-c", "tmp")
-	git(work, "commit", "-q", "--allow-empty", "-m", "two")
+	commitFile("reshipped")
 	git(work, "push", "-q", "origin", "tmp:main")
 	git(work, "switch", "-q", "main")
 	git(work, "branch", "-D", "tmp")
@@ -66,7 +80,7 @@ func TestTidy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"branch merged", "branch gone", "worktree " + root + "/leftover", "main moved to origin/main"} {
+	for _, want := range []string{"branch merged", "branch gone", "branch reshipped", "worktree " + root + "/leftover", "main moved to origin/main"} {
 		if !slices.Contains(removed, want) {
 			t.Errorf("removed = %q, want %q", removed, want)
 		}
@@ -77,7 +91,7 @@ func TestTidy(t *testing.T) {
 			t.Errorf("unsaved = %q, want %q", got, want)
 		}
 	}
-	if len(unsaved) != 5 || len(removed) != 4 {
+	if len(unsaved) != 5 || len(removed) != 5 {
 		t.Errorf("removed %q, unsaved %q", removed, unsaved)
 	}
 	if branches := git(work, "branch", "--format=%(refname:short)"); strings.Contains(branches, "merged") || !strings.Contains(branches, "unpushed") {
