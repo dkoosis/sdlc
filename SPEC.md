@@ -145,6 +145,10 @@ Check: `TestGuard`; `hooks/hooks.json` runs `sdlc guard` before Read, Grep and B
 
 Check: `TestRate`, `TestRules`, `TestReviewer`, `TestScenarioRating` and `TestScenarioSweepAsksCopilot`; `gh pr checks <n>` shows the rating.
 
+**R26.** A change MUST count as done only when an agent that did not build it has verified it against the bead's acceptance criteria (nug 2b87869c41a9). The builder MAY write the tests: the acceptance criteria, then tests, then code, until green. The verifier MUST start from the acceptance criteria, not the builder's tests; judge both the code and whether the tests under- or over-specify each clause; run them; and MAY add independent tests. The builder MUST NOT change the verifier's tests or evidence to make the change pass. Tests written first by a separate author are an escalation for high-risk work, not the default.
+
+Check: none yet; sdlc-8bx builds it into `sdlc ship` and names its tests.
+
 ### Working while dk is away
 
 **R18.** `sdlc sweep`, when called, MUST give each open PR the step `sdlc merge` and the report give it: merge it, ask the next bot in the rotation (R16), passing over one benched and one asked that has not answered in two hours, have a builder answer its findings (twice at most), bring a PR behind main up to date (`gh pr update-branch`) and, once its CI has run, give it its step again, or leave it for dk. It MUST then build the beads the report would name next, one at a time, each through to a PR, within its limits on beads, minutes and dollars. It MUST NOT merge a PR dk reviews, but MUST have a builder answer its bot's findings before it is his, as for any PR; a PR that goes to dk alone (R16) it MUST NOT fix. It MUST NOT build a bead that waits on a question. It MUST print one line for each PR and bead: what it did, or why it did not.
@@ -165,7 +169,7 @@ Check: `TestReworkByShape`.
 
 Each rule answers a decision that comes up while working. They are judgment, so their check is review (`AGENTS.md`, Review) and whether changes hold (`bin/sdlc --outcomes`: no merged PR that closed a bug bead changed their lines within 14 days).
 
-1. **Is this done?** When the acceptance criteria are met, as shown by a test of the outcome, and it will hold without a follow-up fix. Spend effort in proportion to risk.
+1. **Is this done?** When the acceptance criteria are met, as shown by a test of the outcome and verified by an agent that did not build it (R26), and it will hold without a follow-up fix. Spend effort in proportion to risk.
 2. **Should I ask dk?** Decide yourself when the choice is reversible and supported by the facts, prior decisions and dk's stated values. Ask when it's hard to undo or spends money, and bring options, trade-offs and a recommendation.
 3. **Script, model or dk?** Use the cheapest method that gives an equally good result: script first, then model, then dk.
 4. **Something went wrong. What do I change?** Change what allowed it: the program, the data, the instruction or the exemplar. Then delete whatever the fix makes unnecessary.
