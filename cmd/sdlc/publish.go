@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -263,9 +264,32 @@ func outdated(exe, home string) string {
 	return ""
 }
 
+// stray says that the sdlc on PATH, onPath, is a copy apart from the
+// plugin, which shadows the plugin's and goes stale, or is "". exe runs
+// from the plugin cache under home; a run from a checkout is never shadowed.
+func stray(exe, onPath, home string) string {
+	cache := filepath.Join(home, ".claude", "plugins", "cache") + string(filepath.Separator)
+	if !strings.HasPrefix(exe, cache) || onPath == "" || strings.HasPrefix(onPath, cache) {
+		return ""
+	}
+	return "a stray sdlc at " + onPath + " runs in place of the plugin's and goes stale: delete it"
+}
+
 // selfOutdated is outdated for the running sdlc.
 func selfOutdated() string {
 	exe, _ := os.Executable()
 	exe, _ = filepath.EvalSymlinks(exe)
 	return outdated(exe, os.Getenv("HOME"))
+}
+
+// selfStray is stray for the running sdlc, which the banner shows; it stops
+// no command, as the running copy is current.
+func selfStray() string {
+	exe, _ := os.Executable()
+	exe, _ = filepath.EvalSymlinks(exe)
+	onPath, _ := exec.LookPath("sdlc")
+	if onPath != "" {
+		onPath, _ = filepath.EvalSymlinks(onPath)
+	}
+	return stray(exe, onPath, os.Getenv("HOME"))
 }
