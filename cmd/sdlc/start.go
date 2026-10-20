@@ -75,7 +75,10 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 	// bd refuses, writing nothing, a bead another has claimed; then the
 	// checkout goes back where it was, without a branch start made
 	if _, err := command(ctx, "bd", "update", b.ID, "--claim"); err != nil {
-		_, _ = command(ctx, "git", back...)
+		if _, berr := command(ctx, "git", back...); berr != nil {
+			_, _ = command(ctx, "git", "read-tree", "--reset", "-u", "HEAD")
+			return fmt.Errorf("not started: %w; the switch back was refused too, so the checkout is on %s: %w", err, name, berr)
+		}
 		if made {
 			_, _ = command(ctx, "git", "branch", "-q", "-D", name)
 		}
