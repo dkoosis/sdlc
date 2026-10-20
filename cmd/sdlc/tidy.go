@@ -30,7 +30,8 @@ func (t *tidier) git(args ...string) (string, error) {
 // tidy leaves the checkout in dir matching origin/main: it deletes the
 // branches whose PR is merged or whose upstream is gone, removes every
 // worktree but dir, and moves main up to origin/main. Work not on GitHub
-// (changes, a stash, commits no remote has) is never touched; tidy names it.
+// (changes, a stash, commits no remote has and main lacks) is never touched;
+// tidy names it.
 // merged gives the head commits of a branch's merged PRs. With no origin
 // there is nothing to tidy against; tidy says so and touches nothing.
 // It keeps the worktree it runs in, every locked one, and every one occupied
@@ -124,7 +125,7 @@ func (t *tidier) branches() error {
 			heads = t.merged(name)
 		}
 		n, _ := t.git("rev-list", "--count", name, "--not", "--remotes")
-		if (track == "[gone]" || len(heads) > 0) && (n == "0" || t.shipped(name, heads)) {
+		if (track == "[gone]" || len(heads) > 0) && (n == "0" || t.shipped(name, heads) || t.inMain(name)) {
 			if slices.Contains(t.held, name) {
 				continue
 			}
@@ -146,6 +147,14 @@ func (t *tidier) shipped(branch string, heads []string) bool {
 		_, err := t.git("merge-base", "--is-ancestor", branch, h)
 		return err == nil
 	})
+}
+
+// inMain reports whether merging branch into origin/main changes nothing:
+// its commits shipped, in its own PR's squash or a later one.
+func (t *tidier) inMain(branch string) bool {
+	tree, err := t.git("merge-tree", "--write-tree", "origin/main", branch)
+	main, _ := t.git("rev-parse", "origin/main^{tree}")
+	return err == nil && tree == main
 }
 
 // delete removes a branch, leaving it first for main when it is checked out
