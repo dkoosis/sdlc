@@ -1840,6 +1840,67 @@ exit 0`)
 	}
 }
 
+// setPath sets the PATH the world's programs run with.
+func (w *world) setPath(p string) {
+	for i, e := range w.env {
+		if strings.HasPrefix(e, "PATH=") {
+			w.env[i] = "PATH=" + p
+		}
+	}
+}
+
+// withoutLoto puts a PATH on the world that has every tool the real PATH has
+// except loto.
+func (w *world) withoutLoto() {
+	bin := w.dir + "/nobin"
+	must(w.t, os.MkdirAll(bin, 0o755))
+	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
+		ents, _ := os.ReadDir(d)
+		for _, e := range ents {
+			if e.Name() != "loto" {
+				_ = os.Symlink(filepath.Join(d, e.Name()), filepath.Join(bin, e.Name()))
+			}
+		}
+	}
+	must(w.t, os.Remove(w.dir+"/bin/loto"))
+	w.setPath(w.dir + "/bin:" + bin)
+}
+
+// wrap --tidy-only keeps every worktree, and says why, when loto is missing
+// or loto check --branch errors; with loto answering it removes a clean
+// pushed worktree.
+func TestScenarioWrapTidyKeepsWorktreesWithoutLoto(t *testing.T) {
+	w := newWorld(t)
+	w.git("worktree", "add", "-q", w.dir+"/peer", "-b", "peer", "main")
+	w.git("push", "-q", "origin", "peer")
+	tidy := func() string {
+		t.Helper()
+		got, err := w.sdlc("", "wrap", "--tidy-only")
+		if err != nil {
+			t.Fatalf("%v\n%s", err, got)
+		}
+		return got
+	}
+	kept := func() bool { _, err := os.Stat(w.dir + "/peer"); return err == nil }
+
+	w.script("loto", `[ "$1 $2" = "check --branch" ] && { echo boom >&2; exit 2; }
+`+fakes["loto"])
+	if got := tidy(); !kept() || !strings.Contains(got, "kept: worktree peer: loto check --branch peer") {
+		t.Errorf("loto check errors: kept=%v\n%s", kept(), got)
+	}
+
+	w.withoutLoto()
+	if got := tidy(); !kept() || !strings.Contains(got, "kept: every worktree: loto is missing") {
+		t.Errorf("loto missing: kept=%v\n%s", kept(), got)
+	}
+
+	w.script("loto", fakes["loto"])
+	w.setPath(w.dir + "/bin:" + os.Getenv("PATH"))
+	if got := tidy(); kept() || !strings.Contains(got, "removed: worktree "+w.dir+"/peer") {
+		t.Errorf("loto answers: kept=%v\n%s", kept(), got)
+	}
+}
+
 // inflight lists every open epic under the projects folder, every inquiry
 // and every unticked pin in the vault, each with its next skill, and counts
 // the inquiry folders with no kind; it reads them again on every run.
