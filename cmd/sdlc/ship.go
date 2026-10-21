@@ -150,7 +150,8 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 
 // shipped is what a ship that pushed ends with: the head's line, the files
 // left uncommitted, and the PR's next step as the report gives it (prNext),
-// read again so a bot just asked is waited on. rated is the PR as rated at
+// read again so a bot just asked is waited on, or none while GitHub shows
+// an older head. rated is the PR as rated at
 // this head, as GitHub may not show the rating yet. It waits for nothing:
 // sdlc watch wakes the session when the step changes.
 func shipped(ctx context.Context, branch string, rated pr) string {
@@ -164,6 +165,9 @@ func shipped(ctx context.Context, branch string, rated pr) string {
 	var p pr
 	if err := ghJSON(ctx, &p, "pr", "view", branch, "--json", prFields); err != nil {
 		return said + "next: not read: " + err.Error() + "; run sdlc\n"
+	}
+	if at, _ := command(ctx, "git", "rev-parse", "HEAD"); p.Head != at { // the old head's checks say nothing of this one
+		return said + "next: GitHub does not show the pushed head yet; run sdlc\n"
 	}
 	if p.Head == rated.Head && rated.Rating != "" {
 		p.Rating = rated.Rating

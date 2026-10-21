@@ -639,7 +639,7 @@ func TestScenarioShip(t *testing.T) {
 	w.write("work/cmd/y.go", "package main\n")
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "more")
-	if got, err := w.sdlc("", "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err != nil || !strings.Contains(got, "to #9\n") || !strings.Contains(got, "\nnot rated: GitHub did not show its new head within 10s") {
+	if got, err := w.sdlc("", "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err != nil || !strings.Contains(got, "to #9\n") || !strings.Contains(got, "\nnot rated: GitHub did not show its new head within 10s") || !strings.Contains(got, "\nnext: GitHub does not show the pushed head yet; run sdlc") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if strings.Contains(w.calls(), "statuses/"+w.git("rev-parse", "HEAD")) {
