@@ -210,6 +210,10 @@ func (p pr) hung(now time.Time) string {
 // goes on without it, well inside the hook's 30s.
 var sourceWait = 3 * time.Second
 
+// mergedWait is sourceWait for the merged PRs' reads: GitHub takes about 6s
+// to give twenty PRs' checks, files and reviews.
+var mergedWait = 12 * time.Second
+
 // openPRs reads the repo's open PRs from GitHub. When gh cannot answer, it
 // returns a one-line note instead, so the banner still prints.
 func openPRs(ctx context.Context) ([]pr, string) {
@@ -232,7 +236,7 @@ func openPRs(ctx context.Context) ([]pr, string) {
 // whether a bot reviewed them. When gh cannot answer, it returns a one-line
 // note instead, so the banner says it could not check.
 func mergedPRs(ctx context.Context) ([]pr, string) {
-	gh, cancel := context.WithTimeout(ctx, sourceWait)
+	gh, cancel := mergedRead(ctx)
 	defer cancel()
 	var prs []pr
 	if err := ghJSON(gh, &prs, "pr", "list", "--state", "merged", "--limit", "20", "--json", "number,title,body,baseRefName,headRefOid,statusCheckRollup,files,comments,reviews"); err != nil {
@@ -259,12 +263,18 @@ type mergedPR struct {
 	} `json:"reviewThreads"`
 }
 
+// mergedRead is ctx for a merged PRs' read: it ends after mergedWait, and why
+// then names that wait.
+func mergedRead(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeoutCause(ctx, mergedWait, errors.New("no answer in "+mergedWait.String()))
+}
+
 // mergedFindings is one line for each PR merged in the 14 days before now
 // with a finding unanswered, naming its file: merge sees only open PRs, so
 // a finding posted after the merge, or a PR dk merged first, would
 // otherwise go unanswered. When gh cannot answer, it returns a note.
 func mergedFindings(ctx context.Context, now time.Time) []string {
-	gh, cancel := context.WithTimeout(ctx, sourceWait)
+	gh, cancel := mergedRead(ctx)
 	defer cancel()
 	// the search finds only PRs merged in the window, so its pages are few
 	var pages []struct {
@@ -352,6 +362,9 @@ func why(ctx context.Context, err error) string {
 	var exit *exec.ExitError
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		if c := context.Cause(ctx); c != ctx.Err() {
+			return c.Error()
+		}
 		return "no answer in " + sourceWait.String()
 	case errors.Is(err, exec.ErrNotFound):
 		return "not installed"
