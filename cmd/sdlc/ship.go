@@ -22,14 +22,17 @@ import (
 // checks it and replaces the PR's; given none, it replaces the body's
 // Pre-push review section. It pushes nothing while make check fails
 // or a fresh review has a P1 or P2, or judges an acceptance clause not met,
-// that is neither fixed nor declined (sdlc-c6t.3, R26).
+// that is neither fixed nor declined (sdlc-c6t.3, R26). Given --commit, it
+// first commits what is staged, so the check and the review read that
+// commit; a refusal after it keeps it.
 type Ship struct {
+	Commit  string   `type:"existingfile" placeholder:"FILE" help:"A file holding a commit message: commit what is staged with it first."`
 	Closes  []string `required:"" help:"The beads the PR closes, or none."`
 	Title   string   `required:"" help:"The PR's title: the bead's title behind its type, as in 'feat: …'."`
 	Despite []string `sep:"none" help:"A finding of the review declined, as '<finding title>: <why it stands>', or an acceptance clause it judges not met, as '<the clause>: <why>', or 'title: <why>' for a title the cold read flags; once for each."`
 }
 
-func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
+func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) {
 	var titleErr error
 	if fault := titleFault(s.Title); fault != "" {
 		titleErr = errors.New("not shipped: the title is not in the house style: " + fault)
@@ -40,6 +43,18 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 	}
 	if branch == "main" || branch == "" {
 		return errors.New("not shipped: ship from the work's branch, not main")
+	}
+	// make check reads the tree and the push sends HEAD, so the tree must be
+	// HEAD once any --commit is made.
+	_, unstaged := command(ctx, "git", "diff", "--quiet")
+	_, staged := command(ctx, "git", "diff", "--cached", "--quiet")
+	switch {
+	case unstaged != nil:
+		return errors.New("not shipped: tracked files have unstaged changes: stage or stash them, so the check runs on what is pushed")
+	case s.Commit != "" && staged == nil:
+		return errors.New("not shipped: --commit, but nothing is staged: git add the work's paths first")
+	case s.Commit == "" && staged != nil:
+		return errors.New("not shipped: staged changes are not committed: ship with --commit <file> to commit them")
 	}
 	var open []pr
 	if err := ghJSON(ctx, &open, "pr", "list", "--head", branch, "--state", "open", "--json", "number,body"); err != nil {
@@ -77,6 +92,16 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 		if werr := write(out, said); err != nil || werr != nil { // said now, so a later refusal does not lose it
 			return cmp.Or(err, werr)
 		}
+	}
+	if s.Commit != "" {
+		if _, err := command(ctx, "git", "commit", "-q", "-F", s.Commit); err != nil {
+			return err
+		}
+		defer func() { // a second --commit would find nothing staged
+			if err != nil {
+				err = fmt.Errorf("%w; the commit is made, so ship again with --commit and a new message for a fix, or without it to decline", err)
+			}
+		}()
 	}
 	if err := bumpPlugins(ctx); err != nil {
 		return err
@@ -132,7 +157,37 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 	default:
 		said += askBot(ctx, p)
 	}
-	return write(out, said)
+	return write(out, said+shipped(ctx, branch, p))
+}
+
+// shipped is what a ship that pushed ends with: the head's line, the files
+// left uncommitted, and the PR's next step as the report gives it (prNext),
+// read again so a bot just asked is waited on, or none while GitHub shows
+// an older head. rated is the PR as rated at
+// this head, as GitHub may not show the rating yet. It waits for nothing:
+// sdlc watch wakes the session when the step changes.
+func shipped(ctx context.Context, branch string, rated pr) string {
+	head, _ := command(ctx, "git", "log", "--oneline", "-1")
+	said := "head: " + head + "\n"
+	if left, _ := command(ctx, "git", "status", "--short"); left != "" {
+		said += "uncommitted:\n" + left + "\n"
+	} else {
+		said += "uncommitted: none\n"
+	}
+	var p pr
+	if err := ghJSON(ctx, &p, "pr", "view", branch, "--json", prFields); err != nil {
+		return said + "next: not read: " + err.Error() + "; run sdlc\n"
+	}
+	if at, _ := command(ctx, "git", "rev-parse", "HEAD"); p.Head != at { // the old head's checks say nothing of this one
+		return said + "next: GitHub does not show the pushed head yet; run sdlc\n"
+	}
+	if p.Head == rated.Head && rated.Rating != "" {
+		p.Rating = rated.Rating
+	} else {
+		p, _ = rating(ctx, p)
+	}
+	n, _ := prNext([]pr{requested(ctx, p)}, benched(time.Now()))
+	return said + "Next (" + n.stage + "): " + n.do + "\n  why: " + n.why + "\n"
 }
 
 // readTitle gives the PR's title, the type cut, a cold read (readTitles),

@@ -639,7 +639,7 @@ func TestScenarioShip(t *testing.T) {
 	w.write("work/cmd/y.go", "package main\n")
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "more")
-	if got, err := w.sdlc("", "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err != nil || !strings.Contains(got, "to #9\n") || !strings.Contains(got, "\nnot rated: GitHub did not show its new head within 10s") {
+	if got, err := w.sdlc("", "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err != nil || !strings.Contains(got, "to #9\n") || !strings.Contains(got, "\nnot rated: GitHub did not show its new head within 10s") || !strings.Contains(got, "\nnext: GitHub does not show the pushed head yet; run sdlc") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if strings.Contains(w.calls(), "statuses/"+w.git("rev-parse", "HEAD")) {
@@ -666,6 +666,55 @@ func TestScenarioShip(t *testing.T) {
 	second := strings.Replace(shape, "R1", "R2", 1)
 	if got, err := w.sdlc(second, "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err != nil || !strings.Contains(got, "replaced its body") || !strings.Contains(w.calls(), "pr edit 9 --body "+second) {
 		t.Errorf("ship did not replace the open PR's body: %v\n%s\ncalls:\n%s", err, got, w.calls())
+	}
+}
+
+// ship --commit commits what is staged with the file's message before it
+// checks and pushes, and refuses, committing and pushing nothing, when
+// nothing is staged or a tracked file has unstaged changes; without
+// --commit, it refuses a staged change, which the push would not carry. After the push it gives the head's line, the files
+// left uncommitted and the PR's next step as the report words it.
+func TestScenarioShipCommits(t *testing.T) {
+	const shape = "Ship commits.\n\nMeets R15.\n\n- [x] ship commits. `TestScenarioShipCommits`\n"
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.bd("update", bead, "--acceptance", "ship commits.")
+	w.git("switch", "-q", "-c", bead+"-commit")
+	msg := w.dir + "/msg"
+	w.write("msg", "feat: ship commits\n\nThe body.\n")
+	before := w.git("rev-parse", "HEAD")
+	w.write("work/cmd/x.go", "package main\n")
+	got, err := w.sdlc(shape, "ship", "--commit", msg, "--closes", bead, "--title", "feat: ship commits")
+	if err == nil || !strings.Contains(got, "nothing is staged") || w.git("rev-parse", "HEAD") != before || strings.Contains(w.calls(), "pr create") {
+		t.Fatalf("ship with nothing staged did not refuse cleanly: %v\n%s", err, got)
+	}
+	if rev, _ := w.run(w.dir, "", "git", "--git-dir=origin.git", "rev-parse", bead+"-commit"); !strings.Contains(rev, "fatal") {
+		t.Error("ship with nothing staged pushed the branch")
+	}
+	w.git("add", "cmd/x.go")
+	w.write("work/cmd/x.go", "package main // unstaged\n")
+	got, err = w.sdlc(shape, "ship", "--commit", msg, "--closes", bead, "--title", "feat: ship commits")
+	if err == nil || !strings.Contains(got, "unstaged changes") || w.git("rev-parse", "HEAD") != before {
+		t.Fatalf("ship with a staged file changed again did not refuse cleanly: %v\n%s", err, got)
+	}
+	w.write("work/cmd/x.go", "package main\n")
+	if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship commits"); err == nil || !strings.Contains(got, "staged changes are not committed") {
+		t.Fatalf("ship without --commit and a staged change did not refuse: %v\n%s", err, got)
+	}
+	w.write("work/left.txt", "x\n")
+	w.write("gh/pr-view-"+bead+"-commit", strings.Replace(pull(9, ""), "{", `{"headRefOid":"@HEAD@",`, 1))
+	got, err = w.sdlc(shape, "ship", "--commit", msg, "--closes", bead, "--title", "feat: ship commits")
+	if err != nil || !strings.Contains(w.calls(), "pr create --head "+bead+"-commit") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if n := w.git("rev-list", "--count", before+"..HEAD"); n != "1" || w.git("log", "-1", "--format=%B") != "feat: ship commits\n\nThe body." {
+		t.Errorf("want one new commit with the file's message; %s commits, message %q", n, w.git("log", "-1", "--format=%B"))
+	}
+	if w.must(w.dir, "git", "--git-dir=origin.git", "rev-parse", bead+"-commit") != w.git("rev-parse", "HEAD") {
+		t.Error("the commit is not on origin")
+	}
+	if want := "head: " + w.git("log", "--oneline", "-1") + "\nuncommitted:\n?? left.txt\nNext (test): ask cubic to review #9"; !strings.Contains(got, want) {
+		t.Errorf("want %q in\n%s", want, got)
 	}
 }
 
@@ -941,7 +990,8 @@ func TestScenarioShipRefusesUnreviewed(t *testing.T) {
 }
 
 // Ship pushes nothing while make check fails, and prints the failing
-// target's last lines (sdlc-c6t.3).
+// target's last lines (sdlc-c6t.3); after --commit made its commit, it says
+// to ship again without it.
 func TestScenarioShipRefusesRedCheck(t *testing.T) {
 	w := newWorld(t)
 	w.write("work/Makefile", "check:\n\t@seq 1 30; echo boom; exit 1\n")
@@ -954,6 +1004,12 @@ func TestScenarioShipRefusesRedCheck(t *testing.T) {
 	}
 	if rev, _ := w.run(w.dir, "", "git", "--git-dir=origin.git", "rev-parse", "--verify", "-q", "red"); rev != "" {
 		t.Error("the branch is on origin after a red make check")
+	}
+	w.write("msg", "feat: red check\n")
+	w.write("work/x.txt", "x\n")
+	w.git("add", "x.txt")
+	if got, err := w.sdlc("", "ship", "--commit", w.dir+"/msg", "--closes", "none", "--title", "feat: red check"); err == nil || !strings.Contains(got, "the commit is made, so ship again with --commit and a new message for a fix") {
+		t.Errorf("a red make check after --commit did not say to leave it out: %v\n%s", err, got)
 	}
 }
 
@@ -1074,7 +1130,7 @@ func TestScenarioSweep(t *testing.T) {
 	if !strings.Contains(w.calls(), "pr merge 5 --squash") {
 		t.Errorf("gh was not asked to merge #5; calls:\n%s", w.calls())
 	}
-	if p, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(p), "sdlc ship --closes "+bead) {
+	if p, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(p), "sdlc ship --commit <file> --closes "+bead) {
 		t.Errorf("the builder was not told to ship the bead: %s", p)
 	}
 	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--model haiku --max-budget-usd 5") {

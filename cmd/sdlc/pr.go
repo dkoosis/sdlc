@@ -121,7 +121,7 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 	case what == "unknown":
 		return step{stage: "build", do: "run sdlc again for #" + n, why: "GitHub has not yet said whether #" + n + " conflicts with main, and runs no CI until it has"}, true
 	case what == "running":
-		return step{stage: "build", do: "wait for CI on #" + n + ": gh pr checks " + n + " --watch", why: "CI has not yet shown that it works"}, true
+		return step{stage: "build", do: "wait for CI on #" + n + "; sdlc watch wakes the session when it ends", why: "CI has not yet shown that it works"}, true
 	case what == "dk":
 		return step{stage: "test", do: "dk reviews and merges #" + n + ", on GitHub", why: dkWhy(p)}, true
 	case what != "":

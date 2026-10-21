@@ -388,7 +388,7 @@ func buildPrompt(b bead) string {
 	return "Build bead " + b.ID + " (" + b.Title + ") through to its PR. No one is watching, so ask no questions.\n" +
 		"1. Start it: sdlc start " + b.ID + ". It prints the bead, claims it and makes its branch from origin/main.\n" +
 		"2. Write the tests its acceptance criteria name, then the code, until make check passes.\n" +
-		"3. Commit with /sdlc:commit, write the body with /sdlc:pr, and open the PR: sdlc ship --closes " + b.ID + ". Do not merge it. " + shipGate + "\n" +
+		"3. Stage the work and write its message with /sdlc:commit, write the body with /sdlc:pr, and commit and open the PR: sdlc ship --commit <file> --closes " + b.ID + ". Do not merge it. " + shipGate + "\n" +
 		"4. If it cannot be built without a decision from dk, build nothing; add a comment saying what is needed: bd comments add " + b.ID + " \"…\".\n" +
 		"Leave no uncommitted changes."
 }
@@ -403,7 +403,7 @@ func fixPrompt(p pr) string {
 	n := strconv.Itoa(p.Number)
 	return "Answer every review finding on PR #" + n + " (" + p.Title + "). Its branch, " + p.Branch + ", is checked out. No one is watching, so ask no questions.\n" +
 		"1. Follow /sdlc:findings for each finding: check it against the code, then fix it, file it or say why it is wrong, and reply in its thread.\n" +
-		"2. Commit with /sdlc:commit and push: sdlc ship --closes none --title '" + strings.ReplaceAll(p.Title, "'", `'\''`) + "' < /dev/null. Do not merge the PR. " + shipGate + "\n" +
+		"2. Stage each fix and write its message with /sdlc:commit, then commit and push: sdlc ship --commit <file> --closes none --title '" + strings.ReplaceAll(p.Title, "'", `'\''`) + "' < /dev/null. Do not merge the PR. " + shipGate + "\n" +
 		"Leave no uncommitted changes."
 }
 

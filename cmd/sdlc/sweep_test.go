@@ -93,7 +93,7 @@ func TestNarrateUnknownCost(t *testing.T) {
 
 // The builder is told the bead, and to take it through make check to a PR.
 func TestBuildPrompt(t *testing.T) {
-	for _, want := range []string{"sdlc start e.7", "make check passes", "sdlc ship --closes e.7", "Do not merge"} {
+	for _, want := range []string{"sdlc start e.7", "make check passes", "sdlc ship --commit <file> --closes e.7", "Do not merge"} {
 		if !strings.Contains(buildPrompt(bead{ID: "e.7"}), want) {
 			t.Errorf("the prompt lacks %q", want)
 		}
@@ -283,7 +283,7 @@ func TestFixPromptQuotesTitle(t *testing.T) {
 	prompt := fixPrompt(pr{Number: 9, Title: title, Branch: "b"})
 	_, cmd, _ := strings.Cut(prompt, "push: ")
 	cmd, _, _ = strings.Cut(cmd, " < /dev/null")
-	got, err := exec.Command("sh", "-c", "printf %s "+strings.TrimPrefix(cmd, "sdlc ship --closes none --title ")).Output()
+	got, err := exec.Command("sh", "-c", "printf %s "+strings.TrimPrefix(cmd, "sdlc ship --commit <file> --closes none --title ")).Output()
 	if err != nil || string(got) != title {
 		t.Errorf("the shell reads %q (%v), want %q", got, err, title)
 	}
