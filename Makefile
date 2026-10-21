@@ -2,6 +2,7 @@
 #
 # check   — vet + lint + test + build + budget. Pre-commit; required in CI; no network.
 # audit   — every test, the scenarios too. CI runs it daily on main.
+# deploy  — says how sdlc is installed; there is no install step here.
 # help    — this text.
 
 .DEFAULT_GOAL := check
@@ -28,7 +29,7 @@ export GOLANGCI_LINT_CACHE ?= $(CURDIR)/.cache/golangci-lint
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X main.version=$(VERSION)
 
-.PHONY: help check vet lint test audit build budget clean
+.PHONY: help check vet lint test audit build budget clean deploy
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "%-14s %s\n", $$1, $$2}'
@@ -66,6 +67,9 @@ budget: ## Fail when the repo is past a ceiling (MAX_* above)
 	over always-on "$$(cat AGENTS.md CLAUDE.md | wc -c)" $(MAX_ALWAYS_ON_BYTES); \
 	over go-deps "$$(go list -m -f '{{if not (or .Main .Indirect)}}{{.Path}}{{end}}' all | grep -c .)" $(MAX_GO_DEPS); \
 	exit $$fail
+
+deploy: ## Say how sdlc is installed
+	@echo "sdlc has no deploy: merge the PR on GitHub, and the next session's banner installs the plugin's copy, the only sdlc"
 
 clean: ## Remove build output and lint cache
 	rm -rf .bin .cache
