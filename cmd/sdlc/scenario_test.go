@@ -2139,7 +2139,7 @@ func TestScenarioSweepStatus(t *testing.T) {
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pull(5, ""))
 	w.script("claude", noPlugins+`n=$(($(cat "$WORLD/n" 2>/dev/null || echo 0) + 1)); echo $n > "$WORLD/n"
-cp "$WORLD/state/sdlc/sweep/*.json" "$WORLD/doing-$n"
+cp "$WORLD"/state/sdlc/sweep/*.json "$WORLD/doing-$n"
 c=0.25; [ $n = 2 ] && c=0.5
 echo '{"type":"result","duration_ms":1000,"total_cost_usd":'$c'}'`)
 	got, err := w.sdlc("", "sweep")
