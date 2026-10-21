@@ -12,6 +12,10 @@ read flags: a fresh model read each bead title the session wrote or
 changed. For each flagged title, rewrite it (`bd update <id> --title`) or
 say why it stands.
 
+In a nugbase (the working directory holds `.mnemd/`), run `/nuglint` next
+and fix what it finds. The vault has no CI, so wrap is where its drift is
+caught.
+
 Open a task list (TaskCreate) with one item per lens, each carrying its
 sentence:
 
