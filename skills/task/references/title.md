@@ -58,4 +58,6 @@ Click-speak makes the reader wait for the fact, or tells them how to react to it
 
 Put a Conventional Commits type before the title, with no scope in brackets: `fix: banner shows the handoff after an epic closes`. The types are feat, fix, docs, refactor, test, chore, perf, build, ci, style and revert.
 
-`sdlc` names a PR whose title has no type, or has a scope, as the next step. Before it opens a PR, `sdlc ship` gives its title a cold read against this file and refuses one the reader flags, unless `--despite 'title: <why it stands>'`. `sdlc wrap` gives each bead title the session wrote the same read and prints the ones it flags.
+`sdlc` names a PR whose title has no type, or has a scope, as the next step.
+
+A model that did not write a title reads it cold against this file, at three moments. The task, epic and bug recipes run `sdlc title "…"` before `bd create` and fix what it flags. Before it opens a PR, `sdlc ship` reads its title and refuses one the reader flags, unless `--despite 'title: <why it stands>'`. `sdlc wrap` reads each bead title the session wrote and prints the ones it flags.

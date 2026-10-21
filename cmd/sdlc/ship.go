@@ -88,7 +88,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		return err
 	}
 	if len(open) == 0 { // a re-push leaves the title as it is
-		said, err := s.readTitle(ctx, closes)
+		said, err := s.checkTitle(ctx, closes)
 		if werr := write(out, said); err != nil || werr != nil { // said now, so a later refusal does not lose it
 			return cmp.Or(err, werr)
 		}
@@ -190,31 +190,23 @@ func shipped(ctx context.Context, branch string, rated pr) string {
 	return said + "Next (" + n.stage + "): " + n.do + "\n  why: " + n.why + "\n"
 }
 
-// readTitle gives the PR's title, the type cut, a cold read (readTitles),
+// checkTitle gives the PR's title, the type cut, a cold read (readTitle),
 // and refuses it when the reader flags it, unless a --despite on "title"
 // declines that. A read that cannot run refuses nothing. What it says starts
 // with the read's cost, in a form the sweep adds to what it spent
 // (reviewCost).
-func (s Ship) readTitle(ctx context.Context, closes []bead) (string, error) {
+func (s Ship) checkTitle(ctx context.Context, closes []bead) (string, error) {
 	_, title, _ := strings.Cut(s.Title, ": ")
-	epic := "none"
-	if len(closes) > 0 && closes[0].Parent != "" {
-		var e []bead
-		if bdJSON(ctx, &e, "show", closes[0].Parent) == nil && len(e) > 0 {
-			epic = e[0].Title
-		}
+	parent := ""
+	if len(closes) > 0 {
+		parent = closes[0].Parent
 	}
-	root, _ := command(ctx, "git", "rev-parse", "--show-toplevel")
-	reasons, cost, err := readTitles(ctx, northStar(ctx, root).text, []titled{{"pr", epic, title}})
+	why, cost, err := readTitle(ctx, parent, title)
 	said := fmt.Sprintf("title read: $%.2f, %s: ", cost, coldReadModel)
 	if err != nil {
 		return said + "not read: " + err.Error() + "\n", nil
 	}
-	var why string
-	for _, r := range reasons { // one title, so a flag under any id is its
-		why = r
-	}
-	if len(reasons) == 0 {
+	if why == "" {
 		return said + "not flagged\n", nil
 	}
 	if d, ok := s.declined([]string{"title"}); ok {

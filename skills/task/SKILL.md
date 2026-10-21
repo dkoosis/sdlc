@@ -13,6 +13,7 @@ is `references/exemplar.md`.
    meets one or more of the epic's numbered requirements.
 2. Title it by `references/title.md`: what will be true when it is done,
    in 60 characters or fewer. Its PR and its commit use the same title.
+   Run `sdlc title --parent <epic> "…"` and fix what it flags.
 3. Write `## Goal`: one or two sentences in the present tense, what is
    true when this is done, naming the epic and the requirement it serves.
    Then, after a blank line, three fields, one a line:
