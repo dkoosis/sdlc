@@ -8,5 +8,6 @@ Follow `/sdlc:pr`: it writes the body and ends by running
 and what `sdlc` says it waits for.
 
 Ship pushes nothing while `make check` fails or a fresh review prints a P1
-or P2. Fix each finding in a commit, or ship again with
-`--despite '<finding title>: <why it stands>'` for each you decline.
+or P2, or judges an acceptance clause not met. Fix each in a commit, or
+ship again with `--despite '<finding title or the clause>: <why it stands>'`
+for each you decline.

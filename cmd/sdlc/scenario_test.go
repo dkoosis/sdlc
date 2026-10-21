@@ -639,7 +639,7 @@ func TestScenarioShip(t *testing.T) {
 	w.write("work/cmd/y.go", "package main\n")
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "more")
-	if got, err := w.sdlc("", "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err != nil || !strings.Contains(got, "to #9\nnot rated: GitHub did not show its new head within 10s") {
+	if got, err := w.sdlc("", "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err != nil || !strings.Contains(got, "to #9\n") || !strings.Contains(got, "\nnot rated: GitHub did not show its new head within 10s") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if strings.Contains(w.calls(), "statuses/"+w.git("rev-parse", "HEAD")) {
@@ -743,8 +743,10 @@ cat "$WORLD/answer"`)
 	return w, bead
 }
 
-// readAnswers sets the next pre-push read to answer a at cost.
+// readAnswers sets the next pre-push read to answer a at cost, with the
+// gate's clause judged met.
 func readAnswers(w *world, cost float64, a string) {
+	a += "\n" + `{"clause":"ship reviews first.","met":true,"proof":"TestShip","tests":"fit"}`
 	e, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 1000, "total_cost_usd": cost, "result": a})
 	w.write("answer", string(e)+"\n")
 }
@@ -833,7 +835,8 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 }
 
 // A push with no body to an open PR replaces the PR body's Pre-push review
-// section with the new read's, so --outcomes reads every read's cost
+// section with the new read's, its clauses those of the beads the PR
+// closes, so --outcomes reads every read's cost
 // (sdlc-9yf).
 func TestScenarioShipUpdatesPrePushOnEmptyStdin(t *testing.T) {
 	w, bead := gateWorld(t, `{"findings":0}`)
@@ -903,7 +906,7 @@ func TestScenarioShipRefusesUnreviewed(t *testing.T) {
 		w, bead := setup(t, `{"path":"cmd/x.go","line":2,"severity":"P1","title":"the gate leaks","body":"it does"}`)
 		got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push")
 		if err == nil || pushed(w, bead) || !strings.Contains(got, "P1 cmd/x.go:2 the gate leaks\n  it does\nreview: $0.12 ") ||
-			!strings.Contains(got, "fix each in a commit, or ship again with --despite '<finding title>: <why it stands>' for each you decline") {
+			!strings.Contains(got, "fix each in a commit, or ship again with --despite '<finding title or clause>: <why it stands>' for each you decline") {
 			t.Fatalf("an unanswered P1 did not stop the push: %v\n%s", err, got)
 		}
 		got, err = w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push", "--despite", "the gate leaks: it is closed by the caller", "--despite", "gone: no longer printed")
@@ -925,10 +928,13 @@ func TestScenarioShipRefusesUnreviewed(t *testing.T) {
 		}
 	})
 	t.Run("not run", func(t *testing.T) {
-		w, bead := setup(t, "Looks good to me.")
+		w, bead := setup(t, "")
+		e, _ := json.Marshal(map[string]any{"type": "result", "total_cost_usd": 0.12, "result": "Looks good to me."}) // no verdict either
+		w.write("answer", string(e)+"\n")
 		got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push")
 		if err != nil || !pushed(w, bead) || !strings.Contains(got, "not reviewed: claude printed no findings to read") ||
-			!strings.Contains(w.calls(), "## Pre-push review\n\nreview did not run: claude printed no findings to read") {
+			!strings.Contains(w.calls(), "## Pre-push review\n\nreview did not run: claude printed no findings to read") ||
+			!strings.Contains(w.calls(), "\n- not judged: ship reviews first.\n") {
 			t.Errorf("a review that could not run stopped the push or went unsaid: %v\n%s\ncalls:\n%s", err, got, w.calls())
 		}
 	})
@@ -990,8 +996,7 @@ func TestScenarioShipPostsClaudeReview(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
-			_, bead := w.epic()
-			w.bd("update", bead, "--acceptance", "ship posts a review.")
+			_, bead := w.epic() // no acceptance clause, so the empty diff, rated none, gets no pre-push read
 			w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
 exit 0`)
 			if tt.answer != "" {
