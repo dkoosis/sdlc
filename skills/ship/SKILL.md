@@ -11,4 +11,5 @@ Ship pushes nothing while `make check` fails or a fresh review prints a P1
 or P2, or judges an acceptance clause not met. Fix each in a commit, or
 ship again with `--despite '<finding title or the clause>: <why it stands>'`
 for each you decline.
-The first ship made the commit, so a ship again leaves out `--commit`.
+The first ship made its commit: stage a fix and ship again with `--commit`
+and a new message, or ship again without it to decline.

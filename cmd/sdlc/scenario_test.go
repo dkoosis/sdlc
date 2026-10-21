@@ -671,7 +671,8 @@ func TestScenarioShip(t *testing.T) {
 
 // ship --commit commits what is staged with the file's message before it
 // checks and pushes, and refuses, committing and pushing nothing, when
-// nothing is staged or a tracked file has unstaged changes. After the push it gives the head's line, the files
+// nothing is staged or a tracked file has unstaged changes; without
+// --commit, it refuses a staged change, which the push would not carry. After the push it gives the head's line, the files
 // left uncommitted and the PR's next step as the report words it.
 func TestScenarioShipCommits(t *testing.T) {
 	const shape = "Ship commits.\n\nMeets R15.\n\n- [x] ship commits. `TestScenarioShipCommits`\n"
@@ -697,6 +698,9 @@ func TestScenarioShipCommits(t *testing.T) {
 		t.Fatalf("ship with a staged file changed again did not refuse cleanly: %v\n%s", err, got)
 	}
 	w.write("work/cmd/x.go", "package main\n")
+	if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship commits"); err == nil || !strings.Contains(got, "staged changes are not committed") {
+		t.Fatalf("ship without --commit and a staged change did not refuse: %v\n%s", err, got)
+	}
 	w.write("work/left.txt", "x\n")
 	w.write("gh/pr-view-"+bead+"-commit", strings.Replace(pull(9, ""), "{", `{"headRefOid":"@HEAD@",`, 1))
 	got, err = w.sdlc(shape, "ship", "--commit", msg, "--closes", bead, "--title", "feat: ship commits")
@@ -1004,7 +1008,7 @@ func TestScenarioShipRefusesRedCheck(t *testing.T) {
 	w.write("msg", "feat: red check\n")
 	w.write("work/x.txt", "x\n")
 	w.git("add", "x.txt")
-	if got, err := w.sdlc("", "ship", "--commit", w.dir+"/msg", "--closes", "none", "--title", "feat: red check"); err == nil || !strings.Contains(got, "the commit is made, so ship again without --commit") {
+	if got, err := w.sdlc("", "ship", "--commit", w.dir+"/msg", "--closes", "none", "--title", "feat: red check"); err == nil || !strings.Contains(got, "the commit is made, so ship again with --commit and a new message for a fix") {
 		t.Errorf("a red make check after --commit did not say to leave it out: %v\n%s", err, got)
 	}
 }
