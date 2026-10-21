@@ -280,7 +280,9 @@ func branchPR(ctx context.Context, base string) (pr, error) {
 // each line that holds a JSON object, or the line {"findings":0}. Other
 // lines are not read. It is not ok when no line gives a finding or a
 // verdict or says none, or a line that holds an object is none of the
-// three: a finding that does not parse may be a P1.
+// three: a finding that does not parse may be a P1. A verdict with no proof
+// or a tests that is not fit, under: or over: is skipped, so its clause shows
+// as not judged and the findings beside it still count.
 func findings(answer string) (fs []finding, vs []verdict, ok bool) {
 	for line := range strings.Lines(answer) {
 		line = strings.TrimSpace(line)
@@ -296,10 +298,9 @@ func findings(answer string) (fs []finding, vs []verdict, ok bool) {
 		case err != nil:
 			return nil, nil, false
 		case f.Clause != "" && f.Met != nil && f.Path == "":
-			if f.Proof == "" || f.Tests != "fit" && !strings.HasPrefix(f.Tests, "under:") && !strings.HasPrefix(f.Tests, "over:") {
-				return nil, nil, false
+			if f.Proof != "" && (f.Tests == "fit" || strings.HasPrefix(f.Tests, "under:") || strings.HasPrefix(f.Tests, "over:")) {
+				vs, ok = append(vs, f.verdict), true
 			}
-			vs, ok = append(vs, f.verdict), true
 		case f.Findings != nil && *f.Findings == 0 && f.Path == "":
 			ok = true
 		case f.Path == "" || f.Title == "" || f.Severity != "P1" && f.Severity != "P2" && f.Severity != "P3":

@@ -37,6 +37,7 @@ func TestFindings(t *testing.T) {
 		{"verdicts alone", `{"clause":"a.","met":false,"proof":"p","tests":"fit"}`, 0, true},
 		{"verdict without proof", `{"clause":"a.","met":true,"tests":"fit"}`, 0, false},
 		{"verdict without tests", `{"clause":"a.","met":true,"proof":"p"}`, 0, false},
+		{"bad verdict beside a finding", p1 + "\n" + `{"clause":"a.","met":true,"proof":"p","tests":"Fit."}`, 1, true},
 		{"empty", "", 0, false},
 		{"prose", "Looks good.", 0, false},
 		{"bad severity", `{"path":"a.go","line":3,"severity":"high","title":"t"}`, 0, false},
