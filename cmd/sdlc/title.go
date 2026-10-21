@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -42,7 +43,8 @@ func (t Title) run(ctx context.Context, out io.Writer) int {
 }
 
 // readTitle gives one title a cold read (readTitles) under the North Star
-// of the repo it runs in and the title of its parent epic, or "none", and
+// of the repo it runs in and the title of its parent epic, or "none"; a
+// parent bd cannot show is "not read", with no model run. It
 // says, in one line, the read's cost, in a form the sweep adds to what it
 // spent (reviewCost), then "not flagged", "not read" with why, or
 // "flagged" with the reader's reason, which gives a better title.
@@ -50,9 +52,14 @@ func readTitle(ctx context.Context, parent, title string) (said string, flagged 
 	epic := "none"
 	if parent != "" {
 		var e []bead
-		if bdJSON(ctx, &e, "show", parent) == nil && len(e) > 0 {
-			epic = e[0].Title
+		err := bdJSON(ctx, &e, "show", parent)
+		if err == nil && len(e) == 0 {
+			err = errors.New("no such bead")
 		}
+		if err != nil { // a read under no epic would pass what its epic flags
+			return fmt.Sprintf("title read: $0.00, %s: not read: parent %s: %v\n", coldReadModel, parent, err), false
+		}
+		epic = e[0].Title
 	}
 	root, _ := command(ctx, "git", "rev-parse", "--show-toplevel")
 	reasons, cost, err := readTitles(ctx, northStar(ctx, root).text, []titled{{"title", epic, title}})
