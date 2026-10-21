@@ -296,6 +296,9 @@ func findings(answer string) (fs []finding, vs []verdict, ok bool) {
 		case err != nil:
 			return nil, nil, false
 		case f.Clause != "" && f.Met != nil && f.Path == "":
+			if f.Proof == "" || f.Tests != "fit" && !strings.HasPrefix(f.Tests, "under:") && !strings.HasPrefix(f.Tests, "over:") {
+				return nil, nil, false
+			}
 			vs, ok = append(vs, f.verdict), true
 		case f.Findings != nil && *f.Findings == 0 && f.Path == "":
 			ok = true
