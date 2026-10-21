@@ -42,8 +42,8 @@ description, written for Claude (README, Two readers). The template is
 
    A word already in SPEC.md or README is a term of art; a word used once in
    passing is not.
-6. Title it by `../task/references/title.md`: what dk will be able to do
-   or see when it is done, in 60 characters or fewer.
+6. Title it by `../task/references/title.md`. Run `sdlc title "…"` and
+   fix what it flags.
 7. Create it and lint it:
 
        bd create --type epic --title "…" \

@@ -469,7 +469,7 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, name, prompt strin
 
 // reviewCost is what the reviews ship ran for a builder cost, read from
 // the builder's log: each line of a tool's result that is a whole closing
-// line (reading.String) or a title read's (Ship.readTitle). What the
+// line (reading.String) or a title read's (readTitle). What the
 // builder says, and a file it reads that quotes one, are not counted.
 func reviewCost(log string) float64 {
 	data, _ := os.ReadFile(log)
