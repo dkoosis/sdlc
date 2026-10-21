@@ -3,6 +3,8 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -723,8 +725,8 @@ func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bo
 
 // progress is what a running sweep is doing and has done, for the /glance
 // pane (sdlc-v0s.1). It is rewritten at each line the sweep prints and
-// stays after the sweep, with Ended set; one sweep runs per machine, so one
-// file is enough.
+// stays after the sweep, with Ended set. Each repo has its own file
+// (sweepStatus), so one repo's sweep never hides another's.
 type progress struct {
 	PID    int     `json:"pid"`            // a dead pid with no Ended is a sweep that died
 	Repo   string  `json:"repo"`           // the main root of the checkout
@@ -746,6 +748,15 @@ type item struct {
 	Outcome string `json:"outcome,omitempty"`
 	Why     string `json:"why,omitempty"`
 	PR      int    `json:"pr,omitempty"`
+}
+
+// sweepStatus is the status file of the sweep in the repo whose common git
+// dir is common (`git rev-parse --path-format=absolute --git-common-dir`):
+// sweep/<first 12 hex of sha256(common)>.json beside the logs. sdlc watch
+// and glance (plugins/glance/hooks/pane.tsx) compute the same name.
+func sweepStatus(common string) string {
+	sum := sha256.Sum256([]byte(common))
+	return filepath.Join(filepath.Dir(sweepLog("")), hex.EncodeToString(sum[:])[:12]+".json")
 }
 
 func newProgress(ctx context.Context) *progress {
@@ -772,7 +783,7 @@ func (p *progress) end(why string) { p.Doing, p.Ended = nil, &why; p.save() }
 // reader never sees half of it. A file it cannot write does not stop the
 // sweep: only the pane reads it.
 func (p *progress) save() {
-	path := filepath.Join(filepath.Dir(sweepLog("")), "status.json")
+	path := sweepStatus(p.Common)
 	data, _ := json.Marshal(p)
 	_ = os.MkdirAll(filepath.Dir(path), 0o755)
 	if os.WriteFile(path+".tmp", data, 0o644) == nil {

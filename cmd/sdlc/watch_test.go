@@ -190,10 +190,10 @@ func TestWatchValidate(t *testing.T) {
 }
 
 // The status file is read the way /glance reads it: this repo's sweep, and
-// a missing or half-written file, or another repo's, is no sweep.
+// a missing or half-written file is no sweep.
 func TestReadSweep(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	path := filepath.Join(filepath.Dir(sweepLog("")), "status.json")
+	path := sweepStatus("/r")
 	if readSweep("/r") != nil {
 		t.Error("no file read as a sweep")
 	}
@@ -203,7 +203,7 @@ func TestReadSweep(t *testing.T) {
 	for _, c := range []struct {
 		data, repo string
 		ok         bool
-	}{{string(data), "/r", true}, {string(data[:20]), "/r", false}, {string(data), "/other", false}} {
+	}{{string(data), "/r", true}, {string(data[:20]), "/r", false}} {
 		must(t, os.WriteFile(path, []byte(c.data), 0o644))
 		if got := readSweep(c.repo); (got != nil) != c.ok || c.ok && (*got.Ended != why || len(got.Done) != 1) {
 			t.Errorf("readSweep(%s) of %.20q = %+v", c.repo, c.data, got)
@@ -226,6 +226,25 @@ func TestReadSweepTwoBareReposOneFolder(t *testing.T) {
 	}
 	if readSweep(filepath.Join(x, "b.git")) != nil {
 		t.Error("b's watch took a's sweep")
+	}
+}
+
+// Two repos' sweeps write at once: each reader sees only its own.
+func TestSweepStatusPerRepo(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	for _, c := range []string{"/a/.git", "/b/.git"} {
+		(&progress{PID: 1, Common: c}).save()
+	}
+	if sweepStatus("/a/.git") == sweepStatus("/b/.git") {
+		t.Fatal("two repos share a status file")
+	}
+	for _, c := range []string{"/a/.git", "/b/.git"} {
+		if p := readSweep(c); p == nil || p.Common != c {
+			t.Errorf("readSweep(%s) = %+v", c, p)
+		}
+	}
+	if readSweep("/c/.git") != nil {
+		t.Error("a repo that never swept read another's")
 	}
 }
 

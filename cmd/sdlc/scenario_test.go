@@ -2117,7 +2117,16 @@ func TestScenarioSweepStopsOnceOutdated(t *testing.T) {
 	}
 }
 
-// While a sweep runs, status.json says what it is doing and what it has
+// status is the sweep's one status file, relative to the world's dir.
+func (w *world) status() string {
+	m, _ := filepath.Glob(w.dir + "/state/sdlc/sweep/*.json")
+	if len(m) != 1 {
+		w.t.Fatalf("want one sweep status file, got %v", m)
+	}
+	return strings.TrimPrefix(m[0], w.dir+"/")
+}
+
+// While a sweep runs, its status file says what it is doing and what it has
 // done, one entry for each PR and bead it printed a line for, and keeps
 // how it ended and what its builders spent (sdlc-v0s.1). The stub builders
 // read the file as they run, and open no PR.
@@ -2130,7 +2139,7 @@ func TestScenarioSweepStatus(t *testing.T) {
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pull(5, ""))
 	w.script("claude", noPlugins+`n=$(($(cat "$WORLD/n" 2>/dev/null || echo 0) + 1)); echo $n > "$WORLD/n"
-cp "$WORLD/state/sdlc/sweep/status.json" "$WORLD/doing-$n"
+cp "$WORLD/state/sdlc/sweep/*.json" "$WORLD/doing-$n"
 c=0.25; [ $n = 2 ] && c=0.5
 echo '{"type":"result","duration_ms":1000,"total_cost_usd":'$c'}'`)
 	got, err := w.sdlc("", "sweep")
@@ -2162,7 +2171,7 @@ echo '{"type":"result","duration_ms":1000,"total_cost_usd":'$c'}'`)
 			t.Errorf("while %s builds, doing is %+v", id, p.Doing)
 		}
 	}
-	p := read("state/sdlc/sweep/status.json")
+	p := read(w.status())
 	var done []string
 	for _, d := range p.Done {
 		done = append(done, d.ID)
@@ -2192,7 +2201,7 @@ func TestScenarioSweepEndedKeepsLine(t *testing.T) {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	var p progress
-	data, err := os.ReadFile(w.dir + "/state/sdlc/sweep/status.json")
+	data, err := os.ReadFile(w.dir + "/" + w.status())
 	must(t, err)
 	must(t, json.Unmarshal(data, &p))
 	if p.Ended == nil {
