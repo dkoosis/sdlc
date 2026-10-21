@@ -3,8 +3,6 @@ package main
 import (
 	"bufio"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -752,11 +750,10 @@ type item struct {
 
 // sweepStatus is the status file of the sweep in the repo whose common git
 // dir is common (`git rev-parse --path-format=absolute --git-common-dir`):
-// sweep/<first 12 hex of sha256(common)>.json beside the logs. sdlc watch
-// and glance (plugins/glance/hooks/pane.tsx) compute the same name.
+// sweep/<common with each "/" a "%">.json beside the logs. sdlc watch and
+// glance (plugins/glance/hooks/pane.tsx) build the same name.
 func sweepStatus(common string) string {
-	sum := sha256.Sum256([]byte(common))
-	return filepath.Join(filepath.Dir(sweepLog("")), hex.EncodeToString(sum[:])[:12]+".json")
+	return filepath.Join(filepath.Dir(sweepLog("")), strings.ReplaceAll(common, "/", "%")+".json")
 }
 
 func newProgress(ctx context.Context) *progress {
