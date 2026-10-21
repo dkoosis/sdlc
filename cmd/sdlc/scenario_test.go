@@ -780,6 +780,10 @@ func TestScenarioTitle(t *testing.T) {
 	if got, err := w.sdlc("", "title", "SPEC.md requires a second agent"); err != nil || got != "title read: $0.00, fable: not read: claude: exit status 1" {
 		t.Errorf("not read: %v\n%s", err, got)
 	}
+	answer("false")
+	if got, err := w.sdlc("", "title", "--parent", "nope-1", "SPEC.md requires a second agent"); err != nil || !strings.HasPrefix(got, "title read: $0.00, fable: not read: parent nope-1: ") {
+		t.Errorf("no parent: %v\n%s", err, got)
+	}
 }
 
 // ship asks the bot whose turn the PR is as soon as it opens it, so a PR
