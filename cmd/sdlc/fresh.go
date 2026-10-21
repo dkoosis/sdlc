@@ -294,13 +294,13 @@ func findings(answer string) (fs []finding, vs []verdict, ok bool) {
 			verdict
 			Findings *int `json:"findings"`
 		}
-		clauseLine := strings.Contains(line, `"clause"`) && !strings.Contains(line, `"path"`)
+		clauseLine := strings.Contains(line, `"clause"`) && !strings.Contains(line, `"severity"`)
 		switch err := json.Unmarshal([]byte(line), &f); {
 		case err != nil:
 			if !clauseLine {
 				return nil, nil, false
 			}
-		case clauseLine && f.Path == "":
+		case clauseLine:
 			if f.Met != nil && f.Proof != "" && (f.Tests == "fit" || strings.HasPrefix(f.Tests, "under:") || strings.HasPrefix(f.Tests, "over:")) {
 				vs, ok = append(vs, f.verdict), true
 			}
