@@ -16,5 +16,6 @@ Stored in git. The exemplar is `references/exemplar.md`.
    it was checked. Detail comes below them, by file. No `Co-authored-by`
    or other line naming the agent or tool, whatever older commits carry
    (dk, 2026-10-04).
-4. Commit only the paths this work changed: `git add <path>…`, then
-   `git commit`.
+4. Stage only the paths this work changed, `git add <path>…`, and write
+   the message to a file outside the checkout, as `/tmp/<branch>.msg`.
+   `sdlc ship --commit <file>` commits it (`/sdlc:pr`).
