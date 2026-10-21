@@ -10,9 +10,8 @@ Two readers): three fields and a numbered list. The exemplar is
 
 1. Reproduce it first. A bug you cannot reproduce is written up with what
    you tried and what you saw.
-2. Title it by `../task/references/title.md`: what will be true when it is
-   fixed, in 60 characters or fewer. Run `sdlc title [--parent <epic>] "…"`
-   and fix what it flags.
+2. Title it by `../task/references/title.md`. Run
+   `sdlc title [--parent <epic>] "…"` and fix what it flags.
 3. Open the body with three fields, a blank line between them:
    `Happened: …`, what you saw, quoting the output, and where it shows
    (the command, the file and line); `Expected: …`, what should have
