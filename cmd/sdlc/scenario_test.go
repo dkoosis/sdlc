@@ -740,7 +740,7 @@ func TestScenarioShipReadsTitle(t *testing.T) {
 		t.Errorf("prompt: %s", p)
 	}
 	got, err = w.sdlc(shape, "ship", "--closes", bead, "--title", "docs: a change is done once a non-builder verifies it", "--despite", "title: dk chose it")
-	if err != nil || !strings.HasPrefix(got, "title read: $0.04, fable: flagged, declined: rule 5: non-builder is made up: dk chose it\n") {
+	if err != nil || !strings.HasPrefix(got, "title read: $0.04, fable: flagged: rule 5: non-builder is made up; declined: dk chose it\n") {
 		t.Fatalf("--despite did not decline the title: %v\n%s", err, got)
 	}
 	w.git("push", "-q", "origin", "--delete", bead+"-title")
@@ -754,9 +754,9 @@ func TestScenarioShipReadsTitle(t *testing.T) {
 }
 
 // sdlc title gives a title the cold read ship and wrap give it, under its
-// parent epic's title: a flag prints the reader's reason, with a better
-// title, and exits 1; a pass prints nothing; a read that cannot run says
-// so and exits 0.
+// parent epic's title, and says so in ship's line, which the sweep counts:
+// a flag prints the reader's reason, with a better title, and exits 1; a
+// pass, or a read that cannot run, says so and exits 0.
 func TestScenarioTitle(t *testing.T) {
 	w := newWorld(t)
 	epic, _ := w.epic()
@@ -766,18 +766,18 @@ func TestScenarioTitle(t *testing.T) {
 	}
 	answer("true")
 	got, err := w.sdlc("", "title", "--parent", epic, "a change is done once a non-builder verifies it")
-	if err == nil || got != "flagged: rule 5: non-builder is made up; SPEC.md requires a second agent" {
+	if err == nil || got != "title read: $0.00, fable: flagged: rule 5: non-builder is made up; SPEC.md requires a second agent" {
 		t.Fatalf("flagged: %v\n%s", err, got)
 	}
 	if p, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(p), "## Orwell's rules") || !strings.Contains(string(p), "title | epic: Ship it | title: a change is done once a non-builder verifies it") {
 		t.Errorf("prompt: %s", p)
 	}
 	answer("false")
-	if got, err := w.sdlc("", "title", "SPEC.md requires a second agent"); err != nil || got != "" {
+	if got, err := w.sdlc("", "title", "SPEC.md requires a second agent"); err != nil || got != "title read: $0.00, fable: not flagged" {
 		t.Errorf("passed: %v\n%s", err, got)
 	}
 	w.script("claude", noPlugins+"exit 1")
-	if got, err := w.sdlc("", "title", "SPEC.md requires a second agent"); err != nil || got != "title not read: claude: exit status 1" {
+	if got, err := w.sdlc("", "title", "SPEC.md requires a second agent"); err != nil || got != "title read: $0.00, fable: not read: claude: exit status 1" {
 		t.Errorf("not read: %v\n%s", err, got)
 	}
 }

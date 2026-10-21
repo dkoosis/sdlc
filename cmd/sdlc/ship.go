@@ -192,27 +192,21 @@ func shipped(ctx context.Context, branch string, rated pr) string {
 
 // checkTitle gives the PR's title, the type cut, a cold read (readTitle),
 // and refuses it when the reader flags it, unless a --despite on "title"
-// declines that. A read that cannot run refuses nothing. What it says starts
-// with the read's cost, in a form the sweep adds to what it spent
-// (reviewCost).
+// declines that. A read that cannot run refuses nothing.
 func (s Ship) checkTitle(ctx context.Context, closes []bead) (string, error) {
 	_, title, _ := strings.Cut(s.Title, ": ")
 	parent := ""
 	if len(closes) > 0 {
 		parent = closes[0].Parent
 	}
-	why, cost, err := readTitle(ctx, parent, title)
-	said := fmt.Sprintf("title read: $%.2f, %s: ", cost, coldReadModel)
-	if err != nil {
-		return said + "not read: " + err.Error() + "\n", nil
-	}
-	if why == "" {
-		return said + "not flagged\n", nil
+	said, flagged := readTitle(ctx, parent, title)
+	if !flagged {
+		return said, nil
 	}
 	if d, ok := s.declined([]string{"title"}); ok {
-		return said + "flagged, declined: " + why + ": " + d + "\n", nil
+		return strings.TrimSuffix(said, "\n") + "; declined: " + d + "\n", nil
 	}
-	return said + "flagged: " + why + "\n", errors.New("not shipped: retitle it, or ship again with --despite 'title: <why it stands>'")
+	return said, errors.New("not shipped: retitle it, or ship again with --despite 'title: <why it stands>'")
 }
 
 // withSection is body with its Pre-push review section's text, up to the

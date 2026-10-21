@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"regexp"
 )
@@ -29,16 +30,12 @@ type Title struct {
 	Parent string `help:"The epic the bead goes under, so the reader sees its title."`
 }
 
-// run prints the reader's reason, with a better title, and returns 1 when
-// it flags the title. It prints nothing when the title passes, and says so
-// and returns 0 when the read cannot run.
+// run prints what the read says and returns 1 when the reader flags the
+// title, 0 when it passes or the read cannot run.
 func (t Title) run(ctx context.Context, out io.Writer) int {
-	why, _, err := readTitle(ctx, t.Parent, t.Text)
-	switch {
-	case err != nil:
-		_ = write(out, "title not read: "+err.Error()+"\n")
-	case why != "":
-		_ = write(out, "flagged: "+why+"\n")
+	said, flagged := readTitle(ctx, t.Parent, t.Text)
+	_ = write(out, said)
+	if flagged {
 		return 1
 	}
 	return 0
@@ -46,8 +43,10 @@ func (t Title) run(ctx context.Context, out io.Writer) int {
 
 // readTitle gives one title a cold read (readTitles) under the North Star
 // of the repo it runs in and the title of its parent epic, or "none", and
-// returns the reader's reason when it flags it, and what the read cost.
-func readTitle(ctx context.Context, parent, title string) (why string, cost float64, err error) {
+// says, in one line, the read's cost, in a form the sweep adds to what it
+// spent (reviewCost), then "not flagged", "not read" with why, or
+// "flagged" with the reader's reason, which gives a better title.
+func readTitle(ctx context.Context, parent, title string) (said string, flagged bool) {
 	epic := "none"
 	if parent != "" {
 		var e []bead
@@ -57,8 +56,15 @@ func readTitle(ctx context.Context, parent, title string) (why string, cost floa
 	}
 	root, _ := command(ctx, "git", "rev-parse", "--show-toplevel")
 	reasons, cost, err := readTitles(ctx, northStar(ctx, root).text, []titled{{"title", epic, title}})
-	for _, r := range reasons { // one title, so a flag under any id is its
-		why = r
+	said = fmt.Sprintf("title read: $%.2f, %s: ", cost, coldReadModel)
+	if err != nil {
+		return said + "not read: " + err.Error() + "\n", false
 	}
-	return why, cost, err
+	if len(reasons) == 0 {
+		return said + "not flagged\n", false
+	}
+	for _, why := range reasons { // one title, so a flag under any id is its
+		said += "flagged: " + why + "\n"
+	}
+	return said, true
 }
