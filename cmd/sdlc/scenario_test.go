@@ -671,7 +671,7 @@ func TestScenarioShip(t *testing.T) {
 
 // ship --commit commits what is staged with the file's message before it
 // checks and pushes, and refuses, committing and pushing nothing, when
-// nothing is staged. After the push it gives the head's line, the files
+// nothing is staged or a tracked file has unstaged changes. After the push it gives the head's line, the files
 // left uncommitted and the PR's next step as the report words it.
 func TestScenarioShipCommits(t *testing.T) {
 	const shape = "Ship commits.\n\nMeets R15.\n\n- [x] ship commits. `TestScenarioShipCommits`\n"
@@ -691,6 +691,12 @@ func TestScenarioShipCommits(t *testing.T) {
 		t.Error("ship with nothing staged pushed the branch")
 	}
 	w.git("add", "cmd/x.go")
+	w.write("work/cmd/x.go", "package main // unstaged\n")
+	got, err = w.sdlc(shape, "ship", "--commit", msg, "--closes", bead, "--title", "feat: ship commits")
+	if err == nil || !strings.Contains(got, "unstaged changes") || w.git("rev-parse", "HEAD") != before {
+		t.Fatalf("ship with a staged file changed again did not refuse cleanly: %v\n%s", err, got)
+	}
+	w.write("work/cmd/x.go", "package main\n")
 	w.write("work/left.txt", "x\n")
 	w.write("gh/pr-view-"+bead+"-commit", strings.Replace(pull(9, ""), "{", `{"headRefOid":"@HEAD@",`, 1))
 	got, err = w.sdlc(shape, "ship", "--commit", msg, "--closes", bead, "--title", "feat: ship commits")

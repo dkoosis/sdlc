@@ -48,6 +48,9 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 		if _, err := command(ctx, "git", "diff", "--cached", "--quiet"); err == nil {
 			return errors.New("not shipped: --commit, but nothing is staged: git add the work's paths first")
 		}
+		if _, err := command(ctx, "git", "diff", "--quiet"); err != nil { // make check reads the tree, so the tree must be the commit
+			return errors.New("not shipped: --commit, but tracked files have unstaged changes: stage or stash them, so the check runs on what is pushed")
+		}
 	}
 	var open []pr
 	if err := ghJSON(ctx, &open, "pr", "list", "--head", branch, "--state", "open", "--json", "number,body"); err != nil {
