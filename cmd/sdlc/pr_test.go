@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Without gh, the open and the merged PRs give way to a note; the banner
@@ -15,6 +16,17 @@ func TestPRsWithoutGH(t *testing.T) {
 	}
 	if prs, note := mergedPRs(context.Background()); prs != nil || !strings.HasSuffix(note, ": not installed") {
 		t.Errorf("merged: got %v, %q", prs, note)
+	}
+}
+
+// A merged PRs' read that runs out names its own wait, not sourceWait.
+func TestMergedReadNamesItsWait(t *testing.T) {
+	shorten(t, &mergedWait, time.Millisecond)
+	ctx, cancel := mergedRead(context.Background())
+	defer cancel()
+	<-ctx.Done()
+	if got := why(ctx, ctx.Err()); got != "no answer in 1ms" {
+		t.Errorf("got %q", got)
 	}
 }
 
