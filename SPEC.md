@@ -167,6 +167,10 @@ Check: `TestBenched`, `TestBenchNotices`, `TestCubicQuota`, `TestScenarioSweepBe
 
 Check: `TestReworkByShape`.
 
+**R28.** `sdlc watch`, run in the background by the plugin's Stop hook (asyncRewake), MUST park until something a session can act on changes, then wake the idle session with one line for each change. A change is an open PR whose do from `sweepStep` (merge, ask, answer findings, wait, dk) differs from its do when the watch began, or this repo's sweep status file showing an end since then; nothing else wakes. While this repo's sweep runs, PRs are not compared: its end wakes the session with its closing lines. On a change the watch MUST exit 2 with the lines on stderr; it MUST exit 0, printing nothing, at its deadline (7h59m, under the hook's 28800-second timeout), when gh fails, or when its parent is gone. One watch MUST run for each session in a repo: a newer one replaces the one parked. It MUST read only its own repo's sweep. The hook MUST do nothing when `SDLC_HEADLESS` is set or the session is non-interactive. While parked it MUST call no vendor and write nothing: gh only, read-only.
+
+Check: `TestWatch`, `TestScenarioWatch`, `TestScenarioWatchReplaces`, `TestStopHook`, `TestWatchRunExitsWhenHeadless` and `TestSweepBuildsByDefault`.
+
 ## Decision rules
 
 **Aim at the target.** We are here to get something done. Show what good looks like and how to make it (an exemplar and a recipe), and trust the agents to work toward it.
