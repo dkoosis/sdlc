@@ -218,7 +218,7 @@ func (r remark) reviewer() string {
 		return claude.name
 	}
 	login := strings.TrimSuffix(r.User.Login, "[bot]")
-	for _, b := range rotation {
+	for _, b := range bots {
 		if b.login == login || strings.EqualFold(b.name, login) {
 			return b.name
 		}

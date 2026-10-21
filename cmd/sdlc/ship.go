@@ -473,7 +473,7 @@ var headWait = 10 * time.Second
 // askBot asks the bot whose turn p is (awaits) to review it, once, as soon
 // as it is open, so a PR dk merges on GitHub has had its bot asked; merge
 // and the sweep ask only when they run. A benched bot, or one whose limit
-// notice is on p (benchNotices), is not asked. When every bot is benched it
+// notice is on p (benchNotices), is not asked. When no bot is free it
 // runs the Claude reviewer instead (claudeReview). It says whom it asked,
 // one line, or nothing.
 func askBot(ctx context.Context, p pr) string {

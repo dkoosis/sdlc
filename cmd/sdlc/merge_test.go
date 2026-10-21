@@ -12,6 +12,7 @@ import (
 // which dk does not review (R14) and which the bot its score calls for has
 // reviewed. Who reviews what is TestReviewer's; here one row per outcome.
 func TestMergeRefusal(t *testing.T) {
+	rotating(t)
 	var (
 		green  = []check{{Status: "COMPLETED", Conclusion: "SUCCESS"}}
 		code   = []file{{Path: "cmd/sdlc/merge.go"}}
