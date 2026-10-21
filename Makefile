@@ -26,7 +26,8 @@ MAX_GO_DEPS := 1
 export GOLANGCI_LINT_CACHE ?= $(CURDIR)/.cache/golangci-lint
 
 # Build-time version stamp, so `sdlc --version` names the commit it came from.
-VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+# The plugin cache is no git checkout; its directory is named for the commit.
+VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || basename $(CURDIR))
 LDFLAGS := -X main.version=$(VERSION)
 
 .PHONY: help check vet lint test audit build budget clean deploy
