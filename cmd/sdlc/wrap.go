@@ -41,14 +41,14 @@ func (g gate) render() string {
 	return "bd lint: " + g.lint + "\n" + g.changes
 }
 
-// tidied lists what tidy removed and the work it kept that is not on GitHub.
+// tidied lists what tidy removed and what it kept, each kept line with its reason.
 func tidied(removed, unsaved []string) string {
 	var b strings.Builder
 	for _, r := range removed {
 		fmt.Fprintf(&b, "removed: %s\n", r)
 	}
 	for _, u := range unsaved {
-		fmt.Fprintf(&b, "not on GitHub, kept: %s\n", u)
+		fmt.Fprintf(&b, "kept: %s\n", u)
 	}
 	return b.String()
 }
@@ -180,7 +180,7 @@ func sessionStart(f string) (string, bool) {
 // keeps every worktree and the checked-out branch: the peer may be in one.
 // Otherwise it keeps each worktree loto check --branch refuses: a session
 // with no lock may still be in it. A worktree on no branch cannot be checked,
-// so it stays while loto is installed.
+// so it stays while loto is installed. With loto missing, or a check that errors, it keeps the worktree and says why.
 func cleanUp(ctx context.Context, unattended, fetch bool) (removed, unsaved []string, err error) {
 	common, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
@@ -188,6 +188,7 @@ func cleanUp(ctx context.Context, unattended, fetch bool) (removed, unsaved []st
 	}
 	_, lerr := exec.LookPath("loto")
 	var peer string
+	var held []string // worktrees kept because loto cannot say they are free
 	if lerr == nil {
 		status, serr := command(ctx, "loto", "status")
 		if serr != nil {
@@ -202,14 +203,21 @@ func cleanUp(ctx context.Context, unattended, fetch bool) (removed, unsaved []st
 		return strings.Fields(heads)
 	}, unattended || peer != "", func(branch string) bool {
 		if lerr != nil {
-			return false
+			if len(held) == 0 {
+				held = append(held, "every worktree: loto is missing")
+			}
+			return true
 		}
 		if peer != "" || branch == "" {
 			return true
 		}
-		_, err := command(ctx, "loto", "check", "--branch", branch)
-		return err != nil
+		if _, err := command(ctx, "loto", "check", "--branch", branch); err != nil {
+			held = append(held, fmt.Sprintf("worktree %s: %v", branch, err))
+			return true
+		}
+		return false
 	}, fetch)
+	unsaved = append(unsaved, held...)
 	if peer != "" {
 		removed = append(removed, peer)
 	}
