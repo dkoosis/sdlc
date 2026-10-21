@@ -280,9 +280,9 @@ func branchPR(ctx context.Context, base string) (pr, error) {
 // each line that holds a JSON object, or the line {"findings":0}. Other
 // lines are not read. It is not ok when no line gives a finding or a
 // verdict or says none, or a line that holds an object is none of the
-// three: a finding that does not parse may be a P1. A verdict with no proof
-// or a tests that is not fit, under: or over: is skipped, so its clause shows
-// as not judged and the findings beside it still count.
+// three: a finding that does not parse may be a P1. A verdict that does not
+// parse, or lacks met, proof or a tests of fit, under: or over:, is skipped:
+// its clause shows as not judged and the findings beside it still count.
 func findings(answer string) (fs []finding, vs []verdict, ok bool) {
 	for line := range strings.Lines(answer) {
 		line = strings.TrimSpace(line)
@@ -294,11 +294,14 @@ func findings(answer string) (fs []finding, vs []verdict, ok bool) {
 			verdict
 			Findings *int `json:"findings"`
 		}
+		clauseLine := strings.Contains(line, `"clause"`) && !strings.Contains(line, `"path"`)
 		switch err := json.Unmarshal([]byte(line), &f); {
 		case err != nil:
-			return nil, nil, false
-		case f.Clause != "" && f.Met != nil && f.Path == "":
-			if f.Proof != "" && (f.Tests == "fit" || strings.HasPrefix(f.Tests, "under:") || strings.HasPrefix(f.Tests, "over:")) {
+			if !clauseLine {
+				return nil, nil, false
+			}
+		case clauseLine && f.Path == "":
+			if f.Met != nil && f.Proof != "" && (f.Tests == "fit" || strings.HasPrefix(f.Tests, "under:") || strings.HasPrefix(f.Tests, "over:")) {
 				vs, ok = append(vs, f.verdict), true
 			}
 		case f.Findings != nil && *f.Findings == 0 && f.Path == "":
