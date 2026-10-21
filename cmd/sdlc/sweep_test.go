@@ -217,7 +217,7 @@ func TestSweepEnds(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", dir)
 	t.Setenv("HOME", dir)
 	t.Setenv("PATH", dir+":/bin:/usr/bin")
-	status := filepath.Join(dir, "sdlc", "sweep", "status.json")
+	status := sweepStatus("")
 	files := map[string]string{
 		"curl": "exit 1",
 		"git":  "",
