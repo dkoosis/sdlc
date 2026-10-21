@@ -170,4 +170,7 @@ func TestShipVerifiesClauses(t *testing.T) {
 	if _, err := prBody("- [x] a.\n\n## Pre-push review\n\nhaiku, $0.01: 0 findings, 0 fixed, 0 declined\n- met: a.\n", []bead{b}); err == nil || !strings.Contains(err.Error(), "ship writes it") {
 		t.Errorf("a body with its own Pre-push review: got %v, want a refusal", err)
 	}
+	if _, err := prBody("- [x] a.\n\nShip writes the `## Pre-push review` section.\n", []bead{b}); err != nil {
+		t.Errorf("a body that names the section in prose: got %v, want none", err)
+	}
 }

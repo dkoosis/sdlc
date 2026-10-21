@@ -569,7 +569,7 @@ func postReview(ctx context.Context, p pr, rd reading) error {
 // guard sends gh pr create here.
 func prBody(text string, closes []bead) (string, error) {
 	var faults []error
-	if strings.Contains(text, "## Pre-push review") {
+	if slices.ContainsFunc(strings.Split(text, "\n"), func(l string) bool { return strings.TrimSpace(l) == "## Pre-push review" }) { // the heading, not the words in prose
 		faults = append(faults, errors.New("not shipped: the body holds a Pre-push review section; ship writes it, so leave it out"))
 	}
 	for _, c := range closes {
