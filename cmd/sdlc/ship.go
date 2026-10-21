@@ -32,7 +32,7 @@ type Ship struct {
 	Despite []string `sep:"none" help:"A finding of the review declined, as '<finding title>: <why it stands>', or an acceptance clause it judges not met, as '<the clause>: <why>', or 'title: <why>' for a title the cold read flags; once for each."`
 }
 
-func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
+func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) {
 	var titleErr error
 	if fault := titleFault(s.Title); fault != "" {
 		titleErr = errors.New("not shipped: the title is not in the house style: " + fault)
@@ -93,6 +93,11 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 		if _, err := command(ctx, "git", "commit", "-q", "-F", s.Commit); err != nil {
 			return err
 		}
+		defer func() { // a second --commit would find nothing staged
+			if err != nil {
+				err = fmt.Errorf("%w; the commit is made, so ship again without --commit", err)
+			}
+		}()
 	}
 	if err := bumpPlugins(ctx); err != nil {
 		return err

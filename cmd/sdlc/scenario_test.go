@@ -986,7 +986,8 @@ func TestScenarioShipRefusesUnreviewed(t *testing.T) {
 }
 
 // Ship pushes nothing while make check fails, and prints the failing
-// target's last lines (sdlc-c6t.3).
+// target's last lines (sdlc-c6t.3); after --commit made its commit, it says
+// to ship again without it.
 func TestScenarioShipRefusesRedCheck(t *testing.T) {
 	w := newWorld(t)
 	w.write("work/Makefile", "check:\n\t@seq 1 30; echo boom; exit 1\n")
@@ -999,6 +1000,12 @@ func TestScenarioShipRefusesRedCheck(t *testing.T) {
 	}
 	if rev, _ := w.run(w.dir, "", "git", "--git-dir=origin.git", "rev-parse", "--verify", "-q", "red"); rev != "" {
 		t.Error("the branch is on origin after a red make check")
+	}
+	w.write("msg", "feat: red check\n")
+	w.write("work/x.txt", "x\n")
+	w.git("add", "x.txt")
+	if got, err := w.sdlc("", "ship", "--commit", w.dir+"/msg", "--closes", "none", "--title", "feat: red check"); err == nil || !strings.Contains(got, "the commit is made, so ship again without --commit") {
+		t.Errorf("a red make check after --commit did not say to leave it out: %v\n%s", err, got)
 	}
 }
 
