@@ -52,16 +52,31 @@ behaves is a finding only once you have read that behaviour.
 A defect on a path no test reaches (`snipe tests`) is one level more
 severe.
 
+## Each clause
+
+When you are given acceptance clauses, judge each one; the push waits on
+your verdict, not the builder's (SPEC.md R26). Start from the clause, not
+from the builder's tests: find the code that makes it true, then the tests
+that claim it, and say whether they test less than the clause asks (under)
+or pin more than it asks (over). `make check` has passed, so the tests run
+green. A clause is met only when the code, a test or a command's output
+shows it; a clause only dk can judge is not met, with that as its proof.
+
 ## The output
 
 Print only this, as your last message: one JSON object a line, nothing
 before or after, no code fence. `path` is from the repo root, `line` is in
 HEAD's file, `title` is the defect in a few words, and `body` is its
-trigger, what goes wrong and the line quoted.
+trigger, what goes wrong and the line quoted. A clause's line copies the
+clause word for word; `proof` names the test, output or line that shows
+it, or what is missing; `tests` is `fit`, or `under:` or `over:` and why.
 
 {"path":"cmd/sdlc/sweep.go","line":408,"severity":"P1","title":"a refused switch wipes a builder's edits","body":"When an earlier builder left tracked edits and git switch then fails, `git read-tree --reset -u HEAD` resets the worktree and the edits are lost; nothing checks the tree is clean first."}
 {"path":"cmd/sdlc/pr.go","line":197,"severity":"P3","title":"the hung check's error drops gh's output","body":"`return fmt.Errorf(\"checks: %w\", err)` keeps gh's exit status but not its stderr, so the banner cannot say why."}
 
-When there is none, print the single line:
+{"clause":"sdlc ship refuses a body with no Closes line.","met":true,"proof":"TestPRBody's no-clause row; prBody at cmd/sdlc/ship.go:560","tests":"under: no row for a bead with an empty acceptance field"}
+
+When there is no finding, print the single line below, and a line for each
+clause as well:
 
 {"findings":0}

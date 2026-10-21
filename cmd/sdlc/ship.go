@@ -21,12 +21,12 @@ import (
 // Run again on a branch whose PR is open, it pushes and, given a body,
 // checks it and replaces the PR's; given none, it replaces the body's
 // Pre-push review section. It pushes nothing while make check fails
-// or a fresh review has a P1 or P2 that is neither fixed nor declined
-// (sdlc-c6t.3).
+// or a fresh review has a P1 or P2, or judges an acceptance clause not met,
+// that is neither fixed nor declined (sdlc-c6t.3, R26).
 type Ship struct {
 	Closes  []string `required:"" help:"The beads the PR closes, or none."`
 	Title   string   `required:"" help:"The PR's title: the bead's title behind its type, as in 'feat: …'."`
-	Despite []string `sep:"none" help:"A finding of the review declined, as '<finding title>: <why it stands>', or 'title: <why>' for a title the cold read flags; once for each."`
+	Despite []string `sep:"none" help:"A finding of the review declined, as '<finding title>: <why it stands>', or an acceptance clause it judges not met, as '<the clause>: <why>', or 'title: <why>' for a title the cold read flags; once for each."`
 }
 
 func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
@@ -41,15 +41,25 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 	if branch == "main" || branch == "" {
 		return errors.New("not shipped: ship from the work's branch, not main")
 	}
+	var open []pr
+	if err := ghJSON(ctx, &open, "pr", "list", "--head", branch, "--state", "open", "--json", "number,body"); err != nil {
+		return err
+	}
+	var onPR []string // the beads the open PR closes
+	if len(open) > 0 {
+		onPR = closes(open[0].Body)
+	}
 	var closes []bead
 	if !slices.Equal(s.Closes, []string{"none"}) {
 		if err := bdJSON(ctx, &closes, append([]string{"show"}, s.Closes...)...); err != nil {
 			return err
 		}
 	}
-	var open []pr
-	if err := ghJSON(ctx, &open, "pr", "list", "--head", branch, "--state", "open", "--json", "number,body"); err != nil {
-		return err
+	judge := closes // a re-push with --closes none judges the clauses of the beads its PR closes
+	if len(judge) == 0 && len(onPR) > 0 {
+		if err := bdJSON(ctx, &judge, append([]string{"show"}, onPR...)...); err != nil {
+			return err
+		}
 	}
 	text, err := io.ReadAll(in)
 	if err != nil {
@@ -74,13 +84,17 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) error {
 	if err := makeCheck(ctx); err != nil {
 		return err
 	}
-	section, reviewed, refused := s.review(ctx, branch)
+	var clauses []string
+	for _, c := range judge {
+		clauses = append(clauses, acceptance(c)...)
+	}
+	section, reviewed, refused := s.review(ctx, branch, clauses)
 	if refused {
 		_ = write(out, reviewed)
-		return errors.New("not shipped: fix each in a commit, or ship again with --despite '<finding title>: <why it stands>' for each you decline")
+		return errors.New("not shipped: fix each in a commit, or ship again with --despite '<finding title or clause>: <why it stands>' for each you decline")
 	}
 	if body != "" {
-		body, _ = prBody(strings.TrimSpace(string(text))+"\n\n## Pre-push review\n\n"+section, closes) // the body passed above
+		body = withCloses(strings.TrimSpace(string(text))+"\n\n## Pre-push review\n\n"+section, closes) // the body passed above
 	} else {
 		body = withSection(open[0].Body, section)
 	}
@@ -189,7 +203,9 @@ func makeCheck(ctx context.Context) error {
 // review has a fresh Claude read the branch against origin/main before
 // the push, and returns the PR body's Pre-push review section, what to
 // print, and whether the push is refused: while a P1 or P2 is not declined
-// by a --despite naming one of its titles. What it prints ends in the
+// by a --despite naming one of its titles, or one of clauses is judged not
+// met, or not judged, and not declined by a --despite naming it word for
+// word (R26). The section lists each clause's verdict. What it prints ends in the
 // review's closing line, which carries its cost for the sweep. A review that
 // cannot run refuses nothing; the section says why. Each read's cost, and
 // each P1 and P2 found (seen), are kept by branch: one an earlier read found
@@ -197,10 +213,11 @@ func makeCheck(ctx context.Context) error {
 // what the branch's reads cost, the findings (this read's and those fixed),
 // and how many were fixed and declined, in the form --outcomes reads back
 // (prePush).
-func (s Ship) review(ctx context.Context, branch string) (section, said string, refused bool) {
-	rd, err := Review{Base: "origin/main"}.review(ctx)
-	if err != nil {
-		return "review did not run: " + err.Error() + "\n", "not reviewed: " + err.Error() + "\n", false
+func (s Ship) review(ctx context.Context, branch string, clauses []string) (section, said string, refused bool) {
+	rd, err := Review{Base: "origin/main", clauses: clauses}.review(ctx)
+	if err != nil { // an outage refuses nothing, but the section shows each clause unjudged
+		judged, _ := s.judged(clauses, nil)
+		return "review did not run: " + err.Error() + "\n" + judged, "not reviewed: " + err.Error() + "\n", false
 	}
 	if rd.model == "" {
 		return rd.String() + "\n", "", false // nothing ran, so nothing to say
@@ -252,8 +269,34 @@ func (s Ship) review(ctx context.Context, branch string) (section, said string, 
 			fixed++
 		}
 	}
-	section = fmt.Sprintf("%s, $%.2f: %d findings, %d fixed, %d declined\n%s", rd.model, st.Spent, len(rd.findings)+fixed, fixed, declined, listed.String())
-	return section, found.String() + rd.String() + "\n", refused
+	judged, unmet := s.judged(clauses, rd.verdicts)
+	found.WriteString(unmet)
+	section = fmt.Sprintf("%s, $%.2f: %d findings, %d fixed, %d declined\n%s%s", rd.model, st.Spent, len(rd.findings)+fixed, fixed, declined, listed.String(), judged)
+	return section, found.String() + rd.String() + "\n", refused || unmet != ""
+}
+
+// judged is the section's line for each clause, its verdict from vs, and
+// what to print for each clause not met, or not judged, that no --despite
+// names word for word; "" when there is none, so the push goes ahead.
+func (s Ship) judged(clauses []string, vs []verdict) (section, unmet string) {
+	var b, u strings.Builder
+	for _, c := range clauses {
+		i := slices.IndexFunc(vs, func(v verdict) bool { return v.Clause == c })
+		line := "not judged: " + c
+		if i >= 0 {
+			line = vs[i].String()
+		}
+		switch why, ok := s.declined([]string{c}); {
+		case i >= 0 && *vs[i].Met:
+			fmt.Fprintf(&b, "- %s\n", line)
+		case ok:
+			fmt.Fprintf(&b, "- declined, %s: %s\n", line, why)
+		default:
+			fmt.Fprintf(&b, "- %s\n", line)
+			fmt.Fprintf(&u, "%s\n", line)
+		}
+	}
+	return b.String(), u.String()
 }
 
 // seen is a P1 or P2 a read of the branch found: where it was last read,
@@ -519,27 +562,50 @@ func postReview(ctx context.Context, p pr, rd reading) error {
 
 // prBody is the PR's body: what the session wrote, then a Closes line for
 // each bead. It refuses a body that lacks one of a bead's acceptance clauses
-// (one a line) word for word, so the PR reads without its bead. It names
-// every fault, one a line, so one run tells the writer all of them. It is the one check of a PR's shape: the guard
-// sends gh pr create here.
+// word for word, so the PR reads without its bead, and one that holds a
+// Pre-push review section, which ship alone writes, so the builder cannot
+// write the verdicts (R26). It names every fault, one a line, so one run
+// tells the writer all of them. It is the one check of a PR's shape: the
+// guard sends gh pr create here.
 func prBody(text string, closes []bead) (string, error) {
 	var faults []error
-	var b strings.Builder
-	b.WriteString(strings.TrimSpace(text) + "\n")
-	for i, c := range closes {
-		for clause := range strings.SplitSeq(c.Acceptance, "\n") {
-			clause = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(clause), "- "))
+	if slices.ContainsFunc(strings.Split(text, "\n"), func(l string) bool { return strings.TrimSpace(l) == "## Pre-push review" }) { // the heading, not the words in prose
+		faults = append(faults, errors.New("not shipped: the body holds a Pre-push review section; ship writes it, so leave it out"))
+	}
+	for _, c := range closes {
+		for _, clause := range acceptance(c) {
 			if !strings.Contains(text, clause) {
 				faults = append(faults, fmt.Errorf("not shipped: the body lacks an acceptance clause of %s, word for word: %s", c.ID, clause))
 			}
 		}
+	}
+	if len(faults) > 0 {
+		return "", errors.Join(faults...)
+	}
+	return withCloses(text, closes), nil
+}
+
+// withCloses is text with a Closes line for each bead under it.
+func withCloses(text string, closes []bead) string {
+	var b strings.Builder
+	b.WriteString(strings.TrimSpace(text) + "\n")
+	for i, c := range closes {
 		if i == 0 {
 			b.WriteString("\n")
 		}
 		fmt.Fprintf(&b, "Closes: %s\n", c.ID)
 	}
-	if len(faults) > 0 {
-		return "", errors.Join(faults...)
+	return b.String()
+}
+
+// acceptance is b's acceptance clauses, one a line, each without its list
+// mark.
+func acceptance(b bead) []string {
+	var cs []string
+	for c := range strings.SplitSeq(b.Acceptance, "\n") {
+		if c = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(c), "- ")); c != "" {
+			cs = append(cs, c)
+		}
 	}
-	return b.String(), nil
+	return cs
 }
