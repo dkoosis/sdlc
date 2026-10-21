@@ -16,12 +16,21 @@ func by(login, body string) say {
 	return s
 }
 
+// rotating has the bots take turns for the rest of t, as they did before
+// dk emptied the rotation, so the rules for turns stay tested.
+func rotating(t *testing.T) {
+	old := rotation
+	rotation = bots
+	t.Cleanup(func() { rotation = old })
+}
+
 // posted is the Claude reviewer's review, posted from dk's login.
 var posted = by("dkoosis", "Review: claude/sonnet\n\nnone found")
 
-// The Claude reviewer stands in only when every bot is benched, one
+// The Claude reviewer stands in only when no bot is free, one
 // reviewer per PR, and is named by its review's first line, not the login.
 func TestAwaitsClaude(t *testing.T) {
+	rotating(t)
 	all := map[string]bool{"cubic": true, "codex": true, "copilot": true}
 	medium := pr{Number: 3, Score: at(0.3), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}}
 	with := func(p pr, reviews ...say) pr { p.Reviews = reviews; return p }
@@ -42,6 +51,10 @@ func TestAwaitsClaude(t *testing.T) {
 			t.Errorf("%s: got %q asked=%v ok=%v, want %q", tt.name, b.name, asked, ok, tt.want)
 		}
 	}
+	rotation = nil
+	if b, asked, ok := awaits(medium, nil, time.Now()); b.name != "claude" || asked || !ok {
+		t.Errorf("no bot in the rotation: got %q asked=%v ok=%v, want claude", b.name, asked, ok)
+	}
 	if got := reviewedBy(with(medium, posted)); got != "claude" {
 		t.Errorf("reviewedBy: got %q, want claude", got)
 	}
@@ -57,6 +70,7 @@ func at(s float64) *float64 { return &s }
 // its snipe score and its lines of code, not who has budget; which bot is
 // the PR number's turn in the rotation, among the bots not benched.
 func TestReviewer(t *testing.T) {
+	rotating(t)
 	code := func(lines int) []file { return []file{{Path: "cmd/sdlc/next.go", Additions: lines}} }
 	cuts := []file{{Path: "cmd/sdlc/next_test.go", Deletions: 5}}
 	all := map[string]bool{"cubic": true, "codex": true, "copilot": true}
@@ -160,6 +174,7 @@ func TestRules(t *testing.T) {
 // it found nothing. Its other comments are not: an out-of-budget notice or
 // codex's running summary must not pass.
 func TestAwaits(t *testing.T) {
+	rotating(t)
 	medium := pr{Score: at(0.3), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}}
 	with := func(comments, reviews []say) pr {
 		p := medium
@@ -228,6 +243,7 @@ func TestReviewedByCodex(t *testing.T) {
 // though a bench has moved the PR's turn. Its silence benches it to the
 // day after the ask, with why, and an old ask benches no one (sdlc-sow.31).
 func TestSilenceBenches(t *testing.T) {
+	rotating(t)
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
 	now := time.Date(2026, 10, 12, 12, 0, 0, 0, time.Local)
@@ -362,6 +378,7 @@ func TestBenchNotices(t *testing.T) {
 }
 
 func TestRisk(t *testing.T) {
+	rotating(t)
 	s, _ := risk(`{"results":[{"score":0.351,"factors":{"reach":0.222},"degraded":false}]}`)
 	p := pr{Number: 9, Title: "feat: x", Checks: []check{{State: "SUCCESS"}}, Files: []file{{Path: "x.go", Additions: 60}}}
 	p.Score, p.Unscored = risk(`{"results":[{"score":null,"degraded":true,"note":"index is stale"}]}`)
@@ -374,6 +391,7 @@ func TestRisk(t *testing.T) {
 // its silence on a PR, so a bot that stops reviewing is seen the same day;
 // a silence no sweep has benched yet is said all the same, once.
 func TestReviewNotes(t *testing.T) {
+	rotating(t)
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
 	now := time.Date(2026, 10, 12, 12, 0, 0, 0, time.Local)
@@ -423,11 +441,16 @@ func TestReviewNotes(t *testing.T) {
 	if len(got) != 1 || !strings.HasPrefix(got[0], "cubic benched until 2026-10-23: it resumes then") {
 		t.Errorf("benched: got %q", got)
 	}
+	rotation = nil
+	if got, _ = reviewNotes(nil, now); len(got) != 1 || got[0] != "cubic benched until 2026-10-23: sdlc asks no bot" {
+		t.Errorf("no bot in the rotation: got %q", got)
+	}
 }
 
 // A bot's bench or broken check is noted once for its cause; a new cause
 // is noted again, once (sdlc-sow.6).
 func TestBotNotesOnce(t *testing.T) {
+	rotating(t)
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
 	now := time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)

@@ -32,7 +32,7 @@ var (
 	copilot = bot{"copilot", "copilot-pull-request-reviewer", "", regexp.MustCompile(`Copilot was unable to review this pull request because .* quota|Copilot (encountered an error|was unable to review)`), regexp.MustCompile(`Copilot was unable to review this pull request because .* quota`)}
 )
 
-// claude is the reviewer when every bot in the rotation is benched: the
+// claude is the reviewer when every bot a PR could go to is benched: the
 // engine runs it rather than asks it. sdlc ship reads the PR's diff with a
 // fresh claude (Review) on the model the PR's rating names, and posts what
 // it finds as one review from dk's login whose first line is claudeMark
@@ -113,8 +113,13 @@ const (
 	small  = 25
 )
 
+// bots is every review bot whose reviews and notices sdlc reads.
+var bots = []bot{cubic, codex, copilot}
+
 // rotation is the bots that take turns on the PRs that get one, in order.
-var rotation = []bot{cubic, codex, copilot}
+// It is empty, so sdlc asks no bot: they spent paid quota on findings that
+// gave no value (dk, 2026-10-21).
+var rotation []bot
 
 // say is a comment or a review on a PR. At is when it was posted: gh
 // names it createdAt on a comment and submittedAt on a review.
@@ -286,8 +291,8 @@ func (p pr) level() string {
 
 // reviewer is the bot that reviews p: no one at none, and otherwise the
 // PR number's turn among the bots in the rotation not benched, so PR n
-// takes the (n mod their count)th, or the Claude reviewer when every bot
-// is benched, so no PR waits on a bench. One reviewer per PR. dk reviews a
+// takes the (n mod their count)th, or the Claude reviewer when none is
+// free, so no PR waits on a bench. One reviewer per PR. dk reviews a
 // high PR after its bot; a high PR that changes no code gets no bot.
 func reviewer(p pr, benched map[string]bool) string {
 	level := p.level()
@@ -324,7 +329,7 @@ func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool
 	for _, s := range silences(p, now) {
 		skip[s.name] = true
 	}
-	for _, b := range rotation {
+	for _, b := range bots {
 		if dated, _ := askedAt(p, b); dated && !skip[b.name] {
 			return b, true, true
 		}
@@ -333,11 +338,11 @@ func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool
 	if name == claude.name {
 		return claude, false, true
 	}
-	i := slices.IndexFunc(rotation, func(b bot) bool { return b.name == name })
-	return rotation[i], rotation[i].asked(p), true
+	i := slices.IndexFunc(bots, func(b bot) bool { return b.name == name })
+	return bots[i], bots[i].asked(p), true
 }
 
-// silences is a bench for each bot in the rotation asked to review p over
+// silences is a bench for each bot asked to review p over
 // overdue ago that has not, whatever it said there: a reply sdlc cannot
 // read as a review is no review, so a new wording is not waited on for
 // good. Each lasts to tomorrow, and only an ask under a day old benches,
@@ -349,7 +354,7 @@ func silences(p pr, now time.Time) []bench {
 		return nil
 	}
 	var out []bench
-	for _, b := range rotation {
+	for _, b := range bots {
 		dated, at := askedAt(p, b)
 		if since := now.Sub(at); !dated || since < overdue || since >= 24*time.Hour {
 			continue
@@ -439,7 +444,7 @@ func reviewOn(p pr) (string, say) {
 		if r.Author.Login == claude.login && strings.HasPrefix(r.Body, claudeMark) {
 			return claude.name, r
 		}
-		for _, b := range rotation {
+		for _, b := range bots {
 			if r.Author.Login == b.login && (b.refuses == nil || !b.refuses.MatchString(r.Body)) {
 				return b.name, r
 			}
@@ -652,6 +657,8 @@ func reviewNotes(prs []pr, now time.Time) (notes []string, ack func()) {
 	for _, b := range held {
 		line := b.String() + ": it resumes then, or sooner with flex capacity or credits on its plan at " + pages[b.name]
 		switch {
+		case len(rotation) == 0:
+			line = b.String() + ": sdlc asks no bot"
 		case strings.HasPrefix(b.why, silentWhy):
 			line = b.String() + ": sdlc asks the next bot in turn until then"
 		case strings.Contains(b.why, pages[b.name]):
@@ -661,7 +668,7 @@ func reviewNotes(prs []pr, now time.Time) (notes []string, ack func()) {
 	}
 	quotas, _ := os.ReadFile(quotaFile())
 	for line := range strings.SplitSeq(string(quotas), "\n") {
-		if f := strings.Split(line, "\t"); len(f) > 3 && f[1] == "unknown" {
+		if f := strings.Split(line, "\t"); len(rotation) > 0 && len(f) > 3 && f[1] == "unknown" {
 			note(f[0], f[3], f[0]+"'s quota check broke ("+f[3]+"): sdlc still asks it, and a limit notice in its reply on a PR still benches it")
 		}
 	}
@@ -765,7 +772,7 @@ func benched(now time.Time) map[string]bool {
 	return out
 }
 
-// benchNotices benches each bot in the rotation whose own comment or review
+// benchNotices benches each bot whose own comment or review
 // on p is its limit notice, until the day the notice gives (bot.until), with
 // the notice's first line as why, and is the benches it wrote. Anyone else
 // quoting a notice benches no one, and a notice whose day has come is
@@ -773,7 +780,7 @@ func benched(now time.Time) map[string]bool {
 func benchNotices(p pr, now time.Time) []bench {
 	var out []bench
 	for _, s := range append(slices.Clone(p.Comments), p.Reviews...) {
-		for _, b := range rotation {
+		for _, b := range bots {
 			if s.Author.Login != b.login || !b.limit.MatchString(s.Body) {
 				continue
 			}
@@ -875,7 +882,7 @@ func reviewStep(p pr, b bot, asked bool) step {
 	n := strconv.Itoa(p.Number)
 	if b.name == claude.name {
 		return step{stage: "test", do: "post the Claude review on #" + n + ": sdlc review --pr " + n,
-			why: p.weight() + ", and every bot is benched, so a Claude review stands in"}
+			why: p.weight() + ", and no bot is free, so a Claude review stands in"}
 	}
 	if !asked {
 		return step{stage: "test", do: "ask " + b.name + " to review #" + n + ": gh " + shellWords(b.askArgs(n)), why: p.weight() + ", which is worth a review by " + b.name}

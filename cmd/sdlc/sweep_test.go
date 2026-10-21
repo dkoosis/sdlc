@@ -18,6 +18,7 @@ import (
 // once, waits on CI or an asked bot, has a builder answer a bot's findings,
 // and leaves the rest for dk, a PR dk reviews alone above all. Who reviews what is TestReviewer's.
 func TestSweepStep(t *testing.T) {
+	rotating(t)
 	var (
 		green = []check{{Status: "COMPLETED", Conclusion: "SUCCESS"}}
 		code  = []file{{Path: "cmd/sdlc/next.go", Additions: 10}}

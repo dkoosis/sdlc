@@ -34,6 +34,7 @@ func TestMergedReadNamesItsWait(t *testing.T) {
 // for dk; one whose score calls for a bot is asked of it, then waits for
 // it; any other green PR merges. Who reviews what is TestReviewer's.
 func TestPRNext(t *testing.T) {
+	rotating(t)
 	var (
 		green   = []check{{Status: "COMPLETED", Conclusion: "SUCCESS"}, {State: "SUCCESS"}}
 		failing = []check{{Status: "COMPLETED", Conclusion: "FAILURE"}, {State: "SUCCESS"}}
@@ -110,7 +111,7 @@ func TestPRNextNamesWhyDK(t *testing.T) {
 	// instead, and its step is sdlc review --pr, which posts it.
 	all := map[string]bool{"cubic": true, "codex": true, "copilot": true}
 	p := pr{Number: 9, Title: "feat: x", Checks: green, Files: code, Rating: "high: snipe scores it 0.80 and it changes 40 lines of code"}
-	if got, _ := prNext([]pr{p}, all); !strings.HasPrefix(got.do, "post the Claude review on #9") || !strings.Contains(got.why, "every bot is benched") {
+	if got, _ := prNext([]pr{p}, all); !strings.HasPrefix(got.do, "post the Claude review on #9") || !strings.Contains(got.why, "no bot is free") {
 		t.Errorf("high, every bot benched: got %q", got)
 	}
 	p.Rating, p.Files = "low: snipe scores it 0.10 and it changes 0 lines of code", []file{{Path: "cmd/x_test.go", Deletions: 5}}
