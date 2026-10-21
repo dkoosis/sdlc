@@ -657,6 +657,8 @@ func reviewNotes(prs []pr, now time.Time) (notes []string, ack func()) {
 	for _, b := range held {
 		line := b.String() + ": it resumes then, or sooner with flex capacity or credits on its plan at " + pages[b.name]
 		switch {
+		case len(rotation) == 0:
+			line = b.String() + ": sdlc asks no bot"
 		case strings.HasPrefix(b.why, silentWhy):
 			line = b.String() + ": sdlc asks the next bot in turn until then"
 		case strings.Contains(b.why, pages[b.name]):
@@ -666,7 +668,7 @@ func reviewNotes(prs []pr, now time.Time) (notes []string, ack func()) {
 	}
 	quotas, _ := os.ReadFile(quotaFile())
 	for line := range strings.SplitSeq(string(quotas), "\n") {
-		if f := strings.Split(line, "\t"); len(f) > 3 && f[1] == "unknown" {
+		if f := strings.Split(line, "\t"); len(rotation) > 0 && len(f) > 3 && f[1] == "unknown" {
 			note(f[0], f[3], f[0]+"'s quota check broke ("+f[3]+"): sdlc still asks it, and a limit notice in its reply on a PR still benches it")
 		}
 	}
