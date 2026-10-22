@@ -116,10 +116,30 @@ const (
 // bots is every review bot whose reviews and notices sdlc reads.
 var bots = []bot{cubic, codex, copilot}
 
-// rotation is the bots that take turns on the PRs that get one, in order.
-// It is empty, so sdlc asks no bot: they spent paid quota on findings that
-// gave no value (dk, 2026-10-21).
-var rotation []bot
+// rotation is the bots that take turns on the PRs that get one, in order:
+// those rotationFile names, read once as sdlc starts.
+var rotation = readRotation()
+
+// rotationFile names the bots in the rotation, one a line, in turn order,
+// so dk turns a bot on or off with no build. No file, or none named, is no
+// bot: they spent paid quota on findings that gave no value (dk,
+// 2026-10-21).
+func rotationFile() string {
+	return filepath.Join(stateDir(), "rotation")
+}
+
+// readRotation is the bots rotationFile names, in its order; a line that
+// names no bot is skipped.
+func readRotation() []bot {
+	data, _ := os.ReadFile(rotationFile())
+	var out []bot
+	for line := range strings.Lines(string(data)) {
+		if i := slices.IndexFunc(bots, func(b bot) bool { return b.name == strings.TrimSpace(line) }); i >= 0 {
+			out = append(out, bots[i])
+		}
+	}
+	return out
+}
 
 // say is a comment or a review on a PR. At is when it was posted: gh
 // names it createdAt on a comment and submittedAt on a review.

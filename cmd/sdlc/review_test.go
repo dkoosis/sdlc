@@ -24,6 +24,24 @@ func rotating(t *testing.T) {
 	t.Cleanup(func() { rotation = old })
 }
 
+// The rotation is the bots its file names, in its order, and no file is
+// no bot (sdlc-b18).
+func TestReadRotation(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if got := readRotation(); len(got) != 0 {
+		t.Errorf("no file: got %v, want no bot", got)
+	}
+	must(t, os.MkdirAll(stateDir(), 0o755))
+	must(t, os.WriteFile(rotationFile(), []byte("copilot\nsurmado\n cubic \n"), 0o644))
+	var names []string
+	for _, b := range readRotation() {
+		names = append(names, b.name)
+	}
+	if strings.Join(names, " ") != "copilot cubic" {
+		t.Errorf("got %v, want copilot cubic", names)
+	}
+}
+
 // posted is the Claude reviewer's review, posted from dk's login.
 var posted = by("dkoosis", "Review: claude/sonnet\n\nnone found")
 
