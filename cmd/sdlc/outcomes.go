@@ -21,32 +21,32 @@ import (
 // last, each checked bot's pace, from its last recorded quota.
 func outcomes(ctx context.Context) (string, error) {
 	var prs []pr
-	err := ghJSON(ctx, &prs, "pr", "list", "--state", "merged", "--limit", "50", "--json", "number,title,mergedAt,body,reviews,comments,headRefOid,statusCheckRollup")
-	for i := 0; err == nil && i < len(prs); i++ {
-		prs[i], err = rating(ctx, prs[i]) // a failed read is not "unrated"
+	if err := ghJSON(ctx, &prs, "pr", "list", "--state", "merged", "--limit", "50", "--json", "number,title,mergedAt,body,reviews,comments,headRefOid,statusCheckRollup"); err != nil {
+		return "", err
+	}
+	for i := range prs {
+		var err error
+		if prs[i], err = rating(ctx, prs[i]); err != nil { // a failed read is not "unrated"
+			return "", err
+		}
 	}
 	var all []pr // every merged PR a fix or a handoff could name, not only the last 50
-	if err == nil {
-		err = ghJSON(ctx, &all, "pr", "list", "--state", "merged", "--limit", "500", "--json", "number,title,mergedAt,body,reviews,comments")
+	if err := ghJSON(ctx, &all, "pr", "list", "--state", "merged", "--limit", "500", "--json", "number,title,mergedAt,body,reviews,comments"); err != nil {
+		return "", err
 	}
-	var hs []handoff
-	var byID map[string]bead
-	if err == nil {
-		hs, byID, err = readHandoffs(ctx)
+	hs, byID, err := readHandoffs(ctx)
+	if err != nil {
+		return "", err
 	}
-	var fixes []fix
-	if err == nil {
-		fixes, err = readFixes(ctx, bugFixes(all, prs, byID))
+	fixes, err := readFixes(ctx, bugFixes(all, prs, byID))
+	if err != nil {
+		return "", err
 	}
-	var log string
-	if err == nil {
-		log, err = command(ctx, "git", "log", "main", "--first-parent", "--format=%H%x1f%cI%x1f%s%x1f%b%x1e")
+	log, err := command(ctx, "git", "log", "main", "--first-parent", "--format=%H%x1f%cI%x1f%s%x1f%b%x1e")
+	if err != nil {
+		return "", err
 	}
-	var remarks map[int][]remark
-	var commits map[int][]change
-	if err == nil {
-		remarks, commits, err = readFindings(ctx, prs)
-	}
+	remarks, commits, err := readFindings(ctx, prs)
 	if err != nil {
 		return "", err
 	}
@@ -569,12 +569,11 @@ func followed(hs []handoff, byID map[string]bead, prs []pr, now time.Time) strin
 	return b.String()
 }
 
-// fix is a merged PR that closed a bug bead: its number, its number and
-// title as one line, when it merged, and the PRs that wrote the code lines
-// it changed or removed, each as "(#N)".
+// fix is a merged PR that closed a bug bead: its number, when it merged,
+// and the PRs that wrote the code lines it changed or removed, each as
+// "(#N)".
 type fix struct {
 	number int
-	line   string
 	at     time.Time
 	wrote  []string
 }
@@ -628,7 +627,7 @@ func readFixes(ctx context.Context, prs []pr) ([]fix, error) {
 		if err != nil {
 			return nil, err
 		}
-		f := fix{number: p.Number, line: fmt.Sprintf("#%d %s", p.Number, p.Title), at: p.MergedAt}
+		f := fix{number: p.Number, at: p.MergedAt}
 		for path, hunks := range blamable(diff) {
 			args := []string{"blame", "--porcelain", "-w"}
 			for _, h := range hunks {

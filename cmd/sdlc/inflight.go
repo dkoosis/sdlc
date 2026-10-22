@@ -43,8 +43,8 @@ func (f Inflight) run(ctx context.Context, vault string, out io.Writer) error {
 // no brief in its metadata needs one; with a brief and no beads it needs its tasks; past
 // that, the report in its repo names the next step.
 func repoEpics(ctx context.Context, repo, dir string) string {
-	var all []bead
-	if err := bdJSON(ctx, &all, "-C", dir, "list", "--all", "--exclude-type", "event", "--limit", "0"); err != nil {
+	all, err := allBeads(ctx, "-C", dir)
+	if err != nil {
 		first, _, _ := strings.Cut(err.Error(), "\n")
 		return fmt.Sprintf("  %s  bd could not answer: %s\n", repo, first)
 	}

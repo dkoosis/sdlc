@@ -53,16 +53,17 @@ func TestRateHeadStopsOnHungRead(t *testing.T) {
 func TestPRBody(t *testing.T) {
 	b := bead{ID: "x-1", Acceptance: "ship refuses a bad title.\n- ship pushes the branch.\n"}
 	body := "Ship checks titles.\n\nMeets R25.\n\n- [x] ship refuses a bad title. `TestTitleFault`\n- [ ] ship pushes the branch.\n"
-	got, err := prBody(body, []bead{b, {ID: "x-2"}})
+	err := checkBody(body, []bead{b, {ID: "x-2"}})
+	got := withCloses(body, []bead{b, {ID: "x-2"}})
 	if want := body + "\nCloses: x-1\nCloses: x-2\n"; err != nil || got != want || strings.Join(closes(got), " ") != "x-1 x-2" {
 		t.Errorf("got %q, %v; want %q", got, err, want)
 	}
-	_, err = prBody("Ship checks titles.\n\n- [x] ship refuses a bad title.\n", []bead{b})
+	err = checkBody("Ship checks titles.\n\n- [x] ship refuses a bad title.\n", []bead{b})
 	if err == nil || !strings.Contains(err.Error(), "x-1") || !strings.Contains(err.Error(), "ship pushes the branch.") {
 		t.Errorf("a missing clause: got %v, want a refusal naming the bead and the clause", err)
 	}
-	if got, err := prBody("What changed.\n", nil); err != nil || got != "What changed.\n" {
-		t.Errorf("no bead closed: got %q, %v; want the body, unrefused", got, err)
+	if err := checkBody("What changed.\n", nil); err != nil {
+		t.Errorf("no bead closed: got %v; want the body unrefused", err)
 	}
 }
 
@@ -167,10 +168,10 @@ func TestShipVerifiesClauses(t *testing.T) {
 		}
 	}
 	b := bead{ID: "x-1", Acceptance: "a."}
-	if _, err := prBody("- [x] a.\n\n## Pre-push review\n\nhaiku, $0.01: 0 findings, 0 fixed, 0 declined\n- met: a.\n", []bead{b}); err == nil || !strings.Contains(err.Error(), "ship writes it") {
+	if err := checkBody("- [x] a.\n\n## Pre-push review\n\nhaiku, $0.01: 0 findings, 0 fixed, 0 declined\n- met: a.\n", []bead{b}); err == nil || !strings.Contains(err.Error(), "ship writes it") {
 		t.Errorf("a body with its own Pre-push review: got %v, want a refusal", err)
 	}
-	if _, err := prBody("- [x] a.\n\nShip writes the `## Pre-push review` section.\n", []bead{b}); err != nil {
+	if err := checkBody("- [x] a.\n\nShip writes the `## Pre-push review` section.\n", []bead{b}); err != nil {
 		t.Errorf("a body that names the section in prose: got %v, want none", err)
 	}
 }

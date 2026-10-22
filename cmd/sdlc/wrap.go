@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -115,10 +116,10 @@ func tracked(ctx context.Context, since string) string {
 // wrap prints the gate since the session started: bd lint on the epic's open
 // beads, then each change the session made. --tidy-only only tidies;
 // unattended, as the plugin's mod runs it in every session, it does nothing
-// where bd does not track the work.
+// outside an sdlc session (sdlcSession).
 func (w Wrap) run(ctx context.Context, out io.Writer) error {
 	if w.TidyOnly {
-		if root, err := command(ctx, "git", "rev-parse", "--show-toplevel"); w.Unattended && (err != nil || !exists(filepath.Join(root, ".beads"))) {
+		if w.Unattended && !sdlcSession(ctx) {
 			return nil
 		}
 		removed, unsaved, err := cleanUp(ctx, w.Unattended, !w.NoFetch)
@@ -413,15 +414,6 @@ func askCold(ctx context.Context, prompt string) (string, float64, error) {
 	case err != nil:
 		return "", 0, fmt.Errorf("claude: %w", err)
 	}
-	answer, cost := "", 0.0
-	for line := range strings.Lines(string(raw)) {
-		var e event
-		if decode(line, &e) == nil && e.Type == "result" {
-			answer = e.Result
-			if e.Cost != nil {
-				cost = *e.Cost
-			}
-		}
-	}
+	_, answer, cost := narrate(bytes.NewReader(raw), io.Discard)
 	return answer, cost, nil
 }

@@ -159,8 +159,8 @@ func settle(ctx context.Context, p pr, msg string) (string, error) {
 			msg += leftOpen(id, p) + "\n"
 			continue
 		}
-		if _, err := command(ctx, "bd", "close", id, "--reason", closeReason(p)); err != nil {
-			failed = append(failed, fmt.Errorf("#%s merged, but %s is not closed: %w", n, id, err))
+		if err := closeBead(ctx, p, id); err != nil {
+			failed = append(failed, err)
 			continue
 		}
 		msg += "closed " + id + "\n"
@@ -192,13 +192,21 @@ func closeReason(p pr) string {
 	return "Merged as PR " + strconv.Itoa(p.Number) + ": " + p.Title
 }
 
+// closeBead closes bead id, which the merged p closes.
+func closeBead(ctx context.Context, p pr, id string) error {
+	if _, err := command(ctx, "bd", "close", id, "--reason", closeReason(p)); err != nil {
+		return fmt.Errorf("#%d merged, but %s is not closed: %w", p.Number, id, err)
+	}
+	return nil
+}
+
 // leftOpen says bead id stays open because p merged into a branch other than main.
 func leftOpen(id string, p pr) string {
 	return fmt.Sprintf("left %s open: #%d merged into %s, not main", id, p.Number, p.Base)
 }
 
 // closes is the beads a PR's body says it closes, one "Closes: <id>" line
-// each, as ship writes them (prBody).
+// each, as ship writes them (withCloses).
 func closes(body string) []string {
 	var ids []string
 	for _, m := range closesLine.FindAllStringSubmatch(body, -1) {

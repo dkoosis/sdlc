@@ -303,12 +303,14 @@ func TestScenarioBanner(t *testing.T) {
 	if shown := strings.TrimSpace(h.SystemMessage); strings.Count(shown, "\n") > 6 || !strings.Contains(shown, "Ship it") || strings.Contains(shown, "Loose") || strings.TrimSpace(h.HookSpecificOutput.AdditionalContext) != strings.TrimSpace(report) {
 		t.Errorf("--hook: systemMessage %q, context %q", h.SystemMessage, h.HookSpecificOutput.AdditionalContext)
 	}
-	// a headless session, such as a sweep's builder, starts without it
-	w.env = append(w.env, "SDLC_HEADLESS=1")
-	if hook, err := w.sdlc("", "--hook"); err != nil || hook != "" {
-		t.Errorf("--hook in a headless session: %v\n%s", err, hook)
+	// a headless session, a sweep's builder or claude -p, starts without it
+	for _, env := range []string{"SDLC_HEADLESS=1", "CLAUDE_CODE_ENTRYPOINT=sdk-cli"} {
+		w.env = append(w.env, env)
+		if hook, err := w.sdlc("", "--hook"); err != nil || hook != "" {
+			t.Errorf("--hook with %s: %v\n%s", env, err, hook)
+		}
+		w.env = w.env[:len(w.env)-1]
 	}
-	w.env = w.env[:len(w.env)-1]
 	// a bead under a closed parent still serves the epic above it
 	mid := w.bd("create", "Mid", "--parent", epic, "--silent")
 	w.bd("create", "Deep", "--parent", mid, "--silent")

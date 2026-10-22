@@ -603,11 +603,16 @@ func risk(raw string) (*float64, string) {
 // (benchNotices); a line without why still reads. It is outside the plugin,
 // whose files every update replaces.
 func benchFile() string {
+	return filepath.Join(stateDir(), "benched.tsv")
+}
+
+// stateDir is where sdlc keeps its state: the bench, the quotas, the logs.
+func stateDir() string {
 	dir := os.Getenv("XDG_STATE_HOME")
 	if dir == "" {
 		dir = filepath.Join(os.Getenv("HOME"), ".local", "state")
 	}
-	return filepath.Join(dir, "sdlc", "benched.tsv")
+	return filepath.Join(dir, "sdlc")
 }
 
 // overdue is how long a bot may take to review once asked before sdlc
@@ -666,10 +671,9 @@ func reviewNotes(prs []pr, now time.Time) (notes []string, ack func()) {
 		}
 		note(b.name, cmp.Or(b.why, b.until), line)
 	}
-	quotas, _ := os.ReadFile(quotaFile())
-	for line := range strings.SplitSeq(string(quotas), "\n") {
-		if f := strings.Split(line, "\t"); len(rotation) > 0 && len(f) > 3 && f[1] == "unknown" {
-			note(f[0], f[3], f[0]+"'s quota check broke ("+f[3]+"): sdlc still asks it, and a limit notice in its reply on a PR still benches it")
+	for _, q := range readQuotas() {
+		if len(rotation) > 0 && q.state == "unknown" {
+			note(q.name, q.why, q.name+"'s quota check broke ("+q.why+"): sdlc still asks it, and a limit notice in its reply on a PR still benches it")
 		}
 	}
 	for _, cause := range seen {
@@ -683,7 +687,7 @@ func reviewNotes(prs []pr, now time.Time) (notes []string, ack func()) {
 // seenFile is the causes the banner has shown, a line "name<TAB>why" each,
 // beside benchFile.
 func seenFile() string {
-	return filepath.Join(filepath.Dir(benchFile()), "seen.tsv")
+	return filepath.Join(stateDir(), "seen.tsv")
 }
 
 // pages is each reviewer's usage page, where its share shows and its plan,
@@ -809,7 +813,7 @@ func writeBench(n bench) bool {
 		}
 	}
 	lines = append(lines, n.name+"\t"+n.until+"\t"+n.why)
-	if os.MkdirAll(filepath.Dir(benchFile()), 0o755) != nil {
+	if os.MkdirAll(stateDir(), 0o755) != nil {
 		return false
 	}
 	if !strings.HasPrefix(n.why, silentWhy) {

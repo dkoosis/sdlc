@@ -91,12 +91,10 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 		}
 		return write(out, s)
 	}
-	root, err := command(ctx, "git", "rev-parse", "--show-toplevel")
-	if cli.Hook && (err != nil || !exists(filepath.Join(root, ".beads")) || os.Getenv("SDLC_HEADLESS") != "") {
-		// the plugin runs in every session; where bd does not track the
-		// work, or a sweep's builder runs headless, there is no report
+	if cli.Hook && !sdlcSession(ctx) {
 		return nil
 	}
+	root, err := command(ctx, "git", "rev-parse", "--show-toplevel")
 	if err != nil {
 		return err
 	}
@@ -108,6 +106,23 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 		return err
 	}
 	return write(out, s)
+}
+
+// sdlcSession reports whether sdlc speaks in this session. The plugin runs
+// in every session, but a headless claude (a sweep's builder, or claude -p,
+// whose entrypoint is sdk-cli) has no one to read it, and a repo bd does not
+// track, in the worktree or in its main checkout (.beads may be untracked
+// there), is not sdlc's.
+func sdlcSession(ctx context.Context) bool {
+	if os.Getenv("SDLC_HEADLESS") != "" || strings.HasPrefix(os.Getenv("CLAUDE_CODE_ENTRYPOINT"), "sdk") {
+		return false
+	}
+	top, err := command(ctx, "git", "rev-parse", "--show-toplevel")
+	if err != nil {
+		return false
+	}
+	common, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	return exists(filepath.Join(top, ".beads")) || err == nil && exists(filepath.Join(filepath.Dir(common), ".beads"))
 }
 
 // hookWait is how long the hook waits for the report: Claude Code kills a
@@ -164,9 +179,10 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 	if page != "" {
 		v.next = step{} // the morning is dk's, not bd's
 	}
-	shown = banner(v, bannerStyle(), termWidth(ctx))
 	if cli.Hook {
 		shown = short(v, bannerStyle(), termWidth(ctx))
+	} else {
+		shown = banner(v, bannerStyle(), termWidth(ctx))
 	}
 	return shown, banner(v, plain, 80) + page, nil
 }

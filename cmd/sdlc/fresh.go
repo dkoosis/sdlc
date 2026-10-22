@@ -232,13 +232,10 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 	}
 	// the log is named for what is read: the branch, or in a detached
 	// worktree of a PR's head (claudeReviewAt), its commit
-	git := []string{"git"}
-	if r.dir != "" {
-		git = append(git, "-C", r.dir)
-	}
-	name, _ := command(ctx, git[0], append(git[1:], "branch", "--show-current")...)
+	dir := cmp.Or(r.dir, ".")
+	name, _ := command(ctx, "git", "-C", dir, "branch", "--show-current")
 	if name == "" {
-		name, _ = command(ctx, git[0], append(git[1:], "rev-parse", "--short", "HEAD")...)
+		name, _ = command(ctx, "git", "-C", dir, "rev-parse", "--short", "HEAD")
 	}
 	log := reviewPath(name, ".log")
 	f, err := os.Create(log)
@@ -264,7 +261,7 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 // reviewPath is the file under the state directory where the review of
 // branch keeps what ext names: its log, or ship's count of its first read.
 func reviewPath(branch, ext string) string {
-	p := filepath.Join(filepath.Dir(benchFile()), "review", strings.ReplaceAll(cmp.Or(branch, "HEAD"), "/", "-")+ext)
+	p := filepath.Join(stateDir(), "review", strings.ReplaceAll(cmp.Or(branch, "HEAD"), "/", "-")+ext)
 	_ = os.MkdirAll(filepath.Dir(p), 0o755) // a write there says why if it failed
 	return p
 }
