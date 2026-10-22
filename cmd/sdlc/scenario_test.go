@@ -997,8 +997,8 @@ func TestScenarioShipRefusesUnreviewed(t *testing.T) {
 		if err != nil || !pushed(w, bead) {
 			t.Fatalf("a declined P1 still stopped the push: %v\n%s", err, got)
 		}
-		if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nsonnet, $0.24: 1 findings, 0 fixed, 1 declined\n- declined P1 cmd/x.go:2 the gate leaks: it is closed by the caller\n") || strings.Contains(c, "gone") {
-			t.Errorf("the body lacks the declined finding and its why, or keeps a dropped one; calls:\n%s", c)
+		if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nsonnet, $0.24: 1 findings, 0 fixed, 1 declined\nrated medium: snipe scores it 0.30 and it changes 2 lines of code\n- declined P1 cmd/x.go:2 the gate leaks: it is closed by the caller\n") || strings.Contains(c, "gone") {
+			t.Errorf("the body lacks the rating, the declined finding and its why, or keeps a dropped one; calls:\n%s", c)
 		}
 		answer := func(a string) { readAnswers(w, 0.12, a) }
 		w.write("gh/pr-list-open", `[{"number":9}]`)

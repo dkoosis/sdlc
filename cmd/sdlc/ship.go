@@ -254,15 +254,15 @@ func makeCheck(ctx context.Context) error {
 // that this read does not was fixed. The section's first line is the model,
 // what the branch's reads cost, the findings (this read's and those fixed),
 // and how many were fixed and declined, in the form --outcomes reads back
-// (prePush).
+// (prePush); the next is the branch's rating (reading.rated).
 func (s Ship) review(ctx context.Context, branch string, clauses []string) (section, said string, refused bool) {
 	rd, err := Review{Base: "origin/main", clauses: clauses}.review(ctx)
 	if err != nil { // an outage refuses nothing, but the section shows each clause unjudged
 		judged, _ := s.judged(clauses, nil)
-		return "review did not run: " + err.Error() + "\n" + judged, "not reviewed: " + err.Error() + "\n", false
+		return "review did not run: " + err.Error() + "\n" + rd.rated() + judged, "not reviewed: " + err.Error() + "\n", false
 	}
 	if rd.model == "" {
-		return rd.String() + "\n", "", false // nothing ran, so nothing to say
+		return rd.rated(), "", false // nothing ran, so nothing to say
 	}
 	answered := reviewPath(branch, ".answered")
 	var st struct {
@@ -313,7 +313,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 	}
 	judged, unmet := s.judged(clauses, rd.verdicts)
 	found.WriteString(unmet)
-	section = fmt.Sprintf("%s, $%.2f: %d findings, %d fixed, %d declined\n%s%s", rd.model, st.Spent, len(rd.findings)+fixed, fixed, declined, listed.String(), judged)
+	section = fmt.Sprintf("%s, $%.2f: %d findings, %d fixed, %d declined\n%s%s%s", rd.model, st.Spent, len(rd.findings)+fixed, fixed, declined, rd.rated(), listed.String(), judged)
 	return section, found.String() + rd.String() + "\n", refused || unmet != ""
 }
 
