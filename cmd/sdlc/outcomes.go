@@ -13,9 +13,9 @@ import (
 	"time"
 )
 
-// outcomes is the review metric, three measures over the last 50 merged
-// PRs: each reviewer's addressed findings and their cost, its escape ratio,
-// and the rework rate by rating: whether a revert or a bug fix that blames
+// outcomes is the review metric: each reviewer's addressed findings and
+// their cost, over the last ownWindow PRs it reviewed; and over the last 50
+// merged PRs, its escape ratio and the rework rate by rating: whether a revert or a bug fix that blames
 // it came within escapeWindow. A fix is a merged PR that closed a bug bead;
 // a fix: commit that closes none is follow-on work. Then each handoff, and
 // last, each checked bot's pace, from its last recorded quota.
@@ -46,7 +46,16 @@ func outcomes(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	remarks, commits, err := readFindings(ctx, prs)
+	own := lastReviewed(all)
+	read := prs
+	for _, ps := range own {
+		for _, p := range ps {
+			if !slices.ContainsFunc(read, func(q pr) bool { return q.Number == p.Number }) {
+				read = append(read, p)
+			}
+		}
+	}
+	remarks, commits, err := readFindings(ctx, read)
 	if err != nil {
 		return "", err
 	}
@@ -56,7 +65,7 @@ func outcomes(ctx context.Context) (string, error) {
 	rework := reworked(prs, reverts(log, all), es)
 	b.WriteString(prLines(prs, rework))
 	b.WriteString(shapeLines(prs, rework, byID))
-	b.WriteString(addressed(t))
+	b.WriteString(addressed(own, all, remarks, commits))
 	b.WriteString(escaped(prs, remarks, t.done, es))
 	b.WriteString(followed(hs, byID, all, time.Now()))
 	for _, line := range paces(time.Now(), true) {
@@ -340,12 +349,37 @@ func count(prs, all []pr, remarks map[int][]remark, commits map[int][]change) ta
 	return tally{found, done, declined, cost}
 }
 
-// addressed is a line for each reviewer with a finding: its findings, how
-// many were addressed, how many declined, and its dollars per addressed
-// finding, so dk can compare reviewers on one scale.
-func addressed(t tally) string {
+// ownWindow is how many of the PRs it reviewed each reviewer is measured
+// on. A bot that spends its quota in a day reviews few of the last 50, so
+// the last 50 measured it on almost nothing (dk, 2026-10-22).
+const ownWindow = 20
+
+// lastReviewed is, for each reviewer, the newest ownWindow PRs of all
+// (newest first) that it reviewed.
+func lastReviewed(all []pr) map[string][]pr {
+	own := map[string][]pr{}
+	for _, p := range all {
+		for _, name := range reviewers(p, nil) {
+			if len(own[name]) < ownWindow {
+				own[name] = append(own[name], p)
+			}
+		}
+	}
+	return own
+}
+
+// addressed is a line for each reviewer with a finding on its own last
+// PRs (lastReviewed): how many PRs and which, its findings, how many were
+// addressed, how many declined, and its dollars per addressed finding, so
+// dk can compare reviewers on one scale.
+func addressed(own map[string][]pr, all []pr, remarks map[int][]remark, commits map[int][]change) string {
 	var b strings.Builder
-	for _, name := range slices.Sorted(maps.Keys(t.found)) {
+	for _, name := range slices.Sorted(maps.Keys(own)) {
+		ps := own[name]
+		t := count(ps, all, remarks, commits)
+		if t.found[name] == 0 {
+			continue
+		}
 		per := "not priced"
 		switch {
 		case t.cost[name] > 0 && t.done[name] > 0:
@@ -353,7 +387,7 @@ func addressed(t tally) string {
 		case t.cost[name] > 0:
 			per = fmt.Sprintf("$%.2f for none addressed", t.cost[name])
 		}
-		fmt.Fprintf(&b, "%s: %d findings, %d addressed, %d declined, %s\n", name, t.found[name], t.done[name], t.declined[name], per)
+		fmt.Fprintf(&b, "%s, last %d PRs it reviewed (#%d to #%d): %d findings, %d addressed, %d declined, %s\n", name, len(ps), ps[len(ps)-1].Number, ps[0].Number, t.found[name], t.done[name], t.declined[name], per)
 	}
 	return b.String()
 }

@@ -20,7 +20,7 @@ The reviewer reads this section. Check the diff against the bead's acceptance cr
 - `Makefile`, `.golangci*`, `.github/`: the floor is vet, gofmt, golangci's standard linters, the tests and the build, with no network. A check above the floor stays only while it pays for itself (spec rule 6).
 - `cmd/sdlc/`: the report and the next step stay true to bd and git; nothing added for later.
 
-The metric: `bin/sdlc --outcomes` gives, over the last 50 merged PRs, each reviewer's addressed rate and cost per addressed finding, its escape ratio, and the rework rate by rating (reverted or blamed by a bug fix within 30 days); and whether each handoff's step was taken.
+The metric: `bin/sdlc --outcomes` gives each reviewer's addressed rate and cost per addressed finding on its last 20 PRs; on the last 50, its escape ratio and the rework rate by rating; and whether each handoff's step was taken.
 
 ## Parts
 
