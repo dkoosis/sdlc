@@ -144,6 +144,17 @@ type reading struct {
 	model    string // "" when the diff is rated none and was not read
 	cost     float64
 	took     time.Duration
+	rating   string // "<level>: <why>", as rate gives it: the words of the PR's sdlc/review status
+}
+
+// rated is the Pre-push review section's rating line, "rated <level>:
+// <why>", which an analysis reads back from a PR body; "" when the
+// diff was not rated.
+func (rd reading) rated() string {
+	if rd.rating == "" {
+		return ""
+	}
+	return "rated " + rd.rating + "\n"
 }
 
 // String is the review's closing line. Its cost comes first, in a fixed
@@ -157,8 +168,9 @@ func (rd reading) String() string {
 }
 
 // review runs the reviewer on the diff of HEAD against r.Base, on the
-// model the diff's rating names, and returns what it read. A diff rated
-// none is not read, unless it has clauses to judge (R26): then haiku reads it.
+// model the diff's rating names, and returns what it read and the rating.
+// A diff rated none is not read, unless it has clauses to judge (R26):
+// then haiku reads it.
 func (r Review) review(ctx context.Context) (reading, error) {
 	base, err := command(ctx, "git", "merge-base", r.Base, "HEAD")
 	if err != nil {
@@ -168,11 +180,13 @@ func (r Review) review(ctx context.Context) (reading, error) {
 	if err != nil {
 		return reading{}, err
 	}
-	level, _ := rate(p)
-	if r.model(level) == "" {
-		return reading{}, nil
+	level, why := rate(p)
+	var rd reading
+	if r.model(level) != "" {
+		rd, err = r.read(ctx, r.model(level))
 	}
-	return r.read(ctx, r.model(level))
+	rd.rating = level + ": " + why
+	return rd, err
 }
 
 // model is the model that reads a diff rated level: reviewModels', or
@@ -244,7 +258,7 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 	if !ok {
 		return reading{}, errors.New("claude printed no findings to read, see " + log)
 	}
-	return reading{fs, vs, model, cost, time.Since(start).Round(time.Second)}, nil
+	return reading{findings: fs, verdicts: vs, model: model, cost: cost, took: time.Since(start).Round(time.Second)}, nil
 }
 
 // reviewPath is the file under the state directory where the review of
