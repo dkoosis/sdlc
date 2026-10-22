@@ -116,10 +116,10 @@ func tracked(ctx context.Context, since string) string {
 // wrap prints the gate since the session started: bd lint on the epic's open
 // beads, then each change the session made. --tidy-only only tidies;
 // unattended, as the plugin's mod runs it in every session, it does nothing
-// where bd does not track the work.
+// outside an sdlc session (sdlcSession).
 func (w Wrap) run(ctx context.Context, out io.Writer) error {
 	if w.TidyOnly {
-		if root, err := command(ctx, "git", "rev-parse", "--show-toplevel"); w.Unattended && (err != nil || !exists(filepath.Join(root, ".beads"))) {
+		if w.Unattended && !sdlcSession(ctx) {
 			return nil
 		}
 		removed, unsaved, err := cleanUp(ctx, w.Unattended, !w.NoFetch)
