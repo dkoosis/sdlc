@@ -131,11 +131,11 @@ func TestAddressed(t *testing.T) {
 		},
 		3: {{oct.Add(2 * time.Hour), "--- a/cmd/c.go\n+++ b/cmd/c.go\n@@ -4,7 +4,7 @@\n a\n b\n c\n-d\n+D\n e\n f\n g\n"}},
 	}
-	want := "claude, last 1 PRs it reviewed (#3 to #3): 1 findings, 1 addressed, 0 declined, not priced\n" +
-		"copilot, last 1 PRs it reviewed (#5 to #5): 1 findings, 0 addressed, 0 declined, $10.00 for none addressed\n" +
-		"cubic, last 2 PRs it reviewed (#2 to #1): 3 findings, 1 addressed, 1 declined, $40.00 per addressed finding\n" +
-		"dkoosis, last 1 PRs it reviewed (#4 to #4): 1 findings, 0 addressed, 0 declined, not priced\n" +
-		"pre-push, last 1 PRs it reviewed (#4 to #4): 3 findings, 2 addressed, 1 declined, $0.12 per addressed finding\n"
+	want := "claude, on 1 PRs it reviewed (#3 to #3): 1 findings, 1 addressed, 0 declined, not priced\n" +
+		"copilot, on 1 PRs it reviewed (#5 to #5): 1 findings, 0 addressed, 0 declined, $10.00 for none addressed\n" +
+		"cubic, on 2 PRs it reviewed (#2 to #1): 3 findings, 1 addressed, 1 declined, $40.00 per addressed finding\n" +
+		"dkoosis, on 1 PRs it reviewed (#4 to #4): 1 findings, 0 addressed, 0 declined, not priced\n" +
+		"pre-push, on 1 PRs it reviewed (#4 to #4): 3 findings, 2 addressed, 1 declined, $0.12 per addressed finding\n"
 	if got := addressed(lastReviewed(prs, remarks), prs, remarks, commits); got != want {
 		t.Errorf("addressed =\n%s\nwant\n%s", got, want)
 	}

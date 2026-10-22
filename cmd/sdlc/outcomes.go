@@ -58,7 +58,7 @@ func outcomes(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	own := lastReviewed(all, remarks) // again, so dk's inline findings count
+	own := lastReviewed(all, remarks) // again, so dk's inline findings count, on the PRs read
 	t := count(prs, all, remarks, commits)
 	es := blamed(prs, fixes)
 	var b strings.Builder
@@ -355,7 +355,9 @@ func count(prs, all []pr, remarks map[int][]remark, commits map[int][]change) ta
 const ownWindow = 20
 
 // lastReviewed is, for each reviewer, the newest ownWindow PRs of all
-// (newest first) that it reviewed, or left a finding on in remarks.
+// (newest first) that it reviewed, or left a finding on in remarks. A
+// reviewer known only by its findings, as dk is, gets only PRs whose
+// remarks were read: reading every PR's would cost a gh call each.
 func lastReviewed(all []pr, remarks map[int][]remark) map[string][]pr {
 	own := map[string][]pr{}
 	for _, p := range all {
@@ -387,7 +389,7 @@ func addressed(own map[string][]pr, all []pr, remarks map[int][]remark, commits 
 		case t.cost[name] > 0:
 			per = fmt.Sprintf("$%.2f for none addressed", t.cost[name])
 		}
-		fmt.Fprintf(&b, "%s, last %d PRs it reviewed (#%d to #%d): %d findings, %d addressed, %d declined, %s\n", name, len(ps), ps[len(ps)-1].Number, ps[0].Number, t.found[name], t.done[name], t.declined[name], per)
+		fmt.Fprintf(&b, "%s, on %d PRs it reviewed (#%d to #%d): %d findings, %d addressed, %d declined, %s\n", name, len(ps), ps[len(ps)-1].Number, ps[0].Number, t.found[name], t.done[name], t.declined[name], per)
 	}
 	return b.String()
 }
