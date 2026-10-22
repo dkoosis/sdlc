@@ -43,21 +43,16 @@ const statusEvery = 5 * time.Second
 // run watches the repo the working directory is in, for the session the
 // Stop hook's input, in, names, and is the exit code: 2 with lines on out,
 // else 0. Never 1: a hook's exit 1 shows dk a hook error, and a watch that
-// cannot read gh has nothing to say; the next Stop starts another. A
-// headless claude (a sweep's builder, or claude -p, whose entrypoint is
-// sdk-cli) has no one to wake: it waits for the hook and is woken by it, up
-// to nine times. A repo bd does not track, in the worktree or in its main
-// checkout (.beads may be untracked there), is not sdlc's.
+// cannot read gh has nothing to say; the next Stop starts another. Outside
+// an sdlc session (sdlcSession) it exits at once: a headless claude has no
+// one to wake, and would wait for the hook and be woken by it, up to nine
+// times.
 func (w Watch) run(ctx context.Context, in io.Reader, out io.Writer) int {
-	if os.Getenv("SDLC_HEADLESS") != "" || strings.HasPrefix(os.Getenv("CLAUDE_CODE_ENTRYPOINT"), "sdk") {
+	if !sdlcSession(ctx) {
 		return 0
 	}
 	common, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
-		return 0
-	}
-	repo := filepath.Dir(common)
-	if top, err := command(ctx, "git", "rev-parse", "--show-toplevel"); err != nil || !exists(filepath.Join(top, ".beads")) && !exists(filepath.Join(repo, ".beads")) {
 		return 0
 	}
 	// a newer watch's SIGTERM ends this one quietly, unless it has lines
