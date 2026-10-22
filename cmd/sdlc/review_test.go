@@ -24,7 +24,7 @@ func rotating(t *testing.T) {
 	t.Cleanup(func() { rotation = old })
 }
 
-// The rotation is the bots its file names, in its order, and no file is
+// The rotation is the bots its file names, in its order, each once, and no file is
 // no bot (sdlc-b18).
 func TestReadRotation(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
@@ -32,7 +32,7 @@ func TestReadRotation(t *testing.T) {
 		t.Errorf("no file: got %v, want no bot", got)
 	}
 	must(t, os.MkdirAll(stateDir(), 0o755))
-	must(t, os.WriteFile(rotationFile(), []byte("copilot\nsurmado\n cubic \n"), 0o644))
+	must(t, os.WriteFile(rotationFile(), []byte("copilot\nsurmado\n cubic \ncopilot\n"), 0o644))
 	var names []string
 	for _, b := range readRotation() {
 		names = append(names, b.name)

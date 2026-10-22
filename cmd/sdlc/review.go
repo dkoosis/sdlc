@@ -128,13 +128,14 @@ func rotationFile() string {
 	return filepath.Join(stateDir(), "rotation")
 }
 
-// readRotation is the bots rotationFile names, in its order; a line that
-// names no bot is skipped.
+// readRotation is the bots rotationFile names, in its order, each once,
+// so no bot takes more turns than another; a line that names no bot is
+// skipped.
 func readRotation() []bot {
 	data, _ := os.ReadFile(rotationFile())
 	var out []bot
 	for line := range strings.Lines(string(data)) {
-		if i := slices.IndexFunc(bots, func(b bot) bool { return b.name == strings.TrimSpace(line) }); i >= 0 {
+		if i := slices.IndexFunc(bots, func(b bot) bool { return b.name == strings.TrimSpace(line) }); i >= 0 && !slices.Contains(out, bots[i]) {
 			out = append(out, bots[i])
 		}
 	}
