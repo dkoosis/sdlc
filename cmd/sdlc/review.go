@@ -310,15 +310,20 @@ func (p pr) level() string {
 	return level
 }
 
-// reviewer is the bot that reviews p: no one at none, and otherwise the
-// PR number's turn among the bots in the rotation not benched, so PR n
-// takes the (n mod their count)th, or the Claude reviewer when none is
-// free, so no PR waits on a bench. One reviewer per PR. dk reviews a
-// high PR after its bot; a high PR that changes no code gets no bot.
+// reviewer is the bot that reviews p: no one at none; the Claude reviewer
+// at low and medium; at high the PR number's turn among the bots in the
+// rotation not benched, so PR n takes the (n mod their count)th, or the
+// Claude reviewer when none is free, so no PR waits on a bench. Bots only
+// at high: rework comes there, and their paid quota lasts (dk,
+// 2026-10-22). One reviewer per PR. dk reviews a high PR after its bot; a
+// high PR that changes no code gets no bot.
 func reviewer(p pr, benched map[string]bool) string {
 	level := p.level()
 	if level == "none" || level == "high" && p.codeLines() == 0 && !p.cutsTests() {
 		return ""
+	}
+	if level != "high" {
+		return claude.name
 	}
 	var free []bot
 	for _, b := range rotation {
@@ -906,8 +911,11 @@ func sayUnreviewed(ctx context.Context, p pr) error {
 func reviewStep(p pr, b bot, asked bool) step {
 	n := strconv.Itoa(p.Number)
 	if b.name == claude.name {
-		return step{stage: "test", do: "post the Claude review on #" + n + ": sdlc review --pr " + n,
-			why: p.weight() + ", and no bot is free, so a Claude review stands in"}
+		why := p.weight() + ", and no bot is free, so a Claude review stands in"
+		if p.level() != "high" {
+			why = p.weight() + ", so a Claude review: bots review only high"
+		}
+		return step{stage: "test", do: "post the Claude review on #" + n + ": sdlc review --pr " + n, why: why}
 	}
 	if !asked {
 		return step{stage: "test", do: "ask " + b.name + " to review #" + n + ": gh " + shellWords(b.askArgs(n)), why: p.weight() + ", which is worth a review by " + b.name}
