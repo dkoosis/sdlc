@@ -84,13 +84,21 @@ func bdJSON(ctx context.Context, v any, args ...string) error {
 	return nil
 }
 
+// allBeads is every bead but events, open or closed; pre, such as -C dir,
+// goes before bd's list.
+func allBeads(ctx context.Context, pre ...string) ([]bead, error) {
+	var all []bead
+	err := bdJSON(ctx, &all, append(pre, "list", "--all", "--exclude-type", "event", "--limit", "0")...)
+	return all, err
+}
+
 // openWork is the open epics, and the open beads that serve none: a bead
 // serves an open epic when its parent, or a parent of that, is one. A
 // closed or deferred parent still links a bead to the epic above it.
 // Deferred beads are parked on purpose and are not read.
 func openWork(ctx context.Context) (epics, drift []bead, err error) {
-	var all []bead
-	if err := bdJSON(ctx, &all, "list", "--all", "--exclude-type", "event", "--limit", "0"); err != nil {
+	all, err := allBeads(ctx)
+	if err != nil {
 		return nil, nil, err
 	}
 	byID := map[string]bead{}

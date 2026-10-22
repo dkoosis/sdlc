@@ -34,7 +34,7 @@ type quota struct {
 // window used and resets describe, empty when unknown. The banner reads these files, never a vendor;
 // glance draws them.
 func quotaFile() string {
-	return filepath.Join(filepath.Dir(benchFile()), "quota.tsv")
+	return filepath.Join(stateDir(), "quota.tsv")
 }
 
 // checkQuotas reads cubic's, codex's and Copilot's plan and usage from
@@ -44,7 +44,7 @@ func quotaFile() string {
 // bot's share used, reset and window from its last line while that reset is still
 // ahead, so a vendor that times out does not blank the figure glance draws;
 // a reset already past is dropped.
-func checkQuotas(ctx context.Context, now time.Time) []quota {
+func checkQuotas(ctx context.Context, now time.Time) {
 	reads := []func(context.Context, time.Time) quota{cubicQuota, codexQuota, copilotQuota, claudeQuota}
 	qs := make([]quota, len(reads))
 	var wg sync.WaitGroup
@@ -57,11 +57,10 @@ func checkQuotas(ctx context.Context, now time.Time) []quota {
 		last[q.name] = q
 	}
 	var lines []string
-	for i, q := range qs {
+	for _, q := range qs {
 		if p, ok := last[q.name]; ok && q.state == "unknown" && q.resets == "" && p.resets != "" {
 			if to, err := resetTime(p.resets); err == nil && to.After(now) {
 				q.used, q.resets, q.window = p.used, p.resets, p.window
-				qs[i] = q
 			}
 		}
 		q.why = strings.NewReplacer("\t", " ", "\n", " ").Replace(q.why)
@@ -87,7 +86,6 @@ func checkQuotas(ctx context.Context, now time.Time) []quota {
 	if os.MkdirAll(filepath.Dir(quotaFile()), 0o755) == nil {
 		_ = os.WriteFile(quotaFile(), []byte(strings.Join(lines, "\n")+"\n"), 0o644)
 	}
-	return qs
 }
 
 // copilotQuota reads gh api /copilot_internal/user (undocumented): no
@@ -245,7 +243,7 @@ func claudeQuota(_ context.Context, now time.Time) quota {
 	var newest string
 	var at time.Time
 	for _, sub := range []string{"review", "sweep"} {
-		dir := filepath.Join(filepath.Dir(benchFile()), sub)
+		dir := filepath.Join(stateDir(), sub)
 		entries, _ := os.ReadDir(dir)
 		for _, e := range entries {
 			if info, err := e.Info(); err == nil && strings.HasSuffix(e.Name(), ".log") && info.ModTime().After(at) {
@@ -254,7 +252,7 @@ func claudeQuota(_ context.Context, now time.Time) quota {
 		}
 	}
 	if newest == "" {
-		q.why = "no headless claude log under " + filepath.Dir(benchFile()) + " yet: the next Claude review or sweep writes one"
+		q.why = "no headless claude log under " + stateDir() + " yet: the next Claude review or sweep writes one"
 		return q
 	}
 	data, _ := os.ReadFile(newest)

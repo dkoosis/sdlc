@@ -80,9 +80,9 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	if err != nil {
 		return fmt.Errorf("read the PR body from stdin: %w", err)
 	}
-	var body string
-	if len(open) == 0 || strings.TrimSpace(string(text)) != "" {
-		body, err = prBody(string(text), closes)
+	fresh := len(open) == 0 || strings.TrimSpace(string(text)) != "" // the session wrote the body
+	if fresh {
+		err = checkBody(string(text), closes)
 	}
 	if err = errors.Join(titleErr, err); err != nil {
 		return err
@@ -118,8 +118,9 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		_ = write(out, reviewed)
 		return errors.New("not shipped: fix each in a commit, or ship again with --despite '<finding title or clause>: <why it stands>' for each you decline")
 	}
-	if body != "" {
-		body = withCloses(strings.TrimSpace(string(text))+"\n\n## Pre-push review\n\n"+section, closes) // the body passed above
+	var body string
+	if fresh {
+		body = withCloses(strings.TrimSpace(string(text))+"\n\n## Pre-push review\n\n"+section, closes)
 	} else {
 		body = withSection(open[0].Body, section)
 	}
@@ -601,14 +602,13 @@ func postReview(ctx context.Context, p pr, rd reading) error {
 	return post("/reviews", map[string]any{"event": "COMMENT", "body": fmt.Sprintf("%s\n\n%d findings, each a comment of its own", mark, len(comments)), "comments": []any{}})
 }
 
-// prBody is the PR's body: what the session wrote, then a Closes line for
-// each bead. It refuses a body that lacks one of a bead's acceptance clauses
-// word for word, so the PR reads without its bead, and one that holds a
-// Pre-push review section, which ship alone writes, so the builder cannot
-// write the verdicts (R26). It names every fault, one a line, so one run
+// checkBody refuses a PR body, as the session wrote it, that lacks one of a
+// bead's acceptance clauses word for word, so the PR reads without its
+// bead, and one that holds a Pre-push review section, which ship alone
+// writes, so the builder cannot write the verdicts (R26). It names every fault, one a line, so one run
 // tells the writer all of them. It is the one check of a PR's shape: the
 // guard sends gh pr create here.
-func prBody(text string, closes []bead) (string, error) {
+func checkBody(text string, closes []bead) error {
 	var faults []error
 	if slices.ContainsFunc(strings.Split(text, "\n"), func(l string) bool { return strings.TrimSpace(l) == "## Pre-push review" }) { // the heading, not the words in prose
 		faults = append(faults, errors.New("not shipped: the body holds a Pre-push review section; ship writes it, so leave it out"))
@@ -620,10 +620,7 @@ func prBody(text string, closes []bead) (string, error) {
 			}
 		}
 	}
-	if len(faults) > 0 {
-		return "", errors.Join(faults...)
-	}
-	return withCloses(text, closes), nil
+	return errors.Join(faults...)
 }
 
 // withCloses is text with a Closes line for each bead under it.

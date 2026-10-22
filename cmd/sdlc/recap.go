@@ -36,7 +36,10 @@ func lastRecap(folder, current string) string {
 		if mod[f].Before(best.at) {
 			break
 		}
-		if r := recapIn(f); filepath.Base(f) != current+".jsonl" && r.at.After(best.at) {
+		if filepath.Base(f) == current+".jsonl" {
+			continue
+		}
+		if r := recapIn(f); r.at.After(best.at) {
 			best = r
 		}
 	}
