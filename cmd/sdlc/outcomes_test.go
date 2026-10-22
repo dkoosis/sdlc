@@ -131,13 +131,22 @@ func TestAddressed(t *testing.T) {
 		},
 		3: {{oct.Add(2 * time.Hour), "--- a/cmd/c.go\n+++ b/cmd/c.go\n@@ -4,7 +4,7 @@\n a\n b\n c\n-d\n+D\n e\n f\n g\n"}},
 	}
-	want := "claude: 1 findings, 1 addressed, 0 declined, not priced\n" +
-		"copilot: 1 findings, 0 addressed, 0 declined, $10.00 for none addressed\n" +
-		"cubic: 3 findings, 1 addressed, 1 declined, $40.00 per addressed finding\n" +
-		"dkoosis: 1 findings, 0 addressed, 0 declined, not priced\n" +
-		"pre-push: 3 findings, 2 addressed, 1 declined, $0.12 per addressed finding\n"
-	if got := addressed(count(prs, prs, remarks, commits)); got != want {
+	want := "claude, on 1 PRs it reviewed (#3 to #3): 1 findings, 1 addressed, 0 declined, not priced\n" +
+		"copilot, on 1 PRs it reviewed (#5 to #5): 1 findings, 0 addressed, 0 declined, $10.00 for none addressed\n" +
+		"cubic, on 2 PRs it reviewed (#2 to #1): 3 findings, 1 addressed, 1 declined, $40.00 per addressed finding\n" +
+		"dkoosis, on 1 PRs it reviewed (#4 to #4): 1 findings, 0 addressed, 0 declined, not priced\n" +
+		"pre-push, on 1 PRs it reviewed (#4 to #4): 3 findings, 2 addressed, 1 declined, $0.12 per addressed finding\n"
+	if got := addressed(lastReviewed(prs, remarks), prs, remarks, commits); got != want {
 		t.Errorf("addressed =\n%s\nwant\n%s", got, want)
+	}
+	// A bot is measured on its own last ownWindow PRs, however few of the
+	// repo's recent PRs it reviewed.
+	var many []pr
+	for n := ownWindow + 5; n > 0; n-- {
+		many = append(many, pr{Number: n, Reviews: review("cubic-dev-ai", "", oct)})
+	}
+	if own := lastReviewed(many, nil)["cubic"]; len(own) != ownWindow || own[0].Number != ownWindow+5 {
+		t.Errorf("lastReviewed kept %d PRs from #%d, want the newest %d", len(own), own[0].Number, ownWindow)
 	}
 }
 
