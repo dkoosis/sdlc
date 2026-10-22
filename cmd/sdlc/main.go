@@ -164,9 +164,10 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 	if page != "" {
 		v.next = step{} // the morning is dk's, not bd's
 	}
-	shown = banner(v, bannerStyle(), termWidth(ctx))
 	if cli.Hook {
 		shown = short(v, bannerStyle(), termWidth(ctx))
+	} else {
+		shown = banner(v, bannerStyle(), termWidth(ctx))
 	}
 	return shown, banner(v, plain, 80) + page, nil
 }

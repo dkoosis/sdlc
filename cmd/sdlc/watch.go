@@ -170,8 +170,8 @@ func (s prStep) line(n int) string {
 	return line
 }
 
-// watchedPRs is the numbers of the repo's open PRs, drafts left out, as the
-// sweep takes them.
+// watchedPRs is the numbers of the repo's open PRs, drafts left out: the
+// PRs a watch and a sweep take.
 func watchedPRs(ctx context.Context) ([]int, error) {
 	var open []pr
 	if err := ghJSON(ctx, &open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,isDraft"); err != nil {
@@ -269,7 +269,7 @@ var lockWait = 5 * time.Second
 // their steps at an earlier turn's end, so it misses a PR opened since and
 // would wake the session with a step the session took itself.
 func watchLock(key string) (*os.File, bool) {
-	path := filepath.Join(filepath.Dir(benchFile()), "watch", strings.ReplaceAll(strings.Trim(key, "/"), "/", "-")+".pid")
+	path := filepath.Join(stateDir(), "watch", strings.ReplaceAll(strings.Trim(key, "/"), "/", "-")+".pid")
 	if os.MkdirAll(filepath.Dir(path), 0o755) != nil {
 		return nil, false
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -413,15 +414,6 @@ func askCold(ctx context.Context, prompt string) (string, float64, error) {
 	case err != nil:
 		return "", 0, fmt.Errorf("claude: %w", err)
 	}
-	answer, cost := "", 0.0
-	for line := range strings.Lines(string(raw)) {
-		var e event
-		if decode(line, &e) == nil && e.Type == "result" {
-			answer = e.Result
-			if e.Cost != nil {
-				cost = *e.Cost
-			}
-		}
-	}
+	_, answer, cost := narrate(bytes.NewReader(raw), io.Discard)
 	return answer, cost, nil
 }

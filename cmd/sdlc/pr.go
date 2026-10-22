@@ -146,19 +146,21 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 // threads and does not ask how far behind a head is.
 func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bot, why string) {
 	n := strconv.Itoa(p.Number)
-	b, asked, due := awaits(p, benched, time.Now())
+	now := time.Now()
+	b, asked, due := awaits(p, benched, now)
+	ci, hung := p.ci(), p.hung(now)
 	switch {
 	case p.Mergeable == "CONFLICTING":
 		return "conflicts", bot{}, "conflicts with main: rebase " + p.Branch + " onto main and push"
-	case p.ci() == "failing":
+	case ci == "failing":
 		return "failing", bot{}, "CI is failing: gh pr checks " + n
 	case p.ReviewDecision == "CHANGES_REQUESTED":
 		return "changes", bot{}, "a reviewer asked for changes"
-	case p.ci() == "running" && p.hung(time.Now()) != "":
-		return "hung", bot{}, p.hung(time.Now()) + ", so it may never finish: gh pr checks " + n
-	case p.Mergeable == "UNKNOWN" && p.ci() == "running":
+	case ci == "running" && hung != "":
+		return "hung", bot{}, hung + ", so it may never finish: gh pr checks " + n
+	case p.Mergeable == "UNKNOWN" && ci == "running":
 		return "unknown", bot{}, "GitHub has not yet said whether it conflicts with main: run sdlc again"
-	case p.ci() == "running":
+	case ci == "running":
 		return "running", bot{}, "CI is running: gh pr checks " + n
 	case due:
 		what := "ask"
@@ -344,8 +346,8 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 			continue
 		}
 		for _, id := range ids {
-			if _, err := command(ctx, "bd", "close", id, "--reason", closeReason(p)); err != nil {
-				said, ok = append(said, fmt.Sprintf("#%d merged, but %s is not closed: %v", p.Number, id, err)), false
+			if err := closeBead(ctx, p, id); err != nil {
+				said, ok = append(said, err.Error()), false
 				continue
 			}
 			said = append(said, fmt.Sprintf("closed %s: #%d merged", id, p.Number))

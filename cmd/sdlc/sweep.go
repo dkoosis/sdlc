@@ -60,21 +60,21 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 // across the sweep. An old copy of sdlc (outdated) touches none, and a
 // merge that installs a newer one stops it before the next PR.
 func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, rounds map[int]int) error {
-	var open []pr
-	if err := ghJSON(ctx, &open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,isDraft"); err != nil {
+	nums, err := watchedPRs(ctx)
+	if err != nil {
 		return err
 	}
-	slices.SortFunc(open, func(a, b pr) int { return a.Number - b.Number })
+	slices.Sort(nums)
 	checkQuotas(ctx, time.Now())
 	bench := benched(time.Now())
-	for _, o := range open {
-		if o.Draft || only != nil && !only[o.Number] {
+	for _, n := range nums {
+		if only != nil && !only[n] {
 			continue
 		}
 		if old := selfOutdated(); old != "" {
 			return errors.New(old)
 		}
-		line, d := s.sweepPR(ctx, out, strconv.Itoa(o.Number), bench, rounds)
+		line, d := s.sweepPR(ctx, out, strconv.Itoa(n), bench, rounds)
 		if err := write(out, line+"\n"); err != nil {
 			return err
 		}
@@ -218,8 +218,8 @@ func sweepBead(ctx context.Context, tried map[string]bool) (b bead, ok bool, ski
 	if note != "" {
 		return bead{}, false, nil, fmt.Errorf("%s", note)
 	}
-	var all []bead
-	if err := bdJSON(ctx, &all, "list", "--all", "--exclude-type", "event", "--limit", "0"); err != nil {
+	all, err := allBeads(ctx)
+	if err != nil {
 		return bead{}, false, nil, err
 	}
 	b, ok, skipped = pickBead(st, ready, prs, tried, beadsClosed(all))
@@ -361,9 +361,7 @@ func narrate(stream io.Reader, out io.Writer) (took, result string, cost float64
 		}
 		for _, c := range e.Message.Content {
 			line, _, _ := strings.Cut(strings.TrimSpace(c.Text), "\n")
-			if r := []rune(line); len(r) > 100 {
-				line = string(r[:99]) + "…"
-			}
+			line = clip(line, 100)
 			if e.Type == "assistant" && c.Type == "text" && line != "" {
 				_ = write(out, "  "+bannerStyle().sgr("38;5;245", line)+"\n") // the closing line still prints
 			}
@@ -427,7 +425,7 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 	if _, err := command(ctx, "git", "switch", "-q", "main"); err != nil {
 		return err.Error()
 	}
-	_, _ = command(ctx, "gh", "pr", "checks", n, "--watch") // the next round reads what CI said
+	watchChecks(ctx, n) // the next round reads what CI said
 	return fail
 }
 
@@ -569,8 +567,8 @@ func (s Sweep) checked(ctx context.Context, out io.Writer, e bead) (string, int,
 	if fail != "" {
 		return fail, 0, false
 	}
-	var all []bead
-	if err := bdJSON(ctx, &all, "list", "--all", "--exclude-type", "event", "--limit", "0"); err != nil {
+	all, err := allBeads(ctx)
+	if err != nil {
 		return "checked, but not read back: " + err.Error(), 0, false
 	}
 	said, ok := checkSaid(e.ID, all)
@@ -616,7 +614,7 @@ func checkSaid(id string, all []bead) (string, bool) {
 }
 
 func sweepLog(name string) string {
-	return filepath.Join(filepath.Dir(benchFile()), "sweep", name+".log")
+	return filepath.Join(stateDir(), "sweep", name+".log")
 }
 
 // fixRounds is how often a sweep has the builder answer a PR's findings
