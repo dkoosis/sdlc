@@ -46,9 +46,8 @@ func outcomes(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	own := lastReviewed(all)
 	read := prs
-	for _, ps := range own {
+	for _, ps := range lastReviewed(all, nil) {
 		for _, p := range ps {
 			if !slices.ContainsFunc(read, func(q pr) bool { return q.Number == p.Number }) {
 				read = append(read, p)
@@ -59,6 +58,7 @@ func outcomes(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	own := lastReviewed(all, remarks) // again, so dk's inline findings count
 	t := count(prs, all, remarks, commits)
 	es := blamed(prs, fixes)
 	var b strings.Builder
@@ -355,11 +355,11 @@ func count(prs, all []pr, remarks map[int][]remark, commits map[int][]change) ta
 const ownWindow = 20
 
 // lastReviewed is, for each reviewer, the newest ownWindow PRs of all
-// (newest first) that it reviewed.
-func lastReviewed(all []pr) map[string][]pr {
+// (newest first) that it reviewed, or left a finding on in remarks.
+func lastReviewed(all []pr, remarks map[int][]remark) map[string][]pr {
 	own := map[string][]pr{}
 	for _, p := range all {
-		for _, name := range reviewers(p, nil) {
+		for _, name := range reviewers(p, remarks[p.Number]) {
 			if len(own[name]) < ownWindow {
 				own[name] = append(own[name], p)
 			}

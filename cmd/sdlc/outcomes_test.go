@@ -134,8 +134,9 @@ func TestAddressed(t *testing.T) {
 	want := "claude, last 1 PRs it reviewed (#3 to #3): 1 findings, 1 addressed, 0 declined, not priced\n" +
 		"copilot, last 1 PRs it reviewed (#5 to #5): 1 findings, 0 addressed, 0 declined, $10.00 for none addressed\n" +
 		"cubic, last 2 PRs it reviewed (#2 to #1): 3 findings, 1 addressed, 1 declined, $40.00 per addressed finding\n" +
+		"dkoosis, last 1 PRs it reviewed (#4 to #4): 1 findings, 0 addressed, 0 declined, not priced\n" +
 		"pre-push, last 1 PRs it reviewed (#4 to #4): 3 findings, 2 addressed, 1 declined, $0.12 per addressed finding\n"
-	if got := addressed(lastReviewed(prs), prs, remarks, commits); got != want {
+	if got := addressed(lastReviewed(prs, remarks), prs, remarks, commits); got != want {
 		t.Errorf("addressed =\n%s\nwant\n%s", got, want)
 	}
 	// A bot is measured on its own last ownWindow PRs, however few of the
@@ -144,7 +145,7 @@ func TestAddressed(t *testing.T) {
 	for n := ownWindow + 5; n > 0; n-- {
 		many = append(many, pr{Number: n, Reviews: review("cubic-dev-ai", "", oct)})
 	}
-	if own := lastReviewed(many)["cubic"]; len(own) != ownWindow || own[0].Number != ownWindow+5 {
+	if own := lastReviewed(many, nil)["cubic"]; len(own) != ownWindow || own[0].Number != ownWindow+5 {
 		t.Errorf("lastReviewed kept %d PRs from #%d, want the newest %d", len(own), own[0].Number, ownWindow)
 	}
 }
