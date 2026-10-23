@@ -512,3 +512,20 @@ func TestScenarioWatch(t *testing.T) {
 		}
 	}
 }
+
+// A PR dk reviews whose rating cannot be read on the next tick is not
+// routed as unrated, which would wake the session to merge it: a failed
+// gh read ends the watch with nothing to say.
+func TestScenarioWatchEndsWhenRatingFails(t *testing.T) {
+	w := newWorld(t)
+	w.branch("feat")
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+	reviewed := `[{"status":"COMPLETED","conclusion":"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}],"reviews":[{"author":{"login":"dkoosis"},"body":"Review: claude/opus\n\nnone found","createdAt":"2026-10-22T20:07:01Z"}]`
+	w.write("gh/pr-view-5", strings.Replace(pull(5, ""), green, reviewed, 1))
+	w.write("gh/rating", "high: it changes R16 in SPEC.md")
+	w.write("gh/rating-fails.next", "")
+	got, err := w.sdlc("", "watch", "--every", "100ms", "--for", "5s")
+	if err != nil || got != "" {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+}
