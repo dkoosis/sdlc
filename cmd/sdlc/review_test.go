@@ -50,19 +50,19 @@ var posted = by("dkoosis", "Review: claude/sonnet\n\nnone found")
 func TestAwaitsClaude(t *testing.T) {
 	rotating(t)
 	all := map[string]bool{"cubic": true, "codex": true, "copilot": true}
-	medium := pr{Number: 3, Score: at(0.3), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}}
+	high := pr{Number: 3, Score: at(0.5), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}}
 	with := func(p pr, reviews ...say) pr { p.Reviews = reviews; return p }
 	tests := []struct {
 		name, want string
 		pr         pr
 		benched    map[string]bool
 	}{
-		{"a bot free: the bot", "cubic", medium, nil},
-		{"every bot benched: claude", "claude", medium, all},
-		{"every bot benched, claude's review on it: no one", "", with(medium, posted), all},
-		{"claude's review on it, a bot free again: no one", "", with(medium, posted), nil},
-		{"every bot benched, dk's own review: still claude", "claude", with(medium, by("dkoosis", "LGTM")), all},
-		{"every bot benched, claude's mark from another login: still claude", "claude", with(medium, by("someone", "Review: claude/sonnet\n\nnone found")), all},
+		{"a bot free: the bot", "cubic", high, nil},
+		{"every bot benched: claude", "claude", high, all},
+		{"every bot benched, claude's review on it: no one", "", with(high, posted), all},
+		{"claude's review on it, a bot free again: no one", "", with(high, posted), nil},
+		{"every bot benched, dk's own review: still claude", "claude", with(high, by("dkoosis", "LGTM")), all},
+		{"every bot benched, claude's mark from another login: still claude", "claude", with(high, by("someone", "Review: claude/sonnet\n\nnone found")), all},
 	}
 	for _, tt := range tests {
 		if b, asked, ok := awaits(tt.pr, tt.benched, time.Now()); b.name != tt.want || asked || ok != (tt.want != "") {
@@ -70,13 +70,13 @@ func TestAwaitsClaude(t *testing.T) {
 		}
 	}
 	rotation = nil
-	if b, asked, ok := awaits(medium, nil, time.Now()); b.name != "claude" || asked || !ok {
+	if b, asked, ok := awaits(high, nil, time.Now()); b.name != "claude" || asked || !ok {
 		t.Errorf("no bot in the rotation: got %q asked=%v ok=%v, want claude", b.name, asked, ok)
 	}
-	if got := reviewedBy(with(medium, posted)); got != "claude" {
+	if got := reviewedBy(with(high, posted)); got != "claude" {
 		t.Errorf("reviewedBy: got %q, want claude", got)
 	}
-	if got := reviewStep(medium, claude, false).do; got != "post the Claude review on #3: sdlc review --pr 3" {
+	if got := reviewStep(high, claude, false).do; got != "post the Claude review on #3: sdlc review --pr 3" {
 		t.Errorf("the step for a missing Claude review: %q", got)
 	}
 }
@@ -100,22 +100,18 @@ func TestReviewer(t *testing.T) {
 	}{
 		{"markdown only: no one", pr{Score: at(0.9), Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
 		{"tests only: no one", pr{Files: []file{{Path: "cmd/sdlc/next_test.go", Additions: 400}}}, nil, ""},
-		{"only deletes test lines: a bot", pr{Number: 1, Files: cuts}, nil, "codex"},
-		{"low and small, deletes test lines: a bot", pr{Number: 2, Score: at(0.1), Files: append(code(24), cuts...)}, nil, "copilot"},
-		{"deletes test lines, every bot benched: claude", pr{Number: 1, Files: cuts}, all, "claude"},
+		{"only deletes test lines, low: claude, not a bot", pr{Number: 1, Files: cuts}, nil, "claude"},
+		{"low and small, deletes test lines: claude", pr{Number: 2, Score: at(0.1), Files: append(code(24), cuts...)}, nil, "claude"},
 		{"low and small: no one", pr{Score: at(0.1), Files: code(24)}, nil, ""},
-		{"low, PR 3: cubic's turn", pr{Number: 3, Score: at(0.1), Files: code(25)}, nil, "cubic"},
-		{"low, PR 4: codex's turn", pr{Number: 4, Score: at(0.1), Files: code(25)}, nil, "codex"},
-		{"low, PR 5: copilot's turn", pr{Number: 5, Score: at(0.1), Files: code(25)}, nil, "copilot"},
-		{"medium, the same number as the low: the same bot", pr{Number: 4, Score: at(0.25), Files: code(3)}, nil, "codex"},
-		{"medium, PR 5: copilot's turn", pr{Number: 5, Score: at(0.3), Files: code(3)}, nil, "copilot"},
-		{"low, codex benched: the two left take turns", pr{Number: 4, Score: at(0.1), Files: code(25)}, map[string]bool{"codex": true}, "cubic"},
-		{"low, codex benched: copilot on the next", pr{Number: 5, Score: at(0.1), Files: code(25)}, map[string]bool{"codex": true}, "copilot"},
-		{"medium, cubic benched: codex on cubic's turn", pr{Number: 6, Score: at(0.3), Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
-		{"medium, cubic and codex benched: copilot on its own", pr{Number: 4, Score: at(0.3), Files: code(3)}, map[string]bool{"cubic": true, "codex": true}, "copilot"},
-		{"medium, every bot benched: claude", pr{Score: at(0.3), Files: code(3)}, all, "claude"},
-		{"high: the PR's turn, then dk", pr{Number: 5, Score: at(0.5), Files: code(3)}, nil, "copilot"},
-		{"high, cubic benched: codex", pr{Number: 6, Score: at(0.5), Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
+		{"low: claude, not a bot", pr{Number: 4, Score: at(0.1), Files: code(25)}, nil, "claude"},
+		{"medium: claude, not a bot", pr{Number: 4, Score: at(0.3), Files: code(3)}, nil, "claude"},
+		{"high, PR 3: cubic's turn", pr{Number: 3, Score: at(0.5), Files: code(3)}, nil, "cubic"},
+		{"high, PR 4: codex's turn", pr{Number: 4, Score: at(0.5), Files: code(3)}, nil, "codex"},
+		{"high, PR 5: copilot's turn, then dk", pr{Number: 5, Score: at(0.5), Files: code(3)}, nil, "copilot"},
+		{"high, codex benched: the two left take turns", pr{Number: 4, Score: at(0.5), Files: code(3)}, map[string]bool{"codex": true}, "cubic"},
+		{"high, codex benched: copilot on the next", pr{Number: 5, Score: at(0.5), Files: code(3)}, map[string]bool{"codex": true}, "copilot"},
+		{"high, cubic benched: codex on cubic's turn", pr{Number: 6, Score: at(0.5), Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
+		{"high, cubic and codex benched: copilot on its own", pr{Number: 4, Score: at(0.5), Files: code(3)}, map[string]bool{"cubic": true, "codex": true}, "copilot"},
 		{"high, every bot benched: claude, then dk", pr{Number: 5, Score: at(0.5), Files: code(3)}, all, "claude"},
 		{"low, every bot benched: claude", pr{Number: 3, Score: at(0.1), Files: code(25)}, all, "claude"},
 		{"low and small, every bot benched: no one", pr{Score: at(0.1), Files: code(24)}, all, ""},
@@ -123,7 +119,7 @@ func TestReviewer(t *testing.T) {
 		{"a rule, markdown only: no bot", pr{Rules: "R9 in SPEC.md", Files: []file{{Path: "SPEC.md", Additions: 40}}}, nil, ""},
 		{"SPEC.md with no rule changed: no one", pr{Files: []file{{Path: "SPEC.md", Additions: 40}}}, nil, ""},
 		{"on dk's row, with code: the PR's turn", pr{Number: 7, Files: []file{{Path: "Makefile", Additions: 4}}}, nil, "codex"},
-		{"no score, with code: the PR's turn", pr{Number: 4, Files: code(400)}, nil, "codex"},
+		{"no score, with code: medium, claude", pr{Number: 4, Files: code(400)}, nil, "claude"},
 		{"no score, no code: no one", pr{Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
 	}
 	for _, tt := range tests {
@@ -193,9 +189,9 @@ func TestRules(t *testing.T) {
 // codex's running summary must not pass.
 func TestAwaits(t *testing.T) {
 	rotating(t)
-	medium := pr{Score: at(0.3), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}}
+	high := pr{Score: at(0.5), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}}
 	with := func(comments, reviews []say) pr {
-		p := medium
+		p := high
 		p.Comments, p.Reviews = comments, reviews
 		return p
 	}
@@ -218,7 +214,7 @@ func TestAwaits(t *testing.T) {
 		wantBot   string
 		wantAsked bool
 	}{
-		{"not asked", medium, "cubic", false},
+		{"not asked", high, "cubic", false},
 		{"asked", with([]say{ask}, nil), "cubic", true},
 		{"the bot commented: still waiting", with([]say{ask, by(cubic.login, "cubic can't start this review")}, nil), "cubic", true},
 		{"the bot reviewed: no one", with([]say{ask}, []say{by(cubic.login, "")}), "", false},
@@ -271,7 +267,7 @@ func TestSilenceBenches(t *testing.T) {
 		return s
 	}
 	with := func(comments ...say) pr {
-		return pr{Score: at(0.3), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}, Comments: comments}
+		return pr{Score: at(0.5), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}, Comments: comments}
 	}
 	tests := []struct {
 		name      string
@@ -400,7 +396,7 @@ func TestRisk(t *testing.T) {
 	s, _ := risk(`{"results":[{"score":0.351,"factors":{"reach":0.222},"degraded":false}]}`)
 	p := pr{Number: 9, Title: "feat: x", Checks: []check{{State: "SUCCESS"}}, Files: []file{{Path: "x.go", Additions: 60}}}
 	p.Score, p.Unscored = risk(`{"results":[{"score":null,"degraded":true,"note":"index is stale"}]}`)
-	if got, _ := prNext([]pr{p}, nil); s == nil || *s != 0.351 || p.Score != nil || !strings.HasPrefix(got.do, "ask cubic to review #9") || !strings.Contains(got.why, "snipe could not score it (index is stale)") {
+	if got, _ := prNext([]pr{p}, nil); s == nil || *s != 0.351 || p.Score != nil || !strings.HasPrefix(got.do, "post the Claude review on #9") || !strings.Contains(got.why, "snipe could not score it (index is stale)") {
 		t.Errorf("got %v %v, %q, %q", s, p.Score, got.do, got.why)
 	}
 }
