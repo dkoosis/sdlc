@@ -111,7 +111,7 @@ case "$1 $2" in
 "api graphql") f=threads; case "$*" in *ReviewRequestedEvent*) f=requested;; *"search("*) f=merged-threads;; esac;;
 "api --paginate") n=${4#*/pulls/}; f=${4##*/}-${n%%/*};;
 "api -H") f=diff-${4##*/};;
-"api repos/"*/statuses) [ ! -e "$WORLD/gh/rating-fails" ] || exit 1; cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
+"api repos/"*/statuses) [ ! -e "$WORLD/gh/rating-fails" ] || exit 1; [ -e "$WORLD/gh/rating-fails.next" ] && mv "$WORLD/gh/rating-fails.next" "$WORLD/gh/rating-fails"; cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
 "api /copilot_internal/user") [ -e "$WORLD/hang" ] && sleep 30; f=copilot; [ -e "$WORLD/gh/copilot" ] || { echo 'HTTP 500' >&2; exit 1; };;
 "api repos/"*/statuses/*) [ -e "$WORLD/gh/slow" ] && sleep 2.5; exit 0;;
 "api repos/"*/compare/*) cat "$WORLD/gh/behind-${2##*...}" 2>/dev/null || cat "$WORLD/gh/behind" 2>/dev/null || echo 0; exit 0;;

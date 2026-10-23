@@ -84,9 +84,13 @@ func readPR(ctx context.Context, n string) (pr, []thread, error) {
 }
 
 // peekPR reads PR n as readPR does but writes nothing to GitHub: a head
-// with no rating is judged as it is, on rate, and stays unrated.
+// with no rating is judged as it is, on rate, and stays unrated. A rating
+// it cannot read is gh's error, not an unrated head: that would route a
+// PR dk reviews as one to merge.
 func peekPR(ctx context.Context, n string) (pr, []thread, error) {
-	return readPRWith(ctx, n, func(ctx context.Context, p pr) pr { p, _ = rating(ctx, p); return p })
+	var rerr error
+	p, threads, err := readPRWith(ctx, n, func(ctx context.Context, p pr) pr { p, rerr = rating(ctx, p); return p })
+	return p, threads, errors.Join(err, rerr)
 }
 
 // readPRWith is readPR, with rate giving the open PR its rating.
