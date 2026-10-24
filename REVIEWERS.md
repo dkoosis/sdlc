@@ -66,7 +66,7 @@ Only high gets a bot: rework comes there (2 of the last 50 PRs reworked, both hi
 | The change | Level | Reviewer |
 |---|---|---|
 | changes a rule: a numbered rule or question line in `SPEC.md`, or a bullet in `AGENTS.md`; the rating names it | high | the rotation, then dk; with every bot benched, claude; with no code changed, dk alone |
-| touches `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config, `.github/` or `docs/module-map.yaml` | high | the same |
+| touches `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config, `.github/` or `docs/module-map.yaml` (not a diff that only adds entries with `mayImport: []`) | high | the same |
 | edits `SPEC.md` or `AGENTS.md` without changing a rule (a Check line, an example, the preamble) | by the rows below | a file is not a decision (dk, 2026-10-16) |
 | deletes lines from a Go test file, and no other row names dk or a bot | low | claude |
 | changes no code (markdown and Go tests are not counted) | none | no one; green CI is enough |
