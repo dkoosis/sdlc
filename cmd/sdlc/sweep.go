@@ -447,9 +447,11 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 	_, prompt := fixPrompt(p)
 	fail, _ := s.runBuilder(ctx, out, "pr-"+n, prompt)
 	// a builder stopped mid-rebase leaves git refusing the switch; nothing it
-	// did there was pushed, so the abort loses nothing (none running is git's error)
-	_, _ = command(ctx, "git", "rebase", "--abort")
-	if _, err := command(ctx, "git", "switch", "-q", "main"); err != nil {
+	// did there was pushed, so the abort loses nothing (none running is git's
+	// error). Both run when the sweep is stopped too, so its ctx is not theirs.
+	back := context.WithoutCancel(ctx)
+	_, _ = command(back, "git", "rebase", "--abort")
+	if _, err := command(back, "git", "switch", "-q", "main"); err != nil {
 		return err.Error()
 	}
 	watchChecks(ctx, n) // the next round reads what CI said

@@ -1837,8 +1837,15 @@ func TestScenarioSweepFixesTheBranchAsPushed(t *testing.T) {
 }
 
 // A builder stopped mid-rebase, on a conflict, leaves the sweep back on main
-// with no rebase in progress, so the PRs and beads after it go on.
+// with no rebase in progress, so the PRs and beads after it go on; so does a
+// sweep stopped by SIGTERM while the builder is mid-rebase.
 func TestScenarioSweepAbortsAStuckRebase(t *testing.T) {
+	for name, stop := range map[string]string{"the builder fails": "exit 1", "the sweep is stopped": "kill -TERM $PPID; sleep 10"} {
+		t.Run(name, func(t *testing.T) { sweepStuckRebase(t, stop) })
+	}
+}
+
+func sweepStuckRebase(t *testing.T, stop string) {
 	w := newWorld(t)
 	w.epic()
 	w.branch("feat")
@@ -1849,11 +1856,8 @@ func TestScenarioSweepAbortsAStuckRebase(t *testing.T) {
 git switch -q -c side main && echo a > c.txt && git add c.txt && git commit -qm a
 git switch -q feat && echo b > c.txt && git add c.txt && git commit -qm b
 git rebase -q side 2> /dev/null
-exit 1
-`)
-	if _, err := w.sdlc("", "sweep", "-t", "0"); err != nil {
-		t.Fatal(err)
-	}
+`+stop+"\n")
+	_, _ = w.sdlc("", "sweep", "-t", "0") // a stopped sweep ends in error
 	if b := w.git("branch", "--show-current"); b != "main" {
 		t.Errorf("the sweep ended on %q, want main", b)
 	}
