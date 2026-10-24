@@ -101,6 +101,10 @@ Check: `TestNext`; the report's `▶ Next (<stage>): …` and `why:` lines.
 
 Check: `TestNext` and `TestScenarioNextIgnoresQuestion` show a comment's words do not steer the next step; `TestScenarioInflight` reads the brief from bd metadata.
 
+**R34.** A unit test MUST fail when a Test… name in a SPEC.md Check: line has no matching function in `cmd/sdlc/`.
+
+Check: `TestSpecChecksExist`.
+
 ### Alignment
 
 **R9.** When dk asks, at the end of a session, alignment MUST be checked upward (does the epic still serve the North Star?) and downward (do its beads add up to the epic?). `/sdlc:wrap` asks both, over what `sdlc wrap` lists the session changed.
@@ -110,6 +114,10 @@ Check: `skills/wrap/SKILL.md` asks both; `TestScenarioWrap` has wrap list the se
 **R10.** Each epic MUST say which North Star measure it means to move. Alignment is partly calculated and partly judgment, and SHOULD be directional, not falsely precise.
 
 Check: `skills/epic/assets/template.md` has the `North Star measure:` line; `TestNext` names writing it as discover's step.
+
+**R33.** `sdlc wrap` MUST list each escape new since the last wrap, with the bot or model that missed it, and name adding its bug class to `skills/review/references/findings.md` as a step.
+
+Check: `TestScenarioWrapListsEscapes`.
 
 ### Where things live
 
@@ -143,17 +151,25 @@ Check: `TestScenarioStart`, `TestScenarioStartResumes` and `TestScenarioStartRef
 
 Check: `TestGuard`; `hooks/hooks.json` runs `sdlc guard` before Read, Grep and Bash.
 
+**R29.** Before it pushes, `sdlc ship` MUST run, without -short, each test the PR body's ticked clauses name, and refuse on red. It MUST then run each such test added or changed on the branch against origin/main with the branch's test files, and refuse one that passes there, naming it as under-specified, unless `--despite 'tests: <why>'` declines it. A run that cannot start refuses nothing and says so.
+
+Check: `TestScenarioShipRunsClauseTests` sees a red test refused; `TestScenarioShipRedBeforeGreen` sees a test that passes on main refused, declined, and shipped when the run fails to start.
+
 ### Review
 
 Goal: maximize value per review dollar.
 
-**R16.** Each PR MUST be rated high, medium, low or none, from what it touches, snipe's risk score for its diff and the lines of code it changes; the table is in `REVIEWERS.md`. The rating and its reason MUST be on the PR, as the `sdlc/review` status on its head commit, so a push is rated again. The rating decides who reviews: at high, the next bot in one rotation, taking turns by PR number among the bots not benched, so no bot ranks above another and each one's quota lasts the month, or a Claude review on opus when every bot is benched, then dk; at medium and low, a Claude review on the model the rating names, and no bot; no one at none, where green CI is enough. A PR rated high that changes no code goes to dk alone. A PR that changes a rule, a numbered rule or question in this file or a bullet in `AGENTS.md`, or touches a file on `REVIEWERS.md`'s dk row, is high, and its rating names the rule; an edit to either file that changes no rule is rated like the rest of the PR. A PR that deletes lines from a test MUST get a reviewer. No score from snipe is not a low score.
+**R16.** Each PR MUST be rated high, medium, low or none, from what it touches, snipe's risk score for its diff and the lines of code it changes; the table is in `REVIEWERS.md`. The rating and its reason MUST be on the PR, as the `sdlc/review` status on its head commit, so a push is rated again. The rating decides who reviews: at high, the next bot in one rotation, taking turns by PR number among the bots not benched, so no bot ranks above another and each one's quota lasts the month, or a Claude review on opus when every bot is benched, then dk; at medium and low, the pre-push read (R26) as the review (R35), and no other reviewer; no one at none, where green CI is enough. A PR rated high that changes no code goes to dk alone. A PR that changes a rule, a numbered rule or question in this file or a bullet in `AGENTS.md`, or touches a file on `REVIEWERS.md`'s dk row, is high, and its rating names the rule; an edit to either file that changes no rule is rated like the rest of the PR. A PR that deletes lines from a test MUST be rated low or above, so its pre-push read is its review. No score from snipe is not a low score.
 
 Check: `TestRate`, `TestRules`, `TestReviewer`, `TestScenarioRating` and `TestScenarioSweepAsksCopilot`; `gh pr checks <n>` shows the rating.
 
 **R26.** A change MUST count as done only when an agent that did not build it has verified it against the bead's acceptance criteria (nug 2b87869c41a9). The builder MAY write the tests: the acceptance criteria, then tests, then code, until green. The verifier MUST start from the acceptance criteria, not the builder's tests; judge both the code and whether the tests under- or over-specify each clause; read them as run, since `make check` runs them just before the pre-push read; and MAY add independent tests. The builder MUST NOT change the verifier's tests or evidence to make the change pass. Tests written first by a separate author are an escalation for high-risk work, not the default.
 
 Check: `TestShipVerifiesClauses`, `TestReviewModel`, `TestFindings`: the pre-push review judges each acceptance clause, and a clause not met or not judged stops the push unless declined. A review that cannot run refuses nothing, as R22's title read, and the section lists each clause not judged (`TestScenarioShipRefusesUnreviewed`). sdlc ship alone writes the Pre-push review section.
+
+**R35.** At low and medium, the pre-push read (R26) MUST stand as the PR's review, and sdlc MUST ask no other reviewer; at high the rotation stands.
+
+Check: `TestReviewer` gives a low or medium PR no reviewer after a pre-push read; `TestScenarioSweep` asks none.
 
 ### Working while dk is away
 
@@ -172,6 +188,14 @@ Check: `TestReworkByShape`.
 **R28.** `sdlc watch`, run in the background by the plugin's Stop hook (asyncRewake), MUST park until something a session can act on changes, then wake the idle session with one line for each change. A change is an open PR whose do from `sweepStep` (merge, ask, answer findings, wait, dk) differs from its do when the watch began, or this repo's sweep status file showing an end since then; nothing else wakes. While this repo's sweep runs, PRs are not compared: its end wakes the session with its closing lines. On a change the watch MUST exit 2 with the lines on stderr; it MUST exit 0, printing nothing, at its deadline (7h59m, under the hook's 28800-second timeout), when gh fails, or when its parent is gone. One watch MUST run for each session in a repo: a newer one replaces the one parked. It MUST read only its own repo's sweep. The hook MUST do nothing when `SDLC_HEADLESS` is set or the session is non-interactive. While parked it MUST call no vendor and write nothing: gh only, read-only.
 
 Check: `TestWatch`, `TestScenarioWatch`, `TestScenarioWatchReplaces`, `TestStopHook`, `TestWatchRunExitsWhenHeadless` and `TestSweepBuildsByDefault`.
+
+**R30.** `sdlc --outcomes` MUST count as a fix every merged PR whose title's type is fix, as well as one that closes a bug bead, and blame it on the merged PRs that touched its lines within 14 days before it.
+
+Check: `TestBugFixesByTitle`.
+
+**R31.** The banner and `sdlc sweep` MUST read the last run of check.yml on main. When it is red, the banner's Next MUST be to fix main, with the failing job's name, and the sweep MUST build nothing and say so. A read that fails changes neither.
+
+Check: `TestMainRed`, `TestScenarioSweepStopsOnRedMain`.
 
 ## Decision rules
 
