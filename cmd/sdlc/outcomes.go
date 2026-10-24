@@ -35,7 +35,7 @@ func outcomes(ctx context.Context) (string, error) {
 		}
 	}
 	var all []pr // every merged PR a fix or a handoff could name, not only the last 50
-	if err := ghJSON(ctx, &all, "pr", "list", "--state", "merged", "--limit", "500", "--json", "number,title,mergedAt,body,reviews,comments"); err != nil {
+	if err := ghJSON(ctx, &all, "pr", "list", "--state", "merged", "--limit", "500", "--json", "number,title,mergedAt,body,reviews,comments,headRefName"); err != nil {
 		return "", err
 	}
 	hs, byID, err := readHandoffs(ctx)
@@ -95,8 +95,8 @@ func outcomes(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	value := valueMeasure(transcripts(os.Getenv("HOME"), dir), closed, now)
-	b.WriteString(starLines(ctx, recent, reworked(recent, undone, blamed(all, wide)), value, now))
+	ss := readSessions(transcripts(os.Getenv("HOME"), dir), now)
+	b.WriteString(starLines(ctx, recent, reworked(recent, undone, blamed(all, wide)), valueMeasure(ss, closed, now), rightWork(ss, all, now), now))
 	return b.String(), nil
 }
 
@@ -833,14 +833,14 @@ type measure struct {
 }
 
 // starLines is a line for each North Star measure, in its order: value,
-// from transcripts and bd (valueMeasure); rework from prs, those merged in
-// the last 60 days, and what reworked them; size from git; the rest from
-// transcripts.
-func starLines(ctx context.Context, prs []pr, rework map[int]string, value measure, now time.Time) string {
+// from transcripts and bd (valueMeasure); right work, from transcripts
+// (rightWork); rework from prs, those merged in the last 60 days, and what
+// reworked them; size from git; the rest from transcripts.
+func starLines(ctx context.Context, prs []pr, rework map[int]string, value, right measure, now time.Time) string {
 	var b strings.Builder
 	for _, m := range []measure{
 		value,
-		unread("right work at start", "sdlc-sku.3"),
+		right,
 		reworkMeasure(prs, rework, now),
 		unread("dk asked only when needed", "sdlc-sku.4"),
 		sizeMeasure(ctx, now),
@@ -875,24 +875,28 @@ var prices = map[string][2]float64{
 // session time (a session hour, nug 13d7bbac7fe5).
 const gapLimit = 30 * time.Minute
 
-// valueMeasure is beads closed per session hour and per notional dollar
-// (nug cc1261ad82a6), in the 30 days before now and the 30 before those,
-// over the transcripts in folder, a session's subagents with it, and the
-// beads in closed. A gap counts in the window of the line that ends it, a
-// reply's tokens in the window of the reply, a bead in that of closed_at.
-// A model not in prices, or a reply with no usage, leaves the dollars with
-// no data, saying why; an unreadable transcript is skipped and counted.
-func valueMeasure(folder string, closed []bead, now time.Time) measure {
-	m := measure{name: "value per minute and dollar"}
+// sessions is what readSessions read of a transcript folder: each
+// transcript, by file, those subagents wrote with them, and how many it
+// could not read.
+type sessions struct {
+	files      []string
+	ts         []transcript
+	unreadable int
+}
+
+// readSessions reads each transcript in folder, its sessions' subagents
+// with them, last written in the 60 days before now; one it cannot read is
+// skipped and counted.
+func readSessions(folder string, now time.Time) sessions {
+	var s sessions
 	top, _ := filepath.Glob(filepath.Join(folder, "*.jsonl"))
 	subs, _ := filepath.Glob(filepath.Join(folder, "*", "subagents", "*.jsonl"))
 	var files []string
-	unreadable := 0
 	for _, f := range append(top, subs...) {
 		fi, err := os.Stat(f)
 		switch {
 		case err != nil || !fi.Mode().IsRegular():
-			unreadable++
+			s.unreadable++
 		case now.Sub(fi.ModTime()) < 60*24*time.Hour: // older holds no line in either window
 			files = append(files, f)
 		}
@@ -913,35 +917,56 @@ func valueMeasure(folder string, closed []bead, now time.Time) measure {
 	}
 	close(next)
 	wg.Wait()
-	window := func(at time.Time) int {
-		age := now.Sub(at)
-		if age < 0 || age >= 60*24*time.Hour {
-			return -1
+	for i, f := range files {
+		if errs[i] != nil {
+			s.unreadable++
+			continue
 		}
-		return int(age / (30 * 24 * time.Hour))
+		s.files = append(s.files, f)
+		s.ts = append(s.ts, ts[i])
 	}
+	return s
+}
+
+// window is which 30-day window before now at falls in: 0 the last, 1 the
+// one before, -1 neither.
+func window(at, now time.Time) int {
+	age := now.Sub(at)
+	if age < 0 || age >= 60*24*time.Hour {
+		return -1
+	}
+	return int(age / (30 * 24 * time.Hour))
+}
+
+// valueMeasure is beads closed per session hour and per notional dollar
+// (nug cc1261ad82a6), in the 30 days before now and the 30 before those,
+// over the sessions in ss, subagents with them, and the beads in closed. A
+// gap counts in the window of the line that ends it, a reply's tokens in
+// the window of the reply, a bead in that of closed_at. A model not in
+// prices, or a reply with no usage, leaves the dollars with no data, saying
+// why.
+func valueMeasure(ss sessions, closed []bead, now time.Time) measure {
+	m := measure{name: "value per minute and dollar"}
+	unreadable := ss.unreadable
+	files, ts := ss.files, ss.ts
 	var hours, dollars [2]float64
 	var beads [2]int
 	var noDollars []string
 	headless := 0
 	for i, t := range ts {
-		if errs[i] != nil {
-			unreadable++
-			continue
-		}
 		if t.headless {
 			headless++
 		}
 		slices.SortFunc(t.times, time.Time.Compare)
 		for j := 1; j < len(t.times); j++ {
 			if gap := t.times[j].Sub(t.times[j-1]); gap <= gapLimit {
-				if w := window(t.times[j]); w >= 0 {
+				if w := window(t.times[j], now); w >= 0 {
 					hours[w] += gap.Hours()
 				}
 			}
 		}
 		for _, r := range t.replies {
-			w := window(r.at)
+			w := window(r.at, now)
 			if w < 0 {
 				continue
 			}
@@ -959,7 +984,7 @@ func valueMeasure(folder string, closed []bead, now time.Time) measure {
 	}
 	for _, b := range closed {
 		if at, err := time.Parse(time.RFC3339, b.ClosedAt); err == nil {
-			if w := window(at); w >= 0 {
+			if w := window(at, now); w >= 0 {
 				beads[w]++
 			}
 		}
@@ -995,6 +1020,77 @@ func valueMeasure(folder string, closed []bead, now time.Time) measure {
 	m.note = strings.Join(notes, "; ")
 	return m
 }
+
+// rightWork is the share of sessions whose first work (firstWork) acts on the
+// bead or PR their banner's Next named, by when the banner was shown: in
+// the 30 days before now and the 30 before those. A session with no first
+// work is counted apart, not as a miss; one whose banner has no Next naming
+// a bead or PR gives no data and is counted in the note. Headless sessions
+// and subagents are not sessions dk opened, and are left out. prs gives the
+// bead a PR is for, by its branch, so a merge of the Next's bead's PR acts
+// on it.
+func rightWork(ss sessions, prs []pr, now time.Time) measure {
+	m := measure{name: "right work at start"}
+	beadFor := map[int]string{}
+	for _, p := range prs {
+		beadFor[p.Number] = beadOf(p.Branch)
+	}
+	var acted, worked, idle [2]int
+	apart := 0
+	for i, t := range ss.ts {
+		if t.headless || filepath.Base(filepath.Dir(ss.files[i])) == "subagents" {
+			continue
+		}
+		bead, num := beadRef.FindString(t.next), 0
+		if n := prRef.FindStringSubmatch(t.next); n != nil {
+			num, _ = strconv.Atoi(n[1])
+		}
+		if bead == "" && num == 0 {
+			if len(t.times) > 0 && window(slices.MinFunc(t.times, time.Time.Compare), now) >= 0 {
+				apart++
+			}
+			continue
+		}
+		w := window(t.nextAt, now)
+		switch {
+		case w < 0:
+		case t.first.verb == "":
+			idle[w]++
+		default:
+			worked[w]++
+			if bead == "" {
+				bead = beadFor[num]
+			}
+			did := cmp.Or(t.first.bead, beadFor[t.first.pr])
+			if (t.first.pr != 0 && t.first.pr == num) || (did != "" && did == bead) {
+				acted[w]++
+			}
+		}
+	}
+	if apart > 0 {
+		m.note = fmt.Sprintf("%d sessions with no Next naming a bead or PR not counted", apart)
+	}
+	if worked[0]+worked[1]+idle[0]+idle[1] == 0 {
+		m.none = "no session with a Next in the last 60 days"
+		if m.note != "" {
+			m.none += "; " + m.note
+		}
+		return m
+	}
+	span := [2]string{"in the last 30 days", "in the 30 before"}
+	var at [2]string
+	for w := range 2 {
+		at[w] = "no session with a Next " + span[w]
+		if worked[w]+idle[w] > 0 {
+			at[w] = fmt.Sprintf("%d of %d sessions' first work acted on the Next, %d with no first work, %s", acted[w], worked[w], idle[w], span[w])
+		}
+	}
+	m.now, m.before = at[0], at[1]
+	return m
+}
+
+// prRef finds a PR named in a Next line: #n.
+var prRef = regexp.MustCompile(`#(\d+)`)
 
 // unread is a measure read from transcripts, which sdlc does not read yet:
 // the bead that will read it gives its numbers.
