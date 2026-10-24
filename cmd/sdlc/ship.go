@@ -207,20 +207,23 @@ func shipped(ctx context.Context, branch string, rated pr) string {
 	return said + "Next (" + n.stage + "): " + n.do + "\n  why: " + n.why + "\n"
 }
 
-// checkTitle gives the PR's title, the type cut, a cold read (readTitle),
-// and refuses it when the reader flags it, unless a --despite on "title"
-// declines that. A read that cannot run refuses nothing.
+// checkTitle gives the PR's title, the type cut, a cold read (readTitle)
+// with the branch's last flag, and refuses it when the reader flags it,
+// unless a --despite on "title" declines that, which drops the flag. A read
+// that cannot run refuses nothing.
 func (s Ship) checkTitle(ctx context.Context, closes []bead) (string, error) {
 	_, title, _ := strings.Cut(s.Title, ": ")
 	parent := ""
 	if len(closes) > 0 {
 		parent = closes[0].Parent
 	}
-	said, flagged := readTitle(ctx, parent, title)
+	last := lastFlag(ctx)
+	said, flagged := readTitle(ctx, parent, title, last)
 	if !flagged {
 		return said, nil
 	}
 	if d, ok := s.declined([]string{"title"}); ok {
+		last.forget()
 		return strings.TrimSuffix(said, "\n") + "; declined: " + d + "\n", nil
 	}
 	return said, errors.New("not shipped: retitle it, or ship again with --despite 'title: <why it stands>'")

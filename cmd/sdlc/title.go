@@ -38,7 +38,7 @@ type Title struct {
 // run prints what the read says and returns 1 when the reader flags the
 // title, 0 when it passes or the read cannot run.
 func (t Title) run(ctx context.Context, out io.Writer) int {
-	said, flagged := readTitle(ctx, t.Parent, t.Text)
+	said, flagged := readTitle(ctx, t.Parent, t.Text, flagFile{}) // each title a recipe reads is new work
 	_ = write(out, said)
 	if flagged {
 		return 1
@@ -53,11 +53,12 @@ func (t Title) run(ctx context.Context, out io.Writer) int {
 // spent (reviewCost), then "not flagged", "not read" with why, or
 // "flagged" with the reader's reason, which gives a better title.
 //
-// A fresh reader can flag the better title it gave a moment before, so a
-// flag is kept in the worktree's git dir (lastFlag) until a title passes:
-// the better title it gave passes with no model run, and any other title is
-// read with that flag, so the reader judges it against its own suggestion.
-func readTitle(ctx context.Context, parent, title string) (said string, flagged bool) {
+// A fresh reader can flag the better title it gave a moment before, so ship
+// passes last, its branch's flag file (lastFlag), which keeps a flag until a
+// title passes or is declined: the better title it gave passes with no model
+// run, and any other title is read with that flag, so the reader judges it
+// against its own suggestion. A zero last keeps nothing.
+func readTitle(ctx context.Context, parent, title string, last flagFile) (said string, flagged bool) {
 	epic := "none"
 	if parent != "" {
 		var e []bead
@@ -70,7 +71,6 @@ func readTitle(ctx context.Context, parent, title string) (said string, flagged 
 		}
 		epic = e[0].Title
 	}
-	last := lastFlag(ctx)
 	if prior, ok := last.read(); ok && prior.Better != "" && strings.EqualFold(strings.TrimSpace(prior.Better), strings.TrimSpace(title)) {
 		last.forget()
 		return fmt.Sprintf("title read: $0.00, %s: not flagged: it is the better title the last read gave\n", coldReadModel), false
@@ -100,8 +100,7 @@ func readTitle(ctx context.Context, parent, title string) (said string, flagged 
 type flaggedTitle struct{ Title, Reason, Better, Branch string }
 
 // flagFile is where the worktree's last title flag is kept, and the branch
-// checked out, whose flag alone it reads; path is "" outside a git repo,
-// where none is kept.
+// checked out, whose flag alone it reads; path is "" where none is kept.
 type flagFile struct{ path, branch string }
 
 // lastFlag is the worktree's flag file: sdlc-title-flag.json in its git dir.
