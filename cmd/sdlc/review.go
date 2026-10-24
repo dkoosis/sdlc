@@ -212,6 +212,9 @@ func rate(p pr) (level, why string) {
 	if what == "" {
 		for _, f := range p.Files {
 			for _, n := range dkReviews {
+				if f.Path == moduleMap && p.Leaf {
+					continue
+				}
 				if f.Path == n || strings.HasSuffix(n, "/") && strings.HasPrefix(f.Path, n) {
 					what = f.Path
 				}
@@ -288,7 +291,7 @@ func rated(ctx context.Context, p pr) pr {
 		return p
 	}
 	p.Score, p.Unscored = score(ctx, "origin/main", "origin/"+p.Branch)
-	p.Rules = rules(ctx, "origin/main", "origin/"+p.Branch)
+	p.Rules, p.Leaf = rules(ctx, "origin/main", "origin/"+p.Branch)
 	gh, cancel := context.WithTimeout(ctx, 2*sourceWait)
 	defer cancel()
 	level, why := rate(p)
@@ -555,16 +558,52 @@ func score(ctx context.Context, base, head string) (*float64, string) {
 // reviews: "R9 and R11 in SPEC.md", "a rule in AGENTS.md", or "" when it
 // changes none or the branch is not fetched. An edit to either file that changes no rule line
 // (a Check line, an example, the preamble) is rated like the code beside it
-// (sdlc-sow.29): a file is not a decision.
-func rules(ctx context.Context, base, head string) string {
+// (sdlc-sow.29): a file is not a decision. leaf is whether its edit to the
+// module map only adds leaf entries (leavesOnly).
+func rules(ctx context.Context, base, head string) (what string, leaf bool) {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	base, err := command(ctx, "git", "merge-base", base, head)
 	if err != nil {
-		return ""
+		return "", false
 	}
-	diff, _ := command(ctx, "git", "diff", "-U0", "--no-renames", base, head, "--", "SPEC.md", "AGENTS.md")
-	return rulesIn(diff)
+	diff, _ := command(ctx, "git", "diff", "-U0", "--no-renames", base, head, "--", "SPEC.md", "AGENTS.md", moduleMap)
+	return rulesIn(diff), leavesOnly(diff)
+}
+
+// moduleMap is the file that holds a repo's walls (dkReviews, pr.go).
+const moduleMap = "docs/module-map.yaml"
+
+// leavesOnly is whether a -U0 diff changes the module map only by adding
+// entries that may import none of the repo's packages: it removes no line,
+// and each added entry says "mayImport: []". A new leaf moves no wall, so
+// it is rated like the code beside it (mn-eo54.7).
+func leavesOnly(diff string) bool {
+	var file string
+	entries, leaves := 0, 0
+	for line := range strings.Lines(diff) {
+		switch {
+		case strings.HasPrefix(line, "--- a/"):
+			file = strings.TrimSpace(strings.TrimPrefix(line, "--- a/"))
+		case strings.HasPrefix(line, "+++ b/"):
+			file = strings.TrimSpace(strings.TrimPrefix(line, "+++ b/"))
+		case strings.HasPrefix(line, "---"), strings.HasPrefix(line, "+++"), strings.HasPrefix(line, "@@"), file != moduleMap:
+		case !strings.HasPrefix(line, "+"):
+			return false
+		default:
+			field := strings.TrimSpace(line[1:])
+			switch {
+			case field == "":
+			case strings.HasPrefix(line, "+  - path:"):
+				entries++
+			case field == "mayImport: []":
+				leaves++
+			case !strings.HasPrefix(line, "+    ") || strings.HasPrefix(field, "mayImport:"):
+				return false
+			}
+		}
+	}
+	return entries > 0 && entries == leaves
 }
 
 // ruleLine is a numbered rule or question in SPEC.md, added or removed.

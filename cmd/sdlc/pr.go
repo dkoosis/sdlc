@@ -49,6 +49,9 @@ type pr struct {
 	Rating string `json:"-"`
 	// Rules is the rules the diff changes, "" for none (rules, review.go).
 	Rules string `json:"-"`
+	// Leaf is whether the diff's edit to the module map only adds leaf
+	// entries, which rate reads like code (leavesOnly, review.go).
+	Leaf bool `json:"-"`
 	// Requested is when a bot asked by review request was last requested,
 	// from the PR's timeline (requested, review.go); zero when unread.
 	Requested time.Time `json:"-"`
@@ -411,8 +414,9 @@ func why(ctx context.Context, err error) string {
 // is his (rules, review.go). Not .claude-plugin/: a version bump only carries reviewed
 // changes. A name ending in "/" is a directory at the root. The module map
 // holds a repo's walls and test ceilings (mnemd); a repo without one is not
-// affected.
-var dkReviews = []string{"CLAUDE.md", ".claude/", "hooks/", "bin/sdlc", "Makefile", ".golangci.yml", ".github/", "docs/module-map.yaml"}
+// affected, and a diff that only adds leaf entries to it is rated like code
+// (leavesOnly, review.go).
+var dkReviews = []string{"CLAUDE.md", ".claude/", "hooks/", "bin/sdlc", "Makefile", ".golangci.yml", ".github/", moduleMap}
 
 // name is p as a note across repos names it, "sdlc#205", or "#205" when
 // its URL was not read.
