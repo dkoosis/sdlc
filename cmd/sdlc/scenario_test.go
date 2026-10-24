@@ -1966,8 +1966,8 @@ func TestScenarioWrap(t *testing.T) {
 // wrap, or with none since the session started, with who reviewed the
 // escaped PR, and the step naming sdlc's findings.md, which this repo lacks:
 // fix #3 changes a line #1 wrote and one #2 wrote, and cubic reviewed #1, so
-// #2, which no one reviewed, escaped no review. A second wrap lists none
-// (R33).
+// #2, which no one reviewed, escaped no review. A wrap whose read fails
+// records no time; a second wrap lists none (R33).
 func TestScenarioWrapListsEscapes(t *testing.T) {
 	w := newWorld(t)
 	w.env = append(w.env, "CLAUDE_CODE_SESSION_ID=s1")
@@ -1979,6 +1979,10 @@ func TestScenarioWrapListsEscapes(t *testing.T) {
 		}
 		w.git("add", "-A")
 		w.git("commit", "-q", "-m", c.subject)
+	}
+	w.write("gh/pr-list-merged", "not json")
+	if got, err := w.sdlc("", "wrap"); err != nil || !strings.Contains(got, "escapes not read") {
+		t.Fatalf("a failed read: got %v\n%s", err, got)
 	}
 	w.write("gh/pr-list-merged", `[{"number":3,"title":"fix: a","mergedAt":"2026-01-03T00:00:00Z"},
 {"number":2,"title":"feat: b","mergedAt":"2026-01-02T00:00:00Z"},

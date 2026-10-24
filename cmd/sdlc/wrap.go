@@ -160,8 +160,8 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 // newEscapes lists each review escape over the last 50 merged PRs, as
 // --outcomes counts them, whose fix merged since root's last wrap, or since
 // the session started when root has none, with who reviewed the escaped
-// PR, then the step. A PR no one reviewed escaped no review. It records
-// this wrap's time for the next. When GitHub, bd or git cannot answer, it
+// PR, then the step. A PR no one reviewed escaped no review. Once every
+// read succeeds, it records this wrap's time for the next. When GitHub, bd or git cannot answer, it
 // says so in one line; it never fails wrap.
 func newEscapes(ctx context.Context, root, since string) string {
 	last := filepath.Join(stateDir(), "wrap", strings.ReplaceAll(root, "/", "-"))
@@ -169,8 +169,7 @@ func newEscapes(ctx context.Context, root, since string) string {
 		since = strings.TrimSpace(string(b))
 	}
 	after, _ := time.Parse(time.RFC3339, since)
-	_ = os.MkdirAll(filepath.Dir(last), 0o755) // a failed write lists these again next wrap
-	_ = os.WriteFile(last, []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o644)
+	now := time.Now().UTC() // before the reads, so a fix merged during them is listed next time
 	var all []pr // gh lists by when each opened, so the first 50 are --outcomes' prs
 	if err := ghJSON(ctx, &all, "pr", "list", "--state", "merged", "--limit", "500", "--json", "number,title,mergedAt,body,reviews,comments"); err != nil {
 		return "escapes not read: " + err.Error() + "\n"
@@ -207,6 +206,8 @@ func newEscapes(ctx context.Context, root, since string) string {
 	if err != nil {
 		return "escapes not read: " + err.Error() + "\n"
 	}
+	_ = os.MkdirAll(filepath.Dir(last), 0o755) // a failed write lists these again next wrap
+	_ = os.WriteFile(last, []byte(now.Format(time.RFC3339)+"\n"), 0o644)
 	var lines []string
 	for _, e := range es {
 		if by := reviewers(byNum[e.pr], remarks[e.pr]); len(by) > 0 {
