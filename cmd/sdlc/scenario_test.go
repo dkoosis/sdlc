@@ -810,6 +810,46 @@ func TestScenarioTitle(t *testing.T) {
 	}
 }
 
+// A title read remembers its flag on the branch until a title passes: the
+// better title it gave passes with no model run, any other title is read
+// with the flag, so the reader judges it against its own suggestion, and a
+// flag kept on another branch is not read.
+func TestScenarioTitleKeepsItsFlag(t *testing.T) {
+	w := newWorld(t)
+	answer := func(flag string) {
+		a, _ := json.Marshal(`[{"id":"title","reads_as":"a check","flag":` + flag + `,"reason":"rule 5: made up.","better":"SPEC.md requires a second agent"}]`)
+		w.script("claude", noPlugins+`cat > "$WORLD/prompt"; printf '%s\n' '{"type":"result","result":`+string(a)+`}'`)
+	}
+	prompt := func() string { p, _ := os.ReadFile(w.dir + "/prompt"); return string(p) }
+	answer("true")
+	if _, err := w.sdlc("", "title", "a non-builder verifies it"); err == nil {
+		t.Fatal("the first title was not flagged")
+	}
+	if p := prompt(); strings.Contains(p, "an earlier read flagged") {
+		t.Errorf("a first read was given an earlier flag: %s", p)
+	}
+	if _, err := w.sdlc("", "title", "a builder never verifies it"); err == nil {
+		t.Fatal("the second title was not flagged")
+	}
+	if p := prompt(); !strings.Contains(p, `This title replaces "a non-builder verifies it", which an earlier read flagged: rule 5: made up. It gave the better title "SPEC.md requires a second agent".`) {
+		t.Errorf("a second read was not given the earlier flag: %s", p)
+	}
+	w.script("claude", noPlugins+"exit 1") // the suggestion passes with no read
+	if got, err := w.sdlc("", "title", "spec.md requires a second agent"); err != nil || got != "title read: $0.00, fable: not flagged: it is the better title the last read gave" {
+		t.Errorf("the reader's own suggestion: %v\n%s", err, got)
+	}
+	if got, _ := w.sdlc("", "title", "SPEC.md requires a second agent"); !strings.Contains(got, "not read") {
+		t.Errorf("a passed title left its flag kept: %s", got)
+	}
+	answer("true")
+	_, _ = w.sdlc("", "title", "a non-builder verifies it")
+	w.git("switch", "-q", "-c", "other")
+	answer("false")
+	if _, err := w.sdlc("", "title", "SPEC.md requires a second agent"); err != nil || strings.Contains(prompt(), "an earlier read flagged") {
+		t.Errorf("another branch's flag was read: %v\n%s", err, prompt())
+	}
+}
+
 // ship asks the bot whose turn the PR is as soon as it opens it, so a PR
 // dk merges on GitHub has had its bot asked before any sweep or merge runs
 // (sdlc-sow.12); TestReviewer and TestBenchNotices hold which bot, if any.
