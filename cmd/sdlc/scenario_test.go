@@ -618,9 +618,11 @@ func TestScenarioShip(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic()
 	w.bd("update", bead, "--acceptance", "ship refuses a bad title.")
+	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.5,"degraded":false}]}'
+exit 0`)
 	w.git("switch", "-q", "-c", bead+"-ship")
 	view := func() {
-		w.write("gh/pr-view-"+bead+"-ship", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+		w.write("gh/pr-view-"+bead+"-ship", strings.Replace(strings.Replace(pull(9, ""), `"headRefName":"feat"`, `"headRefName":"`+bead+`-ship"`, 1), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
 	}
 	view()
 	got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship opens PRs")
@@ -633,7 +635,7 @@ func TestScenarioShip(t *testing.T) {
 	if w.must(w.dir, "git", "--git-dir=origin.git", "rev-parse", bead+"-ship") != w.git("rev-parse", "HEAD") {
 		t.Error("the branch is not on origin at its head")
 	}
-	if want := "statuses/" + w.git("rev-parse", "HEAD") + " -f state=success -f context=sdlc/review -f description=medium: "; !strings.Contains(w.calls(), want) {
+	if want := "statuses/" + w.git("rev-parse", "HEAD") + " -f state=success -f context=sdlc/review -f description=high: "; !strings.Contains(w.calls(), want) {
 		t.Errorf("ship did not rate the PR it opened; want %q in calls:\n%s", want, w.calls())
 	}
 	// a second push, while GitHub goes on showing the old head and its files:
@@ -682,6 +684,8 @@ func TestScenarioShipCommits(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic()
 	w.bd("update", bead, "--acceptance", "ship commits.")
+	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.5,"degraded":false}]}'
+exit 0`)
 	w.git("switch", "-q", "-c", bead+"-commit")
 	msg := w.dir + "/msg"
 	w.write("msg", "feat: ship commits\n\nThe body.\n")
@@ -705,7 +709,7 @@ func TestScenarioShipCommits(t *testing.T) {
 		t.Fatalf("ship without --commit and a staged change did not refuse: %v\n%s", err, got)
 	}
 	w.write("work/left.txt", "x\n")
-	w.write("gh/pr-view-"+bead+"-commit", strings.Replace(pull(9, ""), "{", `{"headRefOid":"@HEAD@",`, 1))
+	w.write("gh/pr-view-"+bead+"-commit", strings.Replace(strings.Replace(pull(9, ""), `"headRefName":"feat"`, `"headRefName":"`+bead+`-commit"`, 1), "{", `{"headRefOid":"@HEAD@",`, 1))
 	got, err = w.sdlc(shape, "ship", "--commit", msg, "--closes", bead, "--title", "feat: ship commits")
 	if err != nil || !strings.Contains(w.calls(), "pr create --head "+bead+"-commit") {
 		t.Fatalf("got %v\n%s", err, got)
@@ -797,7 +801,7 @@ func TestScenarioShipAsksBot(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic()
 	w.bd("update", bead, "--acceptance", "ship asks a bot.")
-	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
+	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.5,"degraded":false}]}'
 exit 0`)
 	w.git("switch", "-q", "-c", "feat")
 	w.write("gh/pr-view-feat", strings.Replace(pull(10, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
@@ -1315,12 +1319,12 @@ func TestScenarioSweepAsksCopilot(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
 	w.branch("feat")
-	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
+	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.5,"degraded":false}]}'
 exit 0`)
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pull(5, ""))
 	got, err := w.sdlc("", "sweep", "-t", "0")
-	if err != nil || !strings.HasPrefix(got+"\n", "#5 feat: x: asked copilot: snipe scores it 0.30 and it changes 10 lines of code\n") {
+	if err != nil || !strings.HasPrefix(got+"\n", "#5 feat: x: asked copilot: snipe scores it 0.50 and it changes 10 lines of code\n") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if c := w.calls(); strings.Count(c, "pr edit 5 --add-reviewer @copilot") != 1 || strings.Contains(c, "pr comment") || strings.Contains(c, "pr merge") {
@@ -1336,7 +1340,7 @@ func TestScenarioSweepPassesOverSilentCopilot(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
 	w.branch("feat")
-	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
+	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.5,"degraded":false}]}'
 exit 0`)
 	p := strings.TrimSuffix(pull(5, ""), "}") + `,"reviewRequests":[{"login":"` + copilot.login + `"}]}`
 	w.write("gh/pr-list-open", "["+p+"]")
@@ -1440,7 +1444,7 @@ func TestScenarioSweepPassesOverSilentBot(t *testing.T) {
 			w.epic()
 			w.branch("feat")
 			w.write("gh/pr-list-open", `[{"number":3,"isDraft":false}]`)
-			w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 60 lines of code")
+			w.write("gh/rating", "high: snipe scores it 0.50 and it changes 60 lines of code")
 			ask := fmt.Sprintf(`,"headRefOid":"abc","comments":[{"author":{"login":"dkoosis"},"body":%q,"createdAt":%q}]}`, cubic.ask, time.Now().Add(-tt.ago).UTC().Format(time.RFC3339))
 			p := strings.Replace(pull(3, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
 			w.write("gh/pr-view-3", strings.TrimSuffix(p, "}")+ask)
@@ -1520,7 +1524,7 @@ func TestScenarioSweepBenchesOnLimitNotice(t *testing.T) {
 	w.epic()
 	w.branch("feat")
 	w.write("gh/pr-list-open", `[{"number":6,"isDraft":false}]`)
-	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 60 lines of code")
+	w.write("gh/rating", "high: snipe scores it 0.50 and it changes 60 lines of code")
 	at := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
 	notice := "cubic can't start this review because your workspace has reached its monthly review limit.\n\nReviews resume on 23 October 2999."
 	comments := fmt.Sprintf(`,"headRefOid":"abc","comments":[{"author":{"login":"dkoosis"},"body":%q,"createdAt":%q},{"author":{"login":"cubic-dev-ai"},"body":%q,"createdAt":%q}]}`, cubic.ask, at, notice, at)
@@ -2037,7 +2041,7 @@ func TestScenarioSweepBenchesOnQuota(t *testing.T) {
 			for f, reply := range tt.fakes {
 				w.write(f, reply)
 			}
-			w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 60 lines of code")
+			w.write("gh/rating", "high: snipe scores it 0.50 and it changes 60 lines of code")
 			w.write("gh/pr-list-open", fmt.Sprintf(`[{"number":%d,"isDraft":false}]`, tt.pr))
 			p := strings.Replace(pull(tt.pr, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
 			w.write(fmt.Sprintf("gh/pr-view-%d", tt.pr), p)
@@ -2075,7 +2079,7 @@ func TestScenarioSweepAsksWhenQuotaUnknown(t *testing.T) {
 			default:
 				w.write("gh/copilot", tt.copilot)
 			}
-			w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
+			w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.5,"degraded":false}]}'
 exit 0`)
 			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 			w.write("gh/pr-view-5", pull(5, ""))
@@ -2141,7 +2145,7 @@ func TestScenarioSweepAsksCubicWhenItsKeyFails(t *testing.T) {
 			for f, reply := range tt.fakes {
 				w.write(f, reply)
 			}
-			w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 60 lines of code")
+			w.write("gh/rating", "high: snipe scores it 0.50 and it changes 60 lines of code")
 			w.write("gh/pr-list-open", `[{"number":3,"isDraft":false}]`)
 			w.write("gh/pr-view-3", strings.Replace(pull(3, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1))
 			got, err := w.sdlc("", "sweep", "-t", "0")
