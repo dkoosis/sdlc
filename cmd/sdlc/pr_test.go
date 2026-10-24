@@ -72,6 +72,7 @@ func TestPRNext(t *testing.T) {
 		{"mergeability unknown, only the rating: run again, not 'CI is running'", []pr{{Number: 9, Mergeable: "UNKNOWN", Checks: []check{{Context: ratingStatus, State: "SUCCESS"}}}}, nil, "run sdlc again for #9", "build"},
 		{"mergeability unknown, CI failing: fix CI", []pr{{Number: 9, Mergeable: "UNKNOWN", Checks: failing}}, nil, "fix CI on #9", "build"},
 		{"a title with a scope: retitle", []pr{{Number: 9, Title: "feat(wrap): x", Checks: green}}, nil, "retitle #9", "test"},
+		{"a draft, green: mark it ready, not merge", []pr{{Number: 9, Draft: true, Checks: green}}, nil, "finish #9 and mark it ready: gh pr ready 9", "build"},
 	}
 	for _, tt := range tests {
 		for i := range tt.prs {

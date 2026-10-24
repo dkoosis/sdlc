@@ -48,6 +48,7 @@ func TestSweepStep(t *testing.T) {
 		{"a check running 2h: dk", "dk", "", pr{Checks: []check{{Name: "check", Status: "IN_PROGRESS", StartedAt: time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339)}}, Score: at(0.1), Files: code}},
 		{"a check running 30m: wait", "wait", "", pr{Checks: []check{{Name: "check", Status: "IN_PROGRESS", StartedAt: time.Now().Add(-30 * time.Minute).UTC().Format(time.RFC3339)}}, Score: at(0.1), Files: code}},
 		{"a check queued, no start: wait", "wait", "", pr{Checks: []check{{Name: "check", Status: "QUEUED", StartedAt: "0001-01-01T00:00:00Z"}}, Score: at(0.1), Files: code}},
+		{"a draft, a finding with no reply: dk, never fixed", "dk", "", pr{Draft: true, Checks: green, Score: at(0.1), Files: code}},
 	}
 	finding := []thread{{Path: "cmd/x.go"}}
 	finding[0].Comments.Nodes = []say{by("", "")}

@@ -40,6 +40,7 @@ func TestMergeRefusal(t *testing.T) {
 		want    string
 	}{
 		{"green and quiet: merge", pr{Checks: green, Files: code}, nil, ""},
+		{"a draft, green and quiet", pr{Number: 9, Draft: true, Checks: green, Files: code}, nil, "it is a draft: gh pr ready 9 once it is done"},
 		{"CI failing", pr{Number: 9, Checks: []check{{Status: "COMPLETED", Conclusion: "FAILURE"}}, Files: code}, nil, "CI is failing: gh pr checks 9"},
 		{"changes requested", pr{Checks: green, Files: code, ReviewDecision: "CHANGES_REQUESTED"}, nil, "a reviewer asked for changes"},
 		{"dk reviews it", pr{Checks: green, Files: []file{{Path: "CLAUDE.md"}}}, nil, "dk reviews and merges"},

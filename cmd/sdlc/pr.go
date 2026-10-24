@@ -111,6 +111,8 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 	n := strconv.Itoa(p.Number)
 	what, b, why := waitsOn(p, nil, benched)
 	switch {
+	case what == "draft":
+		return step{stage: "build", do: "finish #" + n + " and mark it ready: gh pr ready " + n, why: "#" + n + " is a draft, and GitHub merges no draft"}, true
 	case what == "conflicts":
 		return step{stage: "build", do: "rebase " + p.Branch + " onto main and push #" + n, why: "#" + n + " conflicts with main, so GitHub runs no CI on it"}, true
 	case what == "failing":
@@ -137,11 +139,11 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 	return step{stage: "ship", do: "merge #" + n + ": sdlc merge " + n, why: why}, true
 }
 
-// waitsOn is what an open PR waits on before it may merge (conflicts,
+// waitsOn is what an open PR waits on before it may merge (draft, conflicts,
 // failing, changes, hung, unknown, running, dk, ask, wait, finding or behind, and "" when it may
 // merge), the bot to ask or wait for, and why, in merge's words. It is the
 // one order the banner (prNext), merge and the sweep (sweepStep)
-// read: a conflict with main, failing CI, changes requested, a check
+// read: a draft, which its author has not called done, a conflict with main, failing CI, changes requested, a check
 // running over hangsAfter, a conflict
 // GitHub has not yet ruled out, running CI, the bot its rating calls
 // for, a finding with no reply or resolution, dk's review, then a head
@@ -153,6 +155,8 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bo
 	b, asked, due := awaits(p, benched, now)
 	ci, hung := p.ci(), p.hung(now)
 	switch {
+	case p.Draft:
+		return "draft", bot{}, "it is a draft: gh pr ready " + n + " once it is done"
 	case p.Mergeable == "CONFLICTING":
 		return "conflicts", bot{}, "conflicts with main: rebase " + p.Branch + " onto main and push"
 	case ci == "failing":
@@ -388,7 +392,7 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 }
 
 // prFields is what the engine reads of a PR.
-const prFields = "number,state,title,body,headRefName,baseRefName,headRefOid,statusCheckRollup,reviewDecision,mergeable,files,comments,reviews,reviewRequests,url,createdAt"
+const prFields = "number,state,isDraft,title,body,headRefName,baseRefName,headRefOid,statusCheckRollup,reviewDecision,mergeable,files,comments,reviews,reviewRequests,url,createdAt"
 
 // why is the short reason a source failed.
 func why(ctx context.Context, err error) string {
