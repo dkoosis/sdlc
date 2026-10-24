@@ -203,6 +203,46 @@ func TestTidyPeerNamesHeldWork(t *testing.T) {
 	}
 }
 
+// A merged PR whose head was made on GitHub (an update-branch merge) and
+// never fetched still ships its branch: tidy fetches the head and deletes it.
+func TestTidyFetchesUnseenHead(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		out, err := command(ctx, "git", append([]string{"-C", dir, "-c", "user.email=a@b", "-c", "user.name=a", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	origin, work, github := root+"/origin.git", root+"/work", root+"/github"
+	git(root, "init", "-q", "--bare", "-b", "main", origin)
+	git(origin, "config", "uploadpack.allowAnySHA1InWant", "true") // as GitHub allows
+	git(root, "clone", "-q", origin, work)
+	git(work, "commit", "-q", "--allow-empty", "-m", "one")
+	git(work, "push", "-q", "origin", "main")
+	git(work, "switch", "-q", "-c", "pr", "main")
+	if err := os.WriteFile(work+"/pr", nil, 0o644); err != nil { // main lacks it: not shipped by inMain
+		t.Fatal(err)
+	}
+	git(work, "add", "pr")
+	git(work, "commit", "-q", "-m", "pr")
+	git(work, "push", "-q", "-u", "origin", "pr")
+	git(root, "clone", "-q", "-b", "pr", origin, github)
+	git(github, "commit", "-q", "--allow-empty", "-m", "update branch")
+	git(github, "push", "-q", "origin", "pr")
+	head := git(github, "rev-parse", "HEAD")
+	git(github, "push", "-q", "origin", "--delete", "pr") // squash merged
+	git(work, "switch", "-q", "main")
+
+	removed, kept, err := tidy(ctx, work, func(b string) []string { return map[string][]string{"pr": {head}}[b] }, false, nil, true)
+	if err != nil || !slices.Contains(removed, "branch pr") || len(kept) != 0 {
+		t.Errorf("removed %q, kept %q, err %v; want branch pr deleted", removed, kept, err)
+	}
+}
+
 // An untracked file is not an uncommitted change: tidy still leaves a merged
 // branch for main. An edited tracked file keeps the checkout as it is.
 func TestTidyIgnoresUntracked(t *testing.T) {
