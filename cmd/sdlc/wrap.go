@@ -159,14 +159,14 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 }
 
 // findingsFile holds each bug class a review missed; a line naming an
-// escape's fix PR as "→#N" retires it from wrap.
+// escape as "#<pr>→#<fix>" retires it from wrap.
 const findingsFile = "skills/review/references/findings.md"
 
-// retired finds each fix PR a findings.md line names.
-var retired = regexp.MustCompile(`→#(\d+)\b`)
+// retired finds each escape a findings.md line names, as "#<pr>→#<fix>".
+var retired = regexp.MustCompile(`#(\d+)→#(\d+)\b`)
 
 // newEscapes lists each review escape over the last 50 merged PRs, as
-// --outcomes counts them, whose fix PR findings.md does not name, with who
+// --outcomes counts them, that findings.md does not name, with who
 // reviewed the escaped PR, then the step that retires it. When GitHub, bd
 // or git cannot answer, it says so in one line; it never fails wrap.
 func newEscapes(ctx context.Context, root string) string {
@@ -182,22 +182,23 @@ func newEscapes(ctx context.Context, root string) string {
 	for _, b := range beads {
 		byID[b.ID] = b
 	}
-	src, _ := os.ReadFile(filepath.Join(root, findingsFile)) // no file names no fix
-	named := map[string]bool{}
-	for _, m := range retired.FindAllStringSubmatch(string(src), -1) {
-		named[m[1]] = true
-	}
-	var fixes []pr
-	for _, p := range bugFixes(all, all[:min(50, len(all))], byID) {
-		if !named[strconv.Itoa(p.Number)] {
-			fixes = append(fixes, p)
-		}
-	}
-	read, err := readFixes(ctx, fixes)
+	read, err := readFixes(ctx, bugFixes(all, all[:min(50, len(all))], byID))
 	if err != nil {
 		return "escapes not read: " + err.Error() + "\n"
 	}
-	es := blamed(all, read)
+	src, _ := os.ReadFile(filepath.Join(root, findingsFile)) // no file names no escape
+	named := map[escape]bool{}
+	for _, m := range retired.FindAllStringSubmatch(string(src), -1) {
+		p, _ := strconv.Atoi(m[1])
+		f, _ := strconv.Atoi(m[2])
+		named[escape{f, p}] = true
+	}
+	var es []escape
+	for _, e := range blamed(all, read) {
+		if !named[e] {
+			es = append(es, e)
+		}
+	}
 	byNum := map[int]pr{}
 	for _, p := range all {
 		byNum[p.Number] = p
