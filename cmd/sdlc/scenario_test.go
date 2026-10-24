@@ -1251,6 +1251,23 @@ cat "$WORLD/answer"`)
 	}
 }
 
+// merge on a green medium PR that sdlc ship opened merges it with no other
+// review: its pre-push read stands as the review (R35).
+func TestScenarioMergeTakesPrePush(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch("feat")
+	w.git("push", "-q", "origin", "feat:main")
+	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
+	w.write("gh/pr-view-7", strings.Replace(pull(7, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1))
+	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.Contains(got, "merged #7") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if strings.Contains(w.calls(), "pr comment 7") {
+		t.Errorf("merge asked a bot or noted no review; calls:\n%s", w.calls())
+	}
+}
+
 // merge on a medium PR, with every bot benched, waits for the Claude review
 // until it is on the PR, then for each of its findings as for any bot's; the
 // builder's reply, from dk's login like the finding, answers it.
@@ -1286,7 +1303,10 @@ func TestScenarioSweep(t *testing.T) {
 	_, bead := w.epic()
 	w.branch("feat")
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
-	w.write("gh/pr-view-5", pull(5, ""))
+	// #5 is rated medium and sdlc ship opened it: its pre-push read stands
+	// as its review, so the sweep asks no one (R35)
+	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
+	w.write("gh/pr-view-5", strings.Replace(pull(5, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1))
 	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
 	w.write("gh/pr-view-8", pull(8, ""))
 	w.script("claude", `case "$*" in plugin*--json) echo '[{"id":"sdlc@sdlc","enabled":true},{"id":"boot@cc-plugins","enabled":true},{"id":"off@x","enabled":false}]'; exit;; plugin*) exit;; esac
@@ -1297,6 +1317,9 @@ func TestScenarioSweep(t *testing.T) {
 	}
 	if !strings.Contains(w.calls(), "pr merge 5 --squash") {
 		t.Errorf("gh was not asked to merge #5; calls:\n%s", w.calls())
+	}
+	if c := w.calls(); strings.Contains(c, "pr comment 5") || strings.Contains(c, "review --pr 5") {
+		t.Errorf("the sweep asked a reviewer for #5; calls:\n%s", c)
 	}
 	if p, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(p), "sdlc ship --commit <file> --closes "+bead) {
 		t.Errorf("the builder was not told to ship the bead: %s", p)
