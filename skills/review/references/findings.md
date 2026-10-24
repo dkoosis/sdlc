@@ -28,3 +28,6 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #286→#288 `Makefile`: a path passed to a shell command unquoted: `basename $(CURDIR)` split on a space and took the second word as a suffix.
 - #271→#312 `ship.go`: a model check run fresh each time with no memory of its last verdict, so each run flags the fix the run before suggested and the loop never settles.
 - #284→#312 `title.go`: the same stateless re-read, reached from the bead recipes' title check.
+- #208→#308 `environment.go`: a hand-written line scanner edits a file format a real parser exists for: setSFTPEnvironment's line edits misread an array whose last element closes it on the same line.
+- #227→#308 `environment.go`: the same scanner grown to more keys: setPaymentAccount matched `key = "value"` by text and missed single quotes, inline tables and a comment right after the value.
+- #285→#308 `setup_sftpkey.go`: a scanner helper reused for a new key: isTOMLKey read a `#` or `]` inside a quoted value as syntax.
