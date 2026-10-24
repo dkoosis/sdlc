@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -155,22 +154,23 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	root, _ := command(ctx, "git", "rev-parse", "--show-toplevel")
-	return write(out, "wrap, since "+since+"\n"+g.render()+newEscapes(ctx, root)+coldRead(ctx, northStar(ctx, root).text, since))
+	return write(out, "wrap, since "+since+"\n"+g.render()+newEscapes(ctx, root, since)+coldRead(ctx, northStar(ctx, root).text, since))
 }
 
-// findingsFile holds each bug class a review missed; a line naming an
-// escape as "#<pr>→#<fix>" retires it from wrap.
-const findingsFile = "skills/review/references/findings.md"
-
-// retired finds each escape a findings.md line names, as "#<pr>→#<fix>".
-var retired = regexp.MustCompile(`#(\d+)→#(\d+)\b`)
-
 // newEscapes lists each review escape over the last 50 merged PRs, as
-// --outcomes counts them, that findings.md does not name, with who
-// reviewed the escaped PR, then the step that retires it. When GitHub, bd
-// or git cannot answer, it says so in one line; it never fails wrap.
-func newEscapes(ctx context.Context, root string) string {
-	var all []pr // gh lists by when each opened, so the first 50 are --outcomes' prs
+// --outcomes counts them, whose fix merged since root's last wrap, or since
+// the session started when root has none, with who reviewed the escaped
+// PR, then the step. A PR no one reviewed escaped no review. Once every
+// read succeeds, it records this wrap's time for the next. When GitHub, bd or git cannot answer, it
+// says so in one line; it never fails wrap.
+func newEscapes(ctx context.Context, root, since string) string {
+	last := filepath.Join(stateDir(), "wrap", strings.ReplaceAll(root, "/", "-"))
+	if b, err := os.ReadFile(last); err == nil {
+		since = strings.TrimSpace(string(b))
+	}
+	after, _ := time.Parse(time.RFC3339, since)
+	now := time.Now().UTC() // before the reads, so a fix merged during them is listed next time
+	var all []pr            // gh lists by when each opened, so the first 50 are --outcomes' prs
 	if err := ghJSON(ctx, &all, "pr", "list", "--state", "merged", "--limit", "500", "--json", "number,title,mergedAt,body,reviews,comments"); err != nil {
 		return "escapes not read: " + err.Error() + "\n"
 	}
@@ -186,22 +186,15 @@ func newEscapes(ctx context.Context, root string) string {
 	if err != nil {
 		return "escapes not read: " + err.Error() + "\n"
 	}
-	src, _ := os.ReadFile(filepath.Join(root, findingsFile)) // no file names no escape
-	named := map[escape]bool{}
-	for _, m := range retired.FindAllStringSubmatch(string(src), -1) {
-		p, _ := strconv.Atoi(m[1])
-		f, _ := strconv.Atoi(m[2])
-		named[escape{f, p}] = true
-	}
-	var es []escape
-	for _, e := range blamed(all, read) {
-		if !named[e] {
-			es = append(es, e)
-		}
-	}
 	byNum := map[int]pr{}
 	for _, p := range all {
 		byNum[p.Number] = p
+	}
+	var es []escape
+	for _, e := range blamed(all, read) {
+		if byNum[e.fix].MergedAt.After(after) {
+			es = append(es, e)
+		}
 	}
 	var missed []pr
 	for _, e := range es {
@@ -213,16 +206,19 @@ func newEscapes(ctx context.Context, root string) string {
 	if err != nil {
 		return "escapes not read: " + err.Error() + "\n"
 	}
+	_ = os.MkdirAll(filepath.Dir(last), 0o755) // a failed write lists these again next wrap
+	_ = os.WriteFile(last, []byte(now.Format(time.RFC3339)+"\n"), 0o644)
 	var lines []string
 	for _, e := range es {
-		by := cmp.Or(strings.Join(reviewers(byNum[e.pr], remarks[e.pr]), ", "), "no one")
-		lines = append(lines, fmt.Sprintf("fix #%d blames #%d, reviewed by %s", e.fix, e.pr, by))
+		if by := reviewers(byNum[e.pr], remarks[e.pr]); len(by) > 0 {
+			lines = append(lines, fmt.Sprintf("fix #%d blames #%d, reviewed by %s", e.fix, e.pr, strings.Join(by, ", ")))
+		}
 	}
 	if len(lines) == 0 {
 		return ""
 	}
-	return group("review escapes not yet in findings.md", lines) +
-		"step: add each bug's kind to " + findingsFile + ", as - #<pr>→#<fix> `<file>`: the bug's kind, and the shape of code it hid in.\n"
+	return group("review escapes since the last wrap", lines) +
+		"step: add each bug's kind to sdlc's skills/review/references/findings.md, as - #<pr>→#<fix> `<file>`: the bug's kind, and the shape of code it hid in.\n"
 }
 
 // sessionStart is the time of the first entry in the transcript f, as
