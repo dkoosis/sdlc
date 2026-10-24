@@ -391,7 +391,7 @@ func commitOn(t *testing.T, at time.Time, files map[string]string) {
 // The report ends with a line for each North Star measure, in its order.
 // Rework counts the PRs merged in each 30-day window and the reworked
 // among them (#3, 70 days back, is in neither); a measure with no input,
-// no session time, transcripts not read or no commit 30 days old, says
+// no session time or Next, transcripts not read or no commit 30 days old, says
 // so, never 0.
 func TestOutcomesNorthStar(t *testing.T) {
 	t.Chdir(t.TempDir())
@@ -402,9 +402,9 @@ func TestOutcomesNorthStar(t *testing.T) {
 	commitOn(t, now.AddDate(0, 0, -1), map[string]string{"SPEC.md": "**R1.** It MUST do a.\n", "cmd/sdlc/a.go": "package a\n", "skills/x/SKILL.md": "# x\n"})
 	ago := func(d int) time.Time { return now.AddDate(0, 0, -d) }
 	prs := []pr{{Number: 1, MergedAt: ago(2)}, {Number: 2, MergedAt: ago(40)}, {Number: 3, MergedAt: ago(70)}, {Number: 4, MergedAt: ago(45)}}
-	got := starLines(t.Context(), prs, map[int]string{1: "fixed by #9", 2: "fixed by #9", 3: "fixed by #9"}, valueMeasure(t.TempDir(), nil, now), now)
+	got := starLines(t.Context(), prs, map[int]string{1: "fixed by #9", 2: "fixed by #9", 3: "fixed by #9"}, valueMeasure(sessions{}, nil, now), rightWork(sessions{}, nil, nil, now), now)
 	want := "North Star, value per minute and dollar: no data, no session time in the last 60 days\n" +
-		"North Star, right work at start: no data, transcripts are not read yet (sdlc-sku.3)\n" +
+		"North Star, right work at start: no data, no session with a Next in the last 60 days\n" +
 		"North Star, changes need no follow-up fix: 1 of 1 PRs reworked in the last 30 days; 1 of 2 in the 30 before\n" +
 		"North Star, dk asked only when needed: no data, transcripts are not read yet (sdlc-sku.4)\n" +
 		"North Star, dk can hold the whole system in mind: now 1 lines of Go, 1 requirements in 5 words, 1 skills; no commit on main 30 days old\n"
@@ -485,15 +485,75 @@ func TestValuePerHour(t *testing.T) {
 		before: "1 beads closed in 0.5 session hours, 2.00 an hour, and 0.500 a notional dollar ($2.00 notional) in the 30 before",
 		note:   "1 unreadable transcripts skipped; 1 headless sessions counted in their window, as no transcript names the session that started one",
 	}
-	if got := valueMeasure(folder, closed, now); got != want {
+	if got := valueMeasure(readSessions(folder, now), closed, now); got != want {
 		t.Errorf("valueMeasure =\n%+v\nwant\n%+v", got, want)
 	}
 	write("c.jsonl", line(at(3, 0))+said(at(3, 6), "n1", "claude-opus-5-5", "")+said(at(3, 12), "n2", "claude-x-9", opus))
-	got := valueMeasure(folder, closed, now)
+	got := valueMeasure(readSessions(folder, now), closed, now)
 	if got.now != "2 beads closed in 0.9 session hours, 2.31 an hour in the last 30 days" {
 		t.Errorf("with no price, now = %q", got.now)
 	}
 	if !strings.HasPrefix(got.note, "no data for dollars: a reply in c.jsonl has no usage, model claude-x-9 is not in the price table; ") {
 		t.Errorf("with no price, note = %q", got.note)
+	}
+}
+
+// The share of sessions whose first sdlc start, ship or merge acts on the
+// bead or PR the banner's Next named, in each 30-day window (nug
+// d2cbc2487203). Only the first counts; ship acts on its branch's bead, and
+// a merge on the Next's bead's PR; sdlc named in a string, or run with
+// --help, is no work; another tool's input in the reply hides nothing; a
+// word such as non-nil in the Next is no bead. A session with no first work is counted
+// apart, not as a miss; one with no Next naming a bead or PR gives no data
+// and is counted in the note; headless sessions and subagents are left out.
+func TestFirstWork(t *testing.T) {
+	now := time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC)
+	folder := t.TempDir()
+	at := func(d int) string { return now.AddDate(0, 0, -d).Format(time.RFC3339) }
+	banner := func(d int, next string) string {
+		return `{"type":"attachment","timestamp":"` + at(d) + `","attachment":{"hookEvent":"SessionStart","stdout":"{\"hookSpecificOutput\":{\"additionalContext\":\"▌ ★ goal\\n\\n▶ Next ` + next + `\\n  why: it is next\"}}"}}` + "\n"
+	}
+	call := func(d int, branch, name, input string) string {
+		return `{"type":"assistant","timestamp":"` + at(d) + `","gitBranch":"` + branch + `","message":{"model":"claude-opus-5-5","content":[{"type":"text","text":"so"},{"type":"tool_use","name":"` + name + `","input":` + input + `}]}}` + "\n"
+	}
+	bash := func(d int, command string) string { return call(d, "main", "Bash", `{"command":"`+command+`"}`) }
+	write := func(name string, lines ...string) {
+		must(t, os.MkdirAll(filepath.Dir(filepath.Join(folder, name)), 0o755))
+		must(t, os.WriteFile(filepath.Join(folder, name), []byte(strings.Join(lines, "")), 0o644))
+	}
+	// The last 30 days: 4 of 5 act on the Next, 1 has no first work.
+	write("a.jsonl", banner(1, "(build): fix the non-nil bug; start sdlc-abc.1: a"), strings.Replace(bash(1, "cd /x && bin/sdlc start sdlc-abc.1"), `[{"type":"text"`, `[{"type":"tool_use","name":"mcp__x","input":{"args":["a"],"command":{}}},{"type":"text"`, 1))
+	write("b.jsonl", banner(1, "(build): start sdlc-abc.1: a"), bash(1, "sdlc start sdlc-xyz.2 && sdlc start sdlc-abc.1"), bash(1, "sdlc start sdlc-abc.1"))
+	write("c.jsonl", banner(2, "(ship): merge #7: sdlc merge 7"), call(2, "main", "Skill", `{"skill":"sdlc:merge","args":"7"}`))
+	write("d.jsonl", banner(3, "(build): continue sdlc-abc.2: b"), call(3, "sdlc-abc.2-b", "Bash", `{"command":"sdlc ship --commit /tmp/msg"}`))
+	write("e.jsonl", banner(4, "(test): dk merges sdlc-abc.3's PR"), bash(4, "bin/sdlc merge 12"))
+	write("f.jsonl", banner(5, "(build): start sdlc-abc.1: a"), bash(5, "bin/sdlc --outcomes; bin/sdlc start --help 2>&1"), bash(5, `bd create \"t\" -d \"a\nsdlc start sdlc-abc.1\"`), call(5, "main", "Skill", `{"skill":"sdlc:pr"}`))
+	// The 30 before: 1 of 2; the ship closes another bead.
+	write("g.jsonl", banner(40, "(build): start sdlc-abc.4: c"), bash(40, "sdlc ship --commit /tmp/m --closes sdlc-abc.5"))
+	write("h.jsonl", banner(41, "(build): start sdlc-abc.4: c"), bash(41, "sdlc start sdlc-abc.4"))
+	// Counted apart: a Next that names neither, and no banner; 70 days back is in no window.
+	write("i.jsonl", banner(1, "(discover): dk names the next epic's goal"), bash(1, "sdlc start sdlc-abc.1"))
+	write("j.jsonl", bash(1, "sdlc start sdlc-abc.1"))
+	write("k.jsonl", bash(70, "sdlc start sdlc-abc.1"))
+	// Left out: a headless session and a subagent.
+	write("l.jsonl", strings.Replace(banner(1, "(build): start sdlc-abc.1: a"), `"type":"attachment"`, `"type":"attachment","entrypoint":"sdk-cli"`, 1), bash(1, "sdlc start sdlc-xyz.2"))
+	write("a/subagents/s.jsonl", bash(1, "sdlc start sdlc-xyz.2"))
+	known := []bead{{ID: "sdlc-zzz.1"}}
+	prs := []pr{{Number: 12, Branch: "sdlc-abc.3-d"}, {Number: 7, Branch: "sdlc-abc.9-e"}}
+	want := measure{
+		name:   "right work at start",
+		now:    "4 of 5 sessions' first work acted on the Next, 1 with no first work, in the last 30 days",
+		before: "1 of 2 sessions' first work acted on the Next, 0 with no first work, in the 30 before",
+		note:   "2 sessions with no Next naming a bead or PR not counted",
+	}
+	if got := rightWork(readSessions(folder, now), prs, known, now); got != want {
+		t.Errorf("rightWork =\n%+v\nwant\n%+v", got, want)
+	}
+	if got := rightWork(readSessions(folder, now.AddDate(0, 0, -30)), prs, known, now.AddDate(0, 0, -30)); got.before != "no session with a Next in the 30 before" {
+		t.Errorf("with no session 30 to 60 days back, before = %q", got.before)
+	}
+	got := starLines(t.Context(), nil, nil, measure{name: "v", none: "x"}, want, now)
+	if !strings.Contains(got, "North Star, right work at start: 4 of 5 sessions' first work acted on the Next, 1 with no first work, in the last 30 days; 1 of 2 sessions' first work acted on the Next, 0 with no first work, in the 30 before; 2 sessions with no Next naming a bead or PR not counted\n") {
+		t.Errorf("starLines =\n%s", got)
 	}
 }
