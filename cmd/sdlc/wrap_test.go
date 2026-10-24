@@ -71,13 +71,17 @@ func TestChanges(t *testing.T) {
 }
 
 // Outside a git repo, as in a nugbase with no .git, wrap lists no git
-// changes and does not fail.
+// changes and does not fail; when git itself cannot run, it fails.
 func TestSessionChangesOutsideGit(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(t.TempDir()))
 	got, err := sessionChanges(t.Context(), "2026-10-24T00:00:00Z")
 	if err != nil || got != "" {
 		t.Errorf("sessionChanges = %q, %v; want no changes and no error", got, err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	if _, err := sessionChanges(t.Context(), "2026-10-24T00:00:00Z"); err == nil {
+		t.Error("sessionChanges with no git on PATH returned no error")
 	}
 }
 

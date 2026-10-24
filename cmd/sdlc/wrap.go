@@ -379,10 +379,13 @@ func readGate(ctx context.Context, s state, since string) (gate, error) {
 
 // sessionChanges is changes since the last commit before since. Outside a
 // git repo, as in a nugbase with no .git, there is nothing to diff and it
-// lists nothing.
+// lists nothing; any other git failure is an error.
 func sessionChanges(ctx context.Context, since string) (string, error) {
 	if _, err := command(ctx, "git", "rev-parse", "--git-dir"); err != nil {
-		return "", nil
+		if strings.Contains(err.Error(), "not a git repository") {
+			return "", nil
+		}
+		return "", err
 	}
 	base, err := command(ctx, "git", "rev-list", "-1", "--before="+since, "HEAD")
 	if err != nil {
