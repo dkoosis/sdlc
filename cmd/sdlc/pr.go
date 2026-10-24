@@ -139,16 +139,15 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 	return step{stage: "ship", do: "merge #" + n + ": sdlc merge " + n, why: why}, true
 }
 
-// waitsOn is what an open PR waits on before it may merge (draft, conflicts,
-// failing, changes, hung, unknown, running, dk, ask, wait, finding or behind, and "" when it may
-// merge), the bot to ask or wait for, and why, in merge's words. It is the
-// one order the banner (prNext), merge and the sweep (sweepStep)
-// read: a draft, which its author has not called done, a conflict with main, failing CI, changes requested, a check
-// running over hangsAfter, a conflict
-// GitHub has not yet ruled out, running CI, the bot its rating calls
-// for, a finding with no reply or resolution, dk's review, then a head
-// behind main, whose green CI ran on an older main. The banner has no
-// threads and does not ask how far behind a head is.
+// waitsOn is what an open PR waits on before it may merge, the bot to ask
+// or wait for, and why, in merge's words; what is "" when it may merge. It
+// is the one order the banner (prNext), merge and the sweep (sweepStep)
+// read: a draft, a conflict with main, failing CI, changes requested, a
+// check running over hangsAfter (hung), a conflict GitHub has not yet ruled
+// out (unknown), running CI, the bot its rating calls for (ask or wait), a
+// finding with no reply or resolution, dk's review, then a head behind main,
+// whose green CI ran on an older main. The banner has no threads and does
+// not ask how far behind a head is.
 func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bot, why string) {
 	n := strconv.Itoa(p.Number)
 	now := time.Now()
