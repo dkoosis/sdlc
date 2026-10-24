@@ -810,6 +810,79 @@ func TestScenarioTitle(t *testing.T) {
 	}
 }
 
+// Ship keeps its title read's flag on the branch: the better title the
+// reader gave, or a title that passed or was declined, passes with no model
+// run, also when ship runs again; any other title is read with the flag, so
+// the reader judges it against its own suggestion; neither sdlc title nor
+// another branch reads the flag.
+func TestScenarioTitleKeepsItsFlag(t *testing.T) {
+	const shape = "Ship reads the title.\n\nMeets R1.\n\n- [x] ship reads the title. `TestShip`\n"
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.bd("update", bead, "--acceptance", "ship reads the title.")
+	branch := func(name string) {
+		w.git("switch", "-q", "-c", name)
+		w.write("gh/pr-view-"+name, strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+	}
+	better := "SPEC.md requires a second agent"
+	answer := func(flag string) {
+		a, _ := json.Marshal(`[{"id":"title","reads_as":"a check","flag":` + flag + `,"reason":"rule 5: made up.","better":"` + better + `"}]`)
+		w.script("claude", noPlugins+`p=$(cat); case "$p" in *"You read titles cold"*) printf %s "$p" > "$WORLD/prompt"; printf '%s\n' '{"type":"result","result":`+string(a)+`}';; esac`)
+	}
+	prompt := func() string { p, _ := os.ReadFile(w.dir + "/prompt"); return string(p) }
+	ship := func(title string, more ...string) (string, error) {
+		return w.sdlc(shape, append([]string{"ship", "--closes", bead, "--title", "docs: " + title}, more...)...)
+	}
+	const earlier = `This title replaces "a non-builder verifies it", which an earlier read flagged: rule 5: made up. It gave the better title "SPEC.md requires a second agent".`
+	branch(bead + "-a")
+	answer("true")
+	if _, err := ship("a non-builder verifies it"); err == nil || strings.Contains(prompt(), "an earlier read flagged") {
+		t.Fatalf("a first read: %v\n%s", err, prompt())
+	}
+	if _, err := ship("a builder never verifies it"); err == nil || !strings.Contains(prompt(), earlier) {
+		t.Fatalf("a second read was not given the earlier flag: %v\n%s", err, prompt())
+	}
+	if _, err := w.sdlc("", "title", "a third title"); err == nil || strings.Contains(prompt(), "an earlier read flagged") {
+		t.Errorf("sdlc title read ship's flag: %v\n%s", err, prompt())
+	}
+	if got, err := ship("a builder never verifies it", "--despite", "title: dk chose it"); err != nil || !strings.Contains(got, "declined: dk chose it") {
+		t.Fatalf("--despite: %v\n%s", err, got)
+	}
+	const unread = "title read: $0.00, fable: not flagged: the last read on this branch gave or passed it\n"
+	retry := func(title, why string) { // a ship a later step refused keeps its title
+		t.Helper()
+		w.git("push", "-q", "origin", "--delete", bead+"-a")
+		w.script("claude", noPlugins+"exit 1")
+		if got, err := ship(title); err != nil || !strings.HasPrefix(got, unread) {
+			t.Errorf("%s: %v\n%s", why, err, got)
+		}
+		w.git("push", "-q", "origin", "--delete", bead+"-a")
+		answer("true")
+	}
+	retry("a builder never verifies it", "a declined title, shipped again")
+	if _, err := ship("SPEC.md requires a second agent"); err == nil || strings.Contains(prompt(), "an earlier read flagged") {
+		t.Fatalf("a declined title's flag was read: %v\n%s", err, prompt())
+	}
+	w.script("claude", noPlugins+"exit 1") // the suggestion passes with no read
+	if got, err := ship("spec.md requires a second agent"); err != nil || !strings.HasPrefix(got, unread) {
+		t.Errorf("the reader's own suggestion: %v\n%s", err, got)
+	}
+	retry("spec.md requires a second agent", "the suggestion, shipped again")
+	answer("true")
+	_, _ = ship("a non-builder verifies it")
+	better = "" // a flag with no better title frames no comparison
+	answer("true")
+	_, _ = ship("a builder verifies it")
+	if _, _ = ship("a builder verifies it now"); !strings.Contains(prompt(), `This title replaces "a builder verifies it", which an earlier read flagged: rule 5: made up.`+"\nThe titles:") {
+		t.Errorf("a flag with no better title: %s", prompt())
+	}
+	branch(bead + "-b")
+	answer("false")
+	if _, err := ship("a builder verifies it"); err != nil || strings.Contains(prompt(), "an earlier read flagged") {
+		t.Errorf("another branch's flag was read: %v\n%s", err, prompt())
+	}
+}
+
 // ship asks the bot whose turn the PR is as soon as it opens it, so a PR
 // dk merges on GitHub has had its bot asked before any sweep or merge runs
 // (sdlc-sow.12); TestReviewer and TestBenchNotices hold which bot, if any.

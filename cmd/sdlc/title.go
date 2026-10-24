@@ -2,10 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 var prTitle = regexp.MustCompile(`^(feat|fix|docs|refactor|test|chore|perf|build|ci|style|revert)(\([^)]*\))?!?: (.+)$`)
@@ -34,7 +38,7 @@ type Title struct {
 // run prints what the read says and returns 1 when the reader flags the
 // title, 0 when it passes or the read cannot run.
 func (t Title) run(ctx context.Context, out io.Writer) int {
-	said, flagged := readTitle(ctx, t.Parent, t.Text)
+	said, flagged := readTitle(ctx, t.Parent, t.Text, flagFile{}) // each title a recipe reads is new work
 	_ = write(out, said)
 	if flagged {
 		return 1
@@ -48,7 +52,14 @@ func (t Title) run(ctx context.Context, out io.Writer) int {
 // says, in one line, the read's cost, in a form the sweep adds to what it
 // spent (reviewCost), then "not flagged", "not read" with why, or
 // "flagged" with the reader's reason, which gives a better title.
-func readTitle(ctx context.Context, parent, title string) (said string, flagged bool) {
+//
+// A fresh reader can flag the better title it gave a moment before, so ship
+// passes last, its branch's flag file (lastFlag): the better title the last
+// read gave, or a title that passed or was declined, passes with no model
+// run, so a ship refused later, by its review, keeps its title; any other
+// title is read with the last flag, so the reader judges it against its own
+// suggestion. A zero last keeps nothing.
+func readTitle(ctx context.Context, parent, title string, last flagFile) (said string, flagged bool) {
 	epic := "none"
 	if parent != "" {
 		var e []bead
@@ -61,17 +72,68 @@ func readTitle(ctx context.Context, parent, title string) (said string, flagged 
 		}
 		epic = e[0].Title
 	}
+	if prior, ok := last.read(); ok && prior.Better != "" && strings.EqualFold(strings.TrimSpace(prior.Better), strings.TrimSpace(title)) {
+		return fmt.Sprintf("title read: $0.00, %s: not flagged: the last read on this branch gave or passed it\n", coldReadModel), false
+	}
+	earlier := ""
+	if prior, ok := last.read(); ok && prior.Reason != "" {
+		earlier = fmt.Sprintf("This title replaces %q, which an earlier read flagged: %s\n", prior.Title, prior.Reason)
+		if prior.Better != "" {
+			earlier = strings.TrimSuffix(earlier, "\n") + fmt.Sprintf(" It gave the better title %q. Flag this title only for a fault that better title does not share.\n", prior.Better)
+		}
+	}
 	root, _ := command(ctx, "git", "rev-parse", "--show-toplevel")
-	reasons, cost, err := readTitles(ctx, northStar(ctx, root).text, []titled{{"title", epic, title}})
+	flags, cost, err := readTitles(ctx, northStar(ctx, root).text, []titled{{"title", epic, title}}, earlier)
 	said = fmt.Sprintf("title read: $%.2f, %s: ", cost, coldReadModel)
 	if err != nil {
 		return said + "not read: " + err.Error() + "\n", false
 	}
-	if len(reasons) == 0 {
+	if len(flags) == 0 {
+		last.settle(title)
 		return said + "not flagged\n", false
 	}
-	for _, why := range reasons { // one title, so a flag under any id is its
-		said += "flagged: " + why + "\n"
+	for _, f := range flags { // one title, so a flag under any id is its
+		said += "flagged: " + f.Reason + "\n"
+		last.keep(flaggedTitle{Title: title, Reason: f.Reason, Better: f.Better})
 	}
 	return said, true
 }
+
+// flaggedTitle is a title the reader flagged, its reason and better title;
+// a settled title is its Better alone.
+type flaggedTitle struct{ Title, Reason, Better, Branch string }
+
+// flagFile is where the worktree's last title flag is kept, and the branch
+// checked out, whose flag alone it reads; path is "" where none is kept.
+type flagFile struct{ path, branch string }
+
+// lastFlag is the worktree's flag file: sdlc-title-flag.json in its git dir.
+func lastFlag(ctx context.Context) flagFile {
+	dir, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-dir")
+	if err != nil {
+		return flagFile{}
+	}
+	branch, _ := command(ctx, "git", "branch", "--show-current")
+	return flagFile{filepath.Join(dir, "sdlc-title-flag.json"), branch}
+}
+
+// read is the flag kept on this branch, ok false when none is: a flag kept
+// on another branch was for other work.
+func (f flagFile) read() (t flaggedTitle, ok bool) {
+	if f.path == "" {
+		return t, false
+	}
+	data, err := os.ReadFile(f.path)
+	return t, err == nil && json.Unmarshal(data, &t) == nil && t.Branch == f.branch
+}
+
+// keep keeps t as the last flag; a flag it cannot keep is only not remembered.
+func (f flagFile) keep(t flaggedTitle) {
+	t.Branch = f.branch
+	if data, err := json.Marshal(t); f.path != "" && err == nil {
+		_ = os.WriteFile(f.path, data, 0o644)
+	}
+}
+
+// settle keeps title, which passed or was declined, as the branch's title.
+func (f flagFile) settle(title string) { f.keep(flaggedTitle{Better: title}) }
