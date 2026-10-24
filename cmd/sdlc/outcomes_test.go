@@ -391,7 +391,8 @@ func commitOn(t *testing.T, at time.Time, files map[string]string) {
 // The report ends with a line for each North Star measure, in its order.
 // Rework counts the PRs merged in each 30-day window and the reworked
 // among them (#3, 70 days back, is in neither); a measure with no input,
-// transcripts not read or no commit 30 days old, says so, never 0.
+// no session time, transcripts not read or no commit 30 days old, says
+// so, never 0.
 func TestOutcomesNorthStar(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("GIT_CONFIG_GLOBAL", gitConfig)
@@ -401,8 +402,8 @@ func TestOutcomesNorthStar(t *testing.T) {
 	commitOn(t, now.AddDate(0, 0, -1), map[string]string{"SPEC.md": "**R1.** It MUST do a.\n", "cmd/sdlc/a.go": "package a\n", "skills/x/SKILL.md": "# x\n"})
 	ago := func(d int) time.Time { return now.AddDate(0, 0, -d) }
 	prs := []pr{{Number: 1, MergedAt: ago(2)}, {Number: 2, MergedAt: ago(40)}, {Number: 3, MergedAt: ago(70)}, {Number: 4, MergedAt: ago(45)}}
-	got := starLines(t.Context(), prs, map[int]string{1: "fixed by #9", 2: "fixed by #9", 3: "fixed by #9"}, now)
-	want := "North Star, value per minute and dollar: no data, transcripts are not read yet (sdlc-sku.2)\n" +
+	got := starLines(t.Context(), prs, map[int]string{1: "fixed by #9", 2: "fixed by #9", 3: "fixed by #9"}, valueMeasure(t.TempDir(), nil, now), now)
+	want := "North Star, value per minute and dollar: no data, no session time in the last 60 days\n" +
 		"North Star, right work at start: no data, transcripts are not read yet (sdlc-sku.3)\n" +
 		"North Star, changes need no follow-up fix: 1 of 1 PRs reworked in the last 30 days; 1 of 2 in the 30 before\n" +
 		"North Star, dk asked only when needed: no data, transcripts are not read yet (sdlc-sku.4)\n" +
@@ -444,5 +445,55 @@ func TestSize(t *testing.T) {
 	}
 	if m != want {
 		t.Errorf("sizeMeasure =\n%+v\nwant\n%+v", m, want)
+	}
+}
+
+// Beads closed per session hour and per notional dollar, in each 30-day
+// window. A gap over 30 minutes adds no time; a reply written over two lines
+// counts once; a headless session's time and tokens count in the window, as
+// nothing names its parent; an unreadable transcript is skipped and counted.
+// A model with no price, or a reply with no usage, leaves the dollars with no
+// data and says why.
+func TestValuePerHour(t *testing.T) {
+	now := time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC)
+	folder := t.TempDir()
+	at := func(d int, min int) string {
+		return now.AddDate(0, 0, -d).Add(time.Duration(min) * time.Minute).Format(time.RFC3339)
+	}
+	line := func(when string) string { return `{"type":"user","timestamp":"` + when + `"}` + "\n" }
+	said := func(when, id, model, usage string) string {
+		return `{"type":"assistant","timestamp":"` + when + `","message":{"id":"` + id + `","model":"` + model + `"` + usage + `}}` + "\n"
+	}
+	write := func(name, s string) {
+		must(t, os.MkdirAll(filepath.Dir(filepath.Join(folder, name)), 0o755))
+		must(t, os.WriteFile(filepath.Join(folder, name), []byte(s), 0o644))
+	}
+	// 20 minutes and $4: the 40-minute gap adds nothing, m1 is one reply.
+	opus := `,"usage":{"input_tokens":1000000,"output_tokens":0}`
+	write("a.jsonl", line(at(1, 0))+said(at(1, 10), "m1", "claude-opus-5-5", opus)+said(at(1, 10), "m1", "claude-opus-5-5", opus)+line(at(1, 50))+line(at(1, 60)))
+	// A headless builder's 20 minutes and $1.
+	write("h.jsonl", `{"type":"user","entrypoint":"sdk-cli","timestamp":"`+at(1, 120)+`"}`+"\n"+said(at(1, 140), "m2", "claude-sonnet-5-5", `,"usage":{"output_tokens":100000}`))
+	// 30 minutes, a gap of exactly the limit, and $2 of input and cache read, 40 days back.
+	write("b.jsonl", line(at(40, 0))+said(at(40, 30), "m3", "claude-fable-5-1", `,"usage":{"input_tokens":100000,"cache_read_input_tokens":1000000}`))
+	// A subagent's cache writes, $0.33 (half cached for an hour), with its session.
+	write("a/subagents/s.jsonl", said(at(1, 0), "m4", "claude-haiku-5-5", `,"usage":{"cache_creation_input_tokens":2000000,"cache_creation":{"ephemeral_1h_input_tokens":1000000}}`)+line(at(1, 0)))
+	must(t, os.Mkdir(filepath.Join(folder, "unreadable.jsonl"), 0o755))
+	closed := []bead{{ClosedAt: at(2, 0)}, {ClosedAt: at(3, 0)}, {ClosedAt: at(35, 0)}, {ClosedAt: at(70, 0)}, {}}
+	want := measure{
+		name:   "value per minute and dollar",
+		now:    "2 beads closed in 0.7 session hours, 3.00 an hour, and 0.376 a notional dollar ($5.33 notional) in the last 30 days",
+		before: "1 beads closed in 0.5 session hours, 2.00 an hour, and 0.500 a notional dollar ($2.00 notional) in the 30 before",
+		note:   "1 unreadable transcripts skipped; 1 headless sessions counted in their window, as no transcript names the session that started one",
+	}
+	if got := valueMeasure(folder, closed, now); got != want {
+		t.Errorf("valueMeasure =\n%+v\nwant\n%+v", got, want)
+	}
+	write("c.jsonl", line(at(3, 0))+said(at(3, 6), "n1", "claude-opus-5-5", "")+said(at(3, 12), "n2", "claude-x-9", opus))
+	got := valueMeasure(folder, closed, now)
+	if got.now != "2 beads closed in 0.9 session hours, 2.31 an hour in the last 30 days" {
+		t.Errorf("with no price, now = %q", got.now)
+	}
+	if !strings.HasPrefix(got.note, "no data for dollars: a reply in c.jsonl has no usage, model claude-x-9 is not in the price table; ") {
+		t.Errorf("with no price, note = %q", got.note)
 	}
 }

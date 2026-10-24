@@ -55,26 +55,93 @@ type recap struct {
 	text string
 }
 
-// recapIn is the newest recap in the transcript f; a recap with no readable
-// time is not one.
+// recapIn is the newest recap in the transcript f (readTranscript).
 func recapIn(f string) recap {
-	var last recap
+	t, _ := readTranscript(f)
+	return t.recap
+}
+
+// transcript is what sdlc reads of one transcript: its newest recap, a
+// recap with no readable time not being one; the time of each line; each
+// assistant reply; and whether a headless claude (entrypoint sdk-cli) wrote
+// it. The format is undocumented: one JSON line per event.
+type transcript struct {
+	recap    recap
+	times    []time.Time
+	replies  []reply
+	headless bool
+}
+
+// reply is an assistant reply: when, the model, and its tokens (nil when
+// the line carries none). A reply written over several lines is one.
+type reply struct {
+	at    time.Time
+	model string
+	used  *tokens
+}
+
+// tokens is a reply's usage; Cache.Hour is the part of Write cached for
+// an hour.
+type tokens struct {
+	Input  int `json:"input_tokens"`
+	Output int `json:"output_tokens"`
+	Write  int `json:"cache_creation_input_tokens"`
+	Read   int `json:"cache_read_input_tokens"`
+	Cache  struct {
+		Hour int `json:"ephemeral_1h_input_tokens"`
+	} `json:"cache_creation"`
+}
+
+// readTranscript reads the transcript f once. Only a recap or an assistant
+// line is decoded; the others give only their time.
+func readTranscript(f string) (transcript, error) {
+	var t transcript
 	src, err := os.ReadFile(f)
 	if err != nil {
-		return last
+		return t, err
 	}
+	byID := map[string]int{}
 	for line := range strings.Lines(string(src)) {
-		if !strings.Contains(line, `"away_summary"`) {
+		if _, rest, ok := strings.Cut(line, `"timestamp":"`); ok {
+			if at, err := time.Parse(time.RFC3339, rest[:strings.IndexByte(rest+`"`, '"')]); err == nil {
+				t.times = append(t.times, at)
+			}
+		}
+		if !t.headless && strings.Contains(line, `"entrypoint":"sdk-cli"`) {
+			t.headless = true
+		}
+		if strings.Contains(line, `"away_summary"`) {
+			var e struct{ Subtype, Content, Timestamp string }
+			if decode(line, &e) != nil || e.Subtype != "away_summary" || e.Content == "" {
+				continue
+			}
+			at, err := time.Parse(time.RFC3339, e.Timestamp)
+			if err == nil && at.After(t.recap.at) {
+				t.recap = recap{at: at, text: strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(e.Content), "(disable recaps in /config)"))}
+			}
 			continue
 		}
-		var e struct{ Subtype, Content, Timestamp string }
-		if decode(line, &e) != nil || e.Subtype != "away_summary" || e.Content == "" {
+		if !strings.Contains(line, `"type":"assistant"`) {
 			continue
 		}
-		at, err := time.Parse(time.RFC3339, e.Timestamp)
-		if err == nil && at.After(last.at) {
-			last = recap{at: at, text: strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(e.Content), "(disable recaps in /config)"))}
+		var e struct {
+			Type, Timestamp string
+			Message         struct {
+				ID, Model string
+				Usage     *tokens
+			}
 		}
+		if decode(line, &e) != nil || e.Type != "assistant" || e.Message.Model == "<synthetic>" { // Claude Code's own note, no model's reply
+			continue
+		}
+		at, _ := time.Parse(time.RFC3339, e.Timestamp)
+		r := reply{at: at, model: e.Message.Model, used: e.Message.Usage}
+		if i, ok := byID[e.Message.ID]; ok && e.Message.ID != "" {
+			t.replies[i] = r
+			continue
+		}
+		byID[e.Message.ID] = len(t.replies)
+		t.replies = append(t.replies, r)
 	}
-	return last
+	return t, nil
 }
