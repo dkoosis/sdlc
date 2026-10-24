@@ -300,7 +300,7 @@ func TestFixPromptFitsTheWait(t *testing.T) {
 		pr                pr
 	}{
 		{"conflicts", "rebasing it onto main", "git rebase origin/main", pr{Number: 9, Mergeable: "CONFLICTING", Checks: []check{{Conclusion: "FAILURE"}}}},
-		{"CI failing", "fixing its CI", "gh run view <run id> --log-failed", pr{Number: 9, Checks: []check{{Status: "COMPLETED", Conclusion: "FAILURE"}}}},
+		{"CI failing", "fixing its CI", "gh run rerun <run id> --failed", pr{Number: 9, Checks: []check{{Status: "COMPLETED", Conclusion: "FAILURE"}}}},
 		{"findings", "answering its review", "/sdlc:findings", pr{Number: 9, Checks: []check{{Status: "COMPLETED", Conclusion: "SUCCESS"}}}},
 	} {
 		doing, prompt := fixPrompt(tt.pr)
