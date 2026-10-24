@@ -16,8 +16,8 @@ import (
 // outcomes is the review metric: each reviewer's addressed findings and
 // their cost, over the last ownWindow PRs it reviewed; and over the last 50
 // merged PRs, its escape ratio and the rework rate by rating: whether a revert or a bug fix that blames
-// it came within escapeWindow. A fix is a merged PR that closed a bug bead;
-// a fix: commit that closes none is follow-on work. Then each handoff, and
+// it came within escapeWindow. A fix is a merged PR titled fix: … or one
+// that closed a bug bead. Then each handoff, and
 // last, each checked bot's pace, from its last recorded quota.
 func outcomes(ctx context.Context) (string, error) {
 	var prs []pr
@@ -60,7 +60,7 @@ func outcomes(ctx context.Context) (string, error) {
 	}
 	own := lastReviewed(all, remarks) // again, so dk's inline findings count, on the PRs read
 	t := count(prs, all, remarks, commits)
-	es := blamed(prs, fixes)
+	es := blamed(all, fixes) // escaped and reworked count only those on prs
 	var b strings.Builder
 	rework := reworked(prs, reverts(log, all), es)
 	b.WriteString(prLines(prs, rework))
@@ -396,16 +396,15 @@ func addressed(own map[string][]pr, all []pr, remarks map[int][]remark, commits 
 
 // escapeWindow is how long before a bug fix a PR that wrote its lines
 // merged, for the fix to count as a bug that escaped the PR's review
-// (ISBSG's 30 days).
-const escapeWindow = 30 * 24 * time.Hour
+// (R30's 14 days).
+const escapeWindow = 14 * 24 * time.Hour
 
 // escape is a bug fix and a PR it blames, by number.
 type escape struct{ fix, pr int }
 
 // blamed is each fix and each of prs it blames, by fix then PR: the PR
 // merged within escapeWindow before the fix and wrote a code line the fix
-// deleted or changed (readFixes). A PR outside prs is not listed, as its
-// reviews are not read.
+// deleted or changed (readFixes).
 func blamed(prs []pr, fixes []fix) []escape {
 	var out []escape
 	for _, f := range fixes {
@@ -605,7 +604,7 @@ func followed(hs []handoff, byID map[string]bead, prs []pr, now time.Time) strin
 	return b.String()
 }
 
-// fix is a merged PR that closed a bug bead: its number, when it merged,
+// fix is a merged PR titled fix: … or that closed a bug bead: its number, when it merged,
 // and the PRs that wrote the code lines it changed or removed, each as
 // "(#N)".
 type fix struct {
@@ -614,8 +613,8 @@ type fix struct {
 	wrote  []string
 }
 
-// bugFixes is the PRs among all, merged after the oldest of prs, whose body
-// closes a bead of type bug. gh lists PRs by when they were opened, so a fix
+// bugFixes is the PRs among all, merged after the oldest of prs, whose
+// title's type is fix or whose body closes a bead of type bug. gh lists PRs by when they were opened, so a fix
 // opened before the oldest of prs can still have merged after it.
 func bugFixes(all, prs []pr, byID map[string]bead) []pr {
 	var since time.Time
@@ -626,7 +625,7 @@ func bugFixes(all, prs []pr, byID map[string]bead) []pr {
 	}
 	var out []pr
 	for _, p := range all {
-		if p.MergedAt.After(since) && slices.ContainsFunc(closes(p.Body), func(id string) bool { return byID[id].Type == "bug" }) {
+		if p.MergedAt.After(since) && (strings.HasPrefix(p.Title, "fix:") || slices.ContainsFunc(closes(p.Body), func(id string) bool { return byID[id].Type == "bug" })) {
 			out = append(out, p)
 		}
 	}

@@ -50,17 +50,34 @@ func TestBugFixesOutsidePage(t *testing.T) {
 	}
 }
 
-// A later fix: commit on main whose PR closes no bug bead is no fix.
-func TestFixCommitNoBug(t *testing.T) {
+// A fix is a later merged PR titled fix: …, whether or not it closes a bug
+// bead (#9, #10), or one that closes a bug bead under another type (#11);
+// a feat: PR closing a task is not (#8). A fix blames only a PR merged
+// within 14 days before it: #12 blames #3, merged 10 days before, and #13,
+// 20 days after #3, blames none.
+func TestBugFixesByTitle(t *testing.T) {
 	merged := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
-	byID := map[string]bead{"sdlc-a": {ID: "sdlc-a", Type: "task"}}
+	byID := map[string]bead{"sdlc-a": {ID: "sdlc-a", Type: "task"}, "sdlc-b": {ID: "sdlc-b", Type: "bug"}}
 	prs := []pr{
-		{Number: 10, Title: "fix: follow-on", MergedAt: merged.Add(time.Hour), Body: "Closes: sdlc-a"},
+		{Number: 11, Title: "refactor: the bug", MergedAt: merged.Add(3 * time.Hour), Body: "Closes: sdlc-b"},
+		{Number: 10, Title: "fix: follow-on", MergedAt: merged.Add(2 * time.Hour), Body: "Closes: sdlc-a"},
 		{Number: 9, Title: "fix: no bead", MergedAt: merged.Add(time.Hour)},
-		{Number: 3, MergedAt: merged},
+		{Number: 8, Title: "feat: more", MergedAt: merged.Add(time.Hour), Body: "Closes: sdlc-a"},
+		{Number: 3, Title: "feat: a", MergedAt: merged},
 	}
-	if got := bugFixes(prs, prs, byID); len(got) != 0 {
-		t.Errorf("got %v, want no fix", got)
+	var got []int
+	for _, p := range bugFixes(prs, prs, byID) {
+		got = append(got, p.Number)
+	}
+	if !slices.Equal(got, []int{11, 10, 9}) {
+		t.Errorf("bugFixes = %v, want [11 10 9]", got)
+	}
+	fixes := []fix{
+		{number: 12, at: merged.AddDate(0, 0, 10), wrote: []string{"(#3)"}},
+		{number: 13, at: merged.AddDate(0, 0, 20), wrote: []string{"(#3)"}},
+	}
+	if got := blamed(prs, fixes); !slices.Equal(got, []escape{{12, 3}}) {
+		t.Errorf("blamed = %v, want [{12 3}]", got)
 	}
 }
 
@@ -155,7 +172,7 @@ func TestAddressed(t *testing.T) {
 // as a skill's markdown is code; in the same fix it reindents a line,
 // rewords a comment and changes a test, all #2's, and changes a line of
 // README.md and SPEC.md, docs, which blames no one. Each blamed pair is listed, and counts against each reviewer of the
-// blamed PR, merged within 30 days before the fix (#5 blames #1 40 days
+// blamed PR, merged within 14 days before the fix (#5 blames #1 40 days
 // late, so not), beside the findings it got addressed.
 func TestEscapes(t *testing.T) {
 	t.Chdir(t.TempDir())
@@ -255,7 +272,7 @@ func TestFollowed(t *testing.T) {
 
 // A PR is reworked when it is reverted, by a GitHub revert PR ("Reverts
 // o/r#N") or a git revert commit on main ("This reverts commit <hash>"),
-// or a bug fix blames it, within 30 days of its merge (#2's revert comes
+// or a bug fix blames it, within 14 days of its merge (#2's revert comes
 // 40 days on, so not); one both reverted and blamed (#1) is reworked once.
 // prLines shows each PR's snipe score, its rating level, a dash where it
 // has none, and what reworked it; then, for each level, how many of its
@@ -284,7 +301,7 @@ func TestRework(t *testing.T) {
 		"#3 feat: c: - medium, reverted by aaa\n" +
 		"#4 docs: d: - -, fixed by #7\n" +
 		"#5 feat: e: 0.50 high, clean\n" +
-		"reworked within 30 days: 3 of the last 5\n" +
+		"reworked within 14 days: 3 of the last 5\n" +
 		"rated high: 1 of 2 reworked\n" +
 		"rated low: 0 of 1 reworked\n" +
 		"rated medium: 1 of 1 reworked\n"
