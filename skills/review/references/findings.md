@@ -1,7 +1,9 @@
 # Findings earlier reviews made here
 
-The 19 findings bots left on sdlc PRs 202 to 222, each true. One line each:
-the bug's kind, and the shape of code it hid in.
+The 19 findings bots left on sdlc PRs 202 to 222, each true, then each
+review escape: a bug a later fix found in a merged PR. One line each: the
+bug's kind, and the shape of code it hid in. An escape's line names the PR
+and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 
 - #202 `pr.go`: an API's third state read as one of the other two: `mergeable` UNKNOWN (still being worked out) fell through to "CI running".
 - #204 `review.go`: a deleted file's lines lost: a diff parser took the path from `+++` only, which is `/dev/null` for a deletion.
@@ -22,3 +24,5 @@ the bug's kind, and the shape of code it hid in.
 - #219 `pr.go`: a retry that hangs on state the same pass removes: the bead closes, so a failed note is never tried again.
 - #221 `pr.go`: an error thrown away, so a failed read looks like an empty value and a permanent action is taken on the default.
 - #222 `sweep.go`: a timeout meant for one phase wraps the whole loop and kills the long phase after it.
+- #284→#289 `title.go`: a failed lookup read as an empty value: a parent epic bd could not show became "no epic", and the read passed a title its epic would flag.
+- #286→#288 `Makefile`: a path passed to a shell command unquoted: `basename $(CURDIR)` split on a space and took the second word as a suffix.

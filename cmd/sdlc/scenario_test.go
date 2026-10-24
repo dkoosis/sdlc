@@ -1922,6 +1922,33 @@ func TestScenarioWrap(t *testing.T) {
 	}
 }
 
+// wrap lists each review escape whose fix PR findings.md does not name yet,
+// with who reviewed the escaped PR, and the step that retires it: fix #2
+// changes a line #1 wrote, and cubic reviewed #1. Once findings.md names
+// #1→#2, wrap lists neither (sdlc-gtj.7, R33).
+func TestScenarioWrapListsEscapes(t *testing.T) {
+	w := newWorld(t)
+	w.env = append(w.env, "CLAUDE_CODE_SESSION_ID=s1")
+	w.write(strings.TrimPrefix(transcripts(w.dir, w.work), w.dir+"/")+"/s1.jsonl", `{"type":"user","timestamp":"2026-01-02T03:04:05.000Z"}`+"\n")
+	for _, c := range []struct{ subject, body string }{{"feat: a (#1)", "1"}, {"fix: a (#2)", "2"}} {
+		w.write("work/a.go", "package main\n\nfunc A() int {\n\treturn "+c.body+"\n}\n")
+		w.git("add", "-A")
+		w.git("commit", "-q", "-m", c.subject)
+	}
+	w.write("gh/pr-list-merged", `[{"number":2,"title":"fix: a","mergedAt":"2026-01-03T00:00:00Z"},
+{"number":1,"title":"feat: a","mergedAt":"2026-01-01T00:00:00Z","reviews":[{"author":{"login":"cubic-dev-ai"},"body":"ok"}]}]`)
+	escape := "review escapes not yet in findings.md:\n  fix #2 blames #1, reviewed by cubic\n"
+	step := "step: add each bug's kind to skills/review/references/findings.md"
+	got, err := w.sdlc("", "wrap")
+	if err != nil || !strings.Contains(got, escape) || !strings.Contains(got, step) {
+		t.Fatalf("got %v\n%s\nwant it to hold\n%s%s", err, got, escape, step)
+	}
+	w.write("work/skills/review/references/findings.md", "- #1→#2 `a.go`: a wrong number.\n")
+	if got, err := w.sdlc("", "wrap"); err != nil || strings.Contains(got, "blames") || strings.Contains(got, step) {
+		t.Errorf("findings.md names #2: got %v\n%s", err, got)
+	}
+}
+
 // wrap gives the session's bead titles one cold read, on fable with no
 // tools, telling it only title.md's rules and each title's id and epic, and prints each title it
 // flags with the reason: here a part named for the whole. When claude
