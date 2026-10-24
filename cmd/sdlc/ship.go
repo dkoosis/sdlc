@@ -209,7 +209,7 @@ func shipped(ctx context.Context, branch string, rated pr) string {
 
 // checkTitle gives the PR's title, the type cut, a cold read (readTitle)
 // with the branch's last flag, and refuses it when the reader flags it,
-// unless a --despite on "title" declines that, which drops the flag. A read
+// unless a --despite on "title" declines that, which settles the title. A read
 // that cannot run refuses nothing.
 func (s Ship) checkTitle(ctx context.Context, closes []bead) (string, error) {
 	_, title, _ := strings.Cut(s.Title, ": ")
@@ -223,7 +223,7 @@ func (s Ship) checkTitle(ctx context.Context, closes []bead) (string, error) {
 		return said, nil
 	}
 	if d, ok := s.declined([]string{"title"}); ok {
-		last.forget()
+		last.settle(title)
 		return strings.TrimSuffix(said, "\n") + "; declined: " + d + "\n", nil
 	}
 	return said, errors.New("not shipped: retitle it, or ship again with --despite 'title: <why it stands>'")

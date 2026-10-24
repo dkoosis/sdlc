@@ -54,10 +54,11 @@ func (t Title) run(ctx context.Context, out io.Writer) int {
 // "flagged" with the reader's reason, which gives a better title.
 //
 // A fresh reader can flag the better title it gave a moment before, so ship
-// passes last, its branch's flag file (lastFlag), which keeps a flag until a
-// title passes or is declined: the better title it gave passes with no model
-// run, and any other title is read with that flag, so the reader judges it
-// against its own suggestion. A zero last keeps nothing.
+// passes last, its branch's flag file (lastFlag): the better title the last
+// read gave, or a title that passed or was declined, passes with no model
+// run, so a ship refused later, by its review, keeps its title; any other
+// title is read with the last flag, so the reader judges it against its own
+// suggestion. A zero last keeps nothing.
 func readTitle(ctx context.Context, parent, title string, last flagFile) (said string, flagged bool) {
 	epic := "none"
 	if parent != "" {
@@ -72,11 +73,10 @@ func readTitle(ctx context.Context, parent, title string, last flagFile) (said s
 		epic = e[0].Title
 	}
 	if prior, ok := last.read(); ok && prior.Better != "" && strings.EqualFold(strings.TrimSpace(prior.Better), strings.TrimSpace(title)) {
-		last.forget()
-		return fmt.Sprintf("title read: $0.00, %s: not flagged: it is the better title the last read gave\n", coldReadModel), false
+		return fmt.Sprintf("title read: $0.00, %s: not flagged: the last read on this branch gave or passed it\n", coldReadModel), false
 	}
 	earlier := ""
-	if prior, ok := last.read(); ok {
+	if prior, ok := last.read(); ok && prior.Reason != "" {
 		earlier = fmt.Sprintf("This title replaces %q, which an earlier read flagged: %s It gave the better title %q. Flag this title only for a fault that better title does not share.\n", prior.Title, prior.Reason, prior.Better)
 	}
 	root, _ := command(ctx, "git", "rev-parse", "--show-toplevel")
@@ -86,7 +86,7 @@ func readTitle(ctx context.Context, parent, title string, last flagFile) (said s
 		return said + "not read: " + err.Error() + "\n", false
 	}
 	if len(flags) == 0 {
-		last.forget()
+		last.settle(title)
 		return said + "not flagged\n", false
 	}
 	for _, f := range flags { // one title, so a flag under any id is its
@@ -96,7 +96,8 @@ func readTitle(ctx context.Context, parent, title string, last flagFile) (said s
 	return said, true
 }
 
-// flaggedTitle is a title the reader flagged, its reason and better title.
+// flaggedTitle is a title the reader flagged, its reason and better title;
+// a settled title is its Better alone.
 type flaggedTitle struct{ Title, Reason, Better, Branch string }
 
 // flagFile is where the worktree's last title flag is kept, and the branch
@@ -131,9 +132,5 @@ func (f flagFile) keep(t flaggedTitle) {
 	}
 }
 
-// forget drops the flag kept, once a title passes.
-func (f flagFile) forget() {
-	if f.path != "" {
-		_ = os.Remove(f.path)
-	}
-}
+// settle keeps title, which passed or was declined, as the branch's title.
+func (f flagFile) settle(title string) { f.keep(flaggedTitle{Better: title}) }

@@ -810,10 +810,11 @@ func TestScenarioTitle(t *testing.T) {
 	}
 }
 
-// Ship keeps its title read's flag on the branch until a title passes or is
-// declined: the better title the reader gave passes with no model run, any
-// other title is read with the flag, so the reader judges it against its own
-// suggestion, and neither sdlc title nor another branch reads the flag.
+// Ship keeps its title read's flag on the branch: the better title the
+// reader gave, or a title that passed or was declined, passes with no model
+// run, also when ship runs again; any other title is read with the flag, so
+// the reader judges it against its own suggestion; neither sdlc title nor
+// another branch reads the flag.
 func TestScenarioTitleKeepsItsFlag(t *testing.T) {
 	const shape = "Ship reads the title.\n\nMeets R1.\n\n- [x] ship reads the title. `TestShip`\n"
 	w := newWorld(t)
@@ -846,15 +847,26 @@ func TestScenarioTitleKeepsItsFlag(t *testing.T) {
 	if got, err := ship("a builder never verifies it", "--despite", "title: dk chose it"); err != nil || !strings.Contains(got, "declined: dk chose it") {
 		t.Fatalf("--despite: %v\n%s", err, got)
 	}
-	w.git("push", "-q", "origin", "--delete", bead+"-a")
+	const unread = "title read: $0.00, fable: not flagged: the last read on this branch gave or passed it\n"
+	retry := func(title, why string) { // a ship a later step refused keeps its title
+		t.Helper()
+		w.git("push", "-q", "origin", "--delete", bead+"-a")
+		w.script("claude", noPlugins+"exit 1")
+		if got, err := ship(title); err != nil || !strings.HasPrefix(got, unread) {
+			t.Errorf("%s: %v\n%s", why, err, got)
+		}
+		w.git("push", "-q", "origin", "--delete", bead+"-a")
+		answer("true")
+	}
+	retry("a builder never verifies it", "a declined title, shipped again")
 	if _, err := ship("SPEC.md requires a second agent"); err == nil || strings.Contains(prompt(), "an earlier read flagged") {
-		t.Fatalf("a declined flag was kept: %v\n%s", err, prompt())
+		t.Fatalf("a declined title's flag was read: %v\n%s", err, prompt())
 	}
 	w.script("claude", noPlugins+"exit 1") // the suggestion passes with no read
-	if got, err := ship("spec.md requires a second agent"); err != nil || !strings.HasPrefix(got, "title read: $0.00, fable: not flagged: it is the better title the last read gave\n") {
+	if got, err := ship("spec.md requires a second agent"); err != nil || !strings.HasPrefix(got, unread) {
 		t.Errorf("the reader's own suggestion: %v\n%s", err, got)
 	}
-	w.git("push", "-q", "origin", "--delete", bead+"-a")
+	retry("spec.md requires a second agent", "the suggestion, shipped again")
 	answer("true")
 	_, _ = ship("a non-builder verifies it")
 	branch(bead + "-b")
