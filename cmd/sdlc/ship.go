@@ -405,9 +405,10 @@ func changedTests(root, diff string, names []string) []string {
 
 // onMain is what go test -v printed running tests in ./cmd/sdlc/ of a
 // temp worktree of origin/main holding the branch's *_test.go files, or
-// why the run could not start. A build that fails is a run that started.
+// why the run could not start; a file the branch renames leaves its old
+// path. A build that fails is a run that started.
 func onMain(ctx context.Context, root string, tests []string) (string, error) {
-	files, err := command(ctx, "git", "diff", "--name-only", "origin/main...HEAD", "--", "*_test.go")
+	files, err := command(ctx, "git", "diff", "--name-only", "--no-renames", "origin/main...HEAD", "--", "*_test.go")
 	if err != nil {
 		return "", err
 	}
