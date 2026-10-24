@@ -402,11 +402,11 @@ func TestOutcomesNorthStar(t *testing.T) {
 	commitOn(t, now.AddDate(0, 0, -1), map[string]string{"SPEC.md": "**R1.** It MUST do a.\n", "cmd/sdlc/a.go": "package a\n", "skills/x/SKILL.md": "# x\n"})
 	ago := func(d int) time.Time { return now.AddDate(0, 0, -d) }
 	prs := []pr{{Number: 1, MergedAt: ago(2)}, {Number: 2, MergedAt: ago(40)}, {Number: 3, MergedAt: ago(70)}, {Number: 4, MergedAt: ago(45)}}
-	got := starLines(t.Context(), prs, map[int]string{1: "fixed by #9", 2: "fixed by #9", 3: "fixed by #9"}, valueMeasure(sessions{}, nil, now), rightWork(sessions{}, nil, nil, now), now)
+	got := starLines(t.Context(), prs, map[int]string{1: "fixed by #9", 2: "fixed by #9", 3: "fixed by #9"}, valueMeasure(sessions{}, nil, now), rightWork(sessions{}, nil, nil, now), asksMeasure(sessions{}, now), now)
 	want := "North Star, value per minute and dollar: no data, no session time in the last 60 days\n" +
 		"North Star, right work at start: no data, no session with a Next in the last 60 days\n" +
 		"North Star, changes need no follow-up fix: 1 of 1 PRs reworked in the last 30 days; 1 of 2 in the 30 before\n" +
-		"North Star, dk asked only when needed: no data, transcripts are not read yet (sdlc-sku.4)\n" +
+		"North Star, dk asked only when needed: no data, no question to dk in the last 60 days\n" +
 		"North Star, dk can hold the whole system in mind: now 1 lines of Go, 1 requirements in 5 words, 1 skills; no commit on main 30 days old\n"
 	if got != want {
 		t.Errorf("starLines =\n%s\nwant\n%s", got, want)
@@ -552,8 +552,64 @@ func TestFirstWork(t *testing.T) {
 	if got := rightWork(readSessions(folder, now.AddDate(0, 0, -30)), prs, known, now.AddDate(0, 0, -30)); got.before != "no session with a Next in the 30 before" {
 		t.Errorf("with no session 30 to 60 days back, before = %q", got.before)
 	}
-	got := starLines(t.Context(), nil, nil, measure{name: "v", none: "x"}, want, now)
+	got := starLines(t.Context(), nil, nil, measure{name: "v", none: "x"}, want, measure{name: "a", none: "x"}, now)
 	if !strings.Contains(got, "North Star, right work at start: 4 of 5 sessions' first work acted on the Next, 1 with no first work, in the last 30 days; 1 of 2 sessions' first work acted on the Next, 0 with no first work, in the 30 before; 2 sessions with no Next naming a bead or PR not counted\n") {
 		t.Errorf("starLines =\n%s", got)
+	}
+}
+
+// The questions dk was asked in each 30-day window, and the unneeded share:
+// an AskUserQuestion call and a turn ending in ? are questions; "yes" or the
+// (Recommended) option is unneeded, a longer answer or another option is
+// not; in a session where sdlc:brief or sdlc:triage ran, no ask is
+// unneeded; a headless session and a subagent's have no dk. No question's
+// text is in the line.
+func TestUnneededAsks(t *testing.T) {
+	now := time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC)
+	folder := t.TempDir()
+	at := func(d int) string { return now.AddDate(0, 0, -d).Format(time.RFC3339) }
+	said := func(d int, text string) string {
+		return `{"type":"assistant","timestamp":"` + at(d) + `","message":{"id":"m","model":"claude-opus-5-5","content":[{"type":"text","text":"` + text + `"}]}}` + "\n"
+	}
+	dk := func(d int, text string) string {
+		return `{"type":"user","timestamp":"` + at(d) + `","message":{"role":"user","content":"` + text + `"}}` + "\n"
+	}
+	askQ := func(d int, id string) string {
+		return `{"type":"assistant","timestamp":"` + at(d) + `","message":{"id":"` + id + `","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"` + id + `","name":"AskUserQuestion","input":{"questions":[{"question":"Which?","options":[{"label":"A (Recommended)"},{"label":"B"}]}]}}]}}` + "\n"
+	}
+	answer := func(d int, id, pick string) string {
+		return `{"type":"user","timestamp":"` + at(d) + `","message":{"role":"user","content":[{"tool_use_id":"` + id + `","type":"tool_result","content":"User has answered your questions: \"Which?\"=\"` + pick + `\". You can now continue."}]},"toolUseResult":{"questions":[{"options":[{"label":"A (Recommended)"}]}]}}` + "\n"
+	}
+	write := func(name, s string) {
+		must(t, os.MkdirAll(filepath.Dir(filepath.Join(folder, name)), 0o755))
+		must(t, os.WriteFile(filepath.Join(folder, name), []byte(s), 0o644))
+	}
+	// Last 30 days: 5 questions, 3 unneeded ("Yes.", "go" and the Recommended
+	// option); a statement before dk's turn is no question, and a command is no turn.
+	write("a.jsonl", said(1, "Ship it?")+dk(1, "Yes.")+
+		said(1, "Rename it?")+dk(1, "yes, and also rename the test")+
+		said(2, "Done.")+dk(2, "ok")+
+		said(2, "Next?")+dk(2, "<command-name>/clear</command-name>")+dk(2, "go")+
+		askQ(3, "t1")+answer(3, "t1", "A (Recommended)")+
+		askQ(3, "t2")+answer(3, "t2", "B"))
+	// 40 days back, a brief: 2 questions, none unneeded.
+	write("b.jsonl", `{"type":"assistant","timestamp":"`+at(40)+`","message":{"id":"s","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"s","name":"Skill","input":{"skill":"sdlc:brief"}}]}}`+"\n"+
+		said(40, "Is that the goal?")+dk(40, "yes")+askQ(41, "t3")+answer(41, "t3", "A (Recommended)"))
+	// A triage typed as a command, 45 days back: 1 question, not unneeded.
+	write("c.jsonl", dk(45, "<command-name>/sdlc:triage</command-name>")+said(45, "Merge it?")+dk(45, "approve"))
+	// No dk: a headless session and a subagent's.
+	write("h.jsonl", `{"type":"user","entrypoint":"sdk-cli","timestamp":"`+at(1)+`"}`+"\n"+said(1, "Ok?")+dk(1, "yes"))
+	write("a/subagents/s.jsonl", said(1, "Ok?")+dk(1, "yes"))
+	want := measure{
+		name:   "dk asked only when needed",
+		now:    "3 of 5 questions unneeded (60%) in the last 30 days",
+		before: "0 of 3 questions unneeded (0%) in the 30 before",
+	}
+	if got := asksMeasure(readSessions(folder, now), now); got != want {
+		t.Errorf("asksMeasure =\n%+v\nwant\n%+v", got, want)
+	}
+	line := starLines(t.Context(), nil, nil, measure{name: "v", none: "x"}, measure{name: "r", none: "x"}, asksMeasure(readSessions(folder, now), now), now)
+	if !strings.Contains(line, "North Star, dk asked only when needed: 3 of 5 questions unneeded (60%) in the last 30 days; 0 of 3 questions unneeded (0%) in the 30 before\n") || strings.Contains(line, "Ship it") || strings.Contains(line, "Which") {
+		t.Errorf("starLines asks line:\n%s", line)
 	}
 }
