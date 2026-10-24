@@ -32,3 +32,4 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #227→#308 `environment.go`: the same scanner grown to more keys: setPaymentAccount matched `key = "value"` by text and missed single quotes, inline tables and a comment right after the value.
 - #285→#308 `setup_sftpkey.go`: a scanner helper reused for a new key: isTOMLKey read a `#` or `]` inside a quoted value as syntax.
 - #496→#569 `store.go`: a resume record kept across a change to the work it records: an upsert refiled a proposal's new calls but kept the results an interrupted apply had recorded for the old ones, so apply skipped new calls as landed, bound `$N` to old ids, or sliced past a shorter list.
+- #247→#312 `sftp.go`: a partial write read as nothing sent: an SFTP write refused after earlier packets landed was marked failed and the file removed, though close had already handed the server a truncated file.
