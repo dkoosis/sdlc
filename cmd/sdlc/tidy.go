@@ -141,9 +141,13 @@ func (t *tidier) branches() error {
 }
 
 // shipped reports whether branch's tip is in one of the merged PR heads,
-// which a squash merge leaves on no remote.
+// which a squash merge leaves on no remote. A head made on GitHub, such as
+// an update-branch merge, was never fetched; tidy fetches it.
 func (t *tidier) shipped(branch string, heads []string) bool {
 	return slices.ContainsFunc(heads, func(h string) bool {
+		if _, err := t.git("cat-file", "-e", h+"^{commit}"); err != nil && t.fetch {
+			_, _ = t.git("fetch", "-q", "origin", h)
+		}
 		_, err := t.git("merge-base", "--is-ancestor", branch, h)
 		return err == nil
 	})
