@@ -377,7 +377,7 @@ func changedTests(root, diff string, names []string) []string {
 				if m := testFunc.FindStringSubmatch(l); m != nil && slices.Contains(names, m[1]) {
 					name, spans[m[1]] = m[1], [2]int{i + 1, i + 1}
 				}
-				if name != "" && l == "}" {
+				if name != "" && (l == "}" || strings.HasPrefix(l, "func ") && strings.HasSuffix(l, "}")) { // a one-line func closes on its line
 					spans[name], name = [2]int{spans[name][0], i + 1}, ""
 				}
 			}
