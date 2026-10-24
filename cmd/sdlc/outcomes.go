@@ -18,7 +18,8 @@ import (
 // merged PRs, its escape ratio and the rework rate by rating: whether a revert or a bug fix that blames
 // it came within escapeWindow. A fix is a merged PR titled fix: … or one
 // that closed a bug bead. Then each handoff, and
-// last, each checked bot's pace, from its last recorded quota.
+// then each checked bot's pace, from its last recorded quota; last, a line
+// for each North Star measure (starLines).
 func outcomes(ctx context.Context) (string, error) {
 	var prs []pr
 	if err := ghJSON(ctx, &prs, "pr", "list", "--state", "merged", "--limit", "50", "--json", "number,title,mergedAt,body,reviews,comments,headRefOid,statusCheckRollup"); err != nil {
@@ -38,10 +39,21 @@ func outcomes(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	fixes, err := readFixes(ctx, bugFixes(all, prs, byID))
+	now := time.Now()
+	var recent []pr // the North Star's two 30-day windows
+	for _, p := range all {
+		if now.Sub(p.MergedAt) < 60*24*time.Hour {
+			recent = append(recent, p)
+		}
+	}
+	wide, err := readFixes(ctx, bugFixes(all, append(recent, prs...), byID))
 	if err != nil {
 		return "", err
 	}
+	narrow := bugFixes(all, prs, byID)
+	fixes := slices.DeleteFunc(slices.Clone(wide), func(f fix) bool {
+		return !slices.ContainsFunc(narrow, func(p pr) bool { return p.Number == f.number })
+	})
 	log, err := command(ctx, "git", "log", "main", "--first-parent", "--format=%H%x1f%cI%x1f%s%x1f%b%x1e")
 	if err != nil {
 		return "", err
@@ -62,15 +74,17 @@ func outcomes(ctx context.Context) (string, error) {
 	t := count(prs, all, remarks, commits)
 	es := blamed(all, fixes) // escaped and reworked count only those on prs
 	var b strings.Builder
-	rework := reworked(prs, reverts(log, all), es)
+	undone := reverts(log, all)
+	rework := reworked(prs, undone, es)
 	b.WriteString(prLines(prs, rework))
 	b.WriteString(shapeLines(prs, rework, byID))
 	b.WriteString(addressed(own, all, remarks, commits))
 	b.WriteString(escaped(prs, remarks, t.done, es))
-	b.WriteString(followed(hs, byID, all, time.Now()))
-	for _, line := range paces(time.Now(), true) {
+	b.WriteString(followed(hs, byID, all, now))
+	for _, line := range paces(now, true) {
 		b.WriteString(line + "\n")
 	}
+	b.WriteString(starLines(ctx, recent, reworked(recent, undone, blamed(all, wide)), now))
 	return b.String(), nil
 }
 
@@ -795,3 +809,123 @@ func commented(path, text string) bool {
 // wroteBy finds, in git blame --porcelain, the "(#N)" that ends the summary
 // of each merge commit that wrote a line.
 var wroteBy = regexp.MustCompile(`(?m)^summary .*(\(#\d+\))$`)
+
+// measure is a North Star line: the measure's name and its value over the
+// last 30 days and over the 30 before, or, in none, why it has no data.
+type measure struct {
+	name        string
+	now, before string
+	none        string
+}
+
+// starLines is a line for each North Star measure, in its order: rework
+// from prs, those merged in the last 60 days, and what reworked them; size
+// from git; the rest from transcripts.
+func starLines(ctx context.Context, prs []pr, rework map[int]string, now time.Time) string {
+	var b strings.Builder
+	for _, m := range []measure{
+		unread("value per minute and dollar", "sdlc-sku.2"),
+		unread("right work at start", "sdlc-sku.3"),
+		reworkMeasure(prs, rework, now),
+		unread("dk asked only when needed", "sdlc-sku.4"),
+		sizeMeasure(ctx, now),
+	} {
+		if m.none != "" {
+			fmt.Fprintf(&b, "North Star, %s: no data, %s\n", m.name, m.none)
+			continue
+		}
+		fmt.Fprintf(&b, "North Star, %s: %s; %s\n", m.name, m.now, m.before)
+	}
+	return b.String()
+}
+
+// unread is a measure read from transcripts, which sdlc does not read yet:
+// the bead that will read it gives its numbers.
+func unread(name, bead string) measure {
+	return measure{name: name, none: "transcripts are not read yet (" + bead + ")"}
+}
+
+// reworkMeasure is the share of prs reworked (rework), by when each merged:
+// in the 30 days before now, and in the 30 before those.
+func reworkMeasure(prs []pr, rework map[int]string, now time.Time) measure {
+	m := measure{name: "changes need no follow-up fix"}
+	var redone, total [2]int
+	for _, p := range prs {
+		age := now.Sub(p.MergedAt)
+		if age < 0 || age >= 60*24*time.Hour {
+			continue
+		}
+		w := int(age / (30 * 24 * time.Hour))
+		total[w]++
+		if _, ok := rework[p.Number]; ok {
+			redone[w]++
+		}
+	}
+	if total[0]+total[1] == 0 {
+		m.none = "no PR merged in the last 60 days"
+		return m
+	}
+	m.now, m.before = "no PR merged in the last 30 days", "none in the 30 before"
+	if total[0] > 0 {
+		m.now = fmt.Sprintf("%d of %d PRs reworked in the last 30 days", redone[0], total[0])
+	}
+	if total[1] > 0 {
+		m.before = fmt.Sprintf("%d of %d in the 30 before", redone[1], total[1])
+	}
+	return m
+}
+
+// sizeMeasure is the system's size at HEAD and at the last commit on main
+// 30 days before now or older (size), from git alone.
+func sizeMeasure(ctx context.Context, now time.Time) measure {
+	m := measure{name: "dk can hold the whole system in mind"}
+	at, err := size(ctx, "HEAD")
+	if err != nil {
+		m.none = err.Error()
+		return m
+	}
+	m.now = "now " + at
+	rev, err := command(ctx, "git", "rev-list", "-1", "--first-parent", "--before="+now.AddDate(0, 0, -30).Format(time.RFC3339), "main")
+	if err != nil {
+		m.none = err.Error()
+		return m
+	}
+	m.before = "no commit on main 30 days old"
+	if rev != "" {
+		at, err := size(ctx, rev)
+		if err != nil {
+			m.none = err.Error()
+			return m
+		}
+		m.before = "30 days ago " + at
+	}
+	return m
+}
+
+// size is the system's size at rev: the lines of non-test Go in cmd/sdlc/,
+// SPEC.md's numbered requirements and words, and the skills, each a
+// directory under skills/.
+func size(ctx context.Context, rev string) (string, error) {
+	counts, err := command(ctx, "git", "grep", "-c", "", rev, "--", "cmd/sdlc/*.go", ":!cmd/sdlc/*_test.go")
+	if err != nil && !strings.Contains(err.Error(), "exit status 1") { // 1: no Go file
+		return "", err
+	}
+	lines := 0
+	for line := range strings.Lines(counts) {
+		n, _ := strconv.Atoi(strings.TrimSpace(line[strings.LastIndex(line, ":")+1:]))
+		lines += n
+	}
+	spec, err := command(ctx, "git", "show", rev+":SPEC.md")
+	if err != nil {
+		return "", err
+	}
+	skills, err := command(ctx, "git", "ls-tree", "-d", "--name-only", rev, "skills/")
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%d lines of Go, %d requirements in %d words, %d skills", lines, len(requirement.FindAllString(spec, -1)), len(strings.Fields(spec)), len(strings.Fields(skills))), nil
+}
+
+// requirement finds a numbered requirement in SPEC.md: "**R12.**" at the
+// start of a line.
+var requirement = regexp.MustCompile(`(?m)^\*\*R\d+\.\*\*`)

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -369,5 +370,79 @@ func TestCountPricesWholeMonth(t *testing.T) {
 	got := count(all[:2], all, remarks, nil).cost["cubic"]
 	if want := fees["cubic"] / 20 * 2; got != want {
 		t.Errorf("cubic cost = %v, want %v", got, want)
+	}
+}
+
+// commitOn commits files in the working directory's repo, dated at.
+func commitOn(t *testing.T, at time.Time, files map[string]string) {
+	t.Helper()
+	for path, s := range files {
+		must(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		must(t, os.WriteFile(path, []byte(s), 0o644))
+	}
+	t.Setenv("GIT_COMMITTER_DATE", at.Format(time.RFC3339))
+	t.Setenv("GIT_AUTHOR_DATE", at.Format(time.RFC3339))
+	for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "x"}} {
+		_, err := command(t.Context(), "git", args...)
+		must(t, err)
+	}
+}
+
+// The report ends with a line for each North Star measure, in its order.
+// Rework counts the PRs merged in each 30-day window and the reworked
+// among them (#3, 70 days back, is in neither); a measure with no input,
+// transcripts not read or no commit 30 days old, says so, never 0.
+func TestOutcomesNorthStar(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("GIT_CONFIG_GLOBAL", gitConfig)
+	_, err := command(t.Context(), "git", "init", "-q", "-b", "main")
+	must(t, err)
+	now := time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC)
+	commitOn(t, now.AddDate(0, 0, -1), map[string]string{"SPEC.md": "**R1.** It MUST do a.\n", "cmd/sdlc/a.go": "package a\n", "skills/x/SKILL.md": "# x\n"})
+	ago := func(d int) time.Time { return now.AddDate(0, 0, -d) }
+	prs := []pr{{Number: 1, MergedAt: ago(2)}, {Number: 2, MergedAt: ago(40)}, {Number: 3, MergedAt: ago(70)}, {Number: 4, MergedAt: ago(45)}}
+	got := starLines(t.Context(), prs, map[int]string{1: "fixed by #9", 2: "fixed by #9", 3: "fixed by #9"}, now)
+	want := "North Star, value per minute and dollar: no data, transcripts are not read yet (sdlc-sku.2)\n" +
+		"North Star, right work at start: no data, transcripts are not read yet (sdlc-sku.3)\n" +
+		"North Star, changes need no follow-up fix: 1 of 1 PRs reworked in the last 30 days; 1 of 2 in the 30 before\n" +
+		"North Star, dk asked only when needed: no data, transcripts are not read yet (sdlc-sku.4)\n" +
+		"North Star, dk can hold the whole system in mind: now 1 lines of Go, 1 requirements in 5 words, 1 skills; no commit on main 30 days old\n"
+	if got != want {
+		t.Errorf("starLines =\n%s\nwant\n%s", got, want)
+	}
+	if got := reworkMeasure(prs[2:3], nil, now); got.none != "no PR merged in the last 60 days" {
+		t.Errorf("rework with no PR in 60 days = %+v, want no data", got)
+	}
+}
+
+// Size counts, at HEAD and at the last commit on main 30 days old, the
+// non-test Go lines in cmd/sdlc/, SPEC.md's numbered requirements and
+// words, and the skills.
+func TestSize(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("GIT_CONFIG_GLOBAL", gitConfig)
+	_, err := command(t.Context(), "git", "init", "-q", "-b", "main")
+	must(t, err)
+	now := time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC)
+	commitOn(t, now.AddDate(0, 0, -40), map[string]string{
+		"SPEC.md":            "# Spec\n\n**R1.** It MUST do a.\n",
+		"cmd/sdlc/a.go":      "package a\n\nfunc A() {}\n",
+		"cmd/sdlc/a_test.go": "package a\n",
+		"skills/x/SKILL.md":  "# x\n",
+	})
+	commitOn(t, now.AddDate(0, 0, -2), map[string]string{
+		"SPEC.md":           "# Spec\n\n**R1.** It MUST do a.\n\n**R2.** It MUST do b.\n\nNot **R3.** mid-line.\n",
+		"cmd/sdlc/b.go":     "package a\n\n\nfunc B() {}\n",
+		"skills/y/SKILL.md": "# y\n",
+		"README.md":         "# a\n",
+	})
+	m := sizeMeasure(t.Context(), now)
+	want := measure{
+		name:   "dk can hold the whole system in mind",
+		now:    "now 7 lines of Go, 2 requirements in 15 words, 2 skills",
+		before: "30 days ago 3 lines of Go, 1 requirements in 7 words, 1 skills",
+	}
+	if m != want {
+		t.Errorf("sizeMeasure =\n%+v\nwant\n%+v", m, want)
 	}
 }
