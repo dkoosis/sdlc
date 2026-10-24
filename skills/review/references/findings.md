@@ -33,3 +33,7 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #285→#308 `setup_sftpkey.go`: a scanner helper reused for a new key: isTOMLKey read a `#` or `]` inside a quoted value as syntax.
 - #496→#569 `store.go`: a resume record kept across a change to the work it records: an upsert refiled a proposal's new calls but kept the results an interrupted apply had recorded for the old ones, so apply skipped new calls as landed, bound `$N` to old ids, or sliced past a shorter list.
 - #247→#312 `sftp.go`: a partial write read as nothing sent: an SFTP write refused after earlier packets landed was marked failed and the file removed, though close had already handed the server a truncated file.
+- #178→#319 `publish.go`: a list with one entry per install read as one per name, so the last entry won: a stale install in another project made the banner warn.
+- #310→#322 `wrap.go`: a printed step that names a file in another repo but not where to edit it, so an agent switched that repo's live checkout to its branch.
+- #207→#323 `sweep.go`: a switch whose default is the action, not the hold: a wait it did not name (a draft) fell to "fix" and sent a builder.
+- #217→#323 `pr.go`: a merge gate that lists the blocking states it knows and leaves out one GitHub enforces: a draft passed waitsOn, and gh refused the merge.
