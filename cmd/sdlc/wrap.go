@@ -218,7 +218,7 @@ func newEscapes(ctx context.Context, root, since string) string {
 		return ""
 	}
 	return group("review escapes since the last wrap", lines) +
-		"step: add each bug's kind to sdlc's skills/review/references/findings.md, as - #<pr>→#<fix> `<file>`: the bug's kind, and the shape of code it hid in.\n"
+		"step: add each bug's kind to sdlc's skills/review/references/findings.md, as - #<pr>→#<fix> `<file>`: the bug's kind, and the shape of code it hid in; edit it in a new worktree of sdlc off origin/main, not sdlc's own checkout, and open the PR with sdlc ship.\n"
 }
 
 // sessionStart is the time of the first entry in the transcript f, as
