@@ -389,12 +389,12 @@ func changedTests(root, diff string, names []string) []string {
 		var old string
 		start, n := 0, 1 // "+14 @@" is one line
 		_, _ = fmt.Sscanf(line, "@@ -%s +%d,%d", &old, &start, &n)
-		end := start + n - 1
-		if n == 0 { // lines deleted after start: the func spans both sides
-			end = start + 1
-		}
 		for name, sp := range spans {
-			if start <= sp[1] && end >= sp[0] && !slices.Contains(touched, name) {
+			in := start <= sp[1] && start+n-1 >= sp[0]
+			if n == 0 { // lines deleted after start: inside when the func holds both sides
+				in = sp[0] <= start && start < sp[1]
+			}
+			if in && !slices.Contains(touched, name) {
 				touched = append(touched, name)
 			}
 		}

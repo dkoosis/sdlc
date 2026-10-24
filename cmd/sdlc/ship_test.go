@@ -207,6 +207,8 @@ func TestChangedTestsReadsHunkLines(t *testing.T) {
 		{"@@ -6,0 +7 @@ func TestA(t *testing.T) {", ""},
 		{"@@ -4 +4 @@ func TestA(t *testing.T) {", "TestA"},
 		{"@@ -10,2 +9,0 @@ func helper() {}", "TestB"},
+		{"@@ -6,2 +5,0 @@ func TestA(t *testing.T) {", ""},
+		{"@@ -9,0 +8 @@ func helper() {}", ""},
 		{"@@ -0,0 +1,11 @@", "TestA TestB"},
 	} {
 		got := changedTests(dir, "+++ b/x_test.go\n"+c.hunk+"\n", names)
