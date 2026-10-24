@@ -37,3 +37,5 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #310→#322 `wrap.go`: a printed step that names a file in another repo but not where to edit it, so an agent switched that repo's live checkout to its branch.
 - #207→#323 `sweep.go`: a switch whose default is the action, not the hold: a wait it did not name (a draft) fell to "fix" and sent a builder.
 - #217→#323 `pr.go`: a merge gate that lists the blocking states it knows and leaves out one GitHub enforces: a draft passed waitsOn, and gh refused the merge.
+- #174→#327 `sweep.go`: a switch whose default is the action, not the hold: a wait sweepStep did not name fell to "fix" and sent a builder.
+- #323→#327 `sweep.go`: a fix that added its case to the hold list and left the default as the action, so the next wait not named would fall to "fix" again.
