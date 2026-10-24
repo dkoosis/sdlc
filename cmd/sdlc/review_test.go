@@ -81,6 +81,9 @@ func TestAwaitsClaude(t *testing.T) {
 	}
 }
 
+// prePushBody is a body sdlc ship opened, with its Pre-push review section.
+const prePushBody = "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n"
+
 // at is a score.
 func at(s float64) *float64 { return &s }
 
@@ -120,6 +123,12 @@ func TestReviewer(t *testing.T) {
 		{"SPEC.md with no rule changed: no one", pr{Files: []file{{Path: "SPEC.md", Additions: 40}}}, nil, ""},
 		{"on dk's row, with code: the PR's turn", pr{Number: 7, Files: []file{{Path: "Makefile", Additions: 4}}}, nil, "codex"},
 		{"no score, with code: medium, claude", pr{Number: 4, Files: code(400)}, nil, "claude"},
+		{"low, pre-push read: no one", pr{Number: 4, Score: at(0.1), Files: code(25), Body: prePushBody}, nil, ""},
+		{"medium, pre-push read: no one", pr{Number: 4, Score: at(0.3), Files: code(3), Body: prePushBody}, nil, ""},
+		{"medium, pre-push named only in prose: claude", pr{Number: 4, Score: at(0.3), Files: code(3), Body: "Ship writes the ## Pre-push review section."}, nil, "claude"},
+		{"medium, pre-push read did not run: claude", pr{Number: 4, Score: at(0.3), Files: code(3), Body: "Did it.\n\n## Pre-push review\n\nreview did not run: claude printed no findings to read\nrated medium\n"}, nil, "claude"},
+		{"medium, pre-push read, CRLF body: no one", pr{Number: 4, Score: at(0.3), Files: code(3), Body: strings.ReplaceAll(prePushBody, "\n", "\r\n")}, nil, ""},
+		{"high, pre-push read: still the PR's turn", pr{Number: 3, Score: at(0.5), Files: code(3), Body: prePushBody}, nil, "cubic"},
 		{"no score, no code: no one", pr{Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
 	}
 	for _, tt := range tests {

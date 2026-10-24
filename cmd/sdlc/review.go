@@ -310,8 +310,9 @@ func (p pr) level() string {
 	return level
 }
 
-// reviewer is the bot that reviews p: no one at none; the Claude reviewer
-// at low and medium; at high the PR number's turn among the bots in the
+// reviewer is the bot that reviews p: no one at none; at low and medium no
+// one when sdlc ship's pre-push read ran (prePushed), as it stands as the
+// review (R35), else the Claude reviewer; at high the PR number's turn among the bots in the
 // rotation not benched, so PR n takes the (n mod their count)th, or the
 // Claude reviewer when none is free, so no PR waits on a bench. Bots only
 // at high: rework comes there, and their paid quota lasts (dk,
@@ -323,6 +324,9 @@ func reviewer(p pr, benched map[string]bool) string {
 		return ""
 	}
 	if level != "high" {
+		if prePushed(p) {
+			return ""
+		}
 		return claude.name
 	}
 	var free []bot
@@ -335,6 +339,13 @@ func reviewer(p pr, benched map[string]bool) string {
 		return claude.name
 	}
 	return free[p.Number%len(free)].name
+}
+
+// prePushed is whether p's body has the line a pre-push read that ran
+// writes (prePush, Ship.review). A PR opened by hand has none, nor does
+// one whose read did not run.
+func prePushed(p pr) bool {
+	return prePush.MatchString(p.Body)
 }
 
 // awaits is the bot p still needs a review from, and whether it has been
