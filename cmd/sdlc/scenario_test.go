@@ -1623,7 +1623,8 @@ func TestScenarioSweepUpdatesBehind(t *testing.T) {
 	}
 }
 
-// A PR whose CI fails once it is brought up to main is left for dk, with why.
+// A PR whose CI fails once it is brought up to main goes to the builder to
+// fix, and to dk, with why, only after fixRounds rounds of fixes fail.
 func TestScenarioSweepUpdateFailsCI(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
@@ -1634,7 +1635,7 @@ func TestScenarioSweepUpdateFailsCI(t *testing.T) {
 	w.write("gh/behind", "1\n")
 	w.script("gh", strings.Replace(fakes["gh"], `"pr update-branch") `, `"pr update-branch") rm "$WORLD/gh/behind"; `, 1))
 	got, err := w.sdlc("", "sweep", "-t", "0")
-	want := "#5 feat: x: bringing it up to main and waiting for its CI\n#5 feat: x: left for dk: CI is failing: gh pr checks 5\n"
+	want := "#5 feat: x: bringing it up to main and waiting for its CI\n#5 feat: x: fixing its CI\n#5 feat: x: fixing its CI\n#5 feat: x: left for dk after 2 rounds of fixes: CI is failing: gh pr checks 5\n"
 	if err != nil || !strings.HasPrefix(got+"\n", want) {
 		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
 	}
@@ -1788,7 +1789,7 @@ func TestScenarioSweepAnswersFindings(t *testing.T) {
 	open := `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`
 	for name, tt := range map[string]struct{ answers, want string }{
 		"answered":     {"echo '{}' > \"$WORLD/gh/threads\"\n", "#5 feat: x: answering its review\n#5 feat: x: merged\n"},
-		"not answered": {"", "#5 feat: x: answering its review\n#5 feat: x: answering its review\n#5 feat: x: left for dk after 2 rounds of answers: the finding on cmd/x.go by cubic-dev-ai has no reply and is not resolved\n"},
+		"not answered": {"", "#5 feat: x: answering its review\n#5 feat: x: answering its review\n#5 feat: x: left for dk after 2 rounds of fixes: the finding on cmd/x.go by cubic-dev-ai has no reply and is not resolved\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)

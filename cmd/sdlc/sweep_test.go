@@ -29,7 +29,7 @@ func TestSweepStep(t *testing.T) {
 	}{
 		{"green, no review due: merge", "merge", "", pr{Checks: green, Score: at(0.1), Files: code}},
 		{"CI running: wait", "wait", "", pr{Score: at(0.1), Files: code}},
-		{"CI failing: dk", "dk", "", pr{Checks: []check{{Conclusion: "FAILURE"}}, Score: at(0.1), Files: code}},
+		{"CI failing: fix", "fix", "", pr{Checks: []check{{Conclusion: "FAILURE"}}, Score: at(0.1), Files: code}},
 		{"a bot is due: ask it", "ask", "cubic", pr{Checks: green, Score: at(0.5), Files: code}},
 		{"asked: wait for it", "wait", "cubic", pr{Checks: green, Score: at(0.5), Files: code, Comments: []say{by("dkoosis", cubic.ask)}}},
 		{"dk reviews it: never merged", "dk", "", pr{Checks: green, Files: []file{{Path: "CLAUDE.md"}}}},
@@ -41,14 +41,15 @@ func TestSweepStep(t *testing.T) {
 		{"changes requested, a bot due: fix, not ask", "fix", "", pr{Checks: green, Score: at(0.5), Files: code, ReviewDecision: "CHANGES_REQUESTED"}},
 		{"a finding with no reply: fix", "fix", "", pr{Checks: green, Score: at(0.1), Files: code}},
 		{"dk reviews it, changes requested: never fixed", "dk", "", pr{Checks: green, Files: []file{{Path: "CLAUDE.md"}}, ReviewDecision: "CHANGES_REQUESTED"}},
-		{"CI failing, a finding with no reply: dk", "dk", "", pr{Checks: []check{{Conclusion: "FAILURE"}}, Score: at(0.1), Files: code}},
-		{"conflicts with main, only the rating: dk, never wait", "dk", "", pr{Mergeable: "CONFLICTING", Checks: []check{{Context: ratingStatus, State: "SUCCESS"}}, Score: at(0.1), Files: code}},
+		{"CI failing, a finding with no reply: fix", "fix", "", pr{Checks: []check{{Conclusion: "FAILURE"}}, Score: at(0.1), Files: code}},
+		{"conflicts with main, only the rating: fix, never wait", "fix", "", pr{Mergeable: "CONFLICTING", Checks: []check{{Context: ratingStatus, State: "SUCCESS"}}, Score: at(0.1), Files: code}},
 		{"mergeability unknown, only the rating: wait", "wait", "", pr{Mergeable: "UNKNOWN", Checks: []check{{Context: ratingStatus, State: "SUCCESS"}}, Score: at(0.1), Files: code}},
 		{"green, behind main: update", "update", "", pr{Checks: green, Score: at(0.1), Files: code, Behind: 1}},
 		{"a check running 2h: dk", "dk", "", pr{Checks: []check{{Name: "check", Status: "IN_PROGRESS", StartedAt: time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339)}}, Score: at(0.1), Files: code}},
 		{"a check running 30m: wait", "wait", "", pr{Checks: []check{{Name: "check", Status: "IN_PROGRESS", StartedAt: time.Now().Add(-30 * time.Minute).UTC().Format(time.RFC3339)}}, Score: at(0.1), Files: code}},
 		{"a check queued, no start: wait", "wait", "", pr{Checks: []check{{Name: "check", Status: "QUEUED", StartedAt: "0001-01-01T00:00:00Z"}}, Score: at(0.1), Files: code}},
-		{"a draft, a finding with no reply: dk, never fixed", "dk", "", pr{Draft: true, Checks: green, Score: at(0.1), Files: code}},
+		{"dk reviews it, conflicts with main: never fixed", "dk", "", pr{Mergeable: "CONFLICTING", Files: []file{{Path: "CLAUDE.md"}}}},
+		{"a draft, a finding with no reply: skip, never fixed", "skip", "", pr{Draft: true, Checks: green, Score: at(0.1), Files: code}},
 	}
 	finding := []thread{{Path: "cmd/x.go"}}
 	finding[0].Comments.Nodes = []say{by("", "")}
@@ -282,12 +283,30 @@ func TestSweepPRsListsAll(t *testing.T) {
 // it, whatever it holds.
 func TestFixPromptQuotesTitle(t *testing.T) {
 	title := "fix: dk's `$HOME` stays"
-	prompt := fixPrompt(pr{Number: 9, Title: title, Branch: "b"})
+	_, prompt := fixPrompt(pr{Number: 9, Title: title, Branch: "b"})
 	_, cmd, _ := strings.Cut(prompt, "push: ")
 	cmd, _, _ = strings.Cut(cmd, " < /dev/null")
 	got, err := exec.Command("sh", "-c", "printf %s "+strings.TrimPrefix(cmd, "sdlc ship --commit <file> --closes none --title ")).Output()
 	if err != nil || string(got) != title {
 		t.Errorf("the shell reads %q (%v), want %q", got, err, title)
+	}
+}
+
+// The builder is told the task the PR's wait calls for: a rebase for a
+// conflict, the failed check for failing CI, else the findings.
+func TestFixPromptFitsTheWait(t *testing.T) {
+	for _, tt := range []struct {
+		name, doing, want string
+		pr                pr
+	}{
+		{"conflicts", "rebasing it onto main", "git rebase origin/main", pr{Number: 9, Mergeable: "CONFLICTING", Checks: []check{{Conclusion: "FAILURE"}}}},
+		{"CI failing", "fixing its CI", "gh run view <run id> --log-failed", pr{Number: 9, Checks: []check{{Status: "COMPLETED", Conclusion: "FAILURE"}}}},
+		{"findings", "answering its review", "/sdlc:findings", pr{Number: 9, Checks: []check{{Status: "COMPLETED", Conclusion: "SUCCESS"}}}},
+	} {
+		doing, prompt := fixPrompt(tt.pr)
+		if doing != tt.doing || !strings.Contains(prompt, tt.want) {
+			t.Errorf("%s: got %q and a prompt without %q", tt.name, doing, tt.want)
+		}
 	}
 }
 
