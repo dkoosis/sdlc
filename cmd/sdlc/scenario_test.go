@@ -107,6 +107,8 @@ case "$1 $2" in
 "pr merge") [ ! -e "$WORLD/gh/merge-fails" ] || exit 1; rm -f "$WORLD"/gh/behind-*; exit;;
 "pr update-branch") echo 0 > "$WORLD/gh/behind-h$3"; exit 0;;
 "pr comment") [ ! -e "$WORLD/gh/comment-fails" ]; exit;;
+"run list") f=run-list;;
+"run view") f=run-view-$3;;
 "api --method") cat >> "$WORLD/gh/posted"; echo >> "$WORLD/gh/posted"; exit 0;;
 "api graphql") f=threads; case "$*" in *ReviewRequestedEvent*) f=requested;; *"search("*) f=merged-threads;; esac;;
 "api --paginate") n=${4#*/pulls/}; f=${4##*/}-${n%%/*};;
@@ -1319,8 +1321,23 @@ exec `+bd+` "$@"`)
 	}
 }
 
-// A sweep that cannot read the plugin list starts no builder, rather than
-// one with every plugin on (sdlc-wg9).
+// While the last check.yml run on main failed, the sweep still merges but
+// builds no bead, and names the job that failed (epic sdlc-gtj, R31).
+func TestScenarioSweepStopsOnRedMain(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.write("gh/run-list", `[{"databaseId":41,"conclusion":"failure"}]`)
+	w.write("gh/run-view-41", `{"jobs":[{"name":"lint","conclusion":"success"},{"name":"test","conclusion":"failure"}]}`)
+	w.script("claude", noPlugins+`touch "$WORLD/built"`)
+	got, _ := w.sdlc("", "sweep")
+	if !strings.HasSuffix(got, "no bead built: main is red: check.yml's job test failed on main") {
+		t.Fatalf("got\n%s", got)
+	}
+	if _, err := os.Stat(w.dir + "/built"); err == nil {
+		t.Error("the sweep built a bead while main is red")
+	}
+}
+
 // When GitHub cannot list the open PRs, the sweep says the build stopped
 // and why, not that the queue is empty; an empty queue still says so.
 func TestScenarioSweepSaysWhyItBuiltNothing(t *testing.T) {
