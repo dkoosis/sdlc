@@ -126,6 +126,8 @@ func TestReviewer(t *testing.T) {
 		{"low, pre-push read: no one", pr{Number: 4, Score: at(0.1), Files: code(25), Body: prePushBody}, nil, ""},
 		{"medium, pre-push read: no one", pr{Number: 4, Score: at(0.3), Files: code(3), Body: prePushBody}, nil, ""},
 		{"medium, pre-push named only in prose: claude", pr{Number: 4, Score: at(0.3), Files: code(3), Body: "Ship writes the ## Pre-push review section."}, nil, "claude"},
+		{"medium, pre-push read did not run: claude", pr{Number: 4, Score: at(0.3), Files: code(3), Body: "Did it.\n\n## Pre-push review\n\nreview did not run: claude printed no findings to read\nrated medium\n"}, nil, "claude"},
+		{"medium, pre-push read, CRLF body: no one", pr{Number: 4, Score: at(0.3), Files: code(3), Body: strings.ReplaceAll(prePushBody, "\n", "\r\n")}, nil, ""},
 		{"high, pre-push read: still the PR's turn", pr{Number: 3, Score: at(0.5), Files: code(3), Body: prePushBody}, nil, "cubic"},
 		{"no score, no code: no one", pr{Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
 	}

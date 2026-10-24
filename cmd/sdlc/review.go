@@ -341,10 +341,11 @@ func reviewer(p pr, benched map[string]bool) string {
 	return free[p.Number%len(free)].name
 }
 
-// prePushed is whether p's body has the Pre-push review section sdlc ship
-// writes (Ship.run): the sign its read ran. A PR opened by hand has none.
+// prePushed is whether p's body has the line a pre-push read that ran
+// writes (prePush, Ship.review). A PR opened by hand has none, nor does
+// one whose read did not run.
 func prePushed(p pr) bool {
-	return slices.Contains(strings.Split(p.Body, "\n"), "## Pre-push review")
+	return prePush.MatchString(p.Body)
 }
 
 // awaits is the bot p still needs a review from, and whether it has been
