@@ -440,6 +440,9 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 	}
 	_, prompt := fixPrompt(p)
 	fail, _ := s.runBuilder(ctx, out, "pr-"+n, prompt)
+	// a builder stopped mid-rebase leaves git refusing the switch; nothing it
+	// did there was pushed, so the abort loses nothing (none running is git's error)
+	_, _ = command(ctx, "git", "rebase", "--abort")
 	if _, err := command(ctx, "git", "switch", "-q", "main"); err != nil {
 		return err.Error()
 	}

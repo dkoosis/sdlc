@@ -1811,6 +1811,32 @@ func TestScenarioSweepAnswersFindings(t *testing.T) {
 	}
 }
 
+// A builder stopped mid-rebase, on a conflict, leaves the sweep back on main
+// with no rebase in progress, so the PRs and beads after it go on.
+func TestScenarioSweepAbortsAStuckRebase(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch("feat")
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+	w.write("gh/pr-view-5", pull(5, ""))
+	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
+	w.script("claude", noPlugins+`cat > /dev/null
+git switch -q -c side main && echo a > c.txt && git add c.txt && git commit -qm a
+git switch -q feat && echo b > c.txt && git add c.txt && git commit -qm b
+git rebase -q side 2> /dev/null
+exit 1
+`)
+	if _, err := w.sdlc("", "sweep", "-t", "0"); err != nil {
+		t.Fatal(err)
+	}
+	if b := w.git("branch", "--show-current"); b != "main" {
+		t.Errorf("the sweep ended on %q, want main", b)
+	}
+	if _, err := os.Stat(w.work + "/.git/rebase-merge"); err == nil {
+		t.Error("a rebase is still in progress")
+	}
+}
+
 // A branch switch that git refuses halfway, as loto's reference-transaction
 // hook does while a peer shares the checkout, leaves main as it was: git has
 // written feat's tree before the hook aborts the HEAD move, and the sweep
