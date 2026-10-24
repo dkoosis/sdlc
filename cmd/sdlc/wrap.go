@@ -170,7 +170,7 @@ func newEscapes(ctx context.Context, root, since string) string {
 	}
 	after, _ := time.Parse(time.RFC3339, since)
 	now := time.Now().UTC() // before the reads, so a fix merged during them is listed next time
-	var all []pr // gh lists by when each opened, so the first 50 are --outcomes' prs
+	var all []pr            // gh lists by when each opened, so the first 50 are --outcomes' prs
 	if err := ghJSON(ctx, &all, "pr", "list", "--state", "merged", "--limit", "500", "--json", "number,title,mergedAt,body,reviews,comments"); err != nil {
 		return "escapes not read: " + err.Error() + "\n"
 	}
