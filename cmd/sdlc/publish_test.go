@@ -157,12 +157,23 @@ func TestOutdated(t *testing.T) {
 func TestInstalledPlugins(t *testing.T) {
 	for name, list := range map[string]string{"fails": "exit 1", "unreadable": "echo nope", "null": "echo null", "no id": "echo '[{}]'"} {
 		fakeBins(t, t.TempDir(), map[string]string{"claude": list})
-		if _, err := installedPlugins(t.Context()); err == nil {
+		if _, err := installedPlugins(t.Context(), ""); err == nil {
 			t.Errorf("%s: read as a list", name)
 		}
 	}
 	fakeBins(t, t.TempDir(), map[string]string{"claude": `echo '[{"id":"p@m","version":"1.0.0"}]'`})
-	if have, err := installedPlugins(t.Context()); err != nil || have["p@m"].Version != "1.0.0" {
+	if have, err := installedPlugins(t.Context(), ""); err != nil || have["p@m"].Version != "1.0.0" {
 		t.Errorf("got %v, %v", have, err)
+	}
+}
+
+// One id at two scopes: another project's local install says nothing about
+// this one, and this project's own wins over the user's (sdlc-prk).
+func TestInstalledPluginsScope(t *testing.T) {
+	fakeBins(t, t.TempDir(), map[string]string{"claude": `echo '[{"id":"j@m","version":"0.3.7","scope":"user"},{"id":"j@m","version":"0.3.6","scope":"local","projectPath":"/a"}]'`})
+	for dir, want := range map[string]string{"/b": "0.3.7", "/a": "0.3.6"} {
+		if have, err := installedPlugins(t.Context(), dir); err != nil || have["j@m"].Version != want {
+			t.Errorf("in %s: got %v, %v; want %s", dir, have, err, want)
+		}
 	}
 }
