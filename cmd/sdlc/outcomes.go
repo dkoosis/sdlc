@@ -96,7 +96,7 @@ func outcomes(ctx context.Context) (string, error) {
 		return "", err
 	}
 	ss := readSessions(transcripts(os.Getenv("HOME"), dir), now)
-	b.WriteString(starLines(ctx, recent, reworked(recent, undone, blamed(all, wide)), valueMeasure(ss, closed, now), rightWork(ss, all, now), now))
+	b.WriteString(starLines(ctx, recent, reworked(recent, undone, blamed(all, wide)), valueMeasure(ss, closed, now), rightWork(ss, all, closed, now), now))
 	return b.String(), nil
 }
 
@@ -1028,9 +1028,16 @@ func valueMeasure(ss sessions, closed []bead, now time.Time) measure {
 // a bead or PR gives no data and is counted in the note. Headless sessions
 // and subagents are not sessions dk opened, and are left out. prs gives the
 // bead a PR is for, by its branch, so a merge of the Next's bead's PR acts
-// on it.
-func rightWork(ss sessions, prs []pr, now time.Time) measure {
+// on it. A Next's bead is the first id there under a prefix the beads in
+// known use, so a word such as non-nil is not one.
+func rightWork(ss sessions, prs []pr, known []bead, now time.Time) measure {
 	m := measure{name: "right work at start"}
+	prefixes := map[string]bool{}
+	for _, b := range known {
+		if i := strings.LastIndex(b.ID, "-"); i > 0 {
+			prefixes[b.ID[:i]] = true
+		}
+	}
 	beadFor := map[int]string{}
 	for _, p := range prs {
 		beadFor[p.Number] = beadOf(p.Branch)
@@ -1041,7 +1048,13 @@ func rightWork(ss sessions, prs []pr, now time.Time) measure {
 		if t.headless || filepath.Base(filepath.Dir(ss.files[i])) == "subagents" {
 			continue
 		}
-		bead, num := beadRef.FindString(t.next), 0
+		bead, num := "", 0
+		for _, id := range beadRef.FindAllString(t.next, -1) {
+			if prefixes[id[:strings.LastIndex(id, "-")]] {
+				bead = id
+				break
+			}
+		}
 		if n := prRef.FindStringSubmatch(t.next); n != nil {
 			num, _ = strconv.Atoi(n[1])
 		}
