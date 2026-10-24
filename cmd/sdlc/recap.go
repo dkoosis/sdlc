@@ -67,7 +67,8 @@ func recapIn(f string) recap {
 // recap with no readable time not being one; the time of each line; each
 // assistant reply; whether a headless claude (entrypoint sdk-cli) wrote
 // it; the text after "▶ Next" on its first SessionStart banner, and when;
-// and its first work. The format is undocumented: one JSON line per event.
+// its first work; the questions dk was asked, and whether sdlc:brief or
+// sdlc:triage ran in it. The format is undocumented: one JSON line per event.
 type transcript struct {
 	recap    recap
 	times    []time.Time
@@ -76,6 +77,8 @@ type transcript struct {
 	next     string
 	nextAt   time.Time
 	first    firstWork
+	asks     []ask
+	briefed  bool
 }
 
 // firstWork is a session's first sdlc start, ship or merge (nug d2cbc2487203),
@@ -140,6 +143,14 @@ func beadOf(branch string) string {
 	return ""
 }
 
+// ask is a question put to dk: an AskUserQuestion call, or an assistant
+// turn whose last text ends in ? before dk's turn; when, and whether his
+// answer only confirmed it (confirmOnly).
+type ask struct {
+	at      time.Time
+	confirm bool
+}
+
 // reply is an assistant reply: when, the model, and its tokens (nil when
 // the line carries none). A reply written over several lines is one.
 type reply struct {
@@ -169,6 +180,8 @@ func readTranscript(f string) (transcript, error) {
 		return t, err
 	}
 	byID := map[string]int{}
+	pending := map[string]int{} // an AskUserQuestion call's id to its ask
+	last := ""                  // the last text of the assistant since dk's turn
 	for line := range strings.Lines(string(src)) {
 		var at time.Time
 		if _, rest, ok := strings.Cut(line, `"timestamp":"`); ok {
@@ -197,6 +210,10 @@ func readTranscript(f string) (transcript, error) {
 			}
 			continue
 		}
+		if strings.Contains(line, `"type":"user"`) && (strings.Contains(line, `"role":"user","content":"`) || len(pending) > 0 || strings.Contains(line, "<command-name>/sdlc:")) {
+			t.readTurn(line, pending, &last)
+			continue
+		}
 		if !strings.Contains(line, `"type":"assistant"`) {
 			continue
 		}
@@ -205,31 +222,40 @@ func readTranscript(f string) (transcript, error) {
 			Message                    struct {
 				ID, Model string
 				Usage     *tokens
-				Content   []struct {
-					Type, Name string
-					Input      json.RawMessage // decoded only for Bash and Skill, as another tool's may not fit
-				}
+				Content   []part
 			}
 		}
 		if decode(line, &e) != nil || e.Type != "assistant" || e.Message.Model == "<synthetic>" { // Claude Code's own note, no model's reply
 			continue
 		}
-		for _, c := range e.Message.Content {
-			if t.first.verb != "" || c.Type != "tool_use" {
+		at, _ = time.Parse(time.RFC3339, e.Timestamp)
+		for _, p := range e.Message.Content {
+			if p.Type == "text" {
+				last = p.Text
+			}
+			if p.Type != "tool_use" {
 				continue
 			}
+			if p.Name == "AskUserQuestion" {
+				pending[p.ID] = len(t.asks)
+				t.asks = append(t.asks, ask{at: at})
+				last = "" // the call is the question; text before it is not another
+			}
 			var in struct{ Command, Skill, Args string }
-			if (c.Name != "Bash" && c.Name != "Skill") || json.Unmarshal(c.Input, &in) != nil {
+			if (p.Name != "Bash" && p.Name != "Skill") || json.Unmarshal(p.Input, &in) != nil {
 				continue
 			}
 			switch {
-			case c.Name == "Bash":
+			case p.Name == "Bash" && t.first.verb == "":
 				t.first = workRun(in.Command, e.GitBranch)
 			case in.Skill == "sdlc:ship" || in.Skill == "sdlc:merge":
-				t.first = workIn(strings.TrimPrefix(in.Skill, "sdlc:"), in.Args, e.GitBranch)
+				if t.first.verb == "" {
+					t.first = workIn(strings.TrimPrefix(in.Skill, "sdlc:"), in.Args, e.GitBranch)
+				}
+			case in.Skill == "sdlc:brief" || in.Skill == "sdlc:triage":
+				t.briefed = true
 			}
 		}
-		at, _ = time.Parse(time.RFC3339, e.Timestamp)
 		r := reply{at: at, model: e.Message.Model, used: e.Message.Usage}
 		if i, ok := byID[e.Message.ID]; ok && e.Message.ID != "" {
 			t.replies[i] = r
@@ -239,4 +265,76 @@ func readTranscript(f string) (transcript, error) {
 		t.replies = append(t.replies, r)
 	}
 	return t, nil
+}
+
+// part is a block of a message's content: text, a tool call or its result.
+type part struct {
+	Type, Text, Name, ID string
+	Input                json.RawMessage // decoded only for Bash and Skill, as another tool's may not fit
+	ToolUseID            string          `json:"tool_use_id"`
+	Content              json.RawMessage // a tool result's: a string or text blocks
+}
+
+// readTurn reads a user line: dk's turn, which answers last if it ends in
+// ?, or the result of a pending AskUserQuestion call. An sdlc:brief or
+// sdlc:triage typed as a command marks the session briefed. A line Claude
+// Code wrote (isMeta, a command or its output) is not dk's turn.
+func (t *transcript) readTurn(line string, pending map[string]int, last *string) {
+	var e struct {
+		Timestamp string
+		IsMeta    bool
+		Message   struct{ Content json.RawMessage }
+	}
+	if decode(line, &e) != nil {
+		return
+	}
+	var said string
+	if json.Unmarshal(e.Message.Content, &said) == nil {
+		if strings.Contains(said, "<command-name>/sdlc:brief<") || strings.Contains(said, "<command-name>/sdlc:triage<") {
+			t.briefed = true
+		}
+		if e.IsMeta || strings.HasPrefix(said, "<") || strings.HasPrefix(said, "Another Claude session sent a message") {
+			return
+		}
+		at, _ := time.Parse(time.RFC3339, e.Timestamp)
+		if strings.HasSuffix(strings.TrimSpace(*last), "?") {
+			t.asks = append(t.asks, ask{at: at, confirm: confirmOnly(said)})
+		}
+		*last = ""
+		return
+	}
+	var parts []part
+	if json.Unmarshal(e.Message.Content, &parts) != nil {
+		return
+	}
+	for _, p := range parts {
+		i, ok := pending[p.ToolUseID]
+		if p.Type != "tool_result" || !ok {
+			continue
+		}
+		delete(pending, p.ToolUseID)
+		var text string
+		if json.Unmarshal(p.Content, &text) != nil {
+			var blocks []part
+			_ = json.Unmarshal(p.Content, &blocks)
+			for _, b := range blocks {
+				text += b.Text
+			}
+		}
+		answers := answered.FindAllStringSubmatch(text, -1)
+		t.asks[i].confirm = len(answers) > 0 && !slices.ContainsFunc(answers, func(a []string) bool { return !strings.Contains(a[1], "(Recommended)") })
+	}
+}
+
+// answered finds each answer in an AskUserQuestion result, which reads
+// `"question"="answer"`.
+var answered = regexp.MustCompile(`"="([^"]*)"`)
+
+// confirmOnly is whether dk's answer only confirms: one or two words, each
+// from a short list (epic sdlc-sku).
+func confirmOnly(said string) bool {
+	words := strings.Fields(strings.ToLower(strings.Trim(strings.TrimSpace(said), ".!")))
+	return len(words) > 0 && len(words) <= 2 && !slices.ContainsFunc(words, func(w string) bool {
+		return !slices.Contains([]string{"yes", "agree", "confirm", "approve", "ok", "go"}, strings.Trim(w, ".,!"))
+	})
 }

@@ -96,7 +96,7 @@ func outcomes(ctx context.Context) (string, error) {
 		return "", err
 	}
 	ss := readSessions(transcripts(os.Getenv("HOME"), dir), now)
-	b.WriteString(starLines(ctx, recent, reworked(recent, undone, blamed(all, wide)), valueMeasure(ss, closed, now), rightWork(ss, all, closed, now), now))
+	b.WriteString(starLines(ctx, recent, reworked(recent, undone, blamed(all, wide)), valueMeasure(ss, closed, now), rightWork(ss, all, closed, now), asksMeasure(ss, now), now))
 	return b.String(), nil
 }
 
@@ -835,14 +835,15 @@ type measure struct {
 // starLines is a line for each North Star measure, in its order: value,
 // from transcripts and bd (valueMeasure); right work, from transcripts
 // (rightWork); rework from prs, those merged in the last 60 days, and what
-// reworked them; size from git; the rest from transcripts.
-func starLines(ctx context.Context, prs []pr, rework map[int]string, value, right measure, now time.Time) string {
+// reworked them; asks, from transcripts (asksMeasure); size from git; the
+// rest from transcripts.
+func starLines(ctx context.Context, prs []pr, rework map[int]string, value, right, asks measure, now time.Time) string {
 	var b strings.Builder
 	for _, m := range []measure{
 		value,
 		right,
 		reworkMeasure(prs, rework, now),
-		unread("dk asked only when needed", "sdlc-sku.4"),
+		asks,
 		sizeMeasure(ctx, now),
 	} {
 		if m.none != "" {
@@ -940,20 +941,18 @@ func window(at, now time.Time) int {
 
 // valueMeasure is beads closed per session hour and per notional dollar
 // (nug cc1261ad82a6), in the 30 days before now and the 30 before those,
-// over the sessions in ss, subagents with them, and the beads in closed. A
+// over the sessions in s, subagents with them, and the beads in closed. A
 // gap counts in the window of the line that ends it, a reply's tokens in
 // the window of the reply, a bead in that of closed_at. A model not in
 // prices, or a reply with no usage, leaves the dollars with no data, saying
 // why.
-func valueMeasure(ss sessions, closed []bead, now time.Time) measure {
+func valueMeasure(s sessions, closed []bead, now time.Time) measure {
 	m := measure{name: "value per minute and dollar"}
-	unreadable := ss.unreadable
-	files, ts := ss.files, ss.ts
 	var hours, dollars [2]float64
 	var beads [2]int
 	var noDollars []string
 	headless := 0
-	for i, t := range ts {
+	for i, t := range s.ts {
 		if t.headless {
 			headless++
 		}
@@ -973,7 +972,7 @@ func valueMeasure(ss sessions, closed []bead, now time.Time) measure {
 			p, ok := prices[r.model]
 			switch {
 			case r.used == nil:
-				noDollars = append(noDollars, "a reply in "+filepath.Base(files[i])+" has no usage")
+				noDollars = append(noDollars, "a reply in "+filepath.Base(s.files[i])+" has no usage")
 			case !ok:
 				noDollars = append(noDollars, "model "+r.model+" is not in the price table")
 			default:
@@ -1011,8 +1010,8 @@ func valueMeasure(ss sessions, closed []bead, now time.Time) measure {
 	if len(noDollars) > 0 {
 		notes = append(notes, "no data for dollars: "+strings.Join(noDollars, ", "))
 	}
-	if unreadable > 0 {
-		notes = append(notes, fmt.Sprintf("%d unreadable transcripts skipped", unreadable))
+	if s.unreadable > 0 {
+		notes = append(notes, fmt.Sprintf("%d unreadable transcripts skipped", s.unreadable))
 	}
 	if headless > 0 {
 		notes = append(notes, fmt.Sprintf("%d headless sessions counted in their window, as no transcript names the session that started one", headless))
@@ -1030,7 +1029,7 @@ func valueMeasure(ss sessions, closed []bead, now time.Time) measure {
 // bead a PR is for, by its branch, so a merge of the Next's bead's PR acts
 // on it. A Next's bead is the first id there under a prefix the beads in
 // known use, so a word such as non-nil is not one.
-func rightWork(ss sessions, prs []pr, known []bead, now time.Time) measure {
+func rightWork(s sessions, prs []pr, known []bead, now time.Time) measure {
 	m := measure{name: "right work at start"}
 	prefixes := map[string]bool{}
 	for _, b := range known {
@@ -1044,8 +1043,8 @@ func rightWork(ss sessions, prs []pr, known []bead, now time.Time) measure {
 	}
 	var acted, worked, idle [2]int
 	apart := 0
-	for i, t := range ss.ts {
-		if t.headless || filepath.Base(filepath.Dir(ss.files[i])) == "subagents" {
+	for i, t := range s.ts {
+		if t.headless || filepath.Base(filepath.Dir(s.files[i])) == "subagents" {
 			continue
 		}
 		bead, num := "", 0
@@ -1105,10 +1104,45 @@ func rightWork(ss sessions, prs []pr, known []bead, now time.Time) measure {
 // prRef finds a PR named in a Next line: #n.
 var prRef = regexp.MustCompile(`#(\d+)`)
 
-// unread is a measure read from transcripts, which sdlc does not read yet:
-// the bead that will read it gives its numbers.
-func unread(name, bead string) measure {
-	return measure{name: name, none: "transcripts are not read yet (" + bead + ")"}
+// asksMeasure is the questions dk was asked, and the share of them that
+// were unneeded, in the 30 days before now and the 30 before those, over
+// the sessions in s dk was in: not a subagent's or a headless claude's. An
+// unneeded ask is one dk's answer only confirmed (nug 15eb48cf7941), outside
+// a session where sdlc:brief or sdlc:triage ran. It gives counts, never a
+// question's or an answer's text (NFR-11).
+func asksMeasure(s sessions, now time.Time) measure {
+	m := measure{name: "dk asked only when needed"}
+	var asked, unneeded [2]int
+	for i, t := range s.ts {
+		if t.headless || strings.Contains(s.files[i], string(filepath.Separator)+"subagents"+string(filepath.Separator)) {
+			continue
+		}
+		for _, a := range t.asks {
+			if w := window(a.at, now); w >= 0 {
+				asked[w]++
+				if a.confirm && !t.briefed {
+					unneeded[w]++
+				}
+			}
+		}
+	}
+	if asked[0]+asked[1] == 0 {
+		m.none = "no question to dk in the last 60 days"
+		return m
+	}
+	span := [2]string{"in the last 30 days", "in the 30 before"}
+	var at [2]string
+	for w := range 2 {
+		at[w] = "no question " + span[w]
+		if asked[w] > 0 {
+			at[w] = fmt.Sprintf("%d of %d questions unneeded (%d%%) %s", unneeded[w], asked[w], unneeded[w]*100/asked[w], span[w])
+		}
+	}
+	m.now, m.before = at[0], at[1]
+	if s.unreadable > 0 {
+		m.note = fmt.Sprintf("%d unreadable transcripts skipped", s.unreadable)
+	}
+	return m
 }
 
 // reworkMeasure is the share of prs reworked (rework), by when each merged:
