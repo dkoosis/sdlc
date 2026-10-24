@@ -33,7 +33,8 @@ type comment struct {
 }
 
 // epicState reads the epic's beads from bd. Old stage moves
-// are recorded as event beads; they are not work.
+// are recorded as event beads, and a question dk has answered is a closed
+// needs-dk bead; neither is work.
 func epicState(ctx context.Context, epic bead) (state, error) {
 	s := state{epic: epic}
 	var beads []bead
@@ -44,7 +45,7 @@ func epicState(ctx context.Context, epic bead) (state, error) {
 		return s, err
 	}
 	for _, b := range beads {
-		if b.Type == "event" {
+		if b.Type == "event" || b.Status == "closed" && needsDK(b) {
 			continue
 		}
 		s.total++

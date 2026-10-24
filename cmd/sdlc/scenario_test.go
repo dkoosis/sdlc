@@ -284,6 +284,21 @@ func pull(n int, body string) string {
 	return fmt.Sprintf(`{"number":%d,"title":"feat: x","headRefName":"feat","baseRefName":"main","statusCheckRollup":%s,"files":[{"path":"cmd/x.go","additions":10}],"body":%q}`, n, green, body)
 }
 
+// An epic whose only bead was a question dk answered has nothing built:
+// it is in plan, not learn, and its count shows nothing merged.
+func TestScenarioAnsweredQuestionIsNoWork(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.bd("update", bead, "--add-label", "needs-dk")
+	if report, _ := w.sdlc(""); !strings.Contains(report, "▶ Next (plan): ask dk "+bead) {
+		t.Fatalf("an open question: got\n%s", report)
+	}
+	w.bd("close", bead)
+	if report, _ := w.sdlc(""); !strings.Contains(report, "Ship it (0 merged · 0 in review · 0 to build)") || !strings.Contains(report, "▶ Next (plan): break the epic into beads") {
+		t.Fatalf("an answered question: got\n%s", report)
+	}
+}
+
 func TestScenarioBanner(t *testing.T) {
 	w := newWorld(t)
 	epic, bead := w.epic()
