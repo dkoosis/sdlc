@@ -33,7 +33,8 @@ func TestSpecChecksExist(t *testing.T) {
 }
 
 // missingTests lists each Test… name on a Check: line of spec that src
-// declares no function for.
+// declares no function for at the start of a line, so a fixture string does
+// not count.
 func missingTests(spec, src string) []string {
 	name := regexp.MustCompile(`\bTest[A-Z]\w*`)
 	var missing []string
@@ -42,7 +43,7 @@ func missingTests(spec, src string) []string {
 			continue
 		}
 		for _, n := range name.FindAllString(line, -1) {
-			if !strings.Contains(src, "func "+n+"(") && !slices.Contains(missing, n) {
+			if !strings.Contains("\n"+src, "\nfunc "+n+"(") && !slices.Contains(missing, n) {
 				missing = append(missing, n)
 			}
 		}
