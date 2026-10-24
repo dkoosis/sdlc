@@ -408,14 +408,14 @@ func coldRead(ctx context.Context, star, since string) string {
 	for _, b := range beads {
 		ts = append(ts, titled{b.ID, cmp.Or(epic[b.Parent], "none"), b.Title})
 	}
-	reasons, _, err := readTitles(ctx, star, ts)
+	flags, _, err := readTitles(ctx, star, ts, "")
 	if err != nil {
 		return "cold read did not run: " + err.Error() + "\n"
 	}
 	var flagged []string
 	for _, b := range beads {
-		if why, ok := reasons[b.ID]; ok {
-			flagged = append(flagged, b.ID+" "+b.Title+": "+why)
+		if f, ok := flags[b.ID]; ok {
+			flagged = append(flagged, b.ID+" "+b.Title+": "+f.Reason)
 		}
 	}
 	return group("titles the cold read flags", flagged)
@@ -427,16 +427,16 @@ type titled struct{ id, epic, title string }
 
 // readTitles gives each title one cold read (nug d25515b985f5): a fresh
 // claude, started as a sweep's builder is but with no tools, sees only the
-// North Star headline, title.md's rules and each title's id and epic. It
-// returns the reason for each title the reader flags, by id, and what the
-// read cost.
-func readTitles(ctx context.Context, star string, ts []titled) (map[string]string, float64, error) {
+// North Star headline, title.md's rules, each title's id and epic, and
+// earlier, an earlier read's flag the titles replace, or "". It returns the
+// flag for each title the reader flags, by id, and what the read cost.
+func readTitles(ctx context.Context, star string, ts []titled, earlier string) (map[string]titleFlag, float64, error) {
 	var p strings.Builder
 	p.WriteString("You read titles cold. dk sees each title alone in a list and must know from it what the work delivers. You know only the project's North Star and each title's epic.\n" +
 		"North Star: " + star + "\n" +
 		"For each title, say what you think the work delivers, and flag it when it names a part instead of the whole or breaks a rule of the guide below. A reason names the rule or shape broken and gives a better title that breaks none.\n" +
-		`Answer with JSON only, one object per title: [{"id": "...", "reads_as": "...", "flag": true, "reason": "..."}]` + "\n\n" +
-		sdlc.TitleRules + "\nThe titles:\n")
+		`Answer with JSON only, one object per title: [{"id": "...", "reads_as": "...", "flag": true, "reason": "...", "better": "..."}]; better is the better title alone, with no type in front, or "".` + "\n\n" +
+		sdlc.TitleRules + "\n" + earlier + "The titles:\n")
 	for _, t := range ts {
 		fmt.Fprintf(&p, "%s | epic: %s | title: %s\n", t.id, t.epic, t.title)
 	}
@@ -445,20 +445,25 @@ func readTitles(ctx context.Context, star string, ts []titled) (map[string]strin
 		return nil, cost, err
 	}
 	var reads []struct {
-		ID, Reason string
-		Flag       bool
+		titleFlag
+		ID   string
+		Flag bool
 	}
 	if i, j := strings.Index(answer, "["), strings.LastIndex(answer, "]"); i < 0 || j < i || json.Unmarshal([]byte(answer[i:j+1]), &reads) != nil {
 		return nil, cost, fmt.Errorf("its answer is not the JSON asked for: %q", answer)
 	}
-	reasons := map[string]string{}
+	flags := map[string]titleFlag{}
 	for _, r := range reads {
 		if r.Flag {
-			reasons[r.ID] = r.Reason
+			flags[r.ID] = r.titleFlag
 		}
 	}
-	return reasons, cost, nil
+	return flags, cost, nil
 }
+
+// titleFlag is why the reader flags a title, and the better title it gives,
+// with no type in front, or "".
+type titleFlag struct{ Reason, Better string }
 
 // askCold runs the cold reader on prompt and returns its answer and cost.
 func askCold(ctx context.Context, prompt string) (string, float64, error) {
