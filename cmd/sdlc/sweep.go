@@ -713,12 +713,12 @@ func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bo
 		do = "ask"
 	case "behind":
 		do = "update"
-	case "draft", "conflicts", "failing", "hung", "dk":
-		do = "dk"
-	default: // changes or finding
+	case "changes", "finding":
 		if do = "fix"; p.level() == "high" && reviewer(p, nil) == "" {
 			do = "dk"
 		}
+	default: // draft, conflicts, failing, hung, dk, and any wait not named here
+		do = "dk"
 	}
 	return do, b, why
 }
