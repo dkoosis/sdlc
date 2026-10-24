@@ -369,15 +369,32 @@ func readGate(ctx context.Context, s state, since string) (gate, error) {
 		out, _ := exec.CommandContext(ctx, "bd", append([]string{"lint"}, ids...)...).CombinedOutput()
 		g.lint = strings.TrimSpace(string(out))
 	}
-	base, err := command(ctx, "git", "rev-list", "-1", "--before="+since, "HEAD")
+	code, err := sessionChanges(ctx, since)
 	if err != nil {
 		return g, err
+	}
+	g.changes = code + tracked(ctx, since)
+	return g, nil
+}
+
+// sessionChanges is changes since the last commit before since. Outside a
+// git repo, as in a nugbase with no .git, there is nothing to diff and it
+// lists nothing; with no git to run, it is an error.
+func sessionChanges(ctx context.Context, since string) (string, error) {
+	if _, err := exec.LookPath("git"); err != nil {
+		return "", err
+	}
+	if _, err := command(ctx, "git", "rev-parse", "--git-dir"); err != nil {
+		return "", nil
+	}
+	base, err := command(ctx, "git", "rev-list", "-1", "--before="+since, "HEAD")
+	if err != nil {
+		return "", err
 	}
 	if base == "" {
 		base = emptyTree
 	}
-	g.changes = changes(ctx, base) + tracked(ctx, since)
-	return g, nil
+	return changes(ctx, base), nil
 }
 
 // coldReadModel is the model that reads the session's bead titles cold: the
