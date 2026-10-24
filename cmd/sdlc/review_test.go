@@ -150,17 +150,19 @@ func TestReviewer(t *testing.T) {
 func TestRate(t *testing.T) {
 	code := func(lines int) []file { return []file{{Path: "cmd/sdlc/next.go", Additions: lines}} }
 	for want, p := range map[string]pr{
-		"high: it changes R16 in SPEC.md, which only dk reviews":                                                           {Rules: "R16 in SPEC.md", Score: at(0.1), Files: []file{{Path: "SPEC.md", Additions: 1}}},
-		"high: it changes a rule in AGENTS.md, which only dk reviews; snipe scores it 0.10 and it changes 3 lines of code": {Rules: "a rule in AGENTS.md", Score: at(0.1), Files: append(code(3), file{Path: "AGENTS.md", Additions: 1})},
-		"high: it changes CLAUDE.md, which only dk reviews":                                                                {Score: at(0.1), Files: []file{{Path: "CLAUDE.md", Additions: 1}}},
-		"none: snipe scores it 0.10 and it changes 0 lines of code":                                                        {Score: at(0.1), Files: []file{{Path: "SPEC.md", Additions: 1}}},
-		"high: snipe scores it 0.50 and it changes 3 lines of code":                                                        {Score: at(0.5), Files: code(3)},
-		"medium: snipe scores it 0.49 and it changes 3 lines of code":                                                      {Score: at(0.49), Files: code(3)},
-		"medium: snipe scores it 0.27 and it changes 78 lines of code":                                                     {Score: at(0.27), Files: code(78)},
-		"low: snipe scores it 0.10 and it changes 25 lines of code":                                                        {Score: at(0.1), Files: code(25)},
-		"none: snipe scores it 0.10 and it changes 24 lines of code":                                                       {Score: at(0.1), Files: code(24)},
-		"medium: snipe could not score it (no index) and it changes 9 lines of code":                                       {Unscored: "no index", Files: code(9)},
-		"none: snipe could not score it (no index) and it changes 0 lines of code":                                         {Unscored: "no index", Files: []file{{Path: "README.md", Additions: 9}}},
+		"high: it changes R16 in SPEC.md, which only dk reviews":                                                            {Rules: "R16 in SPEC.md", Score: at(0.1), Files: []file{{Path: "SPEC.md", Additions: 1}}},
+		"high: it changes a rule in AGENTS.md, which only dk reviews; snipe scores it 0.10 and it changes 3 lines of code":  {Rules: "a rule in AGENTS.md", Score: at(0.1), Files: append(code(3), file{Path: "AGENTS.md", Additions: 1})},
+		"high: it changes CLAUDE.md, which only dk reviews":                                                                 {Score: at(0.1), Files: []file{{Path: "CLAUDE.md", Additions: 1}}},
+		"none: snipe scores it 0.10 and it changes 0 lines of code":                                                         {Score: at(0.1), Files: []file{{Path: "SPEC.md", Additions: 1}}},
+		"high: snipe scores it 0.50 and it changes 3 lines of code":                                                         {Score: at(0.5), Files: code(3)},
+		"medium: snipe scores it 0.49 and it changes 3 lines of code":                                                       {Score: at(0.49), Files: code(3)},
+		"medium: snipe scores it 0.27 and it changes 78 lines of code":                                                      {Score: at(0.27), Files: code(78)},
+		"low: snipe scores it 0.10 and it changes 25 lines of code":                                                         {Score: at(0.1), Files: code(25)},
+		"none: snipe scores it 0.10 and it changes 24 lines of code":                                                        {Score: at(0.1), Files: code(24)},
+		"medium: snipe could not score it (no index) and it changes 9 lines of code":                                        {Unscored: "no index", Files: code(9)},
+		"none: snipe could not score it (no index) and it changes 0 lines of code":                                          {Unscored: "no index", Files: []file{{Path: "README.md", Additions: 9}}},
+		"none: snipe scores it 0.10 and it changes 8 lines of code":                                                         {Leaf: true, Score: at(0.1), Files: append(code(3), file{Path: "docs/module-map.yaml", Additions: 5})},
+		"high: it changes docs/module-map.yaml, which only dk reviews; snipe scores it 0.10 and it changes 7 lines of code": {Score: at(0.1), Files: append(code(2), file{Path: "docs/module-map.yaml", Additions: 5})},
 	} {
 		if level, why := rate(p); level+": "+why != want {
 			t.Errorf("got %q, want %q", level+": "+why, want)
@@ -189,6 +191,27 @@ func TestRules(t *testing.T) {
 	} {
 		if got := rulesIn(diff); got != want {
 			t.Errorf("%q: got %q, want %q", diff, got, want)
+		}
+	}
+}
+
+// A diff that only adds module-map entries with mayImport [] adds leaves;
+// one that removes a line or lets an entry import a package moves a wall
+// (sdlc-ro8: #563 reached dk for a leaf alone).
+func TestLeavesOnly(t *testing.T) {
+	const head = "+++ b/docs/module-map.yaml\n@@ -40,0 +41,5 @@\n"
+	leaf := "+\n+  - path: internal/x\n+    owns: \"x\"\n+    doesNotKnow: \"y\"\n+    mayImport: []\n"
+	for diff, want := range map[string]bool{
+		"":          false,
+		head + leaf: true,
+		"+++ b/SPEC.md\n@@ -1 +1 @@\n+**R9.** New.\n" + head + leaf:                     true,
+		head + "+  - path: internal/x\n+    mayImport: [internal/nug]\n":                false,
+		head + leaf + "@@ -9 +9 @@\n-    mayImport: []\n+    mayImport: [internal/x]\n": false,
+		head + "+  - path: internal/x\n+    owns: \"x\"\n":                              false,
+		head + "+patterns:\n" + leaf:                                                    false,
+	} {
+		if got := leavesOnly(diff); got != want {
+			t.Errorf("%q: got %v, want %v", diff, got, want)
 		}
 	}
 }
