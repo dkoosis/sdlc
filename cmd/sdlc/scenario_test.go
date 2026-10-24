@@ -1962,11 +1962,12 @@ func TestScenarioWrap(t *testing.T) {
 	}
 }
 
-// wrap lists each review escape findings.md does not name yet, with who
-// reviewed the escaped PR, and the step that retires it: fix #3 changes a
-// line #1 wrote and one #2 wrote, and cubic reviewed #1. A findings.md line
-// for #1→#3 retires that escape alone; once #2→#3 has one too, wrap lists
-// none (sdlc-gtj.7, R33).
+// wrap lists each review escape whose fix merged since the repo's last
+// wrap, or with none since the session started, with who reviewed the
+// escaped PR, and the step naming sdlc's findings.md, which this repo lacks:
+// fix #3 changes a line #1 wrote and one #2 wrote, and cubic reviewed #1, so
+// #2, which no one reviewed, escaped no review. A second wrap lists none
+// (R33).
 func TestScenarioWrapListsEscapes(t *testing.T) {
 	w := newWorld(t)
 	w.env = append(w.env, "CLAUDE_CODE_SESSION_ID=s1")
@@ -1982,19 +1983,14 @@ func TestScenarioWrapListsEscapes(t *testing.T) {
 	w.write("gh/pr-list-merged", `[{"number":3,"title":"fix: a","mergedAt":"2026-01-03T00:00:00Z"},
 {"number":2,"title":"feat: b","mergedAt":"2026-01-02T00:00:00Z"},
 {"number":1,"title":"feat: a","mergedAt":"2026-01-01T00:00:00Z","reviews":[{"author":{"login":"cubic-dev-ai"},"body":"ok"}]}]`)
-	one, two := "fix #3 blames #1, reviewed by cubic\n", "fix #3 blames #2, reviewed by no one\n"
-	step := "step: add each bug's kind to skills/review/references/findings.md"
+	one, two := "fix #3 blames #1, reviewed by cubic\n", "blames #2"
+	step := "step: add each bug's kind to sdlc's skills/review/references/findings.md"
 	got, err := w.sdlc("", "wrap")
-	if err != nil || !strings.Contains(got, "review escapes not yet in findings.md:\n  "+one+"  "+two) || !strings.Contains(got, step) {
-		t.Fatalf("got %v\n%s\nwant both escapes and\n%s", err, got, step)
+	if err != nil || !strings.Contains(got, "review escapes since the last wrap:\n  "+one) || strings.Contains(got, two) || !strings.Contains(got, step) {
+		t.Fatalf("got %v\n%s\nwant the reviewed escape, not the unreviewed one, and\n%s", err, got, step)
 	}
-	w.write("work/skills/review/references/findings.md", "- #1→#3 `a.go`: a wrong number.\n")
-	if got, err := w.sdlc("", "wrap"); err != nil || strings.Contains(got, "blames #1") || !strings.Contains(got, two) {
-		t.Errorf("findings.md names #1→#3: got %v\n%s", err, got)
-	}
-	w.write("work/skills/review/references/findings.md", "- #1→#3 `a.go`: a wrong number.\n- #2→#3 `b.go`: another.\n")
 	if got, err := w.sdlc("", "wrap"); err != nil || strings.Contains(got, "blames") || strings.Contains(got, step) {
-		t.Errorf("findings.md names both: got %v\n%s", err, got)
+		t.Errorf("a second wrap lists the first's escapes: got %v\n%s", err, got)
 	}
 }
 
