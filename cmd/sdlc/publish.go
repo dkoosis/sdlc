@@ -30,6 +30,8 @@ type installed struct {
 	Version string `json:"version"`
 	Enabled bool   `json:"enabled"`
 	Path    string `json:"installPath"`
+	Scope   string `json:"scope"`
+	Project string `json:"projectPath"`
 }
 
 // catalog is a marketplace.json: each plugin's name and source, a folder in
@@ -71,7 +73,8 @@ func freshen(ctx context.Context) []string {
 			said = append(said, fmt.Sprintf("✗ %s not refreshed: claude plugin marketplace update: %v", m.Name, err))
 		}
 	}
-	have, _ := installedPlugins(ctx) // none read, none updated
+	cwd, _ := os.Getwd()
+	have, _ := installedPlugins(ctx, cwd) // none read, none updated
 	want := map[string]string{}
 	for _, m := range markets {
 		var c catalog
@@ -86,7 +89,11 @@ func freshen(ctx context.Context) []string {
 			if v == "" || have[id].Version == v {
 				continue
 			}
-			if _, err := command(ctx, "claude", "plugin", "update", id); err != nil {
+			update := []string{"plugin", "update", id}
+			if have[id].Project != "" {
+				update = append(update, "-s", have[id].Scope)
+			}
+			if _, err := command(ctx, "claude", update...); err != nil {
 				said = append(said, fmt.Sprintf("✗ %s not updated to %s: %v", id, v, err))
 				continue
 			}
@@ -100,7 +107,7 @@ func freshen(ctx context.Context) []string {
 	}
 	after := have
 	if len(want) > 0 {
-		after, _ = installedPlugins(ctx)
+		after, _ = installedPlugins(ctx, cwd)
 	}
 	for id, v := range want {
 		switch got := after[id]; {
@@ -211,7 +218,10 @@ func touched(plugins []owned, files []file) []string {
 	return names
 }
 
-func installedPlugins(ctx context.Context) (map[string]installed, error) {
+// installedPlugins is, for each id, the install that applies to a session in
+// dir: claude lists a plugin once per scope, and a local or project install
+// applies only to its own project, where it wins over the user's.
+func installedPlugins(ctx context.Context, dir string) (map[string]installed, error) {
 	var list []installed
 	raw, err := command(ctx, "claude", "plugin", "list", "--json")
 	if err == nil && (decode(raw, &list) != nil || list == nil || slices.ContainsFunc(list, func(i installed) bool { return i.ID == "" })) {
@@ -219,6 +229,12 @@ func installedPlugins(ctx context.Context) (map[string]installed, error) {
 	}
 	byID := map[string]installed{}
 	for _, i := range list {
+		if i.Project != "" && i.Project != dir {
+			continue
+		}
+		if had, ok := byID[i.ID]; ok && (had.Project != "" && i.Project == "" || had.Scope == "local") {
+			continue
+		}
 		byID[i.ID] = i
 	}
 	return byID, err
