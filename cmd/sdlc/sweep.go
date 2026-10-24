@@ -414,7 +414,7 @@ func fixPrompt(p pr) (doing, prompt string) {
 			"2. Push: sdlc ship --closes none --title '" + title + "' < /dev/null." + tail
 	case p.ci() == "failing":
 		return "fixing its CI", "Fix the failing CI on PR #" + n + checkedOut +
-			"1. Read why it fails: gh pr checks " + n + ", then gh run view <run id> --log-failed. Reproduce it with make check, and fix the cause, not the check. If the failure is not in the code (a flaky check, an outage), rerun it with gh run rerun <run id> --failed, change nothing, and stop.\n" +
+			"1. Read why it fails: gh pr checks " + n + ", then gh run view <run id> --log-failed. Reproduce it with make check, and fix the cause, not the check. If the failure is not in the code (a flaky check, an outage), change nothing: rerun it with gh run rerun <run id> --failed, wait for it with gh run watch <run id>, and stop.\n" +
 			"2. Stage the fix and write its message with /sdlc:commit, then commit and push: sdlc ship --commit <file> --closes none --title '" + title + "' < /dev/null." + tail
 	}
 	return "answering its review", "Answer every review finding on PR #" + n + checkedOut +
@@ -437,6 +437,12 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 		// goes on from main as it found it
 		_, _ = command(ctx, "git", "read-tree", "--reset", "-u", "HEAD")
 		return err.Error()
+	}
+	// GitHub may hold commits the local branch lacks, as update-branch's
+	// merge; without them the builder's push is refused. A branch with
+	// commits of its own stays as it is, and ship's push says so.
+	if _, err := command(ctx, "git", "fetch", "-q", "origin", p.Branch); err == nil {
+		_, _ = command(ctx, "git", "merge", "-q", "--ff-only", "FETCH_HEAD")
 	}
 	_, prompt := fixPrompt(p)
 	fail, _ := s.runBuilder(ctx, out, "pr-"+n, prompt)

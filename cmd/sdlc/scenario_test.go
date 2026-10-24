@@ -1811,6 +1811,31 @@ func TestScenarioSweepAnswersFindings(t *testing.T) {
 	}
 }
 
+// The builder works on the PR's branch as GitHub holds it: a commit pushed
+// there since, as update-branch's merge, is on the checkout it is given.
+func TestScenarioSweepFixesTheBranchAsPushed(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch("feat")
+	w.git("switch", "-q", "feat")
+	w.write("work/cmd/y.go", "package main\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "pushed since")
+	w.git("push", "-q", "origin", "feat")
+	w.git("reset", "-q", "--hard", "HEAD~1")
+	w.git("switch", "-q", "main")
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+	w.write("gh/pr-view-5", pull(5, ""))
+	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
+	w.script("claude", noPlugins+"cat > /dev/null\ngit log -1 --format=%s >> \"$WORLD/seen\"\n")
+	if _, err := w.sdlc("", "sweep", "-t", "0"); err != nil {
+		t.Fatal(err)
+	}
+	if seen, _ := os.ReadFile(w.dir + "/seen"); !strings.HasPrefix(string(seen), "pushed since\n") {
+		t.Errorf("the builder saw the branch at %q, want the commit pushed since", seen)
+	}
+}
+
 // A builder stopped mid-rebase, on a conflict, leaves the sweep back on main
 // with no rebase in progress, so the PRs and beads after it go on.
 func TestScenarioSweepAbortsAStuckRebase(t *testing.T) {
