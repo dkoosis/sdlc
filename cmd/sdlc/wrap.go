@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -154,7 +155,74 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	root, _ := command(ctx, "git", "rev-parse", "--show-toplevel")
-	return write(out, "wrap, since "+since+"\n"+g.render()+coldRead(ctx, northStar(ctx, root).text, since))
+	return write(out, "wrap, since "+since+"\n"+g.render()+newEscapes(ctx, root)+coldRead(ctx, northStar(ctx, root).text, since))
+}
+
+// findingsFile holds each bug class a review missed; a line naming an
+// escape as "#<pr>→#<fix>" retires it from wrap.
+const findingsFile = "skills/review/references/findings.md"
+
+// retired finds each escape a findings.md line names, as "#<pr>→#<fix>".
+var retired = regexp.MustCompile(`#(\d+)→#(\d+)\b`)
+
+// newEscapes lists each review escape over the last 50 merged PRs, as
+// --outcomes counts them, that findings.md does not name, with who
+// reviewed the escaped PR, then the step that retires it. When GitHub, bd
+// or git cannot answer, it says so in one line; it never fails wrap.
+func newEscapes(ctx context.Context, root string) string {
+	var all []pr // gh lists by when each opened, so the first 50 are --outcomes' prs
+	if err := ghJSON(ctx, &all, "pr", "list", "--state", "merged", "--limit", "500", "--json", "number,title,mergedAt,body,reviews,comments"); err != nil {
+		return "escapes not read: " + err.Error() + "\n"
+	}
+	var beads []bead
+	if err := bdJSON(ctx, &beads, "list", "--all", "--limit", "0"); err != nil {
+		return "escapes not read: " + err.Error() + "\n"
+	}
+	byID := map[string]bead{}
+	for _, b := range beads {
+		byID[b.ID] = b
+	}
+	read, err := readFixes(ctx, bugFixes(all, all[:min(50, len(all))], byID))
+	if err != nil {
+		return "escapes not read: " + err.Error() + "\n"
+	}
+	src, _ := os.ReadFile(filepath.Join(root, findingsFile)) // no file names no escape
+	named := map[escape]bool{}
+	for _, m := range retired.FindAllStringSubmatch(string(src), -1) {
+		p, _ := strconv.Atoi(m[1])
+		f, _ := strconv.Atoi(m[2])
+		named[escape{f, p}] = true
+	}
+	var es []escape
+	for _, e := range blamed(all, read) {
+		if !named[e] {
+			es = append(es, e)
+		}
+	}
+	byNum := map[int]pr{}
+	for _, p := range all {
+		byNum[p.Number] = p
+	}
+	var missed []pr
+	for _, e := range es {
+		if !slices.ContainsFunc(missed, func(p pr) bool { return p.Number == e.pr }) {
+			missed = append(missed, byNum[e.pr])
+		}
+	}
+	remarks, _, err := readFindings(ctx, missed)
+	if err != nil {
+		return "escapes not read: " + err.Error() + "\n"
+	}
+	var lines []string
+	for _, e := range es {
+		by := cmp.Or(strings.Join(reviewers(byNum[e.pr], remarks[e.pr]), ", "), "no one")
+		lines = append(lines, fmt.Sprintf("fix #%d blames #%d, reviewed by %s", e.fix, e.pr, by))
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return group("review escapes not yet in findings.md", lines) +
+		"step: add each bug's kind to " + findingsFile + ", as - #<pr>→#<fix> `<file>`: the bug's kind, and the shape of code it hid in.\n"
 }
 
 // sessionStart is the time of the first entry in the transcript f, as
