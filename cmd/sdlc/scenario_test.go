@@ -1623,7 +1623,8 @@ func TestScenarioSweepUpdatesBehind(t *testing.T) {
 	}
 }
 
-// A PR whose CI fails once it is brought up to main is left for dk, with why.
+// A PR whose CI fails once it is brought up to main goes to the builder to
+// fix, and to dk, with why, only after fixRounds rounds of fixes fail.
 func TestScenarioSweepUpdateFailsCI(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
@@ -1634,7 +1635,7 @@ func TestScenarioSweepUpdateFailsCI(t *testing.T) {
 	w.write("gh/behind", "1\n")
 	w.script("gh", strings.Replace(fakes["gh"], `"pr update-branch") `, `"pr update-branch") rm "$WORLD/gh/behind"; `, 1))
 	got, err := w.sdlc("", "sweep", "-t", "0")
-	want := "#5 feat: x: bringing it up to main and waiting for its CI\n#5 feat: x: left for dk: CI is failing: gh pr checks 5\n"
+	want := "#5 feat: x: bringing it up to main and waiting for its CI\n#5 feat: x: fixing its CI\n#5 feat: x: fixing its CI\n#5 feat: x: left for dk after 2 rounds of fixes: CI is failing: gh pr checks 5\n"
 	if err != nil || !strings.HasPrefix(got+"\n", want) {
 		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
 	}
@@ -1788,7 +1789,7 @@ func TestScenarioSweepAnswersFindings(t *testing.T) {
 	open := `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`
 	for name, tt := range map[string]struct{ answers, want string }{
 		"answered":     {"echo '{}' > \"$WORLD/gh/threads\"\n", "#5 feat: x: answering its review\n#5 feat: x: merged\n"},
-		"not answered": {"", "#5 feat: x: answering its review\n#5 feat: x: answering its review\n#5 feat: x: left for dk after 2 rounds of answers: the finding on cmd/x.go by cubic-dev-ai has no reply and is not resolved\n"},
+		"not answered": {"", "#5 feat: x: answering its review\n#5 feat: x: answering its review\n#5 feat: x: left for dk after 2 rounds of fixes: the finding on cmd/x.go by cubic-dev-ai has no reply and is not resolved\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -1807,6 +1808,61 @@ func TestScenarioSweepAnswersFindings(t *testing.T) {
 				t.Errorf("the builder was not run %d times on the PR's branch with the findings prompt: %s", rounds, p)
 			}
 		})
+	}
+}
+
+// The builder works on the PR's branch as GitHub holds it: a commit pushed
+// there since, as update-branch's merge, is on the checkout it is given.
+func TestScenarioSweepFixesTheBranchAsPushed(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch("feat")
+	w.git("switch", "-q", "feat")
+	w.write("work/cmd/y.go", "package main\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "pushed since")
+	w.git("push", "-q", "origin", "feat")
+	w.git("reset", "-q", "--hard", "HEAD~1")
+	w.git("switch", "-q", "main")
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+	w.write("gh/pr-view-5", pull(5, ""))
+	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
+	w.script("claude", noPlugins+"cat > /dev/null\ngit log -1 --format=%s >> \"$WORLD/seen\"\n")
+	if _, err := w.sdlc("", "sweep", "-t", "0"); err != nil {
+		t.Fatal(err)
+	}
+	if seen, _ := os.ReadFile(w.dir + "/seen"); !strings.HasPrefix(string(seen), "pushed since\n") {
+		t.Errorf("the builder saw the branch at %q, want the commit pushed since", seen)
+	}
+}
+
+// A builder stopped mid-rebase, on a conflict, leaves the sweep back on main
+// with no rebase in progress, so the PRs and beads after it go on; so does a
+// sweep stopped by SIGTERM while the builder is mid-rebase.
+func TestScenarioSweepAbortsAStuckRebase(t *testing.T) {
+	for name, stop := range map[string]string{"the builder fails": "exit 1", "the sweep is stopped": "kill -TERM $PPID; sleep 10"} {
+		t.Run(name, func(t *testing.T) { sweepStuckRebase(t, stop) })
+	}
+}
+
+func sweepStuckRebase(t *testing.T, stop string) {
+	w := newWorld(t)
+	w.epic()
+	w.branch("feat")
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+	w.write("gh/pr-view-5", pull(5, ""))
+	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
+	w.script("claude", noPlugins+`cat > /dev/null
+git switch -q -c side main && echo a > c.txt && git add c.txt && git commit -qm a
+git switch -q feat && echo b > c.txt && git add c.txt && git commit -qm b
+git rebase -q side 2> /dev/null
+`+stop+"\n")
+	_, _ = w.sdlc("", "sweep", "-t", "0") // a stopped sweep ends in error
+	if b := w.git("branch", "--show-current"); b != "main" {
+		t.Errorf("the sweep ended on %q, want main", b)
+	}
+	if _, err := os.Stat(w.work + "/.git/rebase-merge"); err == nil {
+		t.Error("a rebase is still in progress")
 	}
 }
 

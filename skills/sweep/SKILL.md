@@ -14,6 +14,7 @@ session with a system reminder of stderr lines.
 - `sweep ended: …`, then a line for each PR and bead it did: relay them to
   dk as they are. These are the questions left for him.
 - `#<n> <title>: <step>[: why]`, a PR whose step changed: take the step.
-  `merge`: `sdlc merge <n>`. `fix`: answer its findings with
-  `/sdlc:findings`. `ask`, `update`, `wait`: `sdlc merge <n>` says what to
-  do. `dk`: tell him why. `merged`, `closed`: nothing.
+  `merge`: `sdlc merge <n>`. `fix`, as its why says: answer its findings
+  with `/sdlc:findings`, rebase it onto main, or fix its CI. `ask`,
+  `update`, `wait`: `sdlc merge <n>` says what to do. `dk`: tell him why.
+  `merged`, `closed`, `skip` (a draft): nothing.

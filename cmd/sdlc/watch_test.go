@@ -502,7 +502,7 @@ func TestScenarioWatch(t *testing.T) {
 	w.write("gh/pr-view-5", pull(5, ""))
 	w.write("gh/pr-view-5.next", strings.Replace(pull(5, ""), green, `[{"status":"COMPLETED","conclusion":"FAILURE"}]`, 1))
 	got, err := w.sdlc("", "watch", "--every", "100ms", "--for", "30s")
-	if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 2 || got != "#5 feat: x: dk: CI is failing: gh pr checks 5" {
+	if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 2 || got != "#5 feat: x: fix: CI is failing: gh pr checks 5" {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	// #5 carries no rating: the watch judges it unrated and posts none

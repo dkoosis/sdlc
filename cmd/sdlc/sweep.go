@@ -56,7 +56,7 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 }
 
 // sweepPRs gives each open PR, oldest first, drafts skipped, its step; with
-// only, just the PRs it names. rounds counts each PR's rounds of answers
+// only, just the PRs it names. rounds counts each PR's rounds of fixes
 // across the sweep. An old copy of sdlc (outdated) touches none, and a
 // merge that installs a newer one stops it before the next PR.
 func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, rounds map[int]int) error {
@@ -399,17 +399,30 @@ func buildPrompt(b bead) string {
 const shipGate = "sdlc ship runs make check and a fresh review first, and pushes nothing while make check fails, the review prints a P1 or P2, or it judges an acceptance clause not met: " +
 	"fix each in a commit, or ship again with --despite '<finding title or the clause>: <why it stands>' for each you decline."
 
-// fixPrompt is what the builder is told on the branch of a PR whose review
-// merge refuses: answer every finding, and push.
-func fixPrompt(p pr) string {
+// fixPrompt is what the sweep says it is doing on the branch of a PR merge
+// refuses, and what the builder is told: rebase it onto main when it
+// conflicts, fix CI when it fails, else answer every finding; then push.
+func fixPrompt(p pr) (doing, prompt string) {
 	n := strconv.Itoa(p.Number)
-	return "Answer every review finding on PR #" + n + " (" + p.Title + "). Its branch, " + p.Branch + ", is checked out. No one is watching, so ask no questions.\n" +
+	title := strings.ReplaceAll(p.Title, "'", `'\''`)
+	checkedOut := " (" + p.Title + "). Its branch, " + p.Branch + ", is checked out. No one is watching, so ask no questions.\n"
+	tail := " Do not merge the PR. " + shipGate + "\nLeave no uncommitted changes."
+	switch {
+	case p.Mergeable == "CONFLICTING":
+		return "rebasing it onto main", "Rebase PR #" + n + checkedOut +
+			"1. Rebase it onto main: git fetch origin main, then git rebase origin/main. Resolve each conflict so both sides' changes stand, then run make check until it passes.\n" +
+			"2. Push: sdlc ship --closes none --title '" + title + "' < /dev/null." + tail
+	case p.ci() == "failing":
+		return "fixing its CI", "Fix the failing CI on PR #" + n + checkedOut +
+			"1. Read why it fails: gh pr checks " + n + ", then gh run view <run id> --log-failed. Reproduce it with make check, and fix the cause, not the check. If the failure is not in the code (a flaky check, an outage), change nothing: rerun it with gh run rerun <run id> --failed, wait for it with gh run watch <run id>, and stop.\n" +
+			"2. Stage the fix and write its message with /sdlc:commit, then commit and push: sdlc ship --commit <file> --closes none --title '" + title + "' < /dev/null." + tail
+	}
+	return "answering its review", "Answer every review finding on PR #" + n + checkedOut +
 		"1. Follow /sdlc:findings for each finding: check it against the code, then fix it, file it or say why it is wrong, and reply in its thread.\n" +
-		"2. Stage each fix and write its message with /sdlc:commit, then commit and push: sdlc ship --commit <file> --closes none --title '" + strings.ReplaceAll(p.Title, "'", `'\''`) + "' < /dev/null. Do not merge the PR. " + shipGate + "\n" +
-		"Leave no uncommitted changes."
+		"2. Stage each fix and write its message with /sdlc:commit, then commit and push: sdlc ship --commit <file> --closes none --title '" + title + "' < /dev/null." + tail
 }
 
-// fix runs the builder on p's branch to answer its findings, goes back to
+// fix runs the builder on p's branch to take fixPrompt's task, goes back to
 // main and waits for CI on what was pushed. It returns why it could not.
 func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 	n := strconv.Itoa(p.Number)
@@ -425,8 +438,20 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 		_, _ = command(ctx, "git", "read-tree", "--reset", "-u", "HEAD")
 		return err.Error()
 	}
-	fail, _ := s.runBuilder(ctx, out, "pr-"+n, fixPrompt(p))
-	if _, err := command(ctx, "git", "switch", "-q", "main"); err != nil {
+	// GitHub may hold commits the local branch lacks, as update-branch's
+	// merge; without them the builder's push is refused. A branch with
+	// commits of its own stays as it is, and ship's push says so.
+	if _, err := command(ctx, "git", "fetch", "-q", "origin", p.Branch); err == nil {
+		_, _ = command(ctx, "git", "merge", "-q", "--ff-only", "FETCH_HEAD")
+	}
+	_, prompt := fixPrompt(p)
+	fail, _ := s.runBuilder(ctx, out, "pr-"+n, prompt)
+	// a builder stopped mid-rebase leaves git refusing the switch; nothing it
+	// did there was pushed, so the abort loses nothing (none running is git's
+	// error). Both run when the sweep is stopped too, so its ctx is not theirs.
+	back := context.WithoutCancel(ctx)
+	_, _ = command(back, "git", "rebase", "--abort")
+	if _, err := command(back, "git", "switch", "-q", "main"); err != nil {
 		return err.Error()
 	}
 	watchChecks(ctx, n) // the next round reads what CI said
@@ -661,9 +686,10 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			watchChecks(ctx, n) // the read below says what CI said
 			updated = true
 		case rounds[p.Number] >= fixRounds:
-			return said("left", fmt.Sprintf("left for dk after %d rounds of answers: %s", fixRounds, why))
+			return said("left", fmt.Sprintf("left for dk after %d rounds of fixes: %s", fixRounds, why))
 		default:
-			if err := write(out, head+"answering its review\n"); err != nil {
+			doing, _ := fixPrompt(p)
+			if err := write(out, head+doing+"\n"); err != nil {
 				return said("failed", err.Error())
 			}
 			if fail := s.fix(ctx, out, p); fail != "" {
@@ -694,14 +720,16 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		return said("waiting", "asked "+b.name+": "+p.weight())
 	case "wait":
 		return said("waiting", "waiting: "+why)
+	case "skip":
+		return said("skipped", "skipped: "+why)
 	}
 	return said("left", "left for dk: "+why)
 }
 
 // sweepStep is what a sweep does with what p waits on (waitsOn): merge it,
-// ask bot b, wait, bring it up to main, fix it, or leave it for dk. A
-// builder answers a bot's findings before dk reviews; a PR dk reviews alone
-// (R16) is never fixed.
+// ask bot b, wait, bring it up to main, fix it, skip a draft, or leave it
+// for dk. A builder rebases a conflict, fixes failing CI and answers a bot's
+// findings before dk sees the PR; a PR dk reviews alone (R16) is never fixed.
 func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bot, why string) {
 	what, b, why := waitsOn(p, threads, benched)
 	switch what {
@@ -713,11 +741,13 @@ func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bo
 		do = "ask"
 	case "behind":
 		do = "update"
-	case "changes", "finding":
+	case "draft":
+		do = "skip"
+	case "conflicts", "failing", "changes", "finding":
 		if do = "fix"; p.level() == "high" && reviewer(p, nil) == "" {
 			do = "dk"
 		}
-	default: // draft, conflicts, failing, hung, dk, and any wait not named here
+	default: // hung, dk, and any wait not named here
 		do = "dk"
 	}
 	return do, b, why
