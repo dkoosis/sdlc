@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -206,7 +207,7 @@ func readTranscript(f string) (transcript, error) {
 				Usage     *tokens
 				Content   []struct {
 					Type, Name string
-					Input      struct{ Command, Skill, Args string }
+					Input      json.RawMessage // decoded only for Bash and Skill, as another tool's may not fit
 				}
 			}
 		}
@@ -217,11 +218,15 @@ func readTranscript(f string) (transcript, error) {
 			if t.first.verb != "" || c.Type != "tool_use" {
 				continue
 			}
+			var in struct{ Command, Skill, Args string }
+			if (c.Name != "Bash" && c.Name != "Skill") || json.Unmarshal(c.Input, &in) != nil {
+				continue
+			}
 			switch {
 			case c.Name == "Bash":
-				t.first = workRun(c.Input.Command, e.GitBranch)
-			case c.Name == "Skill" && (c.Input.Skill == "sdlc:ship" || c.Input.Skill == "sdlc:merge"):
-				t.first = workIn(strings.TrimPrefix(c.Input.Skill, "sdlc:"), c.Input.Args, e.GitBranch)
+				t.first = workRun(in.Command, e.GitBranch)
+			case in.Skill == "sdlc:ship" || in.Skill == "sdlc:merge":
+				t.first = workIn(strings.TrimPrefix(in.Skill, "sdlc:"), in.Args, e.GitBranch)
 			}
 		}
 		at, _ = time.Parse(time.RFC3339, e.Timestamp)

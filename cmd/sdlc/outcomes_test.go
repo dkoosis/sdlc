@@ -502,7 +502,7 @@ func TestValuePerHour(t *testing.T) {
 // bead or PR the banner's Next named, in each 30-day window (nug
 // d2cbc2487203). Only the first counts; ship acts on its branch's bead, and
 // a merge on the Next's bead's PR; sdlc named in a string, or run with
-// --help, is no work. A session with no first work is counted
+// --help, is no work; another tool's input in the reply hides nothing. A session with no first work is counted
 // apart, not as a miss; one with no Next naming a bead or PR gives no data
 // and is counted in the note; headless sessions and subagents are left out.
 func TestFirstWork(t *testing.T) {
@@ -521,7 +521,7 @@ func TestFirstWork(t *testing.T) {
 		must(t, os.WriteFile(filepath.Join(folder, name), []byte(strings.Join(lines, "")), 0o644))
 	}
 	// The last 30 days: 4 of 5 act on the Next, 1 has no first work.
-	write("a.jsonl", banner(1, "(build): start sdlc-abc.1: a"), bash(1, "cd /x && bin/sdlc start sdlc-abc.1"))
+	write("a.jsonl", banner(1, "(build): start sdlc-abc.1: a"), strings.Replace(bash(1, "cd /x && bin/sdlc start sdlc-abc.1"), `[{"type":"text"`, `[{"type":"tool_use","name":"mcp__x","input":{"args":["a"],"command":{}}},{"type":"text"`, 1))
 	write("b.jsonl", banner(1, "(build): start sdlc-abc.1: a"), bash(1, "sdlc start sdlc-xyz.2 && sdlc start sdlc-abc.1"), bash(1, "sdlc start sdlc-abc.1"))
 	write("c.jsonl", banner(2, "(ship): merge #7: sdlc merge 7"), call(2, "main", "Skill", `{"skill":"sdlc:merge","args":"7"}`))
 	write("d.jsonl", banner(3, "(build): continue sdlc-abc.2: b"), call(3, "sdlc-abc.2-b", "Bash", `{"command":"sdlc ship --commit /tmp/msg"}`))
