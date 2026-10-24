@@ -1939,6 +1939,42 @@ func TestScenarioWrap(t *testing.T) {
 	}
 }
 
+// wrap lists each review escape findings.md does not name yet, with who
+// reviewed the escaped PR, and the step that retires it: fix #3 changes a
+// line #1 wrote and one #2 wrote, and cubic reviewed #1. A findings.md line
+// for #1→#3 retires that escape alone; once #2→#3 has one too, wrap lists
+// none (sdlc-gtj.7, R33).
+func TestScenarioWrapListsEscapes(t *testing.T) {
+	w := newWorld(t)
+	w.env = append(w.env, "CLAUDE_CODE_SESSION_ID=s1")
+	w.write(strings.TrimPrefix(transcripts(w.dir, w.work), w.dir+"/")+"/s1.jsonl", `{"type":"user","timestamp":"2026-01-02T03:04:05.000Z"}`+"\n")
+	for _, c := range []struct{ subject, a, b string }{{"feat: a (#1)", "1", ""}, {"feat: b (#2)", "1", "1"}, {"fix: a (#3)", "2", "2"}} {
+		w.write("work/a.go", "package main\n\nfunc A() int {\n\treturn "+c.a+"\n}\n")
+		if c.b != "" {
+			w.write("work/b.go", "package main\n\nfunc B() int {\n\treturn "+c.b+"\n}\n")
+		}
+		w.git("add", "-A")
+		w.git("commit", "-q", "-m", c.subject)
+	}
+	w.write("gh/pr-list-merged", `[{"number":3,"title":"fix: a","mergedAt":"2026-01-03T00:00:00Z"},
+{"number":2,"title":"feat: b","mergedAt":"2026-01-02T00:00:00Z"},
+{"number":1,"title":"feat: a","mergedAt":"2026-01-01T00:00:00Z","reviews":[{"author":{"login":"cubic-dev-ai"},"body":"ok"}]}]`)
+	one, two := "fix #3 blames #1, reviewed by cubic\n", "fix #3 blames #2, reviewed by no one\n"
+	step := "step: add each bug's kind to skills/review/references/findings.md"
+	got, err := w.sdlc("", "wrap")
+	if err != nil || !strings.Contains(got, "review escapes not yet in findings.md:\n  "+one+"  "+two) || !strings.Contains(got, step) {
+		t.Fatalf("got %v\n%s\nwant both escapes and\n%s", err, got, step)
+	}
+	w.write("work/skills/review/references/findings.md", "- #1→#3 `a.go`: a wrong number.\n")
+	if got, err := w.sdlc("", "wrap"); err != nil || strings.Contains(got, "blames #1") || !strings.Contains(got, two) {
+		t.Errorf("findings.md names #1→#3: got %v\n%s", err, got)
+	}
+	w.write("work/skills/review/references/findings.md", "- #1→#3 `a.go`: a wrong number.\n- #2→#3 `b.go`: another.\n")
+	if got, err := w.sdlc("", "wrap"); err != nil || strings.Contains(got, "blames") || strings.Contains(got, step) {
+		t.Errorf("findings.md names both: got %v\n%s", err, got)
+	}
+}
+
 // wrap gives the session's bead titles one cold read, on fable with no
 // tools, telling it only title.md's rules and each title's id and epic, and prints each title it
 // flags with the reason: here a part named for the whole. When claude
