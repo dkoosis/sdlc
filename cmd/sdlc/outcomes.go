@@ -181,11 +181,14 @@ var (
 
 // reworked is, for each of prs reworked within escapeWindow of its merge,
 // what reworked it: "reverted by" its revert, or else "fixed by" the first
-// bug fix that blames it (es). A PR reverted and fixed is reworked once.
+// bug fix that blames it (es). A PR reverted and fixed is reworked once; a
+// PR outside prs is not counted.
 func reworked(prs []pr, undone []undo, es []escape) map[int]string {
 	out := map[int]string{}
 	for _, e := range slices.Backward(es) {
-		out[e.pr] = fmt.Sprintf("fixed by #%d", e.fix)
+		if slices.ContainsFunc(prs, func(p pr) bool { return p.Number == e.pr }) {
+			out[e.pr] = fmt.Sprintf("fixed by #%d", e.fix)
+		}
 	}
 	for _, p := range prs {
 		for _, u := range undone {

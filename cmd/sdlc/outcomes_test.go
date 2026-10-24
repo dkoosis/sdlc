@@ -273,7 +273,8 @@ func TestFollowed(t *testing.T) {
 // A PR is reworked when it is reverted, by a GitHub revert PR ("Reverts
 // o/r#N") or a git revert commit on main ("This reverts commit <hash>"),
 // or a bug fix blames it, within 14 days of its merge (#2's revert comes
-// 40 days on, so not); one both reverted and blamed (#1) is reworked once.
+// 40 days on, so not); one both reverted and blamed (#1) is reworked once,
+// and a blamed PR outside the list (#99) is not counted.
 // prLines shows each PR's snipe score, its rating level, a dash where it
 // has none, and what reworked it; then, for each level, how many of its
 // PRs were reworked.
@@ -295,7 +296,7 @@ func TestRework(t *testing.T) {
 		"ccc\x1f" + day(1).Format(time.RFC3339) + "\x1ffeat: c (#3)\x1f\x1e\n" +
 		"ddd\x1f" + day(1).Format(time.RFC3339) + "\x1ffeat: b (#2)\x1f\x1e\n"
 	undone := reverts(log, all)
-	es := []escape{{fix: 7, pr: 1}, {fix: 7, pr: 4}}
+	es := []escape{{fix: 7, pr: 1}, {fix: 7, pr: 4}, {fix: 7, pr: 99}}
 	want := "#1 feat: a: 0.61 high, reverted by #9\n" +
 		"#2 feat: b: 0.18 low, clean\n" +
 		"#3 feat: c: - medium, reverted by aaa\n" +
