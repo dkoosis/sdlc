@@ -24,6 +24,7 @@ func TestSkillsWriteTerseBeads(t *testing.T) {
 	}{
 		{"## Goal\n\nThe run writes the index file.\n\n## Acceptance Criteria\n\nA test shows the index.", false},
 		{"## Goal\n\nThe run writes the index file.\n\n## Acceptance Criteria\n\nFails safe: a failed run leaves the last index.", true},
+		{"## Goal\n\nThe run writes `index.md`.\n\n## Acceptance Criteria\n\nA test shows the index.", false},
 		{"## Goal\n\nThe banner names the epic.\n\n## Acceptance Criteria\n\nA test shows the banner.", true},
 	} {
 		if got := !writesFile(c.bead) || failsSafe(c.bead); got != c.ok {
@@ -63,9 +64,10 @@ func TestSkillsWriteTerseBeads(t *testing.T) {
 	}
 }
 
-// writesFile reports whether a bead's text says the work writes a file.
+// writesFile reports whether a line of a bead says the work writes a file,
+// by the word or by a name with an extension.
 func writesFile(bead string) bool {
-	return regexp.MustCompile(`(?i)\b(writes?|saves?|replaces?|overwrites?)\b[^.\n]*\bfiles?\b`).MatchString(bead)
+	return regexp.MustCompile(`(?i)\b(writes?|saves?|replaces?|overwrites?)\b[^\n]*(\bfiles?\b|\w\.[a-z]{1,5}\b)`).MatchString(bead)
 }
 
 // failsSafe reports whether a bead's acceptance criteria hold a Fails safe: clause.
