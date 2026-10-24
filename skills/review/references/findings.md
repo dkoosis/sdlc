@@ -26,3 +26,5 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #222 `sweep.go`: a timeout meant for one phase wraps the whole loop and kills the long phase after it.
 - #284→#289 `title.go`: a failed lookup read as an empty value: a parent epic bd could not show became "no epic", and the read passed a title its epic would flag.
 - #286→#288 `Makefile`: a path passed to a shell command unquoted: `basename $(CURDIR)` split on a space and took the second word as a suffix.
+- #271→#312 `ship.go`: a model check run fresh each time with no memory of its last verdict, so each run flags the fix the run before suggested and the loop never settles.
+- #284→#312 `title.go`: the same stateless re-read, reached from the bead recipes' title check.
