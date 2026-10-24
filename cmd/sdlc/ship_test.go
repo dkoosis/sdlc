@@ -175,3 +175,21 @@ func TestShipVerifiesClauses(t *testing.T) {
 		t.Errorf("a body that names the section in prose: got %v, want none", err)
 	}
 }
+
+// Clause tests that run past clauseWait are stopped, and the ship goes
+// ahead saying so (NFR-7).
+func TestClauseTestsStopAtTheWait(t *testing.T) {
+	dir := t.TempDir()
+	if err := linkFake(dir, "go", "sleep 10"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	was := clauseWait
+	clauseWait = 200 * time.Millisecond
+	t.Cleanup(func() { clauseWait = was })
+	start := time.Now()
+	said, err := clauseTests(context.Background(), "- [x] it holds. `TestSlow`\n")
+	if err != nil || !strings.Contains(said, "did not finish in 200ms: stopped") || time.Since(start) > 5*time.Second {
+		t.Errorf("got %q, %v after %s", said, err, time.Since(start))
+	}
+}

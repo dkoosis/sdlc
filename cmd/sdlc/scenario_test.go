@@ -960,6 +960,51 @@ func TestScenarioShipUpdatesPrePushOnEmptyStdin(t *testing.T) {
 	}
 }
 
+// Before the push, ship runs each test a ticked clause names, without
+// -short, and refuses, naming it, when one fails; a run that cannot start
+// pushes anyway and says the tests did not run (sdlc-gtj.3, R29).
+func TestScenarioShipRunsClauseTests(t *testing.T) {
+	const body = "Ship runs the clause tests.\n\nMeets R29.\n\n- [x] ship reviews first. `TestRed` `TestLong`\n- [ ] not ticked. `TestUnticked`\n"
+	w, bead := gateWorld(t, `{"findings":0}`)
+	w.write("work/go.mod", "module w\n\ngo 1.21\n")
+	w.write("work/cmd/sdlc/x_test.go", `package main
+
+import "testing"
+
+func TestRed(t *testing.T) { t.Fatal("red") }
+
+func TestLong(t *testing.T) {
+	if testing.Short() {
+		t.Skip("a scenario")
+	}
+	t.Fatal("ran without -short")
+}
+
+func TestUnticked(t *testing.T) { t.Fatal("unticked ran") }
+`)
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "tests")
+	ship := func() (string, error) {
+		return w.sdlc(body, "ship", "--closes", bead, "--title", "feat: ship gates the push")
+	}
+	got, err := ship()
+	if err == nil || !strings.Contains(got, "a ticked clause's test fails: TestRed, TestLong") || strings.Contains(got, "TestUnticked") {
+		t.Fatalf("ship did not refuse naming each failing ticked test: %v\n%s", err, got)
+	}
+	if strings.Contains(w.calls(), "pr create") {
+		t.Error("a refused ship opened the PR")
+	}
+	if rev, _ := w.run(w.dir, "", "git", "--git-dir=origin.git", "rev-parse", bead+"-gate"); !strings.Contains(rev, "fatal") {
+		t.Error("a refused ship pushed the branch")
+	}
+	w.git("rm", "-q", "go.mod")
+	w.git("commit", "-q", "-m", "no module")
+	got, err = ship()
+	if err != nil || !strings.Contains(got, "clause tests did not run: ") || !strings.Contains(w.calls(), "pr create") {
+		t.Fatalf("a test run that cannot start stopped the ship, or went unsaid: %v\n%s", err, got)
+	}
+}
+
 // shipRated ships branch feat as PR 10 changing files, and is what ship said
 // and the rating it wrote on the head, or "".
 func shipRated(t *testing.T, w *world, files string) (said, rating string) {

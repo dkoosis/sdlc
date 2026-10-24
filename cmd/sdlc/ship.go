@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,8 +22,9 @@ import (
 // Run again on a branch whose PR is open, it pushes and, given a body,
 // checks it and replaces the PR's; given none, it replaces the body's
 // Pre-push review section. It pushes nothing while make check fails
-// or a fresh review has a P1 or P2, or judges an acceptance clause not met,
-// that is neither fixed nor declined (sdlc-c6t.3, R26). Given --commit, it
+// or a test a ticked clause names fails (clauseTests), or a fresh review
+// has a P1 or P2, or judges an acceptance clause not met, that is neither
+// fixed nor declined (sdlc-c6t.3, R26). Given --commit, it
 // first commits what is staged, so the check and the review read that
 // commit; a refusal after it keeps it.
 type Ship struct {
@@ -108,6 +110,14 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	}
 	if err := makeCheck(ctx); err != nil {
 		return err
+	}
+	ticked := string(text)
+	if !fresh {
+		ticked = open[0].Body
+	}
+	ran, err := clauseTests(ctx, ticked)
+	if werr := write(out, ran); err != nil || werr != nil {
+		return cmp.Or(err, werr)
 	}
 	var clauses []string
 	for _, c := range judge {
@@ -241,6 +251,57 @@ func makeCheck(ctx context.Context) error {
 	lines := strings.Split(strings.TrimRight(string(got), "\n"), "\n")
 	return errors.New("not shipped: make check failed:\n" + strings.Join(lines[max(0, len(lines)-20):], "\n"))
 }
+
+// clauseTests runs, as one go test in ./cmd/sdlc/ and without -short, so
+// the scenarios run too, each test a ticked clause of body names, and
+// refuses the push when one fails, naming it (R29). A run that cannot
+// start, or runs past clauseWait, refuses nothing; what it says says so.
+func clauseTests(ctx context.Context, body string) (string, error) {
+	var names []string
+	for l := range strings.Lines(body) {
+		if l = strings.TrimSpace(l); strings.HasPrefix(l, "- [x]") || strings.HasPrefix(l, "- [X]") {
+			names = append(names, testName.FindAllString(l, -1)...)
+		}
+	}
+	if len(names) == 0 {
+		return "", nil
+	}
+	slices.Sort(names)
+	names = slices.Compact(names)
+	root, err := command(ctx, "git", "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", err
+	}
+	run, cancel := context.WithTimeout(ctx, clauseWait)
+	defer cancel()
+	cmd := exec.CommandContext(run, "go", "test", "-count=1", "-run", "^("+strings.Join(names, "|")+")$", "./cmd/sdlc/")
+	cmd.Dir, cmd.WaitDelay = root, time.Second // the test binary may outlive a killed go
+	got, err := cmd.CombinedOutput()
+	if err == nil {
+		return "clause tests pass: " + strings.Join(names, ", ") + "\n", nil
+	}
+	if run.Err() != nil {
+		return "clause tests did not finish in " + clauseWait.String() + ": stopped; shipped untested\n", nil
+	}
+	var failed []string
+	for _, m := range failLine.FindAllStringSubmatch(string(got), -1) {
+		if slices.Contains(names, m[1]) && !slices.Contains(failed, m[1]) {
+			failed = append(failed, m[1])
+		}
+	}
+	lines := strings.Split(strings.TrimRight(string(got), "\n"), "\n")
+	tail := strings.Join(lines[max(0, len(lines)-20):], "\n")
+	if len(failed) == 0 {
+		return "clause tests did not run: " + strings.Join(strings.Fields(cmp.Or(lines[len(lines)-1], err.Error())), " ") + "\n", nil
+	}
+	return "", errors.New("not shipped: a ticked clause's test fails: " + strings.Join(failed, ", ") + "\n" + tail)
+}
+
+var (
+	testName   = regexp.MustCompile(`\bTest\w+`)
+	failLine   = regexp.MustCompile(`(?m)^\s*--- FAIL: (Test\w+)`)
+	clauseWait = 5 * time.Minute // a run past it ships untested (NFR-7)
+)
 
 // review has a fresh Claude read the branch against origin/main before
 // the push, and returns the PR body's Pre-push review section, what to
