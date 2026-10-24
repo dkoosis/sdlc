@@ -77,7 +77,10 @@ func readTitle(ctx context.Context, parent, title string, last flagFile) (said s
 	}
 	earlier := ""
 	if prior, ok := last.read(); ok && prior.Reason != "" {
-		earlier = fmt.Sprintf("This title replaces %q, which an earlier read flagged: %s It gave the better title %q. Flag this title only for a fault that better title does not share.\n", prior.Title, prior.Reason, prior.Better)
+		earlier = fmt.Sprintf("This title replaces %q, which an earlier read flagged: %s\n", prior.Title, prior.Reason)
+		if prior.Better != "" {
+			earlier = strings.TrimSuffix(earlier, "\n") + fmt.Sprintf(" It gave the better title %q. Flag this title only for a fault that better title does not share.\n", prior.Better)
+		}
 	}
 	root, _ := command(ctx, "git", "rev-parse", "--show-toplevel")
 	flags, cost, err := readTitles(ctx, northStar(ctx, root).text, []titled{{"title", epic, title}}, earlier)

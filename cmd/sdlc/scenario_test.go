@@ -824,8 +824,9 @@ func TestScenarioTitleKeepsItsFlag(t *testing.T) {
 		w.git("switch", "-q", "-c", name)
 		w.write("gh/pr-view-"+name, strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
 	}
+	better := "SPEC.md requires a second agent"
 	answer := func(flag string) {
-		a, _ := json.Marshal(`[{"id":"title","reads_as":"a check","flag":` + flag + `,"reason":"rule 5: made up.","better":"SPEC.md requires a second agent"}]`)
+		a, _ := json.Marshal(`[{"id":"title","reads_as":"a check","flag":` + flag + `,"reason":"rule 5: made up.","better":"` + better + `"}]`)
 		w.script("claude", noPlugins+`p=$(cat); case "$p" in *"You read titles cold"*) printf %s "$p" > "$WORLD/prompt"; printf '%s\n' '{"type":"result","result":`+string(a)+`}';; esac`)
 	}
 	prompt := func() string { p, _ := os.ReadFile(w.dir + "/prompt"); return string(p) }
@@ -869,6 +870,12 @@ func TestScenarioTitleKeepsItsFlag(t *testing.T) {
 	retry("spec.md requires a second agent", "the suggestion, shipped again")
 	answer("true")
 	_, _ = ship("a non-builder verifies it")
+	better = "" // a flag with no better title frames no comparison
+	answer("true")
+	_, _ = ship("a builder verifies it")
+	if _, _ = ship("a builder verifies it now"); !strings.Contains(prompt(), `This title replaces "a builder verifies it", which an earlier read flagged: rule 5: made up.`+"\nThe titles:") {
+		t.Errorf("a flag with no better title: %s", prompt())
+	}
 	branch(bead + "-b")
 	answer("false")
 	if _, err := ship("a builder verifies it"); err != nil || strings.Contains(prompt(), "an earlier read flagged") {
