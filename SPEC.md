@@ -101,7 +101,7 @@ Check: `TestNext`; the report's `▶ Next (<stage>): …` and `why:` lines.
 
 Check: `TestNext` and `TestScenarioNextIgnoresQuestion` show a comment's words do not steer the next step; `TestScenarioInflight` reads the brief from bd metadata.
 
-**R34.** A unit test MUST fail when a Test… name in a SPEC.md Check: line has no matching function in `cmd/sdlc/`.
+**R34.** A unit test MUST fail when a Test… name in a SPEC.md Check: line has no matching function in `cmd/sdlc/` or the repo root's tests.
 
 Check: `TestSpecChecksExist`.
 
