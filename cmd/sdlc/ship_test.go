@@ -188,7 +188,7 @@ func TestClauseTestsStopAtTheWait(t *testing.T) {
 	clauseWait = 200 * time.Millisecond
 	t.Cleanup(func() { clauseWait = was })
 	start := time.Now()
-	said, err := clauseTests(context.Background(), "- [x] it holds. `TestSlow`\n")
+	said, err := clauseTests(context.Background(), []string{"TestSlow"})
 	if err != nil || !strings.Contains(said, "did not finish in 200ms: stopped") || time.Since(start) > 5*time.Second {
 		t.Errorf("got %q, %v after %s", said, err, time.Since(start))
 	}

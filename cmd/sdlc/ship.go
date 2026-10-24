@@ -22,7 +22,8 @@ import (
 // Run again on a branch whose PR is open, it pushes and, given a body,
 // checks it and replaces the PR's; given none, it replaces the body's
 // Pre-push review section. It pushes nothing while make check fails
-// or a test a ticked clause names fails (clauseTests), or a fresh review
+// or a test a ticked clause names fails (clauseTests), or passes on
+// origin/main though the branch adds or changes it (redFirst), or a fresh review
 // has a P1 or P2, or judges an acceptance clause not met, that is neither
 // fixed nor declined (sdlc-c6t.3, R26). Given --commit, it
 // first commits what is staged, so the check and the review read that
@@ -31,7 +32,7 @@ type Ship struct {
 	Commit  string   `type:"existingfile" placeholder:"FILE" help:"A file holding a commit message: commit what is staged with it first."`
 	Closes  []string `required:"" help:"The beads the PR closes, or none."`
 	Title   string   `required:"" help:"The PR's title: the bead's title behind its type, as in 'feat: …'."`
-	Despite []string `sep:"none" help:"A finding of the review declined, as '<finding title>: <why it stands>', or an acceptance clause it judges not met, as '<the clause>: <why>', or 'title: <why>' for a title the cold read flags; once for each."`
+	Despite []string `sep:"none" help:"A finding of the review declined, as '<finding title>: <why it stands>', or an acceptance clause it judges not met, as '<the clause>: <why>', or 'title: <why>' for a title the cold read flags, or 'tests: <why>' for a clause's test that passes on origin/main; once for each."`
 }
 
 func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) {
@@ -115,7 +116,12 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	if !fresh {
 		ticked = open[0].Body
 	}
-	ran, err := clauseTests(ctx, ticked)
+	names := tickedTests(ticked)
+	ran, err := clauseTests(ctx, names)
+	if werr := write(out, ran); err != nil || werr != nil {
+		return cmp.Or(err, werr)
+	}
+	ran, err = s.redFirst(ctx, names)
 	if werr := write(out, ran); err != nil || werr != nil {
 		return cmp.Or(err, werr)
 	}
@@ -252,12 +258,9 @@ func makeCheck(ctx context.Context) error {
 	return errors.New("not shipped: make check failed:\n" + strings.Join(lines[max(0, len(lines)-20):], "\n"))
 }
 
-// clauseTests runs, as one go test in ./cmd/sdlc/ and without -short, so
-// the scenarios run too, each test a ticked clause of body names in
-// backticks, and refuses the push when one fails, or matches no test,
-// naming it (R29). A run that cannot start, or runs past clauseWait,
-// refuses nothing; what it says says so.
-func clauseTests(ctx context.Context, body string) (string, error) {
+// tickedTests is each test a ticked clause of body names in backticks,
+// sorted, once each.
+func tickedTests(body string) []string {
 	var names []string
 	for l := range strings.Lines(body) {
 		if l = strings.TrimSpace(l); strings.HasPrefix(l, "- [x]") || strings.HasPrefix(l, "- [X]") {
@@ -266,11 +269,18 @@ func clauseTests(ctx context.Context, body string) (string, error) {
 			}
 		}
 	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+// clauseTests runs names, as one go test in ./cmd/sdlc/ and without
+// -short, so the scenarios run too, and refuses the push when one fails, or matches no test,
+// naming it (R29). A run that cannot start, or runs past clauseWait,
+// refuses nothing; what it says says so.
+func clauseTests(ctx context.Context, names []string) (string, error) {
 	if len(names) == 0 {
 		return "", nil
 	}
-	slices.Sort(names)
-	names = slices.Compact(names)
 	root, err := command(ctx, "git", "rev-parse", "--show-toplevel")
 	if err != nil {
 		return "", err
@@ -313,10 +323,111 @@ func clauseTests(ctx context.Context, body string) (string, error) {
 	return "", errors.New("not shipped: " + strings.Join(faults, "; ") + "\n" + strings.Join(lines[max(0, len(lines)-20):], "\n"))
 }
 
+// redFirst runs each of names the branch's diff against origin/main adds
+// or changes, in a temp worktree of origin/main with the branch's
+// *_test.go files copied over, and refuses the push when one passes
+// there, as under-specified, unless a --despite on "tests" declines it:
+// each test is seen red before green (R29). A test that does not build
+// there fails there. A run that cannot start refuses nothing; what it says
+// says so. The worktree is removed after.
+func (s Ship) redFirst(ctx context.Context, names []string) (string, error) {
+	diff, err := command(ctx, "git", "diff", "-U0", "origin/main...HEAD", "--", "*_test.go")
+	if err != nil {
+		return "red before green not checked: " + err.Error() + "; shipped unchecked\n", nil
+	}
+	var touched []string // the tests of names the diff adds or changes
+	for line := range strings.SplitSeq(diff, "\n") {
+		m := addedFunc.FindStringSubmatch(line)
+		if m == nil {
+			m = changedFunc.FindStringSubmatch(line)
+		}
+		if m != nil && slices.Contains(names, m[1]) && !slices.Contains(touched, m[1]) {
+			touched = append(touched, m[1])
+		}
+	}
+	if len(touched) == 0 {
+		return "", nil
+	}
+	slices.Sort(touched)
+	got, err := onMain(ctx, touched)
+	if err != nil {
+		return "red before green not checked: " + err.Error() + "; shipped unchecked\n", nil
+	}
+	var green []string
+	for _, m := range testResult.FindAllStringSubmatch(got, -1) {
+		if m[1] == "PASS" && slices.Contains(touched, m[2]) && !slices.Contains(green, m[2]) {
+			green = append(green, m[2])
+		}
+	}
+	switch why, ok := s.declined([]string{"tests"}); {
+	case len(green) == 0:
+		return "red before green: " + strings.Join(touched, ", ") + " fail on origin/main\n", nil
+	case ok:
+		return "red before green: " + strings.Join(green, ", ") + " pass on origin/main; declined: " + why + "\n", nil
+	}
+	return "", errors.New("not shipped: red before green: a ticked clause's test passes on origin/main, so it is under-specified: " + strings.Join(green, ", ") + "; make it fail there, or ship again with --despite 'tests: <why it stands>'")
+}
+
+// onMain is what go test -v printed running tests in ./cmd/sdlc/ of a
+// temp worktree of origin/main holding the branch's *_test.go files, or
+// why the run could not start. A build that fails is a run that started.
+func onMain(ctx context.Context, tests []string) (string, error) {
+	root, err := command(ctx, "git", "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", err
+	}
+	files, err := command(ctx, "git", "diff", "--name-only", "origin/main...HEAD", "--", "*_test.go")
+	if err != nil {
+		return "", err
+	}
+	dir, err := os.MkdirTemp("", "sdlc-main-")
+	if err != nil {
+		return "", err
+	}
+	defer func() {
+		_, _ = command(context.WithoutCancel(ctx), "git", "worktree", "remove", "--force", dir)
+		_ = os.RemoveAll(dir)
+		_, _ = command(context.WithoutCancel(ctx), "git", "worktree", "prune")
+	}()
+	if _, err := command(ctx, "git", "worktree", "add", "-q", "--detach", dir, "origin/main"); err != nil {
+		return "", err
+	}
+	for _, f := range strings.Fields(files) {
+		b, err := os.ReadFile(filepath.Join(root, f))
+		switch {
+		case errors.Is(err, os.ErrNotExist): // the branch deletes it
+			err = os.Remove(filepath.Join(dir, f))
+		case err == nil:
+			if err = os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o755); err == nil {
+				err = os.WriteFile(filepath.Join(dir, f), b, 0o644)
+			}
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+	}
+	run, cancel := context.WithTimeout(ctx, clauseWait)
+	defer cancel()
+	cmd := exec.CommandContext(run, "go", "test", "-v", "-count=1", "-run", "^("+strings.Join(tests, "|")+")$", "./cmd/sdlc/")
+	cmd.Dir, cmd.WaitDelay = dir, time.Second
+	got, err := cmd.CombinedOutput()
+	out := string(got)
+	var exit *exec.ExitError
+	switch {
+	case run.Err() != nil:
+		return "", errors.New("it did not finish in " + clauseWait.String())
+	case err == nil, errors.As(err, &exit) && (testResult.MatchString(out) || strings.Contains(out, "[build failed]") || strings.Contains(out, "[setup failed]")):
+		return out, nil
+	}
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	return "", errors.New(strings.Join(strings.Fields(cmp.Or(lines[len(lines)-1], err.Error())), " "))
+}
+
 var (
-	testName   = regexp.MustCompile("`(Test\\w+)`")
-	testResult = regexp.MustCompile(`(?m)^\s*--- (PASS|FAIL|SKIP): (Test\w+) \(`)
-	clauseWait = 5 * time.Minute // a run past it ships untested (NFR-7)
+	changedFunc = regexp.MustCompile(`^@@ .* @@ func (?:\([^)]*\) )?(\w+)`)
+	testName    = regexp.MustCompile("`(Test\\w+)`")
+	testResult  = regexp.MustCompile(`(?m)^\s*--- (PASS|FAIL|SKIP): (Test\w+) \(`)
+	clauseWait  = 5 * time.Minute // a run past it ships untested (NFR-7)
 )
 
 // review has a fresh Claude read the branch against origin/main before
