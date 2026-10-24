@@ -319,7 +319,8 @@ func (s Sweep) builder(ctx context.Context) ([]string, error) {
 // hooks and skills cost it some 8k tokens it does not use (sdlc-fq8). When
 // it cannot read the plugin list, it says so, and no claude starts with them all.
 func sdlcOnly(ctx context.Context) (string, error) {
-	have, err := installedPlugins(ctx)
+	cwd, _ := os.Getwd()
+	have, err := installedPlugins(ctx, cwd)
 	if err != nil {
 		return "", err
 	}
