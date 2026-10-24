@@ -8,11 +8,11 @@ import (
 	"time"
 )
 
-// The model that reviews follows the rating: haiku at low, sonnet at
-// medium, opus at high, and none at none, unless there are clauses to
+// The model that reviews follows the rating: haiku at low, opus at
+// medium and high, and none at none, unless there are clauses to
 // judge: then haiku (R26).
 func TestReviewModel(t *testing.T) {
-	for level, want := range map[string]string{"none": "", "low": "haiku", "medium": "sonnet", "high": "opus"} {
+	for level, want := range map[string]string{"none": "", "low": "haiku", "medium": "opus", "high": "opus"} {
 		if got := (Review{}).model(level); got != want {
 			t.Errorf("%s: got %q, want %q", level, got, want)
 		}

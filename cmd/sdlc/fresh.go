@@ -32,8 +32,9 @@ type Review struct {
 var reviewWait = 10 * time.Minute
 
 // reviewModels is the model that reads a diff at each rating (sdlc-c6t); a
-// diff rated none gets no review.
-var reviewModels = map[string]string{"low": "haiku", "medium": "sonnet", "high": "opus"}
+// diff rated none gets no review. Medium gets opus: its PRs were reworked
+// more than high's (sdlc-qas).
+var reviewModels = map[string]string{"low": "haiku", "medium": "opus", "high": "opus"}
 
 // reviewTools is all the reviewer may run: reads, and the commands its
 // skill names that write nothing. Any other call is refused (dontAsk).
