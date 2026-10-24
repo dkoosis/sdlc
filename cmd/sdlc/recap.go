@@ -239,6 +239,7 @@ func readTranscript(f string) (transcript, error) {
 			if p.Name == "AskUserQuestion" {
 				pending[p.ID] = len(t.asks)
 				t.asks = append(t.asks, ask{at: at})
+				last = "" // the call is the question; text before it is not another
 			}
 			var in struct{ Command, Skill, Args string }
 			if (p.Name != "Bash" && p.Name != "Skill") || json.Unmarshal(p.Input, &in) != nil {

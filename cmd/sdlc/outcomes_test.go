@@ -584,14 +584,16 @@ func TestUnneededAsks(t *testing.T) {
 		must(t, os.MkdirAll(filepath.Dir(filepath.Join(folder, name)), 0o755))
 		must(t, os.WriteFile(filepath.Join(folder, name), []byte(s), 0o644))
 	}
-	// Last 30 days: 5 questions, 3 unneeded ("Yes.", "go" and the Recommended
-	// option); a statement before dk's turn is no question, and a command is no turn.
+	// Last 30 days: 6 questions, 3 unneeded ("Yes.", "go" and the Recommended
+	// option); a statement before dk's turn is no question, and a command is no turn;
+	// text ending in ? before an AskUserQuestion call is one question with it.
 	write("a.jsonl", said(1, "Ship it?")+dk(1, "Yes.")+
 		said(1, "Rename it?")+dk(1, "yes, and also rename the test")+
 		said(2, "Done.")+dk(2, "ok")+
 		said(2, "Next?")+dk(2, "<command-name>/clear</command-name>")+dk(2, "go")+
 		askQ(3, "t1")+answer(3, "t1", "A (Recommended)")+
-		askQ(3, "t2")+answer(3, "t2", "B"))
+		askQ(3, "t2")+answer(3, "t2", "B")+
+		said(3, "Which one?")+askQ(3, "t4")+answer(3, "t4", "B")+dk(3, "ok"))
 	// 40 days back, a brief: 2 questions, none unneeded.
 	write("b.jsonl", `{"type":"assistant","timestamp":"`+at(40)+`","message":{"id":"s","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"s","name":"Skill","input":{"skill":"sdlc:brief"}}]}}`+"\n"+
 		said(40, "Is that the goal?")+dk(40, "yes")+askQ(41, "t3")+answer(41, "t3", "A (Recommended)"))
@@ -602,14 +604,14 @@ func TestUnneededAsks(t *testing.T) {
 	write("a/subagents/s.jsonl", said(1, "Ok?")+dk(1, "yes"))
 	want := measure{
 		name:   "dk asked only when needed",
-		now:    "3 of 5 questions unneeded (60%) in the last 30 days",
+		now:    "3 of 6 questions unneeded (50%) in the last 30 days",
 		before: "0 of 3 questions unneeded (0%) in the 30 before",
 	}
 	if got := asksMeasure(readSessions(folder, now), now); got != want {
 		t.Errorf("asksMeasure =\n%+v\nwant\n%+v", got, want)
 	}
 	line := starLines(t.Context(), nil, nil, measure{name: "v", none: "x"}, measure{name: "r", none: "x"}, asksMeasure(readSessions(folder, now), now), now)
-	if !strings.Contains(line, "North Star, dk asked only when needed: 3 of 5 questions unneeded (60%) in the last 30 days; 0 of 3 questions unneeded (0%) in the 30 before\n") || strings.Contains(line, "Ship it") || strings.Contains(line, "Which") {
+	if !strings.Contains(line, "North Star, dk asked only when needed: 3 of 6 questions unneeded (50%) in the last 30 days; 0 of 3 questions unneeded (0%) in the 30 before\n") || strings.Contains(line, "Ship it") || strings.Contains(line, "Which") {
 		t.Errorf("starLines asks line:\n%s", line)
 	}
 }

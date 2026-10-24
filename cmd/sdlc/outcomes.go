@@ -1145,12 +1145,6 @@ func asksMeasure(s sessions, now time.Time) measure {
 	return m
 }
 
-// unread is a measure read from transcripts, which sdlc does not read yet:
-// the bead that will read it gives its numbers.
-func unread(name, bead string) measure {
-	return measure{name: name, none: "transcripts are not read yet (" + bead + ")"}
-}
-
 // reworkMeasure is the share of prs reworked (rework), by when each merged:
 // in the 30 days before now, and in the 30 before those.
 func reworkMeasure(prs []pr, rework map[int]string, now time.Time) measure {
