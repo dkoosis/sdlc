@@ -88,9 +88,9 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 // gets the shorter of s.Minutes and what is left. After each bead it gives
 // the PRs it has shipped their step again, so findings bots left on them
 // while it ran are answered before it ends (sdlc-sow.22). Before each, it
-// closes the beads merged PRs close. It stops once sdlc is an old copy
-// (outdated), as a merge in sdlc's own repo makes it, and at the
-// first bead whose builder leaves the checkout dirty.
+// closes the beads merged PRs close. It stops while main's CI is red, once
+// sdlc is an old copy (outdated), as a merge in sdlc's own repo makes it,
+// and at the first bead whose builder leaves the checkout dirty.
 func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) error {
 	tried, shipped := map[string]bool{}, map[int]bool{}
 	end := time.Now().Add(s.T)
@@ -106,6 +106,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		}
 		if err != nil {
 			return s.stop(out, "", "no bead built: "+err.Error())
+		}
+		if job := mainRed(ctx); job != "" {
+			return s.stop(out, "", "no bead built: main is red: "+redMain(job))
 		}
 		b, ok, skipped, err := sweepBead(ctx, tried)
 		if err != nil {

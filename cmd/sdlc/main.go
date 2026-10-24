@@ -315,7 +315,7 @@ func report(ctx context.Context, star link) (view, error) {
 	}
 	v.prs = g.prs
 	bots, ack := reviewNotes(v.prs, time.Now())
-	s.prs, s.prUnknown, s.benched = v.prs, g.note != "", benched(time.Now()) // after reviewNotes benches silences
+	s.prs, s.prUnknown, s.benched, s.red = v.prs, g.note != "", benched(time.Now()), g.red // after reviewNotes benches silences
 	v.notes = append(v.notes, bots...)
 	v.notes = append(v.notes, g.findings...)
 	if n := leftovers(ctx, ".", w.branch); n != "" {
@@ -356,6 +356,7 @@ type github struct {
 	prs, merged      []pr
 	note, mergedNote string
 	findings         []string // merged PRs' unanswered findings (mergedFindings)
+	red              string   // the job that failed on main (mainRed), or ""
 }
 
 // readGitHub reads GitHub in the background, while the report reads bd, and
@@ -384,9 +385,12 @@ func readGitHub(ctx context.Context) <-chan github {
 			merged <- m
 		}()
 		go func() { findings <- mergedFindings(ctx, time.Now()) }()
+		red := make(chan string, 1)
+		go func() { red <- mainRed(ctx) }()
 		g.prs, g.note = openPRs(ctx)
 		m := <-merged
 		g.findings = <-findings // they need no open PRs; the merged ones do
+		g.red = <-red
 		if g.note == "" {
 			g.merged, g.mergedNote = m.merged, m.mergedNote
 		}

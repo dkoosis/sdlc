@@ -234,6 +234,34 @@ func openPRs(ctx context.Context) ([]pr, string) {
 	return prs, ""
 }
 
+// mainRed is the job that failed in the last finished run of check.yml on
+// main (the workflow's name when no job says it failed), or "" while main is
+// green or when gh cannot say: a read that fails stops nothing (epic
+// sdlc-gtj, R31; NFR-6).
+func mainRed(ctx context.Context) string {
+	gh, cancel := context.WithTimeout(ctx, sourceWait)
+	defer cancel()
+	var runs []struct {
+		DatabaseID int `json:"databaseId"`
+		Conclusion string
+	}
+	if ghJSON(gh, &runs, "run", "list", "--workflow", "check.yml", "--branch", "main", "--status", "completed", "--limit", "1", "--json", "databaseId,conclusion") != nil || len(runs) == 0 || runs[0].Conclusion != "failure" {
+		return ""
+	}
+	var run struct {
+		Jobs []struct{ Name, Conclusion string }
+	}
+	if ghJSON(gh, &run, "run", "view", strconv.Itoa(runs[0].DatabaseID), "--json", "jobs") != nil {
+		return ""
+	}
+	for _, j := range run.Jobs {
+		if j.Conclusion == "failure" {
+			return j.Name
+		}
+	}
+	return "check.yml"
+}
+
 // mergedPRs reads the repo's last merged PRs, for the beads they close and
 // whether a bot reviewed them. When gh cannot answer, it returns a one-line
 // note instead, so the banner says it could not check.

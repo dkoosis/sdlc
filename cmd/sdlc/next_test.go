@@ -181,3 +181,28 @@ func TestNextDeferred(t *testing.T) {
 		t.Errorf("next = %+v, want the wait for e.6 until 2026-10-20 and no block", got)
 	}
 }
+
+// While the last check.yml run on main failed, the banner's next step is to
+// fix main, naming the job that failed, ahead of the checkout's own; when gh
+// cannot say, the step is what it was (epic sdlc-gtj, R31; NFR-6).
+func TestMainRed(t *testing.T) {
+	s := state{epic: bead{Description: "Goal: x."}, total: 1, open: []bead{{ID: "b-1", Title: "x"}}, ready: []bead{{ID: "b-1", Title: "x"}}}
+	w := work{branch: "b-1-x", changed: 2}
+	before := nextStep(s, true, w)
+	bin := t.TempDir()
+	fakeBins(t, bin, map[string]string{"gh": `case "$1 $2" in
+"run list") echo '[{"databaseId":41,"conclusion":"failure"}]';;
+"run view") [ "$3" = 41 ] && echo '{"jobs":[{"name":"lint","conclusion":"success"},{"name":"test","conclusion":"failure"}]}';;
+esac`})
+	s.red = mainRed(t.Context())
+	if got := nextStep(s, true, w); got.do != "fix main: check.yml's job test failed on main" {
+		t.Errorf("main red: got %+v", got)
+	}
+	for name, gh := range map[string]string{"gh fails": "exit 1", "main green": `echo '[{"databaseId":41,"conclusion":"success"}]'`, "no run": `echo '[]'`} {
+		fakeBin(t, bin, "gh", gh)
+		s.red = mainRed(t.Context())
+		if got := nextStep(s, true, w); got != before {
+			t.Errorf("%s: got %+v, want %+v", name, got, before)
+		}
+	}
+}
