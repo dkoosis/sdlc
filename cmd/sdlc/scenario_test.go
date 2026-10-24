@@ -957,7 +957,7 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 		if got, err := ship(w, bead, "Y: it stands"); err != nil {
 			t.Fatalf("a declined B stopped the push: %v\n%s", err, got)
 		}
-		if got := section(w); !strings.HasPrefix(got, "sonnet, $0.24: 2 findings, 1 fixed, 1 declined\n") {
+		if got := section(w); !strings.HasPrefix(got, "opus, $0.24: 2 findings, 1 fixed, 1 declined\n") {
 			t.Errorf("reads [A], [B]: want 1 fixed, got:\n%s", got)
 		}
 	})
@@ -971,7 +971,7 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 		if got, err := ship(w, bead, "X: it stands"); err != nil {
 			t.Fatalf("a declined A stopped the push: %v\n%s", err, got)
 		}
-		if got := section(w); !strings.HasPrefix(got, "sonnet, $0.36: 1 findings, 0 fixed, 1 declined\n") {
+		if got := section(w); !strings.HasPrefix(got, "opus, $0.36: 1 findings, 0 fixed, 1 declined\n") {
 			t.Errorf("reads [A], [A], [A]: want 0 fixed, got:\n%s", got)
 		}
 	})
@@ -984,7 +984,7 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 		if got, err := ship(w, bead); err != nil {
 			t.Fatalf("a P3 stopped the push: %v\n%s", err, got)
 		}
-		if got := section(w); !strings.HasPrefix(got, "sonnet, $0.24: 2 findings, 1 fixed, 0 declined\n") {
+		if got := section(w); !strings.HasPrefix(got, "opus, $0.24: 2 findings, 1 fixed, 0 declined\n") {
 			t.Errorf("reads [A], [P3 near A]: want A fixed, got:\n%s", got)
 		}
 	})
@@ -1029,7 +1029,7 @@ func TestScenarioShipUpdatesPrePushOnEmptyStdin(t *testing.T) {
 	if got, err := w.sdlc("", "ship", "--closes", "none", "--title", "feat: ship gates the push"); err != nil {
 		t.Fatalf("got %v\n%s", err, got)
 	}
-	want := strings.Replace(string(body), "sonnet, $0.12:", "sonnet, $0.42:", 1)
+	want := strings.Replace(string(body), "opus, $0.12:", "opus, $0.42:", 1)
 	if want == string(body) || !strings.Contains(w.calls(), "pr edit 9 --body "+want) {
 		t.Errorf("the PR's section does not show the second read's total; want the body\n%s\ncalls:\n%s", want, w.calls())
 	}
@@ -1203,7 +1203,7 @@ func TestScenarioShipRefusesUnreviewed(t *testing.T) {
 		if err != nil || !pushed(w, bead) {
 			t.Fatalf("a declined P1 still stopped the push: %v\n%s", err, got)
 		}
-		if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nsonnet, $0.24: 1 findings, 0 fixed, 1 declined\nrated medium: snipe scores it 0.30 and it changes 2 lines of code\n- declined P1 cmd/x.go:2 the gate leaks: it is closed by the caller\n") || strings.Contains(c, "gone") {
+		if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nopus, $0.24: 1 findings, 0 fixed, 1 declined\nrated medium: snipe scores it 0.30 and it changes 2 lines of code\n- declined P1 cmd/x.go:2 the gate leaks: it is closed by the caller\n") || strings.Contains(c, "gone") {
 			t.Errorf("the body lacks the rating, the declined finding and its why, or keeps a dropped one; calls:\n%s", c)
 		}
 		answer := func(a string) { readAnswers(w, 0.12, a) }
@@ -1213,7 +1213,7 @@ func TestScenarioShipRefusesUnreviewed(t *testing.T) {
 			t.Fatalf("a P2 found on a later read did not stop the push:\n%s", got)
 		}
 		answer(`{"findings":0}`)
-		if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err != nil || !strings.Contains(w.calls(), "pr edit 9 --body "+shape+"\n## Pre-push review\n\nsonnet, $0.48: 2 findings, 2 fixed, 0 declined\n") {
+		if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err != nil || !strings.Contains(w.calls(), "pr edit 9 --body "+shape+"\n## Pre-push review\n\nopus, $0.48: 2 findings, 2 fixed, 0 declined\n") {
 			t.Errorf("a review that found none did not ship with 'none found': %v\n%s\ncalls:\n%s", err, got, w.calls())
 		}
 	})
@@ -1317,7 +1317,7 @@ cat "$WORLD/answer"`)
 				}
 				return
 			}
-			if argv, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(argv), "--model sonnet") || !strings.Contains(string(posted), `"commit_id":"`+head+`"`) || !strings.Contains(string(posted), "a wrong sum") {
+			if argv, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(argv), "--model opus") || !strings.Contains(string(posted), `"commit_id":"`+head+`"`) || !strings.Contains(string(posted), "a wrong sum") {
 				t.Errorf("not the model the rating names, or not on the head pushed: %s\n%s", argv, posted)
 			}
 		})
@@ -1725,7 +1725,7 @@ cat "$WORLD/answer"`)
 	if want := "#6 feat: x: review: $0.03 "; err != nil || !strings.HasPrefix(got, want) || !strings.Contains(got, "posted on #6") {
 		t.Fatalf("got %v\n%s\nwant %q", err, got, want)
 	}
-	if posted, _ := os.ReadFile(w.dir + "/gh/posted"); !strings.Contains(string(posted), `"commit_id":"`+head+`"`) || !strings.Contains(string(posted), "Review: claude/sonnet") {
+	if posted, _ := os.ReadFile(w.dir + "/gh/posted"); !strings.Contains(string(posted), `"commit_id":"`+head+`"`) || !strings.Contains(string(posted), "Review: claude/opus") {
 		t.Errorf("not claude's review on the PR's head: %s", posted)
 	}
 	cwd, _ := os.ReadFile(w.dir + "/cwd")
@@ -2678,8 +2678,8 @@ func TestScenarioReview(t *testing.T) {
 		code                     int
 	}{
 		{"findings", "cmd/x.go", answer(examples), "P1 cmd/sdlc/sweep.go:408 a refused switch wipes a builder's edits\n" +
-			"P3 cmd/sdlc/pr.go:197 the hung check's error drops gh's output\nreview: $0.03 Ns, sonnet: 2 findings", 1},
-		{"none found", "cmd/x.go", answer(none), "review: $0.03 Ns, sonnet: 0 findings", 0},
+			"P3 cmd/sdlc/pr.go:197 the hung check's error drops gh's output\nreview: $0.03 Ns, opus: 2 findings", 1},
+		{"none found", "cmd/x.go", answer(none), "review: $0.03 Ns, opus: 0 findings", 0},
 		{"prose", "cmd/x.go", answer([]string{"Looks good to me."}), "not reviewed: claude printed no findings to read, see ", 2},
 		{"claude fails", "cmd/x.go", "", "not reviewed: claude failed (exit status 1), see ", 2},
 		{"rated none", "notes.md", "", "rated none: no review", 0},
@@ -2721,7 +2721,7 @@ cat "$WORLD/answer"`)
 				}
 				return
 			}
-			for _, want := range []string{"-p --permission-mode dontAsk --tools Read,Grep,Glob,Bash --allowedTools Read,Grep,Glob,Bash(git diff *)", "--strict-mcp-config", "--model sonnet"} {
+			for _, want := range []string{"-p --permission-mode dontAsk --tools Read,Grep,Glob,Bash --allowedTools Read,Grep,Glob,Bash(git diff *)", "--strict-mcp-config", "--model opus"} {
 				if !strings.Contains(string(argv), want) {
 					t.Errorf("claude's argv lacks %q: %s", want, argv)
 				}
