@@ -8,7 +8,7 @@ import (
 
 // state is what the engine knows about the current epic: how many
 // beads it has, which are still open, which bd says can start, and the
-// open PRs, unless GitHub could not say.
+// open PRs, unless GitHub could not say, and the job that failed on main.
 type state struct {
 	epic        bead
 	total       int
@@ -16,6 +16,7 @@ type state struct {
 	prs         []pr
 	prUnknown   bool
 	benched     map[string]bool
+	red         string
 }
 
 // due is the stage the facts support and the fact that supports it: a goal
@@ -98,9 +99,12 @@ type step struct {
 }
 
 // nextStep is the report's one step: the first that applies, in this
-// order. The checkout's own (workNext); the first open PR's (prNext); the
+// order. Fixing main, while its CI is red; the checkout's own (workNext); the first open PR's (prNext); the
 // epic's (next); with no epic, naming one.
 func nextStep(s state, found bool, w work) step {
+	if s.red != "" {
+		return step{stage: "build", do: "fix main: " + redMain(s.red), why: "every branch starts from main, so nothing else is built until it is green"}
+	}
 	prOpen := slices.ContainsFunc(s.prs, func(p pr) bool { return p.Branch == w.branch })
 	if n, ok := workNext(w, prOpen); ok {
 		return n
@@ -181,6 +185,11 @@ func (s state) wakesFirst() (bead, bool) {
 		}
 		return strings.Compare(a.DeferUntil, b.DeferUntil)
 	}), true
+}
+
+// redMain says main is red, naming the job that failed.
+func redMain(job string) string {
+	return "check.yml's job " + job + " failed on main"
 }
 
 func needsDK(b bead) bool {
