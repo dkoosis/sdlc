@@ -193,3 +193,25 @@ func TestClauseTestsStopAtTheWait(t *testing.T) {
 		t.Errorf("got %q, %v after %s", said, err, time.Since(start))
 	}
 }
+
+// A test is changed when a hunk's lines fall inside it, not when the hunk
+// only follows it, as a -U0 header naming the func would say (sdlc-gtj.4).
+func TestChangedTestsReadsHunkLines(t *testing.T) {
+	dir := t.TempDir()
+	src := "package main\n\nfunc TestA(t *testing.T) {\n\tt.Log(1)\n}\n\nfunc helper() {}\n\nfunc TestB(t *testing.T) {\n\tt.Log(2)\n}\n"
+	if err := os.WriteFile(dir+"/x_test.go", []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"TestA", "TestB"}
+	for _, c := range []struct{ hunk, want string }{
+		{"@@ -6,0 +7 @@ func TestA(t *testing.T) {", ""},
+		{"@@ -4 +4 @@ func TestA(t *testing.T) {", "TestA"},
+		{"@@ -10,2 +9,0 @@ func helper() {}", "TestB"},
+		{"@@ -0,0 +1,11 @@", "TestA TestB"},
+	} {
+		got := changedTests(dir, "+++ b/x_test.go\n"+c.hunk+"\n", names)
+		if strings.Join(got, " ") != c.want {
+			t.Errorf("%s: got %v, want %q", c.hunk, got, c.want)
+		}
+	}
+}

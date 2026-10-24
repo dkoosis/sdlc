@@ -335,21 +335,15 @@ func (s Ship) redFirst(ctx context.Context, names []string) (string, error) {
 	if err != nil {
 		return "red before green not checked: " + err.Error() + "; shipped unchecked\n", nil
 	}
-	var touched []string // the tests of names the diff adds or changes
-	for line := range strings.SplitSeq(diff, "\n") {
-		m := addedFunc.FindStringSubmatch(line)
-		if m == nil {
-			m = changedFunc.FindStringSubmatch(line)
-		}
-		if m != nil && slices.Contains(names, m[1]) && !slices.Contains(touched, m[1]) {
-			touched = append(touched, m[1])
-		}
+	root, err := command(ctx, "git", "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "red before green not checked: " + err.Error() + "; shipped unchecked\n", nil
 	}
+	touched := changedTests(root, diff, names)
 	if len(touched) == 0 {
 		return "", nil
 	}
-	slices.Sort(touched)
-	got, err := onMain(ctx, touched)
+	got, err := onMain(ctx, root, touched)
 	if err != nil {
 		return "red before green not checked: " + err.Error() + "; shipped unchecked\n", nil
 	}
@@ -368,14 +362,51 @@ func (s Ship) redFirst(ctx context.Context, names []string) (string, error) {
 	return "", errors.New("not shipped: red before green: a ticked clause's test passes on origin/main, so it is under-specified: " + strings.Join(green, ", ") + "; make it fail there, or ship again with --despite 'tests: <why it stands>'")
 }
 
+// changedTests is each of names whose func, in the branch's copy of its
+// file under root, holds a line a hunk of diff (-U0) adds, changes or
+// deletes, sorted.
+func changedTests(root, diff string, names []string) []string {
+	var touched []string
+	var spans map[string][2]int // the file's Test funcs, by first and last line
+	for line := range strings.SplitSeq(diff, "\n") {
+		if f, ok := strings.CutPrefix(line, "+++ b/"); ok {
+			spans = map[string][2]int{}
+			src, _ := os.ReadFile(filepath.Join(root, f))
+			name := "" // the func being read, from its line to its gofmt'd closing brace
+			for i, l := range strings.Split(string(src), "\n") {
+				if m := testFunc.FindStringSubmatch(l); m != nil && slices.Contains(names, m[1]) {
+					name, spans[m[1]] = m[1], [2]int{i + 1, i + 1}
+				}
+				if name != "" && l == "}" {
+					spans[name], name = [2]int{spans[name][0], i + 1}, ""
+				}
+			}
+			continue
+		}
+		if !strings.HasPrefix(line, "@@ -") {
+			continue
+		}
+		var old string
+		start, n := 0, 1 // "+14 @@" is one line
+		_, _ = fmt.Sscanf(line, "@@ -%s +%d,%d", &old, &start, &n)
+		end := start + n - 1
+		if n == 0 { // lines deleted after start: the func spans both sides
+			end = start + 1
+		}
+		for name, sp := range spans {
+			if start <= sp[1] && end >= sp[0] && !slices.Contains(touched, name) {
+				touched = append(touched, name)
+			}
+		}
+	}
+	slices.Sort(touched)
+	return touched
+}
+
 // onMain is what go test -v printed running tests in ./cmd/sdlc/ of a
 // temp worktree of origin/main holding the branch's *_test.go files, or
 // why the run could not start. A build that fails is a run that started.
-func onMain(ctx context.Context, tests []string) (string, error) {
-	root, err := command(ctx, "git", "rev-parse", "--show-toplevel")
-	if err != nil {
-		return "", err
-	}
+func onMain(ctx context.Context, root string, tests []string) (string, error) {
 	files, err := command(ctx, "git", "diff", "--name-only", "origin/main...HEAD", "--", "*_test.go")
 	if err != nil {
 		return "", err
@@ -424,10 +455,10 @@ func onMain(ctx context.Context, tests []string) (string, error) {
 }
 
 var (
-	changedFunc = regexp.MustCompile(`^@@ .* @@ func (?:\([^)]*\) )?(\w+)`)
-	testName    = regexp.MustCompile("`(Test\\w+)`")
-	testResult  = regexp.MustCompile(`(?m)^\s*--- (PASS|FAIL|SKIP): (Test\w+) \(`)
-	clauseWait  = 5 * time.Minute // a run past it ships untested (NFR-7)
+	testFunc   = regexp.MustCompile(`^func (Test\w+)\(`)
+	testName   = regexp.MustCompile("`(Test\\w+)`")
+	testResult = regexp.MustCompile(`(?m)^\s*--- (PASS|FAIL|SKIP): (Test\w+) \(`)
+	clauseWait = 5 * time.Minute // a run past it ships untested (NFR-7)
 )
 
 // review has a fresh Claude read the branch against origin/main before
