@@ -5,11 +5,14 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -84,7 +87,16 @@ func outcomes(ctx context.Context) (string, error) {
 	for _, line := range paces(now, true) {
 		b.WriteString(line + "\n")
 	}
-	b.WriteString(starLines(ctx, recent, reworked(recent, undone, blamed(all, wide)), now))
+	var closed []bead
+	if err := bdJSON(ctx, &closed, "list", "--status", "closed", "--closed-after", now.AddDate(0, 0, -60).Format(time.RFC3339), "--limit", "0"); err != nil {
+		return "", err
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	value := valueMeasure(transcripts(os.Getenv("HOME"), dir), closed, now)
+	b.WriteString(starLines(ctx, recent, reworked(recent, undone, blamed(all, wide)), value, now))
 	return b.String(), nil
 }
 
@@ -811,20 +823,23 @@ func commented(path, text string) bool {
 var wroteBy = regexp.MustCompile(`(?m)^summary .*(\(#\d+\))$`)
 
 // measure is a North Star line: the measure's name and its value over the
-// last 30 days and over the 30 before, or, in none, why it has no data.
+// last 30 days and over the 30 before, or, in none, why it has no data;
+// note is what the reader should know of how it was counted.
 type measure struct {
 	name        string
 	now, before string
 	none        string
+	note        string
 }
 
-// starLines is a line for each North Star measure, in its order: rework
-// from prs, those merged in the last 60 days, and what reworked them; size
-// from git; the rest from transcripts.
-func starLines(ctx context.Context, prs []pr, rework map[int]string, now time.Time) string {
+// starLines is a line for each North Star measure, in its order: value,
+// from transcripts and bd (valueMeasure); rework from prs, those merged in
+// the last 60 days, and what reworked them; size from git; the rest from
+// transcripts.
+func starLines(ctx context.Context, prs []pr, rework map[int]string, value measure, now time.Time) string {
 	var b strings.Builder
 	for _, m := range []measure{
-		unread("value per minute and dollar", "sdlc-sku.2"),
+		value,
 		unread("right work at start", "sdlc-sku.3"),
 		reworkMeasure(prs, rework, now),
 		unread("dk asked only when needed", "sdlc-sku.4"),
@@ -834,9 +849,151 @@ func starLines(ctx context.Context, prs []pr, rework map[int]string, now time.Ti
 			fmt.Fprintf(&b, "North Star, %s: no data, %s\n", m.name, m.none)
 			continue
 		}
-		fmt.Fprintf(&b, "North Star, %s: %s; %s\n", m.name, m.now, m.before)
+		fmt.Fprintf(&b, "North Star, %s: %s; %s", m.name, m.now, m.before)
+		if m.note != "" {
+			fmt.Fprintf(&b, "; %s", m.note)
+		}
+		b.WriteString("\n")
 	}
 	return b.String()
+}
+
+// prices is each model's API list price, in dollars a million tokens of
+// input and of output. A cache write costs 1.25 times input, 2 times when
+// cached for an hour, and a cache read 0.1 times. The rates are those
+// Claude Code's own cost-state lines give (2026-10-24).
+var prices = map[string][2]float64{
+	"claude-fable-5-1":          {10, 50},
+	"claude-opus-5-5":           {4, 20},
+	"claude-sonnet-5-5":         {2, 10},
+	"claude-sonnet-5":           {2, 10},
+	"claude-haiku-5-5":          {0.1, 0.5},
+	"claude-haiku-4-5-20251001": {1, 5},
+}
+
+// gapLimit is the longest gap between a transcript's lines that counts as
+// session time (a session hour, nug 13d7bbac7fe5).
+const gapLimit = 30 * time.Minute
+
+// valueMeasure is beads closed per session hour and per notional dollar
+// (nug cc1261ad82a6), in the 30 days before now and the 30 before those,
+// over the transcripts in folder, a session's subagents with it, and the
+// beads in closed. A gap counts in the window of the line that ends it, a
+// reply's tokens in the window of the reply, a bead in that of closed_at.
+// A model not in prices, or a reply with no usage, leaves the dollars with
+// no data, saying why; an unreadable transcript is skipped and counted.
+func valueMeasure(folder string, closed []bead, now time.Time) measure {
+	m := measure{name: "value per minute and dollar"}
+	top, _ := filepath.Glob(filepath.Join(folder, "*.jsonl"))
+	subs, _ := filepath.Glob(filepath.Join(folder, "*", "subagents", "*.jsonl"))
+	var files []string
+	unreadable := 0
+	for _, f := range append(top, subs...) {
+		fi, err := os.Stat(f)
+		switch {
+		case err != nil || !fi.Mode().IsRegular():
+			unreadable++
+		case now.Sub(fi.ModTime()) < 60*24*time.Hour: // older holds no line in either window
+			files = append(files, f)
+		}
+	}
+	ts := make([]transcript, len(files))
+	errs := make([]error, len(files))
+	var wg sync.WaitGroup
+	next := make(chan int)
+	for range runtime.NumCPU() {
+		wg.Go(func() {
+			for i := range next {
+				ts[i], errs[i] = readTranscript(files[i])
+			}
+		})
+	}
+	for i := range files {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	window := func(at time.Time) int {
+		age := now.Sub(at)
+		if age < 0 || age >= 60*24*time.Hour {
+			return -1
+		}
+		return int(age / (30 * 24 * time.Hour))
+	}
+	var hours, dollars [2]float64
+	var beads [2]int
+	var noDollars []string
+	headless := 0
+	for i, t := range ts {
+		if errs[i] != nil {
+			unreadable++
+			continue
+		}
+		if t.headless {
+			headless++
+		}
+		slices.SortFunc(t.times, time.Time.Compare)
+		for j := 1; j < len(t.times); j++ {
+			if gap := t.times[j].Sub(t.times[j-1]); gap <= gapLimit {
+				if w := window(t.times[j]); w >= 0 {
+					hours[w] += gap.Hours()
+				}
+			}
+		}
+		for _, r := range t.replies {
+			w := window(r.at)
+			if w < 0 {
+				continue
+			}
+			p, ok := prices[r.model]
+			switch {
+			case r.used == nil:
+				noDollars = append(noDollars, "a reply in "+filepath.Base(files[i])+" has no usage")
+			case !ok:
+				noDollars = append(noDollars, "model "+r.model+" is not in the price table")
+			default:
+				u := r.used
+				dollars[w] += (float64(u.Input)*p[0] + float64(u.Output)*p[1] + float64(u.Write-u.Cache.Hour)*1.25*p[0] + float64(u.Cache.Hour)*2*p[0] + float64(u.Read)*0.1*p[0]) / 1e6
+			}
+		}
+	}
+	for _, b := range closed {
+		if at, err := time.Parse(time.RFC3339, b.ClosedAt); err == nil {
+			if w := window(at); w >= 0 {
+				beads[w]++
+			}
+		}
+	}
+	if hours[0]+hours[1] == 0 {
+		m.none = "no session time in the last 60 days"
+	}
+	noDollars = slices.Compact(slices.Sorted(slices.Values(noDollars)))
+	span := [2]string{"in the last 30 days", "in the 30 before"}
+	var at [2]string
+	for w := range 2 {
+		if hours[w] == 0 {
+			at[w] = "no session time " + span[w]
+			continue
+		}
+		at[w] = fmt.Sprintf("%d beads closed in %.1f session hours, %.2f an hour", beads[w], hours[w], float64(beads[w])/hours[w])
+		if len(noDollars) == 0 && dollars[w] > 0 {
+			at[w] += fmt.Sprintf(", and %.3f a notional dollar ($%.2f notional)", float64(beads[w])/dollars[w], dollars[w])
+		}
+		at[w] += " " + span[w]
+	}
+	m.now, m.before = at[0], at[1]
+	var notes []string
+	if len(noDollars) > 0 {
+		notes = append(notes, "no data for dollars: "+strings.Join(noDollars, ", "))
+	}
+	if unreadable > 0 {
+		notes = append(notes, fmt.Sprintf("%d unreadable transcripts skipped", unreadable))
+	}
+	if headless > 0 {
+		notes = append(notes, fmt.Sprintf("%d headless sessions counted in their window, as no transcript names the session that started one", headless))
+	}
+	m.note = strings.Join(notes, "; ")
+	return m
 }
 
 // unread is a measure read from transcripts, which sdlc does not read yet:
