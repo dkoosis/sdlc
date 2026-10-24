@@ -11,7 +11,8 @@ a question back to dk.
 (decision cd3e1d8d4f05: the body is for Claude, the title for dk): its
 What bullets became Givens, and its fields stand one a line. The
 acceptance criteria are quoted with the old shape's two body lines named
-without their colons.*
+without their colons. The Fails safe clause was added on 2026-10-24
+(sdlc-5xm): the backfill writes to bd.*
 
 ## How to iterate toward this
 
@@ -25,6 +26,9 @@ without their colons.*
    heading.
 4. **Every clause names what is seen and fails while the feature is off.**
    A grep that finds nothing, a test that is red today; never "X works".
+5. **Say how it fails safe.** Work that writes a file or a store gets one
+   clause starting `Fails safe:`: what a failed run leaves, tested over one
+   table of failure inputs.
 
 Then hand the bead alone to a fresh session. It should write the tests
 without asking what the plan was.
@@ -61,3 +65,4 @@ A scenario test shows sdlc inflight naming /sdlc:task for an epic with metadata 
 A next test shows the learn step names opening the epic's requirements as a PR to SPEC.md, for an epic whose body has no Spec line.
 grep -n 'func asks' cmd/sdlc/*.go finds nothing, and a next test shows an epic whose last comment ends in ? gets the step it would get with no comment.
 The PR lists each epic it backfilled, by repo, with its brief id.
+Fails safe: the backfill never replaces an epic's brief metadata; one table test over an epic with a brief, one with none and one whose body names no nug shows each left as it was or given the named brief.

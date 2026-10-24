@@ -28,7 +28,10 @@ is `references/exemplar.md`.
    box in the PR's checklist, word for word. Every clause follows from a
    requirement in `Meets:` (with more than one, it names which), names
    something seen (a file, a command's output, a test that fails) and is
-   false while the feature is off; never "X works". Check them against
+   false while the feature is off; never "X works". If the work writes a
+   file, one clause starts `Fails safe:` and says what a failed run leaves
+   (a run never replaces the last good file with one holding less), tested
+   over one table of failure inputs. Check them against
    `../spec/assets/checklist-requirements.md`.
 6. Create it and lint it:
 
