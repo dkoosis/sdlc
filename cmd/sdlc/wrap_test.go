@@ -70,6 +70,17 @@ func TestChanges(t *testing.T) {
 	}
 }
 
+// Outside a git repo, as in a nugbase with no .git, wrap lists no git
+// changes and does not fail.
+func TestSessionChangesOutsideGit(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(t.TempDir()))
+	got, err := sessionChanges(t.Context(), "2026-10-24T00:00:00Z")
+	if err != nil || got != "" {
+		t.Errorf("sessionChanges = %q, %v; want no changes and no error", got, err)
+	}
+}
+
 // doctorRemoved names each lock and stamp loto doctor -repair reclaimed and
 // nothing else from its report: no stats, guards or stale rows it left alone.
 func TestDoctorRemoved(t *testing.T) {
