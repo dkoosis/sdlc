@@ -961,10 +961,10 @@ func TestScenarioShipUpdatesPrePushOnEmptyStdin(t *testing.T) {
 }
 
 // Before the push, ship runs each test a ticked clause names, without
-// -short, and refuses, naming it, when one fails; a run that cannot start
+// -short, and refuses, naming it, when one fails or matches no test; a run that cannot start
 // pushes anyway and says the tests did not run (sdlc-gtj.3, R29).
 func TestScenarioShipRunsClauseTests(t *testing.T) {
-	const body = "Ship runs the clause tests.\n\nMeets R29.\n\n- [x] ship reviews first. `TestRed` `TestLong`\n- [ ] not ticked. `TestUnticked`\n"
+	const body = "Ship runs the clause tests.\n\nMeets R29.\n\n- [x] ship reviews first. `TestRed` `TestLong` `TestNone`\n- [ ] not ticked. `TestUnticked`\n"
 	w, bead := gateWorld(t, `{"findings":0}`)
 	w.write("work/go.mod", "module w\n\ngo 1.21\n")
 	w.write("work/cmd/sdlc/x_test.go", `package main
@@ -988,7 +988,7 @@ func TestUnticked(t *testing.T) { t.Fatal("unticked ran") }
 		return w.sdlc(body, "ship", "--closes", bead, "--title", "feat: ship gates the push")
 	}
 	got, err := ship()
-	if err == nil || !strings.Contains(got, "a ticked clause's test fails: TestRed, TestLong") || strings.Contains(got, "TestUnticked") {
+	if err == nil || !strings.Contains(got, "a ticked clause's test fails: TestLong, TestRed; a ticked clause names no test in ./cmd/sdlc/: TestNone") || strings.Contains(got, "TestUnticked") {
 		t.Fatalf("ship did not refuse naming each failing ticked test: %v\n%s", err, got)
 	}
 	if strings.Contains(w.calls(), "pr create") {

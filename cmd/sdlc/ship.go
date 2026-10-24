@@ -253,14 +253,17 @@ func makeCheck(ctx context.Context) error {
 }
 
 // clauseTests runs, as one go test in ./cmd/sdlc/ and without -short, so
-// the scenarios run too, each test a ticked clause of body names, and
-// refuses the push when one fails, naming it (R29). A run that cannot
-// start, or runs past clauseWait, refuses nothing; what it says says so.
+// the scenarios run too, each test a ticked clause of body names in
+// backticks, and refuses the push when one fails, or matches no test,
+// naming it (R29). A run that cannot start, or runs past clauseWait,
+// refuses nothing; what it says says so.
 func clauseTests(ctx context.Context, body string) (string, error) {
 	var names []string
 	for l := range strings.Lines(body) {
 		if l = strings.TrimSpace(l); strings.HasPrefix(l, "- [x]") || strings.HasPrefix(l, "- [X]") {
-			names = append(names, testName.FindAllString(l, -1)...)
+			for _, m := range testName.FindAllStringSubmatch(l, -1) {
+				names = append(names, m[1])
+			}
 		}
 	}
 	if len(names) == 0 {
@@ -274,32 +277,45 @@ func clauseTests(ctx context.Context, body string) (string, error) {
 	}
 	run, cancel := context.WithTimeout(ctx, clauseWait)
 	defer cancel()
-	cmd := exec.CommandContext(run, "go", "test", "-count=1", "-run", "^("+strings.Join(names, "|")+")$", "./cmd/sdlc/")
+	cmd := exec.CommandContext(run, "go", "test", "-v", "-count=1", "-run", "^("+strings.Join(names, "|")+")$", "./cmd/sdlc/")
 	cmd.Dir, cmd.WaitDelay = root, time.Second // the test binary may outlive a killed go
 	got, err := cmd.CombinedOutput()
-	if err == nil {
-		return "clause tests pass: " + strings.Join(names, ", ") + "\n", nil
-	}
 	if run.Err() != nil {
 		return "clause tests did not finish in " + clauseWait.String() + ": stopped; shipped untested\n", nil
 	}
-	var failed []string
-	for _, m := range failLine.FindAllStringSubmatch(string(got), -1) {
-		if slices.Contains(names, m[1]) && !slices.Contains(failed, m[1]) {
-			failed = append(failed, m[1])
+	ran := map[string]string{} // each named test's result: PASS, FAIL or SKIP
+	for _, m := range testResult.FindAllStringSubmatch(string(got), -1) {
+		ran[m[2]] = cmp.Or(ran[m[2]], m[1])
+	}
+	var failed, missing []string
+	for _, n := range names {
+		switch ran[n] {
+		case "FAIL":
+			failed = append(failed, n)
+		case "":
+			missing = append(missing, n)
 		}
 	}
 	lines := strings.Split(strings.TrimRight(string(got), "\n"), "\n")
-	tail := strings.Join(lines[max(0, len(lines)-20):], "\n")
-	if len(failed) == 0 {
+	if err != nil && len(failed) == 0 {
 		return "clause tests did not run: " + strings.Join(strings.Fields(cmp.Or(lines[len(lines)-1], err.Error())), " ") + "\n", nil
 	}
-	return "", errors.New("not shipped: a ticked clause's test fails: " + strings.Join(failed, ", ") + "\n" + tail)
+	var faults []string
+	if len(failed) > 0 {
+		faults = append(faults, "a ticked clause's test fails: "+strings.Join(failed, ", "))
+	}
+	if len(missing) > 0 {
+		faults = append(faults, "a ticked clause names no test in ./cmd/sdlc/: "+strings.Join(missing, ", "))
+	}
+	if len(faults) == 0 {
+		return "clause tests pass: " + strings.Join(names, ", ") + "\n", nil
+	}
+	return "", errors.New("not shipped: " + strings.Join(faults, "; ") + "\n" + strings.Join(lines[max(0, len(lines)-20):], "\n"))
 }
 
 var (
-	testName   = regexp.MustCompile(`\bTest\w+`)
-	failLine   = regexp.MustCompile(`(?m)^\s*--- FAIL: (Test\w+)`)
+	testName   = regexp.MustCompile("`(Test\\w+)`")
+	testResult = regexp.MustCompile(`(?m)^\s*--- (PASS|FAIL|SKIP): (Test\w+) \(`)
 	clauseWait = 5 * time.Minute // a run past it ships untested (NFR-7)
 )
 
