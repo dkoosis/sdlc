@@ -1007,6 +1007,72 @@ func TestUnticked(t *testing.T) { t.Fatal("unticked ran") }
 	}
 }
 
+// Ship runs each ticked clause's test the branch adds on origin/main, with
+// the branch's test files, and refuses one that passes there as
+// under-specified, unless --despite 'tests: <why>' declines it; one that
+// does not build there fails there; a run that cannot start ships and says
+// so. No worktree of origin/main is left (sdlc-gtj.4, R29).
+func TestScenarioShipRedBeforeGreen(t *testing.T) {
+	const body = "Ship sees each test red first.\n\nMeets R29.\n\n- [x] ship reviews first. `TestGreen`\n"
+	setup := func(t *testing.T, mainHasModule bool, test string) *world {
+		w, bead := gateWorld(t, `{"findings":0}`)
+		if mainHasModule {
+			w.git("switch", "-q", "main")
+			w.write("work/go.mod", "module w\n\ngo 1.21\n")
+			w.write("work/cmd/sdlc/main.go", "package main\n\nfunc main() {}\n")
+			w.git("add", "-A")
+			w.git("commit", "-q", "-m", "module")
+			w.git("push", "-q", "origin", "main")
+			w.git("switch", "-q", bead+"-gate")
+			w.git("rebase", "-q", "main")
+		}
+		w.write("work/go.mod", "module w\n\ngo 1.21\n")
+		w.write("work/cmd/sdlc/main.go", "package main\n\nfunc main() {}\n\nfunc built() bool { return true }\n")
+		w.write("work/cmd/sdlc/x_test.go", "package main\n\nimport \"testing\"\n\nfunc TestGreen(t *testing.T) {\n"+test+"\n}\n")
+		w.git("add", "-A")
+		w.git("commit", "-q", "-m", "tests")
+		w.write("gh/pr-view-"+bead+"-gate", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+		t.Cleanup(func() {
+			if list := w.git("worktree", "list"); strings.Count(list, "\n") > 0 {
+				t.Errorf("a worktree of origin/main is left:\n%s", list)
+			}
+		})
+		return w
+	}
+	ship := func(w *world, despite ...string) (string, error) {
+		args := []string{"ship", "--closes", beadID, "--title", "feat: ship gates the push"}
+		for _, d := range despite {
+			args = append(args, "--despite", d)
+		}
+		return w.sdlc(body, args...)
+	}
+	t.Run("passes on main", func(t *testing.T) {
+		w := setup(t, true, "")
+		got, err := ship(w)
+		if err == nil || !strings.Contains(got, "red before green") || !strings.Contains(got, "under-specified: TestGreen") || strings.Contains(w.calls(), "pr create") {
+			t.Fatalf("ship did not refuse a test that passes on origin/main: %v\n%s", err, got)
+		}
+		got, err = ship(w, "tests: a refactor keeps behaviour")
+		if err != nil || !strings.Contains(got, "TestGreen pass on origin/main; declined: a refactor keeps behaviour") || !strings.Contains(w.calls(), "pr create") {
+			t.Fatalf("--despite 'tests: …' did not ship it: %v\n%s", err, got)
+		}
+	})
+	t.Run("does not build on main", func(t *testing.T) {
+		w := setup(t, true, "\tif !built() {\n\t\tt.Fatal(\"not built\")\n\t}")
+		got, err := ship(w)
+		if err != nil || !strings.Contains(got, "red before green: TestGreen fail on origin/main") || !strings.Contains(w.calls(), "pr create") {
+			t.Fatalf("a test that does not build on origin/main did not ship: %v\n%s", err, got)
+		}
+	})
+	t.Run("cannot start on main", func(t *testing.T) {
+		w := setup(t, false, "")
+		got, err := ship(w)
+		if err != nil || !strings.Contains(got, "red before green not checked: ") || !strings.Contains(w.calls(), "pr create") {
+			t.Fatalf("a run on origin/main that cannot start stopped the ship, or went unsaid: %v\n%s", err, got)
+		}
+	})
+}
+
 // shipRated ships branch feat as PR 10 changing files, and is what ship said
 // and the rating it wrote on the head, or "".
 func shipRated(t *testing.T, w *world, files string) (said, rating string) {
