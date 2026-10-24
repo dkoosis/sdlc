@@ -14,9 +14,25 @@ import (
 // and no paragraph (a run of non-blank lines that is not a heading or a
 // list item) in the body before its acceptance criteria runs past two
 // sentences. The epic template holds the requirements SPEC.md gains, and
-// neither README nor a skill names the old shape's lines.
+// neither README nor a skill names the old shape's lines. A bead that writes
+// a file carries a Fails safe: clause (sdlc-5xm), and the exemplar shows one.
 func TestSkillsWriteTerseBeads(t *testing.T) {
 	exemplar := readRepoFile(t, "skills/task/references/exemplar.md")
+	for _, c := range []struct {
+		bead string
+		ok   bool
+	}{
+		{"## Goal\n\nThe run writes the index file.\n\n## Acceptance Criteria\n\nA test shows the index.", false},
+		{"## Goal\n\nThe run writes the index file.\n\n## Acceptance Criteria\n\nFails safe: a failed run leaves the last index.", true},
+		{"## Goal\n\nThe banner names the epic.\n\n## Acceptance Criteria\n\nA test shows the banner.", true},
+	} {
+		if got := !writesFile(c.bead) || failsSafe(c.bead); got != c.ok {
+			t.Errorf("bead %q: passes = %v, want %v", c.bead, got, c.ok)
+		}
+	}
+	if !failsSafe(exemplar) {
+		t.Error("the task exemplar has no Fails safe: clause")
+	}
 	body := exemplar[strings.LastIndex(exemplar, "\n---\n"):]
 	body, _, _ = strings.Cut(body, "## Acceptance Criteria")
 	if !regexp.MustCompile(`(?m)^Meets: .*R\d+`).MatchString(body) {
@@ -45,6 +61,17 @@ func TestSkillsWriteTerseBeads(t *testing.T) {
 			}
 		}
 	}
+}
+
+// writesFile reports whether a bead's text says the work writes a file.
+func writesFile(bead string) bool {
+	return regexp.MustCompile(`(?i)\b(writes?|saves?|replaces?|overwrites?)\b[^.\n]*\bfiles?\b`).MatchString(bead)
+}
+
+// failsSafe reports whether a bead's acceptance criteria hold a Fails safe: clause.
+func failsSafe(bead string) bool {
+	_, ac, _ := strings.Cut(bead, "## Acceptance Criteria")
+	return regexp.MustCompile(`(?m)^Fails safe: \S`).MatchString(ac)
 }
 
 // paragraphs splits a markdown body into its paragraphs, each with its lines
