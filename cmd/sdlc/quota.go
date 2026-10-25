@@ -79,7 +79,7 @@ func checkQuotas(ctx context.Context, now time.Time) {
 			liftBench(q.name)
 			forget(q.name) // a bench, as for silence, is said once all the same
 		}
-		if q.state == "benched" && q.until > now.Format(time.DateOnly) {
+		if q.state == "benched" && q.until > now.Local().Format(benchStamp) {
 			writeBench(bench{name: q.name, until: q.until, why: q.why})
 		}
 	}
