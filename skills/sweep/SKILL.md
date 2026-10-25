@@ -7,9 +7,15 @@ With no argument, run `sdlc sweep`. With a time (`/sdlc:sweep 30m`, or
 "sweep for two hours"), run `sdlc sweep -t <time>`; `/sdlc:sweep 0` runs
 `sdlc sweep -t 0`, which merges PRs and builds nothing.
 
-Run it in the background, say so in one line, and end the turn. Do not
-wait on it or relay its output: the Stop hook's `sdlc watch` wakes the
-session with a system reminder of stderr lines.
+Run it in the background with `2>&1`, so the output file the Bash tool
+names when it starts the run holds every line. Then start a Monitor on
+that path, `tail -n +1 -F <path> | sed -l -E
+'s/\x1b\[[0-9;]*m//g'`, at its longest timeout, and end the turn. dk wants
+to see the sweep work (2026-10-25): relay each event to him in one line,
+in plain words, as it comes. Re-arm the Monitor when it expires while the
+sweep still runs, with `-n 0` so it starts at the file's end; stop it when the sweep ends. The Stop hook's `sdlc
+watch` still wakes the session with the lines below; a line both bring is
+relayed once.
 
 - `sweep ended: …`, then a line for each PR and bead it did: relay them to
   dk as they are. These are the questions left for him.
