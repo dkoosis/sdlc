@@ -186,7 +186,7 @@ func TestTidyPeerNamesHeldWork(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, unsaved, err := tidy(ctx, work, func(string) []string { return nil }, true, func(string) bool { return true }, false)
+	_, unsaved, err := tidy(ctx, work, func(string) []string { return nil }, true, func(string, string) bool { return true }, false)
 	if err != nil {
 		t.Fatal(err)
 	}

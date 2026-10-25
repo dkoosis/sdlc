@@ -243,13 +243,16 @@ func sessionStart(f string) (string, bool) {
 	return "", false
 }
 
-// cleanUp runs tidy on the checkout and, where loto is installed, loto
-// doctor -repair, and returns what they removed and the work kept that is
-// not on GitHub. While loto shows another session holding the repo, tidy
+// cleanUp runs, where loto is installed, loto doctor -repair, then tidy on
+// the checkout, and returns what they removed and the work kept that is not
+// on GitHub. The repair goes first, so a dead session's stale lock does not
+// read as a peer. While loto shows another session holding the repo, tidy
 // keeps every worktree and the checked-out branch: the peer may be in one.
-// Otherwise it keeps each worktree loto check --branch refuses: a session
-// with no lock may still be in it. A worktree on no branch cannot be checked,
-// so it stays while loto is installed. With loto missing, or a check that errors, it keeps the worktree and says why.
+// Otherwise it keeps each worktree loto check --worktree says a live session
+// is in, or cannot place, and a subagent's (branch worktree-agent-*) touched
+// in the last day: no record names a subagent's path, so loto cannot see it
+// (dk, 2026-10-25). With loto missing, or a check that errors, it keeps the
+// worktree and says why.
 func cleanUp(ctx context.Context, unattended, fetch bool) (removed, unsaved []string, err error) {
 	common, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
@@ -258,49 +261,64 @@ func cleanUp(ctx context.Context, unattended, fetch bool) (removed, unsaved []st
 	_, lerr := exec.LookPath("loto")
 	var peer string
 	var held []string // worktrees kept because loto cannot say they are free
+	var rerr error
 	if lerr == nil {
+		repair, err := exec.CommandContext(ctx, "loto", "doctor", "-repair").CombinedOutput()
+		if err != nil {
+			msg := strings.Join(strings.Fields(string(repair)), " ")
+			rerr = fmt.Errorf("loto doctor -repair: %w %s", err, msg)
+		} else {
+			removed = doctorRemoved(string(repair))
+		}
 		status, serr := command(ctx, "loto", "status")
 		if serr != nil {
-			return nil, nil, fmt.Errorf("tidy refused: loto status: %w", serr)
+			return removed, nil, errors.Join(rerr, fmt.Errorf("tidy refused: loto status: %w", serr))
 		}
 		if h := otherHolder(status); h != "" {
 			peer = "no worktree: loto shows another session holding the repo: " + h
 		}
 	}
-	removed, unsaved, err = tidy(ctx, filepath.Dir(common), func(b string) []string {
+	tidied, unsaved, err := tidy(ctx, filepath.Dir(common), func(b string) []string {
 		heads, _ := command(ctx, "gh", "pr", "list", "--head", b, "--state", "merged", "--json", "headRefOid", "--jq", ".[].headRefOid")
 		return strings.Fields(heads)
-	}, unattended || peer != "", func(branch string) bool {
+	}, unattended || peer != "", func(wt, branch string) bool {
 		if lerr != nil {
 			if len(held) == 0 {
 				held = append(held, "every worktree: loto is missing")
 			}
 			return true
 		}
-		if peer != "" || branch == "" {
+		if peer != "" {
 			return true
 		}
-		if _, err := command(ctx, "loto", "check", "--branch", branch); err != nil {
-			held = append(held, fmt.Sprintf("worktree %s: %v", branch, err))
+		name := cmp.Or(branch, wt)
+		if strings.HasPrefix(branch, "worktree-agent-") && !idle(ctx, wt) {
+			held = append(held, fmt.Sprintf("worktree %s: a subagent's, touched in the last day", name))
+			return true
+		}
+		if _, err := command(ctx, "loto", "check", "--worktree", wt); err != nil {
+			held = append(held, fmt.Sprintf("worktree %s: %v", name, err))
 			return true
 		}
 		return false
 	}, fetch)
+	removed = append(removed, tidied...)
 	unsaved = append(unsaved, held...)
 	if peer != "" {
 		removed = append(removed, peer)
 	}
-	if lerr != nil {
-		return removed, unsaved, err
+	return removed, unsaved, errors.Join(err, rerr)
+}
+
+// idle reports whether no git command has touched worktree wt's index in
+// the last day.
+func idle(ctx context.Context, wt string) bool {
+	index, err := command(ctx, "git", "-C", wt, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if err != nil {
+		return false
 	}
-	repair, rerr := exec.CommandContext(ctx, "loto", "doctor", "-repair").CombinedOutput()
-	if rerr != nil {
-		msg := strings.Join(strings.Fields(string(repair)), " ")
-		err = errors.Join(err, fmt.Errorf("loto doctor -repair: %w %s", rerr, msg))
-	} else {
-		removed = append(removed, doctorRemoved(string(repair))...)
-	}
-	return removed, unsaved, err
+	fi, err := os.Stat(index)
+	return err == nil && time.Since(fi.ModTime()) > 24*time.Hour
 }
 
 // doctorRemoved names each lock and worktree stamp loto doctor -repair

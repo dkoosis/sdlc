@@ -17,9 +17,9 @@ type tidier struct {
 	dirty         bool
 	current       string
 	mainUnpushed  bool
-	unattended    bool                     // never switch the checked-out branch
-	occupied      func(branch string) bool // a session may be in the worktree on branch
-	here          string                   // the worktree tidy runs in
+	unattended    bool                         // never switch the checked-out branch
+	occupied      func(wt, branch string) bool // a session may be in worktree wt, on branch
+	here          string                       // the worktree tidy runs in
 	fetch         bool
 }
 
@@ -38,7 +38,7 @@ func (t *tidier) git(args ...string) (string, error) {
 // says a session may be in (nil: none). Unattended, it never switches the
 // checked-out branch, so a merged branch that is checked out stays. Without
 // fetch, it tidies against origin as last fetched.
-func tidy(ctx context.Context, dir string, merged func(branch string) []string, unattended bool, occupied func(branch string) bool, fetch bool) (removed, unsaved []string, err error) {
+func tidy(ctx context.Context, dir string, merged func(branch string) []string, unattended bool, occupied func(wt, branch string) bool, fetch bool) (removed, unsaved []string, err error) {
 	t := &tidier{ctx: ctx, dir: dir, merged: merged, unattended: unattended, occupied: occupied, fetch: fetch}
 	t.here, _ = command(ctx, "git", "rev-parse", "--show-toplevel")
 	if _, err := t.git("remote", "get-url", "origin"); err != nil {
@@ -74,7 +74,7 @@ func (t *tidier) worktrees() error {
 		}
 		branch := strings.TrimPrefix(f["branch"], "refs/heads/")
 		_, locked := f["locked"]
-		inUse := locked || wt == t.here || t.occupied != nil && t.occupied(branch)
+		inUse := locked || wt == t.here || t.occupied != nil && t.occupied(wt, branch)
 		if dirty, _ := command(t.ctx, "git", "-C", wt, "status", "--porcelain"); dirty != "" {
 			t.kept = append(t.kept, "uncommitted changes in worktree "+wt)
 			t.held = append(t.held, branch)

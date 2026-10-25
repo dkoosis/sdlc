@@ -2176,9 +2176,9 @@ printf '%s\n' '{"type":"result","result":`+string(answer)+`}'`)
 // wrap --tidy-only --unattended, as the plugin's mod runs it: while loto
 // shows another session holding the repo, it removes no worktree and says so,
 // and still deletes merged branches. It keeps a clean worktree loto check
-// --branch refuses (a session with no lock is in it) and one on no branch.
-// With no peer, it tidies, names each lock loto doctor reclaimed, and writes
-// no handoff. Where bd does not track the work, it does nothing.
+// --worktree refuses (a session with no lock is in it). With no peer, it
+// tidies, a worktree on no branch too, names each lock loto doctor reclaimed,
+// and writes no handoff. Where bd does not track the work, it does nothing.
 func TestScenarioWrapTidyOnlyUnattended(t *testing.T) {
 	w := newWorld(t)
 	w.leaveBranches()
@@ -2203,9 +2203,9 @@ exit 0`)
 		t.Errorf("wrap removed a worktree while a peer held the repo: %v", err)
 	}
 	w.assertTidied(t)
-	w.script("loto", `[ "$1 $2" = "check --branch" ] && [ "$3" = peer ] && exit 1
+	w.script("loto", `[ "$1 $2" = "check --worktree" ] && [ "$3" = "$WORLD/peer" ] && exit 1
 `+fakes["loto"])
-	if got, err := w.sdlc("", "wrap", "--tidy-only", "--unattended"); err != nil || strings.Contains(got, "worktree "+w.dir) {
+	if got, err := w.sdlc("", "wrap", "--tidy-only", "--unattended"); err != nil || strings.Contains(got, "worktree "+w.dir+"/peer\n") {
 		t.Fatalf("loto check refuses peer: got %v\n%s", err, got)
 	}
 	if _, err := os.Stat(w.dir + "/peer"); err != nil {
@@ -2216,8 +2216,8 @@ exit 0`)
 	if err != nil || !strings.Contains(got, "removed: worktree "+w.dir+"/peer") || strings.Contains(got, "handoff") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
-	if _, err := os.Stat(w.dir + "/detached"); err != nil {
-		t.Errorf("wrap removed a worktree on no branch while loto is installed: %v", err)
+	if _, err := os.Stat(w.dir + "/detached"); err == nil {
+		t.Errorf("wrap kept a free worktree on no branch")
 	}
 	if !strings.Contains(got, "removed: lock cmd/sdlc/wrap.go\n") || strings.Contains(got, "stale_locks") || strings.Contains(got, "guard=") {
 		t.Errorf("wrap names each lock doctor reclaimed and nothing else from its report: got\n%s", got)
@@ -2251,7 +2251,7 @@ func (w *world) withoutLoto() {
 }
 
 // wrap --tidy-only keeps every worktree, and says why, when loto is missing
-// or loto check --branch errors; with loto answering it removes a clean
+// or loto check --worktree errors; with loto answering it removes a clean
 // pushed worktree.
 func TestScenarioWrapTidyKeepsWorktreesWithoutLoto(t *testing.T) {
 	w := newWorld(t)
@@ -2267,9 +2267,9 @@ func TestScenarioWrapTidyKeepsWorktreesWithoutLoto(t *testing.T) {
 	}
 	kept := func() bool { _, err := os.Stat(w.dir + "/peer"); return err == nil }
 
-	w.script("loto", `[ "$1 $2" = "check --branch" ] && { echo boom >&2; exit 2; }
+	w.script("loto", `[ "$1 $2" = "check --worktree" ] && { echo boom >&2; exit 2; }
 `+fakes["loto"])
-	if got := tidy(); !kept() || !strings.Contains(got, "kept: worktree peer: loto check --branch peer") {
+	if got := tidy(); !kept() || !strings.Contains(got, "kept: worktree peer: loto check --worktree "+w.dir+"/peer") {
 		t.Errorf("loto check errors: kept=%v\n%s", kept(), got)
 	}
 
@@ -2282,6 +2282,32 @@ func TestScenarioWrapTidyKeepsWorktreesWithoutLoto(t *testing.T) {
 	w.setPath(w.dir + "/bin:" + os.Getenv("PATH"))
 	if got := tidy(); kept() || !strings.Contains(got, "removed: worktree "+w.dir+"/peer") {
 		t.Errorf("loto answers: kept=%v\n%s", kept(), got)
+	}
+}
+
+// wrap --tidy-only removes a clean, pushed worktree no live session is in,
+// though loto never tracked it, once loto doctor has reclaimed a dead
+// session's lock that would read as a peer; it keeps a subagent's worktree
+// touched in the last day, and removes it once a day has passed.
+func TestScenarioWrapTidyRemovesFreeWorktrees(t *testing.T) {
+	w := newWorld(t)
+	w.git("worktree", "add", "-q", w.dir+"/free", "-b", "free", "main")
+	w.git("worktree", "add", "-q", w.dir+"/agent", "-b", "worktree-agent-a1", "main")
+	w.script("loto", `[ "$1" = status ] && [ ! -e "$WORLD/repaired" ] && echo '✓ target=a.go owner=dead epoch=1 mode=exclusive'
+[ "$1" = doctor ] && touch "$WORLD/repaired"
+`+fakes["loto"])
+	got, err := w.sdlc("", "wrap", "--tidy-only")
+	if err != nil || !strings.Contains(got, "removed: worktree "+w.dir+"/free") || strings.Contains(got, "another session") {
+		t.Fatalf("stale lock: got %v\n%s", err, got)
+	}
+	if !strings.Contains(got, "kept: worktree worktree-agent-a1: a subagent's, touched in the last day") {
+		t.Errorf("wrap removed a subagent's fresh worktree: got\n%s", got)
+	}
+	index := w.git("-C", w.dir+"/agent", "rev-parse", "--path-format=absolute", "--git-path", "index")
+	old := time.Now().Add(-25 * time.Hour)
+	must(t, os.Chtimes(strings.TrimSpace(index), old, old))
+	if got, err := w.sdlc("", "wrap", "--tidy-only"); err != nil || !strings.Contains(got, "removed: worktree "+w.dir+"/agent") {
+		t.Errorf("day-old subagent worktree: got %v\n%s", err, got)
 	}
 }
 
