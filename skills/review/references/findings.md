@@ -49,3 +49,8 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #496→#585 `review.go`: an answer applied to the row as it is now, not as it was shown: a proposal refiled after the screen was drawn took the y meant for the old calls.
 - #569→#585 `store.go`: a status update guarded on id alone, with no check that the row still holds what the reader saw.
 - #554→#587 `lint.go`: a name rule checked against every file, blind to the file names the structure page fixes (`_index.md`, `brief.md`), so lint told dk to rename files into breaking.
+- #224→#309 `qbomark.go`: an early-exit branch that resets a state it does not own: a retry that stopped before writing set an "unknown" mark back to "pending", so a later run read canapay's own payment as one made outside it.
+- #254→#311 `pwlocate.go`: a miss counted as proof of absence without checking that the place looked is the right one: a processed-folder setting pointing at the drop folder made "not there" read as "in neither place".
+- #233→#314 `setup_signin.go`: a started child process never waited on: each browser `open` in the long-lived MCP server left a zombie and a goroutine.
+- #266→#319 `verify.go`: a check that warns and goes on where it should refuse: verify flagged a wrong processed folder, then promoted the batch anyway.
+- #274→#319 `settle.go`: the same warn-and-go-on, kept when the reply wording was rewritten: a read under a flagged folder still offered a batch to settle.
