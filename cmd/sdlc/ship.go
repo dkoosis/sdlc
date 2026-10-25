@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -276,7 +277,7 @@ func tickedTests(body string) []string {
 	return slices.Compact(names)
 }
 
-// clauseTests runs names, as one go test in ./cmd/sdlc/ and without
+// clauseTests runs names, as one go test in the packages that hold them and without
 // -short, so the scenarios run too, and refuses the push when one fails, or matches no test,
 // naming it (R29). A run that cannot start, or runs past clauseWait,
 // refuses nothing; what it says says so.
@@ -290,7 +291,8 @@ func clauseTests(ctx context.Context, names []string) (string, error) {
 	}
 	run, cancel := context.WithTimeout(ctx, clauseWait)
 	defer cancel()
-	cmd := exec.CommandContext(run, "go", "test", "-v", "-count=1", "-run", "^("+strings.Join(names, "|")+")$", "./cmd/sdlc/")
+	args := append([]string{"test", "-v", "-count=1", "-run", "^(" + strings.Join(names, "|") + ")$"}, testDirs(root, names)...)
+	cmd := exec.CommandContext(run, "go", args...)
 	cmd.Dir, cmd.WaitDelay = root, time.Second // the test binary may outlive a killed go
 	got, err := cmd.CombinedOutput()
 	if run.Err() != nil {
@@ -318,7 +320,7 @@ func clauseTests(ctx context.Context, names []string) (string, error) {
 		faults = append(faults, "a ticked clause's test fails: "+strings.Join(failed, ", "))
 	}
 	if len(missing) > 0 {
-		faults = append(faults, "a ticked clause names no test in ./cmd/sdlc/: "+strings.Join(missing, ", "))
+		faults = append(faults, "a ticked clause names no test in this repo: "+strings.Join(missing, ", "))
 	}
 	if len(faults) == 0 {
 		return "clause tests pass: " + strings.Join(names, ", ") + "\n", nil
@@ -365,6 +367,44 @@ func (s Ship) redFirst(ctx context.Context, names []string) (string, error) {
 	return "", errors.New("not shipped: red before green: a ticked clause's test passes on origin/main, so it is under-specified: " + strings.Join(green, ", ") + "; make it fail there, or ship again with --despite 'tests: <why it stands>'")
 }
 
+// testDirs is each package under root, as ./dir/, whose *_test.go files
+// declare one of names, sorted; ./... when none does, so go test still
+// runs and a name it matches nowhere reads as missing.
+func testDirs(root string, names []string) []string {
+	var dirs []string
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil //nolint:nilerr // an unreadable dir holds no test to run
+		}
+		if d.IsDir() {
+			if n := d.Name(); path != root && (strings.HasPrefix(n, ".") || n == "vendor" || n == "testdata") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return nil //nolint:nilerr // as above
+		}
+		for l := range strings.Lines(string(src)) {
+			if m := testFunc.FindStringSubmatch(l); m != nil && slices.Contains(names, m[1]) {
+				rel, _ := filepath.Rel(root, filepath.Dir(path))
+				dirs = append(dirs, strings.Replace("./"+filepath.ToSlash(rel)+"/", "././", "./", 1))
+				break
+			}
+		}
+		return nil
+	})
+	if len(dirs) == 0 {
+		return []string{"./..."}
+	}
+	slices.Sort(dirs)
+	return slices.Compact(dirs)
+}
+
 // changedTests is each of names whose func, in the branch's copy of its
 // file under root, holds a line a hunk of diff (-U0) adds, changes or
 // deletes, sorted.
@@ -406,7 +446,8 @@ func changedTests(root, diff string, names []string) []string {
 	return touched
 }
 
-// onMain is what go test -v printed running tests in ./cmd/sdlc/ of a
+// onMain is what go test -v printed running tests, in the packages the
+// branch holds them in, in a
 // temp worktree of origin/main holding the branch's *_test.go files, or
 // why the run could not start; a file the branch renames leaves its old
 // path. A build that fails is a run that started.
@@ -443,7 +484,8 @@ func onMain(ctx context.Context, root string, tests []string) (string, error) {
 	}
 	run, cancel := context.WithTimeout(ctx, clauseWait)
 	defer cancel()
-	cmd := exec.CommandContext(run, "go", "test", "-v", "-count=1", "-run", "^("+strings.Join(tests, "|")+")$", "./cmd/sdlc/")
+	args := append([]string{"test", "-v", "-count=1", "-run", "^(" + strings.Join(tests, "|") + ")$"}, testDirs(root, tests)...)
+	cmd := exec.CommandContext(run, "go", args...)
 	cmd.Dir, cmd.WaitDelay = dir, time.Second
 	got, err := cmd.CombinedOutput()
 	out := string(got)

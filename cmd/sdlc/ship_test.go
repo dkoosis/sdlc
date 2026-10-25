@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -216,5 +217,38 @@ func TestChangedTestsReadsHunkLines(t *testing.T) {
 		if strings.Join(got, " ") != c.want {
 			t.Errorf("%s: got %v, want %q", c.hunk, got, c.want)
 		}
+	}
+}
+
+// A clause's test runs in the package that declares it, in any repo, not
+// only in sdlc's own ./cmd/sdlc/.
+func TestClauseTestsRunWhereTheTestLives(t *testing.T) {
+	dir := t.TempDir()
+	for f, src := range map[string]string{
+		"go.mod":              "module example.com/x\n\ngo 1.24\n",
+		"top_test.go":         "package x\n\nimport \"testing\"\n\nfunc TestTop(t *testing.T) {}\n",
+		"inner/pkg/a_test.go": "package pkg\n\nimport \"testing\"\n\nfunc TestInner(t *testing.T) {}\n",
+		".hidden/b_test.go":   "package b\n\nimport \"testing\"\n\nfunc TestInner(t *testing.T) {}\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, f), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, want := testDirs(dir, []string{"TestInner", "TestTop"}), []string{"./", "./inner/pkg/"}; !slices.Equal(got, want) {
+		t.Errorf("testDirs = %v, want %v", got, want)
+	}
+	if got := testDirs(dir, []string{"TestNowhere"}); !slices.Equal(got, []string{"./..."}) {
+		t.Errorf("testDirs for no match = %v, want ./...", got)
+	}
+	if _, err := command(context.Background(), "git", "-C", dir, "init", "-q"); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	said, err := clauseTests(context.Background(), []string{"TestInner", "TestTop"})
+	if err != nil || !strings.Contains(said, "clause tests pass") {
+		t.Errorf("got %q, %v", said, err)
 	}
 }
