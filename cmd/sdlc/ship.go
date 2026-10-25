@@ -298,12 +298,7 @@ func clauseTests(ctx context.Context, names []string) (string, error) {
 	if run.Err() != nil {
 		return "clause tests did not finish in " + clauseWait.String() + ": stopped; shipped untested\n", nil
 	}
-	ran := map[string]string{} // each named test's result: PASS, FAIL or SKIP
-	for _, m := range testResult.FindAllStringSubmatch(string(got), -1) {
-		if ran[m[2]] != "FAIL" { // a name two packages declare fails if either fails
-			ran[m[2]] = cmp.Or(m[1], ran[m[2]])
-		}
-	}
+	ran := results(string(got))
 	var failed, missing []string
 	for _, n := range names {
 		switch ran[n] {
@@ -355,9 +350,10 @@ func (s Ship) redFirst(ctx context.Context, names []string) (string, error) {
 		return "red before green not checked: " + err.Error() + "; shipped unchecked\n", nil
 	}
 	var green []string
-	for _, m := range testResult.FindAllStringSubmatch(got, -1) {
-		if m[1] == "PASS" && slices.Contains(touched, m[2]) && !slices.Contains(green, m[2]) {
-			green = append(green, m[2])
+	ran := results(got)
+	for _, n := range touched {
+		if ran[n] == "PASS" {
+			green = append(green, n)
 		}
 	}
 	switch why, ok := s.declined([]string{"tests"}); {
@@ -408,6 +404,18 @@ func testDirs(root string, names []string) []string {
 	}
 	slices.Sort(dirs)
 	return slices.Compact(dirs)
+}
+
+// results is each test go test -v printed in out, by name: PASS, FAIL or
+// SKIP. A name two packages declare fails if either copy fails.
+func results(out string) map[string]string {
+	ran := map[string]string{}
+	for _, m := range testResult.FindAllStringSubmatch(out, -1) {
+		if ran[m[2]] != "FAIL" {
+			ran[m[2]] = m[1]
+		}
+	}
+	return ran
 }
 
 // pkgDir is the package of the file at rel, a path from the repo root, as

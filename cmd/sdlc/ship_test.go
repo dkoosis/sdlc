@@ -260,3 +260,16 @@ func TestClauseTestsRunWhereTheTestLives(t *testing.T) {
 		t.Errorf("a failing copy shipped: %q, %v", said, err)
 	}
 }
+
+// A FAIL for a name wins over a PASS for the same name, in either order,
+// so a copy in another package can neither ship nor block a failing test.
+func TestResultsFailWins(t *testing.T) {
+	for _, out := range []string{
+		"--- PASS: TestX (0.00s)\n--- FAIL: TestX (0.00s)\n",
+		"--- FAIL: TestX (0.00s)\n--- PASS: TestX (0.00s)\n",
+	} {
+		if got := results(out)["TestX"]; got != "FAIL" {
+			t.Errorf("results(%q) = %q, want FAIL", out, got)
+		}
+	}
+}
