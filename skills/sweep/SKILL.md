@@ -13,7 +13,7 @@ that path, `tail -n +1 -F <path> | sed -l -E
 's/\x1b\[[0-9;]*m//g'`, at its longest timeout, and end the turn. dk wants
 to see the sweep work (2026-10-25): relay each event to him in one line,
 in plain words, as it comes. Re-arm the Monitor when it expires while the
-sweep still runs; stop it when the sweep ends. The Stop hook's `sdlc
+sweep still runs, with `-n 0` so it starts at the file's end; stop it when the sweep ends. The Stop hook's `sdlc
 watch` still wakes the session with the lines below; a line both bring is
 relayed once.
 
