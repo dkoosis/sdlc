@@ -54,3 +54,8 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #233→#314 `setup_signin.go`: a started child process never waited on: each browser `open` in the long-lived MCP server left a zombie and a goroutine.
 - #266→#319 `verify.go`: a check that warns and goes on where it should refuse: verify flagged a wrong processed folder, then promoted the batch anyway.
 - #274→#319 `settle.go`: the same warn-and-go-on, kept when the reply wording was rewritten: a read under a flagged folder still offered a batch to settle.
+- #303→#333 `ship.go`: a path from the tool's own repo hard-coded into a command it runs in other repos: clauseTests ran `go test ./cmd/sdlc/`, which does not exist outside sdlc, so every clause test read as not run.
+- #305→#333 `ship.go`: the same hard-coded path copied into onMain, so red before green read every new test as failing on main.
+- #233→#338 `tidy.go`: presence asked by a proxy key: tidy asked loto whether the branch was held, not whether a session was in the worktree, and loto says held for any worktree it never tracked, so about 25 were kept forever.
+- #283→#338 `wrap.go`: a refusal read as the answer it hides: every non-zero exit from loto check --branch became a kept worktree with a plausible reason, so the wrong question went unnoticed.
+- #172→#338 `wrap.go`: a repair run after the check it should clear the way for: loto doctor -repair ran after tidy, so a dead session's stale lock read as a live peer and kept every worktree.
