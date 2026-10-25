@@ -403,10 +403,10 @@ func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool
 // silences is a bench for each bot asked to review p over
 // overdue ago that has not, whatever it said there: a reply sdlc cannot
 // read as a review is no review, so a new wording is not waited on for
-// good. Each lasts to tomorrow, and only an ask under a day old benches,
-// so a bot asked late in the day is benched past midnight and an old PR
-// still open does not bench its bots again each day; its why names the PR
-// and quotes what the bot last said there.
+// good. Each lasts silentBench past overdue, counted from the ask, so
+// reading the PR again does not stretch it, and only an ask under a day old
+// benches, so an old PR still open does not bench its bots again; its why
+// names the PR and quotes what the bot last said there.
 func silences(p pr, now time.Time) []bench {
 	if reviewedBy(p) != "" {
 		return nil
@@ -427,7 +427,7 @@ func silences(p pr, now time.Time) []bench {
 		if last != nil {
 			why += fmt.Sprintf("; it said %q", firstLine(uncommented(last.Body), 100))
 		}
-		out = append(out, bench{name: b.name, until: now.Local().AddDate(0, 0, 1).Format(time.DateOnly), why: why})
+		out = append(out, bench{name: b.name, until: at.Add(overdue + silentBench).Local().Format(benchStamp), why: why})
 	}
 	return out
 }
@@ -435,12 +435,21 @@ func silences(p pr, now time.Time) []bench {
 // silentWhy starts the why of a bench for silence (silences).
 const silentWhy = "has not reviewed "
 
+// silentBench is how long a bot silent past overdue stays benched (dk,
+// 2026-10-25: a hung run is not a day's outage).
+const silentBench = 4 * time.Hour
+
+// benchStamp is how a bench's end is written when it is a time, not a day:
+// local, so it sorts with a day, which is that day's start, and with now
+// written the same way.
+const benchStamp = "2006-01-02 15:04"
+
 // benchSilences writes silences' benches for p that hold past today and
 // is those it wrote, as benchNotices does for limit notices.
 func benchSilences(p pr, now time.Time) []bench {
 	var out []bench
 	for _, n := range silences(p, now) {
-		if n.until > now.Format(time.DateOnly) && writeBench(n) {
+		if n.until > now.Local().Format(benchStamp) && writeBench(n) {
 			out = append(out, n)
 		}
 	}
@@ -710,8 +719,9 @@ func stateDir() string {
 }
 
 // overdue is how long a bot may take to review once asked before sdlc
-// benches it (silences).
-const overdue = 2 * time.Hour
+// benches it (silences). Codex and cubic answer in minutes (dk,
+// 2026-10-25: #339 waited on a run that hung).
+const overdue = 20 * time.Minute
 
 // reviewNotes is what the banner says about the bots, so a bot that stops
 // reviewing is seen the same day and not weeks later: each bot benched
@@ -843,13 +853,13 @@ func (b bench) String() string {
 	return s
 }
 
-// benches is the bots benched past today, in the file's order. No file, no one.
+// benches is the bots benched past now, in the file's order. No file, no one.
 func benches(now time.Time) []bench {
 	data, _ := os.ReadFile(benchFile())
 	var out []bench
 	for line := range strings.SplitSeq(string(data), "\n") {
 		f := strings.Split(line, "\t")
-		if len(f) < 2 || f[1] <= now.Format(time.DateOnly) {
+		if len(f) < 2 || f[1] <= now.Local().Format(benchStamp) {
 			continue
 		}
 		b := bench{name: f[0], until: f[1]}
@@ -883,7 +893,7 @@ func benchNotices(p pr, now time.Time) []bench {
 				continue
 			}
 			n := bench{name: b.name, until: b.until(s.Body, s.At), why: strings.ReplaceAll(firstLine(s.Body, 200), "\t", " ")}
-			if n.until > now.Format(time.DateOnly) && writeBench(n) {
+			if n.until > now.Local().Format(benchStamp) && writeBench(n) {
 				out = append(out, n)
 			}
 		}

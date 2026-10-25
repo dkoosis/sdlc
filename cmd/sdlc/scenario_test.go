@@ -2598,7 +2598,7 @@ func TestScenarioBannerReAsk(t *testing.T) {
 	w.epic()
 	other := "codex\thas not reviewed other#1 since it was asked on Jan 1 at 00:00"
 	w.write("state/sdlc/seen.tsv", other+"\n")
-	first := time.Now().Add(-5 * time.Hour)
+	first := time.Now().Add(-3 * time.Hour)
 	w.overdue(first)
 	if got, err := w.sdlc(""); err != nil || !strings.Contains(got, silent(first)) {
 		t.Fatalf("first banner: %v\n%s", err, got)
@@ -2611,7 +2611,7 @@ func TestScenarioBannerReAsk(t *testing.T) {
 	if got, err := w.sdlc(""); err != nil || strings.Contains(got, "cubic benched") || strings.Contains(got, silent(first)) {
 		t.Errorf("the same ask again, after a banner without the PRs: %v\n%s", err, got)
 	}
-	again := time.Now().Add(-3 * time.Hour)
+	again := time.Now().Add(-time.Hour)
 	w.overdue(first, again)
 	if got, err := w.sdlc(""); err != nil || !strings.Contains(got, silent(again)) {
 		t.Errorf("asked anew: %v\n%s", err, got)

@@ -329,11 +329,11 @@ func TestReviewedByCodex(t *testing.T) {
 	}
 }
 
-// A bot asked over two hours ago that has not reviewed is passed over for
+// A bot asked over 20 minutes ago that has not reviewed is passed over for
 // the next in turn, whatever it said there, each bot in turn, and with none
 // left the PR awaits no one; a bot asked and not yet overdue is waited on
-// though a bench has moved the PR's turn. Its silence benches it to the
-// day after the ask, with why, and an old ask benches no one (sdlc-sow.31).
+// though a bench has moved the PR's turn. Its silence benches it for four
+// hours past overdue, with why, and an old ask benches no one (sdlc-sow.31).
 func TestSilenceBenches(t *testing.T) {
 	rotating(t)
 	dir := t.TempDir()
@@ -354,12 +354,12 @@ func TestSilenceBenches(t *testing.T) {
 		wantBot   string
 		wantAsked bool
 	}{
-		{"asked 1h ago: wait for it", with(ago("dkoosis", cubic.ask, time.Hour)), nil, "cubic", true},
+		{"asked 10m ago: wait for it", with(ago("dkoosis", cubic.ask, 10*time.Minute)), nil, "cubic", true},
 		{"asked 3h ago, silent: the next in turn, not yet asked", with(ago("dkoosis", cubic.ask, 3*time.Hour)), nil, "codex", false},
 		{"asked 3h ago, it replied with no review: the next in turn", with(ago("dkoosis", cubic.ask, 3*time.Hour), ago(cubic.login, "<!-- new-marker -->\nLooks fine", 2*time.Hour)), nil, "codex", false},
 		{"the next asked 3h ago and silent too: the one after", with(ago("dkoosis", cubic.ask, 6*time.Hour), ago("dkoosis", codex.ask, 3*time.Hour)), nil, "copilot", false},
 		{"the next in turn benched: the one after it", with(ago("dkoosis", cubic.ask, 3*time.Hour)), map[string]bool{"codex": true}, "copilot", false},
-		{"codex asked 1h ago, off its turn: wait for it", with(ago("dkoosis", codex.ask, time.Hour)), nil, "codex", true},
+		{"codex asked 10m ago, off its turn: wait for it", with(ago("dkoosis", codex.ask, 10*time.Minute)), nil, "codex", true},
 	}
 	for _, tt := range tests {
 		b, asked, ok := awaits(tt.pr, tt.benched, now)
@@ -376,19 +376,23 @@ func TestSilenceBenches(t *testing.T) {
 	p := with(ago("dkoosis", codex.ask, 3*time.Hour), ago(codex.login, "<!-- codex-review-receipt:v2 -->\nAll good", 2*time.Hour))
 	p.Number, p.URL = 507, "https://github.com/dkoosis/mnemd/pull/507"
 	got := benchSilences(p, now)
-	want := `codex benched until 2026-10-13 (has not reviewed mnemd#507 since it was asked on Oct 12 at 09:00; it said "All good")`
+	want := `codex benched until 2026-10-12 13:20 (has not reviewed mnemd#507 since it was asked on Oct 12 at 09:00; it said "All good")`
 	if len(got) != 1 || got[0].String() != want || !benched(now)["codex"] {
 		t.Errorf("a silence benches the bot:\n got %v\nwant %q", got, want)
+	}
+	if benched(now.Add(80 * time.Minute))["codex"] {
+		t.Error("a silence bench outlasts its four hours")
 	}
 	must(t, os.Remove(benchFile()))
 	if got := benchSilences(with(ago("dkoosis", codex.ask, 30*time.Hour)), now); len(got) != 0 {
 		t.Errorf("an ask from yesterday benches no one today: %v", got)
 	}
-	// an ask late yesterday, seen silent after midnight, is benched through today
+	// an ask late yesterday, seen silent after midnight, is benched to four
+	// hours past overdue, across the day's turn
 	late := time.Date(2026, 10, 13, 0, 15, 0, 0, time.Local) // a bench day is a local day, as time.Now is
 	asked := by("dkoosis", codex.ask)
 	asked.At = late.Add(-3 * time.Hour)
-	if got := benchSilences(with(asked), late); len(got) != 1 || got[0].until != "2026-10-14" || !benched(late)["codex"] {
+	if got := benchSilences(with(asked), late); len(got) != 1 || got[0].until != "2026-10-13 01:35" || !benched(late)["codex"] {
 		t.Errorf("a silence seen past midnight does not bench: %v", got)
 	}
 	must(t, os.Remove(benchFile()))
@@ -495,11 +499,11 @@ func TestReviewNotes(t *testing.T) {
 		p.Comments = append([]say{ask}, more...)
 		return p
 	}
-	if got, _ := reviewNotes([]pr{medium, asked(time.Hour)}, now); len(got) != 0 {
-		t.Errorf("not asked, or asked within two hours: got %q", got)
+	if got, _ := reviewNotes([]pr{medium, asked(10 * time.Minute)}, now); len(got) != 0 {
+		t.Errorf("not asked, or asked within 20 minutes: got %q", got)
 	}
-	got, _ := reviewNotes([]pr{asked(5*time.Hour, by(cubic.login, "<!-- x -->\nYou have used your monthly review quota.\nUpgrade."))}, now)
-	if want := `cubic benched until 2026-10-13 (has not reviewed #6 since it was asked on Oct 12 at 07:00; it said "You have used your monthly review quota."): sdlc asks the next bot in turn until then`; len(got) != 1 || got[0] != want {
+	got, _ := reviewNotes([]pr{asked(3*time.Hour, by(cubic.login, "<!-- x -->\nYou have used your monthly review quota.\nUpgrade."))}, now)
+	if want := `cubic benched until 2026-10-12 13:20 (has not reviewed #6 since it was asked on Oct 12 at 09:00; it said "You have used your monthly review quota."): sdlc asks the next bot in turn until then`; len(got) != 1 || got[0] != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	if !benched(now)["cubic"] {
@@ -508,7 +512,7 @@ func TestReviewNotes(t *testing.T) {
 	must(t, os.Remove(benchFile()))
 	// Shown once, the silence is not noted again, an hour later or once a
 	// sweep has benched the bot for it (sdlc-sow.17).
-	quiet := asked(5 * time.Hour)
+	quiet := asked(3 * time.Hour)
 	if got, ack := reviewNotes([]pr{quiet}, now); len(got) != 1 {
 		t.Errorf("first banner: got %q", got)
 	} else {
