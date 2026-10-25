@@ -2288,7 +2288,8 @@ func TestScenarioWrapTidyKeepsWorktreesWithoutLoto(t *testing.T) {
 // wrap --tidy-only removes a clean, pushed worktree no live session is in,
 // though loto never tracked it, once loto doctor has reclaimed a dead
 // session's lock that would read as a peer; it keeps a subagent's worktree
-// touched in the last day, and removes it once a day has passed.
+// touched in the last day, and removes it once a day has passed. It forgets
+// a worktree whose folder is gone.
 func TestScenarioWrapTidyRemovesFreeWorktrees(t *testing.T) {
 	w := newWorld(t)
 	w.git("worktree", "add", "-q", w.dir+"/free", "-b", "free", "main")
@@ -2302,6 +2303,11 @@ func TestScenarioWrapTidyRemovesFreeWorktrees(t *testing.T) {
 	}
 	if !strings.Contains(got, "kept: worktree worktree-agent-a1: a subagent's, touched in the last day") {
 		t.Errorf("wrap removed a subagent's fresh worktree: got\n%s", got)
+	}
+	w.git("worktree", "add", "-q", w.dir+"/gone", "-b", "gone", "main")
+	must(t, os.RemoveAll(w.dir+"/gone"))
+	if got, err := w.sdlc("", "wrap", "--tidy-only"); err != nil || strings.Contains(got, "gone") || strings.Contains(w.git("worktree", "list"), "/gone") {
+		t.Errorf("worktree whose folder is gone: got %v\n%s", err, got)
 	}
 	index := w.git("-C", w.dir+"/agent", "rev-parse", "--path-format=absolute", "--git-path", "index")
 	old := time.Now().Add(-25 * time.Hour)
