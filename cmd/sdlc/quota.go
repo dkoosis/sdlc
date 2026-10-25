@@ -139,8 +139,8 @@ const codexUsage = "https://chatgpt.com/backend-api/wham/usage"
 // codexQuota reads codex's usage with the token in ~/.codex/auth.json,
 // sent to curl on stdin so it is never in an argument, an error or a log:
 // rate_limit.limit_reached benches codex until its spent window resets;
-// under the limit, the fuller of its windows gives the share used and the
-// reset day. A window's reset_at, or reset_after_seconds from the read
+// under the limit, the window furthest ahead of its pace gives the share
+// used and the reset. A window's reset_at, or reset_after_seconds from the read
 // time when reset_at is absent, gives its reset. A null code_review_rate_limit, as on Plus, says nothing either
 // way.
 func codexQuota(ctx context.Context, now time.Time) quota {
@@ -178,10 +178,21 @@ func codexQuota(ctx context.Context, now time.Time) quota {
 	}
 	if !*reply.Limit.Reached {
 		q.state, q.why = "usable", reply.Plan+" plan, under its limit"
-		// the share used is the fuller window's, with the day it resets
+		// the share used is that of the window furthest ahead of its pace,
+		// the one to run out first, with when it resets, so headroom never
+		// reads an idle 5 hours over a spent week (sdlc-7uxt)
+		ahead := 0.0
 		for _, w := range []*window{reply.Limit.Primary, reply.Limit.Secondary} {
-			if at := w.resetAt(now); !at.IsZero() && (q.resets == "" || w.Used/100 > q.used) {
-				q.used, q.resets, q.window = w.Used/100, at.Local().Format(time.RFC3339), w.Window
+			at := w.resetAt(now)
+			if at.IsZero() || w.Used == nil { // no share given is not none used
+				continue
+			}
+			by := *w.Used / 100 // a window of no length has no share gone to set against it
+			if w.Window > 0 {
+				by -= 1 - float64(at.Sub(now))/float64(time.Duration(w.Window)*time.Second)
+			}
+			if q.resets == "" || by > ahead {
+				ahead, q.used, q.resets, q.window = by, *w.Used/100, at.Local().Format(time.RFC3339), w.Window
 			}
 		}
 		return q
@@ -190,7 +201,7 @@ func codexQuota(ctx context.Context, now time.Time) quota {
 	var reset time.Time
 	for _, spent := range []bool{true, false} {
 		for _, w := range []*window{reply.Limit.Primary, reply.Limit.Secondary} {
-			if at := w.resetAt(now); w != nil && (w.Used >= 100 || !spent) && at.After(reset) {
+			if at := w.resetAt(now); w != nil && (w.Used != nil && *w.Used >= 100 || !spent) && at.After(reset) {
 				reset, q.window = at, w.Window
 			}
 		}
@@ -210,12 +221,13 @@ func codexQuota(ctx context.Context, now time.Time) quota {
 
 // codexWindow is one of codex's rate-limit windows. The server may leave
 // reset_at out; the codex CLI then counts reset_after_seconds from the read.
-// limit_window_seconds is its length; 0 when absent.
+// limit_window_seconds is its length; 0 when absent. used_percent is nil
+// when absent, so a share not given is never read as none used.
 type codexWindow struct {
-	Used       float64 `json:"used_percent"`
-	Reset      int64   `json:"reset_at"`
-	ResetAfter int64   `json:"reset_after_seconds"`
-	Window     int64   `json:"limit_window_seconds"`
+	Used       *float64 `json:"used_percent"`
+	Reset      int64    `json:"reset_at"`
+	ResetAfter int64    `json:"reset_after_seconds"`
+	Window     int64    `json:"limit_window_seconds"`
 }
 
 // resetAt is when w resets: reset_at, else reset_after_seconds from now,
@@ -504,6 +516,28 @@ func paces(now time.Time, all bool) []string {
 		}
 	}
 	return lines
+}
+
+// headroom is the bots whose last check (quotaFile) found them usable and
+// under pace: nothing used, or the share of quota used below the share of
+// the window gone at the check, with the window's reset still ahead.
+// Nothing used counts as under pace because codex's window starts at its
+// first use: idle, its reset is always a window away. A check with no
+// window, or unknown or benched, gives none: prepaid quota is spent, not
+// saved, but only where the vendor shows it is there (sdlc-7uxt).
+func headroom(now time.Time) map[string]bool {
+	out := map[string]bool{}
+	for _, q := range readQuotas() {
+		to, err := resetTime(q.resets)
+		if err != nil || q.state != "usable" || q.window <= 0 || !now.Before(to) {
+			continue
+		}
+		from := to.Add(-time.Duration(q.window) * time.Second)
+		if gone := float64(q.at.Sub(from)) / float64(to.Sub(from)); q.used == 0 || q.used < gone {
+			out[q.name] = true
+		}
+	}
+	return out
 }
 
 // ordinal is n as "1st", "2nd", "3rd" or "11th".

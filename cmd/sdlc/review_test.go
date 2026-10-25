@@ -92,6 +92,7 @@ func at(s float64) *float64 { return &s }
 // the PR number's turn in the rotation, among the bots not benched.
 func TestReviewer(t *testing.T) {
 	rotating(t)
+	writeQuotas(t) // no bot under pace: medium rows get no bot (TestReviewerHeadroom)
 	code := func(lines int) []file { return []file{{Path: "cmd/sdlc/next.go", Additions: lines}} }
 	cuts := []file{{Path: "cmd/sdlc/next_test.go", Deletions: 5}}
 	all := map[string]bool{"cubic": true, "codex": true, "copilot": true}
@@ -143,6 +144,51 @@ func TestReviewer(t *testing.T) {
 		if got := (pr{Files: []file{{Path: path, Additions: 1}}}).level() == "high"; got != want {
 			t.Errorf("%s: high is %v, want %v", path, got, want)
 		}
+	}
+}
+
+// A medium PR goes to a bot under pace, by its number's turn among those
+// with headroom, before the pre-push read stands as its review; one asked
+// keeps it once its headroom goes, until it is benched (sdlc-7uxt).
+func TestReviewerHeadroom(t *testing.T) {
+	rotating(t)
+	reset := time.Now().Add(24 * time.Hour).Format(time.RFC3339)
+	line := func(name, used string) string {
+		return strings.Join([]string{name, "usable", "", "why", time.Now().Format(time.RFC3339), used, reset, "page", "604800"}, "\t")
+	}
+	medium := pr{Number: 4, Score: at(0.3), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 3}}, Body: prePushBody}
+	asked := medium
+	asked.Comments = []say{by("dkoosis", cubic.ask)}
+	low := medium
+	low.Score = at(0.1)
+	low.Files = []file{{Path: "cmd/sdlc/next.go", Additions: 30}}
+	tests := []struct {
+		name    string
+		quotas  []string
+		pr      pr
+		benched map[string]bool
+		want    string
+	}{
+		{"no headroom: the pre-push read stands", nil, medium, nil, ""},
+		{"cubic and codex under pace, PR 4: cubic's turn of two", []string{line("cubic", "0.1"), line("codex", "0"), line("copilot", "0.99")}, medium, nil, "cubic"},
+		{"cubic under pace but benched: codex", []string{line("cubic", "0.1"), line("codex", "0")}, medium, map[string]bool{"cubic": true}, "codex"},
+		{"cubic asked, no headroom left: still cubic", nil, asked, nil, "cubic"},
+		{"cubic asked, then benched, no headroom: the pre-push read stands", nil, asked, map[string]bool{"cubic": true}, ""},
+		{"low, codex under pace: the pre-push read stands", []string{line("codex", "0")}, low, nil, ""},
+	}
+	for _, tt := range tests {
+		writeQuotas(t, tt.quotas...)
+		if got := reviewer(tt.pr, tt.benched); got != tt.want {
+			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
+		}
+	}
+	// cubic asked three hours ago and silent, none other under pace: the
+	// PR awaits no one, and its pre-push read stands
+	writeQuotas(t)
+	silent := medium
+	silent.Comments = []say{{Body: cubic.ask, At: time.Now().Add(-3 * time.Hour)}}
+	if b, asked, ok := awaits(silent, nil, time.Now()); ok || asked || b.name != "" {
+		t.Errorf("a silent bot on a medium PR: got %q asked=%v ok=%v, want no one", b.name, asked, ok)
 	}
 }
 

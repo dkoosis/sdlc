@@ -90,10 +90,10 @@ func (b bot) asked(p pr) bool {
 
 // The routing table: who reviews a change, by snipe's 0-1 risk score and
 // the lines of code changed. Bot review is scarce and costly, and scoring
-// exists only to spend it where it pays: a high, medium or low score goes
-// to the bot whose turn it is, or to the Claude reviewer when every bot is
-// benched, and a high one to dk after it; and a low score under small
-// lines to no one: green CI is enough. No score means
+// exists only to spend it where it pays: a high score goes to the bot
+// whose turn it is, and to dk after it, a medium one to a bot under pace
+// (reviewer), and a low score under small lines to no one: green CI is
+// enough. No score means
 // snipe could not measure; it is not taken for low, so code changed with
 // no score is medium: its risk is unknown, and missing is not safe.
 //
@@ -313,31 +313,46 @@ func (p pr) level() string {
 	return level
 }
 
-// reviewer is the bot that reviews p: no one at none; at low and medium no
-// one when sdlc ship's pre-push read ran (prePushed), as it stands as the
-// review (R35), else the Claude reviewer; at high the PR number's turn among the bots in the
-// rotation not benched, so PR n takes the (n mod their count)th, or the
-// Claude reviewer when none is free, so no PR waits on a bench. Bots only
-// at high: rework comes there, and their paid quota lasts (dk,
-// 2026-10-22). One reviewer per PR. dk reviews a high PR after its bot; a
-// high PR that changes no code gets no bot.
+// reviewer is the bot that reviews p: no one at none; at high the PR
+// number's turn among the bots in the rotation not benched, so PR n takes
+// the (n mod their count)th, or the Claude reviewer when none is free, so
+// no PR waits on a bench. At medium the same turn among the bots under
+// pace (headroom), as prepaid quota is spent, not saved (dk, 2026-10-25),
+// and a bot asked keeps the PR once its headroom goes, until it is benched. Otherwise, at low
+// and medium, no one when sdlc ship's pre-push read ran (prePushed), as it
+// stands as the review (R35), else the Claude reviewer. One reviewer per
+// PR. dk reviews a high PR after its bot; a high PR that changes no code
+// gets no bot.
 func reviewer(p pr, benched map[string]bool) string {
 	level := p.level()
 	if level == "none" || level == "high" && p.codeLines() == 0 && !p.cutsTests() {
 		return ""
 	}
+	pick := func(ok func(bot) bool) []bot {
+		var out []bot
+		for _, b := range rotation {
+			if !benched[b.name] && ok(b) {
+				out = append(out, b)
+			}
+		}
+		return out
+	}
 	if level != "high" {
+		if level == "medium" {
+			if i := slices.IndexFunc(rotation, func(b bot) bool { return b.asked(p) && !benched[b.name] }); i >= 0 {
+				return rotation[i].name
+			}
+			room := headroom(time.Now())
+			if roomy := pick(func(b bot) bool { return room[b.name] }); len(roomy) > 0 {
+				return roomy[p.Number%len(roomy)].name
+			}
+		}
 		if prePushed(p) {
 			return ""
 		}
 		return claude.name
 	}
-	var free []bot
-	for _, b := range rotation {
-		if !benched[b.name] {
-			free = append(free, b)
-		}
-	}
+	free := pick(func(bot) bool { return true })
 	if len(free) == 0 {
 		return claude.name
 	}
@@ -375,7 +390,10 @@ func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool
 		}
 	}
 	name := reviewer(p, skip)
-	if name == claude.name {
+	switch name {
+	case "": // a medium PR whose bot fell silent, with none other under pace: its pre-push read stands
+		return bot{}, false, false
+	case claude.name:
 		return claude, false, true
 	}
 	i := slices.IndexFunc(bots, func(b bot) bool { return b.name == name })
@@ -963,7 +981,7 @@ func reviewStep(p pr, b bot, asked bool) step {
 	if b.name == claude.name {
 		why := p.weight() + ", and no bot is free, so a Claude review stands in"
 		if p.level() != "high" {
-			why = p.weight() + ", so a Claude review: bots review only high"
+			why = p.weight() + ", so a Claude review: bots review high, and medium only while one is under pace"
 		}
 		return step{stage: "test", do: "post the Claude review on #" + n + ": sdlc review --pr " + n, why: why}
 	}

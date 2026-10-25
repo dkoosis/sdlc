@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -117,6 +118,40 @@ esac`,
 	want = []string{"cubic: 50% of quota used, 63% of the month gone", "copilot: 50% of quota used, 63% of the month gone"}
 	if got := paces(twentieth, true); !slices.Equal(got, want) {
 		t.Errorf("--outcomes, checked on the 20th: got %q, want %q", got, want)
+	}
+}
+
+// writeQuotas puts lines in quotaFile, under a state dir of t's own.
+func writeQuotas(t *testing.T, lines ...string) {
+	t.Helper()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	must(t, os.MkdirAll(stateDir(), 0o755))
+	must(t, os.WriteFile(quotaFile(), []byte(strings.Join(lines, "\n")+"\n"), 0o644))
+}
+
+// A bot has headroom when its last check found it usable and under pace:
+// on the 11th of a 30-day month, a third gone, 20% used is under and 50%
+// over. An idle codex has headroom though its window starts at the check;
+// unknown, benched, a reset past and no window give none (sdlc-7uxt).
+func TestHeadroom(t *testing.T) {
+	at := time.Date(2026, 11, 11, 0, 0, 0, 0, time.UTC)
+	month := "2026-12-01T00:00:00Z\tpage\t2592000"
+	line := func(name, state, used, rest string) string {
+		return strings.Join([]string{name, state, "", "why", at.Format(time.RFC3339), used, rest}, "\t")
+	}
+	writeQuotas(t,
+		line("cubic", "usable", "0.2", month),
+		line("copilot", "usable", "0.5", month),
+		line("codex", "usable", "0", at.Add(5*time.Hour).Format(time.RFC3339)+"\tpage\t18000"),
+		line("claude", "unknown", "0.1", month),
+		line("surmado", "benched", "0.1", month),
+		line("coderabbit", "usable", "0.1", "2026-12-01T00:00:00Z\tpage\t"),
+		line("old", "usable", "0.1", "2026-11-10T00:00:00Z\tpage\t2592000"),
+	)
+	got := headroom(at.Add(time.Hour))
+	want := map[string]bool{"cubic": true, "codex": true}
+	if !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }
 
@@ -298,9 +333,9 @@ func TestCubicChangedReply(t *testing.T) {
 	}
 }
 
-// codex under its limit is usable, with the higher window's share used and
-// its reset day (sdlc-u5x); a reply with no limit_reached is unknown, never
-// usable.
+// codex under its limit is usable, with the share used of the window most
+// ahead of its pace and its reset (sdlc-u5x, sdlc-7uxt); a reply with no
+// limit_reached is unknown, never usable.
 func TestCodexQuota(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
@@ -322,6 +357,21 @@ func TestCodexQuota(t *testing.T) {
 	t.Setenv("REPLY", `{"plan_type":"plus","rate_limit":{"limit_reached":false,"primary_window":{"used_percent":12,"reset_at":1},"secondary_window":{"used_percent":37,"reset_at":`+strconv.FormatInt(week.Unix(), 10)+`}}}`)
 	if q := codexQuota(context.Background(), time.Now()); q.state != "usable" || q.used != 0.37 || q.resets != week.Format(time.RFC3339) || q.window != 0 {
 		t.Errorf("under the limit: got %s, used %g, resets %q, window %d; want usable, used 0.37, resets 2026-10-24 09:00, no window", q.state, q.used, q.resets, q.window)
+	}
+
+	// the window furthest ahead of its pace is recorded, not the fuller: a
+	// week 60% used a day in runs out before 5 hours 70% used with half an
+	// hour left, so headroom sees the week (sdlc-7uxt)
+	t.Setenv("REPLY", `{"plan_type":"plus","rate_limit":{"limit_reached":false,"primary_window":{"used_percent":70,"limit_window_seconds":18000,"reset_after_seconds":1800},"secondary_window":{"used_percent":60,"limit_window_seconds":604800,"reset_after_seconds":518400}}}`)
+	if q := codexQuota(context.Background(), week); q.used != 0.6 || q.window != 604800 {
+		t.Errorf("a week ahead of pace beside a fuller 5 hours: got used %g, window %d; want the week's 0.6 and 604800", q.used, q.window)
+	}
+
+	// a window with no used_percent gives no share, not none used, so the
+	// line has no reset and headroom finds none (cubic on #336)
+	t.Setenv("REPLY", `{"plan_type":"plus","rate_limit":{"limit_reached":false,"primary_window":{"limit_window_seconds":18000,"reset_after_seconds":1800}}}`)
+	if q := codexQuota(context.Background(), week); q.state != "usable" || q.used != 0 || q.resets != "" {
+		t.Errorf("no used_percent: got %s, used %g, resets %q; want usable with no share or reset", q.state, q.used, q.resets)
 	}
 
 	// reset_at absent: reset_after_seconds counts from the read (sdlc quota.tsv
