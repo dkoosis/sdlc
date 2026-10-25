@@ -2127,6 +2127,19 @@ func TestScenarioWrapListsEscapes(t *testing.T) {
 	}
 }
 
+// wrap in a folder with no .git, as a nugbase, reads no PRs: a merged-PR
+// list that cannot be read prints no "escapes not read" line.
+func TestScenarioWrapNoGitReadsNoEscapes(t *testing.T) {
+	w := newWorld(t)
+	w.env = append(w.env, "CLAUDE_CODE_SESSION_ID=s1", "GIT_CEILING_DIRECTORIES="+w.dir)
+	w.must(w.dir, "rm", "-rf", "work/.git")
+	w.write(strings.TrimPrefix(transcripts(w.dir, w.work), w.dir+"/")+"/s1.jsonl", `{"type":"user","timestamp":"2026-01-02T03:04:05.000Z"}`+"\n")
+	w.write("gh/pr-list-merged", "not json")
+	if got, err := w.sdlc("", "wrap"); err != nil || strings.Contains(got, "escapes not read") {
+		t.Fatalf("got %v\n%s\nwant no escapes line", err, got)
+	}
+}
+
 // wrap gives the session's bead titles one cold read, on fable with no
 // tools, telling it only title.md's rules and each title's id and epic, and prints each title it
 // flags with the reason: here a part named for the whole. When claude

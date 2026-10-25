@@ -162,8 +162,12 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 // the session started when root has none, with who reviewed the escaped
 // PR, then the step. A PR no one reviewed escaped no review. Once every
 // read succeeds, it records this wrap's time for the next. When GitHub, bd or git cannot answer, it
-// says so in one line; it never fails wrap.
+// says so in one line; it never fails wrap. Outside a git repo, as in a
+// nugbase with no .git, there are no PRs and it lists nothing.
 func newEscapes(ctx context.Context, root, since string) string {
+	if root == "" {
+		return ""
+	}
 	last := filepath.Join(stateDir(), "wrap", strings.ReplaceAll(root, "/", "-"))
 	if b, err := os.ReadFile(last); err == nil {
 		since = strings.TrimSpace(string(b))
