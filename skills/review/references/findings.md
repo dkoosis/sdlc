@@ -44,3 +44,8 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #574→#576 `check.go`: a count flag taken without a lower bound (`--check-n -1` panicked in a slice), and an escape that handles the delimiter but not the escape character itself (`\|` split a table cell).
 - #507→#579 `queue.go`: a file missing from its recorded path read as the user's "no": a proposal note dk renamed in Obsidian was declined, and for distill its nugs deleted.
 - #566→#579 `queue.go`: an undo that deletes what the garden wrote without checking it is still what the garden wrote, so a nug dk edited after a distill was deleted with the notice.
+- #577→#580 `feed.go`: a name derived from a sorted list of siblings, so skipping one unread item shifted every sibling's file name and pruned their nugs: a per-item guard where the name depends on the whole set.
+- #535→#584 `delete.go`: a multi-step write whose later, optional step's error is reported as the whole write failing, though the main change had landed: a retry then hit "no such nug".
+- #496→#585 `review.go`: an answer applied to the row as it is now, not as it was shown: a proposal refiled after the screen was drawn took the y meant for the old calls.
+- #569→#585 `store.go`: a status update guarded on id alone, with no check that the row still holds what the reader saw.
+- #554→#587 `lint.go`: a name rule checked against every file, blind to the file names the structure page fixes (`_index.md`, `brief.md`), so lint told dk to rename files into breaking.
