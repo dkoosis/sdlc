@@ -59,3 +59,5 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #233→#338 `tidy.go`: presence asked by a proxy key: tidy asked loto whether the branch was held, not whether a session was in the worktree, and loto says held for any worktree it never tracked, so about 25 were kept forever.
 - #283→#338 `wrap.go`: a refusal read as the answer it hides: every non-zero exit from loto check --branch became a kept worktree with a plausible reason, so the wrong question went unnoticed.
 - #172→#338 `wrap.go`: a repair run after the check it should clear the way for: loto doctor -repair ran after tidy, so a dead session's stale lock read as a live peer and kept every worktree.
+- #539→#593 `lint.go`: a verb's reach fixed at one by a single `id` string whose empty value means "the whole base": the unreadable-file report and verdict took that one id, so lint refused two ids and no caller could grade a chosen set.
+- #578→#593 `lint.go`: the same one-id shape in the walk's state (`id`, one `matches` list), where the duplicate-id check ran only when `id` was empty: a call naming several ids had no per-id answer for an unknown or twinned id.
