@@ -229,6 +229,10 @@ func TestClauseTestsRunWhereTheTestLives(t *testing.T) {
 		"top_test.go":         "package x\n\nimport \"testing\"\n\nfunc TestTop(t *testing.T) {}\n",
 		"inner/pkg/a_test.go": "package pkg\n\nimport \"testing\"\n\nfunc TestInner(t *testing.T) {}\n",
 		".hidden/b_test.go":   "package b\n\nimport \"testing\"\n\nfunc TestInner(t *testing.T) {}\n",
+		"sub/go.mod":          "module example.com/sub\n\ngo 1.24\n",
+		"sub/c_test.go":       "package sub\n\nimport \"testing\"\n\nfunc TestInner(t *testing.T) {}\n",
+		"zdup/d_test.go":      "package zdup\n\nimport \"testing\"\n\nfunc TestTwice(t *testing.T) { t.Fail() }\n",
+		"dup2/e_test.go":      "package dup2\n\nimport \"testing\"\n\nfunc TestTwice(t *testing.T) {}\n",
 	} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o755); err != nil {
 			t.Fatal(err)
@@ -250,5 +254,9 @@ func TestClauseTestsRunWhereTheTestLives(t *testing.T) {
 	said, err := clauseTests(context.Background(), []string{"TestInner", "TestTop"})
 	if err != nil || !strings.Contains(said, "clause tests pass") {
 		t.Errorf("got %q, %v", said, err)
+	}
+	// A name two packages declare fails when either copy fails.
+	if said, err := clauseTests(context.Background(), []string{"TestTwice"}); err == nil || !strings.Contains(err.Error(), "TestTwice") {
+		t.Errorf("a failing copy shipped: %q, %v", said, err)
 	}
 }

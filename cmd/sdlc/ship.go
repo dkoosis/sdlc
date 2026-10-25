@@ -300,7 +300,9 @@ func clauseTests(ctx context.Context, names []string) (string, error) {
 	}
 	ran := map[string]string{} // each named test's result: PASS, FAIL or SKIP
 	for _, m := range testResult.FindAllStringSubmatch(string(got), -1) {
-		ran[m[2]] = cmp.Or(ran[m[2]], m[1])
+		if ran[m[2]] != "FAIL" { // a name two packages declare fails if either fails
+			ran[m[2]] = cmp.Or(m[1], ran[m[2]])
+		}
 	}
 	var failed, missing []string
 	for _, n := range names {
@@ -380,6 +382,9 @@ func testDirs(root string, names []string) []string {
 			if n := d.Name(); path != root && (strings.HasPrefix(n, ".") || n == "vendor" || n == "testdata") {
 				return filepath.SkipDir
 			}
+			if _, err := os.Stat(filepath.Join(path, "go.mod")); path != root && err == nil {
+				return filepath.SkipDir // another module: go test from root cannot load it
+			}
 			return nil
 		}
 		if !strings.HasSuffix(path, "_test.go") {
@@ -391,8 +396,8 @@ func testDirs(root string, names []string) []string {
 		}
 		for l := range strings.Lines(string(src)) {
 			if m := testFunc.FindStringSubmatch(l); m != nil && slices.Contains(names, m[1]) {
-				rel, _ := filepath.Rel(root, filepath.Dir(path))
-				dirs = append(dirs, strings.Replace("./"+filepath.ToSlash(rel)+"/", "././", "./", 1))
+				rel, _ := filepath.Rel(root, path)
+				dirs = append(dirs, pkgDir(rel))
 				break
 			}
 		}
@@ -403,6 +408,15 @@ func testDirs(root string, names []string) []string {
 	}
 	slices.Sort(dirs)
 	return slices.Compact(dirs)
+}
+
+// pkgDir is the package of the file at rel, a path from the repo root, as
+// go test names it: ./dir/, or ./ at the root.
+func pkgDir(rel string) string {
+	if d := filepath.ToSlash(filepath.Dir(rel)); d != "." {
+		return "./" + d + "/"
+	}
+	return "./"
 }
 
 // changedTests is each of names whose func, in the branch's copy of its
@@ -484,7 +498,16 @@ func onMain(ctx context.Context, root string, tests []string) (string, error) {
 	}
 	run, cancel := context.WithTimeout(ctx, clauseWait)
 	defer cancel()
-	args := append([]string{"test", "-v", "-count=1", "-run", "^(" + strings.Join(tests, "|") + ")$"}, testDirs(root, tests)...)
+	var dirs []string // only the packages the branch changed: a same-named test elsewhere is not the branch's
+	for _, d := range testDirs(root, tests) {
+		if slices.ContainsFunc(strings.Fields(files), func(f string) bool { return pkgDir(f) == d }) {
+			dirs = append(dirs, d)
+		}
+	}
+	if len(dirs) == 0 {
+		dirs = []string{"./..."}
+	}
+	args := append([]string{"test", "-v", "-count=1", "-run", "^(" + strings.Join(tests, "|") + ")$"}, dirs...)
 	cmd := exec.CommandContext(run, "go", args...)
 	cmd.Dir, cmd.WaitDelay = dir, time.Second
 	got, err := cmd.CombinedOutput()
