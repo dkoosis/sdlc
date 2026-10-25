@@ -39,3 +39,8 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #217→#323 `pr.go`: a merge gate that lists the blocking states it knows and leaves out one GitHub enforces: a draft passed waitsOn, and gh refused the merge.
 - #174→#327 `sweep.go`: a switch whose default is the action, not the hold: a wait sweepStep did not name fell to "fix" and sent a builder.
 - #323→#327 `sweep.go`: a fix that added its case to the hold list and left the default as the action, so the next wait not named would fall to "fix" again.
+- #509→#572 `client.go`: a child process left in the caller's process group, so the terminal's Ctrl-C reached a mnemd write mid-flight and cut it short, and the forwarded copy of the same signal was counted as a second one.
+- #573→#575 `hub.go`: a generated file rewritten whole from what the generator knows, so lines dk wrote in reference/_index.md were dropped; and one item still in progress (a hub refresh applying) halted the whole phase instead of being skipped.
+- #574→#576 `check.go`: a count flag taken without a lower bound (`--check-n -1` panicked in a slice), and an escape that handles the delimiter but not the escape character itself (`\|` split a table cell).
+- #507→#579 `queue.go`: a file missing from its recorded path read as the user's "no": a proposal note dk renamed in Obsidian was declined, and for distill its nugs deleted.
+- #566→#579 `queue.go`: an undo that deletes what the garden wrote without checking it is still what the garden wrote, so a nug dk edited after a distill was deleted with the notice.
