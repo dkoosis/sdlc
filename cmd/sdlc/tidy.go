@@ -58,6 +58,10 @@ func (t *tidier) worktrees() error {
 			return err
 		}
 	}
+	// a worktree whose folder is gone holds no work: git forgets it
+	if _, err := t.git("worktree", "prune"); err != nil {
+		return err
+	}
 	porcelain, err := t.git("worktree", "list", "--porcelain")
 	if err != nil {
 		return err
