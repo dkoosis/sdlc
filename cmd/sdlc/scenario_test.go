@@ -1063,7 +1063,7 @@ func TestUnticked(t *testing.T) { t.Fatal("unticked ran") }
 		return w.sdlc(body, "ship", "--closes", bead, "--title", "feat: ship gates the push")
 	}
 	got, err := ship()
-	if err == nil || !strings.Contains(got, "a ticked clause's test fails: TestLong, TestRed; a ticked clause names no test in ./cmd/sdlc/: TestNone") || strings.Contains(got, "TestUnticked") {
+	if err == nil || !strings.Contains(got, "a ticked clause's test fails: TestLong, TestRed; a ticked clause names no test in this repo: TestNone") || strings.Contains(got, "TestUnticked") {
 		t.Fatalf("ship did not refuse naming each failing ticked test: %v\n%s", err, got)
 	}
 	if strings.Contains(w.calls(), "pr create") {
