@@ -184,15 +184,15 @@ func codexQuota(ctx context.Context, now time.Time) quota {
 		ahead := 0.0
 		for _, w := range []*window{reply.Limit.Primary, reply.Limit.Secondary} {
 			at := w.resetAt(now)
-			if at.IsZero() {
+			if at.IsZero() || w.Used == nil { // no share given is not none used
 				continue
 			}
-			by := w.Used / 100 // a window of no length has no share gone to set against it
+			by := *w.Used / 100 // a window of no length has no share gone to set against it
 			if w.Window > 0 {
 				by -= 1 - float64(at.Sub(now))/float64(time.Duration(w.Window)*time.Second)
 			}
 			if q.resets == "" || by > ahead {
-				ahead, q.used, q.resets, q.window = by, w.Used/100, at.Local().Format(time.RFC3339), w.Window
+				ahead, q.used, q.resets, q.window = by, *w.Used/100, at.Local().Format(time.RFC3339), w.Window
 			}
 		}
 		return q
@@ -201,7 +201,7 @@ func codexQuota(ctx context.Context, now time.Time) quota {
 	var reset time.Time
 	for _, spent := range []bool{true, false} {
 		for _, w := range []*window{reply.Limit.Primary, reply.Limit.Secondary} {
-			if at := w.resetAt(now); w != nil && (w.Used >= 100 || !spent) && at.After(reset) {
+			if at := w.resetAt(now); w != nil && (w.Used != nil && *w.Used >= 100 || !spent) && at.After(reset) {
 				reset, q.window = at, w.Window
 			}
 		}
@@ -221,12 +221,13 @@ func codexQuota(ctx context.Context, now time.Time) quota {
 
 // codexWindow is one of codex's rate-limit windows. The server may leave
 // reset_at out; the codex CLI then counts reset_after_seconds from the read.
-// limit_window_seconds is its length; 0 when absent.
+// limit_window_seconds is its length; 0 when absent. used_percent is nil
+// when absent, so a share not given is never read as none used.
 type codexWindow struct {
-	Used       float64 `json:"used_percent"`
-	Reset      int64   `json:"reset_at"`
-	ResetAfter int64   `json:"reset_after_seconds"`
-	Window     int64   `json:"limit_window_seconds"`
+	Used       *float64 `json:"used_percent"`
+	Reset      int64    `json:"reset_at"`
+	ResetAfter int64    `json:"reset_after_seconds"`
+	Window     int64    `json:"limit_window_seconds"`
 }
 
 // resetAt is when w resets: reset_at, else reset_after_seconds from now,

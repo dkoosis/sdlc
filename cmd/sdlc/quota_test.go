@@ -367,6 +367,13 @@ func TestCodexQuota(t *testing.T) {
 		t.Errorf("a week ahead of pace beside a fuller 5 hours: got used %g, window %d; want the week's 0.6 and 604800", q.used, q.window)
 	}
 
+	// a window with no used_percent gives no share, not none used, so the
+	// line has no reset and headroom finds none (cubic on #336)
+	t.Setenv("REPLY", `{"plan_type":"plus","rate_limit":{"limit_reached":false,"primary_window":{"limit_window_seconds":18000,"reset_after_seconds":1800}}}`)
+	if q := codexQuota(context.Background(), week); q.state != "usable" || q.used != 0 || q.resets != "" {
+		t.Errorf("no used_percent: got %s, used %g, resets %q; want usable with no share or reset", q.state, q.used, q.resets)
+	}
+
 	// reset_at absent: reset_after_seconds counts from the read (sdlc quota.tsv
 	// had codex usable with no share or reset day)
 	now := time.Date(2026, 10, 20, 23, 30, 0, 0, time.Local)
