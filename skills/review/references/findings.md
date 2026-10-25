@@ -39,3 +39,8 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #217→#323 `pr.go`: a merge gate that lists the blocking states it knows and leaves out one GitHub enforces: a draft passed waitsOn, and gh refused the merge.
 - #174→#327 `sweep.go`: a switch whose default is the action, not the hold: a wait sweepStep did not name fell to "fix" and sent a builder.
 - #323→#327 `sweep.go`: a fix that added its case to the hold list and left the default as the action, so the next wait not named would fall to "fix" again.
+- #224→#309 `qbomark.go`: an early-exit branch that resets a state it does not own: a retry that stopped before writing set an "unknown" mark back to "pending", so a later run read canapay's own payment as one made outside it.
+- #254→#311 `pwlocate.go`: a miss counted as proof of absence without checking that the place looked is the right one: a processed-folder setting pointing at the drop folder made "not there" read as "in neither place".
+- #233→#314 `setup_signin.go`: a started child process never waited on: each browser `open` in the long-lived MCP server left a zombie and a goroutine.
+- #266→#319 `verify.go`: a check that warns and goes on where it should refuse: verify flagged a wrong processed folder, then promoted the batch anyway.
+- #274→#319 `settle.go`: the same warn-and-go-on, kept when the reply wording was rewritten: a read under a flagged folder still offered a batch to settle.
