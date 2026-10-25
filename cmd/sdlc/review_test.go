@@ -92,6 +92,7 @@ func at(s float64) *float64 { return &s }
 // the PR number's turn in the rotation, among the bots not benched.
 func TestReviewer(t *testing.T) {
 	rotating(t)
+	writeQuotas(t) // no bot under pace: medium rows get no bot (TestReviewerHeadroom)
 	code := func(lines int) []file { return []file{{Path: "cmd/sdlc/next.go", Additions: lines}} }
 	cuts := []file{{Path: "cmd/sdlc/next_test.go", Deletions: 5}}
 	all := map[string]bool{"cubic": true, "codex": true, "copilot": true}
@@ -180,6 +181,14 @@ func TestReviewerHeadroom(t *testing.T) {
 		if got := reviewer(tt.pr, tt.benched); got != tt.want {
 			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
 		}
+	}
+	// cubic asked three hours ago and silent, none other under pace: the
+	// PR awaits no one, and its pre-push read stands
+	writeQuotas(t)
+	silent := medium
+	silent.Comments = []say{{Body: cubic.ask, At: time.Now().Add(-3 * time.Hour)}}
+	if b, asked, ok := awaits(silent, nil, time.Now()); ok || asked || b.name != "" {
+		t.Errorf("a silent bot on a medium PR: got %q asked=%v ok=%v, want no one", b.name, asked, ok)
 	}
 }
 

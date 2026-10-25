@@ -390,7 +390,10 @@ func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool
 		}
 	}
 	name := reviewer(p, skip)
-	if name == claude.name {
+	switch name {
+	case "": // a medium PR whose bot fell silent, with none other under pace: its pre-push read stands
+		return bot{}, false, false
+	case claude.name:
 		return claude, false, true
 	}
 	i := slices.IndexFunc(bots, func(b bot) bool { return b.name == name })
