@@ -506,6 +506,28 @@ func paces(now time.Time, all bool) []string {
 	return lines
 }
 
+// headroom is the bots whose last check (quotaFile) found them usable and
+// under pace: nothing used, or the share of quota used below the share of
+// the window gone at the check, with the window's reset still ahead.
+// Nothing used counts as under pace because codex's window starts at its
+// first use: idle, its reset is always a window away. A check with no
+// window, or unknown or benched, gives none: prepaid quota is spent, not
+// saved, but only where the vendor shows it is there (sdlc-7uxt).
+func headroom(now time.Time) map[string]bool {
+	out := map[string]bool{}
+	for _, q := range readQuotas() {
+		to, err := resetTime(q.resets)
+		if err != nil || q.state != "usable" || q.window <= 0 || !now.Before(to) {
+			continue
+		}
+		from := to.Add(-time.Duration(q.window) * time.Second)
+		if gone := float64(q.at.Sub(from)) / float64(to.Sub(from)); q.used == 0 || q.used < gone {
+			out[q.name] = true
+		}
+	}
+	return out
+}
+
 // ordinal is n as "1st", "2nd", "3rd" or "11th".
 func ordinal(n int) string {
 	suffix := "th"

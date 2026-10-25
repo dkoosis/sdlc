@@ -159,7 +159,7 @@ Check: `TestScenarioShipRunsClauseTests` sees a red test refused; `TestScenarioS
 
 Goal: maximize value per review dollar.
 
-**R16.** Each PR MUST be rated high, medium, low or none, from what it touches, snipe's risk score for its diff and the lines of code it changes; the table is in `REVIEWERS.md`. The rating and its reason MUST be on the PR, as the `sdlc/review` status on its head commit, so a push is rated again. The rating decides who reviews: at high, the next bot in one rotation, taking turns by PR number among the bots not benched, so no bot ranks above another and each one's quota lasts the month, or a Claude review on opus when every bot is benched, then dk; at medium and low, the pre-push read (R26) as the review (R35), and no other reviewer; no one at none, where green CI is enough. A PR rated high that changes no code goes to dk alone. A PR that changes a rule, a numbered rule or question in this file or a bullet in `AGENTS.md`, or touches a file on `REVIEWERS.md`'s dk row, is high, and its rating names the rule; an edit to either file that changes no rule is rated like the rest of the PR. A PR that deletes lines from a test MUST be rated low or above, so its pre-push read is its review. No score from snipe is not a low score.
+**R16.** Each PR MUST be rated high, medium, low or none, from what it touches, snipe's risk score for its diff and the lines of code it changes; the table is in `REVIEWERS.md`. The rating and its reason MUST be on the PR, as the `sdlc/review` status on its head commit, so a push is rated again. The rating decides who reviews: at high, the next bot in one rotation, taking turns by PR number among the bots not benched, so no bot ranks above another and each one's quota lasts the month, or a Claude review on opus when every bot is benched, then dk; at medium, the next bot in the same rotation among those under pace (the share of quota used below the share of its window gone, or none used), as prepaid quota is spent, not saved, and a bot asked keeps the PR until it is benched; otherwise at medium and low, the pre-push read (R26) as the review (R35); no one at none, where green CI is enough. A PR rated high that changes no code goes to dk alone. A PR that changes a rule, a numbered rule or question in this file or a bullet in `AGENTS.md`, or touches a file on `REVIEWERS.md`'s dk row, is high, and its rating names the rule; an edit to either file that changes no rule is rated like the rest of the PR. A PR that deletes lines from a test MUST be rated low or above, so its pre-push read is its review. No score from snipe is not a low score.
 
 Check: `TestRate`, `TestRules`, `TestReviewer`, `TestScenarioRating` and `TestScenarioSweepAsksCopilot`; `gh pr checks <n>` shows the rating.
 
@@ -167,9 +167,9 @@ Check: `TestRate`, `TestRules`, `TestReviewer`, `TestScenarioRating` and `TestSc
 
 Check: `TestShipVerifiesClauses`, `TestReviewModel`, `TestFindings`: the pre-push review judges each acceptance clause, and a clause not met or not judged stops the push unless declined. A review that cannot run refuses nothing, as R22's title read, and the section lists each clause not judged (`TestScenarioShipRefusesUnreviewed`). sdlc ship alone writes the Pre-push review section.
 
-**R35.** At low and medium, the pre-push read (R26) MUST stand as the PR's review, and sdlc MUST ask no other reviewer; at high the rotation stands.
+**R35.** At low, and at medium while no bot in the rotation is under pace (R16), the pre-push read (R26) MUST stand as the PR's review, and sdlc MUST ask no other reviewer; at high the rotation stands.
 
-Check: `TestReviewer` gives a low or medium PR no reviewer after a pre-push read; `TestScenarioSweep` asks none.
+Check: `TestReviewer` gives a low or medium PR no reviewer after a pre-push read; `TestReviewerHeadroom` gives a medium PR a bot under pace, keeps one asked, and gives a low PR none; `TestHeadroom`; `TestScenarioSweep` asks none.
 
 ### Working while dk is away
 
