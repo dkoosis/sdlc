@@ -7,8 +7,9 @@ With no argument, run `sdlc sweep`. With a time (`/sdlc:sweep 30m`, or
 "sweep for two hours"), run `sdlc sweep -t <time>`; `/sdlc:sweep 0` runs
 `sdlc sweep -t 0`, which merges PRs and builds nothing.
 
-Run it in the background with `2>&1`, so its output file holds every
-line. Then start a Monitor on that file, `tail -n +1 -F <file> | sed -l -E
+Run it in the background with `2>&1`, so the output file the Bash tool
+names when it starts the run holds every line. Then start a Monitor on
+that path, `tail -n +1 -F <path> | sed -l -E
 's/\x1b\[[0-9;]*m//g'`, at its longest timeout, and end the turn. dk wants
 to see the sweep work (2026-10-25): relay each event to him in one line,
 in plain words, as it comes. Re-arm the Monitor when it expires while the
