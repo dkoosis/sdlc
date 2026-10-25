@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -215,6 +216,60 @@ func TestChangedTestsReadsHunkLines(t *testing.T) {
 		got := changedTests(dir, "+++ b/x_test.go\n"+c.hunk+"\n", names)
 		if strings.Join(got, " ") != c.want {
 			t.Errorf("%s: got %v, want %q", c.hunk, got, c.want)
+		}
+	}
+}
+
+// A clause's test runs in the package that declares it, in any repo, not
+// only in sdlc's own ./cmd/sdlc/.
+func TestClauseTestsRunWhereTheTestLives(t *testing.T) {
+	dir := t.TempDir()
+	for f, src := range map[string]string{
+		"go.mod":              "module example.com/x\n\ngo 1.24\n",
+		"top_test.go":         "package x\n\nimport \"testing\"\n\nfunc TestTop(t *testing.T) {}\n",
+		"inner/pkg/a_test.go": "package pkg\n\nimport \"testing\"\n\nfunc TestInner(t *testing.T) {}\n",
+		".hidden/b_test.go":   "package b\n\nimport \"testing\"\n\nfunc TestInner(t *testing.T) {}\n",
+		"sub/go.mod":          "module example.com/sub\n\ngo 1.24\n",
+		"sub/c_test.go":       "package sub\n\nimport \"testing\"\n\nfunc TestInner(t *testing.T) {}\n",
+		"zdup/d_test.go":      "package zdup\n\nimport \"testing\"\n\nfunc TestTwice(t *testing.T) { t.Fail() }\n",
+		"dup2/e_test.go":      "package dup2\n\nimport \"testing\"\n\nfunc TestTwice(t *testing.T) {}\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, f), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, want := testDirs(dir, []string{"TestInner", "TestTop"}), []string{"./", "./inner/pkg/"}; !slices.Equal(got, want) {
+		t.Errorf("testDirs = %v, want %v", got, want)
+	}
+	if got := testDirs(dir, []string{"TestNowhere"}); !slices.Equal(got, []string{"./..."}) {
+		t.Errorf("testDirs for no match = %v, want ./...", got)
+	}
+	if _, err := command(context.Background(), "git", "-C", dir, "init", "-q"); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	said, err := clauseTests(context.Background(), []string{"TestInner", "TestTop"})
+	if err != nil || !strings.Contains(said, "clause tests pass") {
+		t.Errorf("got %q, %v", said, err)
+	}
+	// A name two packages declare fails when either copy fails.
+	if said, err := clauseTests(context.Background(), []string{"TestTwice"}); err == nil || !strings.Contains(err.Error(), "TestTwice") {
+		t.Errorf("a failing copy shipped: %q, %v", said, err)
+	}
+}
+
+// A FAIL for a name wins over a PASS for the same name, in either order,
+// so a copy in another package can neither ship nor block a failing test.
+func TestResultsFailWins(t *testing.T) {
+	for _, out := range []string{
+		"--- PASS: TestX (0.00s)\n--- FAIL: TestX (0.00s)\n",
+		"--- FAIL: TestX (0.00s)\n--- PASS: TestX (0.00s)\n",
+	} {
+		if got := results(out)["TestX"]; got != "FAIL" {
+			t.Errorf("results(%q) = %q, want FAIL", out, got)
 		}
 	}
 }

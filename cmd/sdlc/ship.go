@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -276,7 +277,7 @@ func tickedTests(body string) []string {
 	return slices.Compact(names)
 }
 
-// clauseTests runs names, as one go test in ./cmd/sdlc/ and without
+// clauseTests runs names, as one go test in the packages that hold them and without
 // -short, so the scenarios run too, and refuses the push when one fails, or matches no test,
 // naming it (R29). A run that cannot start, or runs past clauseWait,
 // refuses nothing; what it says says so.
@@ -290,16 +291,14 @@ func clauseTests(ctx context.Context, names []string) (string, error) {
 	}
 	run, cancel := context.WithTimeout(ctx, clauseWait)
 	defer cancel()
-	cmd := exec.CommandContext(run, "go", "test", "-v", "-count=1", "-run", "^("+strings.Join(names, "|")+")$", "./cmd/sdlc/")
+	args := append([]string{"test", "-v", "-count=1", "-run", "^(" + strings.Join(names, "|") + ")$"}, testDirs(root, names)...)
+	cmd := exec.CommandContext(run, "go", args...)
 	cmd.Dir, cmd.WaitDelay = root, time.Second // the test binary may outlive a killed go
 	got, err := cmd.CombinedOutput()
 	if run.Err() != nil {
 		return "clause tests did not finish in " + clauseWait.String() + ": stopped; shipped untested\n", nil
 	}
-	ran := map[string]string{} // each named test's result: PASS, FAIL or SKIP
-	for _, m := range testResult.FindAllStringSubmatch(string(got), -1) {
-		ran[m[2]] = cmp.Or(ran[m[2]], m[1])
-	}
+	ran := results(string(got))
 	var failed, missing []string
 	for _, n := range names {
 		switch ran[n] {
@@ -318,7 +317,7 @@ func clauseTests(ctx context.Context, names []string) (string, error) {
 		faults = append(faults, "a ticked clause's test fails: "+strings.Join(failed, ", "))
 	}
 	if len(missing) > 0 {
-		faults = append(faults, "a ticked clause names no test in ./cmd/sdlc/: "+strings.Join(missing, ", "))
+		faults = append(faults, "a ticked clause names no test in this repo: "+strings.Join(missing, ", "))
 	}
 	if len(faults) == 0 {
 		return "clause tests pass: " + strings.Join(names, ", ") + "\n", nil
@@ -351,9 +350,10 @@ func (s Ship) redFirst(ctx context.Context, names []string) (string, error) {
 		return "red before green not checked: " + err.Error() + "; shipped unchecked\n", nil
 	}
 	var green []string
-	for _, m := range testResult.FindAllStringSubmatch(got, -1) {
-		if m[1] == "PASS" && slices.Contains(touched, m[2]) && !slices.Contains(green, m[2]) {
-			green = append(green, m[2])
+	ran := results(got)
+	for _, n := range touched {
+		if ran[n] == "PASS" {
+			green = append(green, n)
 		}
 	}
 	switch why, ok := s.declined([]string{"tests"}); {
@@ -363,6 +363,68 @@ func (s Ship) redFirst(ctx context.Context, names []string) (string, error) {
 		return "red before green: " + strings.Join(green, ", ") + " pass on origin/main; declined: " + why + "\n", nil
 	}
 	return "", errors.New("not shipped: red before green: a ticked clause's test passes on origin/main, so it is under-specified: " + strings.Join(green, ", ") + "; make it fail there, or ship again with --despite 'tests: <why it stands>'")
+}
+
+// testDirs is each package under root, as ./dir/, whose *_test.go files
+// declare one of names, sorted; ./... when none does, so go test still
+// runs and a name it matches nowhere reads as missing.
+func testDirs(root string, names []string) []string {
+	var dirs []string
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil //nolint:nilerr // an unreadable dir holds no test to run
+		}
+		if d.IsDir() {
+			if n := d.Name(); path != root && (strings.HasPrefix(n, ".") || n == "vendor" || n == "testdata") {
+				return filepath.SkipDir
+			}
+			if _, err := os.Stat(filepath.Join(path, "go.mod")); path != root && err == nil {
+				return filepath.SkipDir // another module: go test from root cannot load it
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return nil //nolint:nilerr // as above
+		}
+		for l := range strings.Lines(string(src)) {
+			if m := testFunc.FindStringSubmatch(l); m != nil && slices.Contains(names, m[1]) {
+				rel, _ := filepath.Rel(root, path)
+				dirs = append(dirs, pkgDir(rel))
+				break
+			}
+		}
+		return nil
+	})
+	if len(dirs) == 0 {
+		return []string{"./..."}
+	}
+	slices.Sort(dirs)
+	return slices.Compact(dirs)
+}
+
+// results is each test go test -v printed in out, by name: PASS, FAIL or
+// SKIP. A name two packages declare fails if either copy fails.
+func results(out string) map[string]string {
+	ran := map[string]string{}
+	for _, m := range testResult.FindAllStringSubmatch(out, -1) {
+		if ran[m[2]] != "FAIL" {
+			ran[m[2]] = m[1]
+		}
+	}
+	return ran
+}
+
+// pkgDir is the package of the file at rel, a path from the repo root, as
+// go test names it: ./dir/, or ./ at the root.
+func pkgDir(rel string) string {
+	if d := filepath.ToSlash(filepath.Dir(rel)); d != "." {
+		return "./" + d + "/"
+	}
+	return "./"
 }
 
 // changedTests is each of names whose func, in the branch's copy of its
@@ -406,7 +468,8 @@ func changedTests(root, diff string, names []string) []string {
 	return touched
 }
 
-// onMain is what go test -v printed running tests in ./cmd/sdlc/ of a
+// onMain is what go test -v printed running tests, in the packages the
+// branch holds them in, in a
 // temp worktree of origin/main holding the branch's *_test.go files, or
 // why the run could not start; a file the branch renames leaves its old
 // path. A build that fails is a run that started.
@@ -443,7 +506,17 @@ func onMain(ctx context.Context, root string, tests []string) (string, error) {
 	}
 	run, cancel := context.WithTimeout(ctx, clauseWait)
 	defer cancel()
-	cmd := exec.CommandContext(run, "go", "test", "-v", "-count=1", "-run", "^("+strings.Join(tests, "|")+")$", "./cmd/sdlc/")
+	var dirs []string // only the packages the branch changed: a same-named test elsewhere is not the branch's
+	for _, d := range testDirs(root, tests) {
+		if slices.ContainsFunc(strings.Fields(files), func(f string) bool { return pkgDir(f) == d }) {
+			dirs = append(dirs, d)
+		}
+	}
+	if len(dirs) == 0 {
+		dirs = []string{"./..."}
+	}
+	args := append([]string{"test", "-v", "-count=1", "-run", "^(" + strings.Join(tests, "|") + ")$"}, dirs...)
+	cmd := exec.CommandContext(run, "go", args...)
 	cmd.Dir, cmd.WaitDelay = dir, time.Second
 	got, err := cmd.CombinedOutput()
 	out := string(got)
