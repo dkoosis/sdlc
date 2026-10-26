@@ -24,7 +24,8 @@ import (
 // checks it and replaces the PR's; given none, it replaces the body's
 // Pre-push review section. It pushes nothing while make check fails
 // or a test a ticked clause names fails (clauseTests), or passes on
-// origin/main though the branch adds or changes it (redFirst), or a pre-push review
+// origin/main though the branch adds or changes it (redFirst), or a line it
+// adds holds a phrase the project's terms avoid (vocabulary), or a pre-push review
 // has a P1 or P2, or judges an acceptance clause not met, that is neither
 // fixed nor declined (sdlc-c6t.3, R26). Given --commit, it
 // first commits what is staged, so the check and the review read that
@@ -33,7 +34,8 @@ type Ship struct {
 	Commit  string   `type:"existingfile" placeholder:"FILE" help:"A file holding a commit message: commit what is staged with it first."`
 	Closes  []string `required:"" help:"The beads the PR closes, or none."`
 	Title   string   `required:"" help:"The PR's title: the bead's title behind its type, as in 'feat: …'."`
-	Despite []string `sep:"none" help:"A finding of the review declined, as '<finding title>: <why it stands>', or an acceptance clause it judges not met, as '<the clause>: <why>', or 'title: <why>' for a title the cold read flags, or 'tests: <why>' for a clause's test that passes on origin/main; once for each."`
+	Despite []string `sep:"none" help:"A finding of the review declined, as '<finding title>: <why it stands>', or an acceptance clause it judges not met, as '<the clause>: <why>', or 'title: <why>' for a title the cold read flags, or 'tests: <why>' for a clause's test that passes on origin/main, or '<phrase>: <why>' for a phrase the project's terms avoid; once for each."`
+	vault   string   // where the project's terms are read (--vault)
 }
 
 func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) {
@@ -125,6 +127,14 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	ran, err = s.redFirst(ctx, names)
 	if werr := write(out, ran); err != nil || werr != nil {
 		return cmp.Or(err, werr)
+	}
+	ts := projectTerms(ctx, s.vault)
+	if len(ts) > 0 {
+		diff, err := command(ctx, "git", "diff", "-U0", "--no-color", "--no-ext-diff", "origin/main...HEAD")
+		said, refused := s.vocabulary(diff, err, ts)
+		if werr := write(out, said); refused || werr != nil {
+			return cmp.Or(werr, errors.New("not shipped: an added line holds a phrase the project's terms avoid: say the term, or ship again with --despite '<phrase>: <why it stands>'"))
+		}
 	}
 	var clauses []string
 	for _, c := range judge {
@@ -558,7 +568,7 @@ var (
 // and how many were fixed and declined, in the form --outcomes reads back
 // (prePush); the next is the branch's rating (reading.rated).
 func (s Ship) review(ctx context.Context, branch string, clauses []string) (section, said string, refused bool) {
-	rd, err := Review{Base: "origin/main", clauses: clauses}.review(ctx)
+	rd, err := Review{Base: "origin/main", clauses: clauses, vault: s.vault}.review(ctx)
 	if err != nil { // an outage refuses nothing, but the section shows each clause unjudged
 		judged, _ := s.judged(clauses, nil)
 		return "review did not run: " + err.Error() + "\n" + rd.rated() + judged, "not reviewed: " + err.Error() + "\n", false
