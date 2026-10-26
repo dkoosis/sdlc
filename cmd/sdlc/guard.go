@@ -45,7 +45,7 @@ func (Guard) run(in io.Reader, out io.Writer) error {
 	reason := file + " is a secrets file, and a printed secret cannot be undone. Ask only whether a name is set: rg -c NAME " + file
 	switch {
 	case call.Tool == "Bash" && opensPR.MatchString(call.Input.Command) && exists(filepath.Join(call.Cwd, ".beads")):
-		reason = "gh pr create skips the check of the PR's shape. Write the body with /sdlc:pr and open the PR with sdlc ship, body on stdin: sdlc ship --closes <bead id, or none> --title \"<subject>\""
+		reason = "gh pr create skips the check of the PR's shape. Write the body and open the PR with /sdlc:ship, body on stdin: sdlc ship --closes <bead id, or none> --title \"<subject>\""
 	case file == "":
 		return nil
 	}

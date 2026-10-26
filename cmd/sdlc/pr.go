@@ -120,7 +120,7 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 	case what == "changes":
 		return step{stage: "test", do: "answer the review on #" + n, why: "a reviewer asked for changes", skill: "sdlc:findings"}, true
 	case titleFault(p.Title) != "":
-		return step{stage: "test", do: "retitle #" + n + ": gh pr edit " + n + " --title …", why: titleFault(p.Title) + ", and the title becomes the commit subject", skill: "sdlc:commit"}, true
+		return step{stage: "test", do: "retitle #" + n + ": gh pr edit " + n + " --title …", why: titleFault(p.Title) + ", and the title becomes the commit subject", skill: "sdlc:ship"}, true
 	case what == "hung":
 		return step{stage: "build", do: "see why CI hangs on #" + n + ": gh pr checks " + n, why: why}, true
 	case what == "unknown":

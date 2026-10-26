@@ -1,15 +1,56 @@
 ---
 name: ship
-description: Opens the PR for this branch, or pushes new commits to it. The pull request carries the work on this branch. Use when dk says ship, open the PR, or the work is ready for review.
+description: Writes the commit message and the PR body, then commits, pushes and opens the PR, or pushes new commits to it. The subject says what is now true; the body is written once, for dk, from the bead and the diff. Use when dk says ship, open the PR, or the work is ready for review.
 ---
 
-Follow `/sdlc:pr`: it writes the body and ends by running
-`sdlc ship --commit <file> --closes <bead id> --title "<subject>"`. Tell dk
-the PR's URL and the next step ship prints.
+The commit is stored in git, the PR on GitHub. The PR template is
+`assets/template.md`; the exemplars are `references/commit.md` and
+`references/exemplar.md`.
 
-Ship pushes nothing while `make check` fails or a fresh review prints a P1
-or P2, or judges an acceptance clause not met. Fix each in a commit, or
-ship again with `--despite '<finding title or the clause>: <why it stands>'`
-for each you decline.
-The first ship made its commit: stage a fix and ship again with `--commit`
-and a new message, or ship again without it to decline.
+1. Write the subject as the bead's title with a Conventional Commits type
+   in front and no scope: `fix: …`. With no bead, write the title by
+   `../task/references/title.md`. The PR takes the same title.
+2. Keep the bead id out of the subject and the PR title, which a squash
+   merge turns into the subject (dk, 2026-09-30). The bead id goes in the
+   branch name, which is how the banner finds a bead's PR, and in the PR
+   body's `Closes`.
+3. Open the commit body with three plain lines: what was wrong, what
+   changed, how it was checked. Detail comes below them, by file.
+4. Stage only the paths this work changed, `git add <path>…`, and write
+   the message to a file outside the checkout, as `/tmp/<branch>.msg`.
+5. Fill `assets/template.md` once, in plain English for dk, from
+   `bd show <bead id>` and the diff. No Goal or What headings: say what
+   changed in two or three sentences, the behavior after the change, and
+   what the PR does not do. Name each other repo it mentions and why it
+   is here. Say each bug or term so dk follows it without the code: a
+   `findings.md` line is shorthand for the reviewer, not a PR body (dk,
+   2026-10-25). Then `Meets:` the requirements by number.
+6. Copy the bead's acceptance clauses word for word, one box each. Tick a
+   clause when a test or a command proves it, and name that test beside
+   it. A clause that waits for dk stays unticked.
+7. Put everything else a reviewer needs inside the fold: the gate's
+   result, the tests that were red before and are green now, how the
+   change is made. Neither the commit nor the body names the agent or
+   tool that wrote it, no `Co-authored-by`, whatever older commits carry
+   (dk, 2026-10-04).
+8. Commit, push and open the PR, with the body on stdin:
+
+       sdlc ship --commit <file> --closes <bead id> --title "<subject>"
+
+   It refuses a body that lacks one of the bead's acceptance clauses, word
+   for word, and names it; it adds `Closes:` under the body. It is the
+   only way to open a PR: where bd tracks the work, the plugin's guard
+   refuses `gh pr create`. For work with no bead, `--closes none`.
+   It first runs `make check` and a fresh review, which judges each
+   acceptance clause too, and pushes nothing while `make check` fails,
+   the review prints a P1 or P2, or it judges a clause not met. Fix each
+   in a commit, or ship again with
+   `--despite '<finding title or the clause>: <why it stands>'` for each
+   you decline. The first ship made its commit: stage a fix and ship again
+   with `--commit` and a new message, or without it to decline. Run again
+   after more commits, it pushes them to the same PR. It adds the review's
+   result to the body as `Pre-push review`; the body you pass holds no
+   such section.
+9. Tell dk the PR's URL and the next step ship prints. Ship ends with the
+   commit's line, the files left uncommitted and that step, and waits for
+   nothing.

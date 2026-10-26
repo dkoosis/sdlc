@@ -390,7 +390,7 @@ func buildPrompt(b bead) string {
 	return "Build bead " + b.ID + " (" + b.Title + ") through to its PR. No one is watching, so ask no questions.\n" +
 		"1. Start it: sdlc start " + b.ID + ". It prints the bead, claims it and makes its branch from origin/main.\n" +
 		"2. Write the tests its acceptance criteria name, then the code, until make check passes.\n" +
-		"3. Stage the work and write its message with /sdlc:commit, write the body with /sdlc:pr, and commit and open the PR: sdlc ship --commit <file> --closes " + b.ID + ". Do not merge it. " + shipGate + "\n" +
+		"3. Stage the work, write its message and body with /sdlc:ship, and commit and open the PR: sdlc ship --commit <file> --closes " + b.ID + ". Do not merge it. " + shipGate + "\n" +
 		"4. If it cannot be built without a decision from dk, build nothing; add a comment saying what is needed: bd comments add " + b.ID + " \"…\".\n" +
 		"Leave no uncommitted changes."
 }
@@ -415,11 +415,11 @@ func fixPrompt(p pr) (doing, prompt string) {
 	case p.ci() == "failing":
 		return "fixing its CI", "Fix the failing CI on PR #" + n + checkedOut +
 			"1. Read why it fails: gh pr checks " + n + ", then gh run view <run id> --log-failed. Reproduce it with make check, and fix the cause, not the check. If the failure is not in the code (a flaky check, an outage), change nothing: rerun it with gh run rerun <run id> --failed, wait for it with gh run watch <run id>, and stop.\n" +
-			"2. Stage the fix and write its message with /sdlc:commit, then commit and push: sdlc ship --commit <file> --closes none --title '" + title + "' < /dev/null." + tail
+			"2. Stage the fix, write its message with /sdlc:ship, then commit and push: sdlc ship --commit <file> --closes none --title '" + title + "' < /dev/null." + tail
 	}
 	return "answering its review", "Answer every review finding on PR #" + n + checkedOut +
 		"1. Follow /sdlc:findings for each finding: check it against the code, then fix it, file it or say why it is wrong, and reply in its thread.\n" +
-		"2. Stage each fix and write its message with /sdlc:commit, then commit and push: sdlc ship --commit <file> --closes none --title '" + title + "' < /dev/null." + tail
+		"2. Stage each fix, write its message with /sdlc:ship, then commit and push: sdlc ship --commit <file> --closes none --title '" + title + "' < /dev/null." + tail
 }
 
 // fix runs the builder on p's branch to take fixPrompt's task, goes back to
@@ -576,7 +576,7 @@ func checkPrompt(e bead) string {
 		"1. Read it: bd show " + e.ID + "; its beads: bd list --parent " + e.ID + " --all; the PRs that merged them: gh pr list --state merged --search " + e.ID + "; and the code they changed.\n" +
 		"2. Judge each acceptance criterion, and the North Star measure it names, met or not, each with its proof: a test, a command's output or a line of code.\n" +
 		"3. For each criterion not met, file a bead for the gap with /sdlc:task: bd create \"…\" --parent " + e.ID + ". For a criterion only dk can judge, such as what he sees or feels, file one whose title asks him the question: bd create \"…\" --parent " + e.ID + " --labels needs-dk.\n" +
-		"4. If every criterion is met: when SPEC.md does not hold the epic's requirements yet, open them as a PR to SPEC.md, worded as the epic words them, written with /sdlc:pr and opened with sdlc ship; then close it: bd close " + e.ID + ".\n" +
+		"4. If every criterion is met: when SPEC.md does not hold the epic's requirements yet, open them as a PR to SPEC.md, worded as the epic words them, written and opened with /sdlc:ship; then close it: bd close " + e.ID + ".\n" +
 		"Leave no uncommitted changes."
 }
 
