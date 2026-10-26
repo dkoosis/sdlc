@@ -67,7 +67,8 @@ func bannerStyle() style {
 // main, and its counts that are not zero; ◇ each other open PR, with how
 // long it has been open; ! each
 // source that could not answer,
-// dimmed; ▶ the next step and its stage, with why, dimmed; ~ each bot on
+// dimmed; ▶ the next step and its stage, with why, dimmed, and ▶ the
+// second step, when there is one; ~ each bot on
 // pace to run out of quota before it resets, dimmed. Each bead ID links to
 // it in strand and each PR number to it on GitHub. A step that
 // writes an artifact names its skill after it. The glyphs carry the layout
@@ -135,13 +136,21 @@ func banner(v view, st style, width int) string {
 	for _, n := range v.notes {
 		fmt.Fprintf(&b, "%s\n", st.sgr("38;5;245", "! "+n))
 	}
-	if v.next.do != "" {
-		do := v.next.do
-		if v.next.skill != "" {
-			do += " · /" + v.next.skill
+	for i, s := range []step{v.next, v.then} {
+		if s.do == "" {
+			continue
 		}
-		fmt.Fprintf(&b, "\n%s %s %s\n", st.sgr("38;5;179", "▶"), st.sgr("1", "Next ("+v.next.stage+"):"), do)
-		fmt.Fprintf(&b, "  %s\n", st.sgr("38;5;245", wrap("why: "+v.next.why, width-2, "  ")))
+		do, head := s.do, "Next"
+		if s.skill != "" {
+			do += " · /" + s.skill
+		}
+		if i == 0 {
+			b.WriteString("\n")
+		} else {
+			head = "Then"
+		}
+		fmt.Fprintf(&b, "%s %s %s\n", st.sgr("38;5;179", "▶"), st.sgr("1", head+" ("+s.stage+"):"), do)
+		fmt.Fprintf(&b, "  %s\n", st.sgr("38;5;245", wrap("why: "+s.why, width-2, "  ")))
 	}
 	if len(v.pace) > 0 {
 		b.WriteString("\n")
