@@ -229,6 +229,31 @@ func TestReadSweepTwoBareReposOneFolder(t *testing.T) {
 	}
 }
 
+// A sweep handed on to a newer sdlc is the same process, and keeps what
+// it has done and spent; a new sweep, or one after an ended sweep, starts
+// empty (sdlc-we5r).
+func TestNewProgressKeepsAHandedOnSweep(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	x, _ := filepath.EvalSymlinks(t.TempDir())
+	must(t, exec.Command("git", "init", "-q", x).Run())
+	t.Chdir(x)
+	first := newProgress(t.Context())
+	first.spend(0.5)
+	first.done(item{Kind: "pr", ID: "5", Outcome: "merged"})
+	if p := newProgress(t.Context()); len(p.Done) != 1 || p.Done[0].ID != "5" || p.Spent != 0.5 {
+		t.Errorf("a handed-on sweep lost its work: %+v", p)
+	}
+	ended := newProgress(t.Context())
+	ended.end("time's up")
+	if p := newProgress(t.Context()); len(p.Done) != 0 || p.Spent != 0 {
+		t.Errorf("a sweep after an ended one kept its work: %+v", p)
+	}
+	(&progress{PID: os.Getpid() + 1, Common: first.Common, Done: []item{{ID: "9"}}}).save()
+	if p := newProgress(t.Context()); len(p.Done) != 0 {
+		t.Errorf("another process's sweep was kept: %+v", p)
+	}
+}
+
 // Two repos' sweeps write at once: each reader sees only its own.
 func TestSweepStatusPerRepo(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())

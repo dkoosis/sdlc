@@ -822,9 +822,16 @@ func sweepStatus(common string) string {
 	return filepath.Join(filepath.Dir(sweepLog("")), strings.ReplaceAll(common, "/", "%")+".json")
 }
 
+// newProgress starts the sweep's status file. A sweep handed on (handOn)
+// is the same process, its file not ended, and keeps what it has done and
+// spent.
 func newProgress(ctx context.Context) *progress {
 	common, _ := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
 	p := &progress{PID: os.Getpid(), Repo: filepath.Dir(common), Common: common, Done: []item{}}
+	var was progress
+	if data, err := os.ReadFile(sweepStatus(common)); err == nil && json.Unmarshal(data, &was) == nil && was.PID == p.PID && was.Ended == nil {
+		p.Done, p.Spent = append(p.Done, was.Done...), was.Spent
+	}
 	p.save()
 	return p
 }
