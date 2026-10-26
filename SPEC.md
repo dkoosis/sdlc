@@ -182,7 +182,7 @@ Check: `TestMergeRefusal` has one row for each refusal and for the merge; `TestS
 - When it has pushed, it MUST print the commit's line, the files left uncommitted and the PR's next step.
 - It MUST NOT wait for CI or a review.
 - Run again on a branch whose PR is open, it MUST push to that PR.
-- Run again with a body, it MUST check the body the same way and replace the PR's body.
+- Run again on such a branch with a body, it MUST check the body the same way and replace the PR's body.
 
 Check: `TestPRBody`, `TestTitleFault`, `TestScenarioShip`, `TestScenarioShipCommits` and `TestScenarioShipRefusesBadBodyBeforePushing`.
 
