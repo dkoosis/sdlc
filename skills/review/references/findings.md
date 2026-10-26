@@ -107,3 +107,12 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #257→#348 `mcp.go`: the same omit-and-restart branch for a keychain with no authenticator, with "quit and reopen Claude Desktop" in its notice.
 - #262→#348 `mcp.go`: a notice reworded for plain speech that kept the restart instruction: "quit and reopen" survived the rewrite.
 - #347→#348 `mcp.go`: a fix that wires the tools for the faults it names and leaves the branches beside it: Okta and missing config got every tool, the keychain and authenticator branches still set `setupOnly`.
+- #563→#622 `view-prompt-memory.sh`: a skip list of turn prefixes that misses some harness turns: the prompt hook took agent hand-backs and task notifications for dk's prompts and offered the same notes 9 times in one session.
+- #619→#622 `offer-audit/main.go`: a replay tool that filters input differently from the code it replays: the offer and miss audits graded harness turns the hook should skip.
+- #614→#623 `correct.go`: a list rebuilt from its plain-text items only: `correct --meta` on a list dropped unquoted wikilink and map items without a word.
+- #577→#626 `feed.go`: a mirror writer that overwrites without checking the file still holds its last write: the feed rewrote or deleted mirrors dk had edited.
+- #581→#627 `apply.go`: an "edited since" check that compares only the body: undo deleted a nug dk had only retagged, linked or moved.
+- #586→#627 `queue.go`: a fingerprint recorded before the routine's own last write: the garden hashed a nug before adding its links, so undo could not tell dk's edit from its own.
+- #607→#628 `view-prompt-memory.sh`: a summary taken from the body's first line, which is often a heading: offers showed `# pin` for more than half of dk's nugs.
+- #532→#629 `store.go`: a schema check that rebuilds the table when a column is unregistered: opening an older refine.db silently erased every verdict dk had given.
+- #548→#631 `ledgercap.go`: a log trim that keeps only the newest line per key: compaction dropped the feed's ownership line once a routine rewrote the file, so the feed took its own file for dk's edit.
