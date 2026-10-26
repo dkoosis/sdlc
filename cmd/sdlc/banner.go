@@ -202,11 +202,7 @@ func short(v view, st style, width int) string {
 		}
 		b.WriteString(line + "\n")
 	}
-	notes := slices.Concat(v.notes, v.pace)
-	if v.stale != "" {
-		notes = slices.Insert(notes, 0, v.stale)
-	}
-	if len(notes) > 0 {
+	if notes := v.allNotes(); len(notes) > 0 {
 		more := ""
 		if len(notes) > 1 {
 			more = fmt.Sprintf(" (+%d more)", len(notes)-1)
@@ -223,6 +219,16 @@ func short(v view, st style, width int) string {
 		b.WriteString("  " + st.sgr("38;5;245", clip("why: "+v.next.why, width-2)) + "\n")
 	}
 	return b.String()
+}
+
+// allNotes is every note in the order short gives them: the stale copy,
+// then the notes, then each bot's pace.
+func (v view) allNotes() []string {
+	notes := slices.Concat(v.notes, v.pace)
+	if v.stale != "" {
+		notes = slices.Insert(notes, 0, v.stale)
+	}
+	return notes
 }
 
 // clip is s cut to width runes, ending in … when it was longer.

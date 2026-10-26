@@ -187,8 +187,11 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 	}
 	if cli.Hook {
 		shown = short(v, bannerStyle(), <-width)
+		notes := v.allNotes()
+		v.ack(notes[min(1, len(notes)):]) // short shows only the first
 	} else {
 		shown = banner(v, bannerStyle(), <-width)
+		v.ack(nil)
 	}
 	return shown, banner(v, plain, 80) + page, nil
 }
@@ -274,9 +277,10 @@ type view struct {
 	prs   []pr
 	notes []string
 	next  step
-	then  step     // a second step, dk's PR when the first is not it, or none
-	pace  []string // each bot on pace to run out of quota before it resets
-	stale string   // that this sdlc is an old copy (outdated), or ""
+	then  step                  // a second step, dk's PR when the first is not it, or none
+	pace  []string              // each bot on pace to run out of quota before it resets
+	stale string                // that this sdlc is an old copy (outdated), or ""
+	ack   func(hidden []string) // marks the bot notes seen but those hidden (reviewNotes)
 }
 
 // epicView is what the banner shows of the current epic.
@@ -322,6 +326,7 @@ func report(ctx context.Context, star link) (view, error) {
 	}
 	v.prs = g.prs
 	bots, ack := reviewNotes(v.prs, time.Now())
+	v.ack = ack
 	s.prs, s.prUnknown, s.benched, s.red = v.prs, g.note != "", benched(time.Now()), g.red // after reviewNotes benches silences
 	if g.note == "" {
 		readThreads(ctx, s.prs, s.benched)
@@ -356,7 +361,6 @@ func report(ctx context.Context, star link) (view, error) {
 		}
 	}
 	v.stale = cmp.Or(selfOutdated(), selfStray()) // after freshen, which may have installed a newer one
-	ack()
 	return v, nil
 }
 

@@ -518,18 +518,18 @@ func TestReviewNotes(t *testing.T) {
 	if got, ack := reviewNotes([]pr{quiet}, now); len(got) != 1 {
 		t.Errorf("first banner: got %q", got)
 	} else {
-		ack()
+		ack(nil)
 	}
 	if got, ack := reviewNotes([]pr{quiet}, now.Add(time.Hour)); len(got) != 0 {
 		t.Errorf("an hour later: got %q", got)
 	} else {
-		ack()
+		ack(nil)
 	}
 	benchSilences(quiet, now)
 	if got, ack := reviewNotes(nil, now.Add(time.Hour)); len(got) != 0 {
 		t.Errorf("benched as the banner said: got %q", got)
 	} else {
-		ack()
+		ack(nil)
 	}
 	writeSeen(nil)
 	if err := os.WriteFile(benchFile(), []byte("cubic\t2026-10-23\ncodex\t2026-10-01\n"), 0o644); err != nil {
@@ -568,7 +568,7 @@ func TestBotNotesOnce(t *testing.T) {
 	}
 	notes := func() []string {
 		got, ack := reviewNotes(nil, now)
-		ack()
+		ack(nil)
 		return got
 	}
 	if got, _ := reviewNotes(nil, now); !slices.Equal(got, want) {
@@ -594,6 +594,17 @@ func TestBotNotesOnce(t *testing.T) {
 	forget("copilot")
 	if got := notes(); len(got) != 2 {
 		t.Errorf("ended and back: got %q", got)
+	}
+	// The short banner shows its first note; a bot note behind its (+N
+	// more) is not seen, so the next banner shows it (sdlc-8okz.9).
+	put("benched.tsv", "cubic\t2026-10-23\tunpaid\n")
+	got, ack := reviewNotes(nil, now)
+	if len(got) != 1 {
+		t.Fatalf("a new bench: got %q", got)
+	}
+	ack(got)
+	if again, _ := reviewNotes(nil, now); !slices.Equal(again, got) {
+		t.Errorf("hidden behind (+N more), so shown again: got %q, want %q", again, got)
 	}
 }
 

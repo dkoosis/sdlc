@@ -739,17 +739,20 @@ const overdue = 20 * time.Minute
 // the banner holds them, so one that ends and comes back is shown again;
 // it keeps every silence shown, as its why names its ask, so a banner in
 // another repo, or one that could not read the PRs, does not show it
-// again. forget drops a bot's causes when sdlc benches it anew between
-// banners.
-func reviewNotes(prs []pr, now time.Time) (notes []string, ack func()) {
+// again. A note hidden, behind the short banner's (+N more), is not seen
+// and is shown again. forget drops a bot's causes when sdlc benches it anew
+// between banners.
+func reviewNotes(prs []pr, now time.Time) (notes []string, ack func(hidden []string)) {
 	data, _ := os.ReadFile(seenFile())
 	seen := strings.Split(string(data), "\n")
 	var causes []string
+	shown := map[string]string{} // each new cause's line
 	note := func(name, why, line string) {
 		cause := name + "\t" + why
 		causes = append(causes, cause)
 		if !slices.Contains(seen, cause) {
 			notes = append(notes, line)
+			shown[cause] = line
 		}
 	}
 	for _, p := range prs {
@@ -789,7 +792,12 @@ func reviewNotes(prs []pr, now time.Time) (notes []string, ack func()) {
 			causes = append(causes, cause)
 		}
 	}
-	return notes, func() { writeSeen(causes) }
+	return notes, func(hidden []string) {
+		writeSeen(slices.DeleteFunc(causes, func(c string) bool {
+			line, ok := shown[c]
+			return ok && slices.Contains(hidden, line)
+		}))
+	}
 }
 
 // seenFile is the causes the banner has shown, a line "name<TAB>why" each,
