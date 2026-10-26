@@ -75,7 +75,14 @@ Check: `TestNext` has the engine name the PR as part of closing an epic; `TestSk
 
 Check: `skills/task/references/title.md` states the rule. No test checks a bead's title.
 
-**R22.** A title MUST get a cold read by the most capable model configured, not the session's own, against `skills/task/references/title.md`, Orwell's rules with it. Before it opens a PR, `sdlc ship` MUST read its title so and refuse one the reader flags, with the reason, unless a `--despite` on `title` declines it; a read that cannot run refuses nothing and says so. When sdlc wrap runs, it MUST read each bead title written or changed in the session so and print each the reader flags with its reason. `sdlc title` MUST give one title the same read, for the task, epic and bug recipes to run before `bd create`. No read blocks writing a bead. `sdlc ship` MUST keep its title read's flag on its branch: the better title the reader gave, or a title that passed or was declined, passes with no read, also when ship runs again, and any other title is read with that flag, so a fresh reader cannot flag its own suggestion.
+**R22.** A title MUST get a cold read by the most capable model configured, not the session's own, against `skills/task/references/title.md`, Orwell's rules with it:
+
+- Before it opens a PR, `sdlc ship` MUST read its title so and refuse one the reader flags, with the reason, unless a `--despite` on `title` declines it.
+- A read that cannot run refuses nothing and says so.
+- When sdlc wrap runs, it MUST read each bead title written or changed in the session so and print each the reader flags with its reason.
+- `sdlc title` MUST give one title the same read, for the task, epic and bug recipes to run before `bd create`.
+- No read blocks writing a bead.
+- `sdlc ship` MUST keep its title read's flag on its branch: the better title the reader gave, or a title that passed or was declined, passes with no read, also when ship runs again, and any other title is read with that flag, so a fresh reader cannot flag its own suggestion.
 
 Check: `TestScenarioShipReadsTitle` sees a flagged title refused, declined, and shipped when the reader fails; `TestScenarioWrapColdRead` plants a part-for-whole title, sees it flagged with its reason, and sees wrap still exit 0 when the reader fails; `TestScenarioTitle` sees a flagged title exit 1 with the reason, and a passing one and a failed read each exit 0 and say so; `TestScenarioTitleKeepsItsFlag` sees the reader's better title pass unread, a second title read with the first's flag, a passed or declined title pass unread when ship runs again, and the flag not read by `sdlc title`, after a `--despite`, or on another branch.
 
@@ -199,7 +206,14 @@ Check: `TestShipVerifiesClauses`, `TestReviewModel`, `TestFindings`: the pre-pus
 
 ### Working while dk is away
 
-**R18.** `sdlc sweep`, when called, MUST give each open PR the step `sdlc merge` and the report give it: merge it, ask the reviewer R35 names, have a builder rebase it onto main when it conflicts, fix its CI when it fails, or answer its findings (twice at most), bring a PR behind main up to date (`gh pr update-branch`) and, once its CI has run, give it its step again, skip a draft, or leave it for dk. It MUST then build the beads the report would name next, one at a time, each through to a PR, within its limits on beads, minutes and dollars. It MUST NOT merge a PR dk reviews, but MUST have a builder answer its bot's findings before it is his, as for any PR; a PR that goes to dk alone (R35) it MUST NOT fix. It MUST NOT build a bead that waits on a question. It MUST print one line for each PR and bead: what it did, or why it did not.
+**R18.** `sdlc sweep`, when called, works through the open PRs, then the beads:
+
+- It MUST give each open PR the step `sdlc merge` and the report give it: merge it, ask the reviewer R35 names, have a builder rebase it onto main when it conflicts, fix its CI when it fails, or answer its findings (twice at most), bring a PR behind main up to date (`gh pr update-branch`) and, once its CI has run, give it its step again, skip a draft, or leave it for dk.
+- It MUST then build the beads the report would name next, one at a time, each through to a PR, within its limits on beads, minutes and dollars.
+- It MUST NOT merge a PR dk reviews, but MUST have a builder answer its bot's findings before it is his, as for any PR.
+- It MUST NOT fix a PR that goes to dk alone (R35).
+- It MUST NOT build a bead that waits on a question.
+- It MUST print one line for each PR and bead: what it did, or why it did not.
 
 Check: `TestSweepStep`, `TestToBuild`, `TestScenarioSweep`, `TestScenarioSweepUpdatesBehind`, `TestScenarioSweepAnswersFindings`, `TestScenarioSweepKeepsRoundsAcrossBeads`, `TestScenarioSweepTimeLimit`, `TestScenarioSweepPassesOverSilentBot` and `TestScenarioSweepBenchesOnLimitNotice`.
 
@@ -207,7 +221,16 @@ Check: `TestSweepStep`, `TestToBuild`, `TestScenarioSweep`, `TestScenarioSweepUp
 
 Check: `TestReworkByShape`.
 
-**R28.** `sdlc watch`, run in the background by the plugin's Stop hook (asyncRewake), MUST park until something a session can act on changes, then wake the idle session with one line for each change. A change is an open PR whose do from `sweepStep` (merge, ask, answer findings, wait, dk) differs from its do when the watch began, or this repo's sweep status file showing an end since then; nothing else wakes. While this repo's sweep runs, PRs are not compared: its end wakes the session with its closing lines. On a change the watch MUST exit 2 with the lines on stderr; it MUST exit 0, printing nothing, at its deadline (7h59m, under the hook's 28800-second timeout), when gh fails, or when its parent is gone. One watch MUST run for each session in a repo: a newer one replaces the one parked. It MUST read only its own repo's sweep. The hook MUST do nothing when `SDLC_HEADLESS` is set or the session is non-interactive. While parked it MUST call no vendor and write nothing: gh only, read-only.
+**R28.** `sdlc watch`, run in the background by the plugin's Stop hook (asyncRewake), MUST park until something a session can act on changes, then wake the idle session with one line for each change:
+
+- A change is an open PR whose do from `sweepStep` (merge, ask, answer findings, wait, dk) differs from its do when the watch began, or this repo's sweep status file showing an end since then; nothing else wakes.
+- While this repo's sweep runs, PRs are not compared: its end wakes the session with its closing lines.
+- On a change the watch MUST exit 2 with the lines on stderr.
+- It MUST exit 0, printing nothing, at its deadline (7h59m, under the hook's 28800-second timeout), when gh fails, or when its parent is gone.
+- One watch MUST run for each session in a repo: a newer one replaces the one parked.
+- It MUST read only its own repo's sweep.
+- The hook MUST do nothing when `SDLC_HEADLESS` is set or the session is non-interactive.
+- While parked it MUST call no vendor and write nothing: gh only, read-only.
 
 Check: `TestWatch`, `TestScenarioWatch`, `TestScenarioWatchReplaces`, `TestStopHook`, `TestWatchRunExitsWhenHeadless` and `TestSweepBuildsByDefault`.
 
