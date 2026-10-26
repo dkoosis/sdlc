@@ -129,8 +129,9 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		return cmp.Or(err, werr)
 	}
 	ts := projectTerms(ctx, s.vault)
-	if diff, _ := command(ctx, "git", "diff", "-U0", "--no-color", "--no-ext-diff", "origin/main...HEAD"); len(ts) > 0 {
-		said, refused := s.vocabulary(diff, ts)
+	if len(ts) > 0 {
+		diff, err := command(ctx, "git", "diff", "-U0", "--no-color", "--no-ext-diff", "origin/main...HEAD")
+		said, refused := s.vocabulary(diff, err, ts)
 		if werr := write(out, said); refused || werr != nil {
 			return cmp.Or(werr, errors.New("not shipped: an added line holds a phrase the project's terms avoid: say the term, or ship again with --despite '<phrase>: <why it stands>'"))
 		}

@@ -171,8 +171,12 @@ func avoided(diff string, ts []term) []hit {
 // vocabulary is what ship says of the Avoid phrases on the lines the
 // branch adds to origin/main: each hit, and whether one that no --despite
 // '<phrase>: <why>' declines refuses the push. Lines in the vault are not
-// in the diff, so a term's own nug never trips it.
-func (s Ship) vocabulary(diff string, ts []term) (said string, refused bool) {
+// in the diff, so a term's own nug never trips it. A diff that failed
+// (err) refuses nothing, and what it says says so.
+func (s Ship) vocabulary(diff string, err error, ts []term) (said string, refused bool) {
+	if err != nil {
+		return "vocabulary not checked: " + err.Error() + "; shipped unchecked\n", false
+	}
 	var b strings.Builder
 	for _, h := range avoided(diff, ts) {
 		if why, ok := s.declined([]string{h.phrase}); ok {
