@@ -148,13 +148,14 @@ func land(ctx context.Context, p pr) (string, error) {
 	// shares the checkout, would fail the merge after GitHub had made it, and
 	// settle would not run. wrap's tidy deletes the merged local branch.
 	// The URL keeps the host, so --repo is HOST/OWNER/REPO and an enterprise
-	// checkout merges on its own host.
+	// checkout merges on its own host. --match-head-commit merges only the
+	// head waitsOn judged; gh refuses one pushed since (R41).
 	url, err := command(ctx, "gh", "repo", "view", "--json", "url", "--jq", ".url")
 	if err != nil {
 		return "", err
 	}
 	repo := strings.TrimPrefix(url, "https://")
-	if _, err := command(ctx, "gh", "pr", "merge", n, "--squash", "--delete-branch", "--repo", repo); err != nil {
+	if _, err := command(ctx, "gh", "pr", "merge", n, "--squash", "--delete-branch", "--repo", repo, "--match-head-commit", p.Head); err != nil {
 		return "", err
 	}
 	return settle(ctx, p, fmt.Sprintf("merged #%s %s\n", n, p.Title))
