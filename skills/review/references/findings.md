@@ -89,3 +89,21 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #428→#457 `consult.sh`: a test-and-print command substitution under `set -e`: `$([[ -f bead.txt ]] && printf …)` exits 1 when the file is absent, so the assignment that held it ended the script silently on every pi consult from a branch with no bead.
 - #426→#459 `pane.tsx`: a link handed to a renderer that opens only web URLs: the pane drew obsidian:// titles as Link elements, which do nothing on a click, and the tests checked the href, never that a click opens it.
 - #244→#361 `outcomes.go`: a blame count that treats a line every release rewrites as authored code: escapes blamed whichever PR last set a `plugin.json` version, so a fix that only bumped it charged a reviewer with a bug that was never there.
+- #263→#346 `send.go`: a refusal worded for one confirm channel after another became the default: the staged-send message asked for a "confirmation code" on a Mac that confirms with an Okta sign-in.
+- #287→#346 `reconcile_mcp.go`: a claim about what the product cannot do, written into a refusal and left standing when a later PR added the tool: "No Desktop tool can settle this batch" outlived the settle tool.
+- #330→#346 `doctor_checks.go`: a probe failure read as one cause: every SFTP probe error got the "check the connection" words, so a key PaymentWorks had refused looked like a network fault.
+- #338→#346 `mcpsend.go`: tool descriptions left naming the old channel after a new default: prepare_send and confirm_send still told Claude to ask for a one-time code from an authenticator app.
+- #340→#346 `preflight.go`: a warning raised on "no data to compare", so a first-time Mac heard "NOT verified" at the read-back and again after the confirm: one warnings list served both the log and the person, with no way to mark a check as log-only.
+- #228→#347 `mcp.go`: a startup that drops a tool group when a precondition is missing, so a state setup itself fixes (no config yet) hid the tools until a restart.
+- #242→#347 `mcp.go`: the same drop-and-restart shape for an unreadable keychain: `mcpStart` carried the config, and a nil config meant "setup mode".
+- #243→#347 `mcp.go`: a status tool that read a failed config load as one error: a config that did not exist yet read as "could not load", and the fix text sent her to a health check.
+- #257→#347 `mcp.go`: a startup notice that ends "quit and reopen Claude", written where the tools load once at start.
+- #276→#347 `mcp.go`: one shared sentinel for every config-load failure (`errReadToolConfig`), so a missing file and a broken one got the same words.
+- #301→#347 `okta_confirm.go`: a refusal that names a diagnosis step and not the fix: the Okta-not-set-up words said "ask me for a health check" where setup was the next move.
+- #323→#347 `vendorconnect.go`: the same one-sentinel config error, copied into a new tool that loads config at call time.
+- #338→#347 `mcp.go`: a startup notice that says the tools are off and a restart loads them, for a state (Okta not set up) every call already refuses in plain words.
+- #342→#347 `setup_okta.go`: a setup step's success text that ends "start a new Cowork task", telling her to restart after the step that needs none.
+- #242→#348 `mcp.go`: a startup mode that omits the tool groups on one fault (`degraded()`), so the fault's fix needs a restart to bring them back; the first fix covered the missing config and left this branch.
+- #257→#348 `mcp.go`: the same omit-and-restart branch for a keychain with no authenticator, with "quit and reopen Claude Desktop" in its notice.
+- #262→#348 `mcp.go`: a notice reworded for plain speech that kept the restart instruction: "quit and reopen" survived the rewrite.
+- #347→#348 `mcp.go`: a fix that wires the tools for the faults it names and leaves the branches beside it: Okta and missing config got every tool, the keychain and authenticator branches still set `setupOnly`.
