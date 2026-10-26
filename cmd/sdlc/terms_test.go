@@ -16,7 +16,7 @@ func termVault(t *testing.T, r string) string {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		"review.md": "---\nkind: 'reference/term'\n---\n\n# review\n\nA reader who did not write a change judges it.\nIt reports findings.\n\nAvoid: pre-push read, fresh review (say cold read)\n\nSee also [[cold read]].\n",
+		"review.md": "---\nkind: 'reference/term'\n---\n\n# review\n\nA reader who did not write a change judges it.\nIt reports findings.\n\nAvoid: quick look, cold glance (say cold read)\n\nSee also [[cold read]].\n",
 		"pace.md":   "# pace\n\nHow fast a bot reviews. Not: speed.\n",
 	}
 	for name, text := range files {
@@ -33,7 +33,7 @@ func TestTermsPrompt(t *testing.T) {
 	got := termsPrompt(readTerms(termVault(t, "sdlc"), "sdlc"))
 	for _, want := range []string{
 		"- pace: How fast a bot reviews. Not: speed.\n",
-		"- review: A reader who did not write a change judges it. It reports findings. Avoid: pre-push read, fresh review (say cold read)\n",
+		"- review: A reader who did not write a change judges it. It reports findings. Avoid: quick look, cold glance (say cold read)\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the prompt lacks %q:\n%s", want, got)
@@ -51,7 +51,7 @@ func TestNoTerms(t *testing.T) {
 	if len(ts) != 0 || termsPrompt(ts) != "" {
 		t.Errorf("got %v", ts)
 	}
-	if said, refused := (Ship{}).vocabulary("+++ b/a.go\n@@ -0,0 +1 @@\n+a fresh review\n", ts); said != "" || refused {
+	if said, refused := (Ship{}).vocabulary("+++ b/a.go\n@@ -0,0 +1 @@\n+a quick look\n", ts); said != "" || refused {
 		t.Errorf("got %q %v", said, refused)
 	}
 	if readTerms("", "sdlc") != nil {
@@ -64,13 +64,13 @@ func TestNoTerms(t *testing.T) {
 // longer word does not trip it, and --despite '<phrase>: <why>' passes it.
 func TestShipVocabulary(t *testing.T) {
 	ts := readTerms(termVault(t, "sdlc"), "sdlc")
-	diff := "diff --git a/x.md b/x.md\n--- a/x.md\n+++ b/x.md\n@@ -3,0 +4,2 @@\n+fine\n+then a Fresh Review runs\n" +
-		"@@ -9 +11 @@\n-a fresh review\n+the fresh reviewer\n"
+	diff := "diff --git a/x.md b/x.md\n--- a/x.md\n+++ b/x.md\n@@ -3,0 +4,2 @@\n+fine\n+then a Quick Look runs\n" +
+		"@@ -9 +11 @@\n-a quick look\n+the quick lookup\n"
 	said, refused := (Ship{}).vocabulary(diff, ts)
-	if !refused || said != "x.md:5: \"fresh review\": say review (say cold read)\n" {
+	if !refused || said != "x.md:5: \"quick look\": say review (say cold read)\n" {
 		t.Errorf("got %q %v", said, refused)
 	}
-	said, refused = (Ship{Despite: []string{"fresh review: it quotes the old name"}}).vocabulary(diff, ts)
+	said, refused = (Ship{Despite: []string{"quick look: it quotes the old name"}}).vocabulary(diff, ts)
 	if refused || !strings.Contains(said, "declined x.md:5") {
 		t.Errorf("--despite: got %q %v", said, refused)
 	}
