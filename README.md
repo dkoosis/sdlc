@@ -11,7 +11,7 @@ sdlc keeps every Claude Code session pointed at the goal. When a session starts,
 1. **Read.** The engine, `sdlc`, reads four sources: the project's North Star (in the vault, a nug of kind `project/north-star` found through mnemd), the current epic in `bd` (its stage, beads and comments), the checkout in `git` (the branch and any work not committed or pushed), and GitHub (open PRs, their CI and review state).
 2. **Report.** It prints a banner at session start, after `/clear` and on demand (`! sdlc`). The banner shows the North Star, the epic and how many of its beads are merged, in review and to build, where the last session left off, and any open PRs. It ends with **one next step**, the stage that step serves and why; the step is always work, never a stage to set.
 3. **Act.** The agent and dk take the step: build a bead, open a PR, fix CI or merge.
-4. **Record.** What they did lands back in `bd` (closed beads) and on GitHub, so the next session reads it at step 1, and the banner shows the last session's recap. When dk asks, `/sdlc:wrap` reviews what the session changed and asks the alignment question.
+4. **Record.** What they did lands back in `bd` (closed beads) and on GitHub, so the next session reads it at step 1, and the banner shows the last session's handoff. When dk asks, `/sdlc:wrap` reviews what the session changed and asks the alignment question.
 
 The engine is plain rules, with no model: the same facts always give the same step.
 
