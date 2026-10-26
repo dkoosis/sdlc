@@ -64,13 +64,13 @@ sdlc writes `~/.local/state/sdlc/benched.tsv`; no one edits it by hand. Each lin
 | changes a rule: a numbered rule or question line in `SPEC.md`, or a bullet in `AGENTS.md`; the rating names it | high |
 | touches `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config, `.github/` or `docs/module-map.yaml` (not a diff that only adds entries with `mayImport: []`) | high |
 | edits `SPEC.md` or `AGENTS.md` without changing a rule (a Check line, an example, the preamble) | by the rows below: a file is not a decision (dk, 2026-10-16) |
-| deletes lines from a Go test file | low |
-| changes no code (markdown and Go tests are not counted) | none |
+| changes no code (markdown and Go tests are not counted) and deletes no Go test line | none |
 | no score: snipe could not measure, and code changed | medium |
 | score 0.50 or more | high |
 | score 0.25 to under 0.50 | medium |
 | score under 0.25, 25 lines of code or more | low |
-| score under 0.25, under 25 lines of code | none |
+| score under 0.25, under 25 lines of code, and deletes no Go test line | none |
+| deletes Go test lines and no row above matches | low |
 
 snipe's score runs from 0 to 1 and has no bands; the cut-offs are sdlc's (snipe's `docs/contracts/risk-json.md`). They are a rough baseline from 2026-10-02, raised to 0.50 on 2026-10-16 when nearly every code PR scored 0.30 to 0.47 and so rated high, and `review.go` notes what they rest on. Change them there as `bin/sdlc --outcomes` shows what holds: high must be reworked more often than medium, or the cut is wrong.
 
