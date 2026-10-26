@@ -42,10 +42,10 @@ Check: `due` in `cmd/sdlc/next.go`; the banner's Next names the stage.
 |---|---|---|
 | Discover | we know *why* | the epic has no goal |
 | Plan | we know *what* and *how* | the goal is written; the epic has no beads |
-| Build | it *works* | an open bead has no open PR, or GitHub can't say |
-| Test | someone else *agrees* | every open bead is in an open PR, and not all of those PRs are ready |
-| Ship | it's *live* | every open bead is in an open PR that is green, has no changes requested and waits on no review |
-| Learn | the next session can *carry on* | every bead is closed |
+| Build | it *works* | the epic has an open bead, and it has no open PR or GitHub can't say |
+| Test | someone else *agrees* | the epic has open beads, each in an open PR, and not all of those PRs are ready |
+| Ship | it's *live* | the epic has open beads, each in an open PR that is green, has no changes requested and waits on no review |
+| Learn | the next session can *carry on* | the epic has beads, and every one is closed |
 
 Check: `TestNext` and `TestDue` hold one exit rule per stage.
 
