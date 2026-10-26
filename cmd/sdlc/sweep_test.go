@@ -256,7 +256,7 @@ func TestReviewCost(t *testing.T) {
 	lines := []string{
 		`{"type":"user","message":{"content":[{"type":"tool_result","content":"P1 a.go:2 t\n  b\nreview: $0.12 1m2s, sonnet: 1 findings\nsdlc: not shipped"}]}}`,
 		`{"type":"assistant","message":{"content":[{"type":"text","text":"The review said review: $0.12 1m2s, so I fix it."}]}}`,
-		`{"type":"user","message":{"content":[{"type":"tool_result","content":[{"type":"text","text":"title read: $0.05, fable: not flagged\nreview: $0.30 2m0s, sonnet: 0 findings\nhttps://github.com/o/r/pull/9"}]}]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","content":[{"type":"text","text":"cold read: $0.05, fable: not flagged\nreview: $0.30 2m0s, sonnet: 0 findings\nhttps://github.com/o/r/pull/9"}]}]}}`,
 		`{"type":"user","message":{"content":[{"type":"tool_result","content":"  82\t// form, review: $0.12 1m2s, which the sweep finds\ncmd/sdlc/fresh.go:83:// review: $0.12 1m2s, sonnet: 1 findings"}]}}`,
 	}
 	must(t, os.WriteFile(log, []byte(strings.Join(lines, "\n")+"\n"), 0o644))

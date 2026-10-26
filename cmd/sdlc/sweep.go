@@ -524,7 +524,7 @@ func reviewCost(log string) float64 {
 	return sum
 }
 
-var reviewLine = regexp.MustCompile(`(?m)^(?:review: \$([0-9]+\.[0-9]{2}) \S+, \S+: [0-9]+ findings|title read: \$([0-9]+\.[0-9]{2}), \S+: .*)$`)
+var reviewLine = regexp.MustCompile(`(?m)^(?:review: \$([0-9]+\.[0-9]{2}) \S+, \S+: [0-9]+ findings|cold read: \$([0-9]+\.[0-9]{2}), \S+: .*)$`)
 
 // headless runs argv, a claude -p that prints stream-json, with prompt on
 // stdin, its output to log as it arrives and what it says narrated to out,

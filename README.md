@@ -17,16 +17,7 @@ The engine is plain rules, with no model: the same facts always give the same st
 
 ## The map
 
-Each epic sits at one of six fixed stages. The order is the usual direction of travel, not a one-way pipeline: expect to loop, especially between discovery and planning.
-
-| Stage | Done when… | The engine knows it by |
-|---|---|---|
-| Discover | we know *why* | the epic's goal is written and names a `North Star measure:` |
-| Plan | we know *what* and *how* | the epic has beads |
-| Build | it *works* | its beads are built; no PR is open for them |
-| Test | someone else *agrees* | a PR for the epic's work is open and not yet green |
-| Ship | it's *live* | that PR is green and waits to merge |
-| Learn | the next session can *carry on* | every bead is closed; the epic is checked against its goal |
+Each epic sits at one of six fixed stages: discover, plan, build, test, ship and learn. SPEC.md R2 gives each stage and the facts the engine reads to place an epic in it. The order is the usual direction of travel, not a one-way pipeline: expect to loop, especially between discovery and planning.
 
 Moves go back as well as forward. Planning often sends an epic back to discovery when the goal turns out unclear, and building can turn up a gap that sends it back to plan. The stage follows the facts, so a move back holds only while the facts support it: the agent or dk moves an epic back by changing the facts. Reopening a bead after learn returns it to build, a merge with beads still open does the same, and clearing the epic's goal returns it to discover. The stage is stored nowhere; the banner reads it from the artifacts each time, so it cannot go stale.
 
@@ -73,7 +64,7 @@ A bead is written for Claude and a PR for dk; the title serves both, in 60 chara
 - `make check` runs vet, lint (with `dupl` for Go clones), the unit tests, the build and two ceilings (`budget`: the always-on bytes and the Go dependencies), with no network. `make audit` runs every test, the end-to-end scenarios too; CI runs it daily on main.
 - `sdlc --outcomes` measures whether changes hold, review is worth its cost, and sessions start the right work. It prints, in order:
   - the last 50 merged PRs and whether each was reworked within 14 days, reverted or blamed by a bug fix, with the rework rate for each rating level;
-  - for each reviewer (each bot, the Claude PR review, the pre-push review), over the last 20 merged PRs it reviewed, its findings, how many a later commit addressed, how many a reply declined, and its dollars per addressed finding; 20 PRs, so a bot that spends its quota in a day is still measured on 20;
+  - for each reviewer (each bot, the Claude review, the pre-push review), over the last 20 merged PRs it reviewed, its findings, how many a later commit addressed, how many a reply declined, and its dollars per addressed finding; 20 PRs, so a bot that spends its quota in a day is still measured on 20;
   - each bug fix and the PR it blames: a fix is a merged PR titled `fix: …` or one that closed a bug bead; the PR, merged within 14 days before, wrote a code line the fix deleted or changed; tests, docs, comments and whitespace blame no one;
   - each reviewer's escape ratio: its addressed findings over those plus the escapes on PRs it reviewed;
   - every handoff sessions once wrote and whether the next session took the step its `next:` named;

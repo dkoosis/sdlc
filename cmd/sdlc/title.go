@@ -53,7 +53,7 @@ func (t Title) run(ctx context.Context, out io.Writer) int {
 // spent (reviewCost), then "not flagged", "not read" with why, or
 // "flagged" with the reader's reason, which gives a better title.
 //
-// A fresh reader can flag the better title it gave a moment before, so ship
+// A new cold read can flag the better title it gave a moment before, so ship
 // passes last, its branch's flag file (lastFlag): the better title the last
 // read gave, or a title that passed or was declined, passes with no model
 // run, so a ship refused later, by its review, keeps its title; any other
@@ -68,12 +68,12 @@ func readTitle(ctx context.Context, parent, title string, last flagFile) (said s
 			err = errors.New("no such bead")
 		}
 		if err != nil { // a read under no epic would pass what its epic flags
-			return fmt.Sprintf("title read: $0.00, %s: not read: parent %s: %v\n", coldReadModel, parent, err), false
+			return fmt.Sprintf("cold read: $0.00, %s: not read: parent %s: %v\n", coldReadModel, parent, err), false
 		}
 		epic = e[0].Title
 	}
 	if prior, ok := last.read(); ok && prior.Better != "" && strings.EqualFold(strings.TrimSpace(prior.Better), strings.TrimSpace(title)) {
-		return fmt.Sprintf("title read: $0.00, %s: not flagged: the last read on this branch gave or passed it\n", coldReadModel), false
+		return fmt.Sprintf("cold read: $0.00, %s: not flagged: the last read on this branch gave or passed it\n", coldReadModel), false
 	}
 	earlier := ""
 	if prior, ok := last.read(); ok && prior.Reason != "" {
@@ -84,7 +84,7 @@ func readTitle(ctx context.Context, parent, title string, last flagFile) (said s
 	}
 	root, _ := repoRoot(ctx)
 	flags, cost, err := readTitles(ctx, northStar(ctx, root).text, []titled{{"title", epic, title}}, earlier)
-	said = fmt.Sprintf("title read: $%.2f, %s: ", cost, coldReadModel)
+	said = fmt.Sprintf("cold read: $%.2f, %s: ", cost, coldReadModel)
 	if err != nil {
 		return said + "not read: " + err.Error() + "\n", false
 	}

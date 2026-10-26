@@ -757,14 +757,14 @@ func TestScenarioShipReadsTitle(t *testing.T) {
 	answer, _ := json.Marshal(`[{"id":"1","reads_as":"a check","flag":true,"reason":"rule 5: non-builder is made up"}]`) // not the id it was given
 	w.script("claude", noPlugins+`p=$(cat); case "$p" in *"You read titles cold"*) printf %s "$p" > "$WORLD/prompt"; printf '%s\n' '{"type":"result","total_cost_usd":0.04,"result":`+string(answer)+`}';; esac`)
 	got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "docs: a change is done once a non-builder verifies it")
-	if err == nil || !strings.HasPrefix(got, "title read: $0.04, fable: flagged: rule 5: non-builder is made up\n") || strings.Contains(w.calls(), "pr create") {
+	if err == nil || !strings.HasPrefix(got, "cold read: $0.04, fable: flagged: rule 5: non-builder is made up\n") || strings.Contains(w.calls(), "pr create") {
 		t.Fatalf("a flagged title was shipped: %v\n%s", err, got)
 	}
 	if p, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(p), "## Orwell's rules") || !strings.Contains(string(p), "title | epic: Ship it | title: a change is done once a non-builder verifies it") {
 		t.Errorf("prompt: %s", p)
 	}
 	got, err = w.sdlc(shape, "ship", "--closes", bead, "--title", "docs: a change is done once a non-builder verifies it", "--despite", "title: dk chose it")
-	if err != nil || !strings.HasPrefix(got, "title read: $0.04, fable: flagged: rule 5: non-builder is made up; declined: dk chose it\n") {
+	if err != nil || !strings.HasPrefix(got, "cold read: $0.04, fable: flagged: rule 5: non-builder is made up; declined: dk chose it\n") {
 		t.Fatalf("--despite did not decline the title: %v\n%s", err, got)
 	}
 	w.git("push", "-q", "origin", "--delete", bead+"-title")
@@ -772,7 +772,7 @@ func TestScenarioShipReadsTitle(t *testing.T) {
 	w.write("work/Makefile", "check:\n\tfalse\n") // a later refusal does not lose what the read said
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "red")
-	if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "docs: SPEC.md requires a second agent"); err == nil || !strings.HasPrefix(got, "title read: $0.00, fable: not read: claude: exit status 1\n") {
+	if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "docs: SPEC.md requires a second agent"); err == nil || !strings.HasPrefix(got, "cold read: $0.00, fable: not read: claude: exit status 1\n") {
 		t.Errorf("a read that failed, then a red make check: %v\n%s", err, got)
 	}
 }
@@ -790,22 +790,22 @@ func TestScenarioTitle(t *testing.T) {
 	}
 	answer("true")
 	got, err := w.sdlc("", "title", "--parent", epic, "a change is done once a non-builder verifies it")
-	if err == nil || got != "title read: $0.00, fable: flagged: rule 5: non-builder is made up; SPEC.md requires a second agent" {
+	if err == nil || got != "cold read: $0.00, fable: flagged: rule 5: non-builder is made up; SPEC.md requires a second agent" {
 		t.Fatalf("flagged: %v\n%s", err, got)
 	}
 	if p, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(p), "## Orwell's rules") || !strings.Contains(string(p), "title | epic: Ship it | title: a change is done once a non-builder verifies it") {
 		t.Errorf("prompt: %s", p)
 	}
 	answer("false")
-	if got, err := w.sdlc("", "title", "SPEC.md requires a second agent"); err != nil || got != "title read: $0.00, fable: not flagged" {
+	if got, err := w.sdlc("", "title", "SPEC.md requires a second agent"); err != nil || got != "cold read: $0.00, fable: not flagged" {
 		t.Errorf("passed: %v\n%s", err, got)
 	}
 	w.script("claude", noPlugins+"exit 1")
-	if got, err := w.sdlc("", "title", "SPEC.md requires a second agent"); err != nil || got != "title read: $0.00, fable: not read: claude: exit status 1" {
+	if got, err := w.sdlc("", "title", "SPEC.md requires a second agent"); err != nil || got != "cold read: $0.00, fable: not read: claude: exit status 1" {
 		t.Errorf("not read: %v\n%s", err, got)
 	}
 	answer("false")
-	if got, err := w.sdlc("", "title", "--parent", "nope-1", "SPEC.md requires a second agent"); err != nil || !strings.HasPrefix(got, "title read: $0.00, fable: not read: parent nope-1: ") {
+	if got, err := w.sdlc("", "title", "--parent", "nope-1", "SPEC.md requires a second agent"); err != nil || !strings.HasPrefix(got, "cold read: $0.00, fable: not read: parent nope-1: ") {
 		t.Errorf("no parent: %v\n%s", err, got)
 	}
 }
@@ -843,12 +843,12 @@ func TestScenarioTitleKeepsItsFlag(t *testing.T) {
 		t.Fatalf("a second read was not given the earlier flag: %v\n%s", err, prompt())
 	}
 	if _, err := w.sdlc("", "title", "a third title"); err == nil || strings.Contains(prompt(), "an earlier read flagged") {
-		t.Errorf("sdlc title read ship's flag: %v\n%s", err, prompt())
+		t.Errorf("sdlc title used ship's flag: %v\n%s", err, prompt())
 	}
 	if got, err := ship("a builder never verifies it", "--despite", "title: dk chose it"); err != nil || !strings.Contains(got, "declined: dk chose it") {
 		t.Fatalf("--despite: %v\n%s", err, got)
 	}
-	const unread = "title read: $0.00, fable: not flagged: the last read on this branch gave or passed it\n"
+	const unread = "cold read: $0.00, fable: not flagged: the last read on this branch gave or passed it\n"
 	retry := func(title, why string) { // a ship a later step refused keeps its title
 		t.Helper()
 		w.git("push", "-q", "origin", "--delete", bead+"-a")
