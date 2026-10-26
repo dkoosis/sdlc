@@ -779,7 +779,7 @@ func blamable(diff string) map[string][]hunk {
 			_, _ = fmt.Sscanf(line, "@@ -%d", &old)
 		case strings.HasPrefix(line, "-"):
 			text := strings.TrimSpace(line[1:])
-			if path != "" && text != "" && !commented(path, text) {
+			if path != "" && text != "" && !commented(path, text) && !bumped(path, text) {
 				hs := out[path]
 				if n := len(hs); n > 0 && hs[n-1].start+hs[n-1].n == old {
 					hs[n-1].n++
@@ -816,6 +816,12 @@ func commented(path, text string) bool {
 		return strings.HasPrefix(text, "//") || strings.HasPrefix(text, "/*")
 	}
 	return strings.HasPrefix(text, "#")
+}
+
+// bumped is whether text, a line of path, is a JSON manifest's version, which
+// every release rewrites: a fix that bumps it blames no one.
+func bumped(path, text string) bool {
+	return filepath.Ext(path) == ".json" && strings.HasPrefix(text, `"version":`)
 }
 
 // wroteBy finds, in git blame --porcelain, the "(#N)" that ends the summary
