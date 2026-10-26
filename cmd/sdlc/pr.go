@@ -139,6 +139,14 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 	return step{stage: "ship", do: "merge #" + n + ": sdlc merge " + n, why: why}, true
 }
 
+// waits says p waits on dk or on CI, so the agent can do nothing on it
+// now: dk's review, running CI, or a bot's review already asked for. The
+// sweep (sweepStep) passes over the same. A title to fix is the agent's.
+func waits(p pr, benched map[string]bool) bool {
+	what, _, _ := waitsOn(p, nil, benched)
+	return slices.Contains([]string{"dk", "running", "wait"}, what) && titleFault(p.Title) == ""
+}
+
 // waitsOn is what an open PR waits on before it may merge, the bot to ask
 // or wait for, and why, in merge's words; what is "" when it may merge. It
 // is the one order the banner (prNext), merge and the sweep (sweepStep)
