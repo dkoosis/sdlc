@@ -1,6 +1,6 @@
 # Reviewers
 
-Which review bots can post on our PRs, what each costs, how each is asked, and where each one's own trigger is switched off. Who is asked comes from the code, not this file: the routing in `cmd/sdlc/review.go` (`reviewer`, `rotation`) is the source, cubic, codex and copilot are wired into it, and `~/.local/state/sdlc/rotation` names those that take turns. This file holds what the code cannot: cost, limits, switches and traps (see Routing).
+Which review bots can post on our PRs, what each costs, how each is asked, and where each one's own trigger is switched off. Who reviews a PR is SPEC.md's rule: R16 rates how hard it is, R20 says which reviewers are free, R35 picks one. This file holds the facts those rules use: the rating table, and each bot's cost, limits, switches and traps.
 
 Facts here were carried from sdlc-old on 2026-10-01 (`plugins/sdlc/references/guide-pr-review.md` and `reviewers.tsv`). Each carries the date it was last seen to be true. Before relying on one, run the command under Check.
 
@@ -19,11 +19,11 @@ Facts here were carried from sdlc-old on 2026-10-01 (`plugins/sdlc/references/gu
 | cubic | `gh pr comment <n> --body "@cubic-dev-ai review this PR"` | Team, one seat, $40/mo | 40,000 reviewed lines a month | `get_subscription` on cubic's MCP server, `https://www.cubic.dev/api/mcp`: `reviewUsage` used, limit and `resetsAt` | https://www.cubic.dev/settings/billing | every repo | 1 |
 | codex | `gh pr comment <n> --body "@codex review"` | ChatGPT Plus, $20/mo | a shared weekly quota | the codex CLI's usage endpoint, `https://chatgpt.com/backend-api/wham/usage` (undocumented), with the token in `~/.codex/auth.json`: `rate_limit.limit_reached`, and the `used_percent` and `reset_at` of the window furthest ahead of its pace | https://chatgpt.com/codex/settings/usage | every repo | 2 |
 | copilot | `gh pr edit <n> --add-reviewer @copilot` | Copilot Pro, $10/mo | 1,500 premium requests a month, resetting on the 1st (2026-10-12) | `gh api /copilot_internal/user` (undocumented): `quota_snapshots.premium_interactions.remaining` | https://github.com/settings/copilot/features | every repo | 3 |
-| claude | not asked: `bin/sdlc ship` runs it before the push on every PR it opens, which at low, and at medium with no bot under pace, is the PR's review; `sdlc review --pr <n>` runs it at low and medium on a PR opened by hand, and at high when every bot in the rotation is benched (Routing) | dk's Claude Code subscription | a seven-day window, shared with every Claude Code session | the last `rate_limit_event` in the newest log a headless claude wrote, under `~/.local/state/sdlc/review/` or `sweep/`: `unifiedWindows.seven_day.utilization` and `resetsAt`, the window the statusline shows. Nothing is called: Claude Code keeps no usage file | https://claude.ai/settings/usage | every repo | - |
+| claude | not asked: `bin/sdlc ship` runs it before the push on every PR it opens, which at low, and at medium with no bot under pace, is the PR's review; `sdlc review --pr <n>` runs it at low and medium on a PR opened by hand, and at high when every bot in the rotation is benched (SPEC.md R35) | dk's Claude Code subscription | a seven-day window, shared with every Claude Code session | the last `rate_limit_event` in the newest log a headless claude wrote, under `~/.local/state/sdlc/review/` or `sweep/`: `unifiedWindows.seven_day.utilization` and `resetsAt`, the window the statusline shows. Nothing is called: Claude Code keeps no usage file | https://claude.ai/settings/usage | every repo | - |
 | surmado (not wired) | `gh pr comment <n> --body /rerun-review` | Standard, $15/mo | 100 reviews a month; each push or rerun is one more | none | - | cc-plugins, ferret, memorybench, mnemd, orca, sdlc-old, snipe | - |
 | CodeRabbit | not used | free on public repos | rate-limits private repos | none | - | installed, never asked | - |
 
-The bots take turns: Turn is a bot's place in the rotation, and a bot with none is not in it. No bot ranks above another. Only a PR rated high gets a bot (Routing); it takes the next one in turn by its number, among the bots not benched, so each bot's quota lasts the month. Through 2026-09-25 cubic had answered 126 PRs with 212 inline findings and no refusals. sdlc is a private repo, and surmado has never reviewed in it.
+The bots take turns: Turn is a bot's place in the rotation, and a bot with none is not in it. No bot ranks above another. Which PRs get a bot is SPEC.md R35; PR n takes the bot at place n mod the count of those that qualify, in Turn order. Through 2026-09-25 cubic had answered 126 PRs with 212 inline findings and no refusals. sdlc is a private repo, and surmado has never reviewed in it.
 
 The rotation is `~/.local/state/sdlc/rotation`: a bot's name a line (cubic, codex, copilot), in turn order, read as each sdlc call starts, so dk turns a bot on or off with no build. A line that names no bot is skipped. It was empty from 2026-10-21, when the bots seemed to give no value; measured on each bot's own last 20 reviews they did (nug 820b3d9a46e8), so from 2026-10-22 it names all three again, and they review only PRs rated high (dk). With no bot named, sdlc asks no bot, the Claude review stands in for every PR that gets a review, and the banner notes no bot's quota check. sdlc still reads the bots' past reviews and limit notices.
 
@@ -55,30 +55,31 @@ sdlc writes `~/.local/state/sdlc/benched.tsv`; no one edits it by hand. Each lin
 - A repo that still has `codex-review.yml` answers a codex summon twice, once on the OpenAI API bill. The file is a defect wherever it is found.
 - A workflow named `pr-review.yml` that calls cc-plugins' `bot-review.yml` runs no bot. It is commit lint and preflight; leave it.
 
-## Routing
+## Rating
 
-**Goal: maximize value per review dollar.**
+`rate` in `cmd/sdlc/review.go` gives each PR a level from this table (SPEC.md R16), from snipe's risk score for its diff (`snipe risk`) and the lines of code it changes. The first row that matches wins. The level and its reason go on the PR's head commit as the status `sdlc/review` (`gh pr checks <n>`). A new push is rated again by `bin/sdlc ship`, or by the first of the banner, merge and the sweep to read the PR.
 
-The engine reads snipe's risk score for the PR's diff (`snipe risk`) and the lines of code it changes, and `rate` in `cmd/sdlc/review.go` gives the PR a level from this table. The level and its reason are written on the PR's head commit as the commit status `sdlc/review` (`gh pr checks <n>` shows it), and the banner, merge and the sweep read it from there. A new push has no rating until it is rated again: by `bin/sdlc ship`, or by the first of those three to read the PR.
-
-High gets a bot whenever one is free, and a Claude review when none is (below): rework comes there (2 of the last 50 PRs reworked, both high) (dk, 2026-10-22). Medium gets one too while a bot in the rotation is under pace: its last check usable, with the share of quota used below the share of its window gone, or nothing used, as codex's window starts at its first use. Prepaid quota is spent, not saved, and unused quota is review lost (dk, 2026-10-25). Medium PRs take turns by number among the bots under pace, and a bot asked keeps the PR until it is benched. Low, and medium with no bot under pace, get no bot: when `bin/sdlc ship` opened the PR, its pre-push read (the body's `## Pre-push review` section) stands as the review and sdlc asks no one else (dk, 2026-10-24); a PR opened by hand gets a Claude review. At high the bots take turns by PR number among those not benched, so PR n takes the bot at place n mod their count, counted in Turn order. A bot benched is skipped, and its turns go to the rest. With every bot benched, a high PR gets a Claude review instead, so no PR waits on a bench. The Claude review runs on the model the rating names (haiku at low, opus at medium and high): `bin/sdlc ship` runs a fresh claude on the PR's diff and posts its findings as one review from dk's login whose first line is `Review: claude/<model>`. It is the PR's one reviewer; a reply from dk's login answers its finding. Its seven-day share is read from its last log into `quota.tsv` (The table), and a spent week benches it there as any bot, but it still stands in when every bot in the rotation is benched: there is no one else, and a spent week makes its review fail and say so. At high, dk still reads the PR after it.
-
-| The change | Level | Reviewer |
-|---|---|---|
-| changes a rule: a numbered rule or question line in `SPEC.md`, or a bullet in `AGENTS.md`; the rating names it | high | the rotation, then dk; with every bot benched, claude; with no code changed, dk alone |
-| touches `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config, `.github/` or `docs/module-map.yaml` (not a diff that only adds entries with `mayImport: []`) | high | the same |
-| edits `SPEC.md` or `AGENTS.md` without changing a rule (a Check line, an example, the preamble) | by the rows below | a file is not a decision (dk, 2026-10-16) |
-| deletes lines from a Go test file, and no other row names dk or a bot | low | claude |
-| changes no code (markdown and Go tests are not counted) | none | no one; green CI is enough |
-| no score: snipe could not measure, and code changed | medium | a bot under pace, by turn; with none, claude |
-| score 0.50 or more | high | the rotation, then dk; with every bot benched, claude |
-| score 0.25 to under 0.50 | medium | a bot under pace, by turn; with none, claude |
-| score under 0.25, 25 lines of code or more | low | claude |
-| score under 0.25, under 25 lines of code | none | no one; green CI is enough |
+| The change | Level |
+|---|---|
+| changes a rule: a numbered rule or question line in `SPEC.md`, or a bullet in `AGENTS.md`; the rating names it | high |
+| touches `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config, `.github/` or `docs/module-map.yaml` (not a diff that only adds entries with `mayImport: []`) | high |
+| edits `SPEC.md` or `AGENTS.md` without changing a rule (a Check line, an example, the preamble) | by the rows below: a file is not a decision (dk, 2026-10-16) |
+| deletes lines from a Go test file | low |
+| changes no code (markdown and Go tests are not counted) | none |
+| no score: snipe could not measure, and code changed | medium |
+| score 0.50 or more | high |
+| score 0.25 to under 0.50 | medium |
+| score under 0.25, 25 lines of code or more | low |
+| score under 0.25, under 25 lines of code | none |
 
 snipe's score runs from 0 to 1 and has no bands; the cut-offs are sdlc's (snipe's `docs/contracts/risk-json.md`). They are a rough baseline from 2026-10-02, raised to 0.50 on 2026-10-16 when nearly every code PR scored 0.30 to 0.47 and so rated high, and `review.go` notes what they rest on. Change them there as `bin/sdlc --outcomes` shows what holds: high must be reworked more often than medium, or the cut is wrong.
 
-- The banner's next step names the command that asks the bot: a PR comment, or for copilot a review request, so copilot's ask is read from the PR's review requests, not its comments. `bin/sdlc merge <pr>` refuses until that bot has left a review, then until every finding has a reply or a resolution.
-- A review is a review object from the bot's login that is not a refusal (copilot's refusal wordings are in the table above), or codex's comment that it found nothing, which starts `Codex Review:`. The engine reads no other bot prose. A bot that answers with any other comment has not reviewed. A limit notice benches it (above), and the PR's turn then falls among the bots left, or to no one. A bot asked over 20 minutes ago that has not reviewed, whatever it said, is benched for four hours more, counted from the ask, and the banner quotes what it said: a new wording from a bot is then seen the same day, not waited on (dk, 2026-10-17: #507 waited 15h on a review sdlc misread; dk, 2026-10-25: #339 waited on a codex run that hung, so the wait is 20 minutes and the bench four hours).
+## Facts the routing rests on
+
+- High gets a bot because rework comes there: 2 of the last 50 PRs reworked, both high (dk, 2026-10-22). Medium gets a bot under pace because prepaid quota unused is review lost (dk, 2026-10-25). Low gets the pre-push read alone (dk, 2026-10-24).
+- Under pace: codex's window starts at its first use, so a codex with nothing used is under pace.
+- The Claude review runs on the model the rating names (haiku at low, opus at medium and high): a fresh claude reads the PR's diff and posts its findings as one review from dk's login whose first line is `Review: claude/<model>`; a reply from dk's login answers a finding. Its seven-day share is read from its last log into `quota.tsv`; a spent week benches it there, but it still stands in when every bot is benched, and its review then fails and says so.
+- The banner's next step names the command that asks the bot: a PR comment, or for copilot a review request, so copilot's ask is read from the PR's review requests, not its comments.
+- A review is a review object from the bot's login that is not a refusal (copilot's refusal wordings are in the table above), or codex's comment that it found nothing, which starts `Codex Review:`. The engine reads no other bot prose. A bot that answers with any other comment has not reviewed. A bot silent 20 minutes after an ask is benched (R20) whatever it said, and the banner quotes what it said, so a new wording is seen the same day, not waited on (dk, 2026-10-17: #507 waited 15h on a review sdlc misread; dk, 2026-10-25: #339 waited on a codex run that hung, so the wait is 20 minutes and the bench four hours).
 - snipe gives no score when it cannot measure: no changed Go files, a stale or missing index, the branch not fetched, or snipe not installed. No score is not a low score.
 - surmado is not wired: the engine never asks it (dk, 2026-10-13).

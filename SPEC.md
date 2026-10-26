@@ -157,29 +157,51 @@ Check: `TestScenarioShipRunsClauseTests` sees a red test refused; `TestScenarioS
 
 ### Review
 
-Goal: maximize value per review dollar.
+Goal: maximize value per review dollar. Each PR is rated by how hard it is (R16) and goes to one reviewer who is free (R20) and fits its rating (R35).
 
-**R16.** Each PR MUST be rated high, medium, low or none, from what it touches, snipe's risk score for its diff and the lines of code it changes; the table is in `REVIEWERS.md`. The rating and its reason MUST be on the PR, as the `sdlc/review` status on its head commit, so a push is rated again. The rating decides who reviews: at high, the next bot in one rotation, taking turns by PR number among the bots not benched, so no bot ranks above another and each one's quota lasts the month, or a Claude review on opus when every bot is benched, then dk; at medium, the next bot in the same rotation among those under pace (its last quota check usable, its window known and its reset ahead, and the share of quota used below the share of its window gone, or none used), as prepaid quota is spent, not saved, and a bot asked keeps the PR until it is benched; otherwise at medium and low, the pre-push read (R26) as the review (R35); no one at none, where green CI is enough. A PR rated high that changes no code goes to dk alone. A PR that changes a rule, a numbered rule or question in this file or a bullet in `AGENTS.md`, or touches a file on `REVIEWERS.md`'s dk row, is high, and its rating names the rule; an edit to either file that changes no rule is rated like the rest of the PR. A PR that deletes lines from a test MUST be rated low or above, so its pre-push read is its review. No score from snipe is not a low score.
+**R16. How hard.** Each PR MUST be rated high, medium, low or none, by the table in `REVIEWERS.md` (Rating), and its rating and reason MUST be on the PR as the `sdlc/review` status on its head commit, so a push is rated again. The rating comes from:
 
-Check: `TestRate`, `TestRules`, `TestReviewer`, `TestScenarioRating` and `TestScenarioSweepAsksCopilot`; `gh pr checks <n>` shows the rating.
+- a rule change (a numbered rule or question in this file, or a bullet in `AGENTS.md`) or a file on `REVIEWERS.md`'s dk row: high, and the rating names it; an edit to either file that changes no rule is rated like the rest of the PR;
+- otherwise snipe's risk score for the diff and the lines of code it changes; no score is not a low score;
+- a PR that deletes lines from a test is low or above.
+
+Check: `TestRate`, `TestRules` and `TestScenarioRating`; `gh pr checks <n>` shows the rating.
+
+**R20. Who is free.** sdlc MUST know each reviewer's state before it asks one:
+
+- A bot is benched by its limit notice on a PR, until the day the notice names or a default; by its vendor's quota check, until its reset; or by 20 minutes of silence after an ask, for four hours. Only sdlc writes the bench.
+- A bot is under pace when its last check is usable and its share of quota used is below the share of its window gone, or none is used.
+- A check that fails or returns something unexpected is unknown: never usable, and it benches no one.
+- Claude, as the pre-push read (R26) or a Claude review, is always free.
+
+The banner MUST read the last check and call no vendor. It MUST say once when a bot becomes unusable, with the cause and what to do, and show a pace line only while a bot is on pace to run out before its reset. No check spends money, changes a vendor setting or prints a key.
+
+Check: `TestBenched`, `TestBenchNotices`, `TestCubicQuota`, `TestHeadroom`, `TestPaces`, `TestBotNotesOnce`, `TestScenarioBannerBotOnce`, `TestScenarioSweepBenchesOnQuota`, `TestScenarioSweepBenchesOnLimitNotice`, `TestScenarioSweepPassesOverSilentBot`, `TestScenarioSweepAsksWhenQuotaUnknown` and `TestScenarioSweepAsksCubicWhenItsKeyFails`.
+
+**R35. Who reviews.** Each PR MUST get one reviewer: the best one free for its rating, spending prepaid quota before it lapses.
+
+- none: no one; green CI is enough.
+- low: the pre-push read.
+- medium: a bot under pace, else the pre-push read.
+- high: a bot not benched, else a Claude review on opus; then dk. A high PR that changes no code and deletes no test goes to dk alone.
+
+Bots take turns by PR number among those that qualify, so each one's quota lasts the month, and a bot asked keeps the PR until it is benched. A PR opened without `sdlc ship` has no pre-push read and gets a Claude review in its place.
+
+Check: `TestReviewer`, `TestReviewerHeadroom`, `TestScenarioSweep` and `TestScenarioSweepAsksCopilot`.
+
+**R36.** `sdlc --outcomes` MUST show each reviewer's addressed rate and cost per addressed finding over the last 20 merged PRs it reviewed, its escape ratio, and the rework rate by rating. A PR merged without the reviewer its rating called for, because none was free, MUST get a one-line note saying so.
+
+Check: `TestAddressed`, `TestEscapes`, `TestRework`, `TestOutcomesFailsOnUnreadRating` and `TestScenarioReportNotesMergeWithNoBot`.
 
 **R26.** A change MUST count as done only when an agent that did not build it has verified it against the bead's acceptance criteria (nug 2b87869c41a9). The builder MAY write the tests: the acceptance criteria, then tests, then code, until green. The verifier MUST start from the acceptance criteria, not the builder's tests; judge both the code and whether the tests under- or over-specify each clause; read them as run, since `make check` runs them just before the pre-push read; and MAY add independent tests. The builder MUST NOT change the verifier's tests or evidence to make the change pass. Tests written first by a separate author are an escalation for high-risk work, not the default.
 
 Check: `TestShipVerifiesClauses`, `TestReviewModel`, `TestFindings`: the pre-push review judges each acceptance clause, and a clause not met or not judged stops the push unless declined. A review that cannot run refuses nothing, as R22's title read, and the section lists each clause not judged (`TestScenarioShipRefusesUnreviewed`). sdlc ship alone writes the Pre-push review section.
 
-**R35.** At low, and at medium while no bot in the rotation is under pace (R16), the pre-push read (R26) MUST stand as the PR's review, and sdlc MUST ask no other reviewer; a PR opened without sdlc ship has no pre-push read and gets a Claude review; at high the rotation stands.
-
-Check: `TestReviewer` gives a low or medium PR no reviewer after a pre-push read; `TestReviewerHeadroom` gives a medium PR a bot under pace, keeps one asked, and gives a low PR none; `TestHeadroom`; `TestScenarioSweep` asks none.
-
 ### Working while dk is away
 
-**R18.** `sdlc sweep`, when called, MUST give each open PR the step `sdlc merge` and the report give it: merge it, ask the next bot in the rotation (R16), passing over one benched and one asked that has not answered in 20 minutes, have a builder rebase it onto main when it conflicts, fix its CI when it fails, or answer its findings (twice at most), bring a PR behind main up to date (`gh pr update-branch`) and, once its CI has run, give it its step again, skip a draft, or leave it for dk. It MUST then build the beads the report would name next, one at a time, each through to a PR, within its limits on beads, minutes and dollars. It MUST NOT merge a PR dk reviews, but MUST have a builder answer its bot's findings before it is his, as for any PR; a PR that goes to dk alone (R16) it MUST NOT fix. It MUST NOT build a bead that waits on a question. It MUST print one line for each PR and bead: what it did, or why it did not.
+**R18.** `sdlc sweep`, when called, MUST give each open PR the step `sdlc merge` and the report give it: merge it, ask the reviewer R35 names, have a builder rebase it onto main when it conflicts, fix its CI when it fails, or answer its findings (twice at most), bring a PR behind main up to date (`gh pr update-branch`) and, once its CI has run, give it its step again, skip a draft, or leave it for dk. It MUST then build the beads the report would name next, one at a time, each through to a PR, within its limits on beads, minutes and dollars. It MUST NOT merge a PR dk reviews, but MUST have a builder answer its bot's findings before it is his, as for any PR; a PR that goes to dk alone (R35) it MUST NOT fix. It MUST NOT build a bead that waits on a question. It MUST print one line for each PR and bead: what it did, or why it did not.
 
 Check: `TestSweepStep`, `TestToBuild`, `TestScenarioSweep`, `TestScenarioSweepUpdatesBehind`, `TestScenarioSweepAnswersFindings`, `TestScenarioSweepKeepsRoundsAcrossBeads`, `TestScenarioSweepTimeLimit`, `TestScenarioSweepPassesOverSilentBot` and `TestScenarioSweepBenchesOnLimitNotice`.
-
-**R20.** sdlc MUST know each review bot's state before it asks one. A bot's limit notice on a PR MUST bench it until the day the notice names, or a default, with the notice as the reason; only sdlc writes the bench. Before asking, it MUST read the usage of each bot whose vendor reports it and bench one out of quota until its reset; a check that fails or returns something unexpected MUST report unknown, never usable, and bench no one. The banner MUST read the last check and call no vendor. It MUST say once when a bot becomes unusable, with the cause and what to do, and not again for the same cause, and show a pace line only while a bot is on pace to run out before it resets. A PR merged without the bot its rating called for, because none was available, MUST get a one-line note saying so. `--outcomes` MUST show each reviewer's addressed rate and cost per addressed finding over the last 20 merged PRs it reviewed, and its escape ratio, and the rework rate by rating level. No check spends money, changes a vendor setting or prints a key.
-
-Check: `TestBenched`, `TestBenchNotices`, `TestCubicQuota`, `TestScenarioSweepBenchesOnQuota`, `TestScenarioSweepAsksWhenQuotaUnknown`, `TestScenarioSweepAsksCubicWhenItsKeyFails`, `TestBotNotesOnce`, `TestScenarioBannerBotOnce`, `TestPaces`, `TestScenarioReportNotesMergeWithNoBot`, `TestAddressed`, `TestEscapes`, `TestRework` and `TestOutcomesFailsOnUnreadRating`.
 
 **R25.** `sdlc --outcomes` MUST show the rework rate for PRs built from new-shape beads apart from older ones.
 
