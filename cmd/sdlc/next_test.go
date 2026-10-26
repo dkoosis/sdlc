@@ -50,6 +50,7 @@ func TestNext(t *testing.T) {
 		{"a dk PR, then one failing CI: fix it, dk's second", goal, 1, []bead{ready}, []bead{ready}, "fix CI on #8", "build", []pr{dkPR, failing}, "dk reviews and merges #7"},
 		{"a dk PR, then one waiting on CI: the bead, dk's second", goal, 1, []bead{ready}, []bead{ready}, "start e.2", "build", []pr{dkPR, running}, "dk reviews and merges #7"},
 		{"the claimed bead's PR waits on CI: wait, not continue it", goal, 2, []bead{claimed}, nil, "wait for CI on #8", "build", []pr{{Number: 8, Title: "feat: x", Branch: "e.1-a", Checks: running.Checks}}, ""},
+		{"a PR GitHub has not judged, CI running: the bead", goal, 1, []bead{ready}, []bead{ready}, "start e.2", "build", []pr{{Number: 8, Title: "feat: x", Mergeable: "UNKNOWN", Checks: running.Checks}}, ""},
 		{"only PRs that wait: dk's merge, as before", goal, 1, []bead{blocked}, nil, "dk reviews and merges #7", "test", []pr{dkPR, running}, ""},
 		{"only PRs that wait, CI first: wait, dk's second", goal, 1, []bead{blocked}, nil, "wait for CI on #8", "build", []pr{running, dkPR}, "dk reviews and merges #7"},
 	}

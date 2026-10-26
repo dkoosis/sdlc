@@ -140,11 +140,12 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 }
 
 // waits says p waits on dk or on CI, so the agent can do nothing on it
-// now: dk's review, running CI, or a bot's review already asked for. The
+// now: dk's review, running CI (with or without GitHub's word on a
+// conflict), or a bot's review already asked for. The
 // sweep (sweepStep) passes over the same. A title to fix is the agent's.
 func waits(p pr, benched map[string]bool) bool {
 	what, _, _ := waitsOn(p, nil, benched)
-	return slices.Contains([]string{"dk", "running", "wait"}, what) && titleFault(p.Title) == ""
+	return slices.Contains([]string{"dk", "running", "unknown", "wait"}, what) && titleFault(p.Title) == ""
 }
 
 // waitsOn is what an open PR waits on before it may merge, the bot to ask
