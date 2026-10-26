@@ -98,17 +98,35 @@ func TestLandKeepsGoing(t *testing.T) {
 // land merges with --repo, so gh deletes only the remote branch: a local
 // branch switch or delete, which loto refuses while a peer shares the
 // checkout, would fail the merge after GitHub made it and skip settle.
+// It merges only the head merge judged (R41).
 func TestLandLeavesCheckout(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "gh.log")
 	gh := `[ "$1" = repo ] && echo https://ghe.example/o/r && exit 0; echo "$@" >> ` + log
 	fakeBins(t, dir, map[string]string{"gh": gh, "bd": "exit 0", "git": "echo main", "claude": "exit 1"})
-	if _, err := land(context.Background(), pr{Number: 7, Title: "x"}); err != nil {
+	if _, err := land(context.Background(), pr{Number: 7, Title: "x", Head: "abc123"}); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(log)
-	if !strings.Contains(string(got), "pr merge 7 --squash --delete-branch --repo ghe.example/o/r") {
-		t.Errorf("gh calls %q: the merge does not name its repo", got)
+	if !strings.Contains(string(got), "pr merge 7 --squash --delete-branch --repo ghe.example/o/r --match-head-commit abc123") {
+		t.Errorf("gh calls %q: the merge does not name its repo and the head it judged", got)
+	}
+}
+
+// A head pushed after merge judged the PR is not merged: gh refuses, land
+// fails with its error, and settle closes no bead (R41).
+func TestLandRefusesMovedHead(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(dir, "bd.log")
+	// gh refuses only when told which head to match; told nothing, it merges the moved head
+	gh := `[ "$1" = repo ] && echo https://github.com/o/r && exit 0; case "$*" in *"--match-head-commit abc123"*) echo "head branch was modified" >&2; exit 1;; esac`
+	fakeBins(t, dir, map[string]string{"gh": gh, "bd": "echo \"$@\" >> " + log, "git": "echo main", "claude": "exit 1"})
+	_, err := land(context.Background(), pr{Number: 7, Title: "x", Base: "main", Head: "abc123", Body: "Closes: a.1\n"})
+	if err == nil || !strings.Contains(err.Error(), "head branch was modified") {
+		t.Errorf("got %v, want gh's refusal", err)
+	}
+	if got, _ := os.ReadFile(log); len(got) > 0 {
+		t.Errorf("settle ran after the refusal: bd %q", got)
 	}
 }
 
