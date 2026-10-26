@@ -1173,7 +1173,7 @@ func TestScenarioShipRedBeforeGreen(t *testing.T) {
 		}
 		w.write("work/go.mod", "module w\n\ngo 1.21\n")
 		w.write("work/cmd/sdlc/main.go", "package main\n\nfunc main() {}\n\nfunc built() bool { return true }\n")
-		w.write("work/cmd/sdlc/x_test.go", "package main\n\nimport (\n\t\"os\"\n\t\"os/exec\"\n\t\"testing\"\n)\n\nvar _, _ = os.Getenv, exec.Command\n\nfunc TestGreen(t *testing.T) {\n"+test+"\n}\n")
+		w.write("work/cmd/sdlc/x_test.go", "package main\n\nimport (\n\t\"os\"\n\t\"os/exec\"\n\t\"strings\"\n\t\"testing\"\n)\n\nvar _, _, _ = os.Getenv, exec.Command, strings.Contains\n\nfunc TestGreen(t *testing.T) {\n"+test+"\n}\n")
 		w.git("add", "-A")
 		w.git("commit", "-q", "-m", "tests")
 		w.write("gh/pr-view-"+bead+"-gate", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
@@ -1217,8 +1217,9 @@ func TestScenarioShipRedBeforeGreen(t *testing.T) {
 		}
 	})
 	// tidy keeps only a locked worktree, so the run's must be locked while
-	// it runs, and removed after, whether the test passed or failed there.
-	for name, fail := range map[string]string{"locked while it passes": "", "locked while it fails": "\tt.Fatal(\"red\")"} {
+	// it runs, and removed after, whether the test passed or failed there;
+	// the failing one passes on the branch, so ship gets as far as main.
+	for name, fail := range map[string]string{"locked while it passes": "", "locked while it fails": "\tif wd, _ := os.Getwd(); strings.Contains(wd, \"sdlc-main-\") {\n\t\tt.Fatal(\"red\")\n\t}"} {
 		t.Run(name, func(t *testing.T) {
 			w := setup(t, true, "\tout, _ := exec.Command(\"git\", \"worktree\", \"list\", \"--porcelain\").Output()\n\tf, _ := os.OpenFile(os.Getenv(\"WORLD\")+\"/wt\", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)\n\t_, _ = f.Write(out)\n"+fail)
 			got, _ := ship(w, "tests: it checks the lock")
@@ -2277,10 +2278,11 @@ func TestScenarioWrapListsEscapes(t *testing.T) {
 		w.git("add", "-A")
 		w.git("commit", "-q", "-m", c.subject)
 	}
-	w.write("gh/pr-list-merged", "not json")
+	w.write("gh/merged-fails", "")
 	if got, err := w.sdlc("", "wrap"); err != nil || !strings.Contains(got, "escapes not read") {
 		t.Fatalf("a failed read: got %v\n%s", err, got)
 	}
+	must(t, os.Remove(w.dir+"/gh/merged-fails"))
 	w.write("gh/pr-list-merged", `[{"number":3,"title":"fix: a","mergedAt":"2026-01-03T00:00:00Z"},
 {"number":2,"title":"feat: b","mergedAt":"2026-01-02T00:00:00Z"},
 {"number":1,"title":"feat: a","mergedAt":"2026-01-01T00:00:00Z","reviews":[{"author":{"login":"cubic-dev-ai"},"body":"ok"}]}]`)
@@ -2812,8 +2814,10 @@ func TestScenarioBannerReAsk(t *testing.T) {
 	}
 }
 
-// A sweep run from the plugin cache stops at the first merge that installs a
-// newer sdlc: the old copy touches no PR after it (sdlc-sow.30).
+// A sweep run from the plugin cache hands on to the newer sdlc at the first
+// merge that installs one, with the time it has left: the old copy touches
+// no PR after it (sdlc-sow.30, sdlc-we5r). With no bin/sdlc in the newer
+// copy to run, it stops and says so.
 func TestScenarioSweepStopsOnceOutdated(t *testing.T) {
 	w := newWorld(t)
 	w.branch("feat")
@@ -2837,6 +2841,33 @@ func TestScenarioSweepStopsOnceOutdated(t *testing.T) {
 	}
 	if strings.Contains(w.calls(), "pr view 6") {
 		t.Errorf("the outdated sweep went on to #6; calls:\n%s", w.calls())
+	}
+	w.write(".claude/plugins/installed_plugins.json", installed("old"))
+	w.write(".claude/plugins/cache/sdlc/sdlc/new/bin/sdlc", "#!/bin/sh\necho \"new copy: $*\"\n")
+	w.must(w.dir, "chmod", "+x", root+"new/bin/sdlc")
+	got, err = w.run(w.work, "", exe, "sweep", "-t", "0")
+	if want := "#5 feat: x: merged\nnew copy: sweep -t 0 -t 0s"; err != nil || got != want {
+		t.Errorf("hand on: got %v\n%q\nwant %q", err, got, want)
+	}
+}
+
+// An old copy runs the newest installed one in its place, whatever the
+// command, and a current copy runs itself (sdlc-we5r).
+func TestScenarioOldCopyRunsTheNewest(t *testing.T) {
+	w := newWorld(t)
+	root := w.dir + "/.claude/plugins/cache/sdlc/sdlc/"
+	exe := root + "old/.bin/sdlc"
+	w.must(w.dir, "mkdir", "-p", filepath.Dir(exe))
+	w.must(w.dir, "cp", sdlcBin, exe)
+	w.write(".claude/plugins/cache/sdlc/sdlc/new/bin/sdlc", "#!/bin/sh\necho \"new copy: $*\"\n")
+	w.must(w.dir, "chmod", "+x", root+"new/bin/sdlc")
+	w.write(".claude/plugins/installed_plugins.json", `{"version":2,"plugins":{"sdlc@sdlc":[{"installPath":"`+root+`new","lastUpdated":"2026-10-17T04:45:49.942Z"}]}}`)
+	if got, err := w.run(w.work, "", exe, "merge", "7"); err != nil || got != "new copy: merge 7" {
+		t.Errorf("an old copy: got %v\n%q", err, got)
+	}
+	w.write(".claude/plugins/installed_plugins.json", `{"version":2,"plugins":{"sdlc@sdlc":[{"installPath":"`+root+`old","lastUpdated":"2026-10-17T04:45:49.942Z"}]}}`)
+	if got, _ := w.run(w.work, "", exe, "title", "x"); strings.Contains(got, "new copy") {
+		t.Errorf("the copy installed ran another: %q", got)
 	}
 }
 

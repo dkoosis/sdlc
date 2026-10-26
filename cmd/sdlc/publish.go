@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -240,16 +241,25 @@ func installedPlugins(ctx context.Context, dir string) (map[string]installed, er
 	return byID, err
 }
 
-// outdated says, in dk's words, that this sdlc is an old copy, or is "":
-// exe runs from the plugin cache under home, and the copy installed there
-// now is another. Claude Code puts a plugin's bin/ on PATH when the session
-// starts, so an update since (freshen) leaves the session on the old copy
-// until it restarts; that copy can misread a PR and wait on it for good.
-// A run from a checkout is never outdated.
+// outdated says, in dk's words, that this sdlc is an old copy, or is "".
 func outdated(exe, home string) string {
+	root, at := newer(exe, home)
+	if root == "" {
+		return ""
+	}
+	return "sdlc was updated " + at.Local().Format("on Jan 2 at 15:04") + ", after this session started, and this session still runs the old copy, which can misread PRs and reviews: restart Claude Code to use the new one"
+}
+
+// newer is the root of the sdlc installed in place of exe, and when it
+// was installed, or "": exe runs from the plugin cache under home, and the
+// copy installed there now is another. Claude Code puts a plugin's bin/ on
+// PATH when the session starts, so an update since (freshen) leaves the
+// session on the old copy until it restarts; that copy can misread a PR and
+// wait on it for good. A run from a checkout has none.
+func newer(exe, home string) (string, time.Time) {
 	plugins := filepath.Join(home, ".claude", "plugins")
 	if !strings.HasPrefix(exe, filepath.Join(plugins, "cache")+string(filepath.Separator)) {
-		return ""
+		return "", time.Time{}
 	}
 	root := filepath.Dir(filepath.Dir(exe)) // exe is <root>/.bin/sdlc
 	data, _ := os.ReadFile(filepath.Join(plugins, "installed_plugins.json"))
@@ -260,24 +270,47 @@ func outdated(exe, home string) string {
 		} `json:"plugins"`
 	}
 	if decode(string(data), &list) != nil {
-		return ""
+		return "", time.Time{}
 	}
 	for _, copies := range list.Plugins {
-		var newer *time.Time
-		for _, c := range copies {
+		found := -1
+		for i, c := range copies {
 			if c.Path == root {
-				newer = nil
+				found = -1
 				break
 			}
 			if filepath.Dir(c.Path) == filepath.Dir(root) {
-				newer = &c.Updated
+				found = i
 			}
 		}
-		if newer != nil {
-			return "sdlc was updated " + newer.Local().Format("on Jan 2 at 15:04") + ", after this session started, and this session still runs the old copy, which can misread PRs and reviews: restart Claude Code to use the new one"
+		if found >= 0 {
+			return copies[found].Path, copies[found].Updated
 		}
 	}
-	return ""
+	return "", time.Time{}
+}
+
+// handOff is the command line that runs the newest installed sdlc in place
+// of exe, with args, or nil when exe is that copy or a checkout's.
+func handOff(exe, home string, args []string) []string {
+	root, _ := newer(exe, home)
+	if root == "" {
+		return nil
+	}
+	bin := filepath.Join(root, "bin", "sdlc")
+	if _, err := os.Stat(bin); err != nil {
+		return nil
+	}
+	return append([]string{bin}, args...)
+}
+
+// selfHandOff runs handOff's command line in place of this process, so a
+// session left on an old copy runs the new one; it returns only when there
+// is none, or the exec fails.
+func selfHandOff(args []string) {
+	if argv := handOff(selfPath(), os.Getenv("HOME"), args); argv != nil {
+		_ = syscall.Exec(argv[0], argv, os.Environ())
+	}
 }
 
 // stray says that the sdlc on PATH, onPath, is a copy apart from the

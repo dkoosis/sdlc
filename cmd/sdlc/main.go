@@ -49,6 +49,7 @@ type CLI struct {
 var version = "dev"
 
 func main() {
+	selfHandOff(os.Args[1:])
 	var cli CLI
 	k := kong.Parse(&cli, kong.Description("What are we doing, and what is the next step? With no command, sdlc prints the report: the North Star, the current epic, the last session's recap and the next step."), kong.Vars{"version": version})
 	ctx, out := context.Background(), os.Stdout

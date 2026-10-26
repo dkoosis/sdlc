@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/alecthomas/kong"
 )
 
 // Each repo shape names the plugins a PR touched: a marketplace of folders
@@ -150,6 +152,48 @@ func TestOutdated(t *testing.T) {
 	v := view{star: link{text: "s"}, stale: "sdlc was updated", next: step{stage: "build", do: "x", why: "y"}}
 	if got := banner(v, plain, 80); !strings.HasPrefix(got, "⚠ sdlc was updated\n\n▌ ★ s\n") {
 		t.Errorf("the banner says it first: %q", got)
+	}
+	// an old copy runs the newest one's bin/sdlc with the same arguments,
+	// once that is there; the copy installed, and a checkout, run themselves
+	args := []string{"sweep", "-t", "30m"}
+	if got := handOff(exe, home, args); got != nil {
+		t.Errorf("no bin/sdlc in the newer copy: got %q", got)
+	}
+	bin := filepath.Join(newer, "bin", "sdlc")
+	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := handOff(exe, home, args), append([]string{bin}, args...); !slices.Equal(got, want) {
+		t.Errorf("an old copy\n got %q\nwant %q", got, want)
+	}
+	if got := handOff(filepath.Join(newer, ".bin", "sdlc"), home, args); got != nil {
+		t.Errorf("the copy installed: got %q", got)
+	}
+	if got := handOff("/Users/dk/Projects/dk/sdlc/.bin/sdlc", home, args); got != nil {
+		t.Errorf("a checkout: got %q", got)
+	}
+}
+
+// A sweep that hands on gives the next copy only the time it has left,
+// as the last -t, which kong takes.
+func TestSweepArgs(t *testing.T) {
+	got := sweepArgs([]string{"sweep", "-t", "2h"}, 41*time.Minute+500*time.Millisecond)
+	if want := []string{"sweep", "-t", "2h", "-t", "41m1s"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	var cli CLI
+	p, err := kong.New(&cli)
+	if err == nil {
+		_, err = p.Parse(got)
+	}
+	if err != nil || cli.Sweep.T != 41*time.Minute+time.Second {
+		t.Errorf("kong read -t as %v: %v", cli.Sweep.T, err)
+	}
+	if got := sweepArgs([]string{"sweep"}, -time.Minute); !slices.Equal(got, []string{"sweep", "-t", "0s"}) {
+		t.Errorf("no time left: got %q", got)
 	}
 }
 

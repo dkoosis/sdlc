@@ -30,7 +30,8 @@ type Sweep struct {
 	Dollars float64       `default:"5" help:"The most one builder may spend, in dollars."`
 	Builder string        `default:"opus" enum:"opus,fable,haiku" help:"The model Claude Code builds on: opus by default, good enough for everyday coding at less than fable; fable for tougher work; haiku for the cheapest."`
 	status  *progress
-	vault   string // where the project's terms are read (--vault)
+	vault   string    // where the project's terms are read (--vault)
+	end     time.Time // when it stops starting beads
 }
 
 func (s Sweep) run(ctx context.Context, out io.Writer) error {
@@ -42,7 +43,8 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	s.status = newProgress(ctx)
-	rounds := map[int]int{}
+	s.end = time.Now().Add(s.T)
+	rounds := s.status.Rounds
 	err := s.sweepPRs(ctx, out, nil, rounds)
 	if err == nil {
 		err = s.build(ctx, out, rounds)
@@ -58,8 +60,8 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 
 // sweepPRs gives each open PR, oldest first, drafts skipped, its step; with
 // only, just the PRs it names. rounds counts each PR's rounds of fixes
-// across the sweep. An old copy of sdlc (outdated) touches none, and a
-// merge that installs a newer one stops it before the next PR.
+// across the sweep. A merge that installs a newer sdlc hands the sweep to
+// it before the next PR (handOn).
 func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, rounds map[int]int) error {
 	nums, err := watchedPRs(ctx)
 	if err != nil {
@@ -72,8 +74,8 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 		if only != nil && !only[n] {
 			continue
 		}
-		if old := selfOutdated(); old != "" {
-			return errors.New(old)
+		if err := s.handOn(); err != nil {
+			return err
 		}
 		line, d := s.sweepPR(ctx, out, strconv.Itoa(n), bench, rounds)
 		if err := write(out, line+"\n"); err != nil {
@@ -87,21 +89,38 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 	return nil
 }
 
+// handOn runs the sweep on in the newest installed sdlc, with the time it
+// has left, once this copy is old (outdated); it returns only when that
+// cannot run, with why.
+func (s Sweep) handOn() error {
+	old := selfOutdated()
+	if old == "" {
+		return nil
+	}
+	selfHandOff(sweepArgs(os.Args[1:], time.Until(s.end)))
+	return errors.New(old)
+}
+
+// sweepArgs is args with -t set to left, as the sweep it hands on to has
+// only the time this one has left.
+func sweepArgs(args []string, left time.Duration) []string {
+	return append(slices.Clone(args), "-t", max(left, 0).Round(time.Second).String())
+}
+
 // build runs the builder on the bead to build next, one at a time, back on
 // main between beads, starting another while s.T has time left; a builder
 // gets the shorter of s.Minutes and what is left. After each bead it gives
 // the PRs it has shipped their step again, so findings bots left on them
 // while it ran are answered before it ends (sdlc-sow.22). Before each, it
-// closes the beads merged PRs close. It stops while main's CI is red, once
-// sdlc is an old copy (outdated), as a merge in sdlc's own repo makes it,
-// and at the first bead whose builder leaves the checkout dirty.
+// closes the beads merged PRs close. It hands on to a newer sdlc, as a
+// merge in sdlc's own repo installs (handOn). It stops while main's CI is
+// red, and at the first bead whose builder leaves the checkout dirty.
 func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) error {
-	tried, shipped := map[string]bool{}, map[int]bool{}
-	end := time.Now().Add(s.T)
-	s.status.ends(end)
-	for left := s.T; left > 0; left = time.Until(end) {
-		if old := selfOutdated(); old != "" {
-			return errors.New(old)
+	tried, shipped := s.status.Tried, map[int]bool{}
+	s.status.ends(s.end)
+	for left := s.T; left > 0; left = time.Until(s.end) {
+		if err := s.handOn(); err != nil {
+			return err
 		}
 		s.Minutes = min(s.Minutes, left.Minutes())
 		closed, err := closeMergedBeads(ctx)
@@ -781,6 +800,10 @@ type progress struct {
 	Done   []item  `json:"done"`
 	Spent  float64 `json:"spent"` // the finished builders' cost; one that cannot say adds 0
 	Ended  *string `json:"ended"` // the closing line, as the sweep prints it
+	// what the sweep must not do again, which a hand-on carries over: each
+	// PR's rounds of fixes, and the beads it has tried
+	Rounds map[int]int     `json:"rounds,omitempty"`
+	Tried  map[string]bool `json:"tried,omitempty"`
 }
 
 // item is a PR or bead the sweep is on, with when it started, or is done
@@ -803,9 +826,18 @@ func sweepStatus(common string) string {
 	return filepath.Join(filepath.Dir(sweepLog("")), strings.ReplaceAll(common, "/", "%")+".json")
 }
 
+// newProgress starts the sweep's status file. A sweep handed on (handOn)
+// is the same process, its file not ended, and keeps what it has done,
+// spent, fixed and tried.
 func newProgress(ctx context.Context) *progress {
 	common, _ := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
-	p := &progress{PID: os.Getpid(), Repo: filepath.Dir(common), Common: common, Done: []item{}}
+	p := &progress{PID: os.Getpid(), Repo: filepath.Dir(common), Common: common, Done: []item{}, Rounds: map[int]int{}, Tried: map[string]bool{}}
+	var was progress
+	if data, err := os.ReadFile(sweepStatus(common)); err == nil && json.Unmarshal(data, &was) == nil && was.PID == p.PID && was.Ended == nil {
+		p.Done, p.Spent = append(p.Done, was.Done...), was.Spent
+		maps.Copy(p.Rounds, was.Rounds)
+		maps.Copy(p.Tried, was.Tried)
+	}
 	p.save()
 	return p
 }
