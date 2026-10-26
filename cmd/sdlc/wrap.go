@@ -153,7 +153,7 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	root, _ := command(ctx, "git", "rev-parse", "--show-toplevel")
+	root, _ := repoRoot(ctx)
 	return write(out, "wrap, since "+since+"\n"+g.render()+newEscapes(ctx, root, since)+coldRead(ctx, northStar(ctx, root).text, since))
 }
 
@@ -265,7 +265,7 @@ func cleanUp(ctx context.Context, unattended, fetch bool) (removed, unsaved []st
 	if lerr == nil {
 		repair, err := exec.CommandContext(ctx, "loto", "doctor", "-repair").CombinedOutput()
 		if err != nil {
-			msg := strings.Join(strings.Fields(string(repair)), " ")
+			msg := oneLine(string(repair))
 			rerr = fmt.Errorf("loto doctor -repair: %w %s", err, msg)
 		} else {
 			removed = doctorRemoved(string(repair))

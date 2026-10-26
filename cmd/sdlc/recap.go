@@ -313,17 +313,23 @@ func (t *transcript) readTurn(line string, pending map[string]int, last *string)
 			continue
 		}
 		delete(pending, p.ToolUseID)
-		var text string
-		if json.Unmarshal(p.Content, &text) != nil {
-			var blocks []part
-			_ = json.Unmarshal(p.Content, &blocks)
-			for _, b := range blocks {
-				text += b.Text
-			}
-		}
-		answers := answered.FindAllStringSubmatch(text, -1)
+		answers := answered.FindAllStringSubmatch(toolText(p.Content), -1)
 		t.asks[i].confirm = len(answers) > 0 && !slices.ContainsFunc(answers, func(a []string) bool { return !strings.Contains(a[1], "(Recommended)") })
 	}
+}
+
+// toolText is a tool result's text: its content is a string, or text blocks.
+func toolText(content json.RawMessage) string {
+	var text string
+	if json.Unmarshal(content, &text) == nil {
+		return text
+	}
+	var blocks []struct{ Text string }
+	_ = json.Unmarshal(content, &blocks)
+	for _, b := range blocks {
+		text += b.Text + "\n"
+	}
+	return text
 }
 
 // answered finds each answer in an AskUserQuestion result, which reads

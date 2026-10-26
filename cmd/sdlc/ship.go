@@ -247,7 +247,7 @@ func withSection(body, section string) string {
 // makeCheck runs make check, in a repo with a Makefile, and when it fails
 // says so with the last 20 lines it printed, the failing target's.
 func makeCheck(ctx context.Context) error {
-	root, err := command(ctx, "git", "rev-parse", "--show-toplevel")
+	root, err := repoRoot(ctx)
 	if err != nil {
 		return err
 	}
@@ -285,20 +285,15 @@ func clauseTests(ctx context.Context, names []string) (string, error) {
 	if len(names) == 0 {
 		return "", nil
 	}
-	root, err := command(ctx, "git", "rev-parse", "--show-toplevel")
+	root, err := repoRoot(ctx)
 	if err != nil {
 		return "", err
 	}
-	run, cancel := context.WithTimeout(ctx, clauseWait)
-	defer cancel()
-	args := append([]string{"test", "-v", "-count=1", "-run", "^(" + strings.Join(names, "|") + ")$"}, testDirs(root, names)...)
-	cmd := exec.CommandContext(run, "go", args...)
-	cmd.Dir, cmd.WaitDelay = root, time.Second // the test binary may outlive a killed go
-	got, err := cmd.CombinedOutput()
-	if run.Err() != nil {
+	got, late, err := goTest(ctx, root, names, testDirs(root, names))
+	if late {
 		return "clause tests did not finish in " + clauseWait.String() + ": stopped; shipped untested\n", nil
 	}
-	ran := results(string(got))
+	ran := results(got)
 	var failed, missing []string
 	for _, n := range names {
 		switch ran[n] {
@@ -308,9 +303,8 @@ func clauseTests(ctx context.Context, names []string) (string, error) {
 			missing = append(missing, n)
 		}
 	}
-	lines := strings.Split(strings.TrimRight(string(got), "\n"), "\n")
 	if err != nil && len(failed) == 0 {
-		return "clause tests did not run: " + strings.Join(strings.Fields(cmp.Or(lines[len(lines)-1], err.Error())), " ") + "\n", nil
+		return "clause tests did not run: " + lastLine(got, err) + "\n", nil
 	}
 	var faults []string
 	if len(failed) > 0 {
@@ -322,7 +316,26 @@ func clauseTests(ctx context.Context, names []string) (string, error) {
 	if len(faults) == 0 {
 		return "clause tests pass: " + strings.Join(names, ", ") + "\n", nil
 	}
+	lines := strings.Split(strings.TrimRight(got, "\n"), "\n")
 	return "", errors.New("not shipped: " + strings.Join(faults, "; ") + "\n" + strings.Join(lines[max(0, len(lines)-20):], "\n"))
+}
+
+// goTest runs names in dirs as one go test from dir, verbose and uncached;
+// late says it ran past clauseWait and was stopped.
+func goTest(ctx context.Context, dir string, names, dirs []string) (out string, late bool, err error) {
+	run, cancel := context.WithTimeout(ctx, clauseWait)
+	defer cancel()
+	args := append([]string{"test", "-v", "-count=1", "-run", "^(" + strings.Join(names, "|") + ")$"}, dirs...)
+	cmd := exec.CommandContext(run, "go", args...)
+	cmd.Dir, cmd.WaitDelay = dir, time.Second // the test binary may outlive a killed go
+	got, err := cmd.CombinedOutput()
+	return string(got), run.Err() != nil, err
+}
+
+// lastLine is the last line out printed, or err when it printed nothing, on one line.
+func lastLine(out string, err error) string {
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	return oneLine(cmp.Or(lines[len(lines)-1], err.Error()))
 }
 
 // redFirst runs each of names the branch's diff against origin/main adds
@@ -337,7 +350,7 @@ func (s Ship) redFirst(ctx context.Context, names []string) (string, error) {
 	if err != nil {
 		return "red before green not checked: " + err.Error() + "; shipped unchecked\n", nil
 	}
-	root, err := command(ctx, "git", "rev-parse", "--show-toplevel")
+	root, err := repoRoot(ctx)
 	if err != nil {
 		return "red before green not checked: " + err.Error() + "; shipped unchecked\n", nil
 	}
@@ -504,8 +517,6 @@ func onMain(ctx context.Context, root string, tests []string) (string, error) {
 			return "", err
 		}
 	}
-	run, cancel := context.WithTimeout(ctx, clauseWait)
-	defer cancel()
 	var dirs []string // only the packages the branch changed: a same-named test elsewhere is not the branch's
 	for _, d := range testDirs(root, tests) {
 		if slices.ContainsFunc(strings.Fields(files), func(f string) bool { return pkgDir(f) == d }) {
@@ -515,20 +526,15 @@ func onMain(ctx context.Context, root string, tests []string) (string, error) {
 	if len(dirs) == 0 {
 		dirs = []string{"./..."}
 	}
-	args := append([]string{"test", "-v", "-count=1", "-run", "^(" + strings.Join(tests, "|") + ")$"}, dirs...)
-	cmd := exec.CommandContext(run, "go", args...)
-	cmd.Dir, cmd.WaitDelay = dir, time.Second
-	got, err := cmd.CombinedOutput()
-	out := string(got)
+	out, late, err := goTest(ctx, dir, tests, dirs)
 	var exit *exec.ExitError
 	switch {
-	case run.Err() != nil:
+	case late:
 		return "", errors.New("it did not finish in " + clauseWait.String())
 	case err == nil, errors.As(err, &exit) && (testResult.MatchString(out) || strings.Contains(out, "[build failed]") || strings.Contains(out, "[setup failed]")):
 		return out, nil
 	}
-	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
-	return "", errors.New(strings.Join(strings.Fields(cmp.Or(lines[len(lines)-1], err.Error())), " "))
+	return "", errors.New(lastLine(out, err))
 }
 
 var (
@@ -667,7 +673,7 @@ func (s Ship) declined(titles []string) (string, bool) {
 // cached copy whose version did not move. A manifest with no version is
 // versioned by its commit, so every merge moves it.
 func bumpPlugins(ctx context.Context) error {
-	root, err := command(ctx, "git", "rev-parse", "--show-toplevel")
+	root, err := repoRoot(ctx)
 	if err != nil {
 		return err
 	}
@@ -889,7 +895,7 @@ func postReview(ctx context.Context, p pr, rd reading) error {
 			err = post("/comments", map[string]any{"path": p.Files[0].Path, "subject_type": "file", "body": fmt.Sprintf("%s\n\nat %s:%d, outside this PR's diff", c["body"], f.Path, f.Line)})
 		}
 		if err != nil {
-			failed = append(failed, fmt.Sprintf("%s %s:%d %s: %s", f.Severity, f.Path, f.Line, f.Title, strings.Join(strings.Fields(err.Error()), " ")))
+			failed = append(failed, fmt.Sprintf("%s %s:%d %s: %s", f.Severity, f.Path, f.Line, f.Title, oneLine(err.Error())))
 		}
 	}
 	if len(failed) > 0 {

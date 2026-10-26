@@ -94,7 +94,7 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 	if cli.Hook && !sdlcSession(ctx) {
 		return nil
 	}
-	root, err := command(ctx, "git", "rev-parse", "--show-toplevel")
+	root, err := repoRoot(ctx)
 	if err != nil {
 		return err
 	}
@@ -117,7 +117,7 @@ func sdlcSession(ctx context.Context) bool {
 	if os.Getenv("SDLC_HEADLESS") != "" || strings.HasPrefix(os.Getenv("CLAUDE_CODE_ENTRYPOINT"), "sdk") {
 		return false
 	}
-	top, err := command(ctx, "git", "rev-parse", "--show-toplevel")
+	top, err := repoRoot(ctx)
 	if err != nil {
 		return false
 	}
@@ -164,25 +164,30 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 	} else {
 		star = northStar(ctx, root)
 	}
+	// the recap and the width need nothing from report, so they read beside it
+	recap, width := make(chan string, 1), make(chan int, 1)
+	go func() {
+		dir, _ := os.Getwd()
+		var in io.Reader
+		if cli.Hook {
+			in = os.Stdin
+		}
+		recap <- lastRecap(transcripts(os.Getenv("HOME"), dir), session(in)) // the session's own recaps are not shown
+	}()
+	go func() { width <- termWidth(ctx) }()
 	v, err := report(ctx, star)
 	if err != nil {
 		return "", "", err
 	}
 	v.repo = root
-	dir, _ := os.Getwd()
-	var in io.Reader
-	if cli.Hook {
-		in = os.Stdin
-	}
-	// the session's own recaps are not shown
-	v.recap = lastRecap(transcripts(os.Getenv("HOME"), dir), session(in))
+	v.recap = <-recap
 	if page != "" {
 		v.next = step{} // the morning is dk's, not bd's
 	}
 	if cli.Hook {
-		shown = short(v, bannerStyle(), termWidth(ctx))
+		shown = short(v, bannerStyle(), <-width)
 	} else {
-		shown = banner(v, bannerStyle(), termWidth(ctx))
+		shown = banner(v, bannerStyle(), <-width)
 	}
 	return shown, banner(v, plain, 80) + page, nil
 }
@@ -466,6 +471,14 @@ func command(ctx context.Context, name string, args ...string) (string, error) {
 	}
 	return strings.TrimSpace(string(out)), nil
 }
+
+// repoRoot is the top of the checkout the command runs in.
+func repoRoot(ctx context.Context) (string, error) {
+	return command(ctx, "git", "rev-parse", "--show-toplevel")
+}
+
+// oneLine is s with each run of whitespace, newlines too, as one space.
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 func exists(path string) bool {
 	_, err := os.Stat(path)

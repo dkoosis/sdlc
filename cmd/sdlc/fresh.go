@@ -71,8 +71,7 @@ func (v verdict) String() string {
 	if !*v.Met {
 		met = "not met"
 	}
-	one := func(s string) string { return strings.Join(strings.Fields(s), " ") }
-	return fmt.Sprintf("%s: %s: %s; tests: %s", met, v.Clause, one(v.Proof), one(v.Tests))
+	return fmt.Sprintf("%s: %s: %s; tests: %s", met, v.Clause, oneLine(v.Proof), oneLine(v.Tests))
 }
 
 // run prints each finding, then the review's cost, time and model, and
