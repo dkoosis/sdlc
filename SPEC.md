@@ -82,9 +82,9 @@ Check: `skills/task/references/title.md` states the rule. No test checks a bead'
 - When sdlc wrap runs, it MUST read each bead title written or changed in the session so and print each the reader flags with its reason.
 - `sdlc title` MUST give one title the same read, for the task, epic and bug recipes to run before `bd create`.
 - No read blocks writing a bead.
-- `sdlc ship` MUST keep its cold read's flag on its branch: the better title the reader gave, or a title that passed or was declined, passes with no read, also when ship runs again, and any other title is read with that flag, so a fresh reader cannot flag its own suggestion.
+- `sdlc ship` MUST keep its cold read's flag on its branch: the better title the reader gave, or a title that passed or was declined, passes with no read, also when ship runs again, and any other title is read with that flag, so a new cold read cannot flag its own suggestion.
 
-Check: `TestScenarioShipReadsTitle` sees a flagged title refused, declined, and shipped when the reader fails; `TestScenarioWrapColdRead` plants a part-for-whole title, sees it flagged with its reason, and sees wrap still exit 0 when the reader fails; `TestScenarioTitle` sees a flagged title exit 1 with the reason, and a passing one and a failed read each exit 0 and say so; `TestScenarioTitleKeepsItsFlag` sees the reader's better title pass unread, a second title read with the first's flag, a passed or declined title pass unread when ship runs again, and the flag not read by `sdlc title`, after a `--despite`, or on another branch.
+Check: `TestScenarioShipReadsTitle` sees a flagged title refused, declined, and shipped when the reader fails; `TestScenarioWrapColdRead` plants a part-for-whole title, sees it flagged with its reason, and sees wrap still exit 0 when the reader fails; `TestScenarioTitle` sees a flagged title exit 1 with the reason, and a passing one and a failed read each exit 0 and say so; `TestScenarioTitleKeepsItsFlag` sees the reader's better title pass unread, a second cold read with the first's flag, a passed or declined title pass unread when ship runs again, and the flag not read by `sdlc title`, after a `--despite`, or on another branch.
 
 **R37.** A project's words MUST be its term nugs, `projects/dk/<repo>/terms/<word>.md` in the vault, one per word: the word, one line of meaning, and an `Avoid:` line of phrases wrong in every context. No file in the repo copies them.
 
@@ -105,7 +105,7 @@ Check: `TestSkillsWriteTerseBeads` holds the task exemplar to a `Meets:` line na
 
 - the goal: the project's North Star, and the epic's goal and acceptance criteria;
 - the state: each epic's stage, its artifacts and beads, and code health and activity (Snipe, Git, GitHub);
-- where the last session left off: its last recap, dated.
+- where the last session left off: its handoff, dated.
 
 Check: `TestBanner`, `TestBannerPRsAndNotes`, `TestNoRemote`, `TestLastRecap` and `TestBannerRecapWithoutEpic`; the tests run with no model and no network. Snipe's risk score routes review (R16); its code health is not in the report yet (Q2).
 

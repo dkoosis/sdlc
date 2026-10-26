@@ -110,7 +110,7 @@ func TestChanged(t *testing.T) {
 // otherwise (#2, with no later commit). A paid bot's review costs its
 // monthly fee over its reviews that month: cubic's two in October are $20
 // each, $40 for its one addressed finding. The pre-push review is read back
-// from the PR body, its cost over what it fixed; a Claude PR review with
+// from the PR body, its cost over what it fixed; a Claude review with
 // no cost on the PR, and dk, are not priced.
 func TestAddressed(t *testing.T) {
 	oct := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
