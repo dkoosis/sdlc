@@ -30,6 +30,7 @@ type Sweep struct {
 	Dollars float64       `default:"5" help:"The most one builder may spend, in dollars."`
 	Builder string        `default:"opus" enum:"opus,fable,haiku" help:"The model Claude Code builds on: opus by default, good enough for everyday coding at less than fable; fable for tougher work; haiku for the cheapest."`
 	status  *progress
+	vault   string // where the project's terms are read (--vault)
 }
 
 func (s Sweep) run(ctx context.Context, out io.Writer) error {
@@ -385,14 +386,14 @@ func narrate(stream io.Reader, out io.Writer) (took, result string, cost float64
 }
 
 // buildPrompt is what a builder is told: one bead, through to its PR, with
-// no one to ask.
-func buildPrompt(b bead) string {
+// no one to ask, and terms, the project's terms as termsPrompt lists them.
+func buildPrompt(b bead, terms string) string {
 	return "Build bead " + b.ID + " (" + b.Title + ") through to its PR. No one is watching, so ask no questions.\n" +
 		"1. Start it: sdlc start " + b.ID + ". It prints the bead, claims it and makes its branch from origin/main.\n" +
 		"2. Write the tests its acceptance criteria name, then the code, until make check passes.\n" +
 		"3. Stage the work, write its message and body with /sdlc:ship, and commit and open the PR: sdlc ship --commit <file> --closes " + b.ID + ". Do not merge it. " + shipGate + "\n" +
 		"4. If it cannot be built without a decision from dk, build nothing; add a comment saying what is needed: bd comments add " + b.ID + " \"…\".\n" +
-		"Leave no uncommitted changes."
+		"Leave no uncommitted changes.\n" + terms
 }
 
 // shipGate is what a builder is told of ship's refusals (sdlc-c6t.3).
@@ -557,7 +558,7 @@ func headless(ctx context.Context, dir string, argv []string, prompt string, log
 // built runs the builder on b and says what came of it, the number of
 // the PR it shipped, and whether it did.
 func (s Sweep) built(ctx context.Context, out io.Writer, b bead) (string, int, bool) {
-	fail, took := s.runBuilder(ctx, out, b.ID, buildPrompt(b))
+	fail, took := s.runBuilder(ctx, out, b.ID, buildPrompt(b, termsPrompt(projectTerms(ctx, s.vault))))
 	if fail != "" {
 		return fail, 0, false
 	}

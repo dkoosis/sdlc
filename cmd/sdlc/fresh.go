@@ -26,6 +26,7 @@ type Review struct {
 	dir     string   // the checkout claude reads; "" is this one
 	branch  string   // the branch read in dir, named to the reviewer when dir is detached at a PR's head
 	clauses []string // the acceptance clauses the reviewer judges, word for word (ship's, R26)
+	vault   string   // where the project's terms are read; "" gives the reviewer none
 }
 
 // reviewWait is the longest a review may run before it is stopped.
@@ -226,7 +227,7 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 	if r.branch != "" {
 		prompt += " The branch is " + r.branch + "."
 	}
-	prompt += "\n"
+	prompt += "\n" + termsPrompt(projectTerms(ctx, r.vault))
 	if len(r.clauses) > 0 {
 		prompt += "make check has passed at HEAD. Judge each of these acceptance clauses (Each clause):\n- " + strings.Join(r.clauses, "\n- ") + "\n"
 	}

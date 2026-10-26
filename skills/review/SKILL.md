@@ -52,6 +52,10 @@ behaves is a finding only once you have read that behaviour.
 A defect on a path no test reaches (`snipe tests`) is one step more
 severe: a P2 becomes a P1.
 
+When you are given the project's terms, a line the diff adds that uses a
+phrase a term avoids, uses a term in another sense, or brings in a new term
+of art with no term of its own is a P3.
+
 ## Each clause
 
 When you are given acceptance clauses, judge each one; the push waits on
