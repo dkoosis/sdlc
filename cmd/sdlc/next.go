@@ -178,10 +178,10 @@ func (s state) next() step {
 }
 
 // toBuild is the bead to build next: one already started, then one bd says
-// is ready; never one that waits on dk, or one in skip. The banner and the
-// sweep both build from it.
+// is ready; never one that waits on dk, one with an open PR, which is
+// shipped, or one in skip. The banner and the sweep both build from it.
 func (s state) toBuild(skip map[string]bool) (bead, bool) {
-	can := func(b bead) bool { return !needsDK(b) && !skip[b.ID] }
+	can := func(b bead) bool { return !needsDK(b) && !skip[b.ID] && prFor(s.prs, b.ID) == nil }
 	for _, b := range s.open {
 		if b.Status == "in_progress" && can(b) {
 			return b, true
