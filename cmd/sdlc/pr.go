@@ -301,14 +301,19 @@ func mainRed(ctx context.Context) string {
 	return "check.yml"
 }
 
-// mergedPRs reads the repo's last merged PRs, for the beads they close and
-// whether a bot reviewed them. When gh cannot answer, it returns a one-line
-// note instead, so the banner says it could not check.
+// mergedPRs reads the PRs merged in the last 14 days, for the beads they
+// close and whether a bot reviewed them: the window mergedFindings reads,
+// chosen by merge date, since gh lists by creation and a PR dk merges days
+// after it opened would fall past a count (sdlc-8okz.7). When gh cannot
+// answer, it returns a one-line note instead, so the banner says it could
+// not check.
 func mergedPRs(ctx context.Context) ([]pr, string) {
 	gh, cancel := mergedRead(ctx)
 	defer cancel()
 	var prs []pr
-	if err := ghJSON(gh, &prs, "pr", "list", "--state", "merged", "--limit", "20", "--json", "number,title,body,baseRefName,headRefOid,statusCheckRollup,files,comments,reviews"); err != nil {
+	since := "merged:>=" + time.Now().Add(-14*24*time.Hour).UTC().Format(time.DateOnly)
+	// 1000 is the most a GitHub search returns
+	if err := ghJSON(gh, &prs, "pr", "list", "--state", "merged", "--search", since, "--limit", "1000", "--json", "number,title,body,baseRefName,headRefOid,statusCheckRollup,files,comments,reviews"); err != nil {
 		return nil, "merged PRs unavailable, so a bead they closed may still show open: " + why(gh, err)
 	}
 	return prs, ""
