@@ -86,6 +86,15 @@ Check: `skills/task/references/title.md` states the rule. No test checks a bead'
 
 Check: `TestScenarioShipReadsTitle` sees a flagged title refused, declined, and shipped when the reader fails; `TestScenarioWrapColdRead` plants a part-for-whole title, sees it flagged with its reason, and sees wrap still exit 0 when the reader fails; `TestScenarioTitle` sees a flagged title exit 1 with the reason, and a passing one and a failed read each exit 0 and say so; `TestScenarioTitleKeepsItsFlag` sees the reader's better title pass unread, a second title read with the first's flag, a passed or declined title pass unread when ship runs again, and the flag not read by `sdlc title`, after a `--despite`, or on another branch.
 
+**R37.** A project's words MUST be its term nugs, `projects/dk/<repo>/terms/<word>.md` in the vault, one per word: the word, one line of meaning, and an `Avoid:` line of phrases wrong in every context. No file in the repo copies them.
+
+- The pre-push review and the sweep's builder MUST get the project's terms, one line each.
+- `sdlc ship` MUST refuse a push whose added lines hold an `Avoid:` phrase, naming the file, line, phrase and term, unless a `--despite` on the phrase declines it.
+- A diff ship cannot read refuses nothing and says so; a project with no terms folder is not checked.
+- An agent MAY make a term, tagged `proposed`, and use it at once; dk endorses it by removing the tag.
+
+Check: `TestTermsPrompt`, `TestNoTerms` and `TestShipVocabulary`.
+
 **R23.** A task bead's body MUST be written for Claude: its goal, the requirements it meets by number, what it does not cover, and the facts the repo does not state, as fields and bullets, not paragraphs. Each acceptance clause MUST follow from a requirement it names.
 
 Check: `TestSkillsWriteTerseBeads` holds the task exemplar to a `Meets:` line naming requirements by number and to paragraphs of two sentences or fewer.
