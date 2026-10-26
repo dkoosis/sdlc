@@ -37,9 +37,13 @@ description, written for Claude (README, Two readers). The template is
    --kind reference/term <word>`: defined, use it in that sense; not
    defined, mint it, the word as its heading, one line saying what it is,
    and an Avoid: line of the phrases it replaces, which `sdlc ship` refuses
-   on the lines a branch adds:
+   on the lines a branch adds. It goes in the project's terms folder, where
+   ship and the pre-push review read it, tagged `proposed`:
 
-       printf '# <word>\n\n<definition>.\n\nAvoid: <phrase>, <phrase>\n' | mnemd capture --kind reference/term
+       printf '# <word>\n\n<definition>.\n\nAvoid: <phrase>, <phrase>\n' | mnemd capture --kind reference/term --path 'projects/dk/<repo>/terms/<word>.md' --meta project=<repo> --meta tags=<repo> --meta tags=project/<repo> --meta tags=proposed -
+
+   Use the word at once; do not wait for dk. He endorses it in his own time
+   by removing the tag, or questions it (dk, 2026-10-26).
 
    A word already in SPEC.md or README is a term of art; a word used once in
    passing is not.
