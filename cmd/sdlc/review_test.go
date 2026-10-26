@@ -221,8 +221,8 @@ func TestRate(t *testing.T) {
 	}
 }
 
-// A rule is a numbered rule or question line in SPEC.md, or a bullet in
-// AGENTS.md; a Check line, the preamble or README prose beside them is not
+// A rule is a numbered rule or question line or a bullet in SPEC.md, or a
+// bullet in AGENTS.md; a Check line, prose or README beside them is not
 // (sdlc-sow.29: #197 reached dk for the metric sentence alone).
 func TestRules(t *testing.T) {
 	for diff, want := range map[string]string{
