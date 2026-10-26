@@ -12,7 +12,10 @@ Stored on GitHub. The template is `assets/template.md`; the exemplar is
 2. Fill `assets/template.md` once, in plain English for dk, from
    `bd show <bead id>` and the diff. No Goal or What headings: say what
    changed in two or three sentences, the behavior after the change, and
-   what the PR does not do. Then `Meets:` the requirements by number.
+   what the PR does not do. Name each other repo it mentions and why it
+   is here. Say each bug or term so dk follows it without the code: a
+   `findings.md` line is shorthand for the reviewer, not a PR body (dk,
+   2026-10-25). Then `Meets:` the requirements by number.
 3. Copy the bead's acceptance clauses word for word, one box each. Tick a
    clause when a test or a command proves it, and name that test beside
    it. A clause that waits for dk stays unticked.
