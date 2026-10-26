@@ -891,9 +891,9 @@ type sessions struct {
 	unreadable int
 }
 
-// dks reports whether session i is one dk was in: not a subagent's or a
+// withDK reports whether session i is one dk was in: not a subagent's or a
 // headless claude's.
-func (s sessions) dks(i int) bool {
+func (s sessions) withDK(i int) bool {
 	return !s.ts[i].headless && filepath.Base(filepath.Dir(s.files[i])) != "subagents"
 }
 
@@ -1052,7 +1052,7 @@ func rightWork(s sessions, prs []pr, known []bead, now time.Time) measure {
 	var acted, worked, idle [2]int
 	apart := 0
 	for i, t := range s.ts {
-		if !s.dks(i) {
+		if !s.withDK(i) {
 			continue
 		}
 		bead, num := "", 0
@@ -1119,7 +1119,7 @@ func asksMeasure(s sessions, now time.Time) measure {
 	m := measure{name: "dk asked only when needed"}
 	var asked, unneeded [2]int
 	for i, t := range s.ts {
-		if !s.dks(i) {
+		if !s.withDK(i) {
 			continue
 		}
 		for _, a := range t.asks {

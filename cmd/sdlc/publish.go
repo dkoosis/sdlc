@@ -293,7 +293,7 @@ func stray(exe, onPath, home string) string {
 
 // selfOutdated is outdated for the running sdlc.
 func selfOutdated() string {
-	return outdated(self(), os.Getenv("HOME"))
+	return outdated(selfPath(), os.Getenv("HOME"))
 }
 
 // selfStray is stray for the running sdlc, which the banner shows; it stops
@@ -303,11 +303,11 @@ func selfStray() string {
 	if onPath != "" {
 		onPath, _ = filepath.EvalSymlinks(onPath)
 	}
-	return stray(self(), onPath, os.Getenv("HOME"))
+	return stray(selfPath(), onPath, os.Getenv("HOME"))
 }
 
-// self is the running sdlc's path, symlinks resolved.
-func self() string {
+// selfPath is the running sdlc's path, symlinks resolved.
+func selfPath() string {
 	exe, _ := os.Executable()
 	exe, _ = filepath.EvalSymlinks(exe)
 	return exe
