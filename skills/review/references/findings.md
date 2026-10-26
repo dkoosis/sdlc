@@ -65,3 +65,15 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #578→#593 `lint.go`: the same one-id shape in the walk's state (`id`, one `matches` list), where the duplicate-id check ran only when `id` was empty: a call naming several ids had no per-id answer for an unknown or twinned id.
 - #580→#595 `feed.go`: identity by position: the feed found each memory's file by its rank in sorted slug order, so a sibling that slugs alike, added or deleted, moved other memories' text and ids.
 - #594→#596 `move.go`: a check run on the resolved path, not the given one: resolvedAbove turned an absolute path through an in-root symlink into its target before linkedFolder looked, so move and capture --path wrote through the symlink the check exists to refuse.
+- #560→#603 `consolidate.go`: user text passed as a bare argument to a command that reads flags: the capture call ended with the model's text, so text that began with `-` or `---` was read as a flag and mnemd exited 2.
+- #573→#603 `hub.go`: the same bare text argument in a new writer: the hub's capture call put its body last with no `--`, so a body that began with a dash failed and ended that night's hub phase.
+- #535→#604 `relink.go`: a value written into a quoted format unescaped: a move put the new path raw into a single-quoted frontmatter link, so a `'` tore the scalar and the move still exited 0.
+- #496→#605 `apply.go`: a check made on a snapshot, then a claim, and no check after the claim: apply tested "dk-owned and unreviewed" on the row it had listed, so a row refiled as dk's before the claim ran without his review.
+- #586→#605 `apply.go`: the same pre-claim check, kept through a rename: the guard still read the listed row, not the claimed one.
+- #568→#606 `prune.go`: a cleanup with one rule for what is stale, so another kind grows for ever: prune removed caches of gone nugbases and never the schema versions below the current one.
+- #485→#608 `queue.go`: a retry that selects one status of a half-done write: the review pass picked up accepted consolidate rows and never partial ones, so a half-landed consolidate stayed and consolidate wrote a second.
+- #586→#608 `apply.go`: a staleness gate that drops work half done: rowStale called a partial row stale when only the index generation had moved, so the landed half stayed and the whole was written again.
+- #503→#610 `apply.go`: a check that answers yes or no and throws away what it read: isStale dropped the fresh hashes, so a changed read could only drop the row, never refile it at the reads as they stand.
+- #585→#610 `store.go`: one update that clears a progress record: SetEdited set `results = '[]'` on a dk-owned row, which wiped the landed half of a partly applied proposal.
+- #586→#610 `propose.go`: a write by key that checks the row only afterward: storePending upserted first and read the status second, so a refiling over a dk-owned partial row had already changed it.
+- #608→#610 `apply.go`: a fix scoped by one value where the flaw reaches all: rowStale held a partial row only for `sourceConsolidate`, so every other accepted dk-owned partial row was still dropped as stale.
