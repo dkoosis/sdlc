@@ -233,6 +233,8 @@ func TestRules(t *testing.T) {
 		"+++ b/AGENTS.md\n@@ -1 +1 @@\n-The metric: old.\n+The metric: new.\n":                       "",
 		"+++ b/AGENTS.md\n@@ -1 +1 @@\n-- Least code.\n+- Least code that does the job.\n":           "a rule in AGENTS.md",
 		"+++ b/SPEC.md\n@@ -1 +1 @@\n+**R9.** New.\n+++ b/AGENTS.md\n@@ -1 +1 @@\n+- Be brief.\n":    "R9 in SPEC.md and a rule in AGENTS.md",
+		"+++ b/SPEC.md\n@@ -1 +1 @@\n-- low: old.\n+- low: new.\n":                                   "a rule in SPEC.md",
+		"+++ b/SPEC.md\n@@ -1 +1 @@\n-**R9.** Old.\n+**R9.** New.\n+- A bullet.\n":                   "R9 in SPEC.md",
 		"--- a/SPEC.md\n+++ /dev/null\n@@ -1 +0,0 @@\n-**R9.** Old.\n":                               "R9 in SPEC.md",
 	} {
 		if got := rulesIn(diff); got != want {

@@ -161,7 +161,7 @@ Goal: maximize value per review dollar. Each PR is rated by how hard it is (R16)
 
 **R16.** How hard: Each PR MUST be rated high, medium, low or none, by the table in `REVIEWERS.md` (Rating), and its rating and reason MUST be on the PR as the `sdlc/review` status on its head commit, so a push is rated again. The rating comes from:
 
-- a rule change (a numbered rule or question in this file, or a bullet in `AGENTS.md`) or a file on `REVIEWERS.md`'s dk row: high, and the rating names it; an edit to either file that changes no rule is rated like the rest of the PR;
+- a rule change (a numbered rule or question in this file or a bullet in it, or a bullet in `AGENTS.md`) or a file on `REVIEWERS.md`'s dk row: high, and the rating names it; an edit to either file that changes no rule is rated like the rest of the PR;
 - otherwise snipe's risk score for the diff and the lines of code it changes; no score is not a low score;
 - a PR that deletes lines from a test is low or above.
 
