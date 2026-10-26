@@ -36,16 +36,16 @@ Discover → Plan → Build → Test → Ship → Learn
 
 Check: `due` in `cmd/sdlc/next.go`; the banner's Next names the stage.
 
-**R2.** A stage MUST count as done only when its line here holds:
+**R2.** An epic MUST sit at the last stage in this table whose last column holds; the engine reads those facts and no others:
 
-| Stage | Done when… |
-|---|---|
-| Discover | we know *why*: the goal, and the North Star measure it moves |
-| Plan | we know *what* and *how*: acceptance criteria, broken into beads |
-| Build | it *works*: the acceptance tests pass |
-| Test | someone else *agrees*: review done, findings answered |
-| Ship | it's *live*: merged |
-| Learn | the next session can *carry on*: the epic checked against its goal |
+| Stage | Done when… | The epic is in it while |
+|---|---|---|
+| Discover | we know *why* | the epic has no goal |
+| Plan | we know *what* and *how* | the goal is written; the epic has no beads |
+| Build | it *works* | an open bead has no open PR, or GitHub can't say |
+| Test | someone else *agrees* | every open bead is in an open PR, and not all of those PRs are ready |
+| Ship | it's *live* | every open bead is in an open PR that is green, has no changes requested and waits on no review |
+| Learn | the next session can *carry on* | every bead is closed |
 
 Check: `TestNext` and `TestDue` hold one exit rule per stage.
 
