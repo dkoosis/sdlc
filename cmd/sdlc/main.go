@@ -323,6 +323,9 @@ func report(ctx context.Context, star link) (view, error) {
 	v.prs = g.prs
 	bots, ack := reviewNotes(v.prs, time.Now())
 	s.prs, s.prUnknown, s.benched, s.red = v.prs, g.note != "", benched(time.Now()), g.red // after reviewNotes benches silences
+	if g.note == "" {
+		readThreads(ctx, s.prs, s.benched)
+	}
 	v.notes = append(v.notes, bots...)
 	v.notes = append(v.notes, g.findings...)
 	if n := leftovers(ctx, ".", w.branch); n != "" {
