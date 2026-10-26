@@ -44,7 +44,7 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	defer stop()
 	s.status = newProgress(ctx)
 	s.end = time.Now().Add(s.T)
-	rounds := map[int]int{}
+	rounds := s.status.Rounds
 	err := s.sweepPRs(ctx, out, nil, rounds)
 	if err == nil {
 		err = s.build(ctx, out, rounds)
@@ -116,7 +116,7 @@ func sweepArgs(args []string, left time.Duration) []string {
 // merge in sdlc's own repo installs (handOn). It stops while main's CI is
 // red, and at the first bead whose builder leaves the checkout dirty.
 func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) error {
-	tried, shipped := map[string]bool{}, map[int]bool{}
+	tried, shipped := s.status.Tried, map[int]bool{}
 	s.status.ends(s.end)
 	for left := s.T; left > 0; left = time.Until(s.end) {
 		if err := s.handOn(); err != nil {
@@ -800,6 +800,10 @@ type progress struct {
 	Done   []item  `json:"done"`
 	Spent  float64 `json:"spent"` // the finished builders' cost; one that cannot say adds 0
 	Ended  *string `json:"ended"` // the closing line, as the sweep prints it
+	// what the sweep must not do again, which a hand-on carries over: each
+	// PR's rounds of fixes, and the beads it has tried
+	Rounds map[int]int     `json:"rounds,omitempty"`
+	Tried  map[string]bool `json:"tried,omitempty"`
 }
 
 // item is a PR or bead the sweep is on, with when it started, or is done
@@ -823,14 +827,16 @@ func sweepStatus(common string) string {
 }
 
 // newProgress starts the sweep's status file. A sweep handed on (handOn)
-// is the same process, its file not ended, and keeps what it has done and
-// spent.
+// is the same process, its file not ended, and keeps what it has done,
+// spent, fixed and tried.
 func newProgress(ctx context.Context) *progress {
 	common, _ := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
-	p := &progress{PID: os.Getpid(), Repo: filepath.Dir(common), Common: common, Done: []item{}}
+	p := &progress{PID: os.Getpid(), Repo: filepath.Dir(common), Common: common, Done: []item{}, Rounds: map[int]int{}, Tried: map[string]bool{}}
 	var was progress
 	if data, err := os.ReadFile(sweepStatus(common)); err == nil && json.Unmarshal(data, &was) == nil && was.PID == p.PID && was.Ended == nil {
 		p.Done, p.Spent = append(p.Done, was.Done...), was.Spent
+		maps.Copy(p.Rounds, was.Rounds)
+		maps.Copy(p.Tried, was.Tried)
 	}
 	p.save()
 	return p
