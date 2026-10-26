@@ -85,3 +85,5 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #330→#343 `doctor_checks.go`: the same owner-naming shorthand in a remedy: the unreachable-Okta fix told her to check the address "dk gave", which she has no way to look up.
 - #338→#343 `mcpsend.go`: a refusal whose only remedy is a person: the retired-channel refusal said "ask dk to delete" a config section, when Claude's own setup step could do most of it.
 - #301→#343 `setup_signin.go`: a refusal that hands the decision to a named person: "is dk's decision: he edits the config" promised someone would act instead of saying what the setting is and where it changes.
+- #428→#457 `consult.sh`: a test-and-print command substitution under `set -e`: `$([[ -f bead.txt ]] && printf …)` exits 1 when the file is absent, so the assignment that held it ended the script silently on every pi consult from a branch with no bead.
+- #426→#459 `pane.tsx`: a link handed to a renderer that opens only web URLs: the pane drew obsidian:// titles as Link elements, which do nothing on a click, and the tests checked the href, never that a click opens it.

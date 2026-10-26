@@ -172,7 +172,8 @@ func TestAddressed(t *testing.T) {
 // or changed: #3 deletes a line #1 wrote and a skill's heading #6 wrote,
 // as a skill's markdown is code; in the same fix it reindents a line,
 // rewords a comment and changes a test, all #2's, and changes a line of
-// README.md and SPEC.md, docs, which blames no one. Each blamed pair is listed, and counts against each reviewer of the
+// README.md and SPEC.md, docs, and bumps plugin.json's version, which
+// blame no one. Each blamed pair is listed, and counts against each reviewer of the
 // blamed PR, merged within 14 days before the fix (#5 blames #1 40 days
 // late, so not), beside the findings it got addressed.
 func TestEscapes(t *testing.T) {
@@ -193,9 +194,10 @@ func TestEscapes(t *testing.T) {
 	commit("docs: start (#0)", map[string]string{"README.md": "# a\n\nIt does a.\n", "SPEC.md": "R1 a.\n"})
 	commit("feat: a (#1)", map[string]string{"a.go": "package a\n\nfunc A() int {\n\tx := 1\n\treturn x\n}\n"})
 	commit("feat: b (#2)", map[string]string{
-		"b.go":      "package a\n\n// B is two.\nfunc B() int {\n\treturn 2\n}\n",
-		"b_test.go": "package a\n\nvar y = 1\n",
-		"b.test.ts": "const y = 1;\n",
+		"b.go":        "package a\n\n// B is two.\nfunc B() int {\n\treturn 2\n}\n",
+		"b_test.go":   "package a\n\nvar y = 1\n",
+		"b.test.ts":   "const y = 1;\n",
+		"plugin.json": "{\n  \"name\": \"b\",\n  \"version\": \"0.1.0\"\n}\n",
 	})
 	commit("feat: skill (#6)", map[string]string{"skills/x/SKILL.md": "# x\n\n## Steps\n\n1. Do x.\n"})
 	commit("fix: a (#3)", map[string]string{
@@ -206,6 +208,7 @@ func TestEscapes(t *testing.T) {
 		"skills/x/SKILL.md": "# x\n\n## Then\n\n1. Do x.\n",
 		"README.md":         "# a\n\nIt does b.\n",
 		"SPEC.md":           "R1 b.\n",
+		"plugin.json":       "{\n  \"name\": \"b\",\n  \"version\": \"0.1.1\"\n}\n",
 	})
 	day := func(d int) time.Time { return time.Date(2026, 9, d, 0, 0, 0, 0, time.UTC) }
 	fixes, err := readFixes(t.Context(), []pr{{Number: 3, Title: "fix: a", MergedAt: day(10)}})
