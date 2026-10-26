@@ -141,7 +141,13 @@ Check: `TestScenarioWrapListsEscapes`.
 
 Check: `bd list --label needs-dk`.
 
-**R12.** The report MUST show as a banner at session start, after `/clear` and on demand, in the house palette. It counts the epic's beads as merged, in review and to build. At session start the session's context MUST get the report and nothing else, except that at the vault root it also gets the daily brief instruction; in a repo bd does not track, nothing.
+**R12.** The report MUST show as a banner, in the house palette:
+
+- It MUST show at session start, after `/clear` and on demand.
+- It counts the epic's beads as merged, in review and to build.
+- At session start, the session's context MUST get the report and nothing else, except as the next two rules say.
+- At the vault root, the context MUST also get the daily brief instruction.
+- In a repo bd does not track, the context MUST get nothing.
 
 Check: `TestBanner`, `TestHookSplitsReport`, `TestHookWithoutBeads` and `TestVaultHookAddsDailyBrief`; `hooks/hooks.json` runs it at SessionStart; `bin/sdlc` prints it on demand.
 
@@ -151,11 +157,32 @@ Check: `TestBanner`, with mnemd faked; the first line of `bin/sdlc`.
 
 ### Shipping and merging
 
-**R14.** `sdlc merge <pr>`, when called, MUST merge the PR only if CI is green and the PR has every commit on main, the review its rating calls for is done (R16), every review finding has a reply or a resolution, and the PR is not one dk reviews. dk is last: a PR he reviews MUST first get its bot's review and an answer to each finding, and only then is it his. Otherwise it MUST say why and change nothing; a PR already merged outside sdlc is not merged again, and one closed unmerged is refused. After the merge, or on a PR found already merged, it MUST close the beads the PR closes and fast-forward main, and in sdlc's own repo refresh the installed plugin; one of these failing MUST NOT stop the others.
+**R14.** `sdlc merge <pr>`, when called, MUST merge the PR only when it is ready, and then finish what the merge closes:
+
+- It MUST merge only if CI is green, the PR has every commit on main, the review its rating calls for is done (R16), and every review finding has a reply or a resolution.
+- It MUST NOT merge a PR dk reviews.
+- dk is last: a PR he reviews MUST first get its bot's review and an answer to each finding, and only then is it his.
+- It MUST refuse a PR closed unmerged.
+- When it refuses, it MUST say why and change nothing.
+- It MUST NOT merge again a PR already merged outside sdlc.
+- After the merge, or on a PR found already merged, it MUST close the beads the PR closes, fast-forward main, and in sdlc's own repo refresh the installed plugin.
+- One of those steps failing MUST NOT stop the others.
 
 Check: `TestMergeRefusal` has one row for each refusal and for the merge; `TestScenarioMergeBehind`; `TestScenarioMergeAlreadyMerged`; `TestLandKeepsGoing`; `TestBehind` and `TestScenarioPluginsGoLiveOnMerge` for the plugin refresh.
 
-**R15.** `sdlc ship`, when called, MUST push the branch and open its PR in one call. Given --commit <file>, it MUST first commit what is staged with that file's message, and refuse, committing nothing, when nothing is staged. It MUST refuse while a tracked file has a change the push would not carry: unstaged, or staged without --commit. When it has pushed, it MUST print the commit's line, the files left uncommitted, and the PR's next step, and MUST NOT wait for CI or a review. It MUST refuse without `--closes <bead>` or `--closes none`, and refuse a title that is not in the house style. A PR body MUST be written once, for dk, in plain English, from the bead and the diff: what changed, the requirements it meets, and each acceptance clause ticked with its proof. `sdlc ship` MUST refuse, before it pushes, a body that lacks one of the bead's acceptance clauses; it no longer requires the Goal and What headings. Run again on a branch whose PR is open, it MUST push to that PR, and given a body, check it the same way and replace the PR's body.
+**R15.** `sdlc ship`, when called, MUST push the branch and open its PR in one call:
+
+- Given `--commit <file>`, it MUST first commit what is staged with that file's message.
+- Given `--commit` with nothing staged, it MUST refuse and commit nothing.
+- It MUST refuse while a tracked file has a change the push would not carry: unstaged, or staged without `--commit`.
+- It MUST refuse without `--closes <bead>` or `--closes none`.
+- It MUST refuse a title that is not in the house style.
+- A PR body MUST be written once, for dk, in plain English, from the bead and the diff: what changed, the requirements it meets, and each acceptance clause ticked with its proof.
+- Before it pushes, it MUST refuse a body that lacks one of the bead's acceptance clauses.
+- When it has pushed, it MUST print the commit's line, the files left uncommitted and the PR's next step.
+- It MUST NOT wait for CI or a review.
+- Run again on a branch whose PR is open, it MUST push to that PR.
+- Run again on such a branch with a body, it MUST check the body the same way and replace the PR's body.
 
 Check: `TestPRBody`, `TestTitleFault`, `TestScenarioShip`, `TestScenarioShipCommits` and `TestScenarioShipRefusesBadBodyBeforePushing`.
 
@@ -163,11 +190,18 @@ Check: `TestPRBody`, `TestTitleFault`, `TestScenarioShip`, `TestScenarioShipComm
 
 Check: `TestScenarioStart`, `TestScenarioStartResumes` and `TestScenarioStartRefuses`.
 
-**R17.** Where bd tracks the work, a PR MUST be opened only by `sdlc ship`: the plugin's guard MUST refuse a tool call that opens one another way. The guard MUST also refuse a tool call that would print a secrets file, because a printed secret cannot be taken back.
+**R17.** The plugin's guard MUST refuse two kinds of tool call:
+
+- Where bd tracks the work, one that opens a PR another way than `sdlc ship`.
+- One that would print a secrets file, because a printed secret cannot be taken back.
 
 Check: `TestGuard`; `hooks/hooks.json` runs `sdlc guard` before Read, Grep and Bash.
 
-**R29.** Before it pushes, `sdlc ship` MUST run, without -short, each test the PR body's ticked clauses name, and refuse on red. It MUST then run each such test added or changed on the branch against origin/main with the branch's test files, and refuse one that passes there, naming it as under-specified, unless `--despite 'tests: <why>'` declines it. A run that cannot start refuses nothing and says so.
+**R29.** Before it pushes, `sdlc ship` MUST test the clauses the PR body ticks:
+
+- It MUST run, without -short, each test the ticked clauses name, and refuse on red.
+- It MUST then run each such test added or changed on the branch against origin/main with the branch's test files, and refuse one that passes there, naming it as under-specified, unless `--despite 'tests: <why>'` declines it.
+- A run that cannot start refuses nothing and says so.
 
 Check: `TestScenarioShipRunsClauseTests` sees a red test refused; `TestScenarioShipRedBeforeGreen` sees a test that passes on main refused, declined, and shipped when the run fails to start.
 
@@ -209,7 +243,15 @@ Check: `TestReviewer`, `TestReviewerHeadroom`, `TestScenarioSweep` and `TestScen
 
 Check: `TestAddressed`, `TestEscapes`, `TestRework`, `TestOutcomesFailsOnUnreadRating` and `TestScenarioReportNotesMergeWithNoBot`.
 
-**R26.** A change MUST count as done only when an agent that did not build it has verified it against the bead's acceptance criteria (nug 2b87869c41a9). The builder MAY write the tests: the acceptance criteria, then tests, then code, until green. The verifier MUST start from the acceptance criteria, not the builder's tests; judge both the code and whether the tests under- or over-specify each clause; read them as run, since `make check` runs them just before the pre-push review; and MAY add independent tests. The builder MUST NOT change the verifier's tests or evidence to make the change pass. Tests written first by a separate author are an escalation for high-risk work, not the default.
+**R26.** A change MUST count as done only when the reviewer, an agent that did not build it, has checked it against the bead's acceptance criteria (nug 2b87869c41a9):
+
+- The builder MAY write the tests: the acceptance criteria, then tests, then code, until green.
+- The reviewer MUST start from the acceptance criteria, not the builder's tests.
+- The reviewer MUST judge both the code and whether the tests under- or over-specify each clause.
+- The reviewer MUST read the tests as run, since `make check` runs them just before the pre-push review.
+- The reviewer MAY add independent tests.
+- The builder MUST NOT change the reviewer's tests or evidence to make the change pass.
+- Tests written first by a separate author are an escalation for high-risk work, not the default.
 
 Check: `TestShipVerifiesClauses`, `TestReviewModel`, `TestFindings`: the pre-push review judges each acceptance clause, and a clause not met or not judged stops the push unless declined. A pre-push review that cannot run refuses nothing, as R22's cold read, and the section lists each clause not judged (`TestScenarioShipRefusesUnreviewed`). sdlc ship alone writes the PR body's `Pre-push review` section.
 
