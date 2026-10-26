@@ -67,7 +67,7 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #594→#596 `move.go`: a check run on the resolved path, not the given one: resolvedAbove turned an absolute path through an in-root symlink into its target before linkedFolder looked, so move and capture --path wrote through the symlink the check exists to refuse.
 - #560→#603 `consolidate.go`: user text passed as a bare argument to a command that reads flags: the capture call ended with the model's text, so text that began with `-` or `---` was read as a flag and mnemd exited 2.
 - #573→#603 `hub.go`: the same bare text argument in a new writer: the hub's capture call put its body last with no `--`, so a body that began with a dash failed and ended that night's hub phase.
-- #535→#604 `move.go`: a value written into a quoted format unescaped: a move put the new path raw into a single-quoted frontmatter link, so a `'` tore the scalar and the move still exited 0.
+- #535→#604 `relink.go`: a value written into a quoted format unescaped: a move put the new path raw into a single-quoted frontmatter link, so a `'` tore the scalar and the move still exited 0.
 - #496→#605 `apply.go`: a check made on a snapshot, then a claim, and no check after the claim: apply tested "dk-owned and unreviewed" on the row it had listed, so a row refiled as dk's before the claim ran without his review.
 - #586→#605 `apply.go`: the same pre-claim check, kept through a rename: the guard still read the listed row, not the claimed one.
 - #568→#606 `prune.go`: a cleanup with one rule for what is stale, so another kind grows for ever: prune removed caches of gone nugbases and never the schema versions below the current one.
