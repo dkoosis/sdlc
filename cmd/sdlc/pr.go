@@ -301,14 +301,20 @@ func mainRed(ctx context.Context) string {
 	return "check.yml"
 }
 
-// mergedPRs reads the repo's last merged PRs, for the beads they close and
-// whether a bot reviewed them. When gh cannot answer, it returns a one-line
-// note instead, so the banner says it could not check.
+// mergedPRs reads the PRs merged in the last 14 days, for the beads they
+// close: the window mergedFindings reads, chosen by merge date, since gh
+// lists by creation and a PR dk merges days after it opened would fall past
+// a count (sdlc-8okz.7). It reads only what says which beads; closeMerged
+// reads the rest of a PR that closes one (about 2s for 240 PRs, against
+// 10s with reviews and checks). When gh cannot answer, it returns a
+// one-line note instead, so the banner says it could not check.
 func mergedPRs(ctx context.Context) ([]pr, string) {
 	gh, cancel := mergedRead(ctx)
 	defer cancel()
 	var prs []pr
-	if err := ghJSON(gh, &prs, "pr", "list", "--state", "merged", "--limit", "20", "--json", "number,title,body,baseRefName,headRefOid,statusCheckRollup,files,comments,reviews"); err != nil {
+	since := "merged:>=" + time.Now().Add(-14*24*time.Hour).UTC().Format(time.DateOnly)
+	// 1000 is the most a GitHub search returns
+	if err := ghJSON(gh, &prs, "pr", "list", "--state", "merged", "--search", since, "--limit", "1000", "--json", "number,body,baseRefName"); err != nil {
 		return nil, "merged PRs unavailable, so a bead they closed may still show open: " + why(gh, err)
 	}
 	return prs, ""
@@ -393,6 +399,19 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 		ids := slices.DeleteFunc(closes(p.Body), func(id string) bool {
 			return !slices.ContainsFunc(open, func(b bead) bool { return b.ID == id })
 		})
+		if len(ids) > 0 || p.Base != "main" && len(closes(p.Body)) > 0 {
+			gh, cancel := context.WithTimeout(ctx, sourceWait)
+			err := ghJSON(gh, &p, "pr", "view", strconv.Itoa(p.Number), "--json", mergedFields)
+			cancel()
+			// a PR that closes no open bead is only owed its note, which
+			// the next report tries again: its read stops no sweep
+			if err != nil && len(ids) > 0 {
+				said, ok = append(said, fmt.Sprintf("#%d merged, but it is not read: %s", p.Number, why(gh, err))), false
+			}
+			if err != nil {
+				continue
+			}
+		}
 		if len(ids) > 0 || p.Base != "main" && len(closes(p.Body)) > 0 && !settled(p) {
 			r, err := rating(ctx, p)
 			if err != nil {
@@ -422,6 +441,10 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 	}
 	return said, ok
 }
+
+// mergedFields is what closeMerged reads of a merged PR that closes a bead:
+// its rating and whether a bot reviewed it.
+const mergedFields = "number,title,body,baseRefName,headRefOid,statusCheckRollup,files,comments,reviews"
 
 // prFields is what the engine reads of a PR.
 const prFields = "number,state,isDraft,title,body,headRefName,baseRefName,headRefOid,statusCheckRollup,reviewDecision,mergeable,files,comments,reviews,reviewRequests,url,createdAt"

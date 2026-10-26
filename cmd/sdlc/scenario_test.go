@@ -101,8 +101,9 @@ func setup(dir string) {
 var fakes = map[string]string{
 	"gh": `echo "$*" >> "$WORLD/gh.log"
 case "$1 $2" in
-"pr list") case "$*" in *reviewRequests*) [ -e "$WORLD/gh/list-fails" ] && { echo 'net/http: TLS handshake timeout' >&2; exit 1; };; esac; f=pr-list-open; case "$*" in *--jq*) cat "$WORLD/gh/heads-$4" 2>/dev/null; exit 0;; *merged*) f=pr-list-merged;; esac;;
-"pr view") f=pr-view-$3; [ -e "$WORLD/gh/$f.next" ] && { cat "$WORLD/gh/$f"; mv "$WORLD/gh/$f.next" "$WORLD/gh/$f"; exit 0; }; grep -qs @HEAD@ "$WORLD/gh/$f" && { sed "s/@HEAD@/$(git rev-parse HEAD)/" "$WORLD/gh/$f"; exit 0; };;
+"pr list") case "$*" in *reviewRequests*) [ -e "$WORLD/gh/list-fails" ] && { echo 'net/http: TLS handshake timeout' >&2; exit 1; };; esac; f=pr-list-open; case "$*" in *--jq*) cat "$WORLD/gh/heads-$4" 2>/dev/null; exit 0;; *merged*) [ -e "$WORLD/gh/merged-fails" ] && { echo 'HTTP 502' >&2; exit 1; }
+  n=$(echo "$*" | sed -n 's/.*--limit \([0-9]*\).*/\1/p'); jq -c ".[:${n:-30}]" "$WORLD/gh/pr-list-merged" 2>/dev/null || echo '[]'; exit 0;; esac;;
+"pr view") f=pr-view-$3; [ -e "$WORLD/gh/$f" ] || { jq -e ".[]|select(.number==$3)" "$WORLD/gh/pr-list-merged" 2>/dev/null && exit 0; }; [ -e "$WORLD/gh/$f.next" ] && { cat "$WORLD/gh/$f"; mv "$WORLD/gh/$f.next" "$WORLD/gh/$f"; exit 0; }; grep -qs @HEAD@ "$WORLD/gh/$f" && { sed "s/@HEAD@/$(git rev-parse HEAD)/" "$WORLD/gh/$f"; exit 0; };;
 "pr create") while [ $# -gt 0 ]; do [ "$1" = --body ] && printf %s "$2" > "$WORLD/gh/body"; shift; done; echo https://github.com/o/r/pull/9; exit 0;;
 "pr merge") [ ! -e "$WORLD/gh/merge-fails" ] || exit 1; rm -f "$WORLD"/gh/behind-*; exit;;
 "pr update-branch") echo 0 > "$WORLD/gh/behind-h$3"; exit 0;;
@@ -369,6 +370,62 @@ func TestScenarioMergedLeftOpen(t *testing.T) {
 	// a bead rebuilt into main after an earlier merge into a branch is closed, not also left open
 	if !strings.Contains(got, "closed "+rebuilt+": #167 merged") || strings.Contains(got, "left "+rebuilt+" open") {
 		t.Errorf("the report does not say only that it closed %s:\n%s", rebuilt, got)
+	}
+}
+
+// twentyNewer is 20 merged PRs that close nothing, newest-created first,
+// as gh lists them, for a fixture that ends in one opened before them.
+func twentyNewer() string {
+	var prs []string
+	for i := range 20 {
+		prs = append(prs, fmt.Sprintf(`{"number":%d,"title":"fix: n","baseRefName":"main","body":""}`, 220-i))
+	}
+	return strings.Join(prs, ",")
+}
+
+// A PR opened first and merged after 20 newer ones still closes its bead
+// in the report: gh lists merged PRs newest-created first, and the fake
+// keeps the first --limit of them (sdlc-8okz.7).
+func TestScenarioMergedLateClosesBead(t *testing.T) {
+	w := newWorld(t)
+	late := w.bd("create", "Late", "--silent")
+	w.write("gh/pr-list-merged", `[`+twentyNewer()+`,{"number":100,"title":"fix: x","baseRefName":"main","body":"Closes: `+late+`\n"}]`)
+	if got, _ := w.sdlc(""); !strings.Contains(got, "closed "+late+": #100 merged") {
+		t.Errorf("the report does not close %s:\n%s", late, got)
+	}
+	if calls := w.calls(); !strings.Contains(calls, "merged:>="+time.Now().Add(-14*24*time.Hour).UTC().Format(time.DateOnly)) || strings.Contains(calls, "--limit 20") {
+		t.Errorf("the merged PRs are not chosen by merge date:\n%s", calls)
+	}
+}
+
+// The sweep closes the bead of a PR merged after 20 newer ones, and does
+// not build it (sdlc-8okz.7).
+func TestScenarioSweepClosesMergedLate(t *testing.T) {
+	w := newWorld(t)
+	epic, bead := w.epic()
+	w.write("gh/pr-list-merged", `[`+twentyNewer()+`,{"number":100,"title":"fix: x","baseRefName":"main","body":"Closes: `+bead+`\n"}]`)
+	w.script("claude", noPlugins+`grep -q "^Build bead" && touch "$WORLD/built"
+bd close `+epic+` >/dev/null`)
+	if got, err := w.sdlc("", "sweep"); err != nil || !strings.HasPrefix(got, "closed "+bead+": #100 merged\n") {
+		t.Errorf("the sweep does not close %s: %v\n%s", bead, err, got)
+	}
+	if _, err := os.Stat(w.dir + "/built"); err == nil {
+		t.Error("the sweep built a bead whose PR has merged")
+	}
+}
+
+// When gh cannot list the merged PRs, the report says so and closes no
+// bead (sdlc-8okz.7).
+func TestScenarioMergedUnavailable(t *testing.T) {
+	w := newWorld(t)
+	loose := w.bd("create", "Loose", "--silent")
+	w.write("gh/pr-list-merged", `[{"number":134,"title":"fix: x","baseRefName":"main","body":"Closes: `+loose+`\n"}]`)
+	w.write("gh/merged-fails", "")
+	if got, _ := w.sdlc(""); !strings.Contains(got, "merged PRs unavailable, so a bead they closed may still show open: HTTP 502") || strings.Contains(got, "closed "+loose) {
+		t.Errorf("the report does not give the note, or closes %s:\n%s", loose, got)
+	}
+	if s := w.bd("show", loose, "--json"); strings.Contains(s, `"closed"`) {
+		t.Errorf("%s closed, though gh could not list the merged PRs:\n%s", loose, s)
 	}
 }
 
