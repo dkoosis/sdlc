@@ -80,6 +80,9 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 			return err
 		}
 		s.status.done(d)
+		if d.Why == "stopped: "+errLeft.Error() {
+			return errLeft
+		}
 	}
 	return nil
 }
@@ -142,11 +145,12 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		case b.Type == "epic":
 			d.Outcome, d.Why = "checked", said
 		}
-		if dirty, _ := command(ctx, "git", "status", "--porcelain", "--untracked-files=no"); dirty != "" {
+		if leftChanges(ctx) {
 			s.status.done(d)
-			return s.stop(out, line+"; ", "stopped: the builder left uncommitted changes")
+			return s.stop(out, line+"; ", "stopped: "+errLeft.Error())
 		}
-		if _, err := command(ctx, "git", "switch", "-q", "main"); err != nil {
+		// a stopped sweep still goes back to main, so its ctx is not git's
+		if _, err := command(context.WithoutCancel(ctx), "git", "switch", "-q", "main"); err != nil {
 			s.status.done(d)
 			return s.stop(out, line+"; ", "stopped: "+err.Error())
 		}
@@ -167,6 +171,18 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		return s.stop(out, "", "time's up")
 	}
 	return nil
+}
+
+// errLeft stops the sweep when a builder leaves uncommitted changes: a
+// switch would carry them to the next branch, and the next builder, with
+// bypassPermissions, may stash, discard or commit them (sdlc-8okz.4).
+var errLeft = errors.New("the builder left uncommitted changes")
+
+// leftChanges says whether the checkout has uncommitted changes. It asks git
+// even once ctx is cancelled, and a status git cannot give counts as changes.
+func leftChanges(ctx context.Context) bool {
+	dirty, err := command(context.WithoutCancel(ctx), "git", "status", "--porcelain", "--untracked-files=no")
+	return err != nil || dirty != ""
 }
 
 // stop prints the sweep's last line, its closing reason after head, and
@@ -424,7 +440,8 @@ func fixPrompt(p pr) (doing, prompt string) {
 }
 
 // fix runs the builder on p's branch to take fixPrompt's task, goes back to
-// main and waits for CI on what was pushed. It returns why it could not.
+// main and waits for CI on what was pushed. It returns why it could not;
+// errLeft's text, on the branch, when the builder left changes.
 func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 	n := strconv.Itoa(p.Number)
 	// an earlier builder's changes stay for dk, so the reset below only ever
@@ -452,6 +469,9 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 	// error). Both run when the sweep is stopped too, so its ctx is not theirs.
 	back := context.WithoutCancel(ctx)
 	_, _ = command(back, "git", "rebase", "--abort")
+	if leftChanges(back) {
+		return errLeft.Error()
+	}
 	if _, err := command(back, "git", "switch", "-q", "main"); err != nil {
 		return err.Error()
 	}
@@ -685,7 +705,9 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			if err := write(out, head+doing+"\n"); err != nil {
 				return said("failed", err.Error())
 			}
-			if fail := s.fix(ctx, out, p); fail != "" {
+			if fail := s.fix(ctx, out, p); fail == errLeft.Error() {
+				return said("left", "stopped: "+fail)
+			} else if fail != "" {
 				return said("left", "left for dk: "+fail)
 			}
 			rounds[p.Number]++

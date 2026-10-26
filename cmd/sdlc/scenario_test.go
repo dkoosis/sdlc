@@ -1925,24 +1925,52 @@ exit 0`)
 	}
 }
 
-// A builder that leaves changes git will not carry back to main keeps them:
-// the next PR's switch is not tried, so nothing resets them (sdlc-lfq).
-func TestScenarioSweepKeepsBuilderChangesAfterRefusedSwitch(t *testing.T) {
+// A sweep stopped by SIGTERM while its builder has left changes stops on
+// them, on the builder's branch: a cancelled git status is not read as a
+// clean tree, so nothing carries them to main (sdlc-8okz.4).
+func TestScenarioSweepStopsOnChangesAfterCancel(t *testing.T) {
 	w := newWorld(t)
-	w.epic()
-	w.branch("feat")
-	w.branch("feat2")
-	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false},{"number":6,"isDraft":false}]`)
-	w.write("gh/pr-view-5", pull(5, ""))
-	w.write("gh/pr-view-6", strings.Replace(pull(6, ""), `"feat"`, `"feat2"`, 1))
-	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
-	w.script("claude", noPlugins+"echo '// unsaved' >> cmd/x.go\n")
-	got, err := w.sdlc("", "sweep", "-t", "0")
-	if err != nil || !strings.Contains(got, "#6 feat: x: left for dk: the checkout has uncommitted changes") {
-		t.Fatalf("got %v\n%s", err, got)
+	_, bead := w.epic()
+	w.script("claude", noPlugins+"cat > /dev/null\ngit switch -q -c "+bead+"-it\necho '// unsaved' >> main.go\nkill -TERM $PPID; sleep 10\n")
+	got, _ := w.sdlc("", "sweep") // a stopped sweep ends in error
+	if !strings.Contains(got, "stopped: the builder left uncommitted changes") {
+		t.Errorf("the sweep did not stop on the builder's changes:\n%s", got)
 	}
-	if b, _ := os.ReadFile(w.work + "/cmd/x.go"); !strings.Contains(string(b), "// unsaved") {
-		t.Errorf("the builder's change was lost: %q\nsweep:\n%s", b, got)
+	if b := w.git("branch", "--show-current"); b != bead+"-it" {
+		t.Errorf("the sweep ended on %q, want the builder's branch", b)
+	}
+}
+
+// A fix whose builder leaves changes stops the sweep there, on the PR's
+// branch with the changes kept, before any PR or bead after it; one that leaves a clean tree goes on as
+// before (sdlc-8okz.4).
+func TestScenarioSweepStopsOnChangesAfterFix(t *testing.T) {
+	for name, tt := range map[string]struct{ builder, want, on string }{
+		"changes left": {"echo '// unsaved' >> main.go\n", "#5 feat: x: stopped: the builder left uncommitted changes\n", "feat"},
+		"clean":        {"echo '{}' > \"$WORLD/gh/threads\"\n", "#5 feat: x: answering its review\n#5 feat: x: merged\n", "main"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			w.branch("feat")
+			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+			w.write("gh/pr-view-5", pull(5, ""))
+			w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
+			w.script("claude", noPlugins+"grep -q 'Build bead' && exit\n"+tt.builder)
+			got, _ := w.sdlc("", "sweep")
+			if !strings.Contains(got, tt.want) {
+				t.Fatalf("got\n%s\nwant\n%s", got, tt.want)
+			}
+			if built := strings.Contains(got, bead+" Build it: building"); built != (tt.on == "main") {
+				t.Errorf("a bead was built: %v, want %v\n%s", built, tt.on == "main", got)
+			}
+			if b := w.git("branch", "--show-current"); b != tt.on {
+				t.Errorf("the sweep ended on %q, want %q", b, tt.on)
+			}
+			if b, _ := os.ReadFile(w.work + "/main.go"); strings.Contains(string(b), "// unsaved") != (tt.on == "feat") {
+				t.Errorf("the builder's change was lost or made: %q", b)
+			}
+		})
 	}
 }
 
