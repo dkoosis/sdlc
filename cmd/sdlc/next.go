@@ -98,16 +98,39 @@ type step struct {
 	skill          string
 }
 
-// nextStep is the report's one step: the first that applies, in this
-// order. Fixing main, while its CI is red; the checkout's own (workNext); the first open PR's (prNext); the
-// epic's (next); with no epic, naming one.
-func nextStep(s state, found bool, w work) step {
+// nextStep is the report's steps (R8): the first that applies, in this
+// order. Fixing main, while its CI is red; the checkout's own (workNext);
+// the first open PR's that the agent can act on (prNext), passing over one
+// that waits on dk or on CI (waits); a bead to build; the first PR's wait;
+// the epic's (next); with no epic, naming one. The second is dk's review
+// of the first PR that waits on dk, when the first step is not it.
+func nextStep(s state, found bool, w work) (first, then step) {
+	first = firstStep(s, found, w)
+	for _, p := range s.prs {
+		if what, _, _ := waitsOn(p, nil, s.benched); what == "dk" && titleFault(p.Title) == "" {
+			if dk, _ := prNext([]pr{p}, s.benched); dk != first {
+				then = dk
+			}
+			break
+		}
+	}
+	return first, then
+}
+
+func firstStep(s state, found bool, w work) step {
 	if s.red != "" {
 		return step{stage: "build", do: "fix main: " + redMain(s.red), why: "every branch starts from main, so nothing else is built until it is green"}
 	}
 	prOpen := slices.ContainsFunc(s.prs, func(p pr) bool { return p.Branch == w.branch })
 	if n, ok := workNext(w, prOpen); ok {
 		return n
+	}
+	acts := slices.DeleteFunc(slices.Clone(s.prs), func(p pr) bool { return waits(p, s.benched) })
+	if n, ok := prNext(acts, s.benched); ok {
+		return n
+	}
+	if _, ok := s.toBuild(nil); found && ok {
+		return s.next()
 	}
 	if n, ok := prNext(s.prs, s.benched); ok {
 		return n
@@ -155,10 +178,10 @@ func (s state) next() step {
 }
 
 // toBuild is the bead to build next: one already started, then one bd says
-// is ready; never one that waits on dk, or one in skip. The banner and the
-// sweep both build from it.
+// is ready; never one that waits on dk, one with an open PR, which is
+// shipped, or one in skip. The banner and the sweep both build from it.
 func (s state) toBuild(skip map[string]bool) (bead, bool) {
-	can := func(b bead) bool { return !needsDK(b) && !skip[b.ID] }
+	can := func(b bead) bool { return !needsDK(b) && !skip[b.ID] && prFor(s.prs, b.ID) == nil }
 	for _, b := range s.open {
 		if b.Status == "in_progress" && can(b) {
 			return b, true

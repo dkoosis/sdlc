@@ -183,7 +183,7 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 	v.repo = root
 	v.recap = <-recap
 	if page != "" {
-		v.next = step{} // the morning is dk's, not bd's
+		v.next, v.then = step{}, step{} // the morning is dk's, not bd's
 	}
 	if cli.Hook {
 		shown = short(v, bannerStyle(), <-width)
@@ -274,6 +274,7 @@ type view struct {
 	prs   []pr
 	notes []string
 	next  step
+	then  step     // a second step, dk's PR when the first is not it, or none
 	pace  []string // each bot on pace to run out of quota before it resets
 	stale string   // that this sdlc is an old copy (outdated), or ""
 }
@@ -343,7 +344,7 @@ func report(ctx context.Context, star link) (view, error) {
 		}
 	}
 	v.drift = drift
-	v.next = nextStep(s, found, w)
+	v.next, v.then = nextStep(s, found, w)
 	v.pace = paces(time.Now(), false)
 	v.notes = slices.Insert(v.notes, plugins, <-fresh...)
 	for _, n := range []string{g.note, g.mergedNote} {
