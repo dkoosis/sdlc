@@ -831,7 +831,7 @@ func forget(name string) {
 // firstLine is s's first line, cut to n runes.
 func firstLine(s string, n int) string {
 	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
-	return clip(s, n)
+	return clip(s, n+1) // n runes and the …
 }
 
 // bench is one line of benchFile: a bot out until a day, and why, if the
