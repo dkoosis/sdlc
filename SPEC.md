@@ -145,9 +145,9 @@ Check: `bd list --label needs-dk`.
 
 - It MUST show at session start, after `/clear` and on demand.
 - It counts the epic's beads as merged, in review and to build.
-- At session start, the session's context MUST get the report and nothing else.
-- At the vault root, the context also gets the daily brief instruction.
-- In a repo bd does not track, the context gets nothing.
+- At session start, the session's context MUST get the report and nothing else, except as the next two rules say.
+- At the vault root, the context MUST also get the daily brief instruction.
+- In a repo bd does not track, the context MUST get nothing.
 
 Check: `TestBanner`, `TestHookSplitsReport`, `TestHookWithoutBeads` and `TestVaultHookAddsDailyBrief`; `hooks/hooks.json` runs it at SessionStart; `bin/sdlc` prints it on demand.
 
@@ -162,9 +162,9 @@ Check: `TestBanner`, with mnemd faked; the first line of `bin/sdlc`.
 - It MUST merge only if CI is green, the PR has every commit on main, the review its rating calls for is done (R16), and every review finding has a reply or a resolution.
 - It MUST NOT merge a PR dk reviews.
 - dk is last: a PR he reviews MUST first get its bot's review and an answer to each finding, and only then is it his.
-- When it does not merge, it MUST say why and change nothing.
-- It MUST NOT merge again a PR already merged outside sdlc.
 - It MUST refuse a PR closed unmerged.
+- When it refuses, it MUST say why and change nothing.
+- It MUST NOT merge again a PR already merged outside sdlc.
 - After the merge, or on a PR found already merged, it MUST close the beads the PR closes, fast-forward main, and in sdlc's own repo refresh the installed plugin.
 - One of those steps failing MUST NOT stop the others.
 
