@@ -832,6 +832,12 @@ type measure struct {
 	note        string
 }
 
+// windows sets now and before to line for the last 30 days (w 0) and the
+// 30 before (w 1); span names the window.
+func (m *measure) windows(line func(w int, span string) string) {
+	m.now, m.before = line(0, "in the last 30 days"), line(1, "in the 30 before")
+}
+
 // starLines is a line for each North Star measure, in its order: value,
 // from transcripts and bd (valueMeasure); right work, from transcripts
 // (rightWork); rework from prs, those merged in the last 60 days, and what
@@ -883,6 +889,12 @@ type sessions struct {
 	files      []string
 	ts         []transcript
 	unreadable int
+}
+
+// dks reports whether session i is one dk was in: not a subagent's or a
+// headless claude's.
+func (s sessions) dks(i int) bool {
+	return !s.ts[i].headless && filepath.Base(filepath.Dir(s.files[i])) != "subagents"
 }
 
 // readSessions reads each transcript in folder, its sessions' subagents
@@ -992,20 +1004,16 @@ func valueMeasure(s sessions, closed []bead, now time.Time) measure {
 		m.none = "no session time in the last 60 days"
 	}
 	noDollars = slices.Compact(slices.Sorted(slices.Values(noDollars)))
-	span := [2]string{"in the last 30 days", "in the 30 before"}
-	var at [2]string
-	for w := range 2 {
+	m.windows(func(w int, span string) string {
 		if hours[w] == 0 {
-			at[w] = "no session time " + span[w]
-			continue
+			return "no session time " + span
 		}
-		at[w] = fmt.Sprintf("%d beads closed in %.1f session hours, %.2f an hour", beads[w], hours[w], float64(beads[w])/hours[w])
+		line := fmt.Sprintf("%d beads closed in %.1f session hours, %.2f an hour", beads[w], hours[w], float64(beads[w])/hours[w])
 		if len(noDollars) == 0 && dollars[w] > 0 {
-			at[w] += fmt.Sprintf(", and %.3f a notional dollar ($%.2f notional)", float64(beads[w])/dollars[w], dollars[w])
+			line += fmt.Sprintf(", and %.3f a notional dollar ($%.2f notional)", float64(beads[w])/dollars[w], dollars[w])
 		}
-		at[w] += " " + span[w]
-	}
-	m.now, m.before = at[0], at[1]
+		return line + " " + span
+	})
 	var notes []string
 	if len(noDollars) > 0 {
 		notes = append(notes, "no data for dollars: "+strings.Join(noDollars, ", "))
@@ -1044,7 +1052,7 @@ func rightWork(s sessions, prs []pr, known []bead, now time.Time) measure {
 	var acted, worked, idle [2]int
 	apart := 0
 	for i, t := range s.ts {
-		if t.headless || filepath.Base(filepath.Dir(s.files[i])) == "subagents" {
+		if !s.dks(i) {
 			continue
 		}
 		bead, num := "", 0
@@ -1089,15 +1097,12 @@ func rightWork(s sessions, prs []pr, known []bead, now time.Time) measure {
 		}
 		return m
 	}
-	span := [2]string{"in the last 30 days", "in the 30 before"}
-	var at [2]string
-	for w := range 2 {
-		at[w] = "no session with a Next " + span[w]
-		if worked[w]+idle[w] > 0 {
-			at[w] = fmt.Sprintf("%d of %d sessions' first work acted on the Next, %d with no first work, %s", acted[w], worked[w], idle[w], span[w])
+	m.windows(func(w int, span string) string {
+		if worked[w]+idle[w] == 0 {
+			return "no session with a Next " + span
 		}
-	}
-	m.now, m.before = at[0], at[1]
+		return fmt.Sprintf("%d of %d sessions' first work acted on the Next, %d with no first work, %s", acted[w], worked[w], idle[w], span)
+	})
 	return m
 }
 
@@ -1114,7 +1119,7 @@ func asksMeasure(s sessions, now time.Time) measure {
 	m := measure{name: "dk asked only when needed"}
 	var asked, unneeded [2]int
 	for i, t := range s.ts {
-		if t.headless || strings.Contains(s.files[i], string(filepath.Separator)+"subagents"+string(filepath.Separator)) {
+		if !s.dks(i) {
 			continue
 		}
 		for _, a := range t.asks {
@@ -1130,15 +1135,12 @@ func asksMeasure(s sessions, now time.Time) measure {
 		m.none = "no question to dk in the last 60 days"
 		return m
 	}
-	span := [2]string{"in the last 30 days", "in the 30 before"}
-	var at [2]string
-	for w := range 2 {
-		at[w] = "no question " + span[w]
-		if asked[w] > 0 {
-			at[w] = fmt.Sprintf("%d of %d questions unneeded (%d%%) %s", unneeded[w], asked[w], unneeded[w]*100/asked[w], span[w])
+	m.windows(func(w int, span string) string {
+		if asked[w] == 0 {
+			return "no question " + span
 		}
-	}
-	m.now, m.before = at[0], at[1]
+		return fmt.Sprintf("%d of %d questions unneeded (%d%%) %s", unneeded[w], asked[w], unneeded[w]*100/asked[w], span)
+	})
 	if s.unreadable > 0 {
 		m.note = fmt.Sprintf("%d unreadable transcripts skipped", s.unreadable)
 	}

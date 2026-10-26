@@ -40,7 +40,7 @@ func (t *tidier) git(args ...string) (string, error) {
 // fetch, it tidies against origin as last fetched.
 func tidy(ctx context.Context, dir string, merged func(branch string) []string, unattended bool, occupied func(wt, branch string) bool, fetch bool) (removed, unsaved []string, err error) {
 	t := &tidier{ctx: ctx, dir: dir, merged: merged, unattended: unattended, occupied: occupied, fetch: fetch}
-	t.here, _ = command(ctx, "git", "rev-parse", "--show-toplevel")
+	t.here, _ = repoRoot(ctx)
 	if _, err := t.git("remote", "get-url", "origin"); err != nil {
 		return []string{"nothing: no remote to tidy against"}, nil, nil
 	}

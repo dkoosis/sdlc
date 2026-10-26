@@ -514,15 +514,7 @@ func reviewCost(log string) float64 {
 			continue
 		}
 		for _, c := range e.Message.Content {
-			var text string
-			if json.Unmarshal(c.Content, &text) != nil {
-				var blocks []struct{ Text string }
-				_ = json.Unmarshal(c.Content, &blocks)
-				for _, b := range blocks {
-					text += b.Text + "\n"
-				}
-			}
-			for _, m := range reviewLine.FindAllStringSubmatch(text, -1) {
+			for _, m := range reviewLine.FindAllStringSubmatch(toolText(c.Content), -1) {
 				c, _ := strconv.ParseFloat(m[1]+m[2], 64) // one of the two is empty
 				sum += c
 			}

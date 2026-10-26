@@ -293,19 +293,22 @@ func stray(exe, onPath, home string) string {
 
 // selfOutdated is outdated for the running sdlc.
 func selfOutdated() string {
-	exe, _ := os.Executable()
-	exe, _ = filepath.EvalSymlinks(exe)
-	return outdated(exe, os.Getenv("HOME"))
+	return outdated(self(), os.Getenv("HOME"))
 }
 
 // selfStray is stray for the running sdlc, which the banner shows; it stops
 // no command, as the running copy is current.
 func selfStray() string {
-	exe, _ := os.Executable()
-	exe, _ = filepath.EvalSymlinks(exe)
 	onPath, _ := exec.LookPath("sdlc")
 	if onPath != "" {
 		onPath, _ = filepath.EvalSymlinks(onPath)
 	}
-	return stray(exe, onPath, os.Getenv("HOME"))
+	return stray(self(), onPath, os.Getenv("HOME"))
+}
+
+// self is the running sdlc's path, symlinks resolved.
+func self() string {
+	exe, _ := os.Executable()
+	exe, _ = filepath.EvalSymlinks(exe)
+	return exe
 }
