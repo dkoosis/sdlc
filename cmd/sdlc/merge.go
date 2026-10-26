@@ -100,6 +100,22 @@ func readPRWith(ctx context.Context, n string, rate func(context.Context, pr) pr
 	if err != nil || p.State != "OPEN" && p.State != "" {
 		return p, nil, err // a merged or closed PR has no threads to answer and no head to compare
 	}
+	threads, err := prThreads(ctx, n)
+	if err != nil {
+		return p, nil, err
+	}
+	raw, err := command(ctx, "gh", "api", "repos/{owner}/{repo}/compare/main..."+p.Head, "--jq", ".behind_by")
+	if err == nil {
+		p.Behind, err = strconv.Atoi(raw)
+	}
+	if err != nil {
+		return p, nil, fmt.Errorf("#%s: how far it is behind main: %w", n, err)
+	}
+	return requested(ctx, rate(ctx, p)), threads, nil
+}
+
+// prThreads reads open PR n's review threads.
+func prThreads(ctx context.Context, n string) ([]thread, error) {
 	var reply struct {
 		Data struct {
 			Repository struct {
@@ -111,17 +127,8 @@ func readPRWith(ctx context.Context, n string, rate func(context.Context, pr) pr
 			} `json:"repository"`
 		} `json:"data"`
 	}
-	if err := ghJSON(ctx, &reply, "api", "graphql", "-F", "owner={owner}", "-F", "repo={repo}", "-F", "n="+n, "-f", "query="+threadsQuery); err != nil {
-		return p, nil, err
-	}
-	raw, err := command(ctx, "gh", "api", "repos/{owner}/{repo}/compare/main..."+p.Head, "--jq", ".behind_by")
-	if err == nil {
-		p.Behind, err = strconv.Atoi(raw)
-	}
-	if err != nil {
-		return p, nil, fmt.Errorf("#%s: how far it is behind main: %w", n, err)
-	}
-	return requested(ctx, rate(ctx, p)), reply.Data.Repository.PullRequest.Threads.Nodes, nil
+	err := ghJSON(ctx, &reply, "api", "graphql", "-F", "owner={owner}", "-F", "repo={repo}", "-F", "n="+n, "-f", "query="+threadsQuery)
+	return reply.Data.Repository.PullRequest.Threads.Nodes, err
 }
 
 // land merges p, or finds it merged, then settles it. Call it only once

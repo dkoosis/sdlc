@@ -58,6 +58,9 @@ type pr struct {
 	// Behind is how many commits main has that the head lacks (readPR,
 	// merge.go); 0 when the banner lists PRs, which does not ask.
 	Behind int `json:"-"`
+	// Threads is the PR's review threads: the banner reads them only for
+	// the PR it would merge (readThreads).
+	Threads []thread `json:"-"`
 }
 
 type file struct {
@@ -109,7 +112,7 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 	}
 	p := prs[0]
 	n := strconv.Itoa(p.Number)
-	what, b, why := waitsOn(p, nil, benched)
+	what, b, why := waitsOn(p, p.Threads, benched)
 	switch {
 	case what == "draft":
 		return step{stage: "build", do: "finish #" + n + " and mark it ready: gh pr ready " + n, why: "#" + n + " is a draft, and GitHub merges no draft"}, true
@@ -127,6 +130,8 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 		return step{stage: "build", do: "run sdlc again for #" + n, why: "GitHub has not yet said whether #" + n + " conflicts with main, and runs no CI until it has"}, true
 	case what == "running":
 		return step{stage: "build", do: "wait for CI on #" + n + "; sdlc watch wakes the session when it ends", why: "CI has not yet shown that it works"}, true
+	case what == "finding":
+		return step{stage: "test", do: "answer the findings on #" + n, why: why, skill: "sdlc:findings"}, true
 	case what == "dk":
 		return step{stage: "test", do: "dk reviews and merges #" + n + ", on GitHub", why: dkWhy(p)}, true
 	case what != "":
@@ -144,7 +149,7 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 // conflict), or a bot's review already asked for. The
 // sweep (sweepStep) passes over the same. A title to fix is the agent's.
 func waits(p pr, benched map[string]bool) bool {
-	what, _, _ := waitsOn(p, nil, benched)
+	what, _, _ := waitsOn(p, p.Threads, benched)
 	return slices.Contains([]string{"dk", "running", "unknown", "wait"}, what) && titleFault(p.Title) == ""
 }
 
@@ -155,8 +160,8 @@ func waits(p pr, benched map[string]bool) bool {
 // check running over hangsAfter (hung), a conflict GitHub has not yet ruled
 // out (unknown), running CI, the bot its rating calls for (ask or wait), a
 // finding with no reply or resolution, dk's review, then a head behind main,
-// whose green CI ran on an older main. The banner has no threads and does
-// not ask how far behind a head is.
+// whose green CI ran on an older main. The banner has threads only for the
+// PR it would merge (readThreads) and does not ask how far behind a head is.
 func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bot, why string) {
 	n := strconv.Itoa(p.Number)
 	now := time.Now()
@@ -247,6 +252,25 @@ func openPRs(ctx context.Context) ([]pr, string) {
 	}
 	wg.Wait()
 	return prs, ""
+}
+
+// readThreads reads the review threads of the PR the banner would name to
+// merge: the first the agent can act on, when it waits on nothing else. It
+// is one read inside sourceWait; when it fails the PR keeps none, and the
+// banner names the step it would without them.
+func readThreads(ctx context.Context, prs []pr, benched map[string]bool) {
+	i := slices.IndexFunc(prs, func(p pr) bool { return !waits(p, benched) })
+	if i < 0 {
+		return
+	}
+	if what, _, _ := waitsOn(prs[i], nil, benched); what != "" {
+		return
+	}
+	gh, cancel := context.WithTimeout(ctx, sourceWait)
+	defer cancel()
+	if threads, err := prThreads(gh, strconv.Itoa(prs[i].Number)); err == nil {
+		prs[i].Threads = threads
+	}
 }
 
 // mainRed is the job that failed in the last finished run of check.yml on

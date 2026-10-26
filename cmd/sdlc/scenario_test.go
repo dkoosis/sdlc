@@ -110,7 +110,8 @@ case "$1 $2" in
 "run list") f=run-list;;
 "run view") f=run-view-$3;;
 "api --method") cat >> "$WORLD/gh/posted"; echo >> "$WORLD/gh/posted"; exit 0;;
-"api graphql") f=threads; case "$*" in *ReviewRequestedEvent*) f=requested;; *"search("*) f=merged-threads;; esac;;
+"api graphql") f=threads; case "$*" in *ReviewRequestedEvent*) f=requested;; *"search("*) f=merged-threads;; esac
+  [ $f = threads ] && [ -e "$WORLD/gh/threads-hang" ] && sleep 30; [ $f = threads ] && [ -e "$WORLD/gh/threads-fails" ] && { echo 'HTTP 502' >&2; exit 1; };;
 "api --paginate") n=${4#*/pulls/}; f=${4##*/}-${n%%/*};;
 "api -H") f=diff-${4##*/};;
 "api repos/"*/statuses) [ ! -e "$WORLD/gh/rating-fails" ] || exit 1; [ -e "$WORLD/gh/rating-fails.next" ] && mv "$WORLD/gh/rating-fails.next" "$WORLD/gh/rating-fails"; cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
@@ -1368,6 +1369,40 @@ func TestScenarioMergeWaitsForClaude(t *testing.T) {
 	}
 	if strings.Contains(w.calls(), "pr comment 7") {
 		t.Errorf("merge asked a bot or noted no review; calls:\n%s", w.calls())
+	}
+}
+
+// A green PR with a bot's finding unreplied is not the banner's merge: its
+// Next is to answer the finding, and merge refuses it for the same reason
+// (sdlc-8okz.2, R39). When the threads read fails or hangs, the banner
+// names merge as it would without threads, within its wait.
+func TestScenarioBannerNamesUnansweredFinding(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch("feat")
+	reviewed := strings.Replace(pull(7, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
+	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
+	w.write("gh/pr-list-open", "["+reviewed+"]")
+	w.write("gh/pr-view-7", reviewed)
+	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]},"opener":{"nodes":[{"body":"a wrong sum"}]}}]}}}}}`)
+	const reason = "the finding on cmd/x.go by cubic-dev-ai has no reply and is not resolved"
+	got, err := w.sdlc("")
+	must(t, err)
+	if !strings.Contains(got, "▶ Next (test): answer the findings on #7") || !strings.Contains(got, reason) {
+		t.Errorf("want the banner to answer the finding on #7, %s; got\n%s", reason, got)
+	}
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, reason) {
+		t.Errorf("want merge refused because %s; got %v\n%s", reason, err, got)
+	}
+	for _, f := range []string{"gh/threads-fails", "gh/threads-hang"} {
+		w.write(f, "")
+		start := time.Now()
+		got, err := w.sdlc("")
+		must(t, err)
+		if !strings.Contains(got, "▶ Next (ship): merge #7") || time.Since(start) > 10*time.Second {
+			t.Errorf("with %s, want merge #7 as without threads, inside the wait; took %s, got\n%s", f, time.Since(start), got)
+		}
+		must(t, os.Remove(w.dir+"/"+f))
 	}
 }
 

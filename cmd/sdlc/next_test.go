@@ -23,6 +23,17 @@ func TestNext(t *testing.T) {
 		dkPR    = pr{Number: 7, Title: "feat: x", Checks: green, Files: []file{{Path: ".github/workflows/check.yml"}}}
 		failing = pr{Number: 8, Title: "feat: x", Checks: []check{{Status: "COMPLETED", Conclusion: "FAILURE"}}}
 		running = pr{Number: 8, Title: "feat: x", Checks: []check{{Status: "IN_PROGRESS"}}}
+		said    = func(logins ...string) thread {
+			var t thread
+			t.Path = "cmd/x.go"
+			for _, l := range logins {
+				var c say
+				c.Author.Login = l
+				t.Comments.Nodes = append(t.Comments.Nodes, c)
+			}
+			return t
+		}
+		answered, unanswered = said("cubic-dev-ai", "dkoosis"), said("cubic-dev-ai")
 	)
 	rotating(t)
 	tests := []struct {
@@ -53,6 +64,8 @@ func TestNext(t *testing.T) {
 		{"a PR GitHub has not judged, CI running: the bead", goal, 1, []bead{ready}, []bead{ready}, "start e.2", "build", []pr{{Number: 8, Title: "feat: x", Mergeable: "UNKNOWN", Checks: running.Checks}}, ""},
 		{"only PRs that wait: dk's merge, as before", goal, 1, []bead{blocked}, nil, "dk reviews and merges #7", "test", []pr{dkPR, running}, ""},
 		{"only PRs that wait, CI first: wait, dk's second", goal, 1, []bead{blocked}, nil, "wait for CI on #8", "build", []pr{running, dkPR}, "dk reviews and merges #7"},
+		{"a green PR whose findings all have replies: merge", goal, 1, []bead{blocked}, nil, "merge #9", "ship", []pr{{Number: 9, Title: "feat: x", Checks: green, Threads: []thread{answered}}}, ""},
+		{"a green PR with a finding unanswered: answer it", goal, 1, []bead{blocked}, nil, "answer the findings on #9", "test", []pr{{Number: 9, Title: "feat: x", Checks: green, Threads: []thread{answered, unanswered}}}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
