@@ -160,9 +160,11 @@ Check: `TestBanner`, with mnemd faked; the first line of `bin/sdlc`.
 **R14.** `sdlc merge <pr>`, when called, MUST merge the PR only when it is ready, and then finish what the merge closes:
 
 - It MUST merge only if CI is green, the PR has every commit on main, the review its rating calls for is done (R16), and every review finding has a reply or a resolution.
-- It MUST NOT merge a PR dk reviews. dk is last: such a PR MUST first get its bot's review and an answer to each finding, and only then is it his.
+- It MUST NOT merge a PR dk reviews.
+- dk is last: a PR he reviews MUST first get its bot's review and an answer to each finding, and only then is it his.
 - When it does not merge, it MUST say why and change nothing.
-- It MUST NOT merge again a PR already merged outside sdlc, and MUST refuse one closed unmerged.
+- It MUST NOT merge again a PR already merged outside sdlc.
+- It MUST refuse a PR closed unmerged.
 - After the merge, or on a PR found already merged, it MUST close the beads the PR closes, fast-forward main, and in sdlc's own repo refresh the installed plugin.
 - One of those steps failing MUST NOT stop the others.
 
@@ -170,7 +172,8 @@ Check: `TestMergeRefusal` has one row for each refusal and for the merge; `TestS
 
 **R15.** `sdlc ship`, when called, MUST push the branch and open its PR in one call:
 
-- Given `--commit <file>`, it MUST first commit what is staged with that file's message, and refuse, committing nothing, when nothing is staged.
+- Given `--commit <file>`, it MUST first commit what is staged with that file's message.
+- Given `--commit` with nothing staged, it MUST refuse and commit nothing.
 - It MUST refuse while a tracked file has a change the push would not carry: unstaged, or staged without `--commit`.
 - It MUST refuse without `--closes <bead>` or `--closes none`.
 - It MUST refuse a title that is not in the house style.
@@ -178,7 +181,8 @@ Check: `TestMergeRefusal` has one row for each refusal and for the merge; `TestS
 - Before it pushes, it MUST refuse a body that lacks one of the bead's acceptance clauses.
 - When it has pushed, it MUST print the commit's line, the files left uncommitted and the PR's next step.
 - It MUST NOT wait for CI or a review.
-- Run again on a branch whose PR is open, it MUST push to that PR; given a body, it MUST check it the same way and replace the PR's body.
+- Run again on a branch whose PR is open, it MUST push to that PR.
+- Run again with a body, it MUST check the body the same way and replace the PR's body.
 
 Check: `TestPRBody`, `TestTitleFault`, `TestScenarioShip`, `TestScenarioShipCommits` and `TestScenarioShipRefusesBadBodyBeforePushing`.
 
