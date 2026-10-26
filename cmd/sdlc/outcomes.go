@@ -334,8 +334,8 @@ type tally struct {
 // count counts each reviewer's findings on prs. A bot's finding is a remark that is not a reply; it is addressed when a
 // commit of the PR authored after it (commits) changed its file within 3
 // lines (Bosu, Greiler and Bird 2015, with 3 for drift), else declined
-// when a reply answers it. The pre-push review's come from the PR body: the
-// blocking findings fixed since its first read are addressed. A paid bot
+// when a reply answers it. The pre-push review's findings come from the PR body: the
+// blocking findings fixed since its first run are addressed. A paid bot
 // is priced from fees; the pre-push review from what claude reported; the
 // rest, dk's own review among them, are not priced.
 func count(prs, all []pr, remarks map[int][]remark, commits map[int][]change) tally {
