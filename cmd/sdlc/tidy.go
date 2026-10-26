@@ -79,7 +79,14 @@ func (t *tidier) worktrees() error {
 		branch := strings.TrimPrefix(f["branch"], "refs/heads/")
 		_, locked := f["locked"]
 		inUse := locked || wt == t.here || t.occupied != nil && t.occupied(wt, branch)
-		if dirty, _ := command(t.ctx, "git", "-C", wt, "status", "--porcelain"); dirty != "" {
+		// a worktree tidy cannot read may hold work: keep it (NFR-12)
+		dirty, err := command(t.ctx, "git", "-C", wt, "status", "--porcelain")
+		if err != nil {
+			t.kept = append(t.kept, fmt.Sprintf("worktree %s: %v", wt, err))
+			t.held = append(t.held, branch)
+			continue
+		}
+		if dirty != "" {
 			t.kept = append(t.kept, "uncommitted changes in worktree "+wt)
 			t.held = append(t.held, branch)
 			continue
