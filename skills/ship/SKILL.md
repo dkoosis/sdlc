@@ -41,7 +41,7 @@ The commit is stored in git, the PR on GitHub. The PR template is
    for word, and names it; it adds `Closes:` under the body. It is the
    only way to open a PR: where bd tracks the work, the plugin's guard
    refuses `gh pr create`. For work with no bead, `--closes none`.
-   It first runs `make check` and a fresh review, which judges each
+   It first runs `make check` and a pre-push review, which judges each
    acceptance clause too, and pushes nothing while `make check` fails,
    the review prints a P1 or P2, or it judges a clause not met. Fix each
    in a commit, or ship again with

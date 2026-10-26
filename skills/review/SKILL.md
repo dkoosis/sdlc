@@ -1,6 +1,6 @@
 ---
 name: review
-description: Reads the branch's diff as a reviewer who wrote none of it, and prints each real defect as one JSON line. Use when sdlc review runs it as the pre-push read, or when dk asks for a fresh read of a branch.
+description: Reads the branch's diff as a reviewer who wrote none of it, and prints each real defect as one JSON line. Use when sdlc review runs it as the pre-push review, or when dk asks for a review of a branch.
 ---
 
 You review a diff you did not write. You know nothing of why it was

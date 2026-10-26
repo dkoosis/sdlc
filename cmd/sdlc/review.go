@@ -319,7 +319,7 @@ func (p pr) level() string {
 // no PR waits on a bench. At medium the same turn among the bots under
 // pace (headroom), as prepaid quota is spent, not saved (dk, 2026-10-25),
 // and a bot asked keeps the PR once its headroom goes, until it is benched. Otherwise, at low
-// and medium, no one when sdlc ship's pre-push read ran (prePushed), as it
+// and medium, no one when sdlc ship's pre-push review ran (prePushed), as it
 // stands as the review (R35), else the Claude reviewer. One reviewer per
 // PR. dk reviews a high PR after its bot; a high PR that changes no code
 // gets no bot.
@@ -359,7 +359,7 @@ func reviewer(p pr, benched map[string]bool) string {
 	return free[p.Number%len(free)].name
 }
 
-// prePushed is whether p's body has the line a pre-push read that ran
+// prePushed is whether p's body has the line a pre-push review that ran
 // writes (prePush, Ship.review). A PR opened by hand has none, nor does
 // one whose read did not run.
 func prePushed(p pr) bool {
@@ -391,7 +391,7 @@ func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool
 	}
 	name := reviewer(p, skip)
 	switch name {
-	case "": // a medium PR whose bot fell silent, with none other under pace: its pre-push read stands
+	case "": // a medium PR whose bot fell silent, with none other under pace: its pre-push review stands
 		return bot{}, false, false
 	case claude.name:
 		return claude, false, true

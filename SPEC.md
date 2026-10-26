@@ -179,7 +179,7 @@ Check: `TestRate`, `TestRules` and `TestScenarioRating`; `gh pr checks <n>` show
 - A bot is benched by its limit notice on a PR, until the day the notice names or a default; by its vendor's quota check, until its reset; or by 20 minutes of silence after an ask, for four hours. Only sdlc writes the bench.
 - A bot is under pace when its last check is usable, its window is known and its reset is still ahead, and its share of quota used is below the share of its window gone, or none is used. It is over pace when that share is above the share of its window gone: at that rate it runs out before its reset.
 - A check that fails or returns something unexpected is unknown: never usable, and it benches no one.
-- Claude, as the pre-push read (R26) or a Claude review, is always free.
+- Claude, as the pre-push review (R26) or a Claude review, is always free.
 
 The banner MUST read the last check and call no vendor. It MUST say once when a bot is benched or its check is unknown, with the cause and what to do, and show a pace line only while a bot is over pace. No check spends money, changes a vendor setting or prints a key.
 
@@ -188,11 +188,11 @@ Check: `TestBenched`, `TestBenchNotices`, `TestCubicQuota`, `TestHeadroom`, `Tes
 **R35.** Who reviews: Each PR MUST get at most one reviewer: the best one free for its rating, spending prepaid quota before it lapses.
 
 - none: no one; green CI is enough.
-- low: the pre-push read.
-- medium: a bot under pace, else the pre-push read.
+- low: the pre-push review.
+- medium: a bot under pace, else the pre-push review.
 - high: a bot not benched, else a Claude review on opus; then dk. A high PR that changes no code and deletes no test goes to dk alone.
 
-Bots take turns by PR number among those that qualify, so each one's quota lasts the month, and a bot asked keeps the PR until it is benched. A PR opened without `sdlc ship` has no pre-push read and gets a Claude review in its place.
+Bots take turns by PR number among those that qualify, so each one's quota lasts the month, and a bot asked keeps the PR until it is benched. A PR opened without `sdlc ship` has no pre-push review and gets a Claude review in its place.
 
 Check: `TestReviewer`, `TestReviewerHeadroom`, `TestScenarioSweep` and `TestScenarioSweepAsksCopilot`.
 
@@ -200,9 +200,9 @@ Check: `TestReviewer`, `TestReviewerHeadroom`, `TestScenarioSweep` and `TestScen
 
 Check: `TestAddressed`, `TestEscapes`, `TestRework`, `TestOutcomesFailsOnUnreadRating` and `TestScenarioReportNotesMergeWithNoBot`.
 
-**R26.** A change MUST count as done only when an agent that did not build it has verified it against the bead's acceptance criteria (nug 2b87869c41a9). The builder MAY write the tests: the acceptance criteria, then tests, then code, until green. The verifier MUST start from the acceptance criteria, not the builder's tests; judge both the code and whether the tests under- or over-specify each clause; read them as run, since `make check` runs them just before the pre-push read; and MAY add independent tests. The builder MUST NOT change the verifier's tests or evidence to make the change pass. Tests written first by a separate author are an escalation for high-risk work, not the default.
+**R26.** A change MUST count as done only when an agent that did not build it has verified it against the bead's acceptance criteria (nug 2b87869c41a9). The builder MAY write the tests: the acceptance criteria, then tests, then code, until green. The verifier MUST start from the acceptance criteria, not the builder's tests; judge both the code and whether the tests under- or over-specify each clause; read them as run, since `make check` runs them just before the pre-push review; and MAY add independent tests. The builder MUST NOT change the verifier's tests or evidence to make the change pass. Tests written first by a separate author are an escalation for high-risk work, not the default.
 
-Check: `TestShipVerifiesClauses`, `TestReviewModel`, `TestFindings`: the pre-push read judges each acceptance clause, and a clause not met or not judged stops the push unless declined. A pre-push read that cannot run refuses nothing, as R22's cold read, and the section lists each clause not judged (`TestScenarioShipRefusesUnreviewed`). sdlc ship alone writes the PR body's `Pre-push review` section.
+Check: `TestShipVerifiesClauses`, `TestReviewModel`, `TestFindings`: the pre-push review judges each acceptance clause, and a clause not met or not judged stops the push unless declined. A pre-push review that cannot run refuses nothing, as R22's cold read, and the section lists each clause not judged (`TestScenarioShipRefusesUnreviewed`). sdlc ship alone writes the PR body's `Pre-push review` section.
 
 ### Working while dk is away
 

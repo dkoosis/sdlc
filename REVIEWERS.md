@@ -75,7 +75,7 @@ snipe's score runs from 0 to 1 and has no bands; the cut-offs are sdlc's (snipe'
 
 ## Facts the routing rests on
 
-- High gets a bot because rework comes there: 2 of the last 50 PRs reworked, both high (dk, 2026-10-22). Medium gets a bot under pace because prepaid quota unused is review lost (dk, 2026-10-25). Low gets the pre-push read alone (dk, 2026-10-24). R35 has the exceptions: no bot free, no code changed, a PR opened by hand.
+- High gets a bot because rework comes there: 2 of the last 50 PRs reworked, both high (dk, 2026-10-22). Medium gets a bot under pace because prepaid quota unused is review lost (dk, 2026-10-25). Low gets the pre-push review alone (dk, 2026-10-24). R35 has the exceptions: no bot free, no code changed, a PR opened by hand.
 - Under pace: codex's window starts at its first use, so a codex with nothing used is under pace.
 - The Claude review runs on the model the rating names (haiku at low, opus at medium and high): a fresh claude reads the PR's diff and posts its findings as one review from dk's login whose first line is `Review: claude/<model>`; a reply from dk's login answers a finding. Its seven-day share is read from its last log into `quota.tsv`; a spent week benches it there, but it still stands in when every bot is benched, and its review then fails and says so.
 - The banner's next step names the command that asks the bot: a PR comment, or for copilot a review request, so copilot's ask is read from the PR's review requests, not its comments.

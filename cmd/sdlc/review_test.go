@@ -124,12 +124,12 @@ func TestReviewer(t *testing.T) {
 		{"SPEC.md with no rule changed: no one", pr{Files: []file{{Path: "SPEC.md", Additions: 40}}}, nil, ""},
 		{"on dk's row, with code: the PR's turn", pr{Number: 7, Files: []file{{Path: "Makefile", Additions: 4}}}, nil, "codex"},
 		{"no score, with code: medium, claude", pr{Number: 4, Files: code(400)}, nil, "claude"},
-		{"low, pre-push read: no one", pr{Number: 4, Score: at(0.1), Files: code(25), Body: prePushBody}, nil, ""},
-		{"medium, pre-push read: no one", pr{Number: 4, Score: at(0.3), Files: code(3), Body: prePushBody}, nil, ""},
+		{"low, pre-push review: no one", pr{Number: 4, Score: at(0.1), Files: code(25), Body: prePushBody}, nil, ""},
+		{"medium, pre-push review: no one", pr{Number: 4, Score: at(0.3), Files: code(3), Body: prePushBody}, nil, ""},
 		{"medium, pre-push named only in prose: claude", pr{Number: 4, Score: at(0.3), Files: code(3), Body: "Ship writes the ## Pre-push review section."}, nil, "claude"},
-		{"medium, pre-push read did not run: claude", pr{Number: 4, Score: at(0.3), Files: code(3), Body: "Did it.\n\n## Pre-push review\n\nreview did not run: claude printed no findings to read\nrated medium\n"}, nil, "claude"},
-		{"medium, pre-push read, CRLF body: no one", pr{Number: 4, Score: at(0.3), Files: code(3), Body: strings.ReplaceAll(prePushBody, "\n", "\r\n")}, nil, ""},
-		{"high, pre-push read: still the PR's turn", pr{Number: 3, Score: at(0.5), Files: code(3), Body: prePushBody}, nil, "cubic"},
+		{"medium, pre-push review did not run: claude", pr{Number: 4, Score: at(0.3), Files: code(3), Body: "Did it.\n\n## Pre-push review\n\nreview did not run: claude printed no findings to read\nrated medium\n"}, nil, "claude"},
+		{"medium, pre-push review, CRLF body: no one", pr{Number: 4, Score: at(0.3), Files: code(3), Body: strings.ReplaceAll(prePushBody, "\n", "\r\n")}, nil, ""},
+		{"high, pre-push review: still the PR's turn", pr{Number: 3, Score: at(0.5), Files: code(3), Body: prePushBody}, nil, "cubic"},
 		{"no score, no code: no one", pr{Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
 	}
 	for _, tt := range tests {
@@ -148,7 +148,7 @@ func TestReviewer(t *testing.T) {
 }
 
 // A medium PR goes to a bot under pace, by its number's turn among those
-// with headroom, before the pre-push read stands as its review; one asked
+// with headroom, before the pre-push review stands as its review; one asked
 // keeps it once its headroom goes, until it is benched (sdlc-7uxt).
 func TestReviewerHeadroom(t *testing.T) {
 	rotating(t)
@@ -169,12 +169,12 @@ func TestReviewerHeadroom(t *testing.T) {
 		benched map[string]bool
 		want    string
 	}{
-		{"no headroom: the pre-push read stands", nil, medium, nil, ""},
+		{"no headroom: the pre-push review stands", nil, medium, nil, ""},
 		{"cubic and codex under pace, PR 4: cubic's turn of two", []string{line("cubic", "0.1"), line("codex", "0"), line("copilot", "0.99")}, medium, nil, "cubic"},
 		{"cubic under pace but benched: codex", []string{line("cubic", "0.1"), line("codex", "0")}, medium, map[string]bool{"cubic": true}, "codex"},
 		{"cubic asked, no headroom left: still cubic", nil, asked, nil, "cubic"},
-		{"cubic asked, then benched, no headroom: the pre-push read stands", nil, asked, map[string]bool{"cubic": true}, ""},
-		{"low, codex under pace: the pre-push read stands", []string{line("codex", "0")}, low, nil, ""},
+		{"cubic asked, then benched, no headroom: the pre-push review stands", nil, asked, map[string]bool{"cubic": true}, ""},
+		{"low, codex under pace: the pre-push review stands", []string{line("codex", "0")}, low, nil, ""},
 	}
 	for _, tt := range tests {
 		writeQuotas(t, tt.quotas...)
@@ -183,7 +183,7 @@ func TestReviewerHeadroom(t *testing.T) {
 		}
 	}
 	// cubic asked three hours ago and silent, none other under pace: the
-	// PR awaits no one, and its pre-push read stands
+	// PR awaits no one, and its pre-push review stands
 	writeQuotas(t)
 	silent := medium
 	silent.Comments = []say{{Body: cubic.ask, At: time.Now().Add(-3 * time.Hour)}}

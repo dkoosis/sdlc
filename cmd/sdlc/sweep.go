@@ -396,7 +396,7 @@ func buildPrompt(b bead) string {
 }
 
 // shipGate is what a builder is told of ship's refusals (sdlc-c6t.3).
-const shipGate = "sdlc ship runs make check and a fresh review first, and pushes nothing while make check fails, the review prints a P1 or P2, or it judges an acceptance clause not met: " +
+const shipGate = "sdlc ship runs make check and a pre-push review first, and pushes nothing while make check fails, the review prints a P1 or P2, or it judges an acceptance clause not met: " +
 	"fix each in a commit, or ship again with --despite '<finding title or the clause>: <why it stands>' for each you decline."
 
 // fixPrompt is what the sweep says it is doing on the branch of a PR merge
@@ -496,7 +496,7 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, name, prompt strin
 
 // reviewCost is what the reviews ship ran for a builder cost, read from
 // the builder's log: each line of a tool's result that is a whole closing
-// line (reading.String) or a title read's (readTitle). What the
+// line (reading.String) or a cold read's (readTitle). What the
 // builder says, and a file it reads that quotes one, are not counted.
 func reviewCost(log string) float64 {
 	data, _ := os.ReadFile(log)

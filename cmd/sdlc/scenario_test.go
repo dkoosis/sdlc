@@ -810,7 +810,7 @@ func TestScenarioTitle(t *testing.T) {
 	}
 }
 
-// Ship keeps its title read's flag on the branch: the better title the
+// Ship keeps its cold read's flag on the branch: the better title the
 // reader gave, or a title that passed or was declined, passes with no model
 // run, also when ship runs again; any other title is read with the flag, so
 // the reader judges it against its own suggestion; neither sdlc title nor
@@ -903,7 +903,7 @@ exit 0`)
 
 const shape = "Ship gates the push.\n\nMeets R1.\n\n- [x] ship reviews first. `TestShip`\n"
 
-// gateWorld is a world on a branch, bead-gate, whose pre-push read answers
+// gateWorld is a world on a branch, bead-gate, whose pre-push review answers
 // answer at $0.12, and whose PR, once open, is #9.
 func gateWorld(t *testing.T, answer string) (*world, string) {
 	w := newWorld(t)
@@ -922,7 +922,7 @@ cat "$WORLD/answer"`)
 	return w, bead
 }
 
-// readAnswers sets the next pre-push read to answer a at cost, with the
+// readAnswers sets the next pre-push review to answer a at cost, with the
 // gate's clause judged met.
 func readAnswers(w *world, cost float64, a string) {
 	a += "\n" + `{"clause":"ship reviews first.","met":true,"proof":"TestShip","tests":"fit"}`
@@ -931,7 +931,7 @@ func readAnswers(w *world, cost float64, a string) {
 }
 
 // Ship knows a pre-push finding across reads by its file and nearby line,
-// not its title, which a fresh reviewer rewords: it counts each fixed once
+// not its title, which a pre-push reviewer rewords: it counts each fixed once
 // (sdlc-hqn), and a --despite declines it however it is worded, but not a
 // finding in another file (sdlc-uje).
 func TestScenarioShipKnowsAFinding(t *testing.T) {
@@ -1293,7 +1293,7 @@ func TestScenarioShipPostsClaudeReview(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
-			_, bead := w.epic() // no acceptance clause, so the empty diff, rated none, gets no pre-push read
+			_, bead := w.epic() // no acceptance clause, so the empty diff, rated none, gets no pre-push review
 			w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
 exit 0`)
 			if tt.answer != "" {
@@ -1325,7 +1325,7 @@ cat "$WORLD/answer"`)
 }
 
 // merge on a green medium PR that sdlc ship opened merges it with no other
-// review: its pre-push read stands as the review (R35).
+// review: its pre-push review stands as the review (R35).
 func TestScenarioMergeTakesPrePush(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
@@ -1376,7 +1376,7 @@ func TestScenarioSweep(t *testing.T) {
 	_, bead := w.epic()
 	w.branch("feat")
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
-	// #5 is rated medium and sdlc ship opened it: its pre-push read stands
+	// #5 is rated medium and sdlc ship opened it: its pre-push review stands
 	// as its review, so the sweep asks no one (R35)
 	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
 	w.write("gh/pr-view-5", strings.Replace(pull(5, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1))
