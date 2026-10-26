@@ -255,6 +255,20 @@ func (w *world) sdlc(stdin string, args ...string) (string, error) {
 	return escapes.ReplaceAllString(out, ""), err
 }
 
+// start is the report a session start puts in context: sdlc --hook's
+// whole banner.
+func (w *world) start() (string, error) {
+	w.t.Helper()
+	out, err := w.sdlc("", "--hook")
+	var h struct {
+		HookSpecificOutput struct{ AdditionalContext string }
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(out), &h)
+	}
+	return h.HookSpecificOutput.AdditionalContext, err
+}
+
 // branch pushes a branch that changes cmd/x.go, and goes back to main.
 func (w *world) branch(name string) {
 	w.t.Helper()
@@ -2716,8 +2730,9 @@ func TestScenarioBannerReadsNoVendor(t *testing.T) {
 }
 
 // The banner says once that cubic is newly benched, with its resume date
-// and what to do, and not on the next run; with no bot benched and every
-// check usable it says nothing of bots (sdlc-sow.6).
+// and what to do, and not on the next session start; an agent's lookup
+// shows it but leaves it unseen (sdlc-8okz.8). With no bot benched and
+// every check usable it says nothing of bots (sdlc-sow.6).
 func TestScenarioBannerBotOnce(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
@@ -2727,12 +2742,23 @@ func TestScenarioBannerBotOnce(t *testing.T) {
 		t.Errorf("every bot usable: %v\n%s", err, quiet)
 	}
 	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\n")
-	first, err := w.sdlc("")
 	want := "cubic benched until 2999-10-23 (monthly limit): it resumes then, or sooner with flex capacity or credits on its plan at https://www.cubic.dev/settings/billing"
+	// an agent's lookup shows the note and leaves it for dk's session start
+	seen := w.dir + "/state/sdlc/seen.tsv"
+	if lookup, err := w.sdlc(""); err != nil || !strings.Contains(lookup, want) {
+		t.Errorf("a lookup: %v\n%s\nwant %q", err, lookup, want)
+	}
+	if b, err := os.ReadFile(seen); !os.IsNotExist(err) {
+		t.Errorf("a lookup marked a note seen: %q", b)
+	}
+	first, err := w.start()
 	if err != nil || len(regexp.MustCompile(`(?m)^.*cubic.*$`).FindAllString(first, -1)) != 1 || !strings.Contains(first, want) {
 		t.Errorf("newly benched: %v\n%s\nwant one line %q", err, first, want)
 	}
-	if again, err := w.sdlc(""); err != nil || strings.Contains(again, "cubic") {
+	if b, _ := os.ReadFile(seen); !strings.Contains(string(b), "cubic\tmonthly limit\n") {
+		t.Errorf("session start did not mark the note seen: %q", b)
+	}
+	if again, err := w.start(); err != nil || strings.Contains(again, "cubic") {
 		t.Errorf("the same bench again: %v\n%s", err, again)
 	}
 }
@@ -2765,20 +2791,20 @@ func TestScenarioBannerReAsk(t *testing.T) {
 	w.write("state/sdlc/seen.tsv", other+"\n")
 	first := time.Now().Add(-3 * time.Hour)
 	w.overdue(first)
-	if got, err := w.sdlc(""); err != nil || !strings.Contains(got, silent(first)) {
+	if got, err := w.start(); err != nil || !strings.Contains(got, silent(first)) {
 		t.Fatalf("first banner: %v\n%s", err, got)
 	}
 	w.write("gh/pr-list-open", "not json")
-	if got, err := w.sdlc(""); err != nil || !strings.Contains(got, "GitHub unavailable") {
+	if got, err := w.start(); err != nil || !strings.Contains(got, "GitHub unavailable") {
 		t.Fatalf("GitHub unavailable: %v\n%s", err, got)
 	}
 	w.overdue(first)
-	if got, err := w.sdlc(""); err != nil || strings.Contains(got, "cubic benched") || strings.Contains(got, silent(first)) {
+	if got, err := w.start(); err != nil || strings.Contains(got, "cubic benched") || strings.Contains(got, silent(first)) {
 		t.Errorf("the same ask again, after a banner without the PRs: %v\n%s", err, got)
 	}
 	again := time.Now().Add(-time.Hour)
 	w.overdue(first, again)
-	if got, err := w.sdlc(""); err != nil || !strings.Contains(got, silent(again)) {
+	if got, err := w.start(); err != nil || !strings.Contains(got, silent(again)) {
 		t.Errorf("asked anew: %v\n%s", err, got)
 	}
 	if seen, _ := os.ReadFile(w.dir + "/state/sdlc/seen.tsv"); !strings.Contains(string(seen), other+"\n") {

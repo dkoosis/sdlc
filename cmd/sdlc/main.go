@@ -190,8 +190,7 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 		notes := v.allNotes()
 		v.ack(notes[min(1, len(notes)):]) // short shows only the first
 	} else {
-		shown = banner(v, bannerStyle(), <-width)
-		v.ack(nil)
+		shown = banner(v, bannerStyle(), <-width) // an agent's lookup leaves each note for dk's session start
 	}
 	return shown, banner(v, plain, 80) + page, nil
 }
