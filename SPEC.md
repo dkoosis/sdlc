@@ -11,7 +11,7 @@ An SDLC is a state machine with a goal. At the start of every session, an agent 
 ## Non-goals
 
 - A pipeline. Work moves back as well as forward (R3).
-- A report that decides or acts. It proposes; the agent and dk decide (R8). `sdlc sweep` acts, and only on what the report proposes (R18).
+- A report that decides or acts. It proposes; the agent and dk decide (R8). Its only acts are tidy-ups that decide nothing: it closes the beads of merged PRs and refreshes plugins, and only at session start does it mark a bot's note seen. `sdlc sweep` acts, and only on what the report proposes (R18).
 - Loops for the project and for the single bead. Projects, epics and beads each have a goal, shaping, a breakdown, a build and a check, but we build for the epic first and extend up or down only when use shows the need.
 - Carrying sdlc-old over whole. A piece comes across only when it earns its place.
 - False precision in alignment (R10).
@@ -109,9 +109,9 @@ Check: `TestSkillsWriteTerseBeads` holds the task exemplar to a `Meets:` line na
 
 Check: `TestBanner`, `TestBannerPRsAndNotes`, `TestNoRemote`, `TestLastRecap` and `TestBannerRecapWithoutEpic`; the tests run with no model and no network. Snipe's risk score routes review (R16); its code health is not in the report yet (Q2).
 
-**R8.** The report MUST propose one or two next steps, each with its reason and the stage it serves. It MUST NOT take the step: the agent and dk decide. Only `sdlc sweep` takes steps without them, and only the ones the report names (R18).
+**R8.** The report MUST propose one or two next steps, each with its reason and the stage it serves. It MUST NOT take the step: the agent and dk decide. It MAY close the beads of merged PRs and refresh plugins, and at session start (`--hook`) only, mark each bot's note seen, so an agent's lookup never uses up a note dk has not seen. Only `sdlc sweep` takes steps without them, and only the ones the report names (R18).
 
-Check: `TestNext`; the report's `▶ Next (<stage>): …` and `why:` lines.
+Check: `TestNext`, `TestScenarioBannerBotOnce`; the report's `▶ Next (<stage>): …` and `why:` lines.
 
 **R24.** The engine MUST read an epic's brief and decision links from bd fields, never from words in a bead's body or comments, except the handoff, which sdlc wrap writes.
 
