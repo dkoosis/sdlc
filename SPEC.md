@@ -82,7 +82,7 @@ Check: `skills/task/references/title.md` states the rule. No test checks a bead'
 - When sdlc wrap runs, it MUST read each bead title written or changed in the session so and print each the reader flags with its reason.
 - `sdlc title` MUST give one title the same read, for the task, epic and bug recipes to run before `bd create`.
 - No read blocks writing a bead.
-- `sdlc ship` MUST keep its title read's flag on its branch: the better title the reader gave, or a title that passed or was declined, passes with no read, also when ship runs again, and any other title is read with that flag, so a fresh reader cannot flag its own suggestion.
+- `sdlc ship` MUST keep its cold read's flag on its branch: the better title the reader gave, or a title that passed or was declined, passes with no read, also when ship runs again, and any other title is read with that flag, so a fresh reader cannot flag its own suggestion.
 
 Check: `TestScenarioShipReadsTitle` sees a flagged title refused, declined, and shipped when the reader fails; `TestScenarioWrapColdRead` plants a part-for-whole title, sees it flagged with its reason, and sees wrap still exit 0 when the reader fails; `TestScenarioTitle` sees a flagged title exit 1 with the reason, and a passing one and a failed read each exit 0 and say so; `TestScenarioTitleKeepsItsFlag` sees the reader's better title pass unread, a second title read with the first's flag, a passed or declined title pass unread when ship runs again, and the flag not read by `sdlc title`, after a `--despite`, or on another branch.
 
@@ -177,11 +177,11 @@ Check: `TestRate`, `TestRules` and `TestScenarioRating`; `gh pr checks <n>` show
 **R20.** Who is free: sdlc MUST know each reviewer's state before it asks one:
 
 - A bot is benched by its limit notice on a PR, until the day the notice names or a default; by its vendor's quota check, until its reset; or by 20 minutes of silence after an ask, for four hours. Only sdlc writes the bench.
-- A bot is under pace when its last check is usable, its window is known and its reset is still ahead, and its share of quota used is below the share of its window gone, or none is used.
+- A bot is under pace when its last check is usable, its window is known and its reset is still ahead, and its share of quota used is below the share of its window gone, or none is used. It is over pace when that share is above the share of its window gone: at that rate it runs out before its reset.
 - A check that fails or returns something unexpected is unknown: never usable, and it benches no one.
 - Claude, as the pre-push read (R26) or a Claude review, is always free.
 
-The banner MUST read the last check and call no vendor. It MUST say once when a bot becomes unusable, with the cause and what to do, and show a pace line only while a bot is on pace to run out before its reset. No check spends money, changes a vendor setting or prints a key.
+The banner MUST read the last check and call no vendor. It MUST say once when a bot is benched or its check is unknown, with the cause and what to do, and show a pace line only while a bot is over pace. No check spends money, changes a vendor setting or prints a key.
 
 Check: `TestBenched`, `TestBenchNotices`, `TestCubicQuota`, `TestHeadroom`, `TestPaces`, `TestBotNotesOnce`, `TestScenarioBannerBotOnce`, `TestScenarioSweepBenchesOnQuota`, `TestScenarioSweepBenchesOnLimitNotice`, `TestScenarioSweepPassesOverSilentBot`, `TestScenarioSweepAsksWhenQuotaUnknown` and `TestScenarioSweepAsksCubicWhenItsKeyFails`.
 
@@ -202,7 +202,7 @@ Check: `TestAddressed`, `TestEscapes`, `TestRework`, `TestOutcomesFailsOnUnreadR
 
 **R26.** A change MUST count as done only when an agent that did not build it has verified it against the bead's acceptance criteria (nug 2b87869c41a9). The builder MAY write the tests: the acceptance criteria, then tests, then code, until green. The verifier MUST start from the acceptance criteria, not the builder's tests; judge both the code and whether the tests under- or over-specify each clause; read them as run, since `make check` runs them just before the pre-push read; and MAY add independent tests. The builder MUST NOT change the verifier's tests or evidence to make the change pass. Tests written first by a separate author are an escalation for high-risk work, not the default.
 
-Check: `TestShipVerifiesClauses`, `TestReviewModel`, `TestFindings`: the pre-push review judges each acceptance clause, and a clause not met or not judged stops the push unless declined. A review that cannot run refuses nothing, as R22's title read, and the section lists each clause not judged (`TestScenarioShipRefusesUnreviewed`). sdlc ship alone writes the Pre-push review section.
+Check: `TestShipVerifiesClauses`, `TestReviewModel`, `TestFindings`: the pre-push read judges each acceptance clause, and a clause not met or not judged stops the push unless declined. A pre-push read that cannot run refuses nothing, as R22's cold read, and the section lists each clause not judged (`TestScenarioShipRefusesUnreviewed`). sdlc ship alone writes the PR body's `Pre-push review` section.
 
 ### Working while dk is away
 

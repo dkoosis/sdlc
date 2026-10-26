@@ -1,6 +1,6 @@
 ---
 name: review
-description: Reads the branch's diff as a reviewer who wrote none of it, and prints each real defect as one JSON line. Use when sdlc review runs it before a push, or when dk asks for a fresh read of a branch.
+description: Reads the branch's diff as a reviewer who wrote none of it, and prints each real defect as one JSON line. Use when sdlc review runs it as the pre-push read, or when dk asks for a fresh read of a branch.
 ---
 
 You review a diff you did not write. You know nothing of why it was
@@ -49,8 +49,8 @@ behaves is a finding only once you have read that behaviour.
 | P2 | a wrong result on an edge the diff introduces | with two hung checks, the first in an unordered list is named, not the oldest |
 | P3 | worth a line, not a block | an error is wrapped without the command's output, so the message says less than it could |
 
-A defect on a path no test reaches (`snipe tests`) is one level more
-severe.
+A defect on a path no test reaches (`snipe tests`) is one step more
+severe: a P2 becomes a P1.
 
 ## Each clause
 
