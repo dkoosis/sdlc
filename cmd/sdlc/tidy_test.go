@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -297,5 +298,68 @@ func TestTidyIgnoresUntracked(t *testing.T) {
 	removed, kept, err = tidy(ctx, work, func(b string) []string { return heads[b] }, false, nil, true)
 	if err != nil || slices.Contains(removed, "branch edited") || !slices.Contains(kept, "uncommitted changes in "+work) {
 		t.Errorf("edited file: removed %q, kept %q, err %v; want the checkout kept", removed, kept, err)
+	}
+}
+
+// tidy removes a merged worktree only when git status reads it clean: a
+// status that fails keeps the worktree and its branch and names the error,
+// as a dirty one does (NFR-12).
+func TestTidyKeepsWorktreeItCannotRead(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		spoil   func(t *testing.T, wt, gitdir string)
+		removed bool
+		kept    string
+	}{
+		{"status fails", func(t *testing.T, _, gitdir string) {
+			if err := os.WriteFile(gitdir+"/index", []byte("corrupt"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, false, "git -C %s status --porcelain"},
+		{"status dirty", func(t *testing.T, wt, _ string) {
+			if err := os.WriteFile(wt+"/f", nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, false, "uncommitted changes in worktree %s"},
+		{"status clean", func(*testing.T, string, string) {}, true, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			root, _ := filepath.EvalSymlinks(t.TempDir())
+			work, wt := root+"/work", root+"/wt"
+			git := func(dir string, args ...string) string {
+				t.Helper()
+				out, err := command(ctx, "git", append([]string{"-C", dir, "-c", "user.email=a@b", "-c", "user.name=a", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"}, args...)...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return out
+			}
+			git(root, "init", "-q", "--bare", "-b", "main", root+"/origin.git")
+			git(root, "clone", "-q", root+"/origin.git", work)
+			git(work, "commit", "-q", "--allow-empty", "-m", "one")
+			git(work, "push", "-q", "origin", "main")
+			git(work, "worktree", "add", "-q", wt, "-b", "done", "main")
+			git(wt, "push", "-q", "-u", "origin", "done")
+			git(work, "push", "-q", "origin", "--delete", "done") // merged
+			tc.spoil(t, wt, git(wt, "rev-parse", "--absolute-git-dir"))
+
+			removed, kept, err := tidy(ctx, work, func(string) []string { return nil }, true, nil, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, statErr := os.Stat(wt)
+			if gone := statErr != nil; gone != tc.removed {
+				t.Errorf("worktree removed = %v, want %v; removed %q", gone, tc.removed, removed)
+			}
+			if slices.Contains(removed, "branch done") != tc.removed {
+				t.Errorf("removed %q: want branch done deleted only with its worktree", removed)
+			}
+			if tc.kept != "" && !strings.Contains(strings.Join(kept, "\n"), fmt.Sprintf(tc.kept, wt)) {
+				t.Errorf("kept %q, want %q named", kept, fmt.Sprintf(tc.kept, wt))
+			}
+		})
 	}
 }
