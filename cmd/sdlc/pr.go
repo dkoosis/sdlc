@@ -403,8 +403,12 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 			gh, cancel := context.WithTimeout(ctx, sourceWait)
 			err := ghJSON(gh, &p, "pr", "view", strconv.Itoa(p.Number), "--json", mergedFields)
 			cancel()
-			if err != nil {
+			// a PR that closes no open bead is only owed its note, which
+			// the next report tries again: its read stops no sweep
+			if err != nil && len(ids) > 0 {
 				said, ok = append(said, fmt.Sprintf("#%d merged, but it is not read: %s", p.Number, why(gh, err))), false
+			}
+			if err != nil {
 				continue
 			}
 		}
