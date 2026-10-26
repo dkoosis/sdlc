@@ -154,7 +154,7 @@ func banner(v view, st style, width int) string {
 
 // short is the banner dk sees at session start, at most seven lines, each clipped to width
 // rather than wrapped (dk, 2026-10-18): ★ the North Star; ◼ the epic and
-// its counts; the handoff, dimmed; ⎇ the branch and each open PR's number
+// its counts; the last recap, dimmed; ⎇ the branch and each open PR's number
 // and CI; ! the first note (an old copy, a source that could not answer, a
 // bot's pace) and how many more, dimmed; ▶ the next step; its why, dimmed.
 // A line with nothing to say is left out. The session's context gets the

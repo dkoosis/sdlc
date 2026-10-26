@@ -105,7 +105,7 @@ Check: `TestSkillsWriteTerseBeads` holds the task exemplar to a `Meets:` line na
 
 - the goal: the project's North Star, and the epic's goal and acceptance criteria;
 - the state: each epic's stage, its artifacts and beads, and code health and activity (Snipe, Git, GitHub);
-- where the last session left off: its handoff, dated.
+- where the last session left off: its last recap, dated.
 
 Check: `TestBanner`, `TestBannerPRsAndNotes`, `TestNoRemote`, `TestLastRecap` and `TestBannerRecapWithoutEpic`; the tests run with no model and no network. Snipe's risk score routes review (R16); its code health is not in the report yet (Q2).
 
