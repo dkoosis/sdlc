@@ -41,7 +41,7 @@ type CLI struct {
 	Guard    Guard            `cmd:"" hidden:"" help:"Refuse a tool call that would print a secrets file (PreToolUse hook)."`
 	Version  kong.VersionFlag `help:"Print the version and exit."`
 	Hook     bool             `help:"Print the report as SessionStart hook JSON."`
-	Outcomes bool             `help:"Print, for the last 50 merged PRs, whether each was reworked within 14 days (reverted, or blamed by a merged fix: PR or one that closed a bug bead) and the rework rate by rating, each reviewer's escape ratio and, on the last 20 PRs it reviewed, its findings addressed, each fix and the PR it blames, for each handoff, whether the next session took the step it named, each checked bot's pace, and last a line for each North Star measure, over the last 30 days and the 30 before."`
+	Outcomes bool             `help:"Print whether changes hold, review is worth its cost and sessions start the right work: rework on the last 50 merged PRs, each reviewer's findings and escapes, each fix and the PR it blames, each handoff, each bot's pace, and each North Star measure over the last 30 days and the 30 before. README lists each part."`
 	Vault    string           `help:"The vault; a session at its root opens on dk's daily brief." env:"SDLC_VAULT" default:"~/nugbases/dk" type:"path"`
 }
 
