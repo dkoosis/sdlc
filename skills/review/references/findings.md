@@ -77,3 +77,7 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #585→#610 `store.go`: one update that clears a progress record: SetEdited set `results = '[]'` on a dk-owned row, which wiped the landed half of a partly applied proposal.
 - #586→#610 `propose.go`: a write by key that checks the row only afterward: storePending upserted first and read the status second, so a refiling over a dk-owned partial row had already changed it.
 - #608→#610 `apply.go`: a fix scoped by one value where the flaw reaches all: rowStale held a partial row only for `sourceConsolidate`, so every other accepted dk-owned partial row was still dropped as stale.
+- #287→#336 `reconcile_mcp.go`: state read back from an error's wording: paidOutsideMark matched a substring of the paid-outside error text, so rewording the message would have dropped the double-pay warning.
+- #316→#337 `send.go`: a read taken before a human prompt that can wait minutes, then trusted after it: send re-read QuickBooks before the confirm prompts, so a bill paid while the prompt waited still went out.
+- #252→#337 `reconcile.go`: a cleanup that handles one of two copies of the same thing: a failed batch's kept .ach was renamed, its staged copy left uploadable.
+- #301→#334 `send.go`: a skip flag accepted on every path, though only some paths can prove a person: `--yes` passed the confirm on the stdout channel, where nothing shows a human answered.
