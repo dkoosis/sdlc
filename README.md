@@ -73,7 +73,7 @@ A bead is written for Claude and a PR for dk; the title serves both, in 60 chara
 - `make check` runs vet, lint (with `dupl` for Go clones), the unit tests, the build and two ceilings (`budget`: the always-on bytes and the Go dependencies), with no network. `make audit` runs every test, the end-to-end scenarios too; CI runs it daily on main.
 - `sdlc --outcomes` measures whether changes hold, review is worth its cost, and sessions start the right work. It prints, in order:
   - the last 50 merged PRs and whether each was reworked within 14 days, reverted or blamed by a bug fix, with the rework rate for each rating level;
-  - for each reviewer (each bot, the Claude PR review, the pre-push read), over the last 20 merged PRs it reviewed, its findings, how many a later commit addressed, how many a reply declined, and its dollars per addressed finding; 20 PRs, so a bot that spends its quota in a day is still measured on 20;
+  - for each reviewer (each bot, the Claude PR review, the pre-push review), over the last 20 merged PRs it reviewed, its findings, how many a later commit addressed, how many a reply declined, and its dollars per addressed finding; 20 PRs, so a bot that spends its quota in a day is still measured on 20;
   - each bug fix and the PR it blames: a fix is a merged PR titled `fix: …` or one that closed a bug bead; the PR, merged within 14 days before, wrote a code line the fix deleted or changed; tests, docs, comments and whitespace blame no one;
   - each reviewer's escape ratio: its addressed findings over those plus the escapes on PRs it reviewed;
   - every handoff sessions once wrote and whether the next session took the step its `next:` named;

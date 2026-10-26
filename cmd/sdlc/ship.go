@@ -24,7 +24,7 @@ import (
 // checks it and replaces the PR's; given none, it replaces the body's
 // Pre-push review section. It pushes nothing while make check fails
 // or a test a ticked clause names fails (clauseTests), or passes on
-// origin/main though the branch adds or changes it (redFirst), or a fresh review
+// origin/main though the branch adds or changes it (redFirst), or a pre-push review
 // has a P1 or P2, or judges an acceptance clause not met, that is neither
 // fixed nor declined (sdlc-c6t.3, R26). Given --commit, it
 // first commits what is staged, so the check and the review read that
