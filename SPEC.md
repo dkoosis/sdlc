@@ -188,7 +188,7 @@ Check: `TestScenarioStart`, `TestScenarioStartResumes` and `TestScenarioStartRef
 
 **R17.** The plugin's guard MUST refuse two kinds of tool call:
 
-- Where bd tracks the work, one that opens a PR: there, only `sdlc ship` opens a PR.
+- Where bd tracks the work, one that opens a PR another way than `sdlc ship`.
 - One that would print a secrets file, because a printed secret cannot be taken back.
 
 Check: `TestGuard`; `hooks/hooks.json` runs `sdlc guard` before Read, Grep and Bash.
