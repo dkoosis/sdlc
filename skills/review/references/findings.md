@@ -81,6 +81,7 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #316→#337 `send.go`: a read taken before a human prompt that can wait minutes, then trusted after it: send re-read QuickBooks before the confirm prompts, so a bill paid while the prompt waited still went out.
 - #252→#337 `reconcile.go`: a cleanup that handles one of two copies of the same thing: a failed batch's kept .ach was renamed, its staged copy left uploadable.
 - #301→#334 `send.go`: a skip flag accepted on every path, though only some paths can prove a person: `--yes` passed the confirm on the stdout channel, where nothing shows a human answered.
+- #612→#614 `correct.go`: a value in the format's own list syntax taken as one scalar: `--meta tags=[a, b]` on a list field added the single item "[a, b]" instead of setting two items.
 - #342→#343 `doctor_checks.go`: a fix text shown to an operator that names the developer by his shorthand: the Okta settings fix said the app id is "which dk sends", and the guard test matched only "David", so the shorthand passed it.
 - #330→#343 `doctor_checks.go`: the same owner-naming shorthand in a remedy: the unreachable-Okta fix told her to check the address "dk gave", which she has no way to look up.
 - #338→#343 `mcpsend.go`: a refusal whose only remedy is a person: the retired-channel refusal said "ask dk to delete" a config section, when Claude's own setup step could do most of it.
