@@ -70,6 +70,8 @@ HEAD's file, `title` is the defect in a few words, and `body` is its
 trigger, what goes wrong and the line quoted. A clause's line copies the
 clause word for word; `proof` names the test, output or line that shows
 it, or what is missing; `tests` is `fit`, or `under:` or `over:` and why.
+A clause no test could check, such as a doc's wording, is `fit`; any other
+word drops the verdict and the clause shows as not judged.
 
 {"path":"cmd/sdlc/sweep.go","line":408,"severity":"P1","title":"a refused switch wipes a builder's edits","body":"When an earlier builder left tracked edits and git switch then fails, `git read-tree --reset -u HEAD` resets the worktree and the edits are lost; nothing checks the tree is clean first."}
 {"path":"cmd/sdlc/pr.go","line":197,"severity":"P3","title":"the hung check's error drops gh's output","body":"`return fmt.Errorf(\"checks: %w\", err)` keeps gh's exit status but not its stderr, so the banner cannot say why."}
