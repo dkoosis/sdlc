@@ -159,7 +159,7 @@ Check: `TestScenarioShipRunsClauseTests` sees a red test refused; `TestScenarioS
 
 Goal: maximize value per review dollar. Each PR is rated by how hard it is (R16) and goes to one reviewer who is free (R20) and fits its rating (R35).
 
-**R16. How hard.** Each PR MUST be rated high, medium, low or none, by the table in `REVIEWERS.md` (Rating), and its rating and reason MUST be on the PR as the `sdlc/review` status on its head commit, so a push is rated again. The rating comes from:
+**R16.** How hard: Each PR MUST be rated high, medium, low or none, by the table in `REVIEWERS.md` (Rating), and its rating and reason MUST be on the PR as the `sdlc/review` status on its head commit, so a push is rated again. The rating comes from:
 
 - a rule change (a numbered rule or question in this file, or a bullet in `AGENTS.md`) or a file on `REVIEWERS.md`'s dk row: high, and the rating names it; an edit to either file that changes no rule is rated like the rest of the PR;
 - otherwise snipe's risk score for the diff and the lines of code it changes; no score is not a low score;
@@ -167,7 +167,7 @@ Goal: maximize value per review dollar. Each PR is rated by how hard it is (R16)
 
 Check: `TestRate`, `TestRules` and `TestScenarioRating`; `gh pr checks <n>` shows the rating.
 
-**R20. Who is free.** sdlc MUST know each reviewer's state before it asks one:
+**R20.** Who is free: sdlc MUST know each reviewer's state before it asks one:
 
 - A bot is benched by its limit notice on a PR, until the day the notice names or a default; by its vendor's quota check, until its reset; or by 20 minutes of silence after an ask, for four hours. Only sdlc writes the bench.
 - A bot is under pace when its last check is usable and its share of quota used is below the share of its window gone, or none is used.
@@ -178,7 +178,7 @@ The banner MUST read the last check and call no vendor. It MUST say once when a 
 
 Check: `TestBenched`, `TestBenchNotices`, `TestCubicQuota`, `TestHeadroom`, `TestPaces`, `TestBotNotesOnce`, `TestScenarioBannerBotOnce`, `TestScenarioSweepBenchesOnQuota`, `TestScenarioSweepBenchesOnLimitNotice`, `TestScenarioSweepPassesOverSilentBot`, `TestScenarioSweepAsksWhenQuotaUnknown` and `TestScenarioSweepAsksCubicWhenItsKeyFails`.
 
-**R35. Who reviews.** Each PR MUST get one reviewer: the best one free for its rating, spending prepaid quota before it lapses.
+**R35.** Who reviews: Each PR MUST get one reviewer: the best one free for its rating, spending prepaid quota before it lapses.
 
 - none: no one; green CI is enough.
 - low: the pre-push read.
