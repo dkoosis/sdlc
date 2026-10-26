@@ -1102,7 +1102,7 @@ func TestScenarioShipRedBeforeGreen(t *testing.T) {
 		}
 		w.write("work/go.mod", "module w\n\ngo 1.21\n")
 		w.write("work/cmd/sdlc/main.go", "package main\n\nfunc main() {}\n\nfunc built() bool { return true }\n")
-		w.write("work/cmd/sdlc/x_test.go", "package main\n\nimport \"testing\"\n\nfunc TestGreen(t *testing.T) {\n"+test+"\n}\n")
+		w.write("work/cmd/sdlc/x_test.go", "package main\n\nimport (\n\t\"os\"\n\t\"os/exec\"\n\t\"testing\"\n)\n\nvar _, _ = os.Getenv, exec.Command\n\nfunc TestGreen(t *testing.T) {\n"+test+"\n}\n")
 		w.git("add", "-A")
 		w.git("commit", "-q", "-m", "tests")
 		w.write("gh/pr-view-"+bead+"-gate", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
@@ -1145,6 +1145,29 @@ func TestScenarioShipRedBeforeGreen(t *testing.T) {
 			t.Fatalf("a run on origin/main that cannot start stopped the ship, or went unsaid: %v\n%s", err, got)
 		}
 	})
+	// tidy keeps only a locked worktree, so the run's must be locked while
+	// it runs, and removed after, whether the test passed or failed there.
+	for name, fail := range map[string]string{"locked while it passes": "", "locked while it fails": "\tt.Fatal(\"red\")"} {
+		t.Run(name, func(t *testing.T) {
+			w := setup(t, true, "\tout, _ := exec.Command(\"git\", \"worktree\", \"list\", \"--porcelain\").Output()\n\tf, _ := os.OpenFile(os.Getenv(\"WORLD\")+\"/wt\", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)\n\t_, _ = f.Write(out)\n"+fail)
+			got, _ := ship(w, "tests: it checks the lock")
+			list, _ := os.ReadFile(w.dir + "/wt")
+			if !lockedTemp(string(list), "sdlc-main-") {
+				t.Errorf("the run's worktree was not locked:\n%s\n%s", list, got)
+			}
+		})
+	}
+}
+
+// lockedTemp is whether git worktree list --porcelain shows the worktree
+// whose path holds prefix, and shows it locked.
+func lockedTemp(porcelain, prefix string) bool {
+	for block := range strings.SplitSeq(porcelain, "\n\n") {
+		if strings.Contains(block, prefix) {
+			return strings.Contains(block, "\nlocked")
+		}
+	}
+	return false
 }
 
 // shipRated ships branch feat as PR 10 changing files, and is what ship said
@@ -1755,7 +1778,9 @@ func TestScenarioSweepPostsClaudeReview(t *testing.T) {
 	e, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 12000, "total_cost_usd": 0.03, "result": `{"findings":0}`})
 	w.write("answer", string(e)+"\n")
 	w.script("claude", noPlugins+`pwd > "$WORLD/cwd"
+git worktree list --porcelain > "$WORLD/wt"
 cat > /dev/null
+[ -e "$WORLD/fail" ] && exit 1
 cat "$WORLD/answer"`)
 	got, err := w.sdlc("", "sweep", "-t", "0")
 	if want := "#6 feat: x: review: $0.03 "; err != nil || !strings.HasPrefix(got, want) || !strings.Contains(got, "posted on #6") {
@@ -1767,8 +1792,11 @@ cat "$WORLD/answer"`)
 	cwd, _ := os.ReadFile(w.dir + "/cwd")
 	if dir := strings.TrimSpace(string(cwd)); !strings.Contains(dir, "sdlc-review-") {
 		t.Errorf("claude read %s, not a worktree of its own", dir)
-	} else if _, err := os.Stat(dir); err == nil {
+	} else if _, err := os.Stat(dir); err == nil || strings.Contains(w.git("worktree", "list"), "sdlc-review-") {
 		t.Errorf("the worktree %s is left behind", dir)
+	}
+	if list, _ := os.ReadFile(w.dir + "/wt"); !lockedTemp(string(list), "sdlc-review-") {
+		t.Errorf("claude read a worktree tidy may remove, not a locked one:\n%s", list)
 	}
 	if b := strings.TrimSpace(w.git("branch", "--show-current")); b != "main" {
 		t.Errorf("the sweep's checkout moved to %q", b)
@@ -1780,6 +1808,12 @@ cat "$WORLD/answer"`)
 	if got, err := w.sdlc("", "review", "--pr", "6"); err != nil || !strings.Contains(got, "posted on #6") {
 		t.Errorf("sdlc review --pr: got %v\n%s", err, got)
 	}
+	// a review that fails removes its worktree too
+	w.write("fail", "")
+	if got, _ := w.sdlc("", "review", "--pr", "6"); strings.Contains(w.git("worktree", "list"), "sdlc-review-") {
+		t.Errorf("a failed review left its worktree:\n%s\n%s", w.git("worktree", "list"), got)
+	}
+	must(t, os.Remove(w.dir+"/fail"))
 	// on a PR rated none it says so, and claude does not run
 	must(t, os.Remove(w.dir+"/cwd"))
 	w.write("gh/rating", "none: it changes no code")
@@ -2323,18 +2357,23 @@ func TestScenarioWrapTidyKeepsWorktreesWithoutLoto(t *testing.T) {
 // wrap --tidy-only removes a clean, pushed worktree no live session is in,
 // though loto never tracked it, once loto doctor has reclaimed a dead
 // session's lock that would read as a peer; it keeps a subagent's worktree
-// touched in the last day, and removes it once a day has passed. It forgets
+// touched in the last day, and removes it once a day has passed. It keeps a
+// locked worktree, as a review reads (sdlc-8okz.5). It forgets
 // a worktree whose folder is gone.
 func TestScenarioWrapTidyRemovesFreeWorktrees(t *testing.T) {
 	w := newWorld(t)
 	w.git("worktree", "add", "-q", w.dir+"/free", "-b", "free", "main")
 	w.git("worktree", "add", "-q", w.dir+"/agent", "-b", "worktree-agent-a1", "main")
+	w.git("worktree", "add", "-q", "--lock", "--detach", w.dir+"/sdlc-review-1", "main") // a review reads it
 	w.script("loto", `[ "$1" = status ] && [ ! -e "$WORLD/repaired" ] && echo '✓ target=a.go owner=dead epoch=1 mode=exclusive'
 [ "$1" = doctor ] && touch "$WORLD/repaired"
 `+fakes["loto"])
 	got, err := w.sdlc("", "wrap", "--tidy-only")
 	if err != nil || !strings.Contains(got, "removed: worktree "+w.dir+"/free") || strings.Contains(got, "another session") {
 		t.Fatalf("stale lock: got %v\n%s", err, got)
+	}
+	if strings.Contains(got, "sdlc-review-1") || !exists(w.dir+"/sdlc-review-1") {
+		t.Errorf("wrap removed a locked worktree a review reads: got\n%s", got)
 	}
 	if !strings.Contains(got, "kept: worktree worktree-agent-a1: a subagent's, touched in the last day") {
 		t.Errorf("wrap removed a subagent's fresh worktree: got\n%s", got)

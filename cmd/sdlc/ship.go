@@ -506,11 +506,11 @@ func onMain(ctx context.Context, root string, tests []string) (string, error) {
 		return "", err
 	}
 	defer func() {
-		_, _ = command(context.WithoutCancel(ctx), "git", "worktree", "remove", "--force", dir)
+		removeLocked(ctx, dir)
 		_ = os.RemoveAll(dir)
 		_, _ = command(context.WithoutCancel(ctx), "git", "worktree", "prune")
 	}()
-	if _, err := command(ctx, "git", "worktree", "add", "-q", "--detach", dir, "origin/main"); err != nil {
+	if _, err := command(ctx, "git", "worktree", "add", "-q", "--lock", "--detach", dir, "origin/main"); err != nil {
 		return "", err
 	}
 	for _, f := range strings.Fields(files) {
@@ -839,7 +839,7 @@ func claudeReview(ctx context.Context, p pr, dir string) (string, float64) {
 	return rd.String() + ", posted on #" + n + "\n", rd.cost
 }
 
-// claudeReviewAt is claudeReview on p's head checked out in a worktree of
+// claudeReviewAt is claudeReview on p's head checked out in a locked worktree of
 // its own, which it removes after, so the sweep's checkout stays as it is.
 func claudeReviewAt(ctx context.Context, p pr) (string, float64) {
 	if reviewModels[p.level()] == "" {
@@ -850,14 +850,20 @@ func claudeReviewAt(ctx context.Context, p pr) (string, float64) {
 		_, err = command(ctx, "git", "fetch", "-q", "origin", p.Base, p.Branch) // the base too, so the diff is p's alone
 	}
 	if err == nil {
-		_, err = command(ctx, "git", "worktree", "add", "-q", "--detach", dir, p.Head)
+		_, err = command(ctx, "git", "worktree", "add", "-q", "--lock", "--detach", dir, p.Head)
 	}
 	if err != nil {
 		_ = os.RemoveAll(dir) // no worktree to remove, so the dir goes here
 		return "not reviewed by claude: " + err.Error() + "\n", 0
 	}
-	defer func() { _, _ = command(context.WithoutCancel(ctx), "git", "worktree", "remove", "--force", dir) }()
+	defer removeLocked(ctx, dir)
 	return claudeReview(ctx, p, dir)
+}
+
+// removeLocked removes the temp worktree dir, which is locked so that tidy
+// keeps it while a review or test run reads it; a locked one takes --force twice.
+func removeLocked(ctx context.Context, dir string) {
+	_, _ = command(context.WithoutCancel(ctx), "git", "worktree", "remove", "--force", "--force", dir)
 }
 
 // postReview posts rd on p as one review from dk's login whose first
