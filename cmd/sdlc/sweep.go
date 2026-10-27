@@ -572,6 +572,10 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 		return "its worktree has uncommitted changes"
 	}
 	if _, err := command(ctx, "git", "-C", dir, "switch", "-q", p.Branch); err != nil {
+		// git writes the branch's tree before the HEAD move a hook (loto's)
+		// may refuse; the worktree was clean, so the reset only puts back
+		// its HEAD's tree, and a later sweep can use it again
+		_, _ = command(ctx, "git", "-C", dir, "read-tree", "--reset", "-u", "HEAD")
 		return err.Error()
 	}
 	// GitHub may hold commits the local branch lacks, as update-branch's

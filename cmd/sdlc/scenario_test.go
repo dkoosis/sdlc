@@ -2063,6 +2063,14 @@ func TestScenarioSweepRestoresMainWhenSwitchRefused(t *testing.T) {
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pull(5, ""))
 	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
+	// origin's feat is a commit ahead of the local branch, so the switch
+	// writes the local branch's older tree before the hook refuses it
+	w.git("switch", "-q", "feat")
+	w.write("work/cmd/x.go", "package main\n// newer\n")
+	w.git("commit", "-q", "-am", "newer")
+	w.git("push", "-q", "origin", "feat")
+	w.git("reset", "-q", "--hard", "HEAD~1")
+	w.git("switch", "-q", "main")
 	w.script("hooks/reference-transaction", `[ "$1" = prepared ] && grep -q 'ref:refs/heads/feat HEAD' && { echo '✗ ref-refused' >&2; exit 1; }
 exit 0`)
 	w.git("config", "core.hooksPath", w.dir+"/bin/hooks")
@@ -2073,6 +2081,9 @@ exit 0`)
 	}
 	if st, now, on := w.git("status", "--porcelain", "--untracked-files=no"), w.git("rev-parse", "HEAD"), w.git("branch", "--show-current"); st != "" || now != head || on != "main" {
 		t.Errorf("main was not left as it was: on %s at %s, want %s; status:\n%s\nsweep:\n%s", on, now, head, st, got)
+	}
+	if st := w.must(w.work+"/.claude/worktrees/feat", "git", "status", "--porcelain", "--untracked-files=no"); st != "" {
+		t.Errorf("the refused switch left the PR's worktree changed:\n%s", st)
 	}
 }
 
