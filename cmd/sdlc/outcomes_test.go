@@ -169,10 +169,10 @@ func TestAddressed(t *testing.T) {
 }
 
 // A bug fix blames, SZZ style, the PR that wrote a code line it deleted
-// or changed: #3 deletes a line #1 wrote and a skill's heading #6 wrote,
-// as a skill's markdown is code; in the same fix it reindents a line,
-// rewords a comment and changes a test, all #2's, and changes a line of
-// README.md and SPEC.md, docs, and bumps plugin.json's version, which
+// or changed: #3 deletes a line #1 wrote; in the same fix it reindents a
+// line, rewords a comment and changes a test, all #2's, changes a line of
+// README.md and SPEC.md and a skill's heading #6 wrote, all docs, as any
+// markdown is (dk, 2026-10-27), and bumps plugin.json's version, which
 // blame no one. Each blamed pair is listed, and counts against each reviewer of the
 // blamed PR, merged within 14 days before the fix (#5 blames #1 40 days
 // late, so not), beside the findings it got addressed.
@@ -213,8 +213,8 @@ func TestEscapes(t *testing.T) {
 	day := func(d int) time.Time { return time.Date(2026, 9, d, 0, 0, 0, 0, time.UTC) }
 	fixes, err := readFixes(t.Context(), []pr{{Number: 3, Title: "fix: a", MergedAt: day(10)}})
 	must(t, err)
-	if len(fixes) != 1 || !slices.Equal(slices.Sorted(slices.Values(fixes[0].wrote)), []string{"(#1)", "(#6)"}) {
-		t.Fatalf("readFixes = %+v, want #3 to blame #1 and #6 alone", fixes)
+	if len(fixes) != 1 || !slices.Equal(fixes[0].wrote, []string{"(#1)"}) {
+		t.Fatalf("readFixes = %+v, want #3 to blame #1 alone", fixes)
 	}
 	fixes = append(fixes, fix{number: 5, at: day(1).AddDate(0, 0, 40), wrote: []string{"(#1)"}})
 	by := func(login string) []say {

@@ -105,6 +105,8 @@ func TestReviewer(t *testing.T) {
 		{"markdown only: no one", pr{Score: at(0.9), Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
 		{"tests only: no one", pr{Files: []file{{Path: "cmd/sdlc/next_test.go", Additions: 400}}}, nil, ""},
 		{"only deletes test lines, low: claude, not a bot", pr{Number: 1, Files: cuts}, nil, "claude"},
+		{"only deletes TypeScript test lines: claude", pr{Number: 1, Files: []file{{Path: "web/app.test.ts", Deletions: 5}}}, nil, "claude"},
+		{"only rewrites testdata: claude", pr{Number: 1, Files: []file{{Path: "cmd/x/testdata/out.golden", Additions: 2, Deletions: 2}}}, nil, "claude"},
 		{"low and small, deletes test lines: claude", pr{Number: 2, Score: at(0.1), Files: append(code(24), cuts...)}, nil, "claude"},
 		{"low and small: no one", pr{Score: at(0.1), Files: code(24)}, nil, ""},
 		{"low: claude, not a bot", pr{Number: 4, Score: at(0.1), Files: code(25)}, nil, "claude"},
@@ -207,8 +209,8 @@ func TestRate(t *testing.T) {
 		"none: snipe scores it 0.10 and it changes 24 lines of code":                                                        {Score: at(0.1), Files: code(24)},
 		"medium: snipe could not score it (no index) and it changes 9 lines of code":                                        {Unscored: "no index", Files: code(9)},
 		"none: snipe could not score it (no index) and it changes 0 lines of code":                                          {Unscored: "no index", Files: []file{{Path: "README.md", Additions: 9}}},
-		"none: snipe scores it 0.10 and it changes 8 lines of code":                                                         {Leaf: true, Score: at(0.1), Files: append(code(3), file{Path: "docs/module-map.yaml", Additions: 5})},
-		"high: it changes docs/module-map.yaml, which only dk reviews; snipe scores it 0.10 and it changes 7 lines of code": {Score: at(0.1), Files: append(code(2), file{Path: "docs/module-map.yaml", Additions: 5})},
+		"none: snipe scores it 0.10 and it changes 3 lines of code":                                                         {Leaf: true, Score: at(0.1), Files: append(code(3), file{Path: "docs/module-map.yaml", Additions: 5})},
+		"high: it changes docs/module-map.yaml, which only dk reviews; snipe scores it 0.10 and it changes 2 lines of code": {Score: at(0.1), Files: append(code(2), file{Path: "docs/module-map.yaml", Additions: 5})},
 	} {
 		if level, why := rate(p); level+": "+why != want {
 			t.Errorf("got %q, want %q", level+": "+why, want)
