@@ -410,8 +410,8 @@ func TestBannerRules(t *testing.T) {
 
 // rulesSince reads main's commits since the one dk saw: each rule changed
 // once, with each PR that changed it and its line now; a bullet under its
-// rule; a rule cut as removed; an AGENTS.md bullet by its words, and one
-// cut beside a rewrite as removed. A seen commit the repo lacks lists none;
+// rule, before or after; a rule cut as removed; an AGENTS.md bullet by its
+// words, a rewrite as its old line removed and its new one. A seen commit the repo lacks lists none;
 // a read that fails is an error, so seen is kept. rulesSeen keeps a commit
 // per repo.
 func TestRulesSince(t *testing.T) {
@@ -447,11 +447,20 @@ func TestRulesSince(t *testing.T) {
 	want := []ruleChange{
 		{what: "R1 in SPEC.md", prs: []string{"#7", "#8"}, text: "One, reworded."},
 		{what: "R2 in SPEC.md", prs: []string{"#8"}, text: "removed"},
+		{what: "AGENTS.md", prs: []string{"#9"}, text: "removed: Be brief."},
 		{what: "AGENTS.md", prs: []string{"#9"}, text: "removed: Never push to main."},
 		{what: "AGENTS.md", prs: []string{"#9"}, text: "Be very brief."},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+	// R1's last bullet cut in one hunk with the rule after it: both named
+	mid := commit("feat: R5 (#10)", map[string]string{"SPEC.md": "# S\n\n**R1.** One, reworded.\n\n- a: new.\n\n**R5.** Five.\n\n- e.\n"})
+	end := commit("feat: cut (#11)", map[string]string{"SPEC.md": "# S\n\n**R1.** One, reworded.\n"})
+	got, err = rulesSince(t.Context(), mid, end)
+	must(t, err)
+	if want := []ruleChange{{what: "R1 in SPEC.md", prs: []string{"#11"}, text: "One, reworded."}, {what: "R5 in SPEC.md", prs: []string{"#11"}, text: "removed"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("one hunk\ngot  %+v\nwant %+v", got, want)
 	}
 	if got, err := rulesSince(t.Context(), tip, tip); got != nil || err != nil {
 		t.Errorf("nothing since tip: %+v %v", got, err)

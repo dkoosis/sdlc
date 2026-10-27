@@ -654,11 +654,11 @@ func leavesOnly(diff string) bool {
 var ruleLine = regexp.MustCompile(`^[+-]\*\*([RQ]\d+)\.`)
 
 // ruleEdit is a rule line a -U0 diff adds or removes: its file, the line
-// with its sign, at, the line in the new file it is on (for a removed line,
-// where its hunk's new lines start), and the hunk it is in, counted from 1.
+// with its sign, and at, its line number in the file it is in: the new
+// file for an added line, the old one for a removed line.
 type ruleEdit struct {
 	file, line string
-	at, hunk   int
+	at         int
 }
 
 // ruleEdits is each rule line a -U0 diff of SPEC.md and AGENTS.md adds or
@@ -668,7 +668,7 @@ type ruleEdit struct {
 func ruleEdits(diff string) []ruleEdit {
 	var file string
 	var edits []ruleEdit
-	at, hunk := 0, 0
+	old, at := 0, 0
 	for line := range strings.Lines(diff) {
 		switch {
 		case strings.HasPrefix(line, "--- a/"):
@@ -676,19 +676,28 @@ func ruleEdits(diff string) []ruleEdit {
 		case strings.HasPrefix(line, "+++ b/"):
 			file = strings.TrimSpace(strings.TrimPrefix(line, "+++ b/"))
 		case strings.HasPrefix(line, "@@"):
-			// "@@ -a,b +c,d @@": the hunk's added lines start at c
-			_, plus, _ := strings.Cut(line, " +")
-			plus, _, _ = strings.Cut(plus, " ")
+			// "@@ -a,b +c,d @@": the hunk's removed lines start at a, its added at c
+			var minus, plus string
+			_, _ = fmt.Sscanf(line, "@@ -%s +%s", &minus, &plus)
+			minus, _, _ = strings.Cut(minus, ",")
 			plus, _, _ = strings.Cut(plus, ",")
+			old, _ = strconv.Atoi(minus)
 			at, _ = strconv.Atoi(plus)
-			hunk++
 		case strings.HasPrefix(line, "---"), strings.HasPrefix(line, "+++"):
 		case file == "SPEC.md" && ruleLine.MatchString(line),
 			(file == "SPEC.md" || file == "AGENTS.md") && (strings.HasPrefix(line, "+- ") || strings.HasPrefix(line, "-- ")):
-			edits = append(edits, ruleEdit{file, strings.TrimRight(line, "\n"), at, hunk})
+			n := at
+			if line[0] == '-' {
+				n = old
+			}
+			edits = append(edits, ruleEdit{file, strings.TrimRight(line, "\n"), n})
 		}
-		if strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++") {
+		switch {
+		case strings.HasPrefix(line, "+++"), strings.HasPrefix(line, "---"):
+		case strings.HasPrefix(line, "+"):
 			at++
+		case strings.HasPrefix(line, "-"):
+			old++
 		}
 	}
 	return edits
@@ -777,19 +786,17 @@ func rulesSince(ctx context.Context, seen, main string) ([]ruleChange, error) {
 		if m := prNumber.FindStringSubmatch(subject); m != nil {
 			pr = "#" + m[1]
 		}
-		var spec []string // SPEC.md as this commit left it, read once a bullet needs it
-		edits := ruleEdits(diff)
-		// each hunk's bullets added, which its bullets removed pair with in
-		// turn as rewritten, and whether it removes a numbered rule
-		adds, cut := map[int]int{}, map[int]bool{}
-		for _, e := range edits {
-			switch {
-			case ruleLine.MatchString(e.line):
-				cut[e.hunk] = cut[e.hunk] || e.line[0] == '-'
-			case e.line[0] == '+':
-				adds[e.hunk]++
+		// SPEC.md as this commit left it, and before it, read once a bullet
+		// needs them; a file the commit added or deleted reads as empty
+		var before, after []string
+		read := func(rev string) ([]string, error) {
+			file, err := command(ctx, "git", "show", rev+":SPEC.md")
+			if ctx.Err() != nil {
+				return nil, err
 			}
+			return strings.Split(file, "\n"), nil
 		}
+		edits := ruleEdits(diff)
 		// removals first, so a rule rewritten in place ends with its new line
 		slices.SortStableFunc(edits, func(a, b ruleEdit) int { return cmp.Compare(b.line[0], a.line[0]) })
 		for _, e := range edits {
@@ -803,28 +810,30 @@ func rulesSince(ctx context.Context, seen, main string) ([]ruleChange, error) {
 				continue
 			}
 			if e.file == "SPEC.md" {
-				if spec == nil {
-					file, err := command(ctx, "git", "show", sha+":SPEC.md")
-					if ctx.Err() != nil {
-						return nil, err
-					} // else the commit deleted SPEC.md, and no rule holds its bullets
-					spec = strings.Split(file, "\n")
+				var err error
+				if after == nil {
+					after, err = read(sha)
 				}
-				if gone && cut[e.hunk] {
-					continue // a bullet of a removed rule
+				if before == nil && err == nil {
+					before, err = read(sha + "^")
 				}
-				if name, first := ruleAbove(spec, e.at); name != "" {
-					note(name, name+" in SPEC.md", pr, first)
+				if err != nil {
+					return nil, err
+				}
+				// a removed bullet's rule is the one above it before; its
+				// line is the rule's now, or "removed"
+				in := after
+				if gone {
+					in = before
+				}
+				if name, _ := ruleAbove(in, e.at); name != "" {
+					note(name, name+" in SPEC.md", pr, ruleFirst(after, name))
 					continue
 				}
 			}
 			text := strings.TrimPrefix(body, "- ")
 			if gone {
-				if adds[e.hunk] > 0 {
-					adds[e.hunk]--
-					continue // a bullet rewritten: its new line names it
-				}
-				text = "removed: " + text
+				text = "removed: " + text // a rewrite shows as its old line removed and its new one
 			}
 			note(e.file+":"+text, e.file, pr, text)
 		}
@@ -834,6 +843,17 @@ func rulesSince(ctx context.Context, seen, main string) ([]ruleChange, error) {
 		list = append(list, *c)
 	}
 	return list, nil
+}
+
+// ruleFirst is the first line of SPEC.md's rule name, without its number,
+// or "removed" when spec has none.
+func ruleFirst(spec []string, name string) string {
+	for _, line := range spec {
+		if first, ok := strings.CutPrefix(line, "**"+name+".**"); ok {
+			return strings.TrimSpace(first)
+		}
+	}
+	return "removed"
 }
 
 // ruleAbove is the numbered rule a SPEC.md line at (1-based) sits under,
