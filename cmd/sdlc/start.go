@@ -6,7 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"unicode"
 )
 
@@ -77,13 +80,29 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 
 // claim claims b as this actor. A claim a sweep that has ended still holds
 // is let go first; bd refuses, writing nothing, a bead another has claimed.
+// Letting go and claiming run under a lock, on the bead as bd has it then,
+// so two sweeps that read the same ended claim cannot both take it: the
+// second finds the first's live claim (sdlc-i5kk.1).
 func claim(ctx context.Context, b bead) error {
-	if b.Status == "in_progress" && sweepGone(b.Assignee) {
+	_ = os.MkdirAll(stateDir(), 0o755) // OpenFile says why if it failed
+	f, err := os.OpenFile(filepath.Join(stateDir(), "claim.lock"), os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close() // the kernel frees the lock with it
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	var bs []bead
+	if err := bdJSON(ctx, &bs, "show", b.ID); err != nil {
+		return err
+	}
+	if len(bs) > 0 && bs[0].Status == "in_progress" && sweepGone(bs[0].Assignee) {
 		if _, err := command(ctx, "bd", "update", b.ID, "--status", "open", "--assignee", "", "--force"); err != nil {
 			return err
 		}
 	}
-	_, err := command(ctx, "bd", "update", b.ID, "--claim")
+	_, err = command(ctx, "bd", "update", b.ID, "--claim")
 	return err
 }
 
