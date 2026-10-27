@@ -259,8 +259,13 @@ func worktreeDir(ctx context.Context, name string) (string, error) {
 // takes up a builder's worktree but never another session's.
 func sweptPath() string { return filepath.Join(stateDir(), "sweep", "worktrees") }
 
-// markSwept adds dir to sweptPath's list.
+// markSwept adds dir to sweptPath's list, under the lock unmarkSwept takes.
 func markSwept(dir string) error {
+	held, err := lock("swept", syscall.LOCK_EX)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = held.Close() }()
 	_ = os.MkdirAll(filepath.Dir(sweptPath()), 0o755) // OpenFile says why if it failed
 	f, err := os.OpenFile(sweptPath(), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
@@ -268,6 +273,22 @@ func markSwept(dir string) error {
 	}
 	_, err = f.WriteString(dir + "\n")
 	return errors.Join(err, f.Close())
+}
+
+// unmarkSwept takes dir off sweptPath's list. It rewrites the list, so it
+// holds the lock markSwept takes and drops no line a sweep adds meanwhile.
+func unmarkSwept(dir string) error {
+	held, err := lock("swept", syscall.LOCK_EX)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = held.Close() }()
+	b, err := os.ReadFile(sweptPath())
+	if err != nil {
+		return nil // no list, so nothing to take off
+	}
+	keep := slices.DeleteFunc(strings.Split(string(b), "\n"), func(l string) bool { return l == dir })
+	return os.WriteFile(sweptPath(), []byte(strings.Join(keep, "\n")), 0o644)
 }
 
 // swept says whether a sweep made the worktree at dir.
@@ -281,7 +302,7 @@ func swept(dir string) bool {
 // files (sdlc-i5kk.1). It is made detached at ref, fetched from origin.
 // One already there is used again: a detached one moves to ref, as a
 // check reads main's code; one on a branch stays for sdlc start, which
-// takes up its commits. One with uncommitted changes is left for dk.
+// takes up its commits, and a builder's sdlc start makes its branch here. One with uncommitted changes is left for dk.
 func worktree(ctx context.Context, name, ref string) (string, error) {
 	dir, err := worktreeDir(ctx, name)
 	if err != nil {
@@ -590,7 +611,7 @@ func narrate(stream io.Reader, out io.Writer) (took, result string, cost float64
 // no one to ask, and terms, the project's terms as termsPrompt lists them.
 func buildPrompt(b bead, terms string) string {
 	return "Build bead " + b.ID + " (" + b.Title + ") through to its PR. No one is watching, so ask no questions.\n" +
-		"1. Start it: sdlc start " + b.ID + ". It prints the bead, claims it and makes its branch from origin/main.\n" +
+		"1. Start it: sdlc start " + b.ID + ". It prints the bead, claims it and makes its branch from origin/main in the worktree whose path it prints; work there.\n" +
 		"2. Write the tests its acceptance criteria name, then the code, until make check passes.\n" +
 		"3. Stage the work, write its message and body with /sdlc:ship, and commit and open the PR: sdlc ship --commit <file> --closes " + b.ID + ". Do not merge it. " + shipGate + "\n" +
 		"4. If it cannot be built without a decision from dk, build nothing; add a comment saying what is needed: bd comments add " + b.ID + " \"…\".\n" +

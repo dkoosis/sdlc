@@ -431,11 +431,12 @@ bd close `+epic+` >/dev/null`)
 // A sweep builds in a worktree of its own and leaves the main checkout on
 // main, and it passes over a bead another sweep has claimed, whose second
 // claim bd refuses, but takes up one a sweep that has ended still claims
-// (sdlc-i5kk.1).
+// (sdlc-i5kk.1). The held bead is outside the epic, as it would keep the
+// epic's other beads waiting (sdlc-i5kk.2).
 func TestScenarioSweepBuildsInWorktree(t *testing.T) {
 	w := newWorld(t)
-	epic, held := w.epic()
-	other := w.bd("create", "Other", "--parent", epic, "--silent")
+	epic, other := w.epic()
+	held := w.bd("create", "Held", "--silent")
 	left := w.bd("create", "Left", "--parent", epic, "--silent")
 	w.must(w.work, "env", "BEADS_ACTOR=sweep-1", "bd", "update", held, "--claim")
 	w.must(w.work, "env", "BEADS_ACTOR=sweep-999999", "bd", "update", left, "--claim") // a sweep that has ended
