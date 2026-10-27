@@ -252,10 +252,13 @@ func worktree(ctx context.Context, name, ref string) (string, error) {
 		return "", err
 	}
 	dir := filepath.Join(filepath.Dir(common), ".claude", "worktrees", name)
-	if _, err := command(ctx, "git", "fetch", "-q", "origin", ref); err != nil {
+	// FETCH_HEAD is the main checkout's, which another sweep's fetch may
+	// overwrite before it is read; the ref named for ref is ref's alone
+	track := "refs/remotes/origin/" + ref
+	if _, err := command(ctx, "git", "fetch", "-q", "origin", "+"+ref+":"+track); err != nil {
 		return "", err
 	}
-	at, err := command(ctx, "git", "rev-parse", "FETCH_HEAD") // FETCH_HEAD is this checkout's, not the worktree's
+	at, err := command(ctx, "git", "rev-parse", track)
 	if err != nil {
 		return "", err
 	}
