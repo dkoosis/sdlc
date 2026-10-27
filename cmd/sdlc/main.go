@@ -189,14 +189,15 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 	agent = banner(v, plain, 80) + page // the rules changed are dk's to read, not the agent's
 	repo, _ := commonDir(ctx)
 	tip, _ := command(ctx, "git", "rev-parse", "origin/main")
+	var unread error // a failed read of the rules keeps them for the next banner
 	if seen := rulesSeen(repo); tip != "" && seen != "" && seen != tip {
-		v.rules = rulesSince(ctx, seen, tip)
+		v.rules, unread = rulesSince(ctx, seen, tip)
 	}
 	if cli.Hook {
 		shown = short(v, bannerStyle(), <-width)
 		_, more := v.shortNotes()
 		v.ack(more)
-		if tip != "" {
+		if tip != "" && unread == nil {
 			_ = markRulesSeen(repo, tip) // the next banner lists only what came after
 		}
 	} else {

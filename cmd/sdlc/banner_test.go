@@ -410,8 +410,10 @@ func TestBannerRules(t *testing.T) {
 
 // rulesSince reads main's commits since the one dk saw: each rule changed
 // once, with each PR that changed it and its line now; a bullet under its
-// rule; a rule cut as removed; an AGENTS.md bullet by its words. rulesSeen
-// keeps a commit per repo.
+// rule; a rule cut as removed; an AGENTS.md bullet by its words, and one
+// cut beside a rewrite as removed. A seen commit the repo lacks lists none;
+// a read that fails is an error, so seen is kept. rulesSeen keeps a commit
+// per repo.
 func TestRulesSince(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
@@ -435,26 +437,32 @@ func TestRulesSince(t *testing.T) {
 	git("init", "-q", "-b", "main")
 	seen := commit("one", map[string]string{
 		"SPEC.md":   "# S\n\n**R1.** One.\n\n- a: old.\n\n**R2.** Two.\n\n- b.\n\nCheck: `TestA`.\n",
-		"AGENTS.md": "# A\n\n- Be brief.\n",
+		"AGENTS.md": "# A\n\n- Be brief.\n- Never push to main.\n",
 	})
 	commit("feat: R1's bullet (#7)", map[string]string{"SPEC.md": "# S\n\n**R1.** One.\n\n- a: new.\n\n**R2.** Two.\n\n- b.\n\nCheck: `TestA` and `TestB`.\n"})
 	commit("feat: R1 reworded, R2 cut (#8)", map[string]string{"SPEC.md": "# S\n\n**R1.** One, reworded.\n\n- a: new.\n"})
-	tip := commit("docs: agents (#9)", map[string]string{"AGENTS.md": "# A\n\n- Be very brief.\n- Merge it.\n", "README.md": "x\n"})
-	got := rulesSince(t.Context(), seen, tip)
+	tip := commit("docs: agents (#9)", map[string]string{"AGENTS.md": "# A\n\n- Be very brief.\n", "README.md": "x\n"})
+	got, err := rulesSince(t.Context(), seen, tip)
+	must(t, err)
 	want := []ruleChange{
 		{what: "R1 in SPEC.md", prs: []string{"#7", "#8"}, text: "One, reworded."},
 		{what: "R2 in SPEC.md", prs: []string{"#8"}, text: "removed"},
+		{what: "AGENTS.md", prs: []string{"#9"}, text: "removed: Never push to main."},
 		{what: "AGENTS.md", prs: []string{"#9"}, text: "Be very brief."},
-		{what: "AGENTS.md", prs: []string{"#9"}, text: "Merge it."},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
 	}
-	if got := rulesSince(t.Context(), tip, tip); got != nil {
-		t.Errorf("nothing since tip: %+v", got)
+	if got, err := rulesSince(t.Context(), tip, tip); got != nil || err != nil {
+		t.Errorf("nothing since tip: %+v %v", got, err)
 	}
-	if got := rulesSince(t.Context(), "0000000000000000000000000000000000000000", tip); got != nil {
-		t.Errorf("a commit main lacks lists none: %+v", got)
+	if got, err := rulesSince(t.Context(), "0000000000000000000000000000000000000000", tip); got != nil || err != nil {
+		t.Errorf("a commit the repo lacks lists none: %+v %v", got, err)
+	}
+	done, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := rulesSince(done, seen, tip); err == nil {
+		t.Error("a read that fails should be an error, so seen is kept")
 	}
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	if rulesSeen("/a/.git") != "" {

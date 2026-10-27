@@ -654,11 +654,11 @@ func leavesOnly(diff string) bool {
 var ruleLine = regexp.MustCompile(`^[+-]\*\*([RQ]\d+)\.`)
 
 // ruleEdit is a rule line a -U0 diff adds or removes: its file, the line
-// with its sign, and at, the line in the new file it is on, or for a
-// removed line the one before it.
+// with its sign, at, the line in the new file it is on (for a removed line,
+// where its hunk's new lines start), and the hunk it is in, counted from 1.
 type ruleEdit struct {
 	file, line string
-	at         int
+	at, hunk   int
 }
 
 // ruleEdits is each rule line a -U0 diff of SPEC.md and AGENTS.md adds or
@@ -668,7 +668,7 @@ type ruleEdit struct {
 func ruleEdits(diff string) []ruleEdit {
 	var file string
 	var edits []ruleEdit
-	at := 0
+	at, hunk := 0, 0
 	for line := range strings.Lines(diff) {
 		switch {
 		case strings.HasPrefix(line, "--- a/"):
@@ -681,10 +681,11 @@ func ruleEdits(diff string) []ruleEdit {
 			plus, _, _ = strings.Cut(plus, " ")
 			plus, _, _ = strings.Cut(plus, ",")
 			at, _ = strconv.Atoi(plus)
+			hunk++
 		case strings.HasPrefix(line, "---"), strings.HasPrefix(line, "+++"):
 		case file == "SPEC.md" && ruleLine.MatchString(line),
 			(file == "SPEC.md" || file == "AGENTS.md") && (strings.HasPrefix(line, "+- ") || strings.HasPrefix(line, "-- ")):
-			edits = append(edits, ruleEdit{file, strings.TrimRight(line, "\n"), at})
+			edits = append(edits, ruleEdit{file, strings.TrimRight(line, "\n"), at, hunk})
 		}
 		if strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++") {
 			at++
@@ -740,13 +741,17 @@ var prNumber = regexp.MustCompile(`\(#(\d+)\)$`)
 // from main's commits to SPEC.md and AGENTS.md, oldest first, so a rule's
 // line is its latest and each PR that changed it is named. A SPEC.md
 // bullet is tied to the rule above it in the file as that commit left it.
-// A bad range, such as a seen commit main no longer has, lists none.
-func rulesSince(ctx context.Context, seen, main string) []ruleChange {
+// A seen commit the repo lacks lists none; any other failed read is an
+// error, so the caller keeps seen and the rules are shown next time.
+func rulesSince(ctx context.Context, seen, main string) ([]ruleChange, error) {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	out, err := command(ctx, "git", "log", "--reverse", "--no-merges", "-p", "-U0", "--no-renames", "--format=%x00%H%x09%s", seen+".."+main, "--", "SPEC.md", "AGENTS.md")
 	if err != nil {
-		return nil
+		if _, known := command(ctx, "git", "cat-file", "-e", seen+"^{commit}"); known != nil && ctx.Err() == nil {
+			return nil, nil // a seen commit this repo lacks: start again from main
+		}
+		return nil, err
 	}
 	var changes []*ruleChange
 	byKey := map[string]*ruleChange{}
@@ -774,15 +779,15 @@ func rulesSince(ctx context.Context, seen, main string) []ruleChange {
 		}
 		var spec []string // SPEC.md as this commit left it, read once a bullet needs it
 		edits := ruleEdits(diff)
-		// each "file:at" this commit adds a rule line at, and removes a
-		// numbered rule at
-		added, cut := map[string]bool{}, map[string]bool{}
+		// each hunk's bullets added, which its bullets removed pair with in
+		// turn as rewritten, and whether it removes a numbered rule
+		adds, cut := map[int]int{}, map[int]bool{}
 		for _, e := range edits {
-			switch at := e.file + ":" + strconv.Itoa(e.at); {
-			case e.line[0] == '+':
-				added[at] = true
+			switch {
 			case ruleLine.MatchString(e.line):
-				cut[at] = true
+				cut[e.hunk] = cut[e.hunk] || e.line[0] == '-'
+			case e.line[0] == '+':
+				adds[e.hunk]++
 			}
 		}
 		// removals first, so a rule rewritten in place ends with its new line
@@ -799,10 +804,13 @@ func rulesSince(ctx context.Context, seen, main string) []ruleChange {
 			}
 			if e.file == "SPEC.md" {
 				if spec == nil {
-					file, _ := command(ctx, "git", "show", sha+":SPEC.md")
+					file, err := command(ctx, "git", "show", sha+":SPEC.md")
+					if ctx.Err() != nil {
+						return nil, err
+					} // else the commit deleted SPEC.md, and no rule holds its bullets
 					spec = strings.Split(file, "\n")
 				}
-				if gone && cut["SPEC.md:"+strconv.Itoa(e.at)] {
+				if gone && cut[e.hunk] {
 					continue // a bullet of a removed rule
 				}
 				if name, first := ruleAbove(spec, e.at); name != "" {
@@ -812,8 +820,9 @@ func rulesSince(ctx context.Context, seen, main string) []ruleChange {
 			}
 			text := strings.TrimPrefix(body, "- ")
 			if gone {
-				if added[e.file+":"+strconv.Itoa(e.at)] {
-					continue // the bullet rewritten in place: its new line names it
+				if adds[e.hunk] > 0 {
+					adds[e.hunk]--
+					continue // a bullet rewritten: its new line names it
 				}
 				text = "removed: " + text
 			}
@@ -824,7 +833,7 @@ func rulesSince(ctx context.Context, seen, main string) []ruleChange {
 	for _, c := range changes {
 		list = append(list, *c)
 	}
-	return list
+	return list, nil
 }
 
 // ruleAbove is the numbered rule a SPEC.md line at (1-based) sits under,
