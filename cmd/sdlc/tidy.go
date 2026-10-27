@@ -120,7 +120,8 @@ func (t *tidier) worktrees() error {
 }
 
 // done reports whether wt is one of sdlc's worktrees and its branch has a
-// merged or closed PR and no open one. A PR query that fails says not done.
+// merged or closed PR that holds its tip, and no open one. A PR query that
+// fails says not done.
 func (t *tidier) done(wt, branch string) bool {
 	if branch == "" || filepath.Dir(wt) != filepath.Join(t.dir, ".claude", "worktrees") {
 		return false
@@ -131,7 +132,7 @@ func (t *tidier) done(wt, branch string) bool {
 	}
 	merged, merr := t.prs(branch, "merged")
 	closed, cerr := t.prs(branch, "closed")
-	return merr == nil && cerr == nil && len(merged)+len(closed) > 0
+	return merr == nil && cerr == nil && t.shipped(branch, append(merged, closed...))
 }
 
 // saveWIP saves worktree wt's uncommitted changes, untracked files too, as a

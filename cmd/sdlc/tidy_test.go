@@ -366,7 +366,7 @@ func TestTidyKeepsWorktreeItCannotRead(t *testing.T) {
 
 // A worktree under .claude/worktrees whose PR merged or closed goes, its
 // uncommitted changes saved to refs/wip/<branch>. One stays with no PR, with
-// an open PR after a closed one, when gh cannot say whether a PR is open, or
+// an open PR after a closed one, with a PR whose head lacks its tip, when gh cannot say whether a PR is open, or
 // when it holds a nested repo, which a save would hold only as a pointer.
 func TestTidySavesWorkOfDoneWorktrees(t *testing.T) {
 	t.Parallel()
@@ -385,8 +385,8 @@ func TestTidySavesWorkOfDoneWorktrees(t *testing.T) {
 	git(root, "clone", "-q", origin, work)
 	git(work, "commit", "-q", "--allow-empty", "-m", "one")
 	git(work, "push", "-q", "origin", "main")
-	prs := map[string][]string{"merged": {"merged"}, "closed": {"closed"}, "reopened": {"closed", "open"}, "unknown": {"closed"}, "nested": {"merged"}}
-	for _, b := range []string{"merged", "closed", "reopened", "none", "unknown", "nested"} {
+	prs := map[string][]string{"merged": {"merged"}, "closed": {"closed"}, "reopened": {"closed", "open"}, "unknown": {"closed"}, "nested": {"merged"}, "rebuilt": {"merged"}}
+	for _, b := range []string{"merged", "closed", "reopened", "none", "unknown", "nested", "rebuilt"} {
 		wt := work + "/.claude/worktrees/" + b
 		git(work, "worktree", "add", "-q", wt, "-b", b, "main")
 		git(wt, "push", "-q", "-u", "origin", b)
@@ -397,6 +397,7 @@ func TestTidySavesWorkOfDoneWorktrees(t *testing.T) {
 	git(work+"/.claude/worktrees/nested", "init", "-q", "sub")
 	git(work+"/.claude/worktrees/nested/sub", "commit", "-q", "--allow-empty", "-m", "sub")
 	head := git(work, "rev-parse", "main")
+	git(work+"/.claude/worktrees/rebuilt", "commit", "-q", "--allow-empty", "-m", "after its PR merged")
 	byState := func(b, state string) ([]string, error) {
 		if b == "unknown" && state == "open" {
 			return nil, errors.New("gh: rate limited")
@@ -418,7 +419,7 @@ func TestTidySavesWorkOfDoneWorktrees(t *testing.T) {
 			t.Errorf("refs/wip/%s:wip.txt = %q, want %q", b, got, b)
 		}
 	}
-	for _, want := range []string{"uncommitted changes in worktree " + work + "/.claude/worktrees/reopened", "uncommitted changes in worktree " + work + "/.claude/worktrees/none", "uncommitted changes in worktree " + work + "/.claude/worktrees/unknown", "worktree " + work + "/.claude/worktrees/nested: a nested repo a save would not hold"} {
+	for _, want := range []string{"uncommitted changes in worktree " + work + "/.claude/worktrees/reopened", "uncommitted changes in worktree " + work + "/.claude/worktrees/none", "uncommitted changes in worktree " + work + "/.claude/worktrees/unknown", "uncommitted changes in worktree " + work + "/.claude/worktrees/rebuilt", "worktree " + work + "/.claude/worktrees/nested: a nested repo a save would not hold"} {
 		if !slices.Contains(kept, want) {
 			t.Errorf("kept = %q, want %q", kept, want)
 		}
