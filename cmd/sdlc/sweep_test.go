@@ -139,6 +139,13 @@ func TestPickBeadHeld(t *testing.T) {
 	if got, _ := st.toBuild(nil); got.ID != "e.2" {
 		t.Errorf("toBuild got %q, want e.2", got.ID)
 	}
+	gone := bead{ID: "e.4", Status: "in_progress", Assignee: "sweep-999999"} // past macOS's and Linux's default pid_max
+	if got, _ := (state{open: []bead{held, gone}, me: "sweep-2"}).toBuild(nil); got.ID != "e.4" {
+		t.Errorf("toBuild got %q, want e.4, an ended sweep's", got.ID)
+	}
+	if got := (state{epic: bead{Description: "x"}, total: 1, open: []bead{held}, me: "sweep-2"}).next(); got.do != "wait for e.1: " {
+		t.Errorf("next got %q, want to wait for e.1", got.do)
+	}
 }
 
 // An epic whose beads have all closed is checked once a sweep, after the

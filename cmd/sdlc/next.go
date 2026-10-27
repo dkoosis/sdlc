@@ -1,9 +1,12 @@
 package main
 
 import (
+	"errors"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 )
 
 // state is what the engine knows about the current epic: how many
@@ -124,6 +127,11 @@ func (s state) next() step {
 		}
 		return step{stage: "build", do: "wait for " + b.ID + ": " + b.Title, why: "every open bead is deferred, so nothing in this epic can start before the first wakes; " + when}
 	}
+	for _, b := range s.open {
+		if s.heldElsewhere(b) {
+			return step{stage: "build", do: "wait for " + b.ID + ": " + b.Title, why: b.Assignee + " has claimed it and is building it"}
+		}
+	}
 	if len(s.open) > 0 {
 		return step{stage: "build", do: "every open bead is blocked: see bd blocked", why: "no open bead can start until what blocks it is done"}
 	}
@@ -152,9 +160,16 @@ func (s state) toBuild(skip map[string]bool) (bead, bool) {
 }
 
 // heldElsewhere says whether b is started under another actor's claim:
-// another session's, or another sweep's (sdlc-i5kk.1).
+// another session's, or a running sweep's (sdlc-i5kk.1).
 func (s state) heldElsewhere(b bead) bool {
-	return b.Status == "in_progress" && b.Assignee != "" && b.Assignee != s.me
+	return b.Status == "in_progress" && b.Assignee != "" && b.Assignee != s.me && !sweepGone(b.Assignee)
+}
+
+// sweepGone says whether actor is a sweep's, sweep-<pid>, whose process
+// has ended, so its claims are free to take up.
+func sweepGone(actor string) bool {
+	pid, err := strconv.Atoi(strings.TrimPrefix(actor, "sweep-"))
+	return strings.HasPrefix(actor, "sweep-") && err == nil && pid > 0 && errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
 }
 
 // wakesFirst is the deferred bead that wakes first, an undated one last,

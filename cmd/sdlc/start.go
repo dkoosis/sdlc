@@ -49,6 +49,12 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 	} else if _, err := command(ctx, "git", "fetch", "-q", "origin", "main"); err != nil {
 		return err
 	}
+	// a sweep that has ended holds its claim no longer
+	if b.Status == "in_progress" && sweepGone(b.Assignee) {
+		if _, err := command(ctx, "bd", "update", b.ID, "--status", "open", "--assignee", "", "--force"); err != nil {
+			return fmt.Errorf("not started: %w", err)
+		}
+	}
 	// bd refuses, writing nothing, a bead another has claimed
 	if _, err := command(ctx, "bd", "update", b.ID, "--claim"); err != nil {
 		return fmt.Errorf("not started: %w", err)
