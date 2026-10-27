@@ -259,8 +259,13 @@ func worktreeDir(ctx context.Context, name string) (string, error) {
 // takes up a builder's worktree but never another session's.
 func sweptPath() string { return filepath.Join(stateDir(), "sweep", "worktrees") }
 
-// markSwept adds dir to sweptPath's list.
+// markSwept adds dir to sweptPath's list, under the lock unmarkSwept takes.
 func markSwept(dir string) error {
+	held, err := lock("swept", syscall.LOCK_EX)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = held.Close() }()
 	_ = os.MkdirAll(filepath.Dir(sweptPath()), 0o755) // OpenFile says why if it failed
 	f, err := os.OpenFile(sweptPath(), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
@@ -270,8 +275,14 @@ func markSwept(dir string) error {
 	return errors.Join(err, f.Close())
 }
 
-// unmarkSwept takes dir off sweptPath's list.
+// unmarkSwept takes dir off sweptPath's list. It rewrites the list, so it
+// holds the lock markSwept takes and drops no line a sweep adds meanwhile.
 func unmarkSwept(dir string) error {
+	held, err := lock("swept", syscall.LOCK_EX)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = held.Close() }()
 	b, err := os.ReadFile(sweptPath())
 	if err != nil {
 		return nil // no list, so nothing to take off

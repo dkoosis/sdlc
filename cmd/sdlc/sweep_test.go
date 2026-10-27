@@ -472,3 +472,27 @@ func TestFixLeavesHeldWorktree(t *testing.T) {
 		t.Errorf("fix got %q", got)
 	}
 }
+
+// unmarkSwept rewrites the swept list only under the lock markSwept
+// takes, so it cannot drop a line a sweep appends meanwhile.
+func TestUnmarkSweptWaitsForTheLock(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if err := markSwept("/a"); err != nil {
+		t.Fatal(err)
+	}
+	held, err := lock("swept", syscall.LOCK_EX)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error)
+	go func() { done <- unmarkSwept("/a") }()
+	select {
+	case <-done:
+		t.Fatal("unmarkSwept rewrote the list while another held its lock")
+	case <-time.After(200 * time.Millisecond):
+	}
+	_ = held.Close()
+	if err := <-done; err != nil || swept("/a") {
+		t.Errorf("unmarkSwept: %v; still listed: %v", err, swept("/a"))
+	}
+}
