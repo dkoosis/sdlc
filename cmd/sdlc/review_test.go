@@ -164,8 +164,6 @@ func TestReviewerHeadroom(t *testing.T) {
 	asked.Comments = []say{by("dkoosis", cubic.ask)}
 	highPR := func(n int) pr { h := medium; h.Number, h.Score = n, at(0.9); return h }
 	highAsked := highPR(4)
-	highAsked.Comments = asked.Comments
-	highAsked := highPR(4)
 	highAsked.Comments = []say{by("dkoosis", cubic.ask)}
 	low := medium
 	low.Score = at(0.1)
