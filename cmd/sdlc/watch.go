@@ -51,7 +51,7 @@ func (w Watch) run(ctx context.Context, in io.Reader, out io.Writer) int {
 	if !sdlcSession(ctx) {
 		return 0
 	}
-	common, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := commonDir(ctx)
 	if err != nil {
 		return 0
 	}

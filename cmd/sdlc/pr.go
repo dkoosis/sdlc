@@ -399,7 +399,8 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 		ids := slices.DeleteFunc(closes(p.Body), func(id string) bool {
 			return !slices.ContainsFunc(open, func(b bead) bool { return b.ID == id })
 		})
-		if len(ids) > 0 || p.Base != "main" && len(closes(p.Body)) > 0 {
+		owes := p.Base != "main" && len(closes(p.Body)) > 0 // its note
+		if len(ids) > 0 || owes {
 			gh, cancel := context.WithTimeout(ctx, sourceWait)
 			err := ghJSON(gh, &p, "pr", "view", strconv.Itoa(p.Number), "--json", mergedFields)
 			cancel()
@@ -412,7 +413,7 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 				continue
 			}
 		}
-		if len(ids) > 0 || p.Base != "main" && len(closes(p.Body)) > 0 && !settled(p) {
+		if len(ids) > 0 || owes && !settled(p) {
 			r, err := rating(ctx, p)
 			if err != nil {
 				said, ok = append(said, fmt.Sprintf("#%d merged, but its rating is not read: %s", p.Number, why(ctx, err))), false

@@ -527,7 +527,7 @@ type handoff struct {
 // readHandoffs reads every handoff in bd, oldest first, and the beads by id.
 func readHandoffs(ctx context.Context) ([]handoff, map[string]bead, error) {
 	var beads []bead
-	if err := bdJSON(ctx, &beads, "list", "--all"); err != nil {
+	if err := bdJSON(ctx, &beads, "list", "--all", "--limit", "0"); err != nil {
 		return nil, nil, err
 	}
 	byID := make(map[string]bead, len(beads))
@@ -1159,11 +1159,10 @@ func reworkMeasure(prs []pr, rework map[int]string, now time.Time) measure {
 	m := measure{name: "changes need no follow-up fix"}
 	var redone, total [2]int
 	for _, p := range prs {
-		age := now.Sub(p.MergedAt)
-		if age < 0 || age >= 60*24*time.Hour {
+		w := window(p.MergedAt, now)
+		if w < 0 {
 			continue
 		}
-		w := int(age / (30 * 24 * time.Hour))
 		total[w]++
 		if _, ok := rework[p.Number]; ok {
 			redone[w]++

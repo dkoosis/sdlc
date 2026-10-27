@@ -213,8 +213,7 @@ func codexQuota(ctx context.Context, now time.Time) quota {
 		q.why = "codex has reached its limit and gave no window's reset_at or reset_after_seconds"
 		return q
 	}
-	// the day it resets on is still out, unless it resets at its start
-	day := reset.Add(24*time.Hour - time.Nanosecond).Format(time.DateOnly)
+	day := resetDay(reset)
 	q.state, q.until, q.why = "benched", day, reply.Plan+" plan: limit reached until "+reset.Format(time.RFC3339)
 	return q
 }
@@ -300,8 +299,7 @@ func claudeQuota(_ context.Context, now time.Time) quota {
 		q.state, q.why = "usable", fmt.Sprintf("%.0f%% of the week's quota used, as of %s", used*100, filepath.Base(newest))
 		return q
 	}
-	// the day it resets on is still out, unless it resets at its start
-	day := reset.Add(24*time.Hour - time.Nanosecond).Format(time.DateOnly)
+	day := resetDay(reset)
 	q.state, q.until, q.why = "benched", day, "the week's quota is spent until "+reset.Format(time.RFC3339)
 	return q
 }
@@ -434,8 +432,7 @@ func cubicQuota(ctx context.Context, now time.Time) quota {
 		q.why = "cubic has used its review lines and gave no reviewUsage.resetsAt"
 		return q
 	}
-	// the day it resets on is still out, unless it resets at its start
-	day := reset.Local().Add(24*time.Hour - time.Nanosecond).Format(time.DateOnly)
+	day := resetDay(reset)
 	q.state, q.until, q.why = "benched", day, fmt.Sprintf("%s plan: %.0f of %.0f review lines used until %s", s.Plan, s.Usage.Used, s.Usage.Limit, reset.Local().Format(time.RFC3339))
 	return q
 }
@@ -554,4 +551,10 @@ func ordinal(n int) string {
 		}
 	}
 	return strconv.Itoa(n) + suffix
+}
+
+// resetDay is the last day a bot that resets at reset is out: the day it
+// resets on is still out, unless it resets at its start.
+func resetDay(reset time.Time) string {
+	return reset.Local().Add(24*time.Hour - time.Nanosecond).Format(time.DateOnly)
 }

@@ -337,26 +337,25 @@ func reviewer(p pr, benched map[string]bool) string {
 		}
 		return out
 	}
-	if level != "high" {
-		if level == "medium" {
-			if i := slices.IndexFunc(rotation, func(b bot) bool { return b.asked(p) && !benched[b.name] }); i >= 0 {
-				return rotation[i].name
-			}
-			room := headroom(time.Now())
-			if roomy := pick(func(b bot) bool { return room[b.name] }); len(roomy) > 0 {
-				return roomy[p.Number%len(roomy)].name
-			}
-		}
-		if prePushed(p) {
-			return ""
+	if level == "high" {
+		if free := pick(func(bot) bool { return true }); len(free) > 0 {
+			return free[p.Number%len(free)].name
 		}
 		return claude.name
 	}
-	free := pick(func(bot) bool { return true })
-	if len(free) == 0 {
-		return claude.name
+	if level == "medium" {
+		if i := slices.IndexFunc(rotation, func(b bot) bool { return b.asked(p) && !benched[b.name] }); i >= 0 {
+			return rotation[i].name
+		}
+		room := headroom(time.Now())
+		if roomy := pick(func(b bot) bool { return room[b.name] }); len(roomy) > 0 {
+			return roomy[p.Number%len(roomy)].name
+		}
 	}
-	return free[p.Number%len(free)].name
+	if prePushed(p) {
+		return ""
+	}
+	return claude.name
 }
 
 // prePushed is whether p's body has the line a pre-push review that ran

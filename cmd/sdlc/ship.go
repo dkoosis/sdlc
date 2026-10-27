@@ -233,7 +233,7 @@ func (s Ship) checkTitle(ctx context.Context, closes []bead) (string, error) {
 	if !flagged {
 		return said, nil
 	}
-	if d, ok := s.declined([]string{"title"}); ok {
+	if d, ok := s.declined("title"); ok {
 		last.settle(title)
 		return strings.TrimSuffix(said, "\n") + "; declined: " + d + "\n", nil
 	}
@@ -268,8 +268,7 @@ func makeCheck(ctx context.Context) error {
 	if err == nil {
 		return nil
 	}
-	lines := strings.Split(strings.TrimRight(string(got), "\n"), "\n")
-	return errors.New("not shipped: make check failed:\n" + strings.Join(lines[max(0, len(lines)-20):], "\n"))
+	return errors.New("not shipped: make check failed:\n" + tail(string(got), 20))
 }
 
 // tickedTests is each test a ticked clause of body names in backticks,
@@ -326,8 +325,7 @@ func clauseTests(ctx context.Context, names []string) (string, error) {
 	if len(faults) == 0 {
 		return "clause tests pass: " + strings.Join(names, ", ") + "\n", nil
 	}
-	lines := strings.Split(strings.TrimRight(got, "\n"), "\n")
-	return "", errors.New("not shipped: " + strings.Join(faults, "; ") + "\n" + strings.Join(lines[max(0, len(lines)-20):], "\n"))
+	return "", errors.New("not shipped: " + strings.Join(faults, "; ") + "\n" + tail(got, 20))
 }
 
 // goTest runs names in dirs as one go test from dir, verbose and uncached;
@@ -344,8 +342,13 @@ func goTest(ctx context.Context, dir string, names, dirs []string) (out string, 
 
 // lastLine is the last line out printed, or err when it printed nothing, on one line.
 func lastLine(out string, err error) string {
+	return oneLine(cmp.Or(tail(out, 1), err.Error()))
+}
+
+// tail is out's last n lines.
+func tail(out string, n int) string {
 	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
-	return oneLine(cmp.Or(lines[len(lines)-1], err.Error()))
+	return strings.Join(lines[max(0, len(lines)-n):], "\n")
 }
 
 // redFirst runs each of names the branch's diff against origin/main adds
@@ -379,7 +382,7 @@ func (s Ship) redFirst(ctx context.Context, names []string) (string, error) {
 			green = append(green, n)
 		}
 	}
-	switch why, ok := s.declined([]string{"tests"}); {
+	switch why, ok := s.declined("tests"); {
 	case len(green) == 0:
 		return "red before green: " + strings.Join(touched, ", ") + " fail on origin/main\n", nil
 	case ok:
@@ -607,7 +610,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		if !slices.Contains(e.Titles, f.Title) {
 			e.Titles = append(e.Titles, f.Title)
 		}
-		if why, ok := s.declined(e.Titles); ok {
+		if why, ok := s.declined(e.Titles...); ok {
 			declined++
 			fmt.Fprintf(&listed, "- declined %s: %s\n", at, why)
 		} else {
@@ -640,7 +643,7 @@ func (s Ship) judged(clauses []string, vs []verdict) (section, unmet string) {
 		if i >= 0 {
 			line = vs[i].String()
 		}
-		switch why, ok := s.declined([]string{c}); {
+		switch why, ok := s.declined(c); {
 		case i >= 0 && *vs[i].Met:
 			fmt.Fprintf(&b, "- %s\n", line)
 		case ok:
@@ -666,7 +669,7 @@ type seen struct {
 func (e seen) is(f finding) bool { return e.Path == f.Path && max(e.Line-f.Line, f.Line-e.Line) <= 10 }
 
 // declined is the why of the --despite that names one of titles, if one does.
-func (s Ship) declined(titles []string) (string, bool) {
+func (s Ship) declined(titles ...string) (string, bool) {
 	for _, d := range s.Despite {
 		for _, t := range titles {
 			if why, ok := strings.CutPrefix(d, t+":"); ok && strings.TrimSpace(why) != "" {

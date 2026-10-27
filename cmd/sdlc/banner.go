@@ -30,6 +30,9 @@ func (st style) sgr(code, s string) string {
 	return "\033[" + code + "m" + s + "\033[0m"
 }
 
+func (st style) gold(s string) string { return st.sgr("38;5;179", s) }
+func (st style) dim(s string) string  { return st.sgr("38;5;245", s) }
+
 // link wraps text in an OSC 8 hyperlink to url, written the way the status
 // line writes its strand links; none when the style is plain or there is no url.
 func (st style) link(url, text string) string {
@@ -76,7 +79,7 @@ func bannerStyle() style {
 func banner(v view, st style, width int) string {
 	var b strings.Builder
 	if v.stale != "" {
-		fmt.Fprintf(&b, "%s %s\n\n", st.sgr("38;5;179", "⚠"), st.sgr("1", wrap(v.stale, width-2, "  ")))
+		fmt.Fprintf(&b, "%s %s\n\n", st.gold("⚠"), st.sgr("1", wrap(v.stale, width-2, "  ")))
 	}
 	for i, line := range strings.Split(wrap(v.star.text, width-4, ""), "\n") {
 		line = st.link(v.star.url, line)
@@ -85,22 +88,22 @@ func banner(v view, st style, width int) string {
 		} else {
 			line = "  " + line
 		}
-		fmt.Fprintf(&b, "%s %s\n", st.sgr("38;5;179", "▌"), st.sgr("1", line))
+		fmt.Fprintf(&b, "%s %s\n", st.gold("▌"), st.sgr("1", line))
 	}
 	if e := v.epic; e != nil {
-		fmt.Fprintf(&b, "\n◼ %s (%d merged · %d in review · %d to build) %s\n", e.title, e.merged, e.review, e.build, st.sgr("38;5;245", st.link(strand(v.repo, e.id), e.id)))
+		fmt.Fprintf(&b, "\n◼ %s (%d merged · %d in review · %d to build) %s\n", e.title, e.merged, e.review, e.build, st.dim(st.link(strand(v.repo, e.id), e.id)))
 		b.WriteString(goalLines(e.goal, width))
 	} else if v.recap != "" {
 		b.WriteString("\n")
 	}
 	if v.recap != "" {
-		b.WriteString("  " + st.sgr("38;5;245", wrap(v.recap, width-4, "    ")) + "\n")
+		b.WriteString("  " + st.dim(wrap(v.recap, width-4, "    ")) + "\n")
 	}
 	if len(v.epics)+len(v.drift) > 0 {
 		b.WriteString("\n")
 	}
 	for _, e := range v.epics {
-		fmt.Fprintf(&b, "◼ %s %s\n", e.title, st.sgr("38;5;245", st.link(strand(v.repo, e.id), e.id)))
+		fmt.Fprintf(&b, "◼ %s %s\n", e.title, st.dim(st.link(strand(v.repo, e.id), e.id)))
 		b.WriteString(goalLines(e.goal, width))
 	}
 	if len(v.drift) > 0 {
@@ -108,7 +111,7 @@ func banner(v view, st style, width int) string {
 	}
 	prs := slices.Clone(v.prs) // the open PRs no loose bead carries
 	for _, d := range v.drift {
-		line := "○ " + d.Title + " " + st.sgr("38;5;245", st.link(strand(v.repo, d.ID), d.ID))
+		line := "○ " + d.Title + " " + st.dim(st.link(strand(v.repo, d.ID), d.ID))
 		if p := prFor(v.prs, d.ID); p != nil {
 			line += " · " + st.link(p.URL, "#"+strconv.Itoa(p.Number)) + " CI " + p.ci() + review(*p)
 			prs = slices.DeleteFunc(prs, func(q pr) bool { return q.Number == p.Number })
@@ -134,7 +137,7 @@ func banner(v view, st style, width int) string {
 		fmt.Fprintf(&b, "◇ %s %s\n", st.link(p.URL, "#"+strconv.Itoa(p.Number)), wrap(p.Title+" · CI "+p.ci()+review(p)+age(p, time.Now()), width-4-len(strconv.Itoa(p.Number)), "  "))
 	}
 	for _, n := range v.notes {
-		fmt.Fprintf(&b, "%s\n", st.sgr("38;5;245", "! "+n))
+		fmt.Fprintf(&b, "%s\n", st.dim("! "+n))
 	}
 	for i, s := range []step{v.next, v.then} {
 		if s.do == "" {
@@ -149,14 +152,14 @@ func banner(v view, st style, width int) string {
 		} else {
 			head = "Then"
 		}
-		fmt.Fprintf(&b, "%s %s %s\n", st.sgr("38;5;179", "▶"), st.sgr("1", head+" ("+s.stage+"):"), do)
-		fmt.Fprintf(&b, "  %s\n", st.sgr("38;5;245", wrap("why: "+s.why, width-2, "  ")))
+		fmt.Fprintf(&b, "%s %s %s\n", st.gold("▶"), st.sgr("1", head+" ("+s.stage+"):"), do)
+		fmt.Fprintf(&b, "  %s\n", st.dim(wrap("why: "+s.why, width-2, "  ")))
 	}
 	if len(v.pace) > 0 {
 		b.WriteString("\n")
 	}
 	for _, p := range v.pace {
-		fmt.Fprintf(&b, "%s\n", st.sgr("38;5;245", "~ "+wrap(p, width-2, "  ")))
+		fmt.Fprintf(&b, "%s\n", st.dim("~ "+wrap(p, width-2, "  ")))
 	}
 	return b.String()
 }
@@ -171,17 +174,17 @@ func banner(v view, st style, width int) string {
 // prints it for dk.
 func short(v view, st style, width int) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s\n", st.sgr("38;5;179", "▌"), st.sgr("1", st.link(v.star.url, clip("★ "+v.star.text, width-2))))
+	fmt.Fprintf(&b, "%s %s\n", st.gold("▌"), st.sgr("1", st.link(v.star.url, clip("★ "+v.star.text, width-2))))
 	if e := v.epic; e != nil {
 		counts := fmt.Sprintf(" (%d merged · %d in review · %d to build) ", e.merged, e.review, e.build)
 		if width-2-utf8.RuneCountInString(counts+e.id) < 10 { // a narrow terminal keeps the title
 			counts = " "
 		}
 		title := clip(e.title, width-2-utf8.RuneCountInString(counts+e.id))
-		fmt.Fprintf(&b, "◼ %s%s%s\n", title, counts, st.sgr("38;5;245", st.link(strand(v.repo, e.id), e.id)))
+		fmt.Fprintf(&b, "◼ %s%s%s\n", title, counts, st.dim(st.link(strand(v.repo, e.id), e.id)))
 	}
 	if v.recap != "" {
-		b.WriteString("  " + st.sgr("38;5;245", clip(v.recap, width-2)) + "\n")
+		b.WriteString("  " + st.dim(clip(v.recap, width-2)) + "\n")
 	}
 	w := v.work
 	if w.branch != "main" || w.changed+w.pending > 0 || len(v.prs) > 0 {
@@ -207,7 +210,7 @@ func short(v view, st style, width int) string {
 		if len(notes) > 1 {
 			more = fmt.Sprintf(" (+%d more)", len(notes)-1)
 		}
-		b.WriteString(st.sgr("38;5;245", clip("! "+notes[0], width-len(more))+more) + "\n")
+		b.WriteString(st.dim(clip("! "+notes[0], width-len(more))+more) + "\n")
 	}
 	if v.next.do != "" {
 		do := v.next.do
@@ -215,8 +218,8 @@ func short(v view, st style, width int) string {
 			do += " · /" + v.next.skill
 		}
 		head := "Next (" + v.next.stage + "):"
-		fmt.Fprintf(&b, "%s %s %s\n", st.sgr("38;5;179", "▶"), st.sgr("1", head), clip(do, width-3-len(head)))
-		b.WriteString("  " + st.sgr("38;5;245", clip("why: "+v.next.why, width-2)) + "\n")
+		fmt.Fprintf(&b, "%s %s %s\n", st.gold("▶"), st.sgr("1", head), clip(do, width-3-len(head)))
+		b.WriteString("  " + st.dim(clip("why: "+v.next.why, width-2)) + "\n")
 	}
 	return b.String()
 }

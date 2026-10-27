@@ -254,7 +254,7 @@ func sessionStart(f string) (string, bool) {
 // (dk, 2026-10-25). With loto missing, or a check that errors, it keeps the
 // worktree and says why.
 func cleanUp(ctx context.Context, unattended, fetch bool) (removed, unsaved []string, err error) {
-	common, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := commonDir(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
