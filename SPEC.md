@@ -107,7 +107,7 @@ Check: `TestSkillsWriteTerseBeads` holds the task exemplar to a `Meets:` line na
 - the state: each epic's stage, its artifacts and beads, and code health and activity (Snipe, Git, GitHub);
 - where the last session left off: its last recap, dated.
 
-Check: `TestBanner`, `TestBannerPRsAndNotes`, `TestNoRemote`, `TestLastRecap` and `TestBannerRecapWithoutEpic`; the tests run with no model and no network. Snipe's risk score routes review (R16); its code health is not in the report yet (Q2).
+Check: `TestBanner`, `TestBannerPRsAndNotes`, `TestNoRemote`, `TestLastRecap` and `TestBannerRecapWithoutEpic`; the tests run with no model and no network. Snipe's risk score is recorded in each rating's reason, not routed on (R16); its code health is not in the report yet (Q2).
 
 **R8.** The report MUST propose one or two next steps, each with its reason and the stage it serves. It MUST NOT take the step: the agent and dk decide. It MAY close the beads of merged PRs and refresh plugins, and at session start (`--hook`) only, mark each bot's note seen, so an agent's lookup never uses up a note dk has not seen. Only `sdlc sweep` takes steps without them, and only the ones the report names (R18).
 
@@ -311,4 +311,4 @@ Each rule answers a decision that comes up while working. They are judgment, so 
 
 **Q1.** How are the North Star measures instrumented?
 
-**Q2.** How does Snipe's code health become an input to the report (R7)? Its risk score already routes review (R16).
+**Q2.** How does Snipe's code health become an input to the report (R7)? Its risk score is already recorded in each rating's reason (R16).

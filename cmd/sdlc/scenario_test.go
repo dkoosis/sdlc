@@ -1042,7 +1042,8 @@ cat "$WORLD/answer"`)
 	w.write("work/cmd/x.go", "package main\n// gate\n"+strings.Repeat("//\n", large)) // over large lines: medium
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "gate")
-	w.write("gh/pr-view-"+bead+"-gate", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+	view := strings.Replace(pull(9, ""), `"additions":10`, `"additions":102`, 1) // medium, as the diff is
+	w.write("gh/pr-view-"+bead+"-gate", strings.Replace(view, "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
 	return w, bead
 }
 
