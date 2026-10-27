@@ -315,12 +315,13 @@ func (p pr) level() string {
 	return level
 }
 
-// reviewer is the bot that reviews p: no one at none; at high the PR
-// number's turn among the bots in the rotation not benched, so PR n takes
-// the (n mod their count)th, or the Claude reviewer when none is free, so
-// no PR waits on a bench. At medium the same turn among the bots under
-// pace (headroom), as prepaid quota is spent, not saved (dk, 2026-10-25),
-// and a bot asked keeps the PR once its headroom goes, until it is benched. Otherwise, at low
+// reviewer is the bot that reviews p: no one at none. At high and medium
+// a bot asked keeps the PR, until it is benched; else the PR number's turn
+// among the bots under pace (headroom), so PR n takes the (n mod their
+// count)th, as prepaid quota is spent, not saved (dk, 2026-10-25). At high,
+// when none is under pace, the same turn among the bots not benched, so a
+// bot ahead of pace reviews only where it matters most (dk, 2026-10-27),
+// or the Claude reviewer when none is free, so no PR waits on a bench. Otherwise, at low
 // and medium, no one when sdlc ship's pre-push review ran (prePushed), as it
 // stands as the review (R35), else the Claude reviewer. One reviewer per
 // PR. dk reviews a high PR after its bot; a high PR that changes no code
@@ -339,13 +340,7 @@ func reviewer(p pr, benched map[string]bool) string {
 		}
 		return out
 	}
-	if level == "high" {
-		if free := pick(func(bot) bool { return true }); len(free) > 0 {
-			return free[p.Number%len(free)].name
-		}
-		return claude.name
-	}
-	if level == "medium" {
+	if level == "high" || level == "medium" {
 		if i := slices.IndexFunc(rotation, func(b bot) bool { return b.asked(p) && !benched[b.name] }); i >= 0 {
 			return rotation[i].name
 		}
@@ -353,6 +348,12 @@ func reviewer(p pr, benched map[string]bool) string {
 		if roomy := pick(func(b bot) bool { return room[b.name] }); len(roomy) > 0 {
 			return roomy[p.Number%len(roomy)].name
 		}
+	}
+	if level == "high" {
+		if free := pick(func(bot) bool { return true }); len(free) > 0 {
+			return free[p.Number%len(free)].name
+		}
+		return claude.name
 	}
 	if prePushed(p) {
 		return ""
