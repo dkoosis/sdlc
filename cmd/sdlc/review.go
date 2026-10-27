@@ -611,7 +611,7 @@ func rules(ctx context.Context, base, head string) (what string, leaf bool) {
 	if err != nil {
 		return "", false
 	}
-	diff, _ := command(ctx, "git", "diff", "-U0", "--no-renames", base, head, "--", "SPEC.md", "AGENTS.md", moduleMap)
+	diff, _ := command(ctx, "git", "diff", "-U0", "--no-renames", base, head, "--", ":/SPEC.md", ":/AGENTS.md", ":/"+moduleMap)
 	return rulesIn(diff), leavesOnly(diff)
 }
 
@@ -755,7 +755,7 @@ var prNumber = regexp.MustCompile(`\(#(\d+)\)$`)
 func rulesSince(ctx context.Context, seen, main string) ([]ruleChange, error) {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
-	out, err := command(ctx, "git", "log", "--reverse", "--no-merges", "-p", "-U0", "--no-renames", "--format=%x00%H%x09%s", seen+".."+main, "--", "SPEC.md", "AGENTS.md")
+	out, err := command(ctx, "git", "log", "--reverse", "--no-merges", "-p", "-U0", "--no-renames", "--format=%x00%H%x09%s", seen+".."+main, "--", ":/SPEC.md", ":/AGENTS.md") // from the root, wherever the session is
 	if err != nil {
 		if _, known := command(ctx, "git", "cat-file", "-e", seen+"^{commit}"); known != nil && ctx.Err() == nil {
 			return nil, nil // a seen commit this repo lacks: start again from main

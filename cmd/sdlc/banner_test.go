@@ -442,6 +442,8 @@ func TestRulesSince(t *testing.T) {
 	commit("feat: R1's bullet (#7)", map[string]string{"SPEC.md": "# S\n\n**R1.** One.\n\n- a: new.\n\n**R2.** Two.\n\n- b.\n\nCheck: `TestA` and `TestB`.\n"})
 	commit("feat: R1 reworded, R2 cut (#8)", map[string]string{"SPEC.md": "# S\n\n**R1.** One, reworded.\n\n- a: new.\n"})
 	tip := commit("docs: agents (#9)", map[string]string{"AGENTS.md": "# A\n\n- Be very brief.\n", "README.md": "x\n"})
+	must(t, os.Mkdir("sub", 0o755))
+	t.Chdir("sub") // a session in a subdirectory reads the root's files
 	got, err := rulesSince(t.Context(), seen, tip)
 	must(t, err)
 	want := []ruleChange{
@@ -454,6 +456,7 @@ func TestRulesSince(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
 	}
+	t.Chdir(dir)
 	// R1's last bullet cut in one hunk with the rule after it: both named
 	mid := commit("feat: R5 (#10)", map[string]string{"SPEC.md": "# S\n\n**R1.** One, reworded.\n\n- a: new.\n\n**R5.** Five.\n\n- e.\n"})
 	end := commit("feat: cut (#11)", map[string]string{"SPEC.md": "# S\n\n**R1.** One, reworded.\n"})
