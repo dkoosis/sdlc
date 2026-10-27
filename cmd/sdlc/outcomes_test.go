@@ -632,6 +632,7 @@ func TestSimplified(t *testing.T) {
 	}{
 		{"none", nil, "simplify, on 0 PRs: 0 suggestions, $0.00\n"},
 		{"newest 20", prs, "simplify, on 20 PRs: 20 suggestions, $0.40\n"},
+		{"edited on GitHub", []pr{{Body: "## Simplify\r\n\r\nsimplify, $0.02: 3 suggestions\r\n"}}, "simplify, on 1 PRs: 3 suggestions, $0.02\n"},
 	}
 	for _, tt := range tests {
 		if got := simplified(tt.prs); got != tt.want {

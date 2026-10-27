@@ -361,7 +361,7 @@ var prePush = regexp.MustCompile(`(?m)^\w+, \$(\d+\.\d+): (\d+) findings, (\d+) 
 
 // simplifyLine finds, in a PR body's Simplify section (simplifySection),
 // the read's cost and its suggestions.
-var simplifyLine = regexp.MustCompile(`(?m)^simplify, \$(\d+\.\d+): (\d+) suggestions$`)
+var simplifyLine = regexp.MustCompile(`(?m)^simplify, \$(\d+\.\d+): (\d+) suggestions`)
 
 // simplified is the line for ship's simplify read on the newest ownWindow
 // PRs of prs (newest first) whose body has its section: how many
