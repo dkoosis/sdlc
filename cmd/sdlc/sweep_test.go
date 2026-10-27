@@ -204,6 +204,20 @@ func TestPickBeadOnePerEpic(t *testing.T) {
 			t.Errorf("got %v %+v, want %+v", ok, skipped, want)
 		}
 	}
+	// A bead whose build failed this sweep, or whose sweep has ended, holds
+	// its epic no more.
+	for _, c := range []struct {
+		busy  bead
+		tried map[string]bool
+	}{
+		{bead{ID: "e.3", Parent: "e", Status: "in_progress"}, map[string]bool{"e.3": true}},
+		{bead{ID: "e.3", Parent: "e", Status: "in_progress", Assignee: "sweep-99999999"}, nil},
+	} {
+		all := []bead{{ID: "e", Type: "epic"}, e1, c.busy}
+		if got, ok, _ := pickBead(state{}, []bead{e1}, nil, c.tried, all); !ok || got.ID != "e.1" {
+			t.Errorf("%+v tried %v: got %q %v, want e.1", c.busy, c.tried, got.ID, ok)
+		}
+	}
 }
 
 // The checker is told the epic, to judge each criterion and the North Star

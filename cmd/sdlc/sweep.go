@@ -423,8 +423,9 @@ func epicOf(all []bead) map[string]string {
 
 // busyEpics is, for each epic with a bead in progress or in an open PR,
 // that bead and why: a second bead built beside it conflicts on main
-// (sdlc-i5kk.2).
-func busyEpics(all []bead, prs []pr, epic map[string]string) map[string][2]string {
+// (sdlc-i5kk.2). A bead tried this sweep, or claimed by a sweep that has
+// ended, holds nothing: its build failed and no one is on it.
+func busyEpics(all []bead, prs []pr, epic map[string]string, tried map[string]bool) map[string][2]string {
 	busy := map[string][2]string{}
 	for _, b := range all {
 		e := epic[b.ID]
@@ -433,7 +434,7 @@ func busyEpics(all []bead, prs []pr, epic map[string]string) map[string][2]strin
 		}
 		if p := prFor(prs, b.ID); p != nil {
 			busy[e] = [2]string{b.ID, "in PR #" + strconv.Itoa(p.Number)}
-		} else if _, ok := busy[e]; !ok && b.Status == "in_progress" {
+		} else if _, ok := busy[e]; !ok && b.Status == "in_progress" && !tried[b.ID] && !sweepGone(b.Assignee) {
 			busy[e] = [2]string{b.ID, "in progress"}
 		}
 	}
@@ -445,7 +446,7 @@ func busyEpics(all []bead, prs []pr, epic map[string]string) map[string][2]strin
 // whose epic already has another bead in progress or in an open PR.
 func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bead) (bead, bool, []item) {
 	epic := epicOf(all)
-	done, busy := beadsClosed(all), busyEpics(all, prs, epic)
+	done, busy := beadsClosed(all), busyEpics(all, prs, epic, tried)
 	sibling := func(b bead) string {
 		by, ok := busy[epic[b.ID]]
 		if !ok || by[0] == b.ID || b.Type == "epic" {
