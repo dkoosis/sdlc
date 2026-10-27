@@ -188,7 +188,7 @@ Check: `TestPRBody`, `TestTitleFault`, `TestScenarioShip`, `TestScenarioShipComm
 
 **R27.** `sdlc start <bead>`, when called, MUST print the bead, claim it, and make its branch from origin/main named `<bead id>-<a few words of its title>`, in one call. It MUST check the branch out in the worktree `.claude/worktrees/<branch>`, never in the main checkout, and print the worktree's path. When that branch already exists, it MUST take it up there and keep its commits. It MUST refuse, and change nothing, when the checkout or the branch's worktree has uncommitted changes, the bead is closed, or another has claimed it.
 
-Check: `TestScenarioStart`, `TestScenarioStartResumes`, `TestScenarioStartInSweptWorktree`, `TestScenarioStartTakesUpCheckedOutBranch` and `TestScenarioStartRefuses`.
+Check: `TestScenarioStart`, `TestScenarioStartResumes`, `TestScenarioStartInSweptWorktree`, `TestScenarioStartTakesUpCheckedOutBranch`, `TestScenarioStartRefuses` and `TestScenarioStartRefusesMainOnBranch`.
 
 **R17.** The plugin's guard MUST refuse two kinds of tool call:
 

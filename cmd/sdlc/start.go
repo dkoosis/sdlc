@@ -63,6 +63,8 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 	}
 	if at, err := checkedOut(ctx, name); err != nil {
 		return err
+	} else if root := filepath.Dir(filepath.Dir(filepath.Dir(dir))); at != "" && sameDir(at, root) {
+		return errors.New("not started: the main checkout is on " + name + "; switch it to main first")
 	} else if at != "" {
 		dir = at
 	}

@@ -134,6 +134,17 @@ func TestScenarioStartTakesUpCheckedOutBranch(t *testing.T) {
 	}
 }
 
+// A branch the main checkout is on, as the start before worktrees left
+// it, is not taken up there: start says to switch it to main (sdlc-i5kk.3).
+func TestScenarioStartRefusesMainOnBranch(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.git("switch", "-q", "-c", bead+"-build-it")
+	if out, err := w.sdlc("", "start", bead); err == nil || !strings.Contains(out, "the main checkout is on "+bead+"-build-it") {
+		t.Errorf("want a refusal naming the main checkout: %v\n%s", err, out)
+	}
+}
+
 // A builder runs sdlc start in the worktree its sweep made, detached at
 // main where the bead's branch goes; start makes the branch there and
 // makes no other (sdlc-i5kk.3).
