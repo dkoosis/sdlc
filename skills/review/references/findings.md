@@ -117,3 +117,5 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #532→#629 `store.go`: a schema check that rebuilds the table when a column is unregistered: opening an older refine.db silently erased every verdict dk had given.
 - #548→#631 `ledgercap.go`: a log trim that keeps only the newest line per key: compaction dropped the feed's ownership line once a routine rewrote the file, so the feed took its own file for dk's edit.
 - #322→#351 `send.go`: a stop-signal hold scoped to the upload function while the caller kept doing post-send work: a host cancel during the QuickBooks marks killed the child after the money moved, and confirm_send read it as "may have moved, on hold".
+- #513→#642 `recall-gate`: a score graded through a network call held to the interactive latency budget: a slow Voyage reply dropped rows to words alone, so two runs of one build scored the vault two rows apart.
+- #640→#646 `northstar`: a readout that reads only local copies of a ledger written on another host: `make northstar` showed the repo's two-day-old vault hit@5 as current, unmarked, while trixi held a newer one.
