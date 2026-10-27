@@ -54,8 +54,8 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 	} else if _, err := command(ctx, "git", "fetch", "-q", "origin", "main"); err != nil {
 		return err
 	}
-	// the branch goes in its own worktree, so the main checkout stays on
-	// main; one already there, as a sweep makes for its builder, is used,
+	// the branch goes in its own worktree, so the main checkout keeps its
+	// branch; one already there, as a sweep makes for its builder, is used,
 	// and so is the one the branch is already checked out in
 	dir, err := worktreeDir(ctx, name)
 	if err != nil {
