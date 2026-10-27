@@ -619,20 +619,22 @@ func TestUnneededAsks(t *testing.T) {
 	}
 }
 
-// The simplify line sums the newest 20 PRs whose body has the section.
+// The simplify lines sum, for each model, the newest 20 PRs whose body has
+// its line; the line with no model, from before the trial, is haiku's.
 func TestSimplified(t *testing.T) {
 	var prs []pr
 	for range 21 {
-		prs = append(prs, pr{Body: "## Simplify\n\n- a.go:1 cut it\nsimplify, $0.02: 1 suggestions\n"}, pr{Body: "no section"})
+		prs = append(prs, pr{Body: "## Simplify\n\n- opus a.go:1 cut it\nsimplify haiku, $0.02: 0 suggestions\nsimplify opus, $1.00: 1 suggestions\n"}, pr{Body: "no section"})
 	}
 	tests := []struct {
 		name string
 		prs  []pr
 		want string
 	}{
-		{"none", nil, "simplify, on 0 PRs: 0 suggestions, $0.00\n"},
-		{"newest 20", prs, "simplify, on 20 PRs: 20 suggestions, $0.40\n"},
-		{"edited on GitHub", []pr{{Body: "## Simplify\r\n\r\nsimplify, $0.02: 3 suggestions\r\n"}}, "simplify, on 1 PRs: 3 suggestions, $0.02\n"},
+		{"none", nil, "simplify haiku, on 0 PRs: 0 suggestions, $0.00\nsimplify opus, on 0 PRs: 0 suggestions, $0.00\n"},
+		{"newest 20", prs, "simplify haiku, on 20 PRs: 0 suggestions, $0.40\nsimplify opus, on 20 PRs: 20 suggestions, $20.00\n"},
+		{"old line", []pr{{Body: "## Simplify\n\nsimplify haiku, $0.01: 1 suggestions\n"}, {Body: "## Simplify\r\n\r\nsimplify, $0.02: 3 suggestions\r\n"}},
+			"simplify haiku, on 2 PRs: 4 suggestions, $0.03\nsimplify opus, on 0 PRs: 0 suggestions, $0.00\n"},
 	}
 	for _, tt := range tests {
 		if got := simplified(tt.prs); got != tt.want {

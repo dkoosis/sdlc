@@ -30,7 +30,7 @@ import (
 // fixed nor declined (sdlc-c6t.3, R26). Given --commit, it
 // first commits what is staged, so the check and the review read that
 // commit; a refusal after it keeps it. After the review, a simplify read
-// says what the diff could cut, in the body and on stdout; it refuses nothing.
+// on each of simplifyModels says what the diff could cut, in the body and on stdout; it refuses nothing.
 type Ship struct {
 	Commit  string   `type:"existingfile" placeholder:"FILE" help:"A file holding a commit message: commit what is staged with it first."`
 	Closes  []string `required:"" help:"The beads the PR closes, or none."`
