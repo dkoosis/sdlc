@@ -102,7 +102,8 @@ func secretIn(paths []string) string {
 // switchesMain is the main checkout a shell command switches off main, by
 // git checkout or git switch run in cwd, after cd X (in a subshell too), or
 // with git -C X; "" when it switches none. git checkout restores files when
-// it has --, two names, or one name that is no commit or remote branch.
+// it has --, -p or --patch, two names, or one name that is no commit or remote
+// branch.
 func switchesMain(cwd, cmd string) string {
 	dir := cwd
 	for _, seg := range shellSep.Split(redirect.ReplaceAllString(cmd, " "), -1) {
@@ -129,6 +130,9 @@ func switchesMain(cwd, cmd string) string {
 			continue
 		}
 		if i := slices.Index(args, "--"); args[0] == "checkout" && i >= 0 && i < len(args)-1 {
+			continue
+		}
+		if args[0] == "checkout" && (slices.Contains(args, "-p") || slices.Contains(args, "--patch")) {
 			continue
 		}
 		target, names, made := "", 0, false
@@ -202,15 +206,18 @@ func within(dir, p string) string {
 	return filepath.Join(dir, p)
 }
 
-// mainCheckout is the repo root above dir when it is a main checkout,
-// whose .git is a directory; "" in a worktree, whose .git is a file.
+// mainCheckout is the repo root above dir when it is a main checkout; "" in a
+// linked worktree, whose .git file points into a .git/worktrees/ directory. A
+// main checkout made with --separate-git-dir has a .git file too.
 func mainCheckout(dir string) string {
 	for d := filepath.Clean(dir); ; d = filepath.Dir(d) {
-		if fi, err := os.Stat(filepath.Join(d, ".git")); err == nil {
-			if fi.IsDir() {
-				return d
+		if b, err := os.ReadFile(filepath.Join(d, ".git")); err == nil {
+			if strings.Contains(string(b), "/worktrees/") {
+				return ""
 			}
-			return ""
+			return d
+		} else if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
+			return d
 		}
 		if d == filepath.Dir(d) {
 			return ""

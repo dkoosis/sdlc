@@ -46,7 +46,7 @@ func TestGuardBranchSwitch(t *testing.T) {
 	if err := os.MkdirAll(tree, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(tree, ".git"), []byte("gitdir: x\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(tree, ".git"), []byte("gitdir: /x/.git/worktrees/tree\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(main, 0o755); err != nil {
@@ -116,7 +116,7 @@ func TestGuardBranchSwitch(t *testing.T) {
 			}
 		}
 	}
-	for _, cmd := range []string{"git checkout main", "git switch main", "git checkout -- a.go", "git checkout a.go", "git checkout HEAD -- a.go", "git checkout HEAD a.go", "git switch -C main feat", "git checkout -B main feat", "git status"} {
+	for _, cmd := range []string{"git checkout main", "git switch main", "git checkout -- a.go", "git checkout a.go", "git checkout HEAD -- a.go", "git checkout HEAD a.go", "git switch -C main feat", "git checkout -B main feat", "git checkout -p feat", "git checkout --patch feat", "git status"} {
 		if call(main, cmd) {
 			t.Errorf("%s in the main checkout: denied, want allowed", cmd)
 		}
@@ -133,5 +133,15 @@ func TestGuardBranchSwitch(t *testing.T) {
 	}
 	if call(old, "git checkout master") || !call(old, "git checkout feat") {
 		t.Error("in a repo whose default is master: want git checkout master allowed and git checkout feat denied")
+	}
+	// A main checkout made with --separate-git-dir has a .git file too.
+	sep := filepath.Join(root, "sep")
+	for _, args := range [][]string{{"init", "-q", "-b", "main", "--separate-git-dir", filepath.Join(root, "sep.git"), sep}, {"-C", sep, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "a"}, {"-C", sep, "branch", "feat"}} {
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	if !call(sep, "git checkout feat") {
+		t.Error("git checkout feat in a main checkout with a separate git dir: allowed, want denied")
 	}
 }
