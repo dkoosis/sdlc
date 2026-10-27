@@ -308,12 +308,25 @@ type suggestion struct {
 	Text string `json:"text"`
 }
 
-// simplify has haiku read the diff of HEAD against base as skills/simplify
-// tells it, with reviewTools, so it edits nothing, and returns the PR
-// body's Simplify section, from its heading: a line for each suggestion,
-// then its cost and count, in the form --outcomes reads back (simplified).
-// It returns "" when the diff has under simplifyLines code lines, and an
-// error when the read fails; ship pushes either way.
+// simplifyModels are the models the simplify read runs on, one after the
+// other, so dk can see which earns its cost (a ten-PR trial, dk,
+// 2026-10-27).
+var simplifyModels = []string{"haiku", "opus"}
+
+// cuts is what one simplify read proposed, on model, and what it cost.
+type cuts struct {
+	model string
+	ss    []suggestion
+	cost  float64
+}
+
+// simplify has each of simplifyModels read the diff of HEAD against base as
+// skills/simplify tells it, with reviewTools, so it edits nothing, and
+// returns the PR body's Simplify section, from its heading: for each read
+// that ran, a line for each suggestion, then its model, cost and count, in
+// the form --outcomes reads back (simplified). It returns "" when the diff
+// has under simplifyLines code lines, and an error for each read that
+// fails; ship pushes either way.
 func simplify(ctx context.Context, base, branch string) (string, error) {
 	at, err := command(ctx, "git", "merge-base", base, "HEAD")
 	if err != nil {
@@ -323,41 +336,62 @@ func simplify(ctx context.Context, base, branch string) (string, error) {
 	if err != nil || p.codeLines() < simplifyLines {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(ctx, reviewWait)
-	defer cancel()
 	settings, err := sdlcOnly(ctx)
 	if err != nil {
 		return "", err
 	}
+	var rs []cuts
+	var errs []error
+	for _, model := range simplifyModels {
+		r, err := simplifyRead(ctx, base, branch, settings, model)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", model, err))
+			continue
+		}
+		rs = append(rs, r)
+	}
+	if len(rs) == 0 {
+		return "", errors.Join(errs...)
+	}
+	return simplifySection(rs), errors.Join(errs...)
+}
+
+// simplifyRead is one simplify read of the diff of HEAD against base, on
+// model; its log is the branch's .simplify-<model>.log.
+func simplifyRead(ctx context.Context, base, branch, settings, model string) (cuts, error) {
+	ctx, cancel := context.WithTimeout(ctx, reviewWait)
+	defer cancel()
 	argv := []string{"claude", "-p", "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", reviewTools,
-		"--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", settings, "--model", reviewModels["low"]}
-	log := reviewPath(branch, ".simplify.log")
+		"--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", settings, "--model", model}
+	log := reviewPath(branch, ".simplify-"+model+".log")
 	f, err := os.Create(log)
 	if err != nil {
-		return "", err
+		return cuts{}, err
 	}
 	defer func() { _ = f.Close() }()
 	_, result, cost, err := headless(ctx, "", argv, sdlc.SimplifySkill+"\nThe base is "+base+".\n", f, io.Discard)
 	if err != nil {
-		return "", fmt.Errorf("claude failed (%w), see %s", err, log)
+		return cuts{}, fmt.Errorf("claude failed (%w), see %s", err, log)
 	}
 	ss, ok := suggestions(result)
 	if !ok {
-		return "", errors.New("claude printed no suggestions to read, see " + log)
+		return cuts{}, errors.New("claude printed no suggestions to read, see " + log)
 	}
-	return simplifySection(ss, cost), nil
+	return cuts{model, ss, cost}, nil
 }
 
-// simplifySection is the PR body's Simplify section for ss, at cost, from
-// its heading; it ends at a blank line, as the Pre-push review's does
-// (withSection).
-func simplifySection(ss []suggestion, cost float64) string {
+// simplifySection is the PR body's Simplify section for rs, from its
+// heading: each read's suggestions, prefixed by its model, then its line.
+// It ends at a blank line, as the Pre-push review's does (withSection).
+func simplifySection(rs []cuts) string {
 	var b strings.Builder
 	b.WriteString("\n## Simplify\n\n")
-	for _, s := range ss {
-		fmt.Fprintf(&b, "- %s:%d %s\n", s.Path, s.Line, oneLine(s.Text))
+	for _, r := range rs {
+		for _, s := range r.ss {
+			fmt.Fprintf(&b, "- %s %s:%d %s\n", r.model, s.Path, s.Line, oneLine(s.Text))
+		}
+		fmt.Fprintf(&b, "simplify %s, $%.3f: %d suggestions\n", r.model, r.cost, len(r.ss))
 	}
-	fmt.Fprintf(&b, "simplify, $%.3f: %d suggestions\n", cost, len(ss)) // haiku costs under a cent
 	return b.String()
 }
 

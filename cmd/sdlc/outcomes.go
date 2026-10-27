@@ -360,27 +360,31 @@ var fees = map[string]float64{cubic.name: 40, codex.name: 20, copilot.name: 10}
 var prePush = regexp.MustCompile(`(?m)^\w+, \$(\d+\.\d+): (\d+) findings, (\d+) fixed, (\d+) declined`)
 
 // simplifyLine finds, in a PR body's Simplify section (simplifySection),
-// the read's cost and its suggestions.
-var simplifyLine = regexp.MustCompile(`(?m)^simplify, \$(\d+\.\d+): (\d+) suggestions`)
+// each read's model, cost and suggestions. A line with no model, from
+// before the trial on two models, is haiku's.
+var simplifyLine = regexp.MustCompile(`(?m)^simplify(?: (\w+))?, \$(\d+\.\d+): (\d+) suggestions`)
 
-// simplified is the line for ship's simplify read on the newest ownWindow
-// PRs of prs (newest first) whose body has its section: how many
-// suggestions it made, and what it cost.
+// simplified is a line for each of simplifyModels' simplify reads on the
+// newest ownWindow PRs of prs (newest first) whose body has its line: how
+// many suggestions it made, and what it cost.
 func simplified(prs []pr) string {
-	n, made, cost := 0, 0, 0.0
+	n, made, cost := map[string]int{}, map[string]int{}, map[string]float64{}
 	for _, p := range prs {
-		m := simplifyLine.FindStringSubmatch(p.Body)
-		if m == nil {
-			continue
-		}
-		dollars, _ := strconv.ParseFloat(m[1], 64)
-		k, _ := strconv.Atoi(m[2])
-		n, made, cost = n+1, made+k, cost+dollars
-		if n == ownWindow {
-			break
+		for _, m := range simplifyLine.FindAllStringSubmatch(p.Body, -1) {
+			model := cmp.Or(m[1], "haiku")
+			if n[model] == ownWindow {
+				continue
+			}
+			dollars, _ := strconv.ParseFloat(m[2], 64)
+			k, _ := strconv.Atoi(m[3])
+			n[model], made[model], cost[model] = n[model]+1, made[model]+k, cost[model]+dollars
 		}
 	}
-	return fmt.Sprintf("simplify, on %d PRs: %d suggestions, $%.2f\n", n, made, cost)
+	var b strings.Builder
+	for _, model := range simplifyModels {
+		fmt.Fprintf(&b, "simplify %s, on %d PRs: %d suggestions, $%.2f\n", model, n[model], made[model], cost[model])
+	}
+	return b.String()
 }
 
 // tally is, for each reviewer with a finding on prs, its findings, how

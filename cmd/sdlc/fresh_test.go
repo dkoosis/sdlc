@@ -95,31 +95,33 @@ func TestSuggestions(t *testing.T) {
 	}
 }
 
-// The Simplify section is a line for each suggestion, then the line
-// --outcomes reads back (simplifyLine).
+// The Simplify section is, for each model's read, a line for each
+// suggestion, prefixed by the model, then the line --outcomes reads back
+// (simplifyLine).
 func TestSimplifySection(t *testing.T) {
 	tests := []struct {
 		name string
-		ss   []suggestion
+		rs   []cuts
 		want string
 	}{
-		{"none", nil, "\n## Simplify\n\nsimplify, $0.031: 0 suggestions\n"},
-		{"two", []suggestion{{"a.go", 3, "cut it"}, {"b.go", 9, "merge f\ninto g"}},
-			"\n## Simplify\n\n- a.go:3 cut it\n- b.go:9 merge f into g\nsimplify, $0.031: 2 suggestions\n"},
+		{"none", []cuts{{"haiku", nil, 0.0312}}, "\n## Simplify\n\nsimplify haiku, $0.031: 0 suggestions\n"},
+		{"two models", []cuts{{"haiku", nil, 0.004}, {"opus", []suggestion{{"a.go", 3, "cut it"}, {"b.go", 9, "merge f\ninto g"}}, 1.2}},
+			"\n## Simplify\n\nsimplify haiku, $0.004: 0 suggestions\n- opus a.go:3 cut it\n- opus b.go:9 merge f into g\nsimplify opus, $1.200: 2 suggestions\n"},
 	}
 	for _, tt := range tests {
-		got := simplifySection(tt.ss, 0.0312)
+		got := simplifySection(tt.rs)
 		if got != tt.want {
 			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
 		}
-		if m := simplifyLine.FindStringSubmatch(got); m == nil || m[1] != "0.031" {
+		if ms := simplifyLine.FindAllStringSubmatch(got, -1); len(ms) != len(tt.rs) || ms[0][1] != tt.rs[0].model {
 			t.Errorf("%s: --outcomes cannot read %q", tt.name, got)
 		}
 	}
 }
 
 // The simplify read runs on a diff of 25 code lines or more, and on none
-// smaller: under 25, claude is not run and there is no section.
+// smaller: under 25, claude is not run and there is no section. From 25,
+// it runs on each of simplifyModels.
 func TestSimplifyRunsFrom25Lines(t *testing.T) {
 	ctx := t.Context()
 	root, _ := filepath.EvalSymlinks(t.TempDir())
@@ -146,7 +148,7 @@ echo '{"type":"result","result":"{\\"path\\":\\"a.go\\",\\"line\\":1,\\"text\\":
 		want  string
 	}{
 		{"24 lines", 24, ""},
-		{"25 lines", 25, "\n## Simplify\n\n- a.go:1 cut it\nsimplify, $0.020: 1 suggestions\n"},
+		{"25 lines", 25, "\n## Simplify\n\n- haiku a.go:1 cut it\nsimplify haiku, $0.020: 1 suggestions\n- opus a.go:1 cut it\nsimplify opus, $0.020: 1 suggestions\n"},
 	}
 	for _, tt := range tests {
 		git("reset", "-q", "--hard", "base")
