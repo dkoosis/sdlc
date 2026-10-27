@@ -390,7 +390,7 @@ func simplifySection(rs []cuts) string {
 		for _, s := range r.ss {
 			fmt.Fprintf(&b, "- %s %s:%d %s\n", r.model, s.Path, s.Line, oneLine(s.Text))
 		}
-		fmt.Fprintf(&b, "simplify %s, $%.3f: %d suggestions\n", r.model, r.cost, len(r.ss)) // haiku costs under a cent
+		fmt.Fprintf(&b, "simplify %s, $%.3f: %d suggestions\n", r.model, r.cost, len(r.ss))
 	}
 	return b.String()
 }
