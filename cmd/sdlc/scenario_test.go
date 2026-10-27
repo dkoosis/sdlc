@@ -2852,6 +2852,56 @@ func TestScenarioBannerBotOnce(t *testing.T) {
 	}
 }
 
+// The banner dk sees at session start lists the rules changed on main
+// since the last one, and marks them seen; an agent's lookup leaves them,
+// and the session's context never carries them. With no seen commit yet,
+// it lists none and records main (R12).
+func TestScenarioBannerRules(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	seen := w.dir + "/state/sdlc/rules.seen"
+	hook := func() (shown, agent string) {
+		t.Helper()
+		out, err := w.sdlc("", "--hook")
+		var h struct {
+			SystemMessage      string
+			HookSpecificOutput struct{ AdditionalContext string }
+		}
+		if err == nil {
+			err = json.Unmarshal([]byte(out), &h)
+		}
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return h.SystemMessage, h.HookSpecificOutput.AdditionalContext
+	}
+	tip := func() string { return strings.TrimSpace(w.git("rev-parse", "origin/main")) }
+	if shown, _ := hook(); strings.Contains(shown, "Rules changed") {
+		t.Errorf("no seen commit yet, yet rules listed:\n%s", shown)
+	}
+	if b, _ := os.ReadFile(seen); !strings.HasSuffix(string(b), "\t"+tip()+"\n") {
+		t.Fatalf("session start did not record main: %q", b)
+	}
+	w.write("work/SPEC.md", "# S\n\n**R1.** Merge what is green.\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "feat: R1 (#7)")
+	w.git("push", "-q", "origin", "main")
+	want := "Rules changed since you last looked\nR1 in SPEC.md, #7: Merge what is green."
+	if lookup, err := w.sdlc(""); err != nil || !strings.Contains(lookup, want) {
+		t.Errorf("a lookup: %v\n%s\nwant %q", err, lookup, want)
+	}
+	shown, agent := hook()
+	if !strings.Contains(escapes.ReplaceAllString(shown, ""), want) || strings.Contains(agent, "Rules changed") {
+		t.Errorf("session start: shown\n%s\ncontext\n%s\nwant the rules shown, not in context", shown, agent)
+	}
+	if b, _ := os.ReadFile(seen); !strings.HasSuffix(string(b), "\t"+tip()+"\n") {
+		t.Errorf("session start did not mark the rules seen: %q", b)
+	}
+	if again, _ := hook(); strings.Contains(again, "Rules changed") {
+		t.Errorf("the same rules again:\n%s", again)
+	}
+}
+
 // overdue is PR #3 on the banner's list, with cubic asked at each of ats
 // and no review.
 func (w *world) overdue(ats ...time.Time) {

@@ -61,9 +61,8 @@ sdlc writes `~/.local/state/sdlc/benched.tsv`; no one edits it by hand. Each lin
 
 | The change | Rating |
 |---|---|
-| changes a rule: a numbered rule or question line or a bullet in `SPEC.md`, or a bullet in `AGENTS.md`; the rating names it | high |
 | touches `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config, `.github/` or `docs/module-map.yaml` (not a diff that only adds entries with `mayImport: []`) | high |
-| edits `SPEC.md` or `AGENTS.md` without changing a rule (a Check line, an example, the preamble) | by the rows below: a file is not a decision (dk, 2026-10-16) |
+| edits `SPEC.md` or `AGENTS.md`, a rule or not | by the rows below, and a rule changed is named in the reason: dk reads it after the merge, in the banner (dk, 2026-10-27, nug ba577394cffc: all 9 of the last 40 PRs rated high were high only for a rule line, none reworked) |
 | deletes test lines, or changes over 100 lines of code (markdown and tests are not counted) | medium |
 | changes under 25 lines of code | none |
 | changes 25 to 100 lines of code | low |

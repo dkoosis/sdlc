@@ -195,23 +195,23 @@ func (p pr) weight() string {
 	return fmt.Sprintf("snipe scores it %.2f", *p.Score) + lines
 }
 
-// rate is p's review level and why: high when it changes a rule or touches
-// dkReviews; none with no code, or under small lines; medium over large
-// lines; low between. A PR that deletes test lines is medium unless it is
-// high. A high PR for dk that changes code names its score too, so
-// --outcomes can set every score against later fixes.
+// rate is p's review level and why: high when it touches dkReviews; none
+// with no code, or under small lines; medium over large lines; low between.
+// A PR that deletes test lines is medium unless it is high. A rule change
+// rates nothing: dk reads it after the merge, in the banner (rulesSince),
+// so the reason only names it (dk, 2026-10-27, nug ba577394cffc). A high PR
+// for dk that changes code names its score too, so --outcomes can set every
+// score against later fixes.
 func rate(p pr) (level, why string) {
 	lines, cuts := p.codeLines(), p.cutsTests()
-	what := p.Rules
-	if what == "" {
-		for _, f := range p.Files {
-			for _, n := range dkReviews {
-				if f.Path == moduleMap && p.Leaf {
-					continue
-				}
-				if f.Path == n || strings.HasSuffix(n, "/") && strings.HasPrefix(f.Path, n) {
-					what = f.Path
-				}
+	var what string
+	for _, f := range p.Files {
+		for _, n := range dkReviews {
+			if f.Path == moduleMap && p.Leaf {
+				continue
+			}
+			if f.Path == n || strings.HasSuffix(n, "/") && strings.HasPrefix(f.Path, n) {
+				what = f.Path
 			}
 		}
 	}
@@ -231,6 +231,9 @@ func rate(p pr) (level, why string) {
 		level = "medium"
 	case lines < small:
 		level = "none"
+	}
+	if p.Rules != "" && p.Rating == "" {
+		return level, "it changes " + p.Rules + "; " + p.weight()
 	}
 	return level, p.weight()
 }
@@ -596,11 +599,10 @@ func score(ctx context.Context, base, head string) (*float64, string) {
 	return risk(raw)
 }
 
-// rules is the rules the diff of head against base changes, which only dk
-// reviews: "R9 and R11 in SPEC.md", "a rule in AGENTS.md", or "" when it
-// changes none or the branch is not fetched. An edit to either file that changes no rule line
-// (a Check line, an example, the preamble) is rated like the code beside it
-// (sdlc-sow.29): a file is not a decision. leaf is whether its edit to the
+// rules is the rules the diff of head against base changes, which the
+// rating's reason names: "R9 and R11 in SPEC.md", "a rule in AGENTS.md",
+// or "" when it changes none or the branch is not fetched. They rate
+// nothing (rate): dk reads them after the merge, in the banner. leaf is whether its edit to the
 // module map only adds leaf entries (leavesOnly).
 func rules(ctx context.Context, base, head string) (what string, leaf bool) {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
@@ -651,28 +653,63 @@ func leavesOnly(diff string) bool {
 // ruleLine is a numbered rule or question in SPEC.md, added or removed.
 var ruleLine = regexp.MustCompile(`^[+-]\*\*([RQ]\d+)\.`)
 
-// rulesIn is the rules a -U0 diff of SPEC.md and AGENTS.md changes: SPEC.md's
-// numbered rules and questions, named, and its bullets, which a -U0 diff
-// cannot tie to their rule, as one; AGENTS.md's bullets, as one rule. A
-// deleted file's lines count under its old path: "+++ /dev/null" names none.
-func rulesIn(diff string) string {
+// ruleEdit is a rule line a -U0 diff adds or removes: its file, the line
+// with its sign, and at, the line in the new file it is on, or for a
+// removed line the one before it.
+type ruleEdit struct {
+	file, line string
+	at         int
+}
+
+// ruleEdits is each rule line a -U0 diff of SPEC.md and AGENTS.md adds or
+// removes, in order: SPEC.md's numbered rules and questions and its bullets,
+// and AGENTS.md's bullets. A deleted file's lines count under its old path:
+// "+++ /dev/null" names none.
+func ruleEdits(diff string) []ruleEdit {
 	var file string
-	var named []string
-	agents, spec := false, false
+	var edits []ruleEdit
+	at := 0
 	for line := range strings.Lines(diff) {
 		switch {
 		case strings.HasPrefix(line, "--- a/"):
 			file = strings.TrimSpace(strings.TrimPrefix(line, "--- a/"))
 		case strings.HasPrefix(line, "+++ b/"):
 			file = strings.TrimSpace(strings.TrimPrefix(line, "+++ b/"))
-		case strings.HasPrefix(line, "---"), strings.HasPrefix(line, "+++"), strings.HasPrefix(line, "@@"):
-		case file == "SPEC.md":
-			if m := ruleLine.FindStringSubmatch(line); m != nil && !slices.Contains(named, m[1]) {
+		case strings.HasPrefix(line, "@@"):
+			// "@@ -a,b +c,d @@": the hunk's added lines start at c
+			_, plus, _ := strings.Cut(line, " +")
+			plus, _, _ = strings.Cut(plus, " ")
+			plus, _, _ = strings.Cut(plus, ",")
+			at, _ = strconv.Atoi(plus)
+		case strings.HasPrefix(line, "---"), strings.HasPrefix(line, "+++"):
+		case file == "SPEC.md" && ruleLine.MatchString(line),
+			(file == "SPEC.md" || file == "AGENTS.md") && (strings.HasPrefix(line, "+- ") || strings.HasPrefix(line, "-- ")):
+			edits = append(edits, ruleEdit{file, strings.TrimRight(line, "\n"), at})
+		}
+		if strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++") {
+			at++
+		}
+	}
+	return edits
+}
+
+// rulesIn is the rules a -U0 diff of SPEC.md and AGENTS.md changes
+// (ruleEdits): SPEC.md's numbered rules and questions, named, and its
+// bullets, which a -U0 diff cannot tie to their rule, as one; AGENTS.md's
+// bullets, as one rule.
+func rulesIn(diff string) string {
+	var named []string
+	agents, spec := false, false
+	for _, e := range ruleEdits(diff) {
+		switch m := ruleLine.FindStringSubmatch(e.line); {
+		case e.file == "AGENTS.md":
+			agents = true
+		case m != nil:
+			if !slices.Contains(named, m[1]) {
 				named = append(named, m[1])
 			}
-			spec = spec || strings.HasPrefix(line, "+- ") || strings.HasPrefix(line, "-- ")
-		case file == "AGENTS.md":
-			agents = agents || strings.HasPrefix(line, "+- ") || strings.HasPrefix(line, "-- ")
+		default:
+			spec = true
 		}
 	}
 	var what []string
@@ -685,6 +722,147 @@ func rulesIn(diff string) string {
 		what = append(what, "a rule in AGENTS.md")
 	}
 	return strings.Join(what, " and ")
+}
+
+// ruleChange is a rule changed on main, as the banner lists it: what it
+// is ("R16 in SPEC.md", or the file of a bullet no rule holds), the PRs
+// that changed it, and its first line now, or "removed".
+type ruleChange struct {
+	what string
+	prs  []string
+	text string
+}
+
+// prNumber is the "(#396)" a squash merge's subject ends with.
+var prNumber = regexp.MustCompile(`\(#(\d+)\)$`)
+
+// rulesSince is each rule changed on main since the commit seen, read
+// from main's commits to SPEC.md and AGENTS.md, oldest first, so a rule's
+// line is its latest and each PR that changed it is named. A SPEC.md
+// bullet is tied to the rule above it in the file as that commit left it.
+// A bad range, such as a seen commit main no longer has, lists none.
+func rulesSince(ctx context.Context, seen, main string) []ruleChange {
+	ctx, cancel := context.WithTimeout(ctx, sourceWait)
+	defer cancel()
+	out, err := command(ctx, "git", "log", "--reverse", "--no-merges", "-p", "-U0", "--no-renames", "--format=%x00%H%x09%s", seen+".."+main, "--", "SPEC.md", "AGENTS.md")
+	if err != nil {
+		return nil
+	}
+	var changes []*ruleChange
+	byKey := map[string]*ruleChange{}
+	note := func(key, what, pr, text string) {
+		c := byKey[key]
+		if c == nil {
+			c = &ruleChange{what: what}
+			byKey[key] = c
+			changes = append(changes, c)
+		}
+		if pr != "" && !slices.Contains(c.prs, pr) {
+			c.prs = append(c.prs, pr)
+		}
+		c.text = text
+	}
+	for commit := range strings.SplitSeq(out, "\x00") {
+		head, diff, _ := strings.Cut(commit, "\n")
+		sha, subject, _ := strings.Cut(head, "\t")
+		if sha == "" {
+			continue
+		}
+		pr := ""
+		if m := prNumber.FindStringSubmatch(subject); m != nil {
+			pr = "#" + m[1]
+		}
+		var spec []string // SPEC.md as this commit left it, read once a bullet needs it
+		edits := ruleEdits(diff)
+		// each "file:at" this commit adds a rule line at, and removes a
+		// numbered rule at
+		added, cut := map[string]bool{}, map[string]bool{}
+		for _, e := range edits {
+			switch at := e.file + ":" + strconv.Itoa(e.at); {
+			case e.line[0] == '+':
+				added[at] = true
+			case ruleLine.MatchString(e.line):
+				cut[at] = true
+			}
+		}
+		// removals first, so a rule rewritten in place ends with its new line
+		slices.SortStableFunc(edits, func(a, b ruleEdit) int { return cmp.Compare(b.line[0], a.line[0]) })
+		for _, e := range edits {
+			gone, body := e.line[0] == '-', strings.TrimSpace(e.line[1:])
+			if m := ruleLine.FindStringSubmatch(e.line); m != nil {
+				text := strings.TrimSpace(strings.TrimPrefix(body, "**"+m[1]+".**"))
+				if gone {
+					text = "removed"
+				}
+				note(m[1], m[1]+" in SPEC.md", pr, text)
+				continue
+			}
+			if e.file == "SPEC.md" {
+				if spec == nil {
+					file, _ := command(ctx, "git", "show", sha+":SPEC.md")
+					spec = strings.Split(file, "\n")
+				}
+				if gone && cut["SPEC.md:"+strconv.Itoa(e.at)] {
+					continue // a bullet of a removed rule
+				}
+				if name, first := ruleAbove(spec, e.at); name != "" {
+					note(name, name+" in SPEC.md", pr, first)
+					continue
+				}
+			}
+			text := strings.TrimPrefix(body, "- ")
+			if gone {
+				if added[e.file+":"+strconv.Itoa(e.at)] {
+					continue // the bullet rewritten in place: its new line names it
+				}
+				text = "removed: " + text
+			}
+			note(e.file+":"+text, e.file, pr, text)
+		}
+	}
+	var list []ruleChange
+	for _, c := range changes {
+		list = append(list, *c)
+	}
+	return list
+}
+
+// ruleAbove is the numbered rule a SPEC.md line at (1-based) sits under,
+// and the rule's first line without its number; "" when a heading comes
+// first.
+func ruleAbove(spec []string, at int) (name, first string) {
+	for i := min(at, len(spec)) - 1; i >= 0; i-- {
+		line := spec[i]
+		if strings.HasPrefix(line, "#") {
+			return "", ""
+		}
+		if m := ruleLine.FindStringSubmatch("+" + line); m != nil {
+			return m[1], strings.TrimSpace(strings.TrimPrefix(line, "**"+m[1]+".**"))
+		}
+	}
+	return "", ""
+}
+
+// rulesSeenFile holds, for each repo, the main commit whose rules dk last
+// saw in the banner: a line "<git common dir><TAB><sha>" each.
+func rulesSeenFile() string {
+	return filepath.Join(stateDir(), "rules.seen")
+}
+
+// rulesSeen is the main commit dk last saw in repo's banner, or "".
+func rulesSeen(repo string) string {
+	for _, f := range readLines(rulesSeenFile()) {
+		if len(f) == 2 && f[0] == repo {
+			return f[1]
+		}
+	}
+	return ""
+}
+
+// markRulesSeen records sha as the main commit dk last saw in repo's banner.
+func markRulesSeen(repo, sha string) error {
+	lines := slices.DeleteFunc(readLines(rulesSeenFile()), func(f []string) bool { return f[0] == repo })
+	return writeLines(rulesSeenFile(), append(lines, []string{repo, sha}))
 }
 
 // list is names as prose: "R9", "R9 and R11", "R9, R11 and R14".

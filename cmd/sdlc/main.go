@@ -186,14 +186,23 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 	if page != "" {
 		v.next, v.then = step{}, step{} // the morning is dk's, not bd's
 	}
+	agent = banner(v, plain, 80) + page // the rules changed are dk's to read, not the agent's
+	repo, _ := commonDir(ctx)
+	tip, _ := command(ctx, "git", "rev-parse", "origin/main")
+	if seen := rulesSeen(repo); tip != "" && seen != "" && seen != tip {
+		v.rules = rulesSince(ctx, seen, tip)
+	}
 	if cli.Hook {
 		shown = short(v, bannerStyle(), <-width)
 		_, more := v.shortNotes()
 		v.ack(more)
+		if tip != "" {
+			_ = markRulesSeen(repo, tip) // the next banner lists only what came after
+		}
 	} else {
-		shown = banner(v, bannerStyle(), <-width) // an agent's lookup leaves each note for dk's session start
+		shown = banner(v, bannerStyle(), <-width) // an agent's lookup leaves each note and rule for dk's session start
 	}
-	return shown, banner(v, plain, 80) + page, nil
+	return shown, agent, nil
 }
 
 // isVault reports whether the checkout is the vault itself: a session
@@ -280,6 +289,7 @@ type view struct {
 	then  step                  // a second step, dk's PR when the first is not it, or none
 	pace  []string              // each bot on pace to run out of quota before it resets
 	stale string                // that this sdlc is an old copy (outdated), or ""
+	rules []ruleChange          // the rules changed on main since dk last looked (rulesSince); dk's banner only
 	ack   func(hidden []string) // marks the bot notes seen but those hidden (reviewNotes)
 }
 

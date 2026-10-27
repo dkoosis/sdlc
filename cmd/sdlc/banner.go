@@ -72,7 +72,8 @@ func bannerStyle() style {
 // source that could not answer,
 // dimmed; ▶ the next step and its stage, with why, dimmed, and ▶ the
 // second step, when there is one; ~ each bot on
-// pace to run out of quota before it resets, dimmed. Each bead ID links to
+// pace to run out of quota before it resets, dimmed; and the rules changed
+// on main since dk last looked (rulesLines). Each bead ID links to
 // it in strand and each PR number to it on GitHub. A step that
 // writes an artifact names its skill after it. The glyphs carry the layout
 // when color does not.
@@ -161,6 +162,27 @@ func banner(v view, st style, width int) string {
 	for _, p := range v.pace {
 		fmt.Fprintf(&b, "%s\n", st.dim("~ "+wrap(p, width-2, "  ")))
 	}
+	return b.String() + rulesLines(v.rules, st, width)
+}
+
+// rulesLines is the banner's last section, the rules changed on main
+// since dk last looked, so he reads each after its merge and can veto it
+// (dk, 2026-10-27, nug ba577394cffc): a line each, "R16 in SPEC.md, #396:"
+// and the rule's first line now, or "removed", cut to width; "" when none
+// changed.
+func rulesLines(rules []ruleChange, st style, width int) string {
+	if len(rules) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n" + st.sgr("1", "Rules changed since you last looked") + "\n")
+	for _, r := range rules {
+		head := r.what
+		if len(r.prs) > 0 {
+			head += ", " + strings.Join(r.prs, ", ")
+		}
+		b.WriteString(clip(head+": "+r.text, width) + "\n")
+	}
 	return b.String()
 }
 
@@ -169,7 +191,9 @@ func banner(v view, st style, width int) string {
 // its counts; the last recap, dimmed; ⎇ the branch and each open PR's number
 // and CI; ! the first note (an old copy, a source that could not answer, a
 // bot's pace) and how many more, dimmed; ▶ the next step; its why, dimmed.
-// A line with nothing to say is left out. The session's context gets the
+// A line with nothing to say is left out. Below them, the rules changed on
+// main since dk last looked (rulesLines), a line each, which the seven do
+// not count: dk reads each rule after its merge. The session's context gets the
 // whole banner, so the agent can name what dk does not see, and bare sdlc
 // prints it for dk.
 func short(v view, st style, width int) string {
@@ -221,7 +245,7 @@ func short(v view, st style, width int) string {
 		fmt.Fprintf(&b, "%s %s %s\n", st.gold("▶"), st.sgr("1", head), clip(do, width-3-len(head)))
 		b.WriteString("  " + st.dim(clip("why: "+v.next.why, width-2)) + "\n")
 	}
-	return b.String()
+	return b.String() + rulesLines(v.rules, st, width)
 }
 
 // shortNotes is the one note short shows and those it only counts, in
