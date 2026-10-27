@@ -189,8 +189,9 @@ func TestPickBeadOnePerEpic(t *testing.T) {
 	}{
 		{bead{ID: "e.3", Parent: "e", Status: "in_progress"}, nil, "its epic has e.3 in progress"},
 		{bead{ID: "e.3", Parent: "e", Status: "open"}, []pr{{Number: 9, Title: "e.3 done"}}, "its epic has e.3 in PR #9"},
+		{bead{ID: "e.4.1", Parent: "e.4", Status: "in_progress"}, nil, "its epic has e.4.1 in progress"},
 	} {
-		all := []bead{{ID: "e", Type: "epic"}, {ID: "f", Type: "epic"}, e1, e2, c.busy, f1}
+		all := []bead{{ID: "e", Type: "epic"}, {ID: "f", Type: "epic"}, {ID: "e.4", Parent: "e", Status: "open"}, e1, e2, c.busy, f1}
 		if got, ok, _ := pickBead(state{}, []bead{e1, e2, f1}, c.prs, nil, all); !ok || got.ID != "f.1" {
 			t.Errorf("%s: got %q %v, want f.1", c.why, got.ID, ok)
 		}

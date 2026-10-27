@@ -400,19 +400,41 @@ func beadsClosed(all []bead) map[string]bool {
 	return done
 }
 
+// epicOf is each bead's nearest epic above it, through beads beneath
+// beads; a bead with none is left out.
+func epicOf(all []bead) map[string]string {
+	byID := map[string]bead{}
+	for _, b := range all {
+		byID[b.ID] = b
+	}
+	of := map[string]string{}
+	for _, b := range all {
+		seen := map[string]bool{}
+		for p := b.Parent; p != "" && !seen[p]; p = byID[p].Parent {
+			seen[p] = true
+			if byID[p].Type == "epic" {
+				of[b.ID] = p
+				break
+			}
+		}
+	}
+	return of
+}
+
 // busyEpics is, for each epic with a bead in progress or in an open PR,
 // that bead and why: a second bead built beside it conflicts on main
 // (sdlc-i5kk.2).
-func busyEpics(all []bead, prs []pr) map[string][2]string {
+func busyEpics(all []bead, prs []pr, epic map[string]string) map[string][2]string {
 	busy := map[string][2]string{}
 	for _, b := range all {
-		if b.Parent == "" || b.Type == "epic" || b.Status == "closed" {
+		e := epic[b.ID]
+		if e == "" || b.Type == "epic" || b.Status == "closed" {
 			continue
 		}
 		if p := prFor(prs, b.ID); p != nil {
-			busy[b.Parent] = [2]string{b.ID, "in PR #" + strconv.Itoa(p.Number)}
-		} else if _, ok := busy[b.Parent]; !ok && b.Status == "in_progress" {
-			busy[b.Parent] = [2]string{b.ID, "in progress"}
+			busy[e] = [2]string{b.ID, "in PR #" + strconv.Itoa(p.Number)}
+		} else if _, ok := busy[e]; !ok && b.Status == "in_progress" {
+			busy[e] = [2]string{b.ID, "in progress"}
 		}
 	}
 	return busy
@@ -422,13 +444,10 @@ func busyEpics(all []bead, prs []pr) map[string][2]string {
 // bead, then an epic whose beads have all closed. It passes over a bead
 // whose epic already has another bead in progress or in an open PR.
 func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bead) (bead, bool, []item) {
-	done, busy := beadsClosed(all), busyEpics(all, prs)
-	parent := map[string]string{}
-	for _, b := range all {
-		parent[b.ID] = b.Parent
-	}
+	epic := epicOf(all)
+	done, busy := beadsClosed(all), busyEpics(all, prs, epic)
 	sibling := func(b bead) string {
-		by, ok := busy[parent[b.ID]]
+		by, ok := busy[epic[b.ID]]
 		if !ok || by[0] == b.ID || b.Type == "epic" {
 			return ""
 		}
