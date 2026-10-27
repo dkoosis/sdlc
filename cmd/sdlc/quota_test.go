@@ -312,7 +312,7 @@ func TestUsableLiftsQuotaBench(t *testing.T) {
 	fakeBins(t, dir, map[string]string{"keyring": "exit 3", "gh": "exit 1",
 		"curl": `cat > /dev/null; echo '{"plan_type":"plus","rate_limit":{"limit_reached":false,"primary_window":{"used_percent":40,"reset_at":1}}}'`})
 	writeBench(bench{name: "codex", until: "2026-10-19", why: "plus plan: limit reached until 2026-10-18T02:59:19-04:00"})
-	writeBench(bench{name: "copilot", until: "2026-10-19", why: silentWhy + "#9 in 2h"})
+	writeBench(bench{name: "copilot", until: "2026-10-19", why: "has not reviewed #9 in 2h", kind: silentBench})
 	checkQuotas(context.Background(), now)
 	if got := benches(now); len(got) != 1 || got[0].name != "copilot" {
 		t.Errorf("benches after codex is usable: %v, want copilot's silence alone", got)

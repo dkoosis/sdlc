@@ -1960,7 +1960,7 @@ func TestScenarioSweepBenchesOnLimitNotice(t *testing.T) {
 	if want := "#6 feat: x: cubic benched until 2999-10-23; asked codex: "; err != nil || !strings.HasPrefix(got, want) {
 		t.Fatalf("got %v\n%s\nwant %q", err, got, want)
 	}
-	if data, _ := os.ReadFile(w.dir + "/state/sdlc/benched.tsv"); string(data) != "cubic\t2999-10-23\tcubic can't start this review because your workspace has reached its monthly review limit.\n" {
+	if data, _ := os.ReadFile(w.dir + "/state/sdlc/benched.tsv"); string(data) != "cubic\t2999-10-23\tcubic can't start this review because your workspace has reached its monthly review limit.\tlimit\n" {
 		t.Errorf("bench file: %q", data)
 	}
 	if c := w.calls(); !strings.Contains(c, "pr comment 6 --body "+codex.ask) {
@@ -2660,7 +2660,7 @@ func TestScenarioSweepBenchesOnQuota(t *testing.T) {
 		want, bench string
 	}{
 		"cubic": {3, cubicFakes(`{"plan":"team","status":"active","reviewUsage":{"used":41352,"limit":40000,"resetsAt":"2999-10-23T00:00:00Z"},"flexCapacity":{"enabled":false,"hasFailedPayment":false}}`),
-			"#3 feat: x: asked copilot: ", "cubic\t" + time.Date(2999, 10, 23, 0, 0, 0, 0, time.UTC).Local().Add(24*time.Hour-time.Nanosecond).Format(time.DateOnly) + "\tteam plan: 41352 of 40000 review lines used until " + time.Date(2999, 10, 23, 0, 0, 0, 0, time.UTC).Local().Format(time.RFC3339) + "\n"},
+			"#3 feat: x: asked copilot: ", "cubic\t" + time.Date(2999, 10, 23, 0, 0, 0, 0, time.UTC).Local().Add(24*time.Hour-time.Nanosecond).Format(time.DateOnly) + "\tteam plan: 41352 of 40000 review lines used until " + time.Date(2999, 10, 23, 0, 0, 0, 0, time.UTC).Local().Format(time.RFC3339) + "\tquota\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -2835,7 +2835,7 @@ func TestScenarioBannerBotOnce(t *testing.T) {
 	if err != nil || len(regexp.MustCompile(`(?m)^.*cubic.*$`).FindAllString(first, -1)) != 1 || !strings.Contains(first, want) {
 		t.Errorf("newly benched: %v\n%s\nwant one line %q", err, first, want)
 	}
-	if b, _ := os.ReadFile(seen); !strings.Contains(string(b), "cubic\tmonthly limit\n") {
+	if b, _ := os.ReadFile(seen); !strings.Contains(string(b), "cubic\tmonthly limit\tlimit\n") {
 		t.Errorf("session start did not mark the note seen: %q", b)
 	}
 	if again, err := w.start(); err != nil || strings.Contains(again, "cubic") {
@@ -2887,7 +2887,7 @@ func TestScenarioBannerReAsk(t *testing.T) {
 	if got, err := w.start(); err != nil || !strings.Contains(got, silent(again)) {
 		t.Errorf("asked anew: %v\n%s", err, got)
 	}
-	if seen, _ := os.ReadFile(w.dir + "/state/sdlc/seen.tsv"); !strings.Contains(string(seen), other+"\n") {
+	if seen, _ := os.ReadFile(w.dir + "/state/sdlc/seen.tsv"); !strings.Contains(string(seen), other+"\tsilent\n") {
 		t.Errorf("another repo's ask is gone: %q", seen)
 	}
 }
