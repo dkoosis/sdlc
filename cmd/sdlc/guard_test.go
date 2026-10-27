@@ -84,6 +84,7 @@ func TestGuardBranchSwitch(t *testing.T) {
 		"git switch --detach",
 		"git checkout feat &>/dev/null",
 		"git checkout feat &",
+		"git checkout feat  # back to feat",
 		"git switch -d main",
 		"git checkout --detach main",
 		`cd "DIR" && git switch feat`,
@@ -118,5 +119,18 @@ func TestGuardBranchSwitch(t *testing.T) {
 		if call(main, cmd) {
 			t.Errorf("%s in the main checkout: denied, want allowed", cmd)
 		}
+	}
+	// A repo whose default branch is master switches back to it.
+	old := filepath.Join(root, "old")
+	if err := os.MkdirAll(old, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-q", "-b", "master"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "a"}, {"branch", "feat"}, {"update-ref", "refs/remotes/origin/master", "HEAD"}, {"symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master"}} {
+		if out, err := exec.Command("git", append([]string{"-C", old}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	if call(old, "git checkout master") || !call(old, "git checkout feat") {
+		t.Error("in a repo whose default is master: want git checkout master allowed and git checkout feat denied")
 	}
 }

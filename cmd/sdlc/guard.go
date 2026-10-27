@@ -20,9 +20,10 @@ import (
 type Guard struct{}
 
 var (
-	opensPR  = regexp.MustCompile(`(?m)(^|[;&|(])\s*gh\s+pr\s+create\b`)
-	shellSep = regexp.MustCompile(`&&|\|\||[;|&\n]`)
-	redirect = regexp.MustCompile(`&?\d*[<>]+&?\s*[^\s;&|]+`)
+	opensPR      = regexp.MustCompile(`(?m)(^|[;&|(])\s*gh\s+pr\s+create\b`)
+	shellSep     = regexp.MustCompile(`&&|\|\||[;|&\n]`)
+	shellComment = regexp.MustCompile(`(^|\s)#[^\n]*`)
+	redirect     = regexp.MustCompile(`&?\d*[<>]+&?\s*[^\s;&|]+`)
 )
 
 func (Guard) run(in io.Reader, out io.Writer) error {
@@ -105,7 +106,7 @@ func secretIn(paths []string) string {
 // it has --, two names, or one name that is no commit or remote branch.
 func switchesMain(cwd, cmd string) string {
 	dir := cwd
-	for _, seg := range shellSep.Split(redirect.ReplaceAllString(cmd, " "), -1) {
+	for _, seg := range shellSep.Split(redirect.ReplaceAllString(shellComment.ReplaceAllString(cmd, " "), " "), -1) {
 		words := strings.Fields(strings.NewReplacer("(", " ", ")", " ", `"`, "", "'", "").Replace(seg))
 		if len(words) == 2 && words[0] == "cd" {
 			dir = within(dir, words[1])
@@ -152,11 +153,11 @@ func switchesMain(cwd, cmd string) string {
 			}
 			continue
 		}
-		if target == "" || target == "main" {
+		if target == "" {
 			continue
 		}
 		root := mainCheckout(at)
-		if root == "" {
+		if root == "" || target == defaultBranch(root) {
 			continue
 		}
 		if args[0] == "checkout" && !made && target != "-" && (names > 1 || !namesRef(at, target)) {
@@ -175,6 +176,16 @@ func namesRef(dir, name string) bool {
 	}
 	out, _ := exec.Command("git", "-C", dir, "for-each-ref", "--format=%(refname)", "refs/remotes/*/"+name).Output()
 	return len(out) > 0
+}
+
+// defaultBranch is the branch origin's HEAD names in the repo at dir, or
+// main when origin names none.
+func defaultBranch(dir string) string {
+	out, err := exec.Command("git", "-C", dir, "symbolic-ref", "--short", "refs/remotes/origin/HEAD").Output()
+	if err != nil {
+		return "main"
+	}
+	return strings.TrimPrefix(strings.TrimSpace(string(out)), "origin/")
 }
 
 // within is path p seen from dir; a leading ~ is the home directory.
