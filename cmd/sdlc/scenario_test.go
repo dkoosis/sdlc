@@ -2190,8 +2190,8 @@ cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8 &&
 // the builder two more rounds on it.
 func TestScenarioSweepKeepsRoundsAcrossBeads(t *testing.T) {
 	w := newWorld(t)
-	epic, bead := w.epic()
-	w.bd("create", "Build more", "--parent", epic, "--silent")
+	_, bead := w.epic()
+	w.bd("create", "Build more", "--silent")
 	w.write("gh/pr-list-open", `[]`)
 	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
 	w.write("gh/pr-view-built", strings.Replace(pull(8, ""), `"feat"`, `"`+bead+`-it"`, 1))
