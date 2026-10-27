@@ -127,12 +127,18 @@ func switchesMain(cwd, cmd string) string {
 		if len(args) < 2 || args[0] != "checkout" && args[0] != "switch" {
 			continue
 		}
-		if args[0] == "checkout" && slices.Contains(args, "--") {
+		if i := slices.Index(args, "--"); args[0] == "checkout" && i >= 0 && i < len(args)-1 {
 			continue
 		}
-		target, names := "", 0
-		for _, a := range args[1:] {
-			if a == "-" || a == "-b" || a == "-B" || a == "-c" || a == "-C" || !strings.HasPrefix(a, "-") {
+		target, names, made := "", 0, false
+		for i, a := range args[1:] {
+			if a == "-b" || a == "-B" || a == "-c" || a == "-C" {
+				if i+2 < len(args) {
+					target, made = args[i+2], true
+				}
+				break
+			}
+			if a == "-" || !strings.HasPrefix(a, "-") {
 				if target == "" {
 					target = a
 				}
@@ -146,7 +152,7 @@ func switchesMain(cwd, cmd string) string {
 		if root == "" {
 			continue
 		}
-		if args[0] == "checkout" && !strings.HasPrefix(target, "-") && (names > 1 || !namesRef(at, target)) {
+		if args[0] == "checkout" && !made && target != "-" && (names > 1 || !namesRef(at, target)) {
 			continue
 		}
 		return root

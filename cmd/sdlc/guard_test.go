@@ -76,6 +76,7 @@ func TestGuardBranchSwitch(t *testing.T) {
 		"cd ~/main && git checkout feat",
 		"(cd DIR && git switch feat)",
 		"git -c k=v checkout feat",
+		"git checkout feat --",
 	}
 	call := func(cwd, cmd string) bool {
 		in, _ := json.Marshal(map[string]any{"cwd": cwd, "tool_name": "Bash", "tool_input": map[string]string{"command": cmd}})
@@ -103,7 +104,7 @@ func TestGuardBranchSwitch(t *testing.T) {
 			}
 		}
 	}
-	for _, cmd := range []string{"git checkout main", "git switch main", "git checkout -- a.go", "git checkout a.go", "git checkout HEAD -- a.go", "git checkout HEAD a.go", "git status"} {
+	for _, cmd := range []string{"git checkout main", "git switch main", "git checkout -- a.go", "git checkout a.go", "git checkout HEAD -- a.go", "git checkout HEAD a.go", "git switch -C main feat", "git checkout -B main feat", "git status"} {
 		if call(main, cmd) {
 			t.Errorf("%s in the main checkout: denied, want allowed", cmd)
 		}
