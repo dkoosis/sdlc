@@ -1,11 +1,10 @@
-// Command sdlc drives the development loop: beads, PRs, review and merge.
-//
-// # How a PR's review level is rated
+// How a PR's review level is rated.
 //
 // The function rate gives each PR a level (high, medium, low or none) and a
-// reason; rated writes them as the commit status "sdlc/review". The function
-// reviewer then picks a reviewer for the level: a bot already asked, else one
-// under its quota's pace, else, for a high PR, any bot not benched. The level
+// reason; rated writes them as the commit status "sdlc/review". For a high or
+// medium PR, reviewer picks a bot already asked, else one under its quota's
+// pace, and for a high PR with none, any bot not benched; a low PR keeps its
+// pre-push review, and a none PR needs only green CI. The level
 // reads four inputs: the rule lines changed in SPEC.md and AGENTS.md (function
 // rules; Check lines, examples and the preamble do not count); whether a
 // dk-only path is touched (dkReviews: CLAUDE.md, .claude/, hooks/, bin/sdlc,
@@ -31,4 +30,5 @@
 // 7. Anything else rates low.
 //
 // Deleting test lines never rates none.
+
 package main
