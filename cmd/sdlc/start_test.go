@@ -166,24 +166,40 @@ func TestScenarioStartInSweptWorktree(t *testing.T) {
 	}
 }
 
-// A person's start in a worktree a sweep left takes it off the swept
-// list, so a later sweep's fix does not run a builder in it.
+// A person's start in a worktree a sweep left, or at a path a sweep once
+// listed, takes it off the swept list, so a later sweep's fix does not
+// run a builder in it.
 func TestScenarioStartTakesUpSweptWorktree(t *testing.T) {
-	w := newWorld(t)
-	state := w.dir + "/state"
-	w.env = append(w.env, "XDG_STATE_HOME="+state, "SDLC_HEADLESS=") // a person's session, even under a sweep
-	_, bead := w.epic()
-	dir := w.work + "/.claude/worktrees/" + bead + "-build-it"
-	w.git("worktree", "add", "-q", "--detach", dir, "main")
-	list := state + "/sdlc/sweep/worktrees"
+	for name, left := range map[string]bool{"left": true, "removed": false} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			state := w.dir + "/state"
+			w.env = append(w.env, "XDG_STATE_HOME="+state, "SDLC_HEADLESS=") // a person's session, even under a sweep
+			_, bead := w.epic()
+			dir := w.work + "/.claude/worktrees/" + bead + "-build-it"
+			if left {
+				w.git("worktree", "add", "-q", "--detach", dir, "main")
+			}
+			startUnlists(t, w, bead, dir, state+"/sdlc/sweep/worktrees")
+		})
+	}
+}
+
+func startUnlists(t *testing.T, w *world, bead, dir, list string) {
+	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(list), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	listed := w.must(w.work, "sh", "-c", "cd "+dir+" && pwd -P")
+	real, _ := filepath.EvalSymlinks(w.work)
+	listed := real + strings.TrimPrefix(dir, w.work)
 	if err := os.WriteFile(list, []byte(dir+"\n"+listed+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := w.run(dir, "", sdlcBin, "start", bead); err != nil {
+	at := dir
+	if _, err := os.Stat(dir); err != nil {
+		at = w.work
+	}
+	if out, err := w.run(at, "", sdlcBin, "start", bead); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	b, _ := os.ReadFile(list)
