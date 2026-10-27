@@ -158,22 +158,50 @@ func TestPickBeadEpic(t *testing.T) {
 	if !done["e"] || done["f"] || done["g"] || done["s-1"] {
 		t.Fatalf("beads closed: got %v, want e alone", done)
 	}
-	if got, ok, _ := pickBead(state{}, []bead{e, alone}, nil, nil, done); !ok || got.ID != "s-1" {
+	if got, ok, _ := pickBead(state{}, []bead{e, alone}, nil, nil, all); !ok || got.ID != "s-1" {
 		t.Errorf("got %q, want the bead to build before the epic", got.ID)
 	}
-	if got, ok, _ := pickBead(state{}, []bead{e, alone}, nil, map[string]bool{"s-1": true}, done); !ok || got.ID != "e" {
+	if got, ok, _ := pickBead(state{}, []bead{e, alone}, nil, map[string]bool{"s-1": true}, all); !ok || got.ID != "e" {
 		t.Errorf("got %q, want epic e checked", got.ID)
 	}
-	if got, ok, _ := pickBead(state{epic: e}, nil, nil, nil, done); !ok || got.ID != "e" {
+	if got, ok, _ := pickBead(state{epic: e}, nil, nil, nil, all); !ok || got.ID != "e" {
 		t.Errorf("got %q, want the current epic checked", got.ID)
 	}
-	_, ok, skipped := pickBead(state{}, []bead{e}, nil, map[string]bool{"e": true}, done)
+	_, ok, skipped := pickBead(state{}, []bead{e}, nil, map[string]bool{"e": true}, all)
 	if ok || len(skipped) != 0 {
 		t.Errorf("an epic checked this sweep was offered again: %v %+v", ok, skipped)
 	}
-	_, ok, skipped = pickBead(state{}, []bead{{ID: "f", Title: "open", Type: "epic"}}, nil, nil, done)
+	_, ok, skipped = pickBead(state{}, []bead{{ID: "f", Title: "open", Type: "epic"}}, nil, nil, all)
 	if want := []item{{Kind: "bead", ID: "f", Title: "open", Outcome: "left", Why: "an epic; its beads are the work"}}; ok || !slices.Equal(skipped, want) {
 		t.Errorf("an epic with an open bead: got %v %+v", ok, skipped)
+	}
+}
+
+// A sweep builds one bead per epic at a time: while a bead of an epic is
+// in progress or in an open PR, its other ready beads wait, and a ready
+// bead from another epic is built (sdlc-i5kk.2).
+func TestPickBeadOnePerEpic(t *testing.T) {
+	e1, e2, f1 := bead{ID: "e.1", Parent: "e", Status: "open"}, bead{ID: "e.2", Parent: "e", Status: "open"}, bead{ID: "f.1", Parent: "f", Status: "open"}
+	for _, c := range []struct {
+		busy bead
+		prs  []pr
+		why  string
+	}{
+		{bead{ID: "e.3", Parent: "e", Status: "in_progress"}, nil, "its epic has e.3 in progress"},
+		{bead{ID: "e.3", Parent: "e", Status: "open"}, []pr{{Number: 9, Title: "e.3 done"}}, "its epic has e.3 in PR #9"},
+	} {
+		all := []bead{{ID: "e", Type: "epic"}, {ID: "f", Type: "epic"}, e1, e2, c.busy, f1}
+		if got, ok, _ := pickBead(state{}, []bead{e1, e2, f1}, c.prs, nil, all); !ok || got.ID != "f.1" {
+			t.Errorf("%s: got %q %v, want f.1", c.why, got.ID, ok)
+		}
+		if got, ok, _ := pickBead(state{open: []bead{e1, e2}, ready: []bead{e1, e2}}, []bead{e1, e2, f1}, c.prs, nil, all); !ok || got.ID != "f.1" {
+			t.Errorf("%s, from the epic's state: got %q %v, want f.1", c.why, got.ID, ok)
+		}
+		_, ok, skipped := pickBead(state{}, []bead{e1, e2, f1}, c.prs, map[string]bool{"f.1": true}, all)
+		want := []item{{Kind: "bead", ID: "e.1", Outcome: "left", Why: c.why}, {Kind: "bead", ID: "e.2", Outcome: "left", Why: c.why}}
+		if ok || !slices.Equal(skipped, want) {
+			t.Errorf("got %v %+v, want %+v", ok, skipped, want)
+		}
 	}
 }
 
