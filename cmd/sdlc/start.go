@@ -14,8 +14,10 @@ import (
 )
 
 // Start prints a bead, claims it and makes its branch from origin/main, in
-// one call (SPEC.md R27): the five steps a session took to start work. A
-// branch of that name already there is switched to, not made.
+// one call (SPEC.md R27): the five steps a session took to start work. The
+// branch is checked out in .claude/worktrees/<branch>, never in the main
+// checkout (sdlc-i5kk.3). A branch of that name already there is taken up,
+// not made.
 type Start struct {
 	Bead string `arg:"" help:"The bead to start."`
 }
@@ -52,18 +54,53 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 	} else if _, err := command(ctx, "git", "fetch", "-q", "origin", "main"); err != nil {
 		return err
 	}
+	// the branch goes in its own worktree, so the main checkout keeps its
+	// branch; one already there, as a sweep makes for its builder, is used,
+	// and so is the one the branch is already checked out in
+	dir, err := worktreeDir(ctx, name)
+	if err != nil {
+		return err
+	}
+	if at, err := checkedOut(ctx, name); err != nil {
+		return err
+	} else if root := filepath.Dir(filepath.Dir(filepath.Dir(dir))); at != "" && sameDir(at, root) {
+		return errors.New("not started: the main checkout is on " + name + "; switch it to main first")
+	} else if at != "" {
+		dir = at
+	}
+	_, there := os.Lstat(dir)
+	if there == nil {
+		// a folder that is not a worktree's root would have git switch the
+		// checkout above it; edits a builder left there stay for dk
+		top, err := command(ctx, "git", "-C", dir, "rev-parse", "--show-toplevel")
+		if err != nil || !sameDir(top, dir) {
+			return errors.New("not started: " + dir + " is not a worktree")
+		}
+		if leftChanges(ctx, dir) {
+			return errors.New("not started: " + dir + " has uncommitted changes")
+		}
+	}
 	if err := claim(ctx, b); err != nil {
 		return fmt.Errorf("not started: %w", err)
 	}
-	if made {
-		_, err = command(ctx, "git", "switch", "-q", "-c", name, "--no-track", base)
-	} else {
-		_, err = command(ctx, "git", "switch", "-q", name)
+	switch {
+	case there == nil && made:
+		_, err = command(ctx, "git", "-C", dir, "switch", "-q", "-c", name, "--no-track", base)
+	case there == nil:
+		_, err = command(ctx, "git", "-C", dir, "switch", "-q", name)
+	case made:
+		_, err = command(ctx, "git", "worktree", "add", "-q", "--no-track", "-b", name, dir, base)
+	default:
+		_, err = command(ctx, "git", "worktree", "add", "-q", dir, name)
 	}
 	// a hook may fail after HEAD moved, or refuse the move after git wrote
 	// the tree, so where HEAD is, not git's exit, says whether it switched
-	if cur, _ := command(ctx, "git", "branch", "--show-current"); cur != name {
-		_, _ = command(ctx, "git", "read-tree", "--reset", "-u", "HEAD")
+	if cur, _ := command(ctx, "git", "-C", dir, "branch", "--show-current"); cur != name {
+		if there == nil {
+			_, _ = command(ctx, "git", "-C", dir, "read-tree", "--reset", "-u", "HEAD")
+		} else {
+			_, _ = command(ctx, "git", "worktree", "remove", "-f", dir)
+		}
 		if made {
 			_, _ = command(ctx, "git", "branch", "-q", "-D", name)
 		}
@@ -71,11 +108,26 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 		_, _ = command(ctx, "bd", "update", b.ID, "--status", b.Status, "--assignee", b.Assignee)
 		return fmt.Errorf("not started: %w", cmp.Or(err, errors.New("git did not switch to "+name)))
 	}
+	// a worktree a person's session starts in is its, even at a path a
+	// sweep once listed, so a sweep's fix leaves it alone; a builder's
+	// stays the sweep's
+	if os.Getenv("SDLC_HEADLESS") == "" {
+		if err := unmarkSwept(dir); err != nil {
+			return err
+		}
+	}
 	shown, err := command(ctx, "bd", "show", b.ID)
 	if err != nil {
 		return err
 	}
-	return write(out, shown+"\n\nclaimed "+b.ID+"; on branch "+name+", "+said+"\n")
+	return write(out, shown+"\n\nclaimed "+b.ID+"; on branch "+name+", "+said+", in "+dir+"\nMove in: EnterWorktree path="+dir+"\n")
+}
+
+// sameDir says whether paths a and b name one directory, through symlinks.
+func sameDir(a, b string) bool {
+	a, errA := filepath.EvalSymlinks(a)
+	b, errB := filepath.EvalSymlinks(b)
+	return errA == nil && errB == nil && a == b
 }
 
 // claim claims b as this actor. A claim a sweep that has ended still holds

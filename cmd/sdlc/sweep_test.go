@@ -96,7 +96,7 @@ func TestNarrateUnknownCost(t *testing.T) {
 
 // The builder is told the bead, and to take it through make check to a PR.
 func TestBuildPrompt(t *testing.T) {
-	for _, want := range []string{"sdlc start e.7", "make check passes", "sdlc ship --commit <file> --closes e.7", "Do not merge"} {
+	for _, want := range []string{"sdlc start e.7", "worktree whose path it prints", "make check passes", "sdlc ship --commit <file> --closes e.7", "Do not merge"} {
 		if !strings.Contains(buildPrompt(bead{ID: "e.7"}, ""), want) {
 			t.Errorf("the prompt lacks %q", want)
 		}
@@ -470,5 +470,29 @@ func TestFixLeavesHeldWorktree(t *testing.T) {
 	defer func() { _ = held.Close() }()
 	if got := (Sweep{}).fix(t.Context(), io.Discard, pr{Number: 5, Branch: "feat"}); got != "another sweep is working on its branch" {
 		t.Errorf("fix got %q", got)
+	}
+}
+
+// unmarkSwept rewrites the swept list only under the lock markSwept
+// takes, so it cannot drop a line a sweep appends meanwhile.
+func TestUnmarkSweptWaitsForTheLock(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if err := markSwept("/a"); err != nil {
+		t.Fatal(err)
+	}
+	held, err := lock("swept", syscall.LOCK_EX)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error)
+	go func() { done <- unmarkSwept("/a") }()
+	select {
+	case <-done:
+		t.Fatal("unmarkSwept rewrote the list while another held its lock")
+	case <-time.After(200 * time.Millisecond):
+	}
+	_ = held.Close()
+	if err := <-done; err != nil || swept("/a") {
+		t.Errorf("unmarkSwept: %v; still listed: %v", err, swept("/a"))
 	}
 }
