@@ -417,3 +417,15 @@ case "$*" in "fetch -q origin "*main*) ` + real + ` fetch -q origin feat ;; esac
 		t.Errorf("the worktree is at %s, want main's %s", got, main)
 	}
 }
+
+// A sweep leaves a PR another sweep is fixing, whose worktree lock it
+// cannot take, so two builders never run in one worktree (sdlc-i5kk.1).
+func TestFixLeavesHeldWorktree(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	held, err := lock("worktree-feat", syscall.LOCK_EX|syscall.LOCK_NB)
+	must(t, err)
+	defer func() { _ = held.Close() }()
+	if got := (Sweep{}).fix(t.Context(), io.Discard, pr{Number: 5, Branch: "feat"}); got != "another sweep is working on its branch" {
+		t.Errorf("fix got %q", got)
+	}
+}

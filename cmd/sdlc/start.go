@@ -84,15 +84,11 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 // so two sweeps that read the same ended claim cannot both take it: the
 // second finds the first's live claim (sdlc-i5kk.1).
 func claim(ctx context.Context, b bead) error {
-	_ = os.MkdirAll(stateDir(), 0o755) // OpenFile says why if it failed
-	f, err := os.OpenFile(filepath.Join(stateDir(), "claim.lock"), os.O_CREATE|os.O_RDWR, 0o644)
+	f, err := lock("claim", syscall.LOCK_EX)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = f.Close() }() // the kernel frees the lock with it
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
-		return err
-	}
+	defer func() { _ = f.Close() }()
 	var bs []bead
 	if err := bdJSON(ctx, &bs, "show", b.ID); err != nil {
 		return err
@@ -104,6 +100,22 @@ func claim(ctx context.Context, b bead) error {
 	}
 	_, err = command(ctx, "bd", "update", b.ID, "--claim")
 	return err
+}
+
+// lock takes flock how on name's lock file in the state directory and
+// returns the file, whose close, or the process's end, frees it.
+func lock(name string, how int) (*os.File, error) {
+	path := filepath.Join(stateDir(), "locks", strings.ReplaceAll(name, "/", "-")+".lock")
+	_ = os.MkdirAll(filepath.Dir(path), 0o755) // OpenFile says why if it failed
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), how); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return f, nil
 }
 
 // branchName is the bead's id and up to four words of its title, lower

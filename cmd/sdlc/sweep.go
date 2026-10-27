@@ -176,11 +176,22 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			name = b.ID + "-check"
 		}
 		said, n, ok := "", 0, false
-		dir, err := worktree(ctx, name, "main")
+		// a sweep that holds the worktree's lock is working in it: an epic
+		// has no claim, so this alone stops a second check of it
+		held, err := lock("worktree-"+name, syscall.LOCK_EX|syscall.LOCK_NB)
+		dir := ""
+		if err == nil {
+			dir, err = worktree(ctx, name, "main")
+		} else {
+			err = errors.New("another sweep is working in it")
+		}
 		if err != nil {
 			said = "not built: " + err.Error()
 		} else {
 			said, n, ok = work(ctx, out, dir, b)
+		}
+		if held != nil {
+			_ = held.Close()
 		}
 		line := b.ID + " " + b.Title + ": " + s.Builder + ": " + said
 		d := item{Kind: "bead", ID: b.ID, Title: b.Title, Outcome: "shipped", PR: n}
@@ -538,6 +549,13 @@ func fixPrompt(p pr) (doing, prompt string) {
 // errLeft's text when the builder left changes.
 func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 	n := strconv.Itoa(p.Number)
+	// the lock is the one build takes for this branch's worktree, so two
+	// sweeps never run builders on one PR at once
+	held, err := lock("worktree-"+p.Branch, syscall.LOCK_EX|syscall.LOCK_NB)
+	if err != nil {
+		return "another sweep is working on its branch"
+	}
+	defer func() { _ = held.Close() }()
 	dir, main, err := checkedOut(ctx, p.Branch)
 	switch {
 	case err != nil:
