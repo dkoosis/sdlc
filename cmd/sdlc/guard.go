@@ -146,6 +146,12 @@ func switchesMain(cwd, cmd string) string {
 				names++
 			}
 		}
+		if slices.Contains(args, "--detach") || args[0] == "switch" && slices.Contains(args, "-d") {
+			if root := mainCheckout(at); root != "" {
+				return root
+			}
+			continue
+		}
 		if target == "" || target == "main" {
 			continue
 		}
