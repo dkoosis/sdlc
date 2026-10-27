@@ -78,6 +78,8 @@ func TestGuardBranchSwitch(t *testing.T) {
 		"git -c k=v checkout feat",
 		"git checkout feat --",
 		"git checkout --orphan new",
+		"git checkout feat 2>&1",
+		"git checkout feat > /dev/null",
 	}
 	call := func(cwd, cmd string) bool {
 		in, _ := json.Marshal(map[string]any{"cwd": cwd, "tool_name": "Bash", "tool_input": map[string]string{"command": cmd}})

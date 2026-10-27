@@ -22,6 +22,7 @@ type Guard struct{}
 var (
 	opensPR  = regexp.MustCompile(`(?m)(^|[;&|(])\s*gh\s+pr\s+create\b`)
 	shellSep = regexp.MustCompile(`&&|\|\||[;|\n]`)
+	redirect = regexp.MustCompile(`\d*[<>]+&?\s*\S+`)
 )
 
 func (Guard) run(in io.Reader, out io.Writer) error {
@@ -105,7 +106,7 @@ func secretIn(paths []string) string {
 func switchesMain(cwd, cmd string) string {
 	dir := cwd
 	for _, seg := range shellSep.Split(cmd, -1) {
-		words := strings.Fields(strings.NewReplacer("(", " ", ")", " ").Replace(seg))
+		words := strings.Fields(strings.NewReplacer("(", " ", ")", " ").Replace(redirect.ReplaceAllString(seg, " ")))
 		if len(words) == 2 && words[0] == "cd" {
 			dir = within(dir, words[1])
 			continue
