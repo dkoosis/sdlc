@@ -500,9 +500,9 @@ func requested(ctx context.Context, p pr) pr {
 func rateRequested(ctx context.Context, p pr, rate func(context.Context, pr) pr) pr {
 	at := make(chan time.Time, 1)
 	go func() { at <- requested(ctx, p).Requested }()
-	p = rate(ctx, p)
-	p.Requested = <-at
-	return p
+	r := rate(ctx, p) // p itself is not written while requested reads it
+	r.Requested = <-at
+	return r
 }
 
 // reviewedBy is the bot that has reviewed p, or "" when none has.

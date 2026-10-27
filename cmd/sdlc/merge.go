@@ -108,9 +108,10 @@ func readPRWith(ctx context.Context, n string, rate func(context.Context, pr) pr
 		raw        string
 		terr, berr error
 	)
+	head := p.Head // p is rated below while this read runs
 	wg.Go(func() { threads, terr = prThreads(ctx, n) })
 	wg.Go(func() {
-		raw, berr = command(ctx, "gh", "api", "repos/{owner}/{repo}/compare/main..."+p.Head, "--jq", ".behind_by")
+		raw, berr = command(ctx, "gh", "api", "repos/{owner}/{repo}/compare/main..."+head, "--jq", ".behind_by")
 	})
 	p = rateRequested(ctx, p, rate)
 	wg.Wait()

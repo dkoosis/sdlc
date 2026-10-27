@@ -147,3 +147,20 @@ func TestOnePRCascade(t *testing.T) {
 		t.Errorf("banner %q, merge %q, sweep %q", next.do, got, do)
 	}
 }
+
+// readPR reads a PR's threads, how far its head is behind main, its rating
+// and when Copilot was asked side by side, from the one view, and keeps
+// each; go test -race checks the reads share nothing they write.
+func TestReadPRWithReadsSideBySide(t *testing.T) {
+	gh := `case "$1 $2" in
+"pr view") echo '{"number":7,"state":"OPEN","headRefOid":"abc","reviewRequests":[{"login":"copilot-pull-request-reviewer"}]}';;
+"api graphql") case "$*" in *ReviewRequestedEvent*) echo 2026-10-20T10:00:00Z;; *) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"x.go"}]}}}}}';; esac;;
+"api repos/{owner}/{repo}/compare/main...abc") echo 3;;
+*) exit 1;;
+esac`
+	fakeBins(t, t.TempDir(), map[string]string{"gh": gh})
+	p, threads, err := readPRWith(t.Context(), "7", func(_ context.Context, p pr) pr { p.Rating = "low: x"; return p })
+	if err != nil || p.Behind != 3 || p.Rating != "low: x" || p.Requested.IsZero() || len(threads) != 1 {
+		t.Errorf("got behind %d, rating %q, requested %v, %d threads, %v", p.Behind, p.Rating, p.Requested, len(threads), err)
+	}
+}
