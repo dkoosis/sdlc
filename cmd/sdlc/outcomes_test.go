@@ -618,3 +618,24 @@ func TestUnneededAsks(t *testing.T) {
 		t.Errorf("starLines asks line:\n%s", line)
 	}
 }
+
+// The simplify line sums the newest 20 PRs whose body has the section.
+func TestSimplified(t *testing.T) {
+	var prs []pr
+	for range 21 {
+		prs = append(prs, pr{Body: "## Simplify\n\n- a.go:1 cut it\nsimplify, $0.02: 1 suggestions\n"}, pr{Body: "no section"})
+	}
+	tests := []struct {
+		name string
+		prs  []pr
+		want string
+	}{
+		{"none", nil, "simplify, on 0 PRs: 0 suggestions, $0.00\n"},
+		{"newest 20", prs, "simplify, on 20 PRs: 20 suggestions, $0.40\n"},
+	}
+	for _, tt := range tests {
+		if got := simplified(tt.prs); got != tt.want {
+			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
