@@ -168,11 +168,11 @@ func (s *say) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// codeLines is the lines p adds and removes outside markdown and Go tests.
+// codeLines is the lines p adds and removes in code.
 func (p pr) codeLines() int {
 	n := 0
 	for _, f := range p.Files {
-		if filepath.Ext(f.Path) != ".md" && !strings.HasSuffix(f.Path, "_test.go") {
+		if code(f.Path) {
 			n += f.Additions + f.Deletions
 		}
 	}

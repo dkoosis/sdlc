@@ -828,13 +828,12 @@ func blamable(diff string) map[string][]hunk {
 }
 
 // code is whether path holds code, not a test or a doc: a fix's change to
-// a test or a doc blames no one. A test is Go's _test.go, TypeScript's
-// .test.ts or under testdata/. A doc is a README, a file under docs/, or
-// markdown at the top (AGENTS.md, SPEC.md); markdown elsewhere, a skill's
-// SKILL.md and its references, is what the plugin ships, so it is code.
+// a test or a doc blames no one, and their lines buy no reviewer. A test is
+// Go's _test.go, TypeScript's .test.ts or under testdata/. A doc is a file
+// under docs/ or any markdown, a skill's SKILL.md and its references too
+// (dk, 2026-10-27).
 func code(path string) bool {
-	doc := strings.HasPrefix(path, "docs/") || filepath.Base(path) == "README.md" ||
-		strings.HasSuffix(path, ".md") && !strings.Contains(path, "/")
+	doc := strings.HasPrefix(path, "docs/") || filepath.Ext(path) == ".md"
 	test := strings.HasSuffix(path, "_test.go") || strings.HasSuffix(path, ".test.ts") || strings.Contains("/"+path, "/testdata/")
 	return !doc && !test
 }

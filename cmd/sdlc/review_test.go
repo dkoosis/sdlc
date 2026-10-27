@@ -207,8 +207,8 @@ func TestRate(t *testing.T) {
 		"none: snipe scores it 0.10 and it changes 24 lines of code":                                                        {Score: at(0.1), Files: code(24)},
 		"medium: snipe could not score it (no index) and it changes 9 lines of code":                                        {Unscored: "no index", Files: code(9)},
 		"none: snipe could not score it (no index) and it changes 0 lines of code":                                          {Unscored: "no index", Files: []file{{Path: "README.md", Additions: 9}}},
-		"none: snipe scores it 0.10 and it changes 8 lines of code":                                                         {Leaf: true, Score: at(0.1), Files: append(code(3), file{Path: "docs/module-map.yaml", Additions: 5})},
-		"high: it changes docs/module-map.yaml, which only dk reviews; snipe scores it 0.10 and it changes 7 lines of code": {Score: at(0.1), Files: append(code(2), file{Path: "docs/module-map.yaml", Additions: 5})},
+		"none: snipe scores it 0.10 and it changes 3 lines of code":                                                         {Leaf: true, Score: at(0.1), Files: append(code(3), file{Path: "docs/module-map.yaml", Additions: 5})},
+		"high: it changes docs/module-map.yaml, which only dk reviews; snipe scores it 0.10 and it changes 2 lines of code": {Score: at(0.1), Files: append(code(2), file{Path: "docs/module-map.yaml", Additions: 5})},
 	} {
 		if level, why := rate(p); level+": "+why != want {
 			t.Errorf("got %q, want %q", level+": "+why, want)
