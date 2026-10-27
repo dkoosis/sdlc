@@ -347,3 +347,39 @@ func TestWatchChecksOutlastsChecksWait(t *testing.T) {
 		t.Error("the watch was cut short before CI finished")
 	}
 }
+
+// A worktree already there is used again: a detached one moves to main as
+// origin has it now, so a second check reads what merged since the first;
+// one with uncommitted changes is refused (sdlc-i5kk.1).
+func TestWorktreeReused(t *testing.T) {
+	dir := t.TempDir()
+	git := func(in string, args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", in}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git(dir, "init", "-q", "--bare", "origin.git")
+	git(dir, "clone", "-q", "origin.git", "work")
+	work := dir + "/work"
+	commit := func() string {
+		git(work, "commit", "-q", "--allow-empty", "-m", "x")
+		git(work, "push", "-q", "origin", "HEAD:main")
+		return git(work, "rev-parse", "HEAD")
+	}
+	commit()
+	t.Chdir(work)
+	wt, err := worktree(t.Context(), "e-check", "main")
+	must(t, err)
+	now := commit()
+	if _, err := worktree(t.Context(), "e-check", "main"); err != nil || git(wt, "rev-parse", "HEAD") != now {
+		t.Errorf("the worktree was not moved to main: %v", err)
+	}
+	must(t, os.WriteFile(wt+"/f", nil, 0o644))
+	git(wt, "add", "f")
+	if _, err := worktree(t.Context(), "e-check", "main"); err == nil {
+		t.Error("a worktree with changes was used again")
+	}
+}

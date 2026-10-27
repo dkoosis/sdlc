@@ -154,7 +154,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		// it claims the bead before it makes the worktree, so a second sweep
 		// that picked it too passes it over (bd refuses its claim)
 		if b.Type != "epic" {
-			if _, err := command(ctx, "bd", "update", b.ID, "--claim"); err != nil {
+			if err := claim(ctx, b); err != nil {
 				d := item{Kind: "bead", ID: b.ID, Title: b.Title, Outcome: "left", Why: "not claimed: " + err.Error()}
 				if err := write(out, b.ID+" "+b.Title+": skipped, "+d.Why+"\n"); err != nil {
 					return err
@@ -242,21 +242,33 @@ func checkedOut(ctx context.Context, branch string) (dir string, main bool, err 
 
 // worktree is .claude/worktrees/name at the main checkout's root, where a
 // builder works, so a sweep never moves the main checkout's branch or
-// files (sdlc-i5kk.1). One already there is used as it is; else it is
-// made, detached, at ref fetched from origin.
+// files (sdlc-i5kk.1). It is made detached at ref, fetched from origin.
+// One already there is used again: a detached one moves to ref, as a
+// check reads main's code; one on a branch stays for sdlc start, which
+// takes up its commits. One with uncommitted changes is left for dk.
 func worktree(ctx context.Context, name, ref string) (string, error) {
 	common, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
 		return "", err
 	}
 	dir := filepath.Join(filepath.Dir(common), ".claude", "worktrees", name)
-	if _, err := os.Stat(dir); err == nil {
-		return dir, nil
-	}
 	if _, err := command(ctx, "git", "fetch", "-q", "origin", ref); err != nil {
 		return "", err
 	}
-	_, err = command(ctx, "git", "worktree", "add", "-q", "--detach", dir, "FETCH_HEAD")
+	at, err := command(ctx, "git", "rev-parse", "FETCH_HEAD") // FETCH_HEAD is this checkout's, not the worktree's
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(dir); err != nil {
+		_, err = command(ctx, "git", "worktree", "add", "-q", "--detach", dir, at)
+		return dir, err
+	}
+	if leftChanges(ctx, dir) {
+		return "", errors.New(dir + " has uncommitted changes")
+	}
+	if on, _ := command(ctx, "git", "-C", dir, "branch", "--show-current"); on == "" {
+		_, err = command(ctx, "git", "-C", dir, "switch", "-q", "--detach", at)
+	}
 	return dir, err
 }
 

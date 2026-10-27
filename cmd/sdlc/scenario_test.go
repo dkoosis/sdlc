@@ -430,12 +430,15 @@ bd close `+epic+` >/dev/null`)
 
 // A sweep builds in a worktree of its own and leaves the main checkout on
 // main, and it passes over a bead another sweep has claimed, whose second
-// claim bd refuses (sdlc-i5kk.1).
+// claim bd refuses, but takes up one a sweep that has ended still claims
+// (sdlc-i5kk.1).
 func TestScenarioSweepBuildsInWorktree(t *testing.T) {
 	w := newWorld(t)
 	epic, held := w.epic()
 	other := w.bd("create", "Other", "--parent", epic, "--silent")
+	left := w.bd("create", "Left", "--parent", epic, "--silent")
 	w.must(w.work, "env", "BEADS_ACTOR=sweep-1", "bd", "update", held, "--claim")
+	w.must(w.work, "env", "BEADS_ACTOR=sweep-999999", "bd", "update", left, "--claim") // a sweep that has ended
 	if out, err := w.run(w.work, "", "env", "BEADS_ACTOR=sweep-2", "bd", "update", held, "--claim"); err == nil {
 		t.Fatalf("a second actor claimed %s: %s", held, out)
 	}
@@ -445,8 +448,8 @@ git -C "$WORLD/work" branch --show-current > "$WORLD/head"`)
 	if got, err := w.sdlc("", "sweep"); err != nil {
 		t.Fatalf("the sweep failed: %v\n%s", err, got)
 	}
-	if b, _ := os.ReadFile(w.dir + "/built"); string(b) != other+"\n" {
-		t.Errorf("the sweep built %q, want %s alone", b, other)
+	if b, _ := os.ReadFile(w.dir + "/built"); string(b) != left+"\n"+other+"\n" {
+		t.Errorf("the sweep built %q, want %s and %s", b, left, other)
 	}
 	if got := w.bd("show", other, "--json"); !strings.Contains(got, `"assignee": "sweep-`) {
 		t.Errorf("the sweep did not claim %s before it built it:\n%s", other, got)

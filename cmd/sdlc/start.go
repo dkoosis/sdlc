@@ -49,14 +49,7 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 	} else if _, err := command(ctx, "git", "fetch", "-q", "origin", "main"); err != nil {
 		return err
 	}
-	// a sweep that has ended holds its claim no longer
-	if b.Status == "in_progress" && sweepGone(b.Assignee) {
-		if _, err := command(ctx, "bd", "update", b.ID, "--status", "open", "--assignee", "", "--force"); err != nil {
-			return fmt.Errorf("not started: %w", err)
-		}
-	}
-	// bd refuses, writing nothing, a bead another has claimed
-	if _, err := command(ctx, "bd", "update", b.ID, "--claim"); err != nil {
+	if err := claim(ctx, b); err != nil {
 		return fmt.Errorf("not started: %w", err)
 	}
 	if made {
@@ -80,6 +73,18 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	return write(out, shown+"\n\nclaimed "+b.ID+"; on branch "+name+", "+said+"\n")
+}
+
+// claim claims b as this actor. A claim a sweep that has ended still holds
+// is let go first; bd refuses, writing nothing, a bead another has claimed.
+func claim(ctx context.Context, b bead) error {
+	if b.Status == "in_progress" && sweepGone(b.Assignee) {
+		if _, err := command(ctx, "bd", "update", b.ID, "--status", "open", "--assignee", "", "--force"); err != nil {
+			return err
+		}
+	}
+	_, err := command(ctx, "bd", "update", b.ID, "--claim")
+	return err
 }
 
 // branchName is the bead's id and up to four words of its title, lower
