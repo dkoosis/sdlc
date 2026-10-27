@@ -123,6 +123,24 @@ func TestPickBeadStandalone(t *testing.T) {
 	}
 }
 
+// A bead another sweep or session has claimed is passed over, by the
+// banner and the sweep both; one this actor holds is taken up again
+// (sdlc-i5kk.1).
+func TestPickBeadHeld(t *testing.T) {
+	held, mine, ready := bead{ID: "e.1", Status: "in_progress", Assignee: "sweep-1"}, bead{ID: "e.2", Status: "in_progress", Assignee: "sweep-2"}, bead{ID: "e.3", Status: "open"}
+	st := state{open: []bead{held, ready}, ready: []bead{ready}, me: "sweep-2"}
+	if got, _ := st.toBuild(nil); got.ID != "e.3" {
+		t.Errorf("toBuild got %q, want e.3", got.ID)
+	}
+	if got, ok, _ := pickBead(st, []bead{held}, nil, map[string]bool{"e.3": true}, nil); ok {
+		t.Errorf("pickBead got %q, want none", got.ID)
+	}
+	st.open = []bead{held, mine}
+	if got, _ := st.toBuild(nil); got.ID != "e.2" {
+		t.Errorf("toBuild got %q, want e.2", got.ID)
+	}
+}
+
 // An epic whose beads have all closed is checked once a sweep, after the
 // beads to build; one with an open bead is still passed over (sdlc-2o8).
 func TestPickBeadEpic(t *testing.T) {
@@ -192,7 +210,7 @@ func TestRunBuilderStopsChildren(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
 	fakeBins(t, dir, map[string]string{"claude": noPlugins + "sleep 300 & echo $! > " + dir + "/pid\nwait"})
-	fail, _ := Sweep{Minutes: 0.02, status: &progress{}}.runBuilder(t.Context(), io.Discard, "b", "")
+	fail, _ := Sweep{Minutes: 0.02, status: &progress{}}.runBuilder(t.Context(), io.Discard, "", "b", "")
 	if !strings.HasPrefix(fail, "stopped at the time limit") {
 		t.Fatalf("got %q", fail)
 	}
@@ -220,6 +238,7 @@ func TestSweepEnds(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", dir)
 	t.Setenv("HOME", dir)
 	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	t.Setenv("BEADS_ACTOR", "") // run sets its own, which no later test may see
 	status := sweepStatus("")
 	files := map[string]string{
 		"curl": "exit 1",

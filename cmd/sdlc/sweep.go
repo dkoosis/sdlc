@@ -35,13 +35,17 @@ type Sweep struct {
 }
 
 func (s Sweep) run(ctx context.Context, out io.Writer) error {
-	if leftChanges(ctx) {
+	if leftChanges(ctx, ".") {
 		return fmt.Errorf("the checkout has uncommitted changes or is not a git repo: a sweep starts clean")
 	}
 	// a builder runs in its own process group, out of reach of the terminal's
 	// ^C, so the sweep stops it when it is stopped itself
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// its builders claim as this sweep, so bd refuses another sweep the same bead
+	if err := os.Setenv("BEADS_ACTOR", "sweep-"+strconv.Itoa(os.Getpid())); err != nil {
+		return err
+	}
 	s.status = newProgress(ctx)
 	s.end = time.Now().Add(s.T)
 	rounds := s.status.Rounds
@@ -107,8 +111,8 @@ func sweepArgs(args []string, left time.Duration) []string {
 	return append(slices.Clone(args), "-t", max(left, 0).Round(time.Second).String())
 }
 
-// build runs the builder on the bead to build next, one at a time, back on
-// main between beads, starting another while s.T has time left; a builder
+// build runs the builder on the bead to build next, one at a time, each in
+// its own worktree (worktree), starting another while s.T has time left; a builder
 // gets the shorter of s.Minutes and what is left. After each bead it gives
 // the PRs it has shipped their step again, so findings bots left on them
 // while it ran are answered before it ends (sdlc-sow.22). Before each, it
@@ -155,7 +159,17 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			return err
 		}
 		s.status.doing("bead", b.ID, b.Title)
-		said, n, ok := work(ctx, out, b)
+		name := branchName(b)
+		if b.Type == "epic" {
+			name = b.ID + "-check"
+		}
+		said, n, ok := "", 0, false
+		dir, err := worktree(ctx, name, "main")
+		if err != nil {
+			said = "not built: " + err.Error()
+		} else {
+			said, n, ok = work(ctx, out, dir, b)
+		}
 		line := b.ID + " " + b.Title + ": " + s.Builder + ": " + said
 		d := item{Kind: "bead", ID: b.ID, Title: b.Title, Outcome: "shipped", PR: n}
 		switch {
@@ -164,14 +178,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		case b.Type == "epic":
 			d.Outcome, d.Why = "checked", said
 		}
-		if leftChanges(ctx) {
+		if err == nil && leftChanges(ctx, dir) {
 			s.status.done(d)
 			return s.stop(out, line+"; ", "stopped: "+errLeft.Error())
-		}
-		// a stopped sweep still goes back to main, so its ctx is not git's
-		if _, err := command(context.WithoutCancel(ctx), "git", "switch", "-q", "main"); err != nil {
-			s.status.done(d)
-			return s.stop(out, line+"; ", "stopped: "+err.Error())
 		}
 		if err := write(out, line+"\n"); err != nil {
 			return err
@@ -192,16 +201,51 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 	return nil
 }
 
-// errLeft stops the sweep when a builder leaves uncommitted changes: a
-// switch would carry them to the next branch, and the next builder, with
-// bypassPermissions, may stash, discard or commit them (sdlc-8okz.4).
+// errLeft stops the sweep when a builder leaves uncommitted changes, so dk
+// finds them in its worktree before a later builder, with
+// bypassPermissions, stashes, discards or commits them (sdlc-8okz.4).
 var errLeft = errors.New("the builder left uncommitted changes")
 
-// leftChanges says whether the checkout has uncommitted changes. It asks git
-// even once ctx is cancelled, and a status git cannot give counts as changes.
-func leftChanges(ctx context.Context) bool {
-	dirty, err := command(context.WithoutCancel(ctx), "git", "status", "--porcelain", "--untracked-files=no")
+// leftChanges says whether the checkout at dir has uncommitted changes. It
+// asks git even once ctx is cancelled, and a status git cannot give counts
+// as changes.
+func leftChanges(ctx context.Context, dir string) bool {
+	dirty, err := command(context.WithoutCancel(ctx), "git", "-C", dir, "status", "--porcelain", "--untracked-files=no")
 	return err != nil || dirty != ""
+}
+
+// checkedOut is the worktree branch is checked out in, as a builder that
+// shipped it left it, "" when none, and whether that is the main checkout,
+// which git lists first.
+func checkedOut(ctx context.Context, branch string) (dir string, main bool, err error) {
+	list, err := command(ctx, "git", "worktree", "list", "--porcelain")
+	for i, wt := range strings.Split(list, "\n\n") {
+		if slices.Contains(strings.Split(wt, "\n"), "branch refs/heads/"+branch) {
+			path, _, _ := strings.Cut(strings.TrimPrefix(wt, "worktree "), "\n")
+			return path, i == 0, nil
+		}
+	}
+	return "", false, err
+}
+
+// worktree is .claude/worktrees/name at the main checkout's root, where a
+// builder works, so a sweep never moves the main checkout's branch or
+// files (sdlc-i5kk.1). One already there is used as it is; else it is
+// made, detached, at ref fetched from origin.
+func worktree(ctx context.Context, name, ref string) (string, error) {
+	common, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(filepath.Dir(common), ".claude", "worktrees", name)
+	if _, err := os.Stat(dir); err == nil {
+		return dir, nil
+	}
+	if _, err := command(ctx, "git", "fetch", "-q", "origin", ref); err != nil {
+		return "", err
+	}
+	_, err = command(ctx, "git", "worktree", "add", "-q", "--detach", dir, "FETCH_HEAD")
+	return dir, err
 }
 
 // stop prints the sweep's last line, its closing reason after head, and
@@ -261,6 +305,9 @@ func sweepBead(ctx context.Context, tried map[string]bool) (b bead, ok bool, ski
 	if err != nil {
 		return bead{}, false, nil, err
 	}
+	if !found {
+		st.me = actor(ctx)
+	}
 	b, ok, skipped = pickBead(st, ready, prs, tried, beadsClosed(all))
 	return b, ok, skipped, nil
 }
@@ -296,7 +343,7 @@ func pickBead(st state, ready []bead, prs []pr, tried, done map[string]bool) (be
 		skip = map[string]bool{}
 	}
 	for _, b := range slices.Concat(st.open, ready) {
-		if prFor(prs, b.ID) != nil {
+		if prFor(prs, b.ID) != nil || st.heldElsewhere(b) {
 			skip[b.ID] = true
 		}
 	}
@@ -326,6 +373,8 @@ func pickBead(st state, ready []bead, prs []pr, tried, done map[string]bool) (be
 			why = "in PR #" + strconv.Itoa(prFor(prs, b.ID).Number)
 		case needsDK(b):
 			why = "waits on dk"
+		case st.heldElsewhere(b):
+			why = "claimed by " + b.Assignee
 		case b.Status == "deferred":
 			why = "deferred"
 		case b.Type == "epic":
@@ -457,53 +506,56 @@ func fixPrompt(p pr) (doing, prompt string) {
 		"2. Stage each fix, write its message with /sdlc:ship, then commit and push: sdlc ship --commit <file> --closes none --title '" + title + "' < /dev/null." + tail
 }
 
-// fix runs the builder on p's branch to take fixPrompt's task, goes back to
-// main and waits for CI on what was pushed. It returns why it could not;
-// errLeft's text, on the branch, when the builder left changes.
+// fix runs the builder on p's branch, in its worktree, to take fixPrompt's
+// task, and waits for CI on what was pushed. It returns why it could not;
+// errLeft's text when the builder left changes.
 func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 	n := strconv.Itoa(p.Number)
-	// an earlier builder's changes stay for dk, so the reset below only ever
-	// undoes what a refused switch wrote
-	if dirty, _ := command(ctx, "git", "status", "--porcelain", "--untracked-files=no"); dirty != "" {
-		return "the checkout has uncommitted changes"
+	dir, main, err := checkedOut(ctx, p.Branch)
+	switch {
+	case err != nil:
+		return err.Error()
+	case main:
+		return "its branch is checked out in the main checkout"
+	case dir == "":
+		if dir, err = worktree(ctx, p.Branch, p.Branch); err != nil {
+			return err.Error()
+		}
 	}
-	if _, err := command(ctx, "git", "switch", "-q", p.Branch); err != nil {
-		// git writes the branch's tree before the HEAD move a hook (loto's)
-		// may refuse; put main's back, with no ref written, so the sweep
-		// goes on from main as it found it
-		_, _ = command(ctx, "git", "read-tree", "--reset", "-u", "HEAD")
+	// an earlier builder's changes stay for dk
+	if leftChanges(ctx, dir) {
+		return "its worktree has uncommitted changes"
+	}
+	if _, err := command(ctx, "git", "-C", dir, "switch", "-q", p.Branch); err != nil {
 		return err.Error()
 	}
 	// GitHub may hold commits the local branch lacks, as update-branch's
 	// merge; without them the builder's push is refused. A branch with
 	// commits of its own stays as it is, and ship's push says so.
-	if _, err := command(ctx, "git", "fetch", "-q", "origin", p.Branch); err == nil {
-		_, _ = command(ctx, "git", "merge", "-q", "--ff-only", "FETCH_HEAD")
+	if _, err := command(ctx, "git", "-C", dir, "fetch", "-q", "origin", p.Branch); err == nil {
+		_, _ = command(ctx, "git", "-C", dir, "merge", "-q", "--ff-only", "FETCH_HEAD")
 	}
 	_, prompt := fixPrompt(p)
-	fail, _ := s.runBuilder(ctx, out, "pr-"+n, prompt)
-	// a builder stopped mid-rebase leaves git refusing the switch; nothing it
-	// did there was pushed, so the abort loses nothing (none running is git's
+	fail, _ := s.runBuilder(ctx, out, dir, "pr-"+n, prompt)
+	// a builder stopped mid-rebase leaves the rebase to abort; nothing it did
+	// there was pushed, so the abort loses nothing (none running is git's
 	// error). Both run when the sweep is stopped too, so its ctx is not theirs.
 	back := context.WithoutCancel(ctx)
-	_, _ = command(back, "git", "rebase", "--abort")
-	if leftChanges(back) {
+	_, _ = command(back, "git", "-C", dir, "rebase", "--abort")
+	if leftChanges(back, dir) {
 		return errLeft.Error()
-	}
-	if _, err := command(back, "git", "switch", "-q", "main"); err != nil {
-		return err.Error()
 	}
 	watchChecks(ctx, n) // the next round reads what CI said
 	return fail
 }
 
-// runBuilder runs the builder with prompt, narrating it to out, and returns
+// runBuilder runs the builder in dir with prompt, narrating it to out, and returns
 // why it failed, if it did, and its time and cost. Its output goes to a log
 // named name under the state directory as it arrives, so tail -f shows
 // progress. A builder past s.Minutes is stopped, whatever builder it is;
 // s.Dollars is Claude's own flag, and past it claude exits non-zero, a
 // failed builder. What it cost goes to the sweep's status.
-func (s Sweep) runBuilder(ctx context.Context, out io.Writer, name, prompt string) (fail, took string) {
+func (s Sweep) runBuilder(ctx context.Context, out io.Writer, dir, name, prompt string) (fail, took string) {
 	log := sweepLog(name)
 	_ = os.MkdirAll(filepath.Dir(log), 0o755) // Create says why if it failed
 	f, err := os.Create(log)
@@ -518,7 +570,7 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, name, prompt strin
 	if err != nil {
 		return "not built: " + err.Error(), ""
 	}
-	took, _, cost, err := headless(ctx, "", argv, prompt, f, out)
+	took, _, cost, err := headless(ctx, dir, argv, prompt, f, out)
 	if r := reviewCost(log); r > 0 {
 		cost += r
 		took = strings.Replace(took, ")", fmt.Sprintf(", review $%.2f)", r), 1)
@@ -593,10 +645,10 @@ func headless(ctx context.Context, dir string, argv []string, prompt string, log
 	return took, result, cost, err
 }
 
-// built runs the builder on b and says what came of it, the number of
+// built runs the builder on b in dir and says what came of it, the number of
 // the PR it shipped, and whether it did.
-func (s Sweep) built(ctx context.Context, out io.Writer, b bead) (string, int, bool) {
-	fail, took := s.runBuilder(ctx, out, b.ID, buildPrompt(b, termsPrompt(projectTerms(ctx, s.vault))))
+func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (string, int, bool) {
+	fail, took := s.runBuilder(ctx, out, dir, b.ID, buildPrompt(b, termsPrompt(projectTerms(ctx, s.vault))))
 	if fail != "" {
 		return fail, 0, false
 	}
@@ -619,11 +671,11 @@ func checkPrompt(e bead) string {
 		"Leave no uncommitted changes."
 }
 
-// checked runs a checker on epic e and says what it decided, read back
+// checked runs a checker on epic e in dir and says what it decided, read back
 // from bd: closed, the gaps it filed, or the question it holds for dk; and
 // the number of the SPEC.md PR it opened, if it did.
-func (s Sweep) checked(ctx context.Context, out io.Writer, e bead) (string, int, bool) {
-	fail, took := s.runBuilder(ctx, out, e.ID+"-check", checkPrompt(e))
+func (s Sweep) checked(ctx context.Context, out io.Writer, dir string, e bead) (string, int, bool) {
+	fail, took := s.runBuilder(ctx, out, dir, e.ID+"-check", checkPrompt(e))
 	if fail != "" {
 		return fail, 0, false
 	}

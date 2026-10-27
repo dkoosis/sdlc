@@ -428,6 +428,34 @@ bd close `+epic+` >/dev/null`)
 	}
 }
 
+// A sweep builds in a worktree of its own and leaves the main checkout on
+// main, and it passes over a bead another sweep has claimed, whose second
+// claim bd refuses (sdlc-i5kk.1).
+func TestScenarioSweepBuildsInWorktree(t *testing.T) {
+	w := newWorld(t)
+	epic, held := w.epic()
+	other := w.bd("create", "Other", "--parent", epic, "--silent")
+	w.must(w.work, "env", "BEADS_ACTOR=sweep-1", "bd", "update", held, "--claim")
+	if out, err := w.run(w.work, "", "env", "BEADS_ACTOR=sweep-2", "bd", "update", held, "--claim"); err == nil {
+		t.Fatalf("a second actor claimed %s: %s", held, out)
+	}
+	w.script("claude", noPlugins+`sed -n 's/^Build bead \([^ ]*\).*/\1/p' >> "$WORLD/built"
+git switch -q -c built
+git -C "$WORLD/work" branch --show-current > "$WORLD/head"`)
+	if got, err := w.sdlc("", "sweep"); err != nil {
+		t.Fatalf("the sweep failed: %v\n%s", err, got)
+	}
+	if b, _ := os.ReadFile(w.dir + "/built"); string(b) != other+"\n" {
+		t.Errorf("the sweep built %q, want %s alone", b, other)
+	}
+	if h, _ := os.ReadFile(w.dir + "/head"); string(h) != "main\n" {
+		t.Errorf("the main checkout was on %q while the builder ran, want main", h)
+	}
+	if h := w.git("branch", "--show-current"); h != "main" {
+		t.Errorf("the main checkout is on %q, want main", h)
+	}
+}
+
 // When gh cannot list the merged PRs, the report says so and closes no
 // bead (sdlc-8okz.7).
 func TestScenarioMergedUnavailable(t *testing.T) {
@@ -2008,9 +2036,9 @@ git rebase -q side 2> /dev/null
 }
 
 // A branch switch that git refuses halfway, as loto's reference-transaction
-// hook does while a peer shares the checkout, leaves main as it was: git has
-// written feat's tree before the hook aborts the HEAD move, and the sweep
-// puts it back before it goes on (sdlc-lfq).
+// hook does while a peer shares the checkout, leaves main as it was: the
+// sweep switches in the PR's worktree, not the main checkout (sdlc-lfq,
+// sdlc-i5kk.1).
 func TestScenarioSweepRestoresMainWhenSwitchRefused(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
@@ -2023,17 +2051,17 @@ exit 0`)
 	w.git("config", "core.hooksPath", w.dir+"/bin/hooks")
 	head := w.git("rev-parse", "HEAD")
 	got, err := w.sdlc("", "sweep", "-t", "0")
-	if err != nil || !strings.Contains(got, "#5 feat: x: left for dk: git switch -q feat: exit status 128") {
+	if err != nil || !strings.Contains(got, "switch -q feat: exit status 128") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
-	if st, now, on := w.git("status", "--porcelain"), w.git("rev-parse", "HEAD"), w.git("branch", "--show-current"); st != "" || now != head || on != "main" {
+	if st, now, on := w.git("status", "--porcelain", "--untracked-files=no"), w.git("rev-parse", "HEAD"), w.git("branch", "--show-current"); st != "" || now != head || on != "main" {
 		t.Errorf("main was not left as it was: on %s at %s, want %s; status:\n%s\nsweep:\n%s", on, now, head, st, got)
 	}
 }
 
 // A sweep stopped by SIGTERM while its builder has left changes stops on
-// them, on the builder's branch: a cancelled git status is not read as a
-// clean tree, so nothing carries them to main (sdlc-8okz.4).
+// them, kept on the builder's branch in its worktree: a cancelled git
+// status is not read as a clean tree (sdlc-8okz.4).
 func TestScenarioSweepStopsOnChangesAfterCancel(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic()
@@ -2042,14 +2070,15 @@ func TestScenarioSweepStopsOnChangesAfterCancel(t *testing.T) {
 	if !strings.Contains(got, "stopped: the builder left uncommitted changes") {
 		t.Errorf("the sweep did not stop on the builder's changes:\n%s", got)
 	}
-	if b := w.git("branch", "--show-current"); b != bead+"-it" {
-		t.Errorf("the sweep ended on %q, want the builder's branch", b)
+	if b := w.must(w.work+"/.claude/worktrees/"+bead+"-build-it", "git", "branch", "--show-current"); b != bead+"-it" {
+		t.Errorf("the builder's worktree is on %q, want the builder's branch", b)
 	}
 }
 
-// A fix whose builder leaves changes stops the sweep there, on the PR's
-// branch with the changes kept, before any PR or bead after it; one that leaves a clean tree goes on as
-// before (sdlc-8okz.4).
+// A fix whose builder leaves changes stops the sweep there, with the
+// changes kept in the PR's worktree, before any PR or bead after it; one
+// that leaves a clean tree goes on as before (sdlc-8okz.4). Either way the
+// main checkout stays on main (sdlc-i5kk.1).
 func TestScenarioSweepStopsOnChangesAfterFix(t *testing.T) {
 	for name, tt := range map[string]struct{ builder, want, on string }{
 		"changes left": {"echo '// unsaved' >> main.go\n", "#5 feat: x: stopped: the builder left uncommitted changes\n", "feat"},
@@ -2070,10 +2099,10 @@ func TestScenarioSweepStopsOnChangesAfterFix(t *testing.T) {
 			if built := strings.Contains(got, bead+" Build it: building"); built != (tt.on == "main") {
 				t.Errorf("a bead was built: %v, want %v\n%s", built, tt.on == "main", got)
 			}
-			if b := w.git("branch", "--show-current"); b != tt.on {
-				t.Errorf("the sweep ended on %q, want %q", b, tt.on)
+			if b := w.git("branch", "--show-current"); b != "main" {
+				t.Errorf("the main checkout ended on %q, want main", b)
 			}
-			if b, _ := os.ReadFile(w.work + "/main.go"); strings.Contains(string(b), "// unsaved") != (tt.on == "feat") {
+			if b, _ := os.ReadFile(w.work + "/.claude/worktrees/feat/main.go"); strings.Contains(string(b), "// unsaved") != (tt.on == "feat") {
 				t.Errorf("the builder's change was lost or made: %q", b)
 			}
 		})
