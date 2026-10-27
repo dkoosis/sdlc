@@ -35,7 +35,7 @@ type Sweep struct {
 }
 
 func (s Sweep) run(ctx context.Context, out io.Writer) error {
-	if dirty, err := command(ctx, "git", "status", "--porcelain", "--untracked-files=no"); err != nil || dirty != "" {
+	if leftChanges(ctx) {
 		return fmt.Errorf("the checkout has uncommitted changes or is not a git repo: a sweep starts clean")
 	}
 	// a builder runs in its own process group, out of reach of the terminal's
@@ -400,10 +400,9 @@ func narrate(stream io.Reader, out io.Writer) (took, result string, cost float64
 			continue
 		}
 		for _, c := range e.Message.Content {
-			line, _, _ := strings.Cut(strings.TrimSpace(c.Text), "\n")
-			line = clip(line, 100)
+			line := firstLine(c.Text, 99)
 			if e.Type == "assistant" && c.Type == "text" && line != "" {
-				_ = write(out, "  "+bannerStyle().sgr("38;5;245", line)+"\n") // the closing line still prints
+				_ = write(out, "  "+bannerStyle().dim(line)+"\n") // the closing line still prints
 			}
 		}
 		if e.Type == "result" {
@@ -830,7 +829,7 @@ func sweepStatus(common string) string {
 // is the same process, its file not ended, and keeps what it has done,
 // spent, fixed and tried.
 func newProgress(ctx context.Context) *progress {
-	common, _ := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, _ := commonDir(ctx)
 	p := &progress{PID: os.Getpid(), Repo: filepath.Dir(common), Common: common, Done: []item{}, Rounds: map[int]int{}, Tried: map[string]bool{}}
 	var was progress
 	if data, err := os.ReadFile(sweepStatus(common)); err == nil && json.Unmarshal(data, &was) == nil && was.PID == p.PID && was.Ended == nil {

@@ -270,13 +270,13 @@ func (w *world) start() (string, error) {
 }
 
 // branch pushes a branch that changes cmd/x.go, and goes back to main.
-func (w *world) branch(name string) {
+func (w *world) branch() {
 	w.t.Helper()
-	w.git("switch", "-q", "-c", name)
-	w.write("work/cmd/x.go", "package main\n// "+name+"\n")
+	w.git("switch", "-q", "-c", "feat")
+	w.write("work/cmd/x.go", "package main\n// feat\n")
 	w.git("add", "-A")
-	w.git("commit", "-q", "-m", name)
-	w.git("push", "-q", "-u", "origin", name)
+	w.git("commit", "-q", "-m", "feat")
+	w.git("push", "-q", "-u", "origin", "feat")
 	w.git("switch", "-q", "main")
 }
 
@@ -542,7 +542,7 @@ esac`)
 func TestScenarioMerge(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic()
-	w.branch("feat")
+	w.branch()
 	w.write("gh/pr-view-7", pull(7, "What.\n\nCloses: "+bead+"\n"))
 	w.git("push", "-q", "origin", "feat:main") // GitHub squashes the PR into main
 	if got, err := w.sdlc("", "merge", "7"); err != nil || got != "merged #7 feat: x\nclosed "+bead+"\nmain is fast-forwarded" {
@@ -564,7 +564,7 @@ func TestScenarioMerge(t *testing.T) {
 func TestScenarioMergeAlreadyMerged(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic()
-	w.branch("feat")
+	w.branch()
 	w.git("push", "-q", "origin", "feat:main") // someone else squashed it into main
 	w.write("gh/pr-view-7", strings.Replace(pull(7, "What.\n\nCloses: "+bead+"\n"), "{", `{"state":"MERGED",`, 1))
 	if got, err := w.sdlc("", "merge", "7"); err != nil || got != "#7 was already merged\nclosed "+bead+"\nmain is fast-forwarded" {
@@ -666,7 +666,7 @@ func TestScenarioReportSkipsNoteWhenRatingFails(t *testing.T) {
 func TestScenarioMergeBehind(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
-	w.branch("feat")
+	w.branch()
 	w.write("gh/pr-view-7", pull(7, ""))
 	w.write("gh/behind", "3\n")
 	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "3 commits behind main") || strings.Contains(w.calls(), "pr merge") {
@@ -683,7 +683,7 @@ func TestScenarioRating(t *testing.T) {
 	const rated = `{"number":7,"title":"feat: x","headRefName":"feat","headRefOid":"abc","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":""}`
 	w := newWorld(t)
 	w.epic()
-	w.branch("feat")
+	w.branch()
 	w.write("gh/pr-view-7", rated)
 	w.write("gh/rating", "high: snipe scores it 0.40 and it changes 10 lines of code\n")
 	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "ask codex to review #7") || strings.Contains(w.calls(), "pr merge") {
@@ -1425,7 +1425,7 @@ cat "$WORLD/answer"`)
 func TestScenarioMergeTakesPrePush(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
-	w.branch("feat")
+	w.branch()
 	w.git("push", "-q", "origin", "feat:main")
 	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
 	w.write("gh/pr-view-7", strings.Replace(pull(7, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1))
@@ -1445,7 +1445,7 @@ func TestScenarioMergeWaitsForClaude(t *testing.T) {
 	const thread = `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[%s]},"opener":{"nodes":[{"body":"Review: claude/sonnet · P2 · a wrong sum\n\nx"}]}}]}}}}}`
 	w := newWorld(t)
 	w.epic()
-	w.branch("feat")
+	w.branch()
 	w.git("push", "-q", "origin", "feat:main")
 	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n")
 	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
@@ -1474,7 +1474,7 @@ func TestScenarioMergeWaitsForClaude(t *testing.T) {
 func TestScenarioBannerNamesUnansweredFinding(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
-	w.branch("feat")
+	w.branch()
 	reviewed := strings.Replace(pull(7, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
 	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
 	w.write("gh/pr-list-open", "["+reviewed+"]")
@@ -1504,7 +1504,7 @@ func TestScenarioBannerNamesUnansweredFinding(t *testing.T) {
 func TestScenarioSweep(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic()
-	w.branch("feat")
+	w.branch()
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	// #5 is rated medium and sdlc ship opened it: its pre-push review stands
 	// as its review, so the sweep asks no one (R35)
@@ -1687,7 +1687,7 @@ touch "$WORLD/built"
 func TestScenarioSweepAsksCopilot(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
-	w.branch("feat")
+	w.branch()
 	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.5,"degraded":false}]}'
 exit 0`)
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
@@ -1708,7 +1708,7 @@ exit 0`)
 func TestScenarioSweepPassesOverSilentCopilot(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
-	w.branch("feat")
+	w.branch()
 	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.5,"degraded":false}]}'
 exit 0`)
 	p := strings.TrimSuffix(pull(5, ""), "}") + `,"reviewRequests":[{"login":"` + copilot.login + `"}]}`
@@ -1734,7 +1734,7 @@ exit 0`)
 func TestScenarioSweepUpdatesBehind(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
-	w.branch("feat")
+	w.branch()
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false},{"number":6,"isDraft":false}]`)
 	for _, n := range []string{"5", "6"} {
 		w.write("gh/pr-view-"+n, strings.Replace(pull(5, ""), `"number":5`, `"number":`+n+`,"headRefOid":"h`+n+`"`, 1))
@@ -1758,7 +1758,7 @@ func TestScenarioSweepUpdatesBehind(t *testing.T) {
 func TestScenarioSweepUpdateFailsCI(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
-	w.branch("feat")
+	w.branch()
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pull(5, ""))
 	w.write("gh/pr-view-5.next", strings.Replace(pull(5, ""), "SUCCESS", "FAILURE", 1))
@@ -1780,7 +1780,7 @@ func TestScenarioSweepUpdateFailsCI(t *testing.T) {
 func TestScenarioSweepWaitsForChecksToShow(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
-	w.branch("feat")
+	w.branch()
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pull(5, ""))
 	w.write("gh/pr-view-5.green", pull(5, ""))
@@ -1812,7 +1812,7 @@ func TestScenarioSweepPassesOverSilentBot(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			w.epic()
-			w.branch("feat")
+			w.branch()
 			w.write("gh/pr-list-open", `[{"number":3,"isDraft":false}]`)
 			w.write("gh/rating", "high: snipe scores it 0.50 and it changes 60 lines of code")
 			ask := fmt.Sprintf(`,"headRefOid":"abc","comments":[{"author":{"login":"dkoosis"},"body":%q,"createdAt":%q}]}`, cubic.ask, time.Now().Add(-tt.ago).UTC().Format(time.RFC3339))
@@ -1840,7 +1840,7 @@ func TestScenarioSweepPassesOverSilentBot(t *testing.T) {
 func TestScenarioSweepPostsClaudeReview(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
-	w.branch("feat")
+	w.branch()
 	head := strings.TrimSpace(w.git("rev-parse", "feat"))
 	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n")
 	w.write("gh/pr-list-open", `[{"number":6,"isDraft":false}]`)
@@ -1903,7 +1903,7 @@ cat "$WORLD/answer"`)
 func TestScenarioSweepBenchesOnLimitNotice(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
-	w.branch("feat")
+	w.branch()
 	w.write("gh/pr-list-open", `[{"number":6,"isDraft":false}]`)
 	w.write("gh/rating", "high: snipe scores it 0.50 and it changes 60 lines of code")
 	at := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
@@ -1935,7 +1935,7 @@ func TestScenarioSweepAnswersFindings(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			w.epic()
-			w.branch("feat")
+			w.branch()
 			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 			w.write("gh/pr-view-5", pull(5, ""))
 			w.write("gh/threads", open)
@@ -1957,7 +1957,7 @@ func TestScenarioSweepAnswersFindings(t *testing.T) {
 func TestScenarioSweepFixesTheBranchAsPushed(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
-	w.branch("feat")
+	w.branch()
 	w.git("switch", "-q", "feat")
 	w.write("work/cmd/y.go", "package main\n")
 	w.git("add", "-A")
@@ -1989,7 +1989,7 @@ func TestScenarioSweepAbortsAStuckRebase(t *testing.T) {
 func sweepStuckRebase(t *testing.T, stop string) {
 	w := newWorld(t)
 	w.epic()
-	w.branch("feat")
+	w.branch()
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pull(5, ""))
 	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
@@ -2014,7 +2014,7 @@ git rebase -q side 2> /dev/null
 func TestScenarioSweepRestoresMainWhenSwitchRefused(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
-	w.branch("feat")
+	w.branch()
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pull(5, ""))
 	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
@@ -2058,7 +2058,7 @@ func TestScenarioSweepStopsOnChangesAfterFix(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			_, bead := w.epic()
-			w.branch("feat")
+			w.branch()
 			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 			w.write("gh/pr-view-5", pull(5, ""))
 			w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
@@ -2587,7 +2587,7 @@ func TestScenarioSweepBenchesOnQuota(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			w.epic()
-			w.branch("feat")
+			w.branch()
 			w.codexAuth()
 			for f, reply := range tt.fakes {
 				w.write(f, reply)
@@ -2623,7 +2623,7 @@ func TestScenarioSweepAsksWhenQuotaUnknown(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			w.epic()
-			w.branch("feat")
+			w.branch()
 			w.codexAuth()
 			switch tt.copilot {
 			case "":
@@ -2692,7 +2692,7 @@ func TestScenarioSweepAsksCubicWhenItsKeyFails(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			w.epic()
-			w.branch("feat")
+			w.branch()
 			for f, reply := range tt.fakes {
 				w.write(f, reply)
 			}
@@ -2820,7 +2820,7 @@ func TestScenarioBannerReAsk(t *testing.T) {
 // copy to run, it stops and says so.
 func TestScenarioSweepStopsOnceOutdated(t *testing.T) {
 	w := newWorld(t)
-	w.branch("feat")
+	w.branch()
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false},{"number":6,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pull(5, ""))
 	w.write("gh/pr-view-6", pull(6, ""))
@@ -2889,7 +2889,7 @@ func TestScenarioSweepStatus(t *testing.T) {
 	w.epic()
 	w.bd("create", "Alone", "--silent")
 	w.bd("create", "Ask dk", "--labels", "needs-dk", "--silent")
-	w.branch("feat")
+	w.branch()
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pull(5, ""))
 	w.script("claude", noPlugins+`n=$(($(cat "$WORLD/n" 2>/dev/null || echo 0) + 1)); echo $n > "$WORLD/n"

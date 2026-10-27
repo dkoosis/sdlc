@@ -123,7 +123,7 @@ func sdlcSession(ctx context.Context) bool {
 	if err != nil {
 		return false
 	}
-	common, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := commonDir(ctx)
 	return exists(filepath.Join(top, ".beads")) || err == nil && exists(filepath.Join(filepath.Dir(common), ".beads"))
 }
 
@@ -484,6 +484,12 @@ func command(ctx context.Context, name string, args ...string) (string, error) {
 // repoRoot is the top of the checkout the command runs in.
 func repoRoot(ctx context.Context) (string, error) {
 	return command(ctx, "git", "rev-parse", "--show-toplevel")
+}
+
+// commonDir is the checkout's shared .git directory, the same from every
+// worktree.
+func commonDir(ctx context.Context) (string, error) {
+	return command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
 }
 
 // oneLine is s with each run of whitespace, newlines too, as one space.

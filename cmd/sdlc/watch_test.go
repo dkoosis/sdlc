@@ -417,7 +417,7 @@ func TestWatchRunExitsWhenLocked(t *testing.T) {
 	setLockWait(t, 100*time.Millisecond)
 	t.Setenv("SDLC_HEADLESS", "")
 	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
-	common, err := command(t.Context(), "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := commonDir(t.Context())
 	must(t, err)
 	held, ok := watchLock(filepath.Join(common, "s1"))
 	if !ok {
@@ -523,7 +523,7 @@ func TestRebuildFailureWakesNoOne(t *testing.T) {
 // and the watch says so on one line and exits 2.
 func TestScenarioWatch(t *testing.T) {
 	w := newWorld(t)
-	w.branch("feat")
+	w.branch()
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pull(5, ""))
 	w.write("gh/pr-view-5.next", strings.Replace(pull(5, ""), green, `[{"status":"COMPLETED","conclusion":"FAILURE"}]`, 1))
@@ -544,7 +544,7 @@ func TestScenarioWatch(t *testing.T) {
 // gh read ends the watch with nothing to say.
 func TestScenarioWatchEndsWhenRatingFails(t *testing.T) {
 	w := newWorld(t)
-	w.branch("feat")
+	w.branch()
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	reviewed := `[{"status":"COMPLETED","conclusion":"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}],"reviews":[{"author":{"login":"dkoosis"},"body":"Review: claude/opus\n\nnone found","createdAt":"2026-10-22T20:07:01Z"}]`
 	w.write("gh/pr-view-5", strings.Replace(pull(5, ""), green, reviewed, 1))

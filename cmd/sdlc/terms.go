@@ -92,7 +92,7 @@ func avoidPhrases(s string) (phrases []string, note string) {
 // projectTerms is the terms of this checkout's project, named for the
 // folder of its main checkout, so a worktree reads the same ones.
 func projectTerms(ctx context.Context, vault string) []term {
-	common, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := commonDir(ctx)
 	if err != nil {
 		return nil
 	}
@@ -179,7 +179,7 @@ func (s Ship) vocabulary(diff string, err error, ts []term) (said string, refuse
 	}
 	var b strings.Builder
 	for _, h := range avoided(diff, ts) {
-		if why, ok := s.declined([]string{h.phrase}); ok {
+		if why, ok := s.declined(h.phrase); ok {
 			fmt.Fprintf(&b, "declined %s: %s\n", h, why)
 			continue
 		}
