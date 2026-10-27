@@ -34,7 +34,7 @@ An SDLC is a state machine with a goal. At the start of every session, an agent 
 Discover → Plan → Build → Test → Ship → Learn
 ```
 
-Check: `due` in `cmd/sdlc/next.go`; the banner's Next names the stage.
+Check: `nextStep` in `cmd/sdlc/next.go`; the banner's Next names the stage.
 
 **R2.** An epic MUST sit at the last stage in this table whose last column holds; the engine reads those facts and no others:
 

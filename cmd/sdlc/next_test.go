@@ -63,6 +63,7 @@ func TestNext(t *testing.T) {
 		{"the claimed bead's PR waits on CI: wait, not continue it", goal, 2, []bead{claimed}, nil, "wait for CI on #8", "build", []pr{{Number: 8, Title: "feat: x", Branch: "e.1-a", Checks: running.Checks}}, ""},
 		{"a PR GitHub has not judged, CI running: the bead", goal, 1, []bead{ready}, []bead{ready}, "start e.2", "build", []pr{{Number: 8, Title: "feat: x", Mergeable: "UNKNOWN", Checks: running.Checks}}, ""},
 		{"only PRs that wait: dk's merge, as before", goal, 1, []bead{blocked}, nil, "dk reviews and merges #7", "test", []pr{dkPR, running}, ""},
+		{"the bead's own PR waits on dk: test", goal, 1, []bead{blocked}, nil, "dk reviews and merges #7", "test", []pr{{Number: 7, Title: "feat: x", Branch: "e.3-c", Checks: green, Files: dkPR.Files}}, ""},
 		{"the same bead once its PR is gone: back to build", goal, 1, []bead{blocked}, nil, "blocked", "build", nil, ""},
 		{"only PRs that wait, CI first: wait, dk's second", goal, 1, []bead{blocked}, nil, "wait for CI on #8", "build", []pr{running, dkPR}, "dk reviews and merges #7"},
 		{"a green PR whose findings all have replies: merge", goal, 1, []bead{blocked}, nil, "merge #9", "ship", []pr{{Number: 9, Title: "feat: x", Checks: green, Threads: []thread{answered}}}, ""},
