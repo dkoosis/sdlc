@@ -327,7 +327,7 @@ func report(ctx context.Context, star link) (view, error) {
 	v.prs = g.prs
 	bots, ack := reviewNotes(v.prs, time.Now())
 	v.ack = ack
-	s.prs, s.prUnknown, s.benched, s.red = v.prs, g.note != "", benched(time.Now()), g.red // after reviewNotes benches silences
+	s.prs, s.benched, s.red = v.prs, benched(time.Now()), g.red // after reviewNotes benches silences
 	if g.note == "" {
 		readThreads(ctx, s.prs, s.benched)
 	}

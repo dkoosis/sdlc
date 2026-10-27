@@ -47,15 +47,15 @@ Check: `due` in `cmd/sdlc/next.go`; the banner's Next names the stage.
 | Ship | it's *live* | the epic has open beads, each in an open PR ready to merge: not a draft, no conflict with main, CI green, no changes requested, no review due, not left for dk and not behind main |
 | Learn | the next session can *carry on* | the epic has beads, and every one is closed |
 
-Check: `TestNext` and `TestDue` hold one exit rule per stage.
+Check: `TestNext` holds one exit rule per stage.
 
 **R3.** An epic MAY move back a stage as well as forward: planning can send it back to discovery. The stage is read from the artifacts (R2) each time the report runs, and the engine MUST NOT store it anywhere: a stored copy and the facts disagree, and the map lies.
 
-Check: `TestDue` moves an epic back when a bead loses its PR; `bd set-state` appears nowhere in `cmd/sdlc/`.
+Check: `TestNext` moves an epic back to build when its bead's PR is gone; `bd set-state` appears nowhere in `cmd/sdlc/`.
 
 **R4.** The banner shows the stage the facts support and names work as the next step, never a stage to set. Where a step commits something hard to undo, dk MUST be asked first (decision rule 2).
 
-Check: `TestDue` shows the stage the facts support; `TestNext` names work.
+Check: `TestNext` shows the stage the facts support and names work.
 
 ### The plan
 
