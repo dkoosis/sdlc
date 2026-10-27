@@ -106,7 +106,7 @@ func secretIn(paths []string) string {
 func switchesMain(cwd, cmd string) string {
 	dir := cwd
 	for _, seg := range shellSep.Split(cmd, -1) {
-		words := strings.Fields(strings.NewReplacer("(", " ", ")", " ").Replace(redirect.ReplaceAllString(seg, " ")))
+		words := strings.Fields(strings.NewReplacer("(", " ", ")", " ", `"`, "", "'", "").Replace(redirect.ReplaceAllString(seg, " ")))
 		if len(words) == 2 && words[0] == "cd" {
 			dir = within(dir, words[1])
 			continue
