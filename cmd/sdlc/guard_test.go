@@ -82,6 +82,8 @@ func TestGuardBranchSwitch(t *testing.T) {
 		"git checkout feat > /dev/null",
 		`git checkout "feat"`,
 		"git switch --detach",
+		"git checkout feat &>/dev/null",
+		"git checkout feat &",
 		"git switch -d main",
 		"git checkout --detach main",
 		`cd "DIR" && git switch feat`,
