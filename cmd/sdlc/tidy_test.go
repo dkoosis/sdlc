@@ -77,7 +77,7 @@ func TestTidy(t *testing.T) {
 	git(work, "add", "f")
 	git(work, "stash", "-q")
 
-	removed, unsaved, err := tidy(ctx, work, func(b, _ string) []string { return heads[b] }, false, nil, true)
+	removed, unsaved, err := tidy(ctx, work, func(b, _ string) ([]string, error) { return heads[b], nil }, false, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestTidy(t *testing.T) {
 
 	// With no remote, tidy keeps nothing back.
 	git(work, "remote", "remove", "origin")
-	removed, unsaved, err = tidy(ctx, work, func(string, string) []string { return nil }, false, nil, true)
+	removed, unsaved, err = tidy(ctx, work, func(string, string) ([]string, error) { return nil, nil }, false, nil, true)
 	if err != nil || len(unsaved) != 0 || !slices.Equal(removed, []string{"nothing: no remote to tidy against"}) {
 		t.Errorf("no remote: removed %q, unsaved %q, err %v", removed, unsaved, err)
 	}
@@ -144,7 +144,7 @@ func TestTidyUnattendedStaysOnBranch(t *testing.T) {
 	git("push", "-q", "origin", "here:main")
 	git("worktree", "add", "-q", "--lock", root+"/busy", "done")
 
-	removed, kept, err := tidy(ctx, root+"/work", func(b, _ string) []string { return heads[b] }, true, nil, true)
+	removed, kept, err := tidy(ctx, root+"/work", func(b, _ string) ([]string, error) { return heads[b], nil }, true, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestTidyUnattendedStaysOnBranch(t *testing.T) {
 		t.Errorf("main at %s, origin/main at %s", main, origin)
 	}
 	git("worktree", "unlock", root+"/busy")
-	if removed, _, err = tidy(ctx, root+"/work", func(b, _ string) []string { return heads[b] }, true, nil, true); err != nil || !slices.Contains(removed, "branch done") {
+	if removed, _, err = tidy(ctx, root+"/work", func(b, _ string) ([]string, error) { return heads[b], nil }, true, nil, true); err != nil || !slices.Contains(removed, "branch done") {
 		t.Errorf("unlocked: removed %q, err %v; want branch done deleted", removed, err)
 	}
 }
@@ -187,7 +187,7 @@ func TestTidyPeerNamesHeldWork(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, unsaved, err := tidy(ctx, work, func(string, string) []string { return nil }, true, func(string, string) bool { return true }, false)
+	_, unsaved, err := tidy(ctx, work, func(string, string) ([]string, error) { return nil, nil }, true, func(string, string) bool { return true }, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestTidyFetchesUnseenHead(t *testing.T) {
 	git(github, "push", "-q", "origin", "--delete", "pr") // squash merged
 	git(work, "switch", "-q", "main")
 
-	removed, kept, err := tidy(ctx, work, func(b, _ string) []string { return map[string][]string{"pr": {head}}[b] }, false, nil, true)
+	removed, kept, err := tidy(ctx, work, func(b, _ string) ([]string, error) { return map[string][]string{"pr": {head}}[b], nil }, false, nil, true)
 	if err != nil || !slices.Contains(removed, "branch pr") || len(kept) != 0 {
 		t.Errorf("removed %q, kept %q, err %v; want branch pr deleted", removed, kept, err)
 	}
@@ -286,7 +286,7 @@ func TestTidyIgnoresUntracked(t *testing.T) {
 	if err := os.WriteFile(work+"/snapshots/a", nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	removed, kept, err := tidy(ctx, work, func(b, _ string) []string { return heads[b] }, false, nil, true)
+	removed, kept, err := tidy(ctx, work, func(b, _ string) ([]string, error) { return heads[b], nil }, false, nil, true)
 	if err != nil || !slices.Contains(removed, "branch untracked") || slices.ContainsFunc(kept, func(k string) bool { return strings.Contains(k, "uncommitted") }) {
 		t.Errorf("untracked file: removed %q, kept %q, err %v; want branch untracked left for main", removed, kept, err)
 	}
@@ -295,7 +295,7 @@ func TestTidyIgnoresUntracked(t *testing.T) {
 	if err := os.WriteFile(work+"/tracked", []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	removed, kept, err = tidy(ctx, work, func(b, _ string) []string { return heads[b] }, false, nil, true)
+	removed, kept, err = tidy(ctx, work, func(b, _ string) ([]string, error) { return heads[b], nil }, false, nil, true)
 	if err != nil || slices.Contains(removed, "branch edited") || !slices.Contains(kept, "uncommitted changes in "+work) {
 		t.Errorf("edited file: removed %q, kept %q, err %v; want the checkout kept", removed, kept, err)
 	}
@@ -346,7 +346,7 @@ func TestTidyKeepsWorktreeItCannotRead(t *testing.T) {
 			git(work, "push", "-q", "origin", "--delete", "done") // merged
 			tc.spoil(t, wt, git(wt, "rev-parse", "--absolute-git-dir"))
 
-			removed, kept, err := tidy(ctx, work, func(string, string) []string { return nil }, true, nil, true)
+			removed, kept, err := tidy(ctx, work, func(string, string) ([]string, error) { return nil, nil }, true, nil, true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -365,8 +365,9 @@ func TestTidyKeepsWorktreeItCannotRead(t *testing.T) {
 }
 
 // A worktree under .claude/worktrees whose PR merged or closed goes, its
-// uncommitted changes saved to refs/wip/<branch>; one with no PR, or with an
-// open PR after a closed one, stays.
+// uncommitted changes saved to refs/wip/<branch>. One stays with no PR, with
+// an open PR after a closed one, when gh cannot say whether a PR is open, or
+// when it holds a nested repo, which a save would hold only as a pointer.
 func TestTidySavesWorkOfDoneWorktrees(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -384,8 +385,8 @@ func TestTidySavesWorkOfDoneWorktrees(t *testing.T) {
 	git(root, "clone", "-q", origin, work)
 	git(work, "commit", "-q", "--allow-empty", "-m", "one")
 	git(work, "push", "-q", "origin", "main")
-	prs := map[string][]string{"merged": {"merged"}, "closed": {"closed"}, "reopened": {"closed", "open"}}
-	for _, b := range []string{"merged", "closed", "reopened", "none"} {
+	prs := map[string][]string{"merged": {"merged"}, "closed": {"closed"}, "reopened": {"closed", "open"}, "unknown": {"closed"}, "nested": {"merged"}}
+	for _, b := range []string{"merged", "closed", "reopened", "none", "unknown", "nested"} {
 		wt := work + "/.claude/worktrees/" + b
 		git(work, "worktree", "add", "-q", wt, "-b", b, "main")
 		git(wt, "push", "-q", "-u", "origin", b)
@@ -393,12 +394,17 @@ func TestTidySavesWorkOfDoneWorktrees(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	git(work+"/.claude/worktrees/nested", "init", "-q", "sub")
+	git(work+"/.claude/worktrees/nested/sub", "commit", "-q", "--allow-empty", "-m", "sub")
 	head := git(work, "rev-parse", "main")
-	byState := func(b, state string) []string {
-		if slices.Contains(prs[b], state) {
-			return []string{head}
+	byState := func(b, state string) ([]string, error) {
+		if b == "unknown" && state == "open" {
+			return nil, errors.New("gh: rate limited")
 		}
-		return nil
+		if slices.Contains(prs[b], state) {
+			return []string{head}, nil
+		}
+		return nil, nil
 	}
 	removed, kept, err := tidy(ctx, work, byState, true, nil, true)
 	if err != nil {
@@ -412,9 +418,9 @@ func TestTidySavesWorkOfDoneWorktrees(t *testing.T) {
 			t.Errorf("refs/wip/%s:wip.txt = %q, want %q", b, got, b)
 		}
 	}
-	for _, b := range []string{"reopened", "none"} {
-		if !slices.Contains(kept, "uncommitted changes in worktree "+work+"/.claude/worktrees/"+b) {
-			t.Errorf("kept = %q, want the %s worktree", kept, b)
+	for _, want := range []string{"uncommitted changes in worktree " + work + "/.claude/worktrees/reopened", "uncommitted changes in worktree " + work + "/.claude/worktrees/none", "uncommitted changes in worktree " + work + "/.claude/worktrees/unknown", "worktree " + work + "/.claude/worktrees/nested: a nested repo a save would not hold"} {
+		if !slices.Contains(kept, want) {
+			t.Errorf("kept = %q, want %q", kept, want)
 		}
 	}
 

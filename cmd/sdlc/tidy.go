@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -12,7 +13,7 @@ import (
 type tidier struct {
 	ctx           context.Context
 	dir           string
-	prs           func(branch, state string) (heads []string)
+	prs           func(branch, state string) (heads []string, err error)
 	removed, kept []string
 	held          []string
 	dirty         bool
@@ -41,7 +42,7 @@ func (t *tidier) git(args ...string) (string, error) {
 // says a session may be in (nil: none). Unattended, it never switches the
 // checked-out branch, so a merged branch that is checked out stays. Without
 // fetch, it tidies against origin as last fetched.
-func tidy(ctx context.Context, dir string, prs func(branch, state string) []string, unattended bool, occupied func(wt, branch string) bool, fetch bool) (removed, unsaved []string, err error) {
+func tidy(ctx context.Context, dir string, prs func(branch, state string) ([]string, error), unattended bool, occupied func(wt, branch string) bool, fetch bool) (removed, unsaved []string, err error) {
 	t := &tidier{ctx: ctx, dir: dir, prs: prs, unattended: unattended, occupied: occupied, fetch: fetch}
 	t.here, _ = repoRoot(ctx)
 	if _, err := t.git("remote", "get-url", "origin"); err != nil {
@@ -91,7 +92,9 @@ func (t *tidier) worktrees() error {
 		}
 		if dirty != "" && !inUse && t.done(wt, branch) {
 			if err = t.saveWIP(wt, branch); err != nil {
-				return err
+				t.kept = append(t.kept, fmt.Sprintf("worktree %s: %v", wt, err))
+				t.held = append(t.held, branch)
+				continue
 			}
 			dirty = ""
 		}
@@ -117,20 +120,30 @@ func (t *tidier) worktrees() error {
 }
 
 // done reports whether wt is one of sdlc's worktrees and its branch has a
-// merged or closed PR and no open one.
+// merged or closed PR and no open one. A PR query that fails says not done.
 func (t *tidier) done(wt, branch string) bool {
-	if branch == "" || filepath.Dir(wt) != filepath.Join(t.dir, ".claude", "worktrees") || len(t.prs(branch, "open")) > 0 {
+	if branch == "" || filepath.Dir(wt) != filepath.Join(t.dir, ".claude", "worktrees") {
 		return false
 	}
-	return len(t.prs(branch, "merged")) > 0 || len(t.prs(branch, "closed")) > 0
+	open, err := t.prs(branch, "open")
+	if err != nil || len(open) > 0 {
+		return false
+	}
+	merged, merr := t.prs(branch, "merged")
+	closed, cerr := t.prs(branch, "closed")
+	return merr == nil && cerr == nil && len(merged)+len(closed) > 0
 }
 
 // saveWIP saves worktree wt's uncommitted changes, untracked files too, as a
 // stash commit at refs/wip/<branch>, which outlives the worktree. An earlier
-// save there stays reachable, as a parent of the new one.
+// save there stays reachable, as a parent of the new one. A nested repo,
+// which a stash holds only as a pointer, is not saved: the tree stays.
 func (t *tidier) saveWIP(wt, branch string) error {
 	if _, err := command(t.ctx, "git", "-C", wt, "add", "-A"); err != nil {
 		return err
+	}
+	if raw, _ := command(t.ctx, "git", "-C", wt, "diff", "--cached", "--raw"); strings.Contains(raw, " 160000 ") {
+		return errors.New("a nested repo a save would not hold")
 	}
 	sha, err := command(t.ctx, "git", "-C", wt, "stash", "create")
 	if err != nil {
@@ -175,7 +188,7 @@ func (t *tidier) branches() error {
 		name, track, _ := strings.Cut(strings.TrimSpace(ref), " ")
 		var heads []string
 		if name != "main" {
-			heads = t.prs(name, "merged")
+			heads, _ = t.prs(name, "merged")
 		}
 		n, _ := t.git("rev-list", "--count", name, "--not", "--remotes")
 		if (track == "[gone]" || len(heads) > 0) && (n == "0" || t.shipped(name, heads) || t.inMain(name)) {
