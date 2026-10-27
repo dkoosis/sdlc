@@ -190,12 +190,13 @@ Check: `TestPRBody`, `TestTitleFault`, `TestScenarioShip`, `TestScenarioShipComm
 
 Check: `TestScenarioStart`, `TestScenarioStartResumes`, `TestScenarioStartInSweptWorktree`, `TestScenarioStartTakesUpCheckedOutBranch`, `TestScenarioStartRefuses` and `TestScenarioStartRefusesMainOnBranch`.
 
-**R17.** The plugin's guard MUST refuse two kinds of tool call:
+**R17.** The plugin's guard MUST refuse three kinds of tool call:
 
 - Where bd tracks the work, one that opens a PR another way than `sdlc ship`.
 - One that would print a secrets file, because a printed secret cannot be taken back.
+- A `git checkout` or `git switch` onto a branch other than main in a repo's main checkout, whose HEAD every session shares.
 
-Check: `TestGuard`; `hooks/hooks.json` runs `sdlc guard` before Read, Grep and Bash.
+Check: `TestGuard` and `TestGuardBranchSwitch`; `hooks/hooks.json` runs `sdlc guard` before Read, Grep and Bash.
 
 **R29.** Before it pushes, `sdlc ship` MUST test the clauses the PR body ticks:
 
@@ -233,7 +234,7 @@ Check: `TestBenched`, `TestBenchNotices`, `TestCubicQuota`, `TestHeadroom`, `Tes
 - none: no one; green CI is enough.
 - low: the pre-push review.
 - medium: a bot under pace, else the pre-push review.
-- high: a bot not benched, else a Claude review on opus; then dk. A high PR that changes no code and deletes no test goes to dk alone.
+- high: a bot under pace, else a bot not benched, so a bot ahead of pace reviews only where it matters most, else a Claude review on opus; then dk. A high PR that changes no code and deletes no test goes to dk alone.
 
 Bots take turns by PR number among those that qualify, so each one's quota lasts the month, and a bot asked keeps the PR until it is benched. A PR opened without `sdlc ship` has no pre-push review and gets a Claude review in its place.
 
