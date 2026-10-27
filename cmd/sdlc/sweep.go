@@ -151,6 +151,18 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			return s.stop(out, "", "no bead left to build")
 		}
 		tried[b.ID] = true
+		// it claims the bead before it makes the worktree, so a second sweep
+		// that picked it too passes it over (bd refuses its claim)
+		if b.Type != "epic" {
+			if _, err := command(ctx, "bd", "update", b.ID, "--claim"); err != nil {
+				d := item{Kind: "bead", ID: b.ID, Title: b.Title, Outcome: "left", Why: "not claimed: " + err.Error()}
+				if err := write(out, b.ID+" "+b.Title+": skipped, "+d.Why+"\n"); err != nil {
+					return err
+				}
+				s.status.done(d)
+				continue
+			}
+		}
 		doing, work := "building", s.built
 		if b.Type == "epic" {
 			doing, work = "checking", s.checked

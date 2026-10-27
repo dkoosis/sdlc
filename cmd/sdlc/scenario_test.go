@@ -448,6 +448,9 @@ git -C "$WORLD/work" branch --show-current > "$WORLD/head"`)
 	if b, _ := os.ReadFile(w.dir + "/built"); string(b) != other+"\n" {
 		t.Errorf("the sweep built %q, want %s alone", b, other)
 	}
+	if got := w.bd("show", other, "--json"); !strings.Contains(got, `"assignee": "sweep-`) {
+		t.Errorf("the sweep did not claim %s before it built it:\n%s", other, got)
+	}
 	if h, _ := os.ReadFile(w.dir + "/head"); string(h) != "main\n" {
 		t.Errorf("the main checkout was on %q while the builder ran, want main", h)
 	}
