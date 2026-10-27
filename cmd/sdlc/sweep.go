@@ -369,32 +369,19 @@ func closeMergedBeads(ctx context.Context) ([]string, error) {
 // skipped says why each open bead not built this sweep was passed over,
 // one each.
 func sweepBead(ctx context.Context, tried map[string]bool) (b bead, ok bool, skipped []item, err error) {
-	var st state
-	epic, found, err := currentEpic(ctx)
+	bs, err := readBeads(ctx)
 	if err != nil {
-		return bead{}, false, nil, err
-	}
-	if found {
-		if st, err = epicState(ctx, epic); err != nil {
-			return bead{}, false, nil, err
-		}
-	}
-	var ready []bead
-	if err := bdJSON(ctx, &ready, "ready", "--limit", "0"); err != nil {
 		return bead{}, false, nil, err
 	}
 	prs, note := openPRs(ctx)
 	if note != "" {
 		return bead{}, false, nil, fmt.Errorf("%s", note)
 	}
-	all, err := allBeads(ctx)
-	if err != nil {
-		return bead{}, false, nil, err
+	st := state{me: actor(ctx)}
+	if epic, found := bs.epic(); found {
+		st = epicState(st.me, epic, bs)
 	}
-	if !found {
-		st.me = actor(ctx)
-	}
-	b, ok, skipped = pickBead(st, ready, prs, tried, all)
+	b, ok, skipped = pickBead(st, bs.ready, prs, tried, bs.all)
 	return b, ok, skipped, nil
 }
 

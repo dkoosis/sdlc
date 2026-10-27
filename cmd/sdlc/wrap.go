@@ -140,15 +140,13 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 	if id == "" || !ok {
 		return fmt.Errorf("wrap reads when the session started from its transcript, and found none for session %q", id)
 	}
-	epic, _, err := currentEpic(ctx)
+	bs, err := readBeads(ctx)
 	if err != nil {
 		return err
 	}
 	var s state
-	if epic.Status == "in_progress" {
-		if s, err = epicState(ctx, epic); err != nil {
-			return err
-		}
+	if epic, _ := bs.epic(); epic.Status == "in_progress" {
+		s = epicState(actor(ctx), epic, bs)
 	}
 	g, err := readGate(ctx, s, since)
 	if err != nil {

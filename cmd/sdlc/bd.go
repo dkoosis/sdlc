@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -21,7 +23,6 @@ type bead struct {
 	CreatedAt   string         `json:"created_at"`
 	ClosedAt    string         `json:"closed_at"`
 	UpdatedAt   string         `json:"updated_at"`
-	Comments    int            `json:"comment_count"`
 	DeferUntil  string         `json:"defer_until"`
 	Metadata    map[string]any `json:"metadata"`
 }
@@ -33,20 +34,54 @@ type comment struct {
 	CreatedAt string `json:"created_at"`
 }
 
-// epicState reads the epic's beads from bd. Old stage moves
-// are recorded as event beads, and a question dk has answered is a closed
-// needs-dk bead; neither is work.
-func epicState(ctx context.Context, epic bead) (state, error) {
-	s := state{epic: epic, me: actor(ctx)}
-	var beads []bead
-	if err := bdJSON(ctx, &beads, "list", "--parent", epic.ID, "--all"); err != nil {
-		return s, err
+// beads is what bd holds, read once: every bead but events (allBeads),
+// and the ready ones, those open with no blocker.
+type beads struct{ all, ready []bead }
+
+// readBeads reads every bead and the ready ones, side by side.
+func readBeads(ctx context.Context) (beads, error) {
+	var bs beads
+	var rerr error
+	read := make(chan struct{})
+	go func() {
+		rerr = bdJSON(ctx, &bs.ready, "ready", "--limit", "0")
+		close(read)
+	}()
+	all, err := allBeads(ctx)
+	<-read
+	bs.all = all
+	return bs, errors.Join(err, rerr)
+}
+
+// epic is the epic in progress, else the first ready one.
+func (bs beads) epic() (bead, bool) {
+	for _, b := range bs.all {
+		if b.Type == "epic" && b.Status == "in_progress" {
+			return b, true
+		}
 	}
-	if err := bdJSON(ctx, &s.ready, "ready", "--parent", epic.ID); err != nil {
-		return s, err
+	for _, b := range bs.ready {
+		if b.Type == "epic" {
+			return b, true
+		}
 	}
-	for _, b := range beads {
-		if b.Type == "event" || b.Status == "closed" && needsDK(b) {
+	return bead{}, false
+}
+
+// open is the beads not closed.
+func (bs beads) open() []bead {
+	return slices.DeleteFunc(slices.Clone(bs.all), func(b bead) bool { return b.Status == "closed" })
+}
+
+// epicState is the epic's beads, those directly under it, and its ready
+// beads, those anywhere beneath it, for me, the bd actor (actor). A
+// question dk has answered is a closed needs-dk bead, and is not work.
+func epicState(me string, epic bead, bs beads) state {
+	s := state{epic: epic, me: me}
+	parent := map[string]string{}
+	for _, b := range bs.all {
+		parent[b.ID] = b.Parent
+		if b.Parent != epic.ID || b.Status == "closed" && needsDK(b) {
 			continue
 		}
 		s.total++
@@ -54,7 +89,15 @@ func epicState(ctx context.Context, epic bead) (state, error) {
 			s.open = append(s.open, b)
 		}
 	}
-	return s, nil
+	for _, b := range bs.ready {
+		for p := b.Parent; p != ""; p = parent[p] {
+			if p == epic.ID {
+				s.ready = append(s.ready, b)
+				break
+			}
+		}
+	}
+	return s
 }
 
 // actor is who bd claims as, as bd finds it: $BEADS_ACTOR, git's
@@ -67,23 +110,6 @@ func actor(ctx context.Context) string {
 		return n
 	}
 	return os.Getenv("USER")
-}
-
-// currentEpic is the epic in progress, else the first ready one.
-func currentEpic(ctx context.Context) (bead, bool, error) {
-	var epics []bead
-	if err := bdJSON(ctx, &epics, "list", "-t", "epic", "--status", "in_progress"); err != nil {
-		return bead{}, false, err
-	}
-	if len(epics) == 0 {
-		if err := bdJSON(ctx, &epics, "ready", "-t", "epic"); err != nil {
-			return bead{}, false, err
-		}
-	}
-	if len(epics) == 0 {
-		return bead{}, false, nil
-	}
-	return epics[0], true, nil
 }
 
 // bdJSON runs a bd command with --json and decodes its output into v.
@@ -110,11 +136,7 @@ func allBeads(ctx context.Context, pre ...string) ([]bead, error) {
 // serves an open epic when its parent, or a parent of that, is one. A
 // closed or deferred parent still links a bead to the epic above it.
 // Deferred beads are parked on purpose and are not read.
-func openWork(ctx context.Context) (epics, drift []bead, err error) {
-	all, err := allBeads(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
+func openWork(all []bead) (epics, drift []bead) {
 	byID := map[string]bead{}
 	for _, b := range all {
 		byID[b.ID] = b
@@ -135,7 +157,7 @@ func openWork(ctx context.Context) (epics, drift []bead, err error) {
 			}
 		}
 	}
-	return epics, drift, nil
+	return epics, drift
 }
 
 // brief is the nug id of the epic's brief, from its bd metadata; "" when it
