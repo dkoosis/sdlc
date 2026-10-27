@@ -116,3 +116,4 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #607→#628 `view-prompt-memory.sh`: a summary taken from the body's first line, which is often a heading: offers showed `# pin` for more than half of dk's nugs.
 - #532→#629 `store.go`: a schema check that rebuilds the table when a column is unregistered: opening an older refine.db silently erased every verdict dk had given.
 - #548→#631 `ledgercap.go`: a log trim that keeps only the newest line per key: compaction dropped the feed's ownership line once a routine rewrote the file, so the feed took its own file for dk's edit.
+- #322→#351 `send.go`: a stop-signal hold scoped to the upload function while the caller kept doing post-send work: a host cancel during the QuickBooks marks killed the child after the money moved, and confirm_send read it as "may have moved, on hold".
