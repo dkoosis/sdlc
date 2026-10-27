@@ -148,7 +148,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	}
 	simple, err := simplify(ctx, "origin/main", branch) // reports; never refuses
 	if err != nil {
-		reviewed += "simplify did not run: " + err.Error() + "\n"
+		reviewed += "a simplify read failed: " + err.Error() + "\n"
 	}
 	reviewed += simple
 	var body string
