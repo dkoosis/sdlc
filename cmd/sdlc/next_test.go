@@ -63,6 +63,8 @@ func TestNext(t *testing.T) {
 		{"the claimed bead's PR waits on CI: wait, not continue it", goal, 2, []bead{claimed}, nil, "wait for CI on #8", "build", []pr{{Number: 8, Title: "feat: x", Branch: "e.1-a", Checks: running.Checks}}, ""},
 		{"a PR GitHub has not judged, CI running: the bead", goal, 1, []bead{ready}, []bead{ready}, "start e.2", "build", []pr{{Number: 8, Title: "feat: x", Mergeable: "UNKNOWN", Checks: running.Checks}}, ""},
 		{"only PRs that wait: dk's merge, as before", goal, 1, []bead{blocked}, nil, "dk reviews and merges #7", "test", []pr{dkPR, running}, ""},
+		{"the bead's own PR waits on dk: test", goal, 1, []bead{blocked}, nil, "dk reviews and merges #7", "test", []pr{{Number: 7, Title: "feat: x", Branch: "e.3-c", Checks: green, Files: dkPR.Files}}, ""},
+		{"the same bead once its PR is gone: back to build", goal, 1, []bead{blocked}, nil, "blocked", "build", nil, ""},
 		{"only PRs that wait, CI first: wait, dk's second", goal, 1, []bead{blocked}, nil, "wait for CI on #8", "build", []pr{running, dkPR}, "dk reviews and merges #7"},
 		{"a green PR whose findings all have replies: merge", goal, 1, []bead{blocked}, nil, "merge #9", "ship", []pr{{Number: 9, Title: "feat: x", Checks: green, Threads: []thread{answered}}}, ""},
 		{"a green PR with a finding unanswered: answer it", goal, 1, []bead{blocked}, nil, "answer the findings on #9", "test", []pr{{Number: 9, Title: "feat: x", Checks: green, Threads: []thread{answered, unanswered}}}, ""},
@@ -109,48 +111,6 @@ func TestScenarioNextPassesDKsPR(t *testing.T) {
 	want := "▶ Next (build): start " + bead
 	if i := strings.Index(got, want); i < 0 || !strings.Contains(got[i:], "\n▶ Then (test): dk reviews and merges #7, on GitHub\n") {
 		t.Errorf("want %q, then dk's PR; got\n%s", want, got)
-	}
-}
-
-// The stage is the epic's, not one PR's: while an open bead has no PR the
-// epic stays in build, whatever its PRs say; a closed bead counts as built,
-// PR or not. With every open bead in a PR it is test, then ship once each
-// PR is green and needs no dk review; build again when a bead is left
-// without a PR, and learn when none is open. While GitHub cannot answer, an
-// open bead counts as build.
-func TestDue(t *testing.T) {
-	var (
-		goal    = bead{ID: "e", Description: "Goal: x. North Star measure: y"}
-		a       = bead{ID: "e.1", Title: "A", Status: "in_progress"}
-		b       = bead{ID: "e.2", Title: "B", Status: "open"}
-		green   = []check{{Status: "COMPLETED", Conclusion: "SUCCESS"}}
-		running = []check{{Status: "IN_PROGRESS"}}
-		prA     = func(c []check) []pr { return []pr{{Number: 9, Branch: "e.1-a", Checks: c}} }
-	)
-	tests := []struct {
-		name      string
-		open      []bead
-		prs       []pr
-		prUnknown bool
-		want      string
-	}{
-		{"green PR, a bead left to build", []bead{a, b}, prA(green), false, "build"},
-		{"a closed bead had no PR, the open one is in a PR", []bead{a}, prA(running), false, "test"},
-		{"every PR green", []bead{a}, prA(green), false, "ship"},
-		{"green, changes requested", []bead{a}, []pr{{Number: 9, Branch: "e.1-a", Checks: green, ReviewDecision: "CHANGES_REQUESTED"}}, false, "test"},
-		{"green, dk reviews", []bead{a}, []pr{{Number: 9, Branch: "e.1-a", Checks: green, Files: []file{{Path: "Makefile"}}}}, false, "test"},
-		{"a bead lost its PR", []bead{a, b}, prA(running), false, "build"},
-		{"merged, none left", nil, nil, false, "learn"},
-		{"a PR for e.10 is not e.1's", []bead{a}, []pr{{Number: 9, Branch: "e.10-a", Checks: green}}, false, "build"},
-		{"GitHub silent", []bead{a}, nil, true, "build"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			s := state{epic: goal, total: 2, open: tt.open, prs: tt.prs, prUnknown: tt.prUnknown}
-			if got, why := s.due(); got != tt.want || why == "" {
-				t.Errorf("due = %s (%q), want %s and why", got, why, tt.want)
-			}
-		})
 	}
 }
 

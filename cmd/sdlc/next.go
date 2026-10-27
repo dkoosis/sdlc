@@ -8,62 +8,14 @@ import (
 
 // state is what the engine knows about the current epic: how many
 // beads it has, which are still open, which bd says can start, and the
-// open PRs, unless GitHub could not say, and the job that failed on main.
+// open PRs, which bots are benched, and the job that failed on main.
 type state struct {
 	epic        bead
 	total       int
 	open, ready []bead
 	prs         []pr
-	prUnknown   bool
 	benched     map[string]bool
 	red         string
-}
-
-// due is the stage the facts support and the fact that supports it: a goal
-// written is plan's door, beads is build's; every open bead in an open PR is
-// test's, and ship's once each of those PRs is green, has no changes
-// requested and waits on no review; every bead closed is learn's, whether
-// or not it had a PR. The stage is the epic's, not one PR's: while an open
-// bead has no PR the epic is in build, whatever its PRs say. The stage
-// follows the facts both ways, and is stored nowhere: the banner shows it.
-// While GitHub cannot answer, an open bead counts as build.
-func (s state) due() (want, why string) {
-	inPR, ready := s.inPR()
-	switch {
-	case s.prUnknown && len(s.open) > 0:
-		want, why = "build", "GitHub can't say where the PRs stand"
-	case inPR && ready:
-		want, why = "ship", "every open bead is in a PR that is green and waiting to merge"
-	case inPR:
-		want, why = "test", "every open bead is in a PR, and not all of them are ready to merge"
-	case s.total > 0 && len(s.open) == 0:
-		want, why = "learn", "every bead is closed"
-	case s.total > 0:
-		want, why = "build", "an open bead has no PR yet"
-	case strings.TrimSpace(s.epic.Description) != "":
-		want, why = "plan", "the epic's goal is written"
-	default:
-		want, why = "discover", "the epic has no goal yet"
-	}
-	return want, why
-}
-
-// inPR is whether every open bead has an open PR, and whether all of those
-// PRs are green, have no changes requested and wait on no review.
-func (s state) inPR() (all, ready bool) {
-	if len(s.open) == 0 {
-		return false, false
-	}
-	ready = true
-	for _, b := range s.open {
-		p := prFor(s.prs, b.ID)
-		if p == nil {
-			return false, false
-		}
-		what, _, _ := waitsOn(*p, nil, s.benched)
-		ready = ready && what == ""
-	}
-	return true, ready
 }
 
 // counts is the epic's beads by where they stand: merged (closed), in
