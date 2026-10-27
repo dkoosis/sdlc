@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -42,17 +43,28 @@ func TestGuard(t *testing.T) {
 func TestGuardBranchSwitch(t *testing.T) {
 	root := t.TempDir()
 	main, tree := filepath.Join(root, "main"), filepath.Join(root, "tree")
-	for _, dir := range []string{filepath.Join(main, ".git"), tree} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.MkdirAll(tree, 0o755); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(tree, ".git"), []byte("gitdir: x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(main, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(main, "a.go"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "a.go"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "a"}, {"branch", "feat"}} {
+		if out, err := exec.Command("git", append([]string{"-C", main}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	// a.go is deleted from the tree, so git checkout a.go restores it.
+	if err := os.Remove(filepath.Join(main, "a.go")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", root)
 	shapes := []string{
 		"git checkout feat",
 		"git checkout -b feat",
@@ -61,6 +73,9 @@ func TestGuardBranchSwitch(t *testing.T) {
 		"cd DIR && git checkout -b feat",
 		"git -C DIR switch feat",
 		"git switch -",
+		"cd ~/main && git checkout feat",
+		"(cd DIR && git switch feat)",
+		"git -c k=v checkout feat",
 	}
 	call := func(cwd, cmd string) bool {
 		in, _ := json.Marshal(map[string]any{"cwd": cwd, "tool_name": "Bash", "tool_input": map[string]string{"command": cmd}})
@@ -76,13 +91,19 @@ func TestGuardBranchSwitch(t *testing.T) {
 			if strings.Contains(shape, "DIR") {
 				cwd = root
 			}
+			if strings.Contains(shape, "~") {
+				cwd = tree
+				if !deny {
+					continue
+				}
+			}
 			cmd := strings.ReplaceAll(shape, "DIR", dir)
 			if got := call(cwd, cmd); got != deny {
 				t.Errorf("%s in %s: denied %v, want %v", cmd, cwd, got, deny)
 			}
 		}
 	}
-	for _, cmd := range []string{"git checkout main", "git switch main", "git checkout -- a.go", "git checkout a.go", "git checkout HEAD -- a.go", "git status"} {
+	for _, cmd := range []string{"git checkout main", "git switch main", "git checkout -- a.go", "git checkout a.go", "git checkout HEAD -- a.go", "git checkout HEAD a.go", "git status"} {
 		if call(main, cmd) {
 			t.Errorf("%s in the main checkout: denied, want allowed", cmd)
 		}

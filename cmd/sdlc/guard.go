@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -98,12 +99,13 @@ func secretIn(paths []string) string {
 }
 
 // switchesMain is the main checkout a shell command switches off main, by
-// git checkout or git switch run in cwd, after cd X, or with git -C X; ""
-// when it switches none. git checkout of a file, or with --, restores it.
+// git checkout or git switch run in cwd, after cd X (in a subshell too), or
+// with git -C X; "" when it switches none. git checkout restores files when
+// it has --, two names, or one name that is no commit or remote branch.
 func switchesMain(cwd, cmd string) string {
 	dir := cwd
 	for _, seg := range shellSep.Split(cmd, -1) {
-		words := strings.Fields(seg)
+		words := strings.Fields(strings.NewReplacer("(", " ", ")", " ").Replace(seg))
 		if len(words) == 2 && words[0] == "cd" {
 			dir = within(dir, words[1])
 			continue
@@ -112,8 +114,15 @@ func switchesMain(cwd, cmd string) string {
 			continue
 		}
 		at, args := dir, words[1:]
-		for len(args) > 1 && args[0] == "-C" {
-			at, args = within(at, args[1]), args[2:]
+		for len(args) > 1 && strings.HasPrefix(args[0], "-") {
+			switch args[0] {
+			case "-C":
+				at, args = within(at, args[1]), args[2:]
+			case "-c":
+				args = args[2:]
+			default:
+				args = args[1:]
+			}
 		}
 		if len(args) < 2 || args[0] != "checkout" && args[0] != "switch" {
 			continue
@@ -121,25 +130,46 @@ func switchesMain(cwd, cmd string) string {
 		if args[0] == "checkout" && slices.Contains(args, "--") {
 			continue
 		}
-		target := ""
+		target, names := "", 0
 		for _, a := range args[1:] {
 			if a == "-" || a == "-b" || a == "-B" || a == "-c" || a == "-C" || !strings.HasPrefix(a, "-") {
-				target = a
-				break
+				if target == "" {
+					target = a
+				}
+				names++
 			}
 		}
-		if target == "" || target == "main" || args[0] == "checkout" && exists(filepath.Join(at, target)) {
+		if target == "" || target == "main" {
 			continue
 		}
-		if root := mainCheckout(at); root != "" {
-			return root
+		root := mainCheckout(at)
+		if root == "" {
+			continue
 		}
+		if args[0] == "checkout" && !strings.HasPrefix(target, "-") && (names > 1 || !namesRef(at, target)) {
+			continue
+		}
+		return root
 	}
 	return ""
 }
 
-// within is path p seen from dir.
+// namesRef is whether name, in the repo at dir, is a commit or a branch
+// git checkout would make from a remote's.
+func namesRef(dir, name string) bool {
+	if exec.Command("git", "-C", dir, "rev-parse", "--verify", "--quiet", name+"^{commit}").Run() == nil {
+		return true
+	}
+	out, _ := exec.Command("git", "-C", dir, "for-each-ref", "--format=%(refname)", "refs/remotes/*/"+name).Output()
+	return len(out) > 0
+}
+
+// within is path p seen from dir; a leading ~ is the home directory.
 func within(dir, p string) string {
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		home, _ := os.UserHomeDir()
+		return filepath.Join(home, p[1:])
+	}
 	if filepath.IsAbs(p) {
 		return p
 	}
