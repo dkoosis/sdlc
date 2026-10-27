@@ -237,18 +237,43 @@ func leftChanges(ctx context.Context, dir string) bool {
 	return err != nil || dirty != ""
 }
 
-// checkedOut is the worktree branch is checked out in, as a builder that
-// shipped it left it, "" when none, and whether that is the main checkout,
-// which git lists first.
-func checkedOut(ctx context.Context, branch string) (dir string, main bool, err error) {
+// checkedOut is the worktree branch is checked out in, "" when none.
+func checkedOut(ctx context.Context, branch string) (string, error) {
 	list, err := command(ctx, "git", "worktree", "list", "--porcelain")
-	for i, wt := range strings.Split(list, "\n\n") {
+	for wt := range strings.SplitSeq(list, "\n\n") {
 		if slices.Contains(strings.Split(wt, "\n"), "branch refs/heads/"+branch) {
 			path, _, _ := strings.Cut(strings.TrimPrefix(wt, "worktree "), "\n")
-			return path, i == 0, nil
+			return path, nil
 		}
 	}
-	return "", false, err
+	return "", err
+}
+
+// worktreeDir is .claude/worktrees/name at the main checkout's root.
+func worktreeDir(ctx context.Context, name string) (string, error) {
+	common, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	return filepath.Join(filepath.Dir(common), ".claude", "worktrees", name), err
+}
+
+// sweptPath lists the worktrees sweeps have made, one path a line, so fix
+// takes up a builder's worktree but never another session's.
+func sweptPath() string { return filepath.Join(stateDir(), "sweep", "worktrees") }
+
+// markSwept adds dir to sweptPath's list.
+func markSwept(dir string) error {
+	_ = os.MkdirAll(filepath.Dir(sweptPath()), 0o755) // OpenFile says why if it failed
+	f, err := os.OpenFile(sweptPath(), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(dir + "\n")
+	return errors.Join(err, f.Close())
+}
+
+// swept says whether a sweep made the worktree at dir.
+func swept(dir string) bool {
+	b, _ := os.ReadFile(sweptPath())
+	return slices.Contains(strings.Split(string(b), "\n"), dir)
 }
 
 // worktree is .claude/worktrees/name at the main checkout's root, where a
@@ -258,11 +283,10 @@ func checkedOut(ctx context.Context, branch string) (dir string, main bool, err 
 // check reads main's code; one on a branch stays for sdlc start, which
 // takes up its commits. One with uncommitted changes is left for dk.
 func worktree(ctx context.Context, name, ref string) (string, error) {
-	common, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	dir, err := worktreeDir(ctx, name)
 	if err != nil {
 		return "", err
 	}
-	dir := filepath.Join(filepath.Dir(common), ".claude", "worktrees", name)
 	// FETCH_HEAD is the main checkout's, which another sweep's fetch may
 	// overwrite before it is read; the ref named for ref is ref's alone
 	track := "refs/remotes/origin/" + ref
@@ -274,8 +298,10 @@ func worktree(ctx context.Context, name, ref string) (string, error) {
 		return "", err
 	}
 	if _, err := os.Stat(dir); err != nil {
-		_, err = command(ctx, "git", "worktree", "add", "-q", "--detach", dir, at)
-		return dir, err
+		if _, err = command(ctx, "git", "worktree", "add", "-q", "--detach", dir, at); err != nil {
+			return "", err
+		}
+		return dir, markSwept(dir)
 	}
 	if leftChanges(ctx, dir) {
 		return "", errors.New(dir + " has uncommitted changes")
@@ -556,12 +582,14 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 		return "another sweep is working on its branch"
 	}
 	defer func() { _ = held.Close() }()
-	dir, main, err := checkedOut(ctx, p.Branch)
+	// a worktree a sweep made, as a builder that shipped the branch left it,
+	// is used again; one any other session made is left to it
+	dir, err := checkedOut(ctx, p.Branch)
 	switch {
 	case err != nil:
 		return err.Error()
-	case main:
-		return "its branch is checked out in the main checkout"
+	case dir != "" && !swept(dir):
+		return "its branch is checked out in " + dir
 	case dir == "":
 		if dir, err = worktree(ctx, p.Branch, p.Branch); err != nil {
 			return err.Error()

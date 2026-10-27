@@ -2087,6 +2087,27 @@ exit 0`)
 	}
 }
 
+// A sweep leaves a PR whose branch another session has checked out in a
+// worktree of its own, as git switch in the main checkout did, and runs no
+// builder there (sdlc-i5kk.1).
+func TestScenarioSweepLeavesBranchCheckedOutElsewhere(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch()
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+	w.write("gh/pr-view-5", pull(5, ""))
+	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
+	w.git("worktree", "add", "-q", w.dir+"/session", "feat")
+	w.script("claude", noPlugins+`pwd >> "$WORLD/ran"`)
+	got, err := w.sdlc("", "sweep", "-t", "0")
+	if err != nil || !strings.Contains(got, "its branch is checked out in "+w.dir+"/session") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if b, _ := os.ReadFile(w.dir + "/ran"); len(b) > 0 {
+		t.Errorf("a builder ran in %s", b)
+	}
+}
+
 // A sweep stopped by SIGTERM while its builder has left changes stops on
 // them, kept on the builder's branch in its worktree: a cancelled git
 // status is not read as a clean tree (sdlc-8okz.4).
