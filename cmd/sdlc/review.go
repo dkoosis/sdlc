@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -416,7 +418,7 @@ func silences(p pr, now time.Time) []bench {
 		if since := now.Sub(at); !dated || since < overdue || since >= 24*time.Hour {
 			continue
 		}
-		why := silentWhy + p.name() + " since it was asked on " + at.Local().Format("Jan 2 at 15:04")
+		why := "has not reviewed " + p.name() + " since it was asked on " + at.Local().Format("Jan 2 at 15:04")
 		var last *say
 		for _, c := range slices.Concat(p.Comments, p.Reviews) {
 			if c.Author.Login == b.login && !c.At.Before(at) && (last == nil || !c.At.Before(last.At)) {
@@ -426,17 +428,36 @@ func silences(p pr, now time.Time) []bench {
 		if last != nil {
 			why += fmt.Sprintf("; it said %q", firstLine(uncommented(last.Body), 100))
 		}
-		out = append(out, bench{name: b.name, until: at.Add(overdue + silentBench).Local().Format(benchStamp), why: why})
+		out = append(out, bench{name: b.name, until: at.Add(overdue + silentFor).Local().Format(benchStamp), why: why, kind: silentBench})
 	}
 	return out
 }
 
-// silentWhy starts the why of a bench for silence (silences).
-const silentWhy = "has not reviewed "
-
-// silentBench is how long a bot silent past overdue stays benched (dk,
+// silentFor is how long a bot silent past overdue stays benched (dk,
 // 2026-10-25: a hung run is not a day's outage).
-const silentBench = 4 * time.Hour
+const silentFor = 4 * time.Hour
+
+// The kinds of bench, what sdlc does with one turns on: a bot's own limit
+// notice (benchNotices), its silence on a PR (silences), its vendor's
+// quota check, or an unpaid plan the check found (checkQuotas).
+const (
+	limitBench  = "limit"
+	silentBench = "silent"
+	quotaBench  = "quota"
+	unpaidBench = "unpaid"
+)
+
+// oldKind is the kind of a bench written before benchFile had one, by its
+// why as sdlc read it then.
+func oldKind(name, why string) string {
+	switch {
+	case strings.HasPrefix(why, "has not reviewed "):
+		return silentBench
+	case pages[name] != "" && strings.Contains(why, pages[name]):
+		return unpaidBench
+	}
+	return limitBench
+}
 
 // benchStamp is how a bench's end is written when it is a time, not a day:
 // local, so it sorts with a day, which is that day's start, and with now
@@ -715,8 +736,8 @@ func risk(raw string) (*float64, string) {
 }
 
 // benchFile is the record of who is out of budget, a line
-// "name<TAB>until<TAB>why" each, written by sdlc when a bot says so
-// (benchNotices); a line without why still reads. It is outside the plugin,
+// "name<TAB>until<TAB>why<TAB>kind" each, written by sdlc when a bot says so
+// (benchNotices); a line without why or kind still reads (oldKind). It is outside the plugin,
 // whose files every update replaces.
 func benchFile() string {
 	return filepath.Join(stateDir(), "benched.tsv")
@@ -752,16 +773,24 @@ const overdue = 20 * time.Minute
 // and is shown again. forget drops a bot's causes when sdlc benches it anew
 // between banners.
 func reviewNotes(prs []pr, now time.Time) (notes []string, ack func(hidden []string)) {
-	data, _ := os.ReadFile(seenFile())
-	seen := strings.Split(string(data), "\n")
-	var causes []string
-	shown := map[string]string{} // each new cause's line
-	note := func(name, why, line string) {
-		cause := name + "\t" + why
-		causes = append(causes, cause)
-		if !slices.Contains(seen, cause) {
+	var seen, causes []cause
+	for _, f := range readLines(seenFile()) {
+		c := cause{name: f[0]}
+		if len(f) > 1 {
+			c.why = f[1]
+		}
+		c.kind = oldKind(c.name, c.why)
+		if len(f) > 2 {
+			c.kind = f[2]
+		}
+		seen = append(seen, c)
+	}
+	shown := map[cause]string{} // each new cause's line
+	note := func(c cause, line string) {
+		causes = append(causes, c)
+		if !slices.ContainsFunc(seen, c.is) {
 			notes = append(notes, line)
-			shown[cause] = line
+			shown[c] = line
 		}
 	}
 	for _, p := range prs {
@@ -773,7 +802,7 @@ func reviewNotes(prs []pr, now time.Time) (notes []string, ack func(hidden []str
 			// a bot asked anew the same day holds its first bench; the note
 			// names the last ask
 			if i := slices.IndexFunc(held, func(h bench) bool {
-				return h.name == s.name && h.until == s.until && strings.HasPrefix(h.why, silentWhy)
+				return h.name == s.name && h.until == s.until && h.kind == silentBench
 			}); i >= 0 {
 				held[i] = s
 			}
@@ -784,33 +813,42 @@ func reviewNotes(prs []pr, now time.Time) (notes []string, ack func(hidden []str
 		switch {
 		case len(rotation) == 0:
 			line = b.String() + ": sdlc asks no bot"
-		case strings.HasPrefix(b.why, silentWhy):
+		case b.kind == silentBench:
 			line = b.String() + ": sdlc asks the next bot in turn until then"
-		case strings.Contains(b.why, pages[b.name]):
+		case b.kind == unpaidBench:
 			line = b.String() // its why says what to do
 		}
-		note(b.name, cmp.Or(b.why, b.until), line)
+		note(cause{b.name, cmp.Or(b.why, b.until), b.kind}, line)
 	}
 	for _, q := range readQuotas() {
 		if len(rotation) > 0 && q.state == "unknown" {
-			note(q.name, q.why, q.name+"'s quota check broke ("+q.why+"): sdlc still asks it, and a limit notice in its reply on a PR still benches it")
+			note(cause{q.name, q.why, "unknown"}, q.name+"'s quota check broke ("+q.why+"): sdlc still asks it, and a limit notice in its reply on a PR still benches it")
 		}
 	}
-	for _, cause := range seen {
-		if _, why, _ := strings.Cut(cause, "\t"); strings.HasPrefix(why, silentWhy) && !slices.Contains(causes, cause) {
-			causes = append(causes, cause)
+	for _, c := range seen {
+		if c.kind == silentBench && !slices.ContainsFunc(causes, c.is) {
+			causes = append(causes, c)
 		}
 	}
 	return notes, func(hidden []string) {
-		writeSeen(slices.DeleteFunc(causes, func(c string) bool {
+		writeSeen(slices.DeleteFunc(causes, func(c cause) bool {
 			line, ok := shown[c]
 			return ok && slices.Contains(hidden, line)
 		}))
 	}
 }
 
-// seenFile is the causes the banner has shown, a line "name<TAB>why" each,
-// beside benchFile.
+// cause is why the banner notes a bot: its bench's or broken check's why,
+// and the bench's kind, or "unknown" for a check.
+type cause struct{ name, why, kind string }
+
+// is whether c and d are the same cause: a cause seen before it had a kind
+// is the same.
+func (c cause) is(d cause) bool { return c.name == d.name && c.why == d.why }
+
+// seenFile is the causes the banner has shown, a line
+// "name<TAB>why<TAB>kind" each, beside benchFile; a line without kind still
+// reads (oldKind).
 func seenFile() string {
 	return filepath.Join(stateDir(), "seen.tsv")
 }
@@ -826,27 +864,50 @@ var pages = map[string]string{
 }
 
 // writeSeen puts causes in seenFile, or removes it when there are none.
-func writeSeen(causes []string) {
-	if len(causes) == 0 {
-		_ = os.Remove(seenFile())
-	} else if os.MkdirAll(filepath.Dir(seenFile()), 0o755) == nil {
-		_ = os.WriteFile(seenFile(), []byte(strings.Join(causes, "\n")+"\n"), 0o644)
+func writeSeen(causes []cause) {
+	var lines [][]string
+	for _, c := range causes {
+		lines = append(lines, []string{c.name, c.why, c.kind})
 	}
+	_ = writeLines(seenFile(), lines)
 }
 
 // forget drops name's causes from seenFile, so its next one is shown.
 func forget(name string) {
-	data, err := os.ReadFile(seenFile())
-	if err != nil {
-		return
-	}
-	var causes []string
-	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
-		if line != "" && !strings.HasPrefix(line, name+"\t") {
-			causes = append(causes, line)
+	lines := readLines(seenFile())
+	_ = writeLines(seenFile(), slices.DeleteFunc(lines, func(f []string) bool { return f[0] == name }))
+}
+
+// readLines is path's lines but the empty ones, each split at its tabs. No
+// file, none.
+func readLines(path string) [][]string {
+	data, _ := os.ReadFile(path)
+	var out [][]string
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if line != "" {
+			out = append(out, strings.Split(line, "\t"))
 		}
 	}
-	writeSeen(causes)
+	return out
+}
+
+// writeLines puts lines in path, each joined by tabs, or removes it when
+// there are none.
+func writeLines(path string, lines [][]string) error {
+	if len(lines) == 0 {
+		if err := os.Remove(path); !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	var b strings.Builder
+	for _, f := range lines {
+		b.WriteString(strings.Join(f, "\t") + "\n")
+	}
+	return os.WriteFile(path, []byte(b.String()), 0o644)
 }
 
 // firstLine is s's first line, cut to n runes.
@@ -855,10 +916,10 @@ func firstLine(s string, n int) string {
 	return clip(s, n+1) // n runes and the …
 }
 
-// bench is one line of benchFile: a bot out until a day, and why, if the
-// line says.
+// bench is one line of benchFile: a bot out until a day, why, if the line
+// says, and its kind.
 type bench struct {
-	name, until, why string
+	name, until, why, kind string
 }
 
 // String is the bench as a PR comment names it: "cubic benched until
@@ -873,20 +934,42 @@ func (b bench) String() string {
 
 // benches is the bots benched past now, in the file's order. No file, no one.
 func benches(now time.Time) []bench {
-	data, _ := os.ReadFile(benchFile())
 	var out []bench
-	for line := range strings.SplitSeq(string(data), "\n") {
-		f := strings.Split(line, "\t")
-		if len(f) < 2 || f[1] <= now.Local().Format(benchStamp) {
+	for _, b := range readBenches() {
+		if b.until > now.Local().Format(benchStamp) {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+// readBenches is every line of benchFile, ended or not.
+func readBenches() []bench {
+	var out []bench
+	for _, f := range readLines(benchFile()) {
+		if len(f) < 2 {
 			continue
 		}
 		b := bench{name: f[0], until: f[1]}
 		if len(f) > 2 {
 			b.why = f[2]
 		}
+		b.kind = oldKind(b.name, b.why)
+		if len(f) > 3 {
+			b.kind = f[3]
+		}
 		out = append(out, b)
 	}
 	return out
+}
+
+// writeBenches puts bs in benchFile.
+func writeBenches(bs []bench) error {
+	var lines [][]string
+	for _, b := range bs {
+		lines = append(lines, []string{b.name, b.until, strings.NewReplacer("\t", " ", "\n", " ").Replace(b.why), b.kind})
+	}
+	return writeLines(benchFile(), lines)
 }
 
 // benched is the reviewers benched past today, by name.
@@ -910,7 +993,7 @@ func benchNotices(p pr, now time.Time) []bench {
 			if s.Author.Login != b.login || !b.limit.MatchString(s.Body) {
 				continue
 			}
-			n := bench{name: b.name, until: b.until(s.Body, s.At), why: strings.ReplaceAll(firstLine(s.Body, 200), "\t", " ")}
+			n := bench{name: b.name, until: b.until(s.Body, s.At), why: firstLine(s.Body, 200), kind: limitBench}
 			if n.until > now.Local().Format(benchStamp) && writeBench(n) {
 				out = append(out, n)
 			}
@@ -923,42 +1006,25 @@ func benchNotices(p pr, now time.Time) []bench {
 // line holds n's day or a later one, so a bench is never shortened, and is
 // whether it did.
 func writeBench(n bench) bool {
-	data, _ := os.ReadFile(benchFile())
-	var lines []string
-	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
-		f := strings.Split(line, "\t")
-		if f[0] == n.name && len(f) > 1 && f[1] >= n.until {
+	var bs []bench
+	for _, b := range readBenches() {
+		if b.name == n.name && b.until >= n.until {
 			return false
 		}
-		if line != "" && f[0] != n.name {
-			lines = append(lines, line)
+		if b.name != n.name {
+			bs = append(bs, b)
 		}
 	}
-	lines = append(lines, n.name+"\t"+n.until+"\t"+n.why)
-	if os.MkdirAll(stateDir(), 0o755) != nil {
-		return false
-	}
-	if !strings.HasPrefix(n.why, silentWhy) {
+	if n.kind != silentBench {
 		forget(n.name) // a silence's why names its ask, so a new one is said anyway
 	}
-	return os.WriteFile(benchFile(), []byte(strings.Join(lines, "\n")+"\n"), 0o644) == nil
+	return writeBenches(append(bs, n)) == nil
 }
 
-// liftBench drops name's line from benchFile, unless it is a silence bench
-// (silentWhy), which the bot's quota says nothing about.
+// liftBench drops name's bench from benchFile, unless it is a silence,
+// which the bot's quota says nothing about.
 func liftBench(name string) {
-	data, err := os.ReadFile(benchFile())
-	if err != nil {
-		return
-	}
-	var lines []string
-	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
-		f := strings.Split(line, "\t")
-		if line != "" && (f[0] != name || len(f) > 2 && strings.HasPrefix(f[2], silentWhy)) {
-			lines = append(lines, line)
-		}
-	}
-	_ = os.WriteFile(benchFile(), []byte(strings.Join(lines, "\n")+"\n"), 0o644)
+	_ = writeBenches(slices.DeleteFunc(readBenches(), func(b bench) bool { return b.name == name && b.kind != silentBench }))
 }
 
 // unreviewedNote starts the comment that says a PR merged with no bot review.

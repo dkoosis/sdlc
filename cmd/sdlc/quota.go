@@ -22,6 +22,7 @@ import (
 // seconds of the window they describe (0 when the vendor gives none).
 type quota struct {
 	name, state, until, why string
+	unpaid                  bool // benched for an unpaid plan, not spent quota
 	at                      time.Time
 	used                    float64
 	resets                  string
@@ -56,7 +57,7 @@ func checkQuotas(ctx context.Context, now time.Time) {
 	for _, q := range readQuotas() {
 		last[q.name] = q
 	}
-	var lines []string
+	var lines [][]string
 	for _, q := range qs {
 		if p, ok := last[q.name]; ok && q.state == "unknown" && q.resets == "" && p.resets != "" {
 			if to, err := resetTime(p.resets); err == nil && to.After(now) {
@@ -72,7 +73,7 @@ func checkQuotas(ctx context.Context, now time.Time) {
 		if q.window > 0 {
 			window = strconv.FormatInt(q.window, 10)
 		}
-		lines = append(lines, strings.Join([]string{q.name, q.state, q.until, q.why, q.at.Format(time.RFC3339), used, q.resets, pages[q.name], window}, "\t"))
+		lines = append(lines, []string{q.name, q.state, q.until, q.why, q.at.Format(time.RFC3339), used, q.resets, pages[q.name], window})
 		if q.state == "usable" {
 			// the vendor says the bot has quota, so a quota bench ends now,
 			// not at the end of its reset day; a silence bench stays
@@ -80,12 +81,14 @@ func checkQuotas(ctx context.Context, now time.Time) {
 			forget(q.name) // a bench, as for silence, is said once all the same
 		}
 		if q.state == "benched" && q.until > now.Local().Format(benchStamp) {
-			writeBench(bench{name: q.name, until: q.until, why: q.why})
+			kind := quotaBench
+			if q.unpaid {
+				kind = unpaidBench
+			}
+			writeBench(bench{name: q.name, until: q.until, why: q.why, kind: kind})
 		}
 	}
-	if os.MkdirAll(filepath.Dir(quotaFile()), 0o755) == nil {
-		_ = os.WriteFile(quotaFile(), []byte(strings.Join(lines, "\n")+"\n"), 0o644)
-	}
+	_ = writeLines(quotaFile(), lines)
 }
 
 // copilotQuota reads gh api /copilot_internal/user (undocumented): no
@@ -416,7 +419,7 @@ func cubicQuota(ctx context.Context, now time.Time) quota {
 	// an unpaid plan is benched a day at a time: each check benches it again
 	// until it is paid
 	if s.Status != "active" || s.Flex.Failed {
-		q.state, q.until = "benched", now.AddDate(0, 0, 1).Format(time.DateOnly)
+		q.state, q.until, q.unpaid = "benched", now.AddDate(0, 0, 1).Format(time.DateOnly), true
 		q.why = fmt.Sprintf("the %s plan is unpaid, status %s, failed payment %t: pay it on cubic's billing page, %s", s.Plan, s.Status, s.Flex.Failed, pages[cubic.name])
 		return q
 	}
@@ -440,10 +443,8 @@ func cubicQuota(ctx context.Context, now time.Time) quota {
 // readQuotas is quotaFile's lines, as checkQuotas last wrote them. No file,
 // none.
 func readQuotas() []quota {
-	data, _ := os.ReadFile(quotaFile())
 	var qs []quota
-	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
-		f := strings.Split(line, "\t")
+	for _, f := range readLines(quotaFile()) {
 		if len(f) < 5 {
 			continue
 		}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -452,16 +453,16 @@ func TestBenchNotices(t *testing.T) {
 		want       string
 	}{
 		{"cubic names its day", "", pr{Comments: []say{from(cubic.login, cubicSays, now)}},
-			"cubic\t2026-10-23\tcubic can't start this review because your workspace has reached its monthly review limit.\n"},
+			"cubic\t2026-10-23\tcubic can't start this review because your workspace has reached its monthly review limit.\tlimit\n"},
 		{"codex names none: 7 days from its comment", "", pr{Comments: []say{from(codex.login, codexSays, now.AddDate(0, 0, -3))}},
-			"codex\t2026-10-17\t" + codexSays + "\n"},
+			"codex\t2026-10-17\t" + codexSays + "\tlimit\n"},
 		{"copilot's refusal for quota: the 1st of next month", "", pr{Reviews: []say{from(copilot.login, "Copilot was unable to review this pull request because the user has exceeded their premium request quota.", now)}},
-			"copilot\t2026-11-01\tCopilot was unable to review this pull request because the user has exceeded their premium request quota.\n"},
+			"copilot\t2026-11-01\tCopilot was unable to review this pull request because the user has exceeded their premium request quota.\tlimit\n"},
 		{"anyone else quoting it: no one", "", pr{Comments: []say{from("dkoosis", "> "+cubicSays, now), from(codex.login, "> "+cubicSays, now)}}, ""},
 		{"a notice whose day has come: no one", "", pr{Comments: []say{from(codex.login, codexSays, now.AddDate(0, 0, -8))}}, ""},
 		{"a later bench is not shortened", "codex\t2026-12-01\n", pr{Comments: []say{from(codex.login, codexSays, now)}}, "codex\t2026-12-01\n"},
 		{"an earlier one is replaced, others kept", "codex\t2026-10-14\ncubic\t2026-10-30\n", pr{Comments: []say{from(codex.login, codexSays, now)}},
-			"cubic\t2026-10-30\ncodex\t2026-10-20\t" + codexSays + "\n"},
+			"cubic\t2026-10-30\t\tlimit\ncodex\t2026-10-20\t" + codexSays + "\tlimit\n"},
 	}
 	for _, tt := range tests {
 		dir := t.TempDir()
@@ -626,5 +627,31 @@ func TestReviewersNamesQuotaAndNotice(t *testing.T) {
 		if !strings.Contains(doc, w) {
 			t.Errorf("REVIEWERS.md does not name %s", w)
 		}
+	}
+}
+
+// What sdlc does with a bench turns on its kind, not its why's wording: a
+// limit notice that reads like a silence is still lifted when the quota
+// check finds the bot usable. A line written before benchFile had a kind
+// reads by its why, as it did then (sdlc-nyf5).
+func TestBenchKind(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	now := time.Date(2026, 10, 18, 14, 0, 0, 0, time.Local)
+	must(t, os.MkdirAll(filepath.Join(dir, "sdlc"), 0o755))
+	must(t, os.WriteFile(benchFile(), []byte("codex\t2026-10-19\thas not reviewed this week's PRs: limit reached\tlimit\n"+
+		"copilot\t2026-10-19\thas not reviewed #9 since it was asked on Oct 18 at 09:00\n"+
+		"cubic\t2026-10-19\tthe pro plan is unpaid: pay it at "+pages["cubic"]+"\n"), 0o644))
+	kinds := map[string]string{}
+	for _, b := range benches(now) {
+		kinds[b.name] = b.kind
+	}
+	if want := map[string]string{"codex": limitBench, "copilot": silentBench, "cubic": unpaidBench}; !maps.Equal(kinds, want) {
+		t.Errorf("kinds: got %v, want %v", kinds, want)
+	}
+	liftBench("codex")
+	liftBench("copilot")
+	if got := benched(now); got["codex"] || !got["copilot"] {
+		t.Errorf("after the check finds both usable: got %v, want copilot's silence alone", got)
 	}
 }
