@@ -365,7 +365,8 @@ func TestTidyKeepsWorktreeItCannotRead(t *testing.T) {
 }
 
 // A worktree under .claude/worktrees whose PR merged or closed goes, its
-// uncommitted changes saved to refs/wip/<branch>; one with no PR stays.
+// uncommitted changes saved to refs/wip/<branch>; one with no PR, or with an
+// open PR after a closed one, stays.
 func TestTidySavesWorkOfDoneWorktrees(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -383,8 +384,8 @@ func TestTidySavesWorkOfDoneWorktrees(t *testing.T) {
 	git(root, "clone", "-q", origin, work)
 	git(work, "commit", "-q", "--allow-empty", "-m", "one")
 	git(work, "push", "-q", "origin", "main")
-	prs := map[string]string{"merged": "merged", "closed": "closed"}
-	for _, b := range []string{"merged", "closed", "open"} {
+	prs := map[string][]string{"merged": {"merged"}, "closed": {"closed"}, "reopened": {"closed", "open"}}
+	for _, b := range []string{"merged", "closed", "reopened", "none"} {
 		wt := work + "/.claude/worktrees/" + b
 		git(work, "worktree", "add", "-q", wt, "-b", b, "main")
 		git(wt, "push", "-q", "-u", "origin", b)
@@ -394,7 +395,7 @@ func TestTidySavesWorkOfDoneWorktrees(t *testing.T) {
 	}
 	head := git(work, "rev-parse", "main")
 	removed, kept, err := tidy(ctx, work, func(b, state string) []string {
-		if prs[b] == state {
+		if slices.Contains(prs[b], state) {
 			return []string{head}
 		}
 		return nil
@@ -410,7 +411,9 @@ func TestTidySavesWorkOfDoneWorktrees(t *testing.T) {
 			t.Errorf("refs/wip/%s:wip.txt = %q, want %q", b, got, b)
 		}
 	}
-	if !slices.Contains(kept, "uncommitted changes in worktree "+work+"/.claude/worktrees/open") {
-		t.Errorf("kept = %q, want the open worktree", kept)
+	for _, b := range []string{"reopened", "none"} {
+		if !slices.Contains(kept, "uncommitted changes in worktree "+work+"/.claude/worktrees/"+b) {
+			t.Errorf("kept = %q, want the %s worktree", kept, b)
+		}
 	}
 }

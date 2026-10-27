@@ -31,11 +31,11 @@ func (t *tidier) git(args ...string) (string, error) {
 // tidy leaves the checkout in dir matching origin/main: it deletes the
 // branches whose PR is merged or whose upstream is gone, removes every
 // worktree but dir, and moves main up to origin/main. Work not on GitHub
-// (changes, a stash, commits no remote has and main lacks) is never touched;
-// tidy names it.
-// prs gives the head commits of a branch's PRs in a state (merged, closed).
-// A worktree under .claude/worktrees whose PR merged or closed goes even with
-// uncommitted changes, which it first saves to refs/wip/<branch>. With no origin
+// (changes, a stash, commits no remote has and main lacks) is never lost;
+// tidy names it. prs gives the head commits of a branch's PRs in a state
+// (merged, closed, open). A worktree under .claude/worktrees whose PR merged
+// or closed, with none open, goes even with uncommitted changes, which tidy
+// first saves to refs/wip/<branch>. With no origin
 // there is nothing to tidy against; tidy says so and touches nothing.
 // It keeps the worktree it runs in, every locked one, and every one occupied
 // says a session may be in (nil: none). Unattended, it never switches the
@@ -116,10 +116,10 @@ func (t *tidier) worktrees() error {
 	return nil
 }
 
-// done reports whether wt is one of sdlc's worktrees and its branch's PR
-// merged or closed.
+// done reports whether wt is one of sdlc's worktrees and its branch has a
+// merged or closed PR and no open one.
 func (t *tidier) done(wt, branch string) bool {
-	if branch == "" || filepath.Dir(wt) != filepath.Join(t.dir, ".claude", "worktrees") {
+	if branch == "" || filepath.Dir(wt) != filepath.Join(t.dir, ".claude", "worktrees") || len(t.prs(branch, "open")) > 0 {
 		return false
 	}
 	return len(t.prs(branch, "merged")) > 0 || len(t.prs(branch, "closed")) > 0
