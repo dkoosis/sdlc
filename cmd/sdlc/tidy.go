@@ -126,7 +126,8 @@ func (t *tidier) done(wt, branch string) bool {
 }
 
 // saveWIP saves worktree wt's uncommitted changes, untracked files too, as a
-// stash commit at refs/wip/<branch>, which outlives the worktree.
+// stash commit at refs/wip/<branch>, which outlives the worktree. An earlier
+// save there stays reachable, as a parent of the new one.
 func (t *tidier) saveWIP(wt, branch string) error {
 	if _, err := command(t.ctx, "git", "-C", wt, "add", "-A"); err != nil {
 		return err
@@ -135,7 +136,13 @@ func (t *tidier) saveWIP(wt, branch string) error {
 	if err != nil {
 		return err
 	}
-	_, err = t.git("update-ref", "refs/wip/"+branch, sha)
+	ref := "refs/wip/" + branch
+	if prev, err := t.git("rev-parse", "-q", "--verify", ref); err == nil {
+		if sha, err = t.git("commit-tree", sha+"^{tree}", "-p", sha, "-p", prev, "-m", "wip "+branch); err != nil {
+			return err
+		}
+	}
+	_, err = t.git("update-ref", ref, sha)
 	if err == nil {
 		t.removed = append(t.removed, fmt.Sprintf("changes in worktree %s, saved to refs/wip/%s", wt, branch))
 	}

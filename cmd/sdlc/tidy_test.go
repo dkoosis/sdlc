@@ -394,12 +394,13 @@ func TestTidySavesWorkOfDoneWorktrees(t *testing.T) {
 		}
 	}
 	head := git(work, "rev-parse", "main")
-	removed, kept, err := tidy(ctx, work, func(b, state string) []string {
+	byState := func(b, state string) []string {
 		if slices.Contains(prs[b], state) {
 			return []string{head}
 		}
 		return nil
-	}, true, nil, true)
+	}
+	removed, kept, err := tidy(ctx, work, byState, true, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -415,5 +416,21 @@ func TestTidySavesWorkOfDoneWorktrees(t *testing.T) {
 		if !slices.Contains(kept, "uncommitted changes in worktree "+work+"/.claude/worktrees/"+b) {
 			t.Errorf("kept = %q, want the %s worktree", kept, b)
 		}
+	}
+
+	// built again on the same branch and closed again, its second save keeps the first
+	wt := work + "/.claude/worktrees/merged"
+	git(work, "worktree", "add", "-q", wt, "merged")
+	if err := os.WriteFile(wt+"/wip.txt", []byte("again"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = tidy(ctx, work, byState, true, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := git(work, "show", "refs/wip/merged:wip.txt"); got != "again" {
+		t.Errorf("refs/wip/merged:wip.txt = %q, want again", got)
+	}
+	if got := git(work, "show", "refs/wip/merged^2:wip.txt"); got != "merged" {
+		t.Errorf("refs/wip/merged^2:wip.txt = %q, want the first save, merged", got)
 	}
 }
