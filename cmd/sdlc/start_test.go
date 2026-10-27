@@ -62,7 +62,12 @@ func TestScenarioStartRefuses(t *testing.T) {
 		{"uncommitted", "uncommitted changes", func(w *world, _ string) { w.write("work/main.go", "package main\n// edited\n") }},
 		{"closed", "is closed", func(w *world, bead string) { w.bd("close", bead) }},
 		{"claimed", "already claimed", func(w *world, bead string) { w.bd("update", bead, "--claim", "--actor", "someone") }},
-		{"worktree refused", "Not a directory", func(w *world, bead string) { w.write("work/.claude/worktrees/"+bead+"-build-it", "") }},
+		{"not a worktree", "is not a worktree", func(w *world, bead string) { w.write("work/.claude/worktrees/"+bead+"-build-it/x", "") }},
+		{"worktree edited", "has uncommitted changes", func(w *world, bead string) {
+			dir := w.work + "/.claude/worktrees/" + bead + "-build-it"
+			w.git("worktree", "add", "-q", "--detach", dir, "main")
+			w.write("work/.claude/worktrees/"+bead+"-build-it/main.go", "package main\n// edited\n")
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorld(t)
@@ -71,7 +76,7 @@ func TestScenarioStartRefuses(t *testing.T) {
 			claim := func() string {
 				return w.must(w.work, "sh", "-c", "bd show "+bead+" --json | jq -c '.[0] | [.status, .assignee]'")
 			}
-			before := claim()
+			before, trees := claim(), w.git("worktree", "list")
 			out, err := w.sdlc("", "start", bead)
 			if err == nil || !strings.Contains(out, c.want) {
 				t.Errorf("want a refusal naming %q: got %v\n%s", c.want, err, out)
@@ -79,7 +84,7 @@ func TestScenarioStartRefuses(t *testing.T) {
 			if got := w.git("branch", "--list", bead+"-*"); w.git("branch", "--show-current") != "main" || got != "" {
 				t.Errorf("want main and no new branch: on %q, made %q", w.git("branch", "--show-current"), got)
 			}
-			if got := w.git("worktree", "list"); strings.Count(got, "\n") != 0 {
+			if got := w.git("worktree", "list"); got != trees {
 				t.Errorf("want no new worktree: got\n%s", got)
 			}
 			if after := claim(); after != before {
@@ -110,6 +115,22 @@ func TestScenarioStartResumes(t *testing.T) {
 	}
 	if got := w.must(w.work+"/.claude/worktrees/"+bead+"-build-it", "git", "rev-parse", "HEAD"); got != half {
 		t.Errorf("HEAD is %s, want the branch's commit %s", got, half)
+	}
+}
+
+// A bead whose branch is checked out in a worktree elsewhere, as an
+// earlier start or dk left it, is taken up there (sdlc-i5kk.3).
+func TestScenarioStartTakesUpCheckedOutBranch(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	dir := w.dir + "/elsewhere"
+	w.git("worktree", "add", "-q", "-b", bead+"-build-it", dir, "main")
+	out, err := w.sdlc("", "start", bead)
+	if err != nil || !strings.Contains(out, "EnterWorktree path="+dir) {
+		t.Fatalf("start did not take up the branch in %s: %v\n%s", dir, err, out)
+	}
+	if got := w.git("branch", "--show-current"); got != "main" {
+		t.Errorf("the main checkout is on %q, want main", got)
 	}
 }
 
