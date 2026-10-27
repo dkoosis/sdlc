@@ -11,7 +11,7 @@ An SDLC is a state machine with a goal. At the start of every session, an agent 
 ## Non-goals
 
 - A pipeline. Work moves back as well as forward (R3).
-- A report that decides or acts. It proposes; the agent and dk decide (R8). Its only acts are tidy-ups that decide nothing: it closes the beads of merged PRs and refreshes plugins, and only at session start does it mark a bot's note seen. `sdlc sweep` acts, and only on what the report proposes (R18).
+- A report that decides or acts. It proposes; the agent and dk decide (R8). Its only acts are tidy-ups that decide nothing: it closes the beads of merged PRs and refreshes plugins, and only at session start does it mark a bot's note and the rules changed seen. `sdlc sweep` acts, and only on what the report proposes (R18).
 - Loops for the project and for the single bead. Projects, epics and beads each have a goal, shaping, a breakdown, a build and a check, but we build for the epic first and extend up or down only when use shows the need.
 - Carrying sdlc-old over whole. A piece comes across only when it earns its place.
 - False precision in alignment (R10).
@@ -109,9 +109,9 @@ Check: `TestSkillsWriteTerseBeads` holds the task exemplar to a `Meets:` line na
 
 Check: `TestBanner`, `TestBannerPRsAndNotes`, `TestNoRemote`, `TestLastRecap` and `TestBannerRecapWithoutEpic`; the tests run with no model and no network. Snipe's risk score is recorded in each rating's reason, not routed on (R16); its code health is not in the report yet (Q2).
 
-**R8.** The report MUST propose one or two next steps, each with its reason and the stage it serves. It MUST NOT take the step: the agent and dk decide. It MAY close the beads of merged PRs and refresh plugins, and at session start (`--hook`) only, mark each bot's note seen, so an agent's lookup never uses up a note dk has not seen. Only `sdlc sweep` takes steps without them, and only the ones the report names (R18).
+**R8.** The report MUST propose one or two next steps, each with its reason and the stage it serves. It MUST NOT take the step: the agent and dk decide. It MAY close the beads of merged PRs and refresh plugins, and at session start (`--hook`) only, mark each bot's note and the rules changed on main seen, so an agent's lookup never uses up one dk has not seen. Only `sdlc sweep` takes steps without them, and only the ones the report names (R18).
 
-Check: `TestNext`, `TestScenarioBannerBotOnce`; the report's `▶ Next (<stage>): …` and `why:` lines.
+Check: `TestNext`, `TestScenarioBannerBotOnce`, `TestScenarioBannerRules`; the report's `▶ Next (<stage>): …` and `why:` lines.
 
 **R24.** The engine MUST read an epic's brief and decision links from bd fields, never from words in a bead's body or comments, except the handoff, which sdlc wrap writes.
 
@@ -148,8 +148,9 @@ Check: `bd list --label needs-dk`.
 - At session start, the session's context MUST get the report and nothing else, except as the next two rules say.
 - At the vault root, the context MUST also get the daily brief instruction.
 - In a repo bd does not track, the context MUST get nothing.
+- The banner dk sees MUST list each rule line changed on main since he last saw it, with its PR, so he reads rules after the merge and can veto one in a message; the session's context does not get the list (dk, 2026-10-27: all 9 of the last 40 PRs rated high were high only for a rule line, and none was reworked).
 
-Check: `TestBanner`, `TestHookSplitsReport`, `TestHookWithoutBeads` and `TestVaultHookAddsDailyBrief`; `hooks/hooks.json` runs it at SessionStart; `bin/sdlc` prints it on demand.
+Check: `TestBanner`, `TestBannerRules`, `TestRulesSince`, `TestScenarioBannerRules`, `TestHookSplitsReport`, `TestHookWithoutBeads` and `TestVaultHookAddsDailyBrief`; `hooks/hooks.json` runs it at SessionStart; `bin/sdlc` prints it on demand.
 
 **R13.** The North Star MUST be found through mnemd by kind and project: the nug of kind `project/north-star` whose `project` is the repo's name. The banner MUST show its ★ headline, linked to the nug in Obsidian, or `north star missing!`.
 
@@ -212,11 +213,11 @@ Goal: maximize value per review dollar. Each PR is rated by how hard it is (R16)
 
 **R16.** How hard: Each PR MUST be rated high, medium, low or none, by the table in `REVIEWERS.md` (Rating), and its rating and reason MUST be on the PR as the `sdlc/review` status on its head commit, so a push is rated again. The rating comes from:
 
-- a rule change (a numbered rule or question in this file or a bullet in it, or a bullet in `AGENTS.md`) or a file on `REVIEWERS.md`'s dk row: high, and the rating names it; an edit to either file that changes no rule is rated like the rest of the PR;
+- a file on `REVIEWERS.md`'s dk row: high, and the rating names it; a rule change (a numbered rule or question in this file or a bullet in it, or a bullet in `AGENTS.md`) is rated like the rest of the PR, and the reason names the rule, since dk reads it after the merge (R12);
 - otherwise the lines of code it changes: none under 25, low from 25 to 100, medium over 100; snipe's risk score is in the reason but rates nothing, as over PRs #331-#390 lines predicted findings and rework better than the score (Spearman +0.45 and +0.23 against +0.33 and +0.20) and no PR scored high (dk, 2026-10-27);
 - a PR that deletes lines from a test is medium or above.
 
-Check: `TestRate`, `TestRules` and `TestScenarioRating`; `gh pr checks <n>` shows the rating.
+Check: `TestRate`, `TestRules`, `TestRulesSince` and `TestScenarioRating`; `gh pr checks <n>` shows the rating.
 
 **R20.** Who is free: sdlc MUST know each reviewer's state before it asks one:
 
@@ -234,7 +235,7 @@ Check: `TestBenched`, `TestBenchNotices`, `TestCubicQuota`, `TestHeadroom`, `Tes
 - none: no one; green CI is enough.
 - low: the pre-push review.
 - medium: a bot under pace, else the pre-push review.
-- high: a bot under pace, else a bot not benched, so a bot ahead of pace reviews only where it matters most, else a Claude review on opus; then dk. A high PR that changes no code and deletes no test goes to dk alone.
+- high, a file on `REVIEWERS.md`'s dk row: a bot under pace, else a bot not benched, so a bot ahead of pace reviews only where it matters most, else a Claude review on opus; then dk. A high PR that changes no code and deletes no test goes to dk alone.
 
 Bots take turns by PR number among those that qualify, so each one's quota lasts the month, and a bot asked keeps the PR until it is benched. A PR opened without `sdlc ship` has no pre-push review and gets a Claude review in its place.
 

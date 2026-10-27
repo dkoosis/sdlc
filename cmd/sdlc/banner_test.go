@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -385,5 +386,104 @@ func TestLastRecap(t *testing.T) {
 	}
 	if got := transcripts("/h", "/Users/dk/Projects/dk/sdlc.x"); got != "/h/.claude/projects/-Users-dk-Projects-dk-sdlc-x" {
 		t.Errorf("transcripts = %q", got)
+	}
+}
+
+// The rules changed on main since dk last looked end the banner he sees,
+// whole or short, a line each cut to the width; with none, nothing (R12).
+func TestBannerRules(t *testing.T) {
+	v := view{star: link{text: "s"}, work: work{branch: "main"}, rules: []ruleChange{
+		{what: "R16 in SPEC.md", prs: []string{"#396", "#398"}, text: "How hard: each PR MUST be rated high, medium, low or none"},
+		{what: "R9 in SPEC.md", prs: []string{"#397"}, text: "removed"},
+	}}
+	want := "\nRules changed since you last looked\nR16 in SPEC.md, #396, #398: How hard: each PR MUST be r…\nR9 in SPEC.md, #397: removed\n"
+	for name, got := range map[string]string{"banner": banner(v, plain, 56), "short": short(v, plain, 56)} {
+		if !strings.HasSuffix(got, want) {
+			t.Errorf("%s\n got %q\nwant suffix %q", name, got, want)
+		}
+	}
+	v.rules = nil
+	if got := banner(v, plain, 56); strings.Contains(got, "Rules changed") {
+		t.Errorf("no rule changed, yet a section: %q", got)
+	}
+}
+
+// rulesSince reads main's commits since the one dk saw: each rule changed
+// once, with each PR that changed it and its line now; a bullet under its
+// rule, before or after; a rule cut as removed; an AGENTS.md bullet by its
+// words, a rewrite as its old line removed and its new one. A seen commit the repo lacks lists none;
+// a read that fails is an error, so seen is kept. rulesSeen keeps a commit
+// per repo.
+func TestRulesSince(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := command(t.Context(), "git", args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	commit := func(subject string, files map[string]string) string {
+		t.Helper()
+		for name, body := range files {
+			must(t, os.WriteFile(name, []byte(body), 0o644))
+		}
+		git("add", "-A")
+		git("commit", "-q", "-m", subject)
+		return git("rev-parse", "HEAD")
+	}
+	git("init", "-q", "-b", "main")
+	seen := commit("one", map[string]string{
+		"SPEC.md":   "# S\n\n**R1.** One.\n\n- a: old.\n\n**R2.** Two.\n\n- b.\n\nCheck: `TestA`.\n",
+		"AGENTS.md": "# A\n\n- Be brief.\n- Never push to main.\n",
+	})
+	commit("feat: R1's bullet (#7)", map[string]string{"SPEC.md": "# S\n\n**R1.** One.\n\n- a: new.\n\n**R2.** Two.\n\n- b.\n\nCheck: `TestA` and `TestB`.\n"})
+	commit("feat: R1 reworded, R2 cut (#8)", map[string]string{"SPEC.md": "# S\n\n**R1.** One, reworded.\n\n- a: new.\n"})
+	tip := commit("docs: agents (#9)", map[string]string{"AGENTS.md": "# A\n\n- Be very brief.\n", "README.md": "x\n"})
+	must(t, os.Mkdir("sub", 0o755))
+	t.Chdir("sub") // a session in a subdirectory reads the root's files
+	got, err := rulesSince(t.Context(), seen, tip)
+	must(t, err)
+	want := []ruleChange{
+		{what: "R1 in SPEC.md", prs: []string{"#7", "#8"}, text: "One, reworded."},
+		{what: "R2 in SPEC.md", prs: []string{"#8"}, text: "removed"},
+		{what: "AGENTS.md", prs: []string{"#9"}, text: "removed: Be brief."},
+		{what: "AGENTS.md", prs: []string{"#9"}, text: "removed: Never push to main."},
+		{what: "AGENTS.md", prs: []string{"#9"}, text: "Be very brief."},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+	t.Chdir(dir)
+	// R1's last bullet cut in one hunk with the rule after it: both named
+	mid := commit("feat: R5 (#10)", map[string]string{"SPEC.md": "# S\n\n**R1.** One, reworded.\n\n- a: new.\n\n**R5.** Five.\n\n- e.\n"})
+	end := commit("feat: cut (#11)", map[string]string{"SPEC.md": "# S\n\n**R1.** One, reworded.\n"})
+	got, err = rulesSince(t.Context(), mid, end)
+	must(t, err)
+	if want := []ruleChange{{what: "R1 in SPEC.md", prs: []string{"#11"}, text: "One, reworded."}, {what: "R5 in SPEC.md", prs: []string{"#11"}, text: "removed"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("one hunk\ngot  %+v\nwant %+v", got, want)
+	}
+	if got, err := rulesSince(t.Context(), tip, tip); got != nil || err != nil {
+		t.Errorf("nothing since tip: %+v %v", got, err)
+	}
+	if got, err := rulesSince(t.Context(), "0000000000000000000000000000000000000000", tip); got != nil || err != nil {
+		t.Errorf("a commit the repo lacks lists none: %+v %v", got, err)
+	}
+	done, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := rulesSince(done, seen, tip); err == nil {
+		t.Error("a read that fails should be an error, so seen is kept")
+	}
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if rulesSeen("/a/.git") != "" {
+		t.Error("no file: nothing seen")
+	}
+	must(t, markRulesSeen("/a/.git", seen))
+	must(t, markRulesSeen("/b/.git", "bbb"))
+	must(t, markRulesSeen("/a/.git", tip))
+	if rulesSeen("/a/.git") != tip || rulesSeen("/b/.git") != "bbb" {
+		t.Errorf("seen: %q", readLines(rulesSeenFile()))
 	}
 }

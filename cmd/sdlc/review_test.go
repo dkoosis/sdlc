@@ -51,7 +51,7 @@ var posted = by("dkoosis", "Review: claude/sonnet\n\nnone found")
 func TestAwaitsClaude(t *testing.T) {
 	rotating(t)
 	all := map[string]bool{"cubic": true, "codex": true, "copilot": true}
-	high := pr{Number: 3, Rules: "R16 in SPEC.md", Score: at(0.5), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}}
+	high := pr{Number: 3, Rating: dkHigh, Score: at(0.5), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}}
 	with := func(p pr, reviews ...say) pr { p.Reviews = reviews; return p }
 	tests := []struct {
 		name, want string
@@ -112,14 +112,14 @@ func TestReviewer(t *testing.T) {
 		{"low and small: no one", pr{Score: at(0.1), Files: code(24)}, nil, ""},
 		{"low: claude, not a bot", pr{Number: 4, Score: at(0.1), Files: code(25)}, nil, "claude"},
 		{"medium: claude, not a bot", pr{Number: 4, Score: at(0.3), Files: code(101)}, nil, "claude"},
-		{"high, PR 3: cubic's turn", pr{Number: 3, Rules: "R16 in SPEC.md", Files: code(3)}, nil, "cubic"},
-		{"high, PR 4: codex's turn", pr{Number: 4, Rules: "R16 in SPEC.md", Files: code(3)}, nil, "codex"},
-		{"high, PR 5: copilot's turn, then dk", pr{Number: 5, Rules: "R16 in SPEC.md", Files: code(3)}, nil, "copilot"},
-		{"high, codex benched: the two left take turns", pr{Number: 4, Rules: "R16 in SPEC.md", Files: code(3)}, map[string]bool{"codex": true}, "cubic"},
-		{"high, codex benched: copilot on the next", pr{Number: 5, Rules: "R16 in SPEC.md", Files: code(3)}, map[string]bool{"codex": true}, "copilot"},
-		{"high, cubic benched: codex on cubic's turn", pr{Number: 6, Rules: "R16 in SPEC.md", Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
-		{"high, cubic and codex benched: copilot on its own", pr{Number: 4, Rules: "R16 in SPEC.md", Files: code(3)}, map[string]bool{"cubic": true, "codex": true}, "copilot"},
-		{"high, every bot benched: claude, then dk", pr{Number: 5, Rules: "R16 in SPEC.md", Files: code(3)}, all, "claude"},
+		{"high, PR 3: cubic's turn", pr{Number: 3, Rating: dkHigh, Files: code(3)}, nil, "cubic"},
+		{"high, PR 4: codex's turn", pr{Number: 4, Rating: dkHigh, Files: code(3)}, nil, "codex"},
+		{"high, PR 5: copilot's turn, then dk", pr{Number: 5, Rating: dkHigh, Files: code(3)}, nil, "copilot"},
+		{"high, codex benched: the two left take turns", pr{Number: 4, Rating: dkHigh, Files: code(3)}, map[string]bool{"codex": true}, "cubic"},
+		{"high, codex benched: copilot on the next", pr{Number: 5, Rating: dkHigh, Files: code(3)}, map[string]bool{"codex": true}, "copilot"},
+		{"high, cubic benched: codex on cubic's turn", pr{Number: 6, Rating: dkHigh, Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
+		{"high, cubic and codex benched: copilot on its own", pr{Number: 4, Rating: dkHigh, Files: code(3)}, map[string]bool{"cubic": true, "codex": true}, "copilot"},
+		{"high, every bot benched: claude, then dk", pr{Number: 5, Rating: dkHigh, Files: code(3)}, all, "claude"},
 		{"low, every bot benched: claude", pr{Number: 3, Score: at(0.1), Files: code(25)}, all, "claude"},
 		{"low and small, every bot benched: no one", pr{Score: at(0.1), Files: code(24)}, all, ""},
 		{"a rule, markdown only, every bot benched: no bot", pr{Rules: "R9 in SPEC.md", Files: []file{{Path: "SPEC.md", Additions: 40}}}, all, ""},
@@ -132,7 +132,7 @@ func TestReviewer(t *testing.T) {
 		{"medium, pre-push named only in prose: claude", pr{Number: 4, Score: at(0.3), Files: code(101), Body: "Ship writes the ## Pre-push review section."}, nil, "claude"},
 		{"medium, pre-push review did not run: claude", pr{Number: 4, Score: at(0.3), Files: code(101), Body: "Did it.\n\n## Pre-push review\n\nreview did not run: claude printed no findings to read\nrated medium\n"}, nil, "claude"},
 		{"medium, pre-push review, CRLF body: no one", pr{Number: 4, Score: at(0.3), Files: code(101), Body: strings.ReplaceAll(prePushBody, "\n", "\r\n")}, nil, ""},
-		{"high, pre-push review: still the PR's turn", pr{Number: 3, Rules: "R16 in SPEC.md", Files: code(3), Body: prePushBody}, nil, "cubic"},
+		{"high, pre-push review: still the PR's turn", pr{Number: 3, Rating: dkHigh, Files: code(3), Body: prePushBody}, nil, "cubic"},
 		{"no score, no code: no one", pr{Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
 	}
 	for _, tt := range tests {
@@ -162,7 +162,7 @@ func TestReviewerHeadroom(t *testing.T) {
 	medium := pr{Number: 4, Score: at(0.3), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 101}}, Body: prePushBody}
 	asked := medium
 	asked.Comments = []say{by("dkoosis", cubic.ask)}
-	highPR := func(n int) pr { h := medium; h.Number, h.Rules = n, "R16 in SPEC.md"; return h }
+	highPR := func(n int) pr { h := medium; h.Number, h.Rating = n, dkHigh; return h }
 	highAsked := highPR(4)
 	highAsked.Comments = []say{by("dkoosis", cubic.ask)}
 	low := medium
@@ -206,8 +206,11 @@ func TestReviewerHeadroom(t *testing.T) {
 func TestRate(t *testing.T) {
 	code := func(lines int) []file { return []file{{Path: "cmd/sdlc/next.go", Additions: lines}} }
 	for want, p := range map[string]pr{
-		"high: it changes R16 in SPEC.md, which only dk reviews":                                                            {Rules: "R16 in SPEC.md", Score: at(0.1), Files: []file{{Path: "SPEC.md", Additions: 1}}},
-		"high: it changes a rule in AGENTS.md, which only dk reviews; snipe scores it 0.10 and it changes 3 lines of code":  {Rules: "a rule in AGENTS.md", Score: at(0.1), Files: append(code(3), file{Path: "AGENTS.md", Additions: 1})},
+		// a rule change rates on its code; dk reads it after the merge (rulesSince)
+		"none: it changes R16 in SPEC.md; snipe scores it 0.10 and it changes 10 lines of code":                             {Rules: "R16 in SPEC.md", Score: at(0.1), Files: append(code(10), file{Path: "SPEC.md", Additions: 1})},
+		"low: it changes R16 in SPEC.md; snipe scores it 0.10 and it changes 50 lines of code":                              {Rules: "R16 in SPEC.md", Score: at(0.1), Files: append(code(50), file{Path: "SPEC.md", Additions: 1})},
+		"none: it changes a rule in AGENTS.md; snipe scores it 0.10 and it changes 3 lines of code":                         {Rules: "a rule in AGENTS.md", Score: at(0.1), Files: append(code(3), file{Path: "AGENTS.md", Additions: 1})},
+		"high: it changes Makefile, which only dk reviews; snipe scores it 0.10 and it changes 4 lines of code":             {Rules: "R16 in SPEC.md", Score: at(0.1), Files: append(code(3), file{Path: "Makefile", Additions: 1})},
 		"high: it changes CLAUDE.md, which only dk reviews":                                                                 {Score: at(0.1), Files: []file{{Path: "CLAUDE.md", Additions: 1}}},
 		"none: snipe scores it 0.10 and it changes 0 lines of code":                                                         {Score: at(0.1), Files: []file{{Path: "SPEC.md", Additions: 1}}},
 		"none: snipe scores it 0.90 and it changes 3 lines of code":                                                         {Score: at(0.9), Files: code(3)},
@@ -281,7 +284,7 @@ func TestLeavesOnly(t *testing.T) {
 // codex's running summary must not pass.
 func TestAwaits(t *testing.T) {
 	rotating(t)
-	high := pr{Rules: "R16 in SPEC.md", Score: at(0.5), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}}
+	high := pr{Rating: dkHigh, Score: at(0.5), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}}
 	with := func(comments, reviews []say) pr {
 		p := high
 		p.Comments, p.Reviews = comments, reviews
@@ -359,7 +362,7 @@ func TestSilenceBenches(t *testing.T) {
 		return s
 	}
 	with := func(comments ...say) pr {
-		return pr{Rules: "R16 in SPEC.md", Score: at(0.5), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}, Comments: comments}
+		return pr{Rating: dkHigh, Score: at(0.5), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}, Comments: comments}
 	}
 	tests := []struct {
 		name      string
@@ -664,3 +667,6 @@ func TestBenchKind(t *testing.T) {
 		t.Errorf("after the check finds both usable: got %v, want copilot's silence alone", got)
 	}
 }
+
+// dkHigh is the rating of a PR that touches a file only dk reviews.
+const dkHigh = "high: it changes Makefile, which only dk reviews"
