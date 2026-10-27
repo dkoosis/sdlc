@@ -234,7 +234,7 @@ Check: `TestBenched`, `TestBenchNotices`, `TestCubicQuota`, `TestHeadroom`, `Tes
 - none: no one; green CI is enough.
 - low: the pre-push review.
 - medium: a bot under pace, else the pre-push review.
-- high: a bot not benched, else a Claude review on opus; then dk. A high PR that changes no code and deletes no test goes to dk alone.
+- high: a bot under pace, else a bot not benched, so a bot ahead of pace reviews only where it matters most, else a Claude review on opus; then dk. A high PR that changes no code and deletes no test goes to dk alone.
 
 Bots take turns by PR number among those that qualify, so each one's quota lasts the month, and a bot asked keeps the PR until it is benched. A PR opened without `sdlc ship` has no pre-push review and gets a Claude review in its place.
 
