@@ -83,6 +83,7 @@ func outcomes(ctx context.Context) (string, error) {
 	b.WriteString(shapeLines(prs, rework, byID))
 	b.WriteString(addressed(own, all, remarks, commits))
 	b.WriteString(escaped(prs, remarks, t.done, es))
+	b.WriteString(simplified(all))
 	b.WriteString(followed(hs, byID, all, now))
 	for _, line := range paces(now, true) {
 		b.WriteString(line + "\n")
@@ -96,7 +97,13 @@ func outcomes(ctx context.Context) (string, error) {
 		return "", err
 	}
 	ss := readSessions(transcripts(os.Getenv("HOME"), dir), now)
-	b.WriteString(starLines(ctx, recent, reworked(recent, undone, blamed(all, wide)), valueMeasure(ss, closed, now), rightWork(ss, all, closed, now), asksMeasure(ss, now), now))
+	b.WriteString(starLines(
+		valueMeasure(ss, closed, now),
+		rightWork(ss, all, closed, now),
+		reworkMeasure(recent, reworked(recent, undone, blamed(all, wide)), now),
+		asksMeasure(ss, now),
+		sizeMeasure(ctx, now),
+	))
 	return b.String(), nil
 }
 
@@ -358,6 +365,34 @@ var fees = map[string]float64{cubic.name: 40, codex.name: 20, copilot.name: 10}
 // the read's model, cost, findings, and how many were fixed and declined.
 var prePush = regexp.MustCompile(`(?m)^\w+, \$(\d+\.\d+): (\d+) findings, (\d+) fixed, (\d+) declined`)
 
+// simplifyLine finds, in a PR body's Simplify section (simplifySection),
+// each read's model, cost and suggestions. A line with no model, from
+// before the trial on two models, is haiku's.
+var simplifyLine = regexp.MustCompile(`(?m)^simplify(?: (\w+))?, \$(\d+\.\d+): (\d+) suggestions`)
+
+// simplified is a line for each of simplifyModels' simplify reads on the
+// newest ownWindow PRs of prs (newest first) whose body has its line: how
+// many suggestions it made, and what it cost.
+func simplified(prs []pr) string {
+	n, made, cost := map[string]int{}, map[string]int{}, map[string]float64{}
+	for _, p := range prs {
+		for _, m := range simplifyLine.FindAllStringSubmatch(p.Body, -1) {
+			model := cmp.Or(m[1], "haiku")
+			if n[model] == ownWindow {
+				continue
+			}
+			dollars, _ := strconv.ParseFloat(m[2], 64)
+			k, _ := strconv.Atoi(m[3])
+			n[model], made[model], cost[model] = n[model]+1, made[model]+k, cost[model]+dollars
+		}
+	}
+	var b strings.Builder
+	for _, model := range simplifyModels {
+		fmt.Fprintf(&b, "simplify %s, on %d PRs: %d suggestions, $%.2f\n", model, n[model], made[model], cost[model])
+	}
+	return b.String()
+}
+
 // tally is, for each reviewer with a finding on prs, its findings, how
 // many were addressed and how many declined, and what its reviews cost.
 type tally struct {
@@ -402,7 +437,7 @@ func count(prs, all []pr, remarks map[int][]remark, commits map[int][]change) ta
 			name := r.reviewer()
 			found[name]++
 			switch {
-			case slices.ContainsFunc(commits[p.Number], func(c change) bool { return c.at.After(r.At) && near(changed(c.diff)[r.Path], r.Line) }):
+			case slices.ContainsFunc(commits[p.Number], func(c change) bool { return c.at.After(r.At) && near(changed(c.diff, nil)[r.Path], r.Line) }):
 				done[name]++
 			case slices.ContainsFunc(remarks[p.Number], func(o remark) bool { return o.ReplyTo == r.ID }):
 				declined[name]++
@@ -727,7 +762,7 @@ func readFixes(ctx context.Context, prs []pr) ([]fix, error) {
 			return nil, err
 		}
 		f := fix{number: p.Number, at: p.MergedAt}
-		for path, hunks := range blamable(diff) {
+		for path, hunks := range changed(diff, blamable) {
 			args := []string{"blame", "--porcelain", "-w"}
 			for _, h := range hunks {
 				args = append(args, "-L", fmt.Sprintf("%d,%d", h.start, h.start+h.n-1))
@@ -752,11 +787,12 @@ var mergedAs = regexp.MustCompile(`(\(#\d+\))$`)
 // many; a run of added lines is 0 lines after the one it follows.
 type hunk struct{ start, n int }
 
-// changed is, for each file a unified diff changes, its hunks, read from
-// the lines inside each "@@" rather than its header, so git's -U0 and
-// GitHub's diffs, with 3 lines of context, read the same. A new file
-// changes no old line.
-func changed(diff string) map[string][]hunk {
+// changed is, for each file a unified diff changes, its hunks of the
+// changed lines keep takes ("-" or "+" in front), or of every changed line
+// when keep is nil, read from the lines inside each "@@" rather than its
+// header, so git's -U0 and GitHub's diffs, with 3 lines of context, read
+// the same. A new file changes no old line.
+func changed(diff string, keep func(path, line string) bool) map[string][]hunk {
 	out, path, old := map[string][]hunk{}, "", 0
 	for line := range strings.Lines(diff) {
 		hs := out[path]
@@ -764,6 +800,7 @@ func changed(diff string) map[string][]hunk {
 		if len(hs) > 0 {
 			last = hs[len(hs)-1]
 		}
+		kept := path != "" && (keep == nil || keep(path, line))
 		switch {
 		case strings.HasPrefix(line, "--- a/"):
 			path = strings.TrimSpace(strings.TrimPrefix(line, "--- a/"))
@@ -778,14 +815,16 @@ func changed(diff string) map[string][]hunk {
 				old++ // a hunk that only adds names the line before it
 			}
 		case strings.HasPrefix(line, "-"):
-			if last.n > 0 && last.start+last.n == old {
+			switch {
+			case !kept:
+			case last.n > 0 && last.start+last.n == old:
 				hs[len(hs)-1].n++
-			} else {
+			default:
 				out[path] = append(hs, hunk{old, 1})
 			}
 			old++
 		case strings.HasPrefix(line, "+"):
-			if path != "" && (len(hs) == 0 || last.start+max(last.n, 1) != old) {
+			if kept && (len(hs) == 0 || last.start+max(last.n, 1) != old) {
 				out[path] = append(hs, hunk{old - 1, 0})
 			}
 		default:
@@ -795,37 +834,13 @@ func changed(diff string) map[string][]hunk {
 	return out
 }
 
-// blamable is, for each file a git diff -U0 changes, the runs of old lines
-// it deleted or changed that a fix can blame (Herbold et al.): code, not
-// in a test or a doc, and not blank or a comment in its file's language.
-func blamable(diff string) map[string][]hunk {
-	out, path, old := map[string][]hunk{}, "", 0
-	for line := range strings.Lines(diff) {
-		switch {
-		case strings.HasPrefix(line, "--- a/"):
-			path = strings.TrimSpace(strings.TrimPrefix(line, "--- a/"))
-			if !code(path) {
-				path = ""
-			}
-		case strings.HasPrefix(line, "--- "):
-			path = "" // a new file
-		case strings.HasPrefix(line, "+++ "):
-		case strings.HasPrefix(line, "@@ -"):
-			_, _ = fmt.Sscanf(line, "@@ -%d", &old)
-		case strings.HasPrefix(line, "-"):
-			text := strings.TrimSpace(line[1:])
-			if path != "" && text != "" && !commented(path, text) && !bumped(path, text) {
-				hs := out[path]
-				if n := len(hs); n > 0 && hs[n-1].start+hs[n-1].n == old {
-					hs[n-1].n++
-				} else {
-					out[path] = append(hs, hunk{old, 1})
-				}
-			}
-			old++
-		}
-	}
-	return out
+// blamable is whether line, a line of path a git diff -U0 changes, is an
+// old line it deleted or changed that a fix can blame (Herbold et al.):
+// code, not in a test or a doc, and not blank or a comment in its file's
+// language.
+func blamable(path, line string) bool {
+	text := strings.TrimSpace(line[1:])
+	return strings.HasPrefix(line, "-") && code(path) && text != "" && !commented(path, text) && !bumped(path, text)
 }
 
 // code is whether path holds code, not a test or a doc: a fix's change to
@@ -882,20 +897,12 @@ func (m *measure) windows(line func(w int, span string) string) {
 	m.now, m.before = line(0, "in the last 30 days"), line(1, "in the 30 before")
 }
 
-// starLines is a line for each North Star measure, in its order: value,
-// from transcripts and bd (valueMeasure); right work, from transcripts
-// (rightWork); rework from prs, those merged in the last 60 days, and what
-// reworked them; asks, from transcripts (asksMeasure); size from git; the
-// rest from transcripts.
-func starLines(ctx context.Context, prs []pr, rework map[int]string, value, right, asks measure, now time.Time) string {
+// starLines is a line for each North Star measure in ms, in its order: its
+// value over the last 30 days and the 30 before, and its note, or why it
+// has no data.
+func starLines(ms ...measure) string {
 	var b strings.Builder
-	for _, m := range []measure{
-		value,
-		right,
-		reworkMeasure(prs, rework, now),
-		asks,
-		sizeMeasure(ctx, now),
-	} {
+	for _, m := range ms {
 		if m.none != "" {
 			fmt.Fprintf(&b, "North Star, %s: no data, %s\n", m.name, m.none)
 			continue

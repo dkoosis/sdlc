@@ -188,8 +188,8 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 	}
 	if cli.Hook {
 		shown = short(v, bannerStyle(), <-width)
-		notes := v.allNotes()
-		v.ack(notes[min(1, len(notes)):]) // short shows only the first
+		_, more := v.shortNotes()
+		v.ack(more)
 	} else {
 		shown = banner(v, bannerStyle(), <-width) // an agent's lookup leaves each note for dk's session start
 	}
@@ -460,6 +460,15 @@ func decode(raw string, v any) error {
 		return fmt.Errorf("json: %w", err)
 	}
 	return nil
+}
+
+// readJSON decodes the JSON file at path into v.
+func readJSON(path string, v any) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return decode(string(data), v)
 }
 
 // ghJSON runs a gh command and decodes its output into v.

@@ -29,7 +29,8 @@ import (
 // has a P1 or P2, or judges an acceptance clause not met, that is neither
 // fixed nor declined (sdlc-c6t.3, R26). Given --commit, it
 // first commits what is staged, so the check and the review read that
-// commit; a refusal after it keeps it.
+// commit; a refusal after it keeps it. After the review, a simplify read
+// on each of simplifyModels says what the diff could cut, in the body and on stdout; it refuses nothing.
 type Ship struct {
 	Commit  string   `type:"existingfile" placeholder:"FILE" help:"A file holding a commit message: commit what is staged with it first."`
 	Closes  []string `required:"" help:"The beads the PR closes, or none."`
@@ -49,6 +50,10 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	}
 	if branch == "main" || branch == "" {
 		return errors.New("not shipped: ship from the work's branch, not main")
+	}
+	root, err := repoRoot(ctx)
+	if err != nil {
+		return err
 	}
 	// make check reads the tree and the push sends HEAD, so the tree must be
 	// HEAD once any --commit is made.
@@ -109,10 +114,10 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 			}
 		}()
 	}
-	if err := bumpPlugins(ctx); err != nil {
+	if err := bumpPlugins(ctx, root); err != nil {
 		return err
 	}
-	if err := makeCheck(ctx); err != nil {
+	if err := makeCheck(ctx, root); err != nil {
 		return err
 	}
 	ticked := string(text)
@@ -120,11 +125,11 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		ticked = open[0].Body
 	}
 	names := tickedTests(ticked)
-	ran, err := clauseTests(ctx, names)
+	ran, err := clauseTests(ctx, root, names)
 	if werr := write(out, ran); err != nil || werr != nil {
 		return cmp.Or(err, werr)
 	}
-	ran, err = s.redFirst(ctx, names)
+	ran, err = s.redFirst(ctx, root, names)
 	if werr := write(out, ran); err != nil || werr != nil {
 		return cmp.Or(err, werr)
 	}
@@ -145,11 +150,16 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		_ = write(out, reviewed)
 		return errors.New("not shipped: fix each in a commit, or ship again with --despite '<finding title or clause>: <why it stands>' for each you decline")
 	}
+	simple, err := simplify(ctx, "origin/main", branch) // reports; never refuses
+	if err != nil {
+		reviewed += "a simplify read failed: " + err.Error() + "\n"
+	}
+	reviewed += simple
 	var body string
 	if fresh {
-		body = withCloses(strings.TrimSpace(string(text))+"\n\n## Pre-push review\n\n"+section, closes)
+		body = withCloses(strings.TrimSpace(string(text))+"\n\n## Pre-push review\n\n"+section+simple, closes)
 	} else {
-		body = withSection(open[0].Body, section)
+		body = withSection(open[0].Body, section+simple)
 	}
 	// A branch rebased on main replaces its own commits. The lease, with
 	// --force-if-includes, still refuses to drop a commit pushed by anyone
@@ -241,26 +251,31 @@ func (s Ship) checkTitle(ctx context.Context, closes []bead) (string, error) {
 }
 
 // withSection is body with its Pre-push review section's text, up to the
-// next blank line, replaced by section; "" when body has no such section.
+// next blank line, and the Simplify section right after it, if any,
+// replaced by section; "" when body has no Pre-push review section.
 func withSection(body, section string) string {
 	const head = "## Pre-push review\n\n"
 	before, after, ok := strings.Cut(body, head)
 	if !ok {
 		return ""
 	}
+	rest := "" // what follows the sections
 	if i := strings.Index(after, "\n\n"); i >= 0 {
-		return before + head + section + after[i+1:]
+		rest = after[i+1:]
 	}
-	return before + head + section
+	if r, ok := strings.CutPrefix(rest, "\n## Simplify\n\n"); ok {
+		rest = ""
+		if i := strings.Index(r, "\n\n"); i >= 0 {
+			rest = r[i+1:]
+		}
+	}
+	return before + head + section + rest
 }
 
-// makeCheck runs make check, in a repo with a Makefile, and when it fails
-// says so with the last 20 lines it printed, the failing target's.
-func makeCheck(ctx context.Context) error {
-	root, err := repoRoot(ctx)
-	if err != nil {
-		return err
-	}
+// makeCheck runs make check in the checkout at root, when it has a
+// Makefile, and when it fails says so with the last 20 lines it printed,
+// the failing target's.
+func makeCheck(ctx context.Context, root string) error {
 	if _, err := os.Stat(filepath.Join(root, "Makefile")); err != nil {
 		return nil // no Makefile, no make check
 	}
@@ -286,17 +301,13 @@ func tickedTests(body string) []string {
 	return slices.Compact(names)
 }
 
-// clauseTests runs names, as one go test in the packages that hold them and without
+// clauseTests runs names, as one go test in the packages under root that hold them and without
 // -short, so the scenarios run too, and refuses the push when one fails, or matches no test,
 // naming it (R29). A run that cannot start, or runs past clauseWait,
 // refuses nothing; what it says says so.
-func clauseTests(ctx context.Context, names []string) (string, error) {
+func clauseTests(ctx context.Context, root string, names []string) (string, error) {
 	if len(names) == 0 {
 		return "", nil
-	}
-	root, err := repoRoot(ctx)
-	if err != nil {
-		return "", err
 	}
 	got, late, err := goTest(ctx, root, names, testDirs(root, names))
 	if late {
@@ -358,12 +369,8 @@ func tail(out string, n int) string {
 // each test is seen red before green (R29). A test that does not build
 // there fails there. A run that cannot start refuses nothing; what it says
 // says so. The worktree is removed after.
-func (s Ship) redFirst(ctx context.Context, names []string) (string, error) {
+func (s Ship) redFirst(ctx context.Context, root string, names []string) (string, error) {
 	diff, err := command(ctx, "git", "diff", "-U0", "origin/main...HEAD", "--", "*_test.go")
-	if err != nil {
-		return "red before green not checked: " + err.Error() + "; shipped unchecked\n", nil
-	}
-	root, err := repoRoot(ctx)
 	if err != nil {
 		return "red before green not checked: " + err.Error() + "; shipped unchecked\n", nil
 	}
@@ -504,18 +511,11 @@ func onMain(ctx context.Context, root string, tests []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dir, err := os.MkdirTemp("", "sdlc-main-")
+	dir, remove, err := lockedWorktree(ctx, "sdlc-main-", "origin/main")
 	if err != nil {
 		return "", err
 	}
-	defer func() {
-		removeLocked(ctx, dir)
-		_ = os.RemoveAll(dir)
-		_, _ = command(context.WithoutCancel(ctx), "git", "worktree", "prune")
-	}()
-	if _, err := command(ctx, "git", "worktree", "add", "-q", "--lock", "--detach", dir, "origin/main"); err != nil {
-		return "", err
-	}
+	defer remove()
 	for _, f := range strings.Fields(files) {
 		b, err := os.ReadFile(filepath.Join(root, f))
 		switch {
@@ -584,8 +584,8 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		Spent float64
 		Seen  []seen
 	}
-	n, _ := os.ReadFile(answered)
-	if json.Unmarshal(n, &st) != nil {
+	if readJSON(answered, &st) != nil {
+		n, _ := os.ReadFile(answered)
 		_, _ = fmt.Sscan(string(n), new(int), &st.Spent) // an older file holds a count and the cost
 	}
 	st.Spent += rd.cost
@@ -680,16 +680,13 @@ func (s Ship) declined(titles ...string) (string, bool) {
 	return "", false
 }
 
-// bumpPlugins readies each plugin the branch changes for its merge: claude
+// bumpPlugins readies each plugin the branch changes, in the checkout at
+// root, for its merge: claude
 // must validate it, and a manifest that names a version gets its patch
 // number bumped, once per branch, in a commit of its own; claude keeps a
 // cached copy whose version did not move. A manifest with no version is
 // versioned by its commit, so every merge moves it.
-func bumpPlugins(ctx context.Context) error {
-	root, err := repoRoot(ctx)
-	if err != nil {
-		return err
-	}
+func bumpPlugins(ctx context.Context, root string) error {
 	diff, _ := command(ctx, "git", "diff", "--name-only", "origin/main...HEAD")
 	var files []file
 	for f := range strings.Lines(diff) {
@@ -726,7 +723,7 @@ func bumpPlugins(ctx context.Context) error {
 	if _, err := command(ctx, "git", append([]string{"-C", root, "add", "--"}, bumped...)...); err != nil {
 		return err
 	}
-	_, err = command(ctx, "git", "-C", root, "commit", "-q", "-m", "chore: bump the version of each plugin this branch changes")
+	_, err := command(ctx, "git", "-C", root, "commit", "-q", "-m", "chore: bump the version of each plugin this branch changes")
 	return err
 }
 
@@ -848,25 +845,36 @@ func claudeReviewAt(ctx context.Context, p pr) (string, float64) {
 	if reviewModels[p.level()] == "" {
 		return claudeReview(ctx, p, "") // rated none: it says so, with no worktree and no claude
 	}
-	dir, err := os.MkdirTemp("", "sdlc-review-")
+	_, err := command(ctx, "git", "fetch", "-q", "origin", p.Base, p.Branch) // the base too, so the diff is p's alone
+	dir, remove := "", func() {}
 	if err == nil {
-		_, err = command(ctx, "git", "fetch", "-q", "origin", p.Base, p.Branch) // the base too, so the diff is p's alone
-	}
-	if err == nil {
-		_, err = command(ctx, "git", "worktree", "add", "-q", "--lock", "--detach", dir, p.Head)
+		dir, remove, err = lockedWorktree(ctx, "sdlc-review-", p.Head)
 	}
 	if err != nil {
-		_ = os.RemoveAll(dir) // no worktree to remove, so the dir goes here
 		return "not reviewed by claude: " + err.Error() + "\n", 0
 	}
-	defer removeLocked(ctx, dir)
+	defer remove()
 	return claudeReview(ctx, p, dir)
 }
 
-// removeLocked removes the temp worktree dir, which is locked so that tidy
-// keeps it while a review or test run reads it; a locked one takes --force twice.
-func removeLocked(ctx context.Context, dir string) {
-	_, _ = command(context.WithoutCancel(ctx), "git", "worktree", "remove", "--force", "--force", dir)
+// lockedWorktree adds a temp worktree of rev, detached and locked so that
+// tidy keeps it while a review or test run reads it, and returns it and the
+// func that removes it; a locked one takes --force twice.
+func lockedWorktree(ctx context.Context, prefix, rev string) (dir string, remove func(), err error) {
+	dir, err = os.MkdirTemp("", prefix)
+	if err != nil {
+		return "", nil, err
+	}
+	remove = func() {
+		_, _ = command(context.WithoutCancel(ctx), "git", "worktree", "remove", "--force", "--force", dir)
+		_ = os.RemoveAll(dir)
+		_, _ = command(context.WithoutCancel(ctx), "git", "worktree", "prune")
+	}
+	if _, err = command(ctx, "git", "worktree", "add", "-q", "--lock", "--detach", dir, rev); err != nil {
+		remove()
+		return "", nil, err
+	}
+	return dir, remove, nil
 }
 
 // postReview posts rd on p as one review from dk's login whose first

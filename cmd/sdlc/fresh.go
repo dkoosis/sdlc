@@ -270,6 +270,17 @@ func reviewPath(branch, ext string) string {
 // branchPR is the diff of HEAD against base as rate reads a PR: the files
 // it changes, snipe's score and the rules it changes.
 func branchPR(ctx context.Context, base string) (pr, error) {
+	p, err := diffFiles(ctx, base)
+	if err != nil {
+		return pr{}, err
+	}
+	p.Score, p.Unscored = score(ctx, base, "HEAD")
+	p.Rules, p.Leaf = rules(ctx, base, "HEAD")
+	return p, nil
+}
+
+// diffFiles is the diff of HEAD against base as a PR with only its files.
+func diffFiles(ctx context.Context, base string) (pr, error) {
 	stat, err := command(ctx, "git", "diff", "--numstat", "--no-renames", base, "HEAD")
 	if err != nil {
 		return pr{}, err
@@ -283,9 +294,128 @@ func branchPR(ctx context.Context, base string) (pr, error) {
 			p.Files = append(p.Files, file{Path: f[2], Additions: add, Deletions: del})
 		}
 	}
-	p.Score, p.Unscored = score(ctx, base, "HEAD")
-	p.Rules, p.Leaf = rules(ctx, base, "HEAD")
 	return p, nil
+}
+
+// simplifyLines is the fewest code lines a diff has for ship's simplify
+// read to run: a smaller one has little to cut (a trial, dk, 2026-10-27).
+const simplifyLines = 25
+
+// suggestion is one cut the simplify read proposes (skills/simplify).
+type suggestion struct {
+	Path string `json:"path"`
+	Line int    `json:"line"`
+	Text string `json:"text"`
+}
+
+// simplifyModels are the models the simplify read runs on, one after the
+// other, so dk can see which earns its cost (a ten-PR trial, dk,
+// 2026-10-27).
+var simplifyModels = []string{"haiku", "opus"}
+
+// cuts is what one simplify read proposed, on model, and what it cost.
+type cuts struct {
+	model string
+	ss    []suggestion
+	cost  float64
+}
+
+// simplify has each of simplifyModels read the diff of HEAD against base as
+// skills/simplify tells it, with reviewTools, so it edits nothing, and
+// returns the PR body's Simplify section, from its heading: for each read
+// that ran, a line for each suggestion, then its model, cost and count, in
+// the form --outcomes reads back (simplified). It returns "" when the diff
+// has under simplifyLines code lines, and an error for each read that
+// fails; ship pushes either way.
+func simplify(ctx context.Context, base, branch string) (string, error) {
+	at, err := command(ctx, "git", "merge-base", base, "HEAD")
+	if err != nil {
+		return "", err
+	}
+	p, err := diffFiles(ctx, at)
+	if err != nil || p.codeLines() < simplifyLines {
+		return "", err
+	}
+	settings, err := sdlcOnly(ctx)
+	if err != nil {
+		return "", err
+	}
+	var rs []cuts
+	var errs []error
+	for _, model := range simplifyModels {
+		r, err := simplifyRead(ctx, base, branch, settings, model)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", model, err))
+			continue
+		}
+		rs = append(rs, r)
+	}
+	if len(rs) == 0 {
+		return "", errors.Join(errs...)
+	}
+	return simplifySection(rs), errors.Join(errs...)
+}
+
+// simplifyRead is one simplify read of the diff of HEAD against base, on
+// model; its log is the branch's .simplify-<model>.log.
+func simplifyRead(ctx context.Context, base, branch, settings, model string) (cuts, error) {
+	ctx, cancel := context.WithTimeout(ctx, reviewWait)
+	defer cancel()
+	argv := []string{"claude", "-p", "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", reviewTools,
+		"--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", settings, "--model", model}
+	log := reviewPath(branch, ".simplify-"+model+".log")
+	f, err := os.Create(log)
+	if err != nil {
+		return cuts{}, err
+	}
+	defer func() { _ = f.Close() }()
+	_, result, cost, err := headless(ctx, "", argv, sdlc.SimplifySkill+"\nThe base is "+base+".\n", f, io.Discard)
+	if err != nil {
+		return cuts{}, fmt.Errorf("claude failed (%w), see %s", err, log)
+	}
+	ss, ok := suggestions(result)
+	if !ok {
+		return cuts{}, errors.New("claude printed no suggestions to read, see " + log)
+	}
+	return cuts{model, ss, cost}, nil
+}
+
+// simplifySection is the PR body's Simplify section for rs, from its
+// heading: each read's suggestions, prefixed by its model, then its line.
+// It ends at a blank line, as the Pre-push review's does (withSection).
+func simplifySection(rs []cuts) string {
+	var b strings.Builder
+	b.WriteString("\n## Simplify\n\n")
+	for _, r := range rs {
+		for _, s := range r.ss {
+			fmt.Fprintf(&b, "- %s %s:%d %s\n", r.model, s.Path, s.Line, oneLine(s.Text))
+		}
+		fmt.Fprintf(&b, "simplify %s, $%.3f: %d suggestions\n", r.model, r.cost, len(r.ss))
+	}
+	return b.String()
+}
+
+// suggestions reads the simplify read's answer: a suggestion on each line
+// that holds a JSON object, and the line done. Other lines are not read.
+// It is not ok when no line gives a suggestion or says done, or a line
+// that holds an object is not a suggestion.
+func suggestions(answer string) (ss []suggestion, ok bool) {
+	for line := range strings.Lines(answer) {
+		line = strings.TrimSpace(line)
+		if line == "done" {
+			ok = true
+			continue
+		}
+		if !strings.HasPrefix(line, "{") {
+			continue
+		}
+		var s suggestion
+		if json.Unmarshal([]byte(line), &s) != nil || s.Path == "" || s.Text == "" {
+			return nil, false
+		}
+		ss, ok = append(ss, s), true
+	}
+	return ss, ok
 }
 
 // findings reads the reviewer's answer: a finding or a clause's verdict on

@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -64,5 +67,100 @@ func TestHeadlessStopsAtLimit(t *testing.T) {
 	_, _, _, err := headless(ctx, "", []string{"claude", "-p"}, "", io.Discard, io.Discard)
 	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 15*time.Second {
 		t.Errorf("got %v after %s", err, time.Since(start))
+	}
+}
+
+// The simplify read's answer is read for suggestion lines and done; a line
+// that holds an object and is not a suggestion makes it unread.
+func TestSuggestions(t *testing.T) {
+	cut := `{"path":"a.go","line":3,"text":"cut it"}`
+	tests := []struct {
+		name, answer string
+		n            int
+		ok           bool
+	}{
+		{"one", cut + "\ndone", 1, true},
+		{"prose around it", "Here:\n```\n" + cut + "\n```\ndone", 1, true},
+		{"none", "done", 0, true},
+		{"no done", cut, 1, true},
+		{"empty", "", 0, false},
+		{"prose", "Nothing to cut.", 0, false},
+		{"no text", `{"path":"a.go","line":3}` + "\ndone", 0, false},
+		{"broken", cut + "\n" + `{"path":"a.go",` + "\ndone", 0, false},
+	}
+	for _, tt := range tests {
+		if ss, ok := suggestions(tt.answer); len(ss) != tt.n || ok != tt.ok {
+			t.Errorf("%s: got %d suggestions, %v; want %d, %v", tt.name, len(ss), ok, tt.n, tt.ok)
+		}
+	}
+}
+
+// The Simplify section is, for each model's read, a line for each
+// suggestion, prefixed by the model, then the line --outcomes reads back
+// (simplifyLine).
+func TestSimplifySection(t *testing.T) {
+	tests := []struct {
+		name string
+		rs   []cuts
+		want string
+	}{
+		{"none", []cuts{{"haiku", nil, 0.0312}}, "\n## Simplify\n\nsimplify haiku, $0.031: 0 suggestions\n"},
+		{"two models", []cuts{{"haiku", nil, 0.004}, {"opus", []suggestion{{"a.go", 3, "cut it"}, {"b.go", 9, "merge f\ninto g"}}, 1.2}},
+			"\n## Simplify\n\nsimplify haiku, $0.004: 0 suggestions\n- opus a.go:3 cut it\n- opus b.go:9 merge f into g\nsimplify opus, $1.200: 2 suggestions\n"},
+	}
+	for _, tt := range tests {
+		got := simplifySection(tt.rs)
+		if got != tt.want {
+			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
+		}
+		if ms := simplifyLine.FindAllStringSubmatch(got, -1); len(ms) != len(tt.rs) || ms[0][1] != tt.rs[0].model {
+			t.Errorf("%s: --outcomes cannot read %q", tt.name, got)
+		}
+	}
+}
+
+// The simplify read runs on a diff of 25 code lines or more, and on none
+// smaller: under 25, claude is not run and there is no section. From 25,
+// it runs on each of simplifyModels.
+func TestSimplifyRunsFrom25Lines(t *testing.T) {
+	ctx := t.Context()
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	git := func(args ...string) {
+		t.Helper()
+		if _, err := command(ctx, "git", append([]string{"-C", root, "-c", "user.email=a@b", "-c", "user.name=a", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"}, args...)...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-q", "-b", "main")
+	git("commit", "-q", "--allow-empty", "-m", "base")
+	git("branch", "base")
+	bin := t.TempDir()
+	ran := filepath.Join(bin, "ran")
+	fakeBins(t, bin, map[string]string{"claude": `if [ "$1" = plugin ]; then echo '[]'; exit 0; fi
+touch ` + ran + `
+cat >/dev/null
+echo '{"type":"result","result":"{\\"path\\":\\"a.go\\",\\"line\\":1,\\"text\\":\\"cut it\\"}\\ndone","total_cost_usd":0.02}'`})
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Chdir(root)
+	tests := []struct {
+		name  string
+		lines int // code lines the diff adds, with 30 doc lines beside them
+		want  string
+	}{
+		{"24 lines", 24, ""},
+		{"25 lines", 25, "\n## Simplify\n\n- haiku a.go:1 cut it\nsimplify haiku, $0.020: 1 suggestions\n- opus a.go:1 cut it\nsimplify opus, $0.020: 1 suggestions\n"},
+	}
+	for _, tt := range tests {
+		git("reset", "-q", "--hard", "base")
+		_ = os.Remove(ran)
+		must(t, os.WriteFile(filepath.Join(root, "a.go"), []byte(strings.Repeat("x\n", tt.lines)), 0o644))
+		must(t, os.WriteFile(filepath.Join(root, "a.md"), []byte(strings.Repeat("x\n", 30)), 0o644))
+		git("add", ".")
+		git("commit", "-q", "-m", tt.name)
+		got, err := simplify(ctx, "base", "t")
+		_, stat := os.Stat(ran)
+		if got != tt.want || err != nil || (stat == nil) != (tt.want != "") {
+			t.Errorf("%s: got %q, %v, claude ran: %v; want %q", tt.name, got, err, stat == nil, tt.want)
+		}
 	}
 }

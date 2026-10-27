@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -520,16 +519,12 @@ func askCold(ctx context.Context, prompt string) (string, float64, error) {
 	if err != nil {
 		return "", 0, err
 	}
-	cmd := exec.CommandContext(ctx, argv[0], append(argv[1:], "--tools", "")...)
-	cmd.Env = append(os.Environ(), "SDLC_HEADLESS=1") // its banner stays quiet
-	cmd.Stdin = strings.NewReader(prompt)
-	raw, err := cmd.Output()
+	_, answer, cost, err := headless(ctx, "", append(argv, "--tools", ""), prompt, io.Discard, io.Discard)
 	switch {
-	case ctx.Err() != nil:
+	case errors.Is(err, context.DeadlineExceeded):
 		return "", 0, fmt.Errorf("claude took longer than %s", coldReadLimit)
 	case err != nil:
 		return "", 0, fmt.Errorf("claude: %w", err)
 	}
-	_, answer, cost := narrate(bytes.NewReader(raw), io.Discard)
 	return answer, cost, nil
 }

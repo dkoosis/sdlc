@@ -189,7 +189,7 @@ func TestClauseTestsStopAtTheWait(t *testing.T) {
 	clauseWait = 200 * time.Millisecond
 	t.Cleanup(func() { clauseWait = was })
 	start := time.Now()
-	said, err := clauseTests(context.Background(), []string{"TestSlow"})
+	said, err := clauseTests(context.Background(), dir, []string{"TestSlow"})
 	if err != nil || !strings.Contains(said, "did not finish in 200ms: stopped") || time.Since(start) > 5*time.Second {
 		t.Errorf("got %q, %v after %s", said, err, time.Since(start))
 	}
@@ -247,16 +247,12 @@ func TestClauseTestsRunWhereTheTestLives(t *testing.T) {
 	if got := testDirs(dir, []string{"TestNowhere"}); !slices.Equal(got, []string{"./..."}) {
 		t.Errorf("testDirs for no match = %v, want ./...", got)
 	}
-	if _, err := command(context.Background(), "git", "-C", dir, "init", "-q"); err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(dir)
-	said, err := clauseTests(context.Background(), []string{"TestInner", "TestTop"})
+	said, err := clauseTests(context.Background(), dir, []string{"TestInner", "TestTop"})
 	if err != nil || !strings.Contains(said, "clause tests pass") {
 		t.Errorf("got %q, %v", said, err)
 	}
 	// A name two packages declare fails when either copy fails.
-	if said, err := clauseTests(context.Background(), []string{"TestTwice"}); err == nil || !strings.Contains(err.Error(), "TestTwice") {
+	if said, err := clauseTests(context.Background(), dir, []string{"TestTwice"}); err == nil || !strings.Contains(err.Error(), "TestTwice") {
 		t.Errorf("a failing copy shipped: %q, %v", said, err)
 	}
 }
@@ -270,6 +266,29 @@ func TestResultsFailWins(t *testing.T) {
 	} {
 		if got := results(out)["TestX"]; got != "FAIL" {
 			t.Errorf("results(%q) = %q, want FAIL", out, got)
+		}
+	}
+}
+
+// A re-push replaces the Pre-push review section and the Simplify section
+// after it, and keeps what follows them; with no Simplify now, the old one
+// goes.
+func TestWithSection(t *testing.T) {
+	const old = "Body.\n\n## Pre-push review\n\nhaiku, $0.01: 0 findings\n"
+	const simple = "\n## Simplify\n\n- a.go:1 cut it\nsimplify, $0.02: 1 suggestions\n"
+	const closes = "\nCloses: sdlc-1\n"
+	tests := []struct {
+		name, body, section, want string
+	}{
+		{"no section", "Body.\n", "new\n", ""},
+		{"adds simplify", old + closes, "new\n" + simple, "Body.\n\n## Pre-push review\n\nnew\n" + simple + closes},
+		{"replaces simplify", old + simple + closes, "new\n" + simple, "Body.\n\n## Pre-push review\n\nnew\n" + simple + closes},
+		{"drops simplify", old + simple + closes, "new\n", "Body.\n\n## Pre-push review\n\nnew\n" + closes},
+		{"at the end", old + simple, "new\n", "Body.\n\n## Pre-push review\n\nnew\n"},
+	}
+	for _, tt := range tests {
+		if got := withSection(tt.body, tt.section); got != tt.want {
+			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
 		}
 	}
 }
