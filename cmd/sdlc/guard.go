@@ -99,7 +99,7 @@ func secretIn(paths []string) string {
 
 // switchesMain is the main checkout a shell command switches off main, by
 // git checkout or git switch run in cwd, after cd X, or with git -C X; ""
-// when it switches none. git checkout of a file, or after --, restores it.
+// when it switches none. git checkout of a file, or with --, restores it.
 func switchesMain(cwd, cmd string) string {
 	dir := cwd
 	for _, seg := range shellSep.Split(cmd, -1) {
@@ -118,12 +118,12 @@ func switchesMain(cwd, cmd string) string {
 		if len(args) < 2 || args[0] != "checkout" && args[0] != "switch" {
 			continue
 		}
+		if args[0] == "checkout" && slices.Contains(args, "--") {
+			continue
+		}
 		target := ""
 		for _, a := range args[1:] {
-			if a == "--" {
-				break
-			}
-			if a == "-b" || a == "-B" || a == "-c" || a == "-C" || !strings.HasPrefix(a, "-") {
+			if a == "-" || a == "-b" || a == "-B" || a == "-c" || a == "-C" || !strings.HasPrefix(a, "-") {
 				target = a
 				break
 			}
