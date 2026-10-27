@@ -288,8 +288,8 @@ func cleanUp(ctx context.Context, unattended, fetch bool) (removed, unsaved []st
 			peer = "no worktree: loto shows another session holding the repo: " + h
 		}
 	}
-	tidied, unsaved, err := tidy(ctx, filepath.Dir(common), func(b string) []string {
-		heads, _ := command(ctx, "gh", "pr", "list", "--head", b, "--state", "merged", "--json", "headRefOid", "--jq", ".[].headRefOid")
+	tidied, unsaved, err := tidy(ctx, filepath.Dir(common), func(b, state string) []string {
+		heads, _ := command(ctx, "gh", "pr", "list", "--head", b, "--state", state, "--json", "headRefOid", "--jq", ".[].headRefOid")
 		return strings.Fields(heads)
 	}, unattended || peer != "", func(wt, branch string) bool {
 		if lerr != nil {

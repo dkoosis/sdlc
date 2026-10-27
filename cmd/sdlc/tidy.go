@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -11,7 +12,7 @@ import (
 type tidier struct {
 	ctx           context.Context
 	dir           string
-	merged        func(branch string) (heads []string)
+	prs           func(branch, state string) (heads []string)
 	removed, kept []string
 	held          []string
 	dirty         bool
@@ -32,14 +33,16 @@ func (t *tidier) git(args ...string) (string, error) {
 // worktree but dir, and moves main up to origin/main. Work not on GitHub
 // (changes, a stash, commits no remote has and main lacks) is never touched;
 // tidy names it.
-// merged gives the head commits of a branch's merged PRs. With no origin
+// prs gives the head commits of a branch's PRs in a state (merged, closed).
+// A worktree under .claude/worktrees whose PR merged or closed goes even with
+// uncommitted changes, which it first saves to refs/wip/<branch>. With no origin
 // there is nothing to tidy against; tidy says so and touches nothing.
 // It keeps the worktree it runs in, every locked one, and every one occupied
 // says a session may be in (nil: none). Unattended, it never switches the
 // checked-out branch, so a merged branch that is checked out stays. Without
 // fetch, it tidies against origin as last fetched.
-func tidy(ctx context.Context, dir string, merged func(branch string) []string, unattended bool, occupied func(wt, branch string) bool, fetch bool) (removed, unsaved []string, err error) {
-	t := &tidier{ctx: ctx, dir: dir, merged: merged, unattended: unattended, occupied: occupied, fetch: fetch}
+func tidy(ctx context.Context, dir string, prs func(branch, state string) []string, unattended bool, occupied func(wt, branch string) bool, fetch bool) (removed, unsaved []string, err error) {
+	t := &tidier{ctx: ctx, dir: dir, prs: prs, unattended: unattended, occupied: occupied, fetch: fetch}
 	t.here, _ = repoRoot(ctx)
 	if _, err := t.git("remote", "get-url", "origin"); err != nil {
 		return []string{"nothing: no remote to tidy against"}, nil, nil
@@ -86,6 +89,12 @@ func (t *tidier) worktrees() error {
 			t.held = append(t.held, branch)
 			continue
 		}
+		if dirty != "" && !inUse && t.done(wt, branch) {
+			if err = t.saveWIP(wt, branch); err != nil {
+				return err
+			}
+			dirty = ""
+		}
 		if dirty != "" {
 			t.kept = append(t.kept, "uncommitted changes in worktree "+wt)
 			t.held = append(t.held, branch)
@@ -105,6 +114,32 @@ func (t *tidier) worktrees() error {
 		t.removed = append(t.removed, "worktree "+wt)
 	}
 	return nil
+}
+
+// done reports whether wt is one of sdlc's worktrees and its branch's PR
+// merged or closed.
+func (t *tidier) done(wt, branch string) bool {
+	if branch == "" || filepath.Dir(wt) != filepath.Join(t.dir, ".claude", "worktrees") {
+		return false
+	}
+	return len(t.prs(branch, "merged")) > 0 || len(t.prs(branch, "closed")) > 0
+}
+
+// saveWIP saves worktree wt's uncommitted changes, untracked files too, as a
+// stash commit at refs/wip/<branch>, which outlives the worktree.
+func (t *tidier) saveWIP(wt, branch string) error {
+	if _, err := command(t.ctx, "git", "-C", wt, "add", "-A"); err != nil {
+		return err
+	}
+	sha, err := command(t.ctx, "git", "-C", wt, "stash", "create")
+	if err != nil {
+		return err
+	}
+	_, err = t.git("update-ref", "refs/wip/"+branch, sha)
+	if err == nil {
+		t.removed = append(t.removed, fmt.Sprintf("changes in worktree %s, saved to refs/wip/%s", wt, branch))
+	}
+	return err
 }
 
 // changes names the checkout's uncommitted changes and its stash.
@@ -133,7 +168,7 @@ func (t *tidier) branches() error {
 		name, track, _ := strings.Cut(strings.TrimSpace(ref), " ")
 		var heads []string
 		if name != "main" {
-			heads = t.merged(name)
+			heads = t.prs(name, "merged")
 		}
 		n, _ := t.git("rev-list", "--count", name, "--not", "--remotes")
 		if (track == "[gone]" || len(heads) > 0) && (n == "0" || t.shipped(name, heads) || t.inMain(name)) {
