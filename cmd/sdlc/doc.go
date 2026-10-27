@@ -1,10 +1,8 @@
 // How a PR's review level is rated.
 //
 // The function rate gives each PR a level (high, medium, low or none) and a
-// reason; rated writes them as the commit status "sdlc/review". For a high or
-// medium PR, reviewer picks a bot already asked, else one under its quota's
-// pace, and for a high PR with none, any bot not benched; a low PR keeps its
-// pre-push review, and a none PR needs only green CI. The level
+// reason; rated writes them as the commit status "sdlc/review", and reviewer
+// picks who reads the PR from its level (its comment says how). The level
 // reads four inputs: the rule lines changed in SPEC.md and AGENTS.md (function
 // rules; Check lines, examples and the preamble do not count); whether a
 // dk-only path is touched (dkReviews: CLAUDE.md, .claude/, hooks/, bin/sdlc,
