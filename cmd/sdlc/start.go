@@ -89,7 +89,7 @@ func claim(ctx context.Context, b bead) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close() // the kernel frees the lock with it
+	defer func() { _ = f.Close() }() // the kernel frees the lock with it
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
 		return err
 	}
