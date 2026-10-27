@@ -357,7 +357,7 @@ func simplifySection(ss []suggestion, cost float64) string {
 	for _, s := range ss {
 		fmt.Fprintf(&b, "- %s:%d %s\n", s.Path, s.Line, oneLine(s.Text))
 	}
-	fmt.Fprintf(&b, "simplify, $%.2f: %d suggestions\n", cost, len(ss))
+	fmt.Fprintf(&b, "simplify, $%.3f: %d suggestions\n", cost, len(ss)) // haiku costs under a cent
 	return b.String()
 }
 

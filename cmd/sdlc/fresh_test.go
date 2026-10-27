@@ -103,16 +103,16 @@ func TestSimplifySection(t *testing.T) {
 		ss   []suggestion
 		want string
 	}{
-		{"none", nil, "\n## Simplify\n\nsimplify, $0.03: 0 suggestions\n"},
+		{"none", nil, "\n## Simplify\n\nsimplify, $0.031: 0 suggestions\n"},
 		{"two", []suggestion{{"a.go", 3, "cut it"}, {"b.go", 9, "merge f\ninto g"}},
-			"\n## Simplify\n\n- a.go:3 cut it\n- b.go:9 merge f into g\nsimplify, $0.03: 2 suggestions\n"},
+			"\n## Simplify\n\n- a.go:3 cut it\n- b.go:9 merge f into g\nsimplify, $0.031: 2 suggestions\n"},
 	}
 	for _, tt := range tests {
-		got := simplifySection(tt.ss, 0.031)
+		got := simplifySection(tt.ss, 0.0312)
 		if got != tt.want {
 			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
 		}
-		if m := simplifyLine.FindStringSubmatch(got); m == nil || m[1] != "0.03" {
+		if m := simplifyLine.FindStringSubmatch(got); m == nil || m[1] != "0.031" {
 			t.Errorf("%s: --outcomes cannot read %q", tt.name, got)
 		}
 	}
@@ -146,7 +146,7 @@ echo '{"type":"result","result":"{\\"path\\":\\"a.go\\",\\"line\\":1,\\"text\\":
 		want  string
 	}{
 		{"24 lines", 24, ""},
-		{"25 lines", 25, "\n## Simplify\n\n- a.go:1 cut it\nsimplify, $0.02: 1 suggestions\n"},
+		{"25 lines", 25, "\n## Simplify\n\n- a.go:1 cut it\nsimplify, $0.020: 1 suggestions\n"},
 	}
 	for _, tt := range tests {
 		git("reset", "-q", "--hard", "base")
