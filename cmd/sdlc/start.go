@@ -14,8 +14,10 @@ import (
 )
 
 // Start prints a bead, claims it and makes its branch from origin/main, in
-// one call (SPEC.md R27): the five steps a session took to start work. A
-// branch of that name already there is switched to, not made.
+// one call (SPEC.md R27): the five steps a session took to start work. The
+// branch is checked out in .claude/worktrees/<branch>, never in the main
+// checkout (sdlc-i5kk.3). A branch of that name already there is taken up,
+// not made.
 type Start struct {
 	Bead string `arg:"" help:"The bead to start."`
 }
@@ -55,15 +57,31 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 	if err := claim(ctx, b); err != nil {
 		return fmt.Errorf("not started: %w", err)
 	}
-	if made {
-		_, err = command(ctx, "git", "switch", "-q", "-c", name, "--no-track", base)
-	} else {
-		_, err = command(ctx, "git", "switch", "-q", name)
+	// the branch goes in its own worktree, so the main checkout stays on
+	// main; one already there, as a sweep makes for its builder, is used
+	dir, err := worktreeDir(ctx, name)
+	if err != nil {
+		return err
+	}
+	_, there := os.Lstat(dir)
+	switch {
+	case there == nil && made:
+		_, err = command(ctx, "git", "-C", dir, "switch", "-q", "-c", name, "--no-track", base)
+	case there == nil:
+		_, err = command(ctx, "git", "-C", dir, "switch", "-q", name)
+	case made:
+		_, err = command(ctx, "git", "worktree", "add", "-q", "--no-track", "-b", name, dir, base)
+	default:
+		_, err = command(ctx, "git", "worktree", "add", "-q", dir, name)
 	}
 	// a hook may fail after HEAD moved, or refuse the move after git wrote
 	// the tree, so where HEAD is, not git's exit, says whether it switched
-	if cur, _ := command(ctx, "git", "branch", "--show-current"); cur != name {
-		_, _ = command(ctx, "git", "read-tree", "--reset", "-u", "HEAD")
+	if cur, _ := command(ctx, "git", "-C", dir, "branch", "--show-current"); cur != name {
+		if there == nil {
+			_, _ = command(ctx, "git", "-C", dir, "read-tree", "--reset", "-u", "HEAD")
+		} else {
+			_, _ = command(ctx, "git", "worktree", "remove", "-f", dir)
+		}
 		if made {
 			_, _ = command(ctx, "git", "branch", "-q", "-D", name)
 		}
@@ -75,7 +93,7 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return write(out, shown+"\n\nclaimed "+b.ID+"; on branch "+name+", "+said+"\n")
+	return write(out, shown+"\n\nclaimed "+b.ID+"; on branch "+name+", "+said+", in "+dir+"\nMove in: EnterWorktree path="+dir+"\n")
 }
 
 // claim claims b as this actor. A claim a sweep that has ended still holds

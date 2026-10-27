@@ -19,7 +19,8 @@ func TestBranchName(t *testing.T) {
 }
 
 // sdlc start prints the bead, claims it and makes its branch from
-// origin/main, not a stale local main (R27).
+// origin/main, not a stale local main, in a worktree of its own; the main
+// checkout stays on main (R27, sdlc-i5kk.3).
 func TestScenarioStart(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic()
@@ -32,13 +33,18 @@ func TestScenarioStart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if !strings.Contains(out, "Build it") || !strings.Contains(out, "on branch "+bead+"-build-it, from origin/main") {
-		t.Errorf("start prints the bead and its branch: got\n%s", out)
+	dir := w.work + "/.claude/worktrees/" + bead + "-build-it"
+	if !strings.Contains(out, "Build it") || !strings.Contains(out, "on branch "+bead+"-build-it, from origin/main, in "+dir) ||
+		!strings.Contains(out, "EnterWorktree path="+dir) {
+		t.Errorf("start prints the bead, its branch and its worktree: got\n%s", out)
 	}
-	if got := w.git("branch", "--show-current"); got != bead+"-build-it" {
-		t.Errorf("branch: got %q", got)
+	if got := w.git("branch", "--show-current"); got != "main" {
+		t.Errorf("the main checkout is on %q, want main", got)
 	}
-	if head, origin := w.git("rev-parse", "HEAD"), w.git("rev-parse", "origin/main"); head != origin {
+	if got := w.must(dir, "git", "branch", "--show-current"); got != bead+"-build-it" {
+		t.Errorf("the worktree is on %q, want the bead's branch", got)
+	}
+	if head, origin := w.must(dir, "git", "rev-parse", "HEAD"), w.git("rev-parse", "origin/main"); head != origin {
 		t.Errorf("branch is at %s, not origin/main %s", head, origin)
 	}
 	if got := w.bd("show", bead, "--json"); !strings.Contains(got, `"status": "in_progress"`) || !strings.Contains(got, `"assignee"`) {
@@ -56,7 +62,7 @@ func TestScenarioStartRefuses(t *testing.T) {
 		{"uncommitted", "uncommitted changes", func(w *world, _ string) { w.write("work/main.go", "package main\n// edited\n") }},
 		{"closed", "is closed", func(w *world, bead string) { w.bd("close", bead) }},
 		{"claimed", "already claimed", func(w *world, bead string) { w.bd("update", bead, "--claim", "--actor", "someone") }},
-		{"switch refused", "would be overwritten", untrackedClash},
+		{"worktree refused", "Not a directory", func(w *world, bead string) { w.write("work/.claude/worktrees/"+bead+"-build-it", "") }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorld(t)
@@ -72,6 +78,9 @@ func TestScenarioStartRefuses(t *testing.T) {
 			}
 			if got := w.git("branch", "--list", bead+"-*"); w.git("branch", "--show-current") != "main" || got != "" {
 				t.Errorf("want main and no new branch: on %q, made %q", w.git("branch", "--show-current"), got)
+			}
+			if got := w.git("worktree", "list"); strings.Count(got, "\n") != 0 {
+				t.Errorf("want no new worktree: got\n%s", got)
 			}
 			if after := claim(); after != before {
 				t.Errorf("the bead changed:\nbefore %s\nafter %s", before, after)
@@ -99,19 +108,29 @@ func TestScenarioStartResumes(t *testing.T) {
 	if !strings.Contains(out, "on branch "+bead+"-build-it, which it already had") {
 		t.Errorf("start says it took up the branch: got\n%s", out)
 	}
-	if got := w.git("rev-parse", "HEAD"); got != half {
+	if got := w.must(w.work+"/.claude/worktrees/"+bead+"-build-it", "git", "rev-parse", "HEAD"); got != half {
 		t.Errorf("HEAD is %s, want the branch's commit %s", got, half)
 	}
 }
 
-// untrackedClash gives origin/main a file the checkout holds untracked, so
-// git refuses the switch after the claim.
-func untrackedClash(w *world, _ string) {
-	w.write("work/new.go", "package main\n")
-	w.git("add", "-A")
-	w.git("commit", "-q", "-m", "two")
-	w.git("push", "-q", "origin", "main")
-	w.git("reset", "-q", "HEAD~1")
+// A builder runs sdlc start in the worktree its sweep made, detached at
+// main where the bead's branch goes; start makes the branch there and
+// makes no other (sdlc-i5kk.3).
+func TestScenarioStartInSweptWorktree(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	dir := w.work + "/.claude/worktrees/" + bead + "-build-it"
+	w.git("worktree", "add", "-q", "--detach", dir, "main")
+	out, err := w.run(dir, "", sdlcBin, "start", bead)
+	if err != nil || !strings.Contains(out, "EnterWorktree path="+dir) {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := w.must(dir, "git", "branch", "--show-current"); got != bead+"-build-it" {
+		t.Errorf("the worktree is on %q, want the bead's branch", got)
+	}
+	if got := w.git("worktree", "list"); strings.Count(got, "\n") != 1 {
+		t.Errorf("want only the sweep's worktree: got\n%s", got)
+	}
 }
 
 // A sweep whose read of a bead is stale, naming a sweep that has ended,

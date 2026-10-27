@@ -281,7 +281,7 @@ func swept(dir string) bool {
 // files (sdlc-i5kk.1). It is made detached at ref, fetched from origin.
 // One already there is used again: a detached one moves to ref, as a
 // check reads main's code; one on a branch stays for sdlc start, which
-// takes up its commits. One with uncommitted changes is left for dk.
+// takes up its commits, and a builder's sdlc start makes its branch here. One with uncommitted changes is left for dk.
 func worktree(ctx context.Context, name, ref string) (string, error) {
 	dir, err := worktreeDir(ctx, name)
 	if err != nil {
@@ -590,7 +590,7 @@ func narrate(stream io.Reader, out io.Writer) (took, result string, cost float64
 // no one to ask, and terms, the project's terms as termsPrompt lists them.
 func buildPrompt(b bead, terms string) string {
 	return "Build bead " + b.ID + " (" + b.Title + ") through to its PR. No one is watching, so ask no questions.\n" +
-		"1. Start it: sdlc start " + b.ID + ". It prints the bead, claims it and makes its branch from origin/main.\n" +
+		"1. Start it: sdlc start " + b.ID + ". It prints the bead, claims it and makes its branch from origin/main in the worktree whose path it prints; work there.\n" +
 		"2. Write the tests its acceptance criteria name, then the code, until make check passes.\n" +
 		"3. Stage the work, write its message and body with /sdlc:ship, and commit and open the PR: sdlc ship --commit <file> --closes " + b.ID + ". Do not merge it. " + shipGate + "\n" +
 		"4. If it cannot be built without a decision from dk, build nothing; add a comment saying what is needed: bd comments add " + b.ID + " \"…\".\n" +
