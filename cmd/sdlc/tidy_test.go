@@ -385,8 +385,8 @@ func TestTidySavesWorkOfDoneWorktrees(t *testing.T) {
 	git(root, "clone", "-q", origin, work)
 	git(work, "commit", "-q", "--allow-empty", "-m", "one")
 	git(work, "push", "-q", "origin", "main")
-	prs := map[string][]string{"merged": {"merged"}, "closed": {"closed"}, "reopened": {"closed", "open"}, "unknown": {"closed"}, "nested": {"merged"}, "rebuilt": {"merged"}}
-	for _, b := range []string{"merged", "closed", "reopened", "none", "unknown", "nested", "rebuilt"} {
+	prs := map[string][]string{"merged": {"merged"}, "closed": {"closed"}, "reopened": {"closed", "open"}, "unknown": {"closed"}, "nested": {"merged"}, "committed": {"merged"}, "rebuilt": {"merged"}}
+	for _, b := range []string{"merged", "closed", "reopened", "none", "unknown", "nested", "committed", "rebuilt"} {
 		wt := work + "/.claude/worktrees/" + b
 		git(work, "worktree", "add", "-q", wt, "-b", b, "main")
 		git(wt, "push", "-q", "-u", "origin", b)
@@ -396,11 +396,24 @@ func TestTidySavesWorkOfDoneWorktrees(t *testing.T) {
 	}
 	git(work+"/.claude/worktrees/nested", "init", "-q", "sub")
 	git(work+"/.claude/worktrees/nested/sub", "commit", "-q", "--allow-empty", "-m", "sub")
+	// a nested repo committed on the branch, edited since: its gitlink is unchanged
+	committed := work + "/.claude/worktrees/committed"
+	git(committed, "init", "-q", "sub")
+	git(committed+"/sub", "commit", "-q", "--allow-empty", "-m", "sub")
+	git(committed, "add", "sub")
+	git(committed, "commit", "-q", "-m", "nested")
+	if err := os.WriteFile(committed+"/sub/edit.txt", []byte("edit"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	committedTip := git(committed, "rev-parse", "HEAD")
 	head := git(work, "rev-parse", "main")
 	git(work+"/.claude/worktrees/rebuilt", "commit", "-q", "--allow-empty", "-m", "after its PR merged")
 	byState := func(b, state string) ([]string, error) {
 		if b == "unknown" && state == "open" {
 			return nil, errors.New("gh: rate limited")
+		}
+		if slices.Contains(prs[b], state) && b == "committed" {
+			return []string{committedTip}, nil
 		}
 		if slices.Contains(prs[b], state) {
 			return []string{head}, nil
@@ -419,7 +432,7 @@ func TestTidySavesWorkOfDoneWorktrees(t *testing.T) {
 			t.Errorf("refs/wip/%s:wip.txt = %q, want %q", b, got, b)
 		}
 	}
-	for _, want := range []string{"uncommitted changes in worktree " + work + "/.claude/worktrees/reopened", "uncommitted changes in worktree " + work + "/.claude/worktrees/none", "uncommitted changes in worktree " + work + "/.claude/worktrees/unknown", "uncommitted changes in worktree " + work + "/.claude/worktrees/rebuilt", "worktree " + work + "/.claude/worktrees/nested: a nested repo a save would not hold"} {
+	for _, want := range []string{"uncommitted changes in worktree " + work + "/.claude/worktrees/reopened", "uncommitted changes in worktree " + work + "/.claude/worktrees/none", "uncommitted changes in worktree " + work + "/.claude/worktrees/unknown", "uncommitted changes in worktree " + work + "/.claude/worktrees/rebuilt", "worktree " + work + "/.claude/worktrees/nested: a nested repo a save would not hold", "worktree " + work + "/.claude/worktrees/committed: a nested repo a save would not hold"} {
 		if !slices.Contains(kept, want) {
 			t.Errorf("kept = %q, want %q", kept, want)
 		}

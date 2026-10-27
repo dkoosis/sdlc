@@ -138,12 +138,13 @@ func (t *tidier) done(wt, branch string) bool {
 // saveWIP saves worktree wt's uncommitted changes, untracked files too, as a
 // stash commit at refs/wip/<branch>, which outlives the worktree. An earlier
 // save there stays reachable, as a parent of the new one. A nested repo,
-// which a stash holds only as a pointer, is not saved: the tree stays.
+// new or committed, which a stash holds only as a pointer, is not saved:
+// the tree stays.
 func (t *tidier) saveWIP(wt, branch string) error {
 	if _, err := command(t.ctx, "git", "-C", wt, "add", "-A"); err != nil {
 		return err
 	}
-	if raw, _ := command(t.ctx, "git", "-C", wt, "diff", "--cached", "--raw"); strings.Contains(raw, " 160000 ") {
+	if stage, err := command(t.ctx, "git", "-C", wt, "ls-files", "--stage"); err != nil || strings.HasPrefix(stage, "160000 ") || strings.Contains(stage, "\n160000 ") {
 		return errors.New("a nested repo a save would not hold")
 	}
 	sha, err := command(t.ctx, "git", "-C", wt, "stash", "create")
