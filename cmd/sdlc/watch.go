@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -199,9 +198,8 @@ func prStepOf(ctx context.Context, n int) (prStep, error) {
 // readSweep is the status file of the sweep of the repo whose common git
 // dir is common; a missing or half-written file is none.
 func readSweep(common string) *progress {
-	data, err := os.ReadFile(sweepStatus(common))
 	var p progress
-	if err != nil || json.Unmarshal(data, &p) != nil || p.Common != common {
+	if readJSON(sweepStatus(common), &p) != nil || p.Common != common {
 		return nil
 	}
 	return &p

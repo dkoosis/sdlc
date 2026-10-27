@@ -123,8 +123,7 @@ func (f flagFile) read() (t flaggedTitle, ok bool) {
 	if f.path == "" {
 		return t, false
 	}
-	data, err := os.ReadFile(f.path)
-	return t, err == nil && json.Unmarshal(data, &t) == nil && t.Branch == f.branch
+	return t, readJSON(f.path, &t) == nil && t.Branch == f.branch
 }
 
 // keep keeps t as the last flag; a flag it cannot keep is only not remembered.

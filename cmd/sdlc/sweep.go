@@ -1036,7 +1036,7 @@ func newProgress(ctx context.Context) *progress {
 	common, _ := commonDir(ctx)
 	p := &progress{PID: os.Getpid(), Repo: filepath.Dir(common), Common: common, Done: []item{}, Rounds: map[int]int{}, Tried: map[string]bool{}}
 	var was progress
-	if data, err := os.ReadFile(sweepStatus(common)); err == nil && json.Unmarshal(data, &was) == nil && was.PID == p.PID && was.Ended == nil {
+	if readJSON(sweepStatus(common), &was) == nil && was.PID == p.PID && was.Ended == nil {
 		p.Done, p.Spent = append(p.Done, was.Done...), was.Spent
 		maps.Copy(p.Rounds, was.Rounds)
 		maps.Copy(p.Tried, was.Tried)

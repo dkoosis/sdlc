@@ -79,8 +79,7 @@ func freshen(ctx context.Context) []string {
 	want := map[string]string{}
 	for _, m := range markets {
 		var c catalog
-		raw, _ := os.ReadFile(filepath.Join(m.Location, ".claude-plugin", "marketplace.json"))
-		_ = decode(string(raw), &c)
+		_ = readJSON(filepath.Join(m.Location, ".claude-plugin", "marketplace.json"), &c)
 		for _, pl := range c.Plugins {
 			id := pl.Name + "@" + m.Name
 			if _, ok := have[id]; !ok {
@@ -262,14 +261,13 @@ func newer(exe, home string) (string, time.Time) {
 		return "", time.Time{}
 	}
 	root := filepath.Dir(filepath.Dir(exe)) // exe is <root>/.bin/sdlc
-	data, _ := os.ReadFile(filepath.Join(plugins, "installed_plugins.json"))
 	var list struct {
 		Plugins map[string][]struct {
 			Path    string    `json:"installPath"`
 			Updated time.Time `json:"lastUpdated"`
 		} `json:"plugins"`
 	}
-	if decode(string(data), &list) != nil {
+	if readJSON(filepath.Join(plugins, "installed_plugins.json"), &list) != nil {
 		return "", time.Time{}
 	}
 	for _, copies := range list.Plugins {

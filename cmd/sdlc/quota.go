@@ -156,8 +156,7 @@ func codexQuota(ctx context.Context, now time.Time) quota {
 			Account string `json:"account_id"`
 		} `json:"tokens"`
 	}
-	data, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), ".codex", "auth.json"))
-	if err != nil || decode(string(data), &auth) != nil || auth.Tokens.Access == "" {
+	if readJSON(filepath.Join(os.Getenv("HOME"), ".codex", "auth.json"), &auth) != nil || auth.Tokens.Access == "" {
 		q.why = "~/.codex/auth.json holds no tokens.access_token"
 		return q
 	}
