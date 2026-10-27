@@ -102,9 +102,9 @@ func TestLandKeepsGoing(t *testing.T) {
 func TestLandLeavesCheckout(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "gh.log")
-	gh := `[ "$1" = repo ] && echo https://ghe.example/o/r && exit 0; echo "$@" >> ` + log
+	gh := `echo "$@" >> ` + log
 	fakeBins(t, dir, map[string]string{"gh": gh, "bd": "exit 0", "git": "echo main", "claude": "exit 1"})
-	if _, err := land(context.Background(), pr{Number: 7, Title: "x", Head: "abc123"}); err != nil {
+	if _, err := land(context.Background(), pr{Number: 7, Title: "x", Head: "abc123", URL: "https://ghe.example/o/r/pull/7"}); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(log)
@@ -119,7 +119,7 @@ func TestLandRefusesMovedHead(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "bd.log")
 	// gh refuses only when told which head to match; told nothing, it merges the moved head
-	gh := `[ "$1" = repo ] && echo https://github.com/o/r && exit 0; case "$*" in *"--match-head-commit abc123"*) echo "head branch was modified" >&2; exit 1;; esac`
+	gh := `case "$*" in *"--match-head-commit abc123"*) echo "head branch was modified" >&2; exit 1;; esac`
 	fakeBins(t, dir, map[string]string{"gh": gh, "bd": "echo \"$@\" >> " + log, "git": "echo main", "claude": "exit 1"})
 	_, err := land(context.Background(), pr{Number: 7, Title: "x", Base: "main", Head: "abc123", Body: "Closes: a.1\n"})
 	if err == nil || !strings.Contains(err.Error(), "head branch was modified") {
@@ -145,5 +145,22 @@ func TestOnePRCascade(t *testing.T) {
 	do, _, _ := sweepStep(p, nil, nil)
 	if _, _, got := waitsOn(p, nil, nil); !strings.HasPrefix(next.do, "answer the review") || got != "a reviewer asked for changes" || do != "fix" {
 		t.Errorf("banner %q, merge %q, sweep %q", next.do, got, do)
+	}
+}
+
+// readPR reads a PR's threads, how far its head is behind main, its rating
+// and when Copilot was asked side by side, from the one view, and keeps
+// each; go test -race checks the reads share nothing they write.
+func TestReadPRWithReadsSideBySide(t *testing.T) {
+	gh := `case "$1 $2" in
+"pr view") echo '{"number":7,"state":"OPEN","headRefOid":"abc","reviewRequests":[{"login":"copilot-pull-request-reviewer"}]}';;
+"api graphql") case "$*" in *ReviewRequestedEvent*) echo 2026-10-20T10:00:00Z;; *) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"x.go"}]}}}}}';; esac;;
+"api repos/{owner}/{repo}/compare/main...abc") echo 3;;
+*) exit 1;;
+esac`
+	fakeBins(t, t.TempDir(), map[string]string{"gh": gh})
+	p, threads, err := readPRWith(t.Context(), "7", func(_ context.Context, p pr) pr { p.Rating = "low: x"; return p })
+	if err != nil || p.Behind != 3 || p.Rating != "low: x" || p.Requested.IsZero() || len(threads) != 1 {
+		t.Errorf("got behind %d, rating %q, requested %v, %d threads, %v", p.Behind, p.Rating, p.Requested, len(threads), err)
 	}
 }

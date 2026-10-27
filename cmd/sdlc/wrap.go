@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -175,7 +176,8 @@ func newEscapes(ctx context.Context, root, since string) string {
 	after, _ := time.Parse(time.RFC3339, since)
 	now := time.Now().UTC() // before the reads, so a fix merged during them is listed next time
 	var all []pr            // gh lists by when each opened, so the first 50 are --outcomes' prs
-	if err := ghJSON(ctx, &all, "pr", "list", "--state", "merged", "--limit", "500", "--json", "number,title,mergedAt,body,reviews,comments"); err != nil {
+	// without reviews and comments, which only the escaped PRs need and which make the list slow
+	if err := ghJSON(ctx, &all, "pr", "list", "--state", "merged", "--limit", "500", "--json", "number,title,mergedAt,body"); err != nil {
 		return "escapes not read: " + err.Error() + "\n"
 	}
 	var beads []bead
@@ -207,8 +209,16 @@ func newEscapes(ctx context.Context, root, since string) string {
 		}
 	}
 	remarks, _, err := readFindings(ctx, missed)
+	if err == nil {
+		err = inParallel(len(missed), func(i int) error {
+			return ghJSON(ctx, &missed[i], "pr", "view", strconv.Itoa(missed[i].Number), "--json", "reviews,comments")
+		})
+	}
 	if err != nil {
 		return "escapes not read: " + err.Error() + "\n"
+	}
+	for _, p := range missed {
+		byNum[p.Number] = p
 	}
 	_ = os.MkdirAll(filepath.Dir(last), 0o755) // a failed write lists these again next wrap
 	_ = os.WriteFile(last, []byte(now.Format(time.RFC3339)+"\n"), 0o644)

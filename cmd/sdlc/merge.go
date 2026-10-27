@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -100,18 +101,30 @@ func readPRWith(ctx context.Context, n string, rate func(context.Context, pr) pr
 	if err != nil || p.State != "OPEN" && p.State != "" {
 		return p, nil, err // a merged or closed PR has no threads to answer and no head to compare
 	}
-	threads, err := prThreads(ctx, n)
-	if err != nil {
-		return p, nil, err
+	// the four reads after the view need only the view, so they run together
+	var (
+		wg         sync.WaitGroup
+		threads    []thread
+		raw        string
+		terr, berr error
+	)
+	head := p.Head // p is rated below while this read runs
+	wg.Go(func() { threads, terr = prThreads(ctx, n) })
+	wg.Go(func() {
+		raw, berr = command(ctx, "gh", "api", "repos/{owner}/{repo}/compare/main..."+head, "--jq", ".behind_by")
+	})
+	p = rateRequested(ctx, p, rate)
+	wg.Wait()
+	if terr != nil {
+		return p, nil, terr
 	}
-	raw, err := command(ctx, "gh", "api", "repos/{owner}/{repo}/compare/main..."+p.Head, "--jq", ".behind_by")
-	if err == nil {
-		p.Behind, err = strconv.Atoi(raw)
+	if berr == nil {
+		p.Behind, berr = strconv.Atoi(raw)
 	}
-	if err != nil {
-		return p, nil, fmt.Errorf("#%s: how far it is behind main: %w", n, err)
+	if berr != nil {
+		return p, nil, fmt.Errorf("#%s: how far it is behind main: %w", n, berr)
 	}
-	return requested(ctx, rate(ctx, p)), threads, nil
+	return p, threads, nil
 }
 
 // prThreads reads open PR n's review threads.
@@ -147,14 +160,10 @@ func land(ctx context.Context, p pr) (string, error) {
 	// alone: a local branch switch or delete, refused by loto while a peer
 	// shares the checkout, would fail the merge after GitHub had made it, and
 	// settle would not run. wrap's tidy deletes the merged local branch.
-	// The URL keeps the host, so --repo is HOST/OWNER/REPO and an enterprise
-	// checkout merges on its own host. --match-head-commit merges only the
-	// head waitsOn judged; gh refuses one pushed since (R41).
-	url, err := command(ctx, "gh", "repo", "view", "--json", "url", "--jq", ".url")
-	if err != nil {
-		return "", err
-	}
-	repo := strings.TrimPrefix(url, "https://")
+	// The PR's URL keeps the host, so --repo is HOST/OWNER/REPO and an
+	// enterprise checkout merges on its own host. --match-head-commit merges
+	// only the head waitsOn judged; gh refuses one pushed since (R41).
+	repo, _, _ := strings.Cut(strings.TrimPrefix(p.URL, "https://"), "/pull/")
 	if _, err := command(ctx, "gh", "pr", "merge", n, "--squash", "--delete-branch", "--repo", repo, "--match-head-commit", p.Head); err != nil {
 		return "", err
 	}

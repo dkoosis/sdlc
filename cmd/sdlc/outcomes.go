@@ -28,11 +28,11 @@ func outcomes(ctx context.Context) (string, error) {
 	if err := ghJSON(ctx, &prs, "pr", "list", "--state", "merged", "--limit", "50", "--json", "number,title,mergedAt,body,reviews,comments,headRefOid,statusCheckRollup"); err != nil {
 		return "", err
 	}
-	for i := range prs {
-		var err error
-		if prs[i], err = rating(ctx, prs[i]); err != nil { // a failed read is not "unrated"
-			return "", err
-		}
+	if err := inParallel(len(prs), func(i int) (err error) {
+		prs[i], err = rating(ctx, prs[i])
+		return err // a failed read is not "unrated"
+	}); err != nil {
+		return "", err
 	}
 	var all []pr // every merged PR a fix or a handoff could name, not only the last 50
 	if err := ghJSON(ctx, &all, "pr", "list", "--state", "merged", "--limit", "500", "--json", "number,title,mergedAt,body,reviews,comments,headRefName"); err != nil {
@@ -271,49 +271,83 @@ func (r remark) reviewer() string {
 // when each was authored, so a finding's own commit is never counted as a
 // change after it.
 func readFindings(ctx context.Context, prs []pr) (map[int][]remark, map[int][]change, error) {
+	rs, cs := make([][]remark, len(prs)), make([][]change, len(prs))
+	if err := inParallel(len(prs), func(i int) (err error) {
+		rs[i], cs[i], err = readPRFindings(ctx, prs[i].Number)
+		return err
+	}); err != nil {
+		return nil, nil, err
+	}
 	remarks, commits := map[int][]remark{}, map[int][]change{}
-	for _, p := range prs {
-		var pages [][]remark
-		if err := ghJSON(ctx, &pages, "api", "--paginate", "--slurp", fmt.Sprintf("repos/{owner}/{repo}/pulls/%d/comments", p.Number)); err != nil {
-			return nil, nil, err
-		}
-		var first time.Time
-		for _, page := range pages {
-			remarks[p.Number] = append(remarks[p.Number], page...)
-			for _, r := range page {
-				if r.ReplyTo == 0 && (first.IsZero() || r.At.Before(first)) {
-					first = r.At
-				}
-			}
-		}
-		if first.IsZero() {
-			continue
-		}
-		var listed [][]struct {
-			SHA    string `json:"sha"`
-			Commit struct {
-				Author struct {
-					Date time.Time `json:"date"`
-				} `json:"author"`
-			} `json:"commit"`
-		}
-		if err := ghJSON(ctx, &listed, "api", "--paginate", "--slurp", fmt.Sprintf("repos/{owner}/{repo}/pulls/%d/commits", p.Number)); err != nil {
-			return nil, nil, err
-		}
-		for _, page := range listed {
-			for _, c := range page {
-				if !c.Commit.Author.Date.After(first) {
-					continue
-				}
-				diff, err := command(ctx, "gh", "api", "-H", "Accept: application/vnd.github.diff", "repos/{owner}/{repo}/commits/"+c.SHA)
-				if err != nil {
-					return nil, nil, err
-				}
-				commits[p.Number] = append(commits[p.Number], change{c.Commit.Author.Date, diff})
+	for i, p := range prs {
+		remarks[p.Number], commits[p.Number] = rs[i], cs[i]
+	}
+	return remarks, commits, nil
+}
+
+// readPRFindings is readFindings for PR n.
+func readPRFindings(ctx context.Context, n int) (remarks []remark, commits []change, err error) {
+	var pages [][]remark
+	if err := ghJSON(ctx, &pages, "api", "--paginate", "--slurp", fmt.Sprintf("repos/{owner}/{repo}/pulls/%d/comments", n)); err != nil {
+		return nil, nil, err
+	}
+	var first time.Time
+	for _, page := range pages {
+		remarks = append(remarks, page...)
+		for _, r := range page {
+			if r.ReplyTo == 0 && (first.IsZero() || r.At.Before(first)) {
+				first = r.At
 			}
 		}
 	}
+	if first.IsZero() {
+		return remarks, nil, nil
+	}
+	var listed [][]struct {
+		SHA    string `json:"sha"`
+		Commit struct {
+			Author struct {
+				Date time.Time `json:"date"`
+			} `json:"author"`
+		} `json:"commit"`
+	}
+	if err := ghJSON(ctx, &listed, "api", "--paginate", "--slurp", fmt.Sprintf("repos/{owner}/{repo}/pulls/%d/commits", n)); err != nil {
+		return nil, nil, err
+	}
+	for _, page := range listed {
+		for _, c := range page {
+			if !c.Commit.Author.Date.After(first) {
+				continue
+			}
+			diff, err := command(ctx, "gh", "api", "-H", "Accept: application/vnd.github.diff", "repos/{owner}/{repo}/commits/"+c.SHA)
+			if err != nil {
+				return nil, nil, err
+			}
+			commits = append(commits, change{c.Commit.Author.Date, diff})
+		}
+	}
 	return remarks, commits, nil
+}
+
+// inParallel runs f for each i below n, at most 8 at a time, since each is
+// a gh round trip, and is the error of the lowest i that failed.
+func inParallel(n int, f func(i int) error) error {
+	errs, slots := make([]error, n), make(chan struct{}, 8)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() {
+			slots <- struct{}{}
+			errs[i] = f(i)
+			<-slots
+		})
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // fees is each paid bot's monthly fee in dollars (REVIEWERS.md, Paid by).
