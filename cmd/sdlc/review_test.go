@@ -105,6 +105,8 @@ func TestReviewer(t *testing.T) {
 		{"markdown only: no one", pr{Score: at(0.9), Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
 		{"tests only: no one", pr{Files: []file{{Path: "cmd/sdlc/next_test.go", Additions: 400}}}, nil, ""},
 		{"only deletes test lines, low: claude, not a bot", pr{Number: 1, Files: cuts}, nil, "claude"},
+		{"only deletes TypeScript test lines: claude", pr{Number: 1, Files: []file{{Path: "web/app.test.ts", Deletions: 5}}}, nil, "claude"},
+		{"only rewrites testdata: claude", pr{Number: 1, Files: []file{{Path: "cmd/x/testdata/out.golden", Additions: 2, Deletions: 2}}}, nil, "claude"},
 		{"low and small, deletes test lines: claude", pr{Number: 2, Score: at(0.1), Files: append(code(24), cuts...)}, nil, "claude"},
 		{"low and small: no one", pr{Score: at(0.1), Files: code(24)}, nil, ""},
 		{"low: claude, not a bot", pr{Number: 4, Score: at(0.1), Files: code(25)}, nil, "claude"},

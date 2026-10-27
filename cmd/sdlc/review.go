@@ -179,10 +179,10 @@ func (p pr) codeLines() int {
 	return n
 }
 
-// cutsTests is whether p deletes lines from a Go test file. CI passes more
+// cutsTests is whether p deletes lines from a test (test). CI passes more
 // easily with fewer tests, so a deletion buys a second reader (sdlc-4w6.6).
 func (p pr) cutsTests() bool {
-	return slices.ContainsFunc(p.Files, func(f file) bool { return strings.HasSuffix(f.Path, "_test.go") && f.Deletions > 0 })
+	return slices.ContainsFunc(p.Files, func(f file) bool { return test(f.Path) && f.Deletions > 0 })
 }
 
 // weight is the facts p is routed on, in words: the reason on the PR, or
