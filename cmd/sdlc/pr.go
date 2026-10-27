@@ -248,7 +248,9 @@ func openPRs(ctx context.Context) ([]pr, string) {
 	}
 	var wg sync.WaitGroup
 	for i := range prs {
-		wg.Go(func() { p, _ := rating(ctx, prs[i]); prs[i] = requested(ctx, p) })
+		wg.Go(func() {
+			prs[i] = rateRequested(ctx, prs[i], func(ctx context.Context, p pr) pr { r, _ := rating(ctx, p); return r })
+		})
 	}
 	wg.Wait()
 	return prs, ""
@@ -395,25 +397,43 @@ func unansweredMerged(prs []mergedPR, now time.Time) []string {
 // the note while it lacks one, even once main has closed its beads.
 func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, ok bool) {
 	ok = true
-	for _, p := range merged {
-		ids := slices.DeleteFunc(closes(p.Body), func(id string) bool {
+	type viewed struct {
+		p      pr
+		ids    []string
+		owes   bool   // its note
+		failed string // why its view failed, or ""
+	}
+	vs := make([]viewed, len(merged))
+	var wg sync.WaitGroup
+	for i, p := range merged {
+		v := &vs[i]
+		v.p = p
+		v.ids = slices.DeleteFunc(closes(p.Body), func(id string) bool {
 			return !slices.ContainsFunc(open, func(b bead) bool { return b.ID == id })
 		})
-		owes := p.Base != "main" && len(closes(p.Body)) > 0 // its note
-		if len(ids) > 0 || owes {
-			gh, cancel := context.WithTimeout(ctx, sourceWait)
-			err := ghJSON(gh, &p, "pr", "view", strconv.Itoa(p.Number), "--json", mergedFields)
-			cancel()
-			// a PR that closes no open bead is only owed its note, which
-			// the next report tries again: its read stops no sweep
-			if err != nil && len(ids) > 0 {
-				said, ok = append(said, fmt.Sprintf("#%d merged, but it is not read: %s", p.Number, why(gh, err))), false
-			}
-			if err != nil {
-				continue
-			}
+		v.owes = p.Base != "main" && len(closes(p.Body)) > 0
+		if len(v.ids) > 0 || v.owes {
+			wg.Go(func() { // each a round trip, so they run side by side
+				gh, cancel := context.WithTimeout(ctx, sourceWait)
+				defer cancel()
+				if err := ghJSON(gh, &v.p, "pr", "view", strconv.Itoa(p.Number), "--json", mergedFields); err != nil {
+					v.failed = why(gh, err)
+				}
+			})
 		}
-		if len(ids) > 0 || owes && !settled(p) {
+	}
+	wg.Wait()
+	for _, v := range vs {
+		p, ids := v.p, v.ids
+		// a PR that closes no open bead is only owed its note, which
+		// the next report tries again: its read stops no sweep
+		if v.failed != "" && len(ids) > 0 {
+			said, ok = append(said, fmt.Sprintf("#%d merged, but it is not read: %s", p.Number, v.failed)), false
+		}
+		if v.failed != "" {
+			continue
+		}
+		if len(ids) > 0 || v.owes && !settled(p) {
 			r, err := rating(ctx, p)
 			if err != nil {
 				said, ok = append(said, fmt.Sprintf("#%d merged, but its rating is not read: %s", p.Number, why(ctx, err))), false

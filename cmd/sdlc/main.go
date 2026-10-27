@@ -332,7 +332,7 @@ func report(ctx context.Context, star link) (view, error) {
 		readThreads(ctx, s.prs, s.benched)
 	}
 	v.notes = append(v.notes, bots...)
-	v.notes = append(v.notes, g.findings...)
+	v.notes = append(v.notes, <-g.findings...)
 	if n := leftovers(ctx, ".", w.branch); n != "" {
 		v.notes = append(v.notes, n)
 	}
@@ -369,8 +369,8 @@ func report(ctx context.Context, star link) (view, error) {
 type github struct {
 	prs, merged      []pr
 	note, mergedNote string
-	findings         []string // merged PRs' unanswered findings (mergedFindings)
-	red              string   // the job that failed on main (mainRed), or ""
+	findings         <-chan []string // merged PRs' unanswered findings (mergedFindings), the slowest read, so last
+	red              string          // the job that failed on main (mainRed), or ""
 }
 
 // readGitHub reads GitHub in the background, while the report reads bd, and
@@ -379,8 +379,10 @@ type github struct {
 func readGitHub(ctx context.Context) <-chan github {
 	gh := make(chan github, 1)
 	go func() {
-		g := github{}
+		findings := make(chan []string, 1)
+		g := github{findings: findings}
 		if remotes, err := command(ctx, "git", "remote"); err == nil && strings.TrimSpace(remotes) == "" {
+			findings <- nil
 			gh <- g
 			return
 		}
@@ -392,7 +394,7 @@ func readGitHub(ctx context.Context) <-chan github {
 			cancel()
 			close(fetched)
 		}()
-		merged, findings := make(chan github, 1), make(chan []string, 1)
+		merged := make(chan github, 1)
 		go func() {
 			var m github
 			m.merged, m.mergedNote = mergedPRs(ctx)
@@ -403,7 +405,6 @@ func readGitHub(ctx context.Context) <-chan github {
 		go func() { red <- mainRed(ctx) }()
 		g.prs, g.note = openPRs(ctx)
 		m := <-merged
-		g.findings = <-findings // they need no open PRs; the merged ones do
 		g.red = <-red
 		if g.note == "" {
 			g.merged, g.mergedNote = m.merged, m.mergedNote

@@ -102,9 +102,9 @@ func TestLandKeepsGoing(t *testing.T) {
 func TestLandLeavesCheckout(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "gh.log")
-	gh := `[ "$1" = repo ] && echo https://ghe.example/o/r && exit 0; echo "$@" >> ` + log
+	gh := `echo "$@" >> ` + log
 	fakeBins(t, dir, map[string]string{"gh": gh, "bd": "exit 0", "git": "echo main", "claude": "exit 1"})
-	if _, err := land(context.Background(), pr{Number: 7, Title: "x", Head: "abc123"}); err != nil {
+	if _, err := land(context.Background(), pr{Number: 7, Title: "x", Head: "abc123", URL: "https://ghe.example/o/r/pull/7"}); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(log)
@@ -119,7 +119,7 @@ func TestLandRefusesMovedHead(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "bd.log")
 	// gh refuses only when told which head to match; told nothing, it merges the moved head
-	gh := `[ "$1" = repo ] && echo https://github.com/o/r && exit 0; case "$*" in *"--match-head-commit abc123"*) echo "head branch was modified" >&2; exit 1;; esac`
+	gh := `case "$*" in *"--match-head-commit abc123"*) echo "head branch was modified" >&2; exit 1;; esac`
 	fakeBins(t, dir, map[string]string{"gh": gh, "bd": "echo \"$@\" >> " + log, "git": "echo main", "claude": "exit 1"})
 	_, err := land(context.Background(), pr{Number: 7, Title: "x", Base: "main", Head: "abc123", Body: "Closes: a.1\n"})
 	if err == nil || !strings.Contains(err.Error(), "head branch was modified") {

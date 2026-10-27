@@ -495,6 +495,16 @@ func requested(ctx context.Context, p pr) pr {
 	return p
 }
 
+// rateRequested is p rated by rate, with when Copilot was asked
+// (requested): the two reads are independent, so they run together.
+func rateRequested(ctx context.Context, p pr, rate func(context.Context, pr) pr) pr {
+	at := make(chan time.Time, 1)
+	go func() { at <- requested(ctx, p).Requested }()
+	p = rate(ctx, p)
+	p.Requested = <-at
+	return p
+}
+
 // reviewedBy is the bot that has reviewed p, or "" when none has.
 func reviewedBy(p pr) string {
 	name, _ := reviewOn(p)
