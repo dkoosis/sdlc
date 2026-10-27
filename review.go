@@ -9,6 +9,12 @@ import "embed"
 //go:embed skills/review
 var ReviewSkill embed.FS
 
+// SimplifySkill is skills/simplify, built into sdlc, so ship's simplify
+// read run from any directory has its instructions.
+//
+//go:embed skills/simplify/SKILL.md
+var SimplifySkill string
+
 // TitleRules is how a title is written, built into sdlc, so a cold read of
 // a title run from any directory judges it by them.
 //

@@ -269,3 +269,26 @@ func TestResultsFailWins(t *testing.T) {
 		}
 	}
 }
+
+// A re-push replaces the Pre-push review section and the Simplify section
+// after it, and keeps what follows them; with no Simplify now, the old one
+// goes.
+func TestWithSection(t *testing.T) {
+	const old = "Body.\n\n## Pre-push review\n\nhaiku, $0.01: 0 findings\n"
+	const simple = "\n## Simplify\n\n- a.go:1 cut it\nsimplify, $0.02: 1 suggestions\n"
+	const closes = "\nCloses: sdlc-1\n"
+	tests := []struct {
+		name, body, section, want string
+	}{
+		{"no section", "Body.\n", "new\n", ""},
+		{"adds simplify", old + closes, "new\n" + simple, "Body.\n\n## Pre-push review\n\nnew\n" + simple + closes},
+		{"replaces simplify", old + simple + closes, "new\n" + simple, "Body.\n\n## Pre-push review\n\nnew\n" + simple + closes},
+		{"drops simplify", old + simple + closes, "new\n", "Body.\n\n## Pre-push review\n\nnew\n" + closes},
+		{"at the end", old + simple, "new\n", "Body.\n\n## Pre-push review\n\nnew\n"},
+	}
+	for _, tt := range tests {
+		if got := withSection(tt.body, tt.section); got != tt.want {
+			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}

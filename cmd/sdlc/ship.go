@@ -29,7 +29,8 @@ import (
 // has a P1 or P2, or judges an acceptance clause not met, that is neither
 // fixed nor declined (sdlc-c6t.3, R26). Given --commit, it
 // first commits what is staged, so the check and the review read that
-// commit; a refusal after it keeps it.
+// commit; a refusal after it keeps it. After the review, a simplify read
+// on each of simplifyModels says what the diff could cut, in the body and on stdout; it refuses nothing.
 type Ship struct {
 	Commit  string   `type:"existingfile" placeholder:"FILE" help:"A file holding a commit message: commit what is staged with it first."`
 	Closes  []string `required:"" help:"The beads the PR closes, or none."`
@@ -149,11 +150,16 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		_ = write(out, reviewed)
 		return errors.New("not shipped: fix each in a commit, or ship again with --despite '<finding title or clause>: <why it stands>' for each you decline")
 	}
+	simple, err := simplify(ctx, "origin/main", branch) // reports; never refuses
+	if err != nil {
+		reviewed += "a simplify read failed: " + err.Error() + "\n"
+	}
+	reviewed += simple
 	var body string
 	if fresh {
-		body = withCloses(strings.TrimSpace(string(text))+"\n\n## Pre-push review\n\n"+section, closes)
+		body = withCloses(strings.TrimSpace(string(text))+"\n\n## Pre-push review\n\n"+section+simple, closes)
 	} else {
-		body = withSection(open[0].Body, section)
+		body = withSection(open[0].Body, section+simple)
 	}
 	// A branch rebased on main replaces its own commits. The lease, with
 	// --force-if-includes, still refuses to drop a commit pushed by anyone
@@ -245,17 +251,25 @@ func (s Ship) checkTitle(ctx context.Context, closes []bead) (string, error) {
 }
 
 // withSection is body with its Pre-push review section's text, up to the
-// next blank line, replaced by section; "" when body has no such section.
+// next blank line, and the Simplify section right after it, if any,
+// replaced by section; "" when body has no Pre-push review section.
 func withSection(body, section string) string {
 	const head = "## Pre-push review\n\n"
 	before, after, ok := strings.Cut(body, head)
 	if !ok {
 		return ""
 	}
+	rest := "" // what follows the sections
 	if i := strings.Index(after, "\n\n"); i >= 0 {
-		return before + head + section + after[i+1:]
+		rest = after[i+1:]
 	}
-	return before + head + section
+	if r, ok := strings.CutPrefix(rest, "\n## Simplify\n\n"); ok {
+		rest = ""
+		if i := strings.Index(r, "\n\n"); i >= 0 {
+			rest = r[i+1:]
+		}
+	}
+	return before + head + section + rest
 }
 
 // makeCheck runs make check in the checkout at root, when it has a

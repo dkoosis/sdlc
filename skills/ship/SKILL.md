@@ -50,7 +50,11 @@ The commit is stored in git, the PR on GitHub. The PR template is
    with `--commit` and a new message, or without it to decline. Run again
    after more commits, it pushes them to the same PR. It adds the review's
    result to the body as `Pre-push review`; the body you pass holds no
-   such section.
+   such section. On a diff of 25 code lines or more it then adds a
+   `Simplify` section, and prints it: what the diff could cut, read once
+   on haiku and once on opus, each suggestion prefixed by its model and
+   each read closed by its own line. It blocks nothing; apply the cuts you
+   agree with in a commit and ship again.
 9. Tell dk the PR's URL and the next step ship prints. Ship ends with the
    commit's line, the files left uncommitted and that step, and waits for
    nothing.
