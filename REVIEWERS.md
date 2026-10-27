@@ -57,21 +57,18 @@ sdlc writes `~/.local/state/sdlc/benched.tsv`; no one edits it by hand. Each lin
 
 ## Rating
 
-`rate` in `cmd/sdlc/review.go` gives each PR a rating from this table (SPEC.md R16), from snipe's risk score for its diff (`snipe risk`) and the lines of code it changes. The first row that matches wins. The rating and its reason go on the PR's head commit as the status `sdlc/review` (`gh pr checks <n>`). A new push is rated again by `bin/sdlc ship`, or by the first of the banner, merge and the sweep to read the PR.
+`rate` in `cmd/sdlc/review.go` gives each PR a rating from this table (SPEC.md R16), from what it touches and the lines of code it changes. The first row that matches wins. The rating and its reason go on the PR's head commit as the status `sdlc/review` (`gh pr checks <n>`). A new push is rated again by `bin/sdlc ship`, or by the first of the banner, merge and the sweep to read the PR.
 
 | The change | Rating |
 |---|---|
 | changes a rule: a numbered rule or question line or a bullet in `SPEC.md`, or a bullet in `AGENTS.md`; the rating names it | high |
 | touches `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config, `.github/` or `docs/module-map.yaml` (not a diff that only adds entries with `mayImport: []`) | high |
 | edits `SPEC.md` or `AGENTS.md` without changing a rule (a Check line, an example, the preamble) | by the rows below: a file is not a decision (dk, 2026-10-16) |
-| changes no code (markdown and Go tests are not counted) | none, or low when it deletes Go test lines |
-| no score: snipe could not measure, and code changed | medium |
-| score 0.50 or more | high |
-| score 0.25 to under 0.50 | medium |
-| score under 0.25, 25 lines of code or more | low |
-| score under 0.25, under 25 lines of code | none, or low when it deletes Go test lines |
+| deletes test lines, or changes over 100 lines of code (markdown and tests are not counted) | medium |
+| changes under 25 lines of code | none |
+| changes 25 to 100 lines of code | low |
 
-snipe's score runs from 0 to 1 and has no bands; the cut-offs are sdlc's (snipe's `docs/contracts/risk-json.md`). They are a rough baseline from 2026-10-02, raised to 0.50 on 2026-10-16 when nearly every code PR scored 0.30 to 0.47 and so rated high, and `review.go` notes what they rest on. Change them there as `bin/sdlc --outcomes` shows what holds: high must be reworked more often than medium, or the cut is wrong.
+snipe's risk score (`snipe risk`) is in the reason, and `bin/sdlc --outcomes` records it, but no row reads it. Over PRs #331-#390, lines predicted pre-push findings and rework better than the score (Spearman +0.45 and +0.23 against +0.33 and +0.20), and no PR scored 0.50. Under 25 lines, 0 of 27 PRs were reworked; 25 to 100, 3 of 16, and bots added 0.21 findings a PR; over 100, 3 of 9, and bots added 1.1 (dk, 2026-10-27). The cut-offs are `small` and `large` in `review.go`; move them as `bin/sdlc --outcomes` shows what holds.
 
 ## Facts the routing rests on
 
@@ -80,5 +77,5 @@ snipe's score runs from 0 to 1 and has no bands; the cut-offs are sdlc's (snipe'
 - The Claude review runs on the model the rating names (haiku at low, opus at medium and high): a fresh claude reads the PR's diff and posts its findings as one review from dk's login whose first line is `Review: claude/<model>`; a reply from dk's login answers a finding. Its seven-day share is read from its last log into `quota.tsv`; a spent week benches it there, but it still stands in when every bot is benched, and its review then fails and says so.
 - The banner's next step names the command that asks the bot: a PR comment, or for copilot a review request, so copilot's ask is read from the PR's review requests, not its comments.
 - A review is a review object from the bot's login that is not a refusal (copilot's refusal wordings are in the table above), or codex's comment that it found nothing, which starts `Codex Review:`. The engine reads no other bot prose. A bot that answers with any other comment has not reviewed. A bot silent 20 minutes after an ask is benched (R20) whatever it said, and the banner quotes what it said, so a new wording is seen the same day, not waited on (dk, 2026-10-17: #507 waited 15h on a review sdlc misread; dk, 2026-10-25: #339 waited on a codex run that hung, so the wait is 20 minutes and the bench four hours).
-- snipe gives no score when it cannot measure: no changed Go files, a stale or missing index, the branch not fetched, or snipe not installed. No score is not a low score.
+- snipe gives no score when it cannot measure: no changed Go files, a stale or missing index, the branch not fetched, or snipe not installed. The reason then says so; the rating is by lines all the same.
 - surmado is not wired: the engine never asks it (dk, 2026-10-13).

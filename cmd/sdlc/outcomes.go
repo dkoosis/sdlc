@@ -109,8 +109,8 @@ func outcomes(ctx context.Context) (string, error) {
 
 // prLines is a line for each PR: its snipe score and rating level, and
 // what reworked it (reworked); a dash where it has none. Then, for each
-// level, how many of its PRs were reworked, so dk can tune the thresholds
-// (high, medium) from evidence.
+// level, how many of its PRs were reworked, so dk can tune the line
+// thresholds (small, large) from evidence.
 func prLines(prs []pr, rework map[int]string) string {
 	var b strings.Builder
 	rated, redone := map[string]int{}, map[string]int{}

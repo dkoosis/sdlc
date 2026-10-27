@@ -107,7 +107,7 @@ Check: `TestSkillsWriteTerseBeads` holds the task exemplar to a `Meets:` line na
 - the state: each epic's stage, its artifacts and beads, and code health and activity (Snipe, Git, GitHub);
 - where the last session left off: its last recap, dated.
 
-Check: `TestBanner`, `TestBannerPRsAndNotes`, `TestNoRemote`, `TestLastRecap` and `TestBannerRecapWithoutEpic`; the tests run with no model and no network. Snipe's risk score routes review (R16); its code health is not in the report yet (Q2).
+Check: `TestBanner`, `TestBannerPRsAndNotes`, `TestNoRemote`, `TestLastRecap` and `TestBannerRecapWithoutEpic`; the tests run with no model and no network. Snipe's risk score is recorded in each rating's reason, not routed on (R16); its code health is not in the report yet (Q2).
 
 **R8.** The report MUST propose one or two next steps, each with its reason and the stage it serves. It MUST NOT take the step: the agent and dk decide. It MAY close the beads of merged PRs and refresh plugins, and at session start (`--hook`) only, mark each bot's note seen, so an agent's lookup never uses up a note dk has not seen. Only `sdlc sweep` takes steps without them, and only the ones the report names (R18).
 
@@ -213,8 +213,8 @@ Goal: maximize value per review dollar. Each PR is rated by how hard it is (R16)
 **R16.** How hard: Each PR MUST be rated high, medium, low or none, by the table in `REVIEWERS.md` (Rating), and its rating and reason MUST be on the PR as the `sdlc/review` status on its head commit, so a push is rated again. The rating comes from:
 
 - a rule change (a numbered rule or question in this file or a bullet in it, or a bullet in `AGENTS.md`) or a file on `REVIEWERS.md`'s dk row: high, and the rating names it; an edit to either file that changes no rule is rated like the rest of the PR;
-- otherwise snipe's risk score for the diff and the lines of code it changes; no score is not a low score;
-- a PR that deletes lines from a test is low or above.
+- otherwise the lines of code it changes: none under 25, low from 25 to 100, medium over 100; snipe's risk score is in the reason but rates nothing, as over PRs #331-#390 lines predicted findings and rework better than the score (Spearman +0.45 and +0.23 against +0.33 and +0.20) and no PR scored high (dk, 2026-10-27);
+- a PR that deletes lines from a test is medium or above.
 
 Check: `TestRate`, `TestRules` and `TestScenarioRating`; `gh pr checks <n>` shows the rating.
 
@@ -311,4 +311,4 @@ Each rule answers a decision that comes up while working. They are judgment, so 
 
 **Q1.** How are the North Star measures instrumented?
 
-**Q2.** How does Snipe's code health become an input to the report (R7)? Its risk score already routes review (R16).
+**Q2.** How does Snipe's code health become an input to the report (R7)? Its risk score is already recorded in each rating's reason (R16).

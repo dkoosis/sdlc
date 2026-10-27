@@ -51,7 +51,7 @@ var posted = by("dkoosis", "Review: claude/sonnet\n\nnone found")
 func TestAwaitsClaude(t *testing.T) {
 	rotating(t)
 	all := map[string]bool{"cubic": true, "codex": true, "copilot": true}
-	high := pr{Number: 3, Score: at(0.5), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}}
+	high := pr{Number: 3, Rules: "R16 in SPEC.md", Score: at(0.5), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}}
 	with := func(p pr, reviews ...say) pr { p.Reviews = reviews; return p }
 	tests := []struct {
 		name, want string
@@ -89,7 +89,7 @@ const prePushBody = "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings,
 func at(s float64) *float64 { return &s }
 
 // The routing table, one row per rule: whether a change gets a bot follows
-// its snipe score and its lines of code, not who has budget; which bot is
+// its rule changes, lines of code and test cuts, not who has budget; which bot is
 // the PR number's turn in the rotation, among the bots not benched.
 func TestReviewer(t *testing.T) {
 	rotating(t)
@@ -105,21 +105,21 @@ func TestReviewer(t *testing.T) {
 	}{
 		{"markdown only: no one", pr{Score: at(0.9), Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
 		{"tests only: no one", pr{Files: []file{{Path: "cmd/sdlc/next_test.go", Additions: 400}}}, nil, ""},
-		{"only deletes test lines, low: claude, not a bot", pr{Number: 1, Files: cuts}, nil, "claude"},
+		{"only deletes test lines, medium: claude, not a bot", pr{Number: 1, Files: cuts}, nil, "claude"},
 		{"only deletes TypeScript test lines: claude", pr{Number: 1, Files: []file{{Path: "web/app.test.ts", Deletions: 5}}}, nil, "claude"},
 		{"only rewrites testdata: claude", pr{Number: 1, Files: []file{{Path: "cmd/x/testdata/out.golden", Additions: 2, Deletions: 2}}}, nil, "claude"},
-		{"low and small, deletes test lines: claude", pr{Number: 2, Score: at(0.1), Files: append(code(24), cuts...)}, nil, "claude"},
+		{"small, deletes test lines, medium: claude", pr{Number: 2, Score: at(0.1), Files: append(code(24), cuts...)}, nil, "claude"},
 		{"low and small: no one", pr{Score: at(0.1), Files: code(24)}, nil, ""},
 		{"low: claude, not a bot", pr{Number: 4, Score: at(0.1), Files: code(25)}, nil, "claude"},
-		{"medium: claude, not a bot", pr{Number: 4, Score: at(0.3), Files: code(3)}, nil, "claude"},
-		{"high, PR 3: cubic's turn", pr{Number: 3, Score: at(0.5), Files: code(3)}, nil, "cubic"},
-		{"high, PR 4: codex's turn", pr{Number: 4, Score: at(0.5), Files: code(3)}, nil, "codex"},
-		{"high, PR 5: copilot's turn, then dk", pr{Number: 5, Score: at(0.5), Files: code(3)}, nil, "copilot"},
-		{"high, codex benched: the two left take turns", pr{Number: 4, Score: at(0.5), Files: code(3)}, map[string]bool{"codex": true}, "cubic"},
-		{"high, codex benched: copilot on the next", pr{Number: 5, Score: at(0.5), Files: code(3)}, map[string]bool{"codex": true}, "copilot"},
-		{"high, cubic benched: codex on cubic's turn", pr{Number: 6, Score: at(0.5), Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
-		{"high, cubic and codex benched: copilot on its own", pr{Number: 4, Score: at(0.5), Files: code(3)}, map[string]bool{"cubic": true, "codex": true}, "copilot"},
-		{"high, every bot benched: claude, then dk", pr{Number: 5, Score: at(0.5), Files: code(3)}, all, "claude"},
+		{"medium: claude, not a bot", pr{Number: 4, Score: at(0.3), Files: code(101)}, nil, "claude"},
+		{"high, PR 3: cubic's turn", pr{Number: 3, Rules: "R16 in SPEC.md", Files: code(3)}, nil, "cubic"},
+		{"high, PR 4: codex's turn", pr{Number: 4, Rules: "R16 in SPEC.md", Files: code(3)}, nil, "codex"},
+		{"high, PR 5: copilot's turn, then dk", pr{Number: 5, Rules: "R16 in SPEC.md", Files: code(3)}, nil, "copilot"},
+		{"high, codex benched: the two left take turns", pr{Number: 4, Rules: "R16 in SPEC.md", Files: code(3)}, map[string]bool{"codex": true}, "cubic"},
+		{"high, codex benched: copilot on the next", pr{Number: 5, Rules: "R16 in SPEC.md", Files: code(3)}, map[string]bool{"codex": true}, "copilot"},
+		{"high, cubic benched: codex on cubic's turn", pr{Number: 6, Rules: "R16 in SPEC.md", Files: code(3)}, map[string]bool{"cubic": true}, "codex"},
+		{"high, cubic and codex benched: copilot on its own", pr{Number: 4, Rules: "R16 in SPEC.md", Files: code(3)}, map[string]bool{"cubic": true, "codex": true}, "copilot"},
+		{"high, every bot benched: claude, then dk", pr{Number: 5, Rules: "R16 in SPEC.md", Files: code(3)}, all, "claude"},
 		{"low, every bot benched: claude", pr{Number: 3, Score: at(0.1), Files: code(25)}, all, "claude"},
 		{"low and small, every bot benched: no one", pr{Score: at(0.1), Files: code(24)}, all, ""},
 		{"a rule, markdown only, every bot benched: no bot", pr{Rules: "R9 in SPEC.md", Files: []file{{Path: "SPEC.md", Additions: 40}}}, all, ""},
@@ -128,11 +128,11 @@ func TestReviewer(t *testing.T) {
 		{"on dk's row, with code: the PR's turn", pr{Number: 7, Files: []file{{Path: "Makefile", Additions: 4}}}, nil, "codex"},
 		{"no score, with code: medium, claude", pr{Number: 4, Files: code(400)}, nil, "claude"},
 		{"low, pre-push review: no one", pr{Number: 4, Score: at(0.1), Files: code(25), Body: prePushBody}, nil, ""},
-		{"medium, pre-push review: no one", pr{Number: 4, Score: at(0.3), Files: code(3), Body: prePushBody}, nil, ""},
-		{"medium, pre-push named only in prose: claude", pr{Number: 4, Score: at(0.3), Files: code(3), Body: "Ship writes the ## Pre-push review section."}, nil, "claude"},
-		{"medium, pre-push review did not run: claude", pr{Number: 4, Score: at(0.3), Files: code(3), Body: "Did it.\n\n## Pre-push review\n\nreview did not run: claude printed no findings to read\nrated medium\n"}, nil, "claude"},
-		{"medium, pre-push review, CRLF body: no one", pr{Number: 4, Score: at(0.3), Files: code(3), Body: strings.ReplaceAll(prePushBody, "\n", "\r\n")}, nil, ""},
-		{"high, pre-push review: still the PR's turn", pr{Number: 3, Score: at(0.5), Files: code(3), Body: prePushBody}, nil, "cubic"},
+		{"medium, pre-push review: no one", pr{Number: 4, Score: at(0.3), Files: code(101), Body: prePushBody}, nil, ""},
+		{"medium, pre-push named only in prose: claude", pr{Number: 4, Score: at(0.3), Files: code(101), Body: "Ship writes the ## Pre-push review section."}, nil, "claude"},
+		{"medium, pre-push review did not run: claude", pr{Number: 4, Score: at(0.3), Files: code(101), Body: "Did it.\n\n## Pre-push review\n\nreview did not run: claude printed no findings to read\nrated medium\n"}, nil, "claude"},
+		{"medium, pre-push review, CRLF body: no one", pr{Number: 4, Score: at(0.3), Files: code(101), Body: strings.ReplaceAll(prePushBody, "\n", "\r\n")}, nil, ""},
+		{"high, pre-push review: still the PR's turn", pr{Number: 3, Rules: "R16 in SPEC.md", Files: code(3), Body: prePushBody}, nil, "cubic"},
 		{"no score, no code: no one", pr{Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
 	}
 	for _, tt := range tests {
@@ -159,10 +159,10 @@ func TestReviewerHeadroom(t *testing.T) {
 	line := func(name, used string) string {
 		return strings.Join([]string{name, "usable", "", "why", time.Now().Format(time.RFC3339), used, reset, "page", "604800"}, "\t")
 	}
-	medium := pr{Number: 4, Score: at(0.3), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 3}}, Body: prePushBody}
+	medium := pr{Number: 4, Score: at(0.3), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 101}}, Body: prePushBody}
 	asked := medium
 	asked.Comments = []say{by("dkoosis", cubic.ask)}
-	highPR := func(n int) pr { h := medium; h.Number, h.Score = n, at(0.9); return h }
+	highPR := func(n int) pr { h := medium; h.Number, h.Rules = n, "R16 in SPEC.md"; return h }
 	highAsked := highPR(4)
 	highAsked.Comments = []say{by("dkoosis", cubic.ask)}
 	low := medium
@@ -210,12 +210,14 @@ func TestRate(t *testing.T) {
 		"high: it changes a rule in AGENTS.md, which only dk reviews; snipe scores it 0.10 and it changes 3 lines of code":  {Rules: "a rule in AGENTS.md", Score: at(0.1), Files: append(code(3), file{Path: "AGENTS.md", Additions: 1})},
 		"high: it changes CLAUDE.md, which only dk reviews":                                                                 {Score: at(0.1), Files: []file{{Path: "CLAUDE.md", Additions: 1}}},
 		"none: snipe scores it 0.10 and it changes 0 lines of code":                                                         {Score: at(0.1), Files: []file{{Path: "SPEC.md", Additions: 1}}},
-		"high: snipe scores it 0.50 and it changes 3 lines of code":                                                         {Score: at(0.5), Files: code(3)},
-		"medium: snipe scores it 0.49 and it changes 3 lines of code":                                                       {Score: at(0.49), Files: code(3)},
-		"medium: snipe scores it 0.27 and it changes 78 lines of code":                                                      {Score: at(0.27), Files: code(78)},
-		"low: snipe scores it 0.10 and it changes 25 lines of code":                                                         {Score: at(0.1), Files: code(25)},
+		"none: snipe scores it 0.90 and it changes 3 lines of code":                                                         {Score: at(0.9), Files: code(3)},
 		"none: snipe scores it 0.10 and it changes 24 lines of code":                                                        {Score: at(0.1), Files: code(24)},
-		"medium: snipe could not score it (no index) and it changes 9 lines of code":                                        {Unscored: "no index", Files: code(9)},
+		"low: snipe scores it 0.10 and it changes 25 lines of code":                                                         {Score: at(0.1), Files: code(25)},
+		"low: snipe scores it 0.10 and it changes 100 lines of code":                                                        {Score: at(0.1), Files: code(100)},
+		"medium: snipe scores it 0.10 and it changes 101 lines of code":                                                     {Score: at(0.1), Files: code(101)},
+		"medium: snipe scores it 0.10 and it changes 10 lines of code, and it deletes test lines":                           {Score: at(0.1), Files: append(code(10), file{Path: "cmd/sdlc/next_test.go", Deletions: 1})},
+		"none: snipe could not score it (no index) and it changes 9 lines of code":                                          {Unscored: "no index", Files: code(9)},
+		"low: snipe could not score it (no index) and it changes 30 lines of code":                                          {Unscored: "no index", Files: code(30)},
 		"none: snipe could not score it (no index) and it changes 0 lines of code":                                          {Unscored: "no index", Files: []file{{Path: "README.md", Additions: 9}}},
 		"none: snipe scores it 0.10 and it changes 3 lines of code":                                                         {Leaf: true, Score: at(0.1), Files: append(code(3), file{Path: "docs/module-map.yaml", Additions: 5})},
 		"high: it changes docs/module-map.yaml, which only dk reviews; snipe scores it 0.10 and it changes 2 lines of code": {Score: at(0.1), Files: append(code(2), file{Path: "docs/module-map.yaml", Additions: 5})},
@@ -279,7 +281,7 @@ func TestLeavesOnly(t *testing.T) {
 // codex's running summary must not pass.
 func TestAwaits(t *testing.T) {
 	rotating(t)
-	high := pr{Score: at(0.5), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}}
+	high := pr{Rules: "R16 in SPEC.md", Score: at(0.5), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}}
 	with := func(comments, reviews []say) pr {
 		p := high
 		p.Comments, p.Reviews = comments, reviews
@@ -357,7 +359,7 @@ func TestSilenceBenches(t *testing.T) {
 		return s
 	}
 	with := func(comments ...say) pr {
-		return pr{Score: at(0.5), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}, Comments: comments}
+		return pr{Rules: "R16 in SPEC.md", Score: at(0.5), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}, Comments: comments}
 	}
 	tests := []struct {
 		name      string
