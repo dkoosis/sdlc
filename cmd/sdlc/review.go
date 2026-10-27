@@ -826,7 +826,7 @@ func rulesSince(ctx context.Context, seen, main string) ([]ruleChange, error) {
 				if gone {
 					in = before
 				}
-				if name, _ := ruleAbove(in, e.at); name != "" {
+				if name := ruleAbove(in, e.at); name != "" {
 					note(name, name+" in SPEC.md", pr, ruleFirst(after, name))
 					continue
 				}
@@ -856,20 +856,19 @@ func ruleFirst(spec []string, name string) string {
 	return "removed"
 }
 
-// ruleAbove is the numbered rule a SPEC.md line at (1-based) sits under,
-// and the rule's first line without its number; "" when a heading comes
-// first.
-func ruleAbove(spec []string, at int) (name, first string) {
+// ruleAbove is the numbered rule a SPEC.md line at (1-based) sits under;
+// "" when a heading comes first.
+func ruleAbove(spec []string, at int) string {
 	for i := min(at, len(spec)) - 1; i >= 0; i-- {
 		line := spec[i]
 		if strings.HasPrefix(line, "#") {
-			return "", ""
+			return ""
 		}
 		if m := ruleLine.FindStringSubmatch("+" + line); m != nil {
-			return m[1], strings.TrimSpace(strings.TrimPrefix(line, "**"+m[1]+".**"))
+			return m[1]
 		}
 	}
-	return "", ""
+	return ""
 }
 
 // rulesSeenFile holds, for each repo, the main commit whose rules dk last
