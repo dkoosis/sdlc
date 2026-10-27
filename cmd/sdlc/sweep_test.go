@@ -123,6 +123,31 @@ func TestPickBeadStandalone(t *testing.T) {
 	}
 }
 
+// A bead another sweep or session has claimed is passed over, by the
+// banner and the sweep both; one this actor holds is taken up again
+// (sdlc-i5kk.1).
+func TestPickBeadHeld(t *testing.T) {
+	held, mine, ready := bead{ID: "e.1", Status: "in_progress", Assignee: "sweep-1"}, bead{ID: "e.2", Status: "in_progress", Assignee: "sweep-2"}, bead{ID: "e.3", Status: "open"}
+	st := state{open: []bead{held, ready}, ready: []bead{ready}, me: "sweep-2"}
+	if got, _ := st.toBuild(nil); got.ID != "e.3" {
+		t.Errorf("toBuild got %q, want e.3", got.ID)
+	}
+	if got, ok, _ := pickBead(st, []bead{held}, nil, map[string]bool{"e.3": true}, nil); ok {
+		t.Errorf("pickBead got %q, want none", got.ID)
+	}
+	st.open = []bead{held, mine}
+	if got, _ := st.toBuild(nil); got.ID != "e.2" {
+		t.Errorf("toBuild got %q, want e.2", got.ID)
+	}
+	gone := bead{ID: "e.4", Status: "in_progress", Assignee: "sweep-999999"} // past macOS's and Linux's default pid_max
+	if got, _ := (state{open: []bead{held, gone}, me: "sweep-2"}).toBuild(nil); got.ID != "e.4" {
+		t.Errorf("toBuild got %q, want e.4, an ended sweep's", got.ID)
+	}
+	if got := (state{epic: bead{Description: "x"}, total: 1, open: []bead{held}, me: "sweep-2"}).next(); got.do != "wait for e.1: " {
+		t.Errorf("next got %q, want to wait for e.1", got.do)
+	}
+}
+
 // An epic whose beads have all closed is checked once a sweep, after the
 // beads to build; one with an open bead is still passed over (sdlc-2o8).
 func TestPickBeadEpic(t *testing.T) {
@@ -192,7 +217,7 @@ func TestRunBuilderStopsChildren(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
 	fakeBins(t, dir, map[string]string{"claude": noPlugins + "sleep 300 & echo $! > " + dir + "/pid\nwait"})
-	fail, _ := Sweep{Minutes: 0.02, status: &progress{}}.runBuilder(t.Context(), io.Discard, "b", "")
+	fail, _ := Sweep{Minutes: 0.02, status: &progress{}}.runBuilder(t.Context(), io.Discard, "", "b", "")
 	if !strings.HasPrefix(fail, "stopped at the time limit") {
 		t.Fatalf("got %q", fail)
 	}
@@ -220,6 +245,7 @@ func TestSweepEnds(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", dir)
 	t.Setenv("HOME", dir)
 	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	t.Setenv("BEADS_ACTOR", "") // run sets its own, which no later test may see
 	status := sweepStatus("")
 	files := map[string]string{
 		"curl": "exit 1",
@@ -319,5 +345,87 @@ func TestWatchChecksOutlastsChecksWait(t *testing.T) {
 	watchChecks(t.Context(), "5")
 	if !exists(dir + "/done") {
 		t.Error("the watch was cut short before CI finished")
+	}
+}
+
+// A worktree already there is used again: a detached one moves to main as
+// origin has it now, so a second check reads what merged since the first;
+// one with uncommitted changes is refused (sdlc-i5kk.1).
+func TestWorktreeReused(t *testing.T) {
+	dir := t.TempDir()
+	git := func(in string, args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", in}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git(dir, "init", "-q", "--bare", "origin.git")
+	git(dir, "clone", "-q", "origin.git", "work")
+	work := dir + "/work"
+	commit := func() string {
+		git(work, "commit", "-q", "--allow-empty", "-m", "x")
+		git(work, "push", "-q", "origin", "HEAD:main")
+		return git(work, "rev-parse", "HEAD")
+	}
+	commit()
+	t.Chdir(work)
+	wt, err := worktree(t.Context(), "e-check", "main")
+	must(t, err)
+	now := commit()
+	if _, err := worktree(t.Context(), "e-check", "main"); err != nil || git(wt, "rev-parse", "HEAD") != now {
+		t.Errorf("the worktree was not moved to main: %v", err)
+	}
+	must(t, os.WriteFile(wt+"/f", nil, 0o644))
+	git(wt, "add", "f")
+	if _, err := worktree(t.Context(), "e-check", "main"); err == nil {
+		t.Error("a worktree with changes was used again")
+	}
+}
+
+// A worktree is made at ref as fetched, even when another sweep's fetch
+// overwrites the shared FETCH_HEAD between the fetch and its read
+// (sdlc-i5kk.1).
+func TestWorktreeIgnoresFetchHead(t *testing.T) {
+	dir := t.TempDir()
+	real, err := exec.LookPath("git")
+	must(t, err)
+	git := func(in string, args ...string) string {
+		t.Helper()
+		out, err := exec.Command(real, append([]string{"-C", in}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git(dir, "init", "-q", "--bare", "origin.git")
+	git(dir, "clone", "-q", "origin.git", "work")
+	work := dir + "/work"
+	git(work, "commit", "-q", "--allow-empty", "-m", "main")
+	git(work, "push", "-q", "origin", "HEAD:main")
+	main := git(work, "rev-parse", "HEAD")
+	git(work, "commit", "-q", "--allow-empty", "-m", "feat")
+	git(work, "push", "-q", "origin", "HEAD:feat")
+	// another sweep fetches feat right after this one fetches main
+	fakeBins(t, dir+"/bin", map[string]string{"git": real + ` "$@" || exit
+case "$*" in "fetch -q origin "*main*) ` + real + ` fetch -q origin feat ;; esac`})
+	t.Chdir(work)
+	wt, err := worktree(t.Context(), "e-check", "main")
+	must(t, err)
+	if got := git(wt, "rev-parse", "HEAD"); got != main {
+		t.Errorf("the worktree is at %s, want main's %s", got, main)
+	}
+}
+
+// A sweep leaves a PR another sweep is fixing, whose worktree lock it
+// cannot take, so two builders never run in one worktree (sdlc-i5kk.1).
+func TestFixLeavesHeldWorktree(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	held, err := lock("worktree-feat", syscall.LOCK_EX|syscall.LOCK_NB)
+	must(t, err)
+	defer func() { _ = held.Close() }()
+	if got := (Sweep{}).fix(t.Context(), io.Discard, pr{Number: 5, Branch: "feat"}); got != "another sweep is working on its branch" {
+		t.Errorf("fix got %q", got)
 	}
 }

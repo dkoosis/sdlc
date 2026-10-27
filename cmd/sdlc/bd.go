@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 )
 
@@ -36,7 +37,7 @@ type comment struct {
 // are recorded as event beads, and a question dk has answered is a closed
 // needs-dk bead; neither is work.
 func epicState(ctx context.Context, epic bead) (state, error) {
-	s := state{epic: epic}
+	s := state{epic: epic, me: actor(ctx)}
 	var beads []bead
 	if err := bdJSON(ctx, &beads, "list", "--parent", epic.ID, "--all"); err != nil {
 		return s, err
@@ -54,6 +55,18 @@ func epicState(ctx context.Context, epic bead) (state, error) {
 		}
 	}
 	return s, nil
+}
+
+// actor is who bd claims as, as bd finds it: $BEADS_ACTOR, git's
+// user.name, then $USER (bd --help).
+func actor(ctx context.Context) string {
+	if a := os.Getenv("BEADS_ACTOR"); a != "" {
+		return a
+	}
+	if n, _ := command(ctx, "git", "config", "user.name"); n != "" {
+		return n
+	}
+	return os.Getenv("USER")
 }
 
 // currentEpic is the epic in progress, else the first ready one.
