@@ -189,7 +189,7 @@ func TestClauseTestsStopAtTheWait(t *testing.T) {
 	clauseWait = 200 * time.Millisecond
 	t.Cleanup(func() { clauseWait = was })
 	start := time.Now()
-	said, err := clauseTests(context.Background(), []string{"TestSlow"})
+	said, err := clauseTests(context.Background(), dir, []string{"TestSlow"})
 	if err != nil || !strings.Contains(said, "did not finish in 200ms: stopped") || time.Since(start) > 5*time.Second {
 		t.Errorf("got %q, %v after %s", said, err, time.Since(start))
 	}
@@ -247,16 +247,12 @@ func TestClauseTestsRunWhereTheTestLives(t *testing.T) {
 	if got := testDirs(dir, []string{"TestNowhere"}); !slices.Equal(got, []string{"./..."}) {
 		t.Errorf("testDirs for no match = %v, want ./...", got)
 	}
-	if _, err := command(context.Background(), "git", "-C", dir, "init", "-q"); err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(dir)
-	said, err := clauseTests(context.Background(), []string{"TestInner", "TestTop"})
+	said, err := clauseTests(context.Background(), dir, []string{"TestInner", "TestTop"})
 	if err != nil || !strings.Contains(said, "clause tests pass") {
 		t.Errorf("got %q, %v", said, err)
 	}
 	// A name two packages declare fails when either copy fails.
-	if said, err := clauseTests(context.Background(), []string{"TestTwice"}); err == nil || !strings.Contains(err.Error(), "TestTwice") {
+	if said, err := clauseTests(context.Background(), dir, []string{"TestTwice"}); err == nil || !strings.Contains(err.Error(), "TestTwice") {
 		t.Errorf("a failing copy shipped: %q, %v", said, err)
 	}
 }

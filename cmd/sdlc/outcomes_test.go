@@ -95,7 +95,7 @@ func TestChanged(t *testing.T) {
 	diff := "--- a/README.md\n+++ b/README.md\n@@ -14 +14 @@ x\n-a\n+b\n@@ -20,3 +20,0 @@\n-c\n-d\n-e\n@@ -30,0 +31,2 @@\n+f\n+g\n" +
 		"--- a/ctx.go\n+++ b/ctx.go\n@@ -10,7 +10,8 @@\n a\n b\n c\n-d\n+D\n+E\n e\n f\n g\n" +
 		"--- /dev/null\n+++ b/new.go\n@@ -0,0 +1 @@\n+n\n"
-	got := changed(diff)
+	got := changed(diff, nil)
 	want := map[string][]hunk{"README.md": {{14, 1}, {20, 3}, {30, 0}}, "ctx.go": {{13, 1}}}
 	if len(got) != 2 || !slices.Equal(got["README.md"], want["README.md"]) || !slices.Equal(got["ctx.go"], want["ctx.go"]) {
 		t.Errorf("got %v, want %v", got, want)
@@ -405,7 +405,7 @@ func TestOutcomesNorthStar(t *testing.T) {
 	commitOn(t, now.AddDate(0, 0, -1), map[string]string{"SPEC.md": "**R1.** It MUST do a.\n", "cmd/sdlc/a.go": "package a\n", "skills/x/SKILL.md": "# x\n"})
 	ago := func(d int) time.Time { return now.AddDate(0, 0, -d) }
 	prs := []pr{{Number: 1, MergedAt: ago(2)}, {Number: 2, MergedAt: ago(40)}, {Number: 3, MergedAt: ago(70)}, {Number: 4, MergedAt: ago(45)}}
-	got := starLines(t.Context(), prs, map[int]string{1: "fixed by #9", 2: "fixed by #9", 3: "fixed by #9"}, valueMeasure(sessions{}, nil, now), rightWork(sessions{}, nil, nil, now), asksMeasure(sessions{}, now), now)
+	got := starLines(valueMeasure(sessions{}, nil, now), rightWork(sessions{}, nil, nil, now), reworkMeasure(prs, map[int]string{1: "fixed by #9", 2: "fixed by #9", 3: "fixed by #9"}, now), asksMeasure(sessions{}, now), sizeMeasure(t.Context(), now))
 	want := "North Star, value per minute and dollar: no data, no session time in the last 60 days\n" +
 		"North Star, right work at start: no data, no session with a Next in the last 60 days\n" +
 		"North Star, changes need no follow-up fix: 1 of 1 PRs reworked in the last 30 days; 1 of 2 in the 30 before\n" +
@@ -555,7 +555,7 @@ func TestFirstWork(t *testing.T) {
 	if got := rightWork(readSessions(folder, now.AddDate(0, 0, -30)), prs, known, now.AddDate(0, 0, -30)); got.before != "no session with a Next in the 30 before" {
 		t.Errorf("with no session 30 to 60 days back, before = %q", got.before)
 	}
-	got := starLines(t.Context(), nil, nil, measure{name: "v", none: "x"}, want, measure{name: "a", none: "x"}, now)
+	got := starLines(want)
 	if !strings.Contains(got, "North Star, right work at start: 4 of 5 sessions' first work acted on the Next, 1 with no first work, in the last 30 days; 1 of 2 sessions' first work acted on the Next, 0 with no first work, in the 30 before; 2 sessions with no Next naming a bead or PR not counted\n") {
 		t.Errorf("starLines =\n%s", got)
 	}
@@ -613,7 +613,7 @@ func TestUnneededAsks(t *testing.T) {
 	if got := asksMeasure(readSessions(folder, now), now); got != want {
 		t.Errorf("asksMeasure =\n%+v\nwant\n%+v", got, want)
 	}
-	line := starLines(t.Context(), nil, nil, measure{name: "v", none: "x"}, measure{name: "r", none: "x"}, asksMeasure(readSessions(folder, now), now), now)
+	line := starLines(asksMeasure(readSessions(folder, now), now))
 	if !strings.Contains(line, "North Star, dk asked only when needed: 3 of 6 questions unneeded (50%) in the last 30 days; 0 of 3 questions unneeded (0%) in the 30 before\n") || strings.Contains(line, "Ship it") || strings.Contains(line, "Which") {
 		t.Errorf("starLines asks line:\n%s", line)
 	}

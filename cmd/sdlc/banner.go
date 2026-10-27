@@ -205,12 +205,12 @@ func short(v view, st style, width int) string {
 		}
 		b.WriteString(line + "\n")
 	}
-	if notes := v.allNotes(); len(notes) > 0 {
-		more := ""
-		if len(notes) > 1 {
-			more = fmt.Sprintf(" (+%d more)", len(notes)-1)
+	if first, more := v.shortNotes(); first != "" {
+		count := ""
+		if len(more) > 0 {
+			count = fmt.Sprintf(" (+%d more)", len(more))
 		}
-		b.WriteString(st.dim(clip("! "+notes[0], width-len(more))+more) + "\n")
+		b.WriteString(st.dim(clip("! "+first, width-len(count))+count) + "\n")
 	}
 	if v.next.do != "" {
 		do := v.next.do
@@ -224,14 +224,17 @@ func short(v view, st style, width int) string {
 	return b.String()
 }
 
-// allNotes is every note in the order short gives them: the stale copy,
-// then the notes, then each bot's pace.
-func (v view) allNotes() []string {
+// shortNotes is the one note short shows and those it only counts, in
+// order: the stale copy, then the notes, then each bot's pace.
+func (v view) shortNotes() (first string, more []string) {
 	notes := slices.Concat(v.notes, v.pace)
 	if v.stale != "" {
 		notes = slices.Insert(notes, 0, v.stale)
 	}
-	return notes
+	if len(notes) == 0 {
+		return "", nil
+	}
+	return notes[0], notes[1:]
 }
 
 // clip is s cut to width runes, ending in … when it was longer.
