@@ -163,6 +163,10 @@ func TestReviewerHeadroom(t *testing.T) {
 	asked := medium
 	asked.Comments = []say{by("dkoosis", cubic.ask)}
 	highPR := func(n int) pr { h := medium; h.Number, h.Score = n, at(0.9); return h }
+	highAsked := highPR(4)
+	highAsked.Comments = asked.Comments
+	highAsked := highPR(4)
+	highAsked.Comments = []say{by("dkoosis", cubic.ask)}
 	low := medium
 	low.Score = at(0.1)
 	low.Files = []file{{Path: "cmd/sdlc/next.go", Additions: 30}}
@@ -181,6 +185,7 @@ func TestReviewerHeadroom(t *testing.T) {
 		{"low, codex under pace: the pre-push review stands", []string{line("codex", "0")}, low, nil, ""},
 		{"high, codex under pace, cubic ahead, PR 4: codex", []string{line("cubic", "0.99"), line("codex", "0")}, highPR(4), nil, "codex"},
 		{"high, codex under pace, cubic ahead, PR 5: codex", []string{line("cubic", "0.99"), line("codex", "0")}, highPR(5), nil, "codex"},
+		{"high, cubic asked, codex under pace: still cubic", []string{line("codex", "0")}, highAsked, nil, "cubic"},
 		{"high, none under pace: a bot not benched", []string{line("cubic", "0.99")}, highPR(4), map[string]bool{"codex": true}, "cubic"},
 	}
 	for _, tt := range tests {
