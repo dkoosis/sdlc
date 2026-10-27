@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // tidier is a tidy in progress: what it has removed and what it kept.
@@ -195,14 +196,21 @@ func (t *tidier) branches() error {
 	if err != nil {
 		return err
 	}
-	for ref := range strings.Lines(refs) {
-		name, track, _ := strings.Cut(strings.TrimSpace(ref), " ")
-		var heads []string
-		if name != "main" {
-			heads, _ = t.prs(name, "merged")
+	lines := slices.Collect(strings.Lines(refs))
+	// each branch's merged PRs, a round trip each, so they are read side by side
+	heads := make([][]string, len(lines))
+	var wg sync.WaitGroup
+	for i, ref := range lines {
+		if name, _, _ := strings.Cut(strings.TrimSpace(ref), " "); name != "main" {
+			wg.Go(func() { heads[i], _ = t.prs(name, "merged") })
 		}
+	}
+	wg.Wait()
+	main, _ := t.git("rev-parse", "origin/main^{tree}")
+	for i, ref := range lines {
+		name, track, _ := strings.Cut(strings.TrimSpace(ref), " ")
 		n, _ := t.git("rev-list", "--count", name, "--not", "--remotes")
-		if (track == "[gone]" || len(heads) > 0) && (n == "0" || t.shipped(name, heads) || t.inMain(name)) {
+		if (track == "[gone]" || len(heads[i]) > 0) && (n == "0" || t.shipped(name, heads[i]) || t.inMain(name, main)) {
 			if slices.Contains(t.held, name) {
 				continue
 			}
@@ -230,11 +238,11 @@ func (t *tidier) shipped(branch string, heads []string) bool {
 	})
 }
 
-// inMain reports whether merging branch into origin/main changes nothing:
-// its commits shipped, in its own PR's squash or a later one.
-func (t *tidier) inMain(branch string) bool {
+// inMain reports whether merging branch into origin/main, whose tree is
+// main, changes nothing: its commits shipped, in its own PR's squash or a
+// later one.
+func (t *tidier) inMain(branch, main string) bool {
 	tree, err := t.git("merge-tree", "--write-tree", "origin/main", branch)
-	main, _ := t.git("rev-parse", "origin/main^{tree}")
 	return err == nil && tree == main
 }
 

@@ -296,33 +296,41 @@ type epicView struct {
 func report(ctx context.Context, star link) (view, error) {
 	gh := readGitHub(ctx)
 	fresh := refresh(ctx, freshWait, freshen)
+	// every bead, epic or not, read while GitHub answers: dk merges his
+	// PRs on GitHub
+	type read struct {
+		bs  beads
+		err error
+	}
+	listed := make(chan read, 1)
+	go func() {
+		bs, err := readBeads(ctx)
+		listed <- read{bs, err}
+	}()
 	v := view{star: star}
 	w, err := readWork(ctx)
 	if err != nil {
 		return v, err
 	}
 	v.work = w
-	epic, found, err := currentEpic(ctx)
-	if err != nil {
-		return v, err
+	g, r := <-gh, <-listed
+	if r.err != nil {
+		return v, r.err
 	}
-	var s state
-	// every open bead, epic or not, read while GitHub answers: dk merges
-	// his PRs on GitHub
-	var open []bead
-	listed := make(chan error, 1)
-	go func() { listed <- bdJSON(ctx, &open, "list", "--limit", "0") }()
-	g := <-gh
-	// the tidy-up a merge on GitHub needs, before the beads are counted
-	if err := <-listed; err != nil && len(g.merged) > 0 {
-		return v, err
-	}
-	v.notes, _ = closeMerged(ctx, g.merged, open)
-	plugins := len(v.notes) // freshen's lines go here, once it is done
-	if found {
-		if s, err = epicState(ctx, epic); err != nil {
+	bs := r.bs
+	// the tidy-up a merge on GitHub needs, before the beads are counted;
+	// a bead it closed is read again
+	v.notes, _ = closeMerged(ctx, g.merged, bs.open())
+	if slices.ContainsFunc(v.notes, func(n string) bool { return strings.HasPrefix(n, "closed ") }) {
+		if bs, err = readBeads(ctx); err != nil {
 			return v, err
 		}
+	}
+	plugins := len(v.notes) // freshen's lines go here, once it is done
+	epic, found := bs.epic()
+	var s state
+	if found {
+		s = epicState(actor(ctx), epic, bs)
 	}
 	v.prs = g.prs
 	bots, ack := reviewNotes(v.prs, time.Now())
@@ -340,10 +348,7 @@ func report(ctx context.Context, star link) (view, error) {
 		m, r, b := s.counts()
 		v.epic = &epicView{id: epic.ID, title: epic.Title, merged: m, review: r, build: b}
 	}
-	epics, drift, err := openWork(ctx)
-	if err != nil {
-		return v, err
-	}
+	epics, drift := openWork(bs.all)
 	for _, e := range epics {
 		if v.epic != nil && e.ID == v.epic.id {
 			v.epic.goal = goal(e.Description)

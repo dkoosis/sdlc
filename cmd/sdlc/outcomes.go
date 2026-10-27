@@ -593,24 +593,25 @@ type handoff struct {
 	next string
 }
 
-// readHandoffs reads every handoff in bd, oldest first, and the beads by id.
+// readHandoffs reads every handoff in bd, oldest first, and the beads by id,
+// from one bd export: a line per bead, its comments with it.
 func readHandoffs(ctx context.Context) ([]handoff, map[string]bead, error) {
-	var beads []bead
-	if err := bdJSON(ctx, &beads, "list", "--all", "--limit", "0"); err != nil {
+	raw, err := command(ctx, "bd", "export")
+	if err != nil {
 		return nil, nil, err
 	}
-	byID := make(map[string]bead, len(beads))
+	byID := map[string]bead{}
 	var hs []handoff
-	for _, b := range beads {
-		byID[b.ID] = b
-		if b.Comments == 0 {
-			continue
+	for line := range strings.Lines(raw) {
+		var b struct {
+			bead
+			Notes []comment `json:"comments"`
 		}
-		var cs []comment
-		if err := bdJSON(ctx, &cs, "comments", b.ID); err != nil {
-			return nil, nil, err
+		if err := decode(line, &b); err != nil {
+			return nil, nil, fmt.Errorf("bd export: %w", err)
 		}
-		for _, c := range cs {
+		byID[b.ID] = b.bead
+		for _, c := range b.Notes {
 			if at, err := time.Parse(time.RFC3339, c.CreatedAt); err == nil && strings.HasPrefix(c.Text, "handoff:") {
 				_, next := cutNext(c.Text)
 				hs = append(hs, handoff{at: at, next: next})
