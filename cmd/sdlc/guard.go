@@ -132,7 +132,7 @@ func switchesMain(cwd, cmd string) string {
 		}
 		target, names, made := "", 0, false
 		for i, a := range args[1:] {
-			if a == "-b" || a == "-B" || a == "-c" || a == "-C" {
+			if a == "-b" || a == "-B" || a == "-c" || a == "-C" || a == "--orphan" {
 				if i+2 < len(args) {
 					target, made = args[i+2], true
 				}
