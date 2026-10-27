@@ -270,6 +270,17 @@ func reviewPath(branch, ext string) string {
 // branchPR is the diff of HEAD against base as rate reads a PR: the files
 // it changes, snipe's score and the rules it changes.
 func branchPR(ctx context.Context, base string) (pr, error) {
+	p, err := diffFiles(ctx, base)
+	if err != nil {
+		return pr{}, err
+	}
+	p.Score, p.Unscored = score(ctx, base, "HEAD")
+	p.Rules, p.Leaf = rules(ctx, base, "HEAD")
+	return p, nil
+}
+
+// diffFiles is the diff of HEAD against base as a PR with only its files.
+func diffFiles(ctx context.Context, base string) (pr, error) {
 	stat, err := command(ctx, "git", "diff", "--numstat", "--no-renames", base, "HEAD")
 	if err != nil {
 		return pr{}, err
@@ -283,9 +294,94 @@ func branchPR(ctx context.Context, base string) (pr, error) {
 			p.Files = append(p.Files, file{Path: f[2], Additions: add, Deletions: del})
 		}
 	}
-	p.Score, p.Unscored = score(ctx, base, "HEAD")
-	p.Rules, p.Leaf = rules(ctx, base, "HEAD")
 	return p, nil
+}
+
+// simplifyLines is the fewest code lines a diff has for ship's simplify
+// read to run: a smaller one has little to cut (a trial, dk, 2026-10-27).
+const simplifyLines = 25
+
+// suggestion is one cut the simplify read proposes (skills/simplify).
+type suggestion struct {
+	Path string `json:"path"`
+	Line int    `json:"line"`
+	Text string `json:"text"`
+}
+
+// simplify has haiku read the diff of HEAD against base as skills/simplify
+// tells it, with reviewTools, so it edits nothing, and returns the PR
+// body's Simplify section, from its heading: a line for each suggestion,
+// then its cost and count, in the form --outcomes reads back (simplified).
+// It returns "" when the diff has under simplifyLines code lines, and an
+// error when the read fails; ship pushes either way.
+func simplify(ctx context.Context, base, branch string) (string, error) {
+	at, err := command(ctx, "git", "merge-base", base, "HEAD")
+	if err != nil {
+		return "", err
+	}
+	p, err := diffFiles(ctx, at)
+	if err != nil || p.codeLines() < simplifyLines {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(ctx, reviewWait)
+	defer cancel()
+	settings, err := sdlcOnly(ctx)
+	if err != nil {
+		return "", err
+	}
+	argv := []string{"claude", "-p", "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", reviewTools,
+		"--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", settings, "--model", reviewModels["low"]}
+	log := reviewPath(branch, ".simplify.log")
+	f, err := os.Create(log)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	_, result, cost, err := headless(ctx, "", argv, sdlc.SimplifySkill+"\nThe base is "+base+".\n", f, io.Discard)
+	if err != nil {
+		return "", fmt.Errorf("claude failed (%w), see %s", err, log)
+	}
+	ss, ok := suggestions(result)
+	if !ok {
+		return "", errors.New("claude printed no suggestions to read, see " + log)
+	}
+	return simplifySection(ss, cost), nil
+}
+
+// simplifySection is the PR body's Simplify section for ss, at cost, from
+// its heading; it ends at a blank line, as the Pre-push review's does
+// (withSection).
+func simplifySection(ss []suggestion, cost float64) string {
+	var b strings.Builder
+	b.WriteString("\n## Simplify\n\n")
+	for _, s := range ss {
+		fmt.Fprintf(&b, "- %s:%d %s\n", s.Path, s.Line, oneLine(s.Text))
+	}
+	fmt.Fprintf(&b, "simplify, $%.3f: %d suggestions\n", cost, len(ss)) // haiku costs under a cent
+	return b.String()
+}
+
+// suggestions reads the simplify read's answer: a suggestion on each line
+// that holds a JSON object, and the line done. Other lines are not read.
+// It is not ok when no line gives a suggestion or says done, or a line
+// that holds an object is not a suggestion.
+func suggestions(answer string) (ss []suggestion, ok bool) {
+	for line := range strings.Lines(answer) {
+		line = strings.TrimSpace(line)
+		if line == "done" {
+			ok = true
+			continue
+		}
+		if !strings.HasPrefix(line, "{") {
+			continue
+		}
+		var s suggestion
+		if json.Unmarshal([]byte(line), &s) != nil || s.Path == "" || s.Text == "" {
+			return nil, false
+		}
+		ss, ok = append(ss, s), true
+	}
+	return ss, ok
 }
 
 // findings reads the reviewer's answer: a finding or a clause's verdict on
