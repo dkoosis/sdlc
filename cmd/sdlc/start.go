@@ -108,6 +108,13 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 		_, _ = command(ctx, "bd", "update", b.ID, "--status", b.Status, "--assignee", b.Assignee)
 		return fmt.Errorf("not started: %w", cmp.Or(err, errors.New("git did not switch to "+name)))
 	}
+	// a swept worktree a person's session takes up is its now, so a
+	// sweep's fix leaves it alone; a builder's stays the sweep's
+	if there == nil && os.Getenv("SDLC_HEADLESS") == "" {
+		if err := unmarkSwept(dir); err != nil {
+			return err
+		}
+	}
 	shown, err := command(ctx, "bd", "show", b.ID)
 	if err != nil {
 		return err

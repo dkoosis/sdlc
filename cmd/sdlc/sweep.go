@@ -270,6 +270,16 @@ func markSwept(dir string) error {
 	return errors.Join(err, f.Close())
 }
 
+// unmarkSwept takes dir off sweptPath's list.
+func unmarkSwept(dir string) error {
+	b, err := os.ReadFile(sweptPath())
+	if err != nil {
+		return nil // no list, so nothing to take off
+	}
+	keep := slices.DeleteFunc(strings.Split(string(b), "\n"), func(l string) bool { return l == dir })
+	return os.WriteFile(sweptPath(), []byte(strings.Join(keep, "\n")), 0o644)
+}
+
 // swept says whether a sweep made the worktree at dir.
 func swept(dir string) bool {
 	b, _ := os.ReadFile(sweptPath())

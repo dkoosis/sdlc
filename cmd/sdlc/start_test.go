@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -162,6 +163,34 @@ func TestScenarioStartInSweptWorktree(t *testing.T) {
 	}
 	if got := w.git("worktree", "list"); strings.Count(got, "\n") != 1 {
 		t.Errorf("want only the sweep's worktree: got\n%s", got)
+	}
+}
+
+// A person's start in a worktree a sweep left takes it off the swept
+// list, so a later sweep's fix does not run a builder in it.
+func TestScenarioStartTakesUpSweptWorktree(t *testing.T) {
+	w := newWorld(t)
+	state := w.dir + "/state"
+	w.env = append(w.env, "XDG_STATE_HOME="+state, "SDLC_HEADLESS=") // a person's session, even under a sweep
+	_, bead := w.epic()
+	dir := w.work + "/.claude/worktrees/" + bead + "-build-it"
+	w.git("worktree", "add", "-q", "--detach", dir, "main")
+	list := state + "/sdlc/sweep/worktrees"
+	if err := os.MkdirAll(filepath.Dir(list), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	listed := w.must(w.work, "sh", "-c", "cd "+dir+" && pwd -P")
+	if err := os.WriteFile(list, []byte(dir+"\n"+listed+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := w.run(dir, "", sdlcBin, "start", bead); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	b, _ := os.ReadFile(list)
+	for _, l := range strings.Split(string(b), "\n") {
+		if l == dir || l == listed {
+			t.Errorf("the worktree is still listed as a sweep's: %q", b)
+		}
 	}
 }
 
