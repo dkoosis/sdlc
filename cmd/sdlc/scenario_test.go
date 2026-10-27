@@ -302,6 +302,12 @@ func pull(n int, body string) string {
 	return fmt.Sprintf(`{"number":%d,"title":"feat: x","headRefName":"feat","baseRefName":"main","statusCheckRollup":%s,"files":[{"path":"cmd/x.go","additions":10}],"body":%q}`, n, green, body)
 }
 
+// pullHigh is pull with the Makefile changed too, a path only dk reviews,
+// so the PR is rated high and goes to a bot.
+func pullHigh(n int, body string) string {
+	return strings.Replace(pull(n, body), `"files":[`, `"files":[{"path":"Makefile","additions":1},`, 1)
+}
+
 // An epic whose only bead was a question dk answered has nothing built:
 // it is in plan, not learn, and its count shows nothing merged.
 func TestScenarioAnsweredQuestionIsNoWork(t *testing.T) {
@@ -757,7 +763,7 @@ func TestScenarioShip(t *testing.T) {
 exit 0`)
 	w.git("switch", "-q", "-c", bead+"-ship")
 	view := func() {
-		w.write("gh/pr-view-"+bead+"-ship", strings.Replace(strings.Replace(pull(9, ""), `"headRefName":"feat"`, `"headRefName":"`+bead+`-ship"`, 1), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+		w.write("gh/pr-view-"+bead+"-ship", strings.Replace(strings.Replace(pullHigh(9, ""), `"headRefName":"feat"`, `"headRefName":"`+bead+`-ship"`, 1), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
 	}
 	view()
 	got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship opens PRs")
@@ -791,8 +797,8 @@ exit 0`)
 	w.write("work/cmd/z.go", "package main\n")
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "more")
-	w.write("gh/pr-view-"+bead+"-ship", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+old+`",`, 1))
-	w.write("gh/pr-view-"+bead+"-ship.next", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+	w.write("gh/pr-view-"+bead+"-ship", strings.Replace(pullHigh(9, ""), "{", `{"headRefOid":"`+old+`",`, 1))
+	w.write("gh/pr-view-"+bead+"-ship.next", strings.Replace(pullHigh(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
 	if got, err := w.sdlc("", "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err != nil || strings.Contains(got, "not rated") || !strings.Contains(w.calls(), "statuses/"+w.git("rev-parse", "HEAD")) {
 		t.Errorf("ship did not rate the new head once GitHub showed it: %v\n%s\ncalls:\n%s", err, got, w.calls())
 	}
@@ -844,7 +850,7 @@ exit 0`)
 		t.Fatalf("ship without --commit and a staged change did not refuse: %v\n%s", err, got)
 	}
 	w.write("work/left.txt", "x\n")
-	w.write("gh/pr-view-"+bead+"-commit", strings.Replace(strings.Replace(pull(9, ""), `"headRefName":"feat"`, `"headRefName":"`+bead+`-commit"`, 1), "{", `{"headRefOid":"@HEAD@",`, 1))
+	w.write("gh/pr-view-"+bead+"-commit", strings.Replace(strings.Replace(pullHigh(9, ""), `"headRefName":"feat"`, `"headRefName":"`+bead+`-commit"`, 1), "{", `{"headRefOid":"@HEAD@",`, 1))
 	got, err = w.sdlc(shape, "ship", "--commit", msg, "--closes", bead, "--title", "feat: ship commits")
 	if err != nil || !strings.Contains(w.calls(), "pr create --head "+bead+"-commit") {
 		t.Fatalf("got %v\n%s", err, got)
@@ -1012,7 +1018,7 @@ func TestScenarioShipAsksBot(t *testing.T) {
 	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.5,"degraded":false}]}'
 exit 0`)
 	w.git("switch", "-q", "-c", "feat")
-	w.write("gh/pr-view-feat", strings.Replace(pull(10, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+	w.write("gh/pr-view-feat", strings.Replace(pullHigh(10, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
 	got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship asks a bot")
 	if c := w.calls(); err != nil || !strings.Contains(got, "\nasked codex: ") || strings.Count(c, "pr comment 10") != 1 || !strings.Contains(c, "pr comment 10 --body "+codex.ask) {
 		t.Errorf("ship did not ask codex once: %v\n%s\ncalls:\n%s", err, got, c)
@@ -1033,7 +1039,7 @@ exit 0`)
 cat "$WORLD/answer"`)
 	readAnswers(w, 0.12, answer)
 	w.git("switch", "-q", "-c", bead+"-gate")
-	w.write("work/cmd/x.go", "package main\n// gate\n")
+	w.write("work/cmd/x.go", "package main\n// gate\n"+strings.Repeat("//\n", large)) // over large lines: medium
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "gate")
 	w.write("gh/pr-view-"+bead+"-gate", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
@@ -1317,7 +1323,7 @@ func TestScenarioShipRatesAfterSlowIndex(t *testing.T) {
 [ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
 exit 0`)
 	w.write("gh/slow", "")
-	said, rating := shipRated(t, w, `[{"path":"cmd/x.go","additions":10}]`)
+	said, rating := shipRated(t, w, `[{"path":"cmd/x.go","additions":101}]`)
 	if strings.Contains(said, "not rated") || !strings.HasPrefix(rating, "medium: snipe scores it 0.30") {
 		t.Errorf("a slow index cost the PR its rating: %q\n%s", rating, said)
 	}
@@ -1345,7 +1351,7 @@ func TestScenarioShipRefusesUnreviewed(t *testing.T) {
 		if err != nil || !pushed(w, bead) {
 			t.Fatalf("a declined P1 still stopped the push: %v\n%s", err, got)
 		}
-		if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nopus, $0.24: 1 findings, 0 fixed, 1 declined\nrated medium: snipe scores it 0.30 and it changes 2 lines of code\n- declined P1 cmd/x.go:2 the gate leaks: it is closed by the caller\n") || strings.Contains(c, "gone") {
+		if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nopus, $0.24: 1 findings, 0 fixed, 1 declined\nrated medium: snipe scores it 0.30 and it changes 102 lines of code\n- declined P1 cmd/x.go:2 the gate leaks: it is closed by the caller\n") || strings.Contains(c, "gone") {
 			t.Errorf("the body lacks the rating, the declined finding and its why, or keeps a dropped one; calls:\n%s", c)
 		}
 		answer := func(a string) { readAnswers(w, 0.12, a) }
@@ -1447,7 +1453,8 @@ cat > /dev/null
 cat "$WORLD/answer"`)
 			w.git("switch", "-q", "-c", "feat")
 			head := w.git("rev-parse", "HEAD")
-			w.write("gh/pr-view-feat", strings.Replace(pull(10, ""), "{", `{"headRefOid":"`+head+`",`, 1))
+			view := strings.Replace(pull(10, ""), `"additions":10`, `"additions":101`, 1) // medium
+			w.write("gh/pr-view-feat", strings.Replace(view, "{", `{"headRefOid":"`+head+`",`, 1))
 			got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship posts a review")
 			if err != nil || !strings.Contains(got, tt.said) {
 				t.Fatalf("got %v\n%s\nwant %q", err, got, tt.said)
@@ -1737,9 +1744,9 @@ func TestScenarioSweepAsksCopilot(t *testing.T) {
 	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.5,"degraded":false}]}'
 exit 0`)
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
-	w.write("gh/pr-view-5", pull(5, ""))
+	w.write("gh/pr-view-5", pullHigh(5, ""))
 	got, err := w.sdlc("", "sweep", "-t", "0")
-	if err != nil || !strings.HasPrefix(got+"\n", "#5 feat: x: asked copilot: snipe scores it 0.50 and it changes 10 lines of code\n") {
+	if err != nil || !strings.HasPrefix(got+"\n", "#5 feat: x: asked copilot: it changes Makefile, which only dk reviews; snipe scores it 0.50 and it changes 11 lines of code\n") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if c := w.calls(); strings.Count(c, "pr edit 5 --add-reviewer @copilot") != 1 || strings.Contains(c, "pr comment") || strings.Contains(c, "pr merge") {
@@ -1757,7 +1764,7 @@ func TestScenarioSweepPassesOverSilentCopilot(t *testing.T) {
 	w.branch()
 	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.5,"degraded":false}]}'
 exit 0`)
-	p := strings.TrimSuffix(pull(5, ""), "}") + `,"reviewRequests":[{"login":"` + copilot.login + `"}]}`
+	p := strings.TrimSuffix(pullHigh(5, ""), "}") + `,"reviewRequests":[{"login":"` + copilot.login + `"}]}`
 	w.write("gh/pr-list-open", "["+p+"]")
 	w.write("gh/pr-view-5", p)
 	w.write("gh/requested", time.Now().Add(-3*time.Hour).UTC().Format(time.RFC3339)+"\n")
@@ -2712,7 +2719,7 @@ func TestScenarioSweepAsksWhenQuotaUnknown(t *testing.T) {
 			w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.5,"degraded":false}]}'
 exit 0`)
 			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
-			w.write("gh/pr-view-5", pull(5, ""))
+			w.write("gh/pr-view-5", pullHigh(5, ""))
 			got, err := w.sdlc("", "sweep", "-t", "0")
 			if err != nil || !strings.HasPrefix(got, "#5 feat: x: asked copilot: ") {
 				t.Fatalf("got %v\n%s", err, got)
@@ -3097,7 +3104,7 @@ cat "$WORLD/answer"`)
 			branch := "feat-" + strings.ReplaceAll(tt.file, "/", "-")
 			if _, err := w.run(w.work, "", "git", "switch", "-q", branch); err != nil {
 				w.git("switch", "-q", "-c", branch, "main")
-				w.write("work/"+tt.file, "package main\n// feat\n")
+				w.write("work/"+tt.file, "package main\n// feat\n"+strings.Repeat("//\n", large)) // medium when it is code
 				w.git("add", "-A")
 				w.git("commit", "-q", "-m", "feat")
 			}

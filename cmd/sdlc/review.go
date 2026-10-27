@@ -90,29 +90,21 @@ func (b bot) asked(p pr) bool {
 		slices.ContainsFunc(p.Reviews, func(r say) bool { return r.Author.Login == b.login })
 }
 
-// The routing table: who reviews a change, by snipe's 0-1 risk score and
-// the lines of code changed. Bot review is scarce and costly, and scoring
-// exists only to spend it where it pays: a high score goes to the bot
-// whose turn it is, and to dk after it, a medium one to a bot under pace
-// (reviewer), and a low score under small lines to no one: green CI is
-// enough. No score means
-// snipe could not measure; it is not taken for low, so code changed with
-// no score is medium: its risk is unknown, and missing is not safe.
+// The routing table: who reviews a change, by the lines of code it
+// changes. Bot review is scarce and costly, and rating exists only to spend
+// it where it pays: over large lines, or any deleted test line, goes to a
+// bot under pace (reviewer); under small lines, to no one, as green CI is
+// enough; between, to the pre-push review alone. snipe's score is in the
+// reason, as --outcomes records it, but no level turns on it.
 //
-// Baseline, 2026-10-16, rough: the last 50 merged PRs, each squash commit
-// scored by snipe today, against --outcomes, where a fix is a PR that closed
-// a bug bead. 0.35 and up, 12 of 25 later fixed; 0.25 to 0.35, 3 of 10;
-// under 0.25, 1 of 8; no score, 1 of 7. High separates from the
-// others; medium and low are too few PRs to tell apart.
-// 2026-10-16: at 0.35, high was 9 of 18 later fixed against 21 of 50
-// overall, and nearly every code PR scored 0.30 to 0.47, so the cut moved
-// to 0.50. `bin/sdlc --outcomes` is the check: move the cut again when
-// highs are not reworked more often than mediums, and when snipe's
-// weights_version moves.
+// 2026-10-27, PRs #331-#390: code lines predicted pre-push findings at
+// Spearman +0.45 and rework at +0.23, snipe's score at +0.33 and +0.20, and
+// no PR scored 0.50. Under 25 lines, 0 of 27 reworked, 0.37 findings a PR;
+// 25 to 100, 3 of 16, 1.4 findings, bots adding 0.21; over 100, 3 of 9,
+// 2.6 findings, bots adding 1.1 (dk, "ship line routing").
 const (
-	high   = 0.50
-	medium = 0.25
-	small  = 25
+	small = 25
+	large = 100
 )
 
 // bots is every review bot whose reviews and notices sdlc reads.
@@ -204,10 +196,10 @@ func (p pr) weight() string {
 }
 
 // rate is p's review level and why: high when it changes a rule or touches
-// dkReviews or scores high, medium, low, or none, when green CI is enough.
-// A PR that deletes test lines is never none, and one that changes code
-// with no score is medium. A high PR for dk that changes code names its
-// score too, so --outcomes can set every score against later fixes.
+// dkReviews; none with no code, or under small lines; medium over large
+// lines; low between. A PR that deletes test lines is medium unless it is
+// high. A high PR for dk that changes code names its score too, so
+// --outcomes can set every score against later fixes.
 func rate(p pr) (level, why string) {
 	lines, cuts := p.codeLines(), p.cutsTests()
 	what := p.Rules
@@ -235,17 +227,9 @@ func rate(p pr) (level, why string) {
 	}
 	level = "low"
 	switch {
-	case lines == 0:
-		if !cuts {
-			level = "none"
-		}
-	case p.Score == nil:
+	case cuts || lines > large:
 		level = "medium"
-	case *p.Score >= high:
-		level = "high"
-	case *p.Score >= medium:
-		level = "medium"
-	case lines < small && !cuts:
+	case lines < small:
 		level = "none"
 	}
 	return level, p.weight()
