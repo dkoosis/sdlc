@@ -139,9 +139,18 @@ func (t *tidier) done(wt, branch string) bool {
 // stash commit at refs/wip/<branch>, which outlives the worktree. An earlier
 // save there stays reachable, as a parent of the new one. A nested repo,
 // new or committed, which a stash holds only as a pointer, is not saved:
-// the tree stays.
-func (t *tidier) saveWIP(wt, branch string) error {
-	if _, err := command(t.ctx, "git", "-C", wt, "add", "-A"); err != nil {
+// the tree stays, and so does its index.
+func (t *tidier) saveWIP(wt, branch string) (err error) {
+	index, err := command(t.ctx, "git", "-C", wt, "write-tree")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_, _ = command(t.ctx, "git", "-C", wt, "read-tree", index)
+		}
+	}()
+	if _, err = command(t.ctx, "git", "-C", wt, "add", "-A"); err != nil {
 		return err
 	}
 	if stage, err := command(t.ctx, "git", "-C", wt, "ls-files", "--stage"); err != nil || strings.HasPrefix(stage, "160000 ") || strings.Contains(stage, "\n160000 ") {

@@ -437,6 +437,12 @@ func TestTidySavesWorkOfDoneWorktrees(t *testing.T) {
 			t.Errorf("kept = %q, want %q", kept, want)
 		}
 	}
+	// a refused save leaves the kept tree's index as it was
+	for _, b := range []string{"nested", "committed"} {
+		if staged := git(work+"/.claude/worktrees/"+b, "diff", "--cached", "--name-only"); staged != "" {
+			t.Errorf("%s worktree has %q staged, want nothing", b, staged)
+		}
+	}
 
 	// built again on the same branch and closed again, its second save keeps the first
 	wt := work + "/.claude/worktrees/merged"
