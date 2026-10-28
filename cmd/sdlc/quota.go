@@ -491,10 +491,10 @@ func resetTime(s string) (time.Time, error) {
 // run out before it resets names the day it would; with all false, only
 // those bots are given. A check from before the last reset has no pace.
 // A bot whose window is shorter than a month, or unknown, has none, as
-// codex's 5 hours and claude's week; the floor is 27 days, so February
-// less the hour a DST change takes still counts: a month's pace would read the week
-// nearly gone (sdlc-u5x). An unknown line
-// has no pace: its share is the last read's, not as of its read time.
+// codex's 5 hours and claude's week: a month's pace would read the week
+// nearly gone (sdlc-u5x). The floor is 27 days, so February less the hour
+// a DST change takes still counts. An unknown line has no pace: its share
+// is the last read's, not as of its read time.
 func paces(now time.Time, all bool) []string {
 	var lines []string
 	for _, q := range readQuotas() {
