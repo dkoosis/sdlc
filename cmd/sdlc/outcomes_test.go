@@ -371,7 +371,7 @@ func TestCountPricesWholeMonth(t *testing.T) {
 		Login string `json:"login"`
 	}{"cubic-dev-ai[bot]"}}}}
 	got := count(all[:2], all, remarks, nil).cost["cubic"]
-	if want := fees["cubic"] / 20 * 2; got != want {
+	if want := cubic.fee / 20 * 2; got != want {
 		t.Errorf("cubic cost = %v, want %v", got, want)
 	}
 }
