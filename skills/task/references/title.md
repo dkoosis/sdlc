@@ -4,7 +4,7 @@ One title serves a bead, its PR and its commit. The task recipe, the epic recipe
 
 ## Who reads a title
 
-dk reads titles in a list: `bd list`, the GitHub PR page, `git log --oneline`. He does not know the work. He uses the titles to decide which work needs his attention. A title has 60 characters or fewer: a list shows that many. A good title states what will be true when the work is done, in words dk already uses. A term made during the session is not a word dk knows. An epic's title states what dk will be able to do or see when it closes.
+dk reads titles in a list: `bd list`, the GitHub PR page, `git log --oneline`. He does not know the work. He uses the titles to decide which work needs his attention. A title has 80 characters or fewer: a list shows about that many. A good title states what will be true when the work is done, in words dk already uses. A term made during the session is not a word dk knows. An epic's title states what dk will be able to do or see when it closes.
 
 ## Good titles
 
@@ -25,7 +25,7 @@ Each title starts with the subject of the change. One verb then gives the new st
 2. Find the subject of the change in that sentence: the file, command or part that dk knows by name. Start the title with this subject.
 3. Give the new state of the subject with one verb.
 4. Put the reason and the method in the body.
-5. If the title is longer than 60 characters, look for two outcomes in it. Keep the main outcome in the title. Put the second outcome in the body, or make a second task for it.
+5. If the title is longer than 80 characters, look for two outcomes in it. Keep the main outcome in the title. Put the second outcome in the body, or make a second task for it.
 6. Read the title in the list with the other titles. If dk can confuse it with another title, add the word that shows the difference.
 
 ## Orwell's rules
