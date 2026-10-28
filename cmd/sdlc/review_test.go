@@ -750,14 +750,16 @@ func TestAuthorAgrees(t *testing.T) {
 }
 
 // No code outside review.go names a review bot by a string: each fact
-// about a bot is a field of its value there (sdlc-syni). The Claude
-// reviewer is not looked for: "claude" is also the CLI, and its login is
-// dk's own and his org's.
+// about a bot is a field of its value there (sdlc-syni). A name inside a
+// path or a host, as ~/.codex or cubic.dev, is the vendor's, and struct
+// tags are its JSON. The Claude reviewer is not looked for: "claude" is
+// also the CLI and its models, and its login is dk's own and his org's.
 func TestBotsNamedOnce(t *testing.T) {
-	names := map[string]bool{}
+	var names []string
 	for _, b := range bots {
-		names[b.name], names[b.login] = true, true
+		names = append(names, regexp.QuoteMeta(b.name), regexp.QuoteMeta(b.login))
 	}
+	named := regexp.MustCompile(`(?i)(^|[^./\w])(` + strings.Join(names, "|") + `)([^.\w]|$)`)
 	files, _ := filepath.Glob("*.go")
 	for _, f := range files {
 		if f == "review.go" || strings.HasSuffix(f, "_test.go") {
@@ -766,9 +768,12 @@ func TestBotsNamedOnce(t *testing.T) {
 		parsed, err := parser.ParseFile(gotoken.NewFileSet(), f, nil, 0)
 		must(t, err)
 		ast.Inspect(parsed, func(n ast.Node) bool {
+			if field, ok := n.(*ast.Field); ok {
+				field.Tag = nil
+			}
 			if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == gotoken.STRING {
-				if s, _ := strconv.Unquote(lit.Value); names[strings.ToLower(s)] {
-					t.Errorf("%s names %s", f, lit.Value)
+				if s, _ := strconv.Unquote(lit.Value); named.MatchString(s) {
+					t.Errorf("%s names a bot: %s", f, lit.Value)
 				}
 			}
 			return true

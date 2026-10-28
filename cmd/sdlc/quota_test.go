@@ -121,6 +121,17 @@ esac`,
 	}
 }
 
+// A month's window short by the hour a DST change takes still has a pace:
+// February less an hour is a month, not a week (sdlc-syni).
+func TestPacesDST(t *testing.T) {
+	now := time.Date(2027, 3, 10, 12, 0, 0, 0, time.Local)
+	reset := time.Date(2027, 3, 23, 0, 0, 0, 0, time.Local).Format(time.RFC3339)
+	writeQuotas(t, "cubic\tusable\t\tpro plan\t"+now.Format(time.RFC3339)+"\t0.5\t"+reset+"\t"+cubic.page+"\t"+strconv.Itoa(28*24*60*60-60*60))
+	if got := paces(now, true); len(got) != 1 || !strings.HasPrefix(got[0], "cubic: 50% of quota used") {
+		t.Errorf("got %q, want cubic's pace", got)
+	}
+}
+
 // writeQuotas puts lines in quotaFile, under a state dir of t's own.
 func writeQuotas(t *testing.T, lines ...string) {
 	t.Helper()

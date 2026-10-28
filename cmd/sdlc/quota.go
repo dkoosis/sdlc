@@ -337,10 +337,10 @@ func cubicQuota(ctx context.Context, b bot, now time.Time) quota {
 		q.why = "no key: keyring set sdlc " + b.name
 		return q
 	case errors.As(err, &exit) && exit.ExitCode() == 4:
-		q.why = "the keychain is locked: unlock it for keyring get sdlc cubic"
+		q.why = "the keychain is locked: unlock it for keyring get sdlc " + b.name
 		return q
 	case err != nil:
-		q.why = "keyring get sdlc cubic: " + why(ctx, err)
+		q.why = "keyring get sdlc " + b.name + ": " + why(ctx, err)
 		return q
 	case key == "":
 		q.why = "the key is empty: keyring set sdlc " + b.name
@@ -431,7 +431,7 @@ func cubicQuota(ctx context.Context, b bot, now time.Time) quota {
 		return q
 	}
 	if err != nil {
-		q.why = "cubic has used its review lines and gave no reviewUsage.resetsAt"
+		q.why = b.name + " has used its review lines and gave no reviewUsage.resetsAt"
 		return q
 	}
 	day := resetDay(reset)
@@ -491,14 +491,15 @@ func resetTime(s string) (time.Time, error) {
 // run out before it resets names the day it would; with all false, only
 // those bots are given. A check from before the last reset has no pace.
 // A bot whose window is shorter than a month, or unknown, has none, as
-// codex's 5 hours and claude's week: a month's pace would read the week
+// codex's 5 hours and claude's week; the floor is 27 days, so February
+// less the hour a DST change takes still counts: a month's pace would read the week
 // nearly gone (sdlc-u5x). An unknown line
 // has no pace: its share is the last read's, not as of its read time.
 func paces(now time.Time, all bool) []string {
 	var lines []string
 	for _, q := range readQuotas() {
 		to, err := resetTime(q.resets)
-		if err != nil || !now.Before(to) || q.state == "unknown" || q.window < 28*24*60*60 {
+		if err != nil || !now.Before(to) || q.state == "unknown" || q.window < 27*24*60*60 {
 			continue
 		}
 		from := monthBefore(to)
