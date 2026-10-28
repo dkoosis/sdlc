@@ -30,15 +30,19 @@ type thread struct {
 	} `json:"opener"`
 }
 
-// unanswered reports whether no one but the finding's author has written
-// in the thread and it is not resolved. The Claude reviewer's finding is
-// posted from dk's login, as is the builder's reply, so any reply answers it.
+// unanswered reports whether no one but the finding's author (author) has
+// written in the thread and it is not resolved. The Claude reviewer's
+// finding is posted from dk's login, as is the builder's reply, so any
+// reply answers it.
 func (t thread) unanswered() bool {
 	c := t.Comments.Nodes
-	if len(t.Opener.Nodes) > 0 && strings.HasPrefix(t.Opener.Nodes[0].Body, claudeMark) {
-		return !t.Resolved && len(c) == 1
+	if t.Resolved || len(c) == 0 {
+		return false
 	}
-	return !t.Resolved && len(c) > 0 && c[len(c)-1].Author.Login == c[0].Author.Login
+	if len(t.Opener.Nodes) > 0 && author(c[0].Author.Login, t.Opener.Nodes[0].Body) == claude.name {
+		return len(c) == 1
+	}
+	return author(c[len(c)-1].Author.Login, "") == author(c[0].Author.Login, "")
 }
 
 // threadFields is what the engine reads of a review thread: the authors in

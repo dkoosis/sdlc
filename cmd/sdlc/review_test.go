@@ -1,10 +1,16 @@
 package main
 
 import (
+	"context"
+	"go/ast"
+	"go/parser"
+	gotoken "go/token"
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -653,7 +659,7 @@ func TestBenchKind(t *testing.T) {
 	must(t, os.MkdirAll(filepath.Join(dir, "sdlc"), 0o755))
 	must(t, os.WriteFile(benchFile(), []byte("codex\t2026-10-19\thas not reviewed this week's PRs: limit reached\tlimit\n"+
 		"copilot\t2026-10-19\thas not reviewed #9 since it was asked on Oct 18 at 09:00\n"+
-		"cubic\t2026-10-19\tthe pro plan is unpaid: pay it at "+pages["cubic"]+"\n"), 0o644))
+		"cubic\t2026-10-19\tthe pro plan is unpaid: pay it at "+cubic.page+"\n"), 0o644))
 	kinds := map[string]string{}
 	for _, b := range benches(now) {
 		kinds[b.name] = b.kind
@@ -670,3 +676,102 @@ func TestBenchKind(t *testing.T) {
 
 // dkHigh is the rating of a PR that touches a file only dk reviews.
 const dkHigh = "high: it changes Makefile, which only dk reviews"
+
+// A bot is one value: added to bots, it is named by its login and alias,
+// asked, priced, sent to its page, given its reset day, its comment review
+// read and its quota checked, with no other edit (sdlc-syni).
+func TestOneBotValue(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	read := false
+	surmado := bot{name: "surmado", login: "surmado-ai", alias: "Surmado", ask: "@surmado review",
+		limit: regexp.MustCompile(`surmado is out`), commented: "Surmado Review:", page: "https://surmado.example/usage", fee: 5, monthly: true,
+		read: func(_ context.Context, b bot, now time.Time) quota {
+			read = true
+			return quota{name: b.name, state: "usable", at: now}
+		}}
+	old := bots
+	bots = append(slices.Clip(bots), surmado)
+	t.Cleanup(func() { bots = old })
+	if author("surmado-ai[bot]", "") != "surmado" || author("Surmado", "") != "surmado" {
+		t.Error("its login or alias does not name it")
+	}
+	if fee("surmado") != 5 || page("surmado") != surmado.page {
+		t.Errorf("fee %v, page %q", fee("surmado"), page("surmado"))
+	}
+	if got := surmado.until("", time.Date(2026, 10, 20, 9, 0, 0, 0, time.Local)); got != "2026-11-01" {
+		t.Errorf("a monthly bot's notice with no day: got %s, want the 1st", got)
+	}
+	if name, _ := reviewOn(pr{Comments: []say{by("surmado-ai", "<!-- r -->\nSurmado Review: none found")}}); name != "surmado" {
+		t.Errorf("its comment review: got %q", name)
+	}
+	checkQuotas(t.Context(), time.Now())
+	data, _ := os.ReadFile(quotaFile())
+	if !read || !strings.Contains(string(data), "surmado\tusable") || !strings.Contains(string(data), surmado.page) {
+		t.Errorf("its quota was not checked:\n%s", data)
+	}
+}
+
+// reviewOn, remark.reviewer and thread.unanswered name the writer by one
+// rule (author): the Claude mark counts only from dk's login, and
+// Copilot's inline comments, from its alias, are Copilot's (sdlc-syni).
+func TestAuthorAgrees(t *testing.T) {
+	tests := []struct{ login, body, want string }{
+		{"dkoosis", "Review: claude/opus\n\nP2: x", "claude"},
+		{"someone", "Review: claude/opus\n\nquoted", "someone"},
+		{"dkoosis", "looks fine", "dkoosis"},
+		{"copilot-pull-request-reviewer", "x", "copilot"},
+		{"copilot-pull-request-reviewer[bot]", "x", "copilot"},
+		{"Copilot", "x", "copilot"},
+		{"cubic-dev-ai[bot]", "x", "cubic"},
+	}
+	for _, tt := range tests {
+		r := remark{Body: tt.body}
+		r.User.Login = tt.login
+		if got := r.reviewer(); got != tt.want {
+			t.Errorf("remark from %s: got %q, want %q", tt.login, got, tt.want)
+		}
+		name, _ := reviewOn(pr{Reviews: []say{by(tt.login, tt.body)}})
+		if bot := slices.Contains([]string{"claude", "copilot", "cubic"}, tt.want); bot != (name == tt.want) {
+			t.Errorf("review from %s: reviewOn got %q, want %q", tt.login, name, tt.want)
+		}
+		th := thread{}
+		th.Comments.Nodes = []say{by(tt.login, ""), by("dkoosis", "")}
+		th.Opener.Nodes = []say{{Body: tt.body}}
+		if got, want := th.unanswered(), tt.want == "dkoosis"; got != want {
+			t.Errorf("finding from %s, dk replied: unanswered %t, want %t", tt.login, got, want)
+		}
+	}
+	th := thread{}
+	th.Comments.Nodes = []say{by("Copilot", ""), by("copilot-pull-request-reviewer", "")}
+	th.Opener.Nodes = []say{{Body: "x"}}
+	if !th.unanswered() {
+		t.Error("Copilot's own follow-up under its alias answered its finding")
+	}
+}
+
+// No code outside review.go names a review bot by a string: each fact
+// about a bot is a field of its value there (sdlc-syni). The Claude
+// reviewer is not looked for: "claude" is also the CLI, and its login is
+// dk's own and his org's.
+func TestBotsNamedOnce(t *testing.T) {
+	names := map[string]bool{}
+	for _, b := range bots {
+		names[b.name], names[b.login] = true, true
+	}
+	files, _ := filepath.Glob("*.go")
+	for _, f := range files {
+		if f == "review.go" || strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		parsed, err := parser.ParseFile(gotoken.NewFileSet(), f, nil, 0)
+		must(t, err)
+		ast.Inspect(parsed, func(n ast.Node) bool {
+			if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == gotoken.STRING {
+				if s, _ := strconv.Unquote(lit.Value); names[strings.ToLower(s)] {
+					t.Errorf("%s names %s", f, lit.Value)
+				}
+			}
+			return true
+		})
+	}
+}

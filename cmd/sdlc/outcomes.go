@@ -254,21 +254,9 @@ type change struct {
 	diff string
 }
 
-// reviewer is who left r: the bot whose login it carries (copilot's inline
-// comments come from "Copilot", not its review's login), claude for the
-// Claude reviewer's, posted from dk's login under claudeMark, else the
-// login, dk's own.
+// reviewer is who left r (author).
 func (r remark) reviewer() string {
-	if strings.HasPrefix(r.Body, claudeMark) {
-		return claude.name
-	}
-	login := strings.TrimSuffix(r.User.Login, "[bot]")
-	for _, b := range bots {
-		if b.login == login || strings.EqualFold(b.name, login) {
-			return b.name
-		}
-	}
-	return login
+	return author(r.User.Login, r.Body)
 }
 
 // readFindings reads each PR's inline review comments and, on a PR with a
@@ -357,10 +345,6 @@ func inParallel(n int, f func(i int) error) error {
 	return nil
 }
 
-// fees is each paid bot's monthly fee in dollars (REVIEWERS.md, Paid by).
-// A review costs the fee over the reviews the bot posted that month.
-var fees = map[string]float64{cubic.name: 40, codex.name: 20, copilot.name: 10}
-
 // prePush finds, in a PR body's Pre-push review section (Ship.review),
 // the read's model, cost, findings, and how many were fixed and declined.
 var prePush = regexp.MustCompile(`(?m)^\w+, \$(\d+\.\d+): (\d+) findings, (\d+) fixed, (\d+) declined`)
@@ -405,20 +389,20 @@ type tally struct {
 // lines (Bosu, Greiler and Bird 2015, with 3 for drift), else declined
 // when a reply answers it. The pre-push review's findings come from the PR body: the
 // blocking findings fixed since its first run are addressed. A paid bot
-// is priced from fees; the pre-push review from what claude reported; the
+// is priced from its fee (bot.fee); the pre-push review from what claude reported; the
 // rest, dk's own review among them, are not priced.
 func count(prs, all []pr, remarks map[int][]remark, commits map[int][]change) tally {
 	found, done, declined, cost := map[string]int{}, map[string]int{}, map[string]int{}, map[string]float64{}
 	reviews := map[string]int{} // a bot's reviews in a month, by name and month
 	// the whole billed month, beyond the window
 	for _, p := range all {
-		if name, s := reviewOn(p); fees[name] > 0 {
+		if name, s := reviewOn(p); fee(name) > 0 {
 			reviews[name+s.At.Format("2006-01")]++
 		}
 	}
 	for _, p := range prs {
-		if name, s := reviewOn(p); fees[name] > 0 {
-			cost[name] += fees[name] / float64(reviews[name+s.At.Format("2006-01")])
+		if name, s := reviewOn(p); fee(name) > 0 {
+			cost[name] += fee(name) / float64(reviews[name+s.At.Format("2006-01")])
 		}
 		if m := prePush.FindStringSubmatch(p.Body); m != nil {
 			dollars, _ := strconv.ParseFloat(m[1], 64)

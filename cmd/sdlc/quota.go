@@ -38,19 +38,19 @@ func quotaFile() string {
 	return filepath.Join(stateDir(), "quota.tsv")
 }
 
-// checkQuotas reads cubic's, codex's and Copilot's plan and usage from
-// each vendor at once, and claude's from its last log, before ship, the
+// checkQuotas reads each bot's plan and usage from its vendor (bot.read)
+// at once, and claude's from its last log, before ship, the
 // sweep or merge asks any, records what each said, and benches a bot out
 // of quota until its reset day. A read that comes back unknown keeps the
 // bot's share used, reset and window from its last line while that reset is still
 // ahead, so a vendor that times out does not blank the figure glance draws;
 // a reset already past is dropped.
 func checkQuotas(ctx context.Context, now time.Time) {
-	reads := []func(context.Context, time.Time) quota{cubicQuota, codexQuota, copilotQuota, claudeQuota}
-	qs := make([]quota, len(reads))
+	all := everyone()
+	qs := make([]quota, len(all))
 	var wg sync.WaitGroup
-	for i, read := range reads {
-		wg.Go(func() { qs[i] = read(ctx, now) })
+	for i, b := range all {
+		wg.Go(func() { qs[i] = b.read(ctx, b, now) })
 	}
 	wg.Wait()
 	last := map[string]quota{}
@@ -73,7 +73,7 @@ func checkQuotas(ctx context.Context, now time.Time) {
 		if q.window > 0 {
 			window = strconv.FormatInt(q.window, 10)
 		}
-		lines = append(lines, []string{q.name, q.state, q.until, q.why, q.at.Format(time.RFC3339), used, q.resets, pages[q.name], window})
+		lines = append(lines, []string{q.name, q.state, q.until, q.why, q.at.Format(time.RFC3339), used, q.resets, page(q.name), window})
 		if q.state == "usable" {
 			// the vendor says the bot has quota, so a quota bench ends now,
 			// not at the end of its reset day; a silence bench stays
@@ -93,10 +93,10 @@ func checkQuotas(ctx context.Context, now time.Time) {
 
 // copilotQuota reads gh api /copilot_internal/user (undocumented): no
 // premium requests remaining benches Copilot until quota_reset_date.
-func copilotQuota(ctx context.Context, now time.Time) quota {
+func copilotQuota(ctx context.Context, b bot, now time.Time) quota {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
-	q := quota{name: copilot.name, state: "unknown", at: now}
+	q := quota{name: b.name, state: "unknown", at: now}
 	raw, err := command(ctx, "gh", "api", "/copilot_internal/user")
 	if err != nil {
 		q.why = "gh api /copilot_internal/user: " + why(ctx, err)
@@ -129,7 +129,7 @@ func copilotQuota(ctx context.Context, now time.Time) quota {
 		return q
 	}
 	if err != nil {
-		q.why = "Copilot has no premium requests left and gave no quota_reset_date"
+		q.why = b.name + " has no premium requests left and gave no quota_reset_date"
 		return q
 	}
 	q.state, q.until, q.why = "benched", day.Format(time.DateOnly), reply.Plan+" plan: no premium requests left until "+day.Format(time.DateOnly)
@@ -146,10 +146,10 @@ const codexUsage = "https://chatgpt.com/backend-api/wham/usage"
 // used and the reset. A window's reset_at, or reset_after_seconds from the read
 // time when reset_at is absent, gives its reset. A null code_review_rate_limit, as on Plus, says nothing either
 // way.
-func codexQuota(ctx context.Context, now time.Time) quota {
+func codexQuota(ctx context.Context, b bot, now time.Time) quota {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
-	q := quota{name: codex.name, state: "unknown", at: now}
+	q := quota{name: b.name, state: "unknown", at: now}
 	var auth struct {
 		Tokens struct {
 			Access  string `json:"access_token"`
@@ -212,7 +212,7 @@ func codexQuota(ctx context.Context, now time.Time) quota {
 		}
 	}
 	if reset.IsZero() {
-		q.why = "codex has reached its limit and gave no window's reset_at or reset_after_seconds"
+		q.why = b.name + " has reached its limit and gave no window's reset_at or reset_after_seconds"
 		return q
 	}
 	day := resetDay(reset)
@@ -251,8 +251,8 @@ func (w *codexWindow) resetAt(now time.Time) time.Time {
 // unifiedWindows.seven_day.utilization and resetsAt. Claude Code keeps no
 // usage file and nothing is called, so the share is as of that log, and at
 // is its time. A spent window benches claude until the day after it resets.
-func claudeQuota(_ context.Context, now time.Time) quota {
-	q := quota{name: claude.name, state: "unknown", at: now}
+func claudeQuota(_ context.Context, b bot, now time.Time) quota {
+	q := quota{name: b.name, state: "unknown", at: now}
 	var newest string
 	var at time.Time
 	for _, sub := range []string{"review", "sweep"} {
@@ -326,15 +326,15 @@ const (
 // personal key, from keyring at call time: reviewUsage at or over its limit
 // benches cubic until it resets, and an unpaid plan until it is paid. The same key can call tools that spend
 // money, so only initialize and get_subscription are ever sent.
-func cubicQuota(ctx context.Context, now time.Time) quota {
+func cubicQuota(ctx context.Context, b bot, now time.Time) quota {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
-	q := quota{name: cubic.name, state: "unknown", at: now}
-	key, err := command(ctx, "keyring", "get", "--raw", "sdlc", "cubic")
+	q := quota{name: b.name, state: "unknown", at: now}
+	key, err := command(ctx, "keyring", "get", "--raw", "sdlc", b.name)
 	var exit *exec.ExitError
 	switch {
 	case errors.As(err, &exit) && exit.ExitCode() == 3:
-		q.why = "no key: keyring set sdlc cubic"
+		q.why = "no key: keyring set sdlc " + b.name
 		return q
 	case errors.As(err, &exit) && exit.ExitCode() == 4:
 		q.why = "the keychain is locked: unlock it for keyring get sdlc cubic"
@@ -343,7 +343,7 @@ func cubicQuota(ctx context.Context, now time.Time) quota {
 		q.why = "keyring get sdlc cubic: " + why(ctx, err)
 		return q
 	case key == "":
-		q.why = "the key is empty: keyring set sdlc cubic"
+		q.why = "the key is empty: keyring set sdlc " + b.name
 		return q
 	}
 	headers := "Authorization: Bearer " + key + "\nContent-Type: application/json\nAccept: application/json, text/event-stream"
@@ -351,7 +351,7 @@ func cubicQuota(ctx context.Context, now time.Time) quota {
 		out, err := curl(ctx, headers, "-i", "--data", body, cubicMCP)
 		if w := ""; err != nil {
 			if w = why(ctx, err); strings.Contains(w, "401") {
-				w = "the key is dead: make a new one at cubic.dev, Settings, API, CLI & MCP, and keyring set sdlc cubic"
+				w = "the key is dead: make a new one at cubic.dev, Settings, API, CLI & MCP, and keyring set sdlc " + b.name
 			} else {
 				w = "curl " + cubicMCP + ": " + w
 			}
@@ -419,7 +419,7 @@ func cubicQuota(ctx context.Context, now time.Time) quota {
 	// until it is paid
 	if s.Status != "active" || s.Flex.Failed {
 		q.state, q.until, q.unpaid = "benched", now.AddDate(0, 0, 1).Format(time.DateOnly), true
-		q.why = fmt.Sprintf("the %s plan is unpaid, status %s, failed payment %t: pay it on cubic's billing page, %s", s.Plan, s.Status, s.Flex.Failed, pages[cubic.name])
+		q.why = fmt.Sprintf("the %s plan is unpaid, status %s, failed payment %t: pay it on %s's billing page, %s", s.Plan, s.Status, s.Flex.Failed, b.name, b.page)
 		return q
 	}
 	reset, err := time.Parse(time.RFC3339, s.Usage.Resets)
@@ -490,14 +490,15 @@ func resetTime(s string) (time.Time, error) {
 // month gone then, the month running to the day it resets. A bot on pace to
 // run out before it resets names the day it would; with all false, only
 // those bots are given. A check from before the last reset has no pace.
-// codex and claude have none: their windows are 5 hours and a week, so a
-// month's pace would read the week nearly gone (sdlc-u5x). An unknown line
+// A bot whose window is shorter than a month, or unknown, has none, as
+// codex's 5 hours and claude's week: a month's pace would read the week
+// nearly gone (sdlc-u5x). An unknown line
 // has no pace: its share is the last read's, not as of its read time.
 func paces(now time.Time, all bool) []string {
 	var lines []string
 	for _, q := range readQuotas() {
 		to, err := resetTime(q.resets)
-		if err != nil || !now.Before(to) || q.state == "unknown" || q.name == codex.name || q.name == claude.name {
+		if err != nil || !now.Before(to) || q.state == "unknown" || q.window < 28*24*60*60 {
 			continue
 		}
 		from := monthBefore(to)

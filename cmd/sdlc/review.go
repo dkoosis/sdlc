@@ -17,50 +17,114 @@ import (
 	"time"
 )
 
-// bot is a review bot: the login its reviews arrive under and how it is
-// asked (REVIEWERS.md, the table): the PR comment that asks it, or, with
-// none, a review request for its login. refuses matches the body of a
-// review that is a refusal, not a review; nil when the bot refuses only in
-// comments. limit matches its notice that it is out of quota, in a comment
-// or a review (benchNotices).
+// bot is a review bot, and every fact sdlc holds about it, so adding a bot
+// is one value in bots: the login its reviews arrive under, and alias, the
+// one its inline comments may carry instead, as Copilot's come from
+// "Copilot"; how it is asked (REVIEWERS.md, the table): the PR comment that
+// asks it, or, with none, a review request for its login. refuses matches
+// the body of a review that is a refusal, not a review; nil when the bot
+// refuses only in comments. limit matches its notice that it is out of
+// quota, in a comment or a review (benchNotices). commented starts a comment
+// that is its review, as codex's "Codex Review:" when it found nothing. page
+// is its usage page, where its share shows and its plan, flex capacity or
+// credits are bought: quota.tsv's last column, and where a bench note sends
+// dk. fee is its monthly fee in dollars (REVIEWERS.md, Paid by): a review
+// costs the fee over the reviews it posted that month. monthly is whether
+// its quota resets on the 1st (until). read is its quota check
+// (checkQuotas), given the bot it reads.
 type bot struct {
-	name, login, ask string
-	refuses, limit   *regexp.Regexp
+	name, login, alias, ask string
+	refuses, limit          *regexp.Regexp
+	commented, page         string
+	fee                     float64
+	monthly                 bool
+	read                    func(context.Context, bot, time.Time) quota
 }
 
 var (
-	codex   = bot{"codex", "chatgpt-codex-connector", "@codex review", nil, regexp.MustCompile(`reached your Codex usage limits|Codex usage limit reached`)}
-	cubic   = bot{"cubic", "cubic-dev-ai", "@cubic-dev-ai review this PR", nil, regexp.MustCompile(`cubic can.t start this review because (you.ve|your workspace has) reached (its|your) .*review limit`)}
-	copilot = bot{"copilot", "copilot-pull-request-reviewer", "", regexp.MustCompile(`Copilot was unable to review this pull request because .* quota|Copilot (encountered an error|was unable to review)`), regexp.MustCompile(`Copilot was unable to review this pull request because .* quota`)}
+	codex = bot{name: "codex", login: "chatgpt-codex-connector", ask: "@codex review",
+		limit:     regexp.MustCompile(`reached your Codex usage limits|Codex usage limit reached`),
+		commented: "Codex Review:", page: "https://chatgpt.com/codex/settings/usage", fee: 20, read: codexQuota}
+	cubic = bot{name: "cubic", login: "cubic-dev-ai", ask: "@cubic-dev-ai review this PR",
+		limit: regexp.MustCompile(`cubic can.t start this review because (you.ve|your workspace has) reached (its|your) .*review limit`),
+		page:  "https://www.cubic.dev/settings/billing", fee: 40, read: cubicQuota}
+	copilot = bot{name: "copilot", login: "copilot-pull-request-reviewer", alias: "Copilot",
+		refuses: regexp.MustCompile(`Copilot was unable to review this pull request because .* quota|Copilot (encountered an error|was unable to review)`),
+		limit:   regexp.MustCompile(`Copilot was unable to review this pull request because .* quota`),
+		page:    "https://github.com/settings/copilot/features", fee: 10, monthly: true, read: copilotQuota}
 )
 
 // claude is the reviewer when every bot a PR could go to is benched: the
 // engine runs it rather than asks it. sdlc ship reads the PR's diff with a
 // fresh claude (Review) on the model the PR's rating names, and posts what
 // it finds as one review from dk's login whose first line is claudeMark
-// and the model. It has no quota to read and is never benched.
-// The Claude reviewer posts from dk's login, so its review is told from dk's
-// own by its first line (claudeMark), and from anyone else's by the login.
-var claude = bot{name: "claude", login: "dkoosis"}
+// and the model. Its quota is read from its last log, and it is never
+// benched. The Claude reviewer posts from dk's login, so its review is told
+// from dk's own by its first line (claudeMark), and from anyone else's by
+// the login.
+var claude = bot{name: "claude", login: "dkoosis", page: "https://claude.ai/settings/usage", read: claudeQuota}
 
 // claudeMark starts the first line of the Claude reviewer's review, and of
 // each comment on a line in it: "Review: claude/sonnet".
 const claudeMark = "Review: claude/"
+
+// author is who wrote a review or comment from login whose text is body:
+// claude for the Claude reviewer's, from dk's login under claudeMark; the
+// bot whose login or alias it carries, with or without "[bot]", as the REST
+// API gives it; else the login, dk's own among them.
+func author(login, body string) string {
+	if login == claude.login && strings.HasPrefix(body, claudeMark) {
+		return claude.name
+	}
+	login = strings.TrimSuffix(login, "[bot]")
+	for _, b := range bots {
+		if login == b.login || b.alias != "" && login == b.alias {
+			return b.name
+		}
+	}
+	return login
+}
+
+// named is the bot, or claude, named name, and whether there is one.
+func named(name string) (bot, bool) {
+	all := everyone()
+	if i := slices.IndexFunc(all, func(b bot) bool { return b.name == name }); i >= 0 {
+		return all[i], true
+	}
+	return bot{}, false
+}
+
+// fee is the monthly fee of the bot named name, 0 for none or unpaid.
+func fee(name string) float64 {
+	b, _ := named(name)
+	return b.fee
+}
+
+// page is the usage page of the reviewer named name, or "" for none.
+func page(name string) string {
+	b, _ := named(name)
+	return b.page
+}
+
+// everyone is every reviewer sdlc reads the quota of: the bots and claude.
+func everyone() []bot {
+	return append(slices.Clip(bots), claude)
+}
 
 // resumes is the date a notice says reviews resume on, as cubic's does.
 var resumes = regexp.MustCompile(`[Rr]esume on (\d{1,2} [A-Z][a-z]+ \d{4})`)
 
 // until is the day b, whose limit notice body was posted at at, may review
 // again: the day the notice names, or with none, the 1st of next month for
-// copilot, whose quota resets then, and a week on for any other, codex's
-// window being weekly.
+// a bot whose quota resets then (monthly), and a week on for any other,
+// codex's window being weekly.
 func (b bot) until(body string, at time.Time) string {
 	if m := resumes.FindStringSubmatch(body); m != nil {
 		if d, err := time.Parse("2 January 2006", m[1]); err == nil {
 			return d.Format(time.DateOnly)
 		}
 	}
-	if b.name == copilot.name {
+	if b.monthly {
 		return time.Date(at.Year(), at.Month()+1, 1, 0, 0, 0, 0, at.Location()).Format(time.DateOnly)
 	}
 	return at.AddDate(0, 0, 7).Format(time.DateOnly)
@@ -129,7 +193,8 @@ func readRotation() []bot {
 	data, _ := os.ReadFile(rotationFile())
 	var out []bot
 	for line := range strings.Lines(string(data)) {
-		if i := slices.IndexFunc(bots, func(b bot) bool { return b.name == strings.TrimSpace(line) }); i >= 0 && !slices.Contains(out, bots[i]) {
+		name := strings.TrimSpace(line)
+		if i := slices.IndexFunc(bots, func(b bot) bool { return b.name == name }); i >= 0 && !slices.ContainsFunc(out, func(b bot) bool { return b.name == name }) {
 			out = append(out, bots[i])
 		}
 	}
@@ -441,7 +506,7 @@ func oldKind(name, why string) string {
 	switch {
 	case strings.HasPrefix(why, "has not reviewed "):
 		return silentBench
-	case pages[name] != "" && strings.Contains(why, pages[name]):
+	case page(name) != "" && strings.Contains(why, page(name)):
 		return unpaidBench
 	}
 	return limitBench
@@ -486,18 +551,19 @@ const requestedQuery = `query($owner: String!, $repo: String!, $n: Int!) {
   } }
 }`
 
-// requested is p with the time Copilot, the bot asked by review request,
-// was last requested on it, read from its timeline when Copilot has been
+// requested is p with the time a bot asked by review request, as Copilot
+// is, was last requested on it, read from its timeline when it has been
 // asked and no bot has reviewed. When gh cannot say, p is unchanged, and
-// Copilot is waited on.
+// the bot is waited on.
 func requested(ctx context.Context, p pr) pr {
-	if !copilot.asked(p) || reviewedBy(p) != "" {
+	i := slices.IndexFunc(bots, func(b bot) bool { return b.ask == "" && b.asked(p) })
+	if i < 0 || reviewedBy(p) != "" {
 		return p
 	}
 	gh, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	raw, _ := command(gh, "gh", "api", "graphql", "-F", "owner={owner}", "-F", "repo={repo}", "-F", "n="+strconv.Itoa(p.Number), "-f", "query="+requestedQuery,
-		"--jq", `[.data.repository.pullRequest.timelineItems.nodes[]|select(.requestedReviewer.login=="`+copilot.login+`")]|last|.createdAt // ""`)
+		"--jq", `[.data.repository.pullRequest.timelineItems.nodes[]|select(.requestedReviewer.login=="`+bots[i].login+`")]|last|.createdAt // ""`)
 	if at, err := time.Parse(time.RFC3339, raw); err == nil {
 		p.Requested = at
 	}
@@ -526,18 +592,13 @@ func reviewedBy(p pr) string {
 // without it is dk's.
 func reviewOn(p pr) (string, say) {
 	for _, r := range p.Reviews {
-		if r.Author.Login == claude.login && strings.HasPrefix(r.Body, claudeMark) {
-			return claude.name, r
-		}
-		for _, b := range bots {
-			if r.Author.Login == b.login && (b.refuses == nil || !b.refuses.MatchString(r.Body)) {
-				return b.name, r
-			}
+		if b, ok := named(author(r.Author.Login, r.Body)); ok && (b.refuses == nil || !b.refuses.MatchString(r.Body)) {
+			return b.name, r
 		}
 	}
 	for _, c := range p.Comments {
-		if c.Author.Login == codex.login && strings.HasPrefix(uncommented(c.Body), "Codex Review:") {
-			return codex.name, c
+		if b, ok := named(author(c.Author.Login, c.Body)); ok && b.commented != "" && strings.HasPrefix(uncommented(c.Body), b.commented) {
+			return b.name, c
 		}
 	}
 	return "", say{}
@@ -1000,7 +1061,7 @@ func reviewNotes(prs []pr, now time.Time) (notes []string, ack func(hidden []str
 		}
 	}
 	for _, b := range held {
-		line := b.String() + ": it resumes then, or sooner with flex capacity or credits on its plan at " + pages[b.name]
+		line := b.String() + ": it resumes then, or sooner with flex capacity or credits on its plan at " + page(b.name)
 		switch {
 		case len(rotation) == 0:
 			line = b.String() + ": sdlc asks no bot"
@@ -1042,16 +1103,6 @@ func (c cause) is(d cause) bool { return c.name == d.name && c.why == d.why }
 // reads (oldKind).
 func seenFile() string {
 	return filepath.Join(stateDir(), "seen.tsv")
-}
-
-// pages is each reviewer's usage page, where its share shows and its plan,
-// flex capacity or credits are bought: quota.tsv's last column, and where
-// a bench note sends dk.
-var pages = map[string]string{
-	"cubic":   "https://www.cubic.dev/settings/billing",
-	"codex":   "https://chatgpt.com/codex/settings/usage",
-	"copilot": "https://github.com/settings/copilot/features",
-	"claude":  "https://claude.ai/settings/usage",
 }
 
 // writeSeen puts causes in seenFile, or removes it when there are none.
