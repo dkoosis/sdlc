@@ -111,97 +111,161 @@ func prNext(prs []pr, benched map[string]bool) (step, bool) {
 		return step{}, false
 	}
 	p := prs[0]
-	n := strconv.Itoa(p.Number)
-	what, b, why := waitsOn(p, p.Threads, benched)
-	switch {
-	case what == "draft":
-		return step{stage: "build", do: "finish #" + n + " and mark it ready: gh pr ready " + n, why: "#" + n + " is a draft, and GitHub merges no draft"}, true
-	case what == "conflicts":
-		return step{stage: "build", do: "rebase " + p.Branch + " onto main and push #" + n, why: "#" + n + " conflicts with main, so GitHub runs no CI on it"}, true
-	case what == "failing":
-		return step{stage: "build", do: "fix CI on #" + n + ": gh pr checks " + n, why: "a failing check means it doesn't work yet, and main takes only green PRs"}, true
-	case what == "changes":
-		return step{stage: "test", do: "answer the review on #" + n, why: "a reviewer asked for changes", skill: "sdlc:findings"}, true
-	case titleFault(p.Title) != "":
-		return step{stage: "test", do: "retitle #" + n + ": gh pr edit " + n + " --title …", why: titleFault(p.Title) + ", and the title becomes the commit subject", skill: "sdlc:ship"}, true
-	case what == "hung":
-		return step{stage: "build", do: "see why CI hangs on #" + n + ": gh pr checks " + n, why: why}, true
-	case what == "unknown":
-		return step{stage: "build", do: "run sdlc again for #" + n, why: "GitHub has not yet said whether #" + n + " conflicts with main, and runs no CI until it has"}, true
-	case what == "running":
-		return step{stage: "build", do: "wait for CI on #" + n + "; sdlc watch wakes the session when it ends", why: "CI has not yet shown that it works"}, true
-	case what == "finding":
-		return step{stage: "test", do: "answer the findings on #" + n, why: why, skill: "sdlc:findings"}, true
-	case what == "dk":
-		return step{stage: "test", do: "dk reviews and merges #" + n + ", on GitHub", why: dkWhy(p)}, true
-	case what != "":
-		return reviewStep(p, b, what == "wait"), true
-	}
-	why = "CI is green and no review is pending: an agent merges it, unasked, and that makes it live"
-	if strings.HasPrefix(p.weight(), "snipe could not") && p.codeLines() > 0 {
-		why += "; " + p.weight()
-	}
-	return step{stage: "ship", do: "merge #" + n + ": sdlc merge " + n, why: why}, true
+	w, b, why := bannerWait(p, benched)
+	return waitRules[w].step(p, strconv.Itoa(p.Number), b, why), true
 }
 
 // waits says p waits on dk or on CI, so the agent can do nothing on it
-// now: dk's review, running CI (with or without GitHub's word on a
-// conflict), or a bot's review already asked for. The
-// sweep (sweepStep) passes over the same. A title to fix is the agent's.
+// now (waitRule.idle). A title to fix is the agent's. The sweep (sweepStep)
+// also passes over a draft and a hung check, which a session can act on.
 func waits(p pr, benched map[string]bool) bool {
-	what, _, _ := waitsOn(p, p.Threads, benched)
-	return slices.Contains([]string{"dk", "running", "unknown", "wait"}, what) && titleFault(p.Title) == ""
+	w, _, _ := bannerWait(p, benched)
+	return waitRules[w].idle
+}
+
+// wait is what an open PR waits on before it may merge (waitsOn);
+// onNothing is nothing, and onTitle is the banner's alone (bannerWait).
+type wait int
+
+const (
+	onNothing   wait = iota
+	onDraft          // it is a draft
+	onConflicts      // it conflicts with main
+	onFailing        // CI is failing
+	onChanges        // a reviewer asked for changes
+	onTitle          // its title needs fixing, before it becomes the commit subject
+	onHung           // a check has run over hangsAfter
+	onUnknown        // GitHub has not yet ruled out a conflict, and CI runs
+	onRunning        // CI is running
+	onAsk            // the bot its rating calls for is to be asked
+	onBot            // that bot was asked and has not reviewed
+	onFinding        // a finding has no reply or resolution
+	onDK             // dk reviews it
+	onBehind         // its head is behind main
+)
+
+// waitRule is what sdlc does with a PR that waits on one thing: the
+// banner's step (prNext), the sweep's action (sweepStep: merge, ask, wait,
+// update, fix, skip or dk), whether the agent can do nothing on it now
+// (waits), and whether a title to fix comes ahead of it (bannerWait).
+type waitRule struct {
+	step  func(p pr, n string, b bot, why string) step
+	sweep string
+	idle  bool
+	title bool
+}
+
+// waitRules is the one table the banner, waits and the sweep read.
+var waitRules = [...]waitRule{
+	onNothing: {sweep: "merge", title: true, step: func(p pr, n string, _ bot, _ string) step {
+		why := "CI is green and no review is pending: an agent merges it, unasked, and that makes it live"
+		if strings.HasPrefix(p.weight(), "snipe could not") && p.codeLines() > 0 {
+			why += "; " + p.weight()
+		}
+		return step{stage: "ship", do: "merge #" + n + ": sdlc merge " + n, why: why}
+	}},
+	onDraft: {sweep: "skip", step: func(_ pr, n string, _ bot, _ string) step {
+		return step{stage: "build", do: "finish #" + n + " and mark it ready: gh pr ready " + n, why: "#" + n + " is a draft, and GitHub merges no draft"}
+	}},
+	onConflicts: {sweep: "fix", step: func(p pr, n string, _ bot, _ string) step {
+		return step{stage: "build", do: "rebase " + p.Branch + " onto main and push #" + n, why: "#" + n + " conflicts with main, so GitHub runs no CI on it"}
+	}},
+	onFailing: {sweep: "fix", step: func(_ pr, n string, _ bot, _ string) step {
+		return step{stage: "build", do: "fix CI on #" + n + ": gh pr checks " + n, why: "a failing check means it doesn't work yet, and main takes only green PRs"}
+	}},
+	onChanges: {sweep: "fix", step: func(_ pr, n string, _ bot, _ string) step {
+		return step{stage: "test", do: "answer the review on #" + n, why: "a reviewer asked for changes", skill: "sdlc:findings"}
+	}},
+	onTitle: {step: func(_ pr, n string, _ bot, why string) step {
+		return step{stage: "test", do: "retitle #" + n + ": gh pr edit " + n + " --title …", why: why + ", and the title becomes the commit subject", skill: "sdlc:ship"}
+	}},
+	onHung: {sweep: "dk", title: true, step: func(_ pr, n string, _ bot, why string) step {
+		return step{stage: "build", do: "see why CI hangs on #" + n + ": gh pr checks " + n, why: why}
+	}},
+	onUnknown: {sweep: "wait", idle: true, title: true, step: func(_ pr, n string, _ bot, _ string) step {
+		return step{stage: "build", do: "run sdlc again for #" + n, why: "GitHub has not yet said whether #" + n + " conflicts with main, and runs no CI until it has"}
+	}},
+	onRunning: {sweep: "wait", idle: true, title: true, step: func(_ pr, n string, _ bot, _ string) step {
+		return step{stage: "build", do: "wait for CI on #" + n + "; sdlc watch wakes the session when it ends", why: "CI has not yet shown that it works"}
+	}},
+	onAsk: {sweep: "ask", title: true, step: func(p pr, _ string, b bot, _ string) step {
+		return reviewStep(p, b, false)
+	}},
+	onBot: {sweep: "wait", idle: true, title: true, step: func(p pr, _ string, b bot, _ string) step {
+		return reviewStep(p, b, true)
+	}},
+	onFinding: {sweep: "fix", title: true, step: func(_ pr, n string, _ bot, why string) step {
+		return step{stage: "test", do: "answer the findings on #" + n, why: why, skill: "sdlc:findings"}
+	}},
+	onDK: {sweep: "dk", idle: true, title: true, step: func(p pr, n string, _ bot, _ string) step {
+		return step{stage: "test", do: "dk reviews and merges #" + n + ", on GitHub", why: dkWhy(p)}
+	}},
+	onBehind: {sweep: "update", title: true, step: func(_ pr, n string, _ bot, why string) step {
+		return step{stage: "build", do: "bring #" + n + " up to main: gh pr update-branch " + n, why: why}
+	}},
+}
+
+// bannerWait is what p waits on as the banner reads it, with the threads
+// it has: waitsOn's wait, or onTitle, with the title's fault as why, ahead
+// of a wait that leaves the agent free to fix the title.
+func bannerWait(p pr, benched map[string]bool) (wait, bot, string) {
+	w, b, why := waitsOn(p, p.Threads, benched)
+	if fault := titleFault(p.Title); fault != "" && waitRules[w].title {
+		return onTitle, bot{}, fault
+	}
+	return w, b, why
 }
 
 // waitsOn is what an open PR waits on before it may merge, the bot to ask
-// or wait for, and why, in merge's words; what is "" when it may merge. It
-// is the one order the banner (prNext), merge and the sweep (sweepStep)
-// read: a draft, a conflict with main, failing CI, changes requested, a
-// check running over hangsAfter (hung), a conflict GitHub has not yet ruled
-// out (unknown), running CI, the bot its rating calls for (ask or wait), a
-// finding with no reply or resolution, dk's review, then a head behind main,
-// whose green CI ran on an older main. The banner has threads only for the
-// PR it would merge (readThreads) and does not ask how far behind a head is.
-func waitsOn(p pr, threads []thread, benched map[string]bool) (what string, b bot, why string) {
+// or wait for, and why, in merge's words; it is onNothing when it may
+// merge. It is the one order the banner (prNext), merge and the sweep
+// (sweepStep) read: a draft, a conflict with main, failing CI, changes
+// requested, a check running over hangsAfter (hung), a conflict GitHub has
+// not yet ruled out (unknown), running CI, the bot its rating calls for
+// (ask, or wait on it once asked), a finding with no reply or resolution,
+// dk's review, then a head behind main, whose green CI ran on an older
+// main. The banner has threads only for the PR it would merge
+// (readThreads) and does not ask how far behind a head is.
+func waitsOn(p pr, threads []thread, benched map[string]bool) (w wait, b bot, why string) {
 	n := strconv.Itoa(p.Number)
 	now := time.Now()
 	b, asked, due := awaits(p, benched, now)
 	ci, hung := p.ci(), p.hung(now)
 	switch {
 	case p.Draft:
-		return "draft", bot{}, "it is a draft: gh pr ready " + n + " once it is done"
+		return onDraft, bot{}, "it is a draft: gh pr ready " + n + " once it is done"
 	case p.Mergeable == "CONFLICTING":
-		return "conflicts", bot{}, "conflicts with main: rebase " + p.Branch + " onto main and push"
+		return onConflicts, bot{}, "conflicts with main: rebase " + p.Branch + " onto main and push"
 	case ci == "failing":
-		return "failing", bot{}, "CI is failing: gh pr checks " + n
+		return onFailing, bot{}, "CI is failing: gh pr checks " + n
 	case p.ReviewDecision == "CHANGES_REQUESTED":
-		return "changes", bot{}, "a reviewer asked for changes"
+		return onChanges, bot{}, "a reviewer asked for changes"
 	case ci == "running" && hung != "":
-		return "hung", bot{}, hung + ", so it may never finish: gh pr checks " + n
+		return onHung, bot{}, hung + ", so it may never finish: gh pr checks " + n
 	case p.Mergeable == "UNKNOWN" && ci == "running":
-		return "unknown", bot{}, "GitHub has not yet said whether it conflicts with main: run sdlc again"
+		return onUnknown, bot{}, "GitHub has not yet said whether it conflicts with main: run sdlc again"
 	case ci == "running":
-		return "running", bot{}, "CI is running: gh pr checks " + n
+		return onRunning, bot{}, "CI is running: gh pr checks " + n
 	case due:
-		what := "ask"
+		w := onAsk
 		if asked {
-			what = "wait"
+			w = onBot
 		}
-		return what, b, p.weight() + ": " + reviewStep(p, b, asked).do
+		return w, b, p.weight() + ": " + reviewStep(p, b, asked).do
 	}
 	// dk is last: a bot's findings are answered before the PR is his
 	for _, t := range threads {
 		if t.unanswered() {
-			return "finding", bot{}, "the finding on " + t.Path + " by " + t.Comments.Nodes[0].Author.Login + " has no reply and is not resolved"
+			return onFinding, bot{}, "the finding on " + t.Path + " by " + t.Comments.Nodes[0].Author.Login + " has no reply and is not resolved"
 		}
 	}
 	if p.level() == "high" {
-		return "dk", bot{}, dkWhy(p) + ": dk reviews and merges it, on GitHub"
+		return onDK, bot{}, dkWhy(p) + ": dk reviews and merges it, on GitHub"
 	}
 	if p.Behind > 0 {
-		return "behind", bot{}, fmt.Sprintf("it is %d commits behind main, so its CI did not run on main as it is: gh pr update-branch %s", p.Behind, n)
+		return onBehind, bot{}, fmt.Sprintf("it is %d commits behind main, so its CI did not run on main as it is: gh pr update-branch %s", p.Behind, n)
 	}
-	return "", bot{}, ""
+	return onNothing, bot{}, ""
 }
 
 // hangsAfter is how long a CI check may run before sdlc stops waiting on it.
@@ -265,7 +329,7 @@ func readThreads(ctx context.Context, prs []pr, benched map[string]bool) {
 	if i < 0 {
 		return
 	}
-	if what, _, _ := waitsOn(prs[i], nil, benched); what != "" {
+	if w, _, _ := waitsOn(prs[i], nil, benched); w != onNothing {
 		return
 	}
 	gh, cancel := context.WithTimeout(ctx, sourceWait)

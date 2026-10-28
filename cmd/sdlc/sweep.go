@@ -950,28 +950,14 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 	return said("left", "left for dk: "+why)
 }
 
-// sweepStep is what a sweep does with what p waits on (waitsOn): merge it,
-// ask bot b, wait, bring it up to main, fix it, skip a draft, or leave it
-// for dk. A builder rebases a conflict, fixes failing CI and answers a bot's
-// findings before dk sees the PR; a PR dk reviews alone (R16) is never fixed.
+// sweepStep is what a sweep does with what p waits on (waitsOn), as
+// waitRules says: merge it, ask bot b, wait, bring it up to main, fix it,
+// skip a draft, or leave it for dk. A builder rebases a conflict, fixes
+// failing CI and answers a bot's findings before dk sees the PR; a PR dk
+// reviews alone (R16) is never fixed.
 func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bot, why string) {
-	what, b, why := waitsOn(p, threads, benched)
-	switch what {
-	case "":
-		do = "merge"
-	case "unknown", "running", "wait":
-		do = "wait"
-	case "ask":
-		do = "ask"
-	case "behind":
-		do = "update"
-	case "draft":
-		do = "skip"
-	case "conflicts", "failing", "changes", "finding":
-		if do = "fix"; p.level() == "high" && reviewer(p, nil) == "" {
-			do = "dk"
-		}
-	default: // hung, dk, and any wait not named here
+	w, b, why := waitsOn(p, threads, benched)
+	if do = waitRules[w].sweep; do == "fix" && p.level() == "high" && reviewer(p, nil) == "" {
 		do = "dk"
 	}
 	return do, b, why

@@ -124,3 +124,69 @@ func TestPRNextNamesWhyDK(t *testing.T) {
 		t.Errorf("medium, every bot benched: got %q", got)
 	}
 }
+
+// waitsOn names each wait as a kind, and the banner (prNext), waits and the
+// sweep (sweepStep) all read that kind's row of waitRules; a title to fix
+// comes after a draft, a conflict, failing CI and changes requested, and
+// before the rest (sdlc-lp4y).
+func TestWaitsReadOneTable(t *testing.T) {
+	rotating(t)
+	var (
+		green   = []check{{Status: "COMPLETED", Conclusion: "SUCCESS"}}
+		code    = []file{{Path: "cmd/sdlc/next.go", Additions: 10}}
+		started = time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339)
+		finding = []thread{{Path: "cmd/x.go"}}
+	)
+	finding[0].Comments.Nodes = []say{by("cubic-dev-ai", "")}
+	tests := []struct {
+		name string
+		pr   pr
+		want wait
+	}{
+		{"green and quiet", pr{Checks: green, Score: at(0.1), Files: code}, onNothing},
+		{"a draft", pr{Draft: true, Checks: green, Files: code}, onDraft},
+		{"conflicts with main", pr{Mergeable: "CONFLICTING", Checks: green, Files: code}, onConflicts},
+		{"CI failing", pr{Checks: []check{{Conclusion: "FAILURE"}}, Files: code}, onFailing},
+		{"changes requested", pr{Checks: green, Files: code, ReviewDecision: "CHANGES_REQUESTED"}, onChanges},
+		{"a check running 2h", pr{Checks: []check{{Name: "check", Status: "IN_PROGRESS", StartedAt: started}}, Files: code}, onHung},
+		{"mergeability unknown, CI running", pr{Mergeable: "UNKNOWN", Files: code}, onUnknown},
+		{"CI running", pr{Files: code}, onRunning},
+		{"a bot is due", pr{Checks: green, Rating: dkHigh, Score: at(0.5), Files: code}, onAsk},
+		{"the bot was asked", pr{Checks: green, Rating: dkHigh, Score: at(0.5), Files: code, Comments: []say{by("dkoosis", cubic.ask)}}, onBot},
+		{"a finding with no reply", pr{Checks: green, Score: at(0.1), Files: code, Threads: finding}, onFinding},
+		{"dk reviews it", pr{Checks: green, Files: []file{{Path: "CLAUDE.md"}}}, onDK},
+		{"behind main", pr{Checks: green, Score: at(0.1), Files: code, Behind: 1}, onBehind},
+	}
+	for _, tt := range tests {
+		tt.pr.Number, tt.pr.Title = 9, "feat: x"
+		w, b, why := waitsOn(tt.pr, tt.pr.Threads, nil)
+		if w != tt.want {
+			t.Errorf("%s: waitsOn gave %d, want %d", tt.name, w, tt.want)
+			continue
+		}
+		rule := waitRules[w]
+		if got, _ := prNext([]pr{tt.pr}, nil); got != rule.step(tt.pr, "9", b, why) {
+			t.Errorf("%s: prNext gave %q, not its row's step", tt.name, got.do)
+		}
+		if waits(tt.pr, nil) != rule.idle {
+			t.Errorf("%s: waits gave %v, not its row's %v", tt.name, !rule.idle, rule.idle)
+		}
+		if do, _, _ := sweepStep(tt.pr, tt.pr.Threads, nil); do != rule.sweep && (rule.sweep != "fix" || do != "dk") {
+			t.Errorf("%s: sweepStep gave %q, not its row's %q", tt.name, do, rule.sweep)
+		}
+		// a title to fix
+		tt.pr.Title = "x"
+		got, _ := prNext([]pr{tt.pr}, nil)
+		if retitle := strings.HasPrefix(got.do, "retitle #9"); retitle != rule.title {
+			t.Errorf("%s, a title to fix: prNext gave %q", tt.name, got.do)
+		}
+		if rule.title && waits(tt.pr, nil) {
+			t.Errorf("%s, a title to fix: waits passes it over, but the title is the agent's", tt.name)
+		}
+	}
+	for w := range waitRules {
+		if waitRules[w].step == nil || waitRules[w].sweep == "" && wait(w) != onTitle {
+			t.Errorf("wait %d has no step or no sweep action", w)
+		}
+	}
+}

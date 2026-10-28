@@ -63,7 +63,7 @@ type step struct {
 func nextStep(s state, found bool, w work) (first, then step) {
 	first = firstStep(s, found, w)
 	for _, p := range s.prs {
-		if what, _, _ := waitsOn(p, nil, s.benched); what == "dk" && titleFault(p.Title) == "" {
+		if w, _, _ := bannerWait(p, s.benched); w == onDK {
 			if dk, _ := prNext([]pr{p}, s.benched); dk != first {
 				then = dk
 			}
