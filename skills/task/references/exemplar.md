@@ -16,7 +16,7 @@ without their colons. The Fails safe clause was added on 2026-10-24
 
 ## How to iterate toward this
 
-1. **Title the done state,** in 60 characters or fewer: "engine reads an
+1. **Title the done state,** within the length `title.md` sets: "engine reads an
    epic's brief from bd metadata, not its body", not "Add metadata support".
 2. **Name the requirement.** Every clause follows from a line in `Meets:`;
    a clause that follows from none is a sign the epic is missing a

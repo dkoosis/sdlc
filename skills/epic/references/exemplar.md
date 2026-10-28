@@ -39,7 +39,7 @@ Target: PRs from new-shape beads: <=10 of 50 get a fix within 14 days (today 20 
 
 Each line goes into SPEC.md as written when the epic closes (replaces R19's spec line).
 
-- R20 (adds). A bead's title MUST say what will be true when it is done, in words dk already uses, in 60 characters or fewer. An epic's title MUST say what dk will be able to do or see.
+- R20 (adds). A bead's title MUST say what will be true when it is done, in words dk already uses, within the length `skills/task/references/title.md` sets. An epic's title MUST say what dk will be able to do or see.
 - R21 (adds). When sdlc wrap runs, it MUST give each bead title written or changed in the session a cold read by the most capable model configured, not the session's own, and print each title the reader flags with its reason. It MUST NOT block writing a bead.
 - R22 (adds). A task bead's body MUST be written for Claude: its goal, the requirements it meets by number, what it does not cover, and the facts the repo does not state, as fields and bullets, not paragraphs. Each acceptance clause MUST follow from a requirement it names.
 - R23 (changes R19). An epic's body MUST hold its goal, its North Star measure and the SPEC.md requirements it adds or changes, numbered and worded as SPEC.md will read. When the epic closes, those requirements MUST be opened as a PR to SPEC.md.
@@ -61,7 +61,7 @@ Each line goes into SPEC.md as written when the epic closes (replaces R19's spec
 - A grep for the brief line and the Spec line over cmd/sdlc/*.go finds nothing outside tests, and the banner still shows an epic's brief.
 - sdlc ship accepts a PR body without Goal and What headings and refuses one missing an acceptance clause.
 - sdlc --outcomes prints two fix rates: new-shape and older.
-- Every open and deferred bead title is 60 characters or fewer.
+- Every open and deferred bead title is within the length `skills/task/references/title.md` sets.
 
 ## Givens
 

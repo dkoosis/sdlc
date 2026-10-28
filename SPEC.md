@@ -71,7 +71,7 @@ Check: `bd list --label needs-dk`; `TestNext` has the engine name the question a
 
 Check: `TestNext` has the engine name the PR as part of closing an epic; `TestSkillsWriteTerseBeads` finds the `## Requirements` section in the epic template.
 
-**R21.** A bead's title MUST say what will be true when it is done, in words dk already uses, in 60 characters or fewer. An epic's title MUST say what dk will be able to do or see.
+**R21.** A bead's title MUST say what will be true when it is done, in words dk already uses, within the length `skills/task/references/title.md` sets. An epic's title MUST say what dk will be able to do or see.
 
 Check: `skills/task/references/title.md` states the rule. No test checks a bead's title.
 
