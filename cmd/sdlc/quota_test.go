@@ -32,13 +32,13 @@ esac`,
 	t.Setenv("LOG", log)
 
 	t.Setenv("KEY", "")
-	if q := cubicQuota(context.Background(), time.Now()); q.state != "unknown" || !strings.Contains(q.why, "empty") {
+	if q := cubicQuota(context.Background(), cubic, time.Now()); q.state != "unknown" || !strings.Contains(q.why, "empty") {
 		t.Errorf("empty key: got %s, %q", q.state, q.why)
 	}
 
 	t.Setenv("KEY", "k")
 	day := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC).Local().Format(time.RFC3339)
-	if q := cubicQuota(context.Background(), time.Now()); q.state != "usable" || q.used != 0.1 || q.resets != day || !aMonth(q.window) {
+	if q := cubicQuota(context.Background(), cubic, time.Now()); q.state != "usable" || q.used != 0.1 || q.resets != day || !aMonth(q.window) {
 		t.Errorf("a live key: got %s, %q, used %g, resets %q, window %d; want usable, used 0.1, resets %s, a month's window", q.state, q.why, q.used, q.resets, q.window, day)
 	}
 	raw, err := os.ReadFile(log)
@@ -121,6 +121,17 @@ esac`,
 	}
 }
 
+// A month's window short by the hour a DST change takes still has a pace:
+// February less an hour is a month, not a week (sdlc-syni).
+func TestPacesDST(t *testing.T) {
+	now := time.Date(2027, 3, 10, 12, 0, 0, 0, time.Local)
+	reset := time.Date(2027, 3, 23, 0, 0, 0, 0, time.Local).Format(time.RFC3339)
+	writeQuotas(t, "cubic\tusable\t\tpro plan\t"+now.Format(time.RFC3339)+"\t0.5\t"+reset+"\t"+cubic.page+"\t"+strconv.Itoa(28*24*60*60-60*60))
+	if got := paces(now, true); len(got) != 1 || !strings.HasPrefix(got[0], "cubic: 50% of quota used") {
+		t.Errorf("got %q, want cubic's pace", got)
+	}
+}
+
 // writeQuotas puts lines in quotaFile, under a state dir of t's own.
 func writeQuotas(t *testing.T, lines ...string) {
 	t.Helper()
@@ -175,7 +186,7 @@ func TestClaudeQuota(t *testing.T) {
 	t.Setenv("HOME", dir)
 	fakeBins(t, dir, map[string]string{"keyring": "exit 3", "gh": "exit 1", "curl": "exit 7"})
 	now := time.Date(2026, 10, 18, 14, 0, 0, 0, time.Local)
-	if q := claudeQuota(context.Background(), now); q.state != "unknown" || q.resets != "" {
+	if q := claudeQuota(context.Background(), claude, now); q.state != "unknown" || q.resets != "" {
 		t.Errorf("no log: got %s, %q, resets %q; want unknown", q.state, q.why, q.resets)
 	}
 	reset := time.Date(2026, 10, 24, 9, 0, 0, 0, time.Local)
@@ -188,17 +199,17 @@ func TestClaudeQuota(t *testing.T) {
 	must(t, os.MkdirAll(filepath.Join(dir, "sdlc", "sweep"), 0o755))
 	noShare := fmt.Sprintf(`{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"resetsAt":%d}}}}`, reset.Unix())
 	must(t, os.WriteFile(filepath.Join(dir, "sdlc", "review", "x.log"), []byte(noShare), 0o644))
-	if q := claudeQuota(context.Background(), now); q.state != "unknown" {
+	if q := claudeQuota(context.Background(), claude, now); q.state != "unknown" {
 		t.Errorf("a window with no utilization: got %s, %q; want unknown", q.state, q.why)
 	}
 	must(t, os.WriteFile(filepath.Join(dir, "sdlc", "review", "x.log"), []byte(event(0.14)), 0o644))
 	must(t, os.Chtimes(filepath.Join(dir, "sdlc", "review", "x.log"), now.Add(-time.Hour), now.Add(-time.Hour)))
-	if q := claudeQuota(context.Background(), now); q.state != "usable" || q.used != 0.14 || q.resets != time.Date(2026, 10, 24, 9, 0, 0, 0, time.Local).Format(time.RFC3339) || !q.at.Equal(now.Add(-time.Hour)) || q.window != 604800 {
+	if q := claudeQuota(context.Background(), claude, now); q.state != "usable" || q.used != 0.14 || q.resets != time.Date(2026, 10, 24, 9, 0, 0, 0, time.Local).Format(time.RFC3339) || !q.at.Equal(now.Add(-time.Hour)) || q.window != 604800 {
 		t.Errorf("one log: got %s, %q, used %g, resets %q, at %s, window %d; want usable, used 0.14, resets 2026-10-24 09:00, at the log's time, window 604800", q.state, q.why, q.used, q.resets, q.at, q.window)
 	}
 	must(t, os.WriteFile(filepath.Join(dir, "sdlc", "sweep", "y.log"), []byte(event(1)), 0o644))
 	must(t, os.Chtimes(filepath.Join(dir, "sdlc", "sweep", "y.log"), now, now))
-	if q := claudeQuota(context.Background(), now); q.state != "benched" || q.until != "2026-10-25" || q.used != 1 || q.resets != time.Date(2026, 10, 24, 9, 0, 0, 0, time.Local).Format(time.RFC3339) {
+	if q := claudeQuota(context.Background(), claude, now); q.state != "benched" || q.until != "2026-10-25" || q.used != 1 || q.resets != time.Date(2026, 10, 24, 9, 0, 0, 0, time.Local).Format(time.RFC3339) {
 		t.Errorf("a newer spent log: got %s, until %q, %q, used %g, resets %q; want benched until 2026-10-25, used 1, resets 2026-10-24 09:00", q.state, q.until, q.why, q.used, q.resets)
 	}
 	must(t, os.Remove(filepath.Join(dir, "sdlc", "sweep", "y.log")))
@@ -292,7 +303,7 @@ func TestCubicUnpaid(t *testing.T) {
 		}
 		notes, _ := reviewNotes(nil, now)
 		if !slices.ContainsFunc(notes, func(n string) bool {
-			return strings.HasPrefix(n, "cubic benched") && strings.Contains(n, "billing page, "+pages["cubic"])
+			return strings.HasPrefix(n, "cubic benched") && strings.Contains(n, "billing page, "+cubic.page)
 		}) {
 			t.Errorf("%s: no banner line names cubic's billing page: %q", sub, notes)
 		}
@@ -327,7 +338,7 @@ func TestCubicChangedReply(t *testing.T) {
 	} {
 		t.Setenv("SUB", sub)
 		fakeBins(t, t.TempDir(), map[string]string{"keyring": "echo k", "curl": cubicReplies})
-		if q := cubicQuota(context.Background(), time.Now()); q.state != "unknown" {
+		if q := cubicQuota(context.Background(), cubic, time.Now()); q.state != "unknown" {
 			t.Errorf("%s: got %s, %q, want unknown", sub, q.state, q.why)
 		}
 	}
@@ -348,14 +359,14 @@ func TestCodexQuota(t *testing.T) {
 		`{"plan_type":"plus","usage":{"reached":false}}`:                                                              "unknown",
 	} {
 		t.Setenv("REPLY", reply)
-		if q := codexQuota(context.Background(), time.Now()); q.state != want {
+		if q := codexQuota(context.Background(), codex, time.Now()); q.state != want {
 			t.Errorf("%s: got %s, %q, want %s", reply, q.state, q.why, want)
 		}
 	}
 
 	week := time.Date(2026, 10, 24, 9, 0, 0, 0, time.Local)
 	t.Setenv("REPLY", `{"plan_type":"plus","rate_limit":{"limit_reached":false,"primary_window":{"used_percent":12,"reset_at":1},"secondary_window":{"used_percent":37,"reset_at":`+strconv.FormatInt(week.Unix(), 10)+`}}}`)
-	if q := codexQuota(context.Background(), time.Now()); q.state != "usable" || q.used != 0.37 || q.resets != week.Format(time.RFC3339) || q.window != 0 {
+	if q := codexQuota(context.Background(), codex, time.Now()); q.state != "usable" || q.used != 0.37 || q.resets != week.Format(time.RFC3339) || q.window != 0 {
 		t.Errorf("under the limit: got %s, used %g, resets %q, window %d; want usable, used 0.37, resets 2026-10-24 09:00, no window", q.state, q.used, q.resets, q.window)
 	}
 
@@ -363,14 +374,14 @@ func TestCodexQuota(t *testing.T) {
 	// week 60% used a day in runs out before 5 hours 70% used with half an
 	// hour left, so headroom sees the week (sdlc-7uxt)
 	t.Setenv("REPLY", `{"plan_type":"plus","rate_limit":{"limit_reached":false,"primary_window":{"used_percent":70,"limit_window_seconds":18000,"reset_after_seconds":1800},"secondary_window":{"used_percent":60,"limit_window_seconds":604800,"reset_after_seconds":518400}}}`)
-	if q := codexQuota(context.Background(), week); q.used != 0.6 || q.window != 604800 {
+	if q := codexQuota(context.Background(), codex, week); q.used != 0.6 || q.window != 604800 {
 		t.Errorf("a week ahead of pace beside a fuller 5 hours: got used %g, window %d; want the week's 0.6 and 604800", q.used, q.window)
 	}
 
 	// a window with no used_percent gives no share, not none used, so the
 	// line has no reset and headroom finds none (cubic on #336)
 	t.Setenv("REPLY", `{"plan_type":"plus","rate_limit":{"limit_reached":false,"primary_window":{"limit_window_seconds":18000,"reset_after_seconds":1800}}}`)
-	if q := codexQuota(context.Background(), week); q.state != "usable" || q.used != 0 || q.resets != "" {
+	if q := codexQuota(context.Background(), codex, week); q.state != "usable" || q.used != 0 || q.resets != "" {
 		t.Errorf("no used_percent: got %s, used %g, resets %q; want usable with no share or reset", q.state, q.used, q.resets)
 	}
 
@@ -378,11 +389,11 @@ func TestCodexQuota(t *testing.T) {
 	// had codex usable with no share or reset day)
 	now := time.Date(2026, 10, 20, 23, 30, 0, 0, time.Local)
 	t.Setenv("REPLY", `{"plan_type":"plus","rate_limit":{"limit_reached":false,"primary_window":{"used_percent":40,"limit_window_seconds":18000,"reset_after_seconds":3600}}}`)
-	if q := codexQuota(context.Background(), now); q.state != "usable" || q.used != 0.4 || q.resets != now.Add(time.Hour).Format(time.RFC3339) || q.window != 18000 {
+	if q := codexQuota(context.Background(), codex, now); q.state != "usable" || q.used != 0.4 || q.resets != now.Add(time.Hour).Format(time.RFC3339) || q.window != 18000 {
 		t.Errorf("reset_after_seconds only: got %s, used %g, resets %q, window %d; want usable, used 0.4, resets an hour on, window 18000", q.state, q.used, q.resets, q.window)
 	}
 	t.Setenv("REPLY", `{"plan_type":"plus","rate_limit":{"limit_reached":true,"primary_window":{"used_percent":100,"limit_window_seconds":18000,"reset_after_seconds":3600},"secondary_window":{"used_percent":60,"limit_window_seconds":604800,"reset_after_seconds":86400}}}`)
-	if q := codexQuota(context.Background(), now); q.state != "benched" || q.until != "2026-10-22" || q.window != 18000 {
+	if q := codexQuota(context.Background(), codex, now); q.state != "benched" || q.until != "2026-10-22" || q.window != 18000 {
 		t.Errorf("benched, reset_after_seconds only: got %s, until %q, %q, window %d; want benched until 2026-10-22, the spent window's 18000", q.state, q.until, q.why, q.window)
 	}
 }
@@ -399,7 +410,7 @@ func TestCopilotQuota(t *testing.T) {
 		`echo '{"copilot_plan":"individual"}'`: {state: "unknown", why: "gh api /copilot_internal/user gave no quota_snapshots.premium_interactions.remaining"},
 	} {
 		fakeBins(t, t.TempDir(), map[string]string{"gh": gh})
-		if q := copilotQuota(t.Context(), now); q.state != want.state || q.until != want.until || q.why != want.why || aMonth(q.window) != (want.state == "benched") {
+		if q := copilotQuota(t.Context(), copilot, now); q.state != want.state || q.until != want.until || q.why != want.why || aMonth(q.window) != (want.state == "benched") {
 			t.Errorf("gh %s: got %+v, want %+v, a month's window when benched", gh, q, want)
 		}
 	}
@@ -410,7 +421,7 @@ func TestCopilotQuota(t *testing.T) {
 func TestCubicNoKey(t *testing.T) {
 	for exit, want := range map[string]string{"3": "no key: keyring set sdlc cubic", "4": "the keychain is locked"} {
 		fakeBins(t, t.TempDir(), map[string]string{"keyring": "exit " + exit})
-		if q := cubicQuota(t.Context(), time.Now()); q.state != "unknown" || !strings.HasPrefix(q.why, want) {
+		if q := cubicQuota(t.Context(), cubic, time.Now()); q.state != "unknown" || !strings.HasPrefix(q.why, want) {
 			t.Errorf("keyring exits %s: got %+v, want %q", exit, q, want)
 		}
 	}
@@ -429,8 +440,8 @@ func TestUnknownKeepsLastFigure(t *testing.T) {
 	past := now.Add(-time.Hour).Format(time.RFC3339)
 	must(t, os.MkdirAll(filepath.Dir(quotaFile()), 0o755))
 	must(t, os.WriteFile(quotaFile(), []byte(
-		"cubic\tbenched\t2026-10-23\tpro plan\t"+now.Add(-time.Hour).Format(time.RFC3339)+"\t1.03\t"+ahead+"\t"+pages["cubic"]+"\t2678400\n"+
-			"copilot\tusable\t\tpro plan\t"+now.Add(-2*time.Hour).Format(time.RFC3339)+"\t0.5\t"+past+"\t"+pages["copilot"]+"\n"), 0o644))
+		"cubic\tbenched\t2026-10-23\tpro plan\t"+now.Add(-time.Hour).Format(time.RFC3339)+"\t1.03\t"+ahead+"\t"+cubic.page+"\t2678400\n"+
+			"copilot\tusable\t\tpro plan\t"+now.Add(-2*time.Hour).Format(time.RFC3339)+"\t0.5\t"+past+"\t"+copilot.page+"\n"), 0o644))
 	checkQuotas(context.Background(), now)
 	got := map[string]quota{}
 	for _, q := range readQuotas() {
