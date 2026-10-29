@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -2965,6 +2966,50 @@ func TestScenarioBannerReAsk(t *testing.T) {
 	}
 	if seen, _ := os.ReadFile(w.dir + "/state/sdlc/seen.tsv"); !strings.Contains(string(seen), other+"\tsilent\n") {
 		t.Errorf("another repo's ask is gone: %q", seen)
+	}
+}
+
+// One repo, including its worktrees, runs one sweep at a time; another repo
+// sharing its state directory remains free to sweep (sdlc-xqt6).
+func TestScenarioSweepLock(t *testing.T) {
+	w := newWorld(t)
+	w.script("gh", `if [ "$1 $2" = "pr list" ] && [ "$PWD" = "$WORLD/work" ] && [ ! -e "$WORLD/release" ]; then
+  touch "$WORLD/running"
+  while [ ! -e "$WORLD/release" ]; do sleep 0.05; done
+fi
+`+fakes["gh"])
+	first := exec.Command(sdlcBin, "sweep", "-t", "0")
+	first.Dir, first.Env = w.work, w.env
+	must(t, first.Start())
+	t.Cleanup(func() {
+		w.write("release", "")
+		if err := first.Wait(); err != nil {
+			t.Errorf("first sweep: %v", err)
+		}
+	})
+	deadline := time.Now().Add(5 * time.Second)
+	for !exists(w.dir + "/running") {
+		if time.Now().After(deadline) {
+			t.Fatal("first sweep never reached GitHub")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	w.git("worktree", "add", "-q", "--detach", w.dir+"/second")
+	for _, dir := range []string{w.work, w.dir + "/second"} {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		cmd := exec.CommandContext(ctx, sdlcBin, "sweep", "-t", "0")
+		cmd.Dir, cmd.Env = dir, w.env
+		got, err := cmd.CombinedOutput()
+		cancel()
+		want := fmt.Sprintf("sweep %d", first.Process.Pid)
+		if err == nil || ctx.Err() == context.DeadlineExceeded || !strings.Contains(string(got), want) {
+			t.Errorf("second sweep in %s: %v, %s; want prompt refusal naming %s", dir, err, got, want)
+		}
+	}
+	// The same state directory must allow a different repository to run.
+	w.must(w.dir, "git", "clone", "-q", w.dir+"/origin.git", "other")
+	if got, err := w.run(w.dir+"/other", "", sdlcBin, "sweep", "-t", "0"); err != nil {
+		t.Errorf("different repo: %v, %s", err, got)
 	}
 }
 
