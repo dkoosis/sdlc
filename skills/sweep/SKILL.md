@@ -1,5 +1,6 @@
 ---
 name: sweep
+model: sonnet
 description: Merges every open PR sdlc allows, then builds ready beads. sdlc merge decides which PRs merge, and the report gives one line per bead. Use when dk says sweep, clear the PRs, or make progress on the open beads.
 ---
 

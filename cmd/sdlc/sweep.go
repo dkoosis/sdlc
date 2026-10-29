@@ -28,7 +28,7 @@ type Sweep struct {
 	T       time.Duration `name:"time" short:"t" default:"2h" help:"How long the sweep keeps starting beads; 0 merges PRs and builds nothing."`
 	Minutes float64       `default:"30" help:"The longest one builder may run, in minutes."`
 	Dollars float64       `default:"5" help:"The most one builder may spend, in dollars."`
-	Builder string        `default:"opus" enum:"opus,fable,haiku" help:"The model Claude Code builds on: opus by default, good enough for everyday coding at less than fable; fable for tougher work; haiku for the cheapest."`
+	Builder string        `default:"opus" enum:"opus,fable,sonnet,haiku" help:"The model Claude Code builds on: opus by default, good enough for everyday coding at less than fable; fable for tougher work; sonnet or haiku for less."`
 	status  *progress
 	vault   string    // where the project's terms are read (--vault)
 	end     time.Time // when it stops starting beads
@@ -513,7 +513,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 
 // builder is the headless session a sweep builds with, given its prompt on
 // stdin, on the model --builder names: opus unless dk names fable, which
-// costs too much for every bead, or haiku (sdlc-sow.24). It prints one JSON
+// costs too much for every bead, or sonnet or haiku (sdlc-sow.24). It prints one JSON
 // event a line as it works and takes --max-budget-usd (claude -p --help).
 func (s Sweep) builder(ctx context.Context) ([]string, error) {
 	settings, err := sdlcOnly(ctx)
