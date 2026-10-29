@@ -149,3 +149,9 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #426→#466 `plugins/glance/hooks/activity.ts`: a link built in a scheme the surface never opens: proposal titles linked to obsidian://, which Claude Code's console and panes do not follow on a click; no test clicked the link it built.
 - #445→#466 `plugins/glance/hooks/activity.ts`: kept state migrated one field at a time: sessionStarted renamed kept PR titles but carried every kept href as it was, so a link shape changed later stayed dead in Links until it aged out.
 - #459→#466 `plugins/glance/hooks/pane.tsx`: a workaround at one drawer, not a fix at the cause: a Button ran open on obsidian:// in the pane while the same links stayed dead in the console; the cause was the scheme, fixed by an http route (strand's /nug).
+- #285→#398 `setup_sftpkey.go`: one keychain slot shared by two environments: sandbox and production kept the operator's SFTP key under one account, so the never-overwrite guard turned a leftover sandbox key into "her own" production key; the tests' fake keychain ignored the account.
+- #353→#398 `setup_sharedkey.go`: the same, in the shared-key bridge: "your own key stays in your keychain" was said of any keychain key, sandbox or production.
+- #244→#399 `payable.go`: a fix the user cannot make: a Vendor Number mismatch told her to change the number, which PaymentWorks locks once typed; the change is PaymentWorks support's.
+- #258→#399 `doctor.go`, `doctor_mcp.go`: a stop that names the fix but not the likely cause: "sign in to QuickBooks again" never said another Mac connecting drops this one (one admin connection per company).
+- #267→#399 `mcp.go`: the same, in the tools' sign-in-again error.
+- #274→#399 `sendprepare.go`: the same, in prepare's sign-in-again message.
