@@ -178,6 +178,17 @@ func TestKeepStopped(t *testing.T) {
 	if string(calls) != want {
 		t.Errorf("bd was called\n%s\nwant\n%s", calls, want)
 	}
+	// work it cannot commit, here as git's index is locked, is noted so,
+	// and the bead reopened all the same
+	must(t, os.Remove(dir+"/bd-calls"))
+	must(t, os.WriteFile("b.go", []byte("package a\n"), 0o644))
+	must(t, os.WriteFile(".git/index.lock", nil, 0o644))
+	if got := keep(t.Context(), repo, b, 0, false); !strings.HasPrefix(got, "its work not kept: ") {
+		t.Errorf("a locked index said %q", got)
+	}
+	if calls, _ := os.ReadFile(dir + "/bd-calls"); !strings.Contains(string(calls), "1 of 2: its work not kept: ") || !strings.Contains(string(calls), "update e.1 --status open") {
+		t.Errorf("bd was called\n%s", calls)
+	}
 }
 
 // A sweep builds a ready bead with no epic once the epic's path is blocked,

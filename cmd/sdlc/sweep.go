@@ -900,7 +900,8 @@ func stopNotes(ctx context.Context, id string) (notes []string, counted int) {
 // after stops earlier stops, the second labels it stoppedTwice. A builder
 // cut short, given only what was left of the sweep, never had the full
 // limit, so its stop does not count. It returns what the sweep's line says
-// of it; changes it could not commit stay, and stop the sweep.
+// of it. Work it could not commit is noted so, and the stop counts;
+// changed files it leaves stop the sweep.
 func keep(ctx context.Context, dir string, b bead, stops int, short bool) string {
 	ctx = context.WithoutCancel(ctx) // a sweep stopped at its own end still keeps the work
 	git := func(args ...string) (string, error) {
@@ -915,11 +916,10 @@ func keep(ctx context.Context, dir string, b bead, stops int, short bool) string
 			_, err = git("commit", "-q", "--no-verify", "-m", "wip: "+b.ID+" "+atLimit)
 		}
 	}
-	if err != nil {
-		return "its work not kept: " + err.Error()
-	}
 	did := "it changed nothing"
-	if on, _ := git("branch", "--show-current"); on != "" {
+	if err != nil {
+		did = "its work not kept: " + firstLine(err.Error(), 199)
+	} else if on, _ := git("branch", "--show-current"); on != "" {
 		if files, _ := git("diff", "--name-only", "refs/remotes/origin/main...HEAD"); files != "" {
 			did = "it changed " + strings.ReplaceAll(files, "\n", ", ") + ", kept on " + on
 		}
