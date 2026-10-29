@@ -32,6 +32,7 @@ type Sweep struct {
 	status  *progress
 	vault   string    // where the project's terms are read (--vault)
 	end     time.Time // when it stops starting beads
+	full    float64   // Minutes as given; build gives a builder less near end
 }
 
 func (s Sweep) run(ctx context.Context, out io.Writer) error {
@@ -52,7 +53,7 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	s.status = newProgress(ctx)
-	s.end = time.Now().Add(s.T)
+	s.end, s.full = time.Now().Add(s.T), s.Minutes
 	rounds := s.status.Rounds
 	err = s.sweepPRs(ctx, out, nil, rounds)
 	if err == nil {
@@ -848,14 +849,14 @@ func spawn(ctx context.Context, dir string, argv []string, in string, log io.Wri
 // built runs the builder on b in dir and says what came of it, the number of
 // the PR it shipped, and whether it did.
 func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (string, int, bool) {
-	stops := stopNotes(ctx, b.ID)
+	stops, counted := stopNotes(ctx, b.ID)
 	last := ""
 	if len(stops) > 0 {
 		last = stops[len(stops)-1]
 	}
 	fail, took := s.runBuilder(ctx, out, dir, b.ID, buildPrompt(b, last, termsPrompt(projectTerms(ctx, s.vault))))
 	if strings.HasPrefix(fail, atLimit) {
-		return fail + "; " + keep(ctx, dir, b, len(stops)), 0, false
+		return fail + "; " + keep(ctx, dir, b, counted, s.Minutes < s.full), 0, false
 	}
 	if fail != "" {
 		return fail, 0, false
@@ -875,18 +876,20 @@ const atLimit = "stopped at the time limit"
 // sweep builds it no more, and leaves it to a session (sdlc-4w9t).
 const stoppedTwice = "stopped-twice"
 
-// stopNotes is the notes keep left on bead id, oldest first; none when bd
-// cannot say.
-func stopNotes(ctx context.Context, id string) []string {
+// stopNotes is the notes keep left on bead id, oldest first, and how many
+// of them count toward stoppedTwice; none when bd cannot say.
+func stopNotes(ctx context.Context, id string) (notes []string, counted int) {
 	var cs []comment
 	_ = bdJSON(ctx, &cs, "comments", id) // none read is a first build
-	var notes []string
 	for _, c := range cs {
 		if strings.HasPrefix(c.Text, atLimit) {
 			notes = append(notes, c.Text)
 		}
+		if strings.HasPrefix(c.Text, atLimit+", ") && strings.Contains(c.Text, " of 2: ") {
+			counted++
+		}
 	}
-	return notes
+	return notes, counted
 }
 
 // keep saves the work of b's builder, which the time limit stopped in dir,
@@ -894,10 +897,11 @@ func stopNotes(ctx context.Context, id string) []string {
 // branch, made when the builder had not started it, and a note on b of the
 // files the branch changes and what the builder last said, which
 // buildPrompt tells the next builder. b goes back to open for that one;
-// after stops earlier stops, the second labels it stoppedTwice. It returns
-// what the sweep's line says of it; changes it could not commit stay, and
-// stop the sweep.
-func keep(ctx context.Context, dir string, b bead, stops int) string {
+// after stops earlier stops, the second labels it stoppedTwice. A builder
+// cut short, given only what was left of the sweep, never had the full
+// limit, so its stop does not count. It returns what the sweep's line says
+// of it; changes it could not commit stay, and stop the sweep.
+func keep(ctx context.Context, dir string, b bead, stops int, short bool) string {
 	ctx = context.WithoutCancel(ctx) // a sweep stopped at its own end still keeps the work
 	git := func(args ...string) (string, error) {
 		return command(ctx, "git", append([]string{"-C", dir}, args...)...)
@@ -921,11 +925,14 @@ func keep(ctx context.Context, dir string, b bead, stops int) string {
 		}
 	}
 	note := fmt.Sprintf("%s, %d of 2: %s.", atLimit, stops+1, did)
+	if short {
+		note = atLimit + " the sweep had left, so not counted: " + did + "."
+	}
 	if said := lastSaid(sweepLog(b.ID)); said != "" {
 		note += " It last said: " + said
 	}
 	open, line := []string{"update", b.ID, "--status", "open", "--assignee", ""}, did
-	if stops > 0 {
+	if stops > 0 && !short {
 		open = append(open, "--add-label", stoppedTwice)
 		line += "; " + atLimit + " twice, so a session builds it"
 	}

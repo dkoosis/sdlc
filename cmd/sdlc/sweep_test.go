@@ -141,7 +141,7 @@ func TestPickBeadStoppedTwice(t *testing.T) {
 // A builder the time limit stopped before sdlc start leaves its changes,
 // new files too, as a wip commit on the bead's branch, and the bead a note
 // of the files and what it last said, open again; the second stop labels
-// it stoppedTwice (sdlc-4w9t).
+// it stoppedTwice, but not one cut short by the sweep's end (sdlc-4w9t).
 func TestKeepStopped(t *testing.T) {
 	dir, repo := t.TempDir(), t.TempDir()
 	t.Chdir(repo)
@@ -156,7 +156,7 @@ func TestKeepStopped(t *testing.T) {
 	must(t, os.MkdirAll(dir+"/state/sdlc/sweep", 0o755))
 	must(t, os.WriteFile(sweepLog("e.1"), []byte(`{"type":"assistant","message":{"content":[{"type":"text","text":"Writing the test."}]}}`+"\n"), 0o644))
 	b := bead{ID: "e.1", Title: "Build it"}
-	got := keep(t.Context(), repo, b, 0)
+	got := keep(t.Context(), repo, b, 0, false)
 	if got != "it changed a_test.go, kept on e.1-build-it" {
 		t.Errorf("first stop said %q", got)
 	}
@@ -166,9 +166,12 @@ func TestKeepStopped(t *testing.T) {
 	if leftChanges(t.Context(), repo) {
 		t.Error("changes left uncommitted")
 	}
-	keep(t.Context(), repo, b, 1)
+	keep(t.Context(), repo, b, 1, true)
+	keep(t.Context(), repo, b, 1, false)
 	calls, _ := os.ReadFile(dir + "/bd-calls")
 	want := "comments add e.1 stopped at the time limit, 1 of 2: it changed a_test.go, kept on e.1-build-it. It last said: Writing the test.\n" +
+		"update e.1 --status open --assignee \n" +
+		"comments add e.1 stopped at the time limit the sweep had left, so not counted: it changed a_test.go, kept on e.1-build-it. It last said: Writing the test.\n" +
 		"update e.1 --status open --assignee \n" +
 		"comments add e.1 stopped at the time limit, 2 of 2: it changed a_test.go, kept on e.1-build-it. It last said: Writing the test.\n" +
 		"update e.1 --status open --assignee  --add-label stopped-twice\n"
