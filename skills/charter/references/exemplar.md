@@ -1,6 +1,6 @@
-# Exemplar: a brief
+# Exemplar: a charter
 
-**Why this one:** the first brief, written by hand on 2026-10-09 for epic
+**Why this one:** the first charter, written by hand on 2026-10-09 for epic
 sdlc-6x6, before this skill existed. It shows the size to match (about a
 minute's read) and each section doing one job: the Problem names what dk
 loses, the Outcome is the finished state with its measure, and the open
@@ -8,11 +8,11 @@ questions became the epic's needs-dk children (.3, .9, .10).
 
 *Source: nug 019be152a280, captured 2026-10-09; frontmatter dropped, body unchanged. Not yet picked by dk.*
 
-*Background: Anthropic's AI-Native SDLC Playbook, nug 7744a197cc7b; its Applicability section compares its intent.md, the source of this template, with the brief.*
+*Background: Anthropic's AI-Native SDLC Playbook, nug 7744a197cc7b; its Applicability section compares its intent.md, the source of this template, with the charter.*
 
 ---
 
-# Brief: sdlc artifacts each have a kind, a home and a skill
+# Charter: sdlc artifacts each have a kind, a home and a skill
 
 ## Problem
 
@@ -20,16 +20,16 @@ dk loses his bearings. sdlc has no open epic, so beads drift with nothing to aim
 
 ## Outcome
 
-dk can see the open epics on a project and what each is for. Every artifact sdlc uses has one kind, one home and one skill that makes it, and the set reads as one pattern: at each level, a why in the vault written for dk and a what in the repo written for agents (North Star and SPEC.md; brief and epic bead; bead and PR). An epic starts from a brief that a grilling with dk produced. Pins, inquiries and decisions run as their own loops and meet the software loop at the edges.
+dk can see the open epics on a project and what each is for. Every artifact sdlc uses has one kind, one home and one skill that makes it, and the set reads as one pattern: at each level, a why in the vault written for dk and a what in the repo written for agents (North Star and SPEC.md; charter and epic bead; bead and PR). An epic starts from a charter that a grilling with dk produced. Pins, inquiries and decisions run as their own loops and meet the software loop at the edges.
 
 North Star measure: dk can hold the whole system in mind.
 
 ## Affected users and systems
 
-- dk, reading briefs, North Stars and inquiries in Obsidian.
+- dk, reading charters, North Stars and inquiries in Obsidian.
 - Agents, reading epic beads and the banner.
-- sdlc: the engine (banner, North Star lookup), the skills (epic, inquiry, a new brief skill), SPEC.md, README, docs/layout.md.
-- mnemd: a project/brief kind, and its inquiry, inquiry-protocol and distill skills.
+- sdlc: the engine (banner, North Star lookup), the skills (epic, inquiry, a new charter skill), SPEC.md, README, docs/layout.md.
+- mnemd: a project/charter kind, and its inquiry, inquiry-protocol and distill skills.
 - The nugbase: the decision notes, reference/nugbase-structure.
 
 ## Constraints
@@ -44,4 +44,4 @@ North Star measure: dk can hold the whole system in mind.
 
 - How does Learn feed new work into Discover?
 - How much of the software loop carries over to a project with no code?
-- Which grilling variants earn a place: brief, North Star, inquiry question, bug reproduction?
+- Which grilling variants earn a place: charter, North Star, inquiry question, bug reproduction?

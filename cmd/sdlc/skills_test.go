@@ -48,7 +48,10 @@ func TestSkillsWriteTerseBeads(t *testing.T) {
 	if !strings.Contains(readRepoFile(t, "skills/epic/assets/template.md"), "\n## Requirements\n") {
 		t.Error("the epic template has no ## Requirements section")
 	}
-	old := regexp.MustCompile(`Brief: nug|Spec: |## What`)
+	if !strings.Contains(readRepoFile(t, "skills/charter/SKILL.md"), "project/charter") {
+		t.Error("skills/charter/SKILL.md does not name kind project/charter")
+	}
+	old := regexp.MustCompile(`Brief: nug|Charter: nug|Spec: |## What`)
 	files := []string{"README.md"}
 	must(t, filepath.WalkDir(filepath.Join("..", "..", "skills"), func(path string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() && strings.HasSuffix(path, ".md") {

@@ -1148,7 +1148,7 @@ var prRef = regexp.MustCompile(`#(\d+)`)
 // were unneeded, in the 30 days before now and the 30 before those, over
 // the sessions in s dk was in: not a subagent's or a headless claude's. An
 // unneeded ask is one dk's answer only confirmed (nug 15eb48cf7941), outside
-// a session where sdlc:brief or sdlc:triage ran. It gives counts, never a
+// a session where sdlc:charter or sdlc:triage ran. It gives counts, never a
 // question's or an answer's text (NFR-11).
 func asksMeasure(s sessions, now time.Time) measure {
 	m := measure{name: "dk asked only when needed"}
@@ -1160,7 +1160,7 @@ func asksMeasure(s sessions, now time.Time) measure {
 		for _, a := range t.asks {
 			if w := window(a.at, now); w >= 0 {
 				asked[w]++
-				if a.confirm && !t.briefed {
+				if a.confirm && !t.grilled {
 					unneeded[w]++
 				}
 			}
