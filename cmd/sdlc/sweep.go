@@ -38,6 +38,11 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	if leftChanges(ctx, ".") {
 		return fmt.Errorf("the checkout has uncommitted changes or is not a git repo: a sweep starts clean")
 	}
+	held, err := holdSweep(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = held.Close() }()
 	// a builder runs in its own process group, out of reach of the terminal's
 	// ^C, so the sweep stops it when it is stopped itself
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
@@ -49,7 +54,7 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	s.status = newProgress(ctx)
 	s.end = time.Now().Add(s.T)
 	rounds := s.status.Rounds
-	err := s.sweepPRs(ctx, out, nil, rounds)
+	err = s.sweepPRs(ctx, out, nil, rounds)
 	if err == nil {
 		err = s.build(ctx, out, rounds)
 	}
@@ -60,6 +65,43 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 		s.status.end("time's up")
 	}
 	return err
+}
+
+// holdSweep shares a lock across the repo's worktrees. The kernel frees it
+// when the sweep exits, including a crash; its record names the holder.
+func holdSweep(ctx context.Context) (*os.File, error) {
+	common, err := commonDir(ctx)
+	if err != nil {
+		return nil, err
+	}
+	path := sweepStatus(common) + ".lock"
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		record := syscall.Flock_t{Type: syscall.F_WRLCK, Whence: io.SeekStart}
+		err = syscall.FcntlFlock(f.Fd(), syscall.F_SETLK, &record)
+		if err == nil {
+			return f, nil
+		}
+		if !errors.Is(err, syscall.EAGAIN) && !errors.Is(err, syscall.EACCES) {
+			break
+		}
+		if err = syscall.FcntlFlock(f.Fd(), syscall.F_GETLK, &record); err != nil {
+			break
+		}
+		if record.Type == syscall.F_UNLCK {
+			continue // the holder exited between the two calls; try taking it
+		}
+		err = fmt.Errorf("sweep %d is already running in %s", record.Pid, filepath.Dir(common))
+		break
+	}
+	_ = f.Close()
+	return nil, err
 }
 
 // sweepPRs gives each open PR, oldest first, drafts skipped, its step; with
