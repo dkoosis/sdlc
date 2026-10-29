@@ -25,7 +25,7 @@ sentence:
 - **Friction:** remove any new step, prompt, hold, or wait a person or agent now has to get through, unless it blocks a failure that has actually happened.
 - **Complication:** replace any new mechanism with the simpler thing that does the same job, or with a fix at the cause.
 - **Confusion:** make each name, rule, and switch say what it does, where the next session will see it. Remove anything that now has two names, two homes, or a hidden off switch.
-- **Chaos:** clear stray state (locks, backups, half-done tasks), so one place holds the truth about what stands.
+- **Chaos:** clear stray state (locks, backups, half-done tasks), so one place holds the truth about what stands. Stop (TaskStop) every background task the session started that is no longer working: monitors, shells, agents. dk goes from wrap to `/quit`, which warns about each one left running (2026-10-29).
 
 For each change wrap listed, apply the five lenses and say keep, simplify
 or delete, with one reason; then do it. A line added to always-on context
