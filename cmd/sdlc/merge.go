@@ -190,11 +190,13 @@ func settle(ctx context.Context, p pr, msg string) (string, error) {
 		}
 		msg += "closed " + id + "\n"
 	}
-	// on main, pull moves the tree with it; on any other branch, fetch moves only the ref
-	branch, err := command(ctx, "git", "branch", "--show-current")
+	// where main is checked out, in this worktree or another, pull moves the
+	// tree with it; git refuses to fetch into it there. Checked out nowhere,
+	// fetch moves only the ref.
+	dir, err := mainWorktree(ctx)
 	forward := []string{"fetch", "origin", "main:main"}
-	if branch == "main" {
-		forward = []string{"pull", "--ff-only", "origin", "main"}
+	if dir != "" {
+		forward = []string{"-C", dir, "pull", "--ff-only", "origin", "main"}
 	}
 	if err == nil {
 		_, err = command(ctx, "git", forward...)
@@ -208,6 +210,22 @@ func settle(ctx context.Context, p pr, msg string) (string, error) {
 		msg += line + "\n"
 	}
 	return msg, errors.Join(failed...)
+}
+
+// mainWorktree is the worktree main is checked out in, or "" when none is.
+func mainWorktree(ctx context.Context) (string, error) {
+	out, err := command(ctx, "git", "worktree", "list", "--porcelain")
+	dir := ""
+	for line := range strings.Lines(out) {
+		line = strings.TrimSpace(line)
+		if p, ok := strings.CutPrefix(line, "worktree "); ok {
+			dir = p
+		}
+		if line == "branch refs/heads/main" {
+			return dir, err
+		}
+	}
+	return "", err
 }
 
 var closesLine = regexp.MustCompile(`(?m)^Closes: (\S+)\s*$`)

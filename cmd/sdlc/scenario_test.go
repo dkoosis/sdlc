@@ -611,6 +611,23 @@ func TestScenarioMerge(t *testing.T) {
 	}
 }
 
+// Run from a worktree while main is checked out in the main checkout, merge
+// moves main there, tree and all; git refuses to fetch into it.
+func TestScenarioMergeFromWorktree(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.branch()
+	w.git("worktree", "add", "-q", w.dir+"/wt", "feat")
+	w.write("gh/pr-view-7", pull(7, "What.\n\nCloses: "+bead+"\n"))
+	w.git("push", "-q", "origin", "feat:main")
+	if got, err := w.run(w.dir+"/wt", "", sdlcBin, "merge", "7"); err != nil || !strings.HasSuffix(got, "main is fast-forwarded") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if w.git("rev-parse", "main") != w.git("rev-parse", "origin/main") || w.git("status", "--porcelain") != "" {
+		t.Error("main and its tree did not move to origin/main")
+	}
+}
+
 // A PR merged outside sdlc is not merged again: merge says so, closes its
 // beads and fast-forwards main. A closed PR that never merged is refused.
 func TestScenarioMergeAlreadyMerged(t *testing.T) {
