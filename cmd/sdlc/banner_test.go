@@ -260,6 +260,18 @@ func TestHookTimesOut(t *testing.T) {
 
 // At the vault root the ★ line links today's journal page and the hook
 // tells the agent to read the daily brief spec first; a missing page is said.
+// A nug link goes through strand's /nug route, under $STRAND_URL when it is set.
+func TestNugLink(t *testing.T) {
+	t.Setenv("STRAND_URL", "")
+	if got, want := nugLink("/v/my notes/a.md"), "http://127.0.0.1:7777/nug?path=%2Fv%2Fmy%20notes%2Fa.md"; got != want {
+		t.Errorf("default: got %q, want %q", got, want)
+	}
+	t.Setenv("STRAND_URL", "http://strand.local:9000/")
+	if got, want := nugLink("/a.md"), "http://strand.local:9000/nug?path=%2Fa.md"; got != want {
+		t.Errorf("STRAND_URL: got %q, want %q", got, want)
+	}
+}
+
 func TestDailyBrief(t *testing.T) {
 	vault := t.TempDir()
 	now := time.Date(2026, 10, 12, 7, 0, 0, 0, time.Local)
@@ -331,6 +343,7 @@ func TestVaultHookAddsDailyBrief(t *testing.T) {
 func fakeNorthStar(t *testing.T) link {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
+	t.Setenv("STRAND_URL", "")
 	if got := northStar(context.Background(), "/p/dk/sdlc"); got != (link{text: "north star missing!"}) {
 		t.Errorf("without mnemd: %q", got)
 	}
