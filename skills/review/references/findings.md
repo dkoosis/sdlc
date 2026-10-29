@@ -146,3 +146,6 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #299→#386 `reset.go`: the same, in reset's plain-words preview.
 - #306→#386 `reset.go`: the same, in reset's "the record is lost" and "carry on" texts; canapay's new AST sweep (no_developer_test.go) now checks every string.
 - #347→#386 `scaffold.go`: the same, in the Cowork install's scaffold messages.
+- #426→#466 `plugins/glance/hooks/activity.ts`: a link built in a scheme the surface never opens: proposal titles linked to obsidian://, which Claude Code's console and panes do not follow on a click; no test clicked the link it built.
+- #445→#466 `plugins/glance/hooks/activity.ts`: kept state migrated one field at a time: sessionStarted renamed kept PR titles but carried every kept href as it was, so a link shape changed later stayed dead in Links until it aged out.
+- #459→#466 `plugins/glance/hooks/pane.tsx`: a workaround at one drawer, not a fix at the cause: a Button ran open on obsidian:// in the pane while the same links stayed dead in the console; the cause was the scheme, fixed by an http route (strand's /nug).
