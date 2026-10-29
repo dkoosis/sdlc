@@ -113,9 +113,9 @@ Check: `TestBanner`, `TestBannerPRsAndNotes`, `TestNoRemote`, `TestLastRecap` an
 
 Check: `TestNext`, `TestScenarioBannerBotOnce`, `TestScenarioBannerRules`; the report's `▶ Next (<stage>): …` and `why:` lines.
 
-**R24.** The engine MUST read an epic's brief and decision links from bd fields, never from words in a bead's body or comments, except the handoff, which sdlc wrap writes.
+**R24.** The engine MUST read an epic's charter and decision links from bd fields, never from words in a bead's body or comments, except the handoff, which sdlc wrap writes.
 
-Check: `TestNext` and `TestScenarioNextIgnoresQuestion` show a comment's words do not steer the next step; `TestScenarioInflight` reads the brief from bd metadata.
+Check: `TestNext` and `TestScenarioNextIgnoresQuestion` show a comment's words do not steer the next step; `TestScenarioInflight` reads the charter from bd metadata.
 
 **R34.** A unit test MUST fail when a Test… name in a SPEC.md Check: line has no matching function in `cmd/sdlc/` or the repo root's tests.
 

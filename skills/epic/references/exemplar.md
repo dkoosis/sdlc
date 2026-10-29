@@ -4,7 +4,7 @@
 shape of an epic written for Claude (README, Two readers): Goal with its
 `North Star measure:` line, Requirements numbered and worded as SPEC.md will
 read, Not, Acceptance Criteria, Givens holding what the repo does not state,
-and Implementation Decisions marked as the writer's. Its brief and decision
+and Implementation Decisions marked as the writer's. Its charter and decision
 are bd metadata, so no line in the body steers the engine. Every child task
 names one of its requirements in `Meets:`. The breakdown is sd-paf7's: of
 sdlc-old's closed epics it is the one whose graph shows every move at once:
@@ -12,7 +12,7 @@ spikes fanned into one child, edges left out on purpose, found work marked as
 found, the boundary written down. All 18 children shipped.
 
 *Sources: the body is bd epic `sdlc-4na` (dk, 2026-10-13), quoted as of
-2026-10-18 with its brief line dropped, since the engine reads the brief from
+2026-10-18 with its charter line dropped, since the engine reads the charter from
 metadata (R24, sdlc-4na.1), and its Givens trimmed of the two lines that
 described that interim. The breakdown is sdlc-old's
 `exemplars/plan/reference-exemplar-epic-as-beads.md` (epic `sd-paf7`), its
@@ -26,7 +26,7 @@ children, edges and "Not split out" quoted unchanged.*
 
 **beads are clear to dk by title and buildable by any Claude**
 
-Metadata: `shape` 2, `brief` 64b6e48bae96, `decision` cd3e1d8d4f05.
+Metadata: `shape` 2, `charter` 64b6e48bae96, `decision` cd3e1d8d4f05.
 
 ## Goal
 
@@ -43,7 +43,7 @@ Each line goes into SPEC.md as written when the epic closes (replaces R19's spec
 - R21 (adds). When sdlc wrap runs, it MUST give each bead title written or changed in the session a cold read by the most capable model configured, not the session's own, and print each title the reader flags with its reason. It MUST NOT block writing a bead.
 - R22 (adds). A task bead's body MUST be written for Claude: its goal, the requirements it meets by number, what it does not cover, and the facts the repo does not state, as fields and bullets, not paragraphs. Each acceptance clause MUST follow from a requirement it names.
 - R23 (changes R19). An epic's body MUST hold its goal, its North Star measure and the SPEC.md requirements it adds or changes, numbered and worded as SPEC.md will read. When the epic closes, those requirements MUST be opened as a PR to SPEC.md.
-- R24 (adds). The engine MUST read an epic's brief and decision links from bd fields, never from words in a bead's body or comments, except the handoff, which sdlc wrap writes.
+- R24 (adds). The engine MUST read an epic's charter and decision links from bd fields, never from words in a bead's body or comments, except the handoff, which sdlc wrap writes.
 - R25 (changes R15). A PR body MUST be written once, for dk, in plain English, from the bead and the diff: what changed, the requirements it meets, and each acceptance clause ticked with its proof. sdlc ship MUST refuse a body that lacks one of the bead's acceptance clauses; it no longer requires the Goal and What headings.
 - R26 (adds). sdlc --outcomes MUST show the follow-up fix rate for PRs built from new-shape beads apart from older ones.
 
@@ -58,14 +58,14 @@ Each line goes into SPEC.md as written when the epic closes (replaces R19's spec
 - SPEC.md holds R20–R26 as written in this epic, merged by dk.
 - The task, epic and bug recipes and their exemplars write the new shape; the task exemplar's body has no paragraph longer than two sentences.
 - sdlc wrap prints each title the cold read flags; a test with a planted part-for-whole title sees it flagged.
-- A grep for the brief line and the Spec line over cmd/sdlc/*.go finds nothing outside tests, and the banner still shows an epic's brief.
+- A grep for the charter line and the Spec line over cmd/sdlc/*.go finds nothing outside tests, and the banner still shows an epic's charter.
 - sdlc ship accepts a PR body without Goal and What headings and refuses one missing an acceptance clause.
 - sdlc --outcomes prints two fix rates: new-shape and older.
 - Every open and deferred bead title is within the length `skills/task/references/title.md` sets.
 
 ## Givens
 
-- Brief 64b6e48bae96; decision cd3e1d8d4f05 (bead written for Claude, title for dk); narrows ad86f14a8778 (the spec line).
+- Charter 64b6e48bae96; decision cd3e1d8d4f05 (bead written for Claude, title for dk); narrows ad86f14a8778 (the spec line).
 - Text the engine reads today: the Spec line and a last-comment line ending in ? (next.go), handoff:/where:/next: (written by wrap, kept).
 - bd 1.3 fields: --metadata, --set-metadata k=v, --spec-id.
 - Other repos (itzy, mnemd, ferret) use these skills; recipe changes reach them on the next plugin refresh.

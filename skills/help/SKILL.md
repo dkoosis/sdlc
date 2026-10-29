@@ -22,7 +22,7 @@ Recommend the next thing to type; don't run it. Open a skill's `SKILL.md` before
 | idea needs shaping before planning | `/mnemd:inquiry` |
 | project has no goal / goal changed | `/sdlc:north-star` |
 | target needs stating | `/sdlc:spec` |
-| epic needs its why | `/sdlc:brief` |
+| epic needs its why | `/sdlc:charter` |
 | goal too big for one bead | `/sdlc:epic` |
 | epic → buildable work | `/sdlc:task` |
 | work ready | `/sdlc:ship` |
@@ -41,7 +41,7 @@ Recommend the next thing to type; don't run it. Open a skill's `SKILL.md` before
 |---|---|---|
 | North Star | vault | kind `project/north-star`, `project:` repo |
 | spec | repo | `SPEC.md` at root |
-| brief | vault, with its project | kind `project/brief` |
+| charter | vault, with its project | kind `project/charter` |
 | inquiry | vault, `inquiries/<slug>/` beside what it serves | kind `reference/inquiry` |
 | decision | vault | kind `reference/decision` (open question = bead) |
 | pin | vault | kind `reference/pin` |

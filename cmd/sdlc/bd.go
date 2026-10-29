@@ -160,10 +160,10 @@ func openWork(all []bead) (epics, drift []bead) {
 	return epics, drift
 }
 
-// brief is the nug id of the epic's brief, from its bd metadata; "" when it
+// charter is the nug id of the epic's charter, from its bd metadata; "" when it
 // has none. Nothing in a bead's body or comments names it (SPEC.md R24).
-func (b bead) brief() string {
-	id, _ := b.Metadata["brief"].(string)
+func (b bead) charter() string {
+	id, _ := b.Metadata["charter"].(string)
 	return strings.TrimSpace(id)
 }
 

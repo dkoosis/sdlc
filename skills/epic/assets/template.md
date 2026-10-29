@@ -1,8 +1,8 @@
-*Source: the body of sdlc epic sdlc-4na (dk, 2026-10-18; decision cd3e1d8d4f05: the body is for Claude, the title for dk). Before it, mattpocock/skills `skills/engineering/to-spec/SKILL.md`, its spec template (https://github.com/mattpocock/skills, v1.2.3, MIT), forked 2026-09-30; its Problem, User Stories and Testing Decisions are dropped here: the Requirements say what, and the seam is an Implementation Decision. The brief and the decision are bd metadata, not lines in the body. Copy from the first heading down; drop each comment as you fill its section.*
+*Source: the body of sdlc epic sdlc-4na (dk, 2026-10-18; decision cd3e1d8d4f05: the body is for Claude, the title for dk). Before it, mattpocock/skills `skills/engineering/to-spec/SKILL.md`, its spec template (https://github.com/mattpocock/skills, v1.2.3, MIT), forked 2026-09-30; its Problem, User Stories and Testing Decisions are dropped here: the Requirements say what, and the seam is an Implementation Decision. The charter and the decision are bd metadata, not lines in the body. Copy from the first heading down; drop each comment as you fill its section.*
 
 ## Goal
 
-<!-- The brief's Outcome in one or two sentences: what dk can do or see when this is done, in the present tense. -->
+<!-- The charter's Outcome in one or two sentences: what dk can do or see when this is done, in the present tense. -->
 
 North Star measure: <!-- the one measure this epic moves, quoted from the project's North Star -->
 Target: <!-- the measure's value when the epic is done, against today's, and the command that reads it; drop the line while the measure is not instrumented -->
@@ -28,7 +28,7 @@ Target: <!-- the measure's value when the epic is done, against today's, and the
 
 ## Givens
 
-<!-- Each fact a child's builder would need that the repo does not state: the brief's and the decision's nug ids, what dk decided and when, what the engine reads today, which other repos use the result. -->
+<!-- Each fact a child's builder would need that the repo does not state: the charter's and the decision's nug ids, what dk decided and when, what the engine reads today, which other repos use the result. -->
 
 -
 

@@ -40,7 +40,7 @@ func (f Inflight) run(ctx context.Context, vault string, out io.Writer) error {
 }
 
 // repoEpics is a line for each open epic in the repo at dir. An epic with
-// no brief in its metadata needs one; with a brief and no beads it needs its tasks; past
+// no charter in its metadata needs one; with a charter and no beads it needs its tasks; past
 // that, the report in its repo names the next step.
 func repoEpics(ctx context.Context, repo, dir string) string {
 	all, err := allBeads(ctx, "-C", dir)
@@ -59,8 +59,8 @@ func repoEpics(ctx context.Context, repo, dir string) string {
 		}
 		skill := "sdlc"
 		switch {
-		case e.brief() == "":
-			skill = "/sdlc:brief"
+		case e.charter() == "":
+			skill = "/sdlc:charter"
 		case children[e.ID] == 0:
 			skill = "/sdlc:task"
 		}

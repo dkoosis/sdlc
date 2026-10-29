@@ -17,7 +17,7 @@ without their colons. The Fails safe clause was added on 2026-10-24
 ## How to iterate toward this
 
 1. **Title the done state,** within the length `title.md` sets: "engine reads an
-   epic's brief from bd metadata, not its body", not "Add metadata support".
+   epic's charter from bd metadata, not its body", not "Add metadata support".
 2. **Name the requirement.** Every clause follows from a line in `Meets:`;
    a clause that follows from none is a sign the epic is missing a
    requirement or the clause is scope creep.
@@ -35,34 +35,34 @@ without asking what the plan was.
 
 ---
 
-**engine reads an epic's brief from bd metadata, not its body**
+**engine reads an epic's charter from bd metadata, not its body**
 
 ## Goal
 
-The engine finds an epic's brief in bd metadata, so no word in a bead's body or comments steers it (epic sdlc-4na, R24).
+The engine finds an epic's charter in bd metadata, so no word in a bead's body or comments steers it (epic sdlc-4na, R24).
 
 North Star measure: changes are high quality and need no follow-up fix.
 Meets: sdlc-4na R24.
 
-Not: removing the brief line from the epic template or recipes (sibling "task, epic and bug recipes write terse beads for Claude"); editing existing epic bodies.
+Not: removing the charter line from the epic template or recipes (sibling "task, epic and bug recipes write terse beads for Claude"); editing existing epic bodies.
 
 ## Givens
 
-- bd 1.3: `bd create --metadata '{"k":"v"}'`; `bd update --set-metadata k=v`. Metadata values may be any JSON; read `brief` as a string.
+- bd 1.3: `bd create --metadata '{"k":"v"}'`; `bd update --set-metadata k=v`. Metadata values may be any JSON; read `charter` as a string.
 - `bead` (cmd/sdlc/bd.go) lacks the metadata object `bd list --json` prints; add it.
-- `repoEpics` (cmd/sdlc/inflight.go) counts an epic as briefed by the `briefID` regex over its body; it is to read metadata `brief` instead, and the regex goes.
+- `repoEpics` (cmd/sdlc/inflight.go) counts an epic as chartered by a regex over its body; it is to read metadata `charter` instead, and the regex goes.
 - The learn step (`state.next`, cmd/sdlc/next.go) reads a `Spec:` line; it is to say always: open the epic's requirements as a PR to SPEC.md for dk when SPEC.md does not hold them yet, then close it. `checkPrompt` (cmd/sdlc/sweep.go) says the same; the checker judges from the epic body and SPEC.md.
 - `asks` and the plan step it drives (next.go) read words in the newest comment, which R24 forbids; delete them. A question reaches dk as a needs-dk bead (SPEC.md R6).
-- sdlc-4na already has metadata `brief` and `decision`. sdlc-4wx, sdlc-auh and sdlc-v0s have none; sdlc-v0s says its brief is none, so it stays unbriefed. Backfill each open epic in each bd repo under ~/Projects/dk whose body names a brief nug and whose metadata has none: `bd -C <repo> update <epic> --set-metadata brief=<id>`; the PR lists each one.
-- "The banner still shows an epic's brief" (epic AC) means: `sdlc inflight` names /sdlc:task or sdlc for a briefed epic, not /sdlc:brief. Nothing else in the engine reads the brief.
+- sdlc-4na already has metadata `charter` and `decision`. sdlc-4wx, sdlc-auh and sdlc-v0s have none; sdlc-v0s says its charter is none, so it stays uncharted. Backfill each open epic in each bd repo under ~/Projects/dk whose body names a charter nug and whose metadata has none: `bd -C <repo> update <epic> --set-metadata charter=<id>`; the PR lists each one.
+- "The banner still shows an epic's charter" (epic AC) means: `sdlc inflight` names /sdlc:task or sdlc for a chartered epic, not /sdlc:charter. Nothing else in the engine reads the charter.
 - No session writes handoffs any more (comment on `comment`, bd.go). `--outcomes` reads old ones; R24 allows that.
-- The inflight scenario test (cmd/sdlc/scenario_test.go) sets the brief in the body; change it to set metadata.
+- The inflight scenario test (cmd/sdlc/scenario_test.go) sets the charter in the body; change it to set metadata.
 
 ## Acceptance Criteria
 
-A grep for the Brief line and the Spec line over cmd/sdlc/*.go finds nothing outside tests.
-A scenario test shows sdlc inflight naming /sdlc:task for an epic with metadata brief and no Brief line, and /sdlc:brief for one whose body has a Brief line but no metadata.
+A grep for the Charter line and the Spec line over cmd/sdlc/*.go finds nothing outside tests.
+A scenario test shows sdlc inflight naming /sdlc:task for an epic with metadata charter and no Charter line, and /sdlc:charter for one whose body has a Charter line but no metadata.
 A next test shows the learn step names opening the epic's requirements as a PR to SPEC.md, for an epic whose body has no Spec line.
 grep -n 'func asks' cmd/sdlc/*.go finds nothing, and a next test shows an epic whose last comment ends in ? gets the step it would get with no comment.
-The PR lists each epic it backfilled, by repo, with its brief id.
-Fails safe: the backfill never replaces an epic's brief metadata; one table test over an epic with a brief, one with none and one whose body names no nug shows each left as it was or given the named brief.
+The PR lists each epic it backfilled, by repo, with its charter id.
+Fails safe: the backfill never replaces an epic's charter metadata; one table test over an epic with a charter, one with none and one whose body names no nug shows each left as it was or given the named charter.

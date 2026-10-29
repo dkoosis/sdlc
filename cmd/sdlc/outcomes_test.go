@@ -564,7 +564,7 @@ func TestFirstWork(t *testing.T) {
 // The questions dk was asked in each 30-day window, and the unneeded share:
 // an AskUserQuestion call and a turn ending in ? are questions; "yes" or the
 // (Recommended) option is unneeded, a longer answer or another option is
-// not; in a session where sdlc:brief or sdlc:triage ran, no ask is
+// not; in a session where sdlc:charter or sdlc:triage ran, no ask is
 // unneeded; a headless session and a subagent's have no dk. No question's
 // text is in the line.
 func TestUnneededAsks(t *testing.T) {
@@ -597,24 +597,26 @@ func TestUnneededAsks(t *testing.T) {
 		askQ(3, "t1")+answer(3, "t1", "A (Recommended)")+
 		askQ(3, "t2")+answer(3, "t2", "B")+
 		said(3, "Which one?")+askQ(3, "t4")+answer(3, "t4", "B")+dk(3, "ok"))
-	// 40 days back, a brief: 2 questions, none unneeded.
-	write("b.jsonl", `{"type":"assistant","timestamp":"`+at(40)+`","message":{"id":"s","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"s","name":"Skill","input":{"skill":"sdlc:brief"}}]}}`+"\n"+
+	// 40 days back, a charter: 2 questions, none unneeded.
+	write("b.jsonl", `{"type":"assistant","timestamp":"`+at(40)+`","message":{"id":"s","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"s","name":"Skill","input":{"skill":"sdlc:charter"}}]}}`+"\n"+
 		said(40, "Is that the goal?")+dk(40, "yes")+askQ(41, "t3")+answer(41, "t3", "A (Recommended)"))
 	// A triage typed as a command, 45 days back: 1 question, not unneeded.
 	write("c.jsonl", dk(45, "<command-name>/sdlc:triage</command-name>")+said(45, "Merge it?")+dk(45, "approve"))
+	// The retired name, typed as a command in an old session, 46 days back: 1 question, not unneeded.
+	write("d.jsonl", dk(46, "<command-name>/sdlc:brief</command-name>")+said(46, "Is that the goal?")+dk(46, "yes"))
 	// No dk: a headless session and a subagent's.
 	write("h.jsonl", `{"type":"user","entrypoint":"sdk-cli","timestamp":"`+at(1)+`"}`+"\n"+said(1, "Ok?")+dk(1, "yes"))
 	write("a/subagents/s.jsonl", said(1, "Ok?")+dk(1, "yes"))
 	want := measure{
 		name:   "dk asked only when needed",
 		now:    "3 of 6 questions unneeded (50%) in the last 30 days",
-		before: "0 of 3 questions unneeded (0%) in the 30 before",
+		before: "0 of 4 questions unneeded (0%) in the 30 before",
 	}
 	if got := asksMeasure(readSessions(folder, now), now); got != want {
 		t.Errorf("asksMeasure =\n%+v\nwant\n%+v", got, want)
 	}
 	line := starLines(asksMeasure(readSessions(folder, now), now))
-	if !strings.Contains(line, "North Star, dk asked only when needed: 3 of 6 questions unneeded (50%) in the last 30 days; 0 of 3 questions unneeded (0%) in the 30 before\n") || strings.Contains(line, "Ship it") || strings.Contains(line, "Which") {
+	if !strings.Contains(line, "North Star, dk asked only when needed: 3 of 6 questions unneeded (50%) in the last 30 days; 0 of 4 questions unneeded (0%) in the 30 before\n") || strings.Contains(line, "Ship it") || strings.Contains(line, "Which") {
 		t.Errorf("starLines asks line:\n%s", line)
 	}
 }

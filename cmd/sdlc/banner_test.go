@@ -37,7 +37,7 @@ func TestBanner(t *testing.T) {
 	// no open epic named; an epic with no ## Goal has no line
 	v.recap, e.goal = "", "dk sees each epic."
 	v.epics = []epicView{
-		{id: "e-2", title: "Later", goal: goal("Brief: nug 1a\n\n## Goal\n\ndk can\nfind it. Then more.\n\nNorth Star measure: m\n")},
+		{id: "e-2", title: "Later", goal: goal("Charter: nug 1a\n\n## Goal\n\ndk can\nfind it. Then more.\n\nNorth Star measure: m\n")},
 		{id: "e-3", title: "Bare", goal: goal("Goal: inline, not a heading.\n")},
 	}
 	v.drift = []bead{{ID: "b-9", Title: "Stray"}}

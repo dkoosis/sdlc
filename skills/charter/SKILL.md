@@ -1,11 +1,11 @@
 ---
-name: brief
-description: Grills dk and writes an epic's brief. It states the problem, the outcome and the North Star measure it moves, who and what it affects, its constraints and open questions. Use before an epic is planned.
+name: charter
+description: Grills dk and writes an epic's charter. It states the problem, the outcome and the North Star measure it moves, who and what it affects, its constraints and open questions. Use before an epic is planned.
 ---
 
-Stored in the vault as a nug of kind `project/brief`, placed with the project
-it serves. It is written for dk; the epic bead, written for Claude, carries its
-nug id as `brief` metadata. The template is `assets/template.md`; the exemplar is
+Stored in the vault as a nug of kind `project/charter`, placed in the `charters/` folder of the project it
+serves. It is written for dk; the epic bead, written for Claude, carries its
+nug id as `charter` metadata. The template is `assets/template.md`; the exemplar is
 `references/exemplar.md`.
 
 1. Read the exemplar and the project's North Star (`sdlc` prints its
@@ -18,7 +18,7 @@ nug id as `brief` metadata. The template is `assets/template.md`; the exemplar i
    open.
 3. Stop when every section has an answer dk confirmed. The grilling ends in
    one of three ways; say which:
-   - a brief: go on to step 4;
+   - a charter: go on to step 4;
    - an inquiry, when a question needs research before anyone can plan
      (`/mnemd:inquiry`);
    - nothing, when the work does not serve the North Star.
@@ -27,9 +27,9 @@ nug id as `brief` metadata. The template is `assets/template.md`; the exemplar i
    word for word from the North Star.
 5. Show dk the draft; write it once dk approves:
 
-       mnemd capture --kind project/brief --meta "name=Brief: <epic title>" \
-         --meta project=<repo> < brief.md
+       mnemd capture --kind project/charter --meta "name=Charter: <epic title>" \
+         --meta project=<repo> < charter.md
 
    It prints the nug id.
-6. Write the epic with `/sdlc:epic`; it sets the epic's `brief` metadata
+6. Write the epic with `/sdlc:epic`; it sets the epic's `charter` metadata
    to that id.

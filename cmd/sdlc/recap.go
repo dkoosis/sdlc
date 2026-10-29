@@ -67,7 +67,7 @@ func recapIn(f string) recap {
 // recap with no readable time not being one; the time of each line; each
 // assistant reply; whether a headless claude (entrypoint sdk-cli) wrote
 // it; the text after "▶ Next" on its first SessionStart banner, and when;
-// its first work; the questions dk was asked, and whether sdlc:brief or
+// its first work; the questions dk was asked, and whether sdlc:charter or
 // sdlc:triage ran in it. The format is undocumented: one JSON line per event.
 type transcript struct {
 	recap    recap
@@ -78,7 +78,7 @@ type transcript struct {
 	nextAt   time.Time
 	first    firstWork
 	asks     []ask
-	briefed  bool
+	grilled  bool
 }
 
 // firstWork is a session's first sdlc start, ship or merge (nug d2cbc2487203),
@@ -252,8 +252,9 @@ func readTranscript(f string) (transcript, error) {
 				if t.first.verb == "" {
 					t.first = workIn(strings.TrimPrefix(in.Skill, "sdlc:"), in.Args, e.GitBranch)
 				}
-			case in.Skill == "sdlc:brief" || in.Skill == "sdlc:triage":
-				t.briefed = true
+			// sdlc:brief is the retired name of sdlc:charter; old transcripts carry it.
+			case in.Skill == "sdlc:charter" || in.Skill == "sdlc:brief" || in.Skill == "sdlc:triage":
+				t.grilled = true
 			}
 		}
 		r := reply{at: at, model: e.Message.Model, used: e.Message.Usage}
@@ -276,8 +277,8 @@ type part struct {
 }
 
 // readTurn reads a user line: dk's turn, which answers last if it ends in
-// ?, or the result of a pending AskUserQuestion call. An sdlc:brief or
-// sdlc:triage typed as a command marks the session briefed. A line Claude
+// ?, or the result of a pending AskUserQuestion call. An sdlc:charter or
+// sdlc:triage typed as a command marks the session grilled. A line Claude
 // Code wrote (isMeta, a command or its output) is not dk's turn.
 func (t *transcript) readTurn(line string, pending map[string]int, last *string) {
 	var e struct {
@@ -290,8 +291,8 @@ func (t *transcript) readTurn(line string, pending map[string]int, last *string)
 	}
 	var said string
 	if json.Unmarshal(e.Message.Content, &said) == nil {
-		if strings.Contains(said, "<command-name>/sdlc:brief<") || strings.Contains(said, "<command-name>/sdlc:triage<") {
-			t.briefed = true
+		if strings.Contains(said, "<command-name>/sdlc:charter<") || strings.Contains(said, "<command-name>/sdlc:brief<") || strings.Contains(said, "<command-name>/sdlc:triage<") {
+			t.grilled = true
 		}
 		if e.IsMeta || strings.HasPrefix(said, "<") || strings.HasPrefix(said, "Another Claude session sent a message") {
 			return
