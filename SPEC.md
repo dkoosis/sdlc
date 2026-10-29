@@ -281,9 +281,10 @@ Check: `TestBuildPrompt` and `TestSkillsCarryTheBoundaryRule` find the rule wher
 - It MUST NOT merge a PR dk reviews, but MUST have a builder answer its bot's findings before it is his, as for any PR.
 - It MUST NOT fix a PR that goes to dk alone (R35).
 - It MUST NOT build a bead that waits on a question.
+- A builder stopped at the time limit MUST leave its changes as a wip commit on the bead's branch and a note on the bead of what it had done; the next builder of that bead MUST start from that branch and be told the note. It MUST NOT build a bead stopped there twice, and MUST name it for a session.
 - It MUST print one line for each PR and bead: what it did, or why it did not.
 
-Check: `TestSweepStep`, `TestToBuild`, `TestScenarioSweep`, `TestScenarioSweepUpdatesBehind`, `TestScenarioSweepAnswersFindings`, `TestScenarioSweepKeepsRoundsAcrossBeads`, `TestScenarioSweepTimeLimit`, `TestScenarioSweepPassesOverSilentBot` and `TestScenarioSweepBenchesOnLimitNotice`.
+Check: `TestSweepStep`, `TestToBuild`, `TestScenarioSweep`, `TestScenarioSweepUpdatesBehind`, `TestScenarioSweepAnswersFindings`, `TestScenarioSweepKeepsRoundsAcrossBeads`, `TestScenarioSweepTimeLimit`, `TestScenarioSweepKeepsStoppedWork`, `TestScenarioSweepPassesOverSilentBot` and `TestScenarioSweepBenchesOnLimitNotice`.
 
 **R25.** `sdlc --outcomes` MUST show the rework rate for PRs built from new-shape beads apart from older ones.
 

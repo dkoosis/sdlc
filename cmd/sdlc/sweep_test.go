@@ -97,7 +97,7 @@ func TestNarrateUnknownCost(t *testing.T) {
 // The builder is told the bead, to take it through make check to a PR, and
 // where its tests belong (SPEC R38, R39).
 func TestBuildPrompt(t *testing.T) {
-	prompt := buildPrompt(bead{ID: "e.7"}, "")
+	prompt := buildPrompt(bead{ID: "e.7"}, "", "")
 	for _, want := range []string{"sdlc start e.7", "worktree whose path it prints", "make check passes", "sdlc ship --commit <file> --closes e.7", "Do not merge"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("the prompt lacks %q", want)
@@ -109,6 +109,71 @@ func TestBuildPrompt(t *testing.T) {
 		if !strings.Contains(step2, want) {
 			t.Errorf("step 2 lacks %q: %q", want, step2)
 		}
+	}
+}
+
+// A builder after one the time limit stopped is told that builder's note,
+// and that its work is on the branch sdlc start takes up (sdlc-4w9t).
+func TestBuildPromptStopped(t *testing.T) {
+	got := buildPrompt(bead{ID: "e.7"}, "stopped at the time limit, 1 of 2: it changed a.go.", "")
+	for _, want := range []string{"Its note: stopped at the time limit, 1 of 2: it changed a.go.", "sdlc start takes up", "go on from it"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the prompt lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(buildPrompt(bead{ID: "e.7"}, "", ""), "earlier builder") {
+		t.Error("a first build is told of an earlier builder")
+	}
+}
+
+// A bead the time limit stopped twice is not built again by a sweep, and
+// what it leaves names it for a session (sdlc-4w9t).
+func TestPickBeadStoppedTwice(t *testing.T) {
+	twice := bead{ID: "e.1", Title: "big", Status: "open", Labels: []string{stoppedTwice}}
+	st := state{open: []bead{twice}, ready: []bead{twice}}
+	_, ok, skipped := pickBead(st, []bead{twice}, nil, nil, nil)
+	want := []item{{Kind: "bead", ID: "e.1", Title: "big", Outcome: "left", Why: "stopped at the time limit twice; build it in a session"}}
+	if ok || !slices.Equal(skipped, want) {
+		t.Errorf("got %v %+v, want %+v", ok, skipped, want)
+	}
+}
+
+// A builder the time limit stopped before sdlc start leaves its changes,
+// new files too, as a wip commit on the bead's branch, and the bead a note
+// of the files and what it last said, open again; the second stop labels
+// it stoppedTwice (sdlc-4w9t).
+func TestKeepStopped(t *testing.T) {
+	dir, repo := t.TempDir(), t.TempDir()
+	t.Chdir(repo)
+	t.Setenv("XDG_STATE_HOME", dir+"/state")
+	t.Setenv("GIT_CONFIG_GLOBAL", gitConfig)
+	fakeBins(t, dir+"/bin", map[string]string{"bd": `printf '%s\n' "$*" >> "` + dir + `/bd-calls"`})
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"commit", "-q", "--allow-empty", "-m", "one"}, {"update-ref", "refs/remotes/origin/main", "HEAD"}, {"switch", "-q", "--detach"}} {
+		_, err := command(t.Context(), "git", args...)
+		must(t, err)
+	}
+	must(t, os.WriteFile("a_test.go", []byte("package a\n"), 0o644))
+	must(t, os.MkdirAll(dir+"/state/sdlc/sweep", 0o755))
+	must(t, os.WriteFile(sweepLog("e.1"), []byte(`{"type":"assistant","message":{"content":[{"type":"text","text":"Writing the test."}]}}`+"\n"), 0o644))
+	b := bead{ID: "e.1", Title: "Build it"}
+	got := keep(t.Context(), repo, b, 0)
+	if got != "it changed a_test.go, kept on e.1-build-it" {
+		t.Errorf("first stop said %q", got)
+	}
+	if log, _ := command(t.Context(), "git", "log", "-1", "--format=%s", "--name-only", "e.1-build-it"); log != "wip: e.1 stopped at the time limit\n\na_test.go" {
+		t.Errorf("the branch's last commit is %q", log)
+	}
+	if leftChanges(t.Context(), repo) {
+		t.Error("changes left uncommitted")
+	}
+	keep(t.Context(), repo, b, 1)
+	calls, _ := os.ReadFile(dir + "/bd-calls")
+	want := "comments add e.1 stopped at the time limit, 1 of 2: it changed a_test.go, kept on e.1-build-it. It last said: Writing the test.\n" +
+		"update e.1 --status open --assignee \n" +
+		"comments add e.1 stopped at the time limit, 2 of 2: it changed a_test.go, kept on e.1-build-it. It last said: Writing the test.\n" +
+		"update e.1 --status open --assignee  --add-label stopped-twice\n"
+	if string(calls) != want {
+		t.Errorf("bd was called\n%s\nwant\n%s", calls, want)
 	}
 }
 

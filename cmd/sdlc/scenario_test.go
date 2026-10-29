@@ -2243,9 +2243,9 @@ cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8 &&
 	}
 }
 
-// A builder past its time limit is stopped. The sweep goes on to the next
-// bead when the checkout has no changes to tracked files, and stops when it
-// has. The first builder here never exits; the second ends at once.
+// A builder past its time limit is stopped, and what it left, new files or
+// changed ones, is kept (sdlc-4w9t), so the sweep goes on to the next bead.
+// The first builder here never exits; the second ends at once.
 func TestScenarioSweepTimeLimit(t *testing.T) {
 	for name, leaves := range map[string]string{"untracked": "touch stray\n", "dirty": "echo x >> main.go\n"} {
 		t.Run(name, func(t *testing.T) {
@@ -2255,10 +2255,44 @@ func TestScenarioSweepTimeLimit(t *testing.T) {
 			w.script("claude", noPlugins+"[ -e \"$WORLD/second\" ] && exit 0\ntouch \"$WORLD/second\"\n"+leaves+"exec sleep 1000")
 			got, err := w.sdlc("", "sweep", "--minutes", "0.01")
 			stopped, went := strings.Count(got, ": opus: stopped at the time limit (600ms)"), strings.Contains(got, ": no PR opened")
-			if err != nil || stopped != 1 || went != (name != "dirty") || !went && !strings.HasSuffix(got, "; stopped: the builder left uncommitted changes") {
+			if err != nil || stopped != 1 || !went || strings.Contains(got, "uncommitted") {
 				t.Errorf("got %v\n%s", err, got)
 			}
 		})
+	}
+}
+
+// A builder stopped at the time limit leaves its work as a wip commit on the
+// bead's branch and a note on the bead. The next sweep's builder starts on
+// that branch and is told the note; once the limit has stopped it twice,
+// the sweep after builds it no more and names it for a session (sdlc-4w9t).
+func TestScenarioSweepKeepsStoppedWork(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	branch := bead + "-build-it"
+	w.script("claude", noPlugins+`cat > "$WORLD/prompt-$(git branch --show-current)"
+printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"Writing the test."}]}}'
+echo x >> main.go; touch new_test.go
+exec sleep 1000`)
+	got, err := w.sdlc("", "sweep", "--minutes", "0.01")
+	if err != nil || !strings.Contains(got, "stopped at the time limit (600ms)") || !strings.Contains(got, "kept on "+branch) {
+		t.Fatalf("first sweep: %v\n%s", err, got)
+	}
+	if files := w.git("log", "-1", "--format=%s", "--name-only", branch); files != "wip: "+bead+" stopped at the time limit\n\nmain.go\nnew_test.go" {
+		t.Errorf("the branch's last commit is %q", files)
+	}
+	if notes := w.bd("comments", bead, "--json"); !strings.Contains(notes, "1 of 2: it changed main.go, new_test.go, kept on "+branch+". It last said: Writing the test.") {
+		t.Errorf("the bead's note: %s", notes)
+	}
+	got, err = w.sdlc("", "sweep", "--minutes", "0.01")
+	prompt, _ := os.ReadFile(w.dir + "/prompt-" + branch)
+	if err != nil || !strings.Contains(string(prompt), "Its note: stopped at the time limit, 1 of 2") || !strings.Contains(got, "stopped at the time limit twice, so a session builds it") {
+		t.Fatalf("second sweep: %v\n%s\nits builder, on %s, was told:\n%s", err, got, branch, prompt)
+	}
+	must(t, os.Remove(w.dir+"/prompt-"+branch))
+	got, err = w.sdlc("", "sweep", "--minutes", "0.01")
+	if _, ran := os.Stat(w.dir + "/prompt-" + branch); err != nil || ran == nil || !strings.Contains(got, bead+" Build it: skipped, stopped at the time limit twice; build it in a session") {
+		t.Errorf("third sweep: %v\n%s", err, got)
 	}
 }
 
