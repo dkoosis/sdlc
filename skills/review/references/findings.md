@@ -140,3 +140,9 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #317→#381 `mcpsend.go`: the same, through sendToolCall's crash returns, which send a crashed confirm to the ledger check and which #381 keeps; the wait was #301's.
 - #355→#381 `mcpsend.go`: the same, through confirm_send's description, which #355 reworded and #381 extended; the wait was #301's.
 - #330→#383 `doctor_checks.go`: a readiness check that reads settings only, where the gate it vouches for also needs something only the far side knows at use: the Okta row went green from the config, though confirm_send needs a passkey or FastPass that Okta checks only at the sign-in, so a person with phone push passed setup and was refused at her first send.
+- #261→#384 `mcpsend.go`: memory keyed by an id a reset starts again from 1: leave-outs were remembered by batch number, and once the sandbox ledger was set aside, production's batch 2 inherited sandbox batch 2's left-out bills.
+- #241→#386 `send.go`: a stop message that sends the user to a person who isn't there: refusals told the finance lead to "ask the developer", where each stop must give her own next step.
+- #276→#386 `reset.go`, `setup_mcp.go`: the same, in reset's and setup's messages; the no-command guard it added checked for command names, not for a person named in place of a step.
+- #299→#386 `reset.go`: the same, in reset's plain-words preview.
+- #306→#386 `reset.go`: the same, in reset's "the record is lost" and "carry on" texts; canapay's new AST sweep (no_developer_test.go) now checks every string.
+- #347→#386 `scaffold.go`: the same, in the Cowork install's scaffold messages.
