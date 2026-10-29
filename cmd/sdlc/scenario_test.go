@@ -2995,6 +2995,14 @@ fi
 		time.Sleep(10 * time.Millisecond)
 	}
 	w.git("worktree", "add", "-q", "--detach", w.dir+"/second")
+	// Reproduce contention before a holder has published its PID: the
+	// refusal must identify the owner even when the lock file is empty.
+	paths, err := filepath.Glob(w.dir + "/state/sdlc/sweep/*.lock")
+	must(t, err)
+	if len(paths) != 1 {
+		t.Fatalf("want one sweep lock, got %v", paths)
+	}
+	must(t, os.Truncate(paths[0], 0))
 	for _, dir := range []string{w.work, w.dir + "/second"} {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		cmd := exec.CommandContext(ctx, sdlcBin, "sweep", "-t", "0")

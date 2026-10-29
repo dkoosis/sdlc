@@ -68,7 +68,7 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 }
 
 // holdSweep shares a lock across the repo's worktrees. The kernel frees it
-// when the sweep exits, including a crash; its contents name the holder.
+// when the sweep exits, including a crash; its record names the holder.
 func holdSweep(ctx context.Context) (*os.File, error) {
 	common, err := commonDir(ctx)
 	if err != nil {
@@ -82,17 +82,23 @@ func holdSweep(ctx context.Context) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err == nil {
-		err = f.Truncate(0)
-		if err == nil {
-			_, err = fmt.Fprintln(f, os.Getpid())
-		}
+	for {
+		record := syscall.Flock_t{Type: syscall.F_WRLCK, Whence: io.SeekStart}
+		err = syscall.FcntlFlock(f.Fd(), syscall.F_SETLK, &record)
 		if err == nil {
 			return f, nil
 		}
-	} else if errors.Is(err, syscall.EWOULDBLOCK) {
-		pid, _ := os.ReadFile(path)
-		err = fmt.Errorf("sweep %s is already running in %s", strings.TrimSpace(string(pid)), filepath.Dir(common))
+		if !errors.Is(err, syscall.EAGAIN) && !errors.Is(err, syscall.EACCES) {
+			break
+		}
+		if err = syscall.FcntlFlock(f.Fd(), syscall.F_GETLK, &record); err != nil {
+			break
+		}
+		if record.Type == syscall.F_UNLCK {
+			continue // the holder exited between the two calls; try taking it
+		}
+		err = fmt.Errorf("sweep %d is already running in %s", record.Pid, filepath.Dir(common))
+		break
 	}
 	_ = f.Close()
 	return nil, err
