@@ -42,13 +42,17 @@ func (st style) link(url, text string) string {
 	return "\x1b]8;;" + url + "\a" + text + "\x1b]8;;\a"
 }
 
+// strandBase is strand's address: $STRAND_URL, else its default port.
+func strandBase() string {
+	if base := os.Getenv("STRAND_URL"); base != "" {
+		return strings.TrimRight(base, "/")
+	}
+	return "http://127.0.0.1:7777"
+}
+
 // strand is the URL that opens bead id of the repo at root in strand.
 func strand(root, id string) string {
-	base := os.Getenv("STRAND_URL")
-	if base == "" {
-		base = "http://127.0.0.1:7777"
-	}
-	return base + "/?repo=" + strings.ReplaceAll(url.QueryEscape(root), "+", "%20") + "&bead=" + url.QueryEscape(id)
+	return strandBase() + "/?repo=" + strings.ReplaceAll(url.QueryEscape(root), "+", "%20") + "&bead=" + url.QueryEscape(id)
 }
 
 // bannerStyle is color, or bold only under NO_COLOR. The banner is for dk,

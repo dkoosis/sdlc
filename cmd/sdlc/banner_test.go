@@ -265,7 +265,7 @@ func TestDailyBrief(t *testing.T) {
 	now := time.Date(2026, 10, 12, 7, 0, 0, 0, time.Local)
 	page := filepath.Join(vault, "journal", "2026", "2026-10-12.md")
 	star, say := dailyBrief(vault, now)
-	if star.text != "dk: daily brief" || star.url != obsidian(page) || !strings.Contains(say, "projects/dk/daily-brief.md") || !strings.Contains(say, "missing") {
+	if star.text != "dk: daily brief" || star.url != nugLink(page) || !strings.Contains(say, "projects/dk/daily-brief.md") || !strings.Contains(say, "missing") {
 		t.Errorf("missing page: got %q, %q", star, say)
 	}
 	if err := os.MkdirAll(filepath.Dir(page), 0o755); err != nil {
@@ -348,7 +348,7 @@ func fakeNorthStar(t *testing.T) link {
 		t.Errorf("no North Star for the project: %q", got)
 	}
 	star := northStar(context.Background(), "/p/dk/sdlc")
-	if want := "obsidian://open?path=" + strings.ReplaceAll(url.QueryEscape(dir+"/ns.md"), "+", "%20"); star.url != want {
+	if want := "http://127.0.0.1:7777/nug?path=" + strings.ReplaceAll(url.QueryEscape(dir+"/ns.md"), "+", "%20"); star.url != want {
 		t.Errorf("link: got %q, want %q", star.url, want)
 	}
 	return star

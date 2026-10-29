@@ -219,7 +219,7 @@ func isVault(vault, root string) bool {
 // dk's spec, projects/dk/daily-brief.md.
 func dailyBrief(vault string, now time.Time) (star link, say string) {
 	page := filepath.Join(vault, "journal", now.Format("2006/2006-01-02")+".md")
-	star = link{text: "dk: daily brief", url: obsidian(page)}
+	star = link{text: "dk: daily brief", url: nugLink(page)}
 	say = "\nBefore anything else, read projects/dk/daily-brief.md. Then open the morning with today's page and step 1 of that spec."
 	switch id := frontmatter(page)["id"]; {
 	case !exists(page):
@@ -236,11 +236,12 @@ func dailyBrief(vault string, now time.Time) (star link, say string) {
 // when it has one and the style allows escape codes.
 type link struct{ text, url string }
 
-// obsidian is the obsidian:// URL that opens the note at path, an absolute
-// path: a file:// URL opens Zed, and a bare obsidian:// URL is not
-// clickable, so the banner wraps it in OSC 8 (banner-exemplars, 2026-09-28).
-func obsidian(path string) string {
-	return "obsidian://open?path=" + strings.ReplaceAll(url.QueryEscape(path), "+", "%20")
+// nugLink is the URL that opens the note at path, an absolute path, in
+// Obsidian: strand's /nug route, which runs open on the obsidian:// URL.
+// Claude Code opens only http links on a click, so an obsidian:// link in the
+// banner is dead; a file:// URL opens Zed (nug c271a8f8acad).
+func nugLink(path string) string {
+	return strandBase() + "/nug?path=" + strings.ReplaceAll(url.QueryEscape(path), "+", "%20")
 }
 
 // writeHook prints SessionStart hook JSON: shown is what dk sees, when
@@ -460,7 +461,7 @@ func northStar(ctx context.Context, root string) link {
 			}
 		}
 		if mine && star != "" {
-			return link{text: star, url: obsidian(nug.Path)}
+			return link{text: star, url: nugLink(nug.Path)}
 		}
 	}
 	return missing
