@@ -155,3 +155,4 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #258→#399 `doctor.go`, `doctor_mcp.go`: a stop that names the fix but not the likely cause: "sign in to QuickBooks again" never said another Mac connecting drops this one (one admin connection per company).
 - #267→#399 `mcp.go`: the same, in the tools' sign-in-again error.
 - #274→#399 `sendprepare.go`: the same, in prepare's sign-in-again message.
+- #614→#678 `correct.go`: blamed through CorrectOpts.apply's SetMeta call, which #614 split to add metaPair, not a bug: quoting a number field was SetMeta's from #535, where correct --meta checked IsList and sent every scalar through SetMeta's string node.
