@@ -344,8 +344,8 @@ type suggestion struct {
 // dk can see which earns its cost (a ten-PR trial, dk, 2026-10-27). agy took
 // the second read from opus: on the trial's ten PRs opus gave fewer
 // suggestions than haiku for 30 times the dollars (decision 2363449bae7a). agy
-// reads only while the rotation names it, and each name is one word, as
-// simplifyLine reads it.
+// reads only while the rotation names it and never in a client repo, and each
+// name is one word, as simplifyLine reads it.
 var simplifyModels = []string{"haiku", agy.name}
 
 // cuts is what one simplify read proposed, on model, and what it cost.
@@ -362,7 +362,7 @@ type cuts struct {
 // that ran, a line for each suggestion, then its model, cost and count, in
 // the form --outcomes reads back (simplified). It returns "" when the diff
 // has under simplifyLines code lines, and an error for each read that
-// fails; ship pushes either way.
+// fails or, for agy in a client repo, does not run; ship pushes either way.
 func simplify(ctx context.Context, base, branch string) (string, error) {
 	at, err := command(ctx, "git", "merge-base", base, "HEAD")
 	if err != nil {
@@ -379,6 +379,10 @@ func simplify(ctx context.Context, base, branch string) (string, error) {
 	var rs []cuts
 	var errs []error
 	for _, model := range simplifyModels {
+		if model == agy.name && agyBarred {
+			errs = append(errs, fmt.Errorf("%s: %s", model, agyNoClient))
+			continue
+		}
 		if model == agy.name && !inRotation(agy) {
 			continue
 		}

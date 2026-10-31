@@ -205,6 +205,11 @@ var bots = []bot{cubic, codex, copilot, agy}
 // those rotationFile names, read once as sdlc starts.
 var rotation = readRotation()
 
+// agyBarred is whether rotationFile names agy in a client repo, which leaves
+// it out of the rotation: its turn passes on, with no bench, and its other
+// reads say why they did not run.
+var agyBarred bool
+
 // rotationFile names the bots in the rotation, one a line, in turn order,
 // so dk turns a bot on or off with no build. No file, or none named, is no
 // bot: they spent paid quota on findings that gave no value (dk,
@@ -215,12 +220,16 @@ func rotationFile() string {
 
 // readRotation is the bots rotationFile names, in its order, each once,
 // so no bot takes more turns than another; a line that names no bot is
-// skipped.
+// skipped, and so is agy in a client repo (agyBarred).
 func readRotation() []bot {
 	data, _ := os.ReadFile(rotationFile())
 	var out []bot
 	for line := range strings.Lines(string(data)) {
 		name := strings.TrimSpace(line)
+		if name == agy.name && clientRepo(context.Background()) {
+			agyBarred = true
+			continue
+		}
 		if i := slices.IndexFunc(bots, func(b bot) bool { return b.name == name }); i >= 0 && !slices.ContainsFunc(out, func(b bot) bool { return b.name == name }) {
 			out = append(out, bots[i])
 		}
@@ -1100,7 +1109,7 @@ func reviewNotes(prs []pr, now time.Time) (notes []string, ack func(hidden []str
 		switch {
 		case len(rotation) == 0:
 			line = b.String() + ": sdlc asks no bot"
-		case b.kind == silentBench:
+		case b.kind == silentBench || page(b.name) == "":
 			line = b.String() + ": sdlc asks the next bot in turn until then"
 		case b.kind == unpaidBench:
 			line = b.String() // its why says what to do
@@ -1501,8 +1510,8 @@ func (r Review) changed(ctx context.Context) (string, error) {
 // next, as provider/model (decision 2363449bae7a).
 var piModels = []string{"alibaba-cloud/kimi-k3", "alibaba-cloud/deepseek-v4-pro"}
 
-// clientRepos are the repos whose code does not go to a model pi reaches:
-// canapay is Canopy Fund's payment code (decision 2363449bae7a).
+// clientRepos are the repos whose code does not go to a model pi or agy
+// reaches: canapay is Canopy Fund's payment code (decision 2363449bae7a).
 var clientRepos = []string{"canapay"}
 
 // clientRepo is whether this checkout's origin is one of clientRepos. A
