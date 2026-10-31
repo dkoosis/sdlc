@@ -921,18 +921,33 @@ func TestRotationBarsAgyWithNoOrigin(t *testing.T) {
 	}
 }
 
-// clientRepo reads origin's name in any form of URL, and a checkout that
-// cannot say counts as a client's.
+// clientRepo reads origin's owner and name in any form of URL: a client's
+// owner covers each of its repos, in any case, and dk's own account holds only
+// canapay. A checkout that cannot say counts as a client's.
 func TestClientRepo(t *testing.T) {
 	for url, want := range map[string]bool{
-		"https://github.com/dkoosis/canapay.git":  true,
-		"https://github.com/dkoosis/CanaPay/":     true,
-		"git@github.com:dkoosis/canapay.git":      true,
-		"git@host:canapay":                        true,
-		"/tmp/x/canapay.git":                      true,
-		"https://github.com/dkoosis/sdlc.git":     false,
-		"https://github.com/canapay/sdlc.git":     false,
-		"https://github.com/dkoosis/canapay2.git": false,
+		"https://github.com/livelihoodimpactfund/knowledge-base.git": true,
+		"https://github.com/livelihoodimpactfund/new-repo":           true,
+		"git@github.com:livelihoodimpactfund/claude-plugins.git":     true,
+		"https://github.com/Lifundorg/anything.git":                  true,
+		"https://github.com/LIFUNDORG/anything/":                     true,
+		"git@github.com:lifundorg/anything.git":                      true,
+		"ssh://git@github.com/Lifundorg/anything.git":                true,
+		"https://github.com/powerhousearts/pha-wix-ccs-new.git":      true,
+		"git@github.com:powerhousearts/pha-wix-mgc.git":              true,
+		"https://github.com/dkoosis/canapay.git":                     true,
+		"https://github.com/dkoosis/CanaPay/":                        true,
+		"git@github.com:dkoosis/canapay.git":                         true,
+		"git@host:canapay":                                           true,
+		"/tmp/x/canapay.git":                                         true,
+		"https://github.com/dkoosis/sdlc.git":                        false,
+		"git@github.com:dkoosis/sdlc.git":                            false,
+		"https://github.com/dkoosis/mnemd.git":                       false,
+		"git@github.com:dkoosis/mnemd.git":                           false,
+		"https://github.com/canapay/sdlc.git":                        false,
+		"https://github.com/dkoosis/canapay2.git":                    false,
+		"https://github.com/dkoosis/powerhousearts.git":              false,
+		"https://github.com/powerhousearts2/sdlc.git":                false,
 		"": true,
 	} {
 		dir := t.TempDir()
