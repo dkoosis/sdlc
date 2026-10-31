@@ -943,3 +943,23 @@ func TestAgyFailedOnlyBenchesItsOwnFault(t *testing.T) {
 		t.Errorf("a failed read: said %q, failed %v, benched %v", said, failed, benched(time.Now()))
 	}
 }
+
+// While agy is benched a quota check keeps what the banner has shown of it, so
+// its note is not said again; once the bench is over, the check clears it.
+func TestQuotaCheckKeepsAgyNoteWhileBenched(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	must(t, os.MkdirAll(stateDir(), 0o755))
+	now := time.Now()
+	stopped, cancel := context.WithCancel(t.Context())
+	cancel() // no vendor is read: agy's check reads none
+	must(t, writeLines(seenFile(), [][]string{{"agy", "its read of #6 failed", silentBench}}))
+	writeBench(bench{name: "agy", until: now.Add(time.Hour).Local().Format(benchStamp), why: "its read of #6 failed", kind: silentBench})
+	checkQuotas(stopped, now)
+	if lines := readLines(seenFile()); len(lines) != 1 {
+		t.Errorf("benched: seen = %v, want it kept", lines)
+	}
+	checkQuotas(stopped, now.Add(2*time.Hour))
+	if lines := readLines(seenFile()); len(lines) != 0 {
+		t.Errorf("the bench is over: seen = %v, want it cleared", lines)
+	}
+}
