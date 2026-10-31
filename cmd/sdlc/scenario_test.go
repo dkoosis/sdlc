@@ -3400,23 +3400,35 @@ func TestScenarioSweepBenchesFailedAgy(t *testing.T) {
 }
 
 // With agy the only bot, a medium PR its read failed on keeps its pre-push
-// review, and the sweep merges it.
+// review, and the sweep merges it, first bringing it up to main when it is
+// behind: that step is still the sweep's, not dk's.
 func TestScenarioSweepFailedAgyLeavesPrePush(t *testing.T) {
-	w := newWorld(t)
-	w.epic()
-	w.branch()
-	w.git("push", "-q", "origin", "feat:main")
-	head := strings.TrimSpace(w.git("rev-parse", "feat"))
-	w.write("state/sdlc/rotation", "agy\n")
-	w.write("gh/pr-list-open", `[{"number":6,"isDraft":false}]`)
-	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 60 lines of code")
-	p := strings.Replace(pull(6, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n"), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
-	w.write("gh/pr-view-6", strings.TrimSuffix(p, "}")+`,"headRefOid":"`+head+`"}`)
-	w.script("agy", agyStub)
-	w.write("agy-fail", "")
-	got, err := w.sdlc("", "sweep", "-t", "0")
-	if err != nil || !strings.Contains(got, "agy benched until ") || !strings.Contains(got, "merged") {
-		t.Fatalf("got %v\n%s", err, got)
+	for name, behind := range map[string]bool{"up to date": false, "behind main": true} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			w.branch()
+			w.git("push", "-q", "origin", "feat:main")
+			head := strings.TrimSpace(w.git("rev-parse", "feat"))
+			w.write("state/sdlc/rotation", "agy\n")
+			w.write("gh/pr-list-open", `[{"number":6,"isDraft":false}]`)
+			w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 60 lines of code")
+			p := strings.Replace(pull(6, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n"), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
+			w.write("gh/pr-view-6", strings.TrimSuffix(p, "}")+`,"headRefOid":"`+head+`"}`)
+			w.script("agy", agyStub)
+			w.write("agy-fail", "")
+			if behind {
+				w.write("gh/behind", "1\n")
+				w.script("gh", strings.Replace(fakes["gh"], `"pr update-branch") `, `"pr update-branch") rm "$WORLD/gh/behind"; `, 1))
+			}
+			got, err := w.sdlc("", "sweep", "-t", "0")
+			if err != nil || !strings.Contains(got, "agy benched until ") || !strings.Contains(got, "merged") || strings.Contains(got, "left for dk") {
+				t.Fatalf("got %v\n%s", err, got)
+			}
+			if c := w.calls(); strings.Contains(c, "pr update-branch 6") != behind {
+				t.Errorf("behind %v; calls:\n%s", behind, c)
+			}
+		})
 	}
 }
 

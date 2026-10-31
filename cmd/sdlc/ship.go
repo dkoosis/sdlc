@@ -886,11 +886,21 @@ func agyReview(ctx context.Context, p pr) (said string, failed bool) {
 	defer cancel()
 	got, err := r.readBy(read, rd)
 	if err != nil {
-		until := time.Now().Add(silentFor).Local().Format(benchStamp)
-		writeBench(bench{name: agy.name, until: until, why: "its read of " + p.name() + " failed: " + err.Error(), kind: silentBench})
-		return agy.name + " benched until " + until + ": " + err.Error() + "\n", true
+		return agyFailed(ctx, p, err)
 	}
 	return postRead(ctx, p, agy.name, got), false
+}
+
+// agyFailed benches agy for silentFor for a read of p that ended in err, and
+// says so. A read stopped because ctx, the caller's, ended is no fault of
+// agy's: it benches no one and p is not passed on.
+func agyFailed(ctx context.Context, p pr, err error) (said string, failed bool) {
+	if ctx.Err() != nil {
+		return "not reviewed by " + agy.name + ": stopped: " + err.Error() + "\n", false
+	}
+	until := time.Now().Add(silentFor).Local().Format(benchStamp)
+	writeBench(bench{name: agy.name, until: until, why: "its read of " + p.name() + " failed: " + err.Error(), kind: silentBench})
+	return agy.name + " benched until " + until + ": " + err.Error() + "\n", true
 }
 
 // claudeReviewAt is claudeReview on p's head checked out in a locked worktree of

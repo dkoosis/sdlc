@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"go/ast"
 	"go/parser"
 	gotoken "go/token"
@@ -924,5 +925,21 @@ func TestLiveAgy(t *testing.T) {
 	}
 	if status := git("status", "--porcelain", "--ignored"); status != "" {
 		t.Errorf("agy changed the repo it read:\n%s", status)
+	}
+}
+
+// A read stopped because the sweep itself was stopped benches no one, as agy
+// could still review; a read that failed on its own benches agy.
+func TestAgyFailedOnlyBenchesItsOwnFault(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	must(t, os.MkdirAll(stateDir(), 0o755))
+	stopped, cancel := context.WithCancel(t.Context())
+	cancel()
+	p := pr{Number: 6}
+	if said, failed := agyFailed(stopped, p, errors.New("agy failed (signal: terminated)")); failed || !strings.Contains(said, "stopped") || benched(time.Now())["agy"] {
+		t.Errorf("a stopped read: said %q, failed %v, benched %v", said, failed, benched(time.Now()))
+	}
+	if said, failed := agyFailed(t.Context(), p, errors.New("agy failed (exit status 1)")); !failed || !strings.Contains(said, "agy benched until ") || !benched(time.Now())["agy"] {
+		t.Errorf("a failed read: said %q, failed %v, benched %v", said, failed, benched(time.Now()))
 	}
 }

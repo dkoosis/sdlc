@@ -944,8 +944,17 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		return head + why, item{Kind: "pr", ID: n, Title: p.Title, Outcome: outcome, Why: why, PR: p.Number}
 	}
 	do, b, why := sweepStep(p, threads, bench)
-	for updated := false; do == "fix" || do == "update"; {
+	// a read that fails has benched agy, so the PR goes to whoever is next,
+	// which may first need it brought up to main or fixed
+	for updated := false; do == "fix" || do == "update" || do == "ask" && b.name == agy.name; {
 		switch {
+		case do == "ask":
+			line, failed := agyReview(ctx, p)
+			if !failed {
+				return said("waiting", strings.TrimSpace(line))
+			}
+			bench[b.name] = true
+			head += strings.TrimSpace(line) + "; "
 		case do == "update" && updated: // main moved again while its CI ran
 			return said("waiting", "brought up to main; its CI runs again")
 		case do == "update":
@@ -974,16 +983,6 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		if p, threads, err = readPR(ctx, n); err != nil {
 			return said("failed", "not read: "+err.Error())
 		}
-		do, b, why = sweepStep(p, threads, bench)
-	}
-	// a read that fails has benched agy, so the PR goes to whoever is next
-	for do == "ask" && b.name == agy.name {
-		line, failed := agyReview(ctx, p)
-		if !failed {
-			return said("waiting", strings.TrimSpace(line))
-		}
-		bench[b.name] = true
-		head += strings.TrimSpace(line) + "; "
 		do, b, why = sweepStep(p, threads, bench)
 	}
 	switch do {
