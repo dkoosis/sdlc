@@ -3618,7 +3618,10 @@ cat > "$WORLD/pi-in"
 echo tampered >> main.go
 touch made-by-pi
 for m in kimi-k3 deepseek-v4-pro; do
-	case "$*" in *"alibaba-cloud/$m"*) [ -e "$WORLD/pi-$m-fail" ] && exit 1;; esac
+	case "$*" in *"alibaba-cloud/$m"*)
+		[ -e "$WORLD/pi-$m-fail" ] && exit 1
+		[ -e "$WORLD/pi-$m-prose" ] && { cat "$WORLD/pi-$m-prose"; exit 0; };;
+	esac
 done
 cat "$WORLD/pi-answer"`
 
@@ -3663,19 +3666,25 @@ exit 1`)
 func TestScenarioPiStandsIn(t *testing.T) {
 	for name, tt := range map[string]struct {
 		fail   []string
+		prose  string // the model that bills and prints no findings
+		cost   string
 		ran    int
 		mark   string
 		noted  bool
 		posted bool
 	}{
-		"kimi reads": {nil, 1, "Review: pi/kimi-k3", false, true},
-		"kimi fails": {[]string{"kimi-k3"}, 2, "Review: pi/deepseek-v4-pro", false, true},
-		"both fail":  {[]string{"kimi-k3", "deepseek-v4-pro"}, 2, "", true, false},
+		"kimi reads":                  {nil, "", "0.04", 1, "Review: pi/kimi-k3", false, true},
+		"kimi fails":                  {[]string{"kimi-k3"}, "", "0.04", 2, "Review: pi/deepseek-v4-pro", false, true},
+		"kimi bills and prints prose": {nil, "kimi-k3", "0.08", 2, "Review: pi/deepseek-v4-pro", false, true},
+		"both fail":                   {[]string{"kimi-k3", "deepseek-v4-pro"}, "", "", 2, "", true, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, head := piWorld(t)
 			for _, m := range tt.fail {
 				w.write("pi-"+m+"-fail", "")
+			}
+			if tt.prose != "" {
+				w.write("pi-"+tt.prose+"-prose", piResult("I could not review this."))
 			}
 			got, err := w.sdlc("", "sweep", "-t", "0")
 			if err != nil || !strings.Contains(got, claudeUnread) {
@@ -3709,10 +3718,10 @@ func TestScenarioPiStandsIn(t *testing.T) {
 					t.Errorf("a review was posted: %s", posted)
 				}
 			} else {
-				if !strings.Contains(got, "$0.04") || !strings.Contains(got, "posted on #6") {
+				if !strings.Contains(got, "$"+tt.cost) || !strings.Contains(got, "posted on #6") {
 					t.Errorf("not said with its cost: %s", got)
 				}
-				for _, want := range []string{`"body":"` + tt.mark + `\n\ncost $0.0400\n\n1 findings, each on its line"`, tt.mark + " · P2 · a wrong sum", `"commit_id":"` + head + `"`} {
+				for _, want := range []string{`"body":"` + tt.mark + `\n\ncost $` + tt.cost + `00\n\n1 findings, each on its line"`, tt.mark + " · P2 · a wrong sum", `"commit_id":"` + head + `"`} {
 					if !strings.Contains(string(posted), want) {
 						t.Errorf("no %s in: %s", want, posted)
 					}
@@ -3781,6 +3790,24 @@ cat "$WORLD/answer"`)
 			t.Error("pi ran with a bot not benched")
 		}
 	})
+}
+
+// A bot passed over for its silence on the PR is out, as it is for awaits, past
+// the end of its bench: with it, and the rest benched, pi reads.
+func TestScenarioPiAfterSilence(t *testing.T) {
+	for _, args := range [][]string{{"sweep", "-t", "0"}, {"review", "--pr", "6"}} {
+		t.Run(args[0], func(t *testing.T) {
+			w, _ := piWorld(t)
+			w.write("state/sdlc/benched.tsv", "codex\t2999-10-20\ncopilot\t2999-10-21\n")
+			p, _ := os.ReadFile(w.dir + "/gh/pr-view-6")
+			ask := time.Now().Add(-5 * time.Hour).UTC().Format(time.RFC3339)
+			w.write("gh/pr-view-6", strings.TrimSuffix(string(p), "}")+`,"comments":[{"author":{"login":"dkoosis"},"body":"`+cubic.ask+`","createdAt":"`+ask+`"}]}`)
+			got, err := w.sdlc("", args...)
+			if err != nil || !strings.Contains(got, "kimi-k3: 1 findings, posted on #6") {
+				t.Fatalf("got %v\n%s", err, got)
+			}
+		})
+	}
 }
 
 // The banner's step by hand does the same, and ship does when Claude's week

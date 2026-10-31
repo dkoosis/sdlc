@@ -258,7 +258,8 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 }
 
 // readBy runs rd on the diff in r.dir and returns what it found: an error
-// when it fails, stops at the time limit in ctx, or prints no findings to read.
+// when it fails, stops at the time limit in ctx, or prints no findings to read,
+// with what it had cost by then.
 func (r Review) readBy(ctx context.Context, rd reader) (reading, error) {
 	// the log is named for what is read: the branch, or in a detached
 	// worktree of a PR's head (claudeReviewAt), its commit
@@ -279,13 +280,13 @@ func (r Review) readBy(ctx context.Context, rd reader) (reading, error) {
 	err = spawn(ctx, r.dir, rd.argv, rd.in, f, func(stream io.Reader) { result, cost = rd.answer(stream) })
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		return reading{}, fmt.Errorf("stopped at the time limit (%s), see %s", reviewWait, log)
+		return reading{cost: cost}, fmt.Errorf("stopped at the time limit (%s), see %s", reviewWait, log)
 	case err != nil:
-		return reading{}, fmt.Errorf("%s failed (%w), see %s", rd.name, err, log)
+		return reading{cost: cost}, fmt.Errorf("%s failed (%w), see %s", rd.name, err, log)
 	}
 	fs, vs, ok := findings(result)
 	if !ok {
-		return reading{}, errors.New(rd.name + " printed no findings to read, see " + log)
+		return reading{cost: cost}, errors.New(rd.name + " printed no findings to read, see " + log)
 	}
 	return reading{findings: fs, verdicts: vs, model: rd.model, mark: rd.mark, cost: cost, took: time.Since(start).Round(time.Second)}, nil
 }

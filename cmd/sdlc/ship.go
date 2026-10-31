@@ -1004,11 +1004,15 @@ const claudeUnread = "not reviewed by claude: "
 
 // piStandsIn is pi's review of p (piReview) when no preferred reader can run:
 // said is what Claude's read said, "" when its spent week kept it from running,
-// and every bot in the rotation is benched. Otherwise it does nothing: a Claude
+// and every bot in the rotation is benched or passed over for its silence on p
+// (silences, as awaits passes it over). Otherwise it does nothing: a Claude
 // review that ran, or a stopped caller, leaves pi unasked.
-func piStandsIn(ctx context.Context, p pr, bench map[string]bool, said string) (string, float64) {
-	if said != "" && !strings.HasPrefix(said, claudeUnread) || ctx.Err() != nil ||
-		slices.ContainsFunc(rotation, func(b bot) bool { return !bench[b.name] }) {
+func piStandsIn(ctx context.Context, p pr, out map[string]bool, said string) (string, float64) {
+	silent := silences(p, time.Now())
+	free := func(b bot) bool {
+		return !out[b.name] && !slices.ContainsFunc(silent, func(s bench) bool { return s.name == b.name })
+	}
+	if said != "" && !strings.HasPrefix(said, claudeUnread) || ctx.Err() != nil || slices.ContainsFunc(rotation, free) {
 		return "", 0
 	}
 	return piReview(ctx, p)
@@ -1018,7 +1022,8 @@ func piStandsIn(ctx context.Context, p pr, bench map[string]bool, said string) (
 // removes after, on each of piModels until one answers, and posts what it finds
 // as one review. It says what it posted, with what it cost. In a client repo
 // it runs nothing, and with no answer from any model it posts nothing: in
-// both, p says that no reviewer was free (noneFree).
+// both, p says that no reviewer was free (noneFree). What it cost counts a
+// model that billed and then failed.
 func piReview(ctx context.Context, p pr) (string, float64) {
 	if clientRepo(ctx) {
 		return noneFree(ctx, p, "pi reads no client repo"), 0
@@ -1030,23 +1035,26 @@ func piReview(ctx context.Context, p pr) (string, float64) {
 	defer remove()
 	r := Review{Base: "origin/" + p.Base, dir: dir, about: p.Body}
 	var said string
+	var spent float64
 	for _, model := range piModels {
 		rd, err := r.piReader(ctx, model)
 		if err != nil {
-			return said + "not reviewed by " + pi.name + ": " + err.Error() + "\n", 0
+			return said + "not reviewed by " + pi.name + ": " + err.Error() + "\n", spent
 		}
 		read, cancel := context.WithTimeout(ctx, reviewWait)
 		got, err := r.readBy(read, rd)
 		cancel()
+		spent += got.cost
 		if err == nil {
-			return said + postRead(ctx, p, pi.name, got), got.cost
+			got.cost = spent
+			return said + postRead(ctx, p, pi.name, got), spent
 		}
 		said += "not reviewed by " + pi.name + "/" + rd.model + ": " + err.Error() + "\n"
 		if ctx.Err() != nil {
-			return said, 0
+			return said, spent
 		}
 	}
-	return said + noneFree(ctx, p, "pi's models failed"), 0
+	return said + noneFree(ctx, p, "pi's models failed"), spent
 }
 
 // noneFreeNote starts the comment that says no reviewer was free for a PR.
