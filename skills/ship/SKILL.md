@@ -50,8 +50,8 @@ The commit is stored in git, the PR on GitHub. The PR template is
    with `--commit` and a new message, or without it to decline. Run again
    after more commits, it pushes them to the same PR. It adds the review's
    result to the body as `Pre-push review`; the body you pass holds no
-   such section. On a medium or high diff, agy then reads it and its
-   findings join that section under agy's name. They block nothing: fix
+   such section. On a medium or high diff, agy then reads it, except in a
+   client repo, and its findings join that section under agy's name. They block nothing: fix
    the ones you agree with in a commit and ship again, so `--outcomes`
    counts them addressed. On a diff of 25 code lines or more it then adds
    a `Simplify` section, and prints it: what the diff could cut, read once

@@ -161,7 +161,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	reviewed += besides
 	simple, err := simplify(ctx, "origin/main", branch) // reports; never refuses
 	if err != nil {
-		reviewed += "a simplify read failed: " + err.Error() + "\n"
+		reviewed += "a simplify read did not happen: " + err.Error() + "\n"
 	}
 	reviewed += simple
 	var body string
@@ -654,7 +654,8 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 // lines in was, the open PR's body; a read that did not happen is tried again.
 // It reads in a locked worktree that is then removed, and never refuses the
 // push: it runs after Claude's read has passed, and a read that fails says so
-// here and benches agy (agyFailed). about is what the change means to do, a PR
+// here and benches agy (agyFailed). In a client repo it says so and reads
+// nothing (agyBarred). about is what the change means to do, a PR
 // body; its Pre-push review section stays out, or agy would read Claude's
 // findings before it judges the diff, and the read would measure nothing.
 func pairedRead(ctx context.Context, branch, about string, by reading, was string) string {
@@ -662,7 +663,13 @@ func pairedRead(ctx context.Context, branch, about string, by reading, was strin
 		return kept
 	}
 	level, _, _ := strings.Cut(by.rating, ": ")
-	if level != "medium" && level != "high" || !inRotation(agy) {
+	if level != "medium" && level != "high" {
+		return ""
+	}
+	if agyBarred {
+		return pairedUnread + agyNoClient + "\n"
+	}
+	if !inRotation(agy) {
 		return ""
 	}
 	if benched(time.Now())[agy.name] {
@@ -691,6 +698,9 @@ func pairedRead(ctx context.Context, branch, about string, by reading, was strin
 
 // pairedUnread starts the line that says agy's paired read did not happen.
 var pairedUnread = agy.name + " did not read it: "
+
+// agyNoClient says why agy read nothing in a client repo.
+const agyNoClient = "it reads no client repo"
 
 // pairedSection is got, agy's read, as lines of the Pre-push review section
 // that --outcomes reads back (pairedHead, pairedFinding): its model and when
@@ -974,15 +984,52 @@ func agyReview(ctx context.Context, p pr) (said string, failed bool) {
 }
 
 // agyFailed benches agy for silentFor for a read of what, a PR or a branch,
-// that ended in err, and says so. A read stopped because ctx, the caller's,
+// that ended in err, or until its quota resets when the read ended on that
+// (agySpent), and says so. A read stopped because ctx, the caller's,
 // ended is no fault of agy's: it benches no one and a PR is not passed on.
 func agyFailed(ctx context.Context, what string, err error) (said string, failed bool) {
 	if ctx.Err() != nil {
 		return "not reviewed by " + agy.name + ": stopped: " + err.Error() + "\n", false
 	}
-	until := time.Now().Add(silentFor).Local().Format(benchStamp)
-	writeBench(bench{name: agy.name, until: until, why: "its read of " + what + " failed: " + err.Error(), kind: silentBench})
-	return agy.name + " benched until " + until + ": " + err.Error() + "\n", true
+	b := bench{name: agy.name, until: time.Now().Add(silentFor).Local().Format(benchStamp), why: "its read of " + what + " failed: " + err.Error(), kind: silentBench}
+	said = err.Error()
+	if left, words := agySpent(err); left > 0 {
+		b.until, b.why, b.kind = time.Now().Add(left).Local().Format(benchStamp), words, limitBench
+		said = words
+	}
+	writeBench(b)
+	return agy.name + " benched until " + b.until + ": " + said + "\n", true
+}
+
+// agyQuotaOut is agy's error when its quota is spent: "Individual quota
+// reached. ... Resets in 127h50m43s."
+var agyQuotaOut = regexp.MustCompile(`quota reached.*Resets in ([0-9hms]+)`)
+
+// agySpent is how long until agy's quota resets, and agy's words for it, when
+// the read that ended in err ended on agyQuotaOut in the result its log, named
+// after err's "see", holds. Only a result is read: agy's answer may quote the
+// words, as on a diff of this code.
+func agySpent(err error) (time.Duration, string) {
+	_, log, _ := strings.Cut(err.Error(), ", see ")
+	data, _ := os.ReadFile(log)
+	for line := range strings.Lines(string(data)) {
+		var e struct {
+			Event  string `json:"event"`
+			Result struct {
+				Status string `json:"status"`
+				Error  string `json:"error"`
+			} `json:"result"`
+		}
+		if json.Unmarshal([]byte(line), &e) != nil || e.Event != "result" || e.Result.Status == "SUCCESS" {
+			continue
+		}
+		if m := agyQuotaOut.FindStringSubmatch(e.Result.Error); m != nil {
+			if left, err := time.ParseDuration(m[1]); err == nil {
+				return left, e.Result.Error
+			}
+		}
+	}
+	return 0, ""
 }
 
 // claudeReviewAt is claudeReview on p's head checked out in a locked worktree of

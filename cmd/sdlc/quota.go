@@ -159,10 +159,14 @@ func checkQuotas(ctx context.Context, now time.Time) {
 		lines = append(lines, []string{q.name, q.state, q.until, q.why, q.at.Format(time.RFC3339), used, q.resets, page(q.name), window})
 		if q.state == "usable" {
 			// the vendor says the bot has quota, so a quota bench ends now,
-			// not at the end of its reset day; a silence bench stays
-			liftBench(q.name)
-			// a free bot is usable at every check, so while it is benched its bench would be said at each
-			if b, _ := named(q.name); !b.free || !benched(now)[q.name] {
+			// not at the end of its reset day; a silence bench stays. A free
+			// bot is usable at every check, which says nothing of its quota
+			// and would say its bench at each
+			b, _ := named(q.name)
+			if !b.free {
+				liftBench(q.name)
+			}
+			if !b.free || !benched(now)[q.name] {
 				forget(q.name) // a bench, as for silence, is said once all the same
 			}
 		}
