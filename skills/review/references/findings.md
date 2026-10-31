@@ -164,3 +164,9 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape once, at the first w
 - #615→#683 `correct.go`: blamed through lines #615 touched, not a bug of #615: dropping source links to deleted nugs never parsed `--meta` values; the bracket fault was #612's and #614's.
 - #689→#692 `cmd/miss-audit/main.go`: a figure computed behind a switch it should not depend on, and a missing input read as an empty result: the own-repo miss rate went empty with the TypeSafe gate "off" and let a client's misses in under "dk acme", and an unset MNEMD_PROJECTS read as a run with no prompt typed in dk's repos.
 - #685→#692 `cmd/miss-audit/main.go`: blamed through ledger lines #685 wrote, not a bug of #685: the own-repo rate was new in #689, and the gate-setting fault was that rate's.
+- #383→#426 `quota.go`: blamed through bench lines #383 moved, not a bug of #383: a check reading usable lifted any limit bench, an assumption that broke once a bot joined whose check spends nothing and always reads usable.
+- #394→#426 `ship.go`: blamed through the simplify read #394 added, not a bug of #394: the read never asked which repo it was in, so the outside model #423 later gave it would have read client code.
+- #421→#426 `ship.go`: a rule written for one provider and not its peer: Pi skipped client repos, while agy's rotation turn, on the same path, sent two canapay diffs to Gemini.
+- #423→#426 `ship.go`: the same, for the paired read, whose gate asked the rating and the rotation and not the repo.
+- #189→#427 `wrap.go`: a lookup keyed to one harness's environment: wrap found its session by CLAUDE_CODE_SESSION_ID alone, so a Codex session stopped with "found none".
+- #424→#428 `review.go`: a list holding one example where the rule names a class: clientRepos said canapay, and lifund's and Powerhouse Arts' repos were outside "client repo".
