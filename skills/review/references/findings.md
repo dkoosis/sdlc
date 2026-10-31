@@ -170,3 +170,4 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape once, at the first w
 - #423→#426 `ship.go`: the same, for the paired read, whose gate asked the rating and the rotation and not the repo.
 - #189→#427 `wrap.go`: a lookup keyed to one harness's environment: wrap found its session by CLAUDE_CODE_SESSION_ID alone, so a Codex session stopped with "found none".
 - #424→#428 `review.go`: a list holding one example where the rule names a class: clientRepos said canapay, and lifund's and Powerhouse Arts' repos were outside "client repo".
+- #277→#433 `ship.go`: a model's free-text answer matched to a stored string word for word: a verdict that dropped the clause's trailing test name read "not judged", and the push stopped for a clause the review had judged met.
