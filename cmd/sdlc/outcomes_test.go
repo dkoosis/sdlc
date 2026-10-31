@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -631,21 +632,86 @@ func TestUnneededAsks(t *testing.T) {
 func TestSimplified(t *testing.T) {
 	var prs []pr
 	for range 21 {
-		prs = append(prs, pr{Body: "## Simplify\n\n- opus a.go:1 cut it\nsimplify haiku, $0.02: 0 suggestions\nsimplify opus, $1.00: 1 suggestions\n"}, pr{Body: "no section"})
+		prs = append(prs, pr{Body: "## Simplify\n\n- agy a.go:1 cut it\nsimplify haiku, $0.02: 0 suggestions\nsimplify agy, not priced: 1 suggestions\n"}, pr{Body: "no section"})
 	}
 	tests := []struct {
 		name string
 		prs  []pr
 		want string
 	}{
-		{"none", nil, "simplify haiku, on 0 PRs: 0 suggestions, $0.00\nsimplify opus, on 0 PRs: 0 suggestions, $0.00\n"},
-		{"newest 20", prs, "simplify haiku, on 20 PRs: 0 suggestions, $0.40\nsimplify opus, on 20 PRs: 20 suggestions, $20.00\n"},
+		{"none", nil, "simplify haiku, on 0 PRs: 0 suggestions, $0.00\nsimplify agy, on 0 PRs: 0 suggestions, not priced\n"},
+		{"newest 20", prs, "simplify haiku, on 20 PRs: 0 suggestions, $0.40\nsimplify agy, on 20 PRs: 20 suggestions, not priced\n"},
 		{"old line", []pr{{Body: "## Simplify\n\nsimplify haiku, $0.01: 1 suggestions\n"}, {Body: "## Simplify\r\n\r\nsimplify, $0.02: 3 suggestions\r\n"}},
-			"simplify haiku, on 2 PRs: 4 suggestions, $0.03\nsimplify opus, on 0 PRs: 0 suggestions, $0.00\n"},
+			"simplify haiku, on 2 PRs: 4 suggestions, $0.03\nsimplify agy, on 0 PRs: 0 suggestions, not priced\n"},
 	}
 	for _, tt := range tests {
 		if got := simplified(tt.prs); got != tt.want {
 			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
 		}
+	}
+}
+
+// --outcomes reads agy's paired read back from the PR body: how many of its
+// findings Claude's read did not make, and which a commit authored after the
+// read addressed. A commit before the read, or far from the line, addresses
+// nothing; a CRLF body reads the same; a PR with no paired read is not counted.
+func TestPairedOutcomes(t *testing.T) {
+	at := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
+	got := reading{model: agyModel, findings: []finding{
+		{Path: "a.go", Line: 10, Severity: "P2", Title: "a lost error"},
+		{Path: "b.go", Line: 50, Severity: "P3", Title: "a wrong\nsum"},
+		{Path: "c.go", Line: 7, Severity: "P2", Title: "a leak"},
+	}}
+	by := reading{model: "opus", findings: []finding{{Path: "c.go", Line: 9, Severity: "P1", Title: "the same leak"}}}
+	body := "Did it.\n\n## Pre-push review\n\nopus, $0.24: 1 findings, 0 fixed, 0 declined\n" + pairedSection(got, by, at)
+	const lines = "agy gemini-4-argon-high, read 2026-10-31T12:00:00Z: 3 findings, 2 Claude's read did not make\n" +
+		"- agy only P2 a.go:10 a lost error\n- agy only P3 b.go:50 a wrong sum\n- agy also P2 c.go:7 a leak\n"
+	if !strings.HasSuffix(body, lines) {
+		t.Fatalf("the section:\n%s\nwant it to end:\n%s", body, lines)
+	}
+	if kept := pairedLines(body + "\nCloses: x\n"); kept != lines {
+		t.Errorf("a later push keeps %q, want %q", kept, lines)
+	}
+	if prePush.FindStringSubmatch(body)[1] != "0.24" {
+		t.Error("the pre-push review's cost no longer reads first")
+	}
+	hunk := func(path string, line int) string {
+		return fmt.Sprintf("diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n@@ -%d,1 +%d,1 @@\n-old\n+new\n", path, path, path, path, line, line)
+	}
+	prs := []pr{{Number: 8, Body: "no paired read"}, {Number: 7, Body: body}, {Number: 6, Body: strings.ReplaceAll(body, "\n", "\r\n")}}
+	commits := map[int][]change{
+		7: {{at.Add(time.Hour), hunk("a.go", 10)}, {at.Add(-time.Hour), hunk("b.go", 50)}, {at.Add(time.Hour), hunk("c.go", 90)}},
+		6: {{at.Add(time.Hour), hunk("c.go", 7)}},
+	}
+	want := "agy's paired read, on 2 PRs: 6 findings, 4 Claude's read did not make, 2 addressed, not priced\n" +
+		"  addressed, #7, only: P2 a.go:10 a lost error\n" +
+		"  addressed, #6, also: P2 c.go:7 a leak\n"
+	if got := paired(prs, commits); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+	if got := paired(prs[:1], commits); got != "" {
+		t.Errorf("no paired read: got %q", got)
+	}
+	unread := pairedSection(got, reading{}, at)
+	if strings.Contains(unread, "did not make") || !strings.Contains(unread, "- agy unpaired P2 a.go:10") {
+		t.Errorf("Claude did not read, yet: %s", unread)
+	}
+}
+
+// A PR with agy's paired read and no inline comment still has its later
+// commits read, so --outcomes can count what they addressed. A commit before
+// the read is not read.
+func TestReadPRFindingsReadsCommitsAfterPairedRead(t *testing.T) {
+	bin := t.TempDir()
+	fakeBins(t, bin, map[string]string{"gh": `case "$*" in
+*pulls/7/comments) echo '[[]]' ;;
+*pulls/7/commits) echo '[[{"sha":"old","commit":{"author":{"date":"2026-10-31T11:00:00Z"}}},{"sha":"new","commit":{"author":{"date":"2026-10-31T13:00:00Z"}}}]]' ;;
+*commits/new) echo 'the diff' ;;
+*) echo "unexpected: $*" >&2; exit 1 ;;
+esac`})
+	body := "## Pre-push review\n\nagy gemini-4-argon-high, read 2026-10-31T12:00:00Z: 0 findings, 0 Claude's read did not make\n"
+	_, commits, err := readPRFindings(t.Context(), pr{Number: 7, Body: body})
+	if err != nil || len(commits) != 1 || !strings.Contains(commits[0].diff, "the diff") {
+		t.Errorf("got %v, %+v; want the one commit after the read", err, commits)
 	}
 }

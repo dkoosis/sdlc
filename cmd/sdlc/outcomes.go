@@ -83,6 +83,7 @@ func outcomes(ctx context.Context) (string, error) {
 	b.WriteString(shapeLines(prs, rework, byID))
 	b.WriteString(addressed(own, all, remarks, commits))
 	b.WriteString(escaped(prs, remarks, t.done, es))
+	b.WriteString(paired(prs, commits))
 	b.WriteString(simplified(all))
 	b.WriteString(followed(hs, byID, all, now))
 	for _, line := range paces(now, true) {
@@ -268,7 +269,7 @@ func (r remark) reviewer() string {
 func readFindings(ctx context.Context, prs []pr) (map[int][]remark, map[int][]change, error) {
 	rs, cs := make([][]remark, len(prs)), make([][]change, len(prs))
 	if err := inParallel(len(prs), func(i int) (err error) {
-		rs[i], cs[i], err = readPRFindings(ctx, prs[i].Number)
+		rs[i], cs[i], err = readPRFindings(ctx, prs[i])
 		return err
 	}); err != nil {
 		return nil, nil, err
@@ -280,13 +281,15 @@ func readFindings(ctx context.Context, prs []pr) (map[int][]remark, map[int][]ch
 	return remarks, commits, nil
 }
 
-// readPRFindings is readFindings for PR n.
-func readPRFindings(ctx context.Context, n int) (remarks []remark, commits []change, err error) {
+// readPRFindings is readFindings for PR p. agy's paired read, in p's body,
+// counts as a finding: its findings are no remarks.
+func readPRFindings(ctx context.Context, p pr) (remarks []remark, commits []change, err error) {
+	n := p.Number
 	var pages [][]remark
 	if err := ghJSON(ctx, &pages, "api", "--paginate", "--slurp", fmt.Sprintf("repos/{owner}/{repo}/pulls/%d/comments", n)); err != nil {
 		return nil, nil, err
 	}
-	var first time.Time
+	first, _ := pairedAt(p.Body)
 	for _, page := range pages {
 		remarks = append(remarks, page...)
 		for _, r := range page {
@@ -351,12 +354,78 @@ var prePush = regexp.MustCompile(`(?m)^\w+, \$(\d+\.\d+): (\d+) findings, (\d+) 
 
 // simplifyLine finds, in a PR body's Simplify section (simplifySection),
 // each read's model, cost and suggestions. A line with no model, from
-// before the trial on two models, is haiku's.
-var simplifyLine = regexp.MustCompile(`(?m)^simplify(?: (\w+))?, \$(\d+\.\d+): (\d+) suggestions`)
+// before the trial on two models, is haiku's; agy's gives no cost.
+var simplifyLine = regexp.MustCompile(`(?m)^simplify(?: (\w+))?, (?:\$(\d+\.\d+)|not priced): (\d+) suggestions`)
+
+// notPriced is what a reader with no dollars to report shows for its cost.
+const notPriced = "not priced"
+
+// pairedHead finds, in a PR body's Pre-push review section (pairedSection),
+// when agy's paired read was read; pairedFinding each of its findings: how it
+// stands to Claude's read, its severity, file, line and title.
+var (
+	pairedHead    = regexp.MustCompile(`(?m)^` + agy.name + ` \S+, read (\S+): \d+ findings.*\n?`)
+	pairedFinding = regexp.MustCompile(`(?m)^- ` + agy.name + ` (only|also|unpaired) (P\d) (.+?):(\d+) (.*)\n?`)
+)
+
+// pairedAt is when agy's paired read in body was read, if body holds one.
+func pairedAt(body string) (time.Time, bool) {
+	m := pairedHead.FindStringSubmatch(body)
+	if m == nil {
+		return time.Time{}, false
+	}
+	at, err := time.Parse(time.RFC3339, m[1])
+	return at, err == nil
+}
+
+// pairedLines is agy's paired read as body holds it, a line each and ending in
+// a newline, or "" when it holds none.
+func pairedLines(body string) string {
+	head := pairedHead.FindString(body)
+	if head == "" {
+		return ""
+	}
+	lines := strings.TrimSpace(head) + "\n"
+	for _, f := range pairedFinding.FindAllString(body, -1) {
+		lines += strings.TrimSpace(f) + "\n"
+	}
+	return lines
+}
+
+// paired is the line for agy's paired read over the newest ownWindow of prs
+// (newest first) whose body has one: its findings, how many Claude's read did
+// not make, and how many a commit authored after the read addressed, then a
+// line naming each of those. "" when no body has one.
+func paired(prs []pr, commits map[int][]change) string {
+	n, found, only, done := 0, 0, 0, 0
+	var which strings.Builder
+	for _, p := range prs {
+		at, ok := pairedAt(p.Body)
+		if !ok || n == ownWindow {
+			continue
+		}
+		n++
+		for _, m := range pairedFinding.FindAllStringSubmatch(p.Body, -1) {
+			found++
+			if m[1] == "only" {
+				only++
+			}
+			line, _ := strconv.Atoi(m[4])
+			if slices.ContainsFunc(commits[p.Number], func(c change) bool { return c.at.After(at) && near(changed(c.diff, nil)[m[3]], line) }) {
+				done++
+				fmt.Fprintf(&which, "  addressed, #%d, %s: %s %s:%s %s\n", p.Number, m[1], m[2], m[3], m[4], strings.TrimSpace(m[5]))
+			}
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s's paired read, on %d PRs: %d findings, %d Claude's read did not make, %d addressed, %s\n", agy.name, n, found, only, done, notPriced) + which.String()
+}
 
 // simplified is a line for each of simplifyModels' simplify reads on the
 // newest ownWindow PRs of prs (newest first) whose body has its line: how
-// many suggestions it made, and what it cost.
+// many suggestions it made, and what it cost, or not priced for agy.
 func simplified(prs []pr) string {
 	n, made, cost := map[string]int{}, map[string]int{}, map[string]float64{}
 	for _, p := range prs {
@@ -372,7 +441,11 @@ func simplified(prs []pr) string {
 	}
 	var b strings.Builder
 	for _, model := range simplifyModels {
-		fmt.Fprintf(&b, "simplify %s, on %d PRs: %d suggestions, $%.2f\n", model, n[model], made[model], cost[model])
+		price := fmt.Sprintf("$%.2f", cost[model])
+		if model == agy.name {
+			price = notPriced
+		}
+		fmt.Fprintf(&b, "simplify %s, on %d PRs: %d suggestions, %s\n", model, n[model], made[model], price)
 	}
 	return b.String()
 }

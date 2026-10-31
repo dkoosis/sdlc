@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	gotoken "go/token"
+	"io"
 	"maps"
 	"os"
 	"os/user"
@@ -926,6 +927,18 @@ func TestLiveAgy(t *testing.T) {
 	if status := git("status", "--porcelain", "--ignored"); status != "" {
 		t.Errorf("agy changed the repo it read:\n%s", status)
 	}
+	cut, err := r.agyCutter(t.Context())
+	must(t, err)
+	var answer string
+	must(t, spawn(t.Context(), dir, cut.argv, cut.in, io.Discard, func(stream io.Reader) { answer, _ = cut.answer(stream) }))
+	ss, ok := suggestions(answer)
+	t.Logf("simplify: %+v", ss)
+	if !ok {
+		t.Errorf("agy's simplify answer does not read: %q", answer)
+	}
+	if status := git("status", "--porcelain", "--ignored"); status != "" {
+		t.Errorf("agy's simplify read changed the repo:\n%s", status)
+	}
 }
 
 // A read stopped because the sweep itself was stopped benches no one, as agy
@@ -935,7 +948,7 @@ func TestAgyFailedOnlyBenchesItsOwnFault(t *testing.T) {
 	must(t, os.MkdirAll(stateDir(), 0o755))
 	stopped, cancel := context.WithCancel(t.Context())
 	cancel()
-	p := pr{Number: 6}
+	const p = "#6"
 	if said, failed := agyFailed(stopped, p, errors.New("agy failed (signal: terminated)")); failed || !strings.Contains(said, "stopped") || benched(time.Now())["agy"] {
 		t.Errorf("a stopped read: said %q, failed %v, benched %v", said, failed, benched(time.Now()))
 	}

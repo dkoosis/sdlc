@@ -67,7 +67,8 @@ A bead is written for Claude and a PR for dk; the title serves both, within the 
   - for each reviewer (each bot, the Claude review, the pre-push review), over the last 20 merged PRs it reviewed, its findings, how many a later commit addressed, how many a reply declined, and its dollars per addressed finding; 20 PRs, so a bot that spends its quota in a day is still measured on 20;
   - each bug fix and the PR it blames: a fix is a merged PR titled `fix: …` or one that closed a bug bead; the PR, merged within 14 days before, wrote a code line the fix deleted or changed; tests, docs, comments and whitespace blame no one;
   - each reviewer's escape ratio: its addressed findings over those plus the escapes on PRs it reviewed;
-  - for each simplify read, haiku's and opus's, its suggestions and cost over the last 20 merged PRs whose body has its line (a trial: `sdlc ship` has haiku, then opus, list what a diff of 25 or more code lines could cut, and changes nothing);
+  - agy's paired read, over the last 20 of the last 50 merged PRs that had one: its findings, how many Claude's read did not make, and each one a later commit addressed;
+  - for each simplify read, haiku's and agy's, its suggestions and cost over the last 20 merged PRs whose body has its line (a trial: `sdlc ship` has haiku, then agy, list what a diff of 25 or more code lines could cut, and changes nothing);
   - every handoff sessions once wrote and whether the next session took the step its `next:` named;
   - each checked bot's pace: its share of quota used against the share of its month gone;
   - last, a line for each North Star measure, over the last 30 days and the 30 before.

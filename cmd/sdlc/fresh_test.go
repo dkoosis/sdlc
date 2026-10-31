@@ -105,8 +105,8 @@ func TestSimplifySection(t *testing.T) {
 		want string
 	}{
 		{"none", []cuts{{"haiku", nil, 0.0312}}, "\n## Simplify\n\nsimplify haiku, $0.031: 0 suggestions\n"},
-		{"two models", []cuts{{"haiku", nil, 0.004}, {"opus", []suggestion{{"a.go", 3, "cut it"}, {"b.go", 9, "merge f\ninto g"}}, 1.2}},
-			"\n## Simplify\n\nsimplify haiku, $0.004: 0 suggestions\n- opus a.go:3 cut it\n- opus b.go:9 merge f into g\nsimplify opus, $1.200: 2 suggestions\n"},
+		{"two models", []cuts{{"haiku", nil, 0.004}, {"agy", []suggestion{{"a.go", 3, "cut it"}, {"b.go", 9, "merge f\ninto g"}}, 0}},
+			"\n## Simplify\n\nsimplify haiku, $0.004: 0 suggestions\n- agy a.go:3 cut it\n- agy b.go:9 merge f into g\nsimplify agy, not priced: 2 suggestions\n"},
 	}
 	for _, tt := range tests {
 		got := simplifySection(tt.rs)
@@ -121,7 +121,9 @@ func TestSimplifySection(t *testing.T) {
 
 // The simplify read runs on a diff of 25 code lines or more, and on none
 // smaller: under 25, claude is not run and there is no section. From 25,
-// it runs on each of simplifyModels.
+// it runs on each of simplifyModels: haiku, and agy while the rotation names
+// it. A failed agy read costs only its own lines and benches agy, and a benched
+// agy does not run.
 func TestSimplifyRunsFrom25Lines(t *testing.T) {
 	ctx := t.Context()
 	root, _ := filepath.EvalSymlinks(t.TempDir())
@@ -139,18 +141,39 @@ func TestSimplifyRunsFrom25Lines(t *testing.T) {
 	fakeBins(t, bin, map[string]string{"claude": `if [ "$1" = plugin ]; then echo '[]'; exit 0; fi
 touch ` + ran + `
 cat >/dev/null
-echo '{"type":"result","result":"{\\"path\\":\\"a.go\\",\\"line\\":1,\\"text\\":\\"cut it\\"}\\ndone","total_cost_usd":0.02}'`})
+echo '{"type":"result","result":"{\\"path\\":\\"a.go\\",\\"line\\":1,\\"text\\":\\"cut it\\"}\\ndone","total_cost_usd":0.02}'`,
+		"agy": `cat >/dev/null
+touch ` + ran + `-agy
+[ -e ` + ran + `-agy-fail ] && exit 1
+echo '{"event":"result","result":{"status":"SUCCESS","response":"{\\"path\\":\\"b.go\\",\\"line\\":2,\\"text\\":\\"merge it\\"}\\ndone"}}'`})
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	must(t, os.MkdirAll(stateDir(), 0o755))
 	t.Chdir(root)
+	was := rotation
+	t.Cleanup(func() { rotation = was })
+	const haiku = "- haiku a.go:1 cut it\nsimplify haiku, $0.020: 1 suggestions\n"
 	tests := []struct {
-		name  string
-		lines int // code lines the diff adds, with 30 doc lines beside them
-		want  string
+		name     string
+		lines    int // code lines the diff adds, with 30 doc lines beside them
+		rotation []bot
+		fails    bool
+		want     string
+		wantErr  string
+		agyRan   bool
 	}{
-		{"24 lines", 24, ""},
-		{"25 lines", 25, "\n## Simplify\n\n- haiku a.go:1 cut it\nsimplify haiku, $0.020: 1 suggestions\n- opus a.go:1 cut it\nsimplify opus, $0.020: 1 suggestions\n"},
+		{name: "24 lines", lines: 24, rotation: []bot{agy}},
+		{name: "25 lines", lines: 25, rotation: []bot{agy}, want: "\n## Simplify\n\n" + haiku + "- agy b.go:2 merge it\nsimplify agy, not priced: 1 suggestions\n", agyRan: true},
+		{name: "not in the rotation", lines: 25, want: "\n## Simplify\n\n" + haiku},
+		{name: "agy fails", lines: 25, rotation: []bot{agy}, fails: true, want: "\n## Simplify\n\n" + haiku, wantErr: "agy failed", agyRan: true},
+		{name: "agy benched by that failure", lines: 25, rotation: []bot{agy}, want: "\n## Simplify\n\n" + haiku, wantErr: "benched"},
 	}
 	for _, tt := range tests {
+		rotation = tt.rotation
+		_ = os.Remove(ran + "-agy")
+		_ = os.Remove(ran + "-agy-fail")
+		if tt.fails {
+			must(t, os.WriteFile(ran+"-agy-fail", nil, 0o644))
+		}
 		git("reset", "-q", "--hard", "base")
 		_ = os.Remove(ran)
 		must(t, os.WriteFile(filepath.Join(root, "a.go"), []byte(strings.Repeat("x\n", tt.lines)), 0o644))
@@ -159,8 +182,15 @@ echo '{"type":"result","result":"{\\"path\\":\\"a.go\\",\\"line\\":1,\\"text\\":
 		git("commit", "-q", "-m", tt.name)
 		got, err := simplify(ctx, "base", "t")
 		_, stat := os.Stat(ran)
-		if got != tt.want || err != nil || (stat == nil) != (tt.want != "") {
-			t.Errorf("%s: got %q, %v, claude ran: %v; want %q", tt.name, got, err, stat == nil, tt.want)
+		_, agyStat := os.Stat(ran + "-agy")
+		if got != tt.want || (stat == nil) != (tt.want != "") || (agyStat == nil) != tt.agyRan {
+			t.Errorf("%s: got %q, %v, claude ran: %v, agy ran: %v; want %q", tt.name, got, err, stat == nil, agyStat == nil, tt.want)
+		}
+		if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
+			t.Errorf("%s: error %v, want %q", tt.name, err, tt.wantErr)
+		}
+		if logs, _ := filepath.Glob(filepath.Join(stateDir(), "review", "*simplify-agy*.log")); len(logs) > 0 {
+			t.Errorf("%s: agy wrote a .log, which claude's quota check would read: %v", tt.name, logs)
 		}
 	}
 }
