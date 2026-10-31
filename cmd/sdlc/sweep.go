@@ -32,7 +32,7 @@ type Sweep struct {
 	status  *progress
 	vault   string    // where the project's terms are read (--vault)
 	end     time.Time // when it stops starting beads
-	full    float64   // Minutes as given; build gives a builder less near end
+	full    float64   // the longest this sweep can give a builder; build gives less near end
 }
 
 func (s Sweep) run(ctx context.Context, out io.Writer) error {
@@ -53,7 +53,7 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	s.status = newProgress(ctx)
-	s.end, s.full = time.Now().Add(s.T), s.Minutes
+	s.end, s.full = time.Now().Add(s.T), min(s.Minutes, s.T.Minutes())
 	rounds := s.status.Rounds
 	err = s.sweepPRs(ctx, out, nil, rounds)
 	if err == nil {
@@ -728,15 +728,32 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 	if _, err := command(ctx, "git", "-C", dir, "fetch", "-q", "origin", p.Branch); err == nil {
 		_, _ = command(ctx, "git", "-C", dir, "merge", "-q", "--ff-only", "FETCH_HEAD")
 	}
+	wip := func() bool {
+		subject, _ := command(context.WithoutCancel(ctx), "git", "-C", dir, "log", "-1", "--format=%s")
+		return strings.HasPrefix(subject, "wip: ")
+	}
 	_, prompt := fixPrompt(p)
+	if wip() {
+		prompt = "An earlier builder was stopped at the time limit. Its work is the wip commit on top of this branch: read it and go on from it.\n" + prompt
+	}
 	fail, _ := s.runBuilder(ctx, out, dir, "pr-"+n, prompt)
 	// a builder stopped mid-rebase leaves the rebase to abort; nothing it did
 	// there was pushed, so the abort loses nothing (none running is git's
 	// error). Both run when the sweep is stopped too, so its ctx is not theirs.
 	back := context.WithoutCancel(ctx)
 	_, _ = command(back, "git", "-C", dir, "rebase", "--abort")
+	if strings.HasPrefix(fail, atLimit) {
+		msg := "wip: PR #" + n + " " + atLimit
+		if said := lastSaid(sweepLog("pr-" + n)); said != "" {
+			msg += "\n\nIt last said: " + said
+		}
+		_ = commitStopped(back, dir, p.Branch, msg) // what it could not commit, leftChanges finds
+	}
 	if leftChanges(back, dir) {
 		return errLeft.Error()
+	}
+	if strings.HasPrefix(fail, atLimit) && wip() {
+		fail += "; its work is a wip commit on " + p.Branch
 	}
 	watchChecks(ctx, n) // the next round reads what CI said
 	return fail
@@ -907,15 +924,7 @@ func keep(ctx context.Context, dir string, b bead, stops int, short bool) string
 	git := func(args ...string) (string, error) {
 		return command(ctx, "git", append([]string{"-C", dir}, args...)...)
 	}
-	_, err := git("add", "-A")
-	if err == nil && leftChanges(ctx, dir) {
-		if on, _ := git("branch", "--show-current"); on == "" {
-			_, err = git("switch", "-q", "-c", branchName(b))
-		}
-		if err == nil {
-			_, err = git("commit", "-q", "--no-verify", "-m", "wip: "+b.ID+" "+atLimit)
-		}
-	}
+	err := commitStopped(ctx, dir, branchName(b), "wip: "+b.ID+" "+atLimit)
 	did := "it changed nothing"
 	if err != nil {
 		did = "its work not kept: " + firstLine(err.Error(), 199)
@@ -943,6 +952,30 @@ func keep(ctx context.Context, dir string, b bead, stops int, short bool) string
 		return line + "; not reopened: " + err.Error()
 	}
 	return line
+}
+
+// commitStopped commits what a builder the time limit stopped left in dir,
+// new files too, with msg, on branch when it was on none. A rebase, merge or
+// cherry-pick it left running is aborted first: what it had resolved was
+// not pushed, and committing would keep its conflict markers or be refused.
+// ctx must outlive the sweep.
+func commitStopped(ctx context.Context, dir, branch, msg string) error {
+	git := func(args ...string) (string, error) {
+		return command(ctx, "git", append([]string{"-C", dir}, args...)...)
+	}
+	for _, op := range []string{"rebase", "merge", "cherry-pick"} {
+		_, _ = git(op, "--abort") // none running is git's error
+	}
+	if _, err := git("add", "-A"); err != nil || !leftChanges(ctx, dir) {
+		return err
+	}
+	if on, _ := git("branch", "--show-current"); on == "" {
+		if _, err := git("switch", "-q", "-c", branch); err != nil {
+			return err
+		}
+	}
+	_, err := git("commit", "-q", "--no-verify", "-m", msg)
+	return err
 }
 
 // lastSaid is the last thing the builder whose log is at path said, cut to
