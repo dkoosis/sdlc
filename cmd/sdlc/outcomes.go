@@ -82,6 +82,7 @@ func outcomes(ctx context.Context) (string, error) {
 	b.WriteString(prLines(prs, rework))
 	b.WriteString(shapeLines(prs, rework, byID))
 	b.WriteString(addressed(own, all, remarks, commits))
+	b.WriteString(codexTrial(own, all, remarks, commits))
 	b.WriteString(escaped(prs, remarks, t.done, es))
 	b.WriteString(paired(prs, commits))
 	b.WriteString(simplified(all))
@@ -554,9 +555,35 @@ func addressed(own map[string][]pr, all []pr, remarks map[int][]remark, commits 
 		case t.cost[name] > 0:
 			per = fmt.Sprintf("$%.2f for none addressed", t.cost[name])
 		}
-		fmt.Fprintf(&b, "%s, on %d PRs it reviewed (#%d to #%d): %d findings, %d addressed, %d declined, %s\n", name, len(ps), ps[len(ps)-1].Number, ps[0].Number, t.found[name], t.done[name], t.declined[name], per)
+		fmt.Fprintf(&b, "%s, on %d PRs it reviewed (#%d to #%d): %d findings, %s, %d declined, %s\n", name, len(ps), ps[len(ps)-1].Number, ps[0].Number, t.found[name], addressedRate(t.done[name], t.found[name]), t.declined[name], per)
 	}
 	return b.String()
+}
+
+// addressedRate says how many of found were addressed and, with any found,
+// what share.
+func addressedRate(done, found int) string {
+	if found == 0 {
+		return fmt.Sprintf("%d addressed", done)
+	}
+	return fmt.Sprintf("%d addressed (%.0f%%)", done, 100*float64(done)/float64(found))
+}
+
+// codexTrialFrom is the first PR of codex's trial back in the rotation, and
+// codexTrialPRs how many it is judged on (REVIEWERS.md).
+const (
+	codexTrialFrom = 425
+	codexTrialPRs  = 5
+)
+
+// codexTrial is a line for codex's trial: the same count as its line in
+// addressed, on only the PRs from codexTrialFrom, since its last 20 hold the
+// reviews it left the rotation over.
+func codexTrial(own map[string][]pr, all []pr, remarks map[int][]remark, commits map[int][]change) string {
+	ps := slices.DeleteFunc(slices.Clone(own[codex.name]), func(p pr) bool { return p.Number < codexTrialFrom })
+	t := count(ps, all, remarks, commits)
+	found := t.found[codex.name]
+	return fmt.Sprintf("%s trial from #%d, on %d of %d PRs: %d findings, %s, %d declined\n", codex.name, codexTrialFrom, len(ps), codexTrialPRs, found, addressedRate(t.done[codex.name], found), t.declined[codex.name])
 }
 
 // escapeWindow is how long before a bug fix a PR that wrote its lines
