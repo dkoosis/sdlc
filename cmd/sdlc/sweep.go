@@ -27,6 +27,12 @@ import (
 type Sweep struct {
 	T       time.Duration `name:"time" short:"t" default:"2h" help:"How long the sweep keeps starting beads; 0 merges PRs and builds nothing."`
 	Minutes float64       `default:"30" help:"The longest one builder may run, in minutes."`
+	// Silence is the one place the silence limit is set; tests alone change it.
+	// The longest gap between lines in 396 builders' transcripts of 21 days to
+	// 2026-10-31 was 17.4 minutes, a stalled API; the longest in a sdlc ship, 17
+	// (sdlc-5cjn). Past a Bash timeout a command moves to the background and the
+	// stream speaks, so reviewWait and clauseWait do not add up to a silence.
+	Silence time.Duration `default:"30m" hidden:"" help:"The longest one builder may print nothing."`
 	Dollars float64       `default:"5" help:"The most one builder may spend, in dollars."`
 	Builder string        `default:"opus" enum:"opus,fable,sonnet,haiku" help:"The model Claude Code builds on: opus by default, good enough for everyday coding at less than fable; fable for tougher work; sonnet or haiku for less."`
 	status  *progress
@@ -543,7 +549,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 		case st.heldElsewhere(b):
 			why = "claimed by " + b.Assignee
 		case slices.Contains(b.Labels, stoppedTwice):
-			why = atLimit + " twice; build it in a session"
+			why = "stopped twice; build it in a session"
 		case sibling(b) != "":
 			why = sibling(b)
 		case b.Status == "deferred":
@@ -641,11 +647,11 @@ func narrate(stream io.Reader, out io.Writer) (took, result string, cost float64
 
 // buildPrompt is what a builder is told: one bead, through to its PR, with
 // no one to ask, and terms, the project's terms as termsPrompt lists them.
-// stopped is the note keep left when the time limit stopped the bead's last
+// stopped is the note keep left when a limit stopped the bead's last
 // builder, "" when none did, so this one goes on from that builder's work.
 func buildPrompt(b bead, stopped, terms string) string {
 	if stopped != "" {
-		stopped = "An earlier builder was stopped at the time limit. Its work is committed on the bead's branch, which sdlc start takes up: read what it did there and go on from it. Its note: " + stopped + "\n"
+		stopped = "An earlier builder was stopped before it finished. Its work is committed on the bead's branch, which sdlc start takes up: read what it did there and go on from it. Its note: " + stopped + "\n"
 	}
 	return "Build bead " + b.ID + " (" + b.Title + ") through to its PR. No one is watching, so ask no questions.\n" + stopped +
 		"1. Start it: sdlc start " + b.ID + ". It prints the bead, claims it and makes its branch from origin/main in the worktree whose path it prints; work there.\n" +
@@ -730,11 +736,11 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 	}
 	stops, onTop := fixStops(ctx, dir)
 	if stops >= 2 {
-		return atLimit + " twice; fix it in a session"
+		return "stopped twice; fix it in a session"
 	}
 	_, prompt := fixPrompt(p)
 	if onTop {
-		prompt = "An earlier builder was stopped at the time limit. Its work is on this branch, up to the wip commit on top: read it and go on from it.\n" + prompt
+		prompt = "An earlier builder was stopped before it finished. Its work is on this branch, up to the wip commit on top: read it and go on from it.\n" + prompt
 	}
 	fail, _ := s.runBuilder(ctx, out, dir, "pr-"+n, prompt)
 	// a builder stopped mid-rebase leaves the rebase to abort; nothing it did
@@ -742,8 +748,9 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 	// error). Both run when the sweep is stopped too, so its ctx is not theirs.
 	back := context.WithoutCancel(ctx)
 	_, _ = command(back, "git", "-C", dir, "rebase", "--abort")
-	if strings.HasPrefix(fail, atLimit) {
-		msg := "wip: PR #" + n + " " + atLimit
+	why := stopOf(fail)
+	if why != "" {
+		msg := "wip: PR #" + n + " " + why
 		if said := lastSaid(sweepLog("pr-" + n)); said != "" {
 			msg += "\n\nIt last said: " + said
 		}
@@ -752,7 +759,7 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 	if leftChanges(back, dir) {
 		return errLeft.Error()
 	}
-	if _, onTop := fixStops(back, dir); strings.HasPrefix(fail, atLimit) && onTop {
+	if _, onTop := fixStops(back, dir); why != "" && onTop {
 		fail += "; a wip commit on " + p.Branch + " marks where it stopped"
 	}
 	watchChecks(ctx, n) // the next round reads what CI said
@@ -762,9 +769,10 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 // runBuilder runs the builder in dir with prompt, narrating it to out, and returns
 // why it failed, if it did, and its time and cost. Its output goes to a log
 // named name under the state directory as it arrives, so tail -f shows
-// progress. A builder past s.Minutes is stopped, whatever builder it is;
-// s.Dollars is Claude's own flag, and past it claude exits non-zero, a
-// failed builder. What it cost goes to the sweep's status.
+// progress. A builder past s.Minutes, or silent for s.Silence, is stopped,
+// whatever builder it is, with what it started; s.Dollars is Claude's own
+// flag, and past it claude exits non-zero, a failed builder. What it cost goes
+// to the sweep's status.
 func (s Sweep) runBuilder(ctx context.Context, out io.Writer, dir, name, prompt string) (fail, took string) {
 	log := sweepLog(name)
 	_ = os.MkdirAll(filepath.Dir(log), 0o755) // Create says why if it failed
@@ -780,7 +788,15 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, dir, name, prompt 
 	if err != nil {
 		return "not built: " + err.Error(), ""
 	}
-	took, _, cost, err := headless(ctx, dir, argv, prompt, f, out)
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	var into io.Writer = f
+	if s.Silence > 0 {
+		quiet := time.AfterFunc(s.Silence, func() { stop(errSilent) })
+		defer quiet.Stop()
+		into = heard{f, func() { quiet.Reset(s.Silence) }}
+	}
+	took, _, cost, err := headless(ctx, dir, argv, prompt, into, out)
 	if r := reviewCost(log); r > 0 {
 		cost += r
 		took = strings.Replace(took, ")", fmt.Sprintf(", review $%.2f)", r), 1)
@@ -789,11 +805,28 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, dir, name, prompt 
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return atLimit + " (" + limit.String() + "), see " + log, ""
+	case err != nil && errors.Is(context.Cause(ctx), errSilent):
+		return wentSilent + " (" + s.Silence.String() + "), see " + log, ""
 	case err != nil:
 		return "the builder failed (" + err.Error() + "), see " + log + took, took
 	}
 	return "", took
 }
+
+// heard is a builder's log, and says when the builder printed anything. spawn
+// writes its stdout and stderr to it at once.
+type heard struct {
+	io.Writer
+	printed func()
+}
+
+func (h heard) Write(p []byte) (int, error) {
+	h.printed()
+	return h.Writer.Write(p)
+}
+
+// errSilent ends a builder's context when it has printed nothing for s.Silence.
+var errSilent = errors.New(wentSilent)
 
 // reviewCost is what the reviews ship ran for a builder cost, read from
 // the builder's log: each line of a tool's result that is a whole closing
@@ -872,8 +905,9 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 		last = stops[len(stops)-1]
 	}
 	fail, took := s.runBuilder(ctx, out, dir, b.ID, buildPrompt(b, last, termsPrompt(projectTerms(ctx, s.vault))))
-	if strings.HasPrefix(fail, atLimit) {
-		return fail + "; " + keep(ctx, dir, b, counted, s.Minutes < s.full), 0, false
+	if why := stopOf(fail); why != "" {
+		// the sweep's end cuts only the time limit short
+		return fail + "; " + keep(ctx, dir, b, why, counted, why == atLimit && s.Minutes < s.full), 0, false
 	}
 	if fail != "" {
 		return fail, 0, false
@@ -889,7 +923,22 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 // note keep leaves on its bead.
 const atLimit = "stopped at the time limit"
 
-// stoppedTwice labels a bead whose builders the time limit stopped twice: a
+// wentSilent starts what runBuilder says of a builder that printed nothing
+// for s.Silence, and each note keep leaves on its bead.
+const wentSilent = "stopped when it went silent"
+
+// stopOf is the limit that stopped a builder whose runBuilder said fail, or
+// "" for none.
+func stopOf(fail string) string {
+	for _, why := range []string{atLimit, wentSilent} {
+		if strings.HasPrefix(fail, why) {
+			return why
+		}
+	}
+	return ""
+}
+
+// stoppedTwice labels a bead whose builders a limit stopped twice: a
 // sweep builds it no more, and leaves it to a session (sdlc-4w9t).
 const stoppedTwice = "stopped-twice"
 
@@ -899,17 +948,18 @@ func stopNotes(ctx context.Context, id string) (notes []string, counted int) {
 	var cs []comment
 	_ = bdJSON(ctx, &cs, "comments", id) // none read is a first build
 	for _, c := range cs {
-		if strings.HasPrefix(c.Text, atLimit) {
+		why := stopOf(c.Text)
+		if why != "" {
 			notes = append(notes, c.Text)
 		}
-		if strings.HasPrefix(c.Text, atLimit+", ") && strings.Contains(c.Text, " of 2: ") {
+		if strings.HasPrefix(c.Text, why+", ") && strings.Contains(c.Text, " of 2: ") {
 			counted++
 		}
 	}
 	return notes, counted
 }
 
-// keep saves the work of b's builder, which the time limit stopped in dir,
+// keep saves the work of b's builder, which the limit why stopped in dir,
 // for the next one to go on from: its changes as a wip commit on b's
 // branch, made when the builder had not started it, and a note on b of the
 // files the branch changes and what the builder last said, which
@@ -919,12 +969,12 @@ func stopNotes(ctx context.Context, id string) (notes []string, counted int) {
 // limit, so its stop does not count. It returns what the sweep's line says
 // of it. Work it could not commit is noted so, and the stop counts;
 // changed files it leaves stop the sweep.
-func keep(ctx context.Context, dir string, b bead, stops int, short bool) string {
+func keep(ctx context.Context, dir string, b bead, why string, stops int, short bool) string {
 	ctx = context.WithoutCancel(ctx) // a sweep stopped at its own end still keeps the work
 	git := func(args ...string) (string, error) {
 		return command(ctx, "git", append([]string{"-C", dir}, args...)...)
 	}
-	err := commitStopped(ctx, dir, branchName(b), "wip: "+b.ID+" "+atLimit, false)
+	err := commitStopped(ctx, dir, branchName(b), "wip: "+b.ID+" "+why, false)
 	did := "it changed nothing"
 	if err != nil {
 		did = "its work not kept: " + firstLine(err.Error(), 199)
@@ -933,9 +983,9 @@ func keep(ctx context.Context, dir string, b bead, stops int, short bool) string
 			did = "it changed " + strings.ReplaceAll(files, "\n", ", ") + ", kept on " + on
 		}
 	}
-	note := fmt.Sprintf("%s, %d of 2: %s.", atLimit, stops+1, did)
+	note := fmt.Sprintf("%s, %d of 2: %s.", why, stops+1, did)
 	if short {
-		note = atLimit + " the sweep had left, so not counted: " + did + "."
+		note = why + " the sweep had left, so not counted: " + did + "."
 	}
 	if said := lastSaid(sweepLog(b.ID)); said != "" {
 		note += " It last said: " + said
@@ -943,7 +993,7 @@ func keep(ctx context.Context, dir string, b bead, stops int, short bool) string
 	open, line := []string{"update", b.ID, "--status", "open", "--assignee", ""}, did
 	if stops > 0 && !short {
 		open = append(open, "--add-label", stoppedTwice)
-		line += "; " + atLimit + " twice, so a session builds it"
+		line += "; stopped twice, so a session builds it"
 	}
 	if _, err := command(ctx, "bd", "comments", "add", b.ID, note); err != nil {
 		return line + "; not noted: " + err.Error()
@@ -954,8 +1004,8 @@ func keep(ctx context.Context, dir string, b bead, stops int, short bool) string
 	return line
 }
 
-// fixStops is how many wip commits builders fixing a PR the time limit
-// stopped left on the branch in dir, and whether its last commit is one.
+// fixStops is how many wip commits builders fixing a PR a limit stopped left
+// on the branch in dir, and whether its last commit is one.
 func fixStops(ctx context.Context, dir string) (stops int, onTop bool) {
 	subjects, _ := command(ctx, "git", "-C", dir, "log", "--format=%s", "refs/remotes/origin/main..HEAD")
 	for i, subject := range strings.Split(subjects, "\n") {
@@ -967,7 +1017,7 @@ func fixStops(ctx context.Context, dir string) (stops int, onTop bool) {
 	return stops, onTop
 }
 
-// commitStopped commits what a builder the time limit stopped left in dir,
+// commitStopped commits what a builder a limit stopped left in dir,
 // new files too, with msg, on branch when it was on none. A rebase, merge or
 // cherry-pick it left running is aborted first: what it had resolved was
 // not pushed, and committing would keep its conflict markers or be refused.

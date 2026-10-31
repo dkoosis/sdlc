@@ -132,7 +132,7 @@ func TestPickBeadStoppedTwice(t *testing.T) {
 	twice := bead{ID: "e.1", Title: "big", Status: "open", Labels: []string{stoppedTwice}}
 	st := state{open: []bead{twice}, ready: []bead{twice}}
 	_, ok, skipped := pickBead(st, []bead{twice}, nil, nil, nil)
-	want := []item{{Kind: "bead", ID: "e.1", Title: "big", Outcome: "left", Why: "stopped at the time limit twice; build it in a session"}}
+	want := []item{{Kind: "bead", ID: "e.1", Title: "big", Outcome: "left", Why: "stopped twice; build it in a session"}}
 	if ok || !slices.Equal(skipped, want) {
 		t.Errorf("got %v %+v, want %+v", ok, skipped, want)
 	}
@@ -156,7 +156,7 @@ func TestKeepStopped(t *testing.T) {
 	must(t, os.MkdirAll(dir+"/state/sdlc/sweep", 0o755))
 	must(t, os.WriteFile(sweepLog("e.1"), []byte(`{"type":"assistant","message":{"content":[{"type":"text","text":"Writing the test."}]}}`+"\n"), 0o644))
 	b := bead{ID: "e.1", Title: "Build it"}
-	got := keep(t.Context(), repo, b, 0, false)
+	got := keep(t.Context(), repo, b, atLimit, 0, false)
 	if got != "it changed a_test.go, kept on e.1-build-it" {
 		t.Errorf("first stop said %q", got)
 	}
@@ -166,8 +166,8 @@ func TestKeepStopped(t *testing.T) {
 	if leftChanges(t.Context(), repo) {
 		t.Error("changes left uncommitted")
 	}
-	keep(t.Context(), repo, b, 1, true)
-	keep(t.Context(), repo, b, 1, false)
+	keep(t.Context(), repo, b, atLimit, 1, true)
+	keep(t.Context(), repo, b, atLimit, 1, false)
 	calls, _ := os.ReadFile(dir + "/bd-calls")
 	want := "comments add e.1 stopped at the time limit, 1 of 2: it changed a_test.go, kept on e.1-build-it. It last said: Writing the test.\n" +
 		"update e.1 --status open --assignee \n" +
@@ -183,7 +183,7 @@ func TestKeepStopped(t *testing.T) {
 	must(t, os.Remove(dir+"/bd-calls"))
 	must(t, os.WriteFile("b.go", []byte("package a\n"), 0o644))
 	must(t, os.WriteFile(".git/index.lock", nil, 0o644))
-	if got := keep(t.Context(), repo, b, 0, false); !strings.HasPrefix(got, "its work not kept: ") {
+	if got := keep(t.Context(), repo, b, atLimit, 0, false); !strings.HasPrefix(got, "its work not kept: ") {
 		t.Errorf("a locked index said %q", got)
 	}
 	if calls, _ := os.ReadFile(dir + "/bd-calls"); !strings.Contains(string(calls), "1 of 2: its work not kept: ") || !strings.Contains(string(calls), "update e.1 --status open") {
@@ -342,30 +342,39 @@ func TestCheckSaid(t *testing.T) {
 	}
 }
 
-// A builder stopped at the time limit takes the tools it started with it:
-// nothing of it goes on editing the checkout (sdlc-0xa).
+// A builder stopped at the time limit or the silence limit takes the tools it
+// started with it: nothing of it goes on editing the checkout (sdlc-0xa,
+// sdlc-5cjn).
 func TestRunBuilderStopsChildren(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_STATE_HOME", dir)
-	fakeBins(t, dir, map[string]string{"claude": noPlugins + "sleep 300 & echo $! > " + dir + "/pid\nwait"})
-	fail, _ := Sweep{Minutes: 0.02, status: &progress{}}.runBuilder(t.Context(), io.Discard, "", "b", "")
-	if !strings.HasPrefix(fail, "stopped at the time limit") {
-		t.Fatalf("got %q", fail)
-	}
-	raw, err := os.ReadFile(dir + "/pid")
-	pid, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if err != nil || pid == 0 {
-		t.Fatalf("the builder did not start its child: %v", err)
-	}
-	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
-	// a zombie no one reaps cannot run either, so it counts as stopped
-	for deadline := time.Now().Add(5 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(50 * time.Millisecond) {
-		if st, _ := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output(); strings.HasPrefix(strings.TrimSpace(string(st)), "Z") {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the builder's child %d still runs", pid)
-		}
+	for want, s := range map[string]Sweep{
+		"stopped at the time limit":   {Minutes: 0.02},
+		"stopped when it went silent": {Minutes: 1, Silence: 1200 * time.Millisecond},
+	} {
+		t.Run(want, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("XDG_STATE_HOME", dir)
+			fakeBins(t, dir, map[string]string{"claude": noPlugins + "sleep 300 & echo $! > " + dir + "/pid\nwait"})
+			s.status = &progress{}
+			fail, _ := s.runBuilder(t.Context(), io.Discard, "", "b", "")
+			if !strings.HasPrefix(fail, want) {
+				t.Fatalf("got %q", fail)
+			}
+			raw, err := os.ReadFile(dir + "/pid")
+			pid, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
+			if err != nil || pid == 0 {
+				t.Fatalf("the builder did not start its child: %v", err)
+			}
+			t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+			// a zombie no one reaps cannot run either, so it counts as stopped
+			for deadline := time.Now().Add(5 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(50 * time.Millisecond) {
+				if st, _ := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output(); strings.HasPrefix(strings.TrimSpace(string(st)), "Z") {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("the builder's child %d still runs", pid)
+				}
+			}
+		})
 	}
 }
 

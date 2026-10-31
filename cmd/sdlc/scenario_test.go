@@ -2332,12 +2332,12 @@ exec sleep 1000`)
 	}
 	got, err = w.sdlc("", "sweep", "--minutes", "0.01")
 	prompt, _ := os.ReadFile(w.dir + "/prompt-" + branch)
-	if err != nil || !strings.Contains(string(prompt), "Its note: stopped at the time limit, 1 of 2") || !strings.Contains(got, "stopped at the time limit twice, so a session builds it") {
+	if err != nil || !strings.Contains(string(prompt), "Its note: stopped at the time limit, 1 of 2") || !strings.Contains(got, "stopped twice, so a session builds it") {
 		t.Fatalf("second sweep: %v\n%s\nits builder, on %s, was told:\n%s", err, got, branch, prompt)
 	}
 	must(t, os.Remove(w.dir+"/prompt-"+branch))
 	got, err = w.sdlc("", "sweep", "--minutes", "0.01")
-	if _, ran := os.Stat(w.dir + "/prompt-" + branch); err != nil || ran == nil || !strings.Contains(got, bead+" Build it: skipped, stopped at the time limit twice; build it in a session") {
+	if _, ran := os.Stat(w.dir + "/prompt-" + branch); err != nil || ran == nil || !strings.Contains(got, bead+" Build it: skipped, stopped twice; build it in a session") {
 		t.Errorf("third sweep: %v\n%s", err, got)
 	}
 }
@@ -2376,11 +2376,70 @@ printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"
 			}
 			must(t, os.Remove(w.dir+"/prompts"))
 			got, err = w.sdlc("", "sweep", "-t", "0", "--minutes", "0.01")
-			if _, ran := os.Stat(w.dir + "/prompts"); err != nil || ran == nil || !strings.Contains(got, "stopped at the time limit twice; fix it in a session") {
+			if _, ran := os.Stat(w.dir + "/prompts"); err != nil || ran == nil || !strings.Contains(got, "stopped twice; fix it in a session") {
 				t.Errorf("third sweep: %v\n%s", err, got)
 			}
 		})
 	}
+}
+
+// A builder that prints once and then hangs is stopped at the silence limit,
+// well before --minutes. The report says it went silent, its work is kept as
+// at the time limit, and the sweep goes on to the next bead. A builder that
+// keeps printing past that limit runs on (sdlc-5cjn).
+func TestScenarioSweepSilentBuilder(t *testing.T) {
+	said := `printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"Writing the test."}]}}'` + "\n"
+	t.Run("hangs", func(t *testing.T) {
+		w := newWorld(t)
+		epic, _ := w.epic()
+		w.bd("create", "Build more", "--parent", epic, "--silent")
+		w.script("claude", noPlugins+"[ -e \"$WORLD/second\" ] && exit 0\ntouch \"$WORLD/second\"\necho x >> main.go\n"+said+"exec sleep 1000")
+		got, err := w.sdlc("", "sweep", "--silence", "2s", "--minutes", "1")
+		if err != nil || strings.Count(got, ": opus: stopped when it went silent (2s), see ") != 1 || !strings.Contains(got, "kept on ") || !strings.Contains(got, ": no PR opened") || strings.Contains(got, atLimit) {
+			t.Fatalf("got %v\n%s", err, got)
+		}
+		if log := w.git("log", "--all", "--format=%s"); !strings.Contains(log, " stopped when it went silent") {
+			t.Errorf("no wip commit says so:\n%s", log)
+		}
+	})
+	t.Run("keeps printing", func(t *testing.T) {
+		w := newWorld(t)
+		w.epic()
+		w.script("claude", noPlugins+"for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do\n"+said+"sleep 0.2\ndone")
+		got, err := w.sdlc("", "sweep", "--silence", "2s", "--minutes", "1")
+		if err != nil || strings.Contains(got, "silent") || !strings.Contains(got, ": no PR opened") {
+			t.Errorf("got %v\n%s", err, got)
+		}
+	})
+	// the sweep's end cuts the time limit short, not the silence limit, so a
+	// silent builder near its end has had the whole of what stopped it
+	t.Run("counts near the sweep's end", func(t *testing.T) {
+		w := newWorld(t)
+		epic, first := w.epic()
+		second := w.bd("create", "Build more", "--parent", epic, "--silent")
+		w.script("claude", noPlugins+"[ -e \"$WORLD/second\" ] || { touch \"$WORLD/second\"; exit 0; }\n"+said+"exec sleep 1000")
+		got, err := w.sdlc("", "sweep", "--silence", "2s", "-t", "1m", "--minutes", "5")
+		notes := w.bd("comments", first, "--json") + w.bd("comments", second, "--json")
+		if err != nil || !strings.Contains(notes, "stopped when it went silent, 1 of 2: ") {
+			t.Errorf("got %v\n%s\nits notes: %s", err, got, notes)
+		}
+	})
+	t.Run("fixing a PR", func(t *testing.T) {
+		w := newWorld(t)
+		w.epic()
+		w.branch()
+		w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+		w.write("gh/pr-view-5", pull(5, ""))
+		w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
+		w.script("claude", noPlugins+"echo '// unsaved' >> main.go\n"+said+"exec sleep 1000")
+		got, err := w.sdlc("", "sweep", "-t", "0", "--silence", "2s", "--minutes", "1")
+		if err != nil || !strings.Contains(got, "stopped when it went silent (2s)") || !strings.Contains(got, "a wip commit on feat marks where it stopped") {
+			t.Fatalf("got %v\n%s", err, got)
+		}
+		if msg := w.git("log", "-1", "--format=%B", "feat"); !strings.Contains(msg, "wip: PR #5 stopped when it went silent\n\nIt last said: Writing the test.") {
+			t.Errorf("the branch's last commit is %q", msg)
+		}
+	})
 }
 
 // A builder stopped in the middle of a rebase has it aborted, so its commits
