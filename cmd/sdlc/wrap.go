@@ -128,16 +128,9 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 		}
 		return err
 	}
-	id := os.Getenv("CLAUDE_CODE_SESSION_ID")
-	// The session's folder is where it opened, not where wrap runs, so
-	// wrap finds the transcript by its id in any project's folder.
-	found, _ := filepath.Glob(filepath.Join(os.Getenv("HOME"), ".claude", "projects", "*", id+".jsonl"))
-	since, ok := "", false
-	if len(found) > 0 {
-		since, ok = sessionStart(found[0])
-	}
-	if id == "" || !ok {
-		return fmt.Errorf("wrap reads when the session started from its transcript, and found none for session %q", id)
+	since, err := sessionSince()
+	if err != nil {
+		return err
 	}
 	bs, err := readBeads(ctx)
 	if err != nil {
@@ -230,6 +223,73 @@ func newEscapes(ctx context.Context, root, since string) string {
 	}
 	return group("review escapes since the last wrap", lines) +
 		"step: add each bug's kind to sdlc's skills/review/references/findings.md, as - #<pr>→#<fix> `<file>`: the bug's kind, and the shape of code it hid in; edit it in a new worktree of sdlc off origin/main, not sdlc's own checkout, and open the PR with sdlc ship.\n"
+}
+
+// sessionSince is when the session wrap runs in started, from its own
+// transcript: a Claude Code session's shell has its id in
+// CLAUDE_CODE_SESSION_ID, a Codex session's in CODEX_THREAD_ID. A session
+// started from the other kind's shell inherits that one's id too, so with both
+// set the later start is this session's. A Codex transcript that cannot be
+// read is an error; wrap never falls back to the Claude session.
+func sessionSince() (string, error) {
+	home := os.Getenv("HOME")
+	claude, codex := os.Getenv("CLAUDE_CODE_SESSION_ID"), os.Getenv("CODEX_THREAD_ID")
+	if codex == "" {
+		return claudeStart(home, claude)
+	}
+	since, err := codexStart(home, codex)
+	if err != nil {
+		return "", err
+	}
+	if outer, err := claudeStart(home, claude); err == nil && outer > since {
+		return outer, nil
+	}
+	return since, nil
+}
+
+// claudeStart is when the Claude Code session id started. The session's
+// folder is where it opened, not where wrap runs, so wrap finds the transcript
+// by its id in any project's folder.
+func claudeStart(home, id string) (string, error) {
+	found, _ := filepath.Glob(filepath.Join(home, ".claude", "projects", "*", id+".jsonl"))
+	since, ok := "", false
+	if len(found) > 0 {
+		since, ok = sessionStart(found[0])
+	}
+	if id == "" || !ok {
+		return "", fmt.Errorf("wrap reads when the session started from its transcript, and found none for session %q", id)
+	}
+	return since, nil
+}
+
+// codexStart is when the Codex session id started: the time its session_meta
+// line holds, as RFC 3339. That line's own timestamp is when Codex wrote it,
+// up to minutes later, so it is not the start. Codex files a transcript as
+// sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl under ~/.codex. The format is
+// undocumented.
+func codexStart(home, id string) (string, error) {
+	sessions := filepath.Join(home, ".codex", "sessions")
+	found, _ := filepath.Glob(filepath.Join(sessions, "*", "*", "*", "rollout-*-"+id+".jsonl"))
+	if len(found) == 0 {
+		return "", fmt.Errorf("wrap reads when the session started from its transcript, and found none for session %q in %s", id, sessions)
+	}
+	src, err := os.ReadFile(found[0])
+	if err != nil {
+		return "", fmt.Errorf("wrap cannot read session %q: %w", id, err)
+	}
+	for line := range strings.Lines(string(src)) {
+		var e struct {
+			Type    string
+			Payload struct{ ID, Timestamp string }
+		}
+		if decode(line, &e) != nil || e.Type != "session_meta" || e.Payload.ID != id {
+			continue
+		}
+		if at, err := time.Parse(time.RFC3339, e.Payload.Timestamp); err == nil {
+			return at.UTC().Format(time.RFC3339), nil
+		}
+	}
+	return "", fmt.Errorf("wrap cannot read when session %q started: %s has no session_meta with its id and a time", id, found[0])
 }
 
 // sessionStart is the time of the first entry in the transcript f, as

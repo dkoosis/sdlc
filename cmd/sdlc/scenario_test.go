@@ -168,7 +168,8 @@ func newWorld(t *testing.T) *world {
 	w := &world{t: t, dir: dir, work: dir + "/work"}
 	w.env = append(os.Environ(), "WORLD="+dir, "HOME="+dir, "PATH="+dir+"/bin:"+os.Getenv("PATH"),
 		"XDG_STATE_HOME="+dir+"/state", "XDG_CONFIG_HOME="+dir+"/config", "CLAUDE_CONFIG_DIR="+dir+"/claude", "SDLC_VAULT="+dir+"/vault",
-		"NO_COLOR=1", "GIT_CONFIG_GLOBAL="+gitConfig, "GIT_CONFIG_NOSYSTEM=1", "SDLC_HEADLESS=", "CLAUDE_CODE_ENTRYPOINT=cli")
+		"NO_COLOR=1", "GIT_CONFIG_GLOBAL="+gitConfig, "GIT_CONFIG_NOSYSTEM=1", "SDLC_HEADLESS=", "CLAUDE_CODE_ENTRYPOINT=cli",
+		"CLAUDE_CODE_SESSION_ID=", "CODEX_THREAD_ID=") // a test names its session; the one running the tests is not it
 	for name, script := range fakes {
 		w.script(name, script)
 	}
@@ -2364,6 +2365,77 @@ func TestScenarioWrap(t *testing.T) {
 		if _, err := w.sdlc("", "wrap", flag, "x"); err == nil {
 			t.Errorf("wrap accepted %s", flag)
 		}
+	}
+}
+
+// wrap in a Codex session, with no CLAUDE_CODE_SESSION_ID, counts from the
+// start its real-shaped transcript records, which is before that line's own
+// timestamp: a commit between the two is listed, one before the start is not.
+// A missing or unreadable transcript is said to be that, and a Claude session
+// in the same shell is not borrowed for it. With both sessions set, the later
+// start is this session's.
+func TestScenarioWrapCodex(t *testing.T) {
+	w := newWorld(t)
+	id := "01a19268-c1b3-76f1-95e8-22a940fce4df"
+	rollout := ".codex/sessions/2026/01/01/rollout-2026-01-01T22-04-05-" + id + ".jsonl"
+	meta := `{"timestamp":"2026-01-02T03:05:39.500Z","ordinal":0,"type":"session_meta","payload":{"session_id":"` + id + `","id":"` + id + `","timestamp":"2026-01-02T03:04:05.397Z","cwd":"` + w.work + `","originator":"codex-tui","cli_version":"0.166.0","source":"vscode","thread_source":"user","model_provider":"openai","base_instructions":{"text":"You are Codex."}}}` + "\n"
+	turn := `{"timestamp":"2026-01-02T03:05:39.500Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t1","started_at":1767323045}}` + "\n" +
+		`{"timestamp":"2026-01-02T03:05:40.000Z","type":"response_item","payload":{"type":"message","id":"m1","role":"user","content":[{"type":"input_text","text":"wrap"}]}}` + "\n"
+	base := w.env
+	w.env = append(base, "CODEX_THREAD_ID="+id)
+	commit := func(name, at string) {
+		t.Helper()
+		w.write("work/"+name+".go", "package main\n\nfunc "+strings.ToUpper(name[:1])+name[1:]+"() {}\n")
+		saved := w.env
+		w.env = append(w.env, "GIT_COMMITTER_DATE="+at)
+		w.git("add", "-A")
+		w.git("commit", "-q", "-m", name)
+		w.env = saved
+	}
+	commit("before", "2026-01-02T03:00:00Z")
+	commit("during", "2026-01-02T03:04:30Z")
+
+	// The Codex transcript is missing, with a Claude session in the shell too.
+	claude := strings.TrimPrefix(transcripts(w.dir, w.work), w.dir+"/") + "/s1.jsonl"
+	w.write(claude, `{"type":"user","timestamp":"2026-01-01T00:00:00.000Z"}`+"\n")
+	w.env = append(base, "CODEX_THREAD_ID="+id, "CLAUDE_CODE_SESSION_ID=s1")
+	if got, err := w.sdlc("", "wrap"); err == nil || !strings.Contains(got, `found none for session "`+id+`" in `+w.dir+"/.codex/sessions") || strings.Contains(got, "wrap, since") {
+		t.Fatalf("no Codex transcript: got %v\n%s", err, got)
+	}
+
+	// Its file holds no session_meta with its id and a time, or cannot be read.
+	w.env = append(base, "CODEX_THREAD_ID="+id)
+	for name, content := range map[string]string{
+		"no meta":  turn,
+		"not json": "not json\n",
+		"other id": strings.ReplaceAll(meta, id, "other") + turn,
+		"no start": strings.Replace(meta, `"timestamp":"2026-01-02T03:04:05.397Z",`, "", 1) + turn,
+	} {
+		w.write(rollout, content)
+		if got, err := w.sdlc("", "wrap"); err == nil || !strings.Contains(got, `wrap cannot read when session "`+id+`" started`) || strings.Contains(got, "wrap, since") {
+			t.Errorf("%s: got %v\n%s", name, err, got)
+		}
+	}
+	w.write(rollout, meta+turn)
+	must(t, os.Chmod(w.dir+"/"+rollout, 0))
+	if got, err := w.sdlc("", "wrap"); err == nil || !strings.Contains(got, `wrap cannot read session "`+id+`"`) {
+		t.Errorf("unreadable: got %v\n%s", err, got)
+	}
+	must(t, os.Chmod(w.dir+"/"+rollout, 0o644))
+
+	got, err := w.sdlc("", "wrap")
+	if err != nil || !strings.HasPrefix(got, "wrap, since 2026-01-02T03:04:05Z\n") || !strings.Contains(got, "during.go: During") || strings.Contains(got, "before.go: Before") {
+		t.Fatalf("Codex session: got %v\n%s", err, got)
+	}
+
+	// Codex started from a Claude session's shell, then Claude from Codex's.
+	w.env = append(base, "CODEX_THREAD_ID="+id, "CLAUDE_CODE_SESSION_ID=s1")
+	if got, err := w.sdlc("", "wrap"); err != nil || !strings.HasPrefix(got, "wrap, since 2026-01-02T03:04:05Z\n") {
+		t.Errorf("Codex inside Claude: got %v\n%s", err, got)
+	}
+	w.write(claude, `{"type":"user","timestamp":"2026-01-03T00:00:00.000Z"}`+"\n")
+	if got, err := w.sdlc("", "wrap"); err != nil || !strings.HasPrefix(got, "wrap, since 2026-01-03T00:00:00Z\n") {
+		t.Errorf("Claude inside Codex: got %v\n%s", err, got)
 	}
 }
 
