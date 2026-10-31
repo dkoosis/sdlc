@@ -3387,8 +3387,18 @@ func TestScenarioSweepBenchesFailedAgy(t *testing.T) {
 				if status := w.git("worktree", "list"); strings.Contains(status, "sdlc-review-") {
 					t.Errorf("a failed read left its worktree:\n%s", status)
 				}
-				if got, _ := w.sdlc(""); !strings.Contains(got, "sdlc asks the next bot in turn until then") {
+				if got, _ := w.start(); !strings.Contains(got, "sdlc asks the next bot in turn until then") {
 					t.Errorf("the banner does not say agy is benched:\n%s", got)
+				}
+				// a quota check finds agy usable, which does not lift the bench or say it again
+				if _, err := w.sdlc("", "sweep", "-t", "0"); err != nil {
+					t.Fatal(err)
+				}
+				if got, _ := w.start(); strings.Contains(got, "sdlc asks the next bot in turn until then") {
+					t.Errorf("the banner says agy's bench again after a quota check:\n%s", got)
+				}
+				if data, _ := os.ReadFile(w.dir + "/state/sdlc/benched.tsv"); !strings.HasPrefix(string(data), "agy\t") {
+					t.Errorf("a quota check lifted agy's bench: %q", data)
 				}
 				return
 			}

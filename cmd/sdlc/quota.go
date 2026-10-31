@@ -161,7 +161,9 @@ func checkQuotas(ctx context.Context, now time.Time) {
 			// the vendor says the bot has quota, so a quota bench ends now,
 			// not at the end of its reset day; a silence bench stays
 			liftBench(q.name)
-			forget(q.name) // a bench, as for silence, is said once all the same
+			if b, _ := named(q.name); !b.free { // a free bot is usable at every check, so its bench would be said at each
+				forget(q.name) // a bench, as for silence, is said once all the same
+			}
 		}
 		if q.state == "benched" && q.until > now.Local().Format(benchStamp) {
 			kind := quotaBench

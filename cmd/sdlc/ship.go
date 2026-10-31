@@ -864,15 +864,7 @@ func postRead(ctx context.Context, p pr, name string, rd reading) string {
 // benches agy for silentFor, as a silence does, and failed is true, so the
 // caller passes p on; a PR or repo sdlc could not prepare benches no one.
 func agyReview(ctx context.Context, p pr) (said string, failed bool) {
-	n := strconv.Itoa(p.Number)
-	if by := reviewedBy(p); by != "" {
-		return "#" + n + " is reviewed by " + by + ": posted nothing\n", false
-	}
-	_, err := command(ctx, "git", "fetch", "-q", "origin", p.Base, p.Branch) // the base too, so the diff is p's alone
-	dir, remove := "", func() {}
-	if err == nil {
-		dir, remove, err = lockedWorktree(ctx, "sdlc-review-", p.Head)
-	}
+	dir, remove, err := headWorktree(ctx, p)
 	if err != nil {
 		return "not reviewed by " + agy.name + ": " + err.Error() + "\n", false
 	}
@@ -909,16 +901,21 @@ func claudeReviewAt(ctx context.Context, p pr) (string, float64) {
 	if reviewModels[p.level()] == "" {
 		return claudeReview(ctx, p, "") // rated none: it says so, with no worktree and no claude
 	}
-	_, err := command(ctx, "git", "fetch", "-q", "origin", p.Base, p.Branch) // the base too, so the diff is p's alone
-	dir, remove := "", func() {}
-	if err == nil {
-		dir, remove, err = lockedWorktree(ctx, "sdlc-review-", p.Head)
-	}
+	dir, remove, err := headWorktree(ctx, p)
 	if err != nil {
 		return "not reviewed by claude: " + err.Error() + "\n", 0
 	}
 	defer remove()
 	return claudeReview(ctx, p, dir)
+}
+
+// headWorktree fetches p, its base too so the diff is p's alone, and adds a
+// locked worktree of its head, and returns it and the func that removes it.
+func headWorktree(ctx context.Context, p pr) (dir string, remove func(), err error) {
+	if _, err := command(ctx, "git", "fetch", "-q", "origin", p.Base, p.Branch); err != nil {
+		return "", nil, err
+	}
+	return lockedWorktree(ctx, "sdlc-review-", p.Head)
 }
 
 // lockedWorktree adds a temp worktree of rev, detached and locked so that
