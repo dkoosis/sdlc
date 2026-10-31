@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -72,5 +73,19 @@ func TestLeftovers(t *testing.T) {
 	git("worktree", "add", "-q", root+"/wt", "-b", "wt", "HEAD")
 	if n, want := leftovers(ctx, root, "here"), "besides main: branches old, wt; 1 other worktrees."; !strings.HasPrefix(n, want) {
 		t.Errorf("note %q, want it to start %q", n, want)
+	}
+	if n := leftovers(ctx, root, "here"); strings.Contains(n, "Not shipped") {
+		t.Errorf("a worktree with nothing to ship is named: %q", n)
+	}
+	if err := os.WriteFile(root+"/wt/a.txt", []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if n, want := leftovers(ctx, root, "here"), root+"/wt on wt: commits not on GitHub: 0, files changed: 1, last commit "; !strings.Contains(n, want) {
+		t.Errorf("note %q, want it to hold %q", n, want)
+	}
+	git("-C", root+"/wt", "add", "a.txt")
+	git("-C", root+"/wt", "commit", "-q", "-m", "two")
+	if n, want := leftovers(ctx, root, "here"), root+"/wt on wt: commits not on GitHub: 1, files changed: 0, last commit "; !strings.Contains(n, want) {
+		t.Errorf("note %q, want it to hold %q", n, want)
 	}
 }

@@ -70,8 +70,9 @@ func workNext(w work, prOpen bool) (step, bool) {
 }
 
 // leftovers is a note naming the local branches in dir besides main and
-// current, and counting its other worktrees: what tidy kept, which the mod
-// that runs it does not show. "" when there are none.
+// current, counting its other worktrees, and naming each that holds work not
+// on GitHub: what tidy kept, which the mod that runs it does not show. "" when
+// there are none.
 func leftovers(ctx context.Context, dir, current string) string {
 	refs, _ := command(ctx, "git", "-C", dir, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads")
 	var parts []string
@@ -85,5 +86,59 @@ func leftovers(ctx context.Context, dir, current string) string {
 	if len(parts) == 0 {
 		return ""
 	}
-	return "besides main: " + strings.Join(parts, "; ") + ". sdlc wrap --tidy-only clears what shipped and names why the rest stays"
+	note := "besides main: " + strings.Join(parts, "; ") + "."
+	if held := stranded(ctx, list, current); len(held) > 0 {
+		note += " Not shipped: " + strings.Join(held, "; ") + "."
+	}
+	return note + " sdlc wrap --tidy-only clears what shipped and names why the rest stays"
+}
+
+// stranded is a line for each worktree in list, git worktree list --porcelain,
+// but the main checkout and the one on current, that holds commits not on
+// GitHub or changed files: a session that ended before it shipped leaves them
+// where no one looks.
+func stranded(ctx context.Context, list, current string) []string {
+	var out []string
+	for i, block := range strings.Split(strings.TrimSpace(list), "\n\n") {
+		path, branch := "", "detached"
+		for line := range strings.Lines(block) {
+			line = strings.TrimSpace(line)
+			if v, ok := strings.CutPrefix(line, "worktree "); ok {
+				path = v
+			}
+			if v, ok := strings.CutPrefix(line, "branch refs/heads/"); ok {
+				branch = v
+			}
+		}
+		if i == 0 || path == "" || branch == current {
+			continue
+		}
+		if held := unshipped(ctx, path); held != "" {
+			out = append(out, path+" on "+branch+": "+held)
+		}
+	}
+	return out
+}
+
+// unshipped says what the worktree at path holds that is not on GitHub or on
+// main, and how old its last commit is; "" when it holds nothing.
+func unshipped(ctx context.Context, path string) string {
+	ahead, err := command(ctx, "git", "-C", path, "rev-list", "--count", "HEAD", "--not", "--remotes", "refs/heads/main")
+	if err != nil {
+		return ""
+	}
+	commits, _ := strconv.Atoi(strings.TrimSpace(ahead))
+	status, err := command(ctx, "git", "-C", path, "status", "--porcelain")
+	if err != nil {
+		return ""
+	}
+	changed := 0
+	if status = strings.TrimSpace(status); status != "" {
+		changed = strings.Count(status, "\n") + 1
+	}
+	if commits == 0 && changed == 0 {
+		return ""
+	}
+	age, _ := command(ctx, "git", "-C", path, "log", "-1", "--format=%cr")
+	return fmt.Sprintf("commits not on GitHub: %d, files changed: %d, last commit %s", commits, changed, strings.TrimSpace(age))
 }
