@@ -1076,7 +1076,7 @@ func readAnswers(w *world, cost float64, a string) {
 	w.write("answer", string(e)+"\n")
 }
 
-// A pre-push read after the branch's first is told the commit the last read
+// A pre-push review after the branch's first is told the commit the last read
 // reached and each earlier finding; after a rebase it is told neither and
 // reads the whole diff (R26).
 func TestScenarioShipReadsOnlyTheChange(t *testing.T) {

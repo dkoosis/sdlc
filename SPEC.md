@@ -259,7 +259,7 @@ Check: `TestAddressed`, `TestEscapes`, `TestRework`, `TestOutcomesFailsOnUnreadR
 - The reviewer's `tests` field MUST say `low:` for a test below the boundary (R38), naming the case to add there, and `under:` naming the boundary case missing.
 - The reviewer MUST read the tests as run, since `make check` runs them just before the pre-push review.
 - The reviewer MAY add independent tests.
-- A pre-push read after a branch's first MUST read only what changed since the last read reached, and MUST check each earlier finding again; a rebased branch gets a whole read. A PR review always reads the whole diff.
+- A pre-push review after a branch's first MUST read only what changed since the last read reached, and MUST check each earlier finding again; a rebased branch gets a whole read. A PR review always reads the whole diff.
 - The builder MUST NOT change the reviewer's tests or evidence to make the change pass.
 - Tests written first by a separate author are an escalation for high-risk work, not the default.
 
