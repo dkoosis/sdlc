@@ -2301,36 +2301,39 @@ exec sleep 1000`)
 // that PR is told of it. After two, the sweep runs no builder on that PR and
 // names it for a session (sdlc-4w9t).
 func TestScenarioSweepKeepsStoppedFix(t *testing.T) {
-	w := newWorld(t)
-	w.epic()
-	w.branch()
-	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
-	w.write("gh/pr-view-5", pull(5, ""))
-	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
-	w.script("claude", noPlugins+`cat >> "$WORLD/prompts"
+	for name, leaves := range map[string]string{"changes": "echo '// unsaved' >> main.go\n", "a commit of its own": "git commit -q --allow-empty -m mine\n"} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			w.branch()
+			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+			w.write("gh/pr-view-5", pull(5, ""))
+			w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
+			w.script("claude", noPlugins+`cat >> "$WORLD/prompts"
 printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"Writing the fix."}]}}'
-echo '// unsaved' >> main.go
-exec sleep 1000`)
-	got, err := w.sdlc("", "sweep", "-t", "0", "--minutes", "0.01")
-	if err != nil || !strings.Contains(got, "stopped at the time limit") || !strings.Contains(got, "its work is a wip commit on feat") || strings.Contains(got, "uncommitted") {
-		t.Fatalf("first sweep: %v\n%s", err, got)
-	}
-	if msg := w.git("log", "-1", "--format=%B", "feat"); !strings.Contains(msg, "wip: PR #5 stopped at the time limit\n\nIt last said: Writing the fix.") {
-		t.Errorf("the branch's last commit is %q", msg)
-	}
-	if prompts, _ := os.ReadFile(w.dir + "/prompts"); strings.Contains(string(prompts), "wip commit") {
-		t.Errorf("the first builder was told of a wip commit:\n%s", prompts)
-	}
-	if got, err = w.sdlc("", "sweep", "-t", "0", "--minutes", "0.01"); err != nil {
-		t.Fatalf("second sweep: %v\n%s", err, got)
-	}
-	if prompts, _ := os.ReadFile(w.dir + "/prompts"); !strings.Contains(string(prompts), "Its work is the wip commit on top of this branch") {
-		t.Errorf("the second builder was not told of the wip commit:\n%s", prompts)
-	}
-	must(t, os.Remove(w.dir+"/prompts"))
-	got, err = w.sdlc("", "sweep", "-t", "0", "--minutes", "0.01")
-	if _, ran := os.Stat(w.dir + "/prompts"); err != nil || ran == nil || !strings.Contains(got, "stopped at the time limit twice; fix it in a session") {
-		t.Errorf("third sweep: %v\n%s", err, got)
+`+leaves+`exec sleep 1000`)
+			got, err := w.sdlc("", "sweep", "-t", "0", "--minutes", "0.01")
+			if err != nil || !strings.Contains(got, "stopped at the time limit") || !strings.Contains(got, "a wip commit on feat marks where it stopped") || strings.Contains(got, "uncommitted") {
+				t.Fatalf("first sweep: %v\n%s", err, got)
+			}
+			if msg := w.git("log", "-1", "--format=%B", "feat"); !strings.Contains(msg, "wip: PR #5 stopped at the time limit\n\nIt last said: Writing the fix.") {
+				t.Errorf("the branch's last commit is %q", msg)
+			}
+			if prompts, _ := os.ReadFile(w.dir + "/prompts"); strings.Contains(string(prompts), "wip commit") {
+				t.Errorf("the first builder was told of a wip commit:\n%s", prompts)
+			}
+			if got, err = w.sdlc("", "sweep", "-t", "0", "--minutes", "0.01"); err != nil {
+				t.Fatalf("second sweep: %v\n%s", err, got)
+			}
+			if prompts, _ := os.ReadFile(w.dir + "/prompts"); !strings.Contains(string(prompts), "up to the wip commit on top") {
+				t.Errorf("the second builder was not told of the wip commit:\n%s", prompts)
+			}
+			must(t, os.Remove(w.dir+"/prompts"))
+			got, err = w.sdlc("", "sweep", "-t", "0", "--minutes", "0.01")
+			if _, ran := os.Stat(w.dir + "/prompts"); err != nil || ran == nil || !strings.Contains(got, "stopped at the time limit twice; fix it in a session") {
+				t.Errorf("third sweep: %v\n%s", err, got)
+			}
+		})
 	}
 }
 

@@ -734,7 +734,7 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 	}
 	_, prompt := fixPrompt(p)
 	if onTop {
-		prompt = "An earlier builder was stopped at the time limit. Its work is the wip commit on top of this branch: read it and go on from it.\n" + prompt
+		prompt = "An earlier builder was stopped at the time limit. Its work is on this branch, up to the wip commit on top: read it and go on from it.\n" + prompt
 	}
 	fail, _ := s.runBuilder(ctx, out, dir, "pr-"+n, prompt)
 	// a builder stopped mid-rebase leaves the rebase to abort; nothing it did
@@ -747,13 +747,13 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 		if said := lastSaid(sweepLog("pr-" + n)); said != "" {
 			msg += "\n\nIt last said: " + said
 		}
-		_ = commitStopped(back, dir, p.Branch, msg) // what it could not commit, leftChanges finds
+		_ = commitStopped(back, dir, p.Branch, msg, true) // what it could not commit, leftChanges finds
 	}
 	if leftChanges(back, dir) {
 		return errLeft.Error()
 	}
 	if _, onTop := fixStops(back, dir); strings.HasPrefix(fail, atLimit) && onTop {
-		fail += "; its work is a wip commit on " + p.Branch
+		fail += "; a wip commit on " + p.Branch + " marks where it stopped"
 	}
 	watchChecks(ctx, n) // the next round reads what CI said
 	return fail
@@ -924,7 +924,7 @@ func keep(ctx context.Context, dir string, b bead, stops int, short bool) string
 	git := func(args ...string) (string, error) {
 		return command(ctx, "git", append([]string{"-C", dir}, args...)...)
 	}
-	err := commitStopped(ctx, dir, branchName(b), "wip: "+b.ID+" "+atLimit)
+	err := commitStopped(ctx, dir, branchName(b), "wip: "+b.ID+" "+atLimit, false)
 	did := "it changed nothing"
 	if err != nil {
 		did = "its work not kept: " + firstLine(err.Error(), 199)
@@ -971,15 +971,16 @@ func fixStops(ctx context.Context, dir string) (stops int, onTop bool) {
 // new files too, with msg, on branch when it was on none. A rebase, merge or
 // cherry-pick it left running is aborted first: what it had resolved was
 // not pushed, and committing would keep its conflict markers or be refused.
-// ctx must outlive the sweep.
-func commitStopped(ctx context.Context, dir, branch, msg string) error {
+// always commits with nothing left too: a fix stopped after its own commit
+// still counts, and its next builder is told. ctx must outlive the sweep.
+func commitStopped(ctx context.Context, dir, branch, msg string, always bool) error {
 	git := func(args ...string) (string, error) {
 		return command(ctx, "git", append([]string{"-C", dir}, args...)...)
 	}
 	for _, op := range []string{"rebase", "merge", "cherry-pick"} {
 		_, _ = git(op, "--abort") // none running is git's error
 	}
-	if _, err := git("add", "-A"); err != nil || !leftChanges(ctx, dir) {
+	if _, err := git("add", "-A"); err != nil || !always && !leftChanges(ctx, dir) {
 		return err
 	}
 	if on, _ := git("branch", "--show-current"); on == "" {
@@ -987,7 +988,7 @@ func commitStopped(ctx context.Context, dir, branch, msg string) error {
 			return err
 		}
 	}
-	_, err := git("commit", "-q", "--no-verify", "-m", msg)
+	_, err := git("commit", "-q", "--no-verify", "--allow-empty", "-m", msg)
 	return err
 }
 
