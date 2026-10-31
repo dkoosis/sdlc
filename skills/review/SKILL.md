@@ -14,6 +14,12 @@ Run each command below alone, one to a Bash call, as written: a call
 that chains commands (`&&`, `;`, `|`) or runs any other is refused. Read
 files with Read. If a call is refused, run its commands one at a time.
 
+Beyond the steps, you may run `gh pr view`, `gh pr list`, `bd list`,
+`mnemd recall` and `snipe pkg`. Everything else is refused, so do not try it:
+`bd comments` (`bd show` prints them), `gh api`, `git -C` (you are already in
+the repo; use Read for another), `git grep` (use Grep), and `go`, `make` or a
+repo's scripts (`make check` has already run).
+
 1. The diff: `git diff <base>...HEAD`, with the base you are given, or
    main. `git log <base>..HEAD` says what it means to do.
 2. The Review section of `AGENTS.md` at the repo root, read from the file,

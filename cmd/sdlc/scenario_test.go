@@ -3479,9 +3479,14 @@ cat "$WORLD/answer"`)
 				}
 				return
 			}
-			for _, want := range []string{"-p --permission-mode dontAsk --tools Read,Grep,Glob,Bash --allowedTools Read,Grep,Glob,Bash(git diff *)", "--strict-mcp-config", "--model opus"} {
+			for _, want := range []string{"-p --permission-mode dontAsk --tools Read,Grep,Glob,Bash --allowedTools Read,Grep,Glob,Bash(git diff *)", "--strict-mcp-config", "--model opus", "Bash(gh pr view *)", "Bash(gh pr list *)", "Bash(bd list *)", "Bash(mnemd recall *)", "Bash(snipe pkg *)"} {
 				if !strings.Contains(string(argv), want) {
 					t.Errorf("claude's argv lacks %q: %s", want, argv)
+				}
+			}
+			for _, writes := range []string{"Bash(bd comments", "Bash(gh api", "Bash(git -C", "Bash(gh pr *", "Bash(bd *"} {
+				if strings.Contains(string(argv), writes) {
+					t.Errorf("claude may run %q, which has a form that writes: %s", writes, argv)
 				}
 			}
 			if prompt, _ := os.ReadFile(w.dir + "/prompt"); !strings.HasPrefix(string(prompt), string(skill)) || !strings.Contains(string(prompt), "The base is main.") {
