@@ -238,7 +238,8 @@ func closeReason(p pr) string {
 }
 
 // heldBy finds the holder in bd's refusal to close a bead another actor holds.
-var heldBy = regexp.MustCompile(`assignee is "([^"]+)"`)
+// The refusal ends the error, which starts with the PR's title in --reason.
+var heldBy = regexp.MustCompile(`assignee is "([^"]+)", actor is "[^"]*"; reclaim or use --force to override\s*$`)
 
 // closeBead closes bead id, which the merged p closes. The merge ends a claim
 // on it by a sweep or another session, so a close that claim refuses runs again

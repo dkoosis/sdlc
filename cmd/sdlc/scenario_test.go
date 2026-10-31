@@ -1704,7 +1704,7 @@ func TestScenarioSweepClosesMerged(t *testing.T) {
 	w := newWorld(t)
 	epic, bead := w.epic()
 	w.must(w.work, "env", "BEADS_ACTOR=other-session", "bd", "update", bead, "--claim")
-	w.write("gh/pr-list-merged", `[{"number":180,"title":"fix: x","baseRefName":"main","body":"Closes: `+bead+`\n"}]`)
+	w.write("gh/pr-list-merged", `[{"number":180,"title":"fix: assignee is \"nobody\"","baseRefName":"main","body":"Closes: `+bead+`\n"}]`)
 	w.script("claude", noPlugins+`grep -q "^Build bead" && touch "$WORLD/built"
 bd close `+epic+` >/dev/null`)
 	got, err := w.sdlc("", "sweep")
@@ -1737,12 +1737,14 @@ exec `+bd+` "$@"`)
 	if _, err := os.Stat(w.dir + "/built"); err == nil {
 		t.Error("the sweep built a bead whose PR has merged")
 	}
+}
 
-	// a merged PR does not close a parent over its open children, and the
-	// refusal leaves its holder's claim (sdlc-4ojl)
-	w = newWorld(t)
+// A merged PR does not close a parent over its open children, and the refusal
+// leaves its holder's claim (sdlc-4ojl).
+func TestScenarioMergedParentStaysOpen(t *testing.T) {
+	w := newWorld(t)
 	epic, _ := w.epic()
-	w.must(w.work, "env", "BEADS_ACTOR=sweep-1", "bd", "update", epic, "--claim")
+	w.bd("update", epic, "--assignee", "sweep-1")
 	w.write("gh/pr-list-merged", `[{"number":181,"title":"fix: y","baseRefName":"main","body":"Closes: `+epic+`\n"}]`)
 	if got, _ := w.sdlc("", "sweep"); !strings.Contains(got, "#181 merged, but "+epic+" is not closed") {
 		t.Fatalf("got\n%s", got)
