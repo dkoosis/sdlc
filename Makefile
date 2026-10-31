@@ -1,7 +1,7 @@
 # sdlc Makefile
 #
 # check   — vet + lint + test + build + budget. Pre-commit; required in CI; no network.
-# audit   — every test, the scenarios too. CI runs it daily on main.
+# audit   — every test, the scenarios too. CI runs it on each PR and daily on main.
 # deploy  — says how sdlc is installed; there is no install step here.
 # help    — this text.
 

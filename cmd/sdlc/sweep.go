@@ -678,7 +678,7 @@ func fixPrompt(p pr) (doing, prompt string) {
 			"2. Push: sdlc ship --closes none --title '" + title + "' < /dev/null." + tail
 	case p.ci() == "failing":
 		return "fixing its CI", "Fix the failing CI on PR #" + n + checkedOut +
-			"1. Read why it fails: gh pr checks " + n + ", then gh run view <run id> --log-failed. Reproduce it with make check, and fix the cause, not the check. If the failure is not in the code (a flaky check, an outage), change nothing: rerun it with gh run rerun <run id> --failed, wait for it with gh run watch <run id>, and stop.\n" +
+			"1. Read why it fails: gh pr checks " + n + ", then gh run view <run id> --log-failed. Reproduce it with the make target that failed (make check, or make audit where a scenario test failed), and fix the cause, not the check. If the failure is not in the code (a flaky check, an outage), change nothing: rerun it with gh run rerun <run id> --failed, wait for it with gh run watch <run id>, and stop.\n" +
 			"2. Stage the fix, write its message with /sdlc:ship, then commit and push: sdlc ship --commit <file> --closes none --title '" + title + "' < /dev/null." + tail
 	}
 	return "answering its review", "Answer every review finding on PR #" + n + checkedOut +
