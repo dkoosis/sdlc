@@ -3893,12 +3893,15 @@ func TestScenarioAgyQuotaBenchesUntilReset(t *testing.T) {
 			if f[3] != tt.kind {
 				t.Fatalf("kind = %q, want %q: %q", f[3], tt.kind, f)
 			}
-			if tt.kind != limitBench {
-				return
-			}
 			until, err := time.ParseInLocation(benchStamp, f[1], time.Local)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if tt.kind != limitBench {
+				if until.Before(start.Add(silentFor).Add(-time.Minute)) || until.After(time.Now().Add(silentFor)) {
+					t.Errorf("until %s is not %s from now", f[1], silentFor)
+				}
+				return
 			}
 			left := 127*time.Hour + 50*time.Minute + 43*time.Second
 			if until.Before(start.Add(left).Add(-time.Minute)) || until.After(time.Now().Add(left)) {
