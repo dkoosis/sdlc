@@ -3,7 +3,7 @@
 The 19 findings bots left on sdlc PRs 202 to 222, each true, then each
 review escape: a bug a later fix found in a merged PR. One line each: the
 bug's kind, and the shape of code it hid in. An escape's line names the PR
-and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
+and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape once, at the first wrap after its fix merges.
 
 - #202 `pr.go`: an API's third state read as one of the other two: `mergeable` UNKNOWN (still being worked out) fell through to "CI running".
 - #204 `review.go`: a deleted file's lines lost: a diff parser took the path from `+++` only, which is `/dev/null` for a deletion.
@@ -156,3 +156,5 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #267→#399 `mcp.go`: the same, in the tools' sign-in-again error.
 - #274→#399 `sendprepare.go`: the same, in prepare's sign-in-again message.
 - #614→#678 `correct.go`: blamed through CorrectOpts.apply's SetMeta call, which #614 split to add metaPair, not a bug: quoting a number field was SetMeta's from #535, where correct --meta checked IsList and sent every scalar through SetMeta's string node.
+- #215→#411 `main.go`: blamed through banner code #215 re-landed, not a bug of #215: the obsidian:// links were #119's and #135's, a link built in a scheme the console never opens on a click.
+- #209→#416 `sweep.go`: blamed through Sweep.run's lines #209 added, not a bug of #209: no sweep ever took a repo-wide lock, so two at once repeated each other's checks and reports; bead and worktree locks stopped only the same build.
