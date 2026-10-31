@@ -286,7 +286,7 @@ Check: `.github/workflows/check.yml` runs `make audit` on `pull_request`, and th
 - It MUST NOT merge a PR dk reviews, but MUST have a builder answer its bot's findings before it is his, as for any PR.
 - It MUST NOT fix a PR that goes to dk alone (R35).
 - It MUST NOT build a bead that waits on a question.
-- A builder that prints nothing for 30 minutes MUST be stopped with what it started, and the sweep MUST say it went silent and go on; this stop MUST keep its work and count as a stop at the time limit does.
+- A builder given more than 30 minutes that prints nothing for 30 minutes MUST be stopped with what it started, and the sweep MUST say it went silent and go on; a builder given 30 minutes or less meets its time limit first. This stop MUST keep its work and count as a stop at the time limit does.
 - A builder stopped at the time limit MUST leave its changes as a wip commit on the bead's branch and a note on the bead of what it had done; the next builder of that bead MUST start from that branch and be told the note. It MUST NOT build a bead stopped there twice, and MUST name it for a session. A builder fixing a PR stopped there MUST leave its changes as a wip commit on the PR's branch, and the next builder of that PR MUST be told of it; after two such commits it MUST NOT run a builder on that PR, and MUST name it for a session.
 - It MUST print one line for each PR and bead: what it did, or why it did not.
 
