@@ -52,7 +52,7 @@ func candidatesFile() string {
 type candidate struct{ name, harness, model string }
 
 // candidateProbes is each harness's probe: the command that lists its models.
-var candidateProbes = map[string][]string{"pi": {"pi", "--list-models"}, "agy": {"agy", "models"}}
+var candidateProbes = map[string][]string{"pi": {"pi", "--list-models"}, agy.name: {agy.name, "models"}}
 
 var candidateList = []candidate{
 	{"qwen3.8-max", "pi", "alibaba-plan/qwen3.8-max"},
@@ -61,7 +61,7 @@ var candidateList = []candidate{
 	{"deepseek-v4-pro", "pi", "alibaba-plan/deepseek-v4-pro"},
 	{"deepseek-direct", "pi", "deepseek/deepseek-v4-pro"},
 	{"kimi-k3", "pi", "alibaba-cloud/kimi-k3"},
-	{"argon", "agy", "gemini-4-argon-high"},
+	{"argon", agy.name, agyModel},
 }
 
 // candidateLines probes each harness once, at once, and gives a line a
