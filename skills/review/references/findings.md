@@ -22,6 +22,8 @@ The incidents behind them are in this file's history, up to commit 76f184b.
 
 - A decision on a read taken before a loop, a human prompt or a claim, then trusted after it: a bill paid while the confirm waited still went out.
 - An update guarded on id alone, or an answer applied to the row as it is now, not as it was shown.
+- A write by key that checks the row only afterward: an upsert over a row the user owns had already changed it.
+- A check that answers yes or no and throws away what it read, so the caller can only drop the row, never refile it.
 - A check-then-insert with the database enforcing only another key: two connects both linked one vendor.
 - A state found for display and never written back; one value written by two places from different starts; a function that prints one string and records another.
 - A model check with no memory of its last verdict: each run flags the fix the last run suggested, and the loop never settles.
@@ -58,7 +60,7 @@ The incidents behind them are in this file's history, up to commit 76f184b.
 - A rule run against every file, blind to the names the structure fixes (`_index.md`).
 - Identity by position or by a reused key: a file name from a sibling's rank in a sorted list; memory keyed by an id a reset restarts; one keychain slot for two environments; one `id` whose empty value means "everything".
 - A lookup keyed to one harness or host: a session found by `CLAUDE_CODE_SESSION_ID` alone; a readout of a local copy of a ledger written elsewhere.
-- A figure computed behind a switch it should not depend on; a replay tool that filters input differently from the code it replays.
+- A figure computed behind a switch it should not depend on; a replay tool that filters input differently from the code it replays; a blame count that treats a line every release rewrites as authored code.
 - A path that never asks which repo it is in, so an outside model reads client code; a path from the tool's own repo hard-coded into a command run in others.
 - A readiness check that reads settings where the gate also needs what only the far side knows at use.
 
