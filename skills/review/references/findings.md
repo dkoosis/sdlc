@@ -156,3 +156,5 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
 - #267→#399 `mcp.go`: the same, in the tools' sign-in-again error.
 - #274→#399 `sendprepare.go`: the same, in prepare's sign-in-again message.
 - #614→#678 `correct.go`: blamed through CorrectOpts.apply's SetMeta call, which #614 split to add metaPair, not a bug: quoting a number field was SetMeta's from #535, where correct --meta checked IsList and sent every scalar through SetMeta's string node.
+- #215→#411 `main.go`: blamed through banner code #215 re-landed, not a bug of #215: the obsidian:// links were #119's and #135's, a link built in a scheme the console never opens on a click.
+- #209→#416 `sweep.go`: blamed through Sweep.run's lines #209 added, not a bug of #209: no sweep ever took a repo-wide lock, so two at once repeated each other's checks and reports; bead and worktree locks stopped only the same build.
