@@ -162,3 +162,5 @@ and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape once, at the first w
 - #612→#683 `correct.go`: list syntax honoured only where the nug's kind has a row marked list: `--meta field=[a]` on a field with no row stored the string "[a]", brackets inside it.
 - #614→#683 `correct.go`: the same, for the YAML-list form `[a, b]` on a field with no row.
 - #615→#683 `correct.go`: blamed through lines #615 touched, not a bug of #615: dropping source links to deleted nugs never parsed `--meta` values; the bracket fault was #612's and #614's.
+- #689→#692 `cmd/miss-audit/main.go`: a figure computed behind a switch it should not depend on, and a missing input read as an empty result: the own-repo miss rate went empty with the TypeSafe gate "off" and let a client's misses in under "dk acme", and an unset MNEMD_PROJECTS read as a run with no prompt typed in dk's repos.
+- #685→#692 `cmd/miss-audit/main.go`: blamed through ledger lines #685 wrote, not a bug of #685: the own-repo rate was new in #689, and the gate-setting fault was that rate's.
