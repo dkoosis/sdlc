@@ -28,6 +28,8 @@ type Review struct {
 	clauses []string // the acceptance clauses the reviewer judges, word for word (ship's, R26)
 	vault   string   // where the project's terms are read; "" gives the reviewer none
 	about   string   // what the change means to do, for a reader that cannot run bd
+	since   string   // the commit an earlier read reached, so this one reads only what came after; "" reads the whole diff
+	earlier []seen   // what the earlier reads found, for this one to check again
 }
 
 // reader is who reads a diff: its name, the model it reads on and the mark
@@ -157,6 +159,20 @@ func (r Review) post(ctx context.Context, out io.Writer) int {
 	return 0
 }
 
+// laterRead is what a read after the branch's first is told: the commit the
+// last read reached and each earlier finding (A later read, in the skill).
+func (r Review) laterRead() string {
+	if r.since == "" {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "This is a later read. The earlier read reached %s.\n", r.since)
+	for _, e := range r.earlier {
+		fmt.Fprintf(&b, "Earlier finding: %s:%d %s\n", e.Path, e.Line, strings.Join(e.Titles, " / "))
+	}
+	return b.String()
+}
+
 // reading is what a review found, on which model, and what it cost.
 type reading struct {
 	findings []finding
@@ -248,6 +264,7 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 		prompt += " The branch is " + r.branch + "."
 	}
 	prompt += "\n" + termsPrompt(projectTerms(ctx, r.vault))
+	prompt += r.laterRead()
 	if len(r.clauses) > 0 {
 		prompt += "make check has passed at HEAD. Judge each of these acceptance clauses (Each clause):\n- " + strings.Join(r.clauses, "\n- ") + "\n"
 	}

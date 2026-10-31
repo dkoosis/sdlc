@@ -35,6 +35,15 @@ files with Read. If a call is refused, run its commands one at a time.
 5. The code a finding turns on, from the file at its path, not from
    memory or a search hit. Quote the line in the finding's body.
 
+## A later read
+
+When you are told this is a later read, an earlier read judged the branch up
+to the commit you are given. Step 1's diff is `git diff <commit>..HEAD`; skip
+steps 2 and 3. Judge those lines and what they affect, and leave the rest.
+Read each earlier finding's line at HEAD; print it again, with its title, if
+it still holds, because one you do not print counts as fixed and no longer
+stops the push. Judge every clause you are given as usual.
+
 ## A finding
 
 Real defects only: a trigger you can name (an input, a state, a timing)

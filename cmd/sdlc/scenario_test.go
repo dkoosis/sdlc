@@ -1076,6 +1076,39 @@ func readAnswers(w *world, cost float64, a string) {
 	w.write("answer", string(e)+"\n")
 }
 
+// A pre-push read after the branch's first is told the commit the last read
+// reached and each earlier finding; after a rebase it is told neither and
+// reads the whole diff (R26).
+func TestScenarioShipReadsOnlyTheChange(t *testing.T) {
+	const a = `{"path":"a.go","line":10,"severity":"P2","title":"X","body":"x"}`
+	w, bead := gateWorld(t, a)
+	w.script("claude", noPlugins+`cat > "$WORLD/prompt"
+cat "$WORLD/answer"`)
+	prompt := func() string { p, _ := os.ReadFile(w.dir + "/prompt"); return string(p) }
+	ship := func() { _, _ = w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push") }
+	commit := func() {
+		w.write("work/cmd/y.go", "package main\n// "+w.git("rev-parse", "HEAD")+"\n")
+		w.git("add", "-A")
+		w.git("commit", "-q", "-m", "fix")
+	}
+	ship()
+	if p := prompt(); strings.Contains(p, "This is a later read") {
+		t.Fatalf("a first read was told it is a later one:\n%s", p)
+	}
+	first := w.git("rev-parse", "HEAD")
+	commit()
+	ship()
+	if p := prompt(); !strings.Contains(p, "The earlier read reached "+first) || !strings.Contains(p, "Earlier finding: a.go:10 X\n") {
+		t.Errorf("a later read lacks the commit or the finding:\n%s", p)
+	}
+	w.git("reset", "-q", "--hard", "HEAD~2")
+	commit()
+	ship()
+	if p := prompt(); strings.Contains(p, "This is a later read") {
+		t.Errorf("a read after a rebase was told it is a later one:\n%s", p)
+	}
+}
+
 // Ship knows a pre-push finding across reads by its file and nearby line,
 // not its title, which a pre-push reviewer rewords: it counts each fixed once
 // (sdlc-hqn), and a --despite declines it however it is worded, but not a

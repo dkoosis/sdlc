@@ -584,7 +584,24 @@ var (
 // itself, with each P1 and P2 an earlier read found among its findings, for what
 // agy's paired read is set beside: one since fixed is still one Claude made.
 func (s Ship) review(ctx context.Context, branch string, clauses []string) (section, said string, rd reading, refused bool) {
-	rd, err := Review{Base: "origin/main", clauses: clauses, vault: s.vault}.review(ctx)
+	answered := reviewPath(branch, ".answered")
+	var st struct {
+		Spent float64
+		Seen  []seen
+		Read  string // the commit the last read reached
+	}
+	if readJSON(answered, &st) != nil {
+		n, _ := os.ReadFile(answered)
+		_, _ = fmt.Sscan(string(n), new(int), &st.Spent) // an older file holds a count and the cost
+	}
+	r := Review{Base: "origin/main", clauses: clauses, vault: s.vault}
+	if st.Read != "" {
+		if _, err := command(ctx, "git", "merge-base", "--is-ancestor", st.Read, "HEAD"); err == nil { // a rebase gets a whole read
+			r.since, r.earlier = st.Read, st.Seen
+		}
+	}
+	head, headErr := command(ctx, "git", "rev-parse", "HEAD")
+	rd, err := r.review(ctx)
 	if err != nil { // an outage refuses nothing, but the section shows each clause unjudged
 		judged, _ := s.judged(clauses, nil)
 		return "review did not run: " + err.Error() + "\n" + rd.rated() + judged, "not reviewed: " + err.Error() + "\n", rd, false
@@ -592,16 +609,10 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 	if rd.model == "" {
 		return rd.rated(), "", rd, false // nothing ran, so nothing to say
 	}
-	answered := reviewPath(branch, ".answered")
-	var st struct {
-		Spent float64
-		Seen  []seen
-	}
-	if readJSON(answered, &st) != nil {
-		n, _ := os.ReadFile(answered)
-		_, _ = fmt.Sscan(string(n), new(int), &st.Spent) // an older file holds a count and the cost
-	}
 	st.Spent += rd.cost
+	if st.Read = head; headErr != nil {
+		st.Read = "" // the next read reads the whole diff
+	}
 	still := make([]bool, len(st.Seen)) // whether this read found it again
 	var found, listed strings.Builder
 	declined := 0
