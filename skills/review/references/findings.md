@@ -1,173 +1,94 @@
-# Findings earlier reviews made here
+# Kinds of bug earlier reviews missed
 
-The 19 findings bots left on sdlc PRs 202 to 222, each true, then each
-review escape: a bug a later fix found in a merged PR. One line each: the
-bug's kind, and the shape of code it hid in. An escape's line names the PR
-and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape once, at the first wrap after its fix merges.
+Each line is one kind of bug, with an example of the code it hid in. They come
+from bot findings and review escapes (a bug a later fix found in a merged PR).
+The incidents behind them are in this file's history, up to commit 76f184b.
 
-- #202 `pr.go`: an API's third state read as one of the other two: `mergeable` UNKNOWN (still being worked out) fell through to "CI running".
-- #204 `review.go`: a deleted file's lines lost: a diff parser took the path from `+++` only, which is `/dev/null` for a deletion.
-- #205 `sweep.go`: a guard checked once before a loop whose body can change what it guards (a merge installs a newer sdlc).
-- #206 `review.go`: a fallback that drops a required step when every option is out: "no bot left, so no reviewer", where the rule says wait for the first.
-- #206 `review.go`: a state found for display and never written back, so later decisions in the same run read the old map.
-- #206 `review.go`: a search over one of two lists the same event lands in: comments searched, reviews not.
-- #207 `pr.go`: the first match in an unordered slice taken where the rule wants the extreme: the first hung check, not the oldest.
-- #209 `sweep.go`: one value written by two places from different starts: a deadline published at start, then a fresh one later.
-- #209 `sweep.go`: a function prints one string and records another: the stored copy drops the prefix the caller passed.
-- #212 `sweep_test.go`: a test sleeps a fixed time, then checks a process is gone; a zombie or a loaded machine fails it.
-- #213 `sweep.go`: an unconditional reset on an error path destroys work an earlier step left: cleanup that assumes a clean start.
-- #214 `sweep.go`: a CLI's wait returns at once in the window right after a write (no checks registered yet), and the caller reads it as done.
-- #215 `banner.go`: the wrong escaper for the context: `url.PathEscape` on a query value leaves `&` and `+` raw.
-- #217 `pr.go`: each turn of a loop filters against a snapshot taken before it, while earlier turns change what is true.
-- #217 `pr.go`: an early `continue` placed before a side effect every case needs.
-- #218 `sweep.go`: a tree rolled up one level only: each node updates its parent, not every ancestor.
-- #219 `pr.go`: a retry that hangs on state the same pass removes: the bead closes, so a failed note is never tried again.
-- #221 `pr.go`: an error thrown away, so a failed read looks like an empty value and a permanent action is taken on the default.
-- #222 `sweep.go`: a timeout meant for one phase wraps the whole loop and kills the long phase after it.
-- #284→#289 `title.go`: a failed lookup read as an empty value: a parent epic bd could not show became "no epic", and the read passed a title its epic would flag.
-- #286→#288 `Makefile`: a path passed to a shell command unquoted: `basename $(CURDIR)` split on a space and took the second word as a suffix.
-- #271→#312 `ship.go`: a model check run fresh each time with no memory of its last verdict, so each run flags the fix the run before suggested and the loop never settles.
-- #284→#312 `title.go`: the same stateless re-read, reached from the bead recipes' title check.
-- #208→#308 `environment.go`: a hand-written line scanner edits a file format a real parser exists for: setSFTPEnvironment's line edits misread an array whose last element closes it on the same line.
-- #227→#308 `environment.go`: the same scanner grown to more keys: setPaymentAccount matched `key = "value"` by text and missed single quotes, inline tables and a comment right after the value.
-- #285→#308 `setup_sftpkey.go`: a scanner helper reused for a new key: isTOMLKey read a `#` or `]` inside a quoted value as syntax.
-- #496→#569 `store.go`: a resume record kept across a change to the work it records: an upsert refiled a proposal's new calls but kept the results an interrupted apply had recorded for the old ones, so apply skipped new calls as landed, bound `$N` to old ids, or sliced past a shorter list.
-- #247→#312 `sftp.go`: a partial write read as nothing sent: an SFTP write refused after earlier packets landed was marked failed and the file removed, though close had already handed the server a truncated file.
-- #178→#319 `publish.go`: a list with one entry per install read as one per name, so the last entry won: a stale install in another project made the banner warn.
-- #310→#322 `wrap.go`: a printed step that names a file in another repo but not where to edit it, so an agent switched that repo's live checkout to its branch.
-- #207→#323 `sweep.go`: a switch whose default is the action, not the hold: a wait it did not name (a draft) fell to "fix" and sent a builder.
-- #217→#323 `pr.go`: a merge gate that lists the blocking states it knows and leaves out one GitHub enforces: a draft passed waitsOn, and gh refused the merge.
-- #174→#327 `sweep.go`: a switch whose default is the action, not the hold: a wait sweepStep did not name fell to "fix" and sent a builder.
-- #323→#327 `sweep.go`: a fix that added its case to the hold list and left the default as the action, so the next wait not named would fall to "fix" again.
-- #509→#572 `client.go`: a child process left in the caller's process group, so the terminal's Ctrl-C reached a mnemd write mid-flight and cut it short, and the forwarded copy of the same signal was counted as a second one.
-- #573→#575 `hub.go`: a generated file rewritten whole from what the generator knows, so lines dk wrote in reference/_index.md were dropped; and one item still in progress (a hub refresh applying) halted the whole phase instead of being skipped.
-- #574→#576 `check.go`: a count flag taken without a lower bound (`--check-n -1` panicked in a slice), and an escape that handles the delimiter but not the escape character itself (`\|` split a table cell).
-- #507→#579 `queue.go`: a file missing from its recorded path read as the user's "no": a proposal note dk renamed in Obsidian was declined, and for distill its nugs deleted.
-- #566→#579 `queue.go`: an undo that deletes what the garden wrote without checking it is still what the garden wrote, so a nug dk edited after a distill was deleted with the notice.
-- #577→#580 `feed.go`: a name derived from a sorted list of siblings, so skipping one unread item shifted every sibling's file name and pruned their nugs: a per-item guard where the name depends on the whole set.
-- #535→#584 `delete.go`: a multi-step write whose later, optional step's error is reported as the whole write failing, though the main change had landed: a retry then hit "no such nug".
-- #496→#585 `review.go`: an answer applied to the row as it is now, not as it was shown: a proposal refiled after the screen was drawn took the y meant for the old calls.
-- #569→#585 `store.go`: a status update guarded on id alone, with no check that the row still holds what the reader saw.
-- #554→#587 `lint.go`: a name rule checked against every file, blind to the file names the structure page fixes (`_index.md`, `brief.md`), so lint told dk to rename files into breaking.
-- #224→#309 `qbomark.go`: an early-exit branch that resets a state it does not own: a retry that stopped before writing set an "unknown" mark back to "pending", so a later run read canapay's own payment as one made outside it.
-- #254→#311 `pwlocate.go`: a miss counted as proof of absence without checking that the place looked is the right one: a processed-folder setting pointing at the drop folder made "not there" read as "in neither place".
-- #233→#314 `setup_signin.go`: a started child process never waited on: each browser `open` in the long-lived MCP server left a zombie and a goroutine.
-- #266→#319 `verify.go`: a check that warns and goes on where it should refuse: verify flagged a wrong processed folder, then promoted the batch anyway.
-- #274→#319 `settle.go`: the same warn-and-go-on, kept when the reply wording was rewritten: a read under a flagged folder still offered a batch to settle.
-- #303→#333 `ship.go`: a path from the tool's own repo hard-coded into a command it runs in other repos: clauseTests ran `go test ./cmd/sdlc/`, which does not exist outside sdlc, so every clause test read as not run.
-- #305→#333 `ship.go`: the same hard-coded path copied into onMain, so red before green read every new test as failing on main.
-- #233→#338 `tidy.go`: presence asked by a proxy key: tidy asked loto whether the branch was held, not whether a session was in the worktree, and loto says held for any worktree it never tracked, so about 25 were kept forever.
-- #283→#338 `wrap.go`: a refusal read as the answer it hides: every non-zero exit from loto check --branch became a kept worktree with a plausible reason, so the wrong question went unnoticed.
-- #172→#338 `wrap.go`: a repair run after the check it should clear the way for: loto doctor -repair ran after tidy, so a dead session's stale lock read as a live peer and kept every worktree.
-- #321→#328 `vendorlink.go`: a check-then-insert across a confirm prompt, with the database enforcing only the other key: two connects each found the QuickBooks vendor free, then both linked it, because vendor_links was unique on registration alone.
-- #321→#328 `connect.go`: a safety check run in the planning step, skipped on the branch where the thing to check does not exist yet: a vendor created at apply time sent its new Id to PaymentWorks without the ownership check the matched path ran.
-- #539→#593 `lint.go`: a verb's reach fixed at one by a single `id` string whose empty value means "the whole base": the unreadable-file report and verdict took that one id, so lint refused two ids and no caller could grade a chosen set.
-- #578→#593 `lint.go`: the same one-id shape in the walk's state (`id`, one `matches` list), where the duplicate-id check ran only when `id` was empty: a call naming several ids had no per-id answer for an unknown or twinned id.
-- #580→#595 `feed.go`: identity by position: the feed found each memory's file by its rank in sorted slug order, so a sibling that slugs alike, added or deleted, moved other memories' text and ids.
-- #594→#596 `move.go`: a check run on the resolved path, not the given one: resolvedAbove turned an absolute path through an in-root symlink into its target before linkedFolder looked, so move and capture --path wrote through the symlink the check exists to refuse.
-- #560→#603 `consolidate.go`: user text passed as a bare argument to a command that reads flags: the capture call ended with the model's text, so text that began with `-` or `---` was read as a flag and mnemd exited 2.
-- #573→#603 `hub.go`: the same bare text argument in a new writer: the hub's capture call put its body last with no `--`, so a body that began with a dash failed and ended that night's hub phase.
-- #535→#604 `relink.go`: a value written into a quoted format unescaped: a move put the new path raw into a single-quoted frontmatter link, so a `'` tore the scalar and the move still exited 0.
-- #496→#605 `apply.go`: a check made on a snapshot, then a claim, and no check after the claim: apply tested "dk-owned and unreviewed" on the row it had listed, so a row refiled as dk's before the claim ran without his review.
-- #586→#605 `apply.go`: the same pre-claim check, kept through a rename: the guard still read the listed row, not the claimed one.
-- #568→#606 `prune.go`: a cleanup with one rule for what is stale, so another kind grows for ever: prune removed caches of gone nugbases and never the schema versions below the current one.
-- #485→#608 `queue.go`: a retry that selects one status of a half-done write: the review pass picked up accepted consolidate rows and never partial ones, so a half-landed consolidate stayed and consolidate wrote a second.
-- #586→#608 `apply.go`: a staleness gate that drops work half done: rowStale called a partial row stale when only the index generation had moved, so the landed half stayed and the whole was written again.
-- #503→#610 `apply.go`: a check that answers yes or no and throws away what it read: isStale dropped the fresh hashes, so a changed read could only drop the row, never refile it at the reads as they stand.
-- #585→#610 `store.go`: one update that clears a progress record: SetEdited set `results = '[]'` on a dk-owned row, which wiped the landed half of a partly applied proposal.
-- #586→#610 `propose.go`: a write by key that checks the row only afterward: storePending upserted first and read the status second, so a refiling over a dk-owned partial row had already changed it.
-- #608→#610 `apply.go`: a fix scoped by one value where the flaw reaches all: rowStale held a partial row only for `sourceConsolidate`, so every other accepted dk-owned partial row was still dropped as stale.
-- #287→#336 `reconcile_mcp.go`: state read back from an error's wording: paidOutsideMark matched a substring of the paid-outside error text, so rewording the message would have dropped the double-pay warning.
-- #316→#337 `send.go`: a read taken before a human prompt that can wait minutes, then trusted after it: send re-read QuickBooks before the confirm prompts, so a bill paid while the prompt waited still went out.
-- #252→#337 `reconcile.go`: a cleanup that handles one of two copies of the same thing: a failed batch's kept .ach was renamed, its staged copy left uploadable.
-- #301→#334 `send.go`: a skip flag accepted on every path, though only some paths can prove a person: `--yes` passed the confirm on the stdout channel, where nothing shows a human answered.
-- #612→#614 `correct.go`: a value in the format's own list syntax taken as one scalar: `--meta tags=[a, b]` on a list field added the single item "[a, b]" instead of setting two items.
-- #342→#343 `doctor_checks.go`: a fix text shown to an operator that names the developer by his shorthand: the Okta settings fix said the app id is "which dk sends", and the guard test matched only "David", so the shorthand passed it.
-- #330→#343 `doctor_checks.go`: the same owner-naming shorthand in a remedy: the unreachable-Okta fix told her to check the address "dk gave", which she has no way to look up.
-- #338→#343 `mcpsend.go`: a refusal whose only remedy is a person: the retired-channel refusal said "ask dk to delete" a config section, when Claude's own setup step could do most of it.
-- #301→#343 `setup_signin.go`: a refusal that hands the decision to a named person: "is dk's decision: he edits the config" promised someone would act instead of saying what the setting is and where it changes.
-- #428→#457 `consult.sh`: a test-and-print command substitution under `set -e`: `$([[ -f bead.txt ]] && printf …)` exits 1 when the file is absent, so the assignment that held it ended the script silently on every pi consult from a branch with no bead.
-- #426→#459 `pane.tsx`: a link handed to a renderer that opens only web URLs: the pane drew obsidian:// titles as Link elements, which do nothing on a click, and the tests checked the href, never that a click opens it.
-- #244→#361 `outcomes.go`: a blame count that treats a line every release rewrites as authored code: escapes blamed whichever PR last set a `plugin.json` version, so a fix that only bumped it charged a reviewer with a bug that was never there.
-- #263→#346 `send.go`: a refusal worded for one confirm channel after another became the default: the staged-send message asked for a "confirmation code" on a Mac that confirms with an Okta sign-in.
-- #287→#346 `reconcile_mcp.go`: a claim about what the product cannot do, written into a refusal and left standing when a later PR added the tool: "No Desktop tool can settle this batch" outlived the settle tool.
-- #330→#346 `doctor_checks.go`: a probe failure read as one cause: every SFTP probe error got the "check the connection" words, so a key PaymentWorks had refused looked like a network fault.
-- #338→#346 `mcpsend.go`: tool descriptions left naming the old channel after a new default: prepare_send and confirm_send still told Claude to ask for a one-time code from an authenticator app.
-- #340→#346 `preflight.go`: a warning raised on "no data to compare", so a first-time Mac heard "NOT verified" at the read-back and again after the confirm: one warnings list served both the log and the person, with no way to mark a check as log-only.
-- #228→#347 `mcp.go`: a startup that drops a tool group when a precondition is missing, so a state setup itself fixes (no config yet) hid the tools until a restart.
-- #242→#347 `mcp.go`: the same drop-and-restart shape for an unreadable keychain: `mcpStart` carried the config, and a nil config meant "setup mode".
-- #243→#347 `mcp.go`: a status tool that read a failed config load as one error: a config that did not exist yet read as "could not load", and the fix text sent her to a health check.
-- #257→#347 `mcp.go`: a startup notice that ends "quit and reopen Claude", written where the tools load once at start.
-- #276→#347 `mcp.go`: one shared sentinel for every config-load failure (`errReadToolConfig`), so a missing file and a broken one got the same words.
-- #301→#347 `okta_confirm.go`: a refusal that names a diagnosis step and not the fix: the Okta-not-set-up words said "ask me for a health check" where setup was the next move.
-- #323→#347 `vendorconnect.go`: the same one-sentinel config error, copied into a new tool that loads config at call time.
-- #338→#347 `mcp.go`: a startup notice that says the tools are off and a restart loads them, for a state (Okta not set up) every call already refuses in plain words.
-- #342→#347 `setup_okta.go`: a setup step's success text that ends "start a new Cowork task", telling her to restart after the step that needs none.
-- #242→#348 `mcp.go`: a startup mode that omits the tool groups on one fault (`degraded()`), so the fault's fix needs a restart to bring them back; the first fix covered the missing config and left this branch.
-- #257→#348 `mcp.go`: the same omit-and-restart branch for a keychain with no authenticator, with "quit and reopen Claude Desktop" in its notice.
-- #262→#348 `mcp.go`: a notice reworded for plain speech that kept the restart instruction: "quit and reopen" survived the rewrite.
-- #347→#348 `mcp.go`: a fix that wires the tools for the faults it names and leaves the branches beside it: Okta and missing config got every tool, the keychain and authenticator branches still set `setupOnly`.
-- #563→#622 `view-prompt-memory.sh`: a skip list of turn prefixes that misses some harness turns: the prompt hook took agent hand-backs and task notifications for dk's prompts and offered the same notes 9 times in one session.
-- #619→#622 `offer-audit/main.go`: a replay tool that filters input differently from the code it replays: the offer and miss audits graded harness turns the hook should skip.
-- #614→#623 `correct.go`: a list rebuilt from its plain-text items only: `correct --meta` on a list dropped unquoted wikilink and map items without a word.
-- #577→#626 `feed.go`: a mirror writer that overwrites without checking the file still holds its last write: the feed rewrote or deleted mirrors dk had edited.
-- #581→#627 `apply.go`: an "edited since" check that compares only the body: undo deleted a nug dk had only retagged, linked or moved.
-- #586→#627 `queue.go`: a fingerprint recorded before the routine's own last write: the garden hashed a nug before adding its links, so undo could not tell dk's edit from its own.
-- #607→#628 `view-prompt-memory.sh`: a summary taken from the body's first line, which is often a heading: offers showed `# pin` for more than half of dk's nugs.
-- #532→#629 `store.go`: a schema check that rebuilds the table when a column is unregistered: opening an older refine.db silently erased every verdict dk had given.
-- #548→#631 `ledgercap.go`: a log trim that keeps only the newest line per key: compaction dropped the feed's ownership line once a routine rewrote the file, so the feed took its own file for dk's edit.
-- #322→#351 `send.go`: a stop-signal hold scoped to the upload function while the caller kept doing post-send work: a host cancel during the QuickBooks marks killed the child after the money moved, and confirm_send read it as "may have moved, on hold".
-- #513→#642 `recall-gate`: a score graded through a network call held to the interactive latency budget: a slow Voyage reply dropped rows to words alone, so two runs of one build scored the vault two rows apart.
-- #640→#646 `northstar`: a readout that reads only local copies of a ledger written on another host: `make northstar` showed the repo's two-day-old vault hit@5 as current, unmarked, while trixi held a newer one.
-- #323→#354 `vendorconnect.go`: a type whose JSON form differs from its Go shape, run through schema inference: `vendorlink.TaxID` (a struct with one unexported field) marshals to a string, but the MCP library read it as an object and rejected every `vendor_pending` answer on production; the tests never ran a tool through the library's output-schema check.
-- #267→#355 `desktop/skill/SKILL.md`: a sent-state message that tells the person to watch when her next step is an action: the rewrite said she could "follow it in the PaymentWorks tracker", where she has to approve the file at Internal Review, and the payments skill never said so.
-- #346→#355 `mcpsend.go`: a post-send script that stops at the status: `confirm_send`'s reworded warnings and delivered words ended at "Vendor payment is not confirmed yet" and gave the finance lead no last step, and said nothing of what to do when the host cuts the call off.
-- #355→#357 `mcpsend.go`: a branch added to a message switch that treats every cause of a state alike: a mark owed ended with "approve the file" whether QuickBooks was only busy (exit 1) or refused the bill because its balance no longer matched what was sent (exit 3), which a vendor check must come before.
-- #298→#359 `Makefile`: a build step that puts a file where the format does not look for it: `plugin` copied `icon.png` into `.claude-plugin/`, where only the manifest belongs, and `plugin.json` never named it with the `icon` field, so Cowork showed no icon; the checks covered the zip's listing, never that the manifest points at the icon.
-- #301→#361 `okta.go`: a callback handler that hands its result on before it writes the page, then closes at once: a declined Okta sign-in could show a page cut off mid-way.
-- #360→#361 `oauth.go`: a success page written before the step that can still fail: the QuickBooks page said "connected" while canapay had yet to swap the sign-in for its tokens, so a failed swap left the page and Claude disagreeing.
-- #361→#362 `oauth.go`: a response that sets Content-Length before the handler records which callback came first: the browser had the whole page early, and a duplicate callback a moment later could win.
-- #372→#373 `setup_mcp_test.go`: a new guard placed ahead of the step an older test checks, so the test passes on the guard's refusal: allowlist_add's this-Mac check refused the test's fingerprint before the box, and "a cancelled box writes nothing" held with no box shown; the same PR ran a keychain error with no full stop into the next sentence.
-- #372→#374 `setup_qbokeyfile.go`: a parser written for one layout of a file that comes in two: labels anchored at the line's start read the Drive copy, with both keys on one line, as one Client ID with a space in it, and sent the finance lead to the boxes the file exists to avoid.
-- #344→#376 `settlestuck.go`: a second path to a recorded state that skips a step the first path takes: settle_stuck_batch recorded a held batch accepted but, unlike reconcile, never marked its bills paid in QuickBooks, so the money moved while QuickBooks showed the bills open to pay again.
-- #261→#377 `ledger_aside.go`: a guard that refuses the case its tool was built for: setup_ledger_aside refused batches from before canapay tracked the company, a staged send or an unknown delivery, so the September sandbox install it existed to clear stopped, though its config named the sandbox company and could vouch for them.
-- #299→#377 `ledger_aside.go`: blamed through lines it reworded, not a bug: #299 added `mode` beside `confirmed` and reworded the preview; the refusal was #261's.
-- #372→#377 `setup_one.go`: the same, blamed through setup_step's description, whose ledger_aside entry #377 changed; the refusal was #261's.
-- #301→#379 `okta.go`: a callback server on a fixed port that hands on the first callback before it checks the state: an earlier try's open tab answered first, and its wrong state ended the new sign-in as "Okta refused", where the QuickBooks callback already skipped strays.
-- #301→#381 `mcpsend.go`: a human step run inside one blocking tool call the host can cut short: confirm_send waited up to 3 minutes for the Okta sign-in within a single Desktop call, and a slow approval outlived the host's limit; the PR answered a cut-off call with a ledger check rather than a call that returns in time.
-- #272→#381 `mcpsend.go`: blamed through sendToolCall's return lines, which #381 reshaped, not a bug: #272 changed how a leave-out retry calls it; the blocking wait was #301's.
-- #278→#381 `mcpsend.go`: the same, through cancel_send's read of sendToolCall's result; the wait was #301's.
-- #317→#381 `mcpsend.go`: the same, through sendToolCall's crash returns, which send a crashed confirm to the ledger check and which #381 keeps; the wait was #301's.
-- #355→#381 `mcpsend.go`: the same, through confirm_send's description, which #355 reworded and #381 extended; the wait was #301's.
-- #330→#383 `doctor_checks.go`: a readiness check that reads settings only, where the gate it vouches for also needs something only the far side knows at use: the Okta row went green from the config, though confirm_send needs a passkey or FastPass that Okta checks only at the sign-in, so a person with phone push passed setup and was refused at her first send.
-- #261→#384 `mcpsend.go`: memory keyed by an id a reset starts again from 1: leave-outs were remembered by batch number, and once the sandbox ledger was set aside, production's batch 2 inherited sandbox batch 2's left-out bills.
-- #241→#386 `send.go`: a stop message that sends the user to a person who isn't there: refusals told the finance lead to "ask the developer", where each stop must give her own next step.
-- #276→#386 `reset.go`, `setup_mcp.go`: the same, in reset's and setup's messages; the no-command guard it added checked for command names, not for a person named in place of a step.
-- #299→#386 `reset.go`: the same, in reset's plain-words preview.
-- #306→#386 `reset.go`: the same, in reset's "the record is lost" and "carry on" texts; canapay's new AST sweep (no_developer_test.go) now checks every string.
-- #347→#386 `scaffold.go`: the same, in the Cowork install's scaffold messages.
-- #426→#466 `plugins/glance/hooks/activity.ts`: a link built in a scheme the surface never opens: proposal titles linked to obsidian://, which Claude Code's console and panes do not follow on a click; no test clicked the link it built.
-- #445→#466 `plugins/glance/hooks/activity.ts`: kept state migrated one field at a time: sessionStarted renamed kept PR titles but carried every kept href as it was, so a link shape changed later stayed dead in Links until it aged out.
-- #459→#466 `plugins/glance/hooks/pane.tsx`: a workaround at one drawer, not a fix at the cause: a Button ran open on obsidian:// in the pane while the same links stayed dead in the console; the cause was the scheme, fixed by an http route (strand's /nug).
-- #285→#398 `setup_sftpkey.go`: one keychain slot shared by two environments: sandbox and production kept the operator's SFTP key under one account, so the never-overwrite guard turned a leftover sandbox key into "her own" production key; the tests' fake keychain ignored the account.
-- #353→#398 `setup_sharedkey.go`: the same, in the shared-key bridge: "your own key stays in your keychain" was said of any keychain key, sandbox or production.
-- #244→#399 `payable.go`: a fix the user cannot make: a Vendor Number mismatch told her to change the number, which PaymentWorks locks once typed; the change is PaymentWorks support's.
-- #258→#399 `doctor.go`, `doctor_mcp.go`: a stop that names the fix but not the likely cause: "sign in to QuickBooks again" never said another Mac connecting drops this one (one admin connection per company).
-- #267→#399 `mcp.go`: the same, in the tools' sign-in-again error.
-- #274→#399 `sendprepare.go`: the same, in prepare's sign-in-again message.
-- #614→#678 `correct.go`: blamed through CorrectOpts.apply's SetMeta call, which #614 split to add metaPair, not a bug: quoting a number field was SetMeta's from #535, where correct --meta checked IsList and sent every scalar through SetMeta's string node.
-- #215→#411 `main.go`: blamed through banner code #215 re-landed, not a bug of #215: the obsidian:// links were #119's and #135's, a link built in a scheme the console never opens on a click.
-- #209→#416 `sweep.go`: blamed through Sweep.run's lines #209 added, not a bug of #209: no sweep ever took a repo-wide lock, so two at once repeated each other's checks and reports; bead and worktree locks stopped only the same build.
-- #621→#681 `main.go`: a help line true of the program file but not of the process that outlived an install: `mnemd watch` said each pass files inbox nugs, yet a watch started before `go install` kept the old Filing rules for days.
-- #612→#683 `correct.go`: list syntax honoured only where the nug's kind has a row marked list: `--meta field=[a]` on a field with no row stored the string "[a]", brackets inside it.
-- #614→#683 `correct.go`: the same, for the YAML-list form `[a, b]` on a field with no row.
-- #615→#683 `correct.go`: blamed through lines #615 touched, not a bug of #615: dropping source links to deleted nugs never parsed `--meta` values; the bracket fault was #612's and #614's.
-- #689→#692 `cmd/miss-audit/main.go`: a figure computed behind a switch it should not depend on, and a missing input read as an empty result: the own-repo miss rate went empty with the TypeSafe gate "off" and let a client's misses in under "dk acme", and an unset MNEMD_PROJECTS read as a run with no prompt typed in dk's repos.
-- #685→#692 `cmd/miss-audit/main.go`: blamed through ledger lines #685 wrote, not a bug of #685: the own-repo rate was new in #689, and the gate-setting fault was that rate's.
-- #383→#426 `quota.go`: blamed through bench lines #383 moved, not a bug of #383: a check reading usable lifted any limit bench, an assumption that broke once a bot joined whose check spends nothing and always reads usable.
-- #394→#426 `ship.go`: blamed through the simplify read #394 added, not a bug of #394: the read never asked which repo it was in, so the outside model #423 later gave it would have read client code.
-- #421→#426 `ship.go`: a rule written for one provider and not its peer: Pi skipped client repos, while agy's rotation turn, on the same path, sent two canapay diffs to Gemini.
-- #423→#426 `ship.go`: the same, for the paired read, whose gate asked the rating and the rotation and not the repo.
-- #189→#427 `wrap.go`: a lookup keyed to one harness's environment: wrap found its session by CLAUDE_CODE_SESSION_ID alone, so a Codex session stopped with "found none".
-- #424→#428 `review.go`: a list holding one example where the rule names a class: clientRepos said canapay, and lifund's and Powerhouse Arts' repos were outside "client repo".
-- #277→#433 `ship.go`: a model's free-text answer matched to a stored string word for word: a verdict that dropped the clause's trailing test name read "not judged", and the push stopped for a clause the review had judged met.
+## State read wrongly
+
+- A third state read as one of two: `mergeable` UNKNOWN fell through to "CI running".
+- A failed read taken as an empty value, then a permanent action on the default: an epic bd could not show became "no epic".
+- A miss taken as proof of absence, with no check that the place looked is right: a note renamed in Obsidian read as the user's "no".
+- A refusal read as the answer it hides: any non-zero exit from a check became "worktree held", with a plausible reason.
+- Presence asked by a proxy key: asking whether a branch is held, not whether a session is in the worktree.
+- State read back from an error's wording, or one sentinel for every failure: a missing file and a broken one get the same words; every probe error reads as "check the connection".
+- A model's free-text answer matched word for word against a stored string.
+- A partial write read as nothing sent: a write refused after earlier packets landed was marked failed.
+- A CLI's wait that returns at once right after a write (no checks registered yet), read as done.
+- The first match in an unordered slice, where the rule wants the extreme; one entry per install read as one per name, so the last wins.
+- A file format's special case missed: a diff's `+++` is `/dev/null` for a deletion; a type whose JSON form differs from its Go shape, run through schema inference.
+
+## Old snapshots, ordering and processes
+
+- A decision on a read taken before a loop, a human prompt or a claim, then trusted after it: a bill paid while the confirm waited still went out.
+- An update guarded on id alone, or an answer applied to the row as it is now, not as it was shown.
+- A write by key that checks the row only afterward: an upsert over a row the user owns had already changed it.
+- A check that answers yes or no and throws away what it read, so the caller can only drop the row, never refile it.
+- A check-then-insert with the database enforcing only another key: two connects both linked one vendor.
+- A state found for display and never written back; one value written by two places from different starts; a function that prints one string and records another.
+- A model check with no memory of its last verdict: each run flags the fix the last run suggested, and the loop never settles.
+- A step reported before the step that can fail: a success page written before the token swap; a callback handed on before its state is checked or its page is written.
+- A repair run after the check it should clear the way for.
+- A timeout meant for one phase that wraps the whole loop; a human step inside one blocking call the host can cut short.
+- A child process left in the caller's process group, a child never waited on, or a stop-signal hold that ends before the caller's post-send work does.
+- A score or gate that hangs on a network call under a latency budget, so two runs of one build disagree.
+
+## Half-done work and other people's edits
+
+- A reset or cleanup on an error path that destroys work an earlier step left, or that handles one of two copies of the same thing.
+- A retry that selects one status of a half-done write, or hangs on state the same pass removes.
+- A resume record kept across a change to the work it records; an update or staleness gate that clears a landed half, so it is written again.
+- A later, optional step's error reported as the whole write failing, though the main change landed.
+- An early-exit branch that resets state it does not own; an early `continue` before a side effect every case needs.
+- A second path to a recorded state that skips a step the first path takes: a batch marked accepted, its bills never marked paid.
+- A generated or mirrored file rewritten or deleted with no check that it still holds the tool's last write: lines dk wrote were dropped.
+- An "edited since" check that compares only the body, or a fingerprint taken before the tool's own last write.
+- A log trim or stale-data cleanup with one rule: keeping the newest line per key dropped the ownership line; old schema versions grew for ever.
+- A schema check that rebuilds a table when a column is unregistered, erasing what it held.
+
+## A rule or a fix that reaches too little
+
+- A fix or rule at one site where the flaw reaches its peers: Pi skipped client repos, agy did not; the branches beside the fixed one kept the fault; a fix scoped by one value.
+- A list holding one example where the rule names a class: `clientRepos` said canapay alone.
+- A workaround at one drawer, where the cause is upstream.
+- A switch whose default is the action, not the hold: a wait it did not name fell to "fix" and sent a builder; a merge gate that omits a state GitHub enforces.
+- A fallback that drops a required step when every option is out.
+- A check that warns and goes on where it should refuse; a guard that refuses the case its tool was built for.
+- A skip flag accepted on every path, though only some can prove a person answered.
+- A safety check in the planning step, skipped on the path where the thing to check does not exist yet.
+- A search over one of two lists an event lands in; a tree rolled up one level, not to every ancestor.
+- A rule run against every file, blind to the names the structure fixes (`_index.md`).
+- Identity by position or by a reused key: a file name from a sibling's rank in a sorted list; memory keyed by an id a reset restarts; one keychain slot for two environments; one `id` whose empty value means "everything".
+- A lookup keyed to one harness or host: a session found by `CLAUDE_CODE_SESSION_ID` alone; a readout of a local copy of a ledger written elsewhere.
+- A figure computed behind a switch it should not depend on; a replay tool that filters input differently from the code it replays; a blame count that treats a line every release rewrites as authored code.
+- A path that never asks which repo it is in, so an outside model reads client code; a path from the tool's own repo hard-coded into a command run in others.
+- A readiness check that reads settings where the gate also needs what only the far side knows at use.
+
+## Tests that prove less than they seem to
+
+- A test that sleeps a fixed time, then checks a process is gone.
+- A new guard placed ahead of the step an older test checks, so the test passes on the guard's refusal.
+- A test of the value, not the effect: it checks the href, never that a click opens it; a fake that ignores the key the real system uses; a tool never run through its library's schema check.
+
+## Input, formats and built files
+
+- The wrong escaper for the context: `url.PathEscape` on a query value; a value written raw into a single-quoted scalar.
+- User text as a bare argument to a command that reads flags: a body starting with `-`, with no `--` before it.
+- A path unquoted in a shell command; `$([[ -f x ]] && printf …)` under `set -e`, which ends the script when the test fails.
+- A hand-written scanner where a real parser exists, growing with each key; a parser written for one layout of a file that comes in two.
+- A format's own syntax taken as one scalar, or a list rebuilt from its plain items only, dropping the rest.
+- A count taken without a lower bound; an escape that handles the delimiter but not the escape character.
+- A check on the resolved path, not the given one, so it misses the symlink it exists to refuse.
+- A skip list of prefixes that misses some cases; a summary taken from a body's first line, which is often a heading.
+- A build step that puts a file where the format does not look for it, or a manifest that never names it.
+- A link in a scheme the surface never opens (obsidian:// in a console); kept state migrated one field at a time, so old links stay dead.
+
+## Words that reach a person
+
+- A stop that sends the user to a person ("ask dk"), or hands them a fix they cannot make, where it must give their own next step.
+- A stop that names the fix and not the likely cause; a diagnosis step where the fix is known.
+- A message that tells them to watch when their next step is an action, or that treats every cause of a state alike.
+- A restart instruction where nothing needs one, or a startup that drops tools on a fault its own fix needs them for.
+- A warning raised on "no data to compare", or one warnings list serving both the log and the person.
+- A claim about what the product cannot do, or a tool description or help line, left standing after a change makes it false.
+- A printed step that names a file in another repo but not where to edit it.

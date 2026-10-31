@@ -2626,7 +2626,7 @@ func TestScenarioWrapListsEscapes(t *testing.T) {
 {"number":2,"title":"feat: b","mergedAt":"2026-01-02T00:00:00Z"},
 {"number":1,"title":"feat: a","mergedAt":"2026-01-01T00:00:00Z","reviews":[{"author":{"login":"cubic-dev-ai"},"body":"ok"}]}]`)
 	one, two := "fix #3 blames #1, reviewed by cubic\n", "blames #2"
-	step := "step: add each bug's kind to sdlc's skills/review/references/findings.md, as - #<pr>→#<fix> `<file>`: the bug's kind, and the shape of code it hid in; edit it in a new worktree of sdlc off origin/main, not sdlc's own checkout"
+	step := "step: if no line in sdlc's skills/review/references/findings.md names each bug's kind, add one: the bug's kind, and the shape of code it hid in, under its heading; edit it in a new worktree of sdlc off origin/main, not sdlc's own checkout"
 	got, err := w.sdlc("", "wrap")
 	if err != nil || !strings.Contains(got, "review escapes since the last wrap:\n  "+one) || strings.Contains(got, two) || !strings.Contains(got, step) {
 		t.Fatalf("got %v\n%s\nwant the reviewed escape, not the unreviewed one, and\n%s", err, got, step)
