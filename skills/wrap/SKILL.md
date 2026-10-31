@@ -7,9 +7,9 @@ Run `sdlc wrap`. It prints what this session changed, from commands and
 not memory, counted from the session's start in its transcript: bd lint on
 the epic's open beads, then every change under its group: Go functions
 added, tests added, each line added to always-on context, hook and settings
-files, beads opened, PRs opened or merged. Then each review escape not yet
-in `skills/review/references/findings.md`, with who reviewed the PR it
-escaped: add its line there, as the step wrap prints says. Last come the titles the cold
+files, beads opened, PRs opened or merged. Then each review escape since the
+last wrap, listed this once, with who reviewed the PR it escaped: add its
+line to `skills/review/references/findings.md`, as the step wrap prints says. Last come the titles the cold
 read flags: a fresh model read each bead title the session wrote or
 changed. For each flagged title, rewrite it (`bd update <id> --title`) or
 say why it stands.

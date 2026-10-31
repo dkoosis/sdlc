@@ -3,7 +3,7 @@
 The 19 findings bots left on sdlc PRs 202 to 222, each true, then each
 review escape: a bug a later fix found in a merged PR. One line each: the
 bug's kind, and the shape of code it hid in. An escape's line names the PR
-and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape until one does.
+and its fix, as #<pr>→#<fix>; sdlc wrap lists each escape once, at the first wrap after its fix merges.
 
 - #202 `pr.go`: an API's third state read as one of the other two: `mergeable` UNKNOWN (still being worked out) fell through to "CI running".
 - #204 `review.go`: a deleted file's lines lost: a diff parser took the path from `+++` only, which is `/dev/null` for a deletion.
