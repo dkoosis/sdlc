@@ -159,13 +159,13 @@ func TestAddressed(t *testing.T) {
 		},
 		3: {{oct.Add(2 * time.Hour), "--- a/cmd/c.go\n+++ b/cmd/c.go\n@@ -4,7 +4,7 @@\n a\n b\n c\n-d\n+D\n e\n f\n g\n"}},
 	}
-	want := "agy, on 1 PRs it reviewed (#6 to #6): 1 findings, 0 addressed, 0 declined, not priced\n" +
-		"claude, on 1 PRs it reviewed (#3 to #3): 1 findings, 1 addressed, 0 declined, not priced\n" +
-		"copilot, on 1 PRs it reviewed (#5 to #5): 1 findings, 0 addressed, 0 declined, $10.00 for none addressed\n" +
-		"cubic, on 2 PRs it reviewed (#2 to #1): 3 findings, 1 addressed, 1 declined, $40.00 per addressed finding\n" +
-		"dkoosis, on 1 PRs it reviewed (#4 to #4): 1 findings, 0 addressed, 0 declined, not priced\n" +
-		"pi, on 2 PRs it reviewed (#9 to #8): 1 findings, 0 addressed, 0 declined, $0.04 for none addressed\n" +
-		"pre-push, on 1 PRs it reviewed (#4 to #4): 3 findings, 2 addressed, 1 declined, $0.12 per addressed finding\n"
+	want := "agy, on 1 PRs it reviewed (#6 to #6): 1 findings, 0 addressed (0%), 0 declined, not priced\n" +
+		"claude, on 1 PRs it reviewed (#3 to #3): 1 findings, 1 addressed (100%), 0 declined, not priced\n" +
+		"copilot, on 1 PRs it reviewed (#5 to #5): 1 findings, 0 addressed (0%), 0 declined, $10.00 for none addressed\n" +
+		"cubic, on 2 PRs it reviewed (#2 to #1): 3 findings, 1 addressed (33%), 1 declined, $40.00 per addressed finding\n" +
+		"dkoosis, on 1 PRs it reviewed (#4 to #4): 1 findings, 0 addressed (0%), 0 declined, not priced\n" +
+		"pi, on 2 PRs it reviewed (#9 to #8): 1 findings, 0 addressed (0%), 0 declined, $0.04 for none addressed\n" +
+		"pre-push, on 1 PRs it reviewed (#4 to #4): 3 findings, 2 addressed (67%), 1 declined, $0.12 per addressed finding\n"
 	if got := addressed(lastReviewed(prs, remarks), prs, remarks, commits); got != want {
 		t.Errorf("addressed =\n%s\nwant\n%s", got, want)
 	}
@@ -356,6 +356,38 @@ func TestReworkByShape(t *testing.T) {
 
 // A rated PR whose rating gh cannot read fails the report, so it is not
 // counted as unrated.
+// Codex's trial counts only the PRs from its return to the rotation: the
+// PRs it reviewed before it left would swamp the five it is judged on.
+func TestCodexTrial(t *testing.T) {
+	oct := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	byCodex := func(n int) pr {
+		s := say{Body: "Codex Review: nothing", At: oct}
+		s.Author.Login = codex.login
+		return pr{Number: n, MergedAt: oct, Comments: []say{s}}
+	}
+	left := func(id int, path string) remark {
+		r := remark{ID: id, Path: path, Line: 5, Body: "a finding", At: oct.Add(time.Hour)}
+		r.User.Login = codex.login
+		return r
+	}
+	if got, want := codexTrial(nil, nil, nil, nil), fmt.Sprintf("codex trial from #%d, on 0 of 5 PRs: 0 findings, 0 addressed, 0 declined\n", codexTrialFrom); got != want {
+		t.Errorf("before any review, codexTrial = %q, want %q", got, want)
+	}
+	before, first, second := codexTrialFrom-1, codexTrialFrom, codexTrialFrom+1
+	all := []pr{byCodex(second), byCodex(first), byCodex(before)}
+	remarks := map[int][]remark{
+		before: {left(1, "cmd/old.go"), left(2, "cmd/old.go"), left(3, "cmd/old.go")},
+		first:  {left(4, "cmd/a.go"), left(5, "cmd/b.go")},
+	}
+	commits := map[int][]change{
+		first: {{oct.Add(2 * time.Hour), "--- a/cmd/a.go\n+++ b/cmd/a.go\n@@ -5 +5 @@\n-x\n+y\n"}},
+	}
+	want := fmt.Sprintf("codex trial from #%d, on 2 of 5 PRs: 2 findings, 1 addressed (50%%), 0 declined\n", codexTrialFrom)
+	if got := codexTrial(lastReviewed(all, remarks), all, remarks, commits); got != want {
+		t.Errorf("codexTrial = %q, want %q", got, want)
+	}
+}
+
 func TestOutcomesFailsOnUnreadRating(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
