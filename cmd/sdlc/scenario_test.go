@@ -3843,6 +3843,162 @@ func TestScenarioPiSkipsClientRepo(t *testing.T) {
 	}
 }
 
+// In canapay's name no agy runs, whichever way it would: its turn goes to the
+// next bot with no bench on agy, a read asked for by hand finds it is not agy's
+// turn, and ship pushes with its paired and simplify reads skipped, saying so.
+// origin's name is what counts.
+func TestScenarioAgySkipsClientRepo(t *testing.T) {
+	canapay := func(w *world) {
+		w.must(w.dir, "mv", "origin.git", "canapay.git")
+		w.git("remote", "set-url", "origin", w.dir+"/canapay.git")
+	}
+	unread := func(t *testing.T, w *world) {
+		t.Helper()
+		if _, err := os.Stat(w.dir + "/agy-argv"); err == nil {
+			t.Error("agy ran in a client repo")
+		}
+		if data, _ := os.ReadFile(w.dir + "/state/sdlc/benched.tsv"); strings.Contains(string(data), "agy") {
+			t.Errorf("agy was benched: %q", data)
+		}
+	}
+	turn := func(t *testing.T, rotation string) *world {
+		t.Helper()
+		w := newWorld(t)
+		w.epic()
+		w.branch()
+		head := strings.TrimSpace(w.git("rev-parse", "feat"))
+		w.write("state/sdlc/rotation", rotation)
+		w.write("gh/pr-list-open", `[{"number":6,"isDraft":false}]`)
+		w.write("gh/pr-view-6", strings.TrimSuffix(pullHigh(6, ""), "}")+`,"headRefOid":"`+head+`"}`)
+		w.script("agy", agyStub)
+		w.write("agy-answer", agyResult("{\"findings\":0}\n"))
+		canapay(w)
+		return w
+	}
+	t.Run("its turn goes to the next bot", func(t *testing.T) {
+		w := turn(t, "agy\ncubic\n")
+		got, err := w.sdlc("", "sweep", "-t", "0")
+		if err != nil || !strings.Contains(got, "asked cubic") {
+			t.Fatalf("got %v\n%s", err, got)
+		}
+		unread(t, w)
+	})
+	t.Run("sdlc review --pr", func(t *testing.T) {
+		w := turn(t, "agy\n")
+		w.script("claude", noPlugins+`cat > /dev/null
+exit 1`)
+		w.script("pi", piStub) // Claude's failed read leaves it to pi, who reads no client repo either
+		got, err := w.sdlc("", "review", "--pr", "6")
+		if err == nil || !strings.Contains(got, "pi reads no client repo") {
+			t.Fatalf("got %v\n%s", err, got)
+		}
+		unread(t, w)
+	})
+	t.Run("ship's paired and simplify reads", func(t *testing.T) {
+		w, bead := gateWorld(t, `{"findings":0}`)
+		w.write("state/sdlc/rotation", "agy\n")
+		w.script("agy", agyStub)
+		w.write("agy-answer", agyResult("{\"findings\":0}\ndone\n"))
+		canapay(w)
+		got, err := w.sdlc("Ship checks the title.\n\nMeets R1.\n\n- [x] ship reviews first. `TestShip`\n", "ship", "--closes", bead, "--title", "feat: ship gates the push")
+		if err != nil {
+			t.Fatalf("got %v\n%s", err, got)
+		}
+		if !strings.Contains(got, "agy did not read it: "+agyNoClient) || !strings.Contains(w.calls(), "agy did not read it: "+agyNoClient) {
+			t.Errorf("the paired read's skip went unsaid:\n%s\ncalls:\n%s", got, w.calls())
+		}
+		if !strings.Contains(got, "agy: "+agyNoClient) {
+			t.Errorf("the simplify read's skip went unsaid:\n%s", got)
+		}
+		unread(t, w)
+	})
+}
+
+// A read that ends on agy's spent quota, with its exit status 0 or not, benches
+// agy until the reset the error gives, as a limit, with the error as why; the PR
+// goes to the next bot, and a later sweep's quota check, which finds agy usable,
+// neither runs it nor lifts the bench. A quota error with no reset to read, or
+// the words only in agy's answer, is any failed read.
+func TestScenarioAgyQuotaBenchesUntilReset(t *testing.T) {
+	const words = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 127h50m43s."
+	result := func(status, errText, response string) string {
+		e, _ := json.Marshal(map[string]any{"event": "result", "result": map[string]any{"status": status, "response": response, "error": errText}})
+		return `{"event":"init"}` + "\n" + string(e) + "\n"
+	}
+	for name, tt := range map[string]struct {
+		answer string
+		exit   string
+		kind   string
+	}{
+		"quota, exit 0":      {result("ERROR", words, ""), "", limitBench},
+		"quota, exit 3":      {result("ERROR", words, ""), "exit 3", limitBench},
+		"quota, no reset":    {result("ERROR", "Individual quota reached.", ""), "", silentBench},
+		"quota, odd reset":   {result("ERROR", "Individual quota reached. Resets in 5 days.", ""), "", silentBench},
+		"quota, cut unit":    {result("ERROR", "Individual quota reached. Resets in 2months.", ""), "", silentBench},
+		"another error":      {result("ERROR", "not logged in", ""), "", silentBench},
+		"only in its answer": {result("SUCCESS", "", "a plan that quotes: "+words), "", silentBench},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			w.branch()
+			head := strings.TrimSpace(w.git("rev-parse", "feat"))
+			w.write("state/sdlc/rotation", "agy\ncubic\n")
+			w.write("gh/pr-list-open", `[{"number":6,"isDraft":false}]`)
+			w.write("gh/pr-view-6", strings.TrimSuffix(pullHigh(6, ""), "}")+`,"headRefOid":"`+head+`"}`)
+			w.script("agy", agyStub+"\n"+tt.exit)
+			w.write("agy-answer", tt.answer)
+			start := time.Now()
+			got, err := w.sdlc("", "sweep", "-t", "0")
+			if err != nil || !strings.Contains(got, "asked cubic") || !strings.Contains(got, "agy benched until ") {
+				t.Fatalf("got %v\n%s", err, got)
+			}
+			read := func() []string {
+				data, _ := os.ReadFile(w.dir + "/state/sdlc/benched.tsv")
+				f := strings.Split(strings.TrimSpace(string(data)), "\t")
+				if len(f) != 4 || f[0] != "agy" {
+					t.Fatalf("not one bench of agy: %q", data)
+				}
+				return f
+			}
+			f := read()
+			if f[3] != tt.kind {
+				t.Fatalf("kind = %q, want %q: %q", f[3], tt.kind, f)
+			}
+			until, err := time.ParseInLocation(benchStamp, f[1], time.Local)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.kind != limitBench {
+				if until.Before(start.Add(silentFor).Add(-time.Minute)) || until.After(time.Now().Add(silentFor)) {
+					t.Errorf("until %s is not %s from now", f[1], silentFor)
+				}
+				return
+			}
+			left := 127*time.Hour + 50*time.Minute + 43*time.Second
+			if until.Before(start.Add(left).Add(-time.Minute)) || until.After(time.Now().Add(left)) {
+				t.Errorf("until %s is not %s from now", f[1], left)
+			}
+			if f[2] != words || !strings.Contains(got, "agy benched until "+f[1]+": "+words) {
+				t.Errorf("why = %q\n%s", f[2], got)
+			}
+			if said, _ := w.start(); !strings.Contains(said, words) || !strings.Contains(said, "sdlc asks the next bot in turn until then") {
+				t.Errorf("the banner does not say why:\n%s", said)
+			}
+			w.must(w.dir, "rm", "agy-argv")
+			if got, err := w.sdlc("", "sweep", "-t", "0"); err != nil {
+				t.Fatalf("got %v\n%s", err, got)
+			}
+			if _, err := os.Stat(w.dir + "/agy-argv"); err == nil {
+				t.Error("agy ran again while its quota is spent")
+			}
+			if again := read(); again[1] != f[1] || again[3] != limitBench {
+				t.Errorf("a quota check changed the bench: %q, was %q", again, f)
+			}
+		})
+	}
+}
+
 // pi is the last reader, so it stays out while a preferred one can run: a Claude
 // review that posts, or a bot not benched.
 func TestScenarioPiStaysLast(t *testing.T) {

@@ -905,6 +905,22 @@ func TestPiIsToldByItsMark(t *testing.T) {
 	}
 }
 
+// A checkout whose origin cannot be read leaves agy out of the rotation, as a
+// client repo does, and marks it barred so its other reads say why.
+func TestRotationBarsAgyWithNoOrigin(t *testing.T) {
+	t.Cleanup(func() { agyBarred = false })
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	must(t, os.MkdirAll(stateDir(), 0o755))
+	must(t, os.WriteFile(rotationFile(), []byte("agy\ncubic\n"), 0o644))
+	t.Chdir(t.TempDir())
+	if got := readRotation(); len(got) != 1 || got[0].name != "cubic" {
+		t.Errorf("rotation = %v", got)
+	}
+	if !agyBarred {
+		t.Error("agy is not barred")
+	}
+}
+
 // clientRepo reads origin's name in any form of URL, and a checkout that
 // cannot say counts as a client's.
 func TestClientRepo(t *testing.T) {
