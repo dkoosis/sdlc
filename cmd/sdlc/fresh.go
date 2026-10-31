@@ -51,9 +51,12 @@ var reviewWait = 10 * time.Minute
 var reviewModels = map[string]string{"low": "haiku", "medium": "opus", "high": "opus"}
 
 // reviewTools is all the reviewer may run: reads, and the commands its
-// skill names that write nothing. Any other call is refused (dontAsk).
-const reviewTools = "Read,Grep,Glob,Bash(git diff *),Bash(git log *),Bash(git show *),Bash(gh pr diff *),Bash(bd show *)," +
-	"Bash(snipe impact *),Bash(snipe callers *),Bash(snipe tests *),Bash(snipe pack *)"
+// skill names that write nothing. Any other call is refused (dontAsk). bd
+// comments, bd list, gh api and git -C stay off it: each has a form that
+// writes, and a wildcard cannot leave that form out.
+const reviewTools = "Read,Grep,Glob,Bash(git diff *),Bash(git log *),Bash(git show *)," +
+	"Bash(gh pr diff *),Bash(gh pr view *),Bash(gh pr list *),Bash(bd show *),Bash(mnemd recall *)," +
+	"Bash(snipe impact *),Bash(snipe callers *),Bash(snipe tests *),Bash(snipe pack *),Bash(snipe pkg *)"
 
 // finding is one defect the reviewer reports, one JSON object a line, as
 // skills/review/SKILL.md fixes it; the line {"findings":0} says it found none.
