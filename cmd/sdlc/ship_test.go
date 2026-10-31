@@ -177,6 +177,41 @@ func TestShipVerifiesClauses(t *testing.T) {
 	}
 }
 
+// Ship pushes when the pre-push review judges a bead's clause met in its words
+// without its trailing test name, and lists the verdict under the bead's
+// words; a verdict on any other text leaves the clause not judged and stops
+// the push (sdlc-6pf2).
+func TestScenarioShipJudgesClauseWithoutTestName(t *testing.T) {
+	const title = "feat: ship gates the push"
+	setup := func(t *testing.T) (*world, string) {
+		w, bead := gateWorld(t, `{"findings":0}`) // its answer judges "ship reviews first."
+		w.bd("update", bead, "--acceptance", "ship reviews first. `TestShip`")
+		return w, bead
+	}
+	pushed := func(w *world, bead string) bool {
+		rev, _ := w.run(w.dir, "", "git", "--git-dir=origin.git", "rev-parse", "--verify", "-q", bead+"-gate")
+		return rev == w.git("rev-parse", "HEAD")
+	}
+	t.Run("test name dropped", func(t *testing.T) {
+		w, bead := setup(t)
+		got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", title)
+		if err != nil || !pushed(w, bead) || strings.Contains(got, "not judged") {
+			t.Fatalf("a verdict without the test name stopped the push: %v\n%s", err, got)
+		}
+		if c := w.calls(); !strings.Contains(c, "\n- met: ship reviews first. `TestShip`: TestShip; tests: fit\n") {
+			t.Errorf("the body lacks the verdict under the bead's words; calls:\n%s", c)
+		}
+	})
+	t.Run("other text", func(t *testing.T) {
+		w, bead := setup(t)
+		w.write("answer", `{"type":"result","total_cost_usd":0.12,"result":"{\"clause\":\"ship reviews\",\"met\":true,\"proof\":\"p\",\"tests\":\"fit\"}\n{\"findings\":0}"}`+"\n")
+		got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", title)
+		if err == nil || pushed(w, bead) || !strings.Contains(got, "not judged: ship reviews first. `TestShip`") {
+			t.Fatalf("a verdict on other text did not stop the push: %v\n%s", err, got)
+		}
+	})
+}
+
 // A bead's clause may end in the test that proves it, and a pre-push review may
 // judge the clause without that name: its verdict still counts, printed with
 // the bead's words so a --despite can name them. A verdict on any other text
