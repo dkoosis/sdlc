@@ -579,7 +579,8 @@ var (
 // what the branch's reads cost, the findings (this read's and those fixed),
 // and how many were fixed and declined, in the form --outcomes reads back
 // (prePush); the next is the branch's rating (reading.rated). rd is the read
-// itself, for what agy's paired read is set beside.
+// itself, with each P1 and P2 an earlier read found among its findings, for what
+// agy's paired read is set beside: one since fixed is still one Claude made.
 func (s Ship) review(ctx context.Context, branch string, clauses []string) (section, said string, rd reading, refused bool) {
 	rd, err := Review{Base: "origin/main", clauses: clauses, vault: s.vault}.review(ctx)
 	if err != nil { // an outage refuses nothing, but the section shows each clause unjudged
@@ -639,7 +640,11 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 	judged, unmet := s.judged(clauses, rd.verdicts)
 	found.WriteString(unmet)
 	section = fmt.Sprintf("%s, $%.2f: %d findings, %d fixed, %d declined\n%s%s%s", rd.model, st.Spent, len(rd.findings)+fixed, fixed, declined, rd.rated(), listed.String(), judged)
-	return section, found.String() + rd.String() + "\n", rd, refused || unmet != ""
+	said = found.String() + rd.String() + "\n"
+	for _, e := range st.Seen {
+		rd.findings = append(rd.findings, finding{Path: e.Path, Line: e.Line})
+	}
+	return section, said, rd, refused || unmet != ""
 }
 
 // pairedRead is the lines the Pre-push review section gains from agy reading
@@ -649,7 +654,9 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 // lines in was, the open PR's body; a read that did not happen is tried again.
 // It reads in a locked worktree that is then removed, and never refuses the
 // push: it runs after Claude's read has passed, and a read that fails says so
-// here and benches agy (agyFailed). about is what the change means to do.
+// here and benches agy (agyFailed). about is what the change means to do, a PR
+// body; its Pre-push review section stays out, or agy would read Claude's
+// findings before it judges the diff, and the read would measure nothing.
 func pairedRead(ctx context.Context, branch, about string, by reading, was string) string {
 	if kept := pairedLines(was); kept != "" {
 		return kept
@@ -666,6 +673,7 @@ func pairedRead(ctx context.Context, branch, about string, by reading, was strin
 		return pairedUnread + oneLine(err.Error()) + "\n"
 	}
 	defer remove()
+	about, _, _ = strings.Cut(about, "## Pre-push review")
 	r := Review{Base: "origin/main", dir: dir, about: about}
 	rd, err := r.agyReader(ctx)
 	if err != nil {

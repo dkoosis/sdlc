@@ -3565,6 +3565,34 @@ func TestScenarioShipPairsAgy(t *testing.T) {
 			t.Errorf("a failed read went unsaid:\n%s\ncalls:\n%s", got, c)
 		}
 	})
+	t.Run("a finding Claude made and the builder fixed is not agy's alone", func(t *testing.T) {
+		w, bead := setup(t)
+		readAnswers(w, 0.12, `{"path":"cmd/x.go","line":90,"severity":"P2","title":"a wrong sum","body":"b"}`)
+		if got, err := ship(w, bead); err == nil {
+			t.Fatalf("Claude's P2 did not stop the push:\n%s", got)
+		}
+		readAnswers(w, 0.12, `{"findings":0}`)
+		if got, err := ship(w, bead); err != nil || !strings.Contains(w.calls(), "- agy also P2 cmd/x.go:90 a wrong sum\n") {
+			t.Errorf("agy's finding at Claude's earlier place is not also: %v\n%s\ncalls:\n%s", err, got, w.calls())
+		}
+	})
+	t.Run("a retried read is not shown Claude's findings", func(t *testing.T) {
+		w, bead := setup(t)
+		w.script("agy", strings.Replace(agyStub, `cat > "$WORLD/agy-in"`, `tee -a "$WORLD/agy-all" > "$WORLD/agy-in"`, 1))
+		j, _ := json.Marshal([]map[string]any{{"number": 9, "body": "The change means this.\n\n## Pre-push review\n\nopus, $0.12: 1 findings, 0 fixed, 0 declined\n- P3 cmd/x.go:2 what claude found\nagy did not read it: benched\n"}})
+		w.write("gh/pr-list-open", string(j))
+		got, err := w.sdlc("", "ship", "--closes", bead, "--title", "feat: ship gates the push")
+		if err != nil {
+			t.Fatalf("got %v\n%s", err, got)
+		}
+		in, _ := os.ReadFile(w.dir + "/agy-all")
+		if !strings.Contains(string(in), "The change means this.") || strings.Contains(string(in), "what claude found") {
+			t.Errorf("want the PR's words and none of Claude's findings: %s", in)
+		}
+		if c := w.calls(); !strings.Contains(c, "- agy only P2 cmd/x.go:90 a wrong sum\n") || strings.Contains(c, "agy did not read it") {
+			t.Errorf("the retry's lines are not in the body:\n%s", c)
+		}
+	})
 	t.Run("a later push keeps the first read", func(t *testing.T) {
 		w, bead := setup(t)
 		const first = "agy gemini-4-argon-high, read 2026-10-31T12:00:00Z: 1 findings, 1 Claude's read did not make\n- agy only P2 cmd/x.go:7 the first read\n"
