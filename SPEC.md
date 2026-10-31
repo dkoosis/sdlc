@@ -272,6 +272,10 @@ Check: `TestBuildPrompt` finds the rule in what a builder is told, and `TestSkil
 
 Check: `TestBuildPrompt` and `TestSkillsCarryTheBoundaryRule` find the rule where builders and reviewers read it; the pre-push review reports a fake that breaks it as `under:` in its clause's verdict.
 
+**R40.** CI MUST run the scenario tests on every PR while they catch what `make check` misses.
+
+Check: `.github/workflows/check.yml` runs `make audit` on `pull_request`, and the PR's check run shows it. REVIEWERS.md, Scenario tests on PRs, says how the count is made after 30 PRs.
+
 ### Working while dk is away
 
 **R18.** `sdlc sweep`, when called, works through the open PRs, then the beads:
