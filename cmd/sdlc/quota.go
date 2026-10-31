@@ -90,9 +90,10 @@ func candidateLines(ctx context.Context) [][]string {
 			}
 			for line := range strings.SplitSeq(out, "\n") {
 				if f := strings.Fields(line); len(f) > 0 {
-					p.models[f[0]] = true
 					if h == "pi" && len(f) > 1 {
 						p.models[f[0]+"/"+f[1]] = true
+					} else {
+						p.models[f[0]] = true
 					}
 				}
 			}
@@ -101,14 +102,15 @@ func candidateLines(ctx context.Context) [][]string {
 	wg.Wait()
 	var lines [][]string
 	for _, c := range candidateList {
-		p, state, note := got[c.harness], "usable", "listed by "+strings.Join(candidateProbes[c.harness], " ")
+		probe := strings.Join(candidateProbes[c.harness], " ")
+		p, state, note := got[c.harness], "usable", "listed by "+probe
 		switch {
 		case errors.Is(p.err, exec.ErrNotFound):
 			state, note = "missing", c.harness+" is not installed"
 		case p.err != nil:
-			state, note = "unknown", strings.Join(candidateProbes[c.harness], " ")+": "+p.why
+			state, note = "unknown", probe+": "+p.why
 		case !p.models[c.model]:
-			state, note = "missing", c.model+" is not in "+strings.Join(candidateProbes[c.harness], " ")
+			state, note = "missing", c.model+" is not in "+probe
 		}
 		note = strings.NewReplacer("\t", " ", "\n", " ").Replace(note)
 		lines = append(lines, []string{c.name, c.harness, c.model, state, note})
