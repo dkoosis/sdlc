@@ -596,9 +596,12 @@ esac`)
 	}
 }
 
+// The bead is claimed by a sweep, not this session: bd refuses a plain close
+// of a bead another actor holds, and a merged PR is the fact (sdlc-4ojl).
 func TestScenarioMerge(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic()
+	w.must(w.work, "env", "BEADS_ACTOR=sweep-1", "bd", "update", bead, "--claim")
 	w.branch()
 	w.write("gh/pr-view-7", pull(7, "What.\n\nCloses: "+bead+"\n"))
 	w.git("push", "-q", "origin", "feat:main") // GitHub squashes the PR into main
@@ -1695,10 +1698,12 @@ case "$p" in "Check epic"*) echo "$p" > "$WORLD/check-prompt"; echo >> "$WORLD/c
 }
 
 // A PR dk merged on GitHub, with no banner since, leaves its bead open; the
-// sweep closes it and does not build it (sdlc-sow.21).
+// sweep closes it and does not build it (sdlc-sow.21), even while a session
+// that has gone still holds it (sdlc-4ojl).
 func TestScenarioSweepClosesMerged(t *testing.T) {
 	w := newWorld(t)
 	epic, bead := w.epic()
+	w.must(w.work, "env", "BEADS_ACTOR=other-session", "bd", "update", bead, "--claim")
 	w.write("gh/pr-list-merged", `[{"number":180,"title":"fix: x","baseRefName":"main","body":"Closes: `+bead+`\n"}]`)
 	w.script("claude", noPlugins+`grep -q "^Build bead" && touch "$WORLD/built"
 bd close `+epic+` >/dev/null`)

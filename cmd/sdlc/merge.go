@@ -237,9 +237,11 @@ func closeReason(p pr) string {
 	return "Merged as PR " + strconv.Itoa(p.Number) + ": " + p.Title
 }
 
-// closeBead closes bead id, which the merged p closes.
+// closeBead closes bead id, which the merged p closes. The merge is the fact,
+// so it forces the close: bd refuses a bead another actor holds, and a sweep or
+// another session often still holds this one.
 func closeBead(ctx context.Context, p pr, id string) error {
-	if _, err := command(ctx, "bd", "close", id, "--reason", closeReason(p)); err != nil {
+	if _, err := command(ctx, "bd", "close", id, "--force", "--reason", closeReason(p)); err != nil {
 		return fmt.Errorf("#%d merged, but %s is not closed: %w", p.Number, id, err)
 	}
 	return nil
