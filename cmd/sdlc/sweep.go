@@ -728,12 +728,12 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 	if _, err := command(ctx, "git", "-C", dir, "fetch", "-q", "origin", p.Branch); err == nil {
 		_, _ = command(ctx, "git", "-C", dir, "merge", "-q", "--ff-only", "FETCH_HEAD")
 	}
-	wip := func() bool {
-		subject, _ := command(context.WithoutCancel(ctx), "git", "-C", dir, "log", "-1", "--format=%s")
-		return strings.HasPrefix(subject, "wip: ")
+	stops, onTop := fixStops(ctx, dir)
+	if stops >= 2 {
+		return atLimit + " twice; fix it in a session"
 	}
 	_, prompt := fixPrompt(p)
-	if wip() {
+	if onTop {
 		prompt = "An earlier builder was stopped at the time limit. Its work is the wip commit on top of this branch: read it and go on from it.\n" + prompt
 	}
 	fail, _ := s.runBuilder(ctx, out, dir, "pr-"+n, prompt)
@@ -752,7 +752,7 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 	if leftChanges(back, dir) {
 		return errLeft.Error()
 	}
-	if strings.HasPrefix(fail, atLimit) && wip() {
+	if _, onTop := fixStops(back, dir); strings.HasPrefix(fail, atLimit) && onTop {
 		fail += "; its work is a wip commit on " + p.Branch
 	}
 	watchChecks(ctx, n) // the next round reads what CI said
@@ -952,6 +952,19 @@ func keep(ctx context.Context, dir string, b bead, stops int, short bool) string
 		return line + "; not reopened: " + err.Error()
 	}
 	return line
+}
+
+// fixStops is how many wip commits builders fixing a PR the time limit
+// stopped left on the branch in dir, and whether its last commit is one.
+func fixStops(ctx context.Context, dir string) (stops int, onTop bool) {
+	subjects, _ := command(ctx, "git", "-C", dir, "log", "--format=%s", "refs/remotes/origin/main..HEAD")
+	for i, subject := range strings.Split(subjects, "\n") {
+		if strings.HasPrefix(subject, "wip: PR #") {
+			stops++
+			onTop = onTop || i == 0
+		}
+	}
+	return stops, onTop
 }
 
 // commitStopped commits what a builder the time limit stopped left in dir,

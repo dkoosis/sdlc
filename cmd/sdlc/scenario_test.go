@@ -2298,7 +2298,8 @@ exec sleep 1000`)
 
 // A builder fixing a PR, stopped at the time limit, leaves its work as a wip
 // commit on the PR's branch, so the sweep goes on, and the next builder of
-// that PR is told of it (sdlc-4w9t).
+// that PR is told of it. After two, the sweep runs no builder on that PR and
+// names it for a session (sdlc-4w9t).
 func TestScenarioSweepKeepsStoppedFix(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
@@ -2325,6 +2326,11 @@ exec sleep 1000`)
 	}
 	if prompts, _ := os.ReadFile(w.dir + "/prompts"); !strings.Contains(string(prompts), "Its work is the wip commit on top of this branch") {
 		t.Errorf("the second builder was not told of the wip commit:\n%s", prompts)
+	}
+	must(t, os.Remove(w.dir+"/prompts"))
+	got, err = w.sdlc("", "sweep", "-t", "0", "--minutes", "0.01")
+	if _, ran := os.Stat(w.dir + "/prompts"); err != nil || ran == nil || !strings.Contains(got, "stopped at the time limit twice; fix it in a session") {
+		t.Errorf("third sweep: %v\n%s", err, got)
 	}
 }
 
