@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"flag"
@@ -1068,12 +1069,54 @@ cat "$WORLD/answer"`)
 	return w, bead
 }
 
+// fixed commits a change to path, as a builder's fix of a finding there does.
+func (w *world) fixed(path string) {
+	was, _ := os.ReadFile(w.work + "/" + path)
+	w.write("work/"+path, cmp.Or(string(was), "package main\n")+"// fixed "+w.git("rev-parse", "HEAD")+"\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "fix")
+}
+
 // readAnswers sets the next pre-push review to answer a at cost, with the
 // gate's clause judged met.
 func readAnswers(w *world, cost float64, a string) {
 	a += "\n" + `{"clause":"ship reviews first.","met":true,"proof":"TestShip","tests":"fit"}`
 	e, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 1000, "total_cost_usd": cost, "result": a})
 	w.write("answer", string(e)+"\n")
+}
+
+// A pre-push review after the branch's first is told the commit the last read
+// reached and each earlier finding; after a rebase it is told neither and
+// reads the whole diff (R26).
+func TestScenarioShipReadsOnlyTheChange(t *testing.T) {
+	const a = `{"path":"a.go","line":10,"severity":"P2","title":"X","body":"x"}`
+	w, bead := gateWorld(t, a)
+	w.script("claude", noPlugins+`cat > "$WORLD/prompt"
+cat "$WORLD/answer"`)
+	prompt := func() string { p, _ := os.ReadFile(w.dir + "/prompt"); return string(p) }
+	ship := func() error {
+		_, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push")
+		return err
+	}
+	_ = ship()
+	if p := prompt(); strings.Contains(p, "This is a later read") {
+		t.Fatalf("a first read was told it is a later one:\n%s", p)
+	}
+	first := w.git("rev-parse", "HEAD")
+	w.fixed("cmd/y.go")
+	readAnswers(w, 0.12, `{"findings":0}`)
+	if err := ship(); err == nil {
+		t.Error("a later read that left out a finding in an untouched file let the push through")
+	}
+	if p := prompt(); !strings.Contains(p, "The earlier read reached "+first) || !strings.Contains(p, "Earlier finding: a.go:10 X\n") {
+		t.Errorf("a later read lacks the commit or the finding:\n%s", p)
+	}
+	w.git("reset", "-q", "--hard", "HEAD~2")
+	w.fixed("cmd/y.go")
+	_ = ship()
+	if p := prompt(); strings.Contains(p, "This is a later read") {
+		t.Errorf("a read after a rebase was told it is a later one:\n%s", p)
+	}
 }
 
 // Ship knows a pre-push finding across reads by its file and nearby line,
@@ -1099,6 +1142,7 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 		if got, err := ship(w, bead); err == nil {
 			t.Fatalf("A did not stop the push:\n%s", got)
 		}
+		w.fixed("a.go")
 		readAnswers(w, 0.12, b)
 		if got, err := ship(w, bead, "Y: it stands"); err != nil {
 			t.Fatalf("a declined B stopped the push: %v\n%s", err, got)
@@ -1126,6 +1170,7 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 		if got, err := ship(w, bead); err == nil {
 			t.Fatalf("A did not stop the push:\n%s", got)
 		}
+		w.fixed("a.go")
 		readAnswers(w, 0.12, `{"path":"a.go","line":12,"severity":"P3","title":"Z","body":"z"}`)
 		if got, err := ship(w, bead); err != nil {
 			t.Fatalf("a P3 stopped the push: %v\n%s", err, got)
@@ -1382,6 +1427,7 @@ func TestScenarioShipRefusesUnreviewed(t *testing.T) {
 		if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err == nil {
 			t.Fatalf("a P2 found on a later read did not stop the push:\n%s", got)
 		}
+		w.fixed("cmd/y.go")
 		answer(`{"findings":0}`)
 		if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err != nil || !strings.Contains(w.calls(), "pr edit 9 --body "+shape+"\n## Pre-push review\n\nopus, $0.48: 2 findings, 2 fixed, 0 declined\n") {
 			t.Errorf("a review that found none did not ship with 'none found': %v\n%s\ncalls:\n%s", err, got, w.calls())
@@ -3758,6 +3804,7 @@ func TestScenarioShipPairsAgy(t *testing.T) {
 		if got, err := ship(w, bead); err == nil {
 			t.Fatalf("Claude's P2 did not stop the push:\n%s", got)
 		}
+		w.fixed("cmd/x.go")
 		readAnswers(w, 0.12, `{"findings":0}`)
 		if got, err := ship(w, bead); err != nil || !strings.Contains(w.calls(), "- agy also P2 cmd/x.go:90 a wrong sum\n") {
 			t.Errorf("agy's finding at Claude's earlier place is not also: %v\n%s\ncalls:\n%s", err, got, w.calls())
