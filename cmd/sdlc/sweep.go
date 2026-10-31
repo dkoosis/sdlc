@@ -770,8 +770,9 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 // why it failed, if it did, and its time and cost. Its output goes to a log
 // named name under the state directory as it arrives, so tail -f shows
 // progress. A builder past s.Minutes, or silent for s.Silence, is stopped,
-// whatever builder it is, with what it started; s.Dollars is Claude's own flag, and past it claude exits non-zero, a
-// failed builder. What it cost goes to the sweep's status.
+// whatever builder it is, with what it started; s.Dollars is Claude's own
+// flag, and past it claude exits non-zero, a failed builder. What it cost goes
+// to the sweep's status.
 func (s Sweep) runBuilder(ctx context.Context, out io.Writer, dir, name, prompt string) (fail, took string) {
 	log := sweepLog(name)
 	_ = os.MkdirAll(filepath.Dir(log), 0o755) // Create says why if it failed
@@ -1003,7 +1004,8 @@ func keep(ctx context.Context, dir string, b bead, why string, stops int, short 
 	return line
 }
 
-// fixStops is how many wip commits builders fixing a PR a limit stopped left on the branch in dir, and whether its last commit is one.
+// fixStops is how many wip commits builders fixing a PR a limit stopped left
+// on the branch in dir, and whether its last commit is one.
 func fixStops(ctx context.Context, dir string) (stops int, onTop bool) {
 	subjects, _ := command(ctx, "git", "-C", dir, "log", "--format=%s", "refs/remotes/origin/main..HEAD")
 	for i, subject := range strings.Split(subjects, "\n") {
