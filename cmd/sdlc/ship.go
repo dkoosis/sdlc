@@ -1022,11 +1022,15 @@ func piStandsIn(ctx context.Context, p pr, out map[string]bool, said string) (st
 // removes after, on each of piModels until one answers, and posts what it finds
 // as one review. It says what it posted, with what it cost. In a client repo
 // it runs nothing, and with no answer from any model it posts nothing: in
-// both, p says that no reviewer was free (noneFree). What it cost counts a
-// model that billed and then failed.
+// both, p says that no reviewer was free (noneFree), and with every model
+// failed pi is benched for silentFor. What it cost counts a model that billed
+// and then failed.
 func piReview(ctx context.Context, p pr) (string, float64) {
 	if clientRepo(ctx) {
 		return noneFree(ctx, p, "pi reads no client repo"), 0
+	}
+	if benched(time.Now())[pi.name] {
+		return noneFree(ctx, p, "pi's models failed and it is benched"), 0
 	}
 	dir, remove, err := headWorktree(ctx, p)
 	if err != nil {
@@ -1054,7 +1058,10 @@ func piReview(ctx context.Context, p pr) (string, float64) {
 			return said, spent
 		}
 	}
-	return said + noneFree(ctx, p, "pi's models failed"), spent
+	// a pass that bills and fails is not bought again by each sweep, as a
+	// failed agy read is not; the note says what it cost, as no review will
+	writeBench(bench{name: pi.name, until: time.Now().Add(silentFor).Local().Format(benchStamp), why: "its models failed on " + p.name(), kind: silentBench})
+	return said + noneFree(ctx, p, fmt.Sprintf("pi's models failed, for $%.2f", spent)), spent
 }
 
 // noneFreeNote starts the comment that says no reviewer was free for a PR.

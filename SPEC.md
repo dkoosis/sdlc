@@ -226,7 +226,7 @@ Check: `TestRate`, `TestRules`, `TestRulesSince` and `TestScenarioRating`; `gh p
 - A check that fails or returns something unexpected is unknown: never usable, and it benches no one.
 - agy shows no quota and no vendor is read, so its check is usable, even when agy is logged out, and it counts as under pace until it is benched. A review run that fails, or that prints no findings to read, benches it for four hours and passes the PR to the next in turn; `{"findings":0}` is a review, not a failure.
 - Claude, as the pre-push review (R26) or a Claude review, is always free.
-- pi is not a bot: it is benched by no one and no quota is read. A read that fails passes to its next model.
+- pi is not a bot and no quota is read. A read that fails passes to its next model; with every model failed, pi is benched for four hours.
 
 The banner MUST read the last check and call no vendor. It MUST say once when a bot is benched or its check is unknown, with the cause and what to do, and show a pace line only while a bot is over pace. No check spends money, changes a vendor setting or prints a key.
 
