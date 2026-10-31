@@ -1003,7 +1003,7 @@ func agyFailed(ctx context.Context, what string, err error) (said string, failed
 
 // agyQuotaOut is agy's error when its quota is spent: "Individual quota
 // reached. ... Resets in 127h50m43s."
-var agyQuotaOut = regexp.MustCompile(`quota reached.*Resets in ([0-9hms]+)`)
+var agyQuotaOut = regexp.MustCompile(`quota reached.*Resets in ([0-9hms]+)\b`)
 
 // agySpent is how long until agy's quota resets, and agy's words for it, when
 // the read that ended in err ended on agyQuotaOut in the result its log, named

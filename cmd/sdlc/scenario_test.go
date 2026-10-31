@@ -3862,6 +3862,7 @@ func TestScenarioAgyQuotaBenchesUntilReset(t *testing.T) {
 		"quota, exit 3":      {result("ERROR", words, ""), "exit 3", limitBench},
 		"quota, no reset":    {result("ERROR", "Individual quota reached.", ""), "", silentBench},
 		"quota, odd reset":   {result("ERROR", "Individual quota reached. Resets in 5 days.", ""), "", silentBench},
+		"quota, cut unit":    {result("ERROR", "Individual quota reached. Resets in 2months.", ""), "", silentBench},
 		"another error":      {result("ERROR", "not logged in", ""), "", silentBench},
 		"only in its answer": {result("SUCCESS", "", "a plan that quotes: "+words), "", silentBench},
 	} {
