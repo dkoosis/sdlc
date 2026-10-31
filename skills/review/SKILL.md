@@ -41,8 +41,8 @@ When you are told this is a later read, an earlier read judged the branch up
 to the commit you are given. Step 1's diff is `git diff <commit>..HEAD`; skip
 steps 2 and 3. Judge those lines and what they affect, and leave the rest.
 Read each earlier finding's line at HEAD; print it again, with its title, if
-it still holds, because one you do not print counts as fixed and no longer
-stops the push. Judge every clause you are given as usual.
+it still holds, because one you do not print in a file the commits touched
+counts as fixed and no longer stops the push. Judge every clause you are given as usual.
 
 ## A finding
 

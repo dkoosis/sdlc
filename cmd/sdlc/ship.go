@@ -631,28 +631,54 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		}
 		e := &st.Seen[i]
 		e.Line = f.Line // lines shift with each fix
+		e.Open = true
 		if !slices.Contains(e.Titles, f.Title) {
 			e.Titles = append(e.Titles, f.Title)
 		}
 		if why, ok := s.declined(e.Titles...); ok {
 			declined++
+			e.Open = false
 			fmt.Fprintf(&listed, "- declined %s: %s\n", at, why)
 		} else {
 			refused = true
 			fmt.Fprintf(&found, "%s\n  %s\n", at, f.Body)
 		}
 	}
-	j, _ := json.Marshal(st)
-	_ = os.WriteFile(answered, j, 0o644) // unwritten, they go uncounted
-	fixed := 0
-	for _, again := range still {
-		if !again {
+	// A later read does not see a file no commit touched, so a finding left
+	// open there stands, printed or not (R26).
+	touched := map[string]bool{}
+	if r.since != "" {
+		names, _ := command(ctx, "git", "diff", "--name-only", r.since+"..HEAD")
+		for name := range strings.Lines(names) {
+			touched[strings.TrimSpace(name)] = true
+		}
+	}
+	fixed, stands := 0, 0
+	for i, again := range still {
+		e := &st.Seen[i]
+		switch {
+		case again:
+		case r.since != "" && e.Open && !touched[e.Path]:
+			stands++
+			at := fmt.Sprintf("%s:%d %s", e.Path, e.Line, e.Titles[len(e.Titles)-1])
+			if why, ok := s.declined(e.Titles...); ok {
+				declined++
+				e.Open = false
+				fmt.Fprintf(&listed, "- declined %s: %s\n", at, why)
+			} else {
+				refused = true
+				fmt.Fprintf(&found, "%s\n  an earlier read found it and no commit since touched its file\n", at)
+			}
+		default:
+			e.Open = false
 			fixed++
 		}
 	}
+	j, _ := json.Marshal(st)
+	_ = os.WriteFile(answered, j, 0o644) // unwritten, they go uncounted
 	judged, unmet := s.judged(clauses, rd.verdicts)
 	found.WriteString(unmet)
-	section = fmt.Sprintf("%s, $%.2f: %d findings, %d fixed, %d declined\n%s%s%s", rd.model, st.Spent, len(rd.findings)+fixed, fixed, declined, rd.rated(), listed.String(), judged)
+	section = fmt.Sprintf("%s, $%.2f: %d findings, %d fixed, %d declined\n%s%s%s", rd.model, st.Spent, len(rd.findings)+fixed+stands, fixed, declined, rd.rated(), listed.String(), judged)
 	said = found.String() + rd.String() + "\n"
 	for _, e := range st.Seen {
 		rd.findings = append(rd.findings, finding{Path: e.Path, Line: e.Line})
@@ -781,6 +807,7 @@ type seen struct {
 	Path   string
 	Line   int
 	Titles []string
+	Open   bool // the last read found it
 }
 
 // is reports whether f is the finding e: in its file, within 10 lines.
