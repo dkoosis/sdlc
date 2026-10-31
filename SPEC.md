@@ -125,7 +125,7 @@ Check: `TestSpecChecksExist`.
 
 **R9.** When dk asks, at the end of a session, alignment MUST be checked upward (does the epic still serve the North Star?) and downward (do its beads add up to the epic?). `/sdlc:wrap` asks both, over what `sdlc wrap` lists the session changed.
 
-Check: `skills/wrap/SKILL.md` asks both; `TestScenarioWrap` has wrap list the session's changes.
+Check: `skills/wrap/SKILL.md` asks both; `TestScenarioWrap` has wrap list a Claude session's changes, `TestScenarioWrapCodex` a Codex session's.
 
 **R10.** Each epic MUST say which North Star measure it means to move. Alignment is partly calculated and partly judgment, and SHOULD be directional, not falsely precise.
 
