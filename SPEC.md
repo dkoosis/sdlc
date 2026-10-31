@@ -256,12 +256,21 @@ Check: `TestAddressed`, `TestEscapes`, `TestRework`, `TestOutcomesFailsOnUnreadR
 - The builder MAY write the tests: the acceptance criteria, then tests, then code, until green.
 - The reviewer MUST start from the acceptance criteria, not the builder's tests.
 - The reviewer MUST judge both the code and whether the tests under- or over-specify each clause.
+- The reviewer's `tests` field MUST say `low:` for a test below the boundary (R38), naming the case to add there, and `under:` naming the boundary case missing.
 - The reviewer MUST read the tests as run, since `make check` runs them just before the pre-push review.
 - The reviewer MAY add independent tests.
 - The builder MUST NOT change the reviewer's tests or evidence to make the change pass.
 - Tests written first by a separate author are an escalation for high-risk work, not the default.
 
-Check: `TestShipVerifiesClauses`, `TestReviewModel`, `TestFindings`: the pre-push review judges each acceptance clause, and a clause not met or not judged stops the push unless declined. A pre-push review that cannot run refuses nothing, as R22's cold read, and the section lists each clause not judged (`TestScenarioShipRefusesUnreviewed`). sdlc ship alone writes the PR body's `Pre-push review` section.
+Check: `TestShipVerifiesClauses`, `TestReviewModel`, `TestFindings`: the pre-push review judges each acceptance clause, and a clause not met or not judged stops the push unless declined. A pre-push review that cannot run refuses nothing, as R22's cold read, and the section lists each clause not judged (`TestScenarioShipRefusesUnreviewed`). sdlc ship alone writes the PR body's `Pre-push review` section. `TestFindings` accepts a verdict whose `tests` starts `low:`, and `TestSkillsCarryTheBoundaryRule` finds that field in `skills/review`.
+
+**R38.** A builder MUST test at the highest boundary that proves the behaviour: the binary's `run()`, else the exported API. It MUST test an internal function only for a parser, an injected fault or a race, and MUST add a case to a boundary test before adding a test.
+
+Check: `TestBuildPrompt` finds the rule in what a builder is told, and `TestSkillsCarryTheBoundaryRule` finds it in `skills/task` and `skills/review`.
+
+**R39.** Each fake of an external system MUST have a contract test against the real thing, or a stated reason it cannot.
+
+Check: `TestBuildPrompt` and `TestSkillsCarryTheBoundaryRule` find the rule where builders and reviewers read it; the pre-push review reports a fake that breaks it as `under:` in its clause's verdict.
 
 ### Working while dk is away
 

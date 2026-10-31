@@ -9,6 +9,22 @@ import (
 	"testing"
 )
 
+// Who writes a test and who judges it each get the boundary rule from sdlc,
+// since a builder loads no other plugin (SPEC R38, R39, R26).
+func TestSkillsCarryTheBoundaryRule(t *testing.T) {
+	for path, wants := range map[string][]string{
+		"skills/task/SKILL.md":   {"highest boundary", "only for a parser, an injected fault or a race", "contract test"},
+		"skills/review/SKILL.md": {"highest boundary", "only for a parser, an injected fault or a race", "contract test", "`low:`"},
+	} {
+		text := strings.Join(strings.Fields(readRepoFile(t, path)), " ")
+		for _, want := range wants {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s lacks %q", path, want)
+			}
+		}
+	}
+}
+
 // The task recipe's exemplar is a bead body written for Claude (sdlc-4na,
 // R22): a Meets: line names requirements by number, no heading says What,
 // and no paragraph (a run of non-blank lines that is not a heading or a

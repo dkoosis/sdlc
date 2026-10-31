@@ -38,6 +38,7 @@ func TestFindings(t *testing.T) {
 		{"prose around it", "Here is what I found:\n```\n" + p1 + "\n```", 1, true},
 		{"none", `{"findings":0}`, 0, true},
 		{"verdicts alone", `{"clause":"a.","met":false,"proof":"p","tests":"fit"}`, 0, true},
+		{"verdict with a test below the boundary", `{"clause":"a.","met":true,"proof":"p","tests":"low: add a row to TestRun"}`, 0, true},
 		{"verdict without proof", `{"clause":"a.","met":true,"tests":"fit"}`, 0, false},
 		{"verdict without tests", `{"clause":"a.","met":true,"proof":"p"}`, 0, false},
 		{"bad verdict beside a finding", p1 + "\n" + `{"clause":"a.","met":true,"proof":"p","tests":"Fit."}`, 1, true},

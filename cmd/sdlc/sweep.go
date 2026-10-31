@@ -641,7 +641,11 @@ func narrate(stream io.Reader, out io.Writer) (took, result string, cost float64
 func buildPrompt(b bead, terms string) string {
 	return "Build bead " + b.ID + " (" + b.Title + ") through to its PR. No one is watching, so ask no questions.\n" +
 		"1. Start it: sdlc start " + b.ID + ". It prints the bead, claims it and makes its branch from origin/main in the worktree whose path it prints; work there.\n" +
-		"2. Write the tests its acceptance criteria name, then the code, until make check passes.\n" +
+		"2. Write the tests its acceptance criteria name, then the code, until make check passes. " +
+		"Test at the highest boundary that proves the behaviour: the binary's run(), else the exported API. " +
+		"Test an internal function only for a parser, an injected fault or a race. " +
+		"Add a case to a boundary test before adding a test. " +
+		"Each fake of an external system has a contract test against the real thing, or a stated reason it cannot.\n" +
 		"3. Stage the work, write its message and body with /sdlc:ship, and commit and open the PR: sdlc ship --commit <file> --closes " + b.ID + ". Do not merge it. " + shipGate + "\n" +
 		"4. If it cannot be built without a decision from dk, build nothing; add a comment saying what is needed: bd comments add " + b.ID + " \"…\".\n" +
 		"Leave no uncommitted changes.\n" + terms

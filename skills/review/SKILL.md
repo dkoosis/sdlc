@@ -63,7 +63,16 @@ your verdict, not the builder's (SPEC.md R26). Start from the clause, not
 from the builder's tests: find the code that makes it true, then the tests
 that claim it, and say whether they test less than the clause asks (under)
 or pin more than it asks (over). `make check` has passed, so the tests run
-green. A clause is met only when the code, a test or a command's output
+green.
+
+A test belongs at the highest boundary that proves the behaviour: the
+binary's `run()`, else the exported API, and on an internal function only for a
+parser, an injected fault or a race. A test below that is `low:`, naming the
+case to add at the boundary; `under:` names the boundary case missing, as it
+does for a fake of an external system with no contract test against the real
+thing and no stated reason it cannot have one.
+
+A clause is met only when the code, a test or a command's output
 shows it; a clause only dk can judge is not met, with that as its proof.
 
 ## The output
@@ -73,7 +82,7 @@ before or after, no code fence. `path` is from the repo root, `line` is in
 HEAD's file, `title` is the defect in a few words, and `body` is its
 trigger, what goes wrong and the line quoted. A clause's line copies the
 clause word for word; `proof` names the test, output or line that shows
-it, or what is missing; `tests` is `fit`, or `under:` or `over:` and why.
+it, or what is missing; `tests` is `fit`, or `under:`, `over:` or `low:` and why.
 A clause no test could check, such as a doc's wording, is `fit`; any other
 word drops the verdict and the clause shows as not judged.
 
