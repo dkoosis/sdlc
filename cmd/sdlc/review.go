@@ -1510,21 +1510,30 @@ func (r Review) changed(ctx context.Context) (string, error) {
 // next, as provider/model (decision 2363449bae7a).
 var piModels = []string{"alibaba-cloud/kimi-k3", "alibaba-cloud/deepseek-v4-pro"}
 
-// clientRepos are the repos whose code does not go to a model pi or agy
-// reaches: canapay is Canopy Fund's payment code (decision 2363449bae7a).
-var clientRepos = []string{"canapay"}
+// clientOwners and clientRepos say whose code does not go to a model pi or agy
+// reaches (decision 2363449bae7a). An owner covers each repo it holds, so a new
+// one needs no change: lifund's and Powerhouse Arts'. A name covers only that
+// repo, as dk's account also holds his own: canapay is Canopy Fund's payment
+// code.
+var (
+	clientOwners = []string{"livelihoodimpactfund", "lifundorg", "powerhousearts"}
+	clientRepos  = []string{"canapay"}
+)
 
-// clientRepo is whether this checkout's origin is one of clientRepos. A
-// checkout that cannot say counts as one, so client code never leaves on a
-// failed read.
+// clientRepo is whether this checkout's origin is a client's: its owner is in
+// clientOwners, or its name in clientRepos. A checkout that cannot say counts
+// as one, so client code never leaves on a failed read.
 func clientRepo(ctx context.Context) bool {
 	url, err := command(ctx, "git", "remote", "get-url", "origin")
 	if err != nil {
 		return true
 	}
-	url = strings.TrimRight(strings.TrimSpace(url), "/")
-	name := strings.TrimSuffix(url[strings.LastIndexAny(url, "/:")+1:], ".git")
-	return slices.Contains(clientRepos, strings.ToLower(name))
+	parts := strings.FieldsFunc(strings.ToLower(strings.TrimSpace(url)), func(r rune) bool { return r == '/' || r == ':' })
+	if len(parts) < 2 {
+		return true
+	}
+	owner, name := parts[len(parts)-2], strings.TrimSuffix(parts[len(parts)-1], ".git")
+	return slices.Contains(clientOwners, owner) || slices.Contains(clientRepos, name)
 }
 
 // piReader is pi on model on the diff of HEAD against r.Base in r.dir. Its
