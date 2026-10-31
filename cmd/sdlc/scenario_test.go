@@ -1098,17 +1098,12 @@ cat "$WORLD/answer"`)
 		_, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push")
 		return err
 	}
-	commit := func() {
-		w.write("work/cmd/y.go", "package main\n// "+w.git("rev-parse", "HEAD")+"\n")
-		w.git("add", "-A")
-		w.git("commit", "-q", "-m", "fix")
-	}
 	_ = ship()
 	if p := prompt(); strings.Contains(p, "This is a later read") {
 		t.Fatalf("a first read was told it is a later one:\n%s", p)
 	}
 	first := w.git("rev-parse", "HEAD")
-	commit()
+	w.fixed("cmd/y.go")
 	readAnswers(w, 0.12, `{"findings":0}`)
 	if err := ship(); err == nil {
 		t.Error("a later read that left out a finding in an untouched file let the push through")
@@ -1117,7 +1112,7 @@ cat "$WORLD/answer"`)
 		t.Errorf("a later read lacks the commit or the finding:\n%s", p)
 	}
 	w.git("reset", "-q", "--hard", "HEAD~2")
-	commit()
+	w.fixed("cmd/y.go")
 	_ = ship()
 	if p := prompt(); strings.Contains(p, "This is a later read") {
 		t.Errorf("a read after a rebase was told it is a later one:\n%s", p)

@@ -600,7 +600,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 			r.since, r.earlier = st.Read, st.Seen
 		}
 	}
-	head, headErr := command(ctx, "git", "rev-parse", "HEAD")
+	head, _ := command(ctx, "git", "rev-parse", "HEAD") // "" gets the next read a whole one
 	rd, err := r.review(ctx)
 	if err != nil { // an outage refuses nothing, but the section shows each clause unjudged
 		judged, _ := s.judged(clauses, nil)
@@ -610,9 +610,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		return rd.rated(), "", rd, false // nothing ran, so nothing to say
 	}
 	st.Spent += rd.cost
-	if st.Read = head; headErr != nil {
-		st.Read = "" // the next read reads the whole diff
-	}
+	st.Read = head
 	still := make([]bool, len(st.Seen)) // whether this read found it again
 	var found, listed strings.Builder
 	declined := 0
