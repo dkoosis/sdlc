@@ -1737,6 +1737,17 @@ exec `+bd+` "$@"`)
 	if _, err := os.Stat(w.dir + "/built"); err == nil {
 		t.Error("the sweep built a bead whose PR has merged")
 	}
+
+	// a merged PR does not close a parent over its open children (sdlc-4ojl)
+	w = newWorld(t)
+	epic, _ := w.epic()
+	w.write("gh/pr-list-merged", `[{"number":181,"title":"fix: y","baseRefName":"main","body":"Closes: `+epic+`\n"}]`)
+	if got, _ := w.sdlc("", "sweep"); !strings.Contains(got, "#181 merged, but "+epic+" is not closed") {
+		t.Fatalf("got\n%s", got)
+	}
+	if s := w.bd("show", epic, "--json"); strings.Contains(s, `"status": "closed"`) {
+		t.Errorf("%s closed over its open child:\n%s", epic, s)
+	}
 }
 
 // While the last check.yml run on main failed, the sweep still merges but
