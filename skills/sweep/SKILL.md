@@ -37,6 +37,8 @@ bring is relayed once.
   dk as they are. These are the questions left for him.
 - `#<n> <title>: <step>[: why]`, a PR whose step changed: take the step.
   `merge`: `sdlc merge <n>`. `fix`, as its why says: answer its findings
-  with `/sdlc:findings`, rebase it onto main, or fix its CI. `ask`,
+  with `/sdlc:findings`, rebase it onto main, or fix its CI: rerun the
+  failed jobs once (`gh run rerun <run> --failed`) and diagnose only if
+  they fail again. `ask`,
   `update`, `wait`: `sdlc merge <n>` says what to do. `dk`: tell him why.
   `merged`, `closed`, `skip` (a draft): nothing.
