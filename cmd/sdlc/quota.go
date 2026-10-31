@@ -38,6 +38,84 @@ func quotaFile() string {
 	return filepath.Join(stateDir(), "quota.tsv")
 }
 
+// candidatesFile is the outside-model reviewers dk wants to try on easy
+// tasks, a line "name<TAB>harness<TAB>model<TAB>state<TAB>why" each, state
+// usable, missing or unknown. checkQuotas writes it beside quotaFile, in
+// parallel with the vendor reads. It is display only: glance draws it, and
+// nothing routes, benches or gives a turn to a candidate (REVIEWERS.md).
+func candidatesFile() string {
+	return filepath.Join(stateDir(), "candidates.tsv")
+}
+
+// candidate is a reviewer to try: the label dk reads, the harness that runs
+// it and the model as that harness's probe lists it.
+type candidate struct{ name, harness, model string }
+
+// candidateProbes is each harness's probe: the command that lists its models.
+var candidateProbes = map[string][]string{"pi": {"pi", "--list-models"}, "agy": {"agy", "models"}}
+
+var candidateList = []candidate{
+	{"qwen3.8-max", "pi", "alibaba-plan/qwen3.8-max"},
+	{"qwen3.7-max", "pi", "alibaba-plan/qwen3.7-max"},
+	{"glm-5.3", "pi", "alibaba-plan/glm-5.3"},
+	{"deepseek-v4-pro", "pi", "alibaba-plan/deepseek-v4-pro"},
+	{"deepseek-direct", "pi", "deepseek/deepseek-v4-pro"},
+	{"kimi-k3", "pi", "alibaba-cloud/kimi-k3"},
+	{"argon", "agy", "gemini-4-argon-high"},
+}
+
+// candidateLines probes each harness once, at once, and gives a line a
+// candidate: usable when the harness is installed and lists the model,
+// missing, naming what was absent, and unknown, with why, when the probe
+// fails any other way. pi lists "provider model ..." a line, so its model
+// is provider/model; agy's is the first column.
+func candidateLines(ctx context.Context) [][]string {
+	type probed struct {
+		models map[string]bool
+		err    error
+		why    string // read while its own wait still runs
+	}
+	got := map[string]*probed{}
+	var wg sync.WaitGroup
+	for h, argv := range candidateProbes {
+		ctx, cancel := context.WithTimeout(ctx, sourceWait)
+		defer cancel()
+		p := &probed{models: map[string]bool{}}
+		got[h] = p
+		wg.Go(func() {
+			var out string
+			if out, p.err = command(ctx, argv[0], argv[1:]...); p.err != nil {
+				p.why = why(ctx, p.err)
+				return
+			}
+			for line := range strings.SplitSeq(out, "\n") {
+				if f := strings.Fields(line); len(f) > 0 {
+					p.models[f[0]] = true
+					if h == "pi" && len(f) > 1 {
+						p.models[f[0]+"/"+f[1]] = true
+					}
+				}
+			}
+		})
+	}
+	wg.Wait()
+	var lines [][]string
+	for _, c := range candidateList {
+		p, state, note := got[c.harness], "usable", "listed by "+strings.Join(candidateProbes[c.harness], " ")
+		switch {
+		case errors.Is(p.err, exec.ErrNotFound):
+			state, note = "missing", c.harness+" is not installed"
+		case p.err != nil:
+			state, note = "unknown", strings.Join(candidateProbes[c.harness], " ")+": "+p.why
+		case !p.models[c.model]:
+			state, note = "missing", c.model+" is not in "+strings.Join(candidateProbes[c.harness], " ")
+		}
+		note = strings.NewReplacer("\t", " ", "\n", " ").Replace(note)
+		lines = append(lines, []string{c.name, c.harness, c.model, state, note})
+	}
+	return lines
+}
+
 // checkQuotas reads each bot's plan and usage from its vendor (bot.read)
 // at once, and claude's from its last log, before ship, the
 // sweep or merge asks any, records what each said, and benches a bot out
@@ -52,7 +130,10 @@ func checkQuotas(ctx context.Context, now time.Time) {
 	for i, b := range all {
 		wg.Go(func() { qs[i] = b.read(ctx, b, now) })
 	}
+	var cands [][]string
+	wg.Go(func() { cands = candidateLines(ctx) })
 	wg.Wait()
+	_ = writeLines(candidatesFile(), cands)
 	last := map[string]quota{}
 	for _, q := range readQuotas() {
 		last[q.name] = q

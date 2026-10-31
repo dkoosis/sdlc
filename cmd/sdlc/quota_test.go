@@ -457,3 +457,61 @@ func TestUnknownKeepsLastFigure(t *testing.T) {
 		t.Errorf("an unknown line got a pace: %q", p)
 	}
 }
+
+// Each candidate is usable when its harness is installed and lists its
+// model, missing when the harness or the model is absent, and unknown, with
+// why, when a probe fails or hangs; candidates.tsv holds one line each.
+func TestCandidates(t *testing.T) {
+	shorten(t, &sourceWait, 500*time.Millisecond)
+	const pi = "provider model context\nalibaba-plan qwen3.8-max 1M\nalibaba-plan glm-5.3 1M\ndeepseek deepseek-v4-pro 1M\n"
+	const agy = "Fetching available models...\ngemini-4-argon-high\tGemini 4 Argon (High)\n"
+	for name, tc := range map[string]struct {
+		bins map[string]string
+		want map[string]string // candidate name: state and why, tab-separated
+	}{
+		"listed": {map[string]string{"pi": "printf '" + strings.ReplaceAll(pi, "\n", "\\n") + "'", "agy": "printf '" + strings.ReplaceAll(agy, "\n", "\\n") + "'"}, map[string]string{
+			"qwen3.8-max":     "usable\tlisted by pi --list-models",
+			"qwen3.7-max":     "missing\talibaba-plan/qwen3.7-max is not in pi --list-models",
+			"deepseek-direct": "usable\tlisted by pi --list-models",
+			"deepseek-v4-pro": "missing\talibaba-plan/deepseek-v4-pro is not in pi --list-models",
+			"kimi-k3":         "missing\talibaba-cloud/kimi-k3 is not in pi --list-models",
+			"argon":           "usable\tlisted by agy models",
+		}},
+		"no harness": {map[string]string{"pi": "exit 0", "agy": "exit 0"}, map[string]string{
+			"glm-5.3": "missing\talibaba-plan/glm-5.3 is not in pi --list-models",
+			"argon":   "missing\tgemini-4-argon-high is not in agy models",
+		}},
+		"probe fails": {map[string]string{"pi": "echo 'boom' >&2; exit 1", "agy": "exec sleep 5"}, map[string]string{
+			"glm-5.3": "unknown\tpi --list-models: boom",
+			"argon":   "unknown\tagy models: no answer in 500ms",
+		}},
+	} {
+		dir := t.TempDir()
+		fakeBins(t, dir, tc.bins)
+		t.Setenv("XDG_STATE_HOME", dir)
+		t.Setenv("HOME", dir)
+		checkQuotas(t.Context(), time.Now())
+		got := map[string]string{}
+		for _, f := range readLines(candidatesFile()) {
+			if len(f) != 5 {
+				t.Fatalf("%s: line %q has %d fields, want 5", name, f, len(f))
+			}
+			got[f[0]] = f[3] + "\t" + f[4]
+		}
+		if len(got) != len(candidateList) {
+			t.Errorf("%s: %d lines, want %d", name, len(got), len(candidateList))
+		}
+		for c, want := range tc.want {
+			if got[c] != want {
+				t.Errorf("%s: %s: got %q, want %q", name, c, got[c], want)
+			}
+		}
+	}
+	// a harness not on PATH is missing, not unknown
+	t.Setenv("PATH", t.TempDir())
+	for _, l := range candidateLines(t.Context()) {
+		if l[3] != "missing" || !strings.HasSuffix(l[4], " is not installed") {
+			t.Errorf("no binary: got %q, want missing, not installed", l)
+		}
+	}
+}
