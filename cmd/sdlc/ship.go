@@ -734,12 +734,17 @@ func pairedSection(got, by reading, at time.Time) string {
 // what to print for each clause not met, or not judged, that no --despite
 // names word for word; "" when there is none, so the push goes ahead. A
 // verdict counts for a clause in the clause's words, or without its trailing
-// test names, and prints the clause's words, which a --despite must name.
+// test names, and prints the clause's words, which a --despite must name. Of
+// several verdicts on a clause, one not met wins, whatever their order.
 func (s Ship) judged(clauses []string, vs []verdict) (section, unmet string) {
 	var b, u strings.Builder
 	for _, c := range clauses {
 		bare := trailingTests.ReplaceAllString(c, "")
-		i := slices.IndexFunc(vs, func(v verdict) bool { return v.Clause == c || v.Clause == bare })
+		on := func(v verdict) bool { return v.Clause == c || v.Clause == bare }
+		i := slices.IndexFunc(vs, func(v verdict) bool { return on(v) && !*v.Met })
+		if i < 0 {
+			i = slices.IndexFunc(vs, on)
+		}
 		line := "not judged: " + c
 		if i >= 0 {
 			v := vs[i]

@@ -197,6 +197,8 @@ func TestShipMatchesVerdictWithoutTestName(t *testing.T) {
 		{"several test names dropped", "ship refuses. `TestA`, `TestB` `TestC`", "- met: ship refuses. `TestA`, `TestB` `TestC`: p; tests: fit\n", "", verdictOn("ship refuses.", &met), nil},
 		{"dropped, not met", clause, "- not met: ship refuses. `TestA`: p; tests: fit\n", "not met: ship refuses. `TestA`: p; tests: fit\n", verdictOn("ship refuses.", &notMet), nil},
 		{"dropped, not met, declined by the bead's words", clause, "- declined, not met: ship refuses. `TestA`: p; tests: fit: dk tests it\n", "", verdictOn("ship refuses.", &notMet), []string{clause + ": dk tests it"}},
+		{"not met on the bare clause after met on the bead's words", clause, "- not met: ship refuses. `TestA`: p; tests: fit\n", "not met: ship refuses. `TestA`: p; tests: fit\n", append(verdictOn(clause, &met), verdictOn("ship refuses.", &notMet)...), nil},
+		{"not met on the bead's words after met on the bare clause", clause, "- not met: ship refuses. `TestA`: p; tests: fit\n", "not met: ship refuses. `TestA`: p; tests: fit\n", append(verdictOn("ship refuses.", &met), verdictOn(clause, &notMet)...), nil},
 		{"other text", clause, "- not judged: ship refuses. `TestA`\n", "not judged: ship refuses. `TestA`\n", verdictOn("ship refuses", &met), nil},
 		{"another test named", clause, "- not judged: ship refuses. `TestA`\n", "not judged: ship refuses. `TestA`\n", verdictOn("ship refuses. `TestB`", &met), nil},
 		{"a name mid-clause stays", "`TestA` fails first.", "- not judged: `TestA` fails first.\n", "not judged: `TestA` fails first.\n", verdictOn("fails first.", &met), nil},
