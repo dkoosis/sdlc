@@ -477,10 +477,11 @@ func count(prs, all []pr, remarks map[int][]remark, commits map[int][]change) ta
 		}
 	}
 	for _, p := range prs {
-		if name, s := reviewOn(p); fee(name) > 0 {
+		name, s := reviewOn(p)
+		if fee(name) > 0 {
 			cost[name] += fee(name) / float64(reviews[name+s.At.Format("2006-01")])
 		}
-		if name, s := reviewOn(p); name == pi.name {
+		if name == pi.name {
 			if m := piCost.FindStringSubmatch(s.Body); m != nil {
 				dollars, _ := strconv.ParseFloat(m[1], 64)
 				cost[name] += dollars

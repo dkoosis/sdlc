@@ -1023,14 +1023,14 @@ func piStandsIn(ctx context.Context, p pr, out map[string]bool, said string) (st
 // as one review. It says what it posted, with what it cost. In a client repo
 // it runs nothing, and with no answer from any model it posts nothing: in
 // both, p says that no reviewer was free (noneFree), and with every model
-// failed pi is benched for silentFor. What it cost counts a model that billed
+// failed pi sits out silentFor, recorded in benchFile as a bot's bench is. What it cost counts a model that billed
 // and then failed.
 func piReview(ctx context.Context, p pr) (string, float64) {
 	if clientRepo(ctx) {
 		return noneFree(ctx, p, "pi reads no client repo"), 0
 	}
 	if benched(time.Now())[pi.name] {
-		return noneFree(ctx, p, "pi's models failed and it is benched"), 0
+		return noneFree(ctx, p, "pi's models failed and it sits out four hours"), 0
 	}
 	dir, remove, err := headWorktree(ctx, p)
 	if err != nil {
@@ -1068,7 +1068,7 @@ func piReview(ctx context.Context, p pr) (string, float64) {
 const noneFreeNote = "No reviewer was free"
 
 // noneFree posts, once, the comment that says p has no reviewer: each bench,
-// that Claude's read did not run, and why, which is pi's part. It says so,
+// that Claude could not review it, and why, which is pi's part. It says so,
 // one line.
 func noneFree(ctx context.Context, p pr, why string) string {
 	n := strconv.Itoa(p.Number)
@@ -1080,7 +1080,7 @@ func noneFree(ctx context.Context, p pr, why string) string {
 	for _, b := range benches(time.Now()) {
 		out = append(out, b.String())
 	}
-	out = append(out, "Claude's read did not run", why)
+	out = append(out, "Claude could not review it", why)
 	if _, err := command(ctx, "gh", "pr", "comment", n, "--body", noneFreeNote+": "+strings.Join(out, ", ")); err != nil {
 		return said + "not posted, that no reviewer was free: " + err.Error() + "\n"
 	}

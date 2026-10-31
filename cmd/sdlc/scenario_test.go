@@ -3731,7 +3731,7 @@ func TestScenarioPiStandsIn(t *testing.T) {
 				t.Errorf("noted %v; calls:\n%s", tt.noted, c)
 			}
 			if tt.noted { // a pass that failed is not bought again by the next sweep
-				if got, err := w.sdlc("", "sweep", "-t", "0"); err != nil || !strings.Contains(got, "it is benched") {
+				if got, err := w.sdlc("", "sweep", "-t", "0"); err != nil || !strings.Contains(got, "it sits out four hours") {
 					t.Errorf("got %v\n%s", err, got)
 				}
 				if again, _ := os.ReadFile(w.dir + "/pi-argv"); string(again) != string(argv) {
