@@ -560,10 +560,12 @@ func onMain(ctx context.Context, root string, tests []string) (string, error) {
 }
 
 var (
-	testFunc   = regexp.MustCompile(`^func (Test\w+)\(`)
-	testName   = regexp.MustCompile("`(Test\\w+)`")
-	testResult = regexp.MustCompile(`(?m)^\s*--- (PASS|FAIL|SKIP): (Test\w+) \(`)
-	clauseWait = 5 * time.Minute // a run past it ships untested (NFR-7)
+	testFunc = regexp.MustCompile(`^func (Test\w+)\(`)
+	testName = regexp.MustCompile("`(Test\\w+)`")
+	// trailingTests is the test names that end a clause, after its words.
+	trailingTests = regexp.MustCompile("(?:[\\s,]+`Test\\w+`)+$")
+	testResult    = regexp.MustCompile(`(?m)^\s*--- (PASS|FAIL|SKIP): (Test\w+) \(`)
+	clauseWait    = 5 * time.Minute // a run past it ships untested (NFR-7)
 )
 
 // review has a fresh Claude read the branch against origin/main before
@@ -730,14 +732,24 @@ func pairedSection(got, by reading, at time.Time) string {
 
 // judged is the section's line for each clause, its verdict from vs, and
 // what to print for each clause not met, or not judged, that no --despite
-// names word for word; "" when there is none, so the push goes ahead.
+// names word for word; "" when there is none, so the push goes ahead. A
+// verdict counts for a clause in the clause's words, or without its trailing
+// test names, and prints the clause's words, which a --despite must name. Of
+// several verdicts on a clause, one not met wins, whatever their order.
 func (s Ship) judged(clauses []string, vs []verdict) (section, unmet string) {
 	var b, u strings.Builder
 	for _, c := range clauses {
-		i := slices.IndexFunc(vs, func(v verdict) bool { return v.Clause == c })
+		bare := trailingTests.ReplaceAllString(c, "")
+		on := func(v verdict) bool { return v.Clause == c || v.Clause == bare }
+		i := slices.IndexFunc(vs, func(v verdict) bool { return on(v) && !*v.Met })
+		if i < 0 {
+			i = slices.IndexFunc(vs, on)
+		}
 		line := "not judged: " + c
 		if i >= 0 {
-			line = vs[i].String()
+			v := vs[i]
+			v.Clause = c
+			line = v.String()
 		}
 		switch why, ok := s.declined(c); {
 		case i >= 0 && *vs[i].Met:

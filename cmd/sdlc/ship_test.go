@@ -177,6 +177,75 @@ func TestShipVerifiesClauses(t *testing.T) {
 	}
 }
 
+// Ship pushes when the pre-push review judges a bead's clause met in its words
+// without its trailing test name, and lists the verdict under the bead's
+// words; a verdict on any other text leaves the clause not judged and stops
+// the push (sdlc-6pf2).
+func TestScenarioShipJudgesClauseWithoutTestName(t *testing.T) {
+	const title = "feat: ship gates the push"
+	setup := func(t *testing.T) (*world, string) {
+		w, bead := gateWorld(t, `{"findings":0}`) // its answer judges "ship reviews first."
+		w.bd("update", bead, "--acceptance", "ship reviews first. `TestShip`")
+		return w, bead
+	}
+	pushed := func(w *world, bead string) bool {
+		rev, _ := w.run(w.dir, "", "git", "--git-dir=origin.git", "rev-parse", "--verify", "-q", bead+"-gate")
+		return rev == w.git("rev-parse", "HEAD")
+	}
+	t.Run("test name dropped", func(t *testing.T) {
+		w, bead := setup(t)
+		got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", title)
+		if err != nil || !pushed(w, bead) || strings.Contains(got, "not judged") {
+			t.Fatalf("a verdict without the test name stopped the push: %v\n%s", err, got)
+		}
+		if c := w.calls(); !strings.Contains(c, "\n- met: ship reviews first. `TestShip`: TestShip; tests: fit\n") {
+			t.Errorf("the body lacks the verdict under the bead's words; calls:\n%s", c)
+		}
+	})
+	t.Run("other text", func(t *testing.T) {
+		w, bead := setup(t)
+		w.write("answer", `{"type":"result","total_cost_usd":0.12,"result":"{\"clause\":\"ship reviews\",\"met\":true,\"proof\":\"p\",\"tests\":\"fit\"}\n{\"findings\":0}"}`+"\n")
+		got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", title)
+		if err == nil || pushed(w, bead) || !strings.Contains(got, "not judged: ship reviews first. `TestShip`") {
+			t.Fatalf("a verdict on other text did not stop the push: %v\n%s", err, got)
+		}
+	})
+}
+
+// A bead's clause may end in the test that proves it, and a pre-push review may
+// judge the clause without that name: its verdict still counts, printed with
+// the bead's words so a --despite can name them. A verdict on any other text
+// leaves the clause not judged (sdlc-6pf2).
+func TestShipMatchesVerdictWithoutTestName(t *testing.T) {
+	met, notMet := true, false
+	verdictOn := func(clause string, m *bool) []verdict {
+		return []verdict{{Clause: clause, Met: m, Proof: "p", Tests: "fit"}}
+	}
+	const clause = "ship refuses. `TestA`"
+	for _, tt := range []struct {
+		name, clause, section, unmet string
+		vs                           []verdict
+		despite                      []string
+	}{
+		{"word for word", clause, "- met: ship refuses. `TestA`: p; tests: fit\n", "", verdictOn(clause, &met), nil},
+		{"test name dropped", clause, "- met: ship refuses. `TestA`: p; tests: fit\n", "", verdictOn("ship refuses.", &met), nil},
+		{"several test names dropped", "ship refuses. `TestA`, `TestB` `TestC`", "- met: ship refuses. `TestA`, `TestB` `TestC`: p; tests: fit\n", "", verdictOn("ship refuses.", &met), nil},
+		{"dropped, not met", clause, "- not met: ship refuses. `TestA`: p; tests: fit\n", "not met: ship refuses. `TestA`: p; tests: fit\n", verdictOn("ship refuses.", &notMet), nil},
+		{"dropped, not met, declined by the bead's words", clause, "- declined, not met: ship refuses. `TestA`: p; tests: fit: dk tests it\n", "", verdictOn("ship refuses.", &notMet), []string{clause + ": dk tests it"}},
+		{"not met on the bare clause after met on the bead's words", clause, "- not met: ship refuses. `TestA`: p; tests: fit\n", "not met: ship refuses. `TestA`: p; tests: fit\n", append(verdictOn(clause, &met), verdictOn("ship refuses.", &notMet)...), nil},
+		{"not met on the bead's words after met on the bare clause", clause, "- not met: ship refuses. `TestA`: p; tests: fit\n", "not met: ship refuses. `TestA`: p; tests: fit\n", append(verdictOn("ship refuses.", &met), verdictOn(clause, &notMet)...), nil},
+		{"other text", clause, "- not judged: ship refuses. `TestA`\n", "not judged: ship refuses. `TestA`\n", verdictOn("ship refuses", &met), nil},
+		{"another test named", clause, "- not judged: ship refuses. `TestA`\n", "not judged: ship refuses. `TestA`\n", verdictOn("ship refuses. `TestB`", &met), nil},
+		{"a name mid-clause stays", "`TestA` fails first.", "- not judged: `TestA` fails first.\n", "not judged: `TestA` fails first.\n", verdictOn("fails first.", &met), nil},
+		{"a clause that is only a test name", "`TestA`", "- not judged: `TestA`\n", "not judged: `TestA`\n", verdictOn("", &met), nil},
+	} {
+		section, unmet := Ship{Despite: tt.despite}.judged([]string{tt.clause}, tt.vs)
+		if section != tt.section || unmet != tt.unmet {
+			t.Errorf("%s: got section %q, unmet %q; want %q, %q", tt.name, section, unmet, tt.section, tt.unmet)
+		}
+	}
+}
+
 // Clause tests that run past clauseWait are stopped, and the ship goes
 // ahead saying so (NFR-7).
 func TestClauseTestsStopAtTheWait(t *testing.T) {
