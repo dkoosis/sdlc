@@ -3260,7 +3260,8 @@ cat "$WORLD/answer"`)
 // agyStub is an agy that does what the real one must not: it edits and
 // creates files where it runs. It says where and how it ran, then gives the
 // answer in $WORLD/agy-answer, or fails when $WORLD/agy-fail exists.
-const agyStub = `echo "$*" > "$WORLD/agy-argv"
+const agyStub = `[ "$1" = models ] && exit 0 # the quota check lists models; it is no review
+echo "$*" > "$WORLD/agy-argv"
 pwd > "$WORLD/agy-cwd"
 cat > "$WORLD/agy-in"
 echo tampered >> main.go
