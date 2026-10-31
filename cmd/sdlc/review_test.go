@@ -883,6 +883,111 @@ func TestAgyAnswer(t *testing.T) {
 	}
 }
 
+// A review headed Review: pi/ is pi's, from dk's login, so it counts as the
+// review; the rotation cannot name pi, and no quota is read for it.
+func TestPiIsToldByItsMark(t *testing.T) {
+	if got := author("dkoosis", "Review: pi/kimi-k3\n\ncost $0.0400\n\nnone found"); got != "pi" {
+		t.Errorf("author = %q", got)
+	}
+	if got := reviewedBy(pr{Reviews: []say{{Author: struct {
+		Login string `json:"login"`
+	}{"dkoosis"}, Body: "Review: pi/deepseek-v4-pro\n\ncost $0.0100\n\nnone found"}}}); got != "pi" {
+		t.Errorf("reviewedBy = %q", got)
+	}
+	if slices.ContainsFunc(bots, func(b bot) bool { return b.name == pi.name }) || slices.ContainsFunc(everyone(), func(b bot) bool { return b.name == pi.name }) {
+		t.Error("pi is in bots or everyone: the rotation could name it, or a quota check would read it")
+	}
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	must(t, os.MkdirAll(stateDir(), 0o755))
+	must(t, os.WriteFile(rotationFile(), []byte("pi\ncubic\n"), 0o644))
+	if got := readRotation(); len(got) != 1 || got[0].name != "cubic" {
+		t.Errorf("rotation = %v", got)
+	}
+}
+
+// clientRepo reads origin's name in any form of URL, and a checkout that
+// cannot say counts as a client's.
+func TestClientRepo(t *testing.T) {
+	for url, want := range map[string]bool{
+		"https://github.com/dkoosis/canapay.git":  true,
+		"https://github.com/dkoosis/CanaPay/":     true,
+		"git@github.com:dkoosis/canapay.git":      true,
+		"git@host:canapay":                        true,
+		"/tmp/x/canapay.git":                      true,
+		"https://github.com/dkoosis/sdlc.git":     false,
+		"https://github.com/canapay/sdlc.git":     false,
+		"https://github.com/dkoosis/canapay2.git": false,
+		"": true,
+	} {
+		dir := t.TempDir()
+		t.Chdir(dir)
+		_, err := command(t.Context(), "git", "init", "-q")
+		must(t, err)
+		if url != "" {
+			_, err = command(t.Context(), "git", "remote", "add", "origin", url)
+			must(t, err)
+		}
+		if got := clientRepo(t.Context()); got != want {
+			t.Errorf("%q: clientRepo = %v, want %v", url, got, want)
+		}
+	}
+}
+
+// piAnswer gives the last assistant message's text, and the dollars of them
+// all; a message that ended in an error is no answer.
+func TestPiAnswer(t *testing.T) {
+	if got, cost := piAnswer(strings.NewReader(piResult("{\"findings\":0}\n"))); got != "{\"findings\":0}\n" || cost < 0.0399 || cost > 0.0401 {
+		t.Errorf("got %q, $%f", got, cost)
+	}
+	errored := `{"type":"message_end","message":{"role":"assistant","stopReason":"error","content":[{"type":"text","text":"{\"findings\":0}"}],"usage":{"cost":{"total":0.5}}}}` + "\n"
+	if got, cost := piAnswer(strings.NewReader(errored)); got != "" || cost != 0.5 {
+		t.Errorf("an error: got %q, $%f", got, cost)
+	}
+	user := `{"type":"message_end","message":{"role":"user","content":[{"type":"text","text":"{\"findings\":0}"}]}}` + "\n"
+	if got, _ := piAnswer(strings.NewReader(user)); got != "" {
+		t.Errorf("the prompt read as an answer: %q", got)
+	}
+}
+
+// A real Kimi and a real DeepSeek through pi, each on a real diff, print
+// findings and change nothing in the repo they read. They bill per call, so
+// this runs only when asked: SDLC_LIVE_PI=1 go test -run TestLivePi -v ./cmd/sdlc
+func TestLivePi(t *testing.T) {
+	if os.Getenv("SDLC_LIVE_PI") == "" {
+		t.Skip("set SDLC_LIVE_PI=1 to spend dollars on a real pi")
+	}
+	me, err := user.Current()
+	must(t, err)
+	t.Setenv("HOME", me.HomeDir) // TestMain's is a scratch one; pi keeps its keys under dk's
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	dir, git := liveDiff(t)
+	for _, model := range piModels {
+		t.Run(model, func(t *testing.T) {
+			r := Review{Base: "main", dir: dir, about: "Sum keeps adding every number; only the loop's shape changes."}
+			rd, err := r.piReader(t.Context(), model)
+			must(t, err)
+			got, err := r.readBy(t.Context(), rd)
+			if err != nil {
+				log, _ := os.ReadFile(reviewPath("feat", rd.ext))
+				t.Fatalf("%v\n%s", err, log)
+			}
+			for _, f := range got.findings {
+				t.Logf("%s %s:%d %s: %s", f.Severity, f.Path, f.Line, f.Title, f.Body)
+			}
+			t.Log(got.String())
+			if len(got.findings) == 0 {
+				t.Errorf("%s found nothing in a loop that skips the first number", model)
+			}
+			if got.cost <= 0 {
+				t.Errorf("%s reported no dollars", model)
+			}
+			if status := git("status", "--porcelain", "--ignored"); status != "" {
+				t.Errorf("%s changed the repo it read:\n%s", model, status)
+			}
+		})
+	}
+}
+
 // A real agy on a real diff prints findings JSON lines and changes nothing in
 // the repo it reads. It spends tokens and needs dk's login, so it runs only
 // when asked: SDLC_LIVE_AGY=1 go test -run TestLiveAgy -v ./cmd/sdlc
@@ -894,21 +999,7 @@ func TestLiveAgy(t *testing.T) {
 	must(t, err)
 	t.Setenv("HOME", me.HomeDir) // TestMain's is a scratch one; agy keeps its login under dk's
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	dir := t.TempDir()
-	git := func(args ...string) string {
-		t.Helper()
-		out, err := command(t.Context(), "git", append([]string{"-C", dir, "-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...)
-		must(t, err)
-		return out
-	}
-	git("init", "-q", "-b", "main")
-	sum := filepath.Join(dir, "sum.go")
-	must(t, os.WriteFile(sum, []byte("package sum\n\n// Sum adds the numbers in xs.\nfunc Sum(xs []int) int {\n\ttotal := 0\n\tfor _, x := range xs {\n\t\ttotal += x\n\t}\n\treturn total\n}\n"), 0o644))
-	git("add", "-A")
-	git("commit", "-qm", "feat: sum")
-	git("switch", "-qc", "feat")
-	must(t, os.WriteFile(sum, []byte("package sum\n\n// Sum adds the numbers in xs.\nfunc Sum(xs []int) int {\n\ttotal := 0\n\tfor i := 1; i < len(xs); i++ {\n\t\ttotal += xs[i]\n\t}\n\treturn total\n}\n"), 0o644))
-	git("commit", "-qam", "refactor: sum by index")
+	dir, git := liveDiff(t)
 	r := Review{Base: "main", dir: dir, about: "Sum keeps adding every number; only the loop's shape changes."}
 	rd, err := r.agyReader(t.Context())
 	must(t, err)
@@ -975,4 +1066,26 @@ func TestQuotaCheckKeepsAgyNoteWhileBenched(t *testing.T) {
 	if lines := readLines(seenFile()); len(lines) != 0 {
 		t.Errorf("the bench is over: seen = %v, want it cleared", lines)
 	}
+}
+
+// liveDiff is a repo whose branch feat, against main, has a loop that skips the
+// first number, and a func that runs git in it.
+func liveDiff(t *testing.T) (string, func(...string) string) {
+	t.Helper()
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := command(t.Context(), "git", append([]string{"-C", dir, "-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...)
+		must(t, err)
+		return out
+	}
+	git("init", "-q", "-b", "main")
+	sum := filepath.Join(dir, "sum.go")
+	must(t, os.WriteFile(sum, []byte("package sum\n\n// Sum adds the numbers in xs.\nfunc Sum(xs []int) int {\n\ttotal := 0\n\tfor _, x := range xs {\n\t\ttotal += x\n\t}\n\treturn total\n}\n"), 0o644))
+	git("add", "-A")
+	git("commit", "-qm", "feat: sum")
+	git("switch", "-qc", "feat")
+	must(t, os.WriteFile(sum, []byte("package sum\n\n// Sum adds the numbers in xs.\nfunc Sum(xs []int) int {\n\ttotal := 0\n\tfor i := 1; i < len(xs); i++ {\n\t\ttotal += xs[i]\n\t}\n\treturn total\n}\n"), 0o644))
+	git("commit", "-qam", "refactor: sum by index")
+	return dir, git
 }

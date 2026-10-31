@@ -887,11 +887,15 @@ func askBot(ctx context.Context, p pr) string {
 func askFree(ctx context.Context, p pr, bench map[string]bool) string {
 	b, asked, ok := awaits(p, bench, time.Now())
 	switch {
-	case !ok || asked || bench[b.name]:
+	case !ok || asked:
 		return ""
 	case b.name == claude.name:
-		said, _ := claudeReview(ctx, p, "") // its line carries the cost, for a sweep's builder (reviewCost)
-		return said
+		var said string
+		if !bench[b.name] { // a spent week: its read would only fail
+			said, _ = claudeReview(ctx, p, "") // its line carries the cost, for a sweep's builder (reviewCost)
+		}
+		more, _ := piStandsIn(ctx, p, bench, said)
+		return said + more
 	case b.name == agy.name:
 		said, failed := agyReview(ctx, p)
 		if failed {
@@ -922,7 +926,7 @@ func claudeReview(ctx context.Context, p pr, dir string) (string, float64) {
 	// the diff against p's own base, so a stacked PR is read without its parent
 	rd, err := Review{Base: "origin/" + p.Base, dir: dir, branch: p.Branch}.read(ctx, model)
 	if err != nil {
-		return "not reviewed by claude: " + err.Error() + "; the next sweep, or sdlc review --pr " + n + ", tries again\n", rd.cost
+		return claudeUnread + err.Error() + "; the next sweep, or sdlc review --pr " + n + ", tries again\n", rd.cost
 	}
 	return postRead(ctx, p, claude.name, rd), rd.cost
 }
@@ -989,10 +993,98 @@ func claudeReviewAt(ctx context.Context, p pr) (string, float64) {
 	}
 	dir, remove, err := headWorktree(ctx, p)
 	if err != nil {
-		return "not reviewed by claude: " + err.Error() + "\n", 0
+		return claudeUnread + err.Error() + "\n", 0
 	}
 	defer remove()
 	return claudeReview(ctx, p, dir)
+}
+
+// claudeUnread starts the line that says Claude's read of a PR did not happen.
+const claudeUnread = "not reviewed by claude: "
+
+// piStandsIn is pi's review of p (piReview) when no preferred reader can run:
+// said is what Claude's read said, "" when its spent week kept it from running,
+// and every bot in the rotation is benched or passed over for its silence on p
+// (silences, as awaits passes it over). Otherwise it does nothing: a Claude
+// review that ran, or a stopped caller, leaves pi unasked.
+func piStandsIn(ctx context.Context, p pr, out map[string]bool, said string) (string, float64) {
+	silent := silences(p, time.Now())
+	free := func(b bot) bool {
+		return !out[b.name] && !slices.ContainsFunc(silent, func(s bench) bool { return s.name == b.name })
+	}
+	if said != "" && !strings.HasPrefix(said, claudeUnread) || ctx.Err() != nil || slices.ContainsFunc(rotation, free) {
+		return "", 0
+	}
+	return piReview(ctx, p)
+}
+
+// piReview has pi read p's head in a locked worktree of its own, which it
+// removes after, on each of piModels until one answers, and posts what it finds
+// as one review. It says what it posted, with what it cost. In a client repo
+// it runs nothing, and with no answer from any model it posts nothing: in
+// both, p says that no reviewer was free (noneFree), and with every model
+// failed pi sits out silentFor, recorded in benchFile as a bot's bench is. What it cost counts a model that billed
+// and then failed.
+func piReview(ctx context.Context, p pr) (string, float64) {
+	if clientRepo(ctx) {
+		return noneFree(ctx, p, "pi reads no client repo"), 0
+	}
+	if benched(time.Now())[pi.name] {
+		return noneFree(ctx, p, "pi's models failed and it sits out four hours"), 0
+	}
+	dir, remove, err := headWorktree(ctx, p)
+	if err != nil {
+		return "not reviewed by " + pi.name + ": " + err.Error() + "\n", 0
+	}
+	defer remove()
+	r := Review{Base: "origin/" + p.Base, dir: dir, about: p.Body}
+	var said string
+	var spent float64
+	for _, model := range piModels {
+		rd, err := r.piReader(ctx, model)
+		if err != nil {
+			return said + "not reviewed by " + pi.name + ": " + err.Error() + "\n", spent
+		}
+		read, cancel := context.WithTimeout(ctx, reviewWait)
+		got, err := r.readBy(read, rd)
+		cancel()
+		spent += got.cost
+		if err == nil {
+			got.cost = spent
+			return said + postRead(ctx, p, pi.name, got), spent
+		}
+		said += "not reviewed by " + pi.name + "/" + rd.model + ": " + err.Error() + "\n"
+		if ctx.Err() != nil {
+			return said, spent
+		}
+	}
+	// a pass that bills and fails is not bought again by each sweep, as a
+	// failed agy read is not; the note says what it cost, as no review will
+	writeBench(bench{name: pi.name, until: time.Now().Add(silentFor).Local().Format(benchStamp), why: "its models failed on " + p.name(), kind: silentBench})
+	return said + noneFree(ctx, p, fmt.Sprintf("pi's models failed, for $%.2f", spent)), spent
+}
+
+// noneFreeNote starts the comment that says no reviewer was free for a PR.
+const noneFreeNote = "No reviewer was free"
+
+// noneFree posts, once, the comment that says p has no reviewer: each bench,
+// that Claude could not review it, and why, which is pi's part. It says so,
+// one line.
+func noneFree(ctx context.Context, p pr, why string) string {
+	n := strconv.Itoa(p.Number)
+	said := "no reviewer free for #" + n + ": " + why + "\n"
+	if settled(p) {
+		return said
+	}
+	var out []string
+	for _, b := range benches(time.Now()) {
+		out = append(out, b.String())
+	}
+	out = append(out, "Claude could not review it", why)
+	if _, err := command(ctx, "gh", "pr", "comment", n, "--body", noneFreeNote+": "+strings.Join(out, ", ")); err != nil {
+		return said + "not posted, that no reviewer was free: " + err.Error() + "\n"
+	}
+	return said
 }
 
 // headWorktree fetches p, its base too so the diff is p's alone, and adds a
@@ -1050,9 +1142,13 @@ func postReview(ctx context.Context, p pr, rd reading) error {
 	for _, f := range rd.findings {
 		comments = append(comments, map[string]any{"path": f.Path, "line": f.Line, "body": mark + " · " + f.Severity + " · " + f.Title + "\n\n" + f.Body})
 	}
-	body := mark + "\n\nnone found"
+	head := mark
+	if rd.mark == pi.mark { // pi bills per call, so --outcomes reads its cost from here (piCost)
+		head += fmt.Sprintf("\n\ncost $%.4f", rd.cost)
+	}
+	body := head + "\n\nnone found"
 	if len(comments) > 0 {
-		body = fmt.Sprintf("%s\n\n%d findings, each on its line", mark, len(comments))
+		body = fmt.Sprintf("%s\n\n%d findings, each on its line", head, len(comments))
 	}
 	err := post("/reviews", map[string]any{"event": "COMMENT", "body": body, "comments": comments})
 	if err == nil || len(comments) == 0 || !strings.Contains(err.Error(), "HTTP 422") {
@@ -1075,7 +1171,7 @@ func postReview(ctx context.Context, p pr, rd reading) error {
 	if len(failed) > 0 {
 		return fmt.Errorf("%d of %d findings could not be posted: %s", len(failed), len(comments), strings.Join(failed, "; "))
 	}
-	return post("/reviews", map[string]any{"event": "COMMENT", "body": fmt.Sprintf("%s\n\n%d findings, each a comment of its own", mark, len(comments)), "comments": []any{}})
+	return post("/reviews", map[string]any{"event": "COMMENT", "body": fmt.Sprintf("%s\n\n%d findings, each a comment of its own", head, len(comments)), "comments": []any{}})
 }
 
 // checkBody refuses a PR body, as the session wrote it, that lacks one of a

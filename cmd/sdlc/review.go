@@ -62,6 +62,10 @@ var (
 	// agy is Gemini through dk's agy login: the engine runs it like claude,
 	// but it takes turns in the rotation (agyReview).
 	agy = bot{name: "agy", mark: "Review: agy/", free: true, read: agyQuota}
+	// pi is Kimi and DeepSeek through dk's pi, the reader of last resort
+	// (piStandsIn). It is not in bots, so no rotation line can name it and no
+	// quota is read: it reports dollars per call and shows no limit.
+	pi = bot{name: "pi", mark: "Review: pi/"}
 )
 
 // claude is the reviewer when every bot a PR could go to is benched: the
@@ -84,7 +88,7 @@ const claudeMark = "Review: claude/"
 // it; else the login, dk's own among them.
 func author(login, body string) string {
 	if login == claude.login {
-		for _, b := range everyone() {
+		for _, b := range readers() {
 			if b.mark != "" && strings.HasPrefix(body, b.mark) {
 				return b.name
 			}
@@ -101,7 +105,7 @@ func author(login, body string) string {
 
 // named is the bot, or claude, named name, and whether there is one.
 func named(name string) (bot, bool) {
-	all := everyone()
+	all := readers()
 	if i := slices.IndexFunc(all, func(b bot) bool { return b.name == name }); i >= 0 {
 		return all[i], true
 	}
@@ -123,6 +127,11 @@ func page(name string) string {
 // everyone is every reviewer sdlc reads the quota of: the bots and claude.
 func everyone() []bot {
 	return append(slices.Clip(bots), claude)
+}
+
+// readers is everyone who can leave a review: everyone, and pi.
+func readers() []bot {
+	return append(everyone(), pi)
 }
 
 // resumes is the date a notice says reviews resume on, as cubic's does.
@@ -1317,10 +1326,12 @@ func unreviewed(p pr, now time.Time) string {
 	return unreviewedNote + ": " + strings.Join(out, ", ")
 }
 
-// settled is whether a merged p needs no note whatever its rating: a bot
-// reviewed it, or it says so already.
+// settled is whether p needs no note whatever its rating: a bot reviewed it,
+// or it says so already, at its merge or when no reviewer was free (noneFree).
 func settled(p pr) bool {
-	return reviewedBy(p) != "" || slices.ContainsFunc(p.Comments, func(c say) bool { return strings.HasPrefix(c.Body, unreviewedNote) })
+	return reviewedBy(p) != "" || slices.ContainsFunc(p.Comments, func(c say) bool {
+		return strings.HasPrefix(c.Body, unreviewedNote) || strings.HasPrefix(c.Body, noneFreeNote)
+	})
 }
 
 // sayUnreviewed posts unreviewed's comment on a merged p, if it has one.
@@ -1385,25 +1396,35 @@ func agyQuota(_ context.Context, b bot, now time.Time) quota {
 // have read. The prompt goes on stdin, as a diff can outgrow an argument. Its
 // log is not a .log: claudeQuota reads the newest of those.
 func (r Review) agyReader(ctx context.Context) (reader, error) {
+	prompt, err := r.toolless()
+	if err != nil {
+		return reader{}, err
+	}
+	return r.agyAsked(ctx, prompt, "."+agy.name)
+}
+
+// toolless is what a reader that can read files but not run git is told: the
+// review skill's rules, the kinds of bug it knows, and what the change means
+// to do. The commits and the diff follow it (changed).
+func (r Review) toolless() (string, error) {
 	skill, err := fs.ReadFile(sdlc.ReviewSkill, "skills/review/SKILL.md")
 	if err != nil {
-		return reader{}, fmt.Errorf("no review skill: %w", err)
+		return "", fmt.Errorf("no review skill: %w", err)
 	}
 	known, err := fs.ReadFile(sdlc.ReviewSkill, "skills/review/references/findings.md")
 	if err != nil {
-		return reader{}, fmt.Errorf("no review skill: %w", err)
+		return "", fmt.Errorf("no review skill: %w", err)
 	}
 	const rules = "## A finding"
 	_, rest, ok := strings.Cut(string(skill), rules)
 	if !ok {
-		return reader{}, errors.New("no review skill: it has no section " + rules)
+		return "", errors.New("no review skill: it has no section " + rules)
 	}
-	prompt := "You review a diff you did not write; judge what the code does. This is the review itself, not a plan: " +
+	return "You review a diff you did not write; judge what the code does. This is the review itself, not a plan: " +
 		"write no plan, ask for no approval and edit nothing. You can read files in this directory, which is the change's HEAD, " +
 		"but run no commands. Read the Review section of AGENTS.md when there is one, and the code a finding turns on.\n\n" +
 		rules + rest + "\n## The kinds of bug earlier reviews found\n\n" + string(known) +
-		"\n## What the change means to do\n\n" + r.about + "\n"
-	return r.agyAsked(ctx, prompt, "."+agy.name)
+		"\n## What the change means to do\n\n" + r.about + "\n", nil
 }
 
 // agyCutter is agy on the same diff as agyReader, asked what skills/simplify
@@ -1425,15 +1446,11 @@ func (r Review) agyCutter(ctx context.Context) (reader, error) {
 // agyAsked is agy given prompt, then the commits and the diff of HEAD against
 // r.Base in r.dir, with its log at ext.
 func (r Review) agyAsked(ctx context.Context, prompt, ext string) (reader, error) {
-	log, err := command(ctx, "git", "-C", r.dir, "log", "--format=%s", r.Base+"..HEAD")
+	change, err := r.changed(ctx)
 	if err != nil {
 		return reader{}, err
 	}
-	diff, err := command(ctx, "git", "-C", r.dir, "diff", r.Base+"...HEAD")
-	if err != nil {
-		return reader{}, err
-	}
-	in, err := json.Marshal(map[string]any{"event": "user", "message": map[string]string{"role": "user", "content": prompt + log + "\n\n## The diff\n\n" + diff + "\n"}})
+	in, err := json.Marshal(map[string]any{"event": "user", "message": map[string]string{"role": "user", "content": prompt + change}})
 	if err != nil {
 		return reader{}, err
 	}
@@ -1464,4 +1481,105 @@ func agyAnswer(stream io.Reader) (string, float64) {
 	}
 	_, _ = io.Copy(io.Discard, stream) // a line too long to scan must not block it
 	return answer, 0
+}
+
+// changed is the commits and the diff of HEAD against r.Base in r.dir, for a
+// reader that cannot run git.
+func (r Review) changed(ctx context.Context) (string, error) {
+	log, err := command(ctx, "git", "-C", r.dir, "log", "--format=%s", r.Base+"..HEAD")
+	if err != nil {
+		return "", err
+	}
+	diff, err := command(ctx, "git", "-C", r.dir, "diff", r.Base+"...HEAD")
+	if err != nil {
+		return "", err
+	}
+	return log + "\n\n## The diff\n\n" + diff + "\n", nil
+}
+
+// piModels are who pi reads a diff on, the first and then, if it fails, the
+// next, as provider/model (decision 2363449bae7a).
+var piModels = []string{"alibaba-cloud/kimi-k3", "alibaba-cloud/deepseek-v4-pro"}
+
+// clientRepos are the repos whose code does not go to a model pi reaches:
+// canapay is Canopy Fund's payment code (decision 2363449bae7a).
+var clientRepos = []string{"canapay"}
+
+// clientRepo is whether this checkout's origin is one of clientRepos. A
+// checkout that cannot say counts as one, so client code never leaves on a
+// failed read.
+func clientRepo(ctx context.Context) bool {
+	url, err := command(ctx, "git", "remote", "get-url", "origin")
+	if err != nil {
+		return true
+	}
+	url = strings.TrimRight(strings.TrimSpace(url), "/")
+	name := strings.TrimSuffix(url[strings.LastIndexAny(url, "/:")+1:], ".git")
+	return slices.Contains(clientRepos, strings.ToLower(name))
+}
+
+// piReader is pi on model on the diff of HEAD against r.Base in r.dir. Its
+// tools only read; project-local extensions, which a PR could add, stay
+// unloaded, and pi's own session, skills and context files stay out of it. The
+// prompt goes on stdin, as a diff can outgrow an argument. Its log is not a
+// .log: claudeQuota reads the newest of those.
+func (r Review) piReader(ctx context.Context, model string) (reader, error) {
+	prompt, err := r.toolless()
+	if err != nil {
+		return reader{}, err
+	}
+	change, err := r.changed(ctx)
+	if err != nil {
+		return reader{}, err
+	}
+	_, short, _ := strings.Cut(model, "/")
+	return reader{
+		name: pi.name, model: short, mark: pi.mark, ext: "." + pi.name + "-" + short,
+		argv: []string{
+			"pi", "-p", "--mode", "json", "--tools", "read,grep,find,ls", "--no-approve", "--no-session", "--no-skills",
+			"--no-mcp", "--no-prompt-templates", "--no-context-files", "--model", model,
+		},
+		in: prompt + change, answer: piAnswer,
+	}, nil
+}
+
+// piAnswer is what pi's json stream says last, unless that message ended in an
+// error, and the dollars of every message it billed.
+func piAnswer(stream io.Reader) (string, float64) {
+	var answer string
+	var cost float64
+	sc := bufio.NewScanner(stream)
+	sc.Buffer(nil, 64<<20)
+	for sc.Scan() {
+		var e struct {
+			Type    string `json:"type"`
+			Message struct {
+				Role    string `json:"role"`
+				Content []struct {
+					Type string `json:"type"`
+					Text string `json:"text"`
+				} `json:"content"`
+				StopReason string `json:"stopReason"`
+				Usage      struct {
+					Cost struct {
+						Total float64 `json:"total"`
+					} `json:"cost"`
+				} `json:"usage"`
+			} `json:"message"`
+		}
+		if json.Unmarshal(sc.Bytes(), &e) != nil || e.Type != "message_end" || e.Message.Role != "assistant" {
+			continue
+		}
+		cost += e.Message.Usage.Cost.Total
+		answer = ""
+		if e.Message.StopReason != "error" {
+			for _, c := range e.Message.Content {
+				if c.Type == "text" {
+					answer += c.Text
+				}
+			}
+		}
+	}
+	_, _ = io.Copy(io.Discard, stream) // a line too long to scan must not block it
+	return answer, cost
 }
