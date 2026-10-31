@@ -28,8 +28,10 @@ is `references/exemplar.md`.
    box in the PR's checklist, word for word. Every clause follows from a
    requirement in `Meets:` (with more than one, it names which), names
    something seen (a file, a command's output, a test that fails) and is
-   false while the feature is off; never "X works". If the work writes a
-   file, one clause starts `Fails safe:` and says what a failed run leaves
+   false while the feature is off; never "X works". A clause names behaviour
+   at the highest boundary that proves it (the binary's `run()`, else the
+   exported API). It names an internal function only for a parser, an
+   injected fault or a race. If the work writes a file, one clause starts `Fails safe:` and says what a failed run leaves
    (a run never replaces the last good file with one holding less), tested
    over one table of failure inputs. Check them against
    `../spec/assets/checklist-requirements.md`.
@@ -49,8 +51,10 @@ is `references/exemplar.md`.
 
 The acceptance criteria name the tests before any code exists. The builder
 writes the failing tests first, then code until they pass. Show the tests
-bite: break the feature on purpose and watch them turn red. An agent that did
-not build it then verifies the change from the acceptance criteria, not the
+bite: break the feature on purpose and watch them turn red. Add a case to a
+boundary test before adding a test. Each fake of an external system has a
+contract test against the real thing, or a stated reason it cannot. An agent
+that did not build it then verifies the change from the acceptance criteria, not the
 builder's tests (SPEC.md R26).
 
 *Source: sdlc-old `exemplars/build/reference-exemplar-tests-then-code.md` (sdlc-old

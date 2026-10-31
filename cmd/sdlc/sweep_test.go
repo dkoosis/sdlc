@@ -94,11 +94,20 @@ func TestNarrateUnknownCost(t *testing.T) {
 	}
 }
 
-// The builder is told the bead, and to take it through make check to a PR.
+// The builder is told the bead, to take it through make check to a PR, and
+// where its tests belong (SPEC R38, R39).
 func TestBuildPrompt(t *testing.T) {
+	prompt := buildPrompt(bead{ID: "e.7"}, "")
 	for _, want := range []string{"sdlc start e.7", "worktree whose path it prints", "make check passes", "sdlc ship --commit <file> --closes e.7", "Do not merge"} {
-		if !strings.Contains(buildPrompt(bead{ID: "e.7"}, ""), want) {
+		if !strings.Contains(prompt, want) {
 			t.Errorf("the prompt lacks %q", want)
+		}
+	}
+	_, rest, _ := strings.Cut(prompt, "\n2. ")
+	step2, _, _ := strings.Cut(rest, "\n")
+	for _, want := range []string{"highest boundary that proves the behaviour", "the binary's run(), else the exported API", "only for a parser, an injected fault or a race", "Add a case to a boundary test before adding a test", "contract test against the real thing"} {
+		if !strings.Contains(step2, want) {
+			t.Errorf("step 2 lacks %q: %q", want, step2)
 		}
 	}
 }

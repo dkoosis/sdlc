@@ -515,7 +515,7 @@ func suggestions(answer string) (ss []suggestion, ok bool) {
 // lines are not read. It is not ok when no line gives a finding or a
 // verdict or says none, or a line that holds an object is none of the
 // three: a finding that does not parse may be a P1. A verdict that does not
-// parse, or lacks met, proof or a tests of fit, under: or over:, is skipped:
+// parse, or lacks met, proof or a tests of fit, under:, over: or low:, is skipped:
 // its clause shows as not judged and the findings beside it still count.
 func findings(answer string) (fs []finding, vs []verdict, ok bool) {
 	for line := range strings.Lines(answer) {
@@ -535,7 +535,7 @@ func findings(answer string) (fs []finding, vs []verdict, ok bool) {
 				return nil, nil, false
 			}
 		case clauseLine:
-			if f.Met != nil && f.Proof != "" && (f.Tests == "fit" || strings.HasPrefix(f.Tests, "under:") || strings.HasPrefix(f.Tests, "over:")) {
+			if f.Met != nil && f.Proof != "" && (f.Tests == "fit" || strings.HasPrefix(f.Tests, "under:") || strings.HasPrefix(f.Tests, "over:") || strings.HasPrefix(f.Tests, "low:")) {
 				vs, ok = append(vs, f.verdict), true
 			}
 		case f.Findings != nil && *f.Findings == 0 && f.Path == "":
