@@ -160,7 +160,7 @@ type reading struct {
 	findings []finding
 	verdicts []verdict
 	model    string // "" when the diff is rated none and was not read
-	mark     string // what its review posts under; "" is claudeMark
+	mark     string // what its review posts under
 	cost     float64
 	took     time.Duration
 	rating   string // "<level>: <why>", as rate gives it: the words of the PR's sdlc/review status
@@ -249,7 +249,7 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 	if len(r.clauses) > 0 {
 		prompt += "make check has passed at HEAD. Judge each of these acceptance clauses (Each clause):\n- " + strings.Join(r.clauses, "\n- ") + "\n"
 	}
-	return r.readBy(ctx, reader{name: claude.name, model: model, ext: ".log", argv: argv, in: prompt, answer: func(stream io.Reader) (string, float64) {
+	return r.readBy(ctx, reader{name: claude.name, model: model, mark: claude.mark, ext: ".log", argv: argv, in: prompt, answer: func(stream io.Reader) (string, float64) {
 		_, result, cost := narrate(stream, io.Discard)
 		return result, cost
 	}})
@@ -337,10 +337,13 @@ type suggestion struct {
 	Text string `json:"text"`
 }
 
-// simplifyModels are the models the simplify read runs on, one after the
-// other, so dk can see which earns its cost (a ten-PR trial, dk,
-// 2026-10-27).
-var simplifyModels = []string{"haiku", "opus"}
+// simplifyModels are who the simplify read runs on, one after the other, so
+// dk can see which earns its cost (a ten-PR trial, dk, 2026-10-27). agy took
+// the second read from opus: on the trial's ten PRs opus gave fewer
+// suggestions than haiku for 30 times the dollars (decision 2363449bae7a). agy
+// reads only while the rotation names it, and each name is one word, as
+// simplifyLine reads it.
+var simplifyModels = []string{"haiku", agy.name}
 
 // cuts is what one simplify read proposed, on model, and what it cost.
 type cuts struct {
@@ -350,7 +353,8 @@ type cuts struct {
 }
 
 // simplify has each of simplifyModels read the diff of HEAD against base as
-// skills/simplify tells it, with reviewTools, so it edits nothing, and
+// skills/simplify tells it, Claude with reviewTools and agy in plan mode in a
+// worktree of its own, so it edits nothing, and
 // returns the PR body's Simplify section, from its heading: for each read
 // that ran, a line for each suggestion, then its model, cost and count, in
 // the form --outcomes reads back (simplified). It returns "" when the diff
@@ -372,7 +376,14 @@ func simplify(ctx context.Context, base, branch string) (string, error) {
 	var rs []cuts
 	var errs []error
 	for _, model := range simplifyModels {
-		r, err := simplifyRead(ctx, base, branch, settings, model)
+		if model == agy.name && !inRotation(agy) {
+			continue
+		}
+		read := simplifyRead
+		if model == agy.name {
+			read = agySimplify
+		}
+		r, err := read(ctx, base, branch, settings, model)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", model, err))
 			continue
@@ -409,9 +420,50 @@ func simplifyRead(ctx context.Context, base, branch, settings, model string) (cu
 	return cuts{model, ss, cost}, nil
 }
 
+// agySimplify is simplifyRead on agy, at HEAD in a locked worktree that is
+// then removed, as agyReview reads a PR. Its log is not a .log (agyReader).
+// While agy is benched it does not run; a read that fails benches it, as any
+// failed agy read does, so the rotation's next turn does not wait on it too.
+func agySimplify(ctx context.Context, base, branch, _, model string) (cuts, error) {
+	if benched(time.Now())[agy.name] {
+		return cuts{}, errors.New("benched")
+	}
+	dir, remove, err := lockedWorktree(ctx, "sdlc-review-", "HEAD")
+	if err != nil {
+		return cuts{}, err
+	}
+	defer remove()
+	read, cancel := context.WithTimeout(ctx, reviewWait)
+	defer cancel()
+	rd, err := Review{Base: base, dir: dir}.agyCutter(read)
+	if err != nil {
+		return cuts{}, err
+	}
+	log := reviewPath(branch, rd.ext)
+	f, err := os.Create(log)
+	if err != nil {
+		return cuts{}, err
+	}
+	defer func() { _ = f.Close() }()
+	var answer string
+	if err := spawn(read, dir, rd.argv, rd.in, f, func(stream io.Reader) { answer, _ = rd.answer(stream) }); err != nil {
+		err = fmt.Errorf("%s failed (%w), see %s", agy.name, err, log)
+		_, _ = agyFailed(ctx, "a simplify of "+branch, err)
+		return cuts{}, err
+	}
+	ss, ok := suggestions(answer)
+	if !ok {
+		err := errors.New(agy.name + " printed no suggestions to read, see " + log)
+		_, _ = agyFailed(ctx, "a simplify of "+branch, err)
+		return cuts{}, err
+	}
+	return cuts{model: model, ss: ss}, nil
+}
+
 // simplifySection is the PR body's Simplify section for rs, from its
-// heading: each read's suggestions, prefixed by its model, then its line.
-// It ends at a blank line, as the Pre-push review's does (withSection).
+// heading: each read's suggestions, prefixed by its model, then its line,
+// which gives agy, who reports no dollars, as not priced. It ends at a blank
+// line, as the Pre-push review's does (withSection).
 func simplifySection(rs []cuts) string {
 	var b strings.Builder
 	b.WriteString("\n## Simplify\n\n")
@@ -419,7 +471,11 @@ func simplifySection(rs []cuts) string {
 		for _, s := range r.ss {
 			fmt.Fprintf(&b, "- %s %s:%d %s\n", r.model, s.Path, s.Line, oneLine(s.Text))
 		}
-		fmt.Fprintf(&b, "simplify %s, $%.3f: %d suggestions\n", r.model, r.cost, len(r.ss))
+		price := fmt.Sprintf("$%.3f", r.cost)
+		if r.model == agy.name {
+			price = notPriced
+		}
+		fmt.Fprintf(&b, "simplify %s, %s: %d suggestions\n", r.model, price, len(r.ss))
 	}
 	return b.String()
 }

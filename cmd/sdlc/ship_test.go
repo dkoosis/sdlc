@@ -120,7 +120,7 @@ exit 0`
 					t.Fatal(err)
 				}
 			}
-			err := postReview(t.Context(), pr{Number: 10, Head: "abc", Files: []file{{Path: "cmd/x.go"}}}, reading{findings: tt.findings, model: "sonnet"})
+			err := postReview(t.Context(), pr{Number: 10, Head: "abc", Files: []file{{Path: "cmd/x.go"}}}, reading{findings: tt.findings, model: "sonnet", mark: claudeMark})
 			if tt.err == "" && err != nil || tt.err != "" && (err == nil || !strings.Contains(err.Error(), tt.err)) {
 				t.Fatalf("got %v, want %q", err, tt.err)
 			}
@@ -289,6 +289,28 @@ func TestWithSection(t *testing.T) {
 	for _, tt := range tests {
 		if got := withSection(tt.body, tt.section); got != tt.want {
 			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+// agy reads beside Claude only on a medium or high diff, and only while the
+// rotation names it: neither case reaches a git command or agy.
+func TestPairedReadOnlyMediumOrHigh(t *testing.T) {
+	was := rotation
+	t.Cleanup(func() { rotation = was })
+	for _, tt := range []struct {
+		name, rating string
+		rotation     []bot
+	}{
+		{"none", "none: x", []bot{agy}},
+		{"low", "low: x", []bot{agy}},
+		{"unrated", "", []bot{agy}},
+		{"medium, off the rotation", "medium: x", []bot{cubic}},
+		{"high, off the rotation", "high: x", nil},
+	} {
+		rotation = tt.rotation
+		if got := pairedRead(t.Context(), "b", "", reading{rating: tt.rating}, ""); got != "" {
+			t.Errorf("%s: got %q", tt.name, got)
 		}
 	}
 }

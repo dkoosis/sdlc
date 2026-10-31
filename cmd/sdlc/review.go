@@ -219,6 +219,11 @@ func readRotation() []bot {
 	return out
 }
 
+// inRotation is whether the rotation names b, which turns b off with no build.
+func inRotation(b bot) bool {
+	return slices.ContainsFunc(rotation, func(o bot) bool { return o.name == b.name })
+}
+
 // say is a comment or a review on a PR. At is when it was posted: gh
 // names it createdAt on a comment and submittedAt on a review.
 type say struct {
@@ -1367,8 +1372,9 @@ func shellWords(args []string) string {
 // agyModel is the model agy reads a diff on, at every rating.
 const agyModel = "gemini-4-argon-high"
 
-// agyQuota is agy's check: it shows tokens, not a quota, so there is nothing
-// to read and it stays usable; a read that fails benches it (agyReview).
+// agyQuota is agy's check: it shows tokens, not a quota, and no vendor is
+// called, so it says usable even when agy is logged out; a read that fails
+// benches it (agyFailed).
 func agyQuota(_ context.Context, b bot, now time.Time) quota {
 	return quota{name: b.name, state: "usable", at: now, why: b.name + " shows no quota: a read that fails benches it"}
 }
@@ -1392,6 +1398,33 @@ func (r Review) agyReader(ctx context.Context) (reader, error) {
 	if !ok {
 		return reader{}, errors.New("no review skill: it has no section " + rules)
 	}
+	prompt := "You review a diff you did not write; judge what the code does. This is the review itself, not a plan: " +
+		"write no plan, ask for no approval and edit nothing. You can read files in this directory, which is the change's HEAD, " +
+		"but run no commands. Read the Review section of AGENTS.md when there is one, and the code a finding turns on.\n\n" +
+		rules + rest + "\n## The kinds of bug earlier reviews found\n\n" + string(known) +
+		"\n## What the change means to do\n\n" + r.about + "\n"
+	return r.agyAsked(ctx, prompt, "."+agy.name)
+}
+
+// agyCutter is agy on the same diff as agyReader, asked what skills/simplify
+// asks. It cannot run snipe, so it leaves out a cut that turns on a caller it
+// has not read.
+func (r Review) agyCutter(ctx context.Context) (reader, error) {
+	const rules = "## A suggestion"
+	_, rest, ok := strings.Cut(sdlc.SimplifySkill, rules)
+	if !ok {
+		return reader{}, errors.New("no simplify skill: it has no section " + rules)
+	}
+	prompt := "You read a diff you did not write, for what it could cut. This is the read itself, not a plan: " +
+		"write no plan, ask for no approval and edit nothing. You can read files in this directory, which is the change's HEAD, " +
+		"but run no commands; leave out a cut that turns on a caller you have not read.\n\n" +
+		rules + rest + "\n## The commits\n\n"
+	return r.agyAsked(ctx, prompt, ".simplify-"+agy.name)
+}
+
+// agyAsked is agy given prompt, then the commits and the diff of HEAD against
+// r.Base in r.dir, with its log at ext.
+func (r Review) agyAsked(ctx context.Context, prompt, ext string) (reader, error) {
 	log, err := command(ctx, "git", "-C", r.dir, "log", "--format=%s", r.Base+"..HEAD")
 	if err != nil {
 		return reader{}, err
@@ -1400,17 +1433,12 @@ func (r Review) agyReader(ctx context.Context) (reader, error) {
 	if err != nil {
 		return reader{}, err
 	}
-	prompt := "You review a diff you did not write; judge what the code does. This is the review itself, not a plan: " +
-		"write no plan, ask for no approval and edit nothing. You can read files in this directory, which is the change's HEAD, " +
-		"but run no commands. Read the Review section of AGENTS.md when there is one, and the code a finding turns on.\n\n" +
-		rules + rest + "\n## The kinds of bug earlier reviews found\n\n" + string(known) +
-		"\n## What the change means to do\n\n" + r.about + "\n" + log + "\n\n## The diff\n\n" + diff + "\n"
-	in, err := json.Marshal(map[string]any{"event": "user", "message": map[string]string{"role": "user", "content": prompt}})
+	in, err := json.Marshal(map[string]any{"event": "user", "message": map[string]string{"role": "user", "content": prompt + log + "\n\n## The diff\n\n" + diff + "\n"}})
 	if err != nil {
 		return reader{}, err
 	}
 	return reader{
-		name: agy.name, model: agyModel, mark: agy.mark, ext: "." + agy.name,
+		name: agy.name, model: agyModel, mark: agy.mark, ext: ext,
 		argv: []string{"agy", "--mode", "plan", "--sandbox", "--input-format", "stream-json", "--output-format", "stream-json", "--model", agyModel},
 		in:   string(in) + "\n", answer: agyAnswer,
 	}, nil

@@ -224,7 +224,7 @@ Check: `TestRate`, `TestRules`, `TestRulesSince` and `TestScenarioRating`; `gh p
 - A bot is benched by its limit notice on a PR, until the day the notice names or a default; by its vendor's quota check, until its reset; or by 20 minutes of silence after an ask, for four hours. Only sdlc writes the bench.
 - A bot is under pace when its last check is usable, its window is known and its reset is still ahead, and its share of quota used is below the share of its window gone, or none is used. It is over pace when that share is above the share of its window gone: at that rate it runs out before its reset.
 - A check that fails or returns something unexpected is unknown: never usable, and it benches no one.
-- agy shows no quota, so its check is usable and it counts as under pace until it is benched. A review run that fails, or that prints no findings to read, benches it for four hours and passes the PR to the next in turn; `{"findings":0}` is a review, not a failure.
+- agy shows no quota and no vendor is read, so its check is usable, even when agy is logged out, and it counts as under pace until it is benched. A review run that fails, or that prints no findings to read, benches it for four hours and passes the PR to the next in turn; `{"findings":0}` is a review, not a failure.
 - Claude, as the pre-push review (R26) or a Claude review, is always free.
 
 The banner MUST read the last check and call no vendor. It MUST say once when a bot is benched or its check is unknown, with the cause and what to do, and show a pace line only while a bot is over pace. No check spends money, changes a vendor setting or prints a key.
@@ -244,7 +244,9 @@ Check: `TestReviewer`, `TestReviewerHeadroom`, `TestReviewerAgy`, `TestAgyIsTold
 
 **R36.** `sdlc --outcomes` MUST show each reviewer's addressed rate and cost per addressed finding over the last 20 merged PRs it reviewed, its escape ratio, and the rework rate by rating. A reviewer priced at nothing, as agy is, shows as not priced. A PR merged without the reviewer its rating called for, because none was free, MUST get a one-line note saying so.
 
-Check: `TestAddressed`, `TestEscapes`, `TestRework`, `TestOutcomesFailsOnUnreadRating` and `TestScenarioReportNotesMergeWithNoBot`.
+While the rotation names agy, `sdlc ship` on a medium or high diff MUST have agy read it, once a PR, beside the pre-push review (R26), which stays the only review that can stop a push, and MUST list agy's findings in the PR body under its name; a read that fails ships all the same and says so. `sdlc --outcomes` MUST show how many of those findings Claude's read did not make, and which a later commit addressed. The simplify read's second turn is agy's, and `--outcomes` reads it back.
+
+Check: `TestAddressed`, `TestEscapes`, `TestRework`, `TestOutcomesFailsOnUnreadRating`, `TestScenarioReportNotesMergeWithNoBot`, `TestScenarioShipPairsAgy`, `TestPairedReadOnlyMediumOrHigh`, `TestPairedOutcomes`, `TestReadPRFindingsReadsCommitsAfterPairedRead`, `TestSimplifyRunsFrom25Lines` and `TestSimplified`.
 
 **R26.** A change MUST count as done only when the reviewer, an agent that did not build it, has checked it against the bead's acceptance criteria (nug 2b87869c41a9):
 

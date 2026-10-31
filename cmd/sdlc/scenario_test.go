@@ -35,6 +35,7 @@ var epicID, beadID string
 // With -short there is no world, so it writes only the git config.
 func TestMain(m *testing.M) {
 	flag.Parse()
+	rotation = nil // read as the binary starts, from this machine's state; a test sets its own
 	dir, err := os.MkdirTemp("", "sdlc-scenarios")
 	sdlcBin, bdTemplate, epicBeads, gitConfig = filepath.Join(dir, ".bin", "sdlc"), filepath.Join(dir, "template"), filepath.Join(dir, "epic", ".beads"), filepath.Join(dir, "gitconfig")
 	skills, _ := filepath.Abs("../../skills")
@@ -3511,4 +3512,70 @@ cat "$WORLD/answer"`)
 			}
 		})
 	}
+}
+
+// On a medium diff, ship has agy read beside Claude and lists its findings in
+// the body under agy's name, set against Claude's. agy's P2 stops nothing. agy
+// reads in a worktree of its own, so what it tampers with never reaches the
+// checkout. A failed read ships all the same and says so, and a later push
+// keeps the first read rather than reading again.
+func TestScenarioShipPairsAgy(t *testing.T) {
+	const claudes = `{"path":"cmd/x.go","line":2,"severity":"P3","title":"a small thing","body":"it is"}`
+	agyAnswers := agyResult(`{"path":"cmd/x.go","line":3,"severity":"P3","title":"that thing","body":"b"}` + "\n" + `{"path":"cmd/x.go","line":90,"severity":"P2","title":"a wrong sum","body":"b"}` + "\n")
+	setup := func(t *testing.T) (*world, string) {
+		t.Helper()
+		w, bead := gateWorld(t, claudes)
+		w.write("state/sdlc/rotation", "agy\n")
+		w.script("agy", agyStub)
+		w.write("agy-answer", agyAnswers)
+		return w, bead
+	}
+	ship := func(w *world, bead string) (string, error) {
+		return w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push")
+	}
+	pushed := func(w *world, bead string) bool {
+		rev, _ := w.run(w.dir, "", "git", "--git-dir=origin.git", "rev-parse", "--verify", "-q", bead+"-gate")
+		return rev == w.git("rev-parse", "HEAD")
+	}
+	t.Run("lists its findings", func(t *testing.T) {
+		w, bead := setup(t)
+		got, err := ship(w, bead)
+		if err != nil || !pushed(w, bead) {
+			t.Fatalf("agy's P2 stopped the push: %v\n%s", err, got)
+		}
+		const lines = ": 2 findings, 1 Claude's read did not make\n- agy also P3 cmd/x.go:3 that thing\n- agy only P2 cmd/x.go:90 a wrong sum\n"
+		if c := w.calls(); !strings.Contains(c, lines) || !strings.Contains(c, "agy gemini-4-argon-high, read ") || !strings.Contains(got, lines) {
+			t.Errorf("the body or stdout lacks agy's findings:\n%s\ncalls:\n%s", got, c)
+		}
+		if !strings.Contains(got, "uncommitted: none") {
+			t.Errorf("agy's edits reached the checkout:\n%s", got)
+		}
+		if in, _ := os.ReadFile(w.dir + "/agy-in"); !strings.Contains(string(in), "// gate") {
+			t.Errorf("agy was not given the diff: %s", in)
+		}
+	})
+	t.Run("a failed read ships and says so", func(t *testing.T) {
+		w, bead := setup(t)
+		w.write("agy-fail", "")
+		got, err := ship(w, bead)
+		if err != nil || !pushed(w, bead) {
+			t.Fatalf("a failed agy read stopped the push: %v\n%s", err, got)
+		}
+		if c := w.calls(); !strings.Contains(c, "agy did not read it: agy benched until ") || !strings.Contains(got, "agy did not read it: ") {
+			t.Errorf("a failed read went unsaid:\n%s\ncalls:\n%s", got, c)
+		}
+	})
+	t.Run("a later push keeps the first read", func(t *testing.T) {
+		w, bead := setup(t)
+		const first = "agy gemini-4-argon-high, read 2026-10-31T12:00:00Z: 1 findings, 1 Claude's read did not make\n- agy only P2 cmd/x.go:7 the first read\n"
+		j, _ := json.Marshal([]map[string]any{{"number": 9, "body": shape + "\n## Pre-push review\n\nopus, $0.12: 0 findings, 0 fixed, 0 declined\n" + first}})
+		w.write("gh/pr-list-open", string(j))
+		got, err := ship(w, bead)
+		if err != nil {
+			t.Fatalf("got %v\n%s", err, got)
+		}
+		if c := w.calls(); !strings.Contains(c, first) || strings.Contains(c, "a wrong sum") {
+			t.Errorf("the first read was not kept:\n%s\ncalls:\n%s", got, c)
+		}
+	})
 }
