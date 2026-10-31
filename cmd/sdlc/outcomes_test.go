@@ -134,6 +134,8 @@ func TestAddressed(t *testing.T) {
 		{Number: 6, Head: "h6", MergedAt: oct, Reviews: review("dkoosis", "Review: agy/gemini-4-argon-high\n\n1 findings, each on its line", oct)},
 		{Number: 8, Head: "h8", MergedAt: oct, Reviews: review("dkoosis", "Review: pi/kimi-k3\n\ncost $0.0300\n\n1 findings, each on its line", oct)},
 		{Number: 9, Head: "h9", MergedAt: oct, Reviews: review("dkoosis", "Review: pi/deepseek-v4-pro\n\ncost $0.0100\n\nnone found", oct)},
+		{Number: 10, Head: "h10", MergedAt: oct, Body: "Did it.\n\n## Pre-push review\n\nopus+test, $1.00: 3 findings, 2 fixed, 0 declined, 2 with a failing test\n"},
+		{Number: 11, Head: "h11", MergedAt: oct, Body: "Did it.\n\n## Pre-push review\n\nopus+test, $0.40: 0 findings, 0 fixed, 0 declined, 0 with a failing test\n"},
 	}
 	reply := left(13, "dkoosis", "cmd/a.go", 22)
 	reply.ReplyTo = 12
@@ -165,7 +167,8 @@ func TestAddressed(t *testing.T) {
 		"cubic, on 2 PRs it reviewed (#2 to #1): 3 findings, 1 addressed (33%), 1 declined, $40.00 per addressed finding\n" +
 		"dkoosis, on 1 PRs it reviewed (#4 to #4): 1 findings, 0 addressed (0%), 0 declined, not priced\n" +
 		"pi, on 2 PRs it reviewed (#9 to #8): 1 findings, 0 addressed (0%), 0 declined, $0.04 for none addressed\n" +
-		"pre-push, on 1 PRs it reviewed (#4 to #4): 3 findings, 2 addressed (67%), 1 declined, $0.12 per addressed finding\n"
+		"pre-push, on 1 PRs it reviewed (#4 to #4): 3 findings, 2 addressed (67%), 1 declined, $0.12 per addressed finding\n" +
+		"pre-push+test, on 2 PRs it reviewed (#11 to #10): 3 findings, 2 addressed (67%), 0 declined, $0.70 per addressed finding, 2 with a failing test\n"
 	if got := addressed(lastReviewed(prs, remarks), prs, remarks, commits); got != want {
 		t.Errorf("addressed =\n%s\nwant\n%s", got, want)
 	}
@@ -710,7 +713,7 @@ func TestPairedOutcomes(t *testing.T) {
 	if kept := pairedLines(body + "\nCloses: x\n"); kept != lines {
 		t.Errorf("a later push keeps %q, want %q", kept, lines)
 	}
-	if prePush.FindStringSubmatch(body)[1] != "0.24" {
+	if prePush.FindStringSubmatch(body)[2] != "0.24" {
 		t.Error("the pre-push review's cost no longer reads first")
 	}
 	hunk := func(path string, line int) string {

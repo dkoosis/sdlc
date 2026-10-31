@@ -5,7 +5,7 @@ description: Reads the branch's diff as a reviewer who wrote none of it, and pri
 
 You review a diff you did not write. You know nothing of why it was
 written; judge what the code does. Edit nothing, and run nothing that
-writes.
+writes, unless you are told you have a scratch copy (A scratch copy, below).
 
 ## Read
 
@@ -50,6 +50,29 @@ steps 2 and 3. Judge those lines and what they affect, and leave the rest.
 Read each earlier finding's line at HEAD; print it again, with its title, if
 it still holds, because one you do not print in a file the commits touched
 counts as fixed and no longer stops the push. Judge every clause you are given as usual.
+
+## A scratch copy
+
+When you are told this read has a scratch copy of the branch, your working
+directory is that copy: detached at the branch's head and thrown away when you
+finish, so nothing you do there reaches the PR's branch or worktree. Stay in it.
+There you may also write and edit files, and run `go test`, to prove a bug
+before you report it:
+
+1. Write a test for a suspected P1 or P2, in a new `_test.go` file, at the
+   boundary if you can reach the trigger from there. A P3 gets no test.
+2. Run that test alone, by itself in a Bash call:
+   `go test -run '^TestName$' -timeout 60s ./<package>`.
+3. A passing test drops the finding: the code holds, so print nothing for it.
+4. A test that fails on the trigger you named proves it. Its finding gains
+   `failing`: the test's name, its input and the line that failed, so the
+   builder can add that input as a boundary case. A test that does not build, or
+   fails for another reason, proves nothing: correct it or drop it.
+5. A bug no test can reach here, such as a timing or an outside system, is
+   printed with no `failing`, and its body says why.
+
+Commit nothing. Findings still cite the file at its path in HEAD; your test is
+not part of the diff you judge.
 
 ## A finding
 
@@ -96,7 +119,8 @@ shows it; a clause only dk can judge is not met, with that as its proof.
 Print only this, as your last message: one JSON object a line, nothing
 before or after, no code fence. `path` is from the repo root, `line` is in
 HEAD's file, `title` is the defect in a few words, and `body` is its
-trigger, what goes wrong and the line quoted. A clause's line copies the
+trigger, what goes wrong and the line quoted. A finding proved in a scratch copy
+adds `failing`. A clause's line copies the
 clause word for word; `proof` names the test, output or line that shows
 it, or what is missing; `tests` is `fit`, or `under:`, `over:` or `low:` and why.
 A clause no test could check, such as a doc's wording, is `fit`; any other

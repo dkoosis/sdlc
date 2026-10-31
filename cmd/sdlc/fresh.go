@@ -30,6 +30,8 @@ type Review struct {
 	about   string   // what the change means to do, for a reader that cannot run bd
 	since   string   // the commit an earlier read reached, so this one reads only what came after; "" reads the whole diff
 	earlier []seen   // what the earlier reads found, for this one to check again
+	proving bool     // ship's trial: a medium or high diff is read in a scratch copy, with go test (scratchCopy)
+	scratch string   // the scratch copy this read runs in, which it may write under; "" is a read-only read
 }
 
 // reader is who reads a diff: its name, the model it reads on and the mark
@@ -58,6 +60,51 @@ const reviewTools = "Read,Grep,Glob,Bash(git diff *),Bash(git log *),Bash(git sh
 	"Bash(gh pr diff *),Bash(gh pr view *),Bash(gh pr list *),Bash(bd show *),Bash(mnemd recall *)," +
 	"Bash(snipe impact *),Bash(snipe callers *),Bash(snipe tests *),Bash(snipe pack *),Bash(snipe pkg *)"
 
+// proofTools is what a read in the scratch copy at dir may run beyond
+// reviewTools: go test, and edits under dir alone, which also cover Write (read
+// from a run on 2026-10-31). A test it writes runs as any code does, so this is
+// for ship's own read of dk's branches and no other.
+func proofTools(dir string) string {
+	return reviewTools + ",Bash(go test *),Edit(/" + dir + "/**)"
+}
+
+// proofSaid is what a read in the scratch copy at dir is told (skills/review,
+// A scratch copy).
+func proofSaid(dir string) string {
+	return "This read has a scratch copy of the branch: your working directory, " + dir + ".\n"
+}
+
+// errNoModule says a branch has no go.mod at its root, so go test cannot prove
+// anything in it: not a fault, and its read-only read says nothing of it.
+var errNoModule = errors.New("no go.mod")
+
+// scratchCopy is a locked worktree of HEAD for a read to write a proof test in,
+// and the func that removes it: detached, so a commit made there moves no
+// branch. Its path has symlinks resolved, as claude's permission rules read one
+// (macOS's temp dir is one). It fails when go does not run, the worktree cannot
+// be added or HEAD holds no go.mod, and a caller then reads read-only.
+func scratchCopy(ctx context.Context) (dir string, remove func(), err error) {
+	if _, err := command(ctx, "go", "version"); err != nil {
+		return "", nil, fmt.Errorf("go does not run: %w", err)
+	}
+	dir, remove, err = lockedWorktree(ctx, "sdlc-proof-", "HEAD")
+	if err != nil {
+		return "", nil, err
+	}
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err == nil {
+		_, err = os.Stat(filepath.Join(resolved, "go.mod"))
+	}
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		err = errNoModule
+	case err == nil:
+		return resolved, remove, nil
+	}
+	remove()
+	return "", nil, err
+}
+
 // finding is one defect the reviewer reports, one JSON object a line, as
 // skills/review/SKILL.md fixes it; the line {"findings":0} says it found none.
 type finding struct {
@@ -66,6 +113,7 @@ type finding struct {
 	Severity string `json:"severity"`
 	Title    string `json:"title"`
 	Body     string `json:"body"`
+	Failing  string `json:"failing"` // the proof test that fails on it, from a read in a scratch copy
 }
 
 // blocks is whether f stops a push: a P1 or a P2.
@@ -185,6 +233,8 @@ type reading struct {
 	cost     float64
 	took     time.Duration
 	rating   string // "<level>: <why>", as rate gives it: the words of the PR's sdlc/review status
+	proved   bool   // it read in a scratch copy, with go test (Review.proving)
+	readOnly string // why a read meant to have a scratch copy had none; "" when that needs no saying
 }
 
 // rated is the Pre-push review section's rating line, "rated <level>:
@@ -221,11 +271,23 @@ func (r Review) review(ctx context.Context) (reading, error) {
 		return reading{}, err
 	}
 	level, why := rate(p)
+	var readOnly string
+	if r.proving && (level == "medium" || level == "high") {
+		dir, remove, err := scratchCopy(ctx)
+		switch {
+		case err == nil:
+			defer remove()
+			r.dir, r.scratch = dir, dir
+		case !errors.Is(err, errNoModule):
+			readOnly = oneLine(err.Error())
+		}
+	}
 	var rd reading
 	if r.model(level) != "" {
 		rd, err = r.read(ctx, r.model(level))
 	}
 	rd.rating = level + ": " + why
+	rd.proved, rd.readOnly = r.scratch != "", readOnly
 	return rd, err
 }
 
@@ -260,7 +322,11 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 	if err != nil {
 		return reading{}, err
 	}
-	argv := []string{"claude", "-p", "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", reviewTools,
+	tools, allowed := "Read,Grep,Glob,Bash", reviewTools
+	if r.scratch != "" {
+		tools, allowed = tools+",Edit,Write", proofTools(r.scratch)
+	}
+	argv := []string{"claude", "-p", "--permission-mode", "dontAsk", "--tools", tools, "--allowedTools", allowed,
 		"--add-dir", skill, "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", settings, "--model", model}
 	prompt := string(text) + "\nThis skill's folder is " + skill + ". The base is " + r.Base + "."
 	if r.branch != "" {
@@ -268,6 +334,9 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 	}
 	prompt += "\n" + termsPrompt(projectTerms(ctx, r.vault))
 	prompt += r.laterRead()
+	if r.scratch != "" {
+		prompt += proofSaid(r.scratch)
+	}
 	if len(r.clauses) > 0 {
 		prompt += "make check has passed at HEAD. Judge each of these acceptance clauses (Each clause):\n- " + strings.Join(r.clauses, "\n- ") + "\n"
 	}
