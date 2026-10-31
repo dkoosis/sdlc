@@ -40,7 +40,7 @@ func TestTermsPrompt(t *testing.T) {
 			t.Errorf("the prompt lacks %q:\n%s", want, got)
 		}
 	}
-	if !strings.Contains(buildPrompt(bead{ID: "e.7"}, got), got) {
+	if !strings.Contains(buildPrompt(bead{ID: "e.7"}, "", got), got) {
 		t.Error("the builder's prompt lacks the terms")
 	}
 }
