@@ -793,13 +793,25 @@ func askBot(ctx context.Context, p pr) string {
 	now := time.Now()
 	checkQuotas(ctx, now)
 	benchNotices(p, now)
-	bench := benched(now)
-	b, asked, ok := awaits(p, bench, now)
+	return askFree(ctx, p, benched(now))
+}
+
+// askFree is askBot once bench is known. agy, on its turn, reads p here; a
+// read that fails benches it and p goes to whoever is next.
+func askFree(ctx context.Context, p pr, bench map[string]bool) string {
+	b, asked, ok := awaits(p, bench, time.Now())
 	switch {
 	case !ok || asked || bench[b.name]:
 		return ""
 	case b.name == claude.name:
 		said, _ := claudeReview(ctx, p, "") // its line carries the cost, for a sweep's builder (reviewCost)
+		return said
+	case b.name == agy.name:
+		said, failed := agyReview(ctx, p)
+		if failed {
+			bench[b.name] = true
+			return said + askFree(ctx, p, bench)
+		}
 		return said
 	}
 	if _, err := command(ctx, "gh", b.askArgs(strconv.Itoa(p.Number))...); err != nil {
@@ -826,17 +838,59 @@ func claudeReview(ctx context.Context, p pr, dir string) (string, float64) {
 	if err != nil {
 		return "not reviewed by claude: " + err.Error() + "; the next sweep, or sdlc review --pr " + n + ", tries again\n", rd.cost
 	}
-	// the read takes minutes, in which a sweep or another session may have
-	// posted its own: one reviewer per PR, so the later read posts nothing
+	return postRead(ctx, p, claude.name, rd), rd.cost
+}
+
+// postRead posts name's read rd on p and says so, one line, or why it did
+// not: the read takes minutes, in which a sweep or another session may have
+// posted its own, and with one reviewer per PR the later read posts nothing.
+func postRead(ctx context.Context, p pr, name string, rd reading) string {
+	n := strconv.Itoa(p.Number)
 	if fresh, _, err := readPR(ctx, n); err == nil {
 		if by := reviewedBy(fresh); by != "" {
-			return "#" + n + " was reviewed by " + by + " while claude read it: posted nothing\n", rd.cost
+			return "#" + n + " was reviewed by " + by + " while " + name + " read it: posted nothing\n"
 		}
 	}
 	if err := postReview(ctx, p, rd); err != nil {
-		return "not posted, claude's review: " + err.Error() + "; the next sweep, or sdlc review --pr " + n + ", tries again\n", rd.cost
+		return "not posted, " + name + "'s review: " + err.Error() + "; the next sweep, or sdlc review --pr " + n + ", tries again\n"
 	}
-	return rd.String() + ", posted on #" + n + "\n", rd.cost
+	return rd.String() + ", posted on #" + n + "\n"
+}
+
+// agyReview has agy read p's head in a locked worktree of its own, which it
+// removes after, and posts what it finds as one review: agy edits nothing,
+// and anything it did edit goes with the worktree. It says what it posted, or
+// why not, one line. A read that fails or prints no findings to read
+// benches agy for silentFor, as a silence does, and failed is true, so the
+// caller passes p on; a PR or repo sdlc could not prepare benches no one.
+func agyReview(ctx context.Context, p pr) (said string, failed bool) {
+	n := strconv.Itoa(p.Number)
+	if by := reviewedBy(p); by != "" {
+		return "#" + n + " is reviewed by " + by + ": posted nothing\n", false
+	}
+	_, err := command(ctx, "git", "fetch", "-q", "origin", p.Base, p.Branch) // the base too, so the diff is p's alone
+	dir, remove := "", func() {}
+	if err == nil {
+		dir, remove, err = lockedWorktree(ctx, "sdlc-review-", p.Head)
+	}
+	if err != nil {
+		return "not reviewed by " + agy.name + ": " + err.Error() + "\n", false
+	}
+	defer remove()
+	r := Review{Base: "origin/" + p.Base, dir: dir, branch: p.Branch, about: p.Body}
+	rd, err := r.agyReader(ctx)
+	if err != nil {
+		return "not reviewed by " + agy.name + ": " + err.Error() + "\n", false
+	}
+	read, cancel := context.WithTimeout(ctx, reviewWait)
+	defer cancel()
+	got, err := r.readBy(read, rd)
+	if err != nil {
+		until := time.Now().Add(silentFor).Local().Format(benchStamp)
+		writeBench(bench{name: agy.name, until: until, why: "its read of " + p.name() + " failed: " + err.Error(), kind: silentBench})
+		return agy.name + " benched until " + until + ": " + err.Error() + "\n", true
+	}
+	return postRead(ctx, p, agy.name, got), false
 }
 
 // claudeReviewAt is claudeReview on p's head checked out in a locked worktree of
@@ -878,7 +932,7 @@ func lockedWorktree(ctx context.Context, prefix, rev string) (dir string, remove
 }
 
 // postReview posts rd on p as one review from dk's login whose first
-// line names the reviewer, with a comment on each finding's line. GitHub
+// line names the reviewer (rd.mark, or the Claude reviewer's), with a comment on each finding's line. GitHub
 // refuses the whole review (HTTP 422) when a finding's line is not in the diff; then
 // each finding goes up as a comment of its own: on its line, else on its
 // file, else on p's first file, saying where it is. Each is so a thread,
@@ -888,7 +942,7 @@ func lockedWorktree(ctx context.Context, prefix, rev string) (dir string, remove
 // p reviewed and the next read posts again; a finding already up may then
 // be posted twice, each copy a thread that gets answered.
 func postReview(ctx context.Context, p pr, rd reading) error {
-	mark := claudeMark + rd.model
+	mark := cmp.Or(rd.mark, claudeMark) + rd.model
 	post := func(path string, payload map[string]any) error {
 		payload["commit_id"] = p.Head
 		in, _ := json.Marshal(payload)

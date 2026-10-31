@@ -218,7 +218,7 @@ func TestClaudeQuota(t *testing.T) {
 	must(t, err)
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	for _, line := range lines {
-		if f := strings.Split(line, "\t"); len(f) != 9 || !strings.HasPrefix(f[7], "https://") {
+		if f := strings.Split(line, "\t"); len(f) != 9 || f[7] != page(f[0]) || f[0] != agy.name && !strings.HasPrefix(f[7], "https://") {
 			t.Errorf("no usage page on %q", line)
 		}
 	}
