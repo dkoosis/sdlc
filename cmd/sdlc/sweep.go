@@ -802,6 +802,14 @@ var reviewLine = regexp.MustCompile(`(?m)^(?:review: \$([0-9]+\.[0-9]{2}) \S+, \
 // and returns what narrate read and why it failed: context.DeadlineExceeded
 // when it ran past ctx's deadline and was stopped.
 func headless(ctx context.Context, dir string, argv []string, prompt string, log, out io.Writer) (took, result string, cost float64, err error) {
+	err = spawn(ctx, dir, argv, prompt, log, func(stream io.Reader) { took, result, cost = narrate(stream, out) })
+	return took, result, cost, err
+}
+
+// spawn runs argv in dir with in on its stdin, logs its output and hands its
+// stdout to read, which reads to its end. The error is
+// context.DeadlineExceeded when ctx's time ran out.
+func spawn(ctx context.Context, dir string, argv []string, in string, log io.Writer, read func(io.Reader)) error {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = dir                                     // "" is this checkout
 	cmd.Env = append(os.Environ(), "SDLC_HEADLESS=1") // its banner stays quiet; no one reads it
@@ -811,10 +819,10 @@ func headless(ctx context.Context, dir string, argv []string, prompt string, log
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
 	cmd.WaitDelay = 10 * time.Second
 	stream, w := io.Pipe()
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(prompt), io.MultiWriter(log, w), log
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(in), io.MultiWriter(log, w), log
 	said := make(chan struct{})
-	go func() { took, result, cost = narrate(stream, out); close(said) }()
-	err = cmd.Run()
+	go func() { read(stream); close(said) }()
+	err := cmd.Run()
 	if ctx.Err() != nil && cmd.Process != nil {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // nothing of a stopped claude may go on editing the checkout
 	}
@@ -823,7 +831,7 @@ func headless(ctx context.Context, dir string, argv []string, prompt string, log
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		err = context.DeadlineExceeded
 	}
-	return took, result, cost, err
+	return err
 }
 
 // built runs the builder on b in dir and says what came of it, the number of
@@ -936,8 +944,17 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		return head + why, item{Kind: "pr", ID: n, Title: p.Title, Outcome: outcome, Why: why, PR: p.Number}
 	}
 	do, b, why := sweepStep(p, threads, bench)
-	for updated := false; do == "fix" || do == "update"; {
+	// a read that fails has benched agy, so the PR goes to whoever is next,
+	// which may first need it brought up to main or fixed
+	for updated := false; do == "fix" || do == "update" || do == "ask" && b.name == agy.name; {
 		switch {
+		case do == "ask":
+			line, failed := agyReview(ctx, p)
+			if !failed {
+				return said("waiting", strings.TrimSpace(line))
+			}
+			bench[b.name] = true
+			head += strings.TrimSpace(line) + "; "
 		case do == "update" && updated: // main moved again while its CI ran
 			return said("waiting", "brought up to main; its CI runs again")
 		case do == "update":

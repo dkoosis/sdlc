@@ -22,11 +22,22 @@ import (
 // ship, acts on: 1 for a P1 or P2, 2 when there is no review to read.
 type Review struct {
 	Base    string   `default:"main" help:"The branch the diff is taken against."`
-	PR      int      `help:"Post the Claude review on this open PR instead, read at its head in a worktree of its own."`
+	PR      int      `help:"Post the review of the reviewer sdlc runs, claude or agy, on this open PR instead, read at its head in a worktree of its own."`
 	dir     string   // the checkout claude reads; "" is this one
 	branch  string   // the branch read in dir, named to the reviewer when dir is detached at a PR's head
 	clauses []string // the acceptance clauses the reviewer judges, word for word (ship's, R26)
 	vault   string   // where the project's terms are read; "" gives the reviewer none
+	about   string   // what the change means to do, for a reader that cannot run bd
+}
+
+// reader is who reads a diff: its name, the model it reads on and the mark
+// its review posts under; argv and what goes on its stdin; the extension of
+// the log under review/; and how to read its answer and cost from its output.
+type reader struct {
+	name, model, mark, ext string
+	argv                   []string
+	in                     string
+	answer                 func(io.Reader) (string, float64)
 }
 
 // reviewWait is the longest a review may run before it is stopped.
@@ -101,16 +112,17 @@ func (r Review) run(ctx context.Context, out io.Writer) int {
 	return code
 }
 
-// post is run's --pr: it posts the Claude review on PR r.PR (claudeReviewAt)
-// and says what it posted, and returns 2 when it posted none.
+// post is run's --pr: it posts the review of the reviewer the engine runs
+// whose turn PR r.PR is (claudeReviewAt, agyReview) and says what it posted,
+// and returns 2 when it posted none.
 func (r Review) post(ctx context.Context, out io.Writer) int {
 	p, _, err := readPR(ctx, strconv.Itoa(r.PR))
 	if err != nil {
 		_ = write(out, "not reviewed: "+err.Error()+"\n")
 		return 2
 	}
-	// only a PR that awaits the Claude reviewer gets one: not one a paid bot
-	// can take, nor one merged or closed
+	// only a PR that awaits a reviewer the engine runs gets one: not one a
+	// paid bot can take, nor one merged or closed
 	now := time.Now()
 	b, _, ok := awaits(p, benched(now), now)
 	var why string
@@ -124,14 +136,19 @@ func (r Review) post(ctx context.Context, out io.Writer) int {
 		return 0
 	case !ok:
 		why = "its rating calls for none"
-	case b.name != claude.name:
+	case b.mark == "":
 		why = "it is " + b.name + "'s turn"
 	}
 	if why != "" {
 		_ = write(out, "#"+strconv.Itoa(r.PR)+" gets no Claude review: "+why+"\n")
 		return 2
 	}
-	said, _ := claudeReviewAt(ctx, p)
+	var said string
+	if b.name == claude.name {
+		said, _ = claudeReviewAt(ctx, p)
+	} else {
+		said, _ = agyReview(ctx, p)
+	}
 	if write(out, said) != nil || !strings.Contains(said, "posted on #") {
 		return 2
 	}
@@ -143,6 +160,7 @@ type reading struct {
 	findings []finding
 	verdicts []verdict
 	model    string // "" when the diff is rated none and was not read
+	mark     string // what its review posts under; "" is claudeMark
 	cost     float64
 	took     time.Duration
 	rating   string // "<level>: <why>", as rate gives it: the words of the PR's sdlc/review status
@@ -231,6 +249,15 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 	if len(r.clauses) > 0 {
 		prompt += "make check has passed at HEAD. Judge each of these acceptance clauses (Each clause):\n- " + strings.Join(r.clauses, "\n- ") + "\n"
 	}
+	return r.readBy(ctx, reader{name: claude.name, model: model, ext: ".log", argv: argv, in: prompt, answer: func(stream io.Reader) (string, float64) {
+		_, result, cost := narrate(stream, io.Discard)
+		return result, cost
+	}})
+}
+
+// readBy runs rd on the diff in r.dir and returns what it found: an error
+// when it fails, stops at the time limit in ctx, or prints no findings to read.
+func (r Review) readBy(ctx context.Context, rd reader) (reading, error) {
 	// the log is named for what is read: the branch, or in a detached
 	// worktree of a PR's head (claudeReviewAt), its commit
 	dir := cmp.Or(r.dir, ".")
@@ -238,25 +265,27 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 	if name == "" {
 		name, _ = command(ctx, "git", "-C", dir, "rev-parse", "--short", "HEAD")
 	}
-	log := reviewPath(name, ".log")
+	log := reviewPath(name, rd.ext)
 	f, err := os.Create(log)
 	if err != nil {
 		return reading{}, err
 	}
 	defer func() { _ = f.Close() }()
 	start := time.Now()
-	_, result, cost, err := headless(ctx, r.dir, argv, prompt, f, io.Discard)
+	var result string
+	var cost float64
+	err = spawn(ctx, r.dir, rd.argv, rd.in, f, func(stream io.Reader) { result, cost = rd.answer(stream) })
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return reading{}, fmt.Errorf("stopped at the time limit (%s), see %s", reviewWait, log)
 	case err != nil:
-		return reading{}, fmt.Errorf("claude failed (%w), see %s", err, log)
+		return reading{}, fmt.Errorf("%s failed (%w), see %s", rd.name, err, log)
 	}
 	fs, vs, ok := findings(result)
 	if !ok {
-		return reading{}, errors.New("claude printed no findings to read, see " + log)
+		return reading{}, errors.New(rd.name + " printed no findings to read, see " + log)
 	}
-	return reading{findings: fs, verdicts: vs, model: model, cost: cost, took: time.Since(start).Round(time.Second)}, nil
+	return reading{findings: fs, verdicts: vs, model: rd.model, mark: rd.mark, cost: cost, took: time.Since(start).Round(time.Second)}, nil
 }
 
 // reviewPath is the file under the state directory where the review of

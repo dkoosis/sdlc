@@ -2745,7 +2745,7 @@ exit 0`)
 			}
 			data, _ := os.ReadFile(w.dir + "/state/sdlc/quota.tsv")
 			lines := strings.Split(string(data), "\n")
-			if len(lines) != 5 || !strings.HasPrefix(lines[1], "codex\tunknown\t\tcurl ") || !strings.HasPrefix(lines[2], "copilot\tunknown\t\t") || !strings.Contains(lines[2], tt.why) || !strings.HasPrefix(lines[3], "claude\tunknown\t\t") {
+			if len(lines) != 6 || !strings.HasPrefix(lines[1], "codex\tunknown\t\tcurl ") || !strings.HasPrefix(lines[2], "copilot\tunknown\t\t") || !strings.Contains(lines[2], tt.why) || !strings.HasPrefix(lines[3], "agy\tusable\t\t") || !strings.HasPrefix(lines[4], "claude\tunknown\t\t") {
 				t.Errorf("quota file:\n%s", data)
 			}
 			if _, err := os.Stat(w.dir + "/state/sdlc/benched.tsv"); err == nil {
@@ -3252,6 +3252,262 @@ cat "$WORLD/answer"`)
 			}
 			if prompt, _ := os.ReadFile(w.dir + "/prompt"); !strings.HasPrefix(string(prompt), string(skill)) || !strings.Contains(string(prompt), "The base is main.") {
 				t.Errorf("the prompt is not the skill and its base:\n%s", prompt)
+			}
+		})
+	}
+}
+
+// agyStub is an agy that does what the real one must not: it edits and
+// creates files where it runs. It says where and how it ran, then gives the
+// answer in $WORLD/agy-answer, or fails when $WORLD/agy-fail exists.
+const agyStub = `[ "$1" = models ] && exit 0 # the quota check lists models; it is no review
+echo "$*" > "$WORLD/agy-argv"
+pwd > "$WORLD/agy-cwd"
+cat > "$WORLD/agy-in"
+echo tampered >> main.go
+touch made-by-agy
+[ -e "$WORLD/agy-fail" ] && exit 1
+cat "$WORLD/agy-answer"`
+
+// agyResult is agy's stream-json with response as its answer.
+func agyResult(response string) string {
+	e, _ := json.Marshal(map[string]any{"event": "result", "result": map[string]any{"status": "SUCCESS", "response": response}})
+	return `{"event":"init"}` + "\n" + string(e) + "\n"
+}
+
+// A rotation line agy makes the sweep run agy at a medium or high PR's turn and
+// post what it finds as one review headed Review: agy/<model>. It reads the
+// PR's head in a locked worktree of its own, in plan mode in a sandbox, with
+// the diff in its prompt; whatever it tries to change, the checkout is as it
+// was and the worktree is gone. Its log leaves claude's quota check alone.
+func TestScenarioSweepRunsAgy(t *testing.T) {
+	for name, rating := range map[string]string{
+		"medium": "medium: snipe scores it 0.30 and it changes 60 lines of code",
+		"high":   "high: it changes Makefile, which only dk reviews",
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			w.branch()
+			head := strings.TrimSpace(w.git("rev-parse", "feat"))
+			w.write("state/sdlc/rotation", "agy\n")
+			w.write("gh/pr-list-open", `[{"number":6,"isDraft":false}]`)
+			w.write("gh/rating", rating)
+			p := strings.Replace(pull(6, "Sum keeps adding."), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
+			w.write("gh/pr-view-6", strings.TrimSuffix(p, "}")+`,"headRefOid":"`+head+`"}`)
+			w.write("agy-answer", agyResult("{\"path\":\"cmd/x.go\",\"line\":2,\"severity\":\"P2\",\"title\":\"a wrong sum\",\"body\":\"x\"}\n"))
+			w.script("agy", agyStub)
+			got, err := w.sdlc("", "sweep", "-t", "0")
+			if err != nil || !strings.HasPrefix(got, "#6 feat: x: review: $0.00 ") || !strings.Contains(got, "gemini-4-argon-high: 1 findings, posted on #6") {
+				t.Fatalf("got %v\n%s", err, got)
+			}
+			posted, _ := os.ReadFile(w.dir + "/gh/posted")
+			if !strings.Contains(string(posted), `"body":"Review: agy/gemini-4-argon-high\n\n1 findings, each on its line"`) || !strings.Contains(string(posted), "Review: agy/gemini-4-argon-high · P2 · a wrong sum") || !strings.Contains(string(posted), `"commit_id":"`+head+`"`) {
+				t.Errorf("not agy's one review on the PR's head: %s", posted)
+			}
+			if strings.Count(string(posted), `"event":"COMMENT"`) != 1 {
+				t.Errorf("not one review: %s", posted)
+			}
+			argv, _ := os.ReadFile(w.dir + "/agy-argv")
+			if !strings.Contains(string(argv), "--mode plan --sandbox ") || !strings.Contains(string(argv), "--model gemini-4-argon-high") {
+				t.Errorf("agy may write: %s", argv)
+			}
+			in, _ := os.ReadFile(w.dir + "/agy-in")
+			if !strings.Contains(string(in), `"event":"user"`) || !strings.Contains(string(in), "## The diff") || !strings.Contains(string(in), "Sum keeps adding.") || !strings.Contains(string(in), "diff --git") {
+				t.Errorf("the prompt lacks the diff: %s", in)
+			}
+			cwd, _ := os.ReadFile(w.dir + "/agy-cwd")
+			if dir := strings.TrimSpace(string(cwd)); !strings.Contains(dir, "sdlc-review-") {
+				t.Errorf("agy read %s, not a worktree of its own", dir)
+			} else if _, err := os.Stat(dir); err == nil || strings.Contains(w.git("worktree", "list"), "sdlc-review-") {
+				t.Errorf("the worktree %s is left behind", dir)
+			}
+			if status := w.git("status", "--porcelain"); status != "" {
+				t.Errorf("the repo changed under agy:\n%s", status)
+			}
+			if b := strings.TrimSpace(w.git("branch", "--show-current")); b != "main" {
+				t.Errorf("the sweep's checkout moved to %q", b)
+			}
+			if strings.Contains(w.calls(), "pr comment 6") {
+				t.Errorf("a bot was asked; calls:\n%s", w.calls())
+			}
+			logs, _ := filepath.Glob(w.dir + "/state/sdlc/review/*")
+			if len(logs) == 0 || slices.ContainsFunc(logs, func(l string) bool { return strings.HasSuffix(l, ".log") }) {
+				t.Errorf("agy's log should not read as claude's: %v", logs)
+			}
+			// The banner's step does the same by hand.
+			if got, err := w.sdlc("", "review", "--pr", "6"); err != nil || !strings.Contains(got, "posted on #6") {
+				t.Errorf("sdlc review --pr: got %v\n%s", err, got)
+			}
+		})
+	}
+}
+
+// An agy read that fails, or answers with no findings to read, benches agy and
+// the PR goes to the next bot; one that found nothing, and says so, is a
+// review. On a medium PR with no bot left, the pre-push review stands, so it merges.
+func TestScenarioSweepBenchesFailedAgy(t *testing.T) {
+	for name, tt := range map[string]struct {
+		answer string // "" fails
+		bench  bool
+		said   string
+	}{
+		"it fails":           {"", true, "asked cubic"},
+		"a plan, no finding": {agyResult("Here is my plan. Approve the plan to proceed."), true, "asked cubic"},
+		"its status is an error": {`{"event":"result","result":{"status":"ERROR","response":"","error":"not logged in"}}` + "\n", true,
+			"asked cubic"},
+		"none found": {agyResult("{\"findings\":0}\n"), false, "0 findings, posted on #6"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			w.branch()
+			head := strings.TrimSpace(w.git("rev-parse", "feat"))
+			w.write("state/sdlc/rotation", "agy\ncubic\n")
+			w.write("gh/pr-list-open", `[{"number":6,"isDraft":false}]`)
+			w.write("gh/pr-view-6", strings.TrimSuffix(pullHigh(6, ""), "}")+`,"headRefOid":"`+head+`"}`)
+			w.script("agy", agyStub)
+			if tt.answer == "" {
+				w.write("agy-fail", "")
+			} else {
+				w.write("agy-answer", tt.answer)
+			}
+			got, err := w.sdlc("", "sweep", "-t", "0")
+			if err != nil || !strings.Contains(got, tt.said) {
+				t.Fatalf("got %v\n%s\nwant %q", err, got, tt.said)
+			}
+			benchFile, _ := os.ReadFile(w.dir + "/state/sdlc/benched.tsv")
+			posted, _ := os.ReadFile(w.dir + "/gh/posted")
+			if tt.bench {
+				if !strings.HasPrefix(string(benchFile), "agy\t") || !strings.Contains(string(benchFile), "its read of #6 failed: ") || !strings.Contains(got, "agy benched until ") {
+					t.Errorf("agy not benched: %q\n%s", benchFile, got)
+				}
+				if len(posted) > 0 || !strings.Contains(w.calls(), "pr comment 6 --body "+cubic.ask) {
+					t.Errorf("the PR was not passed on: posted %s; calls:\n%s", posted, w.calls())
+				}
+				if status := w.git("worktree", "list"); strings.Contains(status, "sdlc-review-") {
+					t.Errorf("a failed read left its worktree:\n%s", status)
+				}
+				if got, _ := w.start(); !strings.Contains(got, "sdlc asks the next bot in turn until then") {
+					t.Errorf("the banner does not say agy is benched:\n%s", got)
+				}
+				// a quota check finds agy usable, which does not lift the bench or say it again
+				if _, err := w.sdlc("", "sweep", "-t", "0"); err != nil {
+					t.Fatal(err)
+				}
+				if got, _ := w.start(); strings.Contains(got, "sdlc asks the next bot in turn until then") {
+					t.Errorf("the banner says agy's bench again after a quota check:\n%s", got)
+				}
+				if data, _ := os.ReadFile(w.dir + "/state/sdlc/benched.tsv"); !strings.HasPrefix(string(data), "agy\t") {
+					t.Errorf("a quota check lifted agy's bench: %q", data)
+				}
+				return
+			}
+			if strings.Contains(string(benchFile), "agy") || !strings.Contains(string(posted), "none found") {
+				t.Errorf("a clean review benched agy, or was not posted: %q %s", benchFile, posted)
+			}
+		})
+	}
+}
+
+// With agy the only bot, a medium PR its read failed on keeps its pre-push
+// review, and the sweep merges it, first bringing it up to main when it is
+// behind: that step is still the sweep's, not dk's.
+func TestScenarioSweepFailedAgyLeavesPrePush(t *testing.T) {
+	for name, behind := range map[string]bool{"up to date": false, "behind main": true} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			w.branch()
+			w.git("push", "-q", "origin", "feat:main")
+			head := strings.TrimSpace(w.git("rev-parse", "feat"))
+			w.write("state/sdlc/rotation", "agy\n")
+			w.write("gh/pr-list-open", `[{"number":6,"isDraft":false}]`)
+			w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 60 lines of code")
+			p := strings.Replace(pull(6, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n"), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
+			w.write("gh/pr-view-6", strings.TrimSuffix(p, "}")+`,"headRefOid":"`+head+`"}`)
+			w.script("agy", agyStub)
+			w.write("agy-fail", "")
+			if behind {
+				w.write("gh/behind", "1\n")
+				w.script("gh", strings.Replace(fakes["gh"], `"pr update-branch") `, `"pr update-branch") rm "$WORLD/gh/behind"; `, 1))
+			}
+			got, err := w.sdlc("", "sweep", "-t", "0")
+			if err != nil || !strings.Contains(got, "agy benched until ") || !strings.Contains(got, "merged") || strings.Contains(got, "left for dk") {
+				t.Fatalf("got %v\n%s", err, got)
+			}
+			if c := w.calls(); strings.Contains(c, "pr update-branch 6") != behind {
+				t.Errorf("behind %v; calls:\n%s", behind, c)
+			}
+		})
+	}
+}
+
+// merge waits on agy's turn, counts its review as the one the rating calls
+// for, and then waits on each of its findings as for any bot's; the builder's
+// reply, from dk's login like the finding, answers it.
+func TestScenarioMergeCountsAgy(t *testing.T) {
+	const medium = `{"number":7,"title":"feat: x","headRefName":"feat","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":""%s}`
+	const thread = `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[%s]},"opener":{"nodes":[{"body":"Review: agy/gemini-4-argon-high · P2 · a wrong sum\n\nx"}]}}]}}}}}`
+	w := newWorld(t)
+	w.epic()
+	w.branch()
+	w.git("push", "-q", "origin", "feat:main")
+	w.write("state/sdlc/rotation", "agy\n")
+	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
+	w.write("gh/pr-view-7", fmt.Sprintf(medium, ""))
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "post agy's review on #7: sdlc review --pr 7") {
+		t.Fatalf("merged with no agy review, or the refusal is wrong: %v\n%s", err, got)
+	}
+	w.write("gh/pr-view-7", fmt.Sprintf(medium, `,"reviews":[{"author":{"login":"dkoosis"},"body":"Review: agy/gemini-4-argon-high\n\n1 findings, each on its line"}]`))
+	w.write("gh/threads", fmt.Sprintf(thread, `{"author":{"login":"dkoosis"}}`))
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "the finding on cmd/x.go by dkoosis has no reply") {
+		t.Fatalf("merged with agy's finding unanswered, or the refusal is wrong: %v\n%s", err, got)
+	}
+	w.write("gh/threads", fmt.Sprintf(thread, `{"author":{"login":"dkoosis"}},{"author":{"login":"dkoosis"}}`))
+	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.Contains(got, "merged #7") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+}
+
+// sdlc ship runs agy on its turn as the PR opens; its read failing benches it
+// and the PR, with no pre-push review and no bot left, gets a Claude review.
+func TestScenarioShipRunsAgy(t *testing.T) {
+	const shape = "Ship checks the title.\n\nMeets R1.\n\n- [x] ship posts a review. `TestShip`\n"
+	e, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 12000, "total_cost_usd": 0.03, "result": `{"findings":0}`})
+	for name, tt := range map[string]struct {
+		fail bool
+		said string
+		mark string
+	}{
+		"agy reads": {false, "gemini-4-argon-high: 0 findings, posted on #10", "Review: agy/gemini-4-argon-high"},
+		"agy fails": {true, "agy benched until ", "Review: claude/opus"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic() // no acceptance clause, so the empty diff, rated none, gets no pre-push review
+			w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
+exit 0`)
+			w.write("state/sdlc/rotation", "agy\n")
+			w.script("agy", agyStub)
+			w.write("agy-answer", agyResult("{\"findings\":0}\n"))
+			if tt.fail {
+				w.write("agy-fail", "")
+			}
+			w.write("answer", string(e)+"\n")
+			w.script("claude", noPlugins+`cat > /dev/null
+cat "$WORLD/answer"`)
+			w.git("switch", "-q", "-c", "feat")
+			head := w.git("rev-parse", "HEAD")
+			view := strings.Replace(pull(10, ""), `"additions":10`, `"additions":101`, 1) // medium
+			w.write("gh/pr-view-feat", strings.Replace(view, "{", `{"headRefOid":"`+head+`",`, 1))
+			w.write("gh/pr-view-10", strings.Replace(view, "{", `{"headRefOid":"`+head+`",`, 1))
+			got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship posts a review")
+			if err != nil || !strings.Contains(got, tt.said) {
+				t.Fatalf("got %v\n%s\nwant %q", err, got, tt.said)
+			}
+			if posted, _ := os.ReadFile(w.dir + "/gh/posted"); !strings.Contains(string(posted), tt.mark) {
+				t.Errorf("want a review headed %s: %s\n%s", tt.mark, posted, got)
 			}
 		})
 	}

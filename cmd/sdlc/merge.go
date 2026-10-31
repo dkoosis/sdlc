@@ -31,16 +31,18 @@ type thread struct {
 }
 
 // unanswered reports whether no one but the finding's author (author) has
-// written in the thread and it is not resolved. The Claude reviewer's
-// finding is posted from dk's login, as is the builder's reply, so any
-// reply answers it.
+// written in the thread and it is not resolved. The finding of a reviewer
+// the engine runs is posted from dk's login, as is the builder's reply, so
+// any reply answers it.
 func (t thread) unanswered() bool {
 	c := t.Comments.Nodes
 	if t.Resolved || len(c) == 0 {
 		return false
 	}
-	if len(t.Opener.Nodes) > 0 && author(c[0].Author.Login, t.Opener.Nodes[0].Body) == claude.name {
-		return len(c) == 1
+	if len(t.Opener.Nodes) > 0 {
+		if b, _ := named(author(c[0].Author.Login, t.Opener.Nodes[0].Body)); b.mark != "" {
+			return len(c) == 1
+		}
 	}
 	return author(c[len(c)-1].Author.Login, "") == author(c[0].Author.Login, "")
 }

@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"go/ast"
 	"go/parser"
 	gotoken "go/token"
 	"maps"
 	"os"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -27,7 +29,7 @@ func by(login, body string) say {
 // dk emptied the rotation, so the rules for turns stay tested.
 func rotating(t *testing.T) {
 	old := rotation
-	rotation = bots
+	rotation = []bot{cubic, codex, copilot}
 	t.Cleanup(func() { rotation = old })
 }
 
@@ -757,7 +759,10 @@ func TestAuthorAgrees(t *testing.T) {
 func TestBotsNamedOnce(t *testing.T) {
 	var names []string
 	for _, b := range bots {
-		names = append(names, regexp.QuoteMeta(b.name), regexp.QuoteMeta(b.login))
+		names = append(names, regexp.QuoteMeta(b.name))
+		if b.login != "" {
+			names = append(names, regexp.QuoteMeta(b.login))
+		}
 	}
 	named := regexp.MustCompile(`(?i)(^|[^./\w])(` + strings.Join(names, "|") + `)([^.\w]|$)`)
 	files, _ := filepath.Glob("*.go")
@@ -778,5 +783,183 @@ func TestBotsNamedOnce(t *testing.T) {
 			}
 			return true
 		})
+	}
+}
+
+// agy's review is told by its mark from dk's and claude's, all from one
+// login; it is never asked, whatever Copilot's request says; a comment with no
+// author is no one's; and a thread it opened is answered by any reply.
+func TestAgyIsToldByItsMark(t *testing.T) {
+	for _, tt := range []struct{ login, body, want string }{
+		{"dkoosis", "Review: agy/gemini-4-argon-high\n\nnone found", "agy"},
+		{"dkoosis", "Review: claude/opus\n\nnone found", "claude"},
+		{"dkoosis", "looks fine", "dkoosis"},
+		{"", "a comment by a deleted account", ""},
+		{"someone", "Review: agy/quoted", "someone"},
+	} {
+		if got := author(tt.login, tt.body); got != tt.want {
+			t.Errorf("author(%q, %q) = %q, want %q", tt.login, tt.body, got, tt.want)
+		}
+	}
+	if got := reviewedBy(pr{Reviews: []say{by("dkoosis", "Review: agy/gemini-4-argon-high\n\nnone found")}}); got != "agy" {
+		t.Errorf("reviewedBy = %q, want agy", got)
+	}
+	if got := reviewedBy(pr{Reviews: []say{by("dkoosis", "looks fine")}, Comments: []say{by("", "x")}}); got != "" {
+		t.Errorf("dk's own review and an authorless comment: reviewedBy = %q, want no bot", got)
+	}
+	p := pr{Requested: time.Now(), Reviews: []say{by("dkoosis", "looks fine")}}
+	if dated, _ := askedAt(p, agy); dated || agy.asked(p) {
+		t.Errorf("agy counts as asked: askedAt %v, asked %v", dated, agy.asked(p))
+	}
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	if got := benchNotices(pr{Comments: []say{by("", "x")}, Reviews: []say{by("dkoosis", "y")}}, time.Now()); len(got) != 0 {
+		t.Errorf("a comment benched %v", got)
+	}
+	var th thread
+	th.Comments.Nodes = []say{by("dkoosis", "")}
+	th.Opener.Nodes = []say{by("dkoosis", "Review: agy/gemini-4-argon-high · P2 · a wrong sum")}
+	if !th.unanswered() {
+		t.Error("agy's finding with no reply reads as answered")
+	}
+	th.Comments.Nodes = append(th.Comments.Nodes, th.Comments.Nodes[0])
+	if th.unanswered() {
+		t.Error("agy's finding with a reply from dk's login reads as unanswered")
+	}
+}
+
+// A rotation line names agy. It takes a medium or high PR's turn with no quota
+// to read, and a low one stays with the pre-push review; benched, it is passed
+// over; among others it takes its turn by PR number.
+func TestReviewerAgy(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	must(t, os.MkdirAll(stateDir(), 0o755))
+	must(t, os.WriteFile(rotationFile(), []byte("agy\n"), 0o644))
+	old := rotation
+	rotation = readRotation()
+	t.Cleanup(func() { rotation = old })
+	if len(rotation) != 1 || rotation[0].name != "agy" {
+		t.Fatalf("rotation = %v", rotation)
+	}
+	code := []file{{Path: "cmd/x.go", Additions: 10}}
+	const pushed = "## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n"
+	for _, tt := range []struct {
+		rating  string
+		benched map[string]bool
+		want    string
+	}{
+		{"medium: x", nil, "agy"},
+		{"high: x", nil, "agy"},
+		{"low: x", nil, ""},
+		{"medium: x", map[string]bool{"agy": true}, ""},
+		{"high: x", map[string]bool{"agy": true}, "claude"},
+	} {
+		p := pr{Number: 5, Rating: tt.rating, Files: code, Body: pushed}
+		if got := reviewer(p, tt.benched); got != tt.want {
+			t.Errorf("%s, benched %v: got %q, want %q", tt.rating, tt.benched, got, tt.want)
+		}
+	}
+	rotation = []bot{agy, cubic}
+	if got := reviewer(pr{Number: 5, Rating: "high: x", Files: code}, map[string]bool{"agy": true}); got != "cubic" {
+		t.Errorf("agy benched: got %q, want cubic", got)
+	}
+}
+
+// agy's check reads nothing and is usable, so it is no broken check in the
+// banner; its answer is its result's response when its status is SUCCESS, and
+// a line that is not JSON, or an error, gives none.
+func TestAgyAnswer(t *testing.T) {
+	if q := agyQuota(t.Context(), agy, time.Now()); q.state != "usable" || q.why == "" {
+		t.Errorf("quota = %+v", q)
+	}
+	for _, tt := range []struct{ stream, want string }{
+		{`{"event":"init"}` + "\n" + "not json\n" + `{"event":"result","result":{"status":"SUCCESS","response":"{\"findings\":0}\n"}}` + "\n", `{"findings":0}` + "\n"},
+		{`{"event":"result","result":{"status":"ERROR","response":"","error":"not logged in"}}` + "\n", ""},
+		{"", ""},
+	} {
+		if got, cost := agyAnswer(strings.NewReader(tt.stream)); got != tt.want || cost != 0 {
+			t.Errorf("agyAnswer(%q) = %q, %v; want %q", tt.stream, got, cost, tt.want)
+		}
+	}
+}
+
+// A real agy on a real diff prints findings JSON lines and changes nothing in
+// the repo it reads. It spends tokens and needs dk's login, so it runs only
+// when asked: SDLC_LIVE_AGY=1 go test -run TestLiveAgy -v ./cmd/sdlc
+func TestLiveAgy(t *testing.T) {
+	if os.Getenv("SDLC_LIVE_AGY") == "" {
+		t.Skip("set SDLC_LIVE_AGY=1 to spend tokens on a real agy")
+	}
+	me, err := user.Current()
+	must(t, err)
+	t.Setenv("HOME", me.HomeDir) // TestMain's is a scratch one; agy keeps its login under dk's
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := command(t.Context(), "git", append([]string{"-C", dir, "-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...)
+		must(t, err)
+		return out
+	}
+	git("init", "-q", "-b", "main")
+	sum := filepath.Join(dir, "sum.go")
+	must(t, os.WriteFile(sum, []byte("package sum\n\n// Sum adds the numbers in xs.\nfunc Sum(xs []int) int {\n\ttotal := 0\n\tfor _, x := range xs {\n\t\ttotal += x\n\t}\n\treturn total\n}\n"), 0o644))
+	git("add", "-A")
+	git("commit", "-qm", "feat: sum")
+	git("switch", "-qc", "feat")
+	must(t, os.WriteFile(sum, []byte("package sum\n\n// Sum adds the numbers in xs.\nfunc Sum(xs []int) int {\n\ttotal := 0\n\tfor i := 1; i < len(xs); i++ {\n\t\ttotal += xs[i]\n\t}\n\treturn total\n}\n"), 0o644))
+	git("commit", "-qam", "refactor: sum by index")
+	r := Review{Base: "main", dir: dir, about: "Sum keeps adding every number; only the loop's shape changes."}
+	rd, err := r.agyReader(t.Context())
+	must(t, err)
+	got, err := r.readBy(t.Context(), rd)
+	if err != nil {
+		log, _ := os.ReadFile(reviewPath("feat", rd.ext))
+		t.Fatalf("%v\n%s", err, log)
+	}
+	for _, f := range got.findings {
+		t.Logf("%s %s:%d %s: %s", f.Severity, f.Path, f.Line, f.Title, f.Body)
+	}
+	t.Log(got.String())
+	if len(got.findings) == 0 {
+		t.Error("agy found nothing in a loop that skips the first number")
+	}
+	if status := git("status", "--porcelain", "--ignored"); status != "" {
+		t.Errorf("agy changed the repo it read:\n%s", status)
+	}
+}
+
+// A read stopped because the sweep itself was stopped benches no one, as agy
+// could still review; a read that failed on its own benches agy.
+func TestAgyFailedOnlyBenchesItsOwnFault(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	must(t, os.MkdirAll(stateDir(), 0o755))
+	stopped, cancel := context.WithCancel(t.Context())
+	cancel()
+	p := pr{Number: 6}
+	if said, failed := agyFailed(stopped, p, errors.New("agy failed (signal: terminated)")); failed || !strings.Contains(said, "stopped") || benched(time.Now())["agy"] {
+		t.Errorf("a stopped read: said %q, failed %v, benched %v", said, failed, benched(time.Now()))
+	}
+	if said, failed := agyFailed(t.Context(), p, errors.New("agy failed (exit status 1)")); !failed || !strings.Contains(said, "agy benched until ") || !benched(time.Now())["agy"] {
+		t.Errorf("a failed read: said %q, failed %v, benched %v", said, failed, benched(time.Now()))
+	}
+}
+
+// While agy is benched a quota check keeps what the banner has shown of it, so
+// its note is not said again; once the bench is over, the check clears it.
+func TestQuotaCheckKeepsAgyNoteWhileBenched(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	must(t, os.MkdirAll(stateDir(), 0o755))
+	now := time.Now()
+	stopped, cancel := context.WithCancel(t.Context())
+	cancel() // no vendor is read: agy's check reads none
+	must(t, writeLines(seenFile(), [][]string{{"agy", "its read of #6 failed", silentBench}}))
+	writeBench(bench{name: "agy", until: now.Add(time.Hour).Local().Format(benchStamp), why: "its read of #6 failed", kind: silentBench})
+	checkQuotas(stopped, now)
+	if lines := readLines(seenFile()); len(lines) != 1 {
+		t.Errorf("benched: seen = %v, want it kept", lines)
+	}
+	checkQuotas(stopped, now.Add(2*time.Hour))
+	if lines := readLines(seenFile()); len(lines) != 0 {
+		t.Errorf("the bench is over: seen = %v, want it cleared", lines)
 	}
 }

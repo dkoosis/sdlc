@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -15,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/dkoosis/sdlc"
 )
 
 // bot is a review bot, and every fact sdlc holds about it, so adding a bot
@@ -31,13 +35,16 @@ import (
 // dk. fee is its monthly fee in dollars (REVIEWERS.md, Paid by): a review
 // costs the fee over the reviews it posted that month. monthly is whether
 // its quota resets on the 1st (until). read is its quota check
-// (checkQuotas), given the bot it reads.
+// (checkQuotas), given the bot it reads. mark starts the first line of the
+// review of a reviewer the engine runs, which posts from dk's login: it has
+// no login of its own and is never asked. free is whether it spends no
+// quota, so it counts as under pace until it is benched.
 type bot struct {
 	name, login, alias, ask string
 	refuses, limit          *regexp.Regexp
-	commented, page         string
+	commented, page, mark   string
 	fee                     float64
-	monthly                 bool
+	monthly, free           bool
 	read                    func(context.Context, bot, time.Time) quota
 }
 
@@ -52,6 +59,9 @@ var (
 		refuses: regexp.MustCompile(`Copilot was unable to review this pull request because .* quota|Copilot (encountered an error|was unable to review)`),
 		limit:   regexp.MustCompile(`Copilot was unable to review this pull request because .* quota`),
 		page:    "https://github.com/settings/copilot/features", fee: 10, monthly: true, read: copilotQuota}
+	// agy is Gemini through dk's agy login: the engine runs it like claude,
+	// but it takes turns in the rotation (agyReview).
+	agy = bot{name: "agy", mark: "Review: agy/", free: true, read: agyQuota}
 )
 
 // claude is the reviewer when every bot a PR could go to is benched: the
@@ -62,23 +72,27 @@ var (
 // benched. The Claude reviewer posts from dk's login, so its review is told
 // from dk's own by its first line (claudeMark), and from anyone else's by
 // the login.
-var claude = bot{name: "claude", login: "dkoosis", page: "https://claude.ai/settings/usage", read: claudeQuota}
+var claude = bot{name: "claude", login: "dkoosis", mark: claudeMark, page: "https://claude.ai/settings/usage", read: claudeQuota}
 
 // claudeMark starts the first line of the Claude reviewer's review, and of
 // each comment on a line in it: "Review: claude/sonnet".
 const claudeMark = "Review: claude/"
 
-// author is who wrote a review or comment from login whose text is body:
-// claude for the Claude reviewer's, from dk's login under claudeMark; the
-// bot whose login or alias it carries, with or without "[bot]", as the REST
-// API gives it; else the login, dk's own among them.
+// author is who wrote a review or comment from login whose text is body: a
+// reviewer the engine runs, from dk's login under its mark; the bot whose
+// login or alias it carries, with or without "[bot]", as the REST API gives
+// it; else the login, dk's own among them.
 func author(login, body string) string {
-	if login == claude.login && strings.HasPrefix(body, claudeMark) {
-		return claude.name
+	if login == claude.login {
+		for _, b := range everyone() {
+			if b.mark != "" && strings.HasPrefix(body, b.mark) {
+				return b.name
+			}
+		}
 	}
 	login = strings.TrimSuffix(login, "[bot]")
 	for _, b := range bots {
-		if login == b.login || b.alias != "" && login == b.alias {
+		if b.login != "" && login == b.login || b.alias != "" && login == b.alias {
 			return b.name
 		}
 	}
@@ -140,8 +154,12 @@ func (b bot) askArgs(n string) []string {
 
 // asked is whether b has been asked to review p: its ask comment is on p,
 // or b is a requested reviewer, or it has answered with a review event, as
-// a refusal is one and GitHub drops the request once it answers.
+// a refusal is one and GitHub drops the request once it answers. A reviewer
+// the engine runs is never asked.
 func (b bot) asked(p pr) bool {
+	if b.mark != "" {
+		return false
+	}
 	if b.ask != "" {
 		ok, _ := askedAt(p, b)
 		return ok
@@ -172,7 +190,7 @@ const (
 )
 
 // bots is every review bot whose reviews and notices sdlc reads.
-var bots = []bot{cubic, codex, copilot}
+var bots = []bot{cubic, codex, copilot, agy}
 
 // rotation is the bots that take turns on the PRs that get one, in order:
 // those rotationFile names, read once as sdlc starts.
@@ -369,8 +387,8 @@ func (p pr) level() string {
 
 // reviewer is the bot that reviews p: no one at none. At high and medium
 // a bot asked keeps the PR, until it is benched; else the PR number's turn
-// among the bots under pace (headroom), so PR n takes the (n mod their
-// count)th, as prepaid quota is spent, not saved (dk, 2026-10-25). At high,
+// among the bots under pace (headroom) or with no quota to spend (free), so
+// PR n takes the (n mod their count)th, as prepaid quota is spent, not saved (dk, 2026-10-25). At high,
 // when none is under pace, the same turn among the bots not benched, so a
 // bot ahead of pace reviews only where it matters most (dk, 2026-10-27),
 // or the Claude reviewer when none is free, so no PR waits on a bench. Otherwise, at low
@@ -397,7 +415,7 @@ func reviewer(p pr, benched map[string]bool) string {
 			return rotation[i].name
 		}
 		room := headroom(time.Now())
-		if roomy := pick(func(b bot) bool { return room[b.name] }); len(roomy) > 0 {
+		if roomy := pick(func(b bot) bool { return b.free || room[b.name] }); len(roomy) > 0 {
 			return roomy[p.Number%len(roomy)].name
 		}
 	}
@@ -533,6 +551,9 @@ func benchSilences(p pr, now time.Time) []bench {
 // asked: by its comment, a new ask starting its wait anew, or for a bot asked
 // by review request, by the request's time (requested), when it was read.
 func askedAt(p pr, b bot) (bool, time.Time) {
+	if b.mark != "" {
+		return false, time.Time{}
+	}
 	if b.ask == "" {
 		return !p.Requested.IsZero(), p.Requested
 	}
@@ -1232,7 +1253,7 @@ func benchNotices(p pr, now time.Time) []bench {
 	var out []bench
 	for _, s := range append(slices.Clone(p.Comments), p.Reviews...) {
 		for _, b := range bots {
-			if s.Author.Login != b.login || !b.limit.MatchString(s.Body) {
+			if b.limit == nil || s.Author.Login != b.login || !b.limit.MatchString(s.Body) {
 				continue
 			}
 			n := bench{name: b.name, until: b.until(s.Body, s.At), why: firstLine(s.Body, 200), kind: limitBench}
@@ -1321,6 +1342,9 @@ func reviewStep(p pr, b bot, asked bool) step {
 		}
 		return step{stage: "test", do: "post the Claude review on #" + n + ": sdlc review --pr " + n, why: why}
 	}
+	if b.mark != "" {
+		return step{stage: "test", do: "post " + b.name + "'s review on #" + n + ": sdlc review --pr " + n, why: p.weight() + ", which is worth a review by " + b.name}
+	}
 	if !asked {
 		return step{stage: "test", do: "ask " + b.name + " to review #" + n + ": gh " + shellWords(b.askArgs(n)), why: p.weight() + ", which is worth a review by " + b.name}
 	}
@@ -1338,4 +1362,78 @@ func shellWords(args []string) string {
 		words[i] = a
 	}
 	return strings.Join(words, " ")
+}
+
+// agyModel is the model agy reads a diff on, at every rating.
+const agyModel = "gemini-4-argon-high"
+
+// agyQuota is agy's check: it shows tokens, not a quota, so there is nothing
+// to read and it stays usable; a read that fails benches it (agyReview).
+func agyQuota(_ context.Context, b bot, now time.Time) quota {
+	return quota{name: b.name, state: "usable", at: now, why: b.name + " shows no quota: a read that fails benches it"}
+}
+
+// agyReader is agy on the diff of HEAD against r.Base in r.dir. agy's plan
+// mode and sandbox change nothing, and it can read files but not run git, so
+// the prompt holds the diff and what the review skill's other steps would
+// have read. The prompt goes on stdin, as a diff can outgrow an argument. Its
+// log is not a .log: claudeQuota reads the newest of those.
+func (r Review) agyReader(ctx context.Context) (reader, error) {
+	skill, err := fs.ReadFile(sdlc.ReviewSkill, "skills/review/SKILL.md")
+	if err != nil {
+		return reader{}, fmt.Errorf("no review skill: %w", err)
+	}
+	known, err := fs.ReadFile(sdlc.ReviewSkill, "skills/review/references/findings.md")
+	if err != nil {
+		return reader{}, fmt.Errorf("no review skill: %w", err)
+	}
+	const rules = "## A finding"
+	_, rest, ok := strings.Cut(string(skill), rules)
+	if !ok {
+		return reader{}, errors.New("no review skill: it has no section " + rules)
+	}
+	log, err := command(ctx, "git", "-C", r.dir, "log", "--format=%s", r.Base+"..HEAD")
+	if err != nil {
+		return reader{}, err
+	}
+	diff, err := command(ctx, "git", "-C", r.dir, "diff", r.Base+"...HEAD")
+	if err != nil {
+		return reader{}, err
+	}
+	prompt := "You review a diff you did not write; judge what the code does. This is the review itself, not a plan: " +
+		"write no plan, ask for no approval and edit nothing. You can read files in this directory, which is the change's HEAD, " +
+		"but run no commands. Read the Review section of AGENTS.md when there is one, and the code a finding turns on.\n\n" +
+		rules + rest + "\n## The kinds of bug earlier reviews found\n\n" + string(known) +
+		"\n## What the change means to do\n\n" + r.about + "\n" + log + "\n\n## The diff\n\n" + diff + "\n"
+	in, err := json.Marshal(map[string]any{"event": "user", "message": map[string]string{"role": "user", "content": prompt}})
+	if err != nil {
+		return reader{}, err
+	}
+	return reader{
+		name: agy.name, model: agyModel, mark: agy.mark, ext: "." + agy.name,
+		argv: []string{"agy", "--mode", "plan", "--sandbox", "--input-format", "stream-json", "--output-format", "stream-json", "--model", agyModel},
+		in:   string(in) + "\n", answer: agyAnswer,
+	}, nil
+}
+
+// agyAnswer is what agy's stream-json says last, its result's response, or
+// "" when its status is not SUCCESS. agy reports tokens, not dollars.
+func agyAnswer(stream io.Reader) (string, float64) {
+	var answer string
+	sc := bufio.NewScanner(stream)
+	sc.Buffer(nil, 64<<20)
+	for sc.Scan() {
+		var e struct {
+			Event  string `json:"event"`
+			Result struct {
+				Status   string `json:"status"`
+				Response string `json:"response"`
+			} `json:"result"`
+		}
+		if json.Unmarshal(sc.Bytes(), &e) == nil && e.Event == "result" && e.Result.Status == "SUCCESS" {
+			answer = e.Result.Response
+		}
+	}
+	_, _ = io.Copy(io.Discard, stream) // a line too long to scan must not block it
+	return answer, 0
 }
