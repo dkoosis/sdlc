@@ -357,6 +357,9 @@ var prePush = regexp.MustCompile(`(?m)^\w+, \$(\d+\.\d+): (\d+) findings, (\d+) 
 // before the trial on two models, is haiku's; agy's gives no cost.
 var simplifyLine = regexp.MustCompile(`(?m)^simplify(?: (\w+))?, (?:\$(\d+\.\d+)|not priced): (\d+) suggestions`)
 
+// piCost finds what pi's review cost, in its summary (postReview).
+var piCost = regexp.MustCompile(`(?m)^cost \$(\d+\.\d+)$`)
+
 // notPriced is what a reader with no dollars to report shows for its cost.
 const notPriced = "not priced"
 
@@ -477,6 +480,12 @@ func count(prs, all []pr, remarks map[int][]remark, commits map[int][]change) ta
 		if name, s := reviewOn(p); fee(name) > 0 {
 			cost[name] += fee(name) / float64(reviews[name+s.At.Format("2006-01")])
 		}
+		if name, s := reviewOn(p); name == pi.name {
+			if m := piCost.FindStringSubmatch(s.Body); m != nil {
+				dollars, _ := strconv.ParseFloat(m[1], 64)
+				cost[name] += dollars
+			}
+		}
 		if m := prePush.FindStringSubmatch(p.Body); m != nil {
 			dollars, _ := strconv.ParseFloat(m[1], 64)
 			n, _ := strconv.Atoi(m[2])
@@ -534,7 +543,7 @@ func addressed(own map[string][]pr, all []pr, remarks map[int][]remark, commits 
 	for _, name := range slices.Sorted(maps.Keys(own)) {
 		ps := own[name]
 		t := count(ps, all, remarks, commits)
-		if t.found[name] == 0 {
+		if t.found[name] == 0 && name != pi.name { // a review by pi that found nothing still cost dollars
 			continue
 		}
 		per := "not priced"

@@ -146,6 +146,8 @@ func (r Review) post(ctx context.Context, out io.Writer) int {
 	var said string
 	if b.name == claude.name {
 		said, _ = claudeReviewAt(ctx, p)
+		more, _ := piStandsIn(ctx, p, benched(now), said)
+		said += more
 	} else {
 		said, _ = agyReview(ctx, p)
 	}

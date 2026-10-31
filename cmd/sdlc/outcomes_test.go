@@ -132,6 +132,8 @@ func TestAddressed(t *testing.T) {
 		{Number: 4, Head: "h4", MergedAt: oct, Body: "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 3 findings, 2 fixed, 1 declined\n- declined P1 cmd/x.go:2 leaks: no\n"},
 		{Number: 5, Head: "h5", MergedAt: oct, Reviews: review("copilot-pull-request-reviewer", "", oct)},
 		{Number: 6, Head: "h6", MergedAt: oct, Reviews: review("dkoosis", "Review: agy/gemini-4-argon-high\n\n1 findings, each on its line", oct)},
+		{Number: 8, Head: "h8", MergedAt: oct, Reviews: review("dkoosis", "Review: pi/kimi-k3\n\ncost $0.0300\n\n1 findings, each on its line", oct)},
+		{Number: 9, Head: "h9", MergedAt: oct, Reviews: review("dkoosis", "Review: pi/deepseek-v4-pro\n\ncost $0.0100\n\nnone found", oct)},
 	}
 	reply := left(13, "dkoosis", "cmd/a.go", 22)
 	reply.ReplyTo = 12
@@ -139,8 +141,11 @@ func TestAddressed(t *testing.T) {
 	claude.Body = "Review: claude/sonnet · P2 · a wrong sum\n\nx"
 	gemini := left(61, "dkoosis", "cmd/f.go", 3)
 	gemini.Body = "Review: agy/gemini-4-argon-high · P2 · a lost error\n\nx"
+	kimi := left(81, "dkoosis", "cmd/g.go", 9)
+	kimi.Body = "Review: pi/kimi-k3 · P2 · a lost error\n\nx"
 	remarks := map[int][]remark{
 		6: {gemini},
+		8: {kimi},
 		1: {left(11, "cubic-dev-ai[bot]", "cmd/a.go", 10), left(12, "cubic-dev-ai[bot]", "cmd/a.go", 22), reply},
 		2: {left(21, "cubic-dev-ai[bot]", "cmd/b.go", 5)},
 		3: {claude},
@@ -159,6 +164,7 @@ func TestAddressed(t *testing.T) {
 		"copilot, on 1 PRs it reviewed (#5 to #5): 1 findings, 0 addressed, 0 declined, $10.00 for none addressed\n" +
 		"cubic, on 2 PRs it reviewed (#2 to #1): 3 findings, 1 addressed, 1 declined, $40.00 per addressed finding\n" +
 		"dkoosis, on 1 PRs it reviewed (#4 to #4): 1 findings, 0 addressed, 0 declined, not priced\n" +
+		"pi, on 2 PRs it reviewed (#9 to #8): 1 findings, 0 addressed, 0 declined, $0.04 for none addressed\n" +
 		"pre-push, on 1 PRs it reviewed (#4 to #4): 3 findings, 2 addressed, 1 declined, $0.12 per addressed finding\n"
 	if got := addressed(lastReviewed(prs, remarks), prs, remarks, commits); got != want {
 		t.Errorf("addressed =\n%s\nwant\n%s", got, want)

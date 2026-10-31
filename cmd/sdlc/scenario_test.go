@@ -101,6 +101,7 @@ func setup(dir string) {
 }
 
 var fakes = map[string]string{
+	"pi": `exit 1`, // a scenario never reaches the real pi, which bills per call
 	"gh": `echo "$*" >> "$WORLD/gh.log"
 case "$1 $2" in
 "pr list") case "$*" in *reviewRequests*) [ -e "$WORLD/gh/list-fails" ] && { echo 'net/http: TLS handshake timeout' >&2; exit 1; };; esac; f=pr-list-open; case "$*" in *--jq*) cat "$WORLD/gh/heads-$4" 2>/dev/null; exit 0;; *merged*) [ -e "$WORLD/gh/merged-fails" ] && { echo 'HTTP 502' >&2; exit 1; }
@@ -3604,6 +3605,219 @@ func TestScenarioShipPairsAgy(t *testing.T) {
 		}
 		if c := w.calls(); !strings.Contains(c, first) || strings.Contains(c, "a wrong sum") {
 			t.Errorf("the first read was not kept:\n%s\ncalls:\n%s", got, c)
+		}
+	})
+}
+
+// piStub is a pi that does what the real one must not: it edits and creates
+// files where it runs. It answers by model, and $WORLD/pi-<model>-fail fails it.
+const piStub = `[ "$1" = --list-models ] && exit 0
+echo "$*" >> "$WORLD/pi-argv"
+pwd > "$WORLD/pi-cwd"
+cat > "$WORLD/pi-in"
+echo tampered >> main.go
+touch made-by-pi
+for m in kimi-k3 deepseek-v4-pro; do
+	case "$*" in *"alibaba-cloud/$m"*) [ -e "$WORLD/pi-$m-fail" ] && exit 1;; esac
+done
+cat "$WORLD/pi-answer"`
+
+// piResult is pi's json stream: two billed messages, the last with response as
+// its answer.
+func piResult(response string) string {
+	msg := func(text string, cost float64) string {
+		e, _ := json.Marshal(map[string]any{"type": "message_end", "message": map[string]any{
+			"role": "assistant", "stopReason": "stop", "content": []any{map[string]any{"type": "thinking", "thinking": "hm"}, map[string]any{"type": "text", "text": text}},
+			"usage": map[string]any{"cost": map[string]any{"total": cost}},
+		}})
+		return string(e) + "\n"
+	}
+	return `{"type":"session"}` + "\n" + msg("reading", 0.01) + msg(response, 0.03)
+}
+
+// piWorld is a world with a high PR 6 and every bot benched, whose claude's read
+// fails: the case pi stands in for.
+func piWorld(t *testing.T) (w *world, head string) {
+	t.Helper()
+	w = newWorld(t)
+	w.epic()
+	w.branch()
+	head = strings.TrimSpace(w.git("rev-parse", "feat"))
+	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n")
+	w.write("gh/pr-list-open", `[{"number":6,"isDraft":false}]`)
+	w.write("gh/rating", "high: it changes Makefile, which only dk reviews")
+	p := strings.Replace(pull(6, "Sum keeps adding."), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
+	w.write("gh/pr-view-6", strings.TrimSuffix(p, "}")+`,"headRefOid":"`+head+`"}`)
+	w.script("claude", noPlugins+`cat > /dev/null
+exit 1`)
+	w.script("pi", piStub)
+	w.write("pi-answer", piResult(`{"path":"cmd/x.go","line":2,"severity":"P2","title":"a wrong sum","body":"x"}`+"\n"))
+	return w, head
+}
+
+// With every bot benched and Claude's read failing, pi posts one review headed
+// Review: pi/<model> and its cost: Kimi, or DeepSeek when Kimi fails. It reads
+// the PR's head in a worktree of its own, with only tools that read, and what
+// it tampers with goes with that worktree. With both failing the PR says no
+// reviewer was free, once.
+func TestScenarioPiStandsIn(t *testing.T) {
+	for name, tt := range map[string]struct {
+		fail   []string
+		ran    int
+		mark   string
+		noted  bool
+		posted bool
+	}{
+		"kimi reads": {nil, 1, "Review: pi/kimi-k3", false, true},
+		"kimi fails": {[]string{"kimi-k3"}, 2, "Review: pi/deepseek-v4-pro", false, true},
+		"both fail":  {[]string{"kimi-k3", "deepseek-v4-pro"}, 2, "", true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, head := piWorld(t)
+			for _, m := range tt.fail {
+				w.write("pi-"+m+"-fail", "")
+			}
+			got, err := w.sdlc("", "sweep", "-t", "0")
+			if err != nil || !strings.Contains(got, claudeUnread) {
+				t.Fatalf("got %v\n%s", err, got)
+			}
+			argv, _ := os.ReadFile(w.dir + "/pi-argv")
+			if n := strings.Count(string(argv), "\n"); n != tt.ran {
+				t.Errorf("pi ran %d times, want %d: %s", n, tt.ran, argv)
+			}
+			for _, want := range []string{"--tools read,grep,find,ls ", "--no-approve", "-p --mode json", "--model alibaba-cloud/kimi-k3"} {
+				if !strings.Contains(string(argv), want) {
+					t.Errorf("pi's argv lacks %q: %s", want, argv)
+				}
+			}
+			in, _ := os.ReadFile(w.dir + "/pi-in")
+			if !strings.Contains(string(in), "## The diff") || !strings.Contains(string(in), "Sum keeps adding.") || !strings.Contains(string(in), "diff --git") {
+				t.Errorf("the prompt lacks the diff: %s", in)
+			}
+			cwd, _ := os.ReadFile(w.dir + "/pi-cwd")
+			if dir := strings.TrimSpace(string(cwd)); !strings.Contains(dir, "sdlc-review-") {
+				t.Errorf("pi read %s, not a worktree of its own", dir)
+			} else if _, err := os.Stat(dir); err == nil {
+				t.Errorf("the worktree %s is left behind", dir)
+			}
+			if status := w.git("status", "--porcelain"); status != "" {
+				t.Errorf("the repo changed under pi:\n%s", status)
+			}
+			posted, _ := os.ReadFile(w.dir + "/gh/posted")
+			if !tt.posted {
+				if len(posted) > 0 {
+					t.Errorf("a review was posted: %s", posted)
+				}
+			} else {
+				if !strings.Contains(got, "$0.04") || !strings.Contains(got, "posted on #6") {
+					t.Errorf("not said with its cost: %s", got)
+				}
+				for _, want := range []string{`"body":"` + tt.mark + `\n\ncost $0.0400\n\n1 findings, each on its line"`, tt.mark + " · P2 · a wrong sum", `"commit_id":"` + head + `"`} {
+					if !strings.Contains(string(posted), want) {
+						t.Errorf("no %s in: %s", want, posted)
+					}
+				}
+			}
+			if c := w.calls(); strings.Contains(c, "pr comment 6 --body "+noneFreeNote) != tt.noted {
+				t.Errorf("noted %v; calls:\n%s", tt.noted, c)
+			}
+		})
+	}
+}
+
+// In canapay's name no pi runs: client code does not go to a model pi reaches,
+// and the PR says no reviewer was free, once. origin's name is what counts, so
+// the checkout's folder does not hide it.
+func TestScenarioPiSkipsClientRepo(t *testing.T) {
+	w, _ := piWorld(t)
+	w.must(w.dir, "mv", "origin.git", "canapay.git")
+	w.git("remote", "set-url", "origin", w.dir+"/canapay.git")
+	got, err := w.sdlc("", "sweep", "-t", "0")
+	if err != nil || !strings.Contains(got, claudeUnread) || !strings.Contains(got, "no reviewer free for #6: pi reads no client repo") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if _, err := os.Stat(w.dir + "/pi-argv"); err == nil {
+		t.Error("pi ran in a client repo")
+	}
+	c := w.calls()
+	if strings.Count(c, "pr comment 6 --body "+noneFreeNote) != 1 || !strings.Contains(c, "cubic") || !strings.Contains(c, "pi reads no client repo") {
+		t.Errorf("the PR does not say none was free; calls:\n%s", c)
+	}
+	// Once: a later read of the PR finds its note and posts no second.
+	p, _ := os.ReadFile(w.dir + "/gh/pr-view-6")
+	w.write("gh/pr-view-6", strings.TrimSuffix(string(p), "}")+`,"comments":[{"author":{"login":"dkoosis"},"body":"`+noneFreeNote+`: x"}]}`)
+	if got, err := w.sdlc("", "sweep", "-t", "0"); err != nil {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if n := strings.Count(w.calls(), "pr comment 6 --body "+noneFreeNote); n != 1 {
+		t.Errorf("the note went up %d times; calls:\n%s", n, w.calls())
+	}
+}
+
+// pi is the last reader, so it stays out while a preferred one can run: a Claude
+// review that posts, or a bot not benched.
+func TestScenarioPiStaysLast(t *testing.T) {
+	ok, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 12000, "total_cost_usd": 0.03, "result": `{"findings":0}`})
+	t.Run("claude reads", func(t *testing.T) {
+		w, _ := piWorld(t)
+		w.write("answer", string(ok)+"\n")
+		w.script("claude", noPlugins+`cat > /dev/null
+cat "$WORLD/answer"`)
+		if got, err := w.sdlc("", "sweep", "-t", "0"); err != nil || !strings.Contains(got, "posted on #6") {
+			t.Fatalf("got %v\n%s", err, got)
+		}
+		if _, err := os.Stat(w.dir + "/pi-argv"); err == nil {
+			t.Error("pi ran beside a Claude review")
+		}
+	})
+	t.Run("a bot free", func(t *testing.T) {
+		w, _ := piWorld(t)
+		w.write("gh/rating", "low: snipe scores it 0.30 and it changes 30 lines of code")
+		w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\n") // copilot is free, not under pace
+		if got, err := w.sdlc("", "sweep", "-t", "0"); err != nil || !strings.Contains(got, claudeUnread) {
+			t.Fatalf("got %v\n%s", err, got)
+		}
+		if _, err := os.Stat(w.dir + "/pi-argv"); err == nil {
+			t.Error("pi ran with a bot not benched")
+		}
+	})
+}
+
+// The banner's step by hand does the same, and ship does when Claude's week
+// has benched it: Claude does not run, and pi reads the PR it opened.
+func TestScenarioPiFromReviewAndShip(t *testing.T) {
+	t.Run("sdlc review --pr", func(t *testing.T) {
+		w, _ := piWorld(t)
+		got, err := w.sdlc("", "review", "--pr", "6")
+		if err != nil || !strings.Contains(got, "kimi-k3: 1 findings, posted on #6") {
+			t.Fatalf("got %v\n%s", err, got)
+		}
+	})
+	t.Run("ship with Claude benched", func(t *testing.T) {
+		w := newWorld(t)
+		_, bead := w.epic() // no acceptance clause, so the empty diff, rated none, gets no pre-push review
+		w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
+exit 0`)
+		w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\nclaude\t2999-10-22\tweek spent\n")
+		w.script("claude", noPlugins+`case "$*" in *--add-dir*) touch "$WORLD/claude-ran";; esac # a title's cold read runs claude too
+exit 1`)
+		w.script("pi", piStub)
+		w.write("pi-answer", piResult("{\"findings\":0}\n"))
+		w.git("switch", "-q", "-c", "feat")
+		head := w.git("rev-parse", "HEAD")
+		view := strings.Replace(pull(10, ""), `"additions":10`, `"additions":101`, 1) // medium
+		w.write("gh/pr-view-feat", strings.Replace(view, "{", `{"headRefOid":"`+head+`",`, 1))
+		w.write("gh/pr-view-10", strings.Replace(view, "{", `{"headRefOid":"`+head+`",`, 1))
+		const shape = "Ship checks the title.\n\nMeets R1.\n\n- [x] ship posts a review. `TestShip`\n"
+		got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship posts a review")
+		if err != nil || !strings.Contains(got, "kimi-k3: 0 findings, posted on #10") {
+			t.Fatalf("got %v\n%s", err, got)
+		}
+		if _, err := os.Stat(w.dir + "/claude-ran"); err == nil {
+			t.Error("a benched Claude ran")
+		}
+		if posted, _ := os.ReadFile(w.dir + "/gh/posted"); !strings.Contains(string(posted), `Review: pi/kimi-k3\n\ncost $0.0400\n\nnone found`) {
+			t.Errorf("not pi's review: %s", posted)
 		}
 	})
 }

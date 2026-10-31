@@ -994,8 +994,9 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 	case "ask":
 		if b.name == claude.name {
 			line, cost := claudeReviewAt(ctx, p)
-			s.status.spend(cost)
-			return said("waiting", strings.TrimSpace(line))
+			more, spent := piStandsIn(ctx, p, bench, line)
+			s.status.spend(cost + spent)
+			return said("waiting", strings.ReplaceAll(strings.TrimSpace(line+more), "\n", "; "))
 		}
 		if _, err := command(ctx, "gh", b.askArgs(n)...); err != nil {
 			return said("failed", "not asked: "+err.Error())
