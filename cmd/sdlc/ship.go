@@ -577,20 +577,22 @@ var (
 // review's closing line, which carries its cost for the sweep. A review that
 // cannot run refuses nothing; the section says why. Each read's cost, and
 // each P1 and P2 found (seen), are kept by branch: one an earlier read found
-// that this read does not was fixed. The section's first line is the model,
-// what the branch's reads cost, the findings (this read's and those fixed),
-// and how many were fixed and declined, in the form --outcomes reads back
-// (prePush); the next is the branch's rating (reading.rated). rd is the read
-// itself, with each P1 and P2 an earlier read found among its findings, for what
-// agy's paired read is set beside: one since fixed is still one Claude made. On
-// a medium or high diff the read is the trial's: it runs in a scratch copy, its
-// model carries proofMark and the line ends in how many findings have a failing
-// test (scratchCopy); the epic's deferred bead keeps or reverts it. One with no
-// scratch copy is the read-only read, which says why.
+// that this read does not was fixed. On a medium or high diff the read is the
+// trial's: it runs in a scratch copy, its model carries proofMark and its line
+// ends in how many findings have a failing test (scratchCopy); the epic's
+// deferred bead keeps or reverts it. One with no scratch copy is the read-only
+// read, which says why. The section starts with a line for each mode the
+// branch's reads ran in (modeReads): the model, what that mode's reads cost, the
+// findings they made (this read's and those fixed), and how many were fixed and
+// declined, in the form --outcomes reads back (prePush); the next is the
+// branch's rating (reading.rated). rd is the read itself, with each P1 and P2 an
+// earlier read found among its findings, for what agy's paired read is set
+// beside: one since fixed is still one Claude made.
 func (s Ship) review(ctx context.Context, branch string, clauses []string) (section, said string, rd reading, refused bool) {
 	answered := reviewPath(branch, ".answered")
 	var st struct {
-		Spent float64
+		Spent float64 // what reads cost before Modes was kept, which the next read's mode takes
+		Modes map[string]*modeReads
 		Seen  []seen
 		Read  string // the commit the last read reached
 	}
@@ -613,14 +615,38 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 	if rd.model == "" {
 		return rd.rated(), "", rd, false // nothing ran, so nothing to say
 	}
-	st.Spent += rd.cost
+	mark := ""
+	if rd.proved {
+		mark = proofMark
+	}
+	if st.Modes == nil {
+		st.Modes = map[string]*modeReads{}
+	}
+	if st.Modes[mark] == nil {
+		st.Modes[mark] = &modeReads{}
+	}
+	st.Modes[mark].Model = rd.model
+	st.Modes[mark].Spent += rd.cost + st.Spent
+	st.Spent = 0
+	for i := range st.Seen {
+		if st.Seen[i].By == nil { // kept before By was
+			st.Seen[i].By = []string{mark}
+		}
+	}
+	count := func(by []string, found, fixed, declined int) {
+		for _, m := range by {
+			st.Modes[m].found += found
+			st.Modes[m].fixed += fixed
+			st.Modes[m].declined += declined
+		}
+	}
 	st.Read = head
 	still := make([]bool, len(st.Seen)) // whether this read found it again
 	var found, listed strings.Builder
-	declined := 0
 	for _, f := range rd.findings {
 		at := fmt.Sprintf("%s %s:%d %s", f.Severity, f.Path, f.Line, f.Title)
 		if !f.blocks() {
+			count([]string{mark}, 1, 0, 0)
 			fmt.Fprintf(&listed, "- %s\n", at)
 			continue
 		}
@@ -634,12 +660,16 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		e := &st.Seen[i]
 		e.Line = f.Line // lines shift with each fix
 		e.Open = true
-		e.Failing = e.Failing || f.Failing != ""
+		e.Failing = e.Failing || rd.proved && f.Failing != ""
+		if !slices.Contains(e.By, mark) {
+			e.By = append(e.By, mark)
+		}
+		count(e.By, 1, 0, 0)
 		if !slices.Contains(e.Titles, f.Title) {
 			e.Titles = append(e.Titles, f.Title)
 		}
 		if why, ok := s.declined(e.Titles...); ok {
-			declined++
+			count(e.By, 0, 0, 1)
 			e.Open = false
 			fmt.Fprintf(&listed, "- declined %s: %s\n", at, why)
 		} else {
@@ -659,16 +689,15 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 			touched[strings.TrimSpace(name)] = true
 		}
 	}
-	fixed, stands := 0, 0
 	for i, again := range still {
 		e := &st.Seen[i]
 		switch {
 		case again:
 		case r.since != "" && e.Open && !touched[e.Path]:
-			stands++
+			count(e.By, 1, 0, 0)
 			at := fmt.Sprintf("%s:%d %s", e.Path, e.Line, e.Titles[len(e.Titles)-1])
 			if why, ok := s.declined(e.Titles...); ok {
-				declined++
+				count(e.By, 0, 0, 1)
 				e.Open = false
 				fmt.Fprintf(&listed, "- declined %s: %s\n", at, why)
 			} else {
@@ -677,27 +706,35 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 			}
 		default:
 			e.Open = false
-			fixed++
+			count(e.By, 1, 1, 0)
 		}
 	}
 	j, _ := json.Marshal(st)
 	_ = os.WriteFile(answered, j, 0o644) // unwritten, they go uncounted
 	judged, unmet := s.judged(clauses, rd.verdicts)
 	found.WriteString(unmet)
-	by, proven := rd.model, ""
-	if rd.proved {
-		failing := 0
-		for _, e := range st.Seen {
-			if e.Failing {
-				failing++
-			}
-		}
-		by, proven = by+proofMark, fmt.Sprintf(", %d with a failing test", failing)
-	}
 	if rd.readOnly != "" {
 		listed.WriteString("read-only, no scratch copy: " + rd.readOnly + "\n")
 	}
-	section = fmt.Sprintf("%s, $%.2f: %d findings, %d fixed, %d declined%s\n%s%s%s", by, st.Spent, len(rd.findings)+fixed+stands, fixed, declined, proven, rd.rated(), listed.String(), judged)
+	var modes strings.Builder
+	for _, m := range []string{proofMark, ""} {
+		c := st.Modes[m]
+		if c == nil {
+			continue
+		}
+		fmt.Fprintf(&modes, "%s%s, $%.2f: %d findings, %d fixed, %d declined", c.Model, m, c.Spent, c.found, c.fixed, c.declined)
+		if m == proofMark {
+			failing := 0
+			for _, e := range st.Seen {
+				if e.Failing {
+					failing++
+				}
+			}
+			fmt.Fprintf(&modes, ", %d with a failing test", failing)
+		}
+		modes.WriteString("\n")
+	}
+	section = modes.String() + rd.rated() + listed.String() + judged
 	said = found.String() + rd.String() + "\n"
 	for _, e := range st.Seen {
 		rd.findings = append(rd.findings, finding{Path: e.Path, Line: e.Line})
@@ -705,9 +742,18 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 	return section, said, rd, refused || unmet != ""
 }
 
-// proofMark follows the model on the section's first line of a read in a
-// scratch copy, so --outcomes counts that read apart (proofReader).
+// proofMark follows the model on the section's line for reads in a scratch
+// copy, so --outcomes counts those reads apart (proofReader).
 const proofMark = "+test"
+
+// modeReads is a branch's reads in one mode, in a scratch copy or read-only: the
+// last one's model and what they all cost. The counts are this read's tally for
+// the section's line, from the seen findings those reads made; they are not kept.
+type modeReads struct {
+	Model                  string
+	Spent                  float64
+	found, fixed, declined int
+}
 
 // pairedRead is the lines the Pre-push review section gains from agy reading
 // the diff of HEAD against origin/main beside by, Claude's read, so --outcomes
@@ -830,8 +876,9 @@ type seen struct {
 	Path    string
 	Line    int
 	Titles  []string
-	Open    bool // the last read found it
-	Failing bool // a read proved it with a failing test
+	Open    bool     // the last read found it
+	Failing bool     // a read proved it with a failing test
+	By      []string // the modes whose reads found it (modeReads); it counts in each
 }
 
 // is reports whether f is the finding e: in its file, within 10 lines.
