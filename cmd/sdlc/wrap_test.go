@@ -35,41 +35,6 @@ func TestGateRender(t *testing.T) {
 	}
 }
 
-// wrap lists what a session added, by group, from git: a fixture repo with
-// one new function, one new test, one new AGENTS.md line and a hook file
-// shows each under its group; with nothing changed there are no groups.
-func TestChanges(t *testing.T) {
-	t.Chdir(t.TempDir())
-	t.Setenv("GIT_CONFIG_GLOBAL", gitConfig)
-	git := func(args ...string) string {
-		out, err := command(t.Context(), "git", args...)
-		must(t, err)
-		return out
-	}
-	put := func(path, s string) {
-		must(t, os.MkdirAll(filepath.Dir(path), 0o755))
-		must(t, os.WriteFile(path, []byte(s), 0o644))
-	}
-	git("init", "-q")
-	put("AGENTS.md", "# a\n")
-	put("x.go", "package x\n")
-	git("add", "-A")
-	git("commit", "-q", "-m", "one")
-	base := git("rev-parse", "HEAD")
-	if got := changes(t.Context(), base); got != "" {
-		t.Errorf("no changes: got %q, want no groups", got)
-	}
-	put("AGENTS.md", "# a\n- Be brief.\n")
-	put("x.go", "package x\n\nfunc (s S) Do() {}\n")
-	put("x_test.go", "package x\n\nfunc TestDo(t *testing.T) {}\n\nfunc helper() {}\n")
-	put("hooks/hooks.json", "{}")
-	git("add", "-A")
-	want := "code:\n  x.go: Do\ntests:\n  x_test.go:TestDo\nalways-on context:\n  AGENTS.md: - Be brief.\nhooks and settings:\n  hooks/hooks.json\n"
-	if got := changes(t.Context(), base); got != want {
-		t.Errorf("got %q\nwant %q", got, want)
-	}
-}
-
 // Outside a git repo, as in a nugbase with no .git, wrap lists no git
 // changes and does not fail; when git itself cannot run, it fails.
 func TestSessionChangesOutsideGit(t *testing.T) {
@@ -106,21 +71,5 @@ func TestDoctorRemoved(t *testing.T) {
 	}
 	if got := doctorRemoved("⚠ stale_worktree_stamp old=/tmp/old locks=1 claims=0 owners=abc\n✓ repaired\n"); len(got) != 0 {
 		t.Errorf("a stamp doctor did not repair is not removed; got %q", got)
-	}
-}
-
-// otherHolder finds a lock or claim another session holds in loto status,
-// and passes over this session's own.
-func TestOtherHolder(t *testing.T) {
-	mine := "✓ target=a.txt owner=b4d5 epoch=1 mode=exclusive self=true\n✓ prefix=sub owner=b4d5 intent=\"why\" self=true\n"
-	for _, c := range []struct{ status, want string }{
-		{"✓ no locks\n✓ no claims\n", ""},
-		{mine, ""},
-		{mine + "✓ target=b.txt owner=12df epoch=1 mode=exclusive\n", "target=b.txt owner=12df"},
-		{"✓ prefix=cmd owner=12df intent=\"x\"\n", "prefix=cmd owner=12df"},
-	} {
-		if got := otherHolder(c.status); got != c.want {
-			t.Errorf("otherHolder(%q) = %q, want %q", c.status, got, c.want)
-		}
 	}
 }

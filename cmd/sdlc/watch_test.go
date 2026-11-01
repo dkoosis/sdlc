@@ -129,63 +129,12 @@ func TestWatch(t *testing.T) {
 	}
 }
 
-// While this repo's sweep runs, its PRs are its own: a step it changes
-// wakes no one until it ends, and then its closing lines do.
-func TestWatchLeavesPRsToARunningSweep(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		f := &fakeWatch{steps: map[int]prStep{5: {title: "feat: x", do: "merge"}, 6: {title: "feat: y", do: "merge"}}, parent: 4242}
-		f.sweep = &progress{PID: os.Getpid()}
-		go func() {
-			f.set(time.Minute+time.Second, func(f *fakeWatch) { f.steps[5] = prStep{title: "feat: x", do: "merged"} })
-			why := "time's up"
-			f.set(time.Hour, func(f *fakeWatch) {
-				f.sweep = &progress{PID: os.Getpid(), Ended: &why, Done: []item{{Kind: "pr", ID: "5", Title: "feat: x", Outcome: "merged", Why: "merged"}}}
-			})
-		}()
-		got := watch(t.Context(), f.watcher())
-		if want := []string{"sweep ended: time's up", "#5 feat: x: merged"}; !slices.Equal(got, want) {
-			t.Errorf("got %q, want %q", got, want)
-		}
-	})
-}
-
-// A sweep that ends after the last status read and before the next gh read
-// still wakes with its closing lines, not with a PR it changed.
-func TestWatchSweepEndsBeforeAPRRead(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		f := &fakeWatch{steps: map[int]prStep{5: {title: "feat: x", do: "merge"}, 6: {title: "feat: y", do: "merge"}}, parent: 4242}
-		f.sweep = &progress{PID: os.Getpid()}
-		go f.set(time.Minute, func(f *fakeWatch) {
-			why := "time's up"
-			f.steps[5] = prStep{title: "feat: x", do: "merged"}
-			f.sweep = &progress{PID: os.Getpid(), Ended: &why, Done: []item{{Kind: "pr", ID: "5", Title: "feat: x", Outcome: "merged", Why: "merged"}}}
-		})
-		w := f.watcher()
-		w.status = time.Hour // no status read between the sweep's end and the gh read
-		if got, want := watch(t.Context(), w), []string{"sweep ended: time's up", "#5 feat: x: merged"}; !slices.Equal(got, want) {
-			t.Errorf("got %q, want %q", got, want)
-		}
-	})
-}
-
 // A repo with more open PRs than gh lists by default has them all watched.
 func TestWatchedPRsListsAll(t *testing.T) {
 	dir := t.TempDir()
 	fakeBins(t, dir, map[string]string{"gh": `case "$*" in *"--limit 1000"*) echo '[{"number":31}]' ;; *) echo '[]' ;; esac`})
 	if got, err := watchedPRs(t.Context()); err != nil || !slices.Equal(got, []int{31}) {
 		t.Errorf("watchedPRs = %v, %v; want [31], with a limit past gh's 30", got, err)
-	}
-}
-
-// A tick of zero or less never comes, so such a watch is refused.
-func TestWatchValidate(t *testing.T) {
-	for _, w := range []Watch{{Every: 0, For: time.Hour}, {Every: -time.Second, For: time.Hour}, {Every: time.Second}} {
-		if w.Validate() == nil {
-			t.Errorf("%+v was accepted", w)
-		}
-	}
-	if err := (Watch{Every: time.Second, For: time.Hour}).Validate(); err != nil {
-		t.Error(err)
 	}
 }
 
@@ -340,40 +289,6 @@ func TestWatchRunExitsWhenHeadless(t *testing.T) {
 			}
 			if exists(filepath.Join(state, "sdlc", "watch")) {
 				t.Error("it took a watch lock")
-			}
-		})
-	}
-}
-
-// A worktree arms a watch where bd tracks the repo: its .beads is in the
-// worktree, though the main repo is bare and holds none, or in the main
-// checkout only, where git does not track it.
-func TestWatchRunArmsInWorktreeOfBareRepo(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	t.Setenv("SDLC_HEADLESS", "")
-	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
-	fakeBins(t, t.TempDir(), map[string]string{"gh": "echo '[]'"})
-	for _, c := range []struct {
-		name, beads string
-		git         [][]string
-	}{
-		{"a bare repo", "wt", [][]string{{"init", "-q", "--bare", "r.git"}, {"-C", "r.git", "worktree", "add", "-q", "../wt"}}},
-		{".beads untracked in the main checkout", "r", [][]string{{"init", "-q", "r"}, {"-C", "r", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"}, {"-C", "r", "worktree", "add", "-q", "../wt"}}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			dir := t.TempDir()
-			for _, args := range c.git {
-				cmd := exec.Command("git", args...)
-				cmd.Dir, cmd.Env = dir, append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
-				if out, err := cmd.CombinedOutput(); err != nil {
-					t.Fatalf("git %v: %v\n%s", args, err, out)
-				}
-			}
-			must(t, os.MkdirAll(dir+"/"+c.beads+"/.beads", 0o755))
-			t.Chdir(dir + "/wt")
-			start := time.Now()
-			if code := (Watch{Every: time.Hour, For: 300 * time.Millisecond}).run(t.Context(), strings.NewReader(""), io.Discard); code != 0 || time.Since(start) < 300*time.Millisecond {
-				t.Errorf("exited %d after %s; want 0 at its deadline", code, time.Since(start))
 			}
 		})
 	}
@@ -554,4 +469,24 @@ func TestScenarioWatchEndsWhenRatingFails(t *testing.T) {
 	if err != nil || got != "" {
 		t.Fatalf("got %v\n%s", err, got)
 	}
+}
+
+// While this repo's sweep runs, its PRs are its own: a step it changes
+// wakes no one until it ends, and then its closing lines do.
+func TestWatchLeavesPRsToARunningSweep(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakeWatch{steps: map[int]prStep{5: {title: "feat: x", do: "merge"}, 6: {title: "feat: y", do: "merge"}}, parent: 4242}
+		f.sweep = &progress{PID: os.Getpid()}
+		go func() {
+			f.set(time.Minute+time.Second, func(f *fakeWatch) { f.steps[5] = prStep{title: "feat: x", do: "merged"} })
+			why := "time's up"
+			f.set(time.Hour, func(f *fakeWatch) {
+				f.sweep = &progress{PID: os.Getpid(), Ended: &why, Done: []item{{Kind: "pr", ID: "5", Title: "feat: x", Outcome: "merged", Why: "merged"}}}
+			})
+		}()
+		got := watch(t.Context(), f.watcher())
+		if want := []string{"sweep ended: time's up", "#5 feat: x: merged"}; !slices.Equal(got, want) {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	})
 }

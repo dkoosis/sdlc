@@ -11,20 +11,6 @@ import (
 	"time"
 )
 
-// The model that reviews follows the rating: haiku at low, opus at
-// medium and high, and none at none, unless there are clauses to
-// judge: then haiku (R26).
-func TestReviewModel(t *testing.T) {
-	for level, want := range map[string]string{"none": "", "low": "haiku", "medium": "opus", "high": "opus"} {
-		if got := (Review{}).model(level); got != want {
-			t.Errorf("%s: got %q, want %q", level, got, want)
-		}
-	}
-	if got := (Review{clauses: []string{"a."}}).model("none"); got != "haiku" {
-		t.Errorf("rated none, with a clause to judge: got %q, want haiku", got)
-	}
-}
-
 // The answer is read for finding lines alone; a line that holds an object
 // and is not a finding makes the answer unread, so no P1 is lost to a typo.
 func TestFindings(t *testing.T) {

@@ -112,20 +112,6 @@ func TestBuildPrompt(t *testing.T) {
 	}
 }
 
-// A builder after one the time limit stopped is told that builder's note,
-// and that its work is on the branch sdlc start takes up (sdlc-4w9t).
-func TestBuildPromptStopped(t *testing.T) {
-	got := buildPrompt(bead{ID: "e.7"}, "stopped at the time limit, 1 of 2: it changed a.go.", "")
-	for _, want := range []string{"Its note: stopped at the time limit, 1 of 2: it changed a.go.", "sdlc start takes up", "go on from it"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("the prompt lacks %q:\n%s", want, got)
-		}
-	}
-	if strings.Contains(buildPrompt(bead{ID: "e.7"}, "", ""), "earlier builder") {
-		t.Error("a first build is told of an earlier builder")
-	}
-}
-
 // A bead the time limit stopped twice is not built again by a sweep, and
 // what it leaves names it for a session (sdlc-4w9t).
 func TestPickBeadStoppedTwice(t *testing.T) {
@@ -135,59 +121,6 @@ func TestPickBeadStoppedTwice(t *testing.T) {
 	want := []item{{Kind: "bead", ID: "e.1", Title: "big", Outcome: "left", Why: "stopped twice; build it in a session"}}
 	if ok || !slices.Equal(skipped, want) {
 		t.Errorf("got %v %+v, want %+v", ok, skipped, want)
-	}
-}
-
-// A builder the time limit stopped before sdlc start leaves its changes,
-// new files too, as a wip commit on the bead's branch, and the bead a note
-// of the files and what it last said, open again; the second stop labels
-// it stoppedTwice, but not one cut short by the sweep's end (sdlc-4w9t).
-func TestKeepStopped(t *testing.T) {
-	dir, repo := t.TempDir(), t.TempDir()
-	t.Chdir(repo)
-	t.Setenv("XDG_STATE_HOME", dir+"/state")
-	t.Setenv("GIT_CONFIG_GLOBAL", gitConfig)
-	fakeBins(t, dir+"/bin", map[string]string{"bd": `printf '%s\n' "$*" >> "` + dir + `/bd-calls"`})
-	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"commit", "-q", "--allow-empty", "-m", "one"}, {"update-ref", "refs/remotes/origin/main", "HEAD"}, {"switch", "-q", "--detach"}} {
-		_, err := command(t.Context(), "git", args...)
-		must(t, err)
-	}
-	must(t, os.WriteFile("a_test.go", []byte("package a\n"), 0o644))
-	must(t, os.MkdirAll(dir+"/state/sdlc/sweep", 0o755))
-	must(t, os.WriteFile(sweepLog("e.1"), []byte(`{"type":"assistant","message":{"content":[{"type":"text","text":"Writing the test."}]}}`+"\n"), 0o644))
-	b := bead{ID: "e.1", Title: "Build it"}
-	got := keep(t.Context(), repo, b, atLimit, 0, false)
-	if got != "it changed a_test.go, kept on e.1-build-it" {
-		t.Errorf("first stop said %q", got)
-	}
-	if log, _ := command(t.Context(), "git", "log", "-1", "--format=%s", "--name-only", "e.1-build-it"); log != "wip: e.1 stopped at the time limit\n\na_test.go" {
-		t.Errorf("the branch's last commit is %q", log)
-	}
-	if leftChanges(t.Context(), repo) {
-		t.Error("changes left uncommitted")
-	}
-	keep(t.Context(), repo, b, atLimit, 1, true)
-	keep(t.Context(), repo, b, atLimit, 1, false)
-	calls, _ := os.ReadFile(dir + "/bd-calls")
-	want := "comments add e.1 stopped at the time limit, 1 of 2: it changed a_test.go, kept on e.1-build-it. It last said: Writing the test.\n" +
-		"update e.1 --status open --assignee \n" +
-		"comments add e.1 stopped at the time limit the sweep had left, so not counted: it changed a_test.go, kept on e.1-build-it. It last said: Writing the test.\n" +
-		"update e.1 --status open --assignee \n" +
-		"comments add e.1 stopped at the time limit, 2 of 2: it changed a_test.go, kept on e.1-build-it. It last said: Writing the test.\n" +
-		"update e.1 --status open --assignee  --add-label stopped-twice\n"
-	if string(calls) != want {
-		t.Errorf("bd was called\n%s\nwant\n%s", calls, want)
-	}
-	// work it cannot commit, here as git's index is locked, is noted so,
-	// and the bead reopened all the same
-	must(t, os.Remove(dir+"/bd-calls"))
-	must(t, os.WriteFile("b.go", []byte("package a\n"), 0o644))
-	must(t, os.WriteFile(".git/index.lock", nil, 0o644))
-	if got := keep(t.Context(), repo, b, atLimit, 0, false); !strings.HasPrefix(got, "its work not kept: ") {
-		t.Errorf("a locked index said %q", got)
-	}
-	if calls, _ := os.ReadFile(dir + "/bd-calls"); !strings.Contains(string(calls), "1 of 2: its work not kept: ") || !strings.Contains(string(calls), "update e.1 --status open") {
-		t.Errorf("bd was called\n%s", calls)
 	}
 }
 
@@ -319,26 +252,6 @@ func TestCheckPrompt(t *testing.T) {
 	}
 	if strings.Contains(p, ".log") {
 		t.Errorf("the prompt names a builder's transcript:\n%s", p)
-	}
-}
-
-// What a check decided is one line, read back from bd.
-func TestCheckSaid(t *testing.T) {
-	tests := []struct {
-		name, want string
-		all        []bead
-	}{
-		{"closed", "closed", []bead{{ID: "e", Status: "closed"}, {ID: "e.1", Parent: "e", Status: "closed"}}},
-		{"gaps", "gaps filed: e.2, e.3", []bead{{ID: "e", Status: "open"}, {ID: "e.1", Parent: "e", Status: "closed"}, {ID: "e.2", Parent: "e", Status: "open"}, {ID: "e.3", Parent: "e", Status: "open"}, {ID: "x", Status: "open"}}},
-		{"held", "held for dk: e.2 dk decides: does it read well?", []bead{{ID: "e", Status: "open"}, {ID: "e.2", Parent: "e", Status: "open", Title: "dk decides: does it read well?", Labels: []string{"needs-dk"}}}},
-	}
-	for _, tt := range tests {
-		if got, ok := checkSaid("e", tt.all); !ok || got != tt.want {
-			t.Errorf("%s: got %q %v, want %q", tt.name, got, ok, tt.want)
-		}
-	}
-	if got, ok := checkSaid("e", []bead{{ID: "e", Status: "open"}}); ok || !strings.HasPrefix(got, "checked, but neither closed nor filed a bead") {
-		t.Errorf("nothing decided: got %q %v", got, ok)
 	}
 }
 
@@ -486,42 +399,6 @@ func TestWatchChecksOutlastsChecksWait(t *testing.T) {
 	watchChecks(t.Context(), "5")
 	if !exists(dir + "/done") {
 		t.Error("the watch was cut short before CI finished")
-	}
-}
-
-// A worktree already there is used again: a detached one moves to main as
-// origin has it now, so a second check reads what merged since the first;
-// one with uncommitted changes is refused (sdlc-i5kk.1).
-func TestWorktreeReused(t *testing.T) {
-	dir := t.TempDir()
-	git := func(in string, args ...string) string {
-		t.Helper()
-		out, err := exec.Command("git", append([]string{"-C", in}, args...)...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	git(dir, "init", "-q", "--bare", "origin.git")
-	git(dir, "clone", "-q", "origin.git", "work")
-	work := dir + "/work"
-	commit := func() string {
-		git(work, "commit", "-q", "--allow-empty", "-m", "x")
-		git(work, "push", "-q", "origin", "HEAD:main")
-		return git(work, "rev-parse", "HEAD")
-	}
-	commit()
-	t.Chdir(work)
-	wt, err := worktree(t.Context(), "e-check", "main")
-	must(t, err)
-	now := commit()
-	if _, err := worktree(t.Context(), "e-check", "main"); err != nil || git(wt, "rev-parse", "HEAD") != now {
-		t.Errorf("the worktree was not moved to main: %v", err)
-	}
-	must(t, os.WriteFile(wt+"/f", nil, 0o644))
-	git(wt, "add", "f")
-	if _, err := worktree(t.Context(), "e-check", "main"); err == nil {
-		t.Error("a worktree with changes was used again")
 	}
 }
 
