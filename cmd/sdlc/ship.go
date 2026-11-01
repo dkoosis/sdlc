@@ -582,7 +582,11 @@ var (
 // and how many were fixed and declined, in the form --outcomes reads back
 // (prePush); the next is the branch's rating (reading.rated). rd is the read
 // itself, with each P1 and P2 an earlier read found among its findings, for what
-// agy's paired read is set beside: one since fixed is still one Claude made.
+// agy's paired read is set beside: one since fixed is still one Claude made. On
+// a medium or high diff the read is the trial's: it runs in a scratch copy, its
+// model carries proofMark and the line ends in how many findings have a failing
+// test (scratchCopy); the epic's deferred bead keeps or reverts it. One with no
+// scratch copy is the read-only read, which says why.
 func (s Ship) review(ctx context.Context, branch string, clauses []string) (section, said string, rd reading, refused bool) {
 	answered := reviewPath(branch, ".answered")
 	var st struct {
@@ -594,7 +598,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		n, _ := os.ReadFile(answered)
 		_, _ = fmt.Sscan(string(n), new(int), &st.Spent) // an older file holds a count and the cost
 	}
-	r := Review{Base: "origin/main", clauses: clauses, vault: s.vault}
+	r := Review{Base: "origin/main", branch: branch, clauses: clauses, vault: s.vault, proving: true}
 	if st.Read != "" {
 		if _, err := command(ctx, "git", "merge-base", "--is-ancestor", st.Read, "HEAD"); err == nil { // a rebase gets a whole read
 			r.since, r.earlier = st.Read, st.Seen
@@ -630,6 +634,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		e := &st.Seen[i]
 		e.Line = f.Line // lines shift with each fix
 		e.Open = true
+		e.Failing = e.Failing || f.Failing != ""
 		if !slices.Contains(e.Titles, f.Title) {
 			e.Titles = append(e.Titles, f.Title)
 		}
@@ -640,6 +645,9 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		} else {
 			refused = true
 			fmt.Fprintf(&found, "%s\n  %s\n", at, f.Body)
+			if f.Failing != "" {
+				fmt.Fprintf(&found, "  failing test: %s\n", oneLine(f.Failing))
+			}
 		}
 	}
 	// A later read does not see a file no commit touched, so a finding left
@@ -676,13 +684,30 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 	_ = os.WriteFile(answered, j, 0o644) // unwritten, they go uncounted
 	judged, unmet := s.judged(clauses, rd.verdicts)
 	found.WriteString(unmet)
-	section = fmt.Sprintf("%s, $%.2f: %d findings, %d fixed, %d declined\n%s%s%s", rd.model, st.Spent, len(rd.findings)+fixed+stands, fixed, declined, rd.rated(), listed.String(), judged)
+	by, proven := rd.model, ""
+	if rd.proved {
+		failing := 0
+		for _, e := range st.Seen {
+			if e.Failing {
+				failing++
+			}
+		}
+		by, proven = by+proofMark, fmt.Sprintf(", %d with a failing test", failing)
+	}
+	if rd.readOnly != "" {
+		listed.WriteString("read-only, no scratch copy: " + rd.readOnly + "\n")
+	}
+	section = fmt.Sprintf("%s, $%.2f: %d findings, %d fixed, %d declined%s\n%s%s%s", by, st.Spent, len(rd.findings)+fixed+stands, fixed, declined, proven, rd.rated(), listed.String(), judged)
 	said = found.String() + rd.String() + "\n"
 	for _, e := range st.Seen {
 		rd.findings = append(rd.findings, finding{Path: e.Path, Line: e.Line})
 	}
 	return section, said, rd, refused || unmet != ""
 }
+
+// proofMark follows the model on the section's first line of a read in a
+// scratch copy, so --outcomes counts that read apart (proofReader).
+const proofMark = "+test"
 
 // pairedRead is the lines the Pre-push review section gains from agy reading
 // the diff of HEAD against origin/main beside by, Claude's read, so --outcomes
@@ -802,10 +827,11 @@ func (s Ship) judged(clauses []string, vs []verdict) (section, unmet string) {
 // seen is a P1 or P2 a read of the branch found: where it was last read,
 // and each title it was read under, as the reviewer rewords it each read.
 type seen struct {
-	Path   string
-	Line   int
-	Titles []string
-	Open   bool // the last read found it
+	Path    string
+	Line    int
+	Titles  []string
+	Open    bool // the last read found it
+	Failing bool // a read proved it with a failing test
 }
 
 // is reports whether f is the finding e: in its file, within 10 lines.

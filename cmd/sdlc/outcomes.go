@@ -350,8 +350,25 @@ func inParallel(n int, f func(i int) error) error {
 }
 
 // prePush finds, in a PR body's Pre-push review section (Ship.review),
-// the read's model, cost, findings, and how many were fixed and declined.
-var prePush = regexp.MustCompile(`(?m)^\w+, \$(\d+\.\d+): (\d+) findings, (\d+) fixed, (\d+) declined`)
+// the read's model, whether it read in a scratch copy, its cost and findings,
+// how many were fixed and declined, and how many have a failing test.
+var prePush = regexp.MustCompile(`(?m)^\w+(` + regexp.QuoteMeta(proofMark) + `)?, \$(\d+\.\d+): (\d+) findings, (\d+) fixed, (\d+) declined(?:, (\d+) with a failing test)?`)
+
+// prePushName is what --outcomes calls the pre-push review, and proofReader
+// the one read in a scratch copy, measured apart so the trial can be set beside
+// the read-only read (nug 97e81be04e06).
+const (
+	prePushName = "pre-push"
+	proofReader = prePushName + proofMark
+)
+
+// prePushBy is who wrote the Pre-push review section in m, a match of prePush.
+func prePushBy(m []string) string {
+	if m[1] != "" {
+		return proofReader
+	}
+	return prePushName
+}
 
 // simplifyLine finds, in a PR body's Simplify section (simplifySection),
 // each read's model, cost and suggestions. A line with no model, from
@@ -459,6 +476,7 @@ func simplified(prs []pr) string {
 type tally struct {
 	found, done, declined map[string]int
 	cost                  map[string]float64
+	failing               int // the trial's findings with a failing test
 }
 
 // count counts each reviewer's findings on prs. A bot's finding is a remark that is not a reply; it is addressed when a
@@ -470,6 +488,7 @@ type tally struct {
 // rest, dk's own review among them, are not priced.
 func count(prs, all []pr, remarks map[int][]remark, commits map[int][]change) tally {
 	found, done, declined, cost := map[string]int{}, map[string]int{}, map[string]int{}, map[string]float64{}
+	failing := 0
 	reviews := map[string]int{} // a bot's reviews in a month, by name and month
 	// the whole billed month, beyond the window
 	for _, p := range all {
@@ -489,14 +508,17 @@ func count(prs, all []pr, remarks map[int][]remark, commits map[int][]change) ta
 			}
 		}
 		if m := prePush.FindStringSubmatch(p.Body); m != nil {
-			dollars, _ := strconv.ParseFloat(m[1], 64)
-			n, _ := strconv.Atoi(m[2])
-			fixed, _ := strconv.Atoi(m[3])
-			refused, _ := strconv.Atoi(m[4])
-			found["pre-push"] += n
-			done["pre-push"] += fixed
-			declined["pre-push"] += refused
-			cost["pre-push"] += dollars
+			dollars, _ := strconv.ParseFloat(m[2], 64)
+			n, _ := strconv.Atoi(m[3])
+			fixed, _ := strconv.Atoi(m[4])
+			refused, _ := strconv.Atoi(m[5])
+			proven, _ := strconv.Atoi(m[6]) // "" counts 0
+			name := prePushBy(m)
+			found[name] += n
+			done[name] += fixed
+			declined[name] += refused
+			cost[name] += dollars
+			failing += proven
 		}
 		for _, r := range remarks[p.Number] {
 			if r.ReplyTo != 0 {
@@ -512,7 +534,7 @@ func count(prs, all []pr, remarks map[int][]remark, commits map[int][]change) ta
 			}
 		}
 	}
-	return tally{found, done, declined, cost}
+	return tally{found, done, declined, cost, failing}
 }
 
 // ownWindow is how many of the PRs it reviewed each reviewer is measured
@@ -545,7 +567,7 @@ func addressed(own map[string][]pr, all []pr, remarks map[int][]remark, commits 
 	for _, name := range slices.Sorted(maps.Keys(own)) {
 		ps := own[name]
 		t := count(ps, all, remarks, commits)
-		if t.found[name] == 0 && name != pi.name { // a review by pi that found nothing still cost dollars
+		if t.found[name] == 0 && name != pi.name && name != proofReader { // a review by either that found nothing still cost dollars
 			continue
 		}
 		per := "not priced"
@@ -554,6 +576,9 @@ func addressed(own map[string][]pr, all []pr, remarks map[int][]remark, commits 
 			per = fmt.Sprintf("$%.2f per addressed finding", t.cost[name]/float64(t.done[name]))
 		case t.cost[name] > 0:
 			per = fmt.Sprintf("$%.2f for none addressed", t.cost[name])
+		}
+		if name == proofReader {
+			per += fmt.Sprintf(", %d with a failing test", t.failing)
 		}
 		fmt.Fprintf(&b, "%s, on %d PRs it reviewed (#%d to #%d): %d findings, %s, %d declined, %s\n", name, len(ps), ps[len(ps)-1].Number, ps[0].Number, t.found[name], addressedRate(t.done[name], t.found[name]), t.declined[name], per)
 	}
@@ -626,8 +651,8 @@ func reviewers(p pr, rs []remark) []string {
 	for _, s := range p.Comments {
 		add(reviewedBy(pr{Comments: []say{s}}))
 	}
-	if prePush.MatchString(p.Body) {
-		add("pre-push")
+	if m := prePush.FindStringSubmatch(p.Body); m != nil {
+		add(prePushBy(m))
 	}
 	for _, r := range rs {
 		if r.ReplyTo == 0 {

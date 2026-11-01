@@ -1122,6 +1122,155 @@ cat "$WORLD/answer"`)
 	}
 }
 
+// proofBody is a PR body whose clause names no test, so a world with a go.mod
+// runs none.
+const proofBody = "Ship gates the push.\n\nMeets R29.\n\n- [x] ship reviews first.\n"
+
+// proofWorld is gateWorld on a Go module, whose claude says where the
+// pre-push review ran and what it was told, and there does what a reader in a
+// scratch copy might: writes a test, and commits it. The simplify read and the
+// PR's own review are left alone. moduled commits go.mod on main.
+func proofWorld(t *testing.T, answer string, moduled bool) (*world, string) {
+	w, bead := gateWorld(t, answer)
+	if moduled {
+		w.git("switch", "-q", "main")
+		w.write("work/go.mod", "module w\n\ngo 1.21\n")
+		w.git("add", "-A")
+		w.git("commit", "-q", "-m", "module")
+		w.git("push", "-q", "origin", "main")
+		w.git("switch", "-q", bead+"-gate")
+		w.git("rebase", "-q", "main")
+		view := strings.Replace(pull(9, ""), `"additions":10`, `"additions":102`, 1)
+		w.write("gh/pr-view-"+bead+"-gate", strings.Replace(view, "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+	}
+	w.script("claude", noPlugins+`in=$(cat)
+case "$in" in
+*"The branch is feat."*) ;; # the PR's review, after the push
+*"The base is origin/main. The branch is "*)
+	printf '%s\n' "$in" > "$WORLD/prompt"
+	printf '%s\n' "$*" > "$WORLD/argv"
+	pwd -P > "$WORLD/cwd"
+	if [ -n "$PROVE" ] && grep -q 'This read has a scratch copy' "$WORLD/prompt"; then
+		echo 'package w' > proof_test.go
+		git add -A
+		git commit -q -m proof
+		git worktree list --porcelain > "$WORLD/worktrees"
+	fi
+	;;
+esac
+cat "$WORLD/answer"`)
+	return w, bead
+}
+
+// A medium diff's pre-push review runs in a scratch copy, with go test and
+// edits there alone. What it writes and commits there leaves the PR's branch and
+// worktree as they were, the copy is gone after, and a finding with a failing
+// test is counted under the read's own name (sdlc-rypz.4).
+func TestScenarioShipProvesInAScratchCopy(t *testing.T) {
+	const a = `{"path":"cmd/x.go","line":2,"severity":"P2","title":"a leak","body":"it leaks","failing":"TestProof: nil input: x.go:2 got 1 want 0"}`
+	w, bead := proofWorld(t, a, true)
+	w.env = append(w.env, "PROVE=1")
+	head := w.git("rev-parse", "HEAD")
+	got, err := w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push")
+	if err == nil || !strings.Contains(got, "failing test: TestProof: nil input: x.go:2 got 1 want 0\n") {
+		t.Fatalf("a proven P2 did not stop the push with its test: %v\n%s", err, got)
+	}
+	got, err = w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push", "--despite", "a leak: it stands")
+	if err != nil {
+		t.Fatalf("a declined P2 stopped the push: %v\n%s", err, got)
+	}
+	read := func(name string) string { b, _ := os.ReadFile(w.dir + "/" + name); return string(b) }
+	cwd := strings.TrimSpace(read("cwd"))
+	if cwd == w.work || !strings.Contains(cwd, "sdlc-proof-") {
+		t.Errorf("the review ran in %s, not a scratch copy", cwd)
+	}
+	if !strings.Contains(read("prompt"), "This read has a scratch copy of the branch: your working directory, "+cwd+".\n") {
+		t.Errorf("the review was not told its scratch copy:\n%s", read("prompt"))
+	}
+	if argv := read("argv"); !strings.Contains(argv, "Bash(go test *)") || !strings.Contains(argv, "Edit(/"+cwd+"/**)") || !strings.Contains(argv, "Read,Grep,Glob,Bash,Edit,Write") {
+		t.Errorf("the review lacks go test or edits in its copy:\n%s", argv)
+	}
+	if list := read("worktrees"); !strings.Contains(list, cwd) || !strings.Contains(list, "locked") {
+		t.Errorf("the scratch copy is not a locked worktree:\n%s", list)
+	}
+	if now := w.git("rev-parse", "HEAD"); now != head {
+		t.Errorf("the review moved the branch: %s, was %s", now, head)
+	}
+	if st := w.git("status", "--porcelain"); st != "" {
+		t.Errorf("the review left the worktree changed:\n%s", st)
+	}
+	if list := w.git("worktree", "list"); strings.Count(list, "\n") > 0 {
+		t.Errorf("the scratch copy is left:\n%s", list)
+	}
+	if rev, _ := w.run(w.dir, "", "git", "--git-dir=origin.git", "rev-parse", bead+"-gate"); strings.TrimSpace(rev) != head {
+		t.Errorf("the push holds %s, want the branch's %s", rev, head)
+	}
+	if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nopus+test, $0.24: 1 findings, 0 fixed, 1 declined, 1 with a failing test\n") {
+		t.Errorf("the section does not count the read apart, with its failing test:\n%s", c)
+	}
+}
+
+// Whatever keeps a read from its scratch copy, it reads read-only in the
+// checkout and the push goes on; a fault says why, and a diff rated below
+// medium never asks for a copy (sdlc-rypz.4).
+func TestScenarioShipReadsWithoutAScratchCopy(t *testing.T) {
+	realGit, err := exec.LookPath("git")
+	must(t, err)
+	tests := []struct {
+		name    string
+		moduled bool
+		set     func(w *world, bead string)
+		says    string // the section's line, "" for none
+	}{
+		{name: "no go.mod"},
+		{name: "go.mod not committed", set: func(w *world, _ string) { w.write("work/go.mod", "module w\n") }},
+		{name: "go does not run", moduled: true, set: func(w *world, _ string) { w.script("go", "exit 1") }, says: "read-only, no scratch copy: go does not run"},
+		{name: "git refuses the worktree", moduled: true, set: func(w *world, _ string) {
+			w.script("git", `case "$*" in *sdlc-proof-*) [ "$1 $2" = "worktree add" ] && { echo refused >&2; exit 1; };; esac
+exec `+realGit+` "$@"`)
+		}, says: "read-only, no scratch copy: "},
+		{name: "rated low", moduled: true, set: func(w *world, bead string) {
+			w.git("reset", "-q", "--hard", "origin/main")
+			w.write("work/cmd/x.go", "package main\n// small\n")
+			w.git("add", "-A")
+			w.git("commit", "-q", "-m", "small")
+			w.write("gh/pr-view-"+bead+"-gate", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w, bead := proofWorld(t, `{"findings":0}`, tt.moduled)
+			if tt.set != nil {
+				tt.set(w, bead)
+			}
+			got, err := w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push")
+			if err != nil {
+				t.Fatalf("the push did not go on: %v\n%s", err, got)
+			}
+			read := func(name string) string { b, _ := os.ReadFile(w.dir + "/" + name); return string(b) }
+			if cwd := strings.TrimSpace(read("cwd")); cwd != w.work {
+				t.Errorf("the review ran in %s, not the checkout", cwd)
+			}
+			if p := read("prompt"); p == "" || strings.Contains(p, "This read has a scratch copy") {
+				t.Errorf("the review was told of a scratch copy, or did not run:\n%s", p)
+			}
+			if argv := read("argv"); strings.Contains(argv, "go test") || strings.Contains(argv, "Edit") {
+				t.Errorf("a read-only read may write:\n%s", argv)
+			}
+			c := w.calls()
+			if strings.Contains(c, "+test") {
+				t.Errorf("a read-only read counts as the trial's:\n%s", c)
+			}
+			if tt.says == "" && strings.Contains(c, "no scratch copy") || !strings.Contains(c, tt.says) {
+				t.Errorf("the section should say %q:\n%s", tt.says, c)
+			}
+			if list := w.git("worktree", "list"); strings.Count(list, "\n") > 0 {
+				t.Errorf("a worktree is left:\n%s", list)
+			}
+		})
+	}
+}
+
 // Ship knows a pre-push finding across reads by its file and nearby line,
 // not its title, which a pre-push reviewer rewords: it counts each fixed once
 // (sdlc-hqn), and a --despite declines it however it is worded, but not a
