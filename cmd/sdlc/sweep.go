@@ -998,8 +998,8 @@ func spawn(ctx context.Context, dir string, argv []string, in string, log io.Wri
 	cmd.Env = append(os.Environ(),
 		"SDLC_HEADLESS=1", // its banner stays quiet; no one reads it
 		// claude -p stops background tasks 10 minutes after the last turn, which killed
-		// rypz.7's ship mid-review. At 0 only the sweep's limits end a builder, and built
-		// counts one they stop behind a hung task as shipped if its PR is open.
+		// rypz.7's ship mid-review. At 0 only the sweep's limits end a builder. One they
+		// stop behind a hung task after it shipped is kept like any stop; its PR stays open.
 		"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0",
 	)
 	// It runs in its own process group, so at the limit the tools it started
@@ -1032,23 +1032,16 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 		last = stops[len(stops)-1]
 	}
 	fail, took := s.runBuilder(ctx, out, dir, b.ID, buildPrompt(b, last, termsPrompt(projectTerms(ctx, s.vault))))
-	why := stopOf(fail)
-	prs, _ := openPRs(ctx)
-	p := prFor(prs, b.ID)
-	if p != nil && why != "" {
-		abortGitOps(ctx, dir) // nothing it did there was pushed; a paused rebase can leave a clean status
-	}
-	// A limit that stops a builder after it shipped undoes nothing, unless it left
-	// edits, which keep has to put away for the sweep to go on.
-	if p != nil && (fail == "" || (why != "" && !leftChanges(ctx, dir))) {
-		return fmt.Sprintf("shipped as #%d", p.Number) + took, p.Number, true
-	}
-	if why != "" {
+	if why := stopOf(fail); why != "" {
 		// the sweep's end cuts only the time limit short
 		return fail + "; " + keep(ctx, dir, b, why, counted, why == atLimit && s.Minutes < s.full), 0, false
 	}
 	if fail != "" {
 		return fail, 0, false
+	}
+	prs, _ := openPRs(ctx)
+	if p := prFor(prs, b.ID); p != nil {
+		return fmt.Sprintf("shipped as #%d", p.Number) + took, p.Number, true
 	}
 	return "no PR opened, see " + sweepLog(b.ID) + took, 0, false
 }
@@ -1161,7 +1154,9 @@ func commitStopped(ctx context.Context, dir, branch, msg string, always bool) er
 	git := func(args ...string) (string, error) {
 		return command(ctx, "git", append([]string{"-C", dir}, args...)...)
 	}
-	abortGitOps(ctx, dir)
+	for _, op := range []string{"rebase", "merge", "cherry-pick"} {
+		_, _ = git(op, "--abort") // none running is git's error
+	}
 	if _, err := git("add", "-A"); err != nil || !always && !leftChanges(ctx, dir) {
 		return err
 	}
@@ -1172,13 +1167,6 @@ func commitStopped(ctx context.Context, dir, branch, msg string, always bool) er
 	}
 	_, err := git("commit", "-q", "--no-verify", "--allow-empty", "-m", msg)
 	return err
-}
-
-// abortGitOps ends any rebase, merge or cherry-pick in dir.
-func abortGitOps(ctx context.Context, dir string) {
-	for _, op := range []string{"rebase", "merge", "cherry-pick"} {
-		_, _ = command(ctx, "git", "-C", dir, op, "--abort") // none running is git's error
-	}
 }
 
 // lastSaid is the last thing the builder whose log is at path said, cut to
