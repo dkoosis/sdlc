@@ -797,11 +797,15 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, dir, name, prompt 
 		into = heard{f, func() { quiet.Reset(s.Silence) }}
 	}
 	took, _, cost, err := headless(ctx, dir, argv, prompt, into, out)
+	if cost == 0 { // a builder that was stopped printed no result; price what it used
+		cost = usageCost(log)
+	}
 	if r := reviewCost(log); r > 0 {
 		cost += r
 		took = strings.Replace(took, ")", fmt.Sprintf(", review $%.2f)", r), 1)
 	}
 	s.status.spend(cost)
+	record(name, err, context.Cause(ctx), cost)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return atLimit + " (" + limit.String() + "), see " + log, ""
@@ -811,6 +815,68 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, dir, name, prompt 
 		return "the builder failed (" + err.Error() + "), see " + log + took, took
 	}
 	return "", took
+}
+
+// runRecord is one line of the runs file: a builder run's bead (pr-N for a fix
+// round), how it ended (done, failed, limit, silent), what it cost and when.
+type runRecord struct {
+	Bead    string    `json:"bead"`
+	Outcome string    `json:"outcome"`
+	Cost    float64   `json:"cost"`
+	Time    time.Time `json:"time"`
+}
+
+func runsFile() string { return filepath.Join(stateDir(), "sweep", "runs.jsonl") }
+
+// record appends the run to the runs file. Unlike the run's log, which the
+// next run of its bead overwrites, the file keeps every run. A write that
+// fails loses the record, not the run.
+func record(name string, err, cause error, cost float64) {
+	r := runRecord{name, "done", cost, time.Now().UTC()}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		r.Outcome = "limit"
+	case err != nil && errors.Is(cause, errSilent):
+		r.Outcome = "silent"
+	case err != nil:
+		r.Outcome = "failed"
+	}
+	line, _ := json.Marshal(r)
+	f, err := os.OpenFile(runsFile(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	_, _ = f.Write(append(line, '\n')) // one write, so two sweeps' lines do not mix
+	_ = f.Close()
+}
+
+// stoppedCost is the line --outcomes prints of the cost of runs the time
+// limit or silence stopped, as a share of all builder cost, from the runs file; "" when
+// no run is recorded.
+func stoppedCost() string {
+	data, _ := os.ReadFile(runsFile())
+	var n, stopped int
+	var all, lost float64
+	for line := range strings.Lines(string(data)) {
+		var r runRecord
+		if json.Unmarshal([]byte(line), &r) != nil {
+			continue
+		}
+		n++
+		all += r.Cost
+		if r.Outcome == "limit" || r.Outcome == "silent" { // R18: a silence stop counts like a limit stop
+			stopped++
+			lost += r.Cost
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	share := "no cost recorded"
+	if all > 0 {
+		share = fmt.Sprintf("%.0f%% of $%.2f builder cost", 100*lost/all, all)
+	}
+	return fmt.Sprintf("builder runs stopped at the limit: %d of %d, $%.2f, %s\n", stopped, n, lost, share)
 }
 
 // heard is a builder's log, and says when the builder printed anything. spawn
@@ -827,6 +893,37 @@ func (h heard) Write(p []byte) (int, error) {
 
 // errSilent ends a builder's context when it has printed nothing for s.Silence.
 var errSilent = errors.New(wentSilent)
+
+// usageCost prices the assistant replies in a builder's log from their token
+// usage, as --outcomes prices a session; a reply the stream repeats counts once.
+func usageCost(log string) float64 {
+	data, _ := os.ReadFile(log)
+	cost := map[string]float64{}
+	n := 0
+	for line := range strings.Lines(string(data)) {
+		var e struct {
+			Type    string `json:"type"`
+			Message struct {
+				ID, Model string
+				Usage     *tokens
+			} `json:"message"`
+		}
+		if json.Unmarshal([]byte(line), &e) != nil || e.Type != "assistant" || e.Message.Usage == nil {
+			continue
+		}
+		id := e.Message.ID
+		if id == "" {
+			n++
+			id = fmt.Sprint("line ", n)
+		}
+		cost[id] = e.Message.Usage.price(e.Message.Model)
+	}
+	var sum float64
+	for _, c := range cost {
+		sum += c
+	}
+	return sum
+}
 
 // reviewCost is what the reviews ship ran for a builder cost, read from
 // the builder's log: each line of a tool's result that is a whole closing
