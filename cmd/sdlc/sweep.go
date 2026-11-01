@@ -1034,9 +1034,13 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	fail, took := s.runBuilder(ctx, out, dir, b.ID, buildPrompt(b, last, termsPrompt(projectTerms(ctx, s.vault))))
 	why := stopOf(fail)
 	prs, _ := openPRs(ctx)
+	p := prFor(prs, b.ID)
+	if p != nil && why != "" {
+		abortGitOps(ctx, dir) // nothing it did there was pushed; a paused rebase can leave a clean status
+	}
 	// A limit that stops a builder after it shipped undoes nothing, unless it left
-	// edits or a rebase, which keep has to put away for the sweep to go on.
-	if p := prFor(prs, b.ID); p != nil && (fail == "" || (why != "" && !leftChanges(ctx, dir))) {
+	// edits, which keep has to put away for the sweep to go on.
+	if p != nil && (fail == "" || (why != "" && !leftChanges(ctx, dir))) {
 		return fmt.Sprintf("shipped as #%d", p.Number) + took, p.Number, true
 	}
 	if why != "" {
@@ -1157,9 +1161,7 @@ func commitStopped(ctx context.Context, dir, branch, msg string, always bool) er
 	git := func(args ...string) (string, error) {
 		return command(ctx, "git", append([]string{"-C", dir}, args...)...)
 	}
-	for _, op := range []string{"rebase", "merge", "cherry-pick"} {
-		_, _ = git(op, "--abort") // none running is git's error
-	}
+	abortGitOps(ctx, dir)
 	if _, err := git("add", "-A"); err != nil || !always && !leftChanges(ctx, dir) {
 		return err
 	}
@@ -1170,6 +1172,13 @@ func commitStopped(ctx context.Context, dir, branch, msg string, always bool) er
 	}
 	_, err := git("commit", "-q", "--no-verify", "--allow-empty", "-m", msg)
 	return err
+}
+
+// abortGitOps ends any rebase, merge or cherry-pick in dir.
+func abortGitOps(ctx context.Context, dir string) {
+	for _, op := range []string{"rebase", "merge", "cherry-pick"} {
+		_, _ = command(ctx, "git", "-C", dir, op, "--abort") // none running is git's error
+	}
 }
 
 // lastSaid is the last thing the builder whose log is at path said, cut to

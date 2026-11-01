@@ -2645,6 +2645,24 @@ func TestScenarioSweepShippedThenHung(t *testing.T) {
 	}
 }
 
+// A rebase paused between commits leaves a clean status, so a stop aborts it
+// before asking what the builder left.
+func TestScenarioSweepShippedThenStoppedInRebase(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
+	w.write("gh/pr-view-8", pull(8, ""))
+	w.script("claude", noPlugins+"git switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-open\"\ngit rev-parse --absolute-git-dir > \"$WORLD/gitdir\"\ngit rebase -q --keep-empty --exec false HEAD~1 >/dev/null 2>&1\nexec sleep 1000")
+	got, err := w.sdlc("", "sweep", "--minutes", "0.01")
+	if err != nil || !strings.Contains(got, "shipped as #8") {
+		t.Errorf("got %v\n%s", err, got)
+	}
+	gitdir, _ := os.ReadFile(w.dir + "/gitdir")
+	if _, err := os.Stat(strings.TrimSpace(string(gitdir)) + "/rebase-merge"); err == nil {
+		t.Errorf("the rebase was left unfinished:\n%s", got)
+	}
+}
+
 // One that also left edits is kept, so the sweep goes on to the next bead.
 func TestScenarioSweepShippedThenStoppedDirty(t *testing.T) {
 	w := newWorld(t)
