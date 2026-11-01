@@ -4769,3 +4769,71 @@ func TestScenarioOutcomesCost(t *testing.T) {
 		}
 	}
 }
+
+// sdlc mutate negates each if in a copy, runs the tests, and reports those no
+// mutant needs. Here real go runs real tests in a small module, so no fake is
+// involved: one if is killed by two tests, one by a test alone, one by a test
+// and a scenario -short skips, and err checks get no mutant.
+func TestScenarioMutate(t *testing.T) {
+	w := newWorld(t)
+	w.write("work/go.mod", "module m\n\ngo 1.24\n")
+	code := "package main\n\nimport \"strconv\"\n\n" +
+		"func sign(x int) int {\n\tif x < 0 {\n\t\treturn -1\n\t}\n\treturn 1\n}\n\n" +
+		"func even(x int) bool {\n\tif x%2 == 0 {\n\t\treturn true\n\t}\n\treturn false\n}\n\n" +
+		"func big(x int) bool {\n\tif x > 99 {\n\t\treturn true\n\t}\n\treturn false\n}\n\n" +
+		"func parse(s string) int {\n\tn, err := strconv.Atoi(s)\n\tif err != nil {\n\t\treturn 0\n\t}\n\treturn n\n}\n\n" +
+		"func main() { _ = parse(\"1\") }\n"
+	w.write("work/main.go", code)
+	tests := "package main\n\nimport \"testing\"\n\n" +
+		"func TestSignOne(t *testing.T) {\n\tif sign(-1) != -1 {\n\t\tt.Fatal()\n\t}\n}\n\n" +
+		"func TestSignTable(t *testing.T) {\n\tfor _, c := range []struct{ in, want int }{{-5, -1}, {-4, -1}, {-3, -1}, {-2, -1}, {-1, -1}} {\n\t\tif sign(c.in) != c.want {\n\t\t\tt.Fatal(c)\n\t\t}\n\t}\n}\n\n" +
+		"func TestEvenAlone(t *testing.T) {\n\tif !even(2) {\n\t\tt.Fatal()\n\t}\n}\n\n" +
+		"func TestBigOne(t *testing.T) {\n\tif !big(100) {\n\t\tt.Fatal()\n\t}\n}\n\n" +
+		"func TestBigScenario(t *testing.T) {\n\tif testing.Short() {\n\t\tt.Skip()\n\t}\n\tif !big(100) {\n\t\tt.Fatal()\n\t}\n}\n\n" +
+		"func TestAssertsNothing(t *testing.T) { _ = parse(\"x\") }\n"
+	w.write("work/main_test.go", tests)
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "module")
+
+	got, err := w.sdlc("", "mutate", "--minutes=5")
+	if err != nil {
+		t.Fatalf("got %v:\n%s", err, got)
+	}
+	for _, want := range []string{
+		"3 of 3 mutants",
+		"3 killed, 0 survived -short",
+		"TestBigOne: no mutant needs it: it killed 1 of 3, each also killed by another test",
+		"1 tests -short skips are not judged",
+		"main_test.go:5: TestSignOne: no mutant needs it: it killed 1 of 3, each also killed by another test",
+		"main_test.go:11: TestSignTable: no mutant needs it: it killed 1 of 3, each also killed by another test; a table of 5 rows: mutants alone do not settle it, read it",
+		"TestAssertsNothing: no mutant needs it: it killed none of 3",
+		"deletes nothing",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "TestEvenAlone") {
+		t.Errorf("TestEvenAlone alone kills a mutant, yet it is reported:\n%s", got)
+	}
+	if status := w.git("status", "--porcelain"); status != "" {
+		t.Errorf("the checkout changed:\n%s", status)
+	}
+
+	// A small growth runs nothing; a large one runs.
+	w.write("work/more_test.go", "package main\n\n// one small file\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "small")
+	if got, err := w.sdlc("", "mutate", "--grown-since=HEAD^"); err != nil || !strings.Contains(got, "test lines grew 3 since HEAD^, under 100: no run") {
+		t.Errorf("small growth: got %v:\n%s", err, got)
+	}
+	w.write("work/more_test.go", "package main\n\n"+strings.Repeat("// more\n", 150))
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "large")
+	if got, err := w.sdlc("", "mutate", "--grown-since=HEAD^", "--minutes=5"); err != nil || !strings.Contains(got, "3 of 3 mutants") {
+		t.Errorf("large growth: got %v:\n%s", err, got)
+	}
+	if got, err := w.sdlc("", "mutate", "--grown-since=nosuchrev"); err == nil {
+		t.Errorf("a rev git cannot read should fail:\n%s", got)
+	}
+}

@@ -278,6 +278,10 @@ Check: `TestBuildPrompt` and `TestSkillsCarryTheBoundaryRule` find the rule wher
 
 Check: `TestCheckRunsTheScenariosOnPRs`: `.github/workflows/check.yml` runs `make audit` on `pull_request`, and the PR's check run shows it. REVIEWERS.md, Scenario tests on PRs, says how the count is made after 30 PRs.
 
+**R41.** A mutation run MUST check a repo's tests on the daily audit's schedule and on a push that grows the test lines by 100 or more, and report as findings the tests no mutant needs, deleting none. A test `-short` skips is the boundary the rest are read against, and MUST NOT be judged. `make check` MUST NOT run it.
+
+Check: `TestScenarioMutate` shows a test that shares its kills with another or with a scenario and a test that kills nothing reported, one that alone kills a mutant not reported, a table named for a reader, the checkout unchanged, and each growth trigger. `TestMutationRunsOnTheAuditsSchedule` finds `.github/workflows/mutate.yml` on `check.yml`'s cron and on pushes that change `*_test.go`, and no `mutate` in the Makefile.
+
 ### Working while dk is away
 
 **R18.** `sdlc sweep`, when called, works through the open PRs, then the beads:

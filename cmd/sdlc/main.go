@@ -37,6 +37,7 @@ type CLI struct {
 	Ship     Ship             `cmd:"" help:"Push the branch and open its PR from its bead; the PR's body is read from stdin."`
 	Sweep    Sweep            `cmd:"" help:"Work while dk is away: merge each open PR that merge allows, ask the bot the routing table names, build the beads the banner would name, one at a time, and say what was done, one line each."`
 	Watch    Watch            `cmd:"" help:"Wait for something a session can act on: exit 2 with one line on stderr for each open PR whose step changes, or with a sweep's closing lines when this repo's sweep ends; exit 0 with nothing at its deadline, when gh fails, or when its parent is gone. One per session in each repo; it takes no step."`
+	Mutate   Mutate           `cmd:"" help:"Report the tests no mutant needs: negate each if, one at a time, in a copy of HEAD and see which tests fail. Prints findings and deletes nothing; exits 0 with findings."`
 	Inflight Inflight         `cmd:"" help:"List every open epic under the projects folder, every inquiry and every unticked pin in the vault, each with the skill for its next step."`
 	Guard    Guard            `cmd:"" hidden:"" help:"Refuse a tool call that would print a secrets file (PreToolUse hook)."`
 	Version  kong.VersionFlag `help:"Print the version and exit."`
@@ -72,6 +73,8 @@ func main() {
 		err = cli.Merge.run(ctx, out)
 	case "sweep":
 		err = cli.Sweep.run(ctx, out)
+	case "mutate":
+		err = cli.Mutate.run(ctx, out)
 	case "inflight":
 		err = cli.Inflight.run(ctx, cli.Vault, out)
 	case "watch":
