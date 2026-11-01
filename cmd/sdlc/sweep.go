@@ -1034,7 +1034,9 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	fail, took := s.runBuilder(ctx, out, dir, b.ID, buildPrompt(b, last, termsPrompt(projectTerms(ctx, s.vault))))
 	why := stopOf(fail)
 	prs, _ := openPRs(ctx)
-	if p := prFor(prs, b.ID); p != nil && (why != "" || fail == "") { // a limit that stops a builder after it shipped undoes nothing
+	// A limit that stops a builder after it shipped undoes nothing, unless it left
+	// edits or a rebase, which keep has to put away for the sweep to go on.
+	if p := prFor(prs, b.ID); p != nil && (fail == "" || (why != "" && !leftChanges(ctx, dir))) {
 		return fmt.Sprintf("shipped as #%d", p.Number) + took, p.Number, true
 	}
 	if why != "" {

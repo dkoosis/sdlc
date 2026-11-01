@@ -2635,13 +2635,27 @@ func TestScenarioSweepTimeLimit(t *testing.T) {
 // shipped: the limit that stops it does not make it a stop.
 func TestScenarioSweepShippedThenHung(t *testing.T) {
 	w := newWorld(t)
-	_, bead := w.epic()
-	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
+	_, first := w.epic()
+	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+first+`-it"}]`)
 	w.write("gh/pr-view-8", pull(8, ""))
-	w.script("claude", noPlugins+"git switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-open\"\nexec sleep 1000")
+	w.script("claude", noPlugins+"git switch -q -c "+first+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-open\"\nexec sleep 1000")
 	got, err := w.sdlc("", "sweep", "--minutes", "0.01")
 	if err != nil || !strings.Contains(got, "shipped as #8") || strings.Contains(got, "stopped at the time limit") || strings.Contains(got, "kept on") {
 		t.Errorf("got %v\n%s", err, got)
+	}
+}
+
+// One that also left edits is kept, so the sweep goes on to the next bead.
+func TestScenarioSweepShippedThenStoppedDirty(t *testing.T) {
+	w := newWorld(t)
+	epic, bead := w.epic()
+	w.bd("create", "Build more", "--parent", epic, "--silent")
+	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
+	w.write("gh/pr-view-8", pull(8, ""))
+	w.script("claude", noPlugins+"[ -e \"$WORLD/second\" ] && exit 0\ntouch \"$WORLD/second\"\ngit switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-open\"\necho x >> main.go\nexec sleep 1000")
+	got, err := w.sdlc("", "sweep", "--minutes", "0.01")
+	if err != nil || !strings.Contains(got, "kept on") || strings.Contains(got, "uncommitted") || !strings.Contains(got, "no bead left to build") {
+		t.Errorf("edits left after shipping: got %v\n%s", err, got)
 	}
 }
 
