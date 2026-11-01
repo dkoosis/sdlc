@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -80,6 +81,7 @@ func outcomes(ctx context.Context) (string, error) {
 	undone := reverts(log, all)
 	rework := reworked(prs, undone, es)
 	b.WriteString(prLines(prs, rework))
+	b.WriteString(costLines(prs))
 	b.WriteString(shapeLines(prs, rework, byID))
 	b.WriteString(addressed(own, all, remarks, commits))
 	b.WriteString(codexTrial(own, all, remarks, commits))
@@ -1407,3 +1409,41 @@ func size(ctx context.Context, rev string) (string, error) {
 // requirement finds a numbered requirement in SPEC.md: "**R12.**" at the
 // start of a line.
 var requirement = regexp.MustCompile(`(?m)^\*\*R\d+\.\*\*`)
+
+// costLines is what the last prs cost per merged bead, and how many beads
+// they closed. The source is the runs file (record): a bead's cost is the sum
+// of every builder run for it, builds and rebuilds by its id and fix rounds by
+// pr-N for the PR that closed it, each with the review cost it carried. A bead
+// with no run (built in a session) is left out of the cost, and the line says
+// how many beads it covers.
+func costLines(prs []pr) string {
+	bead := map[string]string{} // run name -> merged bead
+	merged := map[string]bool{}
+	for _, p := range prs {
+		ids := closes(p.Body)
+		for _, id := range ids {
+			merged[id] = true
+			bead[id] = id
+		}
+		if len(ids) > 0 {
+			bead[fmt.Sprintf("pr-%d", p.Number)] = ids[0]
+		}
+	}
+	cost := map[string]float64{} // merged bead -> sum of its runs
+	data, _ := os.ReadFile(runsFile())
+	for line := range strings.Lines(string(data)) {
+		var r runRecord
+		if json.Unmarshal([]byte(line), &r) == nil && bead[r.Bead] != "" {
+			cost[bead[r.Bead]] += r.Cost
+		}
+	}
+	out := fmt.Sprintf("merged beads: %d, closed by the last %d merged PRs\n", len(merged), len(prs))
+	if len(cost) == 0 {
+		return out + "build plus review cost per merged bead: no data, no sweep log\n"
+	}
+	var spent float64
+	for _, c := range cost {
+		spent += c
+	}
+	return out + fmt.Sprintf("build plus review cost per merged bead: $%.2f, over the %d of %d with a sweep log\n", spent/float64(len(cost)), len(cost), len(merged))
+}
