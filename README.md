@@ -65,6 +65,7 @@ A bead is written for Claude and a PR for dk; the title serves both, within the 
 - `sdlc --outcomes` measures whether changes hold, review is worth its cost, and sessions start the right work. It prints, in order:
   - the last 50 merged PRs and whether each was reworked within 14 days, reverted or blamed by a bug fix, with the rework rate for each rating level;
   - for each reviewer (each bot, the Claude review, pi, the pre-push review), over the last 20 merged PRs it reviewed, its findings, how many a later commit addressed and what share (its addressed rate), how many a reply declined, and its dollars per addressed finding; 20 PRs, so a bot that spends its quota in a day is still measured on 20;
+  - `pre-push+test` beside `pre-push`: the pre-push review of a medium or high Go diff reads a scratch copy of the branch and proves a suspected P1 or P2 by running a test there, a trial with its own line, findings with a failing test counted, kept if its cost per addressed finding is at or under the read-only figure from the trial's start after 10 PRs (`REVIEWERS.md`);
   - codex's trial back in the rotation: the same count on only the PRs since it returned, against the 5 it is judged on (`REVIEWERS.md`);
   - each bug fix and the PR it blames: a fix is a merged PR titled `fix: …` or one that closed a bug bead; the PR, merged within 14 days before, wrote a code line the fix deleted or changed; tests, docs, comments and whitespace blame no one;
   - each reviewer's escape ratio: its addressed findings over those plus the escapes on PRs it reviewed;

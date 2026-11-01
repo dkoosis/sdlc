@@ -13,8 +13,9 @@ import (
 // since a builder loads no other plugin (SPEC R38, R39, R26).
 func TestSkillsCarryTheBoundaryRule(t *testing.T) {
 	for path, wants := range map[string][]string{
-		"skills/task/SKILL.md":   {"highest boundary", "only for a parser, an injected fault or a race", "Add a case to a boundary test before adding a test", "contract test"},
-		"skills/review/SKILL.md": {"highest boundary", "only for a parser, an injected fault or a race", "contract test", "`low:`"},
+		"skills/task/SKILL.md": {"highest boundary", "only for a parser, an injected fault or a race", "Add a case to a boundary test before adding a test", "contract test"},
+		"skills/review/SKILL.md": {"highest boundary", "only for a parser, an injected fault or a race", "contract test", "`low:`",
+			"Write a test for a suspected P1 or P2", "scratch copy of the branch", "A passing test drops the finding", "`failing`"},
 	} {
 		text := strings.Join(strings.Fields(readRepoFile(t, path)), " ")
 		for _, want := range wants {

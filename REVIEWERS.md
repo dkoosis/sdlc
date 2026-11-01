@@ -45,6 +45,10 @@ Pi is the last reader, and not preferred (decision 2363449bae7a, SPEC.md R35): i
 
 `make audit` runs on each PR from 2026-10-31, on trial (SPEC.md R40): it adds about 4 minutes before merge, so it stays only while it catches what `make check` misses. After 30 merged PRs, count the PR runs of check.yml where `make check` passed and `make audit` failed: `gh run list --workflow check.yml --event pull_request --status failure --limit 200 --json databaseId,headBranch`, then `gh run view <id> --json jobs` on each. A failure a rerun cleared shows as a success, so it is not counted. None means take `make audit` and its bd step back out of `pull_request`; it still runs daily on main. The result goes here with its number.
 
+## The pre-push review's proof tests
+
+From 2026-10-31, on trial (SPEC.md R26): on a medium or high diff in a Go repo, `sdlc ship`'s pre-push review reads a scratch copy of the branch, a locked worktree of its head that it then removes. There it may write a test for a suspected P1 or P2 and run it with `go test`; a passing test drops the finding, and a failing one goes in the finding. A scratch copy that cannot be made gives the read-only read, and the section says why. The section's first line reads `opus+test, …, N with a failing test`, and `bin/sdlc --outcomes` gives it its own line, `pre-push+test`, beside `pre-push`. After 10 such PRs it stays only if its cost per addressed finding is at or under the read-only figure read at the trial's start: $2.84 per addressed finding ($34.02 for 12 addressed of 24, the opus reads of the 12 medium or high PRs from #418 to #442, 2026-10-31). The whole `pre-push` line is not the baseline: it also counts low-rated reads on haiku, which the trial never makes, and read $2.15 then. Otherwise `proving` comes out of `Ship.review` and the read is read-only again. The result goes here with its numbers.
+
 ## Each bot: what it leaves, and its switch
 
 | Reviewer | Arrives as | Limit notice | Done when | Where its own trigger is switched off | State when last seen |
