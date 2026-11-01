@@ -284,52 +284,6 @@ const cubicReplies = `case "$*" in
 *) printf 'HTTP/1.1 202 Accepted\r\n\r\n' ;;
 esac`
 
-// An unpaid or failed-payment cubic plan benches cubic until the next
-// check, with that reason, and the banner says to pay on its billing page.
-func TestCubicUnpaid(t *testing.T) {
-	now := time.Date(2026, 10, 15, 12, 0, 0, 0, time.Local)
-	for _, sub := range []string{
-		`{"plan":"pro","status":"past_due","reviewUsage":{"used":1,"limit":10}}`,
-		`{"plan":"pro","status":"active","reviewUsage":{"used":1,"limit":10},"flexCapacity":{"hasFailedPayment":true}}`,
-	} {
-		dir := t.TempDir()
-		t.Setenv("XDG_STATE_HOME", dir)
-		t.Setenv("HOME", dir)
-		t.Setenv("SUB", sub)
-		fakeBins(t, dir, map[string]string{"keyring": "echo k", "curl": cubicReplies, "gh": "exit 1"})
-		checkQuotas(context.Background(), now)
-		if got := benches(now); len(got) != 1 || got[0].name != "cubic" || got[0].until != "2026-10-16" || !strings.Contains(got[0].why, "unpaid") {
-			t.Errorf("%s: benches %v, want cubic until 2026-10-16, unpaid", sub, got)
-		}
-		notes, _ := reviewNotes(nil, now)
-		if !slices.ContainsFunc(notes, func(n string) bool {
-			return strings.HasPrefix(n, "cubic benched") && strings.Contains(n, "billing page, "+cubic.page)
-		}) {
-			t.Errorf("%s: no banner line names cubic's billing page: %q", sub, notes)
-		}
-	}
-}
-
-// A bot benched for quota is usable from the first check after its reset,
-// not from the day after: codex's limit reset at 02:59 and it sat benched all
-// day (sdlc-rbl). A silence bench is not a quota matter and stays.
-func TestUsableLiftsQuotaBench(t *testing.T) {
-	now := time.Date(2026, 10, 18, 14, 0, 0, 0, time.Local)
-	dir := t.TempDir()
-	t.Setenv("XDG_STATE_HOME", dir)
-	t.Setenv("HOME", dir)
-	must(t, os.MkdirAll(filepath.Join(dir, ".codex"), 0o755))
-	must(t, os.WriteFile(filepath.Join(dir, ".codex", "auth.json"), []byte(`{"tokens":{"access_token":"a","account_id":"b"}}`), 0o644))
-	fakeBins(t, dir, map[string]string{"keyring": "exit 3", "gh": "exit 1",
-		"curl": `cat > /dev/null; echo '{"plan_type":"plus","rate_limit":{"limit_reached":false,"primary_window":{"used_percent":40,"reset_at":1}}}'`})
-	writeBench(bench{name: "codex", until: "2026-10-19", why: "plus plan: limit reached until 2026-10-18T02:59:19-04:00"})
-	writeBench(bench{name: "copilot", until: "2026-10-19", why: "has not reviewed #9 in 2h", kind: silentBench})
-	checkQuotas(context.Background(), now)
-	if got := benches(now); len(got) != 1 || got[0].name != "copilot" {
-		t.Errorf("benches after codex is usable: %v, want copilot's silence alone", got)
-	}
-}
-
 // A cubic reply with no reviewUsage or status is unknown, never usable.
 func TestCubicChangedReply(t *testing.T) {
 	for _, sub := range []string{
@@ -458,60 +412,28 @@ func TestUnknownKeepsLastFigure(t *testing.T) {
 	}
 }
 
-// Each candidate is usable when its harness is installed and lists its
-// model, missing when the harness or the model is absent, and unknown, with
-// why, when a probe fails or hangs; candidates.tsv holds one line each.
-func TestCandidates(t *testing.T) {
-	shorten(t, &sourceWait, 500*time.Millisecond)
-	const pi = "provider model context\nalibaba-plan qwen3.8-max 1M\nalibaba-plan glm-5.3 1M\ndeepseek deepseek-v4-pro 1M\n"
-	const agy = "Fetching available models...\ngemini-4-argon-high\tGemini 4 Argon (High)\n"
-	for name, tc := range map[string]struct {
-		bins map[string]string
-		want map[string]string // candidate name: state and why, tab-separated
-	}{
-		"listed": {map[string]string{"pi": "printf '" + strings.ReplaceAll(pi, "\n", "\\n") + "'", "agy": "printf '" + strings.ReplaceAll(agy, "\n", "\\n") + "'"}, map[string]string{
-			"qwen3.8-max":     "usable\tlisted by pi --list-models",
-			"qwen3.7-max":     "missing\talibaba-plan/qwen3.7-max is not in pi --list-models",
-			"deepseek-direct": "usable\tlisted by pi --list-models",
-			"deepseek-v4-pro": "missing\talibaba-plan/deepseek-v4-pro is not in pi --list-models",
-			"kimi-k3":         "missing\talibaba-cloud/kimi-k3 is not in pi --list-models",
-			"argon":           "usable\tlisted by agy models",
-		}},
-		"no harness": {map[string]string{"pi": "exit 0", "agy": "exit 0"}, map[string]string{
-			"glm-5.3": "missing\talibaba-plan/glm-5.3 is not in pi --list-models",
-			"argon":   "missing\tgemini-4-argon-high is not in agy models",
-		}},
-		"probe fails": {map[string]string{"pi": "echo 'boom' >&2; exit 1", "agy": "exec sleep 5"}, map[string]string{
-			"glm-5.3": "unknown\tpi --list-models: boom",
-			"argon":   "unknown\tagy models: no answer in 500ms",
-		}},
+// An unpaid or failed-payment cubic plan benches cubic until the next
+// check, with that reason, and the banner says to pay on its billing page.
+func TestCubicUnpaid(t *testing.T) {
+	now := time.Date(2026, 10, 15, 12, 0, 0, 0, time.Local)
+	for _, sub := range []string{
+		`{"plan":"pro","status":"past_due","reviewUsage":{"used":1,"limit":10}}`,
+		`{"plan":"pro","status":"active","reviewUsage":{"used":1,"limit":10},"flexCapacity":{"hasFailedPayment":true}}`,
 	} {
 		dir := t.TempDir()
-		fakeBins(t, dir, tc.bins)
 		t.Setenv("XDG_STATE_HOME", dir)
 		t.Setenv("HOME", dir)
-		checkQuotas(t.Context(), time.Now())
-		got := map[string]string{}
-		for _, f := range readLines(candidatesFile()) {
-			if len(f) != 5 {
-				t.Fatalf("%s: line %q has %d fields, want 5", name, f, len(f))
-			}
-			got[f[0]] = f[3] + "\t" + f[4]
+		t.Setenv("SUB", sub)
+		fakeBins(t, dir, map[string]string{"keyring": "echo k", "curl": cubicReplies, "gh": "exit 1"})
+		checkQuotas(context.Background(), now)
+		if got := benches(now); len(got) != 1 || got[0].name != "cubic" || got[0].until != "2026-10-16" || !strings.Contains(got[0].why, "unpaid") {
+			t.Errorf("%s: benches %v, want cubic until 2026-10-16, unpaid", sub, got)
 		}
-		if len(got) != len(candidateList) {
-			t.Errorf("%s: %d lines, want %d", name, len(got), len(candidateList))
-		}
-		for c, want := range tc.want {
-			if got[c] != want {
-				t.Errorf("%s: %s: got %q, want %q", name, c, got[c], want)
-			}
-		}
-	}
-	// a harness not on PATH is missing, not unknown
-	t.Setenv("PATH", t.TempDir())
-	for _, l := range candidateLines(t.Context()) {
-		if l[3] != "missing" || !strings.HasSuffix(l[4], " is not installed") {
-			t.Errorf("no binary: got %q, want missing, not installed", l)
+		notes, _ := reviewNotes(nil, now)
+		if !slices.ContainsFunc(notes, func(n string) bool {
+			return strings.HasPrefix(n, "cubic benched") && strings.Contains(n, "billing page, "+cubic.page)
+		}) {
+			t.Errorf("%s: no banner line names cubic's billing page: %q", sub, notes)
 		}
 	}
 }

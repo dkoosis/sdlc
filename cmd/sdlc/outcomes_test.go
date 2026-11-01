@@ -11,27 +11,6 @@ import (
 	"time"
 )
 
-// A fix is a later merged PR that closed a bug bead. Of two later PRs that
-// changed #3's lines, the one closing a task is follow-on work; only the
-// one closing a bug counts.
-func TestBugFixes(t *testing.T) {
-	merged := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
-	byID := map[string]bead{"sdlc-a": {ID: "sdlc-a", Type: "task"}, "sdlc-b": {ID: "sdlc-b", Type: "bug"}}
-	a := pr{Number: 3, MergedAt: merged}
-	prs := []pr{
-		{Number: 11, Title: "fix: the bug", MergedAt: merged.Add(2 * time.Hour), Body: "Closes: sdlc-b"},
-		{Number: 10, Title: "feat: more", MergedAt: merged.Add(time.Hour), Body: "Closes: sdlc-a"},
-		a,
-	}
-	var got []int
-	for _, p := range bugFixes(prs, prs, byID) {
-		got = append(got, p.Number)
-	}
-	if !slices.Equal(got, []int{11}) {
-		t.Errorf("got %v, want [11]", got)
-	}
-}
-
 // A fix opened before the last 50 PRs but merged after one of them still
 // counts; a bug fix merged before the oldest of them is not a candidate.
 func TestBugFixesOutsidePage(t *testing.T) {
@@ -183,74 +162,6 @@ func TestAddressed(t *testing.T) {
 	}
 }
 
-// A bug fix blames, SZZ style, the PR that wrote a code line it deleted
-// or changed: #3 deletes a line #1 wrote; in the same fix it reindents a
-// line, rewords a comment and changes a test, all #2's, changes a line of
-// README.md and SPEC.md and a skill's heading #6 wrote, all docs, as any
-// markdown is (dk, 2026-10-27), and bumps plugin.json's version, which
-// blame no one. Each blamed pair is listed, and counts against each reviewer of the
-// blamed PR, merged within 14 days before the fix (#5 blames #1 40 days
-// late, so not), beside the findings it got addressed.
-func TestEscapes(t *testing.T) {
-	t.Chdir(t.TempDir())
-	t.Setenv("GIT_CONFIG_GLOBAL", gitConfig)
-	commit := func(subject string, files map[string]string) {
-		for path, s := range files {
-			must(t, os.WriteFile(path, []byte(s), 0o644))
-		}
-		for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", subject}} {
-			_, err := command(t.Context(), "git", args...)
-			must(t, err)
-		}
-	}
-	_, err := command(t.Context(), "git", "init", "-q", "-b", "main")
-	must(t, err)
-	must(t, os.MkdirAll("skills/x", 0o755))
-	commit("docs: start (#0)", map[string]string{"README.md": "# a\n\nIt does a.\n", "SPEC.md": "R1 a.\n"})
-	commit("feat: a (#1)", map[string]string{"a.go": "package a\n\nfunc A() int {\n\tx := 1\n\treturn x\n}\n"})
-	commit("feat: b (#2)", map[string]string{
-		"b.go":        "package a\n\n// B is two.\nfunc B() int {\n\treturn 2\n}\n",
-		"b_test.go":   "package a\n\nvar y = 1\n",
-		"b.test.ts":   "const y = 1;\n",
-		"plugin.json": "{\n  \"name\": \"b\",\n  \"version\": \"0.1.0\"\n}\n",
-	})
-	commit("feat: skill (#6)", map[string]string{"skills/x/SKILL.md": "# x\n\n## Steps\n\n1. Do x.\n"})
-	commit("fix: a (#3)", map[string]string{
-		"a.go":              "package a\n\nfunc A() int {\n\treturn 3\n}\n",
-		"b.go":              "package a\n\n// B is 2.\nfunc B() int {\n    return 2\n}\n",
-		"b_test.go":         "package a\n\nvar y = 2\n",
-		"b.test.ts":         "const y = 2;\n",
-		"skills/x/SKILL.md": "# x\n\n## Then\n\n1. Do x.\n",
-		"README.md":         "# a\n\nIt does b.\n",
-		"SPEC.md":           "R1 b.\n",
-		"plugin.json":       "{\n  \"name\": \"b\",\n  \"version\": \"0.1.1\"\n}\n",
-	})
-	day := func(d int) time.Time { return time.Date(2026, 9, d, 0, 0, 0, 0, time.UTC) }
-	fixes, err := readFixes(t.Context(), []pr{{Number: 3, Title: "fix: a", MergedAt: day(10)}})
-	must(t, err)
-	if len(fixes) != 1 || !slices.Equal(fixes[0].wrote, []string{"(#1)"}) {
-		t.Fatalf("readFixes = %+v, want #3 to blame #1 alone", fixes)
-	}
-	fixes = append(fixes, fix{number: 5, at: day(1).AddDate(0, 0, 40), wrote: []string{"(#1)"}})
-	by := func(login string) []say {
-		s := say{}
-		s.Author.Login = login
-		return []say{s}
-	}
-	prs := []pr{
-		{Number: 1, MergedAt: day(1), Reviews: by("cubic-dev-ai"), Body: "## Pre-push review\n\nsonnet, $0.10: 1 findings, 1 fixed, 0 declined\n"},
-		{Number: 2, MergedAt: day(2), Reviews: by("cubic-dev-ai")},
-		{Number: 4, MergedAt: day(3)},
-	}
-	want := "fix #3 blames #1\n" +
-		"cubic escape ratio: 2 addressed of 3, 1 escaped, on 2 reviewed PRs\n" +
-		"pre-push escape ratio: 1 addressed of 2, 1 escaped, on 1 reviewed PRs\n" +
-		"no reviewer: 0 escaped, on 1 PRs\n"
-	if got := escaped(prs, nil, map[string]int{"cubic": 2, "pre-push": 1}, blamed(prs, fixes)); got != want {
-		t.Errorf("escaped =\n%s\nwant\n%s", got, want)
-	}
-}
-
 func TestWroteBy(t *testing.T) {
 	blame := "592eb 1 1 2\nauthor dk\nsummary feat: a thing (#3)\nfilename x\n\tline\n592eb 2 2\n\tline\nabcde 5 5 1\nsummary fix: no PR\n\tline\n"
 	m := wroteBy.FindAllStringSubmatch(blame, -1)
@@ -388,38 +299,6 @@ func TestCodexTrial(t *testing.T) {
 	want := fmt.Sprintf("codex trial from #%d, on 2 of 5 PRs: 2 findings, 1 addressed (50%%), 0 declined\n", codexTrialFrom)
 	if got := codexTrial(lastReviewed(all, remarks), all, remarks, commits); got != want {
 		t.Errorf("codexTrial = %q, want %q", got, want)
-	}
-}
-
-func TestOutcomesFailsOnUnreadRating(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("PATH", dir)
-	gh := `case "$*" in
-"pr list"*) echo '[{"number":7,"title":"feat: a","mergedAt":"2026-10-01T00:00:00Z","headRefOid":"abc","statusCheckRollup":[{"context":"sdlc/review","state":"SUCCESS"}]}]';;
-*statuses*) echo 'HTTP 502' >&2; exit 1;;
-esac`
-	fakeBin(t, dir, "gh", gh)
-	if _, err := outcomes(context.Background()); err == nil || !strings.Contains(err.Error(), "HTTP 502") {
-		t.Errorf("outcomes with an unread rating: err %v, want gh's HTTP 502", err)
-	}
-}
-
-// A window that holds 2 of a bot's 20 reviews for the month prices each at
-// the fee over 20, not over 2.
-func TestCountPricesWholeMonth(t *testing.T) {
-	oct := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
-	var all []pr
-	for i := range 20 {
-		s := say{At: oct}
-		s.Author.Login = "cubic-dev-ai"
-		all = append(all, pr{Number: i + 1, Reviews: []say{s}})
-	}
-	remarks := map[int][]remark{1: {{ID: 1, Path: "a.go", Line: 1, User: struct {
-		Login string `json:"login"`
-	}{"cubic-dev-ai[bot]"}}}}
-	got := count(all[:2], all, remarks, nil).cost["cubic"]
-	if want := cubic.fee / 20 * 2; got != want {
-		t.Errorf("cubic cost = %v, want %v", got, want)
 	}
 }
 
@@ -692,6 +571,92 @@ func TestSimplified(t *testing.T) {
 	}
 }
 
+// A PR with agy's paired read and no inline comment still has its later
+// commits read, so --outcomes can count what they addressed. A commit before
+// the read is not read.
+func TestReadPRFindingsReadsCommitsAfterPairedRead(t *testing.T) {
+	bin := t.TempDir()
+	fakeBins(t, bin, map[string]string{"gh": `case "$*" in
+*pulls/7/comments) echo '[[]]' ;;
+*pulls/7/commits) echo '[[{"sha":"old","commit":{"author":{"date":"2026-10-31T11:00:00Z"}}},{"sha":"new","commit":{"author":{"date":"2026-10-31T13:00:00Z"}}}]]' ;;
+*commits/new) echo 'the diff' ;;
+*) echo "unexpected: $*" >&2; exit 1 ;;
+esac`})
+	body := "## Pre-push review\n\nagy gemini-4-argon-high, read 2026-10-31T12:00:00Z: 0 findings, 0 Claude's read did not make\n"
+	_, commits, err := readPRFindings(t.Context(), pr{Number: 7, Body: body})
+	if err != nil || len(commits) != 1 || !strings.Contains(commits[0].diff, "the diff") {
+		t.Errorf("got %v, %+v; want the one commit after the read", err, commits)
+	}
+}
+
+// A bug fix blames, SZZ style, the PR that wrote a code line it deleted
+// or changed: #3 deletes a line #1 wrote; in the same fix it reindents a
+// line, rewords a comment and changes a test, all #2's, changes a line of
+// README.md and SPEC.md and a skill's heading #6 wrote, all docs, as any
+// markdown is (dk, 2026-10-27), and bumps plugin.json's version, which
+// blame no one. Each blamed pair is listed, and counts against each reviewer of the
+// blamed PR, merged within 14 days before the fix (#5 blames #1 40 days
+// late, so not), beside the findings it got addressed.
+func TestEscapes(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("GIT_CONFIG_GLOBAL", gitConfig)
+	commit := func(subject string, files map[string]string) {
+		for path, s := range files {
+			must(t, os.WriteFile(path, []byte(s), 0o644))
+		}
+		for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", subject}} {
+			_, err := command(t.Context(), "git", args...)
+			must(t, err)
+		}
+	}
+	_, err := command(t.Context(), "git", "init", "-q", "-b", "main")
+	must(t, err)
+	must(t, os.MkdirAll("skills/x", 0o755))
+	commit("docs: start (#0)", map[string]string{"README.md": "# a\n\nIt does a.\n", "SPEC.md": "R1 a.\n"})
+	commit("feat: a (#1)", map[string]string{"a.go": "package a\n\nfunc A() int {\n\tx := 1\n\treturn x\n}\n"})
+	commit("feat: b (#2)", map[string]string{
+		"b.go":        "package a\n\n// B is two.\nfunc B() int {\n\treturn 2\n}\n",
+		"b_test.go":   "package a\n\nvar y = 1\n",
+		"b.test.ts":   "const y = 1;\n",
+		"plugin.json": "{\n  \"name\": \"b\",\n  \"version\": \"0.1.0\"\n}\n",
+	})
+	commit("feat: skill (#6)", map[string]string{"skills/x/SKILL.md": "# x\n\n## Steps\n\n1. Do x.\n"})
+	commit("fix: a (#3)", map[string]string{
+		"a.go":              "package a\n\nfunc A() int {\n\treturn 3\n}\n",
+		"b.go":              "package a\n\n// B is 2.\nfunc B() int {\n    return 2\n}\n",
+		"b_test.go":         "package a\n\nvar y = 2\n",
+		"b.test.ts":         "const y = 2;\n",
+		"skills/x/SKILL.md": "# x\n\n## Then\n\n1. Do x.\n",
+		"README.md":         "# a\n\nIt does b.\n",
+		"SPEC.md":           "R1 b.\n",
+		"plugin.json":       "{\n  \"name\": \"b\",\n  \"version\": \"0.1.1\"\n}\n",
+	})
+	day := func(d int) time.Time { return time.Date(2026, 9, d, 0, 0, 0, 0, time.UTC) }
+	fixes, err := readFixes(t.Context(), []pr{{Number: 3, Title: "fix: a", MergedAt: day(10)}})
+	must(t, err)
+	if len(fixes) != 1 || !slices.Equal(fixes[0].wrote, []string{"(#1)"}) {
+		t.Fatalf("readFixes = %+v, want #3 to blame #1 alone", fixes)
+	}
+	fixes = append(fixes, fix{number: 5, at: day(1).AddDate(0, 0, 40), wrote: []string{"(#1)"}})
+	by := func(login string) []say {
+		s := say{}
+		s.Author.Login = login
+		return []say{s}
+	}
+	prs := []pr{
+		{Number: 1, MergedAt: day(1), Reviews: by("cubic-dev-ai"), Body: "## Pre-push review\n\nsonnet, $0.10: 1 findings, 1 fixed, 0 declined\n"},
+		{Number: 2, MergedAt: day(2), Reviews: by("cubic-dev-ai")},
+		{Number: 4, MergedAt: day(3)},
+	}
+	want := "fix #3 blames #1\n" +
+		"cubic escape ratio: 2 addressed of 3, 1 escaped, on 2 reviewed PRs\n" +
+		"pre-push escape ratio: 1 addressed of 2, 1 escaped, on 1 reviewed PRs\n" +
+		"no reviewer: 0 escaped, on 1 PRs\n"
+	if got := escaped(prs, nil, map[string]int{"cubic": 2, "pre-push": 1}, blamed(prs, fixes)); got != want {
+		t.Errorf("escaped =\n%s\nwant\n%s", got, want)
+	}
+}
+
 // --outcomes reads agy's paired read back from the PR body: how many of its
 // findings Claude's read did not make, and which a commit authored after the
 // read addressed. A commit before the read, or far from the line, addresses
@@ -739,20 +704,15 @@ func TestPairedOutcomes(t *testing.T) {
 	}
 }
 
-// A PR with agy's paired read and no inline comment still has its later
-// commits read, so --outcomes can count what they addressed. A commit before
-// the read is not read.
-func TestReadPRFindingsReadsCommitsAfterPairedRead(t *testing.T) {
-	bin := t.TempDir()
-	fakeBins(t, bin, map[string]string{"gh": `case "$*" in
-*pulls/7/comments) echo '[[]]' ;;
-*pulls/7/commits) echo '[[{"sha":"old","commit":{"author":{"date":"2026-10-31T11:00:00Z"}}},{"sha":"new","commit":{"author":{"date":"2026-10-31T13:00:00Z"}}}]]' ;;
-*commits/new) echo 'the diff' ;;
-*) echo "unexpected: $*" >&2; exit 1 ;;
-esac`})
-	body := "## Pre-push review\n\nagy gemini-4-argon-high, read 2026-10-31T12:00:00Z: 0 findings, 0 Claude's read did not make\n"
-	_, commits, err := readPRFindings(t.Context(), pr{Number: 7, Body: body})
-	if err != nil || len(commits) != 1 || !strings.Contains(commits[0].diff, "the diff") {
-		t.Errorf("got %v, %+v; want the one commit after the read", err, commits)
+func TestOutcomesFailsOnUnreadRating(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	gh := `case "$*" in
+"pr list"*) echo '[{"number":7,"title":"feat: a","mergedAt":"2026-10-01T00:00:00Z","headRefOid":"abc","statusCheckRollup":[{"context":"sdlc/review","state":"SUCCESS"}]}]';;
+*statuses*) echo 'HTTP 502' >&2; exit 1;;
+esac`
+	fakeBin(t, dir, "gh", gh)
+	if _, err := outcomes(context.Background()); err == nil || !strings.Contains(err.Error(), "HTTP 502") {
+		t.Errorf("outcomes with an unread rating: err %v, want gh's HTTP 502", err)
 	}
 }

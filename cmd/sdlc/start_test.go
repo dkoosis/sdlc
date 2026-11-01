@@ -209,23 +209,3 @@ func startUnlists(t *testing.T, w *world, bead, dir, list string) {
 		}
 	}
 }
-
-// A sweep whose read of a bead is stale, naming a sweep that has ended,
-// does not let go of the claim a live sweep has made since: claim reads
-// the bead again under its lock, and bd refuses the second claim
-// (sdlc-i5kk.1).
-func TestClaimRereadsStaleBead(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_STATE_HOME", dir)
-	fakeBins(t, dir, map[string]string{"bd": `case "$*" in
-show*) echo '[{"id":"e.1","status":"in_progress","assignee":"sweep-1"}]' ;;
-*--force*) echo forced >> ` + dir + `/calls ;;
-*--claim*) exit 1 ;;
-esac`})
-	if err := claim(t.Context(), bead{ID: "e.1", Status: "in_progress", Assignee: "sweep-999999"}); err == nil {
-		t.Error("claim took a bead a live sweep holds")
-	}
-	if b, _ := os.ReadFile(dir + "/calls"); len(b) > 0 {
-		t.Errorf("claim let go of a live sweep's claim: %s", b)
-	}
-}

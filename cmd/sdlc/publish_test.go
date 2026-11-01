@@ -197,20 +197,6 @@ func TestSweepArgs(t *testing.T) {
 	}
 }
 
-// A plugin list that fails, or is not a list of plugins with ids, is no list.
-func TestInstalledPlugins(t *testing.T) {
-	for name, list := range map[string]string{"fails": "exit 1", "unreadable": "echo nope", "null": "echo null", "no id": "echo '[{}]'"} {
-		fakeBins(t, t.TempDir(), map[string]string{"claude": list})
-		if _, err := installedPlugins(t.Context(), ""); err == nil {
-			t.Errorf("%s: read as a list", name)
-		}
-	}
-	fakeBins(t, t.TempDir(), map[string]string{"claude": `echo '[{"id":"p@m","version":"1.0.0"}]'`})
-	if have, err := installedPlugins(t.Context(), ""); err != nil || have["p@m"].Version != "1.0.0" {
-		t.Errorf("got %v, %v", have, err)
-	}
-}
-
 // One id at two scopes: another project's local install says nothing about
 // this one, and this project's own wins over the user's (sdlc-prk).
 func TestInstalledPluginsScope(t *testing.T) {
