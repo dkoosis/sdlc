@@ -4886,7 +4886,19 @@ func TestScenarioMutate(t *testing.T) {
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "two packages")
 	got, err = w.sdlc("", "mutate", "--minutes=5")
-	if err != nil || strings.Contains(got, "TestLibSign:") || !strings.Contains(got, "it imports this module's other packages") || !strings.Contains(got, "TestNothing: no mutant needs it: it killed none of 1") {
+	if err != nil || strings.Contains(got, "TestLibSign:") || !strings.Contains(got, "it imports another package of this module with ifs") || !strings.Contains(got, "TestNothing: no mutant needs it: it killed none of 1") {
 		t.Errorf("the importing package is left out and lib judged: got %v:\n%s", err, got)
+	}
+
+	// An imported package with no ifs holds no mutant to miss, so nothing is left out.
+	w.write("work/lib/lib.go", "package lib\n\nconst One = 1\n")
+	w.write("work/lib/lib_test.go", "package lib\n")
+	w.write("work/main.go", "package main\n\nimport \"m/lib\"\n\nfunc sign(x int) int {\n\tif x < 0 {\n\t\treturn -lib.One\n\t}\n\treturn lib.One\n}\n\nfunc main() {}\n")
+	w.write("work/main_test.go", "package main\n\nimport \"testing\"\n\nfunc TestNothing(t *testing.T) {}\n\nfunc TestSign(t *testing.T) {\n\tif sign(-1) != -1 {\n\t\tt.Fatal()\n\t}\n}\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "no ifs")
+	got, err = w.sdlc("", "mutate", "--minutes=5")
+	if err != nil || !strings.Contains(got, "1 of 1 mutants") || strings.Contains(got, "left out") || !strings.Contains(got, "TestNothing: no mutant needs it: it killed none of 1") {
+		t.Errorf("a package importing one with no ifs is judged: got %v:\n%s", err, got)
 	}
 }

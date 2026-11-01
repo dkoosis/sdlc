@@ -101,7 +101,7 @@ func (m Mutate) run(ctx context.Context, out io.Writer) error {
 			return err
 		}
 	}
-	pkgs, mutants, err := scanMutants(copies[0])
+	pkgs, mutants, ifs, err := scanMutants(copies[0])
 	if err != nil {
 		return err
 	}
@@ -113,13 +113,13 @@ func (m Mutate) run(ctx context.Context, out io.Writer) error {
 			mutants = slices.DeleteFunc(mutants, func(mu mutant) bool { return mu.pkg == p })
 			p.tests = nil
 		}
-		others, err := importsOwnModule(ctx, filepath.Join(copies[0], p.dir))
+		others, err := importsMutants(ctx, filepath.Join(copies[0], p.dir), p.dir, ifs)
 		if err != nil {
 			leaveOut("its tests do not run, so it is left out: %v", err)
 			continue
 		}
 		if others {
-			leaveOut("it imports this module's other packages, whose mutants its tests never meet, so it is left out")
+			leaveOut("it imports another package of this module with ifs of its own, whose mutants its tests never meet, so it is left out")
 			continue
 		}
 		took := time.Now()
@@ -303,8 +303,9 @@ func archiveHead(ctx context.Context, root, dir string) error {
 	return archive.Wait()
 }
 
-// scanMutants finds each directory with tests, and the ifs in its code.
-func scanMutants(root string) ([]*mutatePkg, []mutant, error) {
+// scanMutants finds each directory with tests and the ifs in its code, and
+// which directories hold ifs at all, tests or none.
+func scanMutants(root string) ([]*mutatePkg, []mutant, map[string]bool, error) {
 	byDir := map[string]*mutatePkg{}
 	var pkgs []*mutatePkg
 	var mutants []mutant
@@ -350,14 +351,13 @@ func scanMutants(root string) ([]*mutatePkg, []mutant, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
+	ifs := map[string]bool{}
 	for _, path := range codeFiles {
 		rel, _ := filepath.Rel(root, path)
-		p := byDir[filepath.Dir(rel)]
-		if p == nil {
-			continue // no test here to judge
-		}
+		dir := filepath.Dir(rel)
+		p := byDir[dir]
 		fset := gotoken.NewFileSet()
 		f, err := parser.ParseFile(fset, path, nil, parser.ParseComments)
 		if err != nil || ast.IsGenerated(f) {
@@ -365,14 +365,17 @@ func scanMutants(root string) ([]*mutatePkg, []mutant, error) {
 		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			if s, ok := n.(*ast.IfStmt); ok && !isErrCheck(s.Cond) {
-				mutants = append(mutants, mutant{pkg: p, file: rel, start: fset.Position(s.Cond.Pos()).Offset, end: fset.Position(s.Cond.End()).Offset})
-				p.mutants++
+				ifs[dir] = true
+				if p != nil { // else no test here to judge
+					mutants = append(mutants, mutant{pkg: p, file: rel, start: fset.Position(s.Cond.Pos()).Offset, end: fset.Position(s.Cond.End()).Offset})
+					p.mutants++
+				}
 			}
 			return true
 		})
 	}
 	slices.SortFunc(pkgs, func(a, b *mutatePkg) int { return cmp.Compare(a.dir, b.dir) })
-	return pkgs, mutants, nil
+	return pkgs, mutants, ifs, nil
 }
 
 // isErrCheck is err != nil or err == nil: negating one breaks every path
@@ -461,24 +464,28 @@ func (m mutant) runShort(ctx context.Context, dir string) ([]string, error) {
 // anyOf is a -run or -skip pattern for exactly these tests.
 func anyOf(names []string) string { return "^(" + strings.Join(names, "|") + ")$" }
 
-// importsOwnModule says whether the package in dir, or its tests, import
-// another package of this module. Mutants run only on their own directory's
-// tests, so such a test may guard code whose mutants it never meets.
-func importsOwnModule(ctx context.Context, dir string) (bool, error) {
-	cmd := exec.CommandContext(ctx, "go", "list", "-deps", "-test", "-f", "{{if and .Module .Module.Main}}{{.ImportPath}}{{end}}", ".")
-	cmd.Dir = dir
+// importsMutants says whether the package in abs, at rel under the module, or
+// its tests, import another package of the module that holds ifs. Mutants run
+// only on their own directory's tests, so such a test may guard code whose
+// mutants it never meets. An imported package with no ifs has none to miss.
+func importsMutants(ctx context.Context, abs, rel string, ifs map[string]bool) (bool, error) {
+	cmd := exec.CommandContext(ctx, "go", "list", "-deps", "-test", "-f", "{{if and .Module .Module.Main}}{{.Module.Dir}}\t{{.Dir}}{{end}}", ".")
+	cmd.Dir = abs
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return false, fmt.Errorf("go list: %w: %s", err, bytes.TrimSpace(out))
 	}
-	own := map[string]bool{}
 	for line := range strings.Lines(string(out)) {
-		path, _, _ := strings.Cut(strings.TrimSpace(line), " ") // m [m.test] is m, built for its tests
-		if path != "" {
-			own[strings.TrimSuffix(strings.TrimSuffix(path, ".test"), "_test")] = true
+		module, dir, ok := strings.Cut(strings.TrimSpace(line), "\t")
+		if !ok {
+			continue
+		}
+		dep, err := filepath.Rel(module, dir)
+		if err == nil && dep != rel && ifs[dep] {
+			return true, nil
 		}
 	}
-	return len(own) > 1, nil
+	return false, nil
 }
 
 // settle asks the tests -short skips about each mutant this test alone killed.
