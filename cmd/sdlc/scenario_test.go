@@ -4937,7 +4937,7 @@ func TestScenarioMutate(t *testing.T) {
 	w.git("commit", "-q", "-m", "slow")
 	began := time.Now()
 	got, err = w.sdlc("", "mutate", "--minutes=0.05")
-	if err != nil || !strings.Contains(got, "left out") || time.Since(began) > 15*time.Second {
+	if err != nil || !strings.Contains(got, "the time ran out before its clean run ended, so it is left out") || time.Since(began) > 15*time.Second {
 		t.Errorf("a clean run past the limit ends at it, in %s: got %v:\n%s", time.Since(began), err, got)
 	}
 }

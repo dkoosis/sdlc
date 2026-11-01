@@ -115,11 +115,10 @@ func (m Mutate) run(ctx context.Context, out io.Writer) error {
 		leaveOut := func(format string, args ...any) {
 			say("%s: "+format, slices.Concat([]any{p.dir}, args)...)
 			mutants = slices.DeleteFunc(mutants, func(mu mutant) bool { return mu.pkg == p })
-			p.tests = nil
 		}
 		others, err := importsMutants(ctx, copies[0], p.dir, ifs)
 		if err != nil {
-			leaveOut("its tests do not run, so it is left out: %v", err)
+			leaveOut("%s, so it is left out: %v", notRun(ctx), err)
 			continue
 		}
 		if others {
@@ -129,7 +128,7 @@ func (m Mutate) run(ctx context.Context, out io.Writer) error {
 		took := time.Now()
 		res, err := packageTests(ctx, filepath.Join(copies[0], p.dir), "-short")
 		if err != nil {
-			leaveOut("its tests do not run, so it is left out: %v", err)
+			leaveOut("%s, so it is left out: %v", notRun(ctx), err)
 			continue
 		}
 		p.limit = "-timeout=" + max(time.Minute, 3*time.Since(took)).Round(time.Second).String()
@@ -234,6 +233,14 @@ func (m Mutate) run(ctx context.Context, out io.Writer) error {
 	}
 	say("Each finding is for a reader to judge, and sdlc mutate deletes nothing. An err check gets no mutant, so a test of an injected fault, a parser or a race is read, not cut.")
 	return nil
+}
+
+// notRun says why a package's clean run gave no answer.
+func notRun(ctx context.Context) string {
+	if ctx.Err() != nil {
+		return "the time ran out before its clean run ended"
+	}
+	return "its tests do not run"
 }
 
 // mutateFindings names each test no mutant needs. When only some of a package's
