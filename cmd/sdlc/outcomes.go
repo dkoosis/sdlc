@@ -86,6 +86,7 @@ func outcomes(ctx context.Context) (string, error) {
 	b.WriteString(escaped(prs, remarks, t.done, es))
 	b.WriteString(paired(prs, commits))
 	b.WriteString(simplified(all))
+	b.WriteString(stoppedCost())
 	b.WriteString(followed(hs, byID, all, now))
 	for _, line := range paces(now, true) {
 		b.WriteString(line + "\n")

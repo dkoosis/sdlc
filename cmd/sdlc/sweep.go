@@ -802,6 +802,7 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, dir, name, prompt 
 		took = strings.Replace(took, ")", fmt.Sprintf(", review $%.2f)", r), 1)
 	}
 	s.status.spend(cost)
+	record(name, err, context.Cause(ctx), cost)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return atLimit + " (" + limit.String() + "), see " + log, ""
@@ -811,6 +812,68 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, dir, name, prompt 
 		return "the builder failed (" + err.Error() + "), see " + log + took, took
 	}
 	return "", took
+}
+
+// runRecord is one line of the runs file: a builder run's bead (pr-N for a fix
+// round), how it ended (done, failed, limit, silent), what it cost and when.
+type runRecord struct {
+	Bead    string    `json:"bead"`
+	Outcome string    `json:"outcome"`
+	Cost    float64   `json:"cost"`
+	Time    time.Time `json:"time"`
+}
+
+func runsFile() string { return filepath.Join(stateDir(), "sweep", "runs.jsonl") }
+
+// record appends the run to the runs file. Unlike the run's log, which the
+// next run of its bead overwrites, the file keeps every run. A write that
+// fails loses the record, not the run.
+func record(name string, err, cause error, cost float64) {
+	r := runRecord{name, "done", cost, time.Now().UTC()}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		r.Outcome = "limit"
+	case err != nil && errors.Is(cause, errSilent):
+		r.Outcome = "silent"
+	case err != nil:
+		r.Outcome = "failed"
+	}
+	line, _ := json.Marshal(r)
+	f, err := os.OpenFile(runsFile(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	_, _ = f.Write(append(line, '\n')) // one write, so two sweeps' lines do not mix
+	_ = f.Close()
+}
+
+// stoppedCost is the line --outcomes prints of the cost of runs the time
+// limit stopped, as a share of all builder cost, from the runs file; "" when
+// no run is recorded.
+func stoppedCost() string {
+	data, _ := os.ReadFile(runsFile())
+	var n, stopped int
+	var all, lost float64
+	for line := range strings.Lines(string(data)) {
+		var r runRecord
+		if json.Unmarshal([]byte(line), &r) != nil {
+			continue
+		}
+		n++
+		all += r.Cost
+		if r.Outcome == "limit" {
+			stopped++
+			lost += r.Cost
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	share := "no cost recorded"
+	if all > 0 {
+		share = fmt.Sprintf("%.0f%% of $%.2f builder cost", 100*lost/all, all)
+	}
+	return fmt.Sprintf("builder runs stopped at the limit: %d of %d, $%.2f, %s\n", stopped, n, lost, share)
 }
 
 // heard is a builder's log, and says when the builder printed anything. spawn

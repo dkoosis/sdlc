@@ -2511,6 +2511,57 @@ exec sleep 1000`)
 	}
 }
 
+// Each builder run leaves one line in the runs file, which a later run of its
+// bead does not overwrite as it does the log: a run the limit stopped, the
+// rebuild of its bead and and each of a PR's fix rounds count once, and --outcomes
+// prints what the stopped run cost as a share of all (sdlc-rypz.12).
+func TestScenarioSweepRecordsEveryRun(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.script("claude", noPlugins+`cat > /dev/null
+if [ -e "$WORLD/rebuilt" ]; then
+  printf '%s\n' '{"type":"result","duration_ms":1000,"total_cost_usd":0.50,"result":"fixed"}'
+  exit 0
+fi
+if [ -e "$WORLD/stopped" ]; then
+  touch "$WORLD/rebuilt"
+  printf '%s\n' '{"type":"result","duration_ms":1000,"total_cost_usd":1.00,"result":"built"}'
+  exit 0
+fi
+touch "$WORLD/stopped"
+printf '%s\n' '{"type":"user","message":{"content":[{"type":"tool_result","content":"review: $0.50 opus, 1m: 2 findings"}]}}'
+exec sleep 1000`)
+	for _, sweep := range [][]string{{"sweep", "--minutes", "0.01"}, {"sweep", "--minutes", "1"}} {
+		if got, err := w.sdlc("", sweep...); err != nil {
+			t.Fatalf("%v: %v\n%s", sweep, err, got)
+		}
+	}
+	w.branch()
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+	w.write("gh/pr-view-5", pull(5, ""))
+	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
+	if got, err := w.sdlc("", "sweep", "-t", "0"); err != nil {
+		t.Fatalf("fix round: %v\n%s", err, got)
+	}
+	runs, _ := os.ReadFile(w.dir + "/state/sdlc/sweep/runs.jsonl")
+	var got []string
+	for line := range strings.Lines(string(runs)) {
+		var r struct {
+			Bead, Outcome string
+			Cost          float64
+		}
+		must(t, json.Unmarshal([]byte(line), &r))
+		got = append(got, fmt.Sprintf("%s %s %.2f", r.Bead, r.Outcome, r.Cost))
+	}
+	if want := []string{bead + " limit 0.50", bead + " done 1.00", "pr-5 done 0.50", "pr-5 done 0.50"}; !slices.Equal(got, want) {
+		t.Errorf("runs file:\n%s\nwant %v", runs, want)
+	}
+	out, err := w.sdlc("", "--outcomes")
+	if want := "builder runs stopped at the limit: 1 of 4, $0.50, 20% of $2.50 builder cost\n"; err != nil || !strings.Contains(out, want) {
+		t.Errorf("--outcomes: %v\n%s\nwant the line %q", err, out, want)
+	}
+}
+
 // A builder fixing a PR, stopped at the time limit, leaves its work as a wip
 // commit on the PR's branch, so the sweep goes on, and the next builder of
 // that PR is told of it. After two, the sweep runs no builder on that PR and
