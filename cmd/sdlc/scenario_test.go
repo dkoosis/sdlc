@@ -1959,8 +1959,8 @@ func sweepMergesAndBuilds(t *testing.T) {
 	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), `--strict-mcp-config --settings {"enabledPlugins":{"boot@cc-plugins":false}}`) {
 		t.Errorf("the builder was not started without the plugins it does not use: %s", a)
 	}
-	if h, _ := os.ReadFile(w.dir + "/bgwait"); string(h) != "1500000\n" {
-		t.Errorf("a builder's background ship must outlive claude -p's wait, and a hung task end before the silence limit: ceiling %q", h)
+	if h, _ := os.ReadFile(w.dir + "/bgwait"); string(h) != "0\n" {
+		t.Errorf("a builder's background ship must outlive claude -p's wait, so the ceiling is 0, got %q", h)
 	}
 	if h, _ := os.ReadFile(w.dir + "/headless"); string(h) != "1\n" {
 		t.Errorf("the builder was not told it is headless: %q", h)
@@ -2628,6 +2628,20 @@ func TestScenarioSweepTimeLimit(t *testing.T) {
 				t.Errorf("got %v\n%s", err, got)
 			}
 		})
+	}
+}
+
+// A builder that opened its PR and then hangs behind a background task has
+// shipped: the limit that stops it does not make it a stop.
+func TestScenarioSweepShippedThenHung(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
+	w.write("gh/pr-view-8", pull(8, ""))
+	w.script("claude", noPlugins+"git switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-open\"\nexec sleep 1000")
+	got, err := w.sdlc("", "sweep", "--minutes", "0.01")
+	if err != nil || !strings.Contains(got, "shipped as #8") || strings.Contains(got, "stopped at the time limit") || strings.Contains(got, "kept on") {
+		t.Errorf("got %v\n%s", err, got)
 	}
 }
 

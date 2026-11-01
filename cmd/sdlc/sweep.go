@@ -998,9 +998,9 @@ func spawn(ctx context.Context, dir string, argv []string, in string, log io.Wri
 	cmd.Env = append(os.Environ(),
 		"SDLC_HEADLESS=1", // its banner stays quiet; no one reads it
 		// claude -p stops background tasks 10 minutes after the last turn, which killed
-		// rypz.7's ship mid-review. 25 minutes is past the longest silence in a ship (17)
-		// and short of Silence, so a hung task still ends in a normal exit, not a silence stop.
-		"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=1500000",
+		// rypz.7's ship mid-review. At 0 only the sweep's limits end a builder, and built
+		// counts one they stop behind a hung task as shipped if its PR is open.
+		"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0",
 	)
 	// It runs in its own process group, so at the limit the tools it started
 	// are asked to end with it, and after WaitDelay stop waiting for them.
@@ -1032,16 +1032,17 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 		last = stops[len(stops)-1]
 	}
 	fail, took := s.runBuilder(ctx, out, dir, b.ID, buildPrompt(b, last, termsPrompt(projectTerms(ctx, s.vault))))
-	if why := stopOf(fail); why != "" {
+	why := stopOf(fail)
+	prs, _ := openPRs(ctx)
+	if p := prFor(prs, b.ID); p != nil && (why != "" || fail == "") { // a limit that stops a builder after it shipped undoes nothing
+		return fmt.Sprintf("shipped as #%d", p.Number) + took, p.Number, true
+	}
+	if why != "" {
 		// the sweep's end cuts only the time limit short
 		return fail + "; " + keep(ctx, dir, b, why, counted, why == atLimit && s.Minutes < s.full), 0, false
 	}
 	if fail != "" {
 		return fail, 0, false
-	}
-	prs, _ := openPRs(ctx)
-	if p := prFor(prs, b.ID); p != nil {
-		return fmt.Sprintf("shipped as #%d", p.Number) + took, p.Number, true
 	}
 	return "no PR opened, see " + sweepLog(b.ID) + took, 0, false
 }
