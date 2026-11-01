@@ -4773,7 +4773,8 @@ func TestScenarioOutcomesCost(t *testing.T) {
 // sdlc mutate negates each if in a copy, runs the tests, and reports those no
 // mutant needs. Here real go runs real tests in a small module, so no fake is
 // involved: one if is killed by two tests, one by a test alone, one by a test
-// and a scenario -short skips, and err checks get no mutant.
+// and a scenario -short skips, err checks get no mutant, and a scenario that
+// fails with no mutant says nothing.
 func TestScenarioMutate(t *testing.T) {
 	w := newWorld(t)
 	w.write("work/go.mod", "module m\n\ngo 1.24\n")
@@ -4790,6 +4791,7 @@ func TestScenarioMutate(t *testing.T) {
 		"func TestEvenAlone(t *testing.T) {\n\tif !even(2) {\n\t\tt.Fatal()\n\t}\n}\n\n" +
 		"func TestBigOne(t *testing.T) {\n\tif !big(100) {\n\t\tt.Fatal()\n\t}\n}\n\n" +
 		"func TestBigScenario(t *testing.T) {\n\tif testing.Short() {\n\t\tt.Skip()\n\t}\n\tif !big(100) {\n\t\tt.Fatal()\n\t}\n}\n\n" +
+		"func TestAlwaysFails(t *testing.T) {\n\tif !testing.Short() {\n\t\tt.Fatal()\n\t}\n\tt.Skip()\n}\n\n" +
 		"func TestAssertsNothing(t *testing.T) { _ = parse(\"x\") }\n"
 	w.write("work/main_test.go", tests)
 	w.git("add", "-A")
@@ -4803,7 +4805,7 @@ func TestScenarioMutate(t *testing.T) {
 		"3 of 3 mutants",
 		"3 killed, 0 survived -short",
 		"TestBigOne: no mutant needs it: it killed 1 of 3, each also killed by another test",
-		"1 tests -short skips are not judged",
+		"2 tests -short skips are not judged",
 		"main_test.go:5: TestSignOne: no mutant needs it: it killed 1 of 3, each also killed by another test",
 		"main_test.go:11: TestSignTable: no mutant needs it: it killed 1 of 3, each also killed by another test; a table of 5 rows: mutants alone do not settle it, read it",
 		"TestAssertsNothing: no mutant needs it: it killed none of 3",
@@ -4835,5 +4837,27 @@ func TestScenarioMutate(t *testing.T) {
 	}
 	if got, err := w.sdlc("", "mutate", "--grown-since=nosuchrev"); err == nil {
 		t.Errorf("a rev git cannot read should fail:\n%s", got)
+	}
+
+	// In a sample, a test with few kills may need a mutant not drawn: it takes
+	// three to name it, and a test that killed none is not named at all.
+	sampled := "package main\n\n"
+	checks := "package main\n\nimport \"testing\"\n\nfunc check(t *testing.T) {\n"
+	for i := range 4 {
+		sampled += fmt.Sprintf("func f%d(x int) bool {\n\tif x > 0 {\n\t\treturn true\n\t}\n\treturn false\n}\n\n", i)
+		checks += fmt.Sprintf("\tif !f%d(1) {\n\t\tt.Fatal()\n\t}\n", i)
+	}
+	w.write("work/main.go", sampled+"func main() {}\n")
+	w.write("work/main_test.go", checks+"}\n\nfunc TestOne(t *testing.T) { check(t) }\n\nfunc TestTwo(t *testing.T) { check(t) }\n\nfunc TestNone(t *testing.T) {}\n")
+	w.git("rm", "-q", "-f", "more_test.go")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "sampled")
+	got, err = w.sdlc("", "mutate", "--mutants=2")
+	if err != nil || !strings.Contains(got, "2 of 2 mutants") || strings.Contains(got, "no mutant needs") {
+		t.Errorf("2 of 4 mutants name no test: got %v:\n%s", err, got)
+	}
+	got, err = w.sdlc("", "mutate", "--mutants=3")
+	if err != nil || !strings.Contains(got, "TestOne: no mutant needs it: it killed 3 of 3") || !strings.Contains(got, "TestTwo: no mutant needs it") || strings.Contains(got, "TestNone") {
+		t.Errorf("3 of 4 mutants name both tests that killed them, and not the one that killed none: got %v:\n%s", err, got)
 	}
 }

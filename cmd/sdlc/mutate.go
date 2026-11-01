@@ -31,14 +31,16 @@ import (
 // The tests -short skips are the boundary the rest are read against, and are
 // not judged themselves.
 type Mutate struct {
-	Minutes    int    `default:"30" help:"Stop starting mutants after this long; a run draws different ifs each day."`
+	Minutes    int    `default:"30" help:"Stop after this long; a run draws different ifs each day. The -short runs get half, and the tests -short skips the rest."`
+	Mutants    int    `help:"Stop after this many mutants; 0 draws until the time is up."`
 	GrownSince string `name:"grown-since" placeholder:"REV" help:"Run only if the *_test.go files grew by 100 lines or more since REV; else say so and exit 0."`
 }
 
 const (
-	grownLines = 100 // a push that adds this many test lines earns a run before the daily one
-	tableRows  = 5   // a literal this long is a table: mutants alone did not settle them in rypz.3
-	maxWorkers = 4   // past this the scenarios only wait for their slots (slot)
+	grownLines  = 100 // a push that adds this many test lines earns a run before the daily one
+	tableRows   = 5   // a literal this long is a table: mutants alone did not settle them in rypz.3
+	maxWorkers  = 4   // each mutant runs a whole package's tests
+	sampleKills = 3   // in a sample, fewer kills than this say nothing of a test: a mutant in shared code fails dozens
 )
 
 // mutant is one if's condition, as a byte span of a file under a copy's root.
@@ -53,10 +55,13 @@ type mutateTest struct {
 	file        string
 	line, rows  int
 	kills, sole int
+	open        []mutant // it alone failed these under -short; the tests -short skips have yet to say
 }
 
 // mutatePkg is one directory's judged tests, and the tests -short skips, which
-// run only when they could change a mutant's answer.
+// run only when they could change a mutant's answer. Those are the slow part:
+// a pass through them takes minutes where a -short run takes seconds, so they
+// run after the -short runs, one at a time, and at most until a test is settled.
 type mutatePkg struct {
 	dir     string
 	tests   map[string]*mutateTest
@@ -87,7 +92,7 @@ func (m Mutate) run(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	workers := max(1, min(maxWorkers, runtime.NumCPU()/2)) // each mutant runs a whole package's tests
+	workers := max(1, min(maxWorkers, runtime.NumCPU()/2))
 	copies := make([]string, workers)
 	for i := range copies {
 		copies[i] = filepath.Join(tmp, strconv.Itoa(i))
@@ -122,18 +127,25 @@ func (m Mutate) run(ctx context.Context, out io.Writer) error {
 	}
 
 	began := time.Now()
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(m.Minutes)*time.Minute)
+	budget := time.Duration(m.Minutes) * time.Minute
+	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
+	short, cancelShort := context.WithTimeout(ctx, budget/2)
+	defer cancelShort()
 	day := uint64(time.Now().Unix() / 86400)
 	rand.New(rand.NewPCG(day, 0)).Shuffle(len(mutants), func(i, j int) { mutants[i], mutants[j] = mutants[j], mutants[i] })
+	if m.Mutants > 0 && m.Mutants < len(mutants) {
+		mutants = mutants[:m.Mutants]
+	}
 	var (
 		mu                     sync.Mutex
 		next, killed, survived int
+		alone                  []*mutateTest // in the order the day's draw reached them
 		wg                     sync.WaitGroup
 	)
 	for _, dir := range copies {
 		wg.Go(func() {
-			for ctx.Err() == nil {
+			for short.Err() == nil {
 				mu.Lock()
 				if next == len(mutants) {
 					mu.Unlock()
@@ -142,12 +154,7 @@ func (m Mutate) run(ctx context.Context, out io.Writer) error {
 				mt := mutants[next]
 				next++
 				mu.Unlock()
-				failed, err := mt.run(ctx, dir, func(name string) bool {
-					mu.Lock()
-					defer mu.Unlock()
-					t := mt.pkg.tests[name]
-					return t != nil && t.sole > 0
-				})
+				failed, err := mt.runShort(short, dir)
 				if err != nil {
 					continue // no build, or out of time: it says nothing
 				}
@@ -159,11 +166,20 @@ func (m Mutate) run(ctx context.Context, out io.Writer) error {
 					killed++
 				}
 				for _, name := range failed {
-					if t := mt.pkg.tests[name]; t != nil {
-						t.kills++
-						if len(failed) == 1 {
-							t.sole++
+					t := mt.pkg.tests[name]
+					if t == nil {
+						continue
+					}
+					t.kills++
+					switch {
+					case len(failed) > 1:
+					case len(mt.pkg.skipped) == 0:
+						t.sole++
+					default:
+						if len(t.open) == 0 {
+							alone = append(alone, t)
 						}
+						t.open = append(t.open, mt)
 					}
 				}
 				mu.Unlock()
@@ -171,10 +187,24 @@ func (m Mutate) run(ctx context.Context, out io.Writer) error {
 		})
 	}
 	wg.Wait()
+	for _, t := range alone {
+		if t.sole == 0 {
+			t.settle(ctx, copies[0])
+		}
+	}
 
 	say("%d of %d mutants in %s: %d killed, %d survived -short", killed+survived, len(mutants), time.Since(began).Round(time.Second), killed, survived)
 	for _, line := range mutateFindings(pkgs) {
 		say("%s", line)
+	}
+	unsettled := 0
+	for _, t := range alone {
+		if len(t.open) > 0 {
+			unsettled++
+		}
+	}
+	if unsettled > 0 {
+		say("%d tests are not judged: each alone among the -short tests killed a mutant, and time ran out before the tests -short skips ran on it.", unsettled)
 	}
 	if unjudged > 0 {
 		say("%d tests -short skips are not judged: they are the boundary the others are read against.", unjudged)
@@ -183,24 +213,21 @@ func (m Mutate) run(ctx context.Context, out io.Writer) error {
 	return nil
 }
 
-// mutateFindings names each test no mutant needs. One that killed none is a
-// finding only when every mutant of its package was drawn: otherwise the
-// sample may simply not have reached it.
+// mutateFindings names each test no mutant needs. When only some of a package's
+// mutants were drawn, a test needs sampleKills kills to be named: the sample may
+// simply not have reached the mutant it alone kills. One that killed none is a
+// finding only when all were drawn.
 func mutateFindings(pkgs []*mutatePkg) []string {
 	var lines []string
 	for _, p := range pkgs {
 		for name, t := range p.tests {
-			if t.sole > 0 || p.broken[name] || p.drawn == 0 {
+			all := p.drawn == p.mutants
+			if t.sole > 0 || len(t.open) > 0 || p.broken[name] || p.drawn == 0 || (!all && t.kills < sampleKills) {
 				continue
 			}
-			var how string
-			switch {
-			case t.kills > 0:
+			how := fmt.Sprintf("it killed none of %d", p.drawn)
+			if t.kills > 0 {
 				how = fmt.Sprintf("it killed %d of %d, each also killed by another test", t.kills, p.drawn)
-			case p.drawn == p.mutants:
-				how = fmt.Sprintf("it killed none of %d", p.drawn)
-			default:
-				continue
 			}
 			line := fmt.Sprintf("%s:%d: %s: no mutant needs it: %s", t.file, t.line, name, how)
 			if t.rows >= tableRows {
@@ -364,35 +391,83 @@ func longestTable(fn *ast.FuncDecl) int {
 	return rows
 }
 
-// run writes the mutant into copy dir, sees which tests fail, and puts the
-// file back. Only a test that alone failed, and is not yet proved needed, has
-// an open question, so only then do the tests -short skips run; -failfast ends
-// them at the first failure, which is all the question asks.
-func (m mutant) run(ctx context.Context, dir string, needed func(string) bool) ([]string, error) {
+// apply writes the mutant into copy dir; the func it returns puts the file back.
+func (m mutant) apply(dir string) (func(), error) {
 	path := filepath.Join(dir, m.file)
 	src, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = os.WriteFile(path, src, 0o644) }()
+	restore := func() { _ = os.WriteFile(path, src, 0o644) }
 	changed := slices.Concat(src[:m.start], []byte("!("), src[m.start:m.end], []byte(")"), src[m.end:])
 	if err := os.WriteFile(path, changed, 0o644); err != nil {
+		restore()
 		return nil, err
 	}
-	pkg := filepath.Join(dir, m.pkg.dir)
-	res, err := packageTests(ctx, pkg, "-short", m.pkg.limit)
+	return restore, nil
+}
+
+// runShort is the tests that fail under -short with the mutant in copy dir.
+func (m mutant) runShort(ctx context.Context, dir string) ([]string, error) {
+	restore, err := m.apply(dir)
 	if err != nil {
 		return nil, err
 	}
-	failed := slices.DeleteFunc(res.failed, func(name string) bool { return m.pkg.broken[name] })
-	if len(failed) == 1 && len(m.pkg.skipped) > 0 && !needed(failed[0]) {
-		res, err := packageTests(ctx, pkg, "-failfast", "-run", "^("+strings.Join(m.pkg.skipped, "|")+")$")
-		if err != nil {
-			return nil, err
-		}
-		failed = append(failed, res.failed...)
+	defer restore()
+	res, err := packageTests(ctx, filepath.Join(dir, m.pkg.dir), "-short", m.pkg.limit)
+	if err != nil {
+		return nil, err
 	}
-	return failed, nil
+	return slices.DeleteFunc(res.failed, func(name string) bool { return m.pkg.broken[name] }), nil
+}
+
+// settle asks the tests -short skips about each mutant this test alone killed.
+// One they miss proves it needed. A mutant with no answer stays open, so the
+// test goes unjudged.
+func (t *mutateTest) settle(ctx context.Context, dir string) {
+	for len(t.open) > 0 {
+		missed, err := t.open[0].missedBySkipped(ctx, dir)
+		if err != nil {
+			return
+		}
+		if missed {
+			t.sole++
+			t.open = nil
+			return
+		}
+		t.open = t.open[1:]
+	}
+}
+
+// missedBySkipped runs the tests -short skips with the mutant in copy dir;
+// -failfast ends them at the first failure, which is all the question asks. A
+// test that fails without the mutant too says nothing, so it is left out from
+// then on, in this run.
+func (m mutant) missedBySkipped(ctx context.Context, dir string) (bool, error) {
+	pkg := filepath.Join(dir, m.pkg.dir)
+	only := func(names []string) string { return "^(" + strings.Join(names, "|") + ")$" }
+	for {
+		restore, err := m.apply(dir)
+		if err != nil {
+			return false, err
+		}
+		res, err := packageTests(ctx, pkg, "-failfast", "-run", only(m.pkg.skipped))
+		restore()
+		if err != nil {
+			return false, err
+		}
+		if len(res.failed) == 0 {
+			return true, nil
+		}
+		clean, err := packageTests(ctx, pkg, "-run", only(res.failed))
+		if err != nil {
+			return false, err
+		}
+		if len(clean.failed) < len(res.failed) {
+			return false, nil
+		}
+		m.pkg.skipped = slices.DeleteFunc(m.pkg.skipped, func(name string) bool { return slices.Contains(clean.failed, name) })
+	}
 }
 
 type testRun struct{ failed, skipped []string }
