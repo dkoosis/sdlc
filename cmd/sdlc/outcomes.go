@@ -1049,6 +1049,13 @@ var prices = map[string][2]float64{
 	"claude-haiku-4-5-20251001": {1, 5},
 }
 
+// price is what the usage u of a reply by model costs at the list prices
+// above; 0 for a model not in the table.
+func (u *tokens) price(model string) float64 {
+	p := prices[model]
+	return (float64(u.Input)*p[0] + float64(u.Output)*p[1] + float64(u.Write-u.Cache.Hour)*1.25*p[0] + float64(u.Cache.Hour)*2*p[0] + float64(u.Read)*0.1*p[0]) / 1e6
+}
+
 // gapLimit is the longest gap between a transcript's lines that counts as
 // session time (a session hour, nug 13d7bbac7fe5).
 const gapLimit = 30 * time.Minute
@@ -1152,15 +1159,14 @@ func valueMeasure(s sessions, closed []bead, now time.Time) measure {
 			if w < 0 {
 				continue
 			}
-			p, ok := prices[r.model]
+			_, ok := prices[r.model]
 			switch {
 			case r.used == nil:
 				noDollars = append(noDollars, "a reply in "+filepath.Base(s.files[i])+" has no usage")
 			case !ok:
 				noDollars = append(noDollars, "model "+r.model+" is not in the price table")
 			default:
-				u := r.used
-				dollars[w] += (float64(u.Input)*p[0] + float64(u.Output)*p[1] + float64(u.Write-u.Cache.Hour)*1.25*p[0] + float64(u.Cache.Hour)*2*p[0] + float64(u.Read)*0.1*p[0]) / 1e6
+				dollars[w] += r.used.price(r.model)
 			}
 		}
 	}

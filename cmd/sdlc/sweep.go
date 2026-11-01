@@ -797,6 +797,9 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, dir, name, prompt 
 		into = heard{f, func() { quiet.Reset(s.Silence) }}
 	}
 	took, _, cost, err := headless(ctx, dir, argv, prompt, into, out)
+	if cost == 0 { // a builder that was stopped printed no result; price what it used
+		cost = usageCost(log)
+	}
 	if r := reviewCost(log); r > 0 {
 		cost += r
 		took = strings.Replace(took, ")", fmt.Sprintf(", review $%.2f)", r), 1)
@@ -890,6 +893,37 @@ func (h heard) Write(p []byte) (int, error) {
 
 // errSilent ends a builder's context when it has printed nothing for s.Silence.
 var errSilent = errors.New(wentSilent)
+
+// usageCost prices the assistant replies in a builder's log from their token
+// usage, as --outcomes prices a session; a reply the stream repeats counts once.
+func usageCost(log string) float64 {
+	data, _ := os.ReadFile(log)
+	cost := map[string]float64{}
+	n := 0
+	for line := range strings.Lines(string(data)) {
+		var e struct {
+			Type    string `json:"type"`
+			Message struct {
+				ID, Model string
+				Usage     *tokens
+			} `json:"message"`
+		}
+		if json.Unmarshal([]byte(line), &e) != nil || e.Type != "assistant" || e.Message.Usage == nil {
+			continue
+		}
+		id := e.Message.ID
+		if id == "" {
+			n++
+			id = fmt.Sprint("line ", n)
+		}
+		cost[id] = e.Message.Usage.price(e.Message.Model)
+	}
+	var sum float64
+	for _, c := range cost {
+		sum += c
+	}
+	return sum
+}
 
 // reviewCost is what the reviews ship ran for a builder cost, read from
 // the builder's log: each line of a tool's result that is a whole closing
