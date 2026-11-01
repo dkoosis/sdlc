@@ -994,8 +994,14 @@ func headless(ctx context.Context, dir string, argv []string, prompt string, log
 // context.DeadlineExceeded when ctx's time ran out.
 func spawn(ctx context.Context, dir string, argv []string, in string, log io.Writer, read func(io.Reader)) error {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Dir = dir                                     // "" is this checkout
-	cmd.Env = append(os.Environ(), "SDLC_HEADLESS=1") // its banner stays quiet; no one reads it
+	cmd.Dir = dir // "" is this checkout
+	cmd.Env = append(os.Environ(),
+		"SDLC_HEADLESS=1", // its banner stays quiet; no one reads it
+		// claude -p stops background tasks 10 minutes after the last turn, which killed
+		// rypz.7's ship mid-review. At 0 only the sweep's limits end a builder. One they
+		// stop behind a hung task after it shipped is kept like any stop; its PR stays open.
+		"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0",
+	)
 	// It runs in its own process group, so at the limit the tools it started
 	// are asked to end with it, and after WaitDelay stop waiting for them.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
