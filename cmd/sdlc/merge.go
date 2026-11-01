@@ -237,9 +237,22 @@ func closeReason(p pr) string {
 	return "Merged as PR " + strconv.Itoa(p.Number) + ": " + p.Title
 }
 
-// closeBead closes bead id, which the merged p closes.
+// heldBy finds the holder in bd's refusal to close a bead another actor holds.
+// The refusal ends the error, which starts with the PR's title in --reason.
+var heldBy = regexp.MustCompile(`assignee is "([^"]+)", actor is "[^"]*"; reclaim or use --force to override\s*$`)
+
+// closeBead closes bead id, which the merged p closes. The merge ends a claim
+// on it by a sweep or another session, so a close that claim refuses runs again
+// in the holder's name. It does not use --force, which would also close a
+// parent with open children, and a refused close leaves the claim as it was.
 func closeBead(ctx context.Context, p pr, id string) error {
-	if _, err := command(ctx, "bd", "close", id, "--reason", closeReason(p)); err != nil {
+	_, err := command(ctx, "bd", "close", id, "--reason", closeReason(p))
+	if err != nil {
+		if m := heldBy.FindStringSubmatch(err.Error()); m != nil {
+			_, err = command(ctx, "bd", "--actor", m[1], "close", id, "--reason", closeReason(p))
+		}
+	}
+	if err != nil {
 		return fmt.Errorf("#%d merged, but %s is not closed: %w", p.Number, id, err)
 	}
 	return nil
