@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -332,6 +333,9 @@ func TestScenarioBanner(t *testing.T) {
 	w := newWorld(t)
 	epic, bead := w.epic()
 	loose := w.bd("create", "Loose", "--silent")
+	if got, err := w.sdlc("", "--version"); err != nil || got != "dev" {
+		t.Errorf("--version: got %v %q", err, got)
+	}
 	report, err := w.sdlc("")
 	if want := "Ship it (0 merged · 0 in review · 1 to build) " + epic + "\n  Last time: no recap found\n\nOther open work\n○ Loose " + loose + "\n\n▶ Next (build): start " + bead; err != nil || !strings.Contains(report, want) {
 		t.Fatalf("got %v\n%s\nwant %q", err, report, want)
@@ -1787,7 +1791,7 @@ func TestScenarioSweep(t *testing.T) {
 	w.write("gh/pr-view-8", pull(8, ""))
 	w.script("claude", `case "$*" in plugin*--json) echo '[{"id":"sdlc@sdlc","enabled":true},{"id":"boot@cc-plugins","enabled":true},{"id":"off@x","enabled":false}]'; exit;; plugin*) exit;; esac
 `+"echo \"$*\" > \"$WORLD/argv\"\necho \"$SDLC_HEADLESS\" > \"$WORLD/headless\"\ncat > \"$WORLD/prompt\"\ngit switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-open\"\n")
-	got, err := w.sdlc("", "sweep", "--builder", "haiku")
+	got, err := w.sdlc("", "sweep", "--builder", "haiku", "--dollars", "1.5")
 	if want := "#5 feat: x: merged\n" + bead + " Build it: building\n" + bead + " Build it: haiku: shipped as #8\n#8 feat: x: merged\nno bead left to build"; err != nil || got != want {
 		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
 	}
@@ -1800,7 +1804,7 @@ func TestScenarioSweep(t *testing.T) {
 	if p, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(p), "sdlc ship --commit <file> --closes "+bead) {
 		t.Errorf("the builder was not told to ship the bead: %s", p)
 	}
-	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--model haiku --max-budget-usd 5") {
+	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--model haiku --max-budget-usd 1.5") {
 		t.Errorf("the builder was not run as haiku with the sweep's dollar limit: %s", a)
 	}
 	// a headless builder starts with sdlc's plugins only, no MCP servers,
@@ -3722,6 +3726,14 @@ cat "$WORLD/answer"`)
 			}
 		})
 	}
+	w.git("switch", "-q", "feat-cmd-x.go")
+	w.write("answer", answer(none)+"\n")
+	if got, err := w.sdlc("", "review", "--base", "HEAD~1"); err != nil {
+		t.Errorf("--base: got %v\n%s", err, got)
+	}
+	if prompt, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(prompt), "The base is HEAD~1.") {
+		t.Errorf("--base did not reach the prompt:\n%s", prompt)
+	}
 }
 
 // agyStub is an agy that does what the real one must not: it edits and
@@ -4477,4 +4489,87 @@ exit 1`)
 			t.Errorf("not pi's review: %s", posted)
 		}
 	})
+}
+
+// wrap --tidy-only removes a branch merged at a head this checkout never saw
+// and names a dirty checkout as kept. It prunes origin's deleted branches
+// unless --no-fetch says to tidy against origin as last fetched.
+func TestScenarioWrapTidyFetchesMergedHead(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		flag   []string
+		pruned bool
+	}{{"fetch", nil, true}, {"no fetch", []string{"--no-fetch"}, false}} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.write("work/tracked", "x")
+			w.git("add", "tracked")
+			w.git("commit", "-q", "-m", "tracked")
+			w.git("switch", "-q", "-c", "pr", "main")
+			w.write("work/pr", "x")
+			w.git("add", "pr")
+			w.git("commit", "-q", "-m", "pr")
+			w.git("push", "-q", "-u", "origin", "pr")
+			w.git("push", "-q", "origin", "main:stale")
+			w.must(w.dir, "git", "-C", "origin.git", "update-ref", "-d", "refs/heads/stale")
+			w.git("switch", "-q", "main")
+			w.must(w.dir, "git", "-C", "origin.git", "config", "uploadpack.allowAnySHA1InWant", "true") // as GitHub allows
+			w.must(w.dir, "git", "clone", "-q", "-b", "pr", "origin.git", "github")
+			w.must(w.dir, "git", "-C", "github", "commit", "-q", "--allow-empty", "-m", "update branch")
+			w.must(w.dir, "git", "-C", "github", "push", "-q", "origin", "pr")
+			w.write("gh/heads-pr", w.must(w.dir, "git", "-C", "github", "rev-parse", "HEAD"))
+			w.must(w.dir, "git", "-C", "github", "push", "-q", "origin", "--delete", "pr")
+			w.write("work/tracked", "y")
+			got, err := w.sdlc("", append([]string{"wrap", "--tidy-only"}, c.flag...)...)
+			if err != nil || !strings.Contains(got, "removed: branch pr") {
+				t.Errorf("got %v, want branch pr removed:\n%s", err, got)
+			}
+			if _, err := w.run(w.work, "", "git", "rev-parse", "-q", "--verify", "refs/remotes/origin/stale"); (err != nil) != c.pruned {
+				t.Errorf("origin/stale: got %v, want pruned=%v", err, c.pruned)
+			}
+			if !strings.Contains(got, "uncommitted changes in "+w.work) {
+				t.Errorf("a dirty checkout is not named:\n%s", got)
+			}
+		})
+	}
+}
+
+// sdlc watch lasts while the session that started it lives, and ends when it goes.
+func TestScenarioWatchEndsWithItsParent(t *testing.T) {
+	w := newWorld(t)
+	out, err := w.run(w.work, "", "sh", "-c", `"$0" watch --every 200ms --for 1m >/dev/null 2>&1 & p=$!; sleep 2; kill -0 $p && echo alive; echo $p`, sdlcBin)
+	must(t, err)
+	said, last, _ := strings.Cut(strings.TrimSpace(out), "\n")
+	if said != "alive" {
+		t.Fatalf("watch ended while its parent lived: %q", out)
+	}
+	pid, err := strconv.Atoi(last)
+	must(t, err)
+	defer func() { _ = syscall.Kill(pid, syscall.SIGKILL) }()
+	for end := time.Now().Add(30 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("watch outlived its parent")
+		}
+	}
+}
+
+// sdlc --outcomes prints rework and each North Star measure, however empty the history.
+func TestScenarioOutcomes(t *testing.T) {
+	w := newWorld(t)
+	got, err := w.sdlc("", "--outcomes")
+	if err != nil || !strings.Contains(got, "reworked within 14 days: 0 of the last 0") || !strings.Contains(got, "North Star, right work at start:") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+}
+
+// --vault names the vault: a session at its root opens on dk's daily brief.
+func TestScenarioVaultOpensOnDailyBrief(t *testing.T) {
+	w := newWorld(t)
+	const brief = "Before anything else, read projects/dk/daily-brief.md"
+	if got, err := w.sdlc("", "--hook", "--vault", w.work); err != nil || !strings.Contains(got, brief) {
+		t.Errorf("at the vault's root: got %v\n%s", err, got)
+	}
+	if got, err := w.sdlc("", "--hook", "--vault", w.dir); err != nil || strings.Contains(got, brief) {
+		t.Errorf("away from the vault: got %v\n%s", err, got)
+	}
 }

@@ -129,7 +129,7 @@ word drops the verdict and the clause shows as not judged.
 {"path":"cmd/sdlc/sweep.go","line":408,"severity":"P1","title":"a refused switch wipes a builder's edits","body":"When an earlier builder left tracked edits and git switch then fails, `git read-tree --reset -u HEAD` resets the worktree and the edits are lost; nothing checks the tree is clean first."}
 {"path":"cmd/sdlc/pr.go","line":197,"severity":"P3","title":"the hung check's error drops gh's output","body":"`return fmt.Errorf(\"checks: %w\", err)` keeps gh's exit status but not its stderr, so the banner cannot say why."}
 
-{"clause":"sdlc ship refuses a body with no Closes line.","met":true,"proof":"TestPRBody's no-clause row; prBody at cmd/sdlc/ship.go:560","tests":"under: no row for a bead with an empty acceptance field"}
+{"clause":"sdlc ship refuses a body with no Closes line.","met":true,"proof":"TestScenarioShipRefusesBadBodyBeforePushing's no-clause case; prBody at cmd/sdlc/ship.go:560","tests":"under: no row for a bead with an empty acceptance field"}
 
 When there is no finding, print the single line below, and a line for each
 clause as well:

@@ -34,7 +34,7 @@ An SDLC is a state machine with a goal. At the start of every session, an agent 
 Discover → Plan → Build → Test → Ship → Learn
 ```
 
-Check: `nextStep` in `cmd/sdlc/next.go`; the banner's Next names the stage.
+Check: `TestScenarioBanner` finds the stage in the report's Next; `TestNext` holds every stage's rule.
 
 **R2.** An epic MUST sit at the last stage in this table whose last column holds; the engine reads those facts and no others:
 
@@ -61,7 +61,7 @@ Check: `TestNext` shows the stage the facts support and names work.
 
 **R5.** Each piece of a plan MUST be either settled (an agent can build it without guessing) or open (it has a named question). Readiness is per piece, not all or nothing: settled pieces MUST move forward while open ones wait.
 
-Check: `bd ready` lists settled beads while a sibling is still open.
+Check: `TestScenarioSweepStatus` builds the settled bead while a `needs-dk` one waits; `bd ready` lists it.
 
 **R6.** An open question MUST go to dk, as a child bead labeled `needs-dk`, so problems are fixed as far upstream as possible.
 
@@ -73,7 +73,7 @@ Check: `TestNext` has the engine name the PR as part of closing an epic; `TestSk
 
 **R21.** A bead's title MUST say what will be true when it is done, in words dk already uses, within the length `skills/task/references/title.md` sets. An epic's title MUST say what dk will be able to do or see.
 
-Check: `skills/task/references/title.md` states the rule. No test checks a bead's title.
+Check: `skills/task/references/title.md` states the rule. `TestScenarioTitle` gives a title the cold read.
 
 **R22.** A title MUST get a cold read by the most capable model configured, not the session's own, against `skills/task/references/title.md`, Orwell's rules with it:
 
@@ -107,7 +107,7 @@ Check: `TestSkillsWriteTerseBeads` holds the task exemplar to a `Meets:` line na
 - the state: each epic's stage, its artifacts and beads, and code health and activity (Snipe, Git, GitHub);
 - where the last session left off: its last recap, dated.
 
-Check: `TestBanner`, `TestBannerPRsAndNotes`, `TestNoRemote`, `TestLastRecap` and `TestBannerRecapWithoutEpic`; the tests run with no model and no network. Snipe's risk score is recorded in each rating's reason, not routed on (R16); its code health is not in the report yet (Q2).
+Check: `TestBanner`, `TestScenarioPluginsGoLiveOnMerge`, `TestNoRemote`, `TestLastRecap` and `TestBannerRecapWithoutEpic`; the tests run with no model and no network. Snipe's risk score is recorded in each rating's reason, not routed on (R16); its code health is not in the report yet (Q2).
 
 **R8.** The report MUST propose one or two next steps, each with its reason and the stage it serves. It MUST NOT take the step: the agent and dk decide. It MAY close the beads of merged PRs and refresh plugins, and at session start (`--hook`) only, mark each bot's note and the rules changed on main seen, so an agent's lookup never uses up one dk has not seen. Only `sdlc sweep` takes steps without them, and only the ones the report names (R18).
 
@@ -139,7 +139,7 @@ Check: `TestScenarioWrapListsEscapes`.
 
 **R11.** What cannot be read from the artifacts MUST live on the epic's bead: an open question is a child bead labeled `needs-dk`.
 
-Check: `bd list --label needs-dk`.
+Check: `TestScenarioAnsweredQuestionIsNoWork` reads the question from the `needs-dk` bead; `bd list --label needs-dk`.
 
 **R12.** The report MUST show as a banner, in the house palette:
 
@@ -150,7 +150,7 @@ Check: `bd list --label needs-dk`.
 - In a repo bd does not track, the context MUST get nothing.
 - The banner dk sees MUST list each rule line changed on main since he last saw it, with its PR, so he reads rules after the merge and can veto one in a message; the session's context does not get the list (dk, 2026-10-27: all 9 of the last 40 PRs rated high were high only for a rule line, and none was reworked).
 
-Check: `TestBanner`, `TestBannerRules`, `TestRulesSince`, `TestScenarioBannerRules`, `TestHookSplitsReport`, `TestHookWithoutBeads` and `TestVaultHookAddsDailyBrief`; `hooks/hooks.json` runs it at SessionStart; `bin/sdlc` prints it on demand.
+Check: `TestBanner`, `TestScenarioAnsweredQuestionIsNoWork`, `TestScenarioBannerRules`, `TestHookSplitsReport`, `TestHookWithoutBeads` and `TestScenarioVaultOpensOnDailyBrief`; `hooks/hooks.json` runs it at SessionStart; `bin/sdlc` prints it on demand.
 
 **R13.** The North Star MUST be found through mnemd by kind and project: the nug of kind `project/north-star` whose `project` is the repo's name. The banner MUST show its ★ headline, linked to the nug in Obsidian, or `north star missing!`.
 
@@ -185,7 +185,7 @@ Check: `TestMergeRefusal` has one row for each refusal and for the merge; `TestS
 - Run again on a branch whose PR is open, it MUST push to that PR.
 - Run again on such a branch with a body, it MUST check the body the same way and replace the PR's body.
 
-Check: `TestPRBody`, `TestTitleFault`, `TestScenarioShip`, `TestScenarioShipCommits` and `TestScenarioShipRefusesBadBodyBeforePushing`.
+Check: `TestScenarioShipKnowsAFinding`, `TestTitleFault`, `TestScenarioShip`, `TestScenarioShipCommits` and `TestScenarioShipRefusesBadBodyBeforePushing`.
 
 **R27.** `sdlc start <bead>`, when called, MUST print the bead, claim it, and make its branch from origin/main named `<bead id>-<a few words of its title>`, in one call. It MUST check the branch out in the worktree `.claude/worktrees/<branch>`, never in the main checkout, and print the worktree's path. When that branch already exists, it MUST take it up there and keep its commits. It MUST refuse, and change nothing, when the checkout or the branch's worktree has uncommitted changes, the bead is closed, or another has claimed it.
 
@@ -217,7 +217,7 @@ Goal: maximize value per review dollar. Each PR is rated by how hard it is (R16)
 - otherwise the lines of code it changes: none under 25, low from 25 to 100, medium over 100; snipe's risk score is in the reason but rates nothing, as over PRs #331-#390 lines predicted findings and rework better than the score (Spearman +0.45 and +0.23 against +0.33 and +0.20) and no PR scored high (dk, 2026-10-27);
 - a PR that deletes lines from a test is medium or above.
 
-Check: `TestRate`, `TestRules`, `TestRulesSince` and `TestScenarioRating`; `gh pr checks <n>` shows the rating.
+Check: `TestScenarioAgySkipsClientRepo`, `TestScenarioShipRefusesUnreviewed`, `TestScenarioBannerRules` and `TestScenarioRating`; `gh pr checks <n>` shows the rating.
 
 **R20.** Who is free: sdlc MUST know each reviewer's state before it asks one:
 
@@ -230,7 +230,7 @@ Check: `TestRate`, `TestRules`, `TestRulesSince` and `TestScenarioRating`; `gh p
 
 The banner MUST read the last check and call no vendor. It MUST say once when a bot is benched or its check is unknown, with the cause and what to do, and show a pace line only while a bot is over pace. No check spends money, changes a vendor setting or prints a key.
 
-Check: `TestBenched`, `TestBenchNotices`, `TestCubicQuota`, `TestHeadroom`, `TestPaces`, `TestBotNotesOnce`, `TestScenarioBannerBotOnce`, `TestScenarioSweepBenchesOnQuota`, `TestScenarioSweepBenchesOnLimitNotice`, `TestScenarioSweepPassesOverSilentBot`, `TestScenarioSweepAsksWhenQuotaUnknown`, `TestScenarioSweepAsksCubicWhenItsKeyFails`, `TestScenarioSweepBenchesFailedAgy` and `TestScenarioSweepFailedAgyLeavesPrePush`.
+Check: `TestScenarioSweepPassesOverSilentCopilot`, `TestBenchNotices`, `TestCubicQuota`, `TestHeadroom`, `TestPaces`, `TestBotNotesOnce`, `TestScenarioBannerBotOnce`, `TestScenarioSweepBenchesOnQuota`, `TestScenarioSweepBenchesOnLimitNotice`, `TestScenarioSweepPassesOverSilentBot`, `TestScenarioSweepAsksWhenQuotaUnknown`, `TestScenarioSweepAsksCubicWhenItsKeyFails`, `TestScenarioSweepBenchesFailedAgy` and `TestScenarioSweepFailedAgyLeavesPrePush`.
 
 **R35.** Who reviews: Each PR MUST get at most one reviewer: the best one free for its rating, spending prepaid quota before it lapses.
 
@@ -243,7 +243,7 @@ Bots take turns by PR number among those that qualify, so each one's quota lasts
 
 pi is the last reader and not preferred. Where a Claude review stands in, with every bot in the rotation benched and Claude's week spent or its read failed, sdlc MUST run pi read-only on Kimi, then on DeepSeek if Kimi fails, and post its findings as one review from dk's login whose first line is `Review: pi/<model>`, which counts as the review the rating calls for. pi MUST NOT take a turn in the rotation, and MUST NOT read a client repo: there, or when both models fail, the PR MUST say once that no reviewer was free.
 
-Check: `TestScenarioPiStandsIn`, `TestScenarioPiSkipsClientRepo`, `TestScenarioPiStaysLast`, `TestScenarioPiAfterSilence`, `TestScenarioPiFromReviewAndShip`, `TestClientRepo`, `TestPiIsToldByItsMark`, `TestPiAnswer`, `TestReviewer`, `TestReviewerHeadroom`, `TestReviewerAgy`, `TestAgyIsToldByItsMark`, `TestScenarioSweep`, `TestScenarioSweepAsksCopilot`, `TestScenarioSweepRunsAgy`, `TestScenarioShipRunsAgy`, `TestScenarioMergeCountsAgy`, `TestScenarioAgySkipsClientRepo`, `TestRotationBarsAgyWithNoOrigin` and `TestScenarioAgyQuotaBenchesUntilReset`.
+Check: `TestScenarioPiStandsIn`, `TestScenarioPiSkipsClientRepo`, `TestScenarioPiStaysLast`, `TestScenarioPiAfterSilence`, `TestScenarioPiFromReviewAndShip`, `TestScenarioSweepRunsAgy`, `TestScenarioMergeWaitsForClaude`, `TestPiAnswer`, `TestReviewer`, `TestScenarioShipPostsClaudeReview`, `TestScenarioBannerBotOnce`, `TestScenarioSweepAnswersFindings`, `TestScenarioSweep`, `TestScenarioSweepAsksCopilot`, `TestScenarioShipRunsAgy`, `TestScenarioMergeCountsAgy`, `TestScenarioAgySkipsClientRepo`,  and `TestScenarioAgyQuotaBenchesUntilReset`.
 
 **R36.** `sdlc --outcomes` MUST show each reviewer's addressed rate and cost per addressed finding over the last 20 merged PRs it reviewed, its escape ratio, and the rework rate by rating. A reviewer priced at nothing, as agy is, shows as not priced; pi shows the dollars each of its reviews reported, even on a review that found nothing. A PR merged without the reviewer its rating called for, because none was free, MUST get a one-line note saying so.
 
@@ -264,7 +264,7 @@ Check: `TestAddressed`, `TestEscapes`, `TestRework`, `TestOutcomesFailsOnUnreadR
 - The builder MUST NOT change the reviewer's tests or evidence to make the change pass.
 - Tests written first by a separate author are an escalation for high-risk work, not the default.
 
-Check: `TestShipVerifiesClauses`, `TestReviewModel`, `TestFindings`: the pre-push review judges each acceptance clause, and a clause not met or not judged stops the push unless declined. A verdict that drops the clause's trailing test name is that clause's verdict; one on any other text leaves it not judged (`TestScenarioShipJudgesClauseWithoutTestName`, `TestShipMatchesVerdictWithoutTestName`). A pre-push review that cannot run refuses nothing, as R22's cold read, and the section lists each clause not judged (`TestScenarioShipRefusesUnreviewed`). sdlc ship alone writes the PR body's `Pre-push review` section. `TestScenarioShipReadsOnlyTheChange` shows a later read told the commit and each earlier finding, and a rebase told neither, and a finding left out in an untouched file refusing the push. `TestFindings` accepts a verdict whose `tests` starts `low:`, and `TestSkillsCarryTheBoundaryRule` finds that field in `skills/review`. `TestScenarioShipProvesInAScratchCopy` shows a run leave the branch and worktree unchanged, `TestScenarioShipReadsWithoutAScratchCopy` the read-only read over each failure, and `TestAddressed` the trial's own line.
+Check: `TestScenarioShipKnowsAFinding`, `TestFindings`: the pre-push review judges each acceptance clause, and a clause not met or not judged stops the push unless declined. A verdict that drops the clause's trailing test name is that clause's verdict; one on any other text leaves it not judged (`TestScenarioShipJudgesClauseWithoutTestName`, `TestShipMatchesVerdictWithoutTestName`). A pre-push review that cannot run refuses nothing, as R22's cold read, and the section lists each clause not judged (`TestScenarioShipRefusesUnreviewed`). sdlc ship alone writes the PR body's `Pre-push review` section. `TestScenarioShipReadsOnlyTheChange` shows a later read told the commit and each earlier finding, and a rebase told neither, and a finding left out in an untouched file refusing the push. `TestFindings` accepts a verdict whose `tests` starts `low:`, and `TestSkillsCarryTheBoundaryRule` finds that field in `skills/review`. `TestScenarioShipProvesInAScratchCopy` shows a run leave the branch and worktree unchanged, `TestScenarioShipReadsWithoutAScratchCopy` the read-only read over each failure, and `TestAddressed` the trial's own line.
 
 **R38.** A builder MUST test at the highest boundary that proves the behaviour: the binary's `run()`, else the exported API. It MUST test an internal function only for a parser, an injected fault or a race, and MUST add a case to a boundary test before adding a test.
 
@@ -276,7 +276,7 @@ Check: `TestBuildPrompt` and `TestSkillsCarryTheBoundaryRule` find the rule wher
 
 **R40.** CI MUST run the scenario tests on every PR while they catch what `make check` misses.
 
-Check: `.github/workflows/check.yml` runs `make audit` on `pull_request`, and the PR's check run shows it. REVIEWERS.md, Scenario tests on PRs, says how the count is made after 30 PRs.
+Check: `TestCheckRunsTheScenariosOnPRs`: `.github/workflows/check.yml` runs `make audit` on `pull_request`, and the PR's check run shows it. REVIEWERS.md, Scenario tests on PRs, says how the count is made after 30 PRs.
 
 ### Working while dk is away
 

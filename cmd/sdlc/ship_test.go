@@ -48,42 +48,6 @@ func TestRateHeadStopsOnHungRead(t *testing.T) {
 	}
 }
 
-// The PR reads without its bead: the body holds each of the bead's
-// acceptance clauses word for word, in any shape, and names the beads under
-// Closes, where merge reads them (R15, R25).
-func TestPRBody(t *testing.T) {
-	b := bead{ID: "x-1", Acceptance: "ship refuses a bad title.\n- ship pushes the branch.\n"}
-	body := "Ship checks titles.\n\nMeets R25.\n\n- [x] ship refuses a bad title. `TestTitleFault`\n- [ ] ship pushes the branch.\n"
-	err := checkBody(body, []bead{b, {ID: "x-2"}})
-	got := withCloses(body, []bead{b, {ID: "x-2"}})
-	if want := body + "\nCloses: x-1\nCloses: x-2\n"; err != nil || got != want || strings.Join(closes(got), " ") != "x-1 x-2" {
-		t.Errorf("got %q, %v; want %q", got, err, want)
-	}
-	err = checkBody("Ship checks titles.\n\n- [x] ship refuses a bad title.\n", []bead{b})
-	if err == nil || !strings.Contains(err.Error(), "x-1") || !strings.Contains(err.Error(), "ship pushes the branch.") {
-		t.Errorf("a missing clause: got %v, want a refusal naming the bead and the clause", err)
-	}
-	if err := checkBody("What changed.\n", nil); err != nil {
-		t.Errorf("no bead closed: got %v; want the body unrefused", err)
-	}
-}
-
-// A PR rated none gets no Claude review: the line says so, with no claude
-// call (the model would be ""), no worktree and nothing posted.
-func TestClaudeReviewRatedNone(t *testing.T) {
-	p := pr{Number: 24, Rating: "none: it changes no code"}
-	for name, f := range map[string]func(context.Context, pr) (string, float64){
-		"the sweep and review --pr": claudeReviewAt,
-		"ship":                      func(ctx context.Context, p pr) (string, float64) { return claudeReview(ctx, p, "") },
-	} {
-		t.Run(name, func(t *testing.T) {
-			if got, cost := f(context.Background(), p); got != "#24 is rated none: no review\n" || cost != 0 {
-				t.Errorf("got %q, %v", got, cost)
-			}
-		})
-	}
-}
-
 // postReview posts the Claude review as one review, a comment on each
 // finding's line; with none, a body that says so. GitHub refusing a line
 // makes each finding a comment on its file; a finding no comment can hold
@@ -137,43 +101,6 @@ exit 0`
 				}
 			}
 		})
-	}
-}
-
-// The pre-push review judges each acceptance clause: met or not, with its
-// proof and how the tests fit it. A clause not met, or not judged, stops the
-// push unless a --despite names it word for word, and the section lists every
-// verdict. A body passed in that holds the section is refused: ship writes it
-// (R26).
-func TestShipVerifiesClauses(t *testing.T) {
-	answer := `{"clause":"a.","met":true,"proof":"TestA","tests":"fit"}
-{"clause":"b.","met":false,"proof":"no test\n\nreaches it","tests":"under: none"}
-{"findings":0}`
-	fs, vs, ok := findings(answer)
-	if len(fs) != 0 || len(vs) != 2 || !ok {
-		t.Fatalf("read %d findings, %d verdicts, %v; want 0, 2, true", len(fs), len(vs), ok)
-	}
-	clauses := []string{"a.", "b.", "c."}
-	for _, tt := range []struct {
-		name, section, unmet string
-		despite              []string
-	}{
-		{"b not met, c not judged", "- met: a.: TestA; tests: fit\n- not met: b.: no test reaches it; tests: under: none\n- not judged: c.\n",
-			"not met: b.: no test reaches it; tests: under: none\nnot judged: c.\n", nil},
-		{"both declined", "- met: a.: TestA; tests: fit\n- declined, not met: b.: no test reaches it; tests: under: none: dk tests it by hand\n- declined, not judged: c.: a later bead\n",
-			"", []string{"b.: dk tests it by hand", "c.: a later bead"}},
-	} {
-		section, unmet := Ship{Despite: tt.despite}.judged(clauses, vs)
-		if section != tt.section || unmet != tt.unmet {
-			t.Errorf("%s: got section %q, unmet %q; want %q, %q", tt.name, section, unmet, tt.section, tt.unmet)
-		}
-	}
-	b := bead{ID: "x-1", Acceptance: "a."}
-	if err := checkBody("- [x] a.\n\n## Pre-push review\n\nhaiku, $0.01: 0 findings, 0 fixed, 0 declined\n- met: a.\n", []bead{b}); err == nil || !strings.Contains(err.Error(), "ship writes it") {
-		t.Errorf("a body with its own Pre-push review: got %v, want a refusal", err)
-	}
-	if err := checkBody("- [x] a.\n\nShip writes the `## Pre-push review` section.\n", []bead{b}); err != nil {
-		t.Errorf("a body that names the section in prose: got %v, want none", err)
 	}
 }
 
@@ -246,24 +173,6 @@ func TestShipMatchesVerdictWithoutTestName(t *testing.T) {
 	}
 }
 
-// Clause tests that run past clauseWait are stopped, and the ship goes
-// ahead saying so (NFR-7).
-func TestClauseTestsStopAtTheWait(t *testing.T) {
-	dir := t.TempDir()
-	if err := linkFake(dir, "go", "sleep 10"); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-	was := clauseWait
-	clauseWait = 200 * time.Millisecond
-	t.Cleanup(func() { clauseWait = was })
-	start := time.Now()
-	said, err := clauseTests(context.Background(), dir, []string{"TestSlow"})
-	if err != nil || !strings.Contains(said, "did not finish in 200ms: stopped") || time.Since(start) > 5*time.Second {
-		t.Errorf("got %q, %v after %s", said, err, time.Since(start))
-	}
-}
-
 // A test is changed when a hunk's lines fall inside it, not when the hunk
 // only follows it, as a -U0 header naming the func would say (sdlc-gtj.4).
 func TestChangedTestsReadsHunkLines(t *testing.T) {
@@ -323,42 +232,6 @@ func TestClauseTestsRunWhereTheTestLives(t *testing.T) {
 	// A name two packages declare fails when either copy fails.
 	if said, err := clauseTests(context.Background(), dir, []string{"TestTwice"}); err == nil || !strings.Contains(err.Error(), "TestTwice") {
 		t.Errorf("a failing copy shipped: %q, %v", said, err)
-	}
-}
-
-// A FAIL for a name wins over a PASS for the same name, in either order,
-// so a copy in another package can neither ship nor block a failing test.
-func TestResultsFailWins(t *testing.T) {
-	for _, out := range []string{
-		"--- PASS: TestX (0.00s)\n--- FAIL: TestX (0.00s)\n",
-		"--- FAIL: TestX (0.00s)\n--- PASS: TestX (0.00s)\n",
-	} {
-		if got := results(out)["TestX"]; got != "FAIL" {
-			t.Errorf("results(%q) = %q, want FAIL", out, got)
-		}
-	}
-}
-
-// A re-push replaces the Pre-push review section and the Simplify section
-// after it, and keeps what follows them; with no Simplify now, the old one
-// goes.
-func TestWithSection(t *testing.T) {
-	const old = "Body.\n\n## Pre-push review\n\nhaiku, $0.01: 0 findings\n"
-	const simple = "\n## Simplify\n\n- a.go:1 cut it\nsimplify, $0.02: 1 suggestions\n"
-	const closes = "\nCloses: sdlc-1\n"
-	tests := []struct {
-		name, body, section, want string
-	}{
-		{"no section", "Body.\n", "new\n", ""},
-		{"adds simplify", old + closes, "new\n" + simple, "Body.\n\n## Pre-push review\n\nnew\n" + simple + closes},
-		{"replaces simplify", old + simple + closes, "new\n" + simple, "Body.\n\n## Pre-push review\n\nnew\n" + simple + closes},
-		{"drops simplify", old + simple + closes, "new\n", "Body.\n\n## Pre-push review\n\nnew\n" + closes},
-		{"at the end", old + simple, "new\n", "Body.\n\n## Pre-push review\n\nnew\n"},
-	}
-	for _, tt := range tests {
-		if got := withSection(tt.body, tt.section); got != tt.want {
-			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
-		}
 	}
 }
 

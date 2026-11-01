@@ -171,20 +171,6 @@ func TestStepSkillsExist(t *testing.T) {
 	}
 }
 
-// With every open bead deferred, the step names the wait and its date, not
-// a block: bd blocked lists nothing then.
-func TestNextDeferred(t *testing.T) {
-	s := state{epic: bead{Description: "Goal: x."}, total: 6, open: []bead{
-		{ID: "e.7", Status: "deferred"},
-		{ID: "e.5", Status: "deferred", DeferUntil: "2026-10-27T00:00:00Z"},
-		{ID: "e.6", Status: "deferred", DeferUntil: "2026-10-20T00:00:00Z"},
-	}}
-	got := s.next()
-	if !strings.Contains(got.do, "e.6") || !strings.Contains(got.why, "deferred until 2026-10-20") || strings.Contains(got.do+got.why, "blocked") {
-		t.Errorf("next = %+v, want the wait for e.6 until 2026-10-20 and no block", got)
-	}
-}
-
 // While the last check.yml run on main failed, the banner's next step is to
 // fix main, naming the job that failed, ahead of the checkout's own; when gh
 // cannot say, the step is what it was (epic sdlc-gtj, R31; NFR-6).
