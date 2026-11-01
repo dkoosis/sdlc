@@ -1937,7 +1937,7 @@ func sweepMergesAndBuilds(t *testing.T) {
 	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
 	w.write("gh/pr-view-8", pull(8, ""))
 	w.script("claude", `case "$*" in plugin*--json) echo '[{"id":"sdlc@sdlc","enabled":true},{"id":"boot@cc-plugins","enabled":true},{"id":"off@x","enabled":false}]'; exit;; plugin*) exit;; esac
-`+"echo \"$*\" > \"$WORLD/argv\"\necho \"$SDLC_HEADLESS\" > \"$WORLD/headless\"\ncat > \"$WORLD/prompt\"\ngit switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-open\"\n")
+`+"echo \"$*\" > \"$WORLD/argv\"\necho \"$SDLC_HEADLESS\" > \"$WORLD/headless\"\necho \"$CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS\" > \"$WORLD/bgwait\"\ncat > \"$WORLD/prompt\"\ngit switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-open\"\n")
 	got, err := w.sdlc("", "sweep", "--builder", "haiku", "--dollars", "1.5")
 	if want := "#5 feat: x: merged\n" + bead + " Build it: building, limit 30m0s\n" + bead + " Build it: haiku: shipped as #8\n#8 feat: x: merged\nno bead left to build"; err != nil || got != want {
 		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
@@ -1958,6 +1958,9 @@ func sweepMergesAndBuilds(t *testing.T) {
 	// and no banner
 	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), `--strict-mcp-config --settings {"enabledPlugins":{"boot@cc-plugins":false}}`) {
 		t.Errorf("the builder was not started without the plugins it does not use: %s", a)
+	}
+	if h, _ := os.ReadFile(w.dir + "/bgwait"); string(h) != "0\n" {
+		t.Errorf("a builder's background ship must outlive claude -p's wait, so the ceiling is 0, got %q", h)
 	}
 	if h, _ := os.ReadFile(w.dir + "/headless"); string(h) != "1\n" {
 		t.Errorf("the builder was not told it is headless: %q", h)
