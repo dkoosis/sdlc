@@ -25,6 +25,7 @@ type bead struct {
 	UpdatedAt   string         `json:"updated_at"`
 	DeferUntil  string         `json:"defer_until"`
 	Metadata    map[string]any `json:"metadata"`
+	Estimate    int            `json:"estimated_minutes"`
 }
 
 // comment is a note on a bead. A handoff, which sessions once wrote, is a
