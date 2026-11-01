@@ -4927,4 +4927,17 @@ func TestScenarioMutate(t *testing.T) {
 	if err != nil || strings.Contains(got, "TestGuardsLib:") || !strings.Contains(got, "sub/app: it imports another package of this repo with ifs") {
 		t.Errorf("a package importing a replaced module of this repo is left out: got %v:\n%s", err, got)
 	}
+
+	// The time limit covers the clean run too: one slower than it ends there.
+	w.git("rm", "-q", "-r", "-f", ".")
+	w.write("work/go.mod", "module m\n\ngo 1.24\n")
+	w.write("work/main.go", "package main\n\nfunc main() {\n\tif len(\"\") > 0 {\n\t\tpanic(0)\n\t}\n}\n")
+	w.write("work/main_test.go", "package main\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestSlow(t *testing.T) { time.Sleep(20 * time.Second) }\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "slow")
+	began := time.Now()
+	got, err = w.sdlc("", "mutate", "--minutes=0.05")
+	if err != nil || !strings.Contains(got, "left out") || time.Since(began) > 15*time.Second {
+		t.Errorf("a clean run past the limit ends at it, in %s: got %v:\n%s", time.Since(began), err, got)
+	}
 }

@@ -31,9 +31,9 @@ import (
 // The tests -short skips are the boundary the rest are read against, and are
 // not judged themselves.
 type Mutate struct {
-	Minutes    int    `default:"30" help:"Stop after this long; a run draws different ifs each day. The -short runs get half, and the tests -short skips the rest."`
-	Mutants    int    `help:"Stop after this many mutants; 0 draws until the time is up."`
-	GrownSince string `name:"grown-since" placeholder:"REV" help:"Run only if the *_test.go files grew by 100 lines or more since REV; else say so and exit 0."`
+	Minutes    float64 `default:"30" help:"Stop after this long; a run draws different ifs each day. After the clean runs, the -short runs get half of what is left, and the tests -short skips the rest."`
+	Mutants    int     `help:"Stop after this many mutants; 0 draws until the time is up."`
+	GrownSince string  `name:"grown-since" placeholder:"REV" help:"Run only if the *_test.go files grew by 100 lines or more since REV; else say so and exit 0."`
 }
 
 const (
@@ -106,6 +106,10 @@ func (m Mutate) run(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	say := func(format string, args ...any) { _, _ = fmt.Fprintf(out, format+"\n", args...) }
+	began := time.Now()
+	budget := time.Duration(m.Minutes * float64(time.Minute))
+	ctx, cancel := context.WithTimeout(ctx, budget) // the clean runs count: a slow one must not outlast the workflow's own limit
+	defer cancel()
 	unjudged, unbuilt := 0, 0
 	for _, p := range pkgs {
 		leaveOut := func(format string, args ...any) {
@@ -146,11 +150,7 @@ func (m Mutate) run(ctx context.Context, out io.Writer) error {
 		}
 	}
 
-	began := time.Now()
-	budget := time.Duration(m.Minutes) * time.Minute
-	ctx, cancel := context.WithTimeout(ctx, budget)
-	defer cancel()
-	short, cancelShort := context.WithTimeout(ctx, budget/2)
+	short, cancelShort := context.WithTimeout(ctx, time.Until(began.Add(budget))/2)
 	defer cancelShort()
 	day := uint64(time.Now().Unix() / 86400)
 	rand.New(rand.NewPCG(day, 0)).Shuffle(len(mutants), func(i, j int) { mutants[i], mutants[j] = mutants[j], mutants[i] })
