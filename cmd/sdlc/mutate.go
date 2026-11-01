@@ -113,7 +113,7 @@ func (m Mutate) run(ctx context.Context, out io.Writer) error {
 			mutants = slices.DeleteFunc(mutants, func(mu mutant) bool { return mu.pkg == p })
 			p.tests = nil
 		}
-		others, err := importsMutants(ctx, filepath.Join(copies[0], p.dir), p.dir, ifs)
+		others, err := importsMutants(ctx, copies[0], p.dir, ifs)
 		if err != nil {
 			leaveOut("its tests do not run, so it is left out: %v", err)
 			continue
@@ -464,23 +464,27 @@ func (m mutant) runShort(ctx context.Context, dir string) ([]string, error) {
 // anyOf is a -run or -skip pattern for exactly these tests.
 func anyOf(names []string) string { return "^(" + strings.Join(names, "|") + ")$" }
 
-// importsMutants says whether the package in abs, at rel under the module, or
-// its tests, import another package of the module that holds ifs. Mutants run
-// only on their own directory's tests, so such a test may guard code whose
-// mutants it never meets. An imported package with no ifs has none to miss.
-func importsMutants(ctx context.Context, abs, rel string, ifs map[string]bool) (bool, error) {
-	cmd := exec.CommandContext(ctx, "go", "list", "-deps", "-test", "-f", "{{if and .Module .Module.Main}}{{.Module.Dir}}\t{{.Dir}}{{end}}", ".")
-	cmd.Dir = abs
+// importsMutants says whether the package at rel under root, or its tests,
+// import another package of the module that holds ifs. Mutants run only on
+// their own directory's tests, so such a test may guard code whose mutants it
+// never meets. An imported package with no ifs has none to miss.
+func importsMutants(ctx context.Context, root, rel string, ifs map[string]bool) (bool, error) {
+	cmd := exec.CommandContext(ctx, "go", "list", "-deps", "-test", "-f", "{{if and .Module .Module.Main}}{{.Dir}}{{end}}", ".")
+	cmd.Dir = filepath.Join(root, rel)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return false, fmt.Errorf("go list: %w: %s", err, bytes.TrimSpace(out))
 	}
+	root, err = filepath.EvalSymlinks(root) // a temp dir on macOS is a symlink, and go list may print either path
+	if err != nil {
+		return false, err
+	}
 	for line := range strings.Lines(string(out)) {
-		module, dir, ok := strings.Cut(strings.TrimSpace(line), "\t")
-		if !ok {
-			continue
+		dir, err := filepath.EvalSymlinks(strings.TrimSpace(line))
+		if err != nil {
+			continue // a blank line, for a package outside the module
 		}
-		dep, err := filepath.Rel(module, dir)
+		dep, err := filepath.Rel(root, dir)
 		if err == nil && dep != rel && ifs[dep] {
 			return true, nil
 		}

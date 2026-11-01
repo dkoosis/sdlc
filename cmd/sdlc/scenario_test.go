@@ -4901,4 +4901,17 @@ func TestScenarioMutate(t *testing.T) {
 	if err != nil || !strings.Contains(got, "1 of 1 mutants") || strings.Contains(got, "left out") || !strings.Contains(got, "TestNothing: no mutant needs it: it killed none of 1") {
 		t.Errorf("a package importing one with no ifs is judged: got %v:\n%s", err, got)
 	}
+
+	// The same holds for a go.mod below the repo's root.
+	w.git("rm", "-q", "-r", "-f", ".")
+	w.write("work/sub/go.mod", "module m\n\ngo 1.24\n")
+	w.write("work/sub/lib/lib.go", "package lib\n\nfunc Sign(x int) int {\n\tif x < 0 {\n\t\treturn -1\n\t}\n\treturn 1\n}\n")
+	w.write("work/sub/app/app.go", "package app\n")
+	w.write("work/sub/app/app_test.go", "package app\n\nimport (\n\t\"testing\"\n\n\t\"m/lib\"\n)\n\nfunc TestGuardsLib(t *testing.T) {\n\tif lib.Sign(-1) != -1 {\n\t\tt.Fatal()\n\t}\n}\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "nested module")
+	got, err = w.sdlc("", "mutate", "--minutes=5")
+	if err != nil || strings.Contains(got, "TestGuardsLib:") || !strings.Contains(got, "sub/app: it imports another package of this module with ifs") {
+		t.Errorf("a nested module's importing package is left out: got %v:\n%s", err, got)
+	}
 }
