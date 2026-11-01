@@ -1896,7 +1896,7 @@ func TestScenarioSweep(t *testing.T) {
 		"no estimate keeps 30 minutes":  {"", nil, "Build it: building, limit 30m0s\n"},
 		"an estimate is the limit":      {"60", nil, "Build it: building, limit 1h0m0s\n"},
 		"a short estimate":              {"10", nil, "Build it: building, limit 10m0s\n"},
-		"an estimate replaces minutes":  {"60", []string{"--minutes", "5"}, "Build it: building, limit 1h0m0s\n"},
+		"an estimate replaces minutes":  {"60", []string{"--minutes", "0.01"}, "Build it: building, limit 1h0m0s\n"},
 		"an estimate within -t":         {"60", []string{"-t", "61m"}, "Build it: building, limit 1h0m0s\n"},
 		"an estimate over what -t left": {"60", []string{"-t", "1h"}, "Build it: skipped, its estimate 1h0m0s is more than the 59m"},
 		"an estimate over all of -t":    {"180", nil, "Build it: skipped, its estimate 3h0m0s is more than the 1h59m"},
@@ -1908,9 +1908,10 @@ func TestScenarioSweep(t *testing.T) {
 				w.bd("update", bead, "--estimate", tt.estimate)
 			}
 			w.bd("create", "Build more", "--parent", epic, "--silent")
-			w.script("claude", noPlugins+"cat > /dev/null\n")
+			// it outlasts --minutes 0.01, so that row shows the estimate governs the run
+			w.script("claude", noPlugins+"cat > /dev/null\nsleep 1\n")
 			got, err := w.sdlc("", append([]string{"sweep"}, tt.args...)...)
-			if err != nil || !strings.Contains(got, bead+" "+tt.want) {
+			if err != nil || !strings.Contains(got, bead+" "+tt.want) || strings.Contains(got, bead+" Build it: opus: "+atLimit) {
 				t.Fatalf("got %v, want %q in:\n%s", err, tt.want, got)
 			}
 			// a skipped bead stays free and the sweep goes on to the next
