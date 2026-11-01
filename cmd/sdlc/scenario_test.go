@@ -1885,6 +1885,47 @@ func TestScenarioBannerNamesUnansweredFinding(t *testing.T) {
 }
 
 func TestScenarioSweep(t *testing.T) {
+	t.Run("merges and builds", sweepMergesAndBuilds)
+	// a builder's limit is its bead's estimate, and a bead whose estimate is
+	// more than -t leaves is skipped, with a line, for the next (sdlc-rypz.10)
+	for name, tt := range map[string]struct {
+		estimate string
+		args     []string
+		want     string
+	}{
+		"no estimate keeps 30 minutes":  {"", nil, "Build it: building, limit 30m0s\n"},
+		"an estimate is the limit":      {"60", nil, "Build it: building, limit 1h0m0s\n"},
+		"a short estimate":              {"10", nil, "Build it: building, limit 10m0s\n"},
+		"an estimate replaces minutes":  {"60", []string{"--minutes", "0.01"}, "Build it: building, limit 1h0m0s\n"},
+		"an estimate within -t":         {"60", []string{"-t", "61m"}, "Build it: building, limit 1h0m0s\n"},
+		"an estimate over what -t left": {"60", []string{"-t", "1h"}, "Build it: skipped, its estimate 1h0m0s is more than the 59m"},
+		"an estimate over all of -t":    {"180", nil, "Build it: skipped, its estimate 3h0m0s is more than the 1h59m"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			epic, bead := w.epic()
+			if tt.estimate != "" {
+				w.bd("update", bead, "--estimate", tt.estimate)
+			}
+			w.bd("create", "Build more", "--parent", epic, "--silent")
+			// it outlasts --minutes 0.01, so that row shows the estimate governs the run
+			w.script("claude", noPlugins+"cat > /dev/null\nsleep 1\n")
+			got, err := w.sdlc("", append([]string{"sweep"}, tt.args...)...)
+			if err != nil || !strings.Contains(got, bead+" "+tt.want) || strings.Contains(got, bead+" Build it: opus: "+atLimit) {
+				t.Fatalf("got %v, want %q in:\n%s", err, tt.want, got)
+			}
+			// a skipped bead stays free and the sweep goes on to the next
+			if !strings.Contains(tt.want, "skipped") {
+				return
+			}
+			if show := w.bd("show", bead, "--json"); !strings.Contains(show, `"status": "open"`) || !strings.Contains(got, "Build more: building, limit ") {
+				t.Errorf("the skipped bead was claimed, or the next not built:\n%s\n%s", show, got)
+			}
+		})
+	}
+}
+
+func sweepMergesAndBuilds(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic()
 	w.branch()
@@ -1898,7 +1939,7 @@ func TestScenarioSweep(t *testing.T) {
 	w.script("claude", `case "$*" in plugin*--json) echo '[{"id":"sdlc@sdlc","enabled":true},{"id":"boot@cc-plugins","enabled":true},{"id":"off@x","enabled":false}]'; exit;; plugin*) exit;; esac
 `+"echo \"$*\" > \"$WORLD/argv\"\necho \"$SDLC_HEADLESS\" > \"$WORLD/headless\"\ncat > \"$WORLD/prompt\"\ngit switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-open\"\n")
 	got, err := w.sdlc("", "sweep", "--builder", "haiku", "--dollars", "1.5")
-	if want := "#5 feat: x: merged\n" + bead + " Build it: building\n" + bead + " Build it: haiku: shipped as #8\n#8 feat: x: merged\nno bead left to build"; err != nil || got != want {
+	if want := "#5 feat: x: merged\n" + bead + " Build it: building, limit 30m0s\n" + bead + " Build it: haiku: shipped as #8\n#8 feat: x: merged\nno bead left to build"; err != nil || got != want {
 		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
 	}
 	if !strings.Contains(w.calls(), "pr merge 5 --squash") {
@@ -1941,7 +1982,7 @@ case "$p" in "Check epic"*) echo "$p" > "$WORLD/check-prompt"; echo >> "$WORLD/c
 	got, err := w.sdlc("", "sweep")
 	gap, _ := os.ReadFile(w.dir + "/gap")
 	g := strings.TrimSpace(string(gap))
-	want := epic + " Ship it: checking\n" + epic + " Ship it: opus: gaps filed: " + g + "\n" + g + " Fill the gap: building\n"
+	want := epic + " Ship it: checking\n" + epic + " Ship it: opus: gaps filed: " + g + "\n" + g + " Fill the gap: building, limit 30m0s\n"
 	if err != nil || g == "" || !strings.HasPrefix(got, want) {
 		t.Fatalf("got %v\n%s\nwant it to start\n%s", err, got, want)
 	}
@@ -2531,7 +2572,7 @@ git push -q -u origin `+bead+`-it
 cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8 && cp threads-built threads
 `)
 	got, err := w.sdlc("", "sweep")
-	want := bead + " Build it: building\n" + bead + " Build it: opus: shipped as #8\n#8 feat: x: answering its review\n#8 feat: x: merged\nno bead left to build"
+	want := bead + " Build it: building, limit 30m0s\n" + bead + " Build it: opus: shipped as #8\n#8 feat: x: answering its review\n#8 feat: x: merged\nno bead left to build"
 	if err != nil || got != want {
 		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
 	}
@@ -2846,7 +2887,7 @@ func TestScenarioSweepNarrates(t *testing.T) {
 		}
 		close(lines)
 	}()
-	for _, want := range []string{bead + " Build it: building", "  Reading the bead.", "  Running the tests."} {
+	for _, want := range []string{bead + " Build it: building, limit 30m0s", "  Reading the bead.", "  Running the tests."} {
 		if got := <-lines; got != want {
 			t.Fatalf("got %q, want %q", got, want)
 		}
@@ -3745,7 +3786,7 @@ echo '{"type":"result","duration_ms":1000,"total_cost_usd":'$c'}'`)
 	var want, built []string
 	for _, l := range lines[:len(lines)-1] {
 		id, _, _ := strings.Cut(strings.TrimPrefix(l, "#"), " ")
-		if strings.HasSuffix(l, ": building") {
+		if strings.Contains(l, ": building, limit ") {
 			built = append(built, id)
 		} else {
 			want = append(want, id)

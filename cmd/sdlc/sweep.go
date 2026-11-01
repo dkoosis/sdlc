@@ -26,7 +26,7 @@ import (
 // nug 6428044cb5c6).
 type Sweep struct {
 	T       time.Duration `name:"time" short:"t" default:"2h" help:"How long the sweep keeps starting beads; 0 merges PRs and builds nothing."`
-	Minutes float64       `default:"30" help:"The longest one builder may run, in minutes."`
+	Minutes float64       `default:"30" help:"The longest one builder may run, in minutes, unless its bead has an estimate."`
 	// Silence is the one place the silence limit is set; tests alone change it.
 	// The longest gap between lines in 396 builders' transcripts of 21 days to
 	// 2026-10-31 was 17.4 minutes, a stalled API; the longest in a sdlc ship, 17
@@ -162,7 +162,8 @@ func sweepArgs(args []string, left time.Duration) []string {
 
 // build runs the builder on the bead to build next, one at a time, each in
 // its own worktree (worktree), starting another while s.T has time left; a builder
-// gets the shorter of s.Minutes and what is left. After each bead it gives
+// gets its bead's estimate (estimated), else the shorter of s.Minutes and what
+// is left. After each bead it gives
 // the PRs it has shipped their step again, so findings bots left on them
 // while it ran are answered before it ends (sdlc-sow.22). Before each, it
 // closes the beads merged PRs close. It hands on to a newer sdlc, as a
@@ -200,6 +201,16 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			return s.stop(out, "", "no bead left to build")
 		}
 		tried[b.ID] = true
+		run, fits := s.estimated(b)
+		if !fits {
+			d := item{Kind: "bead", ID: b.ID, Title: b.Title, Outcome: "left", Why: fmt.Sprintf("its estimate %v is more than the %v the sweep has left",
+				time.Duration(b.Estimate)*time.Minute, time.Until(s.end).Truncate(time.Second))}
+			if err := write(out, b.ID+" "+b.Title+": skipped, "+d.Why+"\n"); err != nil {
+				return err
+			}
+			s.status.done(d)
+			continue
+		}
 		// it claims the bead before it makes the worktree, so a second sweep
 		// that picked it too passes it over (bd refuses its claim)
 		if b.Type != "epic" {
@@ -212,9 +223,10 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 				continue
 			}
 		}
-		doing, work := "building", s.built
+		limit := time.Duration(run.Minutes * float64(time.Minute)).Round(100 * time.Millisecond)
+		doing, work := "building, limit "+limit.String(), run.built
 		if b.Type == "epic" {
-			doing, work = "checking", s.checked
+			doing, work = "checking", run.checked
 		}
 		if err := write(out, b.ID+" "+b.Title+": "+doing+"\n"); err != nil {
 			return err
@@ -271,6 +283,18 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		return s.stop(out, "", "time's up")
 	}
 	return nil
+}
+
+// estimated is the sweep b's builder runs under: with a limit of b's estimate
+// when b has one, and false when that is more than the sweep has left. A builder
+// that fits needs no cut from -t, and its stop always counts (full). An epic's
+// estimate is for its beads, not for the check of it.
+func (s Sweep) estimated(b bead) (Sweep, bool) {
+	if b.Estimate <= 0 || b.Type == "epic" {
+		return s, true
+	}
+	s.Minutes, s.full = float64(b.Estimate), float64(b.Estimate)
+	return s, time.Duration(b.Estimate)*time.Minute <= time.Until(s.end)
 }
 
 // errLeft stops the sweep when a builder leaves uncommitted changes, so dk
