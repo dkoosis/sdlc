@@ -68,6 +68,7 @@ type mutatePkg struct {
 	mutants int
 	drawn   int
 	skipped []string
+	ran     int             // top-level tests a clean -short run finishes; a mutated run with fewer stopped early
 	limit   string          // -timeout for a -short run: a negated if can hang, and a hang should cost little
 	broken  map[string]bool // failing before any mutant, so a failure says nothing
 }
@@ -105,14 +106,26 @@ func (m Mutate) run(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	say := func(format string, args ...any) { _, _ = fmt.Fprintf(out, format+"\n", args...) }
-	unjudged := 0
+	unjudged, unbuilt := 0, 0
 	for _, p := range pkgs {
+		leaveOut := func(format string, args ...any) {
+			say("%s: "+format, slices.Concat([]any{p.dir}, args)...)
+			mutants = slices.DeleteFunc(mutants, func(mu mutant) bool { return mu.pkg == p })
+			p.tests = nil
+		}
+		others, err := importsOwnModule(ctx, filepath.Join(copies[0], p.dir))
+		if err != nil {
+			leaveOut("its tests do not run, so it is left out: %v", err)
+			continue
+		}
+		if others {
+			leaveOut("it imports this module's other packages, whose mutants its tests never meet, so it is left out")
+			continue
+		}
 		took := time.Now()
 		res, err := packageTests(ctx, filepath.Join(copies[0], p.dir), "-short")
 		if err != nil {
-			say("%s: its tests do not run, so it is left out: %v", p.dir, err)
-			mutants = slices.DeleteFunc(mutants, func(mu mutant) bool { return mu.pkg == p })
-			p.tests = nil
+			leaveOut("its tests do not run, so it is left out: %v", err)
 			continue
 		}
 		p.limit = "-timeout=" + max(time.Minute, 3*time.Since(took)).Round(time.Second).String()
@@ -123,6 +136,13 @@ func (m Mutate) run(ctx context.Context, out io.Writer) error {
 		}
 		for _, name := range res.failed {
 			p.broken[name] = true
+		}
+		p.ran = len(res.ran)
+		for name := range p.tests { // behind a build tag, so this run says nothing of it
+			if !slices.Contains(res.ran, name) {
+				delete(p.tests, name)
+				unbuilt++
+			}
 		}
 	}
 
@@ -208,6 +228,9 @@ func (m Mutate) run(ctx context.Context, out io.Writer) error {
 	}
 	if unjudged > 0 {
 		say("%d tests -short skips are not judged: they are the boundary the others are read against.", unjudged)
+	}
+	if unbuilt > 0 {
+		say("%d tests are not judged: a -short run does not build them, as with a build tag.", unbuilt)
 	}
 	say("Each finding is for a reader to judge, and sdlc mutate deletes nothing. An err check gets no mutant, so a test of an injected fault, a parser or a race is read, not cut.")
 	return nil
@@ -407,18 +430,55 @@ func (m mutant) apply(dir string) (func(), error) {
 	return restore, nil
 }
 
-// runShort is the tests that fail under -short with the mutant in copy dir.
+// runShort is the tests that fail under -short with the mutant in copy dir. A
+// panic or a timeout ends the binary at the first test to reach it, so the rest
+// run again without the tests already failed: else that test looks like the
+// only one to fail, by run order alone.
 func (m mutant) runShort(ctx context.Context, dir string) ([]string, error) {
 	restore, err := m.apply(dir)
 	if err != nil {
 		return nil, err
 	}
 	defer restore()
-	res, err := packageTests(ctx, filepath.Join(dir, m.pkg.dir), "-short", m.pkg.limit)
-	if err != nil {
-		return nil, err
+	var failed []string
+	for {
+		args := []string{"-short", m.pkg.limit}
+		if len(failed) > 0 {
+			args = append(args, "-skip", anyOf(failed))
+		}
+		res, err := packageTests(ctx, filepath.Join(dir, m.pkg.dir), args...)
+		if err != nil {
+			return nil, err
+		}
+		finished := len(failed) + len(res.ran)
+		failed = append(failed, res.failed...)
+		if finished >= m.pkg.ran || len(res.failed) == 0 {
+			return slices.DeleteFunc(failed, func(name string) bool { return m.pkg.broken[name] }), nil
+		}
 	}
-	return slices.DeleteFunc(res.failed, func(name string) bool { return m.pkg.broken[name] }), nil
+}
+
+// anyOf is a -run or -skip pattern for exactly these tests.
+func anyOf(names []string) string { return "^(" + strings.Join(names, "|") + ")$" }
+
+// importsOwnModule says whether the package in dir, or its tests, import
+// another package of this module. Mutants run only on their own directory's
+// tests, so such a test may guard code whose mutants it never meets.
+func importsOwnModule(ctx context.Context, dir string) (bool, error) {
+	cmd := exec.CommandContext(ctx, "go", "list", "-deps", "-test", "-f", "{{if and .Module .Module.Main}}{{.ImportPath}}{{end}}", ".")
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return false, fmt.Errorf("go list: %w: %s", err, bytes.TrimSpace(out))
+	}
+	own := map[string]bool{}
+	for line := range strings.Lines(string(out)) {
+		path, _, _ := strings.Cut(strings.TrimSpace(line), " ") // m [m.test] is m, built for its tests
+		if path != "" {
+			own[strings.TrimSuffix(strings.TrimSuffix(path, ".test"), "_test")] = true
+		}
+	}
+	return len(own) > 1, nil
 }
 
 // settle asks the tests -short skips about each mutant this test alone killed.
@@ -445,13 +505,12 @@ func (t *mutateTest) settle(ctx context.Context, dir string) {
 // then on, in this run.
 func (m mutant) missedBySkipped(ctx context.Context, dir string) (bool, error) {
 	pkg := filepath.Join(dir, m.pkg.dir)
-	only := func(names []string) string { return "^(" + strings.Join(names, "|") + ")$" }
 	for {
 		restore, err := m.apply(dir)
 		if err != nil {
 			return false, err
 		}
-		res, err := packageTests(ctx, pkg, "-failfast", "-run", only(m.pkg.skipped))
+		res, err := packageTests(ctx, pkg, "-failfast", "-run", anyOf(m.pkg.skipped))
 		restore()
 		if err != nil {
 			return false, err
@@ -459,7 +518,7 @@ func (m mutant) missedBySkipped(ctx context.Context, dir string) (bool, error) {
 		if len(res.failed) == 0 {
 			return true, nil
 		}
-		clean, err := packageTests(ctx, pkg, "-run", only(res.failed))
+		clean, err := packageTests(ctx, pkg, "-run", anyOf(res.failed))
 		if err != nil {
 			return false, err
 		}
@@ -470,7 +529,9 @@ func (m mutant) missedBySkipped(ctx context.Context, dir string) (bool, error) {
 	}
 }
 
-type testRun struct{ failed, skipped []string }
+// testRun is who failed and who was skipped, and ran is every top-level test
+// that finished, those two included.
+type testRun struct{ failed, skipped, ran []string }
 
 // packageTests runs one directory's tests and reads who failed from go test -json.
 // A run that fails with no test to blame did not build; its error says so.
@@ -496,10 +557,14 @@ func packageTests(ctx context.Context, dir string, args ...string) (testRun, err
 			continue
 		}
 		switch e.Action {
+		case "pass":
+			res.ran = append(res.ran, e.Test)
 		case "fail":
 			res.failed = append(res.failed, e.Test)
+			res.ran = append(res.ran, e.Test)
 		case "skip":
 			res.skipped = append(res.skipped, e.Test)
+			res.ran = append(res.ran, e.Test)
 		}
 	}
 	if runErr != nil && len(res.failed) == 0 {

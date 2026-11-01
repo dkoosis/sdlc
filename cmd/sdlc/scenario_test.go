@@ -4860,4 +4860,33 @@ func TestScenarioMutate(t *testing.T) {
 	if err != nil || !strings.Contains(got, "TestOne: no mutant needs it: it killed 3 of 3") || !strings.Contains(got, "TestTwo: no mutant needs it") || strings.Contains(got, "TestNone") {
 		t.Errorf("3 of 4 mutants name both tests that killed them, and not the one that killed none: got %v:\n%s", err, got)
 	}
+
+	// A panic ends the binary at the first test to reach it, and the later one
+	// that also fails still counts; a test behind a build tag never ran.
+	w.write("work/main.go", "package main\n\ntype T struct{ n int }\n\nfunc get(p *T) int {\n\tif p == nil {\n\t\treturn 0\n\t}\n\treturn p.n\n}\n\nfunc main() {}\n")
+	w.write("work/main_test.go", "package main\n\nimport \"testing\"\n\nfunc TestFirst(t *testing.T) { get(nil) }\n\nfunc TestSecond(t *testing.T) { get(nil) }\n")
+	w.write("work/tagged_test.go", "//go:build integration\n\npackage main\n\nimport \"testing\"\n\nfunc TestTagged(t *testing.T) {}\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "panic")
+	got, err = w.sdlc("", "mutate", "--minutes=5")
+	if err != nil || !strings.Contains(got, "TestFirst: no mutant needs it: it killed 1 of 1") || !strings.Contains(got, "TestSecond: no mutant needs it: it killed 1 of 1") {
+		t.Errorf("both tests that panic share the kill: got %v:\n%s", err, got)
+	}
+	if strings.Contains(got, "TestTagged:") || !strings.Contains(got, "1 tests are not judged: a -short run does not build them") {
+		t.Errorf("a test behind a build tag is counted, not named: got %v:\n%s", err, got)
+	}
+
+	// A test may guard another package's code, whose mutants it never meets: its
+	// package is left out, and the package it imports is still judged.
+	w.write("work/lib/lib.go", "package lib\n\nfunc Sign(x int) int {\n\tif x < 0 {\n\t\treturn -1\n\t}\n\treturn 1\n}\n")
+	w.write("work/lib/lib_test.go", "package lib\n\nimport \"testing\"\n\nfunc TestNothing(t *testing.T) {}\n")
+	w.write("work/main.go", "package main\n\nimport \"m/lib\"\n\nfunc main() { _ = lib.Sign(1) }\n")
+	w.write("work/main_test.go", "package main\n\nimport (\n\t\"testing\"\n\n\t\"m/lib\"\n)\n\nfunc TestLibSign(t *testing.T) {\n\tif lib.Sign(-1) != -1 {\n\t\tt.Fatal()\n\t}\n}\n")
+	w.git("rm", "-q", "-f", "tagged_test.go")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "two packages")
+	got, err = w.sdlc("", "mutate", "--minutes=5")
+	if err != nil || strings.Contains(got, "TestLibSign:") || !strings.Contains(got, "it imports this module's other packages") || !strings.Contains(got, "TestNothing: no mutant needs it: it killed none of 1") {
+		t.Errorf("the importing package is left out and lib judged: got %v:\n%s", err, got)
+	}
 }
