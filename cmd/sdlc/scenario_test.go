@@ -4886,7 +4886,7 @@ func TestScenarioMutate(t *testing.T) {
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "two packages")
 	got, err = w.sdlc("", "mutate", "--minutes=5")
-	if err != nil || strings.Contains(got, "TestLibSign:") || !strings.Contains(got, "it imports another package of this module with ifs") || !strings.Contains(got, "TestNothing: no mutant needs it: it killed none of 1") {
+	if err != nil || strings.Contains(got, "TestLibSign:") || !strings.Contains(got, "it imports another package of this repo with ifs") || !strings.Contains(got, "TestNothing: no mutant needs it: it killed none of 1") {
 		t.Errorf("the importing package is left out and lib judged: got %v:\n%s", err, got)
 	}
 
@@ -4911,7 +4911,20 @@ func TestScenarioMutate(t *testing.T) {
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "nested module")
 	got, err = w.sdlc("", "mutate", "--minutes=5")
-	if err != nil || strings.Contains(got, "TestGuardsLib:") || !strings.Contains(got, "sub/app: it imports another package of this module with ifs") {
+	if err != nil || strings.Contains(got, "TestGuardsLib:") || !strings.Contains(got, "sub/app: it imports another package of this repo with ifs") {
 		t.Errorf("a nested module's importing package is left out: got %v:\n%s", err, got)
+	}
+
+	// And for a module of this repo reached by a replace.
+	w.git("rm", "-q", "-r", "-f", "sub/lib", "sub/go.mod")
+	w.write("work/sub/go.mod", "module app\n\ngo 1.24\n\nrequire lib v0.0.0\n\nreplace lib => ../lib\n")
+	w.write("work/lib/go.mod", "module lib\n\ngo 1.24\n")
+	w.write("work/lib/lib.go", "package lib\n\nfunc Sign(x int) int {\n\tif x < 0 {\n\t\treturn -1\n\t}\n\treturn 1\n}\n")
+	w.write("work/sub/app/app_test.go", "package app\n\nimport (\n\t\"testing\"\n\n\t\"lib\"\n)\n\nfunc TestGuardsLib(t *testing.T) {\n\tif lib.Sign(-1) != -1 {\n\t\tt.Fatal()\n\t}\n}\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "replaced module")
+	got, err = w.sdlc("", "mutate", "--minutes=5")
+	if err != nil || strings.Contains(got, "TestGuardsLib:") || !strings.Contains(got, "sub/app: it imports another package of this repo with ifs") {
+		t.Errorf("a package importing a replaced module of this repo is left out: got %v:\n%s", err, got)
 	}
 }

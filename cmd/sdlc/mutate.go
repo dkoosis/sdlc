@@ -119,7 +119,7 @@ func (m Mutate) run(ctx context.Context, out io.Writer) error {
 			continue
 		}
 		if others {
-			leaveOut("it imports another package of this module with ifs of its own, whose mutants its tests never meet, so it is left out")
+			leaveOut("it imports another package of this repo with ifs of its own, whose mutants its tests never meet, so it is left out")
 			continue
 		}
 		took := time.Now()
@@ -465,11 +465,11 @@ func (m mutant) runShort(ctx context.Context, dir string) ([]string, error) {
 func anyOf(names []string) string { return "^(" + strings.Join(names, "|") + ")$" }
 
 // importsMutants says whether the package at rel under root, or its tests,
-// import another package of the module that holds ifs. Mutants run only on
+// import another package in this repo that holds ifs, in any module. Mutants run only on
 // their own directory's tests, so such a test may guard code whose mutants it
 // never meets. An imported package with no ifs has none to miss.
 func importsMutants(ctx context.Context, root, rel string, ifs map[string]bool) (bool, error) {
-	cmd := exec.CommandContext(ctx, "go", "list", "-deps", "-test", "-f", "{{if and .Module .Module.Main}}{{.Dir}}{{end}}", ".")
+	cmd := exec.CommandContext(ctx, "go", "list", "-deps", "-test", "-f", "{{.Dir}}", ".")
 	cmd.Dir = filepath.Join(root, rel)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -482,7 +482,7 @@ func importsMutants(ctx context.Context, root, rel string, ifs map[string]bool) 
 	for line := range strings.Lines(string(out)) {
 		dir, err := filepath.EvalSymlinks(strings.TrimSpace(line))
 		if err != nil {
-			continue // a blank line, for a package outside the module
+			continue // a blank line, for a package with no directory
 		}
 		dep, err := filepath.Rel(root, dir)
 		if err == nil && dep != rel && ifs[dep] {
