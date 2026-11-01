@@ -996,8 +996,11 @@ func spawn(ctx context.Context, dir string, argv []string, in string, log io.Wri
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = dir // "" is this checkout
 	cmd.Env = append(os.Environ(),
-		"SDLC_HEADLESS=1",                        // its banner stays quiet; no one reads it
-		"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0", // else claude -p kills a background ship 10 minutes after the last turn: the limits above end it (rypz.7)
+		"SDLC_HEADLESS=1", // its banner stays quiet; no one reads it
+		// claude -p stops background tasks 10 minutes after the last turn, which killed
+		// rypz.7's ship mid-review. 25 minutes is past the longest silence in a ship (17)
+		// and short of Silence, so a hung task still ends in a normal exit, not a silence stop.
+		"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=1500000",
 	)
 	// It runs in its own process group, so at the limit the tools it started
 	// are asked to end with it, and after WaitDelay stop waiting for them.

@@ -1959,8 +1959,8 @@ func sweepMergesAndBuilds(t *testing.T) {
 	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), `--strict-mcp-config --settings {"enabledPlugins":{"boot@cc-plugins":false}}`) {
 		t.Errorf("the builder was not started without the plugins it does not use: %s", a)
 	}
-	if h, _ := os.ReadFile(w.dir + "/bgwait"); string(h) != "0\n" {
-		t.Errorf("a builder's background ship must outlive claude -p's wait, so the ceiling is 0, got %q", h)
+	if h, _ := os.ReadFile(w.dir + "/bgwait"); string(h) != "1500000\n" {
+		t.Errorf("a builder's background ship must outlive claude -p's wait, and a hung task end before the silence limit: ceiling %q", h)
 	}
 	if h, _ := os.ReadFile(w.dir + "/headless"); string(h) != "1\n" {
 		t.Errorf("the builder was not told it is headless: %q", h)
