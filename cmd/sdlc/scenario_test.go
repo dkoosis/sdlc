@@ -2632,8 +2632,8 @@ func TestScenarioSweepTimeLimit(t *testing.T) {
 }
 
 // A builder that opened its PR and then hangs behind a background task is
-// stopped and kept like any other: it may hold a commit it never pushed, so the
-// sweep does not merge its PR on its word. The PR stays open for the next round.
+// stopped and kept like any other: it may hold a commit it never pushed, so this
+// round does not merge its PR on its word. The PR stays open for a later one.
 func TestScenarioSweepShippedThenHung(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic()
