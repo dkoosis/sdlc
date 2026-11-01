@@ -851,7 +851,7 @@ func record(name string, err, cause error, cost float64) {
 }
 
 // stoppedCost is the line --outcomes prints of the cost of runs the time
-// limit stopped, as a share of all builder cost, from the runs file; "" when
+// limit or silence stopped, as a share of all builder cost, from the runs file; "" when
 // no run is recorded.
 func stoppedCost() string {
 	data, _ := os.ReadFile(runsFile())
@@ -864,7 +864,7 @@ func stoppedCost() string {
 		}
 		n++
 		all += r.Cost
-		if r.Outcome == "limit" {
+		if r.Outcome == "limit" || r.Outcome == "silent" { // R18: a silence stop counts like a limit stop
 			stopped++
 			lost += r.Cost
 		}

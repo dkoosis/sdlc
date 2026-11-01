@@ -2513,8 +2513,8 @@ exec sleep 1000`)
 
 // Each builder run leaves one line in the runs file, which a later run of its
 // bead does not overwrite as it does the log: a run the limit stopped, priced
-// from the usage its stream shows, the rebuild of its bead, the merge of that
-// bead's PR and each of a PR's fix rounds count once each, and --outcomes
+// from the usage its stream shows, the rebuild of its bead, a silence stop,
+// the merge of that bead's PR and each of a PR's fix rounds count once each, and --outcomes
 // prints what the stopped run cost as a share of all (sdlc-rypz.12).
 func TestScenarioSweepRecordsEveryRun(t *testing.T) {
 	w := newWorld(t)
@@ -2527,7 +2527,9 @@ case $n in
 0) printf '%s\n' '{"type":"assistant","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":100000,"output_tokens":5000},"content":[{"type":"text","text":"Working."}]}}'
    exec sleep 1000;;
 1) printf '%s\n' '{"type":"result","duration_ms":1000,"total_cost_usd":1.00,"result":"built"}';;
-2) bd close `+epic+` >/dev/null;;
+2) printf '%s\n' '{"type":"assistant","message":{"id":"m2","model":"claude-opus-5-5","usage":{"input_tokens":100000,"output_tokens":5000},"content":[{"type":"text","text":"Working."}]}}'
+   exec sleep 1000;;
+3) bd close `+epic+` >/dev/null;;
 *) printf '%s\n' '{"type":"result","duration_ms":1000,"total_cost_usd":0.50,"result":"fixed"}';;
 esac`)
 	sweep := func(args ...string) {
@@ -2536,8 +2538,9 @@ esac`)
 			t.Fatalf("sweep %v: %v\n%s", args, err, got)
 		}
 	}
-	sweep("--minutes", "0.01") // the stop
-	sweep("--minutes", "1")    // the rebuild
+	sweep("--minutes", "0.01")                 // the stop
+	sweep("--minutes", "1")                    // the rebuild
+	sweep("--silence", "1s", "--minutes", "1") // a silence stop counts like the limit's
 	w.write("gh/pr-list-merged", `[{"number":180,"title":"feat: it","baseRefName":"main","body":"Closes: `+bead+`\n"}]`)
 	sweep("--minutes", "1") // the merge: the sweep closes the bead and checks its epic
 	w.branch()
@@ -2555,11 +2558,11 @@ esac`)
 		must(t, json.Unmarshal([]byte(line), &r))
 		got = append(got, fmt.Sprintf("%s %s %.2f", r.Bead, r.Outcome, r.Cost))
 	}
-	if want := []string{bead + " limit 0.50", bead + " done 1.00", epic + "-check done 0.00", "pr-5 done 0.50", "pr-5 done 0.50"}; !slices.Equal(got, want) {
+	if want := []string{bead + " limit 0.50", bead + " done 1.00", bead + " silent 0.50", epic + "-check done 0.00", "pr-5 done 0.50", "pr-5 done 0.50"}; !slices.Equal(got, want) {
 		t.Errorf("runs file:\n%s\nwant %v", runs, want)
 	}
 	out, err := w.sdlc("", "--outcomes")
-	if want := "builder runs stopped at the limit: 1 of 5, $0.50, 20% of $2.50 builder cost\n"; err != nil || !strings.Contains(out, want) {
+	if want := "builder runs stopped at the limit: 2 of 6, $1.00, 33% of $3.00 builder cost\n"; err != nil || !strings.Contains(out, want) {
 		t.Errorf("--outcomes: %v\n%s\nwant the line %q", err, out, want)
 	}
 }
