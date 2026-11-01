@@ -352,9 +352,10 @@ func inParallel(n int, f func(i int) error) error {
 	return nil
 }
 
-// prePush finds, in a PR body's Pre-push review section (Ship.review),
-// the read's model, whether it read in a scratch copy, its cost and findings,
-// how many were fixed and declined, and how many have a failing test.
+// prePush finds, in a PR body's Pre-push review section (Ship.review), for
+// each mode the branch's reads ran in: the model, whether it read in a scratch
+// copy, its cost and findings, how many were fixed and declined, and how many
+// have a failing test.
 var prePush = regexp.MustCompile(`(?m)^\w+(` + regexp.QuoteMeta(proofMark) + `)?, \$(\d+\.\d+): (\d+) findings, (\d+) fixed, (\d+) declined(?:, (\d+) with a failing test)?`)
 
 // prePushName is what --outcomes calls the pre-push review, and proofReader
@@ -365,7 +366,8 @@ const (
 	proofReader = prePushName + proofMark
 )
 
-// prePushBy is who wrote the Pre-push review section in m, a match of prePush.
+// prePushBy is who wrote the line of the Pre-push review section in m, a match
+// of prePush.
 func prePushBy(m []string) string {
 	if m[1] != "" {
 		return proofReader
@@ -510,7 +512,7 @@ func count(prs, all []pr, remarks map[int][]remark, commits map[int][]change) ta
 				cost[name] += dollars
 			}
 		}
-		if m := prePush.FindStringSubmatch(p.Body); m != nil {
+		for _, m := range prePush.FindAllStringSubmatch(p.Body, -1) {
 			dollars, _ := strconv.ParseFloat(m[2], 64)
 			n, _ := strconv.Atoi(m[3])
 			fixed, _ := strconv.Atoi(m[4])
@@ -654,7 +656,7 @@ func reviewers(p pr, rs []remark) []string {
 	for _, s := range p.Comments {
 		add(reviewedBy(pr{Comments: []say{s}}))
 	}
-	if m := prePush.FindStringSubmatch(p.Body); m != nil {
+	for _, m := range prePush.FindAllStringSubmatch(p.Body, -1) {
 		add(prePushBy(m))
 	}
 	for _, r := range rs {

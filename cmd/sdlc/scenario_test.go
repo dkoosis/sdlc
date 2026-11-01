@@ -1275,6 +1275,112 @@ exec `+realGit+` "$@"`)
 	}
 }
 
+// A branch's reads can switch between proof and read-only, as a scratch copy
+// fails or the rating moves. The section then has a line per mode, whose cost and
+// findings come from that mode's reads alone, with a finding two modes both read
+// counted in each, and --outcomes reads both lines back (sdlc-rypz.8). A file
+// from before the modes counts toward the mode of the read that finds it.
+func TestScenarioShipCountsEachModeApart(t *testing.T) {
+	realGit, err := exec.LookPath("git")
+	must(t, err)
+	const (
+		proved = `{"path":"a.go","line":10,"severity":"P2","title":"X","body":"x","failing":"TestX: a.go:10 got 1 want 0"}`
+		a      = `{"path":"a.go","line":10,"severity":"P2","title":"X","body":"x"}`
+		b      = `{"path":"b.go","line":10,"severity":"P2","title":"Y","body":"y"}`
+	)
+	tests := []struct {
+		name          string
+		noCopy        [2]bool // whether each read has no scratch copy
+		first, second string
+		fix           bool
+		despite       string
+		section       string
+		outcomes      []string
+	}{
+		{
+			name: "proof, then read-only", noCopy: [2]bool{false, true}, first: proved, second: b, fix: true, despite: "Y: it stands",
+			section: "opus+test, $0.12: 1 findings, 1 fixed, 0 declined, 1 with a failing test\nopus, $0.30: 1 findings, 0 fixed, 1 declined\nrated medium",
+			outcomes: []string{
+				"pre-push, on 1 PRs it reviewed (#7 to #7): 1 findings, 0 addressed (0%), 1 declined, $0.30 for none addressed\n",
+				"pre-push+test, on 1 PRs it reviewed (#7 to #7): 1 findings, 1 addressed (100%), 0 declined, $0.12 per addressed finding, 1 with a failing test\n",
+			},
+		},
+		{
+			name: "read-only, then proof", noCopy: [2]bool{true, false}, first: a, second: b, fix: true, despite: "Y: it stands",
+			section: "opus+test, $0.30: 1 findings, 0 fixed, 1 declined, 0 with a failing test\nopus, $0.12: 1 findings, 1 fixed, 0 declined\nrated medium",
+			outcomes: []string{
+				"pre-push, on 1 PRs it reviewed (#7 to #7): 1 findings, 1 addressed (100%), 0 declined, $0.12 per addressed finding\n",
+				"pre-push+test, on 1 PRs it reviewed (#7 to #7): 1 findings, 0 addressed (0%), 1 declined, $0.30 for none addressed, 0 with a failing test\n",
+			},
+		},
+		{
+			name: "both read one finding", noCopy: [2]bool{false, true}, first: a, second: a, despite: "X: it stands",
+			section: "opus+test, $0.12: 1 findings, 0 fixed, 1 declined, 0 with a failing test\nopus, $0.30: 1 findings, 0 fixed, 1 declined\nrated medium",
+		},
+		{
+			name: "the same mode twice is one line", first: a, second: b, fix: true, despite: "Y: it stands",
+			section: "opus+test, $0.42: 2 findings, 1 fixed, 1 declined, 0 with a failing test\nrated medium",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w, bead := proofWorld(t, tt.first, true)
+			w.script("git", `if [ -e "$WORLD/no-copy" ]; then case "$*" in *sdlc-proof-*) [ "$1 $2" = "worktree add" ] && { echo refused >&2; exit 1; };; esac; fi
+exec `+realGit+` "$@"`)
+			copies := func(read int) {
+				_ = os.Remove(w.dir + "/no-copy")
+				if tt.noCopy[read] {
+					w.write("no-copy", "")
+				}
+			}
+			copies(0)
+			args := []string{"ship", "--closes", bead, "--title", "feat: ship gates the push"}
+			if got, err := w.sdlc(proofBody, args...); err == nil {
+				t.Fatalf("the first read's P2 did not stop the push:\n%s", got)
+			}
+			if tt.fix {
+				w.fixed("a.go")
+			}
+			copies(1)
+			readAnswers(w, 0.30, tt.second)
+			if got, err := w.sdlc(proofBody, append(args, "--despite", tt.despite)...); err != nil {
+				t.Fatalf("the declined finding stopped the push: %v\n%s", err, got)
+			}
+			body, err := os.ReadFile(w.dir + "/gh/body")
+			must(t, err)
+			if _, s, _ := strings.Cut(string(body), "## Pre-push review\n\n"); !strings.HasPrefix(s, tt.section) {
+				t.Errorf("the section:\n%s\nwant it to start:\n%s", s, tt.section)
+			}
+			if tt.outcomes == nil {
+				return
+			}
+			merged, _ := json.Marshal([]map[string]any{{"number": 7, "title": "feat: it", "mergedAt": time.Now().Add(-time.Hour).Format(time.RFC3339), "body": string(body)}})
+			w.write("gh/pr-list-merged", string(merged))
+			w.script("git", "exec "+realGit+` "$@"`)
+			out, err := w.sdlc("", "--outcomes")
+			if err != nil {
+				t.Fatalf("--outcomes: %v\n%s", err, out)
+			}
+			for _, want := range tt.outcomes {
+				if !strings.Contains(out, want) {
+					t.Errorf("--outcomes lacks %q:\n%s", want, out)
+				}
+			}
+		})
+	}
+	t.Run("a file from before the modes", func(t *testing.T) {
+		w, bead := proofWorld(t, b, true)
+		w.write("state/sdlc/review/"+bead+"-gate.answered", `{"Spent":0.12,"Seen":[{"Path":"a.go","Line":10,"Titles":["X"],"Open":true}]}`)
+		if got, err := w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push", "--despite", "Y: it stands"); err != nil {
+			t.Fatalf("the declined finding stopped the push: %v\n%s", err, got)
+		}
+		const want = "## Pre-push review\n\nopus+test, $0.24: 2 findings, 1 fixed, 1 declined, 0 with a failing test\nrated medium"
+		if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), want) {
+			t.Errorf("the body:\n%s\nwant %s", body, want)
+		}
+	})
+}
+
 // Ship knows a pre-push finding across reads by its file and nearby line,
 // not its title, which a pre-push reviewer rewords: it counts each fixed once
 // (sdlc-hqn), and a --despite declines it however it is worded, but not a
