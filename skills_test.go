@@ -96,16 +96,16 @@ func frontmatter(s string) (name, desc string) {
 	return name, desc
 }
 
-// CI runs the scenarios on each PR: make audit, not skipped for pull_request (R40).
-func TestCheckRunsTheScenariosOnPRs(t *testing.T) {
+// CI runs the scenarios daily and on demand, not on a PR or a push (R40).
+func TestScenariosRunDailyNotOnPRs(t *testing.T) {
 	b, err := os.ReadFile(".github/workflows/check.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, after, ok := strings.Cut(string(b), "- run: make audit")
 	cond, _, _ := strings.Cut(after, "\n      - ")
-	if !ok || !strings.Contains(string(b), "pull_request:") || !strings.Contains(cond, "github.event_name != 'push'") {
-		t.Errorf("check.yml does not run make audit on pull_request:\n%s", cond)
+	if !ok || !strings.Contains(cond, "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'") {
+		t.Errorf("check.yml runs make audit on more than the schedule and by hand:\n%s", cond)
 	}
 }
 

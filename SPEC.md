@@ -275,9 +275,9 @@ Check: `TestBuildPrompt` finds the rule in what a builder is told, and `TestSkil
 
 Check: `TestBuildPrompt` and `TestSkillsCarryTheBoundaryRule` find the rule where builders and reviewers read it; the pre-push review reports a fake that breaks it as `under:` in its clause's verdict.
 
-**R40.** CI MUST run the scenario tests on every PR while they catch what `make check` misses.
+**R40.** CI MUST run the scenario tests daily on main and on demand, and MUST NOT run them on each PR: they take about 4 minutes, and a batch of PRs would pay that for each (dk, 2026-10-31).
 
-Check: `TestCheckRunsTheScenariosOnPRs`: `.github/workflows/check.yml` runs `make audit` on `pull_request`, and the PR's check run shows it. REVIEWERS.md, Scenario tests on PRs, says how the count is made after 30 PRs.
+Check: `TestScenariosRunDailyNotOnPRs`: `.github/workflows/check.yml` runs `make audit` on `schedule` and `workflow_dispatch` only. A failed daily run makes "fix main" the banner's next step until the next push run finishes; GitHub's failed-run email reaches dk either way.
 
 **R41.** A mutation run MUST check a repo's tests on the daily audit's schedule and on a push that grows the test lines by 100 or more, and report as findings the tests no mutant needs, deleting none. A test `-short` skips is the boundary the rest are read against, and MUST NOT be judged. `make check` MUST NOT run it.
 
