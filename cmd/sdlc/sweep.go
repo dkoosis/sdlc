@@ -636,8 +636,8 @@ type event struct {
 	Cost       *float64 `json:"total_cost_usd"` // null when the builder cannot say
 }
 
-// narrate prints what the builder says as it says it, each cut to one short
-// line, dimmed, and returns how long it ran and what it cost, or "" when it
+// narrate prints what the builder says as it says it, each cut to its first
+// line, whole, and dimmed, and returns how long it ran and what it cost, or "" when it
 // printed no result, its answer, and what it cost; a cost it does not know
 // is left out, not shown as $0, and counts 0. Tool calls are not shown;
 // there are too many.
@@ -650,7 +650,7 @@ func narrate(stream io.Reader, out io.Writer) (took, result string, cost float64
 			continue
 		}
 		for _, c := range e.Message.Content {
-			line := firstLine(c.Text, 99)
+			line, _, _ := strings.Cut(strings.TrimSpace(c.Text), "\n") // whole: a clipped line hides what the builder decided
 			if e.Type == "assistant" && c.Type == "text" && line != "" {
 				_ = write(out, "  "+bannerStyle().dim(line)+"\n") // the closing line still prints
 			}

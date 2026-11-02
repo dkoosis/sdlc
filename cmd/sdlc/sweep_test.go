@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"os"
@@ -91,6 +92,17 @@ func TestToBuild(t *testing.T) {
 func TestNarrateUnknownCost(t *testing.T) {
 	if got, _, cost := narrate(strings.NewReader(`{"type":"result","duration_ms":61000,"total_cost_usd":null}`), io.Discard); got != " (1m1s)" || cost != 0 {
 		t.Errorf("got %q %v", got, cost)
+	}
+}
+
+// A builder's line prints whole, however long; only its later lines are left
+// out, so what it decided is never cut off mid-sentence.
+func TestNarrateWholeLine(t *testing.T) {
+	long := strings.Repeat("word ", 40) + "so I'll rerun it later."
+	var out bytes.Buffer
+	narrate(strings.NewReader(`{"type":"assistant","message":{"content":[{"type":"text","text":"`+long+`\nsecond"}]}}`), &out)
+	if !strings.Contains(out.String(), "so I'll rerun it later.") || strings.Contains(out.String(), "second") {
+		t.Errorf("got %q", out.String())
 	}
 }
 
