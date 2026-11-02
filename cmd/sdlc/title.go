@@ -58,8 +58,9 @@ func (t Title) run(ctx context.Context, out io.Writer) int {
 // read gave, or a title that passed or was declined, passes with no model
 // run, so a ship refused later, by its review, keeps its title; any other
 // title is read with the last flag, so the reader judges it against its own
-// suggestion. After maxTitleFlags flags on the branch, any title passes with
-// no model run (dk, 2026-11-01). A zero last keeps nothing.
+// suggestion. The title last flagged is flagged again with no model run, and
+// after maxTitleFlags flags on the branch, any other title passes with no
+// model run (dk, 2026-11-01). A zero last keeps nothing.
 func readTitle(ctx context.Context, parent, title string, last flagFile) (said string, flagged bool) {
 	epic := "none"
 	if parent != "" {
@@ -77,6 +78,9 @@ func readTitle(ctx context.Context, parent, title string, last flagFile) (said s
 		return fmt.Sprintf("cold read: $0.00, %s: not flagged: the last read on this branch gave or passed it\n", coldReadModel), false
 	}
 	prior, _ := last.read()
+	if prior.Reason != "" && prior.Title == title { // the same objection, unpaid: it is no new one
+		return fmt.Sprintf("cold read: $0.00, %s: flagged: %s\n", coldReadModel, prior.Reason), true
+	}
 	if prior.Flags >= maxTitleFlags {
 		last.settle(title)
 		return fmt.Sprintf("cold read: $0.00, %s: not read: %d flags on this branch are all a title gets\n", coldReadModel, maxTitleFlags), false
@@ -100,11 +104,7 @@ func readTitle(ctx context.Context, parent, title string, last flagFile) (said s
 	}
 	for _, f := range flags { // one title, so a flag under any id is its
 		said += "flagged: " + f.Reason + "\n"
-		n := prior.Flags
-		if prior.Title != title { // the same title flagged again is no new objection
-			n++
-		}
-		last.keep(flaggedTitle{Title: title, Reason: f.Reason, Better: f.Better, Flags: n})
+		last.keep(flaggedTitle{Title: title, Reason: f.Reason, Better: f.Better, Flags: prior.Flags + 1})
 	}
 	return said, true
 }

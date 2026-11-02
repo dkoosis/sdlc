@@ -917,7 +917,7 @@ func TestScenarioShipReadsTitle(t *testing.T) {
 		t.Errorf("prompt: %s", p)
 	}
 	got, err = w.sdlc(shape, "ship", "--closes", bead, "--title", "docs: a change is done once a non-builder verifies it", "--despite", "title: dk chose it")
-	if err != nil || !strings.HasPrefix(got, "cold read: $0.04, fable: flagged: rule 5: non-builder is made up; declined: dk chose it\n") {
+	if err != nil || !strings.HasPrefix(got, "cold read: $0.00, fable: flagged: rule 5: non-builder is made up; declined: dk chose it\n") {
 		t.Fatalf("--despite did not decline the title: %v\n%s", err, got)
 	}
 	w.git("push", "-q", "origin", "--delete", bead+"-title")
@@ -964,7 +964,8 @@ func TestScenarioTitle(t *testing.T) {
 }
 
 // A branch's titles take two flags: the third title ships with no model run,
-// and says so, and a retitle after a --despite does not reset the count.
+// and says so; a flagged title sent again is refused unread, and a retitle
+// after a --despite does not reset the count.
 func TestScenarioTitleTakesTwoFlags(t *testing.T) {
 	const shape = "Ship reads the title.\n\nMeets R1.\n\n- [x] ship reads the title. `TestShip`\n"
 	w := newWorld(t)
@@ -984,6 +985,9 @@ func TestScenarioTitleTakesTwoFlags(t *testing.T) {
 	}
 	if _, err := ship("second wording"); err == nil {
 		t.Fatal("the second flag did not refuse")
+	}
+	if got, err := ship("second wording"); err == nil || !strings.HasPrefix(got, "cold read: $0.00, fable: flagged: rule 5: made up.\n") {
+		t.Fatalf("the flagged title sent again was not refused: %v\n%s", err, got)
 	}
 	got, err := ship("third wording")
 	if err != nil || !strings.HasPrefix(got, "cold read: $0.00, fable: not read: 2 flags on this branch are all a title gets\n") {
