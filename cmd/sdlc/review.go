@@ -1120,6 +1120,8 @@ func reviewNotes(prs []pr, now time.Time) (notes []string, ack func(hidden []str
 		switch {
 		case len(rotation) == 0:
 			line = b.String() + ": sdlc asks no bot"
+		case b.name == pi.name: // not in the rotation: no next bot follows it
+			line = b.String() + ": sdlc has no stand-in reviewer until then"
 		case b.kind == silentBench || page(b.name) == "":
 			line = b.String() + ": sdlc asks the next bot in turn until then"
 		case b.kind == unpaidBench:
