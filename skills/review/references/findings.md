@@ -10,9 +10,12 @@ The incidents behind them are in this file's history, up to commit 76f184b.
 - A failed read taken as an empty value, then a permanent action on the default: an epic bd could not show became "no epic".
 - A miss taken as proof of absence, with no check that the place looked is right: a note renamed in Obsidian read as the user's "no".
 - A refusal read as the answer it hides: any non-zero exit from a check became "worktree held", with a plausible reason.
+- A refused write dropped as done: bd would not close a bead another actor held, so a merged PR left it open and the sweep stalled.
 - Presence asked by a proxy key: asking whether a branch is held, not whether a session is in the worktree.
 - State read back from an error's wording, or one sentinel for every failure: a missing file and a broken one get the same words; every probe error reads as "check the connection".
 - A model's free-text answer matched word for word against a stored string.
+- A model's JSON taken as parsed with no check of the field that decides: an answer with no `verdict` read as a refusal with an empty reason.
+- A running total labelled by the latest run's kind, where earlier runs were of another: all a branch's cost put under its last read's mode.
 - A partial write read as nothing sent: a write refused after earlier packets landed was marked failed.
 - A CLI's wait that returns at once right after a write (no checks registered yet), read as done.
 - The first match in an unordered slice, where the rule wants the extreme; one entry per install read as one per name, so the last wins.
@@ -27,9 +30,12 @@ The incidents behind them are in this file's history, up to commit 76f184b.
 - A check-then-insert with the database enforcing only another key: two connects both linked one vendor.
 - A state found for display and never written back; one value written by two places from different starts; a function that prints one string and records another.
 - A model check with no memory of its last verdict: each run flags the fix the last run suggested, and the loop never settles.
+- A model check free to refuse without limit: each new wording draws a new objection, and a title went through five.
 - A step reported before the step that can fail: a success page written before the token swap; a callback handed on before its state is checked or its page is written.
 - A repair run after the check it should clear the way for.
 - A timeout meant for one phase that wraps the whole loop; a human step inside one blocking call the host can cut short.
+- A fixed time limit on work that grows with its input: a review of 1,753 test lines hit its 10 minutes, and the PR shipped unreviewed.
+- A child watched only by its total time, so a hung one sits until the whole limit ends.
 - A child process left in the caller's process group, a child never waited on, or a stop-signal hold that ends before the caller's post-send work does.
 - A score or gate that hangs on a network call under a latency budget, so two runs of one build disagree.
 
