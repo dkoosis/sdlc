@@ -290,13 +290,14 @@ Check: `TestScenarioMutate` shows a test that shares its kills with another or w
 - It MUST then build the beads the report would name next, one at a time, each through to a PR, within its limits on beads, minutes and dollars.
 - It MUST NOT merge a PR dk reviews, but MUST have a builder answer its bot's findings before it is his, as for any PR.
 - It MUST NOT fix a PR that goes to dk alone (R35).
+- It MUST NOT merge a PR whose local branch holds commits its head lacks, or a local branch it cannot compare with its head, and MUST say so in the PR's line.
 - It MUST NOT build a bead that waits on a question.
 - A bead with an estimate MUST get a builder limit of that estimate, and when that estimate is more than `-t` has left the sweep MUST skip the bead, say so in a line, and go on. A bead with no estimate MUST get `--minutes`, 30 by default, or what `-t` has left if shorter.
 - A builder given more than 30 minutes that prints nothing for 30 minutes MUST be stopped with what it started, and the sweep MUST say it went silent and go on; a builder given 30 minutes or less meets its time limit first. This stop MUST keep its work and count as a stop at the time limit does.
 - A builder stopped at the time limit MUST leave its changes as a wip commit on the bead's branch and a note on the bead of what it had done; the next builder of that bead MUST start from that branch and be told the note. It MUST NOT build a bead stopped there twice, and MUST name it for a session. A builder fixing a PR stopped there MUST leave its changes as a wip commit on the PR's branch, and the next builder of that PR MUST be told of it; after two such commits it MUST NOT run a builder on that PR, and MUST name it for a session.
 - It MUST print one line for each PR and bead: what it did, or why it did not.
 
-Check: `TestSweepStep`, `TestToBuild`, `TestScenarioSweep`, `TestScenarioSweepUpdatesBehind`, `TestScenarioSweepAnswersFindings`, `TestScenarioSweepKeepsRoundsAcrossBeads`, `TestScenarioSweepTimeLimit`, `TestScenarioSweepKeepsStoppedWork`, `TestScenarioSweepKeepsStoppedFix`, `TestScenarioSweepStoppedMidRebase`, `TestScenarioSweepShorterThanLimit`, `TestScenarioSweepSilentBuilder`, `TestRunBuilderStopsChildren`, `TestScenarioSweepPassesOverSilentBot` and `TestScenarioSweepBenchesOnLimitNotice`.
+Check: `TestSweepStep`, `TestToBuild`, `TestScenarioSweep`, `TestScenarioSweepUpdatesBehind`, `TestScenarioSweepAnswersFindings`, `TestScenarioSweepKeepsRoundsAcrossBeads`, `TestScenarioSweepTimeLimit`, `TestScenarioSweepKeepsStoppedWork`, `TestScenarioSweepKeepsStoppedFix`, `TestScenarioSweepHoldsUnpushedCommits`, `TestScenarioSweepStoppedMidRebase`, `TestScenarioSweepShorterThanLimit`, `TestScenarioSweepSilentBuilder`, `TestRunBuilderStopsChildren`, `TestScenarioSweepPassesOverSilentBot` and `TestScenarioSweepBenchesOnLimitNotice`.
 
 **R25.** `sdlc --outcomes` MUST show the rework rate for PRs built from new-shape beads apart from older ones.
 
