@@ -41,9 +41,9 @@ agy, like pi, never reads a client repo (decision 2363449bae7a, added 2026-10-31
 
 Pi is the last reader, and not preferred (decision 2363449bae7a, SPEC.md R35): it reads a PR only where the Claude review stands in, every bot in the rotation is benched or passed over for its silence on that PR, and Claude's week is spent or its read failed. It is in no rotation: a `pi` line there is skipped, so it takes no turn. It reads Kimi k3 first and DeepSeek v4 pro if Kimi fails, in a locked worktree that is then removed, and posts one review. A client repo, or a checkout whose origin cannot be read, runs no pi. There, or when both models fail, the PR gets one comment starting `No reviewer was free`, with each bench and why, and what the failed reads cost, in place of the merge's note. Those dollars show there and in the sweep's spend, not in `--outcomes`, which reads a posted review. `SDLC_LIVE_PI=1 go test -run TestLivePi ./cmd/sdlc` runs the real ones on a real diff.
 
-## Scenario tests on PRs
+## Scenario tests
 
-`make audit` runs on each PR from 2026-10-31, on trial (SPEC.md R40): it adds about 4 minutes before merge, so it stays only while it catches what `make check` misses. After 30 merged PRs, count the PR runs of check.yml where `make check` passed and `make audit` failed: `gh run list --workflow check.yml --event pull_request --status failure --limit 200 --json databaseId,headBranch`, then `gh run view <id> --json jobs` on each. A failure a rerun cleared shows as a success, so it is not counted. None means take `make audit` and its bd step back out of `pull_request`; it still runs daily on main. The result goes here with its number.
+`make audit` runs daily on main and on demand, not on each PR (SPEC.md R40, dk 2026-10-31: it was overkill beside a batch of PRs). The trial from 2026-10-31 ended early at dk's word: 38 PR runs of check.yml, none failed. A failure a rerun cleared shows as a success, so that count can miss one.
 
 ## The pre-push review's proof tests
 
