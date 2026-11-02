@@ -994,7 +994,7 @@ func TestScenarioShipReadsTitle(t *testing.T) {
 	again()
 	before = reads() // a ship refused later keeps the why it was given
 	if got, err := ship(title, "--despite", "title: dk chose it"); err != nil || !strings.HasPrefix(got, "cold read: $0.00, fable: flagged: it reads as a check, and the goal is a report; declined: dk chose it\n") || reads() != before {
-		t.Errorf("--despite on a title read before: %v\n%s", err, got)
+		t.Errorf("--despite on a title seen before: %v\n%s", err, got)
 	}
 
 	branch("elsewhere") // a flag on another branch was for other work
