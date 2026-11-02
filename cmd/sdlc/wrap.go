@@ -495,7 +495,7 @@ const coldReadLimit = 3 * time.Minute
 
 // coldRead gives each bead title written or changed since the session
 // started one cold read (readTitles) against its description, and lists each
-// title flagged, with its reason, and each style note. When the reader cannot
+// title flagged, with its reason, each style note and each title it left out. When the reader cannot
 // answer, it says so in one line; it never fails wrap.
 func coldRead(ctx context.Context, star, since string) string {
 	var beads, epics []bead
@@ -518,9 +518,12 @@ func coldRead(ctx context.Context, star, since string) string {
 	if err != nil {
 		return "cold read did not run: " + err.Error() + "\n"
 	}
-	var flagged, notes []string
+	var flagged, notes, unread []string
 	for _, b := range beads {
-		r := reads[b.ID]
+		r, ok := reads[b.ID]
+		if !ok {
+			unread = append(unread, b.ID+" "+b.Title)
+		}
 		if r.Reason != "" {
 			flagged = append(flagged, b.ID+" "+b.Title+": "+r.Reason)
 		}
@@ -528,7 +531,7 @@ func coldRead(ctx context.Context, star, since string) string {
 			notes = append(notes, b.ID+": "+r.Notes)
 		}
 	}
-	return group("titles the cold read flags", flagged) + group("style notes on titles", notes)
+	return group("titles the cold read flags", flagged) + group("style notes on titles", notes) + group("titles the cold read did not answer on", unread)
 }
 
 // titled is a title to read cold: what it names, its epic's title, or
@@ -546,9 +549,9 @@ type titleRead struct{ Reason, Notes string }
 // epic, and says what the work delivers, any word it could not place and any
 // rule the title breaks. The second sees only each reading, those words and
 // the title's goal, and flags one that would mislead dk or leave him unable
-// to tell. A title with no goal is not flagged. An answer that leaves out a
-// title is an error, for a title with no read has not passed. It returns each
-// title's read, by id, and what the reads cost.
+// to tell. A title with no goal is not flagged. It returns each title's read,
+// by id, with none for a title an answer left out, which has not passed, and
+// what the reads cost.
 func readTitles(ctx context.Context, star string, ts []titled) (map[string]titleRead, float64, error) {
 	var p strings.Builder
 	p.WriteString("You read titles cold. dk sees each title alone in a list. You know only the project's North Star and each title's epic.\n" +
@@ -583,10 +586,7 @@ func readTitles(ctx context.Context, star string, ts []titled) (map[string]title
 	p.Reset()
 	compared := 0
 	for _, t := range ts {
-		if _, ok := said[t.id]; !ok {
-			return nil, cost, fmt.Errorf("its answer has no reading of %s", t.id)
-		}
-		if strings.TrimSpace(t.goal) != "" {
+		if _, ok := said[t.id]; ok && strings.TrimSpace(t.goal) != "" {
 			fmt.Fprintf(&p, "id: %s\n%sgoal: %s\n\n", t.id, said[t.id], t.goal)
 			compared++
 		}
@@ -614,7 +614,7 @@ func readTitles(ctx context.Context, star string, ts []titled) (map[string]title
 	}
 	for _, t := range ts {
 		if strings.TrimSpace(t.goal) != "" && !judged[t.id] {
-			return nil, cost, fmt.Errorf("its answer has no verdict on %s", t.id)
+			delete(reads, t.id)
 		}
 	}
 	return reads, cost, nil

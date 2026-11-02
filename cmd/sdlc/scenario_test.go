@@ -991,6 +991,11 @@ func TestScenarioShipReadsTitle(t *testing.T) {
 	if err != nil || !strings.HasPrefix(got, "cold read: $0.06, fable: flagged: it reads as a check, and the goal is a report; declined: dk chose it\n") {
 		t.Fatalf("--despite did not decline the title: %v\n%s", err, got)
 	}
+	again()
+	before = reads() // a ship refused later keeps the why it was given
+	if got, err := ship(title, "--despite", "title: dk chose it"); err != nil || !strings.HasPrefix(got, "cold read: $0.00, fable: flagged: it reads as a check, and the goal is a report; declined: dk chose it\n") || reads() != before {
+		t.Errorf("--despite on a title read before: %v\n%s", err, got)
+	}
 
 	branch("elsewhere") // a flag on another branch was for other work
 	before = reads()
@@ -3243,7 +3248,7 @@ func TestScenarioWrapColdRead(t *testing.T) {
 	epic, plain := w.epic()
 	seat := w.bd("create", "car seat inflates a bag when the car stops fast", "--parent", epic, "--silent", "--description", "The whole car keeps its driver alive in a crash.")
 	reading, _ := json.Marshal("```json\n" + `[{"id":"` + seat + `","reads_as":"a seat","unclear":"","notes":"rule 3: cut fast"},` +
-		`{"id":"` + plain + `","reads_as":"builds it","unclear":"","notes":""},{"id":"` + epic + `","reads_as":"ships it","unclear":"","notes":""}]` + "\n```")
+		`{"id":"` + epic + `","reads_as":"ships it","unclear":"","notes":""}]` + "\n```")
 	verdict, _ := json.Marshal(`[{"id":"` + seat + `","verdict":"misleads","reason":"names the seat, a part, for the car"},{"id":"` + epic + `","verdict":"ok"}]`)
 	w.script("claude", noPlugins+`echo "$*" > "$WORLD/argv"; p=$(cat); case "$p" in
 *"You read titles cold"*) printf %s "$p" > "$WORLD/prompt"; printf '%s\n' '{"type":"result","result":`+string(reading)+`}';;
@@ -3251,8 +3256,9 @@ func TestScenarioWrapColdRead(t *testing.T) {
 esac`)
 	got, err := w.sdlc("", "wrap")
 	flagged := "titles the cold read flags:\n  " + seat + " car seat inflates a bag when the car stops fast: names the seat, a part, for the car\n" +
-		"style notes on titles:\n  " + seat + ": rule 3: cut fast"
-	if err != nil || !strings.HasSuffix(got, flagged) || strings.Contains(got, plain+" Build it:") {
+		"style notes on titles:\n  " + seat + ": rule 3: cut fast\n" +
+		"titles the cold read did not answer on:\n  " + plain + " Build it"
+	if err != nil || !strings.HasSuffix(got, flagged) {
 		t.Fatalf("got %v\n%s\nwant it to end %q", err, got, flagged)
 	}
 	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--model fable --max-budget-usd 1 --tools") || !strings.Contains(string(a), "--strict-mcp-config") {

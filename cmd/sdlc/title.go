@@ -96,7 +96,10 @@ func readTitle(ctx context.Context, parent, goal, title string) (said, reason st
 	if err != nil {
 		return said + "not read: " + err.Error() + "\n", "", false
 	}
-	r := reads["title"]
+	r, ok := reads["title"]
+	if !ok {
+		return said + "not read: its answer has no reading or verdict on it\n", "", false
+	}
 	if r.Reason == "" {
 		said += "not flagged\n"
 	} else {

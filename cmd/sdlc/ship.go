@@ -245,13 +245,13 @@ func (s Ship) checkTitle(ctx context.Context, closes []bead) (string, error) {
 	_, title, _ := strings.Cut(s.Title, ": ")
 	title = strings.TrimSpace(title)
 	parent := ""
+	if len(closes) > 0 {
+		parent = closes[0].Parent
+	}
 	var goals []string
-	for i, b := range closes {
+	for _, b := range closes {
 		if strings.EqualFold(strings.TrimSpace(b.Title), title) {
 			return fmt.Sprintf("cold read: $0.00, %s: not read: it is its bead's title\n", coldReadModel), nil
-		}
-		if i == 0 {
-			parent = b.Parent
 		}
 		goals = append(goals, b.Description)
 	}
@@ -260,7 +260,11 @@ func (s Ship) checkTitle(ctx context.Context, closes []bead) (string, error) {
 		if prior == "" {
 			return fmt.Sprintf("cold read: $0.00, %s: not flagged: read on this branch\n", coldReadModel), nil
 		}
-		return fmt.Sprintf("cold read: $0.00, %s: flagged: %s; sent again, it stands\n", coldReadModel, prior), nil
+		stands := "sent again, it stands"
+		if d, ok := s.declined("title"); ok {
+			stands = "declined: " + d
+		}
+		return fmt.Sprintf("cold read: $0.00, %s: flagged: %s; %s\n", coldReadModel, prior, stands), nil
 	}
 	said, reason, read := readTitle(ctx, parent, strings.Join(goals, "\n\n"), title)
 	if !read {
