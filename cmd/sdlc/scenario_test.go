@@ -1026,6 +1026,7 @@ func TestScenarioShipReadsTitle(t *testing.T) {
 
 	for name, answers := range map[string][2]string{ // a reader that says nothing of the title has not passed it
 		"noreading":    {`[]`, titleOK},
+		"blankreading": {`[{"id":"1","reads_as":" ","unclear":"","notes":""}]`, titleOK},
 		"noverdict":    {aReading, `[]`},
 		"blankverdict": {aReading, `[{"id":"1"}]`},
 		"oddverdict":   {aReading, `[{"id":"1","verdict":"maybe","reason":"it could go either way"}]`},

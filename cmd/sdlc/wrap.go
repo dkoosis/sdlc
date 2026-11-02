@@ -550,8 +550,8 @@ type titleRead struct{ Reason, Notes string }
 // rule the title breaks. The second sees only each reading, those words and
 // the title's goal, and flags one that would mislead dk or leave him unable
 // to tell. A title with no goal is not flagged. It returns each title's read,
-// by id, with none for a title an answer left out or gave no ok or misleads,
-// which has not passed, and what the reads cost.
+// by id, with none for a title an answer left out, gave no reading or gave no
+// ok or misleads, which has not passed, and what the reads cost.
 func readTitles(ctx context.Context, star string, ts []titled) (map[string]titleRead, float64, error) {
 	var p strings.Builder
 	p.WriteString("You read titles cold. dk sees each title alone in a list. You know only the project's North Star and each title's epic.\n" +
@@ -579,6 +579,9 @@ func readTitles(ctx context.Context, star string, ts []titled) (map[string]title
 	reads := map[string]titleRead{}
 	said := map[string]string{}
 	for _, r := range readings {
+		if strings.TrimSpace(r.ReadsAs) == "" {
+			continue // no reading to compare, so the title is left out
+		}
 		id := byID(r.ID)
 		reads[id] = titleRead{Notes: r.Notes}
 		said[id] = fmt.Sprintf("reads as: %s\ncould not place: %s\n", r.ReadsAs, cmp.Or(r.Unclear, "nothing"))
