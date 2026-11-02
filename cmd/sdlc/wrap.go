@@ -494,9 +494,9 @@ const coldReadModel = "fable"
 const coldReadLimit = 3 * time.Minute
 
 // coldRead gives each bead title written or changed since the session
-// started one cold read (readTitles) and lists each title the reader flags,
-// with its reason. When the reader cannot answer, it says so in one line; it
-// never fails wrap.
+// started one cold read (readTitles) against its description, and lists each
+// title flagged, with its reason, and each style note. When the reader cannot
+// answer, it says so in one line; it never fails wrap.
 func coldRead(ctx context.Context, star, since string) string {
 	var beads, epics []bead
 	if err := bdJSON(ctx, &beads, "list", "--all", "--updated-after", since, "--exclude-type", "event", "--limit", "0"); err != nil {
@@ -512,64 +512,113 @@ func coldRead(ctx context.Context, star, since string) string {
 	}
 	ts := make([]titled, 0, len(beads))
 	for _, b := range beads {
-		ts = append(ts, titled{b.ID, cmp.Or(epic[b.Parent], "none"), b.Title})
+		ts = append(ts, titled{b.ID, cmp.Or(epic[b.Parent], "none"), b.Description, b.Title})
 	}
-	flags, _, err := readTitles(ctx, star, ts, "")
+	reads, _, err := readTitles(ctx, star, ts)
 	if err != nil {
 		return "cold read did not run: " + err.Error() + "\n"
 	}
-	var flagged []string
+	var flagged, notes []string
 	for _, b := range beads {
-		if f, ok := flags[b.ID]; ok {
-			flagged = append(flagged, b.ID+" "+b.Title+": "+f.Reason)
+		r := reads[b.ID]
+		if r.Reason != "" {
+			flagged = append(flagged, b.ID+" "+b.Title+": "+r.Reason)
+		}
+		if r.Notes != "" {
+			notes = append(notes, b.ID+": "+r.Notes)
 		}
 	}
-	return group("titles the cold read flags", flagged)
+	return group("titles the cold read flags", flagged) + group("style notes on titles", notes)
 }
 
 // titled is a title to read cold: what it names, its epic's title, or
-// "none", and the title.
-type titled struct{ id, epic, title string }
+// "none", what the work delivers, and the title.
+type titled struct{ id, epic, goal, title string }
 
-// readTitles gives each title one cold read (nug d25515b985f5): a fresh
-// claude, started as a sweep's builder is but with no tools, sees only the
-// North Star headline, title.md's rules, each title's id and epic, and
-// earlier, an earlier read's flag the titles replace, or "". It returns the
-// flag for each title the reader flags, by id, and what the read cost.
-func readTitles(ctx context.Context, star string, ts []titled, earlier string) (map[string]titleFlag, float64, error) {
+// titleRead is what one cold read says of a title: the second reader's
+// reason when it flags the title, else "", and the first's style notes, which
+// refuse nothing.
+type titleRead struct{ Reason, Notes string }
+
+// readTitles gives each title one cold read (nug d25515b985f5), two fresh
+// claudes, started as a sweep's builder is but with no tools. The first sees
+// only the North Star headline, title.md's rules and each title's id and
+// epic, and says what the work delivers, any word it could not place and any
+// rule the title breaks. The second sees only each reading, those words and
+// the title's goal, and flags one that would mislead dk or leave him unable
+// to tell. A title with no goal is not flagged. It returns each title's read,
+// by id, and what the reads cost.
+func readTitles(ctx context.Context, star string, ts []titled) (map[string]titleRead, float64, error) {
 	var p strings.Builder
-	p.WriteString("You read titles cold. dk sees each title alone in a list and must know from it what the work delivers. You know only the project's North Star and each title's epic.\n" +
+	p.WriteString("You read titles cold. dk sees each title alone in a list. You know only the project's North Star and each title's epic.\n" +
 		"North Star: " + star + "\n" +
-		"For each title, say what you think the work delivers, and flag it when it names a part instead of the whole or breaks a rule of the guide below. A reason names the rule or shape broken and gives a better title that breaks none.\n" +
-		`Answer with JSON only, one object per title: [{"id": "...", "reads_as": "...", "flag": true, "reason": "...", "better": "..."}]; better is the better title alone, with no type in front, or "".` + "\n\n" +
-		sdlc.TitleRules + "\n" + earlier + "The titles:\n")
+		"For each title, say what you think the work delivers, name any word you could not place, and note any rule of the guide below the title breaks. A note names the rule or shape broken and may give a better title.\n" +
+		`Answer with JSON only, one object per title: [{"id": "...", "reads_as": "...", "unclear": "...", "notes": "..."}]; unclear and notes are one line each, or "".` + "\n\n" +
+		sdlc.TitleRules + "\nThe titles:\n")
 	for _, t := range ts {
 		fmt.Fprintf(&p, "%s | epic: %s | title: %s\n", t.id, t.epic, t.title)
 	}
-	answer, cost, err := askCold(ctx, p.String())
+	var readings []struct {
+		ID, Notes, Unclear string
+		ReadsAs            string `json:"reads_as"`
+	}
+	cost, err := askColdJSON(ctx, p.String(), &readings)
 	if err != nil {
 		return nil, cost, err
 	}
-	var reads []struct {
-		titleFlag
-		ID   string
-		Flag bool
+	goals := map[string]string{}
+	for _, t := range ts {
+		goals[t.id] = t.goal
 	}
-	if i, j := strings.Index(answer, "["), strings.LastIndex(answer, "]"); i < 0 || j < i || json.Unmarshal([]byte(answer[i:j+1]), &reads) != nil {
-		return nil, cost, fmt.Errorf("its answer is not the JSON asked for: %q", answer)
-	}
-	flags := map[string]titleFlag{}
-	for _, r := range reads {
-		if r.Flag {
-			flags[r.ID] = r.titleFlag
+	reads := map[string]titleRead{}
+	p.Reset()
+	for _, r := range readings {
+		id := r.ID
+		if len(ts) == 1 { // one title, so a reading under any id is its
+			id = ts[0].id
+		}
+		reads[id] = titleRead{Notes: r.Notes}
+		if strings.TrimSpace(goals[id]) != "" {
+			fmt.Fprintf(&p, "id: %s\nreads as: %s\ncould not place: %s\ngoal: %s\n\n", id, r.ReadsAs, cmp.Or(r.Unclear, "nothing"), goals[id])
 		}
 	}
-	return flags, cost, nil
+	if p.Len() == 0 {
+		return reads, cost, nil
+	}
+	var verdicts []struct{ ID, Verdict, Reason string }
+	spent, err := askColdJSON(ctx, "You compare a reading with a goal. A reader saw only a title dk will see in a list, and wrote what it thinks the work delivers. For each below, would dk, trusting that reading, be misled about what the work delivers, or left unable to tell? "+
+		"Wrong emphasis or missing detail is fine; a wrong subject, a wrong outcome, or a reading too vague to tell what changed is not.\n"+
+		`Answer with JSON only, one object per reading: [{"id": "...", "verdict": "ok", "reason": ""}]; verdict is ok or misleads, and a reason says in one line what dk would get wrong.`+"\n\n"+p.String(), &verdicts)
+	cost += spent
+	if err != nil {
+		return nil, cost, err
+	}
+	for _, v := range verdicts {
+		id := v.ID
+		if len(ts) == 1 {
+			id = ts[0].id
+		}
+		if v.Verdict != "ok" {
+			r := reads[id]
+			r.Reason = cmp.Or(v.Reason, "the reader's verdict: "+v.Verdict)
+			reads[id] = r
+		}
+	}
+	return reads, cost, nil
 }
 
-// titleFlag is why the reader flags a title, and the better title it gives,
-// with no type in front, or "".
-type titleFlag struct{ Reason, Better string }
+// askColdJSON runs the cold reader on prompt and decodes the JSON array in its
+// answer into v, returning what it cost.
+func askColdJSON(ctx context.Context, prompt string, v any) (float64, error) {
+	answer, cost, err := askCold(ctx, prompt)
+	if err != nil {
+		return cost, err
+	}
+	if i, j := strings.Index(answer, "["), strings.LastIndex(answer, "]"); i < 0 || j < i || json.Unmarshal([]byte(answer[i:j+1]), v) != nil {
+		return cost, fmt.Errorf("its answer is not the JSON asked for: %q", answer)
+	}
+	return cost, nil
+}
 
 // askCold runs the cold reader on prompt and returns its answer and cost.
 func askCold(ctx context.Context, prompt string) (string, float64, error) {

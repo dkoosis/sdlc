@@ -36,7 +36,7 @@ import (
 type Ship struct {
 	Commit  string   `type:"existingfile" placeholder:"FILE" help:"A file holding a commit message: commit what is staged with it first."`
 	Closes  []string `required:"" help:"The beads the PR closes, or none."`
-	Title   string   `required:"" help:"The PR's title: the bead's title behind its type, as in 'feat: …'."`
+	Title   string   `required:"" help:"The PR's title: the bead's title behind its type, as in 'feat: …'. Another title gets a cold read against the bead's goal."`
 	Despite []string `sep:"none" help:"A finding of the review declined, as '<finding title>: <why it stands>', or an acceptance clause it judges not met, as '<the clause>: <why>', or 'title: <why>' for a title the cold read flags, or 'tests: <why>' for a clause's test that passes on origin/main, or '<phrase>: <why>' for a phrase the project's terms avoid; once for each."`
 	vault   string   // where the project's terms are read (--vault)
 }
@@ -238,25 +238,42 @@ func shipped(ctx context.Context, branch string, rated pr) string {
 }
 
 // checkTitle gives the PR's title, the type cut, a cold read (readTitle)
-// with the branch's last flag, and refuses it when the reader flags it,
-// unless a --despite on "title" declines that, which settles the title. A read
-// that cannot run refuses nothing.
+// against the goals of the beads it closes, unless it is one of theirs, read
+// at the bead. It refuses a title flagged once: sent again, or with a
+// --despite on "title", it goes on. A read that cannot run refuses nothing.
 func (s Ship) checkTitle(ctx context.Context, closes []bead) (string, error) {
 	_, title, _ := strings.Cut(s.Title, ": ")
+	title = strings.TrimSpace(title)
 	parent := ""
-	if len(closes) > 0 {
-		parent = closes[0].Parent
+	var goals []string
+	for i, b := range closes {
+		if strings.EqualFold(strings.TrimSpace(b.Title), title) {
+			return fmt.Sprintf("cold read: $0.00, %s: not read: it is its bead's title\n", coldReadModel), nil
+		}
+		if i == 0 {
+			parent = b.Parent
+		}
+		goals = append(goals, b.Description)
 	}
-	last := lastFlag(ctx)
-	said, flagged := readTitle(ctx, parent, title, last)
-	if !flagged {
+	last := lastShipRead(ctx)
+	if prior, ok := last.read(); ok && prior.Title == title {
+		if prior.Reason == "" {
+			return fmt.Sprintf("cold read: $0.00, %s: not flagged: read on this branch\n", coldReadModel), nil
+		}
+		return fmt.Sprintf("cold read: $0.00, %s: flagged: %s; sent again, it stands\n", coldReadModel, prior.Reason), nil
+	}
+	said, reason, read := readTitle(ctx, parent, strings.Join(goals, "\n\n"), title)
+	if !read {
+		return said, nil
+	}
+	last.keep(title, reason)
+	if reason == "" {
 		return said, nil
 	}
 	if d, ok := s.declined("title"); ok {
-		last.settle(title)
-		return strings.TrimSuffix(said, "\n") + "; declined: " + d + "\n", nil
+		return strings.Replace(said, reason+"\n", reason+"; declined: "+d+"\n", 1), nil
 	}
-	return said, errors.New("not shipped: retitle it, or ship again with --despite 'title: <why it stands>'")
+	return said, errors.New("not shipped: retitle it, send this title again if it stands, or ship again with --despite 'title: <why it stands>'")
 }
 
 // withSection is body with its Pre-push review section's text, up to the

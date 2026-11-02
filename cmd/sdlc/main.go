@@ -32,7 +32,7 @@ type CLI struct {
 	Wrap     Wrap             `cmd:"" help:"Show what this session changed, for its review; --tidy-only tidies the checkout."`
 	Start    Start            `cmd:"" help:"Start work on a bead: print it, claim it and make its branch from origin/main, named <bead>-<up to four words of its title>, in the worktree .claude/worktrees/<branch>, without changing the main checkout's branch. Refuses, changing nothing, with uncommitted changes, a closed bead or one another has claimed."`
 	Merge    Merge            `cmd:"" help:"Merge a PR that is green and answered."`
-	Title    Title            `cmd:"" help:"Give a title the cold read ship and wrap give it, against title.md: print the read's cost and the reader's reason, with a better title, and exit 1 when it flags the title; exit 0 when it passes or the read cannot run, and say which."`
+	Title    Title            `cmd:"" help:"Give a title the cold read ship and wrap give it: one reader says what the title delivers, a second compares that with --goal. Print the read's cost, the reason and any style note. Exit 1 when the title is over 80 characters or its reading misses the goal; exit 0 when it matches or the read cannot run, and say which."`
 	Review   Review           `cmd:"" help:"Have a Claude that wrote none of it read the branch's diff and print the bugs it finds; exit 1 for a P1 or P2, 2 when there is no review."`
 	Ship     Ship             `cmd:"" help:"Push the branch and open its PR from its bead; the PR's body is read from stdin."`
 	Sweep    Sweep            `cmd:"" help:"Work while dk is away: merge each open PR that merge allows, ask the bot the routing table names, build the beads the banner would name, one at a time, and say what was done, one line each."`
