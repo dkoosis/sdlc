@@ -83,8 +83,9 @@ Check: `skills/task/references/title.md` states the rule. `TestScenarioTitle` gi
 - `sdlc title` MUST give one title the same read, for the task, epic and bug recipes to run before `bd create`.
 - No read blocks writing a bead.
 - `sdlc ship` MUST keep its cold read's flag on its branch: the better title the reader gave, or a title that passed or was declined, passes with no read, also when ship runs again, and any other title is read with that flag, so a new cold read cannot flag its own suggestion.
+- After two flags on a branch, `sdlc ship` MUST take the next title with no read and say so (dk, 2026-11-01). A flagged title sent again MUST be refused with no read, and is no new flag.
 
-Check: `TestScenarioShipReadsTitle` sees a flagged title refused, declined, and shipped when the reader fails; `TestScenarioWrapColdRead` plants a part-for-whole title, sees it flagged with its reason, and sees wrap still exit 0 when the reader fails; `TestScenarioTitle` sees a flagged title exit 1 with the reason, and a passing one and a failed read each exit 0 and say so; `TestScenarioTitleKeepsItsFlag` sees the reader's better title pass unread, a second cold read with the first's flag, a passed or declined title pass unread when ship runs again, and the flag not read by `sdlc title`, after a `--despite`, or on another branch.
+Check: `TestScenarioShipReadsTitle` sees a flagged title refused, declined, and shipped when the reader fails; `TestScenarioWrapColdRead` plants a part-for-whole title, sees it flagged with its reason, and sees wrap still exit 0 when the reader fails; `TestScenarioTitle` sees a flagged title exit 1 with the reason, and a passing one and a failed read each exit 0 and say so; `TestScenarioTitleKeepsItsFlag` sees the reader's better title pass unread, a second cold read with the first's flag, a passed or declined title pass unread when ship runs again, and the flag not read by `sdlc title`, after a `--despite`, or on another branch; `TestScenarioTitleTakesTwoFlags` sees a third title shipped unread after two flags.
 
 **R37.** A project's words MUST be its term nugs, `projects/dk/<repo>/terms/<word>.md` in the vault, one per word: the word, one line of meaning, and an `Avoid:` line of phrases wrong in every context. No file in the repo copies them.
 
@@ -336,6 +337,7 @@ Each rule answers a decision that comes up while working. They are judgment, so 
 4. **Something went wrong. What do I change?** Change what allowed it: the program, the data, the instruction or the exemplar. Then delete whatever the fix makes unnecessary.
 5. **How do I write a spec, prompt or task?** Describe the target directly: what good looks like, with an example, and how to get there.
 6. **Should I add this step, check or part?** When it clearly pays for itself and dk can still hold the whole thing in mind.
+7. **A check keeps objecting. Does the work wait?** No. An objection of judgment gets a limit on its refusals, then the work goes on and says so. Repeated objections point to a fault in the check, which rule 4 then changes. A failing test or build still stops the work (dk, 2026-11-01).
 
 ## Open questions
 

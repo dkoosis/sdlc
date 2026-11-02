@@ -58,7 +58,9 @@ func (t Title) run(ctx context.Context, out io.Writer) int {
 // read gave, or a title that passed or was declined, passes with no model
 // run, so a ship refused later, by its review, keeps its title; any other
 // title is read with the last flag, so the reader judges it against its own
-// suggestion. A zero last keeps nothing.
+// suggestion. The title last flagged is flagged again with no model run, and
+// after maxTitleFlags flags on the branch, any other title passes with no
+// model run (dk, 2026-11-01). A zero last keeps nothing.
 func readTitle(ctx context.Context, parent, title string, last flagFile) (said string, flagged bool) {
 	epic := "none"
 	if parent != "" {
@@ -72,11 +74,19 @@ func readTitle(ctx context.Context, parent, title string, last flagFile) (said s
 		}
 		epic = e[0].Title
 	}
-	if prior, ok := last.read(); ok && prior.Better != "" && strings.EqualFold(strings.TrimSpace(prior.Better), strings.TrimSpace(title)) {
+	prior, _ := last.read()
+	if prior.Reason != "" && strings.TrimSpace(prior.Title) == strings.TrimSpace(title) { // the same objection, unpaid: it is no new one
+		return fmt.Sprintf("cold read: $0.00, %s: flagged: %s\n", coldReadModel, prior.Reason), true
+	}
+	if prior.Better != "" && strings.EqualFold(strings.TrimSpace(prior.Better), strings.TrimSpace(title)) {
 		return fmt.Sprintf("cold read: $0.00, %s: not flagged: the last read on this branch gave or passed it\n", coldReadModel), false
 	}
+	if prior.Flags >= maxTitleFlags {
+		last.settle(title)
+		return fmt.Sprintf("cold read: $0.00, %s: not read: %d flags on this branch are all a title gets\n", coldReadModel, maxTitleFlags), false
+	}
 	earlier := ""
-	if prior, ok := last.read(); ok && prior.Reason != "" {
+	if prior.Reason != "" {
 		earlier = fmt.Sprintf("This title replaces %q, which an earlier read flagged: %s\n", prior.Title, prior.Reason)
 		if prior.Better != "" {
 			earlier = strings.TrimSuffix(earlier, "\n") + fmt.Sprintf(" It gave the better title %q. Flag this title only for a fault that better title does not share.\n", prior.Better)
@@ -94,14 +104,22 @@ func readTitle(ctx context.Context, parent, title string, last flagFile) (said s
 	}
 	for _, f := range flags { // one title, so a flag under any id is its
 		said += "flagged: " + f.Reason + "\n"
-		last.keep(flaggedTitle{Title: title, Reason: f.Reason, Better: f.Better})
+		last.keep(flaggedTitle{Title: title, Reason: f.Reason, Better: f.Better, Flags: prior.Flags + 1})
 	}
 	return said, true
 }
 
-// flaggedTitle is a title the reader flagged, its reason and better title;
-// a settled title is its Better alone.
-type flaggedTitle struct{ Title, Reason, Better, Branch string }
+// maxTitleFlags is how many flags a branch's titles take before the next
+// title stands unread: past two, readers' objections conflict (#452 drew five).
+const maxTitleFlags = 2
+
+// flaggedTitle is a title the reader flagged, its reason and better title,
+// and Flags, how many flags the branch has taken; a settled title has no
+// Title or Reason.
+type flaggedTitle struct {
+	Title, Reason, Better, Branch string
+	Flags                         int
+}
 
 // flagFile is where the worktree's last title flag is kept, and the branch
 // checked out, whose flag alone it reads; path is "" where none is kept.
@@ -123,7 +141,10 @@ func (f flagFile) read() (t flaggedTitle, ok bool) {
 	if f.path == "" {
 		return t, false
 	}
-	return t, readJSON(f.path, &t) == nil && t.Branch == f.branch
+	if readJSON(f.path, &t) != nil || t.Branch != f.branch {
+		return flaggedTitle{}, false
+	}
+	return t, true
 }
 
 // keep keeps t as the last flag; a flag it cannot keep is only not remembered.
@@ -135,4 +156,7 @@ func (f flagFile) keep(t flaggedTitle) {
 }
 
 // settle keeps title, which passed or was declined, as the branch's title.
-func (f flagFile) settle(title string) { f.keep(flaggedTitle{Better: title}) }
+func (f flagFile) settle(title string) {
+	prior, _ := f.read()
+	f.keep(flaggedTitle{Better: title, Flags: prior.Flags})
+}

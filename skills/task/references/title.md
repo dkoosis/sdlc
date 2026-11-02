@@ -60,4 +60,4 @@ Put a Conventional Commits type before the title, with no scope in brackets: `fi
 
 `sdlc` names a PR whose title has no type, or has a scope, as the next step.
 
-A model that did not write a title reads it cold against this file, at three moments. The task, epic and bug recipes run `sdlc title "…"` before `bd create` and fix what it flags. Before it opens a PR, `sdlc ship` reads its title and refuses one the reader flags, unless `--despite 'title: <why it stands>'`. `sdlc wrap` reads each bead title the session wrote and prints the ones it flags.
+A model that did not write a title reads it cold against this file, at three moments. The task, epic and bug recipes run `sdlc title "…"` before `bd create` and fix what it flags, at most twice; then the title stands. Before it opens a PR, `sdlc ship` reads its title and refuses one the reader flags, unless `--despite 'title: <why it stands>'`; after two flags on a branch it takes the next title unread. `sdlc wrap` reads each bead title the session wrote and prints the ones it flags.

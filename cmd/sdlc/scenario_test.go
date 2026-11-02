@@ -917,7 +917,7 @@ func TestScenarioShipReadsTitle(t *testing.T) {
 		t.Errorf("prompt: %s", p)
 	}
 	got, err = w.sdlc(shape, "ship", "--closes", bead, "--title", "docs: a change is done once a non-builder verifies it", "--despite", "title: dk chose it")
-	if err != nil || !strings.HasPrefix(got, "cold read: $0.04, fable: flagged: rule 5: non-builder is made up; declined: dk chose it\n") {
+	if err != nil || !strings.HasPrefix(got, "cold read: $0.00, fable: flagged: rule 5: non-builder is made up; declined: dk chose it\n") {
 		t.Fatalf("--despite did not decline the title: %v\n%s", err, got)
 	}
 	w.git("push", "-q", "origin", "--delete", bead+"-title")
@@ -963,6 +963,54 @@ func TestScenarioTitle(t *testing.T) {
 	}
 }
 
+// A branch's titles take two flags: the third title ships with no model run,
+// and says so; a flagged title sent again is refused unread, and a retitle
+// after a --despite does not reset the count.
+func TestScenarioTitleTakesTwoFlags(t *testing.T) {
+	const shape = "Ship reads the title.\n\nMeets R1.\n\n- [x] ship reads the title. `TestShip`\n"
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.bd("update", bead, "--acceptance", "ship reads the title.")
+	name := bead + "-two"
+	w.git("switch", "-q", "-c", name)
+	w.write("gh/pr-view-"+name, strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+	a, _ := json.Marshal(`[{"id":"title","reads_as":"a check","flag":true,"reason":"rule 5: made up."}]`)
+	w.script("claude", noPlugins+`p=$(cat); case "$p" in *"You read titles cold"*) echo x >> "$WORLD/reads"; printf '%s\n' '{"type":"result","result":`+string(a)+`}';; esac`)
+	reads := func() int { b, _ := os.ReadFile(w.dir + "/reads"); return strings.Count(string(b), "x") }
+	ship := func(title string, more ...string) (string, error) {
+		return w.sdlc(shape, append([]string{"ship", "--closes", bead, "--title", "docs: " + title}, more...)...)
+	}
+	if _, err := ship("first wording"); err == nil {
+		t.Fatal("the first flag did not refuse")
+	}
+	if _, err := ship("second wording"); err == nil {
+		t.Fatal("the second flag did not refuse")
+	}
+	if got, err := ship("second wording"); err == nil || !strings.HasPrefix(got, "cold read: $0.00, fable: flagged: rule 5: made up.\n") {
+		t.Fatalf("the flagged title sent again was not refused: %v\n%s", err, got)
+	}
+	got, err := ship("third wording")
+	if err != nil || !strings.HasPrefix(got, "cold read: $0.00, fable: not read: 2 flags on this branch are all a title gets\n") {
+		t.Fatalf("the third title: %v\n%s", err, got)
+	}
+	if n := reads(); n != 2 {
+		t.Errorf("reads = %d, want 2", n)
+	}
+	w.git("switch", "-q", "-c", name+"-b")
+	w.write("gh/pr-view-"+name+"-b", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+	if _, err := ship("one wording", "--despite", "title: it stands"); err != nil {
+		t.Fatalf("declined: %v", err)
+	}
+	w.git("push", "-q", "origin", "--delete", name+"-b")
+	if _, err := ship("another wording"); err == nil {
+		t.Fatal("a retitle after a --despite was not read")
+	}
+	got, err = ship("a last wording")
+	if err != nil || !strings.Contains(got, "not read: 2 flags") {
+		t.Errorf("a --despite reset the count: %v\n%s", err, got)
+	}
+}
+
 // Ship keeps its cold read's flag on the branch: the better title the
 // reader gave, or a title that passed or was declined, passes with no model
 // run, also when ship runs again; any other title is read with the flag, so
@@ -973,7 +1021,9 @@ func TestScenarioTitleKeepsItsFlag(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic()
 	w.bd("update", bead, "--acceptance", "ship reads the title.")
-	branch := func(name string) {
+	cur := ""
+	branch := func(name string) { // each its own, for a branch takes two flags
+		cur = name
 		w.git("switch", "-q", "-c", name)
 		w.write("gh/pr-view-"+name, strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
 	}
@@ -998,18 +1048,19 @@ func TestScenarioTitleKeepsItsFlag(t *testing.T) {
 	if _, err := w.sdlc("", "title", "a third title"); err == nil || strings.Contains(prompt(), "an earlier read flagged") {
 		t.Errorf("sdlc title used ship's flag: %v\n%s", err, prompt())
 	}
+	branch(bead + "-c")
 	if got, err := ship("a builder never verifies it", "--despite", "title: dk chose it"); err != nil || !strings.Contains(got, "declined: dk chose it") {
 		t.Fatalf("--despite: %v\n%s", err, got)
 	}
 	const unread = "cold read: $0.00, fable: not flagged: the last read on this branch gave or passed it\n"
 	retry := func(title, why string) { // a ship a later step refused keeps its title
 		t.Helper()
-		w.git("push", "-q", "origin", "--delete", bead+"-a")
+		w.git("push", "-q", "origin", "--delete", cur)
 		w.script("claude", noPlugins+"exit 1")
 		if got, err := ship(title); err != nil || !strings.HasPrefix(got, unread) {
 			t.Errorf("%s: %v\n%s", why, err, got)
 		}
-		w.git("push", "-q", "origin", "--delete", bead+"-a")
+		w.git("push", "-q", "origin", "--delete", cur)
 		answer("true")
 	}
 	retry("a builder never verifies it", "a declined title, shipped again")
@@ -1021,8 +1072,7 @@ func TestScenarioTitleKeepsItsFlag(t *testing.T) {
 		t.Errorf("the reader's own suggestion: %v\n%s", err, got)
 	}
 	retry("spec.md requires a second agent", "the suggestion, shipped again")
-	answer("true")
-	_, _ = ship("a non-builder verifies it")
+	branch(bead + "-d")
 	better = "" // a flag with no better title frames no comparison
 	answer("true")
 	_, _ = ship("a builder verifies it")
