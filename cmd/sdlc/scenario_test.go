@@ -1174,6 +1174,9 @@ func TestScenarioShipProvesInAScratchCopy(t *testing.T) {
 	const a = `{"path":"cmd/x.go","line":2,"severity":"P2","title":"a leak","body":"it leaks","failing":"TestProof: nil input: x.go:2 got 1 want 0"}`
 	w, bead := proofWorld(t, a, true)
 	w.env = append(w.env, "PROVE=1")
+	w.testLines("cmd/x_test.go", proofTestLines) // as many as a read with proof tests keeps
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "tests")
 	head := w.git("rev-parse", "HEAD")
 	got, err := w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push")
 	if err == nil || !strings.Contains(got, "failing test: TestProof: nil input: x.go:2 got 1 want 0\n") {
@@ -1214,9 +1217,16 @@ func TestScenarioShipProvesInAScratchCopy(t *testing.T) {
 	}
 }
 
+// testLines writes a Go test file of n lines under the checkout, with no test
+// in it for ship's red-before-green check to run.
+func (w *world) testLines(path string, n int) {
+	w.write("work/"+path, "package main\n"+strings.Repeat("//\n", n-1))
+}
+
 // Whatever keeps a read from its scratch copy, it reads read-only in the
-// checkout and the push goes on; a fault says why, and a diff rated below
-// medium never asks for a copy (sdlc-rypz.4).
+// checkout and the push goes on; a fault says why, as does a diff with more test
+// lines than a read with proof tests finishes in its limit, added or deleted. A
+// diff rated below medium never asks for a copy (sdlc-rypz.4, sdlc-rypz.11).
 func TestScenarioShipReadsWithoutAScratchCopy(t *testing.T) {
 	realGit, err := exec.LookPath("git")
 	must(t, err)
@@ -1233,6 +1243,27 @@ func TestScenarioShipReadsWithoutAScratchCopy(t *testing.T) {
 			w.script("git", `case "$*" in *sdlc-proof-*) [ "$1 $2" = "worktree add" ] && { echo refused >&2; exit 1; };; esac
 exec `+realGit+` "$@"`)
 		}, says: "read-only, no scratch copy: "},
+		{name: "over the limit in added test lines", moduled: true, set: func(w *world, _ string) {
+			w.testLines("cmd/x_test.go", proofTestLines+1)
+			w.git("add", "-A")
+			w.git("commit", "-q", "-m", "tests")
+		}, says: "read-only, no scratch copy: the diff changes 501 test lines, over the 500 a read with proof tests finishes in its limit"},
+		{name: "over the limit in deleted test lines", moduled: true, set: func(w *world, bead string) {
+			w.git("switch", "-q", "main")
+			w.testLines("cmd/x_test.go", proofTestLines+1)
+			w.git("add", "-A")
+			w.git("commit", "-q", "-m", "tests")
+			w.git("push", "-q", "origin", "main")
+			w.git("switch", "-q", bead+"-gate")
+			w.git("rebase", "-q", "main")
+			w.git("rm", "-q", "cmd/x_test.go")
+			w.git("commit", "-q", "-m", "cut")
+		}, says: "read-only, no scratch copy: the diff changes 501 test lines"},
+		{name: "over the limit with no go.mod", set: func(w *world, _ string) {
+			w.testLines("cmd/x_test.go", proofTestLines+1)
+			w.git("add", "-A")
+			w.git("commit", "-q", "-m", "tests")
+		}},
 		{name: "rated low", moduled: true, set: func(w *world, bead string) {
 			w.git("reset", "-q", "--hard", "origin/main")
 			w.write("work/cmd/x.go", "package main\n// small\n")

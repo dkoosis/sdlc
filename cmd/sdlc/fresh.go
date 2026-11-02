@@ -74,6 +74,11 @@ func proofSaid(dir string) string {
 	return "This read has a scratch copy of the branch: your working directory, " + dir + ".\n"
 }
 
+// proofTestLines is the most test lines a diff may change and still be read in
+// a scratch copy: #445 changed 1,753 and its read stopped at reviewWait, so the
+// PR shipped unreviewed (sdlc-rypz.11).
+const proofTestLines = 500
+
 // errNoModule says a branch has no go.mod at its root, so go test cannot prove
 // anything in it: not a fault, and its read-only read says nothing of it.
 var errNoModule = errors.New("no go.mod")
@@ -274,7 +279,10 @@ func (r Review) review(ctx context.Context) (reading, error) {
 	var readOnly string
 	if r.proving && (level == "medium" || level == "high") {
 		dir, remove, err := scratchCopy(ctx)
-		switch {
+		switch n := p.testLines(); {
+		case err == nil && n > proofTestLines:
+			remove()
+			readOnly = fmt.Sprintf("the diff changes %d test lines, over the %d a read with proof tests finishes in its limit", n, proofTestLines)
 		case err == nil:
 			defer remove()
 			r.dir, r.scratch = dir, dir
