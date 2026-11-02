@@ -3709,6 +3709,19 @@ func TestScenarioBannerBotOnce(t *testing.T) {
 	if again, err := w.start(); err != nil || strings.Contains(again, "cubic") {
 		t.Errorf("the same bench again: %v\n%s", err, again)
 	}
+	// a silent bench passes the PR to the next bot in turn; pi is not in the
+	// rotation, and stands in only when every bot and Claude are out, so its
+	// bench leaves no one to pass to
+	w.write("state/sdlc/benched.tsv", "agy\t2999-10-21\tits read of #6 failed\tsilent\npi\t2999-10-22\tits models failed on #6\tsilent\n")
+	silent, err := w.start()
+	for _, want := range []string{
+		"agy benched until 2999-10-21 (its read of #6 failed): sdlc asks the next bot in turn until then",
+		"pi benched until 2999-10-22 (its models failed on #6): sdlc has no stand-in reviewer until then",
+	} {
+		if err != nil || !strings.Contains(silent, want) {
+			t.Errorf("a silent bench: %v\n%s\nwant %q", err, silent, want)
+		}
+	}
 }
 
 // The banner dk sees at session start lists the rules changed on main
