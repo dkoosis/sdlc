@@ -579,8 +579,8 @@ func readTitles(ctx context.Context, star string, ts []titled) (map[string]title
 	reads := map[string]titleRead{}
 	said := map[string]string{}
 	for _, r := range readings {
-		if strings.TrimSpace(r.ReadsAs) == "" {
-			continue // no reading to compare, so the title is left out
+		if strings.TrimSpace(r.ReadsAs+r.Unclear) == "" {
+			continue // said nothing to compare, so the title is left out; words it could not place are a reading
 		}
 		id := byID(r.ID)
 		reads[id] = titleRead{Notes: r.Notes}

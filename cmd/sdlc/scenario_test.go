@@ -1040,6 +1040,15 @@ func TestScenarioShipReadsTitle(t *testing.T) {
 		again()
 	}
 
+	branch("cannottell") // a reader that names only what it could not place has read the title
+	w.coldReader(`[{"id":"1","reads_as":"","unclear":"non-builder: I cannot tell what this delivers","notes":""}]`, misleads)
+	if got, err := ship(title); err == nil || !strings.HasPrefix(got, "cold read: $0.06, fable: flagged: ") {
+		t.Errorf("a reader that cannot tell: %v\n%s", err, got)
+	}
+	if p, _ := os.ReadFile(w.dir + "/verdict-prompt"); !strings.Contains(string(p), "could not place: non-builder: I cannot tell") {
+		t.Errorf("the second reader's prompt lacks what the first could not place: %s", p)
+	}
+
 	branch("red")
 	w.script("claude", noPlugins+"exit 1")
 	w.write("work/Makefile", "check:\n\tfalse\n") // a later refusal does not lose what the read said
