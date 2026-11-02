@@ -74,11 +74,12 @@ func readTitle(ctx context.Context, parent, title string, last flagFile) (said s
 		}
 		epic = e[0].Title
 	}
-	if prior, ok := last.read(); ok && prior.Better != "" && strings.EqualFold(strings.TrimSpace(prior.Better), strings.TrimSpace(title)) {
+	same := func(a, b string) bool { return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b)) }
+	prior, _ := last.read()
+	if prior.Better != "" && same(prior.Better, title) {
 		return fmt.Sprintf("cold read: $0.00, %s: not flagged: the last read on this branch gave or passed it\n", coldReadModel), false
 	}
-	prior, _ := last.read()
-	if prior.Reason != "" && prior.Title == title { // the same objection, unpaid: it is no new one
+	if prior.Reason != "" && same(prior.Title, title) { // the same objection, unpaid: it is no new one
 		return fmt.Sprintf("cold read: $0.00, %s: flagged: %s\n", coldReadModel, prior.Reason), true
 	}
 	if prior.Flags >= maxTitleFlags {

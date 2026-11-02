@@ -986,7 +986,7 @@ func TestScenarioTitleTakesTwoFlags(t *testing.T) {
 	if _, err := ship("second wording"); err == nil {
 		t.Fatal("the second flag did not refuse")
 	}
-	if got, err := ship("second wording"); err == nil || !strings.HasPrefix(got, "cold read: $0.00, fable: flagged: rule 5: made up.\n") {
+	if got, err := ship("Second Wording"); err == nil || !strings.HasPrefix(got, "cold read: $0.00, fable: flagged: rule 5: made up.\n") {
 		t.Fatalf("the flagged title sent again was not refused: %v\n%s", err, got)
 	}
 	got, err := ship("third wording")

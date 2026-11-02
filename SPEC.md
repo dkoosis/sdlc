@@ -337,6 +337,7 @@ Each rule answers a decision that comes up while working. They are judgment, so 
 4. **Something went wrong. What do I change?** Change what allowed it: the program, the data, the instruction or the exemplar. Then delete whatever the fix makes unnecessary.
 5. **How do I write a spec, prompt or task?** Describe the target directly: what good looks like, with an example, and how to get there.
 6. **Should I add this step, check or part?** When it clearly pays for itself and dk can still hold the whole thing in mind.
+7. **A check keeps objecting. Does the work wait?** No. An objection of judgment gets a limit on its refusals, then the work goes on and says so. Repeated objections point to a fault in the check, which rule 4 then changes. A failing test or build still stops the work (dk, 2026-11-01).
 
 ## Open questions
 
