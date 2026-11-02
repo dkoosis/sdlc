@@ -1025,8 +1025,10 @@ func TestScenarioShipReadsTitle(t *testing.T) {
 	}
 
 	for name, answers := range map[string][2]string{ // a reader that says nothing of the title has not passed it
-		"noreading": {`[]`, titleOK},
-		"noverdict": {aReading, `[]`},
+		"noreading":    {`[]`, titleOK},
+		"noverdict":    {aReading, `[]`},
+		"blankverdict": {aReading, `[{"id":"1"}]`},
+		"oddverdict":   {aReading, `[{"id":"1","verdict":"maybe","reason":"it could go either way"}]`},
 	} {
 		branch(name)
 		w.coldReader(answers[0], answers[1])
