@@ -52,7 +52,8 @@ The commit is stored in git, the PR on GitHub. The PR template is
    result to the body as `Pre-push review`; the body you pass holds no
    such section. On a medium or high diff in a Go repo the review reads a
    scratch copy of the branch, where it may run a proof test; your branch and
-   worktree do not change. On a medium or high diff, agy then reads it, except in a
+   worktree do not change. A diff over 500 test lines gets the read-only read
+   instead, and the section says why. On a medium or high diff, agy then reads it, except in a
    client repo, and its findings join that section under agy's name. They block nothing: fix
    the ones you agree with in a commit and ship again, so `--outcomes`
    counts them addressed. On a diff of 25 code lines or more it then adds

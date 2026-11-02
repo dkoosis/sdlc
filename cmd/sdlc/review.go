@@ -279,6 +279,17 @@ func (p pr) codeLines() int {
 	return n
 }
 
+// testLines is the lines p adds and removes in tests (test).
+func (p pr) testLines() int {
+	n := 0
+	for _, f := range p.Files {
+		if test(f.Path) {
+			n += f.Additions + f.Deletions
+		}
+	}
+	return n
+}
+
 // cutsTests is whether p deletes lines from a test (test). CI passes more
 // easily with fewer tests, so a deletion buys a second reader (sdlc-4w6.6).
 func (p pr) cutsTests() bool {
