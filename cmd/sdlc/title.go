@@ -108,36 +108,39 @@ func readTitle(ctx context.Context, parent, goal, title string) (said, reason st
 	return said, r.Reason, true
 }
 
-// shipRead is the title sdlc ship read last on a branch, and the reason it
-// was flagged, or "": sent again, it stands with no read.
-type shipRead struct{ Title, Reason, Branch string }
+// shipReads is where the worktree keeps the titles sdlc ship has read on the
+// branch checked out, each with the reason it was flagged, or "": sent again,
+// a title stands with no read. path is "" where none is kept.
+type shipReads struct{ path, branch string }
 
-// shipReadFile is where the worktree's last read is kept, and the branch
-// checked out, whose read alone it finds; path is "" where none is kept.
-type shipReadFile struct{ path, branch string }
-
-// lastShipRead is the worktree's file: sdlc-title-read.json in its git dir.
-func lastShipRead(ctx context.Context) shipReadFile {
+// lastShipReads is the worktree's file: sdlc-title-read.json in its git dir.
+func lastShipReads(ctx context.Context) shipReads {
 	dir, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-dir")
 	if err != nil {
-		return shipReadFile{}
+		return shipReads{}
 	}
 	branch, _ := command(ctx, "git", "branch", "--show-current")
-	return shipReadFile{filepath.Join(dir, "sdlc-title-read.json"), branch}
+	return shipReads{filepath.Join(dir, "sdlc-title-read.json"), branch}
 }
 
-// read is the read kept on this branch, ok false when none is: one kept on
-// another branch was for other work.
-func (f shipReadFile) read() (t shipRead, ok bool) {
-	if f.path == "" || readJSON(f.path, &t) != nil || t.Branch != f.branch {
-		return shipRead{}, false
+// reasons is the titles read on this branch: those kept on another branch
+// were for other work.
+func (f shipReads) reasons() map[string]string {
+	var kept struct {
+		Branch string
+		Titles map[string]string
 	}
-	return t, true
+	if f.path == "" || readJSON(f.path, &kept) != nil || kept.Branch != f.branch || kept.Titles == nil {
+		return map[string]string{}
+	}
+	return kept.Titles
 }
 
 // keep keeps title's read; one it cannot keep is only read again.
-func (f shipReadFile) keep(title, reason string) {
-	data, err := json.Marshal(shipRead{title, reason, f.branch})
+func (f shipReads) keep(title, reason string) {
+	titles := f.reasons()
+	titles[title] = reason
+	data, err := json.Marshal(map[string]any{"Branch": f.branch, "Titles": titles})
 	if f.path != "" && err == nil {
 		_ = os.WriteFile(f.path, data, 0o644)
 	}

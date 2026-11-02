@@ -980,6 +980,11 @@ func TestScenarioShipReadsTitle(t *testing.T) {
 	if got, err := ship("another wording"); err == nil || !strings.HasPrefix(got, "cold read: $0.06, fable: flagged: ") {
 		t.Errorf("a new title takes its own read: %v\n%s", err, got)
 	}
+	before = reads() // a flagged title is refused once, also after another title
+	if got, err := ship(title); err != nil || !strings.Contains(got, "sent again, it stands") || reads() != before {
+		t.Errorf("the title sent back after another: %v\n%s", err, got)
+	}
+	again()
 
 	branch("despite")
 	got, err = ship(title, "--despite", "title: dk chose it")
@@ -1012,6 +1017,19 @@ func TestScenarioShipReadsTitle(t *testing.T) {
 	branch("nobead")
 	if got, err := w.sdlc(shape, "ship", "--closes", "none", "--title", "docs: no bead"); err != nil || !strings.HasPrefix(got, "cold read: $0.00, fable: not read: no goal to compare it with\n") || reads() != before {
 		t.Errorf("a PR with no bead: %v\n%s", err, got)
+	}
+
+	for name, answers := range map[string][2]string{ // a reader that says nothing of the title has not passed it
+		"noreading": {`[]`, titleOK},
+		"noverdict": {aReading, `[]`},
+	} {
+		branch(name)
+		w.coldReader(answers[0], answers[1])
+		got, err := ship(title)
+		if err != nil || !strings.Contains(got, "not read: its answer has no ") {
+			t.Errorf("%s: %v\n%s", name, err, got)
+		}
+		again()
 	}
 
 	branch("red")
@@ -3225,8 +3243,8 @@ func TestScenarioWrapColdRead(t *testing.T) {
 	epic, plain := w.epic()
 	seat := w.bd("create", "car seat inflates a bag when the car stops fast", "--parent", epic, "--silent", "--description", "The whole car keeps its driver alive in a crash.")
 	reading, _ := json.Marshal("```json\n" + `[{"id":"` + seat + `","reads_as":"a seat","unclear":"","notes":"rule 3: cut fast"},` +
-		`{"id":"` + plain + `","reads_as":"builds it","unclear":"","notes":""}]` + "\n```")
-	verdict, _ := json.Marshal(`[{"id":"` + seat + `","verdict":"misleads","reason":"names the seat, a part, for the car"},{"id":"` + plain + `","verdict":"ok"}]`)
+		`{"id":"` + plain + `","reads_as":"builds it","unclear":"","notes":""},{"id":"` + epic + `","reads_as":"ships it","unclear":"","notes":""}]` + "\n```")
+	verdict, _ := json.Marshal(`[{"id":"` + seat + `","verdict":"misleads","reason":"names the seat, a part, for the car"},{"id":"` + epic + `","verdict":"ok"}]`)
 	w.script("claude", noPlugins+`echo "$*" > "$WORLD/argv"; p=$(cat); case "$p" in
 *"You read titles cold"*) printf %s "$p" > "$WORLD/prompt"; printf '%s\n' '{"type":"result","result":`+string(reading)+`}';;
 *) printf %s "$p" > "$WORLD/verdict-prompt"; printf '%s\n' '{"type":"result","result":`+string(verdict)+`}';;

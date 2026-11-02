@@ -546,8 +546,9 @@ type titleRead struct{ Reason, Notes string }
 // epic, and says what the work delivers, any word it could not place and any
 // rule the title breaks. The second sees only each reading, those words and
 // the title's goal, and flags one that would mislead dk or leave him unable
-// to tell. A title with no goal is not flagged. It returns each title's read,
-// by id, and what the reads cost.
+// to tell. A title with no goal is not flagged. An answer that leaves out a
+// title is an error, for a title with no read has not passed. It returns each
+// title's read, by id, and what the reads cost.
 func readTitles(ctx context.Context, star string, ts []titled) (map[string]titleRead, float64, error) {
 	var p strings.Builder
 	p.WriteString("You read titles cold. dk sees each title alone in a list. You know only the project's North Star and each title's epic.\n" +
@@ -566,23 +567,31 @@ func readTitles(ctx context.Context, star string, ts []titled) (map[string]title
 	if err != nil {
 		return nil, cost, err
 	}
-	goals := map[string]string{}
-	for _, t := range ts {
-		goals[t.id] = t.goal
+	byID := func(id string) string {
+		if len(ts) == 1 { // one title, so an answer under any id is its
+			return ts[0].id
+		}
+		return id
 	}
 	reads := map[string]titleRead{}
-	p.Reset()
+	said := map[string]string{}
 	for _, r := range readings {
-		id := r.ID
-		if len(ts) == 1 { // one title, so a reading under any id is its
-			id = ts[0].id
-		}
+		id := byID(r.ID)
 		reads[id] = titleRead{Notes: r.Notes}
-		if strings.TrimSpace(goals[id]) != "" {
-			fmt.Fprintf(&p, "id: %s\nreads as: %s\ncould not place: %s\ngoal: %s\n\n", id, r.ReadsAs, cmp.Or(r.Unclear, "nothing"), goals[id])
+		said[id] = fmt.Sprintf("reads as: %s\ncould not place: %s\n", r.ReadsAs, cmp.Or(r.Unclear, "nothing"))
+	}
+	p.Reset()
+	compared := 0
+	for _, t := range ts {
+		if _, ok := said[t.id]; !ok {
+			return nil, cost, fmt.Errorf("its answer has no reading of %s", t.id)
+		}
+		if strings.TrimSpace(t.goal) != "" {
+			fmt.Fprintf(&p, "id: %s\n%sgoal: %s\n\n", t.id, said[t.id], t.goal)
+			compared++
 		}
 	}
-	if p.Len() == 0 {
+	if compared == 0 {
 		return reads, cost, nil
 	}
 	var verdicts []struct{ ID, Verdict, Reason string }
@@ -593,15 +602,19 @@ func readTitles(ctx context.Context, star string, ts []titled) (map[string]title
 	if err != nil {
 		return nil, cost, err
 	}
+	judged := map[string]bool{}
 	for _, v := range verdicts {
-		id := v.ID
-		if len(ts) == 1 {
-			id = ts[0].id
-		}
+		id := byID(v.ID)
+		judged[id] = true
 		if v.Verdict != "ok" {
 			r := reads[id]
 			r.Reason = cmp.Or(v.Reason, "the reader's verdict: "+v.Verdict)
 			reads[id] = r
+		}
+	}
+	for _, t := range ts {
+		if strings.TrimSpace(t.goal) != "" && !judged[t.id] {
+			return nil, cost, fmt.Errorf("its answer has no verdict on %s", t.id)
 		}
 	}
 	return reads, cost, nil

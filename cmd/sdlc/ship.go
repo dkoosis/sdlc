@@ -255,12 +255,12 @@ func (s Ship) checkTitle(ctx context.Context, closes []bead) (string, error) {
 		}
 		goals = append(goals, b.Description)
 	}
-	last := lastShipRead(ctx)
-	if prior, ok := last.read(); ok && prior.Title == title {
-		if prior.Reason == "" {
+	last := lastShipReads(ctx)
+	if prior, ok := last.reasons()[title]; ok {
+		if prior == "" {
 			return fmt.Sprintf("cold read: $0.00, %s: not flagged: read on this branch\n", coldReadModel), nil
 		}
-		return fmt.Sprintf("cold read: $0.00, %s: flagged: %s; sent again, it stands\n", coldReadModel, prior.Reason), nil
+		return fmt.Sprintf("cold read: $0.00, %s: flagged: %s; sent again, it stands\n", coldReadModel, prior), nil
 	}
 	said, reason, read := readTitle(ctx, parent, strings.Join(goals, "\n\n"), title)
 	if !read {
