@@ -78,7 +78,7 @@ Check: `skills/task/references/title.md` states the rule. `TestScenarioTitle` gi
 **R22.** A title MUST get a cold read by the most capable model configured, not the session's own: a first reader, who sees the North Star, the epic's title and `skills/task/references/title.md` but never the goal, says what the work delivers, any word it could not place and any style rule the title breaks. A second reader, who sees that reading and the bead's goal but not the title, flags only a reading that would mislead dk about the work or leave him unable to tell.
 
 - A title whose reading matches its goal MUST ship with no refusal for style. Style notes MUST be printed as advice and refuse nothing.
-- Before it opens a PR, `sdlc ship` MUST read a title only when it differs from the title of each bead it closes, and refuse a flagged one once, with the reason: sent again on its branch, or with a `--despite` on `title`, it goes on with no read. A title read on its branch and not flagged MUST pass with no read when ship runs again. A PR with no bead has no goal, so it gets no read.
+- Before it opens a PR, `sdlc ship` MUST read a title only when it differs from the title of each bead it closes, and refuse a flagged one once, with the reason: sent again on its branch, or with a `--despite` on `title`, it goes on with no read. A title that passed on its branch MUST pass with no read when ship runs again. A PR with no bead has no goal, so it gets no read.
 - A script MUST check a title's length (80 characters) and a PR title's type, with no model.
 - A read that cannot run refuses nothing and says so.
 - When sdlc wrap runs, it MUST read each bead title written or changed in the session against its description, and print each flagged with its reason and each style note.
