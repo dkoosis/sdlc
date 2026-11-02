@@ -104,7 +104,7 @@ func TestScenariosRunDailyNotOnPRs(t *testing.T) {
 	}
 	_, after, ok := strings.Cut(string(b), "- run: make audit")
 	cond, _, _ := strings.Cut(after, "\n      - ")
-	if !ok || !strings.Contains(cond, "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'") {
+	if !ok || !strings.HasSuffix(strings.TrimSpace(cond), "if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'") {
 		t.Errorf("check.yml runs make audit on more than the schedule and by hand:\n%s", cond)
 	}
 }
