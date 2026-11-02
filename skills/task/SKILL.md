@@ -11,8 +11,8 @@ is `references/exemplar.md`.
 
 1. Read the exemplar and the epic's body (`bd show <epic>`). Each task
    meets one or more of the epic's numbered requirements.
-2. Title it by `references/title.md`. Run `sdlc title --parent <epic> "…"`
-   and fix what it flags.
+2. Title it by `references/title.md`. Run `sdlc title --parent <epic> --goal "…" "…"`
+   with the goal step 3 writes, and fix once what it flags.
 3. Write `## Goal`: one or two sentences in the present tense, what is
    true when this is done, naming the epic and the requirement it serves.
    Then, after a blank line, three fields, one a line:

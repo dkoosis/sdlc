@@ -10,12 +10,17 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 var prTitle = regexp.MustCompile(`^(feat|fix|docs|refactor|test|chore|perf|build|ci|style|revert)(\([^)]*\))?!?: (.+)$`)
 
+// maxTitle is how many characters a title has: a list shows about that many.
+const maxTitle = 80
+
 // titleFault is what is wrong with a PR's title, which a squash merge makes
-// the commit subject: it needs a Conventional Commits type and no scope
+// the commit subject: it needs a Conventional Commits type, no scope, and
+// the length of a bead's title behind its type
 // (skills/task/references/title.md). "" when nothing is wrong.
 func titleFault(title string) string {
 	m := prTitle.FindStringSubmatch(title)
@@ -25,6 +30,14 @@ func titleFault(title string) string {
 	case m[2] != "":
 		return "it has a scope in brackets, which nothing reads"
 	}
+	return titleLength(m[3])
+}
+
+// titleLength is what is wrong with title's length, or "".
+func titleLength(title string) string {
+	if n := utf8.RuneCountInString(title); n > maxTitle {
+		return fmt.Sprintf("it has %d characters; a title has %d or fewer", n, maxTitle)
+	}
 	return ""
 }
 
@@ -32,36 +45,39 @@ func titleFault(title string) string {
 // title, for a recipe to give it as it writes one.
 type Title struct {
 	Text   string `arg:"" help:"The title, with no type in front."`
-	Parent string `help:"The epic the bead goes under, so the reader sees its title."`
+	Parent string `help:"The epic the bead goes under, so the first reader sees its title."`
+	Goal   string `required:"" help:"What the bead delivers, for the second reader to compare the first's reading with."`
 }
 
-// run prints what the read says and returns 1 when the reader flags the
-// title, 0 when it passes or the read cannot run.
+// run prints what the read says and returns 1 when the title is too long or
+// its reading misses the goal, 0 when it matches or the read cannot run.
 func (t Title) run(ctx context.Context, out io.Writer) int {
-	said, flagged := readTitle(ctx, t.Parent, t.Text, flagFile{}) // each title a recipe reads is new work
+	if fault := titleLength(t.Text); fault != "" {
+		_ = write(out, "not read: "+fault+"\n")
+		return 1
+	}
+	said, reason, _ := readTitle(ctx, t.Parent, t.Goal, t.Text)
 	_ = write(out, said)
-	if flagged {
+	if reason != "" {
 		return 1
 	}
 	return 0
 }
 
 // readTitle gives one title a cold read (readTitles) under the North Star
-// of the repo it runs in and the title of its parent epic, or "none"; a
-// parent bd cannot show is "not read", with no model run. It
-// says, in one line, the read's cost, in a form the sweep adds to what it
-// spent (reviewCost), then "not flagged", "not read" with why, or
-// "flagged" with the reader's reason, which gives a better title.
-//
-// A new cold read can flag the better title it gave a moment before, so ship
-// passes last, its branch's flag file (lastFlag): the better title the last
-// read gave, or a title that passed or was declined, passes with no model
-// run, so a ship refused later, by its review, keeps its title; any other
-// title is read with the last flag, so the reader judges it against its own
-// suggestion. The title last flagged is flagged again with no model run, and
-// after maxTitleFlags flags on the branch, any other title passes with no
-// model run (dk, 2026-11-01). A zero last keeps nothing.
-func readTitle(ctx context.Context, parent, title string, last flagFile) (said string, flagged bool) {
+// of the repo it runs in and the title of its parent epic, or "none", against
+// goal; a parent bd cannot show or no goal is "not read", with no model run.
+// It says, first, the read's cost, in a form the sweep adds to what it spent
+// (reviewCost), then "not flagged", "not read" with why, or "flagged" with
+// the reader's reason, and on a line each the reader's style notes. reason is
+// that reason, "" when the title is not flagged; read is whether a read ran.
+func readTitle(ctx context.Context, parent, goal, title string) (said, reason string, read bool) {
+	unread := func(why string) (string, string, bool) {
+		return fmt.Sprintf("cold read: $0.00, %s: not read: %s\n", coldReadModel, why), "", false
+	}
+	if strings.TrimSpace(goal) == "" {
+		return unread("no goal to compare it with")
+	}
 	epic := "none"
 	if parent != "" {
 		var e []bead
@@ -70,93 +86,65 @@ func readTitle(ctx context.Context, parent, title string, last flagFile) (said s
 			err = errors.New("no such bead")
 		}
 		if err != nil { // a read under no epic would pass what its epic flags
-			return fmt.Sprintf("cold read: $0.00, %s: not read: parent %s: %v\n", coldReadModel, parent, err), false
+			return unread(fmt.Sprintf("parent %s: %v", parent, err))
 		}
 		epic = e[0].Title
 	}
-	prior, _ := last.read()
-	if prior.Reason != "" && strings.TrimSpace(prior.Title) == strings.TrimSpace(title) { // the same objection, unpaid: it is no new one
-		return fmt.Sprintf("cold read: $0.00, %s: flagged: %s\n", coldReadModel, prior.Reason), true
-	}
-	if prior.Better != "" && strings.EqualFold(strings.TrimSpace(prior.Better), strings.TrimSpace(title)) {
-		return fmt.Sprintf("cold read: $0.00, %s: not flagged: the last read on this branch gave or passed it\n", coldReadModel), false
-	}
-	if prior.Flags >= maxTitleFlags {
-		last.settle(title)
-		return fmt.Sprintf("cold read: $0.00, %s: not read: %d flags on this branch are all a title gets\n", coldReadModel, maxTitleFlags), false
-	}
-	earlier := ""
-	if prior.Reason != "" {
-		earlier = fmt.Sprintf("This title replaces %q, which an earlier read flagged: %s\n", prior.Title, prior.Reason)
-		if prior.Better != "" {
-			earlier = strings.TrimSuffix(earlier, "\n") + fmt.Sprintf(" It gave the better title %q. Flag this title only for a fault that better title does not share.\n", prior.Better)
-		}
-	}
 	root, _ := repoRoot(ctx)
-	flags, cost, err := readTitles(ctx, northStar(ctx, root).text, []titled{{"title", epic, title}}, earlier)
+	reads, cost, err := readTitles(ctx, northStar(ctx, root).text, []titled{{"title", epic, goal, title}})
 	said = fmt.Sprintf("cold read: $%.2f, %s: ", cost, coldReadModel)
 	if err != nil {
-		return said + "not read: " + err.Error() + "\n", false
+		return said + "not read: " + err.Error() + "\n", "", false
 	}
-	if len(flags) == 0 {
-		last.settle(title)
-		return said + "not flagged\n", false
+	r, ok := reads["title"]
+	if !ok {
+		return said + "not read: its answer has no reading or verdict on it\n", "", false
 	}
-	for _, f := range flags { // one title, so a flag under any id is its
-		said += "flagged: " + f.Reason + "\n"
-		last.keep(flaggedTitle{Title: title, Reason: f.Reason, Better: f.Better, Flags: prior.Flags + 1})
+	if r.Reason == "" {
+		said += "not flagged\n"
+	} else {
+		said += "flagged: " + r.Reason + "\n"
 	}
-	return said, true
+	if r.Notes != "" {
+		said += "  style note: " + r.Notes + "\n"
+	}
+	return said, r.Reason, true
 }
 
-// maxTitleFlags is how many flags a branch's titles take before the next
-// title stands unread: past two, readers' objections conflict (#452 drew five).
-const maxTitleFlags = 2
+// shipReads is where the worktree keeps the titles sdlc ship has read on the
+// branch checked out, each with the reason it was flagged, or "": sent again,
+// a title stands with no read. path is "" where none is kept.
+type shipReads struct{ path, branch string }
 
-// flaggedTitle is a title the reader flagged, its reason and better title,
-// and Flags, how many flags the branch has taken; a settled title has no
-// Title or Reason.
-type flaggedTitle struct {
-	Title, Reason, Better, Branch string
-	Flags                         int
-}
-
-// flagFile is where the worktree's last title flag is kept, and the branch
-// checked out, whose flag alone it reads; path is "" where none is kept.
-type flagFile struct{ path, branch string }
-
-// lastFlag is the worktree's flag file: sdlc-title-flag.json in its git dir.
-func lastFlag(ctx context.Context) flagFile {
+// lastShipReads is the worktree's file: sdlc-title-read.json in its git dir.
+func lastShipReads(ctx context.Context) shipReads {
 	dir, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-dir")
 	if err != nil {
-		return flagFile{}
+		return shipReads{}
 	}
 	branch, _ := command(ctx, "git", "branch", "--show-current")
-	return flagFile{filepath.Join(dir, "sdlc-title-flag.json"), branch}
+	return shipReads{filepath.Join(dir, "sdlc-title-read.json"), branch}
 }
 
-// read is the flag kept on this branch, ok false when none is: a flag kept
-// on another branch was for other work.
-func (f flagFile) read() (t flaggedTitle, ok bool) {
-	if f.path == "" {
-		return t, false
+// reasons is the titles read on this branch: those kept on another branch
+// were for other work.
+func (f shipReads) reasons() map[string]string {
+	var kept struct {
+		Branch string
+		Titles map[string]string
 	}
-	if readJSON(f.path, &t) != nil || t.Branch != f.branch {
-		return flaggedTitle{}, false
+	if f.path == "" || readJSON(f.path, &kept) != nil || kept.Branch != f.branch || kept.Titles == nil {
+		return map[string]string{}
 	}
-	return t, true
+	return kept.Titles
 }
 
-// keep keeps t as the last flag; a flag it cannot keep is only not remembered.
-func (f flagFile) keep(t flaggedTitle) {
-	t.Branch = f.branch
-	if data, err := json.Marshal(t); f.path != "" && err == nil {
+// keep keeps title's read; one it cannot keep is only read again.
+func (f shipReads) keep(title, reason string) {
+	titles := f.reasons()
+	titles[title] = reason
+	data, err := json.Marshal(map[string]any{"Branch": f.branch, "Titles": titles})
+	if f.path != "" && err == nil {
 		_ = os.WriteFile(f.path, data, 0o644)
 	}
-}
-
-// settle keeps title, which passed or was declined, as the branch's title.
-func (f flagFile) settle(title string) {
-	prior, _ := f.read()
-	f.keep(flaggedTitle{Better: title, Flags: prior.Flags})
 }

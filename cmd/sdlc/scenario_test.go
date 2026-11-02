@@ -895,194 +895,218 @@ exit 0`)
 	}
 }
 
-// Before it opens a PR, ship gives its title, the type cut, a cold read
-// against title.md, Orwell's rules with it: a flagged title stops the push
-// with the reader's reason, whatever id the reader gives it, a --despite on
-// title declines it, and a read that cannot run stops nothing and says so,
-// first, so a later refusal does not lose it.
+// coldReader scripts claude as the cold read's two fresh readers: the first
+// answers reading, the second verdict, and each keeps its prompt and counts
+// its run in $WORLD.
+func (w *world) coldReader(reading, verdict string) {
+	r, _ := json.Marshal(reading)
+	v, _ := json.Marshal(verdict)
+	w.script("claude", noPlugins+`p=$(cat); case "$p" in
+*"You read titles cold"*) echo x >> "$WORLD/reads"; printf %s "$p" > "$WORLD/reading-prompt"; printf '%s\n' '{"type":"result","total_cost_usd":0.04,"result":`+string(r)+`}';;
+*"You compare a reading"*) echo x >> "$WORLD/reads"; printf %s "$p" > "$WORLD/verdict-prompt"; printf '%s\n' '{"type":"result","total_cost_usd":0.02,"result":`+string(v)+`}';;
+esac`)
+}
+
+const (
+	aReading = `[{"id":"1","reads_as":"a second agent checks each change","unclear":"non-builder","notes":"rule 5: non-builder is made up"}]` // not the id it was given
+	titleOK  = `[{"id":"1","verdict":"ok"}]`
+	misleads = `[{"id":"1","verdict":"misleads","reason":"it reads as a check, and the goal is a report"}]`
+)
+
+// Before it opens a PR, ship gives a title that differs from its bead's a
+// cold read: a first reader, who never sees the goal, says what the title
+// delivers, and a second compares that reading with the goal. A reading that
+// matches ships, its style notes printed and refusing nothing. One that
+// misses is refused once, whatever id the reader gives it: sent again or with
+// a --despite on title, it goes on. A read that cannot run stops nothing and
+// says so, first, so a later refusal does not lose it. Its bead's own title
+// and a title too long or with no type run no model.
 func TestScenarioShipReadsTitle(t *testing.T) {
 	const shape = "Ship reads the title.\n\nMeets R1.\n\n- [x] ship reads the title. `TestShip`\n"
 	w := newWorld(t)
 	_, bead := w.epic()
-	w.bd("update", bead, "--acceptance", "ship reads the title.")
-	w.git("switch", "-q", "-c", bead+"-title")
-	w.write("gh/pr-view-"+bead+"-title", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
-	answer, _ := json.Marshal(`[{"id":"1","reads_as":"a check","flag":true,"reason":"rule 5: non-builder is made up"}]`) // not the id it was given
-	w.script("claude", noPlugins+`p=$(cat); case "$p" in *"You read titles cold"*) printf %s "$p" > "$WORLD/prompt"; printf '%s\n' '{"type":"result","total_cost_usd":0.04,"result":`+string(answer)+`}';; esac`)
-	got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "docs: a change is done once a non-builder verifies it")
-	if err == nil || !strings.HasPrefix(got, "cold read: $0.04, fable: flagged: rule 5: non-builder is made up\n") || strings.Contains(w.calls(), "pr create") {
-		t.Fatalf("a flagged title was shipped: %v\n%s", err, got)
+	w.bd("update", bead, "--acceptance", "ship reads the title.", "--description", "## Goal\nsdlc prints a weekly report.")
+	cur := ""
+	branch := func(name string) {
+		cur = bead + "-" + name
+		w.git("switch", "-q", "-c", cur)
+		w.write("gh/pr-view-"+cur, strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
 	}
-	if p, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(p), "## Orwell's rules") || !strings.Contains(string(p), "title | epic: Ship it | title: a change is done once a non-builder verifies it") {
-		t.Errorf("prompt: %s", p)
+	reads := func() int { b, _ := os.ReadFile(w.dir + "/reads"); return strings.Count(string(b), "x") }
+	const title = "a change is done once a non-builder verifies it"
+	ship := func(title string, more ...string) (string, error) {
+		return w.sdlc(shape, append([]string{"ship", "--closes", bead, "--title", "docs: " + title}, more...)...)
 	}
-	got, err = w.sdlc(shape, "ship", "--closes", bead, "--title", "docs: a change is done once a non-builder verifies it", "--despite", "title: dk chose it")
-	if err != nil || !strings.HasPrefix(got, "cold read: $0.00, fable: flagged: rule 5: non-builder is made up; declined: dk chose it\n") {
+	again := func() { w.git("push", "-q", "origin", "--delete", cur) }
+
+	branch("style")
+	w.coldReader(aReading, titleOK)
+	got, err := ship(title)
+	if err != nil || !strings.HasPrefix(got, "cold read: $0.06, fable: not flagged\n  style note: rule 5: non-builder is made up\n") || !strings.Contains(w.calls(), "pr create") {
+		t.Fatalf("a reading that matches its goal: %v\n%s", err, got)
+	}
+	first, _ := os.ReadFile(w.dir + "/reading-prompt")
+	if !strings.Contains(string(first), "## Orwell's rules") || !strings.Contains(string(first), "title | epic: Ship it | title: "+title) || strings.Contains(string(first), "weekly report") {
+		t.Errorf("the first reader's prompt: %s", first)
+	}
+	second, _ := os.ReadFile(w.dir + "/verdict-prompt")
+	for _, want := range []string{"reads as: a second agent checks each change", "could not place: non-builder", "goal: ## Goal\nsdlc prints a weekly report.", "Wrong emphasis or missing detail is fine"} {
+		if !strings.Contains(string(second), want) {
+			t.Errorf("the second reader's prompt has no %q: %s", want, second)
+		}
+	}
+	if strings.Contains(string(second), title) || strings.Contains(string(second), "## Orwell's rules") {
+		t.Errorf("the second reader saw the title or the style rules: %s", second)
+	}
+	again()
+	before := reads() // a ship refused later, by its review, keeps its title
+	if got, err := ship(title); err != nil || !strings.HasPrefix(got, "cold read: $0.00, fable: not flagged: read on this branch\n") || reads() != before {
+		t.Errorf("a passed title, shipped again: %v\n%s", err, got)
+	}
+
+	branch("misses")
+	w.coldReader(aReading, misleads)
+	calls := strings.Count(w.calls(), "pr create")
+	got, err = ship(title)
+	const flagged = "cold read: $0.06, fable: flagged: it reads as a check, and the goal is a report\n  style note: rule 5: non-builder is made up\n"
+	if err == nil || !strings.HasPrefix(got, flagged) || strings.Count(w.calls(), "pr create") != calls {
+		t.Fatalf("a reading that misses its goal: %v\n%s", err, got)
+	}
+	before = reads()
+	if got, err := ship(title); err != nil || !strings.HasPrefix(got, "cold read: $0.00, fable: flagged: it reads as a check, and the goal is a report; sent again, it stands\n") || reads() != before {
+		t.Errorf("the title sent again: %v\n%s", err, got)
+	}
+	again()
+	if got, err := ship("another wording"); err == nil || !strings.HasPrefix(got, "cold read: $0.06, fable: flagged: ") {
+		t.Errorf("a new title takes its own read: %v\n%s", err, got)
+	}
+	before = reads() // a flagged title is refused once, also after another title
+	if got, err := ship(title); err != nil || !strings.Contains(got, "sent again, it stands") || reads() != before {
+		t.Errorf("the title sent back after another: %v\n%s", err, got)
+	}
+	again()
+
+	branch("despite")
+	got, err = ship(title, "--despite", "title: dk chose it")
+	if err != nil || !strings.HasPrefix(got, "cold read: $0.06, fable: flagged: it reads as a check, and the goal is a report; declined: dk chose it\n") {
 		t.Fatalf("--despite did not decline the title: %v\n%s", err, got)
 	}
-	w.git("push", "-q", "origin", "--delete", bead+"-title")
+	again()
+	before = reads() // a ship refused later keeps the why it was given
+	if got, err := ship(title, "--despite", "title: dk chose it"); err != nil || !strings.HasPrefix(got, "cold read: $0.00, fable: flagged: it reads as a check, and the goal is a report; declined: dk chose it\n") || reads() != before {
+		t.Errorf("--despite on a title seen before: %v\n%s", err, got)
+	}
+
+	branch("elsewhere") // a flag on another branch was for other work
+	before = reads()
+	if got, err := ship(title); err == nil || reads() != before+2 {
+		t.Errorf("another branch's flag was read: %v\n%s", err, got)
+	}
+
+	branch("bead")
+	before = reads()
+	var b []struct{ Title string }
+	if err := json.Unmarshal([]byte(w.bd("show", bead, "--json")), &b); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ship(strings.ToUpper(b[0].Title)); err != nil || !strings.HasPrefix(got, "cold read: $0.00, fable: not read: it is its bead's title\n") || reads() != before {
+		t.Errorf("its bead's title: %v\n%s", err, got)
+	}
+
+	branch("long")
+	before = reads()
+	if got, err := ship(strings.Repeat("x", 81)); err == nil || !strings.Contains(got, "it has 81 characters") || reads() != before {
+		t.Errorf("a long title: %v\n%s", err, got)
+	}
+
+	branch("nobead")
+	if got, err := w.sdlc(shape, "ship", "--closes", "none", "--title", "docs: no bead"); err != nil || !strings.HasPrefix(got, "cold read: $0.00, fable: not read: no goal to compare it with\n") || reads() != before {
+		t.Errorf("a PR with no bead: %v\n%s", err, got)
+	}
+
+	for name, answers := range map[string][2]string{ // a reader that says nothing of the title has not passed it
+		"noreading":    {`[]`, titleOK},
+		"blankreading": {`[{"id":"1","reads_as":" ","unclear":"","notes":""}]`, titleOK},
+		"noverdict":    {aReading, `[]`},
+		"blankverdict": {aReading, `[{"id":"1"}]`},
+		"oddverdict":   {aReading, `[{"id":"1","verdict":"maybe","reason":"it could go either way"}]`},
+	} {
+		branch(name)
+		w.coldReader(answers[0], answers[1])
+		got, err := ship(title)
+		if err != nil || !strings.Contains(got, "not read: its answer has no ") {
+			t.Errorf("%s: %v\n%s", name, err, got)
+		}
+		again()
+	}
+
+	branch("cannottell") // a reader that names only what it could not place has read the title
+	w.coldReader(`[{"id":"1","reads_as":"","unclear":"non-builder: I cannot tell what this delivers","notes":""}]`, misleads)
+	if got, err := ship(title); err == nil || !strings.HasPrefix(got, "cold read: $0.06, fable: flagged: ") {
+		t.Errorf("a reader that cannot tell: %v\n%s", err, got)
+	}
+	if p, _ := os.ReadFile(w.dir + "/verdict-prompt"); !strings.Contains(string(p), "could not place: non-builder: I cannot tell") {
+		t.Errorf("the second reader's prompt lacks what the first could not place: %s", p)
+	}
+
+	branch("red")
 	w.script("claude", noPlugins+"exit 1")
 	w.write("work/Makefile", "check:\n\tfalse\n") // a later refusal does not lose what the read said
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "red")
-	if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "docs: SPEC.md requires a second agent"); err == nil || !strings.HasPrefix(got, "cold read: $0.00, fable: not read: claude: exit status 1\n") {
+	if got, err := ship("SPEC.md requires a second agent"); err == nil || !strings.HasPrefix(got, "cold read: $0.00, fable: not read: claude: exit status 1\n") {
 		t.Errorf("a read that failed, then a red make check: %v\n%s", err, got)
 	}
 }
 
-// sdlc title gives a title the cold read ship and wrap give it, under its
-// parent epic's title, and says so in ship's line, which the sweep counts:
-// a flag prints the reader's reason, with a better title, and exits 1; a
-// pass, or a read that cannot run, says so and exits 0.
+// sdlc title gives a title the two reads ship and wrap give it, under its
+// parent epic's title and against --goal, and says so in ship's line, which
+// the sweep counts: a reading that misses the goal prints the reason and
+// exits 1; a pass, or a read that cannot run, says so and exits 0, with any
+// style note. A title over 80 characters exits 1 with no model run.
 func TestScenarioTitle(t *testing.T) {
 	w := newWorld(t)
 	epic, _ := w.epic()
-	answer := func(flag string) {
-		a, _ := json.Marshal(`[{"id":"title","reads_as":"a check","flag":` + flag + `,"reason":"rule 5: non-builder is made up; SPEC.md requires a second agent"}]`)
-		w.script("claude", noPlugins+`cat > "$WORLD/prompt"; printf '%s\n' '{"type":"result","result":`+string(a)+`}'`)
-	}
-	answer("true")
-	got, err := w.sdlc("", "title", "--parent", epic, "a change is done once a non-builder verifies it")
-	if err == nil || got != "cold read: $0.00, fable: flagged: rule 5: non-builder is made up; SPEC.md requires a second agent" {
+	const goal = "sdlc prints a weekly report."
+	w.coldReader(aReading, misleads)
+	got, err := w.sdlc("", "title", "--parent", epic, "--goal", goal, "a change is done once a non-builder verifies it")
+	if err == nil || got != "cold read: $0.06, fable: flagged: it reads as a check, and the goal is a report\n  style note: rule 5: non-builder is made up" {
 		t.Fatalf("flagged: %v\n%s", err, got)
 	}
-	if p, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(p), "## Orwell's rules") || !strings.Contains(string(p), "title | epic: Ship it | title: a change is done once a non-builder verifies it") {
-		t.Errorf("prompt: %s", p)
+	if p, _ := os.ReadFile(w.dir + "/reading-prompt"); !strings.Contains(string(p), "title | epic: Ship it | title: a change is done once a non-builder verifies it") || strings.Contains(string(p), goal) {
+		t.Errorf("first prompt: %s", p)
 	}
-	answer("false")
-	if got, err := w.sdlc("", "title", "SPEC.md requires a second agent"); err != nil || got != "cold read: $0.00, fable: not flagged" {
+	if p, _ := os.ReadFile(w.dir + "/verdict-prompt"); !strings.Contains(string(p), "goal: "+goal) {
+		t.Errorf("second prompt: %s", p)
+	}
+	w.coldReader(`[{"id":"title","reads_as":"a report","unclear":"","notes":""}]`, titleOK)
+	if got, err := w.sdlc("", "title", "--goal", goal, "sdlc prints a weekly report"); err != nil || got != "cold read: $0.06, fable: not flagged" {
 		t.Errorf("passed: %v\n%s", err, got)
 	}
+	// sdlc title keeps no state: the same title is read each time.
+	b, _ := os.ReadFile(w.dir + "/reads")
+	w.coldReader(aReading, misleads)
+	for range 2 {
+		if _, err := w.sdlc("", "title", "--goal", goal, "the same title"); err == nil {
+			t.Error("a title that misses its goal exited 0")
+		}
+	}
+	if a, _ := os.ReadFile(w.dir + "/reads"); len(a)-len(b) != 8 {
+		t.Errorf("two sdlc titles ran %d bytes of reads, want four reads", len(a)-len(b))
+	}
+	if got, err := w.sdlc("", "title", "--goal", goal, strings.Repeat("x", 81)); err == nil || got != "not read: it has 81 characters; a title has 80 or fewer" {
+		t.Errorf("a long title: %v\n%s", err, got)
+	}
+	if got, err := w.sdlc("", "title", "--goal", "", "no goal to compare"); err != nil || got != "cold read: $0.00, fable: not read: no goal to compare it with" {
+		t.Errorf("no goal: %v\n%s", err, got)
+	}
 	w.script("claude", noPlugins+"exit 1")
-	if got, err := w.sdlc("", "title", "SPEC.md requires a second agent"); err != nil || got != "cold read: $0.00, fable: not read: claude: exit status 1" {
+	if got, err := w.sdlc("", "title", "--goal", goal, "SPEC.md requires a second agent"); err != nil || got != "cold read: $0.00, fable: not read: claude: exit status 1" {
 		t.Errorf("not read: %v\n%s", err, got)
 	}
-	answer("false")
-	if got, err := w.sdlc("", "title", "--parent", "nope-1", "SPEC.md requires a second agent"); err != nil || !strings.HasPrefix(got, "cold read: $0.00, fable: not read: parent nope-1: ") {
+	w.coldReader(aReading, titleOK)
+	if got, err := w.sdlc("", "title", "--parent", "nope-1", "--goal", goal, "SPEC.md requires a second agent"); err != nil || !strings.HasPrefix(got, "cold read: $0.00, fable: not read: parent nope-1: ") {
 		t.Errorf("no parent: %v\n%s", err, got)
-	}
-}
-
-// A branch's titles take two flags: the third title ships with no model run,
-// and says so; a flagged title sent again is refused unread, and a retitle
-// after a --despite does not reset the count.
-func TestScenarioTitleTakesTwoFlags(t *testing.T) {
-	const shape = "Ship reads the title.\n\nMeets R1.\n\n- [x] ship reads the title. `TestShip`\n"
-	w := newWorld(t)
-	_, bead := w.epic()
-	w.bd("update", bead, "--acceptance", "ship reads the title.")
-	name := bead + "-two"
-	w.git("switch", "-q", "-c", name)
-	w.write("gh/pr-view-"+name, strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
-	a, _ := json.Marshal(`[{"id":"title","reads_as":"a check","flag":true,"reason":"rule 5: made up."}]`)
-	w.script("claude", noPlugins+`p=$(cat); case "$p" in *"You read titles cold"*) echo x >> "$WORLD/reads"; printf '%s\n' '{"type":"result","result":`+string(a)+`}';; esac`)
-	reads := func() int { b, _ := os.ReadFile(w.dir + "/reads"); return strings.Count(string(b), "x") }
-	ship := func(title string, more ...string) (string, error) {
-		return w.sdlc(shape, append([]string{"ship", "--closes", bead, "--title", "docs: " + title}, more...)...)
-	}
-	if _, err := ship("first wording"); err == nil {
-		t.Fatal("the first flag did not refuse")
-	}
-	if _, err := ship("second wording"); err == nil {
-		t.Fatal("the second flag did not refuse")
-	}
-	if got, err := ship("second wording"); err == nil || !strings.HasPrefix(got, "cold read: $0.00, fable: flagged: rule 5: made up.\n") {
-		t.Fatalf("the flagged title sent again was not refused: %v\n%s", err, got)
-	}
-	got, err := ship("third wording")
-	if err != nil || !strings.HasPrefix(got, "cold read: $0.00, fable: not read: 2 flags on this branch are all a title gets\n") {
-		t.Fatalf("the third title: %v\n%s", err, got)
-	}
-	if n := reads(); n != 2 {
-		t.Errorf("reads = %d, want 2", n)
-	}
-	w.git("switch", "-q", "-c", name+"-b")
-	w.write("gh/pr-view-"+name+"-b", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
-	if _, err := ship("one wording", "--despite", "title: it stands"); err != nil {
-		t.Fatalf("declined: %v", err)
-	}
-	w.git("push", "-q", "origin", "--delete", name+"-b")
-	if _, err := ship("another wording"); err == nil {
-		t.Fatal("a retitle after a --despite was not read")
-	}
-	got, err = ship("a last wording")
-	if err != nil || !strings.Contains(got, "not read: 2 flags") {
-		t.Errorf("a --despite reset the count: %v\n%s", err, got)
-	}
-}
-
-// Ship keeps its cold read's flag on the branch: the better title the
-// reader gave, or a title that passed or was declined, passes with no model
-// run, also when ship runs again; any other title is read with the flag, so
-// the reader judges it against its own suggestion; neither sdlc title nor
-// another branch reads the flag.
-func TestScenarioTitleKeepsItsFlag(t *testing.T) {
-	const shape = "Ship reads the title.\n\nMeets R1.\n\n- [x] ship reads the title. `TestShip`\n"
-	w := newWorld(t)
-	_, bead := w.epic()
-	w.bd("update", bead, "--acceptance", "ship reads the title.")
-	cur := ""
-	branch := func(name string) { // each its own, for a branch takes two flags
-		cur = name
-		w.git("switch", "-q", "-c", name)
-		w.write("gh/pr-view-"+name, strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
-	}
-	better := "SPEC.md requires a second agent"
-	answer := func(flag string) {
-		a, _ := json.Marshal(`[{"id":"title","reads_as":"a check","flag":` + flag + `,"reason":"rule 5: made up.","better":"` + better + `"}]`)
-		w.script("claude", noPlugins+`p=$(cat); case "$p" in *"You read titles cold"*) printf %s "$p" > "$WORLD/prompt"; printf '%s\n' '{"type":"result","result":`+string(a)+`}';; esac`)
-	}
-	prompt := func() string { p, _ := os.ReadFile(w.dir + "/prompt"); return string(p) }
-	ship := func(title string, more ...string) (string, error) {
-		return w.sdlc(shape, append([]string{"ship", "--closes", bead, "--title", "docs: " + title}, more...)...)
-	}
-	const earlier = `This title replaces "a non-builder verifies it", which an earlier read flagged: rule 5: made up. It gave the better title "SPEC.md requires a second agent".`
-	branch(bead + "-a")
-	answer("true")
-	if _, err := ship("a non-builder verifies it"); err == nil || strings.Contains(prompt(), "an earlier read flagged") {
-		t.Fatalf("a first read: %v\n%s", err, prompt())
-	}
-	if _, err := ship("a builder never verifies it"); err == nil || !strings.Contains(prompt(), earlier) {
-		t.Fatalf("a second read was not given the earlier flag: %v\n%s", err, prompt())
-	}
-	if _, err := w.sdlc("", "title", "a third title"); err == nil || strings.Contains(prompt(), "an earlier read flagged") {
-		t.Errorf("sdlc title used ship's flag: %v\n%s", err, prompt())
-	}
-	branch(bead + "-c")
-	if got, err := ship("a builder never verifies it", "--despite", "title: dk chose it"); err != nil || !strings.Contains(got, "declined: dk chose it") {
-		t.Fatalf("--despite: %v\n%s", err, got)
-	}
-	const unread = "cold read: $0.00, fable: not flagged: the last read on this branch gave or passed it\n"
-	retry := func(title, why string) { // a ship a later step refused keeps its title
-		t.Helper()
-		w.git("push", "-q", "origin", "--delete", cur)
-		w.script("claude", noPlugins+"exit 1")
-		if got, err := ship(title); err != nil || !strings.HasPrefix(got, unread) {
-			t.Errorf("%s: %v\n%s", why, err, got)
-		}
-		w.git("push", "-q", "origin", "--delete", cur)
-		answer("true")
-	}
-	retry("a builder never verifies it", "a declined title, shipped again")
-	if _, err := ship("SPEC.md requires a second agent"); err == nil || strings.Contains(prompt(), "an earlier read flagged") {
-		t.Fatalf("a declined title's flag was read: %v\n%s", err, prompt())
-	}
-	w.script("claude", noPlugins+"exit 1") // the suggestion passes with no read
-	if got, err := ship("spec.md requires a second agent"); err != nil || !strings.HasPrefix(got, unread) {
-		t.Errorf("the reader's own suggestion: %v\n%s", err, got)
-	}
-	retry("spec.md requires a second agent", "the suggestion, shipped again")
-	branch(bead + "-d")
-	better = "" // a flag with no better title frames no comparison
-	answer("true")
-	_, _ = ship("a builder verifies it")
-	if _, _ = ship("a builder verifies it now"); !strings.Contains(prompt(), `This title replaces "a builder verifies it", which an earlier read flagged: rule 5: made up.`+"\nThe titles:") {
-		t.Errorf("a flag with no better title: %s", prompt())
-	}
-	branch(bead + "-b")
-	answer("false")
-	if _, err := ship("a builder verifies it"); err != nil || strings.Contains(prompt(), "an earlier read flagged") {
-		t.Errorf("another branch's flag was read: %v\n%s", err, prompt())
 	}
 }
 
@@ -3224,30 +3248,39 @@ func TestScenarioWrapNoGitReadsNoEscapes(t *testing.T) {
 }
 
 // wrap gives the session's bead titles one cold read, on fable with no
-// tools, telling it only title.md's rules and each title's id and epic, and prints each title it
-// flags with the reason: here a part named for the whole. When claude
-// fails, wrap prints the same gate, one line saying the cold read did not
-// run, and still exits 0.
+// tools: a first reader told only title.md's rules and each title's id and
+// epic, and a second that compares each reading with its bead's description.
+// It prints each title whose reading misses, with the reason, and each style
+// note as advice. When claude fails, wrap prints the same gate, one line
+// saying the cold read did not run, and still exits 0.
 func TestScenarioWrapColdRead(t *testing.T) {
 	w := newWorld(t)
 	w.env = append(w.env, "CLAUDE_CODE_SESSION_ID=s1")
 	w.write(strings.TrimPrefix(transcripts(w.dir, w.work), w.dir+"/")+"/s1.jsonl", `{"type":"user","timestamp":"2026-01-02T03:04:05.000Z"}`+"\n")
 	epic, plain := w.epic()
-	seat := w.bd("create", "car seat inflates a bag when the car stops fast", "--parent", epic, "--silent")
-	answer, _ := json.Marshal("```json\n" + `[{"id":"` + seat + `","reads_as":"a seat","flag":true,"reason":"names the seat, a part, for the car"},` +
-		`{"id":"` + plain + `","reads_as":"builds it","flag":false,"reason":""}]` + "\n```")
-	w.script("claude", noPlugins+`echo "$*" > "$WORLD/argv"; cat > "$WORLD/prompt"
-printf '%s\n' '{"type":"result","result":`+string(answer)+`}'`)
+	seat := w.bd("create", "car seat inflates a bag when the car stops fast", "--parent", epic, "--silent", "--description", "The whole car keeps its driver alive in a crash.")
+	reading, _ := json.Marshal("```json\n" + `[{"id":"` + seat + `","reads_as":"a seat","unclear":"","notes":"rule 3: cut fast"},` +
+		`{"id":"` + epic + `","reads_as":"ships it","unclear":"","notes":""}]` + "\n```")
+	verdict, _ := json.Marshal(`[{"id":"` + seat + `","verdict":"misleads","reason":"names the seat, a part, for the car"},{"id":"` + epic + `","verdict":"ok"}]`)
+	w.script("claude", noPlugins+`echo "$*" > "$WORLD/argv"; p=$(cat); case "$p" in
+*"You read titles cold"*) printf %s "$p" > "$WORLD/prompt"; printf '%s\n' '{"type":"result","result":`+string(reading)+`}';;
+*) printf %s "$p" > "$WORLD/verdict-prompt"; printf '%s\n' '{"type":"result","result":`+string(verdict)+`}';;
+esac`)
 	got, err := w.sdlc("", "wrap")
-	flagged := "titles the cold read flags:\n  " + seat + " car seat inflates a bag when the car stops fast: names the seat, a part, for the car"
-	if err != nil || !strings.HasSuffix(got, flagged) || strings.Contains(got, plain+" Build it:") {
+	flagged := "titles the cold read flags:\n  " + seat + " car seat inflates a bag when the car stops fast: names the seat, a part, for the car\n" +
+		"style notes on titles:\n  " + seat + ": rule 3: cut fast\n" +
+		"titles the cold read did not answer on:\n  " + plain + " Build it"
+	if err != nil || !strings.HasSuffix(got, flagged) {
 		t.Fatalf("got %v\n%s\nwant it to end %q", err, got, flagged)
 	}
 	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--model fable --max-budget-usd 1 --tools") || !strings.Contains(string(a), "--strict-mcp-config") {
 		t.Errorf("argv: %s", a)
 	}
-	if p, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(p), seat+" | epic: Ship it | title: car seat inflates") || !strings.Contains(string(p), "## Orwell's rules") || strings.Contains(string(p), "Goal: x") {
-		t.Errorf("prompt: %s", p)
+	if p, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(p), seat+" | epic: Ship it | title: car seat inflates") || !strings.Contains(string(p), "## Orwell's rules") || strings.Contains(string(p), "keeps its driver alive") {
+		t.Errorf("first prompt: %s", p)
+	}
+	if p, _ := os.ReadFile(w.dir + "/verdict-prompt"); !strings.Contains(string(p), "goal: The whole car keeps its driver alive in a crash.") || strings.Contains(string(p), "car seat inflates") {
+		t.Errorf("second prompt: %s", p)
 	}
 	w.script("claude", noPlugins+"exit 1")
 	failed, err := w.sdlc("", "wrap")
