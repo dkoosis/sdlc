@@ -2001,6 +2001,46 @@ func sweepMergesAndBuilds(t *testing.T) {
 	}
 }
 
+// A PR that is otherwise ready stays open while its local branch holds commits
+// its head lacks, as a builder stopped after it shipped leaves them, and the
+// sweep says so; it merges once they are dropped or pushed. A branch it cannot
+// compare stays open too (sdlc-9n2v).
+func TestScenarioSweepHoldsUnpushedCommits(t *testing.T) {
+	w := newWorld(t)
+	w.branch()
+	w.write("gh/pr-list-open", `[{"number":8,"isDraft":false}]`)
+	w.write("gh/pr-view-8", pull(8, ""))
+	merges := func() int { return strings.Count(w.calls(), "pr merge 8") }
+	sweep := func(want string, merged int) {
+		t.Helper()
+		got, err := w.sdlc("", "sweep", "-t", "0")
+		if err != nil || !strings.Contains(got, want) || merges() != merged {
+			t.Fatalf("got %v, %d merges, want %d and %q in:\n%s", err, merges(), merged, want, got)
+		}
+	}
+	unpushed := func() {
+		t.Helper()
+		w.git("switch", "-q", "feat")
+		w.git("commit", "-q", "--allow-empty", "-m", "not pushed")
+		w.git("switch", "-q", "main")
+	}
+	const held = "#8 feat: x: left for dk: its local branch feat holds 1 commit its head lacks: push or drop it"
+
+	unpushed()
+	sweep(held, 0)
+	w.git("branch", "-f", "feat", "origin/feat") // dropped
+	sweep("#8 feat: x: merged", 1)
+
+	unpushed()
+	sweep(held, 1)
+	w.must(w.work, "git", "push", "-q", "origin", "feat") // pushed
+	sweep("#8 feat: x: merged", 2)
+
+	unpushed()
+	w.must(w.work, "git", "remote", "set-url", "origin", w.dir+"/gone.git")
+	sweep("#8 feat: x: left for dk: its local branch feat not compared with its head: ", 2)
+}
+
 // An epic whose beads have all closed is checked by a session given only
 // the epic, once; the gap bead it files is built in the same sweep
 // (sdlc-2o8).

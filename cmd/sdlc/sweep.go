@@ -1327,6 +1327,9 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 	}
 	switch do {
 	case "merge":
+		if held := heldLocally(ctx, p); held != "" {
+			return said("left", "left for dk: "+held)
+		}
 		if _, err := land(ctx, p); err != nil {
 			return said("failed", "not merged: "+err.Error())
 		}
@@ -1348,6 +1351,38 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		return said("skipped", "skipped: "+why)
 	}
 	return said("left", "left for dk: "+why)
+}
+
+// heldLocally says why p must not merge yet: its local branch holds commits
+// GitHub's lacks, which a merge would lose, as keep and fix leave them when a
+// limit stops a builder that has shipped. A branch it cannot compare counts.
+// It says "" for no local branch, or one at p's head, with no fetch. The fetch
+// names its ref, as another sweep's may overwrite the shared FETCH_HEAD.
+func heldLocally(ctx context.Context, p pr) string {
+	local := "refs/heads/" + p.Branch
+	remote := "refs/remotes/origin/" + p.Branch
+	unsure := "its local branch " + p.Branch + " not compared with its head: "
+	at, err := command(ctx, "git", "for-each-ref", "--format=%(objectname)", local)
+	if err != nil {
+		return unsure + err.Error()
+	}
+	if at == "" || at == p.Head {
+		return ""
+	}
+	if _, err := command(ctx, "git", "fetch", "-q", "origin", "+"+local+":"+remote); err != nil {
+		return unsure + err.Error()
+	}
+	raw, err := command(ctx, "git", "rev-list", "--count", remote+".."+local)
+	if err != nil {
+		return unsure + err.Error()
+	}
+	switch raw {
+	case "0":
+		return ""
+	case "1":
+		return "its local branch " + p.Branch + " holds 1 commit its head lacks: push or drop it"
+	}
+	return "its local branch " + p.Branch + " holds " + raw + " commits its head lacks: push or drop them"
 }
 
 // sweepStep is what a sweep does with what p waits on (waitsOn), as
