@@ -108,3 +108,28 @@ func TestCheckRunsTheScenariosOnPRs(t *testing.T) {
 		t.Errorf("check.yml does not run make audit on pull_request:\n%s", cond)
 	}
 }
+
+// The mutation run is wired to the daily audit's schedule and to a push that
+// changes test lines, and make check stays without it (R41).
+func TestMutationRunsOnTheAuditsSchedule(t *testing.T) {
+	read := func(path string) string {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	const daily = "'17 9 * * *'"
+	audit, mutate := read(".github/workflows/check.yml"), read(".github/workflows/mutate.yml")
+	if !strings.Contains(audit, daily) || !strings.Contains(mutate, daily) {
+		t.Errorf("mutate.yml and check.yml do not share the cron %s", daily)
+	}
+	for _, want := range []string{"'**_test.go'", "--grown-since=HEAD^", "fetch-depth: 2", "go run ./cmd/sdlc mutate"} {
+		if !strings.Contains(mutate, want) {
+			t.Errorf("mutate.yml has no %s", want)
+		}
+	}
+	if strings.Contains(read("Makefile"), "mutate") {
+		t.Error("the Makefile names mutate: make check stays without it")
+	}
+}

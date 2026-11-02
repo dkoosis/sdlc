@@ -4828,3 +4828,175 @@ func TestScenarioOutcomesCost(t *testing.T) {
 		}
 	}
 }
+
+// sdlc mutate negates each if in a copy, runs the tests, and reports those no
+// mutant needs. Here real go runs real tests in a small module, so no fake is
+// involved: one if is killed by two tests, one by a test alone, one by a test
+// and a scenario -short skips, err checks get no mutant, and a scenario that
+// fails with no mutant says nothing.
+func TestScenarioMutate(t *testing.T) {
+	w := newWorld(t)
+	w.write("work/go.mod", "module m\n\ngo 1.24\n")
+	code := "package main\n\nimport \"strconv\"\n\n" +
+		"func sign(x int) int {\n\tif x < 0 {\n\t\treturn -1\n\t}\n\treturn 1\n}\n\n" +
+		"func even(x int) bool {\n\tif x%2 == 0 {\n\t\treturn true\n\t}\n\treturn false\n}\n\n" +
+		"func big(x int) bool {\n\tif x > 99 {\n\t\treturn true\n\t}\n\treturn false\n}\n\n" +
+		"func parse(s string) int {\n\tn, err := strconv.Atoi(s)\n\tif err != nil {\n\t\treturn 0\n\t}\n\treturn n\n}\n\n" +
+		"func main() { _ = parse(\"1\") }\n"
+	w.write("work/main.go", code)
+	tests := "package main\n\nimport \"testing\"\n\n" +
+		"func TestSignOne(t *testing.T) {\n\tif sign(-1) != -1 {\n\t\tt.Fatal()\n\t}\n}\n\n" +
+		"func TestSignTable(t *testing.T) {\n\tfor _, c := range []struct{ in, want int }{{-5, -1}, {-4, -1}, {-3, -1}, {-2, -1}, {-1, -1}} {\n\t\tif sign(c.in) != c.want {\n\t\t\tt.Fatal(c)\n\t\t}\n\t}\n}\n\n" +
+		"func TestEvenAlone(t *testing.T) {\n\tif !even(2) {\n\t\tt.Fatal()\n\t}\n}\n\n" +
+		"func TestBigOne(t *testing.T) {\n\tif !big(100) {\n\t\tt.Fatal()\n\t}\n}\n\n" +
+		"func TestBigScenario(t *testing.T) {\n\tif testing.Short() {\n\t\tt.Skip()\n\t}\n\tif !big(100) {\n\t\tt.Fatal()\n\t}\n}\n\n" +
+		"func TestAlwaysFails(t *testing.T) {\n\tif !testing.Short() {\n\t\tt.Fatal()\n\t}\n\tt.Skip()\n}\n\n" +
+		"func TestAssertsNothing(t *testing.T) { _ = parse(\"x\") }\n"
+	w.write("work/main_test.go", tests)
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "module")
+
+	got, err := w.sdlc("", "mutate", "--minutes=5")
+	if err != nil {
+		t.Fatalf("got %v:\n%s", err, got)
+	}
+	for _, want := range []string{
+		"3 of 3 mutants",
+		"3 killed, 0 survived -short",
+		"TestBigOne: no mutant needs it: it killed 1 of 3, each also killed by another test",
+		"2 tests -short skips are not judged",
+		"main_test.go:5: TestSignOne: no mutant needs it: it killed 1 of 3, each also killed by another test",
+		"main_test.go:11: TestSignTable: no mutant needs it: it killed 1 of 3, each also killed by another test; a table of 5 rows: mutants alone do not settle it, read it",
+		"TestAssertsNothing: no mutant needs it: it killed none of 3",
+		"deletes nothing",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "TestEvenAlone") {
+		t.Errorf("TestEvenAlone alone kills a mutant, yet it is reported:\n%s", got)
+	}
+	if status := w.git("status", "--porcelain"); status != "" {
+		t.Errorf("the checkout changed:\n%s", status)
+	}
+
+	// A small growth runs nothing; a large one runs.
+	w.write("work/more_test.go", "package main\n\n// one small file\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "small")
+	if got, err := w.sdlc("", "mutate", "--grown-since=HEAD^"); err != nil || !strings.Contains(got, "test lines grew 3 since HEAD^, under 100: no run") {
+		t.Errorf("small growth: got %v:\n%s", err, got)
+	}
+	w.write("work/more_test.go", "package main\n\n"+strings.Repeat("// more\n", 150))
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "large")
+	if got, err := w.sdlc("", "mutate", "--grown-since=HEAD^", "--minutes=5"); err != nil || !strings.Contains(got, "3 of 3 mutants") {
+		t.Errorf("large growth: got %v:\n%s", err, got)
+	}
+	if got, err := w.sdlc("", "mutate", "--grown-since=nosuchrev"); err == nil {
+		t.Errorf("a rev git cannot read should fail:\n%s", got)
+	}
+
+	// In a sample, a test with few kills may need a mutant not drawn: it takes
+	// three to name it, and a test that killed none is not named at all.
+	sampled := "package main\n\n"
+	checks := "package main\n\nimport \"testing\"\n\nfunc check(t *testing.T) {\n"
+	for i := range 4 {
+		sampled += fmt.Sprintf("func f%d(x int) bool {\n\tif x > 0 {\n\t\treturn true\n\t}\n\treturn false\n}\n\n", i)
+		checks += fmt.Sprintf("\tif !f%d(1) {\n\t\tt.Fatal()\n\t}\n", i)
+	}
+	w.write("work/main.go", sampled+"func main() {}\n")
+	w.write("work/main_test.go", checks+"}\n\nfunc TestOne(t *testing.T) { check(t) }\n\nfunc TestTwo(t *testing.T) { check(t) }\n\nfunc TestNone(t *testing.T) {}\n")
+	w.git("rm", "-q", "-f", "more_test.go")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "sampled")
+	got, err = w.sdlc("", "mutate", "--mutants=2")
+	if err != nil || !strings.Contains(got, "2 of 2 mutants") || strings.Contains(got, "no mutant needs") {
+		t.Errorf("2 of 4 mutants name no test: got %v:\n%s", err, got)
+	}
+	got, err = w.sdlc("", "mutate", "--mutants=3")
+	if err != nil || !strings.Contains(got, "TestOne: no mutant needs it: it killed 3 of 3") || !strings.Contains(got, "TestTwo: no mutant needs it") || strings.Contains(got, "TestNone") {
+		t.Errorf("3 of 4 mutants name both tests that killed them, and not the one that killed none: got %v:\n%s", err, got)
+	}
+
+	// A panic ends the binary at the first test to reach it, and the later one
+	// that also fails still counts; a test behind a build tag never ran.
+	w.write("work/main.go", "package main\n\ntype T struct{ n int }\n\nfunc get(p *T) int {\n\tif p == nil {\n\t\treturn 0\n\t}\n\treturn p.n\n}\n\nfunc main() {}\n")
+	w.write("work/main_test.go", "package main\n\nimport \"testing\"\n\nfunc TestFirst(t *testing.T) { get(nil) }\n\nfunc TestSecond(t *testing.T) { get(nil) }\n")
+	w.write("work/tagged_test.go", "//go:build integration\n\npackage main\n\nimport \"testing\"\n\nfunc TestTagged(t *testing.T) {}\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "panic")
+	got, err = w.sdlc("", "mutate", "--minutes=5")
+	if err != nil || !strings.Contains(got, "TestFirst: no mutant needs it: it killed 1 of 1") || !strings.Contains(got, "TestSecond: no mutant needs it: it killed 1 of 1") {
+		t.Errorf("both tests that panic share the kill: got %v:\n%s", err, got)
+	}
+	if strings.Contains(got, "TestTagged:") || !strings.Contains(got, "1 tests are not judged: a -short run does not build them") {
+		t.Errorf("a test behind a build tag is counted, not named: got %v:\n%s", err, got)
+	}
+
+	// A test may guard another package's code, whose mutants it never meets: its
+	// package is left out, and the package it imports is still judged.
+	w.write("work/lib/lib.go", "package lib\n\nfunc Sign(x int) int {\n\tif x < 0 {\n\t\treturn -1\n\t}\n\treturn 1\n}\n")
+	w.write("work/lib/lib_test.go", "package lib\n\nimport \"testing\"\n\nfunc TestNothing(t *testing.T) {}\n")
+	w.write("work/main.go", "package main\n\nimport \"m/lib\"\n\nfunc main() { _ = lib.Sign(1) }\n")
+	w.write("work/main_test.go", "package main\n\nimport (\n\t\"testing\"\n\n\t\"m/lib\"\n)\n\nfunc TestLibSign(t *testing.T) {\n\tif lib.Sign(-1) != -1 {\n\t\tt.Fatal()\n\t}\n}\n")
+	w.git("rm", "-q", "-f", "tagged_test.go")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "two packages")
+	got, err = w.sdlc("", "mutate", "--minutes=5")
+	if err != nil || strings.Contains(got, "TestLibSign:") || !strings.Contains(got, "it imports another package of this repo with ifs") || !strings.Contains(got, "TestNothing: no mutant needs it: it killed none of 1") {
+		t.Errorf("the importing package is left out and lib judged: got %v:\n%s", err, got)
+	}
+
+	// An imported package with no ifs holds no mutant to miss, so nothing is left out.
+	w.write("work/lib/lib.go", "package lib\n\nconst One = 1\n")
+	w.write("work/lib/lib_test.go", "package lib\n")
+	w.write("work/main.go", "package main\n\nimport \"m/lib\"\n\nfunc sign(x int) int {\n\tif x < 0 {\n\t\treturn -lib.One\n\t}\n\treturn lib.One\n}\n\nfunc main() {}\n")
+	w.write("work/main_test.go", "package main\n\nimport \"testing\"\n\nfunc TestNothing(t *testing.T) {}\n\nfunc TestSign(t *testing.T) {\n\tif sign(-1) != -1 {\n\t\tt.Fatal()\n\t}\n}\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "no ifs")
+	got, err = w.sdlc("", "mutate", "--minutes=5")
+	if err != nil || !strings.Contains(got, "1 of 1 mutants") || strings.Contains(got, "left out") || !strings.Contains(got, "TestNothing: no mutant needs it: it killed none of 1") {
+		t.Errorf("a package importing one with no ifs is judged: got %v:\n%s", err, got)
+	}
+
+	// The same holds for a go.mod below the repo's root.
+	w.git("rm", "-q", "-r", "-f", ".")
+	w.write("work/sub/go.mod", "module m\n\ngo 1.24\n")
+	w.write("work/sub/lib/lib.go", "package lib\n\nfunc Sign(x int) int {\n\tif x < 0 {\n\t\treturn -1\n\t}\n\treturn 1\n}\n")
+	w.write("work/sub/app/app.go", "package app\n")
+	w.write("work/sub/app/app_test.go", "package app\n\nimport (\n\t\"testing\"\n\n\t\"m/lib\"\n)\n\nfunc TestGuardsLib(t *testing.T) {\n\tif lib.Sign(-1) != -1 {\n\t\tt.Fatal()\n\t}\n}\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "nested module")
+	got, err = w.sdlc("", "mutate", "--minutes=5")
+	if err != nil || strings.Contains(got, "TestGuardsLib:") || !strings.Contains(got, "sub/app: it imports another package of this repo with ifs") {
+		t.Errorf("a nested module's importing package is left out: got %v:\n%s", err, got)
+	}
+
+	// And for a module of this repo reached by a replace.
+	w.git("rm", "-q", "-r", "-f", "sub/lib", "sub/go.mod")
+	w.write("work/sub/go.mod", "module app\n\ngo 1.24\n\nrequire lib v0.0.0\n\nreplace lib => ../lib\n")
+	w.write("work/lib/go.mod", "module lib\n\ngo 1.24\n")
+	w.write("work/lib/lib.go", "package lib\n\nfunc Sign(x int) int {\n\tif x < 0 {\n\t\treturn -1\n\t}\n\treturn 1\n}\n")
+	w.write("work/sub/app/app_test.go", "package app\n\nimport (\n\t\"testing\"\n\n\t\"lib\"\n)\n\nfunc TestGuardsLib(t *testing.T) {\n\tif lib.Sign(-1) != -1 {\n\t\tt.Fatal()\n\t}\n}\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "replaced module")
+	got, err = w.sdlc("", "mutate", "--minutes=5")
+	if err != nil || strings.Contains(got, "TestGuardsLib:") || !strings.Contains(got, "sub/app: it imports another package of this repo with ifs") {
+		t.Errorf("a package importing a replaced module of this repo is left out: got %v:\n%s", err, got)
+	}
+
+	// The time limit covers the clean run too: one slower than it ends there.
+	w.git("rm", "-q", "-r", "-f", ".")
+	w.write("work/go.mod", "module m\n\ngo 1.24\n")
+	w.write("work/main.go", "package main\n\nfunc main() {\n\tif len(\"\") > 0 {\n\t\tpanic(0)\n\t}\n}\n")
+	w.write("work/main_test.go", "package main\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestSlow(t *testing.T) { time.Sleep(20 * time.Second) }\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "slow")
+	began := time.Now()
+	got, err = w.sdlc("", "mutate", "--minutes=0.05")
+	if err != nil || !strings.Contains(got, "the time ran out before its clean run ended, so it is left out") || time.Since(began) > 15*time.Second {
+		t.Errorf("a clean run past the limit ends at it, in %s: got %v:\n%s", time.Since(began), err, got)
+	}
+}
