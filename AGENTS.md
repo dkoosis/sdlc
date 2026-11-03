@@ -7,6 +7,7 @@ Sessions start with plain `claude` and the sdlc plugin enabled (README, Using it
 ## Working
 
 - Least code that does the job. Plain functions and structs; nothing for later. One way to do each thing.
+- Add no reviewer, review mode or check until `--outcomes` shows both falling: Go under 11,500 lines, rework at 4 of the last 50 PRs or less (dk, 2026-11-02).
 - Title each bead by `skills/task/references/title.md`: what will be true when it's done, and short. Its PR and its commit use the same title.
 - Don't `git log` after a commit, or `diff --stat` before `diff`.
 - Only merged work is installed. Agents merge what needs no review, unasked; dk merges on GitHub and runs nothing locally; the next session's report installs it.
@@ -20,7 +21,7 @@ The reviewer reads this section. Check the diff against the bead's acceptance cr
 - `Makefile`, `.golangci*`, `.github/`: the floor is vet, gofmt, golangci's standard linters, the tests and the build, with no network. A check above the floor stays only while it pays for itself (spec rule 6).
 - `cmd/sdlc/`: the report and the next step stay true to bd and git; nothing added for later.
 
-The metric: `bin/sdlc --outcomes` gives each reviewer's addressed rate and cost per addressed finding on its last 20 PRs; on the last 50, its escape ratio and the rework rate by rating; and whether each handoff's step was taken.
+The metric is `bin/sdlc --outcomes` (SPEC.md R36).
 
 ## Parts
 
