@@ -1195,7 +1195,7 @@ func lastSaid(path string) string {
 func checkPrompt(e bead) string {
 	return "Check epic " + e.ID + " (" + e.Title + ") against its goal: every bead of it has closed. You built none of it. No one is watching, so ask no questions. Edit no code.\n" +
 		"1. Read it: bd show " + e.ID + "; its beads: bd list --parent " + e.ID + " --all; the PRs that merged them: gh pr list --state merged --search " + e.ID + "; and the code they changed.\n" +
-		"2. Judge each acceptance criterion, and the North Star measure it names, met or not, each with its proof: a test, a command's output or a line of code. Take proof from what CI and the merged PRs recorded; run no test suite, and no measurement per PR: a measure over a batch of changes is read once, over the batch (dk, 2026-11-03).\n" +
+		"2. Judge each acceptance criterion, and the North Star measure it names, met or not, each with its proof: a test, a command's output or a line of code. Take proof from what CI and the merged PRs recorded; run no test suite and measure nothing yourself: a figure they did not record is a gap, filed as in step 3 (dk, 2026-11-03: a full suite runs once for a batch of changes, not for one check).\n" +
 		"3. For each criterion not met, file a bead for the gap with /sdlc:task: bd create \"…\" --parent " + e.ID + ". For a criterion only dk can judge, such as what he sees or feels, file one whose title asks him the question: bd create \"…\" --parent " + e.ID + " --labels needs-dk.\n" +
 		"4. If every criterion is met: when SPEC.md does not hold the epic's requirements yet, open them as a PR to SPEC.md, worded as the epic words them, written and opened with /sdlc:ship; then close it: bd close " + e.ID + ".\n" +
 		"Leave no uncommitted changes."
