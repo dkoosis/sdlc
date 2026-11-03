@@ -10,6 +10,10 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
 
+# On macOS, taskpolicy clamps the heavy steps to utility QoS so make check yields
+# the CPU to the keyboard and mouse; elsewhere it is empty. Children inherit it.
+LOWPRI := $(shell command -v taskpolicy >/dev/null 2>&1 && echo taskpolicy -c utility)
+
 # Tool pins. CI reads them from here (awk on `NAME := value`).
 GOLANGCI_LINT_VER := v2.14.0
 
@@ -39,25 +43,25 @@ check: vet lint test build budget ## Fast gate: vet + lint + test + build + budg
 	@echo "=== check pass ==="
 
 vet: ## go vet
-	go vet ./...
+	$(LOWPRI) go vet ./...
 
 lint: ## golangci-lint, refusing any version but the pin
 	@have=$$(golangci-lint version 2>/dev/null | sed -n 's/.*has version v\{0,1\}\([0-9][^ ]*\).*/\1/p'); \
 	if [ "v$$have" != "$(GOLANGCI_LINT_VER)" ]; then \
 		echo "golangci-lint: have $${have:-none}, want $(GOLANGCI_LINT_VER) (Makefile)"; exit 1; \
 	fi
-	golangci-lint run ./...
+	$(LOWPRI) golangci-lint run ./...
 
 # -short skips the scenarios: each runs the real bd about 30 times, and all
 # of them take about 4 minutes. audit runs them.
 test: ## go test -short: the unit tests, not the scenarios
-	go test -short $(if $(CI),-count=1,) ./...
+	$(LOWPRI) go test -short $(if $(CI),-count=1,) ./...
 
 # go test's default 10m timeout panics when several worktrees run audit at once
 # (sdlc-74o): the scenarios queue for the machine's test slots.
 audit: ## Every test, the scenarios too, uncached (about 4 minutes)
 	@echo "=== audit: the scenarios take about 4 minutes (longer beside other runs) and print nothing until done ==="
-	go test -count=1 -timeout 30m ./...
+	$(LOWPRI) go test -count=1 -timeout 30m ./...
 
 build: ## Build .bin/sdlc, which bin/sdlc runs (version-stamped)
 	go build -ldflags '$(LDFLAGS)' -o .bin/sdlc ./cmd/sdlc
