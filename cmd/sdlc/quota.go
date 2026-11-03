@@ -38,86 +38,6 @@ func quotaFile() string {
 	return filepath.Join(stateDir(), "quota.tsv")
 }
 
-// candidatesFile is the outside-model reviewers dk wants to try on easy
-// tasks, a line "name<TAB>harness<TAB>model<TAB>state<TAB>why" each, state
-// usable, missing or unknown. checkQuotas writes it beside quotaFile, in
-// parallel with the vendor reads. It is display only: glance draws it, and
-// nothing routes, benches or gives a turn to a candidate (REVIEWERS.md).
-func candidatesFile() string {
-	return filepath.Join(stateDir(), "candidates.tsv")
-}
-
-// candidate is a reviewer to try: the label dk reads, the harness that runs
-// it and the model as that harness's probe lists it.
-type candidate struct{ name, harness, model string }
-
-// candidateProbes is each harness's probe: the command that lists its models.
-var candidateProbes = map[string][]string{"pi": {"pi", "--list-models"}, agy.name: {agy.name, "models"}}
-
-var candidateList = []candidate{
-	{"qwen3.8-max", "pi", "alibaba-plan/qwen3.8-max"},
-	{"qwen3.7-max", "pi", "alibaba-plan/qwen3.7-max"},
-	{"glm-5.3", "pi", "alibaba-plan/glm-5.3"},
-	{"deepseek-v4-pro", "pi", "alibaba-plan/deepseek-v4-pro"},
-	{"deepseek-direct", "pi", "deepseek/deepseek-v4-pro"},
-	{"kimi-k3", "pi", "alibaba-cloud/kimi-k3"},
-	{"argon", agy.name, agyModel},
-}
-
-// candidateLines probes each harness once, at once, and gives a line a
-// candidate: usable when the harness is installed and lists the model,
-// missing, naming what was absent, and unknown, with why, when the probe
-// fails any other way. pi lists "provider model ..." a line, so its model
-// is provider/model; agy's is the first column.
-func candidateLines(ctx context.Context) [][]string {
-	type probed struct {
-		models map[string]bool
-		err    error
-		why    string // read while its own wait still runs
-	}
-	got := map[string]*probed{}
-	var wg sync.WaitGroup
-	for h, argv := range candidateProbes {
-		ctx, cancel := context.WithTimeout(ctx, sourceWait)
-		defer cancel()
-		p := &probed{models: map[string]bool{}}
-		got[h] = p
-		wg.Go(func() {
-			var out string
-			if out, p.err = command(ctx, argv[0], argv[1:]...); p.err != nil {
-				p.why = why(ctx, p.err)
-				return
-			}
-			for line := range strings.SplitSeq(out, "\n") {
-				if f := strings.Fields(line); len(f) > 0 {
-					if h == "pi" && len(f) > 1 {
-						p.models[f[0]+"/"+f[1]] = true
-					} else {
-						p.models[f[0]] = true
-					}
-				}
-			}
-		})
-	}
-	wg.Wait()
-	var lines [][]string
-	for _, c := range candidateList {
-		probe := strings.Join(candidateProbes[c.harness], " ")
-		p, state, note := got[c.harness], "usable", "listed by "+probe
-		switch {
-		case errors.Is(p.err, exec.ErrNotFound):
-			state, note = "missing", c.harness+" is not installed"
-		case p.err != nil:
-			state, note = "unknown", probe+": "+p.why
-		case !p.models[c.model]:
-			state, note = "missing", c.model+" is not in "+probe
-		}
-		note = strings.NewReplacer("\t", " ", "\n", " ").Replace(note)
-		lines = append(lines, []string{c.name, c.harness, c.model, state, note})
-	}
-	return lines
-}
-
 // checkQuotas reads each bot's plan and usage from its vendor (bot.read)
 // at once, and claude's from its last log, before ship, the
 // sweep or merge asks any, records what each said, and benches a bot out
@@ -132,10 +52,7 @@ func checkQuotas(ctx context.Context, now time.Time) {
 	for i, b := range all {
 		wg.Go(func() { qs[i] = b.read(ctx, b, now) })
 	}
-	var cands [][]string
-	wg.Go(func() { cands = candidateLines(ctx) })
 	wg.Wait()
-	_ = writeLines(candidatesFile(), cands)
 	last := map[string]quota{}
 	for _, q := range readQuotas() {
 		last[q.name] = q
@@ -159,16 +76,9 @@ func checkQuotas(ctx context.Context, now time.Time) {
 		lines = append(lines, []string{q.name, q.state, q.until, q.why, q.at.Format(time.RFC3339), used, q.resets, page(q.name), window})
 		if q.state == "usable" {
 			// the vendor says the bot has quota, so a quota bench ends now,
-			// not at the end of its reset day; a silence bench stays. A free
-			// bot is usable at every check, which says nothing of its quota
-			// and would say its bench at each
-			b, _ := named(q.name)
-			if !b.free {
-				liftBench(q.name)
-			}
-			if !b.free || !benched(now)[q.name] {
-				forget(q.name) // a bench, as for silence, is said once all the same
-			}
+			// not at the end of its reset day; a silence bench stays
+			liftBench(q.name)
+			forget(q.name) // a bench, as for silence, is said once all the same
 		}
 		if q.state == "benched" && q.until > now.Local().Format(benchStamp) {
 			kind := quotaBench
@@ -224,115 +134,6 @@ func copilotQuota(ctx context.Context, b bot, now time.Time) quota {
 	}
 	q.state, q.until, q.why = "benched", day.Format(time.DateOnly), reply.Plan+" plan: no premium requests left until "+day.Format(time.DateOnly)
 	return q
-}
-
-// codexUsage is the codex CLI's own usage call (undocumented).
-const codexUsage = "https://chatgpt.com/backend-api/wham/usage"
-
-// codexQuota reads codex's usage with the token in ~/.codex/auth.json,
-// sent to curl on stdin so it is never in an argument, an error or a log:
-// rate_limit.limit_reached benches codex until its spent window resets;
-// under the limit, the window furthest ahead of its pace gives the share
-// used and the reset. A window's reset_at, or reset_after_seconds from the read
-// time when reset_at is absent, gives its reset. A null code_review_rate_limit, as on Plus, says nothing either
-// way.
-func codexQuota(ctx context.Context, b bot, now time.Time) quota {
-	ctx, cancel := context.WithTimeout(ctx, sourceWait)
-	defer cancel()
-	q := quota{name: b.name, state: "unknown", at: now}
-	var auth struct {
-		Tokens struct {
-			Access  string `json:"access_token"`
-			Account string `json:"account_id"`
-		} `json:"tokens"`
-	}
-	if readJSON(filepath.Join(os.Getenv("HOME"), ".codex", "auth.json"), &auth) != nil || auth.Tokens.Access == "" {
-		q.why = "~/.codex/auth.json holds no tokens.access_token"
-		return q
-	}
-	out, err := curl(ctx, "Authorization: Bearer "+auth.Tokens.Access+"\nChatGPT-Account-Id: "+auth.Tokens.Account, codexUsage)
-	if err != nil {
-		q.why = "curl " + codexUsage + ": " + why(ctx, err)
-		return q
-	}
-	type window = codexWindow
-	var reply struct {
-		Plan  string `json:"plan_type"`
-		Limit struct {
-			Reached   *bool   `json:"limit_reached"`
-			Primary   *window `json:"primary_window"`
-			Secondary *window `json:"secondary_window"`
-		} `json:"rate_limit"`
-	}
-	if decode(string(out), &reply) != nil || reply.Limit.Reached == nil {
-		q.why = codexUsage + " gave no rate_limit.limit_reached"
-		return q
-	}
-	if !*reply.Limit.Reached {
-		q.state, q.why = "usable", reply.Plan+" plan, under its limit"
-		// the share used is that of the window furthest ahead of its pace,
-		// the one to run out first, with when it resets, so headroom never
-		// reads an idle 5 hours over a spent week (sdlc-7uxt)
-		ahead := 0.0
-		for _, w := range []*window{reply.Limit.Primary, reply.Limit.Secondary} {
-			at := w.resetAt(now)
-			if at.IsZero() || w.Used == nil { // no share given is not none used
-				continue
-			}
-			by := *w.Used / 100 // a window of no length has no share gone to set against it
-			if w.Window > 0 {
-				by -= 1 - float64(at.Sub(now))/float64(time.Duration(w.Window)*time.Second)
-			}
-			if q.resets == "" || by > ahead {
-				ahead, q.used, q.resets, q.window = by, *w.Used/100, at.Local().Format(time.RFC3339), w.Window
-			}
-		}
-		return q
-	}
-	// the latest reset among the spent windows, or among all when none says so
-	var reset time.Time
-	for _, spent := range []bool{true, false} {
-		for _, w := range []*window{reply.Limit.Primary, reply.Limit.Secondary} {
-			if at := w.resetAt(now); w != nil && (w.Used != nil && *w.Used >= 100 || !spent) && at.After(reset) {
-				reset, q.window = at, w.Window
-			}
-		}
-		if !reset.IsZero() {
-			break
-		}
-	}
-	if reset.IsZero() {
-		q.why = b.name + " has reached its limit and gave no window's reset_at or reset_after_seconds"
-		return q
-	}
-	day := resetDay(reset)
-	q.state, q.until, q.why = "benched", day, reply.Plan+" plan: limit reached until "+reset.Format(time.RFC3339)
-	return q
-}
-
-// codexWindow is one of codex's rate-limit windows. The server may leave
-// reset_at out; the codex CLI then counts reset_after_seconds from the read.
-// limit_window_seconds is its length; 0 when absent. used_percent is nil
-// when absent, so a share not given is never read as none used.
-type codexWindow struct {
-	Used       *float64 `json:"used_percent"`
-	Reset      int64    `json:"reset_at"`
-	ResetAfter int64    `json:"reset_after_seconds"`
-	Window     int64    `json:"limit_window_seconds"`
-}
-
-// resetAt is when w resets: reset_at, else reset_after_seconds from now,
-// else zero. A nil window has no reset.
-func (w *codexWindow) resetAt(now time.Time) time.Time {
-	switch {
-	case w == nil:
-		return time.Time{}
-	case w.Reset > 0:
-		return time.Unix(w.Reset, 0)
-	case w.ResetAfter > 0:
-		return now.Add(time.Duration(w.ResetAfter) * time.Second)
-	}
-	return time.Time{}
 }
 
 // claudeQuota reads Claude Code's seven-day window, the one the statusline
@@ -581,7 +382,7 @@ func resetTime(s string) (time.Time, error) {
 // run out before it resets names the day it would; with all false, only
 // those bots are given. A check from before the last reset has no pace.
 // A bot whose window is shorter than a month, or unknown, has none, as
-// codex's 5 hours and claude's week: a month's pace would read the week
+// claude's week: a month's pace would read the week
 // nearly gone (sdlc-u5x). The floor is 27 days, so February less the hour
 // a DST change takes still counts. An unknown line has no pace: its share
 // is the last read's, not as of its read time.
@@ -610,7 +411,7 @@ func paces(now time.Time, all bool) []string {
 // headroom is the bots whose last check (quotaFile) found them usable and
 // under pace: nothing used, or the share of quota used below the share of
 // the window gone at the check, with the window's reset still ahead.
-// Nothing used counts as under pace because codex's window starts at its
+// Nothing used counts as under pace because a window may start at its
 // first use: idle, its reset is always a window away. A check with no
 // window, or unknown or benched, gives none: prepaid quota is spent, not
 // saved, but only where the vendor shows it is there (sdlc-7uxt).

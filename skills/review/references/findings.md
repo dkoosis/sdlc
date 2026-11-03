@@ -54,7 +54,7 @@ The incidents behind them are in this file's history, up to commit 76f184b.
 
 ## A rule or a fix that reaches too little
 
-- A fix or rule at one site where the flaw reaches its peers: Pi skipped client repos, agy did not; the branches beside the fixed one kept the fault; a fix scoped by one value.
+- A fix or rule at one site where the flaw reaches its peers: one reader skipped client repos, its peer did not; the branches beside the fixed one kept the fault; a fix scoped by one value.
 - A list holding one example where the rule names a class: `clientRepos` said canapay alone.
 - A workaround at one drawer, where the cause is upstream.
 - A switch whose default is the action, not the hold: a wait it did not name fell to "fix" and sent a builder; a merge gate that omits a state GitHub enforces.

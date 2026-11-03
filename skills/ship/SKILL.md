@@ -53,13 +53,10 @@ The commit is stored in git, the PR on GitHub. The PR template is
    such section. On a medium or high diff in a Go repo the review reads a
    scratch copy of the branch, where it may run a proof test; your branch and
    worktree do not change. A diff over 500 test lines gets the read-only read
-   instead, and the section says why. On a medium or high diff, agy then reads it, except in a
-   client repo, and its findings join that section under agy's name. They block nothing: fix
-   the ones you agree with in a commit and ship again, so `--outcomes`
-   counts them addressed. On a diff of 25 code lines or more it then adds
-   a `Simplify` section, and prints it: what the diff could cut, read once
-   on haiku and once on agy, each suggestion prefixed by its model and
-   each read closed by its own line. It blocks nothing; apply the cuts you
+   instead, and the section says why. On a diff of 25 code lines or more it
+   then adds a `Simplify` section, and prints it: what the diff could cut,
+   read on haiku, each suggestion prefixed by its model and the read
+   closed by its own line. It blocks nothing; apply the cuts you
    agree with in a commit and ship again.
 9. Tell dk the PR's URL and the next step ship prints. Ship ends with the
    commit's line, the files left uncommitted and that step, and waits for

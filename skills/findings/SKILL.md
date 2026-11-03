@@ -23,11 +23,6 @@ Stored on GitHub, as a reply in each finding's own thread. The exemplar is
 
        gh api repos/{owner}/{repo}/pulls/<n>/comments/<comment-id>/replies -f body="…"
 
-   When the finding asks for 👍 or 👎, as Codex's do, react on it as well:
-   `+1` for fixed or filed, `-1` for wrong.
-
-       gh api repos/{owner}/{repo}/pulls/comments/<comment-id>/reactions -f content=+1
-
 5. Push the fixes, then run `sdlc`. The PR merges only when no finding is
    left unanswered.
 

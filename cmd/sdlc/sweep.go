@@ -1284,17 +1284,8 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		return head + why, item{Kind: "pr", ID: n, Title: p.Title, Outcome: outcome, Why: why, PR: p.Number}
 	}
 	do, b, why := sweepStep(p, threads, bench)
-	// a read that fails has benched agy, so the PR goes to whoever is next,
-	// which may first need it brought up to main or fixed
-	for updated := false; do == "fix" || do == "update" || do == "ask" && b.name == agy.name; {
+	for updated := false; do == "fix" || do == "update"; {
 		switch {
-		case do == "ask":
-			line, failed := agyReview(ctx, p)
-			if !failed {
-				return said("waiting", strings.TrimSpace(line))
-			}
-			bench[b.name] = true
-			head += strings.TrimSpace(line) + "; "
 		case do == "update" && updated: // main moved again while its CI ran
 			return said("waiting", "brought up to main; its CI runs again")
 		case do == "update":
@@ -1337,9 +1328,8 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 	case "ask":
 		if b.name == claude.name {
 			line, cost := claudeReviewAt(ctx, p)
-			more, spent := piStandsIn(ctx, p, bench, line)
-			s.status.spend(cost + spent)
-			return said("waiting", strings.ReplaceAll(strings.TrimSpace(line+more), "\n", "; "))
+			s.status.spend(cost)
+			return said("waiting", strings.ReplaceAll(strings.TrimSpace(line), "\n", "; "))
 		}
 		if _, err := command(ctx, "gh", b.askArgs(n)...); err != nil {
 			return said("failed", "not asked: "+err.Error())

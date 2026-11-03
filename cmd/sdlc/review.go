@@ -1,13 +1,11 @@
 package main
 
 import (
-	"bufio"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -17,8 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/dkoosis/sdlc"
 )
 
 // bot is a review bot, and every fact sdlc holds about it, so adding a bot
@@ -28,8 +24,7 @@ import (
 // asks it, or, with none, a review request for its login. refuses matches
 // the body of a review that is a refusal, not a review; nil when the bot
 // refuses only in comments. limit matches its notice that it is out of
-// quota, in a comment or a review (benchNotices). commented starts a comment
-// that is its review, as codex's "Codex Review:" when it found nothing. page
+// quota, in a comment or a review (benchNotices). page
 // is its usage page, where its share shows and its plan, flex capacity or
 // credits are bought: quota.tsv's last column, and where a bench note sends
 // dk. fee is its monthly fee in dollars (REVIEWERS.md, Paid by): a review
@@ -37,21 +32,17 @@ import (
 // its quota resets on the 1st (until). read is its quota check
 // (checkQuotas), given the bot it reads. mark starts the first line of the
 // review of a reviewer the engine runs, which posts from dk's login: it has
-// no login of its own and is never asked. free is whether it spends no
-// quota, so it counts as under pace until it is benched.
+// no login of its own and is never asked.
 type bot struct {
 	name, login, alias, ask string
 	refuses, limit          *regexp.Regexp
-	commented, page, mark   string
+	page, mark              string
 	fee                     float64
-	monthly, free           bool
+	monthly                 bool
 	read                    func(context.Context, bot, time.Time) quota
 }
 
 var (
-	codex = bot{name: "codex", login: "chatgpt-codex-connector", ask: "@codex review",
-		limit:     regexp.MustCompile(`reached your Codex usage limits|Codex usage limit reached`),
-		commented: "Codex Review:", page: "https://chatgpt.com/codex/settings/usage", fee: 20, read: codexQuota}
 	cubic = bot{name: "cubic", login: "cubic-dev-ai", ask: "@cubic-dev-ai review this PR",
 		limit: regexp.MustCompile(`cubic can.t start this review because (you.ve|your workspace has) reached (its|your) .*review limit`),
 		page:  "https://www.cubic.dev/settings/billing", fee: 40, read: cubicQuota}
@@ -59,13 +50,6 @@ var (
 		refuses: regexp.MustCompile(`Copilot was unable to review this pull request because .* quota|Copilot (encountered an error|was unable to review)`),
 		limit:   regexp.MustCompile(`Copilot was unable to review this pull request because .* quota`),
 		page:    "https://github.com/settings/copilot/features", fee: 10, monthly: true, read: copilotQuota}
-	// agy is Gemini through dk's agy login: the engine runs it like claude,
-	// but it takes turns in the rotation (agyReview).
-	agy = bot{name: "agy", mark: "Review: agy/", free: true, read: agyQuota}
-	// pi is Kimi and DeepSeek through dk's pi, the reader of last resort
-	// (piStandsIn). It is not in bots, so no rotation line can name it and no
-	// quota is read: it reports dollars per call and shows no limit.
-	pi = bot{name: "pi", mark: "Review: pi/"}
 )
 
 // claude is the reviewer when every bot a PR could go to is benched: the
@@ -88,7 +72,7 @@ const claudeMark = "Review: claude/"
 // it; else the login, dk's own among them.
 func author(login, body string) string {
 	if login == claude.login {
-		for _, b := range readers() {
+		for _, b := range everyone() {
 			if b.mark != "" && strings.HasPrefix(body, b.mark) {
 				return b.name
 			}
@@ -105,7 +89,7 @@ func author(login, body string) string {
 
 // named is the bot, or claude, named name, and whether there is one.
 func named(name string) (bot, bool) {
-	all := readers()
+	all := everyone()
 	if i := slices.IndexFunc(all, func(b bot) bool { return b.name == name }); i >= 0 {
 		return all[i], true
 	}
@@ -129,18 +113,12 @@ func everyone() []bot {
 	return append(slices.Clip(bots), claude)
 }
 
-// readers is everyone who can leave a review: everyone, and pi.
-func readers() []bot {
-	return append(everyone(), pi)
-}
-
 // resumes is the date a notice says reviews resume on, as cubic's does.
 var resumes = regexp.MustCompile(`[Rr]esume on (\d{1,2} [A-Z][a-z]+ \d{4})`)
 
 // until is the day b, whose limit notice body was posted at at, may review
 // again: the day the notice names, or with none, the 1st of next month for
-// a bot whose quota resets then (monthly), and a week on for any other,
-// codex's window being weekly.
+// a bot whose quota resets then (monthly), and a week on for any other.
 func (b bot) until(body string, at time.Time) string {
 	if m := resumes.FindStringSubmatch(body); m != nil {
 		if d, err := time.Parse("2 January 2006", m[1]); err == nil {
@@ -199,16 +177,11 @@ const (
 )
 
 // bots is every review bot whose reviews and notices sdlc reads.
-var bots = []bot{cubic, codex, copilot, agy}
+var bots = []bot{cubic, copilot}
 
 // rotation is the bots that take turns on the PRs that get one, in order:
 // those rotationFile names, read once as sdlc starts.
 var rotation = readRotation()
-
-// agyBarred is whether rotationFile names agy in a client repo, which leaves
-// it out of the rotation: its turn passes on, with no bench, and its other
-// reads say why they did not run.
-var agyBarred bool
 
 // rotationFile names the bots in the rotation, one a line, in turn order,
 // so dk turns a bot on or off with no build. No file, or none named, is no
@@ -220,26 +193,17 @@ func rotationFile() string {
 
 // readRotation is the bots rotationFile names, in its order, each once,
 // so no bot takes more turns than another; a line that names no bot is
-// skipped, and so is agy in a client repo (agyBarred).
+// skipped.
 func readRotation() []bot {
 	data, _ := os.ReadFile(rotationFile())
 	var out []bot
 	for line := range strings.Lines(string(data)) {
 		name := strings.TrimSpace(line)
-		if name == agy.name && clientRepo(context.Background()) {
-			agyBarred = true
-			continue
-		}
 		if i := slices.IndexFunc(bots, func(b bot) bool { return b.name == name }); i >= 0 && !slices.ContainsFunc(out, func(b bot) bool { return b.name == name }) {
 			out = append(out, bots[i])
 		}
 	}
 	return out
-}
-
-// inRotation is whether the rotation names b, which turns b off with no build.
-func inRotation(b bot) bool {
-	return slices.ContainsFunc(rotation, func(o bot) bool { return o.name == b.name })
 }
 
 // say is a comment or a review on a PR. At is when it was posted: gh
@@ -421,7 +385,7 @@ func (p pr) level() string {
 
 // reviewer is the bot that reviews p: no one at none. At high and medium
 // a bot asked keeps the PR, until it is benched; else the PR number's turn
-// among the bots under pace (headroom) or with no quota to spend (free), so
+// among the bots under pace (headroom), so
 // PR n takes the (n mod their count)th, as prepaid quota is spent, not saved (dk, 2026-10-25). At high,
 // when none is under pace, the same turn among the bots not benched, so a
 // bot ahead of pace reviews only where it matters most (dk, 2026-10-27),
@@ -449,7 +413,7 @@ func reviewer(p pr, benched map[string]bool) string {
 			return rotation[i].name
 		}
 		room := headroom(time.Now())
-		if roomy := pick(func(b bot) bool { return b.free || room[b.name] }); len(roomy) > 0 {
+		if roomy := pick(func(b bot) bool { return room[b.name] }); len(roomy) > 0 {
 			return roomy[p.Number%len(roomy)].name
 		}
 	}
@@ -474,8 +438,7 @@ func prePushed(p pr) bool {
 
 // awaits is the bot p still needs a review from, and whether it has been
 // asked. A review is a review object from the bot's login that is not a
-// refusal, or codex's comment that it found nothing, which starts "Codex
-// Review:"; its other comments are not read. One reviewer per PR: once any
+// refusal; its comments are not read. One reviewer per PR: once any
 // bot has reviewed, p awaits no one. A bot asked and not yet overdue is
 // waited on, so a bench made elsewhere does not ask a second. Each bot
 // silent on p past overdue is passed over for the next in turn among those
@@ -651,16 +614,11 @@ func reviewOn(p pr) (string, say) {
 			return b.name, r
 		}
 	}
-	for _, c := range p.Comments {
-		if b, ok := named(author(c.Author.Login, c.Body)); ok && b.commented != "" && strings.HasPrefix(uncommented(c.Body), b.commented) {
-			return b.name, c
-		}
-	}
 	return "", say{}
 }
 
-// uncommented is body without its leading HTML comments, such as the
-// receipt marker Codex puts before its review.
+// uncommented is body without its leading HTML comments, such as a
+// bot's receipt marker.
 func uncommented(body string) string {
 	for {
 		body = strings.TrimSpace(body)
@@ -1060,7 +1018,7 @@ func stateDir() string {
 }
 
 // overdue is how long a bot may take to review once asked before sdlc
-// benches it (silences). Codex and cubic answer in minutes (dk,
+// benches it (silences). Cubic answers in minutes (dk,
 // 2026-10-25: #339 waited on a run that hung).
 const overdue = 20 * time.Minute
 
@@ -1120,8 +1078,6 @@ func reviewNotes(prs []pr, now time.Time) (notes []string, ack func(hidden []str
 		switch {
 		case len(rotation) == 0:
 			line = b.String() + ": sdlc asks no bot"
-		case b.name == pi.name: // not in the rotation: no next bot follows it
-			line = b.String() + ": sdlc has no stand-in reviewer until then"
 		case b.kind == silentBench || page(b.name) == "":
 			line = b.String() + ": sdlc asks the next bot in turn until then"
 		case b.kind == unpaidBench:
@@ -1349,10 +1305,10 @@ func unreviewed(p pr, now time.Time) string {
 }
 
 // settled is whether p needs no note whatever its rating: a bot reviewed it,
-// or it says so already, at its merge or when no reviewer was free (noneFree).
+// or it says so already, at its merge.
 func settled(p pr) bool {
 	return reviewedBy(p) != "" || slices.ContainsFunc(p.Comments, func(c say) bool {
-		return strings.HasPrefix(c.Body, unreviewedNote) || strings.HasPrefix(c.Body, noneFreeNote)
+		return strings.HasPrefix(c.Body, unreviewedNote)
 	})
 }
 
@@ -1400,217 +1356,4 @@ func shellWords(args []string) string {
 		words[i] = a
 	}
 	return strings.Join(words, " ")
-}
-
-// agyModel is the model agy reads a diff on, at every rating.
-const agyModel = "gemini-4-argon-high"
-
-// agyQuota is agy's check: it shows tokens, not a quota, and no vendor is
-// called, so it says usable even when agy is logged out; a read that fails
-// benches it (agyFailed).
-func agyQuota(_ context.Context, b bot, now time.Time) quota {
-	return quota{name: b.name, state: "usable", at: now, why: b.name + " shows no quota: a read that fails benches it"}
-}
-
-// agyReader is agy on the diff of HEAD against r.Base in r.dir. agy's plan
-// mode and sandbox change nothing, and it can read files but not run git, so
-// the prompt holds the diff and what the review skill's other steps would
-// have read. The prompt goes on stdin, as a diff can outgrow an argument. Its
-// log is not a .log: claudeQuota reads the newest of those.
-func (r Review) agyReader(ctx context.Context) (reader, error) {
-	prompt, err := r.toolless()
-	if err != nil {
-		return reader{}, err
-	}
-	return r.agyAsked(ctx, prompt, "."+agy.name)
-}
-
-// toolless is what a reader that can read files but not run git is told: the
-// review skill's rules, the kinds of bug it knows, and what the change means
-// to do. The commits and the diff follow it (changed).
-func (r Review) toolless() (string, error) {
-	skill, err := fs.ReadFile(sdlc.ReviewSkill, "skills/review/SKILL.md")
-	if err != nil {
-		return "", fmt.Errorf("no review skill: %w", err)
-	}
-	known, err := fs.ReadFile(sdlc.ReviewSkill, "skills/review/references/findings.md")
-	if err != nil {
-		return "", fmt.Errorf("no review skill: %w", err)
-	}
-	const rules = "## A finding"
-	_, rest, ok := strings.Cut(string(skill), rules)
-	if !ok {
-		return "", errors.New("no review skill: it has no section " + rules)
-	}
-	return "You review a diff you did not write; judge what the code does. This is the review itself, not a plan: " +
-		"write no plan, ask for no approval and edit nothing. You can read files in this directory, which is the change's HEAD, " +
-		"but run no commands. Read the Review section of AGENTS.md when there is one, and the code a finding turns on.\n\n" +
-		rules + rest + "\n## The kinds of bug earlier reviews found\n\n" + string(known) +
-		"\n## What the change means to do\n\n" + r.about + "\n", nil
-}
-
-// agyCutter is agy on the same diff as agyReader, asked what skills/simplify
-// asks. It cannot run snipe, so it leaves out a cut that turns on a caller it
-// has not read.
-func (r Review) agyCutter(ctx context.Context) (reader, error) {
-	const rules = "## A suggestion"
-	_, rest, ok := strings.Cut(sdlc.SimplifySkill, rules)
-	if !ok {
-		return reader{}, errors.New("no simplify skill: it has no section " + rules)
-	}
-	prompt := "You read a diff you did not write, for what it could cut. This is the read itself, not a plan: " +
-		"write no plan, ask for no approval and edit nothing. You can read files in this directory, which is the change's HEAD, " +
-		"but run no commands; leave out a cut that turns on a caller you have not read.\n\n" +
-		rules + rest + "\n## The commits\n\n"
-	return r.agyAsked(ctx, prompt, ".simplify-"+agy.name)
-}
-
-// agyAsked is agy given prompt, then the commits and the diff of HEAD against
-// r.Base in r.dir, with its log at ext.
-func (r Review) agyAsked(ctx context.Context, prompt, ext string) (reader, error) {
-	change, err := r.changed(ctx)
-	if err != nil {
-		return reader{}, err
-	}
-	in, err := json.Marshal(map[string]any{"event": "user", "message": map[string]string{"role": "user", "content": prompt + change}})
-	if err != nil {
-		return reader{}, err
-	}
-	return reader{
-		name: agy.name, model: agyModel, mark: agy.mark, ext: ext,
-		argv: []string{"agy", "--mode", "plan", "--sandbox", "--input-format", "stream-json", "--output-format", "stream-json", "--model", agyModel},
-		in:   string(in) + "\n", answer: agyAnswer,
-	}, nil
-}
-
-// agyAnswer is what agy's stream-json says last, its result's response, or
-// "" when its status is not SUCCESS. agy reports tokens, not dollars.
-func agyAnswer(stream io.Reader) (string, float64) {
-	var answer string
-	sc := bufio.NewScanner(stream)
-	sc.Buffer(nil, 64<<20)
-	for sc.Scan() {
-		var e struct {
-			Event  string `json:"event"`
-			Result struct {
-				Status   string `json:"status"`
-				Response string `json:"response"`
-			} `json:"result"`
-		}
-		if json.Unmarshal(sc.Bytes(), &e) == nil && e.Event == "result" && e.Result.Status == "SUCCESS" {
-			answer = e.Result.Response
-		}
-	}
-	_, _ = io.Copy(io.Discard, stream) // a line too long to scan must not block it
-	return answer, 0
-}
-
-// changed is the commits and the diff of HEAD against r.Base in r.dir, for a
-// reader that cannot run git.
-func (r Review) changed(ctx context.Context) (string, error) {
-	log, err := command(ctx, "git", "-C", r.dir, "log", "--format=%s", r.Base+"..HEAD")
-	if err != nil {
-		return "", err
-	}
-	diff, err := command(ctx, "git", "-C", r.dir, "diff", r.Base+"...HEAD")
-	if err != nil {
-		return "", err
-	}
-	return log + "\n\n## The diff\n\n" + diff + "\n", nil
-}
-
-// piModels are who pi reads a diff on, the first and then, if it fails, the
-// next, as provider/model (decision 2363449bae7a).
-var piModels = []string{"alibaba-cloud/kimi-k3", "alibaba-cloud/deepseek-v4-pro"}
-
-// clientOwners and clientRepos say whose code does not go to a model pi or agy
-// reaches (decision 2363449bae7a). An owner covers each repo it holds, so a new
-// one needs no change: lifund's and Powerhouse Arts'. A name covers only that
-// repo, as dk's account also holds his own: canapay is Canopy Fund's payment
-// code.
-var (
-	clientOwners = []string{"livelihoodimpactfund", "lifundorg", "powerhousearts"}
-	clientRepos  = []string{"canapay"}
-)
-
-// clientRepo is whether this checkout's origin is a client's: its owner is in
-// clientOwners, or its name in clientRepos. A checkout that cannot say counts
-// as one, so client code never leaves on a failed read.
-func clientRepo(ctx context.Context) bool {
-	url, err := command(ctx, "git", "remote", "get-url", "origin")
-	if err != nil {
-		return true
-	}
-	parts := strings.FieldsFunc(strings.ToLower(strings.TrimSpace(url)), func(r rune) bool { return r == '/' || r == ':' })
-	if len(parts) < 2 {
-		return true
-	}
-	owner, name := parts[len(parts)-2], strings.TrimSuffix(parts[len(parts)-1], ".git")
-	return slices.Contains(clientOwners, owner) || slices.Contains(clientRepos, name)
-}
-
-// piReader is pi on model on the diff of HEAD against r.Base in r.dir. Its
-// tools only read; project-local extensions, which a PR could add, stay
-// unloaded, and pi's own session, skills and context files stay out of it. The
-// prompt goes on stdin, as a diff can outgrow an argument. Its log is not a
-// .log: claudeQuota reads the newest of those.
-func (r Review) piReader(ctx context.Context, model string) (reader, error) {
-	prompt, err := r.toolless()
-	if err != nil {
-		return reader{}, err
-	}
-	change, err := r.changed(ctx)
-	if err != nil {
-		return reader{}, err
-	}
-	_, short, _ := strings.Cut(model, "/")
-	return reader{
-		name: pi.name, model: short, mark: pi.mark, ext: "." + pi.name + "-" + short,
-		argv: []string{
-			"pi", "-p", "--mode", "json", "--tools", "read,grep,find,ls", "--no-approve", "--no-session", "--no-skills",
-			"--no-mcp", "--no-prompt-templates", "--no-context-files", "--model", model,
-		},
-		in: prompt + change, answer: piAnswer,
-	}, nil
-}
-
-// piAnswer is what pi's json stream says last, unless that message ended in an
-// error, and the dollars of every message it billed.
-func piAnswer(stream io.Reader) (string, float64) {
-	var answer string
-	var cost float64
-	sc := bufio.NewScanner(stream)
-	sc.Buffer(nil, 64<<20)
-	for sc.Scan() {
-		var e struct {
-			Type    string `json:"type"`
-			Message struct {
-				Role    string `json:"role"`
-				Content []struct {
-					Type string `json:"type"`
-					Text string `json:"text"`
-				} `json:"content"`
-				StopReason string `json:"stopReason"`
-				Usage      struct {
-					Cost struct {
-						Total float64 `json:"total"`
-					} `json:"cost"`
-				} `json:"usage"`
-			} `json:"message"`
-		}
-		if json.Unmarshal(sc.Bytes(), &e) != nil || e.Type != "message_end" || e.Message.Role != "assistant" {
-			continue
-		}
-		cost += e.Message.Usage.Cost.Total
-		answer = ""
-		if e.Message.StopReason != "error" {
-			for _, c := range e.Message.Content {
-				if c.Type == "text" {
-					answer += c.Text
-				}
-			}
-		}
-	}
-	_, _ = io.Copy(io.Discard, stream) // a line too long to scan must not block it
-	return answer, cost
 }

@@ -234,25 +234,3 @@ func TestClauseTestsRunWhereTheTestLives(t *testing.T) {
 		t.Errorf("a failing copy shipped: %q, %v", said, err)
 	}
 }
-
-// agy reads beside Claude only on a medium or high diff, and only while the
-// rotation names it: neither case reaches a git command or agy.
-func TestPairedReadOnlyMediumOrHigh(t *testing.T) {
-	was := rotation
-	t.Cleanup(func() { rotation = was })
-	for _, tt := range []struct {
-		name, rating string
-		rotation     []bot
-	}{
-		{"none", "none: x", []bot{agy}},
-		{"low", "low: x", []bot{agy}},
-		{"unrated", "", []bot{agy}},
-		{"medium, off the rotation", "medium: x", []bot{cubic}},
-		{"high, off the rotation", "high: x", nil},
-	} {
-		rotation = tt.rotation
-		if got := pairedRead(t.Context(), "b", "", reading{rating: tt.rating}, ""); got != "" {
-			t.Errorf("%s: got %q", tt.name, got)
-		}
-	}
-}

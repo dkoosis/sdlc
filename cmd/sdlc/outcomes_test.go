@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -110,9 +109,6 @@ func TestAddressed(t *testing.T) {
 		{Number: 3, Head: "h3", MergedAt: oct, Reviews: review("dkoosis", "Review: claude/sonnet\n\n1 findings, each on its line", oct)},
 		{Number: 4, Head: "h4", MergedAt: oct, Body: "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 3 findings, 2 fixed, 1 declined\n- declined P1 cmd/x.go:2 leaks: no\n"},
 		{Number: 5, Head: "h5", MergedAt: oct, Reviews: review("copilot-pull-request-reviewer", "", oct)},
-		{Number: 6, Head: "h6", MergedAt: oct, Reviews: review("dkoosis", "Review: agy/gemini-4-argon-high\n\n1 findings, each on its line", oct)},
-		{Number: 8, Head: "h8", MergedAt: oct, Reviews: review("dkoosis", "Review: pi/kimi-k3\n\ncost $0.0300\n\n1 findings, each on its line", oct)},
-		{Number: 9, Head: "h9", MergedAt: oct, Reviews: review("dkoosis", "Review: pi/deepseek-v4-pro\n\ncost $0.0100\n\nnone found", oct)},
 		{Number: 10, Head: "h10", MergedAt: oct, Body: "Did it.\n\n## Pre-push review\n\nopus+test, $1.00: 3 findings, 2 fixed, 0 declined, 2 with a failing test\n"},
 		{Number: 11, Head: "h11", MergedAt: oct, Body: "Did it.\n\n## Pre-push review\n\nopus+test, $0.40: 0 findings, 0 fixed, 0 declined, 0 with a failing test\n"},
 	}
@@ -120,13 +116,7 @@ func TestAddressed(t *testing.T) {
 	reply.ReplyTo = 12
 	claude := left(31, "dkoosis", "cmd/c.go", 7)
 	claude.Body = "Review: claude/sonnet · P2 · a wrong sum\n\nx"
-	gemini := left(61, "dkoosis", "cmd/f.go", 3)
-	gemini.Body = "Review: agy/gemini-4-argon-high · P2 · a lost error\n\nx"
-	kimi := left(81, "dkoosis", "cmd/g.go", 9)
-	kimi.Body = "Review: pi/kimi-k3 · P2 · a lost error\n\nx"
 	remarks := map[int][]remark{
-		6: {gemini},
-		8: {kimi},
 		1: {left(11, "cubic-dev-ai[bot]", "cmd/a.go", 10), left(12, "cubic-dev-ai[bot]", "cmd/a.go", 22), reply},
 		2: {left(21, "cubic-dev-ai[bot]", "cmd/b.go", 5)},
 		3: {claude},
@@ -140,12 +130,10 @@ func TestAddressed(t *testing.T) {
 		},
 		3: {{oct.Add(2 * time.Hour), "--- a/cmd/c.go\n+++ b/cmd/c.go\n@@ -4,7 +4,7 @@\n a\n b\n c\n-d\n+D\n e\n f\n g\n"}},
 	}
-	want := "agy, on 1 PRs it reviewed (#6 to #6): 1 findings, 0 addressed (0%), 0 declined, not priced\n" +
-		"claude, on 1 PRs it reviewed (#3 to #3): 1 findings, 1 addressed (100%), 0 declined, not priced\n" +
+	want := "claude, on 1 PRs it reviewed (#3 to #3): 1 findings, 1 addressed (100%), 0 declined, not priced\n" +
 		"copilot, on 1 PRs it reviewed (#5 to #5): 1 findings, 0 addressed (0%), 0 declined, $10.00 for none addressed\n" +
 		"cubic, on 2 PRs it reviewed (#2 to #1): 3 findings, 1 addressed (33%), 1 declined, $40.00 per addressed finding\n" +
 		"dkoosis, on 1 PRs it reviewed (#4 to #4): 1 findings, 0 addressed (0%), 0 declined, not priced\n" +
-		"pi, on 2 PRs it reviewed (#9 to #8): 1 findings, 0 addressed (0%), 0 declined, $0.04 for none addressed\n" +
 		"pre-push, on 1 PRs it reviewed (#4 to #4): 3 findings, 2 addressed (67%), 1 declined, $0.12 per addressed finding\n" +
 		"pre-push+test, on 2 PRs it reviewed (#11 to #10): 3 findings, 2 addressed (67%), 0 declined, $0.70 per addressed finding, 2 with a failing test\n"
 	if got := addressed(lastReviewed(prs, remarks), prs, remarks, commits); got != want {
@@ -265,40 +253,6 @@ func TestReworkByShape(t *testing.T) {
 	want = "rework rate, new-shape beads: 1 of 1\nrework rate, older beads: 0 of 1\n"
 	if got != want {
 		t.Errorf("shapeLines =\n%s\nwant\n%s", got, want)
-	}
-}
-
-// A rated PR whose rating gh cannot read fails the report, so it is not
-// counted as unrated.
-// Codex's trial counts only the PRs from its return to the rotation: the
-// PRs it reviewed before it left would swamp the five it is judged on.
-func TestCodexTrial(t *testing.T) {
-	oct := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
-	byCodex := func(n int) pr {
-		s := say{Body: "Codex Review: nothing", At: oct}
-		s.Author.Login = codex.login
-		return pr{Number: n, MergedAt: oct, Comments: []say{s}}
-	}
-	left := func(id int, path string) remark {
-		r := remark{ID: id, Path: path, Line: 5, Body: "a finding", At: oct.Add(time.Hour)}
-		r.User.Login = codex.login
-		return r
-	}
-	if got, want := codexTrial(nil, nil, nil, nil), fmt.Sprintf("codex trial from #%d, on 0 of 5 PRs: 0 findings, 0 addressed, 0 declined\n", codexTrialFrom); got != want {
-		t.Errorf("before any review, codexTrial = %q, want %q", got, want)
-	}
-	before, first, second := codexTrialFrom-1, codexTrialFrom, codexTrialFrom+1
-	all := []pr{byCodex(second), byCodex(first), byCodex(before)}
-	remarks := map[int][]remark{
-		before: {left(1, "cmd/old.go"), left(2, "cmd/old.go"), left(3, "cmd/old.go")},
-		first:  {left(4, "cmd/a.go"), left(5, "cmd/b.go")},
-	}
-	commits := map[int][]change{
-		first: {{oct.Add(2 * time.Hour), "--- a/cmd/a.go\n+++ b/cmd/a.go\n@@ -5 +5 @@\n-x\n+y\n"}},
-	}
-	want := fmt.Sprintf("codex trial from #%d, on 2 of 5 PRs: 2 findings, 1 addressed (50%%), 0 declined\n", codexTrialFrom)
-	if got := codexTrial(lastReviewed(all, remarks), all, remarks, commits); got != want {
-		t.Errorf("codexTrial = %q, want %q", got, want)
 	}
 }
 
@@ -552,40 +506,22 @@ func TestUnneededAsks(t *testing.T) {
 func TestSimplified(t *testing.T) {
 	var prs []pr
 	for range 21 {
-		prs = append(prs, pr{Body: "## Simplify\n\n- agy a.go:1 cut it\nsimplify haiku, $0.02: 0 suggestions\nsimplify agy, not priced: 1 suggestions\n"}, pr{Body: "no section"})
+		prs = append(prs, pr{Body: "## Simplify\n\nsimplify haiku, $0.02: 0 suggestions\n"}, pr{Body: "no section"})
 	}
 	tests := []struct {
 		name string
 		prs  []pr
 		want string
 	}{
-		{"none", nil, "simplify haiku, on 0 PRs: 0 suggestions, $0.00\nsimplify agy, on 0 PRs: 0 suggestions, not priced\n"},
-		{"newest 20", prs, "simplify haiku, on 20 PRs: 0 suggestions, $0.40\nsimplify agy, on 20 PRs: 20 suggestions, not priced\n"},
+		{"none", nil, "simplify haiku, on 0 PRs: 0 suggestions, $0.00\n"},
+		{"newest 20", prs, "simplify haiku, on 20 PRs: 0 suggestions, $0.40\n"},
 		{"old line", []pr{{Body: "## Simplify\n\nsimplify haiku, $0.01: 1 suggestions\n"}, {Body: "## Simplify\r\n\r\nsimplify, $0.02: 3 suggestions\r\n"}},
-			"simplify haiku, on 2 PRs: 4 suggestions, $0.03\nsimplify agy, on 0 PRs: 0 suggestions, not priced\n"},
+			"simplify haiku, on 2 PRs: 4 suggestions, $0.03\n"},
 	}
 	for _, tt := range tests {
 		if got := simplified(tt.prs); got != tt.want {
 			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
 		}
-	}
-}
-
-// A PR with agy's paired read and no inline comment still has its later
-// commits read, so --outcomes can count what they addressed. A commit before
-// the read is not read.
-func TestReadPRFindingsReadsCommitsAfterPairedRead(t *testing.T) {
-	bin := t.TempDir()
-	fakeBins(t, bin, map[string]string{"gh": `case "$*" in
-*pulls/7/comments) echo '[[]]' ;;
-*pulls/7/commits) echo '[[{"sha":"old","commit":{"author":{"date":"2026-10-31T11:00:00Z"}}},{"sha":"new","commit":{"author":{"date":"2026-10-31T13:00:00Z"}}}]]' ;;
-*commits/new) echo 'the diff' ;;
-*) echo "unexpected: $*" >&2; exit 1 ;;
-esac`})
-	body := "## Pre-push review\n\nagy gemini-4-argon-high, read 2026-10-31T12:00:00Z: 0 findings, 0 Claude's read did not make\n"
-	_, commits, err := readPRFindings(t.Context(), pr{Number: 7, Body: body})
-	if err != nil || len(commits) != 1 || !strings.Contains(commits[0].diff, "the diff") {
-		t.Errorf("got %v, %+v; want the one commit after the read", err, commits)
 	}
 }
 
@@ -654,53 +590,6 @@ func TestEscapes(t *testing.T) {
 		"no reviewer: 0 escaped, on 1 PRs\n"
 	if got := escaped(prs, nil, map[string]int{"cubic": 2, "pre-push": 1}, blamed(prs, fixes)); got != want {
 		t.Errorf("escaped =\n%s\nwant\n%s", got, want)
-	}
-}
-
-// --outcomes reads agy's paired read back from the PR body: how many of its
-// findings Claude's read did not make, and which a commit authored after the
-// read addressed. A commit before the read, or far from the line, addresses
-// nothing; a CRLF body reads the same; a PR with no paired read is not counted.
-func TestPairedOutcomes(t *testing.T) {
-	at := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
-	got := reading{model: agyModel, findings: []finding{
-		{Path: "a.go", Line: 10, Severity: "P2", Title: "a lost error"},
-		{Path: "b.go", Line: 50, Severity: "P3", Title: "a wrong\nsum"},
-		{Path: "c.go", Line: 7, Severity: "P2", Title: "a leak"},
-	}}
-	by := reading{model: "opus", findings: []finding{{Path: "c.go", Line: 9, Severity: "P1", Title: "the same leak"}}}
-	body := "Did it.\n\n## Pre-push review\n\nopus, $0.24: 1 findings, 0 fixed, 0 declined\n" + pairedSection(got, by, at)
-	const lines = "agy gemini-4-argon-high, read 2026-10-31T12:00:00Z: 3 findings, 2 Claude's read did not make\n" +
-		"- agy only P2 a.go:10 a lost error\n- agy only P3 b.go:50 a wrong sum\n- agy also P2 c.go:7 a leak\n"
-	if !strings.HasSuffix(body, lines) {
-		t.Fatalf("the section:\n%s\nwant it to end:\n%s", body, lines)
-	}
-	if kept := pairedLines(body + "\nCloses: x\n"); kept != lines {
-		t.Errorf("a later push keeps %q, want %q", kept, lines)
-	}
-	if prePush.FindStringSubmatch(body)[2] != "0.24" {
-		t.Error("the pre-push review's cost no longer reads first")
-	}
-	hunk := func(path string, line int) string {
-		return fmt.Sprintf("diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n@@ -%d,1 +%d,1 @@\n-old\n+new\n", path, path, path, path, line, line)
-	}
-	prs := []pr{{Number: 8, Body: "no paired read"}, {Number: 7, Body: body}, {Number: 6, Body: strings.ReplaceAll(body, "\n", "\r\n")}}
-	commits := map[int][]change{
-		7: {{at.Add(time.Hour), hunk("a.go", 10)}, {at.Add(-time.Hour), hunk("b.go", 50)}, {at.Add(time.Hour), hunk("c.go", 90)}},
-		6: {{at.Add(time.Hour), hunk("c.go", 7)}},
-	}
-	want := "agy's paired read, on 2 PRs: 6 findings, 4 Claude's read did not make, 2 addressed, not priced\n" +
-		"  addressed, #7, only: P2 a.go:10 a lost error\n" +
-		"  addressed, #6, also: P2 c.go:7 a leak\n"
-	if got := paired(prs, commits); got != want {
-		t.Errorf("got:\n%s\nwant:\n%s", got, want)
-	}
-	if got := paired(prs[:1], commits); got != "" {
-		t.Errorf("no paired read: got %q", got)
-	}
-	unread := pairedSection(got, reading{}, at)
-	if strings.Contains(unread, "did not make") || !strings.Contains(unread, "- agy unpaired P2 a.go:10") {
-		t.Errorf("Claude did not read, yet: %s", unread)
 	}
 }
 
