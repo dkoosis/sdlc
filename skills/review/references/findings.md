@@ -65,6 +65,7 @@ The incidents behind them are in this file's history, up to commit 76f184b.
 - A search over one of two lists an event lands in; a tree rolled up one level, not to every ancestor.
 - A rule run against every file, blind to the names the structure fixes (`_index.md`).
 - Identity by position or by a reused key: a file name from a sibling's rank in a sorted list; memory keyed by an id a reset restarts; one keychain slot for two environments; one `id` whose empty value means "everything".
+- A signal keyed coarser than its owner: a wake keyed by repo, not by the session that shipped the PR or started the sweep, so one session's CI result woke every session in the repo.
 - A lookup keyed to one harness or host: a session found by `CLAUDE_CODE_SESSION_ID` alone; a readout of a local copy of a ledger written elsewhere.
 - A figure computed behind a switch it should not depend on; a replay tool that filters input differently from the code it replays; a blame count that treats a line every release rewrites as authored code.
 - A path that never asks which repo it is in, so an outside model reads client code; a path from the tool's own repo hard-coded into a command run in others.
