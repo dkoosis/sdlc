@@ -1315,8 +1315,14 @@ func asksMeasure(s sessions, now time.Time) measure {
 			}
 		}
 	}
+	if s.unreadable > 0 {
+		m.note = fmt.Sprintf("%d unreadable transcripts skipped", s.unreadable)
+	}
 	if replies[0]+replies[1] == 0 {
 		m.none = "no reply of dk's in the last 60 days"
+		if m.note != "" {
+			m.none += "; " + m.note
+		}
 		return m
 	}
 	m.windows(func(w int, span string) string {
@@ -1325,9 +1331,6 @@ func asksMeasure(s sessions, now time.Time) measure {
 		}
 		return fmt.Sprintf("%d of %d replies only confirmed a recommendation (%d%%) %s", unneeded[w], replies[w], unneeded[w]*100/replies[w], span)
 	})
-	if s.unreadable > 0 {
-		m.note = fmt.Sprintf("%d unreadable transcripts skipped", s.unreadable)
-	}
 	return m
 }
 

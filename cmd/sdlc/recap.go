@@ -181,8 +181,8 @@ func readTranscript(f string) (transcript, error) {
 		return t, err
 	}
 	byID := map[string]int{}
-	pending := map[string]int{} // an AskUserQuestion call's id to its ask
-	last := ""                  // the last text of the assistant since dk's turn
+	pending := map[string]bool{} // each AskUserQuestion call not yet answered, by id
+	last := ""                   // the assistant's text since dk's turn
 	for line := range strings.Lines(string(src)) {
 		var at time.Time
 		if _, rest, ok := strings.Cut(line, `"timestamp":"`); ok {
@@ -232,14 +232,13 @@ func readTranscript(f string) (transcript, error) {
 		at, _ = time.Parse(time.RFC3339, e.Timestamp)
 		for _, p := range e.Message.Content {
 			if p.Type == "text" {
-				last = p.Text
+				last += p.Text + "\n"
 			}
 			if p.Type != "tool_use" {
 				continue
 			}
 			if p.Name == "AskUserQuestion" {
-				pending[p.ID] = len(t.answers)
-				t.answers = append(t.answers, answer{at: at})
+				pending[p.ID] = true
 				last = "" // the call is the question; text before it is not another
 			}
 			var in struct{ Command, Skill, Args string }
@@ -281,7 +280,7 @@ type part struct {
 // a pending AskUserQuestion call. An sdlc:charter or
 // sdlc:triage typed as a command marks the session grilled. A line Claude
 // Code wrote (isMeta, a command or its output) is not dk's turn.
-func (t *transcript) readTurn(line string, pending map[string]int, last *string) {
+func (t *transcript) readTurn(line string, pending map[string]bool, last *string) {
 	var e struct {
 		Timestamp string
 		IsMeta    bool
@@ -309,13 +308,16 @@ func (t *transcript) readTurn(line string, pending map[string]int, last *string)
 		return
 	}
 	for _, p := range parts {
-		i, ok := pending[p.ToolUseID]
-		if p.Type != "tool_result" || !ok {
+		if p.Type != "tool_result" || !pending[p.ToolUseID] {
 			continue
 		}
 		delete(pending, p.ToolUseID)
 		answers := answered.FindAllStringSubmatch(toolText(p.Content), -1)
-		t.answers[i].confirm = len(answers) > 0 && !slices.ContainsFunc(answers, func(a []string) bool { return !strings.Contains(a[1], "(Recommended)") })
+		if len(answers) == 0 { // dk interrupted the call: no answer, and his next turn is his reply
+			continue
+		}
+		at, _ := time.Parse(time.RFC3339, e.Timestamp)
+		t.answers = append(t.answers, answer{at: at, confirm: !slices.ContainsFunc(answers, func(a []string) bool { return !strings.Contains(a[1], "(Recommended)") })})
 	}
 }
 
