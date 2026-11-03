@@ -101,7 +101,6 @@ func outcomes(ctx context.Context) (string, error) {
 	ss := readSessions(transcripts(os.Getenv("HOME"), dir), now)
 	b.WriteString(starLines(
 		valueMeasure(ss, closed, now),
-		rightWork(ss, all, closed, now),
 		reworkMeasure(recent, reworked(recent, undone, blamed(all, wide)), now),
 		asksMeasure(ss, now),
 		sizeMeasure(ctx, now),
@@ -499,8 +498,8 @@ func addressedRate(done, found int) string {
 
 // escapeWindow is how long before a bug fix a PR that wrote its lines
 // merged, for the fix to count as a bug that escaped the PR's review
-// (R30's 14 days).
-const escapeWindow = 14 * 24 * time.Hour
+// (R30's 30 days).
+const escapeWindow = 30 * 24 * time.Hour
 
 // escape is a bug fix and a PR it blames, by number.
 type escape struct{ fix, pr int }
@@ -1025,7 +1024,7 @@ func window(at, now time.Time) int {
 // prices, or a reply with no usage, leaves the dollars with no data, saying
 // why.
 func valueMeasure(s sessions, closed []bead, now time.Time) measure {
-	m := measure{name: "value per minute and dollar"}
+	m := measure{name: "throughput, dk's attention and cost"}
 	var hours, dollars [2]float64
 	var beads [2]int
 	var noDollars []string
@@ -1093,87 +1092,6 @@ func valueMeasure(s sessions, closed []bead, now time.Time) measure {
 	return m
 }
 
-// rightWork is the share of sessions whose first work (firstWork) acts on the
-// bead or PR their banner's Next named, by when the banner was shown: in
-// the 30 days before now and the 30 before those. A session with no first
-// work is counted apart, not as a miss; one whose banner has no Next naming
-// a bead or PR gives no data and is counted in the note. Headless sessions
-// and subagents are not sessions dk opened, and are left out. prs gives the
-// bead a PR is for, by its branch, so a merge of the Next's bead's PR acts
-// on it. A Next's bead is the first id there under a prefix the beads in
-// known use, so a word such as non-nil is not one.
-func rightWork(s sessions, prs []pr, known []bead, now time.Time) measure {
-	m := measure{name: "right work at start"}
-	prefixes := map[string]bool{}
-	for _, b := range known {
-		if i := strings.LastIndex(b.ID, "-"); i > 0 {
-			prefixes[b.ID[:i]] = true
-		}
-	}
-	beadFor := map[int]string{}
-	for _, p := range prs {
-		beadFor[p.Number] = beadOf(p.Branch)
-	}
-	var acted, worked, idle [2]int
-	apart := 0
-	for i, t := range s.ts {
-		if !s.withDK(i) {
-			continue
-		}
-		bead, num := "", 0
-		for _, id := range beadRef.FindAllString(t.next, -1) {
-			if prefixes[id[:strings.LastIndex(id, "-")]] {
-				bead = id
-				break
-			}
-		}
-		if n := prRef.FindStringSubmatch(t.next); n != nil {
-			num, _ = strconv.Atoi(n[1])
-		}
-		if bead == "" && num == 0 {
-			if len(t.times) > 0 && window(slices.MinFunc(t.times, time.Time.Compare), now) >= 0 {
-				apart++
-			}
-			continue
-		}
-		w := window(t.nextAt, now)
-		switch {
-		case w < 0:
-		case t.first.verb == "":
-			idle[w]++
-		default:
-			worked[w]++
-			if bead == "" {
-				bead = beadFor[num]
-			}
-			did := cmp.Or(t.first.bead, beadFor[t.first.pr])
-			if (t.first.pr != 0 && t.first.pr == num) || (did != "" && did == bead) {
-				acted[w]++
-			}
-		}
-	}
-	if apart > 0 {
-		m.note = fmt.Sprintf("%d sessions with no Next naming a bead or PR not counted", apart)
-	}
-	if worked[0]+worked[1]+idle[0]+idle[1] == 0 {
-		m.none = "no session with a Next in the last 60 days"
-		if m.note != "" {
-			m.none += "; " + m.note
-		}
-		return m
-	}
-	m.windows(func(w int, span string) string {
-		if worked[w]+idle[w] == 0 {
-			return "no session with a Next " + span
-		}
-		return fmt.Sprintf("%d of %d sessions' first work acted on the Next, %d with no first work, %s", acted[w], worked[w], idle[w], span)
-	})
-	return m
-}
-
-// prRef finds a PR named in a Next line: #n.
-var prRef = regexp.MustCompile(`#(\d+)`)
-
 // asksMeasure is dk's replies, and the share of them that only confirmed
 // the recommendation before them, in the 30 days before now and the 30
 // before those, over the sessions in s dk was in: not a subagent's or a
@@ -1181,7 +1099,7 @@ var prRef = regexp.MustCompile(`#(\d+)`)
 // ran never counts as only confirming (nug 15eb48cf7941). It gives counts,
 // never a question's or a reply's text (NFR-11).
 func asksMeasure(s sessions, now time.Time) measure {
-	m := measure{name: "dk asked only when needed"}
+	m := measure{name: "dk's attention: replies that only confirmed"}
 	var replies, unneeded [2]int
 	for i, t := range s.ts {
 		if !s.withDK(i) {
@@ -1218,7 +1136,7 @@ func asksMeasure(s sessions, now time.Time) measure {
 // reworkMeasure is the share of prs reworked (rework), by when each merged:
 // in the 30 days before now, and in the 30 before those.
 func reworkMeasure(prs []pr, rework map[int]string, now time.Time) measure {
-	m := measure{name: "changes need no follow-up fix"}
+	m := measure{name: "rework"}
 	var redone, total [2]int
 	for _, p := range prs {
 		w := window(p.MergedAt, now)
@@ -1247,7 +1165,7 @@ func reworkMeasure(prs []pr, rework map[int]string, now time.Time) measure {
 // sizeMeasure is the system's size at HEAD, each count beside its value at
 // the last commit on main 30 days before now or older (size), from git alone.
 func sizeMeasure(ctx context.Context, now time.Time) measure {
-	m := measure{name: "dk can hold the whole system in mind"}
+	m := measure{name: "size"}
 	at, err := size(ctx, "HEAD")
 	if err != nil {
 		m.none = err.Error()
