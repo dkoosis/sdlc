@@ -77,7 +77,7 @@ Check: `TestScenarioSweepStatus` builds the settled bead while a `needs-dk` one 
 
 So that: "dk is asked only for decisions that need dk": the agent settles what the North Star and dk's decisions already answer, and only the rest reaches him, as one bead.
 
-Check: `bd list --label needs-dk`; `TestNext` has the engine name the question as the next step.
+Check: `bd list --label needs-dk`; `TestNext` has the engine name the question as the next step; `TestScenarioAnsweredQuestionIsNoWork` reads the question from the `needs-dk` bead.
 
 **R19.** An epic's body MUST hold its goal, its North Star measure and the SPEC.md requirements it adds or changes, numbered and worded as SPEC.md will read. When the epic closes, those requirements MUST be opened as a PR to SPEC.md.
 
@@ -173,12 +173,6 @@ So that: "changes need no follow-up fix": each escape becomes a bug class the re
 Check: `TestScenarioWrapListsEscapes`.
 
 ### Where things live
-
-**R11.** What cannot be read from the artifacts MUST live on the epic's bead.
-
-So that: "a session starts the right work without dk restating": the next session finds what it needs on the epic, not in someone's memory.
-
-Check: `TestScenarioAnsweredQuestionIsNoWork` reads the question from the `needs-dk` bead; `bd list --label needs-dk`.
 
 **R12.** The report MUST show as a banner, in the house palette:
 
