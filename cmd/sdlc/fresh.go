@@ -29,7 +29,7 @@ type Review struct {
 	vault   string   // where the project's terms are read; "" gives the reviewer none
 	since   string   // the commit an earlier read reached, so this one reads only what came after; "" reads the whole diff
 	earlier []seen   // what the earlier reads found, for this one to check again
-	proving bool     // ship's trial: a medium or high diff is read in a scratch copy, with go test (scratchCopy)
+	proving bool     // ship's: a medium or high diff is read in a scratch copy, with go test (scratchCopy)
 	scratch string   // the scratch copy this read runs in, which it may write under; "" is a read-only read
 }
 

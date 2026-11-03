@@ -336,8 +336,8 @@ func inParallel(n int, f func(i int) error) error {
 var prePush = regexp.MustCompile(`(?m)^\w+(` + regexp.QuoteMeta(proofMark) + `)?, \$(\d+\.\d+): (\d+) findings, (\d+) fixed, (\d+) declined(?:, (\d+) with a failing test)?`)
 
 // prePushName is what --outcomes calls the pre-push review, and proofReader
-// the one read in a scratch copy, measured apart so the trial can be set beside
-// the read-only read (nug 97e81be04e06).
+// the one read in a scratch copy, measured apart from the read-only read
+// (nug 97e81be04e06).
 const (
 	prePushName = "pre-push"
 	proofReader = prePushName + proofMark
@@ -385,7 +385,7 @@ func simplified(prs []pr) string {
 type tally struct {
 	found, done, declined map[string]int
 	cost                  map[string]float64
-	failing               int // the trial's findings with a failing test
+	failing               int // the scratch-copy read's findings with a failing test
 }
 
 // count counts each reviewer's findings on prs. A bot's finding is a remark that is not a reply; it is addressed when a
