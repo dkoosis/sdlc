@@ -340,17 +340,23 @@ func readThreads(ctx context.Context, prs []pr, benched map[string]bool) {
 }
 
 // mainRed is the job that failed in the last finished run of check.yml on
-// main (the workflow's name when no job says it failed), or "" while main is
-// green or when gh cannot say: a read that fails stops nothing (epic
-// sdlc-gtj, R31; NFR-6).
+// main that was not cancelled (the workflow's name when no job says it
+// failed), or "" while main is green or when gh cannot say: a read that fails
+// stops nothing (epic sdlc-gtj, R31; NFR-6).
 func mainRed(ctx context.Context) string {
 	gh, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
-	var runs []struct {
+	type ghRun struct {
 		DatabaseID int `json:"databaseId"`
 		Conclusion string
 	}
-	if ghJSON(gh, &runs, "run", "list", "--workflow", "check.yml", "--branch", "main", "--status", "completed", "--limit", "1", "--json", "databaseId,conclusion") != nil || len(runs) == 0 || runs[0].Conclusion != "failure" {
+	var runs []ghRun
+	if ghJSON(gh, &runs, "run", "list", "--workflow", "check.yml", "--branch", "main", "--status", "completed", "--limit", "10", "--json", "databaseId,conclusion") != nil {
+		return ""
+	}
+	// a run a newer one cancelled says nothing of main (R40)
+	runs = slices.DeleteFunc(runs, func(r ghRun) bool { return r.Conclusion == "cancelled" })
+	if len(runs) == 0 || runs[0].Conclusion != "failure" {
 		return ""
 	}
 	var run struct {

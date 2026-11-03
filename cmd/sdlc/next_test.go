@@ -171,8 +171,8 @@ func TestStepSkillsExist(t *testing.T) {
 	}
 }
 
-// While the last check.yml run on main failed, the banner's next step is to
-// fix main, naming the job that failed, ahead of the checkout's own; when gh
+// While the last check.yml run on main failed, a run a newer one cancelled
+// passed over, the banner's next step is to fix main, naming the job that failed, ahead of the checkout's own; when gh
 // cannot say, the step is what it was (epic sdlc-gtj, R31; NFR-6).
 func TestMainRed(t *testing.T) {
 	s := state{epic: bead{Description: "Goal: x."}, total: 1, open: []bead{{ID: "b-1", Title: "x"}}, ready: []bead{{ID: "b-1", Title: "x"}}}
@@ -180,7 +180,7 @@ func TestMainRed(t *testing.T) {
 	before, _ := nextStep(s, true, w)
 	bin := t.TempDir()
 	fakeBins(t, bin, map[string]string{"gh": `case "$1 $2" in
-"run list") echo '[{"databaseId":41,"conclusion":"failure"}]';;
+"run list") echo '[{"databaseId":42,"conclusion":"cancelled"},{"databaseId":41,"conclusion":"failure"}]';;
 "run view") [ "$3" = 41 ] && echo '{"jobs":[{"name":"lint","conclusion":"success"},{"name":"test","conclusion":"failure"}]}';;
 esac`})
 	s.red = mainRed(t.Context())
