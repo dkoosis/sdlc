@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# scripts/heavy-locked — run one heavy check step at a time on this machine.
+#
+# dk's Mac froze (keyboard and screen, minutes) when several sessions ran
+# make check at once, in mnemd and sdlc together. Lowering the steps' priority
+# (taskpolicy utility, #719) did not stop it and pushed the timed hook tests
+# past their budget. This wrapper serializes instead: every heavy step (vet,
+# lint, test, race, recall, dupe) in every project that carries a copy of it takes
+# one machine-wide mutex, at normal priority, so at most one runs at a time.
+# sdlc's copy uses the same lock path.
+#
+# The mutex is a mkdir (atomic; flock is absent on macOS). The holder writes
+# its pid inside; a waiter reclaims the lock when that pid is gone, so a killed
+# check never wedges the machine. A step run inside a held lock (a test that
+# runs make, say) passes straight through: HEAVY_LOCK_HELD marks the holder's
+# children.
+#
+# Env:
+#   HEAVY_LOCK_DIR      the lock (default: the OS cache dir /dk-heavy.lock)
+#   HEAVY_LOCK_TIMEOUT  seconds to wait before failing (default 1800)
+set -euo pipefail
+
+if [[ -n "${HEAVY_LOCK_HELD:-}" ]]; then
+  exec "$@"
+fi
+
+if [[ "$(uname -s)" == Darwin ]]; then cache="$HOME/Library/Caches"; else cache="${XDG_CACHE_HOME:-$HOME/.cache}"; fi
+lock="${HEAVY_LOCK_DIR:-$cache/dk-heavy.lock}"
+timeout_s="${HEAVY_LOCK_TIMEOUT:-1800}"
+mkdir -p "$(dirname "$lock")"
+
+say() { { echo "$*" >/dev/tty; } 2>/dev/null || echo "$*" >&2; }
+
+waited=0
+until mkdir "$lock" 2>/dev/null; do
+  holder="$(cat "$lock/pid" 2>/dev/null || true)"
+  # A lock with no pid file is one being taken as you look; give it a moment.
+  if [[ -n "$holder" ]] && ! kill -0 "$holder" 2>/dev/null; then
+    # Reclaiming is itself a mutex, so two waiters cannot both remove a lock:
+    # the second would remove the first's fresh one. Under it, read the holder
+    # again; a dead holder cannot release, so nobody else replaces the lock.
+    if mkdir "$lock.reclaim" 2>/dev/null; then
+      if [[ "$(cat "$lock/pid" 2>/dev/null || true)" == "$holder" ]]; then
+        rm -rf "$lock"
+        say "heavy-locked: reclaimed the lock from pid $holder, which is gone"
+      fi
+      rmdir "$lock.reclaim"
+    elif [[ -n "$(find "$lock.reclaim" -maxdepth 0 -mmin +1 2>/dev/null)" ]]; then
+      rmdir "$lock.reclaim" 2>/dev/null || true # its owner died mid-reclaim
+    fi
+    sleep 1
+    continue
+  fi
+  if (( waited == 0 )); then
+    say "heavy-locked: waiting for pid ${holder:-?} ($(cat "$lock/what" 2>/dev/null || echo '?')) to finish: $*"
+  fi
+  if (( waited >= timeout_s )); then
+    say "heavy-locked: gave up after ${timeout_s}s waiting for $lock"
+    exit 1
+  fi
+  sleep 1
+  waited=$((waited + 1))
+done
+echo $$ >"$lock/pid"
+echo "$PWD: $*" >"$lock/what"
+trap 'rm -rf "$lock"' EXIT
+
+export HEAVY_LOCK_HELD=1
+set +e
+"$@"
+rc=$?
+set -e
+exit "$rc"
