@@ -73,9 +73,9 @@ So that: "value delivered per minute and dollar": settled pieces get built while
 
 Check: `TestScenarioSweepStatus` builds the settled bead while a `needs-dk` one waits; `bd ready` lists it.
 
-**R6.** An open question MUST go to dk, as a child bead labeled `needs-dk`, so problems are fixed as far upstream as possible.
+**R6.** An agent MUST first settle an open question itself, from the North Star, the epic's goal and dk's recorded decisions, and record the answer and its reason on the bead. Only a question those cannot settle goes to dk, as a child bead labeled `needs-dk` that says why they could not, so it is fixed as far upstream as possible.
 
-So that: "dk is asked only for decisions that need dk": a question only dk can answer reaches him as one bead, as far upstream as it can be fixed.
+So that: "dk is asked only for decisions that need dk": the agent settles what the North Star and dk's decisions already answer, and only the rest reaches him, as one bead.
 
 Check: `bd list --label needs-dk`; `TestNext` has the engine name the question as the next step.
 
@@ -174,9 +174,9 @@ Check: `TestScenarioWrapListsEscapes`.
 
 ### Where things live
 
-**R11.** What cannot be read from the artifacts MUST live on the epic's bead: an open question is a child bead labeled `needs-dk`.
+**R11.** What cannot be read from the artifacts MUST live on the epic's bead.
 
-So that: "a session starts the right work without dk restating": the next session finds an open question on the epic, not in someone's memory.
+So that: "a session starts the right work without dk restating": the next session finds what it needs on the epic, not in someone's memory.
 
 Check: `TestScenarioAnsweredQuestionIsNoWork` reads the question from the `needs-dk` bead; `bd list --label needs-dk`.
 
