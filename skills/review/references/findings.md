@@ -38,6 +38,7 @@ The incidents behind them are in this file's history, up to commit 76f184b.
 - A child watched only by its total time, so a hung one sits until the whole limit ends.
 - A child process left in the caller's process group, a child never waited on, or a stop-signal hold that ends before the caller's post-send work does.
 - A score or gate that hangs on a network call under a latency budget, so two runs of one build disagree.
+- A gate run at lower priority (a QoS or nice clamp) to spare the machine while tests in it time themselves: the hook-timing tests met their 1 s budget only on an idle Mac.
 
 ## Half-done work and other people's edits
 
