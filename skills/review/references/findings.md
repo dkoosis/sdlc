@@ -98,3 +98,4 @@ The incidents behind them are in this file's history, up to commit 76f184b.
 - A warning raised on "no data to compare", or one warnings list serving both the log and the person.
 - A claim about what the product cannot do, or a tool description or help line, left standing after a change makes it false.
 - A printed step that names a file in another repo but not where to edit it.
+- A fixed-width clip on a line a person reads, where the end carries the point: a sweep cut each builder line at 99 characters and dropped "I'll rerun it later".
