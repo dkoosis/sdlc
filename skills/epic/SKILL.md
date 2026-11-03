@@ -3,7 +3,7 @@ name: epic
 description: Writes an epic bead with its goal and acceptance criteria. Its title names the done state, and it names the North Star measure it moves and what will be true. Use when a goal is too big for one bead.
 ---
 
-Stored in bd as a bead of type epic, with metadata `shape` 2, `charter` (the
+Stored in bd as a bead of type epic, with metadata `charter` (the
 charter's nug id) and, when dk recorded one, `decision`; the whole body is its
 description, written for Claude (README, Two readers). The template is
 `assets/template.md`; the exemplar is `references/exemplar.md`.
@@ -54,7 +54,7 @@ description, written for Claude (README, Two readers). The template is
 7. Create it and lint it:
 
        bd create --type epic --title "…" \
-         --metadata '{"shape":"2","charter":"<nug id>"}' --body-file -
+         --metadata '{"charter":"<nug id>"}' --body-file -
        bd lint <id>
 
    With a decision dk recorded, add `"decision":"<nug id>"` to the

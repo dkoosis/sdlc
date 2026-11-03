@@ -1,10 +1,10 @@
 # Exemplar: a task bead (sdlc-4na.1)
 
 **Why this one:** it is written for Claude and nothing else. The Goal says
-what is true when it is done and which requirement it serves; `Meets:`
-names the requirement by number; `Not:` names the sibling that does the
+what is true when it is done and which epic it serves; `North Star
+measure:` names what it moves; `Not:` names the sibling that does the
 rest; each Given is a fact the repo did not state; each acceptance clause
-follows from R24 and names what is seen. It shipped as sdlc PR 226 without
+names what is seen and the measure it moves. It shipped as sdlc PR 226 without
 a question back to dk.
 
 *Source: sdlc bead sdlc-4na.1, recast to the shape of R22 on 2026-10-18
@@ -13,22 +13,20 @@ What bullets became Givens, and its fields stand one a line. The
 acceptance criteria are quoted with the old shape's two body lines named
 without their colons. The Fails safe clause was added on 2026-10-24
 (sdlc-5xm): the backfill writes to bd. Each clause's "so that" was added
-on 2026-11-03 (sdlc-7kzn).*
+on 2026-11-03 (sdlc-7kzn), and its `Meets:` line dropped the same day
+(sdlc-lc07.2).*
 
 ## How to iterate toward this
 
 1. **Title the done state,** within the length `title.md` sets: "engine reads an
    epic's charter from bd metadata, not its body", not "Add metadata support".
-2. **Name the requirement.** Every clause follows from a line in `Meets:`;
-   a clause that follows from none is a sign the epic is missing a
-   requirement or the clause is scope creep.
-3. **Move every guess into Givens.** Read the body as a stranger: each
+2. **Move every guess into Givens.** Read the body as a stranger: each
    fact you would need that the repo does not state is a bullet. None, no
    heading.
-4. **Every clause names what is seen and fails while the feature is off.**
+3. **Every clause names what is seen and fails while the feature is off.**
    A grep that finds nothing, a test that is red today; never "X works".
    It ends in "so that …", naming the North Star measure it moves.
-5. **Say how it fails safe.** Work that writes a file or a store gets one
+4. **Say how it fails safe.** Work that writes a file or a store gets one
    clause starting `Fails safe:`: what a failed run leaves, tested over one
    table of failure inputs.
 
@@ -41,10 +39,9 @@ without asking what the plan was.
 
 ## Goal
 
-The engine finds an epic's charter in bd metadata, so no word in a bead's body or comments steers it (epic sdlc-4na, R24).
+The engine finds an epic's charter in bd metadata, so no word in a bead's body or comments steers it (epic sdlc-4na).
 
 North Star measure: changes are high quality and need no follow-up fix.
-Meets: sdlc-4na R24.
 
 Not: removing the charter line from the epic template or recipes (sibling "task, epic and bug recipes write terse beads for Claude"); editing existing epic bodies.
 

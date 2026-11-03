@@ -111,11 +111,11 @@ So that: "dk can hold the whole system in mind": each word means one thing and l
 
 Check: `TestTermsPrompt`, `TestNoTerms` and `TestShipVocabulary`.
 
-**R23.** A task bead's body MUST be written for Claude: its goal, the requirements it meets by number, what it does not cover, and the facts the repo does not state, as fields and bullets, not paragraphs. Each acceptance clause MUST follow from a requirement it names.
+**R23.** A task bead's body MUST be written for Claude: its goal, the North Star measure it moves, what it does not cover, and the facts the repo does not state, as fields and bullets, not paragraphs. Each acceptance clause MUST end in a "so that" naming the North Star measure it moves.
 
 So that: "changes need no follow-up fix": any Claude given the bead alone builds the right thing without asking.
 
-Check: `TestSkillsWriteTerseBeads` holds the task exemplar to a `Meets:` line naming requirements by number and to paragraphs of two sentences or fewer.
+Check: `TestSkillsWriteTerseBeads` holds the task exemplar to paragraphs of two sentences or fewer.
 
 ### The engine
 
@@ -366,12 +366,6 @@ Check: `TestUnneededAsks` sees a bare "yes" after a recommendation counted and a
 So that: "value delivered per minute and dollar": PRs and beads move while dk is away, within limits on beads, minutes and dollars.
 
 Check: `TestSweepStep`, `TestToBuild`, `TestScenarioSweep`, `TestScenarioSweepUpdatesBehind`, `TestScenarioSweepAnswersFindings`, `TestScenarioSweepKeepsRoundsAcrossBeads`, `TestScenarioSweepTimeLimit`, `TestScenarioSweepKeepsStoppedWork`, `TestScenarioSweepKeepsStoppedFix`, `TestScenarioSweepHoldsUnpushedCommits`, `TestScenarioSweepStoppedMidRebase`, `TestScenarioSweepShorterThanLimit`, `TestScenarioSweepSilentBuilder`, `TestRunBuilderStopsChildren`, `TestScenarioSweepPassesOverSilentBot` and `TestScenarioSweepBenchesOnLimitNotice`.
-
-**R25.** `sdlc --outcomes` MUST show the rework rate for PRs built from new-shape beads apart from older ones.
-
-So that: "changes need no follow-up fix": it shows whether beads in the new shape need fewer follow-up fixes than older ones.
-
-Check: `TestReworkByShape`.
 
 **R28.** `sdlc watch`, run in the background by the plugin's Stop hook (asyncRewake), MUST park until something a session can act on changes, then wake the idle session with one line for each change:
 

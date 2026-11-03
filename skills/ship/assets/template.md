@@ -6,7 +6,7 @@
 
 <!-- What changed, in plain English for dk, written once from the bead and the diff: two or three sentences, the behavior after the change. No file paths. Then what a reader might expect that this PR does not do. -->
 
-Meets: <!-- the requirements it meets, by number (R25) -->
+Meets: <!-- the requirements it meets, by number -->
 
 <!-- The bead's acceptance clauses word for word, one box each. Tick a clause when a test or a command proves it, and name that test beside it. Leave unticked a clause that waits for dk. -->
 
