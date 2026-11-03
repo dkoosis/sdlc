@@ -1240,7 +1240,7 @@ exec `+realGit+` "$@"`)
 			}
 			c := w.calls()
 			if strings.Contains(c, "+test") {
-				t.Errorf("a read-only read counts as the trial's:\n%s", c)
+				t.Errorf("a read-only read counts as the scratch-copy read's:\n%s", c)
 			}
 			if tt.says == "" && strings.Contains(c, "no scratch copy") || !strings.Contains(c, tt.says) {
 				t.Errorf("the section should say %q:\n%s", tt.says, c)

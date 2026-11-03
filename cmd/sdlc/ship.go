@@ -541,10 +541,9 @@ var (
 // review's closing line, which carries its cost for the sweep. A review that
 // cannot run refuses nothing; the section says why. Each read's cost, and
 // each P1 and P2 found (seen), are kept by branch: one an earlier read found
-// that this read does not was fixed. On a medium or high diff the read is the
-// trial's: it runs in a scratch copy, its model carries proofMark and its line
-// ends in how many findings have a failing test (scratchCopy); the epic's
-// deferred bead keeps or reverts it. One with no scratch copy is the read-only
+// that this read does not was fixed. On a medium or high diff the read runs in a
+// scratch copy, its model carries proofMark and its line ends in how many
+// findings have a failing test (scratchCopy). One with no scratch copy is the read-only
 // read, which says why. The section starts with a line for each mode the
 // branch's reads ran in (modeReads): the model, what that mode's reads cost, the
 // findings they made (this read's and those fixed), and how many were fixed and
