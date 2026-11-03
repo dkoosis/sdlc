@@ -1165,6 +1165,17 @@ func TestScenarioShipProvesInAScratchCopy(t *testing.T) {
 	if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nopus+test, $0.24: 1 findings, 0 fixed, 1 declined, 1 with a failing test\n") {
 		t.Errorf("the section does not count the read apart, with its failing test:\n%s", c)
 	}
+	// the second read had an earlier finding's failing test to run, so it
+	// proved; a later read of a small fix, with none open, reads read-only (R40)
+	w.fixed("cmd/x.go")
+	readAnswers(w, 0.12, `{"findings":0}`)
+	got, err = w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push", "--despite", "a leak: it stands")
+	if err != nil || strings.Contains(read("cwd"), "sdlc-proof-") {
+		t.Errorf("a later read of a one-line fix made a scratch copy: %v\n%s", err, got)
+	}
+	if c := w.calls(); !strings.Contains(c, "read-only, no scratch copy: a later read of 1 code lines since the last, which rate none") {
+		t.Errorf("the section does not say why the later read had no scratch copy:\n%s", c)
+	}
 }
 
 // testLines writes a Go test file of n lines under the checkout, with no test
@@ -1562,6 +1573,25 @@ func TestScenarioShipRedBeforeGreen(t *testing.T) {
 		got, err = ship(w, "tests: a refactor keeps behaviour")
 		if err != nil || !strings.Contains(got, "TestGreen pass on origin/main; declined: a refactor keeps behaviour") || !strings.Contains(w.calls(), "pr create") {
 			t.Fatalf("--despite 'tests: …' did not ship it: %v\n%s", err, got)
+		}
+		// a later push that changes no clause test runs none on main (R40)
+		w.write("gh/pr-list-open", `[{"number":9}]`)
+		w.fixed("cmd/sdlc/main.go")
+		got, err = ship(w)
+		if err != nil || strings.Contains(got, "red before green") {
+			t.Fatalf("a later push that changes no test ran red before green, or was refused: %v\n%s", err, got)
+		}
+	})
+	t.Run("ticked on a later push", func(t *testing.T) {
+		w := setup(t, true, "")
+		got, err := w.sdlc(strings.Replace(body, "- [x]", "- [ ]", 1), "ship", "--closes", beadID, "--title", "feat: ship gates the push")
+		if err != nil || strings.Contains(got, "red before green") {
+			t.Fatalf("an unticked clause's test was run on main, or the ship refused: %v\n%s", err, got)
+		}
+		w.write("gh/pr-list-open", `[{"number":9}]`)
+		w.fixed("cmd/sdlc/main.go")
+		if got, err := ship(w); err == nil || !strings.Contains(got, "under-specified: TestGreen") {
+			t.Fatalf("a test first ticked on a later push was never seen red: %v\n%s", err, got)
 		}
 	})
 	t.Run("does not build on main", func(t *testing.T) {

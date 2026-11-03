@@ -679,7 +679,7 @@ func buildPrompt(b bead, stopped, terms string) string {
 	}
 	return "Build bead " + b.ID + " (" + b.Title + ") through to its PR. No one is watching, so ask no questions.\n" + stopped +
 		"1. Start it: sdlc start " + b.ID + ". It prints the bead, claims it and makes its branch from origin/main in the worktree whose path it prints; work there.\n" +
-		"2. Write the tests its acceptance criteria name, then the code, until make check passes. " +
+		"2. Write the tests its acceptance criteria name, then the code, until they pass. While you work, run only the tests you write or touch (go test -run '^TestName$' ./<package>); sdlc ship runs make check, the one full run (R40). " +
 		"When a criterion's letter and its \"so that\" conflict, serve the \"so that\", say so in the PR body, and ship with --despite '<the clause>: <why>'. " +
 		"Test at the highest boundary that proves the behaviour: the binary's run(), else the exported API. " +
 		"Test an internal function only for a parser, an injected fault or a race. " +
@@ -705,11 +705,11 @@ func fixPrompt(p pr) (doing, prompt string) {
 	switch {
 	case p.Mergeable == "CONFLICTING":
 		return "rebasing it onto main", "Rebase PR #" + n + checkedOut +
-			"1. Rebase it onto main: git fetch origin main, then git rebase origin/main. Resolve each conflict so both sides' changes stand, then run make check until it passes.\n" +
+			"1. Rebase it onto main: git fetch origin main, then git rebase origin/main. Resolve each conflict so both sides' changes stand, and run the tests of the files you resolved; sdlc ship runs make check (R40).\n" +
 			"2. Push: sdlc ship --closes none --title '" + title + "' < /dev/null." + tail
 	case p.ci() == "failing":
 		return "fixing its CI", "Fix the failing CI on PR #" + n + checkedOut +
-			"1. Read why it fails: gh pr checks " + n + ", then gh run view <run id> --log-failed. Reproduce it with make check, and fix the cause, not the check. If the failure is not in the code (a flaky check, an outage), change nothing: rerun it with gh run rerun <run id> --failed, wait for it with gh run watch <run id>, and stop.\n" +
+			"1. Read why it fails: gh pr checks " + n + ", then gh run view <run id> --log-failed. Reproduce it with the failing test alone (go test -run '^TestName$' ./<package>), not make check, and fix the cause, not the check. If the failure is not in the code (a flaky check, an outage), change nothing: rerun it with gh run rerun <run id> --failed, wait for it with gh run watch <run id>, and stop.\n" +
 			"2. Stage the fix, write its message with /sdlc:ship, then commit and push: sdlc ship --commit <file> --closes none --title '" + title + "' < /dev/null." + tail
 	}
 	return "answering its review", "Answer every review finding on PR #" + n + checkedOut +
