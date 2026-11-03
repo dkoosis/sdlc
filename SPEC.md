@@ -242,7 +242,7 @@ Check: `TestGuard` and `TestGuardBranchSwitch`; `hooks/hooks.json` runs `sdlc gu
 **R29.** Before it pushes, `sdlc ship` MUST test the clauses the PR body ticks:
 
 - It MUST run, without -short, each test the ticked clauses name, and refuse on red.
-- It MUST then run each such test added or changed on the branch against origin/main with the branch's test files, and refuse one that passes there, naming it as under-specified, unless `--despite 'tests: <why>'` declines it.
+- It MUST then run each such test added or changed on the branch against origin/main with the branch's test files, and refuse one that passes there, naming it as under-specified, unless `--despite 'tests: <why>'` declines it. A later push to an open PR MUST run only those it adds or changes since the pushed head (R40).
 - A run that cannot start refuses nothing and says so.
 
 So that: "rework": a PR's clause tests ran on its branch and fail without the change.
@@ -304,7 +304,7 @@ Check: `TestAddressed`, `TestEscapes`, `TestRework`, `TestOutcomesFailsOnUnreadR
 - The reviewer MUST read the tests as run, since `make check` runs them just before the pre-push review.
 - The reviewer MAY add independent tests.
 - A pre-push review of a medium or high diff in a Go repo MUST read a scratch copy of the branch, and MUST write a test there for a suspected P1 or P2 where one can reach it: a passing test drops the finding, and a failing one goes in it. It MUST leave the PR's branch and worktree unchanged; a scratch copy that cannot be made, or a diff that changes over 500 test lines, which that read cannot finish in its limit, MUST give the read-only read, and the section MUST say why. `sdlc --outcomes` MUST report these reads under their own name and count findings with a failing test (`REVIEWERS.md`, The pre-push review's proof tests).
-- A pre-push review after a branch's first MUST read only what changed since the last read reached, and MUST check each earlier finding again; an open finding in a file no commit has touched since MUST still stop the push; a rebased branch gets a whole read. A PR review always reads the whole diff.
+- A pre-push review after a branch's first MUST read only what changed since the last read reached, and MUST check each earlier finding again; it MUST read a scratch copy only when what changed rates medium or high, or an open earlier finding has a failing test to run again, and the section MUST say why it had none (R40); an open finding in a file no commit has touched since MUST still stop the push; a rebased branch gets a whole read. A PR review always reads the whole diff.
 - The builder MUST NOT change the reviewer's tests or evidence to make the change pass.
 - Tests written first by a separate author are an escalation for high-risk work, not the default.
 
@@ -324,11 +324,16 @@ So that: "rework": a test passes on a fake only while the real system behaves th
 
 Check: `TestBuildPrompt` and `TestSkillsCarryTheBoundaryRule` find the rule where builders and reviewers read it; the pre-push review reports a fake that breaks it as `under:` in its clause's verdict.
 
-**R40.** CI MUST run the scenario tests daily on main and on demand, and MUST NOT run them on each PR: they take about 4 minutes, and a batch of PRs would pay that for each (dk, 2026-10-31).
+**R40.** A check MUST run as rarely as still catches its failure while it is cheap to trace, and MUST NOT run again on what has not changed since it last ran (dk, 2026-11-03: "test as infrequently as we can while still being able to catch and resolve issues efficaceously"):
 
-So that: "throughput": CI does not pay four minutes of scenarios on each PR in a batch.
+- A builder or fixer, while it works, MUST run only the tests it writes, touches or sees fail; `sdlc ship`'s `make check` is the one full run before each push.
+- CI MUST run the scenario tests daily on main and on demand, and MUST NOT run them on each PR: they take about 4 minutes, and a batch of PRs would pay that for each (dk, 2026-10-31).
+- A later push MUST re-prove only what it changes: its pre-push read gets a scratch copy only by R26's last-read rule, and red before green runs only the clause tests it changes (R29).
+- An agent that checks merged work MUST take its proof from what CI and the PRs recorded, and run no suite.
 
-Check: `TestScenariosRunDailyNotOnPRs`: `.github/workflows/check.yml` runs `make audit` on `schedule` and `workflow_dispatch` only. A failed daily run makes "fix main" the banner's next step until the next push run finishes; GitHub's failed-run email reaches dk either way.
+So that: "cost" and "throughput": a PR pays each full run and each proof once, and a batch pays the scenarios once a day, with every failure still caught by CI, the daily audit or the next push.
+
+Check: `TestBuildPrompt` and `TestFixPromptFitsTheWait` find only targeted tests in what builders are told; `TestScenariosRunDailyNotOnPRs`: `.github/workflows/check.yml` runs `make audit` on `schedule` and `workflow_dispatch` only, and a failed daily run makes "fix main" the banner's next step until the next push run finishes; `TestScenarioShipProvesInAScratchCopy` and `TestScenarioShipRedBeforeGreen` for a later push; `TestCheckPrompt` for the epic check.
 
 **R41.** A mutation run MUST check a repo's tests on the daily audit's schedule and on a push that grows the test lines by 100 or more, and report as findings the tests no mutant needs, deleting none. A test `-short` skips is the boundary the rest are read against, and MUST NOT be judged. `make check` MUST NOT run it.
 

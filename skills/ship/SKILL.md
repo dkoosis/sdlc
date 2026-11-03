@@ -52,7 +52,8 @@ The commit is stored in git, the PR on GitHub. The PR template is
    result to the body as `Pre-push review`; the body you pass holds no
    such section. On a medium or high diff in a Go repo the review reads a
    scratch copy of the branch, where it may run a proof test; your branch and
-   worktree do not change. A diff over 500 test lines gets the read-only read
+   worktree do not change. A later ship's read gets one only when its change
+   since the last read is medium or high, or a finding's failing test is open. A diff over 500 test lines gets the read-only read
    instead, and the section says why. On a diff of 25 code lines or more it
    then adds a `Simplify` section, and prints it: what the diff could cut,
    read on haiku, each suggestion prefixed by its model and the read

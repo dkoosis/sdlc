@@ -124,7 +124,13 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	if werr := write(out, ran); err != nil || werr != nil {
 		return cmp.Or(err, werr)
 	}
-	ran, err = s.redFirst(ctx, root, names)
+	since := "origin/main...HEAD" // a later push checks only what it changes (R40)
+	if len(open) > 0 {
+		if _, err := command(ctx, "git", "rev-parse", "--verify", "-q", "origin/"+branch); err == nil {
+			since = "origin/" + branch + "..HEAD"
+		}
+	}
+	ran, err = s.redFirst(ctx, root, names, since)
 	if werr := write(out, ran); err != nil || werr != nil {
 		return cmp.Or(err, werr)
 	}
@@ -340,15 +346,15 @@ func tail(out string, n int) string {
 	return strings.Join(lines[max(0, len(lines)-n):], "\n")
 }
 
-// redFirst runs each of names the branch's diff against origin/main adds
-// or changes, in a temp worktree of origin/main with the branch's
+// redFirst runs each of names the diff since (origin/main...HEAD, or a
+// later push's origin/<branch>..HEAD) adds or changes, in a temp worktree of origin/main with the branch's
 // *_test.go files copied over, and refuses the push when one passes
 // there, as under-specified, unless a --despite on "tests" declines it:
 // each test is seen red before green (R29). A test that does not build
 // there fails there. A run that cannot start refuses nothing; what it says
 // says so. The worktree is removed after.
-func (s Ship) redFirst(ctx context.Context, root string, names []string) (string, error) {
-	diff, err := command(ctx, "git", "diff", "-U0", "origin/main...HEAD", "--", "*_test.go")
+func (s Ship) redFirst(ctx context.Context, root string, names []string, since string) (string, error) {
+	diff, err := command(ctx, "git", "diff", "-U0", since, "--", "*_test.go")
 	if err != nil {
 		return "red before green not checked: " + err.Error() + "; shipped unchecked\n", nil
 	}

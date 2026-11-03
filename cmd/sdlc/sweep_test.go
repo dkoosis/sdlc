@@ -110,7 +110,7 @@ func TestNarrateWholeLine(t *testing.T) {
 // where its tests belong (SPEC R38, R39).
 func TestBuildPrompt(t *testing.T) {
 	prompt := buildPrompt(bead{ID: "e.7"}, "", "")
-	for _, want := range []string{"sdlc start e.7", "worktree whose path it prints", "make check passes", "sdlc ship --commit <file> --closes e.7", "Do not merge"} {
+	for _, want := range []string{"sdlc start e.7", "worktree whose path it prints", "run only the tests you write or touch", "sdlc ship runs make check, the one full run", "sdlc ship --commit <file> --closes e.7", "Do not merge"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("the prompt lacks %q", want)
 		}
@@ -398,6 +398,9 @@ func TestFixPromptFitsTheWait(t *testing.T) {
 		doing, prompt := fixPrompt(tt.pr)
 		if doing != tt.doing || !strings.Contains(prompt, tt.want) {
 			t.Errorf("%s: got %q and a prompt without %q", tt.name, doing, tt.want)
+		}
+		if strings.Contains(prompt, "run make check") || strings.Contains(prompt, "Reproduce it with make check") {
+			t.Errorf("%s: the prompt runs the full gate, which sdlc ship runs (R40): %q", tt.name, prompt)
 		}
 	}
 }

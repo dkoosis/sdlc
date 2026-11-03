@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -268,8 +269,16 @@ func (r Review) review(ctx context.Context) (reading, error) {
 		return reading{}, err
 	}
 	level, why := rate(p)
-	var readOnly string
-	if r.proving && (level == "medium" || level == "high") {
+	readOnly, prove := "", level == "medium" || level == "high"
+	if prove && r.since != "" && !slices.ContainsFunc(r.earlier, func(e seen) bool { return e.Open && e.Failing }) {
+		// a later read proves only a change that rates medium itself, or an earlier finding's failing test (R40)
+		if d, err := diffFiles(ctx, r.since); err == nil {
+			if l, _ := rate(d); l != "medium" && l != "high" {
+				prove, readOnly = false, fmt.Sprintf("a later read of %d code lines since the last, which rate %s, with no earlier finding's failing test to run", d.codeLines(), l)
+			}
+		}
+	}
+	if r.proving && prove {
 		dir, remove, err := scratchCopy(ctx)
 		switch n := p.testLines(); {
 		case err == nil && n > proofTestLines:
