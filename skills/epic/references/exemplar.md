@@ -6,7 +6,7 @@ shape of an epic written for Claude (README, Two readers): Goal with its
 read, Not, Acceptance Criteria, Givens holding what the repo does not state,
 and Implementation Decisions marked as the writer's. Its charter and decision
 are bd metadata, so no line in the body steers the engine. Every child task
-names one of its requirements in `Meets:`. The breakdown is sd-paf7's: of
+names the North Star measure it moves. The breakdown is sd-paf7's: of
 sdlc-old's closed epics it is the one whose graph shows every move at once:
 spikes fanned into one child, edges left out on purpose, found work marked as
 found, the boundary written down. All 18 children shipped.
