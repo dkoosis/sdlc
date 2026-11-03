@@ -99,3 +99,4 @@ The incidents behind them are in this file's history, up to commit 76f184b.
 - A claim about what the product cannot do, or a tool description or help line, left standing after a change makes it false.
 - A printed step that names a file in another repo but not where to edit it.
 - A fixed-width clip on a line a person reads, where the end carries the point: a sweep cut each builder line at 99 characters and dropped "I'll rerun it later".
+- The project's word for a thing replaced at some sites and not others: a review queue's banners and ask lines said "note" where the term is "nug", through six PRs.
