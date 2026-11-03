@@ -39,6 +39,7 @@ The incidents behind them are in this file's history, up to commit 76f184b.
 - A child process left in the caller's process group, a child never waited on, or a stop-signal hold that ends before the caller's post-send work does.
 - A score or gate that hangs on a network call under a latency budget, so two runs of one build disagree.
 - A gate run at lower priority (a QoS or nice clamp) to spare the machine while tests in it time themselves: the hook-timing tests met their 1 s budget only on an idle Mac.
+- An agent told to re-run a whole suite for a figure CI or the merged PRs already recorded: an epic checker ran the scenarios twice around one PR, ten minutes for one coverage number.
 
 ## Half-done work and other people's edits
 
