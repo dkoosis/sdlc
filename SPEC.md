@@ -34,6 +34,8 @@ An SDLC is a state machine with a goal. At the start of every session, an agent 
 Discover → Plan → Build → Test → Ship → Learn
 ```
 
+So that: "a session starts the right work without dk restating": one fixed map tells a session where each epic stands and which step moves it on.
+
 Check: `TestScenarioBanner` finds the stage in the report's Next; `TestNext` holds every stage's rule.
 
 **R2.** An epic MUST sit at the last stage in this table whose last column holds; the engine reads those facts and no others:
@@ -47,13 +49,19 @@ Check: `TestScenarioBanner` finds the stage in the report's Next; `TestNext` hol
 | Ship | it's *live* | the epic has open beads, each in an open PR ready to merge: not a draft, no conflict with main, CI green, no changes requested, no review due, not left for dk and not behind main |
 | Learn | the next session can *carry on* | the epic has beads, and every one is closed |
 
+So that: "a session starts the right work without dk restating": the stage is read from facts the engine can see, so no one has to say it.
+
 Check: `TestNext` holds one exit rule per stage.
 
 **R3.** An epic MAY move back a stage as well as forward: planning can send it back to discovery. The stage is read from the artifacts (R2) each time the report runs, and the engine MUST NOT store it anywhere: a stored copy and the facts disagree, and the map lies.
 
+So that: "a session starts the right work without dk restating": a stage read fresh each time cannot disagree with the facts and send a session to the wrong work.
+
 Check: `TestNext` moves an epic back to build when its bead's PR is gone; `bd set-state` appears nowhere in `cmd/sdlc/`.
 
 **R4.** The banner shows the stage the facts support and names work as the next step, never a stage to set. Where a step commits something hard to undo, dk MUST be asked first (decision rule 2).
+
+So that: "dk is asked only for decisions that need dk": the banner names work to do, and only a step hard to undo waits on dk.
 
 Check: `TestNext` shows the stage the facts support and names work.
 
@@ -61,17 +69,25 @@ Check: `TestNext` shows the stage the facts support and names work.
 
 **R5.** Each piece of a plan MUST be either settled (an agent can build it without guessing) or open (it has a named question). Readiness is per piece, not all or nothing: settled pieces MUST move forward while open ones wait.
 
+So that: "value delivered per minute and dollar": settled pieces get built while an open one waits, so one question stalls nothing else.
+
 Check: `TestScenarioSweepStatus` builds the settled bead while a `needs-dk` one waits; `bd ready` lists it.
 
-**R6.** An open question MUST go to dk, as a child bead labeled `needs-dk`, so problems are fixed as far upstream as possible.
+**R6.** An agent MUST first settle an open question itself, from the North Star, the epic's goal and dk's recorded decisions, and record the answer and its reason on the bead. Only a question those cannot settle goes to dk, as a child bead labeled `needs-dk` that says why they could not, so it is fixed as far upstream as possible.
 
-Check: `bd list --label needs-dk`; `TestNext` has the engine name the question as the next step.
+So that: "dk is asked only for decisions that need dk": the agent settles what the North Star and dk's decisions already answer, and only the rest reaches him, as one bead.
+
+Check: `bd list --label needs-dk`; `TestNext` has the engine name the question as the next step; `TestScenarioAnsweredQuestionIsNoWork` reads the question from the `needs-dk` bead.
 
 **R19.** An epic's body MUST hold its goal, its North Star measure and the SPEC.md requirements it adds or changes, numbered and worded as SPEC.md will read. When the epic closes, those requirements MUST be opened as a PR to SPEC.md.
+
+So that: "dk can hold the whole system in mind": SPEC.md stays true to what shipped, one PR an epic.
 
 Check: `TestNext` has the engine name the PR as part of closing an epic; `TestSkillsWriteTerseBeads` finds the `## Requirements` section in the epic template.
 
 **R21.** A bead's title MUST say what will be true when it is done, in words dk already uses, within the length `skills/task/references/title.md` sets. An epic's title MUST say what dk will be able to do or see.
+
+So that: "dk is asked only for decisions that need dk": dk sees from a title what the work delivers and so which work needs him.
 
 Check: `skills/task/references/title.md` states the rule. `TestScenarioTitle` gives a title the cold read.
 
@@ -85,6 +101,8 @@ Check: `skills/task/references/title.md` states the rule. `TestScenarioTitle` gi
 - `sdlc title` MUST give one title the same read against its `--goal`, for the task, epic and bug recipes to run before `bd create`.
 - No read blocks writing a bead.
 
+So that: "changes need no follow-up fix": a model that did not write the title catches one that names a part for the whole before it misleads a builder.
+
 Check: `TestScenarioShipReadsTitle` sees a matching reading ship with its style note, what each reader is shown, a flagged title refused once then passed when sent again, also after another title, or declined, a reader that answers with no reading or verdict saying so and refusing nothing, a passed title not read again, another branch's flag not used, its bead's own title and a PR with no bead not read, a title of 81 characters refused with no read, and a failed read refuse nothing. `TestScenarioWrapColdRead` plants a part-for-whole title, sees it flagged with its reason, its style note printed and a title the readers left out named, and sees wrap still exit 0 when the reader fails. `TestScenarioTitle` sees a flagged title exit 1 with the reason, a long title exit 1 with no read, and a passing one and a failed read each exit 0 and say so. `TestTitleFault` holds the length and type.
 
 **R37.** A project's words MUST be its term nugs, `projects/dk/<repo>/terms/<word>.md` in the vault, one per word: the word, one line of meaning, and an `Avoid:` line of phrases wrong in every context. No file in the repo copies them.
@@ -94,9 +112,13 @@ Check: `TestScenarioShipReadsTitle` sees a matching reading ship with its style 
 - A diff ship cannot read refuses nothing and says so; a project with no terms folder is not checked.
 - An agent MAY make a term, tagged `proposed`, and use it at once; dk endorses it by removing the tag.
 
+So that: "dk can hold the whole system in mind": each word means one thing and lives in one place.
+
 Check: `TestTermsPrompt`, `TestNoTerms` and `TestShipVocabulary`.
 
 **R23.** A task bead's body MUST be written for Claude: its goal, the requirements it meets by number, what it does not cover, and the facts the repo does not state, as fields and bullets, not paragraphs. Each acceptance clause MUST follow from a requirement it names.
+
+So that: "changes need no follow-up fix": any Claude given the bead alone builds the right thing without asking.
 
 Check: `TestSkillsWriteTerseBeads` holds the task exemplar to a `Meets:` line naming requirements by number and to paragraphs of two sentences or fewer.
 
@@ -108,17 +130,25 @@ Check: `TestSkillsWriteTerseBeads` holds the task exemplar to a `Meets:` line na
 - the state: each epic's stage, its artifacts and beads, and code health and activity (Snipe, Git, GitHub);
 - where the last session left off: its last recap, dated.
 
+So that: "a session starts the right work without dk restating": each session starts from the goal, the state and the last recap.
+
 Check: `TestBanner`, `TestScenarioPluginsGoLiveOnMerge`, `TestNoRemote`, `TestLastRecap` and `TestBannerRecapWithoutEpic`; the tests run with no model and no network. Snipe's risk score is recorded in each rating's reason, not routed on (R16); its code health is not in the report yet (Q2).
 
 **R8.** The report MUST propose one or two next steps, each with its reason and the stage it serves. It MUST NOT take the step: the agent and dk decide. It MAY close the beads of merged PRs and refresh plugins, and at session start (`--hook`) only, mark each bot's note and the rules changed on main seen, so an agent's lookup never uses up one dk has not seen. Only `sdlc sweep` takes steps without them, and only the ones the report names (R18).
+
+So that: "dk is asked only for decisions that need dk": the report proposes and the agent and dk decide, and nothing is marked seen before dk has seen it.
 
 Check: `TestNext`, `TestScenarioBannerBotOnce`, `TestScenarioBannerRules`; the report's `▶ Next (<stage>): …` and `why:` lines.
 
 **R24.** The engine MUST read an epic's charter and decision links from bd fields, never from words in a bead's body or comments, except the handoff, which sdlc wrap writes.
 
+So that: "changes need no follow-up fix": a word in a comment cannot steer the next step.
+
 Check: `TestNext` and `TestScenarioNextIgnoresQuestion` show a comment's words do not steer the next step; `TestScenarioInflight` reads the charter from bd metadata.
 
 **R34.** A unit test MUST fail when a Test… name in a SPEC.md Check: line has no matching function in `cmd/sdlc/` or the repo root's tests.
+
+So that: "changes need no follow-up fix": no Check line names a test that does not exist, so no requirement looks proven when it is not.
 
 Check: `TestSpecChecksExist`.
 
@@ -126,21 +156,23 @@ Check: `TestSpecChecksExist`.
 
 **R9.** When dk asks, at the end of a session, alignment MUST be checked upward (does the epic still serve the North Star?) and downward (do its beads add up to the epic?). `/sdlc:wrap` asks both, over what `sdlc wrap` lists the session changed.
 
+So that: "a session starts the right work without dk restating": the next session's work still serves the North Star, and the beads still add up to the epic.
+
 Check: `skills/wrap/SKILL.md` asks both; `TestScenarioWrap` has wrap list a Claude session's changes, `TestScenarioWrapCodex` a Codex session's.
 
 **R10.** Each epic MUST say which North Star measure it means to move. Alignment is partly calculated and partly judgment, and SHOULD be directional, not falsely precise.
+
+So that: "a session starts the right work without dk restating": a session can tell whether an epic still moves the goal, without false precision.
 
 Check: `skills/epic/assets/template.md` has the `North Star measure:` line; `TestNext` names writing it as discover's step.
 
 **R33.** `sdlc wrap` MUST list each escape new since the last wrap, with the bot or model that missed it, and name adding its bug class to `skills/review/references/findings.md` as a step.
 
+So that: "changes need no follow-up fix": each escape becomes a bug class the reviewer looks for next time.
+
 Check: `TestScenarioWrapListsEscapes`.
 
 ### Where things live
-
-**R11.** What cannot be read from the artifacts MUST live on the epic's bead: an open question is a child bead labeled `needs-dk`.
-
-Check: `TestScenarioAnsweredQuestionIsNoWork` reads the question from the `needs-dk` bead; `bd list --label needs-dk`.
 
 **R12.** The report MUST show as a banner, in the house palette:
 
@@ -151,9 +183,13 @@ Check: `TestScenarioAnsweredQuestionIsNoWork` reads the question from the `needs
 - In a repo bd does not track, the context MUST get nothing.
 - The banner dk sees MUST list each rule line changed on main since he last saw it, with its PR, so he reads rules after the merge and can veto one in a message; the session's context does not get the list (dk, 2026-10-27: all 9 of the last 40 PRs rated high were high only for a rule line, and none was reworked).
 
+So that: "a session starts the right work without dk restating": every session starts with the report and nothing else, and dk sees each rule change after its merge and can veto it.
+
 Check: `TestBanner`, `TestScenarioAnsweredQuestionIsNoWork`, `TestScenarioBannerRules`, `TestHookSplitsReport`, `TestHookWithoutBeads` and `TestScenarioVaultOpensOnDailyBrief`; `hooks/hooks.json` runs it at SessionStart; `bin/sdlc` prints it on demand.
 
 **R13.** The North Star MUST be found through mnemd by kind and project: the nug of kind `project/north-star` whose `project` is the repo's name. The banner MUST show its ★ headline, linked to the nug in Obsidian, or `north star missing!`.
+
+So that: "a session starts the right work without dk restating": every session starts aimed at the same goal, read from the vault.
 
 Check: `TestBanner`, with mnemd faked; the first line of `bin/sdlc`.
 
@@ -169,6 +205,8 @@ Check: `TestBanner`, with mnemd faked; the first line of `bin/sdlc`.
 - It MUST NOT merge again a PR already merged outside sdlc.
 - After the merge, or on a PR found already merged, it MUST close the beads the PR closes, fast-forward main, and in sdlc's own repo refresh the installed plugin.
 - One of those steps failing MUST NOT stop the others.
+
+So that: "dk is asked only for decisions that need dk": a green, answered PR merges without dk, and only a PR he reviews reaches him, after its bot.
 
 Check: `TestMergeRefusal` has one row for each refusal and for the merge; `TestScenarioMergeBehind`; `TestScenarioMergeAlreadyMerged`; `TestLandKeepsGoing`; `TestBehind` and `TestScenarioPluginsGoLiveOnMerge` for the plugin refresh.
 
@@ -186,9 +224,13 @@ Check: `TestMergeRefusal` has one row for each refusal and for the merge; `TestS
 - Run again on a branch whose PR is open, it MUST push to that PR.
 - Run again on such a branch with a body, it MUST check the body the same way and replace the PR's body.
 
+So that: "value delivered per minute and dollar": one call ships without walking git by hand, and every PR body reads the same way for dk.
+
 Check: `TestScenarioShipKnowsAFinding`, `TestTitleFault`, `TestScenarioShip`, `TestScenarioShipCommits` and `TestScenarioShipRefusesBadBodyBeforePushing`.
 
 **R27.** `sdlc start <bead>`, when called, MUST print the bead, claim it, and make its branch from origin/main named `<bead id>-<a few words of its title>`, in one call. It MUST check the branch out in the worktree `.claude/worktrees/<branch>`, never in the main checkout, and print the worktree's path. When that branch already exists, it MUST take it up there and keep its commits. It MUST refuse, and change nothing, when the checkout or the branch's worktree has uncommitted changes, the bead is closed, or another has claimed it.
+
+So that: "value delivered per minute and dollar": one call replaces the five steps sessions did by hand, and a session never puts its branch in the shared checkout.
 
 Check: `TestScenarioStart`, `TestScenarioStartResumes`, `TestScenarioStartInSweptWorktree`, `TestScenarioStartTakesUpCheckedOutBranch`, `TestScenarioStartRefuses` and `TestScenarioStartRefusesMainOnBranch`.
 
@@ -198,6 +240,8 @@ Check: `TestScenarioStart`, `TestScenarioStartResumes`, `TestScenarioStartInSwep
 - One that would print a secrets file, because a printed secret cannot be taken back.
 - A `git checkout` or `git switch` onto a branch other than main in a repo's main checkout, whose HEAD every session shares.
 
+So that: "changes need no follow-up fix": the harness, not an agent's memory, stops an act that cannot be undone or that breaks shared state.
+
 Check: `TestGuard` and `TestGuardBranchSwitch`; `hooks/hooks.json` runs `sdlc guard` before Read, Grep and Bash.
 
 **R29.** Before it pushes, `sdlc ship` MUST test the clauses the PR body ticks:
@@ -205,6 +249,8 @@ Check: `TestGuard` and `TestGuardBranchSwitch`; `hooks/hooks.json` runs `sdlc gu
 - It MUST run, without -short, each test the ticked clauses name, and refuse on red.
 - It MUST then run each such test added or changed on the branch against origin/main with the branch's test files, and refuse one that passes there, naming it as under-specified, unless `--despite 'tests: <why>'` declines it.
 - A run that cannot start refuses nothing and says so.
+
+So that: "changes need no follow-up fix": a PR's clause tests ran on its branch and fail without the change.
 
 Check: `TestScenarioShipRunsClauseTests` sees a red test refused; `TestScenarioShipRedBeforeGreen` sees a test that passes on main refused, declined, and shipped when the run fails to start.
 
@@ -218,6 +264,8 @@ Goal: maximize value per review dollar. Each PR is rated by how hard it is (R16)
 - otherwise the lines of code it changes: none under 25, low from 25 to 100, medium over 100; snipe's risk score is in the reason but rates nothing, as over PRs #331-#390 lines predicted findings and rework better than the score (Spearman +0.45 and +0.23 against +0.33 and +0.20) and no PR scored high (dk, 2026-10-27);
 - a PR that deletes lines from a test is medium or above.
 
+So that: "value delivered per minute and dollar": review goes where the lines changed predict findings and rework, and a rule change reaches dk.
+
 Check: `TestScenarioShipRefusesUnreviewed`, `TestScenarioBannerRules` and `TestScenarioRating`; `gh pr checks <n>` shows the rating.
 
 **R20.** Who is free: sdlc MUST know each reviewer's state before it asks one:
@@ -228,6 +276,8 @@ Check: `TestScenarioShipRefusesUnreviewed`, `TestScenarioBannerRules` and `TestS
 - Claude, as the pre-push review (R26) or a Claude review, is always free.
 
 The banner MUST read the last check and call no vendor. It MUST say once when a bot is benched or its check is unknown, with the cause and what to do, and show a pace line only while a bot is over pace. No check spends money, changes a vendor setting or prints a key.
+
+So that: "value delivered per minute and dollar": no ask goes to a benched or silent bot, and prepaid quota is spent before it lapses.
 
 Check: `TestScenarioSweepPassesOverSilentCopilot`, `TestBenchNotices`, `TestCubicQuota`, `TestHeadroom`, `TestPaces`, `TestBotNotesOnce`, `TestScenarioBannerBotOnce`, `TestScenarioSweepBenchesOnQuota`, `TestScenarioSweepBenchesOnLimitNotice`, `TestScenarioSweepPassesOverSilentBot`, `TestScenarioSweepAsksWhenQuotaUnknown`, and `TestScenarioSweepAsksCubicWhenItsKeyFails`.
 
@@ -240,9 +290,13 @@ Check: `TestScenarioSweepPassesOverSilentCopilot`, `TestBenchNotices`, `TestCubi
 
 Bots take turns by PR number among those that qualify, so each one's quota lasts the month, and a bot asked keeps the PR until it is benched. A PR opened without `sdlc ship` has no pre-push review and gets a Claude review in its place.
 
+So that: "value delivered per minute and dollar": each PR gets one reviewer, the best free for its rating, and quota is not lost.
+
 Check: `TestScenarioMergeWaitsForClaude`, `TestReviewer`, `TestScenarioShipPostsClaudeReview`, `TestScenarioBannerBotOnce`, `TestScenarioSweepAnswersFindings`, `TestScenarioSweep`, and `TestScenarioSweepAsksCopilot`.
 
 **R36.** `sdlc --outcomes` MUST show each reviewer's addressed rate and cost per addressed finding over the last 20 merged PRs it reviewed, its escape ratio, and the rework rate by rating. A PR merged without the reviewer its rating called for, because none was free, MUST get a one-line note saying so.
+
+So that: "value delivered per minute and dollar": dk sees what each reviewer's review is worth and routes review where it buys the most.
 
 Check: `TestAddressed`, `TestEscapes`, `TestRework`, `TestOutcomesFailsOnUnreadRating`, `TestScenarioReportNotesMergeWithNoBot`, `TestSimplifyRunsFrom25Lines` and `TestSimplified`.
 
@@ -259,29 +313,43 @@ Check: `TestAddressed`, `TestEscapes`, `TestRework`, `TestOutcomesFailsOnUnreadR
 - The builder MUST NOT change the reviewer's tests or evidence to make the change pass.
 - Tests written first by a separate author are an escalation for high-risk work, not the default.
 
+So that: "changes need no follow-up fix": the builder cannot certify its own work, and the check does not double each bead's sessions.
+
 Check: `TestScenarioShipKnowsAFinding`, `TestFindings`: the pre-push review judges each acceptance clause, and a clause not met or not judged stops the push unless declined. A verdict that drops the clause's trailing test name is that clause's verdict; one on any other text leaves it not judged (`TestScenarioShipJudgesClauseWithoutTestName`, `TestShipMatchesVerdictWithoutTestName`). A pre-push review that cannot run refuses nothing, as R22's cold read, and the section lists each clause not judged (`TestScenarioShipRefusesUnreviewed`). sdlc ship alone writes the PR body's `Pre-push review` section. `TestScenarioShipReadsOnlyTheChange` shows a later read told the commit and each earlier finding, and a rebase told neither, and a finding left out in an untouched file refusing the push. `TestFindings` accepts a verdict whose `tests` starts `low:`, and `TestSkillsCarryTheBoundaryRule` finds that field in `skills/review`. `TestScenarioShipProvesInAScratchCopy` shows a run leave the branch and worktree unchanged, `TestScenarioShipReadsWithoutAScratchCopy` the read-only read over each failure and over 500 test lines, and `TestAddressed` the trial's own line.
 
 **R38.** A builder MUST test at the highest boundary that proves the behaviour: the binary's `run()`, else the exported API. It MUST test an internal function only for a parser, an injected fault or a race, and MUST add a case to a boundary test before adding a test.
+
+So that: "value delivered per minute and dollar": fewer tests, at the boundary, hold coverage with fewer lines and tokens.
 
 Check: `TestBuildPrompt` finds the rule in what a builder is told, and `TestSkillsCarryTheBoundaryRule` finds it in `skills/task` and `skills/review`.
 
 **R39.** Each fake of an external system MUST have a contract test against the real thing, or a stated reason it cannot.
 
+So that: "changes need no follow-up fix": a test passes on a fake only while the real system behaves the same.
+
 Check: `TestBuildPrompt` and `TestSkillsCarryTheBoundaryRule` find the rule where builders and reviewers read it; the pre-push review reports a fake that breaks it as `under:` in its clause's verdict.
 
 **R40.** CI MUST run the scenario tests daily on main and on demand, and MUST NOT run them on each PR: they take about 4 minutes, and a batch of PRs would pay that for each (dk, 2026-10-31).
+
+So that: "value delivered per minute and dollar": CI does not pay four minutes of scenarios on each PR in a batch.
 
 Check: `TestScenariosRunDailyNotOnPRs`: `.github/workflows/check.yml` runs `make audit` on `schedule` and `workflow_dispatch` only. A failed daily run makes "fix main" the banner's next step until the next push run finishes; GitHub's failed-run email reaches dk either way.
 
 **R41.** A mutation run MUST check a repo's tests on the daily audit's schedule and on a push that grows the test lines by 100 or more, and report as findings the tests no mutant needs, deleting none. A test `-short` skips is the boundary the rest are read against, and MUST NOT be judged. `make check` MUST NOT run it.
 
+So that: "value delivered per minute and dollar": tests no mutant needs are found, so test lines can fall without losing coverage.
+
 Check: `TestScenarioMutate` shows a test that shares its kills with another or with a scenario and a test that kills nothing reported, one that alone kills a mutant not reported, a table named for a reader, the checkout unchanged, each growth trigger, a scenario that fails with no mutant saying nothing, a sample naming a test only after three kills, tests that panic on one mutant sharing its kill, a test behind a build tag not named, and a package that imports another of its repo holding ifs left out. `TestMutationRunsOnTheAuditsSchedule` finds `.github/workflows/mutate.yml` on `check.yml`'s cron and on pushes that change `*_test.go`, and no `mutate` in the Makefile.
 
 **R42.** `sdlc --outcomes` MUST print sdlc's size: the non-test and the test Go lines under `cmd/sdlc/`, SPEC.md's numbered requirements and words, and the skills, each beside its value at the last commit on main 30 days old, read from git (epic sdlc-ygyx).
 
+So that: "dk can hold the whole system in mind": sdlc's growth is seen, so it can be frozen until size and rework fall.
+
 Check: `TestSize` sees each count beside its value 30 days back, and `TestOutcomesNorthStar` each saying none with no commit that old.
 
 **R43.** `sdlc --outcomes` MUST print, for the last 30 days and the 30 before of the repo's Claude Code sessions dk was in, how many of dk's replies only confirmed the recommendation before them, outside a charter or triage, and the share of his replies they are. A reply is a turn he typed or an AskUserQuestion answer; a recommendation is that call, or assistant text since his last turn that ends in ? or says it recommends. A transcript it cannot read is skipped and counted, never guessed at; with no reply readable in 60 days the line says no data (epic sdlc-ygyx).
+
+So that: "dk is asked only for decisions that need dk": the asks that only confirmed a recommendation are counted, so they can be cut.
 
 Check: `TestUnneededAsks` sees a bare "yes" after a recommendation counted and a reply that adds a decision not, and `TestOutcomesNorthStar` the no-data line.
 
@@ -300,9 +368,13 @@ Check: `TestUnneededAsks` sees a bare "yes" after a recommendation counted and a
 - A builder stopped at the time limit MUST leave its changes as a wip commit on the bead's branch and a note on the bead of what it had done; the next builder of that bead MUST start from that branch and be told the note. It MUST NOT build a bead stopped there twice, and MUST name it for a session. A builder fixing a PR stopped there MUST leave its changes as a wip commit on the PR's branch, and the next builder of that PR MUST be told of it; after two such commits it MUST NOT run a builder on that PR, and MUST name it for a session.
 - It MUST print one line for each PR and bead: what it did, or why it did not.
 
+So that: "value delivered per minute and dollar": PRs and beads move while dk is away, within limits on beads, minutes and dollars.
+
 Check: `TestSweepStep`, `TestToBuild`, `TestScenarioSweep`, `TestScenarioSweepUpdatesBehind`, `TestScenarioSweepAnswersFindings`, `TestScenarioSweepKeepsRoundsAcrossBeads`, `TestScenarioSweepTimeLimit`, `TestScenarioSweepKeepsStoppedWork`, `TestScenarioSweepKeepsStoppedFix`, `TestScenarioSweepHoldsUnpushedCommits`, `TestScenarioSweepStoppedMidRebase`, `TestScenarioSweepShorterThanLimit`, `TestScenarioSweepSilentBuilder`, `TestRunBuilderStopsChildren`, `TestScenarioSweepPassesOverSilentBot` and `TestScenarioSweepBenchesOnLimitNotice`.
 
 **R25.** `sdlc --outcomes` MUST show the rework rate for PRs built from new-shape beads apart from older ones.
+
+So that: "changes need no follow-up fix": it shows whether beads in the new shape need fewer follow-up fixes than older ones.
 
 Check: `TestReworkByShape`.
 
@@ -317,13 +389,19 @@ Check: `TestReworkByShape`.
 - The hook MUST do nothing when `SDLC_HEADLESS` is set or the session is non-interactive.
 - While parked it MUST call no vendor and write nothing: gh only, read-only.
 
+So that: "value delivered per minute and dollar": dk gets the prompt back while bots and CI work, and an idle session wakes only when a PR's step changes.
+
 Check: `TestWatch`, `TestScenarioWatch`, `TestScenarioWatchReplaces`, `TestStopHook`, `TestWatchRunExitsWhenHeadless` and `TestSweepBuildsByDefault`.
 
 **R30.** `sdlc --outcomes` MUST count as a fix every merged PR whose title's type is fix, as well as one that closes a bug bead, and blame it on the merged PRs that touched its lines within 14 days before it.
 
+So that: "changes need no follow-up fix": the rework rate counts every fix, so the measure is true.
+
 Check: `TestBugFixesByTitle`.
 
 **R31.** The banner and `sdlc sweep` MUST read the last run of check.yml on main. When it is red, the banner's Next MUST be to fix main, with the failing job's name, and the sweep MUST build nothing and say so. A read that fails changes neither.
+
+So that: "changes need no follow-up fix": no bead is built on a red main, and fixing main is the next step.
 
 Check: `TestMainRed`, `TestScenarioSweepStopsOnRedMain`.
 

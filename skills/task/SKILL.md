@@ -28,7 +28,9 @@ is `references/exemplar.md`.
    box in the PR's checklist, word for word. Every clause follows from a
    requirement in `Meets:` (with more than one, it names which), names
    something seen (a file, a command's output, a test that fails) and is
-   false while the feature is off; never "X works". A clause names behaviour
+   false while the feature is off; never "X works". It ends in a short
+   `so that …` naming the North Star measure it moves, before any test it
+   names last. A clause names behaviour
    at the highest boundary that proves it (the binary's `run()`, else the
    exported API). It names an internal function only for a parser, an
    injected fault or a race. If the work writes a file, one clause starts `Fails safe:` and says what a failed run leaves
