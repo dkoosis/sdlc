@@ -33,8 +33,8 @@ func TestBugFixesOutsidePage(t *testing.T) {
 // A fix is a later merged PR titled fix: …, whether or not it closes a bug
 // bead (#9, #10), or one that closes a bug bead under another type (#11);
 // a feat: PR closing a task is not (#8). A fix blames only a PR merged
-// within 14 days before it: #12 blames #3, merged 10 days before, and #13,
-// 20 days after #3, blames none.
+// within 30 days before it: #12 blames #3, merged 10 days before, and #13,
+// 40 days after #3, blames none.
 func TestBugFixesByTitle(t *testing.T) {
 	merged := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	byID := map[string]bead{"sdlc-a": {ID: "sdlc-a", Type: "task"}, "sdlc-b": {ID: "sdlc-b", Type: "bug"}}
@@ -54,7 +54,7 @@ func TestBugFixesByTitle(t *testing.T) {
 	}
 	fixes := []fix{
 		{number: 12, at: merged.AddDate(0, 0, 10), wrote: []string{"(#3)"}},
-		{number: 13, at: merged.AddDate(0, 0, 20), wrote: []string{"(#3)"}},
+		{number: 13, at: merged.AddDate(0, 0, 40), wrote: []string{"(#3)"}},
 	}
 	if got := blamed(prs, fixes); !slices.Equal(got, []escape{{12, 3}}) {
 		t.Errorf("blamed = %v, want [{12 3}]", got)
@@ -190,7 +190,7 @@ func TestFollowed(t *testing.T) {
 
 // A PR is reworked when it is reverted, by a GitHub revert PR ("Reverts
 // o/r#N") or a git revert commit on main ("This reverts commit <hash>"),
-// or a bug fix blames it, within 14 days of its merge (#2's revert comes
+// or a bug fix blames it, within 30 days of its merge (#2's revert comes
 // 40 days on, so not); one both reverted and blamed (#1) is reworked once,
 // and a blamed PR outside the list (#99) is not counted.
 // prLines shows each PR's snipe score, its rating level, a dash where it
@@ -220,7 +220,7 @@ func TestRework(t *testing.T) {
 		"#3 feat: c: - medium, reverted by aaa\n" +
 		"#4 docs: d: - -, fixed by #7\n" +
 		"#5 feat: e: 0.50 high, clean\n" +
-		"reworked within 14 days: 3 of the last 5\n" +
+		"reworked within 30 days: 3 of the last 5\n" +
 		"rated high: 1 of 2 reworked\n" +
 		"rated low: 0 of 1 reworked\n" +
 		"rated medium: 1 of 1 reworked\n"
@@ -258,12 +258,11 @@ func TestOutcomesNorthStar(t *testing.T) {
 	commitOn(t, now.AddDate(0, 0, -1), map[string]string{"SPEC.md": "**R1.** It MUST do a.\n", "cmd/sdlc/a.go": "package a\n", "skills/x/SKILL.md": "# x\n"})
 	ago := func(d int) time.Time { return now.AddDate(0, 0, -d) }
 	prs := []pr{{Number: 1, MergedAt: ago(2)}, {Number: 2, MergedAt: ago(40)}, {Number: 3, MergedAt: ago(70)}, {Number: 4, MergedAt: ago(45)}}
-	got := starLines(valueMeasure(sessions{}, nil, now), rightWork(sessions{}, nil, nil, now), reworkMeasure(prs, map[int]string{1: "fixed by #9", 2: "fixed by #9", 3: "fixed by #9"}, now), asksMeasure(sessions{}, now), sizeMeasure(t.Context(), now))
-	want := "North Star, value per minute and dollar: no data, no session time in the last 60 days\n" +
-		"North Star, right work at start: no data, no session with a Next in the last 60 days\n" +
-		"North Star, changes need no follow-up fix: 1 of 1 PRs reworked in the last 30 days; 1 of 2 in the 30 before\n" +
-		"North Star, dk asked only when needed: no data, no reply of dk's in the last 60 days\n" +
-		"North Star, dk can hold the whole system in mind: 1 lines of Go (none 30 days ago), 0 lines of test Go (none 30 days ago), 1 requirements (none 30 days ago), 5 words of SPEC.md (none 30 days ago), 1 skills (none 30 days ago)\n"
+	got := starLines(valueMeasure(sessions{}, nil, now), reworkMeasure(prs, map[int]string{1: "fixed by #9", 2: "fixed by #9", 3: "fixed by #9"}, now), asksMeasure(sessions{}, now), sizeMeasure(t.Context(), now))
+	want := "North Star, throughput, dk's attention and cost: no data, no session time in the last 60 days\n" +
+		"North Star, rework: 1 of 1 PRs reworked in the last 30 days; 1 of 2 in the 30 before\n" +
+		"North Star, dk's attention: replies that only confirmed: no data, no reply of dk's in the last 60 days\n" +
+		"North Star, size: 1 lines of Go (none 30 days ago), 0 lines of test Go (none 30 days ago), 1 requirements (none 30 days ago), 5 words of SPEC.md (none 30 days ago), 1 skills (none 30 days ago)\n"
 	if got != want {
 		t.Errorf("starLines =\n%s\nwant\n%s", got, want)
 	}
@@ -296,7 +295,7 @@ func TestSize(t *testing.T) {
 	})
 	m := sizeMeasure(t.Context(), now)
 	want := measure{
-		name: "dk can hold the whole system in mind",
+		name: "size",
 		now:  "7 lines of Go (3 30 days ago), 3 lines of test Go (1 30 days ago), 2 requirements (1 30 days ago), 15 words of SPEC.md (7 30 days ago), 2 skills (1 30 days ago)",
 	}
 	if m != want {
@@ -336,7 +335,7 @@ func TestValuePerHour(t *testing.T) {
 	must(t, os.Mkdir(filepath.Join(folder, "unreadable.jsonl"), 0o755))
 	closed := []bead{{ClosedAt: at(2, 0)}, {ClosedAt: at(3, 0)}, {ClosedAt: at(35, 0)}, {ClosedAt: at(70, 0)}, {}}
 	want := measure{
-		name:   "value per minute and dollar",
+		name:   "throughput, dk's attention and cost",
 		now:    "2 beads closed in 0.7 session hours, 3.00 an hour, and 0.376 a notional dollar ($5.33 notional) in the last 30 days",
 		before: "1 beads closed in 0.5 session hours, 2.00 an hour, and 0.500 a notional dollar ($2.00 notional) in the 30 before",
 		note:   "1 unreadable transcripts skipped; 1 headless sessions counted in their window, as no transcript names the session that started one",
@@ -351,66 +350,6 @@ func TestValuePerHour(t *testing.T) {
 	}
 	if !strings.HasPrefix(got.note, "no data for dollars: a reply in c.jsonl has no usage, model claude-x-9 is not in the price table; ") {
 		t.Errorf("with no price, note = %q", got.note)
-	}
-}
-
-// The share of sessions whose first sdlc start, ship or merge acts on the
-// bead or PR the banner's Next named, in each 30-day window (nug
-// d2cbc2487203). Only the first counts; ship acts on its branch's bead, and
-// a merge on the Next's bead's PR; sdlc named in a string, or run with
-// --help, is no work; another tool's input in the reply hides nothing; a
-// word such as non-nil in the Next is no bead. A session with no first work is counted
-// apart, not as a miss; one with no Next naming a bead or PR gives no data
-// and is counted in the note; headless sessions and subagents are left out.
-func TestFirstWork(t *testing.T) {
-	now := time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC)
-	folder := t.TempDir()
-	at := func(d int) string { return now.AddDate(0, 0, -d).Format(time.RFC3339) }
-	banner := func(d int, next string) string {
-		return `{"type":"attachment","timestamp":"` + at(d) + `","attachment":{"hookEvent":"SessionStart","stdout":"{\"hookSpecificOutput\":{\"additionalContext\":\"▌ ★ goal\\n\\n▶ Next ` + next + `\\n  why: it is next\"}}"}}` + "\n"
-	}
-	call := func(d int, branch, name, input string) string {
-		return `{"type":"assistant","timestamp":"` + at(d) + `","gitBranch":"` + branch + `","message":{"model":"claude-opus-5-5","content":[{"type":"text","text":"so"},{"type":"tool_use","name":"` + name + `","input":` + input + `}]}}` + "\n"
-	}
-	bash := func(d int, command string) string { return call(d, "main", "Bash", `{"command":"`+command+`"}`) }
-	write := func(name string, lines ...string) {
-		must(t, os.MkdirAll(filepath.Dir(filepath.Join(folder, name)), 0o755))
-		must(t, os.WriteFile(filepath.Join(folder, name), []byte(strings.Join(lines, "")), 0o644))
-	}
-	// The last 30 days: 4 of 5 act on the Next, 1 has no first work.
-	write("a.jsonl", banner(1, "(build): fix the non-nil bug; start sdlc-abc.1: a"), strings.Replace(bash(1, "cd /x && bin/sdlc start sdlc-abc.1"), `[{"type":"text"`, `[{"type":"tool_use","name":"mcp__x","input":{"args":["a"],"command":{}}},{"type":"text"`, 1))
-	write("b.jsonl", banner(1, "(build): start sdlc-abc.1: a"), bash(1, "sdlc start sdlc-xyz.2 && sdlc start sdlc-abc.1"), bash(1, "sdlc start sdlc-abc.1"))
-	write("c.jsonl", banner(2, "(ship): merge #7: sdlc merge 7"), call(2, "main", "Skill", `{"skill":"sdlc:merge","args":"7"}`))
-	write("d.jsonl", banner(3, "(build): continue sdlc-abc.2: b"), call(3, "sdlc-abc.2-b", "Bash", `{"command":"sdlc ship --commit /tmp/msg"}`))
-	write("e.jsonl", banner(4, "(test): dk merges sdlc-abc.3's PR"), bash(4, "bin/sdlc merge 12"))
-	write("f.jsonl", banner(5, "(build): start sdlc-abc.1: a"), bash(5, "bin/sdlc --outcomes; bin/sdlc start --help 2>&1"), bash(5, `bd create \"t\" -d \"a\nsdlc start sdlc-abc.1\"`), call(5, "main", "Skill", `{"skill":"sdlc:pr"}`))
-	// The 30 before: 1 of 2; the ship closes another bead.
-	write("g.jsonl", banner(40, "(build): start sdlc-abc.4: c"), bash(40, "sdlc ship --commit /tmp/m --closes sdlc-abc.5"))
-	write("h.jsonl", banner(41, "(build): start sdlc-abc.4: c"), bash(41, "sdlc start sdlc-abc.4"))
-	// Counted apart: a Next that names neither, and no banner; 70 days back is in no window.
-	write("i.jsonl", banner(1, "(discover): dk names the next epic's goal"), bash(1, "sdlc start sdlc-abc.1"))
-	write("j.jsonl", bash(1, "sdlc start sdlc-abc.1"))
-	write("k.jsonl", bash(70, "sdlc start sdlc-abc.1"))
-	// Left out: a headless session and a subagent.
-	write("l.jsonl", strings.Replace(banner(1, "(build): start sdlc-abc.1: a"), `"type":"attachment"`, `"type":"attachment","entrypoint":"sdk-cli"`, 1), bash(1, "sdlc start sdlc-xyz.2"))
-	write("a/subagents/s.jsonl", bash(1, "sdlc start sdlc-xyz.2"))
-	known := []bead{{ID: "sdlc-zzz.1"}}
-	prs := []pr{{Number: 12, Branch: "sdlc-abc.3-d"}, {Number: 7, Branch: "sdlc-abc.9-e"}}
-	want := measure{
-		name:   "right work at start",
-		now:    "4 of 5 sessions' first work acted on the Next, 1 with no first work, in the last 30 days",
-		before: "1 of 2 sessions' first work acted on the Next, 0 with no first work, in the 30 before",
-		note:   "2 sessions with no Next naming a bead or PR not counted",
-	}
-	if got := rightWork(readSessions(folder, now), prs, known, now); got != want {
-		t.Errorf("rightWork =\n%+v\nwant\n%+v", got, want)
-	}
-	if got := rightWork(readSessions(folder, now.AddDate(0, 0, -30)), prs, known, now.AddDate(0, 0, -30)); got.before != "no session with a Next in the 30 before" {
-		t.Errorf("with no session 30 to 60 days back, before = %q", got.before)
-	}
-	got := starLines(want)
-	if !strings.Contains(got, "North Star, right work at start: 4 of 5 sessions' first work acted on the Next, 1 with no first work, in the last 30 days; 1 of 2 sessions' first work acted on the Next, 0 with no first work, in the 30 before; 2 sessions with no Next naming a bead or PR not counted\n") {
-		t.Errorf("starLines =\n%s", got)
 	}
 }
 
@@ -481,7 +420,7 @@ func TestUnneededAsks(t *testing.T) {
 	write("h.jsonl", `{"type":"user","entrypoint":"sdk-cli","timestamp":"`+at(1)+`"}`+"\n"+said(1, "Ok?")+dk(1, "yes"))
 	write("a/subagents/s.jsonl", said(1, "Ok?")+dk(1, "yes"))
 	want := measure{
-		name:   "dk asked only when needed",
+		name:   "dk's attention: replies that only confirmed",
 		now:    "8 of 17 replies only confirmed a recommendation (47%) in the last 30 days",
 		before: "0 of 4 replies only confirmed a recommendation (0%) in the 30 before",
 		note:   "1 unreadable transcripts skipped",
@@ -495,7 +434,7 @@ func TestUnneededAsks(t *testing.T) {
 		t.Errorf("with only an unreadable transcript, none = %q", got)
 	}
 	line := starLines(asksMeasure(readSessions(folder, now), now))
-	if !strings.Contains(line, "North Star, dk asked only when needed: 8 of 17 replies only confirmed a recommendation (47%) in the last 30 days; 0 of 4 replies only confirmed a recommendation (0%) in the 30 before; 1 unreadable transcripts skipped\n") || strings.Contains(line, "Ship it") || strings.Contains(line, "Which") || strings.Contains(line, "recommend the") {
+	if !strings.Contains(line, "North Star, dk's attention: replies that only confirmed: 8 of 17 replies only confirmed a recommendation (47%) in the last 30 days; 0 of 4 replies only confirmed a recommendation (0%) in the 30 before; 1 unreadable transcripts skipped\n") || strings.Contains(line, "Ship it") || strings.Contains(line, "Which") || strings.Contains(line, "recommend the") {
 		t.Errorf("starLines asks line:\n%s", line)
 	}
 }
@@ -530,7 +469,7 @@ func TestSimplified(t *testing.T) {
 // README.md and SPEC.md and a skill's heading #6 wrote, all docs, as any
 // markdown is (dk, 2026-10-27), and bumps plugin.json's version, which
 // blame no one. Each blamed pair is listed, and counts against each reviewer of the
-// blamed PR, merged within 14 days before the fix (#5 blames #1 40 days
+// blamed PR, merged within 30 days before the fix (#5 blames #1 40 days
 // late, so not), beside the findings it got addressed.
 func TestEscapes(t *testing.T) {
 	t.Chdir(t.TempDir())

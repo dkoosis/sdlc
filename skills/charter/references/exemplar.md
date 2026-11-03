@@ -22,7 +22,7 @@ dk loses his bearings. sdlc has no open epic, so beads drift with nothing to aim
 
 dk can see the open epics on a project and what each is for. Every artifact sdlc uses has one kind, one home and one skill that makes it, and the set reads as one pattern: at each level, a why in the vault written for dk and a what in the repo written for agents (North Star and SPEC.md; charter and epic bead; bead and PR). An epic starts from a charter that a grilling with dk produced. Pins, inquiries and decisions run as their own loops and meet the software loop at the edges.
 
-North Star measure: dk can hold the whole system in mind.
+North Star measure: size.
 
 ## Affected users and systems
 

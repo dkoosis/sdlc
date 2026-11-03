@@ -11,8 +11,7 @@ exemplar is `references/exemplar.md`.
    description of the project.
 2. Write one sentence of purpose on a line that starts with `★`. The banner
    shows that line at the start of every session.
-3. Write about five measures. Each names a direction (decreases, without dk
-   restating), not a number.
+3. Write about five measures. Each has a definition, a unit and a direction.
 4. Write nothing else: no rules, no description. A rule belongs in the repo's
    spec.
 5. Show dk the draft. It steers every session, so it is dk's to approve;

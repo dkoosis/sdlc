@@ -4005,7 +4005,7 @@ func TestScenarioWatchEndsWithItsParent(t *testing.T) {
 func TestScenarioOutcomes(t *testing.T) {
 	w := newWorld(t)
 	got, err := w.sdlc("", "--outcomes")
-	if err != nil || !strings.Contains(got, "reworked within 14 days: 0 of the last 0") || !strings.Contains(got, "North Star, right work at start:") {
+	if err != nil || !strings.Contains(got, "reworked within 30 days: 0 of the last 0") || !strings.Contains(got, "North Star, rework:") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 }

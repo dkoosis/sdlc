@@ -32,8 +32,8 @@ Metadata: `charter` 64b6e48bae96, `decision` cd3e1d8d4f05.
 
 dk knows each bead's purpose from its title; any Claude handed a bead builds the right thing from the bead alone.
 
-North Star measure: changes are high quality and need no follow-up fix.
-Target: PRs from new-shape beads: <=10 of 50 get a fix within 14 days (today 20 of 50, bin/sdlc --outcomes).
+North Star measure: rework.
+Target: PRs from new-shape beads: <=10 of 50 get a fix within 30 days (today 20 of 50, bin/sdlc --outcomes).
 
 ## Requirements
 
