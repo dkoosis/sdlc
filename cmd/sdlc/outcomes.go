@@ -1031,7 +1031,10 @@ func starLines(ms ...measure) string {
 			fmt.Fprintf(&b, "North Star, %s: no data, %s\n", m.name, m.none)
 			continue
 		}
-		fmt.Fprintf(&b, "North Star, %s: %s; %s", m.name, m.now, m.before)
+		fmt.Fprintf(&b, "North Star, %s: %s", m.name, m.now)
+		if m.before != "" {
+			fmt.Fprintf(&b, "; %s", m.before)
+		}
 		if m.note != "" {
 			fmt.Fprintf(&b, "; %s", m.note)
 		}
@@ -1357,8 +1360,8 @@ func reworkMeasure(prs []pr, rework map[int]string, now time.Time) measure {
 	return m
 }
 
-// sizeMeasure is the system's size at HEAD and at the last commit on main
-// 30 days before now or older (size), from git alone.
+// sizeMeasure is the system's size at HEAD, each count beside its value at
+// the last commit on main 30 days before now or older (size), from git alone.
 func sizeMeasure(ctx context.Context, now time.Time) measure {
 	m := measure{name: "dk can hold the whole system in mind"}
 	at, err := size(ctx, "HEAD")
@@ -1366,46 +1369,56 @@ func sizeMeasure(ctx context.Context, now time.Time) measure {
 		m.none = err.Error()
 		return m
 	}
-	m.now = "now " + at
 	rev, err := command(ctx, "git", "rev-list", "-1", "--first-parent", "--before="+now.AddDate(0, 0, -30).Format(time.RFC3339), "main")
 	if err != nil {
 		m.none = err.Error()
 		return m
 	}
-	m.before = "no commit on main 30 days old"
+	var then [5]int
 	if rev != "" {
-		at, err := size(ctx, rev)
-		if err != nil {
+		if then, err = size(ctx, rev); err != nil {
 			m.none = err.Error()
 			return m
 		}
-		m.before = "30 days ago " + at
 	}
+	names := []string{"lines of Go", "lines of test Go", "requirements", "words of SPEC.md", "skills"}
+	parts := make([]string, len(names))
+	for i, name := range names {
+		old := "none 30 days ago"
+		if rev != "" {
+			old = fmt.Sprintf("%d 30 days ago", then[i])
+		}
+		parts[i] = fmt.Sprintf("%d %s (%s)", at[i], name, old)
+	}
+	m.now = strings.Join(parts, ", ")
 	return m
 }
 
-// size is the system's size at rev: the lines of non-test Go in cmd/sdlc/,
-// SPEC.md's numbered requirements and words, and the skills, each a
-// directory under skills/.
-func size(ctx context.Context, rev string) (string, error) {
-	counts, err := command(ctx, "git", "grep", "-c", "", rev, "--", "cmd/sdlc/*.go", ":!cmd/sdlc/*_test.go")
-	if err != nil && !strings.Contains(err.Error(), "exit status 1") { // 1: no Go file
-		return "", err
-	}
-	lines := 0
-	for line := range strings.Lines(counts) {
-		n, _ := strconv.Atoi(strings.TrimSpace(line[strings.LastIndex(line, ":")+1:]))
-		lines += n
+// size is the system's size at rev: the lines of non-test and of test Go in
+// cmd/sdlc/, SPEC.md's numbered requirements and words, and the skills,
+// each a directory under skills/.
+func size(ctx context.Context, rev string) ([5]int, error) {
+	var n [5]int
+	for i, paths := range [][]string{{"cmd/sdlc/*.go", ":!cmd/sdlc/*_test.go"}, {"cmd/sdlc/*_test.go"}} {
+		counts, err := command(ctx, "git", append([]string{"grep", "-c", "", rev, "--"}, paths...)...)
+		if err != nil && !strings.Contains(err.Error(), "exit status 1") { // 1: no Go file
+			return n, err
+		}
+		for line := range strings.Lines(counts) {
+			c, _ := strconv.Atoi(strings.TrimSpace(line[strings.LastIndex(line, ":")+1:]))
+			n[i] += c
+		}
 	}
 	spec, err := command(ctx, "git", "show", rev+":SPEC.md")
 	if err != nil {
-		return "", err
+		return n, err
 	}
 	skills, err := command(ctx, "git", "ls-tree", "-d", "--name-only", rev, "skills/")
 	if err != nil {
-		return "", err
+		return n, err
 	}
-	return fmt.Sprintf("%d lines of Go, %d requirements in %d words, %d skills", lines, len(requirement.FindAllString(spec, -1)), len(strings.Fields(spec)), len(strings.Fields(skills))), nil
+	n[2], n[3], n[4] = len(requirement.FindAllString(spec, -1)), len(strings.Fields(spec)), len(strings.Fields(skills))
+	return n, nil
 }
 
 // requirement finds a numbered requirement in SPEC.md: "**R12.**" at the
