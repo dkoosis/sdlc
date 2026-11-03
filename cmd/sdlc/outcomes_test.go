@@ -335,7 +335,7 @@ func TestOutcomesNorthStar(t *testing.T) {
 	want := "North Star, value per minute and dollar: no data, no session time in the last 60 days\n" +
 		"North Star, right work at start: no data, no session with a Next in the last 60 days\n" +
 		"North Star, changes need no follow-up fix: 1 of 1 PRs reworked in the last 30 days; 1 of 2 in the 30 before\n" +
-		"North Star, dk asked only when needed: no data, no question to dk in the last 60 days\n" +
+		"North Star, dk asked only when needed: no data, no reply of dk's in the last 60 days\n" +
 		"North Star, dk can hold the whole system in mind: 1 lines of Go (none 30 days ago), 0 lines of test Go (none 30 days ago), 1 requirements (none 30 days ago), 5 words of SPEC.md (none 30 days ago), 1 skills (none 30 days ago)\n"
 	if got != want {
 		t.Errorf("starLines =\n%s\nwant\n%s", got, want)
@@ -487,12 +487,14 @@ func TestFirstWork(t *testing.T) {
 	}
 }
 
-// The questions dk was asked in each 30-day window, and the unneeded share:
-// an AskUserQuestion call and a turn ending in ? are questions; "yes" or the
-// (Recommended) option is unneeded, a longer answer or another option is
-// not; in a session where sdlc:charter or sdlc:triage ran, no ask is
-// unneeded; a headless session and a subagent's have no dk. No question's
-// text is in the line.
+// dk's replies in each 30-day window, and the share that only confirmed a
+// recommendation: a turn he typed and an AskUserQuestion answer are
+// replies; "yes" after text ending in ? or saying it recommends, or the
+// (Recommended) option, only confirms; a longer reply, another option, or a
+// "yes" after a statement does not; in a session where sdlc:charter or
+// sdlc:triage ran, none does; a headless session and a subagent's have no
+// dk; a transcript it cannot read is skipped and counted. No text is in the
+// line.
 func TestUnneededAsks(t *testing.T) {
 	now := time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC)
 	folder := t.TempDir()
@@ -513,36 +515,41 @@ func TestUnneededAsks(t *testing.T) {
 		must(t, os.MkdirAll(filepath.Dir(filepath.Join(folder, name)), 0o755))
 		must(t, os.WriteFile(filepath.Join(folder, name), []byte(s), 0o644))
 	}
-	// Last 30 days: 6 questions, 3 unneeded ("Yes.", "go" and the Recommended
-	// option); a statement before dk's turn is no question, and a command is no turn;
-	// text ending in ? before an AskUserQuestion call is one question with it.
+	// Last 30 days: 10 replies, 4 only confirming ("Yes.", "go", the Recommended
+	// option and "yes" to a recommendation); "ok" after a statement is a reply
+	// that confirms nothing, and a command is no reply; text ending in ? before
+	// an AskUserQuestion call is one recommendation with it.
 	write("a.jsonl", said(1, "Ship it?")+dk(1, "Yes.")+
 		said(1, "Rename it?")+dk(1, "yes, and also rename the test")+
 		said(2, "Done.")+dk(2, "ok")+
 		said(2, "Next?")+dk(2, "<command-name>/clear</command-name>")+dk(2, "go")+
 		askQ(3, "t1")+answer(3, "t1", "A (Recommended)")+
 		askQ(3, "t2")+answer(3, "t2", "B")+
-		said(3, "Which one?")+askQ(3, "t4")+answer(3, "t4", "B")+dk(3, "ok"))
-	// 40 days back, a charter: 2 questions, none unneeded.
+		said(3, "Which one?")+askQ(3, "t4")+answer(3, "t4", "B")+dk(3, "ok")+
+		said(4, "I recommend the first. It is smaller.")+dk(4, "yes")+
+		said(4, "I recommend the second.")+dk(4, "yes, and rename the test"))
+	must(t, os.Mkdir(filepath.Join(folder, "z.jsonl"), 0o755))
+	// 40 days back, a charter: 2 replies, none counted.
 	write("b.jsonl", `{"type":"assistant","timestamp":"`+at(40)+`","message":{"id":"s","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"s","name":"Skill","input":{"skill":"sdlc:charter"}}]}}`+"\n"+
 		said(40, "Is that the goal?")+dk(40, "yes")+askQ(41, "t3")+answer(41, "t3", "A (Recommended)"))
-	// A triage typed as a command, 45 days back: 1 question, not unneeded.
+	// A triage typed as a command, 45 days back: 1 reply, not counted.
 	write("c.jsonl", dk(45, "<command-name>/sdlc:triage</command-name>")+said(45, "Merge it?")+dk(45, "approve"))
-	// The retired name, typed as a command in an old session, 46 days back: 1 question, not unneeded.
+	// The retired name, typed as a command in an old session, 46 days back: 1 reply, not counted.
 	write("d.jsonl", dk(46, "<command-name>/sdlc:brief</command-name>")+said(46, "Is that the goal?")+dk(46, "yes"))
 	// No dk: a headless session and a subagent's.
 	write("h.jsonl", `{"type":"user","entrypoint":"sdk-cli","timestamp":"`+at(1)+`"}`+"\n"+said(1, "Ok?")+dk(1, "yes"))
 	write("a/subagents/s.jsonl", said(1, "Ok?")+dk(1, "yes"))
 	want := measure{
 		name:   "dk asked only when needed",
-		now:    "3 of 6 questions unneeded (50%) in the last 30 days",
-		before: "0 of 4 questions unneeded (0%) in the 30 before",
+		now:    "4 of 10 replies only confirmed a recommendation (40%) in the last 30 days",
+		before: "0 of 4 replies only confirmed a recommendation (0%) in the 30 before",
+		note:   "1 unreadable transcripts skipped",
 	}
 	if got := asksMeasure(readSessions(folder, now), now); got != want {
 		t.Errorf("asksMeasure =\n%+v\nwant\n%+v", got, want)
 	}
 	line := starLines(asksMeasure(readSessions(folder, now), now))
-	if !strings.Contains(line, "North Star, dk asked only when needed: 3 of 6 questions unneeded (50%) in the last 30 days; 0 of 4 questions unneeded (0%) in the 30 before\n") || strings.Contains(line, "Ship it") || strings.Contains(line, "Which") {
+	if !strings.Contains(line, "North Star, dk asked only when needed: 4 of 10 replies only confirmed a recommendation (40%) in the last 30 days; 0 of 4 replies only confirmed a recommendation (0%) in the 30 before; 1 unreadable transcripts skipped\n") || strings.Contains(line, "Ship it") || strings.Contains(line, "Which") || strings.Contains(line, "recommend the") {
 		t.Errorf("starLines asks line:\n%s", line)
 	}
 }

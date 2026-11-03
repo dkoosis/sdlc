@@ -77,7 +77,7 @@ type transcript struct {
 	next     string
 	nextAt   time.Time
 	first    firstWork
-	asks     []ask
+	answers  []answer
 	grilled  bool
 }
 
@@ -143,10 +143,11 @@ func beadOf(branch string) string {
 	return ""
 }
 
-// ask is a question put to dk: an AskUserQuestion call, or an assistant
-// turn whose last text ends in ? before dk's turn; when, and whether his
-// answer only confirmed it (confirmOnly).
-type ask struct {
+// answer is a reply of dk's: a turn he typed, or his answer to an
+// AskUserQuestion call; when, and whether it only confirmed a
+// recommendation before it (confirmOnly): that call, or assistant text
+// since his last turn that ends in ? or says it recommends.
+type answer struct {
 	at      time.Time
 	confirm bool
 }
@@ -237,8 +238,8 @@ func readTranscript(f string) (transcript, error) {
 				continue
 			}
 			if p.Name == "AskUserQuestion" {
-				pending[p.ID] = len(t.asks)
-				t.asks = append(t.asks, ask{at: at})
+				pending[p.ID] = len(t.answers)
+				t.answers = append(t.answers, answer{at: at})
 				last = "" // the call is the question; text before it is not another
 			}
 			var in struct{ Command, Skill, Args string }
@@ -276,8 +277,8 @@ type part struct {
 	Content              json.RawMessage // a tool result's: a string or text blocks
 }
 
-// readTurn reads a user line: dk's turn, which answers last if it ends in
-// ?, or the result of a pending AskUserQuestion call. An sdlc:charter or
+// readTurn reads a user line: dk's turn, a reply to last, or the result of
+// a pending AskUserQuestion call. An sdlc:charter or
 // sdlc:triage typed as a command marks the session grilled. A line Claude
 // Code wrote (isMeta, a command or its output) is not dk's turn.
 func (t *transcript) readTurn(line string, pending map[string]int, last *string) {
@@ -298,9 +299,8 @@ func (t *transcript) readTurn(line string, pending map[string]int, last *string)
 			return
 		}
 		at, _ := time.Parse(time.RFC3339, e.Timestamp)
-		if strings.HasSuffix(strings.TrimSpace(*last), "?") {
-			t.asks = append(t.asks, ask{at: at, confirm: confirmOnly(said)})
-		}
+		recommended := strings.HasSuffix(strings.TrimSpace(*last), "?") || strings.Contains(strings.ToLower(*last), "recommend")
+		t.answers = append(t.answers, answer{at: at, confirm: recommended && confirmOnly(said)})
 		*last = ""
 		return
 	}
@@ -315,7 +315,7 @@ func (t *transcript) readTurn(line string, pending map[string]int, last *string)
 		}
 		delete(pending, p.ToolUseID)
 		answers := answered.FindAllStringSubmatch(toolText(p.Content), -1)
-		t.asks[i].confirm = len(answers) > 0 && !slices.ContainsFunc(answers, func(a []string) bool { return !strings.Contains(a[1], "(Recommended)") })
+		t.answers[i].confirm = len(answers) > 0 && !slices.ContainsFunc(answers, func(a []string) bool { return !strings.Contains(a[1], "(Recommended)") })
 	}
 }
 
