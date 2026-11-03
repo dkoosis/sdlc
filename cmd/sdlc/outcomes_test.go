@@ -516,8 +516,10 @@ func TestUnneededAsks(t *testing.T) {
 		must(t, os.WriteFile(filepath.Join(folder, name), []byte(s), 0o644))
 	}
 	// Last 30 days: 13 replies, 6 only confirming ("Yes.", "go", the Recommended
-	// option and three "yes" to a recommendation, one said before later text
-	// and one sent with an image; Claude Code's own block is no reply);
+	// option and four "yes" to a recommendation, one said before later text
+	// and one sent with an image; Claude Code's own block, a compaction summary
+	// and a task notification are no reply; a turn dk queued while Claude
+	// worked is, and a "yes" after it answers nothing);
 	// "ok" after a statement is a reply that confirms nothing, a command is no
 	// reply, and an interrupted AskUserQuestion call is none, the turn after it
 	// is; text ending in ? before an AskUserQuestion call is one recommendation
@@ -534,6 +536,10 @@ func TestUnneededAsks(t *testing.T) {
 		said(5, "I recommend merging #12.")+said(5, "Waiting on CI.")+dk(5, "yes")+
 		said(6, "I recommend the smaller one.")+`{"type":"user","timestamp":"`+at(6)+`","message":{"role":"user","content":[{"type":"text","text":"yes"},{"type":"image","source":{}}]}}`+"\n"+
 		`{"type":"user","isMeta":true,"timestamp":"`+at(6)+`","message":{"role":"user","content":[{"type":"text","text":"Base directory for this skill"}]}}`+"\n"+
+		said(7, "I recommend the first.")+dk(7, "yes")+
+		`{"type":"user","isCompactSummary":true,"timestamp":"`+at(7)+`","message":{"role":"user","content":"This session is being continued"}}`+"\n"+
+		said(7, "I recommend the second.")+`{"type":"attachment","timestamp":"`+at(7)+`","attachment":{"type":"queued_command","prompt":"use the third instead","origin":{"kind":"human"}}}`+"\n"+dk(7, "yes")+
+		`{"type":"attachment","timestamp":"`+at(7)+`","attachment":{"type":"queued_command","prompt":"<task-notification>done</task-notification>","origin":{"kind":"task-notification"}}}`+"\n"+
 		askQ(5, "t5")+`{"type":"user","timestamp":"`+at(5)+`","message":{"role":"user","content":[{"tool_use_id":"t5","type":"tool_result","content":"[Request interrupted by user for tool use]"}]}}`+"\n"+dk(5, "use B instead, and rename it"))
 	must(t, os.Mkdir(filepath.Join(folder, "z.jsonl"), 0o755))
 	// 40 days back, a charter: 2 replies, none counted.
@@ -548,7 +554,7 @@ func TestUnneededAsks(t *testing.T) {
 	write("a/subagents/s.jsonl", said(1, "Ok?")+dk(1, "yes"))
 	want := measure{
 		name:   "dk asked only when needed",
-		now:    "6 of 13 replies only confirmed a recommendation (46%) in the last 30 days",
+		now:    "7 of 16 replies only confirmed a recommendation (43%) in the last 30 days",
 		before: "0 of 4 replies only confirmed a recommendation (0%) in the 30 before",
 		note:   "1 unreadable transcripts skipped",
 	}
@@ -561,7 +567,7 @@ func TestUnneededAsks(t *testing.T) {
 		t.Errorf("with only an unreadable transcript, none = %q", got)
 	}
 	line := starLines(asksMeasure(readSessions(folder, now), now))
-	if !strings.Contains(line, "North Star, dk asked only when needed: 6 of 13 replies only confirmed a recommendation (46%) in the last 30 days; 0 of 4 replies only confirmed a recommendation (0%) in the 30 before; 1 unreadable transcripts skipped\n") || strings.Contains(line, "Ship it") || strings.Contains(line, "Which") || strings.Contains(line, "recommend the") {
+	if !strings.Contains(line, "North Star, dk asked only when needed: 7 of 16 replies only confirmed a recommendation (43%) in the last 30 days; 0 of 4 replies only confirmed a recommendation (0%) in the 30 before; 1 unreadable transcripts skipped\n") || strings.Contains(line, "Ship it") || strings.Contains(line, "Which") || strings.Contains(line, "recommend the") {
 		t.Errorf("starLines asks line:\n%s", line)
 	}
 }

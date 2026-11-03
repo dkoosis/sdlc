@@ -211,6 +211,17 @@ func readTranscript(f string) (transcript, error) {
 			}
 			continue
 		}
+		if strings.Contains(line, `"queued_command"`) && strings.Contains(line, `"origin":{"kind":"human"}`) { // a turn dk typed while Claude worked
+			var e struct {
+				Timestamp  string
+				Attachment struct{ Type, Prompt string }
+			}
+			if decode(line, &e) == nil && e.Attachment.Type == "queued_command" && !strings.HasPrefix(e.Attachment.Prompt, "<") {
+				at, _ := time.Parse(time.RFC3339, e.Timestamp)
+				t.reply(at, e.Attachment.Prompt, &last)
+			}
+			continue
+		}
 		if strings.Contains(line, `"type":"user"`) && (strings.Contains(line, `"role":"user","content":"`) || strings.Contains(line, `"role":"user","content":[{"type":"text"`) || len(pending) > 0 || strings.Contains(line, "<command-name>/sdlc:")) {
 			t.readTurn(line, pending, &last)
 			continue
@@ -286,12 +297,14 @@ type asked struct {
 // readTurn reads a user line: dk's turn, a reply to last, typed or with an
 // image, or the result of a pending AskUserQuestion call. An sdlc:charter or
 // sdlc:triage typed as a command marks the session grilled. A line Claude
-// Code wrote (isMeta, a command or its output) is not dk's turn.
+// Code wrote (isMeta, a compaction summary, a command or its output) is not
+// dk's turn.
 func (t *transcript) readTurn(line string, pending map[string]bool, last *asked) {
 	var e struct {
-		Timestamp string
-		IsMeta    bool
-		Message   struct{ Content json.RawMessage }
+		Timestamp        string
+		IsMeta           bool
+		IsCompactSummary bool
+		Message          struct{ Content json.RawMessage }
 	}
 	if decode(line, &e) != nil {
 		return
@@ -302,7 +315,7 @@ func (t *transcript) readTurn(line string, pending map[string]bool, last *asked)
 		if strings.Contains(said, "<command-name>/sdlc:charter<") || strings.Contains(said, "<command-name>/sdlc:brief<") || strings.Contains(said, "<command-name>/sdlc:triage<") {
 			t.grilled = true
 		}
-		if e.IsMeta || strings.HasPrefix(said, "<") || strings.HasPrefix(said, "Another Claude session sent a message") {
+		if e.IsMeta || e.IsCompactSummary || strings.HasPrefix(said, "<") || strings.HasPrefix(said, "Another Claude session sent a message") {
 			return
 		}
 		t.reply(at, said, last)
