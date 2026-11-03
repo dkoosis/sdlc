@@ -22,12 +22,11 @@ import (
 // ship, acts on: 1 for a P1 or P2, 2 when there is no review to read.
 type Review struct {
 	Base    string   `default:"main" help:"The branch the diff is taken against."`
-	PR      int      `help:"Post the review of the reviewer sdlc runs, claude or agy, on this open PR instead, read at its head in a worktree of its own."`
+	PR      int      `help:"Post the review of the Claude review on this open PR instead, read at its head in a worktree of its own."`
 	dir     string   // the checkout claude reads; "" is this one
 	branch  string   // the branch read in dir, named to the reviewer when dir is detached at a PR's head
 	clauses []string // the acceptance clauses the reviewer judges, word for word (ship's, R26)
 	vault   string   // where the project's terms are read; "" gives the reviewer none
-	about   string   // what the change means to do, for a reader that cannot run bd
 	since   string   // the commit an earlier read reached, so this one reads only what came after; "" reads the whole diff
 	earlier []seen   // what the earlier reads found, for this one to check again
 	proving bool     // ship's trial: a medium or high diff is read in a scratch copy, with go test (scratchCopy)
@@ -171,7 +170,7 @@ func (r Review) run(ctx context.Context, out io.Writer) int {
 }
 
 // post is run's --pr: it posts the review of the reviewer the engine runs
-// whose turn PR r.PR is (claudeReviewAt, agyReview) and says what it posted,
+// whose turn PR r.PR is (claudeReviewAt) and says what it posted,
 // and returns 2 when it posted none.
 func (r Review) post(ctx context.Context, out io.Writer) int {
 	p, _, err := readPR(ctx, strconv.Itoa(r.PR))
@@ -201,14 +200,7 @@ func (r Review) post(ctx context.Context, out io.Writer) int {
 		_ = write(out, "#"+strconv.Itoa(r.PR)+" gets no Claude review: "+why+"\n")
 		return 2
 	}
-	var said string
-	if b.name == claude.name {
-		said, _ = claudeReviewAt(ctx, p)
-		more, _ := piStandsIn(ctx, p, benched(now), said)
-		said += more
-	} else {
-		said, _ = agyReview(ctx, p)
-	}
+	said, _ := claudeReviewAt(ctx, p)
 	if write(out, said) != nil || !strings.Contains(said, "posted on #") {
 		return 2
 	}
@@ -437,13 +429,9 @@ type suggestion struct {
 	Text string `json:"text"`
 }
 
-// simplifyModels are who the simplify read runs on, one after the other, so
-// dk can see which earns its cost (a ten-PR trial, dk, 2026-10-27). agy took
-// the second read from opus: on the trial's ten PRs opus gave fewer
-// suggestions than haiku for 30 times the dollars (decision 2363449bae7a). agy
-// reads only while the rotation names it and never in a client repo, and each
-// name is one word, as simplifyLine reads it.
-var simplifyModels = []string{"haiku", agy.name}
+// simplifyModels are who the simplify read runs on, each name one word, as
+// simplifyLine reads it.
+var simplifyModels = []string{"haiku"}
 
 // cuts is what one simplify read proposed, on model, and what it cost.
 type cuts struct {
@@ -453,13 +441,12 @@ type cuts struct {
 }
 
 // simplify has each of simplifyModels read the diff of HEAD against base as
-// skills/simplify tells it, Claude with reviewTools and agy in plan mode in a
-// worktree of its own, so it edits nothing, and
+// skills/simplify tells it, Claude with reviewTools, and
 // returns the PR body's Simplify section, from its heading: for each read
 // that ran, a line for each suggestion, then its model, cost and count, in
 // the form --outcomes reads back (simplified). It returns "" when the diff
 // has under simplifyLines code lines, and an error for each read that
-// fails or, for agy in a client repo, does not run; ship pushes either way.
+// fails; ship pushes either way.
 func simplify(ctx context.Context, base, branch string) (string, error) {
 	at, err := command(ctx, "git", "merge-base", base, "HEAD")
 	if err != nil {
@@ -476,18 +463,7 @@ func simplify(ctx context.Context, base, branch string) (string, error) {
 	var rs []cuts
 	var errs []error
 	for _, model := range simplifyModels {
-		if model == agy.name && agyBarred {
-			errs = append(errs, fmt.Errorf("%s: %s", model, agyNoClient))
-			continue
-		}
-		if model == agy.name && !inRotation(agy) {
-			continue
-		}
-		read := simplifyRead
-		if model == agy.name {
-			read = agySimplify
-		}
-		r, err := read(ctx, base, branch, settings, model)
+		r, err := simplifyRead(ctx, base, branch, settings, model)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", model, err))
 			continue
@@ -524,49 +500,9 @@ func simplifyRead(ctx context.Context, base, branch, settings, model string) (cu
 	return cuts{model, ss, cost}, nil
 }
 
-// agySimplify is simplifyRead on agy, at HEAD in a locked worktree that is
-// then removed, as agyReview reads a PR. Its log is not a .log (agyReader).
-// While agy is benched it does not run; a read that fails benches it, as any
-// failed agy read does, so the rotation's next turn does not wait on it too.
-func agySimplify(ctx context.Context, base, branch, _, model string) (cuts, error) {
-	if benched(time.Now())[agy.name] {
-		return cuts{}, errors.New("benched")
-	}
-	dir, remove, err := lockedWorktree(ctx, "sdlc-review-", "HEAD")
-	if err != nil {
-		return cuts{}, err
-	}
-	defer remove()
-	read, cancel := context.WithTimeout(ctx, reviewWait)
-	defer cancel()
-	rd, err := Review{Base: base, dir: dir}.agyCutter(read)
-	if err != nil {
-		return cuts{}, err
-	}
-	log := reviewPath(branch, rd.ext)
-	f, err := os.Create(log)
-	if err != nil {
-		return cuts{}, err
-	}
-	defer func() { _ = f.Close() }()
-	var answer string
-	if err := spawn(read, dir, rd.argv, rd.in, f, func(stream io.Reader) { answer, _ = rd.answer(stream) }); err != nil {
-		err = fmt.Errorf("%s failed (%w), see %s", agy.name, err, log)
-		_, _ = agyFailed(ctx, "a simplify of "+branch, err)
-		return cuts{}, err
-	}
-	ss, ok := suggestions(answer)
-	if !ok {
-		err := errors.New(agy.name + " printed no suggestions to read, see " + log)
-		_, _ = agyFailed(ctx, "a simplify of "+branch, err)
-		return cuts{}, err
-	}
-	return cuts{model: model, ss: ss}, nil
-}
-
 // simplifySection is the PR body's Simplify section for rs, from its
 // heading: each read's suggestions, prefixed by its model, then its line,
-// which gives agy, who reports no dollars, as not priced. It ends at a blank
+// which gives its dollars. It ends at a blank
 // line, as the Pre-push review's does (withSection).
 func simplifySection(rs []cuts) string {
 	var b strings.Builder
@@ -575,11 +511,7 @@ func simplifySection(rs []cuts) string {
 		for _, s := range r.ss {
 			fmt.Fprintf(&b, "- %s %s:%d %s\n", r.model, s.Path, s.Line, oneLine(s.Text))
 		}
-		price := fmt.Sprintf("$%.3f", r.cost)
-		if r.model == agy.name {
-			price = notPriced
-		}
-		fmt.Fprintf(&b, "simplify %s, %s: %d suggestions\n", r.model, price, len(r.ss))
+		fmt.Fprintf(&b, "simplify %s, $%.3f: %d suggestions\n", r.model, r.cost, len(r.ss))
 	}
 	return b.String()
 }

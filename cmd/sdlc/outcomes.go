@@ -84,9 +84,7 @@ func outcomes(ctx context.Context) (string, error) {
 	b.WriteString(costLines(prs))
 	b.WriteString(shapeLines(prs, rework, byID))
 	b.WriteString(addressed(own, all, remarks, commits))
-	b.WriteString(codexTrial(own, all, remarks, commits))
 	b.WriteString(escaped(prs, remarks, t.done, es))
-	b.WriteString(paired(prs, commits))
 	b.WriteString(simplified(all))
 	b.WriteString(stoppedCost())
 	b.WriteString(followed(hs, byID, all, now))
@@ -285,15 +283,14 @@ func readFindings(ctx context.Context, prs []pr) (map[int][]remark, map[int][]ch
 	return remarks, commits, nil
 }
 
-// readPRFindings is readFindings for PR p. agy's paired read, in p's body,
-// counts as a finding: its findings are no remarks.
+// readPRFindings is readFindings for PR p.
 func readPRFindings(ctx context.Context, p pr) (remarks []remark, commits []change, err error) {
 	n := p.Number
 	var pages [][]remark
 	if err := ghJSON(ctx, &pages, "api", "--paginate", "--slurp", fmt.Sprintf("repos/{owner}/{repo}/pulls/%d/comments", n)); err != nil {
 		return nil, nil, err
 	}
-	first, _ := pairedAt(p.Body)
+	var first time.Time
 	for _, page := range pages {
 		remarks = append(remarks, page...)
 		for _, r := range page {
@@ -377,81 +374,12 @@ func prePushBy(m []string) string {
 
 // simplifyLine finds, in a PR body's Simplify section (simplifySection),
 // each read's model, cost and suggestions. A line with no model, from
-// before the trial on two models, is haiku's; agy's gives no cost.
-var simplifyLine = regexp.MustCompile(`(?m)^simplify(?: (\w+))?, (?:\$(\d+\.\d+)|not priced): (\d+) suggestions`)
-
-// piCost finds what pi's review cost, in its summary (postReview).
-var piCost = regexp.MustCompile(`(?m)^cost \$(\d+\.\d+)$`)
-
-// notPriced is what a reader with no dollars to report shows for its cost.
-const notPriced = "not priced"
-
-// pairedHead finds, in a PR body's Pre-push review section (pairedSection),
-// when agy's paired read was read; pairedFinding each of its findings: how it
-// stands to Claude's read, its severity, file, line and title.
-var (
-	pairedHead    = regexp.MustCompile(`(?m)^` + agy.name + ` \S+, read (\S+): \d+ findings.*\n?`)
-	pairedFinding = regexp.MustCompile(`(?m)^- ` + agy.name + ` (only|also|unpaired) (P\d) (.+?):(\d+) (.*)\n?`)
-)
-
-// pairedAt is when agy's paired read in body was read, if body holds one.
-func pairedAt(body string) (time.Time, bool) {
-	m := pairedHead.FindStringSubmatch(body)
-	if m == nil {
-		return time.Time{}, false
-	}
-	at, err := time.Parse(time.RFC3339, m[1])
-	return at, err == nil
-}
-
-// pairedLines is agy's paired read as body holds it, a line each and ending in
-// a newline, or "" when it holds none.
-func pairedLines(body string) string {
-	head := pairedHead.FindString(body)
-	if head == "" {
-		return ""
-	}
-	lines := strings.TrimSpace(head) + "\n"
-	for _, f := range pairedFinding.FindAllString(body, -1) {
-		lines += strings.TrimSpace(f) + "\n"
-	}
-	return lines
-}
-
-// paired is the line for agy's paired read over the newest ownWindow of prs
-// (newest first) whose body has one: its findings, how many Claude's read did
-// not make, and how many a commit authored after the read addressed, then a
-// line naming each of those. "" when no body has one.
-func paired(prs []pr, commits map[int][]change) string {
-	n, found, only, done := 0, 0, 0, 0
-	var which strings.Builder
-	for _, p := range prs {
-		at, ok := pairedAt(p.Body)
-		if !ok || n == ownWindow {
-			continue
-		}
-		n++
-		for _, m := range pairedFinding.FindAllStringSubmatch(p.Body, -1) {
-			found++
-			if m[1] == "only" {
-				only++
-			}
-			line, _ := strconv.Atoi(m[4])
-			if slices.ContainsFunc(commits[p.Number], func(c change) bool { return c.at.After(at) && near(changed(c.diff, nil)[m[3]], line) }) {
-				done++
-				fmt.Fprintf(&which, "  addressed, #%d, %s: %s %s:%s %s\n", p.Number, m[1], m[2], m[3], m[4], strings.TrimSpace(m[5]))
-			}
-		}
-	}
-	if n == 0 {
-		return ""
-	}
-	return fmt.Sprintf("%s's paired read, on %d PRs: %d findings, %d Claude's read did not make, %d addressed, %s\n", agy.name, n, found, only, done, notPriced) + which.String()
-}
+// before the trial on two models, is haiku's.
+var simplifyLine = regexp.MustCompile(`(?m)^simplify(?: (\w+))?, \$(\d+\.\d+): (\d+) suggestions`)
 
 // simplified is a line for each of simplifyModels' simplify reads on the
 // newest ownWindow PRs of prs (newest first) whose body has its line: how
-// many suggestions it made, and what it cost, or not priced for agy.
+// many suggestions it made, and what it cost.
 func simplified(prs []pr) string {
 	n, made, cost := map[string]int{}, map[string]int{}, map[string]float64{}
 	for _, p := range prs {
@@ -467,11 +395,7 @@ func simplified(prs []pr) string {
 	}
 	var b strings.Builder
 	for _, model := range simplifyModels {
-		price := fmt.Sprintf("$%.2f", cost[model])
-		if model == agy.name {
-			price = notPriced
-		}
-		fmt.Fprintf(&b, "simplify %s, on %d PRs: %d suggestions, %s\n", model, n[model], made[model], price)
+		fmt.Fprintf(&b, "simplify %s, on %d PRs: %d suggestions, $%.2f\n", model, n[model], made[model], cost[model])
 	}
 	return b.String()
 }
@@ -505,12 +429,6 @@ func count(prs, all []pr, remarks map[int][]remark, commits map[int][]change) ta
 		name, s := reviewOn(p)
 		if fee(name) > 0 {
 			cost[name] += fee(name) / float64(reviews[name+s.At.Format("2006-01")])
-		}
-		if name == pi.name {
-			if m := piCost.FindStringSubmatch(s.Body); m != nil {
-				dollars, _ := strconv.ParseFloat(m[1], 64)
-				cost[name] += dollars
-			}
 		}
 		for _, m := range prePush.FindAllStringSubmatch(p.Body, -1) {
 			dollars, _ := strconv.ParseFloat(m[2], 64)
@@ -572,7 +490,7 @@ func addressed(own map[string][]pr, all []pr, remarks map[int][]remark, commits 
 	for _, name := range slices.Sorted(maps.Keys(own)) {
 		ps := own[name]
 		t := count(ps, all, remarks, commits)
-		if t.found[name] == 0 && name != pi.name && name != proofReader { // a review by either that found nothing still cost dollars
+		if t.found[name] == 0 && name != proofReader { // a proof review that found nothing still cost dollars
 			continue
 		}
 		per := "not priced"
@@ -597,23 +515,6 @@ func addressedRate(done, found int) string {
 		return fmt.Sprintf("%d addressed", done)
 	}
 	return fmt.Sprintf("%d addressed (%.0f%%)", done, 100*float64(done)/float64(found))
-}
-
-// codexTrialFrom is the first PR of codex's trial back in the rotation, and
-// codexTrialPRs how many it is judged on (REVIEWERS.md).
-const (
-	codexTrialFrom = 425
-	codexTrialPRs  = 5
-)
-
-// codexTrial is a line for codex's trial: the same count as its line in
-// addressed, on only the PRs from codexTrialFrom, since its last 20 hold the
-// reviews it left the rotation over.
-func codexTrial(own map[string][]pr, all []pr, remarks map[int][]remark, commits map[int][]change) string {
-	ps := slices.DeleteFunc(slices.Clone(own[codex.name]), func(p pr) bool { return p.Number < codexTrialFrom })
-	t := count(ps, all, remarks, commits)
-	found := t.found[codex.name]
-	return fmt.Sprintf("%s trial from #%d, on %d of %d PRs: %d findings, %s, %d declined\n", codex.name, codexTrialFrom, len(ps), codexTrialPRs, found, addressedRate(t.done[codex.name], found), t.declined[codex.name])
 }
 
 // escapeWindow is how long before a bug fix a PR that wrote its lines

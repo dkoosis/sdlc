@@ -29,10 +29,9 @@ import (
 // has a P1 or P2, or judges an acceptance clause not met, that is neither
 // fixed nor declined (sdlc-c6t.3, R26). Given --commit, it
 // first commits what is staged, so the check and the review read that
-// commit; a refusal after it keeps it. After the review, on a medium or high
-// diff, agy reads it beside Claude (pairedRead); then a simplify read on each
-// of simplifyModels says what the diff could cut. Each goes in the body and on
-// stdout, and neither refuses anything.
+// commit; a refusal after it keeps it. After the review, a simplify read on
+// each of simplifyModels says what the diff could cut. It goes in the body and
+// on stdout, and refuses nothing.
 type Ship struct {
 	Commit  string   `type:"existingfile" placeholder:"FILE" help:"A file holding a commit message: commit what is staged with it first."`
 	Closes  []string `required:"" help:"The beads the PR closes, or none."`
@@ -147,18 +146,11 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	for _, c := range judge {
 		clauses = append(clauses, acceptance(c)...)
 	}
-	section, reviewed, read, refused := s.review(ctx, branch, clauses)
+	section, reviewed, refused := s.review(ctx, branch, clauses)
 	if refused {
 		_ = write(out, reviewed)
 		return errors.New("not shipped: fix each in a commit, or ship again with --despite '<finding title or clause>: <why it stands>' for each you decline")
 	}
-	was := "" // the open PR's body, which keeps an earlier paired read
-	if len(open) > 0 {
-		was = open[0].Body
-	}
-	besides := pairedRead(ctx, branch, ticked, read, was) // reports; never refuses
-	section += besides
-	reviewed += besides
 	simple, err := simplify(ctx, "origin/main", branch) // reports; never refuses
 	if err != nil {
 		reviewed += "a simplify read did not happen: " + err.Error() + "\n"
@@ -606,10 +598,8 @@ var (
 // branch's reads ran in (modeReads): the model, what that mode's reads cost, the
 // findings they made (this read's and those fixed), and how many were fixed and
 // declined, in the form --outcomes reads back (prePush); the next is the
-// branch's rating (reading.rated). rd is the read itself, with each P1 and P2 an
-// earlier read found among its findings, for what agy's paired read is set
-// beside: one since fixed is still one Claude made.
-func (s Ship) review(ctx context.Context, branch string, clauses []string) (section, said string, rd reading, refused bool) {
+// branch's rating (reading.rated).
+func (s Ship) review(ctx context.Context, branch string, clauses []string) (section, said string, refused bool) {
 	answered := reviewPath(branch, ".answered")
 	var st struct {
 		Spent float64 // what reads cost before Modes was kept, which the next read's mode takes
@@ -631,10 +621,10 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 	rd, err := r.review(ctx)
 	if err != nil { // an outage refuses nothing, but the section shows each clause unjudged
 		judged, _ := s.judged(clauses, nil)
-		return "review did not run: " + err.Error() + "\n" + rd.rated() + judged, "not reviewed: " + err.Error() + "\n", rd, false
+		return "review did not run: " + err.Error() + "\n" + rd.rated() + judged, "not reviewed: " + err.Error() + "\n", false
 	}
 	if rd.model == "" {
-		return rd.rated(), "", rd, false // nothing ran, so nothing to say
+		return rd.rated(), "", false // nothing ran, so nothing to say
 	}
 	mark := ""
 	if rd.proved {
@@ -757,10 +747,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 	}
 	section = modes.String() + rd.rated() + listed.String() + judged
 	said = found.String() + rd.String() + "\n"
-	for _, e := range st.Seen {
-		rd.findings = append(rd.findings, finding{Path: e.Path, Line: e.Line})
-	}
-	return section, said, rd, refused || unmet != ""
+	return section, said, refused || unmet != ""
 }
 
 // proofMark follows the model on the section's line for reads in a scratch
@@ -774,87 +761,6 @@ type modeReads struct {
 	Model                  string
 	Spent                  float64
 	found, fixed, declined int
-}
-
-// pairedRead is the lines the Pre-push review section gains from agy reading
-// the diff of HEAD against origin/main beside by, Claude's read, so --outcomes
-// shows what a reader outside Claude's family adds (paired): on a medium or
-// high diff, once a PR, while the rotation names agy. A later push keeps the
-// lines in was, the open PR's body; a read that did not happen is tried again.
-// It reads in a locked worktree that is then removed, and never refuses the
-// push: it runs after Claude's read has passed, and a read that fails says so
-// here and benches agy (agyFailed). In a client repo it says so and reads
-// nothing (agyBarred). about is what the change means to do, a PR
-// body; its Pre-push review section stays out, or agy would read Claude's
-// findings before it judges the diff, and the read would measure nothing.
-func pairedRead(ctx context.Context, branch, about string, by reading, was string) string {
-	if kept := pairedLines(was); kept != "" {
-		return kept
-	}
-	level, _, _ := strings.Cut(by.rating, ": ")
-	if level != "medium" && level != "high" {
-		return ""
-	}
-	if agyBarred {
-		return pairedUnread + agyNoClient + "\n"
-	}
-	if !inRotation(agy) {
-		return ""
-	}
-	if benched(time.Now())[agy.name] {
-		return pairedUnread + "benched\n"
-	}
-	dir, remove, err := lockedWorktree(ctx, "sdlc-review-", "HEAD")
-	if err != nil {
-		return pairedUnread + oneLine(err.Error()) + "\n"
-	}
-	defer remove()
-	about, _, _ = strings.Cut(about, "## Pre-push review")
-	r := Review{Base: "origin/main", dir: dir, about: about}
-	rd, err := r.agyReader(ctx)
-	if err != nil {
-		return pairedUnread + oneLine(err.Error()) + "\n"
-	}
-	read, cancel := context.WithTimeout(ctx, reviewWait)
-	defer cancel()
-	got, err := r.readBy(read, rd)
-	if err != nil {
-		said, _ := agyFailed(ctx, branch, err)
-		return pairedUnread + oneLine(said) + "\n"
-	}
-	return pairedSection(got, by, time.Now())
-}
-
-// pairedUnread starts the line that says agy's paired read did not happen.
-var pairedUnread = agy.name + " did not read it: "
-
-// agyNoClient says why agy read nothing in a client repo.
-const agyNoClient = "it reads no client repo"
-
-// pairedSection is got, agy's read, as lines of the Pre-push review section
-// that --outcomes reads back (pairedHead, pairedFinding): its model and when
-// it was read, then each finding under agy's name, tagged only when by,
-// Claude's read, has none at that place (seen.is), also when it has, and
-// unpaired when Claude did not read the diff.
-func pairedSection(got, by reading, at time.Time) string {
-	var list strings.Builder
-	only := 0
-	for _, f := range got.findings {
-		tag := "unpaired"
-		if by.model != "" {
-			tag = "also"
-			if !slices.ContainsFunc(by.findings, func(c finding) bool { return seen{Path: c.Path, Line: c.Line}.is(f) }) {
-				tag = "only"
-				only++
-			}
-		}
-		fmt.Fprintf(&list, "- %s %s %s %s:%d %s\n", agy.name, tag, f.Severity, f.Path, f.Line, oneLine(f.Title))
-	}
-	head := fmt.Sprintf("%s %s, read %s: %d findings", agy.name, got.model, at.UTC().Format(time.RFC3339), len(got.findings))
-	if by.model != "" {
-		head += fmt.Sprintf(", %d Claude's read did not make", only)
-	}
-	return head + "\n" + list.String()
 }
 
 // judged is the section's line for each clause, its verdict from vs, and
@@ -1034,8 +940,7 @@ func askBot(ctx context.Context, p pr) string {
 	return askFree(ctx, p, benched(now))
 }
 
-// askFree is askBot once bench is known. agy, on its turn, reads p here; a
-// read that fails benches it and p goes to whoever is next.
+// askFree is askBot once bench is known.
 func askFree(ctx context.Context, p pr, bench map[string]bool) string {
 	b, asked, ok := awaits(p, bench, time.Now())
 	switch {
@@ -1045,14 +950,6 @@ func askFree(ctx context.Context, p pr, bench map[string]bool) string {
 		var said string
 		if !bench[b.name] { // a spent week: its read would only fail
 			said, _ = claudeReview(ctx, p, "") // its line carries the cost, for a sweep's builder (reviewCost)
-		}
-		more, _ := piStandsIn(ctx, p, bench, said)
-		return said + more
-	case b.name == agy.name:
-		said, failed := agyReview(ctx, p)
-		if failed {
-			bench[b.name] = true
-			return said + askFree(ctx, p, bench)
 		}
 		return said
 	}
@@ -1099,81 +996,6 @@ func postRead(ctx context.Context, p pr, name string, rd reading) string {
 	return rd.String() + ", posted on #" + n + "\n"
 }
 
-// agyReview has agy read p's head in a locked worktree of its own, which it
-// removes after, and posts what it finds as one review: agy edits nothing,
-// and anything it did edit goes with the worktree. It says what it posted, or
-// why not, one line. A read that fails or prints no findings to read
-// benches agy for silentFor, as a silence does, and failed is true, so the
-// caller passes p on; a PR or repo sdlc could not prepare benches no one.
-func agyReview(ctx context.Context, p pr) (said string, failed bool) {
-	dir, remove, err := headWorktree(ctx, p)
-	if err != nil {
-		return "not reviewed by " + agy.name + ": " + err.Error() + "\n", false
-	}
-	defer remove()
-	r := Review{Base: "origin/" + p.Base, dir: dir, about: p.Body}
-	rd, err := r.agyReader(ctx)
-	if err != nil {
-		return "not reviewed by " + agy.name + ": " + err.Error() + "\n", false
-	}
-	read, cancel := context.WithTimeout(ctx, reviewWait)
-	defer cancel()
-	got, err := r.readBy(read, rd)
-	if err != nil {
-		return agyFailed(ctx, p.name(), err)
-	}
-	return postRead(ctx, p, agy.name, got), false
-}
-
-// agyFailed benches agy for silentFor for a read of what, a PR or a branch,
-// that ended in err, or until its quota resets when the read ended on that
-// (agySpent), and says so. A read stopped because ctx, the caller's,
-// ended is no fault of agy's: it benches no one and a PR is not passed on.
-func agyFailed(ctx context.Context, what string, err error) (said string, failed bool) {
-	if ctx.Err() != nil {
-		return "not reviewed by " + agy.name + ": stopped: " + err.Error() + "\n", false
-	}
-	b := bench{name: agy.name, until: time.Now().Add(silentFor).Local().Format(benchStamp), why: "its read of " + what + " failed: " + err.Error(), kind: silentBench}
-	said = err.Error()
-	if left, words := agySpent(err); left > 0 {
-		b.until, b.why, b.kind = time.Now().Add(left).Local().Format(benchStamp), words, limitBench
-		said = words
-	}
-	writeBench(b)
-	return agy.name + " benched until " + b.until + ": " + said + "\n", true
-}
-
-// agyQuotaOut is agy's error when its quota is spent: "Individual quota
-// reached. ... Resets in 127h50m43s."
-var agyQuotaOut = regexp.MustCompile(`quota reached.*Resets in ([0-9hms]+)\b`)
-
-// agySpent is how long until agy's quota resets, and agy's words for it, when
-// the read that ended in err ended on agyQuotaOut in the result its log, named
-// after err's "see", holds. Only a result is read: agy's answer may quote the
-// words, as on a diff of this code.
-func agySpent(err error) (time.Duration, string) {
-	_, log, _ := strings.Cut(err.Error(), ", see ")
-	data, _ := os.ReadFile(log)
-	for line := range strings.Lines(string(data)) {
-		var e struct {
-			Event  string `json:"event"`
-			Result struct {
-				Status string `json:"status"`
-				Error  string `json:"error"`
-			} `json:"result"`
-		}
-		if json.Unmarshal([]byte(line), &e) != nil || e.Event != "result" || e.Result.Status == "SUCCESS" {
-			continue
-		}
-		if m := agyQuotaOut.FindStringSubmatch(e.Result.Error); m != nil {
-			if left, err := time.ParseDuration(m[1]); err == nil {
-				return left, e.Result.Error
-			}
-		}
-	}
-	return 0, ""
-}
-
 // claudeReviewAt is claudeReview on p's head checked out in a locked worktree of
 // its own, which it removes after, so the sweep's checkout stays as it is.
 func claudeReviewAt(ctx context.Context, p pr) (string, float64) {
@@ -1190,91 +1012,6 @@ func claudeReviewAt(ctx context.Context, p pr) (string, float64) {
 
 // claudeUnread starts the line that says Claude's read of a PR did not happen.
 const claudeUnread = "not reviewed by claude: "
-
-// piStandsIn is pi's review of p (piReview) when no preferred reader can run:
-// said is what Claude's read said, "" when its spent week kept it from running,
-// and every bot in the rotation is benched or passed over for its silence on p
-// (silences, as awaits passes it over). Otherwise it does nothing: a Claude
-// review that ran, or a stopped caller, leaves pi unasked.
-func piStandsIn(ctx context.Context, p pr, out map[string]bool, said string) (string, float64) {
-	silent := silences(p, time.Now())
-	free := func(b bot) bool {
-		return !out[b.name] && !slices.ContainsFunc(silent, func(s bench) bool { return s.name == b.name })
-	}
-	if said != "" && !strings.HasPrefix(said, claudeUnread) || ctx.Err() != nil || slices.ContainsFunc(rotation, free) {
-		return "", 0
-	}
-	return piReview(ctx, p)
-}
-
-// piReview has pi read p's head in a locked worktree of its own, which it
-// removes after, on each of piModels until one answers, and posts what it finds
-// as one review. It says what it posted, with what it cost. In a client repo
-// it runs nothing, and with no answer from any model it posts nothing: in
-// both, p says that no reviewer was free (noneFree), and with every model
-// failed pi sits out silentFor, recorded in benchFile as a bot's bench is. What it cost counts a model that billed
-// and then failed.
-func piReview(ctx context.Context, p pr) (string, float64) {
-	if clientRepo(ctx) {
-		return noneFree(ctx, p, "pi reads no client repo"), 0
-	}
-	if benched(time.Now())[pi.name] {
-		return noneFree(ctx, p, "pi's models failed and it sits out four hours"), 0
-	}
-	dir, remove, err := headWorktree(ctx, p)
-	if err != nil {
-		return "not reviewed by " + pi.name + ": " + err.Error() + "\n", 0
-	}
-	defer remove()
-	r := Review{Base: "origin/" + p.Base, dir: dir, about: p.Body}
-	var said string
-	var spent float64
-	for _, model := range piModels {
-		rd, err := r.piReader(ctx, model)
-		if err != nil {
-			return said + "not reviewed by " + pi.name + ": " + err.Error() + "\n", spent
-		}
-		read, cancel := context.WithTimeout(ctx, reviewWait)
-		got, err := r.readBy(read, rd)
-		cancel()
-		spent += got.cost
-		if err == nil {
-			got.cost = spent
-			return said + postRead(ctx, p, pi.name, got), spent
-		}
-		said += "not reviewed by " + pi.name + "/" + rd.model + ": " + err.Error() + "\n"
-		if ctx.Err() != nil {
-			return said, spent
-		}
-	}
-	// a pass that bills and fails is not bought again by each sweep, as a
-	// failed agy read is not; the note says what it cost, as no review will
-	writeBench(bench{name: pi.name, until: time.Now().Add(silentFor).Local().Format(benchStamp), why: "its models failed on " + p.name(), kind: silentBench})
-	return said + noneFree(ctx, p, fmt.Sprintf("pi's models failed, for $%.2f", spent)), spent
-}
-
-// noneFreeNote starts the comment that says no reviewer was free for a PR.
-const noneFreeNote = "No reviewer was free"
-
-// noneFree posts, once, the comment that says p has no reviewer: each bench,
-// that Claude could not review it, and why, which is pi's part. It says so,
-// one line.
-func noneFree(ctx context.Context, p pr, why string) string {
-	n := strconv.Itoa(p.Number)
-	said := "no reviewer free for #" + n + ": " + why + "\n"
-	if settled(p) {
-		return said
-	}
-	var out []string
-	for _, b := range benches(time.Now()) {
-		out = append(out, b.String())
-	}
-	out = append(out, "Claude could not review it", why)
-	if _, err := command(ctx, "gh", "pr", "comment", n, "--body", noneFreeNote+": "+strings.Join(out, ", ")); err != nil {
-		return said + "not posted, that no reviewer was free: " + err.Error() + "\n"
-	}
-	return said
-}
 
 // headWorktree fetches p, its base too so the diff is p's alone, and adds a
 // locked worktree of its head, and returns it and the func that removes it.
@@ -1331,13 +1068,9 @@ func postReview(ctx context.Context, p pr, rd reading) error {
 	for _, f := range rd.findings {
 		comments = append(comments, map[string]any{"path": f.Path, "line": f.Line, "body": mark + " · " + f.Severity + " · " + f.Title + "\n\n" + f.Body})
 	}
-	head := mark
-	if rd.mark == pi.mark { // pi bills per call, so --outcomes reads its cost from here (piCost)
-		head += fmt.Sprintf("\n\ncost $%.4f", rd.cost)
-	}
-	body := head + "\n\nnone found"
+	body := mark + "\n\nnone found"
 	if len(comments) > 0 {
-		body = fmt.Sprintf("%s\n\n%d findings, each on its line", head, len(comments))
+		body = fmt.Sprintf("%s\n\n%d findings, each on its line", mark, len(comments))
 	}
 	err := post("/reviews", map[string]any{"event": "COMMENT", "body": body, "comments": comments})
 	if err == nil || len(comments) == 0 || !strings.Contains(err.Error(), "HTTP 422") {
@@ -1360,7 +1093,7 @@ func postReview(ctx context.Context, p pr, rd reading) error {
 	if len(failed) > 0 {
 		return fmt.Errorf("%d of %d findings could not be posted: %s", len(failed), len(comments), strings.Join(failed, "; "))
 	}
-	return post("/reviews", map[string]any{"event": "COMMENT", "body": fmt.Sprintf("%s\n\n%d findings, each a comment of its own", head, len(comments)), "comments": []any{}})
+	return post("/reviews", map[string]any{"event": "COMMENT", "body": fmt.Sprintf("%s\n\n%d findings, each a comment of its own", mark, len(comments)), "comments": []any{}})
 }
 
 // checkBody refuses a PR body, as the session wrote it, that lacks one of a

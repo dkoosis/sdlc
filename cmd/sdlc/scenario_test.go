@@ -103,7 +103,6 @@ func setup(dir string) {
 }
 
 var fakes = map[string]string{
-	"pi": `exit 1`, // a scenario never reaches the real pi, which bills per call
 	"gh": `echo "$*" >> "$WORLD/gh.log"
 case "$1 $2" in
 "pr list") case "$*" in *reviewRequests*) [ -e "$WORLD/gh/list-fails" ] && { echo 'net/http: TLS handshake timeout' >&2; exit 1; };; esac; f=pr-list-open; case "$*" in *--jq*) cat "$WORLD/gh/heads-$4" 2>/dev/null; exit 0;; *merged*) [ -e "$WORLD/gh/merged-fails" ] && { echo 'HTTP 502' >&2; exit 1; }
@@ -177,7 +176,7 @@ func newWorld(t *testing.T) *world {
 	}
 	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}`)
 	w.write("gh/merged-threads", `[]`)
-	w.write("state/sdlc/rotation", "cubic\ncodex\ncopilot\n") // the bots take turns, so the rules for turns stay tested
+	w.write("state/sdlc/rotation", "cubic\ncopilot\n") // the bots take turns, so the rules for turns stay tested
 	w.must(dir, "git", "init", "-q", "--bare", "origin.git")
 	w.must(dir, "cp", "-R", bdTemplate, "work")
 	w.must(dir, "bd", "metrics", "off") // else bd's first run prints a notice
@@ -524,10 +523,10 @@ func TestScenarioMergedFindingUnanswered(t *testing.T) {
 		return `{"data":{"search":{"nodes":[` + strings.Join(prs, ",") + `]}}}`
 	}
 	pages := `[` + page(
-		merged(160, 2, finding("cmd/c.go", false, "codex", "a"), finding("cmd/d.go", true, "codex")),
-		merged(120, 15, finding("cmd/e.go", false, "codex")),
+		merged(160, 2, finding("cmd/c.go", false, "cubic", "a"), finding("cmd/d.go", true, "cubic")),
+		merged(120, 15, finding("cmd/e.go", false, "cubic")),
 	) + `,` + page(
-		merged(159, 1, finding("cmd/a.go", false, "codex"), finding("cmd/b.go", false, "codex")),
+		merged(159, 1, finding("cmd/a.go", false, "cubic"), finding("cmd/b.go", false, "cubic")),
 	) + `]`
 	w := newWorld(t)
 	w.write("gh/merged-threads", pages)
@@ -767,7 +766,7 @@ func TestScenarioRating(t *testing.T) {
 	w.branch()
 	w.write("gh/pr-view-7", rated)
 	w.write("gh/rating", "high: snipe scores it 0.40 and it changes 10 lines of code\n")
-	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "ask codex to review #7") || strings.Contains(w.calls(), "pr merge") {
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "ask copilot to review #7") || strings.Contains(w.calls(), "pr merge") {
 		t.Fatalf("a PR rated high on its head merged, or the refusal is wrong: %v\n%s", err, got)
 	}
 	if c := w.calls(); !strings.Contains(c, "api repos/{owner}/{repo}/commits/abc/statuses") || strings.Contains(c, "context=sdlc/review") {
@@ -796,7 +795,7 @@ exit 0`)
 	}
 	view()
 	got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship opens PRs")
-	if err != nil || !strings.Contains(got, "https://github.com/o/r/pull/9\n") || !strings.Contains(got, "\nasked cubic: ") {
+	if err != nil || !strings.Contains(got, "https://github.com/o/r/pull/9\n") || !strings.Contains(got, "\nasked copilot: ") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if c := w.calls(); !strings.Contains(c, "pr create --head "+bead+"-ship --title feat: ship opens PRs --body "+shape) || !strings.Contains(c, "\nCloses: "+bead) {
@@ -831,11 +830,11 @@ exit 0`)
 	if got, err := w.sdlc("", "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err != nil || strings.Contains(got, "not rated") || !strings.Contains(w.calls(), "statuses/"+w.git("rev-parse", "HEAD")) {
 		t.Errorf("ship did not rate the new head once GitHub showed it: %v\n%s\ncalls:\n%s", err, got, w.calls())
 	}
-	if strings.Contains(w.calls(), "pr edit") {
+	if strings.Contains(w.calls(), "pr edit 9 --body") {
 		t.Errorf("ship with no body edited the PR; calls:\n%s", w.calls())
 	}
 	// a body on stdin, with the PR open: checked, then it replaces the PR's
-	if got, err := w.sdlc("## Goal\n", "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err == nil || strings.Contains(w.calls(), "pr edit") {
+	if got, err := w.sdlc("## Goal\n", "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err == nil || strings.Contains(w.calls(), "pr edit 9 --body") {
 		t.Errorf("ship took a bad body for the open PR: %v\n%s", err, got)
 	}
 	second := strings.Replace(shape, "R1", "R2", 1)
@@ -890,7 +889,7 @@ exit 0`)
 	if w.must(w.dir, "git", "--git-dir=origin.git", "rev-parse", bead+"-commit") != w.git("rev-parse", "HEAD") {
 		t.Error("the commit is not on origin")
 	}
-	if want := "head: " + w.git("log", "--oneline", "-1") + "\nuncommitted:\n?? left.txt\nNext (test): ask cubic to review #9"; !strings.Contains(got, want) {
+	if want := "head: " + w.git("log", "--oneline", "-1") + "\nuncommitted:\n?? left.txt\nNext (test): ask copilot to review #9"; !strings.Contains(got, want) {
 		t.Errorf("want %q in\n%s", want, got)
 	}
 }
@@ -1123,8 +1122,8 @@ exit 0`)
 	w.git("switch", "-q", "-c", "feat")
 	w.write("gh/pr-view-feat", strings.Replace(pullHigh(10, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
 	got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship asks a bot")
-	if c := w.calls(); err != nil || !strings.Contains(got, "\nasked codex: ") || strings.Count(c, "pr comment 10") != 1 || !strings.Contains(c, "pr comment 10 --body "+codex.ask) {
-		t.Errorf("ship did not ask codex once: %v\n%s\ncalls:\n%s", err, got, c)
+	if c := w.calls(); err != nil || !strings.Contains(got, "\nasked cubic: ") || strings.Count(c, "pr comment 10") != 1 || !strings.Contains(c, "pr comment 10 --body "+cubic.ask) {
+		t.Errorf("ship did not ask cubic once: %v\n%s\ncalls:\n%s", err, got, c)
 	}
 }
 
@@ -1882,7 +1881,7 @@ exit 0`)
 			if tt.answer != "" {
 				w.write("answer", tt.answer)
 			}
-			w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n")
+			w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
 			w.script("claude", noPlugins+`echo "$*" > "$WORLD/argv"
 cat > /dev/null
 cat "$WORLD/answer"`)
@@ -1935,7 +1934,7 @@ func TestScenarioMergeWaitsForClaude(t *testing.T) {
 	w.epic()
 	w.branch()
 	w.git("push", "-q", "origin", "feat:main")
-	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n")
+	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
 	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
 	w.write("gh/pr-view-7", fmt.Sprintf(medium, ""))
 	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "post the Claude review on #7: sdlc review --pr 7") {
@@ -2305,11 +2304,11 @@ exit 0`)
 	w.write("gh/pr-view-5", p)
 	w.write("gh/requested", time.Now().Add(-3*time.Hour).UTC().Format(time.RFC3339)+"\n")
 	got, err := w.sdlc("", "sweep", "-t", "0")
-	if err != nil || !strings.HasPrefix(got, "#5 feat: x: copilot benched until ") || !strings.Contains(got, "; asked codex: ") {
+	if err != nil || !strings.HasPrefix(got, "#5 feat: x: copilot benched until ") || !strings.Contains(got, "; asked cubic: ") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
-	if c := w.calls(); !strings.Contains(c, "pr comment 5 --body "+codex.ask) || strings.Contains(c, "--add-reviewer") {
-		t.Errorf("the sweep did not ask codex, or asked copilot again; calls:\n%s", c)
+	if c := w.calls(); !strings.Contains(c, "pr comment 5 --body "+cubic.ask) || strings.Contains(c, "--add-reviewer") {
+		t.Errorf("the sweep did not ask cubic, or asked copilot again; calls:\n%s", c)
 	}
 	if got, _ := w.sdlc(""); !strings.Contains(got, "(has not reviewed #5 since it was asked on ") {
 		t.Errorf("the banner does not name copilot's bench:\n%s", got)
@@ -2431,7 +2430,7 @@ func TestScenarioSweepPostsClaudeReview(t *testing.T) {
 	w.epic()
 	w.branch()
 	head := strings.TrimSpace(w.git("rev-parse", "feat"))
-	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n")
+	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
 	w.write("gh/pr-list-open", `[{"number":6,"isDraft":false}]`)
 	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 60 lines of code")
 	p := strings.Replace(pull(6, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
@@ -2501,14 +2500,14 @@ func TestScenarioSweepBenchesOnLimitNotice(t *testing.T) {
 	p := strings.Replace(pull(6, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
 	w.write("gh/pr-view-6", strings.TrimSuffix(p, "}")+comments)
 	got, err := w.sdlc("", "sweep", "-t", "0")
-	if want := "#6 feat: x: cubic benched until 2999-10-23; asked codex: "; err != nil || !strings.HasPrefix(got, want) {
+	if want := "#6 feat: x: cubic benched until 2999-10-23; asked copilot: "; err != nil || !strings.HasPrefix(got, want) {
 		t.Fatalf("got %v\n%s\nwant %q", err, got, want)
 	}
 	if data, _ := os.ReadFile(w.dir + "/state/sdlc/benched.tsv"); string(data) != "cubic\t2999-10-23\tcubic can't start this review because your workspace has reached its monthly review limit.\tlimit\n" {
 		t.Errorf("bench file: %q", data)
 	}
-	if c := w.calls(); !strings.Contains(c, "pr comment 6 --body "+codex.ask) {
-		t.Errorf("codex was not asked; calls:\n%s", c)
+	if c := w.calls(); !strings.Contains(c, "pr edit 6 --add-reviewer @copilot") {
+		t.Errorf("copilot was not asked; calls:\n%s", c)
 	}
 }
 
@@ -3486,13 +3485,8 @@ func TestScenarioInflight(t *testing.T) {
 	}
 }
 
-// token is the faked codex access token, which nothing may print or write.
+// token is the faked key, which nothing may print or write.
 const token = "tok-SECRET-123"
-
-// codexAuth writes the world's ~/.codex/auth.json with token.
-func (w *world) codexAuth() {
-	w.write(".codex/auth.json", `{"tokens":{"access_token":"`+token+`","account_id":"acct-1"}}`)
-}
 
 // noToken fails t if the output or any file sdlc writes or logs holds token.
 func (w *world) noToken(out string) {
@@ -3520,21 +3514,20 @@ func cubicFakes(sub string) map[string]string {
 
 // A vendor that says a bot is out of quota benches it before it is asked:
 // cubic past its review lines until its reset; the PR goes to the next bot
-// in turn (sdlc-sow.5). TestCopilotQuota and TestCodexQuota hold the others.
+// in turn (sdlc-sow.5). TestCopilotQuota holds the other.
 func TestScenarioSweepBenchesOnQuota(t *testing.T) {
 	for name, tt := range map[string]struct {
 		pr          int
 		fakes       map[string]string
 		want, bench string
 	}{
-		"cubic": {3, cubicFakes(`{"plan":"team","status":"active","reviewUsage":{"used":41352,"limit":40000,"resetsAt":"2999-10-23T00:00:00Z"},"flexCapacity":{"enabled":false,"hasFailedPayment":false}}`),
-			"#3 feat: x: asked copilot: ", "cubic\t" + time.Date(2999, 10, 23, 0, 0, 0, 0, time.UTC).Local().Add(24*time.Hour-time.Nanosecond).Format(time.DateOnly) + "\tteam plan: 41352 of 40000 review lines used until " + time.Date(2999, 10, 23, 0, 0, 0, 0, time.UTC).Local().Format(time.RFC3339) + "\tquota\n"},
+		"cubic": {4, cubicFakes(`{"plan":"team","status":"active","reviewUsage":{"used":41352,"limit":40000,"resetsAt":"2999-10-23T00:00:00Z"},"flexCapacity":{"enabled":false,"hasFailedPayment":false}}`),
+			"#4 feat: x: asked copilot: ", "cubic\t" + time.Date(2999, 10, 23, 0, 0, 0, 0, time.UTC).Local().Add(24*time.Hour-time.Nanosecond).Format(time.DateOnly) + "\tteam plan: 41352 of 40000 review lines used until " + time.Date(2999, 10, 23, 0, 0, 0, 0, time.UTC).Local().Format(time.RFC3339) + "\tquota\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			w.epic()
 			w.branch()
-			w.codexAuth()
 			for f, reply := range tt.fakes {
 				w.write(f, reply)
 			}
@@ -3570,7 +3563,6 @@ func TestScenarioSweepAsksWhenQuotaUnknown(t *testing.T) {
 			w := newWorld(t)
 			w.epic()
 			w.branch()
-			w.codexAuth()
 			switch tt.copilot {
 			case "":
 			default:
@@ -3586,7 +3578,7 @@ exit 0`)
 			}
 			data, _ := os.ReadFile(w.dir + "/state/sdlc/quota.tsv")
 			lines := strings.Split(string(data), "\n")
-			if len(lines) != 6 || !strings.HasPrefix(lines[1], "codex\tunknown\t\tcurl ") || !strings.HasPrefix(lines[2], "copilot\tunknown\t\t") || !strings.Contains(lines[2], tt.why) || !strings.HasPrefix(lines[3], "agy\tusable\t\t") || !strings.HasPrefix(lines[4], "claude\tunknown\t\t") {
+			if len(lines) != 4 || !strings.HasPrefix(lines[1], "copilot\tunknown\t\t") || !strings.Contains(lines[1], tt.why) || !strings.HasPrefix(lines[2], "claude\tunknown\t\t") {
 				t.Errorf("quota file:\n%s", data)
 			}
 			if _, err := os.Stat(w.dir + "/state/sdlc/benched.tsv"); err == nil {
@@ -3643,10 +3635,10 @@ func TestScenarioSweepAsksCubicWhenItsKeyFails(t *testing.T) {
 				w.write(f, reply)
 			}
 			w.write("gh/rating", "high: snipe scores it 0.50 and it changes 60 lines of code")
-			w.write("gh/pr-list-open", `[{"number":3,"isDraft":false}]`)
-			w.write("gh/pr-view-3", strings.Replace(pull(3, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1))
+			w.write("gh/pr-list-open", `[{"number":4,"isDraft":false}]`)
+			w.write("gh/pr-view-4", strings.Replace(pull(4, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1))
 			got, err := w.sdlc("", "sweep", "-t", "0")
-			if err != nil || !strings.HasPrefix(got, "#3 feat: x: asked cubic: ") {
+			if err != nil || !strings.HasPrefix(got, "#4 feat: x: asked cubic: ") {
 				t.Fatalf("got %v\n%s", err, got)
 			}
 			data, _ := os.ReadFile(w.dir + "/state/sdlc/quota.tsv")
@@ -3665,7 +3657,6 @@ func TestScenarioSweepAsksCubicWhenItsKeyFails(t *testing.T) {
 func TestScenarioBannerReadsNoVendor(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
-	w.codexAuth()
 	w.write("hang", "")
 	got, err := w.sdlc("")
 	if err != nil {
@@ -3684,9 +3675,9 @@ func TestScenarioBannerReadsNoVendor(t *testing.T) {
 func TestScenarioBannerBotOnce(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
-	w.write("state/sdlc/quota.tsv", "codex\tusable\t\tplus plan, under its limit\t2999-01-01T00:00:00Z\ncopilot\tusable\t\tindividual plan, 300 premium requests left\t2999-01-01T00:00:00Z\n")
+	w.write("state/sdlc/quota.tsv", "copilot\tusable\t\tindividual plan, 300 premium requests left\t2999-01-01T00:00:00Z\n")
 	quiet, err := w.sdlc("")
-	if err != nil || strings.Contains(quiet, "cubic") || strings.Contains(quiet, "codex") || strings.Contains(quiet, "copilot") {
+	if err != nil || strings.Contains(quiet, "cubic") || strings.Contains(quiet, "copilot") {
 		t.Errorf("every bot usable: %v\n%s", err, quiet)
 	}
 	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\n")
@@ -3709,18 +3700,11 @@ func TestScenarioBannerBotOnce(t *testing.T) {
 	if again, err := w.start(); err != nil || strings.Contains(again, "cubic") {
 		t.Errorf("the same bench again: %v\n%s", err, again)
 	}
-	// a silent bench passes the PR to the next bot in turn; pi is not in the
-	// rotation, and stands in only when every bot and Claude are out, so its
-	// bench leaves no one to pass to
-	w.write("state/sdlc/benched.tsv", "agy\t2999-10-21\tits read of #6 failed\tsilent\npi\t2999-10-22\tits models failed on #6\tsilent\n")
+	// a silent bench passes the PR to the next bot in turn
+	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-21\tits read of #6 failed\tsilent\n")
 	silent, err := w.start()
-	for _, want := range []string{
-		"agy benched until 2999-10-21 (its read of #6 failed): sdlc asks the next bot in turn until then",
-		"pi benched until 2999-10-22 (its models failed on #6): sdlc has no stand-in reviewer until then",
-	} {
-		if err != nil || !strings.Contains(silent, want) {
-			t.Errorf("a silent bench: %v\n%s\nwant %q", err, silent, want)
-		}
+	if want := "cubic benched until 2999-10-21 (its read of #6 failed): sdlc asks the next bot in turn until then"; err != nil || !strings.Contains(silent, want) {
+		t.Errorf("a silent bench: %v\n%s\nwant %q", err, silent, want)
 	}
 }
 
@@ -3798,7 +3782,7 @@ func silent(at time.Time) string {
 func TestScenarioBannerReAsk(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
-	other := "codex\thas not reviewed other#1 since it was asked on Jan 1 at 00:00"
+	other := "cubic\thas not reviewed other#1 since it was asked on Jan 1 at 00:00"
 	w.write("state/sdlc/seen.tsv", other+"\n")
 	first := time.Now().Add(-3 * time.Hour)
 	w.overdue(first)
@@ -4122,761 +4106,6 @@ cat "$WORLD/answer"`)
 	if prompt, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(prompt), "The base is HEAD~1.") {
 		t.Errorf("--base did not reach the prompt:\n%s", prompt)
 	}
-}
-
-// agyStub is an agy that does what the real one must not: it edits and
-// creates files where it runs. It says where and how it ran, then gives the
-// answer in $WORLD/agy-answer, or fails when $WORLD/agy-fail exists.
-const agyStub = `[ "$1" = models ] && exit 0 # the quota check lists models; it is no review
-echo "$*" > "$WORLD/agy-argv"
-pwd > "$WORLD/agy-cwd"
-cat > "$WORLD/agy-in"
-echo tampered >> main.go
-touch made-by-agy
-[ -e "$WORLD/agy-fail" ] && exit 1
-cat "$WORLD/agy-answer"`
-
-// agyResult is agy's stream-json with response as its answer.
-func agyResult(response string) string {
-	e, _ := json.Marshal(map[string]any{"event": "result", "result": map[string]any{"status": "SUCCESS", "response": response}})
-	return `{"event":"init"}` + "\n" + string(e) + "\n"
-}
-
-// A rotation line agy makes the sweep run agy at a medium or high PR's turn and
-// post what it finds as one review headed Review: agy/<model>. It reads the
-// PR's head in a locked worktree of its own, in plan mode in a sandbox, with
-// the diff in its prompt; whatever it tries to change, the checkout is as it
-// was and the worktree is gone. Its log leaves claude's quota check alone.
-func TestScenarioSweepRunsAgy(t *testing.T) {
-	for name, rating := range map[string]string{
-		"medium": "medium: snipe scores it 0.30 and it changes 60 lines of code",
-		"high":   "high: it changes Makefile, which only dk reviews",
-	} {
-		t.Run(name, func(t *testing.T) {
-			w := newWorld(t)
-			w.epic()
-			w.branch()
-			head := strings.TrimSpace(w.git("rev-parse", "feat"))
-			w.write("state/sdlc/rotation", "agy\n")
-			w.write("gh/pr-list-open", `[{"number":6,"isDraft":false}]`)
-			w.write("gh/rating", rating)
-			p := strings.Replace(pull(6, "Sum keeps adding."), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
-			w.write("gh/pr-view-6", strings.TrimSuffix(p, "}")+`,"headRefOid":"`+head+`"}`)
-			w.write("agy-answer", agyResult("{\"path\":\"cmd/x.go\",\"line\":2,\"severity\":\"P2\",\"title\":\"a wrong sum\",\"body\":\"x\"}\n"))
-			w.script("agy", agyStub)
-			got, err := w.sdlc("", "sweep", "-t", "0")
-			if err != nil || !strings.HasPrefix(got, "#6 feat: x: review: $0.00 ") || !strings.Contains(got, "gemini-4-argon-high: 1 findings, posted on #6") {
-				t.Fatalf("got %v\n%s", err, got)
-			}
-			posted, _ := os.ReadFile(w.dir + "/gh/posted")
-			if !strings.Contains(string(posted), `"body":"Review: agy/gemini-4-argon-high\n\n1 findings, each on its line"`) || !strings.Contains(string(posted), "Review: agy/gemini-4-argon-high · P2 · a wrong sum") || !strings.Contains(string(posted), `"commit_id":"`+head+`"`) {
-				t.Errorf("not agy's one review on the PR's head: %s", posted)
-			}
-			if strings.Count(string(posted), `"event":"COMMENT"`) != 1 {
-				t.Errorf("not one review: %s", posted)
-			}
-			argv, _ := os.ReadFile(w.dir + "/agy-argv")
-			if !strings.Contains(string(argv), "--mode plan --sandbox ") || !strings.Contains(string(argv), "--model gemini-4-argon-high") {
-				t.Errorf("agy may write: %s", argv)
-			}
-			in, _ := os.ReadFile(w.dir + "/agy-in")
-			if !strings.Contains(string(in), `"event":"user"`) || !strings.Contains(string(in), "## The diff") || !strings.Contains(string(in), "Sum keeps adding.") || !strings.Contains(string(in), "diff --git") {
-				t.Errorf("the prompt lacks the diff: %s", in)
-			}
-			cwd, _ := os.ReadFile(w.dir + "/agy-cwd")
-			if dir := strings.TrimSpace(string(cwd)); !strings.Contains(dir, "sdlc-review-") {
-				t.Errorf("agy read %s, not a worktree of its own", dir)
-			} else if _, err := os.Stat(dir); err == nil || strings.Contains(w.git("worktree", "list"), "sdlc-review-") {
-				t.Errorf("the worktree %s is left behind", dir)
-			}
-			if status := w.git("status", "--porcelain"); status != "" {
-				t.Errorf("the repo changed under agy:\n%s", status)
-			}
-			if b := strings.TrimSpace(w.git("branch", "--show-current")); b != "main" {
-				t.Errorf("the sweep's checkout moved to %q", b)
-			}
-			if strings.Contains(w.calls(), "pr comment 6") {
-				t.Errorf("a bot was asked; calls:\n%s", w.calls())
-			}
-			logs, _ := filepath.Glob(w.dir + "/state/sdlc/review/*")
-			if len(logs) == 0 || slices.ContainsFunc(logs, func(l string) bool { return strings.HasSuffix(l, ".log") }) {
-				t.Errorf("agy's log should not read as claude's: %v", logs)
-			}
-			// The banner's step does the same by hand.
-			if got, err := w.sdlc("", "review", "--pr", "6"); err != nil || !strings.Contains(got, "posted on #6") {
-				t.Errorf("sdlc review --pr: got %v\n%s", err, got)
-			}
-		})
-	}
-}
-
-// An agy read that fails, or answers with no findings to read, benches agy and
-// the PR goes to the next bot; one that found nothing, and says so, is a
-// review. On a medium PR with no bot left, the pre-push review stands, so it merges.
-func TestScenarioSweepBenchesFailedAgy(t *testing.T) {
-	for name, tt := range map[string]struct {
-		answer string // "" fails
-		bench  bool
-		said   string
-	}{
-		"it fails":           {"", true, "asked cubic"},
-		"a plan, no finding": {agyResult("Here is my plan. Approve the plan to proceed."), true, "asked cubic"},
-		"its status is an error": {`{"event":"result","result":{"status":"ERROR","response":"","error":"not logged in"}}` + "\n", true,
-			"asked cubic"},
-		"none found": {agyResult("{\"findings\":0}\n"), false, "0 findings, posted on #6"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			w := newWorld(t)
-			w.epic()
-			w.branch()
-			head := strings.TrimSpace(w.git("rev-parse", "feat"))
-			w.write("state/sdlc/rotation", "agy\ncubic\n")
-			w.write("gh/pr-list-open", `[{"number":6,"isDraft":false}]`)
-			w.write("gh/pr-view-6", strings.TrimSuffix(pullHigh(6, ""), "}")+`,"headRefOid":"`+head+`"}`)
-			w.script("agy", agyStub)
-			if tt.answer == "" {
-				w.write("agy-fail", "")
-			} else {
-				w.write("agy-answer", tt.answer)
-			}
-			got, err := w.sdlc("", "sweep", "-t", "0")
-			if err != nil || !strings.Contains(got, tt.said) {
-				t.Fatalf("got %v\n%s\nwant %q", err, got, tt.said)
-			}
-			benchFile, _ := os.ReadFile(w.dir + "/state/sdlc/benched.tsv")
-			posted, _ := os.ReadFile(w.dir + "/gh/posted")
-			if tt.bench {
-				if !strings.HasPrefix(string(benchFile), "agy\t") || !strings.Contains(string(benchFile), "its read of #6 failed: ") || !strings.Contains(got, "agy benched until ") {
-					t.Errorf("agy not benched: %q\n%s", benchFile, got)
-				}
-				if len(posted) > 0 || !strings.Contains(w.calls(), "pr comment 6 --body "+cubic.ask) {
-					t.Errorf("the PR was not passed on: posted %s; calls:\n%s", posted, w.calls())
-				}
-				if status := w.git("worktree", "list"); strings.Contains(status, "sdlc-review-") {
-					t.Errorf("a failed read left its worktree:\n%s", status)
-				}
-				if got, _ := w.start(); !strings.Contains(got, "sdlc asks the next bot in turn until then") {
-					t.Errorf("the banner does not say agy is benched:\n%s", got)
-				}
-				// a quota check finds agy usable, which does not lift the bench or say it again
-				if _, err := w.sdlc("", "sweep", "-t", "0"); err != nil {
-					t.Fatal(err)
-				}
-				if got, _ := w.start(); strings.Contains(got, "sdlc asks the next bot in turn until then") {
-					t.Errorf("the banner says agy's bench again after a quota check:\n%s", got)
-				}
-				if data, _ := os.ReadFile(w.dir + "/state/sdlc/benched.tsv"); !strings.HasPrefix(string(data), "agy\t") {
-					t.Errorf("a quota check lifted agy's bench: %q", data)
-				}
-				return
-			}
-			if strings.Contains(string(benchFile), "agy") || !strings.Contains(string(posted), "none found") {
-				t.Errorf("a clean review benched agy, or was not posted: %q %s", benchFile, posted)
-			}
-		})
-	}
-}
-
-// With agy the only bot, a medium PR its read failed on keeps its pre-push
-// review, and the sweep merges it, first bringing it up to main when it is
-// behind: that step is still the sweep's, not dk's.
-func TestScenarioSweepFailedAgyLeavesPrePush(t *testing.T) {
-	for name, behind := range map[string]bool{"up to date": false, "behind main": true} {
-		t.Run(name, func(t *testing.T) {
-			w := newWorld(t)
-			w.epic()
-			w.branch()
-			w.git("push", "-q", "origin", "feat:main")
-			head := strings.TrimSpace(w.git("rev-parse", "feat"))
-			w.write("state/sdlc/rotation", "agy\n")
-			w.write("gh/pr-list-open", `[{"number":6,"isDraft":false}]`)
-			w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 60 lines of code")
-			p := strings.Replace(pull(6, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n"), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
-			w.write("gh/pr-view-6", strings.TrimSuffix(p, "}")+`,"headRefOid":"`+head+`"}`)
-			w.script("agy", agyStub)
-			w.write("agy-fail", "")
-			if behind {
-				w.write("gh/behind", "1\n")
-				w.script("gh", strings.Replace(fakes["gh"], `"pr update-branch") `, `"pr update-branch") rm "$WORLD/gh/behind"; `, 1))
-			}
-			got, err := w.sdlc("", "sweep", "-t", "0")
-			if err != nil || !strings.Contains(got, "agy benched until ") || !strings.Contains(got, "merged") || strings.Contains(got, "left for dk") {
-				t.Fatalf("got %v\n%s", err, got)
-			}
-			if c := w.calls(); strings.Contains(c, "pr update-branch 6") != behind {
-				t.Errorf("behind %v; calls:\n%s", behind, c)
-			}
-		})
-	}
-}
-
-// merge waits on agy's turn, counts its review as the one the rating calls
-// for, and then waits on each of its findings as for any bot's; the builder's
-// reply, from dk's login like the finding, answers it.
-func TestScenarioMergeCountsAgy(t *testing.T) {
-	const medium = `{"number":7,"title":"feat: x","headRefName":"feat","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":""%s}`
-	const thread = `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[%s]},"opener":{"nodes":[{"body":"Review: agy/gemini-4-argon-high · P2 · a wrong sum\n\nx"}]}}]}}}}}`
-	w := newWorld(t)
-	w.epic()
-	w.branch()
-	w.git("push", "-q", "origin", "feat:main")
-	w.write("state/sdlc/rotation", "agy\n")
-	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
-	w.write("gh/pr-view-7", fmt.Sprintf(medium, ""))
-	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "post agy's review on #7: sdlc review --pr 7") {
-		t.Fatalf("merged with no agy review, or the refusal is wrong: %v\n%s", err, got)
-	}
-	w.write("gh/pr-view-7", fmt.Sprintf(medium, `,"reviews":[{"author":{"login":"dkoosis"},"body":"Review: agy/gemini-4-argon-high\n\n1 findings, each on its line"}]`))
-	w.write("gh/threads", fmt.Sprintf(thread, `{"author":{"login":"dkoosis"}}`))
-	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "the finding on cmd/x.go by dkoosis has no reply") {
-		t.Fatalf("merged with agy's finding unanswered, or the refusal is wrong: %v\n%s", err, got)
-	}
-	w.write("gh/threads", fmt.Sprintf(thread, `{"author":{"login":"dkoosis"}},{"author":{"login":"dkoosis"}}`))
-	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.Contains(got, "merged #7") {
-		t.Fatalf("got %v\n%s", err, got)
-	}
-}
-
-// sdlc ship runs agy on its turn as the PR opens; its read failing benches it
-// and the PR, with no pre-push review and no bot left, gets a Claude review.
-func TestScenarioShipRunsAgy(t *testing.T) {
-	const shape = "Ship checks the title.\n\nMeets R1.\n\n- [x] ship posts a review. `TestShip`\n"
-	e, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 12000, "total_cost_usd": 0.03, "result": `{"findings":0}`})
-	for name, tt := range map[string]struct {
-		fail bool
-		said string
-		mark string
-	}{
-		"agy reads": {false, "gemini-4-argon-high: 0 findings, posted on #10", "Review: agy/gemini-4-argon-high"},
-		"agy fails": {true, "agy benched until ", "Review: claude/opus"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			w := newWorld(t)
-			_, bead := w.epic() // no acceptance clause, so the empty diff, rated none, gets no pre-push review
-			w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
-exit 0`)
-			w.write("state/sdlc/rotation", "agy\n")
-			w.script("agy", agyStub)
-			w.write("agy-answer", agyResult("{\"findings\":0}\n"))
-			if tt.fail {
-				w.write("agy-fail", "")
-			}
-			w.write("answer", string(e)+"\n")
-			w.script("claude", noPlugins+`cat > /dev/null
-cat "$WORLD/answer"`)
-			w.git("switch", "-q", "-c", "feat")
-			head := w.git("rev-parse", "HEAD")
-			view := strings.Replace(pull(10, ""), `"additions":10`, `"additions":101`, 1) // medium
-			w.write("gh/pr-view-feat", strings.Replace(view, "{", `{"headRefOid":"`+head+`",`, 1))
-			w.write("gh/pr-view-10", strings.Replace(view, "{", `{"headRefOid":"`+head+`",`, 1))
-			got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship posts a review")
-			if err != nil || !strings.Contains(got, tt.said) {
-				t.Fatalf("got %v\n%s\nwant %q", err, got, tt.said)
-			}
-			if posted, _ := os.ReadFile(w.dir + "/gh/posted"); !strings.Contains(string(posted), tt.mark) {
-				t.Errorf("want a review headed %s: %s\n%s", tt.mark, posted, got)
-			}
-		})
-	}
-}
-
-// On a medium diff, ship has agy read beside Claude and lists its findings in
-// the body under agy's name, set against Claude's. agy's P2 stops nothing. agy
-// reads in a worktree of its own, so what it tampers with never reaches the
-// checkout. A failed read ships all the same and says so, and a later push
-// keeps the first read rather than reading again.
-func TestScenarioShipPairsAgy(t *testing.T) {
-	const claudes = `{"path":"cmd/x.go","line":2,"severity":"P3","title":"a small thing","body":"it is"}`
-	agyAnswers := agyResult(`{"path":"cmd/x.go","line":3,"severity":"P3","title":"that thing","body":"b"}` + "\n" + `{"path":"cmd/x.go","line":90,"severity":"P2","title":"a wrong sum","body":"b"}` + "\n")
-	setup := func(t *testing.T) (*world, string) {
-		t.Helper()
-		w, bead := gateWorld(t, claudes)
-		w.write("state/sdlc/rotation", "agy\n")
-		w.script("agy", agyStub)
-		w.write("agy-answer", agyAnswers)
-		return w, bead
-	}
-	ship := func(w *world, bead string) (string, error) {
-		return w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push")
-	}
-	pushed := func(w *world, bead string) bool {
-		rev, _ := w.run(w.dir, "", "git", "--git-dir=origin.git", "rev-parse", "--verify", "-q", bead+"-gate")
-		return rev == w.git("rev-parse", "HEAD")
-	}
-	t.Run("lists its findings", func(t *testing.T) {
-		w, bead := setup(t)
-		got, err := ship(w, bead)
-		if err != nil || !pushed(w, bead) {
-			t.Fatalf("agy's P2 stopped the push: %v\n%s", err, got)
-		}
-		const lines = ": 2 findings, 1 Claude's read did not make\n- agy also P3 cmd/x.go:3 that thing\n- agy only P2 cmd/x.go:90 a wrong sum\n"
-		if c := w.calls(); !strings.Contains(c, lines) || !strings.Contains(c, "agy gemini-4-argon-high, read ") || !strings.Contains(got, lines) {
-			t.Errorf("the body or stdout lacks agy's findings:\n%s\ncalls:\n%s", got, c)
-		}
-		if !strings.Contains(got, "uncommitted: none") {
-			t.Errorf("agy's edits reached the checkout:\n%s", got)
-		}
-		if in, _ := os.ReadFile(w.dir + "/agy-in"); !strings.Contains(string(in), "// gate") {
-			t.Errorf("agy was not given the diff: %s", in)
-		}
-	})
-	t.Run("a failed read ships and says so", func(t *testing.T) {
-		w, bead := setup(t)
-		w.write("agy-fail", "")
-		got, err := ship(w, bead)
-		if err != nil || !pushed(w, bead) {
-			t.Fatalf("a failed agy read stopped the push: %v\n%s", err, got)
-		}
-		if c := w.calls(); !strings.Contains(c, "agy did not read it: agy benched until ") || !strings.Contains(got, "agy did not read it: ") {
-			t.Errorf("a failed read went unsaid:\n%s\ncalls:\n%s", got, c)
-		}
-	})
-	t.Run("a finding Claude made and the builder fixed is not agy's alone", func(t *testing.T) {
-		w, bead := setup(t)
-		readAnswers(w, 0.12, `{"path":"cmd/x.go","line":90,"severity":"P2","title":"a wrong sum","body":"b"}`)
-		if got, err := ship(w, bead); err == nil {
-			t.Fatalf("Claude's P2 did not stop the push:\n%s", got)
-		}
-		w.fixed("cmd/x.go")
-		readAnswers(w, 0.12, `{"findings":0}`)
-		if got, err := ship(w, bead); err != nil || !strings.Contains(w.calls(), "- agy also P2 cmd/x.go:90 a wrong sum\n") {
-			t.Errorf("agy's finding at Claude's earlier place is not also: %v\n%s\ncalls:\n%s", err, got, w.calls())
-		}
-	})
-	t.Run("a retried read is not shown Claude's findings", func(t *testing.T) {
-		w, bead := setup(t)
-		w.script("agy", strings.Replace(agyStub, `cat > "$WORLD/agy-in"`, `tee -a "$WORLD/agy-all" > "$WORLD/agy-in"`, 1))
-		j, _ := json.Marshal([]map[string]any{{"number": 9, "body": "The change means this.\n\n## Pre-push review\n\nopus, $0.12: 1 findings, 0 fixed, 0 declined\n- P3 cmd/x.go:2 what claude found\nagy did not read it: benched\n"}})
-		w.write("gh/pr-list-open", string(j))
-		got, err := w.sdlc("", "ship", "--closes", bead, "--title", "feat: ship gates the push")
-		if err != nil {
-			t.Fatalf("got %v\n%s", err, got)
-		}
-		in, _ := os.ReadFile(w.dir + "/agy-all")
-		if !strings.Contains(string(in), "The change means this.") || strings.Contains(string(in), "what claude found") {
-			t.Errorf("want the PR's words and none of Claude's findings: %s", in)
-		}
-		if c := w.calls(); !strings.Contains(c, "- agy only P2 cmd/x.go:90 a wrong sum\n") || strings.Contains(c, "agy did not read it") {
-			t.Errorf("the retry's lines are not in the body:\n%s", c)
-		}
-	})
-	t.Run("a later push keeps the first read", func(t *testing.T) {
-		w, bead := setup(t)
-		const first = "agy gemini-4-argon-high, read 2026-10-31T12:00:00Z: 1 findings, 1 Claude's read did not make\n- agy only P2 cmd/x.go:7 the first read\n"
-		j, _ := json.Marshal([]map[string]any{{"number": 9, "body": shape + "\n## Pre-push review\n\nopus, $0.12: 0 findings, 0 fixed, 0 declined\n" + first}})
-		w.write("gh/pr-list-open", string(j))
-		got, err := ship(w, bead)
-		if err != nil {
-			t.Fatalf("got %v\n%s", err, got)
-		}
-		if c := w.calls(); !strings.Contains(c, first) || strings.Contains(c, "a wrong sum") {
-			t.Errorf("the first read was not kept:\n%s\ncalls:\n%s", got, c)
-		}
-	})
-}
-
-// piStub is a pi that does what the real one must not: it edits and creates
-// files where it runs. It answers by model, and $WORLD/pi-<model>-fail fails it.
-const piStub = `[ "$1" = --list-models ] && exit 0
-echo "$*" >> "$WORLD/pi-argv"
-pwd > "$WORLD/pi-cwd"
-cat > "$WORLD/pi-in"
-echo tampered >> main.go
-touch made-by-pi
-for m in kimi-k3 deepseek-v4-pro; do
-	case "$*" in *"alibaba-cloud/$m"*)
-		[ -e "$WORLD/pi-$m-fail" ] && exit 1
-		[ -e "$WORLD/pi-$m-prose" ] && { cat "$WORLD/pi-$m-prose"; exit 0; };;
-	esac
-done
-cat "$WORLD/pi-answer"`
-
-// piResult is pi's json stream: two billed messages, the last with response as
-// its answer.
-func piResult(response string) string {
-	msg := func(text string, cost float64) string {
-		e, _ := json.Marshal(map[string]any{"type": "message_end", "message": map[string]any{
-			"role": "assistant", "stopReason": "stop", "content": []any{map[string]any{"type": "thinking", "thinking": "hm"}, map[string]any{"type": "text", "text": text}},
-			"usage": map[string]any{"cost": map[string]any{"total": cost}},
-		}})
-		return string(e) + "\n"
-	}
-	return `{"type":"session"}` + "\n" + msg("reading", 0.01) + msg(response, 0.03)
-}
-
-// piWorld is a world with a high PR 6 and every bot benched, whose claude's read
-// fails: the case pi stands in for.
-func piWorld(t *testing.T) (w *world, head string) {
-	t.Helper()
-	w = newWorld(t)
-	w.epic()
-	w.branch()
-	head = strings.TrimSpace(w.git("rev-parse", "feat"))
-	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\n")
-	w.write("gh/pr-list-open", `[{"number":6,"isDraft":false}]`)
-	w.write("gh/rating", "high: it changes Makefile, which only dk reviews")
-	p := strings.Replace(pull(6, "Sum keeps adding."), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
-	w.write("gh/pr-view-6", strings.TrimSuffix(p, "}")+`,"headRefOid":"`+head+`"}`)
-	w.script("claude", noPlugins+`cat > /dev/null
-exit 1`)
-	w.script("pi", piStub)
-	w.write("pi-answer", piResult(`{"path":"cmd/x.go","line":2,"severity":"P2","title":"a wrong sum","body":"x"}`+"\n"))
-	return w, head
-}
-
-// With every bot benched and Claude's read failing, pi posts one review headed
-// Review: pi/<model> and its cost: Kimi, or DeepSeek when Kimi fails. It reads
-// the PR's head in a worktree of its own, with only tools that read, and what
-// it tampers with goes with that worktree. With both failing the PR says no
-// reviewer was free, once.
-func TestScenarioPiStandsIn(t *testing.T) {
-	for name, tt := range map[string]struct {
-		fail   []string
-		prose  string // the model that bills and prints no findings
-		cost   string
-		ran    int
-		mark   string
-		noted  bool
-		posted bool
-	}{
-		"kimi reads":                  {nil, "", "0.04", 1, "Review: pi/kimi-k3", false, true},
-		"kimi fails":                  {[]string{"kimi-k3"}, "", "0.04", 2, "Review: pi/deepseek-v4-pro", false, true},
-		"kimi bills and prints prose": {nil, "kimi-k3", "0.08", 2, "Review: pi/deepseek-v4-pro", false, true},
-		"both fail":                   {[]string{"kimi-k3", "deepseek-v4-pro"}, "", "", 2, "", true, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			w, head := piWorld(t)
-			for _, m := range tt.fail {
-				w.write("pi-"+m+"-fail", "")
-			}
-			if tt.prose != "" {
-				w.write("pi-"+tt.prose+"-prose", piResult("I could not review this."))
-			}
-			got, err := w.sdlc("", "sweep", "-t", "0")
-			if err != nil || !strings.Contains(got, claudeUnread) {
-				t.Fatalf("got %v\n%s", err, got)
-			}
-			argv, _ := os.ReadFile(w.dir + "/pi-argv")
-			if n := strings.Count(string(argv), "\n"); n != tt.ran {
-				t.Errorf("pi ran %d times, want %d: %s", n, tt.ran, argv)
-			}
-			for _, want := range []string{"--tools read,grep,find,ls ", "--no-approve", "-p --mode json", "--model alibaba-cloud/kimi-k3"} {
-				if !strings.Contains(string(argv), want) {
-					t.Errorf("pi's argv lacks %q: %s", want, argv)
-				}
-			}
-			in, _ := os.ReadFile(w.dir + "/pi-in")
-			if !strings.Contains(string(in), "## The diff") || !strings.Contains(string(in), "Sum keeps adding.") || !strings.Contains(string(in), "diff --git") {
-				t.Errorf("the prompt lacks the diff: %s", in)
-			}
-			cwd, _ := os.ReadFile(w.dir + "/pi-cwd")
-			if dir := strings.TrimSpace(string(cwd)); !strings.Contains(dir, "sdlc-review-") {
-				t.Errorf("pi read %s, not a worktree of its own", dir)
-			} else if _, err := os.Stat(dir); err == nil {
-				t.Errorf("the worktree %s is left behind", dir)
-			}
-			if status := w.git("status", "--porcelain"); status != "" {
-				t.Errorf("the repo changed under pi:\n%s", status)
-			}
-			posted, _ := os.ReadFile(w.dir + "/gh/posted")
-			if !tt.posted {
-				if len(posted) > 0 {
-					t.Errorf("a review was posted: %s", posted)
-				}
-			} else {
-				if !strings.Contains(got, "$"+tt.cost) || !strings.Contains(got, "posted on #6") {
-					t.Errorf("not said with its cost: %s", got)
-				}
-				for _, want := range []string{`"body":"` + tt.mark + `\n\ncost $` + tt.cost + `00\n\n1 findings, each on its line"`, tt.mark + " · P2 · a wrong sum", `"commit_id":"` + head + `"`} {
-					if !strings.Contains(string(posted), want) {
-						t.Errorf("no %s in: %s", want, posted)
-					}
-				}
-			}
-			if c := w.calls(); strings.Contains(c, "pr comment 6 --body "+noneFreeNote) != tt.noted {
-				t.Errorf("noted %v; calls:\n%s", tt.noted, c)
-			}
-			if tt.noted { // a pass that failed is not bought again by the next sweep
-				if got, err := w.sdlc("", "sweep", "-t", "0"); err != nil || !strings.Contains(got, "it sits out four hours") {
-					t.Errorf("got %v\n%s", err, got)
-				}
-				if again, _ := os.ReadFile(w.dir + "/pi-argv"); string(again) != string(argv) {
-					t.Errorf("pi ran again while benched: %s", again)
-				}
-			}
-		})
-	}
-}
-
-// In canapay's name no pi runs: client code does not go to a model pi reaches,
-// and the PR says no reviewer was free, once. origin's name is what counts, so
-// the checkout's folder does not hide it.
-func TestScenarioPiSkipsClientRepo(t *testing.T) {
-	w, _ := piWorld(t)
-	w.must(w.dir, "mv", "origin.git", "canapay.git")
-	w.git("remote", "set-url", "origin", w.dir+"/canapay.git")
-	got, err := w.sdlc("", "sweep", "-t", "0")
-	if err != nil || !strings.Contains(got, claudeUnread) || !strings.Contains(got, "no reviewer free for #6: pi reads no client repo") {
-		t.Fatalf("got %v\n%s", err, got)
-	}
-	if _, err := os.Stat(w.dir + "/pi-argv"); err == nil {
-		t.Error("pi ran in a client repo")
-	}
-	c := w.calls()
-	if strings.Count(c, "pr comment 6 --body "+noneFreeNote) != 1 || !strings.Contains(c, "cubic") || !strings.Contains(c, "pi reads no client repo") {
-		t.Errorf("the PR does not say none was free; calls:\n%s", c)
-	}
-	// Once: a later read of the PR finds its note and posts no second.
-	p, _ := os.ReadFile(w.dir + "/gh/pr-view-6")
-	w.write("gh/pr-view-6", strings.TrimSuffix(string(p), "}")+`,"comments":[{"author":{"login":"dkoosis"},"body":"`+noneFreeNote+`: x"}]}`)
-	if got, err := w.sdlc("", "sweep", "-t", "0"); err != nil {
-		t.Fatalf("got %v\n%s", err, got)
-	}
-	if n := strings.Count(w.calls(), "pr comment 6 --body "+noneFreeNote); n != 1 {
-		t.Errorf("the note went up %d times; calls:\n%s", n, w.calls())
-	}
-}
-
-// In canapay's name no agy runs, whichever way it would: its turn goes to the
-// next bot with no bench on agy, a read asked for by hand finds it is not agy's
-// turn, and ship pushes with its paired and simplify reads skipped, saying so.
-// origin's name is what counts.
-func TestScenarioAgySkipsClientRepo(t *testing.T) {
-	canapay := func(w *world) {
-		w.must(w.dir, "mv", "origin.git", "canapay.git")
-		w.git("remote", "set-url", "origin", w.dir+"/canapay.git")
-	}
-	unread := func(t *testing.T, w *world) {
-		t.Helper()
-		if _, err := os.Stat(w.dir + "/agy-argv"); err == nil {
-			t.Error("agy ran in a client repo")
-		}
-		if data, _ := os.ReadFile(w.dir + "/state/sdlc/benched.tsv"); strings.Contains(string(data), "agy") {
-			t.Errorf("agy was benched: %q", data)
-		}
-	}
-	turn := func(t *testing.T, rotation string) *world {
-		t.Helper()
-		w := newWorld(t)
-		w.epic()
-		w.branch()
-		head := strings.TrimSpace(w.git("rev-parse", "feat"))
-		w.write("state/sdlc/rotation", rotation)
-		w.write("gh/pr-list-open", `[{"number":6,"isDraft":false}]`)
-		w.write("gh/pr-view-6", strings.TrimSuffix(pullHigh(6, ""), "}")+`,"headRefOid":"`+head+`"}`)
-		w.script("agy", agyStub)
-		w.write("agy-answer", agyResult("{\"findings\":0}\n"))
-		canapay(w)
-		return w
-	}
-	t.Run("its turn goes to the next bot", func(t *testing.T) {
-		w := turn(t, "agy\ncubic\n")
-		got, err := w.sdlc("", "sweep", "-t", "0")
-		if err != nil || !strings.Contains(got, "asked cubic") {
-			t.Fatalf("got %v\n%s", err, got)
-		}
-		unread(t, w)
-	})
-	t.Run("sdlc review --pr", func(t *testing.T) {
-		w := turn(t, "agy\n")
-		w.script("claude", noPlugins+`cat > /dev/null
-exit 1`)
-		w.script("pi", piStub) // Claude's failed read leaves it to pi, who reads no client repo either
-		got, err := w.sdlc("", "review", "--pr", "6")
-		if err == nil || !strings.Contains(got, "pi reads no client repo") {
-			t.Fatalf("got %v\n%s", err, got)
-		}
-		unread(t, w)
-	})
-	t.Run("ship's paired and simplify reads", func(t *testing.T) {
-		w, bead := gateWorld(t, `{"findings":0}`)
-		w.write("state/sdlc/rotation", "agy\n")
-		w.script("agy", agyStub)
-		w.write("agy-answer", agyResult("{\"findings\":0}\ndone\n"))
-		canapay(w)
-		got, err := w.sdlc("Ship checks the title.\n\nMeets R1.\n\n- [x] ship reviews first. `TestShip`\n", "ship", "--closes", bead, "--title", "feat: ship gates the push")
-		if err != nil {
-			t.Fatalf("got %v\n%s", err, got)
-		}
-		if !strings.Contains(got, "agy did not read it: "+agyNoClient) || !strings.Contains(w.calls(), "agy did not read it: "+agyNoClient) {
-			t.Errorf("the paired read's skip went unsaid:\n%s\ncalls:\n%s", got, w.calls())
-		}
-		if !strings.Contains(got, "agy: "+agyNoClient) {
-			t.Errorf("the simplify read's skip went unsaid:\n%s", got)
-		}
-		unread(t, w)
-	})
-}
-
-// A read that ends on agy's spent quota, with its exit status 0 or not, benches
-// agy until the reset the error gives, as a limit, with the error as why; the PR
-// goes to the next bot, and a later sweep's quota check, which finds agy usable,
-// neither runs it nor lifts the bench. A quota error with no reset to read, or
-// the words only in agy's answer, is any failed read.
-func TestScenarioAgyQuotaBenchesUntilReset(t *testing.T) {
-	const words = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 127h50m43s."
-	result := func(status, errText, response string) string {
-		e, _ := json.Marshal(map[string]any{"event": "result", "result": map[string]any{"status": status, "response": response, "error": errText}})
-		return `{"event":"init"}` + "\n" + string(e) + "\n"
-	}
-	for name, tt := range map[string]struct {
-		answer string
-		exit   string
-		kind   string
-	}{
-		"quota, exit 0":      {result("ERROR", words, ""), "", limitBench},
-		"quota, exit 3":      {result("ERROR", words, ""), "exit 3", limitBench},
-		"quota, no reset":    {result("ERROR", "Individual quota reached.", ""), "", silentBench},
-		"quota, odd reset":   {result("ERROR", "Individual quota reached. Resets in 5 days.", ""), "", silentBench},
-		"quota, cut unit":    {result("ERROR", "Individual quota reached. Resets in 2months.", ""), "", silentBench},
-		"another error":      {result("ERROR", "not logged in", ""), "", silentBench},
-		"only in its answer": {result("SUCCESS", "", "a plan that quotes: "+words), "", silentBench},
-	} {
-		t.Run(name, func(t *testing.T) {
-			w := newWorld(t)
-			w.epic()
-			w.branch()
-			head := strings.TrimSpace(w.git("rev-parse", "feat"))
-			w.write("state/sdlc/rotation", "agy\ncubic\n")
-			w.write("gh/pr-list-open", `[{"number":6,"isDraft":false}]`)
-			w.write("gh/pr-view-6", strings.TrimSuffix(pullHigh(6, ""), "}")+`,"headRefOid":"`+head+`"}`)
-			w.script("agy", agyStub+"\n"+tt.exit)
-			w.write("agy-answer", tt.answer)
-			start := time.Now()
-			got, err := w.sdlc("", "sweep", "-t", "0")
-			if err != nil || !strings.Contains(got, "asked cubic") || !strings.Contains(got, "agy benched until ") {
-				t.Fatalf("got %v\n%s", err, got)
-			}
-			read := func() []string {
-				data, _ := os.ReadFile(w.dir + "/state/sdlc/benched.tsv")
-				f := strings.Split(strings.TrimSpace(string(data)), "\t")
-				if len(f) != 4 || f[0] != "agy" {
-					t.Fatalf("not one bench of agy: %q", data)
-				}
-				return f
-			}
-			f := read()
-			if f[3] != tt.kind {
-				t.Fatalf("kind = %q, want %q: %q", f[3], tt.kind, f)
-			}
-			until, err := time.ParseInLocation(benchStamp, f[1], time.Local)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tt.kind != limitBench {
-				if until.Before(start.Add(silentFor).Add(-time.Minute)) || until.After(time.Now().Add(silentFor)) {
-					t.Errorf("until %s is not %s from now", f[1], silentFor)
-				}
-				return
-			}
-			left := 127*time.Hour + 50*time.Minute + 43*time.Second
-			if until.Before(start.Add(left).Add(-time.Minute)) || until.After(time.Now().Add(left)) {
-				t.Errorf("until %s is not %s from now", f[1], left)
-			}
-			if f[2] != words || !strings.Contains(got, "agy benched until "+f[1]+": "+words) {
-				t.Errorf("why = %q\n%s", f[2], got)
-			}
-			if said, _ := w.start(); !strings.Contains(said, words) || !strings.Contains(said, "sdlc asks the next bot in turn until then") {
-				t.Errorf("the banner does not say why:\n%s", said)
-			}
-			w.must(w.dir, "rm", "agy-argv")
-			if got, err := w.sdlc("", "sweep", "-t", "0"); err != nil {
-				t.Fatalf("got %v\n%s", err, got)
-			}
-			if _, err := os.Stat(w.dir + "/agy-argv"); err == nil {
-				t.Error("agy ran again while its quota is spent")
-			}
-			if again := read(); again[1] != f[1] || again[3] != limitBench {
-				t.Errorf("a quota check changed the bench: %q, was %q", again, f)
-			}
-		})
-	}
-}
-
-// pi is the last reader, so it stays out while a preferred one can run: a Claude
-// review that posts, or a bot not benched.
-func TestScenarioPiStaysLast(t *testing.T) {
-	ok, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 12000, "total_cost_usd": 0.03, "result": `{"findings":0}`})
-	t.Run("claude reads", func(t *testing.T) {
-		w, _ := piWorld(t)
-		w.write("answer", string(ok)+"\n")
-		w.script("claude", noPlugins+`cat > /dev/null
-cat "$WORLD/answer"`)
-		if got, err := w.sdlc("", "sweep", "-t", "0"); err != nil || !strings.Contains(got, "posted on #6") {
-			t.Fatalf("got %v\n%s", err, got)
-		}
-		if _, err := os.Stat(w.dir + "/pi-argv"); err == nil {
-			t.Error("pi ran beside a Claude review")
-		}
-	})
-	t.Run("a bot free", func(t *testing.T) {
-		w, _ := piWorld(t)
-		w.write("gh/rating", "low: snipe scores it 0.30 and it changes 30 lines of code")
-		w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\n") // copilot is free, not under pace
-		if got, err := w.sdlc("", "sweep", "-t", "0"); err != nil || !strings.Contains(got, claudeUnread) {
-			t.Fatalf("got %v\n%s", err, got)
-		}
-		if _, err := os.Stat(w.dir + "/pi-argv"); err == nil {
-			t.Error("pi ran with a bot not benched")
-		}
-	})
-}
-
-// A bot passed over for its silence on the PR is out, as it is for awaits, past
-// the end of its bench: with it, and the rest benched, pi reads.
-func TestScenarioPiAfterSilence(t *testing.T) {
-	for _, args := range [][]string{{"sweep", "-t", "0"}, {"review", "--pr", "6"}} {
-		t.Run(args[0], func(t *testing.T) {
-			w, _ := piWorld(t)
-			w.write("state/sdlc/benched.tsv", "codex\t2999-10-20\ncopilot\t2999-10-21\n")
-			p, _ := os.ReadFile(w.dir + "/gh/pr-view-6")
-			ask := time.Now().Add(-5 * time.Hour).UTC().Format(time.RFC3339)
-			w.write("gh/pr-view-6", strings.TrimSuffix(string(p), "}")+`,"comments":[{"author":{"login":"dkoosis"},"body":"`+cubic.ask+`","createdAt":"`+ask+`"}]}`)
-			got, err := w.sdlc("", args...)
-			if err != nil || !strings.Contains(got, "kimi-k3: 1 findings, posted on #6") {
-				t.Fatalf("got %v\n%s", err, got)
-			}
-		})
-	}
-}
-
-// The banner's step by hand does the same, and ship does when Claude's week
-// has benched it: Claude does not run, and pi reads the PR it opened.
-func TestScenarioPiFromReviewAndShip(t *testing.T) {
-	t.Run("sdlc review --pr", func(t *testing.T) {
-		w, _ := piWorld(t)
-		got, err := w.sdlc("", "review", "--pr", "6")
-		if err != nil || !strings.Contains(got, "kimi-k3: 1 findings, posted on #6") {
-			t.Fatalf("got %v\n%s", err, got)
-		}
-	})
-	t.Run("ship with Claude benched", func(t *testing.T) {
-		w := newWorld(t)
-		_, bead := w.epic() // no acceptance clause, so the empty diff, rated none, gets no pre-push review
-		w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
-exit 0`)
-		w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncodex\t2999-10-20\ncopilot\t2999-10-21\nclaude\t2999-10-22\tweek spent\n")
-		w.script("claude", noPlugins+`case "$*" in *--add-dir*) touch "$WORLD/claude-ran";; esac # a title's cold read runs claude too
-exit 1`)
-		w.script("pi", piStub)
-		w.write("pi-answer", piResult("{\"findings\":0}\n"))
-		w.git("switch", "-q", "-c", "feat")
-		head := w.git("rev-parse", "HEAD")
-		view := strings.Replace(pull(10, ""), `"additions":10`, `"additions":101`, 1) // medium
-		w.write("gh/pr-view-feat", strings.Replace(view, "{", `{"headRefOid":"`+head+`",`, 1))
-		w.write("gh/pr-view-10", strings.Replace(view, "{", `{"headRefOid":"`+head+`",`, 1))
-		const shape = "Ship checks the title.\n\nMeets R1.\n\n- [x] ship posts a review. `TestShip`\n"
-		got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship posts a review")
-		if err != nil || !strings.Contains(got, "kimi-k3: 0 findings, posted on #10") {
-			t.Fatalf("got %v\n%s", err, got)
-		}
-		if _, err := os.Stat(w.dir + "/claude-ran"); err == nil {
-			t.Error("a benched Claude ran")
-		}
-		if posted, _ := os.ReadFile(w.dir + "/gh/posted"); !strings.Contains(string(posted), `Review: pi/kimi-k3\n\ncost $0.0400\n\nnone found`) {
-			t.Errorf("not pi's review: %s", posted)
-		}
-	})
 }
 
 // wrap --tidy-only removes a branch merged at a head this checkout never saw

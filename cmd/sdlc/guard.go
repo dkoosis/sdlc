@@ -83,7 +83,7 @@ func secretCommand(cmd string) string {
 }
 
 // secretIn is the first path that names a secrets file: .env and its
-// variants (not the examples), .envrc, keys, and codex's auth.json.
+// variants (not the examples), .envrc, keys, and the Codex CLI's auth.json.
 // A key file has a name before its suffix: the bare suffix is how jq names
 // a field.
 func secretIn(paths []string) string {

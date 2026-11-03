@@ -76,23 +76,18 @@ func TestMonthWindow(t *testing.T) {
 // 31-day month, is on pace to run out and names the day, and still does on
 // the 20th with no new check: the pace is as of the check. Checked on the
 // 20th it is not, and only --outcomes (all) shows its pace. After the
-// reset, the old check has no pace. codex, half through a week that resets
-// on the 25th, has no pace at all: its windows are not a month.
+// reset, the old check has no pace.
 func TestPaces(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
 	t.Setenv("PATH", dir)
 	t.Setenv("HOME", dir)
 	fakeBin(t, dir, "gh", `echo '{"copilot_plan":"individual","quota_reset_date":"2026-11-01","quota_snapshots":{"premium_interactions":{"entitlement":300,"remaining":150,"percent_remaining":50}}}'`)
-	must(t, os.MkdirAll(filepath.Join(dir, ".codex"), 0o755))
-	must(t, os.WriteFile(filepath.Join(dir, ".codex", "auth.json"), []byte(`{"tokens":{"access_token":"a","account_id":"b"}}`), 0o644))
 	reset := time.Date(2026, 11, 1, 0, 0, 0, 0, time.Local).Format(time.RFC3339)
-	week := strconv.FormatInt(time.Date(2026, 10, 25, 12, 0, 0, 0, time.Local).Unix(), 10)
 	fake := map[string]string{
 		"keyring": "echo k",
 		"curl": `case "$*" in
 *get_subscription*) printf 'HTTP/1.1 200 OK\r\n\r\n{"result":{"structuredContent":{"plan":"pro","status":"active","reviewUsage":{"used":5,"limit":10,"resetsAt":"` + reset + `"}}}}' ;;
-*wham/usage*) printf '{"plan_type":"plus","rate_limit":{"limit_reached":false,"secondary_window":{"used_percent":50,"reset_at":` + week + `}}}' ;;
 *) printf 'HTTP/1.1 200 OK\r\n\r\n{}' ;;
 esac`,
 	}
@@ -142,7 +137,7 @@ func writeQuotas(t *testing.T, lines ...string) {
 
 // A bot has headroom when its last check found it usable and under pace:
 // on the 11th of a 30-day month, a third gone, 20% used is under and 50%
-// over. An idle codex has headroom though its window starts at the check;
+// over. An idle bot has headroom though its window starts at the check;
 // unknown, benched, a reset past and no window give none (sdlc-7uxt).
 func TestHeadroom(t *testing.T) {
 	at := time.Date(2026, 11, 11, 0, 0, 0, 0, time.UTC)
@@ -153,14 +148,14 @@ func TestHeadroom(t *testing.T) {
 	writeQuotas(t,
 		line("cubic", "usable", "0.2", month),
 		line("copilot", "usable", "0.5", month),
-		line("codex", "usable", "0", at.Add(5*time.Hour).Format(time.RFC3339)+"\tpage\t18000"),
+		line("idle", "usable", "0", at.Add(5*time.Hour).Format(time.RFC3339)+"\tpage\t18000"),
 		line("claude", "unknown", "0.1", month),
 		line("surmado", "benched", "0.1", month),
 		line("coderabbit", "usable", "0.1", "2026-12-01T00:00:00Z\tpage\t"),
 		line("old", "usable", "0.1", "2026-11-10T00:00:00Z\tpage\t2592000"),
 	)
 	got := headroom(at.Add(time.Hour))
-	want := map[string]bool{"cubic": true, "codex": true}
+	want := map[string]bool{"cubic": true, "idle": true}
 	if !maps.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
@@ -179,7 +174,7 @@ func TestOrdinal(t *testing.T) {
 // share is as of that log. A spent window benches it until the day after
 // it resets; no log is unknown. quota.tsv then has a claude line with a
 // share and a reset day, and every line ends in its bot's usage page
-// (sdlc-c6t.6). Its week gets no month's pace, as codex's does not.
+// (sdlc-c6t.6). Its week gets no month's pace.
 func TestClaudeQuota(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
@@ -218,7 +213,7 @@ func TestClaudeQuota(t *testing.T) {
 	must(t, err)
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	for _, line := range lines {
-		if f := strings.Split(line, "\t"); len(f) != 9 || f[7] != page(f[0]) || f[0] != agy.name && !strings.HasPrefix(f[7], "https://") {
+		if f := strings.Split(line, "\t"); len(f) != 9 || f[7] != page(f[0]) || !strings.HasPrefix(f[7], "https://") {
 			t.Errorf("no usage page on %q", line)
 		}
 	}
@@ -295,60 +290,6 @@ func TestCubicChangedReply(t *testing.T) {
 		if q := cubicQuota(context.Background(), cubic, time.Now()); q.state != "unknown" {
 			t.Errorf("%s: got %s, %q, want unknown", sub, q.state, q.why)
 		}
-	}
-}
-
-// codex under its limit is usable, with the share used of the window most
-// ahead of its pace and its reset (sdlc-u5x, sdlc-7uxt); a reply with no
-// limit_reached is unknown, never usable.
-func TestCodexQuota(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("HOME", dir)
-	must(t, os.MkdirAll(filepath.Join(dir, ".codex"), 0o755))
-	must(t, os.WriteFile(filepath.Join(dir, ".codex", "auth.json"), []byte(`{"tokens":{"access_token":"a","account_id":"b"}}`), 0o644))
-	fakeBins(t, dir, map[string]string{"curl": `cat > /dev/null; printf '%s' "$REPLY"`})
-	for reply, want := range map[string]string{
-		`{"plan_type":"plus","rate_limit":{"limit_reached":false,"primary_window":{"used_percent":40,"reset_at":1}}}`: "usable",
-		`{"plan_type":"plus","rate_limit":{"primary_window":{"used_percent":40,"reset_at":1}}}`:                       "unknown",
-		`{"plan_type":"plus","usage":{"reached":false}}`:                                                              "unknown",
-	} {
-		t.Setenv("REPLY", reply)
-		if q := codexQuota(context.Background(), codex, time.Now()); q.state != want {
-			t.Errorf("%s: got %s, %q, want %s", reply, q.state, q.why, want)
-		}
-	}
-
-	week := time.Date(2026, 10, 24, 9, 0, 0, 0, time.Local)
-	t.Setenv("REPLY", `{"plan_type":"plus","rate_limit":{"limit_reached":false,"primary_window":{"used_percent":12,"reset_at":1},"secondary_window":{"used_percent":37,"reset_at":`+strconv.FormatInt(week.Unix(), 10)+`}}}`)
-	if q := codexQuota(context.Background(), codex, time.Now()); q.state != "usable" || q.used != 0.37 || q.resets != week.Format(time.RFC3339) || q.window != 0 {
-		t.Errorf("under the limit: got %s, used %g, resets %q, window %d; want usable, used 0.37, resets 2026-10-24 09:00, no window", q.state, q.used, q.resets, q.window)
-	}
-
-	// the window furthest ahead of its pace is recorded, not the fuller: a
-	// week 60% used a day in runs out before 5 hours 70% used with half an
-	// hour left, so headroom sees the week (sdlc-7uxt)
-	t.Setenv("REPLY", `{"plan_type":"plus","rate_limit":{"limit_reached":false,"primary_window":{"used_percent":70,"limit_window_seconds":18000,"reset_after_seconds":1800},"secondary_window":{"used_percent":60,"limit_window_seconds":604800,"reset_after_seconds":518400}}}`)
-	if q := codexQuota(context.Background(), codex, week); q.used != 0.6 || q.window != 604800 {
-		t.Errorf("a week ahead of pace beside a fuller 5 hours: got used %g, window %d; want the week's 0.6 and 604800", q.used, q.window)
-	}
-
-	// a window with no used_percent gives no share, not none used, so the
-	// line has no reset and headroom finds none (cubic on #336)
-	t.Setenv("REPLY", `{"plan_type":"plus","rate_limit":{"limit_reached":false,"primary_window":{"limit_window_seconds":18000,"reset_after_seconds":1800}}}`)
-	if q := codexQuota(context.Background(), codex, week); q.state != "usable" || q.used != 0 || q.resets != "" {
-		t.Errorf("no used_percent: got %s, used %g, resets %q; want usable with no share or reset", q.state, q.used, q.resets)
-	}
-
-	// reset_at absent: reset_after_seconds counts from the read (sdlc quota.tsv
-	// had codex usable with no share or reset day)
-	now := time.Date(2026, 10, 20, 23, 30, 0, 0, time.Local)
-	t.Setenv("REPLY", `{"plan_type":"plus","rate_limit":{"limit_reached":false,"primary_window":{"used_percent":40,"limit_window_seconds":18000,"reset_after_seconds":3600}}}`)
-	if q := codexQuota(context.Background(), codex, now); q.state != "usable" || q.used != 0.4 || q.resets != now.Add(time.Hour).Format(time.RFC3339) || q.window != 18000 {
-		t.Errorf("reset_after_seconds only: got %s, used %g, resets %q, window %d; want usable, used 0.4, resets an hour on, window 18000", q.state, q.used, q.resets, q.window)
-	}
-	t.Setenv("REPLY", `{"plan_type":"plus","rate_limit":{"limit_reached":true,"primary_window":{"used_percent":100,"limit_window_seconds":18000,"reset_after_seconds":3600},"secondary_window":{"used_percent":60,"limit_window_seconds":604800,"reset_after_seconds":86400}}}`)
-	if q := codexQuota(context.Background(), codex, now); q.state != "benched" || q.until != "2026-10-22" || q.window != 18000 {
-		t.Errorf("benched, reset_after_seconds only: got %s, until %q, %q, window %d; want benched until 2026-10-22, the spent window's 18000", q.state, q.until, q.why, q.window)
 	}
 }
 
