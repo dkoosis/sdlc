@@ -1293,41 +1293,44 @@ func rightWork(s sessions, prs []pr, known []bead, now time.Time) measure {
 // prRef finds a PR named in a Next line: #n.
 var prRef = regexp.MustCompile(`#(\d+)`)
 
-// asksMeasure is the questions dk was asked, and the share of them that
-// were unneeded, in the 30 days before now and the 30 before those, over
-// the sessions in s dk was in: not a subagent's or a headless claude's. An
-// unneeded ask is one dk's answer only confirmed (nug 15eb48cf7941), outside
-// a session where sdlc:charter or sdlc:triage ran. It gives counts, never a
-// question's or an answer's text (NFR-11).
+// asksMeasure is dk's replies, and the share of them that only confirmed
+// the recommendation before them, in the 30 days before now and the 30
+// before those, over the sessions in s dk was in: not a subagent's or a
+// headless claude's. A reply in a session where sdlc:charter or sdlc:triage
+// ran never counts as only confirming (nug 15eb48cf7941). It gives counts,
+// never a question's or a reply's text (NFR-11).
 func asksMeasure(s sessions, now time.Time) measure {
 	m := measure{name: "dk asked only when needed"}
-	var asked, unneeded [2]int
+	var replies, unneeded [2]int
 	for i, t := range s.ts {
 		if !s.withDK(i) {
 			continue
 		}
-		for _, a := range t.asks {
+		for _, a := range t.answers {
 			if w := window(a.at, now); w >= 0 {
-				asked[w]++
+				replies[w]++
 				if a.confirm && !t.grilled {
 					unneeded[w]++
 				}
 			}
 		}
 	}
-	if asked[0]+asked[1] == 0 {
-		m.none = "no question to dk in the last 60 days"
-		return m
-	}
-	m.windows(func(w int, span string) string {
-		if asked[w] == 0 {
-			return "no question " + span
-		}
-		return fmt.Sprintf("%d of %d questions unneeded (%d%%) %s", unneeded[w], asked[w], unneeded[w]*100/asked[w], span)
-	})
 	if s.unreadable > 0 {
 		m.note = fmt.Sprintf("%d unreadable transcripts skipped", s.unreadable)
 	}
+	if replies[0]+replies[1] == 0 {
+		m.none = "no reply of dk's in the last 60 days"
+		if m.note != "" {
+			m.none += "; " + m.note
+		}
+		return m
+	}
+	m.windows(func(w int, span string) string {
+		if replies[w] == 0 {
+			return "no reply " + span
+		}
+		return fmt.Sprintf("%d of %d replies only confirmed a recommendation (%d%%) %s", unneeded[w], replies[w], unneeded[w]*100/replies[w], span)
+	})
 	return m
 }
 

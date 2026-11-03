@@ -77,7 +77,7 @@ type transcript struct {
 	next     string
 	nextAt   time.Time
 	first    firstWork
-	asks     []ask
+	answers  []answer
 	grilled  bool
 }
 
@@ -143,10 +143,11 @@ func beadOf(branch string) string {
 	return ""
 }
 
-// ask is a question put to dk: an AskUserQuestion call, or an assistant
-// turn whose last text ends in ? before dk's turn; when, and whether his
-// answer only confirmed it (confirmOnly).
-type ask struct {
+// answer is a reply of dk's: a turn he typed, or his answer to an
+// AskUserQuestion call; when, and whether it only confirmed a
+// recommendation before it (confirmOnly): that call, or assistant text
+// since his last turn that ends in ? or says it recommends.
+type answer struct {
 	at      time.Time
 	confirm bool
 }
@@ -180,8 +181,8 @@ func readTranscript(f string) (transcript, error) {
 		return t, err
 	}
 	byID := map[string]int{}
-	pending := map[string]int{} // an AskUserQuestion call's id to its ask
-	last := ""                  // the last text of the assistant since dk's turn
+	pending := map[string]bool{} // each AskUserQuestion call not yet answered, by id
+	var last asked
 	for line := range strings.Lines(string(src)) {
 		var at time.Time
 		if _, rest, ok := strings.Cut(line, `"timestamp":"`); ok {
@@ -210,7 +211,23 @@ func readTranscript(f string) (transcript, error) {
 			}
 			continue
 		}
-		if strings.Contains(line, `"type":"user"`) && (strings.Contains(line, `"role":"user","content":"`) || len(pending) > 0 || strings.Contains(line, "<command-name>/sdlc:")) {
+		if strings.Contains(line, `"queued_command"`) && strings.Contains(line, `"origin":{"kind":"human"}`) { // a turn dk typed while Claude worked
+			var e struct {
+				Timestamp  string
+				Attachment struct {
+					Type   string
+					Prompt json.RawMessage // a string, or text and image blocks
+				}
+			}
+			if decode(line, &e) == nil && e.Attachment.Type == "queued_command" {
+				if said := toolText(e.Attachment.Prompt); !strings.HasPrefix(said, "<") {
+					at, _ := time.Parse(time.RFC3339, e.Timestamp)
+					t.reply(at, said, &last)
+				}
+			}
+			continue
+		}
+		if strings.Contains(line, `"type":"user"`) && (strings.Contains(line, `"role":"user","content":"`) || strings.Contains(line, `"role":"user","content":[{"type":"text"`) || len(pending) > 0 || strings.Contains(line, "<command-name>/sdlc:")) {
 			t.readTurn(line, pending, &last)
 			continue
 		}
@@ -231,15 +248,14 @@ func readTranscript(f string) (transcript, error) {
 		at, _ = time.Parse(time.RFC3339, e.Timestamp)
 		for _, p := range e.Message.Content {
 			if p.Type == "text" {
-				last = p.Text
+				last = asked{p.Text, last.recommends || strings.Contains(strings.ToLower(p.Text), "recommend")}
 			}
 			if p.Type != "tool_use" {
 				continue
 			}
 			if p.Name == "AskUserQuestion" {
-				pending[p.ID] = len(t.asks)
-				t.asks = append(t.asks, ask{at: at})
-				last = "" // the call is the question; text before it is not another
+				pending[p.ID] = true
+				last = asked{} // the call is the question; text before it is not another
 			}
 			var in struct{ Command, Skill, Args string }
 			if (p.Name != "Bash" && p.Name != "Skill") || json.Unmarshal(p.Input, &in) != nil {
@@ -276,47 +292,69 @@ type part struct {
 	Content              json.RawMessage // a tool result's: a string or text blocks
 }
 
-// readTurn reads a user line: dk's turn, which answers last if it ends in
-// ?, or the result of a pending AskUserQuestion call. An sdlc:charter or
+// asked is what the assistant said since dk's turn: its latest text, and
+// whether any of it said it recommends.
+type asked struct {
+	text       string
+	recommends bool
+}
+
+// readTurn reads a user line: dk's turn, a reply to last, typed or with an
+// image, or the result of a pending AskUserQuestion call. An sdlc:charter or
 // sdlc:triage typed as a command marks the session grilled. A line Claude
-// Code wrote (isMeta, a command or its output) is not dk's turn.
-func (t *transcript) readTurn(line string, pending map[string]int, last *string) {
+// Code wrote (isMeta, a compaction summary, a command or its output) is not
+// dk's turn.
+func (t *transcript) readTurn(line string, pending map[string]bool, last *asked) {
 	var e struct {
-		Timestamp string
-		IsMeta    bool
-		Message   struct{ Content json.RawMessage }
+		Timestamp        string
+		IsMeta           bool
+		IsCompactSummary bool
+		Message          struct{ Content json.RawMessage }
 	}
 	if decode(line, &e) != nil {
 		return
 	}
+	at, _ := time.Parse(time.RFC3339, e.Timestamp)
 	var said string
 	if json.Unmarshal(e.Message.Content, &said) == nil {
 		if strings.Contains(said, "<command-name>/sdlc:charter<") || strings.Contains(said, "<command-name>/sdlc:brief<") || strings.Contains(said, "<command-name>/sdlc:triage<") {
 			t.grilled = true
 		}
-		if e.IsMeta || strings.HasPrefix(said, "<") || strings.HasPrefix(said, "Another Claude session sent a message") {
+		if e.IsMeta || e.IsCompactSummary || strings.HasPrefix(said, "<") || strings.HasPrefix(said, "Another Claude session sent a message") {
 			return
 		}
-		at, _ := time.Parse(time.RFC3339, e.Timestamp)
-		if strings.HasSuffix(strings.TrimSpace(*last), "?") {
-			t.asks = append(t.asks, ask{at: at, confirm: confirmOnly(said)})
-		}
-		*last = ""
+		t.reply(at, said, last)
 		return
 	}
 	var parts []part
 	if json.Unmarshal(e.Message.Content, &parts) != nil {
 		return
 	}
+	said = ""
 	for _, p := range parts {
-		i, ok := pending[p.ToolUseID]
-		if p.Type != "tool_result" || !ok {
+		if p.Type == "text" {
+			said += p.Text + "\n"
+		}
+		if p.Type != "tool_result" || !pending[p.ToolUseID] {
 			continue
 		}
 		delete(pending, p.ToolUseID)
 		answers := answered.FindAllStringSubmatch(toolText(p.Content), -1)
-		t.asks[i].confirm = len(answers) > 0 && !slices.ContainsFunc(answers, func(a []string) bool { return !strings.Contains(a[1], "(Recommended)") })
+		if len(answers) == 0 { // dk interrupted the call: no answer, and his next turn is his reply
+			continue
+		}
+		t.answers = append(t.answers, answer{at: at, confirm: !slices.ContainsFunc(answers, func(a []string) bool { return !strings.Contains(a[1], "(Recommended)") })})
 	}
+	if len(parts) > 0 && parts[0].Type == "text" && !e.IsMeta && !strings.HasPrefix(said, "[Request interrupted") {
+		t.reply(at, said, last)
+	}
+}
+
+// reply records dk's turn said, at at, as an answer to last, and clears last.
+func (t *transcript) reply(at time.Time, said string, last *asked) {
+	recommended := strings.HasSuffix(strings.TrimSpace(last.text), "?") || last.recommends
+	t.answers = append(t.answers, answer{at: at, confirm: recommended && confirmOnly(said)})
+	*last = asked{}
 }
 
 // toolText is a tool result's text: its content is a string, or text blocks.

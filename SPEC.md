@@ -287,6 +287,10 @@ Check: `TestScenarioMutate` shows a test that shares its kills with another or w
 
 Check: `TestSize` sees each count beside its value 30 days back, and `TestOutcomesNorthStar` each saying none with no commit that old.
 
+**R43.** `sdlc --outcomes` MUST print, for the last 30 days and the 30 before of the repo's Claude Code sessions dk was in, how many of dk's replies only confirmed the recommendation before them, outside a charter or triage, and the share of his replies they are. A reply is a turn he typed or an AskUserQuestion answer; a recommendation is that call, or assistant text since his last turn that ends in ? or says it recommends. A transcript it cannot read is skipped and counted, never guessed at; with no reply readable in 60 days the line says no data (epic sdlc-ygyx).
+
+Check: `TestUnneededAsks` sees a bare "yes" after a recommendation counted and a reply that adds a decision not, and `TestOutcomesNorthStar` the no-data line.
+
 ### Working while dk is away
 
 **R18.** `sdlc sweep`, when called, works through the open PRs, then the beads:
