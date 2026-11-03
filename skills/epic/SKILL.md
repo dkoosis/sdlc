@@ -25,7 +25,9 @@ description, written for Claude (README, Two readers). The template is
    one or two sentences, ending with its `North Star measure: …` line,
    copied. Requirements are what SPEC.md gains or changes when the epic
    ships, numbered after SPEC.md's last and worded as SPEC.md will read,
-   each with its check; when the epic closes, an agent opens a PR to
+   each with a `So that:` line naming the North Star measure it moves,
+   then its check; each acceptance criterion ends in a short `so that …`
+   naming its measure too. When the epic closes, an agent opens a PR to
    SPEC.md holding those lines and nothing else, and it waits for dk. Each
    child task names the requirements it meets, so a part of the plan no
    requirement covers is a missing requirement. Givens hold each fact a

@@ -9,7 +9,7 @@ Target: <!-- the measure's value when the epic is done, against today's, and the
 
 ## Requirements
 
-<!-- What SPEC.md gains or changes when this ships: each numbered after SPEC.md's last, worded as SPEC.md will read, with its check; (adds) for a new rule, (changes R<n>) for one it rewrites. When the epic closes, an agent opens a PR to SPEC.md holding these lines and nothing else, and it waits for dk. -->
+<!-- What SPEC.md gains or changes when this ships: each numbered after SPEC.md's last, worded as SPEC.md will read, with a So that: line naming the North Star measure it moves and its check; (adds) for a new rule, (changes R<n>) for one it rewrites. When the epic closes, an agent opens a PR to SPEC.md holding these lines and nothing else, and it waits for dk. -->
 
 - R<n> (adds). … MUST …
 - R<n> (changes R<m>). … MUST …
@@ -22,7 +22,7 @@ Target: <!-- the measure's value when the epic is done, against today's, and the
 
 ## Acceptance Criteria
 
-<!-- What can be checked when every child is closed. Each line names something seen: a file, a command's output, a test. bd lint requires this heading. -->
+<!-- What can be checked when every child is closed. Each line names something seen: a file, a command's output, a test; and ends in a short "so that …" naming the North Star measure it moves. bd lint requires this heading. -->
 
 -
 

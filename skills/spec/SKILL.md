@@ -26,6 +26,8 @@ bead body, not a file: `/sdlc:epic`.
    - one trigger, when it has one: *when* an event, *while* a state, *if*
      an unwanted thing *then*;
    - the outcome that must be true, not who does the work;
+   - a `So that:` line naming the North Star measure it moves, and how.
+     One that moves none is a candidate to cut;
    - a `Check:` line naming the test, command or observation that shows
      it is met. A requirement you cannot write a check for is an open
      question.

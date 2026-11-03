@@ -48,7 +48,7 @@ Other open work
 
 A bead is written for Claude and a PR for dk; the title serves both, within the length `skills/task/references/title.md` sets (decision cd3e1d8d4f05). A bead's body is fields and bullets, no paragraph longer than two sentences, and each recipe sets its metadata `shape` to 2, which `sdlc --outcomes` reads.
 
-- A task opens with `## Goal` (one or two sentences, then `North Star measure: …`, `Meets: …` naming the epic's requirements by number, and `Not: …`) and `## Givens` (each fact the repo does not state). Its acceptance criteria are one clause a line, each following from a requirement in `Meets:`.
+- A task opens with `## Goal` (one or two sentences, then `North Star measure: …`, `Meets: …` naming the epic's requirements by number, and `Not: …`) and `## Givens` (each fact the repo does not state). Its acceptance criteria are one clause a line, each following from a requirement in `Meets:` and ending in a short "so that …" naming the North Star measure it moves.
 - An epic's Goal is followed by `## Requirements`, what SPEC.md gains or changes when it ships, numbered and worded as SPEC.md will read; then `## Not`, `## Acceptance Criteria`, `## Givens` and `## Implementation Decisions`. Its charter and decision are bd metadata, not lines in the body.
 - A bug opens with `Happened:`, `Expected:` and `Meets:`, then `## Steps to Reproduce`.
 - A PR is written once, in plain English: what changed, `Meets:`, and the bead's acceptance clauses word for word, each ticked with its proof.

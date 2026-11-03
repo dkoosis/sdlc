@@ -12,7 +12,8 @@ a question back to dk.
 What bullets became Givens, and its fields stand one a line. The
 acceptance criteria are quoted with the old shape's two body lines named
 without their colons. The Fails safe clause was added on 2026-10-24
-(sdlc-5xm): the backfill writes to bd.*
+(sdlc-5xm): the backfill writes to bd. Each clause's "so that" was added
+on 2026-11-03 (sdlc-7kzn).*
 
 ## How to iterate toward this
 
@@ -26,6 +27,7 @@ without their colons. The Fails safe clause was added on 2026-10-24
    heading.
 4. **Every clause names what is seen and fails while the feature is off.**
    A grep that finds nothing, a test that is red today; never "X works".
+   It ends in "so that …", naming the North Star measure it moves.
 5. **Say how it fails safe.** Work that writes a file or a store gets one
    clause starting `Fails safe:`: what a failed run leaves, tested over one
    table of failure inputs.
@@ -60,9 +62,9 @@ Not: removing the charter line from the epic template or recipes (sibling "task,
 
 ## Acceptance Criteria
 
-A grep for the Charter line and the Spec line over cmd/sdlc/*.go finds nothing outside tests.
-A scenario test shows sdlc inflight naming /sdlc:task for an epic with metadata charter and no Charter line, and /sdlc:charter for one whose body has a Charter line but no metadata.
-A next test shows the learn step names opening the epic's requirements as a PR to SPEC.md, for an epic whose body has no Spec line.
-grep -n 'func asks' cmd/sdlc/*.go finds nothing, and a next test shows an epic whose last comment ends in ? gets the step it would get with no comment.
-The PR lists each epic it backfilled, by repo, with its charter id.
-Fails safe: the backfill never replaces an epic's charter metadata; one table test over an epic with a charter, one with none and one whose body names no nug shows each left as it was or given the named charter.
+A grep for the Charter line and the Spec line over cmd/sdlc/*.go finds nothing outside tests, so that changes need no follow-up fix: no word in a body steers the engine.
+A scenario test shows sdlc inflight naming /sdlc:task for an epic with metadata charter and no Charter line, and /sdlc:charter for one whose body has a Charter line but no metadata, so that a session starts the right work without dk restating it.
+A next test shows the learn step names opening the epic's requirements as a PR to SPEC.md, for an epic whose body has no Spec line, so that dk can hold the whole system in mind: SPEC.md gains each epic's rules.
+grep -n 'func asks' cmd/sdlc/*.go finds nothing, and a next test shows an epic whose last comment ends in ? gets the step it would get with no comment, so that changes need no follow-up fix: a comment cannot steer the next step.
+The PR lists each epic it backfilled, by repo, with its charter id, so that dk is asked only for decisions that need him: he checks a list, not each repo.
+Fails safe: the backfill never replaces an epic's charter metadata; one table test over an epic with a charter, one with none and one whose body names no nug shows each left as it was or given the named charter, so that changes need no follow-up fix: no charter is lost.
