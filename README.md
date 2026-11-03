@@ -46,9 +46,9 @@ Other open work
 
 ## Two readers
 
-A bead is written for Claude and a PR for dk; the title serves both, within the length `skills/task/references/title.md` sets (decision cd3e1d8d4f05). A bead's body is fields and bullets, no paragraph longer than two sentences, and each recipe sets its metadata `shape` to 2, which `sdlc --outcomes` reads.
+A bead is written for Claude and a PR for dk; the title serves both, within the length `skills/task/references/title.md` sets (decision cd3e1d8d4f05). A bead's body is fields and bullets, no paragraph longer than two sentences.
 
-- A task opens with `## Goal` (one or two sentences, then `North Star measure: …`, `Meets: …` naming the epic's requirements by number, and `Not: …`) and `## Givens` (each fact the repo does not state). Its acceptance criteria are one clause a line, each following from a requirement in `Meets:` and ending in a short "so that …" naming the North Star measure it moves.
+- A task opens with `## Goal` (one or two sentences, then `North Star measure: …` and `Not: …`) and `## Givens` (each fact the repo does not state). Its acceptance criteria are one clause a line, each ending in a short "so that …" naming the North Star measure it moves.
 - An epic's Goal is followed by `## Requirements`, what SPEC.md gains or changes when it ships, numbered and worded as SPEC.md will read; then `## Not`, `## Acceptance Criteria`, `## Givens` and `## Implementation Decisions`. Its charter and decision are bd metadata, not lines in the body.
 - A bug opens with `Happened:`, `Expected:` and `Meets:`, then `## Steps to Reproduce`.
 - A PR is written once, in plain English: what changed, `Meets:`, and the bead's acceptance clauses word for word, each ticked with its proof.
@@ -63,7 +63,7 @@ A bead is written for Claude and a PR for dk; the title serves both, within the 
 - `bin/sdlc` builds the engine into `.bin/` when the source is newer (it needs Go), then runs it.
 - `make check` runs vet, lint (with `dupl` for Go clones), the unit tests, the build and two ceilings (`budget`: the always-on bytes and the Go dependencies), with no network. `make audit` runs every test, the end-to-end scenarios too; CI runs it daily on main, and `workflow_dispatch` runs it on demand.
 - `sdlc mutate` reports the tests no mutant needs (SPEC.md R41).
-- `sdlc --outcomes` reports whether changes hold and review pays (SPEC.md R25, R30, R36); `sdlc --help` names each part.
+- `sdlc --outcomes` reports whether changes hold and review pays (SPEC.md R30, R36); `sdlc --help` names each part.
 
 ## Where things are
 

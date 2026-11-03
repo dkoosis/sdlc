@@ -26,7 +26,7 @@ children, edges and "Not split out" quoted unchanged.*
 
 **beads are clear to dk by title and buildable by any Claude**
 
-Metadata: `shape` 2, `charter` 64b6e48bae96, `decision` cd3e1d8d4f05.
+Metadata: `charter` 64b6e48bae96, `decision` cd3e1d8d4f05.
 
 ## Goal
 

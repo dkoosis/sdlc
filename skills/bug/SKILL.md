@@ -4,7 +4,7 @@ description: Writes a bug bead, with the steps to reproduce it. It says what hap
 ---
 
 Stored in bd as a bead of type bug, a child of the epic it belongs to when
-it has one, with metadata `shape` 2. The body is written for Claude (README,
+it has one. The body is written for Claude (README,
 Two readers): three fields and a numbered list. The exemplar is
 `references/exemplar.md`.
 
@@ -25,7 +25,7 @@ Two readers): three fields and a numbered list. The exemplar is
    fixed. Each clause follows from a requirement in `Meets:`.
 6. Create it and lint it:
 
-       bd create --type bug [--parent <epic>] --title "…" --metadata '{"shape":"2"}' \
+       bd create --type bug [--parent <epic>] --title "…" \
          --acceptance "…" --body-file -
        bd lint <id>
 

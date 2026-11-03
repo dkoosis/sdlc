@@ -26,9 +26,8 @@ func TestSkillsCarryTheBoundaryRule(t *testing.T) {
 	}
 }
 
-// The task recipe's exemplar is a bead body written for Claude (sdlc-4na,
-// R22): a Meets: line names requirements by number, no heading says What,
-// and no paragraph (a run of non-blank lines that is not a heading or a
+// The task recipe's exemplar is a bead body written for Claude (R23): no
+// heading says What, and no paragraph (a run of non-blank lines that is not a heading or a
 // list item) in the body before its acceptance criteria runs past two
 // sentences. The epic template holds the requirements SPEC.md gains, and
 // neither README nor a skill names the old shape's lines. A bead that writes
@@ -54,9 +53,6 @@ func TestSkillsWriteTerseBeads(t *testing.T) {
 	}
 	body := exemplar[strings.LastIndex(exemplar, "\n---\n"):]
 	body, _, _ = strings.Cut(body, "## Acceptance Criteria")
-	if !regexp.MustCompile(`(?m)^Meets: .*R\d+`).MatchString(body) {
-		t.Error("the task exemplar's body has no Meets: line naming a requirement by number")
-	}
 	for _, p := range paragraphs(body) {
 		if n := strings.Count(p, ". ") + strings.Count(p, "? ") + strings.Count(p, "! ") + 1; n > 2 {
 			t.Errorf("the task exemplar has a paragraph of %d sentences: %q", n, p)
