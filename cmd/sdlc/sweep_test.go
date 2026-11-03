@@ -254,10 +254,11 @@ func TestPickBeadOnePerEpic(t *testing.T) {
 }
 
 // The checker is told the epic, to judge each criterion and the North Star
-// measure with proof, and the three ways to end; no builder's log.
+// measure with proof from what CI recorded, running no suite, and the three
+// ways to end; no builder's log.
 func TestCheckPrompt(t *testing.T) {
 	p := checkPrompt(bead{ID: "e", Title: "goal"})
-	for _, want := range []string{"bd show e", "each acceptance criterion", "North Star measure", "proof", "bd close e", "--parent e", "--labels needs-dk", "Edit no code"} {
+	for _, want := range []string{"bd show e", "each acceptance criterion", "North Star measure", "proof", "run no test suite", "bd close e", "--parent e", "--labels needs-dk", "Edit no code"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("the prompt lacks %q", want)
 		}
