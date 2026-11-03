@@ -328,12 +328,13 @@ Check: `TestBuildPrompt` and `TestSkillsCarryTheBoundaryRule` find the rule wher
 
 - A builder or fixer, while it works, MUST run only the tests it writes, touches or sees fail; `sdlc ship`'s `make check` is the one full run before each push.
 - CI MUST run the scenario tests daily on main and on demand, and MUST NOT run them on each PR: they take about 4 minutes, and a batch of PRs would pay that for each (dk, 2026-10-31).
+- CI MUST cancel a run when a newer run of the same event and ref starts: only the newest head's result is read.
 - A later push MUST re-prove only what it changes: its pre-push review gets a scratch copy only by R26's last-read rule, and red before green runs only the clause tests it changes or no earlier ship judged (R29).
 - An agent that checks merged work MUST take its proof from what CI and the PRs recorded, and run no suite.
 
 So that: "cost" and "throughput": a PR pays each full run and each proof once, and a batch pays the scenarios once a day, with every failure still caught by CI, the daily audit or the next push.
 
-Check: `TestBuildPrompt` and `TestFixPromptFitsTheWait` find only targeted tests in what builders are told; `TestScenariosRunDailyNotOnPRs`: `.github/workflows/check.yml` runs `make audit` on `schedule` and `workflow_dispatch` only, and a failed daily run makes "fix main" the banner's next step until the next push run finishes; `TestScenarioShipProvesInAScratchCopy` and `TestScenarioShipRedBeforeGreen` for a later push; `TestCheckPrompt` for the epic check.
+Check: `TestBuildPrompt` and `TestFixPromptFitsTheWait` find only targeted tests in what builders are told; `TestScenariosRunDailyNotOnPRs`: `.github/workflows/check.yml` runs `make audit` on `schedule` and `workflow_dispatch` only and cancels a run a newer one of the same event and ref replaces, and a failed daily run makes "fix main" the banner's next step until the next push run finishes; `TestScenarioShipProvesInAScratchCopy` and `TestScenarioShipRedBeforeGreen` for a later push; `TestCheckPrompt` for the epic check.
 
 **R41.** A mutation run MUST check a repo's tests on the daily audit's schedule and on a push that grows the test lines by 100 or more, and report as findings the tests no mutant needs, deleting none. A test `-short` skips is the boundary the rest are read against, and MUST NOT be judged. `make check` MUST NOT run it.
 

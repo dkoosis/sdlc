@@ -96,7 +96,8 @@ func frontmatter(s string) (name, desc string) {
 	return name, desc
 }
 
-// CI runs the scenarios daily and on demand, not on a PR or a push (R40).
+// CI runs the scenarios daily and on demand, not on a PR or a push, and a
+// newer run of the same event and ref cancels the older (R40).
 func TestScenariosRunDailyNotOnPRs(t *testing.T) {
 	b, err := os.ReadFile(".github/workflows/check.yml")
 	if err != nil {
@@ -106,6 +107,9 @@ func TestScenariosRunDailyNotOnPRs(t *testing.T) {
 	cond, _, _ := strings.Cut(after, "\n      - ")
 	if !ok || !strings.HasSuffix(strings.TrimSpace(cond), "if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'") {
 		t.Errorf("check.yml runs make audit on more than the schedule and by hand:\n%s", cond)
+	}
+	if !strings.Contains(string(b), "group: check-${{ github.event_name }}-${{ github.ref }}\n  cancel-in-progress: true") {
+		t.Error("check.yml does not cancel a run a newer one of the same event and ref replaces")
 	}
 }
 

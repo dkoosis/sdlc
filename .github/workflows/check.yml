@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# a newer run of the same event and ref cancels this one; the event keeps a push to main from cancelling the daily audit (R40)
+concurrency:
+  group: check-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest
