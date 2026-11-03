@@ -182,7 +182,7 @@ func readTranscript(f string) (transcript, error) {
 	}
 	byID := map[string]int{}
 	pending := map[string]bool{} // each AskUserQuestion call not yet answered, by id
-	last := ""                   // the assistant's text since dk's turn
+	var last asked
 	for line := range strings.Lines(string(src)) {
 		var at time.Time
 		if _, rest, ok := strings.Cut(line, `"timestamp":"`); ok {
@@ -211,7 +211,7 @@ func readTranscript(f string) (transcript, error) {
 			}
 			continue
 		}
-		if strings.Contains(line, `"type":"user"`) && (strings.Contains(line, `"role":"user","content":"`) || len(pending) > 0 || strings.Contains(line, "<command-name>/sdlc:")) {
+		if strings.Contains(line, `"type":"user"`) && (strings.Contains(line, `"role":"user","content":"`) || strings.Contains(line, `"role":"user","content":[{"type":"text"`) || len(pending) > 0 || strings.Contains(line, "<command-name>/sdlc:")) {
 			t.readTurn(line, pending, &last)
 			continue
 		}
@@ -232,14 +232,14 @@ func readTranscript(f string) (transcript, error) {
 		at, _ = time.Parse(time.RFC3339, e.Timestamp)
 		for _, p := range e.Message.Content {
 			if p.Type == "text" {
-				last += p.Text + "\n"
+				last = asked{p.Text, last.recommends || strings.Contains(strings.ToLower(p.Text), "recommend")}
 			}
 			if p.Type != "tool_use" {
 				continue
 			}
 			if p.Name == "AskUserQuestion" {
 				pending[p.ID] = true
-				last = "" // the call is the question; text before it is not another
+				last = asked{} // the call is the question; text before it is not another
 			}
 			var in struct{ Command, Skill, Args string }
 			if (p.Name != "Bash" && p.Name != "Skill") || json.Unmarshal(p.Input, &in) != nil {
@@ -276,11 +276,18 @@ type part struct {
 	Content              json.RawMessage // a tool result's: a string or text blocks
 }
 
-// readTurn reads a user line: dk's turn, a reply to last, or the result of
-// a pending AskUserQuestion call. An sdlc:charter or
+// asked is what the assistant said since dk's turn: its latest text, and
+// whether any of it said it recommends.
+type asked struct {
+	text       string
+	recommends bool
+}
+
+// readTurn reads a user line: dk's turn, a reply to last, typed or with an
+// image, or the result of a pending AskUserQuestion call. An sdlc:charter or
 // sdlc:triage typed as a command marks the session grilled. A line Claude
 // Code wrote (isMeta, a command or its output) is not dk's turn.
-func (t *transcript) readTurn(line string, pending map[string]bool, last *string) {
+func (t *transcript) readTurn(line string, pending map[string]bool, last *asked) {
 	var e struct {
 		Timestamp string
 		IsMeta    bool
@@ -298,16 +305,18 @@ func (t *transcript) readTurn(line string, pending map[string]bool, last *string
 		if e.IsMeta || strings.HasPrefix(said, "<") || strings.HasPrefix(said, "Another Claude session sent a message") {
 			return
 		}
-		recommended := strings.HasSuffix(strings.TrimSpace(*last), "?") || strings.Contains(strings.ToLower(*last), "recommend")
-		t.answers = append(t.answers, answer{at: at, confirm: recommended && confirmOnly(said)})
-		*last = ""
+		t.reply(at, said, last)
 		return
 	}
 	var parts []part
 	if json.Unmarshal(e.Message.Content, &parts) != nil {
 		return
 	}
+	said = ""
 	for _, p := range parts {
+		if p.Type == "text" {
+			said += p.Text + "\n"
+		}
 		if p.Type != "tool_result" || !pending[p.ToolUseID] {
 			continue
 		}
@@ -318,6 +327,16 @@ func (t *transcript) readTurn(line string, pending map[string]bool, last *string
 		}
 		t.answers = append(t.answers, answer{at: at, confirm: !slices.ContainsFunc(answers, func(a []string) bool { return !strings.Contains(a[1], "(Recommended)") })})
 	}
+	if len(parts) > 0 && parts[0].Type == "text" && !e.IsMeta && !strings.HasPrefix(said, "[Request interrupted") {
+		t.reply(at, said, last)
+	}
+}
+
+// reply records dk's turn said, at at, as an answer to last, and clears last.
+func (t *transcript) reply(at time.Time, said string, last *asked) {
+	recommended := strings.HasSuffix(strings.TrimSpace(last.text), "?") || last.recommends
+	t.answers = append(t.answers, answer{at: at, confirm: recommended && confirmOnly(said)})
+	*last = asked{}
 }
 
 // toolText is a tool result's text: its content is a string, or text blocks.
