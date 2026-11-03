@@ -1,16 +1,18 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
+
+	"github.com/dkoosis/sdlc"
 )
 
 var prTitle = regexp.MustCompile(`^(feat|fix|docs|refactor|test|chore|perf|build|ci|style|revert)(\([^)]*\))?!?: (.+)$`)
@@ -41,42 +43,46 @@ func titleLength(title string) string {
 	return ""
 }
 
-// Title is `sdlc title`: the cold read sdlc ship and sdlc wrap give a
-// title, for a recipe to give it as it writes one.
+// Title is `sdlc title`: a cold read of a title, advice for a recipe to
+// take as it writes one (SPEC.md, R22).
 type Title struct {
 	Text   string `arg:"" help:"The title, with no type in front."`
 	Parent string `help:"The epic the bead goes under, so the first reader sees its title."`
 	Goal   string `required:"" help:"What the bead delivers, for the second reader to compare the first's reading with."`
 }
 
-// run prints what the read says and returns 1 when the title is too long or
-// its reading misses the goal, 0 when it matches or the read cannot run.
+// run prints what the read says and returns 1 only when the title is too
+// long; a flag is advice.
 func (t Title) run(ctx context.Context, out io.Writer) int {
 	if fault := titleLength(t.Text); fault != "" {
 		_ = write(out, "not read: "+fault+"\n")
 		return 1
 	}
-	said, reason, _ := readTitle(ctx, t.Parent, t.Goal, t.Text)
-	_ = write(out, said)
-	if reason != "" {
-		return 1
-	}
+	_ = write(out, readTitle(ctx, t.Parent, t.Goal, t.Text))
 	return 0
 }
 
-// readTitle gives one title a cold read (readTitles) under the North Star
-// of the repo it runs in and the title of its parent epic, or "none", against
-// goal; a parent bd cannot show or no goal is "not read", with no model run.
-// It says, first, the read's cost, in a form the sweep adds to what it spent
-// (reviewCost), then "not flagged", "not read" with why, or "flagged" with
-// the reader's reason, and on a line each the reader's style notes. reason is
-// that reason, "" when the title is not flagged; read is whether a read ran.
-func readTitle(ctx context.Context, parent, goal, title string) (said, reason string, read bool) {
-	unread := func(why string) (string, string, bool) {
-		return fmt.Sprintf("cold read: $0.00, %s: not read: %s\n", coldReadModel, why), "", false
-	}
+// coldReadModel is the model that reads a title cold: the most capable one
+// sweep's --builder knows (dk chose, 2026-10-13).
+const coldReadModel = "fable"
+
+// coldReadLimit is how long each reader may take.
+const coldReadLimit = 3 * time.Minute
+
+// readTitle gives one title a cold read (nug d25515b985f5): two fresh
+// claudes, started as a sweep's builder is but with no tools. The first sees
+// only the North Star headline of the repo it runs in, title.md's rules, the
+// title and its parent epic's title, or "none", and says what the work
+// delivers, any word it could not place and any rule the title breaks. The
+// second sees only that reading, those words and goal, and flags a reading
+// that would mislead dk or leave him unable to tell. It says, first, the
+// read's cost, in a form the sweep adds to what it spent (reviewCost), then
+// "not flagged", "not read" with why, or "flagged" with the reason, and on a
+// line the first reader's style note. A parent bd cannot show or no goal is
+// "not read", with no model run.
+func readTitle(ctx context.Context, parent, goal, title string) string {
 	if strings.TrimSpace(goal) == "" {
-		return unread("no goal to compare it with")
+		return fmt.Sprintf("cold read: $0.00, %s: not read: no goal to compare it with\n", coldReadModel)
 	}
 	epic := "none"
 	if parent != "" {
@@ -86,65 +92,82 @@ func readTitle(ctx context.Context, parent, goal, title string) (said, reason st
 			err = errors.New("no such bead")
 		}
 		if err != nil { // a read under no epic would pass what its epic flags
-			return unread(fmt.Sprintf("parent %s: %v", parent, err))
+			return fmt.Sprintf("cold read: $0.00, %s: not read: parent %s: %v\n", coldReadModel, parent, err)
 		}
 		epic = e[0].Title
 	}
 	root, _ := repoRoot(ctx)
-	reads, cost, err := readTitles(ctx, northStar(ctx, root).text, []titled{{"title", epic, goal, title}})
-	said = fmt.Sprintf("cold read: $%.2f, %s: ", cost, coldReadModel)
-	if err != nil {
-		return said + "not read: " + err.Error() + "\n", "", false
-	}
-	r, ok := reads["title"]
-	if !ok {
-		return said + "not read: its answer has no reading or verdict on it\n", "", false
-	}
-	if r.Reason == "" {
+	reason, notes, cost, err := readCold(ctx, northStar(ctx, root).text, epic, goal, title)
+	said := fmt.Sprintf("cold read: $%.2f, %s: ", cost, coldReadModel)
+	switch {
+	case err != nil:
+		return said + "not read: " + err.Error() + "\n"
+	case reason == "":
 		said += "not flagged\n"
-	} else {
-		said += "flagged: " + r.Reason + "\n"
+	default:
+		said += "flagged: " + reason + "\n"
 	}
-	if r.Notes != "" {
-		said += "  style note: " + r.Notes + "\n"
+	if notes != "" {
+		said += "  style note: " + notes + "\n"
 	}
-	return said, r.Reason, true
+	return said
 }
 
-// shipReads is where the worktree keeps the titles sdlc ship has read on the
-// branch checked out, each with the reason it was flagged, or "": sent again,
-// a title stands with no read. path is "" where none is kept.
-type shipReads struct{ path, branch string }
-
-// lastShipReads is the worktree's file: sdlc-title-read.json in its git dir.
-func lastShipReads(ctx context.Context) shipReads {
-	dir, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-dir")
+// readCold runs readTitle's two readers and returns the second's reason
+// when it flags the title, else "", the first's style notes and what the
+// reads cost. An answer with no reading, or no ok or misleads, is an error.
+func readCold(ctx context.Context, star, epic, goal, title string) (reason, notes string, cost float64, err error) {
+	var readings []struct {
+		Notes, Unclear string
+		ReadsAs        string `json:"reads_as"`
+	}
+	cost, err = askColdJSON(ctx, "You read a title cold. dk sees it alone in a list. You know only the project's North Star and the title's epic.\n"+
+		"North Star: "+star+"\n"+
+		"Say what you think the work delivers, name any word you could not place, and note any rule of the guide below the title breaks. A note names the rule or shape broken and may give a better title.\n"+
+		`Answer with JSON only: [{"reads_as": "...", "unclear": "...", "notes": "..."}]; unclear and notes are one line each, or "".`+"\n\n"+
+		sdlc.TitleRules+"\nThe title:\nepic: "+epic+" | title: "+title+"\n", &readings)
 	if err != nil {
-		return shipReads{}
+		return "", "", cost, err
 	}
-	branch, _ := command(ctx, "git", "branch", "--show-current")
-	return shipReads{filepath.Join(dir, "sdlc-title-read.json"), branch}
+	if len(readings) == 0 || strings.TrimSpace(readings[0].ReadsAs+readings[0].Unclear) == "" {
+		return "", "", cost, errors.New("its answer has no reading")
+	}
+	r := readings[0] // words it could not place are a reading
+	var verdicts []struct{ Verdict, Reason string }
+	spent, err := askColdJSON(ctx, "You compare a reading with a goal. A reader saw only a title dk will see in a list, and wrote what it thinks the work delivers. Would dk, trusting that reading, be misled about what the work delivers, or left unable to tell? "+
+		"Wrong emphasis or missing detail is fine; a wrong subject, a wrong outcome, or a reading too vague to tell what changed is not.\n"+
+		`Answer with JSON only: [{"verdict": "ok", "reason": ""}]; verdict is ok or misleads, and a reason says in one line what dk would get wrong.`+"\n\n"+
+		fmt.Sprintf("reads as: %s\ncould not place: %s\ngoal: %s\n", r.ReadsAs, cmp.Or(r.Unclear, "nothing"), goal), &verdicts)
+	cost += spent
+	switch {
+	case err != nil:
+		return "", "", cost, err
+	case len(verdicts) == 0 || verdicts[0].Verdict != "ok" && verdicts[0].Verdict != "misleads":
+		return "", "", cost, errors.New("its answer has no verdict")
+	case verdicts[0].Verdict == "misleads":
+		reason = cmp.Or(verdicts[0].Reason, "the reader's verdict: misleads")
+	}
+	return reason, r.Notes, cost, nil
 }
 
-// reasons is the titles read on this branch: those kept on another branch
-// were for other work.
-func (f shipReads) reasons() map[string]string {
-	var kept struct {
-		Branch string
-		Titles map[string]string
+// askColdJSON runs the cold reader on prompt and decodes the JSON array in its
+// answer into v, returning what it cost.
+func askColdJSON(ctx context.Context, prompt string, v any) (float64, error) {
+	ctx, cancel := context.WithTimeout(ctx, coldReadLimit)
+	defer cancel()
+	argv, err := Sweep{Builder: coldReadModel, Dollars: 1}.builder(ctx)
+	if err != nil {
+		return 0, err
 	}
-	if f.path == "" || readJSON(f.path, &kept) != nil || kept.Branch != f.branch || kept.Titles == nil {
-		return map[string]string{}
+	_, answer, cost, err := headless(ctx, "", append(argv, "--tools", ""), prompt, io.Discard, io.Discard)
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return 0, fmt.Errorf("claude took longer than %s", coldReadLimit)
+	case err != nil:
+		return 0, fmt.Errorf("claude: %w", err)
 	}
-	return kept.Titles
-}
-
-// keep keeps title's read; one it cannot keep is only read again.
-func (f shipReads) keep(title, reason string) {
-	titles := f.reasons()
-	titles[title] = reason
-	data, err := json.Marshal(map[string]any{"Branch": f.branch, "Titles": titles})
-	if f.path != "" && err == nil {
-		_ = os.WriteFile(f.path, data, 0o644)
+	if i, j := strings.Index(answer, "["), strings.LastIndex(answer, "]"); i < 0 || j < i || json.Unmarshal([]byte(answer[i:j+1]), v) != nil {
+		return cost, fmt.Errorf("its answer is not the JSON asked for: %q", answer)
 	}
+	return cost, nil
 }
