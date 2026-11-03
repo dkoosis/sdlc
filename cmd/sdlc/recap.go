@@ -214,11 +214,16 @@ func readTranscript(f string) (transcript, error) {
 		if strings.Contains(line, `"queued_command"`) && strings.Contains(line, `"origin":{"kind":"human"}`) { // a turn dk typed while Claude worked
 			var e struct {
 				Timestamp  string
-				Attachment struct{ Type, Prompt string }
+				Attachment struct {
+					Type   string
+					Prompt json.RawMessage // a string, or text and image blocks
+				}
 			}
-			if decode(line, &e) == nil && e.Attachment.Type == "queued_command" && !strings.HasPrefix(e.Attachment.Prompt, "<") {
-				at, _ := time.Parse(time.RFC3339, e.Timestamp)
-				t.reply(at, e.Attachment.Prompt, &last)
+			if decode(line, &e) == nil && e.Attachment.Type == "queued_command" {
+				if said := toolText(e.Attachment.Prompt); !strings.HasPrefix(said, "<") {
+					at, _ := time.Parse(time.RFC3339, e.Timestamp)
+					t.reply(at, said, &last)
+				}
 			}
 			continue
 		}
