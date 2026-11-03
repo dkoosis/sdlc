@@ -289,6 +289,7 @@ func (t *transcript) readTurn(line string, pending map[string]bool, last *string
 	if decode(line, &e) != nil {
 		return
 	}
+	at, _ := time.Parse(time.RFC3339, e.Timestamp)
 	var said string
 	if json.Unmarshal(e.Message.Content, &said) == nil {
 		if strings.Contains(said, "<command-name>/sdlc:charter<") || strings.Contains(said, "<command-name>/sdlc:brief<") || strings.Contains(said, "<command-name>/sdlc:triage<") {
@@ -297,7 +298,6 @@ func (t *transcript) readTurn(line string, pending map[string]bool, last *string
 		if e.IsMeta || strings.HasPrefix(said, "<") || strings.HasPrefix(said, "Another Claude session sent a message") {
 			return
 		}
-		at, _ := time.Parse(time.RFC3339, e.Timestamp)
 		recommended := strings.HasSuffix(strings.TrimSpace(*last), "?") || strings.Contains(strings.ToLower(*last), "recommend")
 		t.answers = append(t.answers, answer{at: at, confirm: recommended && confirmOnly(said)})
 		*last = ""
@@ -316,7 +316,6 @@ func (t *transcript) readTurn(line string, pending map[string]bool, last *string
 		if len(answers) == 0 { // dk interrupted the call: no answer, and his next turn is his reply
 			continue
 		}
-		at, _ := time.Parse(time.RFC3339, e.Timestamp)
 		t.answers = append(t.answers, answer{at: at, confirm: !slices.ContainsFunc(answers, func(a []string) bool { return !strings.Contains(a[1], "(Recommended)") })})
 	}
 }
