@@ -48,10 +48,10 @@ Click-speak makes the reader wait for the fact, or tells them how to react to it
 
 | Shape | ✗ | ✓ |
 |---|---|---|
-| Teaser: a weight or count, the noun held back | the title check that matters | sdlc ship reads each PR title cold |
+| Teaser: a weight or count, the noun held back | the title check that matters | sdlc title reads each bead title cold |
 | Slogan: an aphorism where a fact belongs | titles say what, not how | title.md requires the subject first |
-| Made-up contrast: a "not Y" nobody claimed | sdlc ship reads the title, not the code | sdlc ship reads each PR title cold |
-| Unpoisoned food: what it will not do, as the selling point | sdlc ship never ships a bad title | sdlc ship refuses a title the cold read flags |
+| Made-up contrast: a "not Y" nobody claimed | sdlc title reads the title, not the code | sdlc title reads each bead title cold |
+| Unpoisoned food: what it will not do, as the selling point | sdlc title never passes a bad title | sdlc title prints why the cold read flags a title |
 | Amplifier: a word that rates the change | merge is much faster now | sdlc merge waits 10s for CI, down from 60s |
 
 ## On a PR and its commit
@@ -64,4 +64,4 @@ Put a Conventional Commits type before the title, with no scope in brackets: `fi
 
 A cold read checks that a title tells dk what the work delivers. One model that did not write the title says what it thinks the work delivers, and notes any rule above the title breaks; another compares that reading with the bead's goal, and flags the title only if the reading would mislead dk or leave him unable to tell. A style note is advice and refuses nothing.
 
-The task, epic and bug recipes run `sdlc title --goal "…" "…"` before `bd create`: fix what it flags once, then the title stands. `sdlc ship` reads a PR title only when it differs from its bead's, and refuses a flagged one once: send it again, or use `--despite 'title: <why it stands>'`, and it goes on. `sdlc wrap` reads each bead title the session wrote against its description and prints what it flags and notes.
+The task, epic and bug recipes run `sdlc title --goal "…" "…"` before `bd create`: fix what it flags once, then the title stands. The read is advice; nothing else reads a title with a model.
