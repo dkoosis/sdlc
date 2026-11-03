@@ -9,10 +9,7 @@ the epic's open beads, then every change under its group: Go functions
 added, tests added, each line added to always-on context, hook and settings
 files, beads opened, PRs opened or merged. Then each review escape since the
 last wrap, listed this once, with who reviewed the PR it escaped: when no line
-in `skills/review/references/findings.md` names its kind, add one, as the step wrap prints says. Last come the titles the cold
-read flags: a fresh model read each bead title the session wrote or
-changed. For each flagged title, rewrite it (`bd update <id> --title`) or
-say why it stands.
+in `skills/review/references/findings.md` names its kind, add one, as the step wrap prints says.
 
 In a nugbase (the working directory holds `.mnemd/`), run `/nuglint` next
 and fix what it finds. The vault has no CI, so wrap is where its drift is

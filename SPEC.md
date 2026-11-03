@@ -91,19 +91,14 @@ So that: "dk is asked only for decisions that need dk": dk sees from a title wha
 
 Check: `skills/task/references/title.md` states the rule. `TestScenarioTitle` gives a title the cold read.
 
-**R22.** A title MUST get a cold read by the most capable model configured, not the session's own: a first reader, who sees the North Star, the epic's title and `skills/task/references/title.md` but never the goal, says what the work delivers, any word it could not place and any style rule the title breaks. A second reader, who sees that reading and the bead's goal but not the title, flags only a reading that would mislead dk about the work or leave him unable to tell.
+**R22.** `sdlc title` MUST give a title one cold read against its `--goal`, by the most capable model configured, not the session's own, for the task, epic and bug recipes to run before `bd create`. A first reader, who sees the North Star, the epic's title and `skills/task/references/title.md` but never the goal, says what the work delivers, any word it could not place and any style rule the title breaks. A second reader, who sees that reading and the goal but not the title, flags only a reading that would mislead dk about the work or leave him unable to tell.
 
-- A title whose reading matches its goal MUST ship with no refusal for style. Style notes MUST be printed as advice and refuse nothing.
-- Before it opens a PR, `sdlc ship` MUST read a title only when it differs from the title of each bead it closes, and refuse a flagged one once, with the reason: sent again on its branch, it goes on with no read, also after another title; with a `--despite` on `title`, it goes on. A title that passed on its branch MUST pass with no read when ship runs again. A PR with no bead has no goal, so it gets no read.
-- A script MUST check a title's length (80 characters) and a PR title's type, with no model.
-- A read that cannot run refuses nothing and says so.
-- When sdlc wrap runs, it MUST read each bead title written or changed in the session against its description, and print each flagged with its reason, each style note, and each the readers left out.
-- `sdlc title` MUST give one title the same read against its `--goal`, for the task, epic and bug recipes to run before `bd create`.
-- No read blocks writing a bead.
+- The read is advice: a flag, a style note or a read that cannot run each print and exit 0. Nothing else reads titles with a model.
+- A script MUST check a title's length (80 characters) and a PR title's type, with no model; ship refuses a PR title that fails it.
 
 So that: "changes need no follow-up fix": a model that did not write the title catches one that names a part for the whole before it misleads a builder.
 
-Check: `TestScenarioShipReadsTitle` sees a matching reading ship with its style note, what each reader is shown, a flagged title refused once then passed when sent again, also after another title, or declined, a reader that answers with no reading or verdict saying so and refusing nothing, a passed title not read again, another branch's flag not used, its bead's own title and a PR with no bead not read, a title of 81 characters refused with no read, and a failed read refuse nothing. `TestScenarioWrapColdRead` plants a part-for-whole title, sees it flagged with its reason, its style note printed and a title the readers left out named, and sees wrap still exit 0 when the reader fails. `TestScenarioTitle` sees a flagged title exit 1 with the reason, a long title exit 1 with no read, and a passing one and a failed read each exit 0 and say so. `TestTitleFault` holds the length and type.
+Check: `TestScenarioTitle` sees what each reader is shown, a flagged title, a pass, an answer with no reading or verdict and a failed read each exit 0 and say so, and a title of 81 characters exit 1 with no read. `TestTitleFault` holds the length and type.
 
 **R37.** A project's words MUST be its term nugs, `projects/dk/<repo>/terms/<word>.md` in the vault, one per word: the word, one line of meaning, and an `Avoid:` line of phrases wrong in every context. No file in the repo copies them.
 

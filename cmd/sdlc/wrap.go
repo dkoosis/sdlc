@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,8 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/dkoosis/sdlc"
 )
 
 // Wrap is the end-of-session review (skills/wrap/SKILL.md): it prints what
@@ -145,7 +142,7 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	root, _ := repoRoot(ctx)
-	return write(out, "wrap, since "+since+"\n"+g.render()+newEscapes(ctx, root, since)+coldRead(ctx, northStar(ctx, root).text, since))
+	return write(out, "wrap, since "+since+"\n"+g.render()+newEscapes(ctx, root, since))
 }
 
 // newEscapes lists each review escape over the last 50 merged PRs, as
@@ -484,175 +481,4 @@ func sessionChanges(ctx context.Context, since string) (string, error) {
 		base = emptyTree
 	}
 	return changes(ctx, base), nil
-}
-
-// coldReadModel is the model that reads the session's bead titles cold: the
-// most capable one sweep's --builder knows (dk chose, 2026-10-13).
-const coldReadModel = "fable"
-
-// coldReadLimit is how long the cold read may take.
-const coldReadLimit = 3 * time.Minute
-
-// coldRead gives each bead title written or changed since the session
-// started one cold read (readTitles) against its description, and lists each
-// title flagged, with its reason, each style note and each title it left out. When the reader cannot
-// answer, it says so in one line; it never fails wrap.
-func coldRead(ctx context.Context, star, since string) string {
-	var beads, epics []bead
-	if err := bdJSON(ctx, &beads, "list", "--all", "--updated-after", since, "--exclude-type", "event", "--limit", "0"); err != nil {
-		return "cold read did not run: " + err.Error() + "\n"
-	}
-	if len(beads) == 0 {
-		return ""
-	}
-	_ = bdJSON(ctx, &epics, "list", "--all", "-t", "epic", "--limit", "0") // a title with no epic is read without one
-	epic := map[string]string{}
-	for _, e := range epics {
-		epic[e.ID] = e.Title
-	}
-	ts := make([]titled, 0, len(beads))
-	for _, b := range beads {
-		ts = append(ts, titled{b.ID, cmp.Or(epic[b.Parent], "none"), b.Description, b.Title})
-	}
-	reads, _, err := readTitles(ctx, star, ts)
-	if err != nil {
-		return "cold read did not run: " + err.Error() + "\n"
-	}
-	var flagged, notes, unread []string
-	for _, b := range beads {
-		r, ok := reads[b.ID]
-		if !ok {
-			unread = append(unread, b.ID+" "+b.Title)
-		}
-		if r.Reason != "" {
-			flagged = append(flagged, b.ID+" "+b.Title+": "+r.Reason)
-		}
-		if r.Notes != "" {
-			notes = append(notes, b.ID+": "+r.Notes)
-		}
-	}
-	return group("titles the cold read flags", flagged) + group("style notes on titles", notes) + group("titles the cold read did not answer on", unread)
-}
-
-// titled is a title to read cold: what it names, its epic's title, or
-// "none", what the work delivers, and the title.
-type titled struct{ id, epic, goal, title string }
-
-// titleRead is what one cold read says of a title: the second reader's
-// reason when it flags the title, else "", and the first's style notes, which
-// refuse nothing.
-type titleRead struct{ Reason, Notes string }
-
-// readTitles gives each title one cold read (nug d25515b985f5), two fresh
-// claudes, started as a sweep's builder is but with no tools. The first sees
-// only the North Star headline, title.md's rules and each title's id and
-// epic, and says what the work delivers, any word it could not place and any
-// rule the title breaks. The second sees only each reading, those words and
-// the title's goal, and flags one that would mislead dk or leave him unable
-// to tell. A title with no goal is not flagged. It returns each title's read,
-// by id, with none for a title an answer left out, gave no reading or gave no
-// ok or misleads, which has not passed, and what the reads cost.
-func readTitles(ctx context.Context, star string, ts []titled) (map[string]titleRead, float64, error) {
-	var p strings.Builder
-	p.WriteString("You read titles cold. dk sees each title alone in a list. You know only the project's North Star and each title's epic.\n" +
-		"North Star: " + star + "\n" +
-		"For each title, say what you think the work delivers, name any word you could not place, and note any rule of the guide below the title breaks. A note names the rule or shape broken and may give a better title.\n" +
-		`Answer with JSON only, one object per title: [{"id": "...", "reads_as": "...", "unclear": "...", "notes": "..."}]; unclear and notes are one line each, or "".` + "\n\n" +
-		sdlc.TitleRules + "\nThe titles:\n")
-	for _, t := range ts {
-		fmt.Fprintf(&p, "%s | epic: %s | title: %s\n", t.id, t.epic, t.title)
-	}
-	var readings []struct {
-		ID, Notes, Unclear string
-		ReadsAs            string `json:"reads_as"`
-	}
-	cost, err := askColdJSON(ctx, p.String(), &readings)
-	if err != nil {
-		return nil, cost, err
-	}
-	byID := func(id string) string {
-		if len(ts) == 1 { // one title, so an answer under any id is its
-			return ts[0].id
-		}
-		return id
-	}
-	reads := map[string]titleRead{}
-	said := map[string]string{}
-	for _, r := range readings {
-		if strings.TrimSpace(r.ReadsAs+r.Unclear) == "" {
-			continue // said nothing to compare, so the title is left out; words it could not place are a reading
-		}
-		id := byID(r.ID)
-		reads[id] = titleRead{Notes: r.Notes}
-		said[id] = fmt.Sprintf("reads as: %s\ncould not place: %s\n", r.ReadsAs, cmp.Or(r.Unclear, "nothing"))
-	}
-	p.Reset()
-	compared := 0
-	for _, t := range ts {
-		if _, ok := said[t.id]; ok && strings.TrimSpace(t.goal) != "" {
-			fmt.Fprintf(&p, "id: %s\n%sgoal: %s\n\n", t.id, said[t.id], t.goal)
-			compared++
-		}
-	}
-	if compared == 0 {
-		return reads, cost, nil
-	}
-	var verdicts []struct{ ID, Verdict, Reason string }
-	spent, err := askColdJSON(ctx, "You compare a reading with a goal. A reader saw only a title dk will see in a list, and wrote what it thinks the work delivers. For each below, would dk, trusting that reading, be misled about what the work delivers, or left unable to tell? "+
-		"Wrong emphasis or missing detail is fine; a wrong subject, a wrong outcome, or a reading too vague to tell what changed is not.\n"+
-		`Answer with JSON only, one object per reading: [{"id": "...", "verdict": "ok", "reason": ""}]; verdict is ok or misleads, and a reason says in one line what dk would get wrong.`+"\n\n"+p.String(), &verdicts)
-	cost += spent
-	if err != nil {
-		return nil, cost, err
-	}
-	judged := map[string]bool{}
-	for _, v := range verdicts {
-		if v.Verdict != "ok" && v.Verdict != "misleads" {
-			continue // not a verdict, so the title is left out, as one with no answer
-		}
-		id := byID(v.ID)
-		judged[id] = true
-		if v.Verdict == "misleads" {
-			r := reads[id]
-			r.Reason = cmp.Or(v.Reason, "the reader's verdict: "+v.Verdict)
-			reads[id] = r
-		}
-	}
-	for _, t := range ts {
-		if strings.TrimSpace(t.goal) != "" && !judged[t.id] {
-			delete(reads, t.id)
-		}
-	}
-	return reads, cost, nil
-}
-
-// askColdJSON runs the cold reader on prompt and decodes the JSON array in its
-// answer into v, returning what it cost.
-func askColdJSON(ctx context.Context, prompt string, v any) (float64, error) {
-	answer, cost, err := askCold(ctx, prompt)
-	if err != nil {
-		return cost, err
-	}
-	if i, j := strings.Index(answer, "["), strings.LastIndex(answer, "]"); i < 0 || j < i || json.Unmarshal([]byte(answer[i:j+1]), v) != nil {
-		return cost, fmt.Errorf("its answer is not the JSON asked for: %q", answer)
-	}
-	return cost, nil
-}
-
-// askCold runs the cold reader on prompt and returns its answer and cost.
-func askCold(ctx context.Context, prompt string) (string, float64, error) {
-	ctx, cancel := context.WithTimeout(ctx, coldReadLimit)
-	defer cancel()
-	argv, err := Sweep{Builder: coldReadModel, Dollars: 1}.builder(ctx)
-	if err != nil {
-		return "", 0, err
-	}
-	_, answer, cost, err := headless(ctx, "", append(argv, "--tools", ""), prompt, io.Discard, io.Discard)
-	switch {
-	case errors.Is(err, context.DeadlineExceeded):
-		return "", 0, fmt.Errorf("claude took longer than %s", coldReadLimit)
-	case err != nil:
-		return "", 0, fmt.Errorf("claude: %w", err)
-	}
-	return answer, cost, nil
 }
