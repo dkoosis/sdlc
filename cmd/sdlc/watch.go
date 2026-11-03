@@ -58,19 +58,22 @@ func (w Watch) run(ctx context.Context, in io.Reader, out io.Writer) int {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM)
 	defer stop()
 	// one watch per session in each repo: a newer one replaces only its own
-	lock, ok := watchLock(filepath.Join(common, session(in)))
+	id := session(in)
+	key := filepath.Join(common, id)
+	lock, ok := watchLock(key)
 	if !ok {
 		return 0
 	}
 	defer func() { _ = lock.Close() }()
 	lines := watch(ctx, watcher{
-		every:  w.Every,
-		status: min(statusEvery, w.Every),
-		until:  time.Now().Add(w.For),
-		open:   watchedPRs,
-		step:   prStepOf,
-		sweep:  func() *progress { return readSweep(common) },
-		parent: os.Getppid,
+		every:   w.Every,
+		status:  min(statusEvery, w.Every),
+		until:   time.Now().Add(w.For),
+		open:    func(ctx context.Context) ([]int, error) { return ownPRs(ctx, key) },
+		step:    prStepOf,
+		sweep:   func() *progress { return readSweep(common) },
+		parent:  os.Getppid,
+		session: id,
 	})
 	if len(lines) == 0 {
 		return 0
@@ -88,6 +91,7 @@ type watcher struct {
 	step          func(context.Context, int) (prStep, error)
 	sweep         func() *progress // this repo's sweep, or nil
 	parent        func() int
+	session       string // the sweep whose end wakes it is the one this session started
 }
 
 // watch is the lines to wake the session with, or none: at until, when a
@@ -95,9 +99,9 @@ type watcher struct {
 // the watch is handed to launchd or init). It compares what each PR open at
 // the start is to have done (do) with what it was then, not why, whose
 // text can change with nothing to do: a hung check's hours count up. It
-// compares the sweep with how it stood then. While
-// this repo's sweep runs, PRs are not compared: the sweep is taking their
-// steps, and its end wakes the session with what it did.
+// compares the sweep with how it stood then, if this session started it.
+// While any sweep of this repo runs, PRs are not compared: the sweep is
+// taking their steps, and its end wakes the session that started it.
 func watch(ctx context.Context, w watcher) []string {
 	ctx, cancel := context.WithDeadline(ctx, w.until)
 	defer cancel()
@@ -123,13 +127,13 @@ func watch(ctx context.Context, w watcher) []string {
 			if w.parent() != ppid {
 				return nil
 			}
-			if s := w.sweep(); ended(before, s) {
+			if s := w.sweep(); ended(before, s) && s.Session == w.session {
 				return sweepLines(s)
 			}
 		case <-prTick:
 			// a sweep that ended since the last status read wakes with its
 			// lines, not with a PR it changed
-			if s := w.sweep(); ended(before, s) {
+			if s := w.sweep(); ended(before, s) && s.Session == w.session {
 				return sweepLines(s)
 			} else if running(s) {
 				continue
@@ -178,6 +182,45 @@ func watchedPRs(ctx context.Context) ([]int, error) {
 		}
 	}
 	return nums, nil
+}
+
+// ownPRs is the open PRs of watchedPRs that the session whose watch key is
+// key shipped (ownPR): a PR another session shipped wakes that one, not
+// this.
+func ownPRs(ctx context.Context, key string) ([]int, error) {
+	nums, err := watchedPRs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	b, _ := os.ReadFile(watchPath(key, ".prs"))
+	own := strings.Fields(string(b))
+	return slices.DeleteFunc(nums, func(n int) bool { return !slices.Contains(own, strconv.Itoa(n)) }), nil
+}
+
+// ownPR records PR n as shipped by this session in this repo, for its
+// watch to wake it on (ownPRs). A record that cannot be written leaves the
+// session unwoken for n, not the ship failed.
+func ownPR(ctx context.Context, n int) {
+	common, err := commonDir(ctx)
+	if err != nil {
+		return
+	}
+	path := watchPath(filepath.Join(common, session(nil)), ".prs")
+	if os.MkdirAll(filepath.Dir(path), 0o755) != nil {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	_, _ = fmt.Fprintln(f, n)
+	_ = f.Close()
+}
+
+// watchPath is the file under the state directory for watch key key, a
+// repo's git common dir and a session, ending in ext.
+func watchPath(key, ext string) string {
+	return filepath.Join(stateDir(), "watch", strings.ReplaceAll(strings.Trim(key, "/"), "/", "-")+ext)
 }
 
 // prStepOf reads PR n as merge does, but rating nothing (peekPR), and is
@@ -262,7 +305,7 @@ var lockWait = 5 * time.Second
 // their steps at an earlier turn's end, so it misses a PR opened since and
 // would wake the session with a step the session took itself.
 func watchLock(key string) (*os.File, bool) {
-	path := filepath.Join(stateDir(), "watch", strings.ReplaceAll(strings.Trim(key, "/"), "/", "-")+".pid")
+	path := watchPath(key, ".pid")
 	if os.MkdirAll(filepath.Dir(path), 0o755) != nil {
 		return nil, false
 	}

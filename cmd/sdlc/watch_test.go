@@ -104,6 +104,11 @@ func TestWatch(t *testing.T) {
 			"sdlc-2 Fix it: failed: spent its $5",
 		}, 10*time.Minute + 5*time.Second},
 		{"the sweep had ended before the watch began", ended, 0, nil, nil, deadline},
+		{"another session's sweep ends", nil, 10*time.Minute + time.Second, func(f *fakeWatch) {
+			theirs := *ended
+			theirs.Session = "s2"
+			f.sweep = &theirs
+		}, nil, deadline},
 		{"a gh read fails", nil, time.Hour + time.Second, func(f *fakeWatch) { f.fail = true }, nil, time.Hour + 90*time.Second},
 		{"Claude Code exits", nil, time.Hour + time.Second, func(f *fakeWatch) { f.parent = 1 }, nil, time.Hour + 5*time.Second},
 	} {
@@ -439,6 +444,7 @@ func TestRebuildFailureWakesNoOne(t *testing.T) {
 func TestScenarioWatch(t *testing.T) {
 	w := newWorld(t)
 	w.branch()
+	w.own("", 5)
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pull(5, ""))
 	w.write("gh/pr-view-5.next", strings.Replace(pull(5, ""), green, `[{"status":"COMPLETED","conclusion":"FAILURE"}]`, 1))
@@ -454,12 +460,52 @@ func TestScenarioWatch(t *testing.T) {
 	}
 }
 
+// The built sdlc, two sessions in one repo, s1 having shipped #5 and s2
+// #6: when CI goes red on both, each session's watch wakes it with its own
+// PR alone, and a third session that shipped neither is not woken.
+func TestWatchOwnsPRs(t *testing.T) {
+	w := newWorld(t)
+	w.branch()
+	w.own("s1", 5)
+	w.own("s2", 6)
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false},{"number":6,"isDraft":false}]`)
+	red := `[{"status":"COMPLETED","conclusion":"FAILURE"}]`
+	for _, n := range []int{5, 6} {
+		view := strings.Replace(pull(n, ""), `"title":"feat: x"`, `"title":"feat: x`+strconv.Itoa(n)+`"`, 1)
+		w.write("gh/pr-view-"+strconv.Itoa(n), view)
+		w.write("gh/pr-view-"+strconv.Itoa(n)+".next", strings.Replace(view, green, red, 1))
+	}
+	got, err := w.sdlc(`{"session_id":"s3"}`, "watch", "--every", "100ms", "--for", "1s")
+	if err != nil || got != "" {
+		t.Errorf("a session that shipped neither PR: %v %q; want exit 0, nothing said", err, got)
+	}
+	for session, n := range map[string]string{"s1": "5", "s2": "6"} {
+		got, err := w.sdlc(`{"session_id":"`+session+`"}`, "watch", "--every", "100ms", "--for", "30s")
+		if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 2 || got != "#"+n+" feat: x"+n+": fix: CI is failing: gh pr checks "+n {
+			t.Errorf("session %s: %v\n%s", session, err, got)
+		}
+	}
+}
+
+// own records PRs nums as shipped by session in the world's repo, as sdlc
+// ship does.
+func (w *world) own(session string, nums ...int) {
+	w.t.Helper()
+	key := filepath.Join(w.git("rev-parse", "--path-format=absolute", "--git-common-dir"), session)
+	var lines string
+	for _, n := range nums {
+		lines += strconv.Itoa(n) + "\n"
+	}
+	w.write("state/sdlc/watch/"+strings.ReplaceAll(strings.Trim(key, "/"), "/", "-")+".prs", lines)
+}
+
 // A PR dk reviews whose rating cannot be read on the next tick is not
 // routed as unrated, which would wake the session to merge it: a failed
 // gh read ends the watch with nothing to say.
 func TestScenarioWatchEndsWhenRatingFails(t *testing.T) {
 	w := newWorld(t)
 	w.branch()
+	w.own("", 5)
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	reviewed := `[{"status":"COMPLETED","conclusion":"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}],"reviews":[{"author":{"login":"dkoosis"},"body":"Review: claude/opus\n\nnone found","createdAt":"2026-10-22T20:07:01Z"}]`
 	w.write("gh/pr-view-5", strings.Replace(pull(5, ""), green, reviewed, 1))

@@ -1394,14 +1394,15 @@ func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bo
 // stays after the sweep, with Ended set. Each repo has its own file
 // (sweepStatus), so one repo's sweep never hides another's.
 type progress struct {
-	PID    int     `json:"pid"`            // a dead pid with no Ended is a sweep that died
-	Repo   string  `json:"repo"`           // the main root of the checkout
-	Common string  `json:"common"`         // the repo's common dir: a watch reads only its own repo's sweep
-	Ends   string  `json:"ends,omitempty"` // RFC 3339: when it starts no more beads; unset until build starts (sdlc-v0s.2)
-	Doing  *item   `json:"doing"`
-	Done   []item  `json:"done"`
-	Spent  float64 `json:"spent"` // the finished builders' cost; one that cannot say adds 0
-	Ended  *string `json:"ended"` // the closing line, as the sweep prints it
+	PID     int     `json:"pid"`               // a dead pid with no Ended is a sweep that died
+	Repo    string  `json:"repo"`              // the main root of the checkout
+	Common  string  `json:"common"`            // the repo's common dir: a watch reads only its own repo's sweep
+	Session string  `json:"session,omitempty"` // the session that started it, whose watch its end wakes
+	Ends    string  `json:"ends,omitempty"`    // RFC 3339: when it starts no more beads; unset until build starts (sdlc-v0s.2)
+	Doing   *item   `json:"doing"`
+	Done    []item  `json:"done"`
+	Spent   float64 `json:"spent"` // the finished builders' cost; one that cannot say adds 0
+	Ended   *string `json:"ended"` // the closing line, as the sweep prints it
 	// what the sweep must not do again, which a hand-on carries over: each
 	// PR's rounds of fixes, and the beads it has tried
 	Rounds map[int]int     `json:"rounds,omitempty"`
@@ -1433,7 +1434,7 @@ func sweepStatus(common string) string {
 // spent, fixed and tried.
 func newProgress(ctx context.Context) *progress {
 	common, _ := commonDir(ctx)
-	p := &progress{PID: os.Getpid(), Repo: filepath.Dir(common), Common: common, Done: []item{}, Rounds: map[int]int{}, Tried: map[string]bool{}}
+	p := &progress{PID: os.Getpid(), Repo: filepath.Dir(common), Common: common, Session: session(nil), Done: []item{}, Rounds: map[int]int{}, Tried: map[string]bool{}}
 	var was progress
 	if readJSON(sweepStatus(common), &was) == nil && was.PID == p.PID && was.Ended == nil {
 		p.Done, p.Spent = append(p.Done, was.Done...), was.Spent

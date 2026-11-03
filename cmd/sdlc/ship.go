@@ -170,14 +170,19 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 			return err
 		}
 		said = url + "\n"
+		if n, err := strconv.Atoi(url[strings.LastIndex(url, "/")+1:]); err == nil {
+			ownPR(ctx, n)
+		}
 	case body != "":
 		n := fmt.Sprint(open[0].Number)
 		if _, err := command(ctx, "gh", "pr", "edit", n, "--body", body); err != nil {
 			return err
 		}
 		said = fmt.Sprintf("pushed %s to #%s and replaced its body\n", branch, n)
+		ownPR(ctx, open[0].Number)
 	default:
 		said = fmt.Sprintf("pushed %s to #%d\n", branch, open[0].Number)
+		ownPR(ctx, open[0].Number)
 	}
 	said += reviewed
 	p, err := rateHead(ctx, branch)

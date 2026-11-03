@@ -801,6 +801,10 @@ exit 0`)
 	if c := w.calls(); !strings.Contains(c, "pr create --head "+bead+"-ship --title feat: ship opens PRs --body "+shape) || !strings.Contains(c, "\nCloses: "+bead) {
 		t.Errorf("gh was not asked for the PR with its body and Closes line; calls:\n%s", c)
 	}
+	owned, _ := filepath.Glob(w.dir + "/state/sdlc/watch/*.prs")
+	if len(owned) != 1 || func() string { b, _ := os.ReadFile(owned[0]); return string(b) }() != "9\n" {
+		t.Errorf("ship did not record #9 as this session's for its watch: %v", owned)
+	}
 	if w.must(w.dir, "git", "--git-dir=origin.git", "rev-parse", bead+"-ship") != w.git("rev-parse", "HEAD") {
 		t.Error("the branch is not on origin at its head")
 	}
