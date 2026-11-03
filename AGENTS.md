@@ -8,7 +8,7 @@ Sessions start with plain `claude` and the sdlc plugin enabled (README, Using it
 
 - Least code that does the job. Plain functions and structs; nothing for later. One way to do each thing.
 - Add no reviewer, review mode or check until `--outcomes` shows both falling: Go under 11,500 lines, rework at 4 of the last 50 PRs or less (dk, 2026-11-02).
-- Each new rule or check names the North Star measure it serves; wanting a sixth means the five went unread.
+- The North Star's five measures steer all work; a new rule or check names one. Want a sixth? Reread them.
 - Title each bead by `skills/task/references/title.md`. Its PR and its commit use the same title.
 - Don't `git log` after a commit, or `diff --stat` before `diff`.
 - Only merged work is installed. Agents merge what needs no review, unasked; dk merges on GitHub and runs nothing locally; the next session's report installs it.

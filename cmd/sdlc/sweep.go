@@ -680,7 +680,7 @@ func buildPrompt(b bead, stopped, terms string) string {
 	return "Build bead " + b.ID + " (" + b.Title + ") through to its PR. No one is watching, so ask no questions.\n" + stopped +
 		"1. Start it: sdlc start " + b.ID + ". It prints the bead, claims it and makes its branch from origin/main in the worktree whose path it prints; work there.\n" +
 		"2. Write the tests its acceptance criteria name, then the code, until make check passes. " +
-		"When a criterion's letter and its \"so that\" conflict, serve the \"so that\" and say so in the PR body. " +
+		"When a criterion's letter and its \"so that\" conflict, serve the \"so that\", say so in the PR body, and ship with --despite '<the clause>: <why>'. " +
 		"Test at the highest boundary that proves the behaviour: the binary's run(), else the exported API. " +
 		"Test an internal function only for a parser, an injected fault or a race. " +
 		"Add a case to a boundary test before adding a test. " +
