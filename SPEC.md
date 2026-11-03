@@ -283,6 +283,10 @@ Check: `TestScenariosRunDailyNotOnPRs`: `.github/workflows/check.yml` runs `make
 
 Check: `TestScenarioMutate` shows a test that shares its kills with another or with a scenario and a test that kills nothing reported, one that alone kills a mutant not reported, a table named for a reader, the checkout unchanged, each growth trigger, a scenario that fails with no mutant saying nothing, a sample naming a test only after three kills, tests that panic on one mutant sharing its kill, a test behind a build tag not named, and a package that imports another of its repo holding ifs left out. `TestMutationRunsOnTheAuditsSchedule` finds `.github/workflows/mutate.yml` on `check.yml`'s cron and on pushes that change `*_test.go`, and no `mutate` in the Makefile.
 
+**R42.** `sdlc --outcomes` MUST print sdlc's size: the non-test and the test Go lines under `cmd/sdlc/`, SPEC.md's numbered requirements and words, and the skills, each beside its value at the last commit on main 30 days old, read from git (epic sdlc-ygyx).
+
+Check: `TestSize` sees each count beside its value 30 days back, and `TestOutcomesNorthStar` each saying none with no commit that old.
+
 ### Working while dk is away
 
 **R18.** `sdlc sweep`, when called, works through the open PRs, then the beads:
