@@ -328,7 +328,7 @@ Check: `TestBuildPrompt` and `TestSkillsCarryTheBoundaryRule` find the rule wher
 
 - A builder or fixer, while it works, MUST run only the tests it writes, touches or sees fail; `sdlc ship`'s `make check` is the one full run before each push.
 - CI MUST run the scenario tests daily on main and on demand, and MUST NOT run them on each PR: they take about 4 minutes, and a batch of PRs would pay that for each (dk, 2026-10-31).
-- A later push MUST re-prove only what it changes: its pre-push read gets a scratch copy only by R26's last-read rule, and red before green runs only the clause tests it changes (R29).
+- A later push MUST re-prove only what it changes: its pre-push review gets a scratch copy only by R26's last-read rule, and red before green runs only the clause tests it changes (R29).
 - An agent that checks merged work MUST take its proof from what CI and the PRs recorded, and run no suite.
 
 So that: "cost" and "throughput": a PR pays each full run and each proof once, and a batch pays the scenarios once a day, with every failure still caught by CI, the daily audit or the next push.
