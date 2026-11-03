@@ -1582,6 +1582,18 @@ func TestScenarioShipRedBeforeGreen(t *testing.T) {
 			t.Fatalf("a later push that changes no test ran red before green, or was refused: %v\n%s", err, got)
 		}
 	})
+	t.Run("ticked on a later push", func(t *testing.T) {
+		w := setup(t, true, "")
+		got, err := w.sdlc(strings.Replace(body, "- [x]", "- [ ]", 1), "ship", "--closes", beadID, "--title", "feat: ship gates the push")
+		if err != nil || strings.Contains(got, "red before green") {
+			t.Fatalf("an unticked clause's test was run on main, or the ship refused: %v\n%s", err, got)
+		}
+		w.write("gh/pr-list-open", `[{"number":9}]`)
+		w.fixed("cmd/sdlc/main.go")
+		if got, err := ship(w); err == nil || !strings.Contains(got, "under-specified: TestGreen") {
+			t.Fatalf("a test first ticked on a later push was never seen red: %v\n%s", err, got)
+		}
+	})
 	t.Run("does not build on main", func(t *testing.T) {
 		w := setup(t, true, "\tif !built() {\n\t\tt.Fatal(\"not built\")\n\t}")
 		got, err := ship(w)
