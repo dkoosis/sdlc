@@ -34,6 +34,7 @@ The incidents behind them are in this file's history, up to commit 76f184b.
 - A model check free to refuse without limit: each new wording draws a new objection, and a title went through five.
 - A step reported before the step that can fail: a success page written before the token swap; a callback handed on before its state is checked or its page is written.
 - A repair run after the check it should clear the way for.
+- A new skip that writes its reason ahead of the gate the old step sat behind: a later read said "no scratch copy" in a repo with no go.mod, where no copy was ever possible.
 - A timeout meant for one phase that wraps the whole loop; a human step inside one blocking call the host can cut short.
 - A fixed time limit on work that grows with its input: a review of 1,753 test lines hit its 10 minutes, and the PR shipped unreviewed.
 - A child watched only by its total time, so a hung one sits until the whole limit ends.
@@ -78,6 +79,7 @@ The incidents behind them are in this file's history, up to commit 76f184b.
 
 - A test that sleeps a fixed time, then checks a process is gone.
 - A new guard placed ahead of the step an older test checks, so the test passes on the guard's refusal.
+- A changed rule whose old expectation lives in tests the PR's CI skips: #478 changed when a later read proves, and two scenario cases still expected the old rule until the daily audit failed.
 - A test of the value, not the effect: it checks the href, never that a click opens it; a fake that ignores the key the real system uses; a tool never run through its library's schema check.
 
 ## Input, formats and built files
