@@ -1333,6 +1333,11 @@ exec `+realGit+` "$@"`)
 			if tt.fix {
 				w.fixed("a.go")
 			}
+			if !tt.noCopy[1] { // a later read proves only a change that rates medium itself (R40)
+				w.write("work/big.go", "package main\n"+strings.Repeat("var _ = 0\n", 110))
+				w.git("add", "-A")
+				w.git("commit", "-q", "-m", "more")
+			}
 			copies(1)
 			readAnswers(w, 0.30, tt.second)
 			if got, err := w.sdlc(proofBody, append(args, "--despite", tt.despite)...); err != nil {

@@ -269,16 +269,18 @@ func (r Review) review(ctx context.Context) (reading, error) {
 		return reading{}, err
 	}
 	level, why := rate(p)
-	readOnly, prove := "", level == "medium" || level == "high"
+	readOnly, prove := "", r.proving && (level == "medium" || level == "high")
 	if prove && r.since != "" && !slices.ContainsFunc(r.earlier, func(e seen) bool { return e.Open && e.Failing }) {
-		// a later read proves only a change that rates medium itself, or an earlier finding's failing test (R40)
-		if d, err := diffFiles(ctx, r.since); err == nil {
+		// a later read proves only a change that rates medium itself, or an earlier finding's failing test (R40);
+		// a branch with no go.mod never had a copy to skip, so its section says nothing of one
+		_, noModule := command(ctx, "git", "cat-file", "-e", "HEAD:go.mod")
+		if d, err := diffFiles(ctx, r.since); noModule == nil && err == nil {
 			if l, _ := rate(d); l != "medium" && l != "high" {
 				prove, readOnly = false, fmt.Sprintf("a later read of %d code lines since the last, which rate %s, with no earlier finding's failing test to run", d.codeLines(), l)
 			}
 		}
 	}
-	if r.proving && prove {
+	if prove {
 		dir, remove, err := scratchCopy(ctx)
 		switch n := p.testLines(); {
 		case err == nil && n > proofTestLines:
