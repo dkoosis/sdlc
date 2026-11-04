@@ -450,3 +450,43 @@ func TestBotsNamedOnce(t *testing.T) {
 		})
 	}
 }
+
+// ruleEdits reads a -U0 diff of SPEC.md and AGENTS.md: an added, a changed
+// and a removed rule or bullet, each with its file, sign and line number
+// (the new file's for an addition, the old one's for a removal).
+func TestRuleEdits(t *testing.T) {
+	for _, c := range []struct {
+		name, diff string
+		want       []ruleEdit
+	}{
+		{"none", "", nil},
+		{"an added rule", "--- a/SPEC.md\n+++ b/SPEC.md\n@@ -4,0 +5 @@\n+**R2.** It MUST b.\n", []ruleEdit{{"SPEC.md", "+**R2.** It MUST b.", 5}}},
+		{"a changed rule", "--- a/SPEC.md\n+++ b/SPEC.md\n@@ -3 +3 @@\n-**R1.** old.\n+**R1.** new.\n", []ruleEdit{{"SPEC.md", "-**R1.** old.", 3}, {"SPEC.md", "+**R1.** new.", 3}}},
+		{"a removed question", "--- a/SPEC.md\n+++ b/SPEC.md\n@@ -7 +6,0 @@\n-**Q4.** Why?\n", []ruleEdit{{"SPEC.md", "-**Q4.** Why?", 7}}},
+		{"bullets in both files", "--- a/SPEC.md\n+++ b/SPEC.md\n@@ -9,0 +10,2 @@\n+- one\n+- two\n--- a/AGENTS.md\n+++ b/AGENTS.md\n@@ -2 +2 @@\n-- old\n+- new\n",
+			[]ruleEdit{{"SPEC.md", "+- one", 10}, {"SPEC.md", "+- two", 11}, {"AGENTS.md", "-- old", 2}, {"AGENTS.md", "+- new", 2}}},
+		{"a removed and a changed SPEC.md bullet", "--- a/SPEC.md\n+++ b/SPEC.md\n@@ -12 +11,0 @@\n-- Unless red.\n@@ -20 +19 @@\n-- old bullet\n+- new bullet\n", []ruleEdit{{"SPEC.md", "-- Unless red.", 12}, {"SPEC.md", "-- old bullet", 20}, {"SPEC.md", "+- new bullet", 19}}},
+		{"a deleted file counts under its old path", "--- a/AGENTS.md\n+++ /dev/null\n@@ -1 +0,0 @@\n-- gone\n", []ruleEdit{{"AGENTS.md", "-- gone", 1}}},
+		{"another file, prose and a rule outside SPEC.md", "--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-- a\n+- b\n--- a/AGENTS.md\n+++ b/AGENTS.md\n@@ -5 +5 @@\n-**R1.** x\n+plain\n", nil},
+	} {
+		if got := ruleEdits(c.diff); !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// list reads names as prose; ruleFirst finds a rule's first line, or says it is removed.
+func TestRuleProse(t *testing.T) {
+	for in, want := range map[string]string{"": "", "R9": "R9", "R9 R11": "R9 and R11", "R9 R11 R14": "R9, R11 and R14"} {
+		if got := list(strings.Fields(in)); got != want {
+			t.Errorf("list(%q) = %q, want %q", in, got, want)
+		}
+	}
+	spec := []string{"# S", "**R1.** First.", "more"}
+	if got := ruleFirst(spec, "R1"); got != "First." {
+		t.Errorf("ruleFirst R1 = %q", got)
+	}
+	if got := ruleFirst(spec, "R2"); got != "removed" {
+		t.Errorf("ruleFirst R2 = %q", got)
+	}
+}
