@@ -64,6 +64,7 @@ The incidents behind them are in this file's history, up to commit 76f184b.
 - A switch whose default is the action, not the hold: a wait it did not name fell to "fix" and sent a builder; a merge gate that omits a state GitHub enforces.
 - A fallback that drops a required step when every option is out.
 - A check that warns and goes on where it should refuse; a guard that refuses the case its tool was built for.
+- A guard that trusts a variable for where it came from: `rm -rf "$tmp"/*` passed because `tmp` came from `mktemp`, but a failed `mktemp` leaves it empty and the line deletes `/*` (#501 after #500).
 - A skip flag accepted on every path, though only some can prove a person answered.
 - A safety check in the planning step, skipped on the path where the thing to check does not exist yet.
 - A search over one of two lists an event lands in; a tree rolled up one level, not to every ancestor.
