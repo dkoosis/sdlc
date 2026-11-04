@@ -473,3 +473,19 @@ func TestRuleEdits(t *testing.T) {
 		}
 	}
 }
+
+// list reads names as prose; ruleFirst finds a rule's first line, or says it is removed.
+func TestRuleProse(t *testing.T) {
+	for in, want := range map[string]string{"": "", "R9": "R9", "R9 R11": "R9 and R11", "R9 R11 R14": "R9, R11 and R14"} {
+		if got := list(strings.Fields(in)); got != want {
+			t.Errorf("list(%q) = %q, want %q", in, got, want)
+		}
+	}
+	spec := []string{"# S", "**R1.** First.", "more"}
+	if got := ruleFirst(spec, "R1"); got != "First." {
+		t.Errorf("ruleFirst R1 = %q", got)
+	}
+	if got := ruleFirst(spec, "R2"); got != "removed" {
+		t.Errorf("ruleFirst R2 = %q", got)
+	}
+}
