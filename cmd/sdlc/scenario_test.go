@@ -3626,6 +3626,59 @@ func TestScenarioBannerRules(t *testing.T) {
 	if again, _ := hook(); strings.Contains(again, "Rules changed") {
 		t.Errorf("the same rules again:\n%s", again)
 	}
+	// bullets tie to the rule above them, or to their file when a heading
+	// comes first; a removed bullet and a removed rule show as removed
+	push := func(msg string, files map[string]string) {
+		t.Helper()
+		for path, body := range files {
+			w.write("work/"+path, body)
+		}
+		w.git("add", "-A")
+		w.git("commit", "-q", "-m", msg)
+		w.git("push", "-q", "origin", "main")
+	}
+	push("docs: bullets (#8)", map[string]string{
+		"SPEC.md":   "# S\n\n**R1.** Merge what is green.\n\n- Unless red.\n\n**R2.** Say why.\n\n# Notes\n\n- A loose note.\n",
+		"AGENTS.md": "# A\n\n- Keep it small.\n",
+	})
+	push("docs: removals (#9)", map[string]string{
+		"SPEC.md":   "# S\n\n**R1.** Merge what is green.\n\n# Notes\n\n- A loose note.\n",
+		"AGENTS.md": "# A\n\n- Keep it tiny.\n",
+	})
+	lookup, err := w.sdlc("")
+	for _, want := range []string{
+		"R1 in SPEC.md, #8, #9: Merge what is green.",
+		"R2 in SPEC.md, #8, #9: removed",
+		"SPEC.md, #8: A loose note.",
+		"AGENTS.md, #8: Keep it small.",
+		"AGENTS.md, #9: removed: Keep it small.",
+		"AGENTS.md, #9: Keep it tiny.",
+	} {
+		if err != nil || !strings.Contains(lookup, want) {
+			t.Errorf("a lookup: %v\n%s\nwant %q", err, lookup, want)
+		}
+	}
+	// a seen commit this repo lacks lists none
+	w.write("state/sdlc/rules.seen", w.work+"/.git\t"+strings.Repeat("0", 40)+"\n")
+	if lookup, err := w.sdlc(""); err != nil || strings.Contains(lookup, "Rules changed") {
+		t.Errorf("an unknown seen commit: %v\n%s", err, lookup)
+	}
+}
+
+// A worktree holding a commit not on GitHub is named in the banner as not
+// shipped, with its branch; one with nothing to ship is not.
+func TestScenarioBannerStranded(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.git("worktree", "add", "-q", w.dir+"/held", "-b", "held", "main")
+	w.git("worktree", "add", "-q", w.dir+"/clean", "-b", "clean", "main")
+	w.must(w.dir+"/held", "git", "commit", "-q", "--allow-empty", "-m", "built, not shipped")
+	w.write("held/dirty.txt", "x\n")
+	report, err := w.sdlc("")
+	want := "Not shipped: " + w.dir + "/held on held: commits not on GitHub: 1, files changed: 1, last commit"
+	if err != nil || !strings.Contains(report, want) || strings.Contains(report, w.dir+"/clean on") {
+		t.Errorf("a stranded worktree: %v\n%s\nwant %q, and no word of the clean one", err, report, want)
+	}
 }
 
 // overdue is PR #3 on the banner's list, with cubic asked at each of ats
