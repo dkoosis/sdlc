@@ -465,6 +465,7 @@ func TestRuleEdits(t *testing.T) {
 		{"a removed question", "--- a/SPEC.md\n+++ b/SPEC.md\n@@ -7 +6,0 @@\n-**Q4.** Why?\n", []ruleEdit{{"SPEC.md", "-**Q4.** Why?", 7}}},
 		{"bullets in both files", "--- a/SPEC.md\n+++ b/SPEC.md\n@@ -9,0 +10,2 @@\n+- one\n+- two\n--- a/AGENTS.md\n+++ b/AGENTS.md\n@@ -2 +2 @@\n-- old\n+- new\n",
 			[]ruleEdit{{"SPEC.md", "+- one", 10}, {"SPEC.md", "+- two", 11}, {"AGENTS.md", "-- old", 2}, {"AGENTS.md", "+- new", 2}}},
+		{"a removed and a changed SPEC.md bullet", "--- a/SPEC.md\n+++ b/SPEC.md\n@@ -12 +11,0 @@\n-- Unless red.\n@@ -20 +19 @@\n-- old bullet\n+- new bullet\n", []ruleEdit{{"SPEC.md", "-- Unless red.", 12}, {"SPEC.md", "-- old bullet", 20}, {"SPEC.md", "+- new bullet", 19}}},
 		{"a deleted file counts under its old path", "--- a/AGENTS.md\n+++ /dev/null\n@@ -1 +0,0 @@\n-- gone\n", []ruleEdit{{"AGENTS.md", "-- gone", 1}}},
 		{"another file, prose and a rule outside SPEC.md", "--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-- a\n+- b\n--- a/AGENTS.md\n+++ b/AGENTS.md\n@@ -5 +5 @@\n-**R1.** x\n+plain\n", nil},
 	} {
