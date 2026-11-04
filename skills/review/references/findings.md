@@ -14,6 +14,7 @@ The incidents behind them are in this file's history, up to commit 76f184b.
 - Presence asked by a proxy key: asking whether a branch is held, not whether a session is in the worktree.
 - State read back from an error's wording, or one sentinel for every failure: a missing file and a broken one get the same words; every probe error reads as "check the connection".
 - A model's free-text answer matched word for word against a stored string.
+- A comparison made on values rounded for display: precision 0.5 → 0.4996 compared at three places read as no fall, so the alert never went.
 - A model's JSON taken as parsed with no check of the field that decides: an answer with no `verdict` read as a refusal with an empty reason.
 - A running total labelled by the latest run's kind, where earlier runs were of another: all a branch's cost put under its last read's mode.
 - A partial write read as nothing sent: a write refused after earlier packets landed was marked failed.
@@ -86,6 +87,7 @@ The incidents behind them are in this file's history, up to commit 76f184b.
 - A path unquoted in a shell command; `$([[ -f x ]] && printf …)` under `set -e`, which ends the script when the test fails.
 - A hand-written scanner where a real parser exists, growing with each key; a parser written for one layout of a file that comes in two.
 - A format's own syntax taken as one scalar, or a list rebuilt from its plain items only, dropping the rest.
+- A schema or lint rule that admits a field shape no write path can produce: a kind whose goals are a list of maps, while capture and correct wrote only scalars and lists of strings.
 - A count taken without a lower bound; an escape that handles the delimiter but not the escape character.
 - A check on the resolved path, not the given one, so it misses the symlink it exists to refuse.
 - A skip list of prefixes that misses some cases; a summary taken from a body's first line, which is often a heading.
