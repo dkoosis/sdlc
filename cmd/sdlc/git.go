@@ -9,6 +9,7 @@ import (
 )
 
 const stageBuild = "build"
+const stagePlan = "plan"
 
 // work is where the checkout stands: its branch, how many files have
 // changes not committed, and how many commits are not pushed.

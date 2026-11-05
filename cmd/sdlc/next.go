@@ -22,6 +22,8 @@ type state struct {
 	red         string
 	me          string // the bd actor this session claims as (actor)
 	goLines     int    // lines of Go in cmd/sdlc/, read only when no epic is open (starStep)
+	noStar      bool   // the repo has no North Star (northStar found none)
+	draft       *bead  // the open bead asking dk to weigh in on a drafted North Star (draftBead), or nil
 }
 
 // counts is the epic's beads by where they stand: merged (closed), in
@@ -96,10 +98,39 @@ func firstStep(s state, found bool, w work) step {
 	if n, ok := prNext(s.prs, s.benched); ok {
 		return n
 	}
+	if n, ok := draftStep(s); ok {
+		return n
+	}
 	if !found {
 		return starStep(s.goLines)
 	}
 	return s.next()
+}
+
+// draftTitle is the title of the bead that asks dk to weigh in on a drafted
+// North Star (skills/north-star, "Draft from the repo").
+const draftTitle = "dk weighs in on the drafted North Star"
+
+// draftBead is the open bead that asks dk about a drafted North Star.
+func draftBead(open []bead) *bead {
+	for i := range open {
+		if open[i].Title == draftTitle {
+			return &open[i]
+		}
+	}
+	return nil
+}
+
+// draftStep is the step while the North Star is a draft, or missing: ask dk
+// until the draft bead closes; with no North Star, draft one.
+func draftStep(s state) (step, bool) {
+	switch {
+	case s.draft != nil:
+		return step{stage: stagePlan, do: "North Star is a DRAFT awaiting dk: ask dk " + s.draft.ID + ": " + s.draft.Title, why: "a drafted North Star steers nothing until dk approves it", skill: "mnemd:decision"}, true
+	case s.noStar:
+		return step{stage: stagePlan, do: "North Star is missing: draft one with /sdlc:north-star (draft mode: from the README, code, commits and beads), then file the needs-dk bead " + `"` + draftTitle + `"`, why: "every session needs a goal to steer by, and dk should weigh in on one ready draft, not a blank", skill: "sdlc:north-star"}, true
+	}
+	return step{}, false
 }
 
 // goTarget is the North Star's size measure: Go lines under it (AGENTS.md).
@@ -110,13 +141,13 @@ const goTarget = 11500
 // size is read; the rework measure needs GitHub and the banner stays cheap.
 func starStep(goLines int) step {
 	if goLines > goTarget {
-		return step{stage: "plan", do: fmt.Sprintf("size is failing (%d against %d): open an epic that cuts it, then start it with bd update <epic> --status in_progress", goLines, goTarget), why: "no epic is open, and the North Star's size measure fails", skill: "sdlc:epic"}
+		return step{stage: stagePlan, do: fmt.Sprintf("size is failing (%d against %d): open an epic that cuts it, then start it with bd update <epic> --status in_progress", goLines, goTarget), why: "no epic is open, and the North Star's size measure fails", skill: "sdlc:epic"}
 	}
 	do := "pick the next goal with /sdlc:epic"
 	if goLines > 0 { // 0 means the read failed
 		do = fmt.Sprintf("size passes (%d against %d): %s", goLines, goTarget, do)
 	}
-	return step{stage: "plan", do: do, why: "no epic is open", skill: "sdlc:epic"}
+	return step{stage: stagePlan, do: do, why: "no epic is open", skill: "sdlc:epic"}
 }
 
 // next is the one step toward closing the epic, one exit rule per stage of
@@ -130,7 +161,7 @@ func (s state) next() step {
 	case strings.TrimSpace(s.epic.Description) == "":
 		return step{stage: "discover", do: "write the epic's goal: what will be true, and a line North Star measure: … naming the measure it moves", why: "without a goal nothing says what done means", skill: "sdlc:epic"}
 	case s.total == 0:
-		return step{stage: "plan", do: "break the epic into beads, each titled with what will be true when it's done", why: "the goal is written but nothing is broken out to build", skill: "sdlc:task"}
+		return step{stage: stagePlan, do: "break the epic into beads, each titled with what will be true when it's done", why: "the goal is written but nothing is broken out to build", skill: "sdlc:task"}
 	}
 	if b, ok := s.toBuild(nil); ok && b.Status == statusInProgress {
 		return step{stage: stageBuild, do: "continue " + b.ID + ": " + b.Title, why: "it is already started: finish it before starting more"}
@@ -140,7 +171,7 @@ func (s state) next() step {
 	for i := range s.open {
 		b := s.open[i]
 		if needsDK(b) {
-			return step{stage: "plan", do: "ask dk " + b.ID + ": " + b.Title, why: "it is an open question, and no settled bead can start", skill: "mnemd:decision"}
+			return step{stage: stagePlan, do: "ask dk " + b.ID + ": " + b.Title, why: "it is an open question, and no settled bead can start", skill: "mnemd:decision"}
 		}
 	}
 	if b, ok := s.wakesFirst(); ok {
