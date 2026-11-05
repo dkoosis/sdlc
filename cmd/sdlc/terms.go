@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -129,8 +130,16 @@ func (h hit) String() string {
 	return fmt.Sprintf("%s:%d: %q: %s", h.path, h.line, h.phrase, say)
 }
 
-// avoided is each Avoid phrase of ts on a line diff adds, matched whole
-// and in any case. diff is git diff -U0's output.
+// codeSpan is a Markdown code span, which names code, not a term.
+var codeSpan = regexp.MustCompile("`[^`]*`")
+
+// avoided is each Avoid phrase of ts on a line diff adds to a Markdown
+// file, matched whole and in any case, outside code spans and fenced
+// blocks. Code is out: its words come from the language and its APIs, and
+// the review's prompt holds the terms for it. A phrase that is itself a
+// term's word is out too, since it names that term. diff is git diff
+// -U0's output, so fence state lasts one hunk: a fence opened on an
+// unchanged line is not seen, and one changed alone hides nothing past it.
 func avoided(diff string, ts []term) []hit {
 	type pat struct {
 		re     *regexp.Regexp
@@ -140,14 +149,16 @@ func avoided(diff string, ts []term) []hit {
 	var pats []pat
 	for _, t := range ts {
 		for _, p := range t.avoid {
-			pats = append(pats, pat{regexp.MustCompile(`(?i)(^|\W)` + regexp.QuoteMeta(p) + `($|\W)`), p, t})
+			if !slices.ContainsFunc(ts, func(u term) bool { return strings.EqualFold(u.word, p) }) {
+				pats = append(pats, pat{regexp.MustCompile(`(?i)(^|\W)` + regexp.QuoteMeta(p) + `($|\W)`), p, t})
+			}
 		}
 	}
 	if len(pats) == 0 {
 		return nil
 	}
 	var hits []hit
-	path, n := "", 0
+	path, n, fenced := "", 0, false
 	for line := range strings.Lines(diff) {
 		line = strings.TrimSuffix(line, "\n")
 		switch {
@@ -156,10 +167,17 @@ func avoided(diff string, ts []term) []hit {
 		case strings.HasPrefix(line, "@@ -"):
 			var old string
 			_, _ = fmt.Sscanf(line, "@@ -%s +%d", &old, &n)
+			fenced = false
 		case strings.HasPrefix(line, "+"):
-			for _, p := range pats {
-				if p.re.MatchString(line[1:]) {
-					hits = append(hits, hit{path, n, p.phrase, p.term})
+			text := line[1:]
+			if strings.HasPrefix(strings.TrimSpace(text), "```") {
+				fenced = !fenced
+			} else if strings.HasSuffix(path, ".md") && !fenced {
+				text = codeSpan.ReplaceAllString(text, " ")
+				for _, p := range pats {
+					if p.re.MatchString(text) {
+						hits = append(hits, hit{path, n, p.phrase, p.term})
+					}
 				}
 			}
 			n++

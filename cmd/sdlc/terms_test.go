@@ -17,7 +17,7 @@ func termVault(t *testing.T, r string) string {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		"review.md": "---\nkind: 'reference/term'\n---\n\n# review\n\nA reader who did not write a change judges it.\nIt reports findings.\n\nAvoid: quick look, cold glance (say cold read)\n\nSee also [[cold read]].\n",
+		"review.md": "---\nkind: 'reference/term'\n---\n\n# review\n\nA reader who did not write a change judges it.\nIt reports findings.\n\nAvoid: quick look, cold glance, pace (say cold read)\n\nSee also [[cold read]].\n",
 		"pace.md":   "# pace\n\nHow fast a bot reviews. Not: speed.\n",
 	}
 	for name, text := range files {
@@ -34,7 +34,7 @@ func TestTermsPrompt(t *testing.T) {
 	got := termsPrompt(readTerms(termVault(t, "sdlc"), "sdlc"))
 	for _, want := range []string{
 		"- pace: How fast a bot reviews. Not: speed.\n",
-		"- review: A reader who did not write a change judges it. It reports findings. Avoid: quick look, cold glance (say cold read)\n",
+		"- review: A reader who did not write a change judges it. It reports findings. Avoid: quick look, cold glance, pace (say cold read)\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the prompt lacks %q:\n%s", want, got)
@@ -60,15 +60,20 @@ func TestNoTerms(t *testing.T) {
 	}
 }
 
-// Ship refuses an added line that holds an Avoid phrase, in any case and
-// only whole, naming file, line, phrase and term; a removed line or a
-// longer word does not trip it, and --despite '<phrase>: <why>' passes it.
+// Ship refuses an added Markdown line that holds an Avoid phrase, in any
+// case and only whole, naming file, line, phrase and term; a removed line,
+// a longer word, a code span, a fenced block, a code file or a phrase that
+// is itself a term does not trip it, and --despite '<phrase>: <why>'
+// passes it.
 func TestShipVocabulary(t *testing.T) {
 	ts := readTerms(termVault(t, "sdlc"), "sdlc")
 	diff := "diff --git a/x.md b/x.md\n--- a/x.md\n+++ b/x.md\n@@ -3,0 +4,2 @@\n+fine\n+then a Quick Look runs\n" +
-		"@@ -9 +11 @@\n-a quick look\n+the quick lookup\n"
+		"@@ -9 +11,6 @@\n-a quick look\n+the quick lookup\n+run `quick look` and set the pace\n+```\n+a quick look\n+```\n" +
+		"+++ b/x.go\n@@ -0,0 +1 @@\n+quickLook := \"quick look\"\n" +
+		"+++ b/y.md\n@@ -3 +3 @@\n-```\n+```sh\n@@ -40,0 +41 @@\n+a quick look\n"
 	said, refused := (Ship{}).vocabulary(diff, nil, ts)
-	if !refused || said != "x.md:5: \"quick look\": say review (say cold read)\n" {
+	if !refused || said != "x.md:5: \"quick look\": say review (say cold read)\n"+
+		"y.md:41: \"quick look\": say review (say cold read)\n" {
 		t.Errorf("got %q %v", said, refused)
 	}
 	said, refused = (Ship{Despite: []string{"quick look: it quotes the old name"}}).vocabulary(diff, nil, ts)
