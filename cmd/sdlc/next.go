@@ -92,13 +92,13 @@ func firstStep(s state, found bool, w work) step {
 	if n, ok := prNext(acts, s.benched); ok {
 		return n
 	}
+	if n, ok := draftStep(s); ok {
+		return n
+	}
 	if _, ok := s.toBuild(nil); found && ok {
 		return s.next()
 	}
 	if n, ok := prNext(s.prs, s.benched); ok {
-		return n
-	}
-	if n, ok := draftStep(s); ok {
 		return n
 	}
 	if !found {

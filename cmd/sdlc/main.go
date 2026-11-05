@@ -445,6 +445,9 @@ func readGitHub(ctx context.Context) <-chan github {
 // starMissing is the ★ line of a repo with no North Star.
 var starMissing = link{text: "north star missing!"}
 
+// starUnread is the ★ line when mnemd could not answer.
+var starUnread = link{text: "north star unread!"}
+
 // northStar is the ★ headline of the repo's North Star, linked to its note
 // in the vault: the nug of kind project/north-star whose project is the
 // repo's name, found through mnemd (SPEC.md, R13). Without one, the line
@@ -453,7 +456,7 @@ func northStar(ctx context.Context, root string) link {
 	repo, missing := filepath.Base(root), starMissing
 	raw, err := command(ctx, "mnemd", "--json", "recall", "--kind", "project/north-star", "--limit", "0")
 	if err != nil {
-		return missing
+		return starUnread // not proof of absence: no one drafts a second North Star
 	}
 	for line := range strings.Lines(raw) {
 		var nug struct{ Path string }

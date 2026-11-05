@@ -34,7 +34,7 @@ Next says "North Star is missing"), draft one:
    `DRAFT, awaiting dk` after the `★` headline. Capture it as in step 5.
 3. File the bead the banner will name until it closes:
 
-       bd create "dk weighs in on the drafted North Star" --type task --label needs-dk \
+       bd create "dk weighs in on the drafted North Star" --type task --labels needs-dk \
          --description "Draft: <nug link>. Approve, edit or replace it; then remove the DRAFT marks and close this."
 
 Until that bead closes, the banner's Next reads "North Star is a DRAFT awaiting

@@ -223,6 +223,10 @@ func TestDraftStep(t *testing.T) {
 	if want := "North Star is a DRAFT awaiting dk: ask dk x-1: " + draftTitle; got.do != want {
 		t.Errorf("draft open: %q", got.do)
 	}
+	e := state{epic: bead{Description: "goal"}, total: 1, open: []bead{{ID: "x-2"}}, ready: []bead{{ID: "x-2"}}, draft: &d}
+	if got, _ = nextStep(e, true, w); !strings.HasPrefix(got.do, "North Star is a DRAFT") {
+		t.Errorf("buildable bead hides the draft: %q", got.do)
+	}
 	if got, _ = nextStep(state{}, false, w); strings.Contains(got.do, "North Star") {
 		t.Errorf("North Star present: %q", got.do)
 	}
