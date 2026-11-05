@@ -1727,7 +1727,7 @@ func TestScenarioShipRefusesUnreviewed(t *testing.T) {
 		w.write("answer", string(e)+"\n")
 		got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push")
 		if err != nil || !pushed(w, bead) || !strings.Contains(got, "not reviewed: claude printed no findings to read") ||
-			!strings.Contains(w.calls(), "## Pre-push review\n\nreview did not run: claude printed no findings to read") ||
+			!strings.Contains(w.calls(), "## Pre-push review\n\nreview did not run: claude printed no findings to read") || //nolint:dupword // pinned output text
 			!strings.Contains(w.calls(), "\n- not judged: ship reviews first.\n") {
 			t.Errorf("a review that could not run stopped the push or went unsaid: %v\n%s\ncalls:\n%s", err, got, w.calls())
 		}
@@ -3576,7 +3576,7 @@ func TestScenarioBannerBotOnce(t *testing.T) {
 	if err != nil || len(regexp.MustCompile(`(?m)^.*cubic.*$`).FindAllString(first, -1)) != 1 || !strings.Contains(first, want) {
 		t.Errorf("newly benched: %v\n%s\nwant one line %q", err, first, want)
 	}
-	if b, _ := os.ReadFile(seen); !strings.Contains(string(b), "cubic\tmonthly limit\tlimit\n") {
+	if b, _ := os.ReadFile(seen); !strings.Contains(string(b), "cubic\tmonthly limit\tlimit\n") { //nolint:dupword // pinned output text
 		t.Errorf("session start did not mark the note seen: %q", b)
 	}
 	if again, err := w.start(); err != nil || strings.Contains(again, "cubic") {
