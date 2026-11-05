@@ -1339,6 +1339,9 @@ func reviewStep(p pr, b bot, asked bool) step {
 	n := strconv.Itoa(p.Number)
 	if b.name == claude.name {
 		why := p.weight() + ", and no bot is free, so a Claude review stands in"
+		if l := p.level(); l != levelHigh && l != levelMedium {
+			why = p.weight() + ", so a Claude review: bots review medium and high, not low"
+		}
 		return step{stage: stageTest, do: "post the Claude review on #" + n + ": sdlc review --pr " + n, why: why}
 	}
 	if b.mark != "" {
