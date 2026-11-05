@@ -762,13 +762,13 @@ func (s Ship) judged(clauses []string, vs []verdict) (section, unmet string) {
 			i = slices.IndexFunc(vs, on)
 		}
 		line := "not judged: " + c
-		if i >= 0 {
+		if i >= 0 && i < len(vs) {
 			v := vs[i]
 			v.Clause = c
 			line = v.String()
 		}
 		switch why, ok := s.declined(c); {
-		case i >= 0 && *vs[i].Met:
+		case i >= 0 && i < len(vs) && *vs[i].Met:
 			fmt.Fprintf(&b, "- %s\n", line)
 		case ok:
 			fmt.Fprintf(&b, "- declined, %s: %s\n", line, why)

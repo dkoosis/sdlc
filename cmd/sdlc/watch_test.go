@@ -159,7 +159,7 @@ func TestReadSweep(t *testing.T) {
 		ok         bool
 	}{{string(data), "/r", true}, {string(data[:20]), "/r", false}} {
 		must(t, os.WriteFile(path, []byte(c.data), 0o644))
-		if got := readSweep(c.repo); (got != nil) != c.ok || c.ok && (*got.Ended != why || len(got.Done) != 1) {
+		if got := readSweep(c.repo); (got != nil) != c.ok || c.ok && got != nil && (*got.Ended != why || len(got.Done) != 1) {
 			t.Errorf("readSweep(%s) of %.20q = %+v", c.repo, c.data, got)
 		}
 	}

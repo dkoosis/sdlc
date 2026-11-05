@@ -94,7 +94,9 @@ func readTitle(ctx context.Context, parent, goal, title string) string {
 		if err != nil { // a read under no epic would pass what its epic flags
 			return fmt.Sprintf("cold read: $0.00, %s: not read: parent %s: %v\n", coldReadModel, parent, err)
 		}
-		epic = e[0].Title
+		if len(e) > 0 {
+			epic = e[0].Title
+		}
 	}
 	root, _ := repoRoot(ctx)
 	reason, notes, cost, err := readCold(ctx, northStar(ctx, root).text, epic, goal, title)

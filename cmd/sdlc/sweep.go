@@ -578,9 +578,9 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 		}
 		seen[b.ID] = true
 		why := "blocked"
-		switch {
-		case prFor(prs, b.ID) != nil:
-			why = "in PR #" + strconv.Itoa(prFor(prs, b.ID).Number)
+		switch bp := prFor(prs, b.ID); {
+		case bp != nil:
+			why = "in PR #" + strconv.Itoa(bp.Number)
 		case needsDK(*b):
 			why = "waits on dk"
 		case st.heldElsewhere(*b):
@@ -1235,8 +1235,9 @@ func (s Sweep) checked(ctx context.Context, out io.Writer, dir string, e bead) (
 	}
 	said, ok := checkSaid(e.ID, all)
 	n := 0
-	if prs, _ := openPRs(ctx); prFor(prs, e.ID) != nil {
-		n = prFor(prs, e.ID).Number
+	prs, _ := openPRs(ctx)
+	if ep := prFor(prs, e.ID); ep != nil {
+		n = ep.Number
 		said += fmt.Sprintf("; its Spec opened as #%d", n)
 	}
 	return said + took, n, ok

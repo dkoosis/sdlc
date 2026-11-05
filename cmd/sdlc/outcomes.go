@@ -478,6 +478,9 @@ func addressed(own map[string][]pr, all []pr, remarks map[int][]remark, commits 
 	var b strings.Builder
 	for _, name := range slices.Sorted(maps.Keys(own)) {
 		ps := own[name]
+		if len(ps) == 0 {
+			continue
+		}
 		t := count(ps, all, remarks, commits)
 		if t.found[name] == 0 && name != proofReader { // a proof review that found nothing still cost dollars
 			continue
@@ -837,7 +840,7 @@ func changed(diff string, keep func(path, line string) bool) map[string][]hunk {
 		case strings.HasPrefix(line, "-"):
 			switch {
 			case !kept:
-			case last.n > 0 && last.start+last.n == old:
+			case len(hs) > 0 && last.n > 0 && last.start+last.n == old:
 				hs[len(hs)-1].n++
 			default:
 				out[path] = append(hs, hunk{old, 1})

@@ -386,7 +386,7 @@ func idle(ctx context.Context, wt string) bool {
 		return false
 	}
 	fi, err := os.Stat(index)
-	return err == nil && time.Since(fi.ModTime()) > 24*time.Hour
+	return err == nil && fi != nil && time.Since(fi.ModTime()) > 24*time.Hour
 }
 
 // doctorRemoved names each lock and worktree stamp loto doctor -repair

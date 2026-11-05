@@ -146,7 +146,11 @@ func TestAddressed(t *testing.T) {
 	for n := ownWindow + 5; n > 0; n-- {
 		many = append(many, pr{Number: n, Reviews: review("cubic-dev-ai", "", oct)})
 	}
-	if own := lastReviewed(many, nil)["cubic"]; len(own) != ownWindow || own[0].Number != ownWindow+5 {
+	own := lastReviewed(many, nil)["cubic"]
+	if len(own) == 0 {
+		t.Fatal("lastReviewed kept no cubic PRs")
+	}
+	if len(own) != ownWindow || own[0].Number != ownWindow+5 {
 		t.Errorf("lastReviewed kept %d PRs from #%d, want the newest %d", len(own), own[0].Number, ownWindow)
 	}
 }

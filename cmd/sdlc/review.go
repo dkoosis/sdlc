@@ -413,7 +413,7 @@ func reviewer(p pr, benched map[string]bool) string {
 		return out
 	}
 	if level == levelHigh || level == levelMedium {
-		if i := slices.IndexFunc(rotation, func(b bot) bool { return b.asked(p) && !benched[b.name] }); i >= 0 {
+		if i := slices.IndexFunc(rotation, func(b bot) bool { return b.asked(p) && !benched[b.name] }); i >= 0 && i < len(rotation) {
 			return rotation[i].name
 		}
 		room := headroom(time.Now())
@@ -939,6 +939,9 @@ func ruleFirst(spec []string, name string) string {
 // ruleAbove is the numbered rule a SPEC.md line at (1-based) sits under;
 // "" when a heading comes first.
 func ruleAbove(spec []string, at int) string {
+	if len(spec) == 0 {
+		return ""
+	}
 	for i := min(at, len(spec)) - 1; i >= 0; i-- {
 		line := spec[i]
 		if strings.HasPrefix(line, "#") {
@@ -1078,7 +1081,7 @@ func reviewNotes(prs []pr, now time.Time) (notes []string, ack func(hidden []str
 			// names the last ask
 			if i := slices.IndexFunc(held, func(h bench) bool {
 				return h.name == s.name && h.until == s.until && h.kind == silentBench
-			}); i >= 0 {
+			}); i >= 0 && i < len(held) {
 				held[i] = s
 			}
 		}
