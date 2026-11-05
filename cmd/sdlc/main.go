@@ -453,7 +453,7 @@ var starUnread = link{text: "north star unread!"}
 // repo's name, found through mnemd (SPEC.md, R13). Without one, the line
 // says so.
 func northStar(ctx context.Context, root string) link {
-	repo, missing := filepath.Base(root), starMissing
+	repo := filepath.Base(root)
 	raw, err := command(ctx, "mnemd", "--json", "recall", "--kind", "project/north-star", "--limit", "0")
 	if err != nil {
 		return starUnread // not proof of absence: no one drafts a second North Star
@@ -480,7 +480,7 @@ func northStar(ctx context.Context, root string) link {
 			return link{text: star, url: nugLink(nug.Path)}
 		}
 	}
-	return missing
+	return starMissing
 }
 
 func decode(raw string, v any) error {
