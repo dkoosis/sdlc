@@ -76,7 +76,8 @@ race: ## Every test, the scenarios too, under the race detector (about 4 minutes
 # Runs each Fuzz function it finds, FUZZTIME apiece.
 FUZZTIME ?= 10s
 fuzz: ## Fuzz every Fuzz test (FUZZTIME=10s each)
-	@for pkg in $$(go list ./...); do \
+	@set -e; \
+	for pkg in $$(go list ./...); do \
 		for f in $$(go test -list '^Fuzz' $$pkg | grep '^Fuzz' || true); do \
 			echo "fuzz $$pkg $$f"; \
 			$(HEAVY) go test -run '^$$' -fuzz "^$$f$$" -fuzztime=$(FUZZTIME) $$pkg; \
@@ -93,7 +94,7 @@ nilcheck: ## Run nilaway (pinned)
 # deadcode lists each function no path from main reaches, and exits 0 either way,
 # so the target fails on any output.
 deadcode: ## Fail on any function unreachable from main (deadcode, pinned)
-	@out=$$($(HEAVY) go run golang.org/x/tools/cmd/deadcode@$(DEADCODE_VER) ./cmd/sdlc); \
+	@out=$$($(HEAVY) go run golang.org/x/tools/cmd/deadcode@$(DEADCODE_VER) ./cmd/sdlc) || { echo "deadcode: could not run"; exit 1; }; \
 	if [ -n "$$out" ]; then echo "$$out"; echo "deadcode: the functions above are unreachable; cut them"; exit 1; fi
 
 # vuln runs last: govulncheck needs vuln.go.dev, so the other gates report first.
