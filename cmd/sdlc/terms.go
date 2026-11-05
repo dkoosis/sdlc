@@ -163,7 +163,7 @@ func avoided(diff string, ts []term) []hit {
 		line = strings.TrimSuffix(line, "\n")
 		switch {
 		case strings.HasPrefix(line, "+++ "):
-			path, fenced = strings.TrimPrefix(strings.TrimPrefix(line, "+++ "), "b/"), false
+			path = strings.TrimPrefix(strings.TrimPrefix(line, "+++ "), "b/")
 		case strings.HasPrefix(line, "@@ -"):
 			var old string
 			_, _ = fmt.Sscanf(line, "@@ -%s +%d", &old, &n)
