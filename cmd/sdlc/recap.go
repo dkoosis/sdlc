@@ -331,9 +331,10 @@ func (t *transcript) readTurn(line string, pending map[string]bool, last *asked)
 		return
 	}
 	said = ""
+	var saidSb334 strings.Builder
 	for _, p := range parts {
 		if p.Type == "text" {
-			said += p.Text + "\n"
+			saidSb334.WriteString(p.Text + "\n")
 		}
 		if p.Type != "tool_result" || !pending[p.ToolUseID] {
 			continue
@@ -345,6 +346,7 @@ func (t *transcript) readTurn(line string, pending map[string]bool, last *asked)
 		}
 		t.answers = append(t.answers, answer{at: at, confirm: !slices.ContainsFunc(answers, func(a []string) bool { return !strings.Contains(a[1], "(Recommended)") })})
 	}
+	said += saidSb334.String()
 	if len(parts) > 0 && parts[0].Type == "text" && !e.IsMeta && !strings.HasPrefix(said, "[Request interrupted") {
 		t.reply(at, said, last)
 	}
@@ -365,9 +367,11 @@ func toolText(content json.RawMessage) string {
 	}
 	var blocks []struct{ Text string }
 	_ = json.Unmarshal(content, &blocks)
+	var textSb368 strings.Builder
 	for _, b := range blocks {
-		text += b.Text + "\n"
+		textSb368.WriteString(b.Text + "\n")
 	}
+	text += textSb368.String()
 	return text
 }
 

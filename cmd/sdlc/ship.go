@@ -174,7 +174,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 			ownPR(ctx, n)
 		}
 	case body != "":
-		n := fmt.Sprint(open[0].Number)
+		n := strconv.Itoa(open[0].Number)
 		if _, err := command(ctx, "gh", "pr", "edit", n, "--body", body); err != nil {
 			return err
 		}
@@ -282,7 +282,7 @@ func tickedTests(body string) []string {
 // clauseTests runs names, as one go test in the packages under root that hold them and without
 // -short, so the scenarios run too, and refuses the push when one fails, or matches no test,
 // naming it (R29). A run that cannot start, or runs past clauseWait,
-// refuses nothing; what it says says so.
+// refuses nothing; what it says so.
 func clauseTests(ctx context.Context, root string, names []string) (string, error) {
 	if len(names) == 0 {
 		return "", nil
@@ -347,7 +347,7 @@ func tail(out string, n int) string {
 // there, as under-specified, unless a --despite on "tests" declines it:
 // each test is seen red before green (R29). A test that does not build
 // there fails there. A run that cannot start refuses nothing; what it says
-// says so. The worktree is removed after.
+// so. The worktree is removed after.
 func (s Ship) redFirst(ctx context.Context, root, branch string, names []string) (string, error) {
 	diff, err := command(ctx, "git", "diff", "-U0", "origin/main...HEAD", "--", "*_test.go")
 	if err != nil {
@@ -518,7 +518,7 @@ func onMain(ctx context.Context, root string, tests []string) (string, error) {
 		return "", err
 	}
 	defer remove()
-	for _, f := range strings.Fields(files) {
+	for f := range strings.FieldsSeq(files) {
 		b, err := os.ReadFile(filepath.Join(root, f))
 		switch {
 		case errors.Is(err, os.ErrNotExist): // the branch deletes it

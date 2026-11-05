@@ -222,15 +222,17 @@ func short(v view, st style, width int) string {
 		}
 		head = clip(head, width-len(" · +99 PRs"))
 		line, n := head, utf8.RuneCountInString(head)
+		var lineSb225 strings.Builder
 		for i, p := range v.prs {
 			num, ci := "#"+strconv.Itoa(p.Number), " CI "+p.ci()
 			if n+3+len(num+ci) > width-len(" · +99 PRs") {
-				line += fmt.Sprintf(" · +%d PRs", len(v.prs)-i)
+				lineSb225.WriteString(fmt.Sprintf(" · +%d PRs", len(v.prs)-i))
 				break
 			}
-			line += " · " + st.link(p.URL, num) + ci
+			lineSb225.WriteString(" · " + st.link(p.URL, num) + ci)
 			n += 3 + len(num+ci)
 		}
+		line += lineSb225.String()
 		b.WriteString(line + "\n")
 	}
 	if first, more := v.shortNotes(); first != "" {

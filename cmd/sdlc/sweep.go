@@ -43,7 +43,7 @@ type Sweep struct {
 
 func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	if leftChanges(ctx, ".") {
-		return fmt.Errorf("the checkout has uncommitted changes or is not a git repo: a sweep starts clean")
+		return errors.New("the checkout has uncommitted changes or is not a git repo: a sweep starts clean")
 	}
 	held, err := holdSweep(ctx)
 	if err != nil {
@@ -1276,10 +1276,12 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 	}
 	s.status.doing("pr", n, p.Title)
 	head := fmt.Sprintf("#%d %s: ", p.Number, p.Title)
+	var headSb1279 strings.Builder
 	for _, n := range append(benchNotices(p, time.Now()), benchSilences(p, time.Now())...) {
 		bench[n.name] = true
-		head += n.name + " benched until " + n.until + "; "
+		headSb1279.WriteString(n.name + " benched until " + n.until + "; ")
 	}
+	head += headSb1279.String()
 	// said is the PR's line and its entry in the status
 	said := func(outcome, why string) (string, item) {
 		return head + why, item{Kind: "pr", ID: n, Title: p.Title, Outcome: outcome, Why: why, PR: p.Number}

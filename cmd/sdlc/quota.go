@@ -262,11 +262,13 @@ func cubicQuota(ctx context.Context, b bot, now time.Time) quota {
 		q.why = err.Error()
 		return q
 	}
+	var headersSb265 strings.Builder
 	for line := range strings.Lines(head) {
 		if k, v, _ := strings.Cut(line, ":"); strings.EqualFold(k, "Mcp-Session-Id") {
-			headers += "\nMcp-Session-Id: " + strings.TrimSpace(v)
+			headersSb265.WriteString("\nMcp-Session-Id: " + strings.TrimSpace(v))
 		}
 	}
+	headers += headersSb265.String()
 	// every request after initialize names the version the server agreed to
 	var init struct {
 		Result struct {

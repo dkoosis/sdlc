@@ -1410,7 +1410,7 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 			t.Errorf("reads [A], [B]: want 1 fixed, got:\n%s", got)
 		}
 	})
-	t.Run("reads A, A, A fix none", func(t *testing.T) {
+	t.Run("reads A, A fix none", func(t *testing.T) {
 		w, bead := gateWorld(t, a)
 		for range 2 {
 			if got, err := ship(w, bead); err == nil {
@@ -1717,7 +1717,7 @@ func TestScenarioShipRefusesUnreviewed(t *testing.T) {
 		w.write("answer", string(e)+"\n")
 		got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push")
 		if err != nil || !pushed(w, bead) || !strings.Contains(got, "not reviewed: claude printed no findings to read") ||
-			!strings.Contains(w.calls(), "## Pre-push review\n\nreview did not run: claude printed no findings to read") ||
+			!strings.Contains(w.calls(), "## Pre-push review\n\ndid not run: claude printed no findings to read") ||
 			!strings.Contains(w.calls(), "\n- not judged: ship reviews first.\n") {
 			t.Errorf("a review that could not run stopped the push or went unsaid: %v\n%s\ncalls:\n%s", err, got, w.calls())
 		}
@@ -3564,7 +3564,7 @@ func TestScenarioBannerBotOnce(t *testing.T) {
 	if err != nil || len(regexp.MustCompile(`(?m)^.*cubic.*$`).FindAllString(first, -1)) != 1 || !strings.Contains(first, want) {
 		t.Errorf("newly benched: %v\n%s\nwant one line %q", err, first, want)
 	}
-	if b, _ := os.ReadFile(seen); !strings.Contains(string(b), "cubic\tmonthly limit\tlimit\n") {
+	if b, _ := os.ReadFile(seen); !strings.Contains(string(b), "cubic\tmonthly limit\n") {
 		t.Errorf("session start did not mark the note seen: %q", b)
 	}
 	if again, err := w.start(); err != nil || strings.Contains(again, "cubic") {
@@ -3771,7 +3771,7 @@ fi
 		got, err := cmd.CombinedOutput()
 		cancel()
 		want := fmt.Sprintf("sweep %d", first.Process.Pid)
-		if err == nil || ctx.Err() == context.DeadlineExceeded || !strings.Contains(string(got), want) {
+		if err == nil || errors.Is(ctx.Err(), context.DeadlineExceeded) || !strings.Contains(string(got), want) {
 			t.Errorf("second sweep in %s: %v, %s; want prompt refusal naming %s", dir, err, got, want)
 		}
 	}
@@ -3993,7 +3993,8 @@ cat "$WORLD/answer"`)
 			got, err := w.sdlc("", "review")
 			got = regexp.MustCompile(`(review: \S+) \S+,`).ReplaceAllString(got, "$1 Ns,") // its time is the clock's
 			code := 0
-			if e, ok := err.(*exec.ExitError); ok {
+			e := &exec.ExitError{}
+			if errors.As(err, &e) {
 				code = e.ExitCode()
 			}
 			if code != tt.code || !strings.HasPrefix(got, tt.want) {
@@ -4221,10 +4222,14 @@ func TestScenarioMutate(t *testing.T) {
 	// three to name it, and a test that killed none is not named at all.
 	sampled := "package main\n\n"
 	checks := "package main\n\nimport \"testing\"\n\nfunc check(t *testing.T) {\n"
+	var checksSb4224 strings.Builder
+	var sampledSb4224 strings.Builder
 	for i := range 4 {
-		sampled += fmt.Sprintf("func f%d(x int) bool {\n\tif x > 0 {\n\t\treturn true\n\t}\n\treturn false\n}\n\n", i)
-		checks += fmt.Sprintf("\tif !f%d(1) {\n\t\tt.Fatal()\n\t}\n", i)
+		sampledSb4224.WriteString(fmt.Sprintf("func f%d(x int) bool {\n\tif x > 0 {\n\t\treturn true\n\t}\n\treturn false\n}\n\n", i))
+		checksSb4224.WriteString(fmt.Sprintf("\tif !f%d(1) {\n\t\tt.Fatal()\n\t}\n", i))
 	}
+	checks += checksSb4224.String()
+	sampled += sampledSb4224.String()
 	w.write("work/main.go", sampled+"func main() {}\n")
 	w.write("work/main_test.go", checks+"}\n\nfunc TestOne(t *testing.T) { check(t) }\n\nfunc TestTwo(t *testing.T) { check(t) }\n\nfunc TestNone(t *testing.T) {}\n")
 	w.git("rm", "-q", "-f", "more_test.go")

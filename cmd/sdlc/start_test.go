@@ -203,7 +203,7 @@ func startUnlists(t *testing.T, w *world, bead, dir, list string) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	b, _ := os.ReadFile(list)
-	for _, l := range strings.Split(string(b), "\n") {
+	for l := range strings.SplitSeq(string(b), "\n") {
 		if l == dir || l == listed {
 			t.Errorf("the worktree is still listed as a sweep's: %q", b)
 		}

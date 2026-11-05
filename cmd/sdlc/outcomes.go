@@ -683,7 +683,7 @@ func followed(hs []handoff, byID map[string]bead, prs []pr, now time.Time) strin
 		verdict := "not taken"
 		for _, n := range nums {
 			for _, p := range prs {
-				if fmt.Sprint(p.Number) == n && p.MergedAt.After(h.at) && !p.MergedAt.After(end) {
+				if strconv.Itoa(p.Number) == n && p.MergedAt.After(h.at) && !p.MergedAt.After(end) {
 					verdict = "taken"
 				}
 			}

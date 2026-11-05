@@ -38,7 +38,7 @@ func TestSpecChecksExist(t *testing.T) {
 func missingTests(spec, src string) []string {
 	name := regexp.MustCompile(`\bTest[A-Z]\w*`)
 	var missing []string
-	for _, line := range strings.Split(spec, "\n") {
+	for line := range strings.SplitSeq(spec, "\n") {
 		if !strings.HasPrefix(line, "Check:") {
 			continue
 		}

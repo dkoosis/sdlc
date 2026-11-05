@@ -392,7 +392,7 @@ func idle(ctx context.Context, wt string) bool {
 func doctorRemoved(report string) []string {
 	var locks, stamps []string
 	var repaired, stampsRepaired bool
-	for _, line := range strings.Split(report, "\n") {
+	for line := range strings.SplitSeq(report, "\n") {
 		f := strings.Fields(line)
 		if len(f) < 2 {
 			continue

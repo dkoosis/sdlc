@@ -55,7 +55,9 @@ var posted = by("dkoosis", "Review: claude/sonnet\n\nnone found")
 const prePushBody = "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n"
 
 // at is a score.
-func at(s float64) *float64 { return &s }
+//
+//go:fix inline
+func at(s float64) *float64 { return new(s) }
 
 // The routing table, one row per rule: whether a change gets a bot follows
 // its rule changes, lines of code and test cuts, not who has budget; which bot is
@@ -72,32 +74,32 @@ func TestReviewer(t *testing.T) {
 		benched map[string]bool
 		want    string
 	}{
-		{"markdown only: no one", pr{Score: at(0.9), Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
+		{"markdown only: no one", pr{Score: new(0.9), Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
 		{"tests only: no one", pr{Files: []file{{Path: "cmd/sdlc/next_test.go", Additions: 400}}}, nil, ""},
 		{"only deletes test lines, medium: claude, not a bot", pr{Number: 1, Files: cuts}, nil, "claude"},
 		{"only deletes TypeScript test lines: claude", pr{Number: 1, Files: []file{{Path: "web/app.test.ts", Deletions: 5}}}, nil, "claude"},
 		{"only rewrites testdata: claude", pr{Number: 1, Files: []file{{Path: "cmd/x/testdata/out.golden", Additions: 2, Deletions: 2}}}, nil, "claude"},
-		{"small, deletes test lines, medium: claude", pr{Number: 2, Score: at(0.1), Files: append(code(24), cuts...)}, nil, "claude"},
-		{"low and small: no one", pr{Score: at(0.1), Files: code(24)}, nil, ""},
-		{"low: claude, not a bot", pr{Number: 4, Score: at(0.1), Files: code(25)}, nil, "claude"},
-		{"medium: claude, not a bot", pr{Number: 4, Score: at(0.3), Files: code(101)}, nil, "claude"},
+		{"small, deletes test lines, medium: claude", pr{Number: 2, Score: new(0.1), Files: append(code(24), cuts...)}, nil, "claude"},
+		{"low and small: no one", pr{Score: new(0.1), Files: code(24)}, nil, ""},
+		{"low: claude, not a bot", pr{Number: 4, Score: new(0.1), Files: code(25)}, nil, "claude"},
+		{"medium: claude, not a bot", pr{Number: 4, Score: new(0.3), Files: code(101)}, nil, "claude"},
 		{"high, PR 4: cubic's turn", pr{Number: 4, Rating: dkHigh, Files: code(3)}, nil, "cubic"},
 		{"high, PR 5: copilot's turn, then dk", pr{Number: 5, Rating: dkHigh, Files: code(3)}, nil, "copilot"},
 		{"high, cubic benched: copilot on cubic's turn", pr{Number: 4, Rating: dkHigh, Files: code(3)}, map[string]bool{"cubic": true}, "copilot"},
 		{"high, copilot benched: cubic on copilot's turn", pr{Number: 5, Rating: dkHigh, Files: code(3)}, map[string]bool{"copilot": true}, "cubic"},
 		{"high, every bot benched: claude, then dk", pr{Number: 5, Rating: dkHigh, Files: code(3)}, all, "claude"},
-		{"low, every bot benched: claude", pr{Number: 3, Score: at(0.1), Files: code(25)}, all, "claude"},
-		{"low and small, every bot benched: no one", pr{Score: at(0.1), Files: code(24)}, all, ""},
+		{"low, every bot benched: claude", pr{Number: 3, Score: new(0.1), Files: code(25)}, all, "claude"},
+		{"low and small, every bot benched: no one", pr{Score: new(0.1), Files: code(24)}, all, ""},
 		{"a rule, markdown only, every bot benched: no bot", pr{Rules: "R9 in SPEC.md", Files: []file{{Path: "SPEC.md", Additions: 40}}}, all, ""},
 		{"a rule, markdown only: no bot", pr{Rules: "R9 in SPEC.md", Files: []file{{Path: "SPEC.md", Additions: 40}}}, nil, ""},
 		{"SPEC.md with no rule changed: no one", pr{Files: []file{{Path: "SPEC.md", Additions: 40}}}, nil, ""},
 		{"on dk's row, with code: the PR's turn", pr{Number: 7, Files: []file{{Path: "Makefile", Additions: 4}}}, nil, "copilot"},
 		{"no score, with code: medium, claude", pr{Number: 4, Files: code(400)}, nil, "claude"},
-		{"low, pre-push review: no one", pr{Number: 4, Score: at(0.1), Files: code(25), Body: prePushBody}, nil, ""},
-		{"medium, pre-push review: no one", pr{Number: 4, Score: at(0.3), Files: code(101), Body: prePushBody}, nil, ""},
-		{"medium, pre-push named only in prose: claude", pr{Number: 4, Score: at(0.3), Files: code(101), Body: "Ship writes the ## Pre-push review section."}, nil, "claude"},
-		{"medium, pre-push review did not run: claude", pr{Number: 4, Score: at(0.3), Files: code(101), Body: "Did it.\n\n## Pre-push review\n\nreview did not run: claude printed no findings to read\nrated medium\n"}, nil, "claude"},
-		{"medium, pre-push review, CRLF body: no one", pr{Number: 4, Score: at(0.3), Files: code(101), Body: strings.ReplaceAll(prePushBody, "\n", "\r\n")}, nil, ""},
+		{"low, pre-push review: no one", pr{Number: 4, Score: new(0.1), Files: code(25), Body: prePushBody}, nil, ""},
+		{"medium, pre-push review: no one", pr{Number: 4, Score: new(0.3), Files: code(101), Body: prePushBody}, nil, ""},
+		{"medium, pre-push named only in prose: claude", pr{Number: 4, Score: new(0.3), Files: code(101), Body: "Ship writes the ## Pre-push review section."}, nil, "claude"},
+		{"medium, pre-push review did not run: claude", pr{Number: 4, Score: new(0.3), Files: code(101), Body: "Did it.\n\n## Pre-push review\n\ndid not run: claude printed no findings to read\nrated medium\n"}, nil, "claude"},
+		{"medium, pre-push review, CRLF body: no one", pr{Number: 4, Score: new(0.3), Files: code(101), Body: strings.ReplaceAll(prePushBody, "\n", "\r\n")}, nil, ""},
 		{"high, pre-push review: still the PR's turn", pr{Number: 4, Rating: dkHigh, Files: code(3), Body: prePushBody}, nil, "cubic"},
 		{"no score, no code: no one", pr{Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
 	}
@@ -141,7 +143,7 @@ func TestLeavesOnly(t *testing.T) {
 // out-of-budget notice must not pass.
 func TestAwaits(t *testing.T) {
 	rotating(t)
-	high := pr{Rating: dkHigh, Score: at(0.5), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}}
+	high := pr{Rating: dkHigh, Score: new(0.5), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}}
 	with := func(comments, reviews []say) pr {
 		p := high
 		p.Comments, p.Reviews = comments, reviews
@@ -248,7 +250,7 @@ func TestReviewNotes(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
 	now := time.Date(2026, 10, 12, 12, 0, 0, 0, time.Local)
-	medium := pr{Number: 6, Score: at(0.3), Files: []file{{Path: "cmd/x.go", Additions: 60}}}
+	medium := pr{Number: 6, Score: new(0.3), Files: []file{{Path: "cmd/x.go", Additions: 60}}}
 	asked := func(ago time.Duration, more ...say) pr {
 		p := medium
 		ask := by("dkoosis", cubic.ask)

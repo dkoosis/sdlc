@@ -493,9 +493,11 @@ func (w *world) own(session string, nums ...int) {
 	w.t.Helper()
 	key := filepath.Join(w.git("rev-parse", "--path-format=absolute", "--git-common-dir"), session)
 	var lines string
+	var linesSb496 strings.Builder
 	for _, n := range nums {
-		lines += strconv.Itoa(n) + "\n"
+		linesSb496.WriteString(strconv.Itoa(n) + "\n")
 	}
+	lines += linesSb496.String()
 	w.write("state/sdlc/watch/"+strings.ReplaceAll(strings.Trim(key, "/"), "/", "-")+".prs", lines)
 }
 

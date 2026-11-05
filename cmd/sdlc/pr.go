@@ -545,7 +545,7 @@ func why(ctx context.Context, err error) string {
 	var exit *exec.ExitError
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		if c := context.Cause(ctx); c != ctx.Err() {
+		if c := context.Cause(ctx); !errors.Is(c, ctx.Err()) {
 			return c.Error()
 		}
 		return "no answer in " + sourceWait.String()

@@ -181,17 +181,19 @@ func land(ctx context.Context, p pr) (string, error) {
 func settle(ctx context.Context, p pr, msg string) (string, error) {
 	n := strconv.Itoa(p.Number)
 	var failed []error
+	var msgSb184 strings.Builder
 	for _, id := range closes(p.Body) {
 		if p.Base != "main" {
-			msg += leftOpen(id, p) + "\n"
+			msgSb184.WriteString(leftOpen(id, p) + "\n")
 			continue
 		}
 		if err := closeBead(ctx, p, id); err != nil {
 			failed = append(failed, err)
 			continue
 		}
-		msg += "closed " + id + "\n"
+		msgSb184.WriteString("closed " + id + "\n")
 	}
+	msg += msgSb184.String()
 	// where main is checked out, in this worktree or another, pull moves the
 	// tree with it; git refuses to fetch into it there. Checked out nowhere,
 	// fetch moves only the ref.
@@ -208,9 +210,11 @@ func settle(ctx context.Context, p pr, msg string) (string, error) {
 	} else {
 		msg += "main is fast-forwarded\n"
 	}
+	var msgSb211 strings.Builder
 	for _, line := range freshen(ctx) {
-		msg += line + "\n"
+		msgSb211.WriteString(line + "\n")
 	}
+	msg += msgSb211.String()
 	return msg, errors.Join(failed...)
 }
 
