@@ -108,3 +108,5 @@ The incidents behind them are in this file's history, up to commit 76f184b.
 - A printed step that names a file in another repo but not where to edit it.
 - A fixed-width clip on a line a person reads, where the end carries the point: a sweep cut each builder line at 99 characters and dropped "I'll rerun it later".
 - The project's word for a thing replaced at some sites and not others: a review queue's banners and ask lines said "note" where the term is "nug", through six PRs.
+- A status row shown passing for a check that did not run: a health check rendered "signed in (live connection not tested)" green, and its headline's dot and words came from two inputs, so 🟡 sat beside "Ready to pay bills" (canapay #420→#426).
+- A decorative card that reads as a button and does nothing: a sign-in page's "Go back to Claude" card with a back arrow, while the real instruction, "close this tab", sat in small grey text under it (canapay #360→#428).
