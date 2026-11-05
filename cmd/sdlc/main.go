@@ -39,7 +39,7 @@ type CLI struct {
 	Guard    Guard            `cmd:"" hidden:"" help:"Refuse a tool call that would print a secrets file (PreToolUse hook)."`
 	Version  kong.VersionFlag `help:"Print the version and exit."`
 	Hook     bool             `help:"Print the report as SessionStart hook JSON."`
-	Outcomes bool             `help:"Print whether changes hold, review is worth its cost and dk's attention is spent well: rework on the last 50 merged PRs, each reviewer's findings and escapes, each fix and the PR it blames, each handoff, each bot's pace, and each North Star measure over the last 30 days and the 30 before."`
+	Outcomes bool             `help:"Print whether changes hold, review is worth its cost and dk's attention is spent well: rework on the last 50 merged PRs, each reviewer's findings and escapes, each fix and the PR it blames, each handoff, and each North Star measure over the last 30 days and the 30 before."`
 	Vault    string           `help:"The vault; a session at its root opens on dk's daily brief." env:"SDLC_VAULT" default:"~/nugbases/dk" type:"path"`
 }
 
@@ -285,7 +285,6 @@ type view struct {
 	notes []string
 	next  step
 	then  step                  // a second step, dk's PR when the first is not it, or none
-	pace  []string              // each bot on pace to run out of quota before it resets
 	stale string                // that this sdlc is an old copy (outdated), or ""
 	rules []ruleChange          // the rules changed on main since dk last looked (rulesSince); dk's banner only
 	ack   func(hidden []string) // marks the bot notes seen but those hidden (reviewNotes)
@@ -373,7 +372,6 @@ func report(ctx context.Context, star link) (view, error) {
 		}
 	}
 	v.next, v.then = nextStep(s, found, w)
-	v.pace = paces(time.Now(), false)
 	v.notes = slices.Insert(v.notes, plugins, <-fresh...)
 	for _, n := range []string{g.note, g.mergedNote} {
 		if n != "" {

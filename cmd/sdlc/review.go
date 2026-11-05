@@ -165,7 +165,7 @@ func (b bot) asked(p pr) bool {
 // The routing table: who reviews a change, by the lines of code it
 // changes. Bot review is scarce and costly, and rating exists only to spend
 // it where it pays: over large lines, or any deleted test line, goes to a
-// bot under pace (reviewer); under small lines, to no one, as green CI is
+// bot not benched (reviewer); under small lines, to no one, as green CI is
 // enough; between, to the pre-push review alone. snipe's score is in the
 // reason, as --outcomes records it, but no level turns on it.
 //
@@ -388,43 +388,35 @@ func (p pr) level() string {
 
 // reviewer is the bot that reviews p: no one at none. At high and medium
 // a bot asked keeps the PR, until it is benched; else the PR number's turn
-// among the bots under pace (headroom), so
-// PR n takes the (n mod their count)th, as prepaid quota is spent, not saved (dk, 2026-10-25). At high,
-// when none is under pace, the same turn among the bots not benched, so a
-// bot ahead of pace reviews only where it matters most (dk, 2026-10-27),
-// or the Claude reviewer when none is free, so no PR waits on a bench. Otherwise, at low
-// and medium, no one when sdlc ship's pre-push review ran (prePushed), as it
-// stands as the review (R35), else the Claude reviewer. One reviewer per
-// PR. dk reviews a high PR after its bot; a high PR that changes no code
-// gets no bot.
+// among the bots not benched, so PR n takes the (n mod their count)th. With
+// every bot benched, high gets the Claude reviewer, so no PR waits on a
+// bench, and medium no one when sdlc ship's pre-push review ran
+// (prePushed), as it stands as the review (R35), else the Claude reviewer.
+// Otherwise, at low, no one when the pre-push review ran, else the Claude
+// reviewer. One reviewer per PR. dk reviews a high PR after its bot; a high
+// PR that changes no code gets no bot.
 func reviewer(p pr, benched map[string]bool) string {
 	level := p.level()
 	if level == levelNone || level == levelHigh && p.codeLines() == 0 && !p.cutsTests() {
 		return ""
 	}
-	pick := func(ok func(bot) bool) []bot {
-		var out []bot
+	if level == levelHigh || level == levelMedium {
+		var free []bot
 		for ib := range rotation {
 			b := &rotation[ib]
-			if !benched[b.name] && ok(*b) {
-				out = append(out, *b)
+			if benched[b.name] {
+				continue
 			}
+			if b.asked(p) {
+				return b.name
+			}
+			free = append(free, *b)
 		}
-		return out
-	}
-	if level == levelHigh || level == levelMedium {
-		if i := slices.IndexFunc(rotation, func(b bot) bool { return b.asked(p) && !benched[b.name] }); i >= 0 && i < len(rotation) {
-			return rotation[i].name
-		}
-		room := headroom(time.Now())
-		if roomy := pick(func(b bot) bool { return room[b.name] }); len(roomy) > 0 {
-			return roomy[p.Number%len(roomy)].name
+		if len(free) > 0 {
+			return free[p.Number%len(free)].name
 		}
 	}
 	if level == levelHigh {
-		if free := pick(func(bot) bool { return true }); len(free) > 0 {
-			return free[p.Number%len(free)].name
-		}
 		return claude.name
 	}
 	if prePushed(p) {
@@ -465,7 +457,7 @@ func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool
 	}
 	name := reviewer(p, skip)
 	switch name {
-	case "": // a medium PR whose bot fell silent, with none other under pace: its pre-push review stands
+	case "": // a medium PR whose bot fell silent, with none other free: its pre-push review stands
 		return bot{}, false, false
 	case claude.name:
 		return claude, false, true
@@ -1347,8 +1339,8 @@ func reviewStep(p pr, b bot, asked bool) step {
 	n := strconv.Itoa(p.Number)
 	if b.name == claude.name {
 		why := p.weight() + ", and no bot is free, so a Claude review stands in"
-		if p.level() != levelHigh {
-			why = p.weight() + ", so a Claude review: bots review high, and medium only while one is under pace"
+		if l := p.level(); l != levelHigh && l != levelMedium {
+			why = p.weight() + ", so a Claude review: bots review medium and high, not low"
 		}
 		return step{stage: stageTest, do: "post the Claude review on #" + n + ": sdlc review --pr " + n, why: why}
 	}

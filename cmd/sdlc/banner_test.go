@@ -15,8 +15,7 @@ import (
 // The North Star, found through mnemd by kind and project, is shown whole,
 // wrapped under its first word, each line a link to its note when styled;
 // the epic counts its beads merged, in review and to build, with no stage
-// strip; the next step has its stage and why; a bot's pace comes after the
-// next step, not in the head; plain output has no escape codes and
+// strip; the next step has its stage and why; plain output has no escape codes and
 // NO_COLOR keeps only bold.
 func TestBanner(t *testing.T) {
 	star := fakeNorthStar(t)
@@ -27,11 +26,6 @@ func TestBanner(t *testing.T) {
 	if got != want {
 		t.Errorf("plain banner\n got %q\nwant %q", got, want)
 	}
-	v.pace = []string{"copilot: 50% of quota used, 8% of the month gone; out by about the 6th"}
-	if got, want := banner(v, plain, 80), "  why: it is ready\n\n~ copilot: 50% of quota used, 8% of the month gone; out by about the 6th\n"; !strings.HasSuffix(got, want) {
-		t.Errorf("pace line\n got %q\nwant suffix %q", got, want)
-	}
-	v.pace = nil
 	// each open epic with the first sentence of its ## Goal, and a bead with
 	// no open epic named; an epic with no ## Goal has no line
 	v.recap, e.goal = "", "dk sees each epic."
@@ -109,7 +103,6 @@ func TestShortBanner(t *testing.T) {
 		work:  work{branch: "b", pending: 1},
 		prs:   []pr{{Number: 231}, {Number: 9}, {Number: 10}, {Number: 11}, {Number: 12}},
 		notes: []string{long, "#219 merged with a finding unanswered"},
-		pace:  []string{"copilot: out by the 6th"},
 		stale: "sdlc was updated",
 		next:  step{stage: "build", do: long, why: long},
 	}
@@ -130,7 +123,7 @@ func TestShortBanner(t *testing.T) {
 			t.Errorf("line of %d runes is wider than 60: %q", n, l)
 		}
 	}
-	for _, want := range []string{"◼ word", "… (13 merged · 0 in review · 2 to build) e-1\n", "⎇ b · 0 changed · 1 not pushed · #231 CI ", " PRs\n", "! sdlc was updated (+3 more)\n", "▶ Next (build): word"} {
+	for _, want := range []string{"◼ word", "… (13 merged · 0 in review · 2 to build) e-1\n", "⎇ b · 0 changed · 1 not pushed · #231 CI ", " PRs\n", "! sdlc was updated (+2 more)\n", "▶ Next (build): word"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in %q", want, got)
 		}

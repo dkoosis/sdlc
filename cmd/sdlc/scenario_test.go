@@ -1836,6 +1836,7 @@ func TestScenarioMergeTakesPrePush(t *testing.T) {
 	w.epic()
 	w.branch()
 	w.git("push", "-q", "origin", "feat:main")
+	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
 	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
 	w.write("gh/pr-view-7", strings.Replace(pull(7, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1))
 	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.Contains(got, "merged #7") {
@@ -1885,6 +1886,7 @@ func TestScenarioBannerNamesUnansweredFinding(t *testing.T) {
 	w.epic()
 	w.branch()
 	reviewed := strings.Replace(pull(7, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
+	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
 	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
 	w.write("gh/pr-list-open", "["+reviewed+"]")
 	w.write("gh/pr-view-7", reviewed)
@@ -1957,7 +1959,8 @@ func sweepMergesAndBuilds(t *testing.T) {
 	w.branch()
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	// #5 is rated medium and sdlc ship opened it: its pre-push review stands
-	// as its review, so the sweep asks no one (R35)
+	// as its review while every bot is benched, so the sweep asks no one (R35)
+	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
 	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
 	w.write("gh/pr-view-5", strings.Replace(pull(5, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1))
 	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)

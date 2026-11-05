@@ -266,26 +266,25 @@ Check: `TestScenarioShipRefusesUnreviewed`, `TestScenarioBannerRules` and `TestS
 **R20.** Who is free: sdlc MUST know each reviewer's state before it asks one:
 
 - A bot is benched by its limit notice on a PR, until the day the notice names or a default; by its vendor's quota check, until its reset; or by 20 minutes of silence after an ask, for four hours. Only sdlc writes the bench.
-- A bot is under pace when its last check is usable, its window is known and its reset is still ahead, and its share of quota used is below the share of its window gone, or none is used. It is over pace when that share is above the share of its window gone: at that rate it runs out before its reset.
 - A check that fails or returns something unexpected is unknown: never usable, and it benches no one.
 - Claude, as the pre-push review (R26) or a Claude review, is always free.
 
-The banner MUST read the last check and call no vendor. It MUST say once when a bot is benched or its check is unknown, with the cause and what to do, and show a pace line only while a bot is over pace. No check spends money, changes a vendor setting or prints a key.
+The banner MUST read the last check and call no vendor. It MUST say once when a bot is benched or its check is unknown, with the cause and what to do. No check spends money, changes a vendor setting or prints a key.
 
-So that: "cost": no ask goes to a benched or silent bot, and prepaid quota is spent before it lapses.
+So that: "cost": no ask goes to a benched or silent bot.
 
-Check: `TestScenarioSweepPassesOverSilentCopilot`, `TestBenchNotices`, `TestCubicQuota`, `TestHeadroom`, `TestPaces`, `TestBotNotesOnce`, `TestScenarioBannerBotOnce`, `TestScenarioSweepBenchesOnQuota`, `TestScenarioSweepBenchesOnLimitNotice`, `TestScenarioSweepPassesOverSilentBot`, `TestScenarioSweepAsksWhenQuotaUnknown`, and `TestScenarioSweepAsksCubicWhenItsKeyFails`.
+Check: `TestScenarioSweepPassesOverSilentCopilot`, `TestBenchNotices`, `TestCubicQuota`, `TestBotNotesOnce`, `TestScenarioBannerBotOnce`, `TestScenarioSweepBenchesOnQuota`, `TestScenarioSweepBenchesOnLimitNotice`, `TestScenarioSweepPassesOverSilentBot`, `TestScenarioSweepAsksWhenQuotaUnknown`, and `TestScenarioSweepAsksCubicWhenItsKeyFails`.
 
-**R35.** Who reviews: Each PR MUST get at most one reviewer: the best one free for its rating, spending prepaid quota before it lapses.
+**R35.** Who reviews: Each PR MUST get at most one reviewer: the best one free for its rating.
 
 - none: no one; green CI is enough.
 - low: the pre-push review.
-- medium: a bot under pace, else the pre-push review.
-- high, a file on `REVIEWERS.md`'s dk row: a bot under pace, else a bot not benched, so a bot ahead of pace reviews only where it matters most, else a Claude review on opus; then dk. A high PR that changes no code and deletes no test goes to dk alone.
+- medium: a bot not benched, else the pre-push review.
+- high, a file on `REVIEWERS.md`'s dk row: a bot not benched, else a Claude review on opus; then dk. A high PR that changes no code and deletes no test goes to dk alone.
 
-Bots take turns by PR number among those that qualify, so each one's quota lasts the month, and a bot asked keeps the PR until it is benched. A PR opened without `sdlc ship` has no pre-push review and gets a Claude review in its place.
+Bots take turns by PR number among those that qualify, and a bot asked keeps the PR until it is benched. A PR opened without `sdlc ship` has no pre-push review and gets a Claude review in its place.
 
-So that: "cost": each PR gets one reviewer, the best free for its rating, and quota is not lost.
+So that: "cost": each PR gets one reviewer, the best free for its rating.
 
 Check: `TestScenarioMergeWaitsForClaude`, `TestReviewer`, `TestScenarioShipPostsClaudeReview`, `TestScenarioBannerBotOnce`, `TestScenarioSweepAnswersFindings`, `TestScenarioSweep`, and `TestScenarioSweepAsksCopilot`.
 
