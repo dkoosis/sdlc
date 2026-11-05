@@ -1,7 +1,7 @@
 # sdlc Makefile
 #
 # check   — vet + lint + test + build + budget. Pre-commit; required in CI; no network.
-# audit   — check + race + fuzz + dupe + nilcheck + vuln, as ferret's does; the race run
+# audit   — check + race + fuzz + dupe + nilcheck + deadcode + vuln (ferret's, plus deadcode); the race run
 #           takes the scenarios too. CI runs it daily on main.
 #
 # The gate is ferret's (bead sdlc-bocv): .golangci.yml and .golangci-rules/ are copies,
@@ -20,6 +20,11 @@ HEAVY := bash scripts/heavy-locked
 
 # Tool pins. CI reads them from here (awk on `NAME := value`).
 GOLANGCI_LINT_VER := v2.14.0
+# The audit tools run at these pins through `go run` or npx, so no one installs them by hand.
+NILAWAY_VER := v0.0.0-20260918162853-acb8859b9031
+GOVULNCHECK_VER := v1.9.0
+DEADCODE_VER := v0.52.0
+JSCPD_VER := 5.1.2
 
 # Ceilings: `make budget` fails when the repo grows past one. Only dk raises
 # one (the Makefile is a dk path). Two stay because they cost every session:
@@ -38,7 +43,7 @@ export GOLANGCI_LINT_CACHE ?= $(CURDIR)/.cache/golangci-lint
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || basename "$(CURDIR)")
 LDFLAGS := -X main.version=$(VERSION)
 
-.PHONY: help check vet lint test race fuzz dupe nilcheck vuln audit build budget clean deploy
+.PHONY: help check vet lint test race fuzz dupe nilcheck deadcode vuln audit build budget clean deploy
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "%-14s %s\n", $$1, $$2}'
@@ -78,31 +83,24 @@ fuzz: ## Fuzz every Fuzz test (FUZZTIME=10s each)
 		done; \
 	done
 
-# jscpd, nilaway and govulncheck are optional tools: skip, never fail, when absent, so a
-# missing one cannot abort audit before the rest report. CI installs all three.
-dupe: ## Check for code duplication (jscpd; skips if not installed)
-	@if ! command -v jscpd >/dev/null 2>&1; then \
-		echo "dupe: jscpd not installed, skipping (npm i -g jscpd)"; \
-	else \
-		$(HEAVY) jscpd . --silent --reporters console --ignore '**/.claude/**,**/.bin/**,**/.cache/**,**/.beads/**'; \
-	fi
+# These four run only in audit. Each fetches its pinned tool, so each needs the network.
+dupe: ## Check for code duplication (jscpd, pinned)
+	$(HEAVY) npx --yes jscpd@$(JSCPD_VER) . --silent --reporters console --ignore '**/.claude/**,**/.bin/**,**/.cache/**,**/.beads/**'
 
-nilcheck: ## Run nilaway (skips if not installed)
-	@if ! command -v nilaway >/dev/null 2>&1; then \
-		echo "nilcheck: nilaway not installed, skipping (go install go.uber.org/nilaway/cmd/nilaway@latest)"; \
-	else \
-		$(HEAVY) nilaway -include-pkgs=github.com/dkoosis/sdlc ./...; \
-	fi
+nilcheck: ## Run nilaway (pinned)
+	$(HEAVY) go run go.uber.org/nilaway/cmd/nilaway@$(NILAWAY_VER) -include-pkgs=github.com/dkoosis/sdlc ./...
 
-# vuln runs last: govulncheck needs vuln.go.dev, so the offline gates report first.
-vuln: ## Scan for known vulnerabilities (govulncheck; skips if not installed)
-	@if ! command -v govulncheck >/dev/null 2>&1; then \
-		echo "vuln: govulncheck not installed, skipping (go install golang.org/x/vuln/cmd/govulncheck@latest)"; \
-	else \
-		govulncheck ./...; \
-	fi
+# deadcode lists each function no path from main reaches, and exits 0 either way,
+# so the target fails on any output.
+deadcode: ## Fail on any function unreachable from main (deadcode, pinned)
+	@out=$$($(HEAVY) go run golang.org/x/tools/cmd/deadcode@$(DEADCODE_VER) ./cmd/sdlc); \
+	if [ -n "$$out" ]; then echo "$$out"; echo "deadcode: the functions above are unreachable; cut them"; exit 1; fi
 
-audit: check race fuzz dupe nilcheck vuln ## Exhaustive gate: check + race + fuzz + dupe + nilcheck + vuln
+# vuln runs last: govulncheck needs vuln.go.dev, so the other gates report first.
+vuln: ## Scan for known vulnerabilities (govulncheck, pinned)
+	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VER) ./...
+
+audit: check race fuzz dupe nilcheck deadcode vuln ## Exhaustive gate: check + race + fuzz + dupe + nilcheck + deadcode + vuln
 	@echo "=== audit pass ==="
 
 build: ## Build .bin/sdlc, which bin/sdlc runs (version-stamped)
