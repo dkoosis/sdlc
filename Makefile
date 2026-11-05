@@ -1,7 +1,12 @@
 # sdlc Makefile
 #
 # check   — vet + lint + test + build + budget. Pre-commit; required in CI; no network.
-# audit   — every test, the scenarios too. CI runs it daily on main.
+# audit   — check + race + fuzz + dupe + nilcheck + vuln, as ferret's does; the race run
+#           takes the scenarios too. CI runs it daily on main.
+#
+# The gate is ferret's (bead sdlc-bocv): .golangci.yml and .golangci-rules/ are copies,
+# adapted only where they named ferret's paths. Its pack-drift and selfcheck targets are
+# ferret's own and do not apply here.
 # deploy  — says how sdlc is installed; there is no install step here.
 # help    — this text.
 
@@ -33,7 +38,7 @@ export GOLANGCI_LINT_CACHE ?= $(CURDIR)/.cache/golangci-lint
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || basename "$(CURDIR)")
 LDFLAGS := -X main.version=$(VERSION)
 
-.PHONY: help check vet lint test audit build budget clean deploy
+.PHONY: help check vet lint test race fuzz dupe nilcheck vuln audit build budget clean deploy
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "%-14s %s\n", $$1, $$2}'
@@ -56,11 +61,49 @@ lint: ## golangci-lint, refusing any version but the pin
 test: ## go test -short: the unit tests, not the scenarios
 	$(HEAVY) go test -short $(if $(CI),-count=1,) ./...
 
-# go test's default 10m timeout panics when several worktrees run audit at once
-# (sdlc-74o): the scenarios queue for the machine's test slots.
-audit: ## Every test, the scenarios too, uncached (about 4 minutes)
-	@echo "=== audit: the scenarios take about 4 minutes (longer beside other runs) and print nothing until done ==="
-	$(HEAVY) go test -count=1 -timeout 30m ./...
+# Every test, the scenarios too, under the race detector, uncached. go test's default
+# 10m timeout panics when several worktrees run this at once (sdlc-74o): the scenarios
+# queue for the machine's test slots.
+race: ## Every test, the scenarios too, under the race detector (about 4 minutes)
+	@echo "=== race: the scenarios take about 4 minutes (longer beside other runs) and print nothing until done ==="
+	$(HEAVY) go test -race -count=1 -timeout 30m ./...
+
+# Runs each Fuzz function it finds, FUZZTIME apiece.
+FUZZTIME ?= 10s
+fuzz: ## Fuzz every Fuzz test (FUZZTIME=10s each)
+	@for pkg in $$(go list ./...); do \
+		for f in $$(go test -list '^Fuzz' $$pkg | grep '^Fuzz' || true); do \
+			echo "fuzz $$pkg $$f"; \
+			$(HEAVY) go test -run '^$$' -fuzz "^$$f$$" -fuzztime=$(FUZZTIME) $$pkg; \
+		done; \
+	done
+
+# jscpd, nilaway and govulncheck are optional tools: skip, never fail, when absent, so a
+# missing one cannot abort audit before the rest report. CI installs all three.
+dupe: ## Check for code duplication (jscpd; skips if not installed)
+	@if ! command -v jscpd >/dev/null 2>&1; then \
+		echo "dupe: jscpd not installed, skipping (npm i -g jscpd)"; \
+	else \
+		$(HEAVY) jscpd . --silent --reporters console --ignore '**/.claude/**,**/.bin/**,**/.cache/**,**/.beads/**'; \
+	fi
+
+nilcheck: ## Run nilaway (skips if not installed)
+	@if ! command -v nilaway >/dev/null 2>&1; then \
+		echo "nilcheck: nilaway not installed, skipping (go install go.uber.org/nilaway/cmd/nilaway@latest)"; \
+	else \
+		$(HEAVY) nilaway -include-pkgs=github.com/dkoosis/sdlc ./...; \
+	fi
+
+# vuln runs last: govulncheck needs vuln.go.dev, so the offline gates report first.
+vuln: ## Scan for known vulnerabilities (govulncheck; skips if not installed)
+	@if ! command -v govulncheck >/dev/null 2>&1; then \
+		echo "vuln: govulncheck not installed, skipping (go install golang.org/x/vuln/cmd/govulncheck@latest)"; \
+	else \
+		govulncheck ./...; \
+	fi
+
+audit: check race fuzz dupe nilcheck vuln ## Exhaustive gate: check + race + fuzz + dupe + nilcheck + vuln
+	@echo "=== audit pass ==="
 
 build: ## Build .bin/sdlc, which bin/sdlc runs (version-stamped)
 	go build -ldflags '$(LDFLAGS)' -o .bin/sdlc ./cmd/sdlc
