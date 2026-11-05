@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -20,6 +21,7 @@ type state struct {
 	benched     map[string]bool
 	red         string
 	me          string // the bd actor this session claims as (actor)
+	goLines     int    // lines of Go in cmd/sdlc/, read only when no epic is open (starStep)
 }
 
 // counts is the epic's beads by where they stand: merged (closed), in
@@ -95,9 +97,26 @@ func firstStep(s state, found bool, w work) step {
 		return n
 	}
 	if !found {
-		return step{stage: "discover", do: "dk names the next epic's goal; then open the epic, write the goal and start it with bd update <epic> --status in_progress", why: "no epic is open", skill: "sdlc:epic"}
+		return starStep(s.goLines)
 	}
 	return s.next()
+}
+
+// goTarget is the North Star's size measure: Go lines under it (AGENTS.md).
+const goTarget = 11500
+
+// starStep is the step with no epic open: an epic that fixes the failing
+// North Star measure, or the skill that picks a goal when none fails. Only
+// size is read; the rework measure needs GitHub and the banner stays cheap.
+func starStep(goLines int) step {
+	if goLines > goTarget {
+		return step{stage: "plan", do: fmt.Sprintf("size is failing (%d against %d): open an epic that cuts it, then start it with bd update <epic> --status in_progress", goLines, goTarget), why: "no epic is open, and the North Star's size measure fails", skill: "sdlc:epic"}
+	}
+	do := "pick the next goal with /sdlc:epic"
+	if goLines > 0 { // 0 means the read failed
+		do = fmt.Sprintf("size passes (%d against %d): %s", goLines, goTarget, do)
+	}
+	return step{stage: "plan", do: do, why: "no epic is open", skill: "sdlc:epic"}
 }
 
 // next is the one step toward closing the epic, one exit rule per stage of

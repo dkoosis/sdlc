@@ -373,6 +373,11 @@ func report(ctx context.Context, star link) (view, error) {
 		}
 	}
 	v.drift = drift
+	if !found {
+		if n, err := size(ctx, "HEAD"); err == nil {
+			s.goLines = n[0]
+		}
+	}
 	v.next, v.then = nextStep(s, found, w)
 	v.pace = paces(time.Now(), false)
 	v.notes = slices.Insert(v.notes, plugins, <-fresh...)

@@ -195,3 +195,17 @@ esac`})
 		}
 	}
 }
+
+// With no epic open, the step names an epic for the failing measure, or the
+// skill that picks a goal when none fails.
+func TestStarStep(t *testing.T) {
+	if got := starStep(11900).do; !strings.HasPrefix(got, "size is failing (11900 against 11500): open an epic that cuts it") {
+		t.Errorf("failing size: %q", got)
+	}
+	if got := starStep(11500).do; got != "size passes (11500 against 11500): pick the next goal with /sdlc:epic" {
+		t.Errorf("passing: %q", got)
+	}
+	if got := starStep(0).do; got != "pick the next goal with /sdlc:epic" {
+		t.Errorf("unread: %q", got)
+	}
+}
