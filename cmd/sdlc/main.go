@@ -24,8 +24,7 @@ import (
 // as SessionStart hook JSON, for dk and the agent alike; `sdlc wrap` is
 // the end-of-session gate; `sdlc start` claims a bead and branches for it;
 // `sdlc review` has a fresh Claude read the branch; `sdlc title` reads
-// a title cold, as advice; `sdlc ship` opens a PR and `sdlc merge` merges one; `sdlc inflight` lists what is open across
-// dk's work; `sdlc watch` waits to wake an idle session; `sdlc guard` is
+// a title cold, as advice; `sdlc ship` opens a PR and `sdlc merge` merges one; `sdlc watch` waits to wake an idle session; `sdlc guard` is
 // the PreToolUse hook.
 type CLI struct {
 	Report   struct{}         `cmd:"" default:"1" hidden:""`
@@ -37,8 +36,6 @@ type CLI struct {
 	Ship     Ship             `cmd:"" help:"Push the branch and open its PR from its bead; the PR's body is read from stdin."`
 	Sweep    Sweep            `cmd:"" help:"Work while dk is away: merge each open PR that merge allows, ask the bot the routing table names, build the beads the banner would name, one at a time, and say what was done, one line each."`
 	Watch    Watch            `cmd:"" help:"Wait for something a session can act on: exit 2 with one line on stderr for each open PR whose step changes, or with a sweep's closing lines when this repo's sweep ends; exit 0 with nothing at its deadline, when gh fails, or when its parent is gone. One per session in each repo; it takes no step."`
-	Mutate   Mutate           `cmd:"" help:"Report the tests no mutant needs: negate each if, one at a time, in a copy of HEAD and see which tests fail. Prints findings and deletes nothing; exits 0 with findings."`
-	Inflight Inflight         `cmd:"" help:"List every open epic under the projects folder, every inquiry and every unticked pin in the vault, each with the skill for its next step."`
 	Guard    Guard            `cmd:"" hidden:"" help:"Refuse a tool call that would print a secrets file (PreToolUse hook)."`
 	Version  kong.VersionFlag `help:"Print the version and exit."`
 	Hook     bool             `help:"Print the report as SessionStart hook JSON."`
@@ -73,10 +70,6 @@ func main() {
 		err = cli.Merge.run(ctx, out)
 	case "sweep":
 		err = cli.Sweep.run(ctx, out)
-	case "mutate":
-		err = cli.Mutate.run(ctx, out)
-	case "inflight":
-		err = cli.Inflight.run(ctx, cli.Vault, out)
 	case "watch":
 		os.Exit(cli.Watch.run(ctx, os.Stdin, os.Stderr))
 	default:
@@ -548,4 +541,28 @@ func write(out io.Writer, s string) error {
 		return fmt.Errorf("write: %w", err)
 	}
 	return nil
+}
+
+// frontmatter is the key: value lines between a note's opening --- lines,
+// quotes trimmed; empty when the note is missing or has none.
+func frontmatter(path string) map[string]string {
+	fm := map[string]string{}
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return fm
+	}
+	rest, ok := strings.CutPrefix(string(src), "---\n")
+	if !ok {
+		return fm
+	}
+	for line := range strings.Lines(rest) {
+		line = strings.TrimSpace(line)
+		if line == "---" {
+			break
+		}
+		if k, v, ok := strings.Cut(line, ":"); ok {
+			fm[k] = strings.Trim(strings.TrimSpace(v), `'"`)
+		}
+	}
+	return fm
 }

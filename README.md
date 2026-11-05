@@ -62,7 +62,6 @@ A bead is written for Claude and a PR for dk; the title serves both, within the 
 - `/sdlc:sweep` runs the sweep in the background, relays each line it prints to dk as it comes, and ends the turn; the session is woken with the sweep's closing lines when it ends, and with a PR's new step when one changes.
 - `bin/sdlc` builds the engine into `.bin/` when the source is newer (it needs Go), then runs it.
 - `make check` runs vet, lint (with `dupl` for Go clones), the unit tests, the build and two ceilings (`budget`: the always-on bytes and the Go dependencies), with no network. `make audit` runs every test, the end-to-end scenarios too; CI runs it daily on main, and `workflow_dispatch` runs it on demand.
-- `sdlc mutate` reports the tests no mutant needs (SPEC.md R41).
 - `sdlc --outcomes` reports whether changes hold and review pays (SPEC.md R30, R36); `sdlc --help` names each part.
 
 ## Where things are

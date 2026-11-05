@@ -135,11 +135,11 @@ So that: "dk's attention": the report proposes and the agent and dk decide, and 
 
 Check: `TestNext`, `TestScenarioBannerBotOnce`, `TestScenarioBannerRules`; the report's `▶ Next (<stage>): …` and `why:` lines.
 
-**R24.** The engine MUST read an epic's charter and decision links from bd fields, never from words in a bead's body or comments, except the handoff, which sdlc wrap writes.
+**R24.** The engine MUST NOT steer by words in a bead's body or comments, except the handoff, which sdlc wrap writes.
 
 So that: "rework": a word in a comment cannot steer the next step.
 
-Check: `TestNext` and `TestScenarioNextIgnoresQuestion` show a comment's words do not steer the next step; `TestScenarioInflight` reads the charter from bd metadata.
+Check: `TestNext` and `TestScenarioNextIgnoresQuestion` show a comment's words do not steer the next step.
 
 **R34.** A unit test MUST fail when a Test… name in a SPEC.md Check: line has no matching function in `cmd/sdlc/` or the repo root's tests.
 
@@ -335,12 +335,6 @@ Check: `TestBuildPrompt` and `TestSkillsCarryTheBoundaryRule` find the rule wher
 So that: "cost" and "throughput": a PR pays each full run and each proof once, and a batch pays the scenarios once a day, with every failure still caught by CI, the daily audit or the next push.
 
 Check: `TestBuildPrompt` and `TestFixPromptFitsTheWait` find only targeted tests in what builders are told; `TestScenariosRunDailyNotOnPRs`: `.github/workflows/check.yml` runs `make audit` on `schedule` and `workflow_dispatch` only and cancels a run a newer one of the same event and ref replaces, and a failed daily run makes "fix main" the banner's next step until the next push run finishes; `TestScenarioShipProvesInAScratchCopy` and `TestScenarioShipRedBeforeGreen` for a later push; `TestCheckPrompt` for the epic check.
-
-**R41.** A mutation run MUST check a repo's tests on the daily audit's schedule and on a push that grows the test lines by 100 or more, and report as findings the tests no mutant needs, deleting none. A test `-short` skips is the boundary the rest are read against, and MUST NOT be judged. `make check` MUST NOT run it.
-
-So that: "cost": tests no mutant needs are found, so test lines can fall without losing coverage.
-
-Check: `TestScenarioMutate` shows a test that shares its kills with another or with a scenario and a test that kills nothing reported, one that alone kills a mutant not reported, a table named for a reader, the checkout unchanged, each growth trigger, a scenario that fails with no mutant saying nothing, a sample naming a test only after three kills, tests that panic on one mutant sharing its kill, a test behind a build tag not named, and a package that imports another of its repo holding ifs left out. `TestMutationRunsOnTheAuditsSchedule` finds `.github/workflows/mutate.yml` on `check.yml`'s cron and on pushes that change `*_test.go`, and no `mutate` in the Makefile.
 
 **R42.** `sdlc --outcomes` MUST print sdlc's size: the non-test and the test Go lines under `cmd/sdlc/`, SPEC.md's numbered requirements and words, and the skills, each beside its value at the last commit on main 30 days old, read from git (epic sdlc-ygyx).
 
