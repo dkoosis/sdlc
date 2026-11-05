@@ -27,21 +27,20 @@ const (
 
 // bead is the part of a bd issue the engine reads.
 type bead struct {
-	ID          string         `json:"id"`
-	Title       string         `json:"title"`
-	Description string         `json:"description"`
-	Acceptance  string         `json:"acceptance_criteria"`
-	Status      string         `json:"status"`
-	Assignee    string         `json:"assignee"`
-	Type        string         `json:"issue_type"`
-	Labels      []string       `json:"labels"`
-	Parent      string         `json:"parent"`
-	CreatedAt   string         `json:"created_at"`
-	ClosedAt    string         `json:"closed_at"`
-	UpdatedAt   string         `json:"updated_at"`
-	DeferUntil  string         `json:"defer_until"`
-	Metadata    map[string]any `json:"metadata"`
-	Estimate    int            `json:"estimated_minutes"`
+	ID          string   `json:"id"`
+	Title       string   `json:"title"`
+	Description string   `json:"description"`
+	Acceptance  string   `json:"acceptance_criteria"`
+	Status      string   `json:"status"`
+	Assignee    string   `json:"assignee"`
+	Type        string   `json:"issue_type"`
+	Labels      []string `json:"labels"`
+	Parent      string   `json:"parent"`
+	CreatedAt   string   `json:"created_at"`
+	ClosedAt    string   `json:"closed_at"`
+	UpdatedAt   string   `json:"updated_at"`
+	DeferUntil  string   `json:"defer_until"`
+	Estimate    int      `json:"estimated_minutes"`
 }
 
 // comment is a note on a bead. A handoff, which sessions once wrote, is a
@@ -181,13 +180,6 @@ func openWork(all []bead) (epics, drift []bead) {
 		}
 	}
 	return epics, drift
-}
-
-// charter is the nug id of the epic's charter, from its bd metadata; "" when it
-// has none. Nothing in a bead's body or comments names it (SPEC.md R24).
-func (b bead) charter() string {
-	id, _ := b.Metadata["charter"].(string)
-	return strings.TrimSpace(id)
 }
 
 // goal is the line under an epic in the banner: the first sentence of the

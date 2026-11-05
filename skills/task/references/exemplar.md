@@ -49,18 +49,18 @@ Not: removing the charter line from the epic template or recipes (sibling "task,
 
 - bd 1.3: `bd create --metadata '{"k":"v"}'`; `bd update --set-metadata k=v`. Metadata values may be any JSON; read `charter` as a string.
 - `bead` (cmd/sdlc/bd.go) lacks the metadata object `bd list --json` prints; add it.
-- `repoEpics` (cmd/sdlc/inflight.go) counts an epic as chartered by a regex over its body; it is to read metadata `charter` instead, and the regex goes.
+- `repoEpics` (cmd/sdlc) counts an epic as chartered by a regex over its body; it is to read metadata `charter` instead, and the regex goes.
 - The learn step (`state.next`, cmd/sdlc/next.go) reads a `Spec:` line; it is to say always: open the epic's requirements as a PR to SPEC.md for dk when SPEC.md does not hold them yet, then close it. `checkPrompt` (cmd/sdlc/sweep.go) says the same; the checker judges from the epic body and SPEC.md.
 - `asks` and the plan step it drives (next.go) read words in the newest comment, which R24 forbids; delete them. A question reaches dk as a needs-dk bead (SPEC.md R6).
 - sdlc-4na already has metadata `charter` and `decision`. sdlc-4wx, sdlc-auh and sdlc-v0s have none; sdlc-v0s says its charter is none, so it stays uncharted. Backfill each open epic in each bd repo under ~/Projects/dk whose body names a charter nug and whose metadata has none: `bd -C <repo> update <epic> --set-metadata charter=<id>`; the PR lists each one.
-- "The banner still shows an epic's charter" (epic AC) means: `sdlc inflight` names /sdlc:task or sdlc for a chartered epic, not /sdlc:charter. Nothing else in the engine reads the charter.
+- "The banner still shows an epic's charter" (epic AC) means: the banner names /sdlc:task or sdlc for a chartered epic, not /sdlc:charter. Nothing else in the engine reads the charter.
 - No session writes handoffs any more (comment on `comment`, bd.go). `--outcomes` reads old ones; R24 allows that.
-- The inflight scenario test (cmd/sdlc/scenario_test.go) sets the charter in the body; change it to set metadata.
+- The epic-list scenario test (cmd/sdlc/scenario_test.go) sets the charter in the body; change it to set metadata.
 
 ## Acceptance Criteria
 
 A grep for the Charter line and the Spec line over cmd/sdlc/*.go finds nothing outside tests, so that rework falls: no word in a body steers the engine.
-A scenario test shows sdlc inflight naming /sdlc:task for an epic with metadata charter and no Charter line, and /sdlc:charter for one whose body has a Charter line but no metadata, so that dk's attention is spared: no one restates the work.
+A scenario test shows the banner naming /sdlc:task for an epic with metadata charter and no Charter line, and /sdlc:charter for one whose body has a Charter line but no metadata, so that dk's attention is spared: no one restates the work.
 A next test shows the learn step names opening the epic's requirements as a PR to SPEC.md, for an epic whose body has no Spec line, so that size stays flat: SPEC.md gains each epic's rules.
 grep -n 'func asks' cmd/sdlc/*.go finds nothing, and a next test shows an epic whose last comment ends in ? gets the step it would get with no comment, so that rework falls: a comment cannot steer the next step.
 The PR lists each epic it backfilled, by repo, with its charter id, so that dk's attention is spared: he checks a list, not each repo.
