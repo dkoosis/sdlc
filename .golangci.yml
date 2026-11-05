@@ -227,6 +227,21 @@ linters:
       # bugclasses rule 5 (forbidigo Background ban) is noise outside long-lived
       # daemon code. sdlc is a batch CLI: context.Background is legitimate at a
       # command's root (cmd/*) and in tests.
+      # Grandfathered, as ferret does for its cmd/ files: sdlc's commands are long
+      # decision tables that read top to bottom; splitting 81 of them adds code and
+      # churn for no new safety.
+      - linters:
+          - cyclop
+          - funlen
+          - gocognit
+          - gocyclo
+          - nestif
+        path: cmd/sdlc/
+      # An error's text is the message dk reads; no caller matches on one, so a
+      # package-level sentinel per message would add lines and change nothing.
+      - linters:
+          - err113
+        path: cmd/sdlc/
       - linters:
           - forbidigo
         path: '(_test\.go$|(^|/)cmd/|(^|/)main\.go$)'
