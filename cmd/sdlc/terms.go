@@ -138,7 +138,8 @@ var codeSpan = regexp.MustCompile("`[^`]*`")
 // blocks. Code is out: its words come from the language and its APIs, and
 // the review's prompt holds the terms for it. A phrase that is itself a
 // term's word is out too, since it names that term. diff is git diff
-// -U0's output, so a fence opened on an unchanged line is not seen.
+// -U0's output, so fence state lasts one hunk: a fence opened on an
+// unchanged line is not seen, and one changed alone hides nothing past it.
 func avoided(diff string, ts []term) []hit {
 	type pat struct {
 		re     *regexp.Regexp
@@ -166,6 +167,7 @@ func avoided(diff string, ts []term) []hit {
 		case strings.HasPrefix(line, "@@ -"):
 			var old string
 			_, _ = fmt.Sscanf(line, "@@ -%s +%d", &old, &n)
+			fenced = false
 		case strings.HasPrefix(line, "+"):
 			text := line[1:]
 			if strings.HasPrefix(strings.TrimSpace(text), "```") {

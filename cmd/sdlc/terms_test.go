@@ -69,9 +69,11 @@ func TestShipVocabulary(t *testing.T) {
 	ts := readTerms(termVault(t, "sdlc"), "sdlc")
 	diff := "diff --git a/x.md b/x.md\n--- a/x.md\n+++ b/x.md\n@@ -3,0 +4,2 @@\n+fine\n+then a Quick Look runs\n" +
 		"@@ -9 +11,6 @@\n-a quick look\n+the quick lookup\n+run `quick look` and set the pace\n+```\n+a quick look\n+```\n" +
-		"+++ b/x.go\n@@ -0,0 +1 @@\n+quickLook := \"quick look\"\n"
+		"+++ b/x.go\n@@ -0,0 +1 @@\n+quickLook := \"quick look\"\n" +
+		"+++ b/y.md\n@@ -3 +3 @@\n-```\n+```sh\n@@ -40,0 +41 @@\n+a quick look\n"
 	said, refused := (Ship{}).vocabulary(diff, nil, ts)
-	if !refused || said != "x.md:5: \"quick look\": say review (say cold read)\n" {
+	if !refused || said != "x.md:5: \"quick look\": say review (say cold read)\n"+
+		"y.md:41: \"quick look\": say review (say cold read)\n" {
 		t.Errorf("got %q %v", said, refused)
 	}
 	said, refused = (Ship{Despite: []string{"quick look: it quotes the old name"}}).vocabulary(diff, nil, ts)
