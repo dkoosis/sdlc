@@ -3576,7 +3576,7 @@ func TestScenarioBannerBotOnce(t *testing.T) {
 	if err != nil || len(regexp.MustCompile(`(?m)^.*cubic.*$`).FindAllString(first, -1)) != 1 || !strings.Contains(first, want) {
 		t.Errorf("newly benched: %v\n%s\nwant one line %q", err, first, want)
 	}
-	if b, _ := os.ReadFile(seen); !strings.Contains(string(b), "cubic\tmonthly limit\n") {
+	if b, _ := os.ReadFile(seen); !strings.Contains(string(b), "cubic\tmonthly limit\tlimit\n") {
 		t.Errorf("session start did not mark the note seen: %q", b)
 	}
 	if again, err := w.start(); err != nil || strings.Contains(again, "cubic") {
