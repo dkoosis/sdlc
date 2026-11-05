@@ -68,7 +68,7 @@ The incidents behind them are in this file's history, up to commit 76f184b.
 - A skip flag accepted on every path, though only some can prove a person answered.
 - A safety check in the planning step, skipped on the path where the thing to check does not exist yet.
 - A search over one of two lists an event lands in; a tree rolled up one level, not to every ancestor.
-- A rule run against every file, blind to the names the structure fixes (`_index.md`).
+- A rule run against every file, blind to the names the structure fixes (`_index.md`); a prose rule run on code, whose words the language and its APIs fix: the terms check refused Go's `context` and shell's `rm`, 155 hits on two mnemd PRs (#356 → #488).
 - Identity by position or by a reused key: a file name from a sibling's rank in a sorted list; memory keyed by an id a reset restarts; one keychain slot for two environments; one `id` whose empty value means "everything".
 - A signal keyed coarser than its owner: a wake keyed by repo, not by the session that shipped the PR or started the sweep, so one session's CI result woke every session in the repo.
 - A lookup keyed to one harness or host: a session found by `CLAUDE_CODE_SESSION_ID` alone; a readout of a local copy of a ledger written elsewhere.
