@@ -32,6 +32,10 @@ dk, in a few lines:
 1. What was added, and what was removed or refused?
 2. Does the epic still serve the North Star? Name the measure it moves. Do its beads add up to its goal?
 
+An epic you propose that waits on dk's yes goes in bd before the reply:
+the epic, with its goal, and one `needs-dk` child asking him to open it.
+The banner reads bd, not the recap, so only then does its Next name it.
+
 These lines become the recap the next banner shows, read by someone who
 sees only the banner: no "above", "below" or "the questions"; name each
 thing by its id, or by the words the banner shows.
