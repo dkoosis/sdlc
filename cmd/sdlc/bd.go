@@ -9,6 +9,22 @@ import (
 	"strings"
 )
 
+// Words the engine compares in many files; one name each.
+const (
+	statusClosed     = "closed"
+	statusDeferred   = "deferred"
+	statusInProgress = "in_progress"
+	typeEpic         = "epic"
+	branchMain       = "main"
+	levelHigh        = "high"
+	levelMedium      = "medium"
+	levelNone        = "none"
+	stateUnknown     = "unknown"
+	stateUsable      = "usable"
+	stateBenched     = "benched"
+	stageTest        = "test"
+)
+
 // bead is the part of a bd issue the engine reads.
 type bead struct {
 	ID          string         `json:"id"`
@@ -56,14 +72,16 @@ func readBeads(ctx context.Context) (beads, error) {
 
 // epic is the epic in progress, else the first ready one.
 func (bs beads) epic() (bead, bool) {
-	for _, b := range bs.all {
-		if b.Type == "epic" && b.Status == "in_progress" {
-			return b, true
+	for ib := range bs.all {
+		b := &bs.all[ib]
+		if b.Type == typeEpic && b.Status == statusInProgress {
+			return *b, true
 		}
 	}
-	for _, b := range bs.ready {
-		if b.Type == "epic" {
-			return b, true
+	for ib := range bs.ready {
+		b := &bs.ready[ib]
+		if b.Type == typeEpic {
+			return *b, true
 		}
 	}
 	return bead{}, false
@@ -71,7 +89,7 @@ func (bs beads) epic() (bead, bool) {
 
 // open is the beads not closed.
 func (bs beads) open() []bead {
-	return slices.DeleteFunc(slices.Clone(bs.all), func(b bead) bool { return b.Status == "closed" })
+	return slices.DeleteFunc(slices.Clone(bs.all), func(b bead) bool { return b.Status == statusClosed })
 }
 
 // epicState is the epic's beads, those directly under it, and its ready
@@ -80,20 +98,22 @@ func (bs beads) open() []bead {
 func epicState(me string, epic bead, bs beads) state {
 	s := state{epic: epic, me: me}
 	parent := map[string]string{}
-	for _, b := range bs.all {
+	for ib := range bs.all {
+		b := &bs.all[ib]
 		parent[b.ID] = b.Parent
-		if b.Parent != epic.ID || b.Status == "closed" && needsDK(b) {
+		if b.Parent != epic.ID || b.Status == statusClosed && needsDK(*b) {
 			continue
 		}
 		s.total++
-		if b.Status != "closed" {
-			s.open = append(s.open, b)
+		if b.Status != statusClosed {
+			s.open = append(s.open, *b)
 		}
 	}
-	for _, b := range bs.ready {
+	for ib := range bs.ready {
+		b := &bs.ready[ib]
 		for p := b.Parent; p != ""; p = parent[p] {
 			if p == epic.ID {
-				s.ready = append(s.ready, b)
+				s.ready = append(s.ready, *b)
 				break
 			}
 		}
@@ -139,22 +159,24 @@ func allBeads(ctx context.Context, pre ...string) ([]bead, error) {
 // Deferred beads are parked on purpose and are not read.
 func openWork(all []bead) (epics, drift []bead) {
 	byID := map[string]bead{}
-	for _, b := range all {
-		byID[b.ID] = b
+	for ib := range all {
+		b := &all[ib]
+		byID[b.ID] = *b
 	}
-	active := func(b bead) bool { return b.Status != "closed" && b.Status != "deferred" }
-	for _, b := range all {
+	active := func(b bead) bool { return b.Status != statusClosed && b.Status != statusDeferred }
+	for ib := range all {
+		b := &all[ib]
 		switch {
-		case !active(b):
-		case b.Type == "epic":
-			epics = append(epics, b)
+		case !active(*b):
+		case b.Type == typeEpic:
+			epics = append(epics, *b)
 		default:
 			p, ok := byID[b.Parent]
-			for ok && (p.Type != "epic" || !active(p)) {
+			for ok && (p.Type != typeEpic || !active(p)) {
 				p, ok = byID[p.Parent]
 			}
 			if !ok {
-				drift = append(drift, b)
+				drift = append(drift, *b)
 			}
 		}
 	}

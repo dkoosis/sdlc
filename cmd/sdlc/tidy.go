@@ -12,7 +12,7 @@ import (
 
 // tidier is a tidy in progress: what it has removed and what it kept.
 type tidier struct {
-	ctx           context.Context
+	ctx           context.Context //nolint:containedctx // a tidy run is one short-lived value; its ctx cancels every git call it makes
 	dir           string
 	prs           func(branch, state string) (heads []string, err error)
 	removed, kept []string
@@ -46,7 +46,11 @@ func (t *tidier) git(args ...string) (string, error) {
 func tidy(ctx context.Context, dir string, prs func(branch, state string) ([]string, error), unattended bool, occupied func(wt, branch string) bool, fetch bool) (removed, unsaved []string, err error) {
 	t := &tidier{ctx: ctx, dir: dir, prs: prs, unattended: unattended, occupied: occupied, fetch: fetch}
 	t.here, _ = repoRoot(ctx)
-	if _, err := t.git("remote", "get-url", "origin"); err != nil {
+	remotes, rerr := t.git("remote")
+	if rerr != nil {
+		return nil, nil, rerr
+	}
+	if !slices.Contains(strings.Fields(remotes), "origin") {
 		return []string{"nothing: no remote to tidy against"}, nil, nil
 	}
 	for _, step := range []func() error{t.worktrees, t.changes, t.branches, t.moveMain} {
@@ -201,7 +205,7 @@ func (t *tidier) branches() error {
 	heads := make([][]string, len(lines))
 	var wg sync.WaitGroup
 	for i, ref := range lines {
-		if name, _, _ := strings.Cut(strings.TrimSpace(ref), " "); name != "main" {
+		if name, _, _ := strings.Cut(strings.TrimSpace(ref), " "); name != branchMain {
 			wg.Go(func() { heads[i], _ = t.prs(name, "merged") })
 		}
 	}
@@ -214,12 +218,12 @@ func (t *tidier) branches() error {
 			if slices.Contains(t.held, name) {
 				continue
 			}
-			if err = t.delete(name); err != nil {
+			if err := t.delete(name); err != nil {
 				return err
 			}
 		} else if n != "0" {
 			t.kept = append(t.kept, fmt.Sprintf("branch %s: %s commits not on GitHub", name, n))
-			t.mainUnpushed = t.mainUnpushed || name == "main"
+			t.mainUnpushed = t.mainUnpushed || name == branchMain
 		}
 	}
 	return nil

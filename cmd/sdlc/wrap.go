@@ -92,7 +92,8 @@ func tracked(ctx context.Context, since string) string {
 	var opened []bead
 	_ = bdJSON(ctx, &opened, "list", "--all", "--created-after", since) // a source that cannot answer adds no group
 	var beads, prs []string
-	for _, b := range opened {
+	for k := range opened {
+		b := &opened[k]
 		if b.Type != "event" {
 			beads = append(beads, b.ID+" "+b.Title)
 		}
@@ -172,16 +173,18 @@ func newEscapes(ctx context.Context, root, since string) string {
 		return "escapes not read: " + err.Error() + "\n"
 	}
 	byID := map[string]bead{}
-	for _, b := range beads {
-		byID[b.ID] = b
+	for k := range beads {
+		b := &beads[k]
+		byID[b.ID] = *b
 	}
 	read, err := readFixes(ctx, bugFixes(all, all[:min(50, len(all))], byID))
 	if err != nil {
 		return "escapes not read: " + err.Error() + "\n"
 	}
 	byNum := map[int]pr{}
-	for _, p := range all {
-		byNum[p.Number] = p
+	for k := range all {
+		p := &all[k]
+		byNum[p.Number] = *p
 	}
 	var es []escape
 	for _, e := range blamed(all, read) {
@@ -204,11 +207,12 @@ func newEscapes(ctx context.Context, root, since string) string {
 	if err != nil {
 		return "escapes not read: " + err.Error() + "\n"
 	}
-	for _, p := range missed {
-		byNum[p.Number] = p
+	for k := range missed {
+		p := &missed[k]
+		byNum[p.Number] = *p
 	}
 	_ = os.MkdirAll(filepath.Dir(last), 0o755) // a failed write lists these again next wrap
-	_ = os.WriteFile(last, []byte(now.Format(time.RFC3339)+"\n"), 0o644)
+	_ = os.WriteFile(last, []byte(now.Format(time.RFC3339)+"\n"), 0o600)
 	var lines []string
 	for _, e := range es {
 		if by := reviewers(byNum[e.pr], remarks[e.pr]); len(by) > 0 {
@@ -270,7 +274,7 @@ func codexStart(home, id string) (string, error) {
 	if len(found) == 0 {
 		return "", fmt.Errorf("wrap reads when the session started from its transcript, and found none for session %q in %s", id, sessions)
 	}
-	src, err := os.ReadFile(found[0])
+	src, err := os.ReadFile(found[0]) //nolint:gosec // found by globbing the transcripts folder
 	if err != nil {
 		return "", fmt.Errorf("wrap cannot read session %q: %w", id, err)
 	}
@@ -292,7 +296,7 @@ func codexStart(home, id string) (string, error) {
 // sessionStart is the time of the first entry in the transcript f, as
 // RFC 3339: when the session started.
 func sessionStart(f string) (string, bool) {
-	src, err := os.ReadFile(f)
+	src, err := os.ReadFile(f) //nolint:gosec // f is a transcript sdlc found itself
 	if err != nil {
 		return "", false
 	}
@@ -382,7 +386,7 @@ func idle(ctx context.Context, wt string) bool {
 		return false
 	}
 	fi, err := os.Stat(index)
-	return err == nil && time.Since(fi.ModTime()) > 24*time.Hour
+	return err == nil && fi != nil && time.Since(fi.ModTime()) > 24*time.Hour
 }
 
 // doctorRemoved names each lock and worktree stamp loto doctor -repair
@@ -392,7 +396,7 @@ func idle(ctx context.Context, wt string) bool {
 func doctorRemoved(report string) []string {
 	var locks, stamps []string
 	var repaired, stampsRepaired bool
-	for _, line := range strings.Split(report, "\n") {
+	for line := range strings.SplitSeq(report, "\n") {
 		f := strings.Fields(line)
 		if len(f) < 2 {
 			continue
@@ -447,12 +451,13 @@ func otherHolder(status string) string {
 func readGate(ctx context.Context, s state, since string) (gate, error) {
 	var g gate
 	ids := make([]string, len(s.open))
-	for i, b := range s.open {
+	for i := range s.open {
+		b := &s.open[i]
 		ids[i] = b.ID
 	}
 	g.lint = "no open beads"
 	if len(ids) > 0 {
-		out, _ := exec.CommandContext(ctx, "bd", append([]string{"lint"}, ids...)...).CombinedOutput()
+		out, _ := exec.CommandContext(ctx, "bd", append([]string{"lint"}, ids...)...).CombinedOutput() //nolint:gosec // ids come from bd's own list
 		g.lint = strings.TrimSpace(string(out))
 	}
 	code, err := sessionChanges(ctx, since)
@@ -471,7 +476,7 @@ func sessionChanges(ctx context.Context, since string) (string, error) {
 		return "", err
 	}
 	if _, err := command(ctx, "git", "rev-parse", "--git-dir"); err != nil {
-		return "", nil
+		return "", nil //nolint:nilerr // no git repo here, so nothing to list; the caller says so
 	}
 	base, err := command(ctx, "git", "rev-list", "-1", "--before="+since, "HEAD")
 	if err != nil {

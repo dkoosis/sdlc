@@ -176,7 +176,8 @@ func watchedPRs(ctx context.Context) ([]int, error) {
 		return nil, err
 	}
 	var nums []int
-	for _, o := range open {
+	for i := range open {
+		o := &open[i]
 		if !o.Draft {
 			nums = append(nums, o.Number)
 		}
@@ -264,7 +265,8 @@ func running(s *progress) bool {
 // sweepLines is an ended sweep's closing line, then each PR and bead it
 // did, with its outcome and why.
 func sweepLines(s *progress) []string {
-	lines := []string{"sweep ended: " + *s.Ended}
+	lines := make([]string, 1, 1+len(s.Done))
+	lines[0] = "sweep ended: " + *s.Ended
 	for _, d := range s.Done {
 		id := d.ID
 		if d.Kind == "pr" {
@@ -276,7 +278,7 @@ func sweepLines(s *progress) []string {
 			said = d.Why // "left for dk: …", not "left: left for dk: …"
 		case d.Why != "":
 			said += ": " + d.Why
-		case d.Kind == "bead" && d.PR != 0:
+		case d.Kind == kindBead && d.PR != 0:
 			said += fmt.Sprintf(" as #%d", d.PR)
 		}
 		lines = append(lines, id+" "+d.Title+": "+said)
@@ -336,3 +338,5 @@ func watchLock(key string) (*os.File, bool) {
 	}
 	return f, true
 }
+
+const kindBead = "bead"

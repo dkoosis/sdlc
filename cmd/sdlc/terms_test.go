@@ -11,6 +11,7 @@ import (
 // termVault is a vault whose project r has the term review, with an Avoid:
 // line, and the term pace, with a Not: in its meaning and no Avoid: line.
 func termVault(t *testing.T, r string) string {
+	t.Helper()
 	vault := t.TempDir()
 	dir := filepath.Join(vault, "projects", "dk", r, "terms")
 	if err := os.MkdirAll(dir, 0o755); err != nil {

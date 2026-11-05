@@ -190,8 +190,8 @@ func startUnlists(t *testing.T, w *world, bead, dir, list string) {
 	if err := os.MkdirAll(filepath.Dir(list), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	real, _ := filepath.EvalSymlinks(w.work)
-	listed := real + strings.TrimPrefix(dir, w.work)
+	resolved, _ := filepath.EvalSymlinks(w.work)
+	listed := resolved + strings.TrimPrefix(dir, w.work)
 	if err := os.WriteFile(list, []byte(dir+"\n"+listed+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func startUnlists(t *testing.T, w *world, bead, dir, list string) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	b, _ := os.ReadFile(list)
-	for _, l := range strings.Split(string(b), "\n") {
+	for l := range strings.SplitSeq(string(b), "\n") {
 		if l == dir || l == listed {
 			t.Errorf("the worktree is still listed as a sweep's: %q", b)
 		}

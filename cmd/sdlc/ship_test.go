@@ -31,6 +31,7 @@ func TestShipDespiteKeepsCommas(t *testing.T) {
 // shorten sets the wait v to d for the test, so a test that reaches it
 // does not sit out the production wait.
 func shorten(t *testing.T, v *time.Duration, d time.Duration) {
+	t.Helper()
 	old := *v
 	*v = d
 	t.Cleanup(func() { *v = old })
@@ -111,6 +112,7 @@ exit 0`
 func TestScenarioShipJudgesClauseWithoutTestName(t *testing.T) {
 	const title = "feat: ship gates the push"
 	setup := func(t *testing.T) (*world, string) {
+		t.Helper()
 		w, bead := gateWorld(t, `{"findings":0}`) // its answer judges "ship reviews first."
 		w.bd("update", bead, "--acceptance", "ship reviews first. `TestShip`")
 		return w, bead

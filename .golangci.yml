@@ -1,29 +1,256 @@
 version: "2"
 
-# golangci's standard set (errcheck, govet, ineffassign, staticcheck, unused)
-# plus gofmt. Nothing more until a finding here would have paid for it.
-#
-# dupl is the one addition: it finds Go clones. Tests are left out.
+# Copied from ferret, the strictest of dk's Go repos (bead sdlc-bocv). Adapted
+# only where it named ferret's paths. dupl is sdlc's own addition.
+
 run:
   modules-download-mode: readonly
+  tests: true
 
 linters:
+  # bugclasses baseline floor (ccp-sbp.2, decision nug d7ea466a8172). `standard`
+  # keeps golangci's own defaults (errcheck, govet, ineffassign, staticcheck,
+  # unused) under this repo's richer config, so the floor is never below the six
+  # shared linters. contextcheck is deliberately NOT enabled — advisory only.
   default: standard
-  enable: [dupl]
+  enable:
+    # Error handling
+    - dupl
+    - err113
+    - errchkjson
+    - errorlint
+    - nilerr
+    - nilnesserr
+
+    # Safety
+    - bodyclose
+    - containedctx
+    - forbidigo
+    - forcetypeassert
+    - gosec
+    - noctx
+    - predeclared
+    - rowserrcheck
+    - sqlclosecheck
+
+    # Complexity
+    - cyclop
+    - funlen
+    - gocognit
+    - gocyclo
+    - nestif
+
+    # Enum & type safety
+    - exhaustive
+    - makezero
+    - musttag
+    - reassign
+
+    # Style & correctness
+    - asciicheck
+    - copyloopvar
+    - dupword
+    - durationcheck
+    - errname
+    - exptostd
+    - fatcontext
+    - gocheckcompilerdirectives
+    - gochecknoinits
+    - goconst
+    - gocritic
+    - grouper
+    - inamedparam
+    - intrange
+    - iotamixing
+    - loggercheck
+    - misspell
+    - modernize
+    - nakedret
+    - nilnil
+    - nolintlint
+    - prealloc
+    - recvcheck
+    - revive
+    - sloglint
+    - staticcheck    # baseline floor: a golangci default, named explicitly
+    - unconvert
+    - unparam
+    - usestdlibvars
+    - wastedassign
+
+    # Performance
+    - mirror
+    - perfsprint
+
+    # Testing
+    - testifylint
+    - thelper
+    - usetesting
+
+  disable:
+    - godox
+    - wsl
+
   settings:
+    exhaustive:
+      # A default clause signifies the remaining enum cases are consciously
+      # handled — required for subset switches (e.g. dialogue.Move v1 handles
+      # repair/accept and defaults the neutral + reserved-v2 cases).
+      default-signifies-exhaustive: true
+    errcheck:
+      exclude-functions:
+        - (io.Closer).Close
+        - (*os.File).Close
+        - fmt.Fprintf
+        - fmt.Printf
+        - fmt.Print
+        - fmt.Println
+        - fmt.Fprint
+        - fmt.Fprintln
+    goconst:
+      min-len: 4
+      min-occurrences: 5
+      ignore-tests: true
+    gocritic:
+      enabled-tags:
+        - diagnostic
+        - performance
+      # bugclasses pack (ccp-sbp, decision nug d7ea466a8172): the ruleguard
+      # checker runs the shared machine rules for the recurring cross-repo Go
+      # defect classes. Rules live in .golangci-rules/bugclasses.go — a verbatim
+      # copy of the upstream pack, drift-guarded by scripts/check-pack-drift.sh.
+      enabled-checks:
+        - ruleguard
+      settings:
+        ruleguard:
+          # ${base-path} = the .golangci.yml directory (golangci-lint v2). The
+          # glob names ONLY bugclasses.go, so rule 2 (raw-state-write, the
+          # opt-in file) stays off until sdlc moves durable state to atomicfile.
+          rules: "${base-path}/.golangci-rules/bugclasses.go,${base-path}/.golangci-rules/modern.go"
+          # Fail the run on rule-compile errors — never silently skip them.
+          failOn: dsl
+      disabled-checks:
+        # %#q falls back to double quotes when the string holds a backtick,
+        # so the suggested fix changes output. Markdown wants the backtick.
+        - sprintfQuotedString
+        - appendCombine
+        - commentFormatting
+        - deprecatedComment
+        - hugeParam
+        - ifElseChain
+        - unlambda
+    forbidigo:
+      # bugclasses rule 5: context.Background() deep in daemon code should
+      # thread the caller/shutdown ctx (strand st-47z, trixi #606,
+      # trixi-bot gg-8rq.3, canapay can-x38). Path-scoped in exclusions below
+      # to ferret's non-CLI packages. Types-aware so a `ctx.Background` field
+      # can't misfire.
+      analyze-types: true
+      forbid:
+        - pattern: '^context\.Background$'
+          msg: "thread the caller/shutdown ctx; context.Background belongs only at a daemon's root (main/startup)"
+    cyclop:
+      max-complexity: 15
+    funlen:
+      lines: 80
+      statements: 40
+    gocognit:
+      min-complexity: 15
+    gocyclo:
+      min-complexity: 15
+    nestif:
+      min-complexity: 5
+    nakedret:
+      max-func-lines: 20
+    revive:
+      severity: warning
+      rules:
+        - name: exported
+          disabled: true
+        - name: package-comments
+          disabled: true
+        - name: bare-return
+          disabled: true
+        - name: var-naming
+          disabled: false
+        - name: context-as-argument
+          disabled: false
+        - name: error-return
+          disabled: false
+        - name: dot-imports
+          disabled: false
+        - name: waitgroup-by-value
+          disabled: false
     staticcheck:
-      checks: [all]
-    dupl:
-      threshold: 50
+      checks:
+        - all
+    testifylint:
+      enable-all: true
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+
   exclusions:
+    generated: lax
     paths:
       - \.claude/ # sub-agent worktree copies share the module path
+    presets:
+      - comments
+      - common-false-positives
+      - legacy
+      - std-error-handling
     rules:
-      - path: _test\.go
-        linters: [dupl]
+      # Test files: relax security, complexity, and context requirements
+      - linters:
+          - dupl
+        path: _test\.go
+      - linters:
+          - gosec
+        path: _test\.go
+      - linters:
+          - cyclop
+          - funlen
+          - gocognit
+          - gocyclo
+          - nestif
+        path: _test\.go
+      - linters:
+          - noctx
+        path: _test\.go
+      - linters:
+          - unparam
+        path: _test\.go
+      - linters:
+          - gocritic
+        path: cmd/.*/main\.go
+        text: exitAfterDefer
+      # bugclasses rule 5 (forbidigo Background ban) is noise outside long-lived
+      # daemon code. sdlc is a batch CLI: context.Background is legitimate at a
+      # command's root (cmd/*) and in tests.
+      # Grandfathered, as ferret does for its cmd/ files: sdlc's commands are long
+      # decision tables that read top to bottom; splitting 81 of them adds code and
+      # churn for no new safety.
+      - linters:
+          - cyclop
+          - funlen
+          - gocognit
+          - gocyclo
+          - nestif
+        path: cmd/sdlc/
+      # An error's text is the message dk reads; no caller matches on one, so a
+      # package-level sentinel per message would add lines and change nothing.
+      - linters:
+          - err113
+        path: cmd/sdlc/
+      - linters:
+          - forbidigo
+        path: '(_test\.go$|(^|/)cmd/|(^|/)main\.go$)'
+        text: 'context\.Background'
 
 formatters:
-  enable: [gofmt]
+  enable:
+    - gofmt
   exclusions:
+    generated: lax
     paths:
       - \.claude/

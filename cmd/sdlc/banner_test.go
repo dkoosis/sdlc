@@ -114,7 +114,7 @@ func TestShortBanner(t *testing.T) {
 		next:  step{stage: "build", do: long, why: long},
 	}
 	for _, width := range []int{34, 50} { // termWidth is never under 34
-		for _, l := range strings.Split(short(v, plain, width), "\n") {
+		for l := range strings.SplitSeq(short(v, plain, width), "\n") {
 			if n := utf8.RuneCountInString(l); n > width {
 				t.Errorf("line of %d runes is wider than %d: %q", n, width, l)
 			}
@@ -230,6 +230,7 @@ func TestNugLink(t *testing.T) {
 // headline, linked to its note. Without mnemd, or without one for the
 // project, the line says it is missing.
 func fakeNorthStar(t *testing.T) link {
+	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
 	t.Setenv("STRAND_URL", "")

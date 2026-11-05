@@ -38,7 +38,7 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 		return fmt.Errorf("not started: bd has no bead %s", s.Bead)
 	}
 	b := bs[0]
-	if b.Status == "closed" {
+	if b.Status == statusClosed {
 		return fmt.Errorf("not started: %s is closed", b.ID)
 	}
 	// a branch an earlier start made, whose work did not reach a PR, is
@@ -50,7 +50,7 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 	if !made {
 		said = "which it already had"
 	} else if _, err := command(ctx, "git", "remote", "get-url", "origin"); err != nil {
-		base, said = "main", "from main; there is no origin to fetch"
+		base, said = branchMain, "from main; there is no origin to fetch"
 	} else if _, err := command(ctx, "git", "fetch", "-q", "origin", "main"); err != nil {
 		return err
 	}

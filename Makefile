@@ -1,7 +1,12 @@
 # sdlc Makefile
 #
 # check   — vet + lint + test + build + budget. Pre-commit; required in CI; no network.
-# audit   — every test, the scenarios too. CI runs it daily on main.
+# audit   — check + race + fuzz + dupe + nilcheck + deadcode + vuln (ferret's, plus deadcode); the race run
+#           takes the scenarios too. CI runs it daily on main.
+#
+# The gate is ferret's (bead sdlc-bocv): .golangci.yml and .golangci-rules/ are copies,
+# adapted only where they named ferret's paths. Its pack-drift and selfcheck targets are
+# ferret's own and do not apply here.
 # deploy  — says how sdlc is installed; there is no install step here.
 # help    — this text.
 
@@ -15,6 +20,11 @@ HEAVY := bash scripts/heavy-locked
 
 # Tool pins. CI reads them from here (awk on `NAME := value`).
 GOLANGCI_LINT_VER := v2.14.0
+# The audit tools run at these pins through `go run` or npx, so no one installs them by hand.
+NILAWAY_VER := v0.0.0-20260918162853-acb8859b9031
+GOVULNCHECK_VER := v1.9.0
+DEADCODE_VER := v0.52.0
+JSCPD_VER := 5.1.2
 
 # Ceilings: `make budget` fails when the repo grows past one. Only dk raises
 # one (the Makefile is a dk path). Two stay because they cost every session:
@@ -33,7 +43,7 @@ export GOLANGCI_LINT_CACHE ?= $(CURDIR)/.cache/golangci-lint
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || basename "$(CURDIR)")
 LDFLAGS := -X main.version=$(VERSION)
 
-.PHONY: help check vet lint test audit build budget clean deploy
+.PHONY: help check vet lint test race fuzz dupe nilcheck deadcode vuln audit build budget clean deploy
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "%-14s %s\n", $$1, $$2}'
@@ -56,11 +66,44 @@ lint: ## golangci-lint, refusing any version but the pin
 test: ## go test -short: the unit tests, not the scenarios
 	$(HEAVY) go test -short $(if $(CI),-count=1,) ./...
 
-# go test's default 10m timeout panics when several worktrees run audit at once
-# (sdlc-74o): the scenarios queue for the machine's test slots.
-audit: ## Every test, the scenarios too, uncached (about 4 minutes)
-	@echo "=== audit: the scenarios take about 4 minutes (longer beside other runs) and print nothing until done ==="
-	$(HEAVY) go test -count=1 -timeout 30m ./...
+# Every test, the scenarios too, under the race detector, uncached. go test's default
+# 10m timeout panics when several worktrees run this at once (sdlc-74o): the scenarios
+# queue for the machine's test slots.
+race: ## Every test, the scenarios too, under the race detector (about 4 minutes)
+	@echo "=== race: the scenarios take about 4 minutes (longer beside other runs) and print nothing until done ==="
+	$(HEAVY) go test -race -count=1 -timeout 30m ./...
+
+# Runs each Fuzz function it finds, FUZZTIME apiece.
+FUZZTIME ?= 10s
+fuzz: ## Fuzz every Fuzz test (FUZZTIME=10s each)
+	@set -e; \
+	for pkg in $$(go list ./...); do \
+		list=$$(go test -list '^Fuzz' $$pkg) || exit $$?; \
+		for f in $$(printf '%s\n' "$$list" | sed -n '/^Fuzz/p'); do \
+			echo "fuzz $$pkg $$f"; \
+			$(HEAVY) go test -run '^$$' -fuzz "^$$f$$" -fuzztime=$(FUZZTIME) $$pkg; \
+		done; \
+	done
+
+# These four run only in audit. Each fetches its pinned tool, so each needs the network.
+dupe: ## Check for code duplication (jscpd, pinned)
+	$(HEAVY) npx --yes jscpd@$(JSCPD_VER) . --silent --reporters console --ignore '**/.claude/**,**/.bin/**,**/.cache/**,**/.beads/**'
+
+nilcheck: ## Run nilaway (pinned)
+	$(HEAVY) go run go.uber.org/nilaway/cmd/nilaway@$(NILAWAY_VER) -include-pkgs=github.com/dkoosis/sdlc ./...
+
+# deadcode lists each function no path from main reaches, and exits 0 either way,
+# so the target fails on any output.
+deadcode: ## Fail on any function unreachable from main (deadcode, pinned)
+	@out=$$($(HEAVY) go run golang.org/x/tools/cmd/deadcode@$(DEADCODE_VER) ./cmd/sdlc) || { echo "deadcode: could not run"; exit 1; }; \
+	if [ -n "$$out" ]; then echo "$$out"; echo "deadcode: the functions above are unreachable; cut them"; exit 1; fi
+
+# vuln runs last: govulncheck needs vuln.go.dev, so the other gates report first.
+vuln: ## Scan for known vulnerabilities (govulncheck, pinned)
+	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VER) ./...
+
+audit: check race fuzz dupe nilcheck deadcode vuln ## Exhaustive gate: check + race + fuzz + dupe + nilcheck + deadcode + vuln
+	@echo "=== audit pass ==="
 
 build: ## Build .bin/sdlc, which bin/sdlc runs (version-stamped)
 	go build -ldflags '$(LDFLAGS)' -o .bin/sdlc ./cmd/sdlc

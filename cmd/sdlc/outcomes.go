@@ -45,9 +45,10 @@ func outcomes(ctx context.Context) (string, error) {
 	}
 	now := time.Now()
 	var recent []pr // the North Star's two 30-day windows
-	for _, p := range all {
+	for ip := range all {
+		p := &all[ip]
 		if now.Sub(p.MergedAt) < 60*24*time.Hour {
-			recent = append(recent, p)
+			recent = append(recent, *p)
 		}
 	}
 	wide, err := readFixes(ctx, bugFixes(all, append(recent, prs...), byID))
@@ -58,15 +59,16 @@ func outcomes(ctx context.Context) (string, error) {
 	fixes := slices.DeleteFunc(slices.Clone(wide), func(f fix) bool {
 		return !slices.ContainsFunc(narrow, func(p pr) bool { return p.Number == f.number })
 	})
-	log, err := command(ctx, "git", "log", "main", "--first-parent", "--format=%H%x1f%cI%x1f%s%x1f%b%x1e")
+	log, err := command(ctx, "git", "log", branchMain, "--first-parent", "--format=%H%x1f%cI%x1f%s%x1f%b%x1e")
 	if err != nil {
 		return "", err
 	}
 	read := prs
 	for _, ps := range lastReviewed(all, nil) {
-		for _, p := range ps {
+		for ip := range ps {
+			p := &ps[ip]
 			if !slices.ContainsFunc(read, func(q pr) bool { return q.Number == p.Number }) {
-				read = append(read, p)
+				read = append(read, *p)
 			}
 		}
 	}
@@ -115,7 +117,8 @@ func outcomes(ctx context.Context) (string, error) {
 func prLines(prs []pr, rework map[int]string) string {
 	var b strings.Builder
 	rated, redone := map[string]int{}, map[string]int{}
-	for _, p := range prs {
+	for ip := range prs {
+		p := &prs[ip]
 		level, why, _ := strings.Cut(p.Rating, ": ")
 		rated[level]++
 		by, ok := rework[p.Number]
@@ -154,7 +157,8 @@ type undo struct {
 // of a PR's merge commit.
 func reverts(log string, all []pr) []undo {
 	var out []undo
-	for _, p := range all {
+	for ip := range all {
+		p := &all[ip]
 		if m := revertsPR.FindStringSubmatch(p.Body); m != nil && strings.HasPrefix(p.Title, "Revert") {
 			n, _ := strconv.Atoi(m[1])
 			out = append(out, undo{n, fmt.Sprintf("#%d", p.Number), p.MergedAt})
@@ -176,7 +180,7 @@ func reverts(log string, all []pr) []undo {
 	}
 	for _, c := range commits {
 		m := revertsCommit.FindStringSubmatch(c.body)
-		if m == nil || merged[m[1]] == 0 {
+		if len(m) < 2 || merged[m[1]] == 0 {
 			continue
 		}
 		by := c.hash[:min(7, len(c.hash))]
@@ -205,7 +209,8 @@ func reworked(prs []pr, undone []undo, es []escape) map[int]string {
 			out[e.pr] = fmt.Sprintf("fixed by #%d", e.fix)
 		}
 	}
-	for _, p := range prs {
+	for ip := range prs {
+		p := &prs[ip]
 		for _, u := range undone {
 			if u.pr == p.Number && u.at.After(p.MergedAt) && u.at.Sub(p.MergedAt) <= escapeWindow {
 				out[p.Number] = "reverted by " + u.by
@@ -256,7 +261,8 @@ func readFindings(ctx context.Context, prs []pr) (map[int][]remark, map[int][]ch
 		return nil, nil, err
 	}
 	remarks, commits := map[int][]remark{}, map[int][]change{}
-	for i, p := range prs {
+	for i := range prs {
+		p := &prs[i]
 		remarks[p.Number], commits[p.Number] = rs[i], cs[i]
 	}
 	return remarks, commits, nil
@@ -361,7 +367,8 @@ var simplifyLine = regexp.MustCompile(`(?m)^simplify(?: (\w+))?, \$(\d+\.\d+): (
 // many suggestions it made, and what it cost.
 func simplified(prs []pr) string {
 	n, made, cost := map[string]int{}, map[string]int{}, map[string]float64{}
-	for _, p := range prs {
+	for ip := range prs {
+		p := &prs[ip]
 		for _, m := range simplifyLine.FindAllStringSubmatch(p.Body, -1) {
 			model := cmp.Or(m[1], "haiku")
 			if n[model] == ownWindow {
@@ -399,13 +406,15 @@ func count(prs, all []pr, remarks map[int][]remark, commits map[int][]change) ta
 	failing := 0
 	reviews := map[string]int{} // a bot's reviews in a month, by name and month
 	// the whole billed month, beyond the window
-	for _, p := range all {
-		if name, s := reviewOn(p); fee(name) > 0 {
+	for ip := range all {
+		p := &all[ip]
+		if name, s := reviewOn(*p); fee(name) > 0 {
 			reviews[name+s.At.Format("2006-01")]++
 		}
 	}
-	for _, p := range prs {
-		name, s := reviewOn(p)
+	for ip := range prs {
+		p := &prs[ip]
+		name, s := reviewOn(*p)
 		if fee(name) > 0 {
 			cost[name] += fee(name) / float64(reviews[name+s.At.Format("2006-01")])
 		}
@@ -450,10 +459,11 @@ const ownWindow = 20
 // remarks were read: reading every PR's would cost a gh call each.
 func lastReviewed(all []pr, remarks map[int][]remark) map[string][]pr {
 	own := map[string][]pr{}
-	for _, p := range all {
-		for _, name := range reviewers(p, remarks[p.Number]) {
+	for ip := range all {
+		p := &all[ip]
+		for _, name := range reviewers(*p, remarks[p.Number]) {
 			if len(own[name]) < ownWindow {
-				own[name] = append(own[name], p)
+				own[name] = append(own[name], *p)
 			}
 		}
 	}
@@ -468,6 +478,9 @@ func addressed(own map[string][]pr, all []pr, remarks map[int][]remark, commits 
 	var b strings.Builder
 	for _, name := range slices.Sorted(maps.Keys(own)) {
 		ps := own[name]
+		if len(ps) == 0 {
+			continue
+		}
 		t := count(ps, all, remarks, commits)
 		if t.found[name] == 0 && name != proofReader { // a proof review that found nothing still cost dollars
 			continue
@@ -510,7 +523,8 @@ type escape struct{ fix, pr int }
 func blamed(prs []pr, fixes []fix) []escape {
 	var out []escape
 	for _, f := range fixes {
-		for _, p := range prs {
+		for ip := range prs {
+			p := &prs[ip]
 			if p.MergedAt.Before(f.at) && f.at.Sub(p.MergedAt) <= escapeWindow && slices.Contains(f.wrote, fmt.Sprintf("(#%d)", p.Number)) {
 				out = append(out, escape{f.number, p.Number})
 			}
@@ -559,8 +573,9 @@ func escaped(prs []pr, remarks map[int][]remark, done map[string]int, es []escap
 		fmt.Fprintf(&b, "fix #%d blames #%d\n", e.fix, e.pr)
 	}
 	reviewed, missed := map[string]int{}, map[string]int{}
-	for _, p := range prs {
-		names := reviewers(p, remarks[p.Number])
+	for ip := range prs {
+		p := &prs[ip]
+		names := reviewers(*p, remarks[p.Number])
 		if len(names) == 0 {
 			names = []string{""}
 		}
@@ -682,8 +697,9 @@ func followed(hs []handoff, byID map[string]bead, prs []pr, now time.Time) strin
 		nums, ids := steps(h.next, byID)
 		verdict := "not taken"
 		for _, n := range nums {
-			for _, p := range prs {
-				if fmt.Sprint(p.Number) == n && p.MergedAt.After(h.at) && !p.MergedAt.After(end) {
+			for ip := range prs {
+				p := &prs[ip]
+				if strconv.Itoa(p.Number) == n && p.MergedAt.After(h.at) && !p.MergedAt.After(end) {
 					verdict = "taken"
 				}
 			}
@@ -721,15 +737,17 @@ type fix struct {
 // opened before the oldest of prs can still have merged after it.
 func bugFixes(all, prs []pr, byID map[string]bead) []pr {
 	var since time.Time
-	for _, p := range prs {
+	for ip := range prs {
+		p := &prs[ip]
 		if since.IsZero() || p.MergedAt.Before(since) {
 			since = p.MergedAt
 		}
 	}
 	var out []pr
-	for _, p := range all {
+	for ip := range all {
+		p := &all[ip]
 		if p.MergedAt.After(since) && (strings.HasPrefix(p.Title, "fix:") || slices.ContainsFunc(closes(p.Body), func(id string) bool { return byID[id].Type == "bug" })) {
-			out = append(out, p)
+			out = append(out, *p)
 		}
 	}
 	return out
@@ -744,7 +762,7 @@ func readFixes(ctx context.Context, prs []pr) ([]fix, error) {
 	if len(prs) == 0 {
 		return nil, nil
 	}
-	log, err := command(ctx, "git", "log", "main", "--first-parent", "--format=%h %s")
+	log, err := command(ctx, "git", "log", branchMain, "--first-parent", "--format=%h %s")
 	if err != nil {
 		return nil, err
 	}
@@ -756,7 +774,8 @@ func readFixes(ctx context.Context, prs []pr) ([]fix, error) {
 		}
 	}
 	var fixes []fix
-	for _, p := range prs {
+	for ip := range prs {
+		p := &prs[ip]
 		hash, ok := merges[fmt.Sprintf("(#%d)", p.Number)]
 		if !ok {
 			continue
@@ -821,7 +840,7 @@ func changed(diff string, keep func(path, line string) bool) map[string][]hunk {
 		case strings.HasPrefix(line, "-"):
 			switch {
 			case !kept:
-			case last.n > 0 && last.start+last.n == old:
+			case len(hs) > 0 && last.n > 0 && last.start+last.n == old:
 				hs[len(hs)-1].n++
 			default:
 				out[path] = append(hs, hunk{old, 1})
@@ -1029,7 +1048,8 @@ func valueMeasure(s sessions, closed []bead, now time.Time) measure {
 	var beads [2]int
 	var noDollars []string
 	headless := 0
-	for i, t := range s.ts {
+	for i := range s.ts {
+		t := &s.ts[i]
 		if t.headless {
 			headless++
 		}
@@ -1057,7 +1077,8 @@ func valueMeasure(s sessions, closed []bead, now time.Time) measure {
 			}
 		}
 	}
-	for _, b := range closed {
+	for ib := range closed {
+		b := &closed[ib]
 		if at, err := time.Parse(time.RFC3339, b.ClosedAt); err == nil {
 			if w := window(at, now); w >= 0 {
 				beads[w]++
@@ -1101,7 +1122,8 @@ func valueMeasure(s sessions, closed []bead, now time.Time) measure {
 func asksMeasure(s sessions, now time.Time) measure {
 	m := measure{name: "dk's attention: replies that only confirmed"}
 	var replies, unneeded [2]int
-	for i, t := range s.ts {
+	for i := range s.ts {
+		t := &s.ts[i]
 		if !s.withDK(i) {
 			continue
 		}
@@ -1138,7 +1160,8 @@ func asksMeasure(s sessions, now time.Time) measure {
 func reworkMeasure(prs []pr, rework map[int]string, now time.Time) measure {
 	m := measure{name: "rework"}
 	var redone, total [2]int
-	for _, p := range prs {
+	for ip := range prs {
+		p := &prs[ip]
 		w := window(p.MergedAt, now)
 		if w < 0 {
 			continue
@@ -1171,7 +1194,7 @@ func sizeMeasure(ctx context.Context, now time.Time) measure {
 		m.none = err.Error()
 		return m
 	}
-	rev, err := command(ctx, "git", "rev-list", "-1", "--first-parent", "--before="+now.AddDate(0, 0, -30).Format(time.RFC3339), "main")
+	rev, err := command(ctx, "git", "rev-list", "-1", "--first-parent", "--before="+now.AddDate(0, 0, -30).Format(time.RFC3339), branchMain)
 	if err != nil {
 		m.none = err.Error()
 		return m
@@ -1203,7 +1226,7 @@ func size(ctx context.Context, rev string) ([5]int, error) {
 	var n [5]int
 	for i, paths := range [][]string{{"cmd/sdlc/*.go", ":!cmd/sdlc/*_test.go"}, {"cmd/sdlc/*_test.go"}} {
 		counts, err := command(ctx, "git", append([]string{"grep", "-c", "", rev, "--"}, paths...)...)
-		if err != nil && !strings.Contains(err.Error(), "exit status 1") { // 1: no Go file
+		if err != nil && !strings.Contains(err.Error(), "exit status 1") { //nolint:gocritic // git grep exits 1 for no Go file; the error has no type to test
 			return n, err
 		}
 		for line := range strings.Lines(counts) {
@@ -1236,7 +1259,8 @@ var requirement = regexp.MustCompile(`(?m)^\*\*R\d+\.\*\*`)
 func costLines(prs []pr) string {
 	bead := map[string]string{} // run name -> merged bead
 	merged := map[string]bool{}
-	for _, p := range prs {
+	for ip := range prs {
+		p := &prs[ip]
 		ids := closes(p.Body)
 		for _, id := range ids {
 			merged[id] = true

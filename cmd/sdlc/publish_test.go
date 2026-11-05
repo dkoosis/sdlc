@@ -115,7 +115,7 @@ func TestOutdated(t *testing.T) {
 	plugins := filepath.Join(home, ".claude", "plugins")
 	old := filepath.Join(plugins, "cache", "sdlc", "sdlc", "ddefae7")
 	installed := func(paths ...string) {
-		var copies []string
+		copies := make([]string, 0, len(paths))
 		for _, p := range paths {
 			copies = append(copies, `{"scope":"user","installPath":"`+p+`","lastUpdated":"2026-10-17T04:45:49.942Z"}`)
 		}

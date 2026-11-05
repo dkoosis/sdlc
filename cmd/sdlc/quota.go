@@ -49,17 +49,21 @@ func checkQuotas(ctx context.Context, now time.Time) {
 	all := everyone()
 	qs := make([]quota, len(all))
 	var wg sync.WaitGroup
-	for i, b := range all {
-		wg.Go(func() { qs[i] = b.read(ctx, b, now) })
+	for i := range all {
+		b := &all[i]
+		wg.Go(func() { qs[i] = b.read(ctx, *b, now) })
 	}
 	wg.Wait()
 	last := map[string]quota{}
-	for _, q := range readQuotas() {
-		last[q.name] = q
+	rows := readQuotas()
+	for i := range rows {
+		q := &rows[i]
+		last[q.name] = *q
 	}
-	var lines [][]string
-	for _, q := range qs {
-		if p, ok := last[q.name]; ok && q.state == "unknown" && q.resets == "" && p.resets != "" {
+	lines := make([][]string, 0, len(qs))
+	for iq := range qs {
+		q := &qs[iq]
+		if p, ok := last[q.name]; ok && q.state == stateUnknown && q.resets == "" && p.resets != "" {
 			if to, err := resetTime(p.resets); err == nil && to.After(now) {
 				q.used, q.resets, q.window = p.used, p.resets, p.window
 			}
@@ -74,13 +78,13 @@ func checkQuotas(ctx context.Context, now time.Time) {
 			window = strconv.FormatInt(q.window, 10)
 		}
 		lines = append(lines, []string{q.name, q.state, q.until, q.why, q.at.Format(time.RFC3339), used, q.resets, page(q.name), window})
-		if q.state == "usable" {
+		if q.state == stateUsable {
 			// the vendor says the bot has quota, so a quota bench ends now,
 			// not at the end of its reset day; a silence bench stays
 			liftBench(q.name)
 			forget(q.name) // a bench, as for silence, is said once all the same
 		}
-		if q.state == "benched" && q.until > now.Local().Format(benchStamp) {
+		if q.state == stateBenched && q.until > now.Local().Format(benchStamp) {
 			kind := quotaBench
 			if q.unpaid {
 				kind = unpaidBench
@@ -96,7 +100,7 @@ func checkQuotas(ctx context.Context, now time.Time) {
 func copilotQuota(ctx context.Context, b bot, now time.Time) quota {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
-	q := quota{name: b.name, state: "unknown", at: now}
+	q := quota{name: b.name, state: stateUnknown, at: now}
 	raw, err := command(ctx, "gh", "api", "/copilot_internal/user")
 	if err != nil {
 		q.why = "gh api /copilot_internal/user: " + why(ctx, err)
@@ -122,7 +126,7 @@ func copilotQuota(ctx context.Context, b bot, now time.Time) quota {
 		q.window = monthWindow(day)
 	}
 	if p := reply.Snaps.Premium; p.Unlimited || *p.Remaining > 0 {
-		q.state, q.why = "usable", fmt.Sprintf("%s plan, %.0f premium requests left", reply.Plan, *p.Remaining)
+		q.state, q.why = stateUsable, fmt.Sprintf("%s plan, %.0f premium requests left", reply.Plan, *p.Remaining)
 		if !p.Unlimited && p.Percent != nil && err == nil {
 			q.used, q.resets = 1-*p.Percent/100, day.Format(time.DateOnly)
 		}
@@ -132,7 +136,7 @@ func copilotQuota(ctx context.Context, b bot, now time.Time) quota {
 		q.why = b.name + " has no premium requests left and gave no quota_reset_date"
 		return q
 	}
-	q.state, q.until, q.why = "benched", day.Format(time.DateOnly), reply.Plan+" plan: no premium requests left until "+day.Format(time.DateOnly)
+	q.state, q.until, q.why = stateBenched, day.Format(time.DateOnly), reply.Plan+" plan: no premium requests left until "+day.Format(time.DateOnly)
 	return q
 }
 
@@ -143,7 +147,7 @@ func copilotQuota(ctx context.Context, b bot, now time.Time) quota {
 // usage file and nothing is called, so the share is as of that log, and at
 // is its time. A spent window benches claude until the day after it resets.
 func claudeQuota(_ context.Context, b bot, now time.Time) quota {
-	q := quota{name: b.name, state: "unknown", at: now}
+	q := quota{name: b.name, state: stateUnknown, at: now}
 	var newest string
 	var at time.Time
 	for _, sub := range []string{"review", "sweep"} {
@@ -189,18 +193,18 @@ func claudeQuota(_ context.Context, b bot, now time.Time) quota {
 	reset := time.Unix(week.Reset, 0)
 	q.at, q.used, q.resets, q.window = at, used, reset.Local().Format(time.RFC3339), int64(7*24*time.Hour/time.Second)
 	if used < 1 {
-		q.state, q.why = "usable", fmt.Sprintf("%.0f%% of the week's quota used, as of %s", used*100, filepath.Base(newest))
+		q.state, q.why = stateUsable, fmt.Sprintf("%.0f%% of the week's quota used, as of %s", used*100, filepath.Base(newest))
 		return q
 	}
 	day := resetDay(reset)
-	q.state, q.until, q.why = "benched", day, "the week's quota is spent until "+reset.Format(time.RFC3339)
+	q.state, q.until, q.why = stateBenched, day, "the week's quota is spent until "+reset.Format(time.RFC3339)
 	return q
 }
 
 // curl runs curl with headers on stdin, so a secret among them is never in
 // an argument, an error or a log.
 func curl(ctx context.Context, headers string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "curl", append([]string{"-sS", "--fail", "-H", "@-"}, args...)...)
+	cmd := exec.CommandContext(ctx, "curl", append([]string{"-sS", "--fail", "-H", "@-"}, args...)...) //nolint:gosec // curl and its flags are fixed here; args come from sdlc
 	cmd.WaitDelay = time.Second
 	cmd.Stdin = strings.NewReader(headers + "\n")
 	return cmd.Output()
@@ -220,7 +224,7 @@ const (
 func cubicQuota(ctx context.Context, b bot, now time.Time) quota {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
-	q := quota{name: b.name, state: "unknown", at: now}
+	q := quota{name: b.name, state: stateUnknown, at: now}
 	key, err := command(ctx, "keyring", "get", "--raw", "sdlc", b.name)
 	var exit *exec.ExitError
 	switch {
@@ -240,8 +244,9 @@ func cubicQuota(ctx context.Context, b bot, now time.Time) quota {
 	headers := "Authorization: Bearer " + key + "\nContent-Type: application/json\nAccept: application/json, text/event-stream"
 	call := func(body string) (head, reply string, err error) {
 		out, err := curl(ctx, headers, "-i", "--data", body, cubicMCP)
-		if w := ""; err != nil {
-			if w = why(ctx, err); strings.Contains(w, "401") {
+		if err != nil {
+			w := why(ctx, err)
+			if strings.Contains(w, "401") {
 				w = "the key is dead: make a new one at cubic.dev, Settings, API, CLI & MCP, and keyring set sdlc " + b.name
 			} else {
 				w = "curl " + cubicMCP + ": " + w
@@ -262,11 +267,13 @@ func cubicQuota(ctx context.Context, b bot, now time.Time) quota {
 		q.why = err.Error()
 		return q
 	}
+	var headersSb265 strings.Builder
 	for line := range strings.Lines(head) {
 		if k, v, _ := strings.Cut(line, ":"); strings.EqualFold(k, "Mcp-Session-Id") {
-			headers += "\nMcp-Session-Id: " + strings.TrimSpace(v)
+			headersSb265.WriteString("\nMcp-Session-Id: " + strings.TrimSpace(v))
 		}
 	}
+	headers += headersSb265.String()
 	// every request after initialize names the version the server agreed to
 	var init struct {
 		Result struct {
@@ -309,7 +316,7 @@ func cubicQuota(ctx context.Context, b bot, now time.Time) quota {
 	// an unpaid plan is benched a day at a time: each check benches it again
 	// until it is paid
 	if s.Status != "active" || s.Flex.Failed {
-		q.state, q.until, q.unpaid = "benched", now.AddDate(0, 0, 1).Format(time.DateOnly), true
+		q.state, q.until, q.unpaid = stateBenched, now.AddDate(0, 0, 1).Format(time.DateOnly), true
 		q.why = fmt.Sprintf("the %s plan is unpaid, status %s, failed payment %t: pay it on %s's billing page, %s", s.Plan, s.Status, s.Flex.Failed, b.name, b.page)
 		return q
 	}
@@ -318,7 +325,7 @@ func cubicQuota(ctx context.Context, b bot, now time.Time) quota {
 		q.used, q.resets, q.window = s.Usage.Used/s.Usage.Limit, reset.Local().Format(time.RFC3339), monthWindow(reset.Local())
 	}
 	if s.Usage.Used < s.Usage.Limit {
-		q.state, q.why = "usable", fmt.Sprintf("%s plan, %.0f of %.0f review lines used", s.Plan, s.Usage.Used, s.Usage.Limit)
+		q.state, q.why = stateUsable, fmt.Sprintf("%s plan, %.0f of %.0f review lines used", s.Plan, s.Usage.Used, s.Usage.Limit)
 		return q
 	}
 	if err != nil {
@@ -326,7 +333,7 @@ func cubicQuota(ctx context.Context, b bot, now time.Time) quota {
 		return q
 	}
 	day := resetDay(reset)
-	q.state, q.until, q.why = "benched", day, fmt.Sprintf("%s plan: %.0f of %.0f review lines used until %s", s.Plan, s.Usage.Used, s.Usage.Limit, reset.Local().Format(time.RFC3339))
+	q.state, q.until, q.why = stateBenched, day, fmt.Sprintf("%s plan: %.0f of %.0f review lines used until %s", s.Plan, s.Usage.Used, s.Usage.Limit, reset.Local().Format(time.RFC3339))
 	return q
 }
 
@@ -388,9 +395,11 @@ func resetTime(s string) (time.Time, error) {
 // is the last read's, not as of its read time.
 func paces(now time.Time, all bool) []string {
 	var lines []string
-	for _, q := range readQuotas() {
+	rows := readQuotas()
+	for i := range rows {
+		q := &rows[i]
 		to, err := resetTime(q.resets)
-		if err != nil || !now.Before(to) || q.state == "unknown" || q.window < 27*24*60*60 {
+		if err != nil || !now.Before(to) || q.state == stateUnknown || q.window < 27*24*60*60 {
 			continue
 		}
 		from := monthBefore(to)
@@ -417,9 +426,11 @@ func paces(now time.Time, all bool) []string {
 // saved, but only where the vendor shows it is there (sdlc-7uxt).
 func headroom(now time.Time) map[string]bool {
 	out := map[string]bool{}
-	for _, q := range readQuotas() {
+	rows := readQuotas()
+	for i := range rows {
+		q := &rows[i]
 		to, err := resetTime(q.resets)
-		if err != nil || q.state != "usable" || q.window <= 0 || !now.Before(to) {
+		if err != nil || q.state != stateUsable || q.window <= 0 || !now.Before(to) {
 			continue
 		}
 		from := to.Add(-time.Duration(q.window) * time.Second)

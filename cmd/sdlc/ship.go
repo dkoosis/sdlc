@@ -49,7 +49,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	if err != nil {
 		return err
 	}
-	if branch == "main" || branch == "" {
+	if branch == branchMain || branch == "" {
 		return errors.New("not shipped: ship from the work's branch, not main")
 	}
 	root, err := repoRoot(ctx)
@@ -96,7 +96,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	if fresh {
 		err = checkBody(string(text), closes)
 	}
-	if err = errors.Join(titleErr, err); err != nil {
+	if err := errors.Join(titleErr, err); err != nil {
 		return err
 	}
 	if s.Commit != "" {
@@ -137,8 +137,9 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		}
 	}
 	var clauses []string
-	for _, c := range judge {
-		clauses = append(clauses, acceptance(c)...)
+	for ic := range judge {
+		c := &judge[ic]
+		clauses = append(clauses, acceptance(*c)...)
 	}
 	section, reviewed, refused := s.review(ctx, branch, clauses)
 	if refused {
@@ -174,7 +175,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 			ownPR(ctx, n)
 		}
 	case body != "":
-		n := fmt.Sprint(open[0].Number)
+		n := strconv.Itoa(open[0].Number)
 		if _, err := command(ctx, "gh", "pr", "edit", n, "--body", body); err != nil {
 			return err
 		}
@@ -254,8 +255,10 @@ func withSection(body, section string) string {
 // Makefile, and when it fails says so with the last 20 lines it printed,
 // the failing target's.
 func makeCheck(ctx context.Context, root string) error {
-	if _, err := os.Stat(filepath.Join(root, "Makefile")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, "Makefile")); errors.Is(err, fs.ErrNotExist) {
 		return nil // no Makefile, no make check
+	} else if err != nil {
+		return fmt.Errorf("cannot tell whether %s has a Makefile, so make check did not run: %w", root, err)
 	}
 	got, err := exec.CommandContext(ctx, "make", "-C", root, "check").CombinedOutput()
 	if err == nil {
@@ -282,7 +285,7 @@ func tickedTests(body string) []string {
 // clauseTests runs names, as one go test in the packages under root that hold them and without
 // -short, so the scenarios run too, and refuses the push when one fails, or matches no test,
 // naming it (R29). A run that cannot start, or runs past clauseWait,
-// refuses nothing; what it says says so.
+// refuses nothing; what it says so.
 func clauseTests(ctx context.Context, root string, names []string) (string, error) {
 	if len(names) == 0 {
 		return "", nil
@@ -347,11 +350,11 @@ func tail(out string, n int) string {
 // there, as under-specified, unless a --despite on "tests" declines it:
 // each test is seen red before green (R29). A test that does not build
 // there fails there. A run that cannot start refuses nothing; what it says
-// says so. The worktree is removed after.
+// so. The worktree is removed after.
 func (s Ship) redFirst(ctx context.Context, root, branch string, names []string) (string, error) {
 	diff, err := command(ctx, "git", "diff", "-U0", "origin/main...HEAD", "--", "*_test.go")
 	if err != nil {
-		return "red before green not checked: " + err.Error() + "; shipped unchecked\n", nil
+		return "red before green not checked: " + err.Error() + "; shipped unchecked\n", nil //nolint:nilerr // advice-only: the report says what was skipped
 	}
 	touched := changedTests(root, diff, names)
 	path := reviewPath(branch, ".red") // the head an earlier ship judged at, then the tests it judged
@@ -375,12 +378,12 @@ func (s Ship) redFirst(ctx context.Context, root, branch string, names []string)
 	judged := func() {
 		head, _ := command(ctx, "git", "rev-parse", "HEAD")
 		if head != "" {
-			_ = os.WriteFile(path, []byte(head+"\n"+strings.Join(append(kept, touched...), "\n")+"\n"), 0o644)
+			_ = os.WriteFile(path, []byte(head+"\n"+strings.Join(append(kept, touched...), "\n")+"\n"), 0o600)
 		}
 	}
 	got, err := onMain(ctx, root, touched)
 	if err != nil {
-		return "red before green not checked: " + err.Error() + "; shipped unchecked\n", nil
+		return "red before green not checked: " + err.Error() + "; shipped unchecked\n", nil //nolint:nilerr // advice-only: the report says what was skipped
 	}
 	var green []string
 	ran := results(got)
@@ -421,12 +424,12 @@ func testDirs(root string, names []string) []string {
 		if !strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
-		src, err := os.ReadFile(path)
+		src, err := os.ReadFile(path) //nolint:gosec // path walks the branch's own checkout
 		if err != nil {
 			return nil //nolint:nilerr // as above
 		}
 		for l := range strings.Lines(string(src)) {
-			if m := testFunc.FindStringSubmatch(l); m != nil && slices.Contains(names, m[1]) {
+			if m := testFunc.FindStringSubmatch(l); len(m) > 1 && slices.Contains(names, m[1]) {
 				rel, _ := filepath.Rel(root, path)
 				dirs = append(dirs, pkgDir(rel))
 				break
@@ -474,7 +477,7 @@ func changedTests(root, diff string, names []string) []string {
 			src, _ := os.ReadFile(filepath.Join(root, f))
 			name := "" // the func being read, from its line to its gofmt'd closing brace
 			for i, l := range strings.Split(string(src), "\n") {
-				if m := testFunc.FindStringSubmatch(l); m != nil && slices.Contains(names, m[1]) {
+				if m := testFunc.FindStringSubmatch(l); len(m) > 1 && slices.Contains(names, m[1]) {
 					name, spans[m[1]] = m[1], [2]int{i + 1, i + 1}
 				}
 				if name != "" && (l == "}" || strings.HasPrefix(l, "func ") && strings.HasSuffix(l, "}")) { // a one-line func closes on its line
@@ -518,14 +521,14 @@ func onMain(ctx context.Context, root string, tests []string) (string, error) {
 		return "", err
 	}
 	defer remove()
-	for _, f := range strings.Fields(files) {
+	for f := range strings.FieldsSeq(files) {
 		b, err := os.ReadFile(filepath.Join(root, f))
 		switch {
 		case errors.Is(err, os.ErrNotExist): // the branch deletes it
 			err = os.Remove(filepath.Join(dir, f))
 		case err == nil:
 			if err = os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o755); err == nil {
-				err = os.WriteFile(filepath.Join(dir, f), b, 0o644)
+				err = os.WriteFile(filepath.Join(dir, f), b, 0o600) //nolint:gosec // f is a path from the branch's own diff, written under a scratch worktree
 			}
 		}
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -581,10 +584,10 @@ var (
 func (s Ship) review(ctx context.Context, branch string, clauses []string) (section, said string, refused bool) {
 	answered := reviewPath(branch, ".answered")
 	var st struct {
-		Spent float64 // what reads cost before Modes was kept, which the next read's mode takes
-		Modes map[string]*modeReads
-		Seen  []seen
-		Read  string // the commit the last read reached
+		Spent float64               `json:"Spent"` // what reads cost before Modes was kept, which the next read's mode takes
+		Modes map[string]*modeReads `json:"Modes"`
+		Seen  []seen                `json:"Seen"`
+		Read  string                `json:"Read"` // the commit the last read reached
 	}
 	if readJSON(answered, &st) != nil {
 		n, _ := os.ReadFile(answered)
@@ -699,8 +702,9 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 			count(e.By, 1, 1, 0)
 		}
 	}
-	j, _ := json.Marshal(st)
-	_ = os.WriteFile(answered, j, 0o644) // unwritten, they go uncounted
+	if j, err := json.Marshal(st); err == nil {
+		_ = os.WriteFile(answered, j, 0o600) // unwritten, they go uncounted
+	}
 	judged, unmet := s.judged(clauses, rd.verdicts)
 	found.WriteString(unmet)
 	if rd.readOnly != "" {
@@ -737,8 +741,8 @@ const proofMark = "+test"
 // last one's model and what they all cost. The counts are this read's tally for
 // the section's line, from the seen findings those reads made; they are not kept.
 type modeReads struct {
-	Model                  string
-	Spent                  float64
+	Model                  string  `json:"Model"`
+	Spent                  float64 `json:"Spent"`
 	found, fixed, declined int
 }
 
@@ -758,13 +762,13 @@ func (s Ship) judged(clauses []string, vs []verdict) (section, unmet string) {
 			i = slices.IndexFunc(vs, on)
 		}
 		line := "not judged: " + c
-		if i >= 0 {
+		if i >= 0 && i < len(vs) {
 			v := vs[i]
 			v.Clause = c
 			line = v.String()
 		}
 		switch why, ok := s.declined(c); {
-		case i >= 0 && *vs[i].Met:
+		case i >= 0 && i < len(vs) && *vs[i].Met:
 			fmt.Fprintf(&b, "- %s\n", line)
 		case ok:
 			fmt.Fprintf(&b, "- declined, %s: %s\n", line, why)
@@ -779,12 +783,12 @@ func (s Ship) judged(clauses []string, vs []verdict) (section, unmet string) {
 // seen is a P1 or P2 a read of the branch found: where it was last read,
 // and each title it was read under, as the reviewer rewords it each read.
 type seen struct {
-	Path    string
-	Line    int
-	Titles  []string
-	Open    bool     // the last read found it
-	Failing bool     // a read proved it with a failing test
-	By      []string // the modes whose reads found it (modeReads); it counts in each
+	Path    string   `json:"Path"`
+	Line    int      `json:"Line"`
+	Titles  []string `json:"Titles"`
+	Open    bool     `json:"Open"`    // the last read found it
+	Failing bool     `json:"Failing"` // a read proved it with a failing test
+	By      []string `json:"By"`      // the modes whose reads found it (modeReads); it counts in each
 }
 
 // is reports whether f is the finding e: in its file, within 10 lines.
@@ -822,7 +826,7 @@ func bumpPlugins(ctx context.Context, root string) error {
 		if !slices.Contains(touched([]owned{o}, files), o.name) {
 			continue
 		}
-		if msg, err := exec.CommandContext(ctx, "claude", "plugin", "validate", filepath.Join(root, o.dir)).CombinedOutput(); err != nil {
+		if msg, err := exec.CommandContext(ctx, "claude", "plugin", "validate", filepath.Join(root, o.dir)).CombinedOutput(); err != nil { //nolint:gosec // claude and its subcommand are fixed; the dir is a plugin dir of this repo
 			return fmt.Errorf("not shipped: claude plugin validate %s: %s", o.name, strings.TrimSpace(string(msg)))
 		}
 		manifest := filepath.Join(o.dir, ".claude-plugin", "plugin.json")
@@ -835,7 +839,7 @@ func bumpPlugins(ctx context.Context, root string) error {
 		if !ok {
 			return fmt.Errorf("not shipped: %s names a version that is not x.y.z", manifest)
 		}
-		if err := os.WriteFile(filepath.Join(root, manifest), []byte(next), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(root, manifest), []byte(next), 0o644); err != nil { //nolint:gosec // a file in the checkout, as readable as its neighbors
 			return err
 		}
 		bumped = append(bumped, manifest)
@@ -1021,6 +1025,9 @@ func lockedWorktree(ctx context.Context, prefix, rev string) (dir string, remove
 	return dir, remove, nil
 }
 
+// fieldBody is the JSON key GitHub takes a review comment's text under.
+const fieldBody = "body"
+
 // postReview posts rd on p as one review from dk's login whose first
 // line names the reviewer (rd.mark), with a comment on each finding's line. GitHub
 // refuses the whole review (HTTP 422) when a finding's line is not in the diff; then
@@ -1035,24 +1042,27 @@ func postReview(ctx context.Context, p pr, rd reading) error {
 	mark := rd.mark + rd.model
 	post := func(path string, payload map[string]any) error {
 		payload["commit_id"] = p.Head
-		in, _ := json.Marshal(payload)
-		cmd := exec.CommandContext(ctx, "gh", "api", "--method", "POST", "repos/{owner}/{repo}/pulls/"+strconv.Itoa(p.Number)+path, "--input", "-")
+		in, err := json.Marshal(payload)
+		if err != nil {
+			return err
+		}
+		cmd := exec.CommandContext(ctx, "gh", "api", "--method", "POST", "repos/{owner}/{repo}/pulls/"+strconv.Itoa(p.Number)+path, "--input", "-") //nolint:gosec // gh and its flags are fixed here; the path is built from a PR number
 		cmd.Stdin = bytes.NewReader(in)
 		if msg, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("gh api: %w: %s", err, strings.TrimSpace(string(msg)))
 		}
 		return nil
 	}
-	comments := []map[string]any{} // GitHub takes [] for no comments, not null
+	comments := make([]map[string]any, 0, len(rd.findings)) // GitHub takes [] for no comments, not null
 	for _, f := range rd.findings {
-		comments = append(comments, map[string]any{"path": f.Path, "line": f.Line, "body": mark + " · " + f.Severity + " · " + f.Title + "\n\n" + f.Body})
+		comments = append(comments, map[string]any{"path": f.Path, "line": f.Line, fieldBody: mark + " · " + f.Severity + " · " + f.Title + "\n\n" + f.Body})
 	}
 	body := mark + "\n\nnone found"
 	if len(comments) > 0 {
 		body = fmt.Sprintf("%s\n\n%d findings, each on its line", mark, len(comments))
 	}
-	err := post("/reviews", map[string]any{"event": "COMMENT", "body": body, "comments": comments})
-	if err == nil || len(comments) == 0 || !strings.Contains(err.Error(), "HTTP 422") {
+	err := post("/reviews", map[string]any{"event": "COMMENT", fieldBody: body, "comments": comments})
+	if err == nil || len(comments) == 0 || !strings.Contains(err.Error(), "HTTP 422") { //nolint:gocritic // gh api reports a refused line only as text
 		return err // only a refused line falls back; any other failure posted nothing, so the next read posts it all
 	}
 	var failed []string
@@ -1060,10 +1070,10 @@ func postReview(ctx context.Context, p pr, rd reading) error {
 		f := rd.findings[i]
 		err := post("/comments", c)
 		if err != nil {
-			err = post("/comments", map[string]any{"path": f.Path, "subject_type": "file", "body": c["body"]})
+			err = post("/comments", map[string]any{"path": f.Path, "subject_type": "file", fieldBody: c[fieldBody]})
 		}
 		if err != nil && len(p.Files) > 0 {
-			err = post("/comments", map[string]any{"path": p.Files[0].Path, "subject_type": "file", "body": fmt.Sprintf("%s\n\nat %s:%d, outside this PR's diff", c["body"], f.Path, f.Line)})
+			err = post("/comments", map[string]any{"path": p.Files[0].Path, "subject_type": "file", fieldBody: fmt.Sprintf("%s\n\nat %s:%d, outside this PR's diff", c[fieldBody], f.Path, f.Line)})
 		}
 		if err != nil {
 			failed = append(failed, fmt.Sprintf("%s %s:%d %s: %s", f.Severity, f.Path, f.Line, f.Title, oneLine(err.Error())))
@@ -1072,7 +1082,7 @@ func postReview(ctx context.Context, p pr, rd reading) error {
 	if len(failed) > 0 {
 		return fmt.Errorf("%d of %d findings could not be posted: %s", len(failed), len(comments), strings.Join(failed, "; "))
 	}
-	return post("/reviews", map[string]any{"event": "COMMENT", "body": fmt.Sprintf("%s\n\n%d findings, each a comment of its own", mark, len(comments)), "comments": []any{}})
+	return post("/reviews", map[string]any{"event": "COMMENT", fieldBody: fmt.Sprintf("%s\n\n%d findings, each a comment of its own", mark, len(comments)), "comments": []any{}})
 }
 
 // checkBody refuses a PR body, as the session wrote it, that lacks one of a
@@ -1086,8 +1096,9 @@ func checkBody(text string, closes []bead) error {
 	if slices.ContainsFunc(strings.Split(text, "\n"), func(l string) bool { return strings.TrimSpace(l) == "## Pre-push review" }) { // the heading, not the words in prose
 		faults = append(faults, errors.New("not shipped: the body holds a Pre-push review section; ship writes it, so leave it out"))
 	}
-	for _, c := range closes {
-		for _, clause := range acceptance(c) {
+	for ic := range closes {
+		c := &closes[ic]
+		for _, clause := range acceptance(*c) {
 			if !strings.Contains(text, clause) {
 				faults = append(faults, fmt.Errorf("not shipped: the body lacks an acceptance clause of %s, word for word: %s", c.ID, clause))
 			}
@@ -1100,7 +1111,8 @@ func checkBody(text string, closes []bead) error {
 func withCloses(text string, closes []bead) string {
 	var b strings.Builder
 	b.WriteString(strings.TrimSpace(text) + "\n")
-	for i, c := range closes {
+	for i := range closes {
+		c := &closes[i]
 		if i == 0 {
 			b.WriteString("\n")
 		}

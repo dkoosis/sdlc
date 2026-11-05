@@ -181,24 +181,26 @@ func land(ctx context.Context, p pr) (string, error) {
 func settle(ctx context.Context, p pr, msg string) (string, error) {
 	n := strconv.Itoa(p.Number)
 	var failed []error
+	var msgSb184 strings.Builder
 	for _, id := range closes(p.Body) {
-		if p.Base != "main" {
-			msg += leftOpen(id, p) + "\n"
+		if p.Base != branchMain {
+			msgSb184.WriteString(leftOpen(id, p) + "\n")
 			continue
 		}
 		if err := closeBead(ctx, p, id); err != nil {
 			failed = append(failed, err)
 			continue
 		}
-		msg += "closed " + id + "\n"
+		msgSb184.WriteString("closed " + id + "\n")
 	}
+	msg += msgSb184.String()
 	// where main is checked out, in this worktree or another, pull moves the
 	// tree with it; git refuses to fetch into it there. Checked out nowhere,
 	// fetch moves only the ref.
 	dir, err := mainWorktree(ctx)
 	forward := []string{"fetch", "origin", "main:main"}
 	if dir != "" {
-		forward = []string{"-C", dir, "pull", "--ff-only", "origin", "main"}
+		forward = []string{"-C", dir, "pull", "--ff-only", "origin", branchMain}
 	}
 	if err == nil {
 		_, err = command(ctx, "git", forward...)
@@ -208,9 +210,11 @@ func settle(ctx context.Context, p pr, msg string) (string, error) {
 	} else {
 		msg += "main is fast-forwarded\n"
 	}
+	var msgSb211 strings.Builder
 	for _, line := range freshen(ctx) {
-		msg += line + "\n"
+		msgSb211.WriteString(line + "\n")
 	}
+	msg += msgSb211.String()
 	return msg, errors.Join(failed...)
 }
 
@@ -266,8 +270,12 @@ func leftOpen(id string, p pr) string {
 // closes is the beads a PR's body says it closes, one "Closes: <id>" line
 // each, as ship writes them (withCloses).
 func closes(body string) []string {
-	var ids []string
-	for _, m := range closesLine.FindAllStringSubmatch(body, -1) {
+	ms := closesLine.FindAllStringSubmatch(body, -1)
+	if len(ms) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(ms))
+	for _, m := range ms {
 		ids = append(ids, m[1])
 	}
 	return ids

@@ -153,13 +153,13 @@ func TestReadSweep(t *testing.T) {
 	}
 	must(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	why := "time's up"
-	data, _ := json.Marshal(progress{PID: 9, Common: "/r", Ended: &why, Done: []item{{Kind: "pr", ID: "5", Outcome: "merged"}}})
+	data := marshalOrPanic(progress{PID: 9, Common: "/r", Ended: &why, Done: []item{{Kind: "pr", ID: "5", Outcome: "merged"}}})
 	for _, c := range []struct {
 		data, repo string
 		ok         bool
 	}{{string(data), "/r", true}, {string(data[:20]), "/r", false}} {
 		must(t, os.WriteFile(path, []byte(c.data), 0o644))
-		if got := readSweep(c.repo); (got != nil) != c.ok || c.ok && (*got.Ended != why || len(got.Done) != 1) {
+		if got := readSweep(c.repo); (got != nil) != c.ok || c.ok && got != nil && (*got.Ended != why || len(got.Done) != 1) {
 			t.Errorf("readSweep(%s) of %.20q = %+v", c.repo, c.data, got)
 		}
 	}
@@ -353,6 +353,7 @@ func TestWatchRunExitsWhenLocked(t *testing.T) {
 
 // setLockWait shortens how long watchLock waits for a holder to let go.
 func setLockWait(t *testing.T, d time.Duration) {
+	t.Helper()
 	old := lockWait
 	lockWait = d
 	t.Cleanup(func() { lockWait = old })
@@ -493,9 +494,11 @@ func (w *world) own(session string, nums ...int) {
 	w.t.Helper()
 	key := filepath.Join(w.git("rev-parse", "--path-format=absolute", "--git-common-dir"), session)
 	var lines string
+	var linesSb496 strings.Builder
 	for _, n := range nums {
-		lines += strconv.Itoa(n) + "\n"
+		linesSb496.WriteString(strconv.Itoa(n) + "\n")
 	}
+	lines += linesSb496.String()
 	w.write("state/sdlc/watch/"+strings.ReplaceAll(strings.Trim(key, "/"), "/", "-")+".prs", lines)
 }
 

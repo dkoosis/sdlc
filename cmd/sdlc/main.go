@@ -364,7 +364,8 @@ func report(ctx context.Context, star link) (view, error) {
 		v.epic = &epicView{id: epic.ID, title: epic.Title, merged: m, review: r, build: b}
 	}
 	epics, drift := openWork(bs.all)
-	for _, e := range epics {
+	for i := range epics {
+		e := &epics[i]
 		if v.epic != nil && e.ID == v.epic.id {
 			v.epic.goal = goal(e.Description)
 		} else {
@@ -479,7 +480,7 @@ func decode(raw string, v any) error {
 
 // readJSON decodes the JSON file at path into v.
 func readJSON(path string, v any) error {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) //nolint:gosec // path is the caller's own file, named on dk's command line or built by sdlc
 	if err != nil {
 		return err
 	}
