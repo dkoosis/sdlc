@@ -135,7 +135,7 @@ So that: "dk's attention": the report proposes and the agent and dk decide, and 
 
 Check: `TestNext`, `TestScenarioBannerBotOnce`, `TestScenarioBannerRules`; the report's `▶ Next (<stage>): …` and `why:` lines.
 
-**R24.** The engine MUST read an epic's charter and decision links from bd fields, never from words in a bead's body or comments, except the handoff, which sdlc wrap writes.
+**R24.** The engine MUST NOT steer by words in a bead's body or comments, except the handoff, which sdlc wrap writes.
 
 So that: "rework": a word in a comment cannot steer the next step.
 
