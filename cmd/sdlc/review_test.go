@@ -95,7 +95,7 @@ func TestReviewer(t *testing.T) {
 		{"low, pre-push review: no one", pr{Number: 4, Score: new(0.1), Files: code(25), Body: prePushBody}, nil, ""},
 		{"medium, pre-push review: no one", pr{Number: 4, Score: new(0.3), Files: code(101), Body: prePushBody}, nil, ""},
 		{"medium, pre-push named only in prose: claude", pr{Number: 4, Score: new(0.3), Files: code(101), Body: "Ship writes the ## Pre-push review section."}, nil, "claude"},
-		{"medium, pre-push review did not run: claude", pr{Number: 4, Score: new(0.3), Files: code(101), Body: "Did it.\n\n## Pre-push review\n\ndid not run: claude printed no findings to read\nrated medium\n"}, nil, "claude"},
+		{"medium, pre-push review did not run: claude", pr{Number: 4, Score: new(0.3), Files: code(101), Body: "Did it.\n\n## Pre-push review\n\nreview did not run: claude printed no findings to read\nrated medium\n"}, nil, "claude"},
 		{"medium, pre-push review, CRLF body: no one", pr{Number: 4, Score: new(0.3), Files: code(101), Body: strings.ReplaceAll(prePushBody, "\n", "\r\n")}, nil, ""},
 		{"high, pre-push review: still the PR's turn", pr{Number: 4, Rating: dkHigh, Files: code(3), Body: prePushBody}, nil, "cubic"},
 		{"no score, no code: no one", pr{Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
