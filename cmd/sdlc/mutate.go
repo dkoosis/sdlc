@@ -151,8 +151,8 @@ func (m Mutate) run(ctx context.Context, out io.Writer) error {
 
 	short, cancelShort := context.WithTimeout(ctx, time.Until(began.Add(budget))/2)
 	defer cancelShort()
-	day := uint64(time.Now().Unix() / 86400)
-	rand.New(rand.NewPCG(day, 0)).Shuffle(len(mutants), func(i, j int) { mutants[i], mutants[j] = mutants[j], mutants[i] })
+	day := uint64(time.Now().Unix() / 86400)                                                                                //nolint:gosec // Unix time is positive
+	rand.New(rand.NewPCG(day, 0)).Shuffle(len(mutants), func(i, j int) { mutants[i], mutants[j] = mutants[j], mutants[i] }) //nolint:gosec // a daily sample of mutants, not a secret
 	if m.Mutants > 0 && m.Mutants < len(mutants) {
 		mutants = mutants[:m.Mutants]
 	}
@@ -340,7 +340,7 @@ func scanMutants(root string) ([]*mutatePkg, []mutant, map[string]bool, error) {
 		fset := gotoken.NewFileSet()
 		f, err := parser.ParseFile(fset, path, nil, 0)
 		if err != nil {
-			return nil // a file go test would refuse too
+			return nil //nolint:nilerr // a file go test would refuse too; skipped on purpose
 		}
 		for _, decl := range f.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
@@ -431,9 +431,9 @@ func (m mutant) apply(dir string) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	restore := func() { _ = os.WriteFile(path, src, 0o644) }
+	restore := func() { _ = os.WriteFile(path, src, 0o600) } //nolint:gosec // path is a Go file found by scanning the repo
 	changed := slices.Concat(src[:m.start], []byte("!("), src[m.start:m.end], []byte(")"), src[m.end:])
-	if err := os.WriteFile(path, changed, 0o644); err != nil {
+	if err := os.WriteFile(path, changed, 0o600); err != nil { //nolint:gosec // same path
 		restore()
 		return nil, err
 	}
@@ -554,7 +554,7 @@ type testRun struct{ failed, skipped, ran []string }
 // packageTests runs one directory's tests and reads who failed from go test -json.
 // A run that fails with no test to blame did not build; its error says so.
 func packageTests(ctx context.Context, dir string, args ...string) (testRun, error) {
-	cmd := exec.CommandContext(ctx, "go", slices.Concat([]string{"test", "-json", "-count=1", "-vet=off", "-timeout=15m"}, args, []string{"."})...)
+	cmd := exec.CommandContext(ctx, "go", slices.Concat([]string{stageTest, "-json", "-count=1", "-vet=off", "-timeout=15m"}, args, []string{"."})...) //nolint:gosec // args are built by sdlc
 	cmd.Dir = dir
 	// The test binary and what it starts end with go when the budget runs out.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -570,7 +570,10 @@ func packageTests(ctx context.Context, dir string, args ...string) (testRun, err
 	lines := bufio.NewScanner(bytes.NewReader(out))
 	lines.Buffer(nil, 16<<20)
 	for lines.Scan() {
-		var e struct{ Action, Test string }
+		var e struct {
+			Action string `json:"Action"`
+			Test   string `json:"Test"`
+		}
 		if json.Unmarshal(lines.Bytes(), &e) != nil || e.Test == "" || strings.Contains(e.Test, "/") {
 			continue
 		}

@@ -230,6 +230,7 @@ func TestNugLink(t *testing.T) {
 // headline, linked to its note. Without mnemd, or without one for the
 // project, the line says it is missing.
 func fakeNorthStar(t *testing.T) link {
+	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
 	t.Setenv("STRAND_URL", "")

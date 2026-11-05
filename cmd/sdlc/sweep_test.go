@@ -63,11 +63,11 @@ func TestSweepStep(t *testing.T) {
 	// A hung check is named, with how long it has run, on the banner too
 	// (sdlc-sow.33).
 	hung := pr{Number: 7, Title: "feat: x", Checks: []check{{Name: "check", Status: "IN_PROGRESS", StartedAt: time.Now().Add(-3 * time.Hour).UTC().Format(time.RFC3339)}}, Score: new(0.1), Files: code}
-	if got, _ := prNext([]pr{hung}, nil); got.do != "see why CI hangs on #7: gh pr checks 7" || !strings.HasPrefix(got.why, "CI check check has run for 3h without finishing") {
+	if got, _ := prNext([]pr{hung}, nil); got.do != "see why CI hangs on #7: gh pr checks 7" || !strings.HasPrefix(got.why, "CI check check has run for 3h without finishing") { //nolint:dupword // the check is named "check"
 		t.Errorf("hung CI on the banner: got %q", got)
 	}
 	// Of two hung checks, the oldest is named, whatever their order.
-	ago := func(h time.Duration) string { return time.Now().Add(-h * time.Hour).UTC().Format(time.RFC3339) }
+	ago := func(h int) string { return time.Now().Add(-time.Duration(h) * time.Hour).UTC().Format(time.RFC3339) }
 	two := pr{Checks: []check{{Name: "lint", Status: "IN_PROGRESS", StartedAt: ago(2)}, {Name: "test", Status: "IN_PROGRESS", StartedAt: ago(5)}}}
 	if got := two.hung(time.Now()); got != "CI check test has run for 5h without finishing" {
 		t.Errorf("two hung checks: got %q", got)
@@ -422,11 +422,11 @@ func TestWatchChecksOutlastsChecksWait(t *testing.T) {
 // (sdlc-i5kk.1).
 func TestWorktreeIgnoresFetchHead(t *testing.T) {
 	dir := t.TempDir()
-	real, err := exec.LookPath("git")
+	realGit, err := exec.LookPath("git")
 	must(t, err)
 	git := func(in string, args ...string) string {
 		t.Helper()
-		out, err := exec.Command(real, append([]string{"-C", in}, args...)...).CombinedOutput()
+		out, err := exec.Command(realGit, append([]string{"-C", in}, args...)...).CombinedOutput()
 		if err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
@@ -441,8 +441,8 @@ func TestWorktreeIgnoresFetchHead(t *testing.T) {
 	git(work, "commit", "-q", "--allow-empty", "-m", "feat")
 	git(work, "push", "-q", "origin", "HEAD:feat")
 	// another sweep fetches feat right after this one fetches main
-	fakeBins(t, dir+"/bin", map[string]string{"git": real + ` "$@" || exit
-case "$*" in "fetch -q origin "*main*) ` + real + ` fetch -q origin feat ;; esac`})
+	fakeBins(t, dir+"/bin", map[string]string{"git": realGit + ` "$@" || exit
+case "$*" in "fetch -q origin "*main*) ` + realGit + ` fetch -q origin feat ;; esac`})
 	t.Chdir(work)
 	wt, err := worktree(t.Context(), "e-check", "main")
 	must(t, err)

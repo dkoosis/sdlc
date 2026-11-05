@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -91,7 +90,7 @@ func TestGuardBranchSwitch(t *testing.T) {
 		`cd "DIR" && git switch feat`,
 	}
 	call := func(cwd, cmd string) bool {
-		in, _ := json.Marshal(map[string]any{"cwd": cwd, "tool_name": "Bash", "tool_input": map[string]string{"command": cmd}})
+		in := marshalOrPanic(map[string]any{"cwd": cwd, "tool_name": "Bash", "tool_input": map[string]string{"command": cmd}})
 		var out strings.Builder
 		if err := (Guard{}).run(strings.NewReader(string(in)), &out); err != nil {
 			t.Fatal(err)

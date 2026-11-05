@@ -183,7 +183,7 @@ func settle(ctx context.Context, p pr, msg string) (string, error) {
 	var failed []error
 	var msgSb184 strings.Builder
 	for _, id := range closes(p.Body) {
-		if p.Base != "main" {
+		if p.Base != branchMain {
 			msgSb184.WriteString(leftOpen(id, p) + "\n")
 			continue
 		}
@@ -200,7 +200,7 @@ func settle(ctx context.Context, p pr, msg string) (string, error) {
 	dir, err := mainWorktree(ctx)
 	forward := []string{"fetch", "origin", "main:main"}
 	if dir != "" {
-		forward = []string{"-C", dir, "pull", "--ff-only", "origin", "main"}
+		forward = []string{"-C", dir, "pull", "--ff-only", "origin", branchMain}
 	}
 	if err == nil {
 		_, err = command(ctx, "git", forward...)
@@ -270,8 +270,12 @@ func leftOpen(id string, p pr) string {
 // closes is the beads a PR's body says it closes, one "Closes: <id>" line
 // each, as ship writes them (withCloses).
 func closes(body string) []string {
-	var ids []string
-	for _, m := range closesLine.FindAllStringSubmatch(body, -1) {
+	ms := closesLine.FindAllStringSubmatch(body, -1)
+	if len(ms) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(ms))
+	for _, m := range ms {
 		ids = append(ids, m[1])
 	}
 	return ids

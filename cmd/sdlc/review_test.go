@@ -25,6 +25,7 @@ func by(login, body string) say {
 // rotating has the bots take turns for the rest of t, as they did before
 // dk emptied the rotation, so the rules for turns stay tested.
 func rotating(t *testing.T) {
+	t.Helper()
 	old := rotation
 	rotation = []bot{cubic, copilot}
 	t.Cleanup(func() { rotation = old })
@@ -39,8 +40,9 @@ func TestReadRotation(t *testing.T) {
 	}
 	must(t, os.MkdirAll(stateDir(), 0o755))
 	must(t, os.WriteFile(rotationFile(), []byte("copilot\nsurmado\n cubic \ncopilot\n"), 0o644))
-	var names []string
-	for _, b := range readRotation() {
+	rot := readRotation()
+	names := make([]string, 0, len(rot))
+	for _, b := range rot {
 		names = append(names, b.name)
 	}
 	if strings.Join(names, " ") != "copilot cubic" {
@@ -53,11 +55,6 @@ var posted = by("dkoosis", "Review: claude/sonnet\n\nnone found")
 
 // prePushBody is a body sdlc ship opened, with its Pre-push review section.
 const prePushBody = "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n"
-
-// at is a score.
-//
-//go:fix inline
-func at(s float64) *float64 { return new(s) }
 
 // The routing table, one row per rule: whether a change gets a bot follows
 // its rule changes, lines of code and test cuts, not who has budget; which bot is
@@ -373,7 +370,8 @@ func TestReviewersNamesQuotaAndNotice(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc := string(data)
-	want := []string{"get_subscription", cubicMCP, "gh api /copilot_internal/user"}
+	want := make([]string, 0, 5)
+	want = append(want, "get_subscription", cubicMCP, "gh api /copilot_internal/user")
 	for _, b := range []bot{cubic, copilot} {
 		want = append(want, "`"+strings.ReplaceAll(b.limit.String(), "|", `\|`)+"`")
 	}

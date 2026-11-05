@@ -72,14 +72,17 @@ const claudeMark = "Review: claude/"
 // it; else the login, dk's own among them.
 func author(login, body string) string {
 	if login == claude.login {
-		for _, b := range everyone() {
+		rows := everyone()
+		for i := range rows {
+			b := &rows[i]
 			if b.mark != "" && strings.HasPrefix(body, b.mark) {
 				return b.name
 			}
 		}
 	}
 	login = strings.TrimSuffix(login, "[bot]")
-	for _, b := range bots {
+	for ib := range bots {
+		b := &bots[ib]
 		if b.login != "" && login == b.login || b.alias != "" && login == b.alias {
 			return b.name
 		}
@@ -298,20 +301,20 @@ func rate(p pr) (level, why string) {
 	}
 	if what != "" {
 		if p.Rating != "" {
-			return "high", p.weight() // the rating's own words
+			return levelHigh, p.weight() // the rating's own words
 		}
 		tail := ", which only dk reviews"
 		if lines > 0 || cuts {
 			tail += "; " + p.weight()
 		}
-		return "high", "it changes " + shortPath(what, statusLen-len([]rune("high: it changes "+tail))) + tail
+		return levelHigh, "it changes " + shortPath(what, statusLen-len([]rune("high: it changes "+tail))) + tail
 	}
 	level = "low"
 	switch {
 	case cuts || lines > large:
-		level = "medium"
+		level = levelMedium
 	case lines < small:
-		level = "none"
+		level = levelNone
 	}
 	if p.Rules != "" && p.Rating == "" {
 		return level, "it changes " + p.Rules + "; " + p.weight()
@@ -396,19 +399,20 @@ func (p pr) level() string {
 // gets no bot.
 func reviewer(p pr, benched map[string]bool) string {
 	level := p.level()
-	if level == "none" || level == "high" && p.codeLines() == 0 && !p.cutsTests() {
+	if level == levelNone || level == levelHigh && p.codeLines() == 0 && !p.cutsTests() {
 		return ""
 	}
 	pick := func(ok func(bot) bool) []bot {
 		var out []bot
-		for _, b := range rotation {
-			if !benched[b.name] && ok(b) {
-				out = append(out, b)
+		for ib := range rotation {
+			b := &rotation[ib]
+			if !benched[b.name] && ok(*b) {
+				out = append(out, *b)
 			}
 		}
 		return out
 	}
-	if level == "high" || level == "medium" {
+	if level == levelHigh || level == levelMedium {
 		if i := slices.IndexFunc(rotation, func(b bot) bool { return b.asked(p) && !benched[b.name] }); i >= 0 {
 			return rotation[i].name
 		}
@@ -417,7 +421,7 @@ func reviewer(p pr, benched map[string]bool) string {
 			return roomy[p.Number%len(roomy)].name
 		}
 	}
-	if level == "high" {
+	if level == levelHigh {
 		if free := pick(func(bot) bool { return true }); len(free) > 0 {
 			return free[p.Number%len(free)].name
 		}
@@ -453,9 +457,10 @@ func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool
 	for _, s := range silences(p, now) {
 		skip[s.name] = true
 	}
-	for _, b := range bots {
-		if dated, _ := askedAt(p, b); dated && !skip[b.name] {
-			return b, true, true
+	for ib := range bots {
+		b := &bots[ib]
+		if dated, _ := askedAt(p, *b); dated && !skip[b.name] {
+			return *b, true, true
 		}
 	}
 	name := reviewer(p, skip)
@@ -481,8 +486,9 @@ func silences(p pr, now time.Time) []bench {
 		return nil
 	}
 	var out []bench
-	for _, b := range bots {
-		dated, at := askedAt(p, b)
+	for ib := range bots {
+		b := &bots[ib]
+		dated, at := askedAt(p, *b)
 		if since := now.Sub(at); !dated || since < overdue || since >= 24*time.Hour {
 			continue
 		}
@@ -1038,8 +1044,10 @@ const overdue = 20 * time.Minute
 // and is shown again. forget drops a bot's causes when sdlc benches it anew
 // between banners.
 func reviewNotes(prs []pr, now time.Time) (notes []string, ack func(hidden []string)) {
-	var seen, causes []cause
-	for _, f := range readLines(seenFile()) {
+	var causes []cause
+	saved := readLines(seenFile())
+	seen := make([]cause, 0, len(saved))
+	for _, f := range saved {
 		c := cause{name: f[0]}
 		if len(f) > 1 {
 			c.why = f[1]
@@ -1058,12 +1066,14 @@ func reviewNotes(prs []pr, now time.Time) (notes []string, ack func(hidden []str
 			shown[c] = line
 		}
 	}
-	for _, p := range prs {
-		benchSilences(p, now)
+	for ip := range prs {
+		p := &prs[ip]
+		benchSilences(*p, now)
 	}
 	held := benches(now)
-	for _, p := range prs {
-		for _, s := range silences(p, now) {
+	for ip := range prs {
+		p := &prs[ip]
+		for _, s := range silences(*p, now) {
 			// a bot asked anew the same day holds its first bench; the note
 			// names the last ask
 			if i := slices.IndexFunc(held, func(h bench) bool {
@@ -1085,8 +1095,10 @@ func reviewNotes(prs []pr, now time.Time) (notes []string, ack func(hidden []str
 		}
 		note(cause{b.name, cmp.Or(b.why, b.until), b.kind}, line)
 	}
-	for _, q := range readQuotas() {
-		if len(rotation) > 0 && q.state == "unknown" {
+	rows := readQuotas()
+	for i := range rows {
+		q := &rows[i]
+		if len(rotation) > 0 && q.state == stateUnknown {
 			note(cause{q.name, q.why, "unknown"}, q.name+"'s quota check broke ("+q.why+"): sdlc still asks it, and a limit notice in its reply on a PR still benches it")
 		}
 	}
@@ -1120,7 +1132,7 @@ func seenFile() string {
 
 // writeSeen puts causes in seenFile, or removes it when there are none.
 func writeSeen(causes []cause) {
-	var lines [][]string
+	lines := make([][]string, 0, len(causes))
 	for _, c := range causes {
 		lines = append(lines, []string{c.name, c.why, c.kind})
 	}
@@ -1162,7 +1174,7 @@ func writeLines(path string, lines [][]string) error {
 	for _, f := range lines {
 		b.WriteString(strings.Join(f, "\t") + "\n")
 	}
-	return os.WriteFile(path, []byte(b.String()), 0o644)
+	return os.WriteFile(path, []byte(b.String()), 0o600)
 }
 
 // firstLine is s's first line, cut to n runes.
@@ -1220,7 +1232,7 @@ func readBenches() []bench {
 
 // writeBenches puts bs in benchFile.
 func writeBenches(bs []bench) error {
-	var lines [][]string
+	lines := make([][]string, 0, len(bs))
 	for _, b := range bs {
 		lines = append(lines, []string{b.name, b.until, strings.NewReplacer("\t", " ", "\n", " ").Replace(b.why), b.kind})
 	}
@@ -1244,7 +1256,8 @@ func benched(now time.Time) map[string]bool {
 func benchNotices(p pr, now time.Time) []bench {
 	var out []bench
 	for _, s := range append(slices.Clone(p.Comments), p.Reviews...) {
-		for _, b := range bots {
+		for ib := range bots {
+			b := &bots[ib]
 			if b.limit == nil || s.Author.Login != b.login || !b.limit.MatchString(s.Body) {
 				continue
 			}
@@ -1331,18 +1344,18 @@ func reviewStep(p pr, b bot, asked bool) step {
 	n := strconv.Itoa(p.Number)
 	if b.name == claude.name {
 		why := p.weight() + ", and no bot is free, so a Claude review stands in"
-		if p.level() != "high" {
+		if p.level() != levelHigh {
 			why = p.weight() + ", so a Claude review: bots review high, and medium only while one is under pace"
 		}
-		return step{stage: "test", do: "post the Claude review on #" + n + ": sdlc review --pr " + n, why: why}
+		return step{stage: stageTest, do: "post the Claude review on #" + n + ": sdlc review --pr " + n, why: why}
 	}
 	if b.mark != "" {
-		return step{stage: "test", do: "post " + b.name + "'s review on #" + n + ": sdlc review --pr " + n, why: p.weight() + ", which is worth a review by " + b.name}
+		return step{stage: stageTest, do: "post " + b.name + "'s review on #" + n + ": sdlc review --pr " + n, why: p.weight() + ", which is worth a review by " + b.name}
 	}
 	if !asked {
-		return step{stage: "test", do: "ask " + b.name + " to review #" + n + ": gh " + shellWords(b.askArgs(n)), why: p.weight() + ", which is worth a review by " + b.name}
+		return step{stage: stageTest, do: "ask " + b.name + " to review #" + n + ": gh " + shellWords(b.askArgs(n)), why: p.weight() + ", which is worth a review by " + b.name}
 	}
-	return step{stage: "test", do: "wait for " + b.name + "'s review on #" + n + ": gh pr view " + n + " --comments", why: b.name + " was asked and has left no review; a limit notice from it benches it when the sweep or merge next reads the PR"}
+	return step{stage: stageTest, do: "wait for " + b.name + "'s review on #" + n + ": gh pr view " + n + " --comments", why: b.name + " was asked and has left no review; a limit notice from it benches it when the sweep or merge next reads the PR"}
 }
 
 // shellWords is args as one shell command line, each word with a space

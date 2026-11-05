@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -47,7 +48,7 @@ func (Guard) run(in io.Reader, out io.Writer) error {
 		if call.Input.Mode == "content" {
 			file = secretIn([]string{call.Input.Search})
 		}
-	case "Bash":
+	case toolBash:
 		file = secretCommand(call.Input.Command)
 	}
 	shared := ""
@@ -177,19 +178,19 @@ func switchesMain(cwd, cmd string) string {
 // namesRef is whether name, in the repo at dir, is a commit or a branch
 // git checkout would make from a remote's.
 func namesRef(dir, name string) bool {
-	if exec.Command("git", "-C", dir, "rev-parse", "--verify", "--quiet", name+"^{commit}").Run() == nil {
+	if exec.CommandContext(context.Background(), "git", "-C", dir, "rev-parse", "--verify", "--quiet", name+"^{commit}").Run() == nil {
 		return true
 	}
-	out, _ := exec.Command("git", "-C", dir, "for-each-ref", "--format=%(refname)", "refs/remotes/*/"+name).Output()
+	out, _ := exec.CommandContext(context.Background(), "git", "-C", dir, "for-each-ref", "--format=%(refname)", "refs/remotes/*/"+name).Output()
 	return len(out) > 0
 }
 
 // defaultBranch is the branch origin's HEAD names in the repo at dir, or
 // main when origin names none.
 func defaultBranch(dir string) string {
-	out, err := exec.Command("git", "-C", dir, "symbolic-ref", "--short", "refs/remotes/origin/HEAD").Output()
+	out, err := exec.CommandContext(context.Background(), "git", "-C", dir, "symbolic-ref", "--short", "refs/remotes/origin/HEAD").Output()
 	if err != nil {
-		return "main"
+		return branchMain
 	}
 	return strings.TrimPrefix(strings.TrimSpace(string(out)), "origin/")
 }
@@ -224,3 +225,5 @@ func mainCheckout(dir string) string {
 		}
 	}
 }
+
+const toolBash = "Bash"

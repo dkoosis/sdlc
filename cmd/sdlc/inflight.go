@@ -49,12 +49,13 @@ func repoEpics(ctx context.Context, repo, dir string) string {
 		return fmt.Sprintf("  %s  bd could not answer: %s\n", repo, first)
 	}
 	children := map[string]int{}
-	for _, b := range all {
-		children[b.Parent]++
+	for i := range all {
+		children[all[i].Parent]++
 	}
 	var s strings.Builder
-	for _, e := range all {
-		if e.Type != "epic" || e.Status == "closed" || e.Status == "deferred" {
+	for i := range all {
+		e := &all[i]
+		if e.Type != typeEpic || e.Status == statusClosed || e.Status == statusDeferred {
 			continue
 		}
 		skill := "sdlc"

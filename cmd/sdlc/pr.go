@@ -165,28 +165,28 @@ var waitRules = [...]waitRule{
 		return step{stage: "ship", do: "merge #" + n + ": sdlc merge " + n, why: why}
 	}},
 	onDraft: {sweep: "skip", step: func(_ pr, n string, _ bot, _ string) step {
-		return step{stage: "build", do: "finish #" + n + " and mark it ready: gh pr ready " + n, why: "#" + n + " is a draft, and GitHub merges no draft"}
+		return step{stage: stageBuild, do: "finish #" + n + " and mark it ready: gh pr ready " + n, why: "#" + n + " is a draft, and GitHub merges no draft"}
 	}},
 	onConflicts: {sweep: "fix", step: func(p pr, n string, _ bot, _ string) step {
-		return step{stage: "build", do: "rebase " + p.Branch + " onto main and push #" + n, why: "#" + n + " conflicts with main, so GitHub runs no CI on it"}
+		return step{stage: stageBuild, do: "rebase " + p.Branch + " onto main and push #" + n, why: "#" + n + " conflicts with main, so GitHub runs no CI on it"}
 	}},
 	onFailing: {sweep: "fix", step: func(_ pr, n string, _ bot, _ string) step {
-		return step{stage: "build", do: "fix CI on #" + n + ": gh pr checks " + n, why: "a failing check means it doesn't work yet, and main takes only green PRs"}
+		return step{stage: stageBuild, do: "fix CI on #" + n + ": gh pr checks " + n, why: "a failing check means it doesn't work yet, and main takes only green PRs"}
 	}},
 	onChanges: {sweep: "fix", step: func(_ pr, n string, _ bot, _ string) step {
-		return step{stage: "test", do: "answer the review on #" + n, why: "a reviewer asked for changes", skill: "sdlc:findings"}
+		return step{stage: stageTest, do: "answer the review on #" + n, why: "a reviewer asked for changes", skill: "sdlc:findings"}
 	}},
 	onTitle: {step: func(_ pr, n string, _ bot, why string) step {
-		return step{stage: "test", do: "retitle #" + n + ": gh pr edit " + n + " --title …", why: why + ", and the title becomes the commit subject", skill: "sdlc:ship"}
+		return step{stage: stageTest, do: "retitle #" + n + ": gh pr edit " + n + " --title …", why: why + ", and the title becomes the commit subject", skill: "sdlc:ship"}
 	}},
 	onHung: {sweep: "dk", title: true, step: func(_ pr, n string, _ bot, why string) step {
-		return step{stage: "build", do: "see why CI hangs on #" + n + ": gh pr checks " + n, why: why}
+		return step{stage: stageBuild, do: "see why CI hangs on #" + n + ": gh pr checks " + n, why: why}
 	}},
 	onUnknown: {sweep: "wait", idle: true, title: true, step: func(_ pr, n string, _ bot, _ string) step {
-		return step{stage: "build", do: "run sdlc again for #" + n, why: "GitHub has not yet said whether #" + n + " conflicts with main, and runs no CI until it has"}
+		return step{stage: stageBuild, do: "run sdlc again for #" + n, why: "GitHub has not yet said whether #" + n + " conflicts with main, and runs no CI until it has"}
 	}},
 	onRunning: {sweep: "wait", idle: true, title: true, step: func(_ pr, n string, _ bot, _ string) step {
-		return step{stage: "build", do: "wait for CI on #" + n + "; sdlc watch wakes the session when it ends", why: "CI has not yet shown that it works"}
+		return step{stage: stageBuild, do: "wait for CI on #" + n + "; sdlc watch wakes the session when it ends", why: "CI has not yet shown that it works"}
 	}},
 	onAsk: {sweep: "ask", title: true, step: func(p pr, _ string, b bot, _ string) step {
 		return reviewStep(p, b, false)
@@ -195,13 +195,13 @@ var waitRules = [...]waitRule{
 		return reviewStep(p, b, true)
 	}},
 	onFinding: {sweep: "fix", title: true, step: func(_ pr, n string, _ bot, why string) step {
-		return step{stage: "test", do: "answer the findings on #" + n, why: why, skill: "sdlc:findings"}
+		return step{stage: stageTest, do: "answer the findings on #" + n, why: why, skill: "sdlc:findings"}
 	}},
 	onDK: {sweep: "dk", idle: true, title: true, step: func(p pr, n string, _ bot, _ string) step {
-		return step{stage: "test", do: "dk reviews and merges #" + n + ", on GitHub", why: dkWhy(p)}
+		return step{stage: stageTest, do: "dk reviews and merges #" + n + ", on GitHub", why: dkWhy(p)}
 	}},
-	onBehind: {sweep: "update", title: true, step: func(_ pr, n string, _ bot, why string) step {
-		return step{stage: "build", do: "bring #" + n + " up to main: gh pr update-branch " + n, why: why}
+	onBehind: {sweep: pluginUpdate, title: true, step: func(_ pr, n string, _ bot, why string) step {
+		return step{stage: stageBuild, do: "bring #" + n + " up to main: gh pr update-branch " + n, why: why}
 	}},
 }
 
@@ -475,13 +475,14 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 	}
 	vs := make([]viewed, len(merged))
 	var wg sync.WaitGroup
-	for i, p := range merged {
+	for i := range merged {
+		p := &merged[i]
 		v := &vs[i]
-		v.p = p
+		v.p = *p
 		v.ids = slices.DeleteFunc(closes(p.Body), func(id string) bool {
 			return !slices.ContainsFunc(open, func(b bead) bool { return b.ID == id })
 		})
-		v.owes = p.Base != "main" && len(closes(p.Body)) > 0
+		v.owes = p.Base != branchMain && len(closes(p.Body)) > 0
 		if len(v.ids) > 0 || v.owes {
 			wg.Go(func() { // each a round trip, so they run side by side
 				gh, cancel := context.WithTimeout(ctx, sourceWait)
@@ -493,7 +494,8 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 		}
 	}
 	wg.Wait()
-	for _, v := range vs {
+	for k := range vs {
+		v := &vs[k]
 		p, ids := v.p, v.ids
 		// a PR that closes no open bead is only owed its note, which
 		// the next report tries again: its read stops no sweep
@@ -514,9 +516,9 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 				continue
 			}
 		}
-		if p.Base != "main" {
+		if p.Base != branchMain {
 			for _, id := range ids {
-				if !slices.ContainsFunc(merged, func(q pr) bool { return q.Base == "main" && slices.Contains(closes(q.Body), id) }) {
+				if !slices.ContainsFunc(merged, func(q pr) bool { return q.Base == branchMain && slices.Contains(closes(q.Body), id) }) {
 					said = append(said, leftOpen(id, p))
 				}
 			}

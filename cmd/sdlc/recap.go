@@ -137,7 +137,7 @@ func workRun(command, branch string) firstWork {
 
 // beadOf is the bead a branch is for, by the id it starts with, or "".
 func beadOf(branch string) string {
-	if loc := beadRef.FindStringIndex(branch); loc != nil && loc[0] == 0 {
+	if loc := beadRef.FindStringIndex(branch); len(loc) > 0 && loc[0] == 0 {
 		return branch[:loc[1]]
 	}
 	return ""
@@ -246,8 +246,9 @@ func readTranscript(f string) (transcript, error) {
 			continue
 		}
 		at, _ = time.Parse(time.RFC3339, e.Timestamp)
-		for _, p := range e.Message.Content {
-			if p.Type == "text" {
+		for k := range e.Message.Content {
+			p := &e.Message.Content[k]
+			if p.Type == blockText {
 				last = asked{p.Text, last.recommends || strings.Contains(strings.ToLower(p.Text), "recommend")}
 			}
 			if p.Type != "tool_use" {
@@ -257,7 +258,11 @@ func readTranscript(f string) (transcript, error) {
 				pending[p.ID] = true
 				last = asked{} // the call is the question; text before it is not another
 			}
-			var in struct{ Command, Skill, Args string }
+			var in struct {
+				Command string `json:"command"`
+				Skill   string `json:"skill"`
+				Args    string `json:"args"`
+			}
 			if (p.Name != "Bash" && p.Name != "Skill") || json.Unmarshal(p.Input, &in) != nil {
 				continue
 			}
@@ -286,10 +291,13 @@ func readTranscript(f string) (transcript, error) {
 
 // part is a block of a message's content: text, a tool call or its result.
 type part struct {
-	Type, Text, Name, ID string
-	Input                json.RawMessage // decoded only for Bash and Skill, as another tool's may not fit
-	ToolUseID            string          `json:"tool_use_id"`
-	Content              json.RawMessage // a tool result's: a string or text blocks
+	Type      string          `json:"type"`
+	Text      string          `json:"text"`
+	Name      string          `json:"name"`
+	ID        string          `json:"id"`
+	Input     json.RawMessage `json:"input"` // decoded only for Bash and Skill, as another tool's may not fit
+	ToolUseID string          `json:"tool_use_id"`
+	Content   json.RawMessage `json:"content"` // a tool result's: a string or text blocks
 }
 
 // asked is what the assistant said since dk's turn: its latest text, and
@@ -332,7 +340,8 @@ func (t *transcript) readTurn(line string, pending map[string]bool, last *asked)
 	}
 	said = ""
 	var saidSb334 strings.Builder
-	for _, p := range parts {
+	for k := range parts {
+		p := &parts[k]
 		if p.Type == "text" {
 			saidSb334.WriteString(p.Text + "\n")
 		}
@@ -365,7 +374,9 @@ func toolText(content json.RawMessage) string {
 	if json.Unmarshal(content, &text) == nil {
 		return text
 	}
-	var blocks []struct{ Text string }
+	var blocks []struct {
+		Text string `json:"text"`
+	}
 	_ = json.Unmarshal(content, &blocks)
 	var textSb368 strings.Builder
 	for _, b := range blocks {
@@ -387,3 +398,6 @@ func confirmOnly(said string) bool {
 		return !slices.Contains([]string{"yes", "agree", "confirm", "approve", "ok", "go"}, strings.Trim(w, ".,!"))
 	})
 }
+
+// blockText is the type of a transcript block that holds text.
+const blockText = "text"

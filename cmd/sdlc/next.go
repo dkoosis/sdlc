@@ -25,7 +25,8 @@ type state struct {
 // counts is the epic's beads by where they stand: merged (closed), in
 // review (open, with an open PR) and to build (open, with none).
 func (s state) counts() (merged, review, build int) {
-	for _, b := range s.open {
+	for i := range s.open {
+		b := &s.open[i]
 		if prFor(s.prs, b.ID) != nil {
 			review++
 		}
@@ -37,7 +38,8 @@ func (s state) counts() (merged, review, build int) {
 // exactly: sdlc-a.32-x names sdlc-a.32, not sdlc-a.3.
 func prFor(prs []pr, id string) *pr {
 	named := regexp.MustCompile(regexp.QuoteMeta(id) + `([^0-9.]|\.[^0-9]|$)`)
-	for i, p := range prs {
+	for i := range prs {
+		p := &prs[i]
 		if named.MatchString(p.Title) || named.MatchString(p.Branch) {
 			return &prs[i]
 		}
@@ -62,7 +64,8 @@ type step struct {
 // of the first PR that waits on dk, when the first step is not it.
 func nextStep(s state, found bool, w work) (first, then step) {
 	first = firstStep(s, found, w)
-	for _, p := range s.prs {
+	for i := range s.prs {
+		p := s.prs[i]
 		if w, _, _ := bannerWait(p, s.benched); w == onDK {
 			if dk, _ := prNext([]pr{p}, s.benched); dk != first {
 				then = dk
@@ -75,7 +78,7 @@ func nextStep(s state, found bool, w work) (first, then step) {
 
 func firstStep(s state, found bool, w work) step {
 	if s.red != "" {
-		return step{stage: "build", do: "fix main: " + redMain(s.red), why: "every branch starts from main, so nothing else is built until it is green"}
+		return step{stage: stageBuild, do: "fix main: " + redMain(s.red), why: "every branch starts from main, so nothing else is built until it is green"}
 	}
 	prOpen := slices.ContainsFunc(s.prs, func(p pr) bool { return p.Branch == w.branch })
 	if n, ok := workNext(w, prOpen); ok {
@@ -110,12 +113,13 @@ func (s state) next() step {
 	case s.total == 0:
 		return step{stage: "plan", do: "break the epic into beads, each titled with what will be true when it's done", why: "the goal is written but nothing is broken out to build", skill: "sdlc:task"}
 	}
-	if b, ok := s.toBuild(nil); ok && b.Status == "in_progress" {
-		return step{stage: "build", do: "continue " + b.ID + ": " + b.Title, why: "it is already started: finish it before starting more"}
+	if b, ok := s.toBuild(nil); ok && b.Status == statusInProgress {
+		return step{stage: stageBuild, do: "continue " + b.ID + ": " + b.Title, why: "it is already started: finish it before starting more"}
 	} else if ok {
-		return step{stage: "build", do: "start " + b.ID + ": " + b.Title, why: "nothing is in progress and bd says this one is ready"}
+		return step{stage: stageBuild, do: "start " + b.ID + ": " + b.Title, why: "nothing is in progress and bd says this one is ready"}
 	}
-	for _, b := range s.open {
+	for i := range s.open {
+		b := s.open[i]
 		if needsDK(b) {
 			return step{stage: "plan", do: "ask dk " + b.ID + ": " + b.Title, why: "it is an open question, and no settled bead can start", skill: "mnemd:decision"}
 		}
@@ -125,15 +129,16 @@ func (s state) next() step {
 		if b.DeferUntil != "" {
 			when = "it is deferred until " + b.DeferUntil[:min(len(b.DeferUntil), 10)]
 		}
-		return step{stage: "build", do: "wait for " + b.ID + ": " + b.Title, why: "every open bead is deferred, so nothing in this epic can start before the first wakes; " + when}
+		return step{stage: stageBuild, do: "wait for " + b.ID + ": " + b.Title, why: "every open bead is deferred, so nothing in this epic can start before the first wakes; " + when}
 	}
-	for _, b := range s.open {
+	for i := range s.open {
+		b := s.open[i]
 		if s.heldElsewhere(b) {
-			return step{stage: "build", do: "wait for " + b.ID + ": " + b.Title, why: b.Assignee + " has claimed it and is building it"}
+			return step{stage: stageBuild, do: "wait for " + b.ID + ": " + b.Title, why: b.Assignee + " has claimed it and is building it"}
 		}
 	}
 	if len(s.open) > 0 {
-		return step{stage: "build", do: "every open bead is blocked: see bd blocked", why: "no open bead can start until what blocks it is done"}
+		return step{stage: stageBuild, do: "every open bead is blocked: see bd blocked", why: "no open bead can start until what blocks it is done"}
 	}
 	return step{stage: "learn", do: "every bead is closed: have someone who didn't build it check the epic against its goal, open its requirements as a PR to SPEC.md for dk when SPEC.md does not hold them yet, then close it", why: "closed beads don't prove the epic met its goal"}
 }
@@ -146,12 +151,14 @@ func (s state) toBuild(skip map[string]bool) (bead, bool) {
 	can := func(b bead) bool {
 		return !needsDK(b) && !skip[b.ID] && prFor(s.prs, b.ID) == nil && !s.heldElsewhere(b)
 	}
-	for _, b := range s.open {
-		if b.Status == "in_progress" && can(b) {
+	for i := range s.open {
+		b := s.open[i]
+		if b.Status == statusInProgress && can(b) {
 			return b, true
 		}
 	}
-	for _, b := range s.ready {
+	for i := range s.ready {
+		b := s.ready[i]
 		if can(b) {
 			return b, true
 		}
@@ -162,7 +169,7 @@ func (s state) toBuild(skip map[string]bool) (bead, bool) {
 // heldElsewhere says whether b is started under another actor's claim:
 // another session's, or a running sweep's (sdlc-i5kk.1).
 func (s state) heldElsewhere(b bead) bool {
-	return b.Status == "in_progress" && b.Assignee != "" && b.Assignee != s.me && !sweepGone(b.Assignee)
+	return b.Status == statusInProgress && b.Assignee != "" && b.Assignee != s.me && !sweepGone(b.Assignee)
 }
 
 // sweepGone says whether actor is a sweep's, sweep-<pid>, whose process

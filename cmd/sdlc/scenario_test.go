@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -198,6 +199,7 @@ const slots = 4
 
 // slot waits for a free slot and holds it until the world's TempDir is gone.
 func slot(t *testing.T) {
+	t.Helper()
 	for {
 		for i := range slots {
 			f, err := os.OpenFile(filepath.Join(os.TempDir(), fmt.Sprintf("sdlc-scenario-%d.lock", i)), os.O_CREATE|os.O_RDWR, 0o644)
@@ -267,7 +269,9 @@ func (w *world) start() (string, error) {
 	w.t.Helper()
 	out, err := w.sdlc("", "--hook")
 	var h struct {
-		HookSpecificOutput struct{ AdditionalContext string }
+		HookSpecificOutput struct {
+			AdditionalContext string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
 	}
 	if err == nil {
 		err = json.Unmarshal([]byte(out), &h)
@@ -342,8 +346,10 @@ func TestScenarioBanner(t *testing.T) {
 	}
 	hook, err := w.sdlc("", "--hook")
 	var h struct {
-		SystemMessage      string
-		HookSpecificOutput struct{ AdditionalContext string }
+		SystemMessage      string `json:"systemMessage"`
+		HookSpecificOutput struct {
+			AdditionalContext string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
 	}
 	if err != nil || json.Unmarshal([]byte(hook), &h) != nil {
 		t.Fatalf("--hook is not JSON: %v\n%s", err, hook)
@@ -405,7 +411,7 @@ func TestScenarioMergedLeftOpen(t *testing.T) {
 // twentyNewer is 20 merged PRs that close nothing, newest-created first,
 // as gh lists them, for a fixture that ends in one opened before them.
 func twentyNewer() string {
-	var prs []string
+	prs := make([]string, 0, 20)
 	for i := range 20 {
 		prs = append(prs, fmt.Sprintf(`{"number":%d,"title":"fix: n","baseRefName":"main","body":""}`, 220-i))
 	}
@@ -511,7 +517,7 @@ func TestScenarioMergedUnavailable(t *testing.T) {
 func TestScenarioMergedFindingUnanswered(t *testing.T) {
 	at := func(days int) time.Time { return time.Now().Add(-time.Duration(days) * 24 * time.Hour).UTC() }
 	finding := func(path string, resolved bool, by ...string) string {
-		var c []string
+		c := make([]string, 0, len(by))
 		for _, b := range by {
 			c = append(c, `{"author":{"login":"`+b+`"}}`)
 		}
@@ -903,8 +909,8 @@ exit 0`)
 // answers reading, the second verdict, and each keeps its prompt and counts
 // its run in $WORLD.
 func (w *world) coldReader(reading, verdict string) {
-	r, _ := json.Marshal(reading)
-	v, _ := json.Marshal(verdict)
+	r := marshalOrPanic(reading)
+	v := marshalOrPanic(verdict)
 	w.script("claude", noPlugins+`p=$(cat); case "$p" in
 *"You read a title cold"*) echo x >> "$WORLD/reads"; printf %s "$p" > "$WORLD/reading-prompt"; printf '%s\n' '{"type":"result","total_cost_usd":0.04,"result":`+string(r)+`}';;
 *"You compare a reading"*) echo x >> "$WORLD/reads"; printf %s "$p" > "$WORLD/verdict-prompt"; printf '%s\n' '{"type":"result","total_cost_usd":0.02,"result":`+string(v)+`}';;
@@ -1010,6 +1016,7 @@ const shape = "Ship gates the push.\n\nMeets R1.\n\n- [x] ship reviews first. `T
 // gateWorld is a world on a branch, bead-gate, whose pre-push review answers
 // answer at $0.12, and whose PR, once open, is #9.
 func gateWorld(t *testing.T, answer string) (*world, string) {
+	t.Helper()
 	w := newWorld(t)
 	_, bead := w.epic()
 	w.bd("update", bead, "--acceptance", "ship reviews first.")
@@ -1039,7 +1046,7 @@ func (w *world) fixed(path string) {
 // gate's clause judged met.
 func readAnswers(w *world, cost float64, a string) {
 	a += "\n" + `{"clause":"ship reviews first.","met":true,"proof":"TestShip","tests":"fit"}`
-	e, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 1000, "total_cost_usd": cost, "result": a})
+	e := marshalOrPanic(map[string]any{"type": "result", "duration_ms": 1000, "total_cost_usd": cost, "result": a})
 	w.write("answer", string(e)+"\n")
 }
 
@@ -1086,6 +1093,7 @@ const proofBody = "Ship gates the push.\n\nMeets R29.\n\n- [x] ship reviews firs
 // scratch copy might: writes a test, and commits it. The simplify read and the
 // PR's own review are left alone. moduled commits go.mod on main.
 func proofWorld(t *testing.T, answer string, moduled bool) (*world, string) {
+	t.Helper()
 	w, bead := gateWorld(t, answer)
 	if moduled {
 		w.git("switch", "-q", "main")
@@ -1352,7 +1360,7 @@ exec `+realGit+` "$@"`)
 			if tt.outcomes == nil {
 				return
 			}
-			merged, _ := json.Marshal([]map[string]any{{"number": 7, "title": "feat: it", "mergedAt": time.Now().Add(-time.Hour).Format(time.RFC3339), "body": string(body)}})
+			merged := marshalOrPanic([]map[string]any{{"number": 7, "title": "feat: it", "mergedAt": time.Now().Add(-time.Hour).Format(time.RFC3339), "body": string(body)}})
 			w.write("gh/pr-list-merged", string(merged))
 			w.script("git", "exec "+realGit+` "$@"`)
 			out, err := w.sdlc("", "--outcomes")
@@ -1386,7 +1394,7 @@ exec `+realGit+` "$@"`)
 func TestScenarioShipKnowsAFinding(t *testing.T) {
 	const a, b = `{"path":"a.go","line":10,"severity":"P2","title":"X","body":"x"}`, `{"path":"b.go","line":10,"severity":"P2","title":"Y","body":"y"}`
 	ship := func(w *world, bead string, despite ...string) (string, error) {
-		args := []string{"ship", "--closes", bead, "--title", "feat: ship gates the push"}
+		args := append(make([]string, 0, 5+2*len(despite)), "ship", "--closes", bead, "--title", "feat: ship gates the push")
 		for _, d := range despite {
 			args = append(args, "--despite", d)
 		}
@@ -1474,7 +1482,7 @@ func TestScenarioShipUpdatesPrePushOnEmptyStdin(t *testing.T) {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	body, _ := os.ReadFile(w.dir + "/gh/body")
-	open, _ := json.Marshal([]map[string]any{{"number": 9, "body": string(body)}})
+	open := marshalOrPanic([]map[string]any{{"number": 9, "body": string(body)}})
 	w.write("gh/pr-list-open", string(open))
 	readAnswers(w, 0.30, `{"findings":0}`)
 	if got, err := w.sdlc("", "ship", "--closes", "none", "--title", "feat: ship gates the push"); err != nil {
@@ -1539,6 +1547,7 @@ func TestUnticked(t *testing.T) { t.Fatal("unticked ran") }
 func TestScenarioShipRedBeforeGreen(t *testing.T) {
 	const body = "Ship sees each test red first.\n\nMeets R29.\n\n- [x] ship reviews first. `TestGreen`\n"
 	setup := func(t *testing.T, mainHasModule bool, test string) *world {
+		t.Helper()
 		w, bead := gateWorld(t, `{"findings":0}`)
 		if mainHasModule {
 			w.git("switch", "-q", "main")
@@ -1564,7 +1573,7 @@ func TestScenarioShipRedBeforeGreen(t *testing.T) {
 		return w
 	}
 	ship := func(w *world, despite ...string) (string, error) {
-		args := []string{"ship", "--closes", beadID, "--title", "feat: ship gates the push"}
+		args := append(make([]string, 0, 5+2*len(despite)), "ship", "--closes", beadID, "--title", "feat: ship gates the push")
 		for _, d := range despite {
 			args = append(args, "--despite", d)
 		}
@@ -1714,7 +1723,7 @@ func TestScenarioShipRefusesUnreviewed(t *testing.T) {
 	})
 	t.Run("not run", func(t *testing.T) {
 		w, bead := setup(t, "")
-		e, _ := json.Marshal(map[string]any{"type": "result", "total_cost_usd": 0.12, "result": "Looks good to me."}) // no verdict either
+		e := marshalOrPanic(map[string]any{"type": "result", "total_cost_usd": 0.12, "result": "Looks good to me."}) // no verdict either
 		w.write("answer", string(e)+"\n")
 		got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push")
 		if err != nil || !pushed(w, bead) || !strings.Contains(got, "not reviewed: claude printed no findings to read") ||
@@ -1781,7 +1790,7 @@ func TestScenarioShipRefusesBadBodyBeforePushing(t *testing.T) {
 // and says why.
 func TestScenarioShipPostsClaudeReview(t *testing.T) {
 	const shape = "Ship checks the title.\n\nMeets R1.\n\n- [x] ship posts a review. `TestShip`\n"
-	e, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 12000, "total_cost_usd": 0.03, "result": `{"path":"cmd/x.go","line":2,"severity":"P2","title":"a wrong sum","body":"x"}`})
+	e := marshalOrPanic(map[string]any{"type": "result", "duration_ms": 12000, "total_cost_usd": 0.03, "result": `{"path":"cmd/x.go","line":2,"severity":"P2","title":"a wrong sum","body":"x"}`})
 	for name, tt := range map[string]struct{ answer, said string }{
 		"findings":     {string(e) + "\n", "review: $0.03 "},
 		"claude fails": {"", "not reviewed by claude: claude failed (exit status 1)"},
@@ -2348,7 +2357,7 @@ func TestScenarioSweepPostsClaudeReview(t *testing.T) {
 	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 60 lines of code")
 	p := strings.Replace(pull(6, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
 	w.write("gh/pr-view-6", strings.TrimSuffix(p, "}")+`,"headRefOid":"`+head+`"}`)
-	e, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 12000, "total_cost_usd": 0.03, "result": `{"findings":0}`})
+	e := marshalOrPanic(map[string]any{"type": "result", "duration_ms": 12000, "total_cost_usd": 0.03, "result": `{"findings":0}`})
 	w.write("answer", string(e)+"\n")
 	w.script("claude", noPlugins+`pwd > "$WORLD/cwd"
 git worktree list --porcelain > "$WORLD/wt"
@@ -2488,6 +2497,7 @@ func TestScenarioSweepAbortsAStuckRebase(t *testing.T) {
 }
 
 func sweepStuckRebase(t *testing.T, stop string) {
+	t.Helper()
 	w := newWorld(t)
 	w.epic()
 	w.branch()
@@ -2778,8 +2788,9 @@ esac`)
 	var got []string
 	for line := range strings.Lines(string(runs)) {
 		var r struct {
-			Bead, Outcome string
-			Cost          float64
+			Bead    string  `json:"bead"`
+			Outcome string  `json:"outcome"`
+			Cost    float64 `json:"cost"`
 		}
 		must(t, json.Unmarshal([]byte(line), &r))
 		got = append(got, fmt.Sprintf("%s %s %.2f", r.Bead, r.Outcome, r.Cost))
@@ -3052,7 +3063,7 @@ func TestScenarioWrapCodex(t *testing.T) {
 	turn := `{"timestamp":"2026-01-02T03:05:39.500Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t1","started_at":1767323045}}` + "\n" +
 		`{"timestamp":"2026-01-02T03:05:40.000Z","type":"response_item","payload":{"type":"message","id":"m1","role":"user","content":[{"type":"input_text","text":"wrap"}]}}` + "\n"
 	base := w.env
-	w.env = append(base, "CODEX_THREAD_ID="+id)
+	w.env = append(slices.Clone(base), "CODEX_THREAD_ID="+id)
 	commit := func(name, at string) {
 		t.Helper()
 		w.write("work/"+name+".go", "package main\n\nfunc "+strings.ToUpper(name[:1])+name[1:]+"() {}\n")
@@ -3068,13 +3079,13 @@ func TestScenarioWrapCodex(t *testing.T) {
 	// The Codex transcript is missing, with a Claude session in the shell too.
 	claude := strings.TrimPrefix(transcripts(w.dir, w.work), w.dir+"/") + "/s1.jsonl"
 	w.write(claude, `{"type":"user","timestamp":"2026-01-01T00:00:00.000Z"}`+"\n")
-	w.env = append(base, "CODEX_THREAD_ID="+id, "CLAUDE_CODE_SESSION_ID=s1")
+	w.env = append(slices.Clone(base), "CODEX_THREAD_ID="+id, "CLAUDE_CODE_SESSION_ID=s1")
 	if got, err := w.sdlc("", "wrap"); err == nil || !strings.Contains(got, `found none for session "`+id+`" in `+w.dir+"/.codex/sessions") || strings.Contains(got, "wrap, since") {
 		t.Fatalf("no Codex transcript: got %v\n%s", err, got)
 	}
 
 	// Its file holds no session_meta with its id and a time, or cannot be read.
-	w.env = append(base, "CODEX_THREAD_ID="+id)
+	w.env = append(slices.Clone(base), "CODEX_THREAD_ID="+id)
 	for name, content := range map[string]string{
 		"no meta":  turn,
 		"not json": "not json\n",
@@ -3099,7 +3110,7 @@ func TestScenarioWrapCodex(t *testing.T) {
 	}
 
 	// Codex started from a Claude session's shell, then Claude from Codex's.
-	w.env = append(base, "CODEX_THREAD_ID="+id, "CLAUDE_CODE_SESSION_ID=s1")
+	w.env = append(slices.Clone(base), "CODEX_THREAD_ID="+id, "CLAUDE_CODE_SESSION_ID=s1")
 	if got, err := w.sdlc("", "wrap"); err != nil || !strings.HasPrefix(got, "wrap, since 2026-01-02T03:04:05Z\n") {
 		t.Errorf("Codex inside Claude: got %v\n%s", err, got)
 	}
@@ -3591,8 +3602,10 @@ func TestScenarioBannerRules(t *testing.T) {
 		t.Helper()
 		out, err := w.sdlc("", "--hook")
 		var h struct {
-			SystemMessage      string
-			HookSpecificOutput struct{ AdditionalContext string }
+			SystemMessage      string `json:"systemMessage"`
+			HookSpecificOutput struct {
+				AdditionalContext string `json:"additionalContext"`
+			} `json:"hookSpecificOutput"`
 		}
 		if err == nil {
 			err = json.Unmarshal([]byte(out), &h)
@@ -3686,7 +3699,7 @@ func TestScenarioBannerStranded(t *testing.T) {
 // and no review.
 func (w *world) overdue(ats ...time.Time) {
 	w.t.Helper()
-	var asks []string
+	asks := make([]string, 0, len(ats))
 	for _, at := range ats {
 		asks = append(asks, fmt.Sprintf(`{"author":{"login":"dkoosis"},"body":%q,"createdAt":%q}`, cubic.ask, at.UTC().Format(time.RFC3339)))
 	}
@@ -3794,8 +3807,8 @@ func TestScenarioSweepStopsOnceOutdated(t *testing.T) {
 	w.write("gh/pr-view-5", pull(5, ""))
 	w.write("gh/pr-view-6", pull(6, ""))
 	root := w.dir + "/.claude/plugins/cache/sdlc/sdlc/"
-	installed := func(copy string) string {
-		return `{"version":2,"plugins":{"sdlc@sdlc":[{"installPath":"` + root + copy + `","lastUpdated":"2026-10-17T04:45:49.942Z"}]}}`
+	installed := func(dir string) string {
+		return `{"version":2,"plugins":{"sdlc@sdlc":[{"installPath":"` + root + dir + `","lastUpdated":"2026-10-17T04:45:49.942Z"}]}}`
 	}
 	w.write(".claude/plugins/installed_plugins.json", installed("old"))
 	w.write("new-plugins.json", installed("new"))
@@ -3895,7 +3908,7 @@ echo '{"type":"result","duration_ms":1000,"total_cost_usd":'$c'}'`)
 		}
 	}
 	p := read(w.status())
-	var done []string
+	done := make([]string, 0, len(p.Done))
 	for _, d := range p.Done {
 		done = append(done, d.ID)
 	}
@@ -3956,7 +3969,7 @@ func TestScenarioReview(t *testing.T) {
 		t.Fatalf("the skill gives %d example findings and %d none lines, want 2 and 1", len(examples), len(none))
 	}
 	answer := func(lines []string) string {
-		e, _ := json.Marshal(map[string]any{"type": "result", "duration_ms": 12000, "total_cost_usd": 0.03, "result": strings.Join(lines, "")})
+		e := marshalOrPanic(map[string]any{"type": "result", "duration_ms": 12000, "total_cost_usd": 0.03, "result": strings.Join(lines, "")})
 		return string(e)
 	}
 	tests := []struct {
@@ -4018,7 +4031,7 @@ cat "$WORLD/answer"`)
 					t.Errorf("claude may run %q, which has a form that writes: %s", writes, argv)
 				}
 			}
-			if prompt, _ := os.ReadFile(w.dir + "/prompt"); !strings.HasPrefix(string(prompt), string(skill)) || !strings.Contains(string(prompt), "The base is main.") {
+			if prompt, _ := os.ReadFile(w.dir + "/prompt"); !bytes.HasPrefix(prompt, skill) || !strings.Contains(string(prompt), "The base is main.") {
 				t.Errorf("the prompt is not the skill and its base:\n%s", prompt)
 			}
 		})
@@ -4226,8 +4239,8 @@ func TestScenarioMutate(t *testing.T) {
 	var checksSb4224 strings.Builder
 	var sampledSb4224 strings.Builder
 	for i := range 4 {
-		sampledSb4224.WriteString(fmt.Sprintf("func f%d(x int) bool {\n\tif x > 0 {\n\t\treturn true\n\t}\n\treturn false\n}\n\n", i))
-		checksSb4224.WriteString(fmt.Sprintf("\tif !f%d(1) {\n\t\tt.Fatal()\n\t}\n", i))
+		fmt.Fprintf(&sampledSb4224, "func f%d(x int) bool {\n\tif x > 0 {\n\t\treturn true\n\t}\n\treturn false\n}\n\n", i)
+		fmt.Fprintf(&checksSb4224, "\tif !f%d(1) {\n\t\tt.Fatal()\n\t}\n", i)
 	}
 	checks += checksSb4224.String()
 	sampled += sampledSb4224.String()
@@ -4324,4 +4337,13 @@ func TestScenarioMutate(t *testing.T) {
 	if err != nil || !strings.Contains(got, "the time ran out before its clean run ended, so it is left out") || time.Since(began) > 15*time.Second {
 		t.Errorf("a clean run past the limit ends at it, in %s: got %v:\n%s", time.Since(began), err, got)
 	}
+}
+
+// marshalOrPanic is json.Marshal for a fixture: a value the test builds always marshals.
+func marshalOrPanic(v any) []byte {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return b
 }

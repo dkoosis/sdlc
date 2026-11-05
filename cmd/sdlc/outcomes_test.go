@@ -21,8 +21,9 @@ func TestBugFixesOutsidePage(t *testing.T) {
 		{Number: 5, Title: "fix: old branch", MergedAt: merged.Add(2 * time.Hour), Body: "Closes: sdlc-b"},
 		{Number: 4, Title: "fix: before", MergedAt: merged.Add(-time.Hour), Body: "Closes: sdlc-b"},
 	}
-	var got []int
-	for _, p := range bugFixes(all, prs, byID) {
+	fixes := bugFixes(all, prs, byID)
+	got := make([]int, 0, len(fixes))
+	for _, p := range fixes {
 		got = append(got, p.Number)
 	}
 	if !slices.Equal(got, []int{5}) {
@@ -62,7 +63,7 @@ func TestBugFixesByTitle(t *testing.T) {
 }
 
 func TestMergedAs(t *testing.T) {
-	if m := mergedAs.FindStringSubmatch("fix: wrap leaves alone a worktree (#193)"); m == nil || m[1] != "(#193)" {
+	if m := mergedAs.FindStringSubmatch("fix: wrap leaves alone a worktree (#193)"); len(m) < 2 || m[1] != "(#193)" {
 		t.Errorf("got %v, want (#193)", m)
 	}
 }
@@ -312,8 +313,8 @@ func TestSize(t *testing.T) {
 func TestValuePerHour(t *testing.T) {
 	now := time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC)
 	folder := t.TempDir()
-	at := func(d int, min int) string {
-		return now.AddDate(0, 0, -d).Add(time.Duration(min) * time.Minute).Format(time.RFC3339)
+	at := func(d int, mins int) string {
+		return now.AddDate(0, 0, -d).Add(time.Duration(mins) * time.Minute).Format(time.RFC3339)
 	}
 	line := func(when string) string { return `{"type":"user","timestamp":"` + when + `"}` + "\n" }
 	said := func(when, id, model, usage string) string {
@@ -442,7 +443,7 @@ func TestUnneededAsks(t *testing.T) {
 // The simplify lines sum, for each model, the newest 20 PRs whose body has
 // its line; the line with no model, from before the trial, is haiku's.
 func TestSimplified(t *testing.T) {
-	var prs []pr
+	prs := make([]pr, 0, 42)
 	for range 21 {
 		prs = append(prs, pr{Body: "## Simplify\n\nsimplify haiku, $0.02: 0 suggestions\n"}, pr{Body: "no section"})
 	}

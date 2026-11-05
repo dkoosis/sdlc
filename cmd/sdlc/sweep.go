@@ -213,7 +213,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		}
 		// it claims the bead before it makes the worktree, so a second sweep
 		// that picked it too passes it over (bd refuses its claim)
-		if b.Type != "epic" {
+		if b.Type != typeEpic {
 			if err := claim(ctx, b); err != nil {
 				d := item{Kind: "bead", ID: b.ID, Title: b.Title, Outcome: "left", Why: "not claimed: " + err.Error()}
 				if err := write(out, b.ID+" "+b.Title+": skipped, "+d.Why+"\n"); err != nil {
@@ -225,7 +225,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		}
 		limit := time.Duration(run.Minutes * float64(time.Minute)).Round(100 * time.Millisecond)
 		doing, work := "building, limit "+limit.String(), run.built
-		if b.Type == "epic" {
+		if b.Type == typeEpic {
 			doing, work = "checking", run.checked
 		}
 		if err := write(out, b.ID+" "+b.Title+": "+doing+"\n"); err != nil {
@@ -233,10 +233,11 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		}
 		s.status.doing("bead", b.ID, b.Title)
 		name := branchName(b)
-		if b.Type == "epic" {
+		if b.Type == typeEpic {
 			name = b.ID + "-check"
 		}
-		said, n, ok := "", 0, false
+		var said string
+		n, ok := 0, false
 		// a sweep that holds the worktree's lock is working in it: an epic
 		// has no claim, so this alone stops a second check of it
 		held, err := lock("worktree-"+name, syscall.LOCK_EX|syscall.LOCK_NB)
@@ -259,7 +260,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		switch {
 		case !ok:
 			d.Outcome, d.Why = "failed", said
-		case b.Type == "epic":
+		case b.Type == typeEpic:
 			d.Outcome, d.Why = "checked", said
 		}
 		if err == nil && leftChanges(ctx, dir) {
@@ -290,7 +291,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 // that fits needs no cut from -t, and its stop always counts (full). An epic's
 // estimate is for its beads, not for the check of it.
 func (s Sweep) estimated(b bead) (Sweep, bool) {
-	if b.Estimate <= 0 || b.Type == "epic" {
+	if b.Estimate <= 0 || b.Type == typeEpic {
 		return s, true
 	}
 	s.Minutes, s.full = float64(b.Estimate), float64(b.Estimate)
@@ -361,7 +362,7 @@ func unmarkSwept(dir string) error {
 		return nil // no list, so nothing to take off
 	}
 	keep := slices.DeleteFunc(strings.Split(string(b), "\n"), func(l string) bool { return l == dir })
-	return os.WriteFile(sweptPath(), []byte(strings.Join(keep, "\n")), 0o644)
+	return os.WriteFile(sweptPath(), []byte(strings.Join(keep, "\n")), 0o600) //nolint:gosec // sweptPath is sdlc's own state file
 }
 
 // swept says whether a sweep made the worktree at dir.
@@ -462,18 +463,20 @@ func sweepBead(ctx context.Context, tried map[string]bool) (b bead, ok bool, ski
 // counting beads beneath a bead as well as those directly under the epic.
 func beadsClosed(all []bead) map[string]bool {
 	parent := map[string]string{}
-	for _, b := range all {
+	for k := range all {
+		b := &all[k]
 		parent[b.ID] = b.Parent
 	}
 	done := map[string]bool{}
-	for _, b := range all {
+	for k := range all {
+		b := &all[k]
 		seen := map[string]bool{}
 		for p := b.Parent; p != "" && !seen[p]; p = parent[p] {
 			seen[p] = true
 			if _, ok := done[p]; !ok {
 				done[p] = true
 			}
-			if b.Status != "closed" {
+			if b.Status != statusClosed {
 				done[p] = false
 			}
 		}
@@ -485,15 +488,17 @@ func beadsClosed(all []bead) map[string]bool {
 // beads; a bead with none is left out.
 func epicOf(all []bead) map[string]string {
 	byID := map[string]bead{}
-	for _, b := range all {
-		byID[b.ID] = b
+	for k := range all {
+		b := &all[k]
+		byID[b.ID] = *b
 	}
 	of := map[string]string{}
-	for _, b := range all {
+	for k := range all {
+		b := &all[k]
 		seen := map[string]bool{}
 		for p := b.Parent; p != "" && !seen[p]; p = byID[p].Parent {
 			seen[p] = true
-			if byID[p].Type == "epic" {
+			if byID[p].Type == typeEpic {
 				of[b.ID] = p
 				break
 			}
@@ -508,9 +513,10 @@ func epicOf(all []bead) map[string]string {
 // ended, holds nothing: its build failed and no one is on it.
 func busyEpics(all []bead, prs []pr, epic map[string]string, tried map[string]bool) map[string][2]string {
 	busy := map[string][2]string{}
-	for _, b := range all {
+	for k := range all {
+		b := &all[k]
 		e := epic[b.ID]
-		if e == "" || b.Type == "epic" || b.Status == "closed" {
+		if e == "" || b.Type == typeEpic || b.Status == statusClosed {
 			continue
 		}
 		if p := prFor(prs, b.ID); p != nil {
@@ -530,7 +536,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 	done, busy := beadsClosed(all), busyEpics(all, prs, epic, tried)
 	sibling := func(b bead) string {
 		by, ok := busy[epic[b.ID]]
-		if !ok || by[0] == b.ID || b.Type == "epic" {
+		if !ok || by[0] == b.ID || b.Type == typeEpic {
 			return ""
 		}
 		return "its epic has " + by[0] + " " + by[1]
@@ -539,27 +545,34 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 	if skip == nil {
 		skip = map[string]bool{}
 	}
-	for _, b := range slices.Concat(st.open, ready) {
-		if sibling(b) != "" || prFor(prs, b.ID) != nil || st.heldElsewhere(b) || slices.Contains(b.Labels, stoppedTwice) {
+	bs := slices.Concat(st.open, ready)
+	for k := range bs {
+		b := &bs[k]
+		if sibling(*b) != "" || prFor(prs, b.ID) != nil || st.heldElsewhere(*b) || slices.Contains(b.Labels, stoppedTwice) {
 			skip[b.ID] = true
 		}
 	}
 	if b, ok := st.toBuild(skip); ok {
 		return b, true, nil
 	}
-	for _, b := range ready {
-		if b.Type != "epic" && !needsDK(b) && !skip[b.ID] {
-			return b, true, nil
+	for k := range ready {
+		b := &ready[k]
+		if b.Type != typeEpic && !needsDK(*b) && !skip[b.ID] {
+			return *b, true, nil
 		}
 	}
-	for _, b := range append([]bead{st.epic}, ready...) {
-		if b.Type == "epic" && done[b.ID] && !skip[b.ID] {
-			return b, true, nil
+	bsE := append([]bead{st.epic}, ready...)
+	for k := range bsE {
+		b := &bsE[k]
+		if b.Type == typeEpic && done[b.ID] && !skip[b.ID] {
+			return *b, true, nil
 		}
 	}
 	var skipped []item
 	seen := map[string]bool{}
-	for _, b := range slices.Concat(st.open, ready) {
+	bsC := slices.Concat(st.open, ready)
+	for k := range bsC {
+		b := &bsC[k]
 		if seen[b.ID] || tried[b.ID] {
 			continue
 		}
@@ -568,17 +581,17 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 		switch {
 		case prFor(prs, b.ID) != nil:
 			why = "in PR #" + strconv.Itoa(prFor(prs, b.ID).Number)
-		case needsDK(b):
+		case needsDK(*b):
 			why = "waits on dk"
-		case st.heldElsewhere(b):
+		case st.heldElsewhere(*b):
 			why = "claimed by " + b.Assignee
 		case slices.Contains(b.Labels, stoppedTwice):
 			why = "stopped twice; build it in a session"
-		case sibling(b) != "":
-			why = sibling(b)
+		case sibling(*b) != "":
+			why = sibling(*b)
 		case b.Status == "deferred":
 			why = "deferred"
-		case b.Type == "epic":
+		case b.Type == typeEpic:
 			why = "an epic; its beads are the work"
 		}
 		skipped = append(skipped, item{Kind: "bead", ID: b.ID, Title: b.Title, Outcome: "left", Why: why})
@@ -595,9 +608,9 @@ func (s Sweep) builder(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	argv := []string{"claude", "-p", "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose",
-		"--strict-mcp-config", "--settings", settings, "--model", s.Builder}
-	return append(argv, "--max-budget-usd", strconv.FormatFloat(s.Dollars, 'f', -1, 64)), nil
+	return []string{"claude", "-p", "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose",
+		"--strict-mcp-config", "--settings", settings, "--model", s.Builder,
+		"--max-budget-usd", strconv.FormatFloat(s.Dollars, 'f', -1, 64)}, nil
 }
 
 // sdlcOnly is the --settings a headless claude starts with: sdlc's own
@@ -616,7 +629,10 @@ func sdlcOnly(ctx context.Context) (string, error) {
 			off[id] = false
 		}
 	}
-	settings, _ := json.Marshal(map[string]any{"enabledPlugins": off})
+	settings, err := json.Marshal(map[string]any{"enabledPlugins": off})
+	if err != nil {
+		return "", err
+	}
 	return string(settings), nil
 }
 
@@ -651,7 +667,7 @@ func narrate(stream io.Reader, out io.Writer) (took, result string, cost float64
 		}
 		for _, c := range e.Message.Content {
 			line, _, _ := strings.Cut(strings.TrimSpace(c.Text), "\n") // whole: a clipped line hides what the builder decided
-			if e.Type == "assistant" && c.Type == "text" && line != "" {
+			if e.Type == "assistant" && c.Type == blockText && line != "" {
 				_ = write(out, "  "+bannerStyle().dim(line)+"\n") // the closing line still prints
 			}
 		}
@@ -866,7 +882,10 @@ func record(name string, err, cause error, cost float64) {
 	case err != nil:
 		r.Outcome = "failed"
 	}
-	line, _ := json.Marshal(r)
+	line, merr := json.Marshal(r)
+	if merr != nil {
+		return // a NaN cost cannot be written; the record is lost, not the run
+	}
 	f, err := os.OpenFile(runsFile(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return
@@ -929,8 +948,9 @@ func usageCost(log string) float64 {
 		var e struct {
 			Type    string `json:"type"`
 			Message struct {
-				ID, Model string
-				Usage     *tokens
+				ID    string  `json:"id"`
+				Model string  `json:"model"`
+				Usage *tokens `json:"usage"`
 			} `json:"message"`
 		}
 		if json.Unmarshal([]byte(line), &e) != nil || e.Type != "assistant" || e.Message.Usage == nil {
@@ -994,8 +1014,8 @@ func headless(ctx context.Context, dir string, argv []string, prompt string, log
 // stdout to read, which reads to its end. The error is
 // context.DeadlineExceeded when ctx's time ran out.
 func spawn(ctx context.Context, dir string, argv []string, in string, log io.Writer, read func(io.Reader)) error {
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Dir = dir // "" is this checkout
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // argv is built by sdlc from its own builder command
+	cmd.Dir = dir                                         // "" is this checkout
 	cmd.Env = append(os.Environ(),
 		"SDLC_HEADLESS=1", // its banner stays quiet; no one reads it
 		// claude -p stops background tasks 10 minutes after the last turn, which killed
@@ -1118,7 +1138,7 @@ func keep(ctx context.Context, dir string, b bead, why string, stops int, short 
 	if said := lastSaid(sweepLog(b.ID)); said != "" {
 		note += " It last said: " + said
 	}
-	open, line := []string{"update", b.ID, "--status", "open", "--assignee", ""}, did
+	open, line := []string{pluginUpdate, b.ID, "--status", "open", "--assignee", ""}, did
 	if stops > 0 && !short {
 		open = append(open, "--add-label", stoppedTwice)
 		line += "; stopped twice, so a session builds it"
@@ -1228,12 +1248,13 @@ func (s Sweep) checked(ctx context.Context, out io.Writer, dir string, e bead) (
 func checkSaid(id string, all []bead) (string, bool) {
 	var gaps, held []string
 	closed := false
-	for _, b := range all {
+	for k := range all {
+		b := &all[k]
 		switch {
 		case b.ID == id:
-			closed = b.Status == "closed"
-		case b.Parent != id || b.Status == "closed":
-		case needsDK(b):
+			closed = b.Status == statusClosed
+		case b.Parent != id || b.Status == statusClosed:
+		case needsDK(*b):
 			held = append(held, b.ID+" "+b.Title)
 		default:
 			gaps = append(gaps, b.ID)
@@ -1465,9 +1486,12 @@ func (p *progress) end(why string) { p.Doing, p.Ended = nil, &why; p.save() }
 // sweep: only the pane reads it.
 func (p *progress) save() {
 	path := sweepStatus(p.Common)
-	data, _ := json.Marshal(p)
+	data, merr := json.Marshal(p)
+	if merr != nil {
+		return // the pane keeps the last status it could read
+	}
 	_ = os.MkdirAll(filepath.Dir(path), 0o755)
-	if os.WriteFile(path+".tmp", data, 0o644) == nil {
+	if os.WriteFile(path+".tmp", data, 0o600) == nil {
 		_ = os.Rename(path+".tmp", path)
 	}
 }
@@ -1484,6 +1508,7 @@ func watchChecks(ctx context.Context, n string) {
 	stop := time.Now().Add(checksWait)
 	for {
 		_, err := command(ctx, "gh", "pr", "checks", n, "--watch")
+		//nolint:gocritic // gh reports no checks only as text; it has no typed error
 		if err == nil || !strings.Contains(err.Error(), "no checks reported") || time.Now().After(stop) {
 			return // the read after says what CI said
 		}

@@ -115,7 +115,8 @@ func banner(v view, st style, width int) string {
 		b.WriteString("Other open work\n")
 	}
 	prs := slices.Clone(v.prs) // the open PRs no loose bead carries
-	for _, d := range v.drift {
+	for id := range v.drift {
+		d := &v.drift[id]
 		line := "○ " + d.Title + " " + st.dim(st.link(strand(v.repo, d.ID), d.ID))
 		if p := prFor(v.prs, d.ID); p != nil {
 			line += " · " + st.link(p.URL, "#"+strconv.Itoa(p.Number)) + " CI " + p.ci() + review(*p)
@@ -124,7 +125,7 @@ func banner(v view, st style, width int) string {
 		b.WriteString(line + "\n")
 	}
 	w := v.work
-	dirty := w.branch != "main" || w.changed+w.pending > 0
+	dirty := w.branch != branchMain || w.changed+w.pending > 0
 	if dirty || len(prs)+len(v.notes) > 0 {
 		b.WriteString("\n")
 	}
@@ -138,8 +139,9 @@ func banner(v view, st style, width int) string {
 		}
 		b.WriteString(line + "\n")
 	}
-	for _, p := range prs {
-		fmt.Fprintf(&b, "◇ %s %s\n", st.link(p.URL, "#"+strconv.Itoa(p.Number)), wrap(p.Title+" · CI "+p.ci()+review(p)+age(p, time.Now()), width-4-len(strconv.Itoa(p.Number)), "  "))
+	for ip := range prs {
+		p := &prs[ip]
+		fmt.Fprintf(&b, "◇ %s %s\n", st.link(p.URL, "#"+strconv.Itoa(p.Number)), wrap(p.Title+" · CI "+p.ci()+review(*p)+age(*p, time.Now()), width-4-len(strconv.Itoa(p.Number)), "  "))
 	}
 	for _, n := range v.notes {
 		fmt.Fprintf(&b, "%s\n", st.dim("! "+n))
@@ -215,7 +217,7 @@ func short(v view, st style, width int) string {
 		b.WriteString("  " + st.dim(clip(v.recap, width-2)) + "\n")
 	}
 	w := v.work
-	if w.branch != "main" || w.changed+w.pending > 0 || len(v.prs) > 0 {
+	if w.branch != branchMain || w.changed+w.pending > 0 || len(v.prs) > 0 {
 		head := "⎇ " + w.branch
 		if w.changed+w.pending > 0 {
 			head += fmt.Sprintf(" · %d changed · %d not pushed", w.changed, w.pending)
@@ -223,10 +225,11 @@ func short(v view, st style, width int) string {
 		head = clip(head, width-len(" · +99 PRs"))
 		line, n := head, utf8.RuneCountInString(head)
 		var lineSb225 strings.Builder
-		for i, p := range v.prs {
+		for i := range v.prs {
+			p := &v.prs[i]
 			num, ci := "#"+strconv.Itoa(p.Number), " CI "+p.ci()
 			if n+3+len(num+ci) > width-len(" · +99 PRs") {
-				lineSb225.WriteString(fmt.Sprintf(" · +%d PRs", len(v.prs)-i))
+				fmt.Fprintf(&lineSb225, " · +%d PRs", len(v.prs)-i)
 				break
 			}
 			lineSb225.WriteString(" · " + st.link(p.URL, num) + ci)

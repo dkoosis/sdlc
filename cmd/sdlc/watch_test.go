@@ -153,7 +153,7 @@ func TestReadSweep(t *testing.T) {
 	}
 	must(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	why := "time's up"
-	data, _ := json.Marshal(progress{PID: 9, Common: "/r", Ended: &why, Done: []item{{Kind: "pr", ID: "5", Outcome: "merged"}}})
+	data := marshalOrPanic(progress{PID: 9, Common: "/r", Ended: &why, Done: []item{{Kind: "pr", ID: "5", Outcome: "merged"}}})
 	for _, c := range []struct {
 		data, repo string
 		ok         bool
@@ -353,6 +353,7 @@ func TestWatchRunExitsWhenLocked(t *testing.T) {
 
 // setLockWait shortens how long watchLock waits for a holder to let go.
 func setLockWait(t *testing.T, d time.Duration) {
+	t.Helper()
 	old := lockWait
 	lockWait = d
 	t.Cleanup(func() { lockWait = old })

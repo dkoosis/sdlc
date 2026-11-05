@@ -89,7 +89,7 @@ func freshen(ctx context.Context) []string {
 			if v == "" || have[id].Version == v {
 				continue
 			}
-			update := []string{"plugin", "update", id}
+			update := []string{"plugin", pluginUpdate, id}
 			if have[id].Project != "" {
 				update = append(update, "-s", have[id].Scope)
 			}
@@ -307,7 +307,7 @@ func handOff(exe, home string, args []string) []string {
 // is none, or the exec fails.
 func selfHandOff(args []string) {
 	if argv := handOff(selfPath(), os.Getenv("HOME"), args); argv != nil {
-		_ = syscall.Exec(argv[0], argv, os.Environ())
+		_ = syscall.Exec(argv[0], argv, os.Environ()) //nolint:gosec // argv is sdlc's own plugin copy, chosen by handOff
 	}
 }
 
@@ -343,3 +343,5 @@ func selfPath() string {
 	exe, _ = filepath.EvalSymlinks(exe)
 	return exe
 }
+
+const pluginUpdate = "update"
