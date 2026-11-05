@@ -209,3 +209,25 @@ func TestStarStep(t *testing.T) {
 		t.Errorf("unread: %q", got)
 	}
 }
+
+// A repo with no North Star is told to draft one; once the draft bead is
+// open, the step asks dk, loudly, even with an epic open.
+func TestDraftStep(t *testing.T) {
+	w := work{branch: "main"}
+	got, _ := nextStep(state{noStar: true}, false, w)
+	if !strings.HasPrefix(got.do, "North Star is missing: draft one with /sdlc:north-star") || got.skill != "sdlc:north-star" {
+		t.Errorf("no North Star: %+v", got)
+	}
+	d := bead{ID: "x-1", Title: draftTitle, Labels: []string{"needs-dk"}}
+	got, _ = nextStep(state{draft: &d}, true, w)
+	if want := "North Star is a DRAFT awaiting dk: ask dk x-1: " + draftTitle; got.do != want {
+		t.Errorf("draft open: %q", got.do)
+	}
+	e := state{epic: bead{Description: "goal"}, total: 1, open: []bead{{ID: "x-2"}}, ready: []bead{{ID: "x-2"}}, draft: &d}
+	if got, _ = nextStep(e, true, w); !strings.HasPrefix(got.do, "North Star is a DRAFT") {
+		t.Errorf("buildable bead hides the draft: %q", got.do)
+	}
+	if got, _ = nextStep(state{}, false, w); strings.Contains(got.do, "North Star") {
+		t.Errorf("North Star present: %q", got.do)
+	}
+}

@@ -227,14 +227,14 @@ func TestNugLink(t *testing.T) {
 
 // fakeNorthStar puts a fake mnemd on PATH that finds two North Stars, and
 // returns the line northStar reads for the one whose project is sdlc: its
-// headline, linked to its note. Without mnemd, or without one for the
-// project, the line says it is missing.
+// headline, linked to its note. Without mnemd the line says it is unread;
+// without one for the project, missing.
 func fakeNorthStar(t *testing.T) link {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
 	t.Setenv("STRAND_URL", "")
-	if got := northStar(context.Background(), "/p/dk/sdlc"); got != (link{text: "north star missing!"}) {
+	if got := northStar(context.Background(), "/p/dk/sdlc"); got != starUnread {
 		t.Errorf("without mnemd: %q", got)
 	}
 	files := map[string]string{

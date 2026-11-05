@@ -373,6 +373,7 @@ func report(ctx context.Context, star link) (view, error) {
 		}
 	}
 	v.drift = drift
+	s.noStar, s.draft = star == starMissing, draftBead(bs.open())
 	if !found {
 		if n, err := size(ctx, "HEAD"); err == nil {
 			s.goLines = n[0]
@@ -441,15 +442,21 @@ func readGitHub(ctx context.Context) <-chan github {
 	return gh
 }
 
+// starMissing is the ★ line of a repo with no North Star.
+var starMissing = link{text: "north star missing!"}
+
+// starUnread is the ★ line when mnemd could not answer.
+var starUnread = link{text: "north star unread!"}
+
 // northStar is the ★ headline of the repo's North Star, linked to its note
 // in the vault: the nug of kind project/north-star whose project is the
 // repo's name, found through mnemd (SPEC.md, R13). Without one, the line
 // says so.
 func northStar(ctx context.Context, root string) link {
-	repo, missing := filepath.Base(root), link{text: "north star missing!"}
+	repo := filepath.Base(root)
 	raw, err := command(ctx, "mnemd", "--json", "recall", "--kind", "project/north-star", "--limit", "0")
 	if err != nil {
-		return missing
+		return starUnread // not proof of absence: no one drafts a second North Star
 	}
 	for line := range strings.Lines(raw) {
 		var nug struct{ Path string }
@@ -473,7 +480,7 @@ func northStar(ctx context.Context, root string) link {
 			return link{text: star, url: nugLink(nug.Path)}
 		}
 	}
-	return missing
+	return starMissing
 }
 
 func decode(raw string, v any) error {
