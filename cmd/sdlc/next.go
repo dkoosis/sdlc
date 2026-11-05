@@ -112,7 +112,11 @@ func starStep(goLines int) step {
 	if goLines > goTarget {
 		return step{stage: "plan", do: fmt.Sprintf("size is failing (%d against %d): open an epic that cuts it, then start it with bd update <epic> --status in_progress", goLines, goTarget), why: "no epic is open, and the North Star's size measure fails", skill: "sdlc:epic"}
 	}
-	return step{stage: "plan", do: "all measures pass: pick the next goal with /sdlc:epic", why: "no epic is open", skill: "sdlc:epic"}
+	do := "pick the next goal with /sdlc:epic"
+	if goLines > 0 { // 0 means the read failed
+		do = fmt.Sprintf("size passes (%d against %d): %s", goLines, goTarget, do)
+	}
+	return step{stage: "plan", do: do, why: "no epic is open", skill: "sdlc:epic"}
 }
 
 // next is the one step toward closing the epic, one exit rule per stage of
