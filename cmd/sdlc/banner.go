@@ -75,8 +75,7 @@ func bannerStyle() style {
 // long it has been open; ! each
 // source that could not answer,
 // dimmed; ▶ the next step and its stage, with why, dimmed, and ▶ the
-// second step, when there is one; ~ each bot on
-// pace to run out of quota before it resets, dimmed; and the rules changed
+// second step, when there is one; and the rules changed
 // on main since dk last looked (rulesLines). Each bead ID links to
 // it in strand and each PR number to it on GitHub. A step that
 // writes an artifact names its skill after it. The glyphs carry the layout
@@ -161,12 +160,6 @@ func banner(v view, st style, width int) string {
 		}
 		fmt.Fprintf(&b, "%s %s %s\n", st.gold("▶"), st.sgr("1", head+" ("+s.stage+"):"), do)
 		fmt.Fprintf(&b, "  %s\n", st.dim(wrap("why: "+s.why, width-2, "  ")))
-	}
-	if len(v.pace) > 0 {
-		b.WriteString("\n")
-	}
-	for _, p := range v.pace {
-		fmt.Fprintf(&b, "%s\n", st.dim("~ "+wrap(p, width-2, "  ")))
 	}
 	return b.String() + rulesLines(v.rules, st, width)
 }
@@ -258,9 +251,9 @@ func short(v view, st style, width int) string {
 }
 
 // shortNotes is the one note short shows and those it only counts, in
-// order: the stale copy, then the notes, then each bot's pace.
+// order: the stale copy, then the notes.
 func (v view) shortNotes() (first string, more []string) {
-	notes := slices.Concat(v.notes, v.pace)
+	notes := slices.Clone(v.notes)
 	if v.stale != "" {
 		notes = slices.Insert(notes, 0, v.stale)
 	}

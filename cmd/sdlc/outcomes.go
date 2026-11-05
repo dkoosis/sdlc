@@ -21,8 +21,7 @@ import (
 // their cost, over the last ownWindow PRs it reviewed; and over the last 50
 // merged PRs, its escape ratio and the rework rate by rating: whether a revert or a bug fix that blames
 // it came within escapeWindow. A fix is a merged PR titled fix: … or one
-// that closed a bug bead. Then each handoff, and
-// then each checked bot's pace, from its last recorded quota; last, a line
+// that closed a bug bead. Then each handoff; last, a line
 // for each North Star measure (starLines).
 func outcomes(ctx context.Context) (string, error) {
 	var prs []pr
@@ -89,9 +88,6 @@ func outcomes(ctx context.Context) (string, error) {
 	b.WriteString(simplified(all))
 	b.WriteString(stoppedCost())
 	b.WriteString(followed(hs, byID, all, now))
-	for _, line := range paces(now, true) {
-		b.WriteString(line + "\n")
-	}
 	var closed []bead
 	if err := bdJSON(ctx, &closed, "list", "--status", "closed", "--closed-after", now.AddDate(0, 0, -60).Format(time.RFC3339), "--limit", "0"); err != nil {
 		return "", err

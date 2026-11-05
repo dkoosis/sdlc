@@ -3,11 +3,9 @@ package main
 import (
 	"context"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -72,103 +70,6 @@ func TestMonthWindow(t *testing.T) {
 	}
 }
 
-// A cubic and a Copilot result each with half its quota used, checked on the 3rd of a
-// 31-day month, is on pace to run out and names the day, and still does on
-// the 20th with no new check: the pace is as of the check. Checked on the
-// 20th it is not, and only --outcomes (all) shows its pace. After the
-// reset, the old check has no pace.
-func TestPaces(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_STATE_HOME", dir)
-	t.Setenv("PATH", dir)
-	t.Setenv("HOME", dir)
-	fakeBin(t, dir, "gh", `echo '{"copilot_plan":"individual","quota_reset_date":"2026-11-01","quota_snapshots":{"premium_interactions":{"entitlement":300,"remaining":150,"percent_remaining":50}}}'`)
-	reset := time.Date(2026, 11, 1, 0, 0, 0, 0, time.Local).Format(time.RFC3339)
-	fake := map[string]string{
-		"keyring": "echo k",
-		"curl": `case "$*" in
-*get_subscription*) printf 'HTTP/1.1 200 OK\r\n\r\n{"result":{"structuredContent":{"plan":"pro","status":"active","reviewUsage":{"used":5,"limit":10,"resetsAt":"` + reset + `"}}}}' ;;
-*) printf 'HTTP/1.1 200 OK\r\n\r\n{}' ;;
-esac`,
-	}
-	for name, script := range fake {
-		fakeBin(t, dir, name, script)
-	}
-	third := time.Date(2026, 10, 3, 12, 0, 0, 0, time.Local)
-	twentieth := time.Date(2026, 10, 20, 12, 0, 0, 0, time.Local)
-	checkQuotas(context.Background(), third)
-	want := []string{"cubic: 50% of quota used, 8% of the month gone; out by about the 6th", "copilot: 50% of quota used, 8% of the month gone; out by about the 6th"}
-	for _, now := range []time.Time{third, twentieth} {
-		if got := paces(now, false); !slices.Equal(got, want) {
-			t.Errorf("checked on the 3rd, read on the %s: got %q, want %q", ordinal(now.Day()), got, want)
-		}
-	}
-	if got := paces(time.Date(2026, 11, 2, 12, 0, 0, 0, time.Local), true); got != nil {
-		t.Errorf("after the reset: got %q, want no pace", got)
-	}
-	checkQuotas(context.Background(), twentieth)
-	if got := paces(twentieth, false); got != nil {
-		t.Errorf("checked on the 20th: got %q, want no pace line", got)
-	}
-	want = []string{"cubic: 50% of quota used, 63% of the month gone", "copilot: 50% of quota used, 63% of the month gone"}
-	if got := paces(twentieth, true); !slices.Equal(got, want) {
-		t.Errorf("--outcomes, checked on the 20th: got %q, want %q", got, want)
-	}
-}
-
-// A month's window short by the hour a DST change takes still has a pace:
-// February less an hour is a month, not a week (sdlc-syni).
-func TestPacesDST(t *testing.T) {
-	now := time.Date(2027, 3, 10, 12, 0, 0, 0, time.Local)
-	reset := time.Date(2027, 3, 23, 0, 0, 0, 0, time.Local).Format(time.RFC3339)
-	writeQuotas(t, "cubic\tusable\t\tpro plan\t"+now.Format(time.RFC3339)+"\t0.5\t"+reset+"\t"+cubic.page+"\t"+strconv.Itoa(28*24*60*60-60*60))
-	if got := paces(now, true); len(got) != 1 || !strings.HasPrefix(got[0], "cubic: 50% of quota used") {
-		t.Errorf("got %q, want cubic's pace", got)
-	}
-}
-
-// writeQuotas puts lines in quotaFile, under a state dir of t's own.
-func writeQuotas(t *testing.T, lines ...string) {
-	t.Helper()
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	must(t, os.MkdirAll(stateDir(), 0o755))
-	must(t, os.WriteFile(quotaFile(), []byte(strings.Join(lines, "\n")+"\n"), 0o644))
-}
-
-// A bot has headroom when its last check found it usable and under pace:
-// on the 11th of a 30-day month, a third gone, 20% used is under and 50%
-// over. An idle bot has headroom though its window starts at the check;
-// unknown, benched, a reset past and no window give none (sdlc-7uxt).
-func TestHeadroom(t *testing.T) {
-	at := time.Date(2026, 11, 11, 0, 0, 0, 0, time.UTC)
-	month := "2026-12-01T00:00:00Z\tpage\t2592000"
-	line := func(name, state, used, rest string) string {
-		return strings.Join([]string{name, state, "", "why", at.Format(time.RFC3339), used, rest}, "\t")
-	}
-	writeQuotas(t,
-		line("cubic", "usable", "0.2", month),
-		line("copilot", "usable", "0.5", month),
-		line("idle", "usable", "0", at.Add(5*time.Hour).Format(time.RFC3339)+"\tpage\t18000"),
-		line("claude", "unknown", "0.1", month),
-		line("surmado", "benched", "0.1", month),
-		line("coderabbit", "usable", "0.1", "2026-12-01T00:00:00Z\tpage\t"),
-		line("old", "usable", "0.1", "2026-11-10T00:00:00Z\tpage\t2592000"),
-	)
-	got := headroom(at.Add(time.Hour))
-	want := map[string]bool{"cubic": true, "idle": true}
-	if !maps.Equal(got, want) {
-		t.Errorf("got %v, want %v", got, want)
-	}
-}
-
-func TestOrdinal(t *testing.T) {
-	for n, want := range map[int]string{1: "1st", 2: "2nd", 3: "3rd", 4: "4th", 11: "11th", 12: "12th", 13: "13th", 21: "21st", 22: "22nd", 31: "31st"} {
-		if got := ordinal(n); got != want {
-			t.Errorf("ordinal(%d) = %q, want %q", n, got, want)
-		}
-	}
-}
-
 // claude's seven-day share and reset day come from the last rate_limit_event
 // in the newest log a headless claude wrote, a review's or the sweep's; the
 // share is as of that log. A spent window benches it until the day after
@@ -219,9 +120,6 @@ func TestClaudeQuota(t *testing.T) {
 	}
 	if i := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "claude\t") }); i < 0 || !strings.Contains(lines[i], "\t0.14\t"+time.Date(2026, 10, 24, 9, 0, 0, 0, time.Local).Format(time.RFC3339)+"\thttps://claude.ai/settings/usage\t604800") {
 		t.Errorf("no claude line with a share, a reset time and its usage page:\n%s", data)
-	}
-	if got := paces(now, true); got != nil {
-		t.Errorf("claude's week got a month's pace: %q", got)
 	}
 }
 
@@ -347,9 +245,6 @@ func TestUnknownKeepsLastFigure(t *testing.T) {
 	}
 	if q := got["copilot"]; q.state != "unknown" || q.used != 0 || q.resets != "" {
 		t.Errorf("copilot: got %s, used %g, resets %q; want unknown with no figure, its reset past", q.state, q.used, q.resets)
-	}
-	if p := paces(now, true); p != nil {
-		t.Errorf("an unknown line got a pace: %q", p)
 	}
 }
 
