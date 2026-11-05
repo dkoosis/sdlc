@@ -19,11 +19,11 @@ Sessions start with plain `claude` and the sdlc plugin enabled (README, Using it
 The reviewer reads this section. Check the diff against the bead's acceptance criteria. Then, by what changed:
 
 - `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.claude-plugin/`, `hooks/`, `bin/sdlc`: an agent reading it cold must not guess, and it must not contradict `SPEC.md`.
-- `Makefile`, `.golangci*`, `.github/`: the gate is ferret's lint set and bugclasses rules; `make audit` adds race, fuzz, dupe, nilaway, deadcode, vuln. `check` is offline. Extras must pay (spec rule 6).
+- `Makefile`, `.golangci*`, `.github/`: the gate is ferret's lint set and bugclasses rules; `make audit` adds race, fuzz, dupe, nilaway, deadcode, vuln. Extras must pay (spec rule 6).
 - `cmd/sdlc/`: the report and the next step stay true to bd and git; nothing added for later.
 
 The metric is `bin/sdlc --outcomes` (SPEC.md R36).
 
 ## Parts
 
-`cmd/sdlc/` is the engine; `bin/sdlc --help` lists its commands, and `bin/sdlc` rebuilds it when the source is newer. `make check` runs vet, lint, test, build and budget, with no network.
+`cmd/sdlc/` is the engine; `bin/sdlc --help` lists its commands, and `bin/sdlc` rebuilds it when the source is newer. `make check` runs vet, lint, test, build and budget, offline with modules cached.

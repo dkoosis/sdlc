@@ -78,7 +78,8 @@ FUZZTIME ?= 10s
 fuzz: ## Fuzz every Fuzz test (FUZZTIME=10s each)
 	@set -e; \
 	for pkg in $$(go list ./...); do \
-		for f in $$(go test -list '^Fuzz' $$pkg | grep '^Fuzz' || true); do \
+		list=$$(go test -list '^Fuzz' $$pkg) || exit $$?; \
+		for f in $$(printf '%s\n' "$$list" | sed -n '/^Fuzz/p'); do \
 			echo "fuzz $$pkg $$f"; \
 			$(HEAVY) go test -run '^$$' -fuzz "^$$f$$" -fuzztime=$(FUZZTIME) $$pkg; \
 		done; \

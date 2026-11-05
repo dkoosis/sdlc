@@ -1419,7 +1419,7 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 			t.Errorf("reads [A], [B]: want 1 fixed, got:\n%s", got)
 		}
 	})
-	t.Run("reads A, A fix none", func(t *testing.T) {
+	t.Run("reads A three times, fixes none", func(t *testing.T) {
 		w, bead := gateWorld(t, a)
 		for range 2 {
 			if got, err := ship(w, bead); err == nil {
