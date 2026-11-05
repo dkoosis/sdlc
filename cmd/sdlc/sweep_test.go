@@ -63,7 +63,7 @@ func TestSweepStep(t *testing.T) {
 	// A hung check is named, with how long it has run, on the banner too
 	// (sdlc-sow.33).
 	hung := pr{Number: 7, Title: "feat: x", Checks: []check{{Name: "check", Status: "IN_PROGRESS", StartedAt: time.Now().Add(-3 * time.Hour).UTC().Format(time.RFC3339)}}, Score: new(0.1), Files: code}
-	if got, _ := prNext([]pr{hung}, nil); got.do != "see why CI hangs on #7: gh pr checks 7" || !strings.HasPrefix(got.why, "CI check has run for 3h without finishing") {
+	if got, _ := prNext([]pr{hung}, nil); got.do != "see why CI hangs on #7: gh pr checks 7" || !strings.HasPrefix(got.why, "CI check check has run for 3h without finishing") {
 		t.Errorf("hung CI on the banner: got %q", got)
 	}
 	// Of two hung checks, the oldest is named, whatever their order.
