@@ -1137,7 +1137,9 @@ func readAnswers(w *world, cost float64, a string) {
 // reads the whole diff (R26).
 func TestScenarioShipReadsOnlyTheChange(t *testing.T) {
 	const a = `{"path":"a.go","line":10,"severity":"P2","title":"X","body":"x"}`
-	// read is a world whose first read has run, its ship, and the last prompt.
+	const consult = "claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh" // Gemini reads a whole diff, so again after a rebase (sdlc-hfol)
+	consulted := func(w *world) int { c, _ := os.ReadFile(w.dir + "/consulted"); return strings.Count(string(c), "\n") }
+	// read is a world whose first read, Gemini's among them, has run, its ship, and the last prompt.
 	read := func(t *testing.T) (w *world, ship func() error, prompt func() string) {
 		t.Helper()
 		w, bead := gateWorld(t, a)
@@ -1148,6 +1150,8 @@ cat "$WORLD/answer"`)
 			_, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push")
 			return err
 		}
+		w.write(consult, "#!/bin/sh\necho >> \"$WORLD/consulted\"\necho '"+`{"path":"cmd/z.go","line":5,"severity":"P2","title":"W","body":"w"}`+"'\n")
+		must(t, os.Chmod(w.dir+"/"+consult, 0o755))
 		_ = ship()
 		if p := prompt(); strings.Contains(p, "This is a later read") {
 			t.Fatalf("a first read was told it is a later one:\n%s", p)
@@ -1165,12 +1169,38 @@ cat "$WORLD/answer"`)
 		if p := prompt(); !strings.Contains(p, "The earlier read reached "+first) || !strings.Contains(p, "Earlier finding: a.go:10 X\n") {
 			t.Errorf("a later read lacks the commit or the finding:\n%s", p)
 		}
+		if n := consulted(w); n != 1 {
+			t.Errorf("Gemini read a later read's diff: %d reads", n)
+		}
+	})
+	t.Run("gemini again", func(t *testing.T) {
+		w, ship, _ := read(t)
+		readAnswers(w, 0.12, `{"findings":0}`)
+		w.git("commit", "-q", "--amend", "-m", "gate, rewritten")
+		if err := ship(); err == nil {
+			t.Error("after a rebase, Gemini's open P2 in an untouched file let the push through")
+		}
+		if n := consulted(w); n != 2 {
+			t.Errorf("Gemini did not read again after a rebase: %d reads", n)
+		}
+	})
+	t.Run("gemini failed", func(t *testing.T) {
+		w, ship, _ := read(t)
+		readAnswers(w, 0.12, `{"findings":0}`)
+		w.write(consult, "#!/bin/sh\nexit 1\n")
+		w.git("commit", "-q", "--amend", "-m", "gate, rewritten")
+		if err := ship(); err == nil {
+			t.Error("after a rebase whose Gemini read failed, Gemini's open P2 let the push through")
+		}
 	})
 	t.Run("rebased", func(t *testing.T) {
 		w, ship, prompt := read(t)
 		w.git("reset", "-q", "--hard", "HEAD~1")
 		w.fixed("cmd/y.go")
-		_ = ship()
+		readAnswers(w, 0.12, `{"findings":0}`)
+		if err := ship(); err == nil {
+			t.Error("a rebase that rates low, so Gemini does not read, let Gemini's open P2 through")
+		}
 		if p := prompt(); strings.Contains(p, "This is a later read") {
 			t.Errorf("a read after a rebase was told it is a later one:\n%s", p)
 		}
@@ -1400,6 +1430,8 @@ func TestScenarioShipCountsEachModeApart(t *testing.T) {
 		despite       string
 		section       string
 		outcomes      []string
+		consult       string // what dispatch's consult prints, "" when it is absent, or "fail"
+		says          string // a line the body holds
 	}{
 		{
 			name: "proof, then read-only", noCopy: [2]bool{false, true}, first: proved, second: b, fix: true, despite: "Y: it stands",
@@ -1424,6 +1456,22 @@ func TestScenarioShipCountsEachModeApart(t *testing.T) {
 		{
 			name: "the same mode twice is one line", first: a, second: b, fix: true, despite: "Y: it stands",
 			section: "opus+test, $0.42: 2 findings, 1 fixed, 1 declined, 0 with a failing test\nrated medium",
+			says:    "\ngemini did not read: gemini failed (fork/exec ", // no dispatch plugin
+		},
+		{
+			name: "gemini reads once, beside", first: a, second: b, fix: true, despite: "Y: it stands",
+			consult: "▌ pre-push · gemini\n" + `{"path":"a.go","line":40,"severity":"P2","title":"W","body":"w"}` + "\n" + `{"path":"d.go","line":1,"severity":"P3","title":"V","body":"v"}` + "\n▌ ✓ pre-push · gemini — answered",
+			section: "opus+test, $0.42: 2 findings, 1 fixed, 1 declined, 0 with a failing test\ngemini, $0.50: 2 findings, 1 fixed, 0 declined\nrated medium",
+			says:    "\n- gemini P3 d.go:1 V\n",
+			outcomes: []string{
+				"gemini, on 1 PRs it reviewed (#7 to #7): 2 findings, 1 addressed (50%), 0 declined, $0.50 per addressed finding\n",
+				"pre-push+test, on 1 PRs it reviewed (#7 to #7): 2 findings, 1 addressed (50%), 1 declined, $0.42 per addressed finding, 0 with a failing test\n",
+			},
+		},
+		{
+			name: "a failed gemini read is one line", first: a, second: b, fix: true, despite: "Y: it stands", consult: "fail",
+			section: "opus+test, $0.42: 2 findings, 1 fixed, 1 declined, 0 with a failing test\nrated medium",
+			says:    "\ngemini did not read: gemini failed (exit status 1), see ",
 		},
 	}
 	for _, tt := range tests {
@@ -1438,6 +1486,14 @@ exec `+realGit+` "$@"`)
 				}
 			}
 			copies(0)
+			if tt.consult != "" {
+				answer := "printf '%s\\n' '" + tt.consult + "'"
+				if tt.consult == "fail" {
+					answer = "exit 1"
+				}
+				w.write("claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh", "#!/bin/sh\necho \"$*\" >> \"$WORLD/consulted\"\n"+answer+"\n")
+				must(t, os.Chmod(w.dir+"/claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh", 0o755))
+			}
 			args := []string{"ship", "--closes", bead, "--title", "feat: ship gates the push"}
 			if got, err := w.sdlc(proofBody, args...); err == nil {
 				t.Fatalf("the first read's P2 did not stop the push:\n%s", got)
@@ -1459,6 +1515,12 @@ exec `+realGit+` "$@"`)
 			must(t, err)
 			if _, s, _ := strings.Cut(string(body), "## Pre-push review\n\n"); !strings.HasPrefix(s, tt.section) {
 				t.Errorf("the section:\n%s\nwant it to start:\n%s", s, tt.section)
+			}
+			if !strings.Contains(string(body), tt.says) {
+				t.Errorf("the body lacks %q:\n%s", tt.says, body)
+			}
+			if consulted, _ := os.ReadFile(w.dir + "/consulted"); tt.consult != "" && tt.consult != "fail" && string(consulted) != "--job pre-push --agent gemini --base origin/main\n" {
+				t.Errorf("consult ran other than once, on the pre-push job: %q", consulted)
 			}
 			if tt.outcomes == nil {
 				return
@@ -1488,6 +1550,51 @@ exec `+realGit+` "$@"`)
 			t.Errorf("the body:\n%s\nwant %s", body, want)
 		}
 	})
+	for _, title := range []string{"X", "Z"} { // Z is Gemini's title for Claude's X, which a --despite may name
+		t.Run("both readers report one finding, declined as "+title, func(t *testing.T) {
+			w, bead := proofWorld(t, a, true)
+			const consult = "claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh"
+			w.write(consult, "#!/bin/sh\necho '"+`{"path":"a.go","line":12,"severity":"P2","title":"`+title+`","body":"x"}`+"'\n")
+			must(t, os.Chmod(w.dir+"/"+consult, 0o755))
+			if got, err := w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push", "--despite", title+": it stands"); err != nil {
+				t.Fatalf("the declined finding stopped the push: %v\n%s", err, got)
+			}
+			const want = "## Pre-push review\n\nopus+test, $0.12: 1 findings, 0 fixed, 1 declined, 0 with a failing test\ngemini, $0.50: 1 findings, 0 fixed, 1 declined\n"
+			if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), want) {
+				t.Errorf("a finding both readers report counts other than once for each:\n%s\nwant %s", body, want)
+			}
+		})
+	}
+	t.Run("a gemini read that stops after it printed is priced, and tried again", func(t *testing.T) {
+		w, bead := proofWorld(t, a, true)
+		const consult = "claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh"
+		w.write(consult, "#!/bin/sh\nif [ -e \"$WORLD/consulted\" ]; then echo '{\"findings\":0}'; exit 0; fi\ntouch \"$WORLD/consulted\"\necho '▌ pre-push · gemini'\nexit 1\n")
+		must(t, os.Chmod(w.dir+"/"+consult, 0o755))
+		args := []string{"ship", "--closes", bead, "--title", "feat: ship gates the push", "--despite", "X: it stands"}
+		if got, err := w.sdlc(proofBody, args...); err != nil {
+			t.Fatalf("the declined finding stopped the push: %v\n%s", err, got)
+		}
+		if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), "\ngemini, $0.50: 0 findings, 0 fixed, 0 declined\n") {
+			t.Errorf("the failed Gemini read that ran is not priced:\n%s", body)
+		}
+		readAnswers(w, 0.12, `{"findings":0}`)
+		if got, err := w.sdlc(proofBody, args...); err != nil {
+			t.Fatalf("the second ship: %v\n%s", err, got)
+		}
+		if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), "\ngemini, $1.00: 0 findings, 0 fixed, 0 declined\n") {
+			t.Errorf("Gemini did not read again after its failed read, or the two reads are not both priced:\n%s", body)
+		}
+	})
+	const near = `{"path":"a.go","line":18,"severity":"P2","title":"N","body":"n"}`
+	for name, answer := range map[string]string{"declined first": a + "\n" + near, "declined second": near + "\n" + a} {
+		t.Run("a reader's finding near a declined one stands, "+name, func(t *testing.T) {
+			w, bead := proofWorld(t, answer, true)
+			got, err := w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push", "--despite", "X: it stands")
+			if err == nil || !strings.Contains(got, "a.go:18 N") || strings.Contains(got, "declined P2 a.go:18") {
+				t.Fatalf("declining X declined N, 8 lines from it (err %v):\n%s", err, got)
+			}
+		})
+	}
 }
 
 // Ship knows a pre-push finding across reads by its file and nearby line,
@@ -1807,7 +1914,8 @@ func TestScenarioShipRefusesUnreviewed(t *testing.T) {
 		if err != nil || !pushed(w, bead) {
 			t.Fatalf("a declined P1 still stopped the push: %v\n%s", err, got)
 		}
-		if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nopus, $0.24: 1 findings, 0 fixed, 1 declined\nrated medium: snipe scores it 0.30 and it changes 102 lines of code\n- declined P1 cmd/x.go:2 the gate leaks: it is closed by the caller\n") || strings.Contains(c, "gone") {
+		if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nopus, $0.24: 1 findings, 0 fixed, 1 declined\nrated medium: snipe scores it 0.30 and it changes 102 lines of code\ngemini did not read: ") || // no dispatch plugin
+			!strings.Contains(c, "\n- declined P1 cmd/x.go:2 the gate leaks: it is closed by the caller\n") || strings.Contains(c, "gone") {
 			t.Errorf("the body lacks the rating, the declined finding and its why, or keeps a dropped one; calls:\n%s", c)
 		}
 	})

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -38,6 +39,8 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		Read    string                `json:"Read"`    // the commit the last read reached
 		Rounds  int                   `json:"Rounds"`  // the reads that ran
 		Section string                `json:"Section"` // the last read's section
+		P3s     []finding             `json:"P3s"`     // the Gemini read's P3s
+		Gemini  bool                  `json:"Gemini"`  // Gemini's last read finished
 	}
 	if readJSON(answered, &st) != nil {
 		n, _ := os.ReadFile(answered)
@@ -102,44 +105,52 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		}
 	}
 	st.Read = head
-	still := make([]bool, len(st.Seen)) // whether this read found it again
 	var found, listed strings.Builder
-	for _, f := range rd.findings {
-		at := fmt.Sprintf("%s %s:%d %s", f.Severity, f.Path, f.Line, f.Title)
+	gem, unread := st.P3s, r.since == "" // Gemini reads a medium or high branch once, and again after a rebase or a failed read; its P3s are listed each read, and its open findings stand on a whole read it did not make
+	if lvl, _, _ := strings.Cut(rd.rating, ":"); (lvl == levelMedium || lvl == levelHigh) && (!st.Gemini || unread) {
+		gctx, cancel := context.WithTimeout(ctx, reviewWait)
+		defer cancel()
+		consult := cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), os.Getenv("HOME")+"/.claude") + "/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh"
+		g, err := r.readBy(gctx, reader{name: geminiName, model: geminiName, ext: ".gemini", argv: []string{consult, "--job", "pre-push", "--agent", "gemini", "--base", r.Base}, answer: func(out io.Reader) (string, float64) {
+			b, _ := io.ReadAll(out)
+			if strings.TrimSpace(string(b)) == "" { // consult that never started, or stopped before it printed, reached no Gemini
+				return "", 0
+			}
+			return string(b), 0.50 // an estimate: consult reports no cost
+		}})
+		st.Modes[geminiName] = &modeReads{Spent: g.cost + cmp.Or(st.Modes[geminiName], &modeReads{}).Spent} // a read that ran is priced, finished or not
+		if st.Gemini = err == nil; err != nil {
+			fmt.Fprintf(&listed, "gemini did not read: %s\n", oneLine(err.Error()))
+		} else {
+			unread, gem, st.P3s = false, g.findings, slices.DeleteFunc(slices.Clone(g.findings), finding.blocks)
+		}
+	}
+	hits := map[int][][3]string{} // this read's reports of each seen finding (where, what, its failing test): one a reader, so both readers' reports of one finding count once for each
+	for n, f := range append(slices.Clone(rd.findings), gem...) {
+		mark, at := mark, fmt.Sprintf("%s %s:%d %s", f.Severity, f.Path, f.Line, f.Title)
+		if n >= len(rd.findings) {
+			mark, at = geminiName, geminiName+" "+at
+		}
 		if !f.blocks() {
 			count([]string{mark}, 1, 0, 0)
 			fmt.Fprintf(&listed, "- %s\n", at)
 			continue
 		}
-		i := slices.IndexFunc(st.Seen, func(e seen) bool { return e.is(f) })
-		if i >= 0 && i < len(still) {
-			still[i] = true
-		}
+		i := slices.IndexFunc(st.Seen, func(e seen) bool { return e.is(f) && !slices.Contains(e.now, mark) })
 		if i < 0 {
 			i, st.Seen = len(st.Seen), append(st.Seen, seen{Path: f.Path})
 		}
 		e := &st.Seen[i]
 		e.Line, e.Severity = f.Line, f.Severity // lines shift with each fix
-		e.Open = true
 		e.Failing = e.Failing || rd.proved && f.Failing != ""
+		e.now = append(e.now, mark)
 		if !slices.Contains(e.By, mark) {
 			e.By = append(e.By, mark)
 		}
-		count(e.By, 1, 0, 0)
 		if !slices.Contains(e.Titles, f.Title) {
 			e.Titles = append(e.Titles, f.Title)
 		}
-		if why, ok := s.declined(e.Titles...); ok {
-			count(e.By, 0, 0, 1)
-			e.Open = false
-			fmt.Fprintf(&listed, "- declined %s: %s\n", at, why)
-		} else {
-			refused = true
-			fmt.Fprintf(&found, "%s\n  %s\n", at, f.Body)
-			if f.Failing != "" {
-				fmt.Fprintf(&found, "  failing test: %s\n", oneLine(f.Failing))
-			}
-		}
+		hits[i] = append(hits[i], [3]string{at, f.Body, f.Failing})
 	}
 	// A later read does not see a file no commit touched, so a finding left
 	// open there stands, printed or not (R26).
@@ -150,24 +161,33 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 			touched[strings.TrimSpace(name)] = true
 		}
 	}
-	for i, again := range still {
-		e := &st.Seen[i]
+	for i := range st.Seen {
+		e, hs := &st.Seen[i], hits[i]
 		switch {
-		case again:
-		case r.since != "" && e.Open && !touched[e.Path]:
-			count(e.By, 1, 0, 0)
-			at := fmt.Sprintf("%s:%d %s", e.Path, e.Line, e.Titles[len(e.Titles)-1])
-			if why, ok := s.declined(e.Titles...); ok {
-				count(e.By, 0, 0, 1)
-				e.Open = false
-				fmt.Fprintf(&listed, "- declined %s: %s\n", at, why)
-			} else {
-				refused = true
-				fmt.Fprintf(&found, "%s\n  an earlier read found it and no commit since touched its file\n", at)
-			}
+		case hs != nil:
+		case e.Open && (r.since != "" && !touched[e.Path] || unread && slices.Equal(e.By, []string{geminiName})):
+			hs = [][3]string{{fmt.Sprintf("%s:%d %s", e.Path, e.Line, e.Titles[len(e.Titles)-1]), "an earlier read found it, and no read since could find it gone"}}
 		default:
 			e.Open = false
 			count(e.By, 1, 1, 0)
+			continue
+		}
+		count(e.By, 1, 0, 0)
+		why, declined := s.declined(e.Titles...)
+		e.Open = !declined
+		if declined {
+			count(e.By, 0, 0, 1)
+		}
+		for _, h := range hs {
+			if declined {
+				fmt.Fprintf(&listed, "- declined %s: %s\n", h[0], why)
+				continue
+			}
+			refused = true
+			fmt.Fprintf(&found, "%s\n  %s\n", h[0], h[1])
+			if h[2] != "" {
+				fmt.Fprintf(&found, "  failing test: %s\n", oneLine(h[2]))
+			}
 		}
 	}
 	judged, unmet := s.judged(clauses, rd.verdicts)
@@ -176,9 +196,9 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		listed.WriteString("read-only, no scratch copy: " + rd.readOnly + "\n")
 	}
 	var modes strings.Builder
-	for _, m := range []string{proofMark, ""} {
+	for _, m := range []string{proofMark, "", geminiName} {
 		c := st.Modes[m]
-		if c == nil {
+		if c == nil || c.Spent == 0 { // a read that cost nothing read nothing: consult absent
 			continue
 		}
 		fmt.Fprintf(&modes, "%s%s, $%.2f: %d findings, %d fixed, %d declined", c.Model, m, c.Spent, c.found, c.fixed, c.declined)
@@ -267,10 +287,11 @@ type seen struct {
 	Open     bool     `json:"Open"`    // the last read found it
 	Failing  bool     `json:"Failing"` // a read proved it with a failing test
 	By       []string `json:"By"`      // the modes whose reads found it (modeReads); it counts in each
+	now      []string // the modes that report it in this read; a mode's second finding near it is another
 }
 
 // is reports whether f is the finding e: in its file, within 10 lines.
-// Its limit: two findings within 10 lines of each other in one file are one.
+// Its limit: two readers' or two reads' findings within 10 lines in one file are one.
 func (e seen) is(f finding) bool { return e.Path == f.Path && max(e.Line-f.Line, f.Line-e.Line) <= 10 }
 
 // declined is the why of the --despite that names one of titles, if one does.
