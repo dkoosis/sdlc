@@ -197,7 +197,7 @@ func (s state) next() step {
 	for i := range s.open {
 		b := s.open[i]
 		if p := prFor(s.elsewhere, b.ID); p != nil {
-			return step{stage: "ship", do: "wait for " + p.ref() + ": " + p.Title, why: "it ships " + b.ID + " from another repo, so it is reviewed and merged there"}
+			return step{stage: stageShip, do: "wait for " + p.ref() + ": " + p.Title, why: "it ships " + b.ID + " from another repo, so it is reviewed and merged there"}
 		}
 	}
 	if len(s.open) > 0 {

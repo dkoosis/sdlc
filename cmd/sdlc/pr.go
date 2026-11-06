@@ -165,7 +165,7 @@ var waitRules = [...]waitRule{
 		if strings.HasPrefix(p.weight(), "snipe could not") && p.codeLines() > 0 {
 			why += "; " + p.weight()
 		}
-		return step{stage: "ship", do: "merge #" + n + ": sdlc merge " + n, why: why}
+		return step{stage: stageShip, do: "merge #" + n + ": sdlc merge " + n, why: why}
 	}},
 	onDraft: {sweep: "skip", step: func(_ pr, n string, _ bot, _ string) step {
 		return step{stage: stageBuild, do: "finish #" + n + " and mark it ready: gh pr ready " + n, why: "#" + n + " is a draft, and GitHub merges no draft"}
