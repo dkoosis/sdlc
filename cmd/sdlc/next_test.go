@@ -124,15 +124,6 @@ func TestCounts(t *testing.T) {
 	}
 }
 
-// A handoff splits at its own next, however it spells it.
-func TestCutNext(t *testing.T) {
-	for _, text := range []string{"handoff: built it; next: ship", "handoff: built it. Next: ship", "handoff: built it; NEXT: ship"} {
-		if before, next := cutNext(text); before != "handoff: built it" || next != "ship" {
-			t.Errorf("cutNext(%q) = %q, %q", text, before, next)
-		}
-	}
-}
-
 // Every sdlc skill a step names has its folder under skills/, so the banner
 // never points at a recipe that is not there. A skill from another plugin
 // is named by its plugin and not checked here.
