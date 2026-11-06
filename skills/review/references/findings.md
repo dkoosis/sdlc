@@ -27,7 +27,7 @@ room. An escape's sdlc fix edits this in its PR; wrap catches the rest.
 - A step reported or run before what it depends on.
 - A fixed time limit on growing work; a phase's timeout around the loop; a child watched only by total time; a human step in a call the host can cut.
 - A child left in the caller's group, unwaited, or outliving its hold.
-- A gate that varies with machine load or network latency.
+- A gate that varies with machine load or latency.
 
 ## Half-done work and other people's edits
 
@@ -42,10 +42,10 @@ room. An escape's sdlc fix edits this in its PR; wrap catches the rest.
 
 - A fix at one site where the flaw reaches peers, upstream, or a whole class; a dropped output a reader still waits on.
 - A switch whose default is the action, not the hold; a gate missing a state GitHub enforces.
-- A cap kept per pass, not across them; a cap hit reported as success.
+- A cap per pass, not across them; a cap hit reported as success.
 - A check that warns where it should refuse, or refuses its own use case; a skip flag on paths that cannot prove a person answered.
 - A guard trusting a variable's source: `$tmp` after a failed `mktemp`.
-- A fallback or path skipping a required step or safety check.
+- A fallback or second path skipping a required or safety step.
 - Searching one of two lists an event lands in; a one-level rollup.
 - A rule run on names or words the structure or language fixes.
 - Identity by position or a reused key; a key coarser than its owner; an empty id meaning all; a lookup tied to one harness or a local copy.
@@ -66,7 +66,7 @@ room. An escape's sdlc fix edits this in its PR; wrap catches the rest.
 - User text passed to a flag-parsing command without `--`.
 - An unquoted shell path; `$([[ -f x ]] && …)` under `set -e`.
 - A hand-written scanner where a parser exists, or knowing one layout; a format's syntax read as one scalar, or a list rebuilt from plain items.
-- A secret written to a file before its mode is set.
+- A secret written before its file mode is set.
 - A schema or lint rule that admits a shape no writer produces.
 - A count with no lower bound; an escape missing the escape character.
 - A check on the resolved path, missing the symlink it should refuse.
@@ -81,6 +81,6 @@ room. An escape's sdlc fix edits this in its PR; wrap catches the rest.
 - A warning on no data; one warnings list for log and person; a failure that reaches only a log.
 - A claim or help line a change made false.
 - A fixed-width clip that cuts off the point; nanoseconds printed.
-- One layer's or flow's words shown in another's; raw detail shown to a person.
+- One layer's error shown as another's; one flow's words in another; raw internal detail shown to a person.
 - The project's term replaced at some sites only.
-- A status shown passing for a check that did not run, or claiming more than its source sees; a headline built from two inputs.
+- A status passing for a check that did not run, or claiming more than its source sees; a headline built from two inputs.
