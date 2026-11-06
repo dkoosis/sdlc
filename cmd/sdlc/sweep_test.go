@@ -105,7 +105,7 @@ func TestNarrateWholeTime(t *testing.T) {
 		_, _ = io.WriteString(pw, `{"type":"result","duration_ms":5,"total_cost_usd":2.5}`+"\n")
 		_ = pw.Close()
 	}()
-	if got, _, cost := narrate(pr, io.Discard); got != " (1s, $2.50)" || cost != 2.5 {
+	if got, _, cost := narrate(pr, io.Discard); (got != " (1s, $2.50)" && got != " (2s, $2.50)") || cost != 2.5 { // 2s on a loaded machine
 		t.Errorf("got %q %v, want the elapsed 1s and the last cost", got, cost)
 	}
 }

@@ -614,7 +614,7 @@ func sdlcOnly(ctx context.Context) (string, error) {
 }
 
 // event is a line of the builder's output: an assistant event carries what
-// it says between tool calls, and the last, the result, how long it ran and
+// it says between tool calls, and the last, the result, its answer and
 // what it cost (field names read from a run on 2026-10-03).
 type event struct {
 	Type    string `json:"type"`
