@@ -601,17 +601,21 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		_, _ = fmt.Sscan(string(n), new(int), &st.Spent) // an older file holds a count and the cost
 	}
 	if st.Rounds >= reviewRounds {
-		var open strings.Builder
+		var open, declined strings.Builder
 		for _, e := range st.Seen {
 			at := fmt.Sprintf("%s:%d %s: %s", e.Path, e.Line, cmp.Or(e.Severity, "P2"), e.Titles[len(e.Titles)-1])
 			if why, ok := s.declined(e.Titles...); ok && e.Open {
-				fmt.Fprintf(&open, "- declined %s: %s\n", at, why)
+				fmt.Fprintf(&declined, "- declined %s: %s\n", at, why)
 			} else if e.Open {
 				fmt.Fprintf(&open, "- open %s\n", at)
 			}
 		}
+		section = st.Section + declined.String()
+		if open.Len() > 0 { // routed as if no pre-push review ran (prePushed)
+			section += capOpen + "\n" + open.String()
+		}
 		said = fmt.Sprintf("not reviewed: %d rounds ran on %s, so the PR lists what is open\n", st.Rounds, branch)
-		return st.Section + fmt.Sprintf("no read: the cap of %d rounds ran; still open:\n", reviewRounds) + open.String(), said + open.String(), false, true
+		return section, said + open.String(), false, true
 	}
 	r := Review{Base: "origin/main", branch: branch, clauses: clauses, vault: s.vault, proving: true}
 	if st.Read != "" {
@@ -758,6 +762,10 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 // reviewRounds is the pre-push reads a branch gets: a builder stops looping
 // in review, and its PR's reviewer reads what is still open.
 const reviewRounds = 2
+
+// capOpen heads the findings a capped ship leaves open, which a PR's reviewer
+// must read.
+const capOpen = "still open after the cap of two pre-push reviews:"
 
 // proofMark follows the model on the section's line for reads in a scratch
 // copy, so --outcomes counts those reads apart (proofReader).

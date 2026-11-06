@@ -95,6 +95,7 @@ func TestReviewer(t *testing.T) {
 		{"on dk's row, with code: the PR's turn", pr{Number: 7, Files: []file{{Path: "Makefile", Additions: 4}}}, nil, "copilot"},
 		{"no score, with code: medium, the PR's turn", pr{Number: 4, Files: code(400)}, nil, "cubic"},
 		{"low, pre-push review: no one", pr{Number: 4, Score: new(0.1), Files: code(25), Body: prePushBody}, nil, ""},
+		{"low, pre-push review capped with a P2 open: claude", pr{Number: 4, Score: new(0.1), Files: code(25), Body: prePushBody + capOpen + "\n- open cmd/x.go:2 P2: a leak\n"}, nil, "claude"},
 		{"medium, pre-push review, a bot free: the PR's turn", pr{Number: 4, Score: new(0.3), Files: code(101), Body: prePushBody}, nil, "cubic"},
 		{"medium, pre-push named only in prose, every bot benched: claude", pr{Number: 4, Score: new(0.3), Files: code(101), Body: "Ship writes the ## Pre-push review section."}, all, "claude"},
 		{"medium, pre-push review did not run, every bot benched: claude", pr{Number: 4, Score: new(0.3), Files: code(101), Body: "Did it.\n\n## Pre-push review\n\nreview did not run: claude printed no findings to read\nrated medium\n"}, all, "claude"}, //nolint:dupword // pinned output text

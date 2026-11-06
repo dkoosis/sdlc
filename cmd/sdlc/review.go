@@ -426,10 +426,10 @@ func reviewer(p pr, benched map[string]bool) string {
 }
 
 // prePushed is whether p's body has the line a pre-push review that ran
-// writes (prePush, Ship.review). A PR opened by hand has none, nor does
-// one whose review did not run.
+// writes (prePush, Ship.review), with no finding left open past the cap
+// (capOpen). A PR opened by hand has none, nor does one whose review did not run.
 func prePushed(p pr) bool {
-	return prePush.MatchString(p.Body)
+	return prePush.MatchString(p.Body) && !strings.Contains(p.Body, capOpen)
 }
 
 // awaits is the bot p still needs a review from, and whether it has been
