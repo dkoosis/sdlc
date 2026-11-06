@@ -81,8 +81,7 @@ func (s Sweep) replayGate(ctx context.Context, out io.Writer, head string, p pr)
 		case "missed":
 			return said, ran, "the replay of " + id + " missed its criteria at its head; push a fix and the sweep replays it"
 		}
-		limit := s.Replay.Round(time.Second)
-		if err := write(out, head+"replaying "+id+", limit "+limit.String()+"\n"); err != nil {
+		if err := write(out, head+"replaying "+id+", limit "+limitText(s.Replay)+"\n"); err != nil {
 			return said, ran, err.Error()
 		}
 		at, reading, met, err := s.replay(ctx, p, cmd)
@@ -99,58 +98,42 @@ func (s Sweep) replayGate(ctx context.Context, out io.Writer, head string, p pr)
 			return said, ran, "the replay of " + id + " " + verdict + " its criteria, but its reading is not posted: " + err.Error()
 		}
 		if !met {
-			return said, ran, "the replay of " + id + " missed its criteria: " + finalLine(reading)
+			return said, ran, "the replay of " + id + " missed its criteria: " + tail(reading, 1)
 		}
 		said = append(said, "replay of "+id+" met")
 	}
 	return said, ran, ""
 }
 
-// unmetReplay is the first bead p closes that names a replay with no met
-// reading at p's head, read with bd, as sdlc merge runs no replay. A bead
-// it cannot read is an error: its replay is unknown.
-func unmetReplay(ctx context.Context, p pr) (string, error) {
-	for _, id := range closes(p.Body) {
-		b, err := readBead(ctx, id)
-		if err != nil {
-			return "", errors.New("its bead " + id + " not read for a replay: " + err.Error())
-		}
-		if replayOf(b) != "" && lastReading(p, id) != "met" {
-			return id, nil
-		}
-	}
-	return "", nil
-}
-
-// unreplayed is unmetReplay from the beads the banner has read, all. A bead
-// not among them, as one of the repo beside this one (sdlc-qzd0), is read
-// with readBead, as merge reads it; one it cannot read is left to merge's
-// refusal, which names the error.
-func unreplayed(ctx context.Context, p pr, all []bead) string {
+// unreplayed is the first bead p closes that names a replay with no met
+// reading at p's head, as sdlc merge runs no replay. Each bead is taken from
+// all, the beads the banner has read, else read with readBead, as one of the
+// repo beside this one (sdlc-qzd0). A bead it cannot read is passed over and
+// its error, the first, returned: its replay is unknown.
+func unreplayed(ctx context.Context, p pr, all []bead) (string, error) {
+	var first error
 	for _, id := range closes(p.Body) {
 		var b bead
 		if i := slices.IndexFunc(all, func(b bead) bool { return b.ID == id }); i >= 0 {
 			b = all[i]
 		} else if read, err := readBead(ctx, id); err == nil {
 			b = read
+		} else if first == nil {
+			first = errors.New("its bead " + id + " not read for a replay: " + err.Error())
 		}
 		if replayOf(b) != "" && lastReading(p, id) != "met" {
-			return id
+			return id, first
 		}
 	}
-	return ""
+	return "", first
 }
-
-// shownNotHere is bd show's word for a bead this checkout does not hold,
-// besides close's (notHere).
-var shownNotHere = regexp.MustCompile(`Issue \S+ not found`)
 
 // readBead reads bead id here, else in the repo beside this one that holds
 // it, as a PR in one repo can close another's bead (sdlc-qzd0).
 func readBead(ctx context.Context, id string) (bead, error) {
 	var bs []bead
 	err := bdJSON(ctx, &bs, "show", id)
-	if err != nil && (notHere.MatchString(err.Error()) || shownNotHere.MatchString(err.Error())) {
+	if err != nil && (notHere.MatchString(err.Error())) {
 		if dir := beadHome(ctx, id); dir != "" {
 			err = bdJSON(ctx, &bs, "-C", dir, "show", id)
 		}
@@ -212,35 +195,19 @@ func (s Sweep) replay(ctx context.Context, p pr, cmd string) (at, reading string
 	if err != nil {
 		return "", "", false, err
 	}
-	reading = lastLines(string(output), 10)
+	reading = tail(strings.TrimRight(string(output), " \t\r\n"), 10)
 	var exit *exec.ExitError
 	switch {
 	case ctx.Err() != nil:
 		return "", "", false, ctx.Err()
 	case run.Err() != nil:
-		return at, strings.TrimSpace(reading + "\nstopped at its limit, " + s.Replay.Round(time.Second).String()), false, nil
+		return at, strings.TrimSpace(reading + "\nstopped at its limit, " + limitText(s.Replay)), false, nil
 	case errors.As(runErr, &exit):
 		return at, reading, false, nil
 	case runErr != nil:
 		return "", "", false, runErr
 	}
 	return at, reading, true, nil
-}
-
-// lastLines is the last n non-blank lines of text.
-func lastLines(text string, n int) string {
-	var lines []string
-	for line := range strings.Lines(text) {
-		if line = strings.TrimRight(line, " \t\r\n"); line != "" {
-			lines = append(lines, line)
-		}
-	}
-	return strings.Join(lines[max(len(lines)-n, 0):], "\n")
-}
-
-// finalLine is the last line of text.
-func finalLine(text string) string {
-	return text[strings.LastIndex(text, "\n")+1:]
 }
 
 // shortSHA is a commit's first seven characters.

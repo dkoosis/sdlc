@@ -341,7 +341,7 @@ func report(ctx context.Context, star link) (view, error) {
 	v.aside = reviewNotes(v.prs, time.Now())
 	s.prs, s.elsewhere, s.benched, s.red = v.prs, g.elsewhere, benched(time.Now()), g.red // after reviewNotes benches silences
 	for i := range s.prs {
-		s.prs[i].Unreplayed = unreplayed(ctx, s.prs[i], bs.all)
+		s.prs[i].Unreplayed, _ = unreplayed(ctx, s.prs[i], bs.all)
 	}
 	if g.note == "" {
 		readThreads(ctx, s.prs, s.benched)

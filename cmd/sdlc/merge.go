@@ -71,7 +71,7 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 	checkQuotas(ctx, time.Now())
 	benchNotices(p, time.Now())
 	benchSilences(p, time.Now())
-	unmet, uerr := unmetReplay(ctx, p)
+	unmet, uerr := unreplayed(ctx, p, nil)
 	p.Unreplayed = unmet
 	_, _, reason := waitsOn(p, threads, benched(time.Now()))
 	if p.State == "CLOSED" {
@@ -282,9 +282,9 @@ func closeBead(ctx context.Context, p pr, id string) error {
 	return nil
 }
 
-// notHere is bd's refusal to close a bead this checkout does not hold: its
-// bd has no such bead, or the checkout has no bd at all.
-var notHere = regexp.MustCompile(`no issue found matching|no beads database found`)
+// notHere is bd's refusal to close or show a bead this checkout does not
+// hold: its bd has no such bead, or the checkout has no bd at all.
+var notHere = regexp.MustCompile(`no issue found matching|no beads database found|Issue \S+ not found`)
 
 // closeIn closes id with bd in dir, "" for this checkout, retrying in the
 // holder's name when a claim refuses it.
