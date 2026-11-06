@@ -157,7 +157,7 @@ func newEscapes(ctx context.Context, root, since string) string {
 	if root == "" {
 		return ""
 	}
-	last := filepath.Join(stateDir(), "wrap", strings.ReplaceAll(root, "/", "-"))
+	last := wrapPath(root)
 	if b, err := os.ReadFile(last); err == nil {
 		since = strings.TrimSpace(string(b))
 	}

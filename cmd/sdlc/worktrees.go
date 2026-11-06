@@ -1,0 +1,111 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+)
+
+// leftChanges says whether the checkout at dir has uncommitted changes. It
+// asks git even once ctx is cancelled, and a status git cannot give counts
+// as changes.
+func leftChanges(ctx context.Context, dir string) bool {
+	dirty, err := command(context.WithoutCancel(ctx), "git", "-C", dir, "status", "--porcelain", "--untracked-files=no")
+	return err != nil || dirty != ""
+}
+
+// checkedOut is the worktree branch is checked out in, "" when none.
+func checkedOut(ctx context.Context, branch string) (string, error) {
+	list, err := command(ctx, "git", "worktree", "list", "--porcelain")
+	for wt := range strings.SplitSeq(list, "\n\n") {
+		if slices.Contains(strings.Split(wt, "\n"), "branch refs/heads/"+branch) {
+			path, _, _ := strings.Cut(strings.TrimPrefix(wt, "worktree "), "\n")
+			return path, nil
+		}
+	}
+	return "", err
+}
+
+// worktreeDir is .claude/worktrees/name at the main checkout's root.
+func worktreeDir(ctx context.Context, name string) (string, error) {
+	common, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	return filepath.Join(filepath.Dir(common), ".claude", "worktrees", name), err
+}
+
+// markSwept adds dir to sweptPath's list, under the lock unmarkSwept takes.
+func markSwept(dir string) error {
+	held, err := lock("swept", syscall.LOCK_EX)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = held.Close() }()
+	_ = os.MkdirAll(filepath.Dir(sweptPath()), 0o755) // OpenFile says why if it failed
+	f, err := os.OpenFile(sweptPath(), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(dir + "\n")
+	return errors.Join(err, f.Close())
+}
+
+// unmarkSwept takes dir off sweptPath's list. It rewrites the list, so it
+// holds the lock markSwept takes and drops no line a sweep adds meanwhile.
+func unmarkSwept(dir string) error {
+	held, err := lock("swept", syscall.LOCK_EX)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = held.Close() }()
+	b, err := os.ReadFile(sweptPath())
+	if err != nil {
+		return nil // no list, so nothing to take off
+	}
+	keep := slices.DeleteFunc(strings.Split(string(b), "\n"), func(l string) bool { return l == dir })
+	return os.WriteFile(sweptPath(), []byte(strings.Join(keep, "\n")), 0o600) //nolint:gosec // sweptPath is sdlc's own state file
+}
+
+// swept says whether a sweep made the worktree at dir.
+func swept(dir string) bool {
+	b, _ := os.ReadFile(sweptPath())
+	return slices.Contains(strings.Split(string(b), "\n"), dir)
+}
+
+// worktree is .claude/worktrees/name at the main checkout's root, where a
+// builder works, so a sweep never moves the main checkout's branch or
+// files (sdlc-i5kk.1). It is made detached at ref, fetched from origin.
+// One already there is used again: a detached one moves to ref, as a
+// check reads main's code; one on a branch stays for sdlc start, which
+// takes up its commits, and a builder's sdlc start makes its branch here. One with uncommitted changes is left for dk.
+func worktree(ctx context.Context, name, ref string) (string, error) {
+	dir, err := worktreeDir(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	// FETCH_HEAD is the main checkout's, which another sweep's fetch may
+	// overwrite before it is read; the ref named for ref is ref's alone
+	track := "refs/remotes/origin/" + ref
+	if _, err := command(ctx, "git", "fetch", "-q", "origin", "+"+ref+":"+track); err != nil {
+		return "", err
+	}
+	at, err := command(ctx, "git", "rev-parse", track)
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(dir); err != nil {
+		if _, err = command(ctx, "git", "worktree", "add", "-q", "--detach", dir, at); err != nil {
+			return "", err
+		}
+		return dir, markSwept(dir)
+	}
+	if leftChanges(ctx, dir) {
+		return "", errors.New(dir + " has uncommitted changes")
+	}
+	if on, _ := command(ctx, "git", "-C", dir, "branch", "--show-current"); on == "" {
+		_, err = command(ctx, "git", "-C", dir, "switch", "-q", "--detach", at)
+	}
+	return dir, err
+}

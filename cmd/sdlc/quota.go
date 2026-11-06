@@ -29,15 +29,6 @@ type quota struct {
 	window                  int64
 }
 
-// quotaFile is the record of each vendor read, a line
-// "name<TAB>state<TAB>until<TAB>why<TAB>read at<TAB>used<TAB>resets<TAB>usage page<TAB>window"
-// each, beside benchFile; window is the length in whole seconds of the
-// window used and resets describe, empty when unknown. The banner reads these files, never a vendor;
-// glance draws them.
-func quotaFile() string {
-	return filepath.Join(stateDir(), "quota.tsv")
-}
-
 // checkQuotas reads each bot's plan and usage from its vendor (bot.read)
 // at once, and claude's from its last log, before ship, the
 // sweep or merge asks any, records what each said, and benches a bot out
@@ -150,7 +141,7 @@ func claudeQuota(_ context.Context, b bot, now time.Time) quota {
 	var newest string
 	var at time.Time
 	for _, sub := range []string{"review", "sweep"} {
-		dir := filepath.Join(stateDir(), sub)
+		dir := statePath(sub)
 		entries, _ := os.ReadDir(dir)
 		for _, e := range entries {
 			if info, err := e.Info(); err == nil && strings.HasSuffix(e.Name(), ".log") && info.ModTime().After(at) {
@@ -159,7 +150,7 @@ func claudeQuota(_ context.Context, b bot, now time.Time) quota {
 		}
 	}
 	if newest == "" {
-		q.why = "no headless claude log under " + stateDir() + " yet: the next Claude review or sweep writes one"
+		q.why = "no headless claude log under " + statePath() + " yet: the next Claude review or sweep writes one"
 		return q
 	}
 	data, _ := os.ReadFile(newest)

@@ -1,0 +1,156 @@
+package main
+
+import (
+	"os"
+	"slices"
+	"testing"
+	"time"
+)
+
+// A fix opened before the last 50 PRs but merged after one of them still
+// counts; a bug fix merged before the oldest of them is not a candidate.
+func TestBugFixesOutsidePage(t *testing.T) {
+	merged := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	byID := map[string]bead{"sdlc-b": {ID: "sdlc-b", Type: "bug"}}
+	prs := []pr{{Number: 30, MergedAt: merged}}
+	all := []pr{
+		{Number: 31, MergedAt: merged.Add(time.Hour)},
+		{Number: 5, Title: "fix: old branch", MergedAt: merged.Add(2 * time.Hour), Body: "Closes: sdlc-b"},
+		{Number: 4, Title: "fix: before", MergedAt: merged.Add(-time.Hour), Body: "Closes: sdlc-b"},
+	}
+	fixes := bugFixes(all, prs, byID)
+	got := make([]int, 0, len(fixes))
+	for _, p := range fixes {
+		got = append(got, p.Number)
+	}
+	if !slices.Equal(got, []int{5}) {
+		t.Errorf("got %v, want [5]", got)
+	}
+}
+
+// A fix is a later merged PR titled fix: …, whether or not it closes a bug
+// bead (#9, #10), or one that closes a bug bead under another type (#11);
+// a feat: PR closing a task is not (#8). A fix blames only a PR merged
+// within 30 days before it: #12 blames #3, merged 10 days before, and #13,
+// 40 days after #3, blames none.
+func TestBugFixesByTitle(t *testing.T) {
+	merged := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	byID := map[string]bead{"sdlc-a": {ID: "sdlc-a", Type: "task"}, "sdlc-b": {ID: "sdlc-b", Type: "bug"}}
+	prs := []pr{
+		{Number: 11, Title: "refactor: the bug", MergedAt: merged.Add(3 * time.Hour), Body: "Closes: sdlc-b"},
+		{Number: 10, Title: "fix: follow-on", MergedAt: merged.Add(2 * time.Hour), Body: "Closes: sdlc-a"},
+		{Number: 9, Title: "fix: no bead", MergedAt: merged.Add(time.Hour)},
+		{Number: 8, Title: "feat: more", MergedAt: merged.Add(time.Hour), Body: "Closes: sdlc-a"},
+		{Number: 3, Title: "feat: a", MergedAt: merged},
+	}
+	var got []int
+	for _, p := range bugFixes(prs, prs, byID) {
+		got = append(got, p.Number)
+	}
+	if !slices.Equal(got, []int{11, 10, 9}) {
+		t.Errorf("bugFixes = %v, want [11 10 9]", got)
+	}
+	fixes := []fix{
+		{number: 12, at: merged.AddDate(0, 0, 10), wrote: []string{"(#3)"}},
+		{number: 13, at: merged.AddDate(0, 0, 40), wrote: []string{"(#3)"}},
+	}
+	if got := blamed(prs, fixes); !slices.Equal(got, []escape{{12, 3}}) {
+		t.Errorf("blamed = %v, want [{12 3}]", got)
+	}
+}
+
+func TestMergedAs(t *testing.T) {
+	if m := mergedAs.FindStringSubmatch("fix: wrap leaves alone a worktree (#193)"); len(m) < 2 || m[1] != "(#193)" {
+		t.Errorf("got %v, want (#193)", m)
+	}
+}
+
+// changed reads the old lines a diff changes or removes, from git's -U0 and
+// from GitHub's, with 3 lines of context: a run of added lines is a hunk of
+// 0 lines after the line it follows, and a new file changes no old line.
+func TestChanged(t *testing.T) {
+	diff := "--- a/README.md\n+++ b/README.md\n@@ -14 +14 @@ x\n-a\n+b\n@@ -20,3 +20,0 @@\n-c\n-d\n-e\n@@ -30,0 +31,2 @@\n+f\n+g\n" +
+		"--- a/ctx.go\n+++ b/ctx.go\n@@ -10,7 +10,8 @@\n a\n b\n c\n-d\n+D\n+E\n e\n f\n g\n" +
+		"--- /dev/null\n+++ b/new.go\n@@ -0,0 +1 @@\n+n\n"
+	got := changed(diff, nil)
+	want := map[string][]hunk{"README.md": {{14, 1}, {20, 3}, {30, 0}}, "ctx.go": {{13, 1}}}
+	if len(got) != 2 || !slices.Equal(got["README.md"], want["README.md"]) || !slices.Equal(got["ctx.go"], want["ctx.go"]) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestWroteBy(t *testing.T) {
+	blame := "592eb 1 1 2\nauthor dk\nsummary feat: a thing (#3)\nfilename x\n\tline\n592eb 2 2\n\tline\nabcde 5 5 1\nsummary fix: no PR\n\tline\n"
+	m := wroteBy.FindAllStringSubmatch(blame, -1)
+	if len(m) != 1 || m[0][1] != "(#3)" {
+		t.Errorf("got %v, want one match, (#3)", m)
+	}
+}
+
+// A bug fix blames, SZZ style, the PR that wrote a code line it deleted
+// or changed: #3 deletes a line #1 wrote; in the same fix it reindents a
+// line, rewords a comment and changes a test, all #2's, changes a line of
+// README.md and SPEC.md and a skill's heading #6 wrote, all docs, as any
+// markdown is (dk, 2026-10-27), and bumps plugin.json's version, which
+// blame no one. Each blamed pair is listed, and counts against each reviewer of the
+// blamed PR, merged within 30 days before the fix (#5 blames #1 40 days
+// late, so not), beside the findings it got addressed.
+func TestEscapes(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("GIT_CONFIG_GLOBAL", gitConfig)
+	commit := func(subject string, files map[string]string) {
+		for path, s := range files {
+			must(t, os.WriteFile(path, []byte(s), 0o644))
+		}
+		for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", subject}} {
+			_, err := command(t.Context(), "git", args...)
+			must(t, err)
+		}
+	}
+	_, err := command(t.Context(), "git", "init", "-q", "-b", "main")
+	must(t, err)
+	must(t, os.MkdirAll("skills/x", 0o755))
+	commit("docs: start (#0)", map[string]string{"README.md": "# a\n\nIt does a.\n", "SPEC.md": "R1 a.\n"})
+	commit("feat: a (#1)", map[string]string{"a.go": "package a\n\nfunc A() int {\n\tx := 1\n\treturn x\n}\n"})
+	commit("feat: b (#2)", map[string]string{
+		"b.go":        "package a\n\n// B is two.\nfunc B() int {\n\treturn 2\n}\n",
+		"b_test.go":   "package a\n\nvar y = 1\n",
+		"b.test.ts":   "const y = 1;\n",
+		"plugin.json": "{\n  \"name\": \"b\",\n  \"version\": \"0.1.0\"\n}\n",
+	})
+	commit("feat: skill (#6)", map[string]string{"skills/x/SKILL.md": "# x\n\n## Steps\n\n1. Do x.\n"})
+	commit("fix: a (#3)", map[string]string{
+		"a.go":              "package a\n\nfunc A() int {\n\treturn 3\n}\n",
+		"b.go":              "package a\n\n// B is 2.\nfunc B() int {\n    return 2\n}\n",
+		"b_test.go":         "package a\n\nvar y = 2\n",
+		"b.test.ts":         "const y = 2;\n",
+		"skills/x/SKILL.md": "# x\n\n## Then\n\n1. Do x.\n",
+		"README.md":         "# a\n\nIt does b.\n",
+		"SPEC.md":           "R1 b.\n",
+		"plugin.json":       "{\n  \"name\": \"b\",\n  \"version\": \"0.1.1\"\n}\n",
+	})
+	day := func(d int) time.Time { return time.Date(2026, 9, d, 0, 0, 0, 0, time.UTC) }
+	fixes, err := readFixes(t.Context(), []pr{{Number: 3, Title: "fix: a", MergedAt: day(10)}})
+	must(t, err)
+	if len(fixes) != 1 || !slices.Equal(fixes[0].wrote, []string{"(#1)"}) {
+		t.Fatalf("readFixes = %+v, want #3 to blame #1 alone", fixes)
+	}
+	fixes = append(fixes, fix{number: 5, at: day(1).AddDate(0, 0, 40), wrote: []string{"(#1)"}})
+	by := func(login string) []say {
+		s := say{}
+		s.Author.Login = login
+		return []say{s}
+	}
+	prs := []pr{
+		{Number: 1, MergedAt: day(1), Reviews: by("cubic-dev-ai"), Body: "## Pre-push review\n\nsonnet, $0.10: 1 findings, 1 fixed, 0 declined\n"},
+		{Number: 2, MergedAt: day(2), Reviews: by("cubic-dev-ai")},
+		{Number: 4, MergedAt: day(3)},
+	}
+	want := "fix #3 blames #1\n" +
+		"cubic escape ratio: 2 addressed of 3, 1 escaped, on 2 reviewed PRs\n" +
+		"pre-push escape ratio: 1 addressed of 2, 1 escaped, on 1 reviewed PRs\n" +
+		"no reviewer: 0 escaped, on 1 PRs\n"
+	if got := escaped(prs, nil, map[string]int{"cubic": 2, "pre-push": 1}, blamed(prs, fixes)); got != want {
+		t.Errorf("escaped =\n%s\nwant\n%s", got, want)
+	}
+}

@@ -1,0 +1,361 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// measure is a North Star line: the measure's name and its value over the
+// last 30 days and over the 30 before, or, in none, why it has no data;
+// note is what the reader should know of how it was counted.
+type measure struct {
+	name        string
+	now, before string
+	none        string
+	note        string
+}
+
+// windows sets now and before to line for the last 30 days (w 0) and the
+// 30 before (w 1); span names the window.
+func (m *measure) windows(line func(w int, span string) string) {
+	m.now, m.before = line(0, "in the last 30 days"), line(1, "in the 30 before")
+}
+
+// starLines is a line for each North Star measure in ms, in its order: its
+// value over the last 30 days and the 30 before, and its note, or why it
+// has no data.
+func starLines(ms ...measure) string {
+	var b strings.Builder
+	for _, m := range ms {
+		if m.none != "" {
+			fmt.Fprintf(&b, "North Star, %s: no data, %s\n", m.name, m.none)
+			continue
+		}
+		fmt.Fprintf(&b, "North Star, %s: %s", m.name, m.now)
+		if m.before != "" {
+			fmt.Fprintf(&b, "; %s", m.before)
+		}
+		if m.note != "" {
+			fmt.Fprintf(&b, "; %s", m.note)
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+// prices is each model's API list price, in dollars a million tokens of
+// input and of output. A cache write costs 1.25 times input, 2 times when
+// cached for an hour, and a cache read 0.1 times. The rates are those
+// Claude Code's own cost-state lines give (2026-10-24).
+var prices = map[string][2]float64{
+	"claude-fable-5-1":          {10, 50},
+	"claude-opus-5-5":           {4, 20},
+	"claude-sonnet-5-5":         {2, 10},
+	"claude-sonnet-5":           {2, 10},
+	"claude-haiku-5-5":          {0.1, 0.5},
+	"claude-haiku-4-5-20251001": {1, 5},
+}
+
+// price is what the usage u of a reply by model costs at the list prices
+// above; 0 for a model not in the table.
+func (u *tokens) price(model string) float64 {
+	p := prices[model]
+	return (float64(u.Input)*p[0] + float64(u.Output)*p[1] + float64(u.Write-u.Cache.Hour)*1.25*p[0] + float64(u.Cache.Hour)*2*p[0] + float64(u.Read)*0.1*p[0]) / 1e6
+}
+
+// gapLimit is the longest gap between a transcript's lines that counts as
+// session time (a session hour, nug 13d7bbac7fe5).
+const gapLimit = 30 * time.Minute
+
+// sessions is what readSessions read of a transcript folder: each
+// transcript, by file, those subagents wrote with them, and how many it
+// could not read.
+type sessions struct {
+	files      []string
+	ts         []transcript
+	unreadable int
+}
+
+// withDK reports whether session i is one dk was in: not a subagent's or a
+// headless claude's.
+func (s sessions) withDK(i int) bool {
+	return !s.ts[i].headless && filepath.Base(filepath.Dir(s.files[i])) != "subagents"
+}
+
+// readSessions reads each transcript in folder, its sessions' subagents
+// with them, last written in the 60 days before now; one it cannot read is
+// skipped and counted.
+func readSessions(folder string, now time.Time) sessions {
+	var s sessions
+	top, _ := filepath.Glob(filepath.Join(folder, "*.jsonl"))
+	subs, _ := filepath.Glob(filepath.Join(folder, "*", "subagents", "*.jsonl"))
+	var files []string
+	for _, f := range append(top, subs...) {
+		fi, err := os.Stat(f)
+		switch {
+		case err != nil || !fi.Mode().IsRegular():
+			s.unreadable++
+		case now.Sub(fi.ModTime()) < 60*24*time.Hour: // older holds no line in either window
+			files = append(files, f)
+		}
+	}
+	ts := make([]transcript, len(files))
+	errs := make([]error, len(files))
+	var wg sync.WaitGroup
+	next := make(chan int)
+	for range runtime.NumCPU() {
+		wg.Go(func() {
+			for i := range next {
+				ts[i], errs[i] = readTranscript(files[i])
+			}
+		})
+	}
+	for i := range files {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	for i, f := range files {
+		if errs[i] != nil {
+			s.unreadable++
+			continue
+		}
+		s.files = append(s.files, f)
+		s.ts = append(s.ts, ts[i])
+	}
+	return s
+}
+
+// window is which 30-day window before now at falls in: 0 the last, 1 the
+// one before, -1 neither.
+func window(at, now time.Time) int {
+	age := now.Sub(at)
+	if age < 0 || age >= 60*24*time.Hour {
+		return -1
+	}
+	return int(age / (30 * 24 * time.Hour))
+}
+
+// valueMeasure is beads closed per session hour and per notional dollar
+// (nug cc1261ad82a6), in the 30 days before now and the 30 before those,
+// over the sessions in s, subagents with them, and the beads in closed. A
+// gap counts in the window of the line that ends it, a reply's tokens in
+// the window of the reply, a bead in that of closed_at. A model not in
+// prices, or a reply with no usage, leaves the dollars with no data, saying
+// why.
+func valueMeasure(s sessions, closed []bead, now time.Time) measure {
+	m := measure{name: "throughput, dk's attention and cost"}
+	var hours, dollars [2]float64
+	var beads [2]int
+	var noDollars []string
+	headless := 0
+	for i := range s.ts {
+		t := &s.ts[i]
+		if t.headless {
+			headless++
+		}
+		slices.SortFunc(t.times, time.Time.Compare)
+		for j := 1; j < len(t.times); j++ {
+			if gap := t.times[j].Sub(t.times[j-1]); gap <= gapLimit {
+				if w := window(t.times[j], now); w >= 0 {
+					hours[w] += gap.Hours()
+				}
+			}
+		}
+		for _, r := range t.replies {
+			w := window(r.at, now)
+			if w < 0 {
+				continue
+			}
+			_, ok := prices[r.model]
+			switch {
+			case r.used == nil:
+				noDollars = append(noDollars, "a reply in "+filepath.Base(s.files[i])+" has no usage")
+			case !ok:
+				noDollars = append(noDollars, "model "+r.model+" is not in the price table")
+			default:
+				dollars[w] += r.used.price(r.model)
+			}
+		}
+	}
+	for ib := range closed {
+		b := &closed[ib]
+		if at, err := time.Parse(time.RFC3339, b.ClosedAt); err == nil {
+			if w := window(at, now); w >= 0 {
+				beads[w]++
+			}
+		}
+	}
+	if hours[0]+hours[1] == 0 {
+		m.none = "no session time in the last 60 days"
+	}
+	noDollars = slices.Compact(slices.Sorted(slices.Values(noDollars)))
+	m.windows(func(w int, span string) string {
+		if hours[w] == 0 {
+			return "no session time " + span
+		}
+		line := fmt.Sprintf("%d beads closed in %.1f session hours, %.2f an hour", beads[w], hours[w], float64(beads[w])/hours[w])
+		if len(noDollars) == 0 && dollars[w] > 0 {
+			line += fmt.Sprintf(", and %.3f a notional dollar ($%.2f notional)", float64(beads[w])/dollars[w], dollars[w])
+		}
+		return line + " " + span
+	})
+	var notes []string
+	if len(noDollars) > 0 {
+		notes = append(notes, "no data for dollars: "+strings.Join(noDollars, ", "))
+	}
+	if s.unreadable > 0 {
+		notes = append(notes, fmt.Sprintf("%d unreadable transcripts skipped", s.unreadable))
+	}
+	if headless > 0 {
+		notes = append(notes, fmt.Sprintf("%d headless sessions counted in their window, as no transcript names the session that started one", headless))
+	}
+	m.note = strings.Join(notes, "; ")
+	return m
+}
+
+// asksMeasure is dk's replies, and the share of them that only confirmed
+// the recommendation before them, in the 30 days before now and the 30
+// before those, over the sessions in s dk was in: not a subagent's or a
+// headless claude's. A reply in a session where sdlc:charter or sdlc:triage
+// ran never counts as only confirming (nug 15eb48cf7941). It gives counts,
+// never a question's or a reply's text (NFR-11).
+func asksMeasure(s sessions, now time.Time) measure {
+	m := measure{name: "dk's attention: replies that only confirmed"}
+	var replies, unneeded [2]int
+	for i := range s.ts {
+		t := &s.ts[i]
+		if !s.withDK(i) {
+			continue
+		}
+		for _, a := range t.answers {
+			if w := window(a.at, now); w >= 0 {
+				replies[w]++
+				if a.confirm && !t.grilled {
+					unneeded[w]++
+				}
+			}
+		}
+	}
+	if s.unreadable > 0 {
+		m.note = fmt.Sprintf("%d unreadable transcripts skipped", s.unreadable)
+	}
+	if replies[0]+replies[1] == 0 {
+		m.none = "no reply of dk's in the last 60 days"
+		if m.note != "" {
+			m.none += "; " + m.note
+		}
+		return m
+	}
+	m.windows(func(w int, span string) string {
+		if replies[w] == 0 {
+			return "no reply " + span
+		}
+		return fmt.Sprintf("%d of %d replies only confirmed a recommendation (%d%%) %s", unneeded[w], replies[w], unneeded[w]*100/replies[w], span)
+	})
+	return m
+}
+
+// reworkMeasure is the share of prs reworked (rework), by when each merged:
+// in the 30 days before now, and in the 30 before those.
+func reworkMeasure(prs []pr, rework map[int]string, now time.Time) measure {
+	m := measure{name: "rework"}
+	var redone, total [2]int
+	for ip := range prs {
+		p := &prs[ip]
+		w := window(p.MergedAt, now)
+		if w < 0 {
+			continue
+		}
+		total[w]++
+		if _, ok := rework[p.Number]; ok {
+			redone[w]++
+		}
+	}
+	if total[0]+total[1] == 0 {
+		m.none = "no PR merged in the last 60 days"
+		return m
+	}
+	m.now, m.before = "no PR merged in the last 30 days", "none in the 30 before"
+	if total[0] > 0 {
+		m.now = fmt.Sprintf("%d of %d PRs reworked in the last 30 days", redone[0], total[0])
+	}
+	if total[1] > 0 {
+		m.before = fmt.Sprintf("%d of %d in the 30 before", redone[1], total[1])
+	}
+	return m
+}
+
+// sizeMeasure is the system's size at HEAD, each count beside its value at
+// the last commit on main 30 days before now or older (size), from git alone.
+func sizeMeasure(ctx context.Context, now time.Time) measure {
+	m := measure{name: "size"}
+	at, err := size(ctx, "HEAD")
+	if err != nil {
+		m.none = err.Error()
+		return m
+	}
+	rev, err := command(ctx, "git", "rev-list", "-1", "--first-parent", "--before="+now.AddDate(0, 0, -30).Format(time.RFC3339), branchMain)
+	if err != nil {
+		m.none = err.Error()
+		return m
+	}
+	var then [5]int
+	if rev != "" {
+		if then, err = size(ctx, rev); err != nil {
+			m.none = err.Error()
+			return m
+		}
+	}
+	names := []string{"lines of Go", "lines of test Go", "requirements", "words of SPEC.md", "skills"}
+	parts := make([]string, len(names))
+	for i, name := range names {
+		old := "none 30 days ago"
+		if rev != "" {
+			old = fmt.Sprintf("%d 30 days ago", then[i])
+		}
+		parts[i] = fmt.Sprintf("%d %s (%s)", at[i], name, old)
+	}
+	m.now = strings.Join(parts, ", ")
+	return m
+}
+
+// size is the system's size at rev: the lines of non-test and of test Go in
+// cmd/sdlc/, SPEC.md's numbered requirements and words, and the skills,
+// each a directory under skills/.
+func size(ctx context.Context, rev string) ([5]int, error) {
+	var n [5]int
+	for i, paths := range [][]string{{"cmd/sdlc/*.go", ":!cmd/sdlc/*_test.go"}, {"cmd/sdlc/*_test.go"}} {
+		counts, err := command(ctx, "git", append([]string{"grep", "-c", "", rev, "--"}, paths...)...)
+		if err != nil && !strings.Contains(err.Error(), "exit status 1") { //nolint:gocritic // git grep exits 1 for no Go file; the error has no type to test
+			return n, err
+		}
+		for line := range strings.Lines(counts) {
+			c, _ := strconv.Atoi(strings.TrimSpace(line[strings.LastIndex(line, ":")+1:]))
+			n[i] += c
+		}
+	}
+	spec, err := command(ctx, "git", "show", rev+":SPEC.md")
+	if err != nil {
+		return n, err
+	}
+	skills, err := command(ctx, "git", "ls-tree", "-d", "--name-only", rev, "skills/")
+	if err != nil {
+		return n, err
+	}
+	n[2], n[3], n[4] = len(requirement.FindAllString(spec, -1)), len(strings.Fields(spec)), len(strings.Fields(skills))
+	return n, nil
+}
+
+// requirement finds a numbered requirement in SPEC.md: "**R12.**" at the
+// start of a line.
+var requirement = regexp.MustCompile(`(?m)^\*\*R\d+\.\*\*`)

@@ -1,0 +1,135 @@
+package main
+
+import (
+	"slices"
+	"testing"
+)
+
+// A bead the time limit stopped twice is not built again by a sweep, and
+// what it leaves names it for a session (sdlc-4w9t).
+func TestPickBeadStoppedTwice(t *testing.T) {
+	twice := bead{ID: "e.1", Title: "big", Status: "open", Labels: []string{stoppedTwice}}
+	st := state{open: []bead{twice}, ready: []bead{twice}}
+	_, ok, skipped := pickBead(st, []bead{twice}, nil, nil, nil)
+	want := []item{{Kind: "bead", ID: "e.1", Title: "big", Outcome: "left", Why: "stopped twice; build it in a session"}}
+	if ok || !slices.Equal(skipped, want) {
+		t.Errorf("got %v %+v, want %+v", ok, skipped, want)
+	}
+}
+
+// A sweep builds a ready bead with no epic once the epic's path is blocked,
+// and when nothing is left it says why each open bead was passed over
+// (sdlc-ta5).
+func TestPickBeadStandalone(t *testing.T) {
+	blocked := bead{ID: "e.1", Status: "open", Labels: []string{"needs-dk"}}
+	alone := bead{ID: "s-1", Title: "alone", Status: "open"}
+	inPR := bead{ID: "s-2", Title: "shipped", Status: "open"}
+	st := state{open: []bead{blocked}}
+	prs := []pr{{Number: 7, Title: "s-2 shipped"}}
+	got, ok, _ := pickBead(st, []bead{inPR, alone}, prs, nil, nil)
+	if !ok || got.ID != "s-1" {
+		t.Fatalf("got %q %v, want s-1", got.ID, ok)
+	}
+	_, ok, skipped := pickBead(st, []bead{inPR, alone}, prs, map[string]bool{"s-1": true}, nil)
+	want := []item{{Kind: "bead", ID: "e.1", Outcome: "left", Why: "waits on dk"}, {Kind: "bead", ID: "s-2", Title: "shipped", Outcome: "left", Why: "in PR #7"}}
+	if ok || !slices.Equal(skipped, want) {
+		t.Errorf("got %v %+v, want %+v", ok, skipped, want)
+	}
+}
+
+// A bead another sweep or session has claimed is passed over, by the
+// banner and the sweep both; one this actor holds is taken up again
+// (sdlc-i5kk.1).
+func TestPickBeadHeld(t *testing.T) {
+	held, mine, ready := bead{ID: "e.1", Status: "in_progress", Assignee: "sweep-1"}, bead{ID: "e.2", Status: "in_progress", Assignee: "sweep-2"}, bead{ID: "e.3", Status: "open"}
+	st := state{open: []bead{held, ready}, ready: []bead{ready}, me: "sweep-2"}
+	if got, _ := st.toBuild(nil); got.ID != "e.3" {
+		t.Errorf("toBuild got %q, want e.3", got.ID)
+	}
+	if got, ok, _ := pickBead(st, []bead{held}, nil, map[string]bool{"e.3": true}, nil); ok {
+		t.Errorf("pickBead got %q, want none", got.ID)
+	}
+	st.open = []bead{held, mine}
+	if got, _ := st.toBuild(nil); got.ID != "e.2" {
+		t.Errorf("toBuild got %q, want e.2", got.ID)
+	}
+	gone := bead{ID: "e.4", Status: "in_progress", Assignee: "sweep-999999"} // past macOS's and Linux's default pid_max
+	if got, _ := (state{open: []bead{held, gone}, me: "sweep-2"}).toBuild(nil); got.ID != "e.4" {
+		t.Errorf("toBuild got %q, want e.4, an ended sweep's", got.ID)
+	}
+	if got := (state{epic: bead{Description: "x"}, total: 1, open: []bead{held}, me: "sweep-2"}).next(); got.do != "wait for e.1: " {
+		t.Errorf("next got %q, want to wait for e.1", got.do)
+	}
+}
+
+// An epic whose beads have all closed is checked once a sweep, after the
+// beads to build; one with an open bead is still passed over (sdlc-2o8).
+func TestPickBeadEpic(t *testing.T) {
+	e, alone := bead{ID: "e", Title: "goal", Type: "epic", Status: "open"}, bead{ID: "s-1", Status: "open"}
+	all := []bead{e, {ID: "e.1", Parent: "e", Status: "closed"}, {ID: "f", Type: "epic"}, {ID: "f.1", Parent: "f", Status: "closed"}, {ID: "f.2", Parent: "f", Status: "open"},
+		{ID: "g", Type: "epic"}, {ID: "g.1", Parent: "g", Status: "closed"}, {ID: "g.1.1", Parent: "g.1", Status: "open"}}
+	done := beadsClosed(all)
+	if !done["e"] || done["f"] || done["g"] || done["s-1"] {
+		t.Fatalf("beads closed: got %v, want e alone", done)
+	}
+	if got, ok, _ := pickBead(state{}, []bead{e, alone}, nil, nil, all); !ok || got.ID != "s-1" {
+		t.Errorf("got %q, want the bead to build before the epic", got.ID)
+	}
+	if got, ok, _ := pickBead(state{}, []bead{e, alone}, nil, map[string]bool{"s-1": true}, all); !ok || got.ID != "e" {
+		t.Errorf("got %q, want epic e checked", got.ID)
+	}
+	if got, ok, _ := pickBead(state{epic: e}, nil, nil, nil, all); !ok || got.ID != "e" {
+		t.Errorf("got %q, want the current epic checked", got.ID)
+	}
+	_, ok, skipped := pickBead(state{}, []bead{e}, nil, map[string]bool{"e": true}, all)
+	if ok || len(skipped) != 0 {
+		t.Errorf("an epic checked this sweep was offered again: %v %+v", ok, skipped)
+	}
+	_, ok, skipped = pickBead(state{}, []bead{{ID: "f", Title: "open", Type: "epic"}}, nil, nil, all)
+	if want := []item{{Kind: "bead", ID: "f", Title: "open", Outcome: "left", Why: "an epic; its beads are the work"}}; ok || !slices.Equal(skipped, want) {
+		t.Errorf("an epic with an open bead: got %v %+v", ok, skipped)
+	}
+}
+
+// A sweep builds one bead per epic at a time: while a bead of an epic is
+// in progress or in an open PR, its other ready beads wait, and a ready
+// bead from another epic is built (sdlc-i5kk.2).
+func TestPickBeadOnePerEpic(t *testing.T) {
+	e1, e2, f1 := bead{ID: "e.1", Parent: "e", Status: "open"}, bead{ID: "e.2", Parent: "e", Status: "open"}, bead{ID: "f.1", Parent: "f", Status: "open"}
+	for _, c := range []struct {
+		busy bead
+		prs  []pr
+		why  string
+	}{
+		{bead{ID: "e.3", Parent: "e", Status: "in_progress"}, nil, "its epic has e.3 in progress"},
+		{bead{ID: "e.3", Parent: "e", Status: "open"}, []pr{{Number: 9, Title: "e.3 done"}}, "its epic has e.3 in PR #9"},
+		{bead{ID: "e.4.1", Parent: "e.4", Status: "in_progress"}, nil, "its epic has e.4.1 in progress"},
+	} {
+		all := []bead{{ID: "e", Type: "epic"}, {ID: "f", Type: "epic"}, {ID: "e.4", Parent: "e", Status: "open"}, e1, e2, c.busy, f1}
+		if got, ok, _ := pickBead(state{}, []bead{e1, e2, f1}, c.prs, nil, all); !ok || got.ID != "f.1" {
+			t.Errorf("%s: got %q %v, want f.1", c.why, got.ID, ok)
+		}
+		if got, ok, _ := pickBead(state{open: []bead{e1, e2}, ready: []bead{e1, e2}}, []bead{e1, e2, f1}, c.prs, nil, all); !ok || got.ID != "f.1" {
+			t.Errorf("%s, from the epic's state: got %q %v, want f.1", c.why, got.ID, ok)
+		}
+		_, ok, skipped := pickBead(state{}, []bead{e1, e2, f1}, c.prs, map[string]bool{"f.1": true}, all)
+		want := []item{{Kind: "bead", ID: "e.1", Outcome: "left", Why: c.why}, {Kind: "bead", ID: "e.2", Outcome: "left", Why: c.why}}
+		if ok || !slices.Equal(skipped, want) {
+			t.Errorf("got %v %+v, want %+v", ok, skipped, want)
+		}
+	}
+	// A bead whose build failed this sweep, or whose sweep has ended, holds
+	// its epic no more.
+	for _, c := range []struct {
+		busy  bead
+		tried map[string]bool
+	}{
+		{bead{ID: "e.3", Parent: "e", Status: "in_progress"}, map[string]bool{"e.3": true}},
+		{bead{ID: "e.3", Parent: "e", Status: "in_progress", Assignee: "sweep-99999999"}, nil},
+	} {
+		all := []bead{{ID: "e", Type: "epic"}, e1, c.busy}
+		if got, ok, _ := pickBead(state{}, []bead{e1}, nil, c.tried, all); !ok || got.ID != "e.1" {
+			t.Errorf("%+v tried %v: got %q %v, want e.1", c.busy, c.tried, got.ID, ok)
+		}
+	}
+}
