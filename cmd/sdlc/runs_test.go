@@ -24,3 +24,24 @@ func TestReviewCost(t *testing.T) {
 		t.Errorf("got $%s, want $0.47", got)
 	}
 }
+
+// A stopped builder's replies are priced from their usage, each once, even a
+// tool call whose input quotes what marks a recap, a queued turn or a turn
+// of dk's: the stream carries tool input as raw JSON.
+func TestUsageCost(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "log")
+	reply := func(id, input string) string {
+		return `{"type":"assistant","message":{"id":"` + id + `","model":"claude-opus-5-5","usage":{"input_tokens":100000,"output_tokens":5000},"content":[{"type":"tool_use","id":"t` + id + `","name":"Grep","input":` + input + `}]}}`
+	}
+	lines := []string{
+		reply("m1", `{"pattern":"away_summary"}`),
+		reply("m2", `{"x":{"type":"queued_command","origin":{"kind":"human"}}}`),
+		reply("m3", `{"x":{"type":"user","message":{"role":"user","content":"hi"}}}`),
+		reply("m4", `{"pattern":"first"}`),
+		reply("m4", `{"pattern":"the same reply again"}`),
+	}
+	must(t, os.WriteFile(log, []byte(strings.Join(lines, "\n")+"\n"), 0o644))
+	if got := strconv.FormatFloat(usageCost(log), 'f', 2, 64); got != "2.00" {
+		t.Errorf("got $%s, want $2.00", got)
+	}
+}

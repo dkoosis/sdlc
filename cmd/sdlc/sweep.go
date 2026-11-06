@@ -159,14 +159,12 @@ func sweepArgs(args []string, left time.Duration) []string {
 	return append(slices.Clone(args), "-t", max(left, 0).Round(time.Second).String())
 }
 
-// build runs the builder on the bead to build next, one at a time, each in
-// its own worktree (worktree), starting another while s.T has time left; a builder
-// gets the shorter of s.Minutes and what is left. After each bead it gives
-// the PRs it has shipped their step again, so findings bots left on them
-// while it ran are answered before it ends (sdlc-sow.22). Before each, it
-// closes the beads merged PRs close. It hands on to a newer sdlc, as a
-// merge in sdlc's own repo installs (handOn). It stops while main's CI is
-// red, and at the first bead whose builder leaves the checkout dirty.
+// build builds the next bead, one at a time in its own worktree, while s.T
+// has time left; a builder gets the shorter of s.Minutes and what is left.
+// After each bead it gives its shipped PRs their step again, so findings
+// left while it ran are answered (sdlc-sow.22). It hands on to a newer sdlc
+// (handOn), and stops while main's CI is red or when a builder leaves the
+// checkout dirty.
 func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) error {
 	tried, shipped := s.status.Tried, map[int]bool{}
 	s.status.ends(s.end)
@@ -211,33 +209,25 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 				continue
 			}
 		}
-		doing, work := "building, limit "+limitText(time.Duration(s.Minutes*float64(time.Minute))), s.built
+		doing, work, name := "building, limit "+limitText(time.Duration(s.Minutes*float64(time.Minute))), s.built, branchName(b)
 		if b.Type == typeEpic {
-			doing, work = "checking", s.checked
+			doing, work, name = "checking", s.checked, b.ID+"-check"
 		}
 		if err := write(out, b.ID+" "+b.Title+": "+doing+"\n"); err != nil {
 			return err
 		}
 		s.status.doing("bead", b.ID, b.Title)
-		name := branchName(b)
-		if b.Type == typeEpic {
-			name = b.ID + "-check"
-		}
-		var said string
-		n, ok := 0, false
+		said, n, ok, dir := "", 0, false, ""
 		// a sweep that holds the worktree's lock is working in it: an epic
 		// has no claim, so this alone stops a second check of it
 		held, err := lock("worktree-"+name, syscall.LOCK_EX|syscall.LOCK_NB)
-		dir := ""
-		if err == nil {
-			dir, err = worktree(ctx, name, "main")
-		} else {
+		if err != nil {
 			err = errors.New("another sweep is working in it")
+		} else if dir, err = worktree(ctx, name, "main"); err == nil {
+			said, n, ok = work(ctx, out, dir, b)
 		}
 		if err != nil {
 			said = "not built: " + err.Error()
-		} else {
-			said, n, ok = work(ctx, out, dir, b)
 		}
 		if held != nil {
 			_ = held.Close()
@@ -362,11 +352,7 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 // built runs the builder on b in dir and says what came of it, the number of
 // the PR it shipped, and whether it did.
 func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (string, int, bool) {
-	stops, counted := stopNotes(ctx, b.ID)
-	last := ""
-	if len(stops) > 0 {
-		last = stops[len(stops)-1]
-	}
+	last, counted := stopNotes(ctx, b.ID)
 	began := time.Now()
 	fail, took := s.runBuilder(ctx, out, dir, b.ID, buildPrompt(b, last, termsPrompt(projectTerms(ctx, s.vault))))
 	// GitHub, not the builder's end, says what shipped: dk may merge b's PR

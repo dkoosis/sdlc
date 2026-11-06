@@ -59,20 +59,16 @@ func sdlcOnly(ctx context.Context) (string, error) {
 type event struct {
 	Type    string `json:"type"`
 	Message struct {
-		Content []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"content"`
+		Content []part `json:"content"`
 	} `json:"message"`
 	Result string   `json:"result"`         // what it answered, in the result event
 	Cost   *float64 `json:"total_cost_usd"` // null when the builder cannot say
 }
 
-// narrate prints what the builder says as it says it, each cut to its first
-// line, whole, and dimmed, and returns how long it ran and what it cost, or "" when it
-// printed no result, its answer, and what it cost; a cost it does not know
-// is left out, not shown as $0, and counts 0. Tool calls are not shown;
-// there are too many.
+// narrate prints the first line of each thing the builder says, dimmed, as
+// it says it; tool calls are too many to show. It returns how long it ran
+// and what it cost ("" when it printed no result; an unknown cost is left
+// out and counts 0), its answer, and its cost.
 func narrate(stream io.Reader, out io.Writer) (took, result string, cost float64) {
 	start := time.Now() // not duration_ms: each turn after a background task reports only its own
 	sc := bufio.NewScanner(stream)
@@ -82,7 +78,8 @@ func narrate(stream io.Reader, out io.Writer) (took, result string, cost float64
 		if json.Unmarshal(sc.Bytes(), &e) != nil {
 			continue
 		}
-		for _, c := range e.Message.Content {
+		for i := range e.Message.Content {
+			c := &e.Message.Content[i]
 			line, _, _ := strings.Cut(strings.TrimSpace(c.Text), "\n") // whole: a clipped line hides what the builder decided
 			if e.Type == "assistant" && c.Type == blockText && line != "" {
 				_ = write(out, "  "+bannerStyle().dim(line)+"\n") // the closing line still prints
@@ -154,13 +151,11 @@ func fixPrompt(p pr) (doing, prompt string) {
 		"2. Stage each fix, write its message with /sdlc:ship, then commit and push: sdlc ship --commit <file> --closes none --title '" + title + "' < /dev/null." + tail
 }
 
-// runBuilder runs the builder in dir with prompt, narrating it to out, and returns
-// why it failed, if it did, and its time and cost. Its output goes to a log
-// named name under the state directory as it arrives, so tail -f shows
-// progress. A builder past s.Minutes, or silent for s.Silence, is stopped,
-// whatever builder it is, with what it started; s.Dollars is Claude's own
-// flag, and past it claude exits non-zero, a failed builder. What it cost goes
-// to the sweep's status.
+// runBuilder runs the builder in dir with prompt, narrating it to out and
+// logging it to sweepLog(name) as it arrives, so tail -f shows progress, and
+// returns why it failed and its time and cost. One past s.Minutes, or silent
+// for s.Silence, is stopped with what it started; past s.Dollars claude
+// itself exits non-zero, a failed builder.
 func (s Sweep) runBuilder(ctx context.Context, out io.Writer, dir, name, prompt string) (fail, took string) {
 	log := sweepLog(name)
 	_ = os.MkdirAll(filepath.Dir(log), 0o755) // Create says why if it failed
@@ -193,16 +188,17 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, dir, name, prompt 
 		took = strings.Replace(took, ")", fmt.Sprintf(", review $%.2f)", r), 1)
 	}
 	s.status.spend(cost)
-	record(name, err, context.Cause(ctx), cost)
+	r := runRecord{name, "done", cost, time.Now().UTC()}
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		return atLimit + " (" + limitText(limit) + "), see " + log, ""
+		r.Outcome, fail, took = "limit", atLimit+" ("+limitText(limit)+"), see "+log, ""
 	case err != nil && errors.Is(context.Cause(ctx), errSilent):
-		return wentSilent + " (" + s.Silence.String() + "), see " + log, ""
+		r.Outcome, fail, took = "silent", wentSilent+" ("+s.Silence.String()+"), see "+log, ""
 	case err != nil:
-		return "the builder failed (" + err.Error() + "), see " + log + took, took
+		r.Outcome, fail = "failed", "the builder failed ("+err.Error()+"), see "+log+took
 	}
-	return "", took
+	record(r)
+	return fail, took
 }
 
 // heard is a builder's log, and says when the builder printed anything. spawn
@@ -295,44 +291,38 @@ func stopOf(fail string) string {
 // sweep builds it no more, and leaves it to a session (sdlc-4w9t).
 const stoppedTwice = "stopped-twice"
 
-// stopNotes is the notes keep left on bead id, oldest first, and how many
-// of them count toward stoppedTwice; none when bd cannot say.
-func stopNotes(ctx context.Context, id string) (notes []string, counted int) {
+// stopNotes is the last note keep left on bead id, and how many of its
+// notes count toward stoppedTwice; none when bd cannot say.
+func stopNotes(ctx context.Context, id string) (last string, counted int) {
 	var cs []comment
 	_ = bdJSON(ctx, &cs, "comments", id) // none read is a first build
 	for _, c := range cs {
 		why := stopOf(c.Text)
 		if why != "" {
-			notes = append(notes, c.Text)
+			last = c.Text
 		}
 		if strings.HasPrefix(c.Text, why+", ") && strings.Contains(c.Text, " of 2: ") {
 			counted++
 		}
 	}
-	return notes, counted
+	return last, counted
 }
 
 // keep saves the work of b's builder, which the limit why stopped in dir,
-// for the next one to go on from: its changes as a wip commit on b's
-// branch, made when the builder had not started it, and a note on b of the
+// for the next one: a wip commit on b's branch, and a note on b of the
 // files the branch changes and what the builder last said, which
-// buildPrompt tells the next builder. b goes back to open for that one;
-// after stops earlier stops, the second labels it stoppedTwice. A builder
-// cut short, given only what was left of the sweep, never had the full
-// limit, so its stop does not count. It returns what the sweep's line says
-// of it. Work it could not commit is noted so, and the stop counts;
-// changed files it leaves stop the sweep.
+// buildPrompt passes on. b goes back to open; the second counted stop
+// labels it stoppedTwice. A builder cut short by the sweep's own end never
+// had the full limit, so its stop does not count. It returns what the
+// sweep's line says of it; changed files it leaves stop the sweep.
 func keep(ctx context.Context, dir string, b bead, why string, stops int, short bool) string {
 	ctx = context.WithoutCancel(ctx) // a sweep stopped at its own end still keeps the work
-	git := func(args ...string) (string, error) {
-		return command(ctx, "git", append([]string{"-C", dir}, args...)...)
-	}
 	err := commitStopped(ctx, dir, branchName(b), "wip: "+b.ID+" "+why, false)
 	did := "it changed nothing"
 	if err != nil {
 		did = "its work not kept: " + firstLine(err.Error(), 199)
-	} else if on, _ := git("branch", "--show-current"); on != "" {
-		if files, _ := git("diff", "--name-only", "refs/remotes/origin/main...HEAD"); files != "" {
+	} else if on, _ := command(ctx, "git", "-C", dir, "branch", "--show-current"); on != "" {
+		if files, _ := command(ctx, "git", "-C", dir, "diff", "--name-only", "refs/remotes/origin/main...HEAD"); files != "" {
 			did = "it changed " + strings.ReplaceAll(files, "\n", ", ") + ", kept on " + on
 		}
 	}
@@ -370,10 +360,9 @@ func fixStops(ctx context.Context, dir string) (stops int, onTop bool) {
 	return stops, onTop
 }
 
-// commitStopped commits what a builder a limit stopped left in dir,
-// new files too, with msg, on branch when it was on none. A rebase, merge or
-// cherry-pick it left running is aborted first: what it had resolved was
-// not pushed, and committing would keep its conflict markers or be refused.
+// commitStopped commits all a stopped builder left in dir with msg, on
+// branch when it was on none. A rebase, merge or cherry-pick it left is
+// aborted first: committing would keep its conflict markers or be refused.
 // always commits with nothing left too: a fix stopped after its own commit
 // still counts, and its next builder is told. ctx must outlive the sweep.
 func commitStopped(ctx context.Context, dir, branch, msg string, always bool) error {
@@ -405,7 +394,8 @@ func lastSaid(path string) string {
 		if json.Unmarshal([]byte(line), &e) != nil || e.Type != "assistant" {
 			continue
 		}
-		for _, c := range e.Message.Content {
+		for i := range e.Message.Content {
+			c := &e.Message.Content[i]
 			if l := firstLine(c.Text, 199); c.Type == "text" && l != "" {
 				said = l
 			}
