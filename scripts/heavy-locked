@@ -48,7 +48,7 @@ until mkdir "$lock" 2>/dev/null; do
   # A dead holder whose step still runs (the wrapper alone was killed) holds
   # the lock until the step exits; one that died before its step began, so
   # wrote no step pid, is treated like a lock with no pid.
-  if gone "$holder" && { { [[ -n "$step" ]] && gone "$step"; } || old; }; then
+  if gone "$holder" && if [[ -n "$step" ]]; then gone "$step"; else old; fi; then
     # Reclaiming is itself a mutex, so two waiters cannot both remove a lock:
     # the second would remove the first's fresh one. Under it, read the holder
     # again; a dead holder cannot release, so nobody else replaces the lock.
