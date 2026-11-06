@@ -443,6 +443,7 @@ func TestRebuildFailureWakesNoOne(t *testing.T) {
 func TestScenarioWatch(t *testing.T) {
 	red := strings.Replace(pull(5, ""), green, `[{"status":"COMPLETED","conclusion":"FAILURE"}]`, 1)
 	open := func(t *testing.T) *world {
+		t.Helper()
 		w := newWorld(t)
 		w.branch()
 		w.own("", 5)
@@ -482,7 +483,7 @@ func TestScenarioWatch(t *testing.T) {
 				}
 			}
 			go func() {
-				until(func() bool { return !exists(filepath.Join(w.dir, "gh/pr-view-5.next")) }) // the watch has its start
+				until(func() bool { return !exists(filepath.Join(w.dir, "gh", "pr-view-5.next")) }) // the watch has its start
 				time.Sleep(500 * time.Millisecond)
 				why := "time's up"
 				sweep.Ended = &why
