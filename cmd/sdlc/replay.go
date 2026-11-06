@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -49,8 +50,8 @@ func lastReading(p pr, id string) string {
 	if p.Head == "" {
 		return ""
 	}
-	for i := len(p.Comments) - 1; i >= 0; i-- {
-		for _, m := range replayMark.FindAllStringSubmatch(p.Comments[i].Body, -1) {
+	for _, c := range slices.Backward(p.Comments) {
+		for _, m := range replayMark.FindAllStringSubmatch(c.Body, -1) {
 			if m[1] == id && strings.HasPrefix(p.Head, m[2]) {
 				return m[3]
 			}
@@ -156,7 +157,7 @@ func (s Sweep) replay(ctx context.Context, p pr, cmd string) (at, reading string
 	_, _ = command(context.WithoutCancel(ctx), "git", "-C", dir, "reset", "-q", "--hard", at)
 	log := sweepLog(fmt.Sprintf("replay-%d", p.Number))
 	if os.MkdirAll(filepath.Dir(log), 0o755) == nil {
-		_ = os.WriteFile(log, buf.Bytes(), 0o644)
+		_ = os.WriteFile(log, buf.Bytes(), 0o600)
 	}
 	reading = lastLines(buf.String(), 10)
 	var exit *exec.ExitError
