@@ -428,6 +428,12 @@ func sweepBead(ctx context.Context, tried map[string]bool) (b bead, ok bool, ski
 	if note != "" {
 		return bead{}, false, nil, fmt.Errorf("%s", note)
 	}
+	// a bead shipped from another repo is in review there, not to build again
+	elsewhere, err := elsewherePRs(ctx)
+	if err != nil {
+		return bead{}, false, nil, err
+	}
+	prs = append(prs, elsewhere...)
 	st := state{me: actor(ctx)}
 	if epic, found := bs.epic(); found {
 		st = epicState(st.me, epic, bs)
@@ -497,7 +503,7 @@ func busyEpics(all []bead, prs []pr, epic map[string]string, tried map[string]bo
 			continue
 		}
 		if p := prFor(prs, b.ID); p != nil {
-			busy[e] = [2]string{b.ID, "in PR #" + strconv.Itoa(p.Number)}
+			busy[e] = [2]string{b.ID, "in PR " + p.ref()}
 		} else if _, ok := busy[e]; !ok && b.Status == "in_progress" && !tried[b.ID] && !sweepGone(b.Assignee) {
 			busy[e] = [2]string{b.ID, "in progress"}
 		}
@@ -557,7 +563,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 		why := "blocked"
 		switch bp := prFor(prs, b.ID); {
 		case bp != nil:
-			why = "in PR #" + strconv.Itoa(bp.Number)
+			why = "in PR " + bp.ref()
 		case needsDK(*b):
 			why = "waits on dk"
 		case st.heldElsewhere(*b):
@@ -614,7 +620,7 @@ func sdlcOnly(ctx context.Context) (string, error) {
 }
 
 // event is a line of the builder's output: an assistant event carries what
-// it says between tool calls, and the last, the result, how long it ran and
+// it says between tool calls, and the last, the result, its answer and
 // what it cost (field names read from a run on 2026-10-03).
 type event struct {
 	Type    string `json:"type"`
@@ -624,9 +630,8 @@ type event struct {
 			Text string `json:"text"`
 		} `json:"content"`
 	} `json:"message"`
-	Result     string   `json:"result"` // what it answered, in the result event
-	DurationMS int64    `json:"duration_ms"`
-	Cost       *float64 `json:"total_cost_usd"` // null when the builder cannot say
+	Result string   `json:"result"`         // what it answered, in the result event
+	Cost   *float64 `json:"total_cost_usd"` // null when the builder cannot say
 }
 
 // narrate prints what the builder says as it says it, each cut to its first
@@ -635,6 +640,7 @@ type event struct {
 // is left out, not shown as $0, and counts 0. Tool calls are not shown;
 // there are too many.
 func narrate(stream io.Reader, out io.Writer) (took, result string, cost float64) {
+	start := time.Now() // not duration_ms: each turn after a background task reports only its own
 	sc := bufio.NewScanner(stream)
 	sc.Buffer(nil, 64<<20)
 	for sc.Scan() {
@@ -650,7 +656,7 @@ func narrate(stream io.Reader, out io.Writer) (took, result string, cost float64
 		}
 		if e.Type == "result" {
 			result = e.Result
-			took = " (" + (time.Duration(e.DurationMS) * time.Millisecond).Round(time.Second).String()
+			took = " (" + time.Since(start).Round(time.Second).String()
 			if e.Cost != nil {
 				took += fmt.Sprintf(", $%.2f", *e.Cost)
 				cost = *e.Cost
@@ -1040,6 +1046,11 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	prs, _ := openPRs(ctx)
 	if p := prFor(prs, b.ID); p != nil {
 		return fmt.Sprintf("shipped as #%d", p.Number) + took, p.Number, true
+	}
+	// shipped from another repo, the PR is that repo's to review and merge
+	elsewhere, _ := elsewherePRs(ctx)
+	if p := prFor(elsewhere, b.ID); p != nil {
+		return "shipped as " + p.ref() + took, 0, true
 	}
 	return "no PR opened, see " + sweepLog(b.ID) + took, 0, false
 }

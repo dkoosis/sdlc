@@ -90,8 +90,23 @@ func TestToBuild(t *testing.T) {
 
 // A result with no cost gives the time alone, not $0.00, and costs 0.
 func TestNarrateUnknownCost(t *testing.T) {
-	if got, _, cost := narrate(strings.NewReader(`{"type":"result","duration_ms":61000,"total_cost_usd":null}`), io.Discard); got != " (1m1s)" || cost != 0 {
+	if got, _, cost := narrate(strings.NewReader(`{"type":"result","duration_ms":61000,"total_cost_usd":null}`), io.Discard); got != " (0s)" || cost != 0 {
 		t.Errorf("got %q %v", got, cost)
+	}
+}
+
+// The time is how long the builder ran, not the last turn's duration_ms: a
+// builder woken by a background task ends with a short turn.
+func TestNarrateWholeTime(t *testing.T) {
+	pr, pw := io.Pipe()
+	go func() {
+		_, _ = io.WriteString(pw, `{"type":"result","duration_ms":900000,"total_cost_usd":1}`+"\n")
+		time.Sleep(1100 * time.Millisecond)
+		_, _ = io.WriteString(pw, `{"type":"result","duration_ms":5,"total_cost_usd":2.5}`+"\n")
+		_ = pw.Close()
+	}()
+	if got, _, cost := narrate(pr, io.Discard); (got != " (1s, $2.50)" && got != " (2s, $2.50)") || cost != 2.5 { // 2s on a loaded machine
+		t.Errorf("got %q %v, want the elapsed 1s and the last cost", got, cost)
 	}
 }
 
