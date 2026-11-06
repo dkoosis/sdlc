@@ -44,10 +44,10 @@ Check: `TestScenarioBanner` finds the stage in the report's Next; `TestNext` hol
 |---|---|---|
 | Discover | we know *why* | the epic has no goal |
 | Plan | we know *what* and *how* | the goal is written; the epic has no beads |
-| Build | it *works* | the epic has an open bead with no open PR, or GitHub can't say where its open beads stand |
+| Build | it *works* | the epic has an open bead that is not deferred, with no open PR, or GitHub can't say where its open beads stand |
 | Test | someone else *agrees* | the epic has open beads, each in an open PR, and one of those PRs is not ready to merge |
 | Ship | it's *live* | the epic has open beads, each in an open PR ready to merge: not a draft, no conflict with main, CI green, no changes requested, no review due, not left for dk and not behind main |
-| Learn | the next session can *carry on* | the epic has beads, and every one is closed |
+| Learn | the next session can *carry on* | the epic has beads, and every one is closed or every open one is deferred |
 
 So that: "dk's attention": the stage is read from facts the engine can see, so no one has to say it.
 
