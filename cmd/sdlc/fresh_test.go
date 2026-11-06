@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -151,5 +152,45 @@ echo '{"type":"result","result":"{\\"path\\":\\"a.go\\",\\"line\\":1,\\"text\\":
 		if got != tt.want || (stat == nil) != (tt.want != "") || err != nil {
 			t.Errorf("%s: got %q, %v, claude ran: %v; want %q", tt.name, got, err, stat == nil, tt.want)
 		}
+	}
+}
+
+// The scenario tests fake dispatch's consult; this holds the fake to the real
+// one: it takes ship's argv and asks for sdlc's finding lines, as TestFindings
+// reads them (sdlc-hfol). No test reaches this machine's HOME (TestMain), so it
+// runs only when SDLC_CONSULT names the real consult.sh, as in
+// SDLC_CONSULT=~/.claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh;
+// CI has no dispatch plugin. A dry run sends nothing, so it needs no key, and
+// the gemini profile it resolves need only exist.
+func TestGeminiConsultContract(t *testing.T) {
+	consult := os.Getenv("SDLC_CONSULT")
+	if consult == "" {
+		t.Skip("SDLC_CONSULT names no consult.sh")
+	}
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		out, err := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.org"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q", "-b", "main")
+	git("commit", "-q", "--allow-empty", "-m", "base")
+	git("update-ref", "refs/remotes/origin/main", git("rev-parse", "HEAD"))
+	must(t, os.WriteFile(filepath.Join(dir, "a.go"), []byte("package a\n"), 0o644))
+	git("add", "-A")
+	git("commit", "-q", "-m", "change")
+	cmd := exec.Command(consult, "--job", "pre-push", "--agent", "gemini", "--base", "origin/main", "--dry-run")
+	cmd.Dir = dir
+	codex := t.TempDir()
+	must(t, os.WriteFile(filepath.Join(codex, "or-gemini.config.toml"), []byte("model_provider = \"openrouter\"\nmodel = \"google/gemini-2.5-pro\"\n"), 0o644))
+	cmd.Env = append(os.Environ(), "CODEX_HOME="+codex, "DISPATCH_RUN_DIR="+filepath.Join(dir, "runs"), "DISPATCH_LEDGER="+filepath.Join(dir, "ledger.jsonl"))
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("consult refused ship's argv: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), `{"findings":0}`) || !strings.Contains(string(out), `"severity":"P1"`) {
+		t.Errorf("consult's pre-push job does not ask for sdlc's finding lines:\n%s", out)
 	}
 }

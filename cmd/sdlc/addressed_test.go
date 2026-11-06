@@ -35,6 +35,7 @@ func TestAddressed(t *testing.T) {
 		{Number: 5, Head: "h5", MergedAt: oct, Reviews: review("copilot-pull-request-reviewer", "", oct)},
 		{Number: 10, Head: "h10", MergedAt: oct, Body: "Did it.\n\n## Pre-push review\n\nopus+test, $1.00: 3 findings, 2 fixed, 0 declined, 2 with a failing test\n"},
 		{Number: 11, Head: "h11", MergedAt: oct, Body: "Did it.\n\n## Pre-push review\n\nopus+test, $0.40: 0 findings, 0 fixed, 0 declined, 0 with a failing test\n"},
+		{Number: 12, Head: "h12", MergedAt: oct, Body: "Did it.\n\n## Pre-push review\n\ngemini, $0.50: 0 findings, 0 fixed, 0 declined\n"},
 	}
 	reply := left(13, "dkoosis", "cmd/a.go", 22)
 	reply.ReplyTo = 12
@@ -58,6 +59,7 @@ func TestAddressed(t *testing.T) {
 		"copilot, on 1 PRs it reviewed (#5 to #5): 1 findings, 0 addressed (0%), 0 declined, $10.00 for none addressed\n" +
 		"cubic, on 2 PRs it reviewed (#2 to #1): 3 findings, 1 addressed (33%), 1 declined, $40.00 per addressed finding\n" +
 		"dkoosis, on 1 PRs it reviewed (#4 to #4): 1 findings, 0 addressed (0%), 0 declined, not priced\n" +
+		"gemini, on 1 PRs it reviewed (#12 to #12): 0 findings, 0 addressed, 0 declined, $0.50 for none addressed\n" +
 		"pre-push, on 1 PRs it reviewed (#4 to #4): 3 findings, 2 addressed (67%), 1 declined, $0.12 per addressed finding\n" +
 		"pre-push+test, on 2 PRs it reviewed (#11 to #10): 3 findings, 2 addressed (67%), 0 declined, $0.70 per addressed finding, 2 with a failing test\n"
 	if got := addressed(lastReviewed(prs, remarks), prs, remarks, commits); got != want {
