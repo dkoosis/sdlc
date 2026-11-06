@@ -136,7 +136,11 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 			fmt.Fprintf(&listed, "- %s\n", at)
 			continue
 		}
-		i := slices.IndexFunc(st.Seen, func(e seen) bool { return e.is(f) && !slices.Contains(e.now, mark) })
+		free := func(e seen) bool { return e.is(f) && !slices.Contains(e.now, mark) }
+		i := slices.IndexFunc(st.Seen, func(e seen) bool { return free(e) && slices.Contains(e.Titles, f.Title) }) // a later read may print the near finding first
+		if i < 0 {
+			i = slices.IndexFunc(st.Seen, free)
+		}
 		if i < 0 {
 			i, st.Seen = len(st.Seen), append(st.Seen, seen{Path: f.Path})
 		}
@@ -174,8 +178,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		}
 		count(e.By, 1, 0, 0)
 		why, declined := s.declined(e.Titles...)
-		e.Open = !declined
-		if declined {
+		if e.Open = !declined; declined {
 			count(e.By, 0, 0, 1)
 		}
 		for _, h := range hs {

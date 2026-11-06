@@ -1655,6 +1655,18 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 			t.Errorf("reads [A], [P3 near A]: want A fixed, got:\n%s", got)
 		}
 	})
+	t.Run("a later read printing a near finding first does not decline it", func(t *testing.T) {
+		const n = `{"path":"a.go","line":18,"severity":"P2","title":"N","body":"n"}`
+		w, bead := gateWorld(t, a+"\n"+n)
+		if got, err := ship(w, bead, "X: it stands"); err == nil {
+			t.Fatalf("N did not stop the push:\n%s", got)
+		}
+		w.fixed("a.go")
+		readAnswers(w, 0.12, n+"\n"+a)
+		if got, err := ship(w, bead, "X: it stands"); err == nil || strings.Contains(got, "declined P2 a.go:18") {
+			t.Fatalf("the second read declined N, 8 lines from X (err %v):\n%s", err, got)
+		}
+	})
 	t.Run("a despite declines a reworded finding", func(t *testing.T) {
 		w, bead := gateWorld(t, a)
 		if got, err := ship(w, bead, "X: it stands"); err != nil {
