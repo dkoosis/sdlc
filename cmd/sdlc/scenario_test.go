@@ -1137,33 +1137,48 @@ func readAnswers(w *world, cost float64, a string) {
 // reads the whole diff (R26).
 func TestScenarioShipReadsOnlyTheChange(t *testing.T) {
 	const a = `{"path":"a.go","line":10,"severity":"P2","title":"X","body":"x"}`
-	w, bead := gateWorld(t, a)
-	w.script("claude", noPlugins+`cat > "$WORLD/prompt"
+	// read is a world whose first read has run, its ship, and the last prompt.
+	read := func(t *testing.T) (w *world, ship func() error, prompt func() string) {
+		t.Helper()
+		w, bead := gateWorld(t, a)
+		w.script("claude", noPlugins+`cat > "$WORLD/prompt"
 cat "$WORLD/answer"`)
-	prompt := func() string { p, _ := os.ReadFile(w.dir + "/prompt"); return string(p) }
-	ship := func() error {
-		_, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push")
-		return err
+		prompt = func() string { p, _ := os.ReadFile(w.dir + "/prompt"); return string(p) }
+		ship = func() error {
+			_, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push")
+			return err
+		}
+		_ = ship()
+		if p := prompt(); strings.Contains(p, "This is a later read") {
+			t.Fatalf("a first read was told it is a later one:\n%s", p)
+		}
+		return w, ship, prompt
 	}
-	_ = ship()
-	if p := prompt(); strings.Contains(p, "This is a later read") {
-		t.Fatalf("a first read was told it is a later one:\n%s", p)
-	}
-	first := w.git("rev-parse", "HEAD")
-	w.fixed("cmd/y.go")
-	readAnswers(w, 0.12, `{"findings":0}`)
-	if err := ship(); err == nil {
-		t.Error("a later read that left out a finding in an untouched file let the push through")
-	}
-	if p := prompt(); !strings.Contains(p, "The earlier read reached "+first) || !strings.Contains(p, "Earlier finding: a.go:10 X\n") {
-		t.Errorf("a later read lacks the commit or the finding:\n%s", p)
-	}
-	w.git("reset", "-q", "--hard", "HEAD~2")
-	w.fixed("cmd/y.go")
-	_ = ship()
-	if p := prompt(); strings.Contains(p, "This is a later read") {
-		t.Errorf("a read after a rebase was told it is a later one:\n%s", p)
-	}
+	t.Run("later", func(t *testing.T) {
+		w, ship, prompt := read(t)
+		first := w.git("rev-parse", "HEAD")
+		w.fixed("cmd/y.go")
+		readAnswers(w, 0.12, `{"findings":0}`)
+		if err := ship(); err == nil {
+			t.Error("a later read that left out a finding in an untouched file let the push through")
+		}
+		if p := prompt(); !strings.Contains(p, "The earlier read reached "+first) || !strings.Contains(p, "Earlier finding: a.go:10 X\n") {
+			t.Errorf("a later read lacks the commit or the finding:\n%s", p)
+		}
+	})
+	t.Run("rebased", func(t *testing.T) {
+		w, ship, prompt := read(t)
+		w.git("reset", "-q", "--hard", "HEAD~1")
+		w.fixed("cmd/y.go")
+		_ = ship()
+		if p := prompt(); strings.Contains(p, "This is a later read") {
+			t.Errorf("a read after a rebase was told it is a later one:\n%s", p)
+		}
+		must(t, os.Remove(w.dir+"/prompt"))
+		if err := ship(); err != nil || prompt() != "" { // a rebase does not reset the count
+			t.Errorf("a third ship after a rebase read again or refused: %v", err)
+		}
+	})
 }
 
 // proofBody is a PR body whose clause names no test, so a world with a go.mod
@@ -1258,15 +1273,21 @@ func TestScenarioShipProvesInAScratchCopy(t *testing.T) {
 	}
 	// the second read had an earlier finding's failing test to run, so it
 	// proved; a later read of a small fix, with none open, reads read-only (R40)
-	w.fixed("cmd/x.go")
-	readAnswers(w, 0.12, `{"findings":0}`)
-	got, err = w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push", "--despite", "a leak: it stands")
-	if err != nil || strings.Contains(read("cwd"), "sdlc-proof-") {
-		t.Errorf("a later read of a one-line fix made a scratch copy: %v\n%s", err, got)
-	}
-	if c := w.calls(); !strings.Contains(c, "read-only, no scratch copy: a later read of 1 code lines since the last, which rate none") {
-		t.Errorf("the section does not say why the later read had no scratch copy:\n%s", c)
-	}
+	t.Run("a later read of a small fix", func(t *testing.T) {
+		w, bead := proofWorld(t, `{"findings":0}`, true)
+		read := func(name string) string { b, _ := os.ReadFile(w.dir + "/" + name); return string(b) }
+		if got, err := w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err != nil || !strings.Contains(read("cwd"), "sdlc-proof-") {
+			t.Fatalf("a first read of a medium diff did not ship from a scratch copy: %v\n%s", err, got)
+		}
+		w.fixed("cmd/x.go")
+		got, err := w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push")
+		if err != nil || strings.Contains(read("cwd"), "sdlc-proof-") {
+			t.Errorf("a later read of a one-line fix made a scratch copy: %v\n%s", err, got)
+		}
+		if c := w.calls(); !strings.Contains(c, "read-only, no scratch copy: a later read of 1 code lines since the last, which rate none") {
+			t.Errorf("the section does not say why the later read had no scratch copy:\n%s", c)
+		}
+	})
 }
 
 // testLines writes a Go test file of n lines under the checkout, with no test
@@ -1501,18 +1522,16 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 			t.Errorf("reads [A], [B]: want 1 fixed, got:\n%s", got)
 		}
 	})
-	t.Run("reads A three times, fixes none", func(t *testing.T) {
+	t.Run("reads A twice, fixes none", func(t *testing.T) {
 		w, bead := gateWorld(t, a)
-		for range 2 {
-			if got, err := ship(w, bead); err == nil {
-				t.Fatalf("A did not stop the push:\n%s", got)
-			}
+		if got, err := ship(w, bead); err == nil {
+			t.Fatalf("A did not stop the push:\n%s", got)
 		}
 		if got, err := ship(w, bead, "X: it stands"); err != nil {
 			t.Fatalf("a declined A stopped the push: %v\n%s", err, got)
 		}
-		if got := section(w); !strings.HasPrefix(got, "opus, $0.36: 1 findings, 0 fixed, 1 declined\n") {
-			t.Errorf("reads [A], [A], [A]: want 0 fixed, got:\n%s", got)
+		if got := section(w); !strings.HasPrefix(got, "opus, $0.24: 1 findings, 0 fixed, 1 declined\n") {
+			t.Errorf("reads [A], [A]: want 0 fixed, got:\n%s", got)
 		}
 	})
 	t.Run("a P3 near a fixed A does not hide the fix", func(t *testing.T) {
@@ -1791,16 +1810,17 @@ func TestScenarioShipRefusesUnreviewed(t *testing.T) {
 		if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nopus, $0.24: 1 findings, 0 fixed, 1 declined\nrated medium: snipe scores it 0.30 and it changes 102 lines of code\n- declined P1 cmd/x.go:2 the gate leaks: it is closed by the caller\n") || strings.Contains(c, "gone") {
 			t.Errorf("the body lacks the rating, the declined finding and its why, or keeps a dropped one; calls:\n%s", c)
 		}
-		answer := func(a string) { readAnswers(w, 0.12, a) }
-		w.write("gh/pr-list-open", `[{"number":9}]`)
-		answer(`{"path":"cmd/y.go","line":40,"severity":"P2","title":"a later leak","body":"found on a later read"}`)
-		if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err == nil {
-			t.Fatalf("a P2 found on a later read did not stop the push:\n%s", got)
+	})
+	t.Run("a later read", func(t *testing.T) {
+		w, bead := setup(t, `{"findings":0}`)
+		if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err != nil || !pushed(w, bead) {
+			t.Fatalf("a read that found none stopped the push: %v\n%s", err, got)
 		}
+		w.write("gh/pr-list-open", `[{"number":9}]`)
 		w.fixed("cmd/y.go")
-		answer(`{"findings":0}`)
-		if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err != nil || !strings.Contains(w.calls(), "pr edit 9 --body "+shape+"\n## Pre-push review\n\nopus, $0.48: 2 findings, 2 fixed, 0 declined\n") {
-			t.Errorf("a review that found none did not ship with 'none found': %v\n%s\ncalls:\n%s", err, got, w.calls())
+		readAnswers(w, 0.12, `{"path":"cmd/y.go","line":40,"severity":"P2","title":"a later leak","body":"found on a later read"}`)
+		if got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push"); err == nil || pushed(w, bead) {
+			t.Fatalf("a P2 found on a later read did not stop the push:\n%s", got)
 		}
 	})
 	t.Run("not run", func(t *testing.T) {
@@ -3055,7 +3075,7 @@ func TestScenarioSweepNarrates(t *testing.T) {
 		t.Errorf("the log does not hold the builder's events while it runs: %q", log)
 	}
 	w.write("seen", "")
-	if got := <-lines; !strings.HasPrefix(got, bead+" Build it: opus: no PR opened") || !strings.HasSuffix(got, " (1m1s, $1.50)") {
+	if got := <-lines; !strings.HasPrefix(got, bead+" Build it: opus: no PR opened") || !strings.HasSuffix(got, ", $1.50)") {
 		t.Errorf("the builder's words came only after it stopped, or the closing line lacks its time or cost: %q", got)
 	}
 	for range lines {

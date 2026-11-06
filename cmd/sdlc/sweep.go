@@ -620,7 +620,7 @@ func sdlcOnly(ctx context.Context) (string, error) {
 }
 
 // event is a line of the builder's output: an assistant event carries what
-// it says between tool calls, and the last, the result, how long it ran and
+// it says between tool calls, and the last, the result, its answer and
 // what it cost (field names read from a run on 2026-10-03).
 type event struct {
 	Type    string `json:"type"`
@@ -630,9 +630,8 @@ type event struct {
 			Text string `json:"text"`
 		} `json:"content"`
 	} `json:"message"`
-	Result     string   `json:"result"` // what it answered, in the result event
-	DurationMS int64    `json:"duration_ms"`
-	Cost       *float64 `json:"total_cost_usd"` // null when the builder cannot say
+	Result string   `json:"result"`         // what it answered, in the result event
+	Cost   *float64 `json:"total_cost_usd"` // null when the builder cannot say
 }
 
 // narrate prints what the builder says as it says it, each cut to its first
@@ -641,6 +640,7 @@ type event struct {
 // is left out, not shown as $0, and counts 0. Tool calls are not shown;
 // there are too many.
 func narrate(stream io.Reader, out io.Writer) (took, result string, cost float64) {
+	start := time.Now() // not duration_ms: each turn after a background task reports only its own
 	sc := bufio.NewScanner(stream)
 	sc.Buffer(nil, 64<<20)
 	for sc.Scan() {
@@ -656,7 +656,7 @@ func narrate(stream io.Reader, out io.Writer) (took, result string, cost float64
 		}
 		if e.Type == "result" {
 			result = e.Result
-			took = " (" + (time.Duration(e.DurationMS) * time.Millisecond).Round(time.Second).String()
+			took = " (" + time.Since(start).Round(time.Second).String()
 			if e.Cost != nil {
 				took += fmt.Sprintf(", $%.2f", *e.Cost)
 				cost = *e.Cost
