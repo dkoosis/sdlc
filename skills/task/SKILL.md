@@ -32,7 +32,11 @@ is `references/exemplar.md`.
    exported API). It names an internal function only for a parser, an
    injected fault or a race. If the work writes a file, one clause starts `Fails safe:` and says what a failed run leaves
    (a run never replaces the last good file with one holding less), tested
-   over one table of failure inputs. Check them against
+   over one table of failure inputs. A clause read from a measurement
+   longer than a few minutes, as a replay, ends the criteria with
+   the line `Replay: <command>`, a command that exits 0 when its reading meets
+   the clause: the builder does not run it, and the sweep runs it on the
+   PR, under a limit of its own, before it merges. Check them against
    `../spec/assets/checklist-requirements.md`.
 6. Create it and lint it:
 

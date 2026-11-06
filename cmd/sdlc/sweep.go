@@ -34,6 +34,10 @@ type Sweep struct {
 	// stream speaks, so reviewWait and clauseWait do not add up to a silence.
 	Silence time.Duration `default:"30m" hidden:"" help:"The longest one builder may print nothing."`
 	Dollars float64       `default:"5" help:"The most one builder may spend, in dollars."`
+	// Replay is a replay's own limit: it runs after its builder, so a
+	// measurement of ~40 minutes neither shares nor lengthens the build's
+	// (sdlc-e5w7; dk declined an hour for the build).
+	Replay  time.Duration `default:"60m" help:"The longest the replay a bead names may run before its PR merges."`
 	Builder string        `default:"opus" enum:"opus,fable,sonnet,haiku" help:"The model Claude Code builds on: opus by default, good enough for everyday coding at less than fable; fable for tougher work; sonnet or haiku for less."`
 	status  *progress
 	vault   string    // where the project's terms are read (--vault)
@@ -676,6 +680,10 @@ func buildPrompt(b bead, stopped, terms string) string {
 	if stopped != "" {
 		stopped = "An earlier builder was stopped before it finished. Its work is committed on the bead's branch, which sdlc start takes up: read what it did there and go on from it. Its note: " + stopped + "\n"
 	}
+	replayed := ""
+	if cmd := replayOf(b); cmd != "" {
+		replayed = " Its replay, `" + cmd + "`, is not yours to run: after you ship, the sweep runs it on the PR with its own time limit and merges the PR only when it meets the criteria. Test the code without it."
+	}
 	return "Build bead " + b.ID + " (" + b.Title + ") through to its PR. No one is watching, so ask no questions.\n" + stopped +
 		"1. Start it: sdlc start " + b.ID + ". It prints the bead, claims it and makes its branch from origin/main in the worktree whose path it prints; work there.\n" +
 		"2. Write the tests its acceptance criteria name, then the code, until they pass. While you work, run only the tests you write or touch (go test -run '^TestName$' ./<package>); sdlc ship runs make check, the one full run (R40). " +
@@ -683,7 +691,7 @@ func buildPrompt(b bead, stopped, terms string) string {
 		"Test at the highest boundary that proves the behaviour: the binary's run(), else the exported API. " +
 		"Test an internal function only for a parser, an injected fault or a race. " +
 		"Add a case to a boundary test before adding a test. " +
-		"Each fake of an external system has a contract test against the real thing, or a stated reason it cannot.\n" +
+		"Each fake of an external system has a contract test against the real thing, or a stated reason it cannot." + replayed + "\n" +
 		"3. Stage the work, write its message and body with /sdlc:ship, and commit and open the PR: sdlc ship --commit <file> --closes " + b.ID + ". Do not merge it. " + shipGate + "\n" +
 		"4. If it cannot be built without a decision from dk, build nothing; add a comment saying what is needed: bd comments add " + b.ID + " \"…\".\n" +
 		"Leave no uncommitted changes.\n" + terms
@@ -1334,10 +1342,14 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		if held := heldLocally(ctx, p); held != "" {
 			return said("left", "left for dk: "+held)
 		}
+		replayed, why := s.replayGate(ctx, out, head, p)
+		if why != "" {
+			return said("left", strings.Join(append(replayed, "left for dk: "+why), "; "))
+		}
 		if _, err := land(ctx, p); err != nil {
 			return said("failed", "not merged: "+err.Error())
 		}
-		return said("merged", "merged")
+		return said("merged", strings.Join(append(replayed, "merged"), "; "))
 	case "ask":
 		if b.name == claude.name {
 			line, cost := claudeReviewAt(ctx, p)

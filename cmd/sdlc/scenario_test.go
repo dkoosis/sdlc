@@ -1996,6 +1996,7 @@ func TestScenarioBannerNamesUnansweredFinding(t *testing.T) {
 
 func TestScenarioSweep(t *testing.T) {
 	t.Run("merges and builds", sweepMergesAndBuilds)
+	t.Run("a replay gates the merge", sweepReplayGatesMerge)
 	// a builder's limit is --minutes, 90 by default, or what -t has left if
 	// shorter; a bead's estimate neither sets it nor skips the bead (sdlc-kmjg.8)
 	for name, tt := range map[string]struct {
@@ -2018,6 +2019,58 @@ func TestScenarioSweep(t *testing.T) {
 			got, err := w.sdlc("", append([]string{"sweep"}, tt.args...)...)
 			if err != nil || !strings.Contains(got, bead+" "+tt.want) {
 				t.Fatalf("got %v, want %q in:\n%s", err, tt.want, got)
+			}
+		})
+	}
+}
+
+// A bead whose replay is too long for its builder names it, and the sweep
+// runs it on the PR before the merge, with a limit of its own: it posts the
+// reading on the PR, merges when it met the criteria, and leaves the PR for
+// dk when it missed or ran past its limit. A reading already posted at the
+// PR's head stands, so a missed one is not run again until a push
+// (sdlc-e5w7; mnemd #747 merged before its replay showed precision fall).
+func sweepReplayGatesMerge(t *testing.T) {
+	for name, tt := range map[string]struct {
+		exit, comments string
+		args           []string
+		ran, merged    bool
+		want           string
+	}{
+		"met merges":                          {exit: "0", ran: true, merged: true, want: "replay of @B@ met; merged"},
+		"missed is left for dk":               {exit: "1", ran: true, want: "left for dk: the replay of @B@ missed its criteria: precision 0.670"},
+		"past its limit is left":              {exit: "$(sleep 30; echo 0)", args: []string{"--replay", "1s"}, ran: true, want: "left for dk: the replay of @B@ missed its criteria: stopped at its limit, 1s"},
+		"a reading at its head stands":        {exit: "0", comments: "Replay of @B@ at @SHA@: missed its criteria", want: "left for dk: the replay of @B@ missed its criteria at its head"},
+		"a reading at an older head does not": {exit: "0", comments: "Replay of @B@ at 0123456: missed its criteria", ran: true, merged: true, want: "replay of @B@ met; merged"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			w.bd("update", bead, "--acceptance", "- [ ] precision holds at 0.76.\nReplay: `pwd > \"$WORLD/replayed\"; echo precision 0.670; exit "+tt.exit+"`")
+			w.branch()
+			sha := w.git("rev-parse", "feat")
+			sub := strings.NewReplacer("@B@", bead, "@SHA@", sha[:7])
+			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+			w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
+			w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
+			view := strings.Replace(pull(5, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n\nCloses: "+bead+"\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
+			view = strings.Replace(view, `"number":5,`, fmt.Sprintf(`"number":5,"headRefOid":%q,"comments":[{"body":%q}],`, sha, sub.Replace(tt.comments)), 1)
+			w.write("gh/pr-view-5", view)
+			got, err := w.sdlc("", append([]string{"sweep", "-t", "0"}, tt.args...)...)
+			if want := sub.Replace(tt.want); err != nil || !strings.Contains(got, "#5 feat: x: "+want) {
+				t.Fatalf("got %v\n%s\nwant the line #5 feat: x: %s", err, got, want)
+			}
+			ran, _ := os.ReadFile(w.dir + "/replayed")
+			if tt.ran != strings.Contains(string(ran), "/.claude/worktrees/replay-feat") {
+				t.Errorf("want the replay run (%v) in a worktree at the PR's branch; ran in %q", tt.ran, ran)
+			}
+			calls := w.calls()
+			if tt.merged != strings.Contains(calls, "pr merge 5") {
+				t.Errorf("want #5 merged: %v; calls:\n%s", tt.merged, calls)
+			}
+			verdict := map[bool]string{true: "met", false: "missed"}[tt.merged]
+			if posted := strings.Contains(calls, "pr comment 5 --body Replay of "+bead+" at "+sha[:7]+": "+verdict+" its criteria"); posted != tt.ran || tt.ran && !strings.Contains(calls, "precision 0.670") {
+				t.Errorf("want the reading posted on #5 (%v) as %s, with what the replay printed; calls:\n%s", tt.ran, verdict, calls)
 			}
 		})
 	}
