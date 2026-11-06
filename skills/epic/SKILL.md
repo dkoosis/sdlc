@@ -32,7 +32,7 @@ description, written for Claude (README, Two readers). The template is
    child task names the requirements it meets, so a part of the plan no
    requirement covers is a missing requirement. Givens hold each fact a
    child's builder would need that the repo does not state. Run
-   `../spec/assets/checklist-nfr.md` once and put each answer that applies
+   `assets/checklist-nfr.md` once and put each answer that applies
    in Implementation Decisions.
 5. Words. The body's terms of art are the words every bead and PR under it
    will reuse, so each is one the nugbase defines. For each, `mnemd recall
