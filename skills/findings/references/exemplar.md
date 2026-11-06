@@ -2,7 +2,7 @@
 
 *Copied from sdlc-old `exemplars/test/reference-exemplar-answered-findings.md`, frontmatter dropped.*
 
-**Why this one:** of the reviewed PRs merged across sdlc-old, snipe, mnemd, itzy, loto and fo, it is the smallest complete set: four findings from a reviewer who is not the author, four replies in the finding's own thread, and every reply takes one of the three answers. Three are fixed, each with a commit and a test that fails without the change. One is a true finding filed as a bead, with the reason it is out of this PR's scope. None is argued away or ignored.
+**Why this one:** of the reviewed PRs merged across sdlc-old, snipe, mnemd, loto and fo, it is the smallest complete set: four findings from a reviewer who is not the author, four replies in the finding's own thread, and every reply takes one of the three answers. Three are fixed, each with a commit and a test that fails without the change. One is a true finding filed as a bead, with the reason it is out of this PR's scope. None is argued away or ignored.
 
 *Source: snipe PR #252, `feat(embed): fold package narrative and callers into embedded symbol text (sn-6wv)`, merged 2026-09-21; review by `chatgpt-codex-connector`, replies by the author in each inline thread. Harvested 2026-09-21 (sd-knjr.11). Findings trimmed to their first paragraph and badge markup dropped; replies unchanged. For the third answer, wrong: reason, see sdlc-old #692 in nugbase `projects/dk/sdlc/playbooks/test/guide-answered-findings.md`.*
 

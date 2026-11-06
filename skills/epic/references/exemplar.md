@@ -68,7 +68,7 @@ Each line goes into SPEC.md as written when the epic closes (replaces R19's spec
 - Charter 64b6e48bae96; decision cd3e1d8d4f05 (bead written for Claude, title for dk); narrows ad86f14a8778 (the spec line).
 - Text the engine reads today: the Spec line and a last-comment line ending in ? (next.go), handoff:/where:/next: (written by wrap, kept).
 - bd 1.3 fields: --metadata, --set-metadata k=v, --spec-id.
-- Other repos (itzy, mnemd, ferret) use these skills; recipe changes reach them on the next plugin refresh.
+- Other repos (mnemd, ferret) use these skills; recipe changes reach them on the next plugin refresh.
 - The cold-read model is set in one place in the engine; dk chose the most capable model for it (2026-10-13).
 
 ## Implementation Decisions
@@ -101,7 +101,7 @@ Mine, reversible.
 | `sd-paf7.12` | task ✦ | the `human` label sat on zero open beads: make it live or kill it |
 | `sd-paf7.13` | task ✦ | compute waves with `bd swarm status` before dispatch |
 | `sd-paf7.14` | bug ✦ | the close gate could not see a spike's findings section |
-| `sd-paf7.15` | bug ✦ | `ship.sh` missed itzy's shared checkout and moved HEAD there |
+| `sd-paf7.15` | bug ✦ | `ship.sh` missed a shared checkout and moved HEAD there |
 | `sd-paf7.16` | chore ✦ | `standard-sdlc.md` named a retired heading and a deleted gate leg |
 | `sd-paf7.17` | bug ✦ | landing-check called a lane-committed shared checkout dirty |
 | `sd-paf7.18` | task ✦ | a shared checkout ships by `loto lane` with explicit paths |
