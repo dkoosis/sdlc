@@ -61,6 +61,14 @@ func TestBuildPrompt(t *testing.T) {
 			t.Errorf("step 2 lacks %q: %q", want, step2)
 		}
 	}
+	// a bead's replay is the sweep's to run after the build (sdlc-e5w7)
+	if strings.Contains(prompt, "replay") {
+		t.Errorf("a bead with no replay is told of one: %q", prompt)
+	}
+	replayed := buildPrompt(bead{ID: "e.7", Acceptance: "- [ ] recall holds.\nReplay: `make replay`"}, "", "")
+	if !strings.Contains(replayed, "Its replay, `make replay`, is not yours to run: after you ship, the sweep runs it on the PR") {
+		t.Errorf("the prompt does not leave the bead's replay to the sweep: %q", replayed)
+	}
 }
 
 // The checker is told the epic, to judge each criterion and the North Star

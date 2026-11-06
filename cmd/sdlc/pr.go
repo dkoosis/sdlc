@@ -57,6 +57,9 @@ type pr struct {
 	// Behind is how many commits main has that the head lacks (readPR,
 	// merge.go); 0 when the banner lists PRs, which does not ask.
 	Behind int `json:"-"`
+	// Unreplayed is a bead it closes whose replay has no met reading at its
+	// head, "" for none (unreplayed, unmetReplay).
+	Unreplayed string `json:"-"`
 	// Threads is the PR's review threads: the banner reads them only for
 	// the PR it would merge (readThreads).
 	Threads []thread `json:"-"`

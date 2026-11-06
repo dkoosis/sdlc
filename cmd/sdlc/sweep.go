@@ -29,6 +29,10 @@ type Sweep struct {
 	// stream speaks, so reviewWait and clauseWait do not add up to a silence.
 	Silence time.Duration `default:"30m" hidden:"" help:"The longest one builder may print nothing."`
 	Dollars float64       `default:"5" help:"The most one builder may spend, in dollars."`
+	// Replay is a replay's own limit: it runs after its builder, so a
+	// measurement of ~40 minutes neither shares nor lengthens the build's
+	// (sdlc-e5w7; dk declined an hour for the build).
+	Replay  time.Duration `default:"60m" help:"The longest the replay a bead names may run before its PR merges."`
 	Builder string        `default:"opus" enum:"opus,fable,sonnet,haiku" help:"The model Claude Code builds on: opus by default, good enough for everyday coding at less than fable; fable for tougher work; sonnet or haiku for less."`
 	status  *progress
 	vault   string    // where the project's terms are read (--vault)
@@ -500,14 +504,31 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		do, b, why = sweepStep(p, threads, bench)
 	}
 	switch do {
-	case "merge":
+	case sweepMerge:
 		if held := heldLocally(ctx, p); held != "" {
 			return said("left", "left for dk: "+held)
+		}
+		replayed, ran, why := s.replayGate(ctx, out, head, p)
+		if why != "" {
+			return said("left", strings.Join(append(replayed, "left for dk: "+why), "; "))
+		}
+		if ran {
+			// a replay can run an hour: main, a finding or a bot may have
+			// moved since p was read, so the merge reads the PR again
+			at := p.Head
+			if p, threads, err = readPR(ctx, n); err != nil {
+				return said("failed", strings.Join(append(replayed, "not read again: "+err.Error()), "; "))
+			}
+			if do, _, why = sweepStep(p, threads, bench); p.Head != at {
+				return said("waiting", strings.Join(append(replayed, "waiting: pushed to during its replay"), "; "))
+			} else if do != sweepMerge {
+				return said("waiting", strings.Join(append(replayed, "waiting: "+why), "; "))
+			}
 		}
 		if _, err := land(ctx, p); err != nil {
 			return said("failed", "not merged: "+err.Error())
 		}
-		return said("merged", "merged")
+		return said("merged", strings.Join(append(replayed, "merged"), "; "))
 	case "ask":
 		if b.name == claude.name {
 			line, cost := claudeReviewAt(ctx, p)

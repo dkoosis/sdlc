@@ -110,6 +110,10 @@ func buildPrompt(b bead, stopped, terms string) string {
 	if stopped != "" {
 		stopped = "An earlier builder was stopped before it finished. Its work is committed on the bead's branch, which sdlc start takes up: read what it did there and go on from it. Its note: " + stopped + "\n"
 	}
+	replayed := ""
+	if cmd := replayOf(b); cmd != "" {
+		replayed = " Its replay, `" + cmd + "`, is not yours to run: after you ship, the sweep runs it on the PR with its own time limit and merges the PR only when it meets the criteria. Test the code without it."
+	}
 	return "Build bead " + b.ID + " (" + b.Title + ") through to its PR. No one is watching, so ask no questions.\n" + stopped +
 		"1. Start it: sdlc start " + b.ID + ". It prints the bead, claims it and makes its branch from origin/main in the worktree whose path it prints; work there.\n" +
 		"2. Write the tests its acceptance criteria name, then the code, until they pass. While you work, run only the tests you write or touch (go test -run '^TestName$' ./<package>); sdlc ship runs make check, the one full run (R40). " +
@@ -117,7 +121,7 @@ func buildPrompt(b bead, stopped, terms string) string {
 		"Test at the highest boundary that proves the behaviour: the binary's run(), else the exported API. " +
 		"Test an internal function only for a parser, an injected fault or a race. " +
 		"Add a case to a boundary test before adding a test. " +
-		"Each fake of an external system has a contract test against the real thing, or a stated reason it cannot.\n" +
+		"Each fake of an external system has a contract test against the real thing, or a stated reason it cannot." + replayed + "\n" +
 		"3. Stage the work, write its message and body with /sdlc:ship, and commit and open the PR: sdlc ship --commit <file> --closes " + b.ID + ". Do not merge it. " + shipGate + "\n" +
 		"4. If it cannot be built without a decision from dk, build nothing; add a comment saying what is needed: bd comments add " + b.ID + " \"…\".\n" +
 		"Leave no uncommitted changes.\n" + terms

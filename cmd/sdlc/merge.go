@@ -71,12 +71,19 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 	checkQuotas(ctx, time.Now())
 	benchNotices(p, time.Now())
 	benchSilences(p, time.Now())
+	unmet, uerr := unmetReplay(ctx, p)
+	p.Unreplayed = unmet
 	_, _, reason := waitsOn(p, threads, benched(time.Now()))
 	if p.State == "CLOSED" {
 		reason = "it is closed"
 	}
-	if reason != "" && p.State != "MERGED" {
-		return fmt.Errorf("#%s not merged: %s", n, reason)
+	if p.State != "MERGED" {
+		if reason == "" && uerr != nil {
+			reason = uerr.Error()
+		}
+		if reason != "" {
+			return fmt.Errorf("#%s not merged: %s", n, reason)
+		}
 	}
 	msg, err := land(ctx, p)
 	if werr := write(out, msg); err == nil {

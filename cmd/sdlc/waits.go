@@ -47,6 +47,8 @@ const (
 	onFinding        // a finding has no reply or resolution
 	onDK             // dk reviews it
 	onBehind         // its head is behind main
+	onReplay         // a bead it closes names a replay with no reading at its head
+	onMissed         // that replay's reading at its head missed its criteria
 )
 
 // waitRule is what sdlc does with a PR that waits on one thing: the
@@ -60,14 +62,25 @@ type waitRule struct {
 	title bool
 }
 
+// sweepMerge is the sweep's action on a PR it may merge (sweepPR).
+const sweepMerge = "merge"
+
 // waitRules is the one table the banner, waits and the sweep read.
 var waitRules = [...]waitRule{
-	onNothing: {sweep: "merge", title: true, step: func(p pr, n string, _ bot, _ string) step {
+	onNothing: {sweep: sweepMerge, title: true, step: func(p pr, n string, _ bot, _ string) step {
 		why := "CI is green and no review is pending: an agent merges it, unasked, and that makes it live"
 		if strings.HasPrefix(p.weight(), "snipe could not") && p.codeLines() > 0 {
 			why += "; " + p.weight()
 		}
 		return step{stage: stageShip, do: "merge #" + n + ": sdlc merge " + n, why: why}
+	}},
+	// the sweep's merge runs the replay first, and merges on a met reading (replayGate)
+	onReplay: {sweep: sweepMerge, step: func(p pr, n string, _ bot, _ string) step {
+		return step{stage: stageShip, do: "replay #" + n + ": sdlc sweep -t 0", why: "its bead " + p.Unreplayed + " names a replay with no reading at its head: the sweep runs it, posts the reading and merges only when it meets the criteria"}
+	}},
+	// the sweep does not run a missed replay again at the same head
+	onMissed: {sweep: "dk", step: func(p pr, n string, _ bot, why string) step {
+		return step{stage: stageBuild, do: "fix #" + n + " so the replay of " + p.Unreplayed + " meets its criteria, and push", why: why + "; its reading is on the PR"}
 	}},
 	onDraft: {sweep: "skip", step: func(_ pr, n string, _ bot, _ string) step {
 		return step{stage: stageBuild, do: "finish #" + n + " and mark it ready: gh pr ready " + n, why: "#" + n + " is a draft, and GitHub merges no draft"}
@@ -169,6 +182,12 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (w wait, b bot, wh
 	}
 	if p.Behind > 0 {
 		return onBehind, bot{}, fmt.Sprintf("it is %d commits behind main, so its CI did not run on main as it is: gh pr update-branch %s", p.Behind, n)
+	}
+	if p.Unreplayed != "" && lastReading(p, p.Unreplayed) == "missed" {
+		return onMissed, bot{}, "the replay of " + p.Unreplayed + " missed its criteria at its head: the sweep replays it after a push"
+	}
+	if p.Unreplayed != "" {
+		return onReplay, bot{}, "the replay of " + p.Unreplayed + " has not met its criteria at its head: sdlc sweep runs it"
 	}
 	return onNothing, bot{}, ""
 }
