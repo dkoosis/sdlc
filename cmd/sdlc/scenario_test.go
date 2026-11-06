@@ -180,8 +180,8 @@ func newWorld(t *testing.T) *world {
 	}
 	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}`)
 	w.write("gh/merged-threads", `[]`)
-	w.write("gh/elsewhere", `{"data":{"search":{"nodes":[]}}}`)
-	w.write("gh/elsewhere-merged", `{"data":{"search":{"nodes":[]}}}`)
+	w.write("gh/elsewhere", `[]`)
+	w.write("gh/elsewhere-merged", `[]`)
 	w.write("north-star.md", "---\nkind: project/north-star\nproject: work\n---\n★ **the work ships**\n")
 	w.write("state/sdlc/rotation", "cubic\ncopilot\n") // the bots take turns, so the rules for turns stay tested
 	w.must(dir, "git", "init", "-q", "--bare", "origin.git")
@@ -665,7 +665,7 @@ func TestScenarioMerge(t *testing.T) {
 func TestScenarioBeadPRInAnotherRepo(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic()
-	foreign := `{"data":{"search":{"nodes":[{"number":12,"title":"fix: x","url":"https://github.com/o/plugins/pull/12","headRefName":"fix","baseRefName":"main","body":"Did it.\n\nCloses: ` + bead + `\n"}]}}}`
+	foreign := `[{"data":{"search":{"nodes":[{"number":12,"title":"fix: x","url":"https://github.com/o/plugins/pull/12","headRefName":"fix","baseRefName":"main","body":"Did it.\n\nCloses: ` + bead + `\n"}]}}}]`
 	w.write("foreign", foreign)
 	w.script("claude", noPlugins+"cat > /dev/null\ncp \"$WORLD/foreign\" \"$WORLD/gh/elsewhere\"\n")
 	got, err := w.sdlc("", "sweep")
@@ -676,7 +676,7 @@ func TestScenarioBeadPRInAnotherRepo(t *testing.T) {
 	if got, _ := w.sdlc("", "sweep"); !strings.HasSuffix(got, "no bead left to build") || exists(w.dir+"/built") {
 		t.Errorf("the next sweep built a bead whose PR is open in another repo:\n%s", got)
 	}
-	if got, err := w.start(); err != nil || !strings.Contains(got, "1 in review · 0 to build") || strings.Contains(got, "start "+bead) {
+	if got, err := w.start(); err != nil || !strings.Contains(got, "1 in review · 0 to build") || !strings.Contains(got, "wait for plugins#12: fix: x") {
 		t.Errorf("the banner would build a bead whose PR is open in another repo: %v\n%s", err, got)
 	}
 
@@ -696,7 +696,7 @@ func TestScenarioBeadPRInAnotherRepo(t *testing.T) {
 
 	// merged on GitHub, the PR leaves the open search and this repo's report closes the bead
 	w.bd("reopen", bead)
-	w.write("gh/elsewhere", `{"data":{"search":{"nodes":[]}}}`)
+	w.write("gh/elsewhere", `[]`)
 	w.write("gh/elsewhere-merged", foreign)
 	if got, _ := w.sdlc(""); !strings.Contains(got, "closed "+bead+": plugins#12 merged") {
 		t.Errorf("the report did not close the bead of a PR merged in another repo:\n%s", got)

@@ -324,9 +324,9 @@ func openPRs(ctx context.Context) ([]pr, string) {
 }
 
 // elsewhereQuery finds the PRs in the owner's other repos that close a
-// bead, as ship writes the line: one page, as such PRs are few.
-const elsewhereQuery = `query($q: String!) {
-  search(query: $q, type: ISSUE, first: 100) {
+// bead, as ship writes the line, 100 a page.
+const elsewhereQuery = `query($q: String!, $endCursor: String) {
+  search(query: $q, type: ISSUE, first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor }
     nodes { ... on PullRequest { number title body url headRefName baseRefName } } }
 }`
 
@@ -347,18 +347,27 @@ func elsewherePRs(ctx context.Context) ([]pr, error) {
 }
 
 // searchElsewhere is the PRs in the owner's other repos that match state,
-// GitHub search qualifiers, and close a bead.
+// GitHub search qualifiers, and close a bead of this repo's prefix, every
+// page: the owner's repos merge hundreds of PRs in 14 days, and few close
+// this repo's beads. With no prefix read, it is those closing any bead.
 func searchElsewhere(ctx context.Context, state string) ([]pr, error) {
-	var reply struct {
+	var pages []struct {
 		Data struct {
 			Search struct {
 				Nodes []pr `json:"nodes"`
 			} `json:"search"`
 		} `json:"data"`
 	}
-	q := `user:{owner} is:pr ` + state + ` -repo:{owner}/{repo} "Closes:"`
-	err := ghJSON(ctx, &reply, "api", "graphql", "-F", "q="+q, "-f", "query="+elsewhereQuery)
-	prs := reply.Data.Search.Nodes
+	closing := `"Closes:"`
+	if prefix, err := command(ctx, "bd", "config", "get", "issue_prefix"); err == nil && prefix != "" {
+		closing = `"Closes: ` + prefix + `-"`
+	}
+	q := `user:{owner} is:pr ` + state + ` -repo:{owner}/{repo} ` + closing
+	err := ghJSON(ctx, &pages, "api", "graphql", "--paginate", "--slurp", "-F", "q="+q, "-f", "query="+elsewhereQuery)
+	var prs []pr
+	for _, p := range pages {
+		prs = append(prs, p.Data.Search.Nodes...)
+	}
 	for i := range prs {
 		prs[i].Elsewhere = true
 	}

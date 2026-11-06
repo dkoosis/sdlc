@@ -194,6 +194,12 @@ func (s state) next() step {
 			return step{stage: stageBuild, do: "wait for " + b.ID + ": " + b.Title, why: b.Assignee + " has claimed it and is building it"}
 		}
 	}
+	for i := range s.open {
+		b := s.open[i]
+		if p := prFor(s.elsewhere, b.ID); p != nil {
+			return step{stage: "ship", do: "wait for " + p.ref() + ": " + p.Title, why: "it ships " + b.ID + " from another repo, so it is reviewed and merged there"}
+		}
+	}
 	if len(s.open) > 0 {
 		return step{stage: stageBuild, do: "every open bead is blocked: see bd blocked", why: "no open bead can start until what blocks it is done"}
 	}
