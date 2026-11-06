@@ -107,7 +107,7 @@ func setup(dir string) {
 var fakes = map[string]string{
 	"gh": `echo "$*" >> "$WORLD/gh.log"
 case "$1 $2" in
-"pr list") case "$*" in *reviewRequests*) [ -e "$WORLD/gh/list-fails" ] && { echo 'net/http: TLS handshake timeout' >&2; exit 1; };; esac; f=pr-list-open; case "$*" in *--jq*) cat "$WORLD/gh/heads-$4" 2>/dev/null; exit 0;; *merged*) [ -e "$WORLD/gh/merged-fails" ] && { echo 'HTTP 502' >&2; exit 1; }
+"pr list") case "$*" in *reviewRequests*) [ -e "$WORLD/gh/list-fails" ] && { echo 'net/http: TLS handshake timeout' >&2; exit 1; };; esac; f=pr-list-open; case "$*" in *"--state all --head"*|*"--state all --search"*) f=pr-list-all;; *--jq*) cat "$WORLD/gh/heads-$4" 2>/dev/null; exit 0;; *merged*) [ -e "$WORLD/gh/merged-fails" ] && { echo 'HTTP 502' >&2; exit 1; }
   n=$(echo "$*" | sed -n 's/.*--limit \([0-9]*\).*/\1/p'); jq -c ".[:${n:-30}]" "$WORLD/gh/pr-list-merged" 2>/dev/null || echo '[]'; exit 0;; esac;;
 "pr view") f=pr-view-$3; [ -e "$WORLD/gh/$f" ] || { jq -e ".[]|select(.number==$3)" "$WORLD/gh/pr-list-merged" 2>/dev/null && exit 0; }; [ -e "$WORLD/gh/$f.next" ] && { cat "$WORLD/gh/$f"; mv "$WORLD/gh/$f.next" "$WORLD/gh/$f"; exit 0; }; grep -qs @HEAD@ "$WORLD/gh/$f" && { sed "s/@HEAD@/$(git rev-parse HEAD)/" "$WORLD/gh/$f"; exit 0; };;
 "pr create") while [ $# -gt 0 ]; do [ "$1" = --body ] && printf %s "$2" > "$WORLD/gh/body"; shift; done; echo https://github.com/o/r/pull/9; exit 0;;
@@ -3043,16 +3043,45 @@ func TestScenarioSweepTimeLimit(t *testing.T) {
 
 // A builder that opened its PR and then hangs behind a background task is
 // stopped and kept like any other: it may hold a commit it never pushed, so this
-// round does not merge its PR on its word. The PR stays open for a later one.
+// round does not merge its PR on its word. The PR stays open for a later one,
+// and the line says GitHub has it open.
 func TestScenarioSweepShippedThenHung(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic()
-	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
+	w.write("gh/pr-list-built", `[{"number":8,"state":"OPEN","headRefName":"`+bead+`-it"}]`)
 	w.write("gh/pr-view-8", pull(8, ""))
-	w.script("claude", noPlugins+"git switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-open\"\ngit commit -q --allow-empty -m 'not pushed'\nexec sleep 1000")
+	w.script("claude", noPlugins+"git switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-open\"\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-all\"\ngit commit -q --allow-empty -m 'not pushed'\nexec sleep 1000")
 	got, err := w.sdlc("", "sweep", "--minutes", "0.01")
-	if err != nil || !strings.Contains(got, "stopped at the time limit") || strings.Contains(got, "shipped as #8") {
+	if err != nil || !strings.Contains(got, "stopped at the time limit") || strings.Contains(got, "shipped as #8") || !strings.Contains(got, "#8 is open on GitHub") {
 		t.Errorf("got %v\n%s", err, got)
+	}
+}
+
+// A bead whose PR merged on GitHub while its builder ran, as dk merging it
+// by hand, is reported merged, whether the limit stopped its builder or it
+// ended with no PR open: no wip commit, no note, and the bead not reopened,
+// so no session pushes the branch again (sdlc-a4pe).
+func TestScenarioSweepSeesPRMergedOutside(t *testing.T) {
+	for name, ends := range map[string]string{"stopped": "exec sleep 1000", "ended": "exit 0"} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			w.write("gh/pr-list-built", `[{"number":747,"state":"MERGED","headRefName":"`+bead+`-it","title":"feat: x","body":"Closes: `+bead+`\n"}]`)
+			w.script("claude", noPlugins+"git switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-all\"\n"+ends)
+			got, err := w.sdlc("", "sweep", "--minutes", "0.01")
+			if err != nil || !strings.Contains(got, bead+" Build it: opus: merged as #747") || strings.Contains(got, "kept on") || strings.Contains(got, "no PR opened") {
+				t.Errorf("got %v\n%s", err, got)
+			}
+			if name == "stopped" && !strings.Contains(got, "merged as #747; its builder stopped at the time limit") {
+				t.Errorf("the line does not say the limit stopped its builder:\n%s", got)
+			}
+			if subject := w.git("log", "-1", "--format=%s", bead+"-it"); subject != "built" {
+				t.Errorf("the branch's last commit is %q, want the builder's", subject)
+			}
+			if notes := w.bd("comments", bead, "--json"); strings.Contains(notes, "time limit") {
+				t.Errorf("the bead's notes: %s", notes)
+			}
+		})
 	}
 }
 
