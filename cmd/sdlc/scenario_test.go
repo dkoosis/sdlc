@@ -701,6 +701,11 @@ func TestScenarioBeadPRInAnotherRepo(t *testing.T) {
 	if got, _ := w.sdlc(""); !strings.Contains(got, "closed "+bead+": plugins#12 merged") {
 		t.Errorf("the report did not close the bead of a PR merged in another repo:\n%s", got)
 	}
+	// a search that fails is named, as the banner may then offer a bead in review elsewhere
+	w.write("gh/elsewhere", "HTTP 502")
+	if got, err := w.start(); err != nil || !strings.Contains(got, "PRs in other repos unavailable") {
+		t.Errorf("the banner does not say the other repos' PRs went unread: %v\n%s", err, got)
+	}
 	if got := w.bd("show", bead, "--json"); !strings.Contains(got, `"status": "closed"`) || !strings.Contains(got, "Merged as plugins#12: fix: x") {
 		t.Errorf("the bead is open, or its close reason does not name the merge: %s", got)
 	}
