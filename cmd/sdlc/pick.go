@@ -1,0 +1,200 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+)
+
+// closeMergedBeads closes each bead a merged PR closes, as the report does,
+// so a PR dk merged on GitHub since the last banner is not built again
+// (sdlc-sow.21). When gh or bd cannot say, or bd cannot close one, it says
+// why and nothing is built: the bead would be built again.
+func closeMergedBeads(ctx context.Context) ([]string, error) {
+	merged, note := mergedPRs(ctx)
+	if note != "" {
+		return nil, errors.New(note)
+	}
+	var open []bead
+	if err := bdJSON(ctx, &open, "list", "--limit", "0"); err != nil {
+		return nil, err
+	}
+	said, ok := closeMerged(ctx, merged, open)
+	if !ok {
+		return said, errors.New("a merged PR's bead is still open")
+	}
+	return said, nil
+}
+
+// sweepBead is the bead to build next: the one the banner would name on
+// the epic, else any ready bead in the repo (sdlc-ta5: a bead with no epic
+// is work too), else an epic whose beads have all closed, to check against
+// its goal (sdlc-2o8). Left out: other epics, needs-dk beads, those tried
+// this sweep, those already in an open PR and those whose epic has
+// another bead in progress or in an open PR. When nothing is left,
+// skipped says why each open bead not built this sweep was passed over,
+// one each.
+func sweepBead(ctx context.Context, tried map[string]bool) (b bead, ok bool, skipped []item, err error) {
+	bs, err := readBeads(ctx)
+	if err != nil {
+		return bead{}, false, nil, err
+	}
+	prs, note := openPRs(ctx)
+	if note != "" {
+		return bead{}, false, nil, fmt.Errorf("%s", note)
+	}
+	// a bead shipped from another repo is in review there, not to build again
+	elsewhere, err := elsewherePRs(ctx)
+	if err != nil {
+		return bead{}, false, nil, err
+	}
+	prs = append(prs, elsewhere...)
+	st := state{me: actor(ctx)}
+	if epic, found := bs.epic(); found {
+		st = epicState(st.me, epic, bs)
+	}
+	b, ok, skipped = pickBead(st, bs.ready, prs, tried, bs.all)
+	return b, ok, skipped, nil
+}
+
+// beadsClosed is the epics that have beads, every one of them closed,
+// counting beads beneath a bead as well as those directly under the epic.
+func beadsClosed(all []bead) map[string]bool {
+	parent := map[string]string{}
+	for k := range all {
+		b := &all[k]
+		parent[b.ID] = b.Parent
+	}
+	done := map[string]bool{}
+	for k := range all {
+		b := &all[k]
+		seen := map[string]bool{}
+		for p := b.Parent; p != "" && !seen[p]; p = parent[p] {
+			seen[p] = true
+			if _, ok := done[p]; !ok {
+				done[p] = true
+			}
+			if b.Status != statusClosed {
+				done[p] = false
+			}
+		}
+	}
+	return done
+}
+
+// epicOf is each bead's nearest epic above it, through beads beneath
+// beads; a bead with none is left out.
+func epicOf(all []bead) map[string]string {
+	byID := map[string]bead{}
+	for k := range all {
+		b := &all[k]
+		byID[b.ID] = *b
+	}
+	of := map[string]string{}
+	for k := range all {
+		b := &all[k]
+		seen := map[string]bool{}
+		for p := b.Parent; p != "" && !seen[p]; p = byID[p].Parent {
+			seen[p] = true
+			if byID[p].Type == typeEpic {
+				of[b.ID] = p
+				break
+			}
+		}
+	}
+	return of
+}
+
+// busyEpics is, for each epic with a bead in progress or in an open PR,
+// that bead and why: a second bead built beside it conflicts on main
+// (sdlc-i5kk.2). A bead tried this sweep, or claimed by a sweep that has
+// ended, holds nothing: its build failed and no one is on it.
+func busyEpics(all []bead, prs []pr, epic map[string]string, tried map[string]bool) map[string][2]string {
+	busy := map[string][2]string{}
+	for k := range all {
+		b := &all[k]
+		e := epic[b.ID]
+		if e == "" || b.Type == typeEpic || b.Status == statusClosed {
+			continue
+		}
+		if p := prFor(prs, b.ID); p != nil {
+			busy[e] = [2]string{b.ID, "in PR " + p.ref()}
+		} else if _, ok := busy[e]; !ok && b.Status == "in_progress" && !tried[b.ID] && !sweepGone(b.Assignee) {
+			busy[e] = [2]string{b.ID, "in progress"}
+		}
+	}
+	return busy
+}
+
+// pickBead chooses from the epic's state first, then from every ready
+// bead, then an epic whose beads have all closed. It passes over a bead
+// whose epic already has another bead in progress or in an open PR.
+func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bead) (bead, bool, []item) {
+	epic := epicOf(all)
+	done, busy := beadsClosed(all), busyEpics(all, prs, epic, tried)
+	sibling := func(b bead) string {
+		by, ok := busy[epic[b.ID]]
+		if !ok || by[0] == b.ID || b.Type == typeEpic {
+			return ""
+		}
+		return "its epic has " + by[0] + " " + by[1]
+	}
+	skip := maps.Clone(tried)
+	if skip == nil {
+		skip = map[string]bool{}
+	}
+	bs := slices.Concat(st.open, ready)
+	for k := range bs {
+		b := &bs[k]
+		if sibling(*b) != "" || prFor(prs, b.ID) != nil || st.heldElsewhere(*b) || slices.Contains(b.Labels, stoppedTwice) {
+			skip[b.ID] = true
+		}
+	}
+	if b, ok := st.toBuild(skip); ok {
+		return b, true, nil
+	}
+	for k := range ready {
+		b := &ready[k]
+		if b.Type != typeEpic && !needsDK(*b) && !skip[b.ID] {
+			return *b, true, nil
+		}
+	}
+	bsE := append([]bead{st.epic}, ready...)
+	for k := range bsE {
+		b := &bsE[k]
+		if b.Type == typeEpic && done[b.ID] && !skip[b.ID] {
+			return *b, true, nil
+		}
+	}
+	var skipped []item
+	seen := map[string]bool{}
+	bsC := slices.Concat(st.open, ready)
+	for k := range bsC {
+		b := &bsC[k]
+		if seen[b.ID] || tried[b.ID] {
+			continue
+		}
+		seen[b.ID] = true
+		why := "blocked"
+		switch bp := prFor(prs, b.ID); {
+		case bp != nil:
+			why = "in PR " + bp.ref()
+		case needsDK(*b):
+			why = "waits on dk"
+		case st.heldElsewhere(*b):
+			why = "claimed by " + b.Assignee
+		case slices.Contains(b.Labels, stoppedTwice):
+			why = "stopped twice; build it in a session"
+		case sibling(*b) != "":
+			why = sibling(*b)
+		case b.Status == "deferred":
+			why = "deferred"
+		case b.Type == typeEpic:
+			why = "an epic; its beads are the work"
+		}
+		skipped = append(skipped, item{Kind: "bead", ID: b.ID, Title: b.Title, Outcome: "left", Why: why})
+	}
+	return bead{}, false, skipped
+}

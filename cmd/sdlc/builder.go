@@ -1,0 +1,414 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// builder is the headless session a sweep builds with, given its prompt on
+// stdin, on the model --builder names: opus unless dk names fable, which
+// costs too much for every bead, or sonnet or haiku (sdlc-sow.24). It prints one JSON
+// event a line as it works and takes --max-budget-usd (claude -p --help).
+func (s Sweep) builder(ctx context.Context) ([]string, error) {
+	settings, err := sdlcOnly(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return []string{"claude", "-p", "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose",
+		"--strict-mcp-config", "--settings", settings, "--model", s.Builder,
+		"--max-budget-usd", strconv.FormatFloat(s.Dollars, 'f', -1, 64)}, nil
+}
+
+// sdlcOnly is the --settings a headless claude starts with: sdlc's own
+// plugins only, and with --strict-mcp-config no MCP servers. The others'
+// hooks and skills cost it some 8k tokens it does not use (sdlc-fq8). When
+// it cannot read the plugin list, it says so, and no claude starts with them all.
+func sdlcOnly(ctx context.Context) (string, error) {
+	cwd, _ := os.Getwd()
+	have, err := installedPlugins(ctx, cwd)
+	if err != nil {
+		return "", err
+	}
+	off := map[string]bool{}
+	for id, p := range have {
+		if p.Enabled && !strings.HasSuffix(id, "@sdlc") {
+			off[id] = false
+		}
+	}
+	settings, err := json.Marshal(map[string]any{"enabledPlugins": off})
+	if err != nil {
+		return "", err
+	}
+	return string(settings), nil
+}
+
+// event is a line of the builder's output: an assistant event carries what
+// it says between tool calls, and the last, the result, its answer and
+// what it cost (field names read from a run on 2026-10-03).
+type event struct {
+	Type    string `json:"type"`
+	Message struct {
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+	} `json:"message"`
+	Result string   `json:"result"`         // what it answered, in the result event
+	Cost   *float64 `json:"total_cost_usd"` // null when the builder cannot say
+}
+
+// narrate prints what the builder says as it says it, each cut to its first
+// line, whole, and dimmed, and returns how long it ran and what it cost, or "" when it
+// printed no result, its answer, and what it cost; a cost it does not know
+// is left out, not shown as $0, and counts 0. Tool calls are not shown;
+// there are too many.
+func narrate(stream io.Reader, out io.Writer) (took, result string, cost float64) {
+	start := time.Now() // not duration_ms: each turn after a background task reports only its own
+	sc := bufio.NewScanner(stream)
+	sc.Buffer(nil, 64<<20)
+	for sc.Scan() {
+		var e event
+		if json.Unmarshal(sc.Bytes(), &e) != nil {
+			continue
+		}
+		for _, c := range e.Message.Content {
+			line, _, _ := strings.Cut(strings.TrimSpace(c.Text), "\n") // whole: a clipped line hides what the builder decided
+			if e.Type == "assistant" && c.Type == blockText && line != "" {
+				_ = write(out, "  "+bannerStyle().dim(line)+"\n") // the closing line still prints
+			}
+		}
+		if e.Type == "result" {
+			result = e.Result
+			took = " (" + time.Since(start).Round(time.Second).String()
+			if e.Cost != nil {
+				took += fmt.Sprintf(", $%.2f", *e.Cost)
+				cost = *e.Cost
+			}
+			took += ")"
+		}
+	}
+	_, _ = io.Copy(io.Discard, stream) // a line too long to scan must not block the builder
+	return took, result, cost
+}
+
+// buildPrompt is what a builder is told: one bead, through to its PR, with
+// no one to ask, and terms, the project's terms as termsPrompt lists them.
+// stopped is the note keep left when a limit stopped the bead's last
+// builder, "" when none did, so this one goes on from that builder's work.
+func buildPrompt(b bead, stopped, terms string) string {
+	if stopped != "" {
+		stopped = "An earlier builder was stopped before it finished. Its work is committed on the bead's branch, which sdlc start takes up: read what it did there and go on from it. Its note: " + stopped + "\n"
+	}
+	return "Build bead " + b.ID + " (" + b.Title + ") through to its PR. No one is watching, so ask no questions.\n" + stopped +
+		"1. Start it: sdlc start " + b.ID + ". It prints the bead, claims it and makes its branch from origin/main in the worktree whose path it prints; work there.\n" +
+		"2. Write the tests its acceptance criteria name, then the code, until they pass. While you work, run only the tests you write or touch (go test -run '^TestName$' ./<package>); sdlc ship runs make check, the one full run (R40). " +
+		"When a criterion's letter and its \"so that\" conflict, serve the \"so that\", say so in the PR body, and ship with --despite '<the clause>: <why>'. " +
+		"Test at the highest boundary that proves the behaviour: the binary's run(), else the exported API. " +
+		"Test an internal function only for a parser, an injected fault or a race. " +
+		"Add a case to a boundary test before adding a test. " +
+		"Each fake of an external system has a contract test against the real thing, or a stated reason it cannot.\n" +
+		"3. Stage the work, write its message and body with /sdlc:ship, and commit and open the PR: sdlc ship --commit <file> --closes " + b.ID + ". Do not merge it. " + shipGate + "\n" +
+		"4. If it cannot be built without a decision from dk, build nothing; add a comment saying what is needed: bd comments add " + b.ID + " \"…\".\n" +
+		"Leave no uncommitted changes.\n" + terms
+}
+
+// shipGate is what a builder is told of ship's refusals (sdlc-c6t.3).
+const shipGate = "sdlc ship runs make check and a pre-push review first, and pushes nothing while make check fails, the review prints a P1 or P2, or it judges an acceptance clause not met: " +
+	"fix each in a commit, or ship again with --despite '<finding title or the clause>: <why it stands>' for each you decline."
+
+// fixPrompt is what the sweep says it is doing on the branch of a PR merge
+// refuses, and what the builder is told: rebase it onto main when it
+// conflicts, fix CI when it fails, else answer every finding; then push.
+func fixPrompt(p pr) (doing, prompt string) {
+	n := strconv.Itoa(p.Number)
+	title := strings.ReplaceAll(p.Title, "'", `'\''`)
+	checkedOut := " (" + p.Title + "). Its branch, " + p.Branch + ", is checked out. No one is watching, so ask no questions.\n"
+	tail := " Do not merge the PR. " + shipGate + "\nLeave no uncommitted changes."
+	switch {
+	case p.Mergeable == "CONFLICTING":
+		return "rebasing it onto main", "Rebase PR #" + n + checkedOut +
+			"1. Rebase it onto main: git fetch origin main, then git rebase origin/main. Resolve each conflict so both sides' changes stand, and run the tests of the files you resolved; sdlc ship runs make check (R40).\n" +
+			"2. Push: sdlc ship --closes none --title '" + title + "' < /dev/null." + tail
+	case p.ci() == "failing":
+		return "fixing its CI", "Fix the failing CI on PR #" + n + checkedOut +
+			"1. Read why it fails: gh pr checks " + n + ", then gh run view <run id> --log-failed. Reproduce it with the failing test alone (go test -run '^TestName$' ./<package>), not make check, and fix the cause, not the check. If the failure is not in the code (a flaky check, an outage), change nothing: rerun it with gh run rerun <run id> --failed, wait for it with gh run watch <run id>, and stop.\n" +
+			"2. Stage the fix, write its message with /sdlc:ship, then commit and push: sdlc ship --commit <file> --closes none --title '" + title + "' < /dev/null." + tail
+	}
+	return "answering its review", "Answer every review finding on PR #" + n + checkedOut +
+		"1. Follow /sdlc:findings for each finding: check it against the code, then fix it, file it or say why it is wrong, and reply in its thread.\n" +
+		"2. Stage each fix, write its message with /sdlc:ship, then commit and push: sdlc ship --commit <file> --closes none --title '" + title + "' < /dev/null." + tail
+}
+
+// runBuilder runs the builder in dir with prompt, narrating it to out, and returns
+// why it failed, if it did, and its time and cost. Its output goes to a log
+// named name under the state directory as it arrives, so tail -f shows
+// progress. A builder past s.Minutes, or silent for s.Silence, is stopped,
+// whatever builder it is, with what it started; s.Dollars is Claude's own
+// flag, and past it claude exits non-zero, a failed builder. What it cost goes
+// to the sweep's status.
+func (s Sweep) runBuilder(ctx context.Context, out io.Writer, dir, name, prompt string) (fail, took string) {
+	log := sweepLog(name)
+	_ = os.MkdirAll(filepath.Dir(log), 0o755) // Create says why if it failed
+	f, err := os.Create(log)
+	if err != nil {
+		return "not built: " + err.Error(), ""
+	}
+	defer func() { _ = f.Close() }()
+	limit := time.Duration(s.Minutes * float64(time.Minute))
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	argv, err := s.builder(ctx)
+	if err != nil {
+		return "not built: " + err.Error(), ""
+	}
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	var into io.Writer = f
+	if s.Silence > 0 {
+		quiet := time.AfterFunc(s.Silence, func() { stop(errSilent) })
+		defer quiet.Stop()
+		into = heard{f, func() { quiet.Reset(s.Silence) }}
+	}
+	took, _, cost, err := headless(ctx, dir, argv, prompt, into, out)
+	if cost == 0 { // a builder that was stopped printed no result; price what it used
+		cost = usageCost(log)
+	}
+	if r := reviewCost(log); r > 0 {
+		cost += r
+		took = strings.Replace(took, ")", fmt.Sprintf(", review $%.2f)", r), 1)
+	}
+	s.status.spend(cost)
+	record(name, err, context.Cause(ctx), cost)
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return atLimit + " (" + limit.String() + "), see " + log, ""
+	case err != nil && errors.Is(context.Cause(ctx), errSilent):
+		return wentSilent + " (" + s.Silence.String() + "), see " + log, ""
+	case err != nil:
+		return "the builder failed (" + err.Error() + "), see " + log + took, took
+	}
+	return "", took
+}
+
+// heard is a builder's log, and says when the builder printed anything. spawn
+// writes its stdout and stderr to it at once.
+type heard struct {
+	io.Writer
+	printed func()
+}
+
+func (h heard) Write(p []byte) (int, error) {
+	h.printed()
+	return h.Writer.Write(p)
+}
+
+// errSilent ends a builder's context when it has printed nothing for s.Silence.
+var errSilent = errors.New(wentSilent)
+
+// headless runs argv, a claude -p that prints stream-json, with prompt on
+// stdin, its output to log as it arrives and what it says narrated to out,
+// and returns what narrate read and why it failed: context.DeadlineExceeded
+// when it ran past ctx's deadline and was stopped.
+func headless(ctx context.Context, dir string, argv []string, prompt string, log, out io.Writer) (took, result string, cost float64, err error) {
+	err = spawn(ctx, dir, argv, prompt, log, func(stream io.Reader) { took, result, cost = narrate(stream, out) })
+	return took, result, cost, err
+}
+
+// spawn runs argv in dir with in on its stdin, logs its output and hands its
+// stdout to read, which reads to its end. The error is
+// context.DeadlineExceeded when ctx's time ran out.
+func spawn(ctx context.Context, dir string, argv []string, in string, log io.Writer, read func(io.Reader)) error {
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // argv is built by sdlc from its own builder command
+	cmd.Dir = dir                                         // "" is this checkout
+	cmd.Env = append(os.Environ(),
+		"SDLC_HEADLESS=1", // its banner stays quiet; no one reads it
+		// claude -p stops background tasks 10 minutes after the last turn, which killed
+		// rypz.7's ship mid-review. At 0 only the sweep's limits end a builder. One they
+		// stop behind a hung task after it shipped is kept like any stop; its PR stays open.
+		"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0",
+	)
+	// It runs in its own process group, so at the limit the tools it started
+	// are asked to end with it, and after WaitDelay stop waiting for them.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+	cmd.WaitDelay = 10 * time.Second
+	stream, w := io.Pipe()
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(in), io.MultiWriter(log, w), log
+	said := make(chan struct{})
+	go func() { read(stream); close(said) }()
+	err := cmd.Run()
+	if ctx.Err() != nil && cmd.Process != nil {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // nothing of a stopped claude may go on editing the checkout
+	}
+	_ = w.Close()
+	<-said
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		err = context.DeadlineExceeded
+	}
+	return err
+}
+
+// atLimit starts what runBuilder says of a builder past s.Minutes, and each
+// note keep leaves on its bead.
+const atLimit = "stopped at the time limit"
+
+// wentSilent starts what runBuilder says of a builder that printed nothing
+// for s.Silence, and each note keep leaves on its bead.
+const wentSilent = "stopped when it went silent"
+
+// stopOf is the limit that stopped a builder whose runBuilder said fail, or
+// "" for none.
+func stopOf(fail string) string {
+	for _, why := range []string{atLimit, wentSilent} {
+		if strings.HasPrefix(fail, why) {
+			return why
+		}
+	}
+	return ""
+}
+
+// stoppedTwice labels a bead whose builders a limit stopped twice: a
+// sweep builds it no more, and leaves it to a session (sdlc-4w9t).
+const stoppedTwice = "stopped-twice"
+
+// stopNotes is the notes keep left on bead id, oldest first, and how many
+// of them count toward stoppedTwice; none when bd cannot say.
+func stopNotes(ctx context.Context, id string) (notes []string, counted int) {
+	var cs []comment
+	_ = bdJSON(ctx, &cs, "comments", id) // none read is a first build
+	for _, c := range cs {
+		why := stopOf(c.Text)
+		if why != "" {
+			notes = append(notes, c.Text)
+		}
+		if strings.HasPrefix(c.Text, why+", ") && strings.Contains(c.Text, " of 2: ") {
+			counted++
+		}
+	}
+	return notes, counted
+}
+
+// keep saves the work of b's builder, which the limit why stopped in dir,
+// for the next one to go on from: its changes as a wip commit on b's
+// branch, made when the builder had not started it, and a note on b of the
+// files the branch changes and what the builder last said, which
+// buildPrompt tells the next builder. b goes back to open for that one;
+// after stops earlier stops, the second labels it stoppedTwice. A builder
+// cut short, given only what was left of the sweep, never had the full
+// limit, so its stop does not count. It returns what the sweep's line says
+// of it. Work it could not commit is noted so, and the stop counts;
+// changed files it leaves stop the sweep.
+func keep(ctx context.Context, dir string, b bead, why string, stops int, short bool) string {
+	ctx = context.WithoutCancel(ctx) // a sweep stopped at its own end still keeps the work
+	git := func(args ...string) (string, error) {
+		return command(ctx, "git", append([]string{"-C", dir}, args...)...)
+	}
+	err := commitStopped(ctx, dir, branchName(b), "wip: "+b.ID+" "+why, false)
+	did := "it changed nothing"
+	if err != nil {
+		did = "its work not kept: " + firstLine(err.Error(), 199)
+	} else if on, _ := git("branch", "--show-current"); on != "" {
+		if files, _ := git("diff", "--name-only", "refs/remotes/origin/main...HEAD"); files != "" {
+			did = "it changed " + strings.ReplaceAll(files, "\n", ", ") + ", kept on " + on
+		}
+	}
+	note := fmt.Sprintf("%s, %d of 2: %s.", why, stops+1, did)
+	if short {
+		note = why + " the sweep had left, so not counted: " + did + "."
+	}
+	if said := lastSaid(sweepLog(b.ID)); said != "" {
+		note += " It last said: " + said
+	}
+	open, line := []string{pluginUpdate, b.ID, "--status", "open", "--assignee", ""}, did
+	if stops > 0 && !short {
+		open = append(open, "--add-label", stoppedTwice)
+		line += "; stopped twice, so a session builds it"
+	}
+	if _, err := command(ctx, "bd", "comments", "add", b.ID, note); err != nil {
+		return line + "; not noted: " + err.Error()
+	}
+	if _, err := command(ctx, "bd", open...); err != nil {
+		return line + "; not reopened: " + err.Error()
+	}
+	return line
+}
+
+// fixStops is how many wip commits builders fixing a PR a limit stopped left
+// on the branch in dir, and whether its last commit is one.
+func fixStops(ctx context.Context, dir string) (stops int, onTop bool) {
+	subjects, _ := command(ctx, "git", "-C", dir, "log", "--format=%s", "refs/remotes/origin/main..HEAD")
+	for i, subject := range strings.Split(subjects, "\n") {
+		if strings.HasPrefix(subject, "wip: PR #") {
+			stops++
+			onTop = onTop || i == 0
+		}
+	}
+	return stops, onTop
+}
+
+// commitStopped commits what a builder a limit stopped left in dir,
+// new files too, with msg, on branch when it was on none. A rebase, merge or
+// cherry-pick it left running is aborted first: what it had resolved was
+// not pushed, and committing would keep its conflict markers or be refused.
+// always commits with nothing left too: a fix stopped after its own commit
+// still counts, and its next builder is told. ctx must outlive the sweep.
+func commitStopped(ctx context.Context, dir, branch, msg string, always bool) error {
+	git := func(args ...string) (string, error) {
+		return command(ctx, "git", append([]string{"-C", dir}, args...)...)
+	}
+	for _, op := range []string{"rebase", "merge", "cherry-pick"} {
+		_, _ = git(op, "--abort") // none running is git's error
+	}
+	if _, err := git("add", "-A"); err != nil || !always && !leftChanges(ctx, dir) {
+		return err
+	}
+	if on, _ := git("branch", "--show-current"); on == "" {
+		if _, err := git("switch", "-q", "-c", branch); err != nil {
+			return err
+		}
+	}
+	_, err := git("commit", "-q", "--no-verify", "--allow-empty", "-m", msg)
+	return err
+}
+
+// lastSaid is the last thing the builder whose log is at path said, cut to
+// one line.
+func lastSaid(path string) string {
+	data, _ := os.ReadFile(path)
+	said := ""
+	for line := range strings.Lines(string(data)) {
+		var e event
+		if json.Unmarshal([]byte(line), &e) != nil || e.Type != "assistant" {
+			continue
+		}
+		for _, c := range e.Message.Content {
+			if l := firstLine(c.Text, 199); c.Type == "text" && l != "" {
+				said = l
+			}
+		}
+	}
+	return said
+}
+
+// checkPrompt is what a checker is told: one epic whose beads have all
+// closed, judged against its goal by a session that built none of it
+// (SPEC.md R2, Learn).
+func checkPrompt(e bead) string {
+	return "Check epic " + e.ID + " (" + e.Title + ") against its goal: every bead of it has closed. You built none of it. No one is watching, so ask no questions. Edit no code.\n" +
+		"1. Read it: bd show " + e.ID + "; its beads: bd list --parent " + e.ID + " --all; the PRs that merged them: gh pr list --state merged --search " + e.ID + "; and the code they changed.\n" +
+		"2. Judge each acceptance criterion, and the North Star measure it names, met or not, each with its proof: a test, a command's output or a line of code. Take proof from what CI and the merged PRs recorded; run no test suite and measure nothing yourself: a figure they did not record is a gap, filed as in step 3 (dk, 2026-11-03: a full suite runs once for a batch of changes, not for one check).\n" +
+		"3. For each criterion not met, file a bead for the gap with /sdlc:task: bd create \"…\" --parent " + e.ID + ". For a criterion only dk can judge, such as what he sees or feels, file one whose title asks him the question: bd create \"…\" --parent " + e.ID + " --labels needs-dk.\n" +
+		"4. If every criterion is met: when SPEC.md does not hold the epic's requirements yet, open them as a PR to SPEC.md, worded as the epic words them, written and opened with /sdlc:ship; then close it: bd close " + e.ID + ".\n" +
+		"Leave no uncommitted changes."
+}
