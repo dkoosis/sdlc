@@ -339,7 +339,7 @@ func report(ctx context.Context, star link) (view, error) {
 	}
 	v.prs = g.prs
 	v.aside = reviewNotes(v.prs, time.Now())
-	s.prs, s.benched, s.red = v.prs, benched(time.Now()), g.red // after reviewNotes benches silences
+	s.prs, s.elsewhere, s.benched, s.red = v.prs, g.elsewhere, benched(time.Now()), g.red // after reviewNotes benches silences
 	if g.note == "" {
 		readThreads(ctx, s.prs, s.benched)
 	}
@@ -369,7 +369,7 @@ func report(ctx context.Context, star link) (view, error) {
 	}
 	v.next, v.then = nextStep(s, found, w)
 	v.notes = slices.Insert(v.notes, plugins, <-fresh...)
-	for _, n := range []string{g.note, g.mergedNote} {
+	for _, n := range []string{g.note, g.mergedNote, g.elsewhereNote} {
 		if n != "" {
 			v.notes = append(v.notes, n)
 		}
@@ -382,6 +382,8 @@ func report(ctx context.Context, star link) (view, error) {
 // merged ones, and a note when gh could not answer.
 type github struct {
 	prs, merged      []pr
+	elsewhere        []pr   // open PRs in other repos that close a bead; none when the read fails
+	elsewhereNote    string // why that read failed, or ""
 	note, mergedNote string
 	findings         <-chan []string // merged PRs' unanswered findings (mergedFindings), the slowest read, so last
 	red              string          // the job that failed on main (mainRed), or ""
@@ -417,9 +419,21 @@ func readGitHub(ctx context.Context) <-chan github {
 		go func() { findings <- mergedFindings(ctx, time.Now()) }()
 		red := make(chan string, 1)
 		go func() { red <- mainRed(ctx) }()
+		elsewhere := make(chan github, 1)
+		go func() {
+			// a read that fails stops nothing, but says so: the banner may name a bead to build that is in review elsewhere
+			var e github
+			var err error
+			if e.elsewhere, err = elsewherePRs(ctx); err != nil {
+				e.elsewhereNote = err.Error() + ", so a bead shipped from one may show as one to build"
+			}
+			elsewhere <- e
+		}()
 		g.prs, g.note = openPRs(ctx)
 		m := <-merged
 		g.red = <-red
+		e := <-elsewhere
+		g.elsewhere, g.elsewhereNote = e.elsewhere, e.elsewhereNote
 		if g.note == "" {
 			g.merged, g.mergedNote = m.merged, m.mergedNote
 		}

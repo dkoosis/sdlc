@@ -9,6 +9,9 @@ import (
 )
 
 const stageBuild = "build"
+
+// stageShip is the stage of a step that ships or merges a PR.
+const stageShip = "ship"
 const stagePlan = "plan"
 
 // work is where the checkout stands: its branch, how many files have
@@ -63,7 +66,7 @@ func parseStatus(out string) (w work, upstream bool) {
 func workNext(w work, prOpen bool) (step, bool) {
 	switch {
 	case w.pending > 0 && w.branch == branchMain:
-		return step{stage: "ship", do: fmt.Sprintf("move main's commits not pushed (%d) to a branch and open a PR", w.pending), why: "GitHub refuses pushes to main", skill: "sdlc:ship"}, true
+		return step{stage: stageShip, do: fmt.Sprintf("move main's commits not pushed (%d) to a branch and open a PR", w.pending), why: "GitHub refuses pushes to main", skill: "sdlc:ship"}, true
 	case w.pending > 0:
 		return step{stage: stageBuild, do: fmt.Sprintf("push %s (commits not pushed: %d): git push -u origin %s", w.branch, w.pending, w.branch), why: "CI checks only what is pushed"}, true
 	case w.changed > 0 && prOpen:

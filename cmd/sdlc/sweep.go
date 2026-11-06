@@ -428,6 +428,12 @@ func sweepBead(ctx context.Context, tried map[string]bool) (b bead, ok bool, ski
 	if note != "" {
 		return bead{}, false, nil, fmt.Errorf("%s", note)
 	}
+	// a bead shipped from another repo is in review there, not to build again
+	elsewhere, err := elsewherePRs(ctx)
+	if err != nil {
+		return bead{}, false, nil, err
+	}
+	prs = append(prs, elsewhere...)
 	st := state{me: actor(ctx)}
 	if epic, found := bs.epic(); found {
 		st = epicState(st.me, epic, bs)
@@ -497,7 +503,7 @@ func busyEpics(all []bead, prs []pr, epic map[string]string, tried map[string]bo
 			continue
 		}
 		if p := prFor(prs, b.ID); p != nil {
-			busy[e] = [2]string{b.ID, "in PR #" + strconv.Itoa(p.Number)}
+			busy[e] = [2]string{b.ID, "in PR " + p.ref()}
 		} else if _, ok := busy[e]; !ok && b.Status == "in_progress" && !tried[b.ID] && !sweepGone(b.Assignee) {
 			busy[e] = [2]string{b.ID, "in progress"}
 		}
@@ -557,7 +563,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 		why := "blocked"
 		switch bp := prFor(prs, b.ID); {
 		case bp != nil:
-			why = "in PR #" + strconv.Itoa(bp.Number)
+			why = "in PR " + bp.ref()
 		case needsDK(*b):
 			why = "waits on dk"
 		case st.heldElsewhere(*b):
@@ -1040,6 +1046,11 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	prs, _ := openPRs(ctx)
 	if p := prFor(prs, b.ID); p != nil {
 		return fmt.Sprintf("shipped as #%d", p.Number) + took, p.Number, true
+	}
+	// shipped from another repo, the PR is that repo's to review and merge
+	elsewhere, _ := elsewherePRs(ctx)
+	if p := prFor(elsewhere, b.ID); p != nil {
+		return "shipped as " + p.ref() + took, 0, true
 	}
 	return "no PR opened, see " + sweepLog(b.ID) + took, 0, false
 }
