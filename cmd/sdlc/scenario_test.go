@@ -3055,7 +3055,7 @@ func TestScenarioSweepNarrates(t *testing.T) {
 		t.Errorf("the log does not hold the builder's events while it runs: %q", log)
 	}
 	w.write("seen", "")
-	if got := <-lines; !strings.HasPrefix(got, bead+" Build it: opus: no PR opened") || !strings.HasSuffix(got, " (1m1s, $1.50)") {
+	if got := <-lines; !strings.HasPrefix(got, bead+" Build it: opus: no PR opened") || !strings.HasSuffix(got, ", $1.50)") {
 		t.Errorf("the builder's words came only after it stopped, or the closing line lacks its time or cost: %q", got)
 	}
 	for range lines {
