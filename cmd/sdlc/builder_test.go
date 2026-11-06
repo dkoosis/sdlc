@@ -147,3 +147,13 @@ func TestFixPromptFitsTheWait(t *testing.T) {
 		}
 	}
 }
+
+// The sweep's lines give a builder's time limit to the second, not as the
+// nanoseconds a fractional --minutes leaves.
+func TestLimitText(t *testing.T) {
+	for in, want := range map[time.Duration]string{97675172834: "1m38s", 90 * time.Minute: "1h30m0s", 300 * time.Millisecond: "300ms"} {
+		if got := limitText(in); got != want {
+			t.Errorf("limitText(%d) = %q, want %q", in, got, want)
+		}
+	}
+}

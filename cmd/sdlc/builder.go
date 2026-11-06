@@ -192,7 +192,7 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, dir, name, prompt 
 	record(name, err, context.Cause(ctx), cost)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		return atLimit + " (" + limit.String() + "), see " + log, ""
+		return atLimit + " (" + limitText(limit) + "), see " + log, ""
 	case err != nil && errors.Is(context.Cause(ctx), errSilent):
 		return wentSilent + " (" + s.Silence.String() + "), see " + log, ""
 	case err != nil:
@@ -262,6 +262,15 @@ func spawn(ctx context.Context, dir string, argv []string, in string, log io.Wri
 // atLimit starts what runBuilder says of a builder past s.Minutes, and each
 // note keep leaves on its bead.
 const atLimit = "stopped at the time limit"
+
+// limitText is a time limit as the sweep's lines print it, to the second;
+// one under a second prints as is, so it never reads 0s.
+func limitText(d time.Duration) string {
+	if d < time.Second {
+		return d.String()
+	}
+	return d.Round(time.Second).String()
+}
 
 // wentSilent starts what runBuilder says of a builder that printed nothing
 // for s.Silence, and each note keep leaves on its bead.

@@ -207,8 +207,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 				continue
 			}
 		}
-		limit := time.Duration(s.Minutes * float64(time.Minute)).Round(100 * time.Millisecond)
-		doing, work := "building, limit "+limit.String(), s.built
+		doing, work := "building, limit "+limitText(time.Duration(s.Minutes*float64(time.Minute))), s.built
 		if b.Type == typeEpic {
 			doing, work = "checking", s.checked
 		}
