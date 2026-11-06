@@ -1,9 +1,7 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -21,21 +19,12 @@ type runRecord struct {
 	Time    time.Time `json:"time"`
 }
 
-// record appends the run to the runs file. Unlike the run's log, which the
+// record appends r to the runs file. Unlike the run's log, which the
 // next run of its bead overwrites, the file keeps every run. A write that
 // fails loses the record, not the run.
-func record(name string, err, cause error, cost float64) {
-	r := runRecord{name, "done", cost, time.Now().UTC()}
-	switch {
-	case errors.Is(err, context.DeadlineExceeded):
-		r.Outcome = "limit"
-	case err != nil && errors.Is(cause, errSilent):
-		r.Outcome = "silent"
-	case err != nil:
-		r.Outcome = "failed"
-	}
-	line, merr := json.Marshal(r)
-	if merr != nil {
+func record(r runRecord) {
+	line, err := json.Marshal(r)
+	if err != nil {
 		return // a NaN cost cannot be written; the record is lost, not the run
 	}
 	f, err := os.OpenFile(runsFile(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
@@ -78,31 +67,12 @@ func stoppedCost() string {
 // usageCost prices the assistant replies in a builder's log from their token
 // usage, as --outcomes prices a session; a reply the stream repeats counts once.
 func usageCost(log string) float64 {
-	data, _ := os.ReadFile(log)
-	cost := map[string]float64{}
-	n := 0
-	for line := range strings.Lines(string(data)) {
-		var e struct {
-			Type    string `json:"type"`
-			Message struct {
-				ID    string  `json:"id"`
-				Model string  `json:"model"`
-				Usage *tokens `json:"usage"`
-			} `json:"message"`
-		}
-		if json.Unmarshal([]byte(line), &e) != nil || e.Type != "assistant" || e.Message.Usage == nil {
-			continue
-		}
-		id := e.Message.ID
-		if id == "" {
-			n++
-			id = fmt.Sprint("line ", n)
-		}
-		cost[id] = e.Message.Usage.price(e.Message.Model)
-	}
+	t, _ := readTranscript(log)
 	var sum float64
-	for _, c := range cost {
-		sum += c
+	for _, r := range t.replies {
+		if r.used != nil {
+			sum += r.used.price(r.model)
+		}
 	}
 	return sum
 }
@@ -115,14 +85,7 @@ func reviewCost(log string) float64 {
 	data, _ := os.ReadFile(log)
 	var sum float64
 	for line := range strings.Lines(string(data)) {
-		var e struct {
-			Type    string `json:"type"`
-			Message struct {
-				Content []struct {
-					Content json.RawMessage `json:"content"` // a string, or text blocks
-				} `json:"content"`
-			} `json:"message"`
-		}
+		var e event
 		if json.Unmarshal([]byte(line), &e) != nil || e.Type != "user" { // a tool's result comes back as the user's
 			continue
 		}
