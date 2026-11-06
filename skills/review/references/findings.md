@@ -29,7 +29,6 @@ the rest.
 - A fixed time limit on growing work; a phase's timeout around the loop; a child watched only by total time; a human step in a call the host can cut.
 - A child left in the caller's group, unwaited, or outliving its hold.
 - A gate that varies with machine load or network latency.
-- Re-running a suite for a figure CI already recorded.
 
 ## Half-done work and other people's edits
 
@@ -45,6 +44,7 @@ the rest.
 - A fix at one site where the flaw reaches peers, upstream, or a whole class.
 - A switch whose default is the action, not the hold; a gate missing a state GitHub enforces.
 - A fallback that drops a required step.
+- A cap kept per pass, not across them; a cap hit reported as success.
 - A check that warns where it should refuse, or refuses its own use case; a skip flag on paths that cannot prove a person answered.
 - A guard trusting a variable's source: `$tmp` after a failed `mktemp`.
 - A safety check in a step the path skips.
@@ -68,10 +68,11 @@ the rest.
 - User text passed to a flag-parsing command without `--`.
 - An unquoted shell path; `$([[ -f x ]] && …)` under `set -e`.
 - A hand-written scanner where a parser exists, or knowing one layout; a format's syntax read as one scalar, or a list rebuilt from plain items.
+- A secret written to a file before its mode is set.
 - A schema or lint rule that admits a shape no writer produces.
 - A count with no lower bound; an escape missing the escape character.
 - A check on the resolved path, missing the symlink it should refuse.
-- A prefix skip list that misses cases; a summary taken from a heading.
+- A prefix skip list that misses cases.
 - A built file the format never looks for or lists.
 - A thing reached by path or an unopenable scheme, not its stable id; state migrated field by field.
 
@@ -79,11 +80,9 @@ the rest.
 
 - A stop that sends the user to a person, gives a fix they cannot make, or omits the cause; a diagnosis where the fix is known.
 - "Watch" where the next step is an action; every cause treated alike; a needless restart; a startup dropping tools its own fix needs.
-- A warning on no data; one warnings list for both log and person.
+- A warning on no data; one warnings list for both log and person; a failure that reaches only a log.
 - A claim or help line a change made false.
-- A printed step naming another repo's file, not where to edit it.
 - A fixed-width clip that cuts off the point.
 - One layer's error shown as another's.
 - The project's term replaced at some sites only.
 - A status shown passing for a check that did not run; a headline built from two inputs.
-- A decorative card that looks like a button.
