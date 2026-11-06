@@ -69,6 +69,7 @@ func TestWatch(t *testing.T) {
 		{Kind: "bead", ID: "sdlc-1", Title: "Build it", Outcome: "shipped", PR: 8},
 		{Kind: "bead", ID: "sdlc-2", Title: "Fix it", Outcome: "failed", Why: "spent its $5"},
 	}}
+	running := &progress{PID: os.Getpid()} // this session's sweep, at work
 	for _, c := range []struct {
 		name   string
 		before *progress     // the sweep as the watch begins
@@ -98,6 +99,14 @@ func TestWatch(t *testing.T) {
 		}, nil, deadline},
 		{"the sweep ends", nil, 10*time.Minute + time.Second, func(f *fakeWatch) { f.sweep = ended }, nil, deadline},
 		{"the sweep had ended before the watch began", ended, 0, nil, nil, deadline},
+		{"this session's sweep merges #5 and ends before the first status read", running, 2 * time.Second, func(f *fakeWatch) {
+			f.steps[5] = prStep{title: "feat: x", do: "merged"}
+			f.sweep = ended
+		}, nil, deadline},
+		{"a PR changes after the sweep ends, before the next gh read", running, time.Minute + time.Second, func(f *fakeWatch) {
+			f.sweep = ended
+			go f.set(10*time.Second, func(f *fakeWatch) { f.steps[6] = prStep{title: "feat: y", do: "dk", why: "CI is failing"} })
+		}, []string{"#6 feat: y: dk: CI is failing"}, 90 * time.Second},
 		{"another session's sweep ends", nil, 10*time.Minute + time.Second, func(f *fakeWatch) {
 			theirs := *ended
 			theirs.Session = "s2"
