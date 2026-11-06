@@ -303,6 +303,15 @@ func bumpPlugins(ctx context.Context, root string) error {
 			return err
 		}
 		bumped = append(bumped, manifest)
+		// agy reads a second manifest at the plugin's root; it moves with
+		// claude's when it named the same version.
+		twin := filepath.Join(o.dir, "plugin.json")
+		if next, ok := bumpTwin(read(twin), manifestVersion(have)); ok {
+			if err := os.WriteFile(filepath.Join(root, twin), []byte(next), 0o644); err != nil { //nolint:gosec // a file in the checkout, as readable as its neighbors
+				return err
+			}
+			bumped = append(bumped, twin)
+		}
 	}
 	if len(bumped) == 0 {
 		return nil
@@ -319,6 +328,15 @@ func manifestVersion(manifest string) string {
 	var m struct{ Version string }
 	_ = decode(manifest, &m)
 	return m.Version
+}
+
+// bumpTwin is a root plugin.json bumped as its .claude-plugin twin was, when
+// it names the version the twin had; false for no file or another version.
+func bumpTwin(twin, was string) (string, bool) {
+	if was == "" || manifestVersion(twin) != was {
+		return "", false
+	}
+	return bumpPatch(twin)
 }
 
 // bumpPatch is manifest with its x.y.z version's z one higher, the rest of

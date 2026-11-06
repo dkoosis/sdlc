@@ -133,3 +133,23 @@ cat "$WORLD/answer"`)
 		t.Errorf("the reviewer ran %d times, want 2", strings.Count(string(reads), "read\n"))
 	}
 }
+
+// A root plugin.json, which agy reads, moves with its .claude-plugin twin
+// only when it named the twin's old version; a lone twin or a drifted root
+// is left alone.
+func TestBumpTwin(t *testing.T) {
+	for _, c := range []struct {
+		name, twin, was, want string
+		ok                    bool
+	}{
+		{"same version", `{"name":"p","version":"3.7.0"}`, "3.7.0", `{"name":"p","version":"3.7.1"}`, true},
+		{"no root manifest", "", "3.7.0", "", false},
+		{"root names another version", `{"version":"2.0.0"}`, "3.7.0", "", false},
+		{"twin had no version", `{"name":"p"}`, "", "", false},
+	} {
+		got, ok := bumpTwin(c.twin, c.was)
+		if ok != c.ok || got != c.want {
+			t.Errorf("%s: bumpTwin = %q, %v; want %q, %v", c.name, got, ok, c.want, c.ok)
+		}
+	}
+}
