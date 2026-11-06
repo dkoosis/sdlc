@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -236,8 +238,13 @@ func mainWorktree(ctx context.Context) (string, error) {
 
 var closesLine = regexp.MustCompile(`(?m)^Closes: (\S+)\s*$`)
 
-// closeReason is what bd records when a merged PR closes a bead.
-func closeReason(p pr) string {
+// closeReason is what bd records when a merged PR closes a bead: the PR in
+// this repo, or named with its repo when it closes a bead in another
+// (beadHome).
+func closeReason(p pr, here bool) string {
+	if !here {
+		return "Merged as " + p.name() + ": " + p.Title
+	}
 	return "Merged as PR " + strconv.Itoa(p.Number) + ": " + p.Title
 }
 
@@ -249,17 +256,77 @@ var heldBy = regexp.MustCompile(`assignee is "([^"]+)", actor is "[^"]*"; reclai
 // on it by a sweep or another session, so a close that claim refuses runs again
 // in the holder's name. It does not use --force, which would also close a
 // parent with open children, and a refused close leaves the claim as it was.
+// A bead this repo's bd does not hold is closed in the repo beside it whose
+// prefix it has, as a cc-plugins PR closes a mnemd bead (sdlc-qzd0).
 func closeBead(ctx context.Context, p pr, id string) error {
-	_, err := command(ctx, "bd", "close", id, "--reason", closeReason(p))
-	if err != nil {
-		if m := heldBy.FindStringSubmatch(err.Error()); m != nil {
-			_, err = command(ctx, "bd", "--actor", m[1], "close", id, "--reason", closeReason(p))
-		}
-	}
-	if err != nil {
+	err := closeIn(ctx, "", p, id)
+	if err != nil && !notHere.MatchString(err.Error()) {
 		return fmt.Errorf("#%d merged, but %s is not closed: %w", p.Number, id, err)
 	}
+	if err != nil {
+		dir := beadHome(ctx, id)
+		if dir == "" {
+			return fmt.Errorf("#%d merged, but %s is not closed: no repo beside this one holds it: %w", p.Number, id, err)
+		}
+		if err = closeIn(ctx, dir, p, id); err != nil {
+			return fmt.Errorf("#%d merged, but %s is not closed in %s: %w", p.Number, id, dir, err)
+		}
+	}
 	return nil
+}
+
+// notHere is bd's refusal to close a bead this checkout does not hold: its
+// bd has no such bead, or the checkout has no bd at all.
+var notHere = regexp.MustCompile(`no issue found matching|no beads database found`)
+
+// closeIn closes id with bd in dir, "" for this checkout, retrying in the
+// holder's name when a claim refuses it.
+func closeIn(ctx context.Context, dir string, p pr, id string) error {
+	bd := func(args ...string) error {
+		if dir != "" {
+			args = append([]string{"-C", dir}, args...)
+		}
+		_, err := command(ctx, "bd", args...)
+		return err
+	}
+	reason := closeReason(p, dir == "")
+	err := bd("close", id, "--reason", reason)
+	if err != nil {
+		if m := heldBy.FindStringSubmatch(err.Error()); m != nil {
+			err = bd("--actor", m[1], "close", id, "--reason", reason)
+		}
+	}
+	return err
+}
+
+// beadHome is the checkout beside this repo's whose bd prefix id has, the
+// longest when several do, or "" when none does: dk keeps his repos side by
+// side, ~/Projects/dk/<repo>, and a bead id is its repo's prefix, "-" and a
+// hash. Each repo's prefix is asked of its bd at once.
+func beadHome(ctx context.Context, id string) string {
+	common, err := commonDir(ctx)
+	if err != nil {
+		return ""
+	}
+	own := filepath.Dir(common)
+	entries, _ := os.ReadDir(filepath.Dir(own))
+	prefixes := make([]string, len(entries))
+	var wg sync.WaitGroup
+	for i, e := range entries {
+		dir := filepath.Join(filepath.Dir(own), e.Name())
+		if dir == own || !exists(filepath.Join(dir, ".beads")) {
+			continue
+		}
+		wg.Go(func() { prefixes[i], _ = command(ctx, "bd", "-C", dir, "config", "get", "issue_prefix") })
+	}
+	wg.Wait()
+	home, best := "", ""
+	for i, prefix := range prefixes {
+		if prefix != "" && strings.HasPrefix(id, prefix+"-") && len(prefix) > len(best) {
+			home, best = filepath.Join(filepath.Dir(own), entries[i].Name()), prefix
+		}
+	}
+	return home
 }
 
 // leftOpen says bead id stays open because p merged into a branch other than main.

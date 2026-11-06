@@ -61,6 +61,9 @@ type pr struct {
 	// Threads is the PR's review threads: the banner reads them only for
 	// the PR it would merge (readThreads).
 	Threads []thread `json:"-"`
+	// Elsewhere is whether the PR is in another of the owner's repos
+	// (elsewherePRs), where this checkout's number would name another PR.
+	Elsewhere bool `json:"-"`
 }
 
 type file struct {
@@ -320,6 +323,37 @@ func openPRs(ctx context.Context) ([]pr, string) {
 	return prs, ""
 }
 
+// elsewhereQuery finds the open PRs in the owner's other repos that close a
+// bead, as ship writes the line: one page, as such PRs are few.
+const elsewhereQuery = `query($q: String!) {
+  search(query: $q, type: ISSUE, first: 100) {
+    nodes { ... on PullRequest { number title body url headRefName baseRefName } } }
+}`
+
+// elsewherePRs reads the open PRs in the owner's other repos whose body has
+// a Closes line: a bead of this repo can ship from another, as a mnemd bead
+// ships in cc-plugins, and prFor finds it by that line (sdlc-qzd0).
+func elsewherePRs(ctx context.Context) ([]pr, error) {
+	gh, cancel := context.WithTimeout(ctx, sourceWait)
+	defer cancel()
+	var reply struct {
+		Data struct {
+			Search struct {
+				Nodes []pr `json:"nodes"`
+			} `json:"search"`
+		} `json:"data"`
+	}
+	q := `user:{owner} is:pr is:open -repo:{owner}/{repo} "Closes:"`
+	if err := ghJSON(gh, &reply, "api", "graphql", "-F", "q="+q, "-f", "query="+elsewhereQuery); err != nil {
+		return nil, errors.New("PRs in other repos unavailable: " + why(gh, err))
+	}
+	prs := reply.Data.Search.Nodes
+	for i := range prs {
+		prs[i].State, prs[i].Elsewhere = "OPEN", true
+	}
+	return prs, nil
+}
+
 // readThreads reads the review threads of the PR the banner would name to
 // merge: the first the agent can act on, when it waits on nothing else. It
 // is one read inside sourceWait; when it fails the PR keeps none, and the
@@ -569,6 +603,15 @@ func why(ctx context.Context, err error) string {
 // affected, and a diff that only adds leaf entries to it is rated like code
 // (leavesOnly, review.go).
 var dkReviews = []string{"CLAUDE.md", ".claude/", "hooks/", "bin/sdlc", "Makefile", ".golangci.yml", ".github/", moduleMap}
+
+// ref is how a line in this repo names p: "#205", or "cc-plugins#205" for a
+// PR in another repo.
+func (p pr) ref() string {
+	if p.Elsewhere {
+		return p.name()
+	}
+	return "#" + strconv.Itoa(p.Number)
+}
 
 // name is p as a note across repos names it, "sdlc#205", or "#205" when
 // its URL was not read.

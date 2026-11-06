@@ -39,12 +39,13 @@ func (s state) counts() (merged, review, build int) {
 }
 
 // prFor is the first open PR whose title or branch names the bead id
-// exactly: sdlc-a.32-x names sdlc-a.32, not sdlc-a.3.
+// exactly, sdlc-a.32-x names sdlc-a.32, not sdlc-a.3, or whose body closes
+// it, as a PR in another repo may name it nowhere else.
 func prFor(prs []pr, id string) *pr {
 	named := regexp.MustCompile(regexp.QuoteMeta(id) + `([^0-9.]|\.[^0-9]|$)`)
 	for i := range prs {
 		p := &prs[i]
-		if named.MatchString(p.Title) || named.MatchString(p.Branch) {
+		if named.MatchString(p.Title) || named.MatchString(p.Branch) || slices.Contains(closes(p.Body), id) {
 			return &prs[i]
 		}
 	}
