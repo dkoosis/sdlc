@@ -182,11 +182,11 @@ func (s state) next() step {
 		}
 	}
 	if b, ok := s.wakesFirst(); ok {
-		when := "it is deferred with no date: bd undefer " + b.ID + " to start it"
+		why := "a deferred bead with no owner is a state no stage reads and no one chases (decision 5351a9fab8af)"
 		if b.DeferUntil != "" {
-			when = "it is deferred until " + b.DeferUntil[:min(len(b.DeferUntil), 10)]
+			why += "; " + b.ID + " is deferred until " + b.DeferUntil[:min(len(b.DeferUntil), 10)]
 		}
-		return step{stage: stageBuild, do: "wait for " + b.ID + ": " + b.Title, why: "every open bead is deferred, so nothing in this epic can start before the first wakes; " + when}
+		return step{stage: "learn", do: "its open beads are all deferred: check " + s.epic.ID + " against its acceptance criteria; close a deferred bead that is a measurement or has no owner and date, reopen one the acceptance needs, then close the epic when it is met", why: why}
 	}
 	for i := range s.open {
 		b := s.open[i]
