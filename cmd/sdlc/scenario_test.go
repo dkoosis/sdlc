@@ -144,7 +144,9 @@ echo "✗ guard=pre-commit-gate unreachable reason=hooksPath-foreign"
 echo "✗ stale_locks=1 expired_claims=0 integrity=ok"
 echo "✗ stale target=cmd/sdlc/wrap.go owner=abc expires_at=2026-10-13T00:00:00Z host=mac pid=1"
 echo "✓ repaired"`,
-	"mnemd":  `exit 0`,
+	// mnemd names the world's North Star, so a banner's Next is the step under test, not drafting one (sdlc-lakc)
+	"mnemd": `[ "$*" = "--json recall --kind project/north-star --limit 0" ] && echo "{\"path\":\"$WORLD/north-star.md\"}"
+exit 0`,
 	"claude": noPlugins,
 }
 
@@ -178,6 +180,7 @@ func newWorld(t *testing.T) *world {
 	}
 	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}`)
 	w.write("gh/merged-threads", `[]`)
+	w.write("north-star.md", "---\nkind: project/north-star\nproject: work\n---\n★ **the work ships**\n")
 	w.write("state/sdlc/rotation", "cubic\ncopilot\n") // the bots take turns, so the rules for turns stay tested
 	w.must(dir, "git", "init", "-q", "--bare", "origin.git")
 	w.must(dir, "cp", "-R", bdTemplate, "work")
