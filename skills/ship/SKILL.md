@@ -25,9 +25,12 @@ The commit is stored in git, the PR on GitHub. The PR template is
    is here. Say each bug or term so dk follows it without the code: a
    `findings.md` line is shorthand for the reviewer, not a PR body (dk,
    2026-10-25). Then `Meets:` the requirements by number.
-6. Copy the bead's acceptance clauses word for word, one box each. Tick a
-   clause when a test or a command proves it, and name that test beside
-   it. A clause that waits for dk stays unticked.
+6. Copy the bead's acceptance clauses word for word from
+   `bd show <bead id> --json`, one box each: the plain `bd show` renders
+   markdown and drops a clause's backticks, and `sdlc ship` refuses the
+   body (three builds on 2026-11-06). Tick a clause when a test or a
+   command proves it, and name that test beside it. A clause that waits
+   for dk stays unticked.
 7. Put everything else a reviewer needs inside the fold: the gate's
    result, the tests that were red before and are green now, how the
    change is made. Neither the commit nor the body names the agent or
