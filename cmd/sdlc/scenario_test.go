@@ -3568,9 +3568,8 @@ func TestScenarioBannerRules(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
 	seen := w.dir + "/state/sdlc/rules.seen"
-	hook := w.hook
 	tip := func() string { return strings.TrimSpace(w.git("rev-parse", "origin/main")) }
-	if shown, _ := hook(); strings.Contains(shown, "Rules changed") {
+	if shown, _ := w.hook(); strings.Contains(shown, "Rules changed") {
 		t.Errorf("no seen commit yet, yet rules listed:\n%s", shown)
 	}
 	if b, _ := os.ReadFile(seen); !strings.HasSuffix(string(b), "\t"+tip()+"\n") {
@@ -3584,14 +3583,14 @@ func TestScenarioBannerRules(t *testing.T) {
 	if lookup, err := w.sdlc(""); err != nil || !strings.Contains(lookup, want) {
 		t.Errorf("a lookup: %v\n%s\nwant %q", err, lookup, want)
 	}
-	shown, agent := hook()
+	shown, agent := w.hook()
 	if !strings.Contains(escapes.ReplaceAllString(shown, ""), want) || strings.Contains(agent, "Rules changed") {
 		t.Errorf("session start: shown\n%s\ncontext\n%s\nwant the rules shown, not in context", shown, agent)
 	}
 	if b, _ := os.ReadFile(seen); !strings.HasSuffix(string(b), "\t"+tip()+"\n") {
 		t.Errorf("session start did not mark the rules seen: %q", b)
 	}
-	if again, _ := hook(); strings.Contains(again, "Rules changed") {
+	if again, _ := w.hook(); strings.Contains(again, "Rules changed") {
 		t.Errorf("the same rules again:\n%s", again)
 	}
 	// bullets tie to the rule above them, or to their file when a heading

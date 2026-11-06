@@ -176,7 +176,7 @@ Check: `TestScenarioWrapListsEscapes`.
 - At session start, the session's context MUST get the report and nothing else, except as the next two rules say.
 - At the vault root, the context MUST also get the daily brief instruction.
 - In a repo bd does not track, the context MUST get nothing.
-- The banner dk sees MUST NOT name a bot's bench or broken quota check, or a branch or worktree besides main: the session's context MUST get each, on every session start while it holds, and the agent handles it (dk, 2026-11-05: "agents handle quota notices and stray worktrees").
+- The banner dk sees MUST NOT name a bot's bench or broken quota check, or the leftover branches and worktrees besides main and the session's own: the session's context MUST get each, on every session start while it holds, and the agent handles it (dk, 2026-11-05: "agents handle quota notices and stray worktrees").
 - The banner dk sees MUST list each rule line changed on main since he last saw it, with its PR, so he reads rules after the merge and can veto one in a message; the session's context does not get the list (dk, 2026-10-27: all 9 of the last 40 PRs rated high were high only for a rule line, and none was reworked).
 
 So that: "dk's attention": every session starts with the report and nothing else, and dk sees each rule change after its merge and can veto it.
