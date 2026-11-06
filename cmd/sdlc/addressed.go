@@ -117,11 +117,15 @@ var prePush = regexp.MustCompile(`(?m)^\w+(` + regexp.QuoteMeta(proofMark) + `)?
 const (
 	prePushName = "pre-push"
 	proofReader = prePushName + proofMark
+	geminiName  = "gemini" // the Gemini read (Ship.review)
 )
 
 // prePushBy is who wrote the line of the Pre-push review section in m, a match
 // of prePush.
 func prePushBy(m []string) string {
+	if strings.HasPrefix(m[0], geminiName+",") {
+		return geminiName
+	}
 	if m[1] != "" {
 		return proofReader
 	}
@@ -253,7 +257,7 @@ func addressed(own map[string][]pr, all []pr, remarks map[int][]remark, commits 
 			continue
 		}
 		t := count(ps, all, remarks, commits)
-		if t.found[name] == 0 && name != proofReader { // a proof review that found nothing still cost dollars
+		if t.found[name] == 0 && name != proofReader && name != geminiName { // a proof or Gemini read that found nothing still cost dollars
 			continue
 		}
 		per := "not priced"
