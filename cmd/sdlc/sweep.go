@@ -306,10 +306,6 @@ func worktreeDir(ctx context.Context, name string) (string, error) {
 	return filepath.Join(filepath.Dir(common), ".claude", "worktrees", name), err
 }
 
-// sweptPath lists the worktrees sweeps have made, one path a line, so fix
-// takes up a builder's worktree but never another session's.
-func sweptPath() string { return filepath.Join(stateDir(), "sweep", "worktrees") }
-
 // markSwept adds dir to sweptPath's list, under the lock unmarkSwept takes.
 func markSwept(dir string) error {
 	held, err := lock("swept", syscall.LOCK_EX)
@@ -850,8 +846,6 @@ type runRecord struct {
 	Time    time.Time `json:"time"`
 }
 
-func runsFile() string { return filepath.Join(stateDir(), "sweep", "runs.jsonl") }
-
 // record appends the run to the runs file. Unlike the run's log, which the
 // next run of its bead overwrites, the file keeps every run. A write that
 // fails loses the record, not the run.
@@ -1263,10 +1257,6 @@ func checkSaid(id string, all []bead) (string, bool) {
 		return "checked, but neither closed nor filed a bead, see " + sweepLog(id+"-check"), false
 	}
 	return strings.Join(said, "; "), true
-}
-
-func sweepLog(name string) string {
-	return filepath.Join(stateDir(), "sweep", name+".log")
 }
 
 // fixRounds is how often a sweep has the builder answer a PR's findings

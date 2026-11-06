@@ -4,12 +4,9 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -185,14 +182,6 @@ var bots = []bot{cubic, copilot}
 // rotation is the bots that take turns on the PRs that get one, in order:
 // those rotationFile names, read once as sdlc starts.
 var rotation = readRotation()
-
-// rotationFile names the bots in the rotation, one a line, in turn order,
-// so dk turns a bot on or off with no build. No file, or none named, is no
-// bot: they spent paid quota on findings that gave no value (dk,
-// 2026-10-21).
-func rotationFile() string {
-	return filepath.Join(stateDir(), "rotation")
-}
 
 // readRotation is the bots rotationFile names, in its order, each once,
 // so no bot takes more turns than another; a line that names no bot is
@@ -946,12 +935,6 @@ func ruleAbove(spec []string, at int) string {
 	return ""
 }
 
-// rulesSeenFile holds, for each repo, the main commit whose rules dk last
-// saw in the banner: a line "<git common dir><TAB><sha>" each.
-func rulesSeenFile() string {
-	return filepath.Join(stateDir(), "rules.seen")
-}
-
 // rulesSeen is the main commit dk last saw in repo's banner, or "".
 func rulesSeen(repo string) string {
 	for _, f := range readLines(rulesSeenFile()) {
@@ -999,23 +982,6 @@ func risk(raw string) (*float64, string) {
 		return nil, r.Note
 	}
 	return r.Score, ""
-}
-
-// benchFile is the record of who is out of budget, a line
-// "name<TAB>until<TAB>why<TAB>kind" each, written by sdlc when a bot says so
-// (benchNotices); a line without why or kind still reads (oldKind). It is outside the plugin,
-// whose files every update replaces.
-func benchFile() string {
-	return filepath.Join(stateDir(), "benched.tsv")
-}
-
-// stateDir is where sdlc keeps its state: the bench, the quotas, the logs.
-func stateDir() string {
-	dir := os.Getenv("XDG_STATE_HOME")
-	if dir == "" {
-		dir = filepath.Join(os.Getenv("HOME"), ".local", "state")
-	}
-	return filepath.Join(dir, "sdlc")
 }
 
 // overdue is how long a bot may take to review once asked before sdlc
@@ -1067,44 +1033,6 @@ func reviewNotes(prs []pr, now time.Time) (notes []string) {
 		}
 	}
 	return notes
-}
-
-// readLines is path's lines but the empty ones, each split at its tabs. No
-// file, none.
-func readLines(path string) [][]string {
-	data, _ := os.ReadFile(path)
-	var out [][]string
-	for line := range strings.SplitSeq(string(data), "\n") {
-		if line != "" {
-			out = append(out, strings.Split(line, "\t"))
-		}
-	}
-	return out
-}
-
-// writeLines puts lines in path, each joined by tabs, or removes it when
-// there are none.
-func writeLines(path string, lines [][]string) error {
-	if len(lines) == 0 {
-		if err := os.Remove(path); !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	var b strings.Builder
-	for _, f := range lines {
-		b.WriteString(strings.Join(f, "\t") + "\n")
-	}
-	return os.WriteFile(path, []byte(b.String()), 0o600)
-}
-
-// firstLine is s's first line, cut to n runes.
-func firstLine(s string, n int) string {
-	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
-	return clip(s, n+1) // n runes and the …
 }
 
 // bench is one line of benchFile: a bot out until a day, why, if the line
