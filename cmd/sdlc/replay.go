@@ -122,24 +122,35 @@ func unmetReplay(ctx context.Context, p pr) (string, error) {
 	return "", nil
 }
 
-// unreplayed is unmetReplay from the beads the banner has read, all; a bead
-// not among them, as one of another repo, names no replay here.
-func unreplayed(p pr, all []bead) string {
+// unreplayed is unmetReplay from the beads the banner has read, all. A bead
+// not among them, as one of the repo beside this one (sdlc-qzd0), is read
+// with readBead, as merge reads it; one it cannot read is left to merge's
+// refusal, which names the error.
+func unreplayed(ctx context.Context, p pr, all []bead) string {
 	for _, id := range closes(p.Body) {
-		i := slices.IndexFunc(all, func(b bead) bool { return b.ID == id })
-		if i >= 0 && replayOf(all[i]) != "" && lastReading(p, id) != "met" {
+		var b bead
+		if i := slices.IndexFunc(all, func(b bead) bool { return b.ID == id }); i >= 0 {
+			b = all[i]
+		} else if read, err := readBead(ctx, id); err == nil {
+			b = read
+		}
+		if replayOf(b) != "" && lastReading(p, id) != "met" {
 			return id
 		}
 	}
 	return ""
 }
 
+// shownNotHere is bd show's word for a bead this checkout does not hold,
+// besides close's (notHere).
+var shownNotHere = regexp.MustCompile(`Issue \S+ not found`)
+
 // readBead reads bead id here, else in the repo beside this one that holds
 // it, as a PR in one repo can close another's bead (sdlc-qzd0).
 func readBead(ctx context.Context, id string) (bead, error) {
 	var bs []bead
 	err := bdJSON(ctx, &bs, "show", id)
-	if err != nil && notHere.MatchString(err.Error()) {
+	if err != nil && (notHere.MatchString(err.Error()) || shownNotHere.MatchString(err.Error())) {
 		if dir := beadHome(ctx, id); dir != "" {
 			err = bdJSON(ctx, &bs, "-C", dir, "show", id)
 		}

@@ -692,6 +692,34 @@ func TestScenarioMergeWaitsForReplay(t *testing.T) {
 	}
 }
 
+// A PR here can close a bead held in the repo beside this one (sdlc-qzd0).
+// When that bead names a replay, the banner reads it as merge does, and
+// names the replay, not a merge that merge refuses; such a bead with no
+// replay does not stop the merge (sdlc-e5w7).
+func TestScenarioReplayOfAnotherRepoBead(t *testing.T) {
+	w := newWorld(t)
+	other := w.dir + "/other"
+	w.must(w.dir, "git", "init", "-q", other)
+	w.must(other, "bd", "init", "--quiet", "--setup-exclude", "--non-interactive")
+	bead := strings.TrimSpace(w.must(other, "bd", "create", "x", "--acceptance", "Replay: `exit 0`", "--silent"))
+	w.branch()
+	view := strings.Replace(pull(7, "What.\n\nCloses: "+bead+"\n"), `"number":7,`, fmt.Sprintf(`"number":7,"headRefOid":%q,`, w.git("rev-parse", "feat")), 1)
+	w.write("gh/pr-view-7", view)
+	w.write("gh/pr-list-open", "["+view+"]")
+	if banner, _ := w.sdlc(""); !strings.Contains(banner, "▶ Next (ship): replay #7: sdlc sweep -t 0") {
+		t.Errorf("want the banner to name the replay of %s; got\n%s", bead, banner)
+	}
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "the replay of "+bead+" has not met its criteria at its head") {
+		t.Errorf("merge did not refuse the replay of %s: %v\n%s", bead, err, got)
+	}
+	// such a bead with no replay is read there too, and its PR merges
+	plain := strings.TrimSpace(w.must(other, "bd", "create", "y", "--silent"))
+	w.write("gh/pr-view-7", strings.Replace(view, bead, plain, 1))
+	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.Contains(w.calls(), "pr merge 7") {
+		t.Errorf("merge refused a PR whose bead %s, held beside this repo, names no replay: %v\n%s", plain, err, got)
+	}
+}
+
 // A bead's PR can live in another of dk's repos: a sweep's builder ships a
 // bead of this repo as a PR in plugins. The sweep's line names that PR, and
 // neither the next sweep nor the banner builds the bead again. Merged from
