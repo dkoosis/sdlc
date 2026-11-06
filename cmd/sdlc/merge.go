@@ -75,6 +75,9 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 	if p.State == "CLOSED" {
 		reason = "it is closed"
 	}
+	if reason == "" && p.State != "MERGED" {
+		reason = replayUnmet(ctx, p)
+	}
 	if reason != "" && p.State != "MERGED" {
 		return fmt.Errorf("#%s not merged: %s", n, reason)
 	}

@@ -106,6 +106,22 @@ func (s Sweep) replayGate(ctx context.Context, out io.Writer, head string, p pr)
 	return said, ""
 }
 
+// replayUnmet says why sdlc merge, which runs no replay, must not land p:
+// a bead p closes names a replay with no met reading at p's head. The sweep
+// runs it (replayGate); "" when every replay met, or none is named.
+func replayUnmet(ctx context.Context, p pr) string {
+	for _, id := range closes(p.Body) {
+		b, err := readBead(ctx, id)
+		if err != nil {
+			return "its bead " + id + " not read for a replay: " + err.Error()
+		}
+		if replayOf(b) != "" && lastReading(p, id) != "met" {
+			return "the replay of " + id + " has not met its criteria at its head; sdlc sweep runs it"
+		}
+	}
+	return ""
+}
+
 // readBead reads bead id here, else in the repo beside this one that holds
 // it, as a PR in one repo can close another's bead (sdlc-qzd0).
 func readBead(ctx context.Context, id string) (bead, error) {

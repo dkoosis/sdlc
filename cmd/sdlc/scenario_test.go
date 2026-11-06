@@ -654,6 +654,36 @@ func TestScenarioMerge(t *testing.T) {
 	}
 }
 
+// sdlc merge runs no replay, so it lands a PR whose bead names one only
+// once a reading at its head met the criteria (sdlc-e5w7).
+func TestScenarioMergeWaitsForReplay(t *testing.T) {
+	for name, tt := range map[string]struct {
+		comment string
+		merged  bool
+	}{
+		"no reading is refused":       {"", false},
+		"a missed reading is refused": {"Replay of @B@ at @SHA@: missed its criteria", false},
+		"a met reading merges":        {"Replay of @B@ at @SHA@: met its criteria", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			w.bd("update", bead, "--acceptance", "Replay: `exit 0`")
+			w.branch()
+			sha := w.git("rev-parse", "feat")
+			view := strings.Replace(pull(7, "What.\n\nCloses: "+bead+"\n"), `"number":7,`, fmt.Sprintf(`"number":7,"headRefOid":%q,"comments":[{"body":%q}],`, sha, strings.NewReplacer("@B@", bead, "@SHA@", sha[:7]).Replace(tt.comment)), 1)
+			w.write("gh/pr-view-7", view)
+			got, err := w.sdlc("", "merge", "7")
+			if merged := strings.Contains(w.calls(), "pr merge 7"); merged != tt.merged || (err == nil) != tt.merged {
+				t.Fatalf("want merged %v; got %v\n%s", tt.merged, err, got)
+			}
+			if !tt.merged && !strings.Contains(got, "the replay of "+bead+" has not met its criteria at its head") {
+				t.Errorf("the refusal does not name the replay:\n%s", got)
+			}
+		})
+	}
+}
+
 // A bead's PR can live in another of dk's repos: a sweep's builder ships a
 // bead of this repo as a PR in plugins. The sweep's line names that PR, and
 // neither the next sweep nor the banner builds the bead again. Merged from
