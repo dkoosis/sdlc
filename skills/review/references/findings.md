@@ -51,7 +51,7 @@ the rest.
 - Searching one of two lists an event lands in; a one-level rollup.
 - A rule run on names or words the structure or language fixes.
 - Identity by position or a reused key; a key coarser than its owner; an empty id meaning all; a lookup tied to one harness or a local copy.
-- A figure gated by an unrelated switch; a replay filtering input unlike the code; blaming lines every release rewrites.
+- A figure gated by an unrelated switch; a replay filtering input unlike the code; blame on lines a release rewrites or a split moved.
 - A path that never asks its repo, or hard-codes the tool's own.
 - A readiness check of local settings that ignores the far side.
 
@@ -80,9 +80,9 @@ the rest.
 
 - A stop that sends the user to a person, gives a fix they cannot make, or omits the cause; a diagnosis where the fix is known.
 - "Watch" where the next step is an action; every cause treated alike; a needless restart; a startup dropping tools its own fix needs.
-- A warning on no data; one warnings list for both log and person; a failure that reaches only a log.
+- A warning on no data; one warnings list for log and person; a failure that reaches only a log.
 - A claim or help line a change made false.
-- A fixed-width clip that cuts off the point.
+- A fixed-width clip that cuts off the point; nanoseconds printed.
 - One layer's error shown as another's.
 - The project's term replaced at some sites only.
 - A status shown passing for a check that did not run; a headline built from two inputs.
