@@ -2084,15 +2084,18 @@ func TestScenarioSweep(t *testing.T) {
 // runs it on the PR before the merge, with a limit of its own: it posts the
 // reading on the PR, merges when it met the criteria, and leaves the PR for
 // dk when it missed or ran past its limit. A reading already posted at the
-// PR's head stands, so a missed one is not run again until a push
+// PR's head stands, so a missed one is not run again until a push. After a
+// replay the merge reads the PR again, as the replay may run an hour
 // (sdlc-e5w7; mnemd #747 merged before its replay showed precision fall).
 func sweepReplayGatesMerge(t *testing.T) {
 	for name, tt := range map[string]struct {
-		exit, comments string
-		args           []string
-		ran, merged    bool
-		want           string
+		exit, comments   string
+		args             []string
+		ran, met, merged bool
+		want             string
 	}{
+		// the merge reads the PR again after an hour's replay: main moved
+		"behind after its replay waits":       {exit: "$(echo 3 > \"$WORLD/gh/behind\"; echo 0)", ran: true, met: true, want: "replay of @B@ met; waiting: it is 3 commits behind main"},
 		"met merges":                          {exit: "0", ran: true, merged: true, want: "replay of @B@ met; merged"},
 		"missed is left for dk":               {exit: "1", ran: true, want: "left for dk: the replay of @B@ missed its criteria: precision 0.670"},
 		"past its limit is left":              {exit: "$(sleep 30; echo 0)", args: []string{"--replay", "1s"}, ran: true, want: "left for dk: the replay of @B@ missed its criteria: stopped at its limit, 1s"},
@@ -2124,7 +2127,7 @@ func sweepReplayGatesMerge(t *testing.T) {
 			if tt.merged != strings.Contains(calls, "pr merge 5") {
 				t.Errorf("want #5 merged: %v; calls:\n%s", tt.merged, calls)
 			}
-			verdict := map[bool]string{true: "met", false: "missed"}[tt.merged]
+			verdict := map[bool]string{true: "met", false: "missed"}[tt.merged || tt.met]
 			if posted := strings.Contains(calls, "pr comment 5 --body Replay of "+bead+" at "+sha[:7]+": "+verdict+" its criteria"); posted != tt.ran || tt.ran && !strings.Contains(calls, "precision 0.670") {
 				t.Errorf("want the reading posted on #5 (%v) as %s, with what the replay printed; calls:\n%s", tt.ran, verdict, calls)
 			}

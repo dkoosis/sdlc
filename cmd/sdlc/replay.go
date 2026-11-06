@@ -63,13 +63,13 @@ func lastReading(p pr, id string) string {
 // replayGate says whether p may merge: each bead p closes that names a
 // replay has a reading at p's head that met its criteria, read again from
 // the PR or run now. It returns what the sweep's line says, and why not when
-// p may not. A bead it cannot read keeps p from merging, as its replay is
-// unknown.
-func (s Sweep) replayGate(ctx context.Context, out io.Writer, head string, p pr) (said []string, why string) {
+// p may not, and whether it ran one. A bead it cannot read keeps p from
+// merging, as its replay is unknown.
+func (s Sweep) replayGate(ctx context.Context, out io.Writer, head string, p pr) (said []string, ran bool, why string) {
 	for _, id := range closes(p.Body) {
 		b, err := readBead(ctx, id)
 		if err != nil {
-			return said, "its bead " + id + " not read for a replay: " + err.Error()
+			return said, ran, "its bead " + id + " not read for a replay: " + err.Error()
 		}
 		cmd := replayOf(b)
 		if cmd == "" {
@@ -80,30 +80,31 @@ func (s Sweep) replayGate(ctx context.Context, out io.Writer, head string, p pr)
 			said = append(said, "replay of "+id+" met")
 			continue
 		case "missed":
-			return said, "the replay of " + id + " missed its criteria at its head; push a fix and the sweep replays it"
+			return said, ran, "the replay of " + id + " missed its criteria at its head; push a fix and the sweep replays it"
 		}
 		limit := s.Replay.Round(time.Second)
 		if err := write(out, head+"replaying "+id+", limit "+limit.String()+"\n"); err != nil {
-			return said, err.Error()
+			return said, ran, err.Error()
 		}
 		at, reading, met, err := s.replay(ctx, p, cmd)
+		ran = true
 		if err != nil {
-			return said, "the replay of " + id + " did not run: " + err.Error()
+			return said, ran, "the replay of " + id + " did not run: " + err.Error()
 		}
 		if p.Head != "" && at != p.Head {
-			return said, "the replay of " + id + " ran on " + shortSHA(at) + ", not its head " + shortSHA(p.Head)
+			return said, ran, "the replay of " + id + " ran on " + shortSHA(at) + ", not its head " + shortSHA(p.Head)
 		}
 		verdict := map[bool]string{true: "met", false: "missed"}[met]
 		body := fmt.Sprintf("Replay of %s at %s: %s its criteria\n\n`%s`\n\n```\n%s\n```\n", id, shortSHA(at), verdict, cmd, reading)
 		if _, err := command(ctx, "gh", "pr", "comment", strconv.Itoa(p.Number), "--body", body); err != nil {
-			return said, "the replay of " + id + " " + verdict + " its criteria, but its reading is not posted: " + err.Error()
+			return said, ran, "the replay of " + id + " " + verdict + " its criteria, but its reading is not posted: " + err.Error()
 		}
 		if !met {
-			return said, "the replay of " + id + " missed its criteria: " + finalLine(reading)
+			return said, ran, "the replay of " + id + " missed its criteria: " + finalLine(reading)
 		}
 		said = append(said, "replay of "+id+" met")
 	}
-	return said, ""
+	return said, ran, ""
 }
 
 // unmetReplay is the first bead p closes that names a replay with no met

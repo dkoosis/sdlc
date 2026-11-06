@@ -508,9 +508,22 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		if held := heldLocally(ctx, p); held != "" {
 			return said("left", "left for dk: "+held)
 		}
-		replayed, why := s.replayGate(ctx, out, head, p)
+		replayed, ran, why := s.replayGate(ctx, out, head, p)
 		if why != "" {
 			return said("left", strings.Join(append(replayed, "left for dk: "+why), "; "))
+		}
+		if ran {
+			// a replay can run an hour: main, a finding or a bot may have
+			// moved since p was read, so the merge reads the PR again
+			at := p.Head
+			if p, threads, err = readPR(ctx, n); err != nil {
+				return said("failed", strings.Join(append(replayed, "not read again: "+err.Error()), "; "))
+			}
+			if do, _, why = sweepStep(p, threads, bench); p.Head != at {
+				return said("waiting", strings.Join(append(replayed, "waiting: pushed to during its replay"), "; "))
+			} else if do != sweepMerge {
+				return said("waiting", strings.Join(append(replayed, "waiting: "+why), "; "))
+			}
 		}
 		if _, err := land(ctx, p); err != nil {
 			return said("failed", "not merged: "+err.Error())
