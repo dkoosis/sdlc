@@ -1,8 +1,7 @@
 # Kinds of bug earlier reviews missed
 
-One kind of bug per line, within 1,000 words: widen a line or add one, merging
-to make room. An sdlc fix for an escape edits this in the fix PR; wrap catches
-the rest.
+One kind per line, within 1,000 words: widen or add a line, merging to make
+room. An escape's sdlc fix edits this in its PR; wrap catches the rest.
 
 ## State read wrongly
 
@@ -16,7 +15,7 @@ the rest.
 - A running total labelled by its latest run's kind.
 - A CLI wait that returns at once after a write.
 - The first match in an unordered slice, not the extreme; one entry per install read as one per name.
-- A format's special case: `+++ /dev/null` for a deletion; a type whose JSON differs from its Go shape.
+- A format's special case: `+++ /dev/null` for a deletion; JSON unlike its Go type.
 
 ## Old snapshots, ordering and processes
 
@@ -35,19 +34,18 @@ the rest.
 - An error-path cleanup that destroys earlier work, or handles one of two copies.
 - A retry, resume record or staleness gate that misreads a half-done write.
 - An optional step's error reported as total failure.
-- An early exit that resets others' state or skips a needed side effect; a second path skipping the first's step.
+- An early exit that resets others' state or skips a needed side effect.
 - A generated file overwritten without checking it holds the tool's last write; an "edited since" check on the body alone.
 - A cleanup by one rule that drops what another needs; a schema rebuild that erases a table.
 
 ## A rule or a fix that reaches too little
 
-- A fix at one site where the flaw reaches peers, upstream, or a whole class.
+- A fix at one site where the flaw reaches peers, upstream, or a whole class; a dropped output a reader still waits on.
 - A switch whose default is the action, not the hold; a gate missing a state GitHub enforces.
-- A fallback that drops a required step.
 - A cap kept per pass, not across them; a cap hit reported as success.
 - A check that warns where it should refuse, or refuses its own use case; a skip flag on paths that cannot prove a person answered.
 - A guard trusting a variable's source: `$tmp` after a failed `mktemp`.
-- A safety check in a step the path skips.
+- A fallback or path skipping a required step or safety check.
 - Searching one of two lists an event lands in; a one-level rollup.
 - A rule run on names or words the structure or language fixes.
 - Identity by position or a reused key; a key coarser than its owner; an empty id meaning all; a lookup tied to one harness or a local copy.
@@ -83,6 +81,6 @@ the rest.
 - A warning on no data; one warnings list for log and person; a failure that reaches only a log.
 - A claim or help line a change made false.
 - A fixed-width clip that cuts off the point; nanoseconds printed.
-- One layer's error shown as another's.
+- One layer's or flow's words shown in another's; raw detail shown to a person.
 - The project's term replaced at some sites only.
-- A status shown passing for a check that did not run; a headline built from two inputs.
+- A status shown passing for a check that did not run, or claiming more than its source sees; a headline built from two inputs.
