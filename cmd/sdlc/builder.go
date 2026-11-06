@@ -78,7 +78,8 @@ func narrate(stream io.Reader, out io.Writer) (took, result string, cost float64
 		if json.Unmarshal(sc.Bytes(), &e) != nil {
 			continue
 		}
-		for _, c := range e.Message.Content {
+		for i := range e.Message.Content {
+			c := &e.Message.Content[i]
 			line, _, _ := strings.Cut(strings.TrimSpace(c.Text), "\n") // whole: a clipped line hides what the builder decided
 			if e.Type == "assistant" && c.Type == blockText && line != "" {
 				_ = write(out, "  "+bannerStyle().dim(line)+"\n") // the closing line still prints
@@ -393,7 +394,8 @@ func lastSaid(path string) string {
 		if json.Unmarshal([]byte(line), &e) != nil || e.Type != "assistant" {
 			continue
 		}
-		for _, c := range e.Message.Content {
+		for i := range e.Message.Content {
+			c := &e.Message.Content[i]
 			if l := firstLine(c.Text, 199); c.Type == "text" && l != "" {
 				said = l
 			}

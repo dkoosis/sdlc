@@ -89,7 +89,8 @@ func reviewCost(log string) float64 {
 		if json.Unmarshal([]byte(line), &e) != nil || e.Type != "user" { // a tool's result comes back as the user's
 			continue
 		}
-		for _, c := range e.Message.Content {
+		for i := range e.Message.Content {
+			c := &e.Message.Content[i]
 			for _, m := range reviewLine.FindAllStringSubmatch(toolText(c.Content), -1) {
 				c, _ := strconv.ParseFloat(m[1]+m[2], 64) // one of the two is empty
 				sum += c
