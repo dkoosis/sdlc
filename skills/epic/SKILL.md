@@ -9,9 +9,9 @@ description, written for Claude (README, Two readers). The template is
 `assets/template.md`; the exemplar is `references/exemplar.md`.
 
 1. Read the exemplar: its first half is the body to match. Read the epic's
-   charter, the why dk confirmed (`/sdlc:charter`): `mnemd recall` its nug id,
-   or ask for one. With no charter, write it first; the epic does not write
-   the why itself.
+   charter, the why dk confirmed: `mnemd recall` its nug id, or ask for one.
+   With no charter, write it first (charter, through `sdlc:help`); the epic
+   does not write the why itself.
 2. Synthesize the plan; do not interview. Work from the charter, the
    conversation and the repo. A choice you make that is easy to
    change goes in Implementation Decisions, marked as yours. One that is

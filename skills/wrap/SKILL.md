@@ -1,5 +1,6 @@
 ---
 name: wrap
+disable-model-invocation: true
 description: Reviews what a session changed, through five lenses, and checks the epic still serves the North Star. Use when dk asks to wrap a session.
 ---
 

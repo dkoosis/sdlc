@@ -1,5 +1,6 @@
 ---
 name: merge
+disable-model-invocation: true
 model: sonnet
 description: Merges one PR if it is green and every finding is answered. Use when dk names a PR to merge.
 ---
