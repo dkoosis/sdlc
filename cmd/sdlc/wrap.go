@@ -172,11 +172,7 @@ func newEscapes(ctx context.Context, root, since string) string {
 	if err := bdJSON(ctx, &beads, "list", "--all", "--limit", "0"); err != nil {
 		return "escapes not read: " + err.Error() + "\n"
 	}
-	byID := map[string]bead{}
-	for k := range beads {
-		b := &beads[k]
-		byID[b.ID] = *b
-	}
+	byID := indexBeads(beads)
 	read, err := readFixes(ctx, bugFixes(all, all[:min(50, len(all))], byID))
 	if err != nil {
 		return "escapes not read: " + err.Error() + "\n"

@@ -87,11 +87,7 @@ func beadsClosed(all []bead) map[string]bool {
 // epicOf is each bead's nearest epic above it, through beads beneath
 // beads; a bead with none is left out.
 func epicOf(all []bead) map[string]string {
-	byID := map[string]bead{}
-	for k := range all {
-		b := &all[k]
-		byID[b.ID] = *b
-	}
+	byID := indexBeads(all)
 	of := map[string]string{}
 	for k := range all {
 		b := &all[k]

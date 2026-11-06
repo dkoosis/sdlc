@@ -151,16 +151,21 @@ func allBeads(ctx context.Context, pre ...string) ([]bead, error) {
 	return all, err
 }
 
+// indexBeads is bs by id.
+func indexBeads(bs []bead) map[string]bead {
+	byID := make(map[string]bead, len(bs))
+	for ib := range bs {
+		byID[bs[ib].ID] = bs[ib]
+	}
+	return byID
+}
+
 // openWork is the open epics, and the open beads that serve none: a bead
 // serves an open epic when its parent, or a parent of that, is one. A
 // closed or deferred parent still links a bead to the epic above it.
 // Deferred beads are parked on purpose and are not read.
 func openWork(all []bead) (epics, drift []bead) {
-	byID := map[string]bead{}
-	for ib := range all {
-		b := &all[ib]
-		byID[b.ID] = *b
-	}
+	byID := indexBeads(all)
 	active := func(b bead) bool { return b.Status != statusClosed && b.Status != statusDeferred }
 	for ib := range all {
 		b := &all[ib]

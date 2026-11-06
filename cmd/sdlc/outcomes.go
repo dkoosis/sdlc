@@ -40,10 +40,7 @@ func outcomes(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	byID := map[string]bead{}
-	for ib := range beads {
-		byID[beads[ib].ID] = beads[ib]
-	}
+	byID := indexBeads(beads)
 	now := time.Now()
 	var recent []pr // the North Star's two 30-day windows
 	for ip := range all {
