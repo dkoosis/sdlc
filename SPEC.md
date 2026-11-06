@@ -161,7 +161,7 @@ So that: "dk's attention": a session can tell whether an epic still moves the go
 
 Check: `skills/epic/assets/template.md` has the `North Star measure:` line; `TestNext` names writing it as discover's step.
 
-**R33.** `sdlc wrap` MUST list each escape new since the last wrap, with the bot or model that missed it, and name adding its bug class to `skills/review/references/findings.md` as a step.
+**R33.** `sdlc wrap` MUST list each escape new since the last wrap, with the bot or model that missed it, and name, as a step, widening the line in `skills/review/references/findings.md` that its bug class fits, or adding one if none fits, with the file kept within 1,000 words; a fix in sdlc makes that edit in its own PR.
 
 So that: "rework": each escape becomes a bug class the reviewer looks for next time.
 
