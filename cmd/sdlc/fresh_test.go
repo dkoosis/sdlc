@@ -83,25 +83,25 @@ func TestSuggestions(t *testing.T) {
 	}
 }
 
-// The Simplify section is, for each model's read, a line for each
-// suggestion, prefixed by the model, then the line --outcomes reads back
-// (simplifyLine).
+// The Simplify section is a line for each of haiku's suggestions,
+// prefixed by haiku, then the line --outcomes reads back (simplifyLine).
 func TestSimplifySection(t *testing.T) {
 	tests := []struct {
 		name string
-		rs   []cuts
+		ss   []suggestion
+		cost float64
 		want string
 	}{
-		{"none", []cuts{{"haiku", nil, 0.0312}}, "\n## Simplify\n\nsimplify haiku, $0.031: 0 suggestions\n"},
-		{"suggestions", []cuts{{"haiku", []suggestion{{"a.go", 3, "cut it"}, {"b.go", 9, "merge f\ninto g"}}, 0.004}},
+		{"none", nil, 0.0312, "\n## Simplify\n\nsimplify haiku, $0.031: 0 suggestions\n"},
+		{"suggestions", []suggestion{{"a.go", 3, "cut it"}, {"b.go", 9, "merge f\ninto g"}}, 0.004,
 			"\n## Simplify\n\n- haiku a.go:3 cut it\n- haiku b.go:9 merge f into g\nsimplify haiku, $0.004: 2 suggestions\n"},
 	}
 	for _, tt := range tests {
-		got := simplifySection(tt.rs)
+		got := simplifySection(tt.ss, tt.cost)
 		if got != tt.want {
 			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
 		}
-		if ms := simplifyLine.FindAllStringSubmatch(got, -1); len(ms) != len(tt.rs) || ms[0][1] != tt.rs[0].model {
+		if ms := simplifyLine.FindAllStringSubmatch(got, -1); len(ms) != 1 || ms[0][1] != "haiku" {
 			t.Errorf("%s: --outcomes cannot read %q", tt.name, got)
 		}
 	}
@@ -109,7 +109,7 @@ func TestSimplifySection(t *testing.T) {
 
 // The simplify read runs on a diff of 25 code lines or more, and on none
 // smaller: under 25, claude is not run and there is no section. From 25,
-// it runs on each of simplifyModels: haiku.
+// it runs on haiku.
 func TestSimplifyRunsFrom25Lines(t *testing.T) {
 	ctx := t.Context()
 	root, _ := filepath.EvalSymlinks(t.TempDir())

@@ -80,7 +80,7 @@ func TestAddressed(t *testing.T) {
 	}
 }
 
-// The simplify lines sum, for each model, the newest 20 PRs whose body has
+// The simplify line sums haiku's reads on the newest 20 PRs whose body has
 // its line; the line with no model, from before the trial, is haiku's.
 func TestSimplified(t *testing.T) {
 	prs := make([]pr, 0, 42)
