@@ -1,0 +1,313 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+// tickedTests is each test a ticked clause of body names in backticks,
+// sorted, once each.
+func tickedTests(body string) []string {
+	var names []string
+	for l := range strings.Lines(body) {
+		if l = strings.TrimSpace(l); strings.HasPrefix(l, "- [x]") || strings.HasPrefix(l, "- [X]") {
+			for _, m := range testName.FindAllStringSubmatch(l, -1) {
+				names = append(names, m[1])
+			}
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+// clauseTests runs names, as one go test in the packages under root that hold them and without
+// -short, so the scenarios run too, and refuses the push when one fails, or matches no test,
+// naming it (R29). A run that cannot start, or runs past clauseWait,
+// refuses nothing; what it says so.
+func clauseTests(ctx context.Context, root string, names []string) (string, error) {
+	if len(names) == 0 {
+		return "", nil
+	}
+	got, late, err := goTest(ctx, root, names, testDirs(root, names))
+	if late {
+		return "clause tests did not finish in " + clauseWait.String() + ": stopped; shipped untested\n", nil
+	}
+	ran := results(got)
+	var failed, missing []string
+	for _, n := range names {
+		switch ran[n] {
+		case "FAIL":
+			failed = append(failed, n)
+		case "":
+			missing = append(missing, n)
+		}
+	}
+	if err != nil && len(failed) == 0 {
+		return "clause tests did not run: " + lastLine(got, err) + "\n", nil
+	}
+	var faults []string
+	if len(failed) > 0 {
+		faults = append(faults, "a ticked clause's test fails: "+strings.Join(failed, ", "))
+	}
+	if len(missing) > 0 {
+		faults = append(faults, "a ticked clause names no test in this repo: "+strings.Join(missing, ", "))
+	}
+	if len(faults) == 0 {
+		return "clause tests pass: " + strings.Join(names, ", ") + "\n", nil
+	}
+	return "", errors.New("not shipped: " + strings.Join(faults, "; ") + "\n" + tail(got, 20))
+}
+
+// goTest runs names in dirs as one go test from dir, verbose and uncached;
+// late says it ran past clauseWait and was stopped.
+func goTest(ctx context.Context, dir string, names, dirs []string) (out string, late bool, err error) {
+	run, cancel := context.WithTimeout(ctx, clauseWait)
+	defer cancel()
+	args := append([]string{"test", "-v", "-count=1", "-run", "^(" + strings.Join(names, "|") + ")$"}, dirs...)
+	cmd := exec.CommandContext(run, "go", args...)
+	cmd.Dir, cmd.WaitDelay = dir, time.Second // the test binary may outlive a killed go
+	got, err := cmd.CombinedOutput()
+	return string(got), run.Err() != nil, err
+}
+
+// lastLine is the last line out printed, or err when it printed nothing, on one line.
+func lastLine(out string, err error) string {
+	return oneLine(cmp.Or(tail(out, 1), err.Error()))
+}
+
+// tail is out's last n lines.
+func tail(out string, n int) string {
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	return strings.Join(lines[max(0, len(lines)-n):], "\n")
+}
+
+// redFirst runs each of names the branch's diff against origin/main adds
+// or changes, but for one an earlier ship of branch judged whose lines have
+// not changed since (R40), in a temp worktree of origin/main with the branch's
+// *_test.go files copied over, and refuses the push when one passes
+// there, as under-specified, unless a --despite on "tests" declines it:
+// each test is seen red before green (R29). A test that does not build
+// there fails there. A run that cannot start refuses nothing; what it says
+// so. The worktree is removed after.
+func (s Ship) redFirst(ctx context.Context, root, branch string, names []string) (string, error) {
+	diff, err := command(ctx, "git", "diff", "-U0", "origin/main...HEAD", "--", "*_test.go")
+	if err != nil {
+		return "red before green not checked: " + err.Error() + "; shipped unchecked\n", nil //nolint:nilerr // advice-only: the report says what was skipped
+	}
+	touched := changedTests(root, diff, names)
+	path := reviewPath(branch, ".red") // the head an earlier ship judged at, then the tests it judged
+	b, _ := os.ReadFile(path)
+	var kept []string // judged before, and not changed since
+	if was := strings.Fields(string(b)); len(was) > 1 {
+		if since, err := command(ctx, "git", "diff", "-U0", was[0], "HEAD", "--", "*_test.go"); err == nil {
+			changed := changedTests(root, since, names)
+			touched = slices.DeleteFunc(touched, func(n string) bool {
+				if slices.Contains(was[1:], n) && !slices.Contains(changed, n) {
+					kept = append(kept, n)
+					return true
+				}
+				return false
+			})
+		}
+	}
+	if len(touched) == 0 {
+		return "", nil
+	}
+	judged := func() {
+		head, _ := command(ctx, "git", "rev-parse", "HEAD")
+		if head != "" {
+			_ = os.WriteFile(path, []byte(head+"\n"+strings.Join(append(kept, touched...), "\n")+"\n"), 0o600)
+		}
+	}
+	got, err := onMain(ctx, root, touched)
+	if err != nil {
+		return "red before green not checked: " + err.Error() + "; shipped unchecked\n", nil //nolint:nilerr // advice-only: the report says what was skipped
+	}
+	var green []string
+	ran := results(got)
+	for _, n := range touched {
+		if ran[n] == "PASS" {
+			green = append(green, n)
+		}
+	}
+	switch why, ok := s.declined("tests"); {
+	case len(green) == 0:
+		judged()
+		return "red before green: " + strings.Join(touched, ", ") + " fail on origin/main\n", nil
+	case ok:
+		judged()
+		return "red before green: " + strings.Join(green, ", ") + " pass on origin/main; declined: " + why + "\n", nil
+	}
+	return "", errors.New("not shipped: red before green: a ticked clause's test passes on origin/main, so it is under-specified: " + strings.Join(green, ", ") + "; make it fail there, or ship again with --despite 'tests: <why it stands>'")
+}
+
+// testDirs is each package under root, as ./dir/, whose *_test.go files
+// declare one of names, sorted; ./... when none does, so go test still
+// runs and a name it matches nowhere reads as missing.
+func testDirs(root string, names []string) []string {
+	var dirs []string
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil //nolint:nilerr // an unreadable dir holds no test to run
+		}
+		if d.IsDir() {
+			if n := d.Name(); path != root && (strings.HasPrefix(n, ".") || n == "vendor" || n == "testdata") {
+				return filepath.SkipDir
+			}
+			if _, err := os.Stat(filepath.Join(path, "go.mod")); path != root && err == nil {
+				return filepath.SkipDir // another module: go test from root cannot load it
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		src, err := os.ReadFile(path) //nolint:gosec // path walks the branch's own checkout
+		if err != nil {
+			return nil //nolint:nilerr // as above
+		}
+		for l := range strings.Lines(string(src)) {
+			if m := testFunc.FindStringSubmatch(l); len(m) > 1 && slices.Contains(names, m[1]) {
+				rel, _ := filepath.Rel(root, path)
+				dirs = append(dirs, pkgDir(rel))
+				break
+			}
+		}
+		return nil
+	})
+	if len(dirs) == 0 {
+		return []string{"./..."}
+	}
+	slices.Sort(dirs)
+	return slices.Compact(dirs)
+}
+
+// results is each test go test -v printed in out, by name: PASS, FAIL or
+// SKIP. A name two packages declare fails if either copy fails.
+func results(out string) map[string]string {
+	ran := map[string]string{}
+	for _, m := range testResult.FindAllStringSubmatch(out, -1) {
+		if ran[m[2]] != "FAIL" {
+			ran[m[2]] = m[1]
+		}
+	}
+	return ran
+}
+
+// pkgDir is the package of the file at rel, a path from the repo root, as
+// go test names it: ./dir/, or ./ at the root.
+func pkgDir(rel string) string {
+	if d := filepath.ToSlash(filepath.Dir(rel)); d != "." {
+		return "./" + d + "/"
+	}
+	return "./"
+}
+
+// changedTests is each of names whose func, in the branch's copy of its
+// file under root, holds a line a hunk of diff (-U0) adds, changes or
+// deletes, sorted.
+func changedTests(root, diff string, names []string) []string {
+	var touched []string
+	var spans map[string][2]int // the file's Test funcs, by first and last line
+	for line := range strings.SplitSeq(diff, "\n") {
+		if f, ok := strings.CutPrefix(line, "+++ b/"); ok {
+			spans = map[string][2]int{}
+			src, _ := os.ReadFile(filepath.Join(root, f))
+			name := "" // the func being read, from its line to its gofmt'd closing brace
+			for i, l := range strings.Split(string(src), "\n") {
+				if m := testFunc.FindStringSubmatch(l); len(m) > 1 && slices.Contains(names, m[1]) {
+					name, spans[m[1]] = m[1], [2]int{i + 1, i + 1}
+				}
+				if name != "" && (l == "}" || strings.HasPrefix(l, "func ") && strings.HasSuffix(l, "}")) { // a one-line func closes on its line
+					spans[name], name = [2]int{spans[name][0], i + 1}, ""
+				}
+			}
+			continue
+		}
+		if !strings.HasPrefix(line, "@@ -") {
+			continue
+		}
+		var old string
+		start, n := 0, 1 // "+14 @@" is one line
+		_, _ = fmt.Sscanf(line, "@@ -%s +%d,%d", &old, &start, &n)
+		for name, sp := range spans {
+			in := start <= sp[1] && start+n-1 >= sp[0]
+			if n == 0 { // lines deleted after start: inside when the func holds both sides
+				in = sp[0] <= start && start < sp[1]
+			}
+			if in && !slices.Contains(touched, name) {
+				touched = append(touched, name)
+			}
+		}
+	}
+	slices.Sort(touched)
+	return touched
+}
+
+// onMain is what go test -v printed running tests, in the packages the
+// branch holds them in, in a
+// temp worktree of origin/main holding the branch's *_test.go files, or
+// why the run could not start; a file the branch renames leaves its old
+// path. A build that fails is a run that started.
+func onMain(ctx context.Context, root string, tests []string) (string, error) {
+	files, err := command(ctx, "git", "diff", "--name-only", "--no-renames", "origin/main...HEAD", "--", "*_test.go")
+	if err != nil {
+		return "", err
+	}
+	dir, remove, err := lockedWorktree(ctx, "sdlc-main-", "origin/main")
+	if err != nil {
+		return "", err
+	}
+	defer remove()
+	for f := range strings.FieldsSeq(files) {
+		b, err := os.ReadFile(filepath.Join(root, f))
+		switch {
+		case errors.Is(err, os.ErrNotExist): // the branch deletes it
+			err = os.Remove(filepath.Join(dir, f))
+		case err == nil:
+			if err = os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o755); err == nil {
+				err = os.WriteFile(filepath.Join(dir, f), b, 0o600) //nolint:gosec // f is a path from the branch's own diff, written under a scratch worktree
+			}
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+	}
+	var dirs []string // only the packages the branch changed: a same-named test elsewhere is not the branch's
+	for _, d := range testDirs(root, tests) {
+		if slices.ContainsFunc(strings.Fields(files), func(f string) bool { return pkgDir(f) == d }) {
+			dirs = append(dirs, d)
+		}
+	}
+	if len(dirs) == 0 {
+		dirs = []string{"./..."}
+	}
+	out, late, err := goTest(ctx, dir, tests, dirs)
+	var exit *exec.ExitError
+	switch {
+	case late:
+		return "", errors.New("it did not finish in " + clauseWait.String())
+	case err == nil, errors.As(err, &exit) && (testResult.MatchString(out) || strings.Contains(out, "[build failed]") || strings.Contains(out, "[setup failed]")):
+		return out, nil
+	}
+	return "", errors.New(lastLine(out, err))
+}
+
+var (
+	testFunc = regexp.MustCompile(`^func (Test\w+)\(`)
+	testName = regexp.MustCompile("`(Test\\w+)`")
+	// trailingTests is the test names that end a clause, after its words.
+	trailingTests = regexp.MustCompile("(?:[\\s,]+`Test\\w+`)+$")
+	testResult    = regexp.MustCompile(`(?m)^\s*--- (PASS|FAIL|SKIP): (Test\w+) \(`)
+	clauseWait    = 5 * time.Minute // a run past it ships untested (NFR-7)
+)
