@@ -10,9 +10,9 @@ and `## Givens`; the acceptance criteria go in their own field. The exemplar
 is `references/exemplar.md`.
 
 A bead is open with an owner, closed, or not a bead (decision
-5351a9fab8af). A measurement is a dated comment on the epic; a deferred
-design is an inquiry nug. A deferred bead has a date (`bd defer <id>
---until <date>`) and a comment saying why.
+5351a9fab8af): a measurement is a dated comment on the epic, a deferred
+design an inquiry nug. A deferred bead has a date (`bd defer <id> --until
+<date>`) and a one-line comment saying why.
 
 1. Read the exemplar and the epic's body (`bd show <epic>`).
 2. Title it by `references/title.md`. Run `sdlc title --parent <epic> --goal "…" "…"`
