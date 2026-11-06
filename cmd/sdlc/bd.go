@@ -23,6 +23,7 @@ const (
 	stateUsable      = "usable"
 	stateBenched     = "benched"
 	stageTest        = "test"
+	prMerged         = "MERGED" // a PR's state on GitHub once it merged
 )
 
 // bead is the part of a bd issue the engine reads.

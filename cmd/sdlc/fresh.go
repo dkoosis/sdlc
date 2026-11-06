@@ -185,7 +185,7 @@ func (r Review) post(ctx context.Context, out io.Writer) int {
 	b, _, ok := awaits(p, benched(now), now)
 	var why string
 	switch {
-	case p.State == "MERGED" || p.State == "CLOSED":
+	case p.State == prMerged || p.State == "CLOSED":
 		why = "it is " + strings.ToLower(p.State)
 	case !ok && reviewedBy(p) != "":
 		why = "it is reviewed by " + reviewedBy(p)

@@ -372,7 +372,7 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	// while its builder runs, and a wip commit on a merged branch is junk
 	// that a session pushes again (sdlc-a4pe)
 	p, unread := beadPR(ctx, b)
-	if p != nil && p.State == "MERGED" {
+	if p != nil && p.State == prMerged {
 		said := "merged as " + p.ref()
 		if fail != "" {
 			said += "; its builder " + fail

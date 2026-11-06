@@ -144,8 +144,9 @@ func openPRs(ctx context.Context) ([]pr, string) {
 func beadPR(ctx context.Context, b bead) (p *pr, unread string) {
 	gh, cancel := context.WithTimeout(ctx, mergedWait)
 	defer cancel()
-	var found []pr
-	for _, by := range [][]string{{"--head", branchName(b)}, {"--search", `"` + b.ID + `"`}} {
+	reads := [][]string{{"--head", branchName(b)}, {"--search", `"` + b.ID + `"`}}
+	found := make([]pr, 0, len(reads))
+	for _, by := range reads {
 		var prs []pr
 		args := append(append([]string{"pr", "list", "--state", "all"}, by...), "--json", "number,state,title,headRefName,body,url")
 		if err := ghJSON(gh, &prs, args...); err != nil {
@@ -156,7 +157,7 @@ func beadPR(ctx context.Context, b bead) (p *pr, unread string) {
 	for i := range found {
 		switch q := &found[i]; {
 		case prFor(found[i:i+1], b.ID) == nil:
-		case q.State == "MERGED":
+		case q.State == prMerged:
 			return q, ""
 		case q.State == "OPEN" && p == nil:
 			p = q
