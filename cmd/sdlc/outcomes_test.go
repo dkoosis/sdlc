@@ -424,13 +424,17 @@ func TestUnneededAsks(t *testing.T) {
 	// A charter run through help, which reads its SKILL.md, 47 days back: 1 reply, not counted.
 	write("e.jsonl", `{"type":"assistant","timestamp":"`+at(47)+`","message":{"id":"h","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"h","name":"Skill","input":{"skill":"sdlc:help"}},{"type":"tool_use","id":"r","name":"Read","input":{"file_path":"/p/sdlc/skills/charter/SKILL.md"}}]}}`+"\n"+
 		said(47, "Is that the goal?")+dk(47, "yes"))
+	// The same with help typed as a command, 48 days back: 1 reply, not counted.
+	write("f.jsonl", dk(48, "<command-name>/sdlc:help</command-name>")+
+		`{"type":"assistant","timestamp":"`+at(48)+`","message":{"id":"r","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"r","name":"Read","input":{"file_path":"/p/sdlc/skills/triage/SKILL.md"}}]}}`+"\n"+
+		said(48, "Is that the goal?")+dk(48, "yes"))
 	// No dk: a headless session and a subagent's.
 	write("h.jsonl", `{"type":"user","entrypoint":"sdk-cli","timestamp":"`+at(1)+`"}`+"\n"+said(1, "Ok?")+dk(1, "yes"))
 	write("a/subagents/s.jsonl", said(1, "Ok?")+dk(1, "yes"))
 	want := measure{
 		name:   "dk's attention: replies that only confirmed",
 		now:    "8 of 17 replies only confirmed a recommendation (47%) in the last 30 days",
-		before: "0 of 5 replies only confirmed a recommendation (0%) in the 30 before",
+		before: "0 of 6 replies only confirmed a recommendation (0%) in the 30 before",
 		note:   "1 unreadable transcripts skipped",
 	}
 	if got := asksMeasure(readSessions(folder, now), now); got != want {
@@ -442,7 +446,7 @@ func TestUnneededAsks(t *testing.T) {
 		t.Errorf("with only an unreadable transcript, none = %q", got)
 	}
 	line := starLines(asksMeasure(readSessions(folder, now), now))
-	if !strings.Contains(line, "North Star, dk's attention: replies that only confirmed: 8 of 17 replies only confirmed a recommendation (47%) in the last 30 days; 0 of 5 replies only confirmed a recommendation (0%) in the 30 before; 1 unreadable transcripts skipped\n") || strings.Contains(line, "Ship it") || strings.Contains(line, "Which") || strings.Contains(line, "recommend the") {
+	if !strings.Contains(line, "North Star, dk's attention: replies that only confirmed: 8 of 17 replies only confirmed a recommendation (47%) in the last 30 days; 0 of 6 replies only confirmed a recommendation (0%) in the 30 before; 1 unreadable transcripts skipped\n") || strings.Contains(line, "Ship it") || strings.Contains(line, "Which") || strings.Contains(line, "recommend the") {
 		t.Errorf("starLines asks line:\n%s", line)
 	}
 }

@@ -230,6 +230,7 @@ func readTranscript(f string) (transcript, error) {
 		}
 		if strings.Contains(line, `"type":"user"`) && (strings.Contains(line, `"role":"user","content":"`) || strings.Contains(line, `"role":"user","content":[{"type":"text"`) || len(pending) > 0 || strings.Contains(line, "<command-name>/sdlc:")) {
 			t.readTurn(line, pending, &last)
+			viaHelp = viaHelp || strings.Contains(line, "<command-name>/sdlc:help<")
 			continue
 		}
 		if !strings.Contains(line, `"type":"assistant"`) {
