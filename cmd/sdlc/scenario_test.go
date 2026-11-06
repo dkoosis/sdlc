@@ -655,7 +655,8 @@ func TestScenarioMerge(t *testing.T) {
 }
 
 // sdlc merge runs no replay, so it lands a PR whose bead names one only
-// once a reading at its head met the criteria (sdlc-e5w7).
+// once a reading at its head met the criteria, and until then the banner
+// names the sweep's replay, not the merge (sdlc-e5w7).
 func TestScenarioMergeWaitsForReplay(t *testing.T) {
 	for name, tt := range map[string]struct {
 		comment string
@@ -673,6 +674,11 @@ func TestScenarioMergeWaitsForReplay(t *testing.T) {
 			sha := w.git("rev-parse", "feat")
 			view := strings.Replace(pull(7, "What.\n\nCloses: "+bead+"\n"), `"number":7,`, fmt.Sprintf(`"number":7,"headRefOid":%q,"comments":[{"body":%q}],`, sha, strings.NewReplacer("@B@", bead, "@SHA@", sha[:7]).Replace(tt.comment)), 1)
 			w.write("gh/pr-view-7", view)
+			w.write("gh/pr-list-open", "["+view+"]")
+			banner, _ := w.sdlc("")
+			if want := map[bool]string{true: "merge #7: sdlc merge 7", false: "replay #7: sdlc sweep -t 0"}[tt.merged]; !strings.Contains(banner, "▶ Next (ship): "+want) {
+				t.Errorf("want the banner's Next %q; got\n%s", want, banner)
+			}
 			got, err := w.sdlc("", "merge", "7")
 			if merged := strings.Contains(w.calls(), "pr merge 7"); merged != tt.merged || (err == nil) != tt.merged {
 				t.Fatalf("want merged %v; got %v\n%s", tt.merged, err, got)

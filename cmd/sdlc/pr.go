@@ -58,6 +58,9 @@ type pr struct {
 	// Behind is how many commits main has that the head lacks (readPR,
 	// merge.go); 0 when the banner lists PRs, which does not ask.
 	Behind int `json:"-"`
+	// Unreplayed is a bead it closes whose replay has no met reading at its
+	// head, "" for none (unreplayed, unmetReplay).
+	Unreplayed string `json:"-"`
 	// Threads is the PR's review threads: the banner reads them only for
 	// the PR it would merge (readThreads).
 	Threads []thread `json:"-"`
@@ -145,6 +148,7 @@ const (
 	onFinding        // a finding has no reply or resolution
 	onDK             // dk reviews it
 	onBehind         // its head is behind main
+	onReplay         // a bead it closes names a replay with no met reading at its head
 )
 
 // waitRule is what sdlc does with a PR that waits on one thing: the
@@ -166,6 +170,10 @@ var waitRules = [...]waitRule{
 			why += "; " + p.weight()
 		}
 		return step{stage: stageShip, do: "merge #" + n + ": sdlc merge " + n, why: why}
+	}},
+	// the sweep's merge runs the replay first, and merges on a met reading (replayGate)
+	onReplay: {sweep: "merge", step: func(p pr, n string, _ bot, _ string) step {
+		return step{stage: stageShip, do: "replay #" + n + ": sdlc sweep -t 0", why: "its bead " + p.Unreplayed + " names a replay with no met reading at its head: the sweep runs it, posts the reading and merges only when it meets the criteria"}
 	}},
 	onDraft: {sweep: "skip", step: func(_ pr, n string, _ bot, _ string) step {
 		return step{stage: stageBuild, do: "finish #" + n + " and mark it ready: gh pr ready " + n, why: "#" + n + " is a draft, and GitHub merges no draft"}
@@ -267,6 +275,9 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (w wait, b bot, wh
 	}
 	if p.Behind > 0 {
 		return onBehind, bot{}, fmt.Sprintf("it is %d commits behind main, so its CI did not run on main as it is: gh pr update-branch %s", p.Behind, n)
+	}
+	if p.Unreplayed != "" {
+		return onReplay, bot{}, "the replay of " + p.Unreplayed + " has not met its criteria at its head; sdlc sweep runs it"
 	}
 	return onNothing, bot{}, ""
 }

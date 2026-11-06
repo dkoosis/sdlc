@@ -106,17 +106,29 @@ func (s Sweep) replayGate(ctx context.Context, out io.Writer, head string, p pr)
 	return said, ""
 }
 
-// replayUnmet says why sdlc merge, which runs no replay, must not land p:
-// a bead p closes names a replay with no met reading at p's head. The sweep
-// runs it (replayGate); "" when every replay met, or none is named.
-func replayUnmet(ctx context.Context, p pr) string {
+// unmetReplay is the first bead p closes that names a replay with no met
+// reading at p's head, read with bd, as sdlc merge runs no replay. A bead
+// it cannot read is an error: its replay is unknown.
+func unmetReplay(ctx context.Context, p pr) (string, error) {
 	for _, id := range closes(p.Body) {
 		b, err := readBead(ctx, id)
 		if err != nil {
-			return "its bead " + id + " not read for a replay: " + err.Error()
+			return "", errors.New("its bead " + id + " not read for a replay: " + err.Error())
 		}
 		if replayOf(b) != "" && lastReading(p, id) != "met" {
-			return "the replay of " + id + " has not met its criteria at its head; sdlc sweep runs it"
+			return id, nil
+		}
+	}
+	return "", nil
+}
+
+// unreplayed is unmetReplay from the beads the banner has read, all; a bead
+// not among them, as one of another repo, names no replay here.
+func unreplayed(p pr, all []bead) string {
+	for _, id := range closes(p.Body) {
+		i := slices.IndexFunc(all, func(b bead) bool { return b.ID == id })
+		if i >= 0 && replayOf(all[i]) != "" && lastReading(p, id) != "met" {
+			return id
 		}
 	}
 	return ""
