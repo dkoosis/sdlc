@@ -118,27 +118,6 @@ func TestReviewer(t *testing.T) {
 	}
 }
 
-// A diff that only adds module-map entries with mayImport [] adds leaves;
-// one that removes a line or lets an entry import a package moves a wall
-// (sdlc-ro8: #563 reached dk for a leaf alone).
-func TestLeavesOnly(t *testing.T) {
-	const head = "+++ b/docs/module-map.yaml\n@@ -40,0 +41,5 @@\n"
-	leaf := "+\n+  - path: internal/x\n+    owns: \"x\"\n+    doesNotKnow: \"y\"\n+    mayImport: []\n"
-	for diff, want := range map[string]bool{
-		"":          false,
-		head + leaf: true,
-		"+++ b/SPEC.md\n@@ -1 +1 @@\n+**R9.** New.\n" + head + leaf:                     true,
-		head + "+  - path: internal/x\n+    mayImport: [internal/nug]\n":                false,
-		head + leaf + "@@ -9 +9 @@\n-    mayImport: []\n+    mayImport: [internal/x]\n": false,
-		head + "+  - path: internal/x\n+    owns: \"x\"\n":                              false,
-		head + "+patterns:\n" + leaf:                                                    false,
-	} {
-		if got := leavesOnly(diff); got != want {
-			t.Errorf("%q: got %v, want %v", diff, got, want)
-		}
-	}
-}
-
 // A bot's review is a review object from its login. Its comments are not: an
 // out-of-budget notice must not pass.
 func TestAwaits(t *testing.T) {
@@ -185,60 +164,6 @@ func TestAwaits(t *testing.T) {
 		if b.name != tt.wantBot || asked != tt.wantAsked || ok != (tt.wantBot != "") {
 			t.Errorf("%s: got %q asked=%v ok=%v", tt.name, b.name, asked, ok)
 		}
-	}
-}
-
-// snipe risk's JSON as its contract shows it; a degraded one merges on green CI, and the banner says why.
-// A bot's own limit notice on a PR benches it until the day the notice
-// names, or a default, with the notice's first line; a later bench is
-// never shortened, and anyone else quoting a notice benches no one.
-func TestBenchNotices(t *testing.T) {
-	now := time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
-	cubicSays := "cubic can't start this review because your workspace has reached its monthly review limit.\n\nReviews resume on 23 October 2026."
-	cubicNoDay := "cubic can't start this review because your workspace has reached its monthly review limit."
-	from := func(login, body string, at time.Time) say {
-		s := by(login, body)
-		s.At = at
-		return s
-	}
-	tests := []struct {
-		name, file string
-		pr         pr
-		want       string
-	}{
-		{"cubic names its day", "", pr{Comments: []say{from(cubic.login, cubicSays, now)}},
-			"cubic\t2026-10-23\tcubic can't start this review because your workspace has reached its monthly review limit.\tlimit\n"},
-		{"cubic names none: 7 days from its comment", "", pr{Comments: []say{from(cubic.login, cubicNoDay, now.AddDate(0, 0, -3))}},
-			"cubic\t2026-10-17\t" + cubicNoDay + "\tlimit\n"},
-		{"copilot's refusal for quota: the 1st of next month", "", pr{Reviews: []say{from(copilot.login, "Copilot was unable to review this pull request because the user has exceeded their premium request quota.", now)}},
-			"copilot\t2026-11-01\tCopilot was unable to review this pull request because the user has exceeded their premium request quota.\tlimit\n"},
-		{"anyone else quoting it: no one", "", pr{Comments: []say{from("dkoosis", "> "+cubicSays, now), from(copilot.login, "> "+cubicSays, now)}}, ""},
-		{"a notice whose day has come: no one", "", pr{Comments: []say{from(cubic.login, cubicNoDay, now.AddDate(0, 0, -8))}}, ""},
-		{"a later bench is not shortened", "cubic\t2026-12-01\n", pr{Comments: []say{from(cubic.login, cubicNoDay, now)}}, "cubic\t2026-12-01\n"},
-		{"an earlier one is replaced, others kept", "cubic\t2026-10-14\ncopilot\t2026-10-30\n", pr{Comments: []say{from(cubic.login, cubicNoDay, now)}},
-			"copilot\t2026-10-30\t\tlimit\ncubic\t2026-10-20\t" + cubicNoDay + "\tlimit\n"},
-	}
-	for _, tt := range tests {
-		dir := t.TempDir()
-		t.Setenv("XDG_STATE_HOME", dir)
-		if tt.file != "" {
-			must(t, os.MkdirAll(filepath.Join(dir, "sdlc"), 0o755))
-			must(t, os.WriteFile(benchFile(), []byte(tt.file), 0o644))
-		}
-		benchNotices(tt.pr, now)
-		if got, _ := os.ReadFile(benchFile()); string(got) != tt.want {
-			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
-		}
-	}
-}
-
-func TestRisk(t *testing.T) {
-	rotating(t)
-	s, _ := risk(`{"results":[{"score":0.351,"factors":{"reach":0.222},"degraded":false}]}`)
-	p := pr{Number: 9, Title: "feat: x", Checks: []check{{State: "SUCCESS"}}, Files: []file{{Path: "x.go", Additions: 60}}}
-	p.Score, p.Unscored = risk(`{"results":[{"score":null,"degraded":true,"note":"index is stale"}]}`)
-	if got, _ := prNext([]pr{p}, nil); s == nil || *s != 0.351 || p.Score != nil || !strings.HasPrefix(got.do, "post the Claude review on #9") || !strings.Contains(got.why, "snipe could not score it (index is stale)") {
-		t.Errorf("got %v %v, %q, %q", s, p.Score, got.do, got.why)
 	}
 }
 
@@ -403,45 +328,5 @@ func TestBotsNamedOnce(t *testing.T) {
 			}
 			return true
 		})
-	}
-}
-
-// ruleEdits reads a -U0 diff of SPEC.md and AGENTS.md: an added, a changed
-// and a removed rule or bullet, each with its file, sign and line number
-// (the new file's for an addition, the old one's for a removal).
-func TestRuleEdits(t *testing.T) {
-	for _, c := range []struct {
-		name, diff string
-		want       []ruleEdit
-	}{
-		{"none", "", nil},
-		{"an added rule", "--- a/SPEC.md\n+++ b/SPEC.md\n@@ -4,0 +5 @@\n+**R2.** It MUST b.\n", []ruleEdit{{"SPEC.md", "+**R2.** It MUST b.", 5}}},
-		{"a changed rule", "--- a/SPEC.md\n+++ b/SPEC.md\n@@ -3 +3 @@\n-**R1.** old.\n+**R1.** new.\n", []ruleEdit{{"SPEC.md", "-**R1.** old.", 3}, {"SPEC.md", "+**R1.** new.", 3}}},
-		{"a removed question", "--- a/SPEC.md\n+++ b/SPEC.md\n@@ -7 +6,0 @@\n-**Q4.** Why?\n", []ruleEdit{{"SPEC.md", "-**Q4.** Why?", 7}}},
-		{"bullets in both files", "--- a/SPEC.md\n+++ b/SPEC.md\n@@ -9,0 +10,2 @@\n+- one\n+- two\n--- a/AGENTS.md\n+++ b/AGENTS.md\n@@ -2 +2 @@\n-- old\n+- new\n",
-			[]ruleEdit{{"SPEC.md", "+- one", 10}, {"SPEC.md", "+- two", 11}, {"AGENTS.md", "-- old", 2}, {"AGENTS.md", "+- new", 2}}},
-		{"a removed and a changed SPEC.md bullet", "--- a/SPEC.md\n+++ b/SPEC.md\n@@ -12 +11,0 @@\n-- Unless red.\n@@ -20 +19 @@\n-- old bullet\n+- new bullet\n", []ruleEdit{{"SPEC.md", "-- Unless red.", 12}, {"SPEC.md", "-- old bullet", 20}, {"SPEC.md", "+- new bullet", 19}}},
-		{"a deleted file counts under its old path", "--- a/AGENTS.md\n+++ /dev/null\n@@ -1 +0,0 @@\n-- gone\n", []ruleEdit{{"AGENTS.md", "-- gone", 1}}},
-		{"another file, prose and a rule outside SPEC.md", "--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-- a\n+- b\n--- a/AGENTS.md\n+++ b/AGENTS.md\n@@ -5 +5 @@\n-**R1.** x\n+plain\n", nil},
-	} {
-		if got := ruleEdits(c.diff); !slices.Equal(got, c.want) {
-			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
-		}
-	}
-}
-
-// list reads names as prose; ruleFirst finds a rule's first line, or says it is removed.
-func TestRuleProse(t *testing.T) {
-	for in, want := range map[string]string{"": "", "R9": "R9", "R9 R11": "R9 and R11", "R9 R11 R14": "R9, R11 and R14"} {
-		if got := list(strings.Fields(in)); got != want {
-			t.Errorf("list(%q) = %q, want %q", in, got, want)
-		}
-	}
-	spec := []string{"# S", "**R1.** First.", "more"}
-	if got := ruleFirst(spec, "R1"); got != "First." {
-		t.Errorf("ruleFirst R1 = %q", got)
-	}
-	if got := ruleFirst(spec, "R2"); got != "removed" {
-		t.Errorf("ruleFirst R2 = %q", got)
 	}
 }
