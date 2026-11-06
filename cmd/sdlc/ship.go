@@ -141,16 +141,19 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		c := &judge[ic]
 		clauses = append(clauses, acceptance(*c)...)
 	}
-	section, reviewed, refused := s.review(ctx, branch, clauses)
+	section, reviewed, refused, capped := s.review(ctx, branch, clauses)
 	if refused {
 		_ = write(out, reviewed)
 		return errors.New("not shipped: fix each in a commit, or ship again with --despite '<finding title or clause>: <why it stands>' for each you decline")
 	}
-	simple, err := simplify(ctx, "origin/main", branch) // reports; never refuses
-	if err != nil {
-		reviewed += "a simplify read did not happen: " + err.Error() + "\n"
+	var simple string
+	if !capped { // past the cap, a ship spends nothing on a model
+		simple, err = simplify(ctx, "origin/main", branch) // reports; never refuses
+		if err != nil {
+			reviewed += "a simplify read did not happen: " + err.Error() + "\n"
+		}
+		reviewed += simple
 	}
-	reviewed += simple
 	var body string
 	if fresh {
 		body = withCloses(strings.TrimSpace(string(text))+"\n\n## Pre-push review\n\n"+section+simple, closes)
@@ -580,18 +583,35 @@ var (
 // branch's reads ran in (modeReads): the model, what that mode's reads cost, the
 // findings they made (this read's and those fixed), and how many were fixed and
 // declined, in the form --outcomes reads back (prePush); the next is the
-// branch's rating (reading.rated).
-func (s Ship) review(ctx context.Context, branch string, clauses []string) (section, said string, refused bool) {
+// branch's rating (reading.rated). Once reviewRounds reads have run on the
+// branch, a rebase or not, it reads nothing and refuses nothing (capped): the
+// section is the last read's, then each P1 and P2 still open (sdlc-kmjg.9).
+func (s Ship) review(ctx context.Context, branch string, clauses []string) (section, said string, refused, capped bool) {
 	answered := reviewPath(branch, ".answered")
 	var st struct {
-		Spent float64               `json:"Spent"` // what reads cost before Modes was kept, which the next read's mode takes
-		Modes map[string]*modeReads `json:"Modes"`
-		Seen  []seen                `json:"Seen"`
-		Read  string                `json:"Read"` // the commit the last read reached
+		Spent   float64               `json:"Spent"` // what reads cost before Modes was kept, which the next read's mode takes
+		Modes   map[string]*modeReads `json:"Modes"`
+		Seen    []seen                `json:"Seen"`
+		Read    string                `json:"Read"`    // the commit the last read reached
+		Rounds  int                   `json:"Rounds"`  // the reads that ran
+		Section string                `json:"Section"` // the last read's section
 	}
 	if readJSON(answered, &st) != nil {
 		n, _ := os.ReadFile(answered)
 		_, _ = fmt.Sscan(string(n), new(int), &st.Spent) // an older file holds a count and the cost
+	}
+	if st.Rounds >= reviewRounds {
+		var open strings.Builder
+		for _, e := range st.Seen {
+			at := fmt.Sprintf("%s:%d %s: %s", e.Path, e.Line, cmp.Or(e.Severity, "P2"), e.Titles[len(e.Titles)-1])
+			if why, ok := s.declined(e.Titles...); ok && e.Open {
+				fmt.Fprintf(&open, "- declined %s: %s\n", at, why)
+			} else if e.Open {
+				fmt.Fprintf(&open, "- open %s\n", at)
+			}
+		}
+		said = fmt.Sprintf("not reviewed: %d rounds ran on %s, so the PR lists what is open\n", st.Rounds, branch)
+		return st.Section + fmt.Sprintf("no read: the cap of %d rounds ran; still open:\n", reviewRounds) + open.String(), said + open.String(), false, true
 	}
 	r := Review{Base: "origin/main", branch: branch, clauses: clauses, vault: s.vault, proving: true}
 	if st.Read != "" {
@@ -603,11 +623,12 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 	rd, err := r.review(ctx)
 	if err != nil { // an outage refuses nothing, but the section shows each clause unjudged
 		judged, _ := s.judged(clauses, nil)
-		return "review did not run: " + err.Error() + "\n" + rd.rated() + judged, "not reviewed: " + err.Error() + "\n", false
+		return "review did not run: " + err.Error() + "\n" + rd.rated() + judged, "not reviewed: " + err.Error() + "\n", false, false
 	}
 	if rd.model == "" {
-		return rd.rated(), "", false // nothing ran, so nothing to say
+		return rd.rated(), "", false, false // nothing ran, so nothing to say
 	}
+	st.Rounds++
 	mark := ""
 	if rd.proved {
 		mark = proofMark
@@ -651,7 +672,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 			i, st.Seen = len(st.Seen), append(st.Seen, seen{Path: f.Path})
 		}
 		e := &st.Seen[i]
-		e.Line = f.Line // lines shift with each fix
+		e.Line, e.Severity = f.Line, f.Severity // lines shift with each fix
 		e.Open = true
 		e.Failing = e.Failing || rd.proved && f.Failing != ""
 		if !slices.Contains(e.By, mark) {
@@ -702,9 +723,6 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 			count(e.By, 1, 1, 0)
 		}
 	}
-	if j, err := json.Marshal(st); err == nil {
-		_ = os.WriteFile(answered, j, 0o600) // unwritten, they go uncounted
-	}
 	judged, unmet := s.judged(clauses, rd.verdicts)
 	found.WriteString(unmet)
 	if rd.readOnly != "" {
@@ -729,9 +747,17 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		modes.WriteString("\n")
 	}
 	section = modes.String() + rd.rated() + listed.String() + judged
+	st.Section = section
+	if j, err := json.Marshal(st); err == nil {
+		_ = os.WriteFile(answered, j, 0o600) // unwritten, they go uncounted
+	}
 	said = found.String() + rd.String() + "\n"
-	return section, said, refused || unmet != ""
+	return section, said, refused || unmet != "", false
 }
+
+// reviewRounds is the pre-push reads a branch gets: a builder stops looping
+// in review, and its PR's reviewer reads what is still open.
+const reviewRounds = 2
 
 // proofMark follows the model on the section's line for reads in a scratch
 // copy, so --outcomes counts those reads apart (proofReader).
@@ -783,12 +809,13 @@ func (s Ship) judged(clauses []string, vs []verdict) (section, unmet string) {
 // seen is a P1 or P2 a read of the branch found: where it was last read,
 // and each title it was read under, as the reviewer rewords it each read.
 type seen struct {
-	Path    string   `json:"Path"`
-	Line    int      `json:"Line"`
-	Titles  []string `json:"Titles"`
-	Open    bool     `json:"Open"`    // the last read found it
-	Failing bool     `json:"Failing"` // a read proved it with a failing test
-	By      []string `json:"By"`      // the modes whose reads found it (modeReads); it counts in each
+	Path     string   `json:"Path"`
+	Line     int      `json:"Line"`
+	Severity string   `json:"Severity"`
+	Titles   []string `json:"Titles"`
+	Open     bool     `json:"Open"`    // the last read found it
+	Failing  bool     `json:"Failing"` // a read proved it with a failing test
+	By       []string `json:"By"`      // the modes whose reads found it (modeReads); it counts in each
 }
 
 // is reports whether f is the finding e: in its file, within 10 lines.

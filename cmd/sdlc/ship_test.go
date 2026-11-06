@@ -236,3 +236,33 @@ func TestClauseTestsRunWhereTheTestLives(t *testing.T) {
 		t.Errorf("a failing copy shipped: %q, %v", said, err)
 	}
 }
+
+// Ship reads a branch at most twice before it pushes: with a P2 found on every
+// read, the first two calls refuse, and the third pushes and opens the PR
+// without a read, its body listing the P2 still open; the reviewer runs
+// twice (sdlc-kmjg.9).
+func TestScenarioShipStopsAtTwoRounds(t *testing.T) {
+	w, bead := gateWorld(t, `{"path":"cmd/x.go","line":2,"severity":"P2","title":"the gate leaks","body":"it does"}`)
+	w.script("claude", noPlugins+`cat > /dev/null
+echo read >> "$WORLD/reads"
+cat "$WORLD/answer"`)
+	ship := func() (string, error) {
+		return w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push")
+	}
+	for i := range 2 {
+		if got, err := ship(); err == nil || strings.Contains(w.calls(), "pr create") {
+			t.Fatalf("call %d: the P2 did not stop the push: %v\n%s", i+1, err, got)
+		}
+		w.fixed("cmd/x.go")
+	}
+	got, err := ship()
+	if err != nil || !strings.Contains(w.calls(), "pr create") {
+		t.Fatalf("the third call did not open the PR: %v\n%s", err, got)
+	}
+	if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), "\n- open cmd/x.go:2 P2: the gate leaks\n") {
+		t.Errorf("the body does not list the open P2:\n%s", body)
+	}
+	if reads, _ := os.ReadFile(w.dir + "/reads"); strings.Count(string(reads), "read\n") != 2 {
+		t.Errorf("the reviewer ran %d times, want 2", strings.Count(string(reads), "read\n"))
+	}
+}
