@@ -141,8 +141,10 @@ func bugFixes(all, prs []pr, byID map[string]bead) []pr {
 // readFixes blames each PR in prs at its squash-merge commit on main, the
 // one whose subject ends "(#N)": the PRs that wrote the code lines it
 // changed or removed (blamable), by blame at its parent, SZZ style. Both
-// the diff and the blame ignore whitespace, so a reindent blames no one. A
-// PR with no such commit is skipped.
+// the diff and the blame ignore whitespace, so a reindent blames no one.
+// The blame follows a line of 20 letters or more that a split moved to
+// another file back to the PR that wrote it; a shorter one blames the
+// split. A PR with no such commit is skipped.
 func readFixes(ctx context.Context, prs []pr) ([]fix, error) {
 	if len(prs) == 0 {
 		return nil, nil
@@ -171,7 +173,7 @@ func readFixes(ctx context.Context, prs []pr) ([]fix, error) {
 		}
 		f := fix{number: p.Number, at: p.MergedAt}
 		for path, hunks := range changed(diff, blamable) {
-			args := []string{"blame", "--porcelain", "-w"}
+			args := []string{"blame", "--porcelain", "-w", "-C20"}
 			for _, h := range hunks {
 				args = append(args, "-L", fmt.Sprintf("%d,%d", h.start, h.start+h.n-1))
 			}
