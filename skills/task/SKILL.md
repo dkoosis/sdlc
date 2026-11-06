@@ -33,7 +33,7 @@ is `references/exemplar.md`.
    injected fault or a race. If the work writes a file, one clause starts `Fails safe:` and says what a failed run leaves
    (a run never replaces the last good file with one holding less), tested
    over one table of failure inputs. Check them against
-   `../spec/assets/checklist-requirements.md`.
+   `assets/checklist-requirements.md`.
 6. Create it and lint it:
 
        bd create --parent <epic> --title "…" \

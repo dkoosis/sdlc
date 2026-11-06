@@ -1,6 +1,6 @@
 ---
 name: help
-description: 'Runs the eight unlisted sdlc skills, and says which sdlc skill fits and where each artifact lives. Use when dk asks to wrap a session (wrap); says sweep, clear the PRs or make progress on the beads (sweep); names one PR to merge (merge); asks what to do with a PR, bead or proposal (triage); when something does not work as specified (bug); an epic needs its why from dk (charter); a project or epic needs numbered requirements (spec); or dk asks what a branch could cut (simplify). Also when dk or an agent does not know what is open, which skill to use, or where a thing belongs.'
+description: 'Runs the seven unlisted sdlc skills, and says which sdlc skill fits and where each artifact lives. Use when dk asks to wrap a session (wrap); says sweep, clear the PRs or make progress on the beads (sweep); names one PR to merge (merge); asks what to do with a PR, bead or proposal (triage); when something does not work as specified (bug); an epic needs its why from dk (charter); or dk asks what a branch could cut (simplify). Also when dk or an agent does not know what is open, which skill to use, or where a thing belongs.'
 ---
 
 The skills marked unlisted below are not in the session's skill list, so their
@@ -33,7 +33,6 @@ can still type `/sdlc:<name>` for each, and glance's ◎ types `/sdlc:triage`.
 | choice settled, later work depends on it | `/mnemd:decision` |
 | idea needs shaping before planning | `/mnemd:inquiry` |
 | project has no goal / goal changed | `/sdlc:north-star` |
-| target needs stating | `/sdlc:spec` (unlisted) |
 | epic needs its why | `/sdlc:charter` (unlisted) |
 | goal too big for one bead | `/sdlc:epic` |
 | epic → buildable work | `/sdlc:task` |
@@ -52,7 +51,7 @@ can still type `/sdlc:<name>` for each, and glance's ◎ types `/sdlc:triage`.
 | artifact | stored | named by |
 |---|---|---|
 | North Star | vault | kind `project/north-star`, `project:` repo |
-| spec | repo | `SPEC.md` at root |
+| spec | repo | `SPEC.md` at root; an epic's `## Requirements` add to it (R19) |
 | charter | vault, with its project | kind `project/charter` |
 | inquiry | vault, `inquiries/<slug>/` beside what it serves | kind `reference/inquiry` |
 | decision | vault | kind `reference/decision` (open question = bead) |
