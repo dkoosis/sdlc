@@ -43,8 +43,7 @@ type bead struct {
 	DeferUntil  string   `json:"defer_until"`
 }
 
-// comment is a note on a bead. A handoff, which sessions once wrote, is a
-// comment that starts with "handoff:"; --outcomes still reads them.
+// comment is a note on a bead.
 type comment struct {
 	Text      string `json:"text"`
 	CreatedAt string `json:"created_at"`

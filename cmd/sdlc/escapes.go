@@ -64,16 +64,16 @@ func reviewers(p pr, rs []remark) []string {
 	return names
 }
 
-// escaped is each blamed pair, as "fix #n blames #m", so dk can check one
-// by hand; then each reviewer's escape ratio, Capers Jones's defect removal
+// escaped is each reviewer's escape ratio, Capers Jones's defect removal
 // efficiency: its addressed findings (done) over those plus the escapes
 // blamed on PRs it reviewed, with how many PRs it reviewed; last, the
 // escapes on PRs no one reviewed. An escape counts against every reviewer
 // of its PR.
 func escaped(prs []pr, remarks map[int][]remark, done map[string]int, es []escape) string {
 	var b strings.Builder
+	escapes := map[int]int{}
 	for _, e := range es {
-		fmt.Fprintf(&b, "fix #%d blames #%d\n", e.fix, e.pr)
+		escapes[e.pr]++
 	}
 	reviewed, missed := map[string]int{}, map[string]int{}
 	for ip := range prs {
@@ -82,15 +82,9 @@ func escaped(prs []pr, remarks map[int][]remark, done map[string]int, es []escap
 		if len(names) == 0 {
 			names = []string{""}
 		}
-		n := 0
-		for _, e := range es {
-			if e.pr == p.Number {
-				n++
-			}
-		}
 		for _, name := range names {
 			reviewed[name]++
-			missed[name] += n
+			missed[name] += escapes[p.Number]
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(reviewed)) {

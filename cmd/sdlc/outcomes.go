@@ -19,8 +19,8 @@ import (
 // their cost, over the last ownWindow PRs it reviewed; and over the last 50
 // merged PRs, its escape ratio and the rework rate by rating: whether a revert or a bug fix that blames
 // it came within escapeWindow. A fix is a merged PR titled fix: … or one
-// that closed a bug bead. Then each handoff; last, a line
-// for each North Star measure (starLines).
+// that closed a bug bead. Last, a line for each North Star measure
+// (starLines).
 func outcomes(ctx context.Context) (string, error) {
 	var prs []pr
 	if err := ghJSON(ctx, &prs, "pr", "list", "--state", "merged", "--limit", "50", "--json", "number,title,mergedAt,body,reviews,comments,headRefOid,statusCheckRollup"); err != nil {
@@ -32,13 +32,17 @@ func outcomes(ctx context.Context) (string, error) {
 	}); err != nil {
 		return "", err
 	}
-	var all []pr // every merged PR a fix or a handoff could name, not only the last 50
+	var all []pr // every merged PR a fix could name, not only the last 50
 	if err := ghJSON(ctx, &all, "pr", "list", "--state", "merged", "--limit", "500", "--json", "number,title,mergedAt,body,reviews,comments,headRefName"); err != nil {
 		return "", err
 	}
-	hs, byID, err := readHandoffs(ctx)
+	beads, err := allBeads(ctx)
 	if err != nil {
 		return "", err
+	}
+	byID := map[string]bead{}
+	for ib := range beads {
+		byID[beads[ib].ID] = beads[ib]
 	}
 	now := time.Now()
 	var recent []pr // the North Star's two 30-day windows
@@ -48,14 +52,10 @@ func outcomes(ctx context.Context) (string, error) {
 			recent = append(recent, *p)
 		}
 	}
-	wide, err := readFixes(ctx, bugFixes(all, append(recent, prs...), byID))
+	fixes, err := readFixes(ctx, bugFixes(all, append(recent, prs...), byID))
 	if err != nil {
 		return "", err
 	}
-	narrow := bugFixes(all, prs, byID)
-	fixes := slices.DeleteFunc(slices.Clone(wide), func(f fix) bool {
-		return !slices.ContainsFunc(narrow, func(p pr) bool { return p.Number == f.number })
-	})
 	log, err := command(ctx, "git", "log", branchMain, "--first-parent", "--format=%H%x1f%cI%x1f%s%x1f%b%x1e")
 	if err != nil {
 		return "", err
@@ -75,7 +75,7 @@ func outcomes(ctx context.Context) (string, error) {
 	}
 	own := lastReviewed(all, remarks) // again, so dk's inline findings count, on the PRs read
 	t := count(prs, all, remarks, commits)
-	es := blamed(all, fixes) // escaped and reworked count only those on prs
+	es := blamed(all, fixes) // escaped and reworked count only those on the PRs they are given
 	var b strings.Builder
 	undone := reverts(log, all)
 	rework := reworked(prs, undone, es)
@@ -85,7 +85,6 @@ func outcomes(ctx context.Context) (string, error) {
 	b.WriteString(escaped(prs, remarks, t.done, es))
 	b.WriteString(simplified(all))
 	b.WriteString(stoppedCost())
-	b.WriteString(followed(hs, byID, all, now))
 	var closed []bead
 	if err := bdJSON(ctx, &closed, "list", "--status", "closed", "--closed-after", now.AddDate(0, 0, -60).Format(time.RFC3339), "--limit", "0"); err != nil {
 		return "", err
@@ -97,7 +96,7 @@ func outcomes(ctx context.Context) (string, error) {
 	ss := readSessions(transcripts(os.Getenv("HOME"), dir), now)
 	b.WriteString(starLines(
 		valueMeasure(ss, closed, now),
-		reworkMeasure(recent, reworked(recent, undone, blamed(all, wide)), now),
+		reworkMeasure(recent, reworked(recent, undone, es), now),
 		asksMeasure(ss, now),
 		sizeMeasure(ctx, now),
 	))

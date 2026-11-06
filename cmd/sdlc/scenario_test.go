@@ -4413,6 +4413,9 @@ func TestScenarioOutcomes(t *testing.T) {
 	if err != nil || !strings.Contains(got, "reworked within 30 days: 0 of the last 0") || !strings.Contains(got, "North Star, rework:") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
+	if strings.Contains(got, "proposed step taken") {
+		t.Errorf("--outcomes still scores handoffs:\n%s", got)
+	}
 }
 
 // --vault names the vault: a session at its root opens on dk's daily brief.

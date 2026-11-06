@@ -154,8 +154,7 @@ func TestEscapes(t *testing.T) {
 		{Number: 2, MergedAt: day(2), Reviews: by("cubic-dev-ai")},
 		{Number: 4, MergedAt: day(3)},
 	}
-	want := "fix #3 blames #1\n" +
-		"cubic escape ratio: 2 addressed of 3, 1 escaped, on 2 reviewed PRs\n" +
+	want := "cubic escape ratio: 2 addressed of 3, 1 escaped, on 2 reviewed PRs\n" +
 		"pre-push escape ratio: 1 addressed of 2, 1 escaped, on 1 reviewed PRs\n" +
 		"no reviewer: 0 escaped, on 1 PRs\n"
 	if got := escaped(prs, nil, map[string]int{"cubic": 2, "pre-push": 1}, blamed(prs, fixes)); got != want {

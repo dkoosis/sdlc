@@ -265,15 +265,3 @@ func redMain(job string) string {
 func needsDK(b bead) bool {
 	return slices.Contains(b.Labels, "needs-dk")
 }
-
-// cutNext splits a handoff at its own "next:", however spelled: the text
-// before it, and the rest of that line, the step it names ("" when it
-// names none).
-func cutNext(text string) (before, next string) {
-	i := strings.Index(strings.ToLower(text), "next:")
-	if i < 0 {
-		return strings.TrimRight(text, " ;.\n"), ""
-	}
-	line, _, _ := strings.Cut(text[i+len("next:"):], "\n")
-	return strings.TrimRight(text[:i], " ;.\n"), strings.TrimSpace(line)
-}
