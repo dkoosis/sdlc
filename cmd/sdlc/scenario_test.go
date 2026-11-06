@@ -2091,13 +2091,15 @@ func TestScenarioSweep(t *testing.T) {
 // (sdlc-e5w7; mnemd #747 merged before its replay showed precision fall).
 func sweepReplayGatesMerge(t *testing.T) {
 	for name, tt := range map[string]struct {
-		exit, comments   string
-		args             []string
-		ran, met, merged bool
-		want             string
+		before, exit, comments string
+		args                   []string
+		ran, met, merged       bool
+		want                   string
 	}{
 		// the merge reads the PR again after an hour's replay: main moved
-		"behind after its replay waits":       {exit: "$(echo 3 > \"$WORLD/gh/behind\"; echo 0)", ran: true, met: true, want: "replay of @B@ met; waiting: it is 3 commits behind main"},
+		"behind after its replay waits": {exit: "$(echo 3 > \"$WORLD/gh/behind\"; echo 0)", ran: true, met: true, want: "replay of @B@ met; waiting: it is 3 commits behind main"},
+		// a child left running neither holds the replay open nor outlives it
+		"a child left running is stopped":     {before: `(sleep 6; touch "$WORLD/outlived") & `, exit: "0", ran: true, merged: true, want: "replay of @B@ met; merged"},
 		"met merges":                          {exit: "0", ran: true, merged: true, want: "replay of @B@ met; merged"},
 		"missed is left for dk":               {exit: "1", ran: true, want: "left for dk: the replay of @B@ missed its criteria: precision 0.670"},
 		"past its limit is left":              {exit: "$(sleep 30; echo 0)", args: []string{"--replay", "1s"}, ran: true, want: "left for dk: the replay of @B@ missed its criteria: stopped at its limit, 1s"},
@@ -2107,7 +2109,7 @@ func sweepReplayGatesMerge(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			_, bead := w.epic()
-			w.bd("update", bead, "--acceptance", "- [ ] precision holds at 0.76.\nReplay: `pwd > \"$WORLD/replayed\"; echo precision 0.670; exit "+tt.exit+"`")
+			w.bd("update", bead, "--acceptance", "- [ ] precision holds at 0.76.\nReplay: `"+tt.before+"pwd > \"$WORLD/replayed\"; echo precision 0.670; exit "+tt.exit+"`")
 			w.branch()
 			sha := w.git("rev-parse", "feat")
 			sub := strings.NewReplacer("@B@", bead, "@SHA@", sha[:7])
@@ -2120,6 +2122,12 @@ func sweepReplayGatesMerge(t *testing.T) {
 			got, err := w.sdlc("", append([]string{"sweep", "-t", "0"}, tt.args...)...)
 			if want := sub.Replace(tt.want); err != nil || !strings.Contains(got, "#5 feat: x: "+want) {
 				t.Fatalf("got %v\n%s\nwant the line #5 feat: x: %s", err, got, want)
+			}
+			if tt.before != "" {
+				time.Sleep(7 * time.Second) // past exec's WaitDelay, 5s
+				if exists(w.dir + "/outlived") {
+					t.Error("a child the replay left running outlived it")
+				}
 			}
 			ran, _ := os.ReadFile(w.dir + "/replayed")
 			if tt.ran != strings.Contains(string(ran), "/.claude/worktrees/replay-feat") {

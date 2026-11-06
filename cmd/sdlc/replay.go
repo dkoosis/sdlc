@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -157,8 +156,11 @@ func readBead(ctx context.Context, id string) (bead, error) {
 // replay runs cmd in a sweep worktree at p's branch, for s.Replay at most,
 // and returns the commit it ran on, its reading, and whether it met the
 // criteria. A replay past its limit is stopped, with what it started, and
-// missed. Its whole output goes to the sweep's log for the PR's replay; the
-// worktree is put back to its commit after, for the next replay.
+// missed. Its whole output goes to the sweep's log for the PR's replay, a
+// file and not a pipe, so a child it leaves running, as a server it measured
+// against, does not hold the run open; that child is stopped with the rest
+// of its process group when the replay exits. The worktree is put back to
+// its commit after, for the next replay.
 func (s Sweep) replay(ctx context.Context, p pr, cmd string) (at, reading string, met bool, err error) {
 	name := "replay-" + p.Branch
 	held, err := lock("worktree-"+name, syscall.LOCK_EX|syscall.LOCK_NB)
@@ -173,6 +175,15 @@ func (s Sweep) replay(ctx context.Context, p pr, cmd string) (at, reading string
 	if at, err = command(ctx, "git", "-C", dir, "rev-parse", "HEAD"); err != nil {
 		return "", "", false, err
 	}
+	log := sweepLog(fmt.Sprintf("replay-%d", p.Number))
+	if err := os.MkdirAll(filepath.Dir(log), 0o755); err != nil {
+		return "", "", false, err
+	}
+	f, err := os.OpenFile(log, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return "", "", false, err
+	}
+	defer func() { _ = f.Close() }()
 	run, cancel := context.WithTimeout(ctx, s.Replay)
 	defer cancel()
 	c := exec.CommandContext(run, "sh", "-c", cmd)
@@ -180,15 +191,17 @@ func (s Sweep) replay(ctx context.Context, p pr, cmd string) (at, reading string
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
 	c.WaitDelay = 5 * time.Second
-	var buf bytes.Buffer
-	c.Stdout, c.Stderr = &buf, &buf
+	c.Stdout, c.Stderr = f, f
 	runErr := c.Run()
-	_, _ = command(context.WithoutCancel(ctx), "git", "-C", dir, "reset", "-q", "--hard", at)
-	log := sweepLog(fmt.Sprintf("replay-%d", p.Number))
-	if os.MkdirAll(filepath.Dir(log), 0o755) == nil {
-		_ = os.WriteFile(log, buf.Bytes(), 0o600)
+	if c.Process != nil {
+		_ = syscall.Kill(-c.Process.Pid, syscall.SIGKILL) // what it left running
 	}
-	reading = lastLines(buf.String(), 10)
+	_, _ = command(context.WithoutCancel(ctx), "git", "-C", dir, "reset", "-q", "--hard", at)
+	output, err := os.ReadFile(log)
+	if err != nil {
+		return "", "", false, err
+	}
+	reading = lastLines(string(output), 10)
 	var exit *exec.ExitError
 	switch {
 	case ctx.Err() != nil:
