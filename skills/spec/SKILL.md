@@ -1,5 +1,6 @@
 ---
 name: spec
+disable-model-invocation: true
 description: Writes a spec of numbered requirements, each with its check. Each check shows its requirement is met. Use when a project or epic needs its target stated before planning.
 ---
 

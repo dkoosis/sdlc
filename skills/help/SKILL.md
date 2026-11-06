@@ -1,9 +1,21 @@
 ---
 name: help
-description: Says which sdlc skill fits the situation. It also says where each artifact sdlc writes lives. Use when dk or an agent does not know what is open, which skill to use, or where a thing belongs.
+description: 'Runs the eight unlisted sdlc skills, and says which sdlc skill fits and where each artifact lives. Use when dk asks to wrap a session (wrap); says sweep, clear the PRs or make progress on the beads (sweep); names one PR to merge (merge); asks what to do with a PR, bead or proposal (triage); when something does not work as specified (bug); an epic needs its why from dk (charter); a project or epic needs numbered requirements (spec); or dk asks what a branch could cut (simplify). Also when dk or an agent does not know what is open, which skill to use, or where a thing belongs.'
 ---
 
-Recommend the next thing to type; don't run it. Open a skill's `SKILL.md` before saying what it does.
+The skills marked unlisted below are not in the session's skill list, so their
+descriptions do not use context in every session (cc-plugins epic ccp-78v8). dk
+can still type `/sdlc:<name>` for each, and glance's ◎ types `/sdlc:triage`.
+
+- When dk or the work asks for what an unlisted skill does, read
+  `${CLAUDE_PLUGIN_ROOT}/skills/<name>/SKILL.md` and follow it as if it had
+  loaded. In the text you read, the arguments token (dollar, ARGUMENTS) means
+  what dk asked for. When it names another unlisted skill, run that one the
+  same way.
+- A listed skill (ship, findings, task, epic, north-star, review) loads with
+  the Skill tool. ✗ The Skill tool for an unlisted one: it refuses it.
+- When dk asks which skill fits, recommend the next thing to type; don't run
+  it. Open a skill's `SKILL.md` before saying what it does.
 
 ## Open work
 
@@ -16,23 +28,23 @@ Recommend the next thing to type; don't run it. Open a skill's `SKILL.md` before
 
 | situation | skill |
 |---|---|
-| passing idea, not now | `/mnemd:pin` |
-| doesn't work as specified | `/sdlc:bug` |
+| passing idea, not now | `/mnemd:pin` (unlisted; `mnemd:help` runs it) |
+| doesn't work as specified | `/sdlc:bug` (unlisted) |
 | choice settled, later work depends on it | `/mnemd:decision` |
 | idea needs shaping before planning | `/mnemd:inquiry` |
 | project has no goal / goal changed | `/sdlc:north-star` |
-| target needs stating | `/sdlc:spec` |
-| epic needs its why | `/sdlc:charter` |
+| target needs stating | `/sdlc:spec` (unlisted) |
+| epic needs its why | `/sdlc:charter` (unlisted) |
 | goal too big for one bead | `/sdlc:epic` |
 | epic → buildable work | `/sdlc:task` |
 | work ready | `/sdlc:ship` |
 | a review of the branch for bugs | `/sdlc:review` (`sdlc review` runs it) |
-| what the branch could cut | `/sdlc:simplify` (`sdlc ship` runs it) |
-| open PRs to merge | `/sdlc:sweep` |
-| one PR to merge | `/sdlc:merge` |
-| a PR, bead or proposal waits on dk | `/sdlc:triage` |
+| what the branch could cut | `/sdlc:simplify` (unlisted; `sdlc ship` runs it) |
+| open PRs to merge | `/sdlc:sweep` (unlisted) |
+| one PR to merge | `/sdlc:merge` (unlisted) |
+| a PR, bead or proposal waits on dk | `/sdlc:triage` (unlisted) |
 | review came back | `/sdlc:findings` |
-| reviewing a whole session, when dk asks | `/sdlc:wrap` |
+| reviewing a whole session, when dk asks | `/sdlc:wrap` (unlisted) |
 | none | `sdlc`, take its next step |
 
 ## Artifact → home
