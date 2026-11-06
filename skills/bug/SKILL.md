@@ -22,7 +22,10 @@ Two readers): three fields and a numbered list. The exemplar is
    with the wrong result.
 5. Write the acceptance criteria, one clause a line: the right result after
    those same steps, and the test that is red today and green when it is
-   fixed. Each clause follows from a requirement in `Meets:`.
+   fixed. Each clause follows from a requirement in `Meets:`. In sdlc, when
+   the bug got past a merged PR's review, add a clause: the line in
+   `skills/review/references/findings.md` its kind fits is widened, or one
+   added, within 1,000 words.
 6. Create it and lint it:
 
        bd create --type bug [--parent <epic>] --title "…" \
