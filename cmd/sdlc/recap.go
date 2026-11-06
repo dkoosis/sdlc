@@ -79,6 +79,7 @@ type transcript struct {
 	first    firstWork
 	answers  []answer
 	grilled  bool
+	helped   bool // sdlc:help loaded or typed: it runs an unlisted skill by reading its SKILL.md
 }
 
 // firstWork is a session's first sdlc start, ship or merge (nug d2cbc2487203),
@@ -182,7 +183,6 @@ func readTranscript(f string) (transcript, error) {
 	}
 	byID := map[string]int{}
 	pending := map[string]bool{} // each AskUserQuestion call not yet answered, by id
-	viaHelp := false             // sdlc:help loaded: it runs an unlisted skill by reading its SKILL.md
 	var last asked
 	for line := range strings.Lines(string(src)) {
 		var at time.Time
@@ -230,7 +230,6 @@ func readTranscript(f string) (transcript, error) {
 		}
 		if strings.Contains(line, `"type":"user"`) && (strings.Contains(line, `"role":"user","content":"`) || strings.Contains(line, `"role":"user","content":[{"type":"text"`) || len(pending) > 0 || strings.Contains(line, "<command-name>/sdlc:")) {
 			t.readTurn(line, pending, &last)
-			viaHelp = viaHelp || strings.Contains(line, "<command-name>/sdlc:help<")
 			continue
 		}
 		if !strings.Contains(line, `"type":"assistant"`) {
@@ -271,9 +270,9 @@ func readTranscript(f string) (transcript, error) {
 			}
 			switch {
 			case in.Skill == "sdlc:help":
-				viaHelp = true
+				t.helped = true
 			case p.Name == "Read":
-				if viaHelp && (strings.HasSuffix(in.Path, "/skills/charter/SKILL.md") || strings.HasSuffix(in.Path, "/skills/triage/SKILL.md")) {
+				if t.helped && (strings.HasSuffix(in.Path, "/skills/charter/SKILL.md") || strings.HasSuffix(in.Path, "/skills/triage/SKILL.md")) {
 					t.grilled = true
 				}
 			case p.Name == "Bash" && t.first.verb == "":
@@ -337,6 +336,7 @@ func (t *transcript) readTurn(line string, pending map[string]bool, last *asked)
 		if strings.Contains(said, "<command-name>/sdlc:charter<") || strings.Contains(said, "<command-name>/sdlc:brief<") || strings.Contains(said, "<command-name>/sdlc:triage<") {
 			t.grilled = true
 		}
+		t.helped = t.helped || strings.Contains(said, "<command-name>/sdlc:help<")
 		if e.IsMeta || e.IsCompactSummary || strings.HasPrefix(said, "<") || strings.HasPrefix(said, "Another Claude session sent a message") {
 			return
 		}
