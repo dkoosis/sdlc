@@ -75,7 +75,7 @@ var waitRules = [...]waitRule{
 	}},
 	// the sweep's merge runs the replay first, and merges on a met reading (replayGate)
 	onReplay: {sweep: sweepMerge, step: func(p pr, n string, _ bot, _ string) step {
-		return step{stage: stageShip, do: "replay #" + n + ": sdlc sweep -t 0", why: "its bead " + p.Unreplayed + " names a replay with no met reading at its head: the sweep runs it, posts the reading and merges only when it meets the criteria"}
+		return step{stage: stageShip, do: "replay #" + n + ": sdlc sweep -t 0", why: "its bead " + p.Unreplayed + " names a replay with no met reading at its head: the sweep runs it, posts the reading and merges only when it meets the criteria; after a missed reading it waits for a push"}
 	}},
 	onDraft: {sweep: "skip", step: func(_ pr, n string, _ bot, _ string) step {
 		return step{stage: stageBuild, do: "finish #" + n + " and mark it ready: gh pr ready " + n, why: "#" + n + " is a draft, and GitHub merges no draft"}
@@ -179,7 +179,7 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (w wait, b bot, wh
 		return onBehind, bot{}, fmt.Sprintf("it is %d commits behind main, so its CI did not run on main as it is: gh pr update-branch %s", p.Behind, n)
 	}
 	if p.Unreplayed != "" {
-		return onReplay, bot{}, "the replay of " + p.Unreplayed + " has not met its criteria at its head; sdlc sweep runs it"
+		return onReplay, bot{}, "the replay of " + p.Unreplayed + " has not met its criteria at its head; sdlc sweep runs one with no reading, and after a missed one waits for a push"
 	}
 	return onNothing, bot{}, ""
 }
