@@ -18,6 +18,7 @@ type state struct {
 	total       int
 	open, ready []bead
 	prs         []pr
+	elsewhere   []pr // the open PRs in other repos that close a bead (elsewherePRs)
 	benched     map[string]bool
 	red         string
 	me          string // the bd actor this session claims as (actor)
@@ -31,7 +32,7 @@ type state struct {
 func (s state) counts() (merged, review, build int) {
 	for i := range s.open {
 		b := &s.open[i]
-		if prFor(s.prs, b.ID) != nil {
+		if s.inPR(b.ID) {
 			review++
 		}
 	}
@@ -50,6 +51,11 @@ func prFor(prs []pr, id string) *pr {
 		}
 	}
 	return nil
+}
+
+// inPR says whether bead id has an open PR, in this repo or another.
+func (s state) inPR(id string) bool {
+	return prFor(s.prs, id) != nil || prFor(s.elsewhere, id) != nil
 }
 
 // step is a next step: what to do, the stage it serves and why
@@ -200,7 +206,7 @@ func (s state) next() step {
 // sweep both build from it.
 func (s state) toBuild(skip map[string]bool) (bead, bool) {
 	can := func(b bead) bool {
-		return !needsDK(b) && !skip[b.ID] && prFor(s.prs, b.ID) == nil && !s.heldElsewhere(b)
+		return !needsDK(b) && !skip[b.ID] && !s.inPR(b.ID) && !s.heldElsewhere(b)
 	}
 	for i := range s.open {
 		b := s.open[i]

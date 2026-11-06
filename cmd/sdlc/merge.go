@@ -289,7 +289,7 @@ func closeIn(ctx context.Context, dir string, p pr, id string) error {
 		_, err := command(ctx, "bd", args...)
 		return err
 	}
-	reason := closeReason(p, dir == "")
+	reason := closeReason(p, dir == "" && !p.Elsewhere)
 	err := bd("close", id, "--reason", reason)
 	if err != nil {
 		if m := heldBy.FindStringSubmatch(err.Error()); m != nil {
@@ -331,7 +331,7 @@ func beadHome(ctx context.Context, id string) string {
 
 // leftOpen says bead id stays open because p merged into a branch other than main.
 func leftOpen(id string, p pr) string {
-	return fmt.Sprintf("left %s open: #%d merged into %s, not main", id, p.Number, p.Base)
+	return fmt.Sprintf("left %s open: %s merged into %s, not main", id, p.ref(), p.Base)
 }
 
 // closes is the beads a PR's body says it closes, one "Closes: <id>" line

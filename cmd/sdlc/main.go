@@ -339,7 +339,7 @@ func report(ctx context.Context, star link) (view, error) {
 	}
 	v.prs = g.prs
 	v.aside = reviewNotes(v.prs, time.Now())
-	s.prs, s.benched, s.red = v.prs, benched(time.Now()), g.red // after reviewNotes benches silences
+	s.prs, s.elsewhere, s.benched, s.red = v.prs, g.elsewhere, benched(time.Now()), g.red // after reviewNotes benches silences
 	if g.note == "" {
 		readThreads(ctx, s.prs, s.benched)
 	}
@@ -382,6 +382,7 @@ func report(ctx context.Context, star link) (view, error) {
 // merged ones, and a note when gh could not answer.
 type github struct {
 	prs, merged      []pr
+	elsewhere        []pr // open PRs in other repos that close a bead; none when the read fails
 	note, mergedNote string
 	findings         <-chan []string // merged PRs' unanswered findings (mergedFindings), the slowest read, so last
 	red              string          // the job that failed on main (mainRed), or ""
@@ -417,9 +418,12 @@ func readGitHub(ctx context.Context) <-chan github {
 		go func() { findings <- mergedFindings(ctx, time.Now()) }()
 		red := make(chan string, 1)
 		go func() { red <- mainRed(ctx) }()
+		elsewhere := make(chan []pr, 1)
+		go func() { prs, _ := elsewherePRs(ctx); elsewhere <- prs }() // a read that fails stops nothing
 		g.prs, g.note = openPRs(ctx)
 		m := <-merged
 		g.red = <-red
+		g.elsewhere = <-elsewhere
 		if g.note == "" {
 			g.merged, g.mergedNote = m.merged, m.mergedNote
 		}

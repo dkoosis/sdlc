@@ -323,7 +323,7 @@ func openPRs(ctx context.Context) ([]pr, string) {
 	return prs, ""
 }
 
-// elsewhereQuery finds the open PRs in the owner's other repos that close a
+// elsewhereQuery finds the PRs in the owner's other repos that close a
 // bead, as ship writes the line: one page, as such PRs are few.
 const elsewhereQuery = `query($q: String!) {
   search(query: $q, type: ISSUE, first: 100) {
@@ -336,6 +336,19 @@ const elsewhereQuery = `query($q: String!) {
 func elsewherePRs(ctx context.Context) ([]pr, error) {
 	gh, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
+	prs, err := searchElsewhere(gh, "is:open")
+	if err != nil {
+		return nil, errors.New("PRs in other repos unavailable: " + why(gh, err))
+	}
+	for i := range prs {
+		prs[i].State = "OPEN"
+	}
+	return prs, nil
+}
+
+// searchElsewhere is the PRs in the owner's other repos that match state,
+// GitHub search qualifiers, and close a bead.
+func searchElsewhere(ctx context.Context, state string) ([]pr, error) {
 	var reply struct {
 		Data struct {
 			Search struct {
@@ -343,15 +356,13 @@ func elsewherePRs(ctx context.Context) ([]pr, error) {
 			} `json:"search"`
 		} `json:"data"`
 	}
-	q := `user:{owner} is:pr is:open -repo:{owner}/{repo} "Closes:"`
-	if err := ghJSON(gh, &reply, "api", "graphql", "-F", "q="+q, "-f", "query="+elsewhereQuery); err != nil {
-		return nil, errors.New("PRs in other repos unavailable: " + why(gh, err))
-	}
+	q := `user:{owner} is:pr ` + state + ` -repo:{owner}/{repo} "Closes:"`
+	err := ghJSON(ctx, &reply, "api", "graphql", "-F", "q="+q, "-f", "query="+elsewhereQuery)
 	prs := reply.Data.Search.Nodes
 	for i := range prs {
-		prs[i].State, prs[i].Elsewhere = "OPEN", true
+		prs[i].Elsewhere = true
 	}
-	return prs, nil
+	return prs, err
 }
 
 // readThreads reads the review threads of the PR the banner would name to
@@ -423,7 +434,13 @@ func mergedPRs(ctx context.Context) ([]pr, string) {
 	if err := ghJSON(gh, &prs, "pr", "list", "--state", "merged", "--search", since, "--limit", "1000", "--json", "number,body,baseRefName"); err != nil {
 		return nil, "merged PRs unavailable, so a bead they closed may still show open: " + why(gh, err)
 	}
-	return prs, ""
+	// a bead of this repo shipped from another closes when that PR merges
+	// on GitHub, where nothing closes it (sdlc-qzd0)
+	elsewhere, err := searchElsewhere(gh, "is:merged "+since)
+	if err != nil {
+		return nil, "merged PRs in other repos unavailable, so a bead they closed may still show open: " + why(gh, err)
+	}
+	return append(prs, elsewhere...), ""
 }
 
 // mergedThreadsQuery reads the review threads of the PRs its search $q
@@ -516,8 +533,9 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 		v.ids = slices.DeleteFunc(closes(p.Body), func(id string) bool {
 			return !slices.ContainsFunc(open, func(b bead) bool { return b.ID == id })
 		})
-		v.owes = p.Base != branchMain && len(closes(p.Body)) > 0
-		if len(v.ids) > 0 || v.owes {
+		// a PR in another repo is read in full, and noted, by that repo's report
+		v.owes = p.Base != branchMain && len(closes(p.Body)) > 0 && !p.Elsewhere
+		if (len(v.ids) > 0 || v.owes) && !p.Elsewhere {
 			wg.Go(func() { // each a round trip, so they run side by side
 				gh, cancel := context.WithTimeout(ctx, sourceWait)
 				defer cancel()
@@ -539,7 +557,7 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 		if v.failed != "" {
 			continue
 		}
-		if len(ids) > 0 || v.owes && !settled(p) {
+		if (len(ids) > 0 || v.owes && !settled(p)) && !p.Elsewhere {
 			r, err := rating(ctx, p)
 			if err != nil {
 				said, ok = append(said, fmt.Sprintf("#%d merged, but its rating is not read: %s", p.Number, why(ctx, err))), false
@@ -563,7 +581,7 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 				said, ok = append(said, err.Error()), false
 				continue
 			}
-			said = append(said, fmt.Sprintf("closed %s: #%d merged", id, p.Number))
+			said = append(said, "closed "+id+": "+p.ref()+" merged")
 		}
 	}
 	return said, ok
