@@ -77,7 +77,7 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 	if p.State == "CLOSED" {
 		reason = "it is closed"
 	}
-	if p.State != "MERGED" {
+	if p.State != prMerged {
 		if reason == "" && uerr != nil {
 			reason = uerr.Error()
 		}
@@ -165,7 +165,7 @@ func prThreads(ctx context.Context, n string) ([]thread, error) {
 // (unreviewed).
 func land(ctx context.Context, p pr) (string, error) {
 	n := strconv.Itoa(p.Number)
-	if p.State == "MERGED" {
+	if p.State == prMerged {
 		r, _ := rating(ctx, p)
 		noted := sayUnreviewed(ctx, r)
 		msg, err := settle(ctx, p, "#"+n+" was already merged\n")

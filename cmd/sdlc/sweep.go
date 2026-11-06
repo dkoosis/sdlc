@@ -367,13 +367,32 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	if len(stops) > 0 {
 		last = stops[len(stops)-1]
 	}
+	began := time.Now()
 	fail, took := s.runBuilder(ctx, out, dir, b.ID, buildPrompt(b, last, termsPrompt(projectTerms(ctx, s.vault))))
+	// GitHub, not the builder's end, says what shipped: dk may merge b's PR
+	// while its builder runs, and a wip commit on a merged branch is junk
+	// that a session pushes again (sdlc-a4pe)
+	p, unread := beadPR(ctx, b, began)
+	if p != nil && p.State == prMerged {
+		said := "merged as " + p.ref()
+		if fail != "" {
+			said += "; its builder " + fail
+		}
+		return said + took, 0, true
+	}
+	seen := ""
+	switch {
+	case p != nil:
+		seen = "; " + p.ref() + " is open on GitHub"
+	case unread != "":
+		seen = "; " + unread
+	}
 	if why := stopOf(fail); why != "" {
 		// the sweep's end cuts only the time limit short
-		return fail + "; " + keep(ctx, dir, b, why, counted, why == atLimit && s.Minutes < s.full), 0, false
+		return fail + "; " + keep(ctx, dir, b, why, counted, why == atLimit && s.Minutes < s.full) + seen, 0, false
 	}
 	if fail != "" {
-		return fail, 0, false
+		return fail + seen, 0, false
 	}
 	prs, _ := openPRs(ctx)
 	if p := prFor(prs, b.ID); p != nil {
@@ -384,7 +403,10 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	if p := prFor(elsewhere, b.ID); p != nil {
 		return "shipped as " + p.ref() + took, 0, true
 	}
-	return "no PR opened, see " + sweepLog(b.ID) + took, 0, false
+	if p != nil { // open on GitHub, though the list of open PRs missed it
+		return "shipped as " + p.ref() + took, p.Number, true
+	}
+	return "no PR opened, see " + sweepLog(b.ID) + seen + took, 0, false
 }
 
 // checked runs a checker on epic e in dir and says what it decided, read back

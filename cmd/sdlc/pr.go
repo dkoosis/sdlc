@@ -136,6 +136,41 @@ func openPRs(ctx context.Context) ([]pr, string) {
 	return prs, ""
 }
 
+// beadPR is bead b's PR in this repo as GitHub has it now, one merged since
+// before an open one, or nil for none: those on b's branch, and those whose
+// text names b, as a PR on a branch its builder named itself. A PR merged
+// before since is an earlier round's, as a bead reopened after its PR
+// merged, and is passed over. unread says why it could not tell, "" when
+// it could. Its two reads take about 2s; it runs once a build, so it waits
+// as long as the merged PRs' read does.
+func beadPR(ctx context.Context, b bead, since time.Time) (p *pr, unread string) {
+	gh, cancel := context.WithTimeout(ctx, mergedWait)
+	defer cancel()
+	reads := [][]string{{"--head", branchName(b)}, {"--search", `"` + b.ID + `"`}}
+	found := make([]pr, 0, len(reads))
+	for _, by := range reads {
+		var prs []pr
+		args := append(append([]string{"pr", "list", "--state", "all"}, by...), "--json", "number,state,mergedAt,title,headRefName,body,url")
+		if err := ghJSON(gh, &prs, args...); err != nil {
+			unread = "its PR on GitHub not read: " + why(gh, err)
+		}
+		found = append(found, prs...)
+	}
+	for i := range found {
+		switch q := &found[i]; {
+		case prFor(found[i:i+1], b.ID) == nil:
+		case q.State == prMerged && !q.MergedAt.Before(since.Truncate(time.Second)): // GitHub gives whole seconds
+			return q, ""
+		case q.State == "OPEN" && p == nil:
+			p = q
+		}
+	}
+	if p != nil {
+		return p, ""
+	}
+	return nil, unread
+}
+
 // elsewhereQuery finds the PRs in the owner's other repos that close a
 // bead, as ship writes the line, 100 a page.
 const elsewhereQuery = `query($q: String!, $endCursor: String) {

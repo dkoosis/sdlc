@@ -235,7 +235,7 @@ func prStepOf(ctx context.Context, n int) (prStep, error) {
 	if err != nil {
 		return prStep{}, err
 	}
-	if p.State == "MERGED" || p.State == "CLOSED" {
+	if p.State == prMerged || p.State == "CLOSED" {
 		return prStep{title: p.Title, do: strings.ToLower(p.State)}, nil
 	}
 	do, _, why := sweepStep(p, threads, benched(time.Now()))
