@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -41,8 +40,8 @@ func lastRecap(folder, current string) string {
 		if filepath.Base(f) == current+".jsonl" {
 			continue
 		}
-		if r := recapIn(f); r.at.After(best.at) {
-			best = r
+		if t, _ := readTranscript(f); t.recap.at.After(best.at) {
+			best = t.recap
 		}
 	}
 	if best.text == "" {
@@ -57,91 +56,19 @@ type recap struct {
 	text string
 }
 
-// recapIn is the newest recap in the transcript f (readTranscript).
-func recapIn(f string) recap {
-	t, _ := readTranscript(f)
-	return t.recap
-}
-
 // transcript is what sdlc reads of one transcript: its newest recap, a
 // recap with no readable time not being one; the time of each line; each
 // assistant reply; whether a headless claude (entrypoint sdk-cli) wrote
-// it; the text after "▶ Next" on its first SessionStart banner, and when;
-// its first work; the questions dk was asked, and whether sdlc:charter or
-// sdlc:triage ran in it. The format is undocumented: one JSON line per event.
+// it; the questions dk was asked, and whether sdlc:charter or sdlc:triage
+// ran in it. The format is undocumented: one JSON line per event.
 type transcript struct {
 	recap    recap
 	times    []time.Time
 	replies  []reply
 	headless bool
-	next     string
-	nextAt   time.Time
-	first    firstWork
 	answers  []answer
 	grilled  bool
 	helped   bool // sdlc:help loaded or typed: it runs an unlisted skill by reading its SKILL.md
-}
-
-// firstWork is a session's first sdlc start, ship or merge (nug d2cbc2487203),
-// and the bead or PR it names; verb is "" when the session has none.
-type firstWork struct {
-	verb string
-	bead string
-	pr   int
-}
-
-var (
-	// beadRef finds a bead's id, such as sdlc-sku.3, and not a branch
-	// name such as north-star.
-	beadRef = regexp.MustCompile(`\b[a-z][a-z0-9]*-[a-z0-9]{3}(?:\.\d+)*\b`)
-	// sdlcRun finds sdlc start, ship or merge run as a command, not named
-	// in a string or a heredoc's text, and the rest of that command.
-	sdlcRun   = regexp.MustCompile(`(?:^|[;&|(\n])\s*(?:\S*/)?sdlc\s+(start|ship|merge)\b([^\n;&|]*)`)
-	closesArg = regexp.MustCompile(`--closes[ =]` + beadRef.String())
-	prNum     = regexp.MustCompile(`(?:^|\s)#?(\d+)(?:\s|$)`)
-)
-
-// workIn is the work verb does, given the rest of its command or its
-// skill's args, on branch: start names its bead; ship the bead it closes,
-// else its branch's; merge its PR.
-func workIn(verb, rest, branch string) firstWork {
-	w := firstWork{verb: verb}
-	switch verb {
-	case "start":
-		w.bead = beadRef.FindString(rest)
-	case "ship":
-		if m := closesArg.FindString(rest); m != "" {
-			w.bead = beadRef.FindString(m[len("--closes "):])
-		} else {
-			w.bead = beadOf(branch)
-		}
-	case "merge":
-		if m := prNum.FindStringSubmatch(rest); m != nil {
-			w.pr, _ = strconv.Atoi(m[1])
-		}
-	}
-	return w
-}
-
-// workRun is the first sdlc start, ship or merge command runs, on branch:
-// one inside a quoted string, after an odd number of ", is text, and one
-// with --help does no work.
-func workRun(command, branch string) firstWork {
-	for _, m := range sdlcRun.FindAllStringSubmatchIndex(command, -1) {
-		verb, rest := command[m[2]:m[3]], command[m[4]:m[5]]
-		if strings.Count(command[:m[0]], `"`)%2 == 0 && !strings.Contains(rest, "--help") {
-			return workIn(verb, rest, branch)
-		}
-	}
-	return firstWork{}
-}
-
-// beadOf is the bead a branch is for, by the id it starts with, or "".
-func beadOf(branch string) string {
-	if loc := beadRef.FindStringIndex(branch); len(loc) > 0 && loc[0] == 0 {
-		return branch[:loc[1]]
-	}
-	return ""
 }
 
 // answer is a reply of dk's: a turn he typed, or his answer to an
@@ -191,13 +118,6 @@ func readTranscript(f string) (transcript, error) {
 				t.times = append(t.times, at)
 			}
 		}
-		if t.nextAt.IsZero() && strings.Contains(line, `"type":"attachment"`) && strings.Contains(line, "SessionStart") {
-			if _, rest, ok := strings.Cut(line, "▶ Next"); ok {
-				rest, _, _ = strings.Cut(rest, `\n`) // the banner is JSON in JSON: its newlines are escaped twice
-				t.next = strings.TrimRight(rest, `\`)
-				t.nextAt = at
-			}
-		}
 		if !t.headless && strings.Contains(line, `"entrypoint":"sdk-cli"`) {
 			t.headless = true
 		}
@@ -236,8 +156,8 @@ func readTranscript(f string) (transcript, error) {
 			continue
 		}
 		var e struct {
-			Type, Timestamp, GitBranch string
-			Message                    struct {
+			Type, Timestamp string
+			Message         struct {
 				ID, Model string
 				Usage     *tokens
 				Content   []part
@@ -260,12 +180,10 @@ func readTranscript(f string) (transcript, error) {
 				last = asked{} // the call is the question; text before it is not another
 			}
 			var in struct {
-				Command string `json:"command"`
-				Skill   string `json:"skill"`
-				Args    string `json:"args"`
-				Path    string `json:"file_path"`
+				Skill string `json:"skill"`
+				Path  string `json:"file_path"`
 			}
-			if (p.Name != "Bash" && p.Name != "Skill" && p.Name != "Read") || json.Unmarshal(p.Input, &in) != nil {
+			if (p.Name != "Skill" && p.Name != "Read") || json.Unmarshal(p.Input, &in) != nil {
 				continue
 			}
 			switch {
@@ -274,12 +192,6 @@ func readTranscript(f string) (transcript, error) {
 			case p.Name == "Read":
 				if t.helped && (strings.HasSuffix(in.Path, "/skills/charter/SKILL.md") || strings.HasSuffix(in.Path, "/skills/triage/SKILL.md")) {
 					t.grilled = true
-				}
-			case p.Name == "Bash" && t.first.verb == "":
-				t.first = workRun(in.Command, e.GitBranch)
-			case in.Skill == "sdlc:ship" || in.Skill == "sdlc:merge":
-				if t.first.verb == "" {
-					t.first = workIn(strings.TrimPrefix(in.Skill, "sdlc:"), in.Args, e.GitBranch)
 				}
 			// sdlc:brief is the retired name of sdlc:charter; old transcripts carry it.
 			case in.Skill == "sdlc:charter" || in.Skill == "sdlc:brief" || in.Skill == "sdlc:triage":
@@ -303,7 +215,7 @@ type part struct {
 	Text      string          `json:"text"`
 	Name      string          `json:"name"`
 	ID        string          `json:"id"`
-	Input     json.RawMessage `json:"input"` // decoded only for Bash, Skill and Read, as another tool's may not fit
+	Input     json.RawMessage `json:"input"` // decoded only for Skill and Read, as another tool's may not fit
 	ToolUseID string          `json:"tool_use_id"`
 	Content   json.RawMessage `json:"content"` // a tool result's: a string or text blocks
 }
