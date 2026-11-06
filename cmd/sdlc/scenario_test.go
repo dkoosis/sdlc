@@ -117,7 +117,7 @@ case "$1 $2" in
 "run list") f=run-list;;
 "run view") f=run-view-$3;;
 "api --method") cat >> "$WORLD/gh/posted"; echo >> "$WORLD/gh/posted"; exit 0;;
-"api graphql") f=threads; case "$*" in *ReviewRequestedEvent*) f=requested;; *"search("*) f=merged-threads;; esac
+"api graphql") f=threads; case "$*" in *ReviewRequestedEvent*) f=requested;; *is:merged*-repo:*) f=elsewhere-merged;; *-repo:*) f=elsewhere;; *"search("*) f=merged-threads;; esac
   [ $f = threads ] && [ -e "$WORLD/gh/threads-hang" ] && sleep 30; [ $f = threads ] && [ -e "$WORLD/gh/threads-fails" ] && { echo 'HTTP 502' >&2; exit 1; };;
 "api --paginate") n=${4#*/pulls/}; f=${4##*/}-${n%%/*};;
 "api -H") f=diff-${4##*/};;
@@ -180,6 +180,8 @@ func newWorld(t *testing.T) *world {
 	}
 	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}`)
 	w.write("gh/merged-threads", `[]`)
+	w.write("gh/elsewhere", `[]`)
+	w.write("gh/elsewhere-merged", `[]`)
 	w.write("north-star.md", "---\nkind: project/north-star\nproject: work\n---\n★ **the work ships**\n")
 	w.write("state/sdlc/rotation", "cubic\ncopilot\n") // the bots take turns, so the rules for turns stay tested
 	w.must(dir, "git", "init", "-q", "--bare", "origin.git")
@@ -649,6 +651,63 @@ func TestScenarioMerge(t *testing.T) {
 	}
 	if got := w.bd("show", bead, "--json"); !strings.Contains(got, `"status": "closed"`) {
 		t.Errorf("the bead is still open: %s", got)
+	}
+}
+
+// A bead's PR can live in another of dk's repos: a sweep's builder ships a
+// bead of this repo as a PR in plugins. The sweep's line names that PR, and
+// neither the next sweep nor the banner builds the bead again. Merged from
+// the plugins checkout, the PR closes the bead in the repo beside it that
+// holds it; merged on GitHub, this repo's report closes it. Either way the
+// close reason names the merge (sdlc-qzd0). The fake's search answers
+// as GitHub's does; no test reaches GitHub, which needs dk's token, so the
+// query was checked by hand against it.
+func TestScenarioBeadPRInAnotherRepo(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	foreign := `[{"data":{"search":{"nodes":[{"number":12,"title":"fix: x","url":"https://github.com/o/plugins/pull/12","headRefName":"fix","baseRefName":"main","body":"Did it.\n\nCloses: ` + bead + `\n"}]}}}]`
+	w.write("foreign", foreign)
+	w.script("claude", noPlugins+"cat > /dev/null\ncp \"$WORLD/foreign\" \"$WORLD/gh/elsewhere\"\n")
+	got, err := w.sdlc("", "sweep")
+	if err != nil || !strings.Contains(got, bead+" Build it: opus: shipped as plugins#12") {
+		t.Fatalf("the sweep does not name the PR in the other repo: %v\n%s", err, got)
+	}
+	w.script("claude", noPlugins+"touch \"$WORLD/built\"\n")
+	if got, _ := w.sdlc("", "sweep"); !strings.HasSuffix(got, "no bead left to build") || exists(w.dir+"/built") {
+		t.Errorf("the next sweep built a bead whose PR is open in another repo:\n%s", got)
+	}
+	if got, err := w.start(); err != nil || !strings.Contains(got, "1 in review · 0 to build") || !strings.Contains(got, "wait for plugins#12: fix: x") {
+		t.Errorf("the banner would build a bead whose PR is open in another repo: %v\n%s", err, got)
+	}
+
+	// merged from a checkout of plugins, the PR closes the bead in this repo
+	plugins := w.dir + "/plugins"
+	w.must(w.dir, "git", "init", "-q", "--bare", "plugins.git")
+	w.must(w.dir, "git", "clone", "-q", w.dir+"/plugins.git", plugins)
+	w.must(plugins, "git", "commit", "-q", "--allow-empty", "-m", "one")
+	w.must(plugins, "git", "push", "-q", "origin", "main")
+	w.write("gh/pr-view-12", strings.Replace(pull(12, "Did it.\n\nCloses: "+bead+"\n"), `"number":12,`, `"number":12,"url":"https://github.com/o/plugins/pull/12",`, 1))
+	if got, err := w.run(plugins, "", sdlcBin, "merge", "12"); err != nil || !strings.Contains(got, "closed "+bead+"\n") {
+		t.Fatalf("merge did not close the bead in its own repo: %v\n%s", err, got)
+	}
+	if got := w.bd("show", bead, "--json"); !strings.Contains(got, `"status": "closed"`) || !strings.Contains(got, "Merged as plugins#12: feat: x") {
+		t.Errorf("the bead is open, or its close reason does not name the merge: %s", got)
+	}
+
+	// merged on GitHub, the PR leaves the open search and this repo's report closes the bead
+	w.bd("reopen", bead)
+	w.write("gh/elsewhere", `[]`)
+	w.write("gh/elsewhere-merged", foreign)
+	if got, _ := w.sdlc(""); !strings.Contains(got, "closed "+bead+": plugins#12 merged") {
+		t.Errorf("the report did not close the bead of a PR merged in another repo:\n%s", got)
+	}
+	// a search that fails is named, as the banner may then offer a bead in review elsewhere
+	w.write("gh/elsewhere", "HTTP 502")
+	if got, err := w.start(); err != nil || !strings.Contains(got, "PRs in other repos unavailable") {
+		t.Errorf("the banner does not say the other repos' PRs went unread: %v\n%s", err, got)
+	}
+	if got := w.bd("show", bead, "--json"); !strings.Contains(got, `"status": "closed"`) || !strings.Contains(got, "Merged as plugins#12: fix: x") {
+		t.Errorf("the bead is open, or its close reason does not name the merge: %s", got)
 	}
 }
 
