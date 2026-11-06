@@ -123,14 +123,12 @@ func readTranscript(f string) (transcript, error) {
 		}
 		if strings.Contains(line, `"away_summary"`) {
 			var e struct{ Subtype, Content, Timestamp string }
-			if decode(line, &e) != nil || e.Subtype != "away_summary" || e.Content == "" {
+			if decode(line, &e) == nil && e.Subtype == "away_summary" { // else a reply that quotes it
+				if at, err := time.Parse(time.RFC3339, e.Timestamp); e.Content != "" && err == nil && at.After(t.recap.at) {
+					t.recap = recap{at: at, text: strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(e.Content), "(disable recaps in /config)"))}
+				}
 				continue
 			}
-			at, err := time.Parse(time.RFC3339, e.Timestamp)
-			if err == nil && at.After(t.recap.at) {
-				t.recap = recap{at: at, text: strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(e.Content), "(disable recaps in /config)"))}
-			}
-			continue
 		}
 		if strings.Contains(line, `"queued_command"`) && strings.Contains(line, `"origin":{"kind":"human"}`) { // a turn dk typed while Claude worked
 			var e struct {
@@ -145,11 +143,10 @@ func readTranscript(f string) (transcript, error) {
 					at, _ := time.Parse(time.RFC3339, e.Timestamp)
 					t.reply(at, said, &last)
 				}
+				continue
 			}
-			continue
 		}
-		if strings.Contains(line, `"type":"user"`) && (strings.Contains(line, `"role":"user","content":"`) || strings.Contains(line, `"role":"user","content":[{"type":"text"`) || len(pending) > 0 || strings.Contains(line, "<command-name>/sdlc:")) {
-			t.readTurn(line, pending, &last)
+		if strings.Contains(line, `"type":"user"`) && (strings.Contains(line, `"role":"user","content":"`) || strings.Contains(line, `"role":"user","content":[{"type":"text"`) || len(pending) > 0 || strings.Contains(line, "<command-name>/sdlc:")) && t.readTurn(line, pending, &last) {
 			continue
 		}
 		if !strings.Contains(line, `"type":"assistant"`) {
@@ -232,15 +229,16 @@ type asked struct {
 // sdlc:triage typed as a command marks the session grilled. A line Claude
 // Code wrote (isMeta, a compaction summary, a command or its output) is not
 // dk's turn.
-func (t *transcript) readTurn(line string, pending map[string]bool, last *asked) {
+// It is false for a line that is not a user line, such as a reply quoting one.
+func (t *transcript) readTurn(line string, pending map[string]bool, last *asked) bool {
 	var e struct {
-		Timestamp        string
+		Type, Timestamp  string
 		IsMeta           bool
 		IsCompactSummary bool
 		Message          struct{ Content json.RawMessage }
 	}
-	if decode(line, &e) != nil {
-		return
+	if decode(line, &e) != nil || e.Type != "user" {
+		return false // an assistant reply that quotes a user line
 	}
 	at, _ := time.Parse(time.RFC3339, e.Timestamp)
 	var said string
@@ -250,14 +248,14 @@ func (t *transcript) readTurn(line string, pending map[string]bool, last *asked)
 		}
 		t.helped = t.helped || strings.Contains(said, "<command-name>/sdlc:help<")
 		if e.IsMeta || e.IsCompactSummary || strings.HasPrefix(said, "<") || strings.HasPrefix(said, "Another Claude session sent a message") {
-			return
+			return true
 		}
 		t.reply(at, said, last)
-		return
+		return true
 	}
 	var parts []part
 	if json.Unmarshal(e.Message.Content, &parts) != nil {
-		return
+		return true
 	}
 	said = ""
 	var saidSb334 strings.Builder
@@ -280,6 +278,7 @@ func (t *transcript) readTurn(line string, pending map[string]bool, last *asked)
 	if len(parts) > 0 && parts[0].Type == "text" && !e.IsMeta && !strings.HasPrefix(said, "[Request interrupted") {
 		t.reply(at, said, last)
 	}
+	return true
 }
 
 // reply records dk's turn said, at at, as an answer to last, and clears last.
