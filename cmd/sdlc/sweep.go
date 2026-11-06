@@ -367,11 +367,12 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	if len(stops) > 0 {
 		last = stops[len(stops)-1]
 	}
+	began := time.Now()
 	fail, took := s.runBuilder(ctx, out, dir, b.ID, buildPrompt(b, last, termsPrompt(projectTerms(ctx, s.vault))))
 	// GitHub, not the builder's end, says what shipped: dk may merge b's PR
 	// while its builder runs, and a wip commit on a merged branch is junk
 	// that a session pushes again (sdlc-a4pe)
-	p, unread := beadPR(ctx, b)
+	p, unread := beadPR(ctx, b, began)
 	if p != nil && p.State == prMerged {
 		said := "merged as " + p.ref()
 		if fail != "" {

@@ -3060,20 +3060,32 @@ func TestScenarioSweepShippedThenHung(t *testing.T) {
 // A bead whose PR merged on GitHub while its builder ran, as dk merging it
 // by hand, is reported merged, whether the limit stopped its builder or it
 // ended with no PR open: no wip commit, no note, and the bead not reopened,
-// so no session pushes the branch again (sdlc-a4pe).
+// so no session pushes the branch again (sdlc-a4pe). A PR on its branch
+// that merged before the build began is an earlier round's: the PR the
+// builder opens is the one shipped.
 func TestScenarioSweepSeesPRMergedOutside(t *testing.T) {
-	for name, ends := range map[string]string{"stopped": "exec sleep 1000", "ended": "exit 0"} {
+	merged := func(n int, at, bead string) string {
+		return fmt.Sprintf(`{"number":%d,"state":"MERGED","mergedAt":"%s","headRefName":"%s-it","title":"feat: x","body":"Closes: %s\n"}`, n, at, bead, bead)
+	}
+	for name, tt := range map[string]struct{ earlier, ends, want string }{
+		"stopped":          {"", "exec sleep 1000", "merged as #747; its builder stopped at the time limit"},
+		"ended":            {"", "exit 0", "merged as #747"},
+		"an earlier merge": {"2020-01-02T03:04:05Z", "exit 0", "shipped as #8"},
+	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			_, bead := w.epic()
-			w.write("gh/pr-list-built", `[{"number":747,"state":"MERGED","headRefName":"`+bead+`-it","title":"feat: x","body":"Closes: `+bead+`\n"}]`)
-			w.script("claude", noPlugins+"git switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-all\"\n"+ends)
-			got, err := w.sdlc("", "sweep", "--minutes", "0.01")
-			if err != nil || !strings.Contains(got, bead+" Build it: opus: merged as #747") || strings.Contains(got, "kept on") || strings.Contains(got, "no PR opened") {
-				t.Errorf("got %v\n%s", err, got)
+			ship := `printf '[%s]' "$(sed "s/@AT@/$(date -u +%Y-%m-%dT%H:%M:%SZ)/" "$WORLD/gh/pr-built")" > "$WORLD/gh/pr-list-all"`
+			w.write("gh/pr-built", merged(747, "@AT@", bead))
+			if tt.earlier != "" {
+				w.write("gh/pr-list-all", "["+merged(5, tt.earlier, bead)+"]")
+				w.write("gh/pr-view-8", pull(8, ""))
+				ship = `printf '[{"number":8,"state":"OPEN","headRefName":"%s-it"}]' ` + bead + ` > "$WORLD/gh/pr-list-open"`
 			}
-			if name == "stopped" && !strings.Contains(got, "merged as #747; its builder stopped at the time limit") {
-				t.Errorf("the line does not say the limit stopped its builder:\n%s", got)
+			w.script("claude", noPlugins+"git switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\n"+ship+"\n"+tt.ends)
+			got, err := w.sdlc("", "sweep", "--minutes", "0.01")
+			if err != nil || !strings.Contains(got, bead+" Build it: opus: "+tt.want) || strings.Contains(got, "kept on") || strings.Contains(got, "no PR opened") {
+				t.Errorf("got %v\n%s\nwant %q", err, got, tt.want)
 			}
 			if subject := w.git("log", "-1", "--format=%s", bead+"-it"); subject != "built" {
 				t.Errorf("the branch's last commit is %q, want the builder's", subject)

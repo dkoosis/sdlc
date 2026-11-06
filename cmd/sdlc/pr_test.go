@@ -49,7 +49,7 @@ func TestBeadPRContract(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	for _, title := range []string{"", "a branch the bead does not name"} {
 		b := bead{ID: "sdlc-9hjg", Title: title}
-		if p, unread := beadPR(t.Context(), b); p == nil || p.Number != 510 || p.State != "MERGED" || unread != "" {
+		if p, unread := beadPR(t.Context(), b, time.Date(2026, 11, 6, 9, 0, 0, 0, time.UTC)); p == nil || p.Number != 510 || p.State != "MERGED" || unread != "" {
 			t.Errorf("branch %s: got %+v, %q; want #510 merged", branchName(b), p, unread)
 		}
 	}
