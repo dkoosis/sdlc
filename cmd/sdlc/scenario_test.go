@@ -1478,8 +1478,7 @@ exec `+realGit+` "$@"`)
 // A branch's reads can switch between proof and read-only, as a scratch copy
 // fails or the rating moves. The section then has a line per mode, whose cost and
 // findings come from that mode's reads alone, with a finding two modes both read
-// counted in each, and --outcomes reads both lines back (sdlc-rypz.8). A file
-// from before the modes counts toward the mode of the read that finds it.
+// counted in each, and --outcomes reads both lines back (sdlc-rypz.8).
 func TestScenarioShipCountsEachModeApart(t *testing.T) {
 	realGit, err := exec.LookPath("git")
 	must(t, err)
