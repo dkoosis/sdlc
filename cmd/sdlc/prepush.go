@@ -33,7 +33,6 @@ import (
 func (s Ship) review(ctx context.Context, branch string, clauses []string) (section, said string, refused, capped bool) {
 	answered := reviewPath(branch, ".answered")
 	var st struct {
-		Spent   float64               `json:"Spent"` // what reads cost before Modes was kept, which the next read's mode takes
 		Modes   map[string]*modeReads `json:"Modes"`
 		Seen    []seen                `json:"Seen"`
 		Read    string                `json:"Read"`    // the commit the last read reached
@@ -42,10 +41,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		P3s     []finding             `json:"P3s"`     // the Gemini read's P3s
 		Gemini  bool                  `json:"Gemini"`  // Gemini's last read finished
 	}
-	if readJSON(answered, &st) != nil {
-		n, _ := os.ReadFile(answered)
-		_, _ = fmt.Sscan(string(n), new(int), &st.Spent) // an older file holds a count and the cost
-	}
+	_ = readJSON(answered, &st)
 	if st.Rounds >= reviewRounds {
 		var open, declined strings.Builder
 		for _, e := range st.Seen {
@@ -90,13 +86,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		st.Modes[mark] = &modeReads{}
 	}
 	st.Modes[mark].Model = rd.model
-	st.Modes[mark].Spent += rd.cost + st.Spent
-	st.Spent = 0
-	for i := range st.Seen {
-		if st.Seen[i].By == nil { // kept before By was
-			st.Seen[i].By = []string{mark}
-		}
-	}
+	st.Modes[mark].Spent += rd.cost
 	count := func(by []string, found, fixed, declined int) {
 		for _, m := range by {
 			st.Modes[m].found += found

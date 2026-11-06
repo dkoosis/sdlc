@@ -1605,17 +1605,6 @@ exec `+realGit+` "$@"`)
 			}
 		})
 	}
-	t.Run("a file from before the modes", func(t *testing.T) {
-		w, bead := proofWorld(t, b, true)
-		w.write("state/sdlc/review/"+bead+"-gate.answered", `{"Spent":0.12,"Seen":[{"Path":"a.go","Line":10,"Titles":["X"],"Open":true}]}`)
-		if got, err := w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push", "--despite", "Y: it stands"); err != nil {
-			t.Fatalf("the declined finding stopped the push: %v\n%s", err, got)
-		}
-		const want = "## Pre-push review\n\nopus+test, $0.24: 2 findings, 1 fixed, 1 declined, 0 with a failing test\nrated medium"
-		if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), want) {
-			t.Errorf("the body:\n%s\nwant %s", body, want)
-		}
-	})
 	for _, title := range []string{"X", "Z"} { // Z is Gemini's title for Claude's X, which a --despite may name
 		t.Run("both readers report one finding, declined as "+title, func(t *testing.T) {
 			w, bead := proofWorld(t, a, true)
