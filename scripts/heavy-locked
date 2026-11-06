@@ -46,8 +46,9 @@ until mkdir "$lock" 2>/dev/null; do
   # One still without a pid after a minute (old) lost its holder between the
   # mkdir and the pid's write, and nobody else would ever release it.
   # A dead holder whose step still runs (the wrapper alone was killed) holds
-  # the lock until the step exits.
-  if { [[ -n "$holder" ]] && gone "$holder" && gone "$step"; } || { [[ -z "$holder" ]] && old; }; then
+  # the lock until the step exits; one that died before its step began, so
+  # wrote no step pid, is treated like a lock with no pid.
+  if gone "$holder" && { { [[ -n "$step" ]] && gone "$step"; } || old; }; then
     # Reclaiming is itself a mutex, so two waiters cannot both remove a lock:
     # the second would remove the first's fresh one. Under it, read the holder
     # again; a dead holder cannot release, so nobody else replaces the lock.
@@ -80,14 +81,18 @@ echo "$PWD: $*" >"$lock/what"
 trap 'rm -rf "$lock"' EXIT
 
 export HEAVY_LOCK_HELD=1
-# The step runs as a child so its pid can go in the lock. A background child
-# would get /dev/null for stdin and ignore INT and QUIT, so it keeps this
-# stdin and resets them; signals to the wrapper are passed on to it.
-child=
-for sig in TERM INT HUP; do trap "[[ -z \$child ]] || kill -$sig \$child 2>/dev/null || true" "$sig"; done
-( trap - INT QUIT; exec "$@" ) <&0 &
+# The step runs as a child, which writes its own pid in the lock before it
+# starts, so no step runs unrecorded. A background child would get /dev/null
+# for stdin and ignore INT and QUIT, so it keeps this stdin and resets them.
+# Signals to the wrapper are passed on to it, one that comes before its pid
+# is known as soon as it is.
+child= pending=
+for sig in TERM INT HUP; do
+  trap "if [[ -n \$child ]]; then kill -$sig \$child 2>/dev/null || true; else pending=$sig; fi" "$sig"
+done
+( echo "$BASHPID" >"$lock/child"; trap - INT QUIT; exec "$@" ) <&0 &
 child=$!
-echo "$child" >"$lock/child"
+[[ -z $pending ]] || kill -"$pending" "$child" 2>/dev/null || true
 set +e
 # wait returns early when a trapped signal arrives; wait again until the step
 # has exited (a reaped step fails kill -0; an unreaped one is waited for).
