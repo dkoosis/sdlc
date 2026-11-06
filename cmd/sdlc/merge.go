@@ -268,15 +268,13 @@ func leftOpen(id string, p pr) string {
 }
 
 // closes is the beads a PR's body says it closes, one "Closes: <id>" line
-// each, as ship writes them (withCloses).
+// each, as ship writes them (withCloses). "Closes: none" names no bead.
 func closes(body string) []string {
-	ms := closesLine.FindAllStringSubmatch(body, -1)
-	if len(ms) == 0 {
-		return nil
-	}
-	ids := make([]string, 0, len(ms))
-	for _, m := range ms {
-		ids = append(ids, m[1])
+	var ids []string
+	for _, m := range closesLine.FindAllStringSubmatch(body, -1) {
+		if m[1] != "none" {
+			ids = append(ids, m[1])
+		}
 	}
 	return ids
 }

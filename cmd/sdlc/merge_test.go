@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -108,6 +109,12 @@ func TestLandRefusesMovedHead(t *testing.T) {
 func TestCloses(t *testing.T) {
 	if got := closes("no beads here; Closes: x mid-line"); got != nil {
 		t.Errorf("closes(no Closes line) = %q", got)
+	}
+	if got := closes("body\n\nCloses: none\n"); got != nil {
+		t.Errorf("closes(Closes: none) = %q, want no beads", got)
+	}
+	if got := closes("Closes: sd-a\nCloses: sd-b\n"); !slices.Equal(got, []string{"sd-a", "sd-b"}) {
+		t.Errorf("closes(two lines) = %q", got)
 	}
 }
 
