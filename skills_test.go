@@ -10,6 +10,9 @@ import (
 
 var skillName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
+// skillPath is a file a skill names relative to its folder.
+var skillPath = regexp.MustCompile("`((?:\\.\\./|assets/|references/)[^`\\s]+\\.md)`")
+
 // Claude Code loads plugin skills only at skills/<name>/SKILL.md, and the
 // skill's name must equal its folder.
 func TestSkillsTree(t *testing.T) {
@@ -37,6 +40,13 @@ func TestSkillsTree(t *testing.T) {
 		}
 		if desc == "" {
 			t.Errorf("%s: no description", path)
+		}
+		// A file a skill sends the model to exists, so removing a skill
+		// moves what other skills still read.
+		for _, m := range skillPath.FindAllStringSubmatch(string(data), -1) {
+			if _, err := os.Stat(filepath.Join("skills", e.Name(), m[1])); err != nil {
+				t.Errorf("%s names %s, which does not exist", path, m[1])
+			}
 		}
 	}
 }
@@ -79,6 +89,10 @@ func TestHelpNamesEverySkill(t *testing.T) {
 		if !strings.Contains(string(help), "`/sdlc:"+s+"` (unlisted") || !strings.Contains(helpDesc, "("+s+")") {
 			t.Errorf("skills/help/SKILL.md: /sdlc:%s is unlisted and needs a row marked (unlisted) and (%s) in the description", s, s)
 		}
+	}
+	count := map[int]string{1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten"}[len(hidden)]
+	if !strings.HasPrefix(strings.Trim(helpDesc, "'\""), "Runs the "+count+" unlisted sdlc skills") {
+		t.Errorf("skills/help/SKILL.md: its description must start \"Runs the %s unlisted sdlc skills\", one for each of %v", count, hidden)
 	}
 	if len(hidden) == 0 {
 		return

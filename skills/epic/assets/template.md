@@ -34,6 +34,6 @@ Target: <!-- the measure's value when the epic is done, against today's, and the
 
 ## Implementation Decisions
 
-<!-- Choices made here that are easy to change, marked as yours: the seam the tests stand on (an existing one before a new one, the highest one possible), the parts built or changed, the terms minted. One pass over ../spec/assets/checklist-nfr.md: a line for each item that applies. A choice hard to undo or spending money is a child question, not a line here. -->
+<!-- Choices made here that are easy to change, marked as yours: the seam the tests stand on (an existing one before a new one, the highest one possible), the parts built or changed, the terms minted. One pass over checklist-nfr.md, beside this file: a line for each item that applies. A choice hard to undo or spending money is a child question, not a line here. -->
 
 -
