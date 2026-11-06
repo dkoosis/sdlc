@@ -57,6 +57,8 @@ can still type `/sdlc:<name>` for each, and glance's ◎ types `/sdlc:triage`.
 | decision | vault | kind `reference/decision` (open question = bead) |
 | pin | vault | kind `reference/pin` |
 | epic / task / bug | bd | bead type; task under its epic |
+| measurement | bd | dated comment on its epic |
+| deferred design | vault | kind `reference/inquiry` |
 | commit | git | `<type>: <bead title>` |
 | PR, finding replies | GitHub | bead title |
 

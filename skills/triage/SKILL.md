@@ -33,7 +33,9 @@ its nug under the vault's `_review/`).
      the sitrep.
    - a bead: `bd close <id> --reason "<the answer and its source>"`, or
      `bd comments add <id> "<the answer>"` and `bd label remove <id>
-     needs-dk`, so the work it held can go on.
+     needs-dk`, so the work it held can go on. Decision 5351a9fab8af
+     settles a deferred bead with no date or owner: close it, naming where
+     its content now lives, or date it with a why.
    - a proposal: nothing acts on one. `mnemd-refine review` walks every
      pending proposal at a terminal and `--accept-all` takes them all;
      dk's tick on `accept` in the nug accepts, deleting the note declines,

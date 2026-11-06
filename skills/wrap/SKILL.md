@@ -31,7 +31,7 @@ is listed, not refused: dk says yes or no when he reviews its PR. Then tell
 dk, in a few lines:
 
 1. What was added, and what was removed or refused?
-2. Does the epic still serve the North Star? Name the measure it moves. Do its beads add up to its goal?
+2. Does the epic still serve the North Star? Name the measure it moves. Do its beads add up to its goal? Is any bead under it deferred with no date or owner? Close it or date it.
 
 An epic you propose that waits on dk's yes goes in bd before the reply:
 the epic, with its goal, and one `needs-dk` child asking him to open it.

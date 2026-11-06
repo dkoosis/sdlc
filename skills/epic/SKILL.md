@@ -60,5 +60,8 @@ description, written for Claude (README, Two readers). The template is
    With a decision dk recorded, add `"decision":"<nug id>"` to the
    metadata. The engine reads the charter from metadata, never from the body.
    Fix what lint names; it requires `## Acceptance Criteria`.
-8. Run `sdlc`. It names the next step: the breakdown into tasks
-   (`/sdlc:task`), which the exemplar's second half shows.
+8. Break it down now, in this session: one `/sdlc:task` per part of the
+   plan, as the exemplar's second half shows; then run `sdlc`. The
+   breakdown is Claude's: an epic found with no beads is broken down
+   without asking dk. A body too thin to break down goes back to its
+   charter (SPEC.md R3) with one question for dk.
