@@ -162,9 +162,12 @@ type waitRule struct {
 	title bool
 }
 
+// sweepMerge is the sweep's action on a PR it may merge (sweepPR).
+const sweepMerge = "merge"
+
 // waitRules is the one table the banner, waits and the sweep read.
 var waitRules = [...]waitRule{
-	onNothing: {sweep: "merge", title: true, step: func(p pr, n string, _ bot, _ string) step {
+	onNothing: {sweep: sweepMerge, title: true, step: func(p pr, n string, _ bot, _ string) step {
 		why := "CI is green and no review is pending: an agent merges it, unasked, and that makes it live"
 		if strings.HasPrefix(p.weight(), "snipe could not") && p.codeLines() > 0 {
 			why += "; " + p.weight()
@@ -172,7 +175,7 @@ var waitRules = [...]waitRule{
 		return step{stage: stageShip, do: "merge #" + n + ": sdlc merge " + n, why: why}
 	}},
 	// the sweep's merge runs the replay first, and merges on a met reading (replayGate)
-	onReplay: {sweep: "merge", step: func(p pr, n string, _ bot, _ string) step {
+	onReplay: {sweep: sweepMerge, step: func(p pr, n string, _ bot, _ string) step {
 		return step{stage: stageShip, do: "replay #" + n + ": sdlc sweep -t 0", why: "its bead " + p.Unreplayed + " names a replay with no met reading at its head: the sweep runs it, posts the reading and merges only when it meets the criteria"}
 	}},
 	onDraft: {sweep: "skip", step: func(_ pr, n string, _ bot, _ string) step {
