@@ -15,10 +15,12 @@ import (
 	"time"
 )
 
-// Watch parks until a session has something to act on: an open PR's step
-// changes, or the repo's sweep ends. It then prints what changed on stderr,
-// one line each, and exits 2, which wakes an idle session from a background
-// Stop hook (epic sdlc-dsv). It reads gh and the sweep's status file and
+// Watch parks until a session has something to act on: an open PR of its
+// own changes its step. It then prints what changed on stderr, one line
+// each, and exits 2, which wakes an idle session from a background Stop
+// hook (epic sdlc-dsv). A sweep's end does not wake it: /sdlc:sweep runs
+// the sweep in the background, whose exit wakes the session with the
+// sweep's closing lines. It reads gh and the sweep's status file and
 // takes no step and writes nothing to GitHub: no merge, no ask, no
 // rating, no bd write, no vendor call.
 type Watch struct {
@@ -91,17 +93,17 @@ type watcher struct {
 	step          func(context.Context, int) (prStep, error)
 	sweep         func() *progress // this repo's sweep, or nil
 	parent        func() int
-	session       string // the sweep whose end wakes it is the one this session started
+	session       string // a sweep this session started reports the steps it took
 }
 
 // watch is the lines to wake the session with, or none: at until, when a
 // gh call fails, or when its parent is gone (Claude Code has exited, and
 // the watch is handed to launchd or init). It compares what each PR open at
 // the start is to have done (do) with what it was then, not why, whose
-// text can change with nothing to do: a hung check's hours count up. It
-// compares the sweep with how it stood then, if this session started it.
-// While any sweep of this repo runs, PRs are not compared: the sweep is
-// taking their steps, and its end wakes the session that started it.
+// text can change with nothing to do: a hung check's hours count up. While
+// any sweep of this repo runs, PRs are not compared: the sweep is taking
+// their steps. After a sweep this session started, the steps it took are
+// the start: its closing lines told the session of them.
 func watch(ctx context.Context, w watcher) []string {
 	ctx, cancel := context.WithDeadline(ctx, w.until)
 	defer cancel()
@@ -117,7 +119,12 @@ func watch(ctx context.Context, w watcher) []string {
 		}
 	}
 	slices.Sort(nums)
-	before := w.sweep()
+	swept := false // a sweep this session started has run since the last PR read
+	sweeping := func() bool {
+		s := w.sweep()
+		swept = swept || running(s) && s.Session == w.session
+		return running(s)
+	}
 	prTick, statusTick := time.Tick(w.every), time.Tick(w.status)
 	for {
 		select {
@@ -127,15 +134,9 @@ func watch(ctx context.Context, w watcher) []string {
 			if w.parent() != ppid {
 				return nil
 			}
-			if s := w.sweep(); ended(before, s) && s.Session == w.session {
-				return sweepLines(s)
-			}
+			sweeping()
 		case <-prTick:
-			// a sweep that ended since the last status read wakes with its
-			// lines, not with a PR it changed
-			if s := w.sweep(); ended(before, s) && s.Session == w.session {
-				return sweepLines(s)
-			} else if running(s) {
+			if sweeping() {
 				continue
 			}
 			var lines []string
@@ -144,10 +145,12 @@ func watch(ctx context.Context, w watcher) []string {
 				if err != nil {
 					return nil
 				}
-				if now.do != start[n].do {
+				if now.do != start[n].do && !swept {
 					lines = append(lines, now.line(n))
 				}
+				start[n] = now
 			}
+			swept = false
 			if len(lines) > 0 {
 				return lines
 			}
@@ -249,41 +252,9 @@ func readSweep(common string) *progress {
 	return &p
 }
 
-// ended reports whether now is a sweep that has ended since before was read.
-func ended(before, now *progress) bool {
-	if now == nil || now.Ended == nil {
-		return false
-	}
-	return before == nil || before.Ended == nil || before.PID != now.PID || *before.Ended != *now.Ended
-}
-
 // running reports whether s is a sweep still at work: not ended, its pid alive.
 func running(s *progress) bool {
 	return s != nil && s.Ended == nil && alive(s.PID)
-}
-
-// sweepLines is an ended sweep's closing line, then each PR and bead it
-// did, with its outcome and why.
-func sweepLines(s *progress) []string {
-	lines := make([]string, 1, 1+len(s.Done))
-	lines[0] = "sweep ended: " + *s.Ended
-	for _, d := range s.Done {
-		id := d.ID
-		if d.Kind == "pr" {
-			id = "#" + id
-		}
-		said := d.Outcome
-		switch {
-		case d.Why != "" && strings.HasPrefix(d.Why, d.Outcome):
-			said = d.Why // "left for dk: …", not "left: left for dk: …"
-		case d.Why != "":
-			said += ": " + d.Why
-		case d.Kind == kindBead && d.PR != 0:
-			said += fmt.Sprintf(" as #%d", d.PR)
-		}
-		lines = append(lines, id+" "+d.Title+": "+said)
-	}
-	return lines
 }
 
 // alive reports whether process pid runs (or runs as another user).
@@ -338,5 +309,3 @@ func watchLock(key string) (*os.File, bool) {
 	}
 	return f, true
 }
-
-const kindBead = "bead"

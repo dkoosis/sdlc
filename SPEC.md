@@ -369,8 +369,8 @@ Check: `TestSweepStep`, `TestToBuild`, `TestScenarioSweep`, `TestScenarioSweepUp
 
 **R28.** `sdlc watch`, run in the background by the plugin's Stop hook (asyncRewake), MUST park until something a session can act on changes, then wake the idle session with one line for each change:
 
-- A change is an open PR this session shipped (opened or pushed with `sdlc ship`) whose do from `sweepStep` (merge, ask, answer findings, wait, dk) differs from its do when the watch began, or the end of a sweep this session started; nothing else wakes. Another session's PR or sweep MUST NOT wake it.
-- While any sweep of this repo runs, PRs are not compared: its end wakes the session that started it with its closing lines.
+- A change is an open PR this session shipped (opened or pushed with `sdlc ship`) whose do from `sweepStep` (merge, ask, answer findings, wait, dk) differs from its do when the watch began; nothing else wakes, and a sweep's end MUST NOT: `/sdlc:sweep` runs the sweep in the background, whose exit wakes the session with its closing lines. Another session's PR MUST NOT wake it.
+- While any sweep of this repo runs, PRs are not compared. After a sweep this session started, the steps it took are the new start: its closing lines told the session of them.
 - On a change the watch MUST exit 2 with the lines on stderr.
 - It MUST exit 0, printing nothing, at its deadline (7h59m, under the hook's 28800-second timeout), when gh fails, or when its parent is gone.
 - One watch MUST run for each session in a repo: a newer one replaces the one parked.

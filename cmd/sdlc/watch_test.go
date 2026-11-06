@@ -96,13 +96,7 @@ func TestWatch(t *testing.T) {
 				}
 			}()
 		}, nil, deadline},
-		{"the sweep ends", nil, 10*time.Minute + time.Second, func(f *fakeWatch) { f.sweep = ended }, []string{
-			"sweep ended: no bead left to build",
-			"#5 feat: x: merged",
-			"#6 feat: y: left for dk: CI is failing",
-			"sdlc-1 Build it: shipped as #8",
-			"sdlc-2 Fix it: failed: spent its $5",
-		}, 10*time.Minute + 5*time.Second},
+		{"the sweep ends", nil, 10*time.Minute + time.Second, func(f *fakeWatch) { f.sweep = ended }, nil, deadline},
 		{"the sweep had ended before the watch began", ended, 0, nil, nil, deadline},
 		{"another session's sweep ends", nil, 10*time.Minute + time.Second, func(f *fakeWatch) {
 			theirs := *ended
@@ -441,23 +435,75 @@ func TestRebuildFailureWakesNoOne(t *testing.T) {
 }
 
 // The built sdlc, with the fake gh: a PR's CI goes red between two reads,
-// and the watch says so on one line and exits 2.
+// and the watch says so on one line and exits 2. Parked while this
+// session's sweep runs and ends, the step the sweep gave the PR wakes no
+// one, nor does the end, whose closing lines the sweep's own background
+// run brings: the watch exits 0 at its deadline, or, when the PR changes
+// after the sweep, 2 with its line alone.
 func TestScenarioWatch(t *testing.T) {
-	w := newWorld(t)
-	w.branch()
-	w.own("", 5)
-	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
-	w.write("gh/pr-view-5", pull(5, ""))
-	w.write("gh/pr-view-5.next", strings.Replace(pull(5, ""), green, `[{"status":"COMPLETED","conclusion":"FAILURE"}]`, 1))
-	got, err := w.sdlc("", "watch", "--every", "100ms", "--for", "30s")
-	if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 2 || got != "#5 feat: x: fix: CI is failing: gh pr checks 5" {
-		t.Fatalf("got %v\n%s", err, got)
+	red := strings.Replace(pull(5, ""), green, `[{"status":"COMPLETED","conclusion":"FAILURE"}]`, 1)
+	open := func(t *testing.T) *world {
+		w := newWorld(t)
+		w.branch()
+		w.own("", 5)
+		w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+		w.write("gh/pr-view-5", pull(5, ""))
+		w.write("gh/pr-view-5.next", red)
+		return w
 	}
-	// #5 carries no rating: the watch judges it unrated and posts none
-	for _, step := range []string{"pr merge", "pr comment", "pr update-branch", "api --method", "-f state="} {
-		if strings.Contains(w.calls(), step) {
-			t.Errorf("the watch took a step, gh %s; calls:\n%s", step, w.calls())
+	t.Run("CI goes red", func(t *testing.T) {
+		w := open(t)
+		got, err := w.sdlc("", "watch", "--every", "100ms", "--for", "30s")
+		if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 2 || got != "#5 feat: x: fix: CI is failing: gh pr checks 5" {
+			t.Fatalf("got %v\n%s", err, got)
 		}
+		// #5 carries no rating: the watch judges it unrated and posts none
+		for _, step := range []string{"pr merge", "pr comment", "pr update-branch", "api --method", "-f state="} {
+			if strings.Contains(w.calls(), step) {
+				t.Errorf("the watch took a step, gh %s; calls:\n%s", step, w.calls())
+			}
+		}
+	})
+	for _, after := range []bool{false, true} {
+		t.Run("the sweep ends, then #5 merges: "+strconv.FormatBool(after), func(t *testing.T) {
+			w := open(t)
+			common := w.git("rev-parse", "--path-format=absolute", "--git-common-dir")
+			status := "state/sdlc/sweep/" + filepath.Base(sweepStatus(common))
+			swap := func(path string, b []byte) { // whole, as a reader never sees half a file
+				w.write(path+".tmp", string(b))
+				must(t, os.Rename(filepath.Join(w.dir, path+".tmp"), filepath.Join(w.dir, path)))
+			}
+			sweep := progress{PID: os.Getpid(), Common: common}
+			b, _ := json.Marshal(sweep)
+			swap(status, b)
+			views := func() int { return strings.Count(w.calls(), "pr view 5") }
+			until := func(ok func() bool) {
+				for end := time.Now().Add(20 * time.Second); !ok() && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+				}
+			}
+			go func() {
+				until(func() bool { return !exists(filepath.Join(w.dir, "gh/pr-view-5.next")) }) // the watch has its start
+				time.Sleep(500 * time.Millisecond)
+				why := "time's up"
+				sweep.Ended = &why
+				sweep.Done = []item{{Kind: "pr", ID: "5", Title: "feat: x", Outcome: "left", Why: "left for dk: CI is failing"}}
+				b, _ := json.Marshal(sweep)
+				n := views()
+				swap(status, b)
+				if after {
+					until(func() bool { return views() > n }) // the watch has read #5 since the sweep
+					swap("gh/pr-view-5", []byte(strings.Replace(red, `{"number":5,`, `{"number":5,"state":"MERGED",`, 1)))
+				}
+			}()
+			got, err := w.sdlc("", "watch", "--every", "100ms", "--for", "3s")
+			exit, _ := errors.AsType[*exec.ExitError](err)
+			switch {
+			case !after && (err != nil || got != ""):
+				t.Errorf("got %v\n%s; want exit 0, nothing said", err, got)
+			case after && (exit == nil || exit.ExitCode() != 2 || got != "#5 feat: x: merged"):
+				t.Errorf("got %v\n%s; want exit 2, #5's line", err, got)
+			}
+		})
 	}
 }
 
@@ -521,7 +567,8 @@ func TestScenarioWatchEndsWhenRatingFails(t *testing.T) {
 }
 
 // While this repo's sweep runs, its PRs are its own: a step it changes
-// wakes no one until it ends, and then its closing lines do.
+// wakes no one, nor does its end, whose closing lines the sweep's own
+// background run brings. A step that changes after it wakes the session.
 func TestWatchLeavesPRsToARunningSweep(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := &fakeWatch{steps: map[int]prStep{5: {title: "feat: x", do: "merge"}, 6: {title: "feat: y", do: "merge"}}, parent: 4242}
@@ -532,10 +579,15 @@ func TestWatchLeavesPRsToARunningSweep(t *testing.T) {
 			f.set(time.Hour, func(f *fakeWatch) {
 				f.sweep = &progress{PID: os.Getpid(), Ended: &why, Done: []item{{Kind: "pr", ID: "5", Title: "feat: x", Outcome: "merged", Why: "merged"}}}
 			})
+			f.set(time.Hour, func(f *fakeWatch) { f.steps[6] = prStep{title: "feat: y", do: "merged"} })
 		}()
+		start := time.Now()
 		got := watch(t.Context(), f.watcher())
-		if want := []string{"sweep ended: time's up", "#5 feat: x: merged"}; !slices.Equal(got, want) {
+		if want := []string{"#6 feat: y: merged"}; !slices.Equal(got, want) {
 			t.Errorf("got %q, want %q", got, want)
+		}
+		if took := time.Since(start); took <= 2*time.Hour+time.Minute {
+			t.Errorf("the watch ended after %s, before #6 changed", took)
 		}
 	})
 }

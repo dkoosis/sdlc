@@ -29,13 +29,12 @@ It exits after the `sweep exited:` line, so nothing is left running; a
 wants to see the sweep work (2026-10-25): relay each event to him in one
 line, in plain words, as it comes. Re-arm the Monitor when it expires
 while the sweep still runs, with `n=$(wc -l <"$p")` so it starts at the
-file's end. If you stop the sweep, stop the Monitor too. The Stop hook's
-`sdlc watch` still wakes the session with the lines below; a line both
-bring is relayed once.
+file's end. If you stop the sweep, stop the Monitor too.
 
 - `sweep ended: …`, then a line for each PR and bead it did: relay them to
   dk as they are. These are the questions left for him.
-- `#<n> <title>: <step>[: why]`, a PR whose step changed: take the step.
+- `#<n> <title>: <step>[: why]`, from the Stop hook's `sdlc watch`: a PR
+  this session shipped whose step changed. Take the step.
   `merge`: `sdlc merge <n>`. `fix`, as its why says: answer its findings
   with `/sdlc:findings`, rebase it onto main, or fix its CI: rerun the
   failed jobs once (`gh run rerun <run> --failed`) and diagnose only if
