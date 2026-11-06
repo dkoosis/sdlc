@@ -1,5 +1,6 @@
 ---
 name: charter
+disable-model-invocation: true
 description: Grills dk and writes an epic's charter. It states the problem, the outcome and the North Star measure it moves, who and what it affects, its constraints and open questions. Use before an epic is planned.
 ---
 

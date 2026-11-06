@@ -37,7 +37,7 @@ is `references/exemplar.md`.
    the line `Replay: <command>`, a command that exits 0 when its reading meets
    the clause: the builder does not run it, and the sweep runs it on the
    PR, under a limit of its own, before it merges. Check them against
-   `../spec/assets/checklist-requirements.md`.
+   `assets/checklist-requirements.md`.
 6. Create it and lint it:
 
        bd create --parent <epic> --title "…" \

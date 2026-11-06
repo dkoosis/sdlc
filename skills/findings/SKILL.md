@@ -16,8 +16,8 @@ Stored on GitHub, as a reply in each finding's own thread. The exemplar is
 3. Give each exactly one of three answers:
    - **fixed**: change the code, add a test that fails without the change,
      and name the commit and the test.
-   - **filed**: true, but outside this PR. Write the bead (`/sdlc:bug` or
-     `/sdlc:task`) and name its id and the reason it is out of scope.
+   - **filed**: true, but outside this PR. Write the bead (`/sdlc:task`, or a
+     bug through `sdlc:help`) and name its id and the reason it is out of scope.
    - **wrong**: say why, with the lines or the output that show it.
 4. Reply in the finding's thread, so the answer sits under the finding:
 

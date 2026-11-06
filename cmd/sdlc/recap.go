@@ -79,6 +79,7 @@ type transcript struct {
 	first    firstWork
 	answers  []answer
 	grilled  bool
+	helped   bool // sdlc:help loaded or typed: it runs an unlisted skill by reading its SKILL.md
 }
 
 // firstWork is a session's first sdlc start, ship or merge (nug d2cbc2487203),
@@ -262,11 +263,18 @@ func readTranscript(f string) (transcript, error) {
 				Command string `json:"command"`
 				Skill   string `json:"skill"`
 				Args    string `json:"args"`
+				Path    string `json:"file_path"`
 			}
-			if (p.Name != "Bash" && p.Name != "Skill") || json.Unmarshal(p.Input, &in) != nil {
+			if (p.Name != "Bash" && p.Name != "Skill" && p.Name != "Read") || json.Unmarshal(p.Input, &in) != nil {
 				continue
 			}
 			switch {
+			case in.Skill == "sdlc:help":
+				t.helped = true
+			case p.Name == "Read":
+				if t.helped && (strings.HasSuffix(in.Path, "/skills/charter/SKILL.md") || strings.HasSuffix(in.Path, "/skills/triage/SKILL.md")) {
+					t.grilled = true
+				}
 			case p.Name == "Bash" && t.first.verb == "":
 				t.first = workRun(in.Command, e.GitBranch)
 			case in.Skill == "sdlc:ship" || in.Skill == "sdlc:merge":
@@ -295,7 +303,7 @@ type part struct {
 	Text      string          `json:"text"`
 	Name      string          `json:"name"`
 	ID        string          `json:"id"`
-	Input     json.RawMessage `json:"input"` // decoded only for Bash and Skill, as another tool's may not fit
+	Input     json.RawMessage `json:"input"` // decoded only for Bash, Skill and Read, as another tool's may not fit
 	ToolUseID string          `json:"tool_use_id"`
 	Content   json.RawMessage `json:"content"` // a tool result's: a string or text blocks
 }
@@ -328,6 +336,7 @@ func (t *transcript) readTurn(line string, pending map[string]bool, last *asked)
 		if strings.Contains(said, "<command-name>/sdlc:charter<") || strings.Contains(said, "<command-name>/sdlc:brief<") || strings.Contains(said, "<command-name>/sdlc:triage<") {
 			t.grilled = true
 		}
+		t.helped = t.helped || strings.Contains(said, "<command-name>/sdlc:help<")
 		if e.IsMeta || e.IsCompactSummary || strings.HasPrefix(said, "<") || strings.HasPrefix(said, "Another Claude session sent a message") {
 			return
 		}

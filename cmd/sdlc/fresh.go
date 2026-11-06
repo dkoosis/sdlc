@@ -391,14 +391,6 @@ func (r Review) readBy(ctx context.Context, rd reader) (reading, error) {
 	return reading{findings: fs, verdicts: vs, model: rd.model, mark: rd.mark, cost: cost, took: time.Since(start).Round(time.Second)}, nil
 }
 
-// reviewPath is the file under the state directory where the review of
-// branch keeps what ext names: its log, or ship's count of its first read.
-func reviewPath(branch, ext string) string {
-	p := filepath.Join(stateDir(), "review", strings.ReplaceAll(cmp.Or(branch, "HEAD"), "/", "-")+ext)
-	_ = os.MkdirAll(filepath.Dir(p), 0o755) // a write there says why if it failed
-	return p
-}
-
 // branchPR is the diff of HEAD against base as rate reads a PR: the files
 // it changes, snipe's score and the rules it changes.
 func branchPR(ctx context.Context, base string) (pr, error) {

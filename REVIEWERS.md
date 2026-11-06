@@ -41,7 +41,7 @@ SPEC.md R26: on a medium or high diff in a Go repo, `sdlc ship`'s pre-push revie
 
 ## Rating
 
-`rate` in `cmd/sdlc/review.go` gives each PR a rating from this table (SPEC.md R16), from what it touches and the lines of code it changes. The first row that matches wins. The rating and its reason go on the PR's head commit as the status `sdlc/review` (`gh pr checks <n>`). A new push is rated again by `bin/sdlc ship`, or by the first of the banner, merge and the sweep to read the PR.
+`rate` in `cmd/sdlc/rating.go` gives each PR a rating from this table (SPEC.md R16), from what it touches and the lines of code it changes. The first row that matches wins. The rating and its reason go on the PR's head commit as the status `sdlc/review` (`gh pr checks <n>`). A new push is rated again by `bin/sdlc ship`, or by the first of the banner, merge and the sweep to read the PR.
 
 | The change | Rating |
 |---|---|
@@ -51,7 +51,7 @@ SPEC.md R26: on a medium or high diff in a Go repo, `sdlc ship`'s pre-push revie
 | changes under 25 lines of code | none |
 | changes 25 to 100 lines of code | low |
 
-snipe's risk score (`snipe risk`) is in the reason, and `bin/sdlc --outcomes` records it, but no row reads it. Over PRs #331-#390, lines predicted pre-push findings and rework better than the score (Spearman +0.45 and +0.23 against +0.33 and +0.20), and no PR scored 0.50. Under 25 lines, 0 of 27 PRs were reworked; 25 to 100, 3 of 16, and bots added 0.21 findings a PR; over 100, 3 of 9, and bots added 1.1 (dk, 2026-10-27). The cut-offs are `small` and `large` in `review.go`; move them as `bin/sdlc --outcomes` shows what holds.
+snipe's risk score (`snipe risk`) is in the reason, and `bin/sdlc --outcomes` records it, but no row reads it. Over PRs #331-#390, lines predicted pre-push findings and rework better than the score (Spearman +0.45 and +0.23 against +0.33 and +0.20), and no PR scored 0.50. Under 25 lines, 0 of 27 PRs were reworked; 25 to 100, 3 of 16, and bots added 0.21 findings a PR; over 100, 3 of 9, and bots added 1.1 (dk, 2026-10-27). The cut-offs are `small` and `large` in `rating.go`; move them as `bin/sdlc --outcomes` shows what holds.
 
 ## Facts the routing rests on
 

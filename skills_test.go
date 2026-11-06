@@ -10,6 +10,9 @@ import (
 
 var skillName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
+// skillPath is a file a skill names relative to its folder.
+var skillPath = regexp.MustCompile("`((?:\\.\\./|assets/|references/)[^`\\s]+\\.md)`")
+
 // Claude Code loads plugin skills only at skills/<name>/SKILL.md, and the
 // skill's name must equal its folder.
 func TestSkillsTree(t *testing.T) {
@@ -38,22 +41,82 @@ func TestSkillsTree(t *testing.T) {
 		if desc == "" {
 			t.Errorf("%s: no description", path)
 		}
+		// A file a skill sends the model to exists, so removing a skill
+		// moves what other skills still read.
+		for _, m := range skillPath.FindAllStringSubmatch(string(data), -1) {
+			if _, err := os.Stat(filepath.Join("skills", e.Name(), m[1])); err != nil {
+				t.Errorf("%s names %s, which does not exist", path, m[1])
+			}
+		}
 	}
 }
 
-// /sdlc:help is the router over the skills, so it must name every one.
+// listed is the skills the session lists: help, and those the engine's banner
+// and sweep prompts send the model to, plus review, which dk's rules name. The
+// rest set disable-model-invocation, so their descriptions cost no context
+// (cc-plugins epic ccp-78v8), and help reads and runs them; the Skill tool
+// refuses them, so nothing but help may send the model to one.
+var listed = map[string]bool{"help": true, "ship": true, "findings": true, "task": true, "epic": true, "north-star": true, "review": true}
+
+// /sdlc:help is the router over the skills, so it must name every one, and
+// name each unlisted one in its description, where the model looks.
 func TestHelpNamesEverySkill(t *testing.T) {
 	help, err := os.ReadFile(filepath.Join("skills", "help", "SKILL.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, helpDesc := frontmatter(string(help))
 	entries, err := os.ReadDir("skills")
 	if err != nil {
 		t.Fatal(err)
 	}
+	var hidden []string
 	for _, e := range entries {
-		if e.IsDir() && e.Name() != "help" && !strings.Contains(string(help), "`/sdlc:"+e.Name()+"`") {
-			t.Errorf("skills/help/SKILL.md: no row names /sdlc:%s", e.Name())
+		s := e.Name()
+		data, err := os.ReadFile(filepath.Join("skills", s, "SKILL.md"))
+		if err != nil {
+			continue // TestSkillsTree reports it
+		}
+		fm, _, _ := strings.Cut(strings.TrimPrefix(string(data), "---\n"), "\n---")
+		unlisted := strings.Contains(fm, "\ndisable-model-invocation: true")
+		if unlisted == listed[s] {
+			t.Errorf("skills/%s: listed is %v, want %v (skills_test.go listed)", s, !unlisted, listed[s])
+		}
+		if !unlisted {
+			continue
+		}
+		hidden = append(hidden, s)
+		if !strings.Contains(string(help), "`/sdlc:"+s+"` (unlisted") || !strings.Contains(helpDesc, "("+s+")") {
+			t.Errorf("skills/help/SKILL.md: /sdlc:%s is unlisted and needs a row marked (unlisted) and (%s) in the description", s, s)
+		}
+	}
+	count := map[int]string{1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten"}[len(hidden)]
+	if !strings.HasPrefix(strings.Trim(helpDesc, "'\""), "Runs the "+count+" unlisted sdlc skills") {
+		t.Errorf("skills/help/SKILL.md: its description must start \"Runs the %s unlisted sdlc skills\", one for each of %v", count, hidden)
+	}
+	if len(hidden) == 0 {
+		return
+	}
+	// A pointer, not a typed-command check like recap's <command-name>/sdlc:x.
+	pointer := regexp.MustCompile(`(?:^|[^>])/sdlc:(` + strings.Join(hidden, "|") + `)\b|skill: "sdlc:(` + strings.Join(hidden, "|") + `)"`)
+	files, _ := filepath.Glob(filepath.Join("cmd", "sdlc", "*.go"))
+	for s := range listed {
+		if s != "help" {
+			files = append(files, filepath.Join("skills", s, "SKILL.md"))
+		}
+	}
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(data), "\n") {
+			if m := pointer.FindString(line); m != "" && !strings.Contains(line, "sdlc:help") {
+				t.Errorf("%s:%d sends the model to unlisted %s; route it through sdlc:help", f, i+1, strings.TrimLeft(m, " (`"))
+			}
 		}
 	}
 }

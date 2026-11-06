@@ -1,5 +1,6 @@
 ---
 name: triage
+disable-model-invocation: true
 description: Settles one thing that waits on dk, or briefs him on it. A PR, a bead or a mnemd proposal that the North Star, the epic's goal, dk's values or his recorded decisions settle is acted on; the rest get a sitrep that ends in a recommendation. Use when dk presses ◎ in glance, or names a PR, a bead or a proposal and asks what to do with it.
 ---
 

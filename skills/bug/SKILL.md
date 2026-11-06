@@ -1,5 +1,6 @@
 ---
 name: bug
+disable-model-invocation: true
 description: Writes a bug bead, with the steps to reproduce it. It says what happened and what should have happened. Use when something does not work as specified.
 ---
 

@@ -157,7 +157,7 @@ func claim(ctx context.Context, b bead) error {
 // lock takes flock how on name's lock file in the state directory and
 // returns the file, whose close, or the process's end, frees it.
 func lock(name string, how int) (*os.File, error) {
-	path := filepath.Join(stateDir(), "locks", strings.ReplaceAll(name, "/", "-")+".lock")
+	path := lockPath(name)
 	_ = os.MkdirAll(filepath.Dir(path), 0o755) // OpenFile says why if it failed
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {

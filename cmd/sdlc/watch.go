@@ -227,12 +227,6 @@ func ownPR(ctx context.Context, n int) {
 	_ = f.Close()
 }
 
-// watchPath is the file under the state directory for watch key key, a
-// repo's git common dir and a session, ending in ext.
-func watchPath(key, ext string) string {
-	return filepath.Join(stateDir(), "watch", strings.ReplaceAll(strings.Trim(key, "/"), "/", "-")+ext)
-}
-
 // prStepOf reads PR n as merge does, but rating nothing (peekPR), and is
 // the step a sweep would give it, with the bench as last written: a watch
 // benches no one.

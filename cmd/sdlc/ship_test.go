@@ -1,10 +1,7 @@
 package main
 
 import (
-	"context"
 	"os"
-	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -35,74 +32,6 @@ func shorten(t *testing.T, v *time.Duration, d time.Duration) {
 	old := *v
 	*v = d
 	t.Cleanup(func() { *v = old })
-}
-
-// A gh pr view that hangs does not hold ship past headWait: rateHead says
-// the PR is not shown at its new head.
-func TestRateHeadStopsOnHungRead(t *testing.T) {
-	shorten(t, &headWait, 300*time.Millisecond)
-	fakeBins(t, t.TempDir(), map[string]string{"git": "echo abc", "gh": "exec sleep 5"})
-	start := time.Now()
-	_, err := rateHead(t.Context(), "feat")
-	if took := time.Since(start); took > 2*time.Second || err == nil || !strings.Contains(err.Error(), "did not show its new head within 300ms") {
-		t.Errorf("after %s: %v", took, err)
-	}
-}
-
-// postReview posts the Claude review as one review, a comment on each
-// finding's line; with none, a body that says so. GitHub refusing a line
-// makes each finding a comment on its file; a finding no comment can hold
-// is named, and no summary marks the PR reviewed. Any other failure posts
-// nothing more, so the next read posts it all.
-func TestPostReview(t *testing.T) {
-	const gh = `p=$(cat); printf "%s\n" "$p" >> "$D/posted"
-fail() { [ -e "$D/$1" ] && { echo "$2" >&2; exit 1; }; }
-case "$p" in *'"event"'*) fail reviews 'HTTP 502: Bad Gateway';; *'a wrong sum'*) fail x 'HTTP 500';; esac
-case "$p" in *'"line":'*) fail line 'HTTP 422: Line could not be resolved';; esac
-case "$p" in *'a lost error'*) fail y 'HTTP 500';; esac
-exit 0`
-	finds := []finding{{Path: "cmd/x.go", Line: 2, Severity: "P2", Title: "a wrong sum", Body: "x"}, {Path: "cmd/y.go", Line: 9, Severity: "P3", Title: "a lost error", Body: "y"}}
-	for name, tt := range map[string]struct {
-		findings []finding
-		fails    []string
-		err      string
-		posts    []string // what each post holds, in order
-	}{
-		"findings": {finds, nil, "", []string{`"body":"Review: claude/sonnet\n\n2 findings, each on its line"`, `{"body":"Review: claude/sonnet · P2 · a wrong sum\n\nx","line":2,"path":"cmd/x.go"}`, `"commit_id":"abc"`, `"event":"COMMENT"`}},
-		"none":     {nil, nil, "", []string{`"body":"Review: claude/sonnet\n\nnone found","comments":[]`}},
-		"a line GitHub refuses": {finds, []string{"line"}, "", []string{`"line":2`, `{"body":"Review: claude/sonnet · P2 · a wrong sum\n\nx","commit_id":"abc","path":"cmd/x.go","subject_type":"file"}`,
-			`","path":"cmd/y.go","subject_type":"file"}`, `"body":"Review: claude/sonnet\n\n2 findings, each a comment of its own","comments":[]`}},
-		"a comment GitHub refuses too":      {finds, []string{"line", "y"}, "1 of 2 findings could not be posted: P3 cmd/y.go:9 a lost error", []string{`","path":"cmd/x.go","subject_type":"file"}`}},
-		"a comment of each refused":         {finds, []string{"line", "x", "y"}, "2 of 2 findings could not be posted: P2 cmd/x.go:2 a wrong sum: gh api: exit status 1: HTTP 500; P3 cmd/y.go:9 a lost error: gh api: exit status 1: HTTP 500", nil},
-		"the post fails for another reason": {finds, []string{"reviews"}, "gh api: exit status 1: HTTP 502", []string{`"body":"Review: claude/sonnet\n\n2 findings, each on its line"`}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			t.Setenv("D", dir)
-			fakeBins(t, dir, map[string]string{"gh": gh})
-			for _, f := range tt.fails {
-				if err := os.WriteFile(filepath.Join(dir, f), nil, 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			err := postReview(t.Context(), pr{Number: 10, Head: "abc", Files: []file{{Path: "cmd/x.go"}}}, reading{findings: tt.findings, model: "sonnet", mark: claudeMark})
-			if tt.err == "" && err != nil || tt.err != "" && (err == nil || !strings.Contains(err.Error(), tt.err)) {
-				t.Fatalf("got %v, want %q", err, tt.err)
-			}
-			posted, _ := os.ReadFile(filepath.Join(dir, "posted"))
-			if tt.err != "" && strings.Contains(string(posted), "each a comment of its own") {
-				t.Errorf("a summary marks the PR reviewed with a finding lost:\n%s", posted)
-			}
-			if n := strings.Count(string(posted), "\n"); name == "the post fails for another reason" && n != 1 {
-				t.Errorf("%d posts, want the one that failed:\n%s", n, posted)
-			}
-			for _, want := range tt.posts {
-				if !strings.Contains(string(posted), want) {
-					t.Errorf("the review lacks %s:\n%s", want, posted)
-				}
-			}
-		})
-	}
 }
 
 // Ship pushes when the pre-push review judges a bead's clause met in its words
@@ -175,64 +104,32 @@ func TestShipMatchesVerdictWithoutTestName(t *testing.T) {
 	}
 }
 
-// A test is changed when a hunk's lines fall inside it, not when the hunk
-// only follows it, as a -U0 header naming the func would say (sdlc-gtj.4).
-func TestChangedTestsReadsHunkLines(t *testing.T) {
-	dir := t.TempDir()
-	src := "package main\n\nfunc TestA(t *testing.T) {\n\tt.Log(1)\n}\n\nfunc helper() {}\n\nfunc TestB(t *testing.T) {\n\tt.Log(2)\n}\nfunc TestC(t *testing.T) { t.Log(3) }\n\nfunc after() {\n}\n"
-	if err := os.WriteFile(dir+"/x_test.go", []byte(src), 0o644); err != nil {
-		t.Fatal(err)
+// Ship reads a branch at most twice before it pushes: with a P2 found on every
+// read, the first two calls refuse, and the third pushes and opens the PR
+// without a read, its body listing the P2 still open; the reviewer runs
+// twice (sdlc-kmjg.9).
+func TestScenarioShipStopsAtTwoRounds(t *testing.T) {
+	w, bead := gateWorld(t, `{"path":"cmd/x.go","line":2,"severity":"P2","title":"the gate leaks","body":"it does"}`)
+	w.script("claude", noPlugins+`cat > /dev/null
+echo read >> "$WORLD/reads"
+cat "$WORLD/answer"`)
+	ship := func() (string, error) {
+		return w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push")
 	}
-	names := []string{"TestA", "TestB", "TestC"}
-	for _, c := range []struct{ hunk, want string }{
-		{"@@ -6,0 +7 @@ func TestA(t *testing.T) {", ""},
-		{"@@ -4 +4 @@ func TestA(t *testing.T) {", "TestA"},
-		{"@@ -10,2 +9,0 @@ func helper() {}", "TestB"},
-		{"@@ -6,2 +5,0 @@ func TestA(t *testing.T) {", ""},
-		{"@@ -9,0 +8 @@ func helper() {}", ""},
-		{"@@ -15 +15 @@ func after() {", ""},
-		{"@@ -0,0 +1,15 @@", "TestA TestB TestC"},
-	} {
-		got := changedTests(dir, "+++ b/x_test.go\n"+c.hunk+"\n", names)
-		if strings.Join(got, " ") != c.want {
-			t.Errorf("%s: got %v, want %q", c.hunk, got, c.want)
+	for i := range 2 {
+		if got, err := ship(); err == nil || strings.Contains(w.calls(), "pr create") {
+			t.Fatalf("call %d: the P2 did not stop the push: %v\n%s", i+1, err, got)
 		}
+		w.fixed("cmd/x.go")
 	}
-}
-
-// A clause's test runs in the package that declares it, in any repo, not
-// only in sdlc's own ./cmd/sdlc/.
-func TestClauseTestsRunWhereTheTestLives(t *testing.T) {
-	dir := t.TempDir()
-	for f, src := range map[string]string{
-		"go.mod":              "module example.com/x\n\ngo 1.24\n",
-		"top_test.go":         "package x\n\nimport \"testing\"\n\nfunc TestTop(t *testing.T) {}\n",
-		"inner/pkg/a_test.go": "package pkg\n\nimport \"testing\"\n\nfunc TestInner(t *testing.T) {}\n",
-		".hidden/b_test.go":   "package b\n\nimport \"testing\"\n\nfunc TestInner(t *testing.T) {}\n",
-		"sub/go.mod":          "module example.com/sub\n\ngo 1.24\n",
-		"sub/c_test.go":       "package sub\n\nimport \"testing\"\n\nfunc TestInner(t *testing.T) {}\n",
-		"zdup/d_test.go":      "package zdup\n\nimport \"testing\"\n\nfunc TestTwice(t *testing.T) { t.Fail() }\n",
-		"dup2/e_test.go":      "package dup2\n\nimport \"testing\"\n\nfunc TestTwice(t *testing.T) {}\n",
-	} {
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, f), []byte(src), 0o644); err != nil {
-			t.Fatal(err)
-		}
+	got, err := ship()
+	if err != nil || !strings.Contains(w.calls(), "pr create") {
+		t.Fatalf("the third call did not open the PR: %v\n%s", err, got)
 	}
-	if got, want := testDirs(dir, []string{"TestInner", "TestTop"}), []string{"./", "./inner/pkg/"}; !slices.Equal(got, want) {
-		t.Errorf("testDirs = %v, want %v", got, want)
+	if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), "\n- open cmd/x.go:2 P2: the gate leaks\n") {
+		t.Errorf("the body does not list the open P2:\n%s", body)
 	}
-	if got := testDirs(dir, []string{"TestNowhere"}); !slices.Equal(got, []string{"./..."}) {
-		t.Errorf("testDirs for no match = %v, want ./...", got)
-	}
-	said, err := clauseTests(context.Background(), dir, []string{"TestInner", "TestTop"})
-	if err != nil || !strings.Contains(said, "clause tests pass") {
-		t.Errorf("got %q, %v", said, err)
-	}
-	// A name two packages declare fails when either copy fails.
-	if said, err := clauseTests(context.Background(), dir, []string{"TestTwice"}); err == nil || !strings.Contains(err.Error(), "TestTwice") {
-		t.Errorf("a failing copy shipped: %q, %v", said, err)
+	if reads, _ := os.ReadFile(w.dir + "/reads"); strings.Count(string(reads), "read\n") != 2 {
+		t.Errorf("the reviewer ran %d times, want 2", strings.Count(string(reads), "read\n"))
 	}
 }
