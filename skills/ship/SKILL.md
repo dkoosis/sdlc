@@ -46,7 +46,8 @@ The commit is stored in git, the PR on GitHub. The PR template is
    the review prints a P1 or P2, or it judges a clause not met. Fix each
    in a commit, or ship again with
    `--despite '<finding title or the clause>: <why it stands>'` for each
-   you decline. The first ship made its commit: stage a fix and ship again
+   you decline. A branch gets two pre-push reviews: a third ship pushes
+   without one, and the section lists each finding still open. The first ship made its commit: stage a fix and ship again
    with `--commit` and a new message, or without it to decline. Run again
    after more commits, it pushes them to the same PR. It adds the review's
    result to the body as `Pre-push review`; the body you pass holds no
