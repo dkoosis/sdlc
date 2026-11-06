@@ -182,6 +182,7 @@ func readTranscript(f string) (transcript, error) {
 	}
 	byID := map[string]int{}
 	pending := map[string]bool{} // each AskUserQuestion call not yet answered, by id
+	viaHelp := false             // sdlc:help loaded: it runs an unlisted skill by reading its SKILL.md
 	var last asked
 	for line := range strings.Lines(string(src)) {
 		var at time.Time
@@ -262,11 +263,18 @@ func readTranscript(f string) (transcript, error) {
 				Command string `json:"command"`
 				Skill   string `json:"skill"`
 				Args    string `json:"args"`
+				Path    string `json:"file_path"`
 			}
-			if (p.Name != "Bash" && p.Name != "Skill") || json.Unmarshal(p.Input, &in) != nil {
+			if (p.Name != "Bash" && p.Name != "Skill" && p.Name != "Read") || json.Unmarshal(p.Input, &in) != nil {
 				continue
 			}
 			switch {
+			case in.Skill == "sdlc:help":
+				viaHelp = true
+			case p.Name == "Read":
+				if viaHelp && (strings.HasSuffix(in.Path, "/skills/charter/SKILL.md") || strings.HasSuffix(in.Path, "/skills/triage/SKILL.md")) {
+					t.grilled = true
+				}
 			case p.Name == "Bash" && t.first.verb == "":
 				t.first = workRun(in.Command, e.GitBranch)
 			case in.Skill == "sdlc:ship" || in.Skill == "sdlc:merge":
@@ -295,7 +303,7 @@ type part struct {
 	Text      string          `json:"text"`
 	Name      string          `json:"name"`
 	ID        string          `json:"id"`
-	Input     json.RawMessage `json:"input"` // decoded only for Bash and Skill, as another tool's may not fit
+	Input     json.RawMessage `json:"input"` // decoded only for Bash, Skill and Read, as another tool's may not fit
 	ToolUseID string          `json:"tool_use_id"`
 	Content   json.RawMessage `json:"content"` // a tool result's: a string or text blocks
 }
