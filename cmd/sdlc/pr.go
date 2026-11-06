@@ -440,7 +440,7 @@ func mergedPRs(ctx context.Context) ([]pr, string) {
 	if err != nil {
 		return nil, "merged PRs in other repos unavailable, so a bead they closed may still show open: " + why(gh, err)
 	}
-	return append(prs, elsewhere...), ""
+	return slices.Concat(prs, elsewhere), ""
 }
 
 // mergedThreadsQuery reads the review threads of the PRs its search $q
