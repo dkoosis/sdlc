@@ -1023,44 +1023,13 @@ func stateDir() string {
 // 2026-10-25: #339 waited on a run that hung).
 const overdue = 20 * time.Minute
 
-// reviewNotes is what the banner says about the bots, so a bot that stops
-// reviewing is seen the same day and not weeks later: each bot benched
+// reviewNotes is what the agent's banner says about the bots, so a bot that
+// stops reviewing is seen the same day and not weeks later: each bot benched
 // (benchFile), by its vendor, its limit notice or its silence on one of
-// prs, and each bot whose quota check broke (quotaFile). It benches each
-// silence on prs first, so the next step and every PR shipped after it
-// route around the bot.
-//
-// Each note is on the first banner that sees its cause, the bot and its
-// why, and not after. ack writes seenFile, the causes that still hold, once
-// the banner holds them, so one that ends and comes back is shown again;
-// it keeps every silence shown, as its why names its ask, so a banner in
-// another repo, or one that could not read the PRs, does not show it
-// again. A note hidden, behind the short banner's (+N more), is not seen
-// and is shown again. forget drops a bot's causes when sdlc benches it anew
-// between banners.
-func reviewNotes(prs []pr, now time.Time) (notes []string, ack func(hidden []string)) {
-	var causes []cause
-	saved := readLines(seenFile())
-	seen := make([]cause, 0, len(saved))
-	for _, f := range saved {
-		c := cause{name: f[0]}
-		if len(f) > 1 {
-			c.why = f[1]
-		}
-		c.kind = oldKind(c.name, c.why)
-		if len(f) > 2 {
-			c.kind = f[2]
-		}
-		seen = append(seen, c)
-	}
-	shown := map[cause]string{} // each new cause's line
-	note := func(c cause, line string) {
-		causes = append(causes, c)
-		if !slices.ContainsFunc(seen, c.is) {
-			notes = append(notes, line)
-			shown[c] = line
-		}
-	}
+// prs, and each bot whose quota check broke (quotaFile), on every banner
+// while its cause holds. It benches each silence on prs first, so the next
+// step and every PR shipped after it route around the bot.
+func reviewNotes(prs []pr, now time.Time) (notes []string) {
 	for ip := range prs {
 		p := &prs[ip]
 		benchSilences(*p, now)
@@ -1088,56 +1057,16 @@ func reviewNotes(prs []pr, now time.Time) (notes []string, ack func(hidden []str
 		case b.kind == unpaidBench:
 			line = b.String() // its why says what to do
 		}
-		note(cause{b.name, cmp.Or(b.why, b.until), b.kind}, line)
+		notes = append(notes, line)
 	}
 	rows := readQuotas()
 	for i := range rows {
 		q := &rows[i]
 		if len(rotation) > 0 && q.state == stateUnknown {
-			note(cause{q.name, q.why, "unknown"}, q.name+"'s quota check broke ("+q.why+"): sdlc still asks it, and a limit notice in its reply on a PR still benches it")
+			notes = append(notes, q.name+"'s quota check broke ("+q.why+"): sdlc still asks it, and a limit notice in its reply on a PR still benches it")
 		}
 	}
-	for _, c := range seen {
-		if c.kind == silentBench && !slices.ContainsFunc(causes, c.is) {
-			causes = append(causes, c)
-		}
-	}
-	return notes, func(hidden []string) {
-		writeSeen(slices.DeleteFunc(causes, func(c cause) bool {
-			line, ok := shown[c]
-			return ok && slices.Contains(hidden, line)
-		}))
-	}
-}
-
-// cause is why the banner notes a bot: its bench's or broken check's why,
-// and the bench's kind, or "unknown" for a check.
-type cause struct{ name, why, kind string }
-
-// is whether c and d are the same cause: a cause seen before it had a kind
-// is the same.
-func (c cause) is(d cause) bool { return c.name == d.name && c.why == d.why }
-
-// seenFile is the causes the banner has shown, a line
-// "name<TAB>why<TAB>kind" each, beside benchFile; a line without kind still
-// reads (oldKind).
-func seenFile() string {
-	return filepath.Join(stateDir(), "seen.tsv")
-}
-
-// writeSeen puts causes in seenFile, or removes it when there are none.
-func writeSeen(causes []cause) {
-	lines := make([][]string, 0, len(causes))
-	for _, c := range causes {
-		lines = append(lines, []string{c.name, c.why, c.kind})
-	}
-	_ = writeLines(seenFile(), lines)
-}
-
-// forget drops name's causes from seenFile, so its next one is shown.
-func forget(name string) {
-	lines := readLines(seenFile())
-	_ = writeLines(seenFile(), slices.DeleteFunc(lines, func(f []string) bool { return f[0] == name }))
+	return notes
 }
 
 // readLines is path's lines but the empty ones, each split at its tabs. No
@@ -1277,9 +1206,6 @@ func writeBench(n bench) bool {
 		if b.name != n.name {
 			bs = append(bs, b)
 		}
-	}
-	if n.kind != silentBench {
-		forget(n.name) // a silence's why names its ask, so a new one is said anyway
 	}
 	return writeBenches(append(bs, n)) == nil
 }

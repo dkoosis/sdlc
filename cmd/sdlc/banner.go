@@ -125,7 +125,7 @@ func banner(v view, st style, width int) string {
 	}
 	w := v.work
 	dirty := w.branch != branchMain || w.changed+w.pending > 0
-	if dirty || len(prs)+len(v.notes) > 0 {
+	if dirty || len(prs)+len(v.notes)+len(v.aside) > 0 {
 		b.WriteString("\n")
 	}
 	if dirty {
@@ -142,7 +142,7 @@ func banner(v view, st style, width int) string {
 		p := &prs[ip]
 		fmt.Fprintf(&b, "◇ %s %s\n", st.link(p.URL, "#"+strconv.Itoa(p.Number)), wrap(p.Title+" · CI "+p.ci()+review(*p)+age(*p, time.Now()), width-4-len(strconv.Itoa(p.Number)), "  "))
 	}
-	for _, n := range v.notes {
+	for _, n := range append(slices.Clip(v.notes), v.aside...) {
 		fmt.Fprintf(&b, "%s\n", st.dim("! "+n))
 	}
 	for i, s := range []step{v.next, v.then} {
@@ -188,8 +188,8 @@ func rulesLines(rules []ruleChange, st style, width int) string {
 // short is the banner dk sees at session start, at most seven lines, each clipped to width
 // rather than wrapped (dk, 2026-10-18): ★ the North Star; ◼ the epic and
 // its counts; the last recap, dimmed; ⎇ the branch and each open PR's number
-// and CI; ! the first note (an old copy, a source that could not answer, a
-// bot's pace) and how many more, dimmed; ▶ the next step; its why, dimmed.
+// and CI; ! the first note (an old copy, a source that could not answer)
+// and how many more, dimmed, but not the bot notes and leftovers (aside); ▶ the next step; its why, dimmed.
 // A line with nothing to say is left out. Below them, the rules changed on
 // main since dk last looked (rulesLines), a line each, which the seven do
 // not count: dk reads each rule after its merge. The session's context gets the
@@ -231,12 +231,16 @@ func short(v view, st style, width int) string {
 		line += lineSb225.String()
 		b.WriteString(line + "\n")
 	}
-	if first, more := v.shortNotes(); first != "" {
+	notes := v.notes
+	if v.stale != "" {
+		notes = append([]string{v.stale}, notes...)
+	}
+	if len(notes) > 0 {
 		count := ""
-		if len(more) > 0 {
-			count = fmt.Sprintf(" (+%d more)", len(more))
+		if len(notes) > 1 {
+			count = fmt.Sprintf(" (+%d more)", len(notes)-1)
 		}
-		b.WriteString(st.dim(clip("! "+first, width-len(count))+count) + "\n")
+		b.WriteString(st.dim(clip("! "+notes[0], width-len(count))+count) + "\n")
 	}
 	if v.next.do != "" {
 		do := v.next.do
@@ -248,19 +252,6 @@ func short(v view, st style, width int) string {
 		b.WriteString("  " + st.dim(clip("why: "+v.next.why, width-2)) + "\n")
 	}
 	return b.String() + rulesLines(v.rules, st, width)
-}
-
-// shortNotes is the one note short shows and those it only counts, in
-// order: the stale copy, then the notes.
-func (v view) shortNotes() (first string, more []string) {
-	notes := slices.Clone(v.notes)
-	if v.stale != "" {
-		notes = slices.Insert(notes, 0, v.stale)
-	}
-	if len(notes) == 0 {
-		return "", nil
-	}
-	return notes[0], notes[1:]
 }
 
 // clip is s cut to width runes, ending in … when it was longer.

@@ -243,7 +243,7 @@ func TestRisk(t *testing.T) {
 
 // The banner says when a bot is benched, by its vendor or its notice or
 // its silence on a PR, so a bot that stops reviewing is seen the same day;
-// a silence no sweep has benched yet is said all the same, once.
+// a silence no sweep has benched yet is said all the same.
 func TestReviewNotes(t *testing.T) {
 	rotating(t)
 	dir := t.TempDir()
@@ -257,10 +257,10 @@ func TestReviewNotes(t *testing.T) {
 		p.Comments = append([]say{ask}, more...)
 		return p
 	}
-	if got, _ := reviewNotes([]pr{medium, asked(10 * time.Minute)}, now); len(got) != 0 {
+	if got := reviewNotes([]pr{medium, asked(10 * time.Minute)}, now); len(got) != 0 {
 		t.Errorf("not asked, or asked within 20 minutes: got %q", got)
 	}
-	got, _ := reviewNotes([]pr{asked(3*time.Hour, by(cubic.login, "<!-- x -->\nYou have used your monthly review quota.\nUpgrade."))}, now)
+	got := reviewNotes([]pr{asked(3*time.Hour, by(cubic.login, "<!-- x -->\nYou have used your monthly review quota.\nUpgrade."))}, now)
 	if want := `cubic benched until 2026-10-12 13:20 (has not reviewed #6 since it was asked on Oct 12 at 09:00; it said "You have used your monthly review quota."): sdlc asks the next bot in turn until then`; len(got) != 1 || got[0] != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
@@ -268,99 +268,51 @@ func TestReviewNotes(t *testing.T) {
 		t.Error("the banner said cubic is benched but did not bench it, so the next step still routes PRs to it")
 	}
 	must(t, os.Remove(benchFile()))
-	// Shown once, the silence is not noted again, an hour later or once a
-	// sweep has benched the bot for it (sdlc-sow.17).
+	// The silence is noted while its bench holds: an hour later, and once a
+	// sweep has benched the bot for it.
 	quiet := asked(3 * time.Hour)
-	if got, ack := reviewNotes([]pr{quiet}, now); len(got) != 1 {
+	if got := reviewNotes([]pr{quiet}, now); len(got) != 1 {
 		t.Errorf("first banner: got %q", got)
-	} else {
-		ack(nil)
-	}
-	if got, ack := reviewNotes([]pr{quiet}, now.Add(time.Hour)); len(got) != 0 {
-		t.Errorf("an hour later: got %q", got)
-	} else {
-		ack(nil)
 	}
 	benchSilences(quiet, now)
-	if got, ack := reviewNotes(nil, now.Add(time.Hour)); len(got) != 0 {
-		t.Errorf("benched as the banner said: got %q", got)
-	} else {
-		ack(nil)
+	if got := reviewNotes(nil, now.Add(time.Hour)); len(got) != 1 {
+		t.Errorf("an hour later, benched as the banner said: got %q", got)
 	}
-	writeSeen(nil)
+	must(t, os.Remove(benchFile()))
 	if err := os.WriteFile(benchFile(), []byte("cubic\t2026-10-23\ncopilot\t2026-10-01\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got, _ = reviewNotes(nil, now)
+	got = reviewNotes(nil, now)
 	if len(got) != 1 || !strings.HasPrefix(got[0], "cubic benched until 2026-10-23: it resumes then") {
 		t.Errorf("benched: got %q", got)
 	}
 	rotation = nil
-	if got, _ = reviewNotes(nil, now); len(got) != 1 || got[0] != "cubic benched until 2026-10-23: sdlc asks no bot" {
+	if got = reviewNotes(nil, now); len(got) != 1 || got[0] != "cubic benched until 2026-10-23: sdlc asks no bot" {
 		t.Errorf("no bot in the rotation: got %q", got)
 	}
 }
 
-// A bot's bench or broken check is noted once for its cause; a new cause
-// is noted again, once (sdlc-sow.6).
-func TestBotNotesOnce(t *testing.T) {
+// A bot's bench or broken check is noted on every banner while its cause
+// holds, and nothing records what was shown (sdlc-kmjg.5).
+func TestBotNotes(t *testing.T) {
 	rotating(t)
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
 	now := time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
-	if err := os.MkdirAll(filepath.Join(dir, "sdlc"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	put := func(name, data string) {
-		if err := os.WriteFile(filepath.Join(dir, "sdlc", name), []byte(data), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	put("benched.tsv", "cubic\t2026-10-23\tmonthly limit\n")
-	put("quota.tsv", "cubic\tusable\t\tplus plan, under its limit\t2026-10-12T11:00:00Z\ncopilot\tunknown\t\tgh api /copilot_internal/user: HTTP 500\t2026-10-12T11:00:00Z\n")
+	must(t, os.MkdirAll(filepath.Join(dir, "sdlc"), 0o755))
+	must(t, os.WriteFile(filepath.Join(dir, "sdlc", "benched.tsv"), []byte("cubic\t2026-10-23\tmonthly limit\n"), 0o644))
+	must(t, os.WriteFile(filepath.Join(dir, "sdlc", "quota.tsv"), []byte("cubic\tusable\t\tplus plan, under its limit\t2026-10-12T11:00:00Z\ncopilot\tunknown\t\tgh api /copilot_internal/user: HTTP 500\t2026-10-12T11:00:00Z\n"), 0o644))
 	want := []string{
 		"cubic benched until 2026-10-23 (monthly limit): it resumes then, or sooner with flex capacity or credits on its plan at https://www.cubic.dev/settings/billing",
 		"copilot's quota check broke (gh api /copilot_internal/user: HTTP 500): sdlc still asks it, and a limit notice in its reply on a PR still benches it",
 	}
-	notes := func() []string {
-		got, ack := reviewNotes(nil, now)
-		ack(nil)
-		return got
+	for _, at := range []string{"first", "again"} {
+		if got := reviewNotes(nil, now); !slices.Equal(got, want) {
+			t.Errorf("%s:\n got %q\nwant %q", at, got, want)
+		}
 	}
-	if got, _ := reviewNotes(nil, now); !slices.Equal(got, want) {
-		t.Errorf("first:\n got %q\nwant %q", got, want)
-	}
-	if got := notes(); !slices.Equal(got, want) {
-		t.Errorf("not acked, so shown again:\n got %q\nwant %q", got, want)
-	}
-	if got := notes(); len(got) != 0 {
-		t.Errorf("the same causes again: got %q", got)
-	}
-	put("benched.tsv", "cubic\t2026-10-23\tweekly limit\n")
-	if got := notes(); len(got) != 1 || !strings.HasPrefix(got[0], "cubic benched until 2026-10-23 (weekly limit)") {
-		t.Errorf("a new reason: got %q", got)
-	}
-	if got := notes(); len(got) != 0 {
-		t.Errorf("the new reason again: got %q", got)
-	}
-	// Between banners cubic's bench ends and it is benched again for the
-	// same reason, and copilot's check works and breaks again the same way.
-	put("benched.tsv", "cubic\t2026-10-11\tweekly limit\n")
-	writeBench(bench{name: "cubic", until: "2026-10-23", why: "weekly limit"})
-	forget("copilot")
-	if got := notes(); len(got) != 2 {
-		t.Errorf("ended and back: got %q", got)
-	}
-	// The short banner shows its first note; a bot note behind its (+N
-	// more) is not seen, so the next banner shows it (sdlc-8okz.9).
-	put("benched.tsv", "cubic\t2026-10-23\tunpaid\n")
-	got, ack := reviewNotes(nil, now)
-	if len(got) != 1 {
-		t.Fatalf("a new bench: got %q", got)
-	}
-	ack(got)
-	if again, _ := reviewNotes(nil, now); !slices.Equal(again, got) {
-		t.Errorf("hidden behind (+N more), so shown again: got %q, want %q", again, got)
+	if _, err := os.Stat(filepath.Join(dir, "sdlc", "seen.tsv")); !os.IsNotExist(err) {
+		t.Errorf("seen.tsv written: %v", err)
 	}
 }
 

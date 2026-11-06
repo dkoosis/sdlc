@@ -279,6 +279,26 @@ func (w *world) start() (string, error) {
 	return h.HookSpecificOutput.AdditionalContext, err
 }
 
+// hook runs the session-start hook: the banner dk is shown and the
+// session's context.
+func (w *world) hook() (shown, agent string) {
+	w.t.Helper()
+	out, err := w.sdlc("", "--hook")
+	var h struct {
+		SystemMessage      string `json:"systemMessage"`
+		HookSpecificOutput struct {
+			AdditionalContext string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(out), &h)
+	}
+	if err != nil {
+		w.t.Fatalf("%v\n%s", err, out)
+	}
+	return h.SystemMessage, h.HookSpecificOutput.AdditionalContext
+}
+
 // branch pushes a branch that changes cmd/x.go, and goes back to main.
 func (w *world) branch() {
 	w.t.Helper()
@@ -3505,43 +3525,38 @@ func TestScenarioBannerReadsNoVendor(t *testing.T) {
 	w.noToken(got)
 }
 
-// The banner says once that cubic is newly benched, with its resume date
-// and what to do, and not on the next session start; an agent's lookup
-// shows it but leaves it unseen (sdlc-8okz.8). With no bot benched and
-// every check usable it says nothing of bots (sdlc-sow.6).
-func TestScenarioBannerBotOnce(t *testing.T) {
+// With a bot benched and a worktree holding unpushed commits, the banner
+// dk is shown names neither and the session's context names both, on every
+// session start, and nothing records what was shown (sdlc-kmjg.5). With no
+// bot benched and every check usable it says nothing of bots (sdlc-sow.6).
+func TestScenarioBannerAsideForAgent(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
 	w.write("state/sdlc/quota.tsv", "copilot\tusable\t\tindividual plan, 300 premium requests left\t2999-01-01T00:00:00Z\n")
-	quiet, err := w.sdlc("")
-	if err != nil || strings.Contains(quiet, "cubic") || strings.Contains(quiet, "copilot") {
+	if quiet, err := w.sdlc(""); err != nil || strings.Contains(quiet, "cubic") || strings.Contains(quiet, "copilot") {
 		t.Errorf("every bot usable: %v\n%s", err, quiet)
 	}
 	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\n")
-	want := "cubic benched until 2999-10-23 (monthly limit): it resumes then, or sooner with flex capacity or credits on its plan at https://www.cubic.dev/settings/billing"
-	// an agent's lookup shows the note and leaves it for dk's session start
-	seen := w.dir + "/state/sdlc/seen.tsv"
-	if lookup, err := w.sdlc(""); err != nil || !strings.Contains(lookup, want) {
-		t.Errorf("a lookup: %v\n%s\nwant %q", err, lookup, want)
+	w.git("worktree", "add", "-q", w.dir+"/held", "-b", "held", "main")
+	w.must(w.dir+"/held", "git", "commit", "-q", "--allow-empty", "-m", "built, not shipped")
+	bot := "cubic benched until 2999-10-23 (monthly limit): it resumes then, or sooner with flex capacity or credits on its plan at https://www.cubic.dev/settings/billing"
+	held := "Not shipped: " + w.dir + "/held on held"
+	for _, at := range []string{"first", "again"} {
+		shown, agent := w.hook()
+		if strings.Contains(shown, "cubic") || strings.Contains(shown, "besides main") {
+			t.Errorf("%s: dk's banner names a bot or a leftover:\n%s", at, shown)
+		}
+		if !strings.Contains(agent, bot) || !strings.Contains(agent, held) {
+			t.Errorf("%s: the context lacks the bot or the worktree:\n%s\nwant %q and %q", at, agent, bot, held)
+		}
 	}
-	if b, err := os.ReadFile(seen); !os.IsNotExist(err) {
-		t.Errorf("a lookup marked a note seen: %q", b)
-	}
-	first, err := w.start()
-	if err != nil || len(regexp.MustCompile(`(?m)^.*cubic.*$`).FindAllString(first, -1)) != 1 || !strings.Contains(first, want) {
-		t.Errorf("newly benched: %v\n%s\nwant one line %q", err, first, want)
-	}
-	if b, _ := os.ReadFile(seen); !strings.Contains(string(b), "cubic\tmonthly limit\tlimit\n") { //nolint:dupword // pinned output text
-		t.Errorf("session start did not mark the note seen: %q", b)
-	}
-	if again, err := w.start(); err != nil || strings.Contains(again, "cubic") {
-		t.Errorf("the same bench again: %v\n%s", err, again)
+	if _, err := os.Stat(w.dir + "/state/sdlc/seen.tsv"); !os.IsNotExist(err) {
+		t.Errorf("seen.tsv written: %v", err)
 	}
 	// a silent bench passes the PR to the next bot in turn
 	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-21\tits read of #6 failed\tsilent\n")
-	silent, err := w.start()
-	if want := "cubic benched until 2999-10-21 (its read of #6 failed): sdlc asks the next bot in turn until then"; err != nil || !strings.Contains(silent, want) {
-		t.Errorf("a silent bench: %v\n%s\nwant %q", err, silent, want)
+	if _, agent := w.hook(); !strings.Contains(agent, "cubic benched until 2999-10-21 (its read of #6 failed): sdlc asks the next bot in turn until then") {
+		t.Errorf("a silent bench:\n%s", agent)
 	}
 }
 
@@ -3553,23 +3568,7 @@ func TestScenarioBannerRules(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
 	seen := w.dir + "/state/sdlc/rules.seen"
-	hook := func() (shown, agent string) {
-		t.Helper()
-		out, err := w.sdlc("", "--hook")
-		var h struct {
-			SystemMessage      string `json:"systemMessage"`
-			HookSpecificOutput struct {
-				AdditionalContext string `json:"additionalContext"`
-			} `json:"hookSpecificOutput"`
-		}
-		if err == nil {
-			err = json.Unmarshal([]byte(out), &h)
-		}
-		if err != nil {
-			t.Fatalf("%v\n%s", err, out)
-		}
-		return h.SystemMessage, h.HookSpecificOutput.AdditionalContext
-	}
+	hook := w.hook
 	tip := func() string { return strings.TrimSpace(w.git("rev-parse", "origin/main")) }
 	if shown, _ := hook(); strings.Contains(shown, "Rules changed") {
 		t.Errorf("no seen commit yet, yet rules listed:\n%s", shown)
@@ -3666,36 +3665,20 @@ func silent(at time.Time) string {
 	return "has not reviewed #3 since it was asked on " + at.Local().Format("Jan 2 at 15:04")
 }
 
-// The banner names a bot's silence once, and names it again when the bot
-// is asked anew: the wait runs from the last ask. A banner that cannot read
-// the PRs keeps the silences it has shown, so the next one does not name
-// them again; and it keeps every other repo's, as seen.tsv is one for all
-// repos (sdlc-sow.17).
+// The agent's banner names a bot's silence, and when the bot is asked anew
+// it names the last ask: the wait runs from there (sdlc-sow.17).
 func TestScenarioBannerReAsk(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
-	other := "cubic\thas not reviewed other#1 since it was asked on Jan 1 at 00:00"
-	w.write("state/sdlc/seen.tsv", other+"\n")
 	first := time.Now().Add(-3 * time.Hour)
 	w.overdue(first)
 	if got, err := w.start(); err != nil || !strings.Contains(got, silent(first)) {
 		t.Fatalf("first banner: %v\n%s", err, got)
 	}
-	w.write("gh/pr-list-open", "not json")
-	if got, err := w.start(); err != nil || !strings.Contains(got, "GitHub unavailable") {
-		t.Fatalf("GitHub unavailable: %v\n%s", err, got)
-	}
-	w.overdue(first)
-	if got, err := w.start(); err != nil || strings.Contains(got, "cubic benched") || strings.Contains(got, silent(first)) {
-		t.Errorf("the same ask again, after a banner without the PRs: %v\n%s", err, got)
-	}
 	again := time.Now().Add(-time.Hour)
 	w.overdue(first, again)
 	if got, err := w.start(); err != nil || !strings.Contains(got, silent(again)) {
 		t.Errorf("asked anew: %v\n%s", err, got)
-	}
-	if seen, _ := os.ReadFile(w.dir + "/state/sdlc/seen.tsv"); !strings.Contains(string(seen), other+"\tsilent\n") {
-		t.Errorf("another repo's ask is gone: %q", seen)
 	}
 }
 
