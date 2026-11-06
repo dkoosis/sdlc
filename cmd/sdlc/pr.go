@@ -171,12 +171,28 @@ func beadPR(ctx context.Context, b bead, since time.Time) (p *pr, unread string)
 	return nil, unread
 }
 
-// elsewhereQuery finds the PRs in the owner's other repos that close a
-// bead, as ship writes the line, 100 a page.
-const elsewhereQuery = `query($q: String!, $endCursor: String) {
+// searchPRs is the PRs GitHub's search q finds, every page of 100, each
+// read as fields: the one GraphQL search both PRs in other repos and merged
+// PRs' findings run.
+func searchPRs[T any](ctx context.Context, q, fields string) ([]T, error) {
+	query := `query($q: String!, $endCursor: String) {
   search(query: $q, type: ISSUE, first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor }
-    nodes { ... on PullRequest { number title body url headRefName baseRefName } } }
+    nodes { ... on PullRequest { ` + fields + ` } } }
 }`
+	var pages []struct {
+		Data struct {
+			Search struct {
+				Nodes []T `json:"nodes"`
+			} `json:"search"`
+		} `json:"data"`
+	}
+	err := ghJSON(ctx, &pages, "api", "graphql", "--paginate", "--slurp", "-F", "q="+q, "-f", "query="+query)
+	var nodes []T
+	for _, p := range pages {
+		nodes = append(nodes, p.Data.Search.Nodes...)
+	}
+	return nodes, err
+}
 
 // elsewherePRs reads the open PRs in the owner's other repos whose body has
 // a Closes line: a bead of this repo can ship from another, as a mnemd bead
@@ -199,23 +215,13 @@ func elsewherePRs(ctx context.Context) ([]pr, error) {
 // page: the owner's repos merge hundreds of PRs in 14 days, and few close
 // this repo's beads. With no prefix read, it is those closing any bead.
 func searchElsewhere(ctx context.Context, state string) ([]pr, error) {
-	var pages []struct {
-		Data struct {
-			Search struct {
-				Nodes []pr `json:"nodes"`
-			} `json:"search"`
-		} `json:"data"`
-	}
 	closing := `"Closes:"`
 	if prefix, err := command(ctx, "bd", "config", "get", "issue_prefix"); err == nil && prefix != "" {
 		closing = `"Closes: ` + prefix + `-"`
 	}
 	q := `user:{owner} is:pr ` + state + ` -repo:{owner}/{repo} ` + closing
-	err := ghJSON(ctx, &pages, "api", "graphql", "--paginate", "--slurp", "-F", "q="+q, "-f", "query="+elsewhereQuery)
-	var prs []pr
-	for _, p := range pages {
-		prs = append(prs, p.Data.Search.Nodes...)
-	}
+	// the fields a Closes line and prFor read
+	prs, err := searchPRs[pr](ctx, q, "number title body url headRefName baseRefName")
 	for i := range prs {
 		prs[i].Elsewhere = true
 	}
@@ -300,14 +306,11 @@ func mergedPRs(ctx context.Context) ([]pr, string) {
 	return slices.Concat(prs, elsewhere), ""
 }
 
-// mergedThreadsQuery reads the review threads of the PRs its search $q
-// finds, 100 PRs a page: 50 threads of 50 comments each keeps a page under
-// GitHub's 500,000 nodes, and a page costs a round trip.
-const mergedThreadsQuery = `query($q: String!, $endCursor: String) {
-  search(query: $q, type: ISSUE, first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor }
-    nodes { ... on PullRequest { number mergedAt
-      reviewThreads(first: 50) { nodes { ` + threadFields + ` } } } } }
-}`
+// mergedThreadsFields reads a merged PR's review threads: 50 threads of 50
+// comments each keeps a page of 100 PRs under GitHub's 500,000 nodes, and a
+// page costs a round trip.
+const mergedThreadsFields = `number mergedAt
+      reviewThreads(first: 50) { nodes { ` + threadFields + ` } }`
 
 // mergedPR is a merged PR and its review threads.
 type mergedPR struct {
@@ -332,20 +335,10 @@ func mergedFindings(ctx context.Context, now time.Time) []string {
 	gh, cancel := mergedRead(ctx)
 	defer cancel()
 	// the search finds only PRs merged in the window, so its pages are few
-	var pages []struct {
-		Data struct {
-			Search struct {
-				Nodes []mergedPR `json:"nodes"`
-			} `json:"search"`
-		} `json:"data"`
-	}
 	q := "repo:{owner}/{repo} is:pr is:merged merged:>=" + now.Add(-14*24*time.Hour).UTC().Format(time.DateOnly)
-	if err := ghJSON(gh, &pages, "api", "graphql", "--paginate", "--slurp", "-F", "q="+q, "-f", "query="+mergedThreadsQuery); err != nil {
+	prs, err := searchPRs[mergedPR](gh, q, mergedThreadsFields)
+	if err != nil {
 		return []string{"merged PRs' findings unavailable: " + why(gh, err)}
-	}
-	var prs []mergedPR
-	for _, p := range pages {
-		prs = append(prs, p.Data.Search.Nodes...)
 	}
 	return unansweredMerged(prs, now)
 }
