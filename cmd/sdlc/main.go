@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/alecthomas/kong"
@@ -303,14 +304,12 @@ func report(ctx context.Context, star link) (view, error) {
 	fresh := refresh(ctx, freshWait, freshen)
 	// every bead, epic or not, read while GitHub answers: dk merges his
 	// PRs on GitHub
-	type read struct {
-		bs  beads
-		err error
-	}
-	listed := make(chan read, 1)
+	var bs beads
+	var listErr error
+	listed := make(chan struct{})
 	go func() {
-		bs, err := readBeads(ctx)
-		listed <- read{bs, err}
+		bs, listErr = readBeads(ctx)
+		close(listed)
 	}()
 	v := view{star: star}
 	w, err := readWork(ctx)
@@ -318,11 +317,11 @@ func report(ctx context.Context, star link) (view, error) {
 		return v, err
 	}
 	v.work = w
-	g, r := <-gh, <-listed
-	if r.err != nil {
-		return v, r.err
+	g := <-gh
+	<-listed
+	if listErr != nil {
+		return v, listErr
 	}
-	bs := r.bs
 	// the tidy-up a merge on GitHub needs, before the beads are counted;
 	// a bead it closed is read again
 	v.notes, _ = closeMerged(ctx, g.merged, bs.open())
@@ -405,42 +404,31 @@ func readGitHub(ctx context.Context) <-chan github {
 			gh <- g
 			return
 		}
-		// each a round trip, so they run side by side
-		fetched := make(chan struct{})
-		go func() {
+		// each a round trip, so they run side by side, each writing fields of
+		// its own
+		var wg sync.WaitGroup
+		wg.Go(func() {
 			fetch, cancel := context.WithTimeout(ctx, sourceWait)
+			defer cancel()
 			_, _ = command(fetch, "git", "fetch", "-q", "origin", "main")
-			cancel()
-			close(fetched)
-		}()
-		merged := make(chan github, 1)
-		go func() {
-			var m github
-			m.merged, m.mergedNote = mergedPRs(ctx)
-			merged <- m
-		}()
+		})
+		var merged []pr
+		var mergedNote string
+		wg.Go(func() { merged, mergedNote = mergedPRs(ctx) })
 		go func() { findings <- mergedFindings(ctx, time.Now()) }()
-		red := make(chan string, 1)
-		go func() { red <- mainRed(ctx) }()
-		elsewhere := make(chan github, 1)
-		go func() {
+		wg.Go(func() { g.red = mainRed(ctx) })
+		wg.Go(func() {
 			// a read that fails stops nothing, but says so: the banner may name a bead to build that is in review elsewhere
-			var e github
 			var err error
-			if e.elsewhere, err = elsewherePRs(ctx); err != nil {
-				e.elsewhereNote = err.Error() + ", so a bead shipped from one may show as one to build"
+			if g.elsewhere, err = elsewherePRs(ctx); err != nil {
+				g.elsewhereNote = err.Error() + ", so a bead shipped from one may show as one to build"
 			}
-			elsewhere <- e
-		}()
+		})
 		g.prs, g.note = openPRs(ctx)
-		m := <-merged
-		g.red = <-red
-		e := <-elsewhere
-		g.elsewhere, g.elsewhereNote = e.elsewhere, e.elsewhereNote
+		wg.Wait()
 		if g.note == "" {
-			g.merged, g.mergedNote = m.merged, m.mergedNote
+			g.merged, g.mergedNote = merged, mergedNote
 		}
-		<-fetched
 		gh <- g
 	}()
 	return gh
