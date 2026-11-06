@@ -11,7 +11,7 @@ An SDLC is a state machine with a goal. At the start of every session, an agent 
 ## Non-goals
 
 - A pipeline. Work moves back as well as forward (R3).
-- A report that decides or acts. It proposes; the agent and dk decide (R8). Its only acts are tidy-ups that decide nothing: it closes the beads of merged PRs and refreshes plugins, and only at session start does it mark a bot's note and the rules changed seen. `sdlc sweep` acts, and only on what the report proposes (R18).
+- A report that decides or acts. It proposes; the agent and dk decide (R8). Its only acts are tidy-ups that decide nothing: it closes the beads of merged PRs and refreshes plugins, and only at session start does it mark the rules changed seen. `sdlc sweep` acts, and only on what the report proposes (R18).
 - Loops for the project and for the single bead. Projects, epics and beads each have a goal, shaping, a breakdown, a build and a check, but we build for the epic first and extend up or down only when use shows the need.
 - Carrying sdlc-old over whole. A piece comes across only when it earns its place.
 - False precision in alignment (R10).
@@ -129,11 +129,11 @@ So that: "dk's attention": each session starts from the goal, the state and the 
 
 Check: `TestBanner`, `TestScenarioPluginsGoLiveOnMerge`, `TestNoRemote`, `TestLastRecap` and `TestBannerRecapWithoutEpic`; the tests run with no model and no network. Snipe's risk score is recorded in each rating's reason, not routed on (R16); its code health is not in the report yet (Q2).
 
-**R8.** The report MUST propose one or two next steps, each with its reason and the stage it serves. It MUST NOT take the step: the agent and dk decide. It MAY close the beads of merged PRs and refresh plugins, and at session start (`--hook`) only, mark each bot's note and the rules changed on main seen, so an agent's lookup never uses up one dk has not seen. Only `sdlc sweep` takes steps without them, and only the ones the report names (R18).
+**R8.** The report MUST propose one or two next steps, each with its reason and the stage it serves. It MUST NOT take the step: the agent and dk decide. It MAY close the beads of merged PRs and refresh plugins, and at session start (`--hook`) only, mark the rules changed on main seen, so an agent's lookup never uses up one dk has not seen. Only `sdlc sweep` takes steps without them, and only the ones the report names (R18).
 
 So that: "dk's attention": the report proposes and the agent and dk decide, and nothing is marked seen before dk has seen it.
 
-Check: `TestNext`, `TestScenarioBannerBotOnce`, `TestScenarioBannerRules`; the report's `▶ Next (<stage>): …` and `why:` lines.
+Check: `TestNext`, `TestScenarioBannerRules`; the report's `▶ Next (<stage>): …` and `why:` lines.
 
 **R24.** The engine MUST NOT steer by words in a bead's body or comments, except the handoff, which sdlc wrap writes.
 
@@ -176,11 +176,12 @@ Check: `TestScenarioWrapListsEscapes`.
 - At session start, the session's context MUST get the report and nothing else, except as the next two rules say.
 - At the vault root, the context MUST also get the daily brief instruction.
 - In a repo bd does not track, the context MUST get nothing.
+- The banner dk sees MUST NOT name a bot's bench or broken quota check, or the leftover branches and worktrees besides main and the session's own: the session's context MUST get each, on every session start while it holds, and the agent handles it (dk, 2026-11-05: "agents handle quota notices and stray worktrees").
 - The banner dk sees MUST list each rule line changed on main since he last saw it, with its PR, so he reads rules after the merge and can veto one in a message; the session's context does not get the list (dk, 2026-10-27: all 9 of the last 40 PRs rated high were high only for a rule line, and none was reworked).
 
 So that: "dk's attention": every session starts with the report and nothing else, and dk sees each rule change after its merge and can veto it.
 
-Check: `TestBanner`, `TestScenarioAnsweredQuestionIsNoWork`, `TestScenarioBannerRules`, `TestHookSplitsReport`, `TestHookWithoutBeads` and `TestScenarioVaultOpensOnDailyBrief`; `hooks/hooks.json` runs it at SessionStart; `bin/sdlc` prints it on demand.
+Check: `TestBanner`, `TestScenarioAnsweredQuestionIsNoWork`, `TestScenarioBannerRules`, `TestScenarioBannerAsideForAgent`, `TestHookSplitsReport`, `TestHookWithoutBeads` and `TestScenarioVaultOpensOnDailyBrief`; `hooks/hooks.json` runs it at SessionStart; `bin/sdlc` prints it on demand.
 
 **R13.** The North Star MUST be found through mnemd by kind and project: the nug of kind `project/north-star` whose `project` is the repo's name. The banner MUST show its ★ headline, linked to the nug in Obsidian, or `north star missing!`.
 
@@ -269,11 +270,11 @@ Check: `TestScenarioShipRefusesUnreviewed`, `TestScenarioBannerRules` and `TestS
 - A check that fails or returns something unexpected is unknown: never usable, and it benches no one.
 - Claude, as the pre-push review (R26) or a Claude review, is always free.
 
-The banner MUST read the last check and call no vendor. It MUST say once when a bot is benched or its check is unknown, with the cause and what to do. No check spends money, changes a vendor setting or prints a key.
+The banner MUST read the last check and call no vendor. The session's context MUST say when a bot is benched or its check is unknown, with the cause and what to do, on every banner while it holds (R12). No check spends money, changes a vendor setting or prints a key.
 
 So that: "cost": no ask goes to a benched or silent bot.
 
-Check: `TestScenarioSweepPassesOverSilentCopilot`, `TestBenchNotices`, `TestCubicQuota`, `TestBotNotesOnce`, `TestScenarioBannerBotOnce`, `TestScenarioSweepBenchesOnQuota`, `TestScenarioSweepBenchesOnLimitNotice`, `TestScenarioSweepPassesOverSilentBot`, `TestScenarioSweepAsksWhenQuotaUnknown`, and `TestScenarioSweepAsksCubicWhenItsKeyFails`.
+Check: `TestScenarioSweepPassesOverSilentCopilot`, `TestBenchNotices`, `TestCubicQuota`, `TestBotNotes`, `TestScenarioBannerAsideForAgent`, `TestScenarioSweepBenchesOnQuota`, `TestScenarioSweepBenchesOnLimitNotice`, `TestScenarioSweepPassesOverSilentBot`, `TestScenarioSweepAsksWhenQuotaUnknown`, and `TestScenarioSweepAsksCubicWhenItsKeyFails`.
 
 **R35.** Who reviews: Each PR MUST get at most one reviewer: the best one free for its rating.
 
@@ -286,7 +287,7 @@ Bots take turns by PR number among those that qualify, and a bot asked keeps the
 
 So that: "cost": each PR gets one reviewer, the best free for its rating.
 
-Check: `TestScenarioMergeWaitsForClaude`, `TestReviewer`, `TestScenarioShipPostsClaudeReview`, `TestScenarioBannerBotOnce`, `TestScenarioSweepAnswersFindings`, `TestScenarioSweep`, and `TestScenarioSweepAsksCopilot`.
+Check: `TestScenarioMergeWaitsForClaude`, `TestReviewer`, `TestScenarioShipPostsClaudeReview`, `TestScenarioBannerAsideForAgent`, `TestScenarioSweepAnswersFindings`, `TestScenarioSweep`, and `TestScenarioSweepAsksCopilot`.
 
 **R36.** `sdlc --outcomes` MUST show each reviewer's addressed rate and cost per addressed finding over the last 20 merged PRs it reviewed, its escape ratio, and the rework rate by rating. A PR merged without the reviewer its rating called for, because none was free, MUST get a one-line note saying so.
 

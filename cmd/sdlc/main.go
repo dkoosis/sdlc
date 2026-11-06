@@ -191,13 +191,11 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 	}
 	if cli.Hook {
 		shown = short(v, bannerStyle(), <-width)
-		_, more := v.shortNotes()
-		v.ack(more)
 		if tip != "" && unread == nil {
 			_ = markRulesSeen(repo, tip) // the next banner lists only what came after
 		}
 	} else {
-		shown = banner(v, bannerStyle(), <-width) // an agent's lookup leaves each note and rule for dk's session start
+		shown = banner(v, bannerStyle(), <-width) // an agent's lookup leaves each rule for dk's session start
 	}
 	return shown, agent, nil
 }
@@ -284,10 +282,10 @@ type view struct {
 	prs   []pr
 	notes []string
 	next  step
-	then  step                  // a second step, dk's PR when the first is not it, or none
-	stale string                // that this sdlc is an old copy (outdated), or ""
-	rules []ruleChange          // the rules changed on main since dk last looked (rulesSince); dk's banner only
-	ack   func(hidden []string) // marks the bot notes seen but those hidden (reviewNotes)
+	then  step         // a second step, dk's PR when the first is not it, or none
+	stale string       // that this sdlc is an old copy (outdated), or ""
+	rules []ruleChange // the rules changed on main since dk last looked (rulesSince); dk's banner only
+	aside []string     // the bot notes and leftover branches: the agent's to handle, not dk's (dk, 2026-11-05)
 }
 
 // epicView is what the banner shows of the current epic.
@@ -340,16 +338,14 @@ func report(ctx context.Context, star link) (view, error) {
 		s = epicState(actor(ctx), epic, bs)
 	}
 	v.prs = g.prs
-	bots, ack := reviewNotes(v.prs, time.Now())
-	v.ack = ack
+	v.aside = reviewNotes(v.prs, time.Now())
 	s.prs, s.benched, s.red = v.prs, benched(time.Now()), g.red // after reviewNotes benches silences
 	if g.note == "" {
 		readThreads(ctx, s.prs, s.benched)
 	}
-	v.notes = append(v.notes, bots...)
 	v.notes = append(v.notes, <-g.findings...)
 	if n := leftovers(ctx, ".", w.branch); n != "" {
-		v.notes = append(v.notes, n)
+		v.aside = append(v.aside, n)
 	}
 	if found {
 		m, r, b := s.counts()

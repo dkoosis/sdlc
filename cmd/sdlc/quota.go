@@ -82,7 +82,6 @@ func checkQuotas(ctx context.Context, now time.Time) {
 			// the vendor says the bot has quota, so a quota bench ends now,
 			// not at the end of its reset day; a silence bench stays
 			liftBench(q.name)
-			forget(q.name) // a bench, as for silence, is said once all the same
 		}
 		if q.state == stateBenched && q.until > now.Local().Format(benchStamp) {
 			kind := quotaBench
