@@ -40,16 +40,16 @@ type pr struct {
 	Mergeable string `json:"mergeable"`
 	URL       string `json:"url"`
 	// Score is snipe's 0-1 risk score for the diff, nil when it gave none,
-	// and Unscored is why (score, review.go).
+	// and Unscored is why (score, rating.go).
 	Score    *float64 `json:"-"`
 	Unscored string   `json:"-"`
 	// Rating is the rating on the PR's head, "<level>: <why>" (rated,
-	// review.go); "" when the head carries none.
+	// rating.go); "" when the head carries none.
 	Rating string `json:"-"`
-	// Rules is the rules the diff changes, "" for none (rules, review.go).
+	// Rules is the rules the diff changes, "" for none (rules, rules.go).
 	Rules string `json:"-"`
 	// Leaf is whether the diff's edit to the module map only adds leaf
-	// entries, which rate reads like code (leavesOnly, review.go).
+	// entries, which rate reads like code (leavesOnly, rules.go).
 	Leaf bool `json:"-"`
 	// Requested is when a bot asked by review request was last requested,
 	// from the PR's timeline (requested, review.go); zero when unread.
@@ -433,12 +433,12 @@ func why(ctx context.Context, err error) string {
 
 // dkReviews is what a PR touches that only dk reviews: the gate, the
 // always-on hooks and settings, since a hook runs in every session. rate
-// (review.go) reads it. Not SPEC.md or AGENTS.md: there only a changed rule
-// is his (rules, review.go). Not .claude-plugin/: a version bump only carries reviewed
+// (rating.go) reads it. Not SPEC.md or AGENTS.md: there only a changed rule
+// is his (rules, rules.go). Not .claude-plugin/: a version bump only carries reviewed
 // changes. A name ending in "/" is a directory at the root. The module map
 // holds a repo's walls and test ceilings (mnemd); a repo without one is not
 // affected, and a diff that only adds leaf entries to it is rated like code
-// (leavesOnly, review.go).
+// (leavesOnly, rules.go).
 var dkReviews = []string{"CLAUDE.md", ".claude/", "hooks/", "bin/sdlc", "Makefile", ".golangci.yml", ".github/", moduleMap}
 
 // ref is how a line in this repo names p: "#205", or "cc-plugins#205" for a

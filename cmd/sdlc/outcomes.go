@@ -134,7 +134,7 @@ func prLines(prs []pr, rework map[int]string) string {
 	return b.String()
 }
 
-// scored finds the score in a rating's reason (weight, review.go).
+// scored finds the score in a rating's reason (weight, rating.go).
 var scored = regexp.MustCompile(`snipe scores it (\d+\.\d+)`)
 
 // undo is a revert: the PR it reverts, what reverted it and when.
