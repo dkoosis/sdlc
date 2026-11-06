@@ -135,6 +135,14 @@ func TestEscapes(t *testing.T) {
 	if len(fixes) != 1 || !slices.Equal(fixes[0].wrote, []string{"(#1)"}) {
 		t.Fatalf("readFixes = %+v, want #3 to blame #1 alone", fixes)
 	}
+	// A line a split moved to a new file blames the PR that wrote it, not the split.
+	d := "package a\n\nfunc D() string {\n\treturn \"the moved line keeps its author\"\n}\n"
+	commit("feat: d (#8)", map[string]string{"d.go": d})
+	commit("refactor: split (#9)", map[string]string{"d.go": "package a\n", "e.go": d})
+	commit("fix: d (#10)", map[string]string{"e.go": "package a\n\nfunc D() string {\n\treturn \"the moved line keeps its first author\"\n}\n"})
+	if moved, err := readFixes(t.Context(), []pr{{Number: 10}}); err != nil || len(moved) != 1 || !slices.Equal(moved[0].wrote, []string{"(#8)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #10 to blame #8 alone", moved, err)
+	}
 	fixes = append(fixes, fix{number: 5, at: day(1).AddDate(0, 0, 40), wrote: []string{"(#1)"}})
 	by := func(login string) []say {
 		s := say{}
