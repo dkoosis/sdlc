@@ -73,12 +73,8 @@ func beadsClosed(all []bead) map[string]bool {
 		seen := map[string]bool{}
 		for p := b.Parent; p != "" && !seen[p]; p = parent[p] {
 			seen[p] = true
-			if _, ok := done[p]; !ok {
-				done[p] = true
-			}
-			if b.Status != statusClosed {
-				done[p] = false
-			}
+			v, ok := done[p]
+			done[p] = (v || !ok) && b.Status == statusClosed
 		}
 	}
 	return done
@@ -166,9 +162,8 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 	}
 	var skipped []item
 	seen := map[string]bool{}
-	bsC := slices.Concat(st.open, ready)
-	for k := range bsC {
-		b := &bsC[k]
+	for k := range bs {
+		b := &bs[k]
 		if seen[b.ID] || tried[b.ID] {
 			continue
 		}

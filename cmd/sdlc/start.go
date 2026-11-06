@@ -23,21 +23,13 @@ type Start struct {
 }
 
 func (s Start) run(ctx context.Context, out io.Writer) error {
-	dirty, err := command(ctx, "git", "status", "--porcelain", "--untracked-files=no")
+	if leftChanges(ctx, ".") {
+		return errors.New("not started: the checkout has uncommitted changes or is not a git repo")
+	}
+	b, err := readBead(ctx, s.Bead)
 	if err != nil {
 		return err
 	}
-	if dirty != "" {
-		return errors.New("not started: the checkout has uncommitted changes")
-	}
-	var bs []bead
-	if err := bdJSON(ctx, &bs, "show", s.Bead); err != nil {
-		return err
-	}
-	if len(bs) == 0 {
-		return fmt.Errorf("not started: bd has no bead %s", s.Bead)
-	}
-	b := bs[0]
 	if b.Status == statusClosed {
 		return fmt.Errorf("not started: %s is closed", b.ID)
 	}
@@ -141,11 +133,11 @@ func claim(ctx context.Context, b bead) error {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	var bs []bead
-	if err := bdJSON(ctx, &bs, "show", b.ID); err != nil {
+	now, err := readBead(ctx, b.ID)
+	if err != nil {
 		return err
 	}
-	if len(bs) > 0 && bs[0].Status == "in_progress" && sweepGone(bs[0].Assignee) {
+	if now.Status == "in_progress" && sweepGone(now.Assignee) {
 		if _, err := command(ctx, "bd", "update", b.ID, "--status", "open", "--assignee", "", "--force"); err != nil {
 			return err
 		}
