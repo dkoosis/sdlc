@@ -370,8 +370,9 @@ func report(ctx context.Context, star link) (view, error) {
 		}
 	}
 	v.next, v.then = nextStep(s, found, w)
-	for _, b := range bs.open() { // dk's step for each bead whose words wait on him (R44)
-		if do := "approve the words on " + b.ID; needsWords(b) && v.next.do != do {
+	open := bs.open()
+	for i := range open { // dk's step for each bead whose words wait on him (R44)
+		if do := "approve the words on " + open[i].ID; needsWords(open[i]) && v.next.do != do {
 			v.notes = append(v.notes, do)
 		}
 	}
