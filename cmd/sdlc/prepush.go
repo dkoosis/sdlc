@@ -204,7 +204,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 			}
 			fmt.Fprintf(&modes, ", %d with a failing test", failing)
 		}
-		modes.WriteString("\n")
+		modes.WriteString(", via " + viaCLI + "\n")
 	}
 	section = modes.String() + rd.rated() + listed.String() + judged
 	st.Section = section

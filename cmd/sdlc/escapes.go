@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -64,36 +63,23 @@ func reviewers(p pr, rs []remark) []string {
 	return names
 }
 
-// escaped is each reviewer's escape ratio, Capers Jones's defect removal
-// efficiency: its addressed findings (done) over those plus the escapes
-// blamed on PRs it reviewed, with how many PRs it reviewed; last, the
-// escapes on PRs no one reviewed. An escape counts against every reviewer
-// of its PR.
-func escaped(prs []pr, remarks map[int][]remark, done map[string]int, es []escape) string {
-	var b strings.Builder
-	escapes := map[int]int{}
-	for _, e := range es {
-		escapes[e.pr]++
-	}
-	reviewed, missed := map[string]int{}, map[string]int{}
+// noReviewer is the line for the escapes on prs no one reviewed: a reviewer's
+// own escapes are on its line (addressed).
+func noReviewer(prs []pr, remarks map[int][]remark, es []escape) string {
+	missed, n := 0, 0
 	for ip := range prs {
 		p := &prs[ip]
-		names := reviewers(*p, remarks[p.Number])
-		if len(names) == 0 {
-			names = []string{""}
+		if len(reviewers(*p, remarks[p.Number])) > 0 {
+			continue
 		}
-		for _, name := range names {
-			reviewed[name]++
-			missed[name] += escapes[p.Number]
-		}
-	}
-	for _, name := range slices.Sorted(maps.Keys(reviewed)) {
-		if name != "" {
-			fmt.Fprintf(&b, "%s escape ratio: %d addressed of %d, %d escaped, on %d reviewed PRs\n", name, done[name], done[name]+missed[name], missed[name], reviewed[name])
+		n++
+		for _, e := range es {
+			if e.pr == p.Number {
+				missed++
+			}
 		}
 	}
-	fmt.Fprintf(&b, "no reviewer: %d escaped, on %d PRs\n", missed[""], reviewed[""])
-	return b.String()
+	return fmt.Sprintf("no reviewer: %d escaped, on %d PRs\n", missed, n)
 }
 
 // near is whether hs, the old lines a later diff changed in a file, come

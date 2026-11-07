@@ -175,7 +175,7 @@ const fieldBody = "body"
 // p reviewed and the next read posts again; a finding already up may then
 // be posted twice, each copy a thread that gets answered.
 func postReview(ctx context.Context, p pr, rd reading) error {
-	mark := rd.mark + rd.model
+	mark := rd.mark + rd.model + " via " + viaCLI // the path --outcomes reads (markVia)
 	post := func(path string, payload map[string]any) error {
 		payload["commit_id"] = p.Head
 		in, err := json.Marshal(payload)
