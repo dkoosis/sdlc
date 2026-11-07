@@ -27,7 +27,7 @@ var (
 	// waitLoop captures a loop up to its done; selfMatch is a
 	// pgrep -f in it whose pattern does not open with a bracket.
 	waitLoop  = regexp.MustCompile(`(?s)\b(?:until|while|for)\b(.*?)\bdone\b`)
-	loopEnd   = regexp.MustCompile(`(?:break|exit|return)`)
+	loopEnd   = regexp.MustCompile(`\b(?:break|exit|return)\b`)
 	selfMatch = regexp.MustCompile(`\bpgrep\s+(?:-\S+\s+)*?-[A-Za-z]*f[A-Za-z]*\s+["']?[^\[\s"']`)
 )
 
