@@ -35,7 +35,7 @@ room. An escape's sdlc fix edits this in its PR; wrap catches the rest.
 - A retry, resume record or staleness gate that misreads a half-done write.
 - An optional step's error reported as total failure.
 - An early exit that resets others' state or skips a needed side effect.
-- A generated file overwritten without checking it holds the tool's last write; an "edited since" check on the body alone.
+- A generated file overwritten unchecked against the tool's last write; an "edited since" check on the body alone.
 - A cleanup by one rule that drops what another needs; a schema rebuild that erases a table.
 
 ## A rule or a fix that reaches too little
@@ -51,13 +51,13 @@ room. An escape's sdlc fix edits this in its PR; wrap catches the rest.
 - Identity by position or a reused key; a key coarser than its owner; an empty id meaning all; a lookup tied to one harness or a local copy.
 - A figure gated by an unrelated switch; a replay filtering input unlike the code; blame on lines a release rewrites or a split moved.
 - A path that never asks its repo, or hard-codes the tool's own.
-- A readiness check of local settings that ignores the far side.
+- A readiness check of local settings ignoring the far side.
 
 ## Tests that prove less than they seem to
 
-- A test that sleeps, then checks a process is gone.
+- A test that sleeps, then checks a process is gone; one reaching the real home or screen.
 - A new guard that makes an old test pass on its refusal.
-- A changed rule still expected the old way in tests CI skips.
+- A changed rule expected the old way in tests CI skips.
 - A test of the value: the href, not the click; a fake ignoring the real key; skipping the library's schema check.
 
 ## Input, formats and built files
@@ -66,10 +66,10 @@ room. An escape's sdlc fix edits this in its PR; wrap catches the rest.
 - User text passed to a flag-parsing command without `--`.
 - An unquoted shell path; `$([[ -f x ]] && …)` under `set -e`.
 - A hand-written scanner where a parser exists, or knowing one layout; a format's syntax read as one scalar, or a list rebuilt from plain items.
-- A secret written before its file mode is set.
+- A secret written before its mode is set.
 - A schema or lint rule that admits a shape no writer produces.
 - A count with no lower bound; an escape missing the escape character.
-- A check on the resolved path, missing the symlink it should refuse.
+- A check on the resolved path, missing a symlink to refuse.
 - A prefix skip list that misses cases.
 - A built file the format never looks for or lists.
 - A thing reached by path or an unopenable scheme, not its stable id; state migrated field by field.
