@@ -217,7 +217,7 @@ func (s *say) UnmarshalJSON(data []byte) error {
 // PR that changes no code gets no bot.
 func reviewer(p pr, benched map[string]bool) string {
 	level := p.level()
-	if level == levelNone || level == levelHigh && p.codeLines() == 0 && !p.cutsTests() {
+	if level == levelNone || level == levelHigh && p.linesIn(code) == 0 && !p.cutsTests() {
 		return ""
 	}
 	if level == levelHigh || level == levelMedium {
