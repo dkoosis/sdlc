@@ -6,11 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -110,20 +108,10 @@ func readSessions(folder string, now time.Time) sessions {
 	}
 	ts := make([]transcript, len(files))
 	errs := make([]error, len(files))
-	var wg sync.WaitGroup
-	next := make(chan int)
-	for range runtime.NumCPU() {
-		wg.Go(func() {
-			for i := range next {
-				ts[i], errs[i] = readTranscript(files[i])
-			}
-		})
-	}
-	for i := range files {
-		next <- i
-	}
-	close(next)
-	wg.Wait()
+	_ = inParallel(len(files), func(i int) error {
+		ts[i], errs[i] = readTranscript(files[i])
+		return nil
+	})
 	for i, f := range files {
 		if errs[i] != nil {
 			s.unreadable++
