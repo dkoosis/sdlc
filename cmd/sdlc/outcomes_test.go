@@ -83,7 +83,7 @@ func TestOutcomesNorthStar(t *testing.T) {
 	want := "North Star, throughput, dk's attention and cost: no data, no session time in the last 60 days\n" +
 		"North Star, rework: 1 of 1 PRs reworked in the last 30 days; 1 of 2 in the 30 before\n" +
 		"North Star, dk's attention: replies that only confirmed: no data, no reply of dk's in the last 60 days\n" +
-		"North Star, size: 1 lines of Go (none 30 days ago), 0 lines of test Go (none 30 days ago), 1 requirements (none 30 days ago), 5 words of SPEC.md (none 30 days ago), 1 skills (none 30 days ago)\n"
+		"North Star, size: 1 lines of Go code (none 30 days ago), 0 lines of test Go code (none 30 days ago), 1 requirements (none 30 days ago), 5 words of SPEC.md (none 30 days ago), 1 skills (none 30 days ago)\n"
 	if got != want {
 		t.Errorf("starLines =\n%s\nwant\n%s", got, want)
 	}
