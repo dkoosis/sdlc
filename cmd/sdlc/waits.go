@@ -69,7 +69,7 @@ const sweepMerge = "merge"
 var waitRules = [...]waitRule{
 	onNothing: {sweep: sweepMerge, title: true, step: func(p pr, n string, _ bot, _ string) step {
 		why := "CI is green and no review is pending: an agent merges it, unasked, and that makes it live"
-		if strings.HasPrefix(p.weight(), "snipe could not") && p.codeLines() > 0 {
+		if strings.HasPrefix(p.weight(), "snipe could not") && p.linesIn(code) > 0 {
 			why += "; " + p.weight()
 		}
 		return step{stage: stageShip, do: "merge #" + n + ": sdlc merge " + n, why: why}

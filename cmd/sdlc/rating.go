@@ -16,32 +16,17 @@ import (
 // enough; between, to the pre-push review alone. snipe's score is in the
 // reason, as --outcomes records it, but no level turns on it.
 //
-// 2026-10-27, PRs #331-#390: code lines predicted pre-push findings at
-// Spearman +0.45 and rework at +0.23, snipe's score at +0.33 and +0.20, and
-// no PR scored 0.50. Under 25 lines, 0 of 27 reworked, 0.37 findings a PR;
-// 25 to 100, 3 of 16, 1.4 findings, bots adding 0.21; over 100, 3 of 9,
-// 2.6 findings, bots adding 1.1 (dk, "ship line routing").
+// Why these cut-offs: REVIEWERS.md (dk, "ship line routing").
 const (
 	small = 25
 	large = 100
 )
 
-// codeLines is the lines p adds and removes in code.
-func (p pr) codeLines() int {
+// linesIn is the lines p adds and removes in files keep accepts (code, test).
+func (p pr) linesIn(keep func(string) bool) int {
 	n := 0
 	for _, f := range p.Files {
-		if code(f.Path) {
-			n += f.Additions + f.Deletions
-		}
-	}
-	return n
-}
-
-// testLines is the lines p adds and removes in tests (test).
-func (p pr) testLines() int {
-	n := 0
-	for _, f := range p.Files {
-		if test(f.Path) {
+		if keep(f.Path) {
 			n += f.Additions + f.Deletions
 		}
 	}
@@ -60,7 +45,7 @@ func (p pr) weight() string {
 	if _, why, ok := strings.Cut(p.Rating, ": "); ok {
 		return why
 	}
-	lines := " and it changes " + strconv.Itoa(p.codeLines()) + " lines of code"
+	lines := " and it changes " + strconv.Itoa(p.linesIn(code)) + " lines of code"
 	if p.cutsTests() {
 		lines += ", and it deletes test lines"
 	}
@@ -78,7 +63,7 @@ func (p pr) weight() string {
 // for dk that changes code names its score too, so --outcomes can set every
 // score against later fixes.
 func rate(p pr) (level, why string) {
-	lines, cuts := p.codeLines(), p.cutsTests()
+	lines, cuts := p.linesIn(code), p.cutsTests()
 	var what string
 	for _, f := range p.Files {
 		for _, n := range dkReviews {
