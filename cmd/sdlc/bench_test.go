@@ -26,16 +26,16 @@ func TestBenchNotices(t *testing.T) {
 		want       string
 	}{
 		{"cubic names its day", "", pr{Comments: []say{from(cubic.login, cubicSays, now)}},
-			"cubic\t2026-10-23\tcubic can't start this review because your workspace has reached its monthly review limit.\tlimit\n"},
+			"cubic\t2026-10-23\tcubic can't start this review because your workspace has reached its monthly review limit.\n"},
 		{"cubic names none: 7 days from its comment", "", pr{Comments: []say{from(cubic.login, cubicNoDay, now.AddDate(0, 0, -3))}},
-			"cubic\t2026-10-17\t" + cubicNoDay + "\tlimit\n"},
+			"cubic\t2026-10-17\t" + cubicNoDay + "\n"},
 		{"copilot's refusal for quota: the 1st of next month", "", pr{Reviews: []say{from(copilot.login, "Copilot was unable to review this pull request because the user has exceeded their premium request quota.", now)}},
-			"copilot\t2026-11-01\tCopilot was unable to review this pull request because the user has exceeded their premium request quota.\tlimit\n"},
+			"copilot\t2026-11-01\tCopilot was unable to review this pull request because the user has exceeded their premium request quota.\n"},
 		{"anyone else quoting it: no one", "", pr{Comments: []say{from("dkoosis", "> "+cubicSays, now), from(copilot.login, "> "+cubicSays, now)}}, ""},
 		{"a notice whose day has come: no one", "", pr{Comments: []say{from(cubic.login, cubicNoDay, now.AddDate(0, 0, -8))}}, ""},
 		{"a later bench is not shortened", "cubic\t2026-12-01\n", pr{Comments: []say{from(cubic.login, cubicNoDay, now)}}, "cubic\t2026-12-01\n"},
 		{"an earlier one is replaced, others kept", "cubic\t2026-10-14\ncopilot\t2026-10-30\n", pr{Comments: []say{from(cubic.login, cubicNoDay, now)}},
-			"copilot\t2026-10-30\t\tlimit\ncubic\t2026-10-20\t" + cubicNoDay + "\tlimit\n"},
+			"copilot\t2026-10-30\t\ncubic\t2026-10-20\t" + cubicNoDay + "\n"},
 	}
 	for _, tt := range tests {
 		dir := t.TempDir()

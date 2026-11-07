@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"go/ast"
 	"go/parser"
 	gotoken "go/token"
@@ -167,59 +166,36 @@ func TestAwaits(t *testing.T) {
 	}
 }
 
-// The banner says when a bot is benched, by its vendor or its notice or
-// its silence on a PR, so a bot that stops reviewing is seen the same day;
-// a silence no sweep has benched yet is said all the same.
+// The banner says when a bot is benched by its notice, so a bot that stops
+// reviewing is seen the same day; a silence on a PR is no note and no bench.
 func TestReviewNotes(t *testing.T) {
 	rotating(t)
-	dir := t.TempDir()
-	t.Setenv("XDG_STATE_HOME", dir)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	now := time.Date(2026, 10, 12, 12, 0, 0, 0, time.Local)
-	medium := pr{Number: 6, Score: new(0.3), Files: []file{{Path: "cmd/x.go", Additions: 60}}}
-	asked := func(ago time.Duration, more ...say) pr {
-		p := medium
-		ask := by("dkoosis", cubic.ask)
-		ask.At = now.Add(-ago)
-		p.Comments = append([]say{ask}, more...)
-		return p
+	quiet := pr{Number: 6, Score: new(0.3), Files: []file{{Path: "cmd/x.go", Additions: 60}}}
+	ask := by("dkoosis", cubic.ask)
+	ask.At = now.Add(-3 * time.Hour)
+	quiet.Comments = []say{ask}
+	if got := silences(quiet, now); !slices.Equal(got, []string{"cubic"}) {
+		t.Errorf("silences: got %q", got)
 	}
-	if got := reviewNotes([]pr{medium, asked(10 * time.Minute)}, now); len(got) != 0 {
-		t.Errorf("not asked, or asked within 20 minutes: got %q", got)
+	if got := reviewNotes(now); len(got) != 0 || benched(now)["cubic"] {
+		t.Errorf("a silence noted or benched: got %q", got)
 	}
-	got := reviewNotes([]pr{asked(3*time.Hour, by(cubic.login, "<!-- x -->\nYou have used your monthly review quota.\nUpgrade."))}, now)
-	if want := `cubic benched until 2026-10-12 13:20 (has not reviewed #6 since it was asked on Oct 12 at 09:00; it said "You have used your monthly review quota."): sdlc asks the next bot in turn until then`; len(got) != 1 || got[0] != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-	if !benched(now)["cubic"] {
-		t.Error("the banner said cubic is benched but did not bench it, so the next step still routes PRs to it")
-	}
-	must(t, os.Remove(benchFile()))
-	// The silence is noted while its bench holds: an hour later, and once a
-	// sweep has benched the bot for it.
-	quiet := asked(3 * time.Hour)
-	if got := reviewNotes([]pr{quiet}, now); len(got) != 1 {
-		t.Errorf("first banner: got %q", got)
-	}
-	benchSilences(quiet, now)
-	if got := reviewNotes(nil, now.Add(time.Hour)); len(got) != 1 {
-		t.Errorf("an hour later, benched as the banner said: got %q", got)
-	}
-	must(t, os.Remove(benchFile()))
-	if err := os.WriteFile(benchFile(), []byte("cubic\t2026-10-23\ncopilot\t2026-10-01\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	got = reviewNotes(nil, now)
+	must(t, os.MkdirAll(stateDir(), 0o755))
+	must(t, os.WriteFile(benchFile(), []byte("cubic\t2026-10-23\ncopilot\t2026-10-01\n"), 0o644))
+	got := reviewNotes(now)
 	if len(got) != 1 || !strings.HasPrefix(got[0], "cubic benched until 2026-10-23: it resumes then") {
 		t.Errorf("benched: got %q", got)
 	}
 	rotation = nil
-	if got = reviewNotes(nil, now); len(got) != 1 || got[0] != "cubic benched until 2026-10-23: sdlc asks no bot" {
+	if got = reviewNotes(now); len(got) != 1 || got[0] != "cubic benched until 2026-10-23: sdlc asks no bot" {
 		t.Errorf("no bot in the rotation: got %q", got)
 	}
 }
 
-// A bot's bench or broken check is noted on every banner while its cause
-// holds, and nothing records what was shown (sdlc-kmjg.5).
+// A bot's bench is noted on every banner while it holds, and nothing
+// records what was shown (sdlc-kmjg.5).
 func TestBotNotes(t *testing.T) {
 	rotating(t)
 	dir := t.TempDir()
@@ -227,13 +203,11 @@ func TestBotNotes(t *testing.T) {
 	now := time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
 	must(t, os.MkdirAll(filepath.Join(dir, "sdlc"), 0o755))
 	must(t, os.WriteFile(filepath.Join(dir, "sdlc", "benched.tsv"), []byte("cubic\t2026-10-23\tmonthly limit\n"), 0o644))
-	must(t, os.WriteFile(filepath.Join(dir, "sdlc", "quota.tsv"), []byte("cubic\tusable\t\tplus plan, under its limit\t2026-10-12T11:00:00Z\ncopilot\tunknown\t\tgh api /copilot_internal/user: HTTP 500\t2026-10-12T11:00:00Z\n"), 0o644))
 	want := []string{
 		"cubic benched until 2026-10-23 (monthly limit): it resumes then, or sooner with flex capacity or credits on its plan at https://www.cubic.dev/settings/billing",
-		"copilot's quota check broke (gh api /copilot_internal/user: HTTP 500): sdlc still asks it, and a limit notice in its reply on a PR still benches it",
 	}
 	for _, at := range []string{"first", "again"} {
-		if got := reviewNotes(nil, now); !slices.Equal(got, want) {
+		if got := reviewNotes(now); !slices.Equal(got, want) {
 			t.Errorf("%s:\n got %q\nwant %q", at, got, want)
 		}
 	}
@@ -242,20 +216,15 @@ func TestBotNotes(t *testing.T) {
 	}
 }
 
-// REVIEWERS.md quotes each bot's limit notice as the code matches it, and
-// names the vendor call that reads its quota.
-func TestReviewersNamesQuotaAndNotice(t *testing.T) {
+// REVIEWERS.md quotes each bot's limit notice as the code matches it.
+func TestReviewersNamesNotice(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "REVIEWERS.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	doc := string(data)
-	want := make([]string, 0, 5)
-	want = append(want, "get_subscription", cubicMCP, "gh api /copilot_internal/user")
 	for _, b := range []bot{cubic, copilot} {
-		want = append(want, "`"+strings.ReplaceAll(b.limit.String(), "|", `\|`)+"`")
-	}
-	for _, w := range want {
+		w := "`" + strings.ReplaceAll(b.limit.String(), "|", `\|`) + "`"
 		if !strings.Contains(doc, w) {
 			t.Errorf("REVIEWERS.md does not name %s", w)
 		}
@@ -266,17 +235,11 @@ func TestReviewersNamesQuotaAndNotice(t *testing.T) {
 const dkHigh = "high: it changes Makefile, which only dk reviews"
 
 // A bot is one value: added to bots, it is named by its login and alias,
-// asked, priced, sent to its page, given its reset day
-// and its quota checked, with no other edit (sdlc-syni).
+// asked, priced, sent to its page and given its reset day, with no other
+// edit (sdlc-syni).
 func TestOneBotValue(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	read := false
 	surmado := bot{name: "surmado", login: "surmado-ai", alias: "Surmado", ask: "@surmado review",
-		limit: regexp.MustCompile(`surmado is out`), page: "https://surmado.example/usage", fee: 5, monthly: true,
-		read: func(_ context.Context, b bot, now time.Time) quota {
-			read = true
-			return quota{name: b.name, state: "usable", at: now}
-		}}
+		limit: regexp.MustCompile(`surmado is out`), page: "https://surmado.example/usage", fee: 5, monthly: true}
 	old := bots
 	bots = append(slices.Clip(bots), surmado)
 	t.Cleanup(func() { bots = old })
@@ -288,11 +251,6 @@ func TestOneBotValue(t *testing.T) {
 	}
 	if got := surmado.until("", time.Date(2026, 10, 20, 9, 0, 0, 0, time.Local)); got != "2026-11-01" {
 		t.Errorf("a monthly bot's notice with no day: got %s, want the 1st", got)
-	}
-	checkQuotas(t.Context(), time.Now())
-	data, _ := os.ReadFile(quotaFile())
-	if !read || !strings.Contains(string(data), "surmado\tusable") || !strings.Contains(string(data), surmado.page) {
-		t.Errorf("its quota was not checked:\n%s", data)
 	}
 }
 

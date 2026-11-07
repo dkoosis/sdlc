@@ -24,14 +24,14 @@ func rulesSeenFile() string {
 }
 
 // benchFile is the record of who is out of budget, a line
-// "name<TAB>until<TAB>why<TAB>kind" each, written by sdlc when a bot says so
-// (benchNotices); a line without why or kind still reads (oldKind). It is outside the plugin,
+// "name<TAB>until<TAB>why" each, written by sdlc when a bot says so
+// (benchNotices); a line without why still reads. It is outside the plugin,
 // whose files every update replaces.
 func benchFile() string {
 	return filepath.Join(stateDir(), "benched.tsv")
 }
 
-// stateDir is where sdlc keeps its state: the bench, the quotas, the logs.
+// stateDir is where sdlc keeps its state: the bench, the logs.
 func stateDir() string {
 	dir := os.Getenv("XDG_STATE_HOME")
 	if dir == "" {
@@ -78,15 +78,6 @@ func firstLine(s string, n int) string {
 	return clip(s, n+1) // n runes and the …
 }
 
-// quotaFile is the record of each vendor read, a line
-// "name<TAB>state<TAB>until<TAB>why<TAB>read at<TAB>used<TAB>resets<TAB>usage page<TAB>window"
-// each, beside benchFile; window is the length in whole seconds of the
-// window used and resets describe, empty when unknown. The banner reads these files, never a vendor;
-// glance draws them.
-func quotaFile() string {
-	return filepath.Join(stateDir(), "quota.tsv")
-}
-
 // reviewPath is the file under the state directory where the review of
 // branch keeps what ext names: its log, or ship's count of its first read.
 func reviewPath(branch, ext string) string {
@@ -109,11 +100,6 @@ func sweepLog(name string) string {
 // repo's git common dir and a session, ending in ext.
 func watchPath(key, ext string) string {
 	return filepath.Join(stateDir(), "watch", strings.ReplaceAll(strings.Trim(key, "/"), "/", "-")+ext)
-}
-
-// statePath is elem joined under stateDir; with none, stateDir itself.
-func statePath(elem ...string) string {
-	return filepath.Join(append([]string{stateDir()}, elem...)...)
 }
 
 // lockPath is the file start's lock named name takes.

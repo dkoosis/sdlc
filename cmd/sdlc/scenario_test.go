@@ -23,7 +23,7 @@ import (
 
 // One scenario per command, for the wiring no unit test reaches: the built
 // sdlc runs in a scratch world of real git with an origin and real bd, with
-// fakes for gh, curl, keyring, snipe, loto and mnemd ahead on PATH that answer from canned files and
+// fakes for gh, snipe, loto and mnemd ahead on PATH that answer from canned files and
 // log what they were asked. The sweep's builder is a stub claude. Each
 // world runs the real bd about 30 times, so a scenario takes about 10s:
 // make check runs go test -short, which skips them, and make audit runs them.
@@ -49,10 +49,9 @@ func TestMain(m *testing.M) {
 	if err == nil {
 		err = os.WriteFile(gitConfig, []byte("[user]\nname=a\nemail=a@b\n[init]\ndefaultBranch=main\n[commit]\ngpgsign=false\n[core]\nhooksPath=/dev/null\n[gc]\nauto=0\n[maintenance]\nauto=false\n"), 0o644)
 	}
-	// No test reaches this machine's HOME, claude, gh or keyring: freshen
-	// would update its plugins, and the quota reads wait on the network.
-	// A test fakes the ones it reads.
-	for name, script := range map[string]string{"claude": noPlugins, "gh": "exit 1", "keyring": "exit 1"} {
+	// No test reaches this machine's HOME, claude or gh: freshen would
+	// update its plugins. A test fakes the ones it reads.
+	for name, script := range map[string]string{"claude": noPlugins, "gh": "exit 1"} {
 		if err == nil {
 			err = linkFake(dir, name, script)
 		}
@@ -122,7 +121,6 @@ case "$1 $2" in
 "api --paginate") n=${4#*/pulls/}; f=${4##*/}-${n%%/*};;
 "api -H") f=diff-${4##*/};;
 "api repos/"*/statuses) [ ! -e "$WORLD/gh/rating-fails" ] || exit 1; [ -e "$WORLD/gh/rating-fails.next" ] && mv "$WORLD/gh/rating-fails.next" "$WORLD/gh/rating-fails"; cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
-"api /copilot_internal/user") [ -e "$WORLD/hang" ] && sleep 30; f=copilot; [ -e "$WORLD/gh/copilot" ] || { echo 'HTTP 500' >&2; exit 1; };;
 "api repos/"*/statuses/*) [ -e "$WORLD/gh/slow" ] && sleep 2.5; exit 0;;
 "api repos/"*/compare/*) cat "$WORLD/gh/behind-${2##*...}" 2>/dev/null || cat "$WORLD/gh/behind" 2>/dev/null || echo 0; exit 0;;
 *) exit 0;;
@@ -130,14 +128,6 @@ esac
 cat "$WORLD/gh/$f" 2>/dev/null || echo '[]'`,
 	"snipe": `[ "$1" = risk ] && echo '{"results":[{"score":0,"degraded":false}]}'
 exit 0`,
-	"curl": `echo "$*" >> "$WORLD/curl.log"
-[ -e "$WORLD/hang" ] && sleep 30
-f=usage
-case "$*" in *cubic.dev*) f=cubic; case "$*" in *'"method":"initialize"'*) f=cubic-init;; *notifications/initialized*) f=cubic-ack;; esac;; esac
-grep -q '^Authorization: Bearer ' && [ -e "$WORLD/curl/$f" ] || { echo 'curl: (22) The requested URL returned error: 401' >&2; exit 22; }
-cat "$WORLD/curl/$f"`,
-	"keyring": `[ "$*" = "get --raw sdlc cubic" ] && [ -e "$WORLD/keyring" ] || exit 3
-cat "$WORLD/keyring"`,
 	"loto": `[ "$1" = doctor ] || exit 0
 echo "⚠ enforcement-stats since=24h0m0s ref_refused=0"
 echo "✗ guard=pre-commit-gate unreachable reason=hooksPath-foreign"
@@ -224,6 +214,52 @@ func must(t *testing.T, err error) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// fakeBins puts each script in dir as an executable named for it, and puts
+// dir first on PATH.
+func fakeBins(t *testing.T, dir string, scripts map[string]string) {
+	t.Helper()
+	for name, script := range scripts {
+		fakeBin(t, dir, name, script)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+}
+
+// fakeBin puts a shell script in dir as an executable named name.
+func fakeBin(t *testing.T, dir, name, script string) {
+	t.Helper()
+	must(t, linkFake(dir, name, script))
+}
+
+// linkFake puts script in dir as a hidden body, and links dir/name to one
+// shell that sources the body named for how it was called. macOS scans an
+// executable the first time it runs, up to half a second under load, so the
+// fakes share one, scanned once per machine.
+func linkFake(dir, name, script string) error {
+	link := filepath.Join(dir, name)
+	body := filepath.Join(filepath.Dir(link), "."+filepath.Base(link))
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(body, []byte(script+"\n"), 0o644); err != nil {
+		return err
+	}
+	// one left by another run is reused only if it is this shell
+	shell, src := filepath.Join(os.TempDir(), "sdlc-fake"), "#!/bin/sh\n. \"${0%/*}/.${0##*/}\"\n"
+	if have, err := os.ReadFile(shell); err != nil || string(have) != src {
+		tmp := fmt.Sprintf("%s.%d", shell, os.Getpid())
+		if err := os.WriteFile(tmp, []byte(src), 0o755); err != nil {
+			return err
+		}
+		if err := os.Rename(tmp, shell); err != nil {
+			return err
+		}
+	}
+	if err := os.Remove(link); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return os.Symlink(shell, link)
 }
 
 // write puts content at path in the world; a relative path is under dir.
@@ -2542,10 +2578,10 @@ exit 0`)
 	}
 }
 
-// A silent Copilot is benched like the other bots: PR #5, Copilot's turn,
-// requested three hours ago with no review, gets the turn of the bots left
-// asked by the sweep, and the banner names the bench; the ask's time is
-// the timeline's review request (sdlc-sow.15, sdlc-sow.31).
+// A silent Copilot is passed over like the other bots: PR #5, Copilot's
+// turn, requested three hours ago with no review, gets the turn of the bots
+// left asked by the sweep, and nothing is benched; the ask's time is the
+// timeline's review request (sdlc-sow.15, sdlc-sow.31).
 func TestScenarioSweepPassesOverSilentCopilot(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
@@ -2557,14 +2593,14 @@ exit 0`)
 	w.write("gh/pr-view-5", p)
 	w.write("gh/requested", time.Now().Add(-3*time.Hour).UTC().Format(time.RFC3339)+"\n")
 	got, err := w.sdlc("", "sweep", "-t", "0")
-	if err != nil || !strings.HasPrefix(got, "#5 feat: x: copilot benched until ") || !strings.Contains(got, "; asked cubic: ") {
+	if err != nil || !strings.HasPrefix(got, "#5 feat: x: asked cubic: ") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if c := w.calls(); !strings.Contains(c, "pr comment 5 --body "+cubic.ask) || strings.Contains(c, "--add-reviewer") {
 		t.Errorf("the sweep did not ask cubic, or asked copilot again; calls:\n%s", c)
 	}
-	if got, _ := w.sdlc(""); !strings.Contains(got, "(has not reviewed #5 since it was asked on ") {
-		t.Errorf("the banner does not name copilot's bench:\n%s", got)
+	if _, err := os.Stat(w.dir + "/state/sdlc/benched.tsv"); err == nil {
+		t.Error("copilot's silence wrote a bench")
 	}
 }
 
@@ -2639,16 +2675,17 @@ func TestScenarioSweepWaitsForChecksToShow(t *testing.T) {
 	}
 }
 
-// A sweep benches a silent bot: PR #3, cubic's turn, whose bot was asked
-// three hours ago with no review, gets the turn of the bots left, copilot,
-// asked, and cubic is benched to the day after the ask; one asked an hour
-// ago is waited on (sdlc-sow.4, sdlc-sow.31).
+// A sweep passes over a silent bot: PR #3, cubic's turn, whose bot was
+// asked three hours ago with no review, gets the turn of the bots left,
+// copilot, asked, and benched.tsv gets no line; one asked ten minutes ago is
+// waited on (sdlc-sow.4, sdlc-sow.31).
 func TestScenarioSweepPassesOverSilentBot(t *testing.T) {
 	for name, tt := range map[string]struct {
 		ago  time.Duration
 		want string
 	}{
-		"asked 3h ago": {3 * time.Hour, "#3 feat: x: cubic benched until "},
+		"asked 3h ago":  {3 * time.Hour, "#3 feat: x: asked copilot: "},
+		"asked 10m ago": {10 * time.Minute, "#3 feat: x: "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -2666,8 +2703,8 @@ func TestScenarioSweepPassesOverSilentBot(t *testing.T) {
 			if asked := strings.Contains(w.calls(), "pr edit 3 --add-reviewer @copilot"); asked != (tt.ago > overdue) {
 				t.Errorf("copilot asked: %v; calls:\n%s", asked, w.calls())
 			}
-			if data, _ := os.ReadFile(w.dir + "/state/sdlc/benched.tsv"); strings.HasPrefix(string(data), "cubic\t") != (tt.ago > overdue) {
-				t.Errorf("cubic benched: %q", data)
+			if _, err := os.Stat(w.dir + "/state/sdlc/benched.tsv"); err == nil {
+				t.Error("cubic's silence wrote a bench")
 			}
 		})
 	}
@@ -2756,7 +2793,7 @@ func TestScenarioSweepBenchesOnLimitNotice(t *testing.T) {
 	if want := "#6 feat: x: cubic benched until 2999-10-23; asked copilot: "; err != nil || !strings.HasPrefix(got, want) {
 		t.Fatalf("got %v\n%s\nwant %q", err, got, want)
 	}
-	if data, _ := os.ReadFile(w.dir + "/state/sdlc/benched.tsv"); string(data) != "cubic\t2999-10-23\tcubic can't start this review because your workspace has reached its monthly review limit.\tlimit\n" {
+	if data, _ := os.ReadFile(w.dir + "/state/sdlc/benched.tsv"); string(data) != "cubic\t2999-10-23\tcubic can't start this review because your workspace has reached its monthly review limit.\n" {
 		t.Errorf("bench file: %q", data)
 	}
 	if c := w.calls(); !strings.Contains(c, "pr edit 6 --add-reviewer @copilot") {
@@ -3691,199 +3728,15 @@ func TestScenarioWrapTidyRemovesFreeWorktrees(t *testing.T) {
 	}
 }
 
-// token is the faked key, which nothing may print or write.
-const token = "tok-SECRET-123"
-
-// noToken fails t if the output or any file sdlc writes or logs holds token.
-func (w *world) noToken(out string) {
-	w.t.Helper()
-	for _, f := range []string{"state/sdlc/benched.tsv", "state/sdlc/quota.tsv", "gh.log", "curl.log"} {
-		if b, _ := os.ReadFile(w.dir + "/" + f); strings.Contains(string(b), token) {
-			w.t.Errorf("%s holds the token:\n%s", f, b)
-		}
-	}
-	if strings.Contains(out, token) {
-		w.t.Errorf("the output holds the token:\n%s", out)
-	}
-}
-
-// cubicFakes are the world's files for a cubic that answers with dk's key
-// and whose get_subscription gives sub as its structuredContent.
-func cubicFakes(sub string) map[string]string {
-	return map[string]string{
-		"keyring":         "cbk_" + token,
-		"curl/cubic-init": "HTTP/2 200\r\nmcp-session-id: s-1\r\n\r\nevent: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n",
-		"curl/cubic-ack":  "HTTP/2 202\r\n\r\n",
-		"curl/cubic":      "HTTP/2 200\r\ncontent-type: text/event-stream\r\n\r\nevent: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"structuredContent\":" + sub + "}}\n",
-	}
-}
-
-// A vendor that says a bot is out of quota benches it before it is asked:
-// cubic past its review lines until its reset; the PR goes to the next bot
-// in turn (sdlc-sow.5). TestCopilotQuota holds the other.
-func TestScenarioSweepBenchesOnQuota(t *testing.T) {
-	for name, tt := range map[string]struct {
-		pr          int
-		fakes       map[string]string
-		want, bench string
-	}{
-		"cubic": {4, cubicFakes(`{"plan":"team","status":"active","reviewUsage":{"used":41352,"limit":40000,"resetsAt":"2999-10-23T00:00:00Z"},"flexCapacity":{"enabled":false,"hasFailedPayment":false}}`),
-			"#4 feat: x: asked copilot: ", "cubic\t" + time.Date(2999, 10, 23, 0, 0, 0, 0, time.UTC).Local().Add(24*time.Hour-time.Nanosecond).Format(time.DateOnly) + "\tteam plan: 41352 of 40000 review lines used until " + time.Date(2999, 10, 23, 0, 0, 0, 0, time.UTC).Local().Format(time.RFC3339) + "\tquota\n"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			w := newWorld(t)
-			w.epic()
-			w.branch()
-			for f, reply := range tt.fakes {
-				w.write(f, reply)
-			}
-			w.write("gh/rating", "high: snipe scores it 0.50 and it changes 60 lines of code")
-			w.write("gh/pr-list-open", fmt.Sprintf(`[{"number":%d,"isDraft":false}]`, tt.pr))
-			p := strings.Replace(pull(tt.pr, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
-			w.write(fmt.Sprintf("gh/pr-view-%d", tt.pr), p)
-			got, err := w.sdlc("", "sweep", "-t", "0")
-			if err != nil || !strings.HasPrefix(got, tt.want) {
-				t.Fatalf("got %v\n%s\nwant %q", err, got, tt.want)
-			}
-			if data, _ := os.ReadFile(w.dir + "/state/sdlc/benched.tsv"); string(data) != tt.bench {
-				t.Errorf("bench file: %q, want %q", data, tt.bench)
-			}
-			w.cubicCalls()
-			w.noToken(got)
-			banner, _ := w.sdlc("")
-			w.noToken(banner)
-		})
-	}
-}
-
-// A vendor read that fails records unknown, with why, benches no one, and
-// the bot is asked all the same; the token is never printed or written.
-// TestCopilotQuota holds a read that hangs or gives JSON without its fields.
-func TestScenarioSweepAsksWhenQuotaUnknown(t *testing.T) {
-	for name, tt := range map[string]struct {
-		copilot, why string
-	}{
-		"error": {"", "HTTP 500"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			w := newWorld(t)
-			w.epic()
-			w.branch()
-			switch tt.copilot {
-			case "":
-			default:
-				w.write("gh/copilot", tt.copilot)
-			}
-			w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.5,"degraded":false}]}'
-exit 0`)
-			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
-			w.write("gh/pr-view-5", pullHigh(5, ""))
-			got, err := w.sdlc("", "sweep", "-t", "0")
-			if err != nil || !strings.HasPrefix(got, "#5 feat: x: asked copilot: ") {
-				t.Fatalf("got %v\n%s", err, got)
-			}
-			data, _ := os.ReadFile(w.dir + "/state/sdlc/quota.tsv")
-			lines := strings.Split(string(data), "\n")
-			if len(lines) != 4 || !strings.HasPrefix(lines[1], "copilot\tunknown\t\t") || !strings.Contains(lines[1], tt.why) || !strings.HasPrefix(lines[2], "claude\tunknown\t\t") {
-				t.Errorf("quota file:\n%s", data)
-			}
-			if _, err := os.Stat(w.dir + "/state/sdlc/benched.tsv"); err == nil {
-				t.Error("an unknown quota benched a bot")
-			}
-			w.noToken(got)
-		})
-	}
-}
-
-// cubic's check sends no tool but get_subscription, after initialize, with
-// the session cubic gave it: the same key can call tools that spend money.
-func (w *world) cubicCalls() {
-	w.t.Helper()
-	b, _ := os.ReadFile(w.dir + "/curl.log")
-	for line := range strings.Lines(string(b)) {
-		if !strings.Contains(line, "cubic.dev") {
-			continue
-		}
-		_, body, _ := strings.Cut(line, "--data ")
-		var call struct {
-			Method string `json:"method"`
-			Params struct {
-				Name string `json:"name"`
-			} `json:"params"`
-		}
-		body = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(body), "https://www.cubic.dev/api/mcp"))
-		if err := json.Unmarshal([]byte(body), &call); err != nil {
-			w.t.Errorf("cubic was sent %q: %v", line, err)
-			continue
-		}
-		switch call.Method + " " + call.Params.Name {
-		case "initialize ", "notifications/initialized ", "tools/call list_organizations", "tools/call get_subscription":
-		default:
-			w.t.Errorf("cubic was sent %s %s", call.Method, call.Params.Name)
-		}
-	}
-}
-
-// With a dead key, cubic's read records unknown with what to do, and cubic
-// is asked all the same (sdlc-sow.10); TestCubicNoKey holds the others.
-func TestScenarioSweepAsksCubicWhenItsKeyFails(t *testing.T) {
-	for name, tt := range map[string]struct {
-		fakes map[string]string
-		why   string
-	}{
-		"dead key": {map[string]string{"keyring": "cbk_" + token}, "the key is dead: make a new one at cubic.dev"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			w := newWorld(t)
-			w.epic()
-			w.branch()
-			for f, reply := range tt.fakes {
-				w.write(f, reply)
-			}
-			w.write("gh/rating", "high: snipe scores it 0.50 and it changes 60 lines of code")
-			w.write("gh/pr-list-open", `[{"number":4,"isDraft":false}]`)
-			w.write("gh/pr-view-4", strings.Replace(pull(4, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1))
-			got, err := w.sdlc("", "sweep", "-t", "0")
-			if err != nil || !strings.HasPrefix(got, "#4 feat: x: asked cubic: ") {
-				t.Fatalf("got %v\n%s", err, got)
-			}
-			data, _ := os.ReadFile(w.dir + "/state/sdlc/quota.tsv")
-			if !strings.HasPrefix(string(data), "cubic\tunknown\t\t"+tt.why) {
-				t.Errorf("quota file:\n%s", data)
-			}
-			w.cubicCalls()
-			w.noToken(got)
-		})
-	}
-}
-
-// The banner reads no vendor: with every vendor hanging it asks neither.
-// The fakes log a call before they hang, so the logs prove it; the time
-// would not, as bd alone can take most of the source deadline on CI.
-func TestScenarioBannerReadsNoVendor(t *testing.T) {
-	w := newWorld(t)
-	w.epic()
-	w.write("hang", "")
-	got, err := w.sdlc("")
-	if err != nil {
-		t.Fatalf("%v\n%s", err, got)
-	}
-	if _, err := os.Stat(w.dir + "/curl.log"); err == nil || strings.Contains(w.calls(), "copilot_internal") {
-		t.Errorf("the banner asked a vendor; gh calls:\n%s", w.calls())
-	}
-	w.noToken(got)
-}
-
 // With a bot benched and a worktree holding unpushed commits, the banner
 // dk is shown names neither and the session's context names both, on every
 // session start, and nothing records what was shown (sdlc-kmjg.5). With no
-// bot benched and every check usable it says nothing of bots (sdlc-sow.6).
+// bot benched it says nothing of bots (sdlc-sow.6).
 func TestScenarioBannerAsideForAgent(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
-	w.write("state/sdlc/quota.tsv", "copilot\tusable\t\tindividual plan, 300 premium requests left\t2999-01-01T00:00:00Z\n")
 	if quiet, err := w.sdlc(""); err != nil || strings.Contains(quiet, "cubic") || strings.Contains(quiet, "copilot") {
-		t.Errorf("every bot usable: %v\n%s", err, quiet)
+		t.Errorf("no bot benched: %v\n%s", err, quiet)
 	}
 	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\n")
 	w.git("worktree", "add", "-q", w.dir+"/held", "-b", "held", "main")
@@ -3901,11 +3754,6 @@ func TestScenarioBannerAsideForAgent(t *testing.T) {
 	}
 	if _, err := os.Stat(w.dir + "/state/sdlc/seen.tsv"); !os.IsNotExist(err) {
 		t.Errorf("seen.tsv written: %v", err)
-	}
-	// a silent bench passes the PR to the next bot in turn
-	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-21\tits read of #6 failed\tsilent\n")
-	if _, agent := w.hook(); !strings.Contains(agent, "cubic benched until 2999-10-21 (its read of #6 failed): sdlc asks the next bot in turn until then") {
-		t.Errorf("a silent bench:\n%s", agent)
 	}
 }
 
@@ -3994,39 +3842,6 @@ func TestScenarioBannerStranded(t *testing.T) {
 	want := "Not shipped: " + w.dir + "/held on held: commits not on GitHub: 1, files changed: 1, last commit"
 	if err != nil || !strings.Contains(report, want) || strings.Contains(report, w.dir+"/clean on") {
 		t.Errorf("a stranded worktree: %v\n%s\nwant %q, and no word of the clean one", err, report, want)
-	}
-}
-
-// overdue is PR #3 on the banner's list, with cubic asked at each of ats
-// and no review.
-func (w *world) overdue(ats ...time.Time) {
-	w.t.Helper()
-	asks := make([]string, 0, len(ats))
-	for _, at := range ats {
-		asks = append(asks, fmt.Sprintf(`{"author":{"login":"dkoosis"},"body":%q,"createdAt":%q}`, cubic.ask, at.UTC().Format(time.RFC3339)))
-	}
-	w.write("gh/pr-list-open", "["+strings.TrimSuffix(pull(3, ""), "}")+`,"comments":[`+strings.Join(asks, ",")+"]}]")
-}
-
-// silent is the banner's line for cubic's silence on #3 since at.
-func silent(at time.Time) string {
-	return "has not reviewed #3 since it was asked on " + at.Local().Format("Jan 2 at 15:04")
-}
-
-// The agent's banner names a bot's silence, and when the bot is asked anew
-// it names the last ask: the wait runs from there (sdlc-sow.17).
-func TestScenarioBannerReAsk(t *testing.T) {
-	w := newWorld(t)
-	w.epic()
-	first := time.Now().Add(-3 * time.Hour)
-	w.overdue(first)
-	if got, err := w.start(); err != nil || !strings.Contains(got, silent(first)) {
-		t.Fatalf("first banner: %v\n%s", err, got)
-	}
-	again := time.Now().Add(-time.Hour)
-	w.overdue(first, again)
-	if got, err := w.start(); err != nil || !strings.Contains(got, silent(again)) {
-		t.Errorf("asked anew: %v\n%s", err, got)
 	}
 }
 

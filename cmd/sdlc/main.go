@@ -337,8 +337,8 @@ func report(ctx context.Context, star link) (view, error) {
 		s = epicState(actor(ctx), epic, bs)
 	}
 	v.prs = g.prs
-	v.aside = reviewNotes(v.prs, time.Now())
-	s.prs, s.elsewhere, s.benched, s.red = v.prs, g.elsewhere, benched(time.Now()), g.red // after reviewNotes benches silences
+	v.aside = reviewNotes(time.Now())
+	s.prs, s.elsewhere, s.benched, s.red = v.prs, g.elsewhere, benched(time.Now()), g.red
 	for i := range s.prs {
 		s.prs[i].Unreplayed, _ = unreplayed(ctx, s.prs[i], bs.all)
 	}

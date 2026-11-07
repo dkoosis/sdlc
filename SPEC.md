@@ -176,7 +176,7 @@ Check: `TestScenarioWrapListsEscapes`.
 - At session start, the session's context MUST get the report and nothing else, except as the next two rules say.
 - At the vault root, the context MUST also get the daily brief instruction.
 - In a repo bd does not track, the context MUST get nothing.
-- The banner dk sees MUST NOT name a bot's bench or broken quota check, or the leftover branches and worktrees besides main and the session's own: the session's context MUST get each, on every session start while it holds, and the agent handles it (dk, 2026-11-05: "agents handle quota notices and stray worktrees").
+- The banner dk sees MUST NOT name a bot's bench, or the leftover branches and worktrees besides main and the session's own: the session's context MUST get each, on every session start while it holds, and the agent handles it (dk, 2026-11-05: "agents handle quota notices and stray worktrees").
 - The banner dk sees MUST list each rule line changed on main since he last saw it, with its PR, so he reads rules after the merge and can veto one in a message; the session's context does not get the list (dk, 2026-10-27: all 9 of the last 40 PRs rated high were high only for a rule line, and none was reworked).
 
 So that: "dk's attention": every session starts with the report and nothing else, and dk sees each rule change after its merge and can veto it.
@@ -266,15 +266,14 @@ Check: `TestScenarioShipRefusesUnreviewed`, `TestScenarioBannerRules` and `TestS
 
 **R20.** Who is free: sdlc MUST know each reviewer's state before it asks one:
 
-- A bot is benched by its limit notice on a PR, until the day the notice names or a default; by its vendor's quota check, until its reset; or by 20 minutes of silence after an ask, for four hours. Only sdlc writes the bench.
-- A check that fails or returns something unexpected is unknown: never usable, and it benches no one.
+- A bot is benched by its limit notice on a PR, until the day the notice names or a default. Only sdlc writes the bench.
 - Claude, as the pre-push review (R26) or a Claude review, is always free.
 
-The banner MUST read the last check and call no vendor. The session's context MUST say when a bot is benched or its check is unknown, with the cause and what to do, on every banner while it holds (R12). No check spends money, changes a vendor setting or prints a key.
+The session's context MUST say when a bot is benched, with the cause and what to do, on every banner while it holds (R12).
 
-So that: "cost": no ask goes to a benched or silent bot.
+So that: "cost": no ask goes to a benched bot.
 
-Check: `TestScenarioSweepPassesOverSilentCopilot`, `TestBenchNotices`, `TestCubicQuota`, `TestBotNotes`, `TestScenarioBannerAsideForAgent`, `TestScenarioSweepBenchesOnQuota`, `TestScenarioSweepBenchesOnLimitNotice`, `TestScenarioSweepPassesOverSilentBot`, `TestScenarioSweepAsksWhenQuotaUnknown`, and `TestScenarioSweepAsksCubicWhenItsKeyFails`.
+Check: `TestBenchNotices`, `TestBotNotes`, `TestScenarioBannerAsideForAgent` and `TestScenarioSweepBenchesOnLimitNotice`.
 
 **R35.** Who reviews: Each PR MUST get at most one reviewer: the best one free for its rating.
 
@@ -283,11 +282,11 @@ Check: `TestScenarioSweepPassesOverSilentCopilot`, `TestBenchNotices`, `TestCubi
 - medium: a bot not benched, else the pre-push review.
 - high, a file on `REVIEWERS.md`'s dk row: a bot not benched, else a Claude review on opus; then dk. A high PR that changes no code and deletes no test goes to dk alone.
 
-Bots take turns by PR number among those that qualify, and a bot asked keeps the PR until it is benched. A PR opened without `sdlc ship` has no pre-push review and gets a Claude review in its place.
+Bots take turns by PR number among those that qualify, and a bot asked keeps the PR until it is benched; a bot silent 20 minutes after an ask is passed over on that PR. A PR opened without `sdlc ship` has no pre-push review and gets a Claude review in its place.
 
 So that: "cost": each PR gets one reviewer, the best free for its rating.
 
-Check: `TestScenarioMergeWaitsForClaude`, `TestReviewer`, `TestScenarioShipPostsClaudeReview`, `TestScenarioBannerAsideForAgent`, `TestScenarioSweepAnswersFindings`, `TestScenarioSweep`, and `TestScenarioSweepAsksCopilot`.
+Check: `TestScenarioMergeWaitsForClaude`, `TestReviewer`, `TestScenarioShipPostsClaudeReview`, `TestScenarioBannerAsideForAgent`, `TestScenarioSweepAnswersFindings`, `TestScenarioSweep`, `TestScenarioSweepAsksCopilot`, `TestScenarioSweepPassesOverSilentCopilot` and `TestScenarioSweepPassesOverSilentBot`.
 
 **R36.** `sdlc --outcomes` MUST show each reviewer's addressed rate and cost per addressed finding over the last 20 merged PRs it reviewed, its escape ratio, and the rework rate by rating. A PR merged without the reviewer its rating called for, because none was free, MUST get a one-line note saying so.
 

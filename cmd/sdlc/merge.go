@@ -68,9 +68,7 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	checkQuotas(ctx, time.Now())
 	benchNotices(p, time.Now())
-	benchSilences(p, time.Now())
 	unmet, uerr := unreplayed(ctx, p, nil)
 	p.Unreplayed = unmet
 	_, _, reason := waitsOn(p, threads, benched(time.Now()))
