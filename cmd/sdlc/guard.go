@@ -24,10 +24,10 @@ var (
 	opensPR  = regexp.MustCompile(`(?m)(^|[;&|(])\s*gh\s+pr\s+create\b`)
 	shellSep = regexp.MustCompile(`&&|\|\||[;|&\n]`)
 	redirect = regexp.MustCompile(`&?\d*[<>]+&?\s*[^\s;&|]+`)
-	// waitLoop captures a loop's condition, up to its do; selfMatch is a
+	// waitLoop captures a loop up to its done; selfMatch is a
 	// pgrep -f in it whose pattern does not open with a bracket.
-	waitLoop  = regexp.MustCompile(`(?s)\b(?:until|while)\b(.*?)[;\n]\s*do\b`)
-	loopBreak = regexp.MustCompile(`\b(?:until|while|for)\b[\s\S]*\bdo\b[\s\S]*\bbreak\b`)
+	waitLoop  = regexp.MustCompile(`(?s)\b(?:until|while|for)\b(.*?)\bdone\b`)
+	loopEnd   = regexp.MustCompile(`(?:break|exit|return)`)
 	selfMatch = regexp.MustCompile(`\bpgrep\s+(?:-\S+\s+)*?-[A-Za-z]*f[A-Za-z]*\s+["']?[^\[\s"']`)
 )
 
@@ -75,15 +75,19 @@ func (Guard) run(in io.Reader, out io.Writer) error {
 }
 
 // pgrepLoop is whether a shell command has an until or while loop whose
-// condition or body, with a break to end it, runs pgrep -f, unless the pattern opens with a bracket, which
+// condition, or body that ends by break, exit or return, runs pgrep -f, unless the pattern opens with a bracket, which
 // keeps the pattern from matching the shell that holds it.
 func pgrepLoop(cmd string) bool {
 	for _, m := range waitLoop.FindAllStringSubmatch(cmd, -1) {
-		if selfMatch.MatchString(m[1]) {
+		if !selfMatch.MatchString(m[1]) {
+			continue
+		}
+		cond, _, _ := strings.Cut(m[1], "do ")
+		if selfMatch.MatchString(cond) || loopEnd.MatchString(m[1]) {
 			return true
 		}
 	}
-	return loopBreak.MatchString(cmd) && selfMatch.MatchString(cmd)
+	return false
 }
 
 // secretCommand is the secrets file a shell command names, "" when it
