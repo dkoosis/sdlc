@@ -151,7 +151,7 @@ func readFixes(ctx context.Context, prs []pr) ([]fix, error) {
 	for line := range strings.Lines(log) {
 		hash, subject, _ := strings.Cut(strings.TrimSpace(line), " ")
 		if m := mergedAs.FindStringSubmatch(subject); m != nil {
-			merges[m[1]] = hash
+			merges[m[0]] = hash
 		}
 	}
 	var fixes []fix
@@ -184,8 +184,8 @@ func readFixes(ctx context.Context, prs []pr) ([]fix, error) {
 	return fixes, nil
 }
 
-// mergedAs finds the "(#N)" that ends a squash-merge commit's subject.
-var mergedAs = regexp.MustCompile(`(\(#\d+\))$`)
+// mergedAs finds the "(#N)" (m[0]; its number is m[1]) that ends a squash-merge commit's subject.
+var mergedAs = regexp.MustCompile(`\(#(\d+)\)$`)
 
 // hunk is a run of old lines a diff changed or removed: the first and how
 // many; a run of added lines is 0 lines after the one it follows.
@@ -263,12 +263,9 @@ func test(path string) bool {
 }
 
 // commented is whether text, a line of path, is a comment: "//" or "/*" in Go
-// and TypeScript, "#" in shell, YAML and the Makefile; markdown has none,
-// as its "#" is a heading.
+// and TypeScript, "#" in shell, YAML and the Makefile.
 func commented(path, text string) bool {
 	switch filepath.Ext(path) {
-	case ".md":
-		return false
 	case ".go", ".ts":
 		return strings.HasPrefix(text, "//") || strings.HasPrefix(text, "/*")
 	}

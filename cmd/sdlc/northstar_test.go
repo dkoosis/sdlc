@@ -9,7 +9,8 @@ import (
 )
 
 // Size counts, at HEAD and at the last commit on main 30 days old, the
-// non-test and test Go lines in cmd/sdlc/, SPEC.md's numbered requirements
+// non-test and test Go lines of code in cmd/sdlc/ (a comment or blank line
+// is not counted; a code line with a trailing comment is), SPEC.md's numbered requirements
 // and words, and the skills, each count beside its old value.
 func TestSize(t *testing.T) {
 	t.Chdir(t.TempDir())
@@ -19,21 +20,21 @@ func TestSize(t *testing.T) {
 	now := time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC)
 	commitOn(t, now.AddDate(0, 0, -40), map[string]string{
 		"SPEC.md":            "# Spec\n\n**R1.** It MUST do a.\n",
-		"cmd/sdlc/a.go":      "package a\n\nfunc A() {}\n",
+		"cmd/sdlc/a.go":      "package a\n\n// A is a.\nfunc A() {}\n",
 		"cmd/sdlc/a_test.go": "package a\n",
 		"skills/x/SKILL.md":  "# x\n",
 	})
 	commitOn(t, now.AddDate(0, 0, -2), map[string]string{
 		"SPEC.md":            "# Spec\n\n**R1.** It MUST do a.\n\n**R2.** It MUST do b.\n\nNot **R3.** mid-line.\n",
-		"cmd/sdlc/b.go":      "package a\n\n\nfunc B() {}\n",
+		"cmd/sdlc/b.go":      "package a\n\n\n// B is b.\nfunc B() {\n\t// inside\n\treturn // stays\n}\n",
 		"skills/y/SKILL.md":  "# y\n",
-		"cmd/sdlc/b_test.go": "package a\n\n",
+		"cmd/sdlc/b_test.go": "package a\n\n// t\n",
 		"README.md":          "# a\n",
 	})
 	m := sizeMeasure(t.Context(), now)
 	want := measure{
 		name: "size",
-		now:  "7 lines of Go (3 30 days ago), 3 lines of test Go (1 30 days ago), 2 requirements (1 30 days ago), 15 words of SPEC.md (7 30 days ago), 2 skills (1 30 days ago)",
+		now:  "6 lines of Go code (2 30 days ago), 2 lines of test Go code (1 30 days ago), 2 requirements (1 30 days ago), 15 words of SPEC.md (7 30 days ago), 2 skills (1 30 days ago)",
 	}
 	if m != want {
 		t.Errorf("sizeMeasure =\n%+v\nwant\n%+v", m, want)

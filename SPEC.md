@@ -336,7 +336,7 @@ So that: "cost" and "throughput": a PR pays each full run and each proof once, a
 
 Check: `TestBuildPrompt` and `TestFixPromptFitsTheWait` find only targeted tests in what builders are told; `TestScenariosRunDailyNotOnPRs`: `.github/workflows/check.yml` runs `make audit` on `schedule` and `workflow_dispatch` only and cancels a run a newer one of the same event and ref replaces, and a failed daily run makes "fix main" the banner's next step until the next push run finishes; `TestScenarioShipProvesInAScratchCopy` and `TestScenarioShipRedBeforeGreen` for a later push; `TestCheckPrompt` for the epic check.
 
-**R42.** `sdlc --outcomes` MUST print sdlc's size: the non-test and the test Go lines under `cmd/sdlc/`, SPEC.md's numbered requirements and words, and the skills, each beside its value at the last commit on main 30 days old, read from git (epic sdlc-ygyx).
+**R42.** `sdlc --outcomes` MUST print sdlc's size: the non-test and the test lines of Go code under `cmd/sdlc/`, comments and blank lines not counted (the freeze: 9,000 lines of Go code), SPEC.md's numbered requirements and words, and the skills, each beside its value at the last commit on main 30 days old, read from git (epic sdlc-ygyx).
 
 So that: "size": sdlc's growth is seen, so it can be frozen until size and rework fall.
 
