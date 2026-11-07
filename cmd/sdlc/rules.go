@@ -100,10 +100,9 @@ func ruleEdits(diff string) []ruleEdit {
 				(file == "SPEC.md" || file == "AGENTS.md") && (strings.HasPrefix(line, "+- ") || strings.HasPrefix(line, "-- ")) {
 				edits = append(edits, ruleEdit{file, strings.TrimRight(line, "\n"), n})
 			}
-			switch line[0] {
-			case '+':
+			if line[0] == '+' {
 				at++
-			case '-':
+			} else if line[0] == '-' {
 				old++
 			}
 		}
