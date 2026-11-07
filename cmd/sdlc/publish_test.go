@@ -34,11 +34,11 @@ func TestTouched(t *testing.T) {
 		{"no plugin here", nil, []string{"main.go"}, nil},
 	}
 	for _, tt := range tests {
-		var files []file
-		for _, f := range tt.files {
-			files = append(files, file{Path: f})
+		var got []string
+		for _, o := range touched(tt.plugins, strings.Join(tt.files, "\n")) {
+			got = append(got, o.name)
 		}
-		if got := touched(tt.plugins, files); !slices.Equal(got, tt.want) {
+		if !slices.Equal(got, tt.want) {
 			t.Errorf("%s: got %v, want %v", tt.name, got, tt.want)
 		}
 	}
