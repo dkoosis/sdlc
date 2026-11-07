@@ -102,7 +102,8 @@ func ruleEdits(diff string) []ruleEdit {
 			}
 			if line[0] == '+' {
 				at++
-			} else if line[0] == '-' {
+			}
+			if line[0] == '-' {
 				old++
 			}
 		}
