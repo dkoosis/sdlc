@@ -127,7 +127,8 @@ const (
 // comment on a line (postReview).
 var markVia = regexp.MustCompile(`^` + regexp.QuoteMeta(claudeMark) + `\S+ via ` + paths)
 
-// via is the path name's review of p came by: a bot's is its GitHub app's;
+// via is the path name's review of p came by: a bot's, or an app's inline
+// finding from a "[bot]" login, is its GitHub app's;
 // the pre-push review's, Gemini's and Claude's are the path their line on p
 // names (rs are p's remarks), else unrecorded, as a person's is.
 func via(name string, p pr, rs []remark) string {
@@ -139,18 +140,18 @@ func via(name string, p pr, rs []remark) string {
 			return cmp.Or(m[7], unrecorded)
 		}
 	}
-	if name != claude.name {
-		return unrecorded
-	}
 	bodies := make([]string, 0, len(p.Reviews)+len(rs))
 	for _, s := range p.Reviews {
 		bodies = append(bodies, s.Body)
 	}
 	for _, r := range rs {
+		if r.reviewer() == name && strings.HasSuffix(r.User.Login, "[bot]") {
+			return viaApp // an app bots does not list, as the codex connector
+		}
 		bodies = append(bodies, r.Body)
 	}
 	for _, body := range bodies {
-		if m := markVia.FindStringSubmatch(body); m != nil {
+		if m := markVia.FindStringSubmatch(body); m != nil && name == claude.name {
 			return m[1]
 		}
 	}

@@ -120,6 +120,15 @@ func TestAddressed(t *testing.T) {
 			t.Errorf("via(%s, %q %q) = %s, want %s", tt.name, tt.body, tt.review, got, tt.want)
 		}
 	}
+	// An app bots does not list, known by its inline findings, came by its
+	// GitHub app; dk's own finding is unrecorded.
+	app, mine := left(1, "chatgpt-codex-connector[bot]", "a.go", 1), left(2, "dkoosis", "a.go", 1)
+	if got := via("chatgpt-codex-connector", pr{}, []remark{mine, app}); got != viaApp {
+		t.Errorf("an unlisted app's finding came by %s, want %s", got, viaApp)
+	}
+	if got := via("dkoosis", pr{}, []remark{mine, app}); got != unrecorded {
+		t.Errorf("dk's finding came by %s, want %s", got, unrecorded)
+	}
 	// A bot is measured on its own last ownWindow PRs, however few of the
 	// repo's recent PRs it reviewed.
 	var many []pr
