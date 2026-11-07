@@ -68,7 +68,7 @@ A bead is written for Claude and a PR for dk; the title serves both, within the 
 
 - `SPEC.md`: the spec.
 - `AGENTS.md`: how agents work here, and what a reviewer checks.
-- `REVIEWERS.md`: the review bots sdlc asks: how each is asked, how its answer arrives, its quota check, and the rating table. The bots as dk's accounts (where each is switched off, noise, traps) are nug c43f7ef9ca4e.
+- `REVIEWERS.md`: the review bots sdlc asks: how each is asked, how its answer arrives, its limit notice, and the rating table. The bots as dk's accounts (where each is switched off, noise, traps) are nug c43f7ef9ca4e.
 - `cmd/sdlc/`: the engine; `bin/sdlc` runs it.
 - `skills/`: one folder for each thing sdlc writes or does that needs judgment, and one for each `sdlc` command dk invokes, so he types `/sdlc:<name>` for everything. The folder name is the skill name (`skills/epic/` is `/sdlc:epic`), one level deep, because Claude Code loads plugin skills only there. Each holds its recipe (`SKILL.md`), what good looks like (`references/exemplar.md`) and any forked template in `assets/`, citing its source. Steps where the same facts always give the same action stay in the engine.
 - `.claude-plugin/`, `hooks/hooks.json`: the plugin and its three hooks: the banner at session start, the guard before Read, Grep and Bash, and `sdlc watch` at each turn's end, which wakes the session when one of its open PRs changes its step. `hooks/tidy.ts` is its mod: in an interactive session it runs `sdlc wrap --tidy-only --unattended` once no turn has run for `quietMinutes` (default 10), and again, with no fetch, at the session's end; `claude plugin test .` runs its tests.

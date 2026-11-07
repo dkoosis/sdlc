@@ -55,7 +55,6 @@ var headWait = 10 * time.Second
 // one line, or nothing.
 func askBot(ctx context.Context, p pr) string {
 	now := time.Now()
-	checkQuotas(ctx, now)
 	benchNotices(p, now)
 	return askFree(ctx, p, benched(now))
 }

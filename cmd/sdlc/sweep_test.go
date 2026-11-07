@@ -93,10 +93,9 @@ func TestSweepEnds(t *testing.T) {
 	t.Setenv("BEADS_ACTOR", "") // run sets its own, which no later test may see
 	status := sweepStatus("")
 	files := map[string]string{
-		"curl": "exit 1",
-		"git":  "",
-		"bd":   "exit 1",
-		"gh":   "case \"$*\" in 'pr list --state open --limit 1000 --json number,isDraft') cp \"$STATUS\" \"$DURING\"; echo '[]';; *) exit 1;; esac",
+		"git": "",
+		"bd":  "exit 1",
+		"gh":  "case \"$*\" in 'pr list --state open --limit 1000 --json number,isDraft') cp \"$STATUS\" \"$DURING\"; echo '[]';; *) exit 1;; esac",
 	}
 	t.Setenv("STATUS", status)
 	t.Setenv("DURING", dir+"/during.json")
@@ -124,7 +123,7 @@ func TestSweepPRsListsAll(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_STATE_HOME", dir)
-	fakeBins(t, dir, map[string]string{"gh": `case "$*" in *"--limit 1000"*) echo '[]' ;; *) echo "no limit" >&2; exit 1 ;; esac`, "curl": "exit 1", "keyring": "exit 3"})
+	fakeBins(t, dir, map[string]string{"gh": `case "$*" in *"--limit 1000"*) echo '[]' ;; *) echo "no limit" >&2; exit 1 ;; esac`})
 	if err := (Sweep{}).sweepPRs(t.Context(), io.Discard, nil, map[int]int{}); err != nil {
 		t.Errorf("sweepPRs = %v; want gh pr list given a limit past gh's 30", err)
 	}

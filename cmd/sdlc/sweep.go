@@ -120,7 +120,6 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 		return err
 	}
 	slices.Sort(nums)
-	checkQuotas(ctx, time.Now())
 	bench := benched(time.Now())
 	for _, n := range nums {
 		if only != nil && !only[n] {
@@ -469,7 +468,7 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 	s.status.doing("pr", n, p.Title)
 	head := fmt.Sprintf("#%d %s: ", p.Number, p.Title)
 	var headSb1279 strings.Builder
-	for _, n := range append(benchNotices(p, time.Now()), benchSilences(p, time.Now())...) {
+	for _, n := range benchNotices(p, time.Now()) {
 		bench[n.name] = true
 		headSb1279.WriteString(n.name + " benched until " + n.until + "; ")
 	}

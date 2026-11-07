@@ -22,39 +22,36 @@ import (
 // refuses only in comments. limit matches its notice that it is out of
 // quota, in a comment or a review (benchNotices). page
 // is its usage page, where its share shows and its plan, flex capacity or
-// credits are bought: quota.tsv's last column, and where a bench note sends
-// dk. fee is its monthly fee in dollars (REVIEWERS.md, Paid by): a review
-// costs the fee over the reviews it posted that month. monthly is whether
-// its quota resets on the 1st (until). read is its quota check
-// (checkQuotas), given the bot it reads.
+// credits are bought, and where a bench note sends dk. fee is its monthly
+// fee in dollars (REVIEWERS.md, Paid by): a review costs the fee over the
+// reviews it posted that month. monthly is whether its quota resets on the
+// 1st (until).
 type bot struct {
 	name, login, alias, ask string
 	refuses, limit          *regexp.Regexp
 	page                    string
 	fee                     float64
 	monthly                 bool
-	read                    func(context.Context, bot, time.Time) quota
 }
 
 var (
 	cubic = bot{name: "cubic", login: "cubic-dev-ai", ask: "@cubic-dev-ai review this PR",
 		limit: regexp.MustCompile(`cubic can.t start this review because (you.ve|your workspace has) reached (its|your) .*review limit`),
-		page:  "https://www.cubic.dev/settings/billing", fee: 40, read: cubicQuota}
+		page:  "https://www.cubic.dev/settings/billing", fee: 40}
 	copilot = bot{name: "copilot", login: "copilot-pull-request-reviewer", alias: "Copilot",
 		refuses: regexp.MustCompile(`Copilot was unable to review this pull request because .* quota|Copilot (encountered an error|was unable to review)`),
 		limit:   regexp.MustCompile(`Copilot was unable to review this pull request because .* quota`),
-		page:    "https://github.com/settings/copilot/features", fee: 10, monthly: true, read: copilotQuota}
+		page:    "https://github.com/settings/copilot/features", fee: 10, monthly: true}
 )
 
 // claude is the reviewer when every bot a PR could go to is benched: the
 // engine runs it rather than asks it. sdlc ship reads the PR's diff with a
 // fresh claude (Review) on the model the PR's rating names, and posts what
 // it finds as one review from dk's login whose first line is claudeMark
-// and the model. Its quota is read from its last log, and it is never
-// benched. The Claude reviewer posts from dk's login, so its review is told
+// and the model. It is never benched. The Claude reviewer posts from dk's login, so its review is told
 // from dk's own by its first line (claudeMark), and from anyone else's by
 // the login.
-var claude = bot{name: "claude", login: "dkoosis", page: "https://claude.ai/settings/usage", read: claudeQuota}
+var claude = bot{name: "claude", login: "dkoosis"}
 
 // claudeMark starts the first line of the Claude reviewer's review, and of
 // each comment on a line in it: "Review: claude/sonnet".
@@ -99,7 +96,7 @@ func page(name string) string {
 	return b.page
 }
 
-// everyone is every reviewer sdlc reads the quota of: the bots and claude.
+// everyone is every reviewer: the bots and claude.
 func everyone() []bot {
 	return append(slices.Clip(bots), claude)
 }
@@ -253,7 +250,7 @@ func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool
 	skip := map[string]bool{}
 	maps.Copy(skip, benched)
 	for _, s := range silences(p, now) {
-		skip[s.name] = true
+		skip[s] = true
 	}
 	for ib := range bots {
 		b := &bots[ib]
@@ -342,23 +339,6 @@ func reviewOn(p pr) (string, say) {
 	return "", say{}
 }
 
-// uncommented is body without its leading HTML comments, such as a
-// bot's receipt marker.
-func uncommented(body string) string {
-	for {
-		body = strings.TrimSpace(body)
-		rest, ok := strings.CutPrefix(body, "<!--")
-		if !ok {
-			return body
-		}
-		_, after, closed := strings.Cut(rest, "-->")
-		if !closed {
-			return body
-		}
-		body = after
-	}
-}
-
 // dkWhy is why a PR rated high waits for dk, and which bot has reviewed it,
 // or that none does, as it changes no code.
 func dkWhy(p pr) string {
@@ -373,46 +353,17 @@ func dkWhy(p pr) string {
 
 // reviewNotes is what the agent's banner says about the bots, so a bot that
 // stops reviewing is seen the same day and not weeks later: each bot benched
-// (benchFile), by its vendor, its limit notice or its silence on one of
-// prs, and each bot whose quota check broke (quotaFile), on every banner
-// while its cause holds. It benches each silence on prs first, so the next
-// step and every PR shipped after it route around the bot.
-func reviewNotes(prs []pr, now time.Time) (notes []string) {
-	for ip := range prs {
-		p := &prs[ip]
-		benchSilences(*p, now)
-	}
-	held := benches(now)
-	for ip := range prs {
-		p := &prs[ip]
-		for _, s := range silences(*p, now) {
-			// a bot asked anew the same day holds its first bench; the note
-			// names the last ask
-			if i := slices.IndexFunc(held, func(h bench) bool {
-				return h.name == s.name && h.until == s.until && h.kind == silentBench
-			}); i >= 0 && i < len(held) {
-				held[i] = s
-			}
-		}
-	}
-	for _, b := range held {
+// (benchFile) by its limit notice, on every banner while it holds.
+func reviewNotes(now time.Time) (notes []string) {
+	for _, b := range benches(now) {
 		line := b.String() + ": it resumes then, or sooner with flex capacity or credits on its plan at " + page(b.name)
 		switch {
 		case len(rotation) == 0:
 			line = b.String() + ": sdlc asks no bot"
-		case b.kind == silentBench || page(b.name) == "":
+		case page(b.name) == "":
 			line = b.String() + ": sdlc asks the next bot in turn until then"
-		case b.kind == unpaidBench:
-			line = b.String() // its why says what to do
 		}
 		notes = append(notes, line)
-	}
-	rows := readQuotas()
-	for i := range rows {
-		q := &rows[i]
-		if len(rotation) > 0 && q.state == stateUnknown {
-			notes = append(notes, q.name+"'s quota check broke ("+q.why+"): sdlc still asks it, and a limit notice in its reply on a PR still benches it")
-		}
 	}
 	return notes
 }
