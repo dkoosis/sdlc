@@ -60,8 +60,11 @@ func TestBugFixesByTitle(t *testing.T) {
 }
 
 func TestMergedAs(t *testing.T) {
-	if m := mergedAs.FindStringSubmatch("fix: wrap leaves alone a worktree (#193)"); len(m) < 2 || m[1] != "(#193)" {
+	if m := mergedAs.FindStringSubmatch("fix: wrap leaves alone a worktree (#193)"); len(m) < 2 || m[0] != "(#193)" {
 		t.Errorf("got %v, want (#193)", m)
+	}
+	if m := mergedAs.FindStringSubmatch("fix: x (#7)"); len(m) < 2 || m[1] != "7" {
+		t.Errorf("got %v, want 7", m)
 	}
 }
 
