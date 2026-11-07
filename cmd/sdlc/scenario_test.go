@@ -1788,6 +1788,7 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 		{"a golden line not quoted on the bead", "Saved.", "words.txt", "Saved.\nSaved it all.\n", "words.txt: Saved it all.\n", "words.txt: Saved.\n"},
 		{"a golden line cut short of the quoted line", "Saved it all.", "words.txt", "Saved it\n", "words.txt: Saved it\n", "\x00"},
 		{"a golden file missing at HEAD", "Saved.", "word.txt", "Unapproved.\n", "word.txt: no such file at HEAD\n", "\x00"},
+		{"a quoted golden line that holds quotes", `Type "yes" to go on.`, "words.txt", "Type \"yes\" to go on.\n", "", "words.txt: "},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w, bead := gateWorld(t, "")
@@ -1797,7 +1798,9 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 			w.git("add", "-A")
 			w.git("commit", "-q", "-m", "words")
 			got, err := w.sdlc(shape+"- [ ] "+says+"\n- [ ] "+golden+"\n", "ship", "--closes", bead, "--title", "feat: ship gates the push")
-			if err == nil || !strings.Contains(got, c.want) || strings.Contains(got, c.not) || strings.Contains(w.calls(), "pr create") {
+			if c.want == "" && strings.Contains(got, c.not) {
+				t.Errorf("want no golden line listed:\n%s", got)
+			} else if c.want != "" && (err == nil || !strings.Contains(got, c.want) || strings.Contains(got, c.not) || strings.Contains(w.calls(), "pr create")) {
 				t.Errorf("want the push stopped on %q alone: %v\n%s", c.want, err, got)
 			}
 		})
@@ -3785,7 +3788,7 @@ func TestScenarioBannerAsideForAgent(t *testing.T) {
 // it lists none and records main (R12).
 func TestScenarioBannerRules(t *testing.T) {
 	w := newWorld(t)
-	_, bead := w.epic()
+	epic, bead := w.epic()
 	seen := w.dir + "/state/sdlc/rules.seen"
 	tip := func() string { return strings.TrimSpace(w.git("rev-parse", "origin/main")) }
 	if shown, _ := w.hook(); strings.Contains(shown, "Rules changed") {
@@ -3849,12 +3852,17 @@ func TestScenarioBannerRules(t *testing.T) {
 	if lookup, err := w.sdlc(""); err != nil || strings.Contains(lookup, "Rules changed") {
 		t.Errorf("an unknown seen commit: %v\n%s", err, lookup)
 	}
-	// a bead whose words wait on dk is his step, until he removes the label (R44)
+	// each bead whose words wait on dk is his step, beside a ready sibling's
+	// build, until he removes the label (R44)
 	w.bd("update", bead, "--add-label", "needs-dk-words")
-	if lookup, err := w.sdlc(""); err != nil || !strings.Contains(lookup, "approve the words on "+bead+"\n") {
-		t.Errorf("want dk's step to approve the words: %v\n%s", err, lookup)
+	more := strings.TrimSpace(w.bd("create", "Say more", "--parent", epic, "--labels", "needs-dk-words", "--silent"))
+	other := strings.TrimSpace(w.bd("create", "Other", "--parent", epic, "--silent"))
+	if lookup, err := w.sdlc(""); err != nil || !strings.Contains(lookup, "approve the words on "+bead+"\n") ||
+		!strings.Contains(lookup, "approve the words on "+more+"\n") || !strings.Contains(lookup, "start "+other) {
+		t.Errorf("want dk's step on each words bead, and the sibling built: %v\n%s", err, lookup)
 	}
 	w.bd("update", bead, "--remove-label", "needs-dk-words")
+	w.bd("update", more, "--remove-label", "needs-dk-words")
 	if lookup, err := w.sdlc(""); err != nil || strings.Contains(lookup, "approve the words") {
 		t.Errorf("approved words are still dk's step: %v\n%s", err, lookup)
 	}
