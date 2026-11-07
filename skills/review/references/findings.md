@@ -6,7 +6,7 @@ room. An escape's sdlc fix edits this in its PR; wrap catches the rest.
 ## State read wrongly
 
 - A third state read as one of two.
-- A failed read, miss or refusal taken as the answer, then acted on.
+- A failed read, miss, refusal or blank reply taken as the answer, then acted on.
 - A refused write read as done, a partial one as unsent.
 - Presence asked by a proxy key.
 - State read from an error's wording, or one sentinel for every failure.
@@ -31,12 +31,12 @@ room. An escape's sdlc fix edits this in its PR; wrap catches the rest.
 
 ## Half-done work and other people's edits
 
-- An error-path cleanup that destroys earlier work, or handles one of two copies.
-- A retry, resume record or staleness gate that misreads a half-done write.
+- An error-path cleanup destroying earlier work, or handling one of two copies.
+- A retry, resume record or staleness gate misreading a half-done write.
 - An optional step's error reported as total failure.
-- An early exit that resets others' state or skips a needed side effect.
+- An early exit resetting others' state or skipping a needed side effect.
 - A generated file overwritten unchecked against the tool's last write; an "edited since" check on the body alone.
-- A cleanup by one rule that drops what another needs; a schema rebuild that erases a table.
+- A cleanup by one rule dropping what another needs; a schema rebuild erasing a table.
 
 ## A rule or a fix that reaches too little
 
@@ -45,7 +45,7 @@ room. An escape's sdlc fix edits this in its PR; wrap catches the rest.
 - A cap per pass, not across them; a cap hit reported as success.
 - A check that warns where it should refuse, or refuses its own use case; a skip flag on paths that cannot prove a person answered.
 - A guard trusting a variable's source: `$tmp` after a failed `mktemp`.
-- A fallback or second path skipping a required or safety step.
+- A fallback or second path skipping a required step: a render, a safety check.
 - Searching one of two lists an event lands in; a one-level rollup.
 - A rule run on names or words the structure or language fixes.
 - Identity by position or a reused key; a key coarser than its owner; an empty id meaning all; a lookup tied to one harness or a local copy.
