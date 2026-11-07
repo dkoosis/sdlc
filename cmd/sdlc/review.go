@@ -54,7 +54,8 @@ var (
 var claude = bot{name: "claude", login: "dkoosis"}
 
 // claudeMark starts the first line of the Claude reviewer's review, and of
-// each comment on a line in it: "Review: claude/sonnet".
+// each comment on a line in it, with the path it came by: "Review:
+// claude/sonnet via cli" (markVia).
 const claudeMark = "Review: claude/"
 
 // author is who wrote a review or comment from login whose text is body: a

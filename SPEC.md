@@ -288,7 +288,7 @@ So that: "cost": each PR gets one reviewer, the best free for its rating.
 
 Check: `TestScenarioMergeWaitsForClaude`, `TestReviewer`, `TestScenarioShipPostsClaudeReview`, `TestScenarioBannerAsideForAgent`, `TestScenarioSweepAnswersFindings`, `TestScenarioSweep`, `TestScenarioSweepAsksCopilot`, `TestScenarioSweepPassesOverSilentCopilot` and `TestScenarioSweepPassesOverSilentBot`.
 
-**R36.** `sdlc --outcomes` MUST show each reviewer's addressed rate and cost per addressed finding over the last 20 merged PRs it reviewed, its escape ratio, and the rework rate by rating. A PR merged without the reviewer its rating called for, because none was free, MUST get a one-line note saying so.
+**R36.** `sdlc --outcomes` MUST show the rework rate by rating and, for each reviewer, one line over one window, the last 20 merged PRs it reviewed: its addressed rate, cost per addressed finding and escape ratio, all over the same reviewed PRs. The reviewer block MUST state that window once, in a header line, and each line MUST print its own count of PRs. A line on fewer than 10 PRs MUST say "too few to judge" in place of its figures. Each line MUST name the path the reviews came by (github-app, cli or harness, read from the pre-push line and the Claude review's first line; unrecorded on an older line), and a reviewer whose window holds more than one path MUST get a line for each. A PR merged without the reviewer its rating called for, because none was free, MUST get a one-line note saying so.
 
 So that: "dk's attention": dk sees what each reviewer's review is worth and routes review where it buys the most.
 
