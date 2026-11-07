@@ -107,9 +107,56 @@ func readPRFindings(ctx context.Context, p pr) (remarks []remark, commits []chan
 
 // prePush finds, in a PR body's Pre-push review section (Ship.review), for
 // each mode the branch's reads ran in: the model, whether it read in a scratch
-// copy, its cost and findings, how many were fixed and declined, and how many
-// have a failing test.
-var prePush = regexp.MustCompile(`(?m)^\w+(` + regexp.QuoteMeta(proofMark) + `)?, \$(\d+\.\d+): (\d+) findings, (\d+) fixed, (\d+) declined(?:, (\d+) with a failing test)?`)
+// copy, its cost and findings, how many were fixed and declined, how many
+// have a failing test, and the path it came by (via), none on a line from
+// before the path was written.
+var prePush = regexp.MustCompile(`(?m)^\w+(` + regexp.QuoteMeta(proofMark) + `)?, \$(\d+\.\d+): (\d+) findings, (\d+) fixed, (\d+) declined(?:, (\d+) with a failing test)?(?:, via ` + paths + `)?`)
+
+// The paths a review comes by (R36): a bot's own review through its GitHub
+// app; a read sdlc runs itself (claude -p, the Gemini read); or one the
+// Claude Code session runs, its native review or an sdlc:review subagent.
+// A line from before a path was recorded reads as unrecorded.
+const (
+	viaApp     = "github-app"
+	viaCLI     = "cli"
+	unrecorded = "unrecorded"
+	paths      = `(github-app|harness|cli)`
+)
+
+// markVia finds the path on the first line of a Claude review or of its
+// comment on a line (postReview).
+var markVia = regexp.MustCompile(`^` + regexp.QuoteMeta(claudeMark) + `\S+ via ` + paths)
+
+// via is the path name's review of p came by: a bot's, or an app's inline
+// finding from a "[bot]" login, is its GitHub app's;
+// the pre-push review's, Gemini's and Claude's are the path their line on p
+// names (rs are p's remarks), else unrecorded, as a person's is.
+func via(name string, p pr, rs []remark) string {
+	if b, ok := named(name); ok && b.name != claude.name {
+		return viaApp
+	}
+	for _, m := range prePush.FindAllStringSubmatch(p.Body, -1) {
+		if prePushBy(m) == name {
+			return cmp.Or(m[7], unrecorded)
+		}
+	}
+	bodies := make([]string, 0, len(p.Reviews)+len(rs))
+	for _, s := range p.Reviews {
+		bodies = append(bodies, s.Body)
+	}
+	for _, r := range rs {
+		if r.reviewer() == name && strings.HasSuffix(r.User.Login, "[bot]") {
+			return viaApp // an app bots does not list, as the codex connector
+		}
+		bodies = append(bodies, r.Body)
+	}
+	for _, body := range bodies {
+		if m := markVia.FindStringSubmatch(body); m != nil && name == claude.name {
+			return m[1]
+		}
+	}
+	return unrecorded
+}
 
 // prePushName is what --outcomes calls the pre-push review, and proofReader
 // the one read in a scratch copy, measured apart from the read-only read
@@ -241,32 +288,56 @@ func lastReviewed(all []pr, remarks map[int][]remark) map[string][]pr {
 	return own
 }
 
-// addressed is a line for each reviewer with a finding on its own last
-// PRs (lastReviewed): how many PRs and which, its findings, how many were
-// addressed, how many declined, and its dollars per addressed finding, so
-// dk can compare reviewers on one scale.
-func addressed(own map[string][]pr, all []pr, remarks map[int][]remark, commits map[int][]change) string {
+// tooFew is the fewest PRs a reviewer line is judged on: the canapay
+// reviewers had 20, 20, 11 and 1, and 10 keeps each with a run of reviews
+// and drops one seen once (R36).
+const tooFew = 10
+
+// addressed is the reviewer block: a header that states the window, then a
+// line for each reviewer on its own last PRs (lastReviewed), split by the
+// path each review came by (via): how many PRs and which, its findings, how
+// many were addressed and declined, its dollars per addressed finding, and
+// its escape ratio, Capers Jones's defect removal efficiency: its addressed
+// findings over those plus the escapes blamed on those PRs (es). An escape
+// counts against every reviewer of its PR. A line on fewer than tooFew PRs
+// is too few to judge.
+func addressed(own map[string][]pr, all []pr, remarks map[int][]remark, commits map[int][]change, es []escape) string {
 	var b strings.Builder
+	fmt.Fprintf(&b, "reviewers, each on the last %d merged PRs it reviewed, by how it was invoked; escapes are fixes within %d days\n", ownWindow, int(escapeWindow.Hours()/24))
+	escapes := map[int]int{}
+	for _, e := range es {
+		escapes[e.pr]++
+	}
 	for _, name := range slices.Sorted(maps.Keys(own)) {
-		ps := own[name]
-		if len(ps) == 0 {
-			continue
+		byPath := map[string][]pr{}
+		for ip := range own[name] {
+			p := &own[name][ip]
+			v := via(name, *p, remarks[p.Number])
+			byPath[v] = append(byPath[v], *p)
 		}
-		t := count(ps, all, remarks, commits)
-		if t.found[name] == 0 && name != proofReader && name != geminiName { // a proof or Gemini read that found nothing still cost dollars
-			continue
+		for _, v := range slices.Sorted(maps.Keys(byPath)) {
+			ps, label := byPath[v], name+" via "+v
+			if len(ps) < tooFew {
+				fmt.Fprintf(&b, "%s, on %d PRs: too few to judge\n", label, len(ps))
+				continue
+			}
+			t, missed := count(ps, all, remarks, commits), 0
+			for ip := range ps {
+				missed += escapes[ps[ip].Number]
+			}
+			per := "not priced"
+			switch {
+			case t.cost[name] > 0 && t.done[name] > 0:
+				per = fmt.Sprintf("$%.2f per addressed finding", t.cost[name]/float64(t.done[name]))
+			case t.cost[name] > 0:
+				per = fmt.Sprintf("$%.2f for none addressed", t.cost[name])
+			}
+			if name == proofReader {
+				per += fmt.Sprintf(", %d with a failing test", t.failing)
+			}
+			fmt.Fprintf(&b, "%s, on %d PRs (#%d to #%d): %d findings, %s, %d declined, %s; escape ratio %d addressed of %d, %d escaped\n",
+				label, len(ps), ps[len(ps)-1].Number, ps[0].Number, t.found[name], addressedRate(t.done[name], t.found[name]), t.declined[name], per, t.done[name], t.done[name]+missed, missed)
 		}
-		per := "not priced"
-		switch {
-		case t.cost[name] > 0 && t.done[name] > 0:
-			per = fmt.Sprintf("$%.2f per addressed finding", t.cost[name]/float64(t.done[name]))
-		case t.cost[name] > 0:
-			per = fmt.Sprintf("$%.2f for none addressed", t.cost[name])
-		}
-		if name == proofReader {
-			per += fmt.Sprintf(", %d with a failing test", t.failing)
-		}
-		fmt.Fprintf(&b, "%s, on %d PRs it reviewed (#%d to #%d): %d findings, %s, %d declined, %s\n", name, len(ps), ps[len(ps)-1].Number, ps[0].Number, t.found[name], addressedRate(t.done[name], t.found[name]), t.declined[name], per)
 	}
 	return b.String()
 }

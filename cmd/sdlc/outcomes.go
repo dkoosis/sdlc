@@ -15,12 +15,13 @@ import (
 	"time"
 )
 
-// outcomes is the review metric: each reviewer's addressed findings and
-// their cost, over the last ownWindow PRs it reviewed; and over the last 50
-// merged PRs, its escape ratio and the rework rate by rating: whether a revert or a bug fix that blames
-// it came within escapeWindow. A fix is a merged PR titled fix: … or one
-// that closed a bug bead. Last, a line for each North Star measure
-// (starLines).
+// outcomes is the review metric: for each reviewer, on the last ownWindow
+// PRs it reviewed and split by how it was invoked, its addressed findings,
+// their cost and its escape ratio (addressed); then, over the last 50 merged
+// PRs, the escapes on PRs no one reviewed and the rework rate by rating:
+// whether a revert or a bug fix that blames it came within escapeWindow. A
+// fix is a merged PR titled fix: … or one that closed a bug bead. Last, a
+// line for each North Star measure (starLines).
 func outcomes(ctx context.Context) (string, error) {
 	var prs []pr
 	if err := ghJSON(ctx, &prs, "pr", "list", "--state", "merged", "--limit", "50", "--json", "number,title,mergedAt,body,reviews,comments,headRefOid,statusCheckRollup"); err != nil {
@@ -49,15 +50,7 @@ func outcomes(ctx context.Context) (string, error) {
 			recent = append(recent, *p)
 		}
 	}
-	fixes, err := readFixes(ctx, bugFixes(all, append(recent, prs...), byID))
-	if err != nil {
-		return "", err
-	}
-	log, err := command(ctx, "git", "log", branchMain, "--first-parent", "--format=%H%x1f%cI%x1f%s%x1f%b%x1e")
-	if err != nil {
-		return "", err
-	}
-	read := prs
+	read := prs // the last 50 and each reviewer's own window
 	for _, ps := range lastReviewed(all, nil) {
 		for ip := range ps {
 			p := &ps[ip]
@@ -66,20 +59,27 @@ func outcomes(ctx context.Context) (string, error) {
 			}
 		}
 	}
+	fixes, err := readFixes(ctx, bugFixes(all, append(recent, read...), byID))
+	if err != nil {
+		return "", err
+	}
+	log, err := command(ctx, "git", "log", branchMain, "--first-parent", "--format=%H%x1f%cI%x1f%s%x1f%b%x1e")
+	if err != nil {
+		return "", err
+	}
 	remarks, commits, err := readFindings(ctx, read)
 	if err != nil {
 		return "", err
 	}
 	own := lastReviewed(all, remarks) // again, so dk's inline findings count, on the PRs read
-	t := count(prs, all, remarks, commits)
-	es := blamed(all, fixes) // escaped and reworked count only those on the PRs they are given
+	es := blamed(all, fixes)          // escaped and reworked count only those on the PRs they are given
 	var b strings.Builder
 	undone := reverts(log, all)
 	rework := reworked(prs, undone, es)
 	b.WriteString(prLines(prs, rework))
 	b.WriteString(costLines(prs))
-	b.WriteString(addressed(own, all, remarks, commits))
-	b.WriteString(escaped(prs, remarks, t.done, es))
+	b.WriteString(addressed(own, all, remarks, commits, es))
+	b.WriteString(noReviewer(prs, remarks, es))
 	b.WriteString(simplified(all))
 	b.WriteString(stoppedCost())
 	var closed []bead

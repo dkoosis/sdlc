@@ -39,13 +39,13 @@ exit 0`
 		err      string
 		posts    []string // what each post holds, in order
 	}{
-		"findings": {finds, nil, "", []string{`"body":"Review: claude/sonnet\n\n2 findings, each on its line"`, `{"body":"Review: claude/sonnet · P2 · a wrong sum\n\nx","line":2,"path":"cmd/x.go"}`, `"commit_id":"abc"`, `"event":"COMMENT"`}},
-		"none":     {nil, nil, "", []string{`"body":"Review: claude/sonnet\n\nnone found","comments":[]`}},
-		"a line GitHub refuses": {finds, []string{"line"}, "", []string{`"line":2`, `{"body":"Review: claude/sonnet · P2 · a wrong sum\n\nx","commit_id":"abc","path":"cmd/x.go","subject_type":"file"}`,
-			`","path":"cmd/y.go","subject_type":"file"}`, `"body":"Review: claude/sonnet\n\n2 findings, each a comment of its own","comments":[]`}},
+		"findings": {finds, nil, "", []string{`"body":"Review: claude/sonnet via cli\n\n2 findings, each on its line"`, `{"body":"Review: claude/sonnet via cli · P2 · a wrong sum\n\nx","line":2,"path":"cmd/x.go"}`, `"commit_id":"abc"`, `"event":"COMMENT"`}},
+		"none":     {nil, nil, "", []string{`"body":"Review: claude/sonnet via cli\n\nnone found","comments":[]`}},
+		"a line GitHub refuses": {finds, []string{"line"}, "", []string{`"line":2`, `{"body":"Review: claude/sonnet via cli · P2 · a wrong sum\n\nx","commit_id":"abc","path":"cmd/x.go","subject_type":"file"}`,
+			`","path":"cmd/y.go","subject_type":"file"}`, `"body":"Review: claude/sonnet via cli\n\n2 findings, each a comment of its own","comments":[]`}},
 		"a comment GitHub refuses too":      {finds, []string{"line", "y"}, "1 of 2 findings could not be posted: P3 cmd/y.go:9 a lost error", []string{`","path":"cmd/x.go","subject_type":"file"}`}},
 		"a comment of each refused":         {finds, []string{"line", "x", "y"}, "2 of 2 findings could not be posted: P2 cmd/x.go:2 a wrong sum: gh api: exit status 1: HTTP 500; P3 cmd/y.go:9 a lost error: gh api: exit status 1: HTTP 500", nil},
-		"the post fails for another reason": {finds, []string{"reviews"}, "gh api: exit status 1: HTTP 502", []string{`"body":"Review: claude/sonnet\n\n2 findings, each on its line"`}},
+		"the post fails for another reason": {finds, []string{"reviews"}, "gh api: exit status 1: HTTP 502", []string{`"body":"Review: claude/sonnet via cli\n\n2 findings, each on its line"`}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()

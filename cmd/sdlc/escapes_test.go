@@ -97,7 +97,7 @@ func TestWroteBy(t *testing.T) {
 // markdown is (dk, 2026-10-27), and bumps plugin.json's version, which
 // blame no one. Each blamed pair is listed, and counts against each reviewer of the
 // blamed PR, merged within 30 days before the fix (#5 blames #1 40 days
-// late, so not), beside the findings it got addressed.
+// late, so not), on that reviewer's own last PRs, not the last 50 merged.
 func TestEscapes(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("GIT_CONFIG_GLOBAL", gitConfig)
@@ -152,15 +152,23 @@ func TestEscapes(t *testing.T) {
 		s.Author.Login = login
 		return []say{s}
 	}
-	prs := []pr{
-		{Number: 1, MergedAt: day(1), Reviews: by("cubic-dev-ai"), Body: "## Pre-push review\n\nsonnet, $0.10: 1 findings, 1 fixed, 0 declined\n"},
-		{Number: 2, MergedAt: day(2), Reviews: by("cubic-dev-ai")},
-		{Number: 4, MergedAt: day(3)},
+	// The last 50 merged PRs (prs) hold only #4, which no one reviewed; cubic's
+	// own last PRs, older, hold #1, whose escape counts on cubic's line.
+	prs := []pr{{Number: 4, MergedAt: day(3)}}
+	all := append(slices.Clone(prs),
+		pr{Number: 2, MergedAt: day(2), Reviews: by("cubic-dev-ai")},
+		pr{Number: 1, MergedAt: day(1), Reviews: by("cubic-dev-ai"), Body: "## Pre-push review\n\nsonnet, $0.10: 1 findings, 1 fixed, 0 declined\n"})
+	for n := range 8 {
+		all = append(all, pr{Number: 100 - n, MergedAt: day(1), Reviews: by("cubic-dev-ai")})
 	}
-	want := "cubic escape ratio: 2 addressed of 3, 1 escaped, on 2 reviewed PRs\n" +
-		"pre-push escape ratio: 1 addressed of 2, 1 escaped, on 1 reviewed PRs\n" +
-		"no reviewer: 0 escaped, on 1 PRs\n"
-	if got := escaped(prs, nil, map[string]int{"cubic": 2, "pre-push": 1}, blamed(prs, fixes)); got != want {
-		t.Errorf("escaped =\n%s\nwant\n%s", got, want)
+	es := blamed(all, fixes)
+	want := reviewerHead +
+		"cubic via github-app, on 10 PRs (#93 to #2): 0 findings, 0 addressed, 0 declined, $40.00 for none addressed; escape ratio 0 addressed of 1, 1 escaped\n" +
+		"pre-push via unrecorded, on 1 PRs: too few to judge\n"
+	if got := addressed(lastReviewed(all, nil), all, nil, nil, es); got != want {
+		t.Errorf("addressed =\n%s\nwant\n%s", got, want)
+	}
+	if got := noReviewer(prs, nil, es); got != "no reviewer: 0 escaped, on 1 PRs\n" {
+		t.Errorf("noReviewer = %q", got)
 	}
 }

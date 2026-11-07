@@ -1400,7 +1400,7 @@ func TestScenarioShipProvesInAScratchCopy(t *testing.T) {
 	if rev, _ := w.run(w.dir, "", "git", "--git-dir=origin.git", "rev-parse", bead+"-gate"); strings.TrimSpace(rev) != head {
 		t.Errorf("the push holds %s, want the branch's %s", rev, head)
 	}
-	if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nopus+test, $0.24: 1 findings, 0 fixed, 1 declined, 1 with a failing test\n") {
+	if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nopus+test, $0.24: 1 findings, 0 fixed, 1 declined, 1 with a failing test, via cli\n") {
 		t.Errorf("the section does not count the read apart, with its failing test:\n%s", c)
 	}
 	// the second read had an earlier finding's failing test to run, so it
@@ -1536,42 +1536,42 @@ func TestScenarioShipCountsEachModeApart(t *testing.T) {
 	}{
 		{
 			name: "proof, then read-only", noCopy: [2]bool{false, true}, first: proved, second: b, fix: true, despite: "Y: it stands",
-			section: "opus+test, $0.12: 1 findings, 1 fixed, 0 declined, 1 with a failing test\nopus, $0.30: 1 findings, 0 fixed, 1 declined\nrated medium",
+			section: "opus+test, $0.12: 1 findings, 1 fixed, 0 declined, 1 with a failing test, via cli\nopus, $0.30: 1 findings, 0 fixed, 1 declined, via cli\nrated medium",
 			outcomes: []string{
-				"pre-push, on 1 PRs it reviewed (#7 to #7): 1 findings, 0 addressed (0%), 1 declined, $0.30 for none addressed\n",
-				"pre-push+test, on 1 PRs it reviewed (#7 to #7): 1 findings, 1 addressed (100%), 0 declined, $0.12 per addressed finding, 1 with a failing test\n",
+				"pre-push via cli, on 10 PRs (#7 to #16): 10 findings, 0 addressed (0%), 10 declined, $3.00 for none addressed; escape ratio 0 addressed of 0, 0 escaped\n",
+				"pre-push+test via cli, on 10 PRs (#7 to #16): 10 findings, 10 addressed (100%), 0 declined, $0.12 per addressed finding, 10 with a failing test; escape ratio 10 addressed of 10, 0 escaped\n",
 			},
 		},
 		{
 			name: "read-only, then proof", noCopy: [2]bool{true, false}, first: a, second: b, fix: true, despite: "Y: it stands",
-			section: "opus+test, $0.30: 1 findings, 0 fixed, 1 declined, 0 with a failing test\nopus, $0.12: 1 findings, 1 fixed, 0 declined\nrated medium",
+			section: "opus+test, $0.30: 1 findings, 0 fixed, 1 declined, 0 with a failing test, via cli\nopus, $0.12: 1 findings, 1 fixed, 0 declined, via cli\nrated medium",
 			outcomes: []string{
-				"pre-push, on 1 PRs it reviewed (#7 to #7): 1 findings, 1 addressed (100%), 0 declined, $0.12 per addressed finding\n",
-				"pre-push+test, on 1 PRs it reviewed (#7 to #7): 1 findings, 0 addressed (0%), 1 declined, $0.30 for none addressed, 0 with a failing test\n",
+				"pre-push via cli, on 10 PRs (#7 to #16): 10 findings, 10 addressed (100%), 0 declined, $0.12 per addressed finding; escape ratio 10 addressed of 10, 0 escaped\n",
+				"pre-push+test via cli, on 10 PRs (#7 to #16): 10 findings, 0 addressed (0%), 10 declined, $3.00 for none addressed, 0 with a failing test; escape ratio 0 addressed of 0, 0 escaped\n",
 			},
 		},
 		{
 			name: "both read one finding", noCopy: [2]bool{false, true}, first: a, second: a, despite: "X: it stands",
-			section: "opus+test, $0.12: 1 findings, 0 fixed, 1 declined, 0 with a failing test\nopus, $0.30: 1 findings, 0 fixed, 1 declined\nrated medium",
+			section: "opus+test, $0.12: 1 findings, 0 fixed, 1 declined, 0 with a failing test, via cli\nopus, $0.30: 1 findings, 0 fixed, 1 declined, via cli\nrated medium",
 		},
 		{
 			name: "the same mode twice is one line", first: a, second: b, fix: true, despite: "Y: it stands",
-			section: "opus+test, $0.42: 2 findings, 1 fixed, 1 declined, 0 with a failing test\nrated medium",
+			section: "opus+test, $0.42: 2 findings, 1 fixed, 1 declined, 0 with a failing test, via cli\nrated medium",
 			says:    "\ngemini did not read: gemini failed (fork/exec ", // no dispatch plugin
 		},
 		{
 			name: "gemini reads once, beside", first: a, second: b, fix: true, despite: "Y: it stands",
 			consult: "▌ pre-push · gemini\n" + `{"path":"a.go","line":40,"severity":"P2","title":"W","body":"w"}` + "\n" + `{"path":"d.go","line":1,"severity":"P3","title":"V","body":"v"}` + "\n▌ ✓ pre-push · gemini — answered",
-			section: "opus+test, $0.42: 2 findings, 1 fixed, 1 declined, 0 with a failing test\ngemini, $0.50: 2 findings, 1 fixed, 0 declined\nrated medium",
+			section: "opus+test, $0.42: 2 findings, 1 fixed, 1 declined, 0 with a failing test, via cli\ngemini, $0.50: 2 findings, 1 fixed, 0 declined, via cli\nrated medium",
 			says:    "\n- gemini P3 d.go:1 V\n",
 			outcomes: []string{
-				"gemini, on 1 PRs it reviewed (#7 to #7): 2 findings, 1 addressed (50%), 0 declined, $0.50 per addressed finding\n",
-				"pre-push+test, on 1 PRs it reviewed (#7 to #7): 2 findings, 1 addressed (50%), 1 declined, $0.42 per addressed finding, 0 with a failing test\n",
+				"gemini via cli, on 10 PRs (#7 to #16): 20 findings, 10 addressed (50%), 0 declined, $0.50 per addressed finding; escape ratio 10 addressed of 10, 0 escaped\n",
+				"pre-push+test via cli, on 10 PRs (#7 to #16): 20 findings, 10 addressed (50%), 10 declined, $0.42 per addressed finding, 0 with a failing test; escape ratio 10 addressed of 10, 0 escaped\n",
 			},
 		},
 		{
 			name: "a failed gemini read is one line", first: a, second: b, fix: true, despite: "Y: it stands", consult: "fail",
-			section: "opus+test, $0.42: 2 findings, 1 fixed, 1 declined, 0 with a failing test\nrated medium",
+			section: "opus+test, $0.42: 2 findings, 1 fixed, 1 declined, 0 with a failing test, via cli\nrated medium",
 			says:    "\ngemini did not read: gemini failed (exit status 1), see ",
 		},
 	}
@@ -1626,7 +1626,11 @@ exec `+realGit+` "$@"`)
 			if tt.outcomes == nil {
 				return
 			}
-			merged := marshalOrPanic([]map[string]any{{"number": 7, "title": "feat: it", "mergedAt": time.Now().Add(-time.Hour).Format(time.RFC3339), "body": string(body)}})
+			var list []map[string]any // ten PRs with this body, so each line is judged
+			for n := 16; n >= 7; n-- {
+				list = append(list, map[string]any{"number": n, "title": "feat: it", "mergedAt": time.Now().Add(-time.Hour).Format(time.RFC3339), "body": string(body)})
+			}
+			merged := marshalOrPanic(list)
 			w.write("gh/pr-list-merged", string(merged))
 			w.script("git", "exec "+realGit+` "$@"`)
 			out, err := w.sdlc("", "--outcomes")
@@ -1649,7 +1653,7 @@ exec `+realGit+` "$@"`)
 			if got, err := w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push", "--despite", title+": it stands"); err != nil {
 				t.Fatalf("the declined finding stopped the push: %v\n%s", err, got)
 			}
-			const want = "## Pre-push review\n\nopus+test, $0.12: 1 findings, 0 fixed, 1 declined, 0 with a failing test\ngemini, $0.50: 1 findings, 0 fixed, 1 declined\n"
+			const want = "## Pre-push review\n\nopus+test, $0.12: 1 findings, 0 fixed, 1 declined, 0 with a failing test, via cli\ngemini, $0.50: 1 findings, 0 fixed, 1 declined, via cli\n"
 			if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), want) {
 				t.Errorf("a finding both readers report counts other than once for each:\n%s\nwant %s", body, want)
 			}
@@ -1664,14 +1668,14 @@ exec `+realGit+` "$@"`)
 		if got, err := w.sdlc(proofBody, args...); err != nil {
 			t.Fatalf("the declined finding stopped the push: %v\n%s", err, got)
 		}
-		if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), "\ngemini, $0.50: 0 findings, 0 fixed, 0 declined\n") {
+		if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), "\ngemini, $0.50: 0 findings, 0 fixed, 0 declined, via cli\n") {
 			t.Errorf("the failed Gemini read that ran is not priced:\n%s", body)
 		}
 		readAnswers(w, 0.12, `{"findings":0}`)
 		if got, err := w.sdlc(proofBody, args...); err != nil {
 			t.Fatalf("the second ship: %v\n%s", err, got)
 		}
-		if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), "\ngemini, $1.00: 0 findings, 0 fixed, 0 declined\n") {
+		if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), "\ngemini, $1.00: 0 findings, 0 fixed, 0 declined, via cli\n") {
 			t.Errorf("Gemini did not read again after its failed read, or the two reads are not both priced:\n%s", body)
 		}
 	})
@@ -1715,7 +1719,7 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 		if got, err := ship(w, bead, "Y: it stands"); err != nil {
 			t.Fatalf("a declined B stopped the push: %v\n%s", err, got)
 		}
-		if got := section(w); !strings.HasPrefix(got, "opus, $0.24: 2 findings, 1 fixed, 1 declined\n") {
+		if got := section(w); !strings.HasPrefix(got, "opus, $0.24: 2 findings, 1 fixed, 1 declined, via cli\n") {
 			t.Errorf("reads [A], [B]: want 1 fixed, got:\n%s", got)
 		}
 	})
@@ -1727,7 +1731,7 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 		if got, err := ship(w, bead, "X: it stands"); err != nil {
 			t.Fatalf("a declined A stopped the push: %v\n%s", err, got)
 		}
-		if got := section(w); !strings.HasPrefix(got, "opus, $0.24: 1 findings, 0 fixed, 1 declined\n") {
+		if got := section(w); !strings.HasPrefix(got, "opus, $0.24: 1 findings, 0 fixed, 1 declined, via cli\n") {
 			t.Errorf("reads [A], [A]: want 0 fixed, got:\n%s", got)
 		}
 	})
@@ -1741,7 +1745,7 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 		if got, err := ship(w, bead); err != nil {
 			t.Fatalf("a P3 stopped the push: %v\n%s", err, got)
 		}
-		if got := section(w); !strings.HasPrefix(got, "opus, $0.24: 2 findings, 1 fixed, 0 declined\n") {
+		if got := section(w); !strings.HasPrefix(got, "opus, $0.24: 2 findings, 1 fixed, 0 declined, via cli\n") {
 			t.Errorf("reads [A], [P3 near A]: want A fixed, got:\n%s", got)
 		}
 	})
@@ -2048,7 +2052,7 @@ func TestScenarioShipRefusesUnreviewed(t *testing.T) {
 		if err != nil || !pushed(w, bead) {
 			t.Fatalf("a declined P1 still stopped the push: %v\n%s", err, got)
 		}
-		if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nopus, $0.24: 1 findings, 0 fixed, 1 declined\nrated medium: snipe scores it 0.30 and it changes 102 lines of code\ngemini did not read: ") || // no dispatch plugin
+		if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nopus, $0.24: 1 findings, 0 fixed, 1 declined, via cli\nrated medium: snipe scores it 0.30 and it changes 102 lines of code\ngemini did not read: ") || // no dispatch plugin
 			!strings.Contains(c, "\n- declined P1 cmd/x.go:2 the gate leaks: it is closed by the caller\n") || strings.Contains(c, "gone") {
 			t.Errorf("the body lacks the rating, the declined finding and its why, or keeps a dropped one; calls:\n%s", c)
 		}
