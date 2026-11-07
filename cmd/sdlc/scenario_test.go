@@ -1782,17 +1782,26 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 	})
 	// A golden file's added line the bead does not quote stops the push
 	// before any read; the line it quotes passes (R44).
-	t.Run("a golden line not quoted on the bead", func(t *testing.T) {
-		w, bead := gateWorld(t, "")
-		w.bd("update", bead, "--acceptance", "ship reviews first.\nIt says \"Saved.\"\nGolden: `words.txt`")
-		w.write("work/words.txt", "Saved.\nSaved it all.\n")
-		w.git("add", "-A")
-		w.git("commit", "-q", "-m", "words")
-		got, err := w.sdlc(shape+"- [ ] It says \"Saved.\"\n- [ ] Golden: `words.txt`\n", "ship", "--closes", bead, "--title", "feat: ship gates the push")
-		if err == nil || !strings.Contains(got, "words.txt: Saved it all.\n") || strings.Contains(got, "words.txt: Saved.\n") || strings.Contains(w.calls(), "pr create") {
-			t.Errorf("want the push stopped on the unquoted line alone: %v\n%s", err, got)
-		}
-	})
+	// a golden line that is not, whole, a quoted line, or a golden file
+	// missing at HEAD, stops the push (R44)
+	for _, c := range []struct{ name, said, golden, file, want, not string }{
+		{"a golden line not quoted on the bead", "Saved.", "words.txt", "Saved.\nSaved it all.\n", "words.txt: Saved it all.\n", "words.txt: Saved.\n"},
+		{"a golden line cut short of the quoted line", "Saved it all.", "words.txt", "Saved it\n", "words.txt: Saved it\n", "\x00"},
+		{"a golden file missing at HEAD", "Saved.", "word.txt", "Unapproved.\n", "word.txt: no such file at HEAD\n", "\x00"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w, bead := gateWorld(t, "")
+			says, golden := "It says \""+c.said+"\"", "Golden: `"+c.golden+"`"
+			w.bd("update", bead, "--acceptance", "ship reviews first.\n"+says+"\n"+golden)
+			w.write("work/words.txt", c.file)
+			w.git("add", "-A")
+			w.git("commit", "-q", "-m", "words")
+			got, err := w.sdlc(shape+"- [ ] "+says+"\n- [ ] "+golden+"\n", "ship", "--closes", bead, "--title", "feat: ship gates the push")
+			if err == nil || !strings.Contains(got, c.want) || strings.Contains(got, c.not) || strings.Contains(w.calls(), "pr create") {
+				t.Errorf("want the push stopped on %q alone: %v\n%s", c.want, err, got)
+			}
+		})
+	}
 }
 
 // A push with no body to an open PR replaces the PR body's Pre-push review
