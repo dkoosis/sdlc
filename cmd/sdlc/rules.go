@@ -154,9 +154,6 @@ type ruleChange struct {
 	text string
 }
 
-// prNumber is the "(#396)" a squash merge's subject ends with.
-var prNumber = regexp.MustCompile(`\(#(\d+)\)$`)
-
 // rulesSince is each rule changed on main since the commit seen, read
 // from main's commits to SPEC.md and AGENTS.md, oldest first, so a rule's
 // line is its latest and each PR that changed it is named. A SPEC.md
@@ -194,7 +191,7 @@ func rulesSince(ctx context.Context, seen, main string) ([]ruleChange, error) {
 			continue
 		}
 		pr := ""
-		if m := prNumber.FindStringSubmatch(subject); m != nil {
+		if m := mergedAs.FindStringSubmatch(subject); m != nil {
 			pr = "#" + m[1]
 		}
 		// SPEC.md as this commit left it, and before it, read once a bullet

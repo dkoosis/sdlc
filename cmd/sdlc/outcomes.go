@@ -165,7 +165,7 @@ func reverts(log string, all []pr) []undo {
 		c := commit{f[0], f[1], f[2], f[3]}
 		commits = append(commits, c)
 		if m := mergedAs.FindStringSubmatch(c.subject); m != nil {
-			merged[c.hash], _ = strconv.Atoi(strings.Trim(m[1], "(#)"))
+			merged[c.hash], _ = strconv.Atoi(m[1])
 		}
 	}
 	for _, c := range commits {
