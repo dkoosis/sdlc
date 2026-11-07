@@ -30,6 +30,7 @@ func TestGuard(t *testing.T) {
 		`{"tool_name":"Bash","tool_input":{"command":"while pgrep -f 'sdlc ship' > /dev/null\ndo sleep 5\ndone"}}`:                               true,
 		`{"tool_name":"Bash","tool_input":{"command":"pgrep -f x"}}`:                                                                             false,
 		`{"tool_name":"Bash","tool_input":{"command":"until ! pgrep -f \"[s]dlc ship\"; do sleep 10; done"}}`:                                    false,
+		`{"tool_name":"Bash","tool_input":{"command":"while true; do pgrep -f 'sdlc ship' >/dev/null || break; sleep 10; done"}}`:                true,
 	} {
 		var out strings.Builder
 		if err := (Guard{}).run(strings.NewReader(call), &out); err != nil {
