@@ -370,6 +370,12 @@ func report(ctx context.Context, star link) (view, error) {
 		}
 	}
 	v.next, v.then = nextStep(s, found, w)
+	open := bs.open()
+	for i := range open { // dk's step for each bead whose words wait on him (R44)
+		if do := "approve the words on " + open[i].ID; needsWords(open[i]) && v.next.do != do {
+			v.notes = append(v.notes, do)
+		}
+	}
 	v.notes = slices.Insert(v.notes, plugins, <-fresh...)
 	for _, n := range []string{g.note, g.mergedNote, g.elsewhereNote} {
 		if n != "" {

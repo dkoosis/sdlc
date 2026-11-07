@@ -41,6 +41,10 @@ scripts (`make check` has already run).
 
 5. The code a finding turns on, from the file at its path, not from
    memory or a search hit. Quote the line in the finding's body.
+6. The words, when the bead's acceptance criteria name a golden file
+   (`Golden: <path>`): compare each line the diff adds or alters in that
+   file with the lines the criteria quote. Report each difference as a P2
+   finding naming the line: dk approved the quoted words, not others.
 
 ## A later read
 

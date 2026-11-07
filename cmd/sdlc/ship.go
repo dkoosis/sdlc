@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -134,9 +135,19 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		}
 	}
 	var clauses []string
+	var loose strings.Builder
 	for ic := range judge {
 		c := &judge[ic]
 		clauses = append(clauses, acceptance(*c)...)
+		for _, l := range unquoted(ctx, *c) {
+			if _, ok := s.declined(l); !ok {
+				fmt.Fprintf(&loose, "%s\n", l)
+			}
+		}
+	}
+	if loose.Len() > 0 {
+		_ = write(out, loose.String())
+		return errors.New("not shipped: a golden file adds a line its bead does not quote: quote it on the bead for dk's yes, or ship again with --despite '<path>: <line>: <why it stands>'")
 	}
 	section, reviewed, refused, capped := s.review(ctx, branch, clauses)
 	if refused {
@@ -382,6 +393,37 @@ func withCloses(text string, closes []bead) string {
 		fmt.Fprintf(&b, "Closes: %s\n", c.ID)
 	}
 	return b.String()
+}
+
+// goldenLine finds a bead's golden file in its acceptance criteria,
+// "Golden: `<path>`", the repo's file that pins its user-facing lines (R44).
+var goldenLine = regexp.MustCompile("(?m)^[ \t]*(?:[-*] )?Golden: *`?([^`\n]*[^`\n \t])`?[ \t]*$")
+
+// unquoted is each line the branch adds to b's golden file, a path from the
+// repo's root, that b's acceptance criteria do not quote whole, in double
+// quotes, as "<path>: <line>", and a golden file missing at HEAD, or whose
+// diff fails, as "<path>: <why>".
+func unquoted(ctx context.Context, b bead) []string {
+	var out []string
+	for _, m := range goldenLine.FindAllStringSubmatch(b.Acceptance, -1) {
+		if _, err := command(ctx, "git", "cat-file", "-e", "HEAD:"+m[1]); err != nil {
+			out = append(out, m[1]+": no such file at HEAD")
+			continue
+		}
+		diff, err := command(ctx, "git", "diff", "-U0", "--no-color", "--no-ext-diff", "origin/main...HEAD", "--", ":/"+m[1])
+		if err != nil {
+			out = append(out, m[1]+": "+err.Error())
+			continue
+		}
+		_, hunks, _ := strings.Cut(diff, "\n@@") // past the +++ header
+		for line := range strings.Lines(hunks) {
+			text := strings.TrimSpace(strings.TrimPrefix(line, "+"))
+			if strings.HasPrefix(line, "+") && text != "" && !strings.Contains(b.Acceptance, `"`+text+`"`) {
+				out = append(out, m[1]+": "+text)
+			}
+		}
+	}
+	return out
 }
 
 // acceptance is b's acceptance clauses, one a line, each without its list

@@ -41,8 +41,13 @@ design an inquiry nug. A deferred bead has a date (`bd defer <id> --until
    longer than a few minutes, as a replay, ends the criteria with
    the line `Replay: <command>`, a command that exits 0 when its reading meets
    the clause: the builder does not run it, and the sweep runs it on the
-   PR, under a limit of its own, before it merges. Check them against
-   `assets/checklist-requirements.md`.
+   PR, under a limit of its own, before it merges. Does the change add or
+   alter lines a person reads, such as a message, a label or a prompt? Then
+   quote each line exactly in the acceptance criteria, add the line
+   `Golden: <path>` naming the repo's golden file that pins them, and label
+   the bead `needs-dk-words` (SPEC.md R44). No build starts until dk
+   approves the lines and removes the label; the rest of the design stays
+   yours. Check them against `assets/checklist-requirements.md`.
 6. Create it and lint it:
 
        bd create --parent <epic> --title "…" \

@@ -177,6 +177,9 @@ func (s state) next() step {
 	}
 	for i := range s.open {
 		b := s.open[i]
+		if needsWords(b) {
+			return step{stage: stagePlan, do: "approve the words on " + b.ID, why: "its build waits on dk's yes to the lines its acceptance criteria quote"}
+		}
 		if needsDK(b) {
 			return step{stage: stagePlan, do: "ask dk " + b.ID + ": " + b.Title, why: "it is an open question, and no settled bead can start", skill: "mnemd:decision"}
 		}
@@ -207,12 +210,12 @@ func (s state) next() step {
 }
 
 // toBuild is the bead to build next: one already started, then one bd says
-// is ready; never one that waits on dk, one with an open PR, which is
+// is ready; never one that waits on dk or his words, one with an open PR, which is
 // shipped, one another actor holds, or one in skip. The banner and the
 // sweep both build from it.
 func (s state) toBuild(skip map[string]bool) (bead, bool) {
 	can := func(b bead) bool {
-		return !needsDK(b) && !skip[b.ID] && !s.inPR(b.ID) && !s.heldElsewhere(b)
+		return !needsDK(b) && !needsWords(b) && !skip[b.ID] && !s.inPR(b.ID) && !s.heldElsewhere(b)
 	}
 	for i := range s.open {
 		b := s.open[i]
@@ -264,4 +267,11 @@ func redMain(job string) string {
 
 func needsDK(b bead) bool {
 	return slices.Contains(b.Labels, "needs-dk")
+}
+
+// needsWords is whether b's quoted user-facing lines still wait on dk's yes
+// (R44): he gives it by removing the label. Unlike needs-dk, the bead is the
+// work itself.
+func needsWords(b bead) bool {
+	return slices.Contains(b.Labels, "needs-dk-words")
 }
