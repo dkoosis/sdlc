@@ -405,8 +405,10 @@ var quoted = regexp.MustCompile(`"([^"\n]+)"`)
 // whole, a line b's acceptance criteria quote, as "<path>: <line>", and a
 // golden file missing at HEAD, or whose diff fails, as "<path>: <why>".
 func unquoted(ctx context.Context, b bead) []string {
-	var out, said []string
-	for _, q := range quoted.FindAllStringSubmatch(b.Acceptance, -1) {
+	var out []string
+	qs := quoted.FindAllStringSubmatch(b.Acceptance, -1)
+	said := make([]string, 0, len(qs))
+	for _, q := range qs {
 		said = append(said, q[1])
 	}
 	for _, m := range goldenLine.FindAllStringSubmatch(b.Acceptance, -1) {
