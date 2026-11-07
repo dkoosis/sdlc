@@ -27,6 +27,7 @@ var (
 	// waitLoop captures a loop up to its done; selfMatch is a
 	// pgrep -f in it whose pattern does not open with a bracket.
 	waitLoop  = regexp.MustCompile(`(?s)\b(?:until|while|for)\b(.*?)\bdone\b`)
+	doKeyword = regexp.MustCompile(`[;\n]\s*do\b`)
 	loopEnd   = regexp.MustCompile(`\b(?:break|exit|return)\b`)
 	selfMatch = regexp.MustCompile(`\bpgrep\s+(?:-\S+\s+)*?-[A-Za-z]*f[A-Za-z]*\s+["']?[^\[\s"']`)
 )
@@ -82,7 +83,7 @@ func pgrepLoop(cmd string) bool {
 		if !selfMatch.MatchString(m[1]) {
 			continue
 		}
-		cond, _, _ := strings.Cut(m[1], "do ")
+		cond := doKeyword.Split(m[1], 2)[0]
 		if selfMatch.MatchString(cond) || loopEnd.MatchString(m[1]) {
 			return true
 		}
