@@ -26,13 +26,11 @@ import (
 // dk. fee is its monthly fee in dollars (REVIEWERS.md, Paid by): a review
 // costs the fee over the reviews it posted that month. monthly is whether
 // its quota resets on the 1st (until). read is its quota check
-// (checkQuotas), given the bot it reads. mark starts the first line of the
-// review of a reviewer the engine runs, which posts from dk's login: it has
-// no login of its own and is never asked.
+// (checkQuotas), given the bot it reads.
 type bot struct {
 	name, login, alias, ask string
 	refuses, limit          *regexp.Regexp
-	page, mark              string
+	page                    string
 	fee                     float64
 	monthly                 bool
 	read                    func(context.Context, bot, time.Time) quota
@@ -56,7 +54,7 @@ var (
 // benched. The Claude reviewer posts from dk's login, so its review is told
 // from dk's own by its first line (claudeMark), and from anyone else's by
 // the login.
-var claude = bot{name: "claude", login: "dkoosis", mark: claudeMark, page: "https://claude.ai/settings/usage", read: claudeQuota}
+var claude = bot{name: "claude", login: "dkoosis", page: "https://claude.ai/settings/usage", read: claudeQuota}
 
 // claudeMark starts the first line of the Claude reviewer's review, and of
 // each comment on a line in it: "Review: claude/sonnet".
@@ -67,14 +65,8 @@ const claudeMark = "Review: claude/"
 // login or alias it carries, with or without "[bot]", as the REST API gives
 // it; else the login, dk's own among them.
 func author(login, body string) string {
-	if login == claude.login {
-		rows := everyone()
-		for i := range rows {
-			b := &rows[i]
-			if b.mark != "" && strings.HasPrefix(body, b.mark) {
-				return b.name
-			}
-		}
+	if login == claude.login && strings.HasPrefix(body, claudeMark) {
+		return claude.name
 	}
 	login = strings.TrimSuffix(login, "[bot]")
 	for ib := range bots {
@@ -143,9 +135,6 @@ func (b bot) askArgs(n string) []string {
 // a refusal is one and GitHub drops the request once it answers. A reviewer
 // the engine runs is never asked.
 func (b bot) asked(p pr) bool {
-	if b.mark != "" {
-		return false
-	}
 	if b.ask != "" {
 		ok, _ := askedAt(p, b)
 		return ok
@@ -236,10 +225,7 @@ func reviewer(p pr, benched map[string]bool) string {
 			return free[p.Number%len(free)].name
 		}
 	}
-	if level == levelHigh {
-		return claude.name
-	}
-	if prePushed(p) {
+	if level != levelHigh && prePushed(p) {
 		return ""
 	}
 	return claude.name
@@ -290,9 +276,6 @@ func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool
 // asked: by its comment, a new ask starting its wait anew, or for a bot asked
 // by review request, by the request's time (requested), when it was read.
 func askedAt(p pr, b bot) (bool, time.Time) {
-	if b.mark != "" {
-		return false, time.Time{}
-	}
 	if b.ask == "" {
 		return !p.Requested.IsZero(), p.Requested
 	}
@@ -487,9 +470,6 @@ func reviewStep(p pr, b bot, asked bool) step {
 			why = p.weight() + ", so a Claude review: bots review medium and high, not low"
 		}
 		return step{stage: stageTest, do: "post the Claude review on #" + n + ": sdlc review --pr " + n, why: why}
-	}
-	if b.mark != "" {
-		return step{stage: stageTest, do: "post " + b.name + "'s review on #" + n + ": sdlc review --pr " + n, why: p.weight() + ", which is worth a review by " + b.name}
 	}
 	if !asked {
 		return step{stage: stageTest, do: "ask " + b.name + " to review #" + n + ": gh " + shellWords(b.askArgs(n)), why: p.weight() + ", which is worth a review by " + b.name}
