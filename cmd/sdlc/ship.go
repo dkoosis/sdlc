@@ -275,17 +275,10 @@ func makeCheck(ctx context.Context, root string) error {
 // versioned by its commit, so every merge moves it.
 func bumpPlugins(ctx context.Context, root string) error {
 	diff, _ := command(ctx, "git", "diff", "--name-only", "origin/main...HEAD")
-	var files []file
-	for f := range strings.Lines(diff) {
-		files = append(files, file{Path: strings.TrimSpace(f)})
-	}
 	read := func(p string) string { b, _ := os.ReadFile(filepath.Join(root, p)); return string(b) }
 	plugins := ownedPlugins(read(".claude-plugin/marketplace.json"), read(".claude-plugin/plugin.json"))
 	var bumped []string
-	for _, o := range plugins {
-		if !slices.Contains(touched([]owned{o}, files), o.name) {
-			continue
-		}
+	for _, o := range touched(plugins, diff) {
 		if msg, err := exec.CommandContext(ctx, "claude", "plugin", "validate", filepath.Join(root, o.dir)).CombinedOutput(); err != nil { //nolint:gosec // claude and its subcommand are fixed; the dir is a plugin dir of this repo
 			return fmt.Errorf("not shipped: claude plugin validate %s: %s", o.name, strings.TrimSpace(string(msg)))
 		}

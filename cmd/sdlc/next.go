@@ -22,7 +22,7 @@ type state struct {
 	benched     map[string]bool
 	red         string
 	me          string // the bd actor this session claims as (actor)
-	goLines     int    // lines of Go in cmd/sdlc/, read only when no epic is open (starStep)
+	goLines     int    // lines of Go code in cmd/sdlc/, read only when no epic is open (starStep)
 	noStar      bool   // the repo has no North Star (northStar found none)
 	draft       *bead  // the open bead asking dk to weigh in on a drafted North Star (draftBead), or nil
 }
@@ -140,8 +140,8 @@ func draftStep(s state) (step, bool) {
 	return step{}, false
 }
 
-// goTarget is the North Star's size measure: Go lines under it (AGENTS.md).
-const goTarget = 11500
+// goTarget is the North Star's size measure: lines of Go code under it (AGENTS.md).
+const goTarget = 9000
 
 // starStep is the step with no epic open: an epic that fixes the failing
 // North Star measure, or the skill that picks a goal when none fails. Only

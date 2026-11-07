@@ -6,11 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -110,20 +108,10 @@ func readSessions(folder string, now time.Time) sessions {
 	}
 	ts := make([]transcript, len(files))
 	errs := make([]error, len(files))
-	var wg sync.WaitGroup
-	next := make(chan int)
-	for range runtime.NumCPU() {
-		wg.Go(func() {
-			for i := range next {
-				ts[i], errs[i] = readTranscript(files[i])
-			}
-		})
-	}
-	for i := range files {
-		next <- i
-	}
-	close(next)
-	wg.Wait()
+	_ = inParallel(len(files), func(i int) error {
+		ts[i], errs[i] = readTranscript(files[i])
+		return nil
+	})
 	for i, f := range files {
 		if errs[i] != nil {
 			s.unreadable++
@@ -316,7 +304,7 @@ func sizeMeasure(ctx context.Context, now time.Time) measure {
 			return m
 		}
 	}
-	names := []string{"lines of Go", "lines of test Go", "requirements", "words of SPEC.md", "skills"}
+	names := []string{"lines of Go code", "lines of test Go code", "requirements", "words of SPEC.md", "skills"}
 	parts := make([]string, len(names))
 	for i, name := range names {
 		old := "none 30 days ago"
@@ -329,14 +317,14 @@ func sizeMeasure(ctx context.Context, now time.Time) measure {
 	return m
 }
 
-// size is the system's size at rev: the lines of non-test and of test Go in
-// cmd/sdlc/, SPEC.md's numbered requirements and words, and the skills,
+// size is the system's size at rev: the lines of non-test and of test Go code
+// in cmd/sdlc/, neither blank nor starting with //, SPEC.md's numbered requirements and words, and the skills,
 // each a directory under skills/.
 func size(ctx context.Context, rev string) ([5]int, error) {
 	var n [5]int
 	for i, paths := range [][]string{{"cmd/sdlc/*.go", ":!cmd/sdlc/*_test.go"}, {"cmd/sdlc/*_test.go"}} {
-		counts, err := command(ctx, "git", append([]string{"grep", "-c", "", rev, "--"}, paths...)...)
-		if err != nil && !strings.Contains(err.Error(), "exit status 1") { //nolint:gocritic // git grep exits 1 for no Go file; the error has no type to test
+		counts, err := command(ctx, "git", append([]string{"grep", "-c", "-v", "-E", `^[[:space:]]*(//|$)`, rev, "--"}, paths...)...)
+		if err != nil && !strings.Contains(err.Error(), "exit status 1") { //nolint:gocritic // git grep exits 1 for no line of Go code; the error has no type to test
 			return n, err
 		}
 		for line := range strings.Lines(counts) {

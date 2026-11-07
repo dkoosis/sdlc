@@ -194,7 +194,7 @@ func (r Review) post(ctx context.Context, out io.Writer) int {
 		return 0
 	case !ok:
 		why = "its rating calls for none"
-	case b.mark == "":
+	case b.name != claude.name:
 		why = "it is " + b.name + "'s turn"
 	}
 	if why != "" {
@@ -276,13 +276,13 @@ func (r Review) review(ctx context.Context) (reading, error) {
 		_, noModule := command(ctx, "git", "cat-file", "-e", "HEAD:go.mod")
 		if d, err := diffFiles(ctx, r.since); noModule == nil && err == nil {
 			if l, _ := rate(d); l != levelMedium && l != levelHigh {
-				prove, readOnly = false, fmt.Sprintf("a later read of %d code lines since the last, which rate %s, with no earlier finding's failing test to run", d.codeLines(), l)
+				prove, readOnly = false, fmt.Sprintf("a later read of %d code lines since the last, which rate %s, with no earlier finding's failing test to run", d.linesIn(code), l)
 			}
 		}
 	}
 	if prove {
 		dir, remove, err := scratchCopy(ctx)
-		switch n := p.testLines(); {
+		switch n := p.linesIn(test); {
 		case err == nil && n > proofTestLines:
 			remove()
 			readOnly = fmt.Sprintf("the diff changes %d test lines, over the %d a read with proof tests finishes in its limit", n, proofTestLines)
@@ -351,7 +351,7 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 	if len(r.clauses) > 0 {
 		prompt += "make check has passed at HEAD. Judge each of these acceptance clauses (Each clause):\n- " + strings.Join(r.clauses, "\n- ") + "\n"
 	}
-	return r.readBy(ctx, reader{name: claude.name, model: model, mark: claude.mark, ext: ".log", argv: argv, in: prompt, answer: func(stream io.Reader) (string, float64) {
+	return r.readBy(ctx, reader{name: claude.name, model: model, mark: claudeMark, ext: ".log", argv: argv, in: prompt, answer: func(stream io.Reader) (string, float64) {
 		_, result, cost := narrate(stream, io.Discard)
 		return result, cost
 	}})
@@ -443,7 +443,7 @@ func simplify(ctx context.Context, base, branch string) (string, error) {
 		return "", err
 	}
 	p, err := diffFiles(ctx, at)
-	if err != nil || p.codeLines() < simplifyLines {
+	if err != nil || p.linesIn(code) < simplifyLines {
 		return "", err
 	}
 	settings, err := sdlcOnly(ctx)
