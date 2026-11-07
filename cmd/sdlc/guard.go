@@ -24,6 +24,10 @@ var (
 	opensPR  = regexp.MustCompile(`(?m)(^|[;&|(])\s*gh\s+pr\s+create\b`)
 	shellSep = regexp.MustCompile(`&&|\|\||[;|&\n]`)
 	redirect = regexp.MustCompile(`&?\d*[<>]+&?\s*[^\s;&|]+`)
+	// waitLoop captures a loop's condition, up to its do; selfMatch is a
+	// pgrep -f in it whose pattern does not open with a bracket.
+	waitLoop  = regexp.MustCompile(`(?s)\b(?:until|while)\b(.*?)[;\n]\s*do\b`)
+	selfMatch = regexp.MustCompile(`\bpgrep\s+(?:-\S+\s+)*?-[A-Za-z]*f[A-Za-z]*\s+["']?[^\[\s"']`)
 )
 
 func (Guard) run(in io.Reader, out io.Writer) error {
@@ -57,6 +61,8 @@ func (Guard) run(in io.Reader, out io.Writer) error {
 	}
 	reason := file + " is a secrets file, and a printed secret cannot be undone. Ask only whether a name is set: rg -c NAME " + file
 	switch {
+	case call.Tool == toolBash && pgrepLoop(call.Input.Command):
+		reason = "A loop on pgrep -f matches its own command line (bash -c holds the pattern) and never ends. Run the command with Bash run_in_background: true (the harness re-invokes you when it exits), or use Monitor for state the harness can't see."
 	case shared != "":
 		reason = shared + " is a main checkout, and every session shares its HEAD. Switch branches in a worktree: git worktree add .claude/worktrees/<branch> <branch>"
 	case call.Tool == "Bash" && opensPR.MatchString(call.Input.Command) && exists(filepath.Join(call.Cwd, ".beads")):
@@ -65,6 +71,18 @@ func (Guard) run(in io.Reader, out io.Writer) error {
 		return nil
 	}
 	return json.NewEncoder(out).Encode(map[string]any{"hookSpecificOutput": map[string]string{"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}})
+}
+
+// pgrepLoop is whether a shell command has an until or while loop whose
+// condition runs pgrep -f, unless the pattern opens with a bracket, which
+// keeps the pattern from matching the shell that holds it.
+func pgrepLoop(cmd string) bool {
+	for _, m := range waitLoop.FindAllStringSubmatch(cmd, -1) {
+		if selfMatch.MatchString(m[1]) {
+			return true
+		}
+	}
+	return false
 }
 
 // secretCommand is the secrets file a shell command names, "" when it
