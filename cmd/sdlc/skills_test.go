@@ -51,6 +51,20 @@ func TestSkillsWriteTerseBeads(t *testing.T) {
 	if !failsSafe(exemplar) {
 		t.Error("the task exemplar has no Fails safe: clause")
 	}
+	// a change to the lines a person reads quotes them, names its golden
+	// file and waits for dk's words; the review compares them (R44)
+	for path, wants := range map[string][]string{
+		"skills/task/SKILL.md":   {"quote each line exactly", "`Golden: <path>`", "`needs-dk-words`"},
+		"skills/review/SKILL.md": {"`Golden: <path>`", "compare each line the diff adds or alters"},
+		"SPEC.md":                {"**R44.**", `So that: "rework": dk reads the words`},
+	} {
+		text := strings.Join(strings.Fields(readRepoFile(t, path)), " ")
+		for _, want := range wants {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s lacks %q", path, want)
+			}
+		}
+	}
 	body := exemplar[strings.LastIndex(exemplar, "\n---\n"):]
 	body, _, _ = strings.Cut(body, "## Acceptance Criteria")
 	for _, p := range paragraphs(body) {
