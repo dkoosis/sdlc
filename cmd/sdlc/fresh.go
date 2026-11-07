@@ -510,8 +510,9 @@ func suggestions(answer string) (ss []suggestion, ok bool) {
 }
 
 // findings reads the reviewer's answer: a finding or a clause's verdict on
-// each line that holds a JSON object, or the line {"findings":0}. Other
-// lines are not read. It is not ok when no line gives a finding or a
+// each line that holds a JSON object, or the line {"findings":0}. A count
+// line after the findings, {"findings":N}, adds nothing. Other lines are
+// not read. It is not ok when no line gives a finding or a
 // verdict or says none, or a line that holds an object is none of the
 // three: a finding that does not parse may be a P1. A verdict that does not
 // parse, or lacks met, proof or a tests of fit, under:, over: or low:, is skipped:
@@ -537,8 +538,8 @@ func findings(answer string) (fs []finding, vs []verdict, ok bool) {
 			if f.Met != nil && f.Proof != "" && (f.Tests == "fit" || strings.HasPrefix(f.Tests, "under:") || strings.HasPrefix(f.Tests, "over:") || strings.HasPrefix(f.Tests, "low:")) {
 				vs, ok = append(vs, f.verdict), true
 			}
-		case f.Findings != nil && *f.Findings == 0 && f.Path == "":
-			ok = true
+		case f.Findings != nil && f.Path == "":
+			ok = ok || *f.Findings == 0 // a count after the findings adds nothing
 		case f.Path == "" || f.Title == "" || f.Severity != "P1" && f.Severity != "P2" && f.Severity != "P3":
 			return nil, nil, false
 		default:
