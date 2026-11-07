@@ -1,6 +1,6 @@
 # Kinds of bug earlier reviews missed
 
-One kind per line, within 1,000 words: widen or add a line, merging to make
+One kind per line, within 1,000 words: widen or add a line, merging for
 room. An escape's sdlc fix edits this in its PR; wrap catches the rest.
 
 ## State read wrongly
@@ -24,7 +24,7 @@ room. An escape's sdlc fix edits this in its PR; wrap catches the rest.
 - A check that discards what it read.
 - A state shown, never written back; one value with two writers; printing one string, recording another.
 - A model check that forgets its verdict, or refuses forever.
-- A step reported or run before what it depends on.
+- A step reported or run before its dependency.
 - A fixed time limit on growing work; a phase's timeout around the loop; a child watched only by total time; a human step in a call the host can cut.
 - A child left in the caller's group, unwaited, or outliving its hold.
 - A gate that varies with machine load or latency.
@@ -64,7 +64,7 @@ room. An escape's sdlc fix edits this in its PR; wrap catches the rest.
 
 - The wrong escaper for the context; a raw value in a quoted scalar.
 - User text passed to a flag-parsing command without `--`.
-- An unquoted shell path; `$([[ -f x ]] && …)` under `set -e`.
+- An unquoted shell path or bare one under `nullglob`; `$([[ -f x ]] && …)` under `set -e`.
 - A hand-written scanner where a parser exists, or knowing one layout; a format's syntax read as one scalar, or a list rebuilt from plain items.
 - A secret written before its mode is set.
 - A schema or lint rule that admits a shape no writer produces.
@@ -80,7 +80,7 @@ room. An escape's sdlc fix edits this in its PR; wrap catches the rest.
 - "Watch" where the next step is an action; every cause treated alike; a needless restart; a startup dropping tools its own fix needs.
 - A warning on no data; one warnings list for log and person; a failure that reaches only a log.
 - A claim or help line a change made false.
-- A fixed-width clip that cuts off the point; nanoseconds printed.
+- A fixed-width clip cutting the point; nanoseconds printed.
 - One layer's error shown as another's; one flow's words in another; raw internal detail shown to a person.
 - The project's term replaced at some sites only.
 - A status passing for a check that did not run, or claiming more than its source sees; a headline built from two inputs.
