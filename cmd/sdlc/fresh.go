@@ -194,7 +194,7 @@ func (r Review) post(ctx context.Context, out io.Writer) int {
 		return 0
 	case !ok:
 		why = "its rating calls for none"
-	case b.mark == "":
+	case b.name != claude.name:
 		why = "it is " + b.name + "'s turn"
 	}
 	if why != "" {
@@ -351,7 +351,7 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 	if len(r.clauses) > 0 {
 		prompt += "make check has passed at HEAD. Judge each of these acceptance clauses (Each clause):\n- " + strings.Join(r.clauses, "\n- ") + "\n"
 	}
-	return r.readBy(ctx, reader{name: claude.name, model: model, mark: claude.mark, ext: ".log", argv: argv, in: prompt, answer: func(stream io.Reader) (string, float64) {
+	return r.readBy(ctx, reader{name: claude.name, model: model, mark: claudeMark, ext: ".log", argv: argv, in: prompt, answer: func(stream io.Reader) (string, float64) {
 		_, result, cost := narrate(stream, io.Discard)
 		return result, cost
 	}})

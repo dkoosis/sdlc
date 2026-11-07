@@ -207,15 +207,18 @@ func ownedPlugins(marketJSON, pluginJSON string) []owned {
 	return out
 }
 
-// touched is the names of the plugins whose folder holds a changed file.
-func touched(plugins []owned, files []file) []string {
-	var names []string
+// touched is the plugins whose folder holds a file in diff, one path a line.
+func touched(plugins []owned, diff string) []owned {
+	var out []owned
 	for _, o := range plugins {
-		if slices.ContainsFunc(files, func(f file) bool { return o.dir == "." || strings.HasPrefix(f.Path, o.dir+"/") }) {
-			names = append(names, o.name)
+		for f := range strings.Lines(diff) {
+			if p := strings.TrimSpace(f); o.dir == "." || strings.HasPrefix(p, o.dir+"/") {
+				out = append(out, o)
+				break
+			}
 		}
 	}
-	return names
+	return out
 }
 
 // installedPlugins is, for each id, the install that applies to a session in
