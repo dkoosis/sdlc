@@ -22,6 +22,9 @@ const (
 	stateUnknown     = "unknown"
 	stateUsable      = "usable"
 	stateBenched     = "benched"
+	stageBuild       = "build"
+	stageShip        = "ship" // the stage of a step that ships or merges a PR
+	stagePlan        = "plan"
 	stageTest        = "test"
 	prMerged         = "MERGED" // a PR's state on GitHub once it merged
 )
@@ -143,11 +146,10 @@ func bdJSON(ctx context.Context, v any, args ...string) error {
 	return nil
 }
 
-// allBeads is every bead but events, open or closed; pre, such as -C dir,
-// goes before bd's list.
-func allBeads(ctx context.Context, pre ...string) ([]bead, error) {
+// allBeads is every bead but events, open or closed.
+func allBeads(ctx context.Context) ([]bead, error) {
 	var all []bead
-	err := bdJSON(ctx, &all, append(pre, "list", "--all", "--exclude-type", "event", "--limit", "0")...)
+	err := bdJSON(ctx, &all, "list", "--all", "--exclude-type", "event", "--limit", "0")
 	return all, err
 }
 
