@@ -42,7 +42,7 @@ func (t thread) unanswered() bool {
 		return false
 	}
 	if len(t.Opener.Nodes) > 0 {
-		if b, _ := named(author(c[0].Author.Login, t.Opener.Nodes[0].Body)); b.mark != "" {
+		if author(c[0].Author.Login, t.Opener.Nodes[0].Body) == claude.name {
 			return len(c) == 1
 		}
 	}
