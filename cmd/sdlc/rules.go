@@ -38,10 +38,8 @@ func leavesOnly(diff string) bool {
 	entries, leaves := 0, 0
 	for line := range strings.Lines(diff) {
 		switch {
-		case strings.HasPrefix(line, "--- a/"):
-			file = strings.TrimSpace(strings.TrimPrefix(line, "--- a/"))
-		case strings.HasPrefix(line, "+++ b/"):
-			file = strings.TrimSpace(strings.TrimPrefix(line, "+++ b/"))
+		case strings.HasPrefix(line, "--- a/"), strings.HasPrefix(line, "+++ b/"):
+			file = strings.TrimSpace(line[len("--- a/"):])
 		case strings.HasPrefix(line, "---"), strings.HasPrefix(line, "+++"), strings.HasPrefix(line, "@@"), file != moduleMap:
 		case !strings.HasPrefix(line, "+"):
 			return false
@@ -82,10 +80,8 @@ func ruleEdits(diff string) []ruleEdit {
 	old, at := 0, 0
 	for line := range strings.Lines(diff) {
 		switch {
-		case strings.HasPrefix(line, "--- a/"):
-			file = strings.TrimSpace(strings.TrimPrefix(line, "--- a/"))
-		case strings.HasPrefix(line, "+++ b/"):
-			file = strings.TrimSpace(strings.TrimPrefix(line, "+++ b/"))
+		case strings.HasPrefix(line, "--- a/"), strings.HasPrefix(line, "+++ b/"):
+			file = strings.TrimSpace(line[len("--- a/"):])
 		case strings.HasPrefix(line, "@@"):
 			// "@@ -a,b +c,d @@": the hunk's removed lines start at a, its added at c
 			var minus, plus string
@@ -95,20 +91,21 @@ func ruleEdits(diff string) []ruleEdit {
 			old, _ = strconv.Atoi(minus)
 			at, _ = strconv.Atoi(plus)
 		case strings.HasPrefix(line, "---"), strings.HasPrefix(line, "+++"):
-		case file == "SPEC.md" && ruleLine.MatchString(line),
-			(file == "SPEC.md" || file == "AGENTS.md") && (strings.HasPrefix(line, "+- ") || strings.HasPrefix(line, "-- ")):
+		default:
 			n := at
 			if line[0] == '-' {
 				n = old
 			}
-			edits = append(edits, ruleEdit{file, strings.TrimRight(line, "\n"), n})
-		}
-		switch {
-		case strings.HasPrefix(line, "+++"), strings.HasPrefix(line, "---"):
-		case strings.HasPrefix(line, "+"):
-			at++
-		case strings.HasPrefix(line, "-"):
-			old++
+			if file == "SPEC.md" && ruleLine.MatchString(line) ||
+				(file == "SPEC.md" || file == "AGENTS.md") && (strings.HasPrefix(line, "+- ") || strings.HasPrefix(line, "-- ")) {
+				edits = append(edits, ruleEdit{file, strings.TrimRight(line, "\n"), n})
+			}
+			if line[0] == '+' {
+				at++
+			}
+			if line[0] == '-' {
+				old++
+			}
 		}
 	}
 	return edits
@@ -170,15 +167,16 @@ func rulesSince(ctx context.Context, seen, main string) ([]ruleChange, error) {
 		}
 		return nil, err
 	}
-	var changes []*ruleChange
-	byKey := map[string]*ruleChange{}
+	var changes []ruleChange
+	index := map[string]int{} // a change's key to its place in changes
 	note := func(key, what, pr, text string) {
-		c := byKey[key]
-		if c == nil {
-			c = &ruleChange{what: what}
-			byKey[key] = c
-			changes = append(changes, c)
+		i, ok := index[key]
+		if !ok {
+			i = len(changes)
+			index[key] = i
+			changes = append(changes, ruleChange{what: what})
 		}
+		c := &changes[i]
 		if pr != "" && !slices.Contains(c.prs, pr) {
 			c.prs = append(c.prs, pr)
 		}
@@ -246,11 +244,7 @@ func rulesSince(ctx context.Context, seen, main string) ([]ruleChange, error) {
 			note(e.file+":"+text, e.file, pr, text)
 		}
 	}
-	var list []ruleChange
-	for _, c := range changes {
-		list = append(list, *c)
-	}
-	return list, nil
+	return changes, nil
 }
 
 // ruleFirst is the first line of SPEC.md's rule name, without its number,
@@ -267,9 +261,6 @@ func ruleFirst(spec []string, name string) string {
 // ruleAbove is the numbered rule a SPEC.md line at (1-based) sits under;
 // "" when a heading comes first.
 func ruleAbove(spec []string, at int) string {
-	if len(spec) == 0 {
-		return ""
-	}
 	for i := min(at, len(spec)) - 1; i >= 0; i-- {
 		line := spec[i]
 		if strings.HasPrefix(line, "#") {
