@@ -326,9 +326,9 @@ func beadHome(ctx context.Context, id string) string {
 	}
 	wg.Wait()
 	home, best := "", ""
-	for i, prefix := range prefixes {
-		if prefix != "" && strings.HasPrefix(id, prefix+"-") && len(prefix) > len(best) {
-			home, best = filepath.Join(filepath.Dir(own), entries[i].Name()), prefix
+	for i, e := range entries {
+		if prefix := prefixes[i]; prefix != "" && strings.HasPrefix(id, prefix+"-") && len(prefix) > len(best) {
+			home, best = filepath.Join(filepath.Dir(own), e.Name()), prefix
 		}
 	}
 	return home

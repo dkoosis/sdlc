@@ -261,8 +261,7 @@ func ruleFirst(spec []string, name string) string {
 // ruleAbove is the numbered rule a SPEC.md line at (1-based) sits under;
 // "" when a heading comes first.
 func ruleAbove(spec []string, at int) string {
-	for i := min(at, len(spec)) - 1; i >= 0; i-- {
-		line := spec[i]
+	for _, line := range slices.Backward(spec[:min(at, len(spec))]) {
 		if strings.HasPrefix(line, "#") {
 			return ""
 		}

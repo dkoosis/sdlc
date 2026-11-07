@@ -114,12 +114,18 @@ func unreplayed(ctx context.Context, p pr, all []bead) (string, error) {
 	var first error
 	for _, id := range closes(p.Body) {
 		var b bead
-		if i := slices.IndexFunc(all, func(b bead) bool { return b.ID == id }); i >= 0 {
-			b = all[i]
-		} else if read, err := readBead(ctx, id); err == nil {
-			b = read
-		} else if first == nil {
-			first = errors.New("its bead " + id + " not read for a replay: " + err.Error())
+		found := false
+		for i := range all {
+			if all[i].ID == id {
+				b, found = all[i], true
+				break
+			}
+		}
+		if !found {
+			var err error
+			if b, err = readBead(ctx, id); err != nil && first == nil {
+				first = errors.New("its bead " + id + " not read for a replay: " + err.Error())
+			}
 		}
 		if replayOf(b) != "" && lastReading(p, id) != "met" {
 			return id, first
@@ -138,11 +144,11 @@ func readBead(ctx context.Context, id string) (bead, error) {
 			err = bdJSON(ctx, &bs, "-C", dir, "show", id)
 		}
 	}
-	if err == nil && len(bs) == 0 {
-		err = errors.New("bd showed no bead")
-	}
 	if err != nil {
 		return bead{}, err
+	}
+	if len(bs) == 0 {
+		return bead{}, errors.New("bd showed no bead")
 	}
 	return bs[0], nil
 }
