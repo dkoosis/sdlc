@@ -1786,6 +1786,8 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 	// missing at HEAD, stops the push (R44)
 	for _, c := range []struct{ name, said, golden, file, want, not string }{
 		{"a golden line not quoted on the bead", "Saved.", "words.txt", "Saved.\nSaved it all.\n", "words.txt: Saved it all.\n", "words.txt: Saved.\n"},
+		{"a golden line that begins ++", "Saved.", "words.txt", "++ more\n", "words.txt: ++ more\n", "\x00"},
+		{"a golden line, shipped from a subdirectory", "Saved.", "words.txt", "Saved it all.\n", "words.txt: Saved it all.\n", "\x00"},
 		{"a golden line cut short of the quoted line", "Saved it all.", "words.txt", "Saved it\n", "words.txt: Saved it\n", "\x00"},
 		{"a golden file missing at HEAD", "Saved.", "word.txt", "Unapproved.\n", "word.txt: no such file at HEAD\n", "\x00"},
 		{"a quoted golden line that holds quotes", `Type "yes" to go on.`, "words.txt", "Type \"yes\" to go on.\n", "", "words.txt: "},
@@ -1795,9 +1797,14 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 			says, golden := "It says \""+c.said+"\"", "Golden: `"+c.golden+"`"
 			w.bd("update", bead, "--acceptance", "ship reviews first.\n"+says+"\n"+golden)
 			w.write("work/words.txt", c.file)
+			w.write("work/sub/x", "")
 			w.git("add", "-A")
 			w.git("commit", "-q", "-m", "words")
-			got, err := w.sdlc(shape+"- [ ] "+says+"\n- [ ] "+golden+"\n", "ship", "--closes", bead, "--title", "feat: ship gates the push")
+			at := w.work
+			if strings.Contains(c.name, "subdirectory") {
+				at += "/sub"
+			}
+			got, err := w.run(at, shape+"- [ ] "+says+"\n- [ ] "+golden+"\n", sdlcBin, "ship", "--closes", bead, "--title", "feat: ship gates the push")
 			if c.want == "" && strings.Contains(got, c.not) {
 				t.Errorf("want no golden line listed:\n%s", got)
 			} else if c.want != "" && (err == nil || !strings.Contains(got, c.want) || strings.Contains(got, c.not) || strings.Contains(w.calls(), "pr create")) {

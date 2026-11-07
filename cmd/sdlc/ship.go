@@ -399,9 +399,10 @@ func withCloses(text string, closes []bead) string {
 // "Golden: `<path>`", the repo's file that pins its user-facing lines (R44).
 var goldenLine = regexp.MustCompile("(?m)^[ \t]*(?:[-*] )?Golden: *`?([^`\n]*[^`\n \t])`?[ \t]*$")
 
-// unquoted is each line the branch adds to b's golden file that b's
-// acceptance criteria do not quote whole, in double quotes, as "<path>: <line>", and a
-// golden file missing at HEAD, or whose diff fails, as "<path>: <why>".
+// unquoted is each line the branch adds to b's golden file, a path from the
+// repo's root, that b's acceptance criteria do not quote whole, in double
+// quotes, as "<path>: <line>", and a golden file missing at HEAD, or whose
+// diff fails, as "<path>: <why>".
 func unquoted(ctx context.Context, b bead) []string {
 	var out []string
 	for _, m := range goldenLine.FindAllStringSubmatch(b.Acceptance, -1) {
@@ -409,14 +410,15 @@ func unquoted(ctx context.Context, b bead) []string {
 			out = append(out, m[1]+": no such file at HEAD")
 			continue
 		}
-		diff, err := command(ctx, "git", "diff", "-U0", "--no-color", "--no-ext-diff", "origin/main...HEAD", "--", m[1])
+		diff, err := command(ctx, "git", "diff", "-U0", "--no-color", "--no-ext-diff", "origin/main...HEAD", "--", ":/"+m[1])
 		if err != nil {
 			out = append(out, m[1]+": "+err.Error())
 			continue
 		}
-		for line := range strings.Lines(diff) {
+		_, hunks, _ := strings.Cut(diff, "\n@@") // past the +++ header
+		for line := range strings.Lines(hunks) {
 			text := strings.TrimSpace(strings.TrimPrefix(line, "+"))
-			if strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++") && text != "" && !strings.Contains(b.Acceptance, `"`+text+`"`) {
+			if strings.HasPrefix(line, "+") && text != "" && !strings.Contains(b.Acceptance, `"`+text+`"`) {
 				out = append(out, m[1]+": "+text)
 			}
 		}
