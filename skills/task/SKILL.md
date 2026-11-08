@@ -48,6 +48,14 @@ design an inquiry nug. A deferred bead has a date (`bd defer <id> --until
    the bead `needs-dk-words` (SPEC.md R44). No build starts until dk
    approves the lines and removes the label; the rest of the design stays
    yours. Check them against `assets/checklist-requirements.md`.
+   End each clause with its source, after the `so that`: `(source: dk:
+   <decision id>)`, `(source: dk said: "<quote>", <date>)` or `(source:
+   mine)`. Only a `dk:` source makes a MUST; a remark or your own
+   inference is proposed (decision 0ae5f010711e; SPEC.md R45).
+   Does the bead change a contract (schema, relations, SPEC, rules)? Search
+   the decisions on its topic (`mnemd recall --kind reference/decision`)
+   and cite `Follows: <id>` or `Reopens: <id>` in Givens. A Reopens waits
+   for dk's ruling on the substance, not only the words.
 6. Create it and lint it:
 
        bd create --parent <epic> --title "…" \

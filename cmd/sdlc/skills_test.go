@@ -65,6 +65,15 @@ func TestSkillsWriteTerseBeads(t *testing.T) {
 			}
 		}
 	}
+	// a requirement names its source; a contract change cites a decision (R45)
+	for _, path := range []string{"skills/epic/SKILL.md", "skills/task/SKILL.md"} {
+		text := strings.Join(strings.Fields(readRepoFile(t, path)), " ")
+		for _, want := range []string{"(source: mine)", "`Follows: <id>` or `Reopens: <id>`", "Only a `dk:` source makes a MUST"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s lacks %q", path, want)
+			}
+		}
+	}
 	body := exemplar[strings.LastIndex(exemplar, "\n---\n"):]
 	body, _, _ = strings.Cut(body, "## Acceptance Criteria")
 	for _, p := range paragraphs(body) {

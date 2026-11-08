@@ -27,7 +27,14 @@ description, written for Claude (README, Two readers). The template is
    ships, numbered after SPEC.md's last and worded as SPEC.md will read,
    each with a `So that:` line naming the North Star measure it moves,
    then its check; each acceptance criterion ends in a short `so that …`
-   naming its measure too. When the epic closes, an agent opens a PR to
+   naming its measure too. Each requirement and acceptance criterion ends
+   with its source: `(source: dk: <decision id>)`, `(source: dk said:
+   "<quote>", <date>)` or `(source: mine)`. Only a `dk:` source makes a
+   MUST; the rest is proposed until dk rules (decision 0ae5f010711e;
+   SPEC.md R45). An epic that changes a contract (schema, relations,
+   SPEC, rules) searches the decisions on its topic and cites `Follows:
+   <id>` or `Reopens: <id>` in Givens; a Reopens waits for dk's ruling on
+   the substance. When the epic closes, an agent opens a PR to
    SPEC.md holding those lines and nothing else, and it waits for dk. Each
    child task names the requirements it meets, so a part of the plan no
    requirement covers is a missing requirement. Givens hold each fact a
