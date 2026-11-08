@@ -59,7 +59,7 @@ room. An escape's sdlc fix edits this in its PR; wrap catches the rest.
 - An unquoted shell path or bare one under `nullglob`; `$([[ -f x ]] && …)` under `set -e`; a command or flag stock macOS lacks: `timeout`, GNU `sed -i`, `date -d`.
 - A hand-written scanner where a parser exists, or knowing one layout; a format's syntax read as one scalar, or a list rebuilt from plain items.
 - A secret written before its mode is set; a check on the resolved path, missing a symlink to refuse.
-- A schema or lint rule admitting a shape no writer produces.
+- A schema, rule or endpoint admitting a shape no client sends.
 - A count with no lower bound; an escape missing the escape character; a prefix skip list missing cases.
 - A built file the format never looks for or lists.
 - A thing reached by path or an unopenable scheme, not its stable id; state migrated field by field.
