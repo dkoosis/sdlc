@@ -66,7 +66,7 @@ func rate(p pr) (level, why string) {
 	lines, cuts := p.linesIn(code), p.cutsTests()
 	var what string
 	for _, f := range p.Files {
-		for _, n := range dkReviews {
+		for _, n := range append(slices.Clone(dkReviews), p.Paths...) {
 			if f.Path == moduleMap && p.Leaf {
 				continue
 			}
@@ -141,6 +141,7 @@ func rated(ctx context.Context, p pr) pr {
 	}
 	p.Score, p.Unscored = score(ctx, "origin/main", "origin/"+p.Branch)
 	p.Rules, p.Leaf = rules(ctx, "origin/main", "origin/"+p.Branch)
+	p.Paths = repoDKReviews(ctx, "origin/main")
 	gh, cancel := context.WithTimeout(ctx, 2*sourceWait)
 	defer cancel()
 	level, why := rate(p)

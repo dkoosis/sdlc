@@ -68,3 +68,42 @@ func TestRuleProse(t *testing.T) {
 		t.Errorf("ruleFirst R2 = %q", got)
 	}
 }
+
+// A repo's module map names more paths only dk reviews, under a top-level
+// dkReviews list; a map without the key adds none (mn-0f94).
+func TestDKReviewsIn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		text string
+		want []string
+	}{
+		"block":   {"# c\ndkReviews:\n  # why\n  - a/b.yaml\n  - \"c/\" # dir\n\nmodules:\n  - path: x\n", []string{"a/b.yaml", "c/"}},
+		"flow":    {"dkReviews: [a.yaml, 'd/']\nmodules:\n", []string{"a.yaml", "d/"}},
+		"no key":  {"modules:\n  - path: x\n", nil},
+		"nested":  {"modules:\n  dkReviews:\n    - x\n", nil},
+		"stopped": {"dkReviews:\n  - a\nmodules:\n  - b\n", []string{"a"}},
+	} {
+		if got := dkReviewsIn(tc.text); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: got %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+func TestRateRepoDKReviews(t *testing.T) {
+	paths := []string{"internal/nug/relations.yaml", "internal/schema/kinds/"}
+	for name, tc := range map[string]struct {
+		paths []string
+		file  string
+		high  bool
+	}{
+		"file listed":     {paths, "internal/nug/relations.yaml", true},
+		"under a dir":     {paths, "internal/schema/kinds/person.yaml", true},
+		"other file":      {paths, "internal/nug/other.go", false},
+		"key absent":      {nil, "internal/nug/relations.yaml", false},
+		"dir prefix only": {paths, "internal/schema/kindsx.go", false},
+	} {
+		level, why := rate(pr{Paths: tc.paths, Files: []file{{Path: tc.file, Additions: 5}}})
+		if tc.high != (level == levelHigh) || tc.high && !strings.Contains(why, "which only dk reviews") {
+			t.Errorf("%s: got %s: %s", name, level, why)
+		}
+	}
+}

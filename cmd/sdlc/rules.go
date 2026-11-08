@@ -29,6 +29,51 @@ func rules(ctx context.Context, base, head string) (what string, leaf bool) {
 // moduleMap is the file that holds a repo's walls (dkReviews, pr.go).
 const moduleMap = "docs/module-map.yaml"
 
+// repoDKReviews is the paths the module map at ref lists under its top-level
+// dkReviews key, a block list or a flow list; a name ending in "/" is a
+// directory. It reads the map on the base, so a PR cannot drop its own
+// path. It is nil when the repo has no map or the key.
+func repoDKReviews(ctx context.Context, ref string) []string {
+	ctx, cancel := context.WithTimeout(ctx, sourceWait)
+	defer cancel()
+	out, err := command(ctx, "git", "show", ref+":"+moduleMap)
+	if err != nil {
+		return nil
+	}
+	return dkReviewsIn(out)
+}
+
+// dkReviewsIn is the dkReviews list in the text of a module map.
+func dkReviewsIn(text string) []string {
+	var paths []string
+	in := false
+	for line := range strings.Lines(text) {
+		line = strings.TrimRight(line, " \t\r\n")
+		trim := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "dkReviews:"):
+			rest := strings.TrimSpace(strings.TrimPrefix(line, "dkReviews:"))
+			rest, _, _ = strings.Cut(rest, " #")
+			in = rest == ""
+			if list, ok := strings.CutPrefix(strings.TrimSpace(rest), "["); ok {
+				for n := range strings.SplitSeq(strings.TrimSuffix(list, "]"), ",") {
+					paths = append(paths, unquote(n))
+				}
+			}
+		case !in, trim == "", strings.HasPrefix(trim, "#"):
+		case strings.HasPrefix(trim, "- "):
+			n, _, _ := strings.Cut(strings.TrimPrefix(trim, "- "), " #")
+			paths = append(paths, unquote(n))
+		default:
+			in = false
+		}
+	}
+	return slices.DeleteFunc(paths, func(n string) bool { return n == "" })
+}
+
+// unquote is a list entry without its spaces and quotes.
+func unquote(n string) string { return strings.Trim(strings.TrimSpace(n), `"'`) }
+
 // leavesOnly is whether a -U0 diff changes the module map only by adding
 // entries that may import none of the repo's packages: it removes no line,
 // and each added entry says "mayImport: []". A new leaf moves no wall, so

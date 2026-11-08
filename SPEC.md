@@ -267,7 +267,7 @@ Goal: maximize value per review dollar. Each PR is rated by how hard it is (R16)
 
 **R16.** How hard: Each PR MUST be rated high, medium, low or none, by the table in `REVIEWERS.md` (Rating), and its rating and reason MUST be on the PR as the `sdlc/review` status on its head commit, so a push is rated again. The rating comes from:
 
-- a file on `REVIEWERS.md`'s dk row: high, and the rating names it; a rule change (a numbered rule or question in this file or a bullet in it, or a bullet in `AGENTS.md`) is rated like the rest of the PR, and the reason names the rule, since dk reads it after the merge (R12);
+- a file on `REVIEWERS.md`'s dk row, or a path the repo's `docs/module-map.yaml` lists under a top-level `dkReviews` list (read on main; a name ending in "/" is a directory): high, and the rating names it, "which only dk reviews"; a rule change (a numbered rule or question in this file or a bullet in it, or a bullet in `AGENTS.md`) is rated like the rest of the PR, and the reason names the rule, since dk reads it after the merge (R12);
 - otherwise the lines of code it changes: none under 25, low from 25 to 100, medium over 100; snipe's risk score is in the reason but rates nothing, as over PRs #331-#390 lines predicted findings and rework better than the score (Spearman +0.45 and +0.23 against +0.33 and +0.20) and no PR scored high (dk, 2026-10-27);
 - a PR that deletes lines from a test is medium or above.
 
