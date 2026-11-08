@@ -44,7 +44,7 @@ design an inquiry nug. A deferred bead has a date (`bd defer <id> --until
    PR, under a limit of its own, before it merges. Does the change add or
    alter lines a person reads, such as a message, a label or a prompt? Then
    quote each line exactly in the acceptance criteria, add the line
-   `Golden: <path>` naming the repo's golden file that pins them, and label
+   `Golden: <path>` naming the repo's golden file that pins them (a file of lines dk reads, such as a card, a report or a page, never a rendered model prompt: quote its reader-facing lines in the acceptance instead), and label
    the bead `needs-dk-words` (SPEC.md R44). No build starts until dk
    approves the lines and removes the label; the rest of the design stays
    yours. Check them against `assets/checklist-requirements.md`.

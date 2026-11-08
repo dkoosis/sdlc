@@ -121,6 +121,7 @@ Check: `TestSkillsWriteTerseBeads` holds the task exemplar to paragraphs of two 
 
 - While the label holds, `sdlc start` MUST refuse the bead, the sweep MUST pass over it ("waits on dk's words"), and the banner MUST name dk's step for each such bead, beside any build it names: "approve the words on <id>".
 - `sdlc ship` MUST refuse a push that adds a line to the golden file that the bead's acceptance criteria do not quote whole, in double quotes, naming the file and the line, and MUST refuse when the golden file is missing at HEAD, unless a `--despite` on the line declines it. The pre-push review MUST compare the same lines and report each difference.
+- A `Golden:` file MUST hold only lines dk reads (a card, a report, a page), never a rendered model prompt, whose reader-facing lines the acceptance quotes instead.
 - A bead with no `Golden:` line and no label starts, sweeps and ships as before.
 
 So that: "rework": dk reads the words before the build, not after a deploy.
