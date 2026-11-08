@@ -66,7 +66,7 @@ func rate(p pr) (level, why string) {
 	lines, cuts := p.linesIn(code), p.cutsTests()
 	var what string
 	for _, f := range p.Files {
-		for _, n := range dkReviews {
+		for _, n := range append(slices.Clone(dkReviews), p.Paths...) {
 			if f.Path == moduleMap && p.Leaf {
 				continue
 			}
@@ -122,6 +122,7 @@ const ratingStatus = "sdlc/review"
 func rating(ctx context.Context, p pr) (pr, error) {
 	if !slices.ContainsFunc(p.Checks, func(c check) bool { return c.Context == ratingStatus }) {
 		p.Unscored = "its head is not rated yet; sdlc merge rates it"
+		p.Paths = repoDKReviews(ctx, "origin/main")
 		return p, nil
 	}
 	gh, cancel := context.WithTimeout(ctx, sourceWait)
@@ -141,6 +142,7 @@ func rated(ctx context.Context, p pr) pr {
 	}
 	p.Score, p.Unscored = score(ctx, "origin/main", "origin/"+p.Branch)
 	p.Rules, p.Leaf = rules(ctx, "origin/main", "origin/"+p.Branch)
+	p.Paths = repoDKReviews(ctx, "origin/main")
 	gh, cancel := context.WithTimeout(ctx, 2*sourceWait)
 	defer cancel()
 	level, why := rate(p)

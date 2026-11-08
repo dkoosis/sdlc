@@ -400,6 +400,7 @@ func branchPR(ctx context.Context, base string) (pr, error) {
 	}
 	p.Score, p.Unscored = score(ctx, base, "HEAD")
 	p.Rules, p.Leaf = rules(ctx, base, "HEAD")
+	p.Paths = repoDKReviews(ctx, base)
 	return p, nil
 }
 

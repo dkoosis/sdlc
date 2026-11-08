@@ -51,6 +51,9 @@ type pr struct {
 	// Leaf is whether the diff's edit to the module map only adds leaf
 	// entries, which rate reads like code (leavesOnly, rules.go).
 	Leaf bool `json:"-"`
+	// Paths is what the repo's module map lists under dkReviews, which rate
+	// adds to dkReviews (repoDKReviews, rules.go).
+	Paths []string `json:"-"`
 	// Requested is when a bot asked by review request was last requested,
 	// from the PR's timeline (requested, review.go); zero when unread.
 	Requested time.Time `json:"-"`
@@ -468,7 +471,8 @@ func why(ctx context.Context, err error) string {
 // is his (rules, rules.go). Not .claude-plugin/: a version bump only carries reviewed
 // changes. A name ending in "/" is a directory at the root. The module map
 // holds a repo's walls and test ceilings (mnemd); a repo without one is not
-// affected, and a diff that only adds leaf entries to it is rated like code
+// affected, except for the paths it lists under a top-level dkReviews key
+// (repoDKReviews, rules.go), and a diff that only adds leaf entries to it is rated like code
 // (leavesOnly, rules.go).
 var dkReviews = []string{"CLAUDE.md", ".claude/", "hooks/", "bin/sdlc", "Makefile", ".golangci.yml", ".github/", moduleMap}
 
