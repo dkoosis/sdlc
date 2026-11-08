@@ -124,15 +124,15 @@ Check: `TestSkillsWriteTerseBeads` holds the task exemplar to paragraphs of two 
 - A `Golden:` file MUST hold only lines dk reads (a card, a report, a page), never a rendered model prompt, whose reader-facing lines the acceptance quotes instead.
 - A bead with no `Golden:` line and no label starts, sweeps and ships as before.
 
+So that: "rework": dk reads the words before the build, not after a deploy.
+
+Check: `TestSkillsWriteTerseBeads`, `TestScenarioStartRefuses`, `TestScenarioSweepStatus`, `TestScenarioBannerRules` and `TestScenarioShipKnowsAFinding`.
+
 **R45.** Each requirement and acceptance clause MUST end with its source: `(source: dk: <decision id>)` for a settled decision, `(source: dk said: "<quote>", <date>)` for a remark, or `(source: mine)` for Claude's own observation. Only a `dk:` source makes a MUST; a remark or an observation is proposed until dk rules. A bead that changes a contract (schema, relations, SPEC, rules) MUST cite `Follows: <id>` or `Reopens: <id>` after searching the decisions on its topic, and a Reopens MUST wait for dk's ruling on the substance (decision 0ae5f010711e).
 
 So that: "rework": a passing remark does not harden into a rule that dk then reverses.
 
 Check: `TestSkillsWriteTerseBeads` holds the epic and task skills to both rules.
-
-So that: "rework": dk reads the words before the build, not after a deploy.
-
-Check: `TestSkillsWriteTerseBeads`, `TestScenarioStartRefuses`, `TestScenarioSweepStatus`, `TestScenarioBannerRules` and `TestScenarioShipKnowsAFinding`.
 
 ### The engine
 
