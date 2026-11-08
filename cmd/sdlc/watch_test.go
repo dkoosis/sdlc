@@ -501,7 +501,9 @@ func TestScenarioWatch(t *testing.T) {
 				n := views()
 				swap(status, b)
 				if after {
-					until(func() bool { return views() > n }) // the watch has read #5 since the sweep
+					// gh logs a call before it reads the file, so the watch's
+					// start since the sweep is read only once it asks again
+					until(func() bool { return views() > n+1 })
 					swap("gh/pr-view-5", []byte(strings.Replace(red, `{"number":5,`, `{"number":5,"state":"MERGED",`, 1)))
 				}
 			}()
