@@ -7,6 +7,14 @@ The commit is stored in git, the PR on GitHub. The PR template is
 `assets/template.md`; the exemplars are `references/commit.md` and
 `references/exemplar.md`.
 
+When two or more queued beads change only prose (docs, skill text,
+wording), build them on one branch, named for the first, and ship one PR
+with `--closes <id>,<id>…`. The batch pays for one review and one CI
+run, not one per bead (dk, 2026-11-07). Its title names what the beads
+make true together, its body copies each bead's clauses, and merge
+closes them all. A change to code ships alone, so rework can be traced
+to it.
+
 1. Write the subject as the bead's title with a Conventional Commits type
    in front and no scope: `fix: …`. With no bead, write the title by
    `../task/references/title.md`. The PR takes the same title.
