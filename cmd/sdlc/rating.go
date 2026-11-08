@@ -122,6 +122,7 @@ const ratingStatus = "sdlc/review"
 func rating(ctx context.Context, p pr) (pr, error) {
 	if !slices.ContainsFunc(p.Checks, func(c check) bool { return c.Context == ratingStatus }) {
 		p.Unscored = "its head is not rated yet; sdlc merge rates it"
+		p.Paths = repoDKReviews(ctx, "origin/main")
 		return p, nil
 	}
 	gh, cancel := context.WithTimeout(ctx, sourceWait)
