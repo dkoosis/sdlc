@@ -32,7 +32,7 @@ func TestPRNext(t *testing.T) {
 		{"changes requested", []pr{{Number: 9, Checks: green, ReviewDecision: "CHANGES_REQUESTED"}}, nil, "answer the review on #9", "test"},
 		{"a cancelled run, replaced by one that passed: green", []pr{{Number: 9, Checks: rerun("CANCELLED", "SUCCESS")}}, nil, "merge #9", "ship"},
 		{"a passing run, replaced by one that failed", []pr{{Number: 9, Checks: rerun("SUCCESS", "FAILURE")}}, nil, "fix CI on #9", "build"},
-		{"CI running: sdlc watch, not gh pr checks --watch", []pr{{Number: 9, Checks: running}}, nil, "wait for CI on #9; sdlc watch wakes the session when it ends", "build"},
+		{"CI running", []pr{{Number: 9, Checks: running}}, nil, "wait for CI on #9", "build"},
 		{"no checks yet", []pr{{Number: 9}}, nil, "wait for CI on #9", "build"},
 		{"no check yet but the rating", []pr{{Number: 9, Checks: []check{{Context: ratingStatus, State: "SUCCESS"}}}}, nil, "wait for CI on #9", "build"},
 		{"green: merge, no reviewer asked", []pr{{Number: 9, Checks: green, Files: []file{{Path: "cmd/sdlc/next.go"}}}}, nil, "merge #9: sdlc merge 9", "ship"},

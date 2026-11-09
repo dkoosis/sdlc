@@ -25,8 +25,7 @@ import (
 // as SessionStart hook JSON, for dk and the agent alike; `sdlc wrap` is
 // the end-of-session gate; `sdlc start` claims a bead and branches for it;
 // `sdlc review` has a fresh Claude read the branch; `sdlc title` reads
-// a title cold, as advice; `sdlc ship` opens a PR and `sdlc merge` merges one; `sdlc watch` waits to wake an idle session; `sdlc guard` is
-// the PreToolUse hook.
+// a title cold, as advice; `sdlc ship` opens a PR and `sdlc merge` merges one.
 type CLI struct {
 	Report   struct{}         `cmd:"" default:"1" hidden:""`
 	Wrap     Wrap             `cmd:"" help:"Show what this session changed, for its review; --tidy-only tidies the checkout."`
@@ -36,8 +35,6 @@ type CLI struct {
 	Review   Review           `cmd:"" help:"Have a Claude that wrote none of it read the branch's diff and print the bugs it finds; exit 1 for a P1 or P2, 2 when there is no review."`
 	Ship     Ship             `cmd:"" help:"Push the branch and open its PR from its bead; the PR's body is read from stdin."`
 	Sweep    Sweep            `cmd:"" help:"Work while dk is away: merge each open PR that merge allows, ask the bot the routing table names, build the beads the banner would name, one at a time, and say what was done, one line each."`
-	Watch    Watch            `cmd:"" help:"Wait for something a session can act on: exit 2 with one line on stderr for each open PR whose step changes, or with a sweep's closing lines when this repo's sweep ends; exit 0 with nothing at its deadline, when gh fails, or when its parent is gone. One per session in each repo; it takes no step."`
-	Guard    Guard            `cmd:"" hidden:"" help:"Refuse a tool call that would print a secrets file (PreToolUse hook)."`
 	Version  kong.VersionFlag `help:"Print the version and exit."`
 	Hook     bool             `help:"Print the report as SessionStart hook JSON."`
 	Outcomes bool             `help:"Print whether changes hold, review is worth its cost and dk's attention is spent well: rework on the last 50 merged PRs, each reviewer's findings and escapes, and each North Star measure over the last 30 days and the 30 before."`
@@ -61,8 +58,6 @@ func main() {
 		os.Exit(cli.Review.run(ctx, out))
 	case "ship":
 		err = cli.Ship.run(ctx, os.Stdin, out)
-	case "guard":
-		err = cli.Guard.run(os.Stdin, out)
 	case "start <bead>":
 		err = cli.Start.run(ctx, out)
 	case "title <text>":
@@ -71,8 +66,6 @@ func main() {
 		err = cli.Merge.run(ctx, out)
 	case "sweep":
 		err = cli.Sweep.run(ctx, out)
-	case "watch":
-		os.Exit(cli.Watch.run(ctx, os.Stdin, os.Stderr))
 	default:
 		err = run(ctx, cli, out)
 	}

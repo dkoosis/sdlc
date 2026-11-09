@@ -115,7 +115,7 @@ func holdSweep(ctx context.Context) (*os.File, error) {
 // across the sweep. A merge that installs a newer sdlc hands the sweep to
 // it before the next PR (handOn).
 func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, rounds map[int]int) error {
-	nums, err := watchedPRs(ctx)
+	nums, err := sweepable(ctx)
 	if err != nil {
 		return err
 	}
@@ -621,4 +621,21 @@ func watchChecks(ctx context.Context, n string) {
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+// sweepable is the numbers of the repo's open PRs, drafts left out: the PRs
+// a sweep takes.
+func sweepable(ctx context.Context) ([]int, error) {
+	var open []pr
+	if err := ghJSON(ctx, &open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,isDraft"); err != nil {
+		return nil, err
+	}
+	var nums []int
+	for i := range open {
+		o := &open[i]
+		if !o.Draft {
+			nums = append(nums, o.Number)
+		}
+	}
+	return nums, nil
 }

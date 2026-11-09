@@ -34,11 +34,3 @@ file's end. If you stop the sweep, stop the Monitor too.
 
 - `sweep ended: …`, then a line for each PR and bead it did: relay them to
   dk as they are. These are the questions left for him.
-- `#<n> <title>: <step>[: why]`, from the Stop hook's `sdlc watch`: a PR
-  this session shipped whose step changed. Take the step.
-  `merge`: `sdlc merge <n>`. `fix`, as its why says: answer its findings
-  with `/sdlc:findings`, rebase it onto main, or fix its CI: rerun the
-  failed jobs once (`gh run rerun <run> --failed`) and diagnose only if
-  they fail again. `ask`,
-  `update`, `wait`: `sdlc merge <n>` says what to do. `dk`: tell him why.
-  `merged`, `closed`, `skip` (a draft): nothing.

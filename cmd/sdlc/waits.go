@@ -104,7 +104,7 @@ var waitRules = [...]waitRule{
 		return step{stage: stageBuild, do: "run sdlc again for #" + n, why: "GitHub has not yet said whether #" + n + " conflicts with main, and runs no CI until it has"}
 	}},
 	onRunning: {sweep: "wait", idle: true, title: true, step: func(_ pr, n string, _ bot, _ string) step {
-		return step{stage: stageBuild, do: "wait for CI on #" + n + "; sdlc watch wakes the session when it ends", why: "CI has not yet shown that it works"}
+		return step{stage: stageBuild, do: "wait for CI on #" + n, why: "CI has not yet shown that it works"}
 	}},
 	onAsk: {sweep: "ask", title: true, step: func(p pr, _ string, b bot, _ string) step {
 		return reviewStep(p, b, false)

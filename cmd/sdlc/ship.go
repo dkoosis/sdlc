@@ -185,19 +185,14 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 			return err
 		}
 		said = url + "\n"
-		if n, err := strconv.Atoi(url[strings.LastIndex(url, "/")+1:]); err == nil {
-			ownPR(ctx, n)
-		}
 	case body != "":
 		n := strconv.Itoa(open[0].Number)
 		if _, err := command(ctx, "gh", "pr", "edit", n, "--body", body); err != nil {
 			return err
 		}
 		said = fmt.Sprintf("pushed %s to #%s and replaced its body\n", branch, n)
-		ownPR(ctx, open[0].Number)
 	default:
 		said = fmt.Sprintf("pushed %s to #%d\n", branch, open[0].Number)
-		ownPR(ctx, open[0].Number)
 	}
 	said += reviewed
 	p, err := rateHead(ctx, branch)
@@ -217,8 +212,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 // left uncommitted, and the PR's next step as the report gives it (prNext),
 // read again so a bot just asked is waited on, or none while GitHub shows
 // an older head. rated is the PR as rated at
-// this head, as GitHub may not show the rating yet. It waits for nothing:
-// sdlc watch wakes the session when the step changes.
+// this head, as GitHub may not show the rating yet. It waits for nothing.
 func shipped(ctx context.Context, branch string, rated pr) string {
 	head, _ := command(ctx, "git", "log", "--oneline", "-1")
 	said := "head: " + head + "\n"
@@ -367,7 +361,6 @@ func bumpPatch(manifest string) (string, bool) {
 // bead, and one that holds a Pre-push review section, which ship alone
 // writes, so the builder cannot write the verdicts (R26). It names every fault, one a line, so one run
 // tells the writer all of them. It is the one check of a PR's shape: the
-// guard sends gh pr create here.
 func checkBody(text string, closes []bead) error {
 	var faults []error
 	if slices.ContainsFunc(strings.Split(text, "\n"), func(l string) bool { return strings.TrimSpace(l) == "## Pre-push review" }) { // the heading, not the words in prose
