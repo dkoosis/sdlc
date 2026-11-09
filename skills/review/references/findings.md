@@ -36,7 +36,7 @@ room. An escape's sdlc fix edits this in its PR; wrap catches the rest.
 
 - A fix at one site where the flaw reaches peers, upstream, or its class; a dropped output a reader still waits on.
 - A switch or empty setting whose default is the action, not the hold: a blank key sent; a gate missing a state GitHub enforces.
-- A cap per pass, not across them; a cap hit reported as success.
+- A cap per pass, not across them; a capped read taken as complete.
 - A check that warns where it should refuse, or refuses its own use case; a skip flag where nothing proves a person answered.
 - A guard trusting a variable's source: `$tmp` after a failed `mktemp`.
 - A fallback or second path skipping a required step: a render, a safety check.
