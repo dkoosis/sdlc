@@ -44,8 +44,7 @@ type item struct {
 
 // sweepStatus is the status file of the sweep in the repo whose common git
 // dir is common (`git rev-parse --path-format=absolute --git-common-dir`):
-// sweep/<common with each "/" a "%">.json beside the logs. sdlc watch and
-// glance (plugins/glance/hooks/pane.tsx) build the same name.
+// sweep/<common with each "/" a "%">.json beside the logs. glance (plugins/glance/hooks/pane.tsx) build the same name.
 func sweepStatus(common string) string {
 	return filepath.Join(filepath.Dir(sweepLog("")), strings.ReplaceAll(common, "/", "%")+".json")
 }

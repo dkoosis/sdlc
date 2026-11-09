@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -991,10 +990,6 @@ exit 0`)
 	}
 	if c := w.calls(); !strings.Contains(c, "pr create --head "+bead+"-ship --title feat: ship opens PRs --body "+shape) || !strings.Contains(c, "\nCloses: "+bead) {
 		t.Errorf("gh was not asked for the PR with its body and Closes line; calls:\n%s", c)
-	}
-	owned, _ := filepath.Glob(w.dir + "/state/sdlc/watch/*.prs")
-	if len(owned) != 1 || func() string { b, _ := os.ReadFile(owned[0]); return string(b) }() != "9\n" {
-		t.Errorf("ship did not record #9 as this session's for its watch: %v", owned)
 	}
 	if w.must(w.dir, "git", "--git-dir=origin.git", "rev-parse", bead+"-ship") != w.git("rev-parse", "HEAD") {
 		t.Error("the branch is not on origin at its head")
@@ -4242,25 +4237,6 @@ func TestScenarioWrapTidyFetchesMergedHead(t *testing.T) {
 				t.Errorf("a dirty checkout is not named:\n%s", got)
 			}
 		})
-	}
-}
-
-// sdlc watch lasts while the session that started it lives, and ends when it goes.
-func TestScenarioWatchEndsWithItsParent(t *testing.T) {
-	w := newWorld(t)
-	out, err := w.run(w.work, "", "sh", "-c", `"$0" watch --every 200ms --for 1m >/dev/null 2>&1 & p=$!; sleep 2; kill -0 $p && echo alive; echo $p`, sdlcBin)
-	must(t, err)
-	said, last, _ := strings.Cut(strings.TrimSpace(out), "\n")
-	if said != "alive" {
-		t.Fatalf("watch ended while its parent lived: %q", out)
-	}
-	pid, err := strconv.Atoi(last)
-	must(t, err)
-	defer func() { _ = syscall.Kill(pid, syscall.SIGKILL) }()
-	for end := time.Now().Add(30 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(100 * time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatal("watch outlived its parent")
-		}
 	}
 }
 

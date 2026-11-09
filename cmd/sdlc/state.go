@@ -96,12 +96,6 @@ func sweepLog(name string) string {
 	return filepath.Join(stateDir(), "sweep", name+".log")
 }
 
-// watchPath is the file under the state directory for watch key key, a
-// repo's git common dir and a session, ending in ext.
-func watchPath(key, ext string) string {
-	return filepath.Join(stateDir(), "watch", strings.ReplaceAll(strings.Trim(key, "/"), "/", "-")+ext)
-}
-
 // lockPath is the file start's lock named name takes.
 func lockPath(name string) string {
 	return filepath.Join(stateDir(), "locks", strings.ReplaceAll(name, "/", "-")+".lock")
