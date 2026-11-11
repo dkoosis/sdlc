@@ -34,7 +34,7 @@
 - A cap per pass, not across them; a capped read or run taken as complete, overflow dropped.
 - A check warning where it should refuse, or refusing its own or the spec's case; a skip flag where nothing proves a person answered.
 - A fallback, second path or exempt input's output skipping a required step: a render, safety check or review.
-- Searching one of two lists or hosts an event lands in; a one-level rollup.
+- Searching one of two lists, hosts or fields an event lands in; a one-level rollup.
 - A rule run on names or words the structure or language fixes.
 - Identity by position or a reused key; a key coarser than its owner; an empty id meaning all; a lookup tied to one harness or copy.
 - A figure gated by an unrelated switch; a replay filtering input unlike the code; blame on lines a release rewrites or a split moved.
@@ -49,7 +49,7 @@
 ## Input, formats and built files
 
 - The wrong escaper for the context; a raw value in a quoted scalar; user text to a flag parser without `--`.
-- An unquoted shell path or bare one under `nullglob`; `$([[ -f x ]] && …)` under `set -e`; a command or flag stock macOS lacks: `timeout`, GNU `sed -i`, `date -d`; `$tmp` trusted after a failed `mktemp`.
+- An unquoted shell path or bare one under `nullglob`; `$([[ -f x ]] && …)` under `set -e`; a command or flag macOS lacks: `timeout`, GNU `sed -i`, `date -d`; `$tmp` trusted after a failed `mktemp`.
 - A hand-written scanner where a parser exists, or one layout assumed; a format's syntax read as one scalar, or a list rebuilt from plain items.
 - A secret written before its mode is set; a resolved-path check missing a symlink.
 - A schema, rule or endpoint admitting a shape no client sends.
