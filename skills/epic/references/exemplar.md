@@ -11,14 +11,14 @@ sdlc-old's closed epics it is the one whose graph shows every move at once:
 spikes fanned into one child, edges left out on purpose, found work marked as
 found, the boundary written down. All 18 children shipped.
 
-*Sources: the body is bd epic `sdlc-4na` (dk, 2026-10-13), quoted as of
+*Sources: the body is bd epic `sdlc-4na`, quoted as of
 2026-10-18 with its charter line dropped, since the engine reads the charter from
 metadata (R24, sdlc-4na.1), and its Givens trimmed of the two lines that
 described that interim. The breakdown is sdlc-old's
 `exemplars/plan/reference-exemplar-epic-as-beads.md` (epic `sd-paf7`), its
 children, edges and "Not split out" quoted unchanged.*
 
-*Background: Anthropic's AI-Native SDLC Playbook, nug 7744a197cc7b; its Applicability section compares its spec.md and plan.md with the epic and its beads.*
+*Background: Anthropic's AI-Native SDLC Playbook; its Applicability section compares its spec.md and plan.md with the epic and its beads.*
 
 ---
 

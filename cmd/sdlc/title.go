@@ -69,7 +69,7 @@ const coldReadModel = "fable"
 // coldReadLimit is how long each reader may take.
 const coldReadLimit = 3 * time.Minute
 
-// readTitle gives one title a cold read (nug d25515b985f5): two fresh
+// readTitle gives one title a cold read: two fresh
 // claudes, started as a sweep's builder is but with no tools. The first sees
 // only the North Star headline of the repo it runs in, title.md's rules, the
 // title and its parent epic's title, or "none", and says what the work

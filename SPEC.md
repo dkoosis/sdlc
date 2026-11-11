@@ -193,8 +193,8 @@ Check: `TestScenarioWrapListsEscapes`.
 - At session start, the session's context MUST get the report and nothing else, except as the next two rules say.
 - At the vault root, the context MUST also get the daily brief instruction.
 - In a repo bd does not track, the context MUST get nothing.
-- The banner dk sees MUST NOT name a bot's bench, or the leftover branches and worktrees besides main and the session's own: the session's context MUST get each, on every session start while it holds, and the agent handles it (dk, 2026-11-05: "agents handle quota notices and stray worktrees").
-- The banner dk sees MUST list each rule line changed on main since he last saw it, with its PR, so he reads rules after the merge and can veto one in a message; the session's context does not get the list (dk, 2026-10-27: all 9 of the last 40 PRs rated high were high only for a rule line, and none was reworked).
+- The banner dk sees MUST NOT name a bot's bench, or the leftover branches and worktrees besides main and the session's own: the session's context MUST get each, on every session start while it holds, and the agent handles it.
+- The banner dk sees MUST list each rule line changed on main since he last saw it, with its PR, so he reads rules after the merge and can veto one in a message; the session's context does not get the list (all 9 of the last 40 PRs rated high were high only for a rule line, and none was reworked).
 
 So that: "dk's attention": every session starts with the report and nothing else, and dk sees each rule change after its merge and can veto it.
 
@@ -265,7 +265,7 @@ Goal: maximize value per review dollar. Each PR is rated by how hard it is (R16)
 **R16.** How hard: Each PR MUST be rated high, medium, low or none, by the table in `REVIEWERS.md` (Rating), and its rating and reason MUST be on the PR as the `sdlc/review` status on its head commit, so a push is rated again. The rating comes from:
 
 - a file on `REVIEWERS.md`'s dk row, or a path the repo's `docs/module-map.yaml` lists under a top-level `dkReviews` list (read on main; a name ending in "/" is a directory): high, and the rating names it, "which only dk reviews"; a rule change (a numbered rule or question in this file or a bullet in it, or a bullet in `AGENTS.md`) is rated like the rest of the PR, and the reason names the rule, since dk reads it after the merge (R12);
-- otherwise the lines of code it changes: none under 25, low from 25 to 100, medium over 100; snipe's risk score is in the reason but rates nothing, as over PRs #331-#390 lines predicted findings and rework better than the score (Spearman +0.45 and +0.23 against +0.33 and +0.20) and no PR scored high (dk, 2026-10-27);
+- otherwise the lines of code it changes: none under 25, low from 25 to 100, medium over 100; snipe's risk score is in the reason but rates nothing, as over PRs #331-#390 lines predicted findings and rework better than the score (Spearman +0.45 and +0.23 against +0.33 and +0.20) and no PR scored high;
 - a PR that deletes lines from a test is medium or above.
 
 So that: "cost": review goes where the lines changed predict findings and rework, and a rule change reaches dk.
@@ -302,7 +302,7 @@ So that: "dk's attention": dk sees what each reviewer's review is worth and rout
 
 Check: `TestAddressed`, `TestEscapes`, `TestRework`, `TestOutcomesFailsOnUnreadRating`, `TestScenarioReportNotesMergeWithNoBot`, `TestSimplifyRunsFrom25Lines` and `TestSimplified`.
 
-**R26.** A change MUST count as done only when the reviewer, an agent that did not build it, has checked it against the bead's acceptance criteria (nug 2b87869c41a9):
+**R26.** A change MUST count as done only when the reviewer, an agent that did not build it, has checked it against the bead's acceptance criteria:
 
 - The builder MAY write the tests: the acceptance criteria, then tests, then code, until green.
 - The reviewer MUST start from the acceptance criteria, not the builder's tests.
@@ -332,10 +332,10 @@ So that: "rework": a test passes on a fake only while the real system behaves th
 
 Check: `TestBuildPrompt` and `TestSkillsCarryTheBoundaryRule` find the rule where builders and reviewers read it; the pre-push review reports a fake that breaks it as `under:` in its clause's verdict.
 
-**R40.** A check MUST run as rarely as still catches its failure while it is cheap to trace, and MUST NOT run again on what has not changed since it last ran (dk, 2026-11-03: "test as infrequently as we can while still being able to catch and resolve issues efficaceously"):
+**R40.** A check MUST run as rarely as still catches its failure while it is cheap to trace, and MUST NOT run again on what has not changed since it last ran:
 
-- A builder or fixer, while it works, MUST run only the tests it writes, touches or sees fail; `sdlc ship`'s `make check` is the one full run before each push, and `--no-check` leaves it to CI when ships queue on the machine's test lock (dk, 2026-11-07: "do it for every 3rd or something when you have a half dozen stacked up in queue").
-- CI MUST run the scenario tests daily on main and on demand, and MUST NOT run them on each PR: they take about 4 minutes, and a batch of PRs would pay that for each (dk, 2026-10-31).
+- A builder or fixer, while it works, MUST run only the tests it writes, touches or sees fail; `sdlc ship`'s `make check` is the one full run before each push, and `--no-check` leaves it to CI when ships queue on the machine's test lock.
+- CI MUST run the scenario tests daily on main and on demand, and MUST NOT run them on each PR: they take about 4 minutes, and a batch of PRs would pay that for each.
 - CI MUST cancel a run when a newer run of the same event and ref starts: only the newest head's result is read.
 - A later push MUST re-prove only what it changes: its pre-push review gets a scratch copy only by R26's last-read rule, and red before green runs only the clause tests it changes or no earlier ship judged (R29).
 - An agent that checks merged work MUST take its proof from what CI and the PRs recorded, and run no suite.
@@ -400,7 +400,7 @@ Each rule answers a decision that comes up while working. They are judgment, so 
 4. **Something went wrong. What do I change?** Change what allowed it: the program, the data, the instruction or the exemplar. Then delete whatever the fix makes unnecessary.
 5. **How do I write a spec, prompt or task?** Describe the target directly: what good looks like, with an example, and how to get there.
 6. **Should I add this step, check or part?** When it clearly pays for itself and dk can still hold the whole thing in mind.
-7. **A check keeps objecting. Does the work wait?** No. An objection of judgment gets a limit on its refusals, then the work goes on and says so. Repeated objections point to a fault in the check, which rule 4 then changes. A failing test or build still stops the work (dk, 2026-11-01).
+7. **A check keeps objecting. Does the work wait?** No. An objection of judgment gets a limit on its refusals, then the work goes on and says so. Repeated objections point to a fault in the check, which rule 4 then changes. A failing test or build still stops the work.
 
 ## Open questions
 

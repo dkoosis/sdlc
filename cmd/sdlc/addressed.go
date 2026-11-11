@@ -159,8 +159,7 @@ func via(name string, p pr, rs []remark) string {
 }
 
 // prePushName is what --outcomes calls the pre-push review, and proofReader
-// the one read in a scratch copy, measured apart from the read-only read
-// (nug 97e81be04e06).
+// the one read in a scratch copy, measured apart from the read-only read.
 const (
 	prePushName = "pre-push"
 	proofReader = prePushName + proofMark
@@ -268,7 +267,7 @@ func count(prs, all []pr, remarks map[int][]remark, commits map[int][]change) ta
 
 // ownWindow is how many of the PRs it reviewed each reviewer is measured
 // on. A bot that spends its quota in a day reviews few of the last 50, so
-// the last 50 measured it on almost nothing (dk, 2026-10-22).
+// the last 50 measured it on almost nothing.
 const ownWindow = 20
 
 // lastReviewed is, for each reviewer, the newest ownWindow PRs of all
@@ -288,7 +287,7 @@ func lastReviewed(all []pr, remarks map[int][]remark) map[string][]pr {
 	return own
 }
 
-// tooFew is the fewest PRs a reviewer line is judged on: the canapay
+// tooFew is the fewest PRs a reviewer line is judged on: another repo's
 // reviewers had 20, 20, 11 and 1, and 10 keeps each with a run of reviews
 // and drops one seen once (R36).
 const tooFew = 10

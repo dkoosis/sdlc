@@ -1,4 +1,4 @@
-*Source: the body of sdlc epic sdlc-4na (dk, 2026-10-18; decision cd3e1d8d4f05: the body is for Claude, the title for dk). Before it, mattpocock/skills `skills/engineering/to-spec/SKILL.md`, its spec template (https://github.com/mattpocock/skills, v1.2.3, MIT), forked 2026-09-30; its Problem, User Stories and Testing Decisions are dropped here: the Requirements say what, and the seam is an Implementation Decision. The charter and the decision are bd metadata, not lines in the body. Copy from the first heading down; drop each comment as you fill its section.*
+*Source: the body of sdlc epic sdlc-4na (the body is for Claude, the title for dk). Before it, mattpocock/skills `skills/engineering/to-spec/SKILL.md`, its spec template (https://github.com/mattpocock/skills, v1.2.3, MIT), forked 2026-09-30; its Problem, User Stories and Testing Decisions are dropped here: the Requirements say what, and the seam is an Implementation Decision. The charter and the decision are bd metadata, not lines in the body. Copy from the first heading down; drop each comment as you fill its section.*
 
 ## Goal
 

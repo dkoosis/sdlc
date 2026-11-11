@@ -314,8 +314,8 @@ func sessionStart(f string) (string, bool) {
 // keeps every worktree and the checked-out branch: the peer may be in one.
 // Otherwise it keeps each worktree loto check --worktree says a live session
 // is in, or cannot place, and a subagent's (branch worktree-agent-*) touched
-// in the last day: no record names a subagent's path, so loto cannot see it
-// (dk, 2026-10-25). With loto missing, or a check that errors, it keeps the
+// in the last day: no record names a subagent's path, so loto cannot see it.
+// With loto missing, or a check that errors, it keeps the
 // worktree and says why.
 func cleanUp(ctx context.Context, unattended, fetch bool) (removed, unsaved []string, err error) {
 	common, err := commonDir(ctx)

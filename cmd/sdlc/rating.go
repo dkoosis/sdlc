@@ -16,7 +16,7 @@ import (
 // enough; between, to the pre-push review alone. snipe's score is in the
 // reason, as --outcomes records it, but no level turns on it.
 //
-// Why these cut-offs: REVIEWERS.md (dk, "ship line routing").
+// Why these cut-offs: REVIEWERS.md.
 const (
 	small = 25
 	large = 100
@@ -59,7 +59,7 @@ func (p pr) weight() string {
 // with no code, or under small lines; medium over large lines; low between.
 // A PR that deletes test lines is medium unless it is high. A rule change
 // rates nothing: dk reads it after the merge, in the banner (rulesSince),
-// so the reason only names it (dk, 2026-10-27, nug ba577394cffc). A high PR
+// so the reason only names it. A high PR
 // for dk that changes code names its score too, so --outcomes can set every
 // score against later fixes.
 func rate(p pr) (level, why string) {

@@ -52,7 +52,7 @@ description, written for Claude (README, Two readers). The template is
        printf '# <word>\n\n<definition>.\n\nAvoid: <phrase>, <phrase>\n' | mnemd capture --kind reference/term --path 'projects/dk/<repo>/terms/<word>.md' --meta project=<repo> --meta tags=<repo> --meta tags=project/<repo> --meta tags=proposed -
 
    Use the word at once; do not wait for dk. He endorses it in his own time
-   by removing the tag, or questions it (dk, 2026-10-26).
+   by removing the tag, or questions it.
 
    A word already in SPEC.md or README is a term of art; a word used once in
    passing is not.

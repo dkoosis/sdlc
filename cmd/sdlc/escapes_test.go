@@ -94,7 +94,7 @@ func TestWroteBy(t *testing.T) {
 // or changed: #3 deletes a line #1 wrote; in the same fix it reindents a
 // line, rewords a comment and changes a test, all #2's, changes a line of
 // README.md and SPEC.md and a skill's heading #6 wrote, all docs, as any
-// markdown is (dk, 2026-10-27), and bumps plugin.json's version, which
+// markdown is, and bumps plugin.json's version, which
 // blame no one. Each blamed pair is listed, and counts against each reviewer of the
 // blamed PR, merged within 30 days before the fix (#5 blames #1 40 days
 // late, so not), on that reviewer's own last PRs, not the last 50 merged.

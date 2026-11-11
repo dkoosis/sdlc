@@ -17,8 +17,7 @@ import (
 
 // Sweep works while dk is away: it gives each open PR the step merge and
 // the banner give it, then builds the beads the banner would name, one at a
-// time, and says what it did, one line each (epic sdlc-4w6; dk, 2026-10-03,
-// nug 6428044cb5c6).
+// time, and says what it did, one line each (epic sdlc-4w6).
 type Sweep struct {
 	T       time.Duration `name:"time" short:"t" default:"2h" help:"How long the sweep keeps starting beads; 0 merges PRs and builds nothing."`
 	Minutes float64       `default:"90" help:"The longest one builder may run, in minutes."`
@@ -451,7 +450,7 @@ func checkSaid(id string, all []bead) (string, bool) {
 }
 
 // fixRounds is how often a sweep has the builder answer a PR's findings
-// before it leaves the PR for dk (dk, 2026-10-03, nug 6428044cb5c6).
+// before it leaves the PR for dk.
 const fixRounds = 2
 
 // sweepPR takes PR n's step and says what it did. A bot's limit notice on

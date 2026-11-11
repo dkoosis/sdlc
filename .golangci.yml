@@ -8,7 +8,7 @@ run:
   tests: true
 
 linters:
-  # bugclasses baseline floor (ccp-sbp.2, decision nug d7ea466a8172). `standard`
+  # bugclasses baseline floor (ccp-sbp.2). `standard`
   # keeps golangci's own defaults (errcheck, govet, ineffassign, staticcheck,
   # unused) under this repo's richer config, so the floor is never below the six
   # shared linters. contextcheck is deliberately NOT enabled — advisory only.
@@ -115,7 +115,7 @@ linters:
       enabled-tags:
         - diagnostic
         - performance
-      # bugclasses pack (ccp-sbp, decision nug d7ea466a8172): the ruleguard
+      # bugclasses pack (ccp-sbp): the ruleguard
       # checker runs the shared machine rules for the recurring cross-repo Go
       # defect classes. Rules live in .golangci-rules/bugclasses.go — a verbatim
       # copy of the upstream pack, drift-guarded by scripts/check-pack-drift.sh.
@@ -141,8 +141,8 @@ linters:
         - unlambda
     forbidigo:
       # bugclasses rule 5: context.Background() deep in daemon code should
-      # thread the caller/shutdown ctx (strand st-47z,
-      # canapay can-x38). Path-scoped in exclusions below
+      # thread the caller/shutdown ctx (seen in two
+      # other repos). Path-scoped in exclusions below
       # to ferret's non-CLI packages. Types-aware so a `ctx.Background` field
       # can't misfire.
       analyze-types: true

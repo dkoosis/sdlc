@@ -71,7 +71,7 @@ func (u *tokens) price(model string) float64 {
 }
 
 // gapLimit is the longest gap between a transcript's lines that counts as
-// session time (a session hour, nug 13d7bbac7fe5).
+// session time.
 const gapLimit = 30 * time.Minute
 
 // sessions is what readSessions read of a transcript folder: each
@@ -133,8 +133,8 @@ func window(at, now time.Time) int {
 	return int(age / (30 * 24 * time.Hour))
 }
 
-// valueMeasure is beads closed per session hour and per notional dollar
-// (nug cc1261ad82a6), in the 30 days before now and the 30 before those,
+// valueMeasure is beads closed per session hour and per notional dollar,
+// in the 30 days before now and the 30 before those,
 // over the sessions in s, subagents with them, and the beads in closed. A
 // gap counts in the window of the line that ends it, a reply's tokens in
 // the window of the reply, a bead in that of closed_at. A model not in
@@ -215,7 +215,7 @@ func valueMeasure(s sessions, closed []bead, now time.Time) measure {
 // the recommendation before them, in the 30 days before now and the 30
 // before those, over the sessions in s dk was in: not a subagent's or a
 // headless claude's. A reply in a session where sdlc:charter or sdlc:triage
-// ran never counts as only confirming (nug 15eb48cf7941). It gives counts,
+// ran never counts as only confirming. It gives counts,
 // never a question's or a reply's text (NFR-11).
 func asksMeasure(s sessions, now time.Time) measure {
 	m := measure{name: "dk's attention: replies that only confirmed"}

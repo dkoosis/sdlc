@@ -4,8 +4,7 @@
 definition, a unit and a direction. Nothing else: no rules, no description of the project.
 Decision rules live in the repo's spec, never here.
 
-*Source: nug 35adaf9beb4b, v2, approved 2026-11-03, frontmatter and
-the v1 note dropped, nothing else changed.*
+*Source: sdlc's own North Star, v2, approved 2026-11-03.*
 
 ---
 
