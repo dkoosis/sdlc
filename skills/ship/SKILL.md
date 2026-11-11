@@ -31,8 +31,8 @@ to it.
    changed in two or three sentences, the behavior after the change, and
    what the PR does not do. Name each other repo it mentions and why it
    is here. Say each bug or term so dk follows it without the code: a
-   `findings.md` line is shorthand for the reviewer, not a PR body (dk,
-   2026-10-25). Then `Meets:` the requirements by number.
+   `findings.md` line is shorthand for the reviewer, not a PR body.
+   Then `Meets:` the requirements by number.
 6. Copy the bead's acceptance clauses word for word from
    `bd show <bead id> --json`, one box each: the plain `bd show` renders
    markdown and drops a clause's backticks, and `sdlc ship` refuses the

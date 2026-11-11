@@ -23,7 +23,7 @@ import (
 // misses; its last lines are the reading. The builder writes the code and
 // ships under its own limit; the sweep then runs the replay on the PR, with
 // a limit of its own, posts the reading on the PR, and merges only a PR
-// whose head met it (sdlc-e5w7; "split"). mn-phvx.4 shipped
+// whose head met it (sdlc-e5w7). mn-phvx.4 shipped
 // as mnemd #747 before its replay, which then showed precision fall from
 // 0.762 to 0.670.
 var replayLine = regexp.MustCompile("(?m)^[ \t]*(?:[-*] (?:\\[[ x]\\] )?)?Replay: *`?([^`\n]*[^`\n \t])`?[ \t]*$")

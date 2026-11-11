@@ -30,8 +30,7 @@ func silences(p pr, now time.Time) []string {
 const benchStamp = "2006-01-02 15:04"
 
 // overdue is how long a bot may take to review once asked before sdlc
-// passes over it (silences). Cubic answers in minutes (dk,
-// 2026-10-25: #339 waited on a run that hung).
+// passes over it (silences). Cubic answers in minutes (#339 waited on a run that hung).
 const overdue = 20 * time.Minute
 
 // bench is one line of benchFile: a bot out until a day, and why, if the

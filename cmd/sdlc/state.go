@@ -11,8 +11,7 @@ import (
 
 // rotationFile names the bots in the rotation, one a line, in turn order,
 // so dk turns a bot on or off with no build. No file, or none named, is no
-// bot: they spent paid quota on findings that gave no value (dk,
-// 2026-10-21).
+// bot: they spent paid quota on findings that gave no value.
 func rotationFile() string {
 	return filepath.Join(stateDir(), "rotation")
 }
