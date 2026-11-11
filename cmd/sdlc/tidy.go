@@ -4,10 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
+	"time"
 )
 
 // tidier is a tidy in progress: what it has removed and what it kept.
@@ -39,7 +44,8 @@ func (t *tidier) git(args ...string) (string, error) {
 // or closed, with none open, goes even with uncommitted changes, which tidy
 // first saves to refs/wip/<branch>. With no origin
 // there is nothing to tidy against; tidy says so and touches nothing.
-// It keeps the worktree it runs in, every locked one, and every one occupied
+// It keeps the worktree it runs in, every one locked by a live process or for
+// no named one (lockLive), and every one occupied
 // says a session may be in (nil: none). Unattended, it never switches the
 // checked-out branch, so a merged branch that is checked out stays. Without
 // fetch, it tidies against origin as last fetched.
@@ -86,8 +92,15 @@ func (t *tidier) worktrees() error {
 			continue
 		}
 		branch := strings.TrimPrefix(f["branch"], "refs/heads/")
-		_, locked := f["locked"]
-		inUse := locked || wt == t.here || t.occupied != nil && t.occupied(wt, branch)
+		reason, locked := f["locked"]
+		if _, err := os.Stat(wt); errors.Is(err, fs.ErrNotExist) {
+			// a locked worktree whose folder is gone holds no work and no live
+			// session, but prune skips it: unlock it, then forget it
+			_, _ = t.git("worktree", "unlock", wt)
+			_, _ = t.git("worktree", "prune")
+			continue
+		}
+		inUse := locked && lockLive(t.ctx, reason) || wt == t.here || t.occupied != nil && t.occupied(wt, branch)
 		// a worktree tidy cannot read may hold work: keep it (NFR-12)
 		dirty, err := command(t.ctx, "git", "-C", wt, "status", "--porcelain")
 		if err != nil {
@@ -122,6 +135,40 @@ func (t *tidier) worktrees() error {
 		t.removed = append(t.removed, "worktree "+wt)
 	}
 	return nil
+}
+
+// lockLive reports whether a worktree lock may belong to a running process.
+// A reason that names one, "(pid N" with an optional "start <time>" as Claude
+// Code and sdlc write it, is stale once that process is gone, or a process
+// with that pid began at another time. Any other lock, with no reason or one
+// tidy cannot read, is live, and so is one whose start time, or the process's,
+// does not parse: only a gone pid, or two start times that parse and differ,
+// make a lock stale.
+func lockLive(ctx context.Context, reason string) bool {
+	_, rest, ok := strings.Cut(reason, "(pid ")
+	if !ok {
+		return true
+	}
+	num, _, _ := strings.Cut(rest, ")")
+	num, start, _ := strings.Cut(num, " start ")
+	pid, err := strconv.Atoi(num)
+	if err != nil || pid <= 0 {
+		return true
+	}
+	if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
+		return false
+	}
+	if start == "" {
+		return true
+	}
+	began, err := command(ctx, "ps", "-o", "lstart=", "-p", num)
+	if err != nil {
+		return true
+	}
+	const layout = "Mon Jan 2 15:04:05 2006"
+	then, err1 := time.ParseInLocation(layout, strings.Join(strings.Fields(start), " "), time.Local)
+	now, err2 := time.ParseInLocation(layout, strings.Join(strings.Fields(began), " "), time.Local)
+	return err1 != nil || err2 != nil || then.Equal(now)
 }
 
 // done reports whether wt is one of sdlc's worktrees and its branch has a
@@ -211,9 +258,19 @@ func (t *tidier) branches() error {
 	}
 	wg.Wait()
 	main, _ := t.git("rev-parse", "origin/main^{tree}")
+	trees, _ := t.git("worktree", "list", "--porcelain")
 	for i, ref := range lines {
 		name, track, _ := strings.Cut(strings.TrimSpace(ref), " ")
 		n, _ := t.git("rev-list", "--count", name, "--not", "--remotes")
+		if strings.HasPrefix(name, "worktree-agent-") && n == "0" && !slices.Contains(t.held, name) && !strings.Contains(trees+"\n", "branch refs/heads/"+name+"\n") {
+			// an agent's branch with nothing beyond origin/main and no worktree
+			if _, err := t.git("merge-base", "--is-ancestor", name, "origin/main"); err == nil {
+				if err := t.delete(name); err != nil {
+					return err
+				}
+				continue
+			}
+		}
 		if (track == "[gone]" || len(heads[i]) > 0) && (n == "0" || t.shipped(name, heads[i]) || t.inMain(name, main)) {
 			if slices.Contains(t.held, name) {
 				continue
