@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -33,7 +32,7 @@ func TestTidyStaleLocksAndEmptyAgentBranches(t *testing.T) {
 		t.Fatal(err)
 	}
 	dead := fmt.Sprintf("claude agent x (pid %d start Tue Nov 10 11:53:41 2026)", done.Process.Pid)
-	live := fmt.Sprintf("claude agent x (pid %d)", os.Getpid())
+	live := fmt.Sprintf("claude agent x (pid %d start Wed Nov 11 00:48:58 2026)", os.Getpid())
 	origin, work := root+"/origin.git", root+"/work"
 	gitIn(t, root, "init", "-q", "--bare", "-b", "main", origin)
 	gitIn(t, root, "clone", "-q", origin, work)
@@ -48,6 +47,13 @@ func TestTidyStaleLocksAndEmptyAgentBranches(t *testing.T) {
 	if err := os.RemoveAll(root + "/gone"); err != nil {
 		t.Fatal(err)
 	}
+	// a folderless worktree whose parent folder is gone too may sit on a volume not mounted: it stays
+	gitIn(t, work, "worktree", "add", "-q", "--lock", "--reason", dead, root+"/mnt/vol", "-b", "unmounted", "main")
+	if err := os.RemoveAll(root + "/mnt"); err != nil {
+		t.Fatal(err)
+	}
+	// a live agent's worktree on a branch with nothing beyond main keeps its branch
+	gitIn(t, work, "worktree", "add", "-q", "--lock", "--reason", live, root+"/open", "-b", "worktree-agent-open", "main")
 	gitIn(t, work, "branch", "worktree-agent-empty", "main")
 	gitIn(t, work, "branch", "plain-empty", "main")
 	gitIn(t, work, "switch", "-q", "-c", "worktree-agent-ahead", "main")
@@ -79,8 +85,11 @@ func TestTidyStaleLocksAndEmptyAgentBranches(t *testing.T) {
 	if strings.Contains(strings.Join(kept, "\n"), root+"/gone") {
 		t.Errorf("kept = %q, want no line for the folderless worktree", kept)
 	}
+	if list := gitIn(t, work, "worktree", "list", "--porcelain"); !strings.Contains(list, root+"/mnt/vol") {
+		t.Errorf("worktree list lost the worktree whose volume may be unmounted: %q", list)
+	}
 	branches := strings.Fields(gitIn(t, work, "branch", "--format=%(refname:short)"))
-	for _, b := range []string{"worktree-agent-ahead", "worktree-agent-held", "plain-empty", "alive"} {
+	for _, b := range []string{"worktree-agent-ahead", "worktree-agent-held", "worktree-agent-open", "plain-empty", "alive"} {
 		if !slices.Contains(branches, b) {
 			t.Errorf("branches = %q, want %s kept", branches, b)
 		}
@@ -109,15 +118,11 @@ func TestLockedWorktreeNamesItsPid(t *testing.T) {
 	}
 }
 
-// Only a gone pid, or a start time that parses and differs from the process's,
-// makes a lock stale: a live agent's lock, as Claude Code writes it, never is.
+// Only a gone pid makes a lock stale: a live agent's lock, as Claude Code
+// writes it, never is, whatever zone its start time is written in.
 func TestLockLiveNeverCallsALiveLockStale(t *testing.T) {
 	t.Parallel()
 	pid := os.Getpid()
-	began, err := command(t.Context(), "ps", "-o", "lstart=", "-p", strconv.Itoa(pid))
-	if err != nil {
-		t.Fatal(err)
-	}
 	done := exec.Command("true")
 	if err := done.Run(); err != nil {
 		t.Fatal(err)
@@ -126,15 +131,15 @@ func TestLockLiveNeverCallsALiveLockStale(t *testing.T) {
 		name, reason string
 		live         bool
 	}{
-		{"its own start time", fmt.Sprintf("claude agent x (pid %d start %s)", pid, began), true},
+		{"Claude Code's reason, its start time in UTC", fmt.Sprintf("claude agent agent-ab5091785c667f544 (pid %d start Wed Nov 11 00:48:58 2026)", pid), true},
+		{"a start time hours off the process's", fmt.Sprintf("claude agent x (pid %d start Tue Nov 10 11:53:41 2001)", pid), true},
 		{"no start time", fmt.Sprintf("claude agent x (pid %d)", pid), true},
-		{"a start time in a layout tidy cannot read", fmt.Sprintf("claude agent x (pid %d start 11/10/2026 11:53)", pid), true},
 		{"no reason", "", true},
 		{"a reason with no pid", "claude agent x", true},
-		{"another start time: the pid was reused", fmt.Sprintf("claude agent x (pid %d start Tue Nov 10 11:53:41 2001)", pid), false},
+		{"a pid that is not a number", "claude agent x (pid abc)", true},
 		{"a gone pid", fmt.Sprintf("claude agent x (pid %d start Tue Nov 10 11:53:41 2026)", done.Process.Pid), false},
 	} {
-		if got := lockLive(t.Context(), c.reason); got != c.live {
+		if got := lockLive(c.reason); got != c.live {
 			t.Errorf("%s: lockLive = %v, want %v", c.name, got, c.live)
 		}
 	}

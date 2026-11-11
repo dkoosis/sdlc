@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 	"syscall"
-	"time"
 )
 
 // tidier is a tidy in progress: what it has removed and what it kept.
@@ -95,12 +94,15 @@ func (t *tidier) worktrees() error {
 		reason, locked := f["locked"]
 		if _, err := os.Stat(wt); errors.Is(err, fs.ErrNotExist) {
 			// a locked worktree whose folder is gone holds no work and no live
-			// session, but prune skips it: unlock it, then forget it
-			_, _ = t.git("worktree", "unlock", wt)
-			_, _ = t.git("worktree", "prune")
+			// session, but prune skips it: unlock it, then forget it. One whose
+			// parent folder is gone too may sit on a volume not mounted: leave it.
+			if _, perr := os.Stat(filepath.Dir(wt)); perr == nil {
+				_, _ = t.git("worktree", "unlock", wt)
+				_, _ = t.git("worktree", "prune")
+			}
 			continue
 		}
-		inUse := locked && lockLive(t.ctx, reason) || wt == t.here || t.occupied != nil && t.occupied(wt, branch)
+		inUse := locked && lockLive(reason) || wt == t.here || t.occupied != nil && t.occupied(wt, branch)
 		// a worktree tidy cannot read may hold work: keep it (NFR-12)
 		dirty, err := command(t.ctx, "git", "-C", wt, "status", "--porcelain")
 		if err != nil {
@@ -138,37 +140,23 @@ func (t *tidier) worktrees() error {
 }
 
 // lockLive reports whether a worktree lock may belong to a running process.
-// A reason that names one, "(pid N" with an optional "start <time>" as Claude
-// Code and sdlc write it, is stale once that process is gone, or a process
-// with that pid began at another time. Any other lock, with no reason or one
-// tidy cannot read, is live, and so is one whose start time, or the process's,
-// does not parse: only a gone pid, or two start times that parse and differ,
-// make a lock stale.
-func lockLive(ctx context.Context, reason string) bool {
+// A reason that names one, "(pid N" as Claude Code and sdlc write it, is
+// stale only once no process has that pid. Any other lock, with no reason or
+// one tidy cannot read, is live. The start time in Claude Code's reason is
+// not compared with the process's: it is written in UTC and ps prints local
+// time, and a reused pid reading live is the safe side.
+func lockLive(reason string) bool {
 	_, rest, ok := strings.Cut(reason, "(pid ")
 	if !ok {
 		return true
 	}
 	num, _, _ := strings.Cut(rest, ")")
-	num, start, _ := strings.Cut(num, " start ")
+	num, _, _ = strings.Cut(num, " ")
 	pid, err := strconv.Atoi(num)
 	if err != nil || pid <= 0 {
 		return true
 	}
-	if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
-		return false
-	}
-	if start == "" {
-		return true
-	}
-	began, err := command(ctx, "ps", "-o", "lstart=", "-p", num)
-	if err != nil {
-		return true
-	}
-	const layout = "Mon Jan 2 15:04:05 2006"
-	then, err1 := time.ParseInLocation(layout, strings.Join(strings.Fields(start), " "), time.Local)
-	now, err2 := time.ParseInLocation(layout, strings.Join(strings.Fields(began), " "), time.Local)
-	return err1 != nil || err2 != nil || then.Equal(now)
+	return !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
 }
 
 // done reports whether wt is one of sdlc's worktrees and its branch has a
