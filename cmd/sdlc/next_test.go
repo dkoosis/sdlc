@@ -194,10 +194,10 @@ func TestStarStep(t *testing.T) {
 	if got := starStep(9400).do; !strings.HasPrefix(got, "size is failing (9400 against 9000): open an epic that cuts it") {
 		t.Errorf("failing size: %q", got)
 	}
-	if got := starStep(9000).do; got != "size passes (9000 against 9000): pick the next goal with /sdlc:epic" {
+	if got := starStep(9000).do; got != "size passes (9000 against 9000): pick the next goal" {
 		t.Errorf("passing: %q", got)
 	}
-	if got := starStep(0).do; got != "pick the next goal with /sdlc:epic" {
+	if got := starStep(0).do; got != "pick the next goal" {
 		t.Errorf("unread: %q", got)
 	}
 }
