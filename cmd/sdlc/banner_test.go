@@ -89,7 +89,8 @@ func TestBannerRecapWithoutEpic(t *testing.T) {
 	}
 }
 
-// The banner dk sees is at most seven lines, each clipped to the width: the
+// The banner dk sees has seven parts, none wider than the width: the North
+// Star, recap, next step and why wrap, the rest are clipped; the
 // other epics and loose beads are left to the session's context, the PRs
 // that do not fit are counted, and every note after the first is counted.
 func TestShortBanner(t *testing.T) {
