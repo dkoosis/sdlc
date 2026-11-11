@@ -89,7 +89,8 @@ func TestBannerRecapWithoutEpic(t *testing.T) {
 	}
 }
 
-// The banner dk sees is at most seven lines, each clipped to the width: the
+// The banner dk sees has seven parts, none wider than the width: the North
+// Star, recap, next step and why wrap, the rest are clipped; the
 // other epics and loose beads are left to the session's context, the PRs
 // that do not fit are counted, and every note after the first is counted.
 func TestShortBanner(t *testing.T) {
@@ -115,8 +116,16 @@ func TestShortBanner(t *testing.T) {
 	}
 	got := short(v, plain, 60)
 	lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
-	if len(lines) != 7 {
-		t.Errorf("want 7 lines, got %d: %q", len(lines), got)
+	if len(lines) <= 7 {
+		t.Errorf("the star, recap, next step and why wrap, so want more than 7 lines, got %d: %q", len(lines), got)
+	}
+	for _, l := range lines {
+		if strings.HasSuffix(l, "…") && (strings.HasPrefix(l, "▌") || strings.HasPrefix(l, "  ")) {
+			t.Errorf("a wrapped part is clipped: %q", l)
+		}
+	}
+	if !strings.HasPrefix(lines[1], "▌   word") {
+		t.Errorf("the star's second line keeps the bar, indented under the star: %q", lines[1])
 	}
 	for _, l := range lines {
 		if n := utf8.RuneCountInString(l); n > 60 {
@@ -136,11 +145,18 @@ func TestShortBanner(t *testing.T) {
 	}
 	// a branch name too long for the line leaves room for the PR count
 	v.work.branch = strings.Repeat("b", 80)
-	if got := strings.Split(short(v, plain, 60), "\n")[3]; utf8.RuneCountInString(got) > 60 || !strings.HasSuffix(got, " · +5 PRs") {
-		t.Errorf("long branch line: %q", got)
+	got = short(v, plain, 60)
+	var branch string
+	for l := range strings.SplitSeq(got, "\n") {
+		if strings.HasPrefix(l, "⎇") {
+			branch = l
+		}
 	}
-	if got := short(v, color, 60); strings.Count(got, "\n") != 7 {
-		t.Errorf("styled banner should keep 7 lines: %q", got)
+	if utf8.RuneCountInString(branch) > 60 || !strings.HasSuffix(branch, " · +5 PRs") {
+		t.Errorf("long branch line: %q", branch)
+	}
+	if styled := short(v, color, 60); strings.Count(styled, "\n") != strings.Count(got, "\n") {
+		t.Errorf("styled banner should keep the plain one's lines: %q", styled)
 	}
 }
 

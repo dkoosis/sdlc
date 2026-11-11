@@ -22,12 +22,17 @@ const (
 	color              // house palette (css:cli): gold 179, grey 245
 )
 
-// sgr wraps s in an SGR sequence when the style allows it.
+// sgr wraps each line of s in an SGR sequence when the style allows it, so
+// a wrapped line keeps its style where the terminal resets at a newline.
 func (st style) sgr(code, s string) string {
 	if st == plain || (st == bold && code != "1") {
 		return s
 	}
-	return "\033[" + code + "m" + s + "\033[0m"
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i] = "\033[" + code + "m" + l + "\033[0m"
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (st style) gold(s string) string { return st.sgr("38;5;179", s) }
@@ -85,15 +90,7 @@ func banner(v view, st style, width int) string {
 	if v.stale != "" {
 		fmt.Fprintf(&b, "%s %s\n\n", st.gold("⚠"), st.sgr("1", wrap(v.stale, width-2, "  ")))
 	}
-	for i, line := range strings.Split(wrap(v.star.text, width-4, ""), "\n") {
-		line = st.link(v.star.url, line)
-		if i == 0 {
-			line = "★ " + line
-		} else {
-			line = "  " + line
-		}
-		fmt.Fprintf(&b, "%s %s\n", st.gold("▌"), st.sgr("1", line))
-	}
+	b.WriteString(starBar(v.star, st, width))
 	if e := v.epic; e != nil {
 		fmt.Fprintf(&b, "\n◼ %s (%d merged · %d in review · %d to build) %s\n", e.title, e.merged, e.review, e.build, st.dim(st.link(strand(v.repo, e.id), e.id)))
 		b.WriteString(goalLines(e.goal, width))
@@ -101,7 +98,7 @@ func banner(v view, st style, width int) string {
 		b.WriteString("\n")
 	}
 	if v.recap != "" {
-		b.WriteString("  " + st.dim(wrap(v.recap, width-4, "    ")) + "\n")
+		b.WriteString(st.dim(indented(v.recap, width)) + "\n")
 	}
 	if len(v.epics)+len(v.drift) > 0 {
 		b.WriteString("\n")
@@ -185,19 +182,20 @@ func rulesLines(rules []ruleChange, st style, width int) string {
 	return b.String()
 }
 
-// short is the banner dk sees at session start, at most seven lines, each clipped to width
-// rather than wrapped: ★ the North Star; ◼ the epic and
-// its counts; the last recap, dimmed; ⎇ the branch and each open PR's number
-// and CI; ! the first note (an old copy, a source that could not answer)
-// and how many more, dimmed, but not the bot notes and leftovers (aside); ▶ the next step; its why, dimmed.
-// A line with nothing to say is left out. Below them, the rules changed on
-// main since dk last looked (rulesLines), a line each, which the seven do
-// not count: dk reads each rule after its merge. The session's context gets the
+// short is the banner dk sees at session start, seven parts: ★ the North Star,
+// wrapped under the bar; ◼ the epic and its counts; the last recap, dimmed and
+// wrapped; ⎇ the branch and each open PR's number and CI; ! the first note (an
+// old copy, a source that could not answer) and how many more, dimmed, but not
+// the bot notes and leftovers (aside); ▶ the next step, wrapped; its why,
+// dimmed and wrapped. The epic, branch and note lines are clipped to width.
+// A part with nothing to say is left out. Below them, the rules changed on
+// main since dk last looked (rulesLines), a line each: dk reads each rule
+// after its merge. The session's context gets the
 // whole banner, so the agent can name what dk does not see, and bare sdlc
 // prints it for dk.
 func short(v view, st style, width int) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s\n", st.gold("▌"), st.sgr("1", st.link(v.star.url, clip("★ "+v.star.text, width-2))))
+	b.WriteString(starBar(v.star, st, width))
 	if e := v.epic; e != nil {
 		counts := fmt.Sprintf(" (%d merged · %d in review · %d to build) ", e.merged, e.review, e.build)
 		if width-2-utf8.RuneCountInString(counts+e.id) < 10 { // a narrow terminal keeps the title
@@ -207,7 +205,7 @@ func short(v view, st style, width int) string {
 		fmt.Fprintf(&b, "◼ %s%s%s\n", title, counts, st.dim(st.link(strand(v.repo, e.id), e.id)))
 	}
 	if v.recap != "" {
-		b.WriteString("  " + st.dim(clip(v.recap, width-2)) + "\n")
+		b.WriteString(st.dim(indented(v.recap, width)) + "\n")
 	}
 	w := v.work
 	if w.branch != branchMain || w.changed+w.pending > 0 || len(v.prs) > 0 {
@@ -248,8 +246,8 @@ func short(v view, st style, width int) string {
 			do += " · /" + v.next.skill
 		}
 		head := "Next (" + v.next.stage + "):"
-		fmt.Fprintf(&b, "%s %s %s\n", st.gold("▶"), st.sgr("1", head), clip(do, width-3-len(head)))
-		b.WriteString("  " + st.dim(clip("why: "+v.next.why, width-2)) + "\n")
+		fmt.Fprintf(&b, "%s %s %s\n", st.gold("▶"), st.sgr("1", head), wrap(do, width-3-len(head), "  "))
+		b.WriteString(st.dim(indented("why: "+v.next.why, width)) + "\n")
 	}
 	return b.String() + rulesLines(v.rules, st, width)
 }
@@ -262,13 +260,34 @@ func clip(s string, width int) string {
 	return string([]rune(s)[:max(width-1, 0)]) + "…"
 }
 
+// starBar is the North Star wrapped to width, the gold bar on each line
+// and each line a link to its note.
+func starBar(star link, st style, width int) string {
+	var b strings.Builder
+	for i, line := range strings.Split(wrap(star.text, width-4, ""), "\n") {
+		line = st.link(star.url, line)
+		if i == 0 {
+			line = "★ " + line
+		} else {
+			line = "  " + line
+		}
+		fmt.Fprintf(&b, "%s %s\n", st.gold("▌"), st.sgr("1", line))
+	}
+	return b.String()
+}
+
+// indented is s wrapped to width, every line indented two spaces.
+func indented(s string, width int) string {
+	return "  " + wrap(s, width-2, "  ")
+}
+
 // goalLines is an epic's goal line, wrapped under itself; nothing when it
 // has none.
 func goalLines(goal string, width int) string {
 	if goal == "" {
 		return ""
 	}
-	return "  " + wrap(goal, width-2, "  ") + "\n"
+	return indented(goal, width) + "\n"
 }
 
 // review is the PR's review state, when it has one.
