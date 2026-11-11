@@ -1,4 +1,4 @@
-*Source: Anthropic, The AI-Native SDLC Playbook, lesson 2, "Capture as intent.md" (https://academy.claude.com/courses/ai-native-sdlc-playbook/; nug 7744a197cc7b), forked 2026-10-09. Changed here: Proposed outcome becomes Outcome and ends with the `North Star measure:` line. Copy from the first heading down; drop each comment as you fill its section.*
+*Source: Anthropic, The AI-Native SDLC Playbook, lesson 2, "Capture as intent.md" (https://academy.claude.com/courses/ai-native-sdlc-playbook/), forked 2026-10-09. Changed here: Proposed outcome becomes Outcome and ends with the `North Star measure:` line. Copy from the first heading down; drop each comment as you fill its section.*
 
 # Charter: <the epic's title>
 

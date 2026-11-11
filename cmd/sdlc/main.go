@@ -215,7 +215,7 @@ func dailyBrief(vault string, now time.Time) (star link, say string) {
 	case id == "":
 		say += " Today's page, " + page + ", has no nug id yet; name it by its id once mnemd gives it one."
 	default:
-		say += " Name the page as nug " + id + ", the id in plain prose: glance links it. ✗ backticks around the id (glance skips code), ✗ a markdown obsidian:// link (the terminal does not open it) (nug c271a8f8acad)."
+		say += " Name the page as nug " + id + ", the id in plain prose: glance links it. ✗ backticks around the id (glance skips code), ✗ a markdown obsidian:// link (the terminal does not open it)."
 	}
 	return star, say + "\n"
 }
@@ -227,7 +227,7 @@ type link struct{ text, url string }
 // nugLink is the URL that opens the note at path, an absolute path, in
 // Obsidian: strand's /nug route, which runs open on the obsidian:// URL.
 // Claude Code opens only http links on a click, so an obsidian:// link in the
-// banner is dead; a file:// URL opens Zed (nug c271a8f8acad).
+// banner is dead; a file:// URL opens Zed.
 func nugLink(path string) string {
 	return strandBase() + "/nug?path=" + strings.ReplaceAll(url.QueryEscape(path), "+", "%20")
 }
@@ -279,7 +279,7 @@ type view struct {
 	then  step         // a second step, dk's PR when the first is not it, or none
 	stale string       // that this sdlc is an old copy (outdated), or ""
 	rules []ruleChange // the rules changed on main since dk last looked (rulesSince); dk's banner only
-	aside []string     // the bot notes and leftover branches: the agent's to handle, not dk's (dk, 2026-11-05)
+	aside []string     // the bot notes and leftover branches: the agent's to handle, not dk's
 }
 
 // epicView is what the banner shows of the current epic.

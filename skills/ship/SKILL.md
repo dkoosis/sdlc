@@ -10,7 +10,7 @@ The commit is stored in git, the PR on GitHub. The PR template is
 When two or more queued beads change only prose (docs, skill text,
 wording), build them on one branch, named for the first, and ship one PR
 with `--closes <id>,<id>…`. The batch pays for one review and one CI
-run, not one per bead (dk, 2026-11-07). Its title names what the beads
+run, not one per bead. Its title names what the beads
 make true together, its body copies each bead's clauses, and merge
 closes them all. A change to code ships alone, so rework can be traced
 to it.
@@ -19,7 +19,7 @@ to it.
    in front and no scope: `fix: …`. With no bead, write the title by
    `../task/references/title.md`. The PR takes the same title.
 2. Keep the bead id out of the subject and the PR title, which a squash
-   merge turns into the subject (dk, 2026-09-30). The bead id goes in the
+   merge turns into the subject. The bead id goes in the
    branch name, which is how the banner finds a bead's PR, and in the PR
    body's `Closes`.
 3. Open the commit body with three plain lines: what was wrong, what
@@ -31,8 +31,8 @@ to it.
    changed in two or three sentences, the behavior after the change, and
    what the PR does not do. Name each other repo it mentions and why it
    is here. Say each bug or term so dk follows it without the code: a
-   `findings.md` line is shorthand for the reviewer, not a PR body (dk,
-   2026-10-25). Then `Meets:` the requirements by number.
+   `findings.md` line is shorthand for the reviewer, not a PR body.
+   Then `Meets:` the requirements by number.
 6. Copy the bead's acceptance clauses word for word from
    `bd show <bead id> --json`, one box each: the plain `bd show` renders
    markdown and drops a clause's backticks, and `sdlc ship` refuses the
@@ -42,8 +42,7 @@ to it.
 7. Put everything else a reviewer needs inside the fold: the gate's
    result, the tests that were red before and are green now, how the
    change is made. Neither the commit nor the body names the agent or
-   tool that wrote it, no `Co-authored-by`, whatever older commits carry
-   (dk, 2026-10-04).
+   tool that wrote it, no `Co-authored-by`, whatever older commits carry.
 8. Commit, push and open the PR, with the body on stdin:
 
        sdlc ship --commit <file> --closes <bead id> --title "<subject>"
@@ -59,7 +58,7 @@ to it.
    `--despite '<finding title or the clause>: <why it stands>'` for each
    you decline. When six or more ships queue on the machine's test lock,
    ship with `--no-check` and let CI run `make check`; keep it for about
-   every third ship (dk, 2026-11-07). A branch gets two pre-push reviews: a third ship pushes
+   every third ship. A branch gets two pre-push reviews: a third ship pushes
    without one, and the section lists each finding still open. The first ship made its commit: stage a fix and ship again
    with `--commit` and a new message, or without it to decline. Run again
    after more commits, it pushes them to the same PR. It adds the review's

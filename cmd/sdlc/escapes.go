@@ -236,8 +236,7 @@ func blamable(path, line string) bool {
 // code is whether path holds code, not a test or a doc: a fix's change to
 // a test or a doc blames no one, and their lines buy no reviewer. A test is
 // Go's _test.go, TypeScript's .test.ts or under testdata/. A doc is a file
-// under docs/ or any markdown, a skill's SKILL.md and its references too
-// (dk, 2026-10-27).
+// under docs/ or any markdown, a skill's SKILL.md and its references too.
 func code(path string) bool {
 	return !strings.HasPrefix(path, "docs/") && filepath.Ext(path) != ".md" && !test(path)
 }

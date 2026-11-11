@@ -1,4 +1,4 @@
-*Source: CxOne 2.1 `CxCheck_NonFunctionalRequirement` (Construx, 2002-11-05), from dk's Drive copy (`CxCheck_NonFunctionalRequirement.pdf`) by way of nug 4412a8e1e61a (nugbase `projects/dk/sdlc/playbooks/plan/checklist-nfr.md`), forked 2026-09-30. Items dropped: NFR-1 and NFR-19 (pointers to other CxOne checks), NFR-16 and NFR-17 (localization, look and feel: none of our software has them yet).*
+*Source: CxOne 2.1 `CxCheck_NonFunctionalRequirement` (Construx, 2002-11-05), forked 2026-09-30. Items dropped: NFR-1 and NFR-19 (pointers to other CxOne checks), NFR-16 and NFR-17 (localization, look and feel: none of our software has them yet).*
 
 # Checklist: non-functional requirements
 

@@ -6,9 +6,9 @@ minute's read) and each section doing one job: the Problem names what dk
 loses, the Outcome is the finished state with its measure, and the open
 questions became the epic's needs-dk children (.3, .9, .10).
 
-*Source: nug 019be152a280, captured 2026-10-09; frontmatter dropped, body unchanged. Not yet picked by dk.*
+*Source: an example charter written 2026-10-09.*
 
-*Background: Anthropic's AI-Native SDLC Playbook, nug 7744a197cc7b; its Applicability section compares its intent.md, the source of this template, with the charter.*
+*Background: Anthropic's AI-Native SDLC Playbook; its Applicability section compares its intent.md, the source of this template, with the charter.*
 
 ---
 

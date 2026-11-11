@@ -165,8 +165,8 @@ func banner(v view, st style, width int) string {
 }
 
 // rulesLines is the banner's last section, the rules changed on main
-// since dk last looked, so he reads each after its merge and can veto it
-// (dk, 2026-10-27, nug ba577394cffc): a line each, "R16 in SPEC.md, #396:"
+// since dk last looked, so he reads each after its merge and can veto it:
+// a line each, "R16 in SPEC.md, #396:"
 // and the rule's first line now, or "removed", cut to width; "" when none
 // changed.
 func rulesLines(rules []ruleChange, st style, width int) string {
@@ -186,7 +186,7 @@ func rulesLines(rules []ruleChange, st style, width int) string {
 }
 
 // short is the banner dk sees at session start, at most seven lines, each clipped to width
-// rather than wrapped (dk, 2026-10-18): ★ the North Star; ◼ the epic and
+// rather than wrapped: ★ the North Star; ◼ the epic and
 // its counts; the last recap, dimmed; ⎇ the branch and each open PR's number
 // and CI; ! the first note (an old copy, a source that could not answer)
 // and how many more, dimmed, but not the bot notes and leftovers (aside); ▶ the next step; its why, dimmed.

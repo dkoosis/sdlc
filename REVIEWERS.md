@@ -1,15 +1,15 @@
 # Reviewers
 
-Which review bots sdlc asks to read our PRs, how each is asked and how its answer arrives, and how sdlc rates a PR. Who reviews a PR is SPEC.md's rule: R16 rates how hard it is, R20 says which reviewers are free, R35 picks one. This file holds the facts those rules use. The bots as dk's accounts (plans, where each one's own trigger is switched off, noise seen and traps) are in nug c43f7ef9ca4e, which holds for every repo.
+Which review bots sdlc asks to read our PRs, how each is asked and how its answer arrives, and how sdlc rates a PR. Who reviews a PR is SPEC.md's rule: R16 rates how hard it is, R20 says which reviewers are free, R35 picks one. This file holds the facts those rules use.
 
 Each fact carries the date it was last seen to be true.
 
 ## The rules
 
-1. **We start every review.** Each vendor's automatic review is off, and no repo carries a workflow that runs or summons a reviewer. A gap is fixed here, never by turning a vendor's automatic review back on. (dk, 2026-09-17: the decision "PR reviewers are summoned one per PR from one control file", nug 8cfca0af10bc.)
+1. **We start every review.** Each vendor's automatic review is off, and no repo carries a workflow that runs or summons a reviewer. A gap is fixed here, never by turning a vendor's automatic review back on.
 2. **One reviewer per PR.** A push after the review is not reviewed again.
-3. **A PR that changes only markdown gets no bot.** A PR that mixes markdown with code is reviewed like any code PR. (dk, 2026-09-28 and 09-29, nug 5566b5dab66f.)
-4. **A bot leaves findings, or nothing.** No "skipped" notices, no quota notices, no status that says a review did not happen. A summary stays only if it proves its worth. (dk, 2026-10-01.)
+3. **A PR that changes only markdown gets no bot.** A PR that mixes markdown with code is reviewed like any code PR.
+4. **A bot leaves findings, or nothing.** No "skipped" notices, no quota notices, no status that says a review did not happen. A summary stays only if it proves its worth.
 5. **No bot's check is a required status.** A PR may rightly get no bot review when every reviewer is out of quota.
 
 ## The table
@@ -48,17 +48,17 @@ SPEC.md R26: on a medium or high diff in a Go repo, `sdlc ship`'s pre-push revie
 | The change | Rating |
 |---|---|
 | touches `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config, `.github/` or `docs/module-map.yaml` (not a diff that only adds entries with `mayImport: []`) | high |
-| edits `SPEC.md` or `AGENTS.md`, a rule or not | by the rows below, and a rule changed is named in the reason: dk reads it after the merge, in the banner (dk, 2026-10-27, nug ba577394cffc: all 9 of the last 40 PRs rated high were high only for a rule line, none reworked) |
+| edits `SPEC.md` or `AGENTS.md`, a rule or not | by the rows below, and a rule changed is named in the reason: dk reads it after the merge, in the banner (all 9 of the last 40 PRs rated high were high only for a rule line, none reworked) |
 | deletes test lines, or changes over 100 lines of code (markdown and tests are not counted) | medium |
 | changes under 25 lines of code | none |
 | changes 25 to 100 lines of code | low |
 
-snipe's risk score (`snipe risk`) is in the reason, and `bin/sdlc --outcomes` records it, but no row reads it. Over PRs #331-#390, lines predicted pre-push findings and rework better than the score (Spearman +0.45 and +0.23 against +0.33 and +0.20), and no PR scored 0.50. Under 25 lines, 0 of 27 PRs were reworked; 25 to 100, 3 of 16, and bots added 0.21 findings a PR; over 100, 3 of 9, and bots added 1.1 (dk, 2026-10-27). The cut-offs are `small` and `large` in `rating.go`; move them as `bin/sdlc --outcomes` shows what holds.
+snipe's risk score (`snipe risk`) is in the reason, and `bin/sdlc --outcomes` records it, but no row reads it. Over PRs #331-#390, lines predicted pre-push findings and rework better than the score (Spearman +0.45 and +0.23 against +0.33 and +0.20), and no PR scored 0.50. Under 25 lines, 0 of 27 PRs were reworked; 25 to 100, 3 of 16, and bots added 0.21 findings a PR; over 100, 3 of 9, and bots added 1.1. The cut-offs are `small` and `large` in `rating.go`; move them as `bin/sdlc --outcomes` shows what holds.
 
 ## Facts the routing rests on
 
-- High gets a bot because rework comes there: 2 of the last 50 PRs reworked, both high (dk, 2026-10-22). Medium gets a bot not benched because a non-Anthropic model exposes defects Claude misses (dk, 2026-11-05); with every bot benched, medium takes the pre-push review when `sdlc ship` ran one, else a Claude review. Low gets the pre-push review alone (dk, 2026-10-24). R35 has the exceptions: no bot free, no code changed, a PR opened by hand.
+- High gets a bot because rework comes there: 2 of the last 50 PRs reworked, both high. Medium gets a bot not benched because a non-Anthropic model exposes defects Claude misses; with every bot benched, medium takes the pre-push review when `sdlc ship` ran one, else a Claude review. Low gets the pre-push review alone. R35 has the exceptions: no bot free, no code changed, a PR opened by hand.
 - The Claude review runs on the model the rating names (haiku at low, opus at medium and high): a fresh claude reads the PR's diff and posts its findings as one review from dk's login whose first line is `Review: claude/<model>`; a reply from dk's login answers a finding.
 - The banner's next step names the command that asks the bot: a PR comment, or for copilot a review request, so copilot's ask is read from the PR's review requests, not its comments.
-- A review is a review object from the bot's login that is not a refusal (copilot's refusal wordings are in the table above). The engine reads no other bot prose. A bot that answers with any other comment has not reviewed. A bot silent 20 minutes after an ask is passed over on that PR (R35) whatever it said, so a new wording is not waited on (dk, 2026-10-17: #507 waited 15h on a review sdlc misread; dk, 2026-10-25: #339 waited on a bot run that hung, so the wait is 20 minutes).
+- A review is a review object from the bot's login that is not a refusal (copilot's refusal wordings are in the table above). The engine reads no other bot prose. A bot that answers with any other comment has not reviewed. A bot silent 20 minutes after an ask is passed over on that PR (R35) whatever it said, so a new wording is not waited on (#507 waited 15h on a review sdlc misread; #339 waited on a bot run that hung, so the wait is 20 minutes).
 - snipe gives no score when it cannot measure: no changed Go files, a stale or missing index, the branch not fetched, or snipe not installed. The reason then says so; the rating is by lines all the same.

@@ -423,7 +423,7 @@ func diffFiles(ctx context.Context, base string) (pr, error) {
 }
 
 // simplifyLines is the fewest code lines a diff has for ship's simplify
-// read to run: a smaller one has little to cut (a trial, dk, 2026-10-27).
+// read to run: a smaller one has little to cut (a trial).
 const simplifyLines = 25
 
 // suggestion is one cut the simplify read proposes (skills/simplify).

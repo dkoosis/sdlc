@@ -1,4 +1,4 @@
-*Source: CxOne 2.1 `CxCheck_Requirements` (Construx, 2002), by way of nug 2a9f23baba16 (nugbase `projects/dk/sdlc/playbooks/plan/checklist-requirements.md`), forked 2026-09-30. Trimmed to the items that apply to a bead's acceptance criteria; the CxOne numbers are kept so a review can cite a line. Changed here: it names the bead shape (Goal, Givens, Acceptance Criteria), and an open question is a child bead labeled `needs-dk`.*
+*Source: CxOne 2.1 `CxCheck_Requirements` (Construx, 2002), forked 2026-09-30. Trimmed to the items that apply to a bead's acceptance criteria; the CxOne numbers are kept so a review can cite a line. Changed here: it names the bead shape (Goal, Givens, Acceptance Criteria), and an open question is a child bead labeled `needs-dk`.*
 
 # Checklist: requirements and acceptance criteria
 

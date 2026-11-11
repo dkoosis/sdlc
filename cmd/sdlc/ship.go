@@ -34,7 +34,7 @@ type Ship struct {
 	Commit  string   `type:"existingfile" placeholder:"FILE" help:"A file holding a commit message: commit what is staged with it first."`
 	Closes  []string `required:"" help:"The beads the PR closes, or none."`
 	Title   string   `required:"" help:"The PR's title: the bead's title behind its type, as in 'feat: …'."`
-	NoCheck bool     `help:"Push without make check, and let CI run it: for when many ships queue on the machine's test lock (dk, 2026-11-07)."`
+	NoCheck bool     `help:"Push without make check, and let CI run it: for when many ships queue on the machine's test lock."`
 	Despite []string `sep:"none" help:"A finding of the review declined, as '<finding title>: <why it stands>', or an acceptance clause it judges not met, as '<the clause>: <why>', or 'tests: <why>' for a clause's test that passes on origin/main, or '<phrase>: <why>' for a phrase the project's terms avoid; once for each."`
 	vault   string   // where the project's terms are read (--vault)
 }

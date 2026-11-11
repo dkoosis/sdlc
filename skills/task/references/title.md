@@ -44,7 +44,7 @@ A title follows Orwell's six rules, as they apply to a title:
 
 ## No click-speak
 
-Click-speak makes the reader wait for the fact, or tells them how to react to it, and dk distrusts a title that does it (nug 8452821b92b3). A title delivers a fact, not a promise of one, and shows what changes, not that it matters. The shapes a title takes:
+Click-speak makes the reader wait for the fact, or tells them how to react to it, and dk distrusts a title that does it. A title delivers a fact, not a promise of one, and shows what changes, not that it matters. The shapes a title takes:
 
 | Shape | ✗ | ✓ |
 |---|---|---|

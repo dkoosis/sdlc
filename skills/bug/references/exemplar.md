@@ -16,7 +16,7 @@
 
 Happened: on sdlc-vsq, with six beads open, PR 38 going green made bin/sdlc say "move the epic to ship: bd set-state sdlc-vsq stage=ship", and the merge would have sent it back to build. Every PR moved the whole epic build → test → ship → build: three set-state calls and three alignment checks (R9) per PR, and a banner that says ship while most of the epic is unbuilt.
 
-Expected: the stage is the epic's, not one PR's (dk, 2026-10-01). SPEC.md R2 defines the stages for the epic; the engine (`due` in cmd/sdlc/next.go) read them per PR.
+Expected: the stage is the epic's, not one PR's. SPEC.md R2 defines the stages for the epic; the engine (`due` in cmd/sdlc/next.go) read them per PR.
 
 Meets: R2.
 
