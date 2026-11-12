@@ -188,14 +188,15 @@ esac`})
 	}
 }
 
-// With no epic open, the step names an epic for the failing measure, or the
-// skill that picks a goal when none fails.
+// With no epic open, the step is to pick the next goal. Past 9,000 lines of
+// Go code it also says the code is worth a look, and opens no epic to cut it
+// (R42).
 func TestStarStep(t *testing.T) {
-	if got := starStep(9400).do; !strings.HasPrefix(got, "size is failing (9400 against 9000): open an epic that cuts it") {
-		t.Errorf("failing size: %q", got)
+	if got := starStep(9400).do; got != "9400 lines of Go code, past 9000: look at whether the code is still straightforward and well organized, and pick the next goal" {
+		t.Errorf("past 9000: %q", got)
 	}
-	if got := starStep(9000).do; got != "size passes (9000 against 9000): pick the next goal" {
-		t.Errorf("passing: %q", got)
+	if got := starStep(9000).do; got != "9000 lines of Go code: pick the next goal" {
+		t.Errorf("at 9000: %q", got)
 	}
 	if got := starStep(0).do; got != "pick the next goal" {
 		t.Errorf("unread: %q", got)
