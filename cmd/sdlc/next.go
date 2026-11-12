@@ -140,19 +140,21 @@ func draftStep(s state) (step, bool) {
 	return step{}, false
 }
 
-// goTarget is the North Star's size measure: lines of Go code under it (AGENTS.md).
-const goTarget = 9000
+// goLook is the count of Go lines past which the banner says the code is
+// worth a look (R42). It is a signal: it stops and holds nothing.
+const goLook = 9000
 
-// starStep is the step with no epic open: an epic that fixes the failing
-// North Star measure, or the skill that picks a goal when none fails. Only
-// size is read; the rework measure needs GitHub and the banner stays cheap.
+// starStep is the step with no epic open: the skill that picks the next goal,
+// with the Go line count beside it. Past goLook the step also says the code
+// is worth a look. Only size is read; the rework measure needs GitHub and
+// the banner stays cheap.
 func starStep(goLines int) step {
-	if goLines > goTarget {
-		return step{stage: stagePlan, do: fmt.Sprintf("size is failing (%d against %d): open an epic that cuts it, then start it with bd update <epic> --status in_progress", goLines, goTarget), why: "no epic is open, and the North Star's size measure fails", skill: "sdlc:epic"}
-	}
 	do := "pick the next goal"
-	if goLines > 0 { // 0 means the read failed
-		do = fmt.Sprintf("size passes (%d against %d): %s", goLines, goTarget, do)
+	switch {
+	case goLines > goLook:
+		do = fmt.Sprintf("%d lines of Go code, past %d: look at whether the code is still straightforward and well organized, and %s", goLines, goLook, do)
+	case goLines > 0: // 0 means the read failed
+		do = fmt.Sprintf("%d lines of Go code: %s", goLines, do)
 	}
 	return step{stage: stagePlan, do: do, why: "no epic is open", skill: "sdlc:epic"}
 }
