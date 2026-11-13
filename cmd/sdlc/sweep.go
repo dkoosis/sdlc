@@ -60,9 +60,11 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	s.status = newProgress(ctx)
 	s.end, s.full = time.Now().Add(s.T), min(s.Minutes, s.T.Minutes())
 	rounds := s.status.Rounds
-	only, err := s.scopePRs(ctx)
-	if err != nil {
-		return s.stop(out, "", "build stopped: "+err.Error())
+	var only map[int]bool // every PR, for a sweep with no id
+	if s.ID != "" {
+		if only, err = s.scopePRs(ctx); err != nil {
+			return s.stop(out, "", "build stopped: "+err.Error())
+		}
 	}
 	err = s.sweepPRs(ctx, out, only, rounds)
 	if err == nil {
@@ -144,12 +146,9 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 	return nil
 }
 
-// scopePRs is the open PRs of the beads a sweep of one id works on (inScope),
-// nil for a sweep with no id; bd's error when it knows no such bead.
+// scopePRs is the open PRs of the beads a sweep of one id works on
+// (inScope); bd's error when it knows no such bead.
 func (s Sweep) scopePRs(ctx context.Context) (map[int]bool, error) {
-	if s.ID == "" {
-		return nil, nil
-	}
 	all, err := allBeads(ctx)
 	if err != nil {
 		return nil, err
