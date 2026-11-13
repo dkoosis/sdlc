@@ -316,35 +316,37 @@ func TestScenarioShipChecksOncePerCommit(t *testing.T) {
 	})
 	t.Run("a running check gives its result", func(t *testing.T) {
 		for _, pass := range []bool{true, false} {
-			w, ship, runs, gitDir := branch(t, check)
-			sleeper := exec.Command("sleep", "3")
-			if err := sleeper.Start(); err != nil {
-				t.Fatal(err)
-			}
-			must(t, os.WriteFile(gitDir+"/sdlc-check-running", []byte(w.git("rev-parse", "HEAD")+" "+strconv.Itoa(sleeper.Process.Pid)), 0o644))
-			go func() {
-				time.Sleep(time.Second)
+			t.Run(strconv.FormatBool(pass), func(t *testing.T) {
+				w, ship, runs, gitDir := branch(t, check)
+				sleeper := exec.Command("sleep", "3")
+				if err := sleeper.Start(); err != nil {
+					t.Fatal(err)
+				}
+				must(t, os.WriteFile(gitDir+"/sdlc-check-running", []byte(w.git("rev-parse", "HEAD")+" "+strconv.Itoa(sleeper.Process.Pid)), 0o644))
+				go func() {
+					time.Sleep(time.Second)
+					if pass {
+						_ = os.WriteFile(gitDir+"/sdlc-check-passed", []byte(w.git("rev-parse", "HEAD")), 0o644)
+					}
+					_ = sleeper.Process.Kill()
+					_ = sleeper.Wait()
+				}()
+				out, err := ship()
+				if runs() != 0 {
+					t.Errorf("pass=%v: the second ship ran make check of its own:\n%s", pass, out)
+				}
 				if pass {
-					_ = os.WriteFile(gitDir+"/sdlc-check-passed", []byte(w.git("rev-parse", "HEAD")), 0o644)
+					says(t, out, passed, short(w))
+					if err != nil {
+						t.Errorf("a first ship that passed did not let the second push: %v\n%s", err, out)
+					}
+				} else {
+					says(t, out, didNot, short(w))
+					if err == nil {
+						t.Errorf("a first ship that did not pass let the second push:\n%s", out)
+					}
 				}
-				_ = sleeper.Process.Kill()
-				_ = sleeper.Wait()
-			}()
-			out, err := ship()
-			if runs() != 0 {
-				t.Errorf("pass=%v: the second ship ran make check of its own:\n%s", pass, out)
-			}
-			if pass {
-				says(t, out, passed, short(w))
-				if err != nil {
-					t.Errorf("a first ship that passed did not let the second push: %v\n%s", err, out)
-				}
-			} else {
-				says(t, out, didNot, short(w))
-				if err == nil {
-					t.Errorf("a first ship that did not pass let the second push:\n%s", out)
-				}
-			}
+			})
 		}
 	})
 	t.Run("the heavy lock's waiting line reaches the output", func(t *testing.T) {
@@ -366,13 +368,15 @@ func TestScenarioShipChecksOncePerCommit(t *testing.T) {
 			}, 1},
 			{"record unreadable or unwritable", check, func(_ *world, gitDir string) { must(t, os.Mkdir(gitDir+"/sdlc-check-passed", 0o755)) }, 2},
 		} {
-			w, ship, runs, gitDir := branch(t, c.makefile)
-			c.prep(w, gitDir)
-			_, _ = ship()
-			_, _ = ship()
-			if got := runs(); got != c.again {
-				t.Errorf("%s: %d runs after two ships, want %d", c.name, got, c.again)
-			}
+			t.Run(c.name, func(t *testing.T) {
+				w, ship, runs, gitDir := branch(t, c.makefile)
+				c.prep(w, gitDir)
+				_, _ = ship()
+				_, _ = ship()
+				if got := runs(); got != c.again {
+					t.Errorf("%d runs after two ships, want %d", got, c.again)
+				}
+			})
 		}
 	})
 }

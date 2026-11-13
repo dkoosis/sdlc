@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -116,7 +118,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	}
 	if s.NoCheck {
 		fmt.Fprintln(out, "make check skipped (--no-check): CI runs it")
-	} else if err := makeCheck(ctx, root); err != nil {
+	} else if err := makeCheck(ctx, out, root); err != nil {
 		return err
 	}
 	ticked := string(text)
@@ -268,19 +270,77 @@ func withSection(body, section string) string {
 }
 
 // makeCheck runs make check in the checkout at root, when it has a
-// Makefile, and when it fails says so with the last 20 lines it printed,
-// the failing target's.
-func makeCheck(ctx context.Context, root string) error {
+// Makefile, once per commit in a worktree: a HEAD whose check passed runs
+// none, and one whose check a ship is running waits for it and takes its
+// result. A pass is recorded in the worktree's git dir; a check that failed,
+// was killed or left a record that cannot be written is not (sdlc-87t5). When
+// it fails it says so with the last 20 lines it printed, the failing
+// target's; the heavy lock's waiting lines go to out as they come.
+func makeCheck(ctx context.Context, out io.Writer, root string) error {
 	if _, err := os.Stat(filepath.Join(root, "Makefile")); errors.Is(err, fs.ErrNotExist) {
 		return nil // no Makefile, no make check
 	} else if err != nil {
 		return fmt.Errorf("cannot tell whether %s has a Makefile, so make check did not run: %w", root, err)
 	}
-	got, err := exec.CommandContext(ctx, "make", "-C", root, "check").CombinedOutput()
-	if err == nil {
+	head, _ := command(ctx, "git", "rev-parse", "HEAD")
+	short, _ := command(ctx, "git", "rev-parse", "--short", "HEAD")
+	gitDir, _ := command(ctx, "git", "rev-parse", "--absolute-git-dir")
+	passed, running := filepath.Join(gitDir, "sdlc-check-passed"), filepath.Join(gitDir, "sdlc-check-running")
+	read := func(path string) string { b, _ := os.ReadFile(path); return strings.TrimSpace(string(b)) }
+	already := func() bool {
+		if head == "" || read(passed) != head {
+			return false
+		}
+		fmt.Fprintf(out, "make check passed at %s already: not run again\n", short)
+		return true
+	}
+	alive := func(pid string) bool {
+		n, err := strconv.Atoi(pid)
+		return err == nil && (syscall.Kill(n, 0) == nil || errors.Is(syscall.Kill(n, 0), syscall.EPERM))
+	}
+	if already() {
 		return nil
 	}
-	return errors.New("not shipped: make check failed:\n" + tail(string(got), 20))
+	if sha, pid, _ := strings.Cut(read(running), " "); sha == head && alive(pid) {
+		for alive(pid) {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Second):
+			}
+		}
+		if already() {
+			return nil
+		}
+		return fmt.Errorf("not shipped: make check did not pass at %s in the ship that was running it", short)
+	}
+	if err := os.WriteFile(running, []byte(head+" "+strconv.Itoa(os.Getpid())), 0o600); err == nil {
+		defer os.Remove(running)
+	}
+	var got bytes.Buffer
+	cmd := exec.CommandContext(ctx, "make", "-C", root, "check")
+	cmd.Env = append(os.Environ(), "HEAVY_LOCK_STDERR=1") // the lock's waiting line comes here, not to a tty
+	cmd.Stdout = io.MultiWriter(&got, waitingLines{out: out})
+	cmd.Stderr = cmd.Stdout
+	if err := cmd.Run(); err != nil {
+		return errors.New("not shipped: make check failed:\n" + tail(got.String(), 20))
+	}
+	_ = os.WriteFile(passed, []byte(head), 0o600)
+	return nil
+}
+
+// waitingLines passes on each line the heavy lock prints while it waits.
+type waitingLines struct {
+	out io.Writer
+}
+
+func (w waitingLines) Write(p []byte) (int, error) {
+	for line := range strings.Lines(string(p)) {
+		if strings.HasPrefix(line, "heavy-locked:") {
+			_, _ = io.WriteString(w.out, line)
+		}
+	}
+	return len(p), nil
 }
 
 // bumpPlugins readies each plugin the branch changes, in the checkout at
