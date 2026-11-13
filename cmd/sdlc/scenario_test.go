@@ -136,7 +136,9 @@ echo "✗ stale_locks=1 expired_claims=0 integrity=ok"
 echo "✗ stale target=cmd/sdlc/wrap.go owner=abc expires_at=2026-10-13T00:00:00Z host=mac pid=1"
 echo "✓ repaired"`,
 	// mnemd names the world's North Star, so a banner's Next is the step under test, not drafting one (sdlc-lakc)
+	// and answers page-lines for a folder from $WORLD/pages<folder>.json, as TestPageLinesContract holds it to the real one
 	"mnemd": `[ "$*" = "--json recall --kind project/north-star --limit 0" ] && echo "{\"path\":\"$WORLD/north-star.md\"}"
+[ "$1 $2" = "page-lines --" ] && { cat "$WORLD/pages$3.json" 2>/dev/null || echo '{}'; }
 exit 0`,
 	"claude": noPlugins,
 }
@@ -458,6 +460,64 @@ func TestScenarioBanner(t *testing.T) {
 	w.bd("close", mid, "--force")
 	if deep, _ := w.sdlc(""); strings.Contains(deep, "○ Deep") {
 		t.Errorf("a bead under a closed parent is not drift:\n%s", deep)
+	}
+}
+
+// A session in a folder bd does not track gets its page's banner (R47,
+// R49): the ★ and the Next line, its date where a repo's stage goes, from
+// what mnemd page-lines answers there. A nugbase folder answers from the
+// page two folders up and a repo from its twin's; a folder with no page,
+// or a headless session, prints nothing (sdlc-e940.1).
+func TestScenarioBannerFromPage(t *testing.T) {
+	w := newWorld(t)
+	golden, err := os.ReadFile("testdata/banner-start.golden")
+	must(t, err)
+	folder, repo, bare := w.dir+"/vault/projects/acme/notes/deep", w.dir+"/code/acme/app", w.dir+"/vault/elsewhere"
+	for _, d := range []string{folder, repo, bare} {
+		must(t, os.MkdirAll(d, 0o755))
+	}
+	w.must(repo, "git", "init", "-q")
+	w.write("pages"+folder+".json", fmt.Sprintf(acmeLines, w.dir+"/vault/projects/acme/_index.md"))
+	w.write("pages"+repo+".json", fmt.Sprintf(twinLines, w.dir+"/vault/projects/acme/app/_index.md"))
+	hook := func(dir string) (shown, agent string, printed bool) {
+		t.Helper()
+		out, err := w.run(dir, "", sdlcBin, "--hook")
+		if err != nil || out == "" {
+			if err != nil {
+				t.Fatalf("--hook in %s: %v\n%s", dir, err, out)
+			}
+			return "", "", false
+		}
+		var h struct {
+			SystemMessage      string `json:"systemMessage"`
+			HookSpecificOutput struct {
+				AdditionalContext string `json:"additionalContext"`
+			} `json:"hookSpecificOutput"`
+		}
+		must(t, json.Unmarshal([]byte(out), &h))
+		return escapes.ReplaceAllString(h.SystemMessage, ""), h.HookSpecificOutput.AdditionalContext, true
+	}
+	shown, agent, _ := hook(folder)
+	for _, want := range append(strings.Split(strings.TrimSpace(string(golden)), "\n"), "★ Acme ships its draft") {
+		if !strings.Contains(shown, want+"\n") || !strings.Contains(agent, want+"\n") {
+			t.Errorf("a nugbase folder: want %q shown and in context:\n%s\ncontext:\n%s", want, shown, agent)
+		}
+	}
+	if strings.Contains(shown, "Next (") {
+		t.Errorf("a page has no stage:\n%s", shown)
+	}
+	if shown, _, _ := hook(repo); !strings.Contains(shown, "★ the app twin star\n") || strings.Contains(shown, "▶") {
+		t.Errorf("a repo with a twin and no Next line: want its ★ and no ▶ line:\n%s", shown)
+	}
+	if shown, _, printed := hook(bare); printed {
+		t.Errorf("a folder with no page printed:\n%s", shown)
+	}
+	for _, env := range []string{"SDLC_HEADLESS=1", "CLAUDE_CODE_ENTRYPOINT=sdk-cli"} {
+		w.env = append(w.env, env)
+		if shown, _, printed := hook(folder); printed {
+			t.Errorf("a headless session with %s printed:\n%s", env, shown)
+		}
+		w.env = w.env[:len(w.env)-1]
 	}
 }
 

@@ -161,7 +161,7 @@ func TestShortBanner(t *testing.T) {
 }
 
 // The plugin's hook runs in every session; outside a git repo, or in one bd
-// does not track, it prints nothing.
+// does not track, with no page at or above it, it prints nothing.
 func TestHookWithoutBeads(t *testing.T) {
 	for _, git := range []bool{false, true} {
 		dir := t.TempDir()
