@@ -144,3 +144,35 @@ func TestLockLiveNeverCallsALiveLockStale(t *testing.T) {
 		}
 	}
 }
+
+// A worktree on a new branch with no commit beyond origin/main has shipped
+// nothing: tidy keeps it, clean or with an uncommitted edit.
+func TestTidyKeepsWorktreeOfBranchWithNoCommit(t *testing.T) {
+	t.Parallel()
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	origin, work := root+"/origin.git", root+"/work"
+	gitIn(t, root, "init", "-q", "--bare", "-b", "main", origin)
+	gitIn(t, root, "clone", "-q", origin, work)
+	if err := os.WriteFile(work+"/f", []byte("one\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, work, "add", "f")
+	gitIn(t, work, "commit", "-q", "-m", "one")
+	gitIn(t, work, "push", "-q", "origin", "main")
+	wt := work + "/.claude/worktrees/fresh"
+	gitIn(t, work, "worktree", "add", "-q", wt, "-b", "fresh", "origin/main")
+	gitIn(t, work, "worktree", "add", "-q", work+"/.claude/worktrees/edited", "-b", "edited", "origin/main")
+	edit := work + "/.claude/worktrees/edited/f"
+	if err := os.WriteFile(edit, []byte("two\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	removed, _, err := tidy(t.Context(), work, func(string, string) ([]string, error) { return nil, nil }, true, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{wt, edit} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("%s was removed: %v (removed = %q)", p, err, removed)
+		}
+	}
+}
