@@ -72,7 +72,7 @@ func workNext(w work, prOpen bool) (step, bool) {
 
 // leftovers is a note naming the local branches in dir besides main and
 // current, counting its other worktrees, and naming each that holds work not
-// on GitHub: what tidy kept, which the mod that runs it does not show. "" when
+// on GitHub: what sdlc wrap --tidy-only would keep. "" when
 // there are none.
 func leftovers(ctx context.Context, dir, current string) string {
 	refs, _ := command(ctx, "git", "-C", dir, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads")

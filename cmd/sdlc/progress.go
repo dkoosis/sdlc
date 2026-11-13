@@ -17,8 +17,8 @@ import (
 type progress struct {
 	PID     int     `json:"pid"`               // a dead pid with no Ended is a sweep that died
 	Repo    string  `json:"repo"`              // the main root of the checkout
-	Common  string  `json:"common"`            // the repo's common dir: a watch reads only its own repo's sweep
-	Session string  `json:"session,omitempty"` // the session that started it, whose watch counts the steps it took as told
+	Common  string  `json:"common"`            // the repo's common dir, which names its status file
+	Session string  `json:"session,omitempty"` // the session that started it
 	Ends    string  `json:"ends,omitempty"`    // RFC 3339: when it starts no more beads; unset until build starts (sdlc-v0s.2)
 	Doing   *item   `json:"doing"`
 	Done    []item  `json:"done"`
