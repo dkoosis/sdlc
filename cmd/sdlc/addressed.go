@@ -110,7 +110,7 @@ func readPRFindings(ctx context.Context, p pr) (remarks []remark, commits []chan
 // copy, its cost and findings, how many were fixed and declined, how many
 // have a failing test, and the path it came by (via), none on a line from
 // before the path was written.
-var prePush = regexp.MustCompile(`(?m)^[\w.-]+(` + regexp.QuoteMeta(proofMark) + `)?, \$(\d+\.\d+): (\d+) findings, (\d+) fixed, (\d+) declined(?:, (\d+) with a failing test)?(?:, via ` + paths + `)?`)
+var prePush = regexp.MustCompile(`(?m)^[\w.:/-]+(` + regexp.QuoteMeta(proofMark) + `)?, \$(\d+\.\d+): (\d+) findings, (\d+) fixed, (\d+) declined(?:, (\d+) with a failing test)?(?:, via ` + paths + `)?`)
 
 // The paths a review comes by (R36): a bot's own review through its GitHub
 // app; a read sdlc runs itself (claude -p, the second read); or one the

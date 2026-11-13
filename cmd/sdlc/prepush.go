@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -39,6 +40,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		Section string                `json:"Section"`   // the last read's section
 		P3s     []finding             `json:"SecondP3s"` // the second read's P3s; a branch's state from before the roster has none
 		Second  bool                  `json:"Second"`    // the second read's last read finished
+		By      string                `json:"SecondBy"`  // the model its last finished read ran on, which its P3s are listed under
 	}
 	_ = readJSON(answered, &st)
 	if st.Rounds >= reviewRounds {
@@ -101,19 +103,19 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		defer cancel()
 		// 0.50 is an estimate where the agent reports no dollars; a read that ran is priced, finished or not
 		g, err := r.readBy(gctx, reader{name: secondName, ext: ".second", argv: []string{consultScript(), "--job", "pre-push", "--base", r.Base}, answer: consulted(0.50)})
-		was := cmp.Or(st.Modes[secondName], &modeReads{})
-		st.Modes[secondName] = &modeReads{Model: cmp.Or(g.model, was.Model, secondName), Spent: g.cost + was.Spent}
+		seat := cmp.Or(g.model, secondName) // each model's reads are its own line
+		st.Modes[seat] = &modeReads{Spent: g.cost + cmp.Or(st.Modes[seat], &modeReads{}).Spent}
 		if st.Second = err == nil; err != nil {
-			fmt.Fprintf(&listed, "%s did not read: %s\n", cmp.Or(g.model, secondName), oneLine(err.Error()))
+			fmt.Fprintf(&listed, "%s did not read: %s\n", seat, oneLine(err.Error()))
 		} else {
-			unread, gem, st.P3s = false, g.findings, slices.DeleteFunc(slices.Clone(g.findings), finding.blocks)
+			unread, gem, st.P3s, st.By = false, g.findings, slices.DeleteFunc(slices.Clone(g.findings), finding.blocks), seat
 		}
 	}
 	hits := map[int][][3]string{} // this read's reports of each seen finding (where, what, its failing test): one a reader, so both readers' reports of one finding count once for each
 	for n, f := range append(slices.Clone(rd.findings), gem...) {
 		mark, at := mark, fmt.Sprintf("%s %s:%d %s", f.Severity, f.Path, f.Line, f.Title)
 		if n >= len(rd.findings) {
-			mark, at = secondName, st.Modes[secondName].Model+" "+at
+			mark, at = st.By, st.By+" "+at
 		}
 		if !f.blocks() {
 			count([]string{mark}, 1, 0, 0)
@@ -153,7 +155,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		e, hs := &st.Seen[i], hits[i]
 		switch {
 		case hs != nil:
-		case e.Open && (r.since != "" && !touched[e.Path] || unread && slices.Equal(e.By, []string{secondName})):
+		case e.Open && (r.since != "" && !touched[e.Path] || unread && !slices.Contains(e.By, "") && !slices.Contains(e.By, proofMark)):
 			hs = [][3]string{{fmt.Sprintf("%s:%d %s", e.Path, e.Line, e.Titles[len(e.Titles)-1]), "an earlier read found it, and no read since could find it gone"}}
 		default:
 			e.Open = false
@@ -183,13 +185,13 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		listed.WriteString("read-only, no scratch copy: " + rd.readOnly + "\n")
 	}
 	var modes strings.Builder
-	for _, m := range []string{proofMark, "", secondName} {
+	seconds := slices.DeleteFunc(slices.Sorted(maps.Keys(st.Modes)), func(m string) bool { return m == "" || m == proofMark })
+	for _, m := range append([]string{proofMark, ""}, seconds...) {
 		c := st.Modes[m]
 		if c == nil || c.Spent == 0 { // a read that cost nothing read nothing: consult absent
 			continue
 		}
-		by := strings.TrimSuffix(c.Model+m, secondName) // the second read goes by its model alone
-		fmt.Fprintf(&modes, "%s, $%.2f: %d findings, %d fixed, %d declined", by, c.Spent, c.found, c.fixed, c.declined)
+		fmt.Fprintf(&modes, "%s%s, $%.2f: %d findings, %d fixed, %d declined", c.Model, m, c.Spent, c.found, c.fixed, c.declined)
 		if m == proofMark {
 			failing := 0
 			for _, e := range st.Seen {

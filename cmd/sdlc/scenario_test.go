@@ -1681,24 +1681,24 @@ exec `+realGit+` "$@"`)
 			}
 		})
 	}
-	t.Run("a gemini read that stops after it printed is priced, and tried again", func(t *testing.T) {
+	t.Run("a second read that stops after it printed is priced, and tried again on its own line", func(t *testing.T) {
 		w, bead := proofWorld(t, a, true)
 		const consult = "claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh.gemini"
-		w.write(consult, "#!/bin/sh\nif [ -e \"$WORLD/consulted\" ]; then echo '{\"findings\":0}'; exit 0; fi\ntouch \"$WORLD/consulted\"\necho '▌ pre-push · gemini'\nexit 1\n")
+		w.write(consult, "#!/bin/sh\nmkdir -p \"$WORLD/run\"\nif [ -e \"$WORLD/consulted\" ]; then echo '{\"model\":\"model-b\"}' > \"$WORLD/run/meta.json\"; echo '{\"findings\":0}'; echo \"→ $WORLD/run\"; exit 0; fi\ntouch \"$WORLD/consulted\"\necho '{\"model\":\"model-a\"}' > \"$WORLD/run/meta.json\"\necho '▌ pre-push · a'\necho \"→ $WORLD/run\"\nexit 1\n")
 		must(t, os.Chmod(w.dir+"/"+consult, 0o755))
 		args := []string{"ship", "--closes", bead, "--title", "feat: ship gates the push", "--despite", "X: it stands"}
 		if got, err := w.sdlc(proofBody, args...); err != nil {
 			t.Fatalf("the declined finding stopped the push: %v\n%s", err, got)
 		}
-		if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), "\nsecond-reader, $0.50: 0 findings, 0 fixed, 0 declined, via cli\n") {
-			t.Errorf("the failed Gemini read that ran is not priced:\n%s", body)
+		if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), "\nmodel-a, $0.50: 0 findings, 0 fixed, 0 declined, via cli\n") || !strings.Contains(string(body), "\nmodel-a did not read: ") {
+			t.Errorf("the failed second read that ran is not priced or named by its model:\n%s", body)
 		}
 		readAnswers(w, 0.12, `{"findings":0}`)
 		if got, err := w.sdlc(proofBody, args...); err != nil {
 			t.Fatalf("the second ship: %v\n%s", err, got)
 		}
-		if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), "\nsecond-reader, $1.00: 0 findings, 0 fixed, 0 declined, via cli\n") {
-			t.Errorf("Gemini did not read again after its failed read, or the two reads are not both priced:\n%s", body)
+		if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), "\nmodel-a, $0.50: 0 findings, 0 fixed, 0 declined, via cli\nmodel-b, $0.50: 0 findings, 0 fixed, 0 declined, via cli\n") {
+			t.Errorf("the second read did not read again after its failed read, or the two models' reads do not each have their line:\n%s", body)
 		}
 	})
 	const near = `{"path":"a.go","line":18,"severity":"P2","title":"N","body":"n"}`
