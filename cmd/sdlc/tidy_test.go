@@ -61,6 +61,8 @@ func TestTidy(t *testing.T) {
 	git(work, "switch", "-q", "-c", "unpushed", "main")
 	git(work, "commit", "-q", "--allow-empty", "-m", "unpushed")
 	git(work, "worktree", "add", "-q", root+"/leftover", "-b", "leftover", "main")
+	git(root+"/leftover", "commit", "-q", "--allow-empty", "-m", "leftover")
+	git(root+"/leftover", "push", "-q", "-u", "origin", "leftover")
 	git(work, "worktree", "add", "-q", "--lock", root+"/busy", "-b", "busy", "main")
 	git(work, "switch", "-q", "main")
 	git(work, "push", "-q", "origin", "--delete", "gone")
