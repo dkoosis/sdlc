@@ -11,8 +11,9 @@ import (
 // closeMergedBeads closes each bead a merged PR closes, as the report does,
 // so a PR dk merged on GitHub since the last banner is not built again
 // (sdlc-sow.21). When gh or bd cannot say, or bd cannot close one, it says
-// why and nothing is built: the bead would be built again.
-func closeMergedBeads(ctx context.Context) ([]string, error) {
+// why and nothing is built: the bead would be built again. Given an id, it
+// reads only the merged PRs of inScope's beads, and closes only those.
+func closeMergedBeads(ctx context.Context, id string) ([]string, error) {
 	merged, note := mergedPRs(ctx)
 	if note != "" {
 		return nil, errors.New(note)
@@ -20,6 +21,13 @@ func closeMergedBeads(ctx context.Context) ([]string, error) {
 	var open []bead
 	if err := bdJSON(ctx, &open, "list", "--limit", "0"); err != nil {
 		return nil, err
+	}
+	if id != "" { // another epic's PRs and beads are its own sweep's
+		in := inScope(open, id)
+		open = slices.DeleteFunc(open, func(b bead) bool { return !in[b.ID] })
+		merged = slices.DeleteFunc(merged, func(p pr) bool {
+			return !slices.ContainsFunc(closes(p.Body), func(c string) bool { return in[c] })
+		})
 	}
 	said, ok := closeMerged(ctx, merged, open)
 	if !ok {
@@ -35,11 +43,16 @@ func closeMergedBeads(ctx context.Context) ([]string, error) {
 // this sweep, those already in an open PR and those whose epic has
 // another bead in progress or in an open PR. When nothing is left,
 // skipped says why each open bead not built this sweep was passed over,
-// one each.
-func sweepBead(ctx context.Context, tried map[string]bool) (b bead, ok bool, skipped []item, err error) {
+// one each. Given an id, it picks only from inScope's beads, and an epic's
+// id is the epic it builds; every bead still counts toward a busy epic.
+func sweepBead(ctx context.Context, tried map[string]bool, id string) (b bead, ok bool, skipped []item, err error) {
 	bs, err := readBeads(ctx)
 	if err != nil {
 		return bead{}, false, nil, err
+	}
+	in := inScope(bs.all, id)
+	if id != "" {
+		bs.ready = slices.DeleteFunc(bs.ready, func(b bead) bool { return !in[b.ID] })
 	}
 	prs, note := openPRs(ctx)
 	if note != "" {
@@ -52,11 +65,34 @@ func sweepBead(ctx context.Context, tried map[string]bool) (b bead, ok bool, ski
 	}
 	prs = append(prs, elsewhere...)
 	st := state{me: actor(ctx)}
-	if epic, found := bs.epic(); found {
+	epic, found := bs.epic()
+	if id != "" {
+		epic = indexBeads(bs.all)[id]
+		found = epic.Type == typeEpic
+		if epic.Status != statusClosed && in[id] {
+			st.open = []bead{epic} // a bead's own sweep takes it up in progress too
+		}
+	}
+	if found {
 		st = epicState(st.me, epic, bs)
 	}
 	b, ok, skipped = pickBead(st, bs.ready, prs, tried, bs.all)
 	return b, ok, skipped, nil
+}
+
+// inScope is the beads a sweep of id works on: id itself and, for an
+// epic, each bead whose nearest epic it is.
+func inScope(all []bead, id string) map[string]bool {
+	in := map[string]bool{}
+	for b, e := range epicOf(all) {
+		if e == id {
+			in[b] = true
+		}
+	}
+	if _, ok := indexBeads(all)[id]; ok {
+		in[id] = true
+	}
+	return in
 }
 
 // beadsClosed is the epics that have beads, every one of them closed,

@@ -64,7 +64,7 @@ func main() {
 		os.Exit(cli.Title.run(ctx, out))
 	case "merge <pr>":
 		err = cli.Merge.run(ctx, out)
-	case "sweep":
+	case "sweep", "sweep <id>":
 		err = cli.Sweep.run(ctx, out)
 	default:
 		err = run(ctx, cli, out)
