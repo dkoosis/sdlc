@@ -195,6 +195,14 @@ func TestSweepArgs(t *testing.T) {
 	if got := sweepArgs([]string{"sweep"}, -time.Minute); !slices.Equal(got, []string{"sweep", "-t", "0s"}) {
 		t.Errorf("no time left: got %q", got)
 	}
+	// a sweep of one epic hands on its id with the time it has left
+	cli = CLI{}
+	if p, err = kong.New(&cli); err == nil {
+		_, err = p.Parse(sweepArgs([]string{"sweep", "ex-e"}, time.Hour))
+	}
+	if err != nil || cli.Sweep.ID != "ex-e" || cli.Sweep.T != time.Hour {
+		t.Errorf("the handed-on sweep read id %q, -t %v: %v", cli.Sweep.ID, cli.Sweep.T, err)
+	}
 }
 
 // One id at two scopes: another project's local install says nothing about

@@ -39,14 +39,9 @@ func record(r runRecord) {
 // limit or silence stopped, as a share of all builder cost, from the runs file; "" when
 // no run is recorded.
 func stoppedCost() string {
-	data, _ := os.ReadFile(runsFile())
 	var n, stopped int
 	var all, lost float64
-	for line := range strings.Lines(string(data)) {
-		var r runRecord
-		if json.Unmarshal([]byte(line), &r) != nil {
-			continue
-		}
+	for _, r := range runs() {
 		n++
 		all += r.Cost
 		if r.Outcome == "limit" || r.Outcome == "silent" { // R18: a silence stop counts like a limit stop
@@ -62,6 +57,32 @@ func stoppedCost() string {
 		share = fmt.Sprintf("%.0f%% of $%.2f builder cost", 100*lost/all, all)
 	}
 	return fmt.Sprintf("builder runs stopped at the limit: %d of %d, $%.2f, %s\n", stopped, n, lost, share)
+}
+
+// runs is every run the runs file records; a line that does not parse is
+// left out.
+func runs() []runRecord {
+	data, _ := os.ReadFile(runsFile())
+	var rs []runRecord
+	for line := range strings.Lines(string(data)) {
+		var r runRecord
+		if json.Unmarshal([]byte(line), &r) == nil {
+			rs = append(rs, r)
+		}
+	}
+	return rs
+}
+
+// runsOf is how many runs went to the beads in, epic's check and their
+// triage, and what they cost.
+func runsOf(in map[string]bool, epic string) (n int, cost float64) {
+	for _, r := range runs() {
+		if id := strings.TrimPrefix(r.Bead, "triage-"); in[id] || r.Bead == epic+"-check" {
+			n++
+			cost += r.Cost
+		}
+	}
+	return n, cost
 }
 
 // usageCost prices the assistant replies in a builder's log from their token
