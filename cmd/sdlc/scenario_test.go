@@ -2610,17 +2610,19 @@ case "$p" in
 "Build bead "*) printf %s "$p" > "$WORLD/prompt-$id"; echo "$id" >> "$WORLD/built"; bd close "$id" >/dev/null;;
 esac`
 	setUp := func(t *testing.T) *world {
+		t.Helper()
 		w := newWorld(t)
 		w.bd("create", "notes app saves and lists notes", "-t", "epic", "--id", "ex-e", "--force", "--silent")
 		w.script("claude", claude)
 		return w
 	}
 	bead := func(w *world, id, title string, labels ...string) {
-		args := []string{"create", title, "--parent", "ex-e", "--id", id, "--force", "--silent"}
+		args := []string{"create", title, "--id", id, "--force", "--silent"}
 		if len(labels) > 0 {
 			args = append(args, "--labels", strings.Join(labels, ","))
 		}
 		w.bd(args...)
+		w.bd("update", id, "--parent", "ex-e") // bd takes no --parent with --id
 		w.bd("comments", "add", id, "stopped at the time limit, 2 of 2: it changed nothing.")
 	}
 	lines := func(out string) []string {
@@ -2653,12 +2655,12 @@ esac`
 		w.write("triage-ex-e.4", "bd label remove ex-e.4 stopped-twice >/dev/null")
 		w.write("cost-ex-e.4", "0.40")
 		bead(w, "ex-e.5", "notes sync to the server", stoppedTwice)
-		w.write("triage-ex-e.5", `bd create "notes sync to the server: on save or on a timer?" --parent ex-e.5 --id ex-e.11 --force --labels needs-dk --silent >/dev/null`)
+		w.write("triage-ex-e.5", `bd create "notes sync to the server: on save or on a timer?" --id ex-e.11 --force --labels needs-dk --silent >/dev/null && bd update ex-e.11 --parent ex-e.5 >/dev/null`)
 		w.write("cost-ex-e.5", "0.30")
 		bead(w, "ex-e.6", "note search finds a word", stoppedTwice)
-		w.write("triage-ex-e.6", `bd create "search finds a word in a title" --parent ex-e.6 --id ex-e.9 --force --silent >/dev/null
-bd create "search finds a word in a body" --parent ex-e.6 --id ex-e.10 --force --silent >/dev/null
-bd close ex-e.6 --reason "split into ex-e.9 and ex-e.10" >/dev/null`)
+		w.write("triage-ex-e.6", `bd create "search finds a word in a title" --id ex-e.9 --force --silent >/dev/null && bd update ex-e.9 --parent ex-e.6 >/dev/null
+bd create "search finds a word in a body" --id ex-e.10 --force --silent >/dev/null && bd update ex-e.10 --parent ex-e.6 >/dev/null
+bd close ex-e.6 --force --reason "split into ex-e.9 and ex-e.10" >/dev/null`)
 		w.write("cost-ex-e.6", "0.55")
 		bead(w, "ex-e.8", "note tags show in the list", stoppedTwice, triaged)
 		got, err := w.sdlc("", "sweep", "ex-e", "--minutes", "1")
@@ -2702,7 +2704,8 @@ bd close ex-e.6 --reason "split into ex-e.9 and ex-e.10" >/dev/null`)
 	for name, id := range map[string]string{"a PR": "ex-e", "a PR in a sweep with no id": ""} {
 		t.Run(name, func(t *testing.T) {
 			w := setUp(t)
-			w.bd("create", "notes list shows newest first", "--parent", "ex-e", "--id", "ex-e.2", "--force", "--silent")
+			w.bd("create", "notes list shows newest first", "--id", "ex-e.2", "--force", "--silent")
+			w.bd("update", "ex-e.2", "--parent", "ex-e")
 			w.branch()
 			p := strings.Replace(pull(12, "Closes: ex-e.2\n"), `"title":"feat: x","headRefName":"feat"`, `"title":"feat: notes list shows newest first","headRefName":"feat"`, 1)
 			w.write("gh/pr-list-open", `[{"number":12,"isDraft":false,"headRefName":"ex-e.2-notes","body":"Closes: ex-e.2\n"}]`)

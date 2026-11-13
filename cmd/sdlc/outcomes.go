@@ -82,6 +82,7 @@ func outcomes(ctx context.Context) (string, error) {
 	b.WriteString(noReviewer(prs, remarks, es))
 	b.WriteString(simplified(all))
 	b.WriteString(stoppedCost())
+	b.WriteString(triageRuns())
 	var closed []bead
 	if err := bdJSON(ctx, &closed, "list", "--status", "closed", "--closed-after", now.AddDate(0, 0, -60).Format(time.RFC3339), "--limit", "0"); err != nil {
 		return "", err

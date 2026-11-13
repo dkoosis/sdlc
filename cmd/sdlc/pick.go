@@ -214,6 +214,8 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 			why = "waits on dk"
 		case st.heldElsewhere(*b):
 			why = "claimed by " + b.Assignee
+		case slices.Contains(b.Labels, stoppedTwice) && slices.Contains(b.Labels, triaged):
+			why = "triaged; waits on dk"
 		case slices.Contains(b.Labels, stoppedTwice):
 			why = "stopped twice; build it in a session"
 		case sibling(*b) != "":

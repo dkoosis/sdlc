@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -19,15 +20,20 @@ import (
 // builder is the headless session a sweep builds with, given its prompt on
 // stdin, on the model --builder names: opus unless dk names fable, which
 // costs too much for every bead, or sonnet or haiku (sdlc-sow.24). It prints one JSON
-// event a line as it works and takes --max-budget-usd (claude -p --help).
+// event a line as it works and takes --max-budget-usd (claude -p --help). A
+// triage run's tools let it change beads and no code.
 func (s Sweep) builder(ctx context.Context) ([]string, error) {
 	settings, err := sdlcOnly(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return []string{"claude", "-p", "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose",
+	mode := []string{"--permission-mode", "bypassPermissions"}
+	if s.triage { // it changes beads only, so its tools forbid code (R48)
+		mode = slices.Concat([]string{"--allowedTools"}, triageTools, []string{"--disallowedTools", "Edit", "Write", "NotebookEdit", "Bash(git push:*)"})
+	}
+	return slices.Concat([]string{"claude", "-p"}, mode, []string{"--output-format", "stream-json", "--verbose",
 		"--strict-mcp-config", "--settings", settings, "--model", s.Builder,
-		"--max-budget-usd", strconv.FormatFloat(s.Dollars, 'f', -1, 64)}, nil
+		"--max-budget-usd", strconv.FormatFloat(s.Dollars, 'f', -1, 64)}), nil
 }
 
 // sdlcOnly is the --settings a headless claude starts with: sdlc's own
@@ -52,6 +58,10 @@ func sdlcOnly(ctx context.Context) (string, error) {
 	}
 	return string(settings), nil
 }
+
+// triageTools is what a triage run may use: read anything, change beads,
+// and read git and GitHub; Edit, Write and git push are denied besides.
+var triageTools = []string{"Read", "Grep", "Glob", "Bash(bd:*)", "Bash(sdlc status:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git diff:*)", "Bash(git status:*)", "Bash(gh pr view:*)"}
 
 // event is a line of the builder's output: an assistant event carries what
 // it says between tool calls, and the last, the result, its answer and
@@ -157,11 +167,20 @@ func fixPrompt(p pr) (doing, prompt string) {
 // for s.Silence, is stopped with what it started; past s.Dollars claude
 // itself exits non-zero, a failed builder.
 func (s Sweep) runBuilder(ctx context.Context, out io.Writer, dir, name, prompt string) (fail, took string) {
+	fail, took, r := s.headlessRun(ctx, out, dir, name, prompt)
+	record(r)
+	return fail, took
+}
+
+// headlessRun is runBuilder but for its record, which it returns for the
+// caller to keep: a triage run's outcome is known only after it.
+func (s Sweep) headlessRun(ctx context.Context, out io.Writer, dir, name, prompt string) (fail, took string, r runRecord) {
 	log := sweepLog(name)
 	_ = os.MkdirAll(filepath.Dir(log), 0o755) // Create says why if it failed
 	f, err := os.Create(log)
+	r = runRecord{name, "done", 0, time.Now().UTC()}
 	if err != nil {
-		return "not built: " + err.Error(), ""
+		return "not built: " + err.Error(), "", r
 	}
 	defer func() { _ = f.Close() }()
 	limit := time.Duration(s.Minutes * float64(time.Minute))
@@ -169,7 +188,7 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, dir, name, prompt 
 	defer cancel()
 	argv, err := s.builder(ctx)
 	if err != nil {
-		return "not built: " + err.Error(), ""
+		return "not built: " + err.Error(), "", r
 	}
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
@@ -188,7 +207,7 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, dir, name, prompt 
 		took = strings.Replace(took, ")", fmt.Sprintf(", review $%.2f)", r), 1)
 	}
 	s.status.spend(cost)
-	r := runRecord{name, "done", cost, time.Now().UTC()}
+	r.Cost, r.Time = cost, time.Now().UTC()
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		r.Outcome, fail, took = "limit", atLimit+" ("+limitText(limit)+"), see "+log, ""
@@ -197,8 +216,7 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, dir, name, prompt 
 	case err != nil:
 		r.Outcome, fail = "failed", "the builder failed ("+err.Error()+"), see "+log+took
 	}
-	record(r)
-	return fail, took
+	return fail, took, r
 }
 
 // heard is a builder's log, and says when the builder printed anything. spawn
