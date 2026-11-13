@@ -1,0 +1,3 @@
+make check passed at <short sha> already: not run again
+heavy-locked: waiting for pid <pid> (<dir>: <command>), held <n> min
+not shipped: make check did not pass at <short sha> in the ship that was running it

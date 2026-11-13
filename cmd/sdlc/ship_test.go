@@ -1,7 +1,10 @@
 package main
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -257,6 +260,137 @@ func TestScenarioShipChecksBase(t *testing.T) {
 		says(t, r, noFetch, "")
 		if !r.checked {
 			t.Errorf("a failed fetch stopped the check:\n%s", r.out)
+		}
+	})
+}
+
+// Ship runs make check once per commit in a worktree: at a HEAD whose check
+// passed it runs none; at a new HEAD it runs again; one that is running
+// gives its result to a second ship, which waits; a check that failed, was
+// killed, or left a record that cannot be read or written never counts as
+// passed; the waiting line of the heavy lock reaches ship's output
+// (sdlc-87t5). The lines are the golden file's, in order.
+func TestScenarioShipChecksOncePerCommit(t *testing.T) {
+	raw, err := os.ReadFile("testdata/ship-check.golden")
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	const passed, didNot = 0, 2
+	const check = "check:\n\t@echo ran >> \"$$WORLD/checks\"\n"
+	// world is a branch with a make check that logs its runs.
+	branch := func(t *testing.T, makefile string) (w *world, ship func() (string, error), runs func() int, gitDir string) {
+		t.Helper()
+		w, bead := gateWorld(t, `{"findings":0}`)
+		w.write("work/Makefile", makefile)
+		w.git("add", "-A")
+		w.git("commit", "-q", "-m", "make")
+		gitDir = w.git("rev-parse", "--absolute-git-dir")
+		ship = func() (string, error) {
+			return w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push")
+		}
+		runs = func() int { b, _ := os.ReadFile(w.dir + "/checks"); return strings.Count(string(b), "ran\n") }
+		return w, ship, runs, gitDir
+	}
+	short := func(w *world) string { return w.git("rev-parse", "--short", "HEAD") }
+	says := func(t *testing.T, out string, line int, sha string) {
+		t.Helper()
+		if want := strings.ReplaceAll(golden[line], "<short sha>", sha); !strings.Contains(out, want) {
+			t.Errorf("the output lacks %q:\n%s", want, out)
+		}
+	}
+	t.Run("passed at this HEAD, new at the next", func(t *testing.T) {
+		w, ship, runs, _ := branch(t, check)
+		if out, err := ship(); err != nil || runs() != 1 {
+			t.Fatalf("the first ship: %v, %d runs\n%s", err, runs(), out)
+		}
+		w.write("gh/pr-list-open", `[{"number":9}]`)
+		out, err := ship()
+		if err != nil || runs() != 1 {
+			t.Fatalf("a second ship at one HEAD ran make check again: %v, %d runs\n%s", err, runs(), out)
+		}
+		says(t, out, passed, short(w))
+		w.fixed("cmd/x.go")
+		if out, err := ship(); err != nil || runs() != 2 {
+			t.Errorf("a ship at a new HEAD did not run make check: %v, %d runs\n%s", err, runs(), out)
+		}
+	})
+	t.Run("a running check gives its result", func(t *testing.T) {
+		for _, pass := range []bool{true, false} {
+			t.Run(strconv.FormatBool(pass), func(t *testing.T) {
+				w, ship, runs, gitDir := branch(t, check)
+				sleeper := exec.Command("sleep", "120")
+				if err := sleeper.Start(); err != nil {
+					t.Fatal(err)
+				}
+				must(t, os.WriteFile(gitDir+"/sdlc-check-running", []byte(fmt.Sprintf("%s %[2]d %[2]d", w.git("rev-parse", "HEAD"), sleeper.Process.Pid)), 0o644))
+				go func() {
+					// ship has read its base and, within seconds even under load, reaches make check
+					for range 120 {
+						if strings.Contains(w.calls(), "--state all --head") {
+							break
+						}
+						time.Sleep(time.Second)
+					}
+					time.Sleep(10 * time.Second)
+					if pass {
+						_ = os.WriteFile(gitDir+"/sdlc-check-passed", []byte(w.git("rev-parse", "HEAD")), 0o644)
+					}
+					_ = sleeper.Process.Kill()
+					_ = sleeper.Wait()
+				}()
+				out, err := ship()
+				if runs() != 0 {
+					t.Errorf("pass=%v: the second ship ran make check of its own:\n%s", pass, out)
+				}
+				if pass {
+					says(t, out, passed, short(w))
+					if err != nil {
+						t.Errorf("a first ship that passed did not let the second push: %v\n%s", err, out)
+					}
+				} else {
+					says(t, out, didNot, short(w))
+					if err == nil {
+						t.Errorf("a first ship that did not pass let the second push:\n%s", out)
+					}
+				}
+			})
+		}
+	})
+	t.Run("the heavy lock's waiting line reaches the output", func(t *testing.T) {
+		_, ship, _, _ := branch(t, "check:\n\t@echo 'heavy-locked: waiting for pid 7 (/r: go test), held 3 min' >&2\n")
+		out, err := ship()
+		if err != nil || !strings.Contains(out, "heavy-locked: waiting for pid 7 (/r: go test), held 3 min") {
+			t.Errorf("the waiting line did not reach ship's output: %v\n%s", err, out)
+		}
+	})
+	t.Run("fails safe", func(t *testing.T) {
+		for _, c := range []struct {
+			name, makefile string
+			prep           func(w *world, gitDir string)
+			again          int // runs after a second ship at the same HEAD
+		}{
+			{"check failed", "check:\n\t@echo ran >> \"$$WORLD/checks\"; exit 1\n", func(*world, string) {}, 2},
+			{"killed", check, func(w *world, gitDir string) {
+				must(t, os.WriteFile(gitDir+"/sdlc-check-running", []byte(w.git("rev-parse", "HEAD")+" 2147483 2147483"), 0o644))
+			}, 1},
+			{"record older than a check can run, its pids alive", check, func(w *world, gitDir string) {
+				rec := gitDir + "/sdlc-check-running"
+				must(t, os.WriteFile(rec, []byte(fmt.Sprintf("%s %d %[2]d", w.git("rev-parse", "HEAD"), os.Getpid())), 0o644))
+				old := time.Now().Add(-4 * time.Hour)
+				must(t, os.Chtimes(rec, old, old))
+			}, 1},
+			{"record unreadable or unwritable", check, func(_ *world, gitDir string) { must(t, os.Mkdir(gitDir+"/sdlc-check-passed", 0o755)) }, 2},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				w, ship, runs, gitDir := branch(t, c.makefile)
+				c.prep(w, gitDir)
+				_, _ = ship()
+				_, _ = ship()
+				if got := runs(); got != c.again {
+					t.Errorf("%d runs after two ships, want %d", got, c.again)
+				}
+			})
 		}
 	})
 }
