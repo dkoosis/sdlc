@@ -166,14 +166,10 @@ const (
 	secondName  = "second-reader" // the second read, when its run names no model (Ship.review)
 )
 
-// claudeModels are the models a Claude read's line names; any other line is
-// the second read's, by its model.
-var claudeModels = []string{"haiku", "sonnet", "opus"}
-
 // prePushBy is who wrote the line of the Pre-push review section in m, a match
 // of prePush.
 func prePushBy(m []string) string {
-	if by, _, _ := strings.Cut(m[0], ","); !slices.Contains(claudeModels, strings.TrimSuffix(by, proofMark)) {
+	if by, _, _ := strings.Cut(m[0], ","); !slices.Contains([]string{"haiku", "sonnet", "opus"}, strings.TrimSuffix(by, proofMark)) { // a line on a model not Claude's is the second read's
 		return by
 	}
 	if m[1] != "" {

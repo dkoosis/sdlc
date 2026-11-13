@@ -38,8 +38,7 @@ type Review struct {
 
 // reader is who reads a diff: its name, the model it reads on and the mark
 // its review posts under; argv and what goes on its stdin; the extension of
-// the log under review/; and how to read its answer, cost and the model it
-// ran on ("": model) from its output.
+// the log under review/; and how to read its answer, cost and model ("": model) from its output.
 type reader struct {
 	name, model, mark, ext string
 	argv                   []string
