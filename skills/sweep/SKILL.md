@@ -26,9 +26,8 @@ done
 ```
 
 It exits after the `sweep exited:` line, so nothing is left running; a
-`tail -F` would watch an ended sweep until its timeout (2026-10-29). dk
-wants to see the sweep work (2026-10-25): relay each event to him in one
-line, in plain words, as it comes. Re-arm the Monitor when it expires
+`tail -F` would watch an ended sweep until its timeout. dk wants to see the
+sweep work: relay each event to him in one line, in plain words, as it comes. Re-arm the Monitor when it expires
 while the sweep still runs, with `n=$(wc -l <"$p")` so it starts at the
 file's end. If you stop the sweep, stop the Monitor too.
 

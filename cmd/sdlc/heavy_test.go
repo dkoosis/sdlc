@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -69,11 +68,13 @@ func TestHeavyLockedRunsOneStepAtATime(t *testing.T) {
 		}
 	})
 	until("the first step", func() bool { return strings.Contains(read(log), "start-a") })
-	var said syncBuffer
+	said, err := os.Create(filepath.Join(dir, "said"))
+	must(t, err)
+	defer func() { _ = said.Close() }()
 	second = heavy(dir, "300", "bash", "-c", "echo start-b >> "+log)
-	second.Stderr = &said
+	second.Stderr = said
 	must(t, second.Start())
-	until("the second step to say it waits", func() bool { return strings.Contains(said.String(), "heavy-locked: waiting") })
+	until("the second step to say it waits", func() bool { return strings.Contains(read(said.Name()), "heavy-locked: waiting") })
 	if got := read(log); got != "start-a\n" {
 		t.Errorf("the second step ran while the first held the lock:\n%s", got)
 	}
@@ -83,22 +84,4 @@ func TestHeavyLockedRunsOneStepAtATime(t *testing.T) {
 	if got := read(log); got != "start-a\nend-a\nstart-b\n" {
 		t.Errorf("the steps overlapped:\n%s", got)
 	}
-}
-
-// syncBuffer is a buffer a test reads while a command writes it.
-type syncBuffer struct {
-	mu sync.Mutex
-	b  strings.Builder
-}
-
-func (s *syncBuffer) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.Write(p)
-}
-
-func (s *syncBuffer) String() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.String()
 }

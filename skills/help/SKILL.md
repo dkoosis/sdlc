@@ -4,8 +4,7 @@ description: 'Runs the eight unlisted sdlc skills, and says which sdlc skill fit
 ---
 
 The skills marked unlisted below are not in the session's skill list, so their
-descriptions do not use context in every session (cc-plugins epic ccp-78v8). dk
-can still type `/sdlc:<name>` for each, and glance's ◎ types `/sdlc:triage`.
+descriptions do not use context in every session. dk can still type `/sdlc:<name>` for each, and glance's ◎ types `/sdlc:triage`.
 
 - When dk or the work asks for what an unlisted skill does, read
   `${CLAUDE_PLUGIN_ROOT}/skills/<name>/SKILL.md` and follow it as if it had

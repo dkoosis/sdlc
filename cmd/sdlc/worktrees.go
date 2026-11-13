@@ -21,10 +21,9 @@ func leftChanges(ctx context.Context, dir string) bool {
 // checkedOut is the worktree branch is checked out in, "" when none.
 func checkedOut(ctx context.Context, branch string) (string, error) {
 	list, err := command(ctx, "git", "worktree", "list", "--porcelain")
-	for wt := range strings.SplitSeq(list, "\n\n") {
-		if slices.Contains(strings.Split(wt, "\n"), "branch refs/heads/"+branch) {
-			path, _, _ := strings.Cut(strings.TrimPrefix(wt, "worktree "), "\n")
-			return path, nil
+	for _, wt := range worktrees(list) {
+		if wt.branch == branch {
+			return wt.path, nil
 		}
 	}
 	return "", err

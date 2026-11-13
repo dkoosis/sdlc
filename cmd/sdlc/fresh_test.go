@@ -116,12 +116,7 @@ func TestSimplifySection(t *testing.T) {
 func TestSimplifyRunsFrom25Lines(t *testing.T) {
 	ctx := t.Context()
 	root, _ := filepath.EvalSymlinks(t.TempDir())
-	git := func(args ...string) {
-		t.Helper()
-		if _, err := command(ctx, "git", append([]string{"-C", root, "-c", "user.email=a@b", "-c", "user.name=a", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"}, args...)...); err != nil {
-			t.Fatal(err)
-		}
-	}
+	git := func(args ...string) { gitIn(t, root, args...) }
 	git("init", "-q", "-b", "main")
 	git("commit", "-q", "--allow-empty", "-m", "base")
 	git("branch", "base")
@@ -171,13 +166,7 @@ func TestConsultContract(t *testing.T) {
 		t.Skip("SDLC_CONSULT names no consult.sh")
 	}
 	dir := t.TempDir()
-	git := func(args ...string) string {
-		out, err := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.org"}, args...)...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
+	git := func(args ...string) string { return gitIn(t, dir, args...) }
 	git("init", "-q", "-b", "main")
 	git("commit", "-q", "--allow-empty", "-m", "base")
 	git("update-ref", "refs/remotes/origin/main", git("rev-parse", "HEAD"))

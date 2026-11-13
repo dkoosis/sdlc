@@ -58,10 +58,6 @@ Click-speak makes the reader wait for the fact, or tells them how to react to it
 
 Put a Conventional Commits type before the title, with no scope in brackets: `fix: banner shows the handoff after an epic closes`. The types are feat, fix, docs, refactor, test, chore, perf, build, ci, style and revert.
 
-`sdlc` names a PR whose title has no type, or has a scope, as the next step.
+`sdlc` names a PR whose title has no type, or has a scope, as the next step, and refuses a title over 80 characters.
 
-`sdlc` also refuses a title over 80 characters, with no model.
-
-A cold read checks that a title tells dk what the work delivers. One model that did not write the title says what it thinks the work delivers, and notes any rule above the title breaks; another compares that reading with the bead's goal, and flags the title only if the reading would mislead dk or leave him unable to tell. A style note is advice and refuses nothing.
-
-The task, epic and bug recipes run `sdlc title --goal "…" "…"` before `bd create`: fix what it flags once, then the title stands. The read is advice; nothing else reads a title with a model.
+The task, epic and bug recipes run `sdlc title --goal "…" "…"` before `bd create`, a cold read by models that did not write the title (SPEC.md R22): fix what it flags once, then the title stands.

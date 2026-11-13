@@ -135,10 +135,10 @@ func (f facts) stranded(ctx context.Context, bs []bead) []string {
 	list, _ := command(ctx, "git", "worktree", "list", "--porcelain")
 	var out []string
 	for _, wt := range worktrees(list) {
-		if !slices.ContainsFunc(bs, func(b bead) bool { return strings.HasPrefix(wt[1], b.ID+"-") }) {
+		if !slices.ContainsFunc(bs, func(b bead) bool { return strings.HasPrefix(wt.branch, b.ID+"-") }) {
 			continue
 		}
-		if commits, changed, err := notOnGitHub(ctx, wt[0]); err == nil && commits+changed > 0 {
+		if commits, changed, err := notOnGitHub(ctx, wt.path); err == nil && commits+changed > 0 {
 			var held []string
 			if commits > 0 {
 				held = append(held, plural(commits, "commit"))
@@ -146,7 +146,7 @@ func (f facts) stranded(ctx context.Context, bs []bead) []string {
 			if changed > 0 {
 				held = append(held, plural(changed, "uncommitted file"))
 			}
-			out = append(out, "not on GitHub: "+wt[1]+": "+strings.Join(held, ", "))
+			out = append(out, "not on GitHub: "+wt.branch+": "+strings.Join(held, ", "))
 		}
 	}
 	return out

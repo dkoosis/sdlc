@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -177,7 +176,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		body = withSection(open[0].Body, section+simple)
 	}
 	if len(open) > 0 { // #689 on mnemd merged while its ship ran
-		if p, _ := finished(ctx, branch, open[0].Number); p.State == "MERGED" { // a gh error here stops nothing: the push goes
+		if p, _ := finished(ctx, branch, open[0].Number); p.State == prMerged { // a gh error here stops nothing: the push goes
 			return fmt.Errorf("not shipped: #%d merged while this ship ran: the commit is kept; put it on a new branch from origin/main", p.Number)
 		}
 	}
@@ -294,10 +293,7 @@ func makeCheck(ctx context.Context, out io.Writer, root string) error {
 		fmt.Fprintf(out, "make check passed at %s already: not run again\n", short)
 		return true
 	}
-	alive := func(pid string) bool {
-		n, err := strconv.Atoi(pid)
-		return err == nil && (syscall.Kill(n, 0) == nil || errors.Is(syscall.Kill(n, 0), syscall.EPERM))
-	}
+	up := func(pid string) bool { n, err := strconv.Atoi(pid); return err == nil && n > 0 && alive(n) }
 	if already() {
 		return nil
 	}
@@ -308,7 +304,7 @@ func makeCheck(ctx context.Context, out io.Writer, root string) error {
 		f := strings.Fields(read(running))
 		info, err := os.Stat(running)
 		// a record older than staleAfter outlived its pids, which may be reused
-		return len(f) == 3 && f[0] == head && err == nil && time.Since(info.ModTime()) < staleAfter && (alive(f[1]) || alive(f[2]))
+		return len(f) == 3 && f[0] == head && err == nil && time.Since(info.ModTime()) < staleAfter && (up(f[1]) || up(f[2]))
 	}
 	if live() {
 		for live() {
@@ -543,7 +539,7 @@ func checkBase(ctx context.Context, out io.Writer, branch string, open []pr) err
 		switch {
 		case err != nil:
 			return err
-		case p.State == "MERGED":
+		case p.State == prMerged:
 			return fmt.Errorf("not shipped: #%d for %s already merged: put the new commits on a new branch from origin/main", p.Number, branch)
 		case p.State == "CLOSED":
 			return fmt.Errorf("not shipped: #%d for %s was closed unmerged: gh pr reopen %[1]d, or ship from a new branch", p.Number, branch)

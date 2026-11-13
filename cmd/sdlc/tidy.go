@@ -80,18 +80,11 @@ func (t *tidier) worktrees() error {
 	if err != nil {
 		return err
 	}
-	for block := range strings.SplitSeq(porcelain, "\n\n") {
-		f := map[string]string{}
-		for line := range strings.Lines(block) {
-			k, v, _ := strings.Cut(strings.TrimSpace(line), " ")
-			f[k] = v
-		}
-		wt := f["worktree"]
-		if wt == "" || wt == t.dir {
+	for _, w := range worktrees(porcelain) {
+		wt, branch, reason, locked := w.path, w.branch, w.reason, w.locked
+		if wt == t.dir {
 			continue
 		}
-		branch := strings.TrimPrefix(f["branch"], "refs/heads/")
-		reason, locked := f["locked"]
 		if _, err := os.Stat(wt); errors.Is(err, fs.ErrNotExist) {
 			// a locked worktree whose folder is gone holds no work and no live
 			// session, but prune skips it: unlock it, then forget it. One whose
@@ -123,7 +116,7 @@ func (t *tidier) worktrees() error {
 			t.held = append(t.held, branch)
 			continue
 		}
-		if n, _ := t.git("rev-list", "--count", f["HEAD"], "--not", "--branches", "--remotes"); n != "0" {
+		if n, _ := t.git("rev-list", "--count", w.head, "--not", "--branches", "--remotes"); n != "0" {
 			t.kept = append(t.kept, fmt.Sprintf("worktree %s: %s commits on no branch", wt, n))
 			continue
 		}

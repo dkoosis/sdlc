@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -99,33 +100,44 @@ func leftovers(ctx context.Context, dir, current string) string {
 func stranded(ctx context.Context, list, current string) []string {
 	var out []string
 	for i, wt := range worktrees(list) {
-		if i == 0 || wt[1] == current {
+		if i == 0 || wt.branch == current {
 			continue
 		}
-		if held := unshipped(ctx, wt[0]); held != "" {
-			out = append(out, wt[0]+" on "+wt[1]+": "+held)
+		if held := unshipped(ctx, wt.path); held != "" {
+			out = append(out, wt.path+" on "+cmp.Or(wt.branch, "detached")+": "+held)
 		}
 	}
 	return out
 }
 
+// wtEntry is one entry of git worktree list --porcelain: its path, HEAD,
+// branch ("" when detached), and its lock and the reason given for it.
+type wtEntry struct {
+	path, head, branch, reason string
+	locked                     bool
+}
+
 // worktrees is each worktree in list, git worktree list --porcelain, the
-// main checkout first: its path and its branch, "detached" when it has none.
-func worktrees(list string) [][2]string {
-	var out [][2]string
+// main checkout first.
+func worktrees(list string) []wtEntry {
+	var out []wtEntry
 	for block := range strings.SplitSeq(strings.TrimSpace(list), "\n\n") {
-		path, branch := "", "detached"
+		var wt wtEntry
 		for line := range strings.Lines(block) {
-			line = strings.TrimSpace(line)
-			if v, ok := strings.CutPrefix(line, "worktree "); ok {
-				path = v
-			}
-			if v, ok := strings.CutPrefix(line, "branch refs/heads/"); ok {
-				branch = v
+			k, v, _ := strings.Cut(strings.TrimSpace(line), " ")
+			switch k {
+			case "worktree":
+				wt.path = v
+			case "HEAD":
+				wt.head = v
+			case "branch":
+				wt.branch = strings.TrimPrefix(v, "refs/heads/")
+			case "locked":
+				wt.locked, wt.reason = true, v
 			}
 		}
-		if path != "" {
-			out = append(out, [2]string{path, branch})
+		if wt.path != "" {
+			out = append(out, wt)
 		}
 	}
 	return out
