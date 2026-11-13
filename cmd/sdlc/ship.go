@@ -71,6 +71,9 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	if err := ghJSON(ctx, &open, "pr", "list", "--head", branch, "--state", "open", "--json", "number,body"); err != nil {
 		return err
 	}
+	if err := checkBase(ctx, out, branch, open); err != nil {
+		return err
+	}
 	var onPR []string // the beads the open PR closes
 	if len(open) > 0 {
 		onPR = closes(open[0].Body)
@@ -170,6 +173,11 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		body = withCloses(strings.TrimSpace(string(text))+"\n\n## Pre-push review\n\n"+section+simple, closes)
 	} else {
 		body = withSection(open[0].Body, section+simple)
+	}
+	if len(open) > 0 { // #689 on mnemd merged while its ship ran
+		if p, err := finished(ctx, branch, open[0].Number); err != nil || p.State == "MERGED" {
+			return cmp.Or(err, fmt.Errorf("not shipped: #%d merged while this ship ran: the commit is kept; put it on a new branch from origin/main", p.Number))
+		}
 	}
 	// A branch rebased on main replaces its own commits. The lease, with
 	// --force-if-includes, still refuses to drop a commit pushed by anyone
@@ -432,4 +440,46 @@ func acceptance(b bead) []string {
 		}
 	}
 	return cs
+}
+
+// finished is the PR for branch, numbered n or of any number when n is 0,
+// that is no longer open, or the zero pr.
+func finished(ctx context.Context, branch string, n int) (pr, error) {
+	var all []pr
+	if err := ghJSON(ctx, &all, "pr", "list", "--state", "all", "--head", branch, "--json", "number,state"); err != nil {
+		return pr{}, err
+	}
+	for _, p := range all {
+		if p.State != "OPEN" && (n == 0 || p.Number == n) {
+			return p, nil
+		}
+	}
+	return pr{}, nil
+}
+
+// checkBase refuses, before make check or a review, a branch whose PR merged
+// or closed, with no open PR beside it, or that conflicts with origin/main
+// as just fetched. A branch merely behind main merges clean: sdlc merge
+// brings it up. A fetch that fails says so and checks no conflict (sdlc-tatu).
+func checkBase(ctx context.Context, out io.Writer, branch string, open []pr) error {
+	if len(open) == 0 {
+		p, err := finished(ctx, branch, 0)
+		switch {
+		case err != nil:
+			return err
+		case p.State == "MERGED":
+			return fmt.Errorf("not shipped: #%d for %s already merged: put the new commits on a new branch from origin/main", p.Number, branch)
+		case p.State == "CLOSED":
+			return fmt.Errorf("not shipped: #%d for %s was closed unmerged: gh pr reopen %[1]d, or ship from a new branch", p.Number, branch)
+		}
+	}
+	if _, err := command(ctx, "git", "fetch", "origin"); err != nil {
+		return write(out, fmt.Sprintf("origin not fetched: %v; the base is not checked\n", err))
+	}
+	_, err := command(ctx, "git", "merge-tree", "--write-tree", "origin/main", "HEAD")
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return fmt.Errorf("not shipped: %[1]s conflicts with origin/main: rebase %[1]s onto origin/main, then ship again", branch)
+	}
+	return nil
 }

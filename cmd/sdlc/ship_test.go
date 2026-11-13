@@ -228,13 +228,13 @@ func TestScenarioShipChecksBase(t *testing.T) {
 		says(t, r, closed, "7")
 		refused(t, r)
 	})
-	t.Run("conflict", func(t *testing.T) {
-		for _, args := range [][]string{nil, {"--no-check"}} {
+	for name, args := range map[string][]string{"conflict": nil, "conflict, --no-check": {"--no-check"}} {
+		t.Run(name, func(t *testing.T) {
 			r := ship(t, moves("cmd/x.go"), args...)
 			says(t, r, conflict, "")
 			refused(t, r)
-		}
-	})
+		})
+	}
 	t.Run("behind, clean", func(t *testing.T) {
 		if r := ship(t, moves("cmd/y.go")); !r.checked || !r.pushed {
 			t.Errorf("a clean branch behind main did not ship:\n%s", r.out)
