@@ -14,7 +14,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -1305,6 +1307,15 @@ cat "$WORLD/answer"`)
 			t.Errorf("Gemini did not read again after a rebase: %d reads", n)
 		}
 	})
+	t.Run("another model's clean re-read", func(t *testing.T) {
+		w, ship, _ := read(t)
+		readAnswers(w, 0.12, `{"findings":0}`)
+		w.write(consult, "#!/bin/sh\nmkdir -p \"$WORLD/run\"\necho '{\"model\":\"model-b\"}' > \"$WORLD/run/meta.json\"\necho '{\"findings\":0}'\necho \"→ $WORLD/run\"\n")
+		w.git("commit", "-q", "--amend", "-m", "gate, rewritten")
+		if err := ship(); err == nil {
+			t.Error("after a rebase, a clean re-read by another model closed the first model's open P2")
+		}
+	})
 	t.Run("gemini failed", func(t *testing.T) {
 		w, ship, _ := read(t)
 		readAnswers(w, 0.12, `{"findings":0}`)
@@ -1579,22 +1590,22 @@ func TestScenarioShipCountsEachModeApart(t *testing.T) {
 		{
 			name: "the same mode twice is one line", first: a, second: b, fix: true, despite: "Y: it stands",
 			section: "opus+test, $0.42: 2 findings, 1 fixed, 1 declined, 0 with a failing test, via cli\nrated medium",
-			says:    "\ngemini did not read: gemini failed (exit status 127)", // no dispatch plugin
+			says:    "\nsecond-reader did not read: second-reader failed (exit status 127)", // no dispatch plugin
 		},
 		{
-			name: "gemini reads once, beside", first: a, second: b, fix: true, despite: "Y: it stands",
-			consult: "▌ pre-push · gemini\n" + `{"path":"a.go","line":40,"severity":"P2","title":"W","body":"w"}` + "\n" + `{"path":"d.go","line":1,"severity":"P3","title":"V","body":"v"}` + "\n▌ ✓ pre-push · gemini — answered",
-			section: "opus+test, $0.42: 2 findings, 1 fixed, 1 declined, 0 with a failing test, via cli\ngemini, $0.50: 2 findings, 1 fixed, 0 declined, via cli\nrated medium",
-			says:    "\n- gemini P3 d.go:1 V\n",
+			name: "the roster's reader reads once, beside, named by its model", first: a, second: b, fix: true, despite: "Y: it stands",
+			consult: "▌ pre-push · default (gpt-6.1-sol)\n" + `{"path":"a.go","line":40,"severity":"P2","title":"W","body":"w"}` + "\n" + `{"path":"d.go","line":1,"severity":"P3","title":"V","body":"v"}` + "\n▌ ✓ pre-push · default — answered",
+			section: "opus+test, $0.42: 2 findings, 1 fixed, 1 declined, 0 with a failing test, via cli\ngpt-6.1-sol, $0.50: 2 findings, 1 fixed, 0 declined, via cli\nrated medium",
+			says:    "\n- gpt-6.1-sol P3 d.go:1 V\n",
 			outcomes: []string{
-				"gemini via cli, on 10 PRs (#7 to #16): 20 findings, 10 addressed (50%), 0 declined, $0.50 per addressed finding; escape ratio 10 addressed of 10, 0 escaped\n",
+				"gpt-6.1-sol via cli, on 10 PRs (#7 to #16): 20 findings, 10 addressed (50%), 0 declined, $0.50 per addressed finding; escape ratio 10 addressed of 10, 0 escaped\n",
 				"pre-push+test via cli, on 10 PRs (#7 to #16): 20 findings, 10 addressed (50%), 10 declined, $0.42 per addressed finding, 0 with a failing test; escape ratio 10 addressed of 10, 0 escaped\n",
 			},
 		},
 		{
-			name: "a failed gemini read is one line", first: a, second: b, fix: true, despite: "Y: it stands", consult: "fail",
+			name: "a failed second read is one line", first: a, second: b, fix: true, despite: "Y: it stands", consult: "fail",
 			section: "opus+test, $0.42: 2 findings, 1 fixed, 1 declined, 0 with a failing test, via cli\nrated medium",
-			says:    "\ngemini did not read: gemini failed (exit status 1), see ",
+			says:    "\nsecond-reader did not read: second-reader failed (exit status 1), see ",
 		},
 	}
 	for _, tt := range tests {
@@ -1610,7 +1621,7 @@ exec `+realGit+` "$@"`)
 			}
 			copies(0)
 			if tt.consult != "" {
-				answer := "printf '%s\\n' '" + tt.consult + "'"
+				answer := "mkdir -p \"$WORLD/run\" && echo '{\"model\":\"gpt-6.1-sol\"}' > \"$WORLD/run/meta.json\"\nprintf '%s\\n' '" + tt.consult + "'\necho \"→ $WORLD/run\""
 				if tt.consult == "fail" {
 					answer = "exit 1"
 				}
@@ -1642,7 +1653,7 @@ exec `+realGit+` "$@"`)
 			if !strings.Contains(string(body), tt.says) {
 				t.Errorf("the body lacks %q:\n%s", tt.says, body)
 			}
-			if consulted, _ := os.ReadFile(w.dir + "/consulted"); tt.consult != "" && tt.consult != "fail" && string(consulted) != "--job pre-push --agent gemini --base origin/main\n" {
+			if consulted, _ := os.ReadFile(w.dir + "/consulted"); tt.consult != "" && tt.consult != "fail" && string(consulted) != "--job pre-push --base origin/main\n" {
 				t.Errorf("consult ran other than once, on the pre-push job: %q", consulted)
 			}
 			if tt.outcomes == nil {
@@ -1675,30 +1686,42 @@ exec `+realGit+` "$@"`)
 			if got, err := w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push", "--despite", title+": it stands"); err != nil {
 				t.Fatalf("the declined finding stopped the push: %v\n%s", err, got)
 			}
-			const want = "## Pre-push review\n\nopus+test, $0.12: 1 findings, 0 fixed, 1 declined, 0 with a failing test, via cli\ngemini, $0.50: 1 findings, 0 fixed, 1 declined, via cli\n"
+			const want = "## Pre-push review\n\nopus+test, $0.12: 1 findings, 0 fixed, 1 declined, 0 with a failing test, via cli\nsecond-reader, $0.50: 1 findings, 0 fixed, 1 declined, via cli\n"
 			if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), want) {
 				t.Errorf("a finding both readers report counts other than once for each:\n%s\nwant %s", body, want)
 			}
 		})
 	}
-	t.Run("a gemini read that stops after it printed is priced, and tried again", func(t *testing.T) {
+	t.Run("a second read that cost nothing keeps its line", func(t *testing.T) {
 		w, bead := proofWorld(t, a, true)
 		const consult = "claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh.gemini"
-		w.write(consult, "#!/bin/sh\nif [ -e \"$WORLD/consulted\" ]; then echo '{\"findings\":0}'; exit 0; fi\ntouch \"$WORLD/consulted\"\necho '▌ pre-push · gemini'\nexit 1\n")
+		w.write(consult, "#!/bin/sh\nmkdir -p \"$WORLD/run\"\necho '{\"model\":\"free-model\",\"cost_usd\":0}' > \"$WORLD/run/meta.json\"\necho '{\"findings\":0}'\necho \"→ $WORLD/run\"\n")
+		must(t, os.Chmod(w.dir+"/"+consult, 0o755))
+		if got, err := w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push", "--despite", "X: it stands"); err != nil {
+			t.Fatalf("the declined finding stopped the push: %v\n%s", err, got)
+		}
+		if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), "\nfree-model, $0.00: 0 findings, 0 fixed, 0 declined, via cli\n") {
+			t.Errorf("a second read whose run cost nothing has no line:\n%s", body)
+		}
+	})
+	t.Run("a second read that stops after it printed is priced, and tried again on its own line", func(t *testing.T) {
+		w, bead := proofWorld(t, a, true)
+		const consult = "claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh.gemini"
+		w.write(consult, "#!/bin/sh\nmkdir -p \"$WORLD/run\"\nif [ -e \"$WORLD/consulted\" ]; then echo '{\"model\":\"model-b\"}' > \"$WORLD/run/meta.json\"; echo '{\"findings\":0}'; echo \"→ $WORLD/run\"; exit 0; fi\ntouch \"$WORLD/consulted\"\necho '{\"model\":\"model-a\"}' > \"$WORLD/run/meta.json\"\necho '▌ pre-push · a'\necho \"→ $WORLD/run\"\nexit 1\n")
 		must(t, os.Chmod(w.dir+"/"+consult, 0o755))
 		args := []string{"ship", "--closes", bead, "--title", "feat: ship gates the push", "--despite", "X: it stands"}
 		if got, err := w.sdlc(proofBody, args...); err != nil {
 			t.Fatalf("the declined finding stopped the push: %v\n%s", err, got)
 		}
-		if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), "\ngemini, $0.50: 0 findings, 0 fixed, 0 declined, via cli\n") {
-			t.Errorf("the failed Gemini read that ran is not priced:\n%s", body)
+		if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), "\nmodel-a, $0.50: 0 findings, 0 fixed, 0 declined, via cli\n") || !strings.Contains(string(body), "\nmodel-a did not read: ") {
+			t.Errorf("the failed second read that ran is not priced or named by its model:\n%s", body)
 		}
 		readAnswers(w, 0.12, `{"findings":0}`)
 		if got, err := w.sdlc(proofBody, args...); err != nil {
 			t.Fatalf("the second ship: %v\n%s", err, got)
 		}
-		if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), "\ngemini, $1.00: 0 findings, 0 fixed, 0 declined, via cli\n") {
-			t.Errorf("Gemini did not read again after its failed read, or the two reads are not both priced:\n%s", body)
+		if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), "\nmodel-a, $0.50: 0 findings, 0 fixed, 0 declined, via cli\nmodel-b, $0.50: 0 findings, 0 fixed, 0 declined, via cli\n") {
+			t.Errorf("the second read did not read again after its failed read, or the two models' reads do not each have their line:\n%s", body)
 		}
 	})
 	const near = `{"path":"a.go","line":18,"severity":"P2","title":"N","body":"n"}`
@@ -2074,7 +2097,7 @@ func TestScenarioShipRefusesUnreviewed(t *testing.T) {
 		if err != nil || !pushed(w, bead) {
 			t.Fatalf("a declined P1 still stopped the push: %v\n%s", err, got)
 		}
-		if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nopus, $0.24: 1 findings, 0 fixed, 1 declined, via cli\nrated medium: snipe scores it 0.30 and it changes 102 lines of code\ngemini did not read: ") || // no dispatch plugin
+		if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nopus, $0.24: 1 findings, 0 fixed, 1 declined, via cli\nrated medium: snipe scores it 0.30 and it changes 102 lines of code\nsecond-reader did not read: ") || // no dispatch plugin
 			!strings.Contains(c, "\n- declined P1 cmd/x.go:2 the gate leaks: it is closed by the caller\n") || strings.Contains(c, "gone") {
 			t.Errorf("the body lacks the rating, the declined finding and its why, or keeps a dropped one; calls:\n%s", c)
 		}
@@ -2568,6 +2591,179 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 	w.git("commit", "-q", "--allow-empty", "-m", "tags")
 	if got, err := w.sdlc("", "status", "ex-e"); err != nil || !strings.Contains(got, "\nnot on GitHub: ex-e.8-note-tags-show: 1 commit") {
 		t.Errorf("the main checkout's bead branch is not named:\n%v\n%s", err, got)
+	}
+}
+
+// In sdlc sweep <epic>, a bead stopped twice, or a PR whose findings are
+// open after two rounds, goes to one triage run before dk. The run may
+// change only beads, and the sweep reads what came of it from their labels
+// and the beads under it, not its words: settled is built again, escalated
+// waits on its question, and a bead triaged once that stops twice again is
+// dk's. A sweep with no id leaves the PR for dk as before (R48).
+func TestScenarioSweepTriage(t *testing.T) {
+	// claude logs its argv; a triage run does what $WORLD/triage-<id> says and
+	// costs $WORLD/cost-<id>; a build records its prompt and closes the bead
+	claude := noPlugins + `p=$(cat); id=$(printf %s "$p" | sed -n '1s/^[A-Za-z]* bead \([^ ]*\) .*/\1/p')
+case "$p" in
+"Triage bead "*) echo "$*" >> "$WORLD/triage-argv"; printf %s "$p" > "$WORLD/triage-prompt"
+  [ -e "$WORLD/triage-$id" ] && . "$WORLD/triage-$id"
+  echo '{"type":"result","result":"done","total_cost_usd":'"$(cat "$WORLD/cost-$id" 2>/dev/null || echo 0)"'}';;
+"Build bead "*) printf %s "$p" > "$WORLD/prompt-$id"; echo "$id" >> "$WORLD/built"; bd close "$id" >/dev/null;;
+esac`
+	setUp := func(t *testing.T) *world {
+		t.Helper()
+		w := newWorld(t)
+		w.bd("create", "notes app saves and lists notes", "-t", "epic", "--id", "ex-e", "--force", "--silent")
+		w.script("claude", claude)
+		return w
+	}
+	bead := func(w *world, id, title string, labels ...string) {
+		args := []string{"create", title, "--id", id, "--force", "--silent"}
+		if len(labels) > 0 {
+			args = append(args, "--labels", strings.Join(labels, ","))
+		}
+		w.bd(args...)
+		w.bd("update", id, "--parent", "ex-e") // bd takes no --parent with --id
+		w.bd("comments", "add", id, "stopped at the time limit, 2 of 2: it changed nothing.")
+	}
+	lines := func(out string) []string {
+		var got []string
+		for l := range strings.Lines(out) {
+			if strings.Contains(l, "triaged") || strings.HasPrefix(l, "triage runs: ") {
+				got = append(got, strings.TrimSpace(l))
+			}
+		}
+		return got
+	}
+	read := func(w *world, f string) string { b, _ := os.ReadFile(w.dir + "/" + f); return string(b) }
+	var mu sync.Mutex
+	var golden []string
+	keep := func(out string) { mu.Lock(); golden = append(golden, lines(out)...); mu.Unlock() }
+	t.Cleanup(func() { // the subtests run in parallel, after this function returns
+		if t.Failed() || testing.Short() { // -short skips the scenarios
+			return
+		}
+		slices.Sort(golden)
+		want, _ := os.ReadFile("testdata/sweep-triage.golden")
+		if got := strings.Join(golden, "\n") + "\n"; got != string(want) {
+			t.Errorf("the triage lines:\n%s\nwant\n%s", got, want)
+		}
+	})
+
+	t.Run("beads", func(t *testing.T) {
+		w := setUp(t)
+		bead(w, "ex-e.4", "note body keeps line breaks", stoppedTwice)
+		w.write("triage-ex-e.4", "bd label remove ex-e.4 stopped-twice >/dev/null")
+		w.write("cost-ex-e.4", "0.40")
+		bead(w, "ex-e.5", "notes sync to the server", stoppedTwice)
+		w.write("triage-ex-e.5", `bd create "notes sync to the server: on save or on a timer?" --id ex-e.11 --force --labels needs-dk --silent >/dev/null && bd update ex-e.11 --parent ex-e.5 >/dev/null`)
+		w.write("cost-ex-e.5", "0.30")
+		bead(w, "ex-e.6", "note search finds a word", stoppedTwice)
+		w.write("triage-ex-e.6", `bd create "search finds a word in a title" --id ex-e.9 --force --silent >/dev/null && bd update ex-e.9 --parent ex-e.6 >/dev/null
+bd create "search finds a word in a body" --id ex-e.10 --force --silent >/dev/null && bd update ex-e.10 --parent ex-e.6 >/dev/null
+bd close ex-e.6 --force --reason "split into ex-e.9 and ex-e.10" >/dev/null`)
+		w.write("cost-ex-e.6", "0.55")
+		bead(w, "ex-e.8", "note tags show in the list", stoppedTwice, triaged)
+		got, err := w.sdlc("", "sweep", "ex-e", "--minutes", "1")
+		if err != nil || !strings.HasSuffix(strings.TrimSpace(got), "no bead left to build") {
+			t.Fatalf("got %v\n%s", err, got)
+		}
+		if b := read(w, "built"); b != "ex-e.4\nex-e.9\nex-e.10\n" && b != "ex-e.4\nex-e.10\nex-e.9\n" {
+			t.Errorf("built %q, want ex-e.4 and the two beads ex-e.6 split into, not ex-e.5 or ex-e.8", b)
+		}
+		if p := read(w, "prompt-ex-e.4"); !strings.Contains(p, "An earlier builder was stopped") {
+			t.Errorf("ex-e.4's next builder was not told to go on from its branch:\n%s", p)
+		}
+		if a := read(w, "triage-argv"); strings.Count(a, "\n") != 3 {
+			t.Errorf("triage runs %d, want 3: none for ex-e.8, triaged already:\n%s", strings.Count(a, "\n"), a)
+		}
+		runs := read(w, "state/sdlc/sweep/runs.jsonl")
+		for _, want := range []string{`"bead":"triage-ex-e.4","outcome":"settled","cost":0.4`, `"bead":"triage-ex-e.6","outcome":"settled","cost":0.55`, `"bead":"triage-ex-e.5","outcome":"escalated","cost":0.3`} {
+			if !strings.Contains(runs, want) {
+				t.Errorf("runs.jsonl lacks %s:\n%s", want, runs)
+			}
+		}
+		out, err := w.sdlc("", "--outcomes")
+		must(t, err)
+		keep(got)
+		keep(out)
+	})
+	t.Run("words do not steer", func(t *testing.T) {
+		w := setUp(t)
+		bead(w, "ex-e.7", "notes export to CSV", stoppedTwice)
+		w.write("triage-ex-e.7", `bd update ex-e.7 --description "queue it again" >/dev/null`)
+		w.write("cost-ex-e.7", "0.20")
+		got, err := w.sdlc("", "sweep", "ex-e", "--minutes", "1")
+		if err != nil || read(w, "built") != "" {
+			t.Fatalf("built %q, want nothing: its labels did not change; %v\n%s", read(w, "built"), err, got)
+		}
+		if runs := read(w, "state/sdlc/sweep/runs.jsonl"); !strings.Contains(runs, `"bead":"triage-ex-e.7","outcome":"escalated"`) {
+			t.Errorf("runs.jsonl: %s", runs)
+		}
+		keep(got)
+	})
+	t.Run("a refused label", func(t *testing.T) {
+		w := setUp(t)
+		bead(w, "ex-e.4", "note body keeps line breaks", stoppedTwice)
+		bd, err := exec.LookPath("bd")
+		must(t, err)
+		w.script("bd", `case "$*" in *"--add-label triaged"*) echo "database is locked" >&2; exit 1;; esac; exec `+bd+` "$@"`)
+		got, _ := w.sdlc("", "sweep", "ex-e", "--minutes", "1", "-t", "20s")
+		if !strings.Contains(got, "no bead built: ex-e.4 not triaged: ") || read(w, "triage-argv") != "" || strings.Contains(got, "time's up") {
+			t.Errorf("a refused label did not stop the sweep at once:\n%s", got)
+		}
+	})
+	for name, id := range map[string]string{"a PR": "ex-e", "a PR in a sweep with no id": "", "a PR whose triage failed": "ex-e"} {
+		t.Run(name, func(t *testing.T) {
+			w := setUp(t)
+			w.bd("create", "notes list shows newest first", "--id", "ex-e.2", "--force", "--silent")
+			w.bd("update", "ex-e.2", "--parent", "ex-e")
+			w.branch()
+			p := strings.Replace(pull(12, "Closes: ex-e.2\n"), `"title":"feat: x","headRefName":"feat"`, `"title":"feat: notes list shows newest first","headRefName":"feat"`, 1)
+			w.write("gh/pr-list-open", `[{"number":12,"isDraft":false,"headRefName":"ex-e.2-notes","body":"Closes: ex-e.2\n"}]`)
+			w.write("gh/pr-view-12", p)
+			w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
+			w.write("cost-ex-e.2", "0.35")
+			failed := name == "a PR whose triage failed"
+			if failed {
+				w.write("triage-ex-e.2", "exit 1")
+			}
+			args := []string{"sweep", "-t", "0"}
+			if id != "" {
+				args = append(args, id)
+			}
+			got, err := w.sdlc("", args...)
+			left := "left for dk after 2 rounds of fixes"
+			if err != nil || !strings.Contains(got, left) {
+				t.Fatalf("sweep %q: got %v\n%s", id, err, got)
+			}
+			triages := strings.Count(read(w, "triage-argv"), "\n")
+			if id == "" {
+				if triages != 0 || strings.Count(got, "answering its review") != 2 {
+					t.Errorf("a sweep with no id triaged %d times, want 0 and two rounds:\n%s", triages, got)
+				}
+				return
+			}
+			if failed {
+				runs := read(w, "state/sdlc/sweep/runs.jsonl")
+				if triages != 1 || strings.Count(got, "answering its review") != 2 || !strings.Contains(got, "not settled; waits on dk") || !strings.Contains(runs, `"bead":"triage-ex-e.2","outcome":"escalated"`) {
+					t.Errorf("a failed triage settled the PR:\n%s\n%s", got, runs)
+				}
+				return
+			}
+			if triages != 1 || strings.Count(got, "answering its review") != 3 {
+				t.Errorf("sdlc sweep ex-e triaged %d times, want 1, then one more round:\n%s", triages, got)
+			}
+			a, prompt := read(w, "triage-argv"), read(w, "triage-prompt")
+			allowed, _, _ := strings.Cut(a, "--disallowedTools")
+			if strings.Contains(a, "bypassPermissions") || !strings.Contains(a, "--disallowedTools Edit Write NotebookEdit Bash(git push:*)") || strings.Contains(allowed, "push") {
+				t.Errorf("the triage run may change code: %s", a)
+			}
+			if !strings.Contains(prompt, "skills/triage/SKILL.md") || !strings.Contains(prompt, "Ask each source, in this order") {
+				t.Errorf("the triage run was not told to follow the triage skill:\n%s", prompt)
+			}
+			keep(got)
+		})
 	}
 }
 
@@ -4565,5 +4761,97 @@ func TestScenarioWrapNamesWhatStillRuns(t *testing.T) {
 	}
 	if got := running(w.dir + "/agent"); strings.Contains(got, "agent") {
 		t.Errorf("the worktree wrap runs in: got\n%s", got)
+	}
+}
+
+// Bruce's demo: a three-bead epic lands through sdlc sweep <epic> with a stub
+// builder. The sweep is killed while a builder runs and started again; one
+// bead stops twice, one triage run settles it, and it merges. No bead is
+// built twice or gets two PRs, and sdlc status then says every bead landed
+// with no work left off GitHub (R46 to R49).
+func TestScenarioBruceDemo(t *testing.T) {
+	w := newWorld(t)
+	w.bd("create", "notes app saves and lists notes", "-t", "epic", "--id", "ex-e", "--force", "--silent")
+	for i, title := range []string{"note saves to disk", "notes list shows newest first", "note title is trimmed"} {
+		id := fmt.Sprintf("ex-e.%d", i+1)
+		w.bd("create", title, "--id", id, "--force", "-p", strconv.Itoa(i), "--silent")
+		w.bd("update", id, "--parent", "ex-e")
+	}
+	// gh's PRs are files: prs/open/N.json until a merge moves it to prs/merged
+	regen := `regen() { for s in open merged; do jq -s . "$WORLD"/prs/$s/*.json > "$WORLD/gh/pr-list-$s" 2>/dev/null || echo '[]' > "$WORLD/gh/pr-list-$s"; done
+  jq -s . "$WORLD"/prs/*/*.json > "$WORLD/gh/pr-list-all" 2>/dev/null || echo '[]' > "$WORLD/gh/pr-list-all"; }
+`
+	w.script("gh", regen+`if [ "$1 $2" = "pr merge" ]; then mkdir -p "$WORLD/prs/merged"
+  jq -c '.state="MERGED"|.mergedAt="2026-11-13T00:00:00Z"' "$WORLD/prs/open/$3.json" > "$WORLD/prs/merged/$3.json" && rm "$WORLD/prs/open/$3.json"; cp "$WORLD/prs/merged/$3.json" "$WORLD/gh/pr-view-$3"; regen; fi
+`+fakes["gh"])
+	// the stub builder ships a PR per bead; ex-e.2 runs past the limit twice,
+	// and ex-e.3's first builder hangs until the test kills the sweep
+	w.script("claude", noPlugins+regen+`p=$(cat); id=$(printf %s "$p" | sed -n '1s/^[A-Za-z]* [a-z]* \([^ ]*\) .*/\1/p')
+result() { echo '{"type":"result","result":"done","total_cost_usd":'"$1"'}'; }
+case "$p" in
+"Triage bead "*) bd label remove "$id" stopped-twice >/dev/null; result 0.05; exit;;
+"Check epic "*) bd close "$id" >/dev/null; result 0.02; exit;;
+esac
+grep -qs "Closes: $id\"" "$WORLD"/prs/*/*.json && echo "$id" >> "$WORLD/rebuilt"
+echo "$id" >> "$WORLD/builds"
+if [ "$id" = ex-e.2 ] && [ "$(grep -c ex-e.2 "$WORLD/builds")" -le 2 ]; then sleep 30; fi
+if [ "$id" = ex-e.3 ] && [ ! -e "$WORLD/killed" ]; then echo $$ > "$WORLD/hung"; sleep 60; fi
+n=$(( $(cat "$WORLD/next-pr" 2>/dev/null || echo 10) + 1 )); echo $n > "$WORLD/next-pr"; mkdir -p "$WORLD/prs/open"
+title=$(bd show "$id" --json | jq -r '(if type=="array" then .[0] else . end).title')
+jq -nc --argjson n $n --arg t "feat: $title" --arg b "Closes: $id" '{number:$n,title:$t,state:"OPEN",headRefName:("pr-\($n)"),baseRefName:"main",statusCheckRollup:[{status:"COMPLETED",conclusion:"SUCCESS"}],files:[{path:"cmd/x.go",additions:1}],body:$b}' > "$WORLD/prs/open/$n.json"
+cp "$WORLD/prs/open/$n.json" "$WORLD/gh/pr-view-$n"; regen; result 0.10`)
+	sweep := exec.Command(sdlcBin, "sweep", "ex-e", "--minutes", "0.05")
+	var first bytes.Buffer
+	sweep.Dir, sweep.Env, sweep.Stdout, sweep.Stderr = w.work, w.env, &first, &first
+	must(t, sweep.Start())
+	var hung []byte
+	for end := time.Now().Add(2 * time.Minute); len(hung) == 0 && time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		hung, _ = os.ReadFile(w.dir + "/hung")
+	}
+	if len(hung) == 0 {
+		_ = sweep.Process.Kill()
+		t.Fatalf("ex-e.3's builder never started:\n%s", first.String())
+	}
+	// the sweep dies with its builder mid-build, as a closed laptop or a crash leaves it
+	pid, err := strconv.Atoi(strings.TrimSpace(string(hung)))
+	must(t, err)
+	must(t, sweep.Process.Kill())
+	_ = syscall.Kill(-pid, syscall.SIGKILL)
+	_ = sweep.Wait()
+	w.write("killed", "")
+	got, err := w.sdlc("", "sweep", "ex-e", "--minutes", "0.05")
+	if err != nil || !strings.Contains(got, "ex-e.2 notes list shows newest first: triaged: settled, queued again ($0.05)") || !strings.Contains(got, "ex-e notes app saves and lists notes: opus: closed") {
+		t.Fatalf("the sweep started again did not land the epic: %v\nfirst:\n%s\nagain:\n%s", err, first.String(), got)
+	}
+	// built once: one finished build and one PR per bead; the builds that did
+	// not finish are ex-e.2's two stops and ex-e.3's killed one, and none ran
+	// after its bead's PR opened
+	builds, _ := os.ReadFile(w.dir + "/builds")
+	b := strings.Fields(string(builds))
+	if slices.Sort(b); !slices.Equal(b, []string{"ex-e.1", "ex-e.2", "ex-e.2", "ex-e.2", "ex-e.3", "ex-e.3"}) {
+		t.Errorf("builds %v, want ex-e.1 once, ex-e.2 three times (two stops) and ex-e.3 twice (one killed)", b)
+	}
+	if rebuilt, _ := os.ReadFile(w.dir + "/rebuilt"); len(rebuilt) > 0 {
+		t.Errorf("built again after its PR opened: %s", rebuilt)
+	}
+	runs, _ := os.ReadFile(w.dir + "/state/sdlc/sweep/runs.jsonl")
+	var done []string
+	for line := range strings.Lines(string(runs)) {
+		var r runRecord
+		must(t, json.Unmarshal([]byte(line), &r))
+		done = append(done, r.Bead+" "+r.Outcome)
+	}
+	slices.Sort(done)
+	if want := []string{"ex-e-check done", "ex-e.1 done", "ex-e.2 done", "ex-e.2 limit", "ex-e.2 limit", "ex-e.3 done", "triage-ex-e.2 settled"}; !slices.Equal(done, want) {
+		t.Errorf("runs: %v, want %v", done, want)
+	}
+	merged, _ := filepath.Glob(w.dir + "/prs/merged/*.json")
+	open, _ := filepath.Glob(w.dir + "/prs/open/*.json")
+	if len(merged) != 3 || len(open) != 0 {
+		t.Errorf("PRs merged %v, open %v; want one merged per bead", merged, open)
+	}
+	status, err := w.sdlc("", "status", "ex-e")
+	if err != nil || !strings.HasPrefix(status, "ex-e notes app saves and lists notes: 3 of 3 landed") || strings.Count(status, ": landed as #") != 3 || strings.Contains(status, "not on GitHub") {
+		t.Errorf("sdlc status after the run: %v\n%s", err, status)
 	}
 }

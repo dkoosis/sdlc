@@ -195,7 +195,7 @@ func TestConsultContract(t *testing.T) {
 		argv  []string
 		wants []string
 	}{
-		{[]string{"--job", "pre-push", "--agent", "gemini", "--base", "origin/main"}, nil},
+		{[]string{"--job", "pre-push", "--base", "origin/main"}, nil},
 		{r.consultArgv("haiku", prompt)[1:], []string{"## The output", "This skill's references/findings.md:", "The base is origin/main. The branch is x.", "- " + last, "Take every step before you answer"}},
 	} {
 		cmd := exec.Command(consult, append(tt.argv, "--dry-run")...)
@@ -203,11 +203,11 @@ func TestConsultContract(t *testing.T) {
 		cmd.Env = append(os.Environ(), "CODEX_HOME="+codex, "DISPATCH_RUN_DIR="+filepath.Join(dir, "runs"), "DISPATCH_LEDGER="+filepath.Join(dir, "ledger.jsonl"))
 		out, err := cmd.CombinedOutput()
 		if err != nil {
-			t.Fatalf("consult refused ship's argv %v: %v\n%s", tt.argv[:6], err, out)
+			t.Fatalf("consult refused ship's argv %v: %v\n%s", tt.argv[:min(6, len(tt.argv))], err, out)
 		}
 		for _, want := range append(tt.wants, `{"findings":0}`, `"severity":"P1"`) {
 			if !strings.Contains(string(out), want) {
-				t.Errorf("consult's pre-push envelope for %v lacks %q:\n%s", tt.argv[:6], want, out)
+				t.Errorf("consult's pre-push envelope for %v lacks %q:\n%s", tt.argv[:min(6, len(tt.argv))], want, out)
 			}
 		}
 	}
@@ -217,17 +217,19 @@ func TestConsultContract(t *testing.T) {
 // consult's closing line names, colored or not, and the estimate without one.
 func TestConsultedCost(t *testing.T) {
 	run := t.TempDir()
-	must(t, os.WriteFile(filepath.Join(run, "meta.json"), []byte(`{"cost_usd":0.25}`), 0o644))
+	must(t, os.WriteFile(filepath.Join(run, "meta.json"), []byte(`{"cost_usd":0.25,"model":"gpt-6.1"}`), 0o644))
+	open := "\x1b[38;5;161m▌\x1b[0m pre-push · agy (gemini) · class=verify · read-only\n"
 	for _, tt := range []struct {
-		name, out string
-		want      float64
+		name, out, model string
+		want             float64
 	}{
-		{"plain", "{\"findings\":0}\n  → " + run + "\n", 0.25},
-		{"colored", "{\"findings\":0}\n  \x1b[2m→ " + run + "\x1b[0m\n", 0.25},
-		{"no run", "{\"findings\":0}\n", 0.5},
+		{"plain", "{\"findings\":0}\n  → " + run + "\n", "gpt-6.1", 0.25},
+		{"colored", open + "{\"findings\":0}\n  \x1b[2m→ " + run + "\x1b[0m\n", "gpt-6.1", 0.25},
+		{"no run", "{\"findings\":0}\n", "", 0.5},
+		{"killed before its closing line", open + "{\"severity\":\"P2\"}\n", "gemini", 0.5},
 	} {
-		if _, cost := consulted(0.5)(strings.NewReader(tt.out)); cost != tt.want {
-			t.Errorf("%s: cost %v, want %v", tt.name, cost, tt.want)
+		if _, cost, model := consulted(0.5)(strings.NewReader(tt.out)); cost != tt.want || model != tt.model {
+			t.Errorf("%s: cost %v on %q, want %v on %q", tt.name, cost, model, tt.want, tt.model)
 		}
 	}
 }
