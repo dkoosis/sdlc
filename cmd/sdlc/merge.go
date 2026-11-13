@@ -127,9 +127,9 @@ const gateStatus = "sdlc/gate"
 // while a review is due or a finding has no reply, success otherwise.
 func gateOf(p pr, threads []thread) (state, text string) {
 	now := time.Now()
-	if b, asked, due := awaits(p, benched(now), now); due {
+	if b, _, due := awaits(p, benched(now), now); due {
 		if b.name != claude.name {
-			return "pending", "waits for " + b.name + "'s review: " + reviewStep(p, b, asked).do
+			return "pending", "waits for a bot's review"
 		}
 		return "pending", "waits for the Claude review: sdlc review --pr " + strconv.Itoa(p.Number)
 	}

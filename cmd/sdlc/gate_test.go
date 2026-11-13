@@ -145,7 +145,9 @@ func TestScenarioGateNamesTheBotsTurn(t *testing.T) {
 			gate = line
 		}
 	}
-	if !strings.Contains(gate, "state=pending -f context=sdlc/gate -f description=waits for ") || strings.Contains(gate, "the Claude review") {
+	raw, _ := os.ReadFile("testdata/gate.golden")
+	golden := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if !strings.HasSuffix(gate, "state=pending -f context=sdlc/gate -f description="+golden[3]) {
 		t.Errorf("the gate on a bot's turn: %q", gate)
 	}
 }
