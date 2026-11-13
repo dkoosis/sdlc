@@ -44,16 +44,15 @@ func closeMergedBeads(ctx context.Context, id string) ([]string, error) {
 // another bead in progress or in an open PR. When nothing is left,
 // skipped says why each open bead not built this sweep was passed over,
 // one each. Given an id, it picks only from inScope's beads, and an epic's
-// id is the epic it builds.
+// id is the epic it builds; every bead still counts toward a busy epic.
 func sweepBead(ctx context.Context, tried map[string]bool, id string) (b bead, ok bool, skipped []item, err error) {
 	bs, err := readBeads(ctx)
 	if err != nil {
 		return bead{}, false, nil, err
 	}
+	in := inScope(bs.all, id)
 	if id != "" {
-		in := inScope(bs.all, id)
-		out := func(b bead) bool { return !in[b.ID] }
-		bs.all, bs.ready = slices.DeleteFunc(bs.all, out), slices.DeleteFunc(bs.ready, out)
+		bs.ready = slices.DeleteFunc(bs.ready, func(b bead) bool { return !in[b.ID] })
 	}
 	prs, note := openPRs(ctx)
 	if note != "" {
@@ -70,7 +69,9 @@ func sweepBead(ctx context.Context, tried map[string]bool, id string) (b bead, o
 	if id != "" {
 		epic = indexBeads(bs.all)[id]
 		found = epic.Type == typeEpic
-		st.open = bs.open() // a bead's own sweep takes it up in progress too
+		if epic.Status != statusClosed && in[id] {
+			st.open = []bead{epic} // a bead's own sweep takes it up in progress too
+		}
 	}
 	if found {
 		st = epicState(st.me, epic, bs)

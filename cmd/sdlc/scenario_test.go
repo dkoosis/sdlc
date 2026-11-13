@@ -2529,6 +2529,15 @@ bd close "${id#check }" >/dev/null
 			t.Fatalf("built %q, want %s alone; got %v\n%s", built(w), b, err, got)
 		}
 	})
+	t.Run("a bead beside a busy sibling", func(t *testing.T) {
+		w, _, epic, b := setUp(t)
+		busy := w.bd("create", "Note lists", "--parent", epic, "--silent")
+		w.must(w.work, "env", "BEADS_ACTOR=other-session", "bd", "update", busy, "--claim")
+		got, err := w.sdlc("", "sweep", b)
+		if err != nil || !strings.Contains(got, b+" Note saves: skipped, its epic has "+busy+" in progress") || built(w) != "" {
+			t.Fatalf("built %q, want nothing beside %s; got %v\n%s", built(w), busy, err, got)
+		}
+	})
 	t.Run("only its PRs", func(t *testing.T) {
 		w, other, epic, b := setUp(t)
 		w.write("gh/pr-list-open", `[{"number":5,"isDraft":false,"title":"feat: a","headRefName":"`+b+`-note"},{"number":6,"isDraft":false,"title":"feat: b","headRefName":"`+other+`-it"}]`)
