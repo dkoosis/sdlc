@@ -404,8 +404,15 @@ func consulted(estimate float64) func(io.Reader) (string, float64, string) {
 				Cost  *float64 `json:"cost_usd"`
 				Model string   `json:"model"`
 			}
-			if dir, ok := strings.CutPrefix(strings.TrimSpace(colorCode.ReplaceAllString(line, "")), "→ "); ok && readJSON(filepath.Join(dir, "meta.json"), &m) == nil {
-				cost, model = *cmp.Or(m.Cost, &cost), m.Model
+			line = strings.TrimSpace(colorCode.ReplaceAllString(line, ""))
+			// the opening line names the model, for a read killed before
+			// the closing → line that names its run
+			if head, ok := strings.CutPrefix(line, "▌ "); ok && model == "" {
+				_, after, _ := strings.Cut(head, " (")
+				model, _, _ = strings.Cut(after, ")")
+			}
+			if dir, ok := strings.CutPrefix(line, "→ "); ok && readJSON(filepath.Join(dir, "meta.json"), &m) == nil {
+				cost, model = *cmp.Or(m.Cost, &cost), cmp.Or(m.Model, model)
 			}
 		}
 		return string(b), cost, model
