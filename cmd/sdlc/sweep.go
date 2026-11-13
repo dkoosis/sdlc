@@ -204,7 +204,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			return err
 		}
 		s.Minutes = min(s.Minutes, left.Minutes())
-		closed, err := closeMergedBeads(ctx)
+		closed, err := closeMergedBeads(ctx, s.ID)
 		if err := write(out, strings.Join(append(closed, ""), "\n")); err != nil {
 			return err
 		}
