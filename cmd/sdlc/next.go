@@ -21,7 +21,7 @@ type state struct {
 	red         string
 	me          string // the bd actor this session claims as (actor)
 	goLines     int    // lines of Go code in cmd/sdlc/, read only when no epic is open (starStep)
-	noStar      bool   // the repo has no North Star (northStar found none)
+	noStar      bool   // the repo has no North Star nug (northStar found none, or only its page's ★)
 	draft       *bead  // the open bead asking dk to weigh in on a drafted North Star (draftBead), or nil
 }
 

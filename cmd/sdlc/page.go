@@ -26,15 +26,15 @@ type subject struct {
 	} `json:"next"`
 }
 
-// readPage is dir's page, or false when it has none with a ★ or a Next
-// line, or mnemd cannot answer: a banner with nothing in it costs dk a look.
+// readPage is dir's page, or false when it has none, or mnemd cannot
+// answer: a page with no ★ still shows, so dk sees the gap (R13).
 func readPage(ctx context.Context, dir string) (subject, bool) {
 	var p subject
 	raw, err := command(ctx, "mnemd", "page-lines", "--", dir)
 	if err != nil || json.Unmarshal([]byte(raw), &p) != nil {
 		return subject{}, false
 	}
-	return p, p.Star.Text != "" || p.Next.Text != ""
+	return p, p.Path != ""
 }
 
 // pageHook is the SessionStart hook in a folder bd does not track: its

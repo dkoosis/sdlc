@@ -233,7 +233,10 @@ func dailyBrief(vault string, now time.Time) (star link, say string) {
 
 // link is text the banner draws as a terminal hyperlink (OSC 8) to url,
 // when it has one and the style allows escape codes.
-type link struct{ text, url string }
+type link struct {
+	text, url string
+	page      bool // a ★ read from the subject's page: shown, but a repo still drafts its North Star (b17cd7dba038)
+}
 
 // nugLink is the URL that opens the note at path, an absolute path, in
 // Obsidian: strand's /nug route, which runs open on the obsidian:// URL.
@@ -367,7 +370,7 @@ func report(ctx context.Context, star link) (view, error) {
 		}
 	}
 	v.drift = drift
-	s.noStar, s.draft = star == starMissing, draftBead(bs.open())
+	s.noStar, s.draft = star == starMissing || star.page, draftBead(bs.open())
 	if !found {
 		if n, err := size(ctx, "HEAD"); err == nil {
 			s.goLines = n[0]
@@ -484,7 +487,7 @@ func northStar(ctx context.Context, root string) link {
 		}
 	}
 	if p, _ := readPage(ctx, root); p.Star.Text != "" {
-		return link{text: p.Star.Text, url: nugLink(p.Path)}
+		return link{text: p.Star.Text, url: nugLink(p.Path), page: true}
 	}
 	return starMissing
 }
