@@ -175,8 +175,8 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		body = withSection(open[0].Body, section+simple)
 	}
 	if len(open) > 0 { // #689 on mnemd merged while its ship ran
-		if p, err := finished(ctx, branch, open[0].Number); err != nil || p.State == "MERGED" {
-			return cmp.Or(err, fmt.Errorf("not shipped: #%d merged while this ship ran: the commit is kept; put it on a new branch from origin/main", p.Number))
+		if p, _ := finished(ctx, branch, open[0].Number); p.State == "MERGED" { // a gh error here stops nothing: the push goes
+			return fmt.Errorf("not shipped: #%d merged while this ship ran: the commit is kept; put it on a new branch from origin/main", p.Number)
 		}
 	}
 	// A branch rebased on main replaces its own commits. The lease, with
