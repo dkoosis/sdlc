@@ -1,13 +1,11 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 )
 
 // state is what the engine knows about the current epic: how many
@@ -244,7 +242,7 @@ func (s state) heldElsewhere(b bead) bool {
 // has ended, so its claims are free to take up.
 func sweepGone(actor string) bool {
 	pid, err := strconv.Atoi(strings.TrimPrefix(actor, "sweep-"))
-	return strings.HasPrefix(actor, "sweep-") && err == nil && pid > 0 && errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
+	return strings.HasPrefix(actor, "sweep-") && err == nil && pid > 0 && !alive(pid)
 }
 
 // wakesFirst is the deferred bead that wakes first, an undated one last,
