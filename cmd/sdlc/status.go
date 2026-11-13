@@ -109,7 +109,7 @@ func (f facts) state(ctx context.Context, b bead) string {
 	if needsDK(b) || needsWords(b) || f.dkChild[b.ID] {
 		return "waiting on dk"
 	}
-	if b.Status == statusInProgress && b.Assignee != "" && !sweepGone(b.Assignee) {
+	if (state{}).heldElsewhere(b) { // a live claim, as the banner reads it
 		return "building"
 	}
 	if last, _ := stopNotes(ctx, b.ID); last != "" {
