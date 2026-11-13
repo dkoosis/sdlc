@@ -454,6 +454,29 @@ func TestScenarioBanner(t *testing.T) {
 		}
 		w.env = w.env[:len(w.env)-1]
 	}
+	// the ★ is the North Star nug's headline; a repo with no nug gets the star
+	// mnemd page-lines reads from its page, linked to the page in strand, and
+	// still has its North Star drafted (b17cd7dba038); a page with no star
+	// says the North Star is missing (sdlc-e940.2)
+	if !strings.Contains(report, "▌ ★ the work ships\n") {
+		t.Errorf("the North Star nug's headline:\n%s", report)
+	}
+	page := w.dir + "/vault/projects/work/_index.md"
+	w.write("north-star.md", "---\nkind: project/north-star\nproject: other\n---\n★ **not this repo's**\n")
+	w.write("pages"+w.work+".json", fmt.Sprintf(goalBulletLines, page))
+	w.env = append(w.env, "NO_COLOR=", "STRAND_URL=")
+	shown, _ := w.hook()
+	w.env = w.env[:len(w.env)-2]
+	if want := "\x1b]8;;" + nugLink(page) + "\athe page aims the work\x1b]8;;\a"; !strings.Contains(shown, want) {
+		t.Errorf("no North Star nug: want the page's star linked to it, %q:\n%q", want, shown)
+	}
+	if report, _ := w.sdlc(""); !strings.Contains(report, "▌ ★ the page aims the work\n") || !strings.Contains(report, "Next (plan): North Star is missing: draft one") {
+		t.Errorf("a page's star with no nug: want it shown and the draft step:\n%s", report)
+	}
+	w.write("pages"+w.work+".json", fmt.Sprintf(bareLines, page))
+	if report, _ := w.sdlc(""); !strings.Contains(report, "▌ ★ north star missing!\n") {
+		t.Errorf("a page with no star:\n%s", report)
+	}
 	// a bead under a closed parent still serves the epic above it
 	mid := w.bd("create", "Mid", "--parent", epic, "--silent")
 	w.bd("create", "Deep", "--parent", mid, "--silent")
@@ -508,6 +531,14 @@ func TestScenarioBannerFromPage(t *testing.T) {
 	}
 	if shown, _, _ := hook(repo); !strings.Contains(shown, "★ the app twin star\n") || strings.Contains(shown, "▶") {
 		t.Errorf("a repo with a twin and no Next line: want its ★ and no ▶ line:\n%s", shown)
+	}
+	w.write("pages"+repo+".json", fmt.Sprintf(bareLines, w.dir+"/vault/projects/acme/app/_index.md"))
+	if shown, _, _ := hook(repo); !strings.Contains(shown, "★ north star missing!\n") || !strings.Contains(shown, "ship the app") {
+		t.Errorf("a page with a Next line and no star: want north star missing!:\n%s", shown)
+	}
+	w.write("pages"+repo+".json", fmt.Sprintf(emptyLines, w.dir+"/vault/projects/acme/app/_index.md"))
+	if shown, _, _ := hook(repo); !strings.Contains(shown, "★ north star missing!\n") {
+		t.Errorf("a page with neither a star nor a Next line: want north star missing!:\n%s", shown)
 	}
 	if shown, _, printed := hook(bare); printed {
 		t.Errorf("a folder with no page printed:\n%s", shown)

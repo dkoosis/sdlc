@@ -26,15 +26,15 @@ type subject struct {
 	} `json:"next"`
 }
 
-// readPage is dir's page, or false when it has none with a ★ or a Next
-// line, or mnemd cannot answer: a banner with nothing in it costs dk a look.
+// readPage is dir's page, or false when it has none, or mnemd cannot
+// answer: a page with no ★ still shows, so dk sees the gap (R13).
 func readPage(ctx context.Context, dir string) (subject, bool) {
 	var p subject
 	raw, err := command(ctx, "mnemd", "page-lines", "--", dir)
 	if err != nil || json.Unmarshal([]byte(raw), &p) != nil {
 		return subject{}, false
 	}
-	return p, p.Star.Text != "" || p.Next.Text != ""
+	return p, p.Path != ""
 }
 
 // pageHook is the SessionStart hook in a folder bd does not track: its
@@ -53,15 +53,18 @@ func pageHook(ctx context.Context, out io.Writer) error {
 	return writeHook(out, "\n"+pageBanner(p, bannerStyle(), termWidth(ctx)), pageBanner(p, plain, 80))
 }
 
-// pageBanner is the page's ★, linked to it, and its Next line in R47's one
+// pageBanner is the page's ★, linked to it, or north star missing! when
+// mnemd hands over no star, and its Next line in R47's one
 // line, "▶ page · Next line of 11-10  →  send Acme the draft": no stage is
 // read from a page, so the facts name the page and the line's date, and
 // the step is the line.
 func pageBanner(p subject, st style, width int) string {
 	var b strings.Builder
-	if p.Star.Text != "" {
-		b.WriteString(starBar(link{text: p.Star.Text, url: nugLink(p.Path)}, st, width))
+	star := link{text: p.Star.Text, url: nugLink(p.Path)}
+	if star.text == "" {
+		star.text = starMissing.text // the gap is dk's to see, and the link opens the page to fill it
 	}
+	b.WriteString(starBar(star, st, width))
 	if p.Next.Text != "" {
 		facts := "page · Next line"
 		if d, err := time.Parse(time.DateOnly, p.Next.Date); err == nil {

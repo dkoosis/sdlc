@@ -244,7 +244,7 @@ func fakeNorthStar(t *testing.T) link {
 	t.Setenv("PATH", dir)
 	t.Setenv("STRAND_URL", "")
 	if got := northStar(context.Background(), "/p/dk/sdlc"); got != starUnread {
-		t.Errorf("without mnemd: %q", got)
+		t.Errorf("without mnemd: %+v", got)
 	}
 	files := map[string]string{
 		"other.md": "---\nproject: mnemd\n---\n★ **not this one**\n",
@@ -257,7 +257,7 @@ func fakeNorthStar(t *testing.T) link {
 		}
 	}
 	if got := northStar(context.Background(), "/p/dk/snipe"); got != (link{text: "north star missing!"}) {
-		t.Errorf("no North Star for the project: %q", got)
+		t.Errorf("no North Star for the project: %+v", got)
 	}
 	star := northStar(context.Background(), "/p/dk/sdlc")
 	if want := "http://127.0.0.1:7777/nug?path=" + strings.ReplaceAll(url.QueryEscape(dir+"/ns.md"), "+", "%20"); star.url != want {
