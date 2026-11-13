@@ -624,14 +624,7 @@ const triaged = "triaged"
 // toTriage is, in a sweep of one id, its first open bead stopped twice and
 // not yet triaged.
 func (s Sweep) toTriage(ctx context.Context) (bead, bool) {
-	if s.ID == "" {
-		return bead{}, false
-	}
-	all, err := allBeads(ctx)
-	if err != nil {
-		return bead{}, false // sweepBead says why bd cannot be read
-	}
-	in := inScope(all, s.ID)
+	all, in := s.scoped(ctx)
 	for k := range all {
 		b := &all[k]
 		if in[b.ID] && b.Status != statusClosed && slices.Contains(b.Labels, stoppedTwice) && !slices.Contains(b.Labels, triaged) {
@@ -644,20 +637,27 @@ func (s Sweep) toTriage(ctx context.Context) (bead, bool) {
 // prBead is, in a sweep of one id, the bead PR p closes when it is the
 // id's and not yet triaged.
 func (s Sweep) prBead(ctx context.Context, p pr) (bead, bool) {
-	if s.ID == "" {
-		return bead{}, false
-	}
-	all, err := allBeads(ctx)
-	if err != nil {
-		return bead{}, false
-	}
-	in, byID := inScope(all, s.ID), indexBeads(all)
+	all, in := s.scoped(ctx)
+	byID := indexBeads(all)
 	for _, id := range closes(p.Body) {
 		if b, ok := byID[id]; ok && in[id] && !slices.Contains(b.Labels, triaged) {
 			return b, true
 		}
 	}
 	return bead{}, false
+}
+
+// scoped is every bead and those a sweep of one id works on (inScope); none
+// for a sweep with no id, or when bd cannot be read, which sweepBead says.
+func (s Sweep) scoped(ctx context.Context) ([]bead, map[string]bool) {
+	if s.ID == "" {
+		return nil, nil
+	}
+	all, err := allBeads(ctx)
+	if err != nil {
+		return nil, nil
+	}
+	return all, inScope(all, s.ID)
 }
 
 // triageRun labels b triaged and has one headless run triage it, why being
