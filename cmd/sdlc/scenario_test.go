@@ -2701,7 +2701,18 @@ bd close ex-e.6 --force --reason "split into ex-e.9 and ex-e.10" >/dev/null`)
 		}
 		keep(got)
 	})
-	for name, id := range map[string]string{"a PR": "ex-e", "a PR in a sweep with no id": ""} {
+	t.Run("a refused label", func(t *testing.T) {
+		w := setUp(t)
+		bead(w, "ex-e.4", "note body keeps line breaks", stoppedTwice)
+		bd, err := exec.LookPath("bd")
+		must(t, err)
+		w.script("bd", `case "$*" in *"--add-label triaged"*) echo "database is locked" >&2; exit 1;; esac; exec `+bd+` "$@"`)
+		got, _ := w.sdlc("", "sweep", "ex-e", "--minutes", "1", "-t", "20s")
+		if !strings.Contains(got, "no bead built: ex-e.4 not triaged: ") || read(w, "triage-argv") != "" || strings.Contains(got, "time's up") {
+			t.Errorf("a refused label did not stop the sweep at once:\n%s", got)
+		}
+	})
+	for name, id := range map[string]string{"a PR": "ex-e", "a PR in a sweep with no id": "", "a PR whose triage failed": "ex-e"} {
 		t.Run(name, func(t *testing.T) {
 			w := setUp(t)
 			w.bd("create", "notes list shows newest first", "--id", "ex-e.2", "--force", "--silent")
@@ -2712,6 +2723,10 @@ bd close ex-e.6 --force --reason "split into ex-e.9 and ex-e.10" >/dev/null`)
 			w.write("gh/pr-view-12", p)
 			w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
 			w.write("cost-ex-e.2", "0.35")
+			failed := name == "a PR whose triage failed"
+			if failed {
+				w.write("triage-ex-e.2", "exit 1")
+			}
 			args := []string{"sweep", "-t", "0"}
 			if id != "" {
 				args = append(args, id)
@@ -2725,6 +2740,13 @@ bd close ex-e.6 --force --reason "split into ex-e.9 and ex-e.10" >/dev/null`)
 			if id == "" {
 				if triages != 0 || strings.Count(got, "answering its review") != 2 {
 					t.Errorf("a sweep with no id triaged %d times, want 0 and two rounds:\n%s", triages, got)
+				}
+				return
+			}
+			if failed {
+				runs := read(w, "state/sdlc/sweep/runs.jsonl")
+				if triages != 1 || strings.Count(got, "answering its review") != 2 || !strings.Contains(got, "not settled; waits on dk") || !strings.Contains(runs, `"bead":"triage-ex-e.2","outcome":"escalated"`) {
+					t.Errorf("a failed triage settled the PR:\n%s\n%s", got, runs)
 				}
 				return
 			}

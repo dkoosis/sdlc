@@ -220,7 +220,10 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		}
 		if b, ok := s.toTriage(ctx); ok {
 			last, _ := stopNotes(ctx, b.ID)
-			said, settled := s.triageRun(ctx, out, b, "its builders were stopped twice; the last note says: "+last, false)
+			said, settled, err := s.triageRun(ctx, out, b, "its builders were stopped twice; the last note says: "+last, false)
+			if err != nil { // else the next pass picks the same bead
+				return s.stop(out, "", "no bead built: "+b.ID+" not triaged: "+err.Error())
+			}
 			if err := write(out, b.ID+" "+b.Title+": triaged: "+said+"\n"); err != nil {
 				return err
 			}
@@ -545,7 +548,10 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			if !ok {
 				return said("left", left)
 			}
-			line, settled := s.triageRun(ctx, out, b, fmt.Sprintf("its PR #%d is refused after %d rounds of fixes: %s", p.Number, fixRounds, why), true)
+			line, settled, err := s.triageRun(ctx, out, b, fmt.Sprintf("its PR #%d is refused after %d rounds of fixes: %s", p.Number, fixRounds, why), true)
+			if err != nil {
+				line = "not triaged: " + err.Error()
+			}
 			if err := write(out, head+"triaged: "+line+"\n"); err != nil || !settled {
 				return said("left", left)
 			}
@@ -658,11 +664,12 @@ func (s Sweep) prBead(ctx context.Context, p pr) (bead, bool) {
 // what stopped it, then reads what came of it from bd, never from the run's
 // words (R24): escalated when a needs-dk bead under b is open; else, for a
 // PR, settled; for a bead, settled when it split b or took stoppedTwice off,
-// and not settled, so dk's, when it did neither. It records the run's cost
-// and outcome, and says what came of it.
-func (s Sweep) triageRun(ctx context.Context, out io.Writer, b bead, why string, forPR bool) (said string, settled bool) {
+// and not settled, so dk's, when it did neither or the run failed. It
+// records the run's cost and outcome, and says what came of it; err is bd
+// refusing the label, when no run starts.
+func (s Sweep) triageRun(ctx context.Context, out io.Writer, b bead, why string, forPR bool) (said string, settled bool, err error) {
 	if _, err := command(ctx, "bd", pluginUpdate, b.ID, "--add-label", triaged); err != nil {
-		return "not triaged: " + err.Error(), false
+		return "", false, err
 	}
 	before, _ := allBeads(ctx)
 	t := s
@@ -673,6 +680,8 @@ func (s Sweep) triageRun(ctx context.Context, out io.Writer, b bead, why string,
 	switch {
 	case err != nil:
 		said, settled = "not read back: "+err.Error(), false
+	case fail != "" && forPR && settled: // a PR's settled is the run's word alone
+		said, settled = fail+"; not settled; waits on dk", false
 	case fail != "" && !settled:
 		said = fail + "; " + said
 	}
@@ -681,7 +690,7 @@ func (s Sweep) triageRun(ctx context.Context, out io.Writer, b bead, why string,
 		r.Outcome = "settled"
 	}
 	record(r)
-	return said + fmt.Sprintf(" ($%.2f)", r.Cost), settled
+	return said + fmt.Sprintf(" ($%.2f)", r.Cost), settled, nil
 }
 
 // triageSaid is what a triage of bead id did, from bd's beads before and
