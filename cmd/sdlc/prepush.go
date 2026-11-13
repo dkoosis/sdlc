@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -34,11 +35,12 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 	var st struct {
 		Modes   map[string]*modeReads `json:"Modes"`
 		Seen    []seen                `json:"Seen"`
-		Read    string                `json:"Read"`    // the commit the last read reached
-		Rounds  int                   `json:"Rounds"`  // the reads that ran
-		Section string                `json:"Section"` // the last read's section
-		P3s     []finding             `json:"P3s"`     // the Gemini read's P3s
-		Gemini  bool                  `json:"Gemini"`  // Gemini's last read finished
+		Read    string                `json:"Read"`      // the commit the last read reached
+		Rounds  int                   `json:"Rounds"`    // the reads that ran
+		Section string                `json:"Section"`   // the last read's section
+		P3s     []finding             `json:"SecondP3s"` // the second read's P3s; a branch's state from before the roster has none
+		Second  bool                  `json:"Second"`    // the second read's last read finished
+		By      string                `json:"SecondBy"`  // the model its last finished read ran on, which its P3s are listed under
 	}
 	_ = readJSON(answered, &st)
 	if st.Rounds >= reviewRounds {
@@ -95,24 +97,27 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 	}
 	st.Read = head
 	var found, listed strings.Builder
-	gem, unread := st.P3s, r.since == "" // Gemini reads a medium or high branch once, and again after a rebase or a failed read; its P3s are listed each read, and its open findings stand on a whole read it did not make
-	if lvl, _, _ := strings.Cut(rd.rating, ":"); (lvl == levelMedium || lvl == levelHigh) && (!st.Gemini || unread) {
+	gem, whole, now := st.P3s, r.since == "", "" // the second read, by the next agent on dispatch's roster, reads a medium or high branch once, and again after a rebase or a failed read; its P3s are listed each read, and its open findings stand on a whole read by no model that found them
+	if lvl, _, _ := strings.Cut(rd.rating, ":"); (lvl == levelMedium || lvl == levelHigh) && (!st.Second || whole) {
 		gctx, cancel := context.WithTimeout(ctx, reviewWait)
 		defer cancel()
-		// 0.50 is an estimate: agy reports no dollars; a read that ran is priced, finished or not
-		g, err := r.readBy(gctx, reader{name: geminiName, model: geminiName, ext: ".gemini", argv: []string{consultScript(), "--job", "pre-push", "--agent", "gemini", "--base", r.Base}, answer: consulted(0.50)})
-		st.Modes[geminiName] = &modeReads{Spent: g.cost + cmp.Or(st.Modes[geminiName], &modeReads{}).Spent}
-		if st.Gemini = err == nil; err != nil {
-			fmt.Fprintf(&listed, "gemini did not read: %s\n", oneLine(err.Error()))
+		// 0.50 is an estimate where the agent reports no dollars; a read that ran is priced, finished or not
+		g, err := r.readBy(gctx, reader{name: secondName, ext: ".second", argv: []string{consultScript(), "--job", "pre-push", "--base", r.Base}, answer: consulted(0.50)})
+		seat := cmp.Or(g.model, secondName) // each model's reads are its own line
+		if err == nil || g.cost > 0 {       // a failed read that cost nothing never ran: consult absent
+			st.Modes[seat] = &modeReads{Spent: g.cost + cmp.Or(st.Modes[seat], &modeReads{}).Spent}
+		}
+		if st.Second = err == nil; err != nil {
+			fmt.Fprintf(&listed, "%s did not read: %s\n", seat, oneLine(err.Error()))
 		} else {
-			unread, gem, st.P3s = false, g.findings, slices.DeleteFunc(slices.Clone(g.findings), finding.blocks)
+			now, gem, st.P3s, st.By = seat, g.findings, slices.DeleteFunc(slices.Clone(g.findings), finding.blocks), seat
 		}
 	}
 	hits := map[int][][3]string{} // this read's reports of each seen finding (where, what, its failing test): one a reader, so both readers' reports of one finding count once for each
 	for n, f := range append(slices.Clone(rd.findings), gem...) {
 		mark, at := mark, fmt.Sprintf("%s %s:%d %s", f.Severity, f.Path, f.Line, f.Title)
 		if n >= len(rd.findings) {
-			mark, at = geminiName, geminiName+" "+at
+			mark, at = st.By, st.By+" "+at
 		}
 		if !f.blocks() {
 			count([]string{mark}, 1, 0, 0)
@@ -152,7 +157,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		e, hs := &st.Seen[i], hits[i]
 		switch {
 		case hs != nil:
-		case e.Open && (r.since != "" && !touched[e.Path] || unread && slices.Equal(e.By, []string{geminiName})):
+		case e.Open && (r.since != "" && !touched[e.Path] || whole && !slices.ContainsFunc(e.By, func(m string) bool { return m == "" || m == proofMark || m == now })):
 			hs = [][3]string{{fmt.Sprintf("%s:%d %s", e.Path, e.Line, e.Titles[len(e.Titles)-1]), "an earlier read found it, and no read since could find it gone"}}
 		default:
 			e.Open = false
@@ -182,9 +187,10 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		listed.WriteString("read-only, no scratch copy: " + rd.readOnly + "\n")
 	}
 	var modes strings.Builder
-	for _, m := range []string{proofMark, "", geminiName} {
+	seconds := slices.DeleteFunc(slices.Sorted(maps.Keys(st.Modes)), func(m string) bool { return m == "" || m == proofMark })
+	for _, m := range append([]string{proofMark, ""}, seconds...) {
 		c := st.Modes[m]
-		if c == nil || c.Spent == 0 { // a read that cost nothing read nothing: consult absent
+		if c == nil || c.Spent == 0 && (m == "" || m == proofMark) { // a Claude read that cost nothing read nothing; a second read's line is kept only for a read that ran
 			continue
 		}
 		fmt.Fprintf(&modes, "%s%s, $%.2f: %d findings, %d fixed, %d declined", c.Model, m, c.Spent, c.found, c.fixed, c.declined)

@@ -38,12 +38,12 @@ type Review struct {
 
 // reader is who reads a diff: its name, the model it reads on and the mark
 // its review posts under; argv and what goes on its stdin; the extension of
-// the log under review/; and how to read its answer and cost from its output.
+// the log under review/; and how to read its answer, cost and model ("": model) from its output.
 type reader struct {
 	name, model, mark, ext string
 	argv                   []string
 	in                     string
-	answer                 func(io.Reader) (string, float64)
+	answer                 func(io.Reader) (text string, cost float64, ranOn string)
 }
 
 // reviewWait is the longest a review may run before it is stopped.
@@ -320,7 +320,7 @@ func (r Review) model(level string) string {
 
 // read runs the reviewer on model on the diff of HEAD against r.Base, and
 // returns what it found: a PR's review takes the model its rating names. It
-// reads through dispatch, as Gemini does, except in a scratch copy.
+// reads through dispatch, as the second read does, except in a scratch copy.
 func (r Review) read(ctx context.Context, model string) (reading, error) {
 	ctx, cancel := context.WithTimeout(ctx, reviewWait)
 	defer cancel()
@@ -340,9 +340,9 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 	}
 	rd.argv = []string{"claude", "-p", "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob,Bash,Edit,Write", "--allowedTools", proofTools(r.scratch), "--disallowedTools", reviewDeny,
 		"--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", settings, "--model", model}
-	rd.in, rd.answer = prompt, func(stream io.Reader) (string, float64) {
+	rd.in, rd.answer = prompt, func(stream io.Reader) (string, float64, string) {
 		_, result, cost := narrate(stream, io.Discard)
-		return result, cost
+		return result, cost, ""
 	}
 	return r.readBy(ctx, rd)
 }
@@ -389,25 +389,33 @@ func consultScript() string {
 var colorCode = regexp.MustCompile("\x1b\\[[0-9;]*m")
 
 // consulted reads consult.sh's output: all of it is the answer, whose JSON
-// lines findings reads. Its cost is the cost_usd in the meta.json of the run
-// directory its closing line names ("→ <dir>", any color codes stripped), else estimate. Output with no
+// lines findings reads. Its cost and model are the cost_usd and model in the meta.json of the run
+// directory its closing line names ("→ <dir>", any color codes stripped), else estimate and "". Output with no
 // text reached no reader: "" and 0.
-func consulted(estimate float64) func(io.Reader) (string, float64) {
-	return func(out io.Reader) (string, float64) {
+func consulted(estimate float64) func(io.Reader) (string, float64, string) {
+	return func(out io.Reader) (string, float64, string) {
 		b, _ := io.ReadAll(out)
 		if strings.TrimSpace(string(b)) == "" {
-			return "", 0
+			return "", 0, ""
 		}
-		cost := estimate
+		cost, model := estimate, ""
 		for line := range strings.Lines(string(b)) {
 			var m struct {
-				Cost *float64 `json:"cost_usd"`
+				Cost  *float64 `json:"cost_usd"`
+				Model string   `json:"model"`
 			}
-			if dir, ok := strings.CutPrefix(strings.TrimSpace(colorCode.ReplaceAllString(line, "")), "→ "); ok && readJSON(filepath.Join(dir, "meta.json"), &m) == nil && m.Cost != nil {
-				cost = *m.Cost
+			line = strings.TrimSpace(colorCode.ReplaceAllString(line, ""))
+			// the opening line names the model, for a read killed before
+			// the closing → line that names its run
+			if head, ok := strings.CutPrefix(line, "▌ "); ok && model == "" {
+				_, after, _ := strings.Cut(head, " (")
+				model, _, _ = strings.Cut(after, ")")
+			}
+			if dir, ok := strings.CutPrefix(line, "→ "); ok && readJSON(filepath.Join(dir, "meta.json"), &m) == nil {
+				cost, model = *cmp.Or(m.Cost, &cost), cmp.Or(m.Model, model)
 			}
 		}
-		return string(b), cost
+		return string(b), cost, model
 	}
 }
 
@@ -429,20 +437,21 @@ func (r Review) readBy(ctx context.Context, rd reader) (reading, error) {
 	}
 	defer func() { _ = f.Close() }()
 	start := time.Now()
-	var result string
+	var result, ranOn string
 	var cost float64
-	err = spawn(ctx, r.dir, rd.argv, rd.in, f, func(stream io.Reader) { result, cost = rd.answer(stream) })
+	err = spawn(ctx, r.dir, rd.argv, rd.in, f, func(stream io.Reader) { result, cost, ranOn = rd.answer(stream) })
+	model := cmp.Or(ranOn, rd.model)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		return reading{cost: cost}, fmt.Errorf("stopped at the time limit (%s), see %s", reviewWait, log)
+		return reading{model: model, cost: cost}, fmt.Errorf("stopped at the time limit (%s), see %s", reviewWait, log)
 	case err != nil:
-		return reading{cost: cost}, fmt.Errorf("%s failed (%w), see %s", rd.name, err, log)
+		return reading{model: model, cost: cost}, fmt.Errorf("%s failed (%w), see %s", rd.name, err, log)
 	}
 	fs, vs, ok := findings(result)
 	if !ok {
-		return reading{cost: cost}, errors.New(rd.name + " printed no findings to read, see " + log)
+		return reading{model: model, cost: cost}, errors.New(rd.name + " printed no findings to read, see " + log)
 	}
-	return reading{findings: fs, verdicts: vs, model: rd.model, mark: rd.mark, cost: cost, took: time.Since(start).Round(time.Second)}, nil
+	return reading{findings: fs, verdicts: vs, model: model, mark: rd.mark, cost: cost, took: time.Since(start).Round(time.Second)}, nil
 }
 
 // branchPR is the diff of HEAD against base as rate reads a PR: the files
