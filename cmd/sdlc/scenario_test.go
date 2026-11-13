@@ -2490,6 +2490,85 @@ case "$p" in "Check epic"*) echo "$p" > "$WORLD/check-prompt"; echo >> "$WORLD/c
 	}
 }
 
+// sdlc sweep <id> builds only that epic's beads, then checks the epic, or
+// only that bead, and gives a step only to their PRs. Started again after a
+// sweep that held a bead has ended, it takes that bead up from its branch and
+// builds none whose PR is open or merged (R46).
+func TestScenarioSweepOneEpic(t *testing.T) {
+	// the fake builder notes what it was given and closes it
+	const builder = noPlugins + `p=$(cat)
+id=$(echo "$p" | sed -n 's/^Build bead \([^ ]*\).*/\1/p; s/^Check epic \([^ ]*\).*/check \1/p' | head -1)
+echo "$id" >> "$WORLD/built"; echo "$p" > "$WORLD/prompt-${id#check }"
+bd close "${id#check }" >/dev/null
+`
+	setUp := func(t *testing.T) (w *world, other, epic, b string) {
+		t.Helper()
+		w = newWorld(t)
+		_, other = w.epic() // a ready bead under the epic in progress
+		epic = w.bd("create", "Notes", "-t", "epic", "--description", "Goal: y.\nNorth Star measure: m", "--silent")
+		b = w.bd("create", "Note saves", "--parent", epic, "--silent")
+		w.write("gh/pr-list-open", `[]`)
+		w.script("claude", builder)
+		return w, other, epic, b
+	}
+	built := func(w *world) string { got, _ := os.ReadFile(w.dir + "/built"); return string(got) }
+	t.Run("an epic", func(t *testing.T) {
+		w, _, epic, b := setUp(t)
+		got, err := w.sdlc("", "sweep", epic)
+		if err != nil || !strings.HasSuffix(got, "no bead left to build") {
+			t.Fatalf("got %v\n%s", err, got)
+		}
+		if got := built(w); got != b+"\ncheck "+epic+"\n" {
+			t.Errorf("built %q, want %s and then its epic %s checked, nothing else", got, b, epic)
+		}
+	})
+	t.Run("a bead", func(t *testing.T) {
+		w, _, _, b := setUp(t)
+		got, err := w.sdlc("", "sweep", b)
+		if err != nil || !strings.HasSuffix(got, "no bead left to build") || built(w) != b+"\n" {
+			t.Fatalf("built %q, want %s alone; got %v\n%s", built(w), b, err, got)
+		}
+	})
+	t.Run("a bead beside a busy sibling", func(t *testing.T) {
+		w, _, epic, b := setUp(t)
+		busy := w.bd("create", "Note lists", "--parent", epic, "--silent")
+		w.must(w.work, "env", "BEADS_ACTOR=other-session", "bd", "update", busy, "--claim")
+		got, err := w.sdlc("", "sweep", b)
+		if err != nil || !strings.Contains(got, b+" Note saves: skipped, its epic has "+busy+" in progress") || built(w) != "" {
+			t.Fatalf("built %q, want nothing beside %s; got %v\n%s", built(w), busy, err, got)
+		}
+	})
+	t.Run("only its PRs", func(t *testing.T) {
+		w, other, epic, b := setUp(t)
+		w.write("gh/pr-list-open", `[{"number":5,"isDraft":false,"title":"feat: a","headRefName":"`+b+`-note"},{"number":6,"isDraft":false,"title":"feat: b","headRefName":"`+other+`-it"}]`)
+		w.write("gh/pr-view-5", strings.Replace(pull(5, ""), `"feat"`, `"`+b+`-note"`, 1))
+		w.write("gh/pr-view-6", pull(6, ""))
+		w.write("gh/pr-list-merged", `[{"number":7,"title":"feat: c","baseRefName":"main","body":"Closes: `+other+`\n"},{"number":4,"title":"feat: d","baseRefName":"other","body":"Closes: `+other+`\n"}]`)
+		w.write("gh/rating-fails", "") // another epic's PR merged off main is not rated
+		got, err := w.sdlc("", "sweep", epic)
+		if err != nil || !strings.Contains(got, "#5 feat: x: ") || strings.Contains(got, "#6") || strings.Contains(got, "#7") || strings.Contains(got, "#4") || built(w) != "" {
+			t.Fatalf("want a line for #5, none for #6 or the merged #7 and #4, and %s not built while #5 is open; built %q; got %v\n%s", b, built(w), err, got)
+		}
+		if s := w.bd("show", other, "--json"); strings.Contains(s, `"status": "closed"`) {
+			t.Errorf("a sweep of %s closed %s, another epic's bead", epic, other)
+		}
+	})
+	t.Run("started again", func(t *testing.T) {
+		w, _, epic, b := setUp(t)
+		merged := w.bd("create", "Note lists", "--parent", epic, "--silent")
+		w.write("gh/pr-list-merged", `[{"number":7,"title":"feat: note lists","baseRefName":"main","body":"Closes: `+merged+`\n"}]`)
+		w.must(w.work, "env", "BEADS_ACTOR=sweep-999999", "bd", "update", b, "--claim") // a sweep that has ended
+		w.bd("comments", "add", b, "stopped at the time limit, 1 of 2: it changed x.go, kept on "+b+"-note-saves.")
+		got, err := w.sdlc("", "sweep", epic)
+		if err != nil || built(w) != b+"\ncheck "+epic+"\n" {
+			t.Fatalf("built %q, want %s again and not %s, whose PR merged; got %v\n%s", built(w), b, merged, err, got)
+		}
+		if p, _ := os.ReadFile(w.dir + "/prompt-" + b); !strings.Contains(string(p), "An earlier builder was stopped") {
+			t.Errorf("the builder of %s was not told to go on from its branch:\n%s", b, p)
+		}
+	})
+}
+
 // A PR dk merged on GitHub, with no banner since, leaves its bead open; the
 // sweep closes it and does not build it (sdlc-sow.21), even while a session
 // that has gone still holds it (sdlc-4ojl).

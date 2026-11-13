@@ -19,6 +19,7 @@ import (
 // the banner give it, then builds the beads the banner would name, one at a
 // time, and says what it did, one line each (epic sdlc-4w6).
 type Sweep struct {
+	ID      string        `arg:"" optional:"" help:"An epic's id: work only on its beads and their PRs, check the epic once they close, and stop; or a bead's id: only that bead and its PR."`
 	T       time.Duration `name:"time" short:"t" default:"2h" help:"How long the sweep keeps starting beads; 0 merges PRs and builds nothing."`
 	Minutes float64       `default:"90" help:"The longest one builder may run, in minutes."`
 	// Silence is the one place the silence limit is set; tests alone change it.
@@ -59,7 +60,13 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	s.status = newProgress(ctx)
 	s.end, s.full = time.Now().Add(s.T), min(s.Minutes, s.T.Minutes())
 	rounds := s.status.Rounds
-	err = s.sweepPRs(ctx, out, nil, rounds)
+	var only map[int]bool // every PR, for a sweep with no id
+	if s.ID != "" {
+		if only, err = s.scopePRs(ctx); err != nil {
+			return s.stop(out, "", "build stopped: "+err.Error())
+		}
+	}
+	err = s.sweepPRs(ctx, out, only, rounds)
 	if err == nil {
 		err = s.build(ctx, out, rounds)
 	}
@@ -139,6 +146,32 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 	return nil
 }
 
+// scopePRs is the open PRs of the beads a sweep of one id works on
+// (inScope); bd's error when it knows no such bead.
+func (s Sweep) scopePRs(ctx context.Context) (map[int]bool, error) {
+	all, err := allBeads(ctx)
+	if err != nil {
+		return nil, err
+	}
+	in := inScope(all, s.ID)
+	if len(in) == 0 {
+		if err := bdJSON(ctx, &[]bead{}, "show", s.ID); err != nil {
+			return nil, err
+		}
+	}
+	prs, note := openPRs(ctx)
+	if note != "" {
+		return nil, errors.New(note)
+	}
+	only := map[int]bool{}
+	for id := range in {
+		if p := prFor(prs, id); p != nil {
+			only[p.Number] = true
+		}
+	}
+	return only, nil
+}
+
 // handOn runs the sweep on in the newest installed sdlc, with the time it
 // has left, once this copy is old (outdated); it returns only when that
 // cannot run, with why.
@@ -171,7 +204,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			return err
 		}
 		s.Minutes = min(s.Minutes, left.Minutes())
-		closed, err := closeMergedBeads(ctx)
+		closed, err := closeMergedBeads(ctx, s.ID)
 		if err := write(out, strings.Join(append(closed, ""), "\n")); err != nil {
 			return err
 		}
@@ -181,7 +214,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		if job := mainRed(ctx); job != "" {
 			return s.stop(out, "", "no bead built: main is red: "+redMain(job))
 		}
-		b, ok, skipped, err := sweepBead(ctx, tried)
+		b, ok, skipped, err := sweepBead(ctx, tried, s.ID)
 		if err != nil {
 			return s.stop(out, "", "build stopped: "+err.Error())
 		}
