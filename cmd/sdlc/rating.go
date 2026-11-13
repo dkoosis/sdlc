@@ -137,9 +137,11 @@ func rating(ctx context.Context, p pr) (pr, error) {
 // old rating cannot stay current. If GitHub does not take it, p is routed
 // on rate alone.
 func rated(ctx context.Context, p pr) pr {
-	if p, _ = rating(ctx, p); p.Rating != "" {
+	p, err := rating(ctx, p)
+	if p.Rating != "" {
 		return p
 	}
+	p.RatingUnread = err != nil
 	p.Score, p.Unscored = score(ctx, "origin/main", "origin/"+p.Branch)
 	p.Rules, p.Leaf = rules(ctx, "origin/main", "origin/"+p.Branch)
 	p.Paths = repoDKReviews(ctx, "origin/main")

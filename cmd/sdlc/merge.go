@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -93,15 +94,64 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 // readPR reads PR n as merge judges it: its state, its snipe score, its
 // review threads, when Copilot was asked, and how far its head is behind main.
 // A head with no rating is rated, and the rating written on it (rated).
+//
+// It then writes the gate (gateStatus) on the open PR's head, so GitHub's merge
+// button waits for what sdlc merge waits for.
 func readPR(ctx context.Context, n string) (pr, []thread, error) {
-	return readPRWith(ctx, n, rated)
+	p, threads, err := readPRWith(ctx, n, rated)
+	if err == nil && p.State != "CLOSED" && p.State != prMerged {
+		writeGate(ctx, p, threads)
+	}
+	return p, threads, err
+}
+
+// writeGate writes p's gate on its head. A rating that was not read, or a
+// write that fails, leaves the gate as it was, never success; like the
+// rating's own write, a failed one stops nothing else.
+func writeGate(ctx context.Context, p pr, threads []thread) {
+	if p.RatingUnread {
+		return
+	}
+	state, text := gateOf(p, threads)
+	// a status already in that state is not written again: each write is one
+	// more on the head's list, which the rating is read from, newest first
+	if slices.ContainsFunc(p.Checks, func(c check) bool { return c.Context == gateStatus && strings.EqualFold(c.State, state) }) {
+		return
+	}
+	gh, cancel := context.WithTimeout(ctx, 2*sourceWait)
+	defer cancel()
+	_, _ = command(gh, "gh", "api", "repos/{owner}/{repo}/statuses/"+p.Head, "-f", "state="+state, "-f", "context="+gateStatus, "-f", "description="+string([]rune(text)[:min(len([]rune(text)), statusLen)]))
+}
+
+// gateStatus is the commit status that is pending on a PR's head while its
+// review or an answer to a finding is due, and success otherwise. Each repo's
+// main requires it, so no merge path, dk's own included, lands a PR before
+// its review (SPEC.md, R46). A new head has none until sdlc writes one.
+const gateStatus = "sdlc/gate"
+
+// gateOf is the gate's state and text for p, as waitsOn would find it: pending
+// while a review is due or a finding has no reply, success otherwise.
+func gateOf(p pr, threads []thread) (state, text string) {
+	now := time.Now()
+	if b, _, due := awaits(p, benched(now), now); due {
+		if b.name != claude.name {
+			return "pending", "waits for a bot's review"
+		}
+		return "pending", "waits for the Claude review: sdlc review --pr " + strconv.Itoa(p.Number)
+	}
+	for _, t := range threads {
+		if t.unanswered() {
+			return "pending", "waits for an answer to the finding on " + t.Path
+		}
+	}
+	return "success", "no review or answer due"
 }
 
 // readPRWith is readPR, with rate giving the open PR its rating.
 func readPRWith(ctx context.Context, n string, rate func(context.Context, pr) pr) (pr, []thread, error) {
 	var p pr
 	err := ghJSON(ctx, &p, "pr", "view", n, "--json", prFields)
-	if err != nil || p.State != "OPEN" && p.State != "" {
+	if err != nil || p.State != prOpen && p.State != "" {
 		return p, nil, err // a merged or closed PR has no threads to answer and no head to compare
 	}
 	// the four reads after the view need only the view, so they run together

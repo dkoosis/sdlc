@@ -26,6 +26,7 @@ const (
 	stageShip        = "ship" // the stage of a step that ships or merges a PR
 	stagePlan        = "plan"
 	stageTest        = "test"
+	prOpen           = "OPEN"   // a PR's state on GitHub while it is open
 	prMerged         = "MERGED" // a PR's state on GitHub once it merged
 )
 

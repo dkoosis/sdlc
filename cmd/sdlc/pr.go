@@ -63,6 +63,9 @@ type pr struct {
 	// Unreplayed is a bead it closes whose replay has no met reading at its
 	// head, "" for none (unreplayed).
 	Unreplayed string `json:"-"`
+	// RatingUnread is true when the head's rating exists but GitHub did not
+	// give it, so the gate is not written.
+	RatingUnread bool `json:"-"`
 	// Threads is the PR's review threads: the banner reads them only for
 	// the PR it would merge (readThreads).
 	Threads []thread `json:"-"`
@@ -92,11 +95,14 @@ type check struct {
 // no checks yet is running: main requires the check job. A run that a newer
 // run of the same check replaced is not read: GitHub cancels the first of
 // two runs started together, and a re-run answers a failure. The rating
-// (ratingStatus) is not a check: a PR that has only it is still running.
+// (ratingStatus) and the gate (gateStatus) are not checks: a PR that has only
+// them is still running, and a pending gate does not make it so.
 func (p pr) ci() string {
-	running := !slices.ContainsFunc(p.Checks, func(c check) bool { return c.Context != ratingStatus })
+	notCI := func(c check) bool { return c.Context == ratingStatus || c.Context == gateStatus }
+	running := !slices.ContainsFunc(p.Checks, func(c check) bool { return !notCI(c) })
 	for _, c := range p.Checks {
 		switch {
+		case notCI(c):
 		case c.Name != "" && slices.ContainsFunc(p.Checks, func(o check) bool { return o.Name == c.Name && o.StartedAt > c.StartedAt }):
 		case slices.Contains([]string{"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"}, c.Conclusion),
 			c.State == "FAILURE", c.State == "ERROR":
@@ -164,7 +170,7 @@ func beadPR(ctx context.Context, b bead, since time.Time) (p *pr, unread string)
 		case prFor(found[i:i+1], b.ID) == nil:
 		case q.State == prMerged && !q.MergedAt.Before(since.Truncate(time.Second)): // GitHub gives whole seconds
 			return q, ""
-		case q.State == "OPEN" && p == nil:
+		case q.State == prOpen && p == nil:
 			p = q
 		}
 	}
@@ -208,7 +214,7 @@ func elsewherePRs(ctx context.Context) ([]pr, error) {
 		return nil, errors.New("PRs in other repos unavailable: " + why(gh, err))
 	}
 	for i := range prs {
-		prs[i].State = "OPEN"
+		prs[i].State = prOpen
 	}
 	return prs, nil
 }

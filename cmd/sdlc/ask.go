@@ -31,7 +31,11 @@ func rateHead(ctx context.Context, branch string) (pr, error) {
 		var p pr
 		err := ghJSON(poll, &p, "pr", "view", branch, "--json", prFields)
 		if err == nil && p.Head == head {
-			return rated(ctx, p), nil
+			p = rated(ctx, p)
+			if threads, err := prThreads(ctx, strconv.Itoa(p.Number)); err == nil {
+				writeGate(ctx, p, threads) // a PR rated none has its gate success now
+			}
+			return p, nil
 		}
 		if poll.Err() == nil {
 			last = err
@@ -112,6 +116,7 @@ func postRead(ctx context.Context, p pr, name string, rd reading) string {
 	if err := postReview(ctx, p, rd); err != nil {
 		return "not posted, " + name + "'s review: " + err.Error() + "; the next sweep, or sdlc review --pr " + n + ", tries again\n"
 	}
+	_, _, _ = readPR(ctx, n) // writes the gate again, now the review is on it
 	return rd.String() + ", posted on #" + n + "\n"
 }
 
