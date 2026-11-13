@@ -162,19 +162,9 @@ func stillRunning(ctx context.Context, root string) string {
 		fmt.Fprintf(&out, "still running: sdlc sweep %s%s: stop it or say why it runs on\n", who(p.PID), on)
 	}
 	list, _ := command(ctx, "git", "worktree", "list", "--porcelain")
-	for block := range strings.SplitSeq(list, "\n\n") {
-		var wt, reason string
-		for line := range strings.Lines(block) {
-			k, v, _ := strings.Cut(strings.TrimSpace(line), " ")
-			switch k {
-			case "worktree":
-				wt = v
-			case "locked":
-				reason = v
-			}
-		}
-		if pid, ok := lockPid(reason); ok && wt != root && alive(pid) {
-			fmt.Fprintf(&out, "still running: %s %s: stop it or say why it runs on\n", wt, who(pid))
+	for _, wt := range worktrees(list) {
+		if pid, ok := lockPid(wt.reason); ok && wt.path != root && alive(pid) {
+			fmt.Fprintf(&out, "still running: %s %s: stop it or say why it runs on\n", wt.path, who(pid))
 		}
 	}
 	return out.String()
