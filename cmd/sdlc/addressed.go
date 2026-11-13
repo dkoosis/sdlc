@@ -169,7 +169,10 @@ const (
 // prePushBy is who wrote the line of the Pre-push review section in m, a match
 // of prePush.
 func prePushBy(m []string) string {
-	if by, _, _ := strings.Cut(m[0], ","); !slices.Contains([]string{"haiku", "sonnet", "opus"}, strings.TrimSuffix(by, proofMark)) { // a line on a model not Claude's is the second read's
+	// a line on a model not Claude's is the second read's; Claude's are
+	// reviewModels', and sonnet, which read before them
+	claude := append(slices.Collect(maps.Values(reviewModels)), "sonnet")
+	if by, _, _ := strings.Cut(m[0], ","); !slices.Contains(claude, strings.TrimSuffix(by, proofMark)) {
 		return by
 	}
 	if m[1] != "" {
