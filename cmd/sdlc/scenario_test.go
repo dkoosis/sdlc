@@ -529,8 +529,14 @@ func TestScenarioBannerFromPage(t *testing.T) {
 	if strings.Contains(shown, "Next (") {
 		t.Errorf("a page has no stage:\n%s", shown)
 	}
-	if shown, _, _ := hook(repo); !strings.Contains(shown, "★ the app twin star\n") || strings.Contains(shown, "▶") {
-		t.Errorf("a repo with a twin and no Next line: want its ★ and no ▶ line:\n%s", shown)
+	// the context, not dk's banner, gets the page's read-first links, each a
+	// file under the vault, and what dk owes (R50)
+	if !strings.HasSuffix(agent, acmeNotes(w.dir+"/vault")) || strings.Contains(shown, "Read first") || strings.Contains(shown, "logo") {
+		t.Errorf("a page with a Before you act section: want its links and Owed line in context only:\n%s\ncontext:\n%s", shown, agent)
+	}
+	// a page with neither adds nothing
+	if shown, agent, _ := hook(repo); !strings.Contains(shown, "★ the app twin star\n") || strings.Contains(shown, "▶") || strings.Contains(agent, "Read first") || strings.Contains(agent, "Owed") {
+		t.Errorf("a repo with a twin and no Next line: want its ★ and no ▶ line:\n%s\ncontext:\n%s", shown, agent)
 	}
 	w.write("pages"+repo+".json", fmt.Sprintf(bareLines, w.dir+"/vault/projects/acme/app/_index.md"))
 	if shown, _, _ := hook(repo); !strings.Contains(shown, "★ north star missing!\n") || !strings.Contains(shown, "ship the app") {
@@ -550,6 +556,16 @@ func TestScenarioBannerFromPage(t *testing.T) {
 		}
 		w.env = w.env[:len(w.env)-1]
 	}
+}
+
+// acmeNotes is what the context gets from acmeLines' page beside the
+// report: its read-first links, under the vault, and what dk owes.
+func acmeNotes(vault string) string {
+	return "\nRead first, as the subject's page says:\n" +
+		"- the brief: " + vault + "/projects/acme/brief.md\n" +
+		"- who is who: " + vault + "/projects/acme/people.md\n" +
+		"- the board: https://example.com/b\n" +
+		"Owed by dk (2026-11-09): the logo files\n"
 }
 
 // A PR dk merged on GitHub leaves its bead open; the report closes it,
@@ -4220,13 +4236,19 @@ func TestScenarioBannerAsideForAgent(t *testing.T) {
 	w.must(w.dir+"/held", "git", "commit", "-q", "--allow-empty", "-m", "built, not shipped")
 	bot := "cubic benched until 2999-10-23 (monthly limit): it resumes then, or sooner with flex capacity or credits on its plan at https://www.cubic.dev/settings/billing"
 	held := "Not shipped: " + w.dir + "/held on held"
+	// the repo's page has read-first links: the context gets the whole report, then them (R50)
+	w.write("pages"+w.work+".json", fmt.Sprintf(acmeLines, w.dir+"/vault/projects/acme/_index.md"))
+	ago := regexp.MustCompile(`last commit [^.]* ago`) // the clock moves between the two runs
 	for _, at := range []string{"first", "again"} {
 		shown, agent := w.hook()
-		if strings.Contains(shown, "cubic") || strings.Contains(shown, "besides main") {
-			t.Errorf("%s: dk's banner names a bot or a leftover:\n%s", at, shown)
+		if strings.Contains(shown, "cubic") || strings.Contains(shown, "besides main") || strings.Contains(shown, "Read first") {
+			t.Errorf("%s: dk's banner names a bot, a leftover or the page's links:\n%s", at, shown)
 		}
 		if !strings.Contains(agent, bot) || !strings.Contains(agent, held) {
 			t.Errorf("%s: the context lacks the bot or the worktree:\n%s\nwant %q and %q", at, agent, bot, held)
+		}
+		if report, _ := w.sdlc(""); !strings.HasPrefix(ago.ReplaceAllString(agent, ""), ago.ReplaceAllString(report, "")) || !strings.HasSuffix(agent, acmeNotes(w.dir+"/vault")) {
+			t.Errorf("%s: want the whole report, then the page's links:\n%s\nreport:\n%s", at, agent, report)
 		}
 	}
 	if _, err := os.Stat(w.dir + "/state/sdlc/seen.tsv"); !os.IsNotExist(err) {

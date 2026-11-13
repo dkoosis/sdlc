@@ -90,7 +90,7 @@ func run(ctx context.Context, cli CLI, out io.Writer) error {
 		if unread() {
 			return nil
 		}
-		return pageHook(ctx, out)
+		return pageHook(ctx, cli.Vault, out)
 	}
 	root, err := repoRoot(ctx)
 	if err != nil {
@@ -158,7 +158,8 @@ func hook(out io.Writer, wait time.Duration, report func() (shown, agent string,
 
 // reports is the banner dk sees, short at session start and whole on
 // demand, and the plain one, with the daily brief's instruction at the
-// vault root, that goes into the session's context.
+// vault root and the page's notes (pageNotes), that goes into the session's
+// context.
 func reports(ctx context.Context, cli CLI, root string) (shown, agent string, err error) {
 	var star link
 	var page string
@@ -178,6 +179,8 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 		recap <- lastRecap(transcripts(os.Getenv("HOME"), dir), session(in)) // the session's own recaps are not shown
 	}()
 	go func() { width <- termWidth(ctx) }()
+	notes := make(chan string, 1)
+	go func() { p, _ := readPage(ctx, root); notes <- pageNotes(p, cli.Vault) }()
 	v, err := report(ctx, star)
 	if err != nil {
 		return "", "", err
@@ -188,6 +191,7 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 		v.next, v.then = step{}, step{} // the morning is dk's, not bd's
 	}
 	agent = banner(v, plain, 80) + page // the rules changed are dk's to read, not the agent's
+	agent += <-notes
 	repo, _ := commonDir(ctx)
 	tip, _ := command(ctx, "git", "rev-parse", "origin/main")
 	var unread error // a failed read of the rules keeps them for the next banner

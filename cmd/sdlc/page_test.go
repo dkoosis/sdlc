@@ -6,14 +6,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
 // The pages the scenarios' mnemd answers with, as the real mnemd page-lines
 // prints them for acmeIndex and twinIndex, a %s for the page's path.
 const (
-	acmeIndex = "---\nid: abc123abc123\n---\n# Acme\n★ Acme ships its draft\n\n## Now\n- **Next** (2026-11-10): send Acme the draft\n"
-	acmeLines = `{"id":"abc123abc123","path":"%s","star":{"text":"Acme ships its draft"},"next":{"date":"2026-11-10","text":"send Acme the draft"}}`
+	acmeIndex = "---\nid: abc123abc123\n---\n# Acme\n★ Acme ships its draft\n\n## Now\n- **Next** (2026-11-10): send Acme the draft\n- **Owed by dk** (2026-11-09): the logo files\n\n" +
+		"## Before you act\n- **Read first**: [the brief](projects/acme/brief.md), then [[projects/acme/people|who is who]] and [the board](https://example.com/b).\n"
+	acmeLines = `{"id":"abc123abc123","path":"%s","star":{"text":"Acme ships its draft"},"next":{"date":"2026-11-10","text":"send Acme the draft"},` +
+		`"owed":{"date":"2026-11-09","text":"the logo files"},"readFirst":[{"text":"the brief","target":"projects/acme/brief.md"},` +
+		`{"text":"who is who","target":"projects/acme/people"},{"text":"the board","target":"https://example.com/b"}]}`
 	twinIndex = "---\nid: def456def456\n---\n# App\n★ the app twin star\n"
 	twinLines = `{"id":"def456def456","path":"%s","star":{"text":"the app twin star"}}`
 	// a page not yet rewritten has a Goal bullet for its star; one with neither has none
@@ -29,8 +33,9 @@ const (
 // folder two below a page gets that page, a repo with a twin folder gets
 // the twin's, and a folder with no page at or above it, up to the vault
 // root, gets {}. A page with a Goal bullet and no ★ line gets the bullet as
-// its star, and one with neither gets no star, and an empty page its path. CI installs no mnemd, so
-// there it is skipped.
+// its star, and one with neither gets no star, and an empty page its path.
+// A page's Owed by dk line and its Read first links, a wikilink's target
+// with no .md, come whole. CI installs no mnemd, so there it is skipped.
 func TestPageLinesContract(t *testing.T) {
 	mnemd, err := exec.LookPath("mnemd")
 	if err != nil {
@@ -68,7 +73,7 @@ func TestPageLinesContract(t *testing.T) {
 			err = json.Unmarshal(out, &got)
 		}
 		must(t, json.Unmarshal([]byte(c.want), &want))
-		if err != nil || got != want {
+		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("mnemd page-lines %s = %v %s, want the fake's %s", c.folder, err, out, c.want)
 		}
 	}
