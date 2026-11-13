@@ -293,7 +293,7 @@ Bots take turns by PR number among those that qualify, and a bot asked keeps the
 
 So that: "cost": each PR gets one reviewer, the best free for its rating.
 
-Check: `TestScenarioMergeWaitsForClaude`, `TestReviewer`, `TestScenarioShipPostsClaudeReview`, `TestScenarioBannerAsideForAgent`, `TestScenarioSweepAnswersFindings`, `TestScenarioSweep`, `TestScenarioSweepAsksCopilot`, `TestScenarioSweepPassesOverSilentCopilot` and `TestScenarioSweepPassesOverSilentBot`.
+Check: `TestScenarioGate` (the Claude review and its finding waited for), `TestReviewer`, `TestScenarioShipPostsClaudeReview`, `TestScenarioBannerAsideForAgent`, `TestScenarioSweepAnswersFindings`, `TestScenarioSweep`, `TestScenarioSweepAsksCopilot`, `TestScenarioSweepPassesOverSilentCopilot` and `TestScenarioSweepPassesOverSilentBot`.
 
 **R36.** `sdlc --outcomes` MUST show the rework rate by rating and, for each reviewer, one line over one window, the last 20 merged PRs it reviewed: its addressed rate, cost per addressed finding and escape ratio, all over the same reviewed PRs. The reviewer block MUST state that window once, in a header line, and each line MUST print its own count of PRs. A line on fewer than 10 PRs MUST say "too few to judge" in place of its figures. Each line MUST name the path the reviews came by (github-app, cli or harness, read from the pre-push line and the Claude review's first line; unrecorded on an older line), and a reviewer whose window holds more than one path MUST get a line for each. A PR merged without the reviewer its rating called for, because none was free, MUST get a one-line note saying so.
 
@@ -359,7 +359,7 @@ Check: `TestUnneededAsks` sees a bare "yes" after a recommendation counted and a
 
 So that: "rework": a review's findings are answered before the merge, not after it in a second PR.
 
-Check: `TestScenarioGate` for the pending and success states, a new head and the failed reads and write, `TestScenarioGateAtRatingTime` for a PR rated none as ship rates it, `TestScenarioGateNamesTheBotsTurn` for a paid bot's turn, `TestScenarioGateWrittenOnce` for a gate not written again in its state, `TestScenarioSweepPostsClaudeReview` for the rewrite after a post, and `TestPRNext` for a pending gate that is not CI running.
+Check: `TestScenarioGate` for the pending and success states, a new head, the failed reads and write, a paid bot's turn and a gate not written again in its state, `TestScenarioGateAtRatingTime` for a PR rated none as ship rates it, `TestScenarioSweepPostsClaudeReview` for the rewrite after a post, and `TestPRNext` for a pending gate that is not CI running.
 
 ### Working while dk is away
 
