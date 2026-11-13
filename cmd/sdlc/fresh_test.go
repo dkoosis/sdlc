@@ -195,7 +195,7 @@ func TestConsultContract(t *testing.T) {
 		argv  []string
 		wants []string
 	}{
-		{[]string{"--job", "pre-push", "--agent", "gemini", "--base", "origin/main"}, nil},
+		{[]string{"--job", "pre-push", "--base", "origin/main"}, nil},
 		{r.consultArgv("haiku", prompt)[1:], []string{"## The output", "This skill's references/findings.md:", "The base is origin/main. The branch is x.", "- " + last, "Take every step before you answer"}},
 	} {
 		cmd := exec.Command(consult, append(tt.argv, "--dry-run")...)

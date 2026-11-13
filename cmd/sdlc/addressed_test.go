@@ -49,6 +49,7 @@ func TestAddressed(t *testing.T) {
 	add(20, 29, pr{Body: "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 3 findings, 2 fixed, 1 declined\n- declined P1 cmd/x.go:2 leaks: no\n"})
 	add(30, 39, pr{Body: "Did it.\n\n## Pre-push review\n\nopus+test, $1.00: 3 findings, 2 fixed, 0 declined, 2 with a failing test, via cli\n"})
 	add(40, 40, pr{Body: "Did it.\n\n## Pre-push review\n\ngemini, $0.50: 0 findings, 0 fixed, 0 declined, via cli\n"})
+	add(44, 44, pr{Body: "Did it.\n\n## Pre-push review\n\ngpt-6.1-sol, $0.20: 1 findings, 1 fixed, 0 declined, via cli\n"})
 	add(41, 41, pr{Reviews: review("copilot-pull-request-reviewer", "", oct)})
 	add(42, 42, pr{Reviews: review("dkoosis", "Review: claude/sonnet via cli\n\n1 findings, each on its line", oct)})
 	add(43, 43, pr{Reviews: review("dkoosis", "Review: claude/sonnet\n\nnone found", oct)})
@@ -80,6 +81,7 @@ func TestAddressed(t *testing.T) {
 		"cubic via github-app, on 10 PRs (#1 to #10): 3 findings, 1 addressed (33%), 1 declined, $40.00 per addressed finding; escape ratio 1 addressed of 3, 2 escaped\n" +
 		"dkoosis via unrecorded, on 1 PRs: too few to judge\n" +
 		"gemini via cli, on 1 PRs: too few to judge\n" +
+		"gpt-6.1-sol via cli, on 1 PRs: too few to judge\n" +
 		"pre-push via cli, on 9 PRs: too few to judge\n" +
 		"pre-push via unrecorded, on 10 PRs (#20 to #29): 30 findings, 20 addressed (67%), 10 declined, $0.12 per addressed finding; escape ratio 20 addressed of 20, 0 escaped\n" +
 		"pre-push+test via cli, on 10 PRs (#30 to #39): 30 findings, 20 addressed (67%), 0 declined, $0.50 per addressed finding, 20 with a failing test; escape ratio 20 addressed of 21, 1 escaped\n"
