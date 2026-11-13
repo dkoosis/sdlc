@@ -559,12 +559,14 @@ func TestScenarioBannerFromPage(t *testing.T) {
 }
 
 // acmeNotes is what the context gets from acmeLines' page beside the
-// report: its read-first links, under the vault, and what dk owes.
+// report: its read-first links, under the vault or on the page itself, and
+// what dk owes.
 func acmeNotes(vault string) string {
 	return "\nRead first, as the subject's page says:\n" +
 		"- the brief: " + vault + "/projects/acme/brief.md\n" +
 		"- who is who: " + vault + "/projects/acme/people.md\n" +
 		"- the board: https://example.com/b\n" +
+		"- the scope: " + vault + "/projects/acme/_index.md\n" +
 		"Owed by dk (2026-11-09): the logo files\n"
 }
 

@@ -73,12 +73,15 @@ func pageNotes(p subject, vault string) string {
 		b.WriteString("\nRead first, as the subject's page says:\n")
 	}
 	for _, l := range p.ReadFirst {
-		target := l.Target
-		if !strings.Contains(target, "://") {
-			target, _, _ = strings.Cut(target, "#") // a heading is not part of the file's name
-			if filepath.Ext(target) == "" {
-				target += ".md" // a wikilink names its nug without .md
-			}
+		target, _, _ := strings.Cut(l.Target, "#") // a heading is not part of the file's name
+		switch {
+		case strings.Contains(l.Target, "://"):
+			target = l.Target
+		case target == "":
+			target = p.Path // a heading on the page itself
+		case filepath.Ext(target) == "":
+			target = filepath.Join(vault, target+".md") // a wikilink names its nug without .md
+		default:
 			target = filepath.Join(vault, target)
 		}
 		fmt.Fprintf(&b, "- %s: %s\n", l.Text, target)
