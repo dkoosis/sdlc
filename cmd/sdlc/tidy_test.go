@@ -18,14 +18,7 @@ func TestTidy(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	root, _ := filepath.EvalSymlinks(t.TempDir())
-	git := func(dir string, args ...string) string {
-		t.Helper()
-		out, err := command(ctx, "git", append([]string{"-C", dir, "-c", "user.email=a@b", "-c", "user.name=a", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"}, args...)...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return out
-	}
+	git := func(dir string, args ...string) string { return gitIn(t, dir, args...) }
 	origin, work := root+"/origin.git", root+"/work"
 	git(root, "init", "-q", "--bare", "-b", "main", origin)
 	git(root, "clone", "-q", origin, work)
@@ -119,14 +112,7 @@ func TestTidySavesWorkOfDoneWorktrees(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	root, _ := filepath.EvalSymlinks(t.TempDir())
-	git := func(dir string, args ...string) string {
-		t.Helper()
-		out, err := command(ctx, "git", append([]string{"-C", dir, "-c", "user.email=a@b", "-c", "user.name=a", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"}, args...)...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return out
-	}
+	git := func(dir string, args ...string) string { return gitIn(t, dir, args...) }
 	origin, work := root+"/origin.git", root+"/work"
 	git(root, "init", "-q", "--bare", "-b", "main", origin)
 	git(root, "clone", "-q", origin, work)

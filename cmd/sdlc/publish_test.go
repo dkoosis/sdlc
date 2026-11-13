@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -48,12 +47,7 @@ func TestTouched(t *testing.T) {
 // that is not a clone (claude-plugins-official is a snapshot) is claude's.
 func TestBehind(t *testing.T) {
 	t.Parallel()
-	git := func(dir string, args ...string) {
-		t.Helper()
-		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
+	git := func(dir string, args ...string) { gitIn(t, dir, args...) }
 	origin, clone, snapshot := t.TempDir(), t.TempDir(), t.TempDir()
 	git(origin, "init", "-q")
 	git(origin, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--no-verify", "--allow-empty", "-m", "one")

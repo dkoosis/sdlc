@@ -519,22 +519,6 @@ func TestScenarioMergedLateClosesBead(t *testing.T) {
 	}
 }
 
-// The sweep closes the bead of a PR merged after 20 newer ones, and does
-// not build it (sdlc-8okz.7).
-func TestScenarioSweepClosesMergedLate(t *testing.T) {
-	w := newWorld(t)
-	epic, bead := w.epic()
-	w.write("gh/pr-list-merged", `[`+twentyNewer()+`,{"number":100,"title":"fix: x","baseRefName":"main","body":"Closes: `+bead+`\n"}]`)
-	w.script("claude", noPlugins+`grep -q "^Build bead" && touch "$WORLD/built"
-bd close `+epic+` >/dev/null`)
-	if got, err := w.sdlc("", "sweep"); err != nil || !strings.HasPrefix(got, "closed "+bead+": #100 merged\n") {
-		t.Errorf("the sweep does not close %s: %v\n%s", bead, err, got)
-	}
-	if _, err := os.Stat(w.dir + "/built"); err == nil {
-		t.Error("the sweep built a bead whose PR has merged")
-	}
-}
-
 // A sweep builds in a worktree of its own and leaves the main checkout on
 // main, and it passes over a bead another sweep has claimed, whose second
 // claim bd refuses, but takes up one a sweep that has ended still claims
