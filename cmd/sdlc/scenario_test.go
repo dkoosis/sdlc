@@ -3815,7 +3815,7 @@ func TestScenarioWrap(t *testing.T) {
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "added")
 	got, err := w.sdlc("", "wrap")
-	if err != nil || !strings.HasPrefix(got, "wrap, since 2026-01-02T03:04:05Z\nbd lint: no open beads\n") || !strings.Contains(got, "added.go: Added") {
+	if err != nil || !strings.HasPrefix(got, "wrap, since 2026-01-02T03:04:05Z\nbd lint: no epic is in progress\n") || !strings.Contains(got, "added.go: Added") {
 		t.Fatalf("no epic: got %v\n%s", err, got)
 	}
 	w.write("work/sub/.keep", "")

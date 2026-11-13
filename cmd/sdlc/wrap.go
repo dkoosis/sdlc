@@ -497,6 +497,9 @@ func readGate(ctx context.Context, s state, since string) (gate, error) {
 		ids[i] = b.ID
 	}
 	g.lint = "no open beads"
+	if s.epic.ID == "" {
+		g.lint = "no epic is in progress" // wrap lints only the beads of the epic being built
+	}
 	if len(ids) > 0 {
 		out, _ := exec.CommandContext(ctx, "bd", append([]string{"lint"}, ids...)...).CombinedOutput() //nolint:gosec // ids come from bd's own list
 		g.lint = strings.TrimSpace(string(out))
