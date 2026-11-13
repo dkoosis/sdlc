@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -112,6 +113,11 @@ func writeGate(ctx context.Context, p pr, threads []thread) {
 		return
 	}
 	state, text := gateOf(p, threads)
+	// a status already in that state is not written again: each write is one
+	// more on the head's list, which the rating is read from, newest first
+	if slices.ContainsFunc(p.Checks, func(c check) bool { return c.Context == gateStatus && strings.EqualFold(c.State, state) }) {
+		return
+	}
 	gh, cancel := context.WithTimeout(ctx, 2*sourceWait)
 	defer cancel()
 	_, _ = command(gh, "gh", "api", "repos/{owner}/{repo}/statuses/"+p.Head, "-f", "state="+state, "-f", "context="+gateStatus, "-f", "description="+string([]rune(text)[:min(len([]rune(text)), statusLen)]))

@@ -151,3 +151,19 @@ func TestScenarioGateNamesTheBotsTurn(t *testing.T) {
 		t.Errorf("the gate on a bot's turn: %q", gate)
 	}
 }
+
+// A gate already in the state it should be in is not written again, so
+// repeated sweeps do not push the rating off the head's status list.
+func TestScenarioGateWrittenOnce(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch()
+	w.git("push", "-q", "origin", "feat:main")
+	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
+	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
+	w.write("gh/pr-view-7", `{"number":7,"title":"feat: x","headRefName":"feat","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"},{"context":"sdlc/gate","state":"PENDING"}],"files":[{"path":"cmd/x.go","additions":10}],"body":"","headRefOid":"aaa"}`)
+	_, _ = w.sdlc("", "merge", "7")
+	if strings.Contains(w.calls(), "context=sdlc/gate") {
+		t.Errorf("a pending gate on a PR still waiting for its review was written again:\n%s", w.calls())
+	}
+}

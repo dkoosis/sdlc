@@ -360,7 +360,7 @@ Check: `TestUnneededAsks` sees a bare "yes" after a recommendation counted and a
 
 So that: "rework": a review's findings are answered before the merge, not after it in a second PR.
 
-Check: `TestScenarioGate` for the pending and success states, a new head and the failed reads and write, `TestScenarioGateAtRatingTime` for a PR rated none as ship rates it, `TestScenarioGateNamesTheBotsTurn` for a paid bot's turn, `TestScenarioSweepPostsClaudeReview` for the rewrite after a post, and `TestPRNext` for a pending gate that is not CI running.
+Check: `TestScenarioGate` for the pending and success states, a new head and the failed reads and write, `TestScenarioGateAtRatingTime` for a PR rated none as ship rates it, `TestScenarioGateNamesTheBotsTurn` for a paid bot's turn, `TestScenarioGateWrittenOnce` for a gate not written again in its state, `TestScenarioSweepPostsClaudeReview` for the rewrite after a post, and `TestPRNext` for a pending gate that is not CI running.
 
 ### Working while dk is away
 
