@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -59,6 +61,11 @@ var reviewModels = map[string]string{"low": "haiku", "medium": "opus", "high": "
 const reviewTools = "Read,Grep,Glob,Bash(git diff *),Bash(git log *),Bash(git show *)," +
 	"Bash(gh pr diff *),Bash(gh pr view *),Bash(gh pr list *),Bash(bd show *),Bash(mnemd recall *)," +
 	"Bash(snipe impact *),Bash(snipe callers *),Bash(snipe tests *),Bash(snipe pack *),Bash(snipe pkg *)"
+
+// reviewDeny is refused whatever reviewTools allows: git diff, log and show
+// write any path given --output, which their wildcards let through. A read
+// through dispatch gets dispatch's own deny; each claude -p read passes this.
+const reviewDeny = "Bash(git * --output*)"
 
 // proofTools is what a read in the scratch copy at dir may run beyond
 // reviewTools: go test, and edits under dir alone, which also cover Write (read
@@ -312,34 +319,53 @@ func (r Review) model(level string) string {
 }
 
 // read runs the reviewer on model on the diff of HEAD against r.Base, and
-// returns what it found: a PR's review takes the model its rating names.
+// returns what it found: a PR's review takes the model its rating names. It
+// reads through dispatch, as Gemini does, except in a scratch copy.
 func (r Review) read(ctx context.Context, model string) (reading, error) {
-	tmp, err := os.MkdirTemp("", "sdlc-review-")
+	ctx, cancel := context.WithTimeout(ctx, reviewWait)
+	defer cancel()
+	prompt, err := r.prompt(ctx)
 	if err != nil {
 		return reading{}, err
 	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	if err := os.CopyFS(tmp, sdlc.ReviewSkill); err != nil {
-		return reading{}, fmt.Errorf("no review skill: %w", err)
+	rd := reader{name: claude.name, model: model, mark: claudeMark, ext: ".log"}
+	if r.scratch == "" {
+		rd.argv, rd.answer = r.consultArgv(model, prompt), consulted(0)
+		return r.readBy(ctx, rd)
 	}
-	skill := filepath.Join(tmp, "skills", "review")
-	text, err := os.ReadFile(filepath.Join(skill, "SKILL.md"))
-	if err != nil {
-		return reading{}, fmt.Errorf("no review skill: %w", err)
-	}
-	ctx, cancel := context.WithTimeout(ctx, reviewWait)
-	defer cancel()
+	// claude -p, not dispatch: dispatch's reads are read-only, and this one writes tests and runs go test in its scratch copy
 	settings, err := sdlcOnly(ctx)
 	if err != nil {
 		return reading{}, err
 	}
-	tools, allowed := "Read,Grep,Glob,Bash", reviewTools
-	if r.scratch != "" {
-		tools, allowed = tools+",Edit,Write", proofTools(r.scratch)
+	rd.argv = []string{"claude", "-p", "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob,Bash,Edit,Write", "--allowedTools", proofTools(r.scratch), "--disallowedTools", reviewDeny,
+		"--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", settings, "--model", model}
+	rd.in, rd.answer = prompt, func(stream io.Reader) (string, float64) {
+		_, result, cost := narrate(stream, io.Discard)
+		return result, cost
 	}
-	argv := []string{"claude", "-p", "--permission-mode", "dontAsk", "--tools", tools, "--allowedTools", allowed,
-		"--add-dir", skill, "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", settings, "--model", model}
-	prompt := string(text) + "\nThis skill's folder is " + skill + ". The base is " + r.Base + "."
+	return r.readBy(ctx, rd)
+}
+
+// consultArgv is the read through dispatch on model: the pre-push job, with
+// prompt as its task.
+func (r Review) consultArgv(model, prompt string) []string {
+	return []string{consultScript(), "--job", "pre-push", "--agent", claude.name, "--model", model, "--base", r.Base, "--allowed-tools", reviewTools, prompt}
+}
+
+// prompt is what the reviewer is told: the review skill and its findings.md,
+// the base and branch, the project's terms, what an earlier read found, its
+// scratch copy and the clauses to judge.
+func (r Review) prompt(ctx context.Context) (string, error) {
+	text, err := fs.ReadFile(sdlc.ReviewSkill, "skills/review/SKILL.md")
+	if err != nil {
+		return "", fmt.Errorf("no review skill: %w", err)
+	}
+	refs, err := fs.ReadFile(sdlc.ReviewSkill, "skills/review/references/findings.md")
+	if err != nil {
+		return "", fmt.Errorf("no review skill: %w", err)
+	}
+	prompt := string(text) + "\nThis skill's references/findings.md:\n\n" + string(refs) + "\nThe base is " + r.Base + "."
 	if r.branch != "" {
 		prompt += " The branch is " + r.branch + "."
 	}
@@ -351,10 +377,38 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 	if len(r.clauses) > 0 {
 		prompt += "make check has passed at HEAD. Judge each of these acceptance clauses (Each clause):\n- " + strings.Join(r.clauses, "\n- ") + "\n"
 	}
-	return r.readBy(ctx, reader{name: claude.name, model: model, mark: claudeMark, ext: ".log", argv: argv, in: prompt, answer: func(stream io.Reader) (string, float64) {
-		_, result, cost := narrate(stream, io.Discard)
-		return result, cost
-	}})
+	return prompt, nil
+}
+
+// consultScript is dispatch's consult.sh, where the cc-plugins marketplace installs it.
+func consultScript() string {
+	return cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), os.Getenv("HOME")+"/.claude") + "/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh"
+}
+
+// colorCode is an ANSI color or style sequence, as emit prints under FORCE_COLOR.
+var colorCode = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+// consulted reads consult.sh's output: all of it is the answer, whose JSON
+// lines findings reads. Its cost is the cost_usd in the meta.json of the run
+// directory its closing line names ("→ <dir>", any color codes stripped), else estimate. Output with no
+// text reached no reader: "" and 0.
+func consulted(estimate float64) func(io.Reader) (string, float64) {
+	return func(out io.Reader) (string, float64) {
+		b, _ := io.ReadAll(out)
+		if strings.TrimSpace(string(b)) == "" {
+			return "", 0
+		}
+		cost := estimate
+		for line := range strings.Lines(string(b)) {
+			var m struct {
+				Cost *float64 `json:"cost_usd"`
+			}
+			if dir, ok := strings.CutPrefix(strings.TrimSpace(colorCode.ReplaceAllString(line, "")), "→ "); ok && readJSON(filepath.Join(dir, "meta.json"), &m) == nil && m.Cost != nil {
+				cost = *m.Cost
+			}
+		}
+		return string(b), cost
+	}
 }
 
 // readBy runs rd on the diff in r.dir and returns what it found: an error
@@ -453,7 +507,7 @@ func simplify(ctx context.Context, base, branch string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, reviewWait)
 	defer cancel()
-	argv := []string{"claude", "-p", "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", reviewTools,
+	argv := []string{"claude", "-p", "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", reviewTools, "--disallowedTools", reviewDeny,
 		"--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", settings, "--model", "haiku"}
 	log := reviewPath(branch, ".simplify-haiku.log")
 	f, err := os.Create(log)

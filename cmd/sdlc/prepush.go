@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"slices"
 	"strings"
@@ -100,15 +99,9 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 	if lvl, _, _ := strings.Cut(rd.rating, ":"); (lvl == levelMedium || lvl == levelHigh) && (!st.Gemini || unread) {
 		gctx, cancel := context.WithTimeout(ctx, reviewWait)
 		defer cancel()
-		consult := cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), os.Getenv("HOME")+"/.claude") + "/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh"
-		g, err := r.readBy(gctx, reader{name: geminiName, model: geminiName, ext: ".gemini", argv: []string{consult, "--job", "pre-push", "--agent", "gemini", "--base", r.Base}, answer: func(out io.Reader) (string, float64) {
-			b, _ := io.ReadAll(out)
-			if strings.TrimSpace(string(b)) == "" { // consult that never started, or stopped before it printed, reached no Gemini
-				return "", 0
-			}
-			return string(b), 0.50 // an estimate: consult reports no cost
-		}})
-		st.Modes[geminiName] = &modeReads{Spent: g.cost + cmp.Or(st.Modes[geminiName], &modeReads{}).Spent} // a read that ran is priced, finished or not
+		// 0.50 is an estimate: agy reports no dollars; a read that ran is priced, finished or not
+		g, err := r.readBy(gctx, reader{name: geminiName, model: geminiName, ext: ".gemini", argv: []string{consultScript(), "--job", "pre-push", "--agent", "gemini", "--base", r.Base}, answer: consulted(0.50)})
+		st.Modes[geminiName] = &modeReads{Spent: g.cost + cmp.Or(st.Modes[geminiName], &modeReads{}).Spent}
 		if st.Gemini = err == nil; err != nil {
 			fmt.Fprintf(&listed, "gemini did not read: %s\n", oneLine(err.Error()))
 		} else {
