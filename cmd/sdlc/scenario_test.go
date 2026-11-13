@@ -2724,7 +2724,7 @@ bd close ex-e.6 --force --reason "split into ex-e.9 and ex-e.10" >/dev/null`)
 // sdlc sweep <id> builds only that epic's beads, then checks the epic, or
 // only that bead, and gives a step only to their PRs. Started again after a
 // sweep that held a bead has ended, it takes that bead up from its branch and
-// builds none whose PR is open or merged (R46).
+// builds none whose PR is open or merged (R50).
 func TestScenarioSweepOneEpic(t *testing.T) {
 	// the fake builder notes what it was given and closes it
 	const builder = noPlugins + `p=$(cat)
@@ -4730,7 +4730,7 @@ func TestScenarioWrapNamesWhatStillRuns(t *testing.T) {
 // builder. The sweep is killed while a builder runs and started again; one
 // bead stops twice, one triage run settles it, and it merges. No bead is
 // built twice or gets two PRs, and sdlc status then says every bead landed
-// with no work left off GitHub (R46 to R49).
+// with no work left off GitHub (R47 to R50).
 func TestScenarioBruceDemo(t *testing.T) {
 	w := newWorld(t)
 	w.bd("create", "notes app saves and lists notes", "-t", "epic", "--id", "ex-e", "--force", "--silent")
