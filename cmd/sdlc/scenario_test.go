@@ -4360,7 +4360,7 @@ func TestScenarioWrapNamesWhatStillRuns(t *testing.T) {
 			t.Fatalf("wrap in %s: %v\n%s", dir, err, out)
 		}
 		var lines []string
-		for _, l := range strings.Split(out, "\n") {
+		for l := range strings.SplitSeq(out, "\n") {
 			if strings.HasPrefix(l, "still running: ") {
 				lines = append(lines, l)
 			}
