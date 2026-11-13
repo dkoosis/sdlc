@@ -2972,7 +2972,9 @@ cat "$WORLD/answer"`)
 		t.Errorf("a bot was asked; calls:\n%s", w.calls())
 	}
 	// each rewrites the gate after it posts: once as the PR is read, once after
-	gates := func() int { return strings.Count(w.calls(), "statuses/"+head+" -f state=") - strings.Count(w.calls(), "context=sdlc/review") }
+	gates := func() int {
+		return strings.Count(w.calls(), "statuses/"+head+" -f state=") - strings.Count(w.calls(), "context=sdlc/review")
+	}
 	if gates() < 2 {
 		t.Errorf("the sweep did not rewrite the gate after it posted; calls:\n%s", w.calls())
 	}

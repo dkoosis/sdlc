@@ -170,7 +170,7 @@ func beadPR(ctx context.Context, b bead, since time.Time) (p *pr, unread string)
 		case prFor(found[i:i+1], b.ID) == nil:
 		case q.State == prMerged && !q.MergedAt.Before(since.Truncate(time.Second)): // GitHub gives whole seconds
 			return q, ""
-		case q.State == "OPEN" && p == nil:
+		case q.State == prOpen && p == nil:
 			p = q
 		}
 	}
@@ -214,7 +214,7 @@ func elsewherePRs(ctx context.Context) ([]pr, error) {
 		return nil, errors.New("PRs in other repos unavailable: " + why(gh, err))
 	}
 	for i := range prs {
-		prs[i].State = "OPEN"
+		prs[i].State = prOpen
 	}
 	return prs, nil
 }

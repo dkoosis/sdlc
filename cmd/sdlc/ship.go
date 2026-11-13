@@ -526,7 +526,7 @@ func finished(ctx context.Context, branch string, n int) (pr, error) {
 		return pr{}, err
 	}
 	for i := range all {
-		if all[i].State != "OPEN" && (n == 0 || all[i].Number == n) {
+		if all[i].State != prOpen && (n == 0 || all[i].Number == n) {
 			return all[i], nil
 		}
 	}

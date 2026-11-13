@@ -99,7 +99,7 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 // nothing, and a write that fails is its error: no failure opens the button.
 func readPR(ctx context.Context, n string) (pr, []thread, error) {
 	p, threads, err := readPRWith(ctx, n, rated)
-	if err != nil || p.State != "OPEN" && p.State != "" || p.RatingUnread {
+	if err != nil || p.State != prOpen && p.State != "" || p.RatingUnread {
 		return p, threads, err
 	}
 	state, text := gateOf(p, threads)
@@ -134,7 +134,7 @@ func gateOf(p pr, threads []thread) (state, text string) {
 func readPRWith(ctx context.Context, n string, rate func(context.Context, pr) pr) (pr, []thread, error) {
 	var p pr
 	err := ghJSON(ctx, &p, "pr", "view", n, "--json", prFields)
-	if err != nil || p.State != "OPEN" && p.State != "" {
+	if err != nil || p.State != prOpen && p.State != "" {
 		return p, nil, err // a merged or closed PR has no threads to answer and no head to compare
 	}
 	// the four reads after the view need only the view, so they run together
