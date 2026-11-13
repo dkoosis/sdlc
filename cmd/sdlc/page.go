@@ -75,6 +75,7 @@ func pageNotes(p subject, vault string) string {
 	for _, l := range p.ReadFirst {
 		target := l.Target
 		if !strings.Contains(target, "://") {
+			target, _, _ = strings.Cut(target, "#") // a heading is not part of the file's name
 			if filepath.Ext(target) == "" {
 				target += ".md" // a wikilink names its nug without .md
 			}
