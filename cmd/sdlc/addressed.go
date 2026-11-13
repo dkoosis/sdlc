@@ -110,10 +110,10 @@ func readPRFindings(ctx context.Context, p pr) (remarks []remark, commits []chan
 // copy, its cost and findings, how many were fixed and declined, how many
 // have a failing test, and the path it came by (via), none on a line from
 // before the path was written.
-var prePush = regexp.MustCompile(`(?m)^\w+(` + regexp.QuoteMeta(proofMark) + `)?, \$(\d+\.\d+): (\d+) findings, (\d+) fixed, (\d+) declined(?:, (\d+) with a failing test)?(?:, via ` + paths + `)?`)
+var prePush = regexp.MustCompile(`(?m)^[\w.-]+(` + regexp.QuoteMeta(proofMark) + `)?, \$(\d+\.\d+): (\d+) findings, (\d+) fixed, (\d+) declined(?:, (\d+) with a failing test)?(?:, via ` + paths + `)?`)
 
 // The paths a review comes by (R36): a bot's own review through its GitHub
-// app; a read sdlc runs itself (claude -p, the Gemini read); or one the
+// app; a read sdlc runs itself (claude -p, the second read); or one the
 // Claude Code session runs, its native review or an sdlc:review subagent.
 // A line from before a path was recorded reads as unrecorded.
 const (
@@ -129,7 +129,7 @@ var markVia = regexp.MustCompile(`^` + regexp.QuoteMeta(claudeMark) + `\S+ via `
 
 // via is the path name's review of p came by: a bot's, or an app's inline
 // finding from a "[bot]" login, is its GitHub app's;
-// the pre-push review's, Gemini's and Claude's are the path their line on p
+// the pre-push review's, the second read's and Claude's are the path their line on p
 // names (rs are p's remarks), else unrecorded, as a person's is.
 func via(name string, p pr, rs []remark) string {
 	if b, ok := named(name); ok && b.name != claude.name {
@@ -163,14 +163,18 @@ func via(name string, p pr, rs []remark) string {
 const (
 	prePushName = "pre-push"
 	proofReader = prePushName + proofMark
-	geminiName  = "gemini" // the Gemini read (Ship.review)
+	secondName  = "second-reader" // the second read, when its run names no model (Ship.review)
 )
+
+// claudeModels are the models a Claude read's line names; any other line is
+// the second read's, by its model.
+var claudeModels = []string{"haiku", "sonnet", "opus"}
 
 // prePushBy is who wrote the line of the Pre-push review section in m, a match
 // of prePush.
 func prePushBy(m []string) string {
-	if strings.HasPrefix(m[0], geminiName+",") {
-		return geminiName
+	if by, _, _ := strings.Cut(m[0], ","); !slices.Contains(claudeModels, strings.TrimSuffix(by, proofMark)) {
+		return by
 	}
 	if m[1] != "" {
 		return proofReader

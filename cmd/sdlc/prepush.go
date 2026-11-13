@@ -37,8 +37,8 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		Read    string                `json:"Read"`    // the commit the last read reached
 		Rounds  int                   `json:"Rounds"`  // the reads that ran
 		Section string                `json:"Section"` // the last read's section
-		P3s     []finding             `json:"P3s"`     // the Gemini read's P3s
-		Gemini  bool                  `json:"Gemini"`  // Gemini's last read finished
+		P3s     []finding             `json:"P3s"`     // the second read's P3s
+		Second  bool                  `json:"Second"`  // the second read's last read finished
 	}
 	_ = readJSON(answered, &st)
 	if st.Rounds >= reviewRounds {
@@ -95,15 +95,16 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 	}
 	st.Read = head
 	var found, listed strings.Builder
-	gem, unread := st.P3s, r.since == "" // Gemini reads a medium or high branch once, and again after a rebase or a failed read; its P3s are listed each read, and its open findings stand on a whole read it did not make
-	if lvl, _, _ := strings.Cut(rd.rating, ":"); (lvl == levelMedium || lvl == levelHigh) && (!st.Gemini || unread) {
+	gem, unread := st.P3s, r.since == "" // the second read, by the next agent on dispatch's roster, reads a medium or high branch once, and again after a rebase or a failed read; its P3s are listed each read, and its open findings stand on a whole read it did not make
+	if lvl, _, _ := strings.Cut(rd.rating, ":"); (lvl == levelMedium || lvl == levelHigh) && (!st.Second || unread) {
 		gctx, cancel := context.WithTimeout(ctx, reviewWait)
 		defer cancel()
-		// 0.50 is an estimate: agy reports no dollars; a read that ran is priced, finished or not
-		g, err := r.readBy(gctx, reader{name: geminiName, model: geminiName, ext: ".gemini", argv: []string{consultScript(), "--job", "pre-push", "--agent", "gemini", "--base", r.Base}, answer: consulted(0.50)})
-		st.Modes[geminiName] = &modeReads{Spent: g.cost + cmp.Or(st.Modes[geminiName], &modeReads{}).Spent}
-		if st.Gemini = err == nil; err != nil {
-			fmt.Fprintf(&listed, "gemini did not read: %s\n", oneLine(err.Error()))
+		// 0.50 is an estimate where the agent reports no dollars; a read that ran is priced, finished or not
+		g, err := r.readBy(gctx, reader{name: secondName, ext: ".second", argv: []string{consultScript(), "--job", "pre-push", "--base", r.Base}, answer: consulted(0.50)})
+		was := cmp.Or(st.Modes[secondName], &modeReads{})
+		st.Modes[secondName] = &modeReads{Model: cmp.Or(g.model, was.Model), Spent: g.cost + was.Spent}
+		if st.Second = err == nil; err != nil {
+			fmt.Fprintf(&listed, "%s did not read: %s\n", cmp.Or(g.model, secondName), oneLine(err.Error()))
 		} else {
 			unread, gem, st.P3s = false, g.findings, slices.DeleteFunc(slices.Clone(g.findings), finding.blocks)
 		}
@@ -112,7 +113,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 	for n, f := range append(slices.Clone(rd.findings), gem...) {
 		mark, at := mark, fmt.Sprintf("%s %s:%d %s", f.Severity, f.Path, f.Line, f.Title)
 		if n >= len(rd.findings) {
-			mark, at = geminiName, geminiName+" "+at
+			mark, at = secondName, cmp.Or(st.Modes[secondName].Model, secondName)+" "+at
 		}
 		if !f.blocks() {
 			count([]string{mark}, 1, 0, 0)
@@ -152,7 +153,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		e, hs := &st.Seen[i], hits[i]
 		switch {
 		case hs != nil:
-		case e.Open && (r.since != "" && !touched[e.Path] || unread && slices.Equal(e.By, []string{geminiName})):
+		case e.Open && (r.since != "" && !touched[e.Path] || unread && slices.Equal(e.By, []string{secondName})):
 			hs = [][3]string{{fmt.Sprintf("%s:%d %s", e.Path, e.Line, e.Titles[len(e.Titles)-1]), "an earlier read found it, and no read since could find it gone"}}
 		default:
 			e.Open = false
@@ -182,12 +183,16 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		listed.WriteString("read-only, no scratch copy: " + rd.readOnly + "\n")
 	}
 	var modes strings.Builder
-	for _, m := range []string{proofMark, "", geminiName} {
+	for _, m := range []string{proofMark, "", secondName} {
 		c := st.Modes[m]
 		if c == nil || c.Spent == 0 { // a read that cost nothing read nothing: consult absent
 			continue
 		}
-		fmt.Fprintf(&modes, "%s%s, $%.2f: %d findings, %d fixed, %d declined", c.Model, m, c.Spent, c.found, c.fixed, c.declined)
+		by := c.Model + m
+		if m == secondName { // the second read goes by its model
+			by = cmp.Or(c.Model, secondName)
+		}
+		fmt.Fprintf(&modes, "%s, $%.2f: %d findings, %d fixed, %d declined", by, c.Spent, c.found, c.fixed, c.declined)
 		if m == proofMark {
 			failing := 0
 			for _, e := range st.Seen {

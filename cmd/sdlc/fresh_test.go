@@ -226,7 +226,7 @@ func TestConsultedCost(t *testing.T) {
 		{"colored", "{\"findings\":0}\n  \x1b[2m→ " + run + "\x1b[0m\n", 0.25},
 		{"no run", "{\"findings\":0}\n", 0.5},
 	} {
-		if _, cost := consulted(0.5)(strings.NewReader(tt.out)); cost != tt.want {
+		if _, cost, _ := consulted(0.5)(strings.NewReader(tt.out)); cost != tt.want {
 			t.Errorf("%s: cost %v, want %v", tt.name, cost, tt.want)
 		}
 	}
