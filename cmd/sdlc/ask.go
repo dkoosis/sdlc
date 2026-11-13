@@ -112,6 +112,7 @@ func postRead(ctx context.Context, p pr, name string, rd reading) string {
 	if err := postReview(ctx, p, rd); err != nil {
 		return "not posted, " + name + "'s review: " + err.Error() + "; the next sweep, or sdlc review --pr " + n + ", tries again\n"
 	}
+	_, _, _ = readPR(ctx, n) // writes the gate again, now the review is on it
 	return rd.String() + ", posted on #" + n + "\n"
 }
 

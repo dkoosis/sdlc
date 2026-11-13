@@ -356,6 +356,12 @@ So that: "dk's attention": the asks that only confirmed a recommendation are cou
 
 Check: `TestUnneededAsks` sees a bare "yes" after a recommendation counted and a reply that adds a decision not, and `TestOutcomesNorthStar` the no-data line.
 
+**R46.** Gate: sdlc SHOULD write the commit status `sdlc/gate` on each open PR's head whenever it reads the PR (`sdlc merge`, the sweep, `sdlc review --pr`, and after a review is posted): pending while the PR's review (R35) is due or a finding on it has no reply or resolution, success otherwise, with the words in `cmd/sdlc/testdata/gate.golden`. Each repo's main SHOULD require `sdlc/gate`, with `enforce_admins` on, so GitHub refuses the merge by any path, dk's own included; the rating's `sdlc/review` status (R16) is not the gate and stays as it is. A head sdlc has not read has no gate and cannot merge. A read of the threads or the rating that failed, or a write that failed, MUST NOT write success. The gate is not CI: a pending gate does not make a PR "CI is running". A PR that waits only for dk (R16, high) has a success gate, so dk can merge it on GitHub (source: mine, from a merge on GitHub that landed a PR before its Claude review was posted).
+
+So that: "rework": a review's findings are answered before the merge, not after it in a second PR.
+
+Check: `TestScenarioGate` for the pending and success states, a new head and the failed reads and write, `TestScenarioSweepPostsClaudeReview` for the rewrite after a post, and `TestPRNext` for a pending gate that is not CI running.
+
 ### Working while dk is away
 
 **R18.** `sdlc sweep`, when called, works through the open PRs, then the beads:

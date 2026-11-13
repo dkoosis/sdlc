@@ -23,7 +23,7 @@ func TestScenarioGate(t *testing.T) {
 	const reviewed = `,"reviews":[{"author":{"login":"dkoosis"},"body":"Review: claude/sonnet\n\n1 findings, each on its line"}]`
 	const thread = `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[%s]},"opener":{"nodes":[{"body":"Review: claude/sonnet · P2 · a wrong sum\n\nx"}]}}]}}}}}`
 	const finder, replier = `{"author":{"login":"dkoosis"}}`, `{"author":{"login":"dkoosis"}},{"author":{"login":"dkoosis"}}`
-	world := func(t *testing.T) *world {
+	fresh := func(t *testing.T) *world {
 		t.Helper()
 		w := newWorld(t)
 		w.epic()
@@ -52,7 +52,7 @@ func TestScenarioGate(t *testing.T) {
 	merge := func(w *world) (string, error) { return w.sdlc("", "merge", "7") }
 
 	t.Run("review due, then a finding unanswered, then clear", func(t *testing.T) {
-		w := world(t)
+		w := fresh(t)
 		w.write("gh/pr-view-7", fmt.Sprintf(medium, "aaa", ""))
 		if got, err := merge(w); err == nil {
 			t.Fatalf("merged with the review due:\n%s", got)
@@ -74,7 +74,7 @@ func TestScenarioGate(t *testing.T) {
 		}
 	})
 	t.Run("rated none", func(t *testing.T) {
-		w := world(t)
+		w := fresh(t)
 		w.write("gh/rating", "none: it changes no code")
 		w.write("gh/pr-view-7", fmt.Sprintf(medium, "aaa", ""))
 		if got, err := merge(w); err != nil {
@@ -83,7 +83,7 @@ func TestScenarioGate(t *testing.T) {
 		last(t, w, "aaa", "success "+golden[clear])
 	})
 	t.Run("a new head", func(t *testing.T) {
-		w := world(t)
+		w := fresh(t)
 		w.write("gh/pr-view-7", fmt.Sprintf(medium, "aaa", reviewed))
 		if got, err := merge(w); err != nil {
 			t.Fatalf("%v\n%s", err, got)
@@ -102,12 +102,16 @@ func TestScenarioGate(t *testing.T) {
 	t.Run("a failed read or write never opens it", func(t *testing.T) {
 		for _, flag := range []string{"threads-fails", "rating-fails", "status-fails"} {
 			t.Run(flag, func(t *testing.T) {
-				w := world(t)
+				w := fresh(t)
 				w.write("gh/pr-view-7", fmt.Sprintf(medium, "aaa", reviewed))
 				w.write("gh/threads", fmt.Sprintf(thread, replier)) // answered: a success is what a failure must not write
 				w.write("gh/"+flag, "")
-				_, _ = merge(w)
-				if got := writes(w, "aaa"); slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, "success") }) {
+				_, err := merge(w)
+				got := writes(w, "aaa")
+				switch {
+				case flag == "status-fails" && (err == nil || strings.Contains(w.calls(), "pr merge 7")):
+					t.Errorf("a merge went on after its gate write failed: %v", err) // the write was tried, and refused
+				case flag != "status-fails" && slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, "success") }):
 					t.Errorf("a run with %s wrote success: %q", flag, got)
 				}
 			})

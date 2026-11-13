@@ -2971,9 +2971,18 @@ cat "$WORLD/answer"`)
 	if strings.Contains(w.calls(), "pr comment 6") {
 		t.Errorf("a bot was asked; calls:\n%s", w.calls())
 	}
+	// each rewrites the gate after it posts: once as the PR is read, once after
+	gates := func() int { return strings.Count(w.calls(), "statuses/"+head+" -f state=") - strings.Count(w.calls(), "context=sdlc/review") }
+	if gates() < 2 {
+		t.Errorf("the sweep did not rewrite the gate after it posted; calls:\n%s", w.calls())
+	}
+	was := gates()
 	// The banner's step does the same by hand.
 	if got, err := w.sdlc("", "review", "--pr", "6"); err != nil || !strings.Contains(got, "posted on #6") {
 		t.Errorf("sdlc review --pr: got %v\n%s", err, got)
+	}
+	if gates() < was+2 {
+		t.Errorf("sdlc review --pr did not rewrite the gate after it posted; calls:\n%s", w.calls())
 	}
 	// a review that fails removes its worktree too
 	w.write("fail", "")

@@ -93,8 +93,41 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 // readPR reads PR n as merge judges it: its state, its snipe score, its
 // review threads, when Copilot was asked, and how far its head is behind main.
 // A head with no rating is rated, and the rating written on it (rated).
+//
+// It then writes the gate (gateStatus) on the open PR's head, so GitHub's merge
+// button waits for what sdlc merge waits for. A read that failed writes
+// nothing, and a write that fails is its error: no failure opens the button.
 func readPR(ctx context.Context, n string) (pr, []thread, error) {
-	return readPRWith(ctx, n, rated)
+	p, threads, err := readPRWith(ctx, n, rated)
+	if err != nil || p.State != "OPEN" && p.State != "" || p.RatingUnread {
+		return p, threads, err
+	}
+	state, text := gateOf(p, threads)
+	gh, cancel := context.WithTimeout(ctx, 2*sourceWait)
+	defer cancel()
+	_, err = command(gh, "gh", "api", "repos/{owner}/{repo}/statuses/"+p.Head, "-f", "state="+state, "-f", "context="+gateStatus, "-f", "description="+string([]rune(text)[:min(len([]rune(text)), statusLen)]))
+	return p, threads, err
+}
+
+// gateStatus is the commit status that is pending on a PR's head while its
+// review or an answer to a finding is due, and success otherwise. Each repo's
+// main requires it, so no merge path, dk's own included, lands a PR before
+// its review (SPEC.md, R46). A new head has none until sdlc writes one.
+const gateStatus = "sdlc/gate"
+
+// gateOf is the gate's state and text for p, as waitsOn would find it: pending
+// while a review is due or a finding has no reply, success otherwise.
+func gateOf(p pr, threads []thread) (state, text string) {
+	now := time.Now()
+	if _, _, due := awaits(p, benched(now), now); due {
+		return "pending", "waits for the Claude review: sdlc review --pr " + strconv.Itoa(p.Number)
+	}
+	for _, t := range threads {
+		if t.unanswered() {
+			return "pending", "waits for an answer to the finding on " + t.Path
+		}
+	}
+	return "success", "no review or answer due"
 }
 
 // readPRWith is readPR, with rate giving the open PR its rating.
