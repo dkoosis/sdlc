@@ -249,7 +249,7 @@ func writeHook(out io.Writer, shown, agent string) error {
 // session is the id of the session a hook or a shell runs in: a hook's
 // input, in, names it, and a session's shell has it in
 // CLAUDE_CODE_SESSION_ID. in is nil outside a hook; a terminal is not read,
-// so a watch run by hand does not wait on it.
+// so a run by hand does not wait on it.
 func session(in io.Reader) string {
 	var hook struct {
 		ID string `json:"session_id"`

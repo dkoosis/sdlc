@@ -212,7 +212,7 @@ func land(ctx context.Context, p pr) (string, error) {
 	// With --repo, gh deletes only the remote branch and leaves the checkout
 	// alone: a local branch switch or delete, refused by loto while a peer
 	// shares the checkout, would fail the merge after GitHub had made it, and
-	// settle would not run. wrap's tidy deletes the merged local branch.
+	// settle would not run. sdlc wrap --tidy-only deletes the merged local branch.
 	// The PR's URL keeps the host, so --repo is HOST/OWNER/REPO and an
 	// enterprise checkout merges on its own host. --match-head-commit merges
 	// only the head waitsOn judged; gh refuses one pushed since (R41).

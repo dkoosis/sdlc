@@ -17,8 +17,8 @@ import (
 )
 
 // Wrap is the end-of-session review (skills/wrap/SKILL.md): it prints what
-// the session changed, for the session to judge. --tidy-only is the plugin's
-// tidy, run after every session.
+// the session changed, for the session to judge. --tidy-only only tidies the
+// checkout; no hook runs it.
 type Wrap struct {
 	TidyOnly   bool `help:"Only tidy the checkout and say what changed. Tidy keeps worktrees locked by a running process and the one it runs in, and every worktree while loto shows another session holding the repo."`
 	Unattended bool `help:"No one is watching: never switch the checked-out branch."`

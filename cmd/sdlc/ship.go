@@ -440,7 +440,7 @@ func bumpPatch(manifest string) (string, bool) {
 // bead's acceptance clauses word for word, so the PR reads without its
 // bead, and one that holds a Pre-push review section, which ship alone
 // writes, so the builder cannot write the verdicts (R26). It names every fault, one a line, so one run
-// tells the writer all of them. It is the one check of a PR's shape: the
+// tells the writer all of them.
 func checkBody(text string, closes []bead) error {
 	var faults []error
 	if slices.ContainsFunc(strings.Split(text, "\n"), func(l string) bool { return strings.TrimSpace(l) == "## Pre-push review" }) { // the heading, not the words in prose
