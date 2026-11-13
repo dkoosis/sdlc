@@ -452,8 +452,9 @@ var starUnread = link{text: "north star unread!"}
 
 // northStar is the ★ headline of the repo's North Star, linked to its note
 // in the vault: the nug of kind project/north-star whose project is the
-// repo's name, found through mnemd (SPEC.md, R13). Without one, the line
-// says so.
+// repo's name, found through mnemd (SPEC.md, R13). Without one, it is the
+// star mnemd page-lines reads from the repo's page, linked to the page;
+// without that either, the line says so.
 func northStar(ctx context.Context, root string) link {
 	repo := filepath.Base(root)
 	raw, err := command(ctx, "mnemd", "--json", "recall", "--kind", "project/north-star", "--limit", "0")
@@ -481,6 +482,9 @@ func northStar(ctx context.Context, root string) link {
 		if mine && star != "" {
 			return link{text: star, url: nugLink(nug.Path)}
 		}
+	}
+	if p, _ := readPage(ctx, root); p.Star.Text != "" {
+		return link{text: p.Star.Text, url: nugLink(p.Path)}
 	}
 	return starMissing
 }

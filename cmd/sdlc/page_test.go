@@ -16,12 +16,19 @@ const (
 	acmeLines = `{"id":"abc123abc123","path":"%s","star":{"text":"Acme ships its draft"},"next":{"date":"2026-11-10","text":"send Acme the draft"}}`
 	twinIndex = "---\nid: def456def456\n---\n# App\n★ the app twin star\n"
 	twinLines = `{"id":"def456def456","path":"%s","star":{"text":"the app twin star"}}`
+	// a page not yet rewritten has a Goal bullet for its star; one with neither has none
+	goalBulletIndex = "---\nid: aaa111aaa111\n---\n# Goal\n\n## Now\n- **Goal** (2026-11-01): the page aims the work\n"
+	goalBulletLines = `{"id":"aaa111aaa111","path":"%s","star":{"date":"2026-11-01","text":"the page aims the work"}}`
+	bareIndex       = "---\nid: bbb222bbb222\n---\n# Bare\n\n## Now\n- **Next** (2026-11-10): ship the app\n"
+	bareLines       = `{"id":"bbb222bbb222","path":"%s","next":{"date":"2026-11-10","text":"ship the app"}}`
 )
 
 // The scenarios' fake mnemd answers page-lines as the real one does: a
 // folder two below a page gets that page, a repo with a twin folder gets
 // the twin's, and a folder with no page at or above it, up to the vault
-// root, gets {}. CI installs no mnemd, so there it is skipped.
+// root, gets {}. A page with a Goal bullet and no ★ line gets the bullet as
+// its star, and one with neither gets no star. CI installs no mnemd, so
+// there it is skipped.
 func TestPageLinesContract(t *testing.T) {
 	mnemd, err := exec.LookPath("mnemd")
 	if err != nil {
@@ -37,11 +44,18 @@ func TestPageLinesContract(t *testing.T) {
 	}
 	must(t, os.WriteFile(acme, []byte(acmeIndex), 0o644))
 	must(t, os.WriteFile(twin, []byte(twinIndex), 0o644))
+	goalPage, barePage := vault+"/projects/goal/_index.md", vault+"/projects/nostar/_index.md"
+	for page, src := range map[string]string{goalPage: goalBulletIndex, barePage: bareIndex} {
+		must(t, os.MkdirAll(filepath.Dir(page), 0o755))
+		must(t, os.WriteFile(page, []byte(src), 0o644))
+	}
 	gitIn(t, repo, "init", "-q")
 	for _, c := range []struct{ folder, want string }{
 		{deep, fmt.Sprintf(acmeLines, acme)},
 		{repo, fmt.Sprintf(twinLines, twin)},
 		{bare, "{}"},
+		{filepath.Dir(goalPage), fmt.Sprintf(goalBulletLines, goalPage)},
+		{filepath.Dir(barePage), fmt.Sprintf(bareLines, barePage)},
 	} {
 		cmd := exec.Command(mnemd, "page-lines", "--", c.folder)
 		cmd.Env = append(os.Environ(), "MNEMD_NUGBASE="+vault, "MNEMD_PROJECTS="+code)

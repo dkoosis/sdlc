@@ -53,15 +53,18 @@ func pageHook(ctx context.Context, out io.Writer) error {
 	return writeHook(out, "\n"+pageBanner(p, bannerStyle(), termWidth(ctx)), pageBanner(p, plain, 80))
 }
 
-// pageBanner is the page's ★, linked to it, and its Next line in R47's one
+// pageBanner is the page's ★, linked to it, or north star missing! when
+// mnemd hands over no star, and its Next line in R47's one
 // line, "▶ page · Next line of 11-10  →  send Acme the draft": no stage is
 // read from a page, so the facts name the page and the line's date, and
 // the step is the line.
 func pageBanner(p subject, st style, width int) string {
 	var b strings.Builder
-	if p.Star.Text != "" {
-		b.WriteString(starBar(link{text: p.Star.Text, url: nugLink(p.Path)}, st, width))
+	star := link{text: p.Star.Text, url: nugLink(p.Path)}
+	if star.text == "" {
+		star.text = starMissing.text // the gap is dk's to see, and the link opens the page to fill it
 	}
+	b.WriteString(starBar(star, st, width))
 	if p.Next.Text != "" {
 		facts := "page · Next line"
 		if d, err := time.Parse(time.DateOnly, p.Next.Date); err == nil {
