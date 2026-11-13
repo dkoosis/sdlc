@@ -34,11 +34,11 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 	var st struct {
 		Modes   map[string]*modeReads `json:"Modes"`
 		Seen    []seen                `json:"Seen"`
-		Read    string                `json:"Read"`    // the commit the last read reached
-		Rounds  int                   `json:"Rounds"`  // the reads that ran
-		Section string                `json:"Section"` // the last read's section
-		P3s     []finding             `json:"P3s"`     // the second read's P3s
-		Second  bool                  `json:"Second"`  // the second read's last read finished
+		Read    string                `json:"Read"`      // the commit the last read reached
+		Rounds  int                   `json:"Rounds"`    // the reads that ran
+		Section string                `json:"Section"`   // the last read's section
+		P3s     []finding             `json:"SecondP3s"` // the second read's P3s; a branch's state from before the roster has none
+		Second  bool                  `json:"Second"`    // the second read's last read finished
 	}
 	_ = readJSON(answered, &st)
 	if st.Rounds >= reviewRounds {
@@ -102,7 +102,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		// 0.50 is an estimate where the agent reports no dollars; a read that ran is priced, finished or not
 		g, err := r.readBy(gctx, reader{name: secondName, ext: ".second", argv: []string{consultScript(), "--job", "pre-push", "--base", r.Base}, answer: consulted(0.50)})
 		was := cmp.Or(st.Modes[secondName], &modeReads{})
-		st.Modes[secondName] = &modeReads{Model: cmp.Or(g.model, was.Model), Spent: g.cost + was.Spent}
+		st.Modes[secondName] = &modeReads{Model: cmp.Or(g.model, was.Model, secondName), Spent: g.cost + was.Spent}
 		if st.Second = err == nil; err != nil {
 			fmt.Fprintf(&listed, "%s did not read: %s\n", cmp.Or(g.model, secondName), oneLine(err.Error()))
 		} else {
@@ -113,7 +113,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 	for n, f := range append(slices.Clone(rd.findings), gem...) {
 		mark, at := mark, fmt.Sprintf("%s %s:%d %s", f.Severity, f.Path, f.Line, f.Title)
 		if n >= len(rd.findings) {
-			mark, at = secondName, cmp.Or(st.Modes[secondName].Model, secondName)+" "+at
+			mark, at = secondName, st.Modes[secondName].Model+" "+at
 		}
 		if !f.blocks() {
 			count([]string{mark}, 1, 0, 0)
@@ -188,10 +188,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		if c == nil || c.Spent == 0 { // a read that cost nothing read nothing: consult absent
 			continue
 		}
-		by := c.Model + m
-		if m == secondName { // the second read goes by its model
-			by = cmp.Or(c.Model, secondName)
-		}
+		by := strings.TrimSuffix(c.Model+m, secondName) // the second read goes by its model alone
 		fmt.Fprintf(&modes, "%s, $%.2f: %d findings, %d fixed, %d declined", by, c.Spent, c.found, c.fixed, c.declined)
 		if m == proofMark {
 			failing := 0
