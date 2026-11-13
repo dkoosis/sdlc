@@ -417,16 +417,21 @@ func sayUnreviewed(ctx context.Context, p pr) error {
 func reviewStep(p pr, b bot, asked bool) step {
 	n := strconv.Itoa(p.Number)
 	if b.name == claude.name {
-		why := p.weight() + ", and no bot is free, so a Claude review stands in"
-		if l := p.level(); l != levelHigh && l != levelMedium {
-			why = p.weight() + ", so a Claude review: bots review medium and high, not low"
-		}
-		return step{stage: stageTest, do: "post the Claude review on #" + n + ": sdlc review --pr " + n, why: why}
+		return step{stage: stageTest, do: "post the Claude review on #" + n + ": sdlc review --pr " + n, why: "#" + n + " has no review" + snipeNote(p)}
 	}
 	if !asked {
-		return step{stage: stageTest, do: "ask " + b.name + " to review #" + n + ": gh " + shellWords(b.askArgs(n)), why: p.weight() + ", which is worth a review by " + b.name}
+		return step{stage: stageTest, do: "ask " + b.name + " to review #" + n + ": gh " + shellWords(b.askArgs(n)), why: "#" + n + " has no review"}
 	}
-	return step{stage: stageTest, do: "wait for " + b.name + "'s review on #" + n + ": gh pr view " + n + " --comments", why: b.name + " was asked and has left no review; a limit notice from it benches it when the sweep or merge next reads the PR"}
+	return step{stage: stageTest, do: "wait for " + b.name + "'s review on #" + n + ": gh pr view " + n + " --comments", why: b.name + " was asked on #" + n + " and has not reviewed"}
+}
+
+// snipeNote is "; snipe could not score it (…)" when snipe gave p's code
+// no score: a source that could not answer is dk's to see.
+func snipeNote(p pr) string {
+	if w := p.weight(); strings.HasPrefix(w, "snipe could not") && p.linesIn(code) > 0 {
+		return "; " + w
+	}
+	return ""
 }
 
 // shellWords is args as one shell command line, each word with a space

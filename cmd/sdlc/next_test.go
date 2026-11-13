@@ -63,8 +63,8 @@ func TestNext(t *testing.T) {
 		{"a dk PR, then one waiting on CI: the bead, dk's second", goal, 1, []bead{ready}, []bead{ready}, "start e.2", "build", []pr{dkPR, running}, "dk reviews and merges #7"},
 		{"the claimed bead's PR waits on CI: wait, not continue it", goal, 2, []bead{claimed}, nil, "wait for CI on #8", "build", []pr{{Number: 8, Title: "feat: x", Branch: "e.1-a", Checks: running.Checks}}, ""},
 		{"a PR GitHub has not judged, CI running: the bead", goal, 1, []bead{ready}, []bead{ready}, "start e.2", "build", []pr{{Number: 8, Title: "feat: x", Mergeable: "UNKNOWN", Checks: running.Checks}}, ""},
-		{"only PRs that wait: dk's merge, as before", goal, 1, []bead{blocked}, nil, "dk reviews and merges #7", "test", []pr{dkPR, running}, ""},
-		{"the bead's own PR waits on dk: test", goal, 1, []bead{blocked}, nil, "dk reviews and merges #7", "test", []pr{{Number: 7, Title: "feat: x", Branch: "e.3-c", Checks: green, Files: dkPR.Files}}, ""},
+		{"only PRs that wait: dk's merge, as before", goal, 1, []bead{blocked}, nil, "dk reviews and merges #7", "ship", []pr{dkPR, running}, ""},
+		{"the bead's own PR waits on dk: ship", goal, 1, []bead{blocked}, nil, "dk reviews and merges #7", "ship", []pr{{Number: 7, Title: "feat: x", Branch: "e.3-c", Checks: green, Files: dkPR.Files}}, ""},
 		{"the same bead once its PR is gone: back to build", goal, 1, []bead{blocked}, nil, "blocked", "build", nil, ""},
 		{"only PRs that wait, CI first: wait, dk's second", goal, 1, []bead{blocked}, nil, "wait for CI on #8", "build", []pr{running, dkPR}, "dk reviews and merges #7"},
 		{"a green PR whose findings all have replies: merge", goal, 1, []bead{blocked}, nil, "merge #9", "ship", []pr{{Number: 9, Title: "feat: x", Checks: green, Threads: []thread{answered}}}, ""},
@@ -95,7 +95,7 @@ func TestScenarioNextIgnoresQuestion(t *testing.T) {
 	w.bd("comments", "add", epic, "handoff:\nwhere: PR 9 is open. Should the rule go?")
 	after, err := w.sdlc("")
 	must(t, err)
-	want := "▶ Next (build): start " + bead
+	want := "▶ build · nothing in progress, " + bead + " is ready  →  start " + bead
 	if !strings.Contains(before, want) || !strings.Contains(after, want) {
 		t.Errorf("want %q with and without the question; got\n%s\nthen\n%s", want, before, after)
 	}
@@ -109,8 +109,8 @@ func TestScenarioNextPassesDKsPR(t *testing.T) {
 	w.write("gh/pr-list-open", `[{"number":7,"title":"docs: x","headRefName":"docs","baseRefName":"main","statusCheckRollup":`+green+`,"files":[{"path":"CLAUDE.md","additions":2}]}]`)
 	got, err := w.sdlc("")
 	must(t, err)
-	want := "▶ Next (build): start " + bead
-	if i := strings.Index(got, want); i < 0 || !strings.Contains(got[i:], "\n▶ Then (test): dk reviews and merges #7, on GitHub\n") {
+	want := "▶ build · nothing in progress, " + bead + " is ready  →  start " + bead
+	if i := strings.Index(got, want); i < 0 || !strings.Contains(got[i:], "\n▶ ship · #7 is green  →  dk reviews and merges #7") {
 		t.Errorf("want %q, then dk's PR; got\n%s", want, got)
 	}
 }
@@ -176,7 +176,7 @@ func TestMainRed(t *testing.T) {
 "run view") [ "$3" = 41 ] && echo '{"jobs":[{"name":"lint","conclusion":"success"},{"name":"test","conclusion":"failure"}]}';;
 esac`})
 	s.red = mainRed(t.Context())
-	if got, _ := nextStep(s, true, w); got.do != "fix main: check.yml's job test failed on main" {
+	if got, _ := nextStep(s, true, w); got.do != "fix main: test fails" {
 		t.Errorf("main red: got %+v", got)
 	}
 	for name, gh := range map[string]string{"gh fails": "exit 1", "main green": `echo '[{"databaseId":41,"conclusion":"success"}]'`, "no run": `echo '[]'`} {

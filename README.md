@@ -29,20 +29,12 @@ Pins, inquiries and decisions are not stages of an epic, and not sdlc's. Each is
 
 ```
 ▌ ★ sdlc keeps every session and agent pointed at dk's goal: …
-
-◼ The banner tells the truth between epics and across PRs (9/11) sdlc-1sk
-  dk can see where each epic stands without asking.
-  ▪ discover  ▪ plan  ▪ build  ▫ test  ▫ ship  ▫ learn
-  last session (10-06): the finish-line beads are merged, all green …
-
-Other open work
-○ session banner shows only what starts the session sdlc-b6j · #155 CI green
-
-⎇ readme-loop · changed files: 1
-
-▶ Next (plan): ask dk sdlc-1sk.6: dk decides whether sdlc's core is finished
-  why: it is an open question, and no settled bead can start
+  Last time (11-12): the banner's North Star comes from the folder's page …
+▶ plan · sdlc-1sk.6 needs dk, no other bead can start  →  ask dk sdlc-1sk.6:
+  dk decides whether sdlc's core is finished
 ```
+
+That is what dk sees at session start: the ★, the last recap (else the page's Standing line) and the next step, read as a calculation: its stage and the state sdlc saw, an arrow and the step. `sdlc` prints the whole report, each epic and its counts, other open work, the branch and the open PRs, above the same ▶ lines.
 
 ## Two readers
 

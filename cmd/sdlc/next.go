@@ -56,8 +56,9 @@ func (s state) inPR(id string) bool {
 	return prFor(s.prs, id) != nil || prFor(s.elsewhere, id) != nil
 }
 
-// step is a next step: what to do, the stage it serves and why
-// (SPEC.md, R8), and the skill that writes the artifact it produces, if
+// step is a next step: what to do, the stage it serves and why (SPEC.md,
+// R8), the why worded as the state the rule matched, in a few words that
+// name only the bead or PR and what is so of it ("#7 is green"), and the skill that writes the artifact it produces, if
 // any, as "plugin:name"; an sdlc skill is a folder under skills/, and a
 // mnemd one lives in cc-plugins/plugins/mnemd.
 type step struct {
@@ -87,7 +88,7 @@ func nextStep(s state, found bool, w work) (first, then step) {
 
 func firstStep(s state, found bool, w work) step {
 	if s.red != "" {
-		return step{stage: stageBuild, do: "fix main: " + redMain(s.red), why: "every branch starts from main, so nothing else is built until it is green"}
+		return step{stage: stageBuild, do: "fix main: " + redMain(s.red), why: "main is red"}
 	}
 	prOpen := slices.ContainsFunc(s.prs, func(p pr) bool { return p.Branch == w.branch })
 	if n, ok := workNext(w, prOpen); ok {
@@ -131,9 +132,9 @@ func draftBead(open []bead) *bead {
 func draftStep(s state) (step, bool) {
 	switch {
 	case s.draft != nil:
-		return step{stage: stagePlan, do: "North Star is a DRAFT awaiting dk: ask dk " + s.draft.ID + ": " + s.draft.Title, why: "a drafted North Star steers nothing until dk approves it", skill: "mnemd:decision"}, true
+		return step{stage: stagePlan, do: "North Star is a DRAFT awaiting dk: ask dk " + s.draft.ID + ": " + s.draft.Title, why: "the North Star is a draft", skill: "mnemd:decision"}, true
 	case s.noStar:
-		return step{stage: stagePlan, do: "North Star is missing: draft one with /sdlc:north-star (draft mode: from the README, code, commits and beads), then file the needs-dk bead " + `"` + draftTitle + `"`, why: "every session needs a goal to steer by, and dk should weigh in on one ready draft, not a blank", skill: "sdlc:north-star"}, true
+		return step{stage: stagePlan, do: "North Star is missing: draft one with /sdlc:north-star (draft mode: from the README, code, commits and beads), then file the needs-dk bead " + `"` + draftTitle + `"`, why: "the repo has no North Star", skill: "sdlc:north-star"}, true
 	}
 	return step{}, false
 }
@@ -166,47 +167,47 @@ func starStep(goLines int) step {
 func (s state) next() step {
 	switch {
 	case strings.TrimSpace(s.epic.Description) == "":
-		return step{stage: "discover", do: "write the epic's goal: what will be true, and a line North Star measure: … naming the measure it moves", why: "without a goal nothing says what done means", skill: "sdlc:epic"}
+		return step{stage: "discover", do: "write the epic's goal: what will be true, and a line North Star measure: … naming the measure it moves", why: s.epic.ID + " has no goal", skill: "sdlc:epic"}
 	case s.total == 0:
-		return step{stage: stagePlan, do: "break the epic into beads, each titled with what will be true when it's done", why: "the goal is written but nothing is broken out to build", skill: "sdlc:task"}
+		return step{stage: stagePlan, do: "break the epic into beads, each titled with what will be true when it's done", why: s.epic.ID + " has a goal and no beads", skill: "sdlc:task"}
 	}
 	if b, ok := s.toBuild(nil); ok && b.Status == statusInProgress {
-		return step{stage: stageBuild, do: "continue " + b.ID + ": " + b.Title, why: "it is already started: finish it before starting more"}
+		return step{stage: stageBuild, do: "continue " + b.ID + ": " + b.Title, why: b.ID + " is in progress"}
 	} else if ok {
-		return step{stage: stageBuild, do: "start " + b.ID + ": " + b.Title, why: "nothing is in progress and bd says this one is ready"}
+		return step{stage: stageBuild, do: "start " + b.ID + ": " + b.Title, why: "nothing in progress, " + b.ID + " is ready"}
 	}
 	for i := range s.open {
 		b := s.open[i]
 		if needsWords(b) {
-			return step{stage: stagePlan, do: "approve the words on " + b.ID, why: "its build waits on dk's yes to the lines its acceptance criteria quote"}
+			return step{stage: stagePlan, do: "approve the words on " + b.ID, why: b.ID + "'s quoted lines wait on dk"}
 		}
 		if needsDK(b) {
-			return step{stage: stagePlan, do: "ask dk " + b.ID + ": " + b.Title, why: "it is an open question, and no settled bead can start", skill: "mnemd:decision"}
+			return step{stage: stagePlan, do: "ask dk " + b.ID + ": " + b.Title, why: b.ID + " needs dk, no other bead can start", skill: "mnemd:decision"}
 		}
 	}
 	if b, ok := s.wakesFirst(); ok {
-		why := "a deferred bead with no owner is a state no stage reads and no one chases (decision 5351a9fab8af)"
+		why := "every open bead is deferred"
 		if b.DeferUntil != "" {
-			why += "; " + b.ID + " is deferred until " + b.DeferUntil[:min(len(b.DeferUntil), 10)]
+			why += ", " + b.ID + " until " + b.DeferUntil[:min(len(b.DeferUntil), 10)]
 		}
 		return step{stage: "learn", do: "its open beads are all deferred: check " + s.epic.ID + " against its acceptance criteria; close a deferred bead that is a measurement or has no owner and date, reopen one the acceptance needs, then close the epic when it is met", why: why}
 	}
 	for i := range s.open {
 		b := s.open[i]
 		if s.heldElsewhere(b) {
-			return step{stage: stageBuild, do: "wait for " + b.ID + ": " + b.Title, why: b.Assignee + " has claimed it and is building it"}
+			return step{stage: stageBuild, do: "wait for " + b.ID + ": " + b.Title, why: b.ID + " is claimed by an agent"}
 		}
 	}
 	for i := range s.open {
 		b := s.open[i]
 		if p := prFor(s.elsewhere, b.ID); p != nil {
-			return step{stage: stageShip, do: "wait for " + p.ref() + ": " + p.Title, why: "it ships " + b.ID + " from another repo, so it is reviewed and merged there"}
+			return step{stage: stageShip, do: "wait for " + p.ref() + ": " + p.Title, why: p.ref() + " ships " + b.ID + " from another repo"}
 		}
 	}
 	if len(s.open) > 0 {
-		return step{stage: stageBuild, do: "every open bead is blocked: see bd blocked", why: "no open bead can start until what blocks it is done"}
+		return step{stage: stageBuild, do: "every open bead is blocked: see bd blocked", why: "every open bead is blocked"}
 	}
-	return step{stage: "learn", do: "every bead is closed: have someone who didn't build it check the epic against its goal, open its requirements as a PR to SPEC.md for dk when SPEC.md does not hold them yet, then close it", why: "closed beads don't prove the epic met its goal"}
+	return step{stage: "learn", do: "every bead is closed: have someone who didn't build it check the epic against its goal, open its requirements as a PR to SPEC.md for dk when SPEC.md does not hold them yet, then close it", why: "every bead of " + s.epic.ID + " is closed"}
 }
 
 // toBuild is the bead to build next: one already started, then one bd says
@@ -260,9 +261,9 @@ func (s state) wakesFirst() (bead, bool) {
 	}), true
 }
 
-// redMain says main is red, naming the job that failed.
+// redMain names the job of check.yml that failed on main.
 func redMain(job string) string {
-	return "check.yml's job " + job + " failed on main"
+	return job + " fails"
 }
 
 func needsDK(b bead) bool {

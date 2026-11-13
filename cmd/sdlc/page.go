@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 // subject is the subject a folder belongs to, as mnemd page-lines reads
@@ -21,18 +20,38 @@ type subject struct {
 	Star struct {
 		Text string `json:"text"`
 	} `json:"star"`
-	Next struct {
-		Date string `json:"date"`
-		Text string `json:"text"`
-	} `json:"next"`
-	Owed struct {
-		Date string `json:"date"`
-		Text string `json:"text"`
-	} `json:"owed"`
+	Next      dated `json:"next"`
+	Standing  dated `json:"standing"`
+	Owed      dated `json:"owed"`
 	ReadFirst []struct {
 		Text   string `json:"text"`
 		Target string `json:"target"`
 	} `json:"readFirst"`
+}
+
+// dated is a page's line and the date it was written.
+type dated struct {
+	Date string `json:"date"`
+	Text string `json:"text"`
+}
+
+// standing is the line dk sees in place of a recap when there is none:
+// the first sentence of the Standing line of root's page, "Standing
+// (11-12): the freeze is over.", or "" when it has none.
+func standing(ctx context.Context, root string) string {
+	p, _ := readPage(ctx, root)
+	text := strings.TrimSpace(p.Standing.Text)
+	if text == "" {
+		return ""
+	}
+	if i := strings.Index(text, ". "); i >= 0 {
+		text = text[:i+1]
+	}
+	head := "Standing"
+	if d, err := time.Parse(time.DateOnly, p.Standing.Date); err == nil {
+		head += " (" + d.Format("01-02") + ")"
+	}
+	return head + ": " + text
 }
 
 // readPage is dir's page, or false when it has none, or mnemd cannot
@@ -105,12 +124,11 @@ func pageBanner(p subject, st style, width int) string {
 	}
 	b.WriteString(starBar(star, st, width))
 	if p.Next.Text != "" {
-		facts := "page · Next line"
+		facts := "Next line"
 		if d, err := time.Parse(time.DateOnly, p.Next.Date); err == nil {
 			facts += " of " + d.Format("01-02")
 		}
-		const arrow = "  →  "
-		fmt.Fprintf(&b, "%s %s%s%s\n", st.gold("▶"), st.sgr("1", facts), arrow, wrap(p.Next.Text, width-2-utf8.RuneCountInString(facts+arrow), "  "))
+		b.WriteString(stepLine("page", facts, p.Next.Text, st, width))
 	}
 	return b.String()
 }

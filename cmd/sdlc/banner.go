@@ -79,12 +79,11 @@ func bannerStyle() style {
 // main, and its counts that are not zero; ◇ each other open PR, with how
 // long it has been open; ! each
 // source that could not answer,
-// dimmed; ▶ the next step and its stage, with why, dimmed, and ▶ the
-// second step, when there is one; and the rules changed
+// dimmed; ▶ the next step and ▶ the second, when there is one (stepLines);
+// and the rules changed
 // on main since dk last looked (rulesLines). Each bead ID links to
-// it in strand and each PR number to it on GitHub. A step that
-// writes an artifact names its skill after it. The glyphs carry the layout
-// when color does not.
+// it in strand and each PR number to it on GitHub. The glyphs carry the
+// layout when color does not.
 func banner(v view, st style, width int) string {
 	var b strings.Builder
 	if v.stale != "" {
@@ -142,22 +141,10 @@ func banner(v view, st style, width int) string {
 	for _, n := range append(slices.Clip(v.notes), v.aside...) {
 		fmt.Fprintf(&b, "%s\n", st.dim("! "+n))
 	}
-	for i, s := range []step{v.next, v.then} {
-		if s.do == "" {
-			continue
-		}
-		do, head := s.do, "Next"
-		if s.skill != "" {
-			do += " · /" + s.skill
-		}
-		if i == 0 {
-			b.WriteString("\n")
-		} else {
-			head = "Then"
-		}
-		fmt.Fprintf(&b, "%s %s %s\n", st.gold("▶"), st.sgr("1", head+" ("+s.stage+"):"), do)
-		fmt.Fprintf(&b, "  %s\n", st.dim(wrap("why: "+s.why, width-2, "  ")))
+	if v.next.do != "" {
+		b.WriteString("\n")
 	}
+	b.WriteString(stepLines(v, st, width))
 	return b.String() + rulesLines(v.rules, st, width)
 }
 
@@ -182,52 +169,21 @@ func rulesLines(rules []ruleChange, st style, width int) string {
 	return b.String()
 }
 
-// short is the banner dk sees at session start, seven parts: ★ the North Star,
-// wrapped under the bar; ◼ the epic and its counts; the last recap, dimmed and
-// wrapped; ⎇ the branch and each open PR's number and CI; ! the first note (an
-// old copy, a source that could not answer) and how many more, dimmed, but not
-// the bot notes and leftovers (aside); ▶ the next step, wrapped; its why,
-// dimmed and wrapped. The epic, branch and note lines are clipped to width.
-// A part with nothing to say is left out. Below them, the rules changed on
-// main since dk last looked (rulesLines), a line each: dk reads each rule
-// after its merge. The session's context gets the
-// whole banner, so the agent can name what dk does not see, and bare sdlc
-// prints it for dk.
+// short is the banner dk sees at session start, four parts: ★ the North
+// Star, wrapped under the bar; the last recap, dimmed and wrapped, else the
+// page's standing line (reports); ! the first note (an old copy, a source
+// that could not answer) and how many more, dimmed, but not the bot notes
+// and leftovers (aside); and the ▶ lines (stepLines). The epic, branch and
+// PR lines stay in the whole report, which the session's context gets and
+// bare sdlc prints, so dk's attention goes to the goal and the step. A part
+// with nothing to say is left out. Below them, the rules changed on main
+// since dk last looked (rulesLines), a line each: dk reads each rule after
+// its merge.
 func short(v view, st style, width int) string {
 	var b strings.Builder
 	b.WriteString(starBar(v.star, st, width))
-	if e := v.epic; e != nil {
-		counts := fmt.Sprintf(" (%d merged · %d in review · %d to build) ", e.merged, e.review, e.build)
-		if width-2-utf8.RuneCountInString(counts+e.id) < 10 { // a narrow terminal keeps the title
-			counts = " "
-		}
-		title := clip(e.title, width-2-utf8.RuneCountInString(counts+e.id))
-		fmt.Fprintf(&b, "◼ %s%s%s\n", title, counts, st.dim(st.link(strand(v.repo, e.id), e.id)))
-	}
 	if v.recap != "" {
 		b.WriteString(st.dim(indented(v.recap, width)) + "\n")
-	}
-	w := v.work
-	if w.branch != branchMain || w.changed+w.pending > 0 || len(v.prs) > 0 {
-		head := "⎇ " + w.branch
-		if w.changed+w.pending > 0 {
-			head += fmt.Sprintf(" · %d changed · %d not pushed", w.changed, w.pending)
-		}
-		head = clip(head, width-len(" · +99 PRs"))
-		line, n := head, utf8.RuneCountInString(head)
-		var lineSb225 strings.Builder
-		for i := range v.prs {
-			p := &v.prs[i]
-			num, ci := "#"+strconv.Itoa(p.Number), " CI "+p.ci()
-			if n+3+len(num+ci) > width-len(" · +99 PRs") {
-				fmt.Fprintf(&lineSb225, " · +%d PRs", len(v.prs)-i)
-				break
-			}
-			lineSb225.WriteString(" · " + st.link(p.URL, num) + ci)
-			n += 3 + len(num+ci)
-		}
-		line += lineSb225.String()
-		b.WriteString(line + "\n")
 	}
 	notes := v.notes
 	if v.stale != "" {
@@ -240,16 +196,76 @@ func short(v view, st style, width int) string {
 		}
 		b.WriteString(st.dim(clip("! "+notes[0], width-len(count))+count) + "\n")
 	}
-	if v.next.do != "" {
-		do := v.next.do
-		if v.next.skill != "" {
-			do += " · /" + v.next.skill
+	return b.String() + stepLines(v, st, width) + rulesLines(v.rules, st, width)
+}
+
+// stepLines is a ▶ line for the next step and one for the second, when
+// there is one (stepLine).
+func stepLines(v view, st style, width int) string {
+	var b strings.Builder
+	for _, s := range []step{v.next, v.then} {
+		if s.do != "" {
+			b.WriteString(stepLine(s.stage, s.why, s.do, st, width))
 		}
-		head := "Next (" + v.next.stage + "):"
-		fmt.Fprintf(&b, "%s %s %s\n", st.gold("▶"), st.sgr("1", head), wrap(do, width-3-len(head), "  "))
-		b.WriteString(st.dim(indented("why: "+v.next.why, width)) + "\n")
 	}
-	return b.String() + rulesLines(v.rules, st, width)
+	return b.String()
+}
+
+// stepLine is a step as one line that reads as a calculation, "▶ build ·
+// nothing in progress, acme-12 is ready  →  start acme-12: ledger check runs
+// nightly": the stage and the state the rule matched, in bold, an arrow and
+// the step. sdlc reads the state fresh each run and takes the first rule
+// that matches, so a state that is not so is dk's to catch. Past width it
+// wraps under its state.
+func stepLine(stage, state, do string, st style, width int) string {
+	head := strings.Fields(stage + " · " + state)
+	words := append(append(slices.Clone(head), "→"), strings.Fields(do)...)
+	type line struct{ head, rest string } // the bold part and the rest
+	lines := []line{{}}
+	n := 0
+	for i, w := range words {
+		gap := " "
+		if i == len(head) || i == len(head)+1 { // around the arrow
+			gap = "  "
+		}
+		switch {
+		case i > 0 && n+len(gap)+utf8.RuneCountInString(w) > width-2:
+			lines = append(lines, line{})
+			n = 0
+		case i > 0:
+			w = gap + w
+			n += len(gap)
+		}
+		l := &lines[len(lines)-1]
+		if i < len(head) {
+			l.head += w
+		} else {
+			l.rest += w
+		}
+		n += utf8.RuneCountInString(strings.TrimLeft(w, " "))
+	}
+	var b strings.Builder
+	for i, l := range lines {
+		lead := "  "
+		if i == 0 {
+			lead = st.gold("▶") + " "
+		}
+		if l.head != "" {
+			l.head = st.sgr("1", l.head)
+		}
+		b.WriteString(lead + l.head + l.rest + "\n")
+	}
+	return b.String()
+}
+
+// skillNote names the skill that writes the artifact step s produces, for
+// the session's context: the ▶ line leaves it out, as dk's attention does
+// not need it.
+func skillNote(s step) string {
+	if s.skill == "" {
+		return ""
+	}
+	return "The next step's skill: /" + s.skill + "\n"
 }
 
 // clip is s cut to width runes, ending in … when it was longer.
@@ -336,10 +352,13 @@ func wrap(s string, width int, indent string) string {
 	return b.String()
 }
 
-// termWidth is the width the banner may fill: dk's terminal less Claude
-// Code's indent, or 80 when there is no terminal to ask. A hook has no
+// termWidth is the width the banner may fill: dk's terminal, $COLUMNS when
+// it is set, less Claude Code's indent, or 80 when there is no terminal to ask. A hook has no
 // terminal of its own, so it asks the nearest ancestor's (Claude Code's).
 func termWidth(ctx context.Context) int {
+	if n, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && n >= 40 {
+		return n - 6
+	}
 	tty := "/dev/tty"
 	for pid := os.Getppid(); pid > 1; {
 		if n, ok := ttyCols(ctx, tty); ok {

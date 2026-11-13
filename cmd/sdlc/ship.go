@@ -243,7 +243,7 @@ func shipped(ctx context.Context, branch string, rated pr) string {
 		p, _ = rating(ctx, p)
 	}
 	n, _ := prNext([]pr{requested(ctx, p)}, benched(time.Now()))
-	return said + "Next (" + n.stage + "): " + n.do + "\n  why: " + n.why + "\n"
+	return said + stepLine(n.stage, n.why, n.do, plain, 1000)
 }
 
 // withSection is body with its Pre-push review section's text, up to the
