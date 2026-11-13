@@ -217,17 +217,19 @@ func TestConsultContract(t *testing.T) {
 // consult's closing line names, colored or not, and the estimate without one.
 func TestConsultedCost(t *testing.T) {
 	run := t.TempDir()
-	must(t, os.WriteFile(filepath.Join(run, "meta.json"), []byte(`{"cost_usd":0.25}`), 0o644))
+	must(t, os.WriteFile(filepath.Join(run, "meta.json"), []byte(`{"cost_usd":0.25,"model":"gpt-6.1"}`), 0o644))
+	open := "\x1b[38;5;161m▌\x1b[0m pre-push · agy (gemini) · class=verify · read-only\n"
 	for _, tt := range []struct {
-		name, out string
-		want      float64
+		name, out, model string
+		want             float64
 	}{
-		{"plain", "{\"findings\":0}\n  → " + run + "\n", 0.25},
-		{"colored", "{\"findings\":0}\n  \x1b[2m→ " + run + "\x1b[0m\n", 0.25},
-		{"no run", "{\"findings\":0}\n", 0.5},
+		{"plain", "{\"findings\":0}\n  → " + run + "\n", "gpt-6.1", 0.25},
+		{"colored", open + "{\"findings\":0}\n  \x1b[2m→ " + run + "\x1b[0m\n", "gpt-6.1", 0.25},
+		{"no run", "{\"findings\":0}\n", "", 0.5},
+		{"killed before its closing line", open + "{\"severity\":\"P2\"}\n", "gemini", 0.5},
 	} {
-		if _, cost, _ := consulted(0.5)(strings.NewReader(tt.out)); cost != tt.want {
-			t.Errorf("%s: cost %v, want %v", tt.name, cost, tt.want)
+		if _, cost, model := consulted(0.5)(strings.NewReader(tt.out)); cost != tt.want || model != tt.model {
+			t.Errorf("%s: cost %v on %q, want %v on %q", tt.name, cost, model, tt.want, tt.model)
 		}
 	}
 }
