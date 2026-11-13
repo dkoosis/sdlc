@@ -145,9 +145,9 @@ So that: "dk's attention": each session starts from the goal, the state and the 
 
 Check: `TestBanner`, `TestScenarioPluginsGoLiveOnMerge`, `TestNoRemote`, `TestLastRecap` and `TestBannerRecapWithoutEpic`; the tests run with no model and no network. Snipe's risk score is recorded in each rating's reason, not routed on (R16); its code health is not in the report yet (Q2).
 
-**R8.** The report MUST propose one or two next steps, each with its reason and the stage it serves. It MUST NOT take the step: the agent and dk decide. It MAY close the beads of merged PRs and refresh plugins, and at session start (`--hook`) only, mark the rules changed on main seen, so an agent's lookup never uses up one dk has not seen. Only `sdlc sweep` takes steps without them, and only the ones the report names (R18).
+**R8.** The report MUST propose one or two next steps, each with its reason and the stage it serves. It MUST NOT take the step: the agent and dk decide. It MAY close the beads of merged PRs and refresh plugins, and at session start (`--hook`) only, file the rules changed on main in dk's review queue (R12). Only `sdlc sweep` takes steps without them, and only the ones the report names (R18).
 
-So that: "dk's attention": the report proposes and the agent and dk decide, and nothing is marked seen before dk has seen it.
+So that: "dk's attention": the report proposes and the agent and dk decide, and each rule change reaches dk once.
 
 Check: `TestNext`, `TestScenarioBannerRules`, `TestScenarioBannerStart`; the report's `▶ <stage> · <state>  →  <step>` lines, whose state is the step's reason.
 
@@ -194,11 +194,11 @@ Check: `TestScenarioWrapListsEscapes`.
 - The context MUST also get the subject page's Read first links, each as a path or URL Claude can open, and its Owed by dk line, from `mnemd page-lines`; a page with neither adds nothing. dk's banner does not get them: the page holds them for him.
 - In a folder bd does not track, the banner MUST hold only its page's ★ and Next line, from `mnemd page-lines` (a repo's page is its twin folder's), and the context those and the page's notes the rule above names; nothing when it has no page.
 - The banner dk sees MUST NOT name a bot's bench, or the leftover branches and worktrees besides main and the session's own: the session's context MUST get each, on every session start while it holds, and the agent handles it.
-- The banner dk sees MUST list each rule line changed on main since he last saw it, with its PR, so he reads rules after the merge and can veto one in a message; the session's context does not get the list (`REVIEWERS.md`, Rating, says why).
+- The banner and the session's context MUST NOT list a rule line. At session start, each PR merged to main since the last that changes a rule line in `SPEC.md` or `AGENTS.md` MUST become one item in dk's review queue (`logs/review` in the vault, filed with `mnemd-refine ask`), once: under What changes, the PR's subject with no rule number; under Why, its body's first paragraph; under If you say no, that an agent opens a PR that puts the rules back; each linked to the PR. A PR it cannot file leaves no item, is named in the session's context, and is filed at the next session start (`REVIEWERS.md`, Rating, says why dk reads rules after the merge).
 
-So that: "dk's attention": every session starts with the report and nothing else, and dk sees each rule change after its merge and can veto it.
+So that: "dk's attention": every session starts with the report and nothing else, and dk reads each rule change in plain words after its merge and can veto it.
 
-Check: `TestBanner`, `TestScenarioAnsweredQuestionIsNoWork`, `TestScenarioBannerRules`, `TestScenarioBannerAsideForAgent`, `TestHookSplitsReport`, `TestHookWithoutBeads`, `TestScenarioBannerFromPage`, `TestPageLinesContract` and `TestScenarioVaultOpensOnDailyBrief`; `hooks/hooks.json` runs it at SessionStart; `bin/sdlc` prints it on demand.
+Check: `TestBanner`, `TestScenarioAnsweredQuestionIsNoWork`, `TestScenarioBannerRules`, `TestReviewQueueContract`, `TestScenarioBannerAsideForAgent`, `TestHookSplitsReport`, `TestHookWithoutBeads`, `TestScenarioBannerFromPage`, `TestPageLinesContract` and `TestScenarioVaultOpensOnDailyBrief`; `hooks/hooks.json` runs it at SessionStart; `bin/sdlc` prints it on demand.
 
 **R13.** The North Star MUST be found through mnemd by kind and project: the nug of kind `project/north-star` whose `project` is the repo's name. The banner MUST show its ★ headline, linked to the nug in Obsidian; without one, the star `mnemd page-lines` reads from the folder's page (its ★ line under the title, else its Goal bullet), linked to the page; without that either, `north star missing!`. A repo with no nug still gets the step that drafts one, whatever its page shows.
 

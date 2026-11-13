@@ -1,6 +1,11 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -53,19 +58,12 @@ func TestRuleEdits(t *testing.T) {
 	}
 }
 
-// list reads names as prose; ruleFirst finds a rule's first line, or says it is removed.
+// list reads names as prose.
 func TestRuleProse(t *testing.T) {
 	for in, want := range map[string]string{"": "", "R9": "R9", "R9 R11": "R9 and R11", "R9 R11 R14": "R9, R11 and R14"} {
 		if got := list(strings.Fields(in)); got != want {
 			t.Errorf("list(%q) = %q, want %q", in, got, want)
 		}
-	}
-	spec := []string{"# S", "**R1.** First.", "more"}
-	if got := ruleFirst(spec, "R1"); got != "First." {
-		t.Errorf("ruleFirst R1 = %q", got)
-	}
-	if got := ruleFirst(spec, "R2"); got != "removed" {
-		t.Errorf("ruleFirst R2 = %q", got)
 	}
 }
 
@@ -104,6 +102,46 @@ func TestRateRepoDKReviews(t *testing.T) {
 		level, why := rate(pr{Paths: tc.paths, Files: []file{{Path: tc.file, Additions: 5}}})
 		if tc.high != (level == levelHigh) || tc.high && !strings.Contains(why, "which only dk reviews") {
 			t.Errorf("%s: got %s: %s", name, level, why)
+		}
+	}
+}
+
+// The scenarios' fake mnemd-refine files a question as the real one does:
+// the same four headings and words from "## What changes" on, and a second
+// question with the same title refused as already in the queue. CI
+// installs no mnemd, so there it is skipped.
+func TestReviewQueueContract(t *testing.T) {
+	real, err := exec.LookPath("mnemd-refine")
+	if err != nil {
+		t.Skip("no mnemd-refine on PATH: CI does not install it")
+	}
+	dir := t.TempDir()
+	fake := filepath.Join(dir, "bin", "mnemd-refine")
+	must(t, linkFake(filepath.Dir(fake), "mnemd-refine", fakes["mnemd-refine"]))
+	q, err := json.Marshal(reviewItem(ruleCommit{subject: "feat: R12 says the banner holds no rule line (#7)", pr: "7"}, "https://github.com/o/work/pull/7", "The banner stops listing rules.\n\nMeets: R12."))
+	must(t, err)
+	file := func(bin, nugbase string) (item, again string) {
+		ask := func() string {
+			cmd := exec.Command(bin, "ask", "--nugbase", nugbase)
+			cmd.Stdin, cmd.Env = bytes.NewReader(q), append(os.Environ(), "WORLD="+dir)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				return "refused: " + string(out)
+			}
+			b, err := os.ReadFile(filepath.Join(nugbase, strings.TrimSpace(string(out))))
+			must(t, err)
+			return string(b[strings.Index(string(b), "## What changes"):])
+		}
+		return ask(), ask()
+	}
+	gotItem, gotAgain := file(real, filepath.Join(dir, "real"))
+	wantItem, wantAgain := file(fake, filepath.Join(dir, "fake"))
+	if gotItem != wantItem {
+		t.Errorf("mnemd-refine ask files\n%s\nthe fake files\n%s", gotItem, wantItem)
+	}
+	for _, again := range []string{gotAgain, wantAgain} {
+		if !strings.Contains(again, "already in the queue") {
+			t.Errorf("a second ask of the same title: %s", again)
 		}
 	}
 }

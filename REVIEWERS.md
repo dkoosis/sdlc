@@ -48,7 +48,7 @@ SPEC.md R26 says when the pre-push review reads a scratch copy of the branch and
 | The change | Rating |
 |---|---|
 | touches `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config, `.github/` or `docs/module-map.yaml` (not a diff that only adds entries with `mayImport: []`) | high |
-| edits `SPEC.md` or `AGENTS.md`, a rule or not | by the rows below, and a rule changed is named in the reason: dk reads it after the merge, in the banner (all 9 of the last 40 PRs rated high were high only for a rule line, none reworked) |
+| edits `SPEC.md` or `AGENTS.md`, a rule or not | by the rows below, and a rule changed is named in the reason: dk reads it after the merge, in his review queue (all 9 of the last 40 PRs rated high were high only for a rule line, none reworked) |
 | deletes test lines, or changes over 100 lines of code (markdown and tests are not counted) | medium |
 | changes under 25 lines of code | none |
 | changes 25 to 100 lines of code | low |

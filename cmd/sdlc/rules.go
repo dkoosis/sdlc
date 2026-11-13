@@ -1,20 +1,26 @@
 package main
 
 import (
-	"cmp"
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"os/exec"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // rules is the rules the diff of head against base changes, which the
 // rating's reason names: "R9 and R11 in SPEC.md", "a rule in AGENTS.md",
 // or "" when it changes none or the branch is not fetched. They rate
-// nothing (rate): dk reads them after the merge, in the banner. leaf is whether its edit to the
-// module map only adds leaf entries (leavesOnly).
+// nothing (rate): dk reads them after the merge, in his review queue
+// (fileRules). leaf is whether its edit to the module map only adds leaf
+// entries (leavesOnly).
 func rules(ctx context.Context, base, head string) (what string, leaf bool) {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
@@ -187,22 +193,19 @@ func rulesIn(diff string) string {
 	return strings.Join(what, " and ")
 }
 
-// ruleChange is a rule changed on main, as the banner lists it: what it
-// is ("R16 in SPEC.md", or the file of a bullet no rule holds), the PRs
-// that changed it, and its first line now, or "removed".
-type ruleChange struct {
-	what string
-	prs  []string
-	text string
+// ruleCommit is a commit on main that changes a rule line (ruleEdits): its
+// sha, its subject and the number of the PR it merged.
+type ruleCommit struct {
+	sha, subject, pr string
 }
 
-// rulesSince is each rule changed on main since the commit seen, read
-// from main's commits to SPEC.md and AGENTS.md, oldest first, so a rule's
-// line is its latest and each PR that changed it is named. A SPEC.md
-// bullet is tied to the rule above it in the file as that commit left it.
-// A seen commit the repo lacks lists none; any other failed read is an
-// error, so the caller keeps seen and the rules are shown next time.
-func rulesSince(ctx context.Context, seen, main string) ([]ruleChange, error) {
+// rulesSince is each commit on main since the commit seen that changes a
+// rule line in SPEC.md or AGENTS.md, oldest first. Main takes only squash
+// merges, each subject ending in its PR's "(#n)": a commit pushed straight
+// to main has no PR to link, and is left out. A seen commit the repo lacks
+// lists none; any other failed read is an error, so the caller keeps seen
+// and the rules are filed next time.
+func rulesSince(ctx context.Context, seen, main string) ([]ruleCommit, error) {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	out, err := command(ctx, "git", "log", "--reverse", "--no-merges", "-p", "-U0", "--no-renames", "--format=%x00%H%x09%s", seen+".."+main, "--", ":/SPEC.md", ":/AGENTS.md") // from the root, wherever the session is
@@ -212,112 +215,117 @@ func rulesSince(ctx context.Context, seen, main string) ([]ruleChange, error) {
 		}
 		return nil, err
 	}
-	var changes []ruleChange
-	index := map[string]int{} // a change's key to its place in changes
-	note := func(key, what, pr, text string) {
-		i, ok := index[key]
-		if !ok {
-			i = len(changes)
-			index[key] = i
-			changes = append(changes, ruleChange{what: what})
-		}
-		c := &changes[i]
-		if pr != "" && !slices.Contains(c.prs, pr) {
-			c.prs = append(c.prs, pr)
-		}
-		c.text = text
-	}
+	var changes []ruleCommit
 	for commit := range strings.SplitSeq(out, "\x00") {
 		head, diff, _ := strings.Cut(commit, "\n")
 		sha, subject, _ := strings.Cut(head, "\t")
-		if sha == "" {
+		m := mergedAs.FindStringSubmatch(subject)
+		if sha == "" || m == nil || len(ruleEdits(diff)) == 0 {
 			continue
 		}
-		pr := ""
-		if m := mergedAs.FindStringSubmatch(subject); m != nil {
-			pr = "#" + m[1]
-		}
-		// SPEC.md as this commit left it, and before it, read once a bullet
-		// needs them; a file the commit added or deleted reads as empty
-		var before, after []string
-		read := func(rev string) ([]string, error) {
-			file, err := command(ctx, "git", "show", rev+":SPEC.md")
-			if ctx.Err() != nil {
-				return nil, err
-			}
-			return strings.Split(file, "\n"), nil
-		}
-		edits := ruleEdits(diff)
-		// removals first, so a rule rewritten in place ends with its new line
-		slices.SortStableFunc(edits, func(a, b ruleEdit) int { return cmp.Compare(b.line[0], a.line[0]) })
-		for _, e := range edits {
-			gone, body := e.line[0] == '-', strings.TrimSpace(e.line[1:])
-			if m := ruleLine.FindStringSubmatch(e.line); m != nil {
-				text := strings.TrimSpace(strings.TrimPrefix(body, "**"+m[1]+".**"))
-				if gone {
-					text = "removed"
-				}
-				note(m[1], m[1]+" in SPEC.md", pr, text)
-				continue
-			}
-			if e.file == "SPEC.md" {
-				var err error
-				if after == nil {
-					after, err = read(sha)
-				}
-				if before == nil && err == nil {
-					before, err = read(sha + "^")
-				}
-				if err != nil {
-					return nil, err
-				}
-				// a removed bullet's rule is the one above it before; its
-				// line is the rule's now, or "removed"
-				in := after
-				if gone {
-					in = before
-				}
-				if name := ruleAbove(in, e.at); name != "" {
-					note(name, name+" in SPEC.md", pr, ruleFirst(after, name))
-					continue
-				}
-			}
-			text := strings.TrimPrefix(body, "- ")
-			if gone {
-				text = "removed: " + text // a rewrite shows as its old line removed and its new one
-			}
-			note(e.file+":"+text, e.file, pr, text)
-		}
+		changes = append(changes, ruleCommit{sha: sha, subject: subject, pr: m[1]})
 	}
 	return changes, nil
 }
 
-// ruleFirst is the first line of SPEC.md's rule name, without its number,
-// or "removed" when spec has none.
-func ruleFirst(spec []string, name string) string {
-	for _, line := range spec {
-		if first, ok := strings.CutPrefix(line, "**"+name+".**"); ok {
-			return strings.TrimSpace(first)
+// fileRules files each rule changed on main since dk's last session start
+// in his review queue, in vault, one item a PR, and marks main seen up to
+// the last one filed, so each change is filed once. It stops at the first
+// it cannot file and returns a line naming that PR for the session's
+// context; the next session start files it and those after it. With no
+// seen commit yet, it files none and records main.
+func fileRules(ctx context.Context, vault string) string {
+	repo, _ := commonDir(ctx)
+	tip, err := command(ctx, "git", "rev-parse", "origin/main")
+	if err != nil || tip == "" {
+		return ""
+	}
+	seen := rulesSeen(repo)
+	if seen == "" {
+		_ = markRulesSeen(repo, tip)
+		return ""
+	}
+	if seen == tip {
+		return ""
+	}
+	changes, err := rulesSince(ctx, seen, tip)
+	if err != nil {
+		return "" // a failed read keeps seen: the next session start files them
+	}
+	for i, c := range changes {
+		if err := fileRule(ctx, vault, c); err != nil {
+			if i > 0 {
+				_ = markRulesSeen(repo, changes[i-1].sha)
+			}
+			return fmt.Sprintf("PR #%s changed a rule, and is not yet in dk's review queue (%v); the next session start files it", c.pr, err)
 		}
 	}
-	return "removed"
-}
-
-// ruleAbove is the numbered rule a SPEC.md line at (1-based) sits under;
-// "" when a heading comes first.
-func ruleAbove(spec []string, at int) string {
-	for _, line := range slices.Backward(spec[:min(at, len(spec))]) {
-		if strings.HasPrefix(line, "#") {
-			return ""
-		}
-		if m := ruleLine.FindStringSubmatch("+" + line); m != nil {
-			return m[1]
-		}
-	}
+	_ = markRulesSeen(repo, tip)
 	return ""
 }
 
-// rulesSeen is the main commit dk last saw in repo's banner, or "".
+// reviewQuestion is an item in dk's review queue, as mnemd-refine ask
+// takes it: mnemd writes it under the headings What changes, Why, If you
+// say no and Your answer, which holds its Accept box and reason.
+type reviewQuestion struct {
+	Filer string `json:"filer"`
+	Title string `json:"title"`
+	What  string `json:"what"`
+	Why   string `json:"why"`
+	IfNo  string `json:"if_no"`
+}
+
+// fileRule files c in dk's review queue in vault, its words read from its
+// PR on GitHub. mnemd files a refused item not at all; one already in the
+// queue, filed by a run that stopped before it marked it seen, is filed.
+func fileRule(ctx context.Context, vault string, c ruleCommit) error {
+	var p pr
+	if err := ghJSON(ctx, &p, "pr", "view", c.pr, "--json", "url,body"); err != nil {
+		return err
+	}
+	in, err := json.Marshal(reviewItem(c, p.URL, p.Body))
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, "mnemd-refine", "ask", "--nugbase", vault)
+	cmd.Stdin = bytes.NewReader(in)
+	if out, err := cmd.CombinedOutput(); err != nil && !strings.Contains(string(out), "already in the queue") {
+		return fmt.Errorf("mnemd-refine ask: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// ruleNumber is a rule's or question's number, which dk does not read.
+var ruleNumber = regexp.MustCompile(`\b[RQ]\d+\b`)
+
+// reviewItem is the review item for c, its PR at url with body: what
+// changes is the PR's subject without its type and number, the rule
+// numbers in it said as "a rule"; why is the body's first paragraph,
+// written for dk (sdlc ship). Each links to the PR.
+func reviewItem(c ruleCommit, url, body string) reviewQuestion {
+	what := strings.TrimSpace(mergedAs.ReplaceAllString(c.subject, ""))
+	if kind, rest, ok := strings.Cut(what, ": "); ok && !strings.Contains(kind, " ") {
+		what = rest // the Conventional Commits type
+	}
+	what = ruleNumber.ReplaceAllString(what, "a rule")
+	if r, n := utf8.DecodeRuneInString(what); n > 0 {
+		what = string(unicode.ToUpper(r)) + what[n:]
+	}
+	why, _, _ := strings.Cut(strings.TrimSpace(body), "\n\n")
+	if why = oneLine(why); why == "" {
+		why = "The PR gives no reason."
+	}
+	return reviewQuestion{
+		Filer: "sdlc",
+		Title: "Rule change in " + path.Base(strings.TrimSuffix(url, "/pull/"+c.pr)) + " PR " + c.pr,
+		What:  "[" + strings.TrimRight(what, ".") + "](" + url + ").",
+		Why:   why + " ([PR " + c.pr + "](" + url + "))",
+		IfNo:  "An agent opens a PR that puts the rules back as they were before PR " + c.pr + ".",
+	}
+}
+
+// rulesSeen is the main commit up to which repo's rule changes are filed
+// in dk's review queue (fileRules), or "".
 func rulesSeen(repo string) string {
 	for _, f := range readLines(rulesSeenFile()) {
 		if len(f) == 2 && f[0] == repo {
@@ -327,7 +335,8 @@ func rulesSeen(repo string) string {
 	return ""
 }
 
-// markRulesSeen records sha as the main commit dk last saw in repo's banner.
+// markRulesSeen records sha as the main commit up to which repo's rule
+// changes are filed.
 func markRulesSeen(repo, sha string) error {
 	lines := slices.DeleteFunc(readLines(rulesSeenFile()), func(f []string) bool { return f[0] == repo })
 	return writeLines(rulesSeenFile(), append(lines, []string{repo, sha}))
