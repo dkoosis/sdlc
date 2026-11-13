@@ -104,7 +104,9 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		// 0.50 is an estimate where the agent reports no dollars; a read that ran is priced, finished or not
 		g, err := r.readBy(gctx, reader{name: secondName, ext: ".second", argv: []string{consultScript(), "--job", "pre-push", "--base", r.Base}, answer: consulted(0.50)})
 		seat := cmp.Or(g.model, secondName) // each model's reads are its own line
-		st.Modes[seat] = &modeReads{Spent: g.cost + cmp.Or(st.Modes[seat], &modeReads{}).Spent}
+		if err == nil || g.cost > 0 {       // a failed read that cost nothing never ran: consult absent
+			st.Modes[seat] = &modeReads{Spent: g.cost + cmp.Or(st.Modes[seat], &modeReads{}).Spent}
+		}
 		if st.Second = err == nil; err != nil {
 			fmt.Fprintf(&listed, "%s did not read: %s\n", seat, oneLine(err.Error()))
 		} else {
@@ -188,7 +190,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 	seconds := slices.DeleteFunc(slices.Sorted(maps.Keys(st.Modes)), func(m string) bool { return m == "" || m == proofMark })
 	for _, m := range append([]string{proofMark, ""}, seconds...) {
 		c := st.Modes[m]
-		if c == nil || c.Spent == 0 { // a read that cost nothing read nothing: consult absent
+		if c == nil || c.Spent == 0 && (m == "" || m == proofMark) { // a Claude read that cost nothing read nothing; a second read's line is kept only for a read that ran
 			continue
 		}
 		fmt.Fprintf(&modes, "%s%s, $%.2f: %d findings, %d fixed, %d declined", c.Model, m, c.Spent, c.found, c.fixed, c.declined)

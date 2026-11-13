@@ -1690,6 +1690,18 @@ exec `+realGit+` "$@"`)
 			}
 		})
 	}
+	t.Run("a second read that cost nothing keeps its line", func(t *testing.T) {
+		w, bead := proofWorld(t, a, true)
+		const consult = "claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh.gemini"
+		w.write(consult, "#!/bin/sh\nmkdir -p \"$WORLD/run\"\necho '{\"model\":\"free-model\",\"cost_usd\":0}' > \"$WORLD/run/meta.json\"\necho '{\"findings\":0}'\necho \"→ $WORLD/run\"\n")
+		must(t, os.Chmod(w.dir+"/"+consult, 0o755))
+		if got, err := w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push", "--despite", "X: it stands"); err != nil {
+			t.Fatalf("the declined finding stopped the push: %v\n%s", err, got)
+		}
+		if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), "\nfree-model, $0.00: 0 findings, 0 fixed, 0 declined, via cli\n") {
+			t.Errorf("a second read whose run cost nothing has no line:\n%s", body)
+		}
+	})
 	t.Run("a second read that stops after it printed is priced, and tried again on its own line", func(t *testing.T) {
 		w, bead := proofWorld(t, a, true)
 		const consult = "claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh.gemini"
