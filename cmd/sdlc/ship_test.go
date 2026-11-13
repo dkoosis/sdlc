@@ -318,7 +318,7 @@ func TestScenarioShipChecksOncePerCommit(t *testing.T) {
 		for _, pass := range []bool{true, false} {
 			t.Run(strconv.FormatBool(pass), func(t *testing.T) {
 				w, ship, runs, gitDir := branch(t, check)
-				sleeper := exec.Command("sleep", "3")
+				sleeper := exec.Command("sleep", "120")
 				if err := sleeper.Start(); err != nil {
 					t.Fatal(err)
 				}
