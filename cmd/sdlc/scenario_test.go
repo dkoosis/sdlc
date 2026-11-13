@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -4749,5 +4750,97 @@ func TestScenarioWrapNamesWhatStillRuns(t *testing.T) {
 	}
 	if got := running(w.dir + "/agent"); strings.Contains(got, "agent") {
 		t.Errorf("the worktree wrap runs in: got\n%s", got)
+	}
+}
+
+// Bruce's demo: a three-bead epic lands through sdlc sweep <epic> with a stub
+// builder. The sweep is killed while a builder runs and started again; one
+// bead stops twice, one triage run settles it, and it merges. No bead is
+// built twice or gets two PRs, and sdlc status then says every bead landed
+// with no work left off GitHub (R46 to R49).
+func TestScenarioBruceDemo(t *testing.T) {
+	w := newWorld(t)
+	w.bd("create", "notes app saves and lists notes", "-t", "epic", "--id", "ex-e", "--force", "--silent")
+	for i, title := range []string{"note saves to disk", "notes list shows newest first", "note title is trimmed"} {
+		id := fmt.Sprintf("ex-e.%d", i+1)
+		w.bd("create", title, "--id", id, "--force", "-p", strconv.Itoa(i), "--silent")
+		w.bd("update", id, "--parent", "ex-e")
+	}
+	// gh's PRs are files: prs/open/N.json until a merge moves it to prs/merged
+	regen := `regen() { for s in open merged; do jq -s . "$WORLD"/prs/$s/*.json > "$WORLD/gh/pr-list-$s" 2>/dev/null || echo '[]' > "$WORLD/gh/pr-list-$s"; done
+  jq -s . "$WORLD"/prs/*/*.json > "$WORLD/gh/pr-list-all" 2>/dev/null || echo '[]' > "$WORLD/gh/pr-list-all"; }
+`
+	w.script("gh", regen+`if [ "$1 $2" = "pr merge" ]; then mkdir -p "$WORLD/prs/merged"
+  jq -c '.state="MERGED"|.mergedAt="2026-11-13T00:00:00Z"' "$WORLD/prs/open/$3.json" > "$WORLD/prs/merged/$3.json" && rm "$WORLD/prs/open/$3.json"; cp "$WORLD/prs/merged/$3.json" "$WORLD/gh/pr-view-$3"; regen; fi
+`+fakes["gh"])
+	// the stub builder ships a PR per bead; ex-e.2 runs past the limit twice,
+	// and ex-e.3's first builder hangs until the test kills the sweep
+	w.script("claude", noPlugins+regen+`p=$(cat); id=$(printf %s "$p" | sed -n '1s/^[A-Za-z]* [a-z]* \([^ ]*\) .*/\1/p')
+result() { echo '{"type":"result","result":"done","total_cost_usd":'"$1"'}'; }
+case "$p" in
+"Triage bead "*) bd label remove "$id" stopped-twice >/dev/null; result 0.05; exit;;
+"Check epic "*) bd close "$id" >/dev/null; result 0.02; exit;;
+esac
+grep -qs "Closes: $id\"" "$WORLD"/prs/*/*.json && echo "$id" >> "$WORLD/rebuilt"
+echo "$id" >> "$WORLD/builds"
+if [ "$id" = ex-e.2 ] && [ "$(grep -c ex-e.2 "$WORLD/builds")" -le 2 ]; then sleep 30; fi
+if [ "$id" = ex-e.3 ] && [ ! -e "$WORLD/killed" ]; then echo $$ > "$WORLD/hung"; sleep 60; fi
+n=$(( $(cat "$WORLD/next-pr" 2>/dev/null || echo 10) + 1 )); echo $n > "$WORLD/next-pr"; mkdir -p "$WORLD/prs/open"
+title=$(bd show "$id" --json | jq -r '(if type=="array" then .[0] else . end).title')
+jq -nc --argjson n $n --arg t "feat: $title" --arg b "Closes: $id" '{number:$n,title:$t,state:"OPEN",headRefName:("pr-\($n)"),baseRefName:"main",statusCheckRollup:[{status:"COMPLETED",conclusion:"SUCCESS"}],files:[{path:"cmd/x.go",additions:1}],body:$b}' > "$WORLD/prs/open/$n.json"
+cp "$WORLD/prs/open/$n.json" "$WORLD/gh/pr-view-$n"; regen; result 0.10`)
+	sweep := exec.Command(sdlcBin, "sweep", "ex-e", "--minutes", "0.05")
+	var first bytes.Buffer
+	sweep.Dir, sweep.Env, sweep.Stdout, sweep.Stderr = w.work, w.env, &first, &first
+	must(t, sweep.Start())
+	var hung []byte
+	for end := time.Now().Add(2 * time.Minute); len(hung) == 0 && time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		hung, _ = os.ReadFile(w.dir + "/hung")
+	}
+	if len(hung) == 0 {
+		_ = sweep.Process.Kill()
+		t.Fatalf("ex-e.3's builder never started:\n%s", first.String())
+	}
+	// the sweep dies with its builder mid-build, as a closed laptop or a crash leaves it
+	pid, err := strconv.Atoi(strings.TrimSpace(string(hung)))
+	must(t, err)
+	must(t, sweep.Process.Kill())
+	_ = syscall.Kill(-pid, syscall.SIGKILL)
+	_ = sweep.Wait()
+	w.write("killed", "")
+	got, err := w.sdlc("", "sweep", "ex-e", "--minutes", "0.05")
+	if err != nil || !strings.Contains(got, "ex-e.2 notes list shows newest first: triaged: settled, queued again ($0.05)") || !strings.Contains(got, "ex-e notes app saves and lists notes: opus: closed") {
+		t.Fatalf("the sweep started again did not land the epic: %v\nfirst:\n%s\nagain:\n%s", err, first.String(), got)
+	}
+	// built once: one finished build and one PR per bead; the builds that did
+	// not finish are ex-e.2's two stops and ex-e.3's killed one, and none ran
+	// after its bead's PR opened
+	builds, _ := os.ReadFile(w.dir + "/builds")
+	b := strings.Fields(string(builds))
+	if slices.Sort(b); !slices.Equal(b, []string{"ex-e.1", "ex-e.2", "ex-e.2", "ex-e.2", "ex-e.3", "ex-e.3"}) {
+		t.Errorf("builds %v, want ex-e.1 once, ex-e.2 three times (two stops) and ex-e.3 twice (one killed)", b)
+	}
+	if rebuilt, _ := os.ReadFile(w.dir + "/rebuilt"); len(rebuilt) > 0 {
+		t.Errorf("built again after its PR opened: %s", rebuilt)
+	}
+	runs, _ := os.ReadFile(w.dir + "/state/sdlc/sweep/runs.jsonl")
+	var done []string
+	for line := range strings.Lines(string(runs)) {
+		var r runRecord
+		must(t, json.Unmarshal([]byte(line), &r))
+		done = append(done, r.Bead+" "+r.Outcome)
+	}
+	slices.Sort(done)
+	if want := []string{"ex-e-check done", "ex-e.1 done", "ex-e.2 done", "ex-e.2 limit", "ex-e.2 limit", "ex-e.3 done", "triage-ex-e.2 settled"}; !slices.Equal(done, want) {
+		t.Errorf("runs: %v, want %v", done, want)
+	}
+	merged, _ := filepath.Glob(w.dir + "/prs/merged/*.json")
+	open, _ := filepath.Glob(w.dir + "/prs/open/*.json")
+	if len(merged) != 3 || len(open) != 0 {
+		t.Errorf("PRs merged %v, open %v; want one merged per bead", merged, open)
+	}
+	status, err := w.sdlc("", "status", "ex-e")
+	if err != nil || !strings.HasPrefix(status, "ex-e notes app saves and lists notes: 3 of 3 landed") || strings.Count(status, ": landed as #") != 3 || strings.Contains(status, "not on GitHub") {
+		t.Errorf("sdlc status after the run: %v\n%s", err, status)
 	}
 }
