@@ -37,8 +37,11 @@ type dated struct {
 
 // standing is the line dk sees in place of a recap when there is none:
 // the first sentence of the Standing line of root's page, "Standing
-// (11-12): the freeze is over.", or "" when it has none.
+// (11-12): the freeze is over.", or "" when it has none or mnemd does not
+// answer within sourceWait, so the banner goes on without it.
 func standing(ctx context.Context, root string) string {
+	ctx, cancel := context.WithTimeout(ctx, sourceWait)
+	defer cancel()
 	p, _ := readPage(ctx, root)
 	text := strings.TrimSpace(p.Standing.Text)
 	if text == "" {
