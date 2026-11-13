@@ -4331,3 +4331,68 @@ func marshalOrPanic(v any) []byte {
 	}
 	return b
 }
+
+// wrap names a live sweep and the bead it is on, and each worktree locked by
+// a live pid, with how long each has run; it names nothing whose status file
+// is ended, whose pid is dead, or which is the worktree wrap runs in. The
+// lines are compared, with their numbers and names masked, to
+// testdata/wrap-running.golden.
+func TestScenarioWrapNamesWhatStillRuns(t *testing.T) {
+	w := newWorld(t)
+	w.env = append(w.env, "CLAUDE_CODE_SESSION_ID=s1")
+	gone := exec.Command("true")
+	must(t, gone.Run())
+	live := fmt.Sprintf("claude agent x (pid %d start Wed Nov 11 00:48:58 2026)", os.Getpid())
+	dead := fmt.Sprintf("claude agent x (pid %d start Wed Nov 11 00:48:58 2026)", gone.Process.Pid)
+	w.git("worktree", "add", "-q", "--lock", "--reason", live, w.dir+"/agent", "-b", "agent", "main")
+	w.git("worktree", "add", "-q", "--lock", "--reason", dead, w.dir+"/dead", "-b", "dead", "main")
+	for _, dir := range []string{w.work, w.dir + "/agent"} {
+		w.write(strings.TrimPrefix(transcripts(w.dir, dir), w.dir+"/")+"/s1.jsonl", `{"type":"user","timestamp":"2026-01-02T03:04:05.000Z"}`+"\n")
+	}
+	status := w.dir + "/state/sdlc/sweep/" + strings.ReplaceAll(w.git("rev-parse", "--path-format=absolute", "--git-common-dir"), "/", "%") + ".json"
+	sweep := func(pid int, ended string) {
+		w.write(strings.TrimPrefix(status, w.dir+"/"), fmt.Sprintf(`{"pid":%d,"doing":{"kind":"bead","id":"sdlc-x1","since":%q},"ended":%s}`, pid, time.Now().Add(-90*time.Minute).Format(time.RFC3339), ended))
+	}
+	running := func(dir string) string {
+		t.Helper()
+		out, err := w.run(dir, "", sdlcBin, "wrap")
+		if err != nil {
+			t.Fatalf("wrap in %s: %v\n%s", dir, err, out)
+		}
+		var lines []string
+		for _, l := range strings.Split(out, "\n") {
+			if strings.HasPrefix(l, "still running: ") {
+				lines = append(lines, l)
+			}
+		}
+		return strings.Join(lines, "\n")
+	}
+	mask := strings.NewReplacer(w.dir+"/agent", "<worktree>", "sdlc-x1", "<id>")
+	numbers := regexp.MustCompile(`pid \d+|\d+h \d+m`)
+	golden, err := os.ReadFile("testdata/wrap-running.golden")
+	must(t, err)
+	sweep(os.Getpid(), "null")
+	got := numbers.ReplaceAllStringFunc(mask.Replace(running(w.work)), func(s string) string {
+		if strings.HasPrefix(s, "pid") {
+			return "pid <pid>"
+		}
+		return "<h>h <m>m"
+	})
+	if got+"\n" != strings.ReplaceAll(string(golden) {
+		t.Errorf("got\n%s\nwant\n%s", got, golden)
+	}
+	if got := running(w.work); !regexp.MustCompile(`on bead sdlc-x1 for 1h 3[01]m`).MatchString(got) {
+		t.Errorf("a sweep on a bead for 90 minutes: got\n%s", got)
+	}
+	sweep(os.Getpid(), `"done"`)
+	if got := running(w.work); strings.Contains(got, "sweep") {
+		t.Errorf("an ended sweep: got\n%s", got)
+	}
+	sweep(gone.Process.Pid, "null")
+	if got := running(w.work); strings.Contains(got, "sweep") || strings.Contains(got, "dead") {
+		t.Errorf("a dead sweep or a lock on a dead pid: got\n%s", got)
+	}
+	if got := running(w.dir + "/agent"); strings.Contains(got, "agent") {
+		t.Errorf("the worktree wrap runs in: got\n%s", got)
+	}
+}
