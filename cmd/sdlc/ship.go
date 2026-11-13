@@ -306,7 +306,9 @@ func makeCheck(ctx context.Context, out io.Writer, root string) error {
 	// make's pid to hold the next ship off
 	live := func() bool {
 		f := strings.Fields(read(running))
-		return len(f) == 3 && f[0] == head && (alive(f[1]) || alive(f[2]))
+		info, err := os.Stat(running)
+		// a record older than staleAfter outlived its pids, which may be reused
+		return len(f) == 3 && f[0] == head && err == nil && time.Since(info.ModTime()) < staleAfter && (alive(f[1]) || alive(f[2]))
 	}
 	if live() {
 		for live() {
@@ -338,6 +340,10 @@ func makeCheck(ctx context.Context, out io.Writer, root string) error {
 	_ = os.WriteFile(passed, []byte(head), 0o600)
 	return nil
 }
+
+// staleAfter is how long a check's record may stand before a ship stops
+// waiting on it.
+const staleAfter = 3 * time.Hour
 
 // waitingLines passes on each line the heavy lock prints while it waits.
 type waitingLines struct {

@@ -374,6 +374,12 @@ func TestScenarioShipChecksOncePerCommit(t *testing.T) {
 			{"killed", check, func(w *world, gitDir string) {
 				must(t, os.WriteFile(gitDir+"/sdlc-check-running", []byte(w.git("rev-parse", "HEAD")+" 2147483 2147483"), 0o644))
 			}, 1},
+			{"record older than a check can run, its pids alive", check, func(w *world, gitDir string) {
+				rec := gitDir + "/sdlc-check-running"
+				must(t, os.WriteFile(rec, []byte(fmt.Sprintf("%s %d %[2]d", w.git("rev-parse", "HEAD"), os.Getpid())), 0o644))
+				old := time.Now().Add(-4 * time.Hour)
+				must(t, os.Chtimes(rec, old, old))
+			}, 1},
 			{"record unreadable or unwritable", check, func(_ *world, gitDir string) { must(t, os.Mkdir(gitDir+"/sdlc-check-passed", 0o755)) }, 2},
 		} {
 			t.Run(c.name, func(t *testing.T) {
