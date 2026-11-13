@@ -97,8 +97,8 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 	}
 	st.Read = head
 	var found, listed strings.Builder
-	gem, unread := st.P3s, r.since == "" // the second read, by the next agent on dispatch's roster, reads a medium or high branch once, and again after a rebase or a failed read; its P3s are listed each read, and its open findings stand on a whole read it did not make
-	if lvl, _, _ := strings.Cut(rd.rating, ":"); (lvl == levelMedium || lvl == levelHigh) && (!st.Second || unread) {
+	gem, whole, now := st.P3s, r.since == "", "" // the second read, by the next agent on dispatch's roster, reads a medium or high branch once, and again after a rebase or a failed read; its P3s are listed each read, and its open findings stand on a whole read by no model that found them
+	if lvl, _, _ := strings.Cut(rd.rating, ":"); (lvl == levelMedium || lvl == levelHigh) && (!st.Second || whole) {
 		gctx, cancel := context.WithTimeout(ctx, reviewWait)
 		defer cancel()
 		// 0.50 is an estimate where the agent reports no dollars; a read that ran is priced, finished or not
@@ -108,7 +108,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		if st.Second = err == nil; err != nil {
 			fmt.Fprintf(&listed, "%s did not read: %s\n", seat, oneLine(err.Error()))
 		} else {
-			unread, gem, st.P3s, st.By = false, g.findings, slices.DeleteFunc(slices.Clone(g.findings), finding.blocks), seat
+			now, gem, st.P3s, st.By = seat, g.findings, slices.DeleteFunc(slices.Clone(g.findings), finding.blocks), seat
 		}
 	}
 	hits := map[int][][3]string{} // this read's reports of each seen finding (where, what, its failing test): one a reader, so both readers' reports of one finding count once for each
@@ -155,7 +155,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		e, hs := &st.Seen[i], hits[i]
 		switch {
 		case hs != nil:
-		case e.Open && (r.since != "" && !touched[e.Path] || unread && !slices.Contains(e.By, "") && !slices.Contains(e.By, proofMark)):
+		case e.Open && (r.since != "" && !touched[e.Path] || whole && !slices.ContainsFunc(e.By, func(m string) bool { return m == "" || m == proofMark || m == now })):
 			hs = [][3]string{{fmt.Sprintf("%s:%d %s", e.Path, e.Line, e.Titles[len(e.Titles)-1]), "an earlier read found it, and no read since could find it gone"}}
 		default:
 			e.Open = false

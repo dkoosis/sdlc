@@ -1305,6 +1305,15 @@ cat "$WORLD/answer"`)
 			t.Errorf("Gemini did not read again after a rebase: %d reads", n)
 		}
 	})
+	t.Run("another model's clean re-read", func(t *testing.T) {
+		w, ship, _ := read(t)
+		readAnswers(w, 0.12, `{"findings":0}`)
+		w.write(consult, "#!/bin/sh\nmkdir -p \"$WORLD/run\"\necho '{\"model\":\"model-b\"}' > \"$WORLD/run/meta.json\"\necho '{\"findings\":0}'\necho \"→ $WORLD/run\"\n")
+		w.git("commit", "-q", "--amend", "-m", "gate, rewritten")
+		if err := ship(); err == nil {
+			t.Error("after a rebase, a clean re-read by another model closed the first model's open P2")
+		}
+	})
 	t.Run("gemini failed", func(t *testing.T) {
 		w, ship, _ := read(t)
 		readAnswers(w, 0.12, `{"findings":0}`)
