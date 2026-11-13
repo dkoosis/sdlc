@@ -4378,7 +4378,7 @@ func TestScenarioWrapNamesWhatStillRuns(t *testing.T) {
 		}
 		return "<h>h <m>m"
 	})
-	if got+"\n" != strings.ReplaceAll(string(golden) {
+	if got+"\n" != string(golden) {
 		t.Errorf("got\n%s\nwant\n%s", got, golden)
 	}
 	if got := running(w.work); !regexp.MustCompile(`on bead sdlc-x1 for 1h 3[01]m`).MatchString(got) {
