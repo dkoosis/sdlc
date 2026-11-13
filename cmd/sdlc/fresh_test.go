@@ -203,11 +203,11 @@ func TestConsultContract(t *testing.T) {
 		cmd.Env = append(os.Environ(), "CODEX_HOME="+codex, "DISPATCH_RUN_DIR="+filepath.Join(dir, "runs"), "DISPATCH_LEDGER="+filepath.Join(dir, "ledger.jsonl"))
 		out, err := cmd.CombinedOutput()
 		if err != nil {
-			t.Fatalf("consult refused ship's argv %v: %v\n%s", tt.argv[:6], err, out)
+			t.Fatalf("consult refused ship's argv %v: %v\n%s", tt.argv[:min(6, len(tt.argv))], err, out)
 		}
 		for _, want := range append(tt.wants, `{"findings":0}`, `"severity":"P1"`) {
 			if !strings.Contains(string(out), want) {
-				t.Errorf("consult's pre-push envelope for %v lacks %q:\n%s", tt.argv[:6], want, out)
+				t.Errorf("consult's pre-push envelope for %v lacks %q:\n%s", tt.argv[:min(6, len(tt.argv))], want, out)
 			}
 		}
 	}
