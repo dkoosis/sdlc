@@ -18,7 +18,7 @@ func TestScenarioGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden := strings.Split(strings.TrimSpace(string(raw)), "\n")
-	const due, finding, clear = 0, 1, 2
+	const due, finding, open = 0, 1, 2
 	const medium = `{"number":7,"title":"feat: x","headRefName":"feat","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":"","headRefOid":"%s"%s}`
 	const reviewed = `,"reviews":[{"author":{"login":"dkoosis"},"body":"Review: claude/sonnet\n\n1 findings, each on its line"}]`
 	const thread = `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[%s]},"opener":{"nodes":[{"body":"Review: claude/sonnet · P2 · a wrong sum\n\nx"}]}}]}}}}}`
@@ -51,7 +51,7 @@ func TestScenarioGate(t *testing.T) {
 	}
 	merge := func(w *world) (string, error) { return w.sdlc("", "merge", "7") }
 
-	t.Run("review due, then a finding unanswered, then clear", func(t *testing.T) {
+	t.Run("review due, then a finding unanswered, then answered", func(t *testing.T) {
 		w := fresh(t)
 		w.write("gh/pr-view-7", fmt.Sprintf(medium, "aaa", ""))
 		if got, err := merge(w); err == nil {
@@ -68,7 +68,7 @@ func TestScenarioGate(t *testing.T) {
 		if got, err := merge(w); err != nil {
 			t.Fatalf("%v\n%s", err, got)
 		}
-		last(t, w, "aaa", "success "+golden[clear])
+		last(t, w, "aaa", "success "+golden[open])
 		if c := w.calls(); strings.Index(c, "state=success -f context=sdlc/gate") > strings.Index(c, "pr merge 7") {
 			t.Errorf("the merge came before the gate turned success:\n%s", c)
 		}
@@ -80,7 +80,7 @@ func TestScenarioGate(t *testing.T) {
 		if got, err := merge(w); err != nil {
 			t.Fatalf("%v\n%s", err, got)
 		}
-		last(t, w, "aaa", "success "+golden[clear])
+		last(t, w, "aaa", "success "+golden[open])
 	})
 	t.Run("a new head", func(t *testing.T) {
 		w := fresh(t)
