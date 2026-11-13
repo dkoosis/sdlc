@@ -152,7 +152,9 @@ const fakeConsult = "claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scr
 // hands its task, the last argument, to the world's claude, prints the result
 // and names a run directory whose meta.json holds its cost. Any other agent
 // runs the script beside it, consult.sh.gemini, and fails as an absent consult
-// does when there is none.
+// does when there is none. It hands claude the task alone, not the envelope the
+// real consult wraps it in: rendering that is dispatch's, and
+// TestConsultContract holds the real envelope to Review.read's whole prompt.
 const consultShim = `#!/bin/sh
 case " $* " in *" --agent claude "*) ;; *) [ -x "$0.gemini" ] || exit 127; exec "$0.gemini" "$@";; esac
 echo "$*" >> "$WORLD/consulted-claude"

@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -321,31 +322,15 @@ func (r Review) model(level string) string {
 // returns what it found: a PR's review takes the model its rating names. It
 // reads through dispatch, as Gemini does, except in a scratch copy.
 func (r Review) read(ctx context.Context, model string) (reading, error) {
-	text, err := fs.ReadFile(sdlc.ReviewSkill, "skills/review/SKILL.md")
-	if err != nil {
-		return reading{}, fmt.Errorf("no review skill: %w", err)
-	}
-	refs, err := fs.ReadFile(sdlc.ReviewSkill, "skills/review/references/findings.md")
-	if err != nil {
-		return reading{}, fmt.Errorf("no review skill: %w", err)
-	}
 	ctx, cancel := context.WithTimeout(ctx, reviewWait)
 	defer cancel()
-	prompt := string(text) + "\nThis skill's references/findings.md:\n\n" + string(refs) + "\nThe base is " + r.Base + "."
-	if r.branch != "" {
-		prompt += " The branch is " + r.branch + "."
-	}
-	prompt += "\n" + termsPrompt(projectTerms(ctx, r.vault))
-	prompt += r.laterRead()
-	if r.scratch != "" {
-		prompt += proofSaid(r.scratch)
-	}
-	if len(r.clauses) > 0 {
-		prompt += "make check has passed at HEAD. Judge each of these acceptance clauses (Each clause):\n- " + strings.Join(r.clauses, "\n- ") + "\n"
+	prompt, err := r.prompt(ctx)
+	if err != nil {
+		return reading{}, err
 	}
 	rd := reader{name: claude.name, model: model, mark: claudeMark, ext: ".log"}
 	if r.scratch == "" {
-		rd.argv, rd.answer = []string{consultScript(), "--job", "pre-push", "--agent", claude.name, "--model", model, "--base", r.Base, "--allowed-tools", reviewTools, prompt}, consulted(0)
+		rd.argv, rd.answer = r.consultArgv(model, prompt), consulted(0)
 		return r.readBy(ctx, rd)
 	}
 	// claude -p, not dispatch: dispatch's reads are read-only, and this one writes tests and runs go test in its scratch copy
@@ -362,14 +347,50 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 	return r.readBy(ctx, rd)
 }
 
+// consultArgv is the read through dispatch on model: the pre-push job, with
+// prompt as its task.
+func (r Review) consultArgv(model, prompt string) []string {
+	return []string{consultScript(), "--job", "pre-push", "--agent", claude.name, "--model", model, "--base", r.Base, "--allowed-tools", reviewTools, prompt}
+}
+
+// prompt is what the reviewer is told: the review skill and its findings.md,
+// the base and branch, the project's terms, what an earlier read found, its
+// scratch copy and the clauses to judge.
+func (r Review) prompt(ctx context.Context) (string, error) {
+	text, err := fs.ReadFile(sdlc.ReviewSkill, "skills/review/SKILL.md")
+	if err != nil {
+		return "", fmt.Errorf("no review skill: %w", err)
+	}
+	refs, err := fs.ReadFile(sdlc.ReviewSkill, "skills/review/references/findings.md")
+	if err != nil {
+		return "", fmt.Errorf("no review skill: %w", err)
+	}
+	prompt := string(text) + "\nThis skill's references/findings.md:\n\n" + string(refs) + "\nThe base is " + r.Base + "."
+	if r.branch != "" {
+		prompt += " The branch is " + r.branch + "."
+	}
+	prompt += "\n" + termsPrompt(projectTerms(ctx, r.vault))
+	prompt += r.laterRead()
+	if r.scratch != "" {
+		prompt += proofSaid(r.scratch)
+	}
+	if len(r.clauses) > 0 {
+		prompt += "make check has passed at HEAD. Judge each of these acceptance clauses (Each clause):\n- " + strings.Join(r.clauses, "\n- ") + "\n"
+	}
+	return prompt, nil
+}
+
 // consultScript is dispatch's consult.sh, where the cc-plugins marketplace installs it.
 func consultScript() string {
 	return cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), os.Getenv("HOME")+"/.claude") + "/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh"
 }
 
+// colorCode is an ANSI color or style sequence, as emit prints under FORCE_COLOR.
+var colorCode = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
 // consulted reads consult.sh's output: all of it is the answer, whose JSON
 // lines findings reads. Its cost is the cost_usd in the meta.json of the run
-// directory its closing line names ("→ <dir>"), else estimate. Output with no
+// directory its closing line names ("→ <dir>", any color codes stripped), else estimate. Output with no
 // text reached no reader: "" and 0.
 func consulted(estimate float64) func(io.Reader) (string, float64) {
 	return func(out io.Reader) (string, float64) {
@@ -382,7 +403,7 @@ func consulted(estimate float64) func(io.Reader) (string, float64) {
 			var m struct {
 				Cost *float64 `json:"cost_usd"`
 			}
-			if dir, ok := strings.CutPrefix(strings.TrimSpace(line), "→ "); ok && readJSON(filepath.Join(dir, "meta.json"), &m) == nil && m.Cost != nil {
+			if dir, ok := strings.CutPrefix(strings.TrimSpace(colorCode.ReplaceAllString(line, "")), "→ "); ok && readJSON(filepath.Join(dir, "meta.json"), &m) == nil && m.Cost != nil {
 				cost = *m.Cost
 			}
 		}

@@ -159,7 +159,7 @@ echo '{"type":"result","result":"{\\"path\\":\\"a.go\\",\\"line\\":1,\\"text\\":
 }
 
 // The scenario tests fake dispatch's consult; this holds the fake to the real
-// one: it takes ship's argv for Gemini and Claude and asks for sdlc's finding lines, as TestFindings
+// one: it takes ship's argv for Gemini and Claude, keeps Claude's whole prompt, and asks for sdlc's finding lines, as TestFindings
 // reads them (sdlc-hfol). No test reaches this machine's HOME (TestMain), so it
 // runs only when SDLC_CONSULT names the real consult.sh, as in
 // SDLC_CONSULT=~/.claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh;
@@ -186,19 +186,48 @@ func TestConsultContract(t *testing.T) {
 	git("commit", "-q", "-m", "change")
 	codex := t.TempDir()
 	must(t, os.WriteFile(filepath.Join(codex, "or-gemini.config.toml"), []byte("model_provider = \"openrouter\"\nmodel = \"google/gemini-2.5-pro\"\n"), 0o644))
-	for _, argv := range [][]string{
-		{"--agent", "gemini"},
-		{"--agent", "claude", "--model", "haiku", "--allowed-tools", reviewTools, "Judge each of these acceptance clauses"}, // Review.read's
+	// Claude's task is Review.read's whole prompt: the skill's headings and && must survive the envelope
+	const last = "the last clause && its `TestX`."
+	r := Review{Base: "origin/main", branch: "x", clauses: []string{"ship reviews first.", last}}
+	prompt, err := r.prompt(t.Context())
+	must(t, err)
+	for _, tt := range []struct {
+		argv  []string
+		wants []string
+	}{
+		{[]string{"--job", "pre-push", "--agent", "gemini", "--base", "origin/main"}, nil},
+		{r.consultArgv("haiku", prompt)[1:], []string{"## The output", "This skill's references/findings.md:", "The base is origin/main. The branch is x.", "- " + last, "Take every step before you answer"}},
 	} {
-		cmd := exec.Command(consult, append([]string{"--job", "pre-push", "--base", "origin/main", "--dry-run"}, argv...)...)
+		cmd := exec.Command(consult, append(tt.argv, "--dry-run")...)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "CODEX_HOME="+codex, "DISPATCH_RUN_DIR="+filepath.Join(dir, "runs"), "DISPATCH_LEDGER="+filepath.Join(dir, "ledger.jsonl"))
 		out, err := cmd.CombinedOutput()
 		if err != nil {
-			t.Fatalf("consult refused ship's argv %v: %v\n%s", argv, err, out)
+			t.Fatalf("consult refused ship's argv %v: %v\n%s", tt.argv[:6], err, out)
 		}
-		if !strings.Contains(string(out), `{"findings":0}`) || !strings.Contains(string(out), `"severity":"P1"`) || !strings.Contains(string(out), argv[len(argv)-1]) {
-			t.Errorf("consult's pre-push job for %v does not ask for sdlc's finding lines, or drops the task:\n%s", argv, out)
+		for _, want := range append(tt.wants, `{"findings":0}`, `"severity":"P1"`) {
+			if !strings.Contains(string(out), want) {
+				t.Errorf("consult's pre-push envelope for %v lacks %q:\n%s", tt.argv[:6], want, out)
+			}
+		}
+	}
+}
+
+// consulted takes a read's cost from the meta.json of the run directory
+// consult's closing line names, colored or not, and the estimate without one.
+func TestConsultedCost(t *testing.T) {
+	run := t.TempDir()
+	must(t, os.WriteFile(filepath.Join(run, "meta.json"), []byte(`{"cost_usd":0.25}`), 0o644))
+	for _, tt := range []struct {
+		name, out string
+		want      float64
+	}{
+		{"plain", "{\"findings\":0}\n  → " + run + "\n", 0.25},
+		{"colored", "{\"findings\":0}\n  \x1b[2m→ " + run + "\x1b[0m\n", 0.25},
+		{"no run", "{\"findings\":0}\n", 0.5},
+	} {
+		if _, cost := consulted(0.5)(strings.NewReader(tt.out)); cost != tt.want {
+			t.Errorf("%s: cost %v, want %v", tt.name, cost, tt.want)
 		}
 	}
 }
