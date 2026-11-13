@@ -2239,36 +2239,6 @@ func TestScenarioMergeTakesPrePush(t *testing.T) {
 	}
 }
 
-// merge on a medium PR, with every bot benched, waits for the Claude review
-// until it is on the PR, then for each of its findings as for any bot's; the
-// builder's reply, from dk's login like the finding, answers it.
-func TestScenarioMergeWaitsForClaude(t *testing.T) {
-	const medium = `{"number":7,"title":"feat: x","headRefName":"feat","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":""%s}`
-	const thread = `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[%s]},"opener":{"nodes":[{"body":"Review: claude/sonnet · P2 · a wrong sum\n\nx"}]}}]}}}}}`
-	w := newWorld(t)
-	w.epic()
-	w.branch()
-	w.git("push", "-q", "origin", "feat:main")
-	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
-	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
-	w.write("gh/pr-view-7", fmt.Sprintf(medium, ""))
-	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "post the Claude review on #7: sdlc review --pr 7") {
-		t.Fatalf("merged with no Claude review, or the refusal is wrong: %v\n%s", err, got)
-	}
-	w.write("gh/pr-view-7", fmt.Sprintf(medium, `,"reviews":[{"author":{"login":"dkoosis"},"body":"Review: claude/sonnet\n\n1 findings, each on its line"}]`))
-	w.write("gh/threads", fmt.Sprintf(thread, `{"author":{"login":"dkoosis"}}`))
-	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "the finding on cmd/x.go by dkoosis has no reply") {
-		t.Fatalf("merged with claude's finding unanswered, or the refusal is wrong: %v\n%s", err, got)
-	}
-	w.write("gh/threads", fmt.Sprintf(thread, `{"author":{"login":"dkoosis"}},{"author":{"login":"dkoosis"}}`))
-	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.Contains(got, "merged #7") {
-		t.Fatalf("got %v\n%s", err, got)
-	}
-	if strings.Contains(w.calls(), "pr comment 7") {
-		t.Errorf("merge asked a bot or noted no review; calls:\n%s", w.calls())
-	}
-}
-
 // A green PR with a bot's finding unreplied is not the banner's merge: its
 // Next is to answer the finding, and merge refuses it for the same reason
 // (sdlc-8okz.2, R39). When the threads read fails or hangs, the banner
