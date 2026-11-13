@@ -301,8 +301,15 @@ func makeCheck(ctx context.Context, out io.Writer, root string) error {
 	if already() {
 		return nil
 	}
-	if sha, pid, _ := strings.Cut(read(running), " "); sha == head && alive(pid) {
-		for alive(pid) {
+	// a record names the HEAD, make's pid and this ship's: the check is running
+	// while the record stands and either lives, so a ship killed alone leaves
+	// make's pid to hold the next ship off
+	live := func() bool {
+		f := strings.Fields(read(running))
+		return len(f) == 3 && f[0] == head && (alive(f[1]) || alive(f[2]))
+	}
+	if live() {
+		for live() {
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
@@ -314,15 +321,18 @@ func makeCheck(ctx context.Context, out io.Writer, root string) error {
 		}
 		return fmt.Errorf("not shipped: make check did not pass at %s in the ship that was running it", short)
 	}
-	if err := os.WriteFile(running, []byte(head+" "+strconv.Itoa(os.Getpid())), 0o600); err == nil {
-		defer os.Remove(running)
-	}
 	var got bytes.Buffer
 	cmd := exec.CommandContext(ctx, "make", "-C", root, "check")
 	cmd.Env = append(os.Environ(), "HEAVY_LOCK_STDERR=1") // the lock's waiting line comes here, not to a tty
 	cmd.Stdout = io.MultiWriter(&got, waitingLines{out: out})
 	cmd.Stderr = cmd.Stdout
-	if err := cmd.Run(); err != nil {
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	if os.WriteFile(running, []byte(fmt.Sprintf("%s %d %d", head, cmd.Process.Pid, os.Getpid())), 0o600) == nil {
+		defer os.Remove(running)
+	}
+	if err := cmd.Wait(); err != nil {
 		return errors.New("not shipped: make check failed:\n" + tail(got.String(), 20))
 	}
 	_ = os.WriteFile(passed, []byte(head), 0o600)

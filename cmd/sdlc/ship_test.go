@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"strconv"
@@ -322,7 +323,7 @@ func TestScenarioShipChecksOncePerCommit(t *testing.T) {
 				if err := sleeper.Start(); err != nil {
 					t.Fatal(err)
 				}
-				must(t, os.WriteFile(gitDir+"/sdlc-check-running", []byte(w.git("rev-parse", "HEAD")+" "+strconv.Itoa(sleeper.Process.Pid)), 0o644))
+				must(t, os.WriteFile(gitDir+"/sdlc-check-running", []byte(fmt.Sprintf("%s %[2]d %[2]d", w.git("rev-parse", "HEAD"), sleeper.Process.Pid)), 0o644))
 				go func() {
 					time.Sleep(time.Second)
 					if pass {
@@ -364,7 +365,7 @@ func TestScenarioShipChecksOncePerCommit(t *testing.T) {
 		}{
 			{"check failed", "check:\n\t@echo ran >> \"$$WORLD/checks\"; exit 1\n", func(*world, string) {}, 2},
 			{"killed", check, func(w *world, gitDir string) {
-				must(t, os.WriteFile(gitDir+"/sdlc-check-running", []byte(w.git("rev-parse", "HEAD")+" 2147483"), 0o644))
+				must(t, os.WriteFile(gitDir+"/sdlc-check-running", []byte(w.git("rev-parse", "HEAD")+" 2147483 2147483"), 0o644))
 			}, 1},
 			{"record unreadable or unwritable", check, func(_ *world, gitDir string) { must(t, os.Mkdir(gitDir+"/sdlc-check-passed", 0o755)) }, 2},
 		} {
