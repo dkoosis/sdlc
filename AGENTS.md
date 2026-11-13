@@ -11,7 +11,6 @@ The spec is `SPEC.md`. Its decision rules apply here. Go, Kong and the standard 
 - Don't `git log` after a commit, or `diff --stat` before `diff`.
 - Only merged work is installed. Agents merge what needs no review, unasked; dk merges on GitHub and runs nothing locally; the next session's report installs it.
 - At a session's end, look at the whole repo and delete what doesn't earn its place: code, tests, docs or process. Then tell dk what changed and what's next; the next banner repeats it, and `/sdlc:wrap` reviews the session when dk asks.
-- Until 2026-11-22, open no bead here unless something bit while using sdlc on another repo; the bead names the repo and what bit.
 - Files here are public: give reasons in words, not dk's quote or date. No client names.
 
 ## Review
