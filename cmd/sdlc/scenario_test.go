@@ -2501,7 +2501,7 @@ id=$(echo "$p" | sed -n 's/^Build bead \([^ ]*\).*/\1/p; s/^Check epic \([^ ]*\)
 echo "$id" >> "$WORLD/built"; echo "$p" > "$WORLD/prompt-${id#check }"
 bd close "${id#check }" >/dev/null
 `
-	world := func(t *testing.T) (w *world, other, epic, b string) {
+	setUp := func(t *testing.T) (w *world, other, epic, b string) {
 		t.Helper()
 		w = newWorld(t)
 		_, other = w.epic() // a ready bead under the epic in progress
@@ -2513,7 +2513,7 @@ bd close "${id#check }" >/dev/null
 	}
 	built := func(w *world) string { got, _ := os.ReadFile(w.dir + "/built"); return string(got) }
 	t.Run("an epic", func(t *testing.T) {
-		w, _, epic, b := world(t)
+		w, _, epic, b := setUp(t)
 		got, err := w.sdlc("", "sweep", epic)
 		if err != nil || !strings.HasSuffix(got, "no bead left to build") {
 			t.Fatalf("got %v\n%s", err, got)
@@ -2523,14 +2523,14 @@ bd close "${id#check }" >/dev/null
 		}
 	})
 	t.Run("a bead", func(t *testing.T) {
-		w, _, _, b := world(t)
+		w, _, _, b := setUp(t)
 		got, err := w.sdlc("", "sweep", b)
 		if err != nil || !strings.HasSuffix(got, "no bead left to build") || built(w) != b+"\n" {
 			t.Fatalf("built %q, want %s alone; got %v\n%s", built(w), b, err, got)
 		}
 	})
 	t.Run("only its PRs", func(t *testing.T) {
-		w, other, epic, b := world(t)
+		w, other, epic, b := setUp(t)
 		w.write("gh/pr-list-open", `[{"number":5,"isDraft":false,"title":"feat: a","headRefName":"`+b+`-note"},{"number":6,"isDraft":false,"title":"feat: b","headRefName":"`+other+`-it"}]`)
 		w.write("gh/pr-view-5", strings.Replace(pull(5, ""), `"feat"`, `"`+b+`-note"`, 1))
 		w.write("gh/pr-view-6", pull(6, ""))
@@ -2540,7 +2540,7 @@ bd close "${id#check }" >/dev/null
 		}
 	})
 	t.Run("started again", func(t *testing.T) {
-		w, _, epic, b := world(t)
+		w, _, epic, b := setUp(t)
 		merged := w.bd("create", "Note lists", "--parent", epic, "--silent")
 		w.write("gh/pr-list-merged", `[{"number":7,"title":"feat: note lists","baseRefName":"main","body":"Closes: `+merged+`\n"}]`)
 		w.must(w.work, "env", "BEADS_ACTOR=sweep-999999", "bd", "update", b, "--claim") // a sweep that has ended
