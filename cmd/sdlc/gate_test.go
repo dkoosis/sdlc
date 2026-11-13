@@ -109,12 +109,43 @@ func TestScenarioGate(t *testing.T) {
 				_, err := merge(w)
 				got := writes(w, "aaa")
 				switch {
-				case flag == "status-fails" && (err == nil || strings.Contains(w.calls(), "pr merge 7")):
-					t.Errorf("a merge went on after its gate write failed: %v", err) // the write was tried, and refused
+				case flag == "status-fails" && err != nil:
+					t.Errorf("a failed gate write stopped the merge's read: %v", err) // GitHub's required gate refuses the merge instead
 				case flag != "status-fails" && slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, "success") }):
 					t.Errorf("a run with %s wrote success: %q", flag, got)
 				}
 			})
 		}
 	})
+}
+
+// Ship rates the PR it opens, and a PR rated none has its gate success at
+// once, with no merge or sweep to read it first.
+func TestScenarioGateAtRatingTime(t *testing.T) {
+	w := newWorld(t)
+	_, rating := shipRated(t, w, `[{"path":"cmd/x.go","additions":5}]`)
+	if !strings.HasPrefix(rating, "none: ") || !strings.Contains(w.calls(), "state=success -f context=sdlc/gate -f description=no review or answer due") {
+		t.Errorf("a PR rated none did not get a success gate when ship rated it (%q); calls:\n%s", rating, w.calls())
+	}
+}
+
+// When a paid bot's review is due, the gate does not send anyone to a
+// Claude review that sdlc review --pr would refuse.
+func TestScenarioGateNamesTheBotsTurn(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch()
+	w.git("push", "-q", "origin", "feat:main")
+	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
+	w.write("gh/pr-view-7", `{"number":7,"title":"feat: x","headRefName":"feat","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":"","headRefOid":"aaa"}`)
+	_, _ = w.sdlc("", "merge", "7")
+	var gate string
+	for line := range strings.SplitSeq(w.calls(), "\n") {
+		if strings.Contains(line, "context=sdlc/gate") {
+			gate = line
+		}
+	}
+	if !strings.Contains(gate, "state=pending -f context=sdlc/gate -f description=waits for ") || strings.Contains(gate, "the Claude review") {
+		t.Errorf("the gate on a bot's turn: %q", gate)
+	}
 }

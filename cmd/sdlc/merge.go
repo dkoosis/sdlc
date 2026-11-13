@@ -95,18 +95,26 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 // A head with no rating is rated, and the rating written on it (rated).
 //
 // It then writes the gate (gateStatus) on the open PR's head, so GitHub's merge
-// button waits for what sdlc merge waits for. A read that failed writes
-// nothing, and a write that fails is its error: no failure opens the button.
+// button waits for what sdlc merge waits for.
 func readPR(ctx context.Context, n string) (pr, []thread, error) {
 	p, threads, err := readPRWith(ctx, n, rated)
-	if err != nil || p.State != prOpen && p.State != "" || p.RatingUnread {
-		return p, threads, err
+	if err == nil && p.State != "CLOSED" && p.State != prMerged {
+		writeGate(ctx, p, threads)
+	}
+	return p, threads, err
+}
+
+// writeGate writes p's gate on its head. A rating that was not read, or a
+// write that fails, leaves the gate as it was, never success; like the
+// rating's own write, a failed one stops nothing else.
+func writeGate(ctx context.Context, p pr, threads []thread) {
+	if p.RatingUnread {
+		return
 	}
 	state, text := gateOf(p, threads)
 	gh, cancel := context.WithTimeout(ctx, 2*sourceWait)
 	defer cancel()
-	_, err = command(gh, "gh", "api", "repos/{owner}/{repo}/statuses/"+p.Head, "-f", "state="+state, "-f", "context="+gateStatus, "-f", "description="+string([]rune(text)[:min(len([]rune(text)), statusLen)]))
-	return p, threads, err
+	_, _ = command(gh, "gh", "api", "repos/{owner}/{repo}/statuses/"+p.Head, "-f", "state="+state, "-f", "context="+gateStatus, "-f", "description="+string([]rune(text)[:min(len([]rune(text)), statusLen)]))
 }
 
 // gateStatus is the commit status that is pending on a PR's head while its
@@ -119,7 +127,10 @@ const gateStatus = "sdlc/gate"
 // while a review is due or a finding has no reply, success otherwise.
 func gateOf(p pr, threads []thread) (state, text string) {
 	now := time.Now()
-	if _, _, due := awaits(p, benched(now), now); due {
+	if b, asked, due := awaits(p, benched(now), now); due {
+		if b.name != claude.name {
+			return "pending", "waits for " + b.name + "'s review: " + reviewStep(p, b, asked).do
+		}
 		return "pending", "waits for the Claude review: sdlc review --pr " + strconv.Itoa(p.Number)
 	}
 	for _, t := range threads {
