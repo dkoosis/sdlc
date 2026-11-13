@@ -2490,6 +2490,87 @@ case "$p" in "Check epic"*) echo "$p" > "$WORLD/check-prompt"; echo >> "$WORLD/c
 	}
 }
 
+// sdlc status <epic> says where each of its beads stands, its work not on
+// GitHub and its runs' cost, as status.golden holds; a claim held by a sweep
+// that has ended reads as ready. It names no requirement and asks bd, git
+// and gh for nothing that writes (R47).
+func TestScenarioStatus(t *testing.T) {
+	w := newWorld(t)
+	bead := func(id, title, status, extra string) string {
+		return fmt.Sprintf(`{"id":%q,"title":%q,"status":%q,"parent":"ex-e","issue_type":"task","created_at":"2026-11-01T00:00:0%sZ"%s}`, id, title, status, id[len(id)-1:], extra)
+	}
+	w.write("bd/all", "["+strings.Join([]string{
+		`{"id":"ex-e","title":"notes app saves and lists notes","status":"open","issue_type":"epic","created_at":"2026-11-01T00:00:00Z"}`,
+		bead("ex-e.1", "note saves to disk", "closed", ""),
+		bead("ex-e.2", "notes list shows newest first", "open", ""),
+		bead("ex-e.3", "note title is trimmed", "in_progress", fmt.Sprintf(`,"assignee":"sweep-%d"`, os.Getpid())),
+		bead("ex-e.4", "note body keeps line breaks", "open", ""),
+		bead("ex-e.5", "notes sync to the server", "open", `,"labels":["needs-dk"]`),
+		bead("ex-e.6", "note search finds a word", "in_progress", `,"assignee":"sweep-999999"`),
+		bead("ex-e.7", "notes export to CSV", "open", ""),
+		bead("ex-e.8", "note tags show in the list", "in_progress", ""),
+		`{"id":"ox-1","title":"another epic's bead","status":"open","issue_type":"task"}`,
+	}, ",")+"]")
+	w.write("bd/ready", `[{"id":"ex-e.2"},{"id":"ex-e.4"},{"id":"ox-1"}]`)
+	w.write("bd/blocked", `[{"id":"ex-e.7","blocked_by":["ex-e.6"]}]`)
+	w.write("bd/comments-ex-e.4", `[{"text":"stopped at the time limit, 1 of 2: it changed note.go, kept on ex-e.4-note-body-keeps-line."}]`)
+	w.write("state/sdlc/sweep/runs.jsonl", strings.Join([]string{
+		`{"bead":"ex-e.1","outcome":"done","cost":1.00}`, `{"bead":"ex-e.2","outcome":"done","cost":0.90}`,
+		`{"bead":"ex-e.4","outcome":"limit","cost":0.60}`, `{"bead":"ex-e-check","outcome":"done","cost":0.50}`,
+		`{"bead":"triage-ex-e.4","outcome":"settled","cost":0.40}`, `{"bead":"ox-1","outcome":"done","cost":2.00}`, `not json`,
+	}, "\n")+"\n")
+	w.write("gh/pr-list-open", `[{"number":12,"title":"feat: notes list shows newest first","headRefName":"ex-e.2-notes-list-shows-newest"}]`)
+	w.write("gh/pr-list-merged", `[{"number":11,"title":"feat: note saves to disk","baseRefName":"main","body":"Closes: ex-e.1\n"}]`)
+	// ex-e.3's builder has two commits not pushed and a file not committed
+	const branch = "ex-e.3-note-title-is-trimmed"
+	tree := w.work + "/.claude/worktrees/" + branch
+	w.git("worktree", "add", "-q", "-b", branch, tree)
+	for _, f := range []string{"a.go", "b.go"} {
+		w.write("work/.claude/worktrees/"+branch+"/"+f, "package main\n")
+		w.must(tree, "git", "add", f)
+		w.must(tree, "git", "commit", "-q", "-m", f)
+	}
+	w.write("work/.claude/worktrees/"+branch+"/main.go", "package main // trimmed\n")
+	realGit, err := exec.LookPath("git")
+	must(t, err)
+	w.script("git", `echo "$*" >> "$WORLD/git.log"
+exec `+realGit+` "$@"`)
+	w.script("bd", `echo "$*" >> "$WORLD/bd.log"
+case "$1" in list) cat "$WORLD/bd/all";; ready) cat "$WORLD/bd/ready";; blocked) cat "$WORLD/bd/blocked";;
+comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esac`)
+	got, err := w.sdlc("", "status", "ex-e")
+	want, _ := os.ReadFile("testdata/status.golden")
+	if err != nil || got+"\n" != string(want) {
+		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
+	}
+	if r := regexp.MustCompile(`\bR[0-9]+\b`).FindString(got); r != "" {
+		t.Errorf("the status names %s", r)
+	}
+	logs, _ := os.ReadFile(w.dir + "/bd.log")
+	gits, _ := os.ReadFile(w.dir + "/git.log")
+	for name, c := range map[string]struct {
+		log    string
+		writes string
+	}{
+		"bd":  {string(logs), `(?m)^(create|update|close|reopen|delete|label|dep|comments add)\b`},
+		"git": {string(gits), `(?m)(^| )(commit|push|fetch|pull|switch|checkout|reset|merge|rebase|tag|update-ref|worktree (add|remove|prune|move)|branch (-[dDmMcf]|[^-]))( |$)`},
+		"gh":  {w.calls(), `pr (merge|comment|create|edit|close|update-branch)|api --method|-f state=`},
+	} {
+		if m := regexp.MustCompile(c.writes).FindString(c.log); m != "" {
+			t.Errorf("sdlc status asked %s to write (%q):\n%s", name, m, c.log)
+		}
+	}
+	// a bead's id is refused; a bead's branch in the main checkout counts
+	if got, err := w.sdlc("", "status", "ex-e.6"); err == nil || !strings.Contains(got, "not an epic") {
+		t.Errorf("sdlc status ex-e.6: %v\n%s", err, got)
+	}
+	w.git("switch", "-q", "-c", "ex-e.8-note-tags-show")
+	w.git("commit", "-q", "--allow-empty", "-m", "tags")
+	if got, err := w.sdlc("", "status", "ex-e"); err != nil || !strings.Contains(got, "\nnot on GitHub: ex-e.8-note-tags-show: 1 commit") {
+		t.Errorf("the main checkout's bead branch is not named:\n%v\n%s", err, got)
+	}
+}
+
 // sdlc sweep <id> builds only that epic's beads, then checks the epic, or
 // only that bead, and gives a step only to their PRs. Started again after a
 // sweep that held a bead has ended, it takes that bead up from its branch and

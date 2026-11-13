@@ -34,6 +34,7 @@ type CLI struct {
 	Title    Title            `cmd:"" help:"Give a title a cold read, as advice: one reader says what the title delivers, a second compares that with --goal. Print the read's cost, whether it is flagged and why, and any style note. Exit 1 only when the title is over 80 characters."`
 	Review   Review           `cmd:"" help:"Have a Claude that wrote none of it read the branch's diff and print the bugs it finds; exit 1 for a P1 or P2, 2 when there is no review."`
 	Ship     Ship             `cmd:"" help:"Push the branch and open its PR from its bead; the PR's body is read from stdin."`
+	Status   Status           `cmd:"" help:"Say where an epic stands, changing nothing: each bead's state and why, its work not on GitHub, and what its runs cost."`
 	Sweep    Sweep            `cmd:"" help:"Work while dk is away: merge each open PR that merge allows, ask the bot the routing table names, build the beads the banner would name, one at a time, and say what was done, one line each."`
 	Version  kong.VersionFlag `help:"Print the version and exit."`
 	Hook     bool             `help:"Print the report as SessionStart hook JSON."`
@@ -64,6 +65,8 @@ func main() {
 		os.Exit(cli.Title.run(ctx, out))
 	case "merge <pr>":
 		err = cli.Merge.run(ctx, out)
+	case "status <id>":
+		err = cli.Status.run(ctx, out)
 	case "sweep", "sweep <id>":
 		err = cli.Sweep.run(ctx, out)
 	default:
