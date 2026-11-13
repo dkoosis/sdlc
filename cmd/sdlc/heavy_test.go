@@ -60,16 +60,19 @@ func TestHeavyLockedRunsOneStepAtATime(t *testing.T) {
 	}
 	first := heavy(dir, "300", "bash", "-c", "echo start-a >> "+log+"; until [ -e "+release+" ]; do sleep 0.05; done; echo end-a >> "+log)
 	must(t, first.Start())
-	t.Cleanup(func() { // a test that stops early ends its first step before the dir goes
+	var second *exec.Cmd
+	t.Cleanup(func() { // a test that stops early ends the first step, then the second, before the dir goes
 		_ = first.Process.Signal(syscall.SIGTERM)
 		_ = first.Wait()
+		if second != nil {
+			_ = second.Wait()
+		}
 	})
 	until("the first step", func() bool { return strings.Contains(read(log), "start-a") })
 	var said syncBuffer
-	second := heavy(dir, "300", "bash", "-c", "echo start-b >> "+log)
+	second = heavy(dir, "300", "bash", "-c", "echo start-b >> "+log)
 	second.Stderr = &said
 	must(t, second.Start())
-	t.Cleanup(func() { _ = second.Wait() })
 	until("the second step to say it waits", func() bool { return strings.Contains(said.String(), "heavy-locked: waiting") })
 	if got := read(log); got != "start-a\n" {
 		t.Errorf("the second step ran while the first held the lock:\n%s", got)
