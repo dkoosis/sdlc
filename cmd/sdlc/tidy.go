@@ -154,18 +154,24 @@ func (t *tidier) unstarted(wt, branch string) bool {
 // not compared with the process's: it is written in UTC and ps prints local
 // time, and a reused pid reading live is the safe side.
 func lockLive(reason string) bool {
+	pid, ok := lockPid(reason)
+	return !ok || alive(pid)
+}
+
+// lockPid is the pid a lock reason names, "(pid N", if it names one.
+func lockPid(reason string) (int, bool) {
 	_, rest, ok := strings.Cut(reason, "(pid ")
 	if !ok {
-		return true
+		return 0, false
 	}
 	num, _, _ := strings.Cut(rest, ")")
 	num, _, _ = strings.Cut(num, " ")
 	pid, err := strconv.Atoi(num)
-	if err != nil || pid <= 0 {
-		return true
-	}
-	return !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
+	return pid, err == nil && pid > 0
 }
+
+// alive reports whether a process has pid.
+func alive(pid int) bool { return !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) }
 
 // done reports whether wt is one of sdlc's worktrees and its branch has a
 // merged or closed PR that holds its tip, and no open one. A PR query that

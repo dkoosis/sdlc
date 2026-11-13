@@ -20,6 +20,8 @@
 # Env:
 #   HEAVY_LOCK_DIR      the lock (default: the OS cache dir /dk-heavy.lock)
 #   HEAVY_LOCK_TIMEOUT  seconds to wait before failing (default 1800)
+#   HEAVY_LOCK_REPORT   seconds between a waiter's lines about the holder (default 300)
+#   HEAVY_LOCK_STDERR   say each line on stderr, never on the tty
 set -euo pipefail
 
 if [[ -n "${HEAVY_LOCK_HELD:-}" ]]; then
@@ -29,9 +31,10 @@ fi
 if [[ "$(uname -s)" == Darwin ]]; then cache="$HOME/Library/Caches"; else cache="${XDG_CACHE_HOME:-$HOME/.cache}"; fi
 lock="${HEAVY_LOCK_DIR:-$cache/dk-heavy.lock}"
 timeout_s="${HEAVY_LOCK_TIMEOUT:-1800}"
+report_s="${HEAVY_LOCK_REPORT:-300}"
 mkdir -p "$(dirname "$lock")"
 
-say() { { echo "$*" >/dev/tty; } 2>/dev/null || echo "$*" >&2; }
+say() { if [[ -n "${HEAVY_LOCK_STDERR:-}" ]]; then echo "$*" >&2; else { echo "$*" >/dev/tty; } 2>/dev/null || echo "$*" >&2; fi; }
 
 # old: the lock was made more than a minute ago.
 old() { [[ -n "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ]]; }
@@ -66,8 +69,9 @@ until mkdir "$lock" 2>/dev/null; do
     sleep 1
     continue
   fi
-  if (( waited == 0 )); then
-    say "heavy-locked: waiting for pid ${holder:-?} ($(cat "$lock/what" 2>/dev/null || echo '?')) to finish: $*"
+  if (( waited % report_s == 0 )); then
+    since="$(cat "$lock/since" 2>/dev/null || date +%s)"
+    say "heavy-locked: waiting for pid ${holder:-?} ($(cat "$lock/what" 2>/dev/null || echo '?')), held $(( ($(date +%s) - since) / 60 )) min"
   fi
   if (( waited >= timeout_s )); then
     say "heavy-locked: gave up after ${timeout_s}s waiting for $lock"
@@ -78,6 +82,7 @@ until mkdir "$lock" 2>/dev/null; do
 done
 echo $$ >"$lock/pid"
 echo "$PWD: $*" >"$lock/what"
+date +%s >"$lock/since"
 trap 'rm -rf "$lock"' EXIT
 
 export HEAVY_LOCK_HELD=1

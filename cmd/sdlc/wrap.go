@@ -143,7 +143,62 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	root, _ := repoRoot(ctx)
-	return write(out, "wrap, since "+since+"\n"+g.render()+newEscapes(ctx, root, since))
+	return write(out, "wrap, since "+since+"\n"+g.render()+stillRunning(ctx, root)+newEscapes(ctx, root, since))
+}
+
+// stillRunning names what a wrap would leave running: the repo's sweep, if
+// its pid is alive and its status file not ended, and each worktree but root
+// locked by a live "(pid N". It names; the session decides.
+func stillRunning(ctx context.Context, root string) string {
+	var out strings.Builder
+	who := func(pid int) string { return fmt.Sprintf("(pid %d, %s)", pid, hm(elapsed(ctx, pid))) }
+	var p progress
+	if common, _ := commonDir(ctx); readJSON(sweepStatus(common), &p) == nil && p.Ended == nil && p.PID > 0 && alive(p.PID) {
+		on := ""
+		if d := p.Doing; d != nil {
+			t, _ := time.Parse(time.RFC3339, d.Since)
+			on = fmt.Sprintf(", on %s %s for %s", d.Kind, d.ID, hm(time.Since(t)))
+		}
+		fmt.Fprintf(&out, "still running: sdlc sweep %s%s: stop it or say why it runs on\n", who(p.PID), on)
+	}
+	list, _ := command(ctx, "git", "worktree", "list", "--porcelain")
+	for block := range strings.SplitSeq(list, "\n\n") {
+		var wt, reason string
+		for line := range strings.Lines(block) {
+			k, v, _ := strings.Cut(strings.TrimSpace(line), " ")
+			switch k {
+			case "worktree":
+				wt = v
+			case "locked":
+				reason = v
+			}
+		}
+		if pid, ok := lockPid(reason); ok && wt != root && alive(pid) {
+			fmt.Fprintf(&out, "still running: %s %s: stop it or say why it runs on\n", wt, who(pid))
+		}
+	}
+	return out.String()
+}
+
+// hm prints d as "<h>h <m>m".
+func hm(d time.Duration) string {
+	return fmt.Sprintf("%dh %dm", int(d.Hours()), int(d.Minutes())%60)
+}
+
+// elapsed is how long process pid has run, from ps's [[dd-]hh:]mm:ss.
+func elapsed(ctx context.Context, pid int) time.Duration {
+	out, _ := command(ctx, "ps", "-o", "etime=", "-p", strconv.Itoa(pid))
+	days, clock, found := strings.Cut(strings.TrimSpace(out), "-")
+	if !found {
+		days, clock = "0", days
+	}
+	d, _ := strconv.Atoi(days)
+	secs := 0
+	for part := range strings.SplitSeq(clock, ":") {
+		n, _ := strconv.Atoi(part)
+		secs = secs*60 + n
+	}
+	return time.Duration(d*86400+secs) * time.Second
 }
 
 // newEscapes lists each review escape over the last 50 merged PRs, as
