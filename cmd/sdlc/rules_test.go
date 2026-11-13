@@ -130,7 +130,8 @@ func TestReviewQueueContract(t *testing.T) {
 			}
 			b, err := os.ReadFile(filepath.Join(nugbase, strings.TrimSpace(string(out))))
 			must(t, err)
-			return string(b[bytes.Index(b, []byte("## What changes")):])
+			_, item, _ := strings.Cut(string(b), "## What changes")
+			return item
 		}
 		return ask(), ask()
 	}
