@@ -71,9 +71,6 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 	if err := ghJSON(ctx, &open, "pr", "list", "--head", branch, "--state", "open", "--json", "number,body"); err != nil {
 		return err
 	}
-	if err := checkBase(ctx, out, branch, open); err != nil {
-		return err
-	}
 	var onPR []string // the beads the open PR closes
 	if len(open) > 0 {
 		onPR = closes(open[0].Body)
@@ -110,6 +107,9 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 				err = fmt.Errorf("%w; the commit is made, so ship again with --commit and a new message for a fix, or without it to decline", err)
 			}
 		}()
+	}
+	if err := checkBase(ctx, out, branch, open); err != nil {
+		return err
 	}
 	if err := bumpPlugins(ctx, root); err != nil {
 		return err
