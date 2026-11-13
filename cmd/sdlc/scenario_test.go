@@ -4781,6 +4781,7 @@ case "$p" in
 "Triage bead "*) bd label remove "$id" stopped-twice >/dev/null; result 0.05; exit;;
 "Check epic "*) bd close "$id" >/dev/null; result 0.02; exit;;
 esac
+grep -qs "Closes: $id\"" "$WORLD"/prs/*/*.json && echo "$id" >> "$WORLD/rebuilt"
 echo "$id" >> "$WORLD/builds"
 if [ "$id" = ex-e.2 ] && [ "$(grep -c ex-e.2 "$WORLD/builds")" -le 2 ]; then sleep 30; fi
 if [ "$id" = ex-e.3 ] && [ ! -e "$WORLD/killed" ]; then echo $$ > "$WORLD/hung"; sleep 60; fi
@@ -4811,7 +4812,17 @@ cp "$WORLD/prs/open/$n.json" "$WORLD/gh/pr-view-$n"; regen; result 0.10`)
 	if err != nil || !strings.Contains(got, "ex-e.2 notes list shows newest first: triaged: settled, queued again ($0.05)") || !strings.Contains(got, "ex-e notes app saves and lists notes: opus: closed") {
 		t.Fatalf("the sweep started again did not land the epic: %v\nfirst:\n%s\nagain:\n%s", err, first.String(), got)
 	}
-	// built once: one done run and one PR per bead, past ex-e.2's two stops
+	// built once: one finished build and one PR per bead; the builds that did
+	// not finish are ex-e.2's two stops and ex-e.3's killed one, and none ran
+	// after its bead's PR opened
+	builds, _ := os.ReadFile(w.dir + "/builds")
+	b := strings.Fields(string(builds))
+	if slices.Sort(b); !slices.Equal(b, []string{"ex-e.1", "ex-e.2", "ex-e.2", "ex-e.2", "ex-e.3", "ex-e.3"}) {
+		t.Errorf("builds %v, want ex-e.1 once, ex-e.2 three times (two stops) and ex-e.3 twice (one killed)", b)
+	}
+	if rebuilt, _ := os.ReadFile(w.dir + "/rebuilt"); len(rebuilt) > 0 {
+		t.Errorf("built again after its PR opened: %s", rebuilt)
+	}
 	runs, _ := os.ReadFile(w.dir + "/state/sdlc/sweep/runs.jsonl")
 	var done []string
 	for line := range strings.Lines(string(runs)) {
