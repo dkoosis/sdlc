@@ -12,7 +12,7 @@ import (
 // so a PR dk merged on GitHub since the last banner is not built again
 // (sdlc-sow.21). When gh or bd cannot say, or bd cannot close one, it says
 // why and nothing is built: the bead would be built again. Given an id, it
-// closes only inScope's beads.
+// reads only the merged PRs of inScope's beads, and closes only those.
 func closeMergedBeads(ctx context.Context, id string) ([]string, error) {
 	merged, note := mergedPRs(ctx)
 	if note != "" {
@@ -22,9 +22,12 @@ func closeMergedBeads(ctx context.Context, id string) ([]string, error) {
 	if err := bdJSON(ctx, &open, "list", "--limit", "0"); err != nil {
 		return nil, err
 	}
-	if id != "" {
+	if id != "" { // another epic's PRs and beads are its own sweep's
 		in := inScope(open, id)
 		open = slices.DeleteFunc(open, func(b bead) bool { return !in[b.ID] })
+		merged = slices.DeleteFunc(merged, func(p pr) bool {
+			return !slices.ContainsFunc(closes(p.Body), func(c string) bool { return in[c] })
+		})
 	}
 	said, ok := closeMerged(ctx, merged, open)
 	if !ok {

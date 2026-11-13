@@ -2534,10 +2534,11 @@ bd close "${id#check }" >/dev/null
 		w.write("gh/pr-list-open", `[{"number":5,"isDraft":false,"title":"feat: a","headRefName":"`+b+`-note"},{"number":6,"isDraft":false,"title":"feat: b","headRefName":"`+other+`-it"}]`)
 		w.write("gh/pr-view-5", strings.Replace(pull(5, ""), `"feat"`, `"`+b+`-note"`, 1))
 		w.write("gh/pr-view-6", pull(6, ""))
-		w.write("gh/pr-list-merged", `[{"number":7,"title":"feat: c","baseRefName":"main","body":"Closes: `+other+`\n"}]`)
+		w.write("gh/pr-list-merged", `[{"number":7,"title":"feat: c","baseRefName":"main","body":"Closes: `+other+`\n"},{"number":4,"title":"feat: d","baseRefName":"other","body":"Closes: `+other+`\n"}]`)
+		w.write("gh/rating-fails", "") // another epic's PR merged off main is not rated
 		got, err := w.sdlc("", "sweep", epic)
-		if err != nil || !strings.Contains(got, "#5 feat: x: ") || strings.Contains(got, "#6") || strings.Contains(got, "#7") || built(w) != "" {
-			t.Fatalf("want a line for #5, none for #6 or the merged #7, and %s not built while #5 is open; built %q; got %v\n%s", b, built(w), err, got)
+		if err != nil || !strings.Contains(got, "#5 feat: x: ") || strings.Contains(got, "#6") || strings.Contains(got, "#7") || strings.Contains(got, "#4") || built(w) != "" {
+			t.Fatalf("want a line for #5, none for #6 or the merged #7 and #4, and %s not built while #5 is open; built %q; got %v\n%s", b, built(w), err, got)
 		}
 		if s := w.bd("show", other, "--json"); strings.Contains(s, `"status": "closed"`) {
 			t.Errorf("a sweep of %s closed %s, another epic's bead", epic, other)
