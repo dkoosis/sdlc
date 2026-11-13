@@ -325,7 +325,14 @@ func TestScenarioShipChecksOncePerCommit(t *testing.T) {
 				}
 				must(t, os.WriteFile(gitDir+"/sdlc-check-running", []byte(fmt.Sprintf("%s %[2]d %[2]d", w.git("rev-parse", "HEAD"), sleeper.Process.Pid)), 0o644))
 				go func() {
-					time.Sleep(time.Second)
+					// ship has read its base and, within seconds even under load, reaches make check
+					for range 120 {
+						if strings.Contains(w.calls(), "--state all --head") {
+							break
+						}
+						time.Sleep(time.Second)
+					}
+					time.Sleep(10 * time.Second)
 					if pass {
 						_ = os.WriteFile(gitDir+"/sdlc-check-passed", []byte(w.git("rev-parse", "HEAD")), 0o644)
 					}
