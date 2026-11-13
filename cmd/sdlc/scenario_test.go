@@ -3966,7 +3966,7 @@ func TestScenarioWrapNoGitReadsNoEscapes(t *testing.T) {
 func TestScenarioWrapTidyOnlyUnattended(t *testing.T) {
 	w := newWorld(t)
 	w.leaveBranches()
-	w.git("worktree", "add", "-q", w.dir+"/peer", "-b", "peer", "main")
+	w.shippedWorktree("peer", "peer")
 	w.git("worktree", "add", "-q", "--detach", w.dir+"/detached", "main")
 	if err := os.Rename(w.work+"/.beads", w.dir+"/beads"); err != nil {
 		t.Fatal(err)
@@ -4008,6 +4008,15 @@ exit 0`)
 	}
 }
 
+// shippedWorktree adds a worktree on a branch with a commit of its own, pushed:
+// tidy keeps a branch with no commit beyond origin/main, as its owner may have
+// just begun.
+func (w *world) shippedWorktree(name, branch string) {
+	w.git("worktree", "add", "-q", w.dir+"/"+name, "-b", branch, "main")
+	w.must(w.dir+"/"+name, "git", "commit", "-q", "--allow-empty", "-m", "built")
+	w.git("push", "-q", "origin", branch)
+}
+
 // setPath sets the PATH the world's programs run with.
 func (w *world) setPath(p string) {
 	for i, e := range w.env {
@@ -4039,8 +4048,7 @@ func (w *world) withoutLoto() {
 // pushed worktree.
 func TestScenarioWrapTidyKeepsWorktreesWithoutLoto(t *testing.T) {
 	w := newWorld(t)
-	w.git("worktree", "add", "-q", w.dir+"/peer", "-b", "peer", "main")
-	w.git("push", "-q", "origin", "peer")
+	w.shippedWorktree("peer", "peer")
 	tidy := func() string {
 		t.Helper()
 		got, err := w.sdlc("", "wrap", "--tidy-only")
@@ -4077,8 +4085,8 @@ func TestScenarioWrapTidyKeepsWorktreesWithoutLoto(t *testing.T) {
 // a worktree whose folder is gone.
 func TestScenarioWrapTidyRemovesFreeWorktrees(t *testing.T) {
 	w := newWorld(t)
-	w.git("worktree", "add", "-q", w.dir+"/free", "-b", "free", "main")
-	w.git("worktree", "add", "-q", w.dir+"/agent", "-b", "worktree-agent-a1", "main")
+	w.shippedWorktree("free", "free")
+	w.shippedWorktree("agent", "worktree-agent-a1")
 	w.git("worktree", "add", "-q", "--lock", "--detach", w.dir+"/sdlc-review-1", "main") // a review reads it
 	w.script("loto", `[ "$1" = status ] && [ ! -e "$WORLD/repaired" ] && echo '✓ target=a.go owner=dead epoch=1 mode=exclusive'
 [ "$1" = doctor ] && touch "$WORLD/repaired"
