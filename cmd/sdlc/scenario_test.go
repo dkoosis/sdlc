@@ -144,6 +144,28 @@ exit 0`,
 const noPlugins = `case "$*" in plugin*--json) echo '[]'; exit;; plugin*) exit;; esac
 `
 
+// fakeConsult is where the world's dispatch consult.sh is: consultShim.
+const fakeConsult = "claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh"
+
+// consultShim stands in for dispatch's consult.sh as TestConsultContract holds
+// it to the real one. A Claude read keeps its argv in $WORLD/consulted-claude,
+// hands its task, the last argument, to the world's claude, prints the result
+// and names a run directory whose meta.json holds its cost. Any other agent
+// runs the script beside it, consult.sh.gemini, and fails as an absent consult
+// does when there is none. It hands claude the task alone, not the envelope the
+// real consult wraps it in: rendering that is dispatch's, and
+// TestConsultContract holds the real envelope to Review.read's whole prompt.
+const consultShim = `#!/bin/sh
+case " $* " in *" --agent claude "*) ;; *) [ -x "$0.gemini" ] || exit 127; exec "$0.gemini" "$@";; esac
+echo "$*" >> "$WORLD/consulted-claude"
+for a; do task=$a; done
+run=$(mktemp -d "$WORLD/run.XXXXXX")
+printf '%s' "$task" | claude > "$run/out" || exit 1
+jq -r 'select(.type=="result") | .result' "$run/out"
+jq -c 'select(.type=="result") | {cost_usd: .total_cost_usd}' "$run/out" > "$run/meta.json"
+echo "  → $run"
+`
+
 // world is a scratch checkout of origin with its own HOME, git config and PATH.
 type world struct {
 	t         *testing.T
@@ -167,6 +189,8 @@ func newWorld(t *testing.T) *world {
 	for name, script := range fakes {
 		w.script(name, script)
 	}
+	w.write(fakeConsult, consultShim)
+	must(t, os.Chmod(dir+"/"+fakeConsult, 0o755))
 	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}`)
 	w.write("gh/merged-threads", `[]`)
 	w.write("gh/elsewhere", `[]`)
@@ -1234,7 +1258,7 @@ func readAnswers(w *world, cost float64, a string) {
 // reads the whole diff (R26).
 func TestScenarioShipReadsOnlyTheChange(t *testing.T) {
 	const a = `{"path":"a.go","line":10,"severity":"P2","title":"X","body":"x"}`
-	const consult = "claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh" // Gemini reads a whole diff, so again after a rebase (sdlc-hfol)
+	const consult = "claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh.gemini" // Gemini reads a whole diff, so again after a rebase (sdlc-hfol)
 	consulted := func(w *world) int { c, _ := os.ReadFile(w.dir + "/consulted"); return strings.Count(string(c), "\n") }
 	// read is a world whose first read, Gemini's among them, has run, its ship, and the last prompt.
 	read := func(t *testing.T) (w *world, ship func() error, prompt func() string) {
@@ -1377,8 +1401,11 @@ func TestScenarioShipProvesInAScratchCopy(t *testing.T) {
 	if !strings.Contains(read("prompt"), "This read has a scratch copy of the branch: your working directory, "+cwd+".\n") {
 		t.Errorf("the review was not told its scratch copy:\n%s", read("prompt"))
 	}
-	if argv := read("argv"); !strings.Contains(argv, "Bash(go test *)") || !strings.Contains(argv, "Edit(/"+cwd+"/**)") || !strings.Contains(argv, "Read,Grep,Glob,Bash,Edit,Write") {
-		t.Errorf("the review lacks go test or edits in its copy:\n%s", argv)
+	if argv := read("argv"); !strings.Contains(argv, "Bash(go test *)") || !strings.Contains(argv, "Edit(/"+cwd+"/**)") || !strings.Contains(argv, "Read,Grep,Glob,Bash,Edit,Write") || !strings.Contains(argv, "--disallowedTools "+reviewDeny) {
+		t.Errorf("the review lacks go test or edits in its copy, or may write through git --output:\n%s", argv)
+	}
+	if c := read("consulted-claude"); c != "" {
+		t.Errorf("the read in a scratch copy went through dispatch, which reads read-only: %s", c)
 	}
 	if list := read("worktrees"); !strings.Contains(list, cwd) || !strings.Contains(list, "locked") {
 		t.Errorf("the scratch copy is not a locked worktree:\n%s", list)
@@ -1552,7 +1579,7 @@ func TestScenarioShipCountsEachModeApart(t *testing.T) {
 		{
 			name: "the same mode twice is one line", first: a, second: b, fix: true, despite: "Y: it stands",
 			section: "opus+test, $0.42: 2 findings, 1 fixed, 1 declined, 0 with a failing test, via cli\nrated medium",
-			says:    "\ngemini did not read: gemini failed (fork/exec ", // no dispatch plugin
+			says:    "\ngemini did not read: gemini failed (exit status 127)", // no dispatch plugin
 		},
 		{
 			name: "gemini reads once, beside", first: a, second: b, fix: true, despite: "Y: it stands",
@@ -1587,8 +1614,8 @@ exec `+realGit+` "$@"`)
 				if tt.consult == "fail" {
 					answer = "exit 1"
 				}
-				w.write("claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh", "#!/bin/sh\necho \"$*\" >> \"$WORLD/consulted\"\n"+answer+"\n")
-				must(t, os.Chmod(w.dir+"/claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh", 0o755))
+				w.write("claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh.gemini", "#!/bin/sh\necho \"$*\" >> \"$WORLD/consulted\"\n"+answer+"\n")
+				must(t, os.Chmod(w.dir+"/claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh.gemini", 0o755))
 			}
 			args := []string{"ship", "--closes", bead, "--title", "feat: ship gates the push"}
 			if got, err := w.sdlc(proofBody, args...); err == nil {
@@ -1642,7 +1669,7 @@ exec `+realGit+` "$@"`)
 	for _, title := range []string{"X", "Z"} { // Z is Gemini's title for Claude's X, which a --despite may name
 		t.Run("both readers report one finding, declined as "+title, func(t *testing.T) {
 			w, bead := proofWorld(t, a, true)
-			const consult = "claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh"
+			const consult = "claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh.gemini"
 			w.write(consult, "#!/bin/sh\necho '"+`{"path":"a.go","line":12,"severity":"P2","title":"`+title+`","body":"x"}`+"'\n")
 			must(t, os.Chmod(w.dir+"/"+consult, 0o755))
 			if got, err := w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push", "--despite", title+": it stands"); err != nil {
@@ -1656,7 +1683,7 @@ exec `+realGit+` "$@"`)
 	}
 	t.Run("a gemini read that stops after it printed is priced, and tried again", func(t *testing.T) {
 		w, bead := proofWorld(t, a, true)
-		const consult = "claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh"
+		const consult = "claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh.gemini"
 		w.write(consult, "#!/bin/sh\nif [ -e \"$WORLD/consulted\" ]; then echo '{\"findings\":0}'; exit 0; fi\ntouch \"$WORLD/consulted\"\necho '▌ pre-push · gemini'\nexit 1\n")
 		must(t, os.Chmod(w.dir+"/"+consult, 0o755))
 		args := []string{"ship", "--closes", bead, "--title", "feat: ship gates the push", "--despite", "X: it stands"}
@@ -2147,8 +2174,7 @@ exit 0`)
 				w.write("answer", tt.answer)
 			}
 			w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
-			w.script("claude", noPlugins+`echo "$*" > "$WORLD/argv"
-cat > /dev/null
+			w.script("claude", noPlugins+`cat > /dev/null
 cat "$WORLD/answer"`)
 			w.git("switch", "-q", "-c", "feat")
 			head := w.git("rev-parse", "HEAD")
@@ -2165,7 +2191,7 @@ cat "$WORLD/answer"`)
 				}
 				return
 			}
-			if argv, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(argv), "--model opus") || !strings.Contains(string(posted), `"commit_id":"`+head+`"`) || !strings.Contains(string(posted), "a wrong sum") {
+			if argv, _ := os.ReadFile(w.dir + "/consulted-claude"); !strings.Contains(string(argv), "--agent claude --model opus") || !strings.Contains(string(posted), `"commit_id":"`+head+`"`) || !strings.Contains(string(posted), "a wrong sum") {
 				t.Errorf("not the model the rating names, or not on the head pushed: %s\n%s", argv, posted)
 			}
 		})
@@ -4138,13 +4164,12 @@ func TestScenarioReview(t *testing.T) {
 	w := newWorld(t)
 	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
 exit 0`)
-	w.script("claude", noPlugins+`echo "$*" > "$WORLD/argv"
-cat > "$WORLD/prompt"
+	w.script("claude", noPlugins+`cat > "$WORLD/prompt"
 cat "$WORLD/answer"`)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_ = os.Remove(w.dir + "/answer")
-			_ = os.Remove(w.dir + "/argv")
+			_ = os.Remove(w.dir + "/consulted-claude")
 			if tt.answer != "" {
 				w.write("answer", tt.answer+"\n")
 			}
@@ -4165,14 +4190,14 @@ cat "$WORLD/answer"`)
 			if code != tt.code || !strings.HasPrefix(got, tt.want) {
 				t.Errorf("exit %d, want %d; got\n%s\nwant\n%s", code, tt.code, got, tt.want)
 			}
-			argv, _ := os.ReadFile(w.dir + "/argv")
+			argv, _ := os.ReadFile(w.dir + "/consulted-claude") // through dispatch (consultShim)
 			if tt.name == "rated none" {
 				if len(argv) > 0 {
 					t.Errorf("claude ran on a diff rated none: %s", argv)
 				}
 				return
 			}
-			for _, want := range []string{"-p --permission-mode dontAsk --tools Read,Grep,Glob,Bash --allowedTools Read,Grep,Glob,Bash(git diff *)", "--strict-mcp-config", "--model opus", "Bash(gh pr view *)", "Bash(gh pr list *)", "Bash(mnemd recall *)", "Bash(snipe pkg *)"} {
+			for _, want := range []string{"--job pre-push --agent claude --model opus --base main --allowed-tools Read,Grep,Glob,Bash(git diff *)", "Bash(gh pr view *)", "Bash(gh pr list *)", "Bash(mnemd recall *)", "Bash(snipe pkg *)"} {
 				if !strings.Contains(string(argv), want) {
 					t.Errorf("claude's argv lacks %q: %s", want, argv)
 				}
