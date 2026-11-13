@@ -1,0 +1,151 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Status says where an epic stands, in plain words, and changes nothing
+// (R47): each of its beads, its work not on GitHub and what its runs cost.
+// It reads open PRs itself, not with openPRs, whose rating posts a status.
+type Status struct {
+	ID string `arg:"" help:"The epic's id, or a bead's."`
+}
+
+// facts is what Status reads once, for every bead's state.
+type facts struct {
+	ready, dkChild map[string]bool
+	blocked        map[string][]string
+	open, merged   []pr
+	branch         map[string]string // each bead's local branch, <id>-…
+}
+
+func (s Status) run(ctx context.Context, out io.Writer) error {
+	bs, err := readBeads(ctx)
+	if err != nil {
+		return err
+	}
+	in := inScope(bs.all, s.ID)
+	if len(in) == 0 {
+		return bdJSON(ctx, &[]bead{}, "show", s.ID)
+	}
+	f := facts{ready: map[string]bool{}, dkChild: map[string]bool{}, blocked: map[string][]string{}, branch: map[string]string{}}
+	var blocked []struct {
+		ID string   `json:"id"`
+		By []string `json:"blocked_by"`
+	}
+	if err := bdJSON(ctx, &blocked, "blocked"); err != nil {
+		return err
+	}
+	for _, b := range blocked {
+		f.blocked[b.ID] = b.By
+	}
+	if err := ghJSON(ctx, &f.open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,title,headRefName,body"); err != nil {
+		return err
+	}
+	f.merged, _ = mergedPRs(ctx) // a bead it misses is read alone (beadPR)
+	for i := range bs.ready {
+		f.ready[bs.ready[i].ID] = true
+	}
+	var mine []bead
+	for i := range bs.all {
+		b := bs.all[i]
+		if needsDK(b) && b.Status != statusClosed {
+			f.dkChild[b.Parent] = true
+		}
+		if in[b.ID] && b.ID != s.ID && (!needsDK(b) || b.Status != statusClosed) {
+			mine = append(mine, b)
+		}
+	}
+	slices.SortStableFunc(mine, func(a, b bead) int { return strings.Compare(a.CreatedAt, b.CreatedAt) })
+	refs, _ := command(ctx, "git", "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads")
+	for r := range strings.FieldsSeq(refs) {
+		for i := range mine {
+			if strings.HasPrefix(r, mine[i].ID+"-") {
+				f.branch[mine[i].ID] = r
+			}
+		}
+	}
+	lines, landed := []string{}, 0
+	for i := range mine {
+		b := &mine[i]
+		st := f.state(ctx, *b)
+		if strings.HasPrefix(st, "landed") {
+			landed++
+		}
+		lines = append(lines, b.ID+" "+b.Title+": "+st)
+	}
+	lines = append(lines, f.stranded(ctx, mine)...)
+	n, cost := runsOf(in, s.ID)
+	e := indexBeads(bs.all)[s.ID]
+	head := fmt.Sprintf("%s %s: %d of %d landed, %d runs, $%.2f so far", e.ID, e.Title, landed, len(mine), n, cost)
+	return write(out, strings.Join(append([]string{head}, lines...), "\n")+"\n")
+}
+
+// state is where b stands, the first that holds: landed, in review, waiting
+// on dk, building, stopped, ready, blocked; else unknown, with what is
+// missing. A claim held by a sweep that has ended is free.
+func (f facts) state(ctx context.Context, b bead) string {
+	if b.Status == statusClosed {
+		p := prFor(f.merged, b.ID)
+		if p == nil {
+			p, _ = beadPR(ctx, b, time.Time{})
+		}
+		if p != nil && (p.State == "" || p.State == prMerged) {
+			return "landed as " + p.ref()
+		}
+		return "unknown: closed, but no merged PR names it"
+	}
+	if p := prFor(f.open, b.ID); p != nil {
+		return "in review as " + p.ref()
+	}
+	if needsDK(b) || needsWords(b) || f.dkChild[b.ID] {
+		return "waiting on dk"
+	}
+	if b.Status == statusInProgress && b.Assignee != "" && !sweepGone(b.Assignee) {
+		return "building"
+	}
+	if last, _ := stopNotes(ctx, b.ID); last != "" {
+		why, _, _ := strings.Cut(last, ":")
+		return why
+	}
+	switch {
+	case f.ready[b.ID]:
+		return "ready"
+	case len(f.blocked[b.ID]) > 0:
+		return "blocked by " + strings.Join(f.blocked[b.ID], ", ")
+	case b.Status == statusInProgress && (b.Assignee != "" || f.branch[b.ID] != ""):
+		return "ready"
+	case b.Status == statusInProgress:
+		return "unknown: in progress, but no claim, branch or worktree"
+	}
+	return "unknown: " + b.Status + ", but neither ready nor blocked"
+}
+
+// stranded is a line for each worktree on a branch of one of bs that holds
+// work not on GitHub (notOnGitHub).
+func (f facts) stranded(ctx context.Context, bs []bead) []string {
+	list, _ := command(ctx, "git", "worktree", "list", "--porcelain")
+	var out []string
+	for _, wt := range worktrees(list) {
+		if !slices.ContainsFunc(bs, func(b bead) bool { return strings.HasPrefix(wt[1], b.ID+"-") }) {
+			continue
+		}
+		if commits, changed, err := notOnGitHub(ctx, wt[0]); err == nil && commits+changed > 0 {
+			out = append(out, fmt.Sprintf("not on GitHub: %s: %s, %s", wt[1], plural(commits, "commit"), plural(changed, "uncommitted file")))
+		}
+	}
+	return out
+}
+
+// plural is n and thing, with an s unless n is 1.
+func plural(n int, thing string) string {
+	if n == 1 {
+		return "1 " + thing
+	}
+	return fmt.Sprintf("%d %ss", n, thing)
+}

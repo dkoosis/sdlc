@@ -94,11 +94,25 @@ func leftovers(ctx context.Context, dir, current string) string {
 }
 
 // stranded is a line for each worktree in list, git worktree list --porcelain,
-// but the main checkout and the one on current, that holds commits not on
-// GitHub or changed files: a session that ended before it shipped leaves them
-// where no one looks.
+// but the one on current, that holds commits not on GitHub or changed files:
+// a session that ended before it shipped leaves them where no one looks.
 func stranded(ctx context.Context, list, current string) []string {
 	var out []string
+	for _, wt := range worktrees(list) {
+		if wt[1] == current {
+			continue
+		}
+		if held := unshipped(ctx, wt[0]); held != "" {
+			out = append(out, wt[0]+" on "+wt[1]+": "+held)
+		}
+	}
+	return out
+}
+
+// worktrees is each worktree in list, git worktree list --porcelain, but the
+// main checkout: its path and its branch, "detached" when it has none.
+func worktrees(list string) [][2]string {
+	var out [][2]string
 	for i, block := range strings.Split(strings.TrimSpace(list), "\n\n") {
 		path, branch := "", "detached"
 		for line := range strings.Lines(block) {
@@ -110,11 +124,8 @@ func stranded(ctx context.Context, list, current string) []string {
 				branch = v
 			}
 		}
-		if i == 0 || path == "" || branch == current {
-			continue
-		}
-		if held := unshipped(ctx, path); held != "" {
-			out = append(out, path+" on "+branch+": "+held)
+		if i > 0 && path != "" {
+			out = append(out, [2]string{path, branch})
 		}
 	}
 	return out
@@ -123,22 +134,28 @@ func stranded(ctx context.Context, list, current string) []string {
 // unshipped says what the worktree at path holds that is not on GitHub or on
 // main, and how old its last commit is; "" when it holds nothing.
 func unshipped(ctx context.Context, path string) string {
-	ahead, err := command(ctx, "git", "-C", path, "rev-list", "--count", "HEAD", "--not", "--remotes", "refs/heads/main")
-	if err != nil {
-		return ""
-	}
-	commits, _ := strconv.Atoi(strings.TrimSpace(ahead))
-	status, err := command(ctx, "git", "-C", path, "status", "--porcelain")
-	if err != nil {
-		return ""
-	}
-	changed := 0
-	if status = strings.TrimSpace(status); status != "" {
-		changed = strings.Count(status, "\n") + 1
-	}
-	if commits == 0 && changed == 0 {
+	commits, changed, err := notOnGitHub(ctx, path)
+	if err != nil || commits == 0 && changed == 0 {
 		return ""
 	}
 	age, _ := command(ctx, "git", "-C", path, "log", "-1", "--format=%cr")
 	return fmt.Sprintf("commits not on GitHub: %d, files changed: %d, last commit %s", commits, changed, strings.TrimSpace(age))
+}
+
+// notOnGitHub counts what the worktree at path holds that is not on GitHub
+// or on main: its commits, and its files changed and not committed.
+func notOnGitHub(ctx context.Context, path string) (commits, changed int, err error) {
+	ahead, err := command(ctx, "git", "-C", path, "rev-list", "--count", "HEAD", "--not", "--remotes", "refs/heads/main")
+	if err != nil {
+		return 0, 0, err
+	}
+	commits, _ = strconv.Atoi(strings.TrimSpace(ahead))
+	status, err := command(ctx, "git", "-C", path, "status", "--porcelain")
+	if err != nil {
+		return 0, 0, err
+	}
+	if status = strings.TrimSpace(status); status != "" {
+		changed = strings.Count(status, "\n") + 1
+	}
+	return commits, changed, nil
 }
