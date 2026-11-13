@@ -189,9 +189,10 @@ Check: `TestScenarioWrapListsEscapes`.
 
 - It MUST show at session start, after `/clear` and on demand.
 - It counts the epic's beads as merged, in review and to build.
-- At session start, the session's context MUST get the report and nothing else, except as the next two rules say.
+- At session start, the session's context MUST get the report and nothing else, except as the next three rules say.
 - At the vault root, the context MUST also get the daily brief instruction.
-- In a folder bd does not track, the banner and the context MUST hold only its page's ★ and Next line, from `mnemd page-lines` (a repo's page is its twin folder's), and nothing when it has no page.
+- The context MUST also get the subject page's Read first links, each as a path or URL Claude can open, and its Owed by dk line, from `mnemd page-lines`; a page with neither adds nothing. dk's banner does not get them: the page holds them for him.
+- In a folder bd does not track, the banner MUST hold only its page's ★ and Next line, from `mnemd page-lines` (a repo's page is its twin folder's), and the context those and the page's notes the rule above names; nothing when it has no page.
 - The banner dk sees MUST NOT name a bot's bench, or the leftover branches and worktrees besides main and the session's own: the session's context MUST get each, on every session start while it holds, and the agent handles it.
 - The banner dk sees MUST list each rule line changed on main since he last saw it, with its PR, so he reads rules after the merge and can veto one in a message; the session's context does not get the list (`REVIEWERS.md`, Rating, says why).
 

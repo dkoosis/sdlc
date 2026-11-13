@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -24,6 +25,14 @@ type subject struct {
 		Date string `json:"date"`
 		Text string `json:"text"`
 	} `json:"next"`
+	Owed struct {
+		Date string `json:"date"`
+		Text string `json:"text"`
+	} `json:"owed"`
+	ReadFirst []struct {
+		Text   string `json:"text"`
+		Target string `json:"target"`
+	} `json:"readFirst"`
 }
 
 // readPage is dir's page, or false when it has none, or mnemd cannot
@@ -38,8 +47,9 @@ func readPage(ctx context.Context, dir string) (subject, bool) {
 }
 
 // pageHook is the SessionStart hook in a folder bd does not track: its
-// page's ★ and Next line, or nothing when it has no page (R47, R49).
-func pageHook(ctx context.Context, out io.Writer) error {
+// page's ★ and Next line, or nothing when it has no page (R47, R49), and
+// for the context its notes (pageNotes).
+func pageHook(ctx context.Context, vault string, out io.Writer) error {
 	dir, err := os.Getwd()
 	if err != nil {
 		return nil
@@ -50,7 +60,36 @@ func pageHook(ctx context.Context, out io.Writer) error {
 	if !ok {
 		return nil
 	}
-	return writeHook(out, "\n"+pageBanner(p, bannerStyle(), termWidth(ctx)), pageBanner(p, plain, 80))
+	return writeHook(out, "\n"+pageBanner(p, bannerStyle(), termWidth(ctx)), pageBanner(p, plain, 80)+pageNotes(p, vault))
+}
+
+// pageNotes is what the session's context gets from the page beside the
+// report (R50): its Read first links, each a file under the vault Claude can
+// open or a URL, and what dk owes, or "" when the page has neither. dk's
+// banner does not get them: the page already holds them for him.
+func pageNotes(p subject, vault string) string {
+	var b strings.Builder
+	if len(p.ReadFirst) > 0 {
+		b.WriteString("\nRead first, as the subject's page says:\n")
+	}
+	for _, l := range p.ReadFirst {
+		target, _, _ := strings.Cut(l.Target, "#") // a heading is not part of the file's name
+		switch {
+		case strings.Contains(l.Target, "://"):
+			target = l.Target
+		case target == "":
+			target = p.Path // a heading on the page itself
+		case filepath.Ext(target) == "":
+			target = filepath.Join(vault, target+".md") // a wikilink names its nug without .md
+		default:
+			target = filepath.Join(vault, target)
+		}
+		fmt.Fprintf(&b, "- %s: %s\n", l.Text, target)
+	}
+	if p.Owed.Text != "" {
+		fmt.Fprintf(&b, "Owed by dk (%s): %s\n", p.Owed.Date, p.Owed.Text)
+	}
+	return b.String()
 }
 
 // pageBanner is the page's ★, linked to it, or north star missing! when
