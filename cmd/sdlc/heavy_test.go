@@ -44,7 +44,7 @@ func TestHeavyLockedRunsOneStepAtATime(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "log")
 	step := `echo start >> ` + log + `; sleep 1; echo end >> ` + log
-	var cmds []*exec.Cmd
+	cmds := make([]*exec.Cmd, 0, 2)
 	for range 2 {
 		c := heavy(dir, "300", "bash", "-c", step)
 		if err := c.Start(); err != nil {
