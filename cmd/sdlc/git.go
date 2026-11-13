@@ -94,12 +94,12 @@ func leftovers(ctx context.Context, dir, current string) string {
 }
 
 // stranded is a line for each worktree in list, git worktree list --porcelain,
-// but the one on current, that holds commits not on GitHub or changed files:
+// but the main checkout and the one on current, that holds commits not on GitHub or changed files:
 // a session that ended before it shipped leaves them where no one looks.
 func stranded(ctx context.Context, list, current string) []string {
 	var out []string
-	for _, wt := range worktrees(list) {
-		if wt[1] == current {
+	for i, wt := range worktrees(list) {
+		if i == 0 || wt[1] == current {
 			continue
 		}
 		if held := unshipped(ctx, wt[0]); held != "" {
@@ -109,11 +109,11 @@ func stranded(ctx context.Context, list, current string) []string {
 	return out
 }
 
-// worktrees is each worktree in list, git worktree list --porcelain, but the
-// main checkout: its path and its branch, "detached" when it has none.
+// worktrees is each worktree in list, git worktree list --porcelain, the
+// main checkout first: its path and its branch, "detached" when it has none.
 func worktrees(list string) [][2]string {
 	var out [][2]string
-	for i, block := range strings.Split(strings.TrimSpace(list), "\n\n") {
+	for block := range strings.SplitSeq(strings.TrimSpace(list), "\n\n") {
 		path, branch := "", "detached"
 		for line := range strings.Lines(block) {
 			line = strings.TrimSpace(line)
@@ -124,7 +124,7 @@ func worktrees(list string) [][2]string {
 				branch = v
 			}
 		}
-		if i > 0 && path != "" {
+		if path != "" {
 			out = append(out, [2]string{path, branch})
 		}
 	}

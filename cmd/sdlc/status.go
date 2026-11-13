@@ -13,7 +13,7 @@ import (
 // (R47): each of its beads, its work not on GitHub and what its runs cost.
 // It reads open PRs itself, not with openPRs, whose rating posts a status.
 type Status struct {
-	ID string `arg:"" help:"The epic's id, or a bead's."`
+	ID string `arg:"" help:"The epic's id."`
 }
 
 // facts is what Status reads once, for every bead's state.
@@ -32,6 +32,9 @@ func (s Status) run(ctx context.Context, out io.Writer) error {
 	in := inScope(bs.all, s.ID)
 	if len(in) == 0 {
 		return bdJSON(ctx, &[]bead{}, "show", s.ID)
+	}
+	if e := indexBeads(bs.all)[s.ID]; e.Type != typeEpic {
+		return fmt.Errorf("%s is a %s, not an epic: bd show %s says where it stands", s.ID, e.Type, s.ID)
 	}
 	f := facts{ready: map[string]bool{}, dkChild: map[string]bool{}, blocked: map[string][]string{}, branch: map[string]string{}}
 	var blocked []struct {
@@ -126,8 +129,8 @@ func (f facts) state(ctx context.Context, b bead) string {
 	return "unknown: " + b.Status + ", but neither ready nor blocked"
 }
 
-// stranded is a line for each worktree on a branch of one of bs that holds
-// work not on GitHub (notOnGitHub).
+// stranded is a line for each worktree, the main checkout too, on a branch
+// of one of bs that holds work not on GitHub (notOnGitHub).
 func (f facts) stranded(ctx context.Context, bs []bead) []string {
 	list, _ := command(ctx, "git", "worktree", "list", "--porcelain")
 	var out []string
@@ -136,7 +139,14 @@ func (f facts) stranded(ctx context.Context, bs []bead) []string {
 			continue
 		}
 		if commits, changed, err := notOnGitHub(ctx, wt[0]); err == nil && commits+changed > 0 {
-			out = append(out, fmt.Sprintf("not on GitHub: %s: %s, %s", wt[1], plural(commits, "commit"), plural(changed, "uncommitted file")))
+			var held []string
+			if commits > 0 {
+				held = append(held, plural(commits, "commit"))
+			}
+			if changed > 0 {
+				held = append(held, plural(changed, "uncommitted file"))
+			}
+			out = append(out, "not on GitHub: "+wt[1]+": "+strings.Join(held, ", "))
 		}
 	}
 	return out
