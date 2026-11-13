@@ -61,6 +61,11 @@ const reviewTools = "Read,Grep,Glob,Bash(git diff *),Bash(git log *),Bash(git sh
 	"Bash(gh pr diff *),Bash(gh pr view *),Bash(gh pr list *),Bash(bd show *),Bash(mnemd recall *)," +
 	"Bash(snipe impact *),Bash(snipe callers *),Bash(snipe tests *),Bash(snipe pack *),Bash(snipe pkg *)"
 
+// reviewDeny is refused whatever reviewTools allows: git diff, log and show
+// write any path given --output, which their wildcards let through. A read
+// through dispatch gets dispatch's own deny; each claude -p read passes this.
+const reviewDeny = "Bash(git * --output*)"
+
 // proofTools is what a read in the scratch copy at dir may run beyond
 // reviewTools: go test, and edits under dir alone, which also cover Write (read
 // from a run on 2026-10-31). A test it writes runs as any code does, so this is
@@ -348,7 +353,7 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 	if err != nil {
 		return reading{}, err
 	}
-	rd.argv = []string{"claude", "-p", "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob,Bash,Edit,Write", "--allowedTools", proofTools(r.scratch),
+	rd.argv = []string{"claude", "-p", "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob,Bash,Edit,Write", "--allowedTools", proofTools(r.scratch), "--disallowedTools", reviewDeny,
 		"--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", settings, "--model", model}
 	rd.in, rd.answer = prompt, func(stream io.Reader) (string, float64) {
 		_, result, cost := narrate(stream, io.Discard)
@@ -481,7 +486,7 @@ func simplify(ctx context.Context, base, branch string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, reviewWait)
 	defer cancel()
-	argv := []string{"claude", "-p", "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", reviewTools,
+	argv := []string{"claude", "-p", "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", reviewTools, "--disallowedTools", reviewDeny,
 		"--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", settings, "--model", "haiku"}
 	log := reviewPath(branch, ".simplify-haiku.log")
 	f, err := os.Create(log)

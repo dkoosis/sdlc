@@ -1399,8 +1399,8 @@ func TestScenarioShipProvesInAScratchCopy(t *testing.T) {
 	if !strings.Contains(read("prompt"), "This read has a scratch copy of the branch: your working directory, "+cwd+".\n") {
 		t.Errorf("the review was not told its scratch copy:\n%s", read("prompt"))
 	}
-	if argv := read("argv"); !strings.Contains(argv, "Bash(go test *)") || !strings.Contains(argv, "Edit(/"+cwd+"/**)") || !strings.Contains(argv, "Read,Grep,Glob,Bash,Edit,Write") {
-		t.Errorf("the review lacks go test or edits in its copy:\n%s", argv)
+	if argv := read("argv"); !strings.Contains(argv, "Bash(go test *)") || !strings.Contains(argv, "Edit(/"+cwd+"/**)") || !strings.Contains(argv, "Read,Grep,Glob,Bash,Edit,Write") || !strings.Contains(argv, "--disallowedTools "+reviewDeny) {
+		t.Errorf("the review lacks go test or edits in its copy, or may write through git --output:\n%s", argv)
 	}
 	if c := read("consulted-claude"); c != "" {
 		t.Errorf("the read in a scratch copy went through dispatch, which reads read-only: %s", c)
