@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -194,9 +195,11 @@ func rulesIn(diff string) string {
 }
 
 // ruleCommit is a commit on main that changes a rule line (ruleEdits): its
-// sha, its subject and the number of the PR it merged.
+// sha, its subject, the number of the PR it merged, and whether it adds
+// rule lines and removes them.
 type ruleCommit struct {
 	sha, subject, pr string
+	adds, removes    bool
 }
 
 // rulesSince is each commit on main since the commit seen that changes a
@@ -220,10 +223,17 @@ func rulesSince(ctx context.Context, seen, main string) ([]ruleCommit, error) {
 		head, diff, _ := strings.Cut(commit, "\n")
 		sha, subject, _ := strings.Cut(head, "\t")
 		m := mergedAs.FindStringSubmatch(subject)
-		if sha == "" || m == nil || len(ruleEdits(diff)) == 0 {
+		if sha == "" || m == nil {
 			continue
 		}
-		changes = append(changes, ruleCommit{sha: sha, subject: subject, pr: m[1]})
+		c := ruleCommit{sha: sha, subject: subject, pr: m[1]}
+		for _, e := range ruleEdits(diff) {
+			c.adds = c.adds || e.line[0] == '+'
+			c.removes = c.removes || e.line[0] == '-'
+		}
+		if c.adds || c.removes {
+			changes = append(changes, c)
+		}
 	}
 	return changes, nil
 }
@@ -233,8 +243,11 @@ func rulesSince(ctx context.Context, seen, main string) ([]ruleCommit, error) {
 // the last one filed, so each change is filed once. It stops at the first
 // it cannot file and returns a line naming that PR for the session's
 // context; the next session start files it and those after it. With no
-// seen commit yet, it files none and records main.
+// seen commit yet, it files none and records main. It takes at most
+// fileWait, so the banner is not held up by GitHub or mnemd.
 func fileRules(ctx context.Context, vault string) string {
+	ctx, cancel := context.WithTimeout(ctx, fileWait)
+	defer cancel()
 	repo, _ := commonDir(ctx)
 	tip, err := command(ctx, "git", "rev-parse", "origin/main")
 	if err != nil || tip == "" {
@@ -264,6 +277,9 @@ func fileRules(ctx context.Context, vault string) string {
 	return ""
 }
 
+// fileWait is how long a session start spends filing rule changes.
+var fileWait = 2 * sourceWait
+
 // reviewQuestion is an item in dk's review queue, as mnemd-refine ask
 // takes it: mnemd writes it under the headings What changes, Why, If you
 // say no and Your answer, which holds its Accept box and reason.
@@ -288,7 +304,7 @@ func fileRule(ctx context.Context, vault string, c ruleCommit) error {
 		return err
 	}
 	cmd := exec.CommandContext(ctx, "mnemd-refine", "ask", "--nugbase", vault)
-	cmd.Stdin = bytes.NewReader(in)
+	cmd.Stdin, cmd.WaitDelay = bytes.NewReader(in), time.Second
 	if out, err := cmd.CombinedOutput(); err != nil && !strings.Contains(string(out), "already in the queue") {
 		return fmt.Errorf("mnemd-refine ask: %w: %s", err, strings.TrimSpace(string(out)))
 	}
@@ -301,7 +317,8 @@ var ruleNumber = regexp.MustCompile(`\b[RQ]\d+\b`)
 // reviewItem is the review item for c, its PR at url with body: what
 // changes is the PR's subject without its type and number, the rule
 // numbers in it said as "a rule"; why is the body's first paragraph,
-// written for dk (sdlc ship). Each links to the PR.
+// written for dk (sdlc ship); if you say no names what an agent undoes.
+// What and why link to the PR.
 func reviewItem(c ruleCommit, url, body string) reviewQuestion {
 	what := strings.TrimSpace(mergedAs.ReplaceAllString(c.subject, ""))
 	if kind, rest, ok := strings.Cut(what, ": "); ok && !strings.Contains(kind, " ") {
@@ -311,16 +328,25 @@ func reviewItem(c ruleCommit, url, body string) reviewQuestion {
 	if r, n := utf8.DecodeRuneInString(what); n > 0 {
 		what = string(unicode.ToUpper(r)) + what[n:]
 	}
-	why, _, _ := strings.Cut(strings.TrimSpace(body), "\n\n")
+	why, _, _ := strings.Cut(strings.TrimSpace(strings.ReplaceAll(body, "\r\n", "\n")), "\n\n")
 	if why = oneLine(why); why == "" {
 		why = "The PR gives no reason."
 	}
+	undo := "puts the rules back as they were before PR " + c.pr
+	switch {
+	case !c.removes:
+		undo = "takes out what PR " + c.pr + " added to the rules"
+	case !c.adds:
+		undo = "puts back what PR " + c.pr + " removed from the rules"
+	}
+	// the PR number comes first, as mnemd cuts a long title
+	repo := strings.TrimSuffix(url, "/pull/"+c.pr)
 	return reviewQuestion{
 		Filer: "sdlc",
-		Title: "Rule change in " + path.Base(strings.TrimSuffix(url, "/pull/"+c.pr)) + " PR " + c.pr,
+		Title: "Rule change in PR " + c.pr + " of " + path.Base(repo) + " (" + path.Base(path.Dir(repo)) + ")",
 		What:  "[" + strings.TrimRight(what, ".") + "](" + url + ").",
 		Why:   why + " ([PR " + c.pr + "](" + url + "))",
-		IfNo:  "An agent opens a PR that puts the rules back as they were before PR " + c.pr + ".",
+		IfNo:  "An agent opens a PR that " + undo + ".",
 	}
 }
 

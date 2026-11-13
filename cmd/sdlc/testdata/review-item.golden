@@ -8,7 +8,7 @@ Merging now waits for green CI, so a red PR stays open. ([PR 7](https://github.c
 
 ## If you say no
 
-An agent opens a PR that puts the rules back as they were before PR 7.
+An agent opens a PR that takes out what PR 7 added to the rules.
 
 ## Your answer
 

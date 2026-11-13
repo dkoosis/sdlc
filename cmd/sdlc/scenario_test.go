@@ -4401,7 +4401,7 @@ func TestScenarioBannerRules(t *testing.T) {
 			t.Errorf("session start lists a rule line:\n%s", s)
 		}
 	}
-	item, err := os.ReadFile(queue + "Rule change in work PR 7.md")
+	item, err := os.ReadFile(queue + "Rule change in PR 7 of work (o).md")
 	if err != nil {
 		t.Fatalf("no review item: %v %v", err, items())
 	}
@@ -4454,6 +4454,10 @@ func TestScenarioBannerRules(t *testing.T) {
 			return func() { must(t, os.Remove(w.dir+"/refine-refuses")) }
 		}},
 		{"the PR unread", "SPEC.md", func() func() { return func() {} }},
+		{"GitHub slow", "AGENTS.md", func() func() {
+			w.script("gh", `[ "$1 $2 $3" = "pr view 11" ] && sleep 10`+"\n"+fakes["gh"])
+			return func() { w.script("gh", fakes["gh"]) }
+		}},
 	} {
 		n := 8 + i
 		spec += fmt.Sprintf("\nProse %d.\n", n)
@@ -4467,24 +4471,30 @@ func TestScenarioBannerRules(t *testing.T) {
 		if c.name != "the PR unread" {
 			pr(n, fmt.Sprintf("Bullet %d is a rule now.", n))
 		}
-		was, filed := marked(), fmt.Sprintf("%sRule change in work PR %d.md", queue, n)
+		was, filed := marked(), fmt.Sprintf("%sRule change in PR %d of work (o).md", queue, n)
 		undo := c.fail()
 		_, agent := w.hook()
 		undo()
 		if exists(filed) || marked() != was || !strings.Contains(agent, fmt.Sprintf("PR #%d changed a rule, and is not yet in dk's review queue", n)) {
 			t.Errorf("%s: want no item, seen kept and the PR named in context: %v, seen %q\n%s", c.name, items(), marked(), agent)
 		}
-		pr(n, fmt.Sprintf("Bullet %d is a rule now.", n))
+		pr(n, fmt.Sprintf("Bullet %d is a rule now.\r\n\r\nMeets: R1.", n)) // as GitHub's editor saves it
 		if _, agent := w.hook(); !exists(filed) || strings.Contains(agent, "review queue") || !strings.HasSuffix(marked(), "\t"+tip()+"\n") {
 			t.Errorf("%s: the next session start: %v, seen %q\n%s", c.name, items(), marked(), agent)
 		}
-		if exists(fmt.Sprintf("%sRule change in work PR %d.md", queue, n+10)) {
+		if b, _ := os.ReadFile(filed); strings.Contains(string(b), "Meets") {
+			t.Errorf("%s: Why holds more than the body's first paragraph:\n%s", c.name, b)
+		}
+		if b, _ := os.ReadFile(filed); c.name == "GitHub slow" && !strings.Contains(string(b), "puts the rules back as they were before PR 11.") {
+			t.Errorf("%s: a rewritten rule's item does not say it is put back:\n%s", c.name, b)
+		}
+		if exists(fmt.Sprintf("%sRule change in PR %d of work (o).md", queue, n+10)) {
 			t.Errorf("%s: a commit that changes no rule line is filed", c.name)
 		}
 	}
 	// a seen commit this repo lacks files none and starts again from main
 	w.write("state/sdlc/rules.seen", w.work+"/.git\t"+strings.Repeat("0", 40)+"\n")
-	if _, agent := w.hook(); len(items()) != 4 || strings.Contains(agent, "review queue") || !strings.HasSuffix(marked(), "\t"+tip()+"\n") {
+	if _, agent := w.hook(); len(items()) != 5 || strings.Contains(agent, "review queue") || !strings.HasSuffix(marked(), "\t"+tip()+"\n") {
 		t.Errorf("an unknown seen commit: %v, seen %q\n%s", items(), marked(), agent)
 	}
 	// each bead whose words wait on dk is his step, beside a ready sibling's
