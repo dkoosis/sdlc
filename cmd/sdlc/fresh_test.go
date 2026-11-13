@@ -159,13 +159,13 @@ echo '{"type":"result","result":"{\\"path\\":\\"a.go\\",\\"line\\":1,\\"text\\":
 }
 
 // The scenario tests fake dispatch's consult; this holds the fake to the real
-// one: it takes ship's argv and asks for sdlc's finding lines, as TestFindings
+// one: it takes ship's argv for Gemini and Claude and asks for sdlc's finding lines, as TestFindings
 // reads them (sdlc-hfol). No test reaches this machine's HOME (TestMain), so it
 // runs only when SDLC_CONSULT names the real consult.sh, as in
 // SDLC_CONSULT=~/.claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh;
 // CI has no dispatch plugin. A dry run sends nothing, so it needs no key, and
 // the gemini profile it resolves need only exist.
-func TestGeminiConsultContract(t *testing.T) {
+func TestConsultContract(t *testing.T) {
 	consult := os.Getenv("SDLC_CONSULT")
 	if consult == "" {
 		t.Skip("SDLC_CONSULT names no consult.sh")
@@ -184,16 +184,21 @@ func TestGeminiConsultContract(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(dir, "a.go"), []byte("package a\n"), 0o644))
 	git("add", "-A")
 	git("commit", "-q", "-m", "change")
-	cmd := exec.Command(consult, "--job", "pre-push", "--agent", "gemini", "--base", "origin/main", "--dry-run")
-	cmd.Dir = dir
 	codex := t.TempDir()
 	must(t, os.WriteFile(filepath.Join(codex, "or-gemini.config.toml"), []byte("model_provider = \"openrouter\"\nmodel = \"google/gemini-2.5-pro\"\n"), 0o644))
-	cmd.Env = append(os.Environ(), "CODEX_HOME="+codex, "DISPATCH_RUN_DIR="+filepath.Join(dir, "runs"), "DISPATCH_LEDGER="+filepath.Join(dir, "ledger.jsonl"))
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("consult refused ship's argv: %v\n%s", err, out)
-	}
-	if !strings.Contains(string(out), `{"findings":0}`) || !strings.Contains(string(out), `"severity":"P1"`) {
-		t.Errorf("consult's pre-push job does not ask for sdlc's finding lines:\n%s", out)
+	for _, argv := range [][]string{
+		{"--agent", "gemini"},
+		{"--agent", "claude", "--model", "haiku", "--allowed-tools", reviewTools, "Judge each of these acceptance clauses"}, // Review.read's
+	} {
+		cmd := exec.Command(consult, append([]string{"--job", "pre-push", "--base", "origin/main", "--dry-run"}, argv...)...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "CODEX_HOME="+codex, "DISPATCH_RUN_DIR="+filepath.Join(dir, "runs"), "DISPATCH_LEDGER="+filepath.Join(dir, "ledger.jsonl"))
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("consult refused ship's argv %v: %v\n%s", argv, err, out)
+		}
+		if !strings.Contains(string(out), `{"findings":0}`) || !strings.Contains(string(out), `"severity":"P1"`) || !strings.Contains(string(out), argv[len(argv)-1]) {
+			t.Errorf("consult's pre-push job for %v does not ask for sdlc's finding lines, or drops the task:\n%s", argv, out)
+		}
 	}
 }

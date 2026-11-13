@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -312,34 +313,20 @@ func (r Review) model(level string) string {
 }
 
 // read runs the reviewer on model on the diff of HEAD against r.Base, and
-// returns what it found: a PR's review takes the model its rating names.
+// returns what it found: a PR's review takes the model its rating names. It
+// reads through dispatch, as Gemini does, except in a scratch copy.
 func (r Review) read(ctx context.Context, model string) (reading, error) {
-	tmp, err := os.MkdirTemp("", "sdlc-review-")
+	text, err := fs.ReadFile(sdlc.ReviewSkill, "skills/review/SKILL.md")
 	if err != nil {
-		return reading{}, err
-	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	if err := os.CopyFS(tmp, sdlc.ReviewSkill); err != nil {
 		return reading{}, fmt.Errorf("no review skill: %w", err)
 	}
-	skill := filepath.Join(tmp, "skills", "review")
-	text, err := os.ReadFile(filepath.Join(skill, "SKILL.md"))
+	refs, err := fs.ReadFile(sdlc.ReviewSkill, "skills/review/references/findings.md")
 	if err != nil {
 		return reading{}, fmt.Errorf("no review skill: %w", err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, reviewWait)
 	defer cancel()
-	settings, err := sdlcOnly(ctx)
-	if err != nil {
-		return reading{}, err
-	}
-	tools, allowed := "Read,Grep,Glob,Bash", reviewTools
-	if r.scratch != "" {
-		tools, allowed = tools+",Edit,Write", proofTools(r.scratch)
-	}
-	argv := []string{"claude", "-p", "--permission-mode", "dontAsk", "--tools", tools, "--allowedTools", allowed,
-		"--add-dir", skill, "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", settings, "--model", model}
-	prompt := string(text) + "\nThis skill's folder is " + skill + ". The base is " + r.Base + "."
+	prompt := string(text) + "\nThis skill's references/findings.md:\n\n" + string(refs) + "\nThe base is " + r.Base + "."
 	if r.branch != "" {
 		prompt += " The branch is " + r.branch + "."
 	}
@@ -351,10 +338,51 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 	if len(r.clauses) > 0 {
 		prompt += "make check has passed at HEAD. Judge each of these acceptance clauses (Each clause):\n- " + strings.Join(r.clauses, "\n- ") + "\n"
 	}
-	return r.readBy(ctx, reader{name: claude.name, model: model, mark: claudeMark, ext: ".log", argv: argv, in: prompt, answer: func(stream io.Reader) (string, float64) {
+	rd := reader{name: claude.name, model: model, mark: claudeMark, ext: ".log"}
+	if r.scratch == "" {
+		rd.argv, rd.answer = []string{consultScript(), "--job", "pre-push", "--agent", claude.name, "--model", model, "--base", r.Base, "--allowed-tools", reviewTools, prompt}, consulted(0)
+		return r.readBy(ctx, rd)
+	}
+	// claude -p, not dispatch: dispatch's reads are read-only, and this one writes tests and runs go test in its scratch copy
+	settings, err := sdlcOnly(ctx)
+	if err != nil {
+		return reading{}, err
+	}
+	rd.argv = []string{"claude", "-p", "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob,Bash,Edit,Write", "--allowedTools", proofTools(r.scratch),
+		"--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", settings, "--model", model}
+	rd.in, rd.answer = prompt, func(stream io.Reader) (string, float64) {
 		_, result, cost := narrate(stream, io.Discard)
 		return result, cost
-	}})
+	}
+	return r.readBy(ctx, rd)
+}
+
+// consultScript is dispatch's consult.sh, where the cc-plugins marketplace installs it.
+func consultScript() string {
+	return cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), os.Getenv("HOME")+"/.claude") + "/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh"
+}
+
+// consulted reads consult.sh's output: all of it is the answer, whose JSON
+// lines findings reads. Its cost is the cost_usd in the meta.json of the run
+// directory its closing line names ("→ <dir>"), else estimate. Output with no
+// text reached no reader: "" and 0.
+func consulted(estimate float64) func(io.Reader) (string, float64) {
+	return func(out io.Reader) (string, float64) {
+		b, _ := io.ReadAll(out)
+		if strings.TrimSpace(string(b)) == "" {
+			return "", 0
+		}
+		cost := estimate
+		for line := range strings.Lines(string(b)) {
+			var m struct {
+				Cost *float64 `json:"cost_usd"`
+			}
+			if dir, ok := strings.CutPrefix(strings.TrimSpace(line), "→ "); ok && readJSON(filepath.Join(dir, "meta.json"), &m) == nil && m.Cost != nil {
+				cost = *m.Cost
+			}
+		}
+		return string(b), cost
+	}
 }
 
 // readBy runs rd on the diff in r.dir and returns what it found: an error
