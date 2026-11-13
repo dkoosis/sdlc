@@ -375,10 +375,35 @@ Check: `TestScenarioGate` for the pending and success states, a new head, the fa
 - A builder given more than 30 minutes that prints nothing for 30 minutes MUST be stopped with what it started, and the sweep MUST say it went silent and go on; a builder given 30 minutes or less meets its time limit first. This stop MUST keep its work and count as a stop at the time limit does.
 - A builder stopped at the time limit MUST leave its changes as a wip commit on the bead's branch and a note on the bead of what it had done; the next builder of that bead MUST start from that branch and be told the note. It MUST NOT build a bead stopped there twice, and MUST name it for a session. A builder fixing a PR stopped there MUST leave its changes as a wip commit on the PR's branch, and the next builder of that PR MUST be told of it; after two such commits it MUST NOT run a builder on that PR, and MUST name it for a session.
 - It MUST print one line for each PR and bead: what it did, or why it did not.
+- Given an epic's or a bead's id, it works only on that epic or bead (R50), and R48 changes what it does with a bead stopped twice or a PR after two rounds of fixes.
 
 So that: "throughput": PRs and beads move while dk is away, within limits on beads, minutes and dollars.
 
 Check: `TestSweepStep`, `TestToBuild`, `TestScenarioSweep`, `TestScenarioSweepUpdatesBehind`, `TestScenarioSweepAnswersFindings`, `TestScenarioSweepKeepsRoundsAcrossBeads`, `TestScenarioSweepTimeLimit`, `TestScenarioSweepKeepsStoppedWork`, `TestScenarioSweepKeepsStoppedFix`, `TestScenarioSweepHoldsUnpushedCommits`, `TestScenarioSweepStoppedMidRebase`, `TestScenarioSweepShorterThanLimit`, `TestScenarioSweepSilentBuilder`, `TestRunBuilderStopsChildren`, `TestScenarioSweepPassesOverSilentBot` and `TestScenarioSweepBenchesOnLimitNotice`.
+
+**R50.** `sdlc sweep <id>`, given an epic's id, MUST give its steps only to that epic's beads and their PRs, the epic's own check included, and stop when none is left; given a bead's id, only to that bead and its PR. Without an id it MUST work as R18 says. A sweep of one epic stopped and started again MUST NOT build a second time a bead it already shipped (source: dk: 406cd527bb93; dk: 171d5ed9fac0).
+
+So that: "dk's attention": dk hands over an epic, not each bead.
+
+Check: `TestScenarioSweepOneEpic`.
+
+**R48.** In a sweep of one epic, a bead stopped twice, or a PR whose findings are still open after two rounds, SHOULD be escalated to Bruce before dk: one headless Claude run triages it, as the triage skill settles a thing that waits on dk, with tools that let it read anything and change only beads (bd, and sdlc and git commands that change nothing; no Edit, no Write, no push). The triage MAY sharpen the bead, split it, queue it again, or escalate a question to dk as a needs-dk child bead with options and a recommendation. The sweep SHOULD read what it did from bead status and labels only (R24). A bead that stops again after its triage SHOULD be escalated to dk, and the sweep goes on. Each triage run SHOULD be recorded in the run records with its cost and outcome, settled or escalated, and `sdlc --outcomes` SHOULD count them. A sweep with no id is unchanged (source: mine, design 571046e7d3a8).
+
+So that: "dk's attention": an exception an agent can settle never reaches dk.
+
+Check: `TestScenarioSweepTriage`.
+
+**R47.** `sdlc status <epic>` MUST print, in plain words and with no requirement numbers, each of the epic's beads as landed, in review, building, stopped (with the reason its stop note gives), waiting on dk, ready or blocked; each branch or worktree of the epic whose work is not on GitHub; and the cost so far from the sweep's run records. Where the facts do not settle a state it MUST print "unknown"; a claim held by a sweep that has ended reads as free. It MUST change nothing (source: dk: 406cd527bb93).
+
+So that: "dk's attention": anyone learns where an epic stands from one command.
+
+Check: `TestScenarioStatus`.
+
+**R49.** When dk hands Bruce an epic, Bruce MUST ask every question that is dk's at once, each as a needs-dk bead with its options and a recommendation, start `sdlc sweep <epic>`, and then tell dk only that the epic landed, with its PR links, or a question that is his. Bruce MUST close the epic only when every bead is merged, the epic's acceptance holds on main and `sdlc status` shows no work stranded (source: dk: 406cd527bb93; dk: 171d5ed9fac0; dk: 780b8879a2bd).
+
+So that: "dk's attention": dk works on the epic, not on its beads.
+
+Check: `TestSkillsCarryBruce`.
 
 
 **R30.** `sdlc --outcomes` MUST count as a fix every merged PR whose title's type is fix, as well as one that closes a bug bead, and blame it on the merged PRs that touched its lines within 30 days before it.
