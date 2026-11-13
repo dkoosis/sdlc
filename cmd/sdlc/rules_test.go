@@ -111,7 +111,7 @@ func TestRateRepoDKReviews(t *testing.T) {
 // question with the same title refused as already in the queue. CI
 // installs no mnemd, so there it is skipped.
 func TestReviewQueueContract(t *testing.T) {
-	real, err := exec.LookPath("mnemd-refine")
+	refine, err := exec.LookPath("mnemd-refine")
 	if err != nil {
 		t.Skip("no mnemd-refine on PATH: CI does not install it")
 	}
@@ -130,11 +130,11 @@ func TestReviewQueueContract(t *testing.T) {
 			}
 			b, err := os.ReadFile(filepath.Join(nugbase, strings.TrimSpace(string(out))))
 			must(t, err)
-			return string(b[strings.Index(string(b), "## What changes"):])
+			return string(b[bytes.Index(b, []byte("## What changes")):])
 		}
 		return ask(), ask()
 	}
-	gotItem, gotAgain := file(real, filepath.Join(dir, "real"))
+	gotItem, gotAgain := file(refine, filepath.Join(dir, "real"))
 	wantItem, wantAgain := file(fake, filepath.Join(dir, "fake"))
 	if gotItem != wantItem {
 		t.Errorf("mnemd-refine ask files\n%s\nthe fake files\n%s", gotItem, wantItem)

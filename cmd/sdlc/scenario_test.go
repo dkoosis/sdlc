@@ -4405,7 +4405,7 @@ func TestScenarioBannerRules(t *testing.T) {
 	if err != nil {
 		t.Fatalf("no review item: %v %v", err, items())
 	}
-	body := string(item[strings.Index(string(item), "## What changes"):])
+	body := string(item[bytes.Index(item, []byte("## What changes")):])
 	golden, err := os.ReadFile("testdata/review-item.golden")
 	must(t, err)
 	if body != string(golden) {
