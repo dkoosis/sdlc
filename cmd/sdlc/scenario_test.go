@@ -2639,7 +2639,7 @@ esac`
 	var golden []string
 	keep := func(out string) { mu.Lock(); golden = append(golden, lines(out)...); mu.Unlock() }
 	t.Cleanup(func() { // the subtests run in parallel, after this function returns
-		if t.Failed() {
+		if t.Failed() || testing.Short() { // -short skips the scenarios
 			return
 		}
 		slices.Sort(golden)
