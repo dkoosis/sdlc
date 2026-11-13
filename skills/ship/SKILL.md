@@ -36,7 +36,7 @@ to it.
 6. Copy the bead's acceptance clauses word for word from
    `bd show <bead id> --json`, one box each: the plain `bd show` renders
    markdown and drops a clause's backticks, and `sdlc ship` refuses the
-   body (three builds on 2026-11-06). Tick a clause when a test or a
+   body. Tick a clause when a test or a
    command proves it, and name that test beside it. A clause that waits
    for dk stays unticked.
 7. Put everything else a reviewer needs inside the fold: the gate's
@@ -63,11 +63,9 @@ to it.
    with `--commit` and a new message, or without it to decline. Run again
    after more commits, it pushes them to the same PR. It adds the review's
    result to the body as `Pre-push review`; the body you pass holds no
-   such section. On a medium or high diff in a Go repo the review reads a
-   scratch copy of the branch, where it may run a proof test; your branch and
-   worktree do not change. A later ship's read gets one only when its change
-   since the last read is medium or high, or a finding's failing test is open. A diff over 500 test lines gets the read-only read
-   instead, and the section says why. On a diff of 25 code lines or more it
+   such section. The review may read a scratch copy of the branch
+   and run a proof test there (SPEC.md R26); your branch and worktree do not
+   change. On a diff of 25 code lines or more it
    then adds a `Simplify` section, and prints it: what the diff could cut,
    read on haiku, each suggestion prefixed by its model and the read
    closed by its own line. It blocks nothing; apply the cuts you

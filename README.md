@@ -19,9 +19,9 @@ The engine is plain rules, with no model: the same facts always give the same st
 
 Each epic sits at one of six fixed stages: discover, plan, build, test, ship and learn. SPEC.md R2 gives each stage and the facts the engine reads to place an epic in it. The order is the usual direction of travel, not a one-way pipeline: expect to loop, especially between discovery and planning.
 
-Moves go back as well as forward. Planning often sends an epic back to discovery when the goal turns out unclear, and building can turn up a gap that sends it back to plan. The stage follows the facts, so a move back holds only while the facts support it: the agent or dk moves an epic back by changing the facts. Reopening a bead after learn returns it to build, a merge with beads still open does the same, and clearing the epic's goal returns it to discover. The stage is stored nowhere; the banner reads it from the artifacts each time, so it cannot go stale.
+Moves go back as well as forward. The stage is stored nowhere (R3): the banner reads it from the facts each time, so the agent or dk moves an epic back by changing the facts, such as reopening a bead or clearing the epic's goal.
 
-Before a step goes through, the engine checks the checkout and the PRs. Commits not yet pushed go up first. After that, an open PR comes before new beads: fix its CI, answer its review, or merge it. Each PR is rated by how hard it is and goes to the reviewer, if any, who is free and fits the rating (SPEC.md R16, R20, R35); a PR rated high then waits for dk. `sdlc merge <pr>` merges the rest once CI is green, the review its rating calls for is in, and every finding has a reply or a resolution. `sdlc sweep` does this for every open PR while dk is away, one line each.
+Before a step goes through, the engine checks the checkout and the PRs. Commits not yet pushed go up first. After that, an open PR comes before new beads: fix its CI, answer its review, or merge it. Each PR is rated and routed to one reviewer (SPEC.md R16, R20, R35); `sdlc merge <pr>` merges it when it is ready (R14), and `sdlc sweep` does this for every open PR while dk is away (R18).
 
 Pins, inquiries and decisions are not stages of an epic, and not sdlc's. Each is a loop of its own, kept in the vault and used for any of dk's work, software or not, so its skill lives with the vault (`/mnemd:pin`, `/mnemd:inquiry`, `/mnemd:decision`): a pin is captured and triaged later, an inquiry frames a question, researches it and concludes, and a decision records a choice. They meet an epic at the edges: a pin becomes a bug, an inquiry starts an epic, a decision informs a plan.
 
@@ -46,14 +46,7 @@ Other open work
 
 ## Two readers
 
-A bead is written for Claude and a PR for dk; the title serves both, within the length `skills/task/references/title.md` sets (decision cd3e1d8d4f05). A bead's body is fields and bullets, no paragraph longer than two sentences.
-
-- A task opens with `## Goal` (one or two sentences, then `North Star measure: …` and `Not: …`) and `## Givens` (each fact the repo does not state). Its acceptance criteria are one clause a line, each ending in a short "so that …" naming the North Star measure it moves.
-- An epic's Goal is followed by `## Requirements`, what SPEC.md gains or changes when it ships, numbered and worded as SPEC.md will read; then `## Not`, `## Acceptance Criteria`, `## Givens` and `## Implementation Decisions`. Its charter and decision are bd metadata, not lines in the body.
-- A bug opens with `Happened:`, `Expected:` and `Meets:`, then `## Steps to Reproduce`.
-- A PR is written once, in plain English: what changed, `Meets:`, and the bead's acceptance clauses word for word, each ticked with its proof.
-
-`bd lint` requires a task's Acceptance Criteria, and `sdlc ship` refuses a PR body that lacks one of its bead's clauses.
+A bead is written for Claude and a PR for dk; the title serves both, within the length `skills/task/references/title.md` sets (decision cd3e1d8d4f05). A bead's body is fields and bullets, no paragraph longer than two sentences. Each shape is its skill's: `skills/task`, `skills/epic` and `skills/bug` for beads, `skills/ship` for the PR, which `sdlc ship` refuses when it lacks one of its bead's acceptance clauses.
 
 ## Using it
 

@@ -11,7 +11,7 @@ An SDLC is a state machine with a goal. At the start of every session, an agent 
 ## Non-goals
 
 - A pipeline. Work moves back as well as forward (R3).
-- A report that decides or acts. It proposes; the agent and dk decide (R8). Its only acts are small ones that decide nothing: it closes the beads of merged PRs and refreshes plugins, and only at session start does it mark the rules changed seen. `sdlc sweep` acts, and only on what the report proposes (R18).
+- A report that decides or acts. It proposes; the agent and dk decide (R8).
 - Loops for the project and for the single bead. Projects, epics and beads each have a goal, shaping, a breakdown, a build and a check, but we build for the epic first and extend up or down only when use shows the need.
 - Carrying sdlc-old over whole. A piece comes across only when it earns its place.
 - False precision in alignment (R10).
@@ -22,7 +22,6 @@ An SDLC is a state machine with a goal. At the start of every session, an agent 
 - The stages are fixed at six. Inside each, the techniques, tools and artifacts vary with the situation, and new ones can come in without changing the map.
 - The `sdlc-old` repo's control model (`plugins/sdlc/control-model.yaml`), its exemplars and its playbooks are the stock we draw from, one piece at a time.
 - The North Star lives in the vault, our memory substrate.
-- The first epic was the banner telling the truth about one epic, used on sdlc itself. It is closed.
 
 ## Requirements
 
@@ -194,7 +193,7 @@ Check: `TestScenarioWrapListsEscapes`.
 - At the vault root, the context MUST also get the daily brief instruction.
 - In a repo bd does not track, the context MUST get nothing.
 - The banner dk sees MUST NOT name a bot's bench, or the leftover branches and worktrees besides main and the session's own: the session's context MUST get each, on every session start while it holds, and the agent handles it.
-- The banner dk sees MUST list each rule line changed on main since he last saw it, with its PR, so he reads rules after the merge and can veto one in a message; the session's context does not get the list (all 9 of the last 40 PRs rated high were high only for a rule line, and none was reworked).
+- The banner dk sees MUST list each rule line changed on main since he last saw it, with its PR, so he reads rules after the merge and can veto one in a message; the session's context does not get the list (`REVIEWERS.md`, Rating, says why).
 
 So that: "dk's attention": every session starts with the report and nothing else, and dk sees each rule change after its merge and can veto it.
 
@@ -265,7 +264,7 @@ Goal: maximize value per review dollar. Each PR is rated by how hard it is (R16)
 **R16.** How hard: Each PR MUST be rated high, medium, low or none, by the table in `REVIEWERS.md` (Rating), and its rating and reason MUST be on the PR as the `sdlc/review` status on its head commit, so a push is rated again. The rating comes from:
 
 - a file on `REVIEWERS.md`'s dk row, or a path the repo's `docs/module-map.yaml` lists under a top-level `dkReviews` list (read on main; a name ending in "/" is a directory): high, and the rating names it, "which only dk reviews"; a rule change (a numbered rule or question in this file or a bullet in it, or a bullet in `AGENTS.md`) is rated like the rest of the PR, and the reason names the rule, since dk reads it after the merge (R12);
-- otherwise the lines of code it changes: none under 25, low from 25 to 100, medium over 100; snipe's risk score is in the reason but rates nothing, as over PRs #331-#390 lines predicted findings and rework better than the score (Spearman +0.45 and +0.23 against +0.33 and +0.20) and no PR scored high;
+- otherwise the lines of code it changes: none under 25, low from 25 to 100, medium over 100; snipe's risk score is in the reason but rates nothing (`REVIEWERS.md`, Rating, says why);
 - a PR that deletes lines from a test is medium or above.
 
 So that: "cost": review goes where the lines changed predict findings and rework, and a rule change reaches dk.

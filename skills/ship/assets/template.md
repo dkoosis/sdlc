@@ -1,4 +1,4 @@
-*Source: written here (sdlc, 2026-10-02), reshaped for R25 (2026-10-18). Copy from the first line under this one down; drop each comment as you fill it. It is the only PR template: a copy in `.github/` would be a second template to keep in step, and agents open PRs from the command line, where GitHub's own template does not apply.*
+*Source: written here (sdlc, 2026-10-02). Copy from the first line under this one down; drop each comment as you fill it. It is the only PR template: a copy in `.github/` would be a second template to keep in step, and agents open PRs from the command line, where GitHub's own template does not apply.*
 
 <!-- Keep this box only when the PR needs a decision from dk; say what he decides, with your recommendation. -->
 > [!IMPORTANT]
