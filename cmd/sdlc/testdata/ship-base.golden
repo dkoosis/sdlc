@@ -1,0 +1,5 @@
+not shipped: #<n> for <branch> already merged: put the new commits on a new branch from origin/main
+not shipped: #<n> for <branch> was closed unmerged: gh pr reopen <n>, or ship from a new branch
+not shipped: <branch> conflicts with origin/main: rebase <branch> onto origin/main, then ship again
+not shipped: #<n> merged while this ship ran: the commit is kept; put it on a new branch from origin/main
+origin not fetched: <error>; the base is not checked

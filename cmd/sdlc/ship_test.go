@@ -153,3 +153,110 @@ func TestBumpTwin(t *testing.T) {
 		}
 	}
 }
+
+// Ship checks its base before make check or a review: a branch whose PR
+// merged or closed, or that conflicts with origin/main, is refused; one
+// merely behind it ships; a PR that merges during the run takes no push; a
+// fetch that fails is said and passed (sdlc-tatu). The lines are the golden
+// file's, in order.
+func TestScenarioShipChecksBase(t *testing.T) {
+	raw, err := os.ReadFile("testdata/ship-base.golden")
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	const merged, closed, conflict, mergedDuring, noFetch = 0, 1, 2, 3, 4
+	type result struct {
+		out, branch     string
+		pushed, checked bool
+	}
+	// ship runs ship on a branch with a make check that logs its run, after
+	// setup has changed the world.
+	ship := func(t *testing.T, setup func(w *world), args ...string) result {
+		t.Helper()
+		w, bead := gateWorld(t, `{"findings":0}`)
+		w.write("work/Makefile", "check:\n\t@echo ran >> \"$$WORLD/checks\"\n")
+		w.git("add", "-A")
+		w.git("commit", "-q", "-m", "make")
+		setup(w)
+		branch := bead + "-gate"
+		out, _ := w.sdlc(shape, append([]string{"ship", "--closes", bead, "--title", "feat: ship gates the push"}, args...)...)
+		rev, _ := w.run(w.dir, "", "git", "--git-dir=origin.git", "rev-parse", "--verify", "-q", branch)
+		_, ran := os.Stat(w.dir + "/checks")
+		return result{out, branch, rev == w.git("rev-parse", "HEAD"), ran == nil}
+	}
+	says := func(t *testing.T, r result, line int, n string) {
+		t.Helper()
+		// the golden line's fixed parts, around its <error>
+		for part := range strings.SplitSeq(strings.NewReplacer("<n>", n, "<branch>", r.branch).Replace(golden[line]), "<error>") {
+			if !strings.Contains(r.out, part) {
+				t.Errorf("the output lacks %q:\n%s", part, r.out)
+			}
+		}
+	}
+	// moves puts a commit on main that the branch lacks, as origin has it
+	// but this clone has not fetched it.
+	moves := func(path string) func(w *world) {
+		return func(w *world) {
+			branch := w.git("branch", "--show-current")
+			stale := w.git("rev-parse", "origin/main")
+			w.git("switch", "-q", "main")
+			w.write("work/"+path, "package main\n// other\n")
+			w.git("add", "-A")
+			w.git("commit", "-q", "-m", "main moves")
+			w.git("push", "-q", "origin", "main")
+			w.git("update-ref", "refs/remotes/origin/main", stale)
+			w.git("switch", "-q", branch)
+		}
+	}
+	refused := func(t *testing.T, r result) {
+		t.Helper()
+		if r.checked || r.pushed || strings.Contains(r.out, "## Pre-push review") {
+			t.Errorf("a refused ship ran a check or pushed:\n%s", r.out)
+		}
+	}
+	listed := func(state string) func(w *world) {
+		return func(w *world) { w.write("gh/pr-list-all", `[{"number":7,"state":"`+state+`"}]`) }
+	}
+	t.Run("merged", func(t *testing.T) {
+		r := ship(t, listed("MERGED"))
+		says(t, r, merged, "7")
+		refused(t, r)
+	})
+	t.Run("closed", func(t *testing.T) {
+		r := ship(t, listed("CLOSED"))
+		says(t, r, closed, "7")
+		refused(t, r)
+	})
+	t.Run("conflict", func(t *testing.T) {
+		for _, args := range [][]string{nil, {"--no-check"}} {
+			r := ship(t, moves("cmd/x.go"), args...)
+			says(t, r, conflict, "")
+			refused(t, r)
+		}
+	})
+	t.Run("behind, clean", func(t *testing.T) {
+		if r := ship(t, moves("cmd/y.go")); !r.checked || !r.pushed {
+			t.Errorf("a clean branch behind main did not ship:\n%s", r.out)
+		}
+	})
+	t.Run("merged while the check runs", func(t *testing.T) {
+		r := ship(t, func(w *world) {
+			w.write("gh/pr-list-open", `[{"number":7}]`)
+			w.write("work/Makefile", "check:\n\t@echo ran >> \"$$WORLD/checks\"; echo '[{\"number\":7,\"state\":\"MERGED\"}]' > \"$$WORLD/gh/pr-list-all\"\n")
+			w.git("add", "-A")
+			w.git("commit", "-q", "-m", "make merges")
+		})
+		says(t, r, mergedDuring, "7")
+		if !r.checked || r.pushed {
+			t.Errorf("a PR that merged during the check was pushed to, or no check ran:\n%s", r.out)
+		}
+	})
+	t.Run("fetch fails", func(t *testing.T) {
+		r := ship(t, func(w *world) { w.git("remote", "set-url", "origin", w.dir+"/gone.git") })
+		says(t, r, noFetch, "")
+		if !r.checked {
+			t.Errorf("a failed fetch stopped the check:\n%s", r.out)
+		}
+	})
+}
