@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/dkoosis/sdlc"
 )
 
 // Sweep works while dk is away: it gives each open PR the step merge and
@@ -35,6 +38,7 @@ type Sweep struct {
 	Replay  time.Duration `default:"60m" help:"The longest the replay a bead names may run before its PR merges."`
 	Builder string        `default:"opus" enum:"opus,fable,sonnet,haiku" help:"The model Claude Code builds on: opus by default, good enough for everyday coding at less than fable; fable for tougher work; sonnet or haiku for less."`
 	status  *progress
+	triage  bool      // a triage run's builder (builder)
 	vault   string    // where the project's terms are read (--vault)
 	end     time.Time // when it stops starting beads
 	full    float64   // the longest this sweep can give a builder; build gives less near end
@@ -213,6 +217,21 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		}
 		if job := mainRed(ctx); job != "" {
 			return s.stop(out, "", "no bead built: main is red: "+redMain(job))
+		}
+		if b, ok := s.toTriage(ctx); ok {
+			last, _ := stopNotes(ctx, b.ID)
+			said, settled, err := s.triageRun(ctx, out, b, "its builders were stopped twice; the last note says: "+last, false)
+			if err != nil { // else the next pass picks the same bead
+				return s.stop(out, "", "no bead built: "+b.ID+" not triaged: "+err.Error())
+			}
+			if err := write(out, b.ID+" "+b.Title+": triaged: "+said+"\n"); err != nil {
+				return err
+			}
+			s.status.done(item{Kind: "bead", ID: b.ID, Title: b.Title, Outcome: "triaged", Why: said})
+			if settled {
+				delete(tried, b.ID) // built again, from its branch
+			}
+			continue
 		}
 		b, ok, skipped, err := sweepBead(ctx, tried, s.ID)
 		if err != nil {
@@ -524,7 +543,19 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			watchChecks(ctx, n) // the read below says what CI said
 			updated = true
 		case rounds[p.Number] >= fixRounds:
-			return said("left", fmt.Sprintf("left for dk after %d rounds of fixes: %s", fixRounds, why))
+			left := fmt.Sprintf("left for dk after %d rounds of fixes: %s", fixRounds, why)
+			b, ok := s.prBead(ctx, p)
+			if !ok {
+				return said("left", left)
+			}
+			line, settled, err := s.triageRun(ctx, out, b, fmt.Sprintf("its PR #%d is refused after %d rounds of fixes: %s", p.Number, fixRounds, why), true)
+			if err != nil {
+				line = "not triaged: " + err.Error()
+			}
+			if err := write(out, head+"triaged: "+line+"\n"); err != nil || !settled {
+				return said("left", left)
+			}
+			rounds[p.Number]-- // one more round
 		default:
 			doing, _ := fixPrompt(p)
 			if err := write(out, head+doing+"\n"); err != nil {
@@ -584,6 +615,129 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		return said("skipped", "skipped: "+why)
 	}
 	return said("left", "left for dk: "+why)
+}
+
+// triaged labels a bead a triage run has had: when it stops again it is
+// dk's, with no second triage (R48).
+const triaged = "triaged"
+
+// toTriage is, in a sweep of one id, its first open bead stopped twice and
+// not yet triaged.
+func (s Sweep) toTriage(ctx context.Context) (bead, bool) {
+	if s.ID == "" {
+		return bead{}, false
+	}
+	all, err := allBeads(ctx)
+	if err != nil {
+		return bead{}, false // sweepBead says why bd cannot be read
+	}
+	in := inScope(all, s.ID)
+	for k := range all {
+		b := &all[k]
+		if in[b.ID] && b.Status != statusClosed && slices.Contains(b.Labels, stoppedTwice) && !slices.Contains(b.Labels, triaged) {
+			return *b, true
+		}
+	}
+	return bead{}, false
+}
+
+// prBead is, in a sweep of one id, the bead PR p closes when it is the
+// id's and not yet triaged.
+func (s Sweep) prBead(ctx context.Context, p pr) (bead, bool) {
+	if s.ID == "" {
+		return bead{}, false
+	}
+	all, err := allBeads(ctx)
+	if err != nil {
+		return bead{}, false
+	}
+	in, byID := inScope(all, s.ID), indexBeads(all)
+	for _, id := range closes(p.Body) {
+		if b, ok := byID[id]; ok && in[id] && !slices.Contains(b.Labels, triaged) {
+			return b, true
+		}
+	}
+	return bead{}, false
+}
+
+// triageRun labels b triaged and has one headless run triage it, why being
+// what stopped it, then reads what came of it from bd, never from the run's
+// words (R24): escalated when a needs-dk bead under b is open; else, for a
+// PR, settled; for a bead, settled when it split b or took stoppedTwice off,
+// and not settled, so dk's, when it did neither or the run failed. It
+// records the run's cost and outcome, and says what came of it; err is bd
+// refusing the label, when no run starts.
+func (s Sweep) triageRun(ctx context.Context, out io.Writer, b bead, why string, forPR bool) (said string, settled bool, err error) {
+	if _, err := command(ctx, "bd", pluginUpdate, b.ID, "--add-label", triaged); err != nil {
+		return "", false, err
+	}
+	before, _ := allBeads(ctx)
+	t := s
+	t.triage, t.Minutes, t.Dollars = true, min(s.Minutes, 10), 1
+	fail, _, r := t.headlessRun(ctx, out, "", "triage-"+b.ID, triagePrompt(b, s.ID, why, forPR))
+	after, err := allBeads(ctx)
+	said, settled = triageSaid(b.ID, before, after, forPR)
+	switch {
+	case err != nil:
+		said, settled = "not read back: "+err.Error(), false
+	case fail != "" && forPR && settled: // a PR's settled is the run's word alone
+		said, settled = fail+"; not settled; waits on dk", false
+	case fail != "" && !settled:
+		said = fail + "; " + said
+	}
+	r.Outcome = "escalated"
+	if settled {
+		r.Outcome = "settled"
+	}
+	record(r)
+	return said + fmt.Sprintf(" ($%.2f)", r.Cost), settled, nil
+}
+
+// triageSaid is what a triage of bead id did, from bd's beads before and
+// after it.
+func triageSaid(id string, before, after []bead, forPR bool) (string, bool) {
+	had := indexBeads(before)
+	var asked, split []string
+	after = slices.Clone(after)
+	slices.SortFunc(after, func(a, b bead) int { // as made; ids made in one second by their number
+		return cmp.Or(strings.Compare(a.CreatedAt, b.CreatedAt), cmp.Compare(len(a.ID), len(b.ID)), strings.Compare(a.ID, b.ID))
+	})
+	for k := range after {
+		c := &after[k]
+		switch {
+		case c.Parent != id || c.Status == statusClosed:
+		case needsDK(*c):
+			asked = append(asked, c.ID)
+		case had[c.ID].ID == "":
+			split = append(split, c.ID)
+		}
+	}
+	switch b := indexBeads(after)[id]; {
+	case len(asked) > 0:
+		return "escalated to dk as " + strings.Join(asked, " and "), false
+	case forPR:
+		return "settled, one more round of fixes", true
+	case len(split) > 0:
+		return "settled, split into " + strings.Join(split, " and "), true
+	case !slices.Contains(b.Labels, stoppedTwice):
+		return "settled, queued again", true
+	}
+	return "not settled, no label changed; waits on dk", false
+}
+
+// triagePrompt is what a triage run is told: the triage skill's first two
+// steps as written, and in place of its last two, act on beads alone.
+func triagePrompt(b bead, epic, why string, forPR bool) string {
+	settled := "sharpen the bead (bd update " + b.ID + "), split it (bd create \"…\" --parent " + b.ID + " for each part, then bd close " + b.ID + " --force --reason \"split into …\", as bd keeps a bead with open beads under it open) or leave it as it is; then queue it again: bd label remove " + b.ID + " " + stoppedTwice + "."
+	if forPR {
+		settled = "say on the bead what the next round of fixes should do with the findings (bd comments add " + b.ID + " \"…\"); the sweep gives the PR one more round."
+	}
+	return "Triage bead " + b.ID + " (" + b.Title + ") of epic " + epic + ": " + why + "\n" +
+		"No one is watching, so ask no questions. You may change beads only: edit no file, push nothing, answer no PR thread and run no sdlc merge.\n" +
+		"Follow skills/triage/SKILL.md, below, steps 1 and 2 as written. In place of its steps 3 and 4:\n" +
+		"- Settled: " + settled + " Add a comment naming the source that settled it, quoting its words: bd comments add " + b.ID + " \"…\".\n" +
+		"- Not settled: file dk's question under the bead, with what each source says, the options and your recommendation: bd create \"<question>\" --parent " + b.ID + " --labels needs-dk --description \"…; I recommend …\".\n" +
+		"The sweep reads only the bead's labels and the beads under it, not what you say.\n\n" + sdlc.TriageSkill
 }
 
 // heldLocally says why p must not merge yet: its local branch holds commits

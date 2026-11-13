@@ -146,3 +146,48 @@ func readRepoFile(t *testing.T, name string) string {
 	must(t, err)
 	return string(b)
 }
+
+// Bruce is unlisted, states his goal first, and runs intake, status, close
+// and report in that order; his two messages to dk name no requirement (R49).
+func TestSkillsCarryBruce(t *testing.T) {
+	skill := readRepoFile(t, "skills/bruce/SKILL.md")
+	text := strings.Join(strings.Fields(skill), " ")
+	if !strings.Contains(skill, "\ndisable-model-invocation: true\n") {
+		t.Error("skills/bruce/SKILL.md is listed: it lacks disable-model-invocation: true")
+	}
+	if help := readRepoFile(t, "skills/help/SKILL.md"); !strings.Contains(help, "(bruce)") || !strings.Contains(help, "`/sdlc:bruce`") {
+		t.Error("skills/help/SKILL.md does not name bruce")
+	}
+	_, body, _ := strings.Cut(strings.TrimPrefix(skill, "---\n"), "\n---\n")
+	first, _, _ := strings.Cut(strings.TrimSpace(body), "\n\n")
+	if first = strings.Join(strings.Fields(first), " "); !strings.Contains(first, "dk hands Bruce an epic and next hears that it landed") || !strings.Contains(first, "or a question that is his") {
+		t.Errorf("the first paragraph is not the goal: %s", first)
+	}
+	step := func(from, to string) string {
+		i, j := strings.Index(text, from), strings.Index(text, to)
+		if i < 0 || j < i {
+			t.Fatalf("%q is not before %q", from, to)
+		}
+		return text[i:j]
+	}
+	for part, wants := range map[string][]string{
+		step("1. Intake.", "2. Status."): {"every question that is dk's at once", "--labels needs-dk", "sdlc sweep <epic>", "in the background"},
+		step("2. Status.", "3. Close."):  {"sdlc status <epic>"},
+		step("3. Close.", "4. Report."):  {"every bead is merged", "its acceptance holds on main", "`sdlc status <epic>` shows no work not on GitHub"},
+		step("4. Report.", "PRs: #11"):   {"Send nothing while the sweep runs"},
+	} {
+		for _, want := range wants {
+			if !strings.Contains(part, want) {
+				t.Errorf("%.12s lacks %q", part, want)
+			}
+		}
+	}
+	for _, m := range []string{"ex-e landed: notes app saves and lists notes. PRs: #11, #12, #13.", "ex-e waits on you: ex-e.11 notes sync to the server: on save or on a timer? I recommend on save."} {
+		if !strings.Contains(text, "`"+m+"`") {
+			t.Errorf("the skill lacks the message %q", m)
+		}
+		if r := regexp.MustCompile(`\bR[0-9]+\b`).FindString(m); r != "" {
+			t.Errorf("the message %q names %s", m, r)
+		}
+	}
+}

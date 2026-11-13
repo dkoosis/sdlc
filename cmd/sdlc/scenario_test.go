@@ -14,7 +14,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -2592,6 +2594,179 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 	}
 }
 
+// In sdlc sweep <epic>, a bead stopped twice, or a PR whose findings are
+// open after two rounds, goes to one triage run before dk. The run may
+// change only beads, and the sweep reads what came of it from their labels
+// and the beads under it, not its words: settled is built again, escalated
+// waits on its question, and a bead triaged once that stops twice again is
+// dk's. A sweep with no id leaves the PR for dk as before (R48).
+func TestScenarioSweepTriage(t *testing.T) {
+	// claude logs its argv; a triage run does what $WORLD/triage-<id> says and
+	// costs $WORLD/cost-<id>; a build records its prompt and closes the bead
+	claude := noPlugins + `p=$(cat); id=$(printf %s "$p" | sed -n '1s/^[A-Za-z]* bead \([^ ]*\) .*/\1/p')
+case "$p" in
+"Triage bead "*) echo "$*" >> "$WORLD/triage-argv"; printf %s "$p" > "$WORLD/triage-prompt"
+  [ -e "$WORLD/triage-$id" ] && . "$WORLD/triage-$id"
+  echo '{"type":"result","result":"done","total_cost_usd":'"$(cat "$WORLD/cost-$id" 2>/dev/null || echo 0)"'}';;
+"Build bead "*) printf %s "$p" > "$WORLD/prompt-$id"; echo "$id" >> "$WORLD/built"; bd close "$id" >/dev/null;;
+esac`
+	setUp := func(t *testing.T) *world {
+		t.Helper()
+		w := newWorld(t)
+		w.bd("create", "notes app saves and lists notes", "-t", "epic", "--id", "ex-e", "--force", "--silent")
+		w.script("claude", claude)
+		return w
+	}
+	bead := func(w *world, id, title string, labels ...string) {
+		args := []string{"create", title, "--id", id, "--force", "--silent"}
+		if len(labels) > 0 {
+			args = append(args, "--labels", strings.Join(labels, ","))
+		}
+		w.bd(args...)
+		w.bd("update", id, "--parent", "ex-e") // bd takes no --parent with --id
+		w.bd("comments", "add", id, "stopped at the time limit, 2 of 2: it changed nothing.")
+	}
+	lines := func(out string) []string {
+		var got []string
+		for l := range strings.Lines(out) {
+			if strings.Contains(l, "triaged") || strings.HasPrefix(l, "triage runs: ") {
+				got = append(got, strings.TrimSpace(l))
+			}
+		}
+		return got
+	}
+	read := func(w *world, f string) string { b, _ := os.ReadFile(w.dir + "/" + f); return string(b) }
+	var mu sync.Mutex
+	var golden []string
+	keep := func(out string) { mu.Lock(); golden = append(golden, lines(out)...); mu.Unlock() }
+	t.Cleanup(func() { // the subtests run in parallel, after this function returns
+		if t.Failed() || testing.Short() { // -short skips the scenarios
+			return
+		}
+		slices.Sort(golden)
+		want, _ := os.ReadFile("testdata/sweep-triage.golden")
+		if got := strings.Join(golden, "\n") + "\n"; got != string(want) {
+			t.Errorf("the triage lines:\n%s\nwant\n%s", got, want)
+		}
+	})
+
+	t.Run("beads", func(t *testing.T) {
+		w := setUp(t)
+		bead(w, "ex-e.4", "note body keeps line breaks", stoppedTwice)
+		w.write("triage-ex-e.4", "bd label remove ex-e.4 stopped-twice >/dev/null")
+		w.write("cost-ex-e.4", "0.40")
+		bead(w, "ex-e.5", "notes sync to the server", stoppedTwice)
+		w.write("triage-ex-e.5", `bd create "notes sync to the server: on save or on a timer?" --id ex-e.11 --force --labels needs-dk --silent >/dev/null && bd update ex-e.11 --parent ex-e.5 >/dev/null`)
+		w.write("cost-ex-e.5", "0.30")
+		bead(w, "ex-e.6", "note search finds a word", stoppedTwice)
+		w.write("triage-ex-e.6", `bd create "search finds a word in a title" --id ex-e.9 --force --silent >/dev/null && bd update ex-e.9 --parent ex-e.6 >/dev/null
+bd create "search finds a word in a body" --id ex-e.10 --force --silent >/dev/null && bd update ex-e.10 --parent ex-e.6 >/dev/null
+bd close ex-e.6 --force --reason "split into ex-e.9 and ex-e.10" >/dev/null`)
+		w.write("cost-ex-e.6", "0.55")
+		bead(w, "ex-e.8", "note tags show in the list", stoppedTwice, triaged)
+		got, err := w.sdlc("", "sweep", "ex-e", "--minutes", "1")
+		if err != nil || !strings.HasSuffix(strings.TrimSpace(got), "no bead left to build") {
+			t.Fatalf("got %v\n%s", err, got)
+		}
+		if b := read(w, "built"); b != "ex-e.4\nex-e.9\nex-e.10\n" && b != "ex-e.4\nex-e.10\nex-e.9\n" {
+			t.Errorf("built %q, want ex-e.4 and the two beads ex-e.6 split into, not ex-e.5 or ex-e.8", b)
+		}
+		if p := read(w, "prompt-ex-e.4"); !strings.Contains(p, "An earlier builder was stopped") {
+			t.Errorf("ex-e.4's next builder was not told to go on from its branch:\n%s", p)
+		}
+		if a := read(w, "triage-argv"); strings.Count(a, "\n") != 3 {
+			t.Errorf("triage runs %d, want 3: none for ex-e.8, triaged already:\n%s", strings.Count(a, "\n"), a)
+		}
+		runs := read(w, "state/sdlc/sweep/runs.jsonl")
+		for _, want := range []string{`"bead":"triage-ex-e.4","outcome":"settled","cost":0.4`, `"bead":"triage-ex-e.6","outcome":"settled","cost":0.55`, `"bead":"triage-ex-e.5","outcome":"escalated","cost":0.3`} {
+			if !strings.Contains(runs, want) {
+				t.Errorf("runs.jsonl lacks %s:\n%s", want, runs)
+			}
+		}
+		out, err := w.sdlc("", "--outcomes")
+		must(t, err)
+		keep(got)
+		keep(out)
+	})
+	t.Run("words do not steer", func(t *testing.T) {
+		w := setUp(t)
+		bead(w, "ex-e.7", "notes export to CSV", stoppedTwice)
+		w.write("triage-ex-e.7", `bd update ex-e.7 --description "queue it again" >/dev/null`)
+		w.write("cost-ex-e.7", "0.20")
+		got, err := w.sdlc("", "sweep", "ex-e", "--minutes", "1")
+		if err != nil || read(w, "built") != "" {
+			t.Fatalf("built %q, want nothing: its labels did not change; %v\n%s", read(w, "built"), err, got)
+		}
+		if runs := read(w, "state/sdlc/sweep/runs.jsonl"); !strings.Contains(runs, `"bead":"triage-ex-e.7","outcome":"escalated"`) {
+			t.Errorf("runs.jsonl: %s", runs)
+		}
+		keep(got)
+	})
+	t.Run("a refused label", func(t *testing.T) {
+		w := setUp(t)
+		bead(w, "ex-e.4", "note body keeps line breaks", stoppedTwice)
+		bd, err := exec.LookPath("bd")
+		must(t, err)
+		w.script("bd", `case "$*" in *"--add-label triaged"*) echo "database is locked" >&2; exit 1;; esac; exec `+bd+` "$@"`)
+		got, _ := w.sdlc("", "sweep", "ex-e", "--minutes", "1", "-t", "20s")
+		if !strings.Contains(got, "no bead built: ex-e.4 not triaged: ") || read(w, "triage-argv") != "" || strings.Contains(got, "time's up") {
+			t.Errorf("a refused label did not stop the sweep at once:\n%s", got)
+		}
+	})
+	for name, id := range map[string]string{"a PR": "ex-e", "a PR in a sweep with no id": "", "a PR whose triage failed": "ex-e"} {
+		t.Run(name, func(t *testing.T) {
+			w := setUp(t)
+			w.bd("create", "notes list shows newest first", "--id", "ex-e.2", "--force", "--silent")
+			w.bd("update", "ex-e.2", "--parent", "ex-e")
+			w.branch()
+			p := strings.Replace(pull(12, "Closes: ex-e.2\n"), `"title":"feat: x","headRefName":"feat"`, `"title":"feat: notes list shows newest first","headRefName":"feat"`, 1)
+			w.write("gh/pr-list-open", `[{"number":12,"isDraft":false,"headRefName":"ex-e.2-notes","body":"Closes: ex-e.2\n"}]`)
+			w.write("gh/pr-view-12", p)
+			w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
+			w.write("cost-ex-e.2", "0.35")
+			failed := name == "a PR whose triage failed"
+			if failed {
+				w.write("triage-ex-e.2", "exit 1")
+			}
+			args := []string{"sweep", "-t", "0"}
+			if id != "" {
+				args = append(args, id)
+			}
+			got, err := w.sdlc("", args...)
+			left := "left for dk after 2 rounds of fixes"
+			if err != nil || !strings.Contains(got, left) {
+				t.Fatalf("sweep %q: got %v\n%s", id, err, got)
+			}
+			triages := strings.Count(read(w, "triage-argv"), "\n")
+			if id == "" {
+				if triages != 0 || strings.Count(got, "answering its review") != 2 {
+					t.Errorf("a sweep with no id triaged %d times, want 0 and two rounds:\n%s", triages, got)
+				}
+				return
+			}
+			if failed {
+				runs := read(w, "state/sdlc/sweep/runs.jsonl")
+				if triages != 1 || strings.Count(got, "answering its review") != 2 || !strings.Contains(got, "not settled; waits on dk") || !strings.Contains(runs, `"bead":"triage-ex-e.2","outcome":"escalated"`) {
+					t.Errorf("a failed triage settled the PR:\n%s\n%s", got, runs)
+				}
+				return
+			}
+			if triages != 1 || strings.Count(got, "answering its review") != 3 {
+				t.Errorf("sdlc sweep ex-e triaged %d times, want 1, then one more round:\n%s", triages, got)
+			}
+			a, prompt := read(w, "triage-argv"), read(w, "triage-prompt")
+			allowed, _, _ := strings.Cut(a, "--disallowedTools")
+			if strings.Contains(a, "bypassPermissions") || !strings.Contains(a, "--disallowedTools Edit Write NotebookEdit Bash(git push:*)") || strings.Contains(allowed, "push") {
+				t.Errorf("the triage run may change code: %s", a)
+			}
+			if !strings.Contains(prompt, "skills/triage/SKILL.md") || !strings.Contains(prompt, "Ask each source, in this order") {
+				t.Errorf("the triage run was not told to follow the triage skill:\n%s", prompt)
+			}
+			keep(got)
+		})
+	}
+}
+
 // sdlc sweep <id> builds only that epic's beads, then checks the epic, or
 // only that bead, and gives a step only to their PRs. Started again after a
 // sweep that held a bead has ended, it takes that bead up from its branch and
@@ -4575,5 +4750,97 @@ func TestScenarioWrapNamesWhatStillRuns(t *testing.T) {
 	}
 	if got := running(w.dir + "/agent"); strings.Contains(got, "agent") {
 		t.Errorf("the worktree wrap runs in: got\n%s", got)
+	}
+}
+
+// Bruce's demo: a three-bead epic lands through sdlc sweep <epic> with a stub
+// builder. The sweep is killed while a builder runs and started again; one
+// bead stops twice, one triage run settles it, and it merges. No bead is
+// built twice or gets two PRs, and sdlc status then says every bead landed
+// with no work left off GitHub (R46 to R49).
+func TestScenarioBruceDemo(t *testing.T) {
+	w := newWorld(t)
+	w.bd("create", "notes app saves and lists notes", "-t", "epic", "--id", "ex-e", "--force", "--silent")
+	for i, title := range []string{"note saves to disk", "notes list shows newest first", "note title is trimmed"} {
+		id := fmt.Sprintf("ex-e.%d", i+1)
+		w.bd("create", title, "--id", id, "--force", "-p", strconv.Itoa(i), "--silent")
+		w.bd("update", id, "--parent", "ex-e")
+	}
+	// gh's PRs are files: prs/open/N.json until a merge moves it to prs/merged
+	regen := `regen() { for s in open merged; do jq -s . "$WORLD"/prs/$s/*.json > "$WORLD/gh/pr-list-$s" 2>/dev/null || echo '[]' > "$WORLD/gh/pr-list-$s"; done
+  jq -s . "$WORLD"/prs/*/*.json > "$WORLD/gh/pr-list-all" 2>/dev/null || echo '[]' > "$WORLD/gh/pr-list-all"; }
+`
+	w.script("gh", regen+`if [ "$1 $2" = "pr merge" ]; then mkdir -p "$WORLD/prs/merged"
+  jq -c '.state="MERGED"|.mergedAt="2026-11-13T00:00:00Z"' "$WORLD/prs/open/$3.json" > "$WORLD/prs/merged/$3.json" && rm "$WORLD/prs/open/$3.json"; cp "$WORLD/prs/merged/$3.json" "$WORLD/gh/pr-view-$3"; regen; fi
+`+fakes["gh"])
+	// the stub builder ships a PR per bead; ex-e.2 runs past the limit twice,
+	// and ex-e.3's first builder hangs until the test kills the sweep
+	w.script("claude", noPlugins+regen+`p=$(cat); id=$(printf %s "$p" | sed -n '1s/^[A-Za-z]* [a-z]* \([^ ]*\) .*/\1/p')
+result() { echo '{"type":"result","result":"done","total_cost_usd":'"$1"'}'; }
+case "$p" in
+"Triage bead "*) bd label remove "$id" stopped-twice >/dev/null; result 0.05; exit;;
+"Check epic "*) bd close "$id" >/dev/null; result 0.02; exit;;
+esac
+grep -qs "Closes: $id\"" "$WORLD"/prs/*/*.json && echo "$id" >> "$WORLD/rebuilt"
+echo "$id" >> "$WORLD/builds"
+if [ "$id" = ex-e.2 ] && [ "$(grep -c ex-e.2 "$WORLD/builds")" -le 2 ]; then sleep 30; fi
+if [ "$id" = ex-e.3 ] && [ ! -e "$WORLD/killed" ]; then echo $$ > "$WORLD/hung"; sleep 60; fi
+n=$(( $(cat "$WORLD/next-pr" 2>/dev/null || echo 10) + 1 )); echo $n > "$WORLD/next-pr"; mkdir -p "$WORLD/prs/open"
+title=$(bd show "$id" --json | jq -r '(if type=="array" then .[0] else . end).title')
+jq -nc --argjson n $n --arg t "feat: $title" --arg b "Closes: $id" '{number:$n,title:$t,state:"OPEN",headRefName:("pr-\($n)"),baseRefName:"main",statusCheckRollup:[{status:"COMPLETED",conclusion:"SUCCESS"}],files:[{path:"cmd/x.go",additions:1}],body:$b}' > "$WORLD/prs/open/$n.json"
+cp "$WORLD/prs/open/$n.json" "$WORLD/gh/pr-view-$n"; regen; result 0.10`)
+	sweep := exec.Command(sdlcBin, "sweep", "ex-e", "--minutes", "0.05")
+	var first bytes.Buffer
+	sweep.Dir, sweep.Env, sweep.Stdout, sweep.Stderr = w.work, w.env, &first, &first
+	must(t, sweep.Start())
+	var hung []byte
+	for end := time.Now().Add(2 * time.Minute); len(hung) == 0 && time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		hung, _ = os.ReadFile(w.dir + "/hung")
+	}
+	if len(hung) == 0 {
+		_ = sweep.Process.Kill()
+		t.Fatalf("ex-e.3's builder never started:\n%s", first.String())
+	}
+	// the sweep dies with its builder mid-build, as a closed laptop or a crash leaves it
+	pid, err := strconv.Atoi(strings.TrimSpace(string(hung)))
+	must(t, err)
+	must(t, sweep.Process.Kill())
+	_ = syscall.Kill(-pid, syscall.SIGKILL)
+	_ = sweep.Wait()
+	w.write("killed", "")
+	got, err := w.sdlc("", "sweep", "ex-e", "--minutes", "0.05")
+	if err != nil || !strings.Contains(got, "ex-e.2 notes list shows newest first: triaged: settled, queued again ($0.05)") || !strings.Contains(got, "ex-e notes app saves and lists notes: opus: closed") {
+		t.Fatalf("the sweep started again did not land the epic: %v\nfirst:\n%s\nagain:\n%s", err, first.String(), got)
+	}
+	// built once: one finished build and one PR per bead; the builds that did
+	// not finish are ex-e.2's two stops and ex-e.3's killed one, and none ran
+	// after its bead's PR opened
+	builds, _ := os.ReadFile(w.dir + "/builds")
+	b := strings.Fields(string(builds))
+	if slices.Sort(b); !slices.Equal(b, []string{"ex-e.1", "ex-e.2", "ex-e.2", "ex-e.2", "ex-e.3", "ex-e.3"}) {
+		t.Errorf("builds %v, want ex-e.1 once, ex-e.2 three times (two stops) and ex-e.3 twice (one killed)", b)
+	}
+	if rebuilt, _ := os.ReadFile(w.dir + "/rebuilt"); len(rebuilt) > 0 {
+		t.Errorf("built again after its PR opened: %s", rebuilt)
+	}
+	runs, _ := os.ReadFile(w.dir + "/state/sdlc/sweep/runs.jsonl")
+	var done []string
+	for line := range strings.Lines(string(runs)) {
+		var r runRecord
+		must(t, json.Unmarshal([]byte(line), &r))
+		done = append(done, r.Bead+" "+r.Outcome)
+	}
+	slices.Sort(done)
+	if want := []string{"ex-e-check done", "ex-e.1 done", "ex-e.2 done", "ex-e.2 limit", "ex-e.2 limit", "ex-e.3 done", "triage-ex-e.2 settled"}; !slices.Equal(done, want) {
+		t.Errorf("runs: %v, want %v", done, want)
+	}
+	merged, _ := filepath.Glob(w.dir + "/prs/merged/*.json")
+	open, _ := filepath.Glob(w.dir + "/prs/open/*.json")
+	if len(merged) != 3 || len(open) != 0 {
+		t.Errorf("PRs merged %v, open %v; want one merged per bead", merged, open)
+	}
+	status, err := w.sdlc("", "status", "ex-e")
+	if err != nil || !strings.HasPrefix(status, "ex-e notes app saves and lists notes: 3 of 3 landed") || strings.Count(status, ": landed as #") != 3 || strings.Contains(status, "not on GitHub") {
+		t.Errorf("sdlc status after the run: %v\n%s", err, status)
 	}
 }

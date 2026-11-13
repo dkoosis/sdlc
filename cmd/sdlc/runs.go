@@ -42,6 +42,9 @@ func stoppedCost() string {
 	var n, stopped int
 	var all, lost float64
 	for _, r := range runs() {
+		if strings.HasPrefix(r.Bead, "triage-") {
+			continue // a triage run builds nothing (triageRuns)
+		}
 		n++
 		all += r.Cost
 		if r.Outcome == "limit" || r.Outcome == "silent" { // R18: a silence stop counts like a limit stop
@@ -71,6 +74,26 @@ func runs() []runRecord {
 		}
 	}
 	return rs
+}
+
+// triageRuns is the line --outcomes prints of the sweep's triage runs: how
+// many, settled against escalated to dk, and their cost; "" for none.
+func triageRuns() string {
+	var n, settled int
+	var cost float64
+	for _, r := range runs() {
+		if strings.HasPrefix(r.Bead, "triage-") {
+			n++
+			cost += r.Cost
+			if r.Outcome == "settled" {
+				settled++
+			}
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("triage runs: %d, %d settled, %d escalated to dk, $%.2f\n", n, settled, n-settled, cost)
 }
 
 // runsOf is how many runs went to the beads in, epic's check and their

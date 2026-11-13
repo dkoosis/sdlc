@@ -1,0 +1,9 @@
+#12 feat: notes list shows newest first: triaged: settled, one more round of fixes ($0.35)
+ex-e.4 note body keeps line breaks: triaged: settled, queued again ($0.40)
+ex-e.5 notes sync to the server: skipped, triaged; waits on dk
+ex-e.5 notes sync to the server: triaged: escalated to dk as ex-e.11 ($0.30)
+ex-e.6 note search finds a word: triaged: settled, split into ex-e.9 and ex-e.10 ($0.55)
+ex-e.7 notes export to CSV: skipped, triaged; waits on dk
+ex-e.7 notes export to CSV: triaged: not settled, no label changed; waits on dk ($0.20)
+ex-e.8 note tags show in the list: skipped, triaged; waits on dk
+triage runs: 3, 2 settled, 1 escalated to dk, $1.25
