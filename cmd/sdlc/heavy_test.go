@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -39,26 +40,56 @@ func TestHeavyLockedWaiterSaysWhoHoldsIt(t *testing.T) {
 	}
 }
 
-// Two steps started together run one at a time.
+// A second step waits while the first holds the lock: once it says it waits,
+// it has not started, and it starts only after the first ends. Nothing here
+// rests on how long a step runs.
 func TestHeavyLockedRunsOneStepAtATime(t *testing.T) {
 	dir := t.TempDir()
-	log := filepath.Join(dir, "log")
-	step := `echo start >> ` + log + `; sleep 1; echo end >> ` + log
-	cmds := make([]*exec.Cmd, 0, 2)
-	for range 2 {
-		c := heavy(dir, "300", "bash", "-c", step)
-		if err := c.Start(); err != nil {
-			t.Fatal(err)
+	log, release := filepath.Join(dir, "log"), filepath.Join(dir, "release")
+	read := func(path string) string { b, _ := os.ReadFile(path); return string(b) }
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		for range 600 {
+			if ok() {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
 		}
-		cmds = append(cmds, c)
+		t.Fatalf("gave up waiting for %s", what)
 	}
-	for _, c := range cmds {
-		if err := c.Wait(); err != nil {
-			t.Fatal(err)
-		}
+	first := heavy(dir, "300", "bash", "-c", "echo start-a >> "+log+"; until [ -e "+release+" ]; do sleep 0.05; done; echo end-a >> "+log)
+	must(t, first.Start())
+	until("the first step", func() bool { return strings.Contains(read(log), "start-a") })
+	var said syncBuffer
+	second := heavy(dir, "300", "bash", "-c", "echo start-b >> "+log)
+	second.Stderr = &said
+	must(t, second.Start())
+	until("the second step to say it waits", func() bool { return strings.Contains(said.String(), "heavy-locked: waiting") })
+	if got := read(log); got != "start-a\n" {
+		t.Errorf("the second step ran while the first held the lock:\n%s", got)
 	}
-	got, _ := os.ReadFile(log)
-	if string(got) != strings.Repeat("start\nend\n", 2) {
+	must(t, os.WriteFile(release, nil, 0o644))
+	must(t, first.Wait())
+	must(t, second.Wait())
+	if got := read(log); got != "start-a\nend-a\nstart-b\n" {
 		t.Errorf("the steps overlapped:\n%s", got)
 	}
+}
+
+// syncBuffer is a buffer a test reads while a command writes it.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
 }
