@@ -59,6 +59,7 @@ func TestHeavyLockedRunsOneStepAtATime(t *testing.T) {
 	}
 	first := heavy(dir, "300", "bash", "-c", "echo start-a >> "+log+"; until [ -e "+release+" ]; do sleep 0.05; done; echo end-a >> "+log)
 	must(t, first.Start())
+	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o644) }) // a test that stops early lets the first step end
 	until("the first step", func() bool { return strings.Contains(read(log), "start-a") })
 	var said syncBuffer
 	second := heavy(dir, "300", "bash", "-c", "echo start-b >> "+log)
