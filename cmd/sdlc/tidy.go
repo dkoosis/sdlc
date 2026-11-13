@@ -43,7 +43,7 @@ func (t *tidier) git(args ...string) (string, error) {
 // or closed, with none open, goes even with uncommitted changes, which tidy
 // first saves to refs/wip/<branch>. With no origin
 // there is nothing to tidy against; tidy says so and touches nothing.
-// It keeps the worktree it runs in, every one locked by a live process or for
+// It keeps the worktree it runs in, one on a branch with no commit of its own, every one locked by a live process or for
 // no named one (lockLive), and every one occupied
 // says a session may be in (nil: none). Unattended, it never switches the
 // checked-out branch, so a merged branch that is checked out stays. Without
@@ -102,7 +102,7 @@ func (t *tidier) worktrees() error {
 			}
 			continue
 		}
-		inUse := locked && lockLive(reason) || wt == t.here || t.occupied != nil && t.occupied(wt, branch)
+		inUse := locked && lockLive(reason) || wt == t.here || t.occupied != nil && t.occupied(wt, branch) || t.unstarted(wt, branch)
 		// a worktree tidy cannot read may hold work: keep it (NFR-12)
 		dirty, err := command(t.ctx, "git", "-C", wt, "status", "--porcelain")
 		if err != nil {
@@ -137,6 +137,14 @@ func (t *tidier) worktrees() error {
 		t.removed = append(t.removed, "worktree "+wt)
 	}
 	return nil
+}
+
+// unstarted reports whether wt's branch has no commit beyond origin/main and
+// no merged or closed PR: nothing has shipped from it, and its owner may have
+// just begun.
+func (t *tidier) unstarted(wt, branch string) bool {
+	n, err := t.git("rev-list", "--count", branch, "--not", "origin/main")
+	return branch != "" && err == nil && n == "0" && !t.done(wt, branch)
 }
 
 // lockLive reports whether a worktree lock may belong to a running process.
