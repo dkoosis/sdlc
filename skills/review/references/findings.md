@@ -16,7 +16,7 @@
 - A state shown, never written back; one value with two writers or homes; one string printed, another recorded.
 - A step reported or run before its dependency; a CLI wait returning at once.
 - A fixed limit on growing work or around a loop; a child timed only in total; a human step in a call the host can cut; a gate varying with load.
-- A child left in the caller's group, unwaited, or outliving its hold; a lock kept after its holder or its target is gone.
+- A child left in the caller's group, unwaited, or outliving its hold; a lock kept after its holder or its target is gone; a branch with no commit read as shipped.
 - A shared helper changed for one caller, breaking the rest and data in its old form.
 
 ## Half-done work and other people's edits
@@ -32,7 +32,7 @@
 - A cap per pass, not across them; a capped read or run taken as complete, overflow dropped.
 - A check warning where it should refuse, or refusing its own or the spec's case; a skip flag where nothing proves a person answered.
 - A fallback, second path or exempt input skipping a required step: a render, safety check or review.
-- Searching one of two lists, hosts or fields an event lands in; a one-level rollup.
+- Searching one of two lists, hosts or fields an event lands in.
 - A rule run on names or words the structure or language fixes; identity by position or a reused key; a key coarser than its owner; an empty id meaning all; a lookup tied to one harness or copy.
 - A figure gated by an unrelated switch; a replay filtering input unlike the code; blame on lines a release rewrites or a split moved.
 - A path that never asks its repo, or hard-codes the tool's own; a readiness check ignoring the far side.
@@ -53,7 +53,7 @@
 ## Words that reach a person
 
 - A stop sending the user to a person, a fix they cannot make, or no cause; a diagnosis where the fix is known.
-- "Watch" where the next step is an action; every cause treated alike; a needless restart; a startup dropping tools its own fix needs.
+- "Watch" where the next step is an action; every cause treated alike; a startup dropping tools its own fix needs.
 - A warning on no data; one warnings list for log and person; a failure only logged; a claim or help line a change made false or true of one path; a term replaced at some sites or by an unapproved one.
-- A prompt listing bans, not the target with one example; a fixed-width clip cutting the point; nanoseconds printed; one layer's error shown as another's; one flow's words in another; raw internals shown.
+- A prompt listing bans, not the target with one example; a fixed-width clip cutting the point; one layer's error shown as another's; one flow's words in another; raw internals shown.
 - A status passing for a check never run, or claiming more than its source sees; a headline built from two inputs.
