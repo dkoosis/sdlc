@@ -449,9 +449,9 @@ func finished(ctx context.Context, branch string, n int) (pr, error) {
 	if err := ghJSON(ctx, &all, "pr", "list", "--state", "all", "--head", branch, "--json", "number,state"); err != nil {
 		return pr{}, err
 	}
-	for _, p := range all {
-		if p.State != "OPEN" && (n == 0 || p.Number == n) {
-			return p, nil
+	for i := range all {
+		if all[i].State != "OPEN" && (n == 0 || all[i].Number == n) {
+			return all[i], nil
 		}
 	}
 	return pr{}, nil
