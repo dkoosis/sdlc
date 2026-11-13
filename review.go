@@ -20,3 +20,9 @@ var SimplifySkill string
 //
 //go:embed skills/task/references/title.md
 var TitleRules string
+
+// TriageSkill is skills/triage/SKILL.md, built into sdlc, so a sweep's
+// triage run follows the one triage recipe from any directory.
+//
+//go:embed skills/triage/SKILL.md
+var TriageSkill string
