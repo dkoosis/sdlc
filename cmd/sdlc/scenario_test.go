@@ -830,9 +830,8 @@ func TestScenarioMergedReopenedStaysOpen(t *testing.T) {
 			epic, _ := w.epic()
 			stale := w.bd("create", "Stale", "--parent", epic, "--silent")
 			back := w.bd("create", "Back", "--parent", epic, "--silent")
-			time.Sleep(1100 * time.Millisecond) // bd and GitHub give whole seconds
-			merged := time.Now().UTC().Format(time.RFC3339)
-			time.Sleep(1100 * time.Millisecond)
+			merged := time.Now().UTC().Format(time.RFC3339) // bd and GitHub give whole seconds: a close that second is after it
+			w.bd("update", stale, "--priority", "1")        // an edit is no reopening
 			w.bd("close", back)
 			w.bd("reopen", back)
 			w.write("gh/pr-list-merged", `[{"number":190,"title":"fix: x","baseRefName":"main","mergedAt":"`+merged+`","body":"Closes: `+stale+`\nCloses: `+back+`\n"}]`)
