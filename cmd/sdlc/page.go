@@ -217,9 +217,9 @@ func standingLine(p subject, vault string, st style) string {
 var mdLink = regexp.MustCompile(`\[[^\]]*\]\([^)]*\)`)
 
 // firstSentence is text up to the first period before a space, or all of
-// it. A period inside a link, or after a single letter ("e.g.") or a
-// number ("#565", "11-10"), does not end a sentence: a line cut short
-// misleads, and a long one is only skimmed.
+// it: a line cut short misleads, and a long one is only skimmed. A period
+// inside a link does not end a sentence, nor one after a single letter
+// ("e.g.") or a number ("#565", "11-10") unless a capital follows it.
 func firstSentence(text string) string {
 	links := append(mdLink.FindAllStringIndex(text, -1), wikilink.FindAllStringIndex(text, -1)...)
 	for i := 0; i+1 < len(text); i++ {
@@ -227,7 +227,8 @@ func firstSentence(text string) string {
 			continue
 		}
 		word := text[strings.LastIndexAny(text[:i], " .")+1 : i]
-		if utf8.RuneCountInString(word) == 1 || strings.Trim(word, "#0123456789-/,:") == "" {
+		next, _ := utf8.DecodeRuneInString(strings.TrimLeft(text[i+1:], " "))
+		if (utf8.RuneCountInString(word) == 1 || strings.Trim(word, "#0123456789-/,:") == "") && !unicode.IsUpper(next) {
 			continue
 		}
 		return text[:i+1]
