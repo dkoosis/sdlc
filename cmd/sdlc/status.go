@@ -185,8 +185,8 @@ func repoStatus(ctx context.Context, bs beads, out io.Writer) error {
 		}
 		lines = append(lines, "to build: "+b.ID+" "+b.Title)
 	}
-	for _, p := range open {
-		lines = append(lines, "open PR: "+p.ref()+" "+p.Title)
+	for i := range open {
+		lines = append(lines, "open PR: "+open[i].ref()+" "+open[i].Title)
 	}
 	return write(out, strings.Join(lines, "\n")+"\n")
 }
@@ -203,7 +203,7 @@ func sweepLine(ctx context.Context) string {
 		return "sweep: running, between beads"
 	}
 	step := "building " + p.Doing.ID
-	if p.Doing.Kind != "bead" {
+	if p.Doing.Kind == "pr" {
 		step = "on PR #" + p.Doing.ID
 	}
 	if p.Doing.Title != "" {
