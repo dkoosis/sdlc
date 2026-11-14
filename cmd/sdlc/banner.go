@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -213,7 +214,7 @@ func stepLines(v view, st style, width int) string {
 // wraps under its state.
 func stepLine(stage, state, do string, st style, width int) string {
 	head := strings.Fields(stage + " · " + state)
-	words := append(append(slices.Clone(head), "→"), strings.Fields(do)...)
+	words := append(append(slices.Clone(head), "→"), fields(do)...)
 	type line struct{ head, rest string } // the bold part and the rest
 	lines := []line{{}}
 	n := 0
@@ -223,7 +224,7 @@ func stepLine(stage, state, do string, st style, width int) string {
 			gap = "  "
 		}
 		switch {
-		case i > 0 && n+len(gap)+utf8.RuneCountInString(w) > width-2:
+		case i > 0 && n+len(gap)+visible(w) > width-2:
 			lines = append(lines, line{})
 			n = 0
 		case i > 0:
@@ -236,7 +237,7 @@ func stepLine(stage, state, do string, st style, width int) string {
 		} else {
 			l.rest += w
 		}
-		n += utf8.RuneCountInString(strings.TrimLeft(w, " "))
+		n += visible(strings.TrimLeft(w, " "))
 	}
 	var b strings.Builder
 	for i, l := range lines {
@@ -331,9 +332,9 @@ func age(p pr, now time.Time) string {
 func wrap(s string, width int, indent string) string {
 	var b strings.Builder
 	n := 0
-	for i, w := range strings.Fields(s) {
+	for i, w := range fields(s) {
 		switch {
-		case i > 0 && n+1+utf8.RuneCountInString(w) > width:
+		case i > 0 && n+1+visible(w) > width:
 			b.WriteString("\n" + indent)
 			n = 0
 		case i > 0:
@@ -341,9 +342,36 @@ func wrap(s string, width int, indent string) string {
 			n++
 		}
 		b.WriteString(w)
-		n += utf8.RuneCountInString(w)
+		n += visible(w)
 	}
 	return b.String()
+}
+
+// osc8 is an OSC 8 escape, which opens or closes a link and takes no room.
+var osc8 = regexp.MustCompile("\x1b]8;;[^\a]*\a")
+
+// fields is s's words, as strings.Fields has them, but an OSC 8 link stays
+// one word, so wrapping never splits it.
+func fields(s string) []string {
+	var out []string
+	open := false
+	for f := range strings.FieldsSeq(s) {
+		if open {
+			out[len(out)-1] += " " + f
+		} else {
+			out = append(out, f)
+		}
+		if len(osc8.FindAllString(f, -1))%2 == 1 {
+			open = !open
+		}
+	}
+	return out
+}
+
+// visible is how many runes of s take room on the line: its OSC 8 escapes
+// take none.
+func visible(s string) int {
+	return utf8.RuneCountInString(osc8.ReplaceAllString(s, ""))
 }
 
 // termWidth is the width the banner may fill: dk's terminal, $COLUMNS when

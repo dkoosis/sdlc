@@ -105,7 +105,7 @@ func TestPageLinesContract(t *testing.T) {
 func TestStandingGivesUpOnHungMnemd(t *testing.T) {
 	fakeBins(t, t.TempDir(), map[string]string{"mnemd": "sleep 8"})
 	start := time.Now()
-	if got := standing(context.Background(), t.TempDir()); got != "" || time.Since(start) > sourceWait+2*time.Second {
+	if got := standing(context.Background(), t.TempDir(), t.TempDir(), plain); got != "" || time.Since(start) > sourceWait+2*time.Second {
 		t.Errorf("got %q after %s, want nothing within sourceWait", got, time.Since(start))
 	}
 }
