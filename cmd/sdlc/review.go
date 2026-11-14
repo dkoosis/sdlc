@@ -417,21 +417,12 @@ func sayUnreviewed(ctx context.Context, p pr) error {
 func reviewStep(p pr, b bot, asked bool) step {
 	n := strconv.Itoa(p.Number)
 	if b.name == claude.name {
-		return step{stage: stageTest, do: "post the Claude review on #" + n + ": sdlc review --pr " + n, why: "#" + n + " has no review" + snipeNote(p)}
+		return step{stage: stageTest, do: "post the Claude review on #" + n + ": sdlc review --pr " + n, why: "#" + n + " has no review"}
 	}
 	if !asked {
 		return step{stage: stageTest, do: "ask " + b.name + " to review #" + n + ": gh " + shellWords(b.askArgs(n)), why: "#" + n + " has no review"}
 	}
 	return step{stage: stageTest, do: "wait for " + b.name + "'s review on #" + n + ": gh pr view " + n + " --comments", why: b.name + " was asked on #" + n + " and has not reviewed"}
-}
-
-// snipeNote is "; snipe could not score it (…)" when snipe gave p's code
-// no score: a source that could not answer is dk's to see.
-func snipeNote(p pr) string {
-	if w := p.weight(); strings.HasPrefix(w, "snipe could not") && p.linesIn(code) > 0 {
-		return "; " + w
-	}
-	return ""
 }
 
 // shellWords is args as one shell command line, each word with a space
