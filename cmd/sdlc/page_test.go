@@ -101,9 +101,9 @@ func TestPageLinesContract(t *testing.T) {
 }
 
 // A Standing line can run to a paragraph: the banner shows its first
-// sentence, whole, so a period inside a link, before no space, or after a
-// single letter or a number with no capital after it does not end it
-// (sdlc-e940.13).
+// sentence, whole, so a period inside a link, before no space, after a
+// single letter, or after a number with no capital after it does not end
+// it (sdlc-e940.13).
 func TestFirstSentence(t *testing.T) {
 	for _, c := range []struct{ in, want string }{
 		{"the draft is with Acme. They answer Friday.", "the draft is with Acme."},
@@ -113,6 +113,9 @@ func TestFirstSentence(t *testing.T) {
 		{"PR #565. 11-10 it merged. Then more.", "PR #565. 11-10 it merged."},
 		{"dk lifted it on 11-12. Since 11-08 one hook runs.", "dk lifted it on 11-12."},
 		{"Merged #598. Merged #599.", "Merged #598."},
+		{"dk lifted it on 11-12. **Next** is the bots.", "dk lifted it on 11-12."},
+		{"ask e.g. Acme for the logo. Then more.", "ask e.g. Acme for the logo."},
+		{"dk met J. Smith on the draft. Then more.", "dk met J. Smith on the draft."},
 		{"due 11-10. then Acme signs. Then more.", "due 11-10. then Acme signs."},
 		{"wait for e.g. the logo. Then more.", "wait for e.g. the logo."},
 		{"see [the brief. v2](https://x.example/a. b) first. Then more.", "see [the brief. v2](https://x.example/a. b) first."},

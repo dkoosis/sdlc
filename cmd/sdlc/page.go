@@ -219,7 +219,8 @@ var mdLink = regexp.MustCompile(`\[[^\]]*\]\([^)]*\)`)
 // firstSentence is text up to the first period before a space, or all of
 // it: a line cut short misleads, and a long one is only skimmed. A period
 // inside a link does not end a sentence, nor one after a single letter
-// ("e.g.") or a number ("#565", "11-10") unless a capital follows it.
+// ("e.g.", "J."), nor one after a number ("#565", "11-10") unless the next
+// word, its markdown aside ("**Next**"), starts with a capital.
 func firstSentence(text string) string {
 	links := append(mdLink.FindAllStringIndex(text, -1), wikilink.FindAllStringIndex(text, -1)...)
 	for i := 0; i+1 < len(text); i++ {
@@ -227,8 +228,8 @@ func firstSentence(text string) string {
 			continue
 		}
 		word := text[strings.LastIndexAny(text[:i], " .")+1 : i]
-		next, _ := utf8.DecodeRuneInString(strings.TrimLeft(text[i+1:], " "))
-		if (utf8.RuneCountInString(word) == 1 || strings.Trim(word, "#0123456789-/,:") == "") && !unicode.IsUpper(next) {
+		next, _ := utf8.DecodeRuneInString(strings.TrimLeft(text[i+1:], " *_[`"))
+		if utf8.RuneCountInString(word) == 1 || (strings.Trim(word, "#0123456789-/,:") == "" && !unicode.IsUpper(next)) {
 			continue
 		}
 		return text[:i+1]
