@@ -192,7 +192,7 @@ Check: `TestScenarioWrapListsEscapes`.
 - At session start, the session's context MUST get the report and nothing else, except as R55 and the next three rules say.
 - At the vault root, the ★ is `dk: daily brief`, linked to today's journal page, no ▶ step shows, and the context MUST also get the daily brief instruction.
 - The page's notes the context gets (R55) are its Read first links, each as a path or URL Claude can open, and its Owed by dk line, from `mnemd page-lines`; a page with neither adds nothing. dk's banner does not get them: the page holds them for him.
-- In a folder bd does not track (R54), the banner MUST hold only its page's ★, its Next line (R52) and the Todo line, from `mnemd page-lines`, and the context those and the page's notes; nothing when it has no page.
+- In a folder bd does not track (R54), the banner MUST hold only its page's ★, its recap or Standing line (R51), its Next line (R52) and the Todo line, from `mnemd page-lines`, and the context those and the page's notes; nothing when it has no page.
 - In a repo and in a folder bd does not track alike, under the ▶ lines, the banner MUST show `Todo: N`, linked to the RTM address on the page's Tasks line: N is the `owedCount` from `mnemd page-lines`, tasks tagged waiting left out. With no open task, or a count over 36 h old or missing, the line is left out, and when the page has a Tasks line the context says why.
 - On the same line, after ` · `, the banner MUST show today's meeting for the subject's client, `14:00 Check-in with Acme`: the first line of the Schedule on today's journal page with a word that is the client's folder under `projects/` or the page's RTM tag. A Prep line, an italic line or a done one (✓) is not a meeting. With no such line or no journal page, the meeting is left out, and the line too when there is no Todo count.
 - The banner dk sees MUST NOT name a bot's bench, or the leftover branches and worktrees besides main and the session's own: the session's context MUST get each, on every session start while it holds, and the agent handles it.
@@ -208,7 +208,7 @@ So that: "dk's attention": every session starts aimed at the same goal, read fro
 
 Check: `TestBanner`, with mnemd faked; `TestScenarioBanner` and `TestScenarioBannerFromPage`; the first line of `bin/sdlc`.
 
-**R51.** At session start the banner dk sees MUST say, in this order: what the work is for, the ★ (R53); where the last session left it, the recap, or the subject page's Standing line when there is none; and the next step on one line, and the second when the report has one, as what sdlc saw and what follows from it: the stage, the facts the rule matched, an arrow and the step (R52). Then one line, holding only the parts that hold, joined by " · ": "Todo: N", read from RTM filtered to the subject in a repo and a nugbase folder alike, a link to those tasks, and the subject's meeting today from today's journal page (R12 says how each is read). It MUST NOT show the epic's counts, a list of PRs or beads, or the branch line. A folder bd does not track has no recap or Standing line (R12), and the vault root keeps its daily brief (R12) (source: dk: be146010a858).
+**R51.** At session start the banner dk sees MUST say, in this order: what the work is for, the ★ (R53); where the last session left it, the recap, or the subject page's Standing line when there is none, its first sentence with its date, as "Standing (MM-DD): …", in a repo and in a folder with no beads alike; and the next step on one line, and the second when the report has one, as what sdlc saw and what follows from it: the stage, the facts the rule matched, an arrow and the step (R52). Then one line, holding only the parts that hold, joined by " · ": "Todo: N", read from RTM filtered to the subject in a repo and a nugbase folder alike, a link to those tasks, and the subject's meeting today from today's journal page (R12 says how each is read). It MUST NOT show the epic's counts, a list of PRs or beads, or the branch line. The vault root keeps its daily brief (R12) (source: dk: be146010a858).
 
 So that: "dk's attention": dk reads the banner, which he did not while it listed the facts.
 
@@ -232,7 +232,7 @@ So that: "dk's attention": work with no code opens the same way.
 
 Check: `TestScenarioBannerFromPage` and `TestHookWithoutBeads`.
 
-**R55.** At session start the session's context MUST get the report (R12), and the subject page's read-first links and who owes what (source: dk: be146010a858, which leaves what the context holds to Claude's judgment).
+**R55.** At session start the session's context MUST get the report (R12), and the subject page's read-first links and who owes what (source: mine).
 
 So that: "dk's attention": Claude names what dk does not see and reads first what the page says to.
 
