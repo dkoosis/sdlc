@@ -1,6 +1,6 @@
 ---
 name: help
-description: 'Runs the eight unlisted sdlc skills, and says which sdlc skill fits and where each artifact lives. Use when dk asks to wrap a session (wrap); says sweep, clear the PRs or make progress on the beads (sweep); names one PR to merge (merge); asks what to do with a PR, bead or proposal (triage); when something does not work as specified (bug); an epic needs its why from dk (charter); dk asks what a branch could cut (simplify); or dk hands an epic to Bruce (bruce). Also when dk or an agent does not know what is open, which skill to use, or where a thing belongs.'
+description: 'Runs the eight unlisted sdlc skills, and says which sdlc skill fits and where each artifact lives. Use when dk asks to wrap a session (wrap); says sweep, clear the PRs or make progress on the beads (sweep); names one PR to merge (merge); asks what to do with a PR, bead or proposal (triage); when something does not work as specified (bug); an epic needs its why from dk (charter); dk asks what a branch could cut (simplify); or dk hands an epic or the backlog to Bruce (bruce). Also when dk or an agent does not know what is open, which skill to use, or where a thing belongs.'
 ---
 
 The skills marked unlisted below are not in the session's skill list, so their
@@ -38,7 +38,7 @@ descriptions do not use context in every session. dk can still type `/sdlc:<name
 | work ready | `/sdlc:ship` |
 | a review of the branch for bugs | `/sdlc:review` (`sdlc review` runs it) |
 | what the branch could cut | `/sdlc:simplify` (unlisted; `sdlc ship` runs it) |
-| an epic to land while dk is away | `/sdlc:bruce` (unlisted) |
+| an epic, or the backlog, to land while dk is away | `/sdlc:bruce` (unlisted) |
 | open PRs to merge | `/sdlc:sweep` (unlisted) |
 | one PR to merge | `/sdlc:merge` (unlisted) |
 | a PR, bead or proposal waits on dk | `/sdlc:triage` (unlisted) |

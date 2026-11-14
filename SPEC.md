@@ -426,13 +426,13 @@ So that: "dk's attention": an exception an agent can settle never reaches dk.
 
 Check: `TestScenarioSweepTriage`.
 
-**R47.** `sdlc status <epic>` MUST print, in plain words and with no requirement numbers, each of the epic's beads as landed, in review, building, stopped (with the reason its stop note gives), waiting on dk, ready or blocked; each branch or worktree of the epic whose work is not on GitHub; and the cost so far from the sweep's run records. Where the facts do not settle a state it MUST print "unknown"; a claim held by a sweep that has ended reads as free. It MUST change nothing (source: dk: 406cd527bb93).
+**R47.** `sdlc status <epic>` MUST print, in plain words and with no requirement numbers, each of the epic's beads as landed, in review, building, stopped (with the reason its stop note gives), waiting on dk, ready or blocked; each branch or worktree of the epic whose work is not on GitHub; and the cost so far from the sweep's run records. Where the facts do not settle a state it MUST print "unknown"; a claim held by a sweep that has ended reads as free. It MUST change nothing (source: dk: 406cd527bb93). `sdlc status` with no id MUST print, changing nothing, the running sweep's bead, its step and how long it has run in one line, else that none runs; each ready bead not waiting on dk and with no open PR; and each open PR (source: sdlc-02xg).
 
 So that: "dk's attention": anyone learns where an epic stands from one command.
 
 Check: `TestScenarioStatus`.
 
-**R49.** When dk hands Bruce an epic, Bruce MUST ask every question that is dk's at once, each as a needs-dk bead with its options and a recommendation, start `sdlc sweep <epic>`, and then tell dk only that the epic landed, with its PR links, or a question that is his. Bruce MUST close the epic only when every bead is merged, the epic's acceptance holds on main and `sdlc status` shows no work stranded (source: dk: 406cd527bb93; dk: 171d5ed9fac0; dk: 780b8879a2bd).
+**R49.** When dk hands Bruce an epic, or the backlog (every ready bead in the repo), Bruce MUST ask every question that is dk's at once, each as a needs-dk bead with its options and a recommendation, start `sdlc sweep <epic>`, and then tell dk only that the epic landed, with its PR links, or a question that is his. Bruce MUST close the epic only when every bead is merged, the epic's acceptance holds on main and `sdlc status` shows no work stranded (source: dk: 406cd527bb93; dk: 171d5ed9fac0; dk: 780b8879a2bd).
 
 So that: "dk's attention": dk works on the epic, not on its beads.
 

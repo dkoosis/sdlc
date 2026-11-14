@@ -2813,8 +2813,10 @@ func TestScenarioStatus(t *testing.T) {
 		bead("ex-e.7", "notes export to CSV", "open", ""),
 		bead("ex-e.8", "note tags show in the list", "in_progress", ""),
 		`{"id":"ox-1","title":"another epic's bead","status":"open","issue_type":"task"}`,
+		`{"id":"ox-2","title":"a bead whose question waits","status":"open","issue_type":"task"}`,
+		`{"id":"ox-2.1","title":"which store?","status":"open","parent":"ox-2","issue_type":"task","labels":["needs-dk"]}`,
 	}, ",")+"]")
-	w.write("bd/ready", `[{"id":"ex-e.2"},{"id":"ex-e.4"},{"id":"ox-1"}]`)
+	w.write("bd/ready", `[{"id":"ex-e.2"},{"id":"ex-e.4"},{"id":"ox-1"},{"id":"ox-2"}]`)
 	w.write("bd/blocked", `[{"id":"ex-e.7","blocked_by":["ex-e.6"]}]`)
 	w.write("bd/comments-ex-e.4", `[{"text":"stopped at the time limit, 1 of 2: it changed note.go, kept on ex-e.4-note-body-keeps-line."}]`)
 	w.write("state/sdlc/sweep/runs.jsonl", strings.Join([]string{
@@ -2871,6 +2873,20 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 	w.git("commit", "-q", "--allow-empty", "-m", "tags")
 	if got, err := w.sdlc("", "status", "ex-e"); err != nil || !strings.Contains(got, "\nnot on GitHub: ex-e.8-note-tags-show: 1 commit") {
 		t.Errorf("the main checkout's bead branch is not named:\n%v\n%s", err, got)
+	}
+	// with no id, the repo: the sweep's bead, step and time in one line, the
+	// ready beads with no PR and not waiting on dk, nor on a question under
+	// them, and the open PRs
+	if got, err := w.sdlc("", "status"); err != nil || got != "sweep: none running\nto build: ex-e.4 note body keeps line breaks\nto build: ox-1 another epic's bead\nopen PR: #12 feat: notes list shows newest first" {
+		t.Errorf("sdlc status with no sweep: %v\n%s", err, got)
+	}
+	common, err := exec.Command("git", "-C", w.work, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
+	must(t, err)
+	since := time.Now().Add(-12*time.Minute - 30*time.Second).Format(time.RFC3339)
+	w.write("state/sdlc/sweep/"+strings.ReplaceAll(strings.TrimSpace(string(common)), "/", "%")+".json",
+		fmt.Sprintf(`{"pid":%d,"doing":{"kind":"bead","id":"ex-e.3","title":"note title is trimmed","since":%q},"done":[]}`, os.Getpid(), since))
+	if got, err := w.sdlc("", "status"); err != nil || !strings.HasPrefix(got, "sweep: building ex-e.3 note title is trimmed, 12 min so far\nto build: ") {
+		t.Errorf("sdlc status with a sweep running: %v\n%s", err, got)
 	}
 }
 
