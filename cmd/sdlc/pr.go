@@ -230,7 +230,7 @@ func searchElsewhere(ctx context.Context, state string) ([]pr, error) {
 	}
 	q := `user:{owner} is:pr ` + state + ` -repo:{owner}/{repo} ` + closing
 	// the fields a Closes line and prFor read
-	prs, err := searchPRs[pr](ctx, q, "number title body url headRefName baseRefName")
+	prs, err := searchPRs[pr](ctx, q, "number title body url headRefName baseRefName mergedAt")
 	for i := range prs {
 		prs[i].Elsewhere = true
 	}
@@ -303,7 +303,7 @@ func mergedPRs(ctx context.Context) ([]pr, string) {
 	var prs []pr
 	since := "merged:>=" + time.Now().Add(-14*24*time.Hour).UTC().Format(time.DateOnly)
 	// 1000 is the most a GitHub search returns
-	if err := ghJSON(gh, &prs, "pr", "list", "--state", "merged", "--search", since, "--limit", "1000", "--json", "number,body,baseRefName"); err != nil {
+	if err := ghJSON(gh, &prs, "pr", "list", "--state", "merged", "--search", since, "--limit", "1000", "--json", "number,body,baseRefName,mergedAt"); err != nil {
 		return nil, "merged PRs unavailable, so a bead they closed may still show open: " + why(gh, err)
 	}
 	// a bead of this repo shipped from another closes when that PR merges
@@ -369,7 +369,8 @@ func unansweredMerged(prs []mergedPR, now time.Time) []string {
 // closeMerged closes each bead a merged PR closes and bd still holds open,
 // naming the PR, one line each, and is false when one stays open. sdlc
 // merge closes a PR's beads, but dk merges on GitHub, where nothing does,
-// so the report does it. Such a PR whose rating called for a bot, with no
+// so the report does it. A bead changed since its PR merged, as one
+// reopened for another round, stays open (reopened). Such a PR whose rating called for a bot, with no
 // bot review, says so on the PR (unreviewed); while it cannot, or cannot
 // read the rating, its beads stay open, so the next report tries again. A PR merged into a branch
 // other than main shipped nothing (R2): its beads stay open, and it says
@@ -390,7 +391,7 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 		v := &vs[i]
 		v.p = *p
 		v.ids = slices.DeleteFunc(closes(p.Body), func(id string) bool {
-			return !slices.ContainsFunc(open, func(b bead) bool { return b.ID == id })
+			return !slices.ContainsFunc(open, func(b bead) bool { return b.ID == id && !reopened(b, *p) })
 		})
 		// a PR in another repo is read in full, and noted, by that repo's report
 		v.owes = p.Base != branchMain && len(closes(p.Body)) > 0 && !p.Elsewhere
@@ -444,6 +445,14 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 		}
 	}
 	return said, ok
+}
+
+// reopened is whether bead b was changed after PR p merged, as a bead
+// reopened for another round is: p's merge is an earlier round's, as beadPR
+// passes it over. A PR whose merge time is unread closes its beads.
+func reopened(b bead, p pr) bool {
+	at, err := time.Parse(time.RFC3339, b.UpdatedAt)
+	return err == nil && !p.MergedAt.IsZero() && at.After(p.MergedAt)
 }
 
 // mergedFields is what closeMerged reads of a merged PR that closes a bead:

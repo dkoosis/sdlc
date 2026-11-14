@@ -820,6 +820,36 @@ func TestScenarioMergedLeftOpen(t *testing.T) {
 	}
 }
 
+// A bead reopened after its PR merged stays open, at the banner and at a
+// sweep's step: the merge was an earlier round's. One open since before the
+// merge is closed as before (sdlc-vo6n).
+func TestScenarioMergedReopenedStaysOpen(t *testing.T) {
+	for name, args := range map[string][]string{"the banner": nil, "a sweep": {"sweep"}} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			epic, _ := w.epic()
+			stale := w.bd("create", "Stale", "--parent", epic, "--silent")
+			back := w.bd("create", "Back", "--parent", epic, "--silent")
+			time.Sleep(1100 * time.Millisecond) // bd and GitHub give whole seconds
+			merged := time.Now().UTC().Format(time.RFC3339)
+			time.Sleep(1100 * time.Millisecond)
+			w.bd("close", back)
+			w.bd("reopen", back)
+			w.write("gh/pr-list-merged", `[{"number":190,"title":"fix: x","baseRefName":"main","mergedAt":"`+merged+`","body":"Closes: `+stale+`\nCloses: `+back+`\n"}]`)
+			got, _ := w.sdlc("", args...)
+			if !strings.Contains(got, "closed "+stale+": #190 merged") || strings.Contains(got, "closed "+back) {
+				t.Errorf("want %s closed and %s left open:\n%s", stale, back, got)
+			}
+			if s := w.bd("show", stale, "--json"); !strings.Contains(s, `"status": "closed"`) {
+				t.Errorf("%s, open from before #190 merged, is still open:\n%s", stale, s)
+			}
+			if s := w.bd("show", back, "--json"); strings.Contains(s, `"status": "closed"`) {
+				t.Errorf("%s, reopened after #190 merged, was closed again:\n%s", back, s)
+			}
+		})
+	}
+}
+
 // twentyNewer is 20 merged PRs that close nothing, newest-created first,
 // as gh lists them, for a fixture that ends in one opened before them.
 func twentyNewer() string {
@@ -1132,9 +1162,11 @@ func TestScenarioBeadPRInAnotherRepo(t *testing.T) {
 	}
 
 	// merged on GitHub, the PR leaves the open search and this repo's report closes the bead
+	// the reopen only resets the fixture: this merge comes after it, so the
+	// bead is not one reopened for another round
 	w.bd("reopen", bead)
 	w.write("gh/elsewhere", `[]`)
-	w.write("gh/elsewhere-merged", foreign)
+	w.write("gh/elsewhere-merged", strings.Replace(foreign, `"number":12,`, `"number":12,"mergedAt":"`+time.Now().Add(time.Second).UTC().Format(time.RFC3339)+`",`, 1))
 	if got, _ := w.sdlc(""); !strings.Contains(got, "closed "+bead+": plugins#12 merged") {
 		t.Errorf("the report did not close the bead of a PR merged in another repo:\n%s", got)
 	}
