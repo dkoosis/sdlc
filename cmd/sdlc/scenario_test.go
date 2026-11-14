@@ -2019,6 +2019,7 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 		{"a golden line, shipped from a subdirectory", "Saved.", "words.txt", "Saved it all.\n", "words.txt: Saved it all.\n", "\x00"},
 		{"a golden line cut short of the quoted line", "Saved it all.", "words.txt", "Saved it\n", "words.txt: Saved it\n", "\x00"},
 		{"a golden file missing at HEAD", "Saved.", "word.txt", "Unapproved.\n", "word.txt: no such file at HEAD\n", "\x00"},
+		{"a golden line quoted with its indent", "  Saved it all.", "words.txt", "  Saved it all.\n", "", "words.txt: "},
 		{"a quoted golden line that holds quotes", `Type "yes" to go on.`, "words.txt", "Type \"yes\" to go on.\n", "", "words.txt: "},
 	} {
 		t.Run(c.name, func(t *testing.T) {

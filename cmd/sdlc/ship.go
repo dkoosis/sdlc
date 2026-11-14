@@ -493,8 +493,9 @@ func unquoted(ctx context.Context, b bead) []string {
 		}
 		_, hunks, _ := strings.Cut(diff, "\n@@") // past the +++ header
 		for line := range strings.Lines(hunks) {
-			text := strings.TrimSpace(strings.TrimPrefix(line, "+"))
-			if strings.HasPrefix(line, "+") && text != "" && !strings.Contains(b.Acceptance, `"`+text+`"`) {
+			raw := strings.TrimRight(strings.TrimPrefix(line, "+"), "\r\n") // a quote may keep the line's indent
+			text := strings.TrimSpace(raw)
+			if strings.HasPrefix(line, "+") && text != "" && !strings.Contains(b.Acceptance, `"`+text+`"`) && !strings.Contains(b.Acceptance, `"`+raw+`"`) {
 				out = append(out, m[1]+": "+text)
 			}
 		}
