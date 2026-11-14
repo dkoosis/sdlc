@@ -3079,6 +3079,51 @@ bd close "${id#check }" >/dev/null
 			t.Errorf("built %q, want %s and then its epic %s checked, nothing else", got, b, epic)
 		}
 	})
+	// a check that files a gap leaves the epic open; once the gap closes the
+	// same sweep checks it again, and the second check closes it (sdlc-8cc3)
+	t.Run("an epic whose check files a gap", func(t *testing.T) {
+		w, _, epic, b := setUp(t)
+		w.script("claude", noPlugins+`p=$(cat)
+case "$p" in "Check epic"*) echo check >> "$WORLD/built"
+  if [ -e "$WORLD/gap" ]; then bd close `+epic+` >/dev/null; else bd create "Fill the gap" --parent `+epic+` --silent > "$WORLD/gap"; fi;;
+*) id=$(echo "$p" | sed -n 's/^Build bead \([^ ]*\).*/\1/p' | head -1); echo "$id" >> "$WORLD/built"; bd close "$id" >/dev/null;; esac
+`)
+		got, err := w.sdlc("", "sweep", epic)
+		gap, _ := os.ReadFile(w.dir + "/gap")
+		g := strings.TrimSpace(string(gap))
+		if err != nil || !strings.Contains(got, epic+" Notes: opus: closed") || built(w) != b+"\ncheck\n"+g+"\ncheck\n" {
+			t.Fatalf("built %q, want %s, the check, its gap %s, the check again; got %v\n%s", built(w), b, g, err, got)
+		}
+		if s := w.bd("show", epic, "--json"); !strings.Contains(s, `"status": "closed"`) {
+			t.Errorf("the epic %s is still open after one sweep:\n%s", epic, got)
+		}
+	})
+	// the only bead left waits on its sibling's PR while CI runs: the sweep
+	// waits for that CI, merges the PR and builds the bead (sdlc-8cc3)
+	t.Run("a bead waits on its sibling's CI", func(t *testing.T) {
+		w, _, epic, b := setUp(t)
+		sib := w.bd("create", "Note lists", "--parent", epic, "--silent")
+		w.write("gh/pr-list-open", `[{"number":5,"isDraft":false,"title":"feat: x","headRefName":"`+sib+`-note"}]`)
+		w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
+		w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
+		view := strings.Replace(pull(5, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n\nCloses: "+sib+"\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
+		view = strings.Replace(view, `"feat"`, `"`+sib+`-note"`, 1)
+		running := strings.Replace(view, `{"status":"COMPLETED","conclusion":"SUCCESS"}`, `{"name":"check","status":"IN_PROGRESS","startedAt":"`+time.Now().UTC().Format(time.RFC3339)+`"}`, 1)
+		w.write("gh/pr-view-5", running)
+		w.write("gh/pr-view-5-green", view)
+		w.write("gh/pr-list-merged-5", `[{"number":5,"title":"feat: x","baseRefName":"main","body":"Closes: `+sib+`\n"}]`)
+		// CI goes green while the sweep watches it; the merge lists #5 merged
+		w.script("gh", `case "$*" in "pr checks 5 --watch") echo watched >> "$WORLD/watched"; cp "$WORLD/gh/pr-view-5-green" "$WORLD/gh/pr-view-5";;
+"pr merge 5"*) cp "$WORLD/gh/pr-list-merged-5" "$WORLD/gh/pr-list-merged"; echo '[]' > "$WORLD/gh/pr-list-open";; esac
+`+fakes["gh"])
+		got, err := w.sdlc("", "sweep", epic)
+		if err != nil || !strings.Contains(got, "#5 feat: x: waiting for its CI, limit 1h0m0s\n#5 feat: x: merged\n") || !strings.HasPrefix(built(w), b+"\n") {
+			t.Fatalf("want #5's CI waited on, #5 merged and %s built; built %q; got %v\n%s", b, built(w), err, got)
+		}
+		if wd, _ := os.ReadFile(w.dir + "/watched"); string(wd) != "watched\n" {
+			t.Errorf("#5's CI was watched %q, want once", wd)
+		}
+	})
 	t.Run("a bead", func(t *testing.T) {
 		w, _, _, b := setUp(t)
 		got, err := w.sdlc("", "sweep", b)

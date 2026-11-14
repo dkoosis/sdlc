@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,7 +37,7 @@ type Sweep struct {
 	// Replay is a replay's own limit: it runs after its builder, so a
 	// measurement of ~40 minutes neither shares nor lengthens the build's
 	// (sdlc-e5w7; dk declined an hour for the build).
-	Replay  time.Duration `default:"60m" help:"The longest the replay a bead names may run before its PR merges."`
+	Replay  time.Duration `default:"60m" help:"The longest the replay a bead names may run before its PR merges, and the longest the sweep waits for a PR's CI that holds back the last bead."`
 	Builder string        `default:"opus" enum:"opus,fable,sonnet,haiku" help:"The model Claude Code builds on: opus by default, good enough for everyday coding at less than fable; fable for tougher work; sonnet or haiku for less."`
 	status  *progress
 	triage  bool      // a triage run's builder (builder)
@@ -201,7 +203,7 @@ func sweepArgs(args []string, left time.Duration) []string {
 // (handOn), and stops while main's CI is red or when a builder leaves the
 // checkout dirty.
 func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) error {
-	tried, shipped := s.status.Tried, map[int]bool{}
+	tried, shipped, waited := s.status.Tried, map[int]bool{}, map[string]bool{}
 	s.status.ends(s.end)
 	for left := s.T; left > 0; left = time.Until(s.end) {
 		if err := s.handOn(); err != nil {
@@ -238,6 +240,13 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			return s.stop(out, "", "build stopped: "+err.Error())
 		}
 		if !ok {
+			// a bead left only for a PR whose CI runs waits for it here, so
+			// no session restarts the sweep once it is green (sdlc-8cc3)
+			if waitedOn, err := s.awaitCI(ctx, out, skipped, waited, rounds); err != nil {
+				return err
+			} else if waitedOn {
+				continue
+			}
 			for _, d := range skipped {
 				if err := write(out, d.ID+" "+d.Title+": skipped, "+d.Why+"\n"); err != nil {
 					return err
@@ -289,6 +298,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			d.Outcome, d.Why = "failed", said
 		case b.Type == typeEpic:
 			d.Outcome, d.Why = "checked", said
+			if strings.Contains(said, "gaps filed: ") {
+				delete(tried, b.ID) // checked again once its gaps close (sdlc-8cc3)
+			}
 		}
 		if err == nil && leftChanges(ctx, dir) {
 			s.status.done(d)
@@ -311,6 +323,57 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		return s.stop(out, "", "time's up")
 	}
 	return nil
+}
+
+// inLocalPR finds the PR a skipped bead waits on, in this repo.
+var inLocalPR = regexp.MustCompile(`in PR #([0-9]+)$`)
+
+// awaitCI waits, up to --replay and what -t has left, for the CI of each PR
+// a skipped bead waits on, and then gives that PR its step, so a green one
+// merges and its sibling is built in this sweep (sdlc-8cc3). It waits once
+// for each PR's head, so a hung check is not waited on again; it says
+// whether it waited on any.
+func (s Sweep) awaitCI(ctx context.Context, out io.Writer, skipped []item, waited map[string]bool, rounds map[int]int) (bool, error) {
+	nums := map[int]bool{}
+	for _, d := range skipped {
+		if m := inLocalPR.FindStringSubmatch(d.Why); m != nil {
+			n, _ := strconv.Atoi(m[1])
+			nums[n] = true
+		}
+	}
+	did := false
+	for _, n := range slices.Sorted(maps.Keys(nums)) {
+		p, threads, err := readPR(ctx, strconv.Itoa(n))
+		if err != nil {
+			if err := write(out, fmt.Sprintf("#%d: its CI not waited on: not read: %s\n", n, err)); err != nil {
+				return did, err
+			}
+			continue
+		}
+		if p.State != prOpen && p.State != "" {
+			continue
+		}
+		key := p.Head + strconv.Itoa(n)
+		if w, _, _ := waitsOn(p, threads, benched(time.Now())); w != onRunning && w != onUnknown || waited[key] {
+			continue
+		}
+		waited[key] = true
+		limit := min(s.Replay, time.Until(s.end))
+		if limit <= 0 {
+			continue
+		}
+		if err := write(out, fmt.Sprintf("#%d %s: waiting for its CI, limit %s\n", n, p.Title, limitText(limit))); err != nil {
+			return did, err
+		}
+		wctx, cancel := context.WithTimeout(ctx, limit)
+		watchChecks(wctx, strconv.Itoa(n))
+		cancel()
+		if err := s.sweepPRs(ctx, out, map[int]bool{n: true}, rounds); err != nil {
+			return did, err
+		}
+		did = true
+	}
+	return did, nil
 }
 
 // errLeft stops the sweep when a builder leaves uncommitted changes, so dk

@@ -27,13 +27,10 @@ with X" runs Status alone.
    Monitor, as `${CLAUDE_PLUGIN_ROOT}/skills/sweep/SKILL.md` runs it, but
    relay none of its events to dk, and end the turn. Act only when it
    exits, from its lines and `sdlc status <epic>`. Every bead landed:
-   close the epic (step 3). It ended with `time's up`: start it again. It
-   ended with `no bead left to build`, said `left for dk` of no PR, and a
-   bead is in review: wait for that PR's checks,
-   `gh pr checks <pr> --watch` in the background, then start it again; if
-   it ends that way again with nothing landed between, it is dk's. Any
-   other stop: send dk the line that stopped it, as a question that is
-   his (step 4).
+   close the epic (step 3). It ended with `time's up`: start it again.
+   The sweep itself waits for a PR's CI and checks the epic again after
+   its gaps close. Any other stop: send dk the line that stopped it, as a
+   question that is his (step 4).
 2. Status. Run `sdlc status <epic>` and relay its lines as they are.
 3. Close. The epic closes only when every bead is merged, its acceptance
    holds on main, with proof from CI and the merged PRs (SPEC.md R40), and
