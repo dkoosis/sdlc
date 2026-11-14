@@ -243,7 +243,7 @@ func shipped(ctx context.Context, branch string, rated pr) string {
 		p, _ = rating(ctx, p)
 	}
 	n, _ := prNext([]pr{requested(ctx, p)}, benched(time.Now()))
-	return said + "Next (" + n.stage + "): " + n.do + "\n  why: " + n.why + "\n"
+	return said + stepLine(n.stage, n.why, n.do, plain, 1000)
 }
 
 // withSection is body with its Pre-push review section's text, up to the
@@ -493,8 +493,9 @@ func unquoted(ctx context.Context, b bead) []string {
 		}
 		_, hunks, _ := strings.Cut(diff, "\n@@") // past the +++ header
 		for line := range strings.Lines(hunks) {
-			text := strings.TrimSpace(strings.TrimPrefix(line, "+"))
-			if strings.HasPrefix(line, "+") && text != "" && !strings.Contains(b.Acceptance, `"`+text+`"`) {
+			raw := strings.TrimRight(strings.TrimPrefix(line, "+"), "\r\n") // a quote may keep the line's indent
+			text := strings.TrimSpace(raw)
+			if strings.HasPrefix(line, "+") && text != "" && !strings.Contains(b.Acceptance, `"`+text+`"`) && !strings.Contains(b.Acceptance, `"`+raw+`"`) {
 				out = append(out, m[1]+": "+text)
 			}
 		}

@@ -149,7 +149,7 @@ Check: `TestBanner`, `TestScenarioPluginsGoLiveOnMerge`, `TestNoRemote`, `TestLa
 
 So that: "dk's attention": the report proposes and the agent and dk decide, and nothing is marked seen before dk has seen it.
 
-Check: `TestNext`, `TestScenarioBannerRules`; the report's `▶ Next (<stage>): …` and `why:` lines.
+Check: `TestNext`, `TestScenarioBannerRules`, `TestScenarioBannerStart`; the report's `▶ <stage> · <state>  →  <step>` lines, whose state is the step's reason.
 
 **R24.** The engine MUST NOT steer by words in a bead's body or comments, except the handoff, which sdlc wrap writes.
 

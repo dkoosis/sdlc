@@ -190,7 +190,7 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 	if page != "" {
 		v.next, v.then = step{}, step{} // the morning is dk's, not bd's
 	}
-	agent = banner(v, plain, 80) + page // the rules changed are dk's to read, not the agent's
+	agent = banner(v, plain, 80) + skillNote(v.next) + page // the rules changed are dk's to read, not the agent's
 	agent += <-notes
 	repo, _ := commonDir(ctx)
 	tip, _ := command(ctx, "git", "rev-parse", "origin/main")
@@ -199,6 +199,9 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 		v.rules, unread = rulesSince(ctx, seen, tip)
 	}
 	if cli.Hook {
+		if v.recap == noRecap {
+			v.recap = standing(ctx, root)
+		}
 		shown = short(v, bannerStyle(), <-width)
 		if tip != "" && unread == nil {
 			_ = markRulesSeen(repo, tip) // the next banner lists only what came after

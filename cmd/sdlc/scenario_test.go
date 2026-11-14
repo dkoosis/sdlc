@@ -410,13 +410,13 @@ func pullHigh(n int, body string) string {
 // it is in plan, not learn, and its count shows nothing merged.
 func TestScenarioAnsweredQuestionIsNoWork(t *testing.T) {
 	w := newWorld(t)
-	_, bead := w.epic()
+	epic, bead := w.epic()
 	w.bd("update", bead, "--add-label", "needs-dk")
-	if report, _ := w.sdlc(""); !strings.Contains(report, "▶ Next (plan): ask dk "+bead) {
+	if report, _ := w.sdlc(""); !strings.Contains(report, "▶ plan · "+bead+" needs dk, no other bead can start  →  ask dk "+bead) {
 		t.Fatalf("an open question: got\n%s", report)
 	}
 	w.bd("close", bead)
-	if report, _ := w.sdlc(""); !strings.Contains(report, "Ship it (0 merged · 0 in review · 0 to build)") || !strings.Contains(report, "▶ Next (plan): break the epic into beads") {
+	if report, _ := w.sdlc(""); !strings.Contains(report, "Ship it (0 merged · 0 in review · 0 to build)") || !strings.Contains(report, "▶ plan · "+epic+" has a goal and no beads  →  break the epic into beads") {
 		t.Fatalf("an answered question: got\n%s", report)
 	}
 }
@@ -425,11 +425,12 @@ func TestScenarioBanner(t *testing.T) {
 	w := newWorld(t)
 	epic, bead := w.epic()
 	loose := w.bd("create", "Loose", "--silent")
+	w.env = append(w.env, "COLUMNS=86") // the report wraps at the context's width, 80
 	if got, err := w.sdlc("", "--version"); err != nil || got != "dev" {
 		t.Errorf("--version: got %v %q", err, got)
 	}
 	report, err := w.sdlc("")
-	if want := "Ship it (0 merged · 0 in review · 1 to build) " + epic + "\n  Last time: no recap found\n\nOther open work\n○ Loose " + loose + "\n\n▶ Next (build): start " + bead; err != nil || !strings.Contains(report, want) {
+	if want := "Ship it (0 merged · 0 in review · 1 to build) " + epic + "\n  Last time: no recap found\n\nOther open work\n○ Loose " + loose + "\n\n▶ build · nothing in progress, " + bead + " is ready  →  start " + bead; err != nil || !strings.Contains(report, want) {
 		t.Fatalf("got %v\n%s\nwant %q", err, report, want)
 	}
 	hook, err := w.sdlc("", "--hook")
@@ -443,7 +444,7 @@ func TestScenarioBanner(t *testing.T) {
 		t.Fatalf("--hook is not JSON: %v\n%s", err, hook)
 	}
 	// dk sees the short banner; the context gets the whole report
-	if shown := strings.TrimSpace(h.SystemMessage); strings.Count(shown, "\n") > 6 || !strings.Contains(shown, "Ship it") || strings.Contains(shown, "Loose") || strings.TrimSpace(h.HookSpecificOutput.AdditionalContext) != strings.TrimSpace(report) {
+	if shown := strings.TrimSpace(h.SystemMessage); strings.Count(shown, "\n") > 6 || !strings.Contains(shown, "nothing in progress, "+bead+" is ready") || strings.Contains(shown, "Ship it") || strings.Contains(shown, "Loose") || strings.TrimSpace(h.HookSpecificOutput.AdditionalContext) != strings.TrimSpace(report) {
 		t.Errorf("--hook: systemMessage %q, context %q", h.SystemMessage, h.HookSpecificOutput.AdditionalContext)
 	}
 	// a headless session, a sweep's builder or claude -p, starts without it
@@ -470,7 +471,7 @@ func TestScenarioBanner(t *testing.T) {
 	if want := "\x1b]8;;" + nugLink(page) + "\athe page aims the work\x1b]8;;\a"; !strings.Contains(shown, want) {
 		t.Errorf("no North Star nug: want the page's star linked to it, %q:\n%q", want, shown)
 	}
-	if report, _ := w.sdlc(""); !strings.Contains(report, "▌ ★ the page aims the work\n") || !strings.Contains(report, "Next (plan): North Star is missing: draft one") {
+	if report, _ := w.sdlc(""); !strings.Contains(report, "▌ ★ the page aims the work\n") || !strings.Contains(report, "▶ plan · the repo has no North Star  →  North Star is missing: draft one") {
 		t.Errorf("a page's star with no nug: want it shown and the draft step:\n%s", report)
 	}
 	w.write("pages"+w.work+".json", fmt.Sprintf(bareLines, page))
@@ -486,6 +487,94 @@ func TestScenarioBanner(t *testing.T) {
 	}
 }
 
+// At session start dk sees the ★, the recap and one ▶ line that reads as a
+// calculation: the stage and the state sdlc saw, an arrow and the step. The
+// epic, branch and PR lines stay in the whole report, whose ▶ lines are the
+// same, and no output holds a why line. With no recap the page's Standing
+// line stands in, and with neither the line is left out (sdlc-e940.3).
+func TestScenarioBannerStart(t *testing.T) {
+	w := newWorld(t)
+	golden, err := os.ReadFile("testdata/banner-start.golden")
+	must(t, err)
+	w.env = append(w.env, "COLUMNS=126") // the ▶ lines fit on one line
+	w.write("north-star.md", "---\nkind: project/north-star\nproject: work\n---\n★ **Acme pays every vendor once, on time.**\n")
+	w.bd("create", "Pay each vendor once", "-t", "epic", "--id", "acme-1", "--force", "--description", "Goal: x.\nNorth Star measure: m", "--silent")
+	w.bd("update", "acme-1", "--status", "in_progress")
+	w.bd("create", "ledger check runs nightly", "--id", "acme-12", "--force", "--silent")
+	w.bd("dep", "add", "acme-12", "acme-1", "--type", "parent-child") // bd takes no --parent beside --id
+	prior := strings.TrimPrefix(transcripts(w.dir, w.work), w.dir+"/") + "/prior.jsonl"
+	w.write(prior, `{"type":"system","subtype":"away_summary","content":"moved the ledger check to the nightly run.","timestamp":"2026-11-10T12:00:00Z"}`+"\n")
+	pr7 := func(files, ci string) {
+		view := fmt.Sprintf(`{"number":7,"title":"feat: x","headRefName":"feat","baseRefName":"main","statusCheckRollup":%s,"files":%s,"body":""}`, ci, files)
+		w.write("gh/pr-view-7", view)
+		w.write("gh/pr-list-open", "["+view+"]")
+	}
+	pr7(`[{"path":"cmd/x.go","additions":10}]`, `[{"status":"IN_PROGRESS","conclusion":""}]`)
+	w.git("switch", "-q", "-c", "wip")
+	w.write("work/main.go", "package main\n// wip\n")
+	steps := func(s string) []string {
+		var out []string
+		for l := range strings.Lines(s) {
+			if strings.HasPrefix(l, "▶") {
+				out = append(out, strings.TrimSpace(l))
+			}
+		}
+		return out
+	}
+	// start sees the hook's shown banner and the whole report, and holds the
+	// first ▶ line to want, the shown ▶ lines to the report's, and each
+	// output to no why line
+	start := func(state, want string) string {
+		t.Helper()
+		shown, agent := w.hook()
+		shown = strings.TrimPrefix(escapes.ReplaceAllString(shown, ""), "\n")
+		report, _ := w.sdlc("")
+		if got := steps(shown); len(got) == 0 || got[0] != want || !slices.Equal(got, steps(report)) {
+			t.Errorf("%s: want the first ▶ line %q, and the report's ▶ lines; shown:\n%s\nreport:\n%s", state, want, shown, report)
+		}
+		for _, out := range []string{shown, agent, report} {
+			if strings.Contains(out, "why:") {
+				t.Errorf("%s: a why line:\n%s", state, out)
+			}
+		}
+		return shown
+	}
+	if shown := start("an open epic, PR and dirty branch", "▶ build · nothing in progress, acme-12 is ready  →  start acme-12: ledger check runs nightly"); shown != string(golden) {
+		t.Errorf("want the golden banner:\n%s\ngot:\n%s", golden, shown)
+	}
+	if report, _ := w.sdlc(""); !strings.Contains(report, "◼ Pay each vendor once") || !strings.Contains(report, "⎇ wip") || !strings.Contains(report, "◇ #7") {
+		t.Errorf("the whole report lost its epic, branch or PR line:\n%s", report)
+	}
+	pr7(`[{"path":"CLAUDE.md","additions":1}]`, green) // high, and no code: dk's alone
+	if shown := start("a PR left for dk", "▶ build · nothing in progress, acme-12 is ready  →  start acme-12: ledger check runs nightly"); !strings.Contains(shown, "▶ ship · #7 is green  →  dk reviews and merges #7\n") {
+		t.Errorf("a PR left for dk: want its ▶ line second:\n%s", shown)
+	}
+	w.write("gh/pr-list-open", `[]`)
+	w.bd("update", "acme-12", "--add-label", "needs-dk-words")
+	start("a bead whose words wait on dk", "▶ plan · acme-12's quoted lines wait on dk  →  approve the words on acme-12")
+	w.bd("update", "acme-12", "--remove-label", "needs-dk-words", "--status", "in_progress", "--assignee", "other")
+	start("a claimed bead", "▶ build · acme-12 is claimed by an agent  →  wait for acme-12: ledger check runs nightly")
+	w.write("gh/run-list", `[{"databaseId":41,"conclusion":"failure"}]`)
+	w.write("gh/run-view-41", `{"jobs":[{"name":"TestLedger","conclusion":"failure"}]}`)
+	start("a red main", "▶ build · main is red  →  fix main: TestLedger fails")
+	w.write("gh/run-list", `[]`)
+	w.bd("close", "acme-12", "acme-1", "--force")
+	if _, agent := w.hook(); !strings.Contains(agent, "The next step's skill: /sdlc:epic\n") {
+		t.Errorf("no epic: the context lost the step's skill:\n%s", agent)
+	}
+	start("no epic", "▶ plan · no epic is open  →  pick the next goal")
+	// with no recap, the page's Standing line; with neither, no line
+	must(t, os.Remove(filepath.Join(w.dir, prior)))
+	w.write("pages"+w.work+".json", `{"path":"`+w.dir+`/vault/projects/work/_index.md","standing":{"date":"2026-11-12","text":"the ledger runs nightly. Two epics are open."}}`)
+	if shown := start("no recap", "▶ plan · no epic is open  →  pick the next goal"); !strings.Contains(shown, "★ Acme pays every vendor once, on time.\n  Standing (11-12): the ledger runs nightly.\n▶") {
+		t.Errorf("no recap: want the Standing line second:\n%s", shown)
+	}
+	w.write("pages"+w.work+".json", `{"path":"`+w.dir+`/vault/projects/work/_index.md"}`)
+	if shown := start("no recap or standing", "▶ plan · no epic is open  →  pick the next goal"); strings.Count(shown, "\n") != 2 {
+		t.Errorf("no recap or Standing line: want the ★ and ▶ lines alone:\n%s", shown)
+	}
+}
+
 // A session in a folder bd does not track gets its page's banner (R47,
 // R49): the ★ and the Next line, its date where a repo's stage goes, from
 // what mnemd page-lines answers there. A nugbase folder answers from the
@@ -493,8 +582,6 @@ func TestScenarioBanner(t *testing.T) {
 // or a headless session, prints nothing (sdlc-e940.1).
 func TestScenarioBannerFromPage(t *testing.T) {
 	w := newWorld(t)
-	golden, err := os.ReadFile("testdata/banner-start.golden")
-	must(t, err)
 	folder, repo, bare := w.dir+"/vault/projects/acme/notes/deep", w.dir+"/code/acme/app", w.dir+"/vault/elsewhere"
 	for _, d := range []string{folder, repo, bare} {
 		must(t, os.MkdirAll(d, 0o755))
@@ -521,7 +608,7 @@ func TestScenarioBannerFromPage(t *testing.T) {
 		return escapes.ReplaceAllString(h.SystemMessage, ""), h.HookSpecificOutput.AdditionalContext, true
 	}
 	shown, agent, _ := hook(folder)
-	for _, want := range append(strings.Split(strings.TrimSpace(string(golden)), "\n"), "★ Acme ships its draft") {
+	for _, want := range []string{"★ Acme ships its draft", "▶ page · Next line of 11-10  →  send Acme the draft"} {
 		if !strings.Contains(shown, want+"\n") || !strings.Contains(agent, want+"\n") {
 			t.Errorf("a nugbase folder: want %q shown and in context:\n%s\ncontext:\n%s", want, shown, agent)
 		}
@@ -816,9 +903,9 @@ func TestScenarioMergeWaitsForReplay(t *testing.T) {
 	for name, tt := range map[string]struct {
 		comment, next, refusal string
 	}{
-		"no reading is refused":       {"", "(ship): replay #7: sdlc sweep -t 0", "the replay of @B@ has not met its criteria at its head: sdlc sweep runs it"},
-		"a missed reading is refused": {"Replay of @B@ at @SHA@: missed its criteria", "(build): fix #7 so the replay of @B@ meets its criteria, and push", "the replay of @B@ missed its criteria at its head: the sweep replays it after a push"},
-		"a met reading merges":        {"Replay of @B@ at @SHA@: met its criteria", "(ship): merge #7: sdlc merge 7", ""},
+		"no reading is refused":       {"", "ship · #7's replay of @B@ has no reading  →  replay #7: sdlc sweep -t 0", "the replay of @B@ has not met its criteria at its head: sdlc sweep runs it"},
+		"a missed reading is refused": {"Replay of @B@ at @SHA@: missed its criteria", "build · #7's replay of @B@ missed its criteria  →  fix #7 so the replay of @B@ meets its criteria, and push", "the replay of @B@ missed its criteria at its head: the sweep replays it after a push"},
+		"a met reading merges":        {"Replay of @B@ at @SHA@: met its criteria", "ship · #7 is green, no review pending  →  merge #7: sdlc merge 7", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -831,7 +918,7 @@ func TestScenarioMergeWaitsForReplay(t *testing.T) {
 			w.write("gh/pr-view-7", view)
 			w.write("gh/pr-list-open", "["+view+"]")
 			banner, _ := w.sdlc("")
-			if want := sub.Replace(tt.next); !strings.Contains(banner, "▶ Next "+want) {
+			if want := sub.Replace(tt.next); !strings.Contains(banner, "▶ "+want) {
 				t.Errorf("want the banner's Next %q; got\n%s", want, banner)
 			}
 			got, err := w.sdlc("", "merge", "7")
@@ -860,7 +947,7 @@ func TestScenarioReplayOfAnotherRepoBead(t *testing.T) {
 	view := strings.Replace(pull(7, "What.\n\nCloses: "+bead+"\n"), `"number":7,`, fmt.Sprintf(`"number":7,"headRefOid":%q,`, w.git("rev-parse", "feat")), 1)
 	w.write("gh/pr-view-7", view)
 	w.write("gh/pr-list-open", "["+view+"]")
-	if banner, _ := w.sdlc(""); !strings.Contains(banner, "▶ Next (ship): replay #7: sdlc sweep -t 0") {
+	if banner, _ := w.sdlc(""); !strings.Contains(banner, "  →  replay #7: sdlc sweep -t 0") {
 		t.Errorf("want the banner to name the replay of %s; got\n%s", bead, banner)
 	}
 	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "the replay of "+bead+" has not met its criteria at its head") {
@@ -1198,7 +1285,7 @@ exit 0`)
 	if w.must(w.dir, "git", "--git-dir=origin.git", "rev-parse", bead+"-commit") != w.git("rev-parse", "HEAD") {
 		t.Error("the commit is not on origin")
 	}
-	if want := "head: " + w.git("log", "--oneline", "-1") + "\nuncommitted:\n?? left.txt\nNext (test): ask copilot to review #9"; !strings.Contains(got, want) {
+	if want := "head: " + w.git("log", "--oneline", "-1") + "\nuncommitted:\n?? left.txt\n▶ test · #9 has no review  →  ask copilot to review #9"; !strings.Contains(got, want) {
 		t.Errorf("want %q in\n%s", want, got)
 	}
 }
@@ -1932,6 +2019,7 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 		{"a golden line, shipped from a subdirectory", "Saved.", "words.txt", "Saved it all.\n", "words.txt: Saved it all.\n", "\x00"},
 		{"a golden line cut short of the quoted line", "Saved it all.", "words.txt", "Saved it\n", "words.txt: Saved it\n", "\x00"},
 		{"a golden file missing at HEAD", "Saved.", "word.txt", "Unapproved.\n", "word.txt: no such file at HEAD\n", "\x00"},
+		{"a golden line quoted with its indent", "  Saved it all.", "words.txt", "  Saved it all.\n", "", "words.txt: "},
 		{"a quoted golden line that holds quotes", `Type "yes" to go on.`, "words.txt", "Type \"yes\" to go on.\n", "", "words.txt: "},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -2349,7 +2437,7 @@ func TestScenarioBannerNamesUnansweredFinding(t *testing.T) {
 	const reason = "the finding on cmd/x.go by cubic-dev-ai has no reply and is not resolved"
 	got, err := w.sdlc("")
 	must(t, err)
-	if !strings.Contains(got, "▶ Next (test): answer the findings on #7") || !strings.Contains(got, reason) {
+	if !strings.Contains(got, "  →  answer the findings on #7") || !strings.Contains(got, reason) {
 		t.Errorf("want the banner to answer the finding on #7, %s; got\n%s", reason, got)
 	}
 	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, reason) {
@@ -2360,7 +2448,7 @@ func TestScenarioBannerNamesUnansweredFinding(t *testing.T) {
 		start := time.Now()
 		got, err := w.sdlc("")
 		must(t, err)
-		if !strings.Contains(got, "▶ Next (ship): merge #7") || time.Since(start) > 10*time.Second {
+		if !strings.Contains(got, "  →  merge #7") || time.Since(start) > 10*time.Second {
 			t.Errorf("with %s, want merge #7 as without threads, inside the wait; took %s, got\n%s", f, time.Since(start), got)
 		}
 		must(t, os.Remove(w.dir+"/"+f))
@@ -2975,7 +3063,7 @@ func TestScenarioSweepStopsOnRedMain(t *testing.T) {
 	w.write("gh/run-view-41", `{"jobs":[{"name":"lint","conclusion":"success"},{"name":"test","conclusion":"failure"}]}`)
 	w.script("claude", noPlugins+`touch "$WORLD/built"`)
 	got, _ := w.sdlc("", "sweep")
-	if !strings.HasSuffix(got, "no bead built: main is red: check.yml's job test failed on main") {
+	if !strings.HasSuffix(got, "no bead built: main is red: test fails") {
 		t.Fatalf("got\n%s", got)
 	}
 	if _, err := os.Stat(w.dir + "/built"); err == nil {
@@ -4249,7 +4337,8 @@ func TestScenarioBannerAsideForAgent(t *testing.T) {
 		if !strings.Contains(agent, bot) || !strings.Contains(agent, held) {
 			t.Errorf("%s: the context lacks the bot or the worktree:\n%s\nwant %q and %q", at, agent, bot, held)
 		}
-		if report, _ := w.sdlc(""); !strings.HasPrefix(ago.ReplaceAllString(agent, ""), ago.ReplaceAllString(report, "")) || !strings.HasSuffix(agent, acmeNotes(w.dir+"/vault")) {
+		words := func(s string) string { return strings.Join(strings.Fields(ago.ReplaceAllString(s, "")), " ") } // the context wraps at 80, the report at the terminal's width
+		if report, _ := w.sdlc(""); !strings.HasPrefix(words(agent), words(report)) || !strings.HasSuffix(agent, acmeNotes(w.dir+"/vault")) {
 			t.Errorf("%s: want the whole report, then the page's links:\n%s\nreport:\n%s", at, agent, report)
 		}
 	}

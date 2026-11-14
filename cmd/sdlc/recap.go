@@ -45,10 +45,13 @@ func lastRecap(folder, current string) string {
 		}
 	}
 	if best.text == "" {
-		return "Last time: no recap found"
+		return noRecap
 	}
 	return "Last time (" + best.at.Local().Format("01-02") + "): " + best.text
 }
+
+// noRecap is lastRecap with no recap found.
+const noRecap = "Last time: no recap found"
 
 // recap is a recap's text and when Claude Code wrote it.
 type recap struct {

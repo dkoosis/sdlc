@@ -68,43 +68,39 @@ const sweepMerge = "merge"
 // waitRules is the one table the banner, waits and the sweep read.
 var waitRules = [...]waitRule{
 	onNothing: {sweep: sweepMerge, title: true, step: func(p pr, n string, _ bot, _ string) step {
-		why := "CI is green and no review is pending: an agent merges it, unasked, and that makes it live"
-		if strings.HasPrefix(p.weight(), "snipe could not") && p.linesIn(code) > 0 {
-			why += "; " + p.weight()
-		}
-		return step{stage: stageShip, do: "merge #" + n + ": sdlc merge " + n, why: why}
+		return step{stage: stageShip, do: "merge #" + n + ": sdlc merge " + n, why: "#" + n + " is green, no review pending" + snipeNote(p)}
 	}},
 	// the sweep's merge runs the replay first, and merges on a met reading (replayGate)
 	onReplay: {sweep: sweepMerge, step: func(p pr, n string, _ bot, _ string) step {
-		return step{stage: stageShip, do: "replay #" + n + ": sdlc sweep -t 0", why: "its bead " + p.Unreplayed + " names a replay with no reading at its head: the sweep runs it, posts the reading and merges only when it meets the criteria"}
+		return step{stage: stageShip, do: "replay #" + n + ": sdlc sweep -t 0", why: "#" + n + "'s replay of " + p.Unreplayed + " has no reading"}
 	}},
 	// the sweep does not run a missed replay again at the same head
-	onMissed: {sweep: "dk", step: func(p pr, n string, _ bot, why string) step {
-		return step{stage: stageBuild, do: "fix #" + n + " so the replay of " + p.Unreplayed + " meets its criteria, and push", why: why + "; its reading is on the PR"}
+	onMissed: {sweep: "dk", step: func(p pr, n string, _ bot, _ string) step {
+		return step{stage: stageBuild, do: "fix #" + n + " so the replay of " + p.Unreplayed + " meets its criteria, and push", why: "#" + n + "'s replay of " + p.Unreplayed + " missed its criteria"}
 	}},
 	onDraft: {sweep: "skip", step: func(_ pr, n string, _ bot, _ string) step {
-		return step{stage: stageBuild, do: "finish #" + n + " and mark it ready: gh pr ready " + n, why: "#" + n + " is a draft, and GitHub merges no draft"}
+		return step{stage: stageBuild, do: "finish #" + n + " and mark it ready: gh pr ready " + n, why: "#" + n + " is a draft"}
 	}},
 	onConflicts: {sweep: "fix", step: func(p pr, n string, _ bot, _ string) step {
-		return step{stage: stageBuild, do: "rebase " + p.Branch + " onto main and push #" + n, why: "#" + n + " conflicts with main, so GitHub runs no CI on it"}
+		return step{stage: stageBuild, do: "rebase " + p.Branch + " onto main and push #" + n, why: "#" + n + " conflicts with main"}
 	}},
 	onFailing: {sweep: "fix", step: func(_ pr, n string, _ bot, _ string) step {
-		return step{stage: stageBuild, do: "fix CI on #" + n + ": gh pr checks " + n, why: "a failing check means it doesn't work yet, and main takes only green PRs"}
+		return step{stage: stageBuild, do: "fix CI on #" + n + ": gh pr checks " + n, why: "#" + n + "'s CI is failing"}
 	}},
 	onChanges: {sweep: "fix", step: func(_ pr, n string, _ bot, _ string) step {
-		return step{stage: stageTest, do: "answer the review on #" + n, why: "a reviewer asked for changes", skill: "sdlc:findings"}
+		return step{stage: stageTest, do: "answer the review on #" + n, why: "a reviewer asked for changes on #" + n, skill: "sdlc:findings"}
 	}},
 	onTitle: {step: func(_ pr, n string, _ bot, why string) step {
-		return step{stage: stageTest, do: "retitle #" + n + ": gh pr edit " + n + " --title …", why: why + ", and the title becomes the commit subject", skill: "sdlc:ship"}
+		return step{stage: stageTest, do: "retitle #" + n + ": gh pr edit " + n + " --title …", why: "the title of #" + n + " " + strings.TrimPrefix(why, "it "), skill: "sdlc:ship"}
 	}},
-	onHung: {sweep: "dk", title: true, step: func(_ pr, n string, _ bot, why string) step {
-		return step{stage: stageBuild, do: "see why CI hangs on #" + n + ": gh pr checks " + n, why: why}
+	onHung: {sweep: "dk", title: true, step: func(p pr, n string, _ bot, _ string) step {
+		return step{stage: stageBuild, do: "see why CI hangs on #" + n + ": gh pr checks " + n, why: p.hung(time.Now())}
 	}},
 	onUnknown: {sweep: "wait", idle: true, title: true, step: func(_ pr, n string, _ bot, _ string) step {
-		return step{stage: stageBuild, do: "run sdlc again for #" + n, why: "GitHub has not yet said whether #" + n + " conflicts with main, and runs no CI until it has"}
+		return step{stage: stageBuild, do: "run sdlc again for #" + n, why: "GitHub has not checked #" + n + " against main"}
 	}},
 	onRunning: {sweep: "wait", idle: true, title: true, step: func(_ pr, n string, _ bot, _ string) step {
-		return step{stage: stageBuild, do: "wait for CI on #" + n, why: "CI has not yet shown that it works"}
+		return step{stage: stageBuild, do: "wait for CI on #" + n, why: "CI is running on #" + n}
 	}},
 	onAsk: {sweep: "ask", title: true, step: func(p pr, _ string, b bot, _ string) step {
 		return reviewStep(p, b, false)
@@ -116,10 +112,10 @@ var waitRules = [...]waitRule{
 		return step{stage: stageTest, do: "answer the findings on #" + n, why: why, skill: "sdlc:findings"}
 	}},
 	onDK: {sweep: "dk", idle: true, title: true, step: func(p pr, n string, _ bot, _ string) step {
-		return step{stage: stageTest, do: "dk reviews and merges #" + n + ", on GitHub", why: dkWhy(p)}
+		return step{stage: stageShip, do: "dk reviews and merges #" + n, why: "#" + n + " is green"}
 	}},
-	onBehind: {sweep: pluginUpdate, title: true, step: func(_ pr, n string, _ bot, why string) step {
-		return step{stage: stageBuild, do: "bring #" + n + " up to main: gh pr update-branch " + n, why: why}
+	onBehind: {sweep: pluginUpdate, title: true, step: func(p pr, n string, _ bot, _ string) step {
+		return step{stage: stageBuild, do: "bring #" + n + " up to main: gh pr update-branch " + n, why: fmt.Sprintf("#%s is %d commits behind main", n, p.Behind)}
 	}},
 }
 

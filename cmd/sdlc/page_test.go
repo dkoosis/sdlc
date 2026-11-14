@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 )
 
 // The pages the scenarios' mnemd answers with, as the real mnemd page-lines
@@ -77,5 +79,15 @@ func TestPageLinesContract(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("mnemd page-lines %s = %v %s, want the fake's %s", c.folder, err, out, c.want)
 		}
+	}
+}
+
+// A mnemd that hangs costs the session-start banner its Standing line, not
+// the banner: standing gives up at sourceWait (sdlc-e940.3).
+func TestStandingGivesUpOnHungMnemd(t *testing.T) {
+	fakeBins(t, t.TempDir(), map[string]string{"mnemd": "sleep 8"})
+	start := time.Now()
+	if got := standing(context.Background(), t.TempDir()); got != "" || time.Since(start) > sourceWait+2*time.Second {
+		t.Errorf("got %q after %s, want nothing within sourceWait", got, time.Since(start))
 	}
 }

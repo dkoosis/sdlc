@@ -15,14 +15,14 @@ import (
 // The North Star, found through mnemd by kind and project, is shown whole,
 // wrapped under its first word, each line a link to its note when styled;
 // the epic counts its beads merged, in review and to build, with no stage
-// strip; the next step has its stage and why; plain output has no escape codes and
+// strip; the next step is one line, its stage and state, an arrow and the step; plain output has no escape codes and
 // NO_COLOR keeps only bold.
 func TestBanner(t *testing.T) {
 	star := fakeNorthStar(t)
 	e := &epicView{id: "e-1", title: "Ship it", merged: 1, review: 4, build: 5}
 	v := view{star: star, epic: e, recap: "Last time: built it", work: work{branch: "main"}, next: step{stage: "build", do: "write x", why: "it is ready", skill: "sdlc:task"}}
 	got := banner(v, plain, 24)
-	want := "▌ ★ sdlc keeps every\n▌   session and agent\n▌   pointed at dk's goal\n\n◼ Ship it (1 merged · 4 in review · 5 to build) e-1\n  Last time: built it\n\n▶ Next (build): write x · /sdlc:task\n  why: it is ready\n"
+	want := "▌ ★ sdlc keeps every\n▌   session and agent\n▌   pointed at dk's goal\n\n◼ Ship it (1 merged · 4 in review · 5 to build) e-1\n  Last time: built it\n\n▶ build · it is ready  →\n  write x\n"
 	if got != want {
 		t.Errorf("plain banner\n got %q\nwant %q", got, want)
 	}
@@ -37,7 +37,7 @@ func TestBanner(t *testing.T) {
 	if got, want := banner(v, plain, 80), "◼ Ship it (1 merged · 4 in review · 5 to build) e-1\n  dk sees each epic.\n\n◼ Later e-2\n  dk can find it.\n◼ Bare e-3\nOther open work\n○ Stray b-9\n\n▶"; !strings.Contains(got, want) {
 		t.Errorf("open epics and drift\n got %q\nwant %q", got, want)
 	}
-	if got := banner(v, bold, 80); strings.Contains(got, "38;5;") || !strings.Contains(got, "\033[1mNext (build):") {
+	if got := banner(v, bold, 80); strings.Contains(got, "38;5;") || !strings.Contains(got, "\033[1mbuild · it is ready\033[0m  →  ") {
 		t.Errorf("bold banner should only embolden: %q", got)
 	}
 	if got := banner(v, color, 24); strings.Count(got, "\x1b]8;;"+star.url+"\a") != 3 {
@@ -83,16 +83,16 @@ func TestNoRemote(t *testing.T) {
 // With no epic open, the banner still shows the last session's recap.
 func TestBannerRecapWithoutEpic(t *testing.T) {
 	v := view{star: link{text: "s"}, recap: "Last time (10-09): shipped", work: work{branch: "main"}, next: step{stage: "discover", do: "dk names the next epic's goal", why: "no epic is open"}}
-	want := "▌ ★ s\n\n  Last time (10-09): shipped\n\n▶ Next (discover): dk names the next epic's goal\n  why: no epic is open\n"
+	want := "▌ ★ s\n\n  Last time (10-09): shipped\n\n▶ discover · no epic is open  →  dk names the next epic's goal\n"
 	if got := banner(v, plain, 80); got != want {
 		t.Errorf("got %q\nwant %q", got, want)
 	}
 }
 
-// The banner dk sees has seven parts, none wider than the width: the North
-// Star, recap, next step and why wrap, the rest are clipped; the
-// other epics and loose beads are left to the session's context, the PRs
-// that do not fit are counted, and every note after the first is counted.
+// The banner dk sees has four parts, none wider than the width: the North
+// Star, recap and ▶ lines wrap, the note is clipped and every note after
+// the first is counted; the epics, loose beads, branch and PRs are left to
+// the session's context (sdlc-e940.3).
 func TestShortBanner(t *testing.T) {
 	long := strings.Repeat("word ", 40)
 	v := view{
@@ -116,8 +116,8 @@ func TestShortBanner(t *testing.T) {
 	}
 	got := short(v, plain, 60)
 	lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
-	if len(lines) <= 7 {
-		t.Errorf("the star, recap, next step and why wrap, so want more than 7 lines, got %d: %q", len(lines), got)
+	if len(lines) <= 5 {
+		t.Errorf("the star, recap and next step wrap, so want more than 5 lines, got %d: %q", len(lines), got)
 	}
 	for _, l := range lines {
 		if strings.HasSuffix(l, "…") && (strings.HasPrefix(l, "▌") || strings.HasPrefix(l, "  ")) {
@@ -132,28 +132,18 @@ func TestShortBanner(t *testing.T) {
 			t.Errorf("line of %d runes is wider than 60: %q", n, l)
 		}
 	}
-	for _, want := range []string{"◼ word", "… (13 merged · 0 in review · 2 to build) e-1\n", "⎇ b · 0 changed · 1 not pushed · #231 CI ", " PRs\n", "! sdlc was updated (+2 more)\n", "▶ Next (build): word"} {
+	for _, want := range []string{"! sdlc was updated (+2 more)\n", "▶ build · word"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in %q", want, got)
 		}
 	}
-	if strings.Contains(got, "Later") || strings.Contains(got, "Stray") {
-		t.Errorf("other epics and loose beads are for the context only: %q", got)
+	for _, not := range []string{"◼", "⎇", "◇", "#231", "Later", "Stray", "why:"} {
+		if strings.Contains(got, not) {
+			t.Errorf("%q is for the context only: %q", not, got)
+		}
 	}
 	if got, want := short(view{star: link{text: "s"}, work: work{branch: "main"}}, plain, 80), "▌ ★ s\n"; got != want {
 		t.Errorf("empty view\n got %q\nwant %q", got, want)
-	}
-	// a branch name too long for the line leaves room for the PR count
-	v.work.branch = strings.Repeat("b", 80)
-	got = short(v, plain, 60)
-	var branch string
-	for l := range strings.SplitSeq(got, "\n") {
-		if strings.HasPrefix(l, "⎇") {
-			branch = l
-		}
-	}
-	if utf8.RuneCountInString(branch) > 60 || !strings.HasSuffix(branch, " · +5 PRs") {
-		t.Errorf("long branch line: %q", branch)
 	}
 	if styled := short(v, color, 60); strings.Count(styled, "\n") != strings.Count(got, "\n") {
 		t.Errorf("styled banner should keep the plain one's lines: %q", styled)
