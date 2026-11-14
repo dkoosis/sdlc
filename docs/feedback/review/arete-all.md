@@ -1,206 +1,144 @@
-# arete review: sdlc (`./...`), 2026-10-26
+# arete review: sdlc (`./...`), 2026-11-14
 
-**Job:** sdlc keeps every Claude Code session and agent pointed at dk's goal. It knows where the work stands (bd, git, GitHub) and proposes the next step toward done, so agents turn dk's intent into correct software with less time, fewer tokens and less restating.
+**Job:** sdlc is dk's personal CLI and Claude Code plugin. It reads beads, git and GitHub to show each session where the work stands and the next step, and it ships, reviews, merges and sweeps PRs, so agents build dk's intent with the least of his attention and the fewest tokens.
 
-**Load:** one user, about 18 merged PRs a day, dozens of sessions a day. A short-lived Go CLI run from three hooks (SessionStart banner, PreToolUse guard, Stop watch) and by agents (ship, review, merge, sweep, wrap, title).
+**Load:** one user. The banner hook runs at every session start, dozens a day, within a 25 s budget. ship and merge run per PR, 10–40 a day. `sdlc sweep` runs unattended for hours and drives `claude -p` builders. Everything else is a one-shot CLI.
 
 ## Verdicts
 
-- **Correct:** sound in the common path. Four real gaps sit where state crosses a boundary: tidy's fail-open status (F3), the merged-PR window (F4), merge not pinned to the judged head (F6), and the temp worktree tidy can delete (F7).
-- **Fit for purpose:** the core job is weakest here. The banner's Next stops at the first PR even when only dk can act on it (F1). `--outcomes` measures the North Star with blind windows (F10). Two pieces earn no place: handoffs (F11) and `inflight` (F12).
-- **Legible:** the docs mostly hold. Bare `sdlc` writes state, which the spec says it does not (F5), and five doc and help lines are wrong (F9).
-- **Changeable:** good for its size: plain functions and one `command()` helper. One coupling has already cost a wide edit: printed text that other code parses back (F15). `make check` runs in 10 s; the full suite takes 168 s.
-- **Efficient:** sound. No input grows past the banner's 25 s. `watch` polling multiplies gh calls (F13), and the handoff reader grows with all history (F11).
+- **Correct:** sound where it guards durable state (tidy, wip refs, merge pinned to head). Two defects survived a skeptic. A sweep can hang on its own pending gate (F1). The banner closes a bead dk reopened for rework (F2). An epic sweep loses a child of a closed bead (F5).
+- **Fit for purpose:** two of the five North Star measures do not measure. Cost is blank because the session model has no price (F3), and size works only in sdlc's own layout (F8). `--outcomes` reads a capped count of PRs against time windows (F4). The automatic simplify read costs tokens and nothing acts on it (F6). Two skills start the same sweep (F11).
+- **Legible:** the docs say the report and `readPR` only read, but they close beads, comment on PRs and write the merge gate (F7). Three doc lines are stale (F15).
+- **Changeable:** one package and plain functions. `go test -short` takes 20 s, but ship, sweep and merge are tested only by the nightly scenarios, which now take 11 min (below the cut, under R40). Two hidden contracts each cost a wide edit: sweep liveness is checked three ways at five sites (F10), and printed metric lines are parsed back by regex (F14).
+- **Efficient:** fine at today's load. The banner's reads grow with history, not with change (F12), and with no recent recap the recap walk reads every transcript (F9). No speed machinery is spent where it does not pay.
 
 ## Findings
 
-### 1. [F1] `cmd/sdlc/pr.go:110` — Fit for purpose
-correction · Confirmed (skeptic: survives) · 1 hr · Fit, Correct
-
-**Diagnosis:** The banner's Next looks only at `prs[0]`, in gh's newest-first order. When that PR waits on dk or on CI, the session gets a step it cannot take, while other PRs and ready beads go unnamed.
-
-**Why:** This is the North Star's core measure: a session starts the right work without dk restating. "dk reviews and merges #n" was the most common Next in 300 recent transcripts (27). The sweep already skips dk's PRs and waiting PRs (R18, `sweepStep`); the banner does not. R8 allows two steps, and the banner shows one.
-
-**Evidence:** `pr.go:110` `p := prs[0]`; `nextStep` (next.go:104) returns that step before any other PR or bead is looked at. `openPRs` (pr.go:227) never sorts.
-
-**Fix:** In `prNext`, skip PRs whose step is dk's or a wait, and fall through to the next PR the agent can act on, then to the epic's bead. Show dk's PR as the second step.
-
-### 2. [F2] `cmd/sdlc/pr.go:112` — Correct
-correction · Confirmed (skeptic: survives, first half) · 45 min · Correct, Fit
-
-**Diagnosis:** The banner calls `waitsOn` with no review threads. A green PR whose bot finding has no reply is proposed as "merge #N", and then `sdlc merge` refuses. A high PR is sent to dk before its findings are answered.
-
-**Why:** The banner, merge and sweep should say the same thing about a PR (#87). Today an agent follows the banner into a refusal.
-
-**Evidence:** `pr.go:112` `what, b, why := waitsOn(p, nil, benched)`. A bot's posted review sets `reviewedBy`, so `awaits` is false, and bot reviews are COMMENTED, so `ReviewDecision` never fires.
-
-**Fix:** Have the banner read review threads for the PR it names, using `threadsQuery` (one GraphQL call inside `sourceWait`), and add a `finding` case to `prNext` ("answer the findings on #N", `sdlc:findings`). Typed constants: dropped by the skeptic.
-
-### 3. [F3] `cmd/sdlc/tidy.go:82` — Correct
-correction · Confirmed (skeptic reproduced it) · 5 min · Correct
-
-**Diagnosis:** tidy discards `git status`'s error, so a worktree whose status fails reads as clean and is removed with `--force --force`, uncommitted work included.
-
-**Why:** At this scale, losing dk's uncommitted work ranks top. It is rare (a corrupt worktree index; a ctx timeout fails safe), but the fix is one condition.
-
-**Evidence:** `tidy.go:82` `if dirty, _ := command(t.ctx, "git", "-C", wt, "status", "--porcelain"); dirty != "" {`. Reproduced in a scratch repo: status exited 128, `rev-list` printed 0, the remove exited 0, and the work was gone.
-
-**Fix:** `if dirty, err := …; err != nil || dirty != ""`: keep the worktree and name the error.
-
-### 4. [F4] `cmd/sdlc/pr.go:278` — Correct
-correction · Confirmed (skeptic: survives, low) · 5 min · Correct, Fit
-
-**Diagnosis:** "The last 20 merged PRs" are the 20 most recently created, because `gh pr list` orders by creation. A PR dk takes two days to merge on GitHub drops out, and nothing closes its bead.
-
-**Why:** `closeMerged` is the only thing that closes a bead for a PR dk merges on GitHub, and those are the PRs that wait longest. A missed bead is ready again, and the sweep builds it a second time. There has been no miss in 361 PRs, but #182 and #189 came within one.
-
-**Evidence:** `pr.go:278` `ghJSON(gh, &prs, "pr", "list", "--state", "merged", "--limit", "20", …`. Live: #343 (created 10-25, merged 10-26) lists below #344–364. `outcomes.go:28` and `wrap.go:177` share the root.
-
-**Fix:** Select by merge date: `--search "merged:>=<14 days ago>"`, as `mergedFindings` already does.
-
-### 5. [F5] `cmd/sdlc/main.go:355` — Legible
-correction · Confirmed · 30 min · Legible, Correct
-
-**Diagnosis:** Bare `sdlc` closes beads, comments on PRs, updates plugins, and rewrites `seen.tsv` and `benched.tsv`. SPEC says the report proposes and does not act, and seven skills tell agents to run it as a lookup.
-
-**Why:** A bench note shows "on the first banner that sees its cause … and not after". An agent's lookup in triage uses it up before dk's next session start sees it. Each lookup also spends up to 15 s on plugin updates.
-
-**Evidence:** `main.go:355` `ack()`; `main.go:315` `closeMerged` leads to `bd close` and `gh pr comment`; `main.go:293` `refresh(ctx, freshWait, freshen)`. SPEC.md:14 lists "A report that decides or acts" as a non-goal.
-
-**Fix:** Call `ack()` only on `--hook` runs, and name the report's tidy-ups as exceptions in SPEC's non-goal and R8.
-
-### 6. [F6] `cmd/sdlc/merge.go:150` — Correct
-correction · Confirmed mechanism · 15 min · Correct
-
-**Diagnosis:** `gh pr merge` squashes whatever head the PR has when the call lands, not the head whose CI, threads and rating were checked.
-
-**Why:** A sweep or another session can push between the read and the merge, and an unreviewed head merges with no CI.
-
-**Evidence:** `merge.go:150` `command(ctx, "gh", "pr", "merge", n, "--squash", "--delete-branch", "--repo", repo)`.
-
-**Fix:** Add `--match-head-commit p.Head`.
-
-### 7. [F7] `cmd/sdlc/ship.go:853` — Correct
-correction · Plausible (two agents found it) · 15 min · Correct
-
-**Diagnosis:** The sweep's Claude review runs in an unlocked, clean, detached temp worktree. tidy, which fires automatically 10 min after an idle turn, can remove it mid-review.
-
-**Why:** The review fails and is paid for twice. In the worst case it prints `{"findings":0}` and an empty review posts, which marks the PR reviewed.
-
-**Evidence:** `ship.go:853` `command(ctx, "git", "worktree", "add", "-q", "--detach", dir, p.Head)`; tidy.go:80 keeps only locked worktrees. Missing evidence: how long before loto registers the headless reviewer.
-
-**Fix:** `worktree add --lock` at ship.go:513 and :853, and remove with `--force --force`.
-
-### 8. [F8] `cmd/sdlc/sweep.go:145` — Correct
-correction · Confirmed (cancel) / Plausible (fix) · 20 min · Correct
-
-**Diagnosis:** After ^C, `build`'s dirty check runs on the cancelled ctx and reads clean. `fix` never checks status at all. Either way, uncommitted edits ride along to `main`, into the next bead's builder.
-
-**Why:** A bypassPermissions builder that finds a dirty tree may stash, discard, or commit another PR's half-done fix.
-
-**Evidence:** `sweep.go:145` `if dirty, _ := command(ctx, "git", "status", …); dirty != ""`; `fix` already uses `context.WithoutCancel` (sweep.go:446), but `build` does not.
-
-**Fix:** Run `build`'s checks on `context.WithoutCancel(ctx)`, and stop the sweep in `fix` when the tree is dirty, as `build` does.
-
-### 9. [F9] `REVIEWERS.md:60` — Legible
-correction · Confirmed · 30 min · Legible
-
-**Diagnosis:** Five doc and help lines contradict the code.
-
-**Why:** "dk can hold the whole system in mind", and an agent reading cold must not guess.
-
-**Evidence:**
-- REVIEWERS.md:60 says the banner rates a new push; `rating` never writes.
-- SPEC R14 (SPEC.md:166) says a refused merge "change[s] nothing", but it rates the head and rewrites the quota and bench files. Its "in sdlc's own repo" is also untrue: freshen runs everywhere.
-- skills/wrap/SKILL.md:10 lists escapes "not yet in findings.md", but wrap uses a cursor that any run moves on.
-- README.md:81 says "two hooks"; there are three, and `watch` is the one left out.
-- main.go:41 guard help omits the PR refusal; `--outcomes` and `--hook` are accepted on subcommands and silently ignored.
-
-**Fix:** Correct each line, and refuse root flags given with a subcommand.
-
-### 10. [F10] `cmd/sdlc/outcomes.go:28` — Fit for purpose
-correction · Confirmed · 1.5 hr · Fit
-
-**Diagnosis:** `--outcomes` judges rework on the last 50 merged PRs, all under two days old, so no fix has had time to land. Its start measure also scores Nexts the session cannot take.
-
-**Why:** REVIEWERS.md tells dk to move rating cut-offs by what `--outcomes` shows. Today it shows "reworked within 14 days: 1 of the last 50", against 125 of 361 over 30 days. The start measure scores 13 of about 250 sessions.
-
-**Evidence:** `outcomes.go:28` `"--limit", "50"`; `outcomes.go:429` `const escapeWindow = 14 * 24 * time.Hour`; `outcomes.go:1071` scores any Next with `#PR`.
-
-**Fix:** Measure rework on the last 50 PRs merged at least `escapeWindow` ago, and score only Nexts an agent can take.
-
-### 11. [F11] `cmd/sdlc/outcomes.go:541` — Fit for purpose
-recommendation · Confirmed · 45 min · Fit, Efficient, Legible
-
-**Diagnosis:** `--outcomes` still measures handoffs, which no session has written since 10-17. It spawns one `bd comments` per bead with comments: 64 now, about 800 in a year, at 0.4 s each.
-
-**Why:** It is frozen history that grows in cost. Three always-on lines still describe it (AGENTS.md:23, SPEC R24, main.go:44).
-
-**Evidence:** `outcomes.go:541` `bdJSON(ctx, &cs, "comments", b.ID)`; bd.go:28 "sessions once wrote … --outcomes still reads them".
-
-**Fix:** Delete `followed`, `readHandoffs`, `steps`, `cutNext` and their tests, and the clauses in AGENTS.md, R24, README and the help text. The rule edits go to dk.
-
-### 12. [F12] `cmd/sdlc/inflight.go` — Fit for purpose
-recommendation · Confirmed · 20 min · Fit, Legible
-
-**Diagnosis:** `sdlc inflight` has no caller: no transcript, skill, hook or rule runs it. It also lists inquiries and pins, which live in mnemd (85a8481d9124).
-
-**Why:** It is 155 lines plus a scenario that dk must hold in mind for nothing.
-
-**Evidence:** `main.go:40` `Inflight Inflight cmd:"" help:"List every open epic under the projects folder, every inquiry and every unticked pin…"`. Zero runs in any transcript, against ship 1510, merge 939 and wrap 922.
-
-**Fix:** Delete the command, inflight.go and its scenario, and move `frontmatter` into main.go.
-
-### 13. [F13] `cmd/sdlc/watch.go:140` — Efficient
-recommendation · Confirmed mechanism · 1.5 hr · Efficient, Correct
-
-**Diagnosis:** Every idle session's watch makes 4–5 gh calls for each open PR every 90 s, for up to 8 h.
-
-**Why:** 5 idle sessions on 3 PRs make about 2,700 calls an hour against the 5,000/hr limit the banner, merge and sweep share. Four watches were alive during this review.
-
-**Evidence:** `watch.go:140` `now, err := w.step(ctx, n)`, which leads to `peekPR`: `pr view`, threads GraphQL, compare, rating status.
-
-**Fix:** Make one `gh pr list` with heads, checks and `updatedAt` per tick, and call `peekPR` only for a PR whose fingerprint changed.
-
-### 14. [F14] `cmd/sdlc/publish.go:132` — Correct
-correction · Plausible (two agents found it) · 30 min · Correct
-
-**Diagnosis:** freshen's `claude plugin update` writes run under the banner's 15 s timeout, which SIGKILLs them. Two sessions starting together run them side by side, though publish.go:68 admits they conflict.
-
-**Why:** In the worst case a plugin, sdlc included, is left half-installed until the next freshen. Missing evidence: whether claude's own writes are atomic.
-
-**Evidence:** `publish.go:132` `ctx, cancel := context.WithTimeout(ctx, wait)`; `publish.go:68` "one at a time: each writes claude's marketplace list".
-
-**Fix:** Run the writes under `context.WithoutCancel`, and hold a non-blocking flock in `stateDir()/freshen.lock`, as `watchLock` does.
-
-### 15. [F15] `cmd/sdlc/outcomes.go:325` — Changeable
-recommendation · Confirmed · 30 min · Changeable, Correct
-
-**Diagnosis:** Three printed formats are parsed back by regexps elsewhere, and no test ties writer to reader.
-
-**Why:** If the wording drifts, medium PRs are silently routed to a Claude review and `--outcomes` counts go quiet. #363's one-word rename touched 7 files by hand.
-
-**Evidence:** `outcomes.go:325` `prePush = regexp.MustCompile(…findings, (\d+) fixed, (\d+) declined)` parses ship.go:628. `reviewLine` (sweep.go:527) parses fresh.go:168 and title.go:87, and `scored` (outcomes.go:152) parses review.go:201.
-
-**Fix:** Keep each format as one constant next to its regexp, and add one test per pair that formats with the writer and parses with the reader.
+### 1. [F1] `cmd/sdlc/sweep.go:461` — Correct
+correction · Confirmed (skeptic: survives) · 30 min · Correct, throughput
+**Diagnosis** A sweep's fix round waits on `gh pr checks --watch` with no deadline, and that watch counts sdlc's own `sdlc/gate` status, which the round can leave pending with nothing to flip it.
+**Why** An unattended overnight sweep hangs past `-t` while it holds the repo lock, so nothing else is built that night.
+**Evidence** `watchChecks(ctx, n) // the next round reads what CI said` (sweep.go:461), which runs `command(ctx, "gh", "pr", "checks", n, "--watch")` (sweep.go:859). `readPR` → `writeGate` sets the gate pending while a finding has no answer (merge.go:103, 111). `gh pr checks 608 --json` lists `sdlc/gate` as a check.
+**Fix** Bound the wait as `awaitCI` does (`WithTimeout(ctx, min(s.Replay, time.Until(s.end)))`), or poll `--json name,bucket` and ignore the `sdlc/*` contexts as `pr.ci` does with `notCI`.
+
+### 2. [F2] `cmd/sdlc/pr.go:392` — Correct
+correction · Confirmed (skeptic: survives) · 1 hr · Correct, Legible
+**Diagnosis** `closeMerged` closes every open bead named on a `Closes:` line of a PR merged in the last 14 days, even one reopened after that merge. If a session has claimed it, the close is retried as the claim's holder.
+**Why** The README says reopening a bead is how an epic moves back. The next banner undoes that silently, so rework drops off the board and out of `--outcomes`. The 10-26 review listed this below its cut.
+**Evidence** `v.ids = slices.DeleteFunc(closes(p.Body), …)` (pr.go:392) and `if err := closeBead(ctx, p, id); err != nil {` (pr.go:439). `beadPR` (pr.go:151) already skips "a bead reopened after its PR merged".
+**Fix** Skip an id whose bead was updated after the PR's `mergedAt`, as `beadPR` does with `since`, and add the scenario: a bead reopened after merge stays open.
+
+### 3. [F3] `cmd/sdlc/northstar.go:57` — Fit for purpose
+correction · Confirmed · 15 min · Fit, Correct
+**Diagnosis** The price table has no `claude-fable-5-2`, and one unpriced model blanks the cost measure for both windows.
+**Why** Cost is one of the five measures that steer all work. In sdlc, mnemd and canapay, `--outcomes` prints "no data for dollars".
+**Evidence** `"claude-fable-5-1": {10, 50},` (northstar.go:57); `noDollars = append(noDollars, "model "+r.model+" is not in the price table")` (northstar.go:172).
+**Fix** Add fable-5-2, and price an unknown model at its family's rate instead of dropping every dollar.
+
+### 4. [F4] `cmd/sdlc/outcomes.go:37` — Correct
+correction · Confirmed · 15 min · Correct, Efficient
+**Diagnosis** `--outcomes` reads the newest 500 merged PRs, ordered by creation, to fill 60 days of windows. At today's throughput the 500th is 36 days old, so the "30 before" rework window covers about 6 days.
+**Why** Rework is the R36 metric, and the gap grows as throughput, the measure meant to rise, rises.
+**Evidence** `"pr", "list", "--state", "merged", "--limit", "500", ...` (outcomes.go:37)
+**Fix** Read by window, as `mergedPRs` does: `--search merged:>=<now-60d>`.
+
+### 5. [F5] `cmd/sdlc/pick.go:22` — Correct
+correction · Confirmed · 15 min · Correct
+**Diagnosis** An epic sweep finds its scope by walking parents through open beads only, so a child of a closed bead falls out. That is the shape triage leaves when it splits a bead. The child's merged PR then goes unclosed, and a later sweep can rebuild it.
+**Why** Builder time and tokens go into work already merged, and the PR can be duplicated.
+**Evidence** `if err := bdJSON(ctx, &open, "list", "--limit", "0"); err != nil {` … `in := inScope(open, id)` (pick.go:22-30)
+**Fix** Compute scope from `allBeads` and filter the open set by it, with a scenario that puts a closed bead between the epic and an open one.
+
+### 6. [F6] `cmd/sdlc/ship.go:166` — Fit for purpose
+recommendation · Confirmed · 30 min · Fit, cost, size
+**Diagnosis** Every ship of 25 or more code lines, and every re-ship, runs a haiku simplify read over the whole branch diff into the PR body. Nothing acts on it.
+**Why** Of the last 7 PRs, 4 got no suggestion. The other 3 suggestions (#596, #593, #591) are still in the code. It costs tokens on every round and about 80 engine lines.
+**Evidence** `simple, err = simplify(ctx, "origin/main", branch) // reports; never refuses` (ship.go:166)
+**Fix** Delete the automatic read and its `--outcomes` line. Keep `skills/simplify` only as dk's manual ask.
+
+### 7. [F7] `cmd/sdlc/merge.go:100` — Legible
+recommendation · Confirmed · 30 min · Legible
+**Diagnosis** `readPR` writes the `sdlc/review` and `sdlc/gate` statuses that guard merges. The report, which the package doc says "reads", closes beads, comments on PRs and updates plugins.
+**Why** A reader hunting a bead closed with no command run, or a gate that flipped, will not look in a function named read or report. The 10-26 review flagged the same gap (F5).
+**Evidence** `_, _, _ = readPR(ctx, n) // writes the gate again, now the review is on it` (ask.go:119); `v.notes, _ = closeMerged(ctx, g.merged, bs.open())` (main.go:351)
+**Fix** Rename `readPR` to `gatePR`, or split out the write. Name the report's writes in its doc, or move `closeMerged` and `freshen` to a named step in `reports`.
+
+### 8. [F8] `cmd/sdlc/northstar.go:323` — Fit for purpose
+correction · Confirmed · 15 min · Fit
+**Diagnosis** The size measure hardcodes sdlc's own paths, and any path missing at a revision fails the whole line.
+**Why** `--outcomes` runs in every repo, and size is blank in canapay and wrong in mnemd.
+**Evidence** `{"cmd/sdlc/*.go", ":!cmd/sdlc/*_test.go"}` … `command(ctx, "git", "show", rev+":SPEC.md")` (northstar.go:323-336)
+**Fix** Count a missing path as 0, and count the repo's own Go where there is no `cmd/sdlc`.
+
+### 9. [F9] `cmd/sdlc/recap.go:36` — Efficient
+recommendation · Confirmed · 10 min · Efficient
+**Diagnosis** The recap walk stops early only once it has found a recap. Otherwise it parses every newer transcript, which in this folder means up to 985 files and 667 MB.
+**Why** It runs on the 25 s session-start hook.
+**Evidence** `if mod[f].Before(best.at) { break } ... if t, _ := readTranscript(f); ...` (recap.go:36-43)
+**Fix** Stop at files older than 14 days, or after about 20 files.
+
+### 10. [F10] `cmd/sdlc/next.go:246` — Changeable
+recommendation · Plausible (how often macOS reuses a PID is unmeasured) · 1 hr · Changeable, Correct
+**Diagnosis** "Is this sweep alive?" is answered three ways at five sites, all by `kill(pid, 0)`, never by the sweep lock that knows. A reused PID keeps a dead sweep's claim and stalls its epic.
+**Why** One fix has to land in five places.
+**Evidence** `return strings.HasPrefix(actor, "sweep-") && err == nil && pid > 0 && !alive(pid)` (next.go:246); the same check appears at pick.go:152, start.go:143, status.go:205 and wrap.go:156.
+**Fix** Add one `sweepAlive` that probes the `holdSweep` lock with `F_GETLK`, and call it at all five sites.
+
+### 11. [F11] `skills/sweep/SKILL.md:1` — Fit for purpose
+recommendation · Confirmed · 30 min · Fit, size
+**Diagnosis** Since #605 and #606, Bruce runs `sdlc sweep` on an epic or the whole backlog. The sweep skill is a second way to start the same run.
+**Why** AGENTS.md says one way to do each thing. The skill count rose from 14 to 15 in 30 days, against the size measure.
+**Evidence** bruce: "`/sdlc:bruce` with no epic … takes the whole repo … with `sdlc sweep`"
+**Fix** Fold sweep's `-t` usage into Bruce, delete `skills/sweep`, and route "sweep" to Bruce in help.
+
+### 12. [F12] `cmd/sdlc/bd.go:153` — Efficient
+recommendation · Confirmed · half day · Efficient
+**Diagnosis** The banner's reads grow with history:
+- every bead ever, now 1.3 MB of JSON, read twice when `closeMerged` closed one;
+- the same 14-day merged set searched twice;
+- two gh calls per open PR for the rating.
+**Why** The work is dk's wait at every session start, and it grows with throughput toward the 25 s budget.
+**Evidence** `bdJSON(ctx, &all, "list", "--all", "--exclude-type", "event", "--limit", "0")` (bd.go:153); pr.go:306 and :347; pr.go:139-141
+**Fix** Read open beads plus the current epic's children, mark closed ids in memory, merge the two searches into one, and read ratings in one GraphQL query.
+
+### 13. [F13] `cmd/sdlc/tidy.go:98` — Correct
+correction · Plausible (unverified whether `loto` reports a headless builder's worktree as free) · 30 min · Correct
+**Diagnosis** An epic check's worktree is clean, detached and not git-locked, and tidy never asks the sweep's locks. A `wrap --tidy-only` during a sweep can therefore delete the folder a builder is working in.
+**Why** The builder's run and its tokens are wasted. No committed work is lost.
+**Evidence** `inUse := locked && lockLive(reason) || wt == t.here || …` (tidy.go:98)
+**Fix** Have the sweep add its worktrees with `--lock --reason "sdlc (pid N)"`, as ask.go:164 does.
+
+### 14. [F14] `cmd/sdlc/prepush.go:196` — Changeable
+recommendation · Confirmed · 30 min · Changeable
+**Diagnosis** `--outcomes` reads the pre-push and review lines back from PR bodies by regex. Only the nightly scenarios check what the writer actually prints.
+**Why** A change of wording passes PR CI and zeroes the metric until the next audit. The 10-26 review flagged the same coupling (F15).
+**Evidence** `fmt.Fprintf(&modes, "%s%s, $%.2f: %d findings, %d fixed, %d declined", ...)` (prepush.go:196) against `prePush` (addressed.go:113)
+**Fix** Add one `-short` test that matches the written line against `prePush` and `reviewLine`.
+
+### 15. [F15] `cmd/sdlc/doc.go:1` — Legible
+recommendation · Confirmed · 10 min · Legible
+**Diagnosis** Three doc lines mislead:
+- `doc.go` holds a stray pointer, not the package doc;
+- status.go:14 says `openPRs` posts a status, which it does not, and so justifies a duplicate PR read;
+- main.go:27 lists the commands without `status` and `sweep`.
+**Why** Each sends a reader to the wrong place.
+**Evidence** `// How a PR's review level is rated: rate in rating.go runs the ladder.` (doc.go:1); `// It reads open PRs itself, not with openPRs, whose rating posts a status.` (status.go:14)
+**Fix** Delete doc.go and move its line to rating.go, delete status.go's clause, and cut main.go's list to "each help tag says what it does".
 
 ## Below the cut
 
-These are real but smaller; one line each:
-- ship `--closes none` with a new body drops `Closes:` (ship.go:150): no documented path triggers it, and the bead is left in progress. Fix: `withCloses(…, judge)`, 15 min.
-- Two branches bumping one plugin merge to the same version, so the second change never installs (ship.go:708). This hits cc-plugins, not sdlc.
-- A reopened bead is closed again while its PR stays in the window (pr.go:360).
-- `rev-list origin/main..HEAD` fails the whole banner in a repo with no origin (git.go:27).
-- The guard misses `gh pr create` from a subdirectory (guard.go:47).
-- `prFor` matches a bead id that is a prefix of a longer one (next.go:83).
-- `askCold` is a second way to run headless Claude (wrap.go:511).
-- `rotation` is read at package load from dk's real state, so tests see his file (review.go:121).
-- main.go holds the banner; review.go holds routing; fresh.go holds `sdlc review`.
-- Banner bd reads run in series, and `openWork` reads all bead history each start (main.go:334).
-- `--outcomes` reads 50 PRs in series (outcomes.go:33).
-- The `bin/sdlc` wrapper runs `find` on every guard call for a rebuild that never fires (bin/sdlc:8).
-- Unlocked read-modify-write of the `.tsv` state files: it heals itself.
+- The decision logic of ship, sweep and merge is tested only by the nightly scenarios, now about 11 min. 4 of the last 10 nightly audits failed. R40 keeps the scenarios off PRs. Extracting pure cores with `-short` tests would leave R40 as it is (1 day).
+- `ship --closes none` with a new body drops the PR's `Closes:` lines (ship.go:174). A skeptic found that no documented path reaches it, so it is demoted to Plausible. The 10-26 review listed it too. Refusing a fresh body that drops an id would harden it (15 min).
+- The sweep sets `BEADS_ACTOR` process-wide (sweep.go:63). State with no owner.
+- `holdSweep`'s lock is close-on-exec, so it lapses for a few milliseconds during `handOn`'s exec.
+- `benched.tsv` and `rules.seen` are rewritten unlocked. The next write heals them.
+- Makefile:72 says the race run takes "about 4 minutes". It takes 10–11.
+- `sdlc title` runs two Fable reads per title and logs no outcome, so `--outcomes` cannot judge it.
 
 ## Receipts
 
-No prior rejection matched. Every agent ran: go-bug-audit pass 1–3, plus Changeable, Legible, Efficient and Fit, and five skeptics on F1–F5 (original numbering). The skeptics dropped F2's typed-constants half, demoted `--closes none` below the cut, and narrowed F3's triggers to a corrupt index.
+- ↩ "main is red" is cleared by any green push run (pr.go:275). Refuted: SPEC.md R41 says a failed daily run is the next step "until the next push run finishes".
+- ↩ A rework branch reuses old pre-push review state (prepush.go:34). Refuted: `checkBase` (ship.go:112) refuses a branch whose PR already merged before any state is read.
+- ↩ Pin the pre-push reader off gemini (prepush.go:105). Not reported: the gemini trial (sdlc-kmjg.35) runs to dk's 11-22 review.
+
+All agents ran: pass1-correctness, pass2-concurrency, pass3-persistence, and the Changeable, Legible, Efficient and Fit for purpose reviewers, plus five skeptics on the top five.

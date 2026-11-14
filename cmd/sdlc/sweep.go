@@ -358,16 +358,14 @@ func (s Sweep) awaitCI(ctx context.Context, out io.Writer, skipped []item, waite
 			continue
 		}
 		waited[key] = true
-		limit := min(s.Replay, time.Until(s.end))
+		limit := s.ciLimit()
 		if limit <= 0 {
 			continue
 		}
 		if err := write(out, fmt.Sprintf("#%d %s: waiting for its CI, limit %s\n", n, p.Title, limitText(limit))); err != nil {
 			return did, err
 		}
-		wctx, cancel := context.WithTimeout(ctx, limit)
-		watchChecks(wctx, strconv.Itoa(n))
-		cancel()
+		s.watchCI(ctx, strconv.Itoa(n))
 		if err := s.sweepPRs(ctx, out, map[int]bool{n: true}, rounds); err != nil {
 			return did, err
 		}
@@ -458,7 +456,7 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 	if _, onTop := fixStops(back, dir); why != "" && onTop {
 		fail += "; a wip commit on " + p.Branch + " marks where it stopped"
 	}
-	watchChecks(ctx, n) // the next round reads what CI said
+	s.watchCI(ctx, n) // the next round reads what CI said
 	return fail
 }
 
@@ -603,7 +601,7 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			if _, err := command(ctx, "gh", "pr", "update-branch", n); err != nil {
 				return said("failed", "not brought up to main: "+err.Error())
 			}
-			watchChecks(ctx, n) // the read below says what CI said
+			s.watchCI(ctx, n) // the read below says what CI said
 			updated = true
 		case rounds[p.Number] >= fixRounds:
 			left := fmt.Sprintf("left for dk after %d rounds of fixes: %s", fixRounds, why)
@@ -852,24 +850,59 @@ func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bo
 // PR's new head.
 var checksWait = 2 * time.Minute
 
-// watchChecks waits for PR n's CI to finish. Right after a push GitHub may
-// show no check yet, and gh then exits at once, so it asks again until a
-// check shows or checksWait passes. Once checks show, the watch runs as
-// long as CI does.
+// watchChecks waits for PR n's CI to finish, asking GitHub every 10s, as gh
+// pr checks --watch does. sdlc's own statuses (sdlc/review, sdlc/gate) are not
+// CI: a gate left pending for a finding would hold the watch forever. Right
+// after a push GitHub may show no check yet, so it asks again each second
+// until a check shows or checksWait passes. Once checks show, it waits as
+// long as CI runs or ctx lasts.
 func watchChecks(ctx context.Context, n string) {
 	stop := time.Now().Add(checksWait)
 	for {
-		_, err := command(ctx, "gh", "pr", "checks", n, "--watch")
+		var checks []struct{ Name, Bucket string }
+		err := ghJSON(ctx, &checks, "pr", "checks", n, "--json", "name,bucket")
 		//nolint:gocritic // gh reports no checks only as text; it has no typed error
-		if err == nil || !strings.Contains(err.Error(), "no checks reported") || time.Now().After(stop) {
+		if err != nil && !strings.Contains(err.Error(), "no checks reported") {
 			return // the read after says what CI said
+		}
+		checks = slices.DeleteFunc(checks, func(c struct{ Name, Bucket string }) bool { return strings.HasPrefix(c.Name, "sdlc/") })
+		switch {
+		case len(checks) == 0 && time.Now().After(stop):
+			return
+		case len(checks) > 0 && !slices.ContainsFunc(checks, func(c struct{ Name, Bucket string }) bool { return c.Bucket == "pending" }):
+			return
+		}
+		wait := 10 * time.Second
+		if len(checks) == 0 {
+			wait = time.Second
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(time.Second):
+		case <-time.After(wait):
 		}
 	}
+}
+
+// ciLimit is how long the sweep waits for a PR's CI: up to --replay and what
+// -t has left. A sweep of -t 0 has no time left to keep, so it waits up to
+// --replay.
+func (s Sweep) ciLimit() time.Duration {
+	if s.T == 0 {
+		return s.Replay
+	}
+	return min(s.Replay, time.Until(s.end))
+}
+
+// watchCI waits for PR n's CI as watchChecks does, for ciLimit at most.
+func (s Sweep) watchCI(ctx context.Context, n string) {
+	limit := s.ciLimit()
+	if limit <= 0 {
+		return
+	}
+	wctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	watchChecks(wctx, n)
 }
 
 // sweepable is the numbers of the repo's open PRs, drafts left out: the PRs
