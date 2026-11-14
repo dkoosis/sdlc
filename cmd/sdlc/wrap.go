@@ -264,7 +264,7 @@ func newEscapes(ctx context.Context, root, since string) string {
 		return ""
 	}
 	return group("review escapes since the last wrap", lines) +
-		"step: if no line in sdlc's skills/review/references/findings.md names each bug's kind, widen the line it fits, or add one under its heading if none fits, and merge or cut lines to keep the file within 1,000 words; edit it in a new worktree of sdlc off origin/main, not sdlc's own checkout, and open the PR with sdlc ship.\n"
+		"step: for each bug, if a line in sdlc's skills/review/references/findings.md already names its kind, do not widen that line: add a hard stop that catches it (a test, a lint rule, a ship refusal) or sharpen that line's example; only a kind no line names gets a line, under its heading, with the file kept within 1,000 words; edit it in a new worktree of sdlc off origin/main, not sdlc's own checkout, and open the PR with sdlc ship.\n"
 }
 
 // sessionSince is when the session wrap runs in started, from its own
