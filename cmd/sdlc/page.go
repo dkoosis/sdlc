@@ -131,8 +131,8 @@ func words(s string) []string {
 	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' })
 }
 
-// dated is a page's line, the date it was written and its markdown links,
-// each [text](target) in the line.
+// dated is a page's line, the date it was written and its links, markdown
+// or wikilinks.
 type dated struct {
 	Date  string     `json:"date"`
 	Text  string     `json:"text"`
@@ -162,7 +162,8 @@ func linkTarget(target, page, vault string) string {
 	return filepath.Join(vault, file)
 }
 
-// linked is l's text as dk sees it: each markdown link its text alone,
+// linked is l's text as dk sees it: each link, [text](target) or a
+// wikilink, [[target|text]] or [[target]], its text alone,
 // an OSC 8 link to its URL or, for a file under the vault, to the file in
 // strand as the ★'s link is (nugLink). Plain, for the context, it is the
 // text as written.
@@ -176,7 +177,12 @@ func linked(l dated, page, vault string, st style) string {
 		if !strings.Contains(to, "://") {
 			to = nugLink(to)
 		}
-		s = strings.Replace(s, "["+k.Text+"]("+k.Target+")", st.link(to, k.Text), 1)
+		for _, form := range []string{"[" + k.Text + "](" + k.Target + ")", "[[" + k.Target + "|" + k.Text + "]]", "[[" + k.Target + "]]"} {
+			if strings.Contains(s, form) {
+				s = strings.Replace(s, form, st.link(to, k.Text), 1)
+				break
+			}
+		}
 	}
 	return s
 }

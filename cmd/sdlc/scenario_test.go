@@ -700,8 +700,8 @@ func TestScenarioBannerFromPage(t *testing.T) {
 	// a link in the Next line shows its text as a link, a file under the
 	// vault opening in strand as the ★ does, each whole on one wrapped line
 	// that counts no escape; the context keeps the markdown (sdlc-e940.12)
-	next := "dk sends [one note](https://example.com/x), then reads [the brief](projects/acme/brief.md) and replies"
-	w.write("pages"+folder+".json", strings.Replace(acme, `"text":"send Acme the draft"}`, `"text":"`+next+`","links":[{"text":"one note","target":"https://example.com/x"},{"text":"the brief","target":"projects/acme/brief.md"}]}`, 1))
+	next := "dk sends [one note](https://example.com/x), then reads [the brief](projects/acme/brief.md) and [[projects/acme/people#Roles|who is who]]"
+	w.write("pages"+folder+".json", strings.Replace(acme, `"text":"send Acme the draft"}`, `"text":"`+next+`","links":[{"text":"one note","target":"https://example.com/x"},{"text":"the brief","target":"projects/acme/brief.md"},{"text":"who is who","target":"projects/acme/people#Roles"}]}`, 1))
 	w.env = append(w.env, "STRAND_URL=", "COLUMNS=46")
 	out, err := w.run(folder, "", sdlcBin, "--hook")
 	w.env = w.env[:len(w.env)-2]
@@ -716,8 +716,9 @@ func TestScenarioBannerFromPage(t *testing.T) {
 	}
 	must(t, err)
 	brief := nugLink(w.dir + "/vault/projects/acme/brief.md")
-	for _, want := range []string{"\x1b]8;;https://example.com/x\aone note\x1b]8;;\a", "\x1b]8;;" + brief + "\athe brief\x1b]8;;\a"} {
-		if !strings.Contains(h.SystemMessage, want) || strings.Contains(h.SystemMessage, "](") {
+	people := nugLink(w.dir + "/vault/projects/acme/people.md")
+	for _, want := range []string{"\x1b]8;;https://example.com/x\aone note\x1b]8;;\a", "\x1b]8;;" + brief + "\athe brief\x1b]8;;\a", "\x1b]8;;" + people + "\awho is who\x1b]8;;\a"} {
+		if !strings.Contains(h.SystemMessage, want) || strings.Contains(h.SystemMessage, "](") || strings.Contains(h.SystemMessage, "[[") {
 			t.Errorf("a link in the Next line: want %q whole and no markdown:\n%q", want, h.SystemMessage)
 		}
 	}
