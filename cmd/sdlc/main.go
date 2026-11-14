@@ -179,14 +179,20 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 		recap <- lastRecap(transcripts(os.Getenv("HOME"), dir), session(in)) // the session's own recaps are not shown
 	}()
 	go func() { width <- termWidth(ctx) }()
-	notes := make(chan string, 1)
-	go func() { p, _ := readPage(ctx, root); notes <- pageNotes(p, cli.Vault) }()
+	notes, owes := make(chan string, 1), make(chan link, 1)
+	go func() {
+		p, _ := readPage(ctx, root)
+		notes <- pageNotes(p, cli.Vault)
+		line, _ := todo(p, time.Now())
+		owes <- line
+	}()
 	v, err := report(ctx, star)
 	if err != nil {
 		return "", "", err
 	}
 	v.repo = root
 	v.recap = <-recap
+	v.todo = <-owes
 	if page != "" {
 		v.next, v.then = step{}, step{} // the morning is dk's, not bd's
 	}
@@ -296,6 +302,7 @@ type view struct {
 	then  step     // a second step, dk's PR when the first is not it, or none
 	stale string   // that this sdlc is an old copy (outdated), or ""
 	aside []string // the bot notes and leftover branches: the agent's to handle, not dk's
+	todo  link     // what waits on dk in RTM, "Todo: 2" (todo), or none
 }
 
 // epicView is what the banner shows of the current epic.

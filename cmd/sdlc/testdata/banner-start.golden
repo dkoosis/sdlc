@@ -1,3 +1,4 @@
 ▌ ★ Acme pays every vendor once, on time.
   Last time (11-10): moved the ledger check to the nightly run.
 ▶ build · nothing in progress, acme-12 is ready  →  start acme-12: ledger check runs nightly
+  Todo: 2
