@@ -58,7 +58,7 @@ func (p pr) weight() string {
 // rate is p's review level and why: high when it touches dkReviews; none
 // with no code, or under small lines; medium over large lines; low between.
 // A PR that deletes test lines is medium unless it is high. A rule change
-// rates nothing: dk reads it after the merge, in the banner (rulesSince),
+// rates nothing: dk reads it after the merge, in his review queue (fileRules),
 // so the reason only names it. A high PR
 // for dk that changes code names its score too, so --outcomes can set every
 // score against later fixes.

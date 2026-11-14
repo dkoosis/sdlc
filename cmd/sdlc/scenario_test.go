@@ -141,6 +141,17 @@ echo "✓ repaired"`,
 [ "$1 $2" = "page-lines --" ] && { cat "$WORLD/pages$3.json" 2>/dev/null || echo '{}'; }
 exit 0`,
 	"claude": noPlugins,
+	// mnemd-refine ask files a question in $3's review queue under mnemd's four headings, as
+	// TestReviewQueueContract holds it to the real one: it refuses a title already there, and
+	// all with $WORLD/refine-refuses
+	"mnemd-refine": `echo "$*" >> "$WORLD/refine.log"
+[ "$1 $2" = "ask --nugbase" ] || exit 2
+[ -e "$WORLD/refine-refuses" ] && { echo "mnemd-refine: ask: question: refused" >&2; exit 1; }
+q=$(cat); t=$(printf %s "$q" | jq -r .title); f="$3/logs/review/$t.md"
+[ -e "$f" ] && { echo "mnemd-refine: ask: question: a question with this title is already in the queue: logs/review/$t.md" >&2; exit 1; }
+mkdir -p "$3/logs/review"
+printf %s "$q" | jq -r '"---\nfiler: \(.filer)\n---\n\n## What changes\n\n\(.what)\n\n## Why\n\n\(.why)\n\n## If you say no\n\n\(.if_no)\n\n## Your answer\n\nTick Accept for yes. For no, write why in the reason property."' > "$f"
+echo "logs/review/$t.md"`,
 }
 
 // noPlugins answers claude's plugin commands as a machine with no plugins
@@ -4347,41 +4358,19 @@ func TestScenarioBannerAsideForAgent(t *testing.T) {
 	}
 }
 
-// The banner dk sees at session start lists the rules changed on main
-// since the last one, and marks them seen; an agent's lookup leaves them,
-// and the session's context never carries them. With no seen commit yet,
-// it lists none and records main (R12).
+// A session start files each PR that changed a rule on main since the last
+// one in dk's review queue, one item each in plain words, and marks it
+// filed, so a second session start files none; no banner, nor the
+// session's context, lists a rule line. With no seen commit yet, it files
+// none and records main. A PR it cannot file leaves no item, is named in
+// the context and is filed at the next session start (R12).
 func TestScenarioBannerRules(t *testing.T) {
 	w := newWorld(t)
 	epic, bead := w.epic()
-	seen := w.dir + "/state/sdlc/rules.seen"
+	seen, queue := w.dir+"/state/sdlc/rules.seen", w.dir+"/vault/logs/review/"
 	tip := func() string { return strings.TrimSpace(w.git("rev-parse", "origin/main")) }
-	if shown, _ := w.hook(); strings.Contains(shown, "Rules changed") {
-		t.Errorf("no seen commit yet, yet rules listed:\n%s", shown)
-	}
-	if b, _ := os.ReadFile(seen); !strings.HasSuffix(string(b), "\t"+tip()+"\n") {
-		t.Fatalf("session start did not record main: %q", b)
-	}
-	w.write("work/SPEC.md", "# S\n\n**R1.** Merge what is green.\n")
-	w.git("add", "-A")
-	w.git("commit", "-q", "-m", "feat: R1 (#7)")
-	w.git("push", "-q", "origin", "main")
-	want := "Rules changed since you last looked\nR1 in SPEC.md, #7: Merge what is green."
-	if lookup, err := w.sdlc(""); err != nil || !strings.Contains(lookup, want) {
-		t.Errorf("a lookup: %v\n%s\nwant %q", err, lookup, want)
-	}
-	shown, agent := w.hook()
-	if !strings.Contains(escapes.ReplaceAllString(shown, ""), want) || strings.Contains(agent, "Rules changed") {
-		t.Errorf("session start: shown\n%s\ncontext\n%s\nwant the rules shown, not in context", shown, agent)
-	}
-	if b, _ := os.ReadFile(seen); !strings.HasSuffix(string(b), "\t"+tip()+"\n") {
-		t.Errorf("session start did not mark the rules seen: %q", b)
-	}
-	if again, _ := w.hook(); strings.Contains(again, "Rules changed") {
-		t.Errorf("the same rules again:\n%s", again)
-	}
-	// bullets tie to the rule above them, or to their file when a heading
-	// comes first; a removed bullet and a removed rule show as removed
+	marked := func() string { b, _ := os.ReadFile(seen); return string(b) }
+	items := func() []string { e, _ := filepath.Glob(queue + "*.md"); return e }
 	push := func(msg string, files map[string]string) {
 		t.Helper()
 		for path, body := range files {
@@ -4391,31 +4380,122 @@ func TestScenarioBannerRules(t *testing.T) {
 		w.git("commit", "-q", "-m", msg)
 		w.git("push", "-q", "origin", "main")
 	}
-	push("docs: bullets (#8)", map[string]string{
-		"SPEC.md":   "# S\n\n**R1.** Merge what is green.\n\n- Unless red.\n\n**R2.** Say why.\n\n# Notes\n\n- A loose note.\n",
-		"AGENTS.md": "# A\n\n- Keep it small.\n",
-	})
-	push("docs: removals (#9)", map[string]string{
-		"SPEC.md":   "# S\n\n**R1.** Merge what is green.\n\n# Notes\n\n- A loose note.\n",
-		"AGENTS.md": "# A\n\n- Keep it tiny.\n",
-	})
-	lookup, err := w.sdlc("")
-	for _, want := range []string{
-		"R1 in SPEC.md, #8, #9: Merge what is green.",
-		"R2 in SPEC.md, #8, #9: removed",
-		"SPEC.md, #8: A loose note.",
-		"AGENTS.md, #8: Keep it small.",
-		"AGENTS.md, #9: removed: Keep it small.",
-		"AGENTS.md, #9: Keep it tiny.",
-	} {
-		if err != nil || !strings.Contains(lookup, want) {
-			t.Errorf("a lookup: %v\n%s\nwant %q", err, lookup, want)
+	pr := func(n int, body string) {
+		w.write(fmt.Sprintf("gh/pr-view-%d", n), fmt.Sprintf(`{"url":"https://github.com/o/work/pull/%d","body":%q}`, n, body))
+	}
+	if shown, _ := w.hook(); strings.Contains(shown, "Merge what is green") || len(items()) > 0 {
+		t.Errorf("no seen commit yet, yet a rule filed or listed:\n%s\n%v", shown, items())
+	}
+	if !strings.HasSuffix(marked(), "\t"+tip()+"\n") {
+		t.Fatalf("session start did not record main: %q", marked())
+	}
+	before := tip()
+	push("feat: R1 says merge what is green (#7)", map[string]string{"SPEC.md": "# S\n\n**R1.** Merge what is green.\n"})
+	pr(7, "Merging now waits for green CI, so a red PR stays open.\n\nMeets: R1.\n\n- [x] a clause")
+	if lookup, err := w.sdlc(""); err != nil || strings.Contains(lookup, "Merge what is green") || strings.Contains(lookup, "Rules changed") || len(items()) > 0 {
+		t.Errorf("a lookup lists or files a rule: %v\n%s\n%v", err, lookup, items())
+	}
+	shown, agent := w.hook()
+	for _, s := range []string{shown, agent} {
+		if strings.Contains(s, "Merge what is green") || strings.Contains(s, "R1") {
+			t.Errorf("session start lists a rule line:\n%s", s)
 		}
 	}
-	// a seen commit this repo lacks lists none
+	item, err := os.ReadFile(queue + "Rule change in PR 7 of work (o).md")
+	if err != nil {
+		t.Fatalf("no review item: %v %v", err, items())
+	}
+	_, body, _ := strings.Cut(string(item), "\n## What changes")
+	body = "## What changes" + body
+	golden, err := os.ReadFile("testdata/review-item.golden")
+	must(t, err)
+	if body != string(golden) {
+		t.Errorf("the review item:\n%s\nwant testdata/review-item.golden:\n%s", body, golden)
+	}
+	what, _, _ := strings.Cut(body, "## Why")
+	if regexp.MustCompile(`R[0-9]+`).MatchString(what) {
+		t.Errorf("What changes names a rule number:\n%s", what)
+	}
+	if !strings.HasSuffix(marked(), "\t"+tip()+"\n") {
+		t.Errorf("session start did not mark the rule filed: %q", marked())
+	}
+	// a second session start files nothing; one that stopped before it
+	// marked the item filed finds it in the queue and marks it
+	w.hook()
+	w.write("state/sdlc/rules.seen", w.work+"/.git\t"+before+"\n")
+	if _, agent := w.hook(); len(items()) != 1 || strings.Contains(agent, "review queue") || !strings.HasSuffix(marked(), "\t"+tip()+"\n") {
+		t.Errorf("a second run: %v, seen %q\n%s", items(), marked(), agent)
+	}
+	if log, _ := os.ReadFile(w.dir + "/refine.log"); strings.Count(string(log), "ask") != 2 {
+		t.Errorf("mnemd-refine asked %d times, want once and once from the stopped run:\n%s", strings.Count(string(log), "ask"), log)
+	}
+	// a PR that cannot be filed: no item, named in the context, filed next
+	// time; a commit that changes no rule line is not filed
+	tools := w.dir + "/tools"
+	w.write("tools/.keep", "")
+	for _, name := range []string{"bd", "git", "jq"} {
+		at, err := exec.LookPath(name)
+		must(t, err)
+		must(t, os.Symlink(at, tools+"/"+name))
+	}
+	spec := "# S\n\n**R1.** Merge what is green.\n"
+	for i, c := range []struct {
+		name, file string
+		fail       func() (undo func())
+	}{
+		{"mnemd-refine missing", "SPEC.md", func() func() {
+			env := w.env
+			w.env = append(slices.Clone(env), "PATH="+w.dir+"/bin:"+tools+":/usr/bin:/bin")
+			must(t, os.Remove(w.dir+"/bin/mnemd-refine"))
+			return func() { w.env = env; w.script("mnemd-refine", fakes["mnemd-refine"]) }
+		}},
+		{"the write refused", "AGENTS.md", func() func() {
+			w.write("refine-refuses", "")
+			return func() { must(t, os.Remove(w.dir+"/refine-refuses")) }
+		}},
+		{"the PR unread", "SPEC.md", func() func() { return func() {} }},
+		{"GitHub slow", "AGENTS.md", func() func() {
+			w.script("gh", `[ "$1 $2 $3" = "pr view 11" ] && sleep 10`+"\n"+fakes["gh"])
+			return func() { w.script("gh", fakes["gh"]) }
+		}},
+	} {
+		n := 8 + i
+		spec += fmt.Sprintf("\nProse %d.\n", n)
+		push(fmt.Sprintf("docs: prose %d (#%d)", n, n+10), map[string]string{"SPEC.md": spec})
+		rule := map[string]string{"AGENTS.md": fmt.Sprintf("# A\n\n- Bullet %d.\n", n)}
+		if c.file == "SPEC.md" {
+			spec += fmt.Sprintf("\n- Bullet %d.\n", n)
+			rule = map[string]string{"SPEC.md": spec}
+		}
+		push(fmt.Sprintf("feat: bullet %d is a rule (#%d)", n, n), rule)
+		if c.name != "the PR unread" {
+			pr(n, fmt.Sprintf("Bullet %d is a rule now.", n))
+		}
+		was, filed := marked(), fmt.Sprintf("%sRule change in PR %d of work (o).md", queue, n)
+		undo := c.fail()
+		_, agent := w.hook()
+		undo()
+		if exists(filed) || marked() != was || !strings.Contains(agent, fmt.Sprintf("PR #%d changed a rule, and is not yet in dk's review queue", n)) {
+			t.Errorf("%s: want no item, seen kept and the PR named in context: %v, seen %q\n%s", c.name, items(), marked(), agent)
+		}
+		pr(n, fmt.Sprintf("Bullet %d is a rule now.\r\n\r\nMeets: R1.", n)) // as GitHub's editor saves it
+		if _, agent := w.hook(); !exists(filed) || strings.Contains(agent, "review queue") || !strings.HasSuffix(marked(), "\t"+tip()+"\n") {
+			t.Errorf("%s: the next session start: %v, seen %q\n%s", c.name, items(), marked(), agent)
+		}
+		if b, _ := os.ReadFile(filed); strings.Contains(string(b), "Meets") {
+			t.Errorf("%s: Why holds more than the body's first paragraph:\n%s", c.name, b)
+		}
+		if b, _ := os.ReadFile(filed); c.name == "GitHub slow" && !strings.Contains(string(b), "puts the rules back as they were before PR 11.") {
+			t.Errorf("%s: a rewritten rule's item does not say it is put back:\n%s", c.name, b)
+		}
+		if exists(fmt.Sprintf("%sRule change in PR %d of work (o).md", queue, n+10)) {
+			t.Errorf("%s: a commit that changes no rule line is filed", c.name)
+		}
+	}
+	// a seen commit this repo lacks files none and starts again from main
 	w.write("state/sdlc/rules.seen", w.work+"/.git\t"+strings.Repeat("0", 40)+"\n")
-	if lookup, err := w.sdlc(""); err != nil || strings.Contains(lookup, "Rules changed") {
-		t.Errorf("an unknown seen commit: %v\n%s", err, lookup)
+	if _, agent := w.hook(); len(items()) != 5 || strings.Contains(agent, "review queue") || !strings.HasSuffix(marked(), "\t"+tip()+"\n") {
+		t.Errorf("an unknown seen commit: %v, seen %q\n%s", items(), marked(), agent)
 	}
 	// each bead whose words wait on dk is his step, beside a ready sibling's
 	// build, until he removes the label (R44)

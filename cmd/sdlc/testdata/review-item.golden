@@ -1,0 +1,15 @@
+## What changes
+
+[A rule says merge what is green](https://github.com/o/work/pull/7).
+
+## Why
+
+Merging now waits for green CI, so a red PR stays open. ([PR 7](https://github.com/o/work/pull/7))
+
+## If you say no
+
+An agent opens a PR that takes out what PR 7 added to the rules.
+
+## Your answer
+
+Tick Accept for yes. For no, write why in the reason property.

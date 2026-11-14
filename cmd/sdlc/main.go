@@ -190,24 +190,20 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 	if page != "" {
 		v.next, v.then = step{}, step{} // the morning is dk's, not bd's
 	}
-	agent = banner(v, plain, 80) + skillNote(v.next) + page // the rules changed are dk's to read, not the agent's
-	agent += <-notes
-	repo, _ := commonDir(ctx)
-	tip, _ := command(ctx, "git", "rev-parse", "origin/main")
-	var unread error // a failed read of the rules keeps them for the next banner
-	if seen := rulesSeen(repo); tip != "" && seen != "" && seen != tip {
-		v.rules, unread = rulesSince(ctx, seen, tip)
+	if cli.Hook {
+		if note := fileRules(ctx, cli.Vault); note != "" {
+			v.aside = append(v.aside, note)
+		}
 	}
+	agent = banner(v, plain, 80) + skillNote(v.next) + page
+	agent += <-notes
 	if cli.Hook {
 		if v.recap == noRecap {
 			v.recap = standing(ctx, root)
 		}
 		shown = short(v, bannerStyle(), <-width)
-		if tip != "" && unread == nil {
-			_ = markRulesSeen(repo, tip) // the next banner lists only what came after
-		}
 	} else {
-		shown = banner(v, bannerStyle(), <-width) // an agent's lookup leaves each rule for dk's session start
+		shown = banner(v, bannerStyle(), <-width)
 	}
 	return shown, agent, nil
 }
@@ -297,10 +293,9 @@ type view struct {
 	prs   []pr
 	notes []string
 	next  step
-	then  step         // a second step, dk's PR when the first is not it, or none
-	stale string       // that this sdlc is an old copy (outdated), or ""
-	rules []ruleChange // the rules changed on main since dk last looked (rulesSince); dk's banner only
-	aside []string     // the bot notes and leftover branches: the agent's to handle, not dk's
+	then  step     // a second step, dk's PR when the first is not it, or none
+	stale string   // that this sdlc is an old copy (outdated), or ""
+	aside []string // the bot notes and leftover branches: the agent's to handle, not dk's
 }
 
 // epicView is what the banner shows of the current epic.

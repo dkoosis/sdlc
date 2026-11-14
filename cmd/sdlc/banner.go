@@ -79,11 +79,9 @@ func bannerStyle() style {
 // main, and its counts that are not zero; ◇ each other open PR, with how
 // long it has been open; ! each
 // source that could not answer,
-// dimmed; ▶ the next step and ▶ the second, when there is one (stepLines);
-// and the rules changed
-// on main since dk last looked (rulesLines). Each bead ID links to
-// it in strand and each PR number to it on GitHub. The glyphs carry the
-// layout when color does not.
+// dimmed; ▶ the next step and ▶ the second, when there is one (stepLines).
+// Each bead ID links to it in strand and each PR number to it on GitHub.
+// The glyphs carry the layout when color does not.
 func banner(v view, st style, width int) string {
 	var b strings.Builder
 	if v.stale != "" {
@@ -145,27 +143,6 @@ func banner(v view, st style, width int) string {
 		b.WriteString("\n")
 	}
 	b.WriteString(stepLines(v, st, width))
-	return b.String() + rulesLines(v.rules, st, width)
-}
-
-// rulesLines is the banner's last section, the rules changed on main
-// since dk last looked, so he reads each after its merge and can veto it:
-// a line each, "R16 in SPEC.md, #396:"
-// and the rule's first line now, or "removed", cut to width; "" when none
-// changed.
-func rulesLines(rules []ruleChange, st style, width int) string {
-	if len(rules) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString("\n" + st.sgr("1", "Rules changed since you last looked") + "\n")
-	for _, r := range rules {
-		head := r.what
-		if len(r.prs) > 0 {
-			head += ", " + strings.Join(r.prs, ", ")
-		}
-		b.WriteString(clip(head+": "+r.text, width) + "\n")
-	}
 	return b.String()
 }
 
@@ -176,9 +153,7 @@ func rulesLines(rules []ruleChange, st style, width int) string {
 // and leftovers (aside); and the ▶ lines (stepLines). The epic, branch and
 // PR lines stay in the whole report, which the session's context gets and
 // bare sdlc prints, so dk's attention goes to the goal and the step. A part
-// with nothing to say is left out. Below them, the rules changed on main
-// since dk last looked (rulesLines), a line each: dk reads each rule after
-// its merge.
+// with nothing to say is left out.
 func short(v view, st style, width int) string {
 	var b strings.Builder
 	b.WriteString(starBar(v.star, st, width))
@@ -196,7 +171,7 @@ func short(v view, st style, width int) string {
 		}
 		b.WriteString(st.dim(clip("! "+notes[0], width-len(count))+count) + "\n")
 	}
-	return b.String() + stepLines(v, st, width) + rulesLines(v.rules, st, width)
+	return b.String() + stepLines(v, st, width)
 }
 
 // stepLines is a ▶ line for the next step and one for the second, when
