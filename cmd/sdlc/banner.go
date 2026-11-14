@@ -356,7 +356,7 @@ func fields(s string) []string {
 	var out []string
 	open := false
 	for f := range strings.FieldsSeq(s) {
-		if open {
+		if open && len(out) > 0 { // open follows an append; nilaway cannot see that
 			out[len(out)-1] += " " + f
 		} else {
 			out = append(out, f)
