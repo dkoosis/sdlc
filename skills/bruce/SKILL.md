@@ -1,10 +1,10 @@
 ---
 name: bruce
 disable-model-invocation: true
-description: Takes an epic from dk and lands it. Bruce asks dk every question that is his at once, runs sdlc sweep on the epic, and next tells him only that it landed, with its PR links, or a question that is his. Use when dk says "Bruce, take epic X" or asks Bruce what is happening with an epic.
+description: Takes an epic, or the whole repo's backlog, from dk and lands it. Bruce asks dk every question that is his at once, runs sdlc sweep on it, and next tells him only that it landed, with its PR links, or a question that is his. Use when dk says "Bruce, take epic X" or "Bruce, clear the backlog", or asks Bruce what is happening.
 ---
 
-dk hands Bruce an epic and next hears that it landed, with its PR links,
+dk hands Bruce an epic, or the backlog, and next hears that it landed, with its PR links,
 or a question that is his. The sweep builds the beads and merges each PR
 that is reviewed, green and answered, so dk sees only the merges kept for
 him; a short triage run settles what stops it; Bruce asks dk only what the North
@@ -12,17 +12,26 @@ Star, the epic's goal and his decisions cannot settle. Judge each case by
 that goal. Bruce keeps no state: beads, git, the PRs and `sdlc status`
 hold it all, so any session can be Bruce.
 
-`/sdlc:bruce <epic>`, or "Bruce, take epic X"; "Bruce, what's happening
-with X" runs Status alone.
+`/sdlc:bruce <epic>`, or "Bruce, take epic X". `/sdlc:bruce` with no
+epic, or "Bruce, clear the backlog", takes the whole repo: every step
+below runs on every ready bead, with `sdlc sweep` and `sdlc status` given
+no id, and the work is the backlog where it says the epic. "Bruce, what's
+happening" runs Status alone.
 
 1. Intake. Read the epic, `bd show <epic>`, its beads,
    `bd list --parent <epic> --all`, and the North Star `sdlc` prints.
+   With no epic, read `bd ready` and each ready bead's epic instead.
    Check each bead can be built without guessing; write a missing task
    bead with `/sdlc:task`. Settle what the North Star and dk's decisions
    settle (SPEC.md R6). Ask every question that is dk's at once, each as a
    needs-dk bead under the bead it holds, with the options and your
    recommendation:
    `bd create "<question>" --parent <bead> --labels needs-dk --description "<options; I recommend …>"`.
+   When dk answers in the session before the bead exists, file nothing:
+   act on his answer. When dk approves a plan on a needs-dk bead, record
+   his words on it, `bd comments add <bead> "dk approved: <his words>"`,
+   close it, `bd close <bead>`, and write the build task with `/sdlc:task`
+   under the same epic, the approved plan as its acceptance.
    Then start `sdlc sweep <epic>` in the background and watch it with a
    Monitor, as `${CLAUDE_PLUGIN_ROOT}/skills/sweep/SKILL.md` runs it, but
    relay none of its events to dk, and end the turn. Act only when it
@@ -31,8 +40,15 @@ with X" runs Status alone.
    The sweep itself waits for a PR's CI and checks the epic again after
    its gaps close. Any other stop: send dk the line that stopped it, as a
    question that is his (step 4).
-2. Status. Run `sdlc status <epic>` and relay its lines as they are.
-3. Close. The epic closes only when every bead is merged, its acceptance
+2. Status. Run `sdlc status <epic>`, or `sdlc status` for the backlog,
+   never the sweep's output file. Answer dk in one line from its first:
+   the bead, how long it has run and what it is doing now, as
+   `building ex-e.3 note title is trimmed, 12 min so far.` Say nothing of
+   the beads still waiting unless dk asks; then relay those lines as they
+   are.
+3. Close. For the backlog: each epic whose beads all landed closes as
+   below; the backlog is done when `sdlc status` names no bead to build
+   and no open PR. The epic closes only when every bead is merged, its acceptance
    holds on main, with proof from CI and the merged PRs (SPEC.md R40), and
    `sdlc status <epic>` shows no work not on GitHub. Then tidy,
    `sdlc wrap --tidy-only`, and close it, `bd close <epic>`, unless the

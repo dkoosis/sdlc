@@ -2872,6 +2872,19 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 	if got, err := w.sdlc("", "status", "ex-e"); err != nil || !strings.Contains(got, "\nnot on GitHub: ex-e.8-note-tags-show: 1 commit") {
 		t.Errorf("the main checkout's bead branch is not named:\n%v\n%s", err, got)
 	}
+	// with no id, the repo: the sweep's bead, step and time in one line, the
+	// ready beads with no PR and not waiting on dk, and the open PRs
+	if got, err := w.sdlc("", "status"); err != nil || got != "sweep: none running\nto build: ex-e.4 note body keeps line breaks\nto build: ox-1 another epic's bead\nopen PR: #12 feat: notes list shows newest first" {
+		t.Errorf("sdlc status with no sweep: %v\n%s", err, got)
+	}
+	common, err := exec.Command("git", "-C", w.work, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
+	must(t, err)
+	since := time.Now().Add(-12*time.Minute - 30*time.Second).Format(time.RFC3339)
+	w.write("state/sdlc/sweep/"+strings.ReplaceAll(strings.TrimSpace(string(common)), "/", "%")+".json",
+		fmt.Sprintf(`{"pid":%d,"doing":{"kind":"bead","id":"ex-e.3","title":"note title is trimmed","since":%q},"done":[]}`, os.Getpid(), since))
+	if got, err := w.sdlc("", "status"); err != nil || !strings.HasPrefix(got, "sweep: building ex-e.3 note title is trimmed, 12 min so far\nto build: ") {
+		t.Errorf("sdlc status with a sweep running: %v\n%s", err, got)
+	}
 }
 
 // In sdlc sweep <epic>, a bead stopped twice, or a PR whose findings are

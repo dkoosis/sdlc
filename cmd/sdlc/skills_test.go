@@ -147,8 +147,9 @@ func readRepoFile(t *testing.T, name string) string {
 	return string(b)
 }
 
-// Bruce is unlisted, states his goal first, and runs intake, status, close
-// and report in that order; his two messages to dk name no requirement (R49).
+// Bruce is unlisted, states his goal first, takes an epic or the whole
+// backlog, and runs intake, status, close and report in that order; an
+// approved plan becomes a build task, and status is one line (sdlc-02xg); his two messages to dk name no requirement (R49).
 func TestSkillsCarryBruce(t *testing.T) {
 	skill := readRepoFile(t, "skills/bruce/SKILL.md")
 	text := strings.Join(strings.Fields(skill), " ")
@@ -160,8 +161,11 @@ func TestSkillsCarryBruce(t *testing.T) {
 	}
 	_, body, _ := strings.Cut(strings.TrimPrefix(skill, "---\n"), "\n---\n")
 	first, _, _ := strings.Cut(strings.TrimSpace(body), "\n\n")
-	if first = strings.Join(strings.Fields(first), " "); !strings.Contains(first, "dk hands Bruce an epic and next hears that it landed") || !strings.Contains(first, "or a question that is his") {
+	if first = strings.Join(strings.Fields(first), " "); !strings.Contains(first, "dk hands Bruce an epic, or the backlog, and next hears that it landed") || !strings.Contains(first, "or a question that is his") {
 		t.Errorf("the first paragraph is not the goal: %s", first)
+	}
+	if !strings.Contains(text, "`/sdlc:bruce` with no epic, or \"Bruce, clear the backlog\", takes the whole repo") {
+		t.Error("Bruce takes no backlog: /sdlc:bruce with no epic is not the whole repo")
 	}
 	step := func(from, to string) string {
 		i, j := strings.Index(text, from), strings.Index(text, to)
@@ -171,8 +175,8 @@ func TestSkillsCarryBruce(t *testing.T) {
 		return text[i:j]
 	}
 	for part, wants := range map[string][]string{
-		step("1. Intake.", "2. Status."): {"every question that is dk's at once", "--labels needs-dk", "sdlc sweep <epic>", "in the background"},
-		step("2. Status.", "3. Close."):  {"sdlc status <epic>"},
+		step("1. Intake.", "2. Status."): {"every question that is dk's at once", "--labels needs-dk", "sdlc sweep <epic>", "in the background", "When dk approves a plan on a needs-dk bead, record his words on it", "the approved plan as its acceptance"},
+		step("2. Status.", "3. Close."):  {"sdlc status <epic>", "`sdlc status` for the backlog", "never the sweep's output file", "in one line", "Say nothing of the beads still waiting unless dk asks"},
 		step("3. Close.", "4. Report."):  {"every bead is merged", "its acceptance holds on main", "`sdlc status <epic>` shows no work not on GitHub"},
 		step("4. Report.", "PRs: #11"):   {"Send nothing while the sweep runs"},
 	} {

@@ -11,9 +11,10 @@ import (
 
 // Status says where an epic stands, in plain words, and changes nothing
 // (R47): each of its beads, its work not on GitHub and what its runs cost.
-// It reads open PRs itself, not with openPRs, whose rating posts a status.
+// With no id it says where the repo stands (repoStatus). It reads open PRs
+// itself, not with openPRs, whose rating posts a status.
 type Status struct {
-	ID string `arg:"" help:"The epic's id."`
+	ID string `arg:"" optional:"" help:"The epic's id; with none, the repo: the running sweep's bead and step, the beads still to build and the open PRs."`
 }
 
 // facts is what Status reads once, for every bead's state.
@@ -28,6 +29,9 @@ func (s Status) run(ctx context.Context, out io.Writer) error {
 	bs, err := readBeads(ctx)
 	if err != nil {
 		return err
+	}
+	if s.ID == "" {
+		return repoStatus(ctx, bs, out)
 	}
 	in := inScope(bs.all, s.ID)
 	if len(in) == 0 {
@@ -158,4 +162,55 @@ func plural(n int, thing string) string {
 		return "1 " + thing
 	}
 	return fmt.Sprintf("%d %ss", n, thing)
+}
+
+// repoStatus says where the repo stands, changing nothing: first the
+// running sweep's bead, its step and how long it has run, in one line;
+// then each bead still to build, ready and not waiting on dk, with no PR
+// open; then each open PR.
+func repoStatus(ctx context.Context, bs beads, out io.Writer) error {
+	var open []pr
+	if err := ghJSON(ctx, &open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,title,headRefName,body"); err != nil {
+		return err
+	}
+	lines := []string{sweepLine(ctx)}
+	byID := indexBeads(bs.all)
+	for i := range bs.ready {
+		b, ok := byID[bs.ready[i].ID]
+		if !ok {
+			b = bs.ready[i]
+		}
+		if b.Type == typeEpic || needsDK(b) || needsWords(b) || prFor(open, b.ID) != nil {
+			continue
+		}
+		lines = append(lines, "to build: "+b.ID+" "+b.Title)
+	}
+	for _, p := range open {
+		lines = append(lines, "open PR: "+p.ref()+" "+p.Title)
+	}
+	return write(out, strings.Join(lines, "\n")+"\n")
+}
+
+// sweepLine is the repo's sweep in one line: what it is on and for how
+// long, else that none is running.
+func sweepLine(ctx context.Context) string {
+	common, err := commonDir(ctx)
+	var p progress
+	if err != nil || readJSON(sweepStatus(common), &p) != nil || p.Ended != nil || p.PID == 0 || !alive(p.PID) {
+		return "sweep: none running"
+	}
+	if p.Doing == nil {
+		return "sweep: running, between beads"
+	}
+	step := "building " + p.Doing.ID
+	if p.Doing.Kind != "bead" {
+		step = "on PR #" + p.Doing.ID
+	}
+	if p.Doing.Title != "" {
+		step += " " + p.Doing.Title
+	}
+	if since, err := time.Parse(time.RFC3339, p.Doing.Since); err == nil {
+		step += fmt.Sprintf(", %d min so far", int(time.Since(since).Minutes()))
+	}
+	return "sweep: " + step
 }
