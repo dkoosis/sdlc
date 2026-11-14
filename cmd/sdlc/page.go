@@ -106,7 +106,7 @@ func meeting(p subject, vault string, now time.Time) string {
 	if _, tag, ok := strings.Cut(u, "tag:"); ok && len(words(tag)) > 0 {
 		names[words(tag)[0]] = true
 	}
-	src, err := os.ReadFile(journalPage(vault, now)) //nolint:gosec // the vault's own journal page
+	src, err := os.ReadFile(journalPage(vault, now))
 	if err != nil || len(names) == 0 {
 		return ""
 	}
@@ -114,7 +114,7 @@ func meeting(p subject, vault string, now time.Time) string {
 	block, _, _ = strings.Cut(block, "<!-- /brief -->")
 	for line := range strings.Lines(block) {
 		m := scheduleLine.FindStringSubmatch(strings.TrimSpace(line))
-		if m == nil || strings.HasPrefix(m[2], "*") || strings.TrimSuffix(strings.Fields(m[2])[0], ":") == "Prep" {
+		if len(m) < 3 || strings.HasPrefix(m[2], "*") || strings.TrimSuffix(strings.Fields(m[2])[0], ":") == "Prep" {
 			continue
 		}
 		text := wikilink.ReplaceAllString(m[2], "$1")
