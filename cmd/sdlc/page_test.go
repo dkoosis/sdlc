@@ -118,6 +118,7 @@ func TestFirstSentence(t *testing.T) {
 		{"dk met J. Smith on the draft. Then more.", "dk met J. Smith on the draft."},
 		{"due 11-10. then Acme signs. Then more.", "due 11-10. then Acme signs."},
 		{"wait for e.g. the logo. Then more.", "wait for e.g. the logo."},
+		{"the vote was 3. They answer Friday.", "the vote was 3."},
 		{"see [the brief. v2](https://x.example/a. b) first. Then more.", "see [the brief. v2](https://x.example/a. b) first."},
 		{"see [[notes/a. b|the notes. v2]] first. Then more.", "see [[notes/a. b|the notes. v2]] first."},
 	} {

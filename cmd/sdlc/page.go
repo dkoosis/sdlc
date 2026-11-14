@@ -219,7 +219,8 @@ var mdLink = regexp.MustCompile(`\[[^\]]*\]\([^)]*\)`)
 // firstSentence is text up to the first period before a space, or all of
 // it: a line cut short misleads, and a long one is only skimmed. A period
 // inside a link does not end a sentence, nor one after a single letter
-// ("e.g.", "J."), nor one after a number ("#565", "11-10") unless the next
+// ("e.g.", "J."; a label, "Plan B.", cannot be told from an initial, and
+// the line then runs on whole), nor one after a number ("#565", "11-10") unless the next
 // word, its markdown aside ("**Next**"), starts with a capital.
 func firstSentence(text string) string {
 	links := append(mdLink.FindAllStringIndex(text, -1), wikilink.FindAllStringIndex(text, -1)...)
@@ -229,7 +230,8 @@ func firstSentence(text string) string {
 		}
 		word := text[strings.LastIndexAny(text[:i], " .")+1 : i]
 		next, _ := utf8.DecodeRuneInString(strings.TrimLeft(text[i+1:], " *_[`"))
-		if utf8.RuneCountInString(word) == 1 || (strings.Trim(word, "#0123456789-/,:") == "" && !unicode.IsUpper(next)) {
+		only, size := utf8.DecodeRuneInString(word)
+		if (size == len(word) && unicode.IsLetter(only)) || (strings.Trim(word, "#0123456789-/,:") == "" && !unicode.IsUpper(next)) {
 			continue
 		}
 		return text[:i+1]
@@ -263,7 +265,13 @@ func pageHook(ctx context.Context, vault string, out io.Writer) error {
 	if !ok {
 		return nil
 	}
-	recap := lastRecap(transcripts(os.Getenv("HOME"), dir), session(os.Stdin)) // the session's own recaps are not shown
+	found := make(chan string, 1)
+	go func() { found <- lastRecap(transcripts(os.Getenv("HOME"), dir), session(os.Stdin)) }() // the session's own recaps are not shown
+	var recap string
+	select {
+	case recap = <-found:
+	case <-ctx.Done(): // a long scan costs the recap, not the banner: the Standing line stands in
+	}
 	day := meeting(p, vault, time.Now())
 	return writeHook(out, "\n"+pageBanner(p, recap, vault, day, bannerStyle(), termWidth(ctx)), pageBanner(p, recap, vault, day, plain, 80)+pageNotes(p, vault))
 }
