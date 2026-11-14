@@ -207,9 +207,5 @@ func goal(desc string) string {
 			para = append(para, line)
 		}
 	}
-	text := strings.Join(para, " ")
-	if i := strings.Index(text, ". "); i >= 0 {
-		text = text[:i+1]
-	}
-	return text
+	return firstSentence(strings.Join(para, " "))
 }

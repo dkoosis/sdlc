@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
 // subject is the subject a folder belongs to, as mnemd page-lines reads
@@ -187,28 +188,55 @@ func linked(l dated, page, vault string, st style) string {
 	return s
 }
 
-// standing is the line dk sees in place of a recap when there is none:
-// the first sentence of the Standing line of root's page, "Standing
-// (11-12): the freeze is over.", or "" when it has none or mnemd does not
-// answer within sourceWait, so the banner goes on without it. Its links
-// are drawn in st (linked).
+// standing is standingLine of root's page, or "" when mnemd does not
+// answer within sourceWait, so the banner goes on without it.
 func standing(ctx context.Context, root, vault string, st style) string {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	p, _ := readPage(ctx, root)
+	return standingLine(p, vault, st)
+}
+
+// standingLine is the line dk sees in place of a recap when there is none:
+// the first sentence of p's Standing line, its links drawn in st (linked),
+// "Standing (11-12): the freeze is over.", or "" when it has none.
+func standingLine(p subject, vault string, st style) string {
 	line := p.Standing
-	line.Text = strings.TrimSpace(line.Text)
+	line.Text = firstSentence(strings.TrimSpace(line.Text))
 	if line.Text == "" {
 		return ""
-	}
-	if i := strings.Index(line.Text, ". "); i >= 0 {
-		line.Text = line.Text[:i+1]
 	}
 	head := "Standing"
 	if d, err := time.Parse(time.DateOnly, line.Date); err == nil {
 		head += " (" + d.Format("01-02") + ")"
 	}
 	return head + ": " + linked(line, p.Path, vault, st)
+}
+
+// mdLink is a markdown link, [text](address).
+var mdLink = regexp.MustCompile(`\[[^\]]*\]\([^)]*\)`)
+
+// firstSentence is text up to the first period before a space, or all of
+// it: a line cut short misleads, and a long one is only skimmed. A period
+// inside a link does not end a sentence, nor one after a single letter
+// ("e.g.", "J."; a label, "Plan B.", cannot be told from an initial, and
+// the line then runs on whole), nor one after a number ("#565", "11-10") unless the next
+// word, its markdown aside ("**Next**"), starts with a capital.
+func firstSentence(text string) string {
+	links := append(mdLink.FindAllStringIndex(text, -1), wikilink.FindAllStringIndex(text, -1)...)
+	for i := 0; i+1 < len(text); i++ {
+		if text[i] != '.' || text[i+1] != ' ' || slices.ContainsFunc(links, func(l []int) bool { return l[0] <= i && i < l[1] }) {
+			continue
+		}
+		word := text[strings.LastIndexAny(text[:i], " .")+1 : i]
+		next, _ := utf8.DecodeRuneInString(strings.TrimLeft(text[i+1:], " *_[`"))
+		only, size := utf8.DecodeRuneInString(word)
+		if (size == len(word) && unicode.IsLetter(only)) || (strings.Trim(word, "#0123456789-/,:") == "" && !unicode.IsUpper(next)) {
+			continue
+		}
+		return text[:i+1]
+	}
+	return text
 }
 
 // readPage is dir's page, or false when it has none, or mnemd cannot
@@ -224,7 +252,8 @@ func readPage(ctx context.Context, dir string) (subject, bool) {
 
 // pageHook is the SessionStart hook in a folder bd does not track: its
 // page's ★ and Next line, or nothing when it has no page (R47, R49), and
-// for the context its notes (pageNotes).
+// for the context its notes (pageNotes). Where the work stands is the
+// folder's last recap, as in a repo, else the page's Standing line (R51).
 func pageHook(ctx context.Context, vault string, out io.Writer) error {
 	dir, err := os.Getwd()
 	if err != nil {
@@ -236,8 +265,15 @@ func pageHook(ctx context.Context, vault string, out io.Writer) error {
 	if !ok {
 		return nil
 	}
+	found := make(chan string, 1)
+	go func() { found <- lastRecap(transcripts(os.Getenv("HOME"), dir), session(os.Stdin)) }() // the session's own recaps are not shown
+	var recap string
+	select {
+	case recap = <-found:
+	case <-ctx.Done(): // a long scan costs the recap, not the banner: the Standing line stands in
+	}
 	day := meeting(p, vault, time.Now())
-	return writeHook(out, "\n"+pageBanner(p, vault, day, bannerStyle(), termWidth(ctx)), pageBanner(p, vault, day, plain, 80)+pageNotes(p, vault))
+	return writeHook(out, "\n"+pageBanner(p, recap, vault, day, bannerStyle(), termWidth(ctx)), pageBanner(p, recap, vault, day, plain, 80)+pageNotes(p, vault))
 }
 
 // pageNotes is what the session's context gets from the page beside the
@@ -261,19 +297,27 @@ func pageNotes(p subject, vault string) string {
 }
 
 // pageBanner is the page's ★, linked to it, or north star missing! when
-// mnemd hands over no star, and its Next line in R47's one
+// mnemd hands over no star; under it, dimmed, where the work stands: recap,
+// the folder's last, or with none the page's Standing line (standingLine);
+// and its Next line in R47's one
 // line, "▶ page · Next line of 11-10  →  send Acme the draft": no stage is
 // read from a page, so the facts name the page and the line's date, and
 // the step is the line, its links drawn in st (linked). Under it, the Todo
 // line (todoLine), with day, today's meeting for the page's client
 // (meeting).
-func pageBanner(p subject, vault, day string, st style, width int) string {
+func pageBanner(p subject, recap, vault, day string, st style, width int) string {
 	var b strings.Builder
 	star := link{text: p.Star.Text, url: nugLink(p.Path)}
 	if star.text == "" {
 		star.text = starMissing.text // the gap is dk's to see, and the link opens the page to fill it
 	}
 	b.WriteString(starBar(star, st, width))
+	if recap == noRecap {
+		recap = standingLine(p, vault, st)
+	}
+	if recap != "" {
+		b.WriteString(st.dim(indented(recap, width)) + "\n")
+	}
 	if p.Next.Text != "" {
 		facts := "Next line"
 		if d, err := time.Parse(time.DateOnly, p.Next.Date); err == nil {
