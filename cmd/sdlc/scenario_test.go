@@ -1052,7 +1052,7 @@ func TestScenarioBeadPRInAnotherRepo(t *testing.T) {
 	if got, _ := w.sdlc("", "sweep"); !strings.HasSuffix(got, "no bead left to build") || exists(w.dir+"/built") {
 		t.Errorf("the next sweep built a bead whose PR is open in another repo:\n%s", got)
 	}
-	if got, err := w.start(); err != nil || !strings.Contains(got, "1 in review · 0 to build") || !strings.Contains(got, "wait for plugins#12: fix: x") {
+	if got, err := w.start(); err != nil || !strings.Contains(got, "1 in review · 0 to build") || !strings.Contains(strings.Join(strings.Fields(got), " "), "wait for plugins#12: fix: x") { // the ▶ line wraps under its facts
 		t.Errorf("the banner would build a bead whose PR is open in another repo: %v\n%s", err, got)
 	}
 

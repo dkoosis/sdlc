@@ -67,8 +67,8 @@ const sweepMerge = "merge"
 
 // waitRules is the one table the banner, waits and the sweep read.
 var waitRules = [...]waitRule{
-	onNothing: {sweep: sweepMerge, title: true, step: func(p pr, n string, _ bot, _ string) step {
-		return step{stage: stageShip, do: "merge #" + n + ": sdlc merge " + n, why: "#" + n + " is green, no review pending" + snipeNote(p)}
+	onNothing: {sweep: sweepMerge, title: true, step: func(_ pr, n string, _ bot, _ string) step {
+		return step{stage: stageShip, do: "merge #" + n + ": sdlc merge " + n, why: "#" + n + " is green, no review pending"}
 	}},
 	// the sweep's merge runs the replay first, and merges on a met reading (replayGate)
 	onReplay: {sweep: sweepMerge, step: func(p pr, n string, _ bot, _ string) step {
