@@ -166,21 +166,27 @@ func plural(n int, thing string) string {
 
 // repoStatus says where the repo stands, changing nothing: first the
 // running sweep's bead, its step and how long it has run, in one line;
-// then each bead still to build, ready and not waiting on dk, with no PR
-// open; then each open PR.
+// then each bead still to build, ready and not waiting on dk (its own
+// label or an open needs-dk bead under it), with no PR open; then each
+// open PR.
 func repoStatus(ctx context.Context, bs beads, out io.Writer) error {
 	var open []pr
 	if err := ghJSON(ctx, &open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,title,headRefName,body"); err != nil {
 		return err
 	}
 	lines := []string{sweepLine(ctx)}
-	byID := indexBeads(bs.all)
+	byID, dkChild := indexBeads(bs.all), map[string]bool{}
+	for i := range bs.all {
+		if needsDK(bs.all[i]) && bs.all[i].Status != statusClosed {
+			dkChild[bs.all[i].Parent] = true
+		}
+	}
 	for i := range bs.ready {
 		b, ok := byID[bs.ready[i].ID]
 		if !ok {
 			b = bs.ready[i]
 		}
-		if b.Type == typeEpic || needsDK(b) || needsWords(b) || prFor(open, b.ID) != nil {
+		if b.Type == typeEpic || needsDK(b) || needsWords(b) || dkChild[b.ID] || prFor(open, b.ID) != nil {
 			continue
 		}
 		lines = append(lines, "to build: "+b.ID+" "+b.Title)
