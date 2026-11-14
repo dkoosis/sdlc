@@ -4890,15 +4890,41 @@ func TestScenarioOutcomes(t *testing.T) {
 	}
 }
 
-// --vault names the vault: a session at its root opens on dk's daily brief.
+// A session at the vault root gets its banner by the rule any folder does:
+// the ★ from the root's page and the same parts as away from the vault, and
+// the context gets the daily brief instruction as the page's Read first link,
+// a file under the vault (R12, sdlc-e940.8).
 func TestScenarioVaultOpensOnDailyBrief(t *testing.T) {
 	w := newWorld(t)
-	const brief = "Before anything else, read projects/dk/daily-brief.md"
-	if got, err := w.sdlc("", "--hook", "--vault", w.work); err != nil || !strings.Contains(got, brief) {
-		t.Errorf("at the vault's root: got %v\n%s", err, got)
+	w.write("north-star.md", "---\nkind: project/north-star\nproject: other\n---\n★ **not the vault's**\n")
+	w.write("pages"+w.work+".json", `{"id":"ddd444ddd444","path":"`+w.work+`/_index.md","star":{"text":"dk's day starts on its brief"},`+
+		`"readFirst":[{"text":"the daily brief","target":"projects/dk/daily-brief.md"}]}`)
+	hook := func(vault string) (shown, agent string) {
+		t.Helper()
+		out, err := w.sdlc("", "--hook", "--vault", vault)
+		var h struct {
+			SystemMessage      string `json:"systemMessage"`
+			HookSpecificOutput struct {
+				AdditionalContext string `json:"additionalContext"`
+			} `json:"hookSpecificOutput"`
+		}
+		if err == nil {
+			err = json.Unmarshal([]byte(out), &h)
+		}
+		if err != nil {
+			t.Fatalf("--vault %s: %v\n%s", vault, err, out)
+		}
+		return escapes.ReplaceAllString(h.SystemMessage, ""), h.HookSpecificOutput.AdditionalContext
 	}
-	if got, err := w.sdlc("", "--hook", "--vault", w.dir); err != nil || strings.Contains(got, brief) {
-		t.Errorf("away from the vault: got %v\n%s", err, got)
+	shown, agent := hook(w.work)
+	if !strings.Contains(shown, "★ dk's day starts on its brief") || !strings.Contains(shown, "▶ ") {
+		t.Errorf("at the vault's root: want the page's ★ and the ▶ line any folder gets:\n%s", shown)
+	}
+	if away, _ := hook(w.dir); away != shown {
+		t.Errorf("at the vault's root dk sees another shape than away from it:\n%s\naway:\n%s", shown, away)
+	}
+	if want := "- the daily brief: " + w.work + "/projects/dk/daily-brief.md\n"; !strings.Contains(agent, want) || strings.Contains(shown, "daily-brief") {
+		t.Errorf("at the vault's root: want %q in the context only:\n%s\ncontext:\n%s", want, shown, agent)
 	}
 }
 

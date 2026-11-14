@@ -39,7 +39,7 @@ type CLI struct {
 	Version  kong.VersionFlag `help:"Print the version and exit."`
 	Hook     bool             `help:"Print the report as SessionStart hook JSON."`
 	Outcomes bool             `help:"Print whether changes hold, review is worth its cost and dk's attention is spent well: rework on the last 50 merged PRs, each reviewer's findings and escapes, and each North Star measure over the last 30 days and the 30 before."`
-	Vault    string           `help:"The vault; a session at its root opens on dk's daily brief." env:"SDLC_VAULT" default:"~/nugbases/dk" type:"path"`
+	Vault    string           `help:"The vault, under which a page's Read first links name their files." env:"SDLC_VAULT" default:"~/nugbases/dk" type:"path"`
 }
 
 // version is stamped by the Makefile (-X main.version).
@@ -157,17 +157,11 @@ func hook(out io.Writer, wait time.Duration, report func() (shown, agent string,
 }
 
 // reports is the banner dk sees, short at session start and whole on
-// demand, and the plain one, with the daily brief's instruction at the
-// vault root and the page's notes (pageNotes), that goes into the session's
-// context.
+// demand, and the plain one, with the page's notes (pageNotes), that goes
+// into the session's context. The vault root gets them by the same rule:
+// its page carries the ★ and the daily brief as a Read first link (R12).
 func reports(ctx context.Context, cli CLI, root string) (shown, agent string, err error) {
-	var star link
-	var page string
-	if isVault(cli.Vault, root) {
-		star, page = dailyBrief(cli.Vault, time.Now())
-	} else {
-		star = northStar(ctx, root)
-	}
+	star := northStar(ctx, root)
 	// the recap and the width need nothing from report, so they read beside it
 	recap, width := make(chan string, 1), make(chan int, 1)
 	go func() {
@@ -187,15 +181,12 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 	}
 	v.repo = root
 	v.recap = <-recap
-	if page != "" {
-		v.next, v.then = step{}, step{} // the morning is dk's, not bd's
-	}
 	if cli.Hook {
 		if note := fileRules(ctx, cli.Vault); note != "" {
 			v.aside = append(v.aside, note)
 		}
 	}
-	agent = banner(v, plain, 80) + skillNote(v.next) + page
+	agent = banner(v, plain, 80) + skillNote(v.next)
 	agent += <-notes
 	if cli.Hook {
 		if v.recap == noRecap {
@@ -206,32 +197,6 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 		shown = banner(v, bannerStyle(), <-width)
 	}
 	return shown, agent, nil
-}
-
-// isVault reports whether the checkout is the vault itself: a session
-// opened there is a day's start, not a repo's.
-func isVault(vault, root string) bool {
-	a, err1 := os.Stat(vault)
-	b, err2 := os.Stat(root)
-	return err1 == nil && err2 == nil && os.SameFile(a, b)
-}
-
-// dailyBrief is the ★ line for a session at the vault root, linked to
-// today's journal page, and the instruction that opens the morning by
-// dk's spec, projects/dk/daily-brief.md.
-func dailyBrief(vault string, now time.Time) (star link, say string) {
-	page := filepath.Join(vault, "journal", now.Format("2006/2006-01-02")+".md")
-	star = link{text: "dk: daily brief", url: nugLink(page)}
-	say = "\nBefore anything else, read projects/dk/daily-brief.md. Then open the morning with today's page and step 1 of that spec."
-	switch id := frontmatter(page)["id"]; {
-	case !exists(page):
-		say += " Today's page is missing; say so. Once it is built, name it by its nug id in plain prose, so glance links it."
-	case id == "":
-		say += " Today's page, " + page + ", has no nug id yet; name it by its id once mnemd gives it one."
-	default:
-		say += " Name the page as nug " + id + ", the id in plain prose: glance links it. ✗ backticks around the id (glance skips code), ✗ a markdown obsidian:// link (the terminal does not open it)."
-	}
-	return star, say + "\n"
 }
 
 // link is text the banner draws as a terminal hyperlink (OSC 8) to url,
@@ -559,28 +524,4 @@ func write(out io.Writer, s string) error {
 		return fmt.Errorf("write: %w", err)
 	}
 	return nil
-}
-
-// frontmatter is the key: value lines between a note's opening --- lines,
-// quotes trimmed; empty when the note is missing or has none.
-func frontmatter(path string) map[string]string {
-	fm := map[string]string{}
-	src, err := os.ReadFile(path)
-	if err != nil {
-		return fm
-	}
-	rest, ok := strings.CutPrefix(string(src), "---\n")
-	if !ok {
-		return fm
-	}
-	for line := range strings.Lines(rest) {
-		line = strings.TrimSpace(line)
-		if line == "---" {
-			break
-		}
-		if k, v, ok := strings.Cut(line, ":"); ok {
-			fm[k] = strings.Trim(strings.TrimSpace(v), `'"`)
-		}
-	}
-	return fm
 }

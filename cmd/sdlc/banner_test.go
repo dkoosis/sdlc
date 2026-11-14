@@ -210,8 +210,6 @@ func TestHookTimesOut(t *testing.T) {
 	}
 }
 
-// At the vault root the ★ line links today's journal page and the hook
-// tells the agent to read the daily brief spec first; a missing page is said.
 // A nug link goes through strand's /nug route, under $STRAND_URL when it is set.
 func TestNugLink(t *testing.T) {
 	t.Setenv("STRAND_URL", "")
