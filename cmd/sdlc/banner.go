@@ -355,7 +355,7 @@ var osc8 = regexp.MustCompile("\x1b]8;;[^\a]*\a")
 func fields(s string) []string {
 	var out []string
 	open := false
-	for _, f := range strings.Fields(s) {
+	for f := range strings.FieldsSeq(s) {
 		if open {
 			out[len(out)-1] += " " + f
 		} else {
