@@ -850,6 +850,9 @@ func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bo
 // PR's new head.
 var checksWait = 2 * time.Minute
 
+// checkRun is one check as gh pr checks --json gives it.
+type checkRun struct{ Name, Bucket string }
+
 // watchChecks waits for PR n's CI to finish, asking GitHub every 10s, as gh
 // pr checks --watch does. sdlc's own statuses (sdlc/review, sdlc/gate) are not
 // CI: a gate left pending for a finding would hold the watch forever. Right
@@ -859,17 +862,17 @@ var checksWait = 2 * time.Minute
 func watchChecks(ctx context.Context, n string) {
 	stop := time.Now().Add(checksWait)
 	for {
-		var checks []struct{ Name, Bucket string }
+		var checks []checkRun
 		err := ghJSON(ctx, &checks, "pr", "checks", n, "--json", "name,bucket")
 		//nolint:gocritic // gh reports no checks only as text; it has no typed error
 		if err != nil && !strings.Contains(err.Error(), "no checks reported") {
 			return // the read after says what CI said
 		}
-		checks = slices.DeleteFunc(checks, func(c struct{ Name, Bucket string }) bool { return strings.HasPrefix(c.Name, "sdlc/") })
+		checks = slices.DeleteFunc(checks, func(c checkRun) bool { return strings.HasPrefix(c.Name, "sdlc/") })
 		switch {
 		case len(checks) == 0 && time.Now().After(stop):
 			return
-		case len(checks) > 0 && !slices.ContainsFunc(checks, func(c struct{ Name, Bucket string }) bool { return c.Bucket == "pending" }):
+		case len(checks) > 0 && !slices.ContainsFunc(checks, func(c checkRun) bool { return c.Bucket == "pending" }):
 			return
 		}
 		wait := 10 * time.Second
