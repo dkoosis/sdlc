@@ -202,7 +202,7 @@ func newWorld(t *testing.T) *world {
 		"XDG_STATE_HOME="+dir+"/state", "XDG_CONFIG_HOME="+dir+"/config", "CLAUDE_CONFIG_DIR="+dir+"/claude", "SDLC_VAULT="+dir+"/vault",
 		"NO_COLOR=1", "GIT_CONFIG_GLOBAL="+gitConfig, "GIT_CONFIG_NOSYSTEM=1", "SDLC_HEADLESS=", "CLAUDE_CODE_ENTRYPOINT=cli",
 		"CLAUDE_CODE_SESSION_ID=", "CODEX_THREAD_ID=", // a test names its session; the one running the tests is not it
-		"COLUMNS=126") // the banner is as wide on CI, which has no terminal, as here; a test may set its own
+		"COLUMNS=200") // the banner is as wide on CI, which has no terminal, as here; a test may set its own
 	for name, script := range fakes {
 		w.script(name, script)
 	}
