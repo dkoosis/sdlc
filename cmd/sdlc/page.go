@@ -53,12 +53,21 @@ const owedFresh = 36 * time.Hour
 // waits on dk or the count was not read, and then, when the page has a
 // Tasks line to count, why, for the context.
 func todo(p subject, now time.Time) (line link, note string) {
-	c := p.OwedCount
-	if c == nil {
-		if p.Tasks.Text == "" {
-			return link{}, ""
+	tag := ""
+	for _, l := range p.Tasks.Links { // the link mnemd counts: the first that names a tag
+		if u, err := url.PathUnescape(l.Target); err == nil && strings.Contains(u, "tag:") {
+			tag = l.Target
+			break
 		}
-		return link{}, "Todo line left out: mnemd page-lines read no RTM count for the page's Tasks line, which needs an RTM link that names a tag.\n"
+	}
+	c := p.OwedCount
+	switch {
+	case c == nil && p.Tasks.Text == "":
+		return link{}, ""
+	case c == nil && tag == "":
+		return link{}, "Todo line left out: the page's Tasks line has no RTM link that names a tag, so mnemd page-lines read no count.\n"
+	case c == nil:
+		return link{}, "Todo line left out: mnemd page-lines read no RTM count; RTM's feed nug or rtm-nightly's stamp could not be read.\n"
 	}
 	at, err := time.Parse(time.RFC3339, c.AsOf)
 	switch {
@@ -69,14 +78,7 @@ func todo(p subject, now time.Time) (line link, note string) {
 	case c.Count == 0:
 		return link{}, ""
 	}
-	line.text = "Todo: " + strconv.Itoa(c.Count)
-	for _, l := range p.Tasks.Links { // the link mnemd counted: the first that names a tag
-		if u, err := url.PathUnescape(l.Target); err == nil && strings.Contains(u, "tag:") {
-			line.url = l.Target
-			break
-		}
-	}
-	return line, ""
+	return link{text: "Todo: " + strconv.Itoa(c.Count), url: tag}, ""
 }
 
 // dated is a page's line and the date it was written.

@@ -650,11 +650,15 @@ func TestScenarioBannerFromPage(t *testing.T) {
 	for _, c := range []struct{ name, owed, line, note string }{
 		{"two open tasks", `"count":2,"tag":"+acme","asOf":"` + time.Now().Add(-35*time.Hour).UTC().Format(time.RFC3339) + `"`, "send Acme the draft\n  Todo: 2\n", ""},
 		{"no open task", `"count":0,"tag":"+acme","asOf":"` + time.Now().UTC().Format(time.RFC3339) + `"`, "", ""},
-		{"no count", "", "", "Todo line left out: mnemd page-lines read no RTM count"},
+		{"no count", "", "", "Todo line left out: mnemd page-lines read no RTM count; RTM's feed nug"},
+		{"no tag", "", "", "Todo line left out: the page's Tasks line has no RTM link that names a tag"},
 	} {
 		page := strings.Replace(acme, `"count":2,"tag":"+acme","asOf":"2026-11-01T12:00:00Z"`, c.owed, 1)
 		if c.owed == "" {
 			page = strings.Replace(acme, `,"owedCount":{"count":2,"tag":"+acme","asOf":"2026-11-01T12:00:00Z"}`, "", 1)
+		}
+		if c.name == "no tag" {
+			page = strings.ReplaceAll(page, "#search/tag%3A%2Bacme", "#list/1")
 		}
 		w.write("pages"+folder+".json", page)
 		shown, agent, _ := hook(folder)
