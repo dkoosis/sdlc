@@ -606,8 +606,8 @@ func TestScenarioBannerStart(t *testing.T) {
 	}
 }
 
-// A session in a folder bd does not track gets its page's banner (R47,
-// R49): the ★ and the Next line, its date where a repo's stage goes, from
+// A session in a folder bd does not track gets its page's banner (R52,
+// R54): the ★ and the Next line, its date where a repo's stage goes, from
 // what mnemd page-lines answers there. A nugbase folder answers from the
 // page two folders up and a repo from its twin's; a folder with no page,
 // or a headless session, prints nothing (sdlc-e940.1). Under the ▶ line,
@@ -653,7 +653,7 @@ func TestScenarioBannerFromPage(t *testing.T) {
 		t.Errorf("a page has no stage:\n%s", shown)
 	}
 	// the context, not dk's banner, gets the page's read-first links, each a
-	// file under the vault, and what dk owes (R50)
+	// file under the vault, and what dk owes (R55)
 	if !strings.HasSuffix(agent, acmeNotes(w.dir+"/vault")) || strings.Contains(shown, "Read first") || strings.Contains(shown, "logo") {
 		t.Errorf("a page with a Before you act section: want its links and Owed line in context only:\n%s\ncontext:\n%s", shown, agent)
 	}
@@ -4455,7 +4455,7 @@ func TestScenarioBannerAsideForAgent(t *testing.T) {
 	w.must(w.dir+"/held", "git", "commit", "-q", "--allow-empty", "-m", "built, not shipped")
 	bot := "cubic benched until 2999-10-23 (monthly limit): it resumes then, or sooner with flex capacity or credits on its plan at https://www.cubic.dev/settings/billing"
 	held := "Not shipped: " + w.dir + "/held on held"
-	// the repo's page has read-first links: the context gets the whole report, then them (R50)
+	// the repo's page has read-first links: the context gets the whole report, then them (R55)
 	w.write("pages"+w.work+".json", fmt.Sprintf(acmeLines, w.dir+"/vault/projects/acme/_index.md"))
 	ago := regexp.MustCompile(`last commit [^.]* ago`) // the clock moves between the two runs
 	for _, at := range []string{"first", "again"} {
