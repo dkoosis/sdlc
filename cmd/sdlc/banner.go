@@ -79,9 +79,9 @@ func bannerStyle() style {
 // main, and its counts that are not zero; ◇ each other open PR, with how
 // long it has been open; ! each
 // source that could not answer,
-// dimmed; ▶ the next step and ▶ the second, when there is one (stepLines).
-// Each bead ID links to it in strand and each PR number to it on GitHub.
-// The glyphs carry the layout when color does not.
+// dimmed; ▶ the next step and ▶ the second, when there is one (stepLines);
+// and the Todo line (todoLine). Each bead ID links to it in strand and each
+// PR number to it on GitHub. The glyphs carry the layout when color does not.
 func banner(v view, st style, width int) string {
 	var b strings.Builder
 	if v.stale != "" {
@@ -142,7 +142,7 @@ func banner(v view, st style, width int) string {
 	if v.next.do != "" {
 		b.WriteString("\n")
 	}
-	b.WriteString(stepLines(v, st, width))
+	b.WriteString(stepLines(v, st, width) + todoLine(v.todo, st))
 	return b.String()
 }
 
@@ -153,7 +153,8 @@ func banner(v view, st style, width int) string {
 // and leftovers (aside); and the ▶ lines (stepLines). The epic, branch and
 // PR lines stay in the whole report, which the session's context gets and
 // bare sdlc prints, so dk's attention goes to the goal and the step. A part
-// with nothing to say is left out.
+// with nothing to say is left out. Under the ▶ lines, the Todo line
+// (todoLine).
 func short(v view, st style, width int) string {
 	var b strings.Builder
 	b.WriteString(starBar(v.star, st, width))
@@ -171,7 +172,21 @@ func short(v view, st style, width int) string {
 		}
 		b.WriteString(st.dim(clip("! "+notes[0], width-len(count))+count) + "\n")
 	}
-	return b.String() + stepLines(v, st, width)
+	return b.String() + stepLines(v, st, width) + todoLine(v.todo, st)
+}
+
+// todoLine is the line under the ▶ lines, "  Todo: 2", linked to the
+// subject's open tasks in RTM (todo), so dk sees what waits on him: its
+// parts joined by " · ", or "" when it has none.
+func todoLine(todo link, st style) string {
+	var parts []string
+	if todo.text != "" {
+		parts = append(parts, st.link(todo.url, todo.text))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "  " + strings.Join(parts, " · ") + "\n"
 }
 
 // stepLines is a ▶ line for the next step and one for the second, when

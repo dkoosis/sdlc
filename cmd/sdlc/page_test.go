@@ -15,11 +15,16 @@ import (
 // The pages the scenarios' mnemd answers with, as the real mnemd page-lines
 // prints them for acmeIndex and twinIndex, a %s for the page's path.
 const (
-	acmeIndex = "---\nid: abc123abc123\n---\n# Acme\n★ Acme ships its draft\n\n## Now\n- **Next** (2026-11-10): send Acme the draft\n- **Owed by dk** (2026-11-09): the logo files\n\n" +
+	acmeIndex = "---\nid: abc123abc123\n---\n# Acme\n★ Acme ships its draft\n\n## Now\n- **Next** (2026-11-10): send Acme the draft\n- **Owed by dk** (2026-11-09): the logo files\n" +
+		"- **Tasks**: what dk owes is in [RTM under +acme](https://www.rememberthemilk.com/app/#search/tag%3A%2Bacme).\n\n" +
 		"## Before you act\n- **Read first**: [the brief](projects/acme/brief.md), then [[projects/acme/people#Roles|who is who]], [the board](https://example.com/b) and [the scope](#Scope).\n"
 	acmeLines = `{"id":"abc123abc123","path":"%s","star":{"text":"Acme ships its draft"},"next":{"date":"2026-11-10","text":"send Acme the draft"},` +
 		`"owed":{"date":"2026-11-09","text":"the logo files"},"readFirst":[{"text":"the brief","target":"projects/acme/brief.md"},` +
-		`{"text":"who is who","target":"projects/acme/people#Roles"},{"text":"the board","target":"https://example.com/b"},{"text":"the scope","target":"#Scope"}]}`
+		`{"text":"who is who","target":"projects/acme/people#Roles"},{"text":"the board","target":"https://example.com/b"},{"text":"the scope","target":"#Scope"}],` +
+		`"tasks":{"text":"what dk owes is in [RTM under +acme](https://www.rememberthemilk.com/app/#search/tag%%3A%%2Bacme).","links":[{"text":"RTM under +acme","target":"https://www.rememberthemilk.com/app/#search/tag%%3A%%2Bacme"}]},` +
+		`"owedCount":{"count":2,"tag":"+acme","asOf":"2026-11-01T12:00:00Z"}}`
+	// RTM's feed, as rtm-feed writes it: two open +acme tasks, one waiting, one not acme's
+	rtmFeed   = "---\nid: bdd93fe3e208\nkind: log\n---\n# dk's open RTM tasks\n\n- send the logo; tags: +acme\n- book the call; tags: +acme, -work\n- Acme's reply; tags: +acme, waiting\n- other; tags: +other\n"
 	twinIndex = "---\nid: def456def456\n---\n# App\n★ the app twin star\n"
 	twinLines = `{"id":"def456def456","path":"%s","star":{"text":"the app twin star"}}`
 	// a page not yet rewritten has a Goal bullet for its star; one with neither has none
@@ -38,7 +43,9 @@ const (
 // its star, and one with neither gets no star, and an empty page its path.
 // A page's Owed by dk line and its Read first links, a wikilink's target
 // with no .md and with its heading, and a link to a heading on the page
-// itself, come whole. CI installs no mnemd, so there it is skipped.
+// itself, come whole, and its Tasks line with how many open tasks its RTM
+// tag holds in RTM's feed, waiting ones left out, as of the feed's stamp.
+// CI installs no mnemd, so there it is skipped.
 func TestPageLinesContract(t *testing.T) {
 	mnemd, err := exec.LookPath("mnemd")
 	if err != nil {
@@ -53,6 +60,11 @@ func TestPageLinesContract(t *testing.T) {
 		must(t, os.MkdirAll(d, 0o755))
 	}
 	must(t, os.WriteFile(acme, []byte(acmeIndex), 0o644))
+	cache := dir + "/cache"
+	must(t, os.MkdirAll(vault+"/logs/feeds", 0o755))
+	must(t, os.MkdirAll(cache, 0o755))
+	must(t, os.WriteFile(vault+"/logs/feeds/rtm-open-tasks.md", []byte(rtmFeed), 0o644))
+	must(t, os.WriteFile(cache+"/rtm-feed-last-ok", []byte("2026-11-01T12:00:00Z\n"), 0o644))
 	must(t, os.WriteFile(twin, []byte(twinIndex), 0o644))
 	goalPage, barePage, emptyPage := vault+"/projects/goal/_index.md", vault+"/projects/nostar/_index.md", vault+"/projects/empty/_index.md"
 	for page, src := range map[string]string{goalPage: goalBulletIndex, barePage: bareIndex, emptyPage: emptyIndex} {
@@ -69,7 +81,7 @@ func TestPageLinesContract(t *testing.T) {
 		{filepath.Dir(emptyPage), fmt.Sprintf(emptyLines, emptyPage)},
 	} {
 		cmd := exec.Command(mnemd, "page-lines", "--", c.folder)
-		cmd.Env = append(os.Environ(), "MNEMD_NUGBASE="+vault, "MNEMD_PROJECTS="+code)
+		cmd.Env = append(os.Environ(), "MNEMD_NUGBASE="+vault, "MNEMD_PROJECTS="+code, "MNEMD_CACHE_DIR="+cache)
 		out, err := cmd.Output()
 		var got, want subject
 		if err == nil {
