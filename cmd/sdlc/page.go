@@ -8,9 +8,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // subject is the subject a folder belongs to, as mnemd page-lines reads
@@ -53,13 +56,7 @@ const owedFresh = 36 * time.Hour
 // waits on dk or the count was not read, and then, when the page has a
 // Tasks line to count, why, for the context.
 func todo(p subject, now time.Time) (line link, note string) {
-	tag := ""
-	for _, l := range p.Tasks.Links { // the link mnemd counts: the first that names a tag
-		if u, err := url.PathUnescape(l.Target); err == nil && strings.Contains(u, "tag:") {
-			tag = l.Target
-			break
-		}
-	}
+	tag := rtmLink(p)
 	c := p.OwedCount
 	switch {
 	case c == nil && p.Tasks.Text == "":
@@ -79,6 +76,66 @@ func todo(p subject, now time.Time) (line link, note string) {
 		return link{}, ""
 	}
 	return link{text: "Todo: " + strconv.Itoa(c.Count), url: tag}, ""
+}
+
+// rtmLink is the link on p's Tasks line that mnemd counts: the first
+// whose address names an RTM tag, or "".
+func rtmLink(p subject) string {
+	for _, l := range p.Tasks.Links {
+		if u, err := url.PathUnescape(l.Target); err == nil && strings.Contains(u, "tag:") {
+			return l.Target
+		}
+	}
+	return ""
+}
+
+// meeting is the first line of today's Schedule, on the vault's journal
+// page, that names p's client, "14:00 Check-in with Acme", or "" when none
+// does or the page is missing. A line names the client when one of its
+// words is the client's folder under projects/ or the RTM tag on p's Tasks
+// line: names the page already gives, so a title that names the client
+// some other way is left out, not guessed at. A Prep line and an italic
+// line (Sunrise) are not meetings. Wikilinks show their text and #tags are
+// dropped.
+func meeting(p subject, vault string, now time.Time) string {
+	names := map[string]bool{}
+	if rel, err := filepath.Rel(filepath.Join(vault, "projects"), filepath.Dir(p.Path)); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+		names[strings.ToLower(strings.Split(filepath.ToSlash(rel), "/")[0])] = true
+	}
+	u, _ := url.PathUnescape(rtmLink(p))
+	if _, tag, ok := strings.Cut(u, "tag:"); ok && len(words(tag)) > 0 {
+		names[words(tag)[0]] = true
+	}
+	src, err := os.ReadFile(journalPage(vault, now)) //nolint:gosec // the vault's own journal page
+	if err != nil || len(names) == 0 {
+		return ""
+	}
+	_, block, _ := strings.Cut(string(src), "<!-- brief: schedule -->")
+	block, _, _ = strings.Cut(block, "<!-- /brief -->")
+	for line := range strings.Lines(block) {
+		m := scheduleLine.FindStringSubmatch(strings.TrimSpace(line))
+		if m == nil || strings.HasPrefix(m[2], "*") || strings.TrimSuffix(strings.Fields(m[2])[0], ":") == "Prep" {
+			continue
+		}
+		text := wikilink.ReplaceAllString(m[2], "$1")
+		if slices.ContainsFunc(words(text), func(w string) bool { return names[w] }) {
+			return m[1] + " " + strings.Join(slices.DeleteFunc(strings.Fields(text), func(f string) bool { return strings.HasPrefix(f, "#") }), " ")
+		}
+	}
+	return ""
+}
+
+// scheduleLine is a Schedule line, "- **14:00** Check-in with Acme": its
+// time and its text.
+var scheduleLine = regexp.MustCompile(`^- \*\*(\d\d:\d\d)\*\* (.+)$`)
+
+// wikilink is [[target|text]] or [[target]], and its text or target.
+var wikilink = regexp.MustCompile(`\[\[(?:[^\]|]*\|)?([^\]]*)\]\]`)
+
+// words is s's words, lower case, split at anything but a letter, a digit
+// or a hyphen.
+func words(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' })
 }
 
 // dated is a page's line and the date it was written.
@@ -134,7 +191,8 @@ func pageHook(ctx context.Context, vault string, out io.Writer) error {
 	if !ok {
 		return nil
 	}
-	return writeHook(out, "\n"+pageBanner(p, bannerStyle(), termWidth(ctx)), pageBanner(p, plain, 80)+pageNotes(p, vault))
+	day := meeting(p, vault, time.Now())
+	return writeHook(out, "\n"+pageBanner(p, day, bannerStyle(), termWidth(ctx)), pageBanner(p, day, plain, 80)+pageNotes(p, vault))
 }
 
 // pageNotes is what the session's context gets from the page beside the
@@ -172,8 +230,9 @@ func pageNotes(p subject, vault string) string {
 // mnemd hands over no star, and its Next line in R47's one
 // line, "▶ page · Next line of 11-10  →  send Acme the draft": no stage is
 // read from a page, so the facts name the page and the line's date, and
-// the step is the line. Under it, the Todo line (todoLine).
-func pageBanner(p subject, st style, width int) string {
+// the step is the line. Under it, the Todo line (todoLine), with day,
+// today's meeting for the page's client (meeting).
+func pageBanner(p subject, day string, st style, width int) string {
 	var b strings.Builder
 	star := link{text: p.Star.Text, url: nugLink(p.Path)}
 	if star.text == "" {
@@ -188,5 +247,5 @@ func pageBanner(p subject, st style, width int) string {
 		b.WriteString(stepLine("page", facts, p.Next.Text, st, width))
 	}
 	line, _ := todo(p, time.Now())
-	return b.String() + todoLine(line, st)
+	return b.String() + todoLine(line, day, st)
 }

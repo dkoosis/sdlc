@@ -36,6 +36,12 @@ const (
 	emptyLines      = `{"id":"ccc333ccc333","path":"%s"}`
 )
 
+// schedule is a journal page whose Schedule holds lines, as the daily
+// brief writes it.
+func schedule(lines string) string {
+	return "---\nid: eee555eee555\n---\n# Today\n\n## Schedule\n<!-- brief: schedule -->\n- 🎂 Someone\n" + lines + "<!-- /brief -->\n\n- **16:00** Check-in with Acme, after the brief\n"
+}
+
 // The scenarios' fake mnemd answers page-lines as the real one does: a
 // folder two below a page gets that page, a repo with a twin folder gets
 // the twin's, and a folder with no page at or above it, up to the vault
