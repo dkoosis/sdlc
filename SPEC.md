@@ -460,7 +460,7 @@ Each rule answers a decision that comes up while working. They are judgment, so 
 1. **Is this done?** When the acceptance criteria are met, as shown by a test of the outcome and verified by an agent that did not build it (R26), and it will hold without a follow-up fix. Spend effort in proportion to risk.
 2. **Should I ask dk?** Decide yourself when the choice is reversible and supported by the facts, prior decisions and dk's stated values. Ask when it's hard to undo or spends money, and bring options, trade-offs and a recommendation.
 3. **Script, model or dk?** Use the cheapest method that gives an equally good result: script first, then model, then dk.
-4. **Something went wrong. What do I change?** Change what allowed it: the program, the data, the instruction or the exemplar. Then delete whatever the fix makes unnecessary.
+4. **Something went wrong. What do I change?** Sharpen the goal; don't add a rule. Change the program or the data, or say what good looks like: a North Star line, or an exemplar of the thing done right. If one mistake keeps recurring and must be stopped, stop it with a hook or a hard stop, not with words. Then delete whatever the fix makes unnecessary.
 5. **How do I write a spec, prompt or task?** Describe the target directly: what good looks like, with an example, and how to get there.
 6. **Should I add this step, check or part?** When it clearly pays for itself and dk can still hold the whole thing in mind.
 7. **A check keeps objecting. Does the work wait?** No. An objection of judgment gets a limit on its refusals, then the work goes on and says so. Repeated objections point to a fault in the check, which rule 4 then changes. A failing test or build still stops the work.
