@@ -100,6 +100,27 @@ func TestPageLinesContract(t *testing.T) {
 	}
 }
 
+// A Standing line can run to a paragraph: the banner shows its first
+// sentence, whole, so a period inside a link, after a single letter or a
+// number, or before no space does not end it (sdlc-e940.13).
+func TestFirstSentence(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"the draft is with Acme. They answer Friday.", "the draft is with Acme."},
+		{"one sentence, no period", "one sentence, no period"},
+		{"ends here.", "ends here."},
+		{"v1.2 ships. Then v1.3.", "v1.2 ships."},
+		{"PR #565. 11-10 it merged. Then more.", "PR #565. 11-10 it merged."},
+		{"due 11-10. Acme signs. Then more.", "due 11-10. Acme signs."},
+		{"wait for e.g. the logo. Then more.", "wait for e.g. the logo."},
+		{"see [the brief. v2](https://x.example/a. b) first. Then more.", "see [the brief. v2](https://x.example/a. b) first."},
+		{"see [[notes/a. b|the notes. v2]] first. Then more.", "see [[notes/a. b|the notes. v2]] first."},
+	} {
+		if got := firstSentence(c.in); got != c.want {
+			t.Errorf("firstSentence(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
 // A mnemd that hangs costs the session-start banner its Standing line, not
 // the banner: standing gives up at sourceWait (sdlc-e940.3).
 func TestStandingGivesUpOnHungMnemd(t *testing.T) {

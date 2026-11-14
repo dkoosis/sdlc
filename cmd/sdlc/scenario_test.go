@@ -503,8 +503,8 @@ func TestScenarioBanner(t *testing.T) {
 // calculation: the stage and the state sdlc saw, an arrow and the step. The
 // epic, branch and PR lines stay in the whole report, whose ▶ lines are the
 // same, and no output holds a why line. With no recap the page's Standing
-// line stands in, and with neither the line is left out (sdlc-e940.3).
-// Under the ▶ lines, what waits on dk: "Todo: 2", linked to the RTM address
+// line stands in, and with neither the line is left out (sdlc-e940.3); with
+// a recap it does not show (sdlc-e940.13). Under the ▶ lines, what waits on dk: "Todo: 2", linked to the RTM address
 // on the page's Tasks line (sdlc-e940.6), and today's meeting that names
 // the page's RTM tag, not its Prep line or an italic one (sdlc-e940.7).
 func TestScenarioBannerStart(t *testing.T) {
@@ -528,7 +528,8 @@ func TestScenarioBannerStart(t *testing.T) {
 	w.git("switch", "-q", "-c", "wip")
 	w.write("work/main.go", "package main\n// wip\n")
 	rtm := "https://www.rememberthemilk.com/app/#search/tag%3A%2Bacme"
-	w.write("pages"+w.work+".json", `{"path":"`+w.dir+`/vault/projects/work/_index.md","tasks":{"text":"in [RTM](`+rtm+`)","links":[{"text":"RTM","target":"`+rtm+`"}]},`+
+	// with a recap, the page's Standing line does not show (sdlc-e940.13)
+	w.write("pages"+w.work+".json", `{"path":"`+w.dir+`/vault/projects/work/_index.md","standing":{"date":"2026-11-12","text":"the ledger runs nightly."},"tasks":{"text":"in [RTM](`+rtm+`)","links":[{"text":"RTM","target":"`+rtm+`"}]},`+
 		`"owedCount":{"count":2,"tag":"+acme","asOf":"`+time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)+`"}}`)
 	// today's Schedule names the client by the page's RTM tag, +acme, beside lines that are not its meetings
 	w.write(strings.TrimPrefix(journalPage(w.dir+"/vault", time.Now()), w.dir+"/"), schedule("- **06:56** *Sunrise over Acme*\n- **09:00** Prep: Check-in with Acme\n- **11:00** Call with Globex\n- **14:00** Check-in with Acme\n"))
@@ -613,7 +614,8 @@ func TestScenarioBannerStart(t *testing.T) {
 // "Todo: N" when the page's RTM count is fresh and not zero; a count over
 // 36 h old, or none for a Tasks line, leaves it out and the context says
 // why (sdlc-e940.6). Beside it, today's meeting for the page's client
-// (sdlc-e940.7).
+// (sdlc-e940.7). Between the ★ and the ▶ line, the folder's last recap,
+// else the page's Standing line, else nothing (sdlc-e940.13).
 func TestScenarioBannerFromPage(t *testing.T) {
 	w := newWorld(t)
 	folder, repo, bare := w.dir+"/vault/projects/acme/notes/deep", w.dir+"/code/acme/app", w.dir+"/vault/elsewhere"
@@ -659,6 +661,23 @@ func TestScenarioBannerFromPage(t *testing.T) {
 		t.Errorf("a count over 36 h old: want no Todo line:\n%s\ncontext:\n%s", shown, agent)
 	}
 	acme := fmt.Sprintf(acmeLines, w.dir+"/vault/projects/acme/_index.md")
+	// between the ★ and the ▶ line, where the work stands: the folder's last
+	// recap, else the first sentence of the page's Standing line; with
+	// neither, no line (sdlc-e940.13)
+	w.write("pages"+folder+".json", strings.Replace(acme, `"next":`, `"standing":{"date":"2026-11-10","text":"the draft is with Acme. They answer Friday."},"next":`, 1))
+	if shown, agent, _ := hook(folder); !strings.Contains(shown, "★ Acme ships its draft\n  Standing (11-10): the draft is with Acme.\n▶ page · ") || !strings.Contains(agent, "\n  Standing (11-10): the draft is with Acme.\n▶") {
+		t.Errorf("no recap and a Standing line: want its first sentence between the ★ and the ▶ line:\n%s\ncontext:\n%s", shown, agent)
+	}
+	away := strings.TrimPrefix(transcripts(w.dir, folder), w.dir+"/") + "/prior.jsonl"
+	w.write(away, `{"type":"system","subtype":"away_summary","content":"sent Acme the draft.","timestamp":"2026-11-11T12:00:00Z"}`+"\n")
+	if shown, _, _ := hook(folder); !strings.Contains(shown, "★ Acme ships its draft\n  Last time (11-11): sent Acme the draft.\n▶ page · ") || strings.Contains(shown, "Standing") {
+		t.Errorf("a recap and a Standing line: want the recap alone:\n%s", shown)
+	}
+	must(t, os.Remove(filepath.Join(w.dir, away)))
+	w.write("pages"+folder+".json", acme)
+	if shown, _, _ := hook(folder); !strings.Contains(shown, "★ Acme ships its draft\n▶ page · ") {
+		t.Errorf("neither a recap nor a Standing line: want no line between the ★ and the ▶ line:\n%s", shown)
+	}
 	// under it, today's meeting that names the client, by the page's folder
 	// or its RTM tag, its end time dropped; a Prep line, an italic line, a
 	// done one (✓), another client's meeting or no journal page leaves it
