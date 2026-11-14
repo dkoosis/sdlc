@@ -206,7 +206,7 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 	agent += <-notes
 	if cli.Hook {
 		if v.recap == noRecap {
-			v.recap = standing(ctx, root)
+			v.recap = standing(ctx, root, cli.Vault, bannerStyle())
 		}
 		shown = short(v, bannerStyle(), <-width)
 	} else {

@@ -25,19 +25,11 @@ type subject struct {
 	Star struct {
 		Text string `json:"text"`
 	} `json:"star"`
-	Next      dated `json:"next"`
-	Standing  dated `json:"standing"`
-	Owed      dated `json:"owed"`
-	ReadFirst []struct {
-		Text   string `json:"text"`
-		Target string `json:"target"`
-	} `json:"readFirst"`
-	Tasks struct {
-		Text  string `json:"text"`
-		Links []struct {
-			Target string `json:"target"`
-		} `json:"links"`
-	} `json:"tasks"`
+	Next      dated      `json:"next"`
+	Standing  dated      `json:"standing"`
+	Owed      dated      `json:"owed"`
+	ReadFirst []pageLink `json:"readFirst"`
+	Tasks     dated      `json:"tasks"`
 	// OwedCount is how many open tasks the Tasks line's RTM tag holds,
 	// waiting ones left out, as of RTM's feed's last run; nil when mnemd
 	// could not count them.
@@ -139,32 +131,78 @@ func words(s string) []string {
 	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' })
 }
 
-// dated is a page's line and the date it was written.
+// dated is a page's line, the date it was written and its markdown links,
+// each [text](target) in the line.
 type dated struct {
-	Date string `json:"date"`
-	Text string `json:"text"`
+	Date  string     `json:"date"`
+	Text  string     `json:"text"`
+	Links []pageLink `json:"links"`
+}
+
+// pageLink is a link on a page: its text and where it goes, a URL or a
+// file under the vault (linkTarget).
+type pageLink struct {
+	Text   string `json:"text"`
+	Target string `json:"target"`
+}
+
+// linkTarget is where target, a link on page, goes: a URL as it is, else
+// the file under vault it names, a wikilink's nug with .md added and the
+// page itself for a heading on it.
+func linkTarget(target, page, vault string) string {
+	file, _, _ := strings.Cut(target, "#") // a heading is not part of the file's name
+	switch {
+	case strings.Contains(target, "://"):
+		return target
+	case file == "":
+		return page
+	case filepath.Ext(file) == "":
+		return filepath.Join(vault, file+".md") // a wikilink names its nug without .md
+	}
+	return filepath.Join(vault, file)
+}
+
+// linked is l's text as dk sees it: each markdown link its text alone,
+// an OSC 8 link to its URL or, for a file under the vault, to the file in
+// strand as the ★'s link is (nugLink). Plain, for the context, it is the
+// text as written.
+func linked(l dated, page, vault string, st style) string {
+	if st == plain {
+		return l.Text
+	}
+	s := l.Text
+	for _, k := range l.Links {
+		to := linkTarget(k.Target, page, vault)
+		if !strings.Contains(to, "://") {
+			to = nugLink(to)
+		}
+		s = strings.Replace(s, "["+k.Text+"]("+k.Target+")", st.link(to, k.Text), 1)
+	}
+	return s
 }
 
 // standing is the line dk sees in place of a recap when there is none:
 // the first sentence of the Standing line of root's page, "Standing
 // (11-12): the freeze is over.", or "" when it has none or mnemd does not
-// answer within sourceWait, so the banner goes on without it.
-func standing(ctx context.Context, root string) string {
+// answer within sourceWait, so the banner goes on without it. Its links
+// are drawn in st (linked).
+func standing(ctx context.Context, root, vault string, st style) string {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	p, _ := readPage(ctx, root)
-	text := strings.TrimSpace(p.Standing.Text)
-	if text == "" {
+	line := p.Standing
+	line.Text = strings.TrimSpace(line.Text)
+	if line.Text == "" {
 		return ""
 	}
-	if i := strings.Index(text, ". "); i >= 0 {
-		text = text[:i+1]
+	if i := strings.Index(line.Text, ". "); i >= 0 {
+		line.Text = line.Text[:i+1]
 	}
 	head := "Standing"
-	if d, err := time.Parse(time.DateOnly, p.Standing.Date); err == nil {
+	if d, err := time.Parse(time.DateOnly, line.Date); err == nil {
 		head += " (" + d.Format("01-02") + ")"
 	}
-	return head + ": " + text
+	return head + ": " + linked(line, p.Path, vault, st)
 }
 
 // readPage is dir's page, or false when it has none, or mnemd cannot
@@ -193,7 +231,7 @@ func pageHook(ctx context.Context, vault string, out io.Writer) error {
 		return nil
 	}
 	day := meeting(p, vault, time.Now())
-	return writeHook(out, "\n"+pageBanner(p, day, bannerStyle(), termWidth(ctx)), pageBanner(p, day, plain, 80)+pageNotes(p, vault))
+	return writeHook(out, "\n"+pageBanner(p, vault, day, bannerStyle(), termWidth(ctx)), pageBanner(p, vault, day, plain, 80)+pageNotes(p, vault))
 }
 
 // pageNotes is what the session's context gets from the page beside the
@@ -207,18 +245,7 @@ func pageNotes(p subject, vault string) string {
 		b.WriteString("\nRead first, as the subject's page says:\n")
 	}
 	for _, l := range p.ReadFirst {
-		target, _, _ := strings.Cut(l.Target, "#") // a heading is not part of the file's name
-		switch {
-		case strings.Contains(l.Target, "://"):
-			target = l.Target
-		case target == "":
-			target = p.Path // a heading on the page itself
-		case filepath.Ext(target) == "":
-			target = filepath.Join(vault, target+".md") // a wikilink names its nug without .md
-		default:
-			target = filepath.Join(vault, target)
-		}
-		fmt.Fprintf(&b, "- %s: %s\n", l.Text, target)
+		fmt.Fprintf(&b, "- %s: %s\n", l.Text, linkTarget(l.Target, p.Path, vault))
 	}
 	if p.Owed.Text != "" {
 		fmt.Fprintf(&b, "Owed by dk (%s): %s\n", p.Owed.Date, p.Owed.Text)
@@ -231,9 +258,10 @@ func pageNotes(p subject, vault string) string {
 // mnemd hands over no star, and its Next line in R47's one
 // line, "▶ page · Next line of 11-10  →  send Acme the draft": no stage is
 // read from a page, so the facts name the page and the line's date, and
-// the step is the line. Under it, the Todo line (todoLine), with day,
-// today's meeting for the page's client (meeting).
-func pageBanner(p subject, day string, st style, width int) string {
+// the step is the line, its links drawn in st (linked). Under it, the Todo
+// line (todoLine), with day, today's meeting for the page's client
+// (meeting).
+func pageBanner(p subject, vault, day string, st style, width int) string {
 	var b strings.Builder
 	star := link{text: p.Star.Text, url: nugLink(p.Path)}
 	if star.text == "" {
@@ -245,7 +273,7 @@ func pageBanner(p subject, day string, st style, width int) string {
 		if d, err := time.Parse(time.DateOnly, p.Next.Date); err == nil {
 			facts += " of " + d.Format("01-02")
 		}
-		b.WriteString(stepLine("page", facts, p.Next.Text, st, width))
+		b.WriteString(stepLine("page", facts, linked(p.Next, p.Path, vault, st), st, width))
 	}
 	line, _ := todo(p, time.Now())
 	return b.String() + todoLine(line, day, st)

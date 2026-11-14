@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // One scenario per command, for the wiring no unit test reaches: the built
@@ -591,6 +592,13 @@ func TestScenarioBannerStart(t *testing.T) {
 	if shown := start("no recap", "▶ plan · no epic is open  →  pick the next goal"); !strings.Contains(shown, "★ Acme pays every vendor once, on time.\n  Standing (11-12): the ledger runs nightly.\n▶") {
 		t.Errorf("no recap: want the Standing line second:\n%s", shown)
 	}
+	// a link in it shows its text, linked to the nug in strand (sdlc-e940.12)
+	w.write("pages"+w.work+".json", `{"path":"`+w.dir+`/vault/projects/work/_index.md","standing":{"date":"2026-11-12","text":"the ledger runs [nightly](projects/work/ledger.md). Two epics are open.","links":[{"text":"nightly","target":"projects/work/ledger.md"}]}}`)
+	w.env = append(w.env, "STRAND_URL=")
+	if shown, _ := w.hook(); !strings.Contains(shown, "Standing (11-12): the ledger runs \x1b]8;;"+nugLink(w.dir+"/vault/projects/work/ledger.md")+"\anightly\x1b]8;;\a.\n") {
+		t.Errorf("a link in the Standing line: want its text linked to the nug:\n%q", shown)
+	}
+	w.env = w.env[:len(w.env)-1]
 	w.write("pages"+w.work+".json", `{"path":"`+w.dir+`/vault/projects/work/_index.md"}`)
 	if shown := start("no recap or standing", "▶ plan · no epic is open  →  pick the next goal"); strings.Count(shown, "\n") != 2 {
 		t.Errorf("no recap or Standing line: want the ★ and ▶ lines alone:\n%s", shown)
@@ -689,6 +697,38 @@ func TestScenarioBannerFromPage(t *testing.T) {
 		}
 	}
 	_ = os.Remove(w.dir + "/" + day)
+	// a link in the Next line shows its text as a link, a file under the
+	// vault opening in strand as the ★ does, each whole on one wrapped line
+	// that counts no escape; the context keeps the markdown (sdlc-e940.12)
+	next := "dk sends [one note](https://example.com/x), then reads [the brief](projects/acme/brief.md) and replies"
+	w.write("pages"+folder+".json", strings.Replace(acme, `"text":"send Acme the draft"}`, `"text":"`+next+`","links":[{"text":"one note","target":"https://example.com/x"},{"text":"the brief","target":"projects/acme/brief.md"}]}`, 1))
+	w.env = append(w.env, "STRAND_URL=", "COLUMNS=46")
+	out, err := w.run(folder, "", sdlcBin, "--hook")
+	w.env = w.env[:len(w.env)-2]
+	var h struct {
+		SystemMessage      string `json:"systemMessage"`
+		HookSpecificOutput struct {
+			AdditionalContext string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(out), &h)
+	}
+	must(t, err)
+	brief := nugLink(w.dir + "/vault/projects/acme/brief.md")
+	for _, want := range []string{"\x1b]8;;https://example.com/x\aone note\x1b]8;;\a", "\x1b]8;;" + brief + "\athe brief\x1b]8;;\a"} {
+		if !strings.Contains(h.SystemMessage, want) || strings.Contains(h.SystemMessage, "](") {
+			t.Errorf("a link in the Next line: want %q whole and no markdown:\n%q", want, h.SystemMessage)
+		}
+	}
+	for l := range strings.Lines(escapes.ReplaceAllString(h.SystemMessage, "")) {
+		if n := utf8.RuneCountInString(strings.TrimSuffix(l, "\n")); n > 40 {
+			t.Errorf("a line with a link is %d runes, wider than 40: %q", n, l)
+		}
+	}
+	if !strings.Contains(h.HookSpecificOutput.AdditionalContext, "[one note](https://example.com/x)") {
+		t.Errorf("the context keeps the Next line's markdown:\n%s", h.HookSpecificOutput.AdditionalContext)
+	}
 	// a page with neither adds nothing
 	if shown, agent, _ := hook(repo); !strings.Contains(shown, "★ the app twin star\n") || strings.Contains(shown, "▶") || strings.Contains(agent, "Read first") || strings.Contains(agent, "Owed") {
 		t.Errorf("a repo with a twin and no Next line: want its ★ and no ▶ line:\n%s\ncontext:\n%s", shown, agent)
