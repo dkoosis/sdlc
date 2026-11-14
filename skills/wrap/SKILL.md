@@ -6,8 +6,11 @@ description: Reviews what a session changed, through five lenses, and checks the
 
 Run `sdlc wrap`. It prints what this session changed, from commands and
 not memory, counted from the session's start in its transcript, then each
-review escape since the last wrap, with who reviewed the PR it escaped: when no line
-in `skills/review/references/findings.md` names its kind, widen the line it fits or add one, within the file's 1,000-word cap, as the step wrap prints says.
+review escape since the last wrap, with who reviewed the PR it escaped. Answer
+each as the step wrap prints says: a kind a line in
+`skills/review/references/findings.md` already names gets a hard stop or a
+sharper example on that line, not a wider line; only a new kind gets a line,
+within the file's 1,000-word cap.
 
 In a nugbase (the working directory holds `.mnemd/`), run `/nuglint` next
 and fix what it finds. The vault has no CI, so wrap is where its drift is

@@ -4260,9 +4260,11 @@ func TestScenarioWrapListsEscapes(t *testing.T) {
 {"number":2,"title":"feat: b","mergedAt":"2026-01-02T00:00:00Z"},
 {"number":1,"title":"feat: a","mergedAt":"2026-01-01T00:00:00Z","reviews":[{"author":{"login":"cubic-dev-ai"},"body":"ok"}]}]`)
 	one, two := "fix #3 blames #1, reviewed by cubic\n", "blames #2"
-	step := "step: if no line in sdlc's skills/review/references/findings.md names each bug's kind, widen the line it fits, or add one under its heading if none fits, and merge or cut lines to keep the file within 1,000 words; edit it in a new worktree of sdlc off origin/main, not sdlc's own checkout"
+	// A kind findings.md already names gets a hard stop or a sharper example, not a wider line;
+	// only a new kind gets a line.
+	step := "step: for each bug, if a line in sdlc's skills/review/references/findings.md already names its kind, do not widen that line: add a hard stop that catches it (a test, a lint rule, a ship refusal) or sharpen that line's example; only a kind no line names gets a line, under its heading, merging or cutting lines to keep the file within 1,000 words; edit it in a new worktree of sdlc off origin/main, not sdlc's own checkout"
 	got, err := w.sdlc("", "wrap")
-	if err != nil || !strings.Contains(got, "review escapes since the last wrap:\n  "+one) || strings.Contains(got, two) || !strings.Contains(got, step) {
+	if err != nil || !strings.Contains(got, "review escapes since the last wrap:\n  "+one) || strings.Contains(got, two) || !strings.Contains(got, step) || strings.Contains(got, "widen the line") {
 		t.Fatalf("got %v\n%s\nwant the reviewed escape, not the unreviewed one, and\n%s", err, got, step)
 	}
 	if got, err := w.sdlc("", "wrap"); err != nil || strings.Contains(got, "blames") || strings.Contains(got, step) {
