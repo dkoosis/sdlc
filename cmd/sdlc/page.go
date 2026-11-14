@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -27,6 +29,54 @@ type subject struct {
 		Text   string `json:"text"`
 		Target string `json:"target"`
 	} `json:"readFirst"`
+	Tasks struct {
+		Text  string `json:"text"`
+		Links []struct {
+			Target string `json:"target"`
+		} `json:"links"`
+	} `json:"tasks"`
+	// OwedCount is how many open tasks the Tasks line's RTM tag holds,
+	// waiting ones left out, as of RTM's feed's last run; nil when mnemd
+	// could not count them.
+	OwedCount *struct {
+		Count int    `json:"count"`
+		AsOf  string `json:"asOf"`
+	} `json:"owedCount"`
+}
+
+// owedFresh is how old RTM's count may be and still show: rtm-nightly
+// writes it once a day, so a day and a half allows one late run.
+const owedFresh = 36 * time.Hour
+
+// todo is "Todo: 2", the open tasks p's subject holds in RTM, linked to
+// the RTM address on its page's Tasks line, as of now; none when nothing
+// waits on dk or the count was not read, and then, when the page has a
+// Tasks line to count, why, for the context.
+func todo(p subject, now time.Time) (line link, note string) {
+	c := p.OwedCount
+	if c == nil {
+		if p.Tasks.Text == "" {
+			return link{}, ""
+		}
+		return link{}, "Todo line left out: mnemd page-lines read no RTM count for the page's Tasks line, which needs an RTM link that names a tag.\n"
+	}
+	at, err := time.Parse(time.RFC3339, c.AsOf)
+	switch {
+	case err != nil:
+		return link{}, "Todo line left out: RTM's count has no time it was read.\n"
+	case now.Sub(at) > owedFresh:
+		return link{}, "Todo line left out: RTM's count is as of " + c.AsOf + ", over 36 h old.\n"
+	case c.Count == 0:
+		return link{}, ""
+	}
+	line.text = "Todo: " + strconv.Itoa(c.Count)
+	for _, l := range p.Tasks.Links { // the link mnemd counted: the first that names a tag
+		if u, err := url.PathUnescape(l.Target); err == nil && strings.Contains(u, "tag:") {
+			line.url = l.Target
+			break
+		}
+	}
+	return line, ""
 }
 
 // dated is a page's line and the date it was written.
@@ -88,7 +138,8 @@ func pageHook(ctx context.Context, vault string, out io.Writer) error {
 // pageNotes is what the session's context gets from the page beside the
 // report (R50): its Read first links, each a file under the vault Claude can
 // open or a URL, and what dk owes, or "" when the page has neither. dk's
-// banner does not get them: the page already holds them for him.
+// banner does not get them: the page already holds them for him. Last, why
+// the Todo line is left out, when RTM's count was not read (todo).
 func pageNotes(p subject, vault string) string {
 	var b strings.Builder
 	if len(p.ReadFirst) > 0 {
@@ -111,14 +162,15 @@ func pageNotes(p subject, vault string) string {
 	if p.Owed.Text != "" {
 		fmt.Fprintf(&b, "Owed by dk (%s): %s\n", p.Owed.Date, p.Owed.Text)
 	}
-	return b.String()
+	_, note := todo(p, time.Now())
+	return b.String() + note
 }
 
 // pageBanner is the page's ★, linked to it, or north star missing! when
 // mnemd hands over no star, and its Next line in R47's one
 // line, "▶ page · Next line of 11-10  →  send Acme the draft": no stage is
 // read from a page, so the facts name the page and the line's date, and
-// the step is the line.
+// the step is the line. Under it, the Todo line (todoLine).
 func pageBanner(p subject, st style, width int) string {
 	var b strings.Builder
 	star := link{text: p.Star.Text, url: nugLink(p.Path)}
@@ -133,5 +185,6 @@ func pageBanner(p subject, st style, width int) string {
 		}
 		b.WriteString(stepLine("page", facts, p.Next.Text, st, width))
 	}
-	return b.String()
+	line, _ := todo(p, time.Now())
+	return b.String() + todoLine(line, st)
 }

@@ -503,6 +503,8 @@ func TestScenarioBanner(t *testing.T) {
 // epic, branch and PR lines stay in the whole report, whose ▶ lines are the
 // same, and no output holds a why line. With no recap the page's Standing
 // line stands in, and with neither the line is left out (sdlc-e940.3).
+// Under the ▶ lines, what waits on dk: "Todo: 2", linked to the RTM address
+// on the page's Tasks line (sdlc-e940.6).
 func TestScenarioBannerStart(t *testing.T) {
 	w := newWorld(t)
 	golden, err := os.ReadFile("testdata/banner-start.golden")
@@ -523,6 +525,9 @@ func TestScenarioBannerStart(t *testing.T) {
 	pr7(`[{"path":"cmd/x.go","additions":10}]`, `[{"status":"IN_PROGRESS","conclusion":""}]`)
 	w.git("switch", "-q", "-c", "wip")
 	w.write("work/main.go", "package main\n// wip\n")
+	rtm := "https://www.rememberthemilk.com/app/#search/tag%3A%2Bacme"
+	w.write("pages"+w.work+".json", `{"path":"`+w.dir+`/vault/projects/work/_index.md","tasks":{"text":"in [RTM](`+rtm+`)","links":[{"text":"RTM","target":"`+rtm+`"}]},`+
+		`"owedCount":{"count":2,"tag":"+acme","asOf":"`+time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)+`"}}`)
 	steps := func(s string) []string {
 		var out []string
 		for l := range strings.Lines(s) {
@@ -552,6 +557,9 @@ func TestScenarioBannerStart(t *testing.T) {
 	}
 	if shown := start("an open epic, PR and dirty branch", "▶ build · nothing in progress, acme-12 is ready  →  start acme-12: ledger check runs nightly"); shown != string(golden) {
 		t.Errorf("want the golden banner:\n%s\ngot:\n%s", golden, shown)
+	}
+	if shown, agent := w.hook(); !strings.Contains(shown, "\n  \x1b]8;;"+rtm+"\aTodo: 2\x1b]8;;\a\n") || !strings.Contains(agent, "nightly\n  Todo: 2\n") {
+		t.Errorf("two open tasks: want Todo: 2 linked to RTM under the ▶ line, and in the context:\n%q\ncontext:\n%s", shown, agent)
 	}
 	if report, _ := w.sdlc(""); !strings.Contains(report, "◼ Pay each vendor once") || !strings.Contains(report, "⎇ wip") || !strings.Contains(report, "◇ #7") {
 		t.Errorf("the whole report lost its epic, branch or PR line:\n%s", report)
@@ -590,7 +598,10 @@ func TestScenarioBannerStart(t *testing.T) {
 // R49): the ★ and the Next line, its date where a repo's stage goes, from
 // what mnemd page-lines answers there. A nugbase folder answers from the
 // page two folders up and a repo from its twin's; a folder with no page,
-// or a headless session, prints nothing (sdlc-e940.1).
+// or a headless session, prints nothing (sdlc-e940.1). Under the ▶ line,
+// "Todo: N" when the page's RTM count is fresh and not zero; a count over
+// 36 h old, or none for a Tasks line, leaves it out and the context says
+// why (sdlc-e940.6).
 func TestScenarioBannerFromPage(t *testing.T) {
 	w := newWorld(t)
 	folder, repo, bare := w.dir+"/vault/projects/acme/notes/deep", w.dir+"/code/acme/app", w.dir+"/vault/elsewhere"
@@ -632,6 +643,26 @@ func TestScenarioBannerFromPage(t *testing.T) {
 	if !strings.HasSuffix(agent, acmeNotes(w.dir+"/vault")) || strings.Contains(shown, "Read first") || strings.Contains(shown, "logo") {
 		t.Errorf("a page with a Before you act section: want its links and Owed line in context only:\n%s\ncontext:\n%s", shown, agent)
 	}
+	if strings.Contains(shown+agent, "  Todo:") {
+		t.Errorf("a count over 36 h old: want no Todo line:\n%s\ncontext:\n%s", shown, agent)
+	}
+	acme := fmt.Sprintf(acmeLines, w.dir+"/vault/projects/acme/_index.md")
+	for _, c := range []struct{ name, owed, line, note string }{
+		{"two open tasks", `"count":2,"tag":"+acme","asOf":"` + time.Now().Add(-35*time.Hour).UTC().Format(time.RFC3339) + `"`, "send Acme the draft\n  Todo: 2\n", ""},
+		{"no open task", `"count":0,"tag":"+acme","asOf":"` + time.Now().UTC().Format(time.RFC3339) + `"`, "", ""},
+		{"no count", "", "", "Todo line left out: mnemd page-lines read no RTM count"},
+	} {
+		page := strings.Replace(acme, `"count":2,"tag":"+acme","asOf":"2026-11-01T12:00:00Z"`, c.owed, 1)
+		if c.owed == "" {
+			page = strings.Replace(acme, `,"owedCount":{"count":2,"tag":"+acme","asOf":"2026-11-01T12:00:00Z"}`, "", 1)
+		}
+		w.write("pages"+folder+".json", page)
+		shown, agent, _ := hook(folder)
+		todo := strings.Contains(shown, "Todo:") || strings.Contains(agent, "  Todo:")
+		if c.line != "" && (!strings.Contains(shown, c.line) || !strings.Contains(agent, c.line)) || c.line == "" && todo || c.note != "" && !strings.Contains(agent, c.note) || c.note == "" && strings.Contains(agent, "Todo line left out") {
+			t.Errorf("%s: want the line %q and the note %q:\n%s\ncontext:\n%s", c.name, c.line, c.note, shown, agent)
+		}
+	}
 	// a page with neither adds nothing
 	if shown, agent, _ := hook(repo); !strings.Contains(shown, "★ the app twin star\n") || strings.Contains(shown, "▶") || strings.Contains(agent, "Read first") || strings.Contains(agent, "Owed") {
 		t.Errorf("a repo with a twin and no Next line: want its ★ and no ▶ line:\n%s\ncontext:\n%s", shown, agent)
@@ -657,15 +688,16 @@ func TestScenarioBannerFromPage(t *testing.T) {
 }
 
 // acmeNotes is what the context gets from acmeLines' page beside the
-// report: its read-first links, under the vault or on the page itself, and
-// what dk owes.
+// report: its read-first links, under the vault or on the page itself,
+// what dk owes, and why its stale RTM count shows no Todo line.
 func acmeNotes(vault string) string {
 	return "\nRead first, as the subject's page says:\n" +
 		"- the brief: " + vault + "/projects/acme/brief.md\n" +
 		"- who is who: " + vault + "/projects/acme/people.md\n" +
 		"- the board: https://example.com/b\n" +
 		"- the scope: " + vault + "/projects/acme/_index.md\n" +
-		"Owed by dk (2026-11-09): the logo files\n"
+		"Owed by dk (2026-11-09): the logo files\n" +
+		"Todo line left out: RTM's count is as of 2026-11-01T12:00:00Z, over 36 h old.\n"
 }
 
 // A PR dk merged on GitHub leaves its bead open; the report closes it,
