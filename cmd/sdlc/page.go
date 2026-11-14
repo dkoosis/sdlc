@@ -20,7 +20,7 @@ import (
 // subject is the subject a folder belongs to, as mnemd page-lines reads
 // its page: the nearest _index.md at or above the folder, or a repo's
 // twin's. mnemd walks the folders and finds the twin, so sdlc names no page
-// by path (R49).
+// by path (R54).
 type subject struct {
 	Path string `json:"path"`
 	Star struct {
@@ -251,7 +251,7 @@ func readPage(ctx context.Context, dir string) (subject, bool) {
 }
 
 // pageHook is the SessionStart hook in a folder bd does not track: its
-// page's ★ and Next line, or nothing when it has no page (R47, R49), and
+// page's ★ and Next line, or nothing when it has no page (R52, R54), and
 // for the context its notes (pageNotes). Where the work stands is the
 // folder's last recap, as in a repo, else the page's Standing line (R51).
 func pageHook(ctx context.Context, vault string, out io.Writer) error {
@@ -277,7 +277,7 @@ func pageHook(ctx context.Context, vault string, out io.Writer) error {
 }
 
 // pageNotes is what the session's context gets from the page beside the
-// report (R50): its Read first links, each a file under the vault Claude can
+// report (R55): its Read first links, each a file under the vault Claude can
 // open or a URL, and what dk owes, or "" when the page has neither. dk's
 // banner does not get them: the page already holds them for him. Last, why
 // the Todo line is left out, when RTM's count was not read (todo).
@@ -299,7 +299,7 @@ func pageNotes(p subject, vault string) string {
 // pageBanner is the page's ★, linked to it, or north star missing! when
 // mnemd hands over no star; under it, dimmed, where the work stands: recap,
 // the folder's last, or with none the page's Standing line (standingLine);
-// and its Next line in R47's one
+// and its Next line in R52's one
 // line, "▶ page · Next line of 11-10  →  send Acme the draft": no stage is
 // read from a page, so the facts name the page and the line's date, and
 // the step is the line, its links drawn in st (linked). Under it, the Todo
