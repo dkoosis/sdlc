@@ -142,7 +142,7 @@ func banner(v view, st style, width int) string {
 	if v.next.do != "" {
 		b.WriteString("\n")
 	}
-	b.WriteString(stepLines(v, st, width) + todoLine(v.todo, st))
+	b.WriteString(stepLines(v, st, width) + todoLine(v.todo, v.meeting, st))
 	return b.String()
 }
 
@@ -172,16 +172,20 @@ func short(v view, st style, width int) string {
 		}
 		b.WriteString(st.dim(clip("! "+notes[0], width-len(count))+count) + "\n")
 	}
-	return b.String() + stepLines(v, st, width) + todoLine(v.todo, st)
+	return b.String() + stepLines(v, st, width) + todoLine(v.todo, v.meeting, st)
 }
 
-// todoLine is the line under the ▶ lines, "  Todo: 2", linked to the
-// subject's open tasks in RTM (todo), so dk sees what waits on him: its
-// parts joined by " · ", or "" when it has none.
-func todoLine(todo link, st style) string {
+// todoLine is the line under the ▶ lines, "  Todo: 2 · 14:00 Check-in
+// with Acme", so dk sees what waits on him: the subject's open tasks,
+// linked to them in RTM (todo), and today's meeting for its client
+// (meeting), joined by " · ", or "" when it has neither.
+func todoLine(todo link, meeting string, st style) string {
 	var parts []string
 	if todo.text != "" {
 		parts = append(parts, st.link(todo.url, todo.text))
+	}
+	if meeting != "" {
+		parts = append(parts, meeting)
 	}
 	if len(parts) == 0 {
 		return ""

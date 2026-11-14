@@ -179,12 +179,13 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 		recap <- lastRecap(transcripts(os.Getenv("HOME"), dir), session(in)) // the session's own recaps are not shown
 	}()
 	go func() { width <- termWidth(ctx) }()
-	notes, owes := make(chan string, 1), make(chan link, 1)
+	notes, owes, day := make(chan string, 1), make(chan link, 1), make(chan string, 1)
 	go func() {
 		p, _ := readPage(ctx, root)
 		notes <- pageNotes(p, cli.Vault)
 		line, _ := todo(p, time.Now())
 		owes <- line
+		day <- meeting(p, cli.Vault, time.Now())
 	}()
 	v, err := report(ctx, star)
 	if err != nil {
@@ -192,7 +193,7 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 	}
 	v.repo = root
 	v.recap = <-recap
-	v.todo = <-owes
+	v.todo, v.meeting = <-owes, <-day
 	if page != "" {
 		v.next, v.then = step{}, step{} // the morning is dk's, not bd's
 	}
@@ -214,6 +215,11 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 	return shown, agent, nil
 }
 
+// journalPage is the vault's journal page for now's day.
+func journalPage(vault string, now time.Time) string {
+	return filepath.Join(vault, "journal", now.Format("2006/2006-01-02")+".md")
+}
+
 // isVault reports whether the checkout is the vault itself: a session
 // opened there is a day's start, not a repo's.
 func isVault(vault, root string) bool {
@@ -226,7 +232,7 @@ func isVault(vault, root string) bool {
 // today's journal page, and the instruction that opens the morning by
 // dk's spec, projects/dk/daily-brief.md.
 func dailyBrief(vault string, now time.Time) (star link, say string) {
-	page := filepath.Join(vault, "journal", now.Format("2006/2006-01-02")+".md")
+	page := journalPage(vault, now)
 	star = link{text: "dk: daily brief", url: nugLink(page)}
 	say = "\nBefore anything else, read projects/dk/daily-brief.md. Then open the morning with today's page and step 1 of that spec."
 	switch id := frontmatter(page)["id"]; {
@@ -303,6 +309,8 @@ type view struct {
 	stale string   // that this sdlc is an old copy (outdated), or ""
 	aside []string // the bot notes and leftover branches: the agent's to handle, not dk's
 	todo  link     // what waits on dk in RTM, "Todo: 2" (todo), or none
+	// today's meeting for the subject's client, "14:00 Check-in with Acme" (meeting), or ""
+	meeting string
 }
 
 // epicView is what the banner shows of the current epic.
