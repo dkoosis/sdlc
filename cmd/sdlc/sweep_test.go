@@ -144,6 +144,21 @@ func TestWatchChecksOutlastsChecksWait(t *testing.T) {
 	}
 }
 
+// A sweep's CI wait ends by --replay, or by -t's end when that comes first;
+// -t 0 has no end, so --replay alone bounds it (sdlc-1w03).
+func TestCILimit(t *testing.T) {
+	soon := Sweep{T: time.Hour, Replay: time.Hour, end: time.Now().Add(time.Minute)}
+	if got := soon.ciLimit(); got > time.Minute || got < 50*time.Second {
+		t.Errorf("ciLimit with a minute of -t left = %s, want about 1m", got)
+	}
+	if got := (Sweep{T: time.Hour, Replay: time.Second, end: time.Now().Add(time.Hour)}).ciLimit(); got != time.Second {
+		t.Errorf("ciLimit with --replay 1s = %s, want 1s", got)
+	}
+	if got := (Sweep{Replay: time.Second, end: time.Now()}).ciLimit(); got != time.Second {
+		t.Errorf("ciLimit at -t 0 = %s, want --replay's 1s", got)
+	}
+}
+
 // A sweep leaves a PR another sweep is fixing, whose worktree lock it
 // cannot take, so two builders never run in one worktree (sdlc-i5kk.1).
 func TestFixLeavesHeldWorktree(t *testing.T) {

@@ -3130,7 +3130,7 @@ case "$p" in "Check epic"*) echo check >> "$WORLD/built"
 		w.write("gh/pr-view-5-green", view)
 		w.write("gh/pr-list-merged-5", `[{"number":5,"title":"feat: x","baseRefName":"main","body":"Closes: `+sib+`\n"}]`)
 		// CI goes green while the sweep watches it; the merge lists #5 merged
-		w.script("gh", `case "$*" in "pr checks 5 --watch") echo watched >> "$WORLD/watched"; cp "$WORLD/gh/pr-view-5-green" "$WORLD/gh/pr-view-5";;
+		w.script("gh", `case "$*" in "pr checks 5 --json name,bucket") echo watched >> "$WORLD/watched"; cp "$WORLD/gh/pr-view-5-green" "$WORLD/gh/pr-view-5";;
 "pr merge 5"*) cp "$WORLD/gh/pr-list-merged-5" "$WORLD/gh/pr-list-merged"; echo '[]' > "$WORLD/gh/pr-list-open";; esac
 `+fakes["gh"])
 		got, err := w.sdlc("", "sweep", epic)
@@ -3378,7 +3378,7 @@ func TestScenarioSweepUpdatesBehind(t *testing.T) {
 		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
 	}
 	c := w.calls()
-	for _, call := range []string{"pr update-branch 5", "pr checks 5 --watch", "pr merge 5", "pr update-branch 6", "pr checks 6 --watch", "pr merge 6"} {
+	for _, call := range []string{"pr update-branch 5", "pr checks 5 --json", "pr merge 5", "pr update-branch 6", "pr checks 6 --json", "pr merge 6"} {
 		if !strings.Contains(c, call) {
 			t.Errorf("gh was not asked %q; calls:\n%s", call, c)
 		}
@@ -3591,6 +3591,39 @@ func TestScenarioSweepAnswersFindings(t *testing.T) {
 			p, _ := os.ReadFile(w.dir + "/prompt")
 			if rounds := strings.Count(tt.want, "answering"); strings.Count(string(p), "/sdlc:findings") != rounds || strings.Count(string(p), "changes.feat\n") != rounds {
 				t.Errorf("the builder was not run %d times on the PR's branch with the findings prompt: %s", rounds, p)
+			}
+		})
+	}
+}
+
+// A fix round's wait for CI ends: sdlc/gate left pending is not CI, so a PR
+// whose CI passed is read again at once; CI that runs on is waited on for
+// --replay at most. The fake gh's --watch, as the real one does, waits on
+// the gate too (sdlc-1w03).
+func TestScenarioSweepFixRoundStopsWaitingOnCI(t *testing.T) {
+	open := `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`
+	for name, checks := range map[string]string{
+		"the gate stays pending": `[{"name":"check","bucket":"pass"},{"name":"sdlc/gate","bucket":"pending"}]`,
+		"CI runs past --replay":  `[{"name":"check","bucket":"pending"},{"name":"sdlc/gate","bucket":"pending"}]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			w.branch()
+			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+			w.write("gh/pr-view-5", pull(5, ""))
+			w.write("gh/threads", open)
+			w.write("gh/checks", checks)
+			w.script("gh", strings.Replace(fakes["gh"], `"pr comment")`, `"pr checks") case "$*" in *--watch*) sleep 30;; *) cat "$WORLD/gh/checks";; esac; exit 0;;
+"pr comment")`, 1))
+			w.script("claude", noPlugins+"cat > /dev/null\necho '{}' > \"$WORLD/gh/threads\"\n")
+			began := time.Now()
+			got, err := w.sdlc("", "sweep", "-t", "0", "--replay", "2s")
+			if want := "#5 feat: x: answering its review\n#5 feat: x: merged\n"; err != nil || !strings.HasPrefix(got+"\n", want) {
+				t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
+			}
+			if took := time.Since(began); took > 20*time.Second {
+				t.Errorf("the sweep waited %s on CI, want it to move on", took.Round(time.Second))
 			}
 		})
 	}
