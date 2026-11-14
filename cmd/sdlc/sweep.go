@@ -37,7 +37,7 @@ type Sweep struct {
 	// Replay is a replay's own limit: it runs after its builder, so a
 	// measurement of ~40 minutes neither shares nor lengthens the build's
 	// (sdlc-e5w7; dk declined an hour for the build).
-	Replay  time.Duration `default:"60m" help:"The longest the replay a bead names may run before its PR merges."`
+	Replay  time.Duration `default:"60m" help:"The longest the replay a bead names may run before its PR merges, and the longest the sweep waits for a PR's CI that holds back the last bead."`
 	Builder string        `default:"opus" enum:"opus,fable,sonnet,haiku" help:"The model Claude Code builds on: opus by default, good enough for everyday coding at less than fable; fable for tougher work; sonnet or haiku for less."`
 	status  *progress
 	triage  bool      // a triage run's builder (builder)
@@ -344,13 +344,20 @@ func (s Sweep) awaitCI(ctx context.Context, out io.Writer, skipped []item, waite
 	did := false
 	for _, n := range slices.Sorted(maps.Keys(nums)) {
 		p, threads, err := readPR(ctx, strconv.Itoa(n))
-		if err != nil || p.State != prOpen && p.State != "" {
+		if err != nil {
+			if err := write(out, fmt.Sprintf("#%d: its CI not waited on: not read: %s\n", n, err)); err != nil {
+				return did, err
+			}
 			continue
 		}
-		if w, _, _ := waitsOn(p, threads, benched(time.Now())); w != onRunning && w != onUnknown || waited[p.Head+strconv.Itoa(n)] {
+		if p.State != prOpen && p.State != "" {
 			continue
 		}
-		waited[p.Head+strconv.Itoa(n)] = true
+		key := p.Head + strconv.Itoa(n)
+		if w, _, _ := waitsOn(p, threads, benched(time.Now())); w != onRunning && w != onUnknown || waited[key] {
+			continue
+		}
+		waited[key] = true
 		limit := min(s.Replay, time.Until(s.end))
 		if limit <= 0 {
 			continue
