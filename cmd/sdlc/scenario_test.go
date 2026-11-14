@@ -652,13 +652,14 @@ func TestScenarioBannerFromPage(t *testing.T) {
 	}
 	acme := fmt.Sprintf(acmeLines, w.dir+"/vault/projects/acme/_index.md")
 	// under it, today's meeting that names the client, by the page's folder
-	// or its RTM tag; a Prep line, an italic line, another client's meeting
-	// or no journal page leaves it out (sdlc-e940.7)
+	// or its RTM tag, its end time dropped; a Prep line, an italic line, a
+	// done one (✓), another client's meeting or no journal page leaves it
+	// out (sdlc-e940.7)
 	day := strings.TrimPrefix(journalPage(w.dir+"/vault", time.Now()), w.dir+"/")
 	fresh := func(n string) string {
 		return `"count":` + n + `,"tag":"+acme","asOf":"` + time.Now().UTC().Format(time.RFC3339) + `"`
 	}
-	meeting := "- **15:00** Gym\n- **14:00** Check-in with [[entities/organization/acme|Acme]] #client/acme\n"
+	meeting := "- **10:19** Sent Acme the notes ✓ #client/acme\n- **15:00** Gym\n- **14:00–14:45** Check-in with [[entities/organization/acme|Acme]] #client/acme\n"
 	for _, c := range []struct{ name, owed, day, line, note string }{
 		{"two open tasks and a meeting", `"count":2,"tag":"+acme","asOf":"` + time.Now().Add(-35*time.Hour).UTC().Format(time.RFC3339) + `"`, meeting, "send Acme the draft\n  Todo: 2 · 14:00 Check-in with Acme\n", ""},
 		{"a meeting and no open task", fresh("0"), meeting, "send Acme the draft\n  14:00 Check-in with Acme\n", ""},

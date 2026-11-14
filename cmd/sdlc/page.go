@@ -94,8 +94,9 @@ func rtmLink(p subject) string {
 // does or the page is missing. A line names the client when one of its
 // words is the client's folder under projects/ or the RTM tag on p's Tasks
 // line: names the page already gives, so a title that names the client
-// some other way is left out, not guessed at. A Prep line and an italic
-// line (Sunrise) are not meetings. Wikilinks show their text and #tags are
+// some other way is left out, not guessed at. A Prep line, an italic
+// line (Sunrise) and a done one, an activity logged with ✓, are not
+// meetings. Wikilinks show their text and #tags are
 // dropped.
 func meeting(p subject, vault string, now time.Time) string {
 	names := map[string]bool{}
@@ -114,7 +115,7 @@ func meeting(p subject, vault string, now time.Time) string {
 	block, _, _ = strings.Cut(block, "<!-- /brief -->")
 	for line := range strings.Lines(block) {
 		m := scheduleLine.FindStringSubmatch(strings.TrimSpace(line))
-		if len(m) < 3 || strings.HasPrefix(m[2], "*") || strings.TrimSuffix(strings.Fields(m[2])[0], ":") == "Prep" {
+		if len(m) < 3 || strings.HasPrefix(m[2], "*") || strings.Contains(m[2], "✓") || strings.TrimSuffix(strings.Fields(m[2])[0], ":") == "Prep" {
 			continue
 		}
 		text := wikilink.ReplaceAllString(m[2], "$1")
@@ -125,9 +126,9 @@ func meeting(p subject, vault string, now time.Time) string {
 	return ""
 }
 
-// scheduleLine is a Schedule line, "- **14:00** Check-in with Acme": its
-// time and its text.
-var scheduleLine = regexp.MustCompile(`^- \*\*(\d\d:\d\d)\*\* (.+)$`)
+// scheduleLine is a Schedule line, "- **14:00** Check-in with Acme" or
+// "- **14:00–14:45** Check-in with Acme": its start time and its text.
+var scheduleLine = regexp.MustCompile(`^- \*\*(\d\d:\d\d)(?:[–-]\d\d:\d\d)?\*\* (.+)$`)
 
 // wikilink is [[target|text]] or [[target]], and its text or target.
 var wikilink = regexp.MustCompile(`\[\[(?:[^\]|]*\|)?([^\]]*)\]\]`)
