@@ -3,7 +3,7 @@
 ## State read wrongly
 
 - A third state read as one of two; a missing record refused, not created, or created by a read; a done record never reopened; a thread answered though a person spoke last.
-- A failed read, miss, refusal or blank reply taken as the answer; a refused write read as done, a partial one unsent; presence asked by a proxy key; state read from an error's wording; one sentinel for all failures.
+- A failed read, miss, refusal or blank reply taken as the answer: a blank folder reported ok; a refused write read as done, a partial one unsent; presence asked by a proxy key; state read from an error's wording; one sentinel for all failures.
 - A model's free text matched exactly; JSON missing the deciding field; a model check forgetting its verdict, or refusing forever.
 - Comparing values rounded for display; a running total labelled by its latest run's kind.
 - The first match in an unordered slice, not the extreme; one entry per install read as one per name.
@@ -47,7 +47,7 @@
 - An unquoted shell path or bare one under `nullglob`; `$([[ -f x ]] && …)` under `set -e`; a command or flag macOS lacks: `timeout`, GNU `sed -i`, `date -d`; `$tmp` trusted after a failed `mktemp`.
 - A hand-written scanner where a parser exists, or one layout assumed; a format's syntax read as one scalar, or a list rebuilt from plain items.
 - A secret written before its mode is set; a resolved-path check missing a symlink; a schema, rule or endpoint admitting a shape no client sends.
-- A count with no lower bound; an escape not escaping itself, or a delimiter users type; a skip list missing cases; a built file the format never seeks or lists, or the sync never carries; a stale installed copy.
+- A count with no lower bound; an escape not escaping itself, or a delimiter users type; a built file the format never seeks or lists, or the sync never carries; a stale installed copy.
 - A thing reached by path or unopenable scheme, not stable id; state migrated field by field.
 
 ## Words that reach a person
