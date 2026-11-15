@@ -33,16 +33,29 @@ func outcomes(ctx context.Context) (string, error) {
 	}); err != nil {
 		return "", err
 	}
+	const allFields = "number,title,mergedAt,body,reviews,comments,headRefName"
 	var all []pr // every merged PR a fix could name, not only the last 50
-	if err := ghJSON(ctx, &all, "pr", "list", "--state", "merged", "--limit", "500", "--json", "number,title,mergedAt,body,reviews,comments,headRefName"); err != nil {
+	if err := ghJSON(ctx, &all, "pr", "list", "--state", "merged", "--limit", "500", "--json", allFields); err != nil {
 		return "", err
+	}
+	// gh lists by creation, so the 500 may end inside the windows: those
+	// merged in them are read by merge date, as mergedPRs reads its 14 days.
+	// 1000 is the most a GitHub search returns.
+	now := time.Now()
+	var windows []pr
+	if err := ghJSON(ctx, &windows, "pr", "list", "--state", "merged", "--search", "merged:>="+now.Add(-60*24*time.Hour).UTC().Format(time.DateOnly), "--limit", "1000", "--json", allFields); err != nil {
+		return "", err
+	}
+	for ip := range windows {
+		if p := &windows[ip]; !slices.ContainsFunc(all, func(q pr) bool { return q.Number == p.Number }) {
+			all = append(all, *p)
+		}
 	}
 	beads, err := allBeads(ctx)
 	if err != nil {
 		return "", err
 	}
 	byID := indexBeads(beads)
-	now := time.Now()
 	var recent []pr // the North Star's two 30-day windows
 	for ip := range all {
 		p := &all[ip]

@@ -874,6 +874,25 @@ func TestScenarioMergedLateClosesBead(t *testing.T) {
 	}
 }
 
+// --outcomes reads the PRs merged in its two 30-day windows by merge date: a
+// PR merged 40 days ago, opened before 500 newer ones, counts in the 30
+// before, though gh lists by creation and the fake keeps the first --limit
+// of them (sdlc-ty5p).
+func TestScenarioOutcomesReadsWindowsByMergeDate(t *testing.T) {
+	w := newWorld(t)
+	at := func(days int) string { return time.Now().AddDate(0, 0, -days).UTC().Format(time.RFC3339) }
+	prs := make([]string, 0, 501)
+	for i := range 500 {
+		prs = append(prs, fmt.Sprintf(`{"number":%d,"title":"feat: n","baseRefName":"main","body":"","mergedAt":%q}`, 1000-i, at(1)))
+	}
+	prs = append(prs, `{"number":100,"title":"feat: old","baseRefName":"main","body":"","mergedAt":"`+at(40)+`"}`)
+	w.write("gh/pr-list-merged", "["+strings.Join(prs, ",")+"]")
+	out, err := w.sdlc("", "--outcomes")
+	if err != nil || !strings.Contains(out, "0 of 500 PRs reworked in the last 30 days; 0 of 1 in the 30 before") {
+		t.Errorf("want 500 PRs in the last 30 days and #100 in the 30 before: %v\n%s", err, out)
+	}
+}
+
 // A sweep builds in a worktree of its own and leaves the main checkout on
 // main, and it passes over a bead another sweep has claimed, whose second
 // claim bd refuses, but takes up one a sweep that has ended still claims
