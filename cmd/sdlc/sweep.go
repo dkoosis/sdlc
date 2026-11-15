@@ -245,7 +245,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			}
 			continue
 		}
-		b, ok, skipped, err := sweepBead(ctx, tried, s.ID)
+		b, ok, skipped, err := sweepBead(ctx, out, tried, s.ID)
 		if err != nil {
 			return s.stop(out, "", "build stopped: "+err.Error())
 		}
@@ -640,6 +640,13 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			if _, err := command(ctx, "gh", "pr", "update-branch", n); err != nil {
 				return said("failed", "not brought up to main: "+err.Error())
 			}
+			// GitHub moves the head after update-branch returns: the old
+			// head's green checks say nothing of the new one (sdlc-967p)
+			if moved, err := waitForNewHead(ctx, n, p.Head); err != nil {
+				return said("failed", "brought up to main, but its head is not read: "+err.Error())
+			} else if !moved {
+				return said("waiting", fmt.Sprintf("brought up to main, but its head on GitHub is still %s after %s", p.Head, checksWait))
+			}
 			s.watchCI(ctx, n) // the read below says what CI said
 			updated = true
 		case rounds[p.Number] >= fixRounds:
@@ -892,6 +899,37 @@ func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bo
 // checksWait is how long watchChecks waits for GitHub to show a check on a
 // PR's new head.
 var checksWait = 2 * time.Minute
+
+// newHeadPoll is how often waitForNewHead asks whether a PR's head has moved.
+var newHeadPoll = time.Second
+
+// waitForNewHead waits, checksWait at most, for PR n's head on GitHub to move
+// off old, as it does a moment after gh pr update-branch returns, and says
+// whether it moved. A PR read with no head has none to compare, so it does
+// not wait. Its error is a failed read, or ctx ending.
+func waitForNewHead(ctx context.Context, n, old string) (bool, error) {
+	if old == "" {
+		return true, nil
+	}
+	stop := time.Now().Add(checksWait)
+	for {
+		var now pr
+		if err := ghJSON(ctx, &now, "pr", "view", n, "--json", "headRefOid"); err != nil {
+			return false, err
+		}
+		if now.Head != old {
+			return true, nil
+		}
+		if time.Now().After(stop) {
+			return false, nil
+		}
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(newHeadPoll):
+		}
+	}
+}
 
 // checkRun is one check as gh pr checks --json gives it.
 type checkRun struct{ Name, Bucket string }
