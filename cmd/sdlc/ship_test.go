@@ -463,3 +463,22 @@ func TestQueueOrdersShipsThatEnterAtOnce(t *testing.T) {
 		t.Errorf("ships entering at once found %v ahead, want %v", seen, want)
 	}
 }
+
+// TestCIChecksReadsOnlyARealStep: ciChecks parses a workflow; a step that
+// runs make check counts, a comment or another command does not.
+func TestCIChecksReadsOnlyARealStep(t *testing.T) {
+	for workflow, want := range map[string]bool{
+		"jobs:\n  check:\n    steps:\n      - run: make check\n":  true,
+		"steps:\n  - name: gate\n    run: make check\n":           true,
+		"steps:\n  - run: go test ./...\n  # - run: make check\n": false,
+		"steps:\n  - run: make check-docs\n":                      false,
+		"steps:\n  - run: echo 'run: make check'\n":               false,
+	} {
+		root := t.TempDir()
+		must(t, os.MkdirAll(filepath.Join(root, ".github", "workflows"), 0o755))
+		must(t, os.WriteFile(filepath.Join(root, ".github", "workflows", "ci.yml"), []byte(workflow), 0o644))
+		if got := ciChecks(root); got != want {
+			t.Errorf("ciChecks = %v, want %v, for\n%s", got, want, workflow)
+		}
+	}
+}

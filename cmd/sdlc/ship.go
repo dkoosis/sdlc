@@ -439,7 +439,9 @@ func ciChecks(root string) bool {
 	return false
 }
 
-var runsCheck = regexp.MustCompile(`(?m)run:\s*make check\s*$`)
+// runsCheck is a workflow step that runs make check: a commented-out one
+// is not.
+var runsCheck = regexp.MustCompile(`(?m)^[ \t]*(?:-[ \t]*)?run:[ \t]*make check[ \t]*$`)
 
 // staleAfter is how long a check's record may stand before a ship stops
 // waiting on it.
