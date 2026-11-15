@@ -369,13 +369,13 @@ func queue() (ahead int, leave func()) {
 	dir += ".ships"
 	me, at := os.Getpid(), time.Now().UnixNano()
 	mine := filepath.Join(dir, strconv.Itoa(me))
-	leave = func() { _ = os.Remove(mine) }
-	if os.MkdirAll(dir, 0o700) != nil {
+	leave = func() { _ = os.Remove(mine) } //nolint:gosec // an entry in the heavy lock's queue, from the user's own env or cache dir
+	if os.MkdirAll(dir, 0o700) != nil {    //nolint:gosec // the queue's path is the heavy lock's, from the user's own env or cache dir
 		return 0, func() {}
 	}
 	tmp := mine + ".new"
-	if os.WriteFile(tmp, []byte(strconv.FormatInt(at, 10)), 0o600) != nil || os.Rename(tmp, mine) != nil {
-		_ = os.Remove(tmp)
+	if os.WriteFile(tmp, []byte(strconv.FormatInt(at, 10)), 0o600) != nil || os.Rename(tmp, mine) != nil { //nolint:gosec // the queue's path is the heavy lock's, from the user's own env or cache dir
+		_ = os.Remove(tmp) //nolint:gosec // the queue's path is the heavy lock's, from the user's own env or cache dir
 		return 0, func() {}
 	}
 	entries, _ := os.ReadDir(dir)
@@ -386,13 +386,13 @@ func queue() (ahead int, leave func()) {
 		}
 		path := filepath.Join(dir, e.Name())
 		info, ierr := e.Info()
-		b, rerr := os.ReadFile(path)
+		b, rerr := os.ReadFile(path) //nolint:gosec // an entry in the heavy lock's queue, from the user's own env or cache dir
 		then, perr := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
 		if ierr != nil || rerr != nil || perr != nil {
 			continue // being written or removed as we look
 		}
 		if pid <= 0 || !alive(pid) || time.Since(info.ModTime()) > staleAfter {
-			_ = os.Remove(path)
+			_ = os.Remove(path) //nolint:gosec // an entry in the heavy lock's queue, from the user's own env or cache dir
 			continue
 		}
 		if then < at || then == at && pid < me {
