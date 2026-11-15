@@ -215,10 +215,12 @@ func (h Health) startBruce(ctx context.Context, wk repoWeek, start time.Time, sp
 	case work == 0:
 		return ""
 	}
-	if common, err := commandIn(ctx, wk.dir, "git", "rev-parse", "--path-format=absolute", "--git-common-dir"); err == nil {
-		if _, running := sweepRunning(common); running {
-			return "Bruce not started on " + epic + ": a sweep already runs in this repo"
-		}
+	common, err := commandIn(ctx, wk.dir, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return "Bruce not started on " + epic + ": " + err.Error()
+	}
+	if _, running := sweepRunning(common); running {
+		return "Bruce not started on " + epic + ": a sweep already runs in this repo"
 	}
 	if left := h.Dollars - *spent; left < h.Bruce {
 		return fmt.Sprintf("Bruce not started on %s: $%.2f left under --dollars, less than his $%.2f cap", epic, left, h.Bruce)
@@ -239,9 +241,16 @@ func (h Health) startBruce(ctx context.Context, wk repoWeek, start time.Time, sp
 	_, _ = fmt.Fprintf(f, "%s: started %q in %s: %s\n", start.Format(time.RFC3339), prompt, wk.dir, strings.Join(argv, " ")) // what was started, and where
 	run, cancel := context.WithTimeout(ctx, bruceHours*time.Hour)
 	defer cancel()
+	began := time.Now()
 	_, _, cost, err := headless(run, wk.dir, argv, prompt, f, io.Discard)
 	if cost == 0 {
 		cost = usageCost(log)
+	}
+	// The builders of the sweep Bruce runs each have their own cap, outside
+	// his: what they spent counts in his cost and toward --dollars.
+	var sw progress
+	if fi, statErr := os.Stat(sweepStatus(common)); statErr == nil && fi.ModTime().After(began) && readJSON(sweepStatus(common), &sw) == nil {
+		cost += sw.Spent
 	}
 	*spent += cost
 	if err != nil {

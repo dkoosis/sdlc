@@ -16,11 +16,13 @@ import (
 
 // healthClaude stands in for claude: lintbrush is installed in the world,
 // and a review, or Bruce, answers from $WORLD/answers/<review>, costing $1,
-// and logs its argv, its review and the directory it ran in.
+// and logs its argv, its review and the directory it ran in; Bruce's sweep
+// ends having spent $2.
 const healthClaude = `case "$*" in plugin*--json) printf '[{"id":"lintbrush@cc-plugins","version":"1","enabled":true,"installPath":"%s/lintbrush","scope":"user"}]' "$WORLD"; exit;; plugin*) exit;; esac
 p=$(cat); echo "$*" >> "$WORLD/claude.argv"
 case "$p" in *test-altitude.md*) r=altitude;; *test-effectiveness.md*) r=effectiveness;; *pass1-correctness.md*) r=pass1;; *arete*) r=arete;; "/sdlc:bruce "*) r=bruce;; esac
 echo "$r $PWD" >> "$WORLD/claude.runs"
+[ "$r" = bruce ] && mkdir -p "$XDG_STATE_HOME/sdlc/sweep" && printf '{"pid":1,"spent":2,"ended":"done"}' > "$XDG_STATE_HOME/sdlc/sweep/$(git rev-parse --path-format=absolute --git-common-dir | tr / %).json" # his sweep's builders spent $2
 jq -cn --arg a "$(cat "$WORLD/answers/$r" 2>/dev/null || echo '{"findings":[]}')" '{type:"result",result:("Done.\n"+$a),total_cost_usd:1}'`
 
 // healthGh stands in for gh: a repo's PRs are $WORLD/gh/prs-<its folder>.
@@ -240,7 +242,7 @@ dk/lib: cleared 3 worktrees, 2 branches, 1 stash and 1 folder; kept 1 with work 
 	}
 	if want := skipped + fmt.Sprintf(`dk/app: active, 156 code lines changed; 3 reviews ran, 2 filed under %s (%s, %s needs dk), 1 already open, 1 P3 not filed ($3.00)
 dk/app: arete; 1 review ran, no findings to file, arete gave no findings line, see %s ($1.00)
-dk/app: Bruce started on %s ($1.00)`, epic, plain, asked, w.dir+"/state/sdlc/health/runs/dk-app-arete.log", epic); got != want {
+dk/app: Bruce started on %s ($3.00)`, epic, plain, asked, w.dir+"/state/sdlc/health/runs/dk-app-arete.log", epic); got != want {
 		t.Errorf("first run:\n%s\nwant:\n%s", got, want)
 	}
 	var made []bead
@@ -280,7 +282,7 @@ dk/app: Bruce started on %s ($1.00)`, epic, plain, asked, w.dir+"/state/sdlc/hea
 		t.Errorf("a review ran in dk's checkout, or its worktree was left:\n%s", runs)
 	}
 	w.script("gh", fakes["gh"]) // sdlc status asks gh more than health's fake answers
-	if got := w.must(app, sdlcBin, "status"); !strings.Contains(got, "health ("+time.Now().Format(time.DateOnly)+"): kept 1 with work not on GitHub; left folder dk/app-wt-1: no origin; active, 156 code lines changed; 3 reviews ran, 2 filed") || !strings.Contains(got, "; arete; 1 review ran") || !strings.Contains(got, "; Bruce started on "+epic+" ($1.00)") {
+	if got := w.must(app, sdlcBin, "status"); !strings.Contains(got, "health ("+time.Now().Format(time.DateOnly)+"): kept 1 with work not on GitHub; left folder dk/app-wt-1: no origin; active, 156 code lines changed; 3 reviews ran, 2 filed") || !strings.Contains(got, "; arete; 1 review ran") || !strings.Contains(got, "; Bruce started on "+epic+" ($3.00)") {
 		t.Errorf("status:\n%s", got)
 	}
 	w.script("gh", healthGh)
@@ -289,7 +291,7 @@ dk/app: Bruce started on %s ($1.00)`, epic, plain, asked, w.dir+"/state/sdlc/hea
 	w.write("projects/dk/lib/.claude/worktrees/wip/z.go", "package main\n")
 	// a second run files nothing again, the long title included, and arete,
 	// though it failed, waits its 28 days; Bruce starts again on the bead still open
-	if got, want := health(), skipped+"dk/app: active, 156 code lines changed; 3 reviews ran, nothing new filed, 3 already open, 1 P3 not filed ($3.00)\ndk/app: Bruce started on "+epic+" ($1.00)"; got != want || bruces() != 2 {
+	if got, want := health(), skipped+"dk/app: active, 156 code lines changed; 3 reviews ran, nothing new filed, 3 already open, 1 P3 not filed ($3.00)\ndk/app: Bruce started on "+epic+" ($3.00)"; got != want || bruces() != 2 {
 		t.Errorf("second run:\n%s\nwant:\n%s", got, want)
 	}
 	if got := dkAsked(); got != askedWant || !strings.Contains(clutter, "dk/lib: kept 1 with work not on GitHub\n") {
