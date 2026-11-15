@@ -457,7 +457,7 @@ So that: "rework": the rework rate counts every fix, so the measure is true.
 
 Check: `TestBugFixesByTitle`.
 
-**R31.** The banner and `sdlc sweep` MUST read the last run of check.yml on main. When it is red, the banner's Next MUST be to fix main, with the failing job's name, and the sweep MUST build nothing and say so. A read that fails changes neither.
+**R31.** The banner and `sdlc sweep` MUST read the last run on main of check.yml and of each workflow that runs on a schedule, as another repo's daily `audit.yml`. When one is red, the banner's Next MUST be to fix main, with the failing job's name, and the sweep MUST build nothing and say so. A read that fails changes neither.
 
 So that: "rework": no bead is built on a red main, and fixing main is the next step.
 
