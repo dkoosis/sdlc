@@ -1112,7 +1112,7 @@ func TestScenarioMerge(t *testing.T) {
 	w.branch()
 	w.write("gh/pr-view-7", pull(7, "What.\n\nCloses: "+bead+"\n"))
 	w.git("push", "-q", "origin", "feat:main") // GitHub squashes the PR into main
-	if got, err := w.sdlc("", "merge", "7"); err != nil || got != "merged #7 feat: x\nclosed "+bead+"\nmain is fast-forwarded" {
+	if got, err := w.sdlc("", "merge", "7"); err != nil || got != "merged #7 feat: x\nclosed "+bead+"\nmain is fast-forwarded\nthe PR is merged: stop each monitor and background task you started for it, then report once" {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if !strings.Contains(w.calls(), "pr merge 7 --squash") {
@@ -1260,7 +1260,7 @@ func TestScenarioMergeFromWorktree(t *testing.T) {
 	w.git("worktree", "add", "-q", w.dir+"/wt", "feat")
 	w.write("gh/pr-view-7", pull(7, "What.\n\nCloses: "+bead+"\n"))
 	w.git("push", "-q", "origin", "feat:main")
-	if got, err := w.run(w.dir+"/wt", "", sdlcBin, "merge", "7"); err != nil || !strings.HasSuffix(got, "main is fast-forwarded") {
+	if got, err := w.run(w.dir+"/wt", "", sdlcBin, "merge", "7"); err != nil || !strings.Contains(got, "main is fast-forwarded\n") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if w.git("rev-parse", "main") != w.git("rev-parse", "origin/main") || w.git("status", "--porcelain") != "" {
@@ -1276,7 +1276,7 @@ func TestScenarioMergeAlreadyMerged(t *testing.T) {
 	w.branch()
 	w.git("push", "-q", "origin", "feat:main") // someone else squashed it into main
 	w.write("gh/pr-view-7", strings.Replace(pull(7, "What.\n\nCloses: "+bead+"\n"), "{", `{"state":"MERGED",`, 1))
-	if got, err := w.sdlc("", "merge", "7"); err != nil || got != "#7 was already merged\nclosed "+bead+"\nmain is fast-forwarded" {
+	if got, err := w.sdlc("", "merge", "7"); err != nil || got != "#7 was already merged\nclosed "+bead+"\nmain is fast-forwarded\nthe PR is merged: stop each monitor and background task you started for it, then report once" {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if strings.Contains(w.calls(), "pr merge") {
