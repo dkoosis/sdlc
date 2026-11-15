@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -104,56 +105,58 @@ func epicPRs(ctx context.Context, bs []bead) map[int]bool {
 	return nums
 }
 
-// changedLines is each line added or changed in paths from the parent of
-// the first commit on dir's HEAD that merged one of nums, to HEAD, as
-// "<path>:<line>: <text>"; none when no such commit is found.
+// changedLines is each line of paths at dir's HEAD that one of the commits
+// merging nums (subject ending "(#n)") added or changed, as
+// "<path>:<line>: <text>". A line only another PR wrote is left out, and
+// one the epic wrote that a later change removed is gone from HEAD.
 func changedLines(ctx context.Context, dir string, nums map[int]bool, paths []string) []string {
-	log, err := commandIn(ctx, dir, "git", "log", "--reverse", "--format=%H %s", "HEAD")
+	log, err := commandIn(ctx, dir, "git", "log", "--format=%H %s", "HEAD")
 	if err != nil {
 		return nil
 	}
-	first := ""
+	var merges []string
 	for l := range strings.Lines(log) {
 		sha, subject, _ := strings.Cut(strings.TrimSpace(l), " ")
 		if m := mergedAs.FindStringSubmatch(subject); m != nil {
 			if n, _ := strconv.Atoi(m[1]); nums[n] {
-				first = sha
-				break
+				merges = append(merges, sha)
 			}
 		}
 	}
-	if first == "" {
-		return nil
-	}
-	base, err := commandIn(ctx, dir, "git", "rev-parse", "--verify", "-q", first+"^")
-	if err != nil {
-		base = "4b825dc642cb6eb9a060e54bf8d69288fbee4904" // the empty tree: the merge was the first commit
-	}
 	var out []string
 	for _, p := range paths {
-		diff, err := commandIn(ctx, dir, "git", "diff", "-U0", "--no-color", "--no-ext-diff", strings.TrimSpace(base), "HEAD", "--", p)
+		wrote := map[string]bool{}
+		for _, c := range merges {
+			// --root shows a first commit's lines as added
+			diff, err := commandIn(ctx, dir, "git", "show", "--root", "-U0", "--no-color", "--no-ext-diff", "--format=", c, "--", p)
+			if err != nil {
+				continue
+			}
+			for l := range strings.Lines(diff) {
+				if strings.HasPrefix(l, "+") && !strings.HasPrefix(l, "+++") {
+					wrote[strings.TrimSpace(strings.TrimPrefix(l, "+"))] = true
+				}
+			}
+		}
+		if len(wrote) == 0 {
+			continue
+		}
+		head, err := commandIn(ctx, dir, "git", "show", "HEAD:"+p)
 		if err != nil {
 			continue
 		}
-		n := 0
-		for l := range strings.Lines(diff) {
-			switch {
-			case strings.HasPrefix(l, "@@"):
-				// @@ -a,b +c,d @@: the new lines start at c
-				_, plus, _ := strings.Cut(l, "+")
-				start, _, _ := strings.Cut(strings.Fields(plus)[0], ",")
-				n, _ = strconv.Atoi(start)
-			case strings.HasPrefix(l, "+++"):
-			case strings.HasPrefix(l, "+"):
-				if text := strings.TrimSpace(strings.TrimPrefix(l, "+")); text != "" {
-					out = append(out, fmt.Sprintf("%s:%d: %s", p, n, text))
-				}
-				n++
+		for n, l := range strings.Split(head, "\n") {
+			if text := strings.TrimSpace(l); text != "" && wrote[text] {
+				out = append(out, fmt.Sprintf("%s:%d: %s", p, n+1, text))
 			}
 		}
 	}
 	return out
 }
+
+// flagAt is the "<path>:<n>" a reader's flag names, whether it gave that
+// alone or the whole listed line.
+var flagAt = regexp.MustCompile(`^\s*(\S+?:[0-9]+)\b`)
 
 // wordsBody is the review bead's body: what dk does, the cold read's cost
 // and what it flagged, and each line, a flagged one with why and the line
@@ -176,9 +179,18 @@ func wordsBody(ctx context.Context, voice string, lines []string) string {
 			if f.Instead != "" {
 				why += "; it would read: " + f.Instead
 			}
-			flagged[strings.TrimSpace(f.Line)] = why
+			if m := flagAt.FindStringSubmatch(f.Line); m != nil {
+				flagged[m[1]] = why
+			}
 		}
-		fmt.Fprintf(&b, "cold read: $%.2f, %s: flagged %d of %s\n\n", cost, coldReadModel, len(flagged), plural(len(lines), "line"))
+		n := 0
+		for _, l := range lines {
+			at, _, _ := strings.Cut(l, ": ")
+			if _, ok := flagged[at]; ok {
+				n++
+			}
+		}
+		fmt.Fprintf(&b, "cold read: $%.2f, %s: flagged %d of %s\n\n", cost, coldReadModel, n, plural(len(lines), "line"))
 	}
 	for _, l := range lines {
 		at, _, _ := strings.Cut(l, ": ")

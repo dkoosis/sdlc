@@ -2875,10 +2875,13 @@ func wordsWorld(t *testing.T, voice string, golden bool) (w *world, epic, id str
 	w.write("work/card.txt", "Welcome back\nYour notes are saved\nSee you soon\n")
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "feat: the card greets the user (#11)")
+	// another epic's PR adds a line to the same file, which is not this epic's to review
+	w.write("work/card.txt", "Welcome back\nYour notes are saved\nSee you soon\nAnother epic's line\n")
+	w.git("commit", "-q", "-am", "feat: another epic's card line (#12)")
 	w.git("push", "-q", "origin", "main")
 	w.write("gh/pr-list-open", `[]`)
 	w.write("gh/pr-list-merged", `[{"number":11,"title":"feat: the card greets the user","baseRefName":"main","body":"Closes: `+id+`\n"}]`)
-	w.write("flags", `[{"line":"card.txt:2","why":"the guide never says notes","instead":"Your words are kept"}]`)
+	w.write("flags", `[{"line":"card.txt:2: Your notes are saved","why":"the guide never says notes","instead":"Your words are kept"}]`)
 	w.script("claude", noPlugins+`p=$(cat)
 case "$p" in "You read lines a client's user"*) echo x >> "$WORLD/word-reads"; printf %s "$p" > "$WORLD/words-prompt"; [ -e "$WORLD/read-fails" ] && exit 1
   printf '%s\n' "{\"type\":\"result\",\"total_cost_usd\":0.05,\"result\":$(jq -Rs . < "$WORLD/flags")}";;
@@ -2921,6 +2924,9 @@ func TestScenarioSweepReviewsWords(t *testing.T) {
 		if !strings.Contains(words.Description, want) {
 			t.Errorf("the review's body lacks %q:\n%s", want, words.Description)
 		}
+	}
+	if strings.Contains(words.Description, "Another epic's line") {
+		t.Errorf("the review lists a line another epic wrote:\n%s", words.Description)
 	}
 	if p, _ := os.ReadFile(w.dir + "/words-prompt"); !strings.Contains(string(p), "Hi, good to see you.") || !strings.Contains(string(p), "card.txt:2: Your notes are saved") {
 		t.Errorf("the cold read was not given the voice guide and the lines:\n%s", p)
@@ -2972,9 +2978,13 @@ func TestScenarioSweepReviewsWordsOnlyWhereAClientReads(t *testing.T) {
 	for name, c := range map[string]struct {
 		voice  string
 		golden bool
-	}{"no voice file": {"", true}, "no golden file": {"Hi.\n", false}} {
+		merged string // the PR that merged the epic's bead, "" for #11, which wrote card.txt
+	}{"no voice file": {"", true, ""}, "no golden file": {"Hi.\n", false, ""}, "golden file the epic left alone": {"Hi.\n", true, "13"}} {
 		t.Run(name, func(t *testing.T) {
-			w, epic, _ := wordsWorld(t, c.voice, c.golden)
+			w, epic, id := wordsWorld(t, c.voice, c.golden)
+			if c.merged != "" {
+				w.write("gh/pr-list-merged", `[{"number":`+c.merged+`,"title":"feat: x","baseRefName":"main","body":"Closes: `+id+`\n"}]`)
+			}
 			got, err := w.sdlc("", "sweep")
 			if c, _ := os.ReadFile(w.dir + "/checks"); err != nil || len(c) != 2 || strings.Contains(got, "review the words") {
 				t.Errorf("want the epic checked as before: %v\n%s", err, got)
