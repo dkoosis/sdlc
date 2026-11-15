@@ -21,26 +21,31 @@ description, written for Claude (README, Two readers). The template is
 3. Choose the seam the tests will stand on before writing anything else: an
    existing seam before a new one, the highest one possible, one if it can
    be one. It is the first Implementation Decision.
-4. Fill `assets/template.md`, every section. Goal is the charter's Outcome in
-   one or two sentences, ending with its `North Star measure: …` line,
-   copied. Requirements are what SPEC.md gains or changes when the epic
-   ships, numbered after SPEC.md's last and worded as SPEC.md will read,
-   each with a `So that:` line naming the North Star measure it moves,
-   then its check; each acceptance criterion ends in a short `so that …`
-   naming its measure too. Each requirement and acceptance criterion ends
-   with its source: `(source: dk: <decision id>)`, `(source: dk said:
-   "<quote>", <date>)` or `(source: mine)`. Only a `dk:` source makes a
-   MUST; the rest is proposed until dk rules (decision 0ae5f010711e;
-   SPEC.md R45). An epic that changes a contract (schema, relations,
-   SPEC, rules) searches the decisions on its topic and cites `Follows:
-   <id>` or `Reopens: <id>` in Givens; a Reopens waits for dk's ruling on
-   the substance. When the epic closes, an agent opens a PR to
-   SPEC.md holding those lines and nothing else, and it waits for dk. Each
-   child task names the requirements it meets, so a part of the plan no
-   requirement covers is a missing requirement. Givens hold each fact a
-   child's builder would need that the repo does not state. Run
-   `assets/checklist-nfr.md` once and put each answer that applies
-   in Implementation Decisions.
+4. Fill `assets/template.md`, every section.
+   - Goal is the charter's Outcome in one or two sentences, ending with
+     its `North Star measure: …` line, copied.
+   - Requirements are what SPEC.md gains or changes when the epic ships,
+     numbered after SPEC.md's last and worded as SPEC.md will read: each
+     with a `So that:` line naming the North Star measure it moves, then
+     its check. Each ends with its source: `(source: dk: <decision id>)`,
+     `(source: dk said: "<quote>", <date>)` or `(source: mine)`. Only a
+     `dk:` source makes a MUST; the rest is proposed until dk rules, so a
+     passing remark does not harden into a rule he then reverses
+     (decision 0ae5f010711e; SPEC.md R45). When the epic closes, an agent
+     opens a PR to SPEC.md holding those lines and nothing else, and it
+     waits for dk.
+   - Acceptance Criteria are plain sentences, one a line, each naming what
+     anyone can check when every child is closed, as the task skill says
+     (`../task/SKILL.md`, Good acceptance criteria). The why is the Goal's.
+   - Givens hold each fact a child's builder would need that the repo
+     does not state. An epic that changes a contract (schema, relations,
+     SPEC, rules) searches the decisions on its topic and cites `Follows:
+     <id>` or `Reopens: <id>` there; a Reopens waits for dk's ruling on
+     the substance.
+   - Each child task names the requirements it meets, so a part of the
+     plan no requirement covers is a missing requirement. Run
+     `assets/checklist-nfr.md` once and put each answer that applies in
+     Implementation Decisions.
 5. Words. The body's terms of art are the words every bead and PR under it
    will reuse, so each is one the nugbase defines. For each, `mnemd recall
    --kind reference/term <word>`: defined, use it in that sense; not

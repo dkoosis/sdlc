@@ -38,7 +38,8 @@ to it.
    markdown and drops a clause's backticks, and `sdlc ship` refuses the
    body. Tick a clause when a test or a
    command proves it, and name that test beside it. A clause that waits
-   for dk stays unticked.
+   for dk stays unticked. When the bead's body has a `## Lines dk reads`
+   section, copy it above the fold too, so dk reads the wording in the PR.
 7. Put everything else a reviewer needs inside the fold: the gate's
    result, the tests that were red before and are green now, how the
    change is made. Neither the commit nor the body names the agent or
