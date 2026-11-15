@@ -16,11 +16,10 @@ import (
 // its ready beads until someone starts it again (sdlc-uzf6).
 var ghRetries = []time.Duration{2 * time.Second, 6 * time.Second}
 
-// retrySlow runs read, which returns a source's note ("" when it answered),
-// and runs it again after each of ghRetries while its note says GitHub was
-// slow. It returns the last note.
-func retrySlow(ctx context.Context, read func() string) string {
-	note := read()
+// retrySlow is note, a source's note from its first read ("" when it
+// answered), or, while the note says GitHub was slow, the note of read run
+// again after each of ghRetries.
+func retrySlow(ctx context.Context, note string, read func() string) string {
 	for _, wait := range ghRetries {
 		if !slow(note) {
 			break
@@ -47,8 +46,8 @@ func slow(note string) bool {
 // why and nothing is built: the bead would be built again. Given an id, it
 // reads only the merged PRs of inScope's beads, and closes only those.
 func closeMergedBeads(ctx context.Context, id string) ([]string, error) {
-	var merged []pr
-	if note := retrySlow(ctx, func() (note string) { merged, note = mergedPRs(ctx); return note }); note != "" {
+	merged, note := mergedPRs(ctx)
+	if note = retrySlow(ctx, note, func() (n string) { merged, n = mergedPRs(ctx); return n }); note != "" {
 		return nil, errors.New(note)
 	}
 	var open []bead
@@ -96,19 +95,20 @@ func sweepBead(ctx context.Context, out io.Writer, tried map[string]bool, id str
 	if id != "" {
 		bs.ready = slices.DeleteFunc(bs.ready, func(b bead) bool { return !in[b.ID] })
 	}
-	var prs []pr
-	if note := retrySlow(ctx, func() (note string) { prs, note = openPRs(ctx); return note }); note != "" {
+	prs, note := openPRs(ctx)
+	if note = retrySlow(ctx, note, func() (n string) { prs, n = openPRs(ctx); return n }); note != "" {
 		return bead{}, false, nil, fmt.Errorf("%s", note)
 	}
 	// a bead shipped from another repo is in review there, not to build again
-	var elsewhere []pr
-	if note := retrySlow(ctx, func() string {
-		var err error
-		if elsewhere, err = elsewherePRs(ctx); err != nil {
-			return err.Error()
+	readElsewhere := func() (elsewhere []pr, note string) {
+		elsewhere, err := elsewherePRs(ctx)
+		if err != nil {
+			return nil, err.Error()
 		}
-		return ""
-	}); note != "" {
+		return elsewhere, ""
+	}
+	elsewhere, note := readElsewhere()
+	if note = retrySlow(ctx, note, func() (n string) { elsewhere, n = readElsewhere(); return n }); note != "" {
 		if err := write(out, note+"; building from this repo's PRs alone\n"); err != nil {
 			return bead{}, false, nil, err
 		}
