@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -82,7 +83,8 @@ func TestScenarioHealth(t *testing.T) {
 		if err != nil {
 			t.Fatalf("sdlc health %v: %v\n%s", args, err, out)
 		}
-		return out
+		// the stay-current lines are TestScenarioStayCurrent's
+		return strings.Join(slices.DeleteFunc(strings.Split(out, "\n"), func(l string) bool { return strings.Contains(l, ": stay current: ") }), "\n")
 	}
 	skipped := `dk/app-wt-1: skipped, a worktree copy
 dk/chores: skipped, 0 code lines changed on main in 7 days, under 100
