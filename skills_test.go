@@ -168,11 +168,9 @@ func TestScenariosRunDailyNotOnPRs(t *testing.T) {
 	}
 	_, after, ok := strings.Cut(string(b), "- run: make audit")
 	cond, _, _ := strings.Cut(after, "\n      - ")
-	// The condition may also gate on the skip-unchanged step's output.
+	// Only the schedule (once the skip-unchanged gate says full) and a manual run reach the audit.
 	cond = strings.TrimSpace(cond)
-	if !ok || strings.Contains(cond, "'push'") || strings.Contains(cond, "'pull_request'") ||
-		!strings.Contains(cond, "if: github.event_name == ") ||
-		!strings.Contains(cond, "'schedule'") || !strings.Contains(cond, "'workflow_dispatch'") {
+	if !ok || cond != "# daily and on demand; a PR gets make check only\n        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && steps.gate.outputs.full == 'true')" {
 		t.Errorf("check.yml runs make audit on more than the schedule and by hand:\n%s", cond)
 	}
 	if !strings.Contains(string(b), "group: check-${{ github.event_name }}-${{ github.ref }}\n  cancel-in-progress: true") {
