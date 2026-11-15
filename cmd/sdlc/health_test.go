@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -14,12 +15,14 @@ import (
 )
 
 // healthClaude stands in for claude: lintbrush is installed in the world,
-// and a review answers from $WORLD/answers/<review>, costing $1, and logs
-// its argv, its review and the directory it ran in.
+// and a review, or Bruce, answers from $WORLD/answers/<review>, costing $1,
+// and logs its argv, its review and the directory it ran in; Bruce's sweep
+// ends having spent $2.
 const healthClaude = `case "$*" in plugin*--json) printf '[{"id":"lintbrush@cc-plugins","version":"1","enabled":true,"installPath":"%s/lintbrush","scope":"user"}]' "$WORLD"; exit;; plugin*) exit;; esac
 p=$(cat); echo "$*" >> "$WORLD/claude.argv"
-case "$p" in *test-altitude.md*) r=altitude;; *test-effectiveness.md*) r=effectiveness;; *pass1-correctness.md*) r=pass1;; *arete*) r=arete;; esac
+case "$p" in *test-altitude.md*) r=altitude;; *test-effectiveness.md*) r=effectiveness;; *pass1-correctness.md*) r=pass1;; *arete*) r=arete;; "/sdlc:bruce "*) r=bruce;; esac
 echo "$r $PWD" >> "$WORLD/claude.runs"
+[ "$r" = bruce ] && mkdir -p "$XDG_STATE_HOME/sdlc/sweep" && printf '{"pid":1,"spent":2,"ended":"done"}' > "$XDG_STATE_HOME/sdlc/sweep/$(git rev-parse --path-format=absolute --git-common-dir | tr / %).json" # his sweep's builders spent $2
 jq -cn --arg a "$(cat "$WORLD/answers/$r" 2>/dev/null || echo '{"findings":[]}')" '{type:"result",result:("Done.\n"+$a),total_cost_usd:1}'`
 
 // healthGh stands in for gh: a repo's PRs are $WORLD/gh/prs-<its folder>.
@@ -33,7 +36,8 @@ var clutterLine = regexp.MustCompile(`^[^:]+: (would clear|would keep|cleared|ke
 // changes on main make a repo active, each review runs once under its
 // budget in a scratch worktree, real findings land once under the health
 // epic, arete waits 28 days, the cap stops the run, and sdlc status shows
-// the repo's last line (R56). In every repo, changed or not, the clutter
+// the repo's last line (R56). Bruce then starts on the health epic where it
+// holds a bead to build, once, under his own cap. In every repo, changed or not, the clutter
 // check clears what is on GitHub and asks dk about the rest, once.
 func TestScenarioHealth(t *testing.T) {
 	w := newWorld(t)
@@ -165,13 +169,13 @@ dk/web: skipped, not Go: lintbrush reviews Go only
 `
 	// pkg/c is the bot's, pkg/d a chore and b_gen.go generated; docs, go.sum, tests and testdata are not code; .golangci-rules is code but no package
 	dry := strings.Replace(skipped, "a worktree copy\n", "a worktree copy\ndk/lib-wt-1: skipped, a worktree copy\n", 1)
-	if got, want := health("--dry-run"), dry+`dk/app: active, 156 code lines changed; would run test-altitude (./pkg/a), test-effectiveness (./pkg/a), bug-audit pass 1 (./pkg/a ./pkg/b ./.)
+	if got, want := health("--dry-run"), dry+`dk/app: active, 156 code lines changed; would run test-altitude (./pkg/a), test-effectiveness (./pkg/a), bug-audit pass 1 (./pkg/a ./pkg/b ./.), then start Bruce (up to $10.00) when its health epic holds a bead to build
 dk/app: arete due; would run arete (whole repo)
-would spend at most $25.00; --dollars stops the run at $30.00`; got != want {
+would spend at most $35.00; --dollars stops the run at $30.00`; got != want {
 		t.Errorf("dry run:\n%s\nwant:\n%s", got, want)
 	}
 	if exists(w.dir + "/claude.runs") {
-		t.Error("a dry run ran a review")
+		t.Error("a dry run ran a review or started Bruce")
 	}
 	if want := fmt.Sprintf(`dk/app: would keep dk/app stash %s (On main: half done) (2 files not on GitHub); left folder dk/app-wt-1: no origin
 %sdk/lib: would clear worktree dk/lib-wt-2, worktree dk/lib/.claude/worktrees/m1, worktree dk/lib/.claude/worktrees/peek, branch m1, branch origin/r1, stash %s (On main: done), folder dk/lib-wt-1; would keep dk/lib/.claude/worktrees/wip (2 files not on GitHub)
@@ -237,7 +241,8 @@ dk/lib: cleared 3 worktrees, 2 branches, 1 stash and 1 folder; kept 1 with work 
 		t.Errorf("a review ran in lib, which did not change:\n%s", runs)
 	}
 	if want := skipped + fmt.Sprintf(`dk/app: active, 156 code lines changed; 3 reviews ran, 2 filed under %s (%s, %s needs dk), 1 already open, 1 P3 not filed ($3.00)
-dk/app: arete; 1 review ran, no findings to file, arete gave no findings line, see %s ($1.00)`, epic, plain, asked, w.dir+"/state/sdlc/health/runs/dk-app-arete.log"); got != want {
+dk/app: arete; 1 review ran, no findings to file, arete gave no findings line, see %s ($1.00)
+dk/app: Bruce started on %s ($3.00)`, epic, plain, asked, w.dir+"/state/sdlc/health/runs/dk-app-arete.log", epic); got != want {
 		t.Errorf("first run:\n%s\nwant:\n%s", got, want)
 	}
 	var made []bead
@@ -258,12 +263,26 @@ dk/app: arete; 1 review ran, no findings to file, arete gave no findings line, s
 			t.Errorf("no review ran with %q:\n%s", want, argv)
 		}
 	}
+	bruces := func() int {
+		t.Helper()
+		runs, _ := os.ReadFile(w.dir + "/claude.runs")
+		return strings.Count(string(runs), "bruce ")
+	}
 	runs, _ := os.ReadFile(w.dir + "/claude.runs")
-	if strings.Contains(string(runs), app+"\n") || strings.Count(w.must(app, "git", "worktree", "list"), "\n") != 0 {
+	if bruces() != 1 || !strings.Contains(string(runs), "bruce "+app+"\n") {
+		t.Errorf("Bruce did not start once, in dk's checkout:\n%s", runs)
+	}
+	if log, _ := os.ReadFile(w.dir + "/state/sdlc/health/runs/dk-app-bruce.log"); !strings.Contains(string(log), `started "/sdlc:bruce `+epic+`" in `+app+": claude -p ") || !strings.Contains(string(log), "--max-budget-usd 10.00") {
+		t.Errorf("Bruce's run log:\n%s", log)
+	}
+	if argv, _ := os.ReadFile(w.dir + "/claude.argv"); strings.Contains(string(argv[bytes.LastIndexByte(bytes.TrimSpace(argv), '\n')+1:]), "--disallowedTools") {
+		t.Errorf("Bruce cannot edit:\n%s", argv)
+	}
+	if strings.Count(string(runs), app+"\n") != 1 || strings.Count(w.must(app, "git", "worktree", "list"), "\n") != 0 {
 		t.Errorf("a review ran in dk's checkout, or its worktree was left:\n%s", runs)
 	}
 	w.script("gh", fakes["gh"]) // sdlc status asks gh more than health's fake answers
-	if got := w.must(app, sdlcBin, "status"); !strings.Contains(got, "health ("+time.Now().Format(time.DateOnly)+"): kept 1 with work not on GitHub; left folder dk/app-wt-1: no origin; active, 156 code lines changed; 3 reviews ran, 2 filed") || !strings.Contains(got, "; arete; 1 review ran") {
+	if got := w.must(app, sdlcBin, "status"); !strings.Contains(got, "health ("+time.Now().Format(time.DateOnly)+"): kept 1 with work not on GitHub; left folder dk/app-wt-1: no origin; active, 156 code lines changed; 3 reviews ran, 2 filed") || !strings.Contains(got, "; arete; 1 review ran") || !strings.Contains(got, "; Bruce started on "+epic+" ($3.00)") {
 		t.Errorf("status:\n%s", got)
 	}
 	w.script("gh", healthGh)
@@ -271,8 +290,8 @@ dk/app: arete; 1 review ran, no findings to file, arete gave no findings line, s
 	// a kept worktree that gained a file is the same question, not a new one
 	w.write("projects/dk/lib/.claude/worktrees/wip/z.go", "package main\n")
 	// a second run files nothing again, the long title included, and arete,
-	// though it failed, waits its 28 days
-	if got, want := health(), skipped+"dk/app: active, 156 code lines changed; 3 reviews ran, nothing new filed, 3 already open, 1 P3 not filed ($3.00)"; got != want {
+	// though it failed, waits its 28 days; Bruce starts again on the bead still open
+	if got, want := health(), skipped+"dk/app: active, 156 code lines changed; 3 reviews ran, nothing new filed, 3 already open, 1 P3 not filed ($3.00)\ndk/app: Bruce started on "+epic+" ($3.00)"; got != want || bruces() != 2 {
 		t.Errorf("second run:\n%s\nwant:\n%s", got, want)
 	}
 	if got := dkAsked(); got != askedWant || !strings.Contains(clutter, "dk/lib: kept 1 with work not on GitHub\n") {
@@ -280,11 +299,27 @@ dk/app: arete; 1 review ran, no findings to file, arete gave no findings line, s
 	}
 	// the cap stops the run before a review it cannot pay for
 	if got, want := health("--dollars", "1.5"), skipped+`dk/app: active, 156 code lines changed; 1 review ran, nothing new filed, 1 already open, not run: test-effectiveness, bug-audit pass 1 ($1.00)
-stopped: $1.00 of the $1.50 cap spent; later repos not reviewed`; got != want {
+dk/app: Bruce not started on `+epic+`: $0.50 left under --dollars, less than his $10.00 cap
+stopped: $1.00 of the $1.50 cap spent; later repos not reviewed`; got != want || bruces() != 2 {
 		t.Errorf("capped run:\n%s\nwant:\n%s", got, want)
 	}
 	if argv, _ := os.ReadFile(w.dir + "/claude.argv"); !strings.HasSuffix(strings.TrimSpace(string(argv)), "--max-budget-usd 1.50") {
 		t.Errorf("the capped review's budget was not what the cap had left:\n%s", argv)
+	}
+	// a repo where a sweep runs gets no second one
+	sweep := w.dir + "/state/sdlc/sweep/" + strings.ReplaceAll(w.must(app, "git", "rev-parse", "--path-format=absolute", "--git-common-dir"), "/", "%") + ".json"
+	w.write(strings.TrimPrefix(sweep, w.dir+"/"), fmt.Sprintf(`{"pid":%d,"done":[]}`, os.Getpid()))
+	if got := health(); !strings.HasSuffix(got, "\ndk/app: Bruce not started on "+epic+": a sweep already runs in this repo") || bruces() != 2 {
+		t.Errorf("run beside a sweep:\n%s", got)
+	}
+	must(t, os.Remove(sweep))
+	// with only dk's questions left and nothing filed, Bruce is not started
+	w.must(app, "bd", "close", plain)
+	for _, r := range []string{"altitude", "effectiveness", "pass1"} {
+		must(t, os.Remove(w.dir+"/answers/"+r))
+	}
+	if got, want := health(), skipped+"dk/app: active, 156 code lines changed; 3 reviews ran, no findings to file ($3.00)"; got != want || bruces() != 2 {
+		t.Errorf("run with nothing to build:\n%s\nwant:\n%s", got, want)
 	}
 }
 

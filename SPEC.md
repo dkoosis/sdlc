@@ -444,6 +444,7 @@ Check: `TestSkillsCarryBruce`.
 - In a scratch worktree of main, it MUST run, each as one headless claude with its own budget and Edit and Write denied: test-altitude and test-effectiveness on the three most-changed packages with tests, pass 1 of the bug audit on the most-changed packages, and arete at most once per 28 days a repo, after every repo's weekly reviews. The repo reviewed longest ago goes first. A state file, written by rename, holds the dates.
 - It MUST stop before a review when less than $1 of `--dollars` ($30) is left, and say so.
 - It MUST file each P1 and P2 finding as a bead under the repo's open epic "Repo health: weekly review findings land", made when missing, and MUST NOT file one whose title an open bead has; one that needs dk's choice is labelled `needs-dk`. The job edits no code.
+- After a repo's reviews, it MUST start Bruce headless in the repo's directory, `claude -p "/sdlc:bruce <health epic>"` capped at `--bruce-dollars` ($10), when the epic holds an open bead not labelled `needs-dk`; not when a sweep already runs there, nor when less than his cap is left under `--dollars`, and its line says which. `--dry-run` says where he would start, and starts none.
 - Each repo's line MUST go to the health log, and `sdlc status` with no id MUST print the repo's last one.
 
 So that: "dk's attention": judgment reviews run where code changed without dk asking, their findings become beads the sweep builds, and dk hears only the choices that are his; a repo that did not change costs nothing.
