@@ -26,7 +26,7 @@ type Health struct {
 	Dollars    float64 `default:"30" help:"The most the whole run may spend, in dollars: it stops before a review when less than $1 is left."`
 	RunDollars float64 `default:"5" help:"The most one review may spend, in dollars."`
 	Arete      float64 `name:"arete-dollars" default:"10" help:"The most one arete review, run once per 28 days a repo, may spend, in dollars."`
-	Bruce      float64 `name:"bruce-dollars" default:"10" help:"The most Bruce, started on a repo's health epic when it holds a bead to build, may spend, in dollars: he is not started when less is left under --dollars."`
+	Bruce      float64 `name:"bruce-dollars" default:"10" help:"The most Bruce, started on a repo's health epic when it holds a bead to build, may spend, in dollars: he is not started unless more is left under --dollars, and his sweep's builders may spend what is left once his is kept."`
 	Minutes    float64 `default:"30" help:"The longest one review may run, in minutes."`
 	GoReleases string  `name:"go-releases" default:"https://go.dev/dl/?mode=json" help:"Where the newest stable Go is read, for the weekly stay-current bump."`
 	Loops      bool    `help:"Run only the loop check, which stops each loop an agent left waiting on a finished job, in a closed session or repeating a newer loop (launchd runs it every 15 min), and nothing else."`
@@ -295,8 +295,10 @@ func (h Health) startBruce(ctx context.Context, wk repoWeek, start time.Time, sp
 	if _, running := sweepRunning(common); running {
 		return "Bruce not started on " + epic + ": a sweep already runs in this repo"
 	}
-	if left := h.Dollars - *spent; left < h.Bruce {
-		return fmt.Sprintf("Bruce not started on %s: $%.2f left under --dollars, less than his $%.2f cap", epic, left, h.Bruce)
+	// at exactly his cap left, his sweep could start no builder, and a
+	// whole-run cap of 0 is none
+	if left := h.Dollars - *spent; left <= h.Bruce {
+		return fmt.Sprintf("Bruce not started on %s: $%.2f left under --dollars, no more than his $%.2f cap", epic, left, h.Bruce)
 	}
 	settings, err := sdlcOnly(ctx)
 	if err != nil {
@@ -312,6 +314,13 @@ func (h Health) startBruce(ctx context.Context, wk repoWeek, start time.Time, sp
 	defer func() { _ = f.Close() }()
 	prompt := "/sdlc:bruce " + epic
 	_, _ = fmt.Fprintf(f, "%s: started %q in %s: %s\n", start.Format(time.RFC3339), prompt, wk.dir, strings.Join(argv, " ")) // what was started, and where
+	// his sweep's builders spend outside his own cap, so it gets what is left
+	// under --dollars once his is kept; the env reaches it through him
+	total := strconv.FormatFloat(h.Dollars-*spent-h.Bruce, 'f', -1, 64) // unrounded: 0.001 must not read as 0
+	if err := os.Setenv("SDLC_SWEEP_TOTAL_DOLLARS", total); err != nil {
+		return "Bruce not started on " + epic + ": " + err.Error()
+	}
+	defer func() { _ = os.Unsetenv("SDLC_SWEEP_TOTAL_DOLLARS") }()
 	run, cancel := context.WithTimeout(ctx, bruceHours*time.Hour)
 	defer cancel()
 	began := time.Now()
@@ -319,8 +328,9 @@ func (h Health) startBruce(ctx context.Context, wk repoWeek, start time.Time, sp
 	if cost == 0 {
 		cost = usageCost(log)
 	}
-	// The builders of the sweep Bruce runs each have their own cap, outside
-	// his: what they spent counts in his cost and toward --dollars.
+	// The builders of the sweep Bruce runs spend outside his cap, under the
+	// whole-run cap handed to it: what they spent counts in his cost and
+	// toward --dollars.
 	var sw progress
 	if fi, statErr := os.Stat(sweepStatus(common)); statErr == nil && fi.ModTime().After(began) && readJSON(sweepStatus(common), &sw) == nil {
 		cost += sw.Spent

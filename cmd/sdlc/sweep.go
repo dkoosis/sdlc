@@ -34,6 +34,9 @@ type Sweep struct {
 	// stream speaks, so reviewWait and clauseWait do not add up to a silence.
 	Silence time.Duration `default:"30m" hidden:"" help:"The longest one builder may print nothing."`
 	Dollars float64       `default:"5" help:"The most one builder may spend, in dollars."`
+	// Total is how sdlc health keeps the sweep Bruce runs within its own
+	// --dollars: it hands the cap down in the environment (sdlc-6oce.9).
+	Total float64 `name:"total-dollars" env:"SDLC_SWEEP_TOTAL_DOLLARS" help:"The most the whole sweep's builders may spend, in dollars; 0, no cap. It starts no builder once less than --dollars is left under it."`
 	// Replay is a replay's own limit: it runs after its builder, so a
 	// measurement of ~40 minutes neither shares nor lengthens the build's
 	// (sdlc-e5w7; dk declined an hour for the build).
@@ -220,6 +223,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		if job := mainRed(ctx); job != "" {
 			return s.stop(out, "", "no bead built: main is red: "+redMain(job))
 		}
+		if why := s.overTotal(); why != "" {
+			return s.stop(out, "", "no bead built: "+why)
+		}
 		if b, ok := s.toTriage(ctx); ok {
 			last, _ := stopNotes(ctx, b.ID)
 			said, settled, err := s.triageRun(ctx, out, b, "its builders were stopped twice; the last note says: "+last, false)
@@ -381,6 +387,15 @@ var errLeft = errors.New("the builder left uncommitted changes")
 
 // stop prints the sweep's last line, its closing reason after head, and
 // keeps that line as how the sweep ended.
+// overTotal says why no builder may start: less than one builder's cap is
+// left under --total-dollars. It is "" when one may, or there is no cap.
+func (s Sweep) overTotal() string {
+	if left := s.Total - s.status.Spent; s.Total > 0 && left < s.Dollars {
+		return fmt.Sprintf("$%.2f left under --total-dollars, less than one builder's $%.2f cap", max(left, 0), s.Dollars)
+	}
+	return ""
+}
+
 func (s Sweep) stop(out io.Writer, head, why string) error {
 	s.status.end(head + why)
 	return write(out, head+why+"\n")
@@ -741,14 +756,18 @@ func (s Sweep) scoped(ctx context.Context) ([]bead, map[string]bool) {
 // PR, settled; for a bead, settled when it split b or took stoppedTwice off,
 // and not settled, so dk's, when it did neither or the run failed. It
 // records the run's cost and outcome, and says what came of it; err is bd
-// refusing the label, when no run starts.
+// refusing the label, or too little left under --total-dollars, when no run
+// starts.
 func (s Sweep) triageRun(ctx context.Context, out io.Writer, b bead, why string, forPR bool) (said string, settled bool, err error) {
+	t := s
+	t.triage, t.Minutes, t.Dollars = true, min(s.Minutes, 10), 1
+	if over := t.overTotal(); over != "" {
+		return "", false, errors.New(over)
+	}
 	if _, err := command(ctx, "bd", pluginUpdate, b.ID, "--add-label", triaged); err != nil {
 		return "", false, err
 	}
 	before, _ := allBeads(ctx)
-	t := s
-	t.triage, t.Minutes, t.Dollars = true, min(s.Minutes, 10), 1
 	fail, _, r := t.headlessRun(ctx, out, "", "triage-"+b.ID, triagePrompt(b, s.ID, why, forPR))
 	after, err := allBeads(ctx)
 	said, settled = triageSaid(b.ID, before, after, forPR)

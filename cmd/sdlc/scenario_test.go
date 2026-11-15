@@ -5319,6 +5319,29 @@ echo '{"type":"result","duration_ms":1000,"total_cost_usd":'$c'}'`)
 	}
 }
 
+// A sweep given a whole-run cap starts no builder once less than one
+// builder's cap is left under it, and says so (sdlc-6oce.9): at $4 a build,
+// $8 starts one builder, not two.
+func TestScenarioSweepTotalDollars(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.bd("create", "Two", "--silent")
+	w.branch()
+	w.script("claude", noPlugins+`echo x >> "$WORLD/built"
+echo '{"type":"result","duration_ms":1000,"total_cost_usd":4}'`)
+	got, err := w.sdlc("", "sweep", "--total-dollars", "8")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, got)
+	}
+	built, _ := os.ReadFile(w.dir + "/built")
+	if n := strings.Count(got, ": building, limit "); n != 1 || string(built) != "x\n" {
+		t.Errorf("want one builder started, got %d:\n%s", n, got)
+	}
+	if want := "no bead built: $4.00 left under --total-dollars, less than one builder's $5.00 cap"; !strings.HasSuffix(strings.TrimSpace(got), "\n"+want) {
+		t.Errorf("the sweep ended:\n%s\nwant it to end %q", got, want)
+	}
+}
+
 // A sweep a builder stops by leaving uncommitted changes keeps, as how it
 // ended, the closing line it printed, the bead's result included
 // (sdlc-v0s.3).

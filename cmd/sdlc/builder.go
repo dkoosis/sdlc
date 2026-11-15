@@ -167,6 +167,9 @@ func fixPrompt(p pr) (doing, prompt string) {
 // for s.Silence, is stopped with what it started; past s.Dollars claude
 // itself exits non-zero, a failed builder.
 func (s Sweep) runBuilder(ctx context.Context, out io.Writer, dir, name, prompt string) (fail, took string) {
+	if why := s.overTotal(); why != "" { // a fix starts a builder too; it is not a run
+		return "not started: " + why, ""
+	}
 	fail, took, r := s.headlessRun(ctx, out, dir, name, prompt)
 	record(r)
 	return fail, took
