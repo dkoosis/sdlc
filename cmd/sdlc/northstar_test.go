@@ -45,8 +45,8 @@ func TestSize(t *testing.T) {
 // window. A gap over 30 minutes adds no time; a reply written over two lines
 // counts once; a headless session's time and tokens count in the window, as
 // nothing names its parent; an unreadable transcript is skipped and counted.
-// A model with no price, or a reply with no usage, leaves the dollars with no
-// data and says why.
+// A model with no price leaves out only its own replies and says so; a reply
+// with no usage leaves the dollars with no data and says why.
 func TestValuePerHour(t *testing.T) {
 	now := time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC)
 	folder := t.TempDir()
@@ -81,13 +81,21 @@ func TestValuePerHour(t *testing.T) {
 	if got := valueMeasure(readSessions(folder, now), closed, now); got != want {
 		t.Errorf("valueMeasure =\n%+v\nwant\n%+v", got, want)
 	}
-	write("c.jsonl", line(at(3, 0))+said(at(3, 6), "n1", "claude-opus-5-5", "")+said(at(3, 12), "n2", "claude-x-9", opus))
+	write("c.jsonl", line(at(3, 0))+said(at(3, 12), "n2", "claude-x-9", opus))
 	got := valueMeasure(readSessions(folder, now), closed, now)
-	if got.now != "2 beads closed in 0.9 session hours, 2.31 an hour in the last 30 days" {
+	if got.now != "2 beads closed in 0.9 session hours, 2.31 an hour, and 0.376 a notional dollar ($5.33 notional) in the last 30 days" {
 		t.Errorf("with no price, now = %q", got.now)
 	}
-	if !strings.HasPrefix(got.note, "no data for dollars: a reply in c.jsonl has no usage, model claude-x-9 is not in the price table; ") {
+	if !strings.HasPrefix(got.note, "dollars leave out the replies of claude-x-9, not in the price table; ") {
 		t.Errorf("with no price, note = %q", got.note)
+	}
+	write("d.jsonl", said(at(3, 6), "n1", "claude-opus-5-5", ""))
+	got = valueMeasure(readSessions(folder, now), closed, now)
+	if got.now != "2 beads closed in 0.9 session hours, 2.31 an hour in the last 30 days" {
+		t.Errorf("with no usage, now = %q", got.now)
+	}
+	if !strings.HasPrefix(got.note, "no data for dollars: a reply in d.jsonl has no usage; dollars leave out the replies of claude-x-9") {
+		t.Errorf("with no usage, note = %q", got.note)
 	}
 }
 
