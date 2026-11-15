@@ -203,12 +203,22 @@ func repoStatus(ctx context.Context, bs beads, out io.Writer) error {
 	return write(out, strings.Join(lines, "\n")+"\n")
 }
 
+// sweepRunning is the status of the sweep running in the repo whose common
+// dir is common, and whether one runs.
+func sweepRunning(common string) (progress, bool) {
+	var p progress
+	if readJSON(sweepStatus(common), &p) != nil || p.Ended != nil || p.PID == 0 || !alive(p.PID) {
+		return p, false
+	}
+	return p, true
+}
+
 // sweepLine is the repo's sweep in one line: what it is on and for how
 // long, else that none is running.
 func sweepLine(ctx context.Context) string {
 	common, err := commonDir(ctx)
-	var p progress
-	if err != nil || readJSON(sweepStatus(common), &p) != nil || p.Ended != nil || p.PID == 0 || !alive(p.PID) {
+	p, running := sweepRunning(common)
+	if err != nil || !running {
 		return "sweep: none running"
 	}
 	if p.Doing == nil {

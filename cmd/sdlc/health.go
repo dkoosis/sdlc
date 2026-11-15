@@ -26,13 +26,17 @@ type Health struct {
 	Dollars    float64 `default:"30" help:"The most the whole run may spend, in dollars: it stops before a review when less than $1 is left."`
 	RunDollars float64 `default:"5" help:"The most one review may spend, in dollars."`
 	Arete      float64 `name:"arete-dollars" default:"10" help:"The most one arete review, run once per 28 days a repo, may spend, in dollars."`
+	Bruce      float64 `name:"bruce-dollars" default:"10" help:"The most Bruce, started on a repo's health epic when it holds a bead to build, may spend, in dollars: he is not started when less is left under --dollars."`
 	Minutes    float64 `default:"30" help:"The longest one review may run, in minutes."`
 	GoReleases string  `name:"go-releases" default:"https://go.dev/dl/?mode=json" help:"Where the newest stable Go is read, for the weekly stay-current bump."`
-	DryRun     bool    `help:"Say which repos are active and what would run in each, and what clutter would be cleared and kept, and run no review, remove nothing and file nothing. It still fetches origin, so main is current."`
+	DryRun     bool    `help:"Say which repos are active, what would run in each and where Bruce would start, and what clutter would be cleared and kept, and run no review, remove nothing and file nothing. It still fetches origin, so main is current."`
 }
 
 // healthEpic is the title of the standing epic each repo's findings land under.
 const healthEpic = "Repo health: weekly review findings land"
+
+// bruceHours is the longest Bruce may run on one repo's health epic.
+const bruceHours = 6
 
 // auditPkgs is the most packages one bug-audit pass reads: past that one
 // review's budget runs out before it has read them.
@@ -144,8 +148,8 @@ func (h Health) review(ctx context.Context, out io.Writer, start time.Time) erro
 	}
 	// The weekly reviews of every repo come first; arete, once per 28 days a
 	// repo, gets what the cap has left, the repo it reviewed longest ago first.
-	var due []repoWeek
-	spent, most := 0.0, 0.0
+	var due, reviewed []repoWeek
+	spent, most, stop := 0.0, 0.0, ""
 	for _, wk := range weeks {
 		rs := h.reviews(wk)
 		if start.Sub(stateAt(state, wk.dir, "arete")) >= areteEvery-12*time.Hour {
@@ -156,14 +160,19 @@ func (h Health) review(ctx context.Context, out io.Writer, start time.Time) erro
 			for _, r := range rs {
 				most += r.dollars
 			}
-			h.say(out, start, wk.dir, active+"; would run "+reviewNames(rs))
+			most += h.Bruce
+			h.say(out, start, wk.dir, active+"; would run "+reviewNames(rs)+fmt.Sprintf(", then start Bruce (up to $%.2f) when its health epic holds a bead to build", h.Bruce))
 			continue
 		}
-		said, cost, stop := h.reviewRepo(ctx, wk, rs, lintbrush, start, &spent)
+		said, cost, why := h.reviewRepo(ctx, wk, rs, lintbrush, start, &spent)
+		reviewed = append(reviewed, wk)
 		h.say(out, start, wk.dir, fmt.Sprintf("%s; %s ($%.2f)", active, said, cost))
-		if stop != "" {
-			return write(out, stop+"\n")
+		if stop = why; stop != "" {
+			break
 		}
+	}
+	if stop != "" {
+		due = nil
 	}
 	slices.SortStableFunc(due, func(a, b repoWeek) int { return stateAt(state, a.dir, "arete").Compare(stateAt(state, b.dir, "arete")) })
 	for _, wk := range due {
@@ -173,16 +182,95 @@ func (h Health) review(ctx context.Context, out io.Writer, start time.Time) erro
 			h.say(out, start, wk.dir, "arete due; would run "+reviewNames(rs))
 			continue
 		}
-		said, cost, stop := h.reviewRepo(ctx, wk, rs, lintbrush, start, &spent)
+		said, cost, why := h.reviewRepo(ctx, wk, rs, lintbrush, start, &spent)
 		h.say(out, start, wk.dir, fmt.Sprintf("arete; %s ($%.2f)", said, cost))
-		if stop != "" {
-			return write(out, stop+"\n")
+		if stop = why; stop != "" {
+			break
 		}
 	}
 	if h.DryRun {
 		return write(out, fmt.Sprintf("would spend at most $%.2f; --dollars stops the run at $%.2f\n", most, h.Dollars))
 	}
+	// Bruce starts last, so he builds what every review of the repo filed.
+	for _, wk := range reviewed {
+		if line := h.startBruce(ctx, wk, start, &spent); line != "" {
+			h.say(out, start, wk.dir, line)
+		}
+	}
+	if stop != "" {
+		return write(out, stop+"\n")
+	}
 	return nil
+}
+
+// startBruce starts Bruce in the repo at wk.dir on its health epic, when the
+// epic holds an open bead that does not wait on dk, no sweep already runs
+// there and his cap is left under --dollars; it says what it did, or "" when
+// there is nothing for him to build.
+func (h Health) startBruce(ctx context.Context, wk repoWeek, start time.Time, spent *float64) string {
+	epic, work, err := healthWork(ctx, wk.dir)
+	switch {
+	case err != nil:
+		return "Bruce not started: " + err.Error()
+	case work == 0:
+		return ""
+	}
+	if common, err := commandIn(ctx, wk.dir, "git", "rev-parse", "--path-format=absolute", "--git-common-dir"); err == nil {
+		if _, running := sweepRunning(common); running {
+			return "Bruce not started on " + epic + ": a sweep already runs in this repo"
+		}
+	}
+	if left := h.Dollars - *spent; left < h.Bruce {
+		return fmt.Sprintf("Bruce not started on %s: $%.2f left under --dollars, less than his $%.2f cap", epic, left, h.Bruce)
+	}
+	settings, err := sdlcOnly(ctx)
+	if err != nil {
+		return "Bruce not started on " + epic + ": " + err.Error()
+	}
+	argv := []string{reviewClaude, "-p", "--permission-mode", "bypassPermissions",
+		"--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", settings,
+		reviewModelFlag, reviewDefault, "--max-budget-usd", strconv.FormatFloat(h.Bruce, 'f', 2, 64)}
+	log := healthLog(filepath.Base(filepath.Dir(wk.dir)) + "-" + wk.name + "-bruce")
+	_ = os.MkdirAll(filepath.Dir(log), 0o755)
+	f, err := os.Create(log)
+	if err != nil {
+		return "Bruce not started on " + epic + ": " + err.Error()
+	}
+	defer func() { _ = f.Close() }()
+	prompt := "/sdlc:bruce " + epic
+	_, _ = fmt.Fprintf(f, "%s: started %q in %s: %s\n", start.Format(time.RFC3339), prompt, wk.dir, strings.Join(argv, " ")) // what was started, and where
+	run, cancel := context.WithTimeout(ctx, bruceHours*time.Hour)
+	defer cancel()
+	_, _, cost, err := headless(run, wk.dir, argv, prompt, f, io.Discard)
+	if cost == 0 {
+		cost = usageCost(log)
+	}
+	*spent += cost
+	if err != nil {
+		return fmt.Sprintf("Bruce started on %s, failed (%v), see %s ($%.2f)", epic, err, log, cost)
+	}
+	return fmt.Sprintf("Bruce started on %s ($%.2f)", epic, cost)
+}
+
+// healthWork is the id of the open health epic in the repo at dir, "" when
+// it has none, and how many of its open beads Bruce can build: those not
+// labelled needs-dk.
+func healthWork(ctx context.Context, dir string) (epic string, work int, err error) {
+	var all []bead
+	if err := bdJSON(ctx, &all, "-C", dir, "list", "--exclude-type", "event", "--limit", "0"); err != nil {
+		return "", 0, err
+	}
+	for i := range all {
+		if all[i].Type == typeEpic && all[i].Title == healthEpic && all[i].Status != statusClosed {
+			epic = all[i].ID
+		}
+	}
+	for i := range all {
+		if epic != "" && all[i].Parent == epic && all[i].Status != statusClosed && !needsDK(all[i]) {
+			work++
+		}
+	}
+	return epic, work, nil
 }
 
 // reviewNames is each review and what it reads, for a dry run's line.
