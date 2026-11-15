@@ -108,7 +108,7 @@ func setup(dir string) {
 var fakes = map[string]string{
 	"gh": `echo "$*" >> "$WORLD/gh.log"
 case "$1 $2" in
-"pr list") case "$*" in *reviewRequests*) [ -e "$WORLD/gh/list-fails" ] && { echo 'net/http: TLS handshake timeout' >&2; exit 1; };; esac; f=pr-list-open; case "$*" in *"--state all --head"*|*"--state all --search"*) f=pr-list-all;; *--jq*) cat "$WORLD/gh/heads-$4" 2>/dev/null; exit 0;; *merged*) [ -e "$WORLD/gh/merged-fails" ] && { echo 'HTTP 502' >&2; exit 1; }
+"pr list") case "$*" in *reviewRequests*) [ -e "$WORLD/gh/list-fails" ] && { echo 'HTTP 502: Bad Gateway' >&2; exit 1; };; esac; f=pr-list-open; case "$*" in *"--state all --head"*|*"--state all --search"*) f=pr-list-all;; *--jq*) cat "$WORLD/gh/heads-$4" 2>/dev/null; exit 0;; *merged*) [ -e "$WORLD/gh/merged-fails" ] && { echo 'HTTP 502' >&2; exit 1; }; [ -e "$WORLD/gh/merged-slow" ] && { rm "$WORLD/gh/merged-slow"; echo 'net/http: TLS handshake timeout' >&2; exit 1; }
   n=$(echo "$*" | sed -n 's/.*--limit \([0-9]*\).*/\1/p'); jq -c ".[:${n:-30}]" "$WORLD/gh/pr-list-merged" 2>/dev/null || echo '[]'; exit 0;; esac;;
 "pr view") f=pr-view-$3; [ -e "$WORLD/gh/$f" ] || { jq -e ".[]|select(.number==$3)" "$WORLD/gh/pr-list-merged" 2>/dev/null && exit 0; }; [ -e "$WORLD/gh/$f.next" ] && { cat "$WORLD/gh/$f"; mv "$WORLD/gh/$f.next" "$WORLD/gh/$f"; exit 0; }; grep -qs @HEAD@ "$WORLD/gh/$f" && { sed "s/@HEAD@/$(git rev-parse HEAD)/" "$WORLD/gh/$f"; exit 0; };;
 "pr create") while [ $# -gt 0 ]; do [ "$1" = --body ] && printf %s "$2" > "$WORLD/gh/body"; shift; done; echo https://github.com/o/r/pull/9; exit 0;;
@@ -119,6 +119,7 @@ case "$1 $2" in
 "run view") f=run-view-$3;;
 "api --method") cat >> "$WORLD/gh/posted"; echo >> "$WORLD/gh/posted"; exit 0;;
 "api graphql") f=threads; case "$*" in *ReviewRequestedEvent*) f=requested;; *is:merged*-repo:*) f=elsewhere-merged;; *-repo:*) f=elsewhere;; *"search("*) f=merged-threads;; esac
+  [ $f = elsewhere ] && [ -e "$WORLD/gh/elsewhere-slow" ] && { echo 'net/http: TLS handshake timeout' >&2; exit 1; }
   [ $f = threads ] && [ -e "$WORLD/gh/threads-hang" ] && sleep 30; [ $f = threads ] && [ -e "$WORLD/gh/threads-fails" ] && { echo 'HTTP 502' >&2; exit 1; };;
 "api --paginate") n=${4#*/pulls/}; f=${4##*/}-${n%%/*};;
 "api -H") f=diff-${4##*/};;
@@ -3671,6 +3672,39 @@ func TestScenarioSweepStopsOnRedMain(t *testing.T) {
 	}
 }
 
+// A sweep whose first read of the merged PRs gets no answer in time tries
+// again and builds the bead, and one that cannot read the PRs in other repos
+// after its tries builds from this repo's PRs alone (sdlc-uzf6).
+func TestScenarioSweepRetriesSlowGitHub(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.write("gh/pr-list-open", `[]`)
+	w.write("gh/merged-slow", "")
+	w.write("gh/elsewhere-slow", "")
+	w.script("claude", noPlugins+`grep -q "^Build bead" && touch "$WORLD/built"
+bd close `+bead+` >/dev/null`)
+	got, _ := w.sdlc("", "sweep")
+	if !exists(w.dir + "/built") {
+		t.Fatalf("a slow GitHub answer ended the sweep before it built %s:\n%s", bead, got)
+	}
+	if exists(w.dir + "/gh/merged-slow") {
+		t.Errorf("the merged PRs were never read:\n%s", got)
+	}
+	if !strings.Contains(got, "PRs in other repos unavailable: net/http: TLS handshake timeout; building from this repo's PRs alone") {
+		t.Errorf("the sweep did not say it built without the PRs in other repos:\n%s", got)
+	}
+	// a refusal, not a slow answer, still stops the build: the bead may be in review there
+	w.bd("reopen", bead)
+	w.bd("update", bead, "--assignee", "")
+	must(t, os.Remove(w.dir+"/built"))
+	must(t, os.Remove(w.dir+"/gh/elsewhere-slow"))
+	w.write("gh/elsewhere", "HTTP 502")
+	got, _ = w.sdlc("", "sweep")
+	if exists(w.dir+"/built") || !strings.Contains(got, "build stopped: PRs in other repos unavailable") {
+		t.Errorf("a failed read of the PRs in other repos did not stop the build:\n%s", got)
+	}
+}
+
 // When GitHub cannot list the open PRs, the sweep says the build stopped
 // and why, not that the queue is empty; an empty queue still says so.
 func TestScenarioSweepSaysWhyItBuiltNothing(t *testing.T) {
@@ -3681,7 +3715,7 @@ func TestScenarioSweepSaysWhyItBuiltNothing(t *testing.T) {
 	w.write("gh/merge-fails", "")
 	w.write("gh/list-fails", "")
 	got, _ := w.sdlc("", "sweep")
-	if !strings.HasSuffix(got, "build stopped: GitHub unavailable: net/http: TLS handshake timeout") || strings.Contains(got, "no bead left") {
+	if !strings.HasSuffix(got, "build stopped: GitHub unavailable: HTTP 502: Bad Gateway") || strings.Contains(got, "no bead left") {
 		t.Errorf("a GitHub failure was not named:\n%s", got)
 	}
 	must(t, os.Remove(w.dir+"/gh/list-fails"))
