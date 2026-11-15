@@ -60,7 +60,7 @@ func TestMergeRefusal(t *testing.T) {
 		{"rated high, the bot has reviewed, a finding with no reply: the finding before dk", pr{Checks: green, Files: code, Rating: "high: snipe scores it 0.40 and it changes 3 lines of code", Reviews: []say{by(cubic.login, "")}}, inline(false, "cubic-dev-ai"), "the finding on cmd/x.go by cubic-dev-ai has no reply"},
 		{"a finding replied to: merge", pr{Checks: green, Files: code}, inline(false, "cubic-dev-ai", "dkoosis"), ""},
 		{"a finding resolved: merge", pr{Checks: green, Files: code}, inline(true, "cubic-dev-ai"), ""},
-		{"behind main", pr{Number: 9, Checks: green, Files: code, Behind: 2}, nil, "it is 2 commits behind main, so its CI did not run on main as it is: gh pr update-branch 9"},
+		{"behind main", pr{Number: 9, Checks: green, Files: code, Behind: 2}, nil, "it is 2 commits behind main, so its CI did not run on main as it is: sdlc merge 9 brings it up to main"},
 	}
 	for _, tt := range tests {
 		_, _, got := waitsOn(tt.pr, tt.threads, nil)
