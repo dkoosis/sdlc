@@ -287,6 +287,17 @@ dk/app: Bruce started on %s ($3.00)`, epic, plain, asked, w.dir+"/state/sdlc/hea
 	}
 	w.script("gh", healthGh)
 
+	// until main changes, no check is due again; arete waits its 28 days
+	if got := health("--dry-run"); !strings.Contains(got, "\ndk/app: weekly reviews not due: main unchanged since it ran 0 days ago\ndk/app: arete not due: ran 0 days ago, every 28\nwould spend at most $0.00") {
+		t.Errorf("dry run after a run:\n%s", got)
+	}
+	land := func() { // a change to main that adds no code line
+		t.Helper()
+		w.write("projects/dk/app/docs/x.md", time.Now().String())
+		w.must(app, "git", "commit", "-q", "-am", "docs: x")
+		w.must(app, "git", "push", "-q", "origin", "main")
+	}
+	land()
 	// a kept worktree that gained a file is the same question, not a new one
 	w.write("projects/dk/lib/.claude/worktrees/wip/z.go", "package main\n")
 	// a second run files nothing again, the long title included, and arete,
@@ -298,6 +309,7 @@ dk/app: Bruce started on %s ($3.00)`, epic, plain, asked, w.dir+"/state/sdlc/hea
 		t.Errorf("the second run asked again:\n%s\n%s", got, clutter)
 	}
 	// the cap stops the run before a review it cannot pay for
+	land()
 	if got, want := health("--dollars", "1.5"), skipped+`dk/app: active, 156 code lines changed; 1 review ran, nothing new filed, 1 already open, not run: test-effectiveness, bug-audit pass 1 ($1.00)
 dk/app: Bruce not started on `+epic+`: $0.50 left under --dollars, less than his $10.00 cap
 stopped: $1.00 of the $1.50 cap spent; later repos not reviewed`; got != want || bruces() != 2 {
@@ -314,12 +326,69 @@ stopped: $1.00 of the $1.50 cap spent; later repos not reviewed`; got != want ||
 	}
 	must(t, os.Remove(sweep))
 	// with only dk's questions left and nothing filed, Bruce is not started
+	land()
 	w.must(app, "bd", "close", plain)
 	for _, r := range []string{"altitude", "effectiveness", "pass1"} {
 		must(t, os.Remove(w.dir+"/answers/"+r))
 	}
 	if got, want := health(), skipped+"dk/app: active, 156 code lines changed; 3 reviews ran, no findings to file ($3.00)"; got != want || bruces() != 2 {
 		t.Errorf("run with nothing to build:\n%s\nwant:\n%s", got, want)
+	}
+	// a check whose trigger is 5 merged PRs waits for the 5th
+	quiet := root + "/dk/quiet"
+	every5 := healthCheck{key: "every5", prs: 5}
+	wk := repoWeek{dir: quiet, ref: "main"}
+	state := [][]string{{quiet, "every5", time.Now().UTC().Format(time.RFC3339), w.must(quiet, "git", "rev-parse", "main")}}
+	for i := range 5 {
+		if got, want := every5.notDue(t.Context(), wk, state, time.Now()), fmt.Sprintf("%s merged since, runs at 5", plural(i, "PR")); i > 0 && got != want {
+			t.Errorf("with %d merged: %q, want %q", i, got, want)
+		}
+		w.must(quiet, "git", "commit", "-q", "--allow-empty", "-m", fmt.Sprintf("feat: %d", i))
+	}
+	if got := every5.notDue(t.Context(), wk, state, time.Now()); got != "" {
+		t.Errorf("with 5 merged it is not due: %q", got)
+	}
+}
+
+// TestScenarioHealthState: a state file that is missing, empty or holds a
+// line it cannot read makes each check due, and is written again by rename.
+func TestScenarioHealthState(t *testing.T) {
+	for _, tt := range []struct{ name, state string }{
+		{"missing", ""},
+		{"empty", "\n"},
+		{"unreadable", "%[1]s\treviewed\t%[2]s\n%[1]s\tarete\t%[2]s\n%[1]s\tarete\n"}, // the last line has no date
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.script("claude", healthClaude)
+			w.script("gh", healthGh)
+			releases := httptest.NewServer(http.NotFoundHandler())
+			t.Cleanup(releases.Close)
+			root, app := w.dir+"/projects", w.dir+"/projects/dk/app"
+			w.must(w.dir, "mkdir", "-p", root+"/dk")
+			w.must(w.dir, "cp", "-R", w.work, app)
+			w.write("projects/dk/app/go.mod", "module app\n")
+			w.write("projects/dk/app/a.go", strings.Repeat("// x\n", 150))
+			w.must(app, "git", "add", "-A")
+			w.must(app, "git", "commit", "-q", "-m", "feat: a")
+			w.must(app, "git", "push", "-q", "origin", "main")
+			if tt.name != "missing" {
+				w.write("state/sdlc/health/state.tsv", fmt.Sprintf(tt.state, app, time.Now().UTC().Format(time.RFC3339)))
+			}
+			out, err := w.run(app, "", sdlcBin, "health", "--root", root, "--go-releases", releases.URL)
+			if err != nil || !strings.Contains(out, "dk/app: active, 151 code lines changed; 1 review ran") || !strings.Contains(out, "\ndk/app: arete; 1 review ran") {
+				t.Fatalf("sdlc health: %v\n%s", err, out)
+			}
+			got, _ := os.ReadFile(w.dir + "/state/sdlc/health/state.tsv")
+			if lines := readLines(w.dir + "/state/sdlc/health/state.tsv"); len(lines) != 2 || exists(w.dir+"/state/sdlc/health/state.tsv.tmp") {
+				t.Errorf("the state file holds:\n%s", got)
+			}
+			for _, key := range []string{"reviewed", "arete"} {
+				if !regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(app) + `\t` + key + `\t\S+Z\t[0-9a-f]{40}$`).Match(got) {
+					t.Errorf("the state file has no good %s line:\n%s", key, got)
+				}
+			}
+		})
 	}
 }
 
