@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -256,19 +259,52 @@ func readThreads(ctx context.Context, prs []pr, benched map[string]bool) {
 	}
 }
 
-// mainRed is the job that failed in the last finished run of check.yml on
-// main that was not cancelled (the workflow's name when no job says it
-// failed), or "" while main is green or when gh cannot say: a read that fails
-// stops nothing (epic sdlc-gtj, R31; NFR-6).
+// mainRed is the job that failed in the last finished run on main that was
+// not cancelled of check.yml or of any workflow with a schedule trigger, as
+// another repo's daily audit.yml (the workflow's name when no job says it
+// failed), or "" while each is green or when gh cannot say: a read that
+// fails stops nothing (epic sdlc-gtj, R31; NFR-6).
 func mainRed(ctx context.Context) string {
 	gh, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
+	for _, wf := range redWatched(ctx) {
+		if job := workflowRed(gh, wf); job != "" {
+			return job
+		}
+	}
+	return ""
+}
+
+// redWatched is check.yml and each other workflow of the repo that runs on a
+// schedule.
+func redWatched(ctx context.Context) []string {
+	wfs := []string{"check.yml"}
+	root, err := repoRoot(ctx)
+	if err != nil {
+		return wfs
+	}
+	files, _ := filepath.Glob(filepath.Join(root, ".github", "workflows", "*.y*ml"))
+	for _, f := range files {
+		data, err := os.ReadFile(f)
+		if name := filepath.Base(f); err == nil && name != "check.yml" && scheduled.Match(data) {
+			wfs = append(wfs, name)
+		}
+	}
+	return wfs
+}
+
+// scheduled finds a workflow's schedule trigger: a "schedule:" key under on.
+var scheduled = regexp.MustCompile(`(?m)^\s+schedule:`)
+
+// workflowRed is the job that failed in wf's last finished run on main that
+// was not cancelled, wf when no job says, or "".
+func workflowRed(gh context.Context, wf string) string {
 	type ghRun struct {
 		DatabaseID int `json:"databaseId"`
 		Conclusion string
 	}
 	var runs []ghRun
-	if ghJSON(gh, &runs, "run", "list", "--workflow", "check.yml", "--branch", "main", "--status", "completed", "--limit", "10", "--json", "databaseId,conclusion") != nil {
+	if ghJSON(gh, &runs, "run", "list", "--workflow", wf, "--branch", "main", "--status", "completed", "--limit", "10", "--json", "databaseId,conclusion") != nil {
 		return ""
 	}
 	// a run a newer one cancelled says nothing of main (R40)
@@ -287,7 +323,7 @@ func mainRed(ctx context.Context) string {
 			return j.Name
 		}
 	}
-	return "check.yml"
+	return wf
 }
 
 // mergedPRs reads the PRs merged in the last 14 days, for the beads they
