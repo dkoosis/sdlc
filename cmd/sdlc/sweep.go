@@ -512,8 +512,9 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 // client-facing words, it first files their review (reviewWords), and
 // then runs no checker.
 func (s Sweep) checked(ctx context.Context, out io.Writer, dir string, e bead) (string, int, bool) {
-	// dk reviews the words the epic shows a client's user once, as one
-	// list, before it closes; the bead keeps it open until he does
+	// dk reviews the words the epic shows a client's user as one list
+	// before it closes, and the lines a gap bead adds in a later one; the
+	// bead keeps it open until he does
 	// a bd that cannot answer holds the check: one run without the review
 	// could close the epic, and no later sweep would file it
 	all, err := allBeads(ctx)
