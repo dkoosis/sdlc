@@ -31,9 +31,6 @@ const currentBranch = "sdlc-health-stay-current"
 // bumpFailTitle is the title of the bead a failed bump files.
 const bumpFailTitle = "Go toolchain and dependency bump fails make check or vuln"
 
-// goReleases is where the newest stable Go is read.
-const goReleases = "https://go.dev/dl/?mode=json"
-
 // bump is what a repo can move to.
 type bump struct {
 	toolchain string   // the toolchain to set, or ""
@@ -117,7 +114,10 @@ func (h Health) plan(ctx context.Context, tree, latest string) (bump, error) {
 		if err != nil {
 			return b, err
 		}
-		var mod struct{ Go, Toolchain string }
+		var mod struct {
+			Go        string `json:"Go"`
+			Toolchain string `json:"Toolchain"`
+		}
 		if err := json.Unmarshal([]byte(out), &mod); err != nil {
 			return b, err
 		}
@@ -146,7 +146,7 @@ func (h Health) plan(ctx context.Context, tree, latest string) (bump, error) {
 func (h Health) tool(ctx context.Context, dir, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(h.Minutes*float64(time.Minute)))
 	defer cancel()
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // sdlc builds the command: go, make, gh, or its own binary
 	cmd.Dir, cmd.WaitDelay = dir, time.Second
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -302,7 +302,7 @@ func (h Health) repinLint(ctx context.Context, tree string, step func(string, ..
 	if !step("go", "install", mod+"@"+tag) {
 		return false
 	}
-	if err := os.WriteFile(filepath.Join(tree, "Makefile"), lintPin.ReplaceAll(mk, []byte("${1}"+tag)), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(tree, "Makefile"), lintPin.ReplaceAll(mk, []byte("${1}"+tag)), 0o600); err != nil { //nolint:gosec // the Makefile of the scratch worktree sdlc made
 		return false
 	}
 	return step("make", "check")
@@ -340,8 +340,8 @@ func (h Health) fileBumpFailure(ctx context.Context, dir string, b bump, failed,
 	if err := bdJSON(ctx, &all, "-C", dir, "list", "--all", "--exclude-type", "event", "--limit", "0"); err != nil {
 		return "not filed: " + err.Error()
 	}
-	for _, x := range all {
-		if x.Status != statusClosed && sameTitle(x.Title) == sameTitle(bumpFailTitle) {
+	for i := range all {
+		if x := &all[i]; x.Status != statusClosed && sameTitle(x.Title) == sameTitle(bumpFailTitle) {
 			return x.ID + " already open"
 		}
 	}
