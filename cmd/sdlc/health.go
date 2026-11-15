@@ -37,7 +37,9 @@ const healthEpic = "Repo health: weekly review findings land"
 // review's budget runs out before it has read them.
 const auditPkgs = 8
 
-// areteEvery is how often a repo gets the five-quality review.
+// areteEvery is how often a repo gets the five-quality review; it comes due
+// 12 hours early, so a weekly job that starts a little sooner, or across a
+// clock change, still finds it due on the 28th day.
 const areteEvery = 28 * 24 * time.Hour
 
 // codeExt is the extensions whose lines count as code; a lockfile or a
@@ -128,7 +130,7 @@ func (h Health) run(ctx context.Context, out io.Writer) error {
 	spent, most := 0.0, 0.0
 	for _, wk := range weeks {
 		rs := h.reviews(wk)
-		if start.Sub(stateAt(state, wk.dir, "arete")) >= areteEvery {
+		if start.Sub(stateAt(state, wk.dir, "arete")) >= areteEvery-12*time.Hour {
 			due = append(due, wk)
 		}
 		active := fmt.Sprintf("active, %d code lines changed", wk.lines)
@@ -223,6 +225,12 @@ func (h Health) week(ctx context.Context, dir string) (repoWeek, string) {
 	if err != nil {
 		return wk, "git log failed: " + err.Error()
 	}
+	// a file whose header says it is generated, at main, is not code someone wrote
+	generated := map[string]bool{}
+	gen, _ := commandIn(ctx, dir, "git", "grep", "-l", "-E", `^// Code generated .* DO NOT EDIT\.$`, wk.ref, "--", "*.go")
+	for l := range strings.SplitSeq(gen, "\n") {
+		generated[strings.TrimPrefix(l, wk.ref+":")] = true
+	}
 	bot := false
 	for line := range strings.SplitSeq(log, "\n") {
 		if author, ok := strings.CutPrefix(line, "@"); ok {
@@ -230,7 +238,7 @@ func (h Health) week(ctx context.Context, dir string) (repoWeek, string) {
 			continue
 		}
 		f := strings.SplitN(line, "\t", 3)
-		if bot || len(f) != 3 || !countsAsCode(newPath(f[2])) {
+		if bot || len(f) != 3 || !countsAsCode(newPath(f[2])) || generated[newPath(f[2])] {
 			continue
 		}
 		added, _ := strconv.Atoi(f[0]) // a binary file says "-"
@@ -324,7 +332,7 @@ func (h Health) reviews(wk repoWeek) []healthReview {
 
 // reviewRepo runs rs in a scratch worktree of wk's main and files what they
 // find; stop is the line that ends the job when the cap is reached. Each
-// review that ran, failed or not, is dated start, the time the job began, so
+// review whose claude started, failed or not, is dated start, the time the job began, so
 // a weekly job finds arete due again on the 28th day and a failed one is not
 // paid again until then.
 func (h Health) reviewRepo(ctx context.Context, wk repoWeek, rs []healthReview, lintbrush string, start time.Time, spent *float64) (said string, cost float64, stop string) {
@@ -356,6 +364,10 @@ func (h Health) reviewRepo(ctx context.Context, wk repoWeek, rs []healthReview, 
 			break
 		}
 		fs, c, fail := h.runReview(ctx, wk, r, tree, lintbrush, min(r.dollars, left))
+		if strings.HasPrefix(fail, "not run: ") { // claude never started: not dated, so still due
+			notes = append(notes, r.name+" "+fail)
+			continue
+		}
 		ran++
 		*spent += c
 		cost += c
