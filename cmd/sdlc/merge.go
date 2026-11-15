@@ -77,7 +77,7 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 		if p.State == "CLOSED" {
 			reason = "it is closed"
 		}
-		if p.State != prMerged && w == onBehind && p.State != "CLOSED" {
+		if p.State != prMerged && w == onBehind { // a closed PR has no Behind (readPRWith)
 			if updates == mergeUpdates {
 				return fmt.Errorf("#%s not merged: main moved again each of the %d times it was brought up to main and its CI ran: sdlc merge %s", n, mergeUpdates, n)
 			}

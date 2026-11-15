@@ -1407,7 +1407,7 @@ func TestScenarioMergeBehind(t *testing.T) {
 			if merged := strings.Contains(c, "pr merge 7"); merged != (name == "passes") {
 				t.Errorf("merged %v; calls:\n%s", merged, c)
 			}
-			if name == "passes" && !strings.Contains(c[strings.Index(c, "pr update-branch 7"):], "pr checks 7 --json") {
+			if _, after, _ := strings.Cut(c, "pr update-branch 7"); name == "passes" && !strings.Contains(after, "pr checks 7 --json") {
 				t.Errorf("merge did not watch the new head's checks; calls:\n%s", c)
 			}
 		})
