@@ -1,3 +1,3 @@
-Stopped a loop waiting on <target>: that job finished.
-Stopped a loop waiting on <target>: its session closed.
-Stopped a duplicate loop waiting on <target>.
+Stopped a loop waiting on pid 55584: that job finished.
+Stopped a loop waiting on /tmp/cache-ship.out: its session closed.
+Stopped a duplicate loop waiting on the checks of PR #612.

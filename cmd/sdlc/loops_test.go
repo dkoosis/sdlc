@@ -8,7 +8,6 @@ import (
 	"os"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -30,9 +29,9 @@ func loopTable() string {
 		{200, 100, "Sun Nov 15 09:00:00 2026", wrapped("while kill -0 55584 2>/dev/null; do sleep 5; done; echo done")}, // its job is gone
 		{201, 100, "Sun Nov 15 09:00:00 2026", wrapped("until [ -s /tmp/cache-ship.out ]; do sleep 5; done")},           // waits on a file: stays
 		{202, 100, "Sun Nov 15 09:00:00 2026", wrapped("while kill -0 4242 2>/dev/null; do sleep 5; done")},             // its job lives: stays
-		{203, 77, "Sun Nov 15 09:00:00 2026", wrapped("tail -f /tmp/old.log")},                                          // its session is gone
-		{210, 100, "Sun Nov 15 10:00:00 2026", wrapped("for i in $(seq 1 3); do gh pr checks 12 | grep -q pending || break; sleep 30; done")},
-		{211, 100, "Sun Nov 15 10:30:00 2026", wrapped("for i in $(seq 1 5); do gh pr checks 12 | grep -q pending || break; sleep 30; done")}, // newer: stays
+		{203, 77, "Sun Nov 15 09:00:00 2026", wrapped("tail -f /tmp/cache-ship.out")},                                   // its session is gone
+		{210, 100, "Sun Nov 15 10:00:00 2026", wrapped("for i in $(seq 1 3); do gh pr checks 612 | grep -q pending || break; sleep 30; done")},
+		{211, 100, "Sun Nov 15 10:30:00 2026", wrapped("for i in $(seq 1 5); do gh pr checks 612 | grep -q pending || break; sleep 30; done")}, // newer: stays
 		{220, 100, "Sun Nov 15 09:00:00 2026", wrapped("sleep 295")},
 		{300, 100, "Sun Nov  5 09:00:00 2026", wrapped("sdlc ship")},
 		{301, 100, "Sun Nov 15 09:00:00 2026", wrapped("make check")},
@@ -83,9 +82,7 @@ func golden(t *testing.T, name string) []string {
 // loops that wait for real and every process that is no loop.
 func TestScenarioHealthLoops(t *testing.T) {
 	lines := golden(t, "health-loop-stops.golden")
-	finished := strings.ReplaceAll(lines[0], "<target>", "pid 55584")
-	closed := strings.ReplaceAll(lines[1], "<target>", "/tmp/old.log")
-	dup := strings.ReplaceAll(lines[2], "<target>", "PR #12's checks")
+	finished, closed, dup := lines[0], lines[1], lines[2]
 	host, stopped := fakeHost(loopTable(), 100, 4242)
 	var out bytes.Buffer
 	res, err := Health{}.loops(context.Background(), &out, host)
@@ -202,16 +199,19 @@ func TestHealthLoopsBanner(t *testing.T) {
 	line := golden(t, "banner-loops.golden")[0]
 	now := time.Date(2026, 11, 15, 11, 0, 0, 0, time.UTC)
 	say := func(n, m int) string {
-		return strings.NewReplacer("<n>", strconv.Itoa(n), "<m>", strconv.Itoa(m)).Replace(line)
+		return fmt.Sprintf("%d waiting loops running. Health stopped %d.", n, m)
 	}
 	if got := loopNote(now); got != "" {
 		t.Errorf("no check yet, banner said %q", got)
 	}
-	for _, c := range []struct{ n, m int }{{3, 2}, {0, 4}, {5, 0}, {0, 0}} {
+	for _, c := range []struct{ n, m int }{{3, 12}, {0, 4}, {5, 0}, {0, 0}} {
 		if err := saveLoops(loopsRun{running: c.n, stopped: c.m}, now.Add(-10*time.Minute)); err != nil {
 			t.Fatal(err)
 		}
 		want := say(c.n, c.m)
+		if c.n == 3 && c.m == 12 {
+			want = line // the golden line dk approved
+		}
 		if c.n+c.m == 0 {
 			want = ""
 		}
@@ -220,17 +220,17 @@ func TestHealthLoopsBanner(t *testing.T) {
 		}
 	}
 	// a check from yesterday is not today's pile-up
-	if err := saveLoops(loopsRun{running: 3, stopped: 2}, now.Add(-25*time.Hour)); err != nil {
+	if err := saveLoops(loopsRun{running: 3, stopped: 12}, now.Add(-25*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if got := loopNote(now); got != "" {
 		t.Errorf("an old check showed %q", got)
 	}
 	// the health notes carry it
-	if err := saveLoops(loopsRun{running: 3, stopped: 2}, now.Add(-time.Minute)); err != nil {
+	if err := saveLoops(loopsRun{running: 3, stopped: 12}, now.Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if notes := healthNotes(t.TempDir(), nil, now); len(notes) != 1 || notes[0][0] != say(3, 2) {
+	if notes := healthNotes(t.TempDir(), nil, now); len(notes) != 1 || notes[0][0] != say(3, 12) {
 		t.Errorf("health notes %q", notes)
 	}
 }

@@ -149,7 +149,7 @@ func target(text string) string {
 	case pidTarget.MatchString(text):
 		return "pid " + pidTarget.FindStringSubmatch(text)[1]
 	case prTarget.MatchString(text):
-		return "PR #" + prTarget.FindStringSubmatch(text)[1] + "'s checks"
+		return "the checks of PR #" + prTarget.FindStringSubmatch(text)[1]
 	case tailFollow.MatchString(text) && tailFile.MatchString(text):
 		return tailFile.FindStringSubmatch(text)[1]
 	case pathTarget.MatchString(text):
