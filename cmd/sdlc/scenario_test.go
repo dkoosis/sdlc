@@ -3274,6 +3274,28 @@ bd close `+epic+` >/dev/null`)
 	}
 }
 
+// An epic's sweep closes the merged bead under a closed bead under the epic,
+// as triage's split leaves it, and does not build it again (sdlc-002o).
+func TestScenarioSweepEpicClosesMergedUnderClosed(t *testing.T) {
+	w := newWorld(t)
+	epic, split := w.epic()
+	half := w.bd("create", "Half of it", "--parent", split, "--silent")
+	w.bd("close", split, "--force")
+	w.write("gh/pr-list-merged", `[{"number":182,"title":"fix: half","baseRefName":"main","body":"Closes: `+half+`\n"}]`)
+	w.script("claude", noPlugins+`grep -q "^Build bead" && touch "$WORLD/built"
+bd close `+epic+` >/dev/null`)
+	got, err := w.sdlc("", "sweep", epic)
+	if err != nil || !strings.HasPrefix(got, "closed "+half+": #182 merged\n") {
+		t.Fatalf("got %v\n%s\nwant %s closed first", err, got, half)
+	}
+	if exists(w.dir + "/built") {
+		t.Error("the sweep built a bead whose PR has merged")
+	}
+	if s := w.bd("show", half, "--json"); !strings.Contains(s, `"status": "closed"`) {
+		t.Errorf("%s is still open:\n%s", half, s)
+	}
+}
+
 // A merged PR whose bead bd cannot close stops the sweep before it picks a
 // bead: it would build that bead again.
 func TestScenarioSweepStopsWhenMergedBeadStaysOpen(t *testing.T) {

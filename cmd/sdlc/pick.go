@@ -23,7 +23,13 @@ func closeMergedBeads(ctx context.Context, id string) ([]string, error) {
 		return nil, err
 	}
 	if id != "" { // another epic's PRs and beads are its own sweep's
-		in := inScope(open, id)
+		// scope walks closed beads too: an open bead under a closed one, as
+		// triage's split leaves, is still the epic's
+		all, err := allBeads(ctx)
+		if err != nil {
+			return nil, err
+		}
+		in := inScope(all, id)
 		open = slices.DeleteFunc(open, func(b bead) bool { return !in[b.ID] })
 		merged = slices.DeleteFunc(merged, func(p pr) bool {
 			return !slices.ContainsFunc(closes(p.Body), func(c string) bool { return in[c] })
