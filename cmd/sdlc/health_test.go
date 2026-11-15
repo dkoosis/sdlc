@@ -16,13 +16,14 @@ import (
 
 // healthClaude stands in for claude: lintbrush is installed in the world,
 // and a review, or Bruce, answers from $WORLD/answers/<review>, costing $1,
-// and logs its argv, its review and the directory it ran in; Bruce's sweep
-// ends having spent $2.
+// and logs its argv, its review and the directory it ran in; Bruce logs the
+// whole-run cap his sweeps are handed, and they spend $2 of it.
 const healthClaude = `case "$*" in plugin*--json) printf '[{"id":"lintbrush@cc-plugins","version":"1","enabled":true,"installPath":"%s/lintbrush","scope":"user"}]' "$WORLD"; exit;; plugin*) exit;; esac
 p=$(cat); echo "$*" >> "$WORLD/claude.argv"
 case "$p" in *test-altitude.md*) r=altitude;; *test-effectiveness.md*) r=effectiveness;; *pass1-correctness.md*) r=pass1;; *arete*) r=arete;; "/sdlc:bruce "*) r=bruce;; esac
 echo "$r $PWD" >> "$WORLD/claude.runs"
-[ "$r" = bruce ] && mkdir -p "$XDG_STATE_HOME/sdlc/sweep" && printf '{"pid":1,"spent":2,"ended":"done"}' > "$XDG_STATE_HOME/sdlc/sweep/$(git rev-parse --path-format=absolute --git-common-dir | tr / %).json" # his sweep's builders spent $2
+[ "$r" = bruce ] && echo "${SDLC_SWEEP_TOTAL_DOLLARS:-none}" >> "$WORLD/bruce.cap"
+[ "$r" = bruce ] && printf 2 > "$SDLC_SWEEP_TOTAL_SPENT" # his sweeps' builders spent $2
 jq -cn --arg a "$(cat "$WORLD/answers/$r" 2>/dev/null || echo '{"findings":[]}')" '{type:"result",result:("Done.\n"+$a),total_cost_usd:1}'`
 
 // healthGh stands in for gh: a repo's PRs are $WORLD/gh/prs-<its folder>.
@@ -275,6 +276,11 @@ dk/app: Bruce started on %s ($3.00)`, epic, plain, asked, w.dir+"/state/sdlc/hea
 	if log, _ := os.ReadFile(w.dir + "/state/sdlc/health/runs/dk-app-bruce.log"); !strings.Contains(string(log), `started "/sdlc:bruce `+epic+`" in `+app+": claude -p ") || !strings.Contains(string(log), "--max-budget-usd 10.00") {
 		t.Errorf("Bruce's run log:\n%s", log)
 	}
+	// $30 under --dollars, $4 spent on reviews, $10 kept for Bruce himself:
+	// his sweep may spend the other $16
+	if c, _ := os.ReadFile(w.dir + "/bruce.cap"); string(c) != "16\n" {
+		t.Errorf("Bruce's sweep was handed a whole-run cap of %q, want 16", c)
+	}
 	if argv, _ := os.ReadFile(w.dir + "/claude.argv"); strings.Contains(string(argv[bytes.LastIndexByte(bytes.TrimSpace(argv), '\n')+1:]), "--disallowedTools") {
 		t.Errorf("Bruce cannot edit:\n%s", argv)
 	}
@@ -311,7 +317,7 @@ dk/app: Bruce started on %s ($3.00)`, epic, plain, asked, w.dir+"/state/sdlc/hea
 	// the cap stops the run before a review it cannot pay for
 	land()
 	if got, want := health("--dollars", "1.5"), skipped+`dk/app: active, 156 code lines changed; 1 review ran, nothing new filed, 1 already open, not run: test-effectiveness, bug-audit pass 1 ($1.00)
-dk/app: Bruce not started on `+epic+`: $0.50 left under --dollars, less than his $10.00 cap
+dk/app: Bruce not started on `+epic+`: $0.50 left under --dollars, no more than his $10.00 cap
 stopped: $1.00 of the $1.50 cap spent; later repos not reviewed`; got != want || bruces() != 2 {
 		t.Errorf("capped run:\n%s\nwant:\n%s", got, want)
 	}
