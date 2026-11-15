@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -193,6 +194,11 @@ func repoStatus(ctx context.Context, bs beads, out io.Writer) error {
 	}
 	for i := range open {
 		lines = append(lines, "open PR: "+open[i].ref()+" "+open[i].Title)
+	}
+	if common, err := commonDir(ctx); err == nil {
+		if h := healthLine(filepath.Dir(common)); h != "" {
+			lines = append(lines, h)
+		}
 	}
 	return write(out, strings.Join(lines, "\n")+"\n")
 }

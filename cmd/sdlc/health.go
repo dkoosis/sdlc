@@ -1,0 +1,632 @@
+package main
+
+import (
+	"bufio"
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Health is the weekly review of every repo that changed (R56): lintbrush's
+// judgment reviews run where main's code moved, and their findings land as
+// beads the sweep can build. A repo that did not change costs nothing.
+type Health struct {
+	Root       string  `default:"~/Projects" type:"path" help:"The folder whose */* git repos are reviewed; a *-wt* folder is a worktree copy and is skipped."`
+	Days       int     `default:"7" help:"How many days of main's history count."`
+	Lines      int     `default:"100" help:"The fewest code lines changed on main in --days for a repo to be reviewed. Markdown, docs/, .beads/, testdata/, generated files, lockfiles and bots' commits do not count."`
+	Dollars    float64 `default:"30" help:"The most the whole run may spend, in dollars: it stops before a review when less than $1 is left."`
+	RunDollars float64 `default:"5" help:"The most one review may spend, in dollars."`
+	Arete      float64 `name:"arete-dollars" default:"10" help:"The most one arete review, run once per 28 days a repo, may spend, in dollars."`
+	Minutes    float64 `default:"30" help:"The longest one review may run, in minutes."`
+	DryRun     bool    `help:"Say which repos are active and what would run in each, and run no review and file nothing. It still fetches origin, so main is current."`
+}
+
+// healthEpic is the title of the standing epic each repo's findings land under.
+const healthEpic = "Repo health: weekly review findings land"
+
+// auditPkgs is the most packages one bug-audit pass reads: past that one
+// review's budget runs out before it has read them.
+const auditPkgs = 8
+
+// areteEvery is how often a repo gets the five-quality review; it comes due
+// 12 hours early, so a weekly job that starts a little sooner, or across a
+// clock change, still finds it due on the 28th day.
+const areteEvery = 28 * 24 * time.Hour
+
+// codeExt is the extensions whose lines count as code; a lockfile or a
+// config file has none of them.
+var codeExt = map[string]bool{".go": true, ".py": true, ".ts": true, ".tsx": true, ".js": true, ".jsx": true, ".mjs": true,
+	".rs": true, ".sh": true, ".bash": true, ".swift": true, ".rb": true, ".java": true, ".kt": true, ".c": true, ".h": true,
+	".cc": true, ".cpp": true, ".lua": true, ".sql": true, ".css": true, ".html": true, ".vue": true, ".svelte": true}
+
+// countsAsCode reports whether a changed line in path counts toward --lines.
+func countsAsCode(path string) bool {
+	for seg := range strings.SplitSeq(filepath.Dir(path), "/") {
+		switch seg {
+		case "docs", ".beads", "testdata", "vendor", "node_modules":
+			return false
+		}
+	}
+	base := filepath.Base(path)
+	for _, gen := range []string{"_gen.go", ".gen.go", ".pb.go", "_generated.go", ".min.js"} {
+		if strings.HasSuffix(base, gen) {
+			return false
+		}
+	}
+	return codeExt[filepath.Ext(base)] && !strings.HasPrefix(base, "zz_generated")
+}
+
+// repoWeek is what a repo's main did in the window.
+type repoWeek struct {
+	dir, name, ref string
+	lines          int            // code lines changed, bots' commits left out
+	pkgs           map[string]int // Go package dir → lines changed in it
+	tested, built  map[string]bool
+	goRepo, beads  bool
+}
+
+// healthReview is one headless run over a repo.
+type healthReview struct {
+	name, file, scope string // what it is called, the lintbrush file it follows, what it reads
+	pkgs              []string
+	dollars           float64
+}
+
+// healthFinding is one line of a review's answer.
+type healthFinding struct {
+	Title      string `json:"title"`
+	Severity   string `json:"severity"`
+	Where      string `json:"where"`
+	Problem    string `json:"problem"`
+	Fix        string `json:"fix"`
+	DKQuestion string `json:"dk_question"`
+}
+
+func (h Health) run(ctx context.Context, out io.Writer) error {
+	start := time.Now()
+	repos, skipped := h.repos()
+	weeks := make([]repoWeek, 0, len(repos))
+	for _, dir := range repos {
+		wk, why := h.week(ctx, dir)
+		if why != "" {
+			skipped = append(skipped, [2]string{dir, why})
+			continue
+		}
+		weeks = append(weeks, wk)
+	}
+	for _, s := range skipped {
+		h.say(out, start, s[0], "skipped, "+s[1])
+	}
+	state := readLines(healthState())
+	// Under the cap, the repo reviewed longest ago goes first, then the most
+	// changed, so a cap that covers few repos a week still reaches each in turn.
+	slices.SortStableFunc(weeks, func(a, b repoWeek) int {
+		return cmp.Or(stateAt(state, a.dir, "reviewed").Compare(stateAt(state, b.dir, "reviewed")), cmp.Compare(b.lines, a.lines))
+	})
+	var lintbrush string
+	if !h.DryRun && len(weeks) > 0 {
+		have, _ := installedPlugins(ctx, "")
+		for id, p := range have {
+			if strings.HasPrefix(id, "lintbrush@") {
+				lintbrush = p.Path
+			}
+		}
+		if lintbrush == "" {
+			return errors.New("lintbrush is not installed (claude plugin list), so no review can run")
+		}
+		_ = os.Setenv("CLAUDE_PLUGIN_ROOT", lintbrush) // the linters' commands name it
+	}
+	// The weekly reviews of every repo come first; arete, once per 28 days a
+	// repo, gets what the cap has left, the repo it reviewed longest ago first.
+	var due []repoWeek
+	spent, most := 0.0, 0.0
+	for _, wk := range weeks {
+		rs := h.reviews(wk)
+		if start.Sub(stateAt(state, wk.dir, "arete")) >= areteEvery-12*time.Hour {
+			due = append(due, wk)
+		}
+		active := fmt.Sprintf("active, %d code lines changed", wk.lines)
+		if h.DryRun {
+			for _, r := range rs {
+				most += r.dollars
+			}
+			h.say(out, start, wk.dir, active+"; would run "+reviewNames(rs))
+			continue
+		}
+		said, cost, stop := h.reviewRepo(ctx, wk, rs, lintbrush, start, &spent)
+		h.say(out, start, wk.dir, fmt.Sprintf("%s; %s ($%.2f)", active, said, cost))
+		if stop != "" {
+			return write(out, stop+"\n")
+		}
+	}
+	slices.SortStableFunc(due, func(a, b repoWeek) int { return stateAt(state, a.dir, "arete").Compare(stateAt(state, b.dir, "arete")) })
+	for _, wk := range due {
+		rs := []healthReview{{"arete", "skills/arete/SKILL.md", "whole repo", nil, h.Arete}}
+		if h.DryRun {
+			most += h.Arete
+			h.say(out, start, wk.dir, "arete due; would run "+reviewNames(rs))
+			continue
+		}
+		said, cost, stop := h.reviewRepo(ctx, wk, rs, lintbrush, start, &spent)
+		h.say(out, start, wk.dir, fmt.Sprintf("arete; %s ($%.2f)", said, cost))
+		if stop != "" {
+			return write(out, stop+"\n")
+		}
+	}
+	if h.DryRun {
+		return write(out, fmt.Sprintf("would spend at most $%.2f; --dollars stops the run at $%.2f\n", most, h.Dollars))
+	}
+	return nil
+}
+
+// reviewNames is each review and what it reads, for a dry run's line.
+func reviewNames(rs []healthReview) string {
+	names := make([]string, len(rs))
+	for i, r := range rs {
+		names[i] = r.name + " (" + r.scope + ")"
+	}
+	return strings.Join(names, ", ")
+}
+
+// say prints one repo's line and, on a real run, appends it to the health log.
+func (h Health) say(out io.Writer, start time.Time, dir, line string) {
+	rel, err := filepath.Rel(h.Root, dir)
+	if err != nil {
+		rel = dir
+	}
+	_ = write(out, rel+": "+line+"\n")
+	if !h.DryRun {
+		appendHealthLog(start, dir, line)
+	}
+}
+
+// repos is each git repo under h.Root/*/*, and the worktree copies skipped.
+func (h Health) repos() (repos []string, skipped [][2]string) {
+	dirs, _ := filepath.Glob(filepath.Join(h.Root, "*", "*"))
+	for _, dir := range dirs {
+		if fi, err := os.Stat(filepath.Join(dir, ".git")); err != nil || !fi.IsDir() {
+			continue // not a repo, or a worktree, whose .git is a file
+		}
+		if strings.Contains(filepath.Base(dir), "-wt") {
+			skipped = append(skipped, [2]string{dir, "a worktree copy"})
+			continue
+		}
+		repos = append(repos, dir)
+	}
+	return repos, skipped
+}
+
+// week reads what dir's main did in the window, or why the repo is skipped.
+func (h Health) week(ctx context.Context, dir string) (repoWeek, string) {
+	wk := repoWeek{dir: dir, name: filepath.Base(dir), pkgs: map[string]int{}, tested: map[string]bool{}, built: map[string]bool{}}
+	if _, err := commandIn(ctx, dir, "git", "remote", "get-url", "origin"); err == nil {
+		fetch, cancel := context.WithTimeout(ctx, time.Minute)
+		_, _ = commandIn(fetch, dir, "git", "fetch", "-q", "origin") // a stale main is read as it is
+		cancel()
+	}
+	for _, ref := range []string{"origin/main", "main"} {
+		if _, err := commandIn(ctx, dir, "git", "rev-parse", "--verify", "-q", ref+"^{commit}"); err == nil {
+			wk.ref = ref
+			break
+		}
+	}
+	if wk.ref == "" {
+		return wk, "no main branch"
+	}
+	log, err := commandIn(ctx, dir, "git", "log", wk.ref, "--since="+strconv.Itoa(h.Days)+".days", "--no-merges", "--numstat", "--format=@%an <%ae>")
+	if err != nil {
+		return wk, "git log failed: " + err.Error()
+	}
+	// a file whose header says it is generated, at main, is not code someone wrote
+	generated := map[string]bool{}
+	gen, _ := commandIn(ctx, dir, "git", "grep", "-l", "-E", `^// Code generated .* DO NOT EDIT\.$`, wk.ref, "--", "*.go")
+	for l := range strings.SplitSeq(gen, "\n") {
+		generated[strings.TrimPrefix(l, wk.ref+":")] = true
+	}
+	bot := false
+	for line := range strings.SplitSeq(log, "\n") {
+		if author, ok := strings.CutPrefix(line, "@"); ok {
+			bot = strings.Contains(author, "[bot]")
+			continue
+		}
+		f := strings.SplitN(line, "\t", 3)
+		if bot || len(f) != 3 || !countsAsCode(newPath(f[2])) || generated[newPath(f[2])] {
+			continue
+		}
+		added, _ := strconv.Atoi(f[0]) // a binary file says "-"
+		deleted, _ := strconv.Atoi(f[1])
+		wk.lines += added + deleted
+		if p := newPath(f[2]); filepath.Ext(p) == ".go" && goPackage(filepath.Dir(p)) {
+			wk.pkgs[filepath.Dir(p)] += added + deleted
+		}
+	}
+	files, err := commandIn(ctx, dir, "git", "ls-tree", "-r", "--name-only", wk.ref)
+	if err != nil {
+		return wk, "git ls-tree failed: " + err.Error()
+	}
+	for f := range strings.SplitSeq(files, "\n") {
+		switch {
+		case f == "go.mod":
+			wk.goRepo = true
+		case !goPackage(filepath.Dir(f)):
+		case strings.HasSuffix(f, "_test.go"):
+			wk.tested[filepath.Dir(f)] = true
+		case strings.HasSuffix(f, ".go"):
+			wk.built[filepath.Dir(f)] = true
+		}
+	}
+	wk.beads = exists(filepath.Join(dir, ".beads"))
+	switch {
+	case wk.lines < h.Lines:
+		return wk, fmt.Sprintf("%d code lines changed on main in %d days, under %d", wk.lines, h.Days, h.Lines)
+	case !wk.goRepo:
+		return wk, fmt.Sprintf("not Go (%d code lines changed): lintbrush reviews Go only", wk.lines)
+	case !wk.beads:
+		return wk, fmt.Sprintf("no beads to file findings in (%d code lines changed)", wk.lines)
+	}
+	return wk, ""
+}
+
+// goPackage reports whether the go tool builds dir: it skips a directory
+// whose name starts with "." or "_", as .golangci-rules.
+func goPackage(dir string) bool {
+	for seg := range strings.SplitSeq(dir, "/") {
+		if seg != "." && (strings.HasPrefix(seg, ".") || strings.HasPrefix(seg, "_")) {
+			return false
+		}
+	}
+	return true
+}
+
+// newPath is the path a numstat line names after a rename: "a/{x => y}/b"
+// is "a/y/b", "x => y" is "y".
+func newPath(p string) string {
+	if pre, rest, ok := strings.Cut(p, "{"); ok {
+		if mid, post, ok := strings.Cut(rest, "}"); ok {
+			_, to, _ := strings.Cut(mid, " => ")
+			return filepath.Clean(pre + to + post)
+		}
+	}
+	if _, to, ok := strings.Cut(p, " => "); ok {
+		return to
+	}
+	return p
+}
+
+// reviews is what runs in wk each week: test-altitude and test-effectiveness
+// on the three most-changed packages with tests, and pass 1 of the bug audit
+// on the auditPkgs most-changed packages that still have code.
+func (h Health) reviews(wk repoWeek) []healthReview {
+	pkgs := make([]string, 0, len(wk.pkgs))
+	for p := range wk.pkgs {
+		pkgs = append(pkgs, p)
+	}
+	slices.SortFunc(pkgs, func(a, b string) int { return cmp.Or(cmp.Compare(wk.pkgs[b], wk.pkgs[a]), strings.Compare(a, b)) })
+	var tested, built []string
+	for _, p := range pkgs {
+		if wk.tested[p] && len(tested) < 3 {
+			tested = append(tested, "./"+p)
+		}
+		if wk.built[p] && len(built) < auditPkgs {
+			built = append(built, "./"+p)
+		}
+	}
+	var rs []healthReview
+	if len(tested) > 0 {
+		rs = append(rs, healthReview{"test-altitude", "linters/test-altitude.md", strings.Join(tested, " "), tested, h.RunDollars},
+			healthReview{"test-effectiveness", "linters/test-effectiveness.md", strings.Join(tested, " "), tested, h.RunDollars})
+	}
+	if len(built) > 0 {
+		rs = append(rs, healthReview{"bug-audit pass 1", "agents/pass1-correctness.md", strings.Join(built, " "), built, h.RunDollars})
+	}
+	return rs
+}
+
+// reviewRepo runs rs in a scratch worktree of wk's main and files what they
+// find; stop is the line that ends the job when the cap is reached. Each
+// review whose claude started, failed or not, is dated start, the time the job began, so
+// a weekly job finds arete due again on the 28th day and a failed one is not
+// paid again until then.
+func (h Health) reviewRepo(ctx context.Context, wk repoWeek, rs []healthReview, lintbrush string, start time.Time, spent *float64) (said string, cost float64, stop string) {
+	tmp, err := os.MkdirTemp("", "sdlc-health-")
+	if err != nil {
+		return "not reviewed: " + err.Error(), 0, ""
+	}
+	tree := filepath.Join(tmp, wk.name)
+	if _, err := commandIn(ctx, wk.dir, "git", "-c", "core.hooksPath=/dev/null", "worktree", "add", "-q", "--detach", tree, wk.ref); err != nil {
+		_ = os.RemoveAll(tmp)
+		return "not reviewed: " + err.Error(), 0, ""
+	}
+	defer func() {
+		_, _ = commandIn(context.WithoutCancel(ctx), wk.dir, "git", "worktree", "remove", "--force", tree)
+		_ = os.RemoveAll(tmp)
+	}()
+	var found []healthFinding
+	var notes []string
+	ran := 0
+	for i, r := range rs {
+		left := h.Dollars - *spent
+		if left < 1 {
+			var not []string
+			for _, r := range rs[i:] {
+				not = append(not, r.name)
+			}
+			notes = append(notes, "not run: "+strings.Join(not, ", "))
+			stop = fmt.Sprintf("stopped: $%.2f of the $%.2f cap spent; later repos not reviewed", *spent, h.Dollars)
+			break
+		}
+		fs, c, fail := h.runReview(ctx, wk, r, tree, lintbrush, min(r.dollars, left))
+		if strings.HasPrefix(fail, "not run: ") { // claude never started: not dated, so still due
+			notes = append(notes, r.name+" "+fail)
+			continue
+		}
+		ran++
+		*spent += c
+		cost += c
+		if fail != "" {
+			notes = append(notes, r.name+" "+fail)
+		}
+		found = append(found, fs...)
+	}
+	// a repo the cap cut off midway is not dated, so it stays first in line
+	if ran > 0 && stop == "" {
+		kind := "reviewed"
+		if rs[0].name == "arete" {
+			kind = "arete"
+		}
+		if err := setStateAt(wk.dir, kind, start); err != nil {
+			notes = append(notes, "date not saved: "+err.Error())
+		}
+	}
+	filed := h.file(ctx, wk, found)
+	return strings.Join(slices.Concat([]string{plural(ran, "review") + " ran"}, filed, notes), ", "), cost, stop
+}
+
+// runReview runs one review and reads its findings from its answer.
+func (h Health) runReview(ctx context.Context, wk repoWeek, r healthReview, tree, lintbrush string, dollars float64) ([]healthFinding, float64, string) {
+	settings, err := sdlcOnly(ctx, "lintbrush@")
+	if err != nil {
+		return nil, 0, "not run: " + err.Error()
+	}
+	argv := []string{reviewClaude, "-p", "--permission-mode", "bypassPermissions",
+		"--disallowedTools", "Edit", "Write", "NotebookEdit", "Bash(git commit:*)", "Bash(git push:*)", "Bash(bd create:*)", "Bash(gh issue:*)",
+		"--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", settings,
+		reviewModelFlag, reviewModel(filepath.Join(lintbrush, r.file)), "--max-budget-usd", strconv.FormatFloat(dollars, 'f', 2, 64)}
+	log := healthLog(filepath.Base(filepath.Dir(wk.dir)) + "-" + wk.name + "-" + strings.ReplaceAll(r.name, " ", "-"))
+	_ = os.MkdirAll(filepath.Dir(log), 0o755)
+	f, err := os.Create(log)
+	if err != nil {
+		return nil, 0, "not run: " + err.Error()
+	}
+	defer func() { _ = f.Close() }()
+	run, cancel := context.WithTimeout(ctx, time.Duration(h.Minutes*float64(time.Minute)))
+	defer cancel()
+	_, result, cost, err := headless(run, tree, argv, reviewPrompt(wk, r, lintbrush), f, io.Discard)
+	if cost == 0 {
+		cost = usageCost(log)
+	}
+	if err != nil {
+		return nil, cost, "failed (" + err.Error() + "), see " + log
+	}
+	fs, err := readHealthFindings(result)
+	if err != nil {
+		return nil, cost, "gave no findings line, see " + log
+	}
+	return fs, cost, ""
+}
+
+// The command a review runs, its model flag, and the model a lintbrush file
+// that names none runs on.
+const reviewClaude, reviewModelFlag, reviewDefault = "claude", "--model", "opus"
+
+// reviewModel is the model the lintbrush file at path names, else opus.
+func reviewModel(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return reviewDefault
+	}
+	defer func() { _ = f.Close() }()
+	sc := bufio.NewScanner(f)
+	for n := 0; sc.Scan() && n < 20; n++ {
+		if m, ok := strings.CutPrefix(sc.Text(), "model:"); ok {
+			if m = strings.TrimSpace(m); slices.Contains([]string{"opus", "sonnet", "haiku", "fable"}, m) {
+				return m
+			}
+		}
+	}
+	return reviewDefault
+}
+
+// reviewPrompt is what one review is told.
+func reviewPrompt(wk repoWeek, r healthReview, lintbrush string) string {
+	what := "Read " + filepath.Join(lintbrush, r.file) + " and follow it, in report mode, for each of these packages in turn: " + r.scope + "."
+	switch r.name {
+	case "bug-audit pass 1":
+		what = "Read " + filepath.Join(lintbrush, r.file) + " and follow it as Pass 1 of lintbrush's bug audit (" + filepath.Join(lintbrush, "skills", "bug-audit", "SKILL.md") + " says what it hunts), over these packages: " + r.scope + "."
+	case "arete":
+		what = "Read " + filepath.Join(lintbrush, r.file) + " and follow it over the whole repo, as a report: skip each step that files beads or issues or asks a question."
+	}
+	return "This directory is a checkout of the Go repo " + wk.name + " at its main branch. sdlc health reviews it once a week, and no one is watching: ask nothing, change no file, commit nothing, push nothing and file nothing (no bd create, no gh issue). sdlc files beads from your answer.\n" +
+		"lintbrush is at " + lintbrush + ", which is CLAUDE_PLUGIN_ROOT.\n" + what + "\n" +
+		"Report only real findings. P1: a defect, or a test that cannot fail when the code it tests breaks. P2: worth fixing this month. P3: a nit, which is not filed. A finding that needs dk to choose between options puts the question, the options and your recommendation in dk_question; otherwise dk_question is \"\".\n" +
+		"title is what will be true once it is fixed, in plain words, 80 characters or fewer, starting with the part that changes: \"store.Save returns the write error\".\n" +
+		"End your answer with one line holding only this JSON, with nothing after it, and {\"findings\":[]} when there is none:\n" +
+		`{"findings":[{"title":"…","severity":"P1","where":"path/file.go:42","problem":"…","fix":"…, and the test that shows it","dk_question":""}]}`
+}
+
+// readHealthFindings is the findings in a review's answer: the last line that
+// holds the findings object.
+func readHealthFindings(result string) ([]healthFinding, error) {
+	i := strings.LastIndex(result, `{"findings"`)
+	if i < 0 {
+		return nil, errors.New("no findings line")
+	}
+	var a struct {
+		Findings []healthFinding `json:"findings"`
+	}
+	if err := json.NewDecoder(strings.NewReader(result[i:])).Decode(&a); err != nil {
+		return nil, err
+	}
+	return a.Findings, nil
+}
+
+// file makes a bead for each P1 and P2 finding under wk's health epic, made
+// when missing, but one whose title an open bead has; it says what it did.
+func (h Health) file(ctx context.Context, wk repoWeek, found []healthFinding) []string {
+	var kept []healthFinding
+	nits := 0
+	for _, f := range found {
+		f.Severity = strings.ToUpper(strings.TrimSpace(f.Severity))
+		if f.Severity == "P1" || f.Severity == "P2" {
+			kept = append(kept, f)
+		} else {
+			nits++
+		}
+	}
+	var said []string
+	if nits > 0 {
+		said = append(said, fmt.Sprintf("%d P3 not filed", nits))
+	}
+	if len(kept) == 0 {
+		return append([]string{"no findings to file"}, said...)
+	}
+	var all []bead
+	if err := bdJSON(ctx, &all, "-C", wk.dir, "list", "--all", "--exclude-type", "event", "--limit", "0"); err != nil {
+		return append(said, fmt.Sprintf("%d findings not filed: %v", len(kept), err))
+	}
+	open := map[string]bool{}
+	epic := ""
+	for i := range all {
+		b := &all[i]
+		if b.Status == statusClosed {
+			continue
+		}
+		open[sameTitle(b.Title)] = true
+		if b.Type == typeEpic && b.Title == healthEpic {
+			epic = b.ID
+		}
+	}
+	if epic == "" {
+		id, err := commandIn(ctx, wk.dir, "bd", "create", healthEpic, "-t", "epic", "-p", "2", "--silent", "--description",
+			"## Goal\n\nEach week sdlc health runs lintbrush's reviews on the packages that changed on main, and each real finding lands here as a bead the sweep can build.\n\nNorth Star measure: dk's attention")
+		if err != nil {
+			return append(said, fmt.Sprintf("%d findings not filed: %v", len(kept), err))
+		}
+		epic = id
+	}
+	var made []string
+	dup := 0
+	for _, f := range kept {
+		title := clip(f.Title, 80) // as the bead holds it, so next week's dedup matches
+		if open[sameTitle(title)] {
+			dup++
+			continue
+		}
+		open[sameTitle(title)] = true
+		p := "2"
+		if f.Severity == "P1" {
+			p = "1"
+		}
+		body := "## Goal\n\n" + f.Problem + "\n\nWhere: " + f.Where + "\nFix: " + f.Fix + "\nFound by: sdlc health, " + time.Now().Format(time.DateOnly)
+		args := []string{"create", title, "--parent", epic, "-t", "task", "-p", p, "--silent", "--description", body}
+		if f.DKQuestion != "" {
+			args = append(args, "--labels", "needs-dk", "--acceptance", "dk answers: "+f.DKQuestion)
+		}
+		id, err := commandIn(ctx, wk.dir, "bd", args...)
+		switch {
+		case err != nil:
+			made = append(made, "not filed ("+err.Error()+"): "+f.Title)
+		case f.DKQuestion != "":
+			made = append(made, id+" needs dk")
+		default:
+			made = append(made, id)
+		}
+	}
+	line := "nothing new filed"
+	if len(made) > 0 {
+		line = fmt.Sprintf("%d filed under %s (%s)", len(made), epic, strings.Join(made, ", "))
+	}
+	if dup > 0 {
+		line += fmt.Sprintf(", %d already open", dup)
+	}
+	return append([]string{line}, said...)
+}
+
+// sameTitle is a title as dedup compares it: case and spacing ignored.
+func sameTitle(t string) string { return strings.Join(strings.Fields(strings.ToLower(t)), " ") }
+
+// healthState holds, for each repo, when arete and when the weekly reviews
+// last ran: "<dir><TAB>arete|reviewed<TAB><RFC 3339>".
+func healthState() string { return filepath.Join(stateDir(), "health", "state.tsv") }
+
+// healthLog is where a review's run is logged.
+func healthLog(name string) string { return filepath.Join(stateDir(), "health", "runs", name+".log") }
+
+// healthLogFile holds one line per repo per run: "<date><TAB><dir><TAB><line>".
+func healthLogFile() string { return filepath.Join(stateDir(), "health", "log.tsv") }
+
+// stateAt is when kind last ran on the repo at dir: arete, or the weekly
+// reviews; the zero time when never.
+func stateAt(state [][]string, dir, kind string) time.Time {
+	for _, l := range state {
+		if len(l) == 3 && l[0] == dir && l[1] == kind {
+			t, _ := time.Parse(time.RFC3339, l[2])
+			return t
+		}
+	}
+	return time.Time{}
+}
+
+// setStateAt records that kind ran on dir at t, replacing its last date.
+func setStateAt(dir, kind string, t time.Time) error {
+	lines := slices.DeleteFunc(readLines(healthState()), func(l []string) bool { return len(l) == 3 && l[0] == dir && l[1] == kind })
+	return writeLines(healthState(), append(lines, []string{dir, kind, t.UTC().Format(time.RFC3339)}))
+}
+
+func appendHealthLog(start time.Time, dir, line string) {
+	_ = os.MkdirAll(filepath.Dir(healthLogFile()), 0o755)
+	f, err := os.OpenFile(healthLogFile(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer func() { _ = f.Close() }()
+	_, _ = fmt.Fprintf(f, "%s\t%s\t%s\n", start.Format(time.DateOnly), realDir(dir), strings.ReplaceAll(line, "\t", " "))
+}
+
+// healthLine is the lines the health log holds for the repo at dir from its
+// last date, the weekly reviews' and arete's, as sdlc status prints them, or "".
+func healthLine(dir string) string {
+	dir = realDir(dir)
+	date, lines := "", []string(nil)
+	for _, l := range readLines(healthLogFile()) {
+		if len(l) != 3 || l[1] != dir {
+			continue
+		}
+		if l[0] != date {
+			date, lines = l[0], nil
+		}
+		lines = append(lines, l[2])
+	}
+	if date == "" {
+		return ""
+	}
+	return "health (" + date + "): " + strings.Join(lines, "; ")
+}
+
+// realDir is dir with its links followed, so a repo reads the same however
+// its path was reached; dir when it cannot be.
+func realDir(dir string) string {
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		return resolved
+	}
+	return dir
+}
