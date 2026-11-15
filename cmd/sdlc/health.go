@@ -782,8 +782,14 @@ func healthNotes(dir string, all []bead, now time.Time) [][2]string {
 	if len(asks) == 0 {
 		return notes
 	}
+	// bd stamps created_at to the second, so the questions one health run
+	// files tie; bd numbers an epic's children in the order made, epic.1,
+	// epic.2, which breaks the tie
 	created := func(b bead) time.Time { t, _ := time.Parse(time.RFC3339Nano, b.CreatedAt); return t }
-	slices.SortStableFunc(asks, func(a, b bead) int { return cmp.Or(created(a).Compare(created(b)), strings.Compare(a.ID, b.ID)) })
+	child := func(b bead) int { n, _ := strconv.Atoi(b.ID[strings.LastIndex(b.ID, ".")+1:]); return n }
+	slices.SortStableFunc(asks, func(a, b bead) int {
+		return cmp.Or(created(a).Compare(created(b)), cmp.Compare(child(a), child(b)), strings.Compare(a.ID, b.ID))
+	})
 	line := [2]string{"health waits on you: " + asks[0].ID + " " + asks[0].Title}
 	if len(asks) > 1 {
 		line[1] = fmt.Sprintf(" (and %d more: sdlc status)", len(asks)-1)

@@ -523,7 +523,6 @@ func TestScenarioBanner(t *testing.T) {
 	asks := make([]string, 0, 3)
 	for _, name := range []string{"old-spike", "b", "c"} {
 		asks = append(asks, w.bd("create", name+": keep or delete? It holds 2 files that are not on GitHub", "--parent", health, "--labels", "needs-dk", "--silent"))
-		time.Sleep(10 * time.Millisecond) // the oldest is the first made
 	}
 	w.bd("create", "not a question", "--parent", health, "--silent")
 	wait := "! health waits on you: " + asks[0] + " old-spike: keep or delete? It holds 2 files that are not on GitHub"
