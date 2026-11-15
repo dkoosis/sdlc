@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -28,6 +29,7 @@ type progress struct {
 	// PR's rounds of fixes, and the beads it has tried
 	Rounds map[int]int     `json:"rounds,omitempty"`
 	Tried  map[string]bool `json:"tried,omitempty"`
+	ledger string          // --total-spent: the file each spend is added to as well
 }
 
 // item is a PR or bead the sweep is on, with when it started, or is done
@@ -74,7 +76,20 @@ func (p *progress) doing(kind, id, title string) {
 
 func (p *progress) done(d item) { p.Doing, p.Done = nil, append(p.Done, d); p.save() }
 
-func (p *progress) spend(cost float64) { p.Spent += cost; p.save() }
+func (p *progress) spend(cost float64) {
+	p.Spent += cost
+	p.save()
+	if p.ledger != "" && cost > 0 {
+		_ = os.WriteFile(p.ledger, []byte(strconv.FormatFloat(readSpent(p.ledger)+cost, 'f', -1, 64)), 0o600)
+	}
+}
+
+// readSpent is the dollars the file at path holds, 0 when it holds none.
+func readSpent(path string) float64 {
+	data, _ := os.ReadFile(path)
+	f, _ := strconv.ParseFloat(strings.TrimSpace(string(data)), 64)
+	return f
+}
 
 func (p *progress) end(why string) { p.Doing, p.Ended = nil, &why; p.save() }
 
