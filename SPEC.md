@@ -110,24 +110,24 @@ So that: "size": each word means one thing and lives in one place.
 
 Check: `TestTermsPrompt`, `TestNoTerms` and `TestShipVocabulary`.
 
-**R23.** A task bead's body MUST be written for Claude: its goal, the North Star measure it moves, what it does not cover, and the facts the repo does not state, as fields and bullets, not paragraphs. Each acceptance clause MUST end in a "so that" naming the North Star measure it moves.
+**R23.** A task bead's body MUST be written for Claude: its goal, the North Star measure it moves, what it does not cover, and the facts the repo does not state, as fields and bullets, not paragraphs. Each acceptance criterion MUST be one plain sentence naming what a builder will see when it holds; why the work matters is said once, in the Goal and its North Star measure, not in each criterion.
 
 So that: "rework": any Claude given the bead alone builds the right thing without asking.
 
-Check: `TestSkillsWriteTerseBeads` holds the task exemplar to paragraphs of two sentences or fewer.
+Check: `TestSkillsWriteTerseBeads` holds the task exemplar to paragraphs of two sentences or fewer, and its acceptance criteria to lines with no "so that" and no source.
 
-**R44.** A bead whose change adds or alters lines a person reads MUST quote each line exactly in its acceptance criteria, name the golden file that pins them in a `Golden: <path>` line. The agent writes the lines and the build does not wait on dk; he corrects the wording afterwards, in the PR or in use.
+**R44.** A bead whose change adds or alters lines a person reads MUST quote each line exactly, as it will appear, in its body's `## Lines dk reads` section, and name the golden file that pins them in a `Golden: <path>` line there when the repo has one. Before dk is shown the lines, a fresh agent given only the lines and who reads each MUST say in its own words what each tells its reader, and a line it misreads or stumbles on MUST be rewritten. The agent writes the lines and the build does not wait on dk; he corrects the wording afterwards, in the PR or in use.
 
-- `sdlc ship` MUST refuse a push that adds a line to the golden file that the bead's acceptance criteria do not quote whole, in double quotes, naming the file and the line, and MUST refuse when the golden file is missing at HEAD, unless a `--despite` on the line declines it. The pre-push review MUST compare the same lines and report each difference.
-- A `Golden:` file MUST hold only lines dk reads (a card, a report, a page), never a rendered model prompt, whose reader-facing lines the acceptance quotes instead.
-- A bead with no `Golden:` line starts, sweeps and ships as before.
+- `sdlc ship` MUST refuse a push that adds a line to the golden file that the bead's body and acceptance criteria do not quote whole, in double quotes, naming the file and the line, and MUST refuse when the golden file is missing at HEAD, unless a `--despite` on the line declines it. The pre-push review MUST be given each bead's Lines dk reads, compare the same lines and report each difference.
+- A `Golden:` file MUST hold only lines dk reads (a card, a report, a page), never a rendered model prompt, whose reader-facing lines the bead quotes instead.
+- A bead with no `Golden:` line starts, sweeps and ships as before. A bead filed before the Lines dk reads section, with its quotes and its `Golden:` line in its acceptance criteria, ships as before.
 - In a repo with `docs/voice.md`, the sweep's epic check MUST, once an epic and before its checker runs, file one needs-dk bead under the epic, "review the words <epic> shows the client's user (<n> lines)", listing each line the epic's merged PRs added or changed in the golden files its beads name, with file and line number, after one cold read of them against `docs/voice.md`; the epic stays open until dk closes it, and no other build waits on it. A failed cold read MUST still file the bead, saying "cold read failed". The engine MUST NOT write `docs/voice.md`.
 
-So that: "dk's attention": no build waits on dk for wording, and a line he would change is one place, quoted, to correct.
+So that: "dk's attention": no build waits on dk for wording, a line reaches him already plain, and a line he would change is one place, quoted, to correct.
 
 Check: `TestSkillsWriteTerseBeads` and `TestScenarioShipKnowsAFinding`.
 
-**R45.** Each requirement and acceptance clause MUST end with its source: `(source: dk: <decision id>)` for a settled decision, `(source: dk said: "<quote>", <date>)` for a remark, or `(source: mine)` for Claude's own observation. Only a `dk:` source makes a MUST; a remark or an observation is proposed until dk rules. A bead that changes a contract (schema, relations, SPEC, rules) MUST cite `Follows: <id>` or `Reopens: <id>` after searching the decisions on its topic, and a Reopens MUST wait for dk's ruling on the substance (decision 0ae5f010711e).
+**R45.** Each requirement MUST end with its source: `(source: dk: <decision id>)` for a settled decision, `(source: dk said: "<quote>", <date>)` for a remark, or `(source: mine)` for Claude's own observation. A task bead MUST name its source once, in a `Source:` line under its Goal, in the same three forms. Only a `dk:` source makes a MUST; a remark or an observation is proposed until dk rules. A bead that changes a contract (schema, relations, SPEC, rules) MUST cite `Follows: <id>` or `Reopens: <id>` after searching the decisions on its topic, and a Reopens MUST wait for dk's ruling on the substance (decision 0ae5f010711e).
 
 So that: "rework": a passing remark does not harden into a rule that dk then reverses.
 

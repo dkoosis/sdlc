@@ -51,12 +51,22 @@ func TestSkillsWriteTerseBeads(t *testing.T) {
 	if !failsSafe(exemplar) {
 		t.Error("the task exemplar has no Fails safe: clause")
 	}
-	// a change to the lines a person reads quotes them, names its golden
-	// file; the review compares them (R44)
+	// each criterion is a plain sentence: the why is the Goal's, said once,
+	// and the source one field, so neither crowds a line (R23, R45)
+	_, ac, _ := strings.Cut(exemplar, "## Acceptance Criteria")
+	for line := range strings.Lines(strings.TrimSpace(ac)) {
+		if strings.Contains(line, "so that") || strings.Contains(line, "(source:") {
+			t.Errorf("an exemplar criterion carries its why or its source: %s", line)
+		}
+	}
+	// a change to the lines a person reads quotes them in their own
+	// section, names its golden file, and has them read cold before dk
+	// sees them; the review compares them (R44)
 	for path, wants := range map[string][]string{
-		"skills/task/SKILL.md":   {"quote each line exactly", "`Golden: <path>`"},
-		"skills/review/SKILL.md": {"`Golden: <path>`", "compare each line the diff adds or alters"},
-		"SPEC.md":                {"**R44.**", `So that: "dk's attention": no build waits on dk for wording`},
+		"skills/task/SKILL.md":               {"`## Lines dk reads`", "Quote each line exactly", "`Golden: <path>`", "a fresh subagent", "in its own words"},
+		"skills/task/references/exemplar.md": {"## Lines dk reads", "Golden: `"},
+		"skills/review/SKILL.md":             {"`Golden: <path>`", "compare each line the diff adds or alters"},
+		"SPEC.md":                            {"**R44.**", "`## Lines dk reads`", `So that: "dk's attention": no build waits on dk for wording`},
 	} {
 		text := strings.Join(strings.Fields(readRepoFile(t, path)), " ")
 		for _, want := range wants {
@@ -65,10 +75,11 @@ func TestSkillsWriteTerseBeads(t *testing.T) {
 			}
 		}
 	}
-	// a requirement names its source; a contract change cites a decision (R45)
-	for _, path := range []string{"skills/epic/SKILL.md", "skills/task/SKILL.md"} {
+	// a requirement names its source, a task bead once in its Goal; a
+	// contract change cites a decision (R45)
+	for path, source := range map[string]string{"skills/epic/SKILL.md": "(source: mine)", "skills/task/SKILL.md": "`Source: …`"} {
 		text := strings.Join(strings.Fields(readRepoFile(t, path)), " ")
-		for _, want := range []string{"(source: mine)", "`Follows: <id>` or `Reopens: <id>`", "Only a `dk:` source makes a MUST"} {
+		for _, want := range []string{source, "`Follows: <id>` or `Reopens: <id>`", "Only a `dk:` source makes a MUST"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s lacks %q", path, want)
 			}
