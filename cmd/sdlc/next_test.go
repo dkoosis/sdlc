@@ -2,10 +2,12 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The engine names the one next step from the epic and its beads, the
@@ -163,7 +165,7 @@ func TestStepSkillsExist(t *testing.T) {
 	}
 }
 
-// While the last check.yml run on main failed, a run a newer one cancelled
+// While the last check.yml run on main failed, or a scheduled workflow's, a run a newer one cancelled
 // passed over, the banner's next step is to fix main, naming the job that failed, ahead of the checkout's own; when gh
 // cannot say, the step is what it was (epic sdlc-gtj, R31; NFR-6).
 func TestMainRed(t *testing.T) {
@@ -179,6 +181,31 @@ esac`})
 	if got, _ := nextStep(s, true, w); got.do != "fix main: test fails" {
 		t.Errorf("main red: got %+v", got)
 	}
+	// another repo's scheduled audit.yml counts as check.yml does; a workflow on push alone does not
+	repo := t.TempDir()
+	for name, body := range map[string]string{"audit.yml": "on:\n  schedule:\n    - cron: '0 6 * * *'\n", "pr.yml": "on:\n  pull_request:\n"} {
+		must(t, os.MkdirAll(repo+"/.github/workflows", 0o755))
+		must(t, os.WriteFile(repo+"/.github/workflows/"+name, []byte(body), 0o644))
+	}
+	must(t, exec.Command("git", "init", "-q", repo).Run())
+	wd, _ := os.Getwd()
+	t.Chdir(repo)
+	// each gh call takes 0.4s and the wait is 1s: three calls fit only if each workflow has its own
+	wait := sourceWait
+	sourceWait = time.Second
+	t.Cleanup(func() { sourceWait = wait })
+	fakeBin(t, bin, "gh", `sleep 0.4
+case "$1 $2 $3 $4" in
+"run list --workflow check.yml") echo '[{"databaseId":41,"conclusion":"success"}]';;
+"run list --workflow audit.yml") echo '[{"databaseId":43,"conclusion":"failure"}]';;
+"run list --workflow pr.yml") echo '[{"databaseId":44,"conclusion":"failure"}]';;
+"run view 43 --json") echo '{"jobs":[{"name":"audit","conclusion":"failure"}]}';;
+esac`)
+	s.red = mainRed(t.Context())
+	if got, _ := nextStep(s, true, w); got.do != "fix main: audit fails" {
+		t.Errorf("scheduled audit red: got %+v", got)
+	}
+	t.Chdir(wd)
 	for name, gh := range map[string]string{"gh fails": "exit 1", "main green": `echo '[{"databaseId":41,"conclusion":"success"}]'`, "no run": `echo '[]'`} {
 		fakeBin(t, bin, "gh", gh)
 		s.red = mainRed(t.Context())
