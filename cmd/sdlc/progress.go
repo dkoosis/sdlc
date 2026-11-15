@@ -80,7 +80,7 @@ func (p *progress) spend(cost float64) {
 	p.Spent += cost
 	p.save()
 	if p.ledger != "" && cost > 0 {
-		_ = os.WriteFile(p.ledger, []byte(strconv.FormatFloat(readSpent(p.ledger)+cost, 'f', -1, 64)), 0o644)
+		_ = os.WriteFile(p.ledger, []byte(strconv.FormatFloat(readSpent(p.ledger)+cost, 'f', -1, 64)), 0o600)
 	}
 }
 

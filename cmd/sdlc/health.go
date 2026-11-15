@@ -319,14 +319,19 @@ func (h Health) startBruce(ctx context.Context, wk repoWeek, start time.Time, sp
 	// spend to; the env reaches each sweep he starts through him
 	ledger := log + ".spent"
 	total := strconv.FormatFloat(h.Dollars-*spent-h.Bruce, 'f', -1, 64) // unrounded: 0.001 must not read as 0
-	if err := os.WriteFile(ledger, []byte("0"), 0o644); err != nil {
+	if err := os.WriteFile(ledger, []byte("0"), 0o600); err != nil {
 		return "Bruce not started on " + epic + ": " + err.Error()
 	}
-	for k, v := range map[string]string{"SDLC_SWEEP_TOTAL_DOLLARS": total, "SDLC_SWEEP_TOTAL_SPENT": ledger} {
+	env := map[string]string{"SDLC_SWEEP_TOTAL_DOLLARS": total, "SDLC_SWEEP_TOTAL_SPENT": ledger}
+	defer func() {
+		for k := range env {
+			_ = os.Unsetenv(k)
+		}
+	}()
+	for k, v := range env {
 		if err := os.Setenv(k, v); err != nil {
 			return "Bruce not started on " + epic + ": " + err.Error()
 		}
-		defer func() { _ = os.Unsetenv(k) }()
 	}
 	run, cancel := context.WithTimeout(ctx, bruceHours*time.Hour)
 	defer cancel()
