@@ -113,7 +113,7 @@ case "$1 $2" in
 "pr view") f=pr-view-$3; [ -e "$WORLD/gh/$f" ] || { jq -e ".[]|select(.number==$3)" "$WORLD/gh/pr-list-merged" 2>/dev/null && exit 0; }; [ -e "$WORLD/gh/$f.next" ] && { cat "$WORLD/gh/$f"; mv "$WORLD/gh/$f.next" "$WORLD/gh/$f"; exit 0; }; grep -qs @HEAD@ "$WORLD/gh/$f" && { sed "s/@HEAD@/$(git rev-parse HEAD)/" "$WORLD/gh/$f"; exit 0; };;
 "pr create") while [ $# -gt 0 ]; do [ "$1" = --body ] && printf %s "$2" > "$WORLD/gh/body"; shift; done; echo https://github.com/o/r/pull/9; exit 0;;
 "pr merge") [ ! -e "$WORLD/gh/merge-fails" ] || exit 1; rm -f "$WORLD"/gh/behind-*; exit;;
-"pr update-branch") echo 0 > "$WORLD/gh/behind-h$3"; exit 0;;
+"pr update-branch") f="$WORLD/gh/pr-view-$3"; sed "s/\"headRefOid\":\"h$3\"/\"headRefOid\":\"h$3u\"/" "$f" > "$f.u" && mv "$f.u" "$f"; echo 0 > "$WORLD/gh/behind-h$3u"; exit 0;;
 "pr comment") [ ! -e "$WORLD/gh/comment-fails" ]; exit;;
 "run list") f=run-list;;
 "run view") f=run-view-$3;;
@@ -3821,10 +3821,31 @@ func TestScenarioSweepUpdatesBehind(t *testing.T) {
 		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
 	}
 	c := w.calls()
-	for _, call := range []string{"pr update-branch 5", "pr checks 5 --json", "pr merge 5", "pr update-branch 6", "pr checks 6 --json", "pr merge 6"} {
+	for _, call := range []string{"pr update-branch 5", "pr view 5 --json headRefOid", "pr checks 5 --json", "pr merge 5", "pr update-branch 6", "pr checks 6 --json", "pr merge 6"} {
 		if !strings.Contains(c, call) {
 			t.Errorf("gh was not asked %q; calls:\n%s", call, c)
 		}
+	}
+}
+
+// GitHub moves a PR's head a moment after gh pr update-branch returns. The
+// sweep waits for the head to move before it watches checks, so the old
+// head's green checks and its place behind main do not leave the PR waiting
+// a sweep (sdlc-967p). Here the first read after the update still shows h5.
+func TestScenarioSweepWaitsForNewHead(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch()
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+	w.write("gh/pr-view-5", strings.Replace(pull(5, ""), `"number":5`, `"number":5,"headRefOid":"h5"`, 1))
+	w.write("gh/behind", "1\n")
+	// the update puts the moved head in pr-view-5.next, which the second view shows
+	w.script("gh", strings.Replace(fakes["gh"], `f="$WORLD/gh/pr-view-$3"; sed "s/\"headRefOid\":\"h$3\"/\"headRefOid\":\"h$3u\"/" "$f" > "$f.u" && mv "$f.u" "$f";`,
+		`sed 's/"h5"/"h5u"/' "$WORLD/gh/pr-view-5" > "$WORLD/gh/pr-view-5.next";`, 1))
+	got, err := w.sdlc("", "sweep", "-t", "0")
+	want := "#5 feat: x: bringing it up to main and waiting for its CI\n#5 feat: x: merged\n"
+	if err != nil || !strings.HasPrefix(got+"\n", want) {
+		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
 	}
 }
 
