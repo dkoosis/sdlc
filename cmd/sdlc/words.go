@@ -40,19 +40,37 @@ func wordsWait(epic string, all []bead) string {
 	return ""
 }
 
-// reviewWords files epic e's words review, once an epic, before its check:
-// in a repo whose checkout dir holds docs/voice.md, the lines e's merged
-// PRs wrote in the golden files its closed beads name and main still holds,
-// each with its file and line number, after one cold read of them against
-// docs/voice.md. It says what it did, or "" when it filed nothing and the
-// check goes on: no voice file, a review filed before, or no line changed.
-// ok is false when the review could not be read or filed, and the check
-// waits for a later sweep. The engine never writes docs/voice.md.
+// reviewedTo is when epic's last words review was filed, zero when none
+// was. Each review is filed once all the epic's beads have closed, so it
+// listed the lines of every bead closed by then; a bead closed later, such
+// as a gap the checker filed, is one no review has listed.
+func reviewedTo(epic string, bs []bead) time.Time {
+	var last time.Time
+	for i := range bs {
+		if t, err := time.Parse(time.RFC3339, bs[i].CreatedAt); err == nil && isWords(bs[i], epic) && t.After(last) {
+			last = t
+		}
+	}
+	return last
+}
+
+// reviewWords files epic e's words review before its check: in a repo whose
+// checkout dir holds docs/voice.md, the lines e's merged PRs wrote in the
+// golden files its closed beads name and main still holds, each with its
+// file and line number, after one cold read of them against docs/voice.md.
+// A later review, filed once dk closed the last, lists only the lines of
+// the PRs of beads closed since it was filed, such as a gap bead's the
+// checker filed. It says
+// what it did, or "" when it filed nothing and the check goes on: no voice
+// file, a review still open, or no line no review listed. ok is false when
+// the review could not be read or filed, and the check waits for a later
+// sweep. The engine never writes docs/voice.md.
 func reviewWords(ctx context.Context, dir string, e bead, all []bead) (said string, ok bool) {
 	voice, err := os.ReadFile(filepath.Join(dir, voiceFile))
-	if err != nil || slices.ContainsFunc(all, func(b bead) bool { return isWords(b, e.ID) }) {
+	if err != nil || slices.ContainsFunc(all, func(b bead) bool { return isWords(b, e.ID) && b.Status != statusClosed }) {
 		return "", true
 	}
+	since := reviewedTo(e.ID, all)
 	in := inScope(all, e.ID)
 	var paths []string
 	var built []bead
@@ -68,7 +86,7 @@ func reviewWords(ctx context.Context, dir string, e bead, all []bead) (said stri
 				paths = append(paths, m[1])
 			}
 		}
-		if found {
+		if closed, err := time.Parse(time.RFC3339, b.ClosedAt); found && (err != nil || closed.After(since)) {
 			built = append(built, b)
 		}
 	}
