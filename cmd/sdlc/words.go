@@ -40,17 +40,49 @@ func wordsWait(epic string, all []bead) string {
 	return ""
 }
 
-// reviewWords files epic e's words review, once an epic, before its check:
-// in a repo whose checkout dir holds docs/voice.md, the lines e's merged
-// PRs wrote in the golden files its closed beads name and main still holds,
-// each with its file and line number, after one cold read of them against
-// docs/voice.md. It says what it did, or "" when it filed nothing and the
-// check goes on: no voice file, a review filed before, or no line changed.
-// ok is false when the review could not be read or filed, and the check
-// waits for a later sweep. The engine never writes docs/voice.md.
+// readPRs is the line of a words review's body naming the merged PRs whose
+// lines it listed: "PRs read: #11, #13".
+var readPRs = regexp.MustCompile(`(?m)^PRs read: (.*)$`)
+
+// reviewed is the merged PRs epic's closed words reviews listed the lines
+// of, and all is true when one of them names none: a review filed before
+// reviews named their PRs, taken to have covered every line.
+func reviewed(epic string, bs []bead) (nums map[int]bool, all bool) {
+	nums = map[int]bool{}
+	for i := range bs {
+		if !isWords(bs[i], epic) {
+			continue
+		}
+		m := readPRs.FindStringSubmatch(bs[i].Description)
+		if m == nil {
+			return nil, true
+		}
+		for _, f := range strings.Split(m[1], ",") {
+			if n, err := strconv.Atoi(strings.TrimPrefix(strings.TrimSpace(f), "#")); err == nil {
+				nums[n] = true
+			}
+		}
+	}
+	return nums, false
+}
+
+// reviewWords files epic e's words review before its check: in a repo whose
+// checkout dir holds docs/voice.md, the lines e's merged PRs wrote in the
+// golden files its closed beads name and main still holds, each with its
+// file and line number, after one cold read of them against docs/voice.md.
+// A later review, filed once dk closed the last, lists only the lines of
+// PRs no review has listed, such as a gap bead's the checker filed. It says
+// what it did, or "" when it filed nothing and the check goes on: no voice
+// file, a review still open, or no line no review listed. ok is false when
+// the review could not be read or filed, and the check waits for a later
+// sweep. The engine never writes docs/voice.md.
 func reviewWords(ctx context.Context, dir string, e bead, all []bead) (said string, ok bool) {
 	voice, err := os.ReadFile(filepath.Join(dir, voiceFile))
-	if err != nil || slices.ContainsFunc(all, func(b bead) bool { return isWords(b, e.ID) }) {
+	if err != nil || slices.ContainsFunc(all, func(b bead) bool { return isWords(b, e.ID) && b.Status != statusClosed }) {
+		return "", true
+	}
+	done, every := reviewed(e.ID, all)
+	if every {
 		return "", true
 	}
 	in := inScope(all, e.ID)
@@ -79,6 +111,9 @@ func reviewWords(ctx context.Context, dir string, e bead, all []bead) (said stri
 	if unread != "" { // a review read from some of its PRs would miss lines, once and for all
 		return "words review not read: " + unread, false
 	}
+	for n := range done {
+		delete(nums, n)
+	}
 	lines, err := changedLines(ctx, dir, nums, paths)
 	if err != nil {
 		return "words review not read: " + err.Error(), false
@@ -86,7 +121,16 @@ func reviewWords(ctx context.Context, dir string, e bead, all []bead) (said stri
 	if len(lines) == 0 {
 		return "", true
 	}
-	body := wordsBody(ctx, string(voice), lines)
+	read := make([]int, 0, len(nums))
+	for n := range nums {
+		read = append(read, n)
+	}
+	slices.Sort(read)
+	refs := make([]string, len(read))
+	for i, n := range read {
+		refs[i] = "#" + strconv.Itoa(n)
+	}
+	body := wordsBody(ctx, string(voice), lines) + "\nPRs read: " + strings.Join(refs, ", ") + "\n"
 	title := wordsTitle(e.ID, len(lines))
 	id, err := command(ctx, "bd", "create", title, "--parent", e.ID, "--labels", "needs-dk", "--description", body, "--silent")
 	if err != nil {

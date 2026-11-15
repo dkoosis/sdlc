@@ -3024,6 +3024,74 @@ func TestScenarioSweepReviewsWords(t *testing.T) {
 	}
 }
 
+// Once dk closes an epic's words review, a gap bead its checker files that
+// adds a line to a golden file gets a second review listing that line
+// alone, before the epic closes; when dk closes that one too, the epic is
+// checked and closes with no third (sdlc-qxy1).
+func TestScenarioSweepReviewsWordsAGapAdds(t *testing.T) {
+	w, epic, id := wordsWorld(t, "Hi.\n", true)
+	first := func() *bead {
+		for _, b := range w.children(epic) {
+			if isWords(b, epic) && b.Status != statusClosed {
+				return &b
+			}
+		}
+		return nil
+	}
+	got, err := w.sdlc("", "sweep")
+	r := first()
+	if err != nil || r == nil || !strings.Contains(r.Description, "PRs read: #11\n") {
+		t.Fatalf("want the first review filed, naming #11: %v\n%s\n%+v", err, got, r)
+	}
+	w.bd("close", r.ID)
+	// the checker files a gap bead the first time, and closes the epic after
+	w.script("claude", noPlugins+`p=$(cat)
+case "$p" in "You read lines a client's user"*) echo x >> "$WORLD/word-reads"; printf '%s\n' '{"type":"result","total_cost_usd":0.05,"result":"[]"}';;
+"Check epic"*) echo x >> "$WORLD/checks"; if [ -e "$WORLD/gap" ]; then bd close `+epic+` >/dev/null; else bd create "Say goodbye" --parent `+epic+` --acceptance 'Golden: `+"`card.txt`"+`' --silent > "$WORLD/gap"; fi;;
+*) echo "$p" | head -1 >> "$WORLD/built";; esac
+`)
+	if got, err = w.sdlc("", "sweep"); err != nil {
+		t.Logf("sweep after the first review: %v\n%s", err, got)
+	}
+	gapID, _ := os.ReadFile(w.dir + "/gap")
+	gap := strings.TrimSpace(string(gapID))
+	if gap == "" {
+		t.Fatalf("the checker filed no gap:\n%s", got)
+	}
+	// the gap merges as #13, adding one line to card.txt
+	w.write("work/card.txt", "Welcome back\nYour notes are saved\nSee you soon\nAnother epic's line\nWelcome back\nGoodbye for now\n")
+	w.git("commit", "-q", "-am", "feat: the card says goodbye (#13)")
+	w.git("push", "-q", "origin", "main")
+	w.write("gh/pr-list-merged", `[{"number":11,"title":"feat: the card greets the user","baseRefName":"main","body":"Closes: `+id+`\n"},{"number":13,"title":"feat: the card says goodbye","baseRefName":"main","body":"Closes: `+gap+`\n"}]`)
+	w.bd("close", gap, "--force") // the sweep claimed it to build
+	got, err = w.sdlc("", "sweep")
+	second := first()
+	title := "review the words " + epic + " shows the client's user (1 line)"
+	if err != nil || second == nil || second.Title != title || !strings.Contains(got, "held for dk: "+second.ID+" "+title) {
+		t.Fatalf("want a second review of the gap's line: %v\n%s\n%+v", err, got, second)
+	}
+	if !strings.Contains(second.Description, "- card.txt:6: Goodbye for now\n") || strings.Contains(second.Description, "card.txt:1:") || !strings.Contains(second.Description, "PRs read: #13\n") {
+		t.Errorf("the second review lists more than the gap's line:\n%s", second.Description)
+	}
+	if c, _ := os.ReadFile(w.dir + "/checks"); len(c) != 2 {
+		t.Errorf("the epic was checked while the gap's words wait on dk:\n%s", got)
+	}
+	// dk closes it; no line is left unlisted, so the epic is checked and closes
+	w.bd("close", second.ID)
+	if got, err = w.sdlc("", "sweep"); err != nil {
+		t.Fatalf("%v\n%s", err, got)
+	}
+	n := 0
+	for _, b := range w.children(epic) {
+		if isWords(b, epic) {
+			n++
+		}
+	}
+	if s := w.bd("show", epic, "--json"); n != 2 || !strings.Contains(s, `"closed"`) {
+		t.Errorf("want two reviews and the epic closed, got %d:\n%s\n%s", n, got, s)
+	}
+}
+
 // An epic that changed no line in a golden file, or a repo with no
 // docs/voice.md, gets no words review and is checked as before; a cold read
 // that fails still files the review, saying so, and the engine never
