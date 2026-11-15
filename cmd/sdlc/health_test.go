@@ -89,9 +89,10 @@ would spend at most $25.00; --dollars stops the run at $30.00`; got != want {
 		t.Error("a dry run ran a review")
 	}
 
-	w.write("answers/altitude", `{"findings":[{"title":"pkg/a tests assert at run()","severity":"P2","where":"pkg/a/a_test.go:3","problem":"It pins an internal.","fix":"Move it up.","dk_question":""}]}`)
-	w.write("answers/effectiveness", `{"findings":[{"title":"PKG/A tests  assert at run()","severity":"P2","where":"pkg/a/a_test.go:3","problem":"p","fix":"f","dk_question":""},{"title":"a nit","severity":"P3"}]}`)
+	w.write("answers/altitude", `{"findings":[{"title":"pkg/a tests assert at run() and pin each internal step of the store, so they break on refactors","severity":"P2","where":"pkg/a/a_test.go:3","problem":"It pins an internal.","fix":"Move it up.","dk_question":""}]}`)
+	w.write("answers/effectiveness", `{"findings":[{"title":"PKG/A TESTS ASSERT AT RUN() AND PIN EACH INTERNAL STEP OF THE STORE, SO THEY BREAK ON REFACTORS","severity":"P2","where":"pkg/a/a_test.go:3","problem":"p","fix":"f","dk_question":""},{"title":"a nit","severity":"P3"}]}`)
 	w.write("answers/pass1", `{"findings":[{"title":"pkg/b cache drops a write","severity":"P1","where":"pkg/b/b.go:2","problem":"p","fix":"f","dk_question":"Keep the cache or drop it? I recommend drop."}]}`)
+	w.write("answers/arete", "I ran out of budget before the report.")
 	got := health()
 	ids := regexp.MustCompile(`filed under (\S+) \((\S+), (\S+) needs dk\)`).FindStringSubmatch(got)
 	if ids == nil {
@@ -99,7 +100,7 @@ would spend at most $25.00; --dollars stops the run at $30.00`; got != want {
 	}
 	epic, plain, asked := ids[1], ids[2], ids[3]
 	if want := skipped + fmt.Sprintf(`dk/app: active, 186 code lines changed; 3 reviews ran, 2 filed under %s (%s, %s needs dk), 1 already open, 1 P3 not filed ($3.00)
-dk/app: arete; 1 review ran, no findings to file ($1.00)`, epic, plain, asked); got != want {
+dk/app: arete; 1 review ran, no findings to file, arete gave no findings line, see %s ($1.00)`, epic, plain, asked, w.dir+"/state/sdlc/health/runs/app-arete.log"); got != want {
 		t.Errorf("first run:\n%s\nwant:\n%s", got, want)
 	}
 	var made []bead
@@ -124,11 +125,12 @@ dk/app: arete; 1 review ran, no findings to file ($1.00)`, epic, plain, asked); 
 	if strings.Contains(string(runs), app+"\n") || strings.Count(w.must(app, "git", "worktree", "list"), "\n") != 0 {
 		t.Errorf("a review ran in dk's checkout, or its worktree was left:\n%s", runs)
 	}
-	if got := w.must(app, sdlcBin, "status"); !strings.Contains(got, "health ("+time.Now().Format(time.DateOnly)+"): arete; 1 review ran, no findings to file ($1.00)") {
+	if got := w.must(app, sdlcBin, "status"); !strings.Contains(got, "health ("+time.Now().Format(time.DateOnly)+"): active, 186 code lines changed; 3 reviews ran, 2 filed") || !strings.Contains(got, "; arete; 1 review ran") {
 		t.Errorf("status:\n%s", got)
 	}
 
-	// a second run files nothing again, and arete waits its 28 days
+	// a second run files nothing again, the long title included, and arete,
+	// though it failed, waits its 28 days
 	if got, want := health(), skipped+"dk/app: active, 186 code lines changed; 3 reviews ran, nothing new filed, 3 already open, 1 P3 not filed ($3.00)"; got != want {
 		t.Errorf("second run:\n%s\nwant:\n%s", got, want)
 	}

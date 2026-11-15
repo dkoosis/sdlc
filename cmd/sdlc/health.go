@@ -103,7 +103,7 @@ func (h Health) run(ctx context.Context, out io.Writer) error {
 	for _, s := range skipped {
 		h.say(out, s[0], "skipped, "+s[1])
 	}
-	state := readLines(healthState())
+	state, start := readLines(healthState()), time.Now()
 	// Under the cap, the repo reviewed longest ago goes first, then the most
 	// changed, so a cap that covers few repos a week still reaches each in turn.
 	slices.SortStableFunc(weeks, func(a, b repoWeek) int {
@@ -128,7 +128,7 @@ func (h Health) run(ctx context.Context, out io.Writer) error {
 	spent, most := 0.0, 0.0
 	for _, wk := range weeks {
 		rs := h.reviews(wk)
-		if time.Since(stateAt(state, wk.dir, "arete")) >= areteEvery {
+		if start.Sub(stateAt(state, wk.dir, "arete")) >= areteEvery {
 			due = append(due, wk)
 		}
 		active := fmt.Sprintf("active, %d code lines changed", wk.lines)
@@ -139,7 +139,7 @@ func (h Health) run(ctx context.Context, out io.Writer) error {
 			h.say(out, wk.dir, active+"; would run "+reviewNames(rs))
 			continue
 		}
-		said, cost, stop := h.reviewRepo(ctx, wk, rs, lintbrush, &spent)
+		said, cost, stop := h.reviewRepo(ctx, wk, rs, lintbrush, start, &spent)
 		h.say(out, wk.dir, fmt.Sprintf("%s; %s ($%.2f)", active, said, cost))
 		if stop != "" {
 			return write(out, stop+"\n")
@@ -153,7 +153,7 @@ func (h Health) run(ctx context.Context, out io.Writer) error {
 			h.say(out, wk.dir, "arete due; would run "+reviewNames(rs))
 			continue
 		}
-		said, cost, stop := h.reviewRepo(ctx, wk, rs, lintbrush, &spent)
+		said, cost, stop := h.reviewRepo(ctx, wk, rs, lintbrush, start, &spent)
 		h.say(out, wk.dir, fmt.Sprintf("arete; %s ($%.2f)", said, cost))
 		if stop != "" {
 			return write(out, stop+"\n")
@@ -323,8 +323,11 @@ func (h Health) reviews(wk repoWeek) []healthReview {
 }
 
 // reviewRepo runs rs in a scratch worktree of wk's main and files what they
-// find; stop is the line that ends the job when the cap is reached.
-func (h Health) reviewRepo(ctx context.Context, wk repoWeek, rs []healthReview, lintbrush string, spent *float64) (said string, cost float64, stop string) {
+// find; stop is the line that ends the job when the cap is reached. Each
+// review that ran, failed or not, is dated start, the time the job began, so
+// a weekly job finds arete due again on the 28th day and a failed one is not
+// paid again until then.
+func (h Health) reviewRepo(ctx context.Context, wk repoWeek, rs []healthReview, lintbrush string, start time.Time, spent *float64) (said string, cost float64, stop string) {
 	tmp, err := os.MkdirTemp("", "sdlc-health-")
 	if err != nil {
 		return "not reviewed: " + err.Error(), 0, ""
@@ -358,14 +361,13 @@ func (h Health) reviewRepo(ctx context.Context, wk repoWeek, rs []healthReview, 
 		cost += c
 		if fail != "" {
 			notes = append(notes, r.name+" "+fail)
-			continue
 		}
 		found = append(found, fs...)
 		kind := "reviewed"
 		if r.name == "arete" {
 			kind = "arete"
 		}
-		if err := setStateAt(wk.dir, kind, time.Now()); err != nil {
+		if err := setStateAt(wk.dir, kind, start); err != nil {
 			notes = append(notes, "date not saved: "+err.Error())
 		}
 	}
@@ -507,17 +509,18 @@ func (h Health) file(ctx context.Context, wk repoWeek, found []healthFinding) []
 	var made []string
 	dup := 0
 	for _, f := range kept {
-		if open[sameTitle(f.Title)] {
+		title := clip(f.Title, 80) // as the bead holds it, so next week's dedup matches
+		if open[sameTitle(title)] {
 			dup++
 			continue
 		}
-		open[sameTitle(f.Title)] = true
+		open[sameTitle(title)] = true
 		p := "2"
 		if f.Severity == "P1" {
 			p = "1"
 		}
 		body := "## Goal\n\n" + f.Problem + "\n\nWhere: " + f.Where + "\nFix: " + f.Fix + "\nFound by: sdlc health, " + time.Now().Format(time.DateOnly)
-		args := []string{"create", clip(f.Title, 80), "--parent", epic, "-t", "task", "-p", p, "--silent", "--description", body}
+		args := []string{"create", title, "--parent", epic, "-t", "task", "-p", p, "--silent", "--description", body}
 		if f.DKQuestion != "" {
 			args = append(args, "--labels", "needs-dk", "--acceptance", "dk answers: "+f.DKQuestion)
 		}
@@ -582,16 +585,24 @@ func appendHealthLog(dir, line string) {
 	_, _ = fmt.Fprintf(f, "%s\t%s\t%s\n", time.Now().Format(time.DateOnly), realDir(dir), strings.ReplaceAll(line, "\t", " "))
 }
 
-// healthLine is the last line the health log holds for the repo at dir, as
-// sdlc status prints it, or "".
+// healthLine is the lines the health log holds for the repo at dir from its
+// last date, the weekly reviews' and arete's, as sdlc status prints them, or "".
 func healthLine(dir string) string {
-	dir, last := realDir(dir), ""
+	dir = realDir(dir)
+	date, lines := "", []string(nil)
 	for _, l := range readLines(healthLogFile()) {
-		if len(l) == 3 && l[1] == dir {
-			last = "health (" + l[0] + "): " + l[2]
+		if len(l) != 3 || l[1] != dir {
+			continue
 		}
+		if l[0] != date {
+			date, lines = l[0], nil
+		}
+		lines = append(lines, l[2])
 	}
-	return last
+	if date == "" {
+		return ""
+	}
+	return "health (" + date + "): " + strings.Join(lines, "; ")
 }
 
 // realDir is dir with its links followed, so a repo reads the same however
