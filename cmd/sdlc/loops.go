@@ -98,7 +98,7 @@ func parseProcs(table string) ([]proc, error) {
 
 var (
 	evalText   = regexp.MustCompile(`eval '(.*)'`)
-	loopSleep  = regexp.MustCompile(`\b(?:for|while|until)\b.*\bsleep\b`)
+	loopSleep  = regexp.MustCompile(`\b(?:for|while|until)\b.*;\s*do\b.*\bsleep\b|\b(?:while|until)\s+sleep\b`)
 	longSleep  = regexp.MustCompile(`\bsleep\s+(\d+)`)
 	tailFollow = regexp.MustCompile(`\btail\s+(?:-\w+\s+)*-[a-zA-Z]*[fF]\b`)
 	seqBounds  = regexp.MustCompile(`\$\(\s*seq [^)]*\)`)
@@ -215,7 +215,7 @@ func (h Health) loops(ctx context.Context, out io.Writer, host loopHost) (loopsR
 	for _, p := range procs {
 		// a pipeline forks a subshell with the wrapper's argv: only the wrapper is the loop,
 		// but its subshell stops with it
-		if parent, ok := byPID[p.ppid]; ok && loopText(parent.cmd) != "" {
+		if parent, ok := byPID[p.ppid]; ok && loopText(parent.cmd) != "" && loopText(p.cmd) == loopText(parent.cmd) {
 			forked[p.ppid] = append(forked[p.ppid], p.pid)
 			continue
 		}
@@ -258,8 +258,10 @@ func (h Health) loops(ctx context.Context, out io.Writer, host loopHost) (loopsR
 	res := loopsRun{running: running, read: true}
 	for _, s := range strays {
 		switch now, err := host.started(ctx, s.p.pid); {
-		case err != nil || strings.Join(strings.Fields(now), " ") != s.p.start:
-			// the pid is gone or was reused since ps was read; it is no longer the loop
+		case err != nil:
+			continue // it ended by itself since ps was read
+		case strings.Join(strings.Fields(now), " ") != s.p.start:
+			// the pid was reused since ps was read; it is no longer the loop
 			if werr := write(out, fmt.Sprintf("Left pid %d running: its start time is not the one ps read.\n", s.p.pid)); werr != nil {
 				return res, werr
 			}

@@ -116,7 +116,7 @@ func TestScenarioHealthLoops(t *testing.T) {
 			t.Errorf("%q is a loop", text)
 		}
 	}
-	for _, text := range []string{"sdlc ship", "make check", "sleep 5; make check", "sleep 60", "claude -p x", "tail -n 5 /tmp/x.log"} {
+	for _, text := range []string{"echo while waiting for the build, sleep 5 min is rude", "for x; sleep 5", "sdlc ship", "make check", "sleep 5; make check", "sleep 60", "claude -p x", "tail -n 5 /tmp/x.log"} {
 		if isLoop(text) {
 			t.Errorf("%q is no loop", text)
 		}
@@ -266,5 +266,25 @@ func TestHealthPlistRunsLoopCheckEvery15Min(t *testing.T) {
 	install, err := os.ReadFile("../../deploy/install.sh")
 	if err != nil || !strings.Contains(string(install), "com.dk.sdlc-health-loops") {
 		t.Errorf("install.sh does not load the loop check's plist (%v)", err)
+	}
+}
+
+// TestScenarioHealthLoopsFollowUp: a finished wait's follow-up job is not
+// stopped with it, and a loop that ended since ps was read is no left loop.
+func TestScenarioHealthLoopsFollowUp(t *testing.T) {
+	table := "PID PPID STARTED COMMAND\n100 1 Sun Nov 15 08:00:00 2026 claude\n" +
+		"400 100 Sun Nov 15 09:00:00 2026 " + wrapped("while kill -0 55584 2>/dev/null; do sleep 5; done; sdlc ship") + "\n" +
+		"401 400 Sun Nov 15 09:05:00 2026 sdlc ship\n"
+	host, stopped := fakeHost(table, 100)
+	var out bytes.Buffer
+	if _, err := (Health{}).loops(context.Background(), &out, host); err != nil || !slices.Equal(*stopped, []int{400}) {
+		t.Errorf("stopped %v (%v), want only the loop", *stopped, err)
+	}
+	host, stopped = fakeHost(table, 100)
+	host.started = func(context.Context, int) (string, error) { return "", errors.New("no such process") }
+	out.Reset()
+	res, err := Health{}.loops(context.Background(), &out, host)
+	if err != nil || len(*stopped) != 0 || out.Len() != 0 || res.running != 0 {
+		t.Errorf("a loop that ended itself: stopped %v, said %q, %+v (%v)", *stopped, out.String(), res, err)
 	}
 }
