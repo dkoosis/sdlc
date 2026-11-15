@@ -28,6 +28,7 @@ type tidier struct {
 	occupied      func(wt, branch string) bool // a session may be in worktree wt, on branch
 	here          string                       // the worktree tidy runs in
 	fetch         bool
+	dry           bool // say what would go, and change nothing
 }
 
 func (t *tidier) git(args ...string) (string, error) {
@@ -58,6 +59,11 @@ func tidy(ctx context.Context, dir string, prs func(branch, state string) ([]str
 	if !slices.Contains(strings.Fields(remotes), "origin") {
 		return []string{"nothing: no remote to tidy against"}, nil, nil
 	}
+	return t.run()
+}
+
+// run tidies t.dir, whose origin is known to exist.
+func (t *tidier) run() (removed, unsaved []string, err error) {
 	for _, step := range []func() error{t.worktrees, t.changes, t.branches, t.moveMain} {
 		if err = step(); err != nil {
 			break
@@ -124,6 +130,10 @@ func (t *tidier) worktrees() error {
 			t.held = append(t.held, branch)
 			continue
 		}
+		if t.dry {
+			t.removed = append(t.removed, "worktree "+wt)
+			continue
+		}
 		if _, err = t.git("worktree", "remove", "--force", "--force", wt); err != nil {
 			return err
 		}
@@ -188,6 +198,10 @@ func (t *tidier) done(wt, branch string) bool {
 // new or committed, which a stash holds only as a pointer, is not saved:
 // the tree stays, and so does its index.
 func (t *tidier) saveWIP(wt, branch string) (err error) {
+	if t.dry {
+		t.removed = append(t.removed, fmt.Sprintf("changes in worktree %s, saved to refs/wip/%s", wt, branch))
+		return nil
+	}
 	index, err := command(t.ctx, "git", "-C", wt, "write-tree")
 	if err != nil {
 		return err
@@ -305,6 +319,12 @@ func (t *tidier) inMain(branch, main string) bool {
 // delete removes a branch, leaving it first for main when it is checked out
 // and someone is there.
 func (t *tidier) delete(name string) error {
+	if t.dry {
+		if name != t.current || !t.dirty && !t.unattended {
+			t.removed = append(t.removed, "branch "+name)
+		}
+		return nil
+	}
 	if name == t.current {
 		if t.dirty || t.unattended {
 			return nil
@@ -323,7 +343,7 @@ func (t *tidier) delete(name string) error {
 
 // moveMain moves main up to origin/main unless main holds commits no remote has.
 func (t *tidier) moveMain() error {
-	if t.mainUnpushed {
+	if t.mainUnpushed || t.dry {
 		return nil
 	}
 	before, _ := t.git("rev-parse", "main")

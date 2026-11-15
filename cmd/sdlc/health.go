@@ -20,7 +20,7 @@ import (
 // judgment reviews run where main's code moved, and their findings land as
 // beads the sweep can build. A repo that did not change costs nothing.
 type Health struct {
-	Root       string  `default:"~/Projects" type:"path" help:"The folder whose */* git repos are reviewed; a *-wt* folder is a worktree copy and is skipped."`
+	Root       string  `default:"~/Projects" type:"path" help:"The folder whose */* git repos are reviewed; a *-wt* folder is a worktree copy, not reviewed, and removed once its work is on GitHub."`
 	Days       int     `default:"7" help:"How many days of main's history count."`
 	Lines      int     `default:"100" help:"The fewest code lines changed on main in --days for a repo to be reviewed. Only non-test Go source counts: not tests, config, scripts, docs/, .beads/, testdata/, generated files, or the commits of bots and of chore, ci, build, docs, style and test."`
 	Dollars    float64 `default:"30" help:"The most the whole run may spend, in dollars: it stops before a review when less than $1 is left."`
@@ -28,7 +28,7 @@ type Health struct {
 	Arete      float64 `name:"arete-dollars" default:"10" help:"The most one arete review, run once per 28 days a repo, may spend, in dollars."`
 	Minutes    float64 `default:"30" help:"The longest one review may run, in minutes."`
 	GoReleases string  `name:"go-releases" default:"https://go.dev/dl/?mode=json" help:"Where the newest stable Go is read, for the weekly stay-current bump."`
-	DryRun     bool    `help:"Say which repos are active and what would run in each, and run no review and file nothing. It still fetches origin, so main is current."`
+	DryRun     bool    `help:"Say which repos are active and what would run in each, and what clutter would be cleared and kept, and run no review, remove nothing and file nothing. It still fetches origin, so main is current."`
 }
 
 // healthEpic is the title of the standing epic each repo's findings land under.
@@ -102,6 +102,7 @@ type healthFinding struct {
 
 func (h Health) run(ctx context.Context, out io.Writer) error {
 	start := time.Now()
+	h.clutter(ctx, out, start) // costs no dollars and waits for no change on main
 	err := h.review(ctx, out, start)
 	h.current(ctx, out, start) // costs no dollars, so a run the cap stopped still does it
 	return err
@@ -511,29 +512,9 @@ func (h Health) file(ctx context.Context, wk repoWeek, found []healthFinding) []
 	if len(kept) == 0 {
 		return append([]string{"no findings to file"}, said...)
 	}
-	var all []bead
-	if err := bdJSON(ctx, &all, "-C", wk.dir, "list", "--all", "--exclude-type", "event", "--limit", "0"); err != nil {
+	epic, open, _, err := healthEpicIn(ctx, wk.dir)
+	if err != nil {
 		return append(said, fmt.Sprintf("%d findings not filed: %v", len(kept), err))
-	}
-	open := map[string]bool{}
-	epic := ""
-	for i := range all {
-		b := &all[i]
-		if b.Status == statusClosed {
-			continue
-		}
-		open[sameTitle(b.Title)] = true
-		if b.Type == typeEpic && b.Title == healthEpic {
-			epic = b.ID
-		}
-	}
-	if epic == "" {
-		id, err := commandIn(ctx, wk.dir, "bd", "create", healthEpic, "-t", "epic", "-p", "2", "--silent", "--description",
-			"## Goal\n\nEach week sdlc health runs lintbrush's reviews on the packages that changed on main, and each real finding lands here as a bead the sweep can build.\n\nNorth Star measure: dk's attention")
-		if err != nil {
-			return append(said, fmt.Sprintf("%d findings not filed: %v", len(kept), err))
-		}
-		epic = id
 	}
 	var made []string
 	dup := 0
@@ -571,6 +552,33 @@ func (h Health) file(ctx context.Context, wk repoWeek, found []healthFinding) []
 		line += fmt.Sprintf(", %d already open", dup)
 	}
 	return append([]string{line}, said...)
+}
+
+// healthEpicIn is the id of the health epic in the repo at dir, made when
+// missing, and the titles of its open beads and of all its beads, as
+// sameTitle has them.
+func healthEpicIn(ctx context.Context, dir string) (epic string, open, ever map[string]bool, err error) {
+	var all []bead
+	if err := bdJSON(ctx, &all, "-C", dir, "list", "--all", "--exclude-type", "event", "--limit", "0"); err != nil {
+		return "", nil, nil, err
+	}
+	open, ever = map[string]bool{}, map[string]bool{}
+	for i := range all {
+		b := &all[i]
+		ever[sameTitle(b.Title)] = true
+		if b.Status == statusClosed {
+			continue
+		}
+		open[sameTitle(b.Title)] = true
+		if b.Type == typeEpic && b.Title == healthEpic {
+			epic = b.ID
+		}
+	}
+	if epic == "" {
+		epic, err = commandIn(ctx, dir, "bd", "create", healthEpic, "-t", "epic", "-p", "2", "--silent", "--description",
+			"## Goal\n\nEach week sdlc health runs lintbrush's reviews on the packages that changed on main, and each real finding lands here as a bead the sweep can build.\n\nNorth Star measure: dk's attention")
+	}
+	return epic, open, ever, err
 }
 
 // sameTitle is a title as dedup compares it: case and spacing ignored.
