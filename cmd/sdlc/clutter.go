@@ -50,7 +50,7 @@ func (h Health) clutter(ctx context.Context, out io.Writer, start time.Time) {
 		reports[dir] = h.clearRepo(ctx, dir)
 	}
 	for _, s := range skipped {
-		// a *-wt* clone's line is its repo's, the one beside it it was copied from
+		// a *-wt* clone's line is its repo's, the repo beside it that it was copied from
 		dir, line := s[0], reports[s[0]]
 		if base, _, ok := strings.Cut(filepath.Base(dir), "-wt"); ok && reports[filepath.Join(filepath.Dir(dir), base)] != nil {
 			line = reports[filepath.Join(filepath.Dir(dir), base)]
@@ -98,7 +98,7 @@ func (r *clutterReport) line(dry bool) string {
 		if len(r.would) > 0 {
 			parts = append(parts, "would clear "+strings.Join(r.would, ", "))
 		}
-		var keep []string
+		keep := make([]string, 0, len(r.kept))
 		for _, k := range r.kept {
 			keep = append(keep, fmt.Sprintf("%s (%s not on GitHub)", k.name, plural(k.files, "file")))
 		}
@@ -176,7 +176,7 @@ func (h Health) clearRepo(ctx context.Context, dir string) *clutterReport {
 			r.left = append(r.left, fmt.Sprintf("left worktree %s: %v", rel(wt), err))
 			return true
 		}
-		if len(files) > 0 && !(len(files) == dirty && t.done(wt, branch)) {
+		if len(files) > 0 && (len(files) != dirty || !t.done(wt, branch)) {
 			r.kept = append(r.kept, keptItem{rel(wt), "worktree", len(files)})
 			return true
 		}
@@ -425,7 +425,7 @@ func (h Health) clearClone(ctx context.Context, dir string, r *clutterReport) {
 // folders, that is no repo and holds no file, only empty folders; one that
 // holds a file is kept, for dk. A .DS_Store, which Finder leaves, is no file.
 func (h Health) clearFolders(r *clutterReport) {
-	clear := func(dir string) {
+	clearDir := func(dir string) {
 		rel, _ := filepath.Rel(h.Root, dir)
 		n, err := countFiles(dir)
 		switch {
@@ -448,12 +448,12 @@ func (h Health) clearFolders(r *clutterReport) {
 			continue
 		}
 		if n, err := countFiles(top); err == nil && n == 0 {
-			clear(top)
+			clearDir(top)
 			continue
 		}
 		for _, dir := range subdirs(top) {
 			if !exists(filepath.Join(dir, ".git")) {
-				clear(dir)
+				clearDir(dir)
 			}
 		}
 	}
@@ -499,7 +499,7 @@ func removeEmpty(dir string) error {
 		case d.IsDir():
 			dirs = append(dirs, p)
 		case d.Name() == ".DS_Store":
-			return os.Remove(p)
+			return os.Remove(p) //nolint:gosec // a .DS_Store, the one file removed; a link in its place is removed itself, not followed
 		}
 		return nil
 	}); err != nil {

@@ -192,10 +192,10 @@ would spend at most $25.00; --dollars stops the run at $30.00`; got != want {
 		t.Fatalf("first run filed no beads:\n%s", got)
 	}
 	epic, plain, asked := ids[1], ids[2], ids[3]
-	if want := fmt.Sprintf(`dk/app: kept 1 with work not on GitHub; left folder dk/app-wt-1: no origin
+	if want := `dk/app: kept 1 with work not on GitHub; left folder dk/app-wt-1: no origin
 dk/chores: clutter not checked: no origin
 dk/lib: cleared 3 worktrees, 2 branches, 1 stash and 1 folder; kept 1 with work not on GitHub
-`) + notChecked[len("dk/chores: clutter not checked: no origin\n"):] + `.: cleared 1 folder; kept 1 with work not on GitHub`; clutter != want {
+` + notChecked[len("dk/chores: clutter not checked: no origin\n"):] + `.: cleared 1 folder; kept 1 with work not on GitHub`; clutter != want {
 		t.Errorf("first run's clutter:\n%s\nwant:\n%s", clutter, want)
 	}
 	if got := w.must(lib, "git", "worktree", "list", "--porcelain"); strings.Count(got, "worktree ") != 2 || !strings.Contains(got, wts+"wip") {
@@ -212,7 +212,7 @@ dk/lib: cleared 3 worktrees, 2 branches, 1 stash and 1 folder; kept 1 with work 
 	}
 	dkAsked := func() string {
 		t.Helper()
-		var bs []bead
+		bs := make([]bead, 0, 8)
 		for _, dir := range []string{app, lib} {
 			var in []bead
 			must(t, json.Unmarshal([]byte(w.must(dir, "bd", "list", "--all", "--json", "--limit", "0", "--label", "needs-dk")), &in))
