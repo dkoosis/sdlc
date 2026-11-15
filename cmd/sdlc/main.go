@@ -36,6 +36,7 @@ type CLI struct {
 	Ship     Ship             `cmd:"" help:"Push the branch and open its PR from its bead; the PR's body is read from stdin."`
 	Status   Status           `cmd:"" help:"Say where an epic stands, changing nothing: each bead's state and why, its work not on GitHub, and what its runs cost. With no id, where the repo stands: the running sweep's bead and step, the beads still to build and the open PRs."`
 	Sweep    Sweep            `cmd:"" help:"Work while dk is away: merge each open PR that merge allows, ask the bot the routing table names, build the beads the banner would name, one at a time, and say what was done, one line each."`
+	Health   Health           `cmd:"" help:"Review each repo whose main changed: for each git repo under --root/*/* with --lines code lines changed in --days, run lintbrush's test-altitude, test-effectiveness and bug-audit pass 1 on the packages that changed, and arete once per 28 days, and file each real finding as a bead under the repo's health epic. One line a repo, also kept for sdlc status."`
 	Version  kong.VersionFlag `help:"Print the version and exit."`
 	Hook     bool             `help:"Print the report as SessionStart hook JSON."`
 	Outcomes bool             `help:"Print whether changes hold, review is worth its cost and dk's attention is spent well: rework on the last 50 merged PRs, each reviewer's findings and escapes, and each North Star measure over the last 30 days and the 30 before."`
@@ -69,6 +70,8 @@ func main() {
 		err = cli.Status.run(ctx, out)
 	case "sweep", "sweep <id>":
 		err = cli.Sweep.run(ctx, out)
+	case "health":
+		err = cli.Health.run(ctx, out)
 	default:
 		err = run(ctx, cli, out)
 	}
@@ -537,8 +540,13 @@ func ghJSON(ctx context.Context, v any, args ...string) error {
 // command runs a program and returns its trimmed output. Once ctx ends, it
 // waits at most a second for the program's children to let go of its output.
 func command(ctx context.Context, name string, args ...string) (string, error) {
+	return commandIn(ctx, "", name, args...)
+}
+
+// commandIn is command run in dir; "" is this directory.
+func commandIn(ctx context.Context, dir, name string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.WaitDelay = time.Second
+	cmd.Dir, cmd.WaitDelay = dir, time.Second
 	out, err := cmd.Output()
 	if err != nil {
 		var exit *exec.ExitError

@@ -438,6 +438,18 @@ So that: "dk's attention": dk works on the epic, not on its beads.
 
 Check: `TestSkillsCarryBruce`.
 
+**R56.** `sdlc health`, run each week by launchd (`deploy/`), MUST give lintbrush's judgment reviews to each git repo under `~/Projects/*/*` whose main changed, and to no other (source: mine, from dk's brief for a weekly repo-health job):
+
+- A repo is active when main's commits of the last 7 days change 100 lines of code or more (`--lines`); Markdown, `docs/`, `.beads/`, `testdata/`, generated files, lockfiles and bots' commits do not count. A `*-wt*` folder, a repo with no main, one under the line count, one not Go (lintbrush reviews Go only) and one with no beads each print one line saying it was skipped and why.
+- In a scratch worktree of main, it MUST run, each as one headless claude with its own budget and Edit and Write denied: test-altitude and test-effectiveness on the three most-changed packages with tests, pass 1 of the bug audit on the most-changed packages, and arete at most once per 28 days a repo, after every repo's weekly reviews. The repo reviewed longest ago goes first. A state file, written by rename, holds the dates.
+- It MUST stop before a review when less than $1 of `--dollars` ($30) is left, and say so.
+- It MUST file each P1 and P2 finding as a bead under the repo's open epic "Repo health: weekly review findings land", made when missing, and MUST NOT file one whose title an open bead has; one that needs dk's choice is labelled `needs-dk`. The job edits no code.
+- Each repo's line MUST go to the health log, and `sdlc status` with no id MUST print the repo's last one.
+
+So that: "dk's attention": judgment reviews run where code changed without dk asking, their findings become beads the sweep builds, and dk hears only the choices that are his; a repo that did not change costs nothing.
+
+Check: `TestScenarioHealth`.
+
 
 **R30.** `sdlc --outcomes` MUST count as a fix every merged PR whose title's type is fix, as well as one that closes a bug bead, and blame it on the merged PRs that touched its lines within 30 days before it.
 

@@ -53,7 +53,8 @@ func readLines(path string) [][]string {
 }
 
 // writeLines puts lines in path, each joined by tabs, or removes it when
-// there are none.
+// there are none. It writes a file beside path and renames it over, so a
+// failed write leaves the last good file.
 func writeLines(path string, lines [][]string) error {
 	if len(lines) == 0 {
 		if err := os.Remove(path); !errors.Is(err, fs.ErrNotExist) {
@@ -68,7 +69,11 @@ func writeLines(path string, lines [][]string) error {
 	for _, f := range lines {
 		b.WriteString(strings.Join(f, "\t") + "\n")
 	}
-	return os.WriteFile(path, []byte(b.String()), 0o600)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(b.String()), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 // firstLine is s's first line, cut to n runes.
