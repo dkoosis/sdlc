@@ -326,10 +326,18 @@ func TestScenarioHealthFailsSafe(t *testing.T) {
 		// an ignored file is on no remote: the worktree holding it stays
 		{"ignored", "dk/ignored: cleared 1 branch; kept 1 with work not on GitHub;",
 			func(dir string) {
-				w.write("projects/dk/ignored/.git/info/exclude", ".env\n")
+				w.write("projects/dk/ignored/.git/info/exclude", ".env\n.bin/\n")
+				w.write("projects/dk/ignored/.claude/worktrees/m/.bin/sdlc", "a build\n") // made again by a build: not why it stays
+				w.must(dir+"/.claude/worktrees/m", "git", "mv", "f.txt", "g.txt")         // one file, though -z gives two paths
 				w.write("projects/dk/ignored/.claude/worktrees/m/.env", "KEY=1\n")
 			},
 			func(dir string) bool { return exists(dir + "/.claude/worktrees/m/.env") }},
+		{"build", "dk/build: cleared 1 worktree and 2 branches",
+			func(dir string) {
+				w.write("projects/dk/build/.git/info/exclude", ".bin/\n")
+				w.write("projects/dk/build/.claude/worktrees/m/.bin/sdlc", "a build\n")
+			},
+			func(string) bool { return true }},
 		// a closed PR's branch holds work main never got
 		{"closed", "dk/closed: cleared 1 worktree and 2 branches",
 			func(dir string) {

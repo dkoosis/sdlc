@@ -246,20 +246,27 @@ func (h Health) readied(ctx context.Context, dir string) (t *tidier, prs []prRef
 // uncommitted ones, dirty of them, and those of its commits no remote has,
 // unless a merged PR holds its tip. An ignored file, such as a .env, is
 // on no remote either, so it counts, though it is not among dirty, the
-// files a save to refs/wip would hold.
+// files a save to refs/wip would hold; an ignored folder, such as .bin/ or
+// node_modules/, is build output a build makes again, and does not.
 func (t *tidier) notOnGitHub(wt, branch string, merged []string) (files []string, dirty int, err error) {
 	status, err := command(t.ctx, "git", "-C", wt, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching")
 	if err != nil {
 		return nil, 0, err
 	}
 	var ignored []string
+	from := false // the entry is a rename's or copy's old path, which -z gives on its own
 	for e := range strings.SplitSeq(status, "\x00") {
 		switch {
+		case from:
+			from = false
 		case len(e) <= 3:
 		case strings.HasPrefix(e, "!! "):
-			ignored = append(ignored, e[3:])
+			if !strings.HasSuffix(e, "/") {
+				ignored = append(ignored, e[3:])
+			}
 		default:
 			files = append(files, e[3:])
+			from = strings.ContainsAny(e[:2], "RC")
 		}
 	}
 	dirty = len(files)
