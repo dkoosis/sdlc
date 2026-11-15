@@ -2254,11 +2254,19 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 		{"a golden file missing at HEAD", "Saved.", "word.txt", "Unapproved.\n", "word.txt: no such file at HEAD\n", "\x00"},
 		{"a golden line quoted with its indent", "  Saved it all.", "words.txt", "  Saved it all.\n", "", "words.txt: "},
 		{"a quoted golden line that holds quotes", `Type "yes" to go on.`, "words.txt", "Type \"yes\" to go on.\n", "", "words.txt: "},
+		{"a golden line its body's Lines dk reads quotes", "Saved.", "words.txt", "Saved.\n", "", "words.txt: "},
+		{"a golden line its body's Lines dk reads does not quote", "Saved.", "words.txt", "Saved.\nSaved it all.\n", "words.txt: Saved it all.\n", "words.txt: Saved.\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w, bead := gateWorld(t, "")
 			says, golden := "It says \""+c.said+"\"", "Golden: `"+c.golden+"`"
-			w.bd("update", bead, "--acceptance", "ship reviews first.\n"+says+"\n"+golden)
+			if strings.Contains(c.name, "Lines dk reads") { // the bead's shape since its lines left the acceptance criteria
+				w.bd("update", bead, "--description", "## Goal\n\nIt saves.\n\n## Lines dk reads\n\n- \""+c.said+"\"\n\n"+golden+"\n\n## Givens\n\n- none\n", "--acceptance", "ship reviews first.\n"+says)
+				w.script("claude", noPlugins+`cat > "$WORLD/prompt"
+cat "$WORLD/answer"`)
+			} else {
+				w.bd("update", bead, "--acceptance", "ship reviews first.\n"+says+"\n"+golden)
+			}
 			w.write("work/words.txt", c.file)
 			w.write("work/sub/x", "")
 			w.git("add", "-A")
@@ -2268,6 +2276,10 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 				at += "/sub"
 			}
 			got, err := w.run(at, shape+"- [ ] "+says+"\n- [ ] "+golden+"\n", sdlcBin, "ship", "--closes", bead, "--title", "feat: ship gates the push")
+			if prompt, _ := os.ReadFile(w.dir + "/prompt"); c.want == "" && strings.Contains(c.name, "Lines dk reads") &&
+				(!strings.Contains(string(prompt), bead+":\n- \""+c.said+"\"\n\n"+golden+"\n") || strings.Contains(string(prompt), "- none")) {
+				t.Errorf("the reviewer is not given the bead's Lines dk reads, and only those:\n%s", prompt)
+			}
 			if c.want == "" && strings.Contains(got, c.not) {
 				t.Errorf("want no golden line listed:\n%s", got)
 			} else if c.want != "" && (err == nil || !strings.Contains(got, c.want) || strings.Contains(got, c.not) || strings.Contains(w.calls(), "pr create")) {
