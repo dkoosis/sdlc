@@ -62,7 +62,9 @@ var healthChecks = []healthCheck{
 	{key: "clutter", whole: Health.clutter, dollars: free}, // waits for no change on main
 	{key: "reviewed", label: "weekly reviews", bruce: true, reviews: Health.reviews, dollars: func(h Health) float64 { return h.RunDollars }},
 	{key: "arete", label: "arete", days: 28, dollars: func(h Health) float64 { return h.Arete },
-		reviews: func(Health, repoWeek) []healthReview { return []healthReview{{"arete", "skills/arete/SKILL.md", "whole repo", nil}} }},
+		reviews: func(Health, repoWeek) []healthReview {
+			return []healthReview{{"arete", "skills/arete/SKILL.md", "whole repo", nil}}
+		}},
 	{key: "current", whole: Health.current, dollars: free}, // so a run the cap stopped still does it
 }
 
@@ -102,11 +104,11 @@ func isChore(subject string) bool {
 
 // repoWeek is what a repo's main did in the window.
 type repoWeek struct {
-	dir, name, ref, tip string // tip is main's commit when read
-	lines          int            // code lines changed, bots' commits left out
-	pkgs           map[string]int // Go package dir → lines changed in it
-	tested, built  map[string]bool
-	goRepo, beads  bool
+	dir, name, ref, tip string         // tip is main's commit when read
+	lines               int            // code lines changed, bots' commits left out
+	pkgs                map[string]int // Go package dir → lines changed in it
+	tested, built       map[string]bool
+	goRepo, beads       bool
 }
 
 // healthReview is one headless run over a repo.
