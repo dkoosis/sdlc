@@ -45,8 +45,11 @@ design an inquiry nug. A deferred bead has a date (`bd defer <id> --until
    alter lines a person reads, such as a message, a label or a prompt? Then
    quote each line exactly in the acceptance criteria and add the line
    `Golden: <path>` naming the repo's golden file that pins them (a file of lines dk reads, such as a card, a report or a page, never a rendered model prompt: quote its reader-facing lines in the acceptance instead), and
-   write the lines yourself (SPEC.md R44). The build does not wait on dk;
-   he corrects the wording afterwards. Check them against `assets/checklist-requirements.md`.
+   write the lines yourself (SPEC.md R44). In a repo with `docs/voice.md`,
+   write a line a client's user reads from docs/voice.md, the lines dk
+   picked as that user's voice. The build does not wait on dk;
+   he corrects the wording afterwards, once an epic, in the words review
+   the sweep files before the epic closes. Check them against `assets/checklist-requirements.md`.
    End each clause with its source, after the `so that`: `(source: dk:
    <decision id>)`, `(source: dk said: "<quote>", <date>)` or `(source:
    mine)`. Only a `dk:` source makes a MUST; a remark or your own
