@@ -58,8 +58,18 @@ func TestScenarioHealth(t *testing.T) {
 	w.write("projects/dk/app/pkg/c/c.go", lines(300, ""))
 	w.must(app, "git", "add", "-A")
 	w.must(app, "git", "-c", "user.name=dependabot[bot]", "-c", "user.email=49699333+dependabot[bot]@users.noreply.github.com", "commit", "-q", "-m", "bump")
+	w.write("projects/dk/app/pkg/d/d.go", lines(300, ""))
+	w.must(app, "git", "add", "-A")
+	w.must(app, "git", "commit", "-q", "-m", "chore(deps): bump everything")
 	w.must(app, "git", "push", "-q", "origin", "main")
 	repo("quiet", "main", map[string]string{"go.mod": "module q\n", "q.go": lines(10, "")})
+	// a repo whose week is all fleet chores stays quiet, however many lines they move
+	repo("chores", "main", map[string]string{"go.mod": "module c\n"})
+	for i, msg := range []string{"ci: nightly audit skips unchanged repos", "build(go): require patched Go", "chore: repo-standard gates"} {
+		w.write(fmt.Sprintf("projects/dk/chores/f%d.go", i), lines(150, ""))
+		w.must(root+"/dk/chores", "git", "add", "-A")
+		w.must(root+"/dk/chores", "git", "commit", "-q", "-m", msg)
+	}
 	repo("web", "main", map[string]string{"app.ts": lines(150, "")})
 	repo("nomain", "trunk", map[string]string{"go.mod": "module n\n", "n.go": lines(150, "")})
 	repo("nobeads", "main", map[string]string{"go.mod": "module n\n", "n.go": lines(150, "")})
@@ -75,13 +85,14 @@ func TestScenarioHealth(t *testing.T) {
 		return out
 	}
 	skipped := `dk/app-wt-1: skipped, a worktree copy
+dk/chores: skipped, 0 code lines changed on main in 7 days, under 100
 dk/nobeads: skipped, no beads to file findings in (150 code lines changed)
 dk/nomain: skipped, no main branch
 dk/quiet: skipped, 10 code lines changed on main in 7 days, under 100
-dk/web: skipped, not Go (150 code lines changed): lintbrush reviews Go only
+dk/web: skipped, not Go: lintbrush reviews Go only
 `
-	// pkg/c is the bot's and b_gen.go generated; docs, go.sum and testdata are not code; .golangci-rules is code but no package
-	if got, want := health("--dry-run"), skipped+`dk/app: active, 186 code lines changed; would run test-altitude (./pkg/a), test-effectiveness (./pkg/a), bug-audit pass 1 (./pkg/a ./pkg/b ./.)
+	// pkg/c is the bot's, pkg/d a chore and b_gen.go generated; docs, go.sum, tests and testdata are not code; .golangci-rules is code but no package
+	if got, want := health("--dry-run"), skipped+`dk/app: active, 156 code lines changed; would run test-altitude (./pkg/a), test-effectiveness (./pkg/a), bug-audit pass 1 (./pkg/a ./pkg/b ./.)
 dk/app: arete due; would run arete (whole repo)
 would spend at most $25.00; --dollars stops the run at $30.00`; got != want {
 		t.Errorf("dry run:\n%s\nwant:\n%s", got, want)
@@ -100,7 +111,7 @@ would spend at most $25.00; --dollars stops the run at $30.00`; got != want {
 		t.Fatalf("first run filed no beads:\n%s", got)
 	}
 	epic, plain, asked := ids[1], ids[2], ids[3]
-	if want := skipped + fmt.Sprintf(`dk/app: active, 186 code lines changed; 3 reviews ran, 2 filed under %s (%s, %s needs dk), 1 already open, 1 P3 not filed ($3.00)
+	if want := skipped + fmt.Sprintf(`dk/app: active, 156 code lines changed; 3 reviews ran, 2 filed under %s (%s, %s needs dk), 1 already open, 1 P3 not filed ($3.00)
 dk/app: arete; 1 review ran, no findings to file, arete gave no findings line, see %s ($1.00)`, epic, plain, asked, w.dir+"/state/sdlc/health/runs/dk-app-arete.log"); got != want {
 		t.Errorf("first run:\n%s\nwant:\n%s", got, want)
 	}
@@ -126,17 +137,17 @@ dk/app: arete; 1 review ran, no findings to file, arete gave no findings line, s
 	if strings.Contains(string(runs), app+"\n") || strings.Count(w.must(app, "git", "worktree", "list"), "\n") != 0 {
 		t.Errorf("a review ran in dk's checkout, or its worktree was left:\n%s", runs)
 	}
-	if got := w.must(app, sdlcBin, "status"); !strings.Contains(got, "health ("+time.Now().Format(time.DateOnly)+"): active, 186 code lines changed; 3 reviews ran, 2 filed") || !strings.Contains(got, "; arete; 1 review ran") {
+	if got := w.must(app, sdlcBin, "status"); !strings.Contains(got, "health ("+time.Now().Format(time.DateOnly)+"): active, 156 code lines changed; 3 reviews ran, 2 filed") || !strings.Contains(got, "; arete; 1 review ran") {
 		t.Errorf("status:\n%s", got)
 	}
 
 	// a second run files nothing again, the long title included, and arete,
 	// though it failed, waits its 28 days
-	if got, want := health(), skipped+"dk/app: active, 186 code lines changed; 3 reviews ran, nothing new filed, 3 already open, 1 P3 not filed ($3.00)"; got != want {
+	if got, want := health(), skipped+"dk/app: active, 156 code lines changed; 3 reviews ran, nothing new filed, 3 already open, 1 P3 not filed ($3.00)"; got != want {
 		t.Errorf("second run:\n%s\nwant:\n%s", got, want)
 	}
 	// the cap stops the run before a review it cannot pay for
-	if got, want := health("--dollars", "1.5"), skipped+`dk/app: active, 186 code lines changed; 1 review ran, nothing new filed, 1 already open, not run: test-effectiveness, bug-audit pass 1 ($1.00)
+	if got, want := health("--dollars", "1.5"), skipped+`dk/app: active, 156 code lines changed; 1 review ran, nothing new filed, 1 already open, not run: test-effectiveness, bug-audit pass 1 ($1.00)
 stopped: $1.00 of the $1.50 cap spent; later repos not reviewed`; got != want {
 		t.Errorf("capped run:\n%s\nwant:\n%s", got, want)
 	}
