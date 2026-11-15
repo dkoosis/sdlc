@@ -575,9 +575,7 @@ func TestScenarioBannerStart(t *testing.T) {
 		t.Errorf("a PR left for dk: want its ▶ line second:\n%s", shown)
 	}
 	w.write("gh/pr-list-open", `[]`)
-	w.bd("update", "acme-12", "--add-label", "needs-dk-words")
-	start("a bead whose words wait on dk", "▶ plan · acme-12's quoted lines wait on dk  →  approve the words on acme-12")
-	w.bd("update", "acme-12", "--remove-label", "needs-dk-words", "--status", "in_progress", "--assignee", "other")
+	w.bd("update", "acme-12", "--status", "in_progress", "--assignee", "other")
 	start("a claimed bead", "▶ build · acme-12 is claimed by an agent  →  wait for acme-12: ledger check runs nightly")
 	w.write("gh/run-list", `[{"databaseId":41,"conclusion":"failure"}]`)
 	w.write("gh/run-view-41", `{"jobs":[{"name":"TestLedger","conclusion":"failure"}]}`)
@@ -4667,7 +4665,7 @@ func TestScenarioBannerAsideForAgent(t *testing.T) {
 // the context and is filed at the next session start (R12).
 func TestScenarioBannerRules(t *testing.T) {
 	w := newWorld(t)
-	epic, bead := w.epic()
+	w.epic()
 	seen, queue := w.dir+"/state/sdlc/rules.seen", w.dir+"/vault/logs/review/"
 	tip := func() string { return strings.TrimSpace(w.git("rev-parse", "origin/main")) }
 	marked := func() string { b, _ := os.ReadFile(seen); return string(b) }
@@ -4797,20 +4795,6 @@ func TestScenarioBannerRules(t *testing.T) {
 	w.write("state/sdlc/rules.seen", w.work+"/.git\t"+strings.Repeat("0", 40)+"\n")
 	if _, agent := w.hook(); len(items()) != 5 || strings.Contains(agent, "review queue") || !strings.HasSuffix(marked(), "\t"+tip()+"\n") {
 		t.Errorf("an unknown seen commit: %v, seen %q\n%s", items(), marked(), agent)
-	}
-	// each bead whose words wait on dk is his step, beside a ready sibling's
-	// build, until he removes the label (R44)
-	w.bd("update", bead, "--add-label", "needs-dk-words")
-	more := strings.TrimSpace(w.bd("create", "Say more", "--parent", epic, "--labels", "needs-dk-words", "--silent"))
-	other := strings.TrimSpace(w.bd("create", "Other", "--parent", epic, "--silent"))
-	if lookup, err := w.sdlc(""); err != nil || !strings.Contains(lookup, "approve the words on "+bead+"\n") ||
-		!strings.Contains(lookup, "approve the words on "+more+"\n") || !strings.Contains(lookup, "start "+other) {
-		t.Errorf("want dk's step on each words bead, and the sibling built: %v\n%s", err, lookup)
-	}
-	w.bd("update", bead, "--remove-label", "needs-dk-words")
-	w.bd("update", more, "--remove-label", "needs-dk-words")
-	if lookup, err := w.sdlc(""); err != nil || strings.Contains(lookup, "approve the words") {
-		t.Errorf("approved words are still dk's step: %v\n%s", err, lookup)
 	}
 }
 
@@ -4951,14 +4935,13 @@ func (w *world) status() string {
 // While a sweep runs, its status file says what it is doing and what it has
 // done, one entry for each PR and bead it printed a line for, and keeps
 // how it ended and what its builders spent (sdlc-v0s.1). The stub builders
-// read the file as they run, and open no PR. A bead whose words wait on dk
-// is passed over, and a ready sibling built (R44).
+// read the file as they run, and open no PR. A bead that needs dk
+// is passed over, and a ready sibling built.
 func TestScenarioSweepStatus(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
 	w.bd("create", "Alone", "--silent")
 	w.bd("create", "Ask dk", "--labels", "needs-dk", "--silent")
-	words := w.bd("create", "Say it", "--labels", "needs-dk-words", "--silent")
 	w.branch()
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pull(5, ""))
@@ -5008,9 +4991,6 @@ echo '{"type":"result","duration_ms":1000,"total_cost_usd":'$c'}'`)
 	}
 	if p.Doing != nil || p.Spent != 0.75 || p.Ended == nil || *p.Ended != lines[len(lines)-1] {
 		t.Errorf("doing %+v, spent %v, ended %v; the sweep printed\n%s", p.Doing, p.Spent, p.Ended, got)
-	}
-	if !slices.ContainsFunc(p.Done, func(d item) bool { return d.ID == strings.TrimSpace(words) && d.Why == "waits on dk's words" }) {
-		t.Errorf("the words bead %s is not left as waiting on dk's words: %+v", words, p.Done)
 	}
 }
 
