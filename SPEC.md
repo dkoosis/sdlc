@@ -110,23 +110,24 @@ So that: "size": each word means one thing and lives in one place.
 
 Check: `TestTermsPrompt`, `TestNoTerms` and `TestShipVocabulary`.
 
-**R23.** A task bead's body MUST be written for Claude: its goal, the North Star measure it moves, what it does not cover, and the facts the repo does not state, as fields and bullets, not paragraphs. Each acceptance clause MUST end in a "so that" naming the North Star measure it moves.
+**R23.** A task bead's body MUST be written for Claude: its goal, the North Star measure it moves, what it does not cover, and the facts the repo does not state, as fields and bullets, not paragraphs. Each acceptance criterion MUST be one plain sentence naming what a builder will see when it holds; why the work matters is said once, in the Goal and its North Star measure, not in each criterion.
 
 So that: "rework": any Claude given the bead alone builds the right thing without asking.
 
-Check: `TestSkillsWriteTerseBeads` holds the task exemplar to paragraphs of two sentences or fewer.
+Check: `TestSkillsWriteTerseBeads` holds the task exemplar to paragraphs of two sentences or fewer, and its acceptance criteria to lines with no "so that" and no source.
 
-**R44.** A bead whose change adds or alters lines a person reads MUST quote each line exactly in its acceptance criteria, name the golden file that pins them in a `Golden: <path>` line. The agent writes the lines and the build does not wait on dk; he corrects the wording afterwards, in the PR or in use.
+**R44.** A bead whose change adds or alters lines a person reads MUST quote each line exactly, as it will appear, in its body's `## Lines dk reads` section, and name the golden file that pins them in a `Golden: <path>` line there when the repo has one. Before dk is shown the lines, a fresh agent given only the lines and who reads each MUST say in its own words what each tells its reader, and a line it misreads or stumbles on MUST be rewritten. The agent writes the lines and the build does not wait on dk; he corrects the wording afterwards, in the PR or in use.
 
-- `sdlc ship` MUST refuse a push that adds a line to the golden file that the bead's acceptance criteria do not quote whole, in double quotes, naming the file and the line, and MUST refuse when the golden file is missing at HEAD, unless a `--despite` on the line declines it. The pre-push review MUST compare the same lines and report each difference.
-- A `Golden:` file MUST hold only lines dk reads (a card, a report, a page), never a rendered model prompt, whose reader-facing lines the acceptance quotes instead.
-- A bead with no `Golden:` line starts, sweeps and ships as before.
+- `sdlc ship` MUST refuse a push that adds a line to the golden file that the bead's body and acceptance criteria do not quote whole, in double quotes, naming the file and the line, and MUST refuse when the golden file is missing at HEAD, unless a `--despite` on the line declines it. The pre-push review MUST be given each bead's Lines dk reads, compare the same lines and report each difference.
+- A `Golden:` file MUST hold only lines dk reads (a card, a report, a page), never a rendered model prompt, whose reader-facing lines the bead quotes instead.
+- A bead with no `Golden:` line starts, sweeps and ships as before. A bead filed before the Lines dk reads section, with its quotes and its `Golden:` line in its acceptance criteria, ships as before.
+- In a repo with `docs/voice.md`, the sweep's epic check MUST, once an epic and before its checker runs, file one needs-dk bead under the epic, "review the words <epic> shows the client's user (<n> lines)", listing each line the epic's merged PRs added or changed in the golden files its beads name, with file and line number, after one cold read of them against `docs/voice.md`; the epic stays open until dk closes it, and no other build waits on it. A failed cold read MUST still file the bead, saying "cold read failed". The engine MUST NOT write `docs/voice.md`.
 
-So that: "dk's attention": no build waits on dk for wording, and a line he would change is one place, quoted, to correct.
+So that: "dk's attention": no build waits on dk for wording, a line reaches him already plain, and a line he would change is one place, quoted, to correct.
 
 Check: `TestSkillsWriteTerseBeads` and `TestScenarioShipKnowsAFinding`.
 
-**R45.** Each requirement and acceptance clause MUST end with its source: `(source: dk: <decision id>)` for a settled decision, `(source: dk said: "<quote>", <date>)` for a remark, or `(source: mine)` for Claude's own observation. Only a `dk:` source makes a MUST; a remark or an observation is proposed until dk rules. A bead that changes a contract (schema, relations, SPEC, rules) MUST cite `Follows: <id>` or `Reopens: <id>` after searching the decisions on its topic, and a Reopens MUST wait for dk's ruling on the substance (decision 0ae5f010711e).
+**R45.** Each requirement MUST end with its source: `(source: dk: <decision id>)` for a settled decision, `(source: dk said: "<quote>", <date>)` for a remark, or `(source: mine)` for Claude's own observation. A task bead MUST name its source once, in a `Source:` line under its Goal, in the same three forms. Only a `dk:` source makes a MUST; a remark or an observation is proposed until dk rules. A bead that changes a contract (schema, relations, SPEC, rules) MUST cite `Follows: <id>` or `Reopens: <id>` after searching the decisions on its topic, and a Reopens MUST wait for dk's ruling on the substance (decision 0ae5f010711e).
 
 So that: "rework": a passing remark does not harden into a rule that dk then reverses.
 
@@ -365,7 +366,7 @@ Check: `TestBuildPrompt` and `TestSkillsCarryTheBoundaryRule` find the rule wher
 
 **R40.** A check MUST run as rarely as still catches its failure while it is cheap to trace, and MUST NOT run again on what has not changed since it last ran:
 
-- A builder or fixer, while it works, MUST run only the tests it writes, touches or sees fail; `sdlc ship`'s `make check` is the one full run before each push, and `--no-check` leaves it to CI when ships queue on the machine's test lock.
+- A builder or fixer, while it works, MUST run only the tests it writes, touches or sees fail; `sdlc ship`'s `make check` is the one full run before each push, and a ship that another ship is ahead of on the machine's test lock, holding it or waiting, MUST skip it, say so, and leave it to CI, when the repo's CI runs `make check` (`--no-check` does the same by hand).
 - CI MUST run the scenario tests daily on main and on demand, and MUST NOT run them on each PR: they take about 4 minutes, and a batch of PRs would pay that for each.
 - CI MUST cancel a run when a newer run of the same event and ref starts: only the newest head's result is read.
 - A later push MUST re-prove only what it changes: its pre-push review gets a scratch copy only by R26's last-read rule, and red before green runs only the clause tests it changes or no earlier ship judged (R29).
@@ -439,15 +440,50 @@ Check: `TestSkillsCarryBruce`.
 
 **R56.** `sdlc health`, run each week by launchd (`deploy/`), MUST give lintbrush's judgment reviews to each git repo under `~/Projects/*/*` whose main changed, and to no other (source: mine, from dk's brief for a weekly repo-health job):
 
-- A repo is active when main's commits of the last 7 days change 100 lines of non-test Go source or more (`--lines`). Tests, go.mod, YAML, Makefiles, scripts, Markdown, `docs/`, `.beads/`, `testdata/`, generated files, bots' commits and commits whose conventional-commit type is chore, ci, build, docs, style or test do not count. A `*-wt*` folder, a repo with no main, one under the line count, one not Go (lintbrush reviews Go only) and one with no beads each print one line saying it was skipped and why.
+- A repo is active when main's commits of the last 7 days change 100 lines of non-test Go source or more (`--lines`). Tests, go.mod, YAML, Makefiles, scripts, Markdown, `docs/`, `.beads/`, `testdata/`, generated files, bots' commits and commits whose conventional-commit type is chore, ci, build, docs, style or test do not count. A `*-wt*` folder (cleared by R58), a repo with no main, one under the line count, one not Go (lintbrush reviews Go only) and one with no beads each print one line saying it was skipped and why.
 - In a scratch worktree of main, it MUST run, each as one headless claude with its own budget and Edit and Write denied: test-altitude and test-effectiveness on the three most-changed packages with tests, pass 1 of the bug audit on the most-changed packages, and arete at most once per 28 days a repo, after every repo's weekly reviews. The repo reviewed longest ago goes first. A state file, written by rename, holds the dates.
 - It MUST stop before a review when less than $1 of `--dollars` ($30) is left, and say so.
 - It MUST file each P1 and P2 finding as a bead under the repo's open epic "Repo health: weekly review findings land", made when missing, and MUST NOT file one whose title an open bead has; one that needs dk's choice is labelled `needs-dk`. The job edits no code.
+- After a repo's reviews, it MUST start Bruce headless in the repo's directory, `claude -p "/sdlc:bruce <health epic>"` capped at `--bruce-dollars` ($10), when the epic holds an open bead not labelled `needs-dk`; not when a sweep already runs there, nor when less than his cap is left under `--dollars`, and its line says which. `--dry-run` says where he would start, and starts none.
 - Each repo's line MUST go to the health log, and `sdlc status` with no id MUST print the repo's last one.
 
 So that: "dk's attention": judgment reviews run where code changed without dk asking, their findings become beads the sweep builds, and dk hears only the choices that are his; a repo that did not change costs nothing.
 
 Check: `TestScenarioHealth`.
+
+**R57.** `sdlc health` MUST also keep every Go repo under `~/Projects/*/*` current, active or not, each week, and MUST bump nothing across a major version (source: dk: "if we can bump to current without issues, as a rule, we should"):
+
+- A repo is behind when the newest stable Go (go.dev/dl, `--go-releases`) is newer than go.mod's `toolchain` line (its `go` line when it has none), or a direct dependency has a minor or patch release (`go list -m -u`); a prerelease, an `+incompatible` version and a new major version do not count. A repo that is not Go, has no main or has no origin is left alone.
+- In a scratch worktree of main it MUST set the toolchain, run `go get <module>@<version>` for each dependency and `go mod tidy`, then `make check` and, when the Makefile has one, `make vuln`. When `make check` fails and the Makefile pins golangci-lint (`GOLANGCI_LINT_VER`), it MUST try once more with the pin at the newest release of the same major version, installed.
+- When both pass it MUST push the branch `sdlc-health-stay-current`, open a PR titled `chore: bump …` (a chore, so the next week's activity count skips it), wait for its checks and merge it with `sdlc merge`, which holds it for any review or finding due; a PR it cannot merge stays open and the line says why. A repo with a bump PR open is not bumped again.
+- When a step fails it MUST NOT push or open a PR; it MUST file one bead in that repo, titled "Go toolchain and dependency bump fails make check or vuln", unless an open bead has that title, with the last 40 lines of output.
+- It costs no dollars, so `--dollars` does not limit it and a run the cap stopped still does it. `--dry-run` says what would be bumped and pushes, opens and files nothing. Each repo's line, "stay current: …", goes to the health log.
+
+So that: "dk's attention": a repo never falls behind on Go or its dependencies for want of a person to bump it, and one it cannot bump leaves a bead instead of a silent gap.
+
+Check: `TestScenarioStayCurrent`.
+
+**R58.** `sdlc health` MUST also clear, in every git repo under `~/Projects/*/*`, changed or not, the clutter whose work is already on GitHub, and MUST keep and ask dk about the rest (source: mine, from sdlc-6oce.1):
+
+- It clears worktrees and local branches as `tidy` does, never switching the checked-out branch; a worktree whose branch has an open PR, or no merged or closed PR and an upstream still there, may be in use and stays. It deletes an origin branch whose PR merged or closed, with none open, that holds no commit main lacks, but not one an open PR is based on. It drops a stash whose changes are already in origin/main, the origin branch it was made on, or a merged PR of that branch. It removes a `*-wt*` clone with no uncommitted change, stash, worktree or commit off GitHub, and a folder under the root, or under one of its folders, that is no repo and holds no file (a `.DS_Store` is none).
+- A worktree, stash, clone or folder that holds work not on GitHub stays, and one needs-dk bead under the repo's health epic, "<name>: keep or delete? It holds N files that are not on GitHub", asks dk about it; a folder's goes in the repo `sdlc health` runs from. An item a bead, open or closed, has already asked about is not asked again, though its count changed. An ignored file, such as a `.env`, is work not on GitHub, but an ignored folder, such as `.bin/` or `node_modules/`, is build output and is not; a closed PR ships nothing, only a merged one does.
+- With no origin, a failed fetch or no PR list it touches nothing in that repo; a locked worktree and a delete the remote refuses stay, and the line says why. It spends no model tokens.
+- Each repo's line, "cleared 3 worktrees, 2 branches, 1 stash and 1 folder; kept 1 with work not on GitHub", a zero count left out, goes to the health log. `--dry-run` names what would be cleared and kept and removes nothing.
+
+So that: "dk's attention": dk clears no clutter himself, and is asked only where work could be lost.
+
+Check: `TestScenarioHealth`, `TestScenarioHealthFailsSafe`.
+
+**R59a.** `sdlc health --loops`, run every 15 minutes by its own launchd job (`deploy/`), MUST stop with SIGTERM each loop an agent left that waits on a process already gone, belongs to a session that has ended, or repeats a newer live loop's command, and MUST leave every other process running (source: dk, 2026-11-15: "We must do something to actually reliably spot this and prevent it"; sdlc-6oce.8):
+
+- A loop is a shell Claude Code started (`shell-snapshots` in its command) whose command holds `sleep` inside for, while or until, a `tail -f`, or a `sleep` of more than 60 seconds. A builder, `sdlc ship`, `make check` and a shell dk started are none.
+- It says one line a stop, naming what the loop waited on (a pid, a file or a PR's checks): "Stopped a loop waiting on <target>: that job finished.", "Stopped a loop waiting on <target>: its session closed.", or "Stopped a duplicate loop waiting on <target>."
+- When ps fails, a row cannot be read, or a pid's start time differs from the one read, it stops nothing for that read or loop and says why.
+- The banner shows "<n> waiting loops running. Health stopped <m>." from the last check when n or m is not 0.
+
+So that: "dk's attention": dk never finds stray loops himself.
+
+Check: `TestScenarioHealthLoops`, `TestScenarioHealthLoopsFailSafe`, `TestHealthLoopsBanner`, `TestHealthPlistRunsLoopCheckEvery15Min`.
 
 
 **R30.** `sdlc --outcomes` MUST count as a fix every merged PR whose title's type is fix, as well as one that closes a bug bead, and blame it on the merged PRs that touched its lines within 30 days before it.

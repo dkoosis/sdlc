@@ -198,7 +198,7 @@ func newWorld(t *testing.T) *world {
 	slot(t)
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	w := &world{t: t, dir: dir, work: dir + "/work"}
-	w.env = append(os.Environ(), "WORLD="+dir, "HOME="+dir, "PATH="+dir+"/bin:"+os.Getenv("PATH"),
+	w.env = append(os.Environ(), "WORLD="+dir, "HOME="+dir, "HEAVY_LOCK_DIR="+dir+"/heavy.lock", "PATH="+dir+"/bin:"+os.Getenv("PATH"),
 		"XDG_STATE_HOME="+dir+"/state", "XDG_CONFIG_HOME="+dir+"/config", "CLAUDE_CONFIG_DIR="+dir+"/claude", "SDLC_VAULT="+dir+"/vault",
 		"NO_COLOR=1", "GIT_CONFIG_GLOBAL="+gitConfig, "GIT_CONFIG_NOSYSTEM=1", "SDLC_HEADLESS=", "CLAUDE_CODE_ENTRYPOINT=cli",
 		"CLAUDE_CODE_SESSION_ID=", "CODEX_THREAD_ID=", // a test names its session; the one running the tests is not it
@@ -497,6 +497,46 @@ func TestScenarioBanner(t *testing.T) {
 	w.bd("close", mid, "--force")
 	if deep, _ := w.sdlc(""); strings.Contains(deep, "○ Deep") {
 		t.Errorf("a bead under a closed parent is not drift:\n%s", deep)
+	}
+	// the last health run and its questions for dk, among the notices of
+	// both banners; none with no run and no question (sdlc-6oce.3, R59)
+	w.env = append(w.env, "COLUMNS=160") // each health line fits unclipped
+	both := func() string {
+		t.Helper()
+		shown, _ := w.hook()
+		report, _ := w.sdlc("")
+		return escapes.ReplaceAllString(shown, "") + "\n---\n" + report
+	}
+	if got := both(); strings.Contains(got, "! health") {
+		t.Errorf("no health run and no question: want no health line:\n%s", got)
+	}
+	now := time.Now()
+	w.write("state/sdlc/health/log.tsv", now.AddDate(0, 0, -7).Format(time.DateOnly)+"\t"+w.work+"\tan older run\n"+
+		now.Format(time.DateOnly)+"\t"+w.work+"\t2 findings filed\n"+
+		now.Format(time.DateOnly)+"\t"+w.work+"\tcleared 3 worktrees, 2 branches, 1 stash and 1 folder\n"+
+		now.Format(time.DateOnly)+"\t/elsewhere\tnot this repo\n")
+	ran := "! health (" + now.Format("01-02") + "): 2 findings filed; cleared 3 worktrees, 2 branches, 1 stash and 1 folder\n"
+	if got := both(); strings.Count(got, ran) != 2 || strings.Contains(got, "older run") || strings.Contains(got, "not this repo") {
+		t.Errorf("a health run: want %q in both banners:\n%s", ran, got)
+	}
+	health := w.bd("create", healthEpic, "-t", "epic", "--silent")
+	asks := make([]string, 0, 3)
+	for _, name := range []string{"old-spike", "b", "c"} {
+		asks = append(asks, w.bd("create", name+": keep or delete? It holds 2 files that are not on GitHub", "--parent", health, "--labels", "needs-dk", "--silent"))
+	}
+	w.bd("create", "not a question", "--parent", health, "--silent")
+	wait := "! health waits on you: " + asks[0] + " old-spike: keep or delete? It holds 2 files that are not on GitHub"
+	if got := both(); strings.Count(got, wait+" (and 2 more: sdlc status)\n") != 2 || strings.Count(got, ran) != 2 {
+		t.Errorf("three questions: want %q and its count in both banners:\n%s", wait, got)
+	}
+	w.bd("close", asks[1], asks[2])
+	if got := both(); strings.Count(got, wait+"\n") != 2 {
+		t.Errorf("one question: want %q with no count in both banners:\n%s", wait, got)
+	}
+	w.bd("close", asks[0])
+	w.write("state/sdlc/health/log.tsv", now.AddDate(0, 0, -15).Format(time.DateOnly)+"\t"+w.work+"\ta stale run\n")
+	if got := both(); strings.Contains(got, "! health") {
+		t.Errorf("a run 15 days old and no open question: want no health line:\n%s", got)
 	}
 }
 
@@ -2214,11 +2254,19 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 		{"a golden file missing at HEAD", "Saved.", "word.txt", "Unapproved.\n", "word.txt: no such file at HEAD\n", "\x00"},
 		{"a golden line quoted with its indent", "  Saved it all.", "words.txt", "  Saved it all.\n", "", "words.txt: "},
 		{"a quoted golden line that holds quotes", `Type "yes" to go on.`, "words.txt", "Type \"yes\" to go on.\n", "", "words.txt: "},
+		{"a golden line its body's Lines dk reads quotes", "Saved.", "words.txt", "Saved.\n", "", "words.txt: "},
+		{"a golden line its body's Lines dk reads does not quote", "Saved.", "words.txt", "Saved.\nSaved it all.\n", "words.txt: Saved it all.\n", "words.txt: Saved.\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w, bead := gateWorld(t, "")
 			says, golden := "It says \""+c.said+"\"", "Golden: `"+c.golden+"`"
-			w.bd("update", bead, "--acceptance", "ship reviews first.\n"+says+"\n"+golden)
+			if strings.Contains(c.name, "Lines dk reads") { // the bead's shape since its lines left the acceptance criteria
+				w.bd("update", bead, "--description", "## Goal\n\nIt saves.\n\n## Lines dk reads\n\n- \""+c.said+"\"\n\n"+golden+"\n\n## Givens\n\n- none\n", "--acceptance", "ship reviews first.\n"+says)
+				w.script("claude", noPlugins+`cat > "$WORLD/prompt"
+cat "$WORLD/answer"`)
+			} else {
+				w.bd("update", bead, "--acceptance", "ship reviews first.\n"+says+"\n"+golden)
+			}
 			w.write("work/words.txt", c.file)
 			w.write("work/sub/x", "")
 			w.git("add", "-A")
@@ -2228,6 +2276,10 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 				at += "/sub"
 			}
 			got, err := w.run(at, shape+"- [ ] "+says+"\n- [ ] "+golden+"\n", sdlcBin, "ship", "--closes", bead, "--title", "feat: ship gates the push")
+			if prompt, _ := os.ReadFile(w.dir + "/prompt"); c.want == "" && strings.Contains(c.name, "Lines dk reads") &&
+				(!strings.Contains(string(prompt), bead+":\n- \""+c.said+"\"\n\n"+golden+"\n") || strings.Contains(string(prompt), "- none")) {
+				t.Errorf("the reviewer is not given the bead's Lines dk reads, and only those:\n%s", prompt)
+			}
 			if c.want == "" && strings.Contains(got, c.not) {
 				t.Errorf("want no golden line listed:\n%s", got)
 			} else if c.want != "" && (err == nil || !strings.Contains(got, c.want) || strings.Contains(got, c.not) || strings.Contains(w.calls(), "pr create")) {
@@ -2857,6 +2909,209 @@ case "$p" in "Check epic"*) echo "$p" > "$WORLD/check-prompt"; echo >> "$WORLD/c
 	}
 }
 
+// wordsWorld is a world whose epic's one bead names card.txt as its golden
+// file and has merged as #11, which added card.txt's three lines; voice, when
+// not "", is docs/voice.md on main. claude, as the cold reader, answers
+// $WORLD/flags; as the checker it counts its run and closes the epic; as a
+// builder it keeps the bead it was given.
+func wordsWorld(t *testing.T, voice string, golden bool) (w *world, epic, id string) {
+	t.Helper()
+	w = newWorld(t)
+	epic, id = w.epic()
+	if golden {
+		w.bd("update", id, "--acceptance", "It says \"Welcome back\".\nGolden: `card.txt`")
+	}
+	w.bd("close", id)
+	if voice != "" {
+		w.write("work/docs/voice.md", voice)
+	}
+	w.write("work/card.txt", "Welcome back\nYour notes are saved\nSee you soon\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "feat: the card greets the user (#11)")
+	// another epic's PR adds lines to the same file, one with a line's text
+	// this epic wrote, which are not this epic's to review
+	w.write("work/card.txt", "Welcome back\nYour notes are saved\nSee you soon\nAnother epic's line\nWelcome back\n")
+	w.git("commit", "-q", "-am", "feat: another epic's card line (#12)")
+	w.git("push", "-q", "origin", "main")
+	w.write("gh/pr-list-open", `[]`)
+	w.write("gh/pr-list-merged", `[{"number":11,"title":"feat: the card greets the user","baseRefName":"main","body":"Closes: `+id+`\n"}]`)
+	w.write("flags", `[{"line":"card.txt:2: Your notes are saved","why":"the guide never says notes","instead":"Your words are kept"}]`)
+	w.script("claude", noPlugins+`p=$(cat)
+case "$p" in "You read lines a client's user"*) echo x >> "$WORLD/word-reads"; printf %s "$p" > "$WORLD/words-prompt"; [ -e "$WORLD/read-fails" ] && exit 1
+  printf '%s\n' "{\"type\":\"result\",\"total_cost_usd\":0.05,\"result\":$(jq -Rs . < "$WORLD/flags")}";;
+"Check epic"*) echo x >> "$WORLD/checks"; bd close `+epic+` >/dev/null;;
+*) echo "$p" | head -1 >> "$WORLD/built";; esac
+`)
+	return w, epic, id
+}
+
+// children is the beads under id, any status.
+func (w *world) children(id string) []bead {
+	w.t.Helper()
+	var bs []bead
+	must(w.t, json.Unmarshal([]byte(w.bd("list", "--parent", id, "--all", "--json")), &bs))
+	return bs
+}
+
+// After an epic's last bead merges, in a repo with docs/voice.md, the
+// sweep's epic check files one needs-dk bead under it listing each line its
+// merged PRs added to the golden files its beads name, read cold against the
+// voice file first; the epic waits on it, other beads still build, and once
+// dk closes it the epic is checked and closes, with no second review.
+func TestScenarioSweepReviewsWords(t *testing.T) {
+	w, epic, _ := wordsWorld(t, "Hi, good to see you.\n", true)
+	got, err := w.sdlc("", "sweep")
+	var words *bead
+	for _, b := range w.children(epic) {
+		if isWords(b, epic) {
+			words = &b
+		}
+	}
+	title := "review the words " + epic + " shows the client's user (3 lines)"
+	if err != nil || words == nil || words.Title != title || !strings.Contains(got, epic+" Ship it: opus: held for dk: "+words.ID+" "+title) {
+		t.Fatalf("got %v\n%s\nwant the words review filed: %+v", err, got, words)
+	}
+	if !slices.Contains(words.Labels, "needs-dk") {
+		t.Errorf("the review is not dk's: %v", words.Labels)
+	}
+	for _, want := range []string{"- card.txt:1: Welcome back\n", "- card.txt:2: Your notes are saved\n  flagged: the guide never says notes; it would read: Your words are kept\n", "- card.txt:3: See you soon\n", "cold read: $0.05, fable: flagged 1 of 3 lines"} {
+		if !strings.Contains(words.Description, want) {
+			t.Errorf("the review's body lacks %q:\n%s", want, words.Description)
+		}
+	}
+	if strings.Contains(words.Description, "Another epic's line") || strings.Contains(words.Description, "card.txt:5") {
+		t.Errorf("the review lists a line another epic wrote:\n%s", words.Description)
+	}
+	if p, _ := os.ReadFile(w.dir + "/words-prompt"); !strings.Contains(string(p), "Hi, good to see you.") || !strings.Contains(string(p), "card.txt:2: Your notes are saved") {
+		t.Errorf("the cold read was not given the voice guide and the lines:\n%s", p)
+	}
+	if _, err := os.Stat(w.dir + "/checks"); err == nil {
+		t.Errorf("the epic was checked while its words wait on dk:\n%s", got)
+	}
+	if s := w.bd("show", epic, "--json"); strings.Contains(s, `"status": "closed"`) || strings.Contains(s, `"status":"closed"`) {
+		t.Errorf("the epic closed while its words wait on dk")
+	}
+	if st, err := w.sdlc("", "status"); err != nil || !strings.Contains(st, "\n"+epic+" waits on dk: review the words it shows the client's user (3 lines)") {
+		t.Errorf("sdlc status: %v\n%s", err, st)
+	}
+	// no build waits on the words: a bead started by hand starts, and the sweep builds another
+	started := w.bd("create", "Started by hand", "--parent", epic, "--silent")
+	if out, err := w.sdlc("", "start", started); err != nil || !strings.Contains(out, "on branch "+started+"-") {
+		t.Errorf("sdlc start with the words open: %v\n%s", err, out)
+	}
+	other := w.bd("create", "Other epic", "-t", "epic", "--description", "Goal: y.", "--silent")
+	swept := w.bd("create", "Swept next", "--parent", other, "--silent")
+	got, err = w.sdlc("", "sweep")
+	if b, _ := os.ReadFile(w.dir + "/built"); err != nil || !strings.Contains(string(b), swept) {
+		t.Errorf("the sweep did not build %s with the words open: %v\n%s\nbuilt: %s", swept, err, got, b)
+	}
+	// dk closes the review; the epic is checked and closes, with no second review
+	w.bd("close", words.ID, started, swept, other)
+	if got, err = w.sdlc("", "sweep"); err != nil {
+		t.Fatalf("%v\n%s", err, got)
+	}
+	if c, _ := os.ReadFile(w.dir + "/checks"); len(c) != 2 {
+		t.Errorf("the epic was checked %d times once its words closed, want once:\n%s", len(c)/2, got)
+	}
+	n := 0
+	for _, b := range w.children(epic) {
+		if isWords(b, epic) {
+			n++
+		}
+	}
+	if r, _ := os.ReadFile(w.dir + "/word-reads"); n != 1 || len(r) != 2 {
+		t.Errorf("%d reviews and %d reads, want one of each:\n%s", n, len(r)/2, got)
+	}
+}
+
+// An epic that changed no line in a golden file, or a repo with no
+// docs/voice.md, gets no words review and is checked as before; a cold read
+// that fails still files the review, saying so, and the engine never
+// writes docs/voice.md.
+func TestScenarioSweepReviewsWordsOnlyWhereAClientReads(t *testing.T) {
+	for name, c := range map[string]struct {
+		voice  string
+		golden bool
+		merged string // the PR that merged the epic's bead, "" for #11, which wrote card.txt
+	}{"no voice file": {"", true, ""}, "no golden file": {"Hi.\n", false, ""}, "golden file the epic left alone": {"Hi.\n", true, "13"}} {
+		t.Run(name, func(t *testing.T) {
+			w, epic, id := wordsWorld(t, c.voice, c.golden)
+			if c.merged != "" {
+				w.write("gh/pr-list-merged", `[{"number":`+c.merged+`,"title":"feat: x","baseRefName":"main","body":"Closes: `+id+`\n"}]`)
+			}
+			got, err := w.sdlc("", "sweep")
+			if c, _ := os.ReadFile(w.dir + "/checks"); err != nil || len(c) != 2 || strings.Contains(got, "review the words") {
+				t.Errorf("want the epic checked as before: %v\n%s", err, got)
+			}
+			if len(w.children(epic)) != 1 {
+				t.Errorf("a bead was filed: %+v", w.children(epic))
+			}
+		})
+	}
+	t.Run("cold read fails", func(t *testing.T) {
+		w, epic, _ := wordsWorld(t, "Hi.\n", true)
+		w.write("read-fails", "")
+		got, err := w.sdlc("", "sweep")
+		var body string
+		for _, b := range w.children(epic) {
+			if isWords(b, epic) {
+				body = b.Description
+			}
+		}
+		if err != nil || !strings.Contains(body, "cold read failed") || !strings.Contains(body, "- card.txt:2: Your notes are saved\n") {
+			t.Errorf("want the review filed with its lines and the failure: %v\n%s\nbody: %s", err, got, body)
+		}
+		if v := w.git("show", "origin/main:docs/voice.md"); v != "Hi." {
+			t.Errorf("docs/voice.md changed: %q", v)
+		}
+	})
+}
+
+// The words review reads the lines of each of this repo's merged PRs that
+// closed a bead, and only this repo's: a PR merged in another repo has that
+// repo's number. A bd that cannot list the beads before the check holds the
+// check, which would otherwise close the epic with no review.
+func TestScenarioSweepReviewsWordsOfEachLocalPR(t *testing.T) {
+	review := func(w *world, epic string) string {
+		for _, b := range w.children(epic) {
+			if isWords(b, epic) {
+				return b.Description
+			}
+		}
+		return ""
+	}
+	t.Run("a PR of the same number in another repo", func(t *testing.T) {
+		w, epic, id := wordsWorld(t, "Hi.\n", true)
+		// this repo's #11 is found only by the bead's own read; the merged list has another repo's #12
+		w.write("gh/pr-list-merged", `[]`)
+		w.write("gh/pr-list-all", `[{"number":11,"state":"MERGED","mergedAt":"2026-11-01T00:00:00Z","title":"feat: the card greets the user","headRefName":"x","body":"Closes: `+id+`\n"}]`)
+		w.write("gh/elsewhere-merged", `[{"data":{"search":{"nodes":[{"number":12,"title":"feat: x","url":"https://github.com/o/plugins/pull/12","baseRefName":"main","body":"Closes: `+id+`\n"}]}}}]`)
+		got, err := w.sdlc("", "sweep")
+		if body := review(w, epic); err != nil || !strings.Contains(body, "- card.txt:3: See you soon\n") || strings.Contains(body, "Another epic's line") {
+			t.Errorf("want only #11's lines: %v\n%s\nbody: %s", err, got, body)
+		}
+	})
+	t.Run("two merged PRs close one bead", func(t *testing.T) {
+		w, epic, id := wordsWorld(t, "Hi.\n", true)
+		w.write("gh/pr-list-merged", `[{"number":11,"title":"feat: a","baseRefName":"main","body":"Closes: `+id+`\n"},{"number":12,"title":"feat: b","baseRefName":"main","body":"Closes: `+id+`\n"}]`)
+		got, err := w.sdlc("", "sweep")
+		if body := review(w, epic); err != nil || !strings.Contains(body, "- card.txt:1: Welcome back\n") || !strings.Contains(body, "- card.txt:4: Another epic's line\n") {
+			t.Errorf("want both PRs' lines: %v\n%s\nbody: %s", err, got, body)
+		}
+	})
+	t.Run("bd cannot list the beads", func(t *testing.T) {
+		w, _, _ := wordsWorld(t, "Hi.\n", true)
+		bd, err := exec.LookPath("bd")
+		must(t, err)
+		// the sweep's second full list is the one before the check
+		w.script("bd", `case "$*" in "list --all --exclude-type event"*) echo x >> "$WORLD/lists"; [ "$(wc -l < "$WORLD/lists")" -eq 2 ] && { echo 'database is locked' >&2; exit 1; };; esac; exec `+bd+` "$@"`)
+		got, _ := w.sdlc("", "sweep")
+		if _, err := os.Stat(w.dir + "/checks"); err == nil || !strings.Contains(got, "words review not read: ") {
+			t.Errorf("want the check held: %s", got)
+		}
+	})
+}
+
 // sdlc status <epic> says where each of its beads stands, its work not on
 // GitHub and its runs' cost, as status.golden holds; a claim held by a sweep
 // that has ended reads as ready. It names no requirement and asks bd, git
@@ -2876,6 +3131,7 @@ func TestScenarioStatus(t *testing.T) {
 		bead("ex-e.6", "note search finds a word", "in_progress", `,"assignee":"sweep-999999"`),
 		bead("ex-e.7", "notes export to CSV", "open", ""),
 		bead("ex-e.8", "note tags show in the list", "in_progress", ""),
+		bead("ex-e.9", "review the words ex-e shows the client's user (7 lines)", "open", `,"labels":["needs-dk"]`),
 		`{"id":"ox-1","title":"another epic's bead","status":"open","issue_type":"task"}`,
 		`{"id":"ox-2","title":"a bead whose question waits","status":"open","issue_type":"task"}`,
 		`{"id":"ox-2.1","title":"which store?","status":"open","parent":"ox-2","issue_type":"task","labels":["needs-dk"]}`,
@@ -2941,7 +3197,7 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 	// with no id, the repo: the sweep's bead, step and time in one line, the
 	// ready beads with no PR and not waiting on dk, nor on a question under
 	// them, and the open PRs
-	if got, err := w.sdlc("", "status"); err != nil || got != "sweep: none running\nto build: ex-e.4 note body keeps line breaks\nto build: ox-1 another epic's bead\nopen PR: #12 feat: notes list shows newest first" {
+	if got, err := w.sdlc("", "status"); err != nil || got != "sweep: none running\nto build: ex-e.4 note body keeps line breaks\nto build: ox-1 another epic's bead\nex-e waits on dk: review the words it shows the client's user (7 lines)\nopen PR: #12 feat: notes list shows newest first" {
 		t.Errorf("sdlc status with no sweep: %v\n%s", err, got)
 	}
 	common, err := exec.Command("git", "-C", w.work, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()

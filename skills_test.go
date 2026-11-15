@@ -114,7 +114,9 @@ func TestHelpNamesEverySkill(t *testing.T) {
 			t.Fatal(err)
 		}
 		for i, line := range strings.Split(string(data), "\n") {
-			if m := pointer.FindString(line); m != "" && !strings.Contains(line, "sdlc:help") {
+			m := pointer.FindString(line)
+			// a Go string that starts with the command is typed to a headless claude, as dk types it
+			if typed := strings.HasSuffix(f, ".go") && strings.HasPrefix(m, `"`); m != "" && !typed && !strings.Contains(line, "sdlc:help") {
 				t.Errorf("%s:%d sends the model to unlisted %s; route it through sdlc:help", f, i+1, strings.TrimLeft(m, " (`"))
 			}
 		}

@@ -35,7 +35,7 @@ type Ship struct {
 	Commit  string   `type:"existingfile" placeholder:"FILE" help:"A file holding a commit message: commit what is staged with it first."`
 	Closes  []string `required:"" help:"The beads the PR closes, or none."`
 	Title   string   `required:"" help:"The PR's title: the bead's title behind its type, as in 'feat: …'."`
-	NoCheck bool     `help:"Push without make check, and let CI run it: for when many ships queue on the machine's test lock."`
+	NoCheck bool     `help:"Push without make check, and let CI run it. A ship does this by itself when another ship holds or waits on the machine's test lock."`
 	Despite []string `sep:"none" help:"A finding of the review declined, as '<finding title>: <why it stands>', or an acceptance clause it judges not met, as '<the clause>: <why>', or 'tests: <why>' for a clause's test that passes on origin/main, or '<phrase>: <why>' for a phrase the project's terms avoid; once for each."`
 	vault   string   // where the project's terms are read (--vault)
 }
@@ -142,10 +142,11 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		}
 	}
 	var clauses []string
-	var loose strings.Builder
+	var loose, words strings.Builder
 	for ic := range judge {
 		c := &judge[ic]
 		clauses = append(clauses, acceptance(*c)...)
+		words.WriteString(linesDkReads(*c))
 		for _, l := range unquoted(ctx, *c) {
 			if _, ok := s.declined(l); !ok {
 				fmt.Fprintf(&loose, "%s\n", l)
@@ -156,7 +157,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		_ = write(out, loose.String())
 		return errors.New("not shipped: a golden file adds a line its bead does not quote: quote it on the bead for dk's yes, or ship again with --despite '<path>: <line>: <why it stands>'")
 	}
-	section, reviewed, refused, capped := s.review(ctx, branch, clauses)
+	section, reviewed, refused, capped := s.review(ctx, branch, clauses, words.String())
 	if refused {
 		_ = write(out, reviewed)
 		return errors.New("not shipped: fix each in a commit, or ship again with --despite '<finding title or clause>: <why it stands>' for each you decline")
@@ -274,7 +275,9 @@ func withSection(body, section string) string {
 // result. A pass is recorded in the worktree's git dir; a check that failed,
 // was killed or left a record that cannot be written is not (sdlc-87t5). When
 // it fails it says so with the last 20 lines it printed, the failing
-// target's; the heavy lock's waiting lines go to out as they come.
+// target's; the heavy lock's waiting lines go to out as they come. A ship
+// that another ship is ahead of in the test lock's queue runs none and
+// leaves the check to CI, when the repo's CI runs make check.
 func makeCheck(ctx context.Context, out io.Writer, root string) error {
 	if _, err := os.Stat(filepath.Join(root, "Makefile")); errors.Is(err, fs.ErrNotExist) {
 		return nil // no Makefile, no make check
@@ -319,6 +322,16 @@ func makeCheck(ctx context.Context, out io.Writer, root string) error {
 		}
 		return fmt.Errorf("not shipped: make check did not pass at %s in the ship that was running it", short)
 	}
+	ahead, leave := queue()
+	defer leave()
+	if ahead > 0 && ciChecks(root) {
+		verb := "ships wait"
+		if ahead == 1 {
+			verb = "ship waits"
+		}
+		fmt.Fprintf(out, "make check skipped: %d %s on the test lock; CI runs it\n", ahead, verb)
+		return nil
+	}
 	var got bytes.Buffer
 	cmd := exec.CommandContext(ctx, "make", "-C", root, "check")
 	cmd.Env = append(os.Environ(), "HEAVY_LOCK_STDERR=1") // the lock's waiting line comes here, not to a tty
@@ -336,6 +349,100 @@ func makeCheck(ctx context.Context, out io.Writer, root string) error {
 	_ = os.WriteFile(passed, []byte(head), 0o600)
 	return nil
 }
+
+// queue enters this ship in the machine's queue for the test lock, the
+// directory beside heavy-locked's lock, and says how many live ships entered
+// it before: those hold the lock or wait on it, so this ship's make check
+// would only wait behind them (sdlc-1dxc). leave takes the entry out. An
+// entry is a ticket, a file whose number is one past the highest it saw,
+// made with O_EXCL, so two ships never share a number and a lower one was
+// made first; it holds its ship's pid. A ticket whose pid is gone, or older
+// than staleAfter, is cleared; one still empty counts for a minute, being
+// written. A queue that cannot be read or written counts nobody ahead.
+func queue() (ahead int, leave func()) {
+	none := func() {}
+	dir := os.Getenv("HEAVY_LOCK_DIR")
+	if dir == "" {
+		cache, err := os.UserCacheDir()
+		if err != nil {
+			return 0, none
+		}
+		dir = filepath.Join(cache, "dk-heavy.lock")
+	}
+	dir += ".ships"
+	if os.MkdirAll(dir, 0o700) != nil { //nolint:gosec // the queue's path is the heavy lock's, from the user's own env or cache dir
+		return 0, none
+	}
+	tickets := func() map[int]string {
+		got := map[int]string{}
+		entries, _ := os.ReadDir(dir)
+		for _, e := range entries {
+			if n, err := strconv.Atoi(e.Name()); err == nil && n > 0 {
+				got[n] = filepath.Join(dir, e.Name())
+			}
+		}
+		return got
+	}
+	var mine int
+	var f *os.File
+	for range 100 { // a ship that takes the number first sends this one past it
+		mine = 1
+		for n := range tickets() {
+			mine = max(mine, n+1)
+		}
+		var err error
+		f, err = os.OpenFile(filepath.Join(dir, strconv.Itoa(mine)), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) //nolint:gosec // a ticket in the heavy lock's queue, from the user's own env or cache dir
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return 0, none
+		}
+	}
+	if f == nil {
+		return 0, none
+	}
+	path := f.Name()
+	_, werr := f.WriteString(strconv.Itoa(os.Getpid()))
+	if cerr := f.Close(); werr != nil || cerr != nil {
+		_ = os.Remove(path) //nolint:gosec // a ticket in the heavy lock's queue, from the user's own env or cache dir
+		return 0, none
+	}
+	for n, p := range tickets() {
+		if n >= mine {
+			continue
+		}
+		info, err := os.Stat(p)
+		if err != nil {
+			continue // taken out as we look
+		}
+		b, _ := os.ReadFile(p)
+		pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+		switch {
+		case time.Since(info.ModTime()) > staleAfter, err == nil && (pid <= 0 || !alive(pid)):
+			_ = os.Remove(p)
+		case err == nil || time.Since(info.ModTime()) < time.Minute:
+			ahead++
+		}
+	}
+	return ahead, func() { _ = os.Remove(path) } //nolint:gosec // a ticket in the heavy lock's queue, from the user's own env or cache dir
+}
+
+// ciChecks reports whether a CI workflow of the checkout at root runs make
+// check, so a ship that skips it leaves it to CI.
+func ciChecks(root string) bool {
+	files, _ := filepath.Glob(filepath.Join(root, ".github", "workflows", "*.y*ml"))
+	for _, f := range files {
+		if b, err := os.ReadFile(f); err == nil && runsCheck.Match(b) {
+			return true
+		}
+	}
+	return false
+}
+
+// runsCheck is a workflow step that runs make check: a commented-out one
+// is not.
+var runsCheck = regexp.MustCompile(`(?m)^[ \t]*(?:-[ \t]*)?run:[ \t]*make check[ \t]*$`)
 
 // staleAfter is how long a check's record may stand before a ship stops
 // waiting on it.
@@ -471,17 +578,20 @@ func withCloses(text string, closes []bead) string {
 	return b.String()
 }
 
-// goldenLine finds a bead's golden file in its acceptance criteria,
-// "Golden: `<path>`", the repo's file that pins its user-facing lines (R44).
+// goldenLine finds a bead's golden file, "Golden: `<path>`", the repo's
+// file that pins the lines a person reads (R44): in its body's Lines dk
+// reads section, or, on a bead filed before that section, its acceptance
+// criteria.
 var goldenLine = regexp.MustCompile("(?m)^[ \t]*(?:[-*] )?Golden: *`?([^`\n]*[^`\n \t])`?[ \t]*$")
 
 // unquoted is each line the branch adds to b's golden file, a path from the
-// repo's root, that b's acceptance criteria do not quote whole, in double
-// quotes, as "<path>: <line>", and a golden file missing at HEAD, or whose
-// diff fails, as "<path>: <why>".
+// repo's root, that b's body and acceptance criteria do not quote whole, in
+// double quotes, as "<path>: <line>", and a golden file missing at HEAD, or
+// whose diff fails, as "<path>: <why>".
 func unquoted(ctx context.Context, b bead) []string {
 	var out []string
-	for _, m := range goldenLine.FindAllStringSubmatch(b.Acceptance, -1) {
+	said := b.Description + "\n" + b.Acceptance
+	for _, m := range goldenLine.FindAllStringSubmatch(said, -1) {
 		if _, err := command(ctx, "git", "cat-file", "-e", "HEAD:"+m[1]); err != nil {
 			out = append(out, m[1]+": no such file at HEAD")
 			continue
@@ -495,12 +605,26 @@ func unquoted(ctx context.Context, b bead) []string {
 		for line := range strings.Lines(hunks) {
 			raw := strings.TrimRight(strings.TrimPrefix(line, "+"), "\r\n") // a quote may keep the line's indent
 			text := strings.TrimSpace(raw)
-			if strings.HasPrefix(line, "+") && text != "" && !strings.Contains(b.Acceptance, `"`+text+`"`) && !strings.Contains(b.Acceptance, `"`+raw+`"`) {
+			if strings.HasPrefix(line, "+") && text != "" && !strings.Contains(said, `"`+text+`"`) && !strings.Contains(said, `"`+raw+`"`) {
 				out = append(out, m[1]+": "+text)
 			}
 		}
 	}
 	return out
+}
+
+// linesDkReads is the section of b's body headed "## Lines dk reads": the
+// lines a person reads that b's change adds or alters, quoted, and the
+// Golden line that pins them; "" when b's body has none.
+func linesDkReads(b bead) string {
+	_, rest, ok := strings.Cut("\n"+b.Description, "\n## Lines dk reads\n")
+	if !ok {
+		return ""
+	}
+	if i := strings.Index(rest, "\n## "); i >= 0 {
+		rest = rest[:i]
+	}
+	return b.ID + ":\n" + strings.TrimSpace(rest) + "\n"
 }
 
 // acceptance is b's acceptance clauses, one a line, each without its list

@@ -30,7 +30,7 @@ import (
 // branch's rating (reading.rated). Once reviewRounds reads have run on the
 // branch, a rebase or not, it reads nothing and refuses nothing (capped): the
 // section is the last read's, then each P1 and P2 still open (sdlc-kmjg.9).
-func (s Ship) review(ctx context.Context, branch string, clauses []string) (section, said string, refused, capped bool) {
+func (s Ship) review(ctx context.Context, branch string, clauses []string, words string) (section, said string, refused, capped bool) {
 	answered := reviewPath(branch, ".answered")
 	var st struct {
 		Modes   map[string]*modeReads `json:"Modes"`
@@ -60,7 +60,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string) (sect
 		said = fmt.Sprintf("not reviewed: %d rounds ran on %s, so the PR lists what is open\n", st.Rounds, branch)
 		return section, said + open.String(), false, true
 	}
-	r := Review{Base: "origin/main", branch: branch, clauses: clauses, vault: s.vault, proving: true}
+	r := Review{Base: "origin/main", branch: branch, clauses: clauses, words: words, vault: s.vault, proving: true}
 	if st.Read != "" {
 		if _, err := command(ctx, "git", "merge-base", "--is-ancestor", st.Read, "HEAD"); err == nil { // a rebase gets a whole read
 			r.since, r.earlier = st.Read, st.Seen

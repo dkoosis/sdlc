@@ -29,6 +29,7 @@ type Review struct {
 	dir     string   // the checkout claude reads; "" is this one
 	branch  string   // the branch read in dir, named to the reviewer when dir is detached at a PR's head
 	clauses []string // the acceptance clauses the reviewer judges, word for word (ship's, R26)
+	words   string   // each bead's Lines dk reads section, which the reviewer compares with its golden file (R44); "" for none
 	vault   string   // where the project's terms are read; "" gives the reviewer none
 	since   string   // the commit an earlier read reached, so this one reads only what came after; "" reads the whole diff
 	earlier []seen   // what the earlier reads found, for this one to check again
@@ -373,6 +374,9 @@ func (r Review) prompt(ctx context.Context) (string, error) {
 	prompt += r.laterRead()
 	if r.scratch != "" {
 		prompt += proofSaid(r.scratch)
+	}
+	if r.words != "" {
+		prompt += "The lines dk reads, as each bead quotes them (step 6):\n" + r.words
 	}
 	if len(r.clauses) > 0 {
 		prompt += "make check has passed at HEAD. Judge each of these acceptance clauses (Each clause):\n- " + strings.Join(r.clauses, "\n- ") + "\n"

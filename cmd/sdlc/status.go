@@ -91,6 +91,9 @@ func (s Status) run(ctx context.Context, out io.Writer) error {
 	n, cost := runsOf(in, s.ID)
 	e := indexBeads(bs.all)[s.ID]
 	head := fmt.Sprintf("%s %s: %d of %d landed, %d runs, $%.2f so far", e.ID, e.Title, landed, len(mine), n, cost)
+	if w := wordsWait(s.ID, bs.all); w != "" {
+		lines = append([]string{w}, lines...)
+	}
 	return write(out, strings.Join(append([]string{head}, lines...), "\n")+"\n")
 }
 
@@ -169,7 +172,7 @@ func plural(n int, thing string) string {
 // running sweep's bead, its step and how long it has run, in one line;
 // then each bead still to build, ready and not waiting on dk (its own
 // label or an open needs-dk bead under it), with no PR open; then each
-// open PR.
+// epic held for dk's review of its words; then each open PR.
 func repoStatus(ctx context.Context, bs beads, out io.Writer) error {
 	var open []pr
 	if err := ghJSON(ctx, &open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,title,headRefName,body"); err != nil {
@@ -192,6 +195,13 @@ func repoStatus(ctx context.Context, bs beads, out io.Writer) error {
 		}
 		lines = append(lines, "to build: "+b.ID+" "+b.Title)
 	}
+	for i := range bs.all {
+		if e := bs.all[i]; e.Type == typeEpic && e.Status != statusClosed {
+			if w := wordsWait(e.ID, bs.all); w != "" {
+				lines = append(lines, w)
+			}
+		}
+	}
 	for i := range open {
 		lines = append(lines, "open PR: "+open[i].ref()+" "+open[i].Title)
 	}
@@ -203,12 +213,22 @@ func repoStatus(ctx context.Context, bs beads, out io.Writer) error {
 	return write(out, strings.Join(lines, "\n")+"\n")
 }
 
+// sweepRunning is the status of the sweep running in the repo whose common
+// dir is common, and whether one runs.
+func sweepRunning(common string) (progress, bool) {
+	var p progress
+	if readJSON(sweepStatus(common), &p) != nil || p.Ended != nil || p.PID == 0 || !alive(p.PID) {
+		return p, false
+	}
+	return p, true
+}
+
 // sweepLine is the repo's sweep in one line: what it is on and for how
 // long, else that none is running.
 func sweepLine(ctx context.Context) string {
 	common, err := commonDir(ctx)
-	var p progress
-	if err != nil || readJSON(sweepStatus(common), &p) != nil || p.Ended != nil || p.PID == 0 || !alive(p.PID) {
+	p, running := sweepRunning(common)
+	if err != nil || !running {
 		return "sweep: none running"
 	}
 	if p.Doing == nil {

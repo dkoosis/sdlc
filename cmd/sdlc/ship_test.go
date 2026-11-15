@@ -4,8 +4,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -339,6 +342,54 @@ func TestScenarioShipChecksOncePerCommit(t *testing.T) {
 			})
 		}
 	})
+	t.Run("a second ship on the machine leaves the check to CI", func(t *testing.T) {
+		// a check holds while $WORLD/hold stands, so the first ship's waits
+		// for the second; a second worktree has its own check records
+		w, ship, runs, _ := branch(t, "check:\n\t@echo ran >> \"$$WORLD/checks\"; touch \"$$WORLD/started\"; while [ -f \"$$WORLD/hold\" ]; do sleep 0.1; done\n")
+		w.write("work/.github/workflows/check.yml", "jobs:\n  check:\n    steps:\n      - run: make check\n")
+		w.git("add", "-A")
+		w.git("commit", "-q", "-m", "ci")
+		hold := w.dir + "/hold"
+		must(t, os.WriteFile(hold, nil, 0o644))
+		release := time.AfterFunc(2*time.Minute, func() { _ = os.Remove(hold) }) // a check that should not have run ends
+		defer release.Stop()
+		second := w.dir + "/second"
+		w.git("worktree", "add", "-q", "-b", "second", second)
+		ship2 := func() (string, error) {
+			return w.run(second, shape, sdlcBin, "ship", "--closes", "none", "--title", "feat: ship gates the push")
+		}
+		done := make(chan error, 1)
+		var first string
+		go func() { var err error; first, err = ship(); done <- err }()
+		for range 600 {
+			if _, err := os.Stat(w.dir + "/started"); err == nil {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		out, err := ship2()
+		if err != nil || runs() != 1 || !strings.Contains(out, "make check skipped: 1 ship waits on the test lock; CI runs it") {
+			t.Errorf("the second ship did not leave make check to CI: %v, %d runs\n%s", err, runs(), out)
+		}
+		// a repo whose CI runs no make check runs its own, queue or not
+		for _, args := range [][]string{{"rm", "-q", ".github/workflows/check.yml"}, {"commit", "-q", "-m", "no ci"}} {
+			if out, err := w.run(second, "", "git", args...); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
+			}
+		}
+		went := make(chan string, 1)
+		go func() { out, _ := ship2(); went <- out }()
+		for i := 0; i < 600 && runs() < 2; i++ {
+			time.Sleep(100 * time.Millisecond)
+		}
+		_ = os.Remove(hold)
+		if out := <-went; runs() != 2 || strings.Contains(out, "make check skipped") {
+			t.Errorf("a ship with no CI to leave it to skipped make check: %d runs\n%s", runs(), out)
+		}
+		if err := <-done; err != nil || strings.Contains(first, "make check skipped") {
+			t.Errorf("the first ship did not run its make check: %v\n%s", err, first)
+		}
+	})
 	t.Run("the heavy lock's waiting line reaches the output", func(t *testing.T) {
 		_, ship, _, _ := branch(t, "check:\n\t@echo 'heavy-locked: waiting for pid 7 (/r: go test), held 3 min' >&2\n")
 		out, err := ship()
@@ -375,4 +426,59 @@ func TestScenarioShipChecksOncePerCommit(t *testing.T) {
 			})
 		}
 	})
+}
+
+// TestQueueOrdersShipsThatEnterAtOnce: ships that enter the test lock's
+// queue together take distinct tickets, so exactly one finds nobody ahead
+// and runs make check (a race).
+func TestQueueOrdersShipsThatEnterAtOnce(t *testing.T) {
+	t.Setenv("HEAVY_LOCK_DIR", filepath.Join(t.TempDir(), "lock"))
+	const ships = 8
+	aheads := make(chan int, ships)
+	leaves := make(chan func(), ships)
+	var start sync.WaitGroup
+	start.Add(1)
+	var entered sync.WaitGroup
+	for range ships {
+		entered.Go(func() {
+			start.Wait()
+			ahead, leave := queue()
+			aheads <- ahead
+			leaves <- leave
+		})
+	}
+	start.Done()
+	entered.Wait()
+	close(aheads)
+	close(leaves)
+	var seen []int
+	for a := range aheads {
+		seen = append(seen, a)
+	}
+	for leave := range leaves {
+		leave()
+	}
+	slices.Sort(seen)
+	if want := []int{0, 1, 2, 3, 4, 5, 6, 7}; !slices.Equal(seen, want) {
+		t.Errorf("ships entering at once found %v ahead, want %v", seen, want)
+	}
+}
+
+// TestCIChecksReadsOnlyARealStep: ciChecks parses a workflow; a step that
+// runs make check counts, a comment or another command does not.
+func TestCIChecksReadsOnlyARealStep(t *testing.T) {
+	for workflow, want := range map[string]bool{
+		"jobs:\n  check:\n    steps:\n      - run: make check\n":  true,
+		"steps:\n  - name: gate\n    run: make check\n":           true,
+		"steps:\n  - run: go test ./...\n  # - run: make check\n": false,
+		"steps:\n  - run: make check-docs\n":                      false,
+		"steps:\n  - run: echo 'run: make check'\n":               false,
+	} {
+		root := t.TempDir()
+		must(t, os.MkdirAll(filepath.Join(root, ".github", "workflows"), 0o755))
+		must(t, os.WriteFile(filepath.Join(root, ".github", "workflows", "ci.yml"), []byte(workflow), 0o644))
+		if got := ciChecks(root); got != want {
+			t.Errorf("ciChecks = %v, want %v, for\n%s", got, want, workflow)
+		}
+	}
 }

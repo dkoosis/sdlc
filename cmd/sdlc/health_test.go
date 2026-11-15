@@ -1,32 +1,48 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
 // healthClaude stands in for claude: lintbrush is installed in the world,
-// and a review answers from $WORLD/answers/<review>, costing $1, and logs
-// its argv, its review and the directory it ran in.
+// and a review, or Bruce, answers from $WORLD/answers/<review>, costing $1,
+// and logs its argv, its review and the directory it ran in; Bruce's sweep
+// ends having spent $2.
 const healthClaude = `case "$*" in plugin*--json) printf '[{"id":"lintbrush@cc-plugins","version":"1","enabled":true,"installPath":"%s/lintbrush","scope":"user"}]' "$WORLD"; exit;; plugin*) exit;; esac
 p=$(cat); echo "$*" >> "$WORLD/claude.argv"
-case "$p" in *test-altitude.md*) r=altitude;; *test-effectiveness.md*) r=effectiveness;; *pass1-correctness.md*) r=pass1;; *arete*) r=arete;; esac
+case "$p" in *test-altitude.md*) r=altitude;; *test-effectiveness.md*) r=effectiveness;; *pass1-correctness.md*) r=pass1;; *arete*) r=arete;; "/sdlc:bruce "*) r=bruce;; esac
 echo "$r $PWD" >> "$WORLD/claude.runs"
+[ "$r" = bruce ] && mkdir -p "$XDG_STATE_HOME/sdlc/sweep" && printf '{"pid":1,"spent":2,"ended":"done"}' > "$XDG_STATE_HOME/sdlc/sweep/$(git rev-parse --path-format=absolute --git-common-dir | tr / %).json" # his sweep's builders spent $2
 jq -cn --arg a "$(cat "$WORLD/answers/$r" 2>/dev/null || echo '{"findings":[]}')" '{type:"result",result:("Done.\n"+$a),total_cost_usd:1}'`
+
+// healthGh stands in for gh: a repo's PRs are $WORLD/gh/prs-<its folder>.
+const healthGh = `echo "$*" >> "$WORLD/gh.log"
+case "$*" in "pr list --state all --limit"*) cat "$WORLD/gh/prs-$(basename "$PWD")" 2>/dev/null || echo '[]';; esac`
+
+// clutterLine is a line of the clutter check's.
+var clutterLine = regexp.MustCompile(`^[^:]+: (would clear|would keep|cleared|kept|left|clutter not checked)\b`)
 
 // TestScenarioHealth runs sdlc health over a tree of repos: only real code
 // changes on main make a repo active, each review runs once under its
 // budget in a scratch worktree, real findings land once under the health
 // epic, arete waits 28 days, the cap stops the run, and sdlc status shows
-// the repo's last line (R56).
+// the repo's last line (R56). Bruce then starts on the health epic where it
+// holds a bead to build, once, under his own cap. In every repo, changed or not, the clutter
+// check clears what is on GitHub and asks dk about the rest, once.
 func TestScenarioHealth(t *testing.T) {
 	w := newWorld(t)
 	w.script("claude", healthClaude)
+	w.script("gh", healthGh)
 	w.write("lintbrush/linters/test-altitude.md", "---\nname: test-altitude\nmodel: opus\n---\n")
 	w.write("lintbrush/linters/test-effectiveness.md", "---\nname: test-effectiveness\nmodel: sonnet\n---\n")
 	root, app := w.dir+"/projects", w.dir+"/projects/dk/app"
@@ -74,31 +90,100 @@ func TestScenarioHealth(t *testing.T) {
 	repo("nomain", "trunk", map[string]string{"go.mod": "module n\n", "n.go": lines(150, "")})
 	repo("nobeads", "main", map[string]string{"go.mod": "module n\n", "n.go": lines(150, "")})
 	repo("app-wt-1", "main", map[string]string{"x.go": lines(150, "")})
-	w.must(w.dir, "mkdir", "-p", root+"/dk/notes")
+	w.must(w.dir, "mkdir", "-p", root+"/dk/notes/old")
+	w.write("projects/dk/stray/a.txt", "a")
+	w.write("projects/dk/stray/b/c.txt", "c")
+	// app keeps a stash of 2 files that no remote has
+	w.write("projects/dk/app/main.go", "package main\n\n// half\n")
+	w.write("projects/dk/app/pkg/b/b.go", "// half\n")
+	w.must(app, "git", "stash", "push", "-q", "-m", "half done")
+	appStash := w.must(app, "git", "rev-parse", "--short=7", "stash@{0}")
 
+	// lib is quiet, so no review runs there, but its clutter is cleared
+	lib, wts := root+"/dk/lib", root+"/dk/lib/.claude/worktrees/"
+	w.must(w.dir, "git", "init", "-q", "--bare", "lib.git")
+	w.must(w.dir, "cp", "-R", w.work, lib)
+	w.must(lib, "git", "remote", "set-url", "origin", w.dir+"/lib.git")
+	w.must(lib, "git", "push", "-q", "-u", "origin", "main")
+	w.must(lib, "git", "worktree", "add", "-q", wts+"m1", "-b", "m1", "main") // squash-merged, never pushed
+	w.must(wts+"m1", "git", "commit", "-q", "--allow-empty", "-m", "m1")
+	w.must(lib, "git", "worktree", "add", "-q", "--detach", wts+"peek", "main")
+	w.must(lib, "git", "worktree", "add", "-q", "--detach", root+"/dk/lib-wt-2", "main")
+	w.must(lib, "git", "worktree", "add", "-q", wts+"wip", "-b", "wip", "main")
+	w.write("projects/dk/lib/.claude/worktrees/wip/x.go", "package main\n")
+	w.write("projects/dk/lib/.claude/worktrees/wip/y.go", "package main\n")
+	w.must(wts+"wip", "git", "add", "-A")
+	w.must(wts+"wip", "git", "commit", "-q", "-m", "not on GitHub")
+	for _, b := range []string{"r1", "r2"} { // r2 is the base of an open PR
+		w.must(lib, "git", "switch", "-q", "-c", b, "main")
+		w.must(lib, "git", "commit", "-q", "--allow-empty", "-m", b)
+		w.must(lib, "git", "push", "-q", "origin", b)
+		w.must(lib, "git", "switch", "-q", "main")
+	}
+	w.write("gh/prs-lib", fmt.Sprintf(`[{"headRefName":"m1","headRefOid":"%s","baseRefName":"main","state":"MERGED"},`+
+		`{"headRefName":"r1","headRefOid":"%s","baseRefName":"main","state":"MERGED"},{"headRefName":"r2","headRefOid":"%s","baseRefName":"main","state":"MERGED"},`+
+		`{"headRefName":"r3","headRefOid":"abc","baseRefName":"r2","state":"OPEN"}]`, w.must(lib, "git", "rev-parse", "m1"), w.must(lib, "git", "rev-parse", "r1"), w.must(lib, "git", "rev-parse", "r2")))
+	w.must(lib, "git", "branch", "-q", "-D", "r1", "r2")
+	// a stash whose change then landed on main
+	w.write("projects/dk/lib/main.go", "package main\n\n// done\n")
+	w.must(lib, "git", "stash", "push", "-q", "-m", "done")
+	libStash := w.must(lib, "git", "rev-parse", "--short=7", "stash@{0}")
+	w.write("projects/dk/lib/main.go", "package main\n\n// done\n")
+	w.must(lib, "git", "commit", "-q", "-am", "done")
+	w.must(lib, "git", "push", "-q", "origin", "main")
+	w.must(w.dir, "git", "clone", "-q", w.dir+"/lib.git", root+"/dk/lib-wt-1")
+
+	var clutter string // the clutter check's lines of the last run
 	health := func(args ...string) string {
 		t.Helper()
 		out, err := w.run(app, "", sdlcBin, append([]string{"health", "--root", root}, args...)...)
 		if err != nil {
 			t.Fatalf("sdlc health %v: %v\n%s", args, err, out)
 		}
-		return out
+		var rest, clut []string
+		for l := range strings.SplitSeq(out, "\n") {
+			switch {
+			case strings.Contains(l, ": stay current: "): // TestScenarioStayCurrent's
+			case clutterLine.MatchString(l):
+				clut = append(clut, l)
+			default:
+				rest = append(rest, l)
+			}
+		}
+		clutter = strings.Join(clut, "\n")
+		return strings.Join(rest, "\n")
 	}
+	notChecked := `dk/chores: clutter not checked: no origin
+dk/nobeads: clutter not checked: no origin
+dk/nomain: clutter not checked: no origin
+dk/quiet: clutter not checked: no origin
+dk/web: clutter not checked: no origin
+`
 	skipped := `dk/app-wt-1: skipped, a worktree copy
 dk/chores: skipped, 0 code lines changed on main in 7 days, under 100
+dk/lib: skipped, not Go: lintbrush reviews Go only
 dk/nobeads: skipped, no beads to file findings in (150 code lines changed)
 dk/nomain: skipped, no main branch
 dk/quiet: skipped, 10 code lines changed on main in 7 days, under 100
 dk/web: skipped, not Go: lintbrush reviews Go only
 `
 	// pkg/c is the bot's, pkg/d a chore and b_gen.go generated; docs, go.sum, tests and testdata are not code; .golangci-rules is code but no package
-	if got, want := health("--dry-run"), skipped+`dk/app: active, 156 code lines changed; would run test-altitude (./pkg/a), test-effectiveness (./pkg/a), bug-audit pass 1 (./pkg/a ./pkg/b ./.)
+	dry := strings.Replace(skipped, "a worktree copy\n", "a worktree copy\ndk/lib-wt-1: skipped, a worktree copy\n", 1)
+	if got, want := health("--dry-run"), dry+`dk/app: active, 156 code lines changed; would run test-altitude (./pkg/a), test-effectiveness (./pkg/a), bug-audit pass 1 (./pkg/a ./pkg/b ./.), then start Bruce (up to $10.00) when its health epic holds a bead to build
 dk/app: arete due; would run arete (whole repo)
-would spend at most $25.00; --dollars stops the run at $30.00`; got != want {
+would spend at most $35.00; --dollars stops the run at $30.00`; got != want {
 		t.Errorf("dry run:\n%s\nwant:\n%s", got, want)
 	}
 	if exists(w.dir + "/claude.runs") {
-		t.Error("a dry run ran a review")
+		t.Error("a dry run ran a review or started Bruce")
+	}
+	if want := fmt.Sprintf(`dk/app: would keep dk/app stash %s (On main: half done) (2 files not on GitHub); left folder dk/app-wt-1: no origin
+%sdk/lib: would clear worktree dk/lib-wt-2, worktree dk/lib/.claude/worktrees/m1, worktree dk/lib/.claude/worktrees/peek, branch m1, branch origin/r1, stash %s (On main: done), folder dk/lib-wt-1; would keep dk/lib/.claude/worktrees/wip (2 files not on GitHub)
+`, appStash, notChecked[:len("dk/chores: clutter not checked: no origin\n")], libStash) + notChecked[len("dk/chores: clutter not checked: no origin\n"):] + `.: would clear folder dk/notes; would keep dk/stray (2 files not on GitHub)`; clutter != want {
+		t.Errorf("dry run's clutter:\n%s\nwant:\n%s", clutter, want)
+	}
+	if n := strings.Count(w.must(lib, "git", "worktree", "list"), "\n"); n != 4 || !exists(root+"/dk/lib-wt-1") || !exists(root+"/dk/notes") || w.must(lib, "git", "stash", "list") == "" {
+		t.Errorf("a dry run removed clutter: %d worktrees beside lib's", n)
 	}
 
 	w.write("answers/altitude", `{"findings":[{"title":"pkg/a tests assert at run() and pin each internal step of the store, so they break on refactors","severity":"P2","where":"pkg/a/a_test.go:3","problem":"It pins an internal.","fix":"Move it up.","dk_question":""}]}`)
@@ -111,8 +196,53 @@ would spend at most $25.00; --dollars stops the run at $30.00`; got != want {
 		t.Fatalf("first run filed no beads:\n%s", got)
 	}
 	epic, plain, asked := ids[1], ids[2], ids[3]
+	if want := `dk/app: kept 1 with work not on GitHub; left folder dk/app-wt-1: no origin
+dk/chores: clutter not checked: no origin
+dk/lib: cleared 3 worktrees, 2 branches, 1 stash and 1 folder; kept 1 with work not on GitHub
+` + notChecked[len("dk/chores: clutter not checked: no origin\n"):] + `.: cleared 1 folder; kept 1 with work not on GitHub`; clutter != want {
+		t.Errorf("first run's clutter:\n%s\nwant:\n%s", clutter, want)
+	}
+	if got := w.must(lib, "git", "worktree", "list", "--porcelain"); strings.Count(got, "worktree ") != 2 || !strings.Contains(got, wts+"wip") {
+		t.Errorf("lib's worktrees:\n%s", got)
+	}
+	if got := w.must(lib, "git", "branch", "-a", "--format=%(refname:short)"); got != "main\nwip\norigin\norigin/main\norigin/r2" {
+		t.Errorf("lib's branches:\n%s", got)
+	}
+	if w.must(lib, "git", "stash", "list") != "" || !strings.Contains(w.must(app, "git", "stash", "list"), "half done") {
+		t.Error("lib's stash on main was not dropped, or app's not on GitHub was")
+	}
+	if got := w.must(root+"/dk", "ls"); got != "app\napp-wt-1\nchores\nlib\nnobeads\nnomain\nquiet\nstray\nweb" {
+		t.Errorf("the root holds:\n%s", got)
+	}
+	dkAsked := func() string {
+		t.Helper()
+		bs := make([]bead, 0, 8)
+		for _, dir := range []string{app, lib} {
+			var in []bead
+			must(t, json.Unmarshal([]byte(w.must(dir, "bd", "list", "--all", "--json", "--limit", "0", "--label", "needs-dk")), &in))
+			bs = append(bs, in...)
+		}
+		var titles []string
+		for _, b := range bs {
+			if b.Status != statusClosed && strings.Contains(b.Title, "keep or delete?") {
+				titles = append(titles, b.Title)
+			}
+		}
+		slices.Sort(titles)
+		return strings.Join(titles, "\n")
+	}
+	askedWant := "dk/app stash " + appStash + " (On main: half done): keep or delete? It holds 2 files that are not on GitHub\n" +
+		"dk/lib/.claude/worktrees/wip: keep or delete? It holds 2 files that are not on GitHub\n" +
+		"dk/stray: keep or delete? It holds 2 files that are not on GitHub"
+	if got := dkAsked(); got != askedWant {
+		t.Errorf("dk is asked:\n%s\nwant:\n%s", got, askedWant)
+	}
+	if runs, _ := os.ReadFile(w.dir + "/claude.runs"); strings.Contains(string(runs), "/lib\n") {
+		t.Errorf("a review ran in lib, which did not change:\n%s", runs)
+	}
 	if want := skipped + fmt.Sprintf(`dk/app: active, 156 code lines changed; 3 reviews ran, 2 filed under %s (%s, %s needs dk), 1 already open, 1 P3 not filed ($3.00)
-dk/app: arete; 1 review ran, no findings to file, arete gave no findings line, see %s ($1.00)`, epic, plain, asked, w.dir+"/state/sdlc/health/runs/dk-app-arete.log"); got != want {
+dk/app: arete; 1 review ran, no findings to file, arete gave no findings line, see %s ($1.00)
+dk/app: Bruce started on %s ($3.00)`, epic, plain, asked, w.dir+"/state/sdlc/health/runs/dk-app-arete.log", epic); got != want {
 		t.Errorf("first run:\n%s\nwant:\n%s", got, want)
 	}
 	var made []bead
@@ -133,25 +263,186 @@ dk/app: arete; 1 review ran, no findings to file, arete gave no findings line, s
 			t.Errorf("no review ran with %q:\n%s", want, argv)
 		}
 	}
+	bruces := func() int {
+		t.Helper()
+		runs, _ := os.ReadFile(w.dir + "/claude.runs")
+		return strings.Count(string(runs), "bruce ")
+	}
 	runs, _ := os.ReadFile(w.dir + "/claude.runs")
-	if strings.Contains(string(runs), app+"\n") || strings.Count(w.must(app, "git", "worktree", "list"), "\n") != 0 {
+	if bruces() != 1 || !strings.Contains(string(runs), "bruce "+app+"\n") {
+		t.Errorf("Bruce did not start once, in dk's checkout:\n%s", runs)
+	}
+	if log, _ := os.ReadFile(w.dir + "/state/sdlc/health/runs/dk-app-bruce.log"); !strings.Contains(string(log), `started "/sdlc:bruce `+epic+`" in `+app+": claude -p ") || !strings.Contains(string(log), "--max-budget-usd 10.00") {
+		t.Errorf("Bruce's run log:\n%s", log)
+	}
+	if argv, _ := os.ReadFile(w.dir + "/claude.argv"); strings.Contains(string(argv[bytes.LastIndexByte(bytes.TrimSpace(argv), '\n')+1:]), "--disallowedTools") {
+		t.Errorf("Bruce cannot edit:\n%s", argv)
+	}
+	if strings.Count(string(runs), app+"\n") != 1 || strings.Count(w.must(app, "git", "worktree", "list"), "\n") != 0 {
 		t.Errorf("a review ran in dk's checkout, or its worktree was left:\n%s", runs)
 	}
-	if got := w.must(app, sdlcBin, "status"); !strings.Contains(got, "health ("+time.Now().Format(time.DateOnly)+"): active, 156 code lines changed; 3 reviews ran, 2 filed") || !strings.Contains(got, "; arete; 1 review ran") {
+	w.script("gh", fakes["gh"]) // sdlc status asks gh more than health's fake answers
+	if got := w.must(app, sdlcBin, "status"); !strings.Contains(got, "health ("+time.Now().Format(time.DateOnly)+"): kept 1 with work not on GitHub; left folder dk/app-wt-1: no origin; active, 156 code lines changed; 3 reviews ran, 2 filed") || !strings.Contains(got, "; arete; 1 review ran") || !strings.Contains(got, "; Bruce started on "+epic+" ($3.00)") {
 		t.Errorf("status:\n%s", got)
 	}
+	w.script("gh", healthGh)
 
+	// a kept worktree that gained a file is the same question, not a new one
+	w.write("projects/dk/lib/.claude/worktrees/wip/z.go", "package main\n")
 	// a second run files nothing again, the long title included, and arete,
-	// though it failed, waits its 28 days
-	if got, want := health(), skipped+"dk/app: active, 156 code lines changed; 3 reviews ran, nothing new filed, 3 already open, 1 P3 not filed ($3.00)"; got != want {
+	// though it failed, waits its 28 days; Bruce starts again on the bead still open
+	if got, want := health(), skipped+"dk/app: active, 156 code lines changed; 3 reviews ran, nothing new filed, 3 already open, 1 P3 not filed ($3.00)\ndk/app: Bruce started on "+epic+" ($3.00)"; got != want || bruces() != 2 {
 		t.Errorf("second run:\n%s\nwant:\n%s", got, want)
+	}
+	if got := dkAsked(); got != askedWant || !strings.Contains(clutter, "dk/lib: kept 1 with work not on GitHub\n") {
+		t.Errorf("the second run asked again:\n%s\n%s", got, clutter)
 	}
 	// the cap stops the run before a review it cannot pay for
 	if got, want := health("--dollars", "1.5"), skipped+`dk/app: active, 156 code lines changed; 1 review ran, nothing new filed, 1 already open, not run: test-effectiveness, bug-audit pass 1 ($1.00)
-stopped: $1.00 of the $1.50 cap spent; later repos not reviewed`; got != want {
+dk/app: Bruce not started on `+epic+`: $0.50 left under --dollars, less than his $10.00 cap
+stopped: $1.00 of the $1.50 cap spent; later repos not reviewed`; got != want || bruces() != 2 {
 		t.Errorf("capped run:\n%s\nwant:\n%s", got, want)
 	}
 	if argv, _ := os.ReadFile(w.dir + "/claude.argv"); !strings.HasSuffix(strings.TrimSpace(string(argv)), "--max-budget-usd 1.50") {
 		t.Errorf("the capped review's budget was not what the cap had left:\n%s", argv)
+	}
+	// a repo where a sweep runs gets no second one
+	sweep := w.dir + "/state/sdlc/sweep/" + strings.ReplaceAll(w.must(app, "git", "rev-parse", "--path-format=absolute", "--git-common-dir"), "/", "%") + ".json"
+	w.write(strings.TrimPrefix(sweep, w.dir+"/"), fmt.Sprintf(`{"pid":%d,"done":[]}`, os.Getpid()))
+	if got := health(); !strings.HasSuffix(got, "\ndk/app: Bruce not started on "+epic+": a sweep already runs in this repo") || bruces() != 2 {
+		t.Errorf("run beside a sweep:\n%s", got)
+	}
+	must(t, os.Remove(sweep))
+	// with only dk's questions left and nothing filed, Bruce is not started
+	w.must(app, "bd", "close", plain)
+	for _, r := range []string{"altitude", "effectiveness", "pass1"} {
+		must(t, os.Remove(w.dir+"/answers/"+r))
+	}
+	if got, want := health(), skipped+"dk/app: active, 156 code lines changed; 3 reviews ran, no findings to file ($3.00)"; got != want || bruces() != 2 {
+		t.Errorf("run with nothing to build:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestScenarioHealthFailsSafe: with no origin, a failed fetch, a locked
+// worktree or a remote that refuses the delete, the clutter check leaves the
+// item whole and its line says why.
+func TestScenarioHealthFailsSafe(t *testing.T) {
+	w := newWorld(t)
+	w.script("gh", healthGh)
+	releases := httptest.NewServer(http.NotFoundHandler()) // no newest Go: stay current has nothing to do
+	t.Cleanup(releases.Close)
+	root := w.dir + "/projects"
+	gone := func(dir, ref string) bool { return w.must(dir, "git", "ls-remote", "origin", ref) == "" }
+	tests := []struct {
+		name, want string
+		setup      func(dir string)
+		whole      func(dir string) bool // the item the case breaks is still there
+	}{
+		{"noorigin", "dk/noorigin: clutter not checked: no origin",
+			func(dir string) { w.must(dir, "git", "remote", "remove", "origin") },
+			func(dir string) bool { return exists(dir + "/.claude/worktrees/m") }},
+		{"nofetch", "dk/nofetch: clutter not checked: fetch failed: ",
+			func(dir string) { w.must(dir, "git", "remote", "set-url", "origin", w.dir+"/gone.git") },
+			func(dir string) bool {
+				return exists(dir+"/.claude/worktrees/m") && w.must(dir, "git", "branch", "-r") != ""
+			}},
+		{"locked", "left worktree dk/locked/.claude/worktrees/m: locked (dk keeps it)",
+			func(dir string) {
+				w.must(dir, "git", "worktree", "lock", "--reason", "dk keeps it", dir+"/.claude/worktrees/m")
+			},
+			func(dir string) bool { return exists(dir + "/.claude/worktrees/m") }},
+		{"refused", "left branch origin/r: the remote refused the delete (",
+			func(dir string) {
+				w.write("origins/refused.git/hooks/pre-receive", "#!/bin/sh\nwhile read o n r; do [ \"$n\" = 0000000000000000000000000000000000000000 ] && { echo 'deletes are refused' >&2; exit 1; }; done; exit 0\n")
+				must(t, os.Chmod(w.dir+"/origins/refused.git/hooks/pre-receive", 0o755))
+				w.must(w.dir+"/origins/refused.git", "git", "config", "core.hooksPath", "hooks") // the world's git config sets its own
+			},
+			func(dir string) bool { return !gone(dir, "refs/heads/r") }},
+		// an ignored file is on no remote: the worktree holding it stays
+		{"ignored", "dk/ignored: cleared 1 branch; kept 1 with work not on GitHub;",
+			func(dir string) {
+				w.write("projects/dk/ignored/.git/info/exclude", ".env\n.bin/\n")
+				w.write("projects/dk/ignored/.claude/worktrees/m/.bin/sdlc", "a build\n") // made again by a build: not why it stays
+				w.must(dir+"/.claude/worktrees/m", "git", "mv", "f.txt", "g.txt")         // one file, though -z gives two paths
+				w.write("projects/dk/ignored/.claude/worktrees/m/.env", "KEY=1\n")
+			},
+			func(dir string) bool { return exists(dir + "/.claude/worktrees/m/.env") }},
+		{"build", "dk/build: cleared 1 worktree and 2 branches",
+			func(dir string) {
+				w.write("projects/dk/build/.git/info/exclude", ".bin/\n")
+				w.write("projects/dk/build/.claude/worktrees/m/.bin/sdlc", "a build\n")
+			},
+			func(string) bool { return true }},
+		// a closed PR's branch holds work main never got
+		{"closed", "dk/closed: cleared 1 worktree and 2 branches",
+			func(dir string) {
+				w.must(dir, "git", "switch", "-q", "-c", "abandoned", "main")
+				w.write("projects/dk/closed/g.txt", "g\n")
+				w.must(dir, "git", "add", "g.txt")
+				w.must(dir, "git", "commit", "-q", "-m", "never merged")
+				w.must(dir, "git", "push", "-q", "origin", "abandoned")
+				prs, _ := os.ReadFile(w.dir + "/gh/prs-closed")
+				w.write("gh/prs-closed", strings.TrimSuffix(string(prs), "]")+fmt.Sprintf(`,{"headRefName":"abandoned","headRefOid":"%s","baseRefName":"main","state":"CLOSED"}]`, w.must(dir, "git", "rev-parse", "HEAD")))
+				w.must(dir, "git", "switch", "-q", "main")
+			},
+			func(dir string) bool { return !gone(dir, "refs/heads/abandoned") }},
+		// a lock whose agent is gone lets the worktree go, but only as git allows: no --force removes it
+		{"deadlock", "left worktree dk/deadlock/.claude/worktrees/m: git would not remove it without --force (",
+			func(dir string) {
+				w.must(dir, "git", "worktree", "lock", "--reason", "claude agent (pid 2147483646)", dir+"/.claude/worktrees/m")
+			},
+			func(dir string) bool { return exists(dir + "/.claude/worktrees/m") }},
+		// a closed PR ships nothing, so its worktree's uncommitted edit is work not on GitHub; refs/wip is local
+		{"closeddirty", "dk/closeddirty: cleared 1 branch; kept 1 with work not on GitHub;",
+			func(dir string) {
+				prs, _ := os.ReadFile(w.dir + "/gh/prs-closeddirty")
+				w.write("gh/prs-closeddirty", strings.Replace(string(prs), `"MERGED"`, `"CLOSED"`, 1)) // m's PR closed at its tip
+				w.write("projects/dk/closeddirty/.claude/worktrees/m/f.txt", "an edit\n")
+			},
+			func(dir string) bool {
+				b, err := os.ReadFile(dir + "/.claude/worktrees/m/f.txt")
+				return err == nil && string(b) == "an edit\n"
+			}},
+		// gh lists only the newest 1000 PRs: an older open one may be missing, so nothing is cleared
+		{"capped", "dk/capped: clutter not checked: PRs not read: 1000 or more",
+			func(dir string) {
+				prs := make([]string, 1000)
+				for i := range prs {
+					prs[i] = fmt.Sprintf(`{"headRefName":"old%d","headRefOid":"abc","baseRefName":"main","state":"MERGED"}`, i)
+				}
+				prs[0] = fmt.Sprintf(`{"headRefName":"r","headRefOid":"%s","baseRefName":"main","state":"MERGED"}`, w.must(dir, "git", "rev-parse", "main"))
+				w.write("gh/prs-capped", "["+strings.Join(prs, ",")+"]")
+			},
+			func(dir string) bool { return !gone(dir, "refs/heads/r") && exists(dir+"/.claude/worktrees/m") }},
+	}
+	// each repo has a worktree whose PR merged and a remote branch whose PR merged
+	for _, tt := range tests {
+		dir := root + "/dk/" + tt.name
+		w.must(w.dir, "git", "init", "-q", "--bare", "origins/"+tt.name+".git")
+		w.must(w.dir, "git", "init", "-q", "-b", "main", dir)
+		w.must(dir, "git", "remote", "add", "origin", w.dir+"/origins/"+tt.name+".git")
+		w.write("projects/dk/"+tt.name+"/f.txt", "f\n")
+		w.must(dir, "git", "add", "-A")
+		w.must(dir, "git", "commit", "-q", "-m", "one")
+		w.must(dir, "git", "push", "-q", "-u", "origin", "main", "main:r")
+		w.must(dir, "git", "worktree", "add", "-q", dir+"/.claude/worktrees/m", "-b", "m", "main")
+		w.must(dir+"/.claude/worktrees/m", "git", "commit", "-q", "--allow-empty", "-m", "m")
+		w.write("gh/prs-"+tt.name, fmt.Sprintf(`[{"headRefName":"m","headRefOid":"%s","baseRefName":"main","state":"MERGED"},{"headRefName":"r","headRefOid":"%s","baseRefName":"main","state":"MERGED"}]`,
+			w.must(dir, "git", "rev-parse", "m"), w.must(dir, "git", "rev-parse", "main")))
+		tt.setup(dir)
+	}
+	out, err := w.run(w.work, "", sdlcBin, "health", "--root", root, "--go-releases", releases.URL)
+	if err != nil {
+		t.Fatalf("sdlc health: %v\n%s", err, out)
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if !strings.Contains(out, tt.want) {
+				t.Errorf("no line says %q:\n%s", tt.want, out)
+			}
+			if !tt.whole(root + "/dk/" + tt.name) {
+				t.Errorf("the item was not left whole:\n%s", out)
+			}
+		})
 	}
 }

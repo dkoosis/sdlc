@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- install.sh fills @HOME@ and loads this into ~/Library/LaunchAgents. It runs
+     the sdlc that is merged: the plugin's marketplace checkout, which bin/sdlc
+     rebuilds when its source is newer. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.dk.sdlc-health-loops</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>@HOME@/.claude/plugins/marketplaces/sdlc/bin/sdlc</string>
+		<string>health</string>
+		<string>--loops</string>
+	</array>
+	<key>StartInterval</key>
+	<integer>900</integer>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>@HOME@/.local/bin:/opt/homebrew/bin:/usr/local/bin:@HOME@/go/bin:/usr/bin:/bin</string>
+	</dict>
+	<key>StandardOutPath</key>
+	<string>@HOME@/.local/state/sdlc/health/launchd.log</string>
+	<key>StandardErrorPath</key>
+	<string>@HOME@/.local/state/sdlc/health/launchd.log</string>
+</dict>
+</plist>
