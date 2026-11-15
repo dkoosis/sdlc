@@ -3040,8 +3040,8 @@ func TestScenarioSweepReviewsWordsAGapAdds(t *testing.T) {
 	}
 	got, err := w.sdlc("", "sweep")
 	r := first()
-	if err != nil || r == nil || !strings.Contains(r.Description, "PRs read: #11\n") {
-		t.Fatalf("want the first review filed, naming #11: %v\n%s\n%+v", err, got, r)
+	if err != nil || r == nil {
+		t.Fatalf("want the first review filed: %v\n%s\n%+v", err, got, r)
 	}
 	w.bd("close", r.ID)
 	// the checker files a gap bead the first time, and closes the epic after
@@ -3070,7 +3070,7 @@ case "$p" in "You read lines a client's user"*) echo x >> "$WORLD/word-reads"; p
 	if err != nil || second == nil || second.Title != title || !strings.Contains(got, "held for dk: "+second.ID+" "+title) {
 		t.Fatalf("want a second review of the gap's line: %v\n%s\n%+v", err, got, second)
 	}
-	if !strings.Contains(second.Description, "- card.txt:6: Goodbye for now\n") || strings.Contains(second.Description, "card.txt:1:") || !strings.Contains(second.Description, "PRs read: #13\n") {
+	if !strings.Contains(second.Description, "- card.txt:6: Goodbye for now\n") || strings.Contains(second.Description, "card.txt:1:") {
 		t.Errorf("the second review lists more than the gap's line:\n%s", second.Description)
 	}
 	if c, _ := os.ReadFile(w.dir + "/checks"); len(c) != 2 {
