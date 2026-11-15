@@ -27,6 +27,7 @@ type Health struct {
 	RunDollars float64 `default:"5" help:"The most one review may spend, in dollars."`
 	Arete      float64 `name:"arete-dollars" default:"10" help:"The most one arete review, run once per 28 days a repo, may spend, in dollars."`
 	Minutes    float64 `default:"30" help:"The longest one review may run, in minutes."`
+	GoReleases string  `name:"go-releases" default:"https://go.dev/dl/?mode=json" help:"Where the newest stable Go is read, for the weekly stay-current bump."`
 	DryRun     bool    `help:"Say which repos are active and what would run in each, and run no review and file nothing. It still fetches origin, so main is current."`
 }
 
@@ -101,6 +102,13 @@ type healthFinding struct {
 
 func (h Health) run(ctx context.Context, out io.Writer) error {
 	start := time.Now()
+	err := h.review(ctx, out, start)
+	h.current(ctx, out, start) // costs no dollars, so a run the cap stopped still does it
+	return err
+}
+
+// review is the weekly judgment reviews of the repos that changed.
+func (h Health) review(ctx context.Context, out io.Writer, start time.Time) error {
 	repos, skipped := h.repos()
 	weeks := make([]repoWeek, 0, len(repos))
 	for _, dir := range repos {
@@ -221,12 +229,7 @@ func (h Health) week(ctx context.Context, dir string) (repoWeek, string) {
 		_, _ = commandIn(fetch, dir, "git", "fetch", "-q", "origin") // a stale main is read as it is
 		cancel()
 	}
-	for _, ref := range []string{"origin/main", "main"} {
-		if _, err := commandIn(ctx, dir, "git", "rev-parse", "--verify", "-q", ref+"^{commit}"); err == nil {
-			wk.ref = ref
-			break
-		}
-	}
+	wk.ref = mainRef(ctx, dir)
 	if wk.ref == "" {
 		return wk, "no main branch"
 	}
