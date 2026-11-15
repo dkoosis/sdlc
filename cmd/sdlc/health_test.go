@@ -351,6 +351,28 @@ func TestScenarioHealthFailsSafe(t *testing.T) {
 				w.must(dir, "git", "switch", "-q", "main")
 			},
 			func(dir string) bool { return !gone(dir, "refs/heads/abandoned") }},
+		// a closed PR ships nothing, so its worktree's uncommitted edit is work not on GitHub; refs/wip is local
+		{"closeddirty", "dk/closeddirty: cleared 1 branch; kept 1 with work not on GitHub;",
+			func(dir string) {
+				prs, _ := os.ReadFile(w.dir + "/gh/prs-closeddirty")
+				w.write("gh/prs-closeddirty", strings.Replace(string(prs), `"MERGED"`, `"CLOSED"`, 1)) // m's PR closed at its tip
+				w.write("projects/dk/closeddirty/.claude/worktrees/m/f.txt", "an edit\n")
+			},
+			func(dir string) bool {
+				b, err := os.ReadFile(dir + "/.claude/worktrees/m/f.txt")
+				return err == nil && string(b) == "an edit\n"
+			}},
+		// gh lists only the newest 1000 PRs: an older open one may be missing, so nothing is cleared
+		{"capped", "dk/capped: clutter not checked: PRs not read: 1000 or more",
+			func(dir string) {
+				prs := make([]string, 1000)
+				for i := range prs {
+					prs[i] = fmt.Sprintf(`{"headRefName":"old%d","headRefOid":"abc","baseRefName":"main","state":"MERGED"}`, i)
+				}
+				prs[0] = fmt.Sprintf(`{"headRefName":"r","headRefOid":"%s","baseRefName":"main","state":"MERGED"}`, w.must(dir, "git", "rev-parse", "main"))
+				w.write("gh/prs-capped", "["+strings.Join(prs, ",")+"]")
+			},
+			func(dir string) bool { return !gone(dir, "refs/heads/r") && exists(dir+"/.claude/worktrees/m") }},
 	}
 	// each repo has a worktree whose PR merged and a remote branch whose PR merged
 	for _, tt := range tests {

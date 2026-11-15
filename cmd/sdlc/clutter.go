@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -176,12 +177,12 @@ func (h Health) clearRepo(ctx context.Context, dir string) *clutterReport {
 		if branch != "" && open[branch] {
 			return true // its PR is open: in progress
 		}
-		files, dirty, err := t.notOnGitHub(wt, branch, merged[branch])
+		files, err := t.notOnGitHub(wt, branch, merged[branch])
 		if err != nil {
 			r.left = append(r.left, fmt.Sprintf("left worktree %s: %v", rel(wt), err))
 			return true
 		}
-		if len(files) > 0 && (len(files) != dirty || !t.done(wt, branch)) {
+		if len(files) > 0 { // refs/wip is local: a save there is not GitHub
 			r.kept = append(r.kept, keptItem{rel(wt), "worktree", len(files)})
 			return true
 		}
@@ -209,6 +210,9 @@ func (h Health) clearRepo(ctx context.Context, dir string) *clutterReport {
 	return r
 }
 
+// prLimit is the most PRs readied lists; a repo with as many is not cleared.
+const prLimit = 1000
+
 // readied is a tidier for the repo at dir, fetched from origin, and its PRs;
 // why is the reason it cannot be, when it cannot.
 func (h Health) readied(ctx context.Context, dir string) (t *tidier, prs []prRef, why string) {
@@ -221,9 +225,13 @@ func (h Health) readied(ctx context.Context, dir string) (t *tidier, prs []prRef
 	if err != nil {
 		return nil, nil, "fetch failed: " + lastLine(out, err)
 	}
-	list, err := commandIn(ctx, dir, "gh", "pr", "list", "--state", "all", "--limit", "1000", "--json", "headRefName,headRefOid,baseRefName,state")
+	list, err := commandIn(ctx, dir, "gh", "pr", "list", "--state", "all", "--limit", strconv.Itoa(prLimit), "--json", "headRefName,headRefOid,baseRefName,state")
 	if err == nil {
 		err = json.Unmarshal([]byte(list), &prs)
+	}
+	if err == nil && len(prs) >= prLimit {
+		// the list is the newest prLimit: an older open PR may be missing, and its branch would go
+		err = fmt.Errorf("%d or more, past the %d gh lists", prLimit, prLimit)
 	}
 	if err != nil {
 		return nil, nil, "PRs not read: " + oneLine(err.Error())
@@ -243,15 +251,14 @@ func (h Health) readied(ctx context.Context, dir string) (t *tidier, prs []prRef
 }
 
 // notOnGitHub is the files in worktree wt that no remote holds: its
-// uncommitted ones, dirty of them, and those of its commits no remote has,
-// unless a merged PR holds its tip. An ignored file, such as a .env, is
-// on no remote either, so it counts, though it is not among dirty, the
-// files a save to refs/wip would hold; an ignored folder, such as .bin/ or
-// node_modules/, is build output a build makes again, and does not.
-func (t *tidier) notOnGitHub(wt, branch string, merged []string) (files []string, dirty int, err error) {
+// uncommitted ones and those of its commits no remote has, unless a merged
+// PR holds its tip. An ignored file, such as a .env, is on no remote either,
+// so it counts; an ignored folder, such as .bin/ or node_modules/, is build
+// output a build makes again, and does not.
+func (t *tidier) notOnGitHub(wt, branch string, merged []string) (files []string, err error) {
 	status, err := command(t.ctx, "git", "-C", wt, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching")
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	var ignored []string
 	from := false // the entry is a rename's or copy's old path, which -z gives on its own
@@ -269,21 +276,20 @@ func (t *tidier) notOnGitHub(wt, branch string, merged []string) (files []string
 			from = strings.ContainsAny(e[:2], "RC")
 		}
 	}
-	dirty = len(files)
 	files = append(files, ignored...)
 	if branch != "" && t.shipped(branch, merged) {
-		return files, dirty, nil
+		return files, nil
 	}
 	names, err := command(t.ctx, "git", "-C", wt, "log", "--format=", "--name-only", "HEAD", "--not", "--remotes")
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	for f := range strings.Lines(names) {
 		if f = strings.TrimSpace(f); f != "" && !slices.Contains(files, f) {
 			files = append(files, f)
 		}
 	}
-	return files, dirty, nil
+	return files, nil
 }
 
 // clearRemote deletes each origin branch whose PR merged or closed, with
@@ -406,7 +412,7 @@ func (h Health) clearClone(ctx context.Context, dir string, r *clutterReport) {
 			merged = append(merged, p.HeadRefOid)
 		}
 	}
-	files, _, err := t.notOnGitHub(dir, "", nil)
+	files, err := t.notOnGitHub(dir, "", nil)
 	if err != nil {
 		r.left = append(r.left, fmt.Sprintf("left folder %s: %v", rel, err))
 		return
