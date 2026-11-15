@@ -116,16 +116,15 @@ So that: "rework": any Claude given the bead alone builds the right thing withou
 
 Check: `TestSkillsWriteTerseBeads` holds the task exemplar to paragraphs of two sentences or fewer.
 
-**R44.** A bead whose change adds or alters lines a person reads MUST quote each line exactly in its acceptance criteria, name the golden file that pins them in a `Golden: <path>` line, and carry the label `needs-dk-words` (decision 23d9d7fd56ff). Only the quoted lines wait on dk; he approves them by removing the label.
+**R44.** A bead whose change adds or alters lines a person reads MUST quote each line exactly in its acceptance criteria, name the golden file that pins them in a `Golden: <path>` line. The agent writes the lines and the build does not wait on dk; he corrects the wording afterwards, in the PR or in use.
 
-- While the label holds, `sdlc start` MUST refuse the bead, the sweep MUST pass over it ("waits on dk's words"), and the banner MUST name dk's step for each such bead, beside any build it names: "approve the words on <id>".
 - `sdlc ship` MUST refuse a push that adds a line to the golden file that the bead's acceptance criteria do not quote whole, in double quotes, naming the file and the line, and MUST refuse when the golden file is missing at HEAD, unless a `--despite` on the line declines it. The pre-push review MUST compare the same lines and report each difference.
 - A `Golden:` file MUST hold only lines dk reads (a card, a report, a page), never a rendered model prompt, whose reader-facing lines the acceptance quotes instead.
-- A bead with no `Golden:` line and no label starts, sweeps and ships as before.
+- A bead with no `Golden:` line starts, sweeps and ships as before.
 
-So that: "rework": dk reads the words before the build, not after a deploy.
+So that: "dk's attention": no build waits on dk for wording, and a line he would change is one place, quoted, to correct.
 
-Check: `TestSkillsWriteTerseBeads`, `TestScenarioStartRefuses`, `TestScenarioSweepStatus`, `TestScenarioBannerRules` and `TestScenarioShipKnowsAFinding`.
+Check: `TestSkillsWriteTerseBeads` and `TestScenarioShipKnowsAFinding`.
 
 **R45.** Each requirement and acceptance clause MUST end with its source: `(source: dk: <decision id>)` for a settled decision, `(source: dk said: "<quote>", <date>)` for a remark, or `(source: mine)` for Claude's own observation. Only a `dk:` source makes a MUST; a remark or an observation is proposed until dk rules. A bead that changes a contract (schema, relations, SPEC, rules) MUST cite `Follows: <id>` or `Reopens: <id>` after searching the decisions on its topic, and a Reopens MUST wait for dk's ruling on the substance (decision 0ae5f010711e).
 
