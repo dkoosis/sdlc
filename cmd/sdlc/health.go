@@ -92,6 +92,7 @@ type healthFinding struct {
 }
 
 func (h Health) run(ctx context.Context, out io.Writer) error {
+	start := time.Now()
 	repos, skipped := h.repos()
 	weeks := make([]repoWeek, 0, len(repos))
 	for _, dir := range repos {
@@ -103,9 +104,9 @@ func (h Health) run(ctx context.Context, out io.Writer) error {
 		weeks = append(weeks, wk)
 	}
 	for _, s := range skipped {
-		h.say(out, s[0], "skipped, "+s[1])
+		h.say(out, start, s[0], "skipped, "+s[1])
 	}
-	state, start := readLines(healthState()), time.Now()
+	state := readLines(healthState())
 	// Under the cap, the repo reviewed longest ago goes first, then the most
 	// changed, so a cap that covers few repos a week still reaches each in turn.
 	slices.SortStableFunc(weeks, func(a, b repoWeek) int {
@@ -138,11 +139,11 @@ func (h Health) run(ctx context.Context, out io.Writer) error {
 			for _, r := range rs {
 				most += r.dollars
 			}
-			h.say(out, wk.dir, active+"; would run "+reviewNames(rs))
+			h.say(out, start, wk.dir, active+"; would run "+reviewNames(rs))
 			continue
 		}
 		said, cost, stop := h.reviewRepo(ctx, wk, rs, lintbrush, start, &spent)
-		h.say(out, wk.dir, fmt.Sprintf("%s; %s ($%.2f)", active, said, cost))
+		h.say(out, start, wk.dir, fmt.Sprintf("%s; %s ($%.2f)", active, said, cost))
 		if stop != "" {
 			return write(out, stop+"\n")
 		}
@@ -152,11 +153,11 @@ func (h Health) run(ctx context.Context, out io.Writer) error {
 		rs := []healthReview{{"arete", "skills/arete/SKILL.md", "whole repo", nil, h.Arete}}
 		if h.DryRun {
 			most += h.Arete
-			h.say(out, wk.dir, "arete due; would run "+reviewNames(rs))
+			h.say(out, start, wk.dir, "arete due; would run "+reviewNames(rs))
 			continue
 		}
 		said, cost, stop := h.reviewRepo(ctx, wk, rs, lintbrush, start, &spent)
-		h.say(out, wk.dir, fmt.Sprintf("arete; %s ($%.2f)", said, cost))
+		h.say(out, start, wk.dir, fmt.Sprintf("arete; %s ($%.2f)", said, cost))
 		if stop != "" {
 			return write(out, stop+"\n")
 		}
@@ -177,14 +178,14 @@ func reviewNames(rs []healthReview) string {
 }
 
 // say prints one repo's line and, on a real run, appends it to the health log.
-func (h Health) say(out io.Writer, dir, line string) {
+func (h Health) say(out io.Writer, start time.Time, dir, line string) {
 	rel, err := filepath.Rel(h.Root, dir)
 	if err != nil {
 		rel = dir
 	}
 	_ = write(out, rel+": "+line+"\n")
 	if !h.DryRun {
-		appendHealthLog(dir, line)
+		appendHealthLog(start, dir, line)
 	}
 }
 
@@ -375,8 +376,11 @@ func (h Health) reviewRepo(ctx context.Context, wk repoWeek, rs []healthReview, 
 			notes = append(notes, r.name+" "+fail)
 		}
 		found = append(found, fs...)
+	}
+	// a repo the cap cut off midway is not dated, so it stays first in line
+	if ran > 0 && stop == "" {
 		kind := "reviewed"
-		if r.name == "arete" {
+		if rs[0].name == "arete" {
 			kind = "arete"
 		}
 		if err := setStateAt(wk.dir, kind, start); err != nil {
@@ -397,7 +401,7 @@ func (h Health) runReview(ctx context.Context, wk repoWeek, r healthReview, tree
 		"--disallowedTools", "Edit", "Write", "NotebookEdit", "Bash(git commit:*)", "Bash(git push:*)", "Bash(bd create:*)", "Bash(gh issue:*)",
 		"--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", settings,
 		reviewModelFlag, reviewModel(filepath.Join(lintbrush, r.file)), "--max-budget-usd", strconv.FormatFloat(dollars, 'f', 2, 64)}
-	log := healthLog(wk.name + "-" + strings.ReplaceAll(r.name, " ", "-"))
+	log := healthLog(filepath.Base(filepath.Dir(wk.dir)) + "-" + wk.name + "-" + strings.ReplaceAll(r.name, " ", "-"))
 	_ = os.MkdirAll(filepath.Dir(log), 0o755)
 	f, err := os.Create(log)
 	if err != nil {
@@ -481,6 +485,7 @@ func (h Health) file(ctx context.Context, wk repoWeek, found []healthFinding) []
 	var kept []healthFinding
 	nits := 0
 	for _, f := range found {
+		f.Severity = strings.ToUpper(strings.TrimSpace(f.Severity))
 		if f.Severity == "P1" || f.Severity == "P2" {
 			kept = append(kept, f)
 		} else {
@@ -587,14 +592,14 @@ func setStateAt(dir, kind string, t time.Time) error {
 	return writeLines(healthState(), append(lines, []string{dir, kind, t.UTC().Format(time.RFC3339)}))
 }
 
-func appendHealthLog(dir, line string) {
+func appendHealthLog(start time.Time, dir, line string) {
 	_ = os.MkdirAll(filepath.Dir(healthLogFile()), 0o755)
 	f, err := os.OpenFile(healthLogFile(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return
 	}
 	defer func() { _ = f.Close() }()
-	_, _ = fmt.Fprintf(f, "%s\t%s\t%s\n", time.Now().Format(time.DateOnly), realDir(dir), strings.ReplaceAll(line, "\t", " "))
+	_, _ = fmt.Fprintf(f, "%s\t%s\t%s\n", start.Format(time.DateOnly), realDir(dir), strings.ReplaceAll(line, "\t", " "))
 }
 
 // healthLine is the lines the health log holds for the repo at dir from its

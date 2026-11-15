@@ -92,7 +92,7 @@ would spend at most $25.00; --dollars stops the run at $30.00`; got != want {
 
 	w.write("answers/altitude", `{"findings":[{"title":"pkg/a tests assert at run() and pin each internal step of the store, so they break on refactors","severity":"P2","where":"pkg/a/a_test.go:3","problem":"It pins an internal.","fix":"Move it up.","dk_question":""}]}`)
 	w.write("answers/effectiveness", `{"findings":[{"title":"PKG/A TESTS ASSERT AT RUN() AND PIN EACH INTERNAL STEP OF THE STORE, SO THEY BREAK ON REFACTORS","severity":"P2","where":"pkg/a/a_test.go:3","problem":"p","fix":"f","dk_question":""},{"title":"a nit","severity":"P3"}]}`)
-	w.write("answers/pass1", `{"findings":[{"title":"pkg/b cache drops a write","severity":"P1","where":"pkg/b/b.go:2","problem":"p","fix":"f","dk_question":"Keep the cache or drop it? I recommend drop."}]}`)
+	w.write("answers/pass1", `{"findings":[{"title":"pkg/b cache drops a write","severity":"p1 ","where":"pkg/b/b.go:2","problem":"p","fix":"f","dk_question":"Keep the cache or drop it? I recommend drop."}]}`)
 	w.write("answers/arete", "I ran out of budget before the report.")
 	got := health()
 	ids := regexp.MustCompile(`filed under (\S+) \((\S+), (\S+) needs dk\)`).FindStringSubmatch(got)
@@ -101,7 +101,7 @@ would spend at most $25.00; --dollars stops the run at $30.00`; got != want {
 	}
 	epic, plain, asked := ids[1], ids[2], ids[3]
 	if want := skipped + fmt.Sprintf(`dk/app: active, 186 code lines changed; 3 reviews ran, 2 filed under %s (%s, %s needs dk), 1 already open, 1 P3 not filed ($3.00)
-dk/app: arete; 1 review ran, no findings to file, arete gave no findings line, see %s ($1.00)`, epic, plain, asked, w.dir+"/state/sdlc/health/runs/app-arete.log"); got != want {
+dk/app: arete; 1 review ran, no findings to file, arete gave no findings line, see %s ($1.00)`, epic, plain, asked, w.dir+"/state/sdlc/health/runs/dk-app-arete.log"); got != want {
 		t.Errorf("first run:\n%s\nwant:\n%s", got, want)
 	}
 	var made []bead
