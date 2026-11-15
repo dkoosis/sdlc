@@ -616,8 +616,10 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			}
 			// GitHub moves the head after update-branch returns: the old
 			// head's green checks say nothing of the new one (sdlc-967p)
-			if err := waitForNewHead(ctx, n, p.Head); err != nil {
-				return said("waiting", "brought up to main, but "+err.Error())
+			if moved, err := waitForNewHead(ctx, n, p.Head); err != nil {
+				return said("failed", "brought up to main, but its head is not read: "+err.Error())
+			} else if !moved {
+				return said("waiting", fmt.Sprintf("brought up to main, but its head on GitHub is still %s after %s", p.Head, checksWait))
 			}
 			s.watchCI(ctx, n) // the read below says what CI said
 			updated = true
@@ -872,27 +874,28 @@ var checksWait = 2 * time.Minute
 var newHeadPoll = time.Second
 
 // waitForNewHead waits, checksWait at most, for PR n's head on GitHub to move
-// off old, as it does a moment after gh pr update-branch returns. A PR read
-// with no head has none to compare, so it does not wait.
-func waitForNewHead(ctx context.Context, n, old string) error {
+// off old, as it does a moment after gh pr update-branch returns, and says
+// whether it moved. A PR read with no head has none to compare, so it does
+// not wait. Its error is a failed read, or ctx ending.
+func waitForNewHead(ctx context.Context, n, old string) (bool, error) {
 	if old == "" {
-		return nil
+		return true, nil
 	}
 	stop := time.Now().Add(checksWait)
 	for {
 		var now pr
 		if err := ghJSON(ctx, &now, "pr", "view", n, "--json", "headRefOid"); err != nil {
-			return fmt.Errorf("its head is not read: %w", err)
+			return false, err
 		}
 		if now.Head != old {
-			return nil
+			return true, nil
 		}
 		if time.Now().After(stop) {
-			return fmt.Errorf("its head on GitHub is still %s after %s", old, checksWait)
+			return false, nil
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return false, ctx.Err()
 		case <-time.After(newHeadPoll):
 		}
 	}
