@@ -398,7 +398,7 @@ var errLeft = errors.New("the builder left uncommitted changes")
 func (s Sweep) overTotal() string {
 	spent := s.status.Spent
 	if s.Spent != "" {
-		spent = readSpent(s.Spent)
+		spent = max(spent, readSpent(s.Spent)) // a file it cannot read does not forget its own spend
 	}
 	if left := s.Total - spent; s.Total > 0 && left < s.Dollars {
 		return fmt.Sprintf("$%.2f left under --total-dollars, less than one builder's $%.2f cap", max(left, 0), s.Dollars)
