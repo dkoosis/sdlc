@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The engine names the one next step from the epic and its beads, the
@@ -189,7 +190,12 @@ esac`})
 	must(t, exec.Command("git", "init", "-q", repo).Run())
 	wd, _ := os.Getwd()
 	t.Chdir(repo)
-	fakeBin(t, bin, "gh", `case "$1 $2 $3 $4" in
+	// each gh call takes 0.4s and the wait is 1s: three calls fit only if each workflow has its own
+	wait := sourceWait
+	sourceWait = time.Second
+	t.Cleanup(func() { sourceWait = wait })
+	fakeBin(t, bin, "gh", `sleep 0.4
+case "$1 $2 $3 $4" in
 "run list --workflow check.yml") echo '[{"databaseId":41,"conclusion":"success"}]';;
 "run list --workflow audit.yml") echo '[{"databaseId":43,"conclusion":"failure"}]';;
 "run list --workflow pr.yml") echo '[{"databaseId":44,"conclusion":"failure"}]';;

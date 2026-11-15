@@ -265,10 +265,12 @@ func readThreads(ctx context.Context, prs []pr, benched map[string]bool) {
 // failed), or "" while each is green or when gh cannot say: a read that
 // fails stops nothing (epic sdlc-gtj, R31; NFR-6).
 func mainRed(ctx context.Context) string {
-	gh, cancel := context.WithTimeout(ctx, sourceWait)
-	defer cancel()
 	for _, wf := range redWatched(ctx) {
-		if job := workflowRed(gh, wf); job != "" {
+		// each workflow gets its own wait, so a red audit read third is still read
+		gh, cancel := context.WithTimeout(ctx, sourceWait)
+		job := workflowRed(gh, wf)
+		cancel()
+		if job != "" {
 			return job
 		}
 	}
