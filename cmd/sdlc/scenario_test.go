@@ -520,7 +520,7 @@ func TestScenarioBanner(t *testing.T) {
 		t.Errorf("a health run: want %q in both banners:\n%s", ran, got)
 	}
 	health := w.bd("create", healthEpic, "-t", "epic", "--silent")
-	var asks []string
+	asks := make([]string, 0, 3)
 	for _, name := range []string{"old-spike", "b", "c"} {
 		asks = append(asks, w.bd("create", name+": keep or delete? It holds 2 files that are not on GitHub", "--parent", health, "--labels", "needs-dk", "--silent"))
 		time.Sleep(10 * time.Millisecond) // the oldest is the first made
