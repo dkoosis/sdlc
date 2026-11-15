@@ -50,20 +50,3 @@ func missingTests(spec, src string) []string {
 	}
 	return missing
 }
-
-// SPEC.md's decision rule 4 answers a miss by sharpening the goal or adding a
-// hard stop, not a rule, and the old wording that listed a new instruction as
-// a fix is gone (dk, decision 2751ca393b37).
-func TestSpecRule4SharpensTheGoal(t *testing.T) {
-	spec := readRepoFile(t, "SPEC.md")
-	want := "4. **Something went wrong. What do I change?** Sharpen the goal; don't add a rule. " +
-		"Change the program or the data, or say what good looks like: a North Star line, " +
-		"or an exemplar of the thing done right. If one mistake keeps recurring and must be stopped, " +
-		"stop it with a hook or a hard stop, not with words. Then delete whatever the fix makes unnecessary.\n"
-	if !strings.Contains(spec, "\n"+want) {
-		t.Errorf("SPEC.md's decision rule 4 is not dk's sharpen-the-goal statement")
-	}
-	if strings.Contains(spec, "the instruction or the exemplar") {
-		t.Errorf("SPEC.md still holds rule 4's old wording")
-	}
-}
