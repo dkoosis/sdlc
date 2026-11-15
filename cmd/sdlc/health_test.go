@@ -89,7 +89,7 @@ dk/chores: skipped, 0 code lines changed on main in 7 days, under 100
 dk/nobeads: skipped, no beads to file findings in (150 code lines changed)
 dk/nomain: skipped, no main branch
 dk/quiet: skipped, 10 code lines changed on main in 7 days, under 100
-dk/web: skipped, 0 code lines changed on main in 7 days, under 100
+dk/web: skipped, not Go: lintbrush reviews Go only
 `
 	// pkg/c is the bot's, pkg/d a chore and b_gen.go generated; docs, go.sum, tests and testdata are not code; .golangci-rules is code but no package
 	if got, want := health("--dry-run"), skipped+`dk/app: active, 156 code lines changed; would run test-altitude (./pkg/a), test-effectiveness (./pkg/a), bug-audit pass 1 (./pkg/a ./pkg/b ./.)

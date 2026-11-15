@@ -275,10 +275,10 @@ func (h Health) week(ctx context.Context, dir string) (repoWeek, string) {
 	}
 	wk.beads = exists(filepath.Join(dir, ".beads"))
 	switch {
+	case !wk.goRepo:
+		return wk, "not Go: lintbrush reviews Go only"
 	case wk.lines < h.Lines:
 		return wk, fmt.Sprintf("%d code lines changed on main in %d days, under %d", wk.lines, h.Days, h.Lines)
-	case !wk.goRepo:
-		return wk, fmt.Sprintf("not Go (%d code lines changed): lintbrush reviews Go only", wk.lines)
 	case !wk.beads:
 		return wk, fmt.Sprintf("no beads to file findings in (%d code lines changed)", wk.lines)
 	}
