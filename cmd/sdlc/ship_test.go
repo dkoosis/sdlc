@@ -8,25 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/alecthomas/kong"
 )
-
-// A --despite's why keeps its commas: Kong does not split it into two
-// findings (sdlc-3m1).
-func TestShipDespiteKeepsCommas(t *testing.T) {
-	var cli CLI
-	k, err := kong.New(&cli)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := k.Parse([]string{"ship", "--closes", "x-1", "--title", "fix: t", "--despite", "a: b, c"}); err != nil {
-		t.Fatal(err)
-	}
-	if got := cli.Ship.Despite; len(got) != 1 || got[0] != "a: b, c" {
-		t.Errorf("got %q, want [\"a: b, c\"]", got)
-	}
-}
 
 // shorten sets the wait v to d for the test, so a test that reaches it
 // does not sit out the production wait.

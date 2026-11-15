@@ -86,6 +86,27 @@ func TestSuggestions(t *testing.T) {
 	}
 }
 
+// Any answer the model gives reads without a panic, and what it reads holds:
+// an unread answer gives no suggestions, and each suggestion has a path and
+// text.
+func FuzzSuggestions(f *testing.F) {
+	cut := `{"path":"a.go","line":3,"text":"cut it"}`
+	for _, s := range []string{cut + "\ndone", "Here:\n```\n" + cut + "\n```\ndone", "done", "", "Nothing to cut.", cut + "\n" + `{"path":"a.go",` + "\ndone"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, answer string) {
+		ss, ok := suggestions(answer)
+		if !ok && len(ss) > 0 {
+			t.Fatalf("unread answer gave %d suggestions", len(ss))
+		}
+		for _, s := range ss {
+			if s.Path == "" || s.Text == "" {
+				t.Fatalf("suggestion %+v lacks a path or text", s)
+			}
+		}
+	})
+}
+
 // The Simplify section is a line for each of haiku's suggestions,
 // prefixed by haiku, then the line --outcomes reads back (simplifyLine).
 func TestSimplifySection(t *testing.T) {
