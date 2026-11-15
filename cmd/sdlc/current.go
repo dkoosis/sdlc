@@ -162,7 +162,6 @@ func (h Health) current(ctx context.Context, out io.Writer, start time.Time) {
 	latest, err := latestGo(ctx, h.GoReleases)
 	if err != nil {
 		h.say(out, start, h.Root, "stay current: newest Go not read, only dependencies checked: "+err.Error())
-		latest = ""
 	}
 	repos, _ := h.repos()
 	for _, dir := range repos {
