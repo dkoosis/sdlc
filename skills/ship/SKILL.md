@@ -56,9 +56,10 @@ to it.
    the review prints a P1 or P2, or it judges a clause not met. Fix each
    in a commit, or ship again with
    `--despite '<finding title or the clause>: <why it stands>'` for each
-   you decline. When six or more ships queue on the machine's test lock,
-   ship with `--no-check` and let CI run `make check`; keep it for about
-   every third ship. A branch gets two pre-push reviews: a third ship pushes
+   you decline. A ship that finds another ship holding or waiting on the
+   machine's test lock skips `make check` by itself and leaves it to CI, when the repo's CI
+   runs it.
+   A branch gets two pre-push reviews: a third ship pushes
    without one, and the section lists each finding still open. The first ship made its commit: stage a fix and ship again
    with `--commit` and a new message, or without it to decline. Run again
    after more commits, it pushes them to the same PR. It adds the review's
