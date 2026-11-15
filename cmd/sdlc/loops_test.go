@@ -8,6 +8,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -126,7 +127,7 @@ func TestScenarioHealthLoops(t *testing.T) {
 }
 
 // TestScenarioHealthLoopsFailSafe: a ps that fails, rows it cannot parse and
-// a pid reused between the read and the stop stop nothing, and say why.
+// a pid reused between the read and the stop leave that loop alone, and say why.
 func TestScenarioHealthLoopsFailSafe(t *testing.T) {
 	good := loopTable()
 	for _, c := range []struct {
@@ -183,7 +184,7 @@ func TestHealthLoopsBanner(t *testing.T) {
 	line := golden(t, "banner-loops.golden")[0]
 	now := time.Date(2026, 11, 15, 11, 0, 0, 0, time.UTC)
 	say := func(n, m int) string {
-		return strings.NewReplacer("<n>", fmt.Sprint(n), "<m>", fmt.Sprint(m)).Replace(line)
+		return strings.NewReplacer("<n>", strconv.Itoa(n), "<m>", strconv.Itoa(m)).Replace(line)
 	}
 	if got := loopNote(now); got != "" {
 		t.Errorf("no check yet, banner said %q", got)
