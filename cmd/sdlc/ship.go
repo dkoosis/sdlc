@@ -35,7 +35,7 @@ type Ship struct {
 	Commit  string   `type:"existingfile" placeholder:"FILE" help:"A file holding a commit message: commit what is staged with it first."`
 	Closes  []string `required:"" help:"The beads the PR closes, or none."`
 	Title   string   `required:"" help:"The PR's title: the bead's title behind its type, as in 'feat: …'."`
-	NoCheck bool     `help:"Push without make check, and let CI run it: for when many ships queue on the machine's test lock."`
+	NoCheck bool     `help:"Push without make check, and let CI run it. A ship does this by itself when another ship holds or waits on the machine's test lock."`
 	Despite []string `sep:"none" help:"A finding of the review declined, as '<finding title>: <why it stands>', or an acceptance clause it judges not met, as '<the clause>: <why>', or 'tests: <why>' for a clause's test that passes on origin/main, or '<phrase>: <why>' for a phrase the project's terms avoid; once for each."`
 	vault   string   // where the project's terms are read (--vault)
 }
@@ -274,7 +274,9 @@ func withSection(body, section string) string {
 // result. A pass is recorded in the worktree's git dir; a check that failed,
 // was killed or left a record that cannot be written is not (sdlc-87t5). When
 // it fails it says so with the last 20 lines it printed, the failing
-// target's; the heavy lock's waiting lines go to out as they come.
+// target's; the heavy lock's waiting lines go to out as they come. A ship
+// that another ship is ahead of in the test lock's queue runs none and
+// leaves the check to CI.
 func makeCheck(ctx context.Context, out io.Writer, root string) error {
 	if _, err := os.Stat(filepath.Join(root, "Makefile")); errors.Is(err, fs.ErrNotExist) {
 		return nil // no Makefile, no make check
@@ -319,6 +321,16 @@ func makeCheck(ctx context.Context, out io.Writer, root string) error {
 		}
 		return fmt.Errorf("not shipped: make check did not pass at %s in the ship that was running it", short)
 	}
+	ahead, leave := queue()
+	defer leave()
+	if ahead > 0 {
+		verb := "ships wait"
+		if ahead == 1 {
+			verb = "ship waits"
+		}
+		fmt.Fprintf(out, "make check skipped: %d %s on the test lock; CI runs it\n", ahead, verb)
+		return nil
+	}
 	var got bytes.Buffer
 	cmd := exec.CommandContext(ctx, "make", "-C", root, "check")
 	cmd.Env = append(os.Environ(), "HEAVY_LOCK_STDERR=1") // the lock's waiting line comes here, not to a tty
@@ -335,6 +347,59 @@ func makeCheck(ctx context.Context, out io.Writer, root string) error {
 	}
 	_ = os.WriteFile(passed, []byte(head), 0o600)
 	return nil
+}
+
+// queue enters this ship in the machine's queue for the test lock, the
+// directory beside heavy-locked's lock, and says how many live ships entered
+// it before: those hold the lock or wait on it, so this ship's make check
+// would only wait behind them (sdlc-1dxc). leave takes the entry out. Each
+// entry is a file named by its ship's pid that holds the time it entered;
+// one whose pid is gone, or older than staleAfter, is cleared. Two ships
+// that enter at once are ordered by time, then pid, so one of them runs.
+// A queue that cannot be read or written counts nobody ahead.
+func queue() (ahead int, leave func()) {
+	dir := os.Getenv("HEAVY_LOCK_DIR")
+	if dir == "" {
+		cache, err := os.UserCacheDir()
+		if err != nil {
+			return 0, func() {}
+		}
+		dir = filepath.Join(cache, "dk-heavy.lock")
+	}
+	dir += ".ships"
+	me, at := os.Getpid(), time.Now().UnixNano()
+	mine := filepath.Join(dir, strconv.Itoa(me))
+	leave = func() { _ = os.Remove(mine) }
+	if os.MkdirAll(dir, 0o700) != nil {
+		return 0, func() {}
+	}
+	tmp := mine + ".new"
+	if os.WriteFile(tmp, []byte(strconv.FormatInt(at, 10)), 0o600) != nil || os.Rename(tmp, mine) != nil {
+		_ = os.Remove(tmp)
+		return 0, func() {}
+	}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil || pid == me {
+			continue
+		}
+		path := filepath.Join(dir, e.Name())
+		info, ierr := e.Info()
+		b, rerr := os.ReadFile(path)
+		then, perr := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+		if ierr != nil || rerr != nil || perr != nil {
+			continue // being written or removed as we look
+		}
+		if pid <= 0 || !alive(pid) || time.Since(info.ModTime()) > staleAfter {
+			_ = os.Remove(path)
+			continue
+		}
+		if then < at || then == at && pid < me {
+			ahead++
+		}
+	}
+	return ahead, leave
 }
 
 // staleAfter is how long a check's record may stand before a ship stops

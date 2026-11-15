@@ -365,7 +365,7 @@ Check: `TestBuildPrompt` and `TestSkillsCarryTheBoundaryRule` find the rule wher
 
 **R40.** A check MUST run as rarely as still catches its failure while it is cheap to trace, and MUST NOT run again on what has not changed since it last ran:
 
-- A builder or fixer, while it works, MUST run only the tests it writes, touches or sees fail; `sdlc ship`'s `make check` is the one full run before each push, and `--no-check` leaves it to CI when ships queue on the machine's test lock.
+- A builder or fixer, while it works, MUST run only the tests it writes, touches or sees fail; `sdlc ship`'s `make check` is the one full run before each push, and a ship that another ship is ahead of on the machine's test lock, holding it or waiting, MUST skip it, say so, and leave it to CI (`--no-check` does the same by hand).
 - CI MUST run the scenario tests daily on main and on demand, and MUST NOT run them on each PR: they take about 4 minutes, and a batch of PRs would pay that for each.
 - CI MUST cancel a run when a newer run of the same event and ref starts: only the newest head's result is read.
 - A later push MUST re-prove only what it changes: its pre-push review gets a scratch copy only by R26's last-read rule, and red before green runs only the clause tests it changes or no earlier ship judged (R29).

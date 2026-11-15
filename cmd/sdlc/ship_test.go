@@ -339,6 +339,36 @@ func TestScenarioShipChecksOncePerCommit(t *testing.T) {
 			})
 		}
 	})
+	t.Run("a second ship on the machine leaves the check to CI", func(t *testing.T) {
+		// a check holds while $WORLD/hold stands, so the first ship's waits
+		// for the second; a second worktree has its own check records
+		w, ship, runs, _ := branch(t, "check:\n\t@echo ran >> \"$$WORLD/checks\"; touch \"$$WORLD/started\"; while [ -f \"$$WORLD/hold\" ]; do sleep 0.1; done\n")
+		hold := w.dir + "/hold"
+		must(t, os.WriteFile(hold, nil, 0o644))
+		release := time.AfterFunc(time.Minute, func() { _ = os.Remove(hold) }) // a second check that ran ends
+		defer release.Stop()
+		w.git("worktree", "add", "-q", "-b", "second", w.dir+"/second")
+		done := make(chan error, 1)
+		var first string
+		go func() { var err error; first, err = ship(); done <- err }()
+		for range 600 {
+			if _, err := os.Stat(w.dir + "/started"); err == nil {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		out, err := w.run(w.dir+"/second", shape, sdlcBin, "ship", "--closes", "none", "--title", "feat: ship gates the push")
+		_ = os.Remove(hold)
+		if err != nil || runs() != 1 || !strings.Contains(out, "make check skipped: 1 ship waits on the test lock; CI runs it") {
+			t.Errorf("the second ship did not leave make check to CI: %v, %d runs\n%s", err, runs(), out)
+		}
+		if err := <-done; err != nil || strings.Contains(first, "make check skipped") {
+			t.Errorf("the first ship did not run its make check: %v\n%s", err, first)
+		}
+		if out, err := w.run(w.dir+"/second", shape, sdlcBin, "ship", "--closes", "none", "--title", "feat: ship gates the push"); err != nil || runs() != 2 {
+			t.Errorf("a ship alone on the machine did not run make check: %v, %d runs\n%s", err, runs(), out)
+		}
+	})
 	t.Run("the heavy lock's waiting line reaches the output", func(t *testing.T) {
 		_, ship, _, _ := branch(t, "check:\n\t@echo 'heavy-locked: waiting for pid 7 (/r: go test), held 3 min' >&2\n")
 		out, err := ship()
