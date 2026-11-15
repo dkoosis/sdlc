@@ -3693,6 +3693,16 @@ bd close `+bead+` >/dev/null`)
 	if !strings.Contains(got, "PRs in other repos unavailable: net/http: TLS handshake timeout; building from this repo's PRs alone") {
 		t.Errorf("the sweep did not say it built without the PRs in other repos:\n%s", got)
 	}
+	// a refusal, not a slow answer, still stops the build: the bead may be in review there
+	w.bd("reopen", bead)
+	w.bd("update", bead, "--assignee", "")
+	must(t, os.Remove(w.dir+"/built"))
+	must(t, os.Remove(w.dir+"/gh/elsewhere-slow"))
+	w.write("gh/elsewhere", "HTTP 502")
+	got, _ = w.sdlc("", "sweep")
+	if exists(w.dir+"/built") || !strings.Contains(got, "build stopped: PRs in other repos unavailable") {
+		t.Errorf("a failed read of the PRs in other repos did not stop the build:\n%s", got)
+	}
 }
 
 // When GitHub cannot list the open PRs, the sweep says the build stopped

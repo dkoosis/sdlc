@@ -84,8 +84,9 @@ func closeMergedBeads(ctx context.Context, id string) ([]string, error) {
 // one each. Given an id, it picks only from inScope's beads, and an epic's
 // id is the epic it builds; every bead still counts toward a busy epic. A
 // read of GitHub that gets no answer is tried again (retrySlow); when the
-// PRs in other repos still cannot be read, it says so on out and picks
-// from this repo's PRs alone, since few beads ship from another repo.
+// PRs in other repos still get no answer, it says so on out and picks
+// from this repo's PRs alone, since few beads ship from another repo; any
+// other failure of that read stops it.
 func sweepBead(ctx context.Context, out io.Writer, tried map[string]bool, id string) (b bead, ok bool, skipped []item, err error) {
 	bs, err := readBeads(ctx)
 	if err != nil {
@@ -108,7 +109,10 @@ func sweepBead(ctx context.Context, out io.Writer, tried map[string]bool, id str
 		return elsewhere, ""
 	}
 	elsewhere, note := readElsewhere()
-	if note = retrySlow(ctx, note, func() (n string) { elsewhere, n = readElsewhere(); return n }); note != "" {
+	switch note = retrySlow(ctx, note, func() (n string) { elsewhere, n = readElsewhere(); return n }); {
+	case note != "" && !slow(note): // a refusal would come again, and the bead may be in review there
+		return bead{}, false, nil, errors.New(note)
+	case note != "":
 		if err := write(out, note+"; building from this repo's PRs alone\n"); err != nil {
 			return bead{}, false, nil, err
 		}
