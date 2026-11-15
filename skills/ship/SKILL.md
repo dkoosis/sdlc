@@ -57,7 +57,8 @@ to it.
    in a commit, or ship again with
    `--despite '<finding title or the clause>: <why it stands>'` for each
    you decline. A ship that finds another ship holding or waiting on the
-   machine's test lock skips `make check` by itself and leaves it to CI.
+   machine's test lock skips `make check` by itself and leaves it to CI, when the repo's CI
+   runs it.
    A branch gets two pre-push reviews: a third ship pushes
    without one, and the section lists each finding still open. The first ship made its commit: stage a fix and ship again
    with `--commit` and a new message, or without it to decline. Run again

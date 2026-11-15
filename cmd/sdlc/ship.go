@@ -276,7 +276,7 @@ func withSection(body, section string) string {
 // it fails it says so with the last 20 lines it printed, the failing
 // target's; the heavy lock's waiting lines go to out as they come. A ship
 // that another ship is ahead of in the test lock's queue runs none and
-// leaves the check to CI.
+// leaves the check to CI, when the repo's CI runs make check.
 func makeCheck(ctx context.Context, out io.Writer, root string) error {
 	if _, err := os.Stat(filepath.Join(root, "Makefile")); errors.Is(err, fs.ErrNotExist) {
 		return nil // no Makefile, no make check
@@ -323,7 +323,7 @@ func makeCheck(ctx context.Context, out io.Writer, root string) error {
 	}
 	ahead, leave := queue()
 	defer leave()
-	if ahead > 0 {
+	if ahead > 0 && ciChecks(root) {
 		verb := "ships wait"
 		if ahead == 1 {
 			verb = "ship waits"
@@ -352,55 +352,94 @@ func makeCheck(ctx context.Context, out io.Writer, root string) error {
 // queue enters this ship in the machine's queue for the test lock, the
 // directory beside heavy-locked's lock, and says how many live ships entered
 // it before: those hold the lock or wait on it, so this ship's make check
-// would only wait behind them (sdlc-1dxc). leave takes the entry out. Each
-// entry is a file named by its ship's pid that holds the time it entered;
-// one whose pid is gone, or older than staleAfter, is cleared. Two ships
-// that enter at once are ordered by time, then pid, so one of them runs.
-// A queue that cannot be read or written counts nobody ahead.
+// would only wait behind them (sdlc-1dxc). leave takes the entry out. An
+// entry is a ticket, a file whose number is one past the highest it saw,
+// made with O_EXCL, so two ships never share a number and a lower one was
+// made first; it holds its ship's pid. A ticket whose pid is gone, or older
+// than staleAfter, is cleared; one still empty counts for a minute, being
+// written. A queue that cannot be read or written counts nobody ahead.
 func queue() (ahead int, leave func()) {
+	none := func() {}
 	dir := os.Getenv("HEAVY_LOCK_DIR")
 	if dir == "" {
 		cache, err := os.UserCacheDir()
 		if err != nil {
-			return 0, func() {}
+			return 0, none
 		}
 		dir = filepath.Join(cache, "dk-heavy.lock")
 	}
 	dir += ".ships"
-	me, at := os.Getpid(), time.Now().UnixNano()
-	mine := filepath.Join(dir, strconv.Itoa(me))
-	leave = func() { _ = os.Remove(mine) } //nolint:gosec // an entry in the heavy lock's queue, from the user's own env or cache dir
-	if os.MkdirAll(dir, 0o700) != nil {    //nolint:gosec // the queue's path is the heavy lock's, from the user's own env or cache dir
-		return 0, func() {}
+	if os.MkdirAll(dir, 0o700) != nil { //nolint:gosec // the queue's path is the heavy lock's, from the user's own env or cache dir
+		return 0, none
 	}
-	tmp := mine + ".new"
-	if os.WriteFile(tmp, []byte(strconv.FormatInt(at, 10)), 0o600) != nil || os.Rename(tmp, mine) != nil { //nolint:gosec // the queue's path is the heavy lock's, from the user's own env or cache dir
-		_ = os.Remove(tmp) //nolint:gosec // the queue's path is the heavy lock's, from the user's own env or cache dir
-		return 0, func() {}
+	tickets := func() map[int]string {
+		got := map[int]string{}
+		entries, _ := os.ReadDir(dir)
+		for _, e := range entries {
+			if n, err := strconv.Atoi(e.Name()); err == nil && n > 0 {
+				got[n] = filepath.Join(dir, e.Name())
+			}
+		}
+		return got
 	}
-	entries, _ := os.ReadDir(dir)
-	for _, e := range entries {
-		pid, err := strconv.Atoi(e.Name())
-		if err != nil || pid == me {
+	var mine int
+	var f *os.File
+	for range 100 { // a ship that takes the number first sends this one past it
+		mine = 1
+		for n := range tickets() {
+			mine = max(mine, n+1)
+		}
+		var err error
+		f, err = os.OpenFile(filepath.Join(dir, strconv.Itoa(mine)), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) //nolint:gosec // a ticket in the heavy lock's queue, from the user's own env or cache dir
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return 0, none
+		}
+	}
+	if f == nil {
+		return 0, none
+	}
+	path := f.Name()
+	_, werr := f.WriteString(strconv.Itoa(os.Getpid()))
+	if cerr := f.Close(); werr != nil || cerr != nil {
+		_ = os.Remove(path) //nolint:gosec // a ticket in the heavy lock's queue, from the user's own env or cache dir
+		return 0, none
+	}
+	for n, p := range tickets() {
+		if n >= mine {
 			continue
 		}
-		path := filepath.Join(dir, e.Name())
-		info, ierr := e.Info()
-		b, rerr := os.ReadFile(path) //nolint:gosec // an entry in the heavy lock's queue, from the user's own env or cache dir
-		then, perr := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
-		if ierr != nil || rerr != nil || perr != nil {
-			continue // being written or removed as we look
+		info, err := os.Stat(p)
+		if err != nil {
+			continue // taken out as we look
 		}
-		if pid <= 0 || !alive(pid) || time.Since(info.ModTime()) > staleAfter {
-			_ = os.Remove(path) //nolint:gosec // an entry in the heavy lock's queue, from the user's own env or cache dir
-			continue
-		}
-		if then < at || then == at && pid < me {
+		b, _ := os.ReadFile(p)
+		pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+		switch {
+		case time.Since(info.ModTime()) > staleAfter, err == nil && (pid <= 0 || !alive(pid)):
+			_ = os.Remove(p)
+		case err == nil || time.Since(info.ModTime()) < time.Minute:
 			ahead++
 		}
 	}
-	return ahead, leave
+	return ahead, func() { _ = os.Remove(path) } //nolint:gosec // a ticket in the heavy lock's queue, from the user's own env or cache dir
 }
+
+// ciChecks reports whether a CI workflow of the checkout at root runs make
+// check, so a ship that skips it leaves it to CI.
+func ciChecks(root string) bool {
+	files, _ := filepath.Glob(filepath.Join(root, ".github", "workflows", "*.y*ml"))
+	for _, f := range files {
+		if b, err := os.ReadFile(f); err == nil && runsCheck.Match(b) {
+			return true
+		}
+	}
+	return false
+}
+
+var runsCheck = regexp.MustCompile(`(?m)run:\s*make check\s*$`)
 
 // staleAfter is how long a check's record may stand before a ship stops
 // waiting on it.
