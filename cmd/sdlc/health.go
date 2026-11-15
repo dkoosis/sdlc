@@ -22,7 +22,7 @@ import (
 type Health struct {
 	Root       string  `default:"~/Projects" type:"path" help:"The folder whose */* git repos are reviewed; a *-wt* folder is a worktree copy and is skipped."`
 	Days       int     `default:"7" help:"How many days of main's history count."`
-	Lines      int     `default:"100" help:"The fewest code lines changed on main in --days for a repo to be reviewed. Markdown, docs/, .beads/, testdata/, generated files, lockfiles and bots' commits do not count."`
+	Lines      int     `default:"100" help:"The fewest code lines changed on main in --days for a repo to be reviewed. Only non-test Go source counts: not tests, config, scripts, docs/, .beads/, testdata/, generated files, or the commits of bots and of chore, ci, build, docs, style and test."`
 	Dollars    float64 `default:"30" help:"The most the whole run may spend, in dollars: it stops before a review when less than $1 is left."`
 	RunDollars float64 `default:"5" help:"The most one review may spend, in dollars."`
 	Arete      float64 `name:"arete-dollars" default:"10" help:"The most one arete review, run once per 28 days a repo, may spend, in dollars."`
@@ -42,12 +42,6 @@ const auditPkgs = 8
 // clock change, still finds it due on the 28th day.
 const areteEvery = 28 * 24 * time.Hour
 
-// codeExt is the extensions whose lines count as code; a lockfile or a
-// config file has none of them.
-var codeExt = map[string]bool{".go": true, ".py": true, ".ts": true, ".tsx": true, ".js": true, ".jsx": true, ".mjs": true,
-	".rs": true, ".sh": true, ".bash": true, ".swift": true, ".rb": true, ".java": true, ".kt": true, ".c": true, ".h": true,
-	".cc": true, ".cpp": true, ".lua": true, ".sql": true, ".css": true, ".html": true, ".vue": true, ".svelte": true}
-
 // countsAsCode reports whether a changed line in path counts toward --lines.
 func countsAsCode(path string) bool {
 	for seg := range strings.SplitSeq(filepath.Dir(path), "/") {
@@ -62,7 +56,21 @@ func countsAsCode(path string) bool {
 			return false
 		}
 	}
-	return codeExt[filepath.Ext(base)] && !strings.HasPrefix(base, "zz_generated")
+	return strings.HasSuffix(base, ".go") && !strings.HasSuffix(base, "_test.go") && !strings.HasPrefix(base, "zz_generated")
+}
+
+// chores is the conventional-commit types that are upkeep, not change to the
+// code: a repo with only these commits stays quiet.
+var chores = map[string]bool{"chore": true, "ci": true, "build": true, "docs": true, "style": true, "test": true}
+
+// isChore reports whether a commit subject's conventional-commit type is one of chores.
+func isChore(subject string) bool {
+	typ, _, ok := strings.Cut(subject, ":")
+	if !ok {
+		return false
+	}
+	typ, _, _ = strings.Cut(typ, "(")
+	return chores[strings.ToLower(strings.TrimSuffix(strings.TrimSpace(typ), "!"))]
 }
 
 // repoWeek is what a repo's main did in the window.
@@ -222,7 +230,7 @@ func (h Health) week(ctx context.Context, dir string) (repoWeek, string) {
 	if wk.ref == "" {
 		return wk, "no main branch"
 	}
-	log, err := commandIn(ctx, dir, "git", "log", wk.ref, "--since="+strconv.Itoa(h.Days)+".days", "--no-merges", "--numstat", "--format=@%an <%ae>")
+	log, err := commandIn(ctx, dir, "git", "log", wk.ref, "--since="+strconv.Itoa(h.Days)+".days", "--no-merges", "--numstat", "--format=@%an <%ae>%x09%s")
 	if err != nil {
 		return wk, "git log failed: " + err.Error()
 	}
@@ -232,10 +240,11 @@ func (h Health) week(ctx context.Context, dir string) (repoWeek, string) {
 	for l := range strings.SplitSeq(gen, "\n") {
 		generated[strings.TrimPrefix(l, wk.ref+":")] = true
 	}
-	bot := false
+	bot := false // the commit being read is a bot's or a chore, so its files do not count
 	for line := range strings.SplitSeq(log, "\n") {
-		if author, ok := strings.CutPrefix(line, "@"); ok {
-			bot = strings.Contains(author, "[bot]")
+		if head, ok := strings.CutPrefix(line, "@"); ok {
+			author, subject, _ := strings.Cut(head, "\t")
+			bot = strings.Contains(author, "[bot]") || isChore(subject)
 			continue
 		}
 		f := strings.SplitN(line, "\t", 3)
@@ -266,10 +275,10 @@ func (h Health) week(ctx context.Context, dir string) (repoWeek, string) {
 	}
 	wk.beads = exists(filepath.Join(dir, ".beads"))
 	switch {
+	case !wk.goRepo:
+		return wk, "not Go: lintbrush reviews Go only"
 	case wk.lines < h.Lines:
 		return wk, fmt.Sprintf("%d code lines changed on main in %d days, under %d", wk.lines, h.Days, h.Lines)
-	case !wk.goRepo:
-		return wk, fmt.Sprintf("not Go (%d code lines changed): lintbrush reviews Go only", wk.lines)
 	case !wk.beads:
 		return wk, fmt.Sprintf("no beads to file findings in (%d code lines changed)", wk.lines)
 	}
