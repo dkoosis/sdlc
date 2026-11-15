@@ -168,7 +168,11 @@ func TestScenariosRunDailyNotOnPRs(t *testing.T) {
 	}
 	_, after, ok := strings.Cut(string(b), "- run: make audit")
 	cond, _, _ := strings.Cut(after, "\n      - ")
-	if !ok || !strings.HasSuffix(strings.TrimSpace(cond), "if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'") {
+	// The condition may also gate on the skip-unchanged step's output.
+	cond = strings.TrimSpace(cond)
+	if !ok || strings.Contains(cond, "'push'") || strings.Contains(cond, "'pull_request'") ||
+		!strings.Contains(cond, "if: github.event_name == ") ||
+		!strings.Contains(cond, "'schedule'") || !strings.Contains(cond, "'workflow_dispatch'") {
 		t.Errorf("check.yml runs make audit on more than the schedule and by hand:\n%s", cond)
 	}
 	if !strings.Contains(string(b), "group: check-${{ github.event_name }}-${{ github.ref }}\n  cancel-in-progress: true") {
