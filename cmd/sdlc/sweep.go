@@ -235,7 +235,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			}
 			continue
 		}
-		b, ok, skipped, err := sweepBead(ctx, tried, s.ID)
+		b, ok, skipped, err := sweepBead(ctx, out, tried, s.ID)
 		if err != nil {
 			return s.stop(out, "", "build stopped: "+err.Error())
 		}
