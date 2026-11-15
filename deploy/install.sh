@@ -1,14 +1,16 @@
 #!/bin/bash
-# install.sh loads sdlc's weekly launchd job on this Mac:
-#   com.dk.sdlc-health  Sundays at 22:00, sdlc health reviews each repo whose main changed
-# It fills the plist and (re)loads it with launchctl. Run it again after the plist changes.
+# install.sh loads sdlc's launchd jobs on this Mac:
+#   com.dk.sdlc-health        Sundays at 22:00, sdlc health reviews each repo whose main changed
+#   com.dk.sdlc-health-loops  every 15 min, sdlc health --loops stops the loops agents left waiting
+# It fills each plist and (re)loads it with launchctl. Run it again after a plist changes.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-label=com.dk.sdlc-health
-plist="$HOME/Library/LaunchAgents/$label.plist"
 mkdir -p "$HOME/.local/state/sdlc/health" "$HOME/Library/LaunchAgents"
-sed "s|@HOME@|$HOME|g" "$here/$label.plist" >"$plist"
-plutil -lint -s "$plist"
-launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
-launchctl bootstrap "gui/$(id -u)" "$plist"
-echo "✓ $label loaded: Sundays at 22:00; log ~/.local/state/sdlc/health/launchd.log"
+for label in com.dk.sdlc-health com.dk.sdlc-health-loops; do
+	plist="$HOME/Library/LaunchAgents/$label.plist"
+	sed "s|@HOME@|$HOME|g" "$here/$label.plist" >"$plist"
+	plutil -lint -s "$plist"
+	launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
+	launchctl bootstrap "gui/$(id -u)" "$plist"
+	echo "✓ $label loaded; log ~/.local/state/sdlc/health/launchd.log"
+done

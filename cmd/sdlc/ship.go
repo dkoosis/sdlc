@@ -142,10 +142,11 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		}
 	}
 	var clauses []string
-	var loose strings.Builder
+	var loose, words strings.Builder
 	for ic := range judge {
 		c := &judge[ic]
 		clauses = append(clauses, acceptance(*c)...)
+		words.WriteString(linesDkReads(*c))
 		for _, l := range unquoted(ctx, *c) {
 			if _, ok := s.declined(l); !ok {
 				fmt.Fprintf(&loose, "%s\n", l)
@@ -156,7 +157,7 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		_ = write(out, loose.String())
 		return errors.New("not shipped: a golden file adds a line its bead does not quote: quote it on the bead for dk's yes, or ship again with --despite '<path>: <line>: <why it stands>'")
 	}
-	section, reviewed, refused, capped := s.review(ctx, branch, clauses)
+	section, reviewed, refused, capped := s.review(ctx, branch, clauses, words.String())
 	if refused {
 		_ = write(out, reviewed)
 		return errors.New("not shipped: fix each in a commit, or ship again with --despite '<finding title or clause>: <why it stands>' for each you decline")
@@ -577,17 +578,20 @@ func withCloses(text string, closes []bead) string {
 	return b.String()
 }
 
-// goldenLine finds a bead's golden file in its acceptance criteria,
-// "Golden: `<path>`", the repo's file that pins its user-facing lines (R44).
+// goldenLine finds a bead's golden file, "Golden: `<path>`", the repo's
+// file that pins the lines a person reads (R44): in its body's Lines dk
+// reads section, or, on a bead filed before that section, its acceptance
+// criteria.
 var goldenLine = regexp.MustCompile("(?m)^[ \t]*(?:[-*] )?Golden: *`?([^`\n]*[^`\n \t])`?[ \t]*$")
 
 // unquoted is each line the branch adds to b's golden file, a path from the
-// repo's root, that b's acceptance criteria do not quote whole, in double
-// quotes, as "<path>: <line>", and a golden file missing at HEAD, or whose
-// diff fails, as "<path>: <why>".
+// repo's root, that b's body and acceptance criteria do not quote whole, in
+// double quotes, as "<path>: <line>", and a golden file missing at HEAD, or
+// whose diff fails, as "<path>: <why>".
 func unquoted(ctx context.Context, b bead) []string {
 	var out []string
-	for _, m := range goldenLine.FindAllStringSubmatch(b.Acceptance, -1) {
+	said := b.Description + "\n" + b.Acceptance
+	for _, m := range goldenLine.FindAllStringSubmatch(said, -1) {
 		if _, err := command(ctx, "git", "cat-file", "-e", "HEAD:"+m[1]); err != nil {
 			out = append(out, m[1]+": no such file at HEAD")
 			continue
@@ -601,12 +605,26 @@ func unquoted(ctx context.Context, b bead) []string {
 		for line := range strings.Lines(hunks) {
 			raw := strings.TrimRight(strings.TrimPrefix(line, "+"), "\r\n") // a quote may keep the line's indent
 			text := strings.TrimSpace(raw)
-			if strings.HasPrefix(line, "+") && text != "" && !strings.Contains(b.Acceptance, `"`+text+`"`) && !strings.Contains(b.Acceptance, `"`+raw+`"`) {
+			if strings.HasPrefix(line, "+") && text != "" && !strings.Contains(said, `"`+text+`"`) && !strings.Contains(said, `"`+raw+`"`) {
 				out = append(out, m[1]+": "+text)
 			}
 		}
 	}
 	return out
+}
+
+// linesDkReads is the section of b's body headed "## Lines dk reads": the
+// lines a person reads that b's change adds or alters, quoted, and the
+// Golden line that pins them; "" when b's body has none.
+func linesDkReads(b bead) string {
+	_, rest, ok := strings.Cut("\n"+b.Description, "\n## Lines dk reads\n")
+	if !ok {
+		return ""
+	}
+	if i := strings.Index(rest, "\n## "); i >= 0 {
+		rest = rest[:i]
+	}
+	return b.ID + ":\n" + strings.TrimSpace(rest) + "\n"
 }
 
 // acceptance is b's acceptance clauses, one a line, each without its list
