@@ -37,10 +37,10 @@ func (s Sweep) builder(ctx context.Context) ([]string, error) {
 }
 
 // sdlcOnly is the --settings a headless claude starts with: sdlc's own
-// plugins only, and with --strict-mcp-config no MCP servers. The others'
+// plugins only, and those whose id starts with one of also, and with --strict-mcp-config no MCP servers. The others'
 // hooks and skills cost it some 8k tokens it does not use (sdlc-fq8). When
 // it cannot read the plugin list, it says so, and no claude starts with them all.
-func sdlcOnly(ctx context.Context) (string, error) {
+func sdlcOnly(ctx context.Context, also ...string) (string, error) {
 	cwd, _ := os.Getwd()
 	have, err := installedPlugins(ctx, cwd)
 	if err != nil {
@@ -48,7 +48,7 @@ func sdlcOnly(ctx context.Context) (string, error) {
 	}
 	off := map[string]bool{}
 	for id, p := range have {
-		if p.Enabled && !strings.HasSuffix(id, "@sdlc") {
+		if p.Enabled && !strings.HasSuffix(id, "@sdlc") && !slices.ContainsFunc(also, func(a string) bool { return strings.HasPrefix(id, a) }) {
 			off[id] = false
 		}
 	}
