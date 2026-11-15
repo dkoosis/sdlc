@@ -37,6 +37,9 @@ type Sweep struct {
 	// Total is how sdlc health keeps the sweep Bruce runs within its own
 	// --dollars: it hands the cap down in the environment (sdlc-6oce.9).
 	Total float64 `name:"total-dollars" env:"SDLC_SWEEP_TOTAL_DOLLARS" help:"The most the whole sweep's builders may spend, in dollars; 0, no cap. It starts no builder once less than --dollars is left under it."`
+	// Spent is the file Bruce's sweeps share the cap through: he starts the
+	// sweep again on time's up, and each new one must not get the cap anew.
+	Spent string `name:"total-spent" env:"SDLC_SWEEP_TOTAL_SPENT" hidden:"" help:"A file holding what the sweeps under one --total-dollars have spent; each adds its own."`
 	// Replay is a replay's own limit: it runs after its builder, so a
 	// measurement of ~40 minutes neither shares nor lengthens the build's
 	// (sdlc-e5w7; dk declined an hour for the build).
@@ -67,6 +70,7 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	s.status = newProgress(ctx)
+	s.status.ledger = s.Spent
 	s.end, s.full = time.Now().Add(s.T), min(s.Minutes, s.T.Minutes())
 	rounds := s.status.Rounds
 	var only map[int]bool // every PR, for a sweep with no id
@@ -388,9 +392,15 @@ var errLeft = errors.New("the builder left uncommitted changes")
 // stop prints the sweep's last line, its closing reason after head, and
 // keeps that line as how the sweep ended.
 // overTotal says why no builder may start: less than one builder's cap is
-// left under --total-dollars. It is "" when one may, or there is no cap.
+// left under --total-dollars, of what this sweep spent or, given
+// --total-spent, what every sweep sharing its file did. It is "" when one
+// may, or there is no cap.
 func (s Sweep) overTotal() string {
-	if left := s.Total - s.status.Spent; s.Total > 0 && left < s.Dollars {
+	spent := s.status.Spent
+	if s.Spent != "" {
+		spent = readSpent(s.Spent)
+	}
+	if left := s.Total - spent; s.Total > 0 && left < s.Dollars {
 		return fmt.Sprintf("$%.2f left under --total-dollars, less than one builder's $%.2f cap", max(left, 0), s.Dollars)
 	}
 	return ""

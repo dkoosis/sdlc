@@ -17,13 +17,13 @@ import (
 // healthClaude stands in for claude: lintbrush is installed in the world,
 // and a review, or Bruce, answers from $WORLD/answers/<review>, costing $1,
 // and logs its argv, its review and the directory it ran in; Bruce logs the
-// whole-run cap his sweep is handed, and his sweep ends having spent $2.
+// whole-run cap his sweeps are handed, and they spend $2 of it.
 const healthClaude = `case "$*" in plugin*--json) printf '[{"id":"lintbrush@cc-plugins","version":"1","enabled":true,"installPath":"%s/lintbrush","scope":"user"}]' "$WORLD"; exit;; plugin*) exit;; esac
 p=$(cat); echo "$*" >> "$WORLD/claude.argv"
 case "$p" in *test-altitude.md*) r=altitude;; *test-effectiveness.md*) r=effectiveness;; *pass1-correctness.md*) r=pass1;; *arete*) r=arete;; "/sdlc:bruce "*) r=bruce;; esac
 echo "$r $PWD" >> "$WORLD/claude.runs"
 [ "$r" = bruce ] && echo "${SDLC_SWEEP_TOTAL_DOLLARS:-none}" >> "$WORLD/bruce.cap"
-[ "$r" = bruce ] && mkdir -p "$XDG_STATE_HOME/sdlc/sweep" && printf '{"pid":1,"spent":2,"ended":"done"}' > "$XDG_STATE_HOME/sdlc/sweep/$(git rev-parse --path-format=absolute --git-common-dir | tr / %).json" # his sweep's builders spent $2
+[ "$r" = bruce ] && printf 2 > "$SDLC_SWEEP_TOTAL_SPENT" # his sweeps' builders spent $2
 jq -cn --arg a "$(cat "$WORLD/answers/$r" 2>/dev/null || echo '{"findings":[]}')" '{type:"result",result:("Done.\n"+$a),total_cost_usd:1}'`
 
 // healthGh stands in for gh: a repo's PRs are $WORLD/gh/prs-<its folder>.

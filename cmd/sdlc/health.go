@@ -314,27 +314,29 @@ func (h Health) startBruce(ctx context.Context, wk repoWeek, start time.Time, sp
 	defer func() { _ = f.Close() }()
 	prompt := "/sdlc:bruce " + epic
 	_, _ = fmt.Fprintf(f, "%s: started %q in %s: %s\n", start.Format(time.RFC3339), prompt, wk.dir, strings.Join(argv, " ")) // what was started, and where
-	// his sweep's builders spend outside his own cap, so it gets what is left
-	// under --dollars once his is kept; the env reaches it through him
+	// his sweeps' builders spend outside his own cap, so they share what is
+	// left under --dollars once his is kept, through one file each adds its
+	// spend to; the env reaches each sweep he starts through him
+	ledger := log + ".spent"
 	total := strconv.FormatFloat(h.Dollars-*spent-h.Bruce, 'f', -1, 64) // unrounded: 0.001 must not read as 0
-	if err := os.Setenv("SDLC_SWEEP_TOTAL_DOLLARS", total); err != nil {
+	if err := os.WriteFile(ledger, []byte("0"), 0o644); err != nil {
 		return "Bruce not started on " + epic + ": " + err.Error()
 	}
-	defer func() { _ = os.Unsetenv("SDLC_SWEEP_TOTAL_DOLLARS") }()
+	for k, v := range map[string]string{"SDLC_SWEEP_TOTAL_DOLLARS": total, "SDLC_SWEEP_TOTAL_SPENT": ledger} {
+		if err := os.Setenv(k, v); err != nil {
+			return "Bruce not started on " + epic + ": " + err.Error()
+		}
+		defer func() { _ = os.Unsetenv(k) }()
+	}
 	run, cancel := context.WithTimeout(ctx, bruceHours*time.Hour)
 	defer cancel()
-	began := time.Now()
 	_, _, cost, err := headless(run, wk.dir, argv, prompt, f, io.Discard)
 	if cost == 0 {
 		cost = usageCost(log)
 	}
-	// The builders of the sweep Bruce runs spend outside his cap, under the
-	// whole-run cap handed to it: what they spent counts in his cost and
-	// toward --dollars.
-	var sw progress
-	if fi, statErr := os.Stat(sweepStatus(common)); statErr == nil && fi.ModTime().After(began) && readJSON(sweepStatus(common), &sw) == nil {
-		cost += sw.Spent
-	}
+	// what the builders of every sweep he ran spent counts in his cost and
+	// toward --dollars
+	cost += readSpent(ledger)
 	*spent += cost
 	if err != nil {
 		return fmt.Sprintf("Bruce started on %s, failed (%v), see %s ($%.2f)", epic, err, log, cost)
