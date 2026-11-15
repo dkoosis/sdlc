@@ -3,18 +3,17 @@
 **Why this one:** it is written for Claude and nothing else. The Goal says
 what is true when it is done and which epic it serves; `North Star
 measure:` names what it moves; `Not:` names the sibling that does the
-rest; each Given is a fact the repo did not state; each acceptance clause
-names what is seen and the measure it moves. It shipped as sdlc PR 226 without
-a question back to dk.
+rest; `Source:` says whose decision it is; each Given is a fact the repo
+did not state; each acceptance criterion is one plain sentence naming what
+anyone will see. It shipped as sdlc PR 226 without a question back to dk.
 
 *Source: sdlc bead sdlc-4na.1, recast to the shape of R22 on 2026-10-18
 (decision cd3e1d8d4f05: the body is for Claude, the title for dk): its
-What bullets became Givens, and its fields stand one a line. The
-acceptance criteria are quoted with the old shape's two body lines named
-without their colons. The Fails safe clause was added on 2026-10-24
-(sdlc-5xm): the backfill writes to bd. Each clause's "so that" was added
-on 2026-11-03 (sdlc-7kzn), and its `Meets:` line dropped the same day
-(sdlc-lc07.2).*
+What bullets became Givens, and its fields stand one a line. The Fails
+safe criterion was added on 2026-10-24 (sdlc-5xm): the backfill writes to
+bd. On 2026-11-15 each criterion lost the "so that" and the source it had
+carried since 2026-11-03: the why is the Goal's, said once, and the source
+is one field.*
 
 ## How to iterate toward this
 
@@ -23,12 +22,29 @@ on 2026-11-03 (sdlc-7kzn), and its `Meets:` line dropped the same day
 2. **Move every guess into Givens.** Read the body as a stranger: each
    fact you would need that the repo does not state is a bullet. None, no
    heading.
-3. **Every clause names what is seen and fails while the feature is off.**
-   A grep that finds nothing, a test that is red today; never "X works".
-   It ends in "so that …", naming the North Star measure it moves.
+3. **Each criterion is a sentence a builder can check.** A grep that finds
+   nothing, a test that is red today; never "X works". One thing a line,
+   and nothing about why: the Goal says that.
 4. **Say how it fails safe.** Work that writes a file or a store gets one
-   clause starting `Fails safe:`: what a failed run leaves, tested over one
+   criterion starting `Fails safe:`: what a failed run leaves, shown by one
    table of failure inputs.
+5. **Write the lines a person reads on their own,** for that person, and
+   let a fresh subagent paraphrase them before dk sees them. This bead
+   adds none; sdlc-6oce.8's section, in its body after the Givens, reads:
+
+       ## Lines dk reads
+
+       Health prints one line for each loop it stops:
+
+       - "Stopped a loop waiting on pid 55584: that job finished."
+       - "Stopped a loop waiting on /tmp/cache-ship.out: its session closed."
+       - "Stopped a duplicate loop waiting on the checks of PR #612."
+
+       Golden: `cmd/sdlc/testdata/health-loop-stops.golden`
+
+   Its criterion points at them and does not quote them again: "For each
+   loop it stops, health prints the matching line from Lines dk reads,
+   naming what the loop waited on."
 
 Then hand the bead alone to a fresh session. It should write the tests
 without asking what the plan was.
@@ -45,6 +61,8 @@ North Star measure: rework.
 
 Not: removing the charter line from the epic template or recipes (sibling "task, epic and bug recipes write terse beads for Claude"); editing existing epic bodies.
 
+Source: dk: 64b6e48bae96 (the epic's charter).
+
 ## Givens
 
 - bd 1.3: `bd create --metadata '{"k":"v"}'`; `bd update --set-metadata k=v`. Metadata values may be any JSON; read `charter` as a string.
@@ -59,9 +77,11 @@ Not: removing the charter line from the epic template or recipes (sibling "task,
 
 ## Acceptance Criteria
 
-A grep for the Charter line and the Spec line over cmd/sdlc/*.go finds nothing outside tests, so that rework falls: no word in a body steers the engine.
-A scenario test shows the banner naming /sdlc:task for an epic with metadata charter and no Charter line, and /sdlc:charter for one whose body has a Charter line but no metadata, so that dk's attention is spared: no one restates the work.
-A next test shows the learn step names opening the epic's requirements as a PR to SPEC.md, for an epic whose body has no Spec line, so that size stays flat: SPEC.md gains each epic's rules.
-grep -n 'func asks' cmd/sdlc/*.go finds nothing, and a next test shows an epic whose last comment ends in ? gets the step it would get with no comment, so that rework falls: a comment cannot steer the next step.
-The PR lists each epic it backfilled, by repo, with its charter id, so that dk's attention is spared: he checks a list, not each repo.
-Fails safe: the backfill never replaces an epic's charter metadata; one table test over an epic with a charter, one with none and one whose body names no nug shows each left as it was or given the named charter, so that rework falls: no charter is lost.
+A grep for the Charter line and the Spec line over cmd/sdlc/*.go finds nothing outside tests.
+A scenario test shows the banner naming /sdlc:task for an epic with metadata charter and no Charter line, and /sdlc:charter for one whose body has a Charter line but no metadata.
+A next test shows the learn step says to open the epic's requirements as a PR to SPEC.md, for an epic whose body has no Spec line.
+grep -n 'func asks' cmd/sdlc/*.go finds nothing.
+A next test shows an epic whose last comment ends in ? gets the step it would get with no comment.
+The PR lists each epic it backfilled, by repo, with its charter id.
+Fails safe: the backfill never replaces an epic's charter. A table test over an epic with a charter, one with none and one whose body names no nug shows each kept as it was or given the named charter.
+

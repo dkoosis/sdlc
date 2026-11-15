@@ -22,7 +22,7 @@ Target: <!-- the measure's value when the epic is done, against today's, and the
 
 ## Acceptance Criteria
 
-<!-- What can be checked when every child is closed. Each line names something seen: a file, a command's output, a test; and ends in a short "so that …" naming the North Star measure it moves. bd lint requires this heading. -->
+<!-- What can be checked when every child is closed: one plain sentence a line, each naming something seen, such as a file, a command's output or a test. The why is the Goal's. bd lint requires this heading. -->
 
 -
 
