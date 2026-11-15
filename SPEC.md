@@ -439,7 +439,7 @@ Check: `TestSkillsCarryBruce`.
 
 **R56.** `sdlc health`, run each week by launchd (`deploy/`), MUST give lintbrush's judgment reviews to each git repo under `~/Projects/*/*` whose main changed, and to no other (source: mine, from dk's brief for a weekly repo-health job):
 
-- A repo is active when main's commits of the last 7 days change 100 lines of non-test Go source or more (`--lines`). Tests, go.mod, YAML, Makefiles, scripts, Markdown, `docs/`, `.beads/`, `testdata/`, generated files, bots' commits and commits whose conventional-commit type is chore, ci, build, docs, style or test do not count. A `*-wt*` folder, a repo with no main, one under the line count, one not Go (lintbrush reviews Go only) and one with no beads each print one line saying it was skipped and why.
+- A repo is active when main's commits of the last 7 days change 100 lines of non-test Go source or more (`--lines`). Tests, go.mod, YAML, Makefiles, scripts, Markdown, `docs/`, `.beads/`, `testdata/`, generated files, bots' commits and commits whose conventional-commit type is chore, ci, build, docs, style or test do not count. A `*-wt*` folder (cleared by R58), a repo with no main, one under the line count, one not Go (lintbrush reviews Go only) and one with no beads each print one line saying it was skipped and why.
 - In a scratch worktree of main, it MUST run, each as one headless claude with its own budget and Edit and Write denied: test-altitude and test-effectiveness on the three most-changed packages with tests, pass 1 of the bug audit on the most-changed packages, and arete at most once per 28 days a repo, after every repo's weekly reviews. The repo reviewed longest ago goes first. A state file, written by rename, holds the dates.
 - It MUST stop before a review when less than $1 of `--dollars` ($30) is left, and say so.
 - It MUST file each P1 and P2 finding as a bead under the repo's open epic "Repo health: weekly review findings land", made when missing, and MUST NOT file one whose title an open bead has; one that needs dk's choice is labelled `needs-dk`. The job edits no code.
@@ -460,6 +460,17 @@ Check: `TestScenarioHealth`.
 So that: "dk's attention": a repo never falls behind on Go or its dependencies for want of a person to bump it, and one it cannot bump leaves a bead instead of a silent gap.
 
 Check: `TestScenarioStayCurrent`.
+
+**R58.** `sdlc health` MUST also clear, in every git repo under `~/Projects/*/*`, changed or not, the clutter whose work is already on GitHub, and MUST keep and ask dk about the rest (source: mine, from sdlc-6oce.1):
+
+- It clears worktrees and local branches as `tidy` does, never switching the checked-out branch; a worktree whose branch has an open PR, or no merged or closed PR and an upstream still there, may be in use and stays. It deletes an origin branch whose PR merged or closed, with none open, that holds no commit main lacks, but not one an open PR is based on. It drops a stash whose changes are already in origin/main, the origin branch it was made on, or a merged PR of that branch. It removes a `*-wt*` clone with no uncommitted change, stash, worktree or commit off GitHub, and a folder under the root, or under one of its folders, that is no repo and holds no file (a `.DS_Store` is none).
+- A worktree, stash, clone or folder that holds work not on GitHub stays, and one needs-dk bead under the repo's health epic, "<name>: keep or delete? It holds N files that are not on GitHub", asks dk about it; a folder's goes in the repo `sdlc health` runs from. An item a bead, open or closed, has already asked about is not asked again, though its count changed. An ignored file, such as a `.env`, is work not on GitHub, but an ignored folder, such as `.bin/` or `node_modules/`, is build output and is not; a closed PR ships nothing, only a merged one does.
+- With no origin, a failed fetch or no PR list it touches nothing in that repo; a locked worktree and a delete the remote refuses stay, and the line says why. It spends no model tokens.
+- Each repo's line, "cleared 3 worktrees, 2 branches, 1 stash and 1 folder; kept 1 with work not on GitHub", a zero count left out, goes to the health log. `--dry-run` names what would be cleared and kept and removes nothing.
+
+So that: "dk's attention": dk clears no clutter himself, and is asked only where work could be lost.
+
+Check: `TestScenarioHealth`, `TestScenarioHealthFailsSafe`.
 
 
 **R30.** `sdlc --outcomes` MUST count as a fix every merged PR whose title's type is fix, as well as one that closes a bug bead, and blame it on the merged PRs that touched its lines within 30 days before it.
