@@ -2863,6 +2863,7 @@ case "$p" in "Check epic"*) echo "$p" > "$WORLD/check-prompt"; echo >> "$WORLD/c
 // $WORLD/flags; as the checker it counts its run and closes the epic; as a
 // builder it keeps the bead it was given.
 func wordsWorld(t *testing.T, voice string, golden bool) (w *world, epic, id string) {
+	t.Helper()
 	w = newWorld(t)
 	epic, id = w.epic()
 	if golden {
