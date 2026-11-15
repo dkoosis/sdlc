@@ -2184,10 +2184,11 @@ func TestScenarioShipKnowsAFinding(t *testing.T) {
 			t.Fatalf("a declined X stopped the push: %v\n%s", err, got)
 		}
 		readAnswers(w, 0.12, strings.Replace(a, `"X"`, `"X reworded"`, 1))
-		if got, err := ship(w, bead, "X: it stands"); err != nil {
+		// The why holds a comma: kong must not split it into two despites.
+		if got, err := ship(w, bead, "X: it stands, by design"); err != nil {
 			t.Fatalf("the --despite on X did not decline 'X reworded' at a.go:10: %v\n%s", err, got)
 		}
-		if got := section(w); !strings.Contains(got, "- declined P2 a.go:10 X reworded: it stands\n") {
+		if got := section(w); !strings.Contains(got, "- declined P2 a.go:10 X reworded: it stands, by design\n") {
 			t.Errorf("the body lacks the reworded finding declined:\n%s", got)
 		}
 	})
