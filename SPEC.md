@@ -243,15 +243,16 @@ Check: `TestScenarioBannerAsideForAgent` and `TestScenarioBannerFromPage`.
 **R14.** `sdlc merge <pr>`, when called, MUST merge the PR only when it is ready, and then finish what the merge closes:
 
 - It MUST merge only if CI is green, the PR has every commit on main, the review its rating calls for is done (R16), and every review finding has a reply or a resolution.
+- A PR behind main and otherwise ready it MUST bring up to main (`gh pr update-branch`), wait for its head to move and for the CI on the new head, and judge it again, up to three times; an update that fails, or CI that fails on the new head, MUST stop it with a non-zero exit that names the cause.
 - It MUST NOT merge a PR dk reviews.
 - dk is last: a PR he reviews MUST first get its bot's review and an answer to each finding, and only then is it his.
 - It MUST refuse a PR closed unmerged.
-- When it refuses, it MUST say why and change nothing.
+- When it refuses, it MUST say why and change nothing but the update above.
 - It MUST NOT merge again a PR already merged outside sdlc.
 - After the merge, or on a PR found already merged, it MUST close the beads the PR closes, fast-forward main, and in sdlc's own repo refresh the installed plugin.
 - One of those steps failing MUST NOT stop the others.
 
-So that: "dk's attention": a green, answered PR merges without dk, and only a PR he reviews reaches him, after its bot.
+So that: "dk's attention": a green, answered PR merges without dk, even when other merges put it behind main, and only a PR he reviews reaches him, after its bot.
 
 Check: `TestMergeRefusal` has one row for each refusal and for the merge; `TestScenarioMergeBehind`; `TestScenarioMergeAlreadyMerged`; `TestLandKeepsGoing`; `TestBehind` and `TestScenarioPluginsGoLiveOnMerge` for the plugin refresh.
 

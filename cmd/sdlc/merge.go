@@ -65,33 +65,88 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 		return errors.New(old)
 	}
 	n := strconv.Itoa(m.PR)
-	p, threads, err := readPR(ctx, n)
-	if err != nil {
+	for updates := 0; ; updates++ {
+		p, threads, err := readPR(ctx, n)
+		if err != nil {
+			return err
+		}
+		benchNotices(p, time.Now())
+		unmet, uerr := unreplayed(ctx, p, nil)
+		p.Unreplayed = unmet
+		w, _, reason := waitsOn(p, threads, benched(time.Now()))
+		if p.State == "CLOSED" {
+			reason = "it is closed"
+		}
+		if p.State != prMerged && w == onBehind { // a closed PR has no Behind (readPRWith)
+			if updates == mergeUpdates {
+				return fmt.Errorf("#%s not merged: main moved again each of the %d times it was brought up to main and its CI ran: sdlc merge %s", n, mergeUpdates, n)
+			}
+			if err := bringUp(ctx, out, p); err != nil {
+				return fmt.Errorf("#%s not merged: %w", n, err)
+			}
+			continue // the read above says what its CI said
+		}
+		if p.State != prMerged {
+			if reason == "" && uerr != nil {
+				reason = uerr.Error()
+			}
+			if reason != "" {
+				return fmt.Errorf("#%s not merged: %s", n, reason)
+			}
+		}
+		msg, err := land(ctx, p)
+		if msg != "" { // the PR is merged, even when a step of settle failed
+			msg += afterMergeLine + "\n"
+		}
+		if werr := write(out, msg); err == nil {
+			err = werr
+		}
 		return err
 	}
-	benchNotices(p, time.Now())
-	unmet, uerr := unreplayed(ctx, p, nil)
-	p.Unreplayed = unmet
-	_, _, reason := waitsOn(p, threads, benched(time.Now()))
-	if p.State == "CLOSED" {
-		reason = "it is closed"
+}
+
+// mergeUpdates is how many times sdlc merge brings a PR up to main before it
+// stops: each merge to main while its CI runs puts it behind again.
+const mergeUpdates = 3
+
+// headPoll is how often bringUp asks whether the PR's head has moved.
+var headPoll = 2 * time.Second
+
+// bringUp brings p up to main and waits for the CI on its new head (R14).
+// GitHub moves the head after gh pr update-branch returns, so it waits for
+// the head to change before it watches the checks: watched at once, the old
+// head's green checks would pass for the new head's.
+func bringUp(ctx context.Context, out io.Writer, p pr) error {
+	n := strconv.Itoa(p.Number)
+	if err := write(out, fmt.Sprintf("#%s is %d commits behind main: bringing it up to main and waiting for its CI\n", n, p.Behind)); err != nil {
+		return err
 	}
-	if p.State != prMerged {
-		if reason == "" && uerr != nil {
-			reason = uerr.Error()
+	if _, err := command(ctx, "gh", "pr", "update-branch", n); err != nil {
+		return fmt.Errorf("not brought up to main: %w", err)
+	}
+	stop := time.Now().Add(checksWait)
+	for {
+		var now pr
+		if err := ghJSON(ctx, &now, "pr", "view", n, "--json", "headRefOid"); err != nil {
+			return fmt.Errorf("brought up to main, but its head is not read: %w", err)
 		}
-		if reason != "" {
-			return fmt.Errorf("#%s not merged: %s", n, reason)
+		if now.Head != p.Head {
+			break
+		}
+		if time.Now().After(stop) {
+			return fmt.Errorf("brought up to main, but its head on GitHub is still %s after %s: sdlc merge %s", p.Head, checksWait, n)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(headPoll):
 		}
 	}
-	msg, err := land(ctx, p)
-	if msg != "" { // the PR is merged, even when a step of settle failed
-		msg += afterMergeLine + "\n"
-	}
-	if werr := write(out, msg); err == nil {
-		err = werr
-	}
-	return err
+	// as long as a check may run before waitsOn calls it hung
+	wctx, cancel := context.WithTimeout(ctx, hangsAfter)
+	defer cancel()
+	watchChecks(wctx, n)
+	return nil
 }
 
 // afterMergeLine ends sdlc merge's output once the PR is merged: an agent that

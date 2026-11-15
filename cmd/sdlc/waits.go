@@ -115,7 +115,7 @@ var waitRules = [...]waitRule{
 		return step{stage: stageShip, do: "dk reviews and merges #" + n, why: "#" + n + " is green"}
 	}},
 	onBehind: {sweep: pluginUpdate, title: true, step: func(p pr, n string, _ bot, _ string) step {
-		return step{stage: stageBuild, do: "bring #" + n + " up to main: gh pr update-branch " + n, why: fmt.Sprintf("#%s is %d commits behind main", n, p.Behind)}
+		return step{stage: stageBuild, do: "bring #" + n + " up to main and merge it once its CI passes: sdlc merge " + n, why: fmt.Sprintf("#%s is %d commits behind main", n, p.Behind)}
 	}},
 }
 
@@ -177,7 +177,7 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (w wait, b bot, wh
 		return onDK, bot{}, dkWhy(p) + ": dk reviews and merges it, on GitHub"
 	}
 	if p.Behind > 0 {
-		return onBehind, bot{}, fmt.Sprintf("it is %d commits behind main, so its CI did not run on main as it is: gh pr update-branch %s", p.Behind, n)
+		return onBehind, bot{}, fmt.Sprintf("it is %d commits behind main, so its CI did not run on main as it is: sdlc merge %s brings it up to main", p.Behind, n)
 	}
 	if p.Unreplayed != "" && lastReading(p, p.Unreplayed) == "missed" {
 		return onMissed, bot{}, "the replay of " + p.Unreplayed + " missed its criteria at its head: the sweep replays it after a push"

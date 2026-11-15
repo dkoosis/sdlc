@@ -113,7 +113,7 @@ case "$1 $2" in
 "pr view") f=pr-view-$3; [ -e "$WORLD/gh/$f" ] || { jq -e ".[]|select(.number==$3)" "$WORLD/gh/pr-list-merged" 2>/dev/null && exit 0; }; [ -e "$WORLD/gh/$f.next" ] && { cat "$WORLD/gh/$f"; mv "$WORLD/gh/$f.next" "$WORLD/gh/$f"; exit 0; }; grep -qs @HEAD@ "$WORLD/gh/$f" && { sed "s/@HEAD@/$(git rev-parse HEAD)/" "$WORLD/gh/$f"; exit 0; };;
 "pr create") while [ $# -gt 0 ]; do [ "$1" = --body ] && printf %s "$2" > "$WORLD/gh/body"; shift; done; echo https://github.com/o/r/pull/9; exit 0;;
 "pr merge") [ ! -e "$WORLD/gh/merge-fails" ] || exit 1; rm -f "$WORLD"/gh/behind-*; exit;;
-"pr update-branch") f="$WORLD/gh/pr-view-$3"; sed "s/\"headRefOid\":\"h$3\"/\"headRefOid\":\"h$3u\"/" "$f" > "$f.u" && mv "$f.u" "$f"; echo 0 > "$WORLD/gh/behind-h$3u"; exit 0;;
+"pr update-branch") [ -e "$WORLD/gh/update-fails" ] && { echo 'merge conflict between base and head (HTTP 422)' >&2; exit 1; }; f="$WORLD/gh/pr-view-$3"; if [ -e "$f.updated" ]; then mv "$f.updated" "$f.next"; echo 0 > "$WORLD/gh/behind-h$3"; else sed "s/\"headRefOid\":\"h$3\"/\"headRefOid\":\"h$3u\"/" "$f" > "$f.u" && mv "$f.u" "$f"; echo 0 > "$WORLD/gh/behind-h$3u"; fi; exit 0;;
 "pr comment") [ ! -e "$WORLD/gh/comment-fails" ]; exit;;
 "run list") f=run-list;;
 "run view") f=run-view-$3;;
@@ -1370,19 +1370,49 @@ func TestScenarioReportSkipsNoteWhenRatingFails(t *testing.T) {
 	}
 }
 
-// A PR behind main is not merged: its green CI ran on an older main. merge
-// asks GitHub how far behind the head is.
+// A PR that falls behind main after its CI ran green is brought up to main,
+// and merged once the CI on its new head passes; a failing CI or an update
+// that conflicts stops it, named (sdlc-0kq1). GitHub moves the head only
+// after gh pr update-branch returns: the first read after it still shows
+// the old head, abc, and merge waits for the new one, h7, before it watches
+// the checks.
 func TestScenarioMergeBehind(t *testing.T) {
-	w := newWorld(t)
-	w.epic()
-	w.branch()
-	w.write("gh/pr-view-7", pull(7, ""))
-	w.write("gh/behind", "3\n")
-	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "3 commits behind main") || strings.Contains(w.calls(), "pr merge") {
-		t.Fatalf("a PR behind main merged, or the refusal is wrong: %v\n%s", err, got)
-	}
-	if !strings.Contains(w.calls(), "/compare/main...") {
-		t.Errorf("merge did not compare the head with main; calls:\n%s", w.calls())
+	updated := strings.Replace(pull(7, ""), `"number":7`, `"number":7,"headRefOid":"h7"`, 1)
+	for name, tt := range map[string]struct {
+		updated, fails string
+		want           string
+	}{
+		"passes":    {updated: updated, want: "#7 is 3 commits behind main: bringing it up to main and waiting for its CI\nmerged #7 feat: x"},
+		"CI fails":  {updated: strings.Replace(updated, "SUCCESS", "FAILURE", 1), want: "#7 not merged: CI is failing: gh pr checks 7"},
+		"conflicts": {fails: "update-fails", want: "#7 not merged: not brought up to main: gh pr update-branch 7: exit status 1: merge conflict between base and head"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			w.branch()
+			w.write("gh/pr-view-7", strings.Replace(pull(7, ""), `"number":7`, `"number":7,"headRefOid":"abc"`, 1))
+			w.write("gh/behind", "3\n")
+			if tt.updated != "" {
+				w.write("gh/pr-view-7.updated", tt.updated)
+			}
+			if tt.fails != "" {
+				w.write("gh/"+tt.fails, "")
+			}
+			got, err := w.sdlc("", "merge", "7")
+			if !strings.Contains(got, tt.want) || (err == nil) != (name == "passes") {
+				t.Fatalf("got %v\n%s\nwant %q", err, got, tt.want)
+			}
+			c := w.calls()
+			if !strings.Contains(c, "/compare/main...abc") || !strings.Contains(c, "pr update-branch 7") {
+				t.Errorf("merge did not compare the head with main and bring it up; calls:\n%s", c)
+			}
+			if merged := strings.Contains(c, "pr merge 7"); merged != (name == "passes") {
+				t.Errorf("merged %v; calls:\n%s", merged, c)
+			}
+			if _, after, _ := strings.Cut(c, "pr update-branch 7"); name == "passes" && !strings.Contains(after, "pr checks 7 --json") {
+				t.Errorf("merge did not watch the new head's checks; calls:\n%s", c)
+			}
+		})
 	}
 }
 
