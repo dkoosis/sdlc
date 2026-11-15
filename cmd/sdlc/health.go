@@ -107,15 +107,15 @@ type healthFinding struct {
 
 func (h Health) run(ctx context.Context, out io.Writer) error {
 	start := time.Now()
-	loops, err := h.loops(ctx, out, realLoopHost())
-	if err == nil && loops.read && !h.DryRun {
-		err = saveLoops(loops, start) // what the banner shows
-	}
-	if h.Loops || err != nil {
+	if h.Loops { // the 15-minute job's check alone; the weekly run leaves processes be
+		loops, err := h.loops(ctx, out, realLoopHost())
+		if err == nil && loops.read && !h.DryRun {
+			err = saveLoops(loops, start) // what the banner shows
+		}
 		return err
 	}
 	h.clutter(ctx, out, start) // costs no dollars and waits for no change on main
-	err = h.review(ctx, out, start)
+	err := h.review(ctx, out, start)
 	h.current(ctx, out, start) // costs no dollars, so a run the cap stopped still does it
 	return err
 }

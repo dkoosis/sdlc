@@ -177,6 +177,24 @@ func TestScenarioHealthLoopsFailSafe(t *testing.T) {
 	}
 }
 
+// TestScenarioHealthLoopsKeepsLiveWaits: a pipeline's forked subshell is no
+// second loop, and two sessions running one command text repeat nobody.
+func TestScenarioHealthLoopsKeepsLiveWaits(t *testing.T) {
+	piped := "while kill -0 4242 2>/dev/null; do sleep 5; done | tee /tmp/w.log"
+	rel := "until [ -s build.out ]; do sleep 5; done"
+	table := "PID PPID STARTED COMMAND\n" +
+		"100 1 Sun Nov 15 08:00:00 2026 claude\n101 1 Sun Nov 15 08:00:00 2026 claude\n" +
+		"400 100 Sun Nov 15 09:00:00 2026 " + wrapped(piped) + "\n" +
+		"401 400 Sun Nov 15 09:00:00 2026 " + wrapped(piped) + "\n" +
+		"500 100 Sun Nov 15 09:00:00 2026 " + wrapped(rel) + "\n" +
+		"501 101 Sun Nov 15 09:30:00 2026 " + wrapped(rel) + "\n"
+	host, stopped := fakeHost(table, 100, 101, 4242)
+	var out bytes.Buffer
+	if _, err := (Health{}).loops(context.Background(), &out, host); err != nil || len(*stopped) != 0 {
+		t.Errorf("stopped %v (%v):\n%s", *stopped, err, out.String())
+	}
+}
+
 // TestHealthLoopsBanner: the banner says how many loops wait and how many
 // health stopped, only when either is not 0.
 func TestHealthLoopsBanner(t *testing.T) {

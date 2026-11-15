@@ -173,6 +173,10 @@ func sameLoop(text string) string {
 	return strings.Join(strings.Fields(seqBounds.ReplaceAllString(text, "")), " ")
 }
 
+// sameKey is what makes two loops repeat each other: one session's, and one
+// command. Two sessions may run the same text on different files.
+func sameKey(p proc, text string) string { return strconv.Itoa(p.ppid) + " " + sameLoop(text) }
+
 // strayLoop is one loop to stop, and the line that says why.
 type strayLoop struct {
 	p    proc
@@ -207,6 +211,10 @@ func (h Health) loops(ctx context.Context, out io.Writer, host loopHost) (loopsR
 	}
 	var loops []loop
 	for _, p := range procs {
+		// a pipeline forks a subshell with the wrapper's argv: only the wrapper is the loop
+		if parent, ok := byPID[p.ppid]; ok && loopText(parent.cmd) != "" {
+			continue
+		}
 		if text := loopText(p.cmd); text != "" && isLoop(text) {
 			loops = append(loops, loop{p, text})
 		}
@@ -227,14 +235,14 @@ func (h Health) loops(ctx context.Context, out io.Writer, host loopHost) (loopsR
 	// of loops with one command, the newest stays
 	newest := map[string]proc{}
 	for _, l := range live {
-		key := sameLoop(l.text)
+		key := sameKey(l.p, l.text)
 		if n, ok := newest[key]; !ok || l.p.at.After(n.at) || (l.p.at.Equal(n.at) && l.p.pid > n.pid) {
 			newest[key] = l.p
 		}
 	}
 	running := 0
 	for _, l := range live {
-		if newest[sameLoop(l.text)].pid == l.p.pid {
+		if newest[sameKey(l.p, l.text)].pid == l.p.pid {
 			running++
 			continue
 		}
