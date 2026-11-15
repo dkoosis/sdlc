@@ -180,6 +180,7 @@ func sameKey(p proc, text string) string { return strconv.Itoa(p.ppid) + " " + s
 // strayLoop is one loop to stop, and the line that says why.
 type strayLoop struct {
 	p    proc
+	kids []int // its pipeline's subshells, stopped with it
 	line string
 }
 
@@ -210,9 +211,12 @@ func (h Health) loops(ctx context.Context, out io.Writer, host loopHost) (loopsR
 		text string
 	}
 	var loops []loop
+	forked := map[int][]int{} // a loop's pid, and the subshells its pipeline forked
 	for _, p := range procs {
-		// a pipeline forks a subshell with the wrapper's argv: only the wrapper is the loop
+		// a pipeline forks a subshell with the wrapper's argv: only the wrapper is the loop,
+		// but its subshell stops with it
 		if parent, ok := byPID[p.ppid]; ok && loopText(parent.cmd) != "" {
+			forked[p.ppid] = append(forked[p.ppid], p.pid)
 			continue
 		}
 		if text := loopText(p.cmd); text != "" && isLoop(text) {
@@ -225,9 +229,9 @@ func (h Health) loops(ctx context.Context, out io.Writer, host loopHost) (loopsR
 		what := target(l.text)
 		switch parent, hasParent := byPID[l.p.ppid]; {
 		case watchedPID(l.text) > 0 && !host.alive(watchedPID(l.text)):
-			strays = append(strays, strayLoop{l.p, "Stopped a loop waiting on " + what + ": that job finished."})
+			strays = append(strays, strayLoop{l.p, forked[l.p.pid], "Stopped a loop waiting on " + what + ": that job finished."})
 		case l.p.ppid <= 1 || !hasParent || !strings.Contains(strings.ToLower(parent.cmd), "claude"):
-			strays = append(strays, strayLoop{l.p, "Stopped a loop waiting on " + what + ": its session closed."})
+			strays = append(strays, strayLoop{l.p, forked[l.p.pid], "Stopped a loop waiting on " + what + ": its session closed."})
 		default:
 			live = append(live, l)
 		}
@@ -242,11 +246,13 @@ func (h Health) loops(ctx context.Context, out io.Writer, host loopHost) (loopsR
 	}
 	running := 0
 	for _, l := range live {
-		if newest[sameKey(l.p, l.text)].pid == l.p.pid {
+		// a command that names no pid, absolute file or PR may name a file relative to
+		// its own worktree, so it is never read as another loop's duplicate
+		if newest[sameKey(l.p, l.text)].pid == l.p.pid || strings.HasPrefix(target(l.text), "`") {
 			running++
 			continue
 		}
-		strays = append(strays, strayLoop{l.p, "Stopped a duplicate loop waiting on " + target(l.text) + "."})
+		strays = append(strays, strayLoop{l.p, forked[l.p.pid], "Stopped a duplicate loop waiting on " + target(l.text) + "."})
 	}
 	slices.SortFunc(strays, func(a, b strayLoop) int { return a.p.pid - b.p.pid })
 	res := loopsRun{running: running, read: true}
@@ -271,6 +277,9 @@ func (h Health) loops(ctx context.Context, out io.Writer, host loopHost) (loopsR
 			}
 			res.running++
 			continue
+		}
+		for _, kid := range s.kids {
+			_ = host.term(kid)
 		}
 		res.stopped++
 		if err := write(out, s.line+"\n"); err != nil {

@@ -190,6 +190,17 @@ func TestScenarioHealthLoopsKeepsLiveWaits(t *testing.T) {
 	if _, err := (Health{}).loops(context.Background(), &out, host); err != nil || len(*stopped) != 0 {
 		t.Errorf("stopped %v (%v):\n%s", *stopped, err, out.String())
 	}
+	// two waits of one session on a relative file, too
+	same := strings.Replace(table, "501 101", "501 100", 1)
+	host, stopped = fakeHost(same, 100, 101, 4242)
+	if _, err := (Health{}).loops(context.Background(), &out, host); err != nil || len(*stopped) != 0 {
+		t.Errorf("one session, stopped %v (%v)", *stopped, err)
+	}
+	// a piped loop whose job finished stops with its subshell
+	host, stopped = fakeHost(table, 100, 101)
+	if _, err := (Health{}).loops(context.Background(), &out, host); err != nil || !slices.Equal(*stopped, []int{400, 401}) {
+		t.Errorf("a finished piped loop: stopped %v (%v), want [400 401]", *stopped, err)
+	}
 }
 
 // TestHealthLoopsBanner: the banner says how many loops wait and how many
