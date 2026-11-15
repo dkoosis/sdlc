@@ -307,11 +307,13 @@ type view struct {
 	work  work
 	prs   []pr
 	notes []string
-	next  step
-	then  step     // a second step, dk's PR when the first is not it, or none
-	stale string   // that this sdlc is an old copy (outdated), or ""
-	aside []string // the bot notes and leftover branches: the agent's to handle, not dk's
-	todo  link     // what waits on dk in RTM, "Todo: 2" (todo), or none
+	// what the last health run found and its questions for dk (healthNotes)
+	health [][2]string
+	next   step
+	then   step     // a second step, dk's PR when the first is not it, or none
+	stale  string   // that this sdlc is an old copy (outdated), or ""
+	aside  []string // the bot notes and leftover branches: the agent's to handle, not dk's
+	todo   link     // what waits on dk in RTM, "Todo: 2" (todo), or none
 	// today's meeting for the subject's client, "14:00 Check-in with Acme" (meeting), or ""
 	meeting string
 }
@@ -390,6 +392,9 @@ func report(ctx context.Context, star link) (view, error) {
 		}
 	}
 	v.drift = drift
+	if common, err := commonDir(ctx); err == nil {
+		v.health = healthNotes(filepath.Dir(common), bs.all, time.Now())
+	}
 	s.noStar, s.draft = star == starMissing || star.page, draftBead(bs.open())
 	if !found {
 		if n, err := size(ctx, "HEAD"); err == nil {

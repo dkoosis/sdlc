@@ -726,8 +726,17 @@ func appendHealthLog(start time.Time, dir, line string) {
 // healthLine is the lines the health log holds for the repo at dir from its
 // last date, the weekly reviews' and arete's, as sdlc status prints them, or "".
 func healthLine(dir string) string {
+	date, lines := lastHealth(dir)
+	if date == "" {
+		return ""
+	}
+	return "health (" + date + "): " + strings.Join(lines, "; ")
+}
+
+// lastHealth is the last date the health log holds for the repo at dir,
+// and its lines from that date; "" when it holds none.
+func lastHealth(dir string) (date string, lines []string) {
 	dir = realDir(dir)
-	date, lines := "", []string(nil)
 	for _, l := range readLines(healthLogFile()) {
 		if len(l) != 3 || l[1] != dir {
 			continue
@@ -737,10 +746,49 @@ func healthLine(dir string) string {
 		}
 		lines = append(lines, l[2])
 	}
-	if date == "" {
-		return ""
+	return date, lines
+}
+
+// healthStale is how old a health run may be and still show in the banner:
+// an older result would be read as today's.
+const healthStale = 14 * 24 * time.Hour
+
+// healthNotes is what the banner says of the repo at dir's health, at most
+// two lines (R59): its last health run, "health (11-15): 2 findings filed;
+// cleared 3 worktrees", unless older than healthStale; and the oldest open
+// needs-dk bead under its health epic, "health waits on you: sdlc-ab1
+// old-spike: keep or delete? (and 2 more: sdlc status)". None when it has
+// neither, so the banner grows only when there is something to say. Each
+// is a note and its tail, the count, which a clipped line keeps.
+func healthNotes(dir string, all []bead, now time.Time) [][2]string {
+	var notes [][2]string
+	if date, lines := lastHealth(dir); date != "" {
+		if t, err := time.ParseInLocation(time.DateOnly, date, time.Local); err == nil && now.Sub(t) <= healthStale {
+			notes = append(notes, [2]string{"health (" + t.Format("01-02") + "): " + strings.Join(lines, "; ")})
+		}
 	}
-	return "health (" + date + "): " + strings.Join(lines, "; ")
+	epics := map[string]bool{}
+	for i := range all {
+		if b := &all[i]; b.Type == typeEpic && b.Title == healthEpic && b.Status != statusClosed {
+			epics[b.ID] = true
+		}
+	}
+	var asks []bead
+	for i := range all {
+		if b := all[i]; epics[b.Parent] && needsDK(b) && b.Status != statusClosed {
+			asks = append(asks, b)
+		}
+	}
+	if len(asks) == 0 {
+		return notes
+	}
+	created := func(b bead) time.Time { t, _ := time.Parse(time.RFC3339Nano, b.CreatedAt); return t }
+	slices.SortStableFunc(asks, func(a, b bead) int { return cmp.Or(created(a).Compare(created(b)), strings.Compare(a.ID, b.ID)) })
+	line := [2]string{"health waits on you: " + asks[0].ID + " " + asks[0].Title}
+	if len(asks) > 1 {
+		line[1] = fmt.Sprintf(" (and %d more: sdlc status)", len(asks)-1)
+	}
+	return append(notes, line)
 }
 
 // realDir is dir with its links followed, so a repo reads the same however

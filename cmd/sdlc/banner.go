@@ -120,7 +120,7 @@ func banner(v view, st style, width int) string {
 	}
 	w := v.work
 	dirty := w.branch != branchMain || w.changed+w.pending > 0
-	if dirty || len(prs)+len(v.notes)+len(v.aside) > 0 {
+	if dirty || len(prs)+len(v.notes)+len(v.health)+len(v.aside) > 0 {
 		b.WriteString("\n")
 	}
 	if dirty {
@@ -137,7 +137,13 @@ func banner(v view, st style, width int) string {
 		p := &prs[ip]
 		fmt.Fprintf(&b, "◇ %s %s\n", st.link(p.URL, "#"+strconv.Itoa(p.Number)), wrap(p.Title+" · CI "+p.ci()+review(*p)+age(*p, time.Now()), width-4-len(strconv.Itoa(p.Number)), "  "))
 	}
-	for _, n := range append(slices.Clip(v.notes), v.aside...) {
+	for _, n := range v.notes {
+		fmt.Fprintf(&b, "%s\n", st.dim("! "+n))
+	}
+	for _, n := range v.health {
+		fmt.Fprintf(&b, "%s\n", st.dim("! "+n[0]+n[1]))
+	}
+	for _, n := range v.aside {
 		fmt.Fprintf(&b, "%s\n", st.dim("! "+n))
 	}
 	if v.next.do != "" {
@@ -151,7 +157,7 @@ func banner(v view, st style, width int) string {
 // Star, wrapped under the bar; the last recap, dimmed and wrapped, else the
 // page's standing line (reports); ! the first note (an old copy, a source
 // that could not answer) and how many more, dimmed, but not the bot notes
-// and leftovers (aside); and the ▶ lines (stepLines). The epic, branch and
+// and leftovers (aside), then the health lines (healthNotes); and the ▶ lines (stepLines). The epic, branch and
 // PR lines stay in the whole report, which the session's context gets and
 // bare sdlc prints, so dk's attention goes to the goal and the step. A part
 // with nothing to say is left out. Under the ▶ lines, the Todo line
@@ -172,6 +178,9 @@ func short(v view, st style, width int) string {
 			count = fmt.Sprintf(" (+%d more)", len(notes)-1)
 		}
 		b.WriteString(st.dim(clip("! "+notes[0], width-len(count))+count) + "\n")
+	}
+	for _, n := range v.health {
+		b.WriteString(st.dim(clip("! "+n[0], width-len(n[1]))+n[1]) + "\n")
 	}
 	return b.String() + stepLines(v, st, width) + todoLine(v.todo, v.meeting, st)
 }

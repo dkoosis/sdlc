@@ -498,6 +498,47 @@ func TestScenarioBanner(t *testing.T) {
 	if deep, _ := w.sdlc(""); strings.Contains(deep, "○ Deep") {
 		t.Errorf("a bead under a closed parent is not drift:\n%s", deep)
 	}
+	// the last health run and its questions for dk, among the notices of
+	// both banners; none with no run and no question (sdlc-6oce.3, R59)
+	w.env = append(w.env, "COLUMNS=160") // each health line fits unclipped
+	both := func() string {
+		t.Helper()
+		shown, _ := w.hook()
+		report, _ := w.sdlc("")
+		return escapes.ReplaceAllString(shown, "") + "\n---\n" + report
+	}
+	if got := both(); strings.Contains(got, "! health") {
+		t.Errorf("no health run and no question: want no health line:\n%s", got)
+	}
+	now := time.Now()
+	w.write("state/sdlc/health/log.tsv", now.AddDate(0, 0, -7).Format(time.DateOnly)+"\t"+w.work+"\tan older run\n"+
+		now.Format(time.DateOnly)+"\t"+w.work+"\t2 findings filed\n"+
+		now.Format(time.DateOnly)+"\t"+w.work+"\tcleared 3 worktrees, 2 branches, 1 stash and 1 folder\n"+
+		now.Format(time.DateOnly)+"\t/elsewhere\tnot this repo\n")
+	ran := "! health (" + now.Format("01-02") + "): 2 findings filed; cleared 3 worktrees, 2 branches, 1 stash and 1 folder\n"
+	if got := both(); strings.Count(got, ran) != 2 || strings.Contains(got, "older run") || strings.Contains(got, "not this repo") {
+		t.Errorf("a health run: want %q in both banners:\n%s", ran, got)
+	}
+	health := w.bd("create", healthEpic, "-t", "epic", "--silent")
+	var asks []string
+	for _, name := range []string{"old-spike", "b", "c"} {
+		asks = append(asks, w.bd("create", name+": keep or delete? It holds 2 files that are not on GitHub", "--parent", health, "--labels", "needs-dk", "--silent"))
+		time.Sleep(10 * time.Millisecond) // the oldest is the first made
+	}
+	w.bd("create", "not a question", "--parent", health, "--silent")
+	wait := "! health waits on you: " + asks[0] + " old-spike: keep or delete? It holds 2 files that are not on GitHub"
+	if got := both(); strings.Count(got, wait+" (and 2 more: sdlc status)\n") != 2 || strings.Count(got, ran) != 2 {
+		t.Errorf("three questions: want %q and its count in both banners:\n%s", wait, got)
+	}
+	w.bd("close", asks[1], asks[2])
+	if got := both(); strings.Count(got, wait+"\n") != 2 {
+		t.Errorf("one question: want %q with no count in both banners:\n%s", wait, got)
+	}
+	w.bd("close", asks[0])
+	w.write("state/sdlc/health/log.tsv", now.AddDate(0, 0, -15).Format(time.DateOnly)+"\t"+w.work+"\ta stale run\n")
+	if got := both(); strings.Contains(got, "! health") {
+		t.Errorf("a run 15 days old and no open question: want no health line:\n%s", got)
+	}
 }
 
 // At session start dk sees the ★, the recap and one ▶ line that reads as a
