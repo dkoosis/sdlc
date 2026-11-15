@@ -9,5 +9,10 @@ Run `sdlc merge <pr>`. If it refuses for an unanswered finding, follow
 `/sdlc:findings <pr>` yourself, then run `sdlc merge <pr>` again. Do not
 hand dk the skill to run.
 
+Once `sdlc merge` prints that the PR is merged, stop each monitor and
+background task you started for that PR, then send one final report.
+A monitor left running wakes you each time it ends, and you report
+again.
+
 Tell dk, in one line, only a refusal you cannot clear: checks that are red
 or still running, or a PR that waits for dk, which he merges himself.

@@ -85,11 +85,19 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 		}
 	}
 	msg, err := land(ctx, p)
+	if msg != "" { // the PR is merged, even when a step of settle failed
+		msg += afterMergeLine + "\n"
+	}
 	if werr := write(out, msg); err == nil {
 		err = werr
 	}
 	return err
 }
+
+// afterMergeLine ends sdlc merge's output once the PR is merged: an agent that
+// left a monitor on its CI running is woken by each one that ends, and
+// reports again each time (sdlc-mg6u).
+const afterMergeLine = "the PR is merged: stop each monitor and background task you started for it, then report once"
 
 // readPR reads PR n as merge judges it: its state, its snipe score, its
 // review threads, when Copilot was asked, and how far its head is behind main.

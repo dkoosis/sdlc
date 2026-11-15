@@ -75,3 +75,7 @@ to it.
 9. Tell dk the PR's URL and the next step ship prints. Ship ends with the
    commit's line, the files left uncommitted and that step, and waits for
    nothing.
+10. If you watch the PR's CI with a monitor or a background task, stop
+    each one you started once `sdlc merge` prints that the PR is merged,
+    then send one final report. A monitor left running wakes you each
+    time it ends, and you report again.
