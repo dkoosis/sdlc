@@ -57,7 +57,7 @@ func reviewed(epic string, bs []bead) (nums map[int]bool, all bool) {
 		if m == nil {
 			return nil, true
 		}
-		for _, f := range strings.Split(m[1], ",") {
+		for f := range strings.SplitSeq(m[1], ",") {
 			if n, err := strconv.Atoi(strings.TrimPrefix(strings.TrimSpace(f), "#")); err == nil {
 				nums[n] = true
 			}
