@@ -891,6 +891,12 @@ func TestScenarioOutcomesReadsWindowsByMergeDate(t *testing.T) {
 	if err != nil || !strings.Contains(out, "0 of 500 PRs reworked in the last 30 days; 0 of 1 in the 30 before") {
 		t.Errorf("want 500 PRs in the last 30 days and #100 in the 30 before: %v\n%s", err, out)
 	}
+	day := func(d int) string { return time.Now().AddDate(0, 0, -d).UTC().Format(time.DateOnly) }
+	for _, q := range []string{"--search merged:>=" + day(30) + " ", "--search merged:" + day(60) + ".." + day(30) + " "} {
+		if !strings.Contains(w.calls(), q) {
+			t.Errorf("no search %q:\n%s", q, w.calls())
+		}
+	}
 	// a window that fills GitHub's 1000 a search says it may be cut
 	for i := range 500 {
 		prs = append(prs, fmt.Sprintf(`{"number":%d,"title":"feat: n","baseRefName":"main","body":"","mergedAt":%q}`, 2000-i, at(1)))
