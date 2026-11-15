@@ -268,6 +268,8 @@ dk/app: arete; 1 review ran, no findings to file, arete gave no findings line, s
 	}
 	w.script("gh", healthGh)
 
+	// a kept worktree that gained a file is the same question, not a new one
+	w.write("projects/dk/lib/.claude/worktrees/wip/z.go", "package main\n")
 	// a second run files nothing again, the long title included, and arete,
 	// though it failed, waits its 28 days
 	if got, want := health(), skipped+"dk/app: active, 156 code lines changed; 3 reviews ran, nothing new filed, 3 already open, 1 P3 not filed ($3.00)"; got != want {
@@ -321,6 +323,26 @@ func TestScenarioHealthFailsSafe(t *testing.T) {
 				w.must(w.dir+"/origins/refused.git", "git", "config", "core.hooksPath", "hooks") // the world's git config sets its own
 			},
 			func(dir string) bool { return !gone(dir, "refs/heads/r") }},
+		// an ignored file is on no remote: the worktree holding it stays
+		{"ignored", "dk/ignored: cleared 1 branch; kept 1 with work not on GitHub;",
+			func(dir string) {
+				w.write("projects/dk/ignored/.git/info/exclude", ".env\n")
+				w.write("projects/dk/ignored/.claude/worktrees/m/.env", "KEY=1\n")
+			},
+			func(dir string) bool { return exists(dir + "/.claude/worktrees/m/.env") }},
+		// a closed PR's branch holds work main never got
+		{"closed", "dk/closed: cleared 1 worktree and 2 branches",
+			func(dir string) {
+				w.must(dir, "git", "switch", "-q", "-c", "abandoned", "main")
+				w.write("projects/dk/closed/g.txt", "g\n")
+				w.must(dir, "git", "add", "g.txt")
+				w.must(dir, "git", "commit", "-q", "-m", "never merged")
+				w.must(dir, "git", "push", "-q", "origin", "abandoned")
+				prs, _ := os.ReadFile(w.dir + "/gh/prs-closed")
+				w.write("gh/prs-closed", strings.TrimSuffix(string(prs), "]")+fmt.Sprintf(`,{"headRefName":"abandoned","headRefOid":"%s","baseRefName":"main","state":"CLOSED"}]`, w.must(dir, "git", "rev-parse", "HEAD")))
+				w.must(dir, "git", "switch", "-q", "main")
+			},
+			func(dir string) bool { return !gone(dir, "refs/heads/abandoned") }},
 	}
 	// each repo has a worktree whose PR merged and a remote branch whose PR merged
 	for _, tt := range tests {

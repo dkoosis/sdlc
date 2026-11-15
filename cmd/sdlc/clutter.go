@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -152,13 +153,17 @@ func (h Health) clearRepo(ctx context.Context, dir string) *clutterReport {
 		}
 		return p
 	}
-	open, ended, base := map[string]bool{}, map[string][]string{}, map[string]bool{}
+	// a closed PR's head may hold work main never got: only a merged one ships it
+	open, ended, merged, base := map[string]bool{}, map[string][]string{}, map[string][]string{}, map[string]bool{}
 	for _, p := range prs {
 		switch strings.ToLower(p.State) {
 		case "open":
 			open[p.HeadRefName], base[p.BaseRefName] = true, true
 		case "merged", "closed":
 			ended[p.HeadRefName] = append(ended[p.HeadRefName], p.HeadRefOid)
+			if strings.EqualFold(p.State, "merged") {
+				merged[p.HeadRefName] = append(merged[p.HeadRefName], p.HeadRefOid)
+			}
 		}
 	}
 	porcelain, _ := t.git("worktree", "list", "--porcelain")
@@ -171,7 +176,7 @@ func (h Health) clearRepo(ctx context.Context, dir string) *clutterReport {
 		if branch != "" && open[branch] {
 			return true // its PR is open: in progress
 		}
-		files, dirty, err := t.notOnGitHub(wt, branch, ended[branch])
+		files, dirty, err := t.notOnGitHub(wt, branch, merged[branch])
 		if err != nil {
 			r.left = append(r.left, fmt.Sprintf("left worktree %s: %v", rel(wt), err))
 			return true
@@ -199,8 +204,8 @@ func (h Health) clearRepo(ctx context.Context, dir string) *clutterReport {
 		r.left = append(r.left, "tidy stopped: "+err.Error())
 		return r
 	}
-	h.clearRemote(t, r, open, ended, base)
-	h.clearStashes(t, r, ended, rel(dir))
+	h.clearRemote(t, r, open, ended, merged, base)
+	h.clearStashes(t, r, merged, rel(dir))
 	return r
 }
 
@@ -239,19 +244,27 @@ func (h Health) readied(ctx context.Context, dir string) (t *tidier, prs []prRef
 
 // notOnGitHub is the files in worktree wt that no remote holds: its
 // uncommitted ones, dirty of them, and those of its commits no remote has,
-// unless an ended PR holds its tip.
-func (t *tidier) notOnGitHub(wt, branch string, ended []string) (files []string, dirty int, err error) {
-	status, err := command(t.ctx, "git", "-C", wt, "status", "--porcelain", "--untracked-files=all")
+// unless a merged PR holds its tip. An ignored file, such as a .env, is
+// on no remote either, so it counts, though it is not among dirty, the
+// files a save to refs/wip would hold.
+func (t *tidier) notOnGitHub(wt, branch string, merged []string) (files []string, dirty int, err error) {
+	status, err := command(t.ctx, "git", "-C", wt, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching")
 	if err != nil {
 		return nil, 0, err
 	}
-	for l := range strings.Lines(status) {
-		if len(l) > 3 {
-			files = append(files, strings.TrimSpace(l[3:]))
+	var ignored []string
+	for e := range strings.SplitSeq(status, "\x00") {
+		switch {
+		case len(e) <= 3:
+		case strings.HasPrefix(e, "!! "):
+			ignored = append(ignored, e[3:])
+		default:
+			files = append(files, e[3:])
 		}
 	}
 	dirty = len(files)
-	if branch != "" && t.shipped(branch, ended) {
+	files = append(files, ignored...)
+	if branch != "" && t.shipped(branch, merged) {
 		return files, dirty, nil
 	}
 	names, err := command(t.ctx, "git", "-C", wt, "log", "--format=", "--name-only", "HEAD", "--not", "--remotes")
@@ -269,7 +282,7 @@ func (t *tidier) notOnGitHub(wt, branch string, ended []string) (files []string,
 // clearRemote deletes each origin branch whose PR merged or closed, with
 // none open, that holds no commit main lacks; one an open PR is based on
 // stays, as deleting it would close that PR.
-func (h Health) clearRemote(t *tidier, r *clutterReport, open map[string]bool, ended map[string][]string, base map[string]bool) {
+func (h Health) clearRemote(t *tidier, r *clutterReport, open map[string]bool, ended, merged map[string][]string, base map[string]bool) {
 	refs, _ := t.git("for-each-ref", "--format=%(refname:short)", "refs/remotes/origin")
 	main, _ := t.git("rev-parse", "origin/main^{tree}")
 	for ref := range strings.Lines(refs) {
@@ -278,7 +291,7 @@ func (h Health) clearRemote(t *tidier, r *clutterReport, open map[string]bool, e
 		if !ok || b == "HEAD" || b == branchMain || open[b] || base[b] || len(ended[b]) == 0 {
 			continue
 		}
-		if n, _ := t.git("rev-list", "--count", "origin/main.."+ref); n != "0" && !t.shipped(ref, ended[b]) && !t.inMain(ref, main) {
+		if n, _ := t.git("rev-list", "--count", "origin/main.."+ref); n != "0" && !t.shipped(ref, merged[b]) && !t.inMain(ref, main) {
 			continue
 		}
 		if t.dry {
@@ -296,21 +309,22 @@ func (h Health) clearRemote(t *tidier, r *clutterReport, open map[string]bool, e
 // clearStashes drops each stash whose changes are already in origin/main,
 // in the origin branch it was made on, or in a merged PR of that branch;
 // any other is kept, for dk.
-func (h Health) clearStashes(t *tidier, r *clutterReport, ended map[string][]string, repo string) {
+func (h Health) clearStashes(t *tidier, r *clutterReport, merged map[string][]string, repo string) {
 	list, _ := t.git("stash", "list", "--format=%H%x09%gs")
 	for l := range strings.Lines(list) {
 		sha, subject, _ := strings.Cut(strings.TrimSpace(l), "\t")
-		files, _ := t.git("diff", "--name-only", sha+"^1", sha)
-		untracked := ""
+		files, _ := t.git("diff", "-z", "--name-only", sha+"^1", sha)
+		var untracked []string
 		if _, err := t.git("rev-parse", "-q", "--verify", sha+"^3"); err == nil {
-			untracked, _ = t.git("ls-tree", "-r", "--name-only", sha+"^3")
+			u, _ := t.git("ls-tree", "-r", "-z", "--name-only", sha+"^3")
+			untracked = nulFields(u)
 		}
-		names := strings.Fields(files + "\n" + untracked)
+		names := append(nulFields(files), untracked...)
 		branch := stashBranch(subject)
 		cands := []string{"origin/main"}
 		if branch != "" {
 			cands = append(cands, "origin/"+branch)
-			cands = append(cands, ended[branch]...)
+			cands = append(cands, merged[branch]...)
 		}
 		name := fmt.Sprintf("%s stash %.7s (%s)", repo, sha, subject)
 		if !slices.ContainsFunc(cands, func(c string) bool { return t.holds(c, sha, untracked) }) {
@@ -349,20 +363,23 @@ func stashBranch(subject string) string {
 }
 
 // holds reports whether ref already has stash's changes: applying them to
-// it changes nothing, and each untracked file is there as the stash has it.
-func (t *tidier) holds(ref, stash, untracked string) bool {
+// it changes nothing, its staged changes too, and each untracked file is
+// there as the stash has it.
+func (t *tidier) holds(ref, stash string, untracked []string) bool {
 	tree, err := t.git("rev-parse", "-q", "--verify", ref+"^{tree}")
 	if err != nil {
 		return false
 	}
-	merged, err := t.git("merge-tree", "--write-tree", "--merge-base", stash+"^1", ref, stash)
-	if err != nil || strings.TrimSpace(merged) != tree {
-		return false
+	for _, side := range []string{stash, stash + "^2"} { // the worktree's changes, then the index's
+		merged, err := t.git("merge-tree", "--write-tree", "--merge-base", stash+"^1", ref, side)
+		if err != nil || strings.TrimSpace(merged) != tree {
+			return false
+		}
 	}
-	if untracked == "" {
+	if len(untracked) == 0 {
 		return true
 	}
-	_, err = t.git(append([]string{"--literal-pathspecs", "diff", "--quiet", stash + "^3", ref, "--"}, strings.Fields(untracked)...)...)
+	_, err = t.git(append([]string{"--literal-pathspecs", "diff", "--quiet", stash + "^3", ref, "--"}, untracked...)...)
 	return err == nil
 }
 
@@ -376,10 +393,10 @@ func (h Health) clearClone(ctx context.Context, dir string, r *clutterReport) {
 		r.left = append(r.left, fmt.Sprintf("left folder %s: %s", rel, why))
 		return
 	}
-	var ended []string
+	var merged []string
 	for _, p := range prs {
-		if !strings.EqualFold(p.State, "open") {
-			ended = append(ended, p.HeadRefOid)
+		if strings.EqualFold(p.State, "merged") {
+			merged = append(merged, p.HeadRefOid)
 		}
 	}
 	files, _, err := t.notOnGitHub(dir, "", nil)
@@ -390,7 +407,7 @@ func (h Health) clearClone(ctx context.Context, dir string, r *clutterReport) {
 	heads, _ := t.git("for-each-ref", "--format=%(refname:short)", "refs/heads")
 	for b := range strings.Lines(heads) {
 		b = strings.TrimSpace(b)
-		if n, _ := t.git("rev-list", "--count", b, "--not", "--remotes"); n != "0" && !t.shipped(b, ended) {
+		if n, _ := t.git("rev-list", "--count", b, "--not", "--remotes"); n != "0" && !t.shipped(b, merged) {
 			names, _ := t.git("log", "--format=", "--name-only", b, "--not", "--remotes")
 			for f := range strings.Lines(names) {
 				if f = strings.TrimSpace(f); f != "" && !slices.Contains(files, f) {
@@ -404,10 +421,13 @@ func (h Health) clearClone(ctx context.Context, dir string, r *clutterReport) {
 		return
 	}
 	stash, _ := t.git("stash", "list")
+	wip, _ := t.git("for-each-ref", "refs/wip")
 	trees, _ := t.git("worktree", "list", "--porcelain")
 	switch {
 	case stash != "":
 		r.left = append(r.left, fmt.Sprintf("left folder %s: it holds a stash", rel))
+	case wip != "":
+		r.left = append(r.left, fmt.Sprintf("left folder %s: it holds work saved to refs/wip", rel))
 	case len(worktrees(trees)) > 1:
 		r.left = append(r.left, fmt.Sprintf("left folder %s: it has worktrees of its own", rel))
 	case h.DryRun:
@@ -531,7 +551,9 @@ func fileKept(ctx context.Context, dir string, items []keptItem) string {
 			holds = "1 file that is"
 		}
 		title := k.name + ": keep or delete? It holds " + holds + " not on GitHub"
-		if ever[sameTitle(title)] {
+		// the question, not its count, is the key: a count that grew is the same item
+		ask := sameTitle(k.name + ": keep or delete?")
+		if slices.ContainsFunc(slices.Collect(maps.Keys(ever)), func(t string) bool { return strings.HasPrefix(t, ask) }) {
 			continue
 		}
 		ever[sameTitle(title)] = true
@@ -545,4 +567,9 @@ func fileKept(ctx context.Context, dir string, items []keptItem) string {
 		return "not filed: " + strings.Join(failed, ", ")
 	}
 	return ""
+}
+
+// nulFields is the names in git's -z output.
+func nulFields(s string) []string {
+	return slices.DeleteFunc(strings.Split(s, "\x00"), func(f string) bool { return f == "" })
 }
