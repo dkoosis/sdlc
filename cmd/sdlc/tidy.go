@@ -25,6 +25,8 @@ type tidier struct {
 	current       string
 	mainUnpushed  bool
 	unattended    bool                         // never switch the checked-out branch
+	unforced      bool                         // remove a worktree only as git allows, with no --force
+	refused       [][2]string                  // each worktree git would not remove unforced, and why
 	occupied      func(wt, branch string) bool // a session may be in worktree wt, on branch
 	here          string                       // the worktree tidy runs in
 	fetch         bool
@@ -134,7 +136,15 @@ func (t *tidier) worktrees() error {
 			t.removed = append(t.removed, "worktree "+wt)
 			continue
 		}
-		if _, err = t.git("worktree", "remove", "--force", "--force", wt); err != nil {
+		if t.unforced {
+			// no one is there to ask: without --force, git refuses a worktree
+			// with an uncommitted or untracked file, or a lock, and it stays
+			if _, err = t.git("worktree", "remove", wt); err != nil {
+				t.refused = append(t.refused, [2]string{wt, lastLine("", err)})
+				t.held = append(t.held, branch)
+				continue
+			}
+		} else if _, err = t.git("worktree", "remove", "--force", "--force", wt); err != nil {
 			return err
 		}
 		t.removed = append(t.removed, "worktree "+wt)

@@ -351,6 +351,12 @@ func TestScenarioHealthFailsSafe(t *testing.T) {
 				w.must(dir, "git", "switch", "-q", "main")
 			},
 			func(dir string) bool { return !gone(dir, "refs/heads/abandoned") }},
+		// a lock whose agent is gone lets the worktree go, but only as git allows: no --force removes it
+		{"deadlock", "left worktree dk/deadlock/.claude/worktrees/m: git would not remove it without --force (",
+			func(dir string) {
+				w.must(dir, "git", "worktree", "lock", "--reason", "claude agent (pid 2147483646)", dir+"/.claude/worktrees/m")
+			},
+			func(dir string) bool { return exists(dir + "/.claude/worktrees/m") }},
 		// a closed PR ships nothing, so its worktree's uncommitted edit is work not on GitHub; refs/wip is local
 		{"closeddirty", "dk/closeddirty: cleared 1 branch; kept 1 with work not on GitHub;",
 			func(dir string) {

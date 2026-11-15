@@ -191,6 +191,9 @@ func (h Health) clearRepo(ctx context.Context, dir string) *clutterReport {
 		return branch != "" && len(ended[branch]) == 0 && track != "[gone]"
 	}
 	removed, _, err := t.run()
+	for _, f := range t.refused {
+		r.left = append(r.left, fmt.Sprintf("left worktree %s: git would not remove it without --force (%s)", rel(f[0]), f[1]))
+	}
 	for _, s := range removed {
 		switch {
 		case strings.HasPrefix(s, "worktree "):
@@ -236,7 +239,7 @@ func (h Health) readied(ctx context.Context, dir string) (t *tidier, prs []prRef
 	if err != nil {
 		return nil, nil, "PRs not read: " + oneLine(err.Error())
 	}
-	t = &tidier{ctx: ctx, dir: dir, unattended: true, dry: h.DryRun}
+	t = &tidier{ctx: ctx, dir: dir, unattended: true, unforced: true, dry: h.DryRun}
 	t.here, _ = repoRoot(ctx)
 	t.prs = func(branch, state string) ([]string, error) {
 		var heads []string
