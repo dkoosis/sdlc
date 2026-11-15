@@ -53,8 +53,10 @@ func starLines(ms ...measure) string {
 // prices is each model's API list price, in dollars a million tokens of
 // input and of output. A cache write costs 1.25 times input, 2 times when
 // cached for an hour, and a cache read 0.1 times. The rates are those
-// Claude Code's own cost-state lines give (2026-10-24).
+// Claude Code's own cost-state lines give (2026-10-24). Fable 5.2 has no
+// such line or published rate here, so it is priced as Fable 5.1.
 var prices = map[string][2]float64{
+	"claude-fable-5-2":          {10, 50},
 	"claude-fable-5-1":          {10, 50},
 	"claude-opus-5-5":           {4, 20},
 	"claude-sonnet-5-5":         {2, 10},
@@ -137,14 +139,14 @@ func window(at, now time.Time) int {
 // in the 30 days before now and the 30 before those,
 // over the sessions in s, subagents with them, and the beads in closed. A
 // gap counts in the window of the line that ends it, a reply's tokens in
-// the window of the reply, a bead in that of closed_at. A model not in
-// prices, or a reply with no usage, leaves the dollars with no data, saying
-// why.
+// the window of the reply, a bead in that of closed_at. A reply with no
+// usage leaves the dollars with no data, saying why; a model not in prices
+// leaves out only its own replies, and says so.
 func valueMeasure(s sessions, closed []bead, now time.Time) measure {
 	m := measure{name: "throughput, dk's attention and cost"}
 	var hours, dollars [2]float64
 	var beads [2]int
-	var noDollars []string
+	var noDollars, unpriced []string
 	headless := 0
 	for i := range s.ts {
 		t := &s.ts[i]
@@ -169,7 +171,7 @@ func valueMeasure(s sessions, closed []bead, now time.Time) measure {
 			case r.used == nil:
 				noDollars = append(noDollars, "a reply in "+filepath.Base(s.files[i])+" has no usage")
 			case !ok:
-				noDollars = append(noDollars, "model "+r.model+" is not in the price table")
+				unpriced = append(unpriced, r.model)
 			default:
 				dollars[w] += r.used.price(r.model)
 			}
@@ -187,6 +189,7 @@ func valueMeasure(s sessions, closed []bead, now time.Time) measure {
 		m.none = "no session time in the last 60 days"
 	}
 	noDollars = slices.Compact(slices.Sorted(slices.Values(noDollars)))
+	unpriced = slices.Compact(slices.Sorted(slices.Values(unpriced)))
 	m.windows(func(w int, span string) string {
 		if hours[w] == 0 {
 			return "no session time " + span
@@ -200,6 +203,9 @@ func valueMeasure(s sessions, closed []bead, now time.Time) measure {
 	var notes []string
 	if len(noDollars) > 0 {
 		notes = append(notes, "no data for dollars: "+strings.Join(noDollars, ", "))
+	}
+	if len(unpriced) > 0 {
+		notes = append(notes, "dollars leave out the replies of "+strings.Join(unpriced, ", ")+", not in the price table")
 	}
 	if s.unreadable > 0 {
 		notes = append(notes, fmt.Sprintf("%d unreadable transcripts skipped", s.unreadable))
