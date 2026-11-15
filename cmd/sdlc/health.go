@@ -227,9 +227,7 @@ func (h Health) startBruce(ctx context.Context, wk repoWeek, start time.Time, sp
 	if err != nil {
 		return "Bruce not started on " + epic + ": " + err.Error()
 	}
-	argv := []string{reviewClaude, "-p", "--permission-mode", "bypassPermissions",
-		"--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", settings,
-		reviewModelFlag, reviewDefault, "--max-budget-usd", strconv.FormatFloat(h.Bruce, 'f', 2, 64)}
+	argv := healthArgv(settings, reviewDefault, h.Bruce) // Edit and Write allowed: Bruce's sweep builds
 	log := healthLog(filepath.Base(filepath.Dir(wk.dir)) + "-" + wk.name + "-bruce")
 	_ = os.MkdirAll(filepath.Dir(log), 0o755)
 	f, err := os.Create(log)
@@ -498,10 +496,8 @@ func (h Health) runReview(ctx context.Context, wk repoWeek, r healthReview, tree
 	if err != nil {
 		return nil, 0, "not run: " + err.Error()
 	}
-	argv := []string{reviewClaude, "-p", "--permission-mode", "bypassPermissions",
-		"--disallowedTools", "Edit", "Write", "NotebookEdit", "Bash(git commit:*)", "Bash(git push:*)", "Bash(bd create:*)", "Bash(gh issue:*)",
-		"--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", settings,
-		reviewModelFlag, reviewModel(filepath.Join(lintbrush, r.file)), "--max-budget-usd", strconv.FormatFloat(dollars, 'f', 2, 64)}
+	argv := healthArgv(settings, reviewModel(filepath.Join(lintbrush, r.file)), dollars,
+		"--disallowedTools", "Edit", "Write", "NotebookEdit", "Bash(git commit:*)", "Bash(git push:*)", "Bash(bd create:*)", "Bash(gh issue:*)")
 	log := healthLog(filepath.Base(filepath.Dir(wk.dir)) + "-" + wk.name + "-" + strings.ReplaceAll(r.name, " ", "-"))
 	_ = os.MkdirAll(filepath.Dir(log), 0o755)
 	f, err := os.Create(log)
@@ -523,6 +519,14 @@ func (h Health) runReview(ctx context.Context, wk repoWeek, r healthReview, tree
 		return nil, cost, "gave no findings line, see " + log
 	}
 	return fs, cost, ""
+}
+
+// healthArgv is the headless claude a review or Bruce runs, on model under
+// a cap of dollars, with deny's flags.
+func healthArgv(settings, model string, dollars float64, deny ...string) []string {
+	return slices.Concat([]string{reviewClaude, "-p", "--permission-mode", "bypassPermissions"}, deny,
+		[]string{"--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", settings,
+			reviewModelFlag, model, "--max-budget-usd", strconv.FormatFloat(dollars, 'f', 2, 64)})
 }
 
 // The command a review runs, its model flag, and the model a lintbrush file
