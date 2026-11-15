@@ -614,6 +614,11 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			if _, err := command(ctx, "gh", "pr", "update-branch", n); err != nil {
 				return said("failed", "not brought up to main: "+err.Error())
 			}
+			// GitHub moves the head after update-branch returns: the old
+			// head's green checks say nothing of the new one (sdlc-967p)
+			if err := waitForNewHead(ctx, n, p.Head); err != nil {
+				return said("waiting", "brought up to main, but "+err.Error())
+			}
 			s.watchCI(ctx, n) // the read below says what CI said
 			updated = true
 		case rounds[p.Number] >= fixRounds:
@@ -862,6 +867,36 @@ func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bo
 // checksWait is how long watchChecks waits for GitHub to show a check on a
 // PR's new head.
 var checksWait = 2 * time.Minute
+
+// newHeadPoll is how often waitForNewHead asks whether a PR's head has moved.
+var newHeadPoll = time.Second
+
+// waitForNewHead waits, checksWait at most, for PR n's head on GitHub to move
+// off old, as it does a moment after gh pr update-branch returns. A PR read
+// with no head has none to compare, so it does not wait.
+func waitForNewHead(ctx context.Context, n, old string) error {
+	if old == "" {
+		return nil
+	}
+	stop := time.Now().Add(checksWait)
+	for {
+		var now pr
+		if err := ghJSON(ctx, &now, "pr", "view", n, "--json", "headRefOid"); err != nil {
+			return fmt.Errorf("its head is not read: %w", err)
+		}
+		if now.Head != old {
+			return nil
+		}
+		if time.Now().After(stop) {
+			return fmt.Errorf("its head on GitHub is still %s after %s", old, checksWait)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(newHeadPoll):
+		}
+	}
+}
 
 // checkRun is one check as gh pr checks --json gives it.
 type checkRun struct{ Name, Bucket string }
