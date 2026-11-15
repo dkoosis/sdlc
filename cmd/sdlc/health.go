@@ -26,7 +26,7 @@ type Health struct {
 	Dollars    float64 `default:"30" help:"The most the whole run may spend, in dollars: it stops before a review when less than $1 is left."`
 	RunDollars float64 `default:"5" help:"The most one review may spend, in dollars."`
 	Arete      float64 `name:"arete-dollars" default:"10" help:"The most one arete review, run once per 28 days a repo, may spend, in dollars."`
-	Bruce      float64 `name:"bruce-dollars" default:"10" help:"The most Bruce, started on a repo's health epic when it holds a bead to build, may spend, in dollars: he is not started when less is left under --dollars."`
+	Bruce      float64 `name:"bruce-dollars" default:"10" help:"The most Bruce, started on a repo's health epic when it holds a bead to build, may spend, in dollars: he is not started unless more is left under --dollars, and his sweep's builders may spend what is left once his is kept."`
 	Minutes    float64 `default:"30" help:"The longest one review may run, in minutes."`
 	GoReleases string  `name:"go-releases" default:"https://go.dev/dl/?mode=json" help:"Where the newest stable Go is read, for the weekly stay-current bump."`
 	Loops      bool    `help:"Run only the loop check, which stops each loop an agent left waiting on a finished job, in a closed session or repeating a newer loop (launchd runs it every 15 min), and nothing else."`
@@ -43,10 +43,34 @@ const bruceHours = 6
 // review's budget runs out before it has read them.
 const auditPkgs = 8
 
-// areteEvery is how often a repo gets the five-quality review; it comes due
-// 12 hours early, so a weekly job that starts a little sooner, or across a
-// clock change, still finds it due on the 28th day.
-const areteEvery = 28 * 24 * time.Hour
+// healthCheck is one check sdlc health runs. A whole check runs once over
+// h.Root, each run. Any other runs reviews in each active repo, each capped
+// at dollars, once it is due there: days have passed since it last ran in
+// the repo (12 hours early, so a weekly job that starts a little sooner, or
+// across a clock change, still finds it due), prs have merged to main since,
+// and main has changed since. key names it in the state file.
+type healthCheck struct {
+	key, label string
+	days, prs  int
+	bruce      bool // Bruce starts, after every check, in each repo it reviewed
+	whole      func(Health, context.Context, io.Writer, time.Time)
+	reviews    func(Health, repoWeek) []healthReview
+	dollars    func(Health) float64
+}
+
+// healthChecks is every check, in the order they run: a further check is one entry.
+var healthChecks = []healthCheck{
+	{key: "clutter", whole: Health.clutter, dollars: free}, // waits for no change on main
+	{key: "reviewed", label: "weekly reviews", bruce: true, reviews: Health.reviews, dollars: func(h Health) float64 { return h.RunDollars }},
+	{key: "arete", label: "arete", days: 28, dollars: func(h Health) float64 { return h.Arete },
+		reviews: func(Health, repoWeek) []healthReview {
+			return []healthReview{{"arete", "skills/arete/SKILL.md", "whole repo", nil}}
+		}},
+	{key: "current", whole: Health.current, dollars: free}, // so a run the cap stopped still does it
+}
+
+// free is the cap of a check that spends no model tokens.
+func free(Health) float64 { return 0 }
 
 // countsAsCode reports whether a changed line in path counts toward --lines.
 func countsAsCode(path string) bool {
@@ -81,18 +105,17 @@ func isChore(subject string) bool {
 
 // repoWeek is what a repo's main did in the window.
 type repoWeek struct {
-	dir, name, ref string
-	lines          int            // code lines changed, bots' commits left out
-	pkgs           map[string]int // Go package dir → lines changed in it
-	tested, built  map[string]bool
-	goRepo, beads  bool
+	dir, name, ref, tip string         // tip is main's commit when read
+	lines               int            // code lines changed, bots' commits left out
+	pkgs                map[string]int // Go package dir → lines changed in it
+	tested, built       map[string]bool
+	goRepo, beads       bool
 }
 
 // healthReview is one headless run over a repo.
 type healthReview struct {
 	name, file, scope string // what it is called, the lintbrush file it follows, what it reads
 	pkgs              []string
-	dollars           float64
 }
 
 // healthFinding is one line of a review's answer.
@@ -114,87 +137,54 @@ func (h Health) run(ctx context.Context, out io.Writer) error {
 		}
 		return err
 	}
-	h.clutter(ctx, out, start) // costs no dollars and waits for no change on main
-	err := h.review(ctx, out, start)
-	h.current(ctx, out, start) // costs no dollars, so a run the cap stopped still does it
-	return err
-}
-
-// review is the weekly judgment reviews of the repos that changed.
-func (h Health) review(ctx context.Context, out io.Writer, start time.Time) error {
-	repos, skipped := h.repos()
-	weeks := make([]repoWeek, 0, len(repos))
-	for _, dir := range repos {
-		wk, why := h.week(ctx, dir)
-		if why != "" {
-			skipped = append(skipped, [2]string{dir, why})
+	var weeks, reviewed []repoWeek
+	var state [][]string
+	read, lintbrush, stop, spent, most := false, "", "", 0.0, 0.0
+	var failed error
+	for _, c := range healthChecks {
+		if c.whole != nil {
+			c.whole(h, ctx, out, start)
 			continue
 		}
-		weeks = append(weeks, wk)
-	}
-	for _, s := range skipped {
-		h.say(out, start, s[0], "skipped, "+s[1])
-	}
-	state := readLines(healthState())
-	// Under the cap, the repo reviewed longest ago goes first, then the most
-	// changed, so a cap that covers few repos a week still reaches each in turn.
-	slices.SortStableFunc(weeks, func(a, b repoWeek) int {
-		return cmp.Or(stateAt(state, a.dir, "reviewed").Compare(stateAt(state, b.dir, "reviewed")), cmp.Compare(b.lines, a.lines))
-	})
-	var lintbrush string
-	if !h.DryRun && len(weeks) > 0 {
-		have, _ := installedPlugins(ctx, "")
-		for id, p := range have {
-			if strings.HasPrefix(id, "lintbrush@") {
-				lintbrush = p.Path
+		if stop != "" || failed != nil {
+			continue // the cap is spent, or no review can run
+		}
+		if !read {
+			weeks, state, read = h.active(ctx, out, start), readHealthState(h.DryRun), true
+		}
+		due := h.due(ctx, out, start, c, weeks, state)
+		if !h.DryRun && len(due) > 0 && lintbrush == "" {
+			if lintbrush, failed = findLintbrush(ctx); failed != nil {
+				continue
 			}
 		}
-		if lintbrush == "" {
-			return errors.New("lintbrush is not installed (claude plugin list), so no review can run")
-		}
-		_ = os.Setenv("CLAUDE_PLUGIN_ROOT", lintbrush) // the linters' commands name it
-	}
-	// The weekly reviews of every repo come first; arete, once per 28 days a
-	// repo, gets what the cap has left, the repo it reviewed longest ago first.
-	var due, reviewed []repoWeek
-	spent, most, stop := 0.0, 0.0, ""
-	for _, wk := range weeks {
-		rs := h.reviews(wk)
-		if start.Sub(stateAt(state, wk.dir, "arete")) >= areteEvery-12*time.Hour {
-			due = append(due, wk)
-		}
-		active := fmt.Sprintf("active, %d code lines changed", wk.lines)
-		if h.DryRun {
-			for _, r := range rs {
-				most += r.dollars
+		for _, wk := range due {
+			rs, head := c.reviews(h, wk), c.label
+			if c.bruce {
+				head = fmt.Sprintf("active, %d code lines changed", wk.lines)
 			}
-			most += h.Bruce
-			h.say(out, start, wk.dir, active+"; would run "+reviewNames(rs)+fmt.Sprintf(", then start Bruce (up to $%.2f) when its health epic holds a bead to build", h.Bruce))
-			continue
-		}
-		said, cost, why := h.reviewRepo(ctx, wk, rs, lintbrush, start, &spent)
-		reviewed = append(reviewed, wk)
-		h.say(out, start, wk.dir, fmt.Sprintf("%s; %s ($%.2f)", active, said, cost))
-		if stop = why; stop != "" {
-			break
+			if h.DryRun {
+				most += float64(len(rs)) * c.dollars(h)
+				line := head + " due; would run " + reviewNames(rs)
+				if c.bruce {
+					most += h.Bruce
+					line = head + "; would run " + reviewNames(rs) + fmt.Sprintf(", then start Bruce (up to $%.2f) when its health epic holds a bead to build", h.Bruce)
+				}
+				h.say(out, start, wk.dir, line)
+				continue
+			}
+			said, cost, why := h.reviewRepo(ctx, wk, c, rs, lintbrush, start, &spent)
+			if c.bruce {
+				reviewed = append(reviewed, wk)
+			}
+			h.say(out, start, wk.dir, fmt.Sprintf("%s; %s ($%.2f)", head, said, cost))
+			if stop = why; stop != "" {
+				break
+			}
 		}
 	}
-	if stop != "" {
-		due = nil
-	}
-	slices.SortStableFunc(due, func(a, b repoWeek) int { return stateAt(state, a.dir, "arete").Compare(stateAt(state, b.dir, "arete")) })
-	for _, wk := range due {
-		rs := []healthReview{{"arete", "skills/arete/SKILL.md", "whole repo", nil, h.Arete}}
-		if h.DryRun {
-			most += h.Arete
-			h.say(out, start, wk.dir, "arete due; would run "+reviewNames(rs))
-			continue
-		}
-		said, cost, why := h.reviewRepo(ctx, wk, rs, lintbrush, start, &spent)
-		h.say(out, start, wk.dir, fmt.Sprintf("arete; %s ($%.2f)", said, cost))
-		if stop = why; stop != "" {
-			break
-		}
+	if failed != nil {
+		return failed
 	}
 	if h.DryRun {
 		return write(out, fmt.Sprintf("would spend at most $%.2f; --dollars stops the run at $%.2f\n", most, h.Dollars))
@@ -209,6 +199,81 @@ func (h Health) review(ctx context.Context, out io.Writer, start time.Time) erro
 		return write(out, stop+"\n")
 	}
 	return nil
+}
+
+// active is each repo whose main changed enough to review; it says why each other is skipped.
+func (h Health) active(ctx context.Context, out io.Writer, start time.Time) []repoWeek {
+	repos, skipped := h.repos()
+	weeks := make([]repoWeek, 0, len(repos))
+	for _, dir := range repos {
+		wk, why := h.week(ctx, dir)
+		if why != "" {
+			skipped = append(skipped, [2]string{dir, why})
+			continue
+		}
+		weeks = append(weeks, wk)
+	}
+	for _, s := range skipped {
+		h.say(out, start, s[0], "skipped, "+s[1])
+	}
+	return weeks
+}
+
+// due is the repos of weeks where c is due, the one it ran in longest ago
+// first, then the most changed, so a cap that covers few repos a week still
+// reaches each in turn. A dry run says why each other is not due.
+func (h Health) due(ctx context.Context, out io.Writer, start time.Time, c healthCheck, weeks []repoWeek, state [][]string) []repoWeek {
+	var due []repoWeek
+	for _, wk := range weeks {
+		if why := c.notDue(ctx, wk, state, start); why == "" {
+			due = append(due, wk)
+		} else if h.DryRun {
+			h.say(out, start, wk.dir, c.label+" not due: "+why)
+		}
+	}
+	at := func(wk repoWeek) time.Time { t, _ := stateAt(state, wk.dir, c.key); return t }
+	slices.SortStableFunc(due, func(a, b repoWeek) int { return cmp.Or(at(a).Compare(at(b)), cmp.Compare(b.lines, a.lines)) })
+	return due
+}
+
+// notDue is why c is not due in wk's repo at now, or "" when it is.
+func (c healthCheck) notDue(ctx context.Context, wk repoWeek, state [][]string, now time.Time) string {
+	at, tip := stateAt(state, wk.dir, c.key)
+	if at.IsZero() {
+		return ""
+	}
+	ago := plural(int(now.Sub(at)/(24*time.Hour)), "day") + " ago"
+	if c.days > 0 && now.Sub(at) < time.Duration(c.days)*24*time.Hour-12*time.Hour {
+		return fmt.Sprintf("ran %s, every %d", ago, c.days)
+	}
+	// each commit on main's first-parent line is a PR merged, or squashed, to it
+	count := []string{"rev-list", "--count", "--first-parent", tip + ".." + wk.ref}
+	if tip == "" {
+		count = []string{"rev-list", "--count", "--first-parent", "--since=" + at.Format(time.RFC3339), wk.ref}
+	}
+	n, err := commandIn(ctx, wk.dir, "git", count...)
+	merged, convErr := strconv.Atoi(n)
+	switch {
+	case err != nil || convErr != nil:
+		return "" // main no longer holds the commit it ran on
+	case merged == 0:
+		return "main unchanged since it ran " + ago
+	case merged < c.prs:
+		return fmt.Sprintf("%s merged since, runs at %d", plural(merged, "PR"), c.prs)
+	}
+	return ""
+}
+
+// findLintbrush is where lintbrush is installed, which the linters' commands
+// name as CLAUDE_PLUGIN_ROOT.
+func findLintbrush(ctx context.Context) (string, error) {
+	have, _ := installedPlugins(ctx, "")
+	for id, p := range have {
+		if strings.HasPrefix(id, "lintbrush@") {
+			return p.Path, os.Setenv("CLAUDE_PLUGIN_ROOT", p.Path)
+		}
+	}
+	return "", errors.New("lintbrush is not installed (claude plugin list), so no review can run")
 }
 
 // startBruce starts Bruce in the repo at wk.dir on its health epic, when the
@@ -230,8 +295,10 @@ func (h Health) startBruce(ctx context.Context, wk repoWeek, start time.Time, sp
 	if _, running := sweepRunning(common); running {
 		return "Bruce not started on " + epic + ": a sweep already runs in this repo"
 	}
-	if left := h.Dollars - *spent; left < h.Bruce {
-		return fmt.Sprintf("Bruce not started on %s: $%.2f left under --dollars, less than his $%.2f cap", epic, left, h.Bruce)
+	// at exactly his cap left, his sweep could start no builder, and a
+	// whole-run cap of 0 is none
+	if left := h.Dollars - *spent; left <= h.Bruce {
+		return fmt.Sprintf("Bruce not started on %s: $%.2f left under --dollars, no more than his $%.2f cap", epic, left, h.Bruce)
 	}
 	settings, err := sdlcOnly(ctx)
 	if err != nil {
@@ -247,19 +314,34 @@ func (h Health) startBruce(ctx context.Context, wk repoWeek, start time.Time, sp
 	defer func() { _ = f.Close() }()
 	prompt := "/sdlc:bruce " + epic
 	_, _ = fmt.Fprintf(f, "%s: started %q in %s: %s\n", start.Format(time.RFC3339), prompt, wk.dir, strings.Join(argv, " ")) // what was started, and where
+	// his sweeps' builders spend outside his own cap, so they share what is
+	// left under --dollars once his is kept, through one file each adds its
+	// spend to; the env reaches each sweep he starts through him
+	ledger := log + ".spent"
+	total := strconv.FormatFloat(h.Dollars-*spent-h.Bruce, 'f', -1, 64) // unrounded: 0.001 must not read as 0
+	if err := os.WriteFile(ledger, []byte("0"), 0o600); err != nil {
+		return "Bruce not started on " + epic + ": " + err.Error()
+	}
+	env := map[string]string{"SDLC_SWEEP_TOTAL_DOLLARS": total, "SDLC_SWEEP_TOTAL_SPENT": ledger}
+	defer func() {
+		for k := range env {
+			_ = os.Unsetenv(k)
+		}
+	}()
+	for k, v := range env {
+		if err := os.Setenv(k, v); err != nil {
+			return "Bruce not started on " + epic + ": " + err.Error()
+		}
+	}
 	run, cancel := context.WithTimeout(ctx, bruceHours*time.Hour)
 	defer cancel()
-	began := time.Now()
 	_, _, cost, err := headless(run, wk.dir, argv, prompt, f, io.Discard)
 	if cost == 0 {
 		cost = usageCost(log)
 	}
-	// The builders of the sweep Bruce runs each have their own cap, outside
-	// his: what they spent counts in his cost and toward --dollars.
-	var sw progress
-	if fi, statErr := os.Stat(sweepStatus(common)); statErr == nil && fi.ModTime().After(began) && readJSON(sweepStatus(common), &sw) == nil {
-		cost += sw.Spent
-	}
+	// what the builders of every sweep he ran spent counts in his cost and
+	// toward --dollars
+	cost += readSpent(ledger)
 	*spent += cost
 	if err != nil {
 		return fmt.Sprintf("Bruce started on %s, failed (%v), see %s ($%.2f)", epic, err, log, cost)
@@ -337,6 +419,7 @@ func (h Health) week(ctx context.Context, dir string) (repoWeek, string) {
 	if wk.ref == "" {
 		return wk, "no main branch"
 	}
+	wk.tip, _ = commandIn(ctx, dir, "git", "rev-parse", wk.ref)
 	log, err := commandIn(ctx, dir, "git", "log", wk.ref, "--since="+strconv.Itoa(h.Days)+".days", "--no-merges", "--numstat", "--format=@%an <%ae>%x09%s")
 	if err != nil {
 		return wk, "git log failed: " + err.Error()
@@ -438,11 +521,11 @@ func (h Health) reviews(wk repoWeek) []healthReview {
 	}
 	var rs []healthReview
 	if len(tested) > 0 {
-		rs = append(rs, healthReview{"test-altitude", "linters/test-altitude.md", strings.Join(tested, " "), tested, h.RunDollars},
-			healthReview{"test-effectiveness", "linters/test-effectiveness.md", strings.Join(tested, " "), tested, h.RunDollars})
+		rs = append(rs, healthReview{"test-altitude", "linters/test-altitude.md", strings.Join(tested, " "), tested},
+			healthReview{"test-effectiveness", "linters/test-effectiveness.md", strings.Join(tested, " "), tested})
 	}
 	if len(built) > 0 {
-		rs = append(rs, healthReview{"bug-audit pass 1", "agents/pass1-correctness.md", strings.Join(built, " "), built, h.RunDollars})
+		rs = append(rs, healthReview{"bug-audit pass 1", "agents/pass1-correctness.md", strings.Join(built, " "), built})
 	}
 	return rs
 }
@@ -452,7 +535,7 @@ func (h Health) reviews(wk repoWeek) []healthReview {
 // review whose claude started, failed or not, is dated start, the time the job began, so
 // a weekly job finds arete due again on the 28th day and a failed one is not
 // paid again until then.
-func (h Health) reviewRepo(ctx context.Context, wk repoWeek, rs []healthReview, lintbrush string, start time.Time, spent *float64) (said string, cost float64, stop string) {
+func (h Health) reviewRepo(ctx context.Context, wk repoWeek, c healthCheck, rs []healthReview, lintbrush string, start time.Time, spent *float64) (said string, cost float64, stop string) {
 	tmp, err := os.MkdirTemp("", "sdlc-health-")
 	if err != nil {
 		return "not reviewed: " + err.Error(), 0, ""
@@ -480,7 +563,7 @@ func (h Health) reviewRepo(ctx context.Context, wk repoWeek, rs []healthReview, 
 			stop = fmt.Sprintf("stopped: $%.2f of the $%.2f cap spent; later repos not reviewed", *spent, h.Dollars)
 			break
 		}
-		fs, c, fail := h.runReview(ctx, wk, r, tree, lintbrush, min(r.dollars, left))
+		fs, c, fail := h.runReview(ctx, wk, r, tree, lintbrush, min(c.dollars(h), left))
 		if strings.HasPrefix(fail, "not run: ") { // claude never started: not dated, so still due
 			notes = append(notes, r.name+" "+fail)
 			continue
@@ -495,11 +578,7 @@ func (h Health) reviewRepo(ctx context.Context, wk repoWeek, rs []healthReview, 
 	}
 	// a repo the cap cut off midway is not dated, so it stays first in line
 	if ran > 0 && stop == "" {
-		kind := "reviewed"
-		if rs[0].name == "arete" {
-			kind = "arete"
-		}
-		if err := setStateAt(wk.dir, kind, start); err != nil {
+		if err := setStateAt(wk.dir, c.key, start, wk.tip); err != nil {
 			notes = append(notes, "date not saved: "+err.Error())
 		}
 	}
@@ -693,8 +772,8 @@ func healthEpicIn(ctx context.Context, dir string) (epic string, open, ever map[
 // sameTitle is a title as dedup compares it: case and spacing ignored.
 func sameTitle(t string) string { return strings.Join(strings.Fields(strings.ToLower(t)), " ") }
 
-// healthState holds, for each repo, when arete and when the weekly reviews
-// last ran: "<dir><TAB>arete|reviewed<TAB><RFC 3339>".
+// healthState holds, for each repo and check, when it last ran and main's
+// commit then: "<dir><TAB><key><TAB><RFC 3339><TAB><commit>".
 func healthState() string { return filepath.Join(stateDir(), "health", "state.tsv") }
 
 // healthLog is where a review's run is logged.
@@ -703,22 +782,40 @@ func healthLog(name string) string { return filepath.Join(stateDir(), "health", 
 // healthLogFile holds one line per repo per run: "<date><TAB><dir><TAB><line>".
 func healthLogFile() string { return filepath.Join(stateDir(), "health", "log.tsv") }
 
-// stateAt is when kind last ran on the repo at dir: arete, or the weekly
-// reviews; the zero time when never.
-func stateAt(state [][]string, dir, kind string) time.Time {
-	for _, l := range state {
-		if len(l) == 3 && l[0] == dir && l[1] == kind {
-			t, _ := time.Parse(time.RFC3339, l[2])
-			return t
-		}
+// readHealthState is the state file's lines. A file holding a line it cannot
+// read is read as none, so each check is due, and unless dry it is written
+// again, by rename, without that line.
+func readHealthState(dry bool) [][]string {
+	lines := readLines(healthState())
+	good := slices.DeleteFunc(slices.Clone(lines), func(l []string) bool {
+		_, err := time.Parse(time.RFC3339, l[min(2, len(l)-1)])
+		return len(l) < 3 || len(l) > 4 || err != nil
+	})
+	if len(good) == len(lines) {
+		return lines
 	}
-	return time.Time{}
+	if !dry {
+		_ = writeLines(healthState(), good)
+	}
+	return nil
 }
 
-// setStateAt records that kind ran on dir at t, replacing its last date.
-func setStateAt(dir, kind string, t time.Time) error {
-	lines := slices.DeleteFunc(readLines(healthState()), func(l []string) bool { return len(l) == 3 && l[0] == dir && l[1] == kind })
-	return writeLines(healthState(), append(lines, []string{dir, kind, t.UTC().Format(time.RFC3339)}))
+// stateAt is when the check key last ran on the repo at dir, the zero time
+// when never, and main's commit then, "" when not kept.
+func stateAt(state [][]string, dir, key string) (time.Time, string) {
+	for _, l := range state {
+		if len(l) >= 3 && l[0] == dir && l[1] == key {
+			t, _ := time.Parse(time.RFC3339, l[2])
+			return t, strings.Join(l[3:], "")
+		}
+	}
+	return time.Time{}, ""
+}
+
+// setStateAt records that the check key ran on dir at t on main's commit tip.
+func setStateAt(dir, key string, t time.Time, tip string) error {
+	lines := slices.DeleteFunc(readLines(healthState()), func(l []string) bool { return len(l) >= 3 && l[0] == dir && l[1] == key })
+	return writeLines(healthState(), append(lines, []string{dir, key, t.UTC().Format(time.RFC3339), tip}))
 }
 
 func appendHealthLog(start time.Time, dir, line string) {
