@@ -4,9 +4,41 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"slices"
+	"strings"
+	"time"
 )
+
+// ghRetries is how long the sweep waits before each new try of a GitHub read
+// that got no answer: an unattended sweep that ends on one slow answer leaves
+// its ready beads until someone starts it again (sdlc-uzf6).
+var ghRetries = []time.Duration{2 * time.Second, 6 * time.Second}
+
+// retrySlow is note, a source's note from its first read ("" when it
+// answered), or, while the note says GitHub was slow, the note of read run
+// again after each of ghRetries.
+func retrySlow(ctx context.Context, note string, read func() string) string {
+	for _, wait := range ghRetries {
+		if !slow(note) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return note
+		case <-time.After(wait):
+		}
+		note = read()
+	}
+	return note
+}
+
+// slow is whether a source's note says GitHub gave no answer in time:
+// sdlc's own wait ran out (why), or gh's own network read timed out.
+func slow(note string) bool {
+	return strings.Contains(note, "no answer in ") || strings.Contains(note, "timeout")
+}
 
 // closeMergedBeads closes each bead a merged PR closes, as the report does,
 // so a PR dk merged on GitHub since the last banner is not built again
@@ -15,7 +47,7 @@ import (
 // reads only the merged PRs of inScope's beads, and closes only those.
 func closeMergedBeads(ctx context.Context, id string) ([]string, error) {
 	merged, note := mergedPRs(ctx)
-	if note != "" {
+	if note = retrySlow(ctx, note, func() (n string) { merged, n = mergedPRs(ctx); return n }); note != "" {
 		return nil, errors.New(note)
 	}
 	var open []bead
@@ -50,8 +82,12 @@ func closeMergedBeads(ctx context.Context, id string) ([]string, error) {
 // another bead in progress or in an open PR. When nothing is left,
 // skipped says why each open bead not built this sweep was passed over,
 // one each. Given an id, it picks only from inScope's beads, and an epic's
-// id is the epic it builds; every bead still counts toward a busy epic.
-func sweepBead(ctx context.Context, tried map[string]bool, id string) (b bead, ok bool, skipped []item, err error) {
+// id is the epic it builds; every bead still counts toward a busy epic. A
+// read of GitHub that gets no answer is tried again (retrySlow); when the
+// PRs in other repos still get no answer, it says so on out and picks
+// from this repo's PRs alone, since few beads ship from another repo; any
+// other failure of that read stops it.
+func sweepBead(ctx context.Context, out io.Writer, tried map[string]bool, id string) (b bead, ok bool, skipped []item, err error) {
 	bs, err := readBeads(ctx)
 	if err != nil {
 		return bead{}, false, nil, err
@@ -61,13 +97,25 @@ func sweepBead(ctx context.Context, tried map[string]bool, id string) (b bead, o
 		bs.ready = slices.DeleteFunc(bs.ready, func(b bead) bool { return !in[b.ID] })
 	}
 	prs, note := openPRs(ctx)
-	if note != "" {
+	if note = retrySlow(ctx, note, func() (n string) { prs, n = openPRs(ctx); return n }); note != "" {
 		return bead{}, false, nil, fmt.Errorf("%s", note)
 	}
 	// a bead shipped from another repo is in review there, not to build again
-	elsewhere, err := elsewherePRs(ctx)
-	if err != nil {
-		return bead{}, false, nil, err
+	readElsewhere := func() (elsewhere []pr, note string) {
+		elsewhere, err := elsewherePRs(ctx)
+		if err != nil {
+			return nil, err.Error()
+		}
+		return elsewhere, ""
+	}
+	elsewhere, note := readElsewhere()
+	switch note = retrySlow(ctx, note, func() (n string) { elsewhere, n = readElsewhere(); return n }); {
+	case note != "" && !slow(note): // a refusal would come again, and the bead may be in review there
+		return bead{}, false, nil, errors.New(note)
+	case note != "":
+		if err := write(out, note+"; building from this repo's PRs alone\n"); err != nil {
+			return bead{}, false, nil, err
+		}
 	}
 	prs = append(prs, elsewhere...)
 	st := state{me: actor(ctx)}
