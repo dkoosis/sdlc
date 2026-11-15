@@ -891,6 +891,14 @@ func TestScenarioOutcomesReadsWindowsByMergeDate(t *testing.T) {
 	if err != nil || !strings.Contains(out, "0 of 500 PRs reworked in the last 30 days; 0 of 1 in the 30 before") {
 		t.Errorf("want 500 PRs in the last 30 days and #100 in the 30 before: %v\n%s", err, out)
 	}
+	// a window that fills GitHub's 1000 a search says it may be cut
+	for i := range 500 {
+		prs = append(prs, fmt.Sprintf(`{"number":%d,"title":"feat: n","baseRefName":"main","body":"","mergedAt":%q}`, 2000-i, at(1)))
+	}
+	w.write("gh/pr-list-merged", "["+strings.Join(prs, ",")+"]")
+	if out, err := w.sdlc("", "--outcomes"); err != nil || !strings.Contains(out, "stop at GitHub's 1000 a search") {
+		t.Errorf("a full window is not named: %v\n%s", err, out)
+	}
 }
 
 // A sweep builds in a worktree of its own and leaves the main checkout on

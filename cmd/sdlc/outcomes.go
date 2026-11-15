@@ -39,16 +39,23 @@ func outcomes(ctx context.Context) (string, error) {
 		return "", err
 	}
 	// gh lists by creation, so the 500 may end inside the windows: those
-	// merged in them are read by merge date, as mergedPRs reads its 14 days.
-	// 1000 is the most a GitHub search returns.
+	// merged in each are read by merge date, as mergedPRs reads its 14 days,
+	// one search a window, as a search returns 1000 at most
 	now := time.Now()
-	var windows []pr
-	if err := ghJSON(ctx, &windows, "pr", "list", "--state", "merged", "--search", "merged:>="+now.Add(-60*24*time.Hour).UTC().Format(time.DateOnly), "--limit", "1000", "--json", allFields); err != nil {
-		return "", err
-	}
-	for ip := range windows {
-		if p := &windows[ip]; !slices.ContainsFunc(all, func(q pr) bool { return q.Number == p.Number }) {
-			all = append(all, *p)
+	day := func(d int) string { return now.AddDate(0, 0, -d).UTC().Format(time.DateOnly) }
+	var cut []string
+	for _, merged := range []string{"merged:>=" + day(30), "merged:" + day(60) + ".." + day(30)} {
+		var windows []pr
+		if err := ghJSON(ctx, &windows, "pr", "list", "--state", "merged", "--search", merged, "--limit", "1000", "--json", allFields); err != nil {
+			return "", err
+		}
+		if len(windows) == 1000 {
+			cut = append(cut, merged)
+		}
+		for ip := range windows {
+			if p := &windows[ip]; !slices.ContainsFunc(all, func(q pr) bool { return q.Number == p.Number }) {
+				all = append(all, *p)
+			}
 		}
 	}
 	beads, err := allBeads(ctx)
@@ -87,6 +94,9 @@ func outcomes(ctx context.Context) (string, error) {
 	own := lastReviewed(all, remarks) // again, so dk's inline findings count, on the PRs read
 	es := blamed(all, fixes)          // escaped and reworked count only those on the PRs they are given
 	var b strings.Builder
+	for _, c := range cut {
+		b.WriteString("the North Star's PRs " + c + " stop at GitHub's 1000 a search: the rework window may be short\n")
+	}
 	undone := reverts(log, all)
 	rework := reworked(prs, undone, es)
 	b.WriteString(prLines(prs, rework))
