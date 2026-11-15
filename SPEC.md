@@ -474,6 +474,17 @@ So that: "dk's attention": dk clears no clutter himself, and is asked only where
 
 Check: `TestScenarioHealth`, `TestScenarioHealthFailsSafe`.
 
+**R59a.** `sdlc health --loops`, run every 15 minutes by its own launchd job (`deploy/`), MUST stop with SIGTERM each loop an agent left that waits on a process already gone, belongs to a session that has ended, or repeats a newer live loop's command, and MUST leave every other process running (source: dk, 2026-11-15: "We must do something to actually reliably spot this and prevent it"; sdlc-6oce.8):
+
+- A loop is a shell Claude Code started (`shell-snapshots` in its command) whose command holds `sleep` inside for, while or until, a `tail -f`, or a `sleep` of more than 60 seconds. A builder, `sdlc ship`, `make check` and a shell dk started are none.
+- It says one line a stop, naming what the loop waited on (a pid, a file or a PR's checks): "Stopped a loop waiting on <target>: that job finished.", "Stopped a loop waiting on <target>: its session closed.", or "Stopped a duplicate loop waiting on <target>."
+- When ps fails, a row cannot be read, or a pid's start time differs from the one read, it stops nothing for that read or loop and says why.
+- The banner shows "<n> waiting loops running. Health stopped <m>." from the last check when n or m is not 0.
+
+So that: "dk's attention": dk never finds stray loops himself.
+
+Check: `TestScenarioHealthLoops`, `TestScenarioHealthLoopsFailSafe`, `TestHealthLoopsBanner`, `TestHealthPlistRunsLoopCheckEvery15Min`.
+
 
 **R30.** `sdlc --outcomes` MUST count as a fix every merged PR whose title's type is fix, as well as one that closes a bug bead, and blame it on the merged PRs that touched its lines within 30 days before it.
 

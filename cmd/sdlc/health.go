@@ -29,6 +29,7 @@ type Health struct {
 	Bruce      float64 `name:"bruce-dollars" default:"10" help:"The most Bruce, started on a repo's health epic when it holds a bead to build, may spend, in dollars: he is not started when less is left under --dollars."`
 	Minutes    float64 `default:"30" help:"The longest one review may run, in minutes."`
 	GoReleases string  `name:"go-releases" default:"https://go.dev/dl/?mode=json" help:"Where the newest stable Go is read, for the weekly stay-current bump."`
+	Loops      bool    `help:"Run only the loop check, which stops each loop an agent left waiting on a finished job, in a closed session or repeating a newer loop (launchd runs it every 15 min), and nothing else."`
 	DryRun     bool    `help:"Say which repos are active, what would run in each and where Bruce would start, and what clutter would be cleared and kept, and run no review, remove nothing and file nothing. It still fetches origin, so main is current."`
 }
 
@@ -106,6 +107,13 @@ type healthFinding struct {
 
 func (h Health) run(ctx context.Context, out io.Writer) error {
 	start := time.Now()
+	if h.Loops { // the 15-minute job's check alone; the weekly run leaves processes be
+		loops, err := h.loops(ctx, out, realLoopHost())
+		if err == nil && loops.read && !h.DryRun {
+			err = saveLoops(loops, start) // what the banner shows
+		}
+		return err
+	}
 	h.clutter(ctx, out, start) // costs no dollars and waits for no change on main
 	err := h.review(ctx, out, start)
 	h.current(ctx, out, start) // costs no dollars, so a run the cap stopped still does it
@@ -762,6 +770,9 @@ const healthStale = 14 * 24 * time.Hour
 // is a note and its tail, the count, which a clipped line keeps.
 func healthNotes(dir string, all []bead, now time.Time) [][2]string {
 	var notes [][2]string
+	if loops := loopNote(now); loops != "" {
+		notes = append(notes, [2]string{loops})
+	}
 	if date, lines := lastHealth(dir); date != "" {
 		if t, err := time.ParseInLocation(time.DateOnly, date, time.Local); err == nil && now.Sub(t) <= healthStale {
 			notes = append(notes, [2]string{"health (" + t.Format("01-02") + "): " + strings.Join(lines, "; ")})
