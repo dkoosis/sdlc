@@ -1376,12 +1376,13 @@ func TestScenarioReportSkipsNoteWhenRatingFails(t *testing.T) {
 // the old head, abc, and merge waits for the new one, h7, before it watches
 // the checks.
 func TestScenarioMergeBehind(t *testing.T) {
+	updated := strings.Replace(pull(7, ""), `"number":7`, `"number":7,"headRefOid":"h7"`, 1)
 	for name, tt := range map[string]struct {
 		updated, fails string
 		want           string
 	}{
-		"passes":    {updated: strings.Replace(pull(7, ""), `"number":7`, `"number":7,"headRefOid":"h7"`, 1), want: "#7 is 3 commits behind main: bringing it up to main and waiting for its CI\nmerged #7 feat: x"},
-		"CI fails":  {updated: strings.Replace(strings.Replace(pull(7, ""), `"number":7`, `"number":7,"headRefOid":"h7"`, 1), "SUCCESS", "FAILURE", 1), want: "#7 not merged: CI is failing: gh pr checks 7"},
+		"passes":    {updated: updated, want: "#7 is 3 commits behind main: bringing it up to main and waiting for its CI\nmerged #7 feat: x"},
+		"CI fails":  {updated: strings.Replace(updated, "SUCCESS", "FAILURE", 1), want: "#7 not merged: CI is failing: gh pr checks 7"},
 		"conflicts": {fails: "update-fails", want: "#7 not merged: not brought up to main: gh pr update-branch 7: exit status 1: merge conflict between base and head"},
 	} {
 		t.Run(name, func(t *testing.T) {

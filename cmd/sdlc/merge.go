@@ -106,10 +106,6 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 // stops: each merge to main while its CI runs puts it behind again.
 const mergeUpdates = 3
 
-// mergeCIWait is how long sdlc merge waits for a PR's CI once it is brought
-// up to main: as long as a check may run before waitsOn calls it hung.
-var mergeCIWait = hangsAfter
-
 // headPoll is how often bringUp asks whether the PR's head has moved.
 var headPoll = 2 * time.Second
 
@@ -143,7 +139,8 @@ func bringUp(ctx context.Context, out io.Writer, p pr) error {
 		case <-time.After(headPoll):
 		}
 	}
-	wctx, cancel := context.WithTimeout(ctx, mergeCIWait)
+	// as long as a check may run before waitsOn calls it hung
+	wctx, cancel := context.WithTimeout(ctx, hangsAfter)
 	defer cancel()
 	watchChecks(wctx, n)
 	return nil
