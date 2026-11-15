@@ -33,9 +33,6 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 	if b.Status == statusClosed {
 		return fmt.Errorf("not started: %s is closed", b.ID)
 	}
-	if needsWords(b) {
-		return errors.New("not started: dk has not approved the words on " + b.ID)
-	}
 	// a branch an earlier start made, whose work did not reach a PR, is
 	// taken up again with its commits, and needs nothing from origin
 	name := branchName(b)

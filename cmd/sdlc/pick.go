@@ -182,7 +182,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 	bs := slices.Concat(st.open, ready)
 	for k := range bs {
 		b := &bs[k]
-		if sibling(*b) != "" || needsWords(*b) || prFor(prs, b.ID) != nil || st.heldElsewhere(*b) || slices.Contains(b.Labels, stoppedTwice) {
+		if sibling(*b) != "" || prFor(prs, b.ID) != nil || st.heldElsewhere(*b) || slices.Contains(b.Labels, stoppedTwice) {
 			skip[b.ID] = true
 		}
 	}
@@ -214,8 +214,6 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 		switch bp := prFor(prs, b.ID); {
 		case bp != nil:
 			why = "in PR " + bp.ref()
-		case needsWords(*b):
-			why = "waits on dk's words"
 		case needsDK(*b):
 			why = "waits on dk"
 		case st.heldElsewhere(*b):

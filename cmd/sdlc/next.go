@@ -178,9 +178,6 @@ func (s state) next() step {
 	}
 	for i := range s.open {
 		b := s.open[i]
-		if needsWords(b) {
-			return step{stage: stagePlan, do: "approve the words on " + b.ID, why: b.ID + "'s quoted lines wait on dk"}
-		}
 		if needsDK(b) {
 			return step{stage: stagePlan, do: "ask dk " + b.ID + ": " + b.Title, why: b.ID + " needs dk, no other bead can start", skill: "mnemd:decision"}
 		}
@@ -216,7 +213,7 @@ func (s state) next() step {
 // sweep both build from it.
 func (s state) toBuild(skip map[string]bool) (bead, bool) {
 	can := func(b bead) bool {
-		return !needsDK(b) && !needsWords(b) && !skip[b.ID] && !s.inPR(b.ID) && !s.heldElsewhere(b)
+		return !needsDK(b) && !skip[b.ID] && !s.inPR(b.ID) && !s.heldElsewhere(b)
 	}
 	for i := range s.open {
 		b := s.open[i]
@@ -268,11 +265,4 @@ func redMain(job string) string {
 
 func needsDK(b bead) bool {
 	return slices.Contains(b.Labels, "needs-dk")
-}
-
-// needsWords is whether b's quoted user-facing lines still wait on dk's yes
-// (R44): he gives it by removing the label. Unlike needs-dk, the bead is the
-// work itself.
-func needsWords(b bead) bool {
-	return slices.Contains(b.Labels, "needs-dk-words")
 }

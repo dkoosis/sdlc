@@ -111,7 +111,7 @@ func (f facts) state(ctx context.Context, b bead) string {
 	if p := prFor(f.open, b.ID); p != nil {
 		return "in review as " + p.ref()
 	}
-	if needsDK(b) || needsWords(b) || f.dkChild[b.ID] {
+	if needsDK(b) || f.dkChild[b.ID] {
 		return "waiting on dk"
 	}
 	if (state{}).heldElsewhere(b) { // a live claim, as the banner reads it
@@ -187,7 +187,7 @@ func repoStatus(ctx context.Context, bs beads, out io.Writer) error {
 		if !ok {
 			b = bs.ready[i]
 		}
-		if b.Type == typeEpic || needsDK(b) || needsWords(b) || dkChild[b.ID] || prFor(open, b.ID) != nil {
+		if b.Type == typeEpic || needsDK(b) || dkChild[b.ID] || prFor(open, b.ID) != nil {
 			continue
 		}
 		lines = append(lines, "to build: "+b.ID+" "+b.Title)

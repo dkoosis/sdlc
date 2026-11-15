@@ -63,7 +63,6 @@ func TestScenarioStartRefuses(t *testing.T) {
 		{"uncommitted", "uncommitted changes", func(w *world, _ string) { w.write("work/main.go", "package main\n// edited\n") }},
 		{"closed", "is closed", func(w *world, bead string) { w.bd("close", bead) }},
 		{"claimed", "already claimed", func(w *world, bead string) { w.bd("update", bead, "--claim", "--actor", "someone") }},
-		{"words", "not started: dk has not approved the words on ", func(w *world, bead string) { w.bd("update", bead, "--add-label", "needs-dk-words") }},
 		{"not a worktree", "is not a worktree", func(w *world, bead string) { w.write("work/.claude/worktrees/"+bead+"-build-it/x", "") }},
 		{"worktree edited", "has uncommitted changes", func(w *world, bead string) {
 			dir := w.work + "/.claude/worktrees/" + bead + "-build-it"
@@ -92,18 +91,7 @@ func TestScenarioStartRefuses(t *testing.T) {
 			if after := claim(); after != before {
 				t.Errorf("the bead changed:\nbefore %s\nafter %s", before, after)
 			}
-			if c.name == "words" && !strings.HasSuffix(strings.TrimSpace(out), c.want+bead) {
-				t.Errorf("want the refusal to name %s:\n%s", bead, out)
-			}
 		})
-	}
-	// once dk approves the words, removing the label, the bead starts (R44)
-	w := newWorld(t)
-	_, bead := w.epic()
-	w.bd("update", bead, "--add-label", "needs-dk-words")
-	w.bd("update", bead, "--remove-label", "needs-dk-words")
-	if out, err := w.sdlc("", "start", bead); err != nil {
-		t.Errorf("an approved bead did not start: %v\n%s", err, out)
 	}
 }
 
@@ -219,5 +207,16 @@ func startUnlists(t *testing.T, w *world, bead, dir, list string) {
 		if l == dir || l == listed {
 			t.Errorf("the worktree is still listed as a sweep's: %q", b)
 		}
+	}
+}
+
+// A bead labelled needs-dk-words starts like any other: no build waits on dk
+// for wording.
+func TestScenarioStartIgnoresWordsLabel(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.bd("update", bead, "--add-label", "needs-dk-words")
+	if out, err := w.sdlc("", "start", bead); err != nil {
+		t.Errorf("a bead with the old words label did not start: %v\n%s", err, out)
 	}
 }

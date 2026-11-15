@@ -43,11 +43,10 @@ design an inquiry nug. A deferred bead has a date (`bd defer <id> --until
    the clause: the builder does not run it, and the sweep runs it on the
    PR, under a limit of its own, before it merges. Does the change add or
    alter lines a person reads, such as a message, a label or a prompt? Then
-   quote each line exactly in the acceptance criteria, add the line
-   `Golden: <path>` naming the repo's golden file that pins them (a file of lines dk reads, such as a card, a report or a page, never a rendered model prompt: quote its reader-facing lines in the acceptance instead), and label
-   the bead `needs-dk-words` (SPEC.md R44). No build starts until dk
-   approves the lines and removes the label; the rest of the design stays
-   yours. Check them against `assets/checklist-requirements.md`.
+   quote each line exactly in the acceptance criteria and add the line
+   `Golden: <path>` naming the repo's golden file that pins them (a file of lines dk reads, such as a card, a report or a page, never a rendered model prompt: quote its reader-facing lines in the acceptance instead), and
+   write the lines yourself (SPEC.md R44). The build does not wait on dk;
+   he corrects the wording afterwards. Check them against `assets/checklist-requirements.md`.
    End each clause with its source, after the `so that`: `(source: dk:
    <decision id>)`, `(source: dk said: "<quote>", <date>)` or `(source:
    mine)`. Only a `dk:` source makes a MUST; a remark or your own

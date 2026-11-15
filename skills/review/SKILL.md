@@ -44,7 +44,7 @@ scripts (`make check` has already run).
 6. The words, when the bead's acceptance criteria name a golden file
    (`Golden: <path>`): compare each line the diff adds or alters in that
    file with the lines the criteria quote. Report each difference as a P2
-   finding naming the line: dk approved the quoted words, not others.
+   finding naming the line: the criteria quote other words.
 
 ## A later read
 
