@@ -26,6 +26,11 @@ Stored on GitHub, as a reply in each finding's own thread. The exemplar is
 5. Push the fixes, then run `sdlc`. The PR merges only when no finding is
    left unanswered.
 
+dk's correction from an epic's words review ("review the words <epic>
+shows the client's user") is a finding too: fix the line, and add the
+corrected line to docs/voice.md in the same PR, so no correction is made
+twice.
+
 On a merged PR, which the banner names until its findings are answered,
 answer each the same three ways and reply in its thread. The PR cannot
 change, so a fix is **filed**: write the bead, and name its id in the reply.

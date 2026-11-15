@@ -121,6 +121,7 @@ Check: `TestSkillsWriteTerseBeads` holds the task exemplar to paragraphs of two 
 - `sdlc ship` MUST refuse a push that adds a line to the golden file that the bead's acceptance criteria do not quote whole, in double quotes, naming the file and the line, and MUST refuse when the golden file is missing at HEAD, unless a `--despite` on the line declines it. The pre-push review MUST compare the same lines and report each difference.
 - A `Golden:` file MUST hold only lines dk reads (a card, a report, a page), never a rendered model prompt, whose reader-facing lines the acceptance quotes instead.
 - A bead with no `Golden:` line starts, sweeps and ships as before.
+- In a repo with `docs/voice.md`, the sweep's epic check MUST, once an epic and before its checker runs, file one needs-dk bead under the epic, "review the words <epic> shows the client's user (<n> lines)", listing each line the epic's merged PRs added or changed in the golden files its beads name, with file and line number, after one cold read of them against `docs/voice.md`; the epic stays open until dk closes it, and no other build waits on it. A failed cold read MUST still file the bead, saying "cold read failed". The engine MUST NOT write `docs/voice.md`.
 
 So that: "dk's attention": no build waits on dk for wording, and a line he would change is one place, quoted, to correct.
 

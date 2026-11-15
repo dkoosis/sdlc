@@ -508,8 +508,17 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 
 // checked runs a checker on epic e in dir and says what it decided, read back
 // from bd: closed, the gaps it filed, or the question it holds for dk; and
-// the number of the SPEC.md PR it opened, if it did.
+// the number of the SPEC.md PR it opened, if it did. In a repo with
+// client-facing words, it first files their review (reviewWords), and
+// then runs no checker.
 func (s Sweep) checked(ctx context.Context, out io.Writer, dir string, e bead) (string, int, bool) {
+	// dk reviews the words the epic shows a client's user once, as one
+	// list, before it closes; the bead keeps it open until he does
+	if all, err := allBeads(ctx); err == nil {
+		if said := reviewWords(ctx, dir, e, all); said != "" {
+			return said, 0, true
+		}
+	}
 	fail, took := s.runBuilder(ctx, out, dir, e.ID+"-check", checkPrompt(e))
 	if fail != "" {
 		return fail, 0, false

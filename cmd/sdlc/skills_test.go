@@ -195,3 +195,17 @@ func TestSkillsCarryBruce(t *testing.T) {
 		}
 	}
 }
+
+// The writer of a line a client's user reads writes it from docs/voice.md,
+// and the agent that applies dk's correction from an epic's words review
+// adds the corrected line there, so no correction is made twice.
+func TestSkillsCarryTheVoiceFile(t *testing.T) {
+	for path, want := range map[string]string{
+		"skills/task/SKILL.md":     "write a line a client's user reads from docs/voice.md",
+		"skills/findings/SKILL.md": "add the corrected line to docs/voice.md in the same PR",
+	} {
+		if text := strings.Join(strings.Fields(readRepoFile(t, path)), " "); !strings.Contains(text, want) {
+			t.Errorf("%s lacks %q", path, want)
+		}
+	}
+}
