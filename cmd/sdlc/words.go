@@ -86,7 +86,7 @@ func reviewWords(ctx context.Context, dir string, e bead, all []bead) (said stri
 				paths = append(paths, m[1])
 			}
 		}
-		if closed, err := time.Parse(time.RFC3339, b.ClosedAt); found && (since.IsZero() || err != nil || closed.After(since)) {
+		if closed, err := time.Parse(time.RFC3339, b.ClosedAt); found && (err != nil || closed.After(since)) {
 			built = append(built, b)
 		}
 	}
