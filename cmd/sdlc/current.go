@@ -314,11 +314,28 @@ func hasTarget(dir, name string) bool {
 	return err == nil && regexp.MustCompile(`(?m)^`+regexp.QuoteMeta(name)+`:`).Match(mk)
 }
 
+// checkTries and checkWait: how long landBump waits for a new PR's checks to register.
+const checkTries = 6
+
+var checkWait = 5 * time.Second
+
 // landBump waits for PR pr's checks and merges it through sdlc merge, which
 // holds it for any review or finding that is due; it says where the PR stands.
 func (h Health) landBump(ctx context.Context, tree, pr string) string {
-	if _, err := h.tool(ctx, tree, "gh", "pr", "checks", pr, "--watch", "--fail-fast"); err != nil {
-		return "PR #" + pr + " open, its checks did not pass"
+	// a new head has no checks for a moment, and a repo with no CI has none at all:
+	// wait through "no checks reported", then let sdlc merge judge what is there
+	for try := 1; ; try++ {
+		out, err := h.tool(ctx, tree, "gh", "pr", "checks", pr, "--watch", "--fail-fast")
+		if err == nil || !strings.Contains(out, "no checks reported") {
+			if err != nil {
+				return "PR #" + pr + " open, its checks did not pass"
+			}
+			break
+		}
+		if try == checkTries {
+			break
+		}
+		time.Sleep(time.Duration(try) * checkWait)
 	}
 	self := os.Getenv("SDLC_BIN") // a test's stand-in for the binary that is running
 	if self == "" {
