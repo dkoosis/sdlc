@@ -514,16 +514,20 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 func (s Sweep) checked(ctx context.Context, out io.Writer, dir string, e bead) (string, int, bool) {
 	// dk reviews the words the epic shows a client's user once, as one
 	// list, before it closes; the bead keeps it open until he does
-	if all, err := allBeads(ctx); err == nil {
-		if said, ok := reviewWords(ctx, dir, e, all); said != "" {
-			return said, 0, ok
-		}
+	// a bd that cannot answer holds the check: one run without the review
+	// could close the epic, and no later sweep would file it
+	all, err := allBeads(ctx)
+	if err != nil {
+		return "words review not read: " + err.Error(), 0, false
+	}
+	if said, ok := reviewWords(ctx, dir, e, all); said != "" {
+		return said, 0, ok
 	}
 	fail, took := s.runBuilder(ctx, out, dir, e.ID+"-check", checkPrompt(e))
 	if fail != "" {
 		return fail, 0, false
 	}
-	all, err := allBeads(ctx)
+	all, err = allBeads(ctx)
 	if err != nil {
 		return "checked, but not read back: " + err.Error(), 0, false
 	}

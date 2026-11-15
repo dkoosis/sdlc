@@ -95,24 +95,29 @@ func reviewWords(ctx context.Context, dir string, e bead, all []bead) (said stri
 	return "held for dk: " + strings.TrimSpace(id) + " " + title, true
 }
 
-// epicPRs is the numbers of the merged PRs that closed bs, and why one
-// could not be read, "" when each was.
+// epicPRs is the numbers of this repo's merged PRs that closed bs, each
+// one that names a bead, and why one could not be read, "" when each was. A
+// PR merged in another repo is passed over: its number is that repo's, and
+// would pick this repo's PR of the same number.
 func epicPRs(ctx context.Context, bs []bead) (map[int]bool, string) {
 	merged, _ := mergedPRs(ctx) // a bead it misses is read alone
 	nums := map[int]bool{}
 	for i := range bs {
-		p := prFor(merged, bs[i].ID)
-		if p == nil {
-			q, unread := beadPR(ctx, bs[i], time.Time{})
-			if unread != "" {
-				return nil, bs[i].ID + ": " + unread
-			}
-			if q != nil && q.State == prMerged {
-				p = q
+		found := false
+		for j := range merged {
+			if p := merged[j]; !p.Elsewhere && prFor(merged[j:j+1], bs[i].ID) != nil {
+				nums[p.Number], found = true, true
 			}
 		}
-		if p != nil {
-			nums[p.Number] = true
+		if found {
+			continue
+		}
+		q, unread := beadPR(ctx, bs[i], time.Time{})
+		if unread != "" {
+			return nil, bs[i].ID + ": " + unread
+		}
+		if q != nil && q.State == prMerged {
+			nums[q.Number] = true
 		}
 	}
 	return nums, ""

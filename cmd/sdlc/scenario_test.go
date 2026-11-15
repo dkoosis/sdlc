@@ -3015,6 +3015,51 @@ func TestScenarioSweepReviewsWordsOnlyWhereAClientReads(t *testing.T) {
 	})
 }
 
+// The words review reads the lines of each of this repo's merged PRs that
+// closed a bead, and only this repo's: a PR merged in another repo has that
+// repo's number. A bd that cannot list the beads before the check holds the
+// check, which would otherwise close the epic with no review.
+func TestScenarioSweepReviewsWordsOfEachLocalPR(t *testing.T) {
+	review := func(w *world, epic string) string {
+		for _, b := range w.children(epic) {
+			if isWords(b, epic) {
+				return b.Description
+			}
+		}
+		return ""
+	}
+	t.Run("a PR of the same number in another repo", func(t *testing.T) {
+		w, epic, id := wordsWorld(t, "Hi.\n", true)
+		// this repo's #11 is found only by the bead's own read; the merged list has another repo's #12
+		w.write("gh/pr-list-merged", `[]`)
+		w.write("gh/pr-list-all", `[{"number":11,"state":"MERGED","mergedAt":"2026-11-01T00:00:00Z","title":"feat: the card greets the user","headRefName":"x","body":"Closes: `+id+`\n"}]`)
+		w.write("gh/elsewhere-merged", `[{"data":{"search":{"nodes":[{"number":12,"title":"feat: x","url":"https://github.com/o/plugins/pull/12","baseRefName":"main","body":"Closes: `+id+`\n"}]}}}]`)
+		got, err := w.sdlc("", "sweep")
+		if body := review(w, epic); err != nil || !strings.Contains(body, "- card.txt:3: See you soon\n") || strings.Contains(body, "Another epic's line") {
+			t.Errorf("want only #11's lines: %v\n%s\nbody: %s", err, got, body)
+		}
+	})
+	t.Run("two merged PRs close one bead", func(t *testing.T) {
+		w, epic, id := wordsWorld(t, "Hi.\n", true)
+		w.write("gh/pr-list-merged", `[{"number":11,"title":"feat: a","baseRefName":"main","body":"Closes: `+id+`\n"},{"number":12,"title":"feat: b","baseRefName":"main","body":"Closes: `+id+`\n"}]`)
+		got, err := w.sdlc("", "sweep")
+		if body := review(w, epic); err != nil || !strings.Contains(body, "- card.txt:1: Welcome back\n") || !strings.Contains(body, "- card.txt:4: Another epic's line\n") {
+			t.Errorf("want both PRs' lines: %v\n%s\nbody: %s", err, got, body)
+		}
+	})
+	t.Run("bd cannot list the beads", func(t *testing.T) {
+		w, _, _ := wordsWorld(t, "Hi.\n", true)
+		bd, err := exec.LookPath("bd")
+		must(t, err)
+		// the sweep's second full list is the one before the check
+		w.script("bd", `case "$*" in "list --all --exclude-type event"*) echo x >> "$WORLD/lists"; [ "$(wc -l < "$WORLD/lists")" -eq 2 ] && { echo 'database is locked' >&2; exit 1; };; esac; exec `+bd+` "$@"`)
+		got, _ := w.sdlc("", "sweep")
+		if _, err := os.Stat(w.dir + "/checks"); err == nil || !strings.Contains(got, "words review not read: ") {
+			t.Errorf("want the check held: %s", got)
+		}
+	})
+}
+
 // sdlc status <epic> says where each of its beads stands, its work not on
 // GitHub and its runs' cost, as status.golden holds; a claim held by a sweep
 // that has ended reads as ready. It names no requirement and asks bd, git
