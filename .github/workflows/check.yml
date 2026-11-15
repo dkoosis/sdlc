@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # gate reads the last scheduled run's SHA
 
 # a newer run of the same event and ref cancels this one; the event keeps a push to main from cancelling the daily audit (R40)
 concurrency:
@@ -42,5 +43,27 @@ jobs:
           bd version
       - run: make check
         if: github.event_name == 'push' || github.event_name == 'pull_request'
+      # Skip the full audit when main has not moved since its last green
+      # scheduled run (push runs never ran the audit, so only the schedule
+      # counts); vuln still runs, since new advisories can hit unchanged code.
+      - name: gate
+        id: gate
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh api "repos/${{ github.repository }}/actions/workflows/check.yml/runs?branch=main&event=schedule&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // ""') || last=""
+          if [ -n "$last" ] && [ "$last" = "$GITHUB_SHA" ]; then
+            full=false
+            why="schedule: main unchanged since last green scheduled run ($last); vuln only"
+          else
+            full=true
+            why="schedule: main changed since last green scheduled run (${last:-none}); full audit"
+          fi
+          echo "audit path: $why"
+          echo "full=$full" >> "$GITHUB_OUTPUT"
       - run: make audit # daily and on demand; a PR gets make check only
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && steps.gate.outputs.full == 'true')
+      - run: make vuln # unchanged main: vuln only
+        if: github.event_name == 'schedule' && steps.gate.outputs.full != 'true'
