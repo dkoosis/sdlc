@@ -209,3 +209,14 @@ func startUnlists(t *testing.T, w *world, bead, dir, list string) {
 		}
 	}
 }
+
+// A bead labelled needs-dk-words starts like any other: no build waits on dk
+// for wording.
+func TestScenarioStartIgnoresWordsLabel(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.bd("update", bead, "--add-label", "needs-dk-words")
+	if out, err := w.sdlc("", "start", bead); err != nil {
+		t.Errorf("a bead with the old words label did not start: %v\n%s", err, out)
+	}
+}
