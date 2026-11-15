@@ -2876,8 +2876,9 @@ func wordsWorld(t *testing.T, voice string, golden bool) (w *world, epic, id str
 	w.write("work/card.txt", "Welcome back\nYour notes are saved\nSee you soon\n")
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "feat: the card greets the user (#11)")
-	// another epic's PR adds a line to the same file, which is not this epic's to review
-	w.write("work/card.txt", "Welcome back\nYour notes are saved\nSee you soon\nAnother epic's line\n")
+	// another epic's PR adds lines to the same file, one with a line's text
+	// this epic wrote, which are not this epic's to review
+	w.write("work/card.txt", "Welcome back\nYour notes are saved\nSee you soon\nAnother epic's line\nWelcome back\n")
 	w.git("commit", "-q", "-am", "feat: another epic's card line (#12)")
 	w.git("push", "-q", "origin", "main")
 	w.write("gh/pr-list-open", `[]`)
@@ -2926,7 +2927,7 @@ func TestScenarioSweepReviewsWords(t *testing.T) {
 			t.Errorf("the review's body lacks %q:\n%s", want, words.Description)
 		}
 	}
-	if strings.Contains(words.Description, "Another epic's line") {
+	if strings.Contains(words.Description, "Another epic's line") || strings.Contains(words.Description, "card.txt:5") {
 		t.Errorf("the review lists a line another epic wrote:\n%s", words.Description)
 	}
 	if p, _ := os.ReadFile(w.dir + "/words-prompt"); !strings.Contains(string(p), "Hi, good to see you.") || !strings.Contains(string(p), "card.txt:2: Your notes are saved") {

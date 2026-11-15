@@ -42,15 +42,16 @@ func wordsWait(epic string, all []bead) string {
 
 // reviewWords files epic e's words review, once an epic, before its check:
 // in a repo whose checkout dir holds docs/voice.md, the lines e's merged
-// PRs added or changed in the golden files its closed beads name, from the
-// parent of the first of those merges to main, each with its file and line
-// number, after one cold read of them against docs/voice.md. It says what
-// it filed, or "" when it filed nothing: no voice file, a review filed
-// before, or no line changed. The engine never writes docs/voice.md.
-func reviewWords(ctx context.Context, dir string, e bead, all []bead) string {
+// PRs wrote in the golden files its closed beads name and main still holds,
+// each with its file and line number, after one cold read of them against
+// docs/voice.md. It says what it did, or "" when it filed nothing and the
+// check goes on: no voice file, a review filed before, or no line changed.
+// ok is false when the review could not be read or filed, and the check
+// waits for a later sweep. The engine never writes docs/voice.md.
+func reviewWords(ctx context.Context, dir string, e bead, all []bead) (said string, ok bool) {
 	voice, err := os.ReadFile(filepath.Join(dir, voiceFile))
 	if err != nil || slices.ContainsFunc(all, func(b bead) bool { return isWords(b, e.ID) }) {
-		return ""
+		return "", true
 	}
 	in := inScope(all, e.ID)
 	var paths []string
@@ -72,29 +73,41 @@ func reviewWords(ctx context.Context, dir string, e bead, all []bead) string {
 		}
 	}
 	if len(paths) == 0 {
-		return ""
+		return "", true
 	}
-	lines := changedLines(ctx, dir, epicPRs(ctx, built), paths)
+	nums, unread := epicPRs(ctx, built)
+	if unread != "" { // a review read from some of its PRs would miss lines, once and for all
+		return "words review not read: " + unread, false
+	}
+	lines, err := changedLines(ctx, dir, nums, paths)
+	if err != nil {
+		return "words review not read: " + err.Error(), false
+	}
 	if len(lines) == 0 {
-		return ""
+		return "", true
 	}
 	body := wordsBody(ctx, string(voice), lines)
 	title := wordsTitle(e.ID, len(lines))
 	id, err := command(ctx, "bd", "create", title, "--parent", e.ID, "--labels", "needs-dk", "--description", body, "--silent")
 	if err != nil {
-		return "words review not filed: " + err.Error()
+		return "words review not filed: " + err.Error(), false
 	}
-	return "held for dk: " + strings.TrimSpace(id) + " " + title
+	return "held for dk: " + strings.TrimSpace(id) + " " + title, true
 }
 
-// epicPRs is the numbers of the merged PRs that closed bs.
-func epicPRs(ctx context.Context, bs []bead) map[int]bool {
-	merged, _ := mergedPRs(ctx)
+// epicPRs is the numbers of the merged PRs that closed bs, and why one
+// could not be read, "" when each was.
+func epicPRs(ctx context.Context, bs []bead) (map[int]bool, string) {
+	merged, _ := mergedPRs(ctx) // a bead it misses is read alone
 	nums := map[int]bool{}
 	for i := range bs {
 		p := prFor(merged, bs[i].ID)
 		if p == nil {
-			if q, _ := beadPR(ctx, bs[i], time.Time{}); q != nil && q.State == prMerged {
+			q, unread := beadPR(ctx, bs[i], time.Time{})
+			if unread != "" {
+				return nil, bs[i].ID + ": " + unread
+			}
+			if q != nil && q.State == prMerged {
 				p = q
 			}
 		}
@@ -102,57 +115,61 @@ func epicPRs(ctx context.Context, bs []bead) map[int]bool {
 			nums[p.Number] = true
 		}
 	}
-	return nums
+	return nums, ""
 }
 
-// changedLines is each line of paths at dir's HEAD that one of the commits
-// merging nums (subject ending "(#n)") added or changed, as
-// "<path>:<line>: <text>". A line only another PR wrote is left out, and
-// one the epic wrote that a later change removed is gone from HEAD.
-func changedLines(ctx context.Context, dir string, nums map[int]bool, paths []string) []string {
+// changedLines is each line of paths at dir's HEAD that git blame gives
+// to one of the commits merging nums (subject ending "(#n)"), as
+// "<path>:<line>: <text>". A line another PR wrote, or last changed, is
+// not the epic's, even with the same text.
+func changedLines(ctx context.Context, dir string, nums map[int]bool, paths []string) ([]string, error) {
 	log, err := commandIn(ctx, dir, "git", "log", "--format=%H %s", "HEAD")
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	var merges []string
+	merges := map[string]bool{}
 	for l := range strings.Lines(log) {
 		sha, subject, _ := strings.Cut(strings.TrimSpace(l), " ")
 		if m := mergedAs.FindStringSubmatch(subject); m != nil {
 			if n, _ := strconv.Atoi(m[1]); nums[n] {
-				merges = append(merges, sha)
+				merges[sha] = true
 			}
 		}
 	}
 	var out []string
+	if len(merges) == 0 {
+		return nil, nil
+	}
 	for _, p := range paths {
-		wrote := map[string]bool{}
-		for _, c := range merges {
-			// --root shows a first commit's lines as added
-			diff, err := commandIn(ctx, dir, "git", "show", "--root", "-U0", "--no-color", "--no-ext-diff", "--format=", c, "--", p)
-			if err != nil {
-				continue
-			}
-			for l := range strings.Lines(diff) {
-				if strings.HasPrefix(l, "+") && !strings.HasPrefix(l, "+++") {
-					wrote[strings.TrimSpace(strings.TrimPrefix(l, "+"))] = true
+		if _, err := commandIn(ctx, dir, "git", "cat-file", "-e", "HEAD:"+p); err != nil {
+			continue // a golden file main no longer holds shows dk nothing
+		}
+		blame, err := commandIn(ctx, dir, "git", "blame", "--line-porcelain", "HEAD", "--", p)
+		if err != nil {
+			return nil, err
+		}
+		// each line: a header "<sha> <old> <new> …", fields, then "\t<text>"
+		sha, n := "", 0
+		for l := range strings.Lines(blame) {
+			switch {
+			case strings.HasPrefix(l, "\t"):
+				if text := strings.TrimSpace(l); text != "" && merges[sha] {
+					out = append(out, fmt.Sprintf("%s:%d: %s", p, n, text))
+				}
+			default:
+				if m := blameHead.FindStringSubmatch(l); m != nil {
+					sha = m[1]
+					n, _ = strconv.Atoi(m[2])
 				}
 			}
 		}
-		if len(wrote) == 0 {
-			continue
-		}
-		head, err := commandIn(ctx, dir, "git", "show", "HEAD:"+p)
-		if err != nil {
-			continue
-		}
-		for n, l := range strings.Split(head, "\n") {
-			if text := strings.TrimSpace(l); text != "" && wrote[text] {
-				out = append(out, fmt.Sprintf("%s:%d: %s", p, n+1, text))
-			}
-		}
 	}
-	return out
+	return out, nil
 }
+
+// blameHead is a line's header in git blame --line-porcelain: the commit
+// that wrote it, its line in that commit, and its line at HEAD.
+var blameHead = regexp.MustCompile(`^([0-9a-f]{40,64}) [0-9]+ ([0-9]+)`)
 
 // flagAt is the "<path>:<n>" a reader's flag names, whether it gave that
 // alone or the whole listed line.
