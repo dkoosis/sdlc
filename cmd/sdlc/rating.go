@@ -122,10 +122,11 @@ func rated(ctx context.Context, p pr) pr {
 }
 
 // level is p's review level, from the rating on the PR, or from rate when
-// it carries none.
+// it carries none or names a level rate no longer gives, as a head rated
+// high before no path rated higher than its lines.
 func (p pr) level() string {
 	level, _, ok := strings.Cut(p.Rating, ": ")
-	if !ok {
+	if !ok || level != levelNone && level != "low" && level != levelMedium {
 		level, _ = rate(p)
 	}
 	return level

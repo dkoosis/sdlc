@@ -95,6 +95,8 @@ func TestReviewer(t *testing.T) {
 		{"medium, pre-push named only in prose, every bot benched: claude", pr{Number: 4, Score: new(0.3), Files: code(101), Body: "Ship writes the ## Pre-push review section."}, all, "claude"},
 		{"medium, pre-push review did not run, every bot benched: claude", pr{Number: 4, Score: new(0.3), Files: code(101), Body: "Did it.\n\n## Pre-push review\n\nreview did not run: claude printed no findings to read\nrated medium\n"}, all, "claude"}, //nolint:dupword // pinned output text
 		{"medium, pre-push review, CRLF body, every bot benched: no one", pr{Number: 4, Score: new(0.3), Files: code(101), Body: strings.ReplaceAll(prePushBody, "\n", "\r\n")}, all, ""},
+		{"rated high before high went, small: rated again by its lines, no one", pr{Number: 9, Rating: "high: it changes Makefile, which only dk reviews", Files: []file{{Path: "Makefile", Additions: 3}}}, nil, ""},
+		{"rated high before high went, large: rated again by its lines, the PR's turn", pr{Number: 4, Rating: "high: it changes Makefile, which only dk reviews", Files: code(101)}, nil, "cubic"},
 		{"no score, no code: no one", pr{Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
 	}
 	for _, tt := range tests {
