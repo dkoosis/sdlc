@@ -71,10 +71,10 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 	rd, err := r.review(ctx)
 	if err != nil { // an outage refuses nothing, but the section shows each clause unjudged
 		judged, _ := s.judged(clauses, nil)
-		return "review did not run: " + err.Error() + "\n" + rd.rated() + judged, "not reviewed: " + err.Error() + "\n", false, false
+		return "review did not run: " + err.Error() + "\n" + rd.rated() + dkLines(st.DK) + judged, "not reviewed: " + err.Error() + "\n", false, false
 	}
 	if rd.model == "" {
-		return rd.rated(), "", false, false // nothing ran, so nothing to say
+		return rd.rated() + dkLines(st.DK), "", false, false // nothing ran, so nothing to say but what still waits for dk
 	}
 	st.Rounds++
 	mark := ""
@@ -188,9 +188,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 			}
 		}
 	}
-	for _, d := range st.DK {
-		fmt.Fprintf(&listed, "- %s %s:%d %s\n", sevDK, d.Path, d.Line, d.Title)
-	}
+	listed.WriteString(dkLines(st.DK))
 	judged, unmet := s.judged(clauses, rd.verdicts)
 	found.WriteString(unmet)
 	if rd.readOnly != "" {
@@ -306,4 +304,15 @@ func (s Ship) declined(titles ...string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// dkLines is the section's line for each finding that left the PR for dk,
+// as dkLine reads them back. Every section lists them, a read that failed
+// too, since the body holds only the last section.
+func dkLines(dk []finding) string {
+	var b strings.Builder
+	for _, d := range dk {
+		fmt.Fprintf(&b, "- %s %s:%d %s\n", sevDK, d.Path, d.Line, d.Title)
+	}
+	return b.String()
 }

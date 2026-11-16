@@ -23,8 +23,9 @@ type Merge struct {
 
 // dkSaid begins the PR comment sdlc merge --dk posts, "dk said go on
 // <reason>: <his words>": dk's go-ahead on the reason a review left the PR
-// for him (forDK). It clears that reason alone, and only from the PR's own
-// author, so a later reason or a comment by anyone else clears nothing.
+// for him (forDK). It clears that reason alone, and only from the PR's
+// author or the repo's owner, so a later reason or a comment by anyone else
+// clears nothing.
 const dkSaid = "dk said go on "
 
 // dkLine is a pre-push finding of severity dk as the PR body's review
@@ -52,9 +53,10 @@ func (p pr) dkWaits(threads []thread) []string {
 	for _, m := range dkLine.FindAllStringSubmatch(p.Body, -1) {
 		reasons = append(reasons, m[1]+" "+m[2]) // the line moves with each push; the reason does not
 	}
+	owner, _, _ := strings.Cut(strings.TrimPrefix(p.URL, "https://github.com/"), "/") // dk's login: sdlc merge --dk posts from it
 	return slices.DeleteFunc(reasons, func(why string) bool {
 		return slices.ContainsFunc(p.Comments, func(c say) bool {
-			return c.Author.Login == p.Author.Login && strings.HasPrefix(c.Body, dkSaid+why+": ")
+			return (c.Author.Login == p.Author.Login || c.Author.Login == owner) && strings.HasPrefix(c.Body, dkSaid+why+": ")
 		})
 	})
 }

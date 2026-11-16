@@ -130,7 +130,8 @@ func TestScenarioGate(t *testing.T) {
 				t.Errorf("%q by %s cleared the wait for dk:\n%s", c[1], c[0], got)
 			}
 		}
-		w.write("gh/pr-view-7", said("dkoosis", "dk said go on "+why+": ship it"))
+		// the repo's owner clears it on a PR another login opened
+		w.write("gh/pr-view-7", strings.Replace(said("dkoosis", "dk said go on "+why+": ship it"), `{"author":{"login":"dkoosis"},"number"`, `{"author":{"login":"contributor"},"url":"https://github.com/dkoosis/r/pull/7","number"`, 1))
 		if got, err := merge(w); err != nil {
 			t.Fatalf("%v\n%s", err, got)
 		}

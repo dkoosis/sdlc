@@ -137,10 +137,19 @@ func TestScenarioShipKeepsDKFinding(t *testing.T) {
 	if got, err := ship(); err != nil {
 		t.Fatalf("%v\n%s", err, got)
 	}
-	body, _ := os.ReadFile(w.dir + "/gh/body")
-	if m := dkLine.FindStringSubmatch(string(body)); m == nil || m[1]+" "+m[2] != "Makefile it changes what CI costs" {
-		t.Errorf("a later read dropped the finding for dk from the body:\n%s", body)
+	held := func() {
+		t.Helper()
+		body, _ := os.ReadFile(w.dir + "/gh/body")
+		if m := dkLine.FindStringSubmatch(string(body)); m == nil || m[1]+" "+m[2] != "Makefile it changes what CI costs" {
+			t.Errorf("a later read dropped the finding for dk from the body:\n%s", body)
+		}
 	}
+	held()
+	// a read that fails keeps it too
+	w.fixed("cmd/x.go")
+	w.script("claude", noPlugins+"exit 1")
+	_, _ = ship()
+	held()
 }
 
 // A root plugin.json, which agy reads, moves with its .claude-plugin twin

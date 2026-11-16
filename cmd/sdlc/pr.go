@@ -34,7 +34,7 @@ type pr struct {
 	Comments       []say     `json:"comments"`
 	Author         struct {
 		Login string `json:"login"`
-	} `json:"author"` // who opened it: the only login whose dkSaid comment counts
+	} `json:"author"` // who opened it: with the repo's owner, the logins whose dkSaid comment counts
 	Reviews []say `json:"reviews"`
 	// ReviewRequests is who is asked to review and has not yet answered.
 	ReviewRequests []struct {
