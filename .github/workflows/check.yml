@@ -60,7 +60,7 @@ jobs:
     needs: detect
     # a failed or skipped detect must not skip the gate: run it unless detect
     # succeeded and said docs-only
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
