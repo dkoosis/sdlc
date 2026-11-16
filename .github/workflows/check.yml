@@ -47,10 +47,13 @@ jobs:
           # SPEC.md, README.md, AGENTS.md, CLAUDE.md and REVIEWERS.md are inputs
           # of make check's tests and budget, so they run the gate.
           # Keep in step with docsSet and gateInputs in cmd/sdlc/ship.go.
-          run_check="$(git diff --name-only --no-renames "$base" "$head" | awk '
+          # the diff is read first, so a failed git diff fails detect (and the
+          # gate runs) instead of reading as an empty, docs-only diff
+          changed="$(git diff --name-only --no-renames "$base" "$head")"
+          run_check="$(printf '%s\n' "$changed" | awk '
             $0 !~ /(\.md$|^docs\/|^\.beads\/|^\.claude\/|^\.gitignore$|^LICENSE$)/ { print "true" }
             $0 ~ /^(skills\/|SPEC\.md$|README\.md$|AGENTS\.md$|CLAUDE\.md$|REVIEWERS\.md$)/ { print "true" }
-          ' | head -n1 || true)"
+          ' | sort -u)"
           echo "run_check=${run_check:-false}" >> "$GITHUB_OUTPUT"
 
   check:
