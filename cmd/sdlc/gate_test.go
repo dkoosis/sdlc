@@ -115,7 +115,7 @@ func TestScenarioGate(t *testing.T) {
 		if err == nil || !strings.Contains(got, "it waits for dk: "+why) {
 			t.Fatalf("merged a PR left for dk, or the refusal is wrong: %v\n%s", err, got)
 		}
-		last(t, w, "aaa", "failure waits for dk: "+why)
+		last(t, w, "aaa", "failure "+golden[4])
 		_, _ = w.sdlc("", "merge", "7", "--dk", "ship it")
 		if c := w.calls(); !strings.Contains(c, "pr comment 7 --body dk said go on "+why+": ship it") {
 			t.Fatalf("--dk did not post dk's go on the reason:\n%s", c)
@@ -136,6 +136,24 @@ func TestScenarioGate(t *testing.T) {
 			t.Fatalf("%v\n%s", err, got)
 		}
 		last(t, w, "aaa", "success "+golden[open])
+	})
+	// resolving the thread is not dk's go
+	t.Run("a resolved finding for dk", func(t *testing.T) {
+		w := fresh(t)
+		w.write("gh/pr-view-7", fmt.Sprintf(medium, "aaa", reviewed))
+		w.write("gh/threads", strings.Replace(strings.Replace(fmt.Sprintf(thread, replier), "P2 · a wrong sum", "dk · it reverses a decision he made", 1), `"isResolved":false`, `"isResolved":true`, 1))
+		if got, err := merge(w); err == nil {
+			t.Fatalf("a resolved thread cleared the wait for dk:\n%s", got)
+		}
+	})
+	// --dk posts his go on the one reason the refusal named, not on a second
+	t.Run("two reasons for dk", func(t *testing.T) {
+		w := fresh(t)
+		w.write("gh/pr-view-7", strings.Replace(fmt.Sprintf(medium, "aaa", reviewed), `"body":""`, `"body":"- dk Makefile:3 it costs more\n- dk ci.yml:1 it opens a secret\n"`, 1))
+		_, _ = w.sdlc("", "merge", "7", "--dk", "ship it")
+		if c := w.calls(); strings.Count(c, "pr comment 7") != 1 || !strings.Contains(c, "dk said go on Makefile it costs more: ship it") {
+			t.Errorf("--dk did not post one go, on the first reason:\n%s", c)
+		}
 	})
 	// a pre-push finding for dk, listed in the PR body, holds it too
 	t.Run("a pre-push finding for dk", func(t *testing.T) {

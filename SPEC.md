@@ -244,7 +244,7 @@ Check: `TestScenarioBannerAsideForAgent` and `TestScenarioBannerFromPage`.
 
 - It MUST merge only if CI is green, the PR has every commit on main, the review its rating calls for is done (R16), and every review finding has a reply or a resolution.
 - A PR behind main and otherwise ready it MUST bring up to main (`gh pr update-branch`), wait for its head to move and for the CI on the new head, and judge it again, up to three times; an update that fails, or CI that fails on the new head, MUST stop it with a non-zero exit that names the cause.
-- It MUST NOT merge a PR a review left for dk (R35) until he says go: `sdlc merge <pr> --dk '<his words>'` posts his words on the PR as `dk said go on <reason>: …` for each reason that holds it; a later read takes only such a comment by the PR's author or the repo's owner as his go, on that reason alone, and a pre-push finding for dk stays in the PR body through every later read, one that failed included.
+- It MUST NOT merge a PR a review left for dk (R35) until he says go: `sdlc merge <pr> --dk '<his words>'` posts his words on the PR as `dk said go on <reason>: …` for the one reason its refusal names, so a second reason refuses the merge in turn; a later read takes only such a comment by the PR's author or the repo's owner as his go, not a resolved thread, on that reason alone, and a pre-push finding for dk stays in the PR body through every later read, one that failed included.
 - It MUST refuse a PR closed unmerged.
 - When it refuses, it MUST say why and change nothing but the update above.
 - It MUST NOT merge again a PR already merged outside sdlc.

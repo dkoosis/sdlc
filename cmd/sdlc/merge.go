@@ -34,7 +34,7 @@ var dkLine = regexp.MustCompile(`(?m)^- (?:\S+ )?dk (\S+):\d+ (.+)$`)
 
 // forDK is the reason a review gave for dk to judge the PR before it
 // merges, or "" when none did or dk has said go (dkSaid): a review thread of
-// severity dk not resolved, or a pre-push finding of severity dk in the body.
+// severity dk, resolved or not, or a pre-push finding of severity dk in the body.
 func (p pr) forDK(threads []thread) string {
 	if w := p.dkWaits(threads); len(w) > 0 {
 		return w[0]
@@ -46,7 +46,7 @@ func (p pr) forDK(threads []thread) string {
 func (p pr) dkWaits(threads []thread) []string {
 	var reasons []string
 	for _, t := range threads {
-		if why := t.forDK(); why != "" && !t.Resolved {
+		if why := t.forDK(); why != "" { // resolving its thread is not his go: only dkSaid is
 			reasons = append(reasons, why)
 		}
 	}
@@ -124,7 +124,9 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		for _, why := range p.dkWaits(threads) {
+		// his words go on the one reason the refusal named and he was briefed
+		// on; a reason after it refuses the merge in turn, so he sees each
+		if why := p.forDK(threads); why != "" {
 			if _, err := command(ctx, "gh", "pr", "comment", n, "--body", dkSaid+why+": "+m.DK); err != nil {
 				return fmt.Errorf("#%s not merged: dk's words were not posted: %w", n, err)
 			}
