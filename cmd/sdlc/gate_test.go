@@ -88,6 +88,7 @@ func TestScenarioGate(t *testing.T) {
 	// do not push the rating off the head's status list
 	t.Run("written once", func(t *testing.T) {
 		w := fresh(t)
+		w.write("gh/gate", golden[due])
 		w.write("gh/pr-view-7", strings.Replace(fmt.Sprintf(medium, "aaa", ""), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/gate","state":"FAILURE"}]`, 1))
 		_, _ = merge(w)
 		if got := writes(w, "aaa"); len(got) > 0 {
@@ -101,6 +102,43 @@ func TestScenarioGate(t *testing.T) {
 		w.write("gh/pr-view-7", strings.Replace(fmt.Sprintf(medium, "aaa", ""), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/gate","state":"PENDING"}]`, 1))
 		_, _ = merge(w)
 		last(t, w, "aaa", "failure "+golden[due])
+	})
+	// a review that names a reason dk must judge the PR holds it with that
+	// reason on the gate, and sdlc merge --dk posts his go and merges it
+	t.Run("a finding for dk", func(t *testing.T) {
+		w := fresh(t)
+		w.write("gh/pr-view-7", fmt.Sprintf(medium, "aaa", reviewed))
+		w.write("gh/threads", strings.Replace(fmt.Sprintf(thread, finder), "P2 · a wrong sum", "dk · it reverses a decision he made", 1))
+		got, err := merge(w)
+		if err == nil || !strings.Contains(got, "it waits for dk: cmd/x.go it reverses a decision he made") {
+			t.Fatalf("merged a PR left for dk, or the refusal is wrong: %v\n%s", err, got)
+		}
+		last(t, w, "aaa", "failure waits for dk: cmd/x.go it reverses a decision he made")
+		w.write("gh/pr-view-7", strings.Replace(fmt.Sprintf(medium, "aaa", reviewed), `"reviews":`, `"comments":[{"author":{"login":"dkoosis"},"body":"dk said go: ship it"}],"reviews":`, 1))
+		if got, err := w.sdlc("", "merge", "7", "--dk", "ship it"); err != nil {
+			t.Fatalf("%v\n%s", err, got)
+		}
+		if c := w.calls(); !strings.Contains(c, "pr comment 7 --body dk said go: ship it") || !strings.Contains(c, "pr merge 7") {
+			t.Errorf("--dk did not post dk's words, or did not merge:\n%s", c)
+		}
+		last(t, w, "aaa", "success "+golden[open])
+	})
+	// a pre-push finding for dk, listed in the PR body, holds it too
+	t.Run("a pre-push finding for dk", func(t *testing.T) {
+		w := fresh(t)
+		w.write("gh/pr-view-7", strings.Replace(fmt.Sprintf(medium, "aaa", reviewed), `"body":""`, `"body":"x\n- dk Makefile:3 it changes what CI costs\n"`, 1))
+		if got, err := merge(w); err == nil || !strings.Contains(got, "waits for dk: Makefile:3 it changes what CI costs") {
+			t.Fatalf("merged a PR left for dk:\n%v\n%s", err, got)
+		}
+	})
+	// a gate in the same state with other words is written again
+	t.Run("new words", func(t *testing.T) {
+		w := fresh(t)
+		w.write("gh/gate", golden[due])
+		w.write("gh/pr-view-7", strings.Replace(fmt.Sprintf(medium, "aaa", reviewed), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/gate","state":"FAILURE"}]`, 1))
+		w.write("gh/threads", fmt.Sprintf(thread, finder))
+		_, _ = merge(w)
+		last(t, w, "aaa", "failure "+golden[finding])
 	})
 	t.Run("rated none", func(t *testing.T) {
 		w := fresh(t)

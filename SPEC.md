@@ -244,6 +244,7 @@ Check: `TestScenarioBannerAsideForAgent` and `TestScenarioBannerFromPage`.
 
 - It MUST merge only if CI is green, the PR has every commit on main, the review its rating calls for is done (R16), and every review finding has a reply or a resolution.
 - A PR behind main and otherwise ready it MUST bring up to main (`gh pr update-branch`), wait for its head to move and for the CI on the new head, and judge it again, up to three times; an update that fails, or CI that fails on the new head, MUST stop it with a non-zero exit that names the cause.
+- It MUST NOT merge a PR a review left for dk (R35) until he says go: `sdlc merge <pr> --dk '<his words>'` posts his words on the PR as `dk said go: …`, and each later read takes the PR as his go.
 - It MUST refuse a PR closed unmerged.
 - When it refuses, it MUST say why and change nothing but the update above.
 - It MUST NOT merge again a PR already merged outside sdlc.
@@ -252,7 +253,7 @@ Check: `TestScenarioBannerAsideForAgent` and `TestScenarioBannerFromPage`.
 
 So that: "dk's attention": a green, answered PR merges without dk, even when other merges put it behind main, and only a PR he reviews reaches him, after its bot.
 
-Check: `TestMergeRefusal` has one row for each refusal and for the merge; `TestScenarioMergeBehind`; `TestScenarioMergeAlreadyMerged`; `TestLandKeepsGoing`; `TestBehind` and `TestScenarioPluginsGoLiveOnMerge` for the plugin refresh.
+Check: `TestMergeRefusal` has one row for each refusal and for the merge; `TestScenarioGate` for a PR left for dk and his go; `TestScenarioMergeBehind`; `TestScenarioMergeAlreadyMerged`; `TestLandKeepsGoing`; `TestBehind` and `TestScenarioPluginsGoLiveOnMerge` for the plugin refresh.
 
 **R15.** `sdlc ship`, when called, MUST push the branch and open its PR in one call:
 
@@ -320,6 +321,8 @@ Check: `TestBenchNotices`, `TestBotNotes`, `TestScenarioBannerAsideForAgent` and
 - low: the pre-push review.
 - medium: a bot not benched, else the pre-push review.
 
+Any review MAY leave a PR for dk with one finding of severity `dk` whose title names the reason a reader can check: it makes a decision dk has not made and the North Star cannot settle, reverses one he recorded, changes what he pays or a security posture, or cannot be undone. No path or file list leaves a PR for dk; a PR that touches the Makefile, CI or lint config is reviewed and merged like any other. The finding is not a defect and stops no push; the sweep leaves the PR and moves on, and the banner's step is to brief dk.
+
 Bots take turns by PR number among those that qualify, and a bot asked keeps the PR until it is benched; a bot silent 20 minutes after an ask is passed over on that PR. A PR opened without `sdlc ship` has no pre-push review and gets a Claude review in its place.
 
 So that: "cost": each PR gets one reviewer, the best free for its rating.
@@ -386,7 +389,7 @@ So that: "dk's attention": the asks that only confirmed a recommendation are cou
 
 Check: `TestUnneededAsks` sees a bare "yes" after a recommendation counted and a reply that adds a decision not, and `TestOutcomesNorthStar` the no-data line.
 
-**R46.** Gate: sdlc SHOULD write the commit status `sdlc/gate` on each open PR's head whenever it reads the PR (`sdlc merge`, the sweep, `sdlc review --pr`, and after a review is posted): failure while the PR's review (R35) is due or a finding on it has no reply or resolution, success otherwise, never pending, since nothing turns it but sdlc's next read and a pending gate holds `gh pr checks --watch` forever, with the words in `cmd/sdlc/testdata/gate.golden`. Each repo's main SHOULD require `sdlc/gate`, with `enforce_admins` on, so GitHub refuses the merge by any path, dk's own included; the rating's `sdlc/review` status (R16) is not the gate and stays as it is. A head sdlc has not read has no gate and cannot merge. A read of the threads or the rating that failed, or a write that failed, MUST NOT write success, and stops nothing else. The gate is not CI: a failing gate does not make a PR's CI failing, and sdlc's own watch on CI does not wait on it. (source: mine, from a merge on GitHub that landed a PR before its Claude review was posted).
+**R46.** Gate: sdlc SHOULD write the commit status `sdlc/gate` on each open PR's head whenever it reads the PR (`sdlc merge`, the sweep, `sdlc review --pr`, and after a review is posted): failure while the PR's review (R35) is due, a finding on it has no reply or resolution, or a review left it for dk and he has not said go (R14), with the reason in its words, success otherwise, never pending, since nothing turns it but sdlc's next read and a pending gate holds `gh pr checks --watch` forever, with the words in `cmd/sdlc/testdata/gate.golden`. Each repo's main SHOULD require `sdlc/gate`, with `enforce_admins` on, so GitHub refuses the merge by any path, dk's own included; the rating's `sdlc/review` status (R16) is not the gate and stays as it is. A head sdlc has not read has no gate and cannot merge. A read of the threads or the rating that failed, or a write that failed, MUST NOT write success, and stops nothing else. The gate is not CI: a failing gate does not make a PR's CI failing, and sdlc's own watch on CI does not wait on it. (source: mine, from a merge on GitHub that landed a PR before its Claude review was posted).
 
 So that: "rework": a review's findings are answered before the merge, not after it in a second PR.
 

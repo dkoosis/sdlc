@@ -45,6 +45,7 @@ const (
 	onAsk            // the bot its rating calls for is to be asked
 	onBot            // that bot was asked and has not reviewed
 	onFinding        // a finding has no reply or resolution
+	onDK             // a review named a reason dk must judge it, and he has not said go
 	onBehind         // its head is behind main
 	onReplay         // a bead it closes names a replay with no reading at its head
 	onMissed         // that replay's reading at its head missed its criteria
@@ -110,6 +111,9 @@ var waitRules = [...]waitRule{
 	onFinding: {sweep: "fix", title: true, step: func(_ pr, n string, _ bot, why string) step {
 		return step{stage: stageTest, do: "answer the findings on #" + n, why: why, skill: "sdlc:findings"}
 	}},
+	onDK: {sweep: "dk", idle: true, title: true, step: func(_ pr, n string, _ bot, why string) step {
+		return step{stage: stageShip, do: "brief dk on #" + n + "; once he says go: sdlc merge " + n + " --dk '<his words>'", why: why}
+	}},
 	onBehind: {sweep: pluginUpdate, title: true, step: func(p pr, n string, _ bot, _ string) step {
 		return step{stage: stageBuild, do: "bring #" + n + " up to main and merge it once its CI passes: sdlc merge " + n, why: fmt.Sprintf("#%s is %d commits behind main", n, p.Behind)}
 	}},
@@ -133,7 +137,7 @@ func bannerWait(p pr, benched map[string]bool) (wait, bot, string) {
 // requested, a check running over hangsAfter (hung), a conflict GitHub has
 // not yet ruled out (unknown), running CI, the bot its rating calls for
 // (ask, or wait on it once asked), a finding with no reply or resolution,
-// then a head behind main, whose green CI ran on an older
+// a reason a review gave for dk to judge it (forDK), then a head behind main, whose green CI ran on an older
 // main. The banner has threads only for the PR it would merge
 // (readThreads) and does not ask how far behind a head is.
 func waitsOn(p pr, threads []thread, benched map[string]bool) (w wait, b bot, why string) {
@@ -164,9 +168,12 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (w wait, b bot, wh
 		return w, b, p.weight() + ": " + reviewStep(p, b, asked).do
 	}
 	for _, t := range threads {
-		if t.unanswered() {
+		if t.unanswered() && t.forDK() == "" {
 			return onFinding, bot{}, "the finding on " + t.Path + " by " + t.Comments.Nodes[0].Author.Login + " has no reply and is not resolved"
 		}
+	}
+	if why := p.forDK(threads); why != "" {
+		return onDK, bot{}, "it waits for dk: " + why
 	}
 	if p.Behind > 0 {
 		return onBehind, bot{}, fmt.Sprintf("it is %d commits behind main, so its CI did not run on main as it is: sdlc merge %s brings it up to main", p.Behind, n)

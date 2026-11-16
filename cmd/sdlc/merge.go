@@ -17,7 +17,47 @@ import (
 
 // Merge merges a PR that is green and answered (SPEC.md, R14).
 type Merge struct {
-	PR int `arg:"" help:"The PR's number."`
+	PR int    `arg:"" help:"The PR's number."`
+	DK string `help:"dk's words saying go on a PR a review left for him; posted on the PR first."`
+}
+
+// dkSaid begins the PR comment sdlc merge --dk posts: dk's go-ahead on a PR
+// a review left for him (forDK), read by every later read of the PR.
+const dkSaid = "dk said go: "
+
+// dkLine is a pre-push finding of severity dk as the PR body's review
+// section lists it: "- [model ]dk <path>:<line> <reason>".
+var dkLine = regexp.MustCompile(`(?m)^- (?:\S+ )?dk (\S+:\d+ .+)$`)
+
+// forDK is the reason a review gave for dk to judge the PR before it
+// merges, or "" when none did or dk has said go (dkSaid): a review thread of
+// severity dk not resolved, or a pre-push finding of severity dk in the body.
+func (p pr) forDK(threads []thread) string {
+	if slices.ContainsFunc(p.Comments, func(c say) bool { return strings.HasPrefix(c.Body, dkSaid) }) {
+		return ""
+	}
+	for _, t := range threads {
+		if why := t.forDK(); why != "" && !t.Resolved {
+			return why
+		}
+	}
+	if m := dkLine.FindStringSubmatch(p.Body); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// forDK is the thread's path and reason when its finding is of severity dk
+// ("<mark> · dk · <reason>", as ask posts it), else "".
+func (t thread) forDK() string {
+	if len(t.Opener.Nodes) == 0 {
+		return ""
+	}
+	head, _, _ := strings.Cut(t.Opener.Nodes[0].Body, "\n")
+	if _, reason, ok := strings.Cut(head, " · "+sevDK+" · "); ok {
+		return t.Path + " " + reason
+	}
+	return ""
 }
 
 // thread is one inline review finding and who wrote in it, oldest first,
@@ -65,6 +105,11 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 		return errors.New(old)
 	}
 	n := strconv.Itoa(m.PR)
+	if m.DK != "" {
+		if _, err := command(ctx, "gh", "pr", "comment", n, "--body", dkSaid+m.DK); err != nil {
+			return fmt.Errorf("#%s not merged: dk's words were not posted: %w", n, err)
+		}
+	}
 	for updates := 0; ; updates++ {
 		p, threads, err := readPR(ctx, n)
 		if err != nil {
@@ -176,14 +221,19 @@ func writeGate(ctx context.Context, p pr, threads []thread) {
 		return
 	}
 	state, text := gateOf(p, threads)
-	// a status already in that state is not written again: each write is one
-	// more on the head's list, which the rating is read from, newest first
-	if slices.ContainsFunc(p.Checks, func(c check) bool { return c.Context == gateStatus && strings.EqualFold(c.State, state) }) {
-		return
-	}
+	text = string([]rune(text)[:min(len([]rune(text)), statusLen)])
 	gh, cancel := context.WithTimeout(ctx, 2*sourceWait)
 	defer cancel()
-	_, _ = command(gh, "gh", "api", "repos/{owner}/{repo}/statuses/"+p.Head, "-f", "state="+state, "-f", "context="+gateStatus, "-f", "description="+string([]rune(text)[:min(len([]rune(text)), statusLen)]))
+	// a status already in that state and words is not written again: each
+	// write is one more on the head's list, which the rating is read from,
+	// newest first. The rollup gives no words, so a gate in that state is
+	// read for them.
+	if slices.ContainsFunc(p.Checks, func(c check) bool { return c.Context == gateStatus && strings.EqualFold(c.State, state) }) {
+		if was, err := command(gh, "gh", "api", "repos/{owner}/{repo}/commits/"+p.Head+"/statuses", "--jq", `first(.[]|select(.context=="`+gateStatus+`")).description`); err != nil || strings.TrimSpace(was) == text {
+			return
+		}
+	}
+	_, _ = command(gh, "gh", "api", "repos/{owner}/{repo}/statuses/"+p.Head, "-f", "state="+state, "-f", "context="+gateStatus, "-f", "description="+text)
 }
 
 // gateStatus is the commit status that fails on a PR's head while its
@@ -211,9 +261,12 @@ func gateOf(p pr, threads []thread) (state, text string) {
 		return gateWaits, "waits for the Claude review: sdlc review --pr " + strconv.Itoa(p.Number)
 	}
 	for _, t := range threads {
-		if t.unanswered() {
+		if t.unanswered() && t.forDK() == "" {
 			return gateWaits, "waits for an answer to the finding on " + t.Path
 		}
+	}
+	if why := p.forDK(threads); why != "" {
+		return gateWaits, "waits for dk: " + why
 	}
 	return "success", "no review or answer due"
 }

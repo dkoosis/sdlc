@@ -92,6 +92,13 @@ behaves is a finding only once you have read that behaviour.
 | P2 | a wrong result on an edge the diff introduces | with two hung checks, the first in an unordered list is named, not the oldest |
 | P3 | worth a line, not a block | an error is wrapped without the command's output, so the message says less than it could |
 
+One finding of severity `dk` leaves the PR for dk, and is the one finding
+that is not a defect. Print it only for a reason he could check: the change
+makes a decision he has not made and the North Star cannot settle, reverses
+one he recorded (`mnemd recall`), changes what he pays or a security
+posture, or cannot be undone. Its title is that reason in a few words. A file
+or path is never the reason: a Makefile or CI change is reviewed like code.
+
 A defect on a path no test reaches (`snipe tests`) is one step more
 severe: a P2 becomes a P1.
 

@@ -129,6 +129,10 @@ type finding struct {
 	Failing  string `json:"failing"` // the proof test that fails on it, from a read in a scratch copy
 }
 
+// sevDK is the severity of a finding that leaves the PR for dk, its title
+// the reason (SPEC.md R35): not a defect, and it stops no push.
+const sevDK = "dk"
+
 // blocks is whether f stops a push: a P1 or a P2.
 func (f finding) blocks() bool { return f.Severity == "P1" || f.Severity == "P2" }
 
@@ -607,7 +611,7 @@ func findings(answer string) (fs []finding, vs []verdict, ok bool) {
 			}
 		case f.Findings != nil && f.Path == "":
 			ok = ok || *f.Findings == 0 // a count after the findings adds nothing
-		case f.Path == "" || f.Title == "" || f.Severity != "P1" && f.Severity != "P2" && f.Severity != "P3":
+		case f.Path == "" || f.Title == "" || !slices.Contains([]string{"P1", "P2", "P3", sevDK}, f.Severity):
 			return nil, nil, false
 		default:
 			fs, ok = append(fs, f.finding), true
