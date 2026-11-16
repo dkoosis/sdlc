@@ -186,10 +186,10 @@ func TestSkillsCarryBruce(t *testing.T) {
 		return text[i:j]
 	}
 	for part, wants := range map[string][]string{
-		step("1. Intake.", "2. Status."): {"every question that is dk's at once", "--labels needs-dk", "sdlc sweep <epic>", "in the background", "When dk approves a plan on a needs-dk bead, record his words on it", "the approved plan as its acceptance"},
-		step("2. Status.", "3. Close."):  {"sdlc status <epic>", "`sdlc status` for the backlog", "never the sweep's output file", "in one line", "Say nothing of the beads still waiting unless dk asks"},
-		step("3. Close.", "4. Report."):  {"every bead is merged", "its acceptance holds on main", "`sdlc status <epic>` shows no work not on GitHub"},
-		step("4. Report.", "PRs: #11"):   {"Send nothing while the sweep runs"},
+		step("1. Intake.", "2. Status."):   {"every question that is dk's at once", "--labels needs-dk", "sdlc sweep <epic>", "in the background", "When dk approves a plan on a needs-dk bead, record his words on it", "the approved plan as its acceptance"},
+		step("2. Status.", "3. Close."):    {"sdlc status <epic>", "`sdlc status` for the backlog", "never the sweep's output file", "in one line", "Say nothing of the beads still waiting unless dk asks"},
+		step("3. Close.", "4. Report."):    {"every bead is merged", "its acceptance holds on main", "`sdlc status <epic>` shows no work not on GitHub"},
+		step("4. Report.", "I merged #11"): {"Send nothing while the sweep runs", "257f1a518473"},
 	} {
 		for _, want := range wants {
 			if !strings.Contains(part, want) {
@@ -197,7 +197,7 @@ func TestSkillsCarryBruce(t *testing.T) {
 			}
 		}
 	}
-	for _, m := range []string{"ex-e landed: notes app saves and lists notes. PRs: #11, #12, #13.", "ex-e waits on you: ex-e.11 notes sync to the server: on save or on a timer? I recommend on save."} {
+	for _, m := range []string{"ex-e landed, boss: notes save and list. I merged #11, #12, #13.", "dk, ex-e waits on one call from you. ex-e.11: sync notes on save or on a timer? I recommend on save; nothing is lost if the app dies."} {
 		if !strings.Contains(text, "`"+m+"`") {
 			t.Errorf("the skill lacks the message %q", m)
 		}

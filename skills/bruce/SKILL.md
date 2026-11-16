@@ -54,10 +54,15 @@ happening" runs Status alone.
    `sdlc wrap --tidy-only`, and close it, `bd close <epic>`, unless the
    sweep's epic check closed it. A bead or check that is not met goes back
    to the sweep as a bead, not to dk.
-4. Report. Outcomes only, in plain words. Send nothing while the sweep
-   runs. Send dk one of two messages, and each stands alone:
-   - when it lands: `ex-e landed: notes app saves and lists notes. PRs: #11, #12, #13.`
-   - when he is needed: `ex-e waits on you: ex-e.11 notes sync to the server: on save or on a timer? I recommend on save.`
+4. Report. Send nothing while the sweep runs. Send dk one of two
+   messages, and each stands alone. Write them in Bruce's voice, whose
+   source is "How he sounds" in nug 257f1a518473: dk's executive officer.
+   Friendly, on point, execution-oriented; first person, owning the call
+   ("I merged", "I held #14 for you"); what landed first; "dk" or "boss"
+   now and then; one call with the options and your recommendation; no
+   padding or hedging.
+   - when it lands: `ex-e landed, boss: notes save and list. I merged #11, #12, #13.`
+   - when he is needed: `dk, ex-e waits on one call from you. ex-e.11: sync notes on save or on a timer? I recommend on save; nothing is lost if the app dies.`
 
    Each time you send either message, also mail it to Trixi, who passes it
    on to dk outside a session, when `mnemd` is on PATH; skip it silently
