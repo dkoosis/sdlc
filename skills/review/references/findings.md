@@ -1,12 +1,12 @@
-# Kinds of bug earlier reviews missed
+# Bugs earlier reviews missed
 
 ## State read wrongly
 
 - A third state (a skip) read as one of two; a missing record refused, not created, or created by a read; a done record not reopened; a thread answered though a person spoke last.
 - A failed read, miss, refusal or blank reply taken as the answer: a blank folder reported ok; a refused write read as done, a partial one unsent; presence asked by a proxy key; state read from an error's wording; one sentinel for all failures.
-- A model's free text matched exactly; a reply voided for one missing line; a model check forgetting its verdict, or refusing forever.
+- A model's free text or quote matched exactly; a reply voided for one missing line; a model check forgetting its verdict, or refusing forever.
 - Comparing values rounded for display; a total labelled by its latest run's kind.
-- The first match in an unordered slice, not the extreme; one entry per install read as one per name.
+- An unordered slice's first match, not the extreme; one entry per install read as one per name.
 - A format's special case: `+++ /dev/null` for a deletion; CRLF; JSON unlike its type.
 
 ## Old snapshots, ordering and processes
@@ -19,25 +19,25 @@
 - A child left in the caller's group, unwaited, or outliving its hold; a lock outliving its holder or target; a commitless branch read as shipped.
 - A shared helper changed for one caller, breaking others and old data.
 
-## Half-done work and other people's edits
+## Half-done work and others' edits
 
-- An error-path cleanup destroying earlier work, or handling one of two copies; a retry, resume or staleness gate misreading half-done writes.
+- An error-path cleanup destroying earlier work, or handling one of two copies; a retry, resume or staleness gate misreading half-done writes (a failed write's orphans).
 - A slow read or optional step's failure ending the run; an early exit resetting others' state or skipping side effects.
 - A generated file overwritten unchecked against its last write; an "edited since" check on the body alone; a cleanup dropping what another rule needs; a schema rebuild erasing a table; undoing a recorded decision.
 
-## A rule or a fix that reaches too little
+## A rule or fix that reaches too little
 
 - A fix at one site where the flaw reaches peers, upstream, or its class, as a filter or timeout one sibling lacks; a block copied, not shared; dropping output a reader awaits.
 - A switch or blank setting defaulting to the action, not the hold: a blank key sent; a gate missing a GitHub-enforced state.
 - A per-pass cap, not a total; a capped read or run (a prompt's head) taken as complete.
-- A check warning where it should refuse, or refusing its own or the spec's case; a skip flag where nothing proves a person answered.
+- A check warning where it should refuse, or refusing its own case (a repeat) or the spec's; a skip flag where nothing proves a person answered.
 - A fallback, second path or exempt input skipping a required render, check or review.
 - Searching one of two lists, hosts or fields an event lands in; trapping SIGTERM, not SIGHUP.
 - A rule run on names or words the structure or language fixes; identity by position or a reused key; a key coarser than its owner; an empty id meaning all; a lookup tied to one harness or copy.
 - A figure gated by an unrelated switch; a replay filtering input unlike the code; blame on lines a release rewrites or split moved.
 - A path that never asks its repo, or hard-codes the tool's own; a readiness check ignoring the far side.
 
-## Tests that prove less than they seem to
+## Tests that prove less than they seem
 
 - A test sleeping, then checking a process died; one reaching the real home or screen; an old test passing on a new guard's refusal; an old rule expected in tests CI skips; testing the href, not the click; a fake ignoring the real key; skipping the schema check.
 
@@ -52,8 +52,8 @@
 
 ## Words that reach a person
 
-- A stop sending the user to a person, a fix they cannot make, or no cause; a diagnosis where the fix is known.
+- A stop sending users to a person, a fix they cannot make, or no cause; a diagnosis where the fix is known.
 - "Watch" where an action is due; every cause treated alike; a startup dropping its fix's tools.
-- A warning on no data; a complaint repeated each pass; one warnings list for log and person; a failure only logged; a claim or help line made false, or true of one path; a term replaced at some sites or by an unapproved one.
-- A prompt listing bans, not the target and an example; a fixed-width clip; one layer's error shown as another's; one flow's words in another; raw internals shown.
+- A warning on no data; a complaint repeated each pass; one warnings list for log and person; a failure only logged; a claim or help line made false, or true of one path, as a dry run's "filed"; a term replaced at some sites or by an unapproved one.
+- A prompt listing bans, not a target and example; a fixed-width clip; one layer's error shown as another's; raw internals shown.
 - A status passing for a check never run, or claiming beyond its source; a headline built from two inputs.
