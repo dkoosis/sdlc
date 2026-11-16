@@ -414,10 +414,10 @@ func pull(n int, body string) string {
 	return fmt.Sprintf(`{"number":%d,"title":"feat: x","headRefName":"feat","baseRefName":"main","statusCheckRollup":%s,"files":[{"path":"cmd/x.go","additions":10}],"body":%q}`, n, green, body)
 }
 
-// pullHigh is pull with the Makefile changed too, a path only dk reviews,
-// so the PR is rated high and goes to a bot.
-func pullHigh(n int, body string) string {
-	return strings.Replace(pull(n, body), `"files":[`, `"files":[{"path":"Makefile","additions":1},`, 1)
+// pullMedium is pull with 110 lines of code changed, so the PR is rated
+// medium and goes to a bot.
+func pullMedium(n int, body string) string {
+	return strings.Replace(pull(n, body), `"additions":10}`, `"additions":110}`, 1)
 }
 
 // An epic whose only bead was a question dk answered has nothing built:
@@ -611,10 +611,8 @@ func TestScenarioBannerStart(t *testing.T) {
 	if report, _ := w.sdlc(""); !strings.Contains(report, "◼ Pay each vendor once") || !strings.Contains(report, "⎇ wip") || !strings.Contains(report, "◇ #7") {
 		t.Errorf("the whole report lost its epic, branch or PR line:\n%s", report)
 	}
-	pr7(`[{"path":"CLAUDE.md","additions":1}]`, green) // high, and no code: dk's alone
-	if shown := start("a PR left for dk", "▶ build · nothing in progress, acme-12 is ready  →  start acme-12: ledger check runs nightly"); !strings.Contains(shown, "▶ ship · #7 is green  →  dk reviews and merges #7\n") {
-		t.Errorf("a PR left for dk: want its ▶ line second:\n%s", shown)
-	}
+	pr7(`[{"path":"CLAUDE.md","additions":1}]`, green) // CLAUDE.md, green: merged like any PR
+	start("a green PR that changes CLAUDE.md", "▶ ship · #7 is green, no review pending  →  merge #7: sdlc merge 7")
 	w.write("gh/pr-list-open", `[]`)
 	w.bd("update", "acme-12", "--status", "in_progress", "--assignee", "other")
 	start("a claimed bead", "▶ build · acme-12 is claimed by an agent  →  wait for acme-12: ledger check runs nightly")
@@ -1424,9 +1422,9 @@ func TestScenarioRating(t *testing.T) {
 	w.epic()
 	w.branch()
 	w.write("gh/pr-view-7", rated)
-	w.write("gh/rating", "high: snipe scores it 0.40 and it changes 10 lines of code\n")
+	w.write("gh/rating", "medium: snipe scores it 0.40 and it changes 10 lines of code\n")
 	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "ask copilot to review #7") || strings.Contains(w.calls(), "pr merge") {
-		t.Fatalf("a PR rated high on its head merged, or the refusal is wrong: %v\n%s", err, got)
+		t.Fatalf("a PR rated medium on its head merged, or the refusal is wrong: %v\n%s", err, got)
 	}
 	if c := w.calls(); !strings.Contains(c, "api repos/{owner}/{repo}/commits/abc/statuses") || strings.Contains(c, "context=sdlc/review") {
 		t.Errorf("the rating was not read from the head commit, or it was written again; calls:\n%s", c)
@@ -1450,7 +1448,7 @@ func TestScenarioShip(t *testing.T) {
 exit 0`)
 	w.git("switch", "-q", "-c", bead+"-ship")
 	view := func() {
-		w.write("gh/pr-view-"+bead+"-ship", strings.Replace(strings.Replace(pullHigh(9, ""), `"headRefName":"feat"`, `"headRefName":"`+bead+`-ship"`, 1), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+		w.write("gh/pr-view-"+bead+"-ship", strings.Replace(strings.Replace(pullMedium(9, ""), `"headRefName":"feat"`, `"headRefName":"`+bead+`-ship"`, 1), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
 	}
 	view()
 	got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship opens PRs")
@@ -1463,7 +1461,7 @@ exit 0`)
 	if w.must(w.dir, "git", "--git-dir=origin.git", "rev-parse", bead+"-ship") != w.git("rev-parse", "HEAD") {
 		t.Error("the branch is not on origin at its head")
 	}
-	if want := "statuses/" + w.git("rev-parse", "HEAD") + " -f state=success -f context=sdlc/review -f description=high: "; !strings.Contains(w.calls(), want) {
+	if want := "statuses/" + w.git("rev-parse", "HEAD") + " -f state=success -f context=sdlc/review -f description=medium: "; !strings.Contains(w.calls(), want) {
 		t.Errorf("ship did not rate the PR it opened; want %q in calls:\n%s", want, w.calls())
 	}
 	// a second push, while GitHub goes on showing the old head and its files:
@@ -1484,8 +1482,8 @@ exit 0`)
 	w.write("work/cmd/z.go", "package main\n")
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "more")
-	w.write("gh/pr-view-"+bead+"-ship", strings.Replace(pullHigh(9, ""), "{", `{"headRefOid":"`+old+`",`, 1))
-	w.write("gh/pr-view-"+bead+"-ship.next", strings.Replace(pullHigh(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+	w.write("gh/pr-view-"+bead+"-ship", strings.Replace(pullMedium(9, ""), "{", `{"headRefOid":"`+old+`",`, 1))
+	w.write("gh/pr-view-"+bead+"-ship.next", strings.Replace(pullMedium(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
 	if got, err := w.sdlc("", "ship", "--closes", bead, "--title", "feat: ship opens PRs"); err != nil || strings.Contains(got, "not rated") || !strings.Contains(w.calls(), "statuses/"+w.git("rev-parse", "HEAD")) {
 		t.Errorf("ship did not rate the new head once GitHub showed it: %v\n%s\ncalls:\n%s", err, got, w.calls())
 	}
@@ -1537,7 +1535,7 @@ exit 0`)
 		t.Fatalf("ship without --commit and a staged change did not refuse: %v\n%s", err, got)
 	}
 	w.write("work/left.txt", "x\n")
-	w.write("gh/pr-view-"+bead+"-commit", strings.Replace(strings.Replace(pullHigh(9, ""), `"headRefName":"feat"`, `"headRefName":"`+bead+`-commit"`, 1), "{", `{"headRefOid":"@HEAD@",`, 1))
+	w.write("gh/pr-view-"+bead+"-commit", strings.Replace(strings.Replace(pullMedium(9, ""), `"headRefName":"feat"`, `"headRefName":"`+bead+`-commit"`, 1), "{", `{"headRefOid":"@HEAD@",`, 1))
 	got, err = w.sdlc(shape, "ship", "--commit", msg, "--closes", bead, "--title", "feat: ship commits")
 	if err != nil || !strings.Contains(w.calls(), "pr create --head "+bead+"-commit") {
 		t.Fatalf("got %v\n%s", err, got)
@@ -1652,7 +1650,7 @@ func TestScenarioShipAsksBot(t *testing.T) {
 	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.5,"degraded":false}]}'
 exit 0`)
 	w.git("switch", "-q", "-c", "feat")
-	w.write("gh/pr-view-feat", strings.Replace(pullHigh(10, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+	w.write("gh/pr-view-feat", strings.Replace(pullMedium(10, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
 	got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship asks a bot")
 	if c := w.calls(); err != nil || !strings.Contains(got, "\nasked cubic: ") || strings.Count(c, "pr comment 10") != 1 || !strings.Contains(c, "pr comment 10 --body "+cubic.ask) {
 		t.Errorf("ship did not ask cubic once: %v\n%s\ncalls:\n%s", err, got, c)
@@ -3796,9 +3794,9 @@ func TestScenarioSweepAsksCopilot(t *testing.T) {
 	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.5,"degraded":false}]}'
 exit 0`)
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
-	w.write("gh/pr-view-5", pullHigh(5, ""))
+	w.write("gh/pr-view-5", pullMedium(5, ""))
 	got, err := w.sdlc("", "sweep", "-t", "0")
-	if err != nil || !strings.HasPrefix(got+"\n", "#5 feat: x: asked copilot: it changes Makefile, which only dk reviews; snipe scores it 0.50 and it changes 11 lines of code\n") {
+	if err != nil || !strings.HasPrefix(got+"\n", "#5 feat: x: asked copilot: snipe scores it 0.50 and it changes 110 lines of code\n") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if c := w.calls(); strings.Count(c, "pr edit 5 --add-reviewer @copilot") != 1 || strings.Contains(c, "pr comment") || strings.Contains(c, "pr merge") {
@@ -3816,7 +3814,7 @@ func TestScenarioSweepPassesOverSilentCopilot(t *testing.T) {
 	w.branch()
 	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.5,"degraded":false}]}'
 exit 0`)
-	p := strings.TrimSuffix(pullHigh(5, ""), "}") + `,"reviewRequests":[{"login":"` + copilot.login + `"}]}`
+	p := strings.TrimSuffix(pullMedium(5, ""), "}") + `,"reviewRequests":[{"login":"` + copilot.login + `"}]}`
 	w.write("gh/pr-list-open", "["+p+"]")
 	w.write("gh/pr-view-5", p)
 	w.write("gh/requested", time.Now().Add(-3*time.Hour).UTC().Format(time.RFC3339)+"\n")
@@ -3941,7 +3939,7 @@ func TestScenarioSweepPassesOverSilentBot(t *testing.T) {
 			w.epic()
 			w.branch()
 			w.write("gh/pr-list-open", `[{"number":3,"isDraft":false}]`)
-			w.write("gh/rating", "high: snipe scores it 0.50 and it changes 60 lines of code")
+			w.write("gh/rating", "medium: snipe scores it 0.50 and it changes 60 lines of code")
 			ask := fmt.Sprintf(`,"headRefOid":"abc","comments":[{"author":{"login":"dkoosis"},"body":%q,"createdAt":%q}]}`, cubic.ask, time.Now().Add(-tt.ago).UTC().Format(time.RFC3339))
 			p := strings.Replace(pull(3, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
 			w.write("gh/pr-view-3", strings.TrimSuffix(p, "}")+ask)
@@ -4043,7 +4041,7 @@ func TestScenarioSweepBenchesOnLimitNotice(t *testing.T) {
 	w.epic()
 	w.branch()
 	w.write("gh/pr-list-open", `[{"number":6,"isDraft":false}]`)
-	w.write("gh/rating", "high: snipe scores it 0.50 and it changes 60 lines of code")
+	w.write("gh/rating", "medium: snipe scores it 0.50 and it changes 60 lines of code")
 	at := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
 	notice := "cubic can't start this review because your workspace has reached its monthly review limit.\n\nReviews resume on 23 October 2999."
 	comments := fmt.Sprintf(`,"headRefOid":"abc","comments":[{"author":{"login":"dkoosis"},"body":%q,"createdAt":%q},{"author":{"login":"cubic-dev-ai"},"body":%q,"createdAt":%q}]}`, cubic.ask, at, notice, at)

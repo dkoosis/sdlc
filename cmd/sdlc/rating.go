@@ -40,9 +40,9 @@ func (p pr) cutsTests() bool {
 }
 
 // weight is the facts p is routed on, in words: the reason on the PR, or
-// the one rate gives when the PR carries none.
+// the one rate gives when the PR carries none or a stale one (given).
 func (p pr) weight() string {
-	if _, why, ok := strings.Cut(p.Rating, ": "); ok {
+	if level, why, ok := strings.Cut(p.Rating, ": "); ok && given(level) {
 		return why
 	}
 	lines := " and it changes " + strconv.Itoa(p.linesIn(code)) + " lines of code"
@@ -55,36 +55,13 @@ func (p pr) weight() string {
 	return fmt.Sprintf("snipe scores it %.2f", *p.Score) + lines
 }
 
-// rate is p's review level and why: high when it touches dkReviews; none
-// with no code, or under small lines; medium over large lines; low between.
-// A PR that deletes test lines is medium unless it is high. A rule change
-// rates nothing: dk reads it after the merge, in his review queue (fileRules),
-// so the reason only names it. A high PR
-// for dk that changes code names its score too, so --outcomes can set every
-// score against later fixes.
+// rate is p's review level and why: none with no code, or under small
+// lines; medium over large lines, or when it deletes test lines; low
+// between. No path rates higher: the gate, hooks and settings are read like
+// any code. A rule change rates nothing: dk reads it after the merge, in his
+// review queue (fileRules), so the reason only names it.
 func rate(p pr) (level, why string) {
 	lines, cuts := p.linesIn(code), p.cutsTests()
-	var what string
-	for _, f := range p.Files {
-		for _, n := range append(slices.Clone(dkReviews), p.Paths...) {
-			if f.Path == moduleMap && p.Leaf {
-				continue
-			}
-			if f.Path == n || strings.HasSuffix(n, "/") && strings.HasPrefix(f.Path, n) {
-				what = f.Path
-			}
-		}
-	}
-	if what != "" {
-		if p.Rating != "" {
-			return levelHigh, p.weight() // the rating's own words
-		}
-		tail := ", which only dk reviews"
-		if lines > 0 || cuts {
-			tail += "; " + p.weight()
-		}
-		return levelHigh, "it changes " + shortPath(what, statusLen-len([]rune("high: it changes "+tail))) + tail
-	}
 	level = "low"
 	switch {
 	case cuts || lines > large:
@@ -96,16 +73,6 @@ func rate(p pr) (level, why string) {
 		return level, "it changes " + p.Rules + "; " + p.weight()
 	}
 	return level, p.weight()
-}
-
-// shortPath is path in at most n runes, its start cut to "…" when it is
-// longer, so a long path leaves room for the score after it.
-func shortPath(path string, n int) string {
-	r := []rune(path)
-	if len(r) <= n || n < 1 {
-		return path
-	}
-	return "…" + string(r[len(r)-n+1:])
 }
 
 // statusLen is the most runes GitHub keeps of a commit status's text.
@@ -122,7 +89,6 @@ const ratingStatus = "sdlc/review"
 func rating(ctx context.Context, p pr) (pr, error) {
 	if !slices.ContainsFunc(p.Checks, func(c check) bool { return c.Context == ratingStatus }) {
 		p.Unscored = "its head is not rated yet; sdlc merge rates it"
-		p.Paths = repoDKReviews(ctx, "origin/main")
 		return p, nil
 	}
 	gh, cancel := context.WithTimeout(ctx, sourceWait)
@@ -143,8 +109,7 @@ func rated(ctx context.Context, p pr) pr {
 	}
 	p.RatingUnread = err != nil
 	p.Score, p.Unscored = score(ctx, "origin/main", "origin/"+p.Branch)
-	p.Rules, p.Leaf = rules(ctx, "origin/main", "origin/"+p.Branch)
-	p.Paths = repoDKReviews(ctx, "origin/main")
+	p.Rules = rules(ctx, "origin/main", "origin/"+p.Branch)
 	gh, cancel := context.WithTimeout(ctx, 2*sourceWait)
 	defer cancel()
 	level, why := rate(p)
@@ -157,13 +122,19 @@ func rated(ctx context.Context, p pr) pr {
 }
 
 // level is p's review level, from the rating on the PR, or from rate when
-// it carries none.
+// it carries none or a stale one (given).
 func (p pr) level() string {
 	level, _, ok := strings.Cut(p.Rating, ": ")
-	if !ok {
+	if !ok || !given(level) {
 		level, _ = rate(p)
 	}
 	return level
+}
+
+// given is whether rate still gives level. A head rated high before no path
+// rated higher than its lines is stale, and is rated again by its lines.
+func given(level string) bool {
+	return level == levelNone || level == "low" || level == levelMedium
 }
 
 // score is snipe's 0-1 risk score for the diff of head against base, or

@@ -15,4 +15,5 @@ A monitor left running wakes you each time it ends, and you report
 again.
 
 Tell dk, in one line, only a refusal you cannot clear: checks that are red
-or still running, or a PR that waits for dk, which he merges himself.
+or still running. dk merges nothing; a PR that is green, reviewed and
+answered is yours to merge.

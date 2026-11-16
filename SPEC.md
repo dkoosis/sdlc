@@ -145,7 +145,7 @@ So that: "dk's attention": each session starts from the goal, the state and the 
 
 Check: `TestBanner`, `TestScenarioPluginsGoLiveOnMerge`, `TestNoRemote`, `TestLastRecap` and `TestBannerRecapWithoutEpic`; the tests run with no model and no network. Snipe's risk score is recorded in each rating's reason, not routed on (R16); its code health is not in the report yet (Q2).
 
-**R8.** The report MUST propose one or two next steps, each with the facts the rule matched and the stage it serves, on one line (R52). It MUST NOT take the step: the agent and dk decide. It MAY close the beads of merged PRs and refresh plugins, and at session start (`--hook`) only, file the rules changed on main in dk's review queue (R12). Only `sdlc sweep` takes steps without them, and only the ones the report names (R18).
+**R8.** The report MUST propose one next step, with the facts the rule matched and the stage it serves, on one line (R52). It MUST NOT take the step: the agent and dk decide. It MAY close the beads of merged PRs and refresh plugins, and at session start (`--hook`) only, file the rules changed on main in dk's review queue (R12). Only `sdlc sweep` takes steps without them, and only the ones the report names (R18).
 
 So that: "dk's attention": the report proposes and the agent and dk decide, and each rule change reaches dk once.
 
@@ -208,7 +208,7 @@ So that: "dk's attention": every session starts aimed at the same goal, read fro
 
 Check: `TestBanner`, with mnemd faked; `TestScenarioBanner` and `TestScenarioBannerFromPage`; the first line of `bin/sdlc`.
 
-**R51.** At session start the banner dk sees MUST say, in this order: what the work is for, the ★ (R53); where the last session left it, the recap, or the subject page's Standing line when there is none, its first sentence with its date, as "Standing (MM-DD): …", in a repo and in a folder with no beads alike; and the next step on one line, and the second when the report has one, as what sdlc saw and what follows from it: the stage, the facts the rule matched, an arrow and the step (R52). Then one line, holding only the parts that hold, joined by " · ": "Todo: N", read from RTM filtered to the subject in a repo and a nugbase folder alike, a link to those tasks, and the subject's meeting today from today's journal page (R12 says how each is read). It MUST NOT show the epic's counts, a list of PRs or beads, or the branch line. The vault root keeps its daily brief (R12) (source: dk: be146010a858).
+**R51.** At session start the banner dk sees MUST say, in this order: what the work is for, the ★ (R53); where the last session left it, the recap, or the subject page's Standing line when there is none, its first sentence with its date, as "Standing (MM-DD): …", in a repo and in a folder with no beads alike; and the next step on one line, as what sdlc saw and what follows from it: the stage, the facts the rule matched, an arrow and the step (R52). Then one line, holding only the parts that hold, joined by " · ": "Todo: N", read from RTM filtered to the subject in a repo and a nugbase folder alike, a link to those tasks, and the subject's meeting today from today's journal page (R12 says how each is read). It MUST NOT show the epic's counts, a list of PRs or beads, or the branch line. The vault root keeps its daily brief (R12) (source: dk: be146010a858).
 
 So that: "dk's attention": dk reads the banner, which he did not while it listed the facts.
 
@@ -244,8 +244,6 @@ Check: `TestScenarioBannerAsideForAgent` and `TestScenarioBannerFromPage`.
 
 - It MUST merge only if CI is green, the PR has every commit on main, the review its rating calls for is done (R16), and every review finding has a reply or a resolution.
 - A PR behind main and otherwise ready it MUST bring up to main (`gh pr update-branch`), wait for its head to move and for the CI on the new head, and judge it again, up to three times; an update that fails, or CI that fails on the new head, MUST stop it with a non-zero exit that names the cause.
-- It MUST NOT merge a PR dk reviews.
-- dk is last: a PR he reviews MUST first get its bot's review and an answer to each finding, and only then is it his.
 - It MUST refuse a PR closed unmerged.
 - When it refuses, it MUST say why and change nothing but the update above.
 - It MUST NOT merge again a PR already merged outside sdlc.
@@ -295,9 +293,9 @@ Check: `TestScenarioShipRunsClauseTests` sees a red test refused; `TestScenarioS
 
 Goal: maximize value per review dollar. Each PR is rated by how hard it is (R16) and goes to one reviewer who is free (R20) and fits its rating (R35).
 
-**R16.** How hard: Each PR MUST be rated high, medium, low or none, by the table in `REVIEWERS.md` (Rating), and its rating and reason MUST be on the PR as the `sdlc/review` status on its head commit, so a push is rated again. The rating comes from:
+**R16.** How hard: Each PR MUST be rated medium, low or none, by the table in `REVIEWERS.md` (Rating), and its rating and reason MUST be on the PR as the `sdlc/review` status on its head commit, so a push is rated again. The rating comes from:
 
-- a file on `REVIEWERS.md`'s dk row, or a path the repo's `docs/module-map.yaml` lists under a top-level `dkReviews` list (read on main; a name ending in "/" is a directory): high, and the rating names it, "which only dk reviews"; a rule change (a numbered rule or question in this file or a bullet in it, or a bullet in `AGENTS.md`) is rated like the rest of the PR, and the reason names the rule, since dk reads it after the merge (R12);
+- no path: a PR that touches the gate, hooks, settings or the module map is rated like any other, since almost every fix touches one, and a review left to dk only delayed work and cost his attention; a rule change (a numbered rule or question in this file or a bullet in it, or a bullet in `AGENTS.md`) is rated like the rest of the PR, and the reason names the rule, since dk reads it after the merge (R12);
 - otherwise the lines of code it changes: none under 25, low from 25 to 100, medium over 100; snipe's risk score is in the reason but rates nothing (`REVIEWERS.md`, Rating, says why);
 - a PR that deletes lines from a test is medium or above.
 
@@ -321,7 +319,6 @@ Check: `TestBenchNotices`, `TestBotNotes`, `TestScenarioBannerAsideForAgent` and
 - none: no one; green CI is enough.
 - low: the pre-push review.
 - medium: a bot not benched, else the pre-push review.
-- high, a file on `REVIEWERS.md`'s dk row: a bot not benched, else a Claude review on opus; then dk. A high PR that changes no code and deletes no test goes to dk alone.
 
 Bots take turns by PR number among those that qualify, and a bot asked keeps the PR until it is benched; a bot silent 20 minutes after an ask is passed over on that PR. A PR opened without `sdlc ship` has no pre-push review and gets a Claude review in its place.
 
@@ -343,8 +340,8 @@ Check: `TestAddressed`, `TestEscapes`, `TestRework`, `TestOutcomesFailsOnUnreadR
 - The reviewer's `tests` field MUST say `low:` for a test below the boundary (R38), naming the case to add there, and `under:` naming the boundary case missing.
 - The reviewer MUST read the tests as run, since `make check` runs them just before the pre-push review.
 - The reviewer MAY add independent tests.
-- A pre-push review of a medium or high diff in a Go repo MUST read a scratch copy of the branch, and MUST write a test there for a suspected P1 or P2 where one can reach it: a passing test drops the finding, and a failing one goes in it. It MUST leave the PR's branch and worktree unchanged; a scratch copy that cannot be made, or a diff that changes over 500 test lines, which that read cannot finish in its limit, MUST give the read-only read, and the section MUST say why. `sdlc --outcomes` MUST report these reads under their own name and count findings with a failing test (`REVIEWERS.md`, The pre-push review's proof tests).
-- A pre-push review after a branch's first MUST read only what changed since the last read reached, and MUST check each earlier finding again; it MUST read a scratch copy only when what changed rates medium or high, or an open earlier finding has a failing test to run again, and the section MUST say why it had none (R40); an open finding in a file no commit has touched since MUST still stop the push; a rebased branch gets a whole read. A PR review always reads the whole diff.
+- A pre-push review of a medium diff in a Go repo MUST read a scratch copy of the branch, and MUST write a test there for a suspected P1 or P2 where one can reach it: a passing test drops the finding, and a failing one goes in it. It MUST leave the PR's branch and worktree unchanged; a scratch copy that cannot be made, or a diff that changes over 500 test lines, which that read cannot finish in its limit, MUST give the read-only read, and the section MUST say why. `sdlc --outcomes` MUST report these reads under their own name and count findings with a failing test (`REVIEWERS.md`, The pre-push review's proof tests).
+- A pre-push review after a branch's first MUST read only what changed since the last read reached, and MUST check each earlier finding again; it MUST read a scratch copy only when what changed rates medium, or an open earlier finding has a failing test to run again, and the section MUST say why it had none (R40); an open finding in a file no commit has touched since MUST still stop the push; a rebased branch gets a whole read. A PR review always reads the whole diff.
 - A branch MUST get at most two pre-push reviews, a rebase or not. A third `sdlc ship` MUST push and open or update the PR without a read and without refusing on a finding or a clause, and its section MUST list each P1 and P2 still open, not declined, as `path:line severity: title`; a PR with one open MUST be routed as one with no pre-push review, so a reviewer reads them (sdlc-kmjg.9: builders looped in review to their time limit).
 - The builder MUST NOT change the reviewer's tests or evidence to make the change pass.
 - Tests written first by a separate author are an escalation for high-risk work, not the default.
@@ -389,7 +386,7 @@ So that: "dk's attention": the asks that only confirmed a recommendation are cou
 
 Check: `TestUnneededAsks` sees a bare "yes" after a recommendation counted and a reply that adds a decision not, and `TestOutcomesNorthStar` the no-data line.
 
-**R46.** Gate: sdlc SHOULD write the commit status `sdlc/gate` on each open PR's head whenever it reads the PR (`sdlc merge`, the sweep, `sdlc review --pr`, and after a review is posted): pending while the PR's review (R35) is due or a finding on it has no reply or resolution, success otherwise, with the words in `cmd/sdlc/testdata/gate.golden`. Each repo's main SHOULD require `sdlc/gate`, with `enforce_admins` on, so GitHub refuses the merge by any path, dk's own included; the rating's `sdlc/review` status (R16) is not the gate and stays as it is. A head sdlc has not read has no gate and cannot merge. A read of the threads or the rating that failed, or a write that failed, MUST NOT write success, and stops nothing else. The gate is not CI: a pending gate does not make a PR "CI is running". A PR that waits only for dk (R16, high) has a success gate, so dk can merge it on GitHub (source: mine, from a merge on GitHub that landed a PR before its Claude review was posted).
+**R46.** Gate: sdlc SHOULD write the commit status `sdlc/gate` on each open PR's head whenever it reads the PR (`sdlc merge`, the sweep, `sdlc review --pr`, and after a review is posted): pending while the PR's review (R35) is due or a finding on it has no reply or resolution, success otherwise, with the words in `cmd/sdlc/testdata/gate.golden`. Each repo's main SHOULD require `sdlc/gate`, with `enforce_admins` on, so GitHub refuses the merge by any path, dk's own included; the rating's `sdlc/review` status (R16) is not the gate and stays as it is. A head sdlc has not read has no gate and cannot merge. A read of the threads or the rating that failed, or a write that failed, MUST NOT write success, and stops nothing else. The gate is not CI: a pending gate does not make a PR "CI is running". (source: mine, from a merge on GitHub that landed a PR before its Claude review was posted).
 
 So that: "rework": a review's findings are answered before the merge, not after it in a second PR.
 
@@ -401,8 +398,6 @@ Check: `TestScenarioGate` for the pending and success states, a new head, the fa
 
 - It MUST give each open PR the step `sdlc merge` and the report give it: merge it, ask the reviewer R35 names, have a builder rebase it onto main when it conflicts, fix its CI when it fails, or answer its findings (twice at most), bring a PR behind main up to date (`gh pr update-branch`) and, once its CI has run, give it its step again, skip a draft, or leave it for dk.
 - It MUST then build the beads the report would name next, one at a time, each through to a PR, within its limits on beads, minutes and dollars.
-- It MUST NOT merge a PR dk reviews, but MUST have a builder answer its bot's findings before it is his, as for any PR.
-- It MUST NOT fix a PR that goes to dk alone (R35).
 - It MUST NOT merge a PR whose local branch holds commits its head lacks, or a local branch it cannot compare with its head, and MUST say so in the PR's line.
 - It MUST NOT build a bead that waits on a question.
 - Each builder MUST get `--minutes`, 90 by default, or what `-t` has left if shorter; a bead's estimate MUST NOT set its limit or skip it.

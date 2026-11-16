@@ -198,7 +198,7 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 	v.recap = <-recap
 	v.todo, v.meeting = <-owes, <-day
 	if page != "" {
-		v.next, v.then = step{}, step{} // the morning is dk's, not bd's
+		v.next = step{} // the morning is dk's, not bd's
 	}
 	if cli.Hook {
 		if note := fileRules(ctx, cli.Vault); note != "" {
@@ -310,7 +310,6 @@ type view struct {
 	// what the last health run found and its questions for dk (healthNotes)
 	health [][2]string
 	next   step
-	then   step     // a second step, dk's PR when the first is not it, or none
 	stale  string   // that this sdlc is an old copy (outdated), or ""
 	aside  []string // the bot notes and leftover branches: the agent's to handle, not dk's
 	todo   link     // what waits on dk in RTM, "Todo: 2" (todo), or none
@@ -401,7 +400,7 @@ func report(ctx context.Context, star link) (view, error) {
 			s.goLines = n[0]
 		}
 	}
-	v.next, v.then = nextStep(s, found, w)
+	v.next = nextStep(s, found, w)
 	v.notes = slices.Insert(v.notes, plugins, <-fresh...)
 	for _, n := range []string{g.note, g.mergedNote, g.elsewhereNote} {
 		if n != "" {

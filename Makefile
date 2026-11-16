@@ -25,8 +25,8 @@ GOVULNCHECK_VER := v1.9.0
 DEADCODE_VER := v0.52.0
 JSCPD_VER := 5.1.2
 
-# Ceilings: `make budget` fails when the repo grows past one. Only dk raises
-# one (the Makefile is a dk path). Two stay because they cost every session:
+# Ceilings: `make budget` fails when the repo grows past one. A ceiling is
+# raised only when its bead says why. Two stay because they cost every session:
 # always-on is the bytes in every session's context (AGENTS.md, CLAUDE.md),
 # and each Go dependency is code no one here reads. Line and word ceilings
 # went: each was raised whenever it bound, and a full one made builders cut

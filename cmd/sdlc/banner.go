@@ -203,16 +203,12 @@ func todoLine(todo link, meeting string, st style) string {
 	return "  " + strings.Join(parts, " · ") + "\n"
 }
 
-// stepLines is a ▶ line for the next step and one for the second, when
-// there is one (stepLine).
+// stepLines is the ▶ line for the next step, when there is one (stepLine).
 func stepLines(v view, st style, width int) string {
-	var b strings.Builder
-	for _, s := range []step{v.next, v.then} {
-		if s.do != "" {
-			b.WriteString(stepLine(s.stage, s.why, s.do, st, width))
-		}
+	if v.next.do == "" {
+		return ""
 	}
-	return b.String()
+	return stepLine(v.next.stage, v.next.why, v.next.do, st, width)
 }
 
 // stepLine is a step as one line that reads as a calculation, "▶ build ·

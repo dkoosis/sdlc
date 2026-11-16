@@ -20,95 +20,16 @@ import (
 // rating's reason names: "R9 and R11 in SPEC.md", "a rule in AGENTS.md",
 // or "" when it changes none or the branch is not fetched. They rate
 // nothing (rate): dk reads them after the merge, in his review queue
-// (fileRules). leaf is whether its edit to the module map only adds leaf
-// entries (leavesOnly).
-func rules(ctx context.Context, base, head string) (what string, leaf bool) {
+// (fileRules).
+func rules(ctx context.Context, base, head string) string {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	base, err := command(ctx, "git", "merge-base", base, head)
 	if err != nil {
-		return "", false
+		return ""
 	}
-	diff, _ := command(ctx, "git", "diff", "-U0", "--no-renames", base, head, "--", ":/SPEC.md", ":/AGENTS.md", ":/"+moduleMap)
-	return rulesIn(diff), leavesOnly(diff)
-}
-
-// moduleMap is the file that holds a repo's walls (dkReviews, pr.go).
-const moduleMap = "docs/module-map.yaml"
-
-// repoDKReviews is the paths the module map at ref lists under its top-level
-// dkReviews key, a block list or a flow list; a name ending in "/" is a
-// directory. It reads the map on the base, so a PR cannot drop its own
-// path. It is nil when the repo has no map or the key.
-func repoDKReviews(ctx context.Context, ref string) []string {
-	ctx, cancel := context.WithTimeout(ctx, sourceWait)
-	defer cancel()
-	out, err := command(ctx, "git", "show", ref+":"+moduleMap)
-	if err != nil {
-		return nil
-	}
-	return dkReviewsIn(out)
-}
-
-// dkReviewsIn is the dkReviews list in the text of a module map.
-func dkReviewsIn(text string) []string {
-	var paths []string
-	in := false
-	for line := range strings.Lines(text) {
-		line = strings.TrimRight(line, " \t\r\n")
-		trim := strings.TrimSpace(line)
-		switch {
-		case strings.HasPrefix(line, "dkReviews:"):
-			rest := strings.TrimSpace(strings.TrimPrefix(line, "dkReviews:"))
-			rest, _, _ = strings.Cut(rest, " #")
-			in = rest == ""
-			if list, ok := strings.CutPrefix(strings.TrimSpace(rest), "["); ok {
-				for n := range strings.SplitSeq(strings.TrimSuffix(list, "]"), ",") {
-					paths = append(paths, unquote(n))
-				}
-			}
-		case !in, trim == "", strings.HasPrefix(trim, "#"):
-		case strings.HasPrefix(trim, "- "):
-			n, _, _ := strings.Cut(strings.TrimPrefix(trim, "- "), " #")
-			paths = append(paths, unquote(n))
-		default:
-			in = false
-		}
-	}
-	return slices.DeleteFunc(paths, func(n string) bool { return n == "" })
-}
-
-// unquote is a list entry without its spaces and quotes.
-func unquote(n string) string { return strings.Trim(strings.TrimSpace(n), `"'`) }
-
-// leavesOnly is whether a -U0 diff changes the module map only by adding
-// entries that may import none of the repo's packages: it removes no line,
-// and each added entry says "mayImport: []". A new leaf moves no wall, so
-// it is rated like the code beside it (mn-eo54.7).
-func leavesOnly(diff string) bool {
-	var file string
-	entries, leaves := 0, 0
-	for line := range strings.Lines(diff) {
-		switch {
-		case strings.HasPrefix(line, "--- a/"), strings.HasPrefix(line, "+++ b/"):
-			file = strings.TrimSpace(line[len("--- a/"):])
-		case strings.HasPrefix(line, "---"), strings.HasPrefix(line, "+++"), strings.HasPrefix(line, "@@"), file != moduleMap:
-		case !strings.HasPrefix(line, "+"):
-			return false
-		default:
-			field := strings.TrimSpace(line[1:])
-			switch {
-			case field == "":
-			case strings.HasPrefix(line, "+  - path:"):
-				entries++
-			case field == "mayImport: []":
-				leaves++
-			case !strings.HasPrefix(line, "+    ") || strings.HasPrefix(field, "mayImport:"):
-				return false
-			}
-		}
-	}
-	return entries > 0 && entries == leaves
+	diff, _ := command(ctx, "git", "diff", "-U0", "--no-renames", base, head, "--", ":/SPEC.md", ":/AGENTS.md")
+	return rulesIn(diff)
 }
 
 // ruleLine is a numbered rule or question in SPEC.md, added or removed.

@@ -16,7 +16,6 @@ const (
 	statusInProgress = "in_progress"
 	typeEpic         = "epic"
 	branchMain       = "main"
-	levelHigh        = "high"
 	levelMedium      = "medium"
 	levelNone        = "none"
 	stateUnknown     = "unknown"
