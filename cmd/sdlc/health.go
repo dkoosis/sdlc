@@ -190,7 +190,6 @@ func (h Health) run(ctx context.Context, out io.Writer) error {
 		for _, wk := range reviewed {
 			if epic, work, err := healthWork(ctx, wk.dir); err == nil && work > 0 {
 				h.say(out, start, wk.dir, fmt.Sprintf("would start Bruce on %s: %s to build", epic, plural(work, "bead")))
-				break
 			}
 		}
 		return write(out, fmt.Sprintf("would spend at most $%.2f; --dollars stops the run at $%.2f\n", most, h.Dollars))
@@ -301,9 +300,10 @@ func (h Health) startBruce(ctx context.Context, wk repoWeek, start time.Time, sp
 	if _, running := sweepRunning(common); running {
 		return "Bruce not started on " + epic + ": a sweep already runs in this repo"
 	}
-	// the reviews kept his cap, so this only stops a review that overshot
-	if left := h.Dollars - *spent; left < h.Bruce {
-		return fmt.Sprintf("Bruce not started on %s: $%.2f left under --dollars, less than his $%.2f cap", epic, left, h.Bruce)
+	// at exactly his cap left, his sweep could start no builder, and a
+	// whole-run cap of 0 is none; reviews keep his cap, so this stops an overshoot
+	if left := h.Dollars - *spent; left <= h.Bruce {
+		return fmt.Sprintf("Bruce not started on %s: $%.2f left under --dollars, no more than his $%.2f cap", epic, left, h.Bruce)
 	}
 	settings, err := sdlcOnly(ctx)
 	if err != nil {
