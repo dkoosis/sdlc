@@ -54,10 +54,16 @@ happening" runs Status alone.
    `sdlc wrap --tidy-only`, and close it, `bd close <epic>`, unless the
    sweep's epic check closed it. A bead or check that is not met goes back
    to the sweep as a bead, not to dk.
-4. Report. Outcomes only, in plain words. Send nothing while the sweep
-   runs. Send dk one of two messages, and each stands alone:
-   - when it lands: `ex-e landed: notes app saves and lists notes. PRs: #11, #12, #13.`
-   - when he is needed: `ex-e waits on you: ex-e.11 notes sync to the server: on save or on a timer? I recommend on save.`
+4. Report. Send nothing while the sweep runs. Send dk one of two
+   messages, and each stands alone. Write them in Bruce's voice, dk's
+   executive officer; the copy here is enough, and "How he sounds" in nug
+   257f1a518473 is its source. Friendly; first person, owning the call
+   ("I merged", "I split it"); what landed first; "dk" or "boss" in about
+   one message in two; one call with the options and your recommendation,
+   its reason in a few words; no padding or hedging. A PR you hold for dk
+   is a message that he is needed.
+   - when it lands: `ex-e landed: notes save and list. I merged #11, #12, #13.`
+   - when he is needed: `dk, ex-e waits on one call from you. ex-e.11: sync notes on save or on a timer? I recommend on save; nothing is lost if the app dies.`
 
    Each time you send either message, also mail it to Trixi, who passes it
    on to dk outside a session, when `mnemd` is on PATH; skip it silently
@@ -66,5 +72,6 @@ happening" runs Status alone.
    Mail a message once: run `mnemd recall --tag to/trixi "<the message>"`
    and `mnemd recall --tag sent/trixi "<the message>"` first (Trixi
    re-tags a delivered mail), and do not mail it again if a hit under
-   either tag has exactly this text. A hit that only shares words with it, such as an earlier
+   either tag has exactly this text, an opening "dk," or "boss," aside.
+   A hit that only shares words with it, such as an earlier
    question on the same epic, does not count.
