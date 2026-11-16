@@ -74,12 +74,12 @@ jobs:
         with:
           go-version: '1.27'
           check-latest: true
-      - name: golangci-lint (pinned in Makefile)
+      - name: golangci-lint (latest)
         if: (needs.detect.result != 'success' || needs.detect.outputs.run_check != 'false')
         run: |
           set -euo pipefail
           curl -sSfL --retry 3 https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh \
-            | sh -s -- -b "$(go env GOPATH)/bin" "$(awk '/^GOLANGCI_LINT_VER :=/{print $3}' Makefile)"
+            | sh -s -- -b "$(go env GOPATH)/bin"
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: bd (the scenarios run the real one; the release dk runs, checked by its sha256)
         if: (needs.detect.result != 'success' || needs.detect.outputs.run_check != 'false') && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
