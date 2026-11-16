@@ -41,11 +41,11 @@
 
 - A test sleeping, then checking a process died; one reaching the real home or screen; an old test passing on a new guard's refusal; an old rule expected in tests CI skips; testing the href, not the click; a fake ignoring the real key; skipping the schema check.
 
-## Input, formats and built files
+## Input, formats, built files
 
 - The wrong escaper for the context; a raw value in a quoted scalar; user text to a flag parser without `--`.
 - An unquoted shell path or bare one under `nullglob`; `$([[ -f x ]] && …)` under `set -e`; a command or flag macOS lacks: `timeout`, GNU `sed -i`; `$tmp` trusted after a failed `mktemp`.
-- A hand-written scanner where a parser exists, or assuming one layout, as a bare heading; a format's syntax read as one scalar, or a list rebuilt from plain items.
+- A hand-written scanner where a parser exists, or one layout assumed (a bare heading); a format's syntax read as one scalar, or a list rebuilt from plain items.
 - A secret written before its mode; a resolved-path check missing a symlink; a schema, rule or endpoint admitting a shape no client sends.
 - A count with no lower bound; an escape not escaping itself, or a delimiter users type; a built file the format never seeks or lists, or sync never carries; a stale installed copy.
 - A thing reached by path, not stable id; state migrated field by field.
@@ -54,6 +54,6 @@
 
 - A stop sending users to a person, a fix they cannot make, or no cause; a diagnosis where the fix is known.
 - "Watch" where an action is due; every cause treated alike; a startup dropping its fix's tools.
-- A warning on no data; a complaint repeated each pass; one warnings list for log and person; a failure only logged; a claim or help line made false, or true of one path, as a dry run's "filed"; a term replaced at some sites or by an unapproved one.
-- A prompt listing bans, not a target and example; a fixed-width clip; one layer's error shown as another's; raw internals shown.
+- A warning on no data; a complaint repeated each pass; one warnings list for log and person; a failure only logged; a claim or help line made false, or true of one path; a term replaced at some sites or by an unapproved one.
+- A prompt listing bans, not a target and example; a fixed-width clip; one layer's error shown as another's; one flow's words in another, as "filed" when dry; raw internals shown.
 - A status passing for a check never run, or claiming beyond its source; a headline built from two inputs.
