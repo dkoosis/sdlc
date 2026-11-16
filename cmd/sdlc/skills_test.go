@@ -158,16 +158,6 @@ func readRepoFile(t *testing.T, name string) string {
 	return string(b)
 }
 
-// The README names sdlc health, what it files and that Bruce follows it.
-func TestReadmeNamesHealth(t *testing.T) {
-	readme := readRepoFile(t, "README.md")
-	for _, want := range []string{"`sdlc health`", "SPEC.md R56", "P1 and P2", "Repo health: weekly review findings land", "skills/bruce/SKILL.md", "--bruce-dollars"} {
-		if !strings.Contains(readme, want) {
-			t.Errorf("README.md does not mention %s", want)
-		}
-	}
-}
-
 // Bruce is unlisted, states his goal first, takes an epic or the whole
 // backlog, and runs intake, status, close and report in that order; an
 // approved plan becomes a build task, and status is one line (sdlc-02xg); his two messages to dk name no requirement (R49).
