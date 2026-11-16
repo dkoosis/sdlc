@@ -15,7 +15,7 @@
 - A write by key or check-then-insert left unguarded; a check discarding what it read.
 - A state shown, not written back; one value with two writers or homes; one string printed, another recorded.
 - A step reported or run before its dependency; a CLI wait returning at once; a package var spawning or writing at init.
-- A fixed limit on growing work or around a loop; a child timed only in total; a client timeout not exceeding the lock wait; a human step in a call the host can cut; a gate varying with load.
+- A fixed limit on growing work or around a loop; a child timed only in total; a client timeout under the lock wait; a human step in a call the host can cut; a gate varying with load.
 - A child left in the caller's group, unwaited, or outliving its hold; a lock outliving its holder or target; a commitless branch read as shipped.
 - A shared helper changed for one caller, breaking others and old data.
 
@@ -27,7 +27,7 @@
 
 ## A rule or a fix that reaches too little
 
-- A fix at one site where the flaw reaches peers, upstream, or its class, as a filter one sibling walk lacks; a block copied, not shared; dropping output a reader awaits.
+- A fix at one site where the flaw reaches peers, upstream, or its class, as a filter or timeout one sibling lacks; a block copied, not shared; dropping output a reader awaits.
 - A switch or blank setting defaulting to the action, not the hold: a blank key sent; a gate missing a GitHub-enforced state.
 - A per-pass cap, not a total; a capped read or run taken as complete.
 - A check warning where it should refuse, or refusing its own or the spec's case; a skip flag where nothing proves a person answered.
