@@ -21,30 +21,42 @@ type Merge struct {
 	DK string `help:"dk's words saying go on a PR a review left for him; posted on the PR first."`
 }
 
-// dkSaid begins the PR comment sdlc merge --dk posts: dk's go-ahead on a PR
-// a review left for him (forDK), read by every later read of the PR.
-const dkSaid = "dk said go: "
+// dkSaid begins the PR comment sdlc merge --dk posts, "dk said go on
+// <reason>: <his words>": dk's go-ahead on the reason a review left the PR
+// for him (forDK). It clears that reason alone, and only from the PR's own
+// author, so a later reason or a comment by anyone else clears nothing.
+const dkSaid = "dk said go on "
 
 // dkLine is a pre-push finding of severity dk as the PR body's review
 // section lists it: "- [model ]dk <path>:<line> <reason>".
-var dkLine = regexp.MustCompile(`(?m)^- (?:\S+ )?dk (\S+:\d+ .+)$`)
+var dkLine = regexp.MustCompile(`(?m)^- (?:\S+ )?dk (\S+):\d+ (.+)$`)
 
 // forDK is the reason a review gave for dk to judge the PR before it
 // merges, or "" when none did or dk has said go (dkSaid): a review thread of
 // severity dk not resolved, or a pre-push finding of severity dk in the body.
 func (p pr) forDK(threads []thread) string {
-	if slices.ContainsFunc(p.Comments, func(c say) bool { return strings.HasPrefix(c.Body, dkSaid) }) {
-		return ""
-	}
-	for _, t := range threads {
-		if why := t.forDK(); why != "" && !t.Resolved {
-			return why
-		}
-	}
-	if m := dkLine.FindStringSubmatch(p.Body); m != nil {
-		return m[1]
+	if w := p.dkWaits(threads); len(w) > 0 {
+		return w[0]
 	}
 	return ""
+}
+
+// dkWaits is each reason forDK reads that dk has not said go on.
+func (p pr) dkWaits(threads []thread) []string {
+	var reasons []string
+	for _, t := range threads {
+		if why := t.forDK(); why != "" && !t.Resolved {
+			reasons = append(reasons, why)
+		}
+	}
+	for _, m := range dkLine.FindAllStringSubmatch(p.Body, -1) {
+		reasons = append(reasons, m[1]+" "+m[2]) // the line moves with each push; the reason does not
+	}
+	return slices.DeleteFunc(reasons, func(why string) bool {
+		return slices.ContainsFunc(p.Comments, func(c say) bool {
+			return c.Author.Login == p.Author.Login && strings.HasPrefix(c.Body, dkSaid+why+": ")
+		})
+	})
 }
 
 // forDK is the thread's path and reason when its finding is of severity dk
@@ -105,9 +117,15 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 		return errors.New(old)
 	}
 	n := strconv.Itoa(m.PR)
-	if m.DK != "" {
-		if _, err := command(ctx, "gh", "pr", "comment", n, "--body", dkSaid+m.DK); err != nil {
-			return fmt.Errorf("#%s not merged: dk's words were not posted: %w", n, err)
+	if m.DK != "" { // each reason the PR waits on dk for gets his go
+		p, threads, err := readPRWith(ctx, n, rated)
+		if err != nil {
+			return err
+		}
+		for _, why := range p.dkWaits(threads) {
+			if _, err := command(ctx, "gh", "pr", "comment", n, "--body", dkSaid+why+": "+m.DK); err != nil {
+				return fmt.Errorf("#%s not merged: dk's words were not posted: %w", n, err)
+			}
 		}
 	}
 	for updates := 0; ; updates++ {

@@ -32,7 +32,10 @@ type pr struct {
 	ReviewDecision string    `json:"reviewDecision"`
 	Body           string    `json:"body"`
 	Comments       []say     `json:"comments"`
-	Reviews        []say     `json:"reviews"`
+	Author         struct {
+		Login string `json:"login"`
+	} `json:"author"` // who opened it: the only login whose dkSaid comment counts
+	Reviews []say `json:"reviews"`
 	// ReviewRequests is who is asked to review and has not yet answered.
 	ReviewRequests []struct {
 		Login string `json:"login"`
@@ -506,7 +509,7 @@ func reopened(ctx context.Context, id string, at time.Time) bool {
 const mergedFields = "number,title,body,baseRefName,headRefOid,statusCheckRollup,files,comments,reviews"
 
 // prFields is what the engine reads of a PR.
-const prFields = "number,state,isDraft,title,body,headRefName,baseRefName,headRefOid,statusCheckRollup,reviewDecision,mergeable,files,comments,reviews,reviewRequests,url,createdAt"
+const prFields = "author,number,state,isDraft,title,body,headRefName,baseRefName,headRefOid,statusCheckRollup,reviewDecision,mergeable,files,comments,reviews,reviewRequests,url,createdAt"
 
 // why is the short reason a source failed.
 func why(ctx context.Context, err error) string {

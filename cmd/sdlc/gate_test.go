@@ -104,22 +104,35 @@ func TestScenarioGate(t *testing.T) {
 		last(t, w, "aaa", "failure "+golden[due])
 	})
 	// a review that names a reason dk must judge the PR holds it with that
-	// reason on the gate, and sdlc merge --dk posts his go and merges it
+	// reason on the gate, and sdlc merge --dk posts his go on that reason
 	t.Run("a finding for dk", func(t *testing.T) {
+		const why = "cmd/x.go it reverses a decision he made"
 		w := fresh(t)
-		w.write("gh/pr-view-7", fmt.Sprintf(medium, "aaa", reviewed))
+		view := strings.Replace(fmt.Sprintf(medium, "aaa", reviewed), "{", `{"author":{"login":"dkoosis"},`, 1)
+		w.write("gh/pr-view-7", view)
 		w.write("gh/threads", strings.Replace(fmt.Sprintf(thread, finder), "P2 · a wrong sum", "dk · it reverses a decision he made", 1))
 		got, err := merge(w)
-		if err == nil || !strings.Contains(got, "it waits for dk: cmd/x.go it reverses a decision he made") {
+		if err == nil || !strings.Contains(got, "it waits for dk: "+why) {
 			t.Fatalf("merged a PR left for dk, or the refusal is wrong: %v\n%s", err, got)
 		}
-		last(t, w, "aaa", "failure waits for dk: cmd/x.go it reverses a decision he made")
-		w.write("gh/pr-view-7", strings.Replace(fmt.Sprintf(medium, "aaa", reviewed), `"reviews":`, `"comments":[{"author":{"login":"dkoosis"},"body":"dk said go: ship it"}],"reviews":`, 1))
-		if got, err := w.sdlc("", "merge", "7", "--dk", "ship it"); err != nil {
-			t.Fatalf("%v\n%s", err, got)
+		last(t, w, "aaa", "failure waits for dk: "+why)
+		_, _ = w.sdlc("", "merge", "7", "--dk", "ship it")
+		if c := w.calls(); !strings.Contains(c, "pr comment 7 --body dk said go on "+why+": ship it") {
+			t.Fatalf("--dk did not post dk's go on the reason:\n%s", c)
 		}
-		if c := w.calls(); !strings.Contains(c, "pr comment 7 --body dk said go: ship it") || !strings.Contains(c, "pr merge 7") {
-			t.Errorf("--dk did not post dk's words, or did not merge:\n%s", c)
+		said := func(login, body string) string {
+			return strings.Replace(view, `"reviews":`, `"comments":[{"author":{"login":"`+login+`"},"body":"`+body+`"}],"reviews":`, 1)
+		}
+		// a go by another login, or on another reason, clears nothing
+		for _, c := range [][2]string{{"drive-by", "dk said go on " + why + ": lgtm"}, {"dkoosis", "dk said go on Makefile it costs more: ok"}} {
+			w.write("gh/pr-view-7", said(c[0], c[1]))
+			if got, err := merge(w); err == nil {
+				t.Errorf("%q by %s cleared the wait for dk:\n%s", c[1], c[0], got)
+			}
+		}
+		w.write("gh/pr-view-7", said("dkoosis", "dk said go on "+why+": ship it"))
+		if got, err := merge(w); err != nil {
+			t.Fatalf("%v\n%s", err, got)
 		}
 		last(t, w, "aaa", "success "+golden[open])
 	})
@@ -127,7 +140,7 @@ func TestScenarioGate(t *testing.T) {
 	t.Run("a pre-push finding for dk", func(t *testing.T) {
 		w := fresh(t)
 		w.write("gh/pr-view-7", strings.Replace(fmt.Sprintf(medium, "aaa", reviewed), `"body":""`, `"body":"x\n- dk Makefile:3 it changes what CI costs\n"`, 1))
-		if got, err := merge(w); err == nil || !strings.Contains(got, "waits for dk: Makefile:3 it changes what CI costs") {
+		if got, err := merge(w); err == nil || !strings.Contains(got, "waits for dk: Makefile it changes what CI costs") {
 			t.Fatalf("merged a PR left for dk:\n%v\n%s", err, got)
 		}
 	})

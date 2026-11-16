@@ -41,6 +41,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 		P3s     []finding             `json:"SecondP3s"` // the second read's P3s; a branch's state from before the roster has none
 		Second  bool                  `json:"Second"`    // the second read's last read finished
 		By      string                `json:"SecondBy"`  // the model its last finished read ran on, which its P3s are listed under
+		DK      []finding             `json:"DK"`        // each finding that left the PR for dk, kept by every later read: a reason stands until dk says go (R35)
 	}
 	_ = readJSON(answered, &st)
 	if st.Rounds >= reviewRounds {
@@ -119,6 +120,12 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 		if n >= len(rd.findings) {
 			mark, at = st.By, st.By+" "+at
 		}
+		if f.Severity == sevDK {
+			if !slices.ContainsFunc(st.DK, func(d finding) bool { return d.Path == f.Path && d.Title == f.Title }) {
+				st.DK = append(st.DK, finding{Path: f.Path, Line: f.Line, Severity: sevDK, Title: f.Title})
+			}
+			continue
+		}
 		if !f.blocks() {
 			count([]string{mark}, 1, 0, 0)
 			fmt.Fprintf(&listed, "- %s\n", at)
@@ -180,6 +187,9 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 				fmt.Fprintf(&found, "  failing test: %s\n", oneLine(h[2]))
 			}
 		}
+	}
+	for _, d := range st.DK {
+		fmt.Fprintf(&listed, "- %s %s:%d %s\n", sevDK, d.Path, d.Line, d.Title)
 	}
 	judged, unmet := s.judged(clauses, rd.verdicts)
 	found.WriteString(unmet)
