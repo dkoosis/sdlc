@@ -308,11 +308,11 @@ func (h Health) startBruce(ctx context.Context, wk repoWeek, start time.Time, sp
 	if _, running := sweepRunning(common); running {
 		return "Bruce not started on " + epic + ": a sweep already runs in this repo"
 	}
-	// with less than one builder's cap left past his, his sweep could start no
-	// builder, and a whole-run cap of 0 is none; reviews keep both, so this
-	// stops an overshoot
-	if left := h.Dollars - *spent; left < h.Bruce+builderDollars {
-		return fmt.Sprintf("Bruce not started on %s: $%.2f left under --dollars, less than his $%.2f cap and one builder's $%d", epic, left, h.Bruce, builderDollars)
+	// at exactly his cap left, his sweep could start no builder, and a
+	// whole-run cap of 0 is none. Reviews keep his cap and one builder's, so a
+	// review that overshoots its budget by up to a builder's cap does not stop him.
+	if left := h.Dollars - *spent; left <= h.Bruce {
+		return fmt.Sprintf("Bruce not started on %s: $%.2f left under --dollars, no more than his $%.2f cap", epic, left, h.Bruce)
 	}
 	settings, err := sdlcOnly(ctx)
 	if err != nil {
