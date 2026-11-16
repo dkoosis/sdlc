@@ -140,7 +140,7 @@ func TestScenarioShipKeepsDKFinding(t *testing.T) {
 	held := func() {
 		t.Helper()
 		body, _ := os.ReadFile(w.dir + "/gh/body")
-		if m := dkLine.FindStringSubmatch(string(body)); m == nil || m[1]+" "+m[2] != "Makefile it changes what CI costs" {
+		if m := dkLine.FindStringSubmatch(string(body)); len(m) < 3 || m[1]+" "+m[2] != "Makefile it changes what CI costs" {
 			t.Errorf("a later read dropped the finding for dk from the body:\n%s", body)
 		}
 	}
