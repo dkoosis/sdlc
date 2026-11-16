@@ -20,6 +20,10 @@ import (
 	"github.com/dkoosis/sdlc"
 )
 
+// builderDollars is a builder's default cap, the Dollars default below; sdlc
+// health keeps one for Bruce's sweep (a test holds the two equal).
+const builderDollars = 5
+
 // Sweep works while dk is away: it gives each open PR the step merge and
 // the banner give it, then builds the beads the banner would name, one at a
 // time, and says what it did, one line each (epic sdlc-4w6).

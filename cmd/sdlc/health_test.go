@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/alecthomas/kong"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -172,7 +173,7 @@ dk/web: skipped, not Go: lintbrush reviews Go only
 	dry := strings.Replace(skipped, "a worktree copy\n", "a worktree copy\ndk/lib-wt-1: skipped, a worktree copy\n", 1)
 	if got, want := health("--dry-run"), dry+`dk/app: active, 156 code lines changed; would run test-altitude (./pkg/a), test-effectiveness (./pkg/a), bug-audit pass 1 (./pkg/a ./pkg/b ./.), then start Bruce (up to $10.00) when its health epic holds a bead to build
 dk/app: arete due; would run arete (whole repo)
-would spend at most $35.00; --dollars stops the run at $30.00`; got != want {
+would spend at most $35.00; --dollars stops the run at $30.00 and its reviews at $15.00`; got != want {
 		t.Errorf("dry run:\n%s\nwant:\n%s", got, want)
 	}
 	if exists(w.dir + "/claude.runs") {
@@ -316,13 +317,13 @@ dk/app: Bruce started on %s ($3.00)`, epic, plain, asked, w.dir+"/state/sdlc/hea
 	}
 	// the cap stops the run before a review it cannot pay for
 	land()
-	// Bruce's $10 is kept first, so the reviews have $1.50 of the $11.50
-	if got := health("--dry-run", "--dollars", "11.5"); !strings.Contains(got, "\ndk/app: would start Bruce on "+epic+": 1 bead to build\nwould spend") {
+	// Bruce's $10 and one builder's $5 are kept first, so the reviews have $1.50 of the $16.50
+	if got := health("--dry-run", "--dollars", "16.5"); !strings.Contains(got, "\ndk/app: would start Bruce on "+epic+": 1 bead to build\nwould spend") {
 		t.Errorf("dry run does not say where Bruce starts:\n%s", got)
 	}
-	if got, want := health("--dollars", "11.5"), skipped+`dk/app: active, 156 code lines changed; 1 review ran, nothing new filed, 1 already open, not run: test-effectiveness, bug-audit pass 1 ($1.00)
+	if got, want := health("--dollars", "16.5"), skipped+`dk/app: active, 156 code lines changed; 1 review ran, nothing new filed, 1 already open, not run: test-effectiveness, bug-audit pass 1 ($1.00)
 dk/app: Bruce started on `+epic+` ($3.00)
-stopped: $1.00 of the $1.50 review cap spent (--dollars less Bruce's cap); later repos not reviewed`; got != want || bruces() != 3 {
+stopped: $1.00 of the $1.50 review cap spent (--dollars less Bruce's cap and one builder's); later repos not reviewed`; got != want || bruces() != 3 {
 		t.Errorf("capped run:\n%s\nwant:\n%s", got, want)
 	}
 	if argv, _ := os.ReadFile(w.dir + "/claude.argv"); !strings.Contains(string(argv), "--max-budget-usd 1.50") {
@@ -523,5 +524,30 @@ func TestScenarioHealthFailsSafe(t *testing.T) {
 				t.Errorf("the item was not left whole:\n%s", out)
 			}
 		})
+	}
+}
+
+// At the defaults, reviews that spend all they may still leave Bruce's sweep
+// one builder's cap, so he starts and builds.
+func TestHealthKeepsABuilderForBruce(t *testing.T) {
+	var h Health
+	var s Sweep
+	for _, v := range []any{&h, &s} {
+		p, err := kong.New(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.Parse(nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s.Dollars != builderDollars {
+		t.Fatalf("builderDollars is %d, the sweep's builder default is %v", builderDollars, s.Dollars)
+	}
+	if got := h.reviewDollars(); got != 15 {
+		t.Errorf("reviews may spend %v, want 15", got)
+	}
+	if got := h.builders(h.reviewDollars()); got < s.Dollars {
+		t.Errorf("Bruce's sweep gets $%v for builders, less than one builder's $%v", got, s.Dollars)
 	}
 }
