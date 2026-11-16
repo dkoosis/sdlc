@@ -26,7 +26,7 @@ type Health struct {
 	Dollars    float64 `default:"30" help:"The most the whole run may spend, in dollars: it stops before a review when less than $1 is left."`
 	RunDollars float64 `default:"5" help:"The most one review may spend, in dollars."`
 	Arete      float64 `name:"arete-dollars" default:"10" help:"The most one arete review, run once per 28 days a repo, may spend, in dollars."`
-	Bruce      float64 `name:"bruce-dollars" default:"10" help:"The most Bruce, started on a repo's health epic when it holds a bead to build, may spend, in dollars: he is not started unless more is left under --dollars, and his sweep's builders may spend what is left once his is kept."`
+	Bruce      float64 `name:"bruce-dollars" default:"10" help:"The most Bruce, started on a repo's health epic when it holds a bead to build, may spend, in dollars: reviews stop at --dollars less this, so he starts, and his sweep's builders may spend what is left once his is kept."`
 	Minutes    float64 `default:"30" help:"The longest one review may run, in minutes."`
 	GoReleases string  `name:"go-releases" default:"https://go.dev/dl/?mode=json" help:"Where the newest stable Go is read, for the weekly stay-current bump."`
 	Loops      bool    `help:"Run only the loop check, which stops each loop an agent left waiting on a finished job, in a closed session or repeating a newer loop (launchd runs it every 15 min), and nothing else."`
@@ -163,6 +163,9 @@ func (h Health) run(ctx context.Context, out io.Writer) error {
 			if c.bruce {
 				head = fmt.Sprintf("active, %d code lines changed", wk.lines)
 			}
+			if c.bruce {
+				reviewed = append(reviewed, wk)
+			}
 			if h.DryRun {
 				most += float64(len(rs)) * c.dollars(h)
 				line := head + " due; would run " + reviewNames(rs)
@@ -174,9 +177,6 @@ func (h Health) run(ctx context.Context, out io.Writer) error {
 				continue
 			}
 			said, cost, why := h.reviewRepo(ctx, wk, c, rs, lintbrush, start, &spent)
-			if c.bruce {
-				reviewed = append(reviewed, wk)
-			}
 			h.say(out, start, wk.dir, fmt.Sprintf("%s; %s ($%.2f)", head, said, cost))
 			if stop = why; stop != "" {
 				break
@@ -187,6 +187,11 @@ func (h Health) run(ctx context.Context, out io.Writer) error {
 		return failed
 	}
 	if h.DryRun {
+		for _, wk := range reviewed {
+			if epic, work, err := healthWork(ctx, wk.dir); err == nil && work > 0 {
+				h.say(out, start, wk.dir, fmt.Sprintf("would start Bruce on %s: %s to build", epic, plural(work, "bead")))
+			}
+		}
 		return write(out, fmt.Sprintf("would spend at most $%.2f; --dollars stops the run at $%.2f\n", most, h.Dollars))
 	}
 	// Bruce starts last, so he builds what every review of the repo filed.
@@ -296,7 +301,7 @@ func (h Health) startBruce(ctx context.Context, wk repoWeek, start time.Time, sp
 		return "Bruce not started on " + epic + ": a sweep already runs in this repo"
 	}
 	// at exactly his cap left, his sweep could start no builder, and a
-	// whole-run cap of 0 is none
+	// whole-run cap of 0 is none; reviews keep his cap, so this stops an overshoot
 	if left := h.Dollars - *spent; left <= h.Bruce {
 		return fmt.Sprintf("Bruce not started on %s: $%.2f left under --dollars, no more than his $%.2f cap", epic, left, h.Bruce)
 	}
@@ -553,14 +558,14 @@ func (h Health) reviewRepo(ctx context.Context, wk repoWeek, c healthCheck, rs [
 	var notes []string
 	ran := 0
 	for i, r := range rs {
-		left := h.Dollars - *spent
+		left := h.Dollars - h.Bruce - *spent // his cap is kept first
 		if left < 1 {
 			var not []string
 			for _, r := range rs[i:] {
 				not = append(not, r.name)
 			}
 			notes = append(notes, "not run: "+strings.Join(not, ", "))
-			stop = fmt.Sprintf("stopped: $%.2f of the $%.2f cap spent; later repos not reviewed", *spent, h.Dollars)
+			stop = fmt.Sprintf("stopped: $%.2f of the $%.2f review cap spent (--dollars less Bruce's cap); later repos not reviewed", *spent, h.Dollars-h.Bruce)
 			break
 		}
 		fs, c, fail := h.runReview(ctx, wk, r, tree, lintbrush, min(c.dollars(h), left))
