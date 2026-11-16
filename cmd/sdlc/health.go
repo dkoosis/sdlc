@@ -26,7 +26,7 @@ type Health struct {
 	Dollars    float64 `default:"30" help:"The most the whole run may spend, in dollars: it stops before a review when less than $1 is left."`
 	RunDollars float64 `default:"5" help:"The most one review may spend, in dollars."`
 	Arete      float64 `name:"arete-dollars" default:"10" help:"The most one arete review, run once per 28 days a repo, may spend, in dollars."`
-	Bruce      float64 `name:"bruce-dollars" default:"10" help:"The most Bruce, started on a repo's health epic when it holds a bead to build, may spend, in dollars: reviews stop at --dollars less this, so he starts, and his sweep's builders may spend what is left once his is kept."`
+	Bruce      float64 `name:"bruce-dollars" default:"10" help:"The most Bruce, started on a repo's health epic when it holds a bead to build, may spend, in dollars: reviews stop at --dollars less this and less one builder's $5 cap, so he starts and his sweep's builders may spend what is left once his is kept, at least one builder's cap."`
 	Minutes    float64 `default:"30" help:"The longest one review may run, in minutes."`
 	GoReleases string  `name:"go-releases" default:"https://go.dev/dl/?mode=json" help:"Where the newest stable Go is read, for the weekly stay-current bump."`
 	Loops      bool    `help:"Run only the loop check, which stops each loop an agent left waiting on a finished job, in a closed session or repeating a newer loop (launchd runs it every 15 min), and nothing else."`
@@ -192,7 +192,7 @@ func (h Health) run(ctx context.Context, out io.Writer) error {
 				h.say(out, start, wk.dir, fmt.Sprintf("would start Bruce on %s: %s to build", epic, plural(work, "bead")))
 			}
 		}
-		return write(out, fmt.Sprintf("would spend at most $%.2f; --dollars stops the run at $%.2f\n", most, h.Dollars))
+		return write(out, fmt.Sprintf("would spend at most $%.2f; --dollars stops the run at $%.2f and its reviews at $%.2f\n", most, h.Dollars, h.reviewDollars()))
 	}
 	// Bruce starts last, so he builds what every review of the repo filed.
 	for _, wk := range reviewed {
@@ -281,6 +281,14 @@ func findLintbrush(ctx context.Context) (string, error) {
 	return "", errors.New("lintbrush is not installed (claude plugin list), so no review can run")
 }
 
+// reviewDollars is what the reviews may spend: --dollars less Bruce's cap and
+// one builder's, so his sweep has a builder to start.
+func (h Health) reviewDollars() float64 { return h.Dollars - h.Bruce - builderDollars }
+
+// builders is what Bruce's sweep's builders may spend once reviews spent
+// spent: what is left under --dollars once his cap is kept.
+func (h Health) builders(spent float64) float64 { return h.Dollars - spent - h.Bruce }
+
 // startBruce starts Bruce in the repo at wk.dir on its health epic, when the
 // epic holds an open bead that does not wait on dk, no sweep already runs
 // there and his cap is left under --dollars; it says what it did, or "" when
@@ -300,10 +308,11 @@ func (h Health) startBruce(ctx context.Context, wk repoWeek, start time.Time, sp
 	if _, running := sweepRunning(common); running {
 		return "Bruce not started on " + epic + ": a sweep already runs in this repo"
 	}
-	// at exactly his cap left, his sweep could start no builder, and a
-	// whole-run cap of 0 is none; reviews keep his cap, so this stops an overshoot
-	if left := h.Dollars - *spent; left <= h.Bruce {
-		return fmt.Sprintf("Bruce not started on %s: $%.2f left under --dollars, no more than his $%.2f cap", epic, left, h.Bruce)
+	// with less than one builder's cap left past his, his sweep could start no
+	// builder, and a whole-run cap of 0 is none; reviews keep both, so this
+	// stops an overshoot
+	if left := h.Dollars - *spent; left < h.Bruce+builderDollars {
+		return fmt.Sprintf("Bruce not started on %s: $%.2f left under --dollars, less than his $%.2f cap and one builder's $%d", epic, left, h.Bruce, builderDollars)
 	}
 	settings, err := sdlcOnly(ctx)
 	if err != nil {
@@ -323,7 +332,7 @@ func (h Health) startBruce(ctx context.Context, wk repoWeek, start time.Time, sp
 	// left under --dollars once his is kept, through one file each adds its
 	// spend to; the env reaches each sweep he starts through him
 	ledger := log + ".spent"
-	total := strconv.FormatFloat(h.Dollars-*spent-h.Bruce, 'f', -1, 64) // unrounded: 0.001 must not read as 0
+	total := strconv.FormatFloat(h.builders(*spent), 'f', -1, 64) // unrounded: 0.001 must not read as 0
 	if err := os.WriteFile(ledger, []byte("0"), 0o600); err != nil {
 		return "Bruce not started on " + epic + ": " + err.Error()
 	}
@@ -558,14 +567,14 @@ func (h Health) reviewRepo(ctx context.Context, wk repoWeek, c healthCheck, rs [
 	var notes []string
 	ran := 0
 	for i, r := range rs {
-		left := h.Dollars - h.Bruce - *spent // his cap is kept first
+		left := h.reviewDollars() - *spent // his cap and one builder's are kept first
 		if left < 1 {
 			var not []string
 			for _, r := range rs[i:] {
 				not = append(not, r.name)
 			}
 			notes = append(notes, "not run: "+strings.Join(not, ", "))
-			stop = fmt.Sprintf("stopped: $%.2f of the $%.2f review cap spent (--dollars less Bruce's cap); later repos not reviewed", *spent, h.Dollars-h.Bruce)
+			stop = fmt.Sprintf("stopped: $%.2f of the $%.2f review cap spent (--dollars less Bruce's cap and one builder's); later repos not reviewed", *spent, h.reviewDollars())
 			break
 		}
 		fs, c, fail := h.runReview(ctx, wk, r, tree, lintbrush, min(c.dollars(h), left))
