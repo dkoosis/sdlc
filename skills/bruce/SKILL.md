@@ -58,3 +58,10 @@ happening" runs Status alone.
    runs. Send dk one of two messages, and each stands alone:
    - when it lands: `ex-e landed: notes app saves and lists notes. PRs: #11, #12, #13.`
    - when he is needed: `ex-e waits on you: ex-e.11 notes sync to the server: on save or on a timer? I recommend on save.`
+
+   Each time you send either message, also mail it to Trixi, who passes it
+   on to dk outside a session, when `mnemd` is on PATH; skip it silently
+   otherwise:
+   `mnemd capture --kind log --meta tags=to/trixi --meta tags=from/bruce "<the message>"`.
+   Mail a message once: if `mnemd recall --tag to/trixi "<the message>"`
+   already finds it, do not mail it again.
