@@ -29,8 +29,7 @@ its nug under the vault's `_review/`).
    settled it, quoting its words.
    - a PR: answer what it asks dk, in its thread or in the body, then
      `sdlc merge <n>`. Merge takes it only when green and answered, and
-     says otherwise why; a PR dk reviews stays his, so that line goes in
-     the sitrep.
+     says otherwise why.
    - a bead: `bd close <id> --reason "<the answer and its source>"`, or
      `bd comments add <id> "<the answer>"` and `bd label remove <id>
      needs-dk`, so the work it held can go on. Decision 5351a9fab8af

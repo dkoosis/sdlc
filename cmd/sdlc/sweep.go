@@ -886,14 +886,10 @@ func heldLocally(ctx context.Context, p pr) string {
 // sweepStep is what a sweep does with what p waits on (waitsOn), as
 // waitRules says: merge it, ask bot b, wait, bring it up to main, fix it,
 // skip a draft, or leave it for dk. A builder rebases a conflict, fixes
-// failing CI and answers a bot's findings before dk sees the PR; a PR dk
-// reviews alone (R16) is never fixed.
+// failing CI and answers a bot's findings.
 func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bot, why string) {
 	w, b, why := waitsOn(p, threads, benched)
-	if do = waitRules[w].sweep; do == "fix" && p.level() == "high" && reviewer(p, nil) == "" {
-		do = "dk"
-	}
-	return do, b, why
+	return waitRules[w].sweep, b, why
 }
 
 // checksWait is how long watchChecks waits for GitHub to show a check on a

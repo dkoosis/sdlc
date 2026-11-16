@@ -26,9 +26,9 @@ The rotation is `~/.local/state/sdlc/rotation`: a bot's name a line (cubic or co
 
 sdlc writes `~/.local/state/sdlc/benched.tsv`; no one edits it by hand. Each line is a reviewer's name, a tab, the day it resumes and, after another tab, why: the first line of its limit notice. When the sweep or `bin/sdlc merge` reads a PR, a bot's own comment or review there that is its limit notice (Limit notice in the next table) benches it until the day the notice names; a notice that names none benches copilot until the 1st of next month, and any other bot for 7 days. A later bench replaces the bot's line but never shortens it. A bot passed over for silence (below) is not benched; nothing is written. `bin/sdlc ship` asks the PR's bot as soon as it opens and rates the PR, so a PR dk merges on GitHub has been asked. Check who is benched: `bat ~/.local/state/sdlc/benched.tsv`.
 
-The pre-push review is Claude's read through dispatch, `consult.sh --job pre-push --agent claude`, which can stop a push; on a medium or high diff, so can the second read below. The read in a scratch copy and the simplify read stay on `claude -p`, since dispatch's reads are read-only. On a diff of 25 code lines or more, `sdlc ship` also runs the simplify read on haiku, behind it; its log is `review/<branch>.simplify-haiku.log`.
+The pre-push review is Claude's read through dispatch, `consult.sh --job pre-push --agent claude`, which can stop a push; on a medium diff, so can the second read below. The read in a scratch copy and the simplify read stay on `claude -p`, since dispatch's reads are read-only. On a diff of 25 code lines or more, `sdlc ship` also runs the simplify read on haiku, behind it; its log is `review/<branch>.simplify-haiku.log`.
 
-On a medium or high diff, `sdlc ship` also has a second reader read the branch once, and again after a rebase or a failed read, through dispatch's `consult.sh --job pre-push` with no agent named, so dispatch gives it to the next agent on the job's roster (`agents:` in its `presets/pre-push.md`). Its findings join the pre-push review's, labelled with the model its run's `meta.json` names, and its P1s and P2s stop the push like Claude's. The section gives it a line under that model, priced at its run's `cost_usd` or else an estimated $0.50 for each read that printed anything, finished or not, which `--outcomes` reads back as that model's reviewer line. A consult that is absent or fails is one line in the section, and the next ship tries again. Its log is `review/<branch>.second`.
+On a medium diff, `sdlc ship` also has a second reader read the branch once, and again after a rebase or a failed read, through dispatch's `consult.sh --job pre-push` with no agent named, so dispatch gives it to the next agent on the job's roster (`agents:` in its `presets/pre-push.md`). Its findings join the pre-push review's, labelled with the model its run's `meta.json` names, and its P1s and P2s stop the push like Claude's. The section gives it a line under that model, priced at its run's `cost_usd` or else an estimated $0.50 for each read that printed anything, finished or not, which `--outcomes` reads back as that model's reviewer line. A consult that is absent or fails is one line in the section, and the next ship tries again. Its log is `review/<branch>.second`.
 
 ## The pre-push review's proof tests
 
@@ -43,12 +43,11 @@ SPEC.md R26 says when the pre-push review reads a scratch copy of the branch and
 
 ## Rating
 
-`rate` in `cmd/sdlc/rating.go` gives each PR a rating from this table (SPEC.md R16), from what it touches and the lines of code it changes. The first row that matches wins. The rating and its reason go on the PR's head commit as the status `sdlc/review` (`gh pr checks <n>`). A new push is rated again by `bin/sdlc ship`, or by the first of the banner, merge and the sweep to read the PR.
+`rate` in `cmd/sdlc/rating.go` gives each PR a rating from this table (SPEC.md R16), from the lines of code it changes. No path rates higher: a PR that touches the gate, hooks, settings or the module map is rated by its lines like any other, since almost every fix touches one and holding them for dk only delayed work. The first row that matches wins. The rating and its reason go on the PR's head commit as the status `sdlc/review` (`gh pr checks <n>`). A new push is rated again by `bin/sdlc ship`, or by the first of the banner, merge and the sweep to read the PR.
 
 | The change | Rating |
 |---|---|
-| touches `CLAUDE.md`, `.claude/`, `hooks/`, `bin/sdlc`, the `Makefile`, the lint config, `.github/` or `docs/module-map.yaml` (not a diff that only adds entries with `mayImport: []`) | high |
-| edits `SPEC.md` or `AGENTS.md`, a rule or not | by the rows below, and a rule changed is named in the reason: dk reads it after the merge, in his review queue (all 9 of the last 40 PRs rated high were high only for a rule line, none reworked) |
+| edits `SPEC.md` or `AGENTS.md`, a rule or not | by the rows below, and a rule changed is named in the reason: dk reads it after the merge, in his review queue |
 | deletes test lines, or changes over 100 lines of code (markdown and tests are not counted) | medium |
 | changes under 25 lines of code | none |
 | changes 25 to 100 lines of code | low |
@@ -57,8 +56,8 @@ snipe's risk score (`snipe risk`) is in the reason, and `bin/sdlc --outcomes` re
 
 ## Facts the routing rests on
 
-- High gets a bot because rework comes there: 2 of the last 50 PRs reworked, both high. Medium gets a bot not benched because a non-Anthropic model exposes defects Claude misses; with every bot benched, medium takes the pre-push review when `sdlc ship` ran one, else a Claude review. Low gets the pre-push review alone. R35 has the exceptions: no bot free, no code changed, a PR opened by hand.
-- The Claude review runs on the model the rating names (haiku at low, opus at medium and high): a fresh claude reads the PR's diff and posts its findings as one review from dk's login whose first line is `Review: claude/<model>`; a reply from dk's login answers a finding.
+- Medium gets a bot not benched because a non-Anthropic model exposes defects Claude misses; with every bot benched, medium takes the pre-push review when `sdlc ship` ran one, else a Claude review. Low gets the pre-push review alone. R35 has the exceptions: no bot free, no code changed, a PR opened by hand.
+- The Claude review runs on the model the rating names (haiku at low, opus at medium): a fresh claude reads the PR's diff and posts its findings as one review from dk's login whose first line is `Review: claude/<model>`; a reply from dk's login answers a finding.
 - The banner's next step names the command that asks the bot: a PR comment, or for copilot a review request, so copilot's ask is read from the PR's review requests, not its comments.
 - A review is a review object from the bot's login that is not a refusal (copilot's refusal wordings are in the table above). The engine reads no other bot prose. A bot that answers with any other comment has not reviewed. A bot silent 20 minutes after an ask is passed over on that PR (R35) whatever it said, so a new wording is not waited on (#507 waited 15h on a review sdlc misread; #339 waited on a bot run that hung, so the wait is 20 minutes).
 - snipe gives no score when it cannot measure: no changed Go files, a stale or missing index, the branch not fetched, or snipe not installed. The reason then says so; the rating is by lines all the same.

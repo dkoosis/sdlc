@@ -11,28 +11,6 @@ import (
 	"testing"
 )
 
-// A diff that only adds module-map entries with mayImport [] adds leaves;
-// one that removes a line or lets an entry import a package moves a wall
-// (sdlc-ro8: #563 reached dk for a leaf alone).
-func TestLeavesOnly(t *testing.T) {
-	const head = "+++ b/docs/module-map.yaml\n@@ -40,0 +41,5 @@\n"
-	leaf := "+\n+  - path: internal/x\n+    owns: \"x\"\n+    doesNotKnow: \"y\"\n+    mayImport: []\n"
-	for diff, want := range map[string]bool{
-		"":          false,
-		head + leaf: true,
-		"+++ b/SPEC.md\n@@ -1 +1 @@\n+**R9.** New.\n" + head + leaf:                     true,
-		head + "+  - path: internal/x\n+    mayImport: [internal/nug]\n":                false,
-		head + leaf + "@@ -9 +9 @@\n-    mayImport: []\n+    mayImport: [internal/x]\n": false,
-		head + "+  - path: internal/x\n+    owns: \"x\"\n":                              false,
-		head + "+patterns:\n" + leaf:                                                    false,
-		"--- a/docs/module-map.yaml\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n":                false,
-	} {
-		if got := leavesOnly(diff); got != want {
-			t.Errorf("%q: got %v, want %v", diff, got, want)
-		}
-	}
-}
-
 // ruleEdits reads a -U0 diff of SPEC.md and AGENTS.md: an added, a changed
 // and a removed rule or bullet, each with its file, sign and line number
 // (the new file's for an addition, the old one's for a removal).
@@ -63,45 +41,6 @@ func TestRuleProse(t *testing.T) {
 	for in, want := range map[string]string{"": "", "R9": "R9", "R9 R11": "R9 and R11", "R9 R11 R14": "R9, R11 and R14"} {
 		if got := list(strings.Fields(in)); got != want {
 			t.Errorf("list(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
-// A repo's module map names more paths only dk reviews, under a top-level
-// dkReviews list; a map without the key adds none (mn-0f94).
-func TestDKReviewsIn(t *testing.T) {
-	for name, tc := range map[string]struct {
-		text string
-		want []string
-	}{
-		"block":   {"# c\ndkReviews:\n  # why\n  - a/b.yaml\n  - \"c/\" # dir\n\nmodules:\n  - path: x\n", []string{"a/b.yaml", "c/"}},
-		"flow":    {"dkReviews: [a.yaml, 'd/']\nmodules:\n", []string{"a.yaml", "d/"}},
-		"no key":  {"modules:\n  - path: x\n", nil},
-		"nested":  {"modules:\n  dkReviews:\n    - x\n", nil},
-		"stopped": {"dkReviews:\n  - a\nmodules:\n  - b\n", []string{"a"}},
-	} {
-		if got := dkReviewsIn(tc.text); !slices.Equal(got, tc.want) {
-			t.Errorf("%s: got %q, want %q", name, got, tc.want)
-		}
-	}
-}
-
-func TestRateRepoDKReviews(t *testing.T) {
-	paths := []string{"internal/nug/relations.yaml", "internal/schema/kinds/"}
-	for name, tc := range map[string]struct {
-		paths []string
-		file  string
-		high  bool
-	}{
-		"file listed":     {paths, "internal/nug/relations.yaml", true},
-		"under a dir":     {paths, "internal/schema/kinds/person.yaml", true},
-		"other file":      {paths, "internal/nug/other.go", false},
-		"key absent":      {nil, "internal/nug/relations.yaml", false},
-		"dir prefix only": {paths, "internal/schema/kindsx.go", false},
-	} {
-		level, why := rate(pr{Paths: tc.paths, Files: []file{{Path: tc.file, Additions: 5}}})
-		if tc.high != (level == levelHigh) || tc.high && !strings.Contains(why, "which only dk reviews") {
-			t.Errorf("%s: got %s: %s", name, level, why)
 		}
 	}
 }

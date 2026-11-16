@@ -7,9 +7,9 @@ import (
 	"time"
 )
 
-// The first open PR's step comes ahead of any bead. A PR dk reviews waits
-// for dk; one whose score calls for a bot is asked of it, then waits for
-// it; any other green PR merges. Who reviews what is TestReviewer's.
+// The first open PR's step comes ahead of any bead. One whose rating
+// calls for a bot is asked of it, then waits for it; any other green PR
+// merges, the gate's own files too. Who reviews what is TestReviewer's.
 func TestPRNext(t *testing.T) {
 	rotating(t)
 	var (
@@ -38,12 +38,12 @@ func TestPRNext(t *testing.T) {
 		{"green, the rating and a pending gate: not 'CI is running'", []pr{{Number: 9, Checks: append(slices.Clone(green), check{Context: ratingStatus, State: "SUCCESS"}, check{Context: gateStatus, State: "PENDING"})}}, nil, "merge #9", "ship"},
 		{"no check yet but the rating", []pr{{Number: 9, Checks: []check{{Context: ratingStatus, State: "SUCCESS"}}}}, nil, "wait for CI on #9", "build"},
 		{"green: merge, no reviewer asked", []pr{{Number: 9, Checks: green, Files: []file{{Path: "cmd/sdlc/next.go"}}}}, nil, "merge #9: sdlc merge 9", "ship"},
-		{"the gate: dk", []pr{{Number: 9, Checks: green, Files: []file{{Path: ".github/workflows/check.yml"}}}}, nil, "dk reviews and merges #9", "ship"},
-		{"the module map: dk", []pr{{Number: 9, Checks: green, Files: []file{{Path: "docs/module-map.yaml"}}}}, nil, "dk reviews and merges #9", "ship"},
+		{"the CI workflow: merge", []pr{{Number: 9, Checks: green, Files: []file{{Path: ".github/workflows/check.yml"}}}}, nil, "merge #9", "ship"},
+		{"the module map: merge", []pr{{Number: 9, Checks: green, Files: []file{{Path: "docs/module-map.yaml"}}}}, nil, "merge #9", "ship"},
 		{"another doc: merge", []pr{{Number: 9, Checks: green, Files: []file{{Path: "docs/ROADMAP.md"}}}}, nil, "merge #9", "ship"},
 		{"first PR decides", []pr{{Number: 9, Checks: green}, {Number: 8, Checks: failing}}, nil, "merge #9", "ship"},
-		{"high score: ask its turn's bot", []pr{{Number: 9, Checks: green, Rating: dkHigh, Score: new(0.5), Files: risky}}, nil, `ask copilot to review #9: gh pr edit 9 --add-reviewer @copilot`, "test"},
-		{"asked: wait", []pr{{Number: 9, Checks: green, Rating: dkHigh, Score: new(0.5), Files: risky, Comments: []say{by("dkoosis", cubic.ask)}}}, nil, "wait for cubic's review on #9", "test"},
+		{"rated medium: ask its turn's bot", []pr{{Number: 9, Checks: green, Rating: medRated, Score: new(0.5), Files: risky}}, nil, `ask copilot to review #9: gh pr edit 9 --add-reviewer @copilot`, "test"},
+		{"asked: wait", []pr{{Number: 9, Checks: green, Rating: medRated, Score: new(0.5), Files: risky, Comments: []say{by("dkoosis", cubic.ask)}}}, nil, "wait for cubic's review on #9", "test"},
 		{"reviewed: merge", []pr{{Number: 9, Checks: green, Score: new(0.3), Files: risky, Reviews: []say{by(cubic.login, "")}}}, nil, "merge #9", "ship"},
 		{"conflicts with main, only the rating: rebase", []pr{{Number: 9, Branch: "feat", Mergeable: "CONFLICTING", Checks: []check{{Context: ratingStatus, State: "SUCCESS"}}}}, nil, "rebase feat onto main and push #9", "build"},
 		{"conflicts with main, CI failing: rebase first", []pr{{Number: 9, Branch: "feat", Mergeable: "CONFLICTING", Checks: failing}}, nil, "rebase feat onto main and push", "build"},
@@ -91,10 +91,9 @@ func TestWaitsReadOneTable(t *testing.T) {
 		{"a check running 2h", pr{Checks: []check{{Name: "check", Status: "IN_PROGRESS", StartedAt: started}}, Files: code}, onHung},
 		{"mergeability unknown, CI running", pr{Mergeable: "UNKNOWN", Files: code}, onUnknown},
 		{"CI running", pr{Files: code}, onRunning},
-		{"a bot is due", pr{Checks: green, Rating: dkHigh, Score: new(0.5), Files: code}, onAsk},
-		{"the bot was asked", pr{Checks: green, Rating: dkHigh, Score: new(0.5), Files: code, Comments: []say{by("dkoosis", cubic.ask)}}, onBot},
+		{"a bot is due", pr{Checks: green, Rating: medRated, Score: new(0.5), Files: code}, onAsk},
+		{"the bot was asked", pr{Checks: green, Rating: medRated, Score: new(0.5), Files: code, Comments: []say{by("dkoosis", cubic.ask)}}, onBot},
 		{"a finding with no reply", pr{Checks: green, Score: new(0.1), Files: code, Threads: finding}, onFinding},
-		{"dk reviews it", pr{Checks: green, Files: []file{{Path: "CLAUDE.md"}}}, onDK},
 		{"behind main", pr{Checks: green, Score: new(0.1), Files: code, Behind: 1}, onBehind},
 	}
 	for _, tt := range tests {
@@ -111,7 +110,7 @@ func TestWaitsReadOneTable(t *testing.T) {
 		if waits(tt.pr, nil) != rule.idle {
 			t.Errorf("%s: waits gave %v, not its row's %v", tt.name, !rule.idle, rule.idle)
 		}
-		if do, _, _ := sweepStep(tt.pr, tt.pr.Threads, nil); do != rule.sweep && (rule.sweep != "fix" || do != "dk") {
+		if do, _, _ := sweepStep(tt.pr, tt.pr.Threads, nil); do != rule.sweep {
 			t.Errorf("%s: sweepStep gave %q, not its row's %q", tt.name, do, rule.sweep)
 		}
 		// a title to fix

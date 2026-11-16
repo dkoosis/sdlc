@@ -193,21 +193,18 @@ func (s *say) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// reviewer is the bot that reviews p: no one at none. At high and medium
-// a bot asked keeps the PR, until it is benched; else the PR number's turn
-// among the bots not benched, so PR n takes the (n mod their count)th. With
-// every bot benched, high gets the Claude reviewer, so no PR waits on a
-// bench, and medium no one when sdlc ship's pre-push review ran
-// (prePushed), as it stands as the review (R35), else the Claude reviewer.
-// Otherwise, at low, no one when the pre-push review ran, else the Claude
-// reviewer. One reviewer per PR. dk reviews a high PR after its bot; a high
-// PR that changes no code gets no bot.
+// reviewer is the bot that reviews p: no one at none. At medium a bot
+// asked keeps the PR, until it is benched; else the PR number's turn among
+// the bots not benched, so PR n takes the (n mod their count)th. With every
+// bot benched, medium, like low, gets no one when sdlc ship's pre-push
+// review ran (prePushed), as it stands as the review (R35), else the Claude
+// reviewer. One reviewer per PR.
 func reviewer(p pr, benched map[string]bool) string {
 	level := p.level()
-	if level == levelNone || level == levelHigh && p.linesIn(code) == 0 && !p.cutsTests() {
+	if level == levelNone {
 		return ""
 	}
-	if level == levelHigh || level == levelMedium {
+	if level == levelMedium {
 		var free []bot
 		for ib := range rotation {
 			b := &rotation[ib]
@@ -223,7 +220,7 @@ func reviewer(p pr, benched map[string]bool) string {
 			return free[p.Number%len(free)].name
 		}
 	}
-	if level != levelHigh && prePushed(p) {
+	if prePushed(p) {
 		return ""
 	}
 	return claude.name
@@ -338,18 +335,6 @@ func reviewOn(p pr) (string, say) {
 		}
 	}
 	return "", say{}
-}
-
-// dkWhy is why a PR rated high waits for dk, and which bot has reviewed it,
-// or that none does, as it changes no code.
-func dkWhy(p pr) string {
-	_, why := rate(p)
-	if name := reviewedBy(p); name != "" {
-		why += "; " + name + " has reviewed it"
-	} else {
-		why += "; no bot reviews it, as it changes no code"
-	}
-	return "rated high: " + why
 }
 
 // reviewNotes is what the agent's banner says about the bots, so a bot that

@@ -12,7 +12,7 @@ import (
 
 // A sweep merges what merge allows, asks the bot the routing table names
 // once, waits on CI or an asked bot, has a builder answer a bot's findings,
-// and leaves the rest for dk, a PR dk reviews alone above all. Who reviews what is TestReviewer's.
+// and leaves for dk only a hung check or a missed replay. Who reviews what is TestReviewer's.
 func TestSweepStep(t *testing.T) {
 	rotating(t)
 	var (
@@ -26,17 +26,12 @@ func TestSweepStep(t *testing.T) {
 		{"green, no review due: merge", "merge", "", pr{Checks: green, Score: new(0.1), Files: code}},
 		{"CI running: wait", "wait", "", pr{Score: new(0.1), Files: code}},
 		{"CI failing: fix", "fix", "", pr{Checks: []check{{Conclusion: "FAILURE"}}, Score: new(0.1), Files: code}},
-		{"a bot is due: ask it", "ask", "cubic", pr{Checks: green, Rating: dkHigh, Score: new(0.5), Files: code}},
-		{"asked: wait for it", "wait", "cubic", pr{Checks: green, Rating: dkHigh, Score: new(0.5), Files: code, Comments: []say{by("dkoosis", cubic.ask)}}},
-		{"dk reviews it: never merged", "dk", "", pr{Checks: green, Files: []file{{Path: "CLAUDE.md"}}}},
-		{"high, the bot not asked: ask it", "ask", "cubic", pr{Checks: green, Rating: dkHigh, Score: new(0.5), Files: code}},
-		{"high, the bot has reviewed: dk", "dk", "", pr{Checks: green, Rating: dkHigh, Score: new(0.5), Files: code, Reviews: []say{by(cubic.login, "")}}},
-		{"high, the bot has reviewed, a finding with no reply: fix", "fix", "", pr{Checks: green, Rating: dkHigh, Score: new(0.5), Files: code, Reviews: []say{by(cubic.login, "")}}},
-		{"high, the bot asked for changes: fix", "fix", "", pr{Checks: green, Rating: dkHigh, Score: new(0.5), Files: code, Reviews: []say{by(cubic.login, "")}, ReviewDecision: "CHANGES_REQUESTED"}},
-		{"dk reviews it, a finding with no reply: never fixed", "dk", "", pr{Checks: green, Files: []file{{Path: "CLAUDE.md"}}}},
-		{"changes requested, a bot due: fix, not ask", "fix", "", pr{Checks: green, Rating: dkHigh, Score: new(0.5), Files: code, ReviewDecision: "CHANGES_REQUESTED"}},
+		{"a bot is due: ask it", "ask", "cubic", pr{Checks: green, Rating: medRated, Score: new(0.5), Files: code}},
+		{"asked: wait for it", "wait", "cubic", pr{Checks: green, Rating: medRated, Score: new(0.5), Files: code, Comments: []say{by("dkoosis", cubic.ask)}}},
+		{"the bot has reviewed, a finding with no reply: fix", "fix", "", pr{Checks: green, Rating: medRated, Score: new(0.5), Files: code, Reviews: []say{by(cubic.login, "")}}},
+		{"the bot asked for changes: fix", "fix", "", pr{Checks: green, Rating: medRated, Score: new(0.5), Files: code, Reviews: []say{by(cubic.login, "")}, ReviewDecision: "CHANGES_REQUESTED"}},
+		{"changes requested, a bot due: fix, not ask", "fix", "", pr{Checks: green, Rating: medRated, Score: new(0.5), Files: code, ReviewDecision: "CHANGES_REQUESTED"}},
 		{"a finding with no reply: fix", "fix", "", pr{Checks: green, Score: new(0.1), Files: code}},
-		{"dk reviews it, changes requested: never fixed", "dk", "", pr{Checks: green, Files: []file{{Path: "CLAUDE.md"}}, ReviewDecision: "CHANGES_REQUESTED"}},
 		{"CI failing, a finding with no reply: fix", "fix", "", pr{Checks: []check{{Conclusion: "FAILURE"}}, Score: new(0.1), Files: code}},
 		{"conflicts with main, only the rating: fix, never wait", "fix", "", pr{Mergeable: "CONFLICTING", Checks: []check{{Context: ratingStatus, State: "SUCCESS"}}, Score: new(0.1), Files: code}},
 		{"mergeability unknown, only the rating: wait", "wait", "", pr{Mergeable: "UNKNOWN", Checks: []check{{Context: ratingStatus, State: "SUCCESS"}}, Score: new(0.1), Files: code}},
@@ -44,7 +39,7 @@ func TestSweepStep(t *testing.T) {
 		{"a check running 2h: dk", "dk", "", pr{Checks: []check{{Name: "check", Status: "IN_PROGRESS", StartedAt: time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339)}}, Score: new(0.1), Files: code}},
 		{"a check running 30m: wait", "wait", "", pr{Checks: []check{{Name: "check", Status: "IN_PROGRESS", StartedAt: time.Now().Add(-30 * time.Minute).UTC().Format(time.RFC3339)}}, Score: new(0.1), Files: code}},
 		{"a check queued, no start: wait", "wait", "", pr{Checks: []check{{Name: "check", Status: "QUEUED", StartedAt: "0001-01-01T00:00:00Z"}}, Score: new(0.1), Files: code}},
-		{"dk reviews it, conflicts with main: never fixed", "dk", "", pr{Mergeable: "CONFLICTING", Files: []file{{Path: "CLAUDE.md"}}}},
+		{"the Makefile, green: merge", "merge", "", pr{Checks: green, Files: []file{{Path: "Makefile", Additions: 2}}}},
 		{"a draft, a finding with no reply: skip, never fixed", "skip", "", pr{Draft: true, Checks: green, Score: new(0.1), Files: code}},
 	}
 	finding := []thread{{Path: "cmd/x.go"}}
@@ -66,11 +61,6 @@ func TestSweepStep(t *testing.T) {
 	two := pr{Checks: []check{{Name: "lint", Status: "IN_PROGRESS", StartedAt: ago(2)}, {Name: "test", Status: "IN_PROGRESS", StartedAt: ago(5)}}}
 	if got := two.hung(time.Now()); got != "CI check test has run for 5h without finishing" {
 		t.Errorf("two hung checks: got %q", got)
-	}
-	// Left for dk, a high PR says which bot has reviewed it.
-	high := pr{Checks: green, Rating: dkHigh, Score: new(0.5), Files: code, Reviews: []say{by(cubic.login, "")}}
-	if _, _, why := sweepStep(high, nil, nil); !strings.Contains(why, "cubic has reviewed it") {
-		t.Errorf("high, reviewed: why %q does not name cubic", why)
 	}
 }
 

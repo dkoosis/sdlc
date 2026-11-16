@@ -97,8 +97,8 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 	}
 	st.Read = head
 	var found, listed strings.Builder
-	gem, whole, now := st.P3s, r.since == "", "" // the second read, by the next agent on dispatch's roster, reads a medium or high branch once, and again after a rebase or a failed read; its P3s are listed each read, and its open findings stand on a whole read by no model that found them
-	if lvl, _, _ := strings.Cut(rd.rating, ":"); (lvl == levelMedium || lvl == levelHigh) && (!st.Second || whole) {
+	gem, whole, now := st.P3s, r.since == "", "" // the second read, by the next agent on dispatch's roster, reads a medium branch once, and again after a rebase or a failed read; its P3s are listed each read, and its open findings stand on a whole read by no model that found them
+	if lvl, _, _ := strings.Cut(rd.rating, ":"); lvl == levelMedium && (!st.Second || whole) {
 		gctx, cancel := context.WithTimeout(ctx, reviewWait)
 		defer cancel()
 		// 0.50 is an estimate where the agent reports no dollars; a read that ran is priced, finished or not

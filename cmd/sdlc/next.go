@@ -66,27 +66,12 @@ type step struct {
 	skill          string
 }
 
-// nextStep is the report's steps (R8): the first that applies, in this
+// nextStep is the report's step (R8): the first that applies, in this
 // order. Fixing main, while its CI is red; the checkout's own (workNext);
 // the first open PR's that the agent can act on (prNext), passing over one
 // that waits on dk or on CI (waits); a bead to build; the first PR's wait;
-// the epic's (next); with no epic, naming one. The second is dk's review
-// of the first PR that waits on dk, when the first step is not it.
-func nextStep(s state, found bool, w work) (first, then step) {
-	first = firstStep(s, found, w)
-	for i := range s.prs {
-		p := s.prs[i]
-		if w, _, _ := bannerWait(p, s.benched); w == onDK {
-			if dk, _ := prNext([]pr{p}, s.benched); dk != first {
-				then = dk
-			}
-			break
-		}
-	}
-	return first, then
-}
-
-func firstStep(s state, found bool, w work) step {
+// the epic's (next); with no epic, naming one.
+func nextStep(s state, found bool, w work) step {
 	if s.red != "" {
 		return step{stage: stageBuild, do: "fix main: " + redMain(s.red), why: "main is red"}
 	}

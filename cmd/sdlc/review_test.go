@@ -81,17 +81,13 @@ func TestReviewer(t *testing.T) {
 		{"medium, every bot benched: claude", pr{Number: 4, Score: new(0.3), Files: code(101)}, all, "claude"},
 		{"medium, every bot benched, pre-push review: no one", pr{Number: 4, Score: new(0.3), Files: code(101), Body: prePushBody}, all, ""},
 		{"medium, cubic benched: copilot", pr{Number: 4, Score: new(0.3), Files: code(101)}, map[string]bool{"cubic": true}, "copilot"},
-		{"high, PR 4: cubic's turn", pr{Number: 4, Rating: dkHigh, Files: code(3)}, nil, "cubic"},
-		{"high, PR 5: copilot's turn, then dk", pr{Number: 5, Rating: dkHigh, Files: code(3)}, nil, "copilot"},
-		{"high, cubic benched: copilot on cubic's turn", pr{Number: 4, Rating: dkHigh, Files: code(3)}, map[string]bool{"cubic": true}, "copilot"},
-		{"high, copilot benched: cubic on copilot's turn", pr{Number: 5, Rating: dkHigh, Files: code(3)}, map[string]bool{"copilot": true}, "cubic"},
-		{"high, every bot benched: claude, then dk", pr{Number: 5, Rating: dkHigh, Files: code(3)}, all, "claude"},
+		{"rated medium on the PR, few lines: the PR's turn", pr{Number: 4, Rating: medRated, Files: code(3)}, nil, "cubic"},
 		{"low, every bot benched: claude", pr{Number: 3, Score: new(0.1), Files: code(25)}, all, "claude"},
 		{"low and small, every bot benched: no one", pr{Score: new(0.1), Files: code(24)}, all, ""},
 		{"a rule, markdown only, every bot benched: no bot", pr{Rules: "R9 in SPEC.md", Files: []file{{Path: "SPEC.md", Additions: 40}}}, all, ""},
 		{"a rule, markdown only: no bot", pr{Rules: "R9 in SPEC.md", Files: []file{{Path: "SPEC.md", Additions: 40}}}, nil, ""},
 		{"SPEC.md with no rule changed: no one", pr{Files: []file{{Path: "SPEC.md", Additions: 40}}}, nil, ""},
-		{"on dk's row, with code: the PR's turn", pr{Number: 7, Files: []file{{Path: "Makefile", Additions: 4}}}, nil, "copilot"},
+		{"the Makefile, small: no one, as any small change", pr{Number: 7, Files: []file{{Path: "Makefile", Additions: 4}}}, nil, ""},
 		{"no score, with code: medium, the PR's turn", pr{Number: 4, Files: code(400)}, nil, "cubic"},
 		{"low, pre-push review: no one", pr{Number: 4, Score: new(0.1), Files: code(25), Body: prePushBody}, nil, ""},
 		{"low, pre-push review capped with a P2 open: claude", pr{Number: 4, Score: new(0.1), Files: code(25), Body: prePushBody + capOpen + "\n- open cmd/x.go:2 P2: a leak\n"}, nil, "claude"},
@@ -99,20 +95,11 @@ func TestReviewer(t *testing.T) {
 		{"medium, pre-push named only in prose, every bot benched: claude", pr{Number: 4, Score: new(0.3), Files: code(101), Body: "Ship writes the ## Pre-push review section."}, all, "claude"},
 		{"medium, pre-push review did not run, every bot benched: claude", pr{Number: 4, Score: new(0.3), Files: code(101), Body: "Did it.\n\n## Pre-push review\n\nreview did not run: claude printed no findings to read\nrated medium\n"}, all, "claude"}, //nolint:dupword // pinned output text
 		{"medium, pre-push review, CRLF body, every bot benched: no one", pr{Number: 4, Score: new(0.3), Files: code(101), Body: strings.ReplaceAll(prePushBody, "\n", "\r\n")}, all, ""},
-		{"high, pre-push review: still the PR's turn", pr{Number: 4, Rating: dkHigh, Files: code(3), Body: prePushBody}, nil, "cubic"},
 		{"no score, no code: no one", pr{Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
 	}
 	for _, tt := range tests {
 		if got := reviewer(tt.pr, tt.benched); got != tt.want {
 			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
-		}
-	}
-	// What dk reviews whatever the score; a directory counts only at the root.
-	// SPEC.md and AGENTS.md are his only by a changed rule (TestRules).
-	for path, want := range map[string]bool{"SPEC.md": false, "AGENTS.md": false, "CLAUDE.md": true, "hooks/hooks.json": true, "bin/sdlc": true, ".github/workflows/check.yml": true,
-		"Makefile": true, "cmd/cc/main.go": false, "docs/.claude/x": false, ".claude-plugin/plugin.json": false} {
-		if got := (pr{Files: []file{{Path: path, Additions: 1}}}).level() == "high"; got != want {
-			t.Errorf("%s: high is %v, want %v", path, got, want)
 		}
 	}
 }
@@ -121,7 +108,7 @@ func TestReviewer(t *testing.T) {
 // out-of-budget notice must not pass.
 func TestAwaits(t *testing.T) {
 	rotating(t)
-	high := pr{Rating: dkHigh, Score: new(0.5), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}}
+	high := pr{Rating: medRated, Score: new(0.5), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}}
 	with := func(comments, reviews []say) pr {
 		p := high
 		p.Comments, p.Reviews = comments, reviews
@@ -231,8 +218,8 @@ func TestReviewersNamesNotice(t *testing.T) {
 	}
 }
 
-// dkHigh is the rating of a PR that touches a file only dk reviews.
-const dkHigh = "high: it changes Makefile, which only dk reviews"
+// medRated is the rating on a PR rated medium, which a bot reviews.
+const medRated = "medium: it changes 120 lines of code"
 
 // A bot is one value: added to bots, it is named by its login and alias,
 // asked, priced, sent to its page and given its reset day, with no other

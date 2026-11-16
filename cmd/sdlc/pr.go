@@ -51,12 +51,6 @@ type pr struct {
 	Rating string `json:"-"`
 	// Rules is the rules the diff changes, "" for none (rules, rules.go).
 	Rules string `json:"-"`
-	// Leaf is whether the diff's edit to the module map only adds leaf
-	// entries, which rate reads like code (leavesOnly, rules.go).
-	Leaf bool `json:"-"`
-	// Paths is what the repo's module map lists under dkReviews, which rate
-	// adds to dkReviews (repoDKReviews, rules.go).
-	Paths []string `json:"-"`
 	// Requested is when a bot asked by review request was last requested,
 	// from the PR's timeline (requested, review.go); zero when unread.
 	Requested time.Time `json:"-"`
@@ -531,17 +525,6 @@ func why(ctx context.Context, err error) string {
 	}
 	return err.Error()
 }
-
-// dkReviews is what a PR touches that only dk reviews: the gate, the
-// always-on hooks and settings, since a hook runs in every session. rate
-// (rating.go) reads it. Not SPEC.md or AGENTS.md: there only a changed rule
-// is his (rules, rules.go). Not .claude-plugin/: a version bump only carries reviewed
-// changes. A name ending in "/" is a directory at the root. The module map
-// holds a repo's walls and test ceilings (mnemd); a repo without one is not
-// affected, except for the paths it lists under a top-level dkReviews key
-// (repoDKReviews, rules.go), and a diff that only adds leaf entries to it is rated like code
-// (leavesOnly, rules.go).
-var dkReviews = []string{"CLAUDE.md", ".claude/", "hooks/", "bin/sdlc", "Makefile", ".golangci.yml", ".github/", moduleMap}
 
 // ref is how a line in this repo names p: "#205", or "cc-plugins#205" for a
 // PR in another repo.
