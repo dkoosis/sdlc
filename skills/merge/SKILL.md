@@ -15,5 +15,6 @@ A monitor left running wakes you each time it ends, and you report
 again.
 
 Tell dk, in one line, only a refusal you cannot clear: checks that are red
-or still running. dk merges nothing; a PR that is green, reviewed and
+or still running, or a review that left the PR for him (`waits for dk:`),
+with its reason. Once he says go, run `sdlc merge <pr> --dk '<his words>'`. dk merges nothing; a PR that is green, reviewed and
 answered is yours to merge.

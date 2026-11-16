@@ -122,6 +122,36 @@ cat "$WORLD/answer"`)
 	}
 }
 
+// A finding for dk outlives the read that made it: a later read that prints
+// nothing still lists it in the body, so the PR still waits for dk.
+func TestScenarioShipKeepsDKFinding(t *testing.T) {
+	w, bead := gateWorld(t, `{"path":"cmd/x.go","line":2,"severity":"P2","title":"the gate leaks","body":"it does"}`+"\n"+`{"path":"Makefile","line":3,"severity":"dk","title":"it changes what CI costs","body":"b"}`)
+	ship := func() (string, error) {
+		return w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship gates the push")
+	}
+	if got, err := ship(); err == nil {
+		t.Fatalf("the P2 did not stop the push:\n%s", got)
+	}
+	w.fixed("cmd/x.go")
+	readAnswers(w, 0.12, `{"findings":0}`)
+	if got, err := ship(); err != nil {
+		t.Fatalf("%v\n%s", err, got)
+	}
+	held := func() {
+		t.Helper()
+		body, _ := os.ReadFile(w.dir + "/gh/body")
+		if m := dkLine.FindStringSubmatch(string(body)); len(m) < 3 || m[1]+" "+m[2] != "Makefile it changes what CI costs" {
+			t.Errorf("a later read dropped the finding for dk from the body:\n%s", body)
+		}
+	}
+	held()
+	// a read that fails keeps it too
+	w.fixed("cmd/x.go")
+	w.script("claude", noPlugins+"exit 1")
+	_, _ = ship()
+	held()
+}
+
 // A root plugin.json, which agy reads, moves with its .claude-plugin twin
 // only when it named the twin's old version; a lone twin or a drifted root
 // is left alone.

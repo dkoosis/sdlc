@@ -41,6 +41,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 		P3s     []finding             `json:"SecondP3s"` // the second read's P3s; a branch's state from before the roster has none
 		Second  bool                  `json:"Second"`    // the second read's last read finished
 		By      string                `json:"SecondBy"`  // the model its last finished read ran on, which its P3s are listed under
+		DK      []finding             `json:"DK"`        // each finding that left the PR for dk, kept by every later read: a reason stands until dk says go (R35)
 	}
 	_ = readJSON(answered, &st)
 	if st.Rounds >= reviewRounds {
@@ -70,10 +71,10 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 	rd, err := r.review(ctx)
 	if err != nil { // an outage refuses nothing, but the section shows each clause unjudged
 		judged, _ := s.judged(clauses, nil)
-		return "review did not run: " + err.Error() + "\n" + rd.rated() + judged, "not reviewed: " + err.Error() + "\n", false, false
+		return "review did not run: " + err.Error() + "\n" + rd.rated() + dkLines(st.DK) + judged, "not reviewed: " + err.Error() + "\n", false, false
 	}
 	if rd.model == "" {
-		return rd.rated(), "", false, false // nothing ran, so nothing to say
+		return rd.rated() + dkLines(st.DK), "", false, false // nothing ran, so nothing to say but what still waits for dk
 	}
 	st.Rounds++
 	mark := ""
@@ -118,6 +119,12 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 		mark, at := mark, fmt.Sprintf("%s %s:%d %s", f.Severity, f.Path, f.Line, f.Title)
 		if n >= len(rd.findings) {
 			mark, at = st.By, st.By+" "+at
+		}
+		if f.Severity == sevDK {
+			if !slices.ContainsFunc(st.DK, func(d finding) bool { return d.Path == f.Path && d.Title == f.Title }) {
+				st.DK = append(st.DK, finding{Path: f.Path, Line: f.Line, Severity: sevDK, Title: f.Title})
+			}
+			continue
 		}
 		if !f.blocks() {
 			count([]string{mark}, 1, 0, 0)
@@ -181,6 +188,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 			}
 		}
 	}
+	listed.WriteString(dkLines(st.DK))
 	judged, unmet := s.judged(clauses, rd.verdicts)
 	found.WriteString(unmet)
 	if rd.readOnly != "" {
@@ -296,4 +304,15 @@ func (s Ship) declined(titles ...string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// dkLines is the section's line for each finding that left the PR for dk,
+// as dkLine reads them back. Every section lists them, a read that failed
+// too, since the body holds only the last section.
+func dkLines(dk []finding) string {
+	var b strings.Builder
+	for _, d := range dk {
+		fmt.Fprintf(&b, "- %s %s:%d %s\n", sevDK, d.Path, d.Line, d.Title)
+	}
+	return b.String()
 }

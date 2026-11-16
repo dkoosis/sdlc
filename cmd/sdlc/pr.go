@@ -32,7 +32,10 @@ type pr struct {
 	ReviewDecision string    `json:"reviewDecision"`
 	Body           string    `json:"body"`
 	Comments       []say     `json:"comments"`
-	Reviews        []say     `json:"reviews"`
+	Author         struct {
+		Login string `json:"login"`
+	} `json:"author"` // who opened it: with the repo's owner, the logins whose dkSaid comment counts
+	Reviews []say `json:"reviews"`
 	// ReviewRequests is who is asked to review and has not yet answered.
 	ReviewRequests []struct {
 		Login string `json:"login"`
@@ -93,7 +96,7 @@ type check struct {
 // run of the same check replaced is not read: GitHub cancels the first of
 // two runs started together, and a re-run answers a failure. The rating
 // (ratingStatus) and the gate (gateStatus) are not checks: a PR that has only
-// them is still running, and a pending gate does not make it so.
+// them is still running, and a failing gate does not make its CI fail.
 func (p pr) ci() string {
 	notCI := func(c check) bool { return c.Context == ratingStatus || c.Context == gateStatus }
 	running := !slices.ContainsFunc(p.Checks, func(c check) bool { return !notCI(c) })
@@ -506,7 +509,7 @@ func reopened(ctx context.Context, id string, at time.Time) bool {
 const mergedFields = "number,title,body,baseRefName,headRefOid,statusCheckRollup,files,comments,reviews"
 
 // prFields is what the engine reads of a PR.
-const prFields = "number,state,isDraft,title,body,headRefName,baseRefName,headRefOid,statusCheckRollup,reviewDecision,mergeable,files,comments,reviews,reviewRequests,url,createdAt"
+const prFields = "author,number,state,isDraft,title,body,headRefName,baseRefName,headRefOid,statusCheckRollup,reviewDecision,mergeable,files,comments,reviews,reviewRequests,url,createdAt"
 
 // why is the short reason a source failed.
 func why(ctx context.Context, err error) string {
