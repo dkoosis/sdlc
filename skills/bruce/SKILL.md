@@ -72,5 +72,6 @@ happening" runs Status alone.
    Mail a message once: run `mnemd recall --tag to/trixi "<the message>"`
    and `mnemd recall --tag sent/trixi "<the message>"` first (Trixi
    re-tags a delivered mail), and do not mail it again if a hit under
-   either tag has exactly this text. A hit that only shares words with it, such as an earlier
+   either tag has exactly this text, an opening "dk," or "boss," aside.
+   A hit that only shares words with it, such as an earlier
    question on the same epic, does not count.
