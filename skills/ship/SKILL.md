@@ -78,4 +78,5 @@ to it.
 10. If you watch the PR's CI with a monitor or a background task, stop
     each one you started once `sdlc merge` prints that the PR is merged,
     then send one final report. A monitor left running wakes you each
-    time it ends, and you report again.
+    time it ends, and you report again. A failing `sdlc/gate` is not CI: its
+    text names the review or answer it waits for; give that, not a CI fix.

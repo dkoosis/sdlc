@@ -93,7 +93,7 @@ type check struct {
 // run of the same check replaced is not read: GitHub cancels the first of
 // two runs started together, and a re-run answers a failure. The rating
 // (ratingStatus) and the gate (gateStatus) are not checks: a PR that has only
-// them is still running, and a pending gate does not make it so.
+// them is still running, and a failing gate does not make its CI fail.
 func (p pr) ci() string {
 	notCI := func(c check) bool { return c.Context == ratingStatus || c.Context == gateStatus }
 	running := !slices.ContainsFunc(p.Checks, func(c check) bool { return !notCI(c) })

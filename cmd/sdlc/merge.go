@@ -186,25 +186,33 @@ func writeGate(ctx context.Context, p pr, threads []thread) {
 	_, _ = command(gh, "gh", "api", "repos/{owner}/{repo}/statuses/"+p.Head, "-f", "state="+state, "-f", "context="+gateStatus, "-f", "description="+string([]rune(text)[:min(len([]rune(text)), statusLen)]))
 }
 
-// gateStatus is the commit status that is pending on a PR's head while its
+// gateStatus is the commit status that fails on a PR's head while its
 // review or an answer to a finding is due, and success otherwise. Each repo's
 // main requires it, so no merge path, dk's own included, lands a PR before
 // its review (SPEC.md, R46). A new head has none until sdlc writes one.
 const gateStatus = "sdlc/gate"
 
-// gateOf is the gate's state and text for p, as waitsOn would find it: pending
-// while a review is due or a finding has no reply, success otherwise.
+// gateWaits is the gate's state while a review or an answer is due. It is
+// failure, not pending: nothing turns it but sdlc's next read of the PR, so a
+// pending gate held gh pr checks --watch, and anything else that waits on
+// every check, forever. A failure blocks the merge as a pending one did, and
+// its text names what it waits for.
+const gateWaits = "failure"
+
+// gateOf is the gate's state and text for p, as waitsOn would find it:
+// gateWaits while a review is due or a finding has no reply, success
+// otherwise.
 func gateOf(p pr, threads []thread) (state, text string) {
 	now := time.Now()
 	if b, _, due := awaits(p, benched(now), now); due {
 		if b.name != claude.name {
-			return "pending", "waits for a bot's review"
+			return gateWaits, "waits for a bot's review"
 		}
-		return "pending", "waits for the Claude review: sdlc review --pr " + strconv.Itoa(p.Number)
+		return gateWaits, "waits for the Claude review: sdlc review --pr " + strconv.Itoa(p.Number)
 	}
 	for _, t := range threads {
 		if t.unanswered() {
-			return "pending", "waits for an answer to the finding on " + t.Path
+			return gateWaits, "waits for an answer to the finding on " + t.Path
 		}
 	}
 	return "success", "no review or answer due"

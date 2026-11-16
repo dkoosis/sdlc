@@ -36,6 +36,7 @@ func TestPRNext(t *testing.T) {
 		{"CI running", []pr{{Number: 9, Checks: running}}, nil, "wait for CI on #9", "build"},
 		{"no checks yet", []pr{{Number: 9}}, nil, "wait for CI on #9", "build"},
 		{"green, the rating and a pending gate: not 'CI is running'", []pr{{Number: 9, Checks: append(slices.Clone(green), check{Context: ratingStatus, State: "SUCCESS"}, check{Context: gateStatus, State: "PENDING"})}}, nil, "merge #9", "ship"},
+		{"green, the rating and a failing gate: not 'CI is failing'", []pr{{Number: 9, Checks: append(slices.Clone(green), check{Context: ratingStatus, State: "SUCCESS"}, check{Context: gateStatus, State: "FAILURE"})}}, nil, "merge #9", "ship"},
 		{"no check yet but the rating", []pr{{Number: 9, Checks: []check{{Context: ratingStatus, State: "SUCCESS"}}}}, nil, "wait for CI on #9", "build"},
 		{"green: merge, no reviewer asked", []pr{{Number: 9, Checks: green, Files: []file{{Path: "cmd/sdlc/next.go"}}}}, nil, "merge #9: sdlc merge 9", "ship"},
 		{"the CI workflow: merge", []pr{{Number: 9, Checks: green, Files: []file{{Path: ".github/workflows/check.yml"}}}}, nil, "merge #9", "ship"},

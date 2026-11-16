@@ -932,9 +932,9 @@ type checkRun struct{ Name, Bucket string }
 
 // watchChecks waits for PR n's CI to finish, asking GitHub every 10s, as gh
 // pr checks --watch does. sdlc's own statuses (sdlc/review, sdlc/gate) are not
-// CI: a gate left pending for a finding would hold the watch forever. Right
-// after a push GitHub may show no check yet, so it asks again each second
-// until a check shows or checksWait passes. Once checks show, it waits as
+// CI, and the watch waits on CI alone. Right after a push GitHub may show no
+// check yet, so it asks again each second until a check shows or checksWait
+// passes. Once checks show, it waits as
 // long as CI runs or ctx lasts.
 func watchChecks(ctx context.Context, n string) {
 	stop := time.Now().Add(checksWait)
