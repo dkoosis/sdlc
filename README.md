@@ -47,6 +47,7 @@ A bead is written for Claude and a PR for dk; the title serves both, within the 
 - `/sdlc:sweep` runs the sweep in the background, relays each line it prints to dk as it comes, and ends the turn; the background run's exit wakes the session with the sweep's closing lines.
 - `bin/sdlc` builds the engine into `.bin/` when the source is newer (it needs Go), then runs it.
 - `make check` runs vet, lint (with `dupl` for Go clones), the unit tests, the build and two ceilings (`budget`: the always-on bytes and the Go dependencies), with no network. `make audit` runs every test, the end-to-end scenarios too; CI runs it daily on main, and `workflow_dispatch` runs it on demand.
+- `sdlc health` runs each week, unattended (launchd, `deploy/`; SPEC.md R56). It reviews each git repo under `~/Projects/*/*` whose main changed: lintbrush's test-altitude, test-effectiveness and bug-audit pass 1 on the changed packages, and arete once per 28 days. It files each P1 and P2 finding as a bead under the repo's open epic "Repo health: weekly review findings land", made when missing; a finding that needs dk's choice is labelled `needs-dk`. It edits no code. When the epic holds a bead to build, Bruce (`skills/bruce/SKILL.md`) starts afterward in that repo if his budget (`--bruce-dollars`) is left; the intended order sets his cap aside before the reviews spend from `--dollars`. `sdlc health --dry-run` says what would run and files nothing.
 - `sdlc --outcomes` reports whether changes hold and review pays (SPEC.md R30, R36); `sdlc --help` names each part.
 
 ## Where things are
