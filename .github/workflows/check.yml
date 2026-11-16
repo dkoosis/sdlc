@@ -18,23 +18,65 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Always triggers, never paths/paths-ignore: a skipped workflow never reports
+  # the required check context. detect decides docs-only on a PR; check skips
+  # its steps and still reports green. Scheduled and dispatched runs are audits
+  # and always run.
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      run_check: ${{ steps.diff.outputs.run_check }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "run_check=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base="${{ github.event.pull_request.base.sha }}"
+          head="${{ github.event.pull_request.head.sha }}"
+          if ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            echo "run_check=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The docs set is repo-standard's (ci-docs-skip), narrowed: skills/,
+          # SPEC.md, README.md, AGENTS.md, CLAUDE.md and REVIEWERS.md are inputs
+          # of make check's tests and budget, so they run the gate.
+          # Keep in step with docsSet and gateInputs in cmd/sdlc/ship.go.
+          run_check="$(git diff --name-only --no-renames "$base" "$head" | awk '
+            $0 !~ /(\.md$|^docs\/|^\.beads\/|^\.claude\/|^\.gitignore$|^LICENSE$)/ { print "true"; exit }
+            $0 ~ /^(skills\/|SPEC\.md$|README\.md$|AGENTS\.md$|CLAUDE\.md$|REVIEWERS\.md$)/ { print "true"; exit }
+          ')"
+          echo "run_check=${run_check:-false}" >> "$GITHUB_OUTPUT"
+
   check:
+    needs: detect
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      - name: docs-only, skip the gate
+        if: needs.detect.outputs.run_check != 'true'
+        run: echo "Only docs changed; reporting check without running the gate."
       - uses: actions/checkout@v4
+        if: needs.detect.outputs.run_check == 'true'
       - uses: actions/setup-go@v5
+        if: needs.detect.outputs.run_check == 'true'
         with:
           go-version: '1.27'
           check-latest: true
       - name: golangci-lint (pinned in Makefile)
+        if: needs.detect.outputs.run_check == 'true'
         run: |
           set -euo pipefail
           curl -sSfL --retry 3 https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh \
             | sh -s -- -b "$(go env GOPATH)/bin" "$(awk '/^GOLANGCI_LINT_VER :=/{print $3}' Makefile)"
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: bd (the scenarios run the real one; the release dk runs, checked by its sha256)
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: needs.detect.outputs.run_check == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: |
           set -euo pipefail
           curl -sSfL --retry 3 -o /tmp/bd.tgz https://github.com/steveyegge/beads/releases/download/v1.3.0/beads_1.3.0_linux_amd64.tar.gz
@@ -42,7 +84,7 @@ jobs:
           tar -xzf /tmp/bd.tgz -C "$(go env GOPATH)/bin" bd
           bd version
       - run: make check
-        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        if: needs.detect.outputs.run_check == 'true' && (github.event_name == 'push' || github.event_name == 'pull_request')
       # Skip the full audit when main has not moved since its last green
       # scheduled run (push runs never ran the audit, so only the schedule
       # counts); vuln still runs, since new advisories can hit unchanged code.

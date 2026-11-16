@@ -482,3 +482,26 @@ func TestCIChecksReadsOnlyARealStep(t *testing.T) {
 		}
 	}
 }
+
+// A diff of docs only runs no make check; a skill's text, the spec or an
+// always-on file is an input of the gate, so it does (ci-docs-skip, narrowed).
+func TestDocsOnly(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		paths []string
+		want  bool
+	}{
+		{"no paths", nil, false},
+		{"a doc", []string{"docs/loop.d2", "evals/README.md"}, true},
+		{"beads and gitignore", []string{".beads/issues.jsonl", ".gitignore", "LICENSE"}, true},
+		{"code", []string{"docs/a.md", "cmd/sdlc/ship.go"}, false},
+		{"a skill's text", []string{"skills/review/references/findings.md"}, false},
+		{"the spec", []string{"SPEC.md"}, false},
+		{"always-on", []string{"AGENTS.md"}, false},
+		{"a workflow", []string{".github/workflows/check.yml"}, false},
+	} {
+		if got := docsOnly(c.paths); got != c.want {
+			t.Errorf("%s: docsOnly(%v) = %v, want %v", c.name, c.paths, got, c.want)
+		}
+	}
+}

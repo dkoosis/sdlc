@@ -284,6 +284,10 @@ func makeCheck(ctx context.Context, out io.Writer, root string) error {
 	} else if err != nil {
 		return fmt.Errorf("cannot tell whether %s has a Makefile, so make check did not run: %w", root, err)
 	}
+	if onlyDocs(ctx, root) {
+		fmt.Fprintln(out, "make check skipped: only docs changed; CI reports it")
+		return nil
+	}
 	head, _ := command(ctx, "git", "rev-parse", "HEAD")
 	short, _ := command(ctx, "git", "rev-parse", "--short", "HEAD")
 	gitDir, _ := command(ctx, "git", "rev-parse", "--absolute-git-dir")
@@ -348,6 +352,41 @@ func makeCheck(ctx context.Context, out io.Writer, root string) error {
 	}
 	_ = os.WriteFile(passed, []byte(head), 0o600)
 	return nil
+}
+
+// docsSet is repo-standard's docs-only set (rule ci-docs-skip), the same
+// pattern as the repo's CI detect job in .github/workflows/check.yml: a diff
+// whose every path matches it runs no make check.
+var docsSet = regexp.MustCompile(`(\.md$|^docs/|^\.beads/|^\.claude/|^\.gitignore$|^LICENSE$)`)
+
+// gateInputs are paths in the docs set that make check reads: skill text,
+// the spec and the always-on files are inputs of its tests and budget, so a
+// change to one is not docs. Keep it in step with check.yml's detect job.
+var gateInputs = regexp.MustCompile(`^(skills/|SPEC\.md$|README\.md$|AGENTS\.md$|CLAUDE\.md$|REVIEWERS\.md$)`)
+
+// docsOnly reports whether every path is docs: in the docs set and not an
+// input of the gate. No paths is not docs.
+func docsOnly(paths []string) bool {
+	for _, p := range paths {
+		if !docsSet.MatchString(p) || gateInputs.MatchString(p) {
+			return false
+		}
+	}
+	return len(paths) > 0
+}
+
+// onlyDocs reports whether the branch at root, against its merge base with
+// origin/main, changed docs only; any doubt says no, so the check runs.
+func onlyDocs(ctx context.Context, root string) bool {
+	base, err := commandIn(ctx, root, "git", "merge-base", "origin/main", "HEAD")
+	if err != nil || base == "" {
+		return false
+	}
+	names, err := commandIn(ctx, root, "git", "diff", "--name-only", "--no-renames", base, "HEAD")
+	if err != nil {
+		return false
+	}
+	return docsOnly(strings.Fields(names))
 }
 
 // queue enters this ship in the machine's queue for the test lock, the
