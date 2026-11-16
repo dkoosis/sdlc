@@ -197,7 +197,7 @@ func TestSkillsCarryBruce(t *testing.T) {
 			}
 		}
 	}
-	for _, m := range []string{"ex-e landed, boss: notes save and list. I merged #11, #12, #13.", "dk, ex-e waits on one call from you. ex-e.11: sync notes on save or on a timer? I recommend on save; nothing is lost if the app dies."} {
+	for _, m := range []string{"ex-e landed: notes save and list. I merged #11, #12, #13.", "dk, ex-e waits on one call from you. ex-e.11: sync notes on save or on a timer? I recommend on save; nothing is lost if the app dies."} {
 		if !strings.Contains(text, "`"+m+"`") {
 			t.Errorf("the skill lacks the message %q", m)
 		}

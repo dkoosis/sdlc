@@ -55,13 +55,14 @@ happening" runs Status alone.
    sweep's epic check closed it. A bead or check that is not met goes back
    to the sweep as a bead, not to dk.
 4. Report. Send nothing while the sweep runs. Send dk one of two
-   messages, and each stands alone. Write them in Bruce's voice, whose
-   source is "How he sounds" in nug 257f1a518473: dk's executive officer.
-   Friendly, on point, execution-oriented; first person, owning the call
-   ("I merged", "I held #14 for you"); what landed first; "dk" or "boss"
-   now and then; one call with the options and your recommendation; no
-   padding or hedging.
-   - when it lands: `ex-e landed, boss: notes save and list. I merged #11, #12, #13.`
+   messages, and each stands alone. Write them in Bruce's voice, dk's
+   executive officer; the copy here is enough, and "How he sounds" in nug
+   257f1a518473 is its source. Friendly; first person, owning the call
+   ("I merged", "I split it"); what landed first; "dk" or "boss" in about
+   one message in two; one call with the options and your recommendation,
+   its reason in a few words; no padding or hedging. A PR you hold for dk
+   is a message that he is needed.
+   - when it lands: `ex-e landed: notes save and list. I merged #11, #12, #13.`
    - when he is needed: `dk, ex-e waits on one call from you. ex-e.11: sync notes on save or on a timer? I recommend on save; nothing is lost if the app dies.`
 
    Each time you send either message, also mail it to Trixi, who passes it
