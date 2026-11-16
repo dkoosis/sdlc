@@ -22,7 +22,7 @@
 ## Half-done work and other people's edits
 
 - An error-path cleanup destroying earlier work, or handling one of two copies; a retry, resume or staleness gate misreading half-done writes.
-- An optional step's failure reported as total; an early exit resetting others' state or skipping a side effect.
+- A slow read or optional step's failure ending the run; an early exit resetting others' state or skipping side effects.
 - A generated file overwritten unchecked against its last write; an "edited since" check on the body alone; a cleanup dropping what another rule needs; a schema rebuild erasing a table; undoing a recorded decision.
 
 ## A rule or a fix that reaches too little
@@ -44,7 +44,7 @@
 ## Input, formats and built files
 
 - The wrong escaper for the context; a raw value in a quoted scalar; user text to a flag parser without `--`.
-- An unquoted shell path or bare one under `nullglob`; `$([[ -f x ]] && …)` under `set -e`; a command or flag macOS lacks: `timeout`, GNU `sed -i`, `date -d`; `$tmp` trusted after a failed `mktemp`.
+- An unquoted shell path or bare one under `nullglob`; `$([[ -f x ]] && …)` under `set -e`; a command or flag macOS lacks: `timeout`, GNU `sed -i`; `$tmp` trusted after a failed `mktemp`.
 - A hand-written scanner where a parser exists, or assuming one layout, as a bare heading; a format's syntax read as one scalar, or a list rebuilt from plain items.
 - A secret written before its mode; a resolved-path check missing a symlink; a schema, rule or endpoint admitting a shape no client sends.
 - A count with no lower bound; an escape not escaping itself, or a delimiter users type; a built file the format never seeks or lists, or sync never carries; a stale installed copy.
