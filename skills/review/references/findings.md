@@ -7,7 +7,7 @@
 - A model's free text matched exactly; a reply voided for one missing line; a model check forgetting its verdict, or refusing forever.
 - Comparing values rounded for display; a total labelled by its latest run's kind.
 - The first match in an unordered slice, not the extreme; one entry per install read as one per name.
-- A format's special case: `+++ /dev/null` for a deletion; CRLF; JSON unlike its Go type.
+- A format's special case: `+++ /dev/null` for a deletion; CRLF; JSON unlike its type.
 
 ## Old snapshots, ordering and processes
 
@@ -29,7 +29,7 @@
 
 - A fix at one site where the flaw reaches peers, upstream, or its class, as a filter or timeout one sibling lacks; a block copied, not shared; dropping output a reader awaits.
 - A switch or blank setting defaulting to the action, not the hold: a blank key sent; a gate missing a GitHub-enforced state.
-- A per-pass cap, not a total; a capped read or run taken as complete.
+- A per-pass cap, not a total; a capped read or run (a prompt's head) taken as complete.
 - A check warning where it should refuse, or refusing its own or the spec's case; a skip flag where nothing proves a person answered.
 - A fallback, second path or exempt input skipping a required render, check or review.
 - Searching one of two lists, hosts or fields an event lands in; trapping SIGTERM, not SIGHUP.
@@ -39,21 +39,21 @@
 
 ## Tests that prove less than they seem to
 
-- A test sleeping, then checking a process died; one reaching the real home or screen; an old test passing on a new guard's refusal; an old rule expected in tests CI skips; testing the href, not the click; a fake ignoring the real key; skipping the library's schema check.
+- A test sleeping, then checking a process died; one reaching the real home or screen; an old test passing on a new guard's refusal; an old rule expected in tests CI skips; testing the href, not the click; a fake ignoring the real key; skipping the schema check.
 
 ## Input, formats and built files
 
 - The wrong escaper for the context; a raw value in a quoted scalar; user text to a flag parser without `--`.
 - An unquoted shell path or bare one under `nullglob`; `$([[ -f x ]] && …)` under `set -e`; a command or flag macOS lacks: `timeout`, GNU `sed -i`, `date -d`; `$tmp` trusted after a failed `mktemp`.
-- A hand-written scanner where a parser exists, or assuming one layout; a format's syntax read as one scalar, or a list rebuilt from plain items.
-- A secret written before its mode is set; a resolved-path check missing a symlink; a schema, rule or endpoint admitting a shape no client sends.
+- A hand-written scanner where a parser exists, or assuming one layout, as a bare heading; a format's syntax read as one scalar, or a list rebuilt from plain items.
+- A secret written before its mode; a resolved-path check missing a symlink; a schema, rule or endpoint admitting a shape no client sends.
 - A count with no lower bound; an escape not escaping itself, or a delimiter users type; a built file the format never seeks or lists, or sync never carries; a stale installed copy.
 - A thing reached by path, not stable id; state migrated field by field.
 
 ## Words that reach a person
 
 - A stop sending the user to a person, a fix they cannot make, or no cause; a diagnosis where the fix is known.
-- "Watch" where an action is due; every cause treated alike; a startup dropping tools its fix needs.
+- "Watch" where an action is due; every cause treated alike; a startup dropping its fix's tools.
 - A warning on no data; a complaint repeated each pass; one warnings list for log and person; a failure only logged; a claim or help line made false, or true of one path; a term replaced at some sites or by an unapproved one.
-- A prompt listing bans, not the target and an example; a fixed-width clip cutting the point; one layer's error shown as another's; one flow's words in another; raw internals shown.
+- A prompt listing bans, not the target and an example; a fixed-width clip; one layer's error shown as another's; one flow's words in another; raw internals shown.
 - A status passing for a check never run, or claiming beyond its source; a headline built from two inputs.
