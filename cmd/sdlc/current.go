@@ -255,7 +255,7 @@ func (h Health) bumpAndOpen(ctx context.Context, tree string, b bump) (pr, faile
 	if diff, _ := commandIn(ctx, tree, "git", "status", "--porcelain"); diff == "" {
 		return "", "", ""
 	}
-	if !step("make", "check") && !h.repinLint(ctx, tree, step) {
+	if !step("make", "check") {
 		return "", failed, log
 	}
 	if hasTarget(tree, "vuln") && !step("make", "vuln") {
@@ -277,34 +277,6 @@ func (h Health) bumpAndOpen(ctx context.Context, tree string, b bump) (pr, faile
 		return "", "gh pr create", err.Error()
 	}
 	return url[strings.LastIndex(url, "/")+1:], "", ""
-}
-
-var lintPin = regexp.MustCompile(`(?m)^(GOLANGCI_LINT_VER\s*[:?]?=\s*)(v[0-9][^\s]*)`)
-
-// repinLint is the second try after make check fails on the new toolchain: the
-// Makefile's golangci-lint pin moves to the newest release, that release is
-// installed, and make check runs again. It reports whether that passed.
-func (h Health) repinLint(ctx context.Context, tree string, step func(string, ...string) bool) bool {
-	mk, err := os.ReadFile(filepath.Join(tree, "Makefile"))
-	m := lintPin.FindSubmatch(mk)
-	if err != nil || m == nil {
-		return false
-	}
-	tag, err := commandIn(ctx, tree, "gh", "api", "repos/golangci/golangci-lint/releases/latest", "--jq", ".tag_name")
-	if err != nil || tag == string(m[2]) || numbers(tag)[0] != numbers(string(m[2]))[0] {
-		return false
-	}
-	mod := "github.com/golangci/golangci-lint/cmd/golangci-lint"
-	if numbers(tag)[0] > 1 {
-		mod = "github.com/golangci/golangci-lint/v" + strconv.Itoa(numbers(tag)[0]) + "/cmd/golangci-lint"
-	}
-	if !step("go", "install", mod+"@"+tag) {
-		return false
-	}
-	if err := os.WriteFile(filepath.Join(tree, "Makefile"), lintPin.ReplaceAll(mk, []byte("${1}"+tag)), 0o600); err != nil { //nolint:gosec // the Makefile of the scratch worktree sdlc made
-		return false
-	}
-	return step("make", "check")
 }
 
 // hasTarget reports whether the Makefile in dir has a target named name.

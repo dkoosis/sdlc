@@ -18,8 +18,7 @@ SHELL := /bin/bash
 # HEAVY takes one machine-wide lock so parallel sessions never run heavy steps at once (the Mac froze).
 HEAVY := bash scripts/heavy-locked
 
-# Tool pins. CI reads them from here (awk on `NAME := value`).
-GOLANGCI_LINT_VER := v2.14.0
+# golangci-lint is not pinned: any newer release must keep make passing.
 # The audit tools run at these pins through `go run` or npx, so no one installs them by hand.
 NILAWAY_VER := v0.0.0-20260918162853-acb8859b9031
 GOVULNCHECK_VER := v1.9.0
@@ -54,11 +53,7 @@ check: vet lint test build budget ## Fast gate: vet + lint + test + build + budg
 vet: ## go vet
 	$(HEAVY) go vet ./...
 
-lint: ## golangci-lint, refusing any version but the pin
-	@have=$$(golangci-lint version 2>/dev/null | sed -n 's/.*has version v\{0,1\}\([0-9][^ ]*\).*/\1/p'); \
-	if [ "v$$have" != "$(GOLANGCI_LINT_VER)" ]; then \
-		echo "golangci-lint: have $${have:-none}, want $(GOLANGCI_LINT_VER) (Makefile)"; exit 1; \
-	fi
+lint: ## golangci-lint, whatever version is installed
 	$(HEAVY) golangci-lint run ./...
 
 # -short skips the scenarios: each runs the real bd about 30 times, and all

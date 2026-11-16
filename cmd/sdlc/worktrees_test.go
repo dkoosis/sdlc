@@ -56,8 +56,8 @@ func TestUnmarkSweptWaitsForTheLock(t *testing.T) {
 	done := make(chan error)
 	go func() { done <- unmarkSwept("/a") }()
 	select {
-	case <-done:
-		t.Fatal("unmarkSwept rewrote the list while another held its lock")
+	case err := <-done:
+		t.Fatalf("unmarkSwept rewrote the list while another held its lock (err %v)", err)
 	case <-time.After(200 * time.Millisecond):
 	}
 	_ = held.Close()
