@@ -316,18 +316,22 @@ dk/app: Bruce started on %s ($3.00)`, epic, plain, asked, w.dir+"/state/sdlc/hea
 	}
 	// the cap stops the run before a review it cannot pay for
 	land()
-	if got, want := health("--dollars", "1.5"), skipped+`dk/app: active, 156 code lines changed; 1 review ran, nothing new filed, 1 already open, not run: test-effectiveness, bug-audit pass 1 ($1.00)
-dk/app: Bruce not started on `+epic+`: $0.50 left under --dollars, no more than his $10.00 cap
-stopped: $1.00 of the $1.50 cap spent; later repos not reviewed`; got != want || bruces() != 2 {
+	// Bruce's $10 is kept first, so the reviews have $1.50 of the $11.50
+	if got := health("--dry-run", "--dollars", "11.5"); !strings.Contains(got, "\ndk/app: would start Bruce on "+epic+": 1 bead to build\nwould spend") {
+		t.Errorf("dry run does not say where Bruce starts:\n%s", got)
+	}
+	if got, want := health("--dollars", "11.5"), skipped+`dk/app: active, 156 code lines changed; 1 review ran, nothing new filed, 1 already open, not run: test-effectiveness, bug-audit pass 1 ($1.00)
+dk/app: Bruce started on `+epic+` ($3.00)
+stopped: $1.00 of the $1.50 review cap spent (--dollars less Bruce's cap); later repos not reviewed`; got != want || bruces() != 3 {
 		t.Errorf("capped run:\n%s\nwant:\n%s", got, want)
 	}
-	if argv, _ := os.ReadFile(w.dir + "/claude.argv"); !strings.HasSuffix(strings.TrimSpace(string(argv)), "--max-budget-usd 1.50") {
+	if argv, _ := os.ReadFile(w.dir + "/claude.argv"); !strings.Contains(string(argv), "--max-budget-usd 1.50") {
 		t.Errorf("the capped review's budget was not what the cap had left:\n%s", argv)
 	}
 	// a repo where a sweep runs gets no second one
 	sweep := w.dir + "/state/sdlc/sweep/" + strings.ReplaceAll(w.must(app, "git", "rev-parse", "--path-format=absolute", "--git-common-dir"), "/", "%") + ".json"
 	w.write(strings.TrimPrefix(sweep, w.dir+"/"), fmt.Sprintf(`{"pid":%d,"done":[]}`, os.Getpid()))
-	if got := health(); !strings.HasSuffix(got, "\ndk/app: Bruce not started on "+epic+": a sweep already runs in this repo") || bruces() != 2 {
+	if got := health(); !strings.HasSuffix(got, "\ndk/app: Bruce not started on "+epic+": a sweep already runs in this repo") || bruces() != 3 {
 		t.Errorf("run beside a sweep:\n%s", got)
 	}
 	must(t, os.Remove(sweep))
@@ -337,7 +341,7 @@ stopped: $1.00 of the $1.50 cap spent; later repos not reviewed`; got != want ||
 	for _, r := range []string{"altitude", "effectiveness", "pass1"} {
 		must(t, os.Remove(w.dir+"/answers/"+r))
 	}
-	if got, want := health(), skipped+"dk/app: active, 156 code lines changed; 3 reviews ran, no findings to file ($3.00)"; got != want || bruces() != 2 {
+	if got, want := health(), skipped+"dk/app: active, 156 code lines changed; 3 reviews ran, no findings to file ($3.00)"; got != want || bruces() != 3 {
 		t.Errorf("run with nothing to build:\n%s\nwant:\n%s", got, want)
 	}
 	// a check whose trigger is 5 merged PRs waits for the 5th
