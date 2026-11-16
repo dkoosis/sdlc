@@ -63,5 +63,7 @@ happening" runs Status alone.
    on to dk outside a session, when `mnemd` is on PATH; skip it silently
    otherwise:
    `mnemd capture --kind log --meta tags=to/trixi --meta tags=from/bruce "<the message>"`.
-   Mail a message once: if `mnemd recall --tag to/trixi "<the message>"`
-   already finds it, do not mail it again.
+   Mail a message once: run `mnemd recall --tag to/trixi "<the message>"`
+   first, and do not mail it again if a hit's text is exactly this
+   message. A hit that only shares words with it, such as an earlier
+   question on the same epic, does not count.
