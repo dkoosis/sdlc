@@ -56,6 +56,7 @@ func TestMergeRefusal(t *testing.T) {
 		{"rated none on the PR, whatever its score: merge", pr{Checks: green, Score: new(0.9), Files: []file{{Path: "cmd/x.go", Additions: 60}}, Rating: "none: snipe scores it 0.10 and it changes 3 lines of code"}, nil, ""},
 		{"rated medium on the PR: its reason is the PR's", pr{Number: 9, Checks: green, Files: code, Rating: "medium: snipe scores it 0.27 and it changes 78 lines of code"}, nil, "snipe scores it 0.27 and it changes 78 lines of code: ask copilot to review #9"},
 		{"a finding with no reply", pr{Checks: green, Files: code}, inline(false, "cubic-dev-ai"), "the finding on cmd/x.go by cubic-dev-ai has no reply"},
+		{"rated high before high went: rated again, with its lines as the reason", pr{Number: 9, Checks: green, Score: new(0.3), Files: []file{{Path: "cmd/x.go", Additions: 120}}, Rating: "high: it changes Makefile, which only dk reviews"}, nil, "snipe scores it 0.30 and it changes 120 lines of code: ask copilot to review #9"},
 		{"a finding replied to: merge", pr{Checks: green, Files: code}, inline(false, "cubic-dev-ai", "dkoosis"), ""},
 		{"a finding resolved: merge", pr{Checks: green, Files: code}, inline(true, "cubic-dev-ai"), ""},
 		{"behind main", pr{Number: 9, Checks: green, Files: code, Behind: 2}, nil, "it is 2 commits behind main, so its CI did not run on main as it is: sdlc merge 9 brings it up to main"},

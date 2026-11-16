@@ -40,9 +40,9 @@ func (p pr) cutsTests() bool {
 }
 
 // weight is the facts p is routed on, in words: the reason on the PR, or
-// the one rate gives when the PR carries none.
+// the one rate gives when the PR carries none or a stale one (given).
 func (p pr) weight() string {
-	if _, why, ok := strings.Cut(p.Rating, ": "); ok {
+	if level, why, ok := strings.Cut(p.Rating, ": "); ok && given(level) {
 		return why
 	}
 	lines := " and it changes " + strconv.Itoa(p.linesIn(code)) + " lines of code"
@@ -122,14 +122,19 @@ func rated(ctx context.Context, p pr) pr {
 }
 
 // level is p's review level, from the rating on the PR, or from rate when
-// it carries none or names a level rate no longer gives, as a head rated
-// high before no path rated higher than its lines.
+// it carries none or a stale one (given).
 func (p pr) level() string {
 	level, _, ok := strings.Cut(p.Rating, ": ")
-	if !ok || level != levelNone && level != "low" && level != levelMedium {
+	if !ok || !given(level) {
 		level, _ = rate(p)
 	}
 	return level
+}
+
+// given is whether rate still gives level. A head rated high before no path
+// rated higher than its lines is stale, and is rated again by its lines.
+func given(level string) bool {
+	return level == levelNone || level == "low" || level == levelMedium
 }
 
 // score is snipe's 0-1 risk score for the diff of head against base, or
