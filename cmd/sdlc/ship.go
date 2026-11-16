@@ -284,7 +284,7 @@ func makeCheck(ctx context.Context, out io.Writer, root string) error {
 	} else if err != nil {
 		return fmt.Errorf("cannot tell whether %s has a Makefile, so make check did not run: %w", root, err)
 	}
-	if onlyDocs(ctx, root) {
+	if ciSkipsDocs(root) && onlyDocs(ctx, root) {
 		fmt.Fprintln(out, "make check skipped: only docs changed; CI reports it")
 		return nil
 	}
@@ -373,6 +373,22 @@ func docsOnly(paths []string) bool {
 		}
 	}
 	return len(paths) > 0
+}
+
+// ciSkipsDocs reports whether the repo's CI runs make check and skips it on
+// a docs-only diff (a workflow naming ci-docs-skip), so only then is "CI
+// reports it" true and the docs set this file holds the repo's.
+func ciSkipsDocs(root string) bool {
+	if !ciChecks(root) {
+		return false
+	}
+	files, _ := filepath.Glob(filepath.Join(root, ".github", "workflows", "*.y*ml"))
+	for _, f := range files {
+		if b, err := os.ReadFile(f); err == nil && bytes.Contains(b, []byte("ci-docs-skip")) {
+			return true
+		}
+	}
+	return false
 }
 
 // onlyDocs reports whether the branch at root, against its merge base with
