@@ -181,7 +181,7 @@ func noteRules(ctx context.Context, vault string) string {
 		startDigest(ctx, vault)
 	}
 	if why, err := os.ReadFile(digestFailedFile()); err == nil {
-		return "The weekly digest of rule changes for dk failed (" + oneLine(string(why)) + "); the next session start tries again"
+		return "The weekly digest of rule changes for dk failed: " + oneLine(string(why))
 	}
 	return ""
 }
@@ -230,7 +230,7 @@ func startDigest(ctx context.Context, vault string) {
 // the rules seen file holds, drops each change dk would not notice, and
 // writes one sentence for each of the rest, linked to its PR. A digest that
 // fails files nothing and marks nothing seen; the next session start tries
-// again.
+// again. A repo it cannot read is skipped until next week's digest.
 type Digest struct {
 	Dry   bool `help:"Print the digest for the PRs merged since each repo was last seen; file nothing, mark nothing."`
 	vault string
@@ -245,17 +245,31 @@ func (d Digest) run(ctx context.Context, out io.Writer) error {
 	if !d.Dry && !digestDue(time.Now()) {
 		return nil
 	}
-	err = d.digest(ctx, out)
-	if d.Dry {
+	ctx, cancel := context.WithTimeout(ctx, digestLimit)
+	defer cancel()
+	skipped, err := d.digest(ctx, out)
+	switch {
+	case d.Dry:
+		if len(skipped) > 0 {
+			fmt.Fprintln(out, "skipped: "+strings.Join(skipped, "; "))
+		}
 		return err
-	}
-	if err != nil {
-		_ = os.WriteFile(digestFailedFile(), []byte(err.Error()), 0o600)
+	case err != nil:
+		_ = os.WriteFile(digestFailedFile(), []byte(err.Error()+"; the next session start tries again"), 0o600)
 		return err
+	case len(skipped) > 0:
+		return os.WriteFile(digestFailedFile(), []byte(strings.Join(skipped, "; ")+"; next week's digest tries again"), 0o600)
 	}
 	_ = os.Remove(digestFailedFile())
 	return nil
 }
+
+// digestLimit is the most a digest may take, so a hung tool cannot hold its
+// lock and stop every digest after it.
+var digestLimit = 15 * time.Minute
+
+// prWait is how long the digest waits for GitHub to answer for one PR.
+var prWait = 3 * sourceWait
 
 // rulePR is a merged PR that changes a rule line, as the model reads it.
 type rulePR struct {
@@ -263,7 +277,11 @@ type rulePR struct {
 	lines                  []string
 }
 
-func (d Digest) digest(ctx context.Context, out io.Writer) error {
+// digest files the digest and marks each repo it read seen. A repo it
+// cannot read is skipped, left unmarked and named in skipped, so one repo
+// does not hold back the others; any other failure files nothing and marks
+// nothing.
+func (d Digest) digest(ctx context.Context, out io.Writer) (skipped []string, err error) {
 	var prs []rulePR
 	tips := map[string]string{}
 	for _, f := range readLines(rulesSeenFile()) {
@@ -271,51 +289,66 @@ func (d Digest) digest(ctx context.Context, out io.Writer) error {
 			continue
 		}
 		repo, dir := f[0], filepath.Dir(f[0])
-		fetch, cancel := context.WithTimeout(ctx, time.Minute)
-		_, _ = commandIn(fetch, dir, "git", "fetch", "-q", "origin", "main") // an old origin/main is read as it is
-		cancel()
-		tip, err := commandIn(ctx, dir, "git", "rev-parse", "origin/main")
-		if err != nil || tip == "" {
-			continue // a repo with no main on GitHub has no PRs
-		}
-		changes, err := rulesSince(ctx, dir, f[1], tip)
+		tip, found, err := repoPRs(ctx, dir, f[1])
 		if err != nil {
-			return err
+			skipped = append(skipped, filepath.Base(dir)+": "+oneLine(err.Error()))
+			continue
 		}
-		for _, c := range changes {
-			var p struct{ URL, Title, Body string }
-			raw, err := commandIn(ctx, dir, "gh", "pr", "view", c.pr, "--json", "url,title,body")
-			if err == nil {
-				err = decode(raw, &p)
-			}
-			if err != nil {
-				return fmt.Errorf("PR #%s of %s: %w", c.pr, filepath.Base(dir), err)
-			}
-			prs = append(prs, rulePR{repo: filepath.Base(dir), url: p.URL, title: p.Title, body: p.Body, lines: c.lines})
+		prs = append(prs, found...)
+		if tip != "" {
+			tips[repo] = tip
 		}
-		tips[repo] = tip
 	}
 	lines := []string{}
 	if len(prs) > 0 {
-		var err error
 		if lines, err = digestLines(ctx, prs); err != nil {
-			return err
+			return skipped, err
 		}
 	}
 	if d.Dry {
-		return write(out, strings.Join(lines, "\n"))
+		return skipped, write(out, strings.Join(lines, "\n"))
 	}
 	if len(lines) > 0 {
 		if err := fileDigest(ctx, d.vault, time.Now(), lines); err != nil {
-			return err
+			return skipped, err
 		}
 	}
 	for repo, tip := range tips {
 		if err := markRulesSeen(repo, tip); err != nil {
-			return err
+			return skipped, err
 		}
 	}
-	return markDigest(time.Now())
+	return skipped, markDigest(time.Now())
+}
+
+// repoPRs is the tip of main in the repo checked out at dir, fetched first,
+// and the PRs merged since seen that change a rule line; no tip when the
+// repo has no main on GitHub.
+func repoPRs(ctx context.Context, dir, seen string) (tip string, prs []rulePR, err error) {
+	fetch, cancel := context.WithTimeout(ctx, time.Minute)
+	_, _ = commandIn(fetch, dir, "git", "fetch", "-q", "origin", "main") // an old origin/main is read as it is
+	cancel()
+	if tip, _ = commandIn(ctx, dir, "git", "rev-parse", "origin/main"); tip == "" {
+		return "", nil, nil // no main on GitHub
+	}
+	changes, err := rulesSince(ctx, dir, seen, tip)
+	if err != nil {
+		return "", nil, err
+	}
+	for _, c := range changes {
+		var p struct{ URL, Title, Body string }
+		view, cancel := context.WithTimeout(ctx, prWait)
+		raw, err := commandIn(view, dir, "gh", "pr", "view", c.pr, "--json", "url,title,body")
+		cancel()
+		if err == nil {
+			err = decode(raw, &p)
+		}
+		if err != nil {
+			return "", nil, fmt.Errorf("PR #%s: %w", c.pr, err)
+		}
+		prs = append(prs, rulePR{repo: filepath.Base(dir), url: p.URL, title: p.Title, body: p.Body, lines: c.lines})
+	}
+	return tip, prs, nil
 }
 
 // digestModel is the claude -p the digest runs, with no tools: it only reads.
@@ -373,7 +406,7 @@ func digestLines(ctx context.Context, prs []rulePR) ([]string, error) {
 		return nil, fmt.Errorf("the model answered no JSON: %s", clip(oneLine(s), 200))
 	}
 	var got struct {
-		Changes []struct {
+		Changes *[]struct {
 			PR       string `json:"pr"`
 			Sentence string `json:"sentence"`
 		} `json:"changes"`
@@ -381,8 +414,11 @@ func digestLines(ctx context.Context, prs []rulePR) ([]string, error) {
 	if err := json.Unmarshal([]byte(s[i:j+1]), &got); err != nil {
 		return nil, fmt.Errorf("the model's JSON: %w", err)
 	}
+	if got.Changes == nil {
+		return nil, fmt.Errorf("the model's JSON holds no changes: %s", clip(oneLine(s), 200))
+	}
 	var lines []string
-	for _, c := range got.Changes {
+	for _, c := range *got.Changes {
 		p, ok := byURL[c.PR]
 		sentence := oneLine(c.Sentence)
 		switch {

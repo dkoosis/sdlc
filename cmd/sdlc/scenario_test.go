@@ -5114,7 +5114,7 @@ cat "$WORLD/digest-reply"`)
 		start := time.Now()
 		was, _ := os.ReadFile(state + "rules.digest")
 		_, agent = w.hook()
-		for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		for end := time.Now().Add(40 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 			now, _ := os.ReadFile(state + "rules.digest")
 			if f, err := os.Stat(state + "rules.digest.failed"); err == nil && f.ModTime().After(start) || !bytes.Equal(now, was) {
 				if l, err := os.Open(state + "locks/rules-digest.lock"); err == nil { // wait for the digest to let go
@@ -5184,6 +5184,14 @@ cat "$WORLD/digest-reply"`)
 			reply(map[int]string{99: "Something new."})
 			return func() {}
 		}},
+		{"the model's JSON holds no changes", func(int) func() {
+			w.write("digest-reply", `{"error":"unable to summarize"}`)
+			return func() {}
+		}},
+		{"GitHub hangs", func(n int) func() {
+			w.script("gh", fmt.Sprintf(`[ "$1 $2 $3" = "pr view %d" ] && sleep 30`, n)+"\n"+fakes["gh"])
+			return func() { w.script("gh", fakes["gh"]) }
+		}},
 		{"the write refused", func(int) func() {
 			w.write("refine-refuses", "")
 			return func() { must(t, os.Remove(w.dir+"/refine-refuses")) }
@@ -5219,6 +5227,34 @@ cat "$WORLD/digest-reply"`)
 		}
 		must(t, os.Remove(got[0]))
 	}
+	// a repo whose PR cannot be read is skipped and named; the others are filed
+	other := w.dir + "/other"
+	w.must(w.dir, "git", "init", "-q", "--bare", "-b", "main", other+".git")
+	w.must(w.dir, "git", "clone", "-q", other+".git", other)
+	w.write("other/SPEC.md", "# S\n\n**R1.** Old.\n")
+	w.must(other, "git", "add", "-A")
+	w.must(other, "git", "commit", "-q", "-m", "first")
+	w.must(other, "git", "push", "-q", "origin", "main")
+	otherSeen := strings.TrimSpace(w.must(other, "git", "rev-parse", "HEAD"))
+	w.write("other/SPEC.md", "# S\n\n**R1.** New.\n")
+	w.must(other, "git", "commit", "-q", "-am", "feat: R1 changes (#99)")
+	w.must(other, "git", "push", "-q", "origin", "main")
+	w.write("state/sdlc/rules.seen", marked()+other+"/.git\t"+otherSeen+"\n")
+	push("feat: bullet 21 is a rule (#21)", map[string]string{"AGENTS.md": "# A\n\n- Bullet 21.\n"})
+	pr(21, "Bullet 21 is a rule now.")
+	reply(map[int]string{21: "Claude now does thing 21, so you see it."})
+	digest()
+	agent = digest() // a week on, the other repo is still unread
+	if got := items(); len(got) != 1 || !strings.Contains(marked(), other+"/.git\t"+otherSeen+"\n") || !strings.Contains(marked(), w.work+"/.git\t"+tip()+"\n") {
+		t.Errorf("one unreadable repo: %v, seen %q", got, marked())
+	}
+	if !strings.Contains(agent, "The weekly digest of rule changes for dk failed: other: PR #99") {
+		t.Errorf("the unreadable repo is not named:\n%s", agent)
+	}
+	for _, f := range items() {
+		must(t, os.Remove(f))
+	}
+	w.write("state/sdlc/rules.seen", w.work+"/.git\t"+tip()+"\n")
 	// a week whose changes dk would not notice files nothing, and marks them read
 	push("feat: bullet 20 is a rule (#20)", map[string]string{"AGENTS.md": "# A\n\n- Bullet 20.\n"})
 	pr(20, "Bullet 20 is a rule now.")
