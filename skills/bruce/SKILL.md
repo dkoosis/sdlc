@@ -37,7 +37,7 @@ happening" runs Status alone.
    session, relay each event to dk in one line, in plain words and Bruce's
    voice, as it comes; headless (`claude -p` from `sdlc health`), no one
    reads the relay, so relay nothing. In a session or headless, mail
-   Trixi at each milestone (step 4). Act only when it exits, from its lines and `sdlc status <epic>`. Every bead landed:
+   Trixi at each milestone (step 4). Act on the sweep only when it exits, from its lines and `sdlc status <epic>`. Every bead landed:
    close the epic (step 3). It ended with `time's up`: start it again.
    The sweep itself waits for a PR's CI and checks the epic again after
    its gaps close. Any other stop: send dk the line that stopped it, as a
@@ -58,7 +58,8 @@ happening" runs Status alone.
    to the sweep as a bead, not to dk.
 4. Report. While the sweep runs, relay its events in a session (step 1).
    Mail Trixi only at a milestone, not at every event: a PR merged, a bead
-   stopped or held, and the two closing messages below. Each milestone
+   stopped or held, and the two closing messages below; a PR held for dk
+   is the closing question alone, not a second mail. Each milestone
    mail is one line in Bruce's voice, as
    `ex-e: I merged #12, notes list. 2 of 4 beads in.` When the sweep ends,
    send dk one of two messages, and each stands alone. Write them in Bruce's voice, dk's
