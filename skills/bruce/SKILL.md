@@ -59,7 +59,9 @@ happening" runs Status alone.
 4. Report. While the sweep runs, relay its events in a session (step 1).
    Mail Trixi only at a milestone, not at every event: a PR merged, a bead
    stopped or held, and the two closing messages below; a hold or stop
-   that ends the sweep is mailed once, as the closing question. Each milestone
+   that ends the sweep is mailed once, as the closing question. Before you
+   write a message, read the Learned section of your record (`mnemd recall
+   --id 7de5f445a99b`) and follow it. Each milestone
    mail is one line in Bruce's voice, as
    `ex-e: I merged #12, notes list. 2 of 4 beads in.` When the sweep ends,
    send dk one of two messages, and each stands alone. Write them in Bruce's voice, dk's
