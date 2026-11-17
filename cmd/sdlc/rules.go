@@ -380,13 +380,14 @@ Pull requests:
 `
 
 // jargon is what a digest sentence must not hold: a rule number, a file
-// name or a bead id.
-var jargon = regexp.MustCompile(`\b[RQ]\d+\b|\.(md|go|json|ya?ml)\b|\b[a-z]+-[a-z0-9]*\d[a-z0-9]*(\.\d+)?\b`)
+// name or a bead id ("sdlc-o26h", "can-c8a.110"; not "utf-8" or "top-3").
+var jargon = regexp.MustCompile(`\b[RQ]\d+\b|\.(md|go|json|ya?ml)\b|\b[a-z]+-([a-z]+\d|\d+[a-z])[a-z0-9]*(\.\d+)?\b`)
 
 // digestLines is the model's sentences for prs, each ending in a link to
 // its PR: none when dk would notice none of them. A reply that is not the
-// JSON asked for, names a PR not given, or holds jargon is an error, so
-// nothing is filed and the next session start asks again.
+// JSON asked for is an error, so nothing is filed and the next session
+// start asks again; a sentence that is empty, holds jargon or names a PR
+// not given is dropped, and the rest kept.
 func digestLines(ctx context.Context, prs []rulePR) ([]string, error) {
 	var in strings.Builder
 	in.WriteString(digestPrompt)
@@ -429,12 +430,9 @@ func digestLines(ctx context.Context, prs []rulePR) ([]string, error) {
 		p, ok := byURL[c.PR]
 		sentence := oneLine(c.Sentence)
 		switch {
-		case !ok:
-			return nil, fmt.Errorf("the model named a PR it was not given: %s", c.PR)
-		case sentence == "":
-			return nil, fmt.Errorf("the model wrote no sentence for %s", c.PR)
-		case jargon.MatchString(sentence):
-			return nil, fmt.Errorf("the model's sentence for %s holds %q", c.PR, jargon.FindString(sentence))
+		case !ok, sentence == "", jargon.MatchString(sentence):
+			fmt.Fprintf(os.Stderr, "sdlc digest: dropped the model's sentence for %s: %q\n", c.PR, sentence) // the rest still reach dk
+			continue
 		}
 		lines = append(lines, fmt.Sprintf("- %s ([%s PR %s](%s))", sentence, p.repo, path.Base(p.url), p.url))
 	}

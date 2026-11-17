@@ -5176,14 +5176,6 @@ cat "$WORLD/digest-reply"`)
 			w.write("model-fails", "")
 			return func() { must(t, os.Remove(w.dir+"/model-fails")) }
 		}},
-		{"the model writes a rule number", func(n int) func() {
-			reply(map[int]string{n: "R1 now says so."})
-			return func() {}
-		}},
-		{"the model names a PR it was not given", func(int) func() {
-			reply(map[int]string{99: "Something new."})
-			return func() {}
-		}},
 		{"the model's JSON holds no changes", func(int) func() {
 			w.write("digest-reply", `{"error":"unable to summarize"}`)
 			return func() {}
@@ -5230,6 +5222,25 @@ cat "$WORLD/digest-reply"`)
 		}
 		must(t, os.Remove(got[0]))
 	}
+	// a sentence with jargon, or for a PR not given, is dropped; the rest are filed
+	push("feat: bullet 30 is a rule (#30)", map[string]string{"AGENTS.md": "# A\n\n- Bullet 30.\n"})
+	push("feat: bullet 31 is a rule (#31)", map[string]string{"AGENTS.md": "# A\n\n- Bullet 31.\n"})
+	push("feat: bullet 32 is a rule (#32)", map[string]string{"AGENTS.md": "# A\n\n- Bullet 32.\n"})
+	for _, n := range []int{30, 31, 32} {
+		pr(n, fmt.Sprintf("Bullet %d is a rule now.", n))
+	}
+	w.write("digest-reply", `{"changes":[{"pr":"https://github.com/o/work/pull/30","sentence":"Answers now list the top-3 hits, in utf-8."},`+
+		`{"pr":"https://github.com/o/work/pull/31","sentence":"R1 now says so."},{"pr":"https://github.com/o/work/pull/32","sentence":"Bead sdlc-o26h shipped."},`+
+		`{"pr":"https://github.com/o/work/pull/99","sentence":"Something new."}]}`)
+	digest()
+	got = items()
+	if len(got) != 1 || !strings.HasSuffix(marked(), "\t"+tip()+"\n") {
+		t.Fatalf("a reply with bad sentences: %v, seen %q", got, marked())
+	}
+	if b, _ := os.ReadFile(got[0]); !strings.Contains(string(b), "top-3 hits, in utf-8.") || strings.Contains(string(b), "R1") || strings.Contains(string(b), "sdlc-o26h") || strings.Contains(string(b), "Something new") {
+		t.Errorf("the bad sentences are not dropped, or the good one with them:\n%s", b)
+	}
+	must(t, os.Remove(got[0]))
 	// a repo whose PR cannot be read is skipped and named; the others are filed
 	other := w.dir + "/other"
 	w.must(w.dir, "git", "init", "-q", "--bare", "-b", "main", other+".git")
