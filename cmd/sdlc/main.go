@@ -37,6 +37,7 @@ type CLI struct {
 	Status   Status           `cmd:"" help:"Say where an epic stands, changing nothing: each bead's state and why, its work not on GitHub, and what its runs cost. With no id, where the repo stands: the running sweep's bead and step, the beads still to build and the open PRs."`
 	Sweep    Sweep            `cmd:"" help:"Work while dk is away: merge each open PR that merge allows, ask the bot the routing table names, build the beads the banner would name, one at a time, and say what was done, one line each."`
 	Health   Health           `cmd:"" help:"Review each repo whose main changed: for each git repo under --root/*/* with --lines code lines changed in --days, run lintbrush's test-altitude, test-effectiveness and bug-audit pass 1 on the packages that changed, and arete once per 28 days, and file each real finding as a bead under the repo's health epic. One line a repo, also kept for sdlc status."`
+	Digest   Digest           `cmd:"" hidden:"" help:"File the week's digest of rule changes in dk's review queue, when one is due; a session start runs it."`
 	Version  kong.VersionFlag `help:"Print the version and exit."`
 	Hook     bool             `help:"Print the report as SessionStart hook JSON."`
 	Outcomes bool             `help:"Print whether changes hold, review is worth its cost and dk's attention is spent well: rework on the last 50 merged PRs, each reviewer's findings and escapes, and each North Star measure over the last 30 days and the 30 before."`
@@ -51,7 +52,7 @@ func main() {
 	var cli CLI
 	k := kong.Parse(&cli, kong.Description("What are we doing, and what is the next step? With no command, sdlc prints the report: the North Star, the current epic, the last session's recap and the next step."), kong.Vars{"version": version})
 	ctx, out := context.Background(), os.Stdout
-	cli.Review.vault, cli.Ship.vault, cli.Sweep.vault = cli.Vault, cli.Vault, cli.Vault
+	cli.Review.vault, cli.Ship.vault, cli.Sweep.vault, cli.Digest.vault = cli.Vault, cli.Vault, cli.Vault, cli.Vault
 	var err error
 	switch k.Command() {
 	case "wrap":
@@ -72,6 +73,8 @@ func main() {
 		err = cli.Sweep.run(ctx, out)
 	case "health":
 		err = cli.Health.run(ctx, out)
+	case "digest":
+		err = cli.Digest.run(ctx, out)
 	default:
 		err = run(ctx, cli, out)
 	}
@@ -201,7 +204,7 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 		v.next = step{} // the morning is dk's, not bd's
 	}
 	if cli.Hook {
-		if note := fileRules(ctx, cli.Vault); note != "" {
+		if note := noteRules(ctx, cli.Vault); note != "" {
 			v.aside = append(v.aside, note)
 		}
 	}
