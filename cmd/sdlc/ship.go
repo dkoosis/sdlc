@@ -26,7 +26,9 @@ import (
 // origin/main though the branch adds or changes it (redFirst), or a line it
 // adds holds a phrase the project's terms avoid (vocabulary), or a pre-push review
 // has a P1 or P2, or judges an acceptance clause not met, that is neither
-// fixed nor declined (sdlc-c6t.3, R26). Given --commit, it
+// fixed nor declined (sdlc-c6t.3, R26). Before any of these, golangci-lint
+// reads the packages the change touches, and its findings stop the ship
+// (preLint, sdlc-xh8u). Given --commit, it
 // first commits what is staged, so the check and the review read that
 // commit; a refusal after it keeps it. After the review, a simplify read on
 // haiku says what the diff could cut. It goes in the body and
@@ -97,6 +99,9 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		err = checkBody(string(text), closes)
 	}
 	if err := errors.Join(titleErr, err); err != nil {
+		return err
+	}
+	if err := preLint(ctx, out, root, s.Commit != ""); err != nil {
 		return err
 	}
 	if s.Commit != "" {
