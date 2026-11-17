@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"github.com/alecthomas/kong"
@@ -282,7 +281,7 @@ dk/app: Bruce started on %s ($3.00)`, epic, plain, asked, w.dir+"/state/sdlc/hea
 	if c, _ := os.ReadFile(w.dir + "/bruce.cap"); string(c) != "16\n" {
 		t.Errorf("Bruce's sweep was handed a whole-run cap of %q, want 16", c)
 	}
-	if argv, _ := os.ReadFile(w.dir + "/claude.argv"); strings.Contains(string(argv[bytes.LastIndexByte(bytes.TrimSpace(argv), '\n')+1:]), "--disallowedTools") {
+	if argv, _ := os.ReadFile(w.dir + "/claude.argv"); strings.Contains(tail(string(argv), 1), "--disallowedTools") {
 		t.Errorf("Bruce cannot edit:\n%s", argv)
 	}
 	if strings.Count(string(runs), app+"\n") != 1 || strings.Count(w.must(app, "git", "worktree", "list"), "\n") != 0 {
