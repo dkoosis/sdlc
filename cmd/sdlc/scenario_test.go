@@ -5209,6 +5209,9 @@ cat "$WORLD/digest-reply"`)
 		undo := c.fail(n)
 		digest()
 		undo()
+		if !digestDueIn(t, state) {
+			t.Errorf("%s: a failed digest is not due at the next session start", c.name)
+		}
 		if len(items()) > 0 || marked() != was || !exists(state+"rules.digest.failed") {
 			t.Errorf("%s: want no item, seen kept and the failure kept: %v, seen %q", c.name, items(), marked())
 		}
@@ -5263,6 +5266,14 @@ cat "$WORLD/digest-reply"`)
 	if len(items()) > 0 || !strings.HasSuffix(marked(), "\t"+tip()+"\n") || exists(state+"rules.digest.failed") {
 		t.Errorf("a digest the model keeps nothing of: %v, seen %q", items(), marked())
 	}
+}
+
+// digestDueIn reports whether the digest recorded in state is a week old.
+func digestDueIn(t *testing.T, state string) bool {
+	t.Helper()
+	b, _ := os.ReadFile(state + "rules.digest")
+	last, err := time.Parse(time.RFC3339, strings.TrimSpace(string(b)))
+	return err == nil && time.Since(last) >= digestEvery
 }
 
 // A worktree holding a commit not on GitHub is named in the banner as not

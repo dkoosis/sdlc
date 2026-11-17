@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -279,8 +280,8 @@ type rulePR struct {
 
 // digest files the digest and marks each repo it read seen. A repo it
 // cannot read is skipped, left unmarked and named in skipped, so one repo
-// does not hold back the others; any other failure files nothing and marks
-// nothing.
+// does not hold back the others; when it reads none, or runs out of time,
+// or any other step fails, it files nothing and marks nothing.
 func (d Digest) digest(ctx context.Context, out io.Writer) (skipped []string, err error) {
 	var prs []rulePR
 	tips := map[string]string{}
@@ -290,6 +291,9 @@ func (d Digest) digest(ctx context.Context, out io.Writer) (skipped []string, er
 		}
 		repo, dir := f[0], filepath.Dir(f[0])
 		tip, found, err := repoPRs(ctx, dir, f[1])
+		if ctx.Err() != nil {
+			return skipped, fmt.Errorf("over %s: %w", digestLimit, ctx.Err())
+		}
 		if err != nil {
 			skipped = append(skipped, filepath.Base(dir)+": "+oneLine(err.Error()))
 			continue
@@ -298,6 +302,9 @@ func (d Digest) digest(ctx context.Context, out io.Writer) (skipped []string, er
 		if tip != "" {
 			tips[repo] = tip
 		}
+	}
+	if len(skipped) > 0 && len(tips) == 0 {
+		return nil, errors.New(strings.Join(skipped, "; ")) // GitHub down for all: not a week read
 	}
 	lines := []string{}
 	if len(prs) > 0 {
