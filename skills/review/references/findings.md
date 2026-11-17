@@ -1,4 +1,4 @@
-# Bugs earlier reviews missed
+# Bugs reviews missed
 
 ## State read wrongly
 
@@ -22,22 +22,22 @@
 ## Half-done work, others' edits
 
 - An error-path cleanup destroying earlier work, or handling one of two copies; a retry, resume or staleness gate misreading half-done writes (a failed write's orphans).
-- A slow read or optional step's failure ending the run; an early exit resetting others' state or skipping side effects.
+- A slow read, optional step or denied tool ending the run; an early exit resetting others' state or skipping side effects.
 - A generated file overwritten unchecked against its last write; an "edited since" check on the body alone; a cleanup dropping what another rule needs; a schema rebuild erasing a table; undoing a recorded decision.
 
 ## A fix that reaches too little
 
 - A fix at one site where the flaw reaches peers, upstream, or its class, as a filter or timeout one sibling lacks; a block copied, not shared; dropping output a reader awaits.
-- A switch or blank setting defaulting to the action, not the hold: a blank key sent; a gate missing a GitHub-enforced state.
+- A switch or blank setting defaulting to action, not hold: a blank key sent; a gate missing a GitHub-enforced state.
 - A per-pass cap, not a total; a capped read or run (a prompt's head) taken as complete.
-- A check warning where it should refuse, or refusing its own case (a repeat) or the spec's; a skip flag where nothing proves a person answered.
+- A check warning where it should refuse, or refusing its own case (a repeat), its advice or the spec's; a skip flag where nothing proves a person answered.
 - A fallback, second path or exempt input skipping a required render, check or review.
 - Searching one of two lists, hosts or fields an event lands in; trapping SIGTERM, not SIGHUP.
-- A rule run on names or words the structure or language fixes; identity by position or a reused key; a key coarser than its owner; an empty id meaning all; a lookup tied to one harness or copy.
+- A rule run on names, tags or words the folder, structure or language fixes; identity by position or a reused key; a key coarser than its owner; an empty id meaning all; a lookup tied to one harness or copy.
 - A figure gated by an unrelated switch; a replay filtering input unlike the code; blame on lines a release rewrites or split moved.
 - A path that never asks its repo, or hard-codes the tool's own; a readiness check ignoring the far side.
 
-## Tests proving less than they seem
+## Tests that prove less
 
 - A test sleeping, then checking a process died; one reaching the real home or screen; an old test passing on a new guard's refusal; an old rule expected in tests CI skips; testing the href, not the click; a fake ignoring the real key; skipping the schema check.
 
