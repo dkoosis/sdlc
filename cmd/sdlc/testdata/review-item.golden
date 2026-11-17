@@ -1,14 +1,14 @@
 ## What changes
 
-[A rule says merge what is green](https://github.com/o/work/pull/7).
+One change to how Claude works for you merged in the week to <date>, each below with its PR.
 
 ## Why
 
-Merging now waits for green CI, so a red PR stays open. ([PR 7](https://github.com/o/work/pull/7))
+- Claude now merges a change only once its checks pass, so a broken change stays open. ([work PR 7](https://github.com/o/work/pull/7))
 
 ## If you say no
 
-An agent opens a PR that takes out what PR 7 added to the rules.
+If any of these is wrong, say so in a session and an agent will undo it.
 
 ## Your answer
 

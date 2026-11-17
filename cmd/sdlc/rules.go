@@ -4,23 +4,26 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
-	"unicode"
-	"unicode/utf8"
 )
 
 // rules is the rules the diff of head against base changes, which the
 // rating's reason names: "R9 and R11 in SPEC.md", "a rule in AGENTS.md",
 // or "" when it changes none or the branch is not fetched. They rate
-// nothing (rate): dk reads them after the merge, in his review queue
-// (fileRules).
+// nothing (rate): dk reads the ones he would notice after the merge, in
+// the weekly digest (Digest).
 func rules(ctx context.Context, base, head string) string {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
@@ -116,25 +119,25 @@ func rulesIn(diff string) string {
 }
 
 // ruleCommit is a commit on main that changes a rule line (ruleEdits): its
-// sha, its subject, the number of the PR it merged, and whether it adds
-// rule lines and removes them.
+// subject, the number of the PR it merged and the rule lines it adds or
+// removes, each with its sign.
 type ruleCommit struct {
 	sha, subject, pr string
-	adds, removes    bool
+	lines            []string
 }
 
-// rulesSince is each commit on main since the commit seen that changes a
-// rule line in SPEC.md or AGENTS.md, oldest first. Main takes only squash
-// merges, each subject ending in its PR's "(#n)": a commit pushed straight
-// to main has no PR to link, and is left out. A seen commit the repo lacks
-// lists none; any other failed read is an error, so the caller keeps seen
-// and the rules are filed next time.
-func rulesSince(ctx context.Context, seen, main string) ([]ruleCommit, error) {
+// rulesSince is each commit on main, in the repo checked out at dir, since
+// the commit seen that changes a rule line in SPEC.md or AGENTS.md, oldest
+// first. Main takes only squash merges, each subject ending in its PR's
+// "(#n)": a commit pushed straight to main has no PR to link, and is left
+// out. A seen commit the repo lacks lists none; any other failed read is an
+// error, so the caller keeps seen and the rules are read next time.
+func rulesSince(ctx context.Context, dir, seen, main string) ([]ruleCommit, error) {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
-	out, err := command(ctx, "git", "log", "--reverse", "--no-merges", "-p", "-U0", "--no-renames", "--format=%x00%H%x09%s", seen+".."+main, "--", ":/SPEC.md", ":/AGENTS.md") // from the root, wherever the session is
+	out, err := commandIn(ctx, dir, "git", "log", "--reverse", "--no-merges", "-p", "-U0", "--no-renames", "--format=%x00%H%x09%s", seen+".."+main, "--", ":/SPEC.md", ":/AGENTS.md") // from the root, wherever the session is
 	if err != nil {
-		if _, known := command(ctx, "git", "cat-file", "-e", seen+"^{commit}"); known != nil && ctx.Err() == nil {
+		if _, known := commandIn(ctx, dir, "git", "cat-file", "-e", seen+"^{commit}"); known != nil && ctx.Err() == nil {
 			return nil, nil // a seen commit this repo lacks: start again from main
 		}
 		return nil, err
@@ -149,61 +152,296 @@ func rulesSince(ctx context.Context, seen, main string) ([]ruleCommit, error) {
 		}
 		c := ruleCommit{sha: sha, subject: subject, pr: m[1]}
 		for _, e := range ruleEdits(diff) {
-			c.adds = c.adds || e.line[0] == '+'
-			c.removes = c.removes || e.line[0] == '-'
+			c.lines = append(c.lines, e.line)
 		}
-		if c.adds || c.removes {
+		if len(c.lines) > 0 {
 			changes = append(changes, c)
 		}
 	}
 	return changes, nil
 }
 
-// fileRules files each rule changed on main since dk's last session start
-// in his review queue, in vault, one item a PR, and marks main seen up to
-// the last one filed, so each change is filed once. It stops at the first
-// it cannot file and returns a line naming that PR for the session's
-// context; the next session start files it and those after it. With no
-// seen commit yet, it files none and records main. It takes at most
-// fileWait, so the banner is not held up by GitHub or mnemd.
-func fileRules(ctx context.Context, vault string) string {
-	ctx, cancel := context.WithTimeout(ctx, fileWait)
+// digestEvery is how often dk reads what changed in the rules.
+const digestEvery = 7 * 24 * time.Hour
+
+// noteRules is the session start's part in the digest of rule changes
+// (Digest). It enters this repo in the rules seen file at origin/main the
+// first time a session starts in it, and starts the digest in the
+// background when one is due, so the banner never waits for GitHub or a
+// model. It returns a line for the session's context when the last digest
+// failed, or "".
+func noteRules(ctx context.Context, vault string) string {
+	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
-	repo, _ := commonDir(ctx)
-	tip, err := command(ctx, "git", "rev-parse", "origin/main")
-	if err != nil || tip == "" {
-		return ""
-	}
-	seen := rulesSeen(repo)
-	if seen == "" {
-		_ = markRulesSeen(repo, tip)
-		return ""
-	}
-	if seen == tip {
-		return ""
-	}
-	changes, err := rulesSince(ctx, seen, tip)
-	if err != nil {
-		return "" // a failed read keeps seen: the next session start files them
-	}
-	for i, c := range changes {
-		if err := fileRule(ctx, vault, c); err != nil {
-			if i > 0 {
-				_ = markRulesSeen(repo, changes[i-1].sha)
-			}
-			return fmt.Sprintf("PR #%s changed a rule, and is not yet in dk's review queue (%v); the next session start files it", c.pr, err)
+	if repo, err := commonDir(ctx); err == nil && repo != "" && rulesSeen(repo) == "" {
+		if tip, err := command(ctx, "git", "rev-parse", "origin/main"); err == nil && tip != "" {
+			_ = markRulesSeen(repo, tip)
 		}
 	}
-	_ = markRulesSeen(repo, tip)
+	if digestDue(time.Now()) {
+		startDigest(ctx, vault)
+	}
+	if why, err := os.ReadFile(digestFailedFile()); err == nil {
+		return "The weekly digest of rule changes for dk failed: " + oneLine(string(why))
+	}
 	return ""
 }
 
-// fileWait is how long a session start spends filing rule changes.
-var fileWait = 2 * sourceWait
+// digestDue reports whether a week has passed since the last digest. With
+// no digest yet, it records now, so the first one comes a week on and
+// covers the rules changed since each repo was seen.
+func digestDue(now time.Time) bool {
+	b, err := os.ReadFile(digestFile())
+	last, perr := time.Parse(time.RFC3339, strings.TrimSpace(string(b)))
+	if err != nil || perr != nil {
+		_ = markDigest(now)
+		return false
+	}
+	return now.Sub(last) >= digestEvery
+}
+
+// markDigest records at as the time of the last digest.
+func markDigest(at time.Time) error {
+	return writeLines(digestFile(), [][]string{{at.UTC().Format(time.RFC3339)}})
+}
+
+// startDigest runs sdlc digest in its own session, its output in the state
+// directory's log, and does not wait for it.
+func startDigest(ctx context.Context, vault string) {
+	self := os.Getenv("SDLC_BIN") // a test's stand-in for the binary that is running
+	if self == "" {
+		self, _ = os.Executable()
+	}
+	log, err := os.OpenFile(filepath.Join(stateDir(), "rules-digest.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer log.Close()
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), self, "digest", "--vault", vault) //nolint:gosec // sdlc runs itself; it outlives the hook's context
+	cmd.Dir, cmd.Stdout, cmd.Stderr = os.TempDir(), log, log
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // it outlives the hook
+	if cmd.Start() == nil {
+		_ = cmd.Process.Release()
+	}
+}
+
+// Digest files, at most once a week, one item in dk's review queue that says
+// in plain words what changed in how Claude works for him: a model reads the
+// PRs merged since the last digest that change a rule line, in each repo
+// the rules seen file holds, drops each change dk would not notice, and
+// writes one sentence for each of the rest, linked to its PR. A digest that
+// fails files nothing and marks nothing seen; the next session start tries
+// again. A repo it cannot read is skipped until next week's digest.
+type Digest struct {
+	Dry   bool `help:"Print the digest for the PRs merged since each repo was last seen; file nothing, mark nothing."`
+	vault string
+}
+
+func (d Digest) run(ctx context.Context, out io.Writer) error {
+	f, err := lock("rules-digest", syscall.LOCK_EX|syscall.LOCK_NB)
+	if err != nil {
+		return nil // another session start's digest is running
+	}
+	defer f.Close()
+	if !d.Dry && !digestDue(time.Now()) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, digestLimit)
+	defer cancel()
+	skipped, err := d.digest(ctx, out)
+	switch {
+	case d.Dry:
+		if len(skipped) > 0 {
+			fmt.Fprintln(out, "skipped: "+strings.Join(skipped, "; "))
+		}
+		return err
+	case err != nil:
+		_ = os.WriteFile(digestFailedFile(), []byte(err.Error()+"; the next session start tries again"), 0o600)
+		return err
+	case len(skipped) > 0:
+		return os.WriteFile(digestFailedFile(), []byte(strings.Join(skipped, "; ")+"; next week's digest tries again"), 0o600)
+	}
+	_ = os.Remove(digestFailedFile())
+	return nil
+}
+
+// digestLimit is the most a digest may take, so a hung tool cannot hold its
+// lock and stop every digest after it.
+var digestLimit = 15 * time.Minute
+
+// prWait is how long the digest waits for GitHub to answer for one PR.
+var prWait = 3 * sourceWait
+
+// rulePR is a merged PR that changes a rule line, as the model reads it.
+type rulePR struct {
+	repo, url, title, body string
+	lines                  []string
+}
+
+// digest files the digest and marks each repo it read seen. A repo it
+// cannot read is skipped, left unmarked and named in skipped, so one repo
+// does not hold back the others; when it reads none, or runs out of time,
+// or any other step fails, it files nothing and marks nothing.
+func (d Digest) digest(ctx context.Context, out io.Writer) (skipped []string, err error) {
+	var prs []rulePR
+	tips := map[string]string{}
+	for _, f := range readLines(rulesSeenFile()) {
+		if len(f) != 2 || !exists(f[0]) {
+			continue
+		}
+		repo, dir := f[0], filepath.Dir(f[0])
+		tip, found, err := repoPRs(ctx, dir, f[1])
+		if ctx.Err() != nil {
+			return skipped, fmt.Errorf("over %s: %w", digestLimit, ctx.Err())
+		}
+		if err != nil {
+			skipped = append(skipped, filepath.Base(dir)+": "+oneLine(err.Error()))
+			continue
+		}
+		prs = append(prs, found...)
+		if tip != "" {
+			tips[repo] = tip
+		}
+	}
+	if len(skipped) > 0 && len(tips) == 0 {
+		return nil, errors.New(strings.Join(skipped, "; ")) // GitHub down for all: not a week read
+	}
+	lines := []string{}
+	if len(prs) > 0 {
+		if lines, err = digestLines(ctx, prs); err != nil {
+			return skipped, err
+		}
+	}
+	if d.Dry {
+		return skipped, write(out, strings.Join(lines, "\n"))
+	}
+	if len(lines) > 0 {
+		if err := fileDigest(ctx, d.vault, time.Now(), lines); err != nil {
+			return skipped, err
+		}
+	}
+	for repo, tip := range tips {
+		if err := markRulesSeen(repo, tip); err != nil {
+			return skipped, err
+		}
+	}
+	return skipped, markDigest(time.Now())
+}
+
+// repoPRs is the tip of main in the repo checked out at dir, fetched first,
+// and the PRs merged since seen that change a rule line; no tip when the
+// repo has no main on GitHub.
+func repoPRs(ctx context.Context, dir, seen string) (tip string, prs []rulePR, err error) {
+	fetch, cancel := context.WithTimeout(ctx, time.Minute)
+	_, _ = commandIn(fetch, dir, "git", "fetch", "-q", "origin", "main") // an old origin/main is read as it is
+	cancel()
+	if tip, _ = commandIn(ctx, dir, "git", "rev-parse", "origin/main"); tip == "" {
+		return "", nil, nil // no main on GitHub
+	}
+	changes, err := rulesSince(ctx, dir, seen, tip)
+	if err != nil {
+		return "", nil, err
+	}
+	for _, c := range changes {
+		var p struct{ URL, Title, Body string }
+		view, cancel := context.WithTimeout(ctx, prWait)
+		raw, err := commandIn(view, dir, "gh", "pr", "view", c.pr, "--json", "url,title,body")
+		cancel()
+		if err == nil {
+			err = decode(raw, &p)
+		}
+		if err != nil {
+			return "", nil, fmt.Errorf("PR #%s: %w", c.pr, err)
+		}
+		prs = append(prs, rulePR{repo: filepath.Base(dir), url: p.URL, title: p.Title, body: p.Body, lines: c.lines})
+	}
+	return tip, prs, nil
+}
+
+// digestModel is the claude -p the digest runs, with no tools: it only reads.
+var digestModel = []string{reviewClaude, "-p", reviewModelFlag, "sonnet", "--tools", "", "--no-session-persistence"}
+
+// digestWait is how long the model may take.
+var digestWait = 5 * time.Minute
+
+// digestPrompt asks for the changes dk would notice, one plain sentence
+// each, as JSON.
+const digestPrompt = `You write a short weekly note for dk, who owns these code repos and works with Claude Code agents every day. The pull requests below changed the rules those agents follow. He reads the note cold, in a minute, and has not seen the pull requests.
+
+For each pull request, decide: will dk notice this change in his sessions? Something Claude now says, shows, asks, does or stops doing that he would see. If not, drop it. Drop changes to how agents review, test, build, name or file things that dk does not see; drop rewordings, fixes that put back what he already had, and changes to how well search or ranking works inside. Keep a change only if dk would see it without looking for it. Most weeks keep a few or none; when in doubt, drop it.
+
+For each change you keep, write one plain sentence that says what dk will see differently and why. Write as to a friend who does not code. Use no rule numbers, bead ids, file names, commands, or coined terms from the pull requests: say what the thing does instead. Follow Orwell's six rules: short common words, no jargon, active voice, cut every word you can.
+
+Answer with JSON only, nothing around it:
+{"changes":[{"pr":"<the pull request's URL>","sentence":"<one sentence>"}]}
+Pull requests that make one change share one sentence, listed once with the URL of the last. If you keep none, answer {"changes":[]}.
+
+Pull requests:
+`
+
+// jargon is what a digest sentence must not hold: a rule number, a file
+// name or a bead id ("sdlc-o26h", "can-c8a.110"; not "utf-8" or "top-3").
+var jargon = regexp.MustCompile(`\b[RQ]\d+\b|\.(md|go|json|ya?ml)\b|\b[a-z]+-([a-z]+\d|\d+[a-z])[a-z0-9]*(\.\d+)?\b`)
+
+// digestLines is the model's sentences for prs, each ending in a link to
+// its PR: none when dk would notice none of them. A reply that is not the
+// JSON asked for is an error, so nothing is filed and the next session
+// start asks again; a sentence that is empty, holds jargon or names a PR
+// not given is dropped, and the rest kept.
+func digestLines(ctx context.Context, prs []rulePR) ([]string, error) {
+	var in strings.Builder
+	in.WriteString(digestPrompt)
+	byURL := map[string]rulePR{}
+	for _, p := range prs {
+		byURL[p.url] = p
+		fmt.Fprintf(&in, "\n## %s (%s)\nTitle: %s\nBody:\n%s\nRule lines changed (+ added, - removed):\n", p.url, p.repo, p.title, clip(p.body, 1500))
+		for _, l := range p.lines[:min(len(p.lines), 20)] {
+			in.WriteString(clip(l, 300) + "\n")
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, digestWait)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, digestModel[0], digestModel[1:]...)
+	cmd.Dir, cmd.Stdin, cmd.WaitDelay = os.TempDir(), strings.NewReader(in.String()), time.Second
+	cmd.Env = append(os.Environ(), "SDLC_HEADLESS=1") // its own session start stays quiet
+	reply, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("the model: %w", err)
+	}
+	s := string(reply)
+	i, j := strings.Index(s, "{"), strings.LastIndex(s, "}")
+	if i < 0 || j < i {
+		return nil, fmt.Errorf("the model answered no JSON: %s", clip(oneLine(s), 200))
+	}
+	var got struct {
+		Changes *[]struct {
+			PR       string `json:"pr"`
+			Sentence string `json:"sentence"`
+		} `json:"changes"`
+	}
+	if err := json.Unmarshal([]byte(s[i:j+1]), &got); err != nil {
+		return nil, fmt.Errorf("the model's JSON: %w", err)
+	}
+	if got.Changes == nil {
+		return nil, fmt.Errorf("the model's JSON holds no changes: %s", clip(oneLine(s), 200))
+	}
+	var lines []string
+	for _, c := range *got.Changes {
+		p, ok := byURL[c.PR]
+		sentence := oneLine(c.Sentence)
+		switch {
+		case !ok, sentence == "", jargon.MatchString(sentence):
+			fmt.Fprintf(os.Stderr, "sdlc digest: dropped the model's sentence for %s: %q\n", c.PR, sentence) // the rest still reach dk
+			continue
+		}
+		lines = append(lines, fmt.Sprintf("- %s ([%s PR %s](%s))", sentence, p.repo, path.Base(p.url), p.url))
+	}
+	return lines, nil
+}
 
 // reviewQuestion is an item in dk's review queue, as mnemd-refine ask
 // takes it: mnemd writes it under the headings What changes, Why, If you
-// say no and Your answer, which holds its Accept box and reason.
+// say no and Your answer.
 type reviewQuestion struct {
 	Filer string `json:"filer"`
 	Title string `json:"title"`
@@ -212,18 +450,32 @@ type reviewQuestion struct {
 	IfNo  string `json:"if_no"`
 }
 
-// fileRule files c in dk's review queue in vault, its words read from its
-// PR on GitHub. mnemd files a refused item not at all; one already in the
-// queue, filed by a run that stopped before it marked it seen, is filed.
-func fileRule(ctx context.Context, vault string, c ruleCommit) error {
-	var p pr
-	if err := ghJSON(ctx, &p, "pr", "view", c.pr, "--json", "url,body"); err != nil {
-		return err
+// digestItem is the digest of lines, filed at now, as a review item: it
+// asks nothing of each change, which is merged, and says how to undo one.
+func digestItem(now time.Time, lines []string) reviewQuestion {
+	n := fmt.Sprintf("%d changes", len(lines))
+	if len(lines) == 1 {
+		n = "One change"
 	}
-	in, err := json.Marshal(reviewItem(c, p.URL, p.Body))
+	return reviewQuestion{
+		Filer: "sdlc",
+		Title: "What changed in how Claude works for you, week to " + now.Format("2006-01-02"),
+		What:  n + " to how Claude works for you merged in the week to " + now.Format("Jan 2") + ", each below with its PR.",
+		Why:   strings.Join(lines, "\n"),
+		IfNo:  "If any of these is wrong, say so in a session and an agent will undo it.",
+	}
+}
+
+// fileDigest files lines in dk's review queue in vault. One already in the
+// queue, filed by a run that stopped before it marked the rules seen, is
+// filed.
+func fileDigest(ctx context.Context, vault string, now time.Time, lines []string) error {
+	in, err := json.Marshal(digestItem(now, lines))
 	if err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
 	cmd := exec.CommandContext(ctx, "mnemd-refine", "ask", "--nugbase", vault)
 	cmd.Stdin, cmd.WaitDelay = bytes.NewReader(in), time.Second
 	if out, err := cmd.CombinedOutput(); err != nil && !strings.Contains(string(out), "already in the queue") {
@@ -232,47 +484,8 @@ func fileRule(ctx context.Context, vault string, c ruleCommit) error {
 	return nil
 }
 
-// ruleNumber is a rule's or question's number, which dk does not read.
-var ruleNumber = regexp.MustCompile(`\b[RQ]\d+\b`)
-
-// reviewItem is the review item for c, its PR at url with body: what
-// changes is the PR's subject without its type and number, the rule
-// numbers in it said as "a rule"; why is the body's first paragraph,
-// written for dk (sdlc ship); if you say no names what an agent undoes.
-// What and why link to the PR.
-func reviewItem(c ruleCommit, url, body string) reviewQuestion {
-	what := strings.TrimSpace(mergedAs.ReplaceAllString(c.subject, ""))
-	if kind, rest, ok := strings.Cut(what, ": "); ok && !strings.Contains(kind, " ") {
-		what = rest // the Conventional Commits type
-	}
-	what = ruleNumber.ReplaceAllString(what, "a rule")
-	if r, n := utf8.DecodeRuneInString(what); n > 0 {
-		what = string(unicode.ToUpper(r)) + what[n:]
-	}
-	why, _, _ := strings.Cut(strings.TrimSpace(strings.ReplaceAll(body, "\r\n", "\n")), "\n\n")
-	if why = oneLine(why); why == "" {
-		why = "The PR gives no reason."
-	}
-	undo := "puts the rules back as they were before PR " + c.pr
-	switch {
-	case !c.removes:
-		undo = "takes out what PR " + c.pr + " added to the rules"
-	case !c.adds:
-		undo = "puts back what PR " + c.pr + " removed from the rules"
-	}
-	// the PR number comes first, as mnemd cuts a long title
-	repo := strings.TrimSuffix(url, "/pull/"+c.pr)
-	return reviewQuestion{
-		Filer: "sdlc",
-		Title: "Rule change in PR " + c.pr + " of " + path.Base(repo) + " (" + path.Base(path.Dir(repo)) + ")",
-		What:  "[" + strings.TrimRight(what, ".") + "](" + url + ").",
-		Why:   why + " ([PR " + c.pr + "](" + url + "))",
-		IfNo:  "An agent opens a PR that " + undo + ".",
-	}
-}
-
 // rulesSeen is the main commit up to which repo's rule changes are filed
-// in dk's review queue (fileRules), or "".
+// in dk's weekly digest (Digest), or "".
 func rulesSeen(repo string) string {
 	for _, f := range readLines(rulesSeenFile()) {
 		if len(f) == 2 && f[0] == repo {

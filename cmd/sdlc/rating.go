@@ -59,7 +59,7 @@ func (p pr) weight() string {
 // lines; medium over large lines, or when it deletes test lines; low
 // between. No path rates higher: the gate, hooks and settings are read like
 // any code. A rule change rates nothing: dk reads it after the merge, in his
-// review queue (fileRules), so the reason only names it.
+// weekly digest (Digest), so the reason only names it.
 func rate(p pr) (level, why string) {
 	lines, cuts := p.linesIn(code), p.cutsTests()
 	level = "low"

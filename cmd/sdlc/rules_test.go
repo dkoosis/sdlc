@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // ruleEdits reads a -U0 diff of SPEC.md and AGENTS.md: an added, a changed
@@ -57,7 +58,7 @@ func TestReviewQueueContract(t *testing.T) {
 	dir := t.TempDir()
 	fake := filepath.Join(dir, "bin", "mnemd-refine")
 	must(t, linkFake(filepath.Dir(fake), "mnemd-refine", fakes["mnemd-refine"]))
-	q, err := json.Marshal(reviewItem(ruleCommit{subject: "feat: R12 says the banner holds no rule line (#7)", pr: "7"}, "https://github.com/o/work/pull/7", "The banner stops listing rules.\n\nMeets: R12."))
+	q, err := json.Marshal(digestItem(time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC), []string{"- Claude now merges a change only once its checks pass, so a broken change stays open. ([work PR 7](https://github.com/o/work/pull/7))"}))
 	must(t, err)
 	file := func(bin, nugbase string) (item, again string) {
 		ask := func() string {

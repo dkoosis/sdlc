@@ -22,6 +22,12 @@ func rulesSeenFile() string {
 	return filepath.Join(stateDir(), "rules.seen")
 }
 
+// digestFile holds the time of the last digest of rule changes (Digest).
+func digestFile() string { return filepath.Join(stateDir(), "rules.digest") }
+
+// digestFailedFile holds why the last digest failed; none once one is filed.
+func digestFailedFile() string { return filepath.Join(stateDir(), "rules.digest.failed") }
+
 // benchFile is the record of who is out of budget, a line
 // "name<TAB>until<TAB>why" each, written by sdlc when a bot says so
 // (benchNotices); a line without why still reads. It is outside the plugin,
