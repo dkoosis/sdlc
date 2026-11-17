@@ -7,9 +7,9 @@
 - A model's free text or quote matched exactly; a reply voided for one missing line; a model check forgetting its verdict, or refusing forever.
 - Comparing values rounded for display; a total labelled by its latest run's kind.
 - An unordered slice's first match, not the extreme; one entry per install read as one per name.
-- A format's special case: `+++ /dev/null` for a deletion; CRLF; JSON unlike its type.
+- A format's special case: `+++ /dev/null` for a deletion; CRLF; JSON unlike its type or after a warning.
 
-## Old snapshots, ordering and processes
+## Snapshots, order, processes
 
 - A read before a loop, prompt, claim or tool rewrite, trusted after; `immutable=1` on a WAL database; an update guarded on id alone.
 - A write by key or check-then-insert left unguarded; a check discarding what it read.
@@ -19,13 +19,13 @@
 - A child left in the caller's group, unwaited, or outliving its hold; a lock outliving its holder or target; a commitless branch read as shipped.
 - A shared helper changed for one caller, breaking others and old data.
 
-## Half-done work and others' edits
+## Half-done work, others' edits
 
 - An error-path cleanup destroying earlier work, or handling one of two copies; a retry, resume or staleness gate misreading half-done writes (a failed write's orphans).
 - A slow read or optional step's failure ending the run; an early exit resetting others' state or skipping side effects.
 - A generated file overwritten unchecked against its last write; an "edited since" check on the body alone; a cleanup dropping what another rule needs; a schema rebuild erasing a table; undoing a recorded decision.
 
-## A rule or fix that reaches too little
+## A fix that reaches too little
 
 - A fix at one site where the flaw reaches peers, upstream, or its class, as a filter or timeout one sibling lacks; a block copied, not shared; dropping output a reader awaits.
 - A switch or blank setting defaulting to the action, not the hold: a blank key sent; a gate missing a GitHub-enforced state.
@@ -37,7 +37,7 @@
 - A figure gated by an unrelated switch; a replay filtering input unlike the code; blame on lines a release rewrites or split moved.
 - A path that never asks its repo, or hard-codes the tool's own; a readiness check ignoring the far side.
 
-## Tests that prove less than they seem
+## Tests proving less than they seem
 
 - A test sleeping, then checking a process died; one reaching the real home or screen; an old test passing on a new guard's refusal; an old rule expected in tests CI skips; testing the href, not the click; a fake ignoring the real key; skipping the schema check.
 
@@ -46,11 +46,11 @@
 - The wrong escaper for the context; a raw value in a quoted scalar; user text to a flag parser without `--`.
 - An unquoted shell path or bare one under `nullglob`; `$([[ -f x ]] && …)` under `set -e`; a command or flag macOS lacks: `timeout`, GNU `sed -i`; `$tmp` trusted after a failed `mktemp`.
 - A hand-written scanner where a parser exists, or one layout assumed (a bare heading); a format's syntax read as one scalar, or a list rebuilt from plain items.
-- A secret written before its mode; a resolved-path check missing a symlink; a schema, rule or endpoint admitting a shape no client sends.
-- A count with no lower bound; an escape not escaping itself, or a delimiter users type; a built file the format never seeks or lists, or sync never carries; a stale installed copy.
+- A secret written before its mode; a resolved-path check missing a symlink, as `/var`; a schema, rule or endpoint admitting a shape no client sends.
+- A count or reading with no floor; an escape not escaping itself, or a delimiter users type; a built file the format never seeks or lists, or sync never carries; a stale installed copy.
 - A thing reached by path, not stable id; state migrated field by field.
 
-## Words that reach a person
+## Words reaching a person
 
 - A stop sending users to a person, a fix they cannot make, or no cause; a diagnosis where the fix is known.
 - "Watch" where an action is due; every cause treated alike; a startup dropping its fix's tools.
