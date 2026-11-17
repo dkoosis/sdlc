@@ -79,6 +79,9 @@ func (h Health) clutter(ctx context.Context, out io.Writer, start time.Time) {
 		if dir == h.Root {
 			r, fileIn = root, here
 		}
+		if r == nil {
+			continue
+		}
 		line := r.line(h.DryRun)
 		if line == "" {
 			continue
@@ -144,7 +147,7 @@ func andList(items []string) string {
 func (h Health) clearRepo(ctx context.Context, dir string) *clutterReport {
 	r := &clutterReport{}
 	t, prs, why := h.readied(ctx, dir)
-	if why != "" {
+	if why != "" || t == nil {
 		r.left = append(r.left, "clutter not checked: "+why)
 		return r
 	}
@@ -405,7 +408,7 @@ func (t *tidier) holds(ref, stash string, untracked []string) bool {
 func (h Health) clearClone(ctx context.Context, dir string, r *clutterReport) {
 	rel, _ := filepath.Rel(h.Root, dir)
 	t, prs, why := h.readied(ctx, dir)
-	if why != "" {
+	if why != "" || t == nil {
 		r.left = append(r.left, fmt.Sprintf("left folder %s: %s", rel, why))
 		return
 	}
