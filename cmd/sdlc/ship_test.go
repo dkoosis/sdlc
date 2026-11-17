@@ -535,3 +535,121 @@ func TestDocsOnly(t *testing.T) {
 		}
 	}
 }
+
+// Ship runs golangci-lint on the Go packages the change touches before it
+// commits or starts make check: what is staged with --commit, else what the
+// branch changes. Its findings stop the ship with no commit and no make
+// check; a repo with no golangci-lint config or a change with no Go file skips
+// it, and a golangci-lint that crashes prints one line and ships as today
+// (sdlc-xh8u). The fake's contract is TestGolangciLintContract.
+func TestScenarioShipLintsBeforeCommit(t *testing.T) {
+	const finding = "cmd/y.go:1:1: Error return value of `os.Remove` is not checked (errcheck)"
+	type result struct {
+		out, lint string
+		err       error
+		committed bool
+		checked   bool
+	}
+	// ship ships the gate's branch, whose commit changes cmd/x.go, with a
+	// make check that logs its run and a golangci-lint that logs its args and
+	// answers code with said; stage, if any, is staged and shipped with --commit.
+	ship := func(t *testing.T, config bool, code int, said string, stage ...string) result {
+		t.Helper()
+		w, bead := gateWorld(t, `{"findings":0}`)
+		w.write("work/Makefile", "check:\n\t@echo ran >> \"$$WORLD/checks\"\n")
+		if config {
+			w.write("work/.golangci.yml", "version: \"2\"\n")
+		}
+		w.git("add", "-A")
+		w.git("commit", "-q", "-m", "make")
+		w.write("lint-out", said)
+		w.script("golangci-lint", fmt.Sprintf(`echo "$*" >> "$WORLD/lint.log"
+cat "$WORLD/lint-out"
+exit %d`, code))
+		args := []string{"ship", "--closes", bead, "--title", "feat: ship gates the push"}
+		before := w.git("rev-parse", "HEAD")
+		if len(stage) > 0 {
+			for _, p := range stage {
+				w.write("work/"+p, "package main\n")
+			}
+			w.git("add", "-A")
+			w.write("msg", "feat: ship gates the push\n")
+			args = append(args, "--commit", w.dir+"/msg")
+		}
+		out, err := w.sdlc(shape, args...)
+		lint, _ := os.ReadFile(w.dir + "/lint.log")
+		_, ran := os.Stat(w.dir + "/checks")
+		return result{out, string(lint), err, w.git("rev-parse", "HEAD") != before, ran == nil}
+	}
+	t.Run("staged findings stop it before the commit", func(t *testing.T) {
+		r := ship(t, true, 1, finding+"\n1 issues:\n", "cmd/y.go", "internal/z/z.go", "README.md")
+		if r.err == nil || !strings.Contains(r.out, "not shipped: golangci-lint found problems in ./cmd ./internal/z") || !strings.Contains(r.out, finding) {
+			t.Fatalf("lint findings did not stop the ship with them: %v\n%s", r.err, r.out)
+		}
+		if r.committed || r.checked || r.lint != "run ./cmd ./internal/z\n" {
+			t.Errorf("want no commit, no make check and one lint of the staged packages; committed %v, checked %v, lint %q", r.committed, r.checked, r.lint)
+		}
+	})
+	t.Run("the branch's findings stop it before make check without --commit", func(t *testing.T) {
+		r := ship(t, true, 1, finding+"\n")
+		if r.err == nil || !strings.Contains(r.out, finding) || r.checked || r.lint != "run ./cmd\n" {
+			t.Fatalf("lint findings on the branch did not stop the ship before make check: %v, checked %v, lint %q\n%s", r.err, r.checked, r.lint, r.out)
+		}
+	})
+	t.Run("no golangci-lint config: no lint", func(t *testing.T) {
+		r := ship(t, false, 1, finding+"\n", "cmd/y.go")
+		if r.lint != "" || !r.committed || !r.checked {
+			t.Fatalf("a repo without a golangci-lint config was linted or stopped: lint %q, committed %v, checked %v\n%s", r.lint, r.committed, r.checked, r.out)
+		}
+	})
+	t.Run("no Go change: no lint", func(t *testing.T) {
+		r := ship(t, true, 1, finding+"\n", "README.md", "cmd/testdata/t.go", ".golangci-rules/r.go")
+		if r.lint != "" || !r.committed || !r.checked {
+			t.Fatalf("a change with no Go package was linted or stopped: lint %q, committed %v, checked %v\n%s", r.lint, r.committed, r.checked, r.out)
+		}
+	})
+	t.Run("a crash ships as today", func(t *testing.T) {
+		r := ship(t, true, 3, "Error: unknown linters: 'nosuch'\nThe command is terminated due to an error\n", "cmd/y.go")
+		want := "pre-commit lint skipped: golangci-lint failed (exit status 3: Error: unknown linters: 'nosuch'); make check lints\n"
+		if !strings.Contains(r.out+"\n", want) || strings.Contains(r.out, "terminated") || !r.committed || !r.checked {
+			t.Fatalf("a crashing golangci-lint did not say so in one line and ship on: committed %v, checked %v\n%s", r.committed, r.checked, r.out)
+		}
+	})
+}
+
+// The fake golangci-lint above answers as the real one does: findings on
+// stdout and exit 1; a clean package exits 0; a fault, here a bad config,
+// exits with another code.
+func TestGolangciLintContract(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the real golangci-lint: make audit runs it")
+	}
+	if _, err := exec.LookPath("golangci-lint"); err != nil {
+		t.Skip("golangci-lint is not installed; make check needs it, so CI has it")
+	}
+	dir := t.TempDir()
+	put := func(p, s string) {
+		must(t, os.MkdirAll(filepath.Dir(filepath.Join(dir, p)), 0o755))
+		must(t, os.WriteFile(filepath.Join(dir, p), []byte(s), 0o644))
+	}
+	put("go.mod", "module m\n\ngo 1.24\n")
+	put("a/a.go", "package a\n\nimport \"os\"\n\nfunc F() { os.Remove(\"x\") }\n")
+	put("b/b.go", "package b\n")
+	put(".golangci.yml", "version: \"2\"\nlinters:\n  default: none\n  enable: [errcheck]\n")
+	lint := func(pkg string) (string, int) {
+		cmd := exec.Command("golangci-lint", "run", pkg)
+		cmd.Dir, cmd.Env = dir, append(os.Environ(), "GOLANGCI_LINT_CACHE="+t.TempDir())
+		out, _ := cmd.CombinedOutput()
+		return string(out), cmd.ProcessState.ExitCode()
+	}
+	if out, code := lint("./a"); code != 1 || !strings.Contains(out, "a/a.go:5:") || !strings.Contains(out, "(errcheck)") {
+		t.Errorf("findings: want exit 1 with the finding; exit %d\n%s", code, out)
+	}
+	if out, code := lint("./b"); code != 0 {
+		t.Errorf("clean: want exit 0; exit %d\n%s", code, out)
+	}
+	put(".golangci.yml", "version: \"2\"\nlinters:\n  enable: [nosuch]\n")
+	if out, code := lint("./b"); code == 0 || code == 1 || !strings.HasPrefix(out, "Error: ") {
+		t.Errorf("fault: want an exit other than 0 and 1, its first line an error; exit %d\n%s", code, out)
+	}
+}
