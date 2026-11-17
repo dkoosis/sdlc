@@ -81,8 +81,8 @@ fuzz: ## Fuzz every Fuzz test (FUZZTIME=10s each)
 	done
 
 # These four run only in audit. Each fetches its pinned tool, so each needs the network.
-dupe: ## Check for code duplication (jscpd, pinned)
-	$(HEAVY) npx --yes jscpd@$(JSCPD_VER) . --silent --reporters console --ignore '**/.claude/**,**/.bin/**,**/.cache/**,**/.beads/**'
+dupe: ## Fail on code copied within production code (jscpd, pinned; tests may repeat setup)
+	$(HEAVY) npx --yes jscpd@$(JSCPD_VER) . --silent --exit-code 1 --reporters console --ignore '**/*_test.go,**/.claude/**,**/.bin/**,**/.cache/**,**/.beads/**'
 
 nilcheck: ## Run nilaway (pinned)
 	$(HEAVY) go run go.uber.org/nilaway/cmd/nilaway@$(NILAWAY_VER) -include-pkgs=github.com/dkoosis/sdlc ./...
