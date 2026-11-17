@@ -169,16 +169,16 @@ esac`})
 	must(t, exec.Command("git", "init", "-q", repo).Run())
 	wd, _ := os.Getwd()
 	t.Chdir(repo)
-	// each gh call takes 0.4s and the wait is 1s: three calls fit only if each workflow has its own
+	// the wait is 2s: check.yml's list takes 1.5s and audit.yml's two calls 0.3s each, so a wait
+	// shared by the workflows runs out (2.1s) and a wait per workflow has 1.4s to spare
 	wait := sourceWait
-	sourceWait = time.Second
+	sourceWait = 2 * time.Second
 	t.Cleanup(func() { sourceWait = wait })
-	fakeBin(t, bin, "gh", `sleep 0.4
-case "$1 $2 $3 $4" in
-"run list --workflow check.yml") echo '[{"databaseId":41,"conclusion":"success"}]';;
-"run list --workflow audit.yml") echo '[{"databaseId":43,"conclusion":"failure"}]';;
+	fakeBin(t, bin, "gh", `case "$1 $2 $3 $4" in
+"run list --workflow check.yml") sleep 1.5; echo '[{"databaseId":41,"conclusion":"success"}]';;
+"run list --workflow audit.yml") sleep 0.3; echo '[{"databaseId":43,"conclusion":"failure"}]';;
 "run list --workflow pr.yml") echo '[{"databaseId":44,"conclusion":"failure"}]';;
-"run view 43 --json") echo '{"jobs":[{"name":"audit","conclusion":"failure"}]}';;
+"run view 43 --json") sleep 0.3; echo '{"jobs":[{"name":"audit","conclusion":"failure"}]}';;
 esac`)
 	s.red = mainRed(t.Context())
 	if got := nextStep(s, true, w); got.do != "fix main: audit fails" {
