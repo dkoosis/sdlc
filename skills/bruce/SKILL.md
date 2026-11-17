@@ -18,7 +18,11 @@ below runs on every ready bead, with `sdlc sweep` and `sdlc status` given
 no id, and the work is the backlog where it says the epic. "Bruce, what's
 happening" runs Status alone.
 
-1. Intake. Read the epic, `bd show <epic>`, its beads,
+1. Intake. First read how dk is now: `mnemd snapshot show`, when `mnemd`
+   is on PATH. Each line is a value, its age and its producer; a value
+   marked STALE is history, not now. It is a hard day when a fresh sleep is
+   under 6 h, or a fresh mood in dk's words says tired, low or overwhelmed;
+   step 4 then holds the milestone mail. Read the epic, `bd show <epic>`, its beads,
    `bd list --parent <epic> --all`, and the North Star `sdlc` prints.
    With no epic, read `bd ready` and each ready bead's epic instead.
    Check each bead can be built without guessing; write a missing task
@@ -58,7 +62,9 @@ happening" runs Status alone.
    to the sweep as a bead, not to dk.
 4. Report. While the sweep runs, relay its events in a session (step 1).
    Mail Trixi only at a milestone, not at every event: a PR merged, a bead
-   stopped or held, and the two closing messages below; a hold or stop
+   stopped or held, and the two closing messages below. On a hard day
+   (step 1) mail no milestone: the closing message names every PR merged,
+   and a question that is dk's still goes; a hold or stop
    that ends the sweep is mailed once, as the closing question. Before you
    write a message, read the Learned section of your record (`mnemd recall
    --id 7de5f445a99b`, when `mnemd` is on PATH) and follow it. Each milestone
