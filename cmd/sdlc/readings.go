@@ -47,23 +47,36 @@ func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
 	repos, _ := h.repos()
 	ledger, bad := readLedger()
 	for _, dir := range repos {
-		h.say(out, start, dir, h.repoNorthStar(ctx, dir, start, ledger, bad))
+		line, worst := h.repoNorthStar(ctx, dir, start, ledger, bad)
+		h.say(out, start, dir, line)
+		if line := h.tournament(ctx, dir, worst, start); line != "" {
+			h.say(out, start, dir, line)
+		}
 	}
 }
 
+// worstReading is a repo's worst measure that moved against its direction:
+// the seven fields make northstar-readings printed for it, and its value 28
+// days before.
+type worstReading struct {
+	fields []string
+	then   string
+}
+
 // repoNorthStar reads the repo at dir's North Star, appends its readings to
-// the ledger unless dry, and is its line. A reading it cannot take appends nothing.
-func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, ledger map[string][]ledgerReading, bad map[string]int) string {
+// the ledger unless dry, and is its line, and its worst measure when one moved
+// against its direction. A reading it cannot take appends nothing.
+func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, ledger map[string][]ledgerReading, bad map[string]int) (string, *worstReading) {
 	mk, err := os.ReadFile(filepath.Join(dir, "Makefile"))
 	if err != nil || !regexp.MustCompile(`(?m)^northstar-readings:`).Match(mk) {
-		return "North Star not read: no make northstar-readings."
+		return "North Star not read: no make northstar-readings.", nil
 	}
 	repo := realDir(dir)
 	if n, ok := bad[repo]; ok {
-		return fmt.Sprintf("North Star not read: line %d of %s cannot be read.", n, readingsLedger())
+		return fmt.Sprintf("North Star not read: line %d of %s cannot be read.", n, readingsLedger()), nil
 	}
 	if n, ok := bad[""]; ok {
-		return fmt.Sprintf("North Star not read: line %d of %s cannot be read.", n, readingsLedger())
+		return fmt.Sprintf("North Star not read: line %d of %s cannot be read.", n, readingsLedger()), nil
 	}
 	run, cancel := context.WithTimeout(ctx, h.ReadingsTimeout)
 	cmd := exec.CommandContext(run, "make", "-s", "northstar-readings")
@@ -73,55 +86,62 @@ func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, 
 	timedOut := errors.Is(run.Err(), context.DeadlineExceeded)
 	cancel()
 	if timedOut {
-		return fmt.Sprintf("North Star not read: make northstar-readings ran past %s.", h.ReadingsTimeout)
+		return fmt.Sprintf("North Star not read: make northstar-readings ran past %s.", h.ReadingsTimeout), nil
 	}
 	if err != nil {
 		why := err.Error()
 		if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
 			why = exit.Error()
 		}
-		return "North Star not read: make northstar-readings failed: " + why + "."
+		return "North Star not read: make northstar-readings failed: " + why + ".", nil
 	}
 	day := start.Format(time.DateOnly)
 	var rows [][]string
 	var now []ledgerReading
+	printedRows := [][]string{}
 	for line := range strings.SplitSeq(printed, "\n") {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
 		f := strings.Split(line, "\t")
 		if len(f) != readingFields {
-			return fmt.Sprintf("North Star not read: make northstar-readings printed a line of %d fields, not %d.", len(f), readingFields)
+			return fmt.Sprintf("North Star not read: make northstar-readings printed a line of %d fields, not %d.", len(f), readingFields), nil
 		}
 		if _, err := time.Parse(time.DateOnly, f[3]); err != nil {
-			return fmt.Sprintf("North Star not read: make northstar-readings printed a date it cannot read, %q.", f[3])
+			return fmt.Sprintf("North Star not read: make northstar-readings printed a date it cannot read, %q.", f[3]), nil
 		}
 		rows = append(rows, append([]string{day, repo}, f...))
 		now = append(now, ledgerReading{runDay(start), f[0], f[1], f[2], f[3]})
+		printedRows = append(printedRows, f)
 	}
 	if len(now) == 0 {
-		return "North Star not read: make northstar-readings printed no reading."
+		return "North Star not read: make northstar-readings printed no reading.", nil
 	}
 	if !h.DryRun {
 		if err := appendLedger(rows); err != nil {
-			return "North Star not read: the ledger was not written: " + err.Error() + "."
+			return "North Star not read: the ledger was not written: " + err.Error() + ".", nil
 		}
 	}
-	return worstLine(now, ledger[repo], start)
+	line, worst, then := worstLine(now, ledger[repo], start)
+	if worst < 0 {
+		return line, nil
+	}
+	return line, &worstReading{printedRows[worst], then}
 }
 
 // worstLine is the line naming the worst of the readings now, against the
 // repo's earlier ones: the first not read or read over 14 days ago, else the
 // one that moved furthest against its direction since its reading 28 days
-// before, as a share of that reading, with its weekly swing.
-func worstLine(now, earlier []ledgerReading, start time.Time) string {
+// before, as a share of that reading, with its weekly swing. It is also the
+// index in now of the one that moved, -1 when none did, and its value then.
+func worstLine(now, earlier []ledgerReading, start time.Time) (string, int, string) {
 	today := runDay(start)
 	for _, r := range now {
 		if why, ok := strings.CutPrefix(r.value, "not read: "); ok {
-			return fmt.Sprintf("North Star: worst: %s, not read: %s.", r.name, strings.TrimSuffix(why, "."))
+			return fmt.Sprintf("North Star: worst: %s, not read: %s.", r.name, strings.TrimSuffix(why, ".")), -1, ""
 		}
 		if read, _ := time.Parse(time.DateOnly, r.read); today.Sub(read) > staleReading {
-			return fmt.Sprintf("North Star: worst: %s, not read: last read %s.", r.name, r.read)
+			return fmt.Sprintf("North Star: worst: %s, not read: last read %s.", r.name, r.read), -1, ""
 		}
 	}
 	right, compared, worst, then, most := 0, 0, -1, "", 0.0
@@ -150,13 +170,13 @@ func worstLine(now, earlier []ledgerReading, start time.Time) string {
 		}
 	}
 	if compared == 0 {
-		return "North Star: no reading from 28 days before to compare with yet."
+		return "North Star: no reading from 28 days before to compare with yet.", -1, ""
 	}
 	if worst < 0 {
-		return "North Star: every reading holds."
+		return "North Star: every reading holds.", -1, ""
 	}
 	r := now[worst]
-	return fmt.Sprintf("North Star: %d of %d readings moving the right way; worst: %s, %s to %s; weekly swing %s.", right, compared, r.name, then, r.value, swing(earlier, r.name, r.direction))
+	return fmt.Sprintf("North Star: %d of %d readings moving the right way; worst: %s, %s to %s; weekly swing %s.", right, compared, r.name, then, r.value, swing(earlier, r.name, r.direction)), worst, then
 }
 
 // runDay is the run's date, as the ledger keeps it.

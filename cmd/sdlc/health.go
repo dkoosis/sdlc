@@ -33,7 +33,10 @@ type Health struct {
 	ReadingsTimeout time.Duration `name:"readings-timeout" default:"3m" hidden:"" help:"How long make northstar-readings may run in a repo: sdlc's own took 78s on 2026-11-18."`
 	DryRun          bool          `help:"Say which repos are active, what would run in each and where Bruce would start, and what clutter would be cleared and kept, and read each repo's North Star but keep no reading, and run no review, remove nothing and file nothing. It still fetches origin, so main is current."`
 
+	Tournament float64 `name:"tournament-dollars" default:"75" help:"The most tournaments on North Star measures may spend in a week, across every repo, in dollars, apart from --dollars: no builder starts that this, less one builder's $5 cap, does not cover (R63)."`
+
 	fetched map[string]fetched // each repo's fetch this run, by its dir
+	vault   string             // where the project's terms are read (--vault)
 }
 
 // fetched is one repo's fetch from origin: its output and error.

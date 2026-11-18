@@ -100,6 +100,10 @@ func sweepBead(ctx context.Context, out io.Writer, tried map[string]bool, id str
 		return bead{}, false, nil, err
 	}
 	bs.all = all
+	// a tournament's beads are health's to build, side by side (R63)
+	bs.ready = slices.DeleteFunc(bs.ready, func(b bead) bool {
+		return slices.Contains(b.Labels, labelVariant) || slices.Contains(b.Labels, labelTournament)
+	})
 	if id != "" {
 		bs.ready = slices.DeleteFunc(bs.ready, func(b bead) bool { return !in[b.ID] })
 	}

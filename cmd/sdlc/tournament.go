@@ -1,0 +1,474 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// The labels of a tournament's beads: its epic and first bead, and each
+// variant. The sweep builds neither; health builds the variants (R63).
+const (
+	labelTournament = "tournament"
+	labelVariant    = "variant"
+)
+
+// The states of a tournament's row, and of a variant in it.
+const (
+	tRunning = "running"
+	tHeld    = "held" // waiting for next week's spend
+	tClosed  = "closed"
+
+	vPending  = "pending"
+	vBuilding = "building"
+	vBuilt    = "built"
+)
+
+// fewestVariants is how many variant beads, beside the control, a first
+// bead must file; fewestBuilt is how many must be built for a tournament to run.
+const fewestVariants, fewestBuilt = 3, 2
+
+// variantLimit is the longest a first bead or a variant's builder may run,
+// the sweep's default limit, so a hung one does not hold the weekly run.
+const variantLimit = 90 * time.Minute
+
+// evidenceLines is how much of the evidence's output the first bead reads.
+const evidenceLines = 200
+
+// tournamentsFile holds one row a tournament (R63), written by rename:
+// repo, epic, measure, the commit it started from, its state, then each
+// variant's bead, branch and state.
+func tournamentsFile() string { return filepath.Join(stateDir(), "health", "tournaments.tsv") }
+
+// tRow is one tournament.
+type tRow struct {
+	repo, epic, measure, commit, state string
+	variants                           []tVariant
+}
+
+// tVariant is one variant's bead, branch and state.
+type tVariant struct{ bead, branch, state string }
+
+func (r tRow) fields() []string {
+	f := make([]string, 0, 5+3*len(r.variants))
+	f = append(f, r.repo, r.epic, r.measure, r.commit, r.state)
+	for _, v := range r.variants {
+		f = append(f, v.bead, v.branch, v.state)
+	}
+	return f
+}
+
+// readTournaments is every tournament's row, or why a line cannot be read;
+// then the file is left as it is, for dk to mend.
+func readTournaments() ([]tRow, error) {
+	var rows []tRow
+	for i, f := range readLines(tournamentsFile()) {
+		if len(f) < 5 || (len(f)-5)%3 != 0 || !slices.Contains([]string{tRunning, tHeld, tClosed}, f[4]) {
+			return nil, fmt.Errorf("line %d of %s cannot be read", i+1, tournamentsFile())
+		}
+		r := tRow{f[0], f[1], f[2], f[3], f[4], nil}
+		for j := 5; j < len(f); j += 3 {
+			r.variants = append(r.variants, tVariant{f[j], f[j+1], f[j+2]})
+		}
+		rows = append(rows, r)
+	}
+	return rows, nil
+}
+
+func writeTournaments(rows []tRow) error {
+	lines := make([][]string, len(rows))
+	for i, r := range rows {
+		lines[i] = r.fields()
+	}
+	return writeLines(tournamentsFile(), lines)
+}
+
+// tournament starts a tournament on the repo at dir's worst measure w when
+// its reading names a test bench not marked broken, and the repo has none
+// running; it goes on with one held for spend, ends one whose epic dk
+// closed or deferred whatever the week's worst (w is nil when none moved),
+// and is the line saying what it did, "" when there is nothing to say.
+func (h Health) tournament(ctx context.Context, dir string, w *worstReading, start time.Time) string {
+	bench := ""
+	if w != nil {
+		bench = strings.TrimSpace(w.fields[6])
+	}
+	benched := bench != "" && !strings.HasPrefix(bench, "broken") // a measure with no bench gets one built first (sibling of R63)
+	rows, err := readTournaments()
+	if err != nil {
+		if !benched {
+			return ""
+		}
+		return "North Star: no tournament: " + err.Error() + "."
+	}
+	repo := realDir(dir)
+	for i, r := range rows {
+		if r.repo != repo || r.state == tClosed {
+			continue
+		}
+		if status := epicStatus(ctx, dir, r.epic); status == statusClosed || status == statusDeferred {
+			if h.DryRun {
+				return fmt.Sprintf("North Star: would end tournament %s: dk %s its epic.", r.epic, status)
+			}
+			removeVariantTrees(ctx, dir, r)
+			rows[i].state = tClosed
+			if err := writeTournaments(rows); err != nil {
+				return fmt.Sprintf("North Star: tournament %s not ended: %v.", r.epic, err)
+			}
+			return fmt.Sprintf("North Star: tournament %s ended: dk %s its epic, and its worktrees are removed.", r.epic, status)
+		}
+		if !benched {
+			return ""
+		}
+		if r.state == tHeld {
+			if h.DryRun {
+				return fmt.Sprintf("North Star: would start the builders of held tournament %s.", r.epic)
+			}
+			return h.buildVariants(ctx, dir, rows, i, start)
+		}
+		return fmt.Sprintf("North Star: no tournament: %s on %s is still running.", r.epic, r.measure)
+	}
+	if w == nil || !benched {
+		return ""
+	}
+	measure := w.fields[0]
+	if h.DryRun {
+		return fmt.Sprintf("North Star: would start a tournament on %s.", measure)
+	}
+	spent := tournamentSpent(start)
+	if !h.fits(spent, 1) {
+		return fmt.Sprintf("North Star: no tournament on %s: $%.2f of this week's $%.2f for tournaments is left, under one builder's cap.", measure, h.Tournament-spent, h.Tournament)
+	}
+	nug, err := northStarID(ctx, dir)
+	if err != nil {
+		return fmt.Sprintf("North Star: no tournament on %s: %v.", measure, err)
+	}
+	commit, err := commandIn(ctx, dir, "git", "rev-parse", "origin/main")
+	if err != nil {
+		if commit, err = commandIn(ctx, dir, "git", "rev-parse", "HEAD"); err != nil {
+			return fmt.Sprintf("North Star: no tournament on %s: %v.", measure, err)
+		}
+	}
+	meta, err := json.Marshal(map[string]string{"charter": nug})
+	if err != nil {
+		return fmt.Sprintf("North Star: no tournament on %s: %v.", measure, err)
+	}
+	epic, err := commandIn(ctx, dir, "bd", "create", "Tournament: "+measure+" moves "+w.fields[2], "-t", "epic", "-p", "2", "--labels", labelTournament,
+		"--metadata", string(meta), "--silent", "--description",
+		"## Goal\n\nsdlc health's tournament on the North Star measure "+measure+": at least four variants that differ in kind, the current setup among them, built side by side and scored on its test bench, `"+bench+"`; only the winner ships (R63).\n\nNorth Star measure: "+measure)
+	if err != nil {
+		return fmt.Sprintf("North Star: no tournament on %s: its epic was not made: %v.", measure, err)
+	}
+	rows = append(rows, tRow{repo: repo, epic: epic, measure: measure, commit: commit, state: tRunning})
+	i := len(rows) - 1
+	if err := writeTournaments(rows); err != nil {
+		_, _ = commandIn(ctx, dir, "bd", "close", epic, "--reason", "sdlc health could not keep its row: "+err.Error())
+		return fmt.Sprintf("North Star: no tournament on %s: its row was not written: %v.", measure, err)
+	}
+	first, err := commandIn(ctx, dir, "bd", "create", "Tournament "+epic+" names its variants", "-t", "task", "-p", "2", "--parent", epic,
+		"--labels", labelTournament, "--silent", "--description", "## Goal\n\nOne headless claude, run by sdlc health, files a variant bead for each idea under "+epic+".")
+	if err != nil {
+		return h.closeTournament(ctx, dir, rows, i, "its first bead was not made: "+err.Error())
+	}
+	settings, err := sdlcOnly(ctx)
+	if err != nil {
+		return h.closeTournament(ctx, dir, rows, i, "its first bead did not run: "+err.Error())
+	}
+	firstCtx, cancel := context.WithTimeout(ctx, variantLimit)
+	defer cancel()
+	run, err := runLogged(firstCtx, dir, healthLog(filepath.Base(filepath.Dir(dir))+"-"+filepath.Base(dir)+"-"+epic), claudeArgv(settings, reviewDefault, builderDollars, bypass...),
+		firstPrompt(ctx, dir, rows, *w, epic, first), io.Discard, nil)
+	if err == nil {
+		err = run.err
+	}
+	addTournamentSpent(start, run.cost)
+	if err != nil {
+		return h.closeTournament(ctx, dir, rows, i, "its first bead failed: "+err.Error())
+	}
+	all, err := repoBeads(ctx, dir, true)
+	if err != nil {
+		return h.closeTournament(ctx, dir, rows, i, "its beads cannot be read: "+err.Error())
+	}
+	var variants []tVariant
+	firstClosed := false
+	for j := range all {
+		b := &all[j]
+		if b.ID == first {
+			firstClosed = b.Status == statusClosed
+		}
+		if b.Parent == epic && slices.Contains(b.Labels, labelVariant) && b.Status != statusClosed {
+			variants = append(variants, tVariant{b.ID, branchName(*b), vPending})
+		}
+	}
+	switch {
+	case !firstClosed:
+		return h.closeTournament(ctx, dir, rows, i, "its first bead did not close")
+	case len(variants) < fewestVariants:
+		return h.closeTournament(ctx, dir, rows, i, fmt.Sprintf("its first bead named %d variants, and %d are needed", len(variants), fewestVariants))
+	}
+	rows[i].variants = variants
+	if err := writeTournaments(rows); err != nil {
+		return h.closeTournament(ctx, dir, rows, i, "its variants were not kept: "+err.Error())
+	}
+	return h.buildVariants(ctx, dir, rows, i, start)
+}
+
+// fits reports whether n more builders fit this week's tournament spend
+// once spent: --tournament-dollars less one builder's cap must cover them,
+// so a builder that overshoots its cap does not pass the week's.
+func (h Health) fits(spent float64, n int) bool {
+	return spent+float64(n)*builderDollars <= h.Tournament-builderDollars
+}
+
+// closeTournament closes tournament rows[i] and its epic, and is its line.
+func (h Health) closeTournament(ctx context.Context, dir string, rows []tRow, i int, why string) string {
+	r := &rows[i]
+	r.state = tClosed
+	_, _ = commandIn(ctx, dir, "bd", "close", "--force", r.epic, "--reason", "sdlc health closed the tournament: "+why)
+	removeVariantTrees(ctx, dir, *r)
+	line := fmt.Sprintf("North Star: tournament %s closed: %s.", r.epic, why)
+	if err := writeTournaments(rows); err != nil {
+		line += " Its row was not written: " + err.Error() + "."
+	}
+	return line
+}
+
+// buildVariants starts one builder for each pending variant of tournament
+// rows[i] at once, each in its own worktree on its own branch, while the
+// week's spend covers it, and waits for them. With fewer than two to build,
+// it starts none and holds the tournament for next week's run.
+func (h Health) buildVariants(ctx context.Context, dir string, rows []tRow, i int, start time.Time) string {
+	r := &rows[i]
+	spent := tournamentSpent(start)
+	var todo []int
+	already := 0 // whose builder ran in an earlier run, built or failed
+	for k, v := range r.variants {
+		switch {
+		case v.state != vPending:
+			already++
+		case h.fits(spent, len(todo)+1):
+			todo = append(todo, k)
+		}
+	}
+	held := func(why string) string {
+		r.state = tHeld
+		if why == "" {
+			why = fmt.Sprintf("$%.2f of this week's $%.2f for tournaments is left, under one builder's cap", h.Tournament-spent, h.Tournament)
+		}
+		line := fmt.Sprintf("North Star: tournament %s held: %s.", r.epic, why)
+		if err := writeTournaments(rows); err != nil {
+			line += " Its row was not written: " + err.Error() + "."
+		}
+		return line
+	}
+	if len(todo) == 0 || already+len(todo) < fewestBuilt {
+		return held("")
+	}
+	// read before any worktree or row changes, so a failure here leaves
+	// the tournament held, not running with no builder
+	settings, err := sdlcOnly(ctx)
+	if err != nil {
+		return held("its builders cannot start: " + err.Error())
+	}
+	all, err := repoBeads(ctx, dir, true)
+	if err != nil {
+		return held("its beads cannot be read: " + err.Error())
+	}
+	byID := indexBeads(all)
+	var made, failed []string
+	trees := map[int]string{}
+	for _, k := range todo {
+		v := &r.variants[k]
+		tree := filepath.Join(dir, ".claude", "worktrees", v.branch)
+		if _, err := commandIn(ctx, dir, "git", "worktree", "add", "-q", "-B", v.branch, tree, r.commit); err != nil {
+			failed = append(failed, v.bead+": "+err.Error())
+			continue
+		}
+		v.state, trees[k] = vBuilding, tree
+		made = append(made, tree)
+	}
+	if already+len(trees) < fewestBuilt {
+		for k, tree := range trees {
+			r.variants[k].state = vPending
+			_, _ = commandIn(ctx, dir, "git", "worktree", "remove", "--force", tree)
+		}
+		why := ""
+		if len(failed) > 0 {
+			why = "a worktree was not made: " + strings.TrimSpace(failed[0])
+		}
+		return held(why)
+	}
+	r.state = tRunning
+	if err := writeTournaments(rows); err != nil { // no builder starts without its row
+		for _, t := range made {
+			_, _ = commandIn(ctx, dir, "git", "worktree", "remove", "--force", t)
+		}
+		return fmt.Sprintf("North Star: tournament %s: no builder started: its row was not written: %v.", r.epic, err)
+	}
+	terms := termsPrompt(projectTerms(ctx, h.vault))
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for k, tree := range trees {
+		v := &r.variants[k]
+		wg.Go(func() {
+			run, cancel := context.WithTimeout(ctx, variantLimit)
+			defer cancel()
+			ran, err := runLogged(run, tree, healthLog(filepath.Base(filepath.Dir(dir))+"-"+filepath.Base(dir)+"-"+v.bead),
+				claudeArgv(settings, reviewDefault, builderDollars, bypass...), variantPrompt(byID[v.bead], terms), io.Discard, nil)
+			if err == nil {
+				err = ran.err
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			addTournamentSpent(start, ran.cost)
+			v.state = vBuilt
+			if err != nil {
+				v.state = "failed: " + strings.ReplaceAll(err.Error(), "\t", " ")
+			}
+		})
+	}
+	wg.Wait()
+	built := 0
+	for _, v := range r.variants {
+		if v.state == vBuilt {
+			built++
+		}
+	}
+	if built < fewestBuilt { // the failed ones are tried again next week
+		for k := range r.variants {
+			if strings.HasPrefix(r.variants[k].state, "failed") {
+				r.variants[k].state = vPending
+			}
+		}
+		return held(fmt.Sprintf("%d variants built, and %d are needed; the rest are tried again next week", built, fewestBuilt))
+	}
+	line := fmt.Sprintf("North Star: tournament on %s started, %s: %d variants.", r.measure, r.epic, len(r.variants)+1)
+	// a variant the spend or its worktree left unbuilt waits for next week's run
+	if waiting := slices.IndexFunc(r.variants, func(v tVariant) bool { return v.state == vPending }); waiting >= 0 {
+		r.state = tHeld
+		line += fmt.Sprintf(" %s waits for next week's spend.", r.variants[waiting].bead)
+	}
+	if err := writeTournaments(rows); err != nil {
+		line += " Its row was not written: " + err.Error() + "."
+	}
+	return line
+}
+
+// firstPrompt is what the first bead's claude is told: the measure and its
+// two readings, the evidence's last 200 lines, and the measurement comments
+// of each closed tournament on the measure in the repo.
+func firstPrompt(ctx context.Context, dir string, rows []tRow, w worstReading, epic, first string) string {
+	f := w.fields
+	var b strings.Builder
+	fmt.Fprintf(&b, "Epic: %s\nFirst bead: %s\n\n", epic, first)
+	fmt.Fprintf(&b, "You are the first bead of sdlc health's tournament %s in %s, on its North Star measure %q (it should move %s). It read %s 28 days ago and reads %s now. Its test bench is `%s`.\n\n", epic, filepath.Base(dir), f[0], f[2], w.then, f[1], f[6])
+	fmt.Fprintf(&b, "The evidence behind the value, `%s`, its last %d lines:\n\n%s\n\n", f[5], evidenceLines, evidence(ctx, dir, f[5]))
+	b.WriteString("What earlier tournaments on this measure measured:\n\n")
+	said := false
+	for _, r := range rows {
+		if r.repo != realDir(dir) || r.measure != f[0] || r.state != tClosed || r.epic == epic {
+			continue
+		}
+		var cs []comment
+		if bdJSON(ctx, &cs, "-C", dir, "comments", r.epic) != nil {
+			continue
+		}
+		for _, c := range cs {
+			fmt.Fprintf(&b, "- %s: %s\n", r.epic, strings.TrimSpace(c.Text))
+			said = true
+		}
+	}
+	if !said {
+		b.WriteString("- none\n")
+	}
+	fmt.Fprintf(&b, "\nFile one bead for each idea for a variant, under the epic, labelled variant: bd create '<what it changes>' -t task --parent %s --labels %s --description '<what it changes, and why it should move the measure>'. "+
+		"File at least %d beside the control, which is the current setup and needs no bead. They must differ in kind, not in degree; one must delete something; file none that a measurement above shows lost. "+
+		"Change no code. Then close your bead: bd close %s.\n", epic, labelVariant, fewestVariants, first)
+	return b.String()
+}
+
+// evidence is the last lines the reading's evidence command prints in dir,
+// or why it could not run.
+func evidence(ctx context.Context, dir, command string) string {
+	if strings.TrimSpace(command) == "" {
+		return "(the reading names no evidence)"
+	}
+	run, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(run, "sh", "-c", command) // the repo's own make northstar-readings names it
+	cmd.Dir, cmd.WaitDelay = dir, time.Second
+	out, err := cmd.CombinedOutput()
+	text := tail(string(out), evidenceLines)
+	if err != nil {
+		text += "\n(it failed: " + err.Error() + ")"
+	}
+	return text
+}
+
+// epicStatus is the status of bead id in the repo at dir, "" when unread.
+func epicStatus(ctx context.Context, dir, id string) string {
+	all, err := repoBeads(ctx, dir, true)
+	if err != nil {
+		return ""
+	}
+	return indexBeads(all)[id].Status
+}
+
+// removeVariantTrees removes the worktree of each of r's variants.
+func removeVariantTrees(ctx context.Context, dir string, r tRow) {
+	for _, v := range r.variants {
+		tree := filepath.Join(dir, ".claude", "worktrees", v.branch)
+		if _, err := os.Stat(tree); err == nil {
+			_, _ = commandIn(ctx, dir, "git", "worktree", "remove", "--force", tree)
+		}
+	}
+}
+
+// northStarID is the id of the repo at dir's North Star nug, found as R13
+// finds it: of kind project/north-star, whose project is the repo's name.
+func northStarID(ctx context.Context, dir string) (string, error) {
+	raw, err := command(ctx, "mnemd", "--json", "recall", "--kind", "project/north-star", "--limit", "0")
+	if err != nil {
+		return "", fmt.Errorf("mnemd did not answer: %w", err)
+	}
+	for line := range strings.Lines(raw) {
+		var nug struct{ ID, Path string }
+		if decode(line, &nug) == nil && nug.ID != "" && frontmatter(nug.Path)["project"] == filepath.Base(dir) {
+			return nug.ID, nil
+		}
+	}
+	return "", errors.New("it has no North Star nug")
+}
+
+// tournamentWeek is the Monday of start's week, as the spend is kept.
+func tournamentWeek(start time.Time) time.Time {
+	day := runDay(start)
+	return day.AddDate(0, 0, -((int(day.Weekday()) + 6) % 7))
+}
+
+// tournamentSpent is what tournaments spent in start's week, kept in the
+// health state as the row "tournaments spent <week> <dollars>".
+func tournamentSpent(start time.Time) float64 {
+	at, dollars := stateAt(readLines(healthState()), "tournaments", "spent")
+	if !at.Equal(tournamentWeek(start)) {
+		return 0
+	}
+	v, _ := strconv.ParseFloat(dollars, 64)
+	return v
+}
+
+// addTournamentSpent adds cost to start's week's spend.
+func addTournamentSpent(start time.Time, cost float64) {
+	total := strconv.FormatFloat(tournamentSpent(start)+cost, 'f', -1, 64)
+	_ = setStateAt("tournaments", "spent", tournamentWeek(start), total)
+}
