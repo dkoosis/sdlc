@@ -20,8 +20,9 @@ import (
 // PRs, the escapes on PRs no one reviewed and the rework rate by rating:
 // whether a revert or a bug fix that blames it came within escapeWindow. A
 // fix is a merged PR titled fix: … or one that closed a bug bead. Last, a
-// line for each North Star measure (starLines).
-func outcomes(ctx context.Context) (string, error) {
+// line for each North Star measure (starLines). With readings, it is only
+// each North Star reading over the last 30 days, one a line (readingLines).
+func outcomes(ctx context.Context, readings bool) (string, error) {
 	var prs []pr
 	if err := ghJSON(ctx, &prs, "pr", "list", "--state", "merged", "--limit", "50", "--json", "number,title,mergedAt,body,reviews,comments,headRefOid,statusCheckRollup"); err != nil {
 		return "", err
@@ -83,11 +84,18 @@ func outcomes(ctx context.Context) (string, error) {
 		return "", err
 	}
 	ss := readSessions(transcripts(os.Getenv("HOME"), dir), now)
+	value, asks, size := valueMeasure(ss, closed, now), asksMeasure(ss, now), sizeMeasure(ctx, now)
+	if readings {
+		vs, as, zs := value.unread(), asks.unread(), size.unread()
+		minutes := starReading{name: "dk's attention: minutes per closed bead", why: "no reader", direction: "down", source: "none"}
+		rs := slices.Concat([]starReading{vs[0], minutes}, as, []starReading{vs[1], reworkReading(prs, rework)}, zs)
+		return readingLines(now.Format(time.DateOnly), rs...), nil
+	}
 	b.WriteString(starLines(
-		valueMeasure(ss, closed, now),
+		value,
 		reworkMeasure(recent, reworked(recent, undone, es), now),
-		asksMeasure(ss, now),
-		sizeMeasure(ctx, now),
+		asks,
+		size,
 	))
 	return b.String(), nil
 }
@@ -109,13 +117,27 @@ func prLines(prs []pr, rework map[int]string) string {
 		}
 		fmt.Fprintf(&b, "#%d %s: %s, %s\n", p.Number, p.Title, cmp.Or(level, "-"), cmp.Or(by, "clean"))
 	}
-	fmt.Fprintf(&b, "reworked within %d days: %d of the last %d\n", int(escapeWindow.Hours()/24), len(rework), len(prs))
+	fmt.Fprintf(&b, "reworked within %d days: %d of the last %d", int(escapeWindow.Hours()/24), len(rework), len(prs))
+	if r := reworkReading(prs, rework); r.value != "" {
+		fmt.Fprintf(&b, " (%s%%)", r.value)
+	}
+	b.WriteString("\n")
 	for _, level := range slices.Sorted(maps.Keys(rated)) {
 		if level != "" {
 			fmt.Fprintf(&b, "rated %s: %d of %d reworked\n", level, redone[level], rated[level])
 		}
 	}
 	return b.String()
+}
+
+// reworkReading is the North Star's rework: the share, in percent, of prs
+// (the last 50 merged) that rework reworked.
+func reworkReading(prs []pr, rework map[int]string) starReading {
+	r := starReading{name: "rework (%)", why: "no merged PR", direction: "down", source: "gh merged PRs and git log"}
+	if len(prs) > 0 {
+		r.value = strconv.Itoa(len(rework) * 100 / len(prs))
+	}
+	return r
 }
 
 // undo is a revert: the PR it reverts, what reverted it and when.
