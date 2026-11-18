@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -33,53 +32,24 @@ func outcomes(ctx context.Context) (string, error) {
 	}); err != nil {
 		return "", err
 	}
-	const allFields = "number,title,mergedAt,body,reviews,comments,headRefName"
-	var all []pr // every merged PR a fix could name, not only the last 50
-	if err := ghJSON(ctx, &all, "pr", "list", "--state", "merged", "--limit", "500", "--json", allFields); err != nil {
-		return "", err
-	}
-	// gh lists by creation, so the 500 may end inside the windows: those
-	// merged in each are read by merge date, as mergedPRs reads its 14 days,
-	// one search a window, as a search returns 1000 at most
 	now := time.Now()
-	day := func(d int) string { return now.AddDate(0, 0, -d).UTC().Format(time.DateOnly) }
-	var cut []string
-	for _, merged := range []string{"merged:>=" + day(30), "merged:" + day(60) + ".." + day(30)} {
-		var windows []pr
-		if err := ghJSON(ctx, &windows, "pr", "list", "--state", "merged", "--search", merged, "--limit", "1000", "--json", allFields); err != nil {
-			return "", err
-		}
-		if len(windows) == 1000 {
-			cut = append(cut, merged)
-		}
-		for ip := range windows {
-			if p := &windows[ip]; !slices.ContainsFunc(all, func(q pr) bool { return q.Number == p.Number }) {
-				all = append(all, *p)
+	var recent, read []pr
+	all, es, cut, err := mergedEscapes(ctx, func(all []pr) []pr {
+		for ip := range all { // the North Star's two 30-day windows
+			if p := &all[ip]; now.Sub(p.MergedAt) < 60*24*time.Hour {
+				recent = append(recent, *p)
 			}
 		}
-	}
-	beads, err := allBeads(ctx)
-	if err != nil {
-		return "", err
-	}
-	byID := indexBeads(beads)
-	var recent []pr // the North Star's two 30-day windows
-	for ip := range all {
-		p := &all[ip]
-		if now.Sub(p.MergedAt) < 60*24*time.Hour {
-			recent = append(recent, *p)
-		}
-	}
-	read := prs // the last 50 and each reviewer's own window
-	for _, ps := range lastReviewed(all, nil) {
-		for ip := range ps {
-			p := &ps[ip]
-			if !slices.ContainsFunc(read, func(q pr) bool { return q.Number == p.Number }) {
-				read = append(read, *p)
+		read = prs // the last 50 and each reviewer's own window
+		for _, ps := range lastReviewed(all, nil) {
+			for ip := range ps {
+				if p := &ps[ip]; !slices.ContainsFunc(read, func(q pr) bool { return q.Number == p.Number }) {
+					read = append(read, *p)
+				}
 			}
 		}
-	}
-	fixes, err := readFixes(ctx, bugFixes(all, append(recent, read...), byID))
+		return append(slices.Clone(recent), read...)
+	})
 	if err != nil {
 		return "", err
 	}
@@ -92,7 +62,6 @@ func outcomes(ctx context.Context) (string, error) {
 		return "", err
 	}
 	own := lastReviewed(all, remarks) // again, so dk's inline findings count, on the PRs read
-	es := blamed(all, fixes)          // escaped and reworked count only those on the PRs they are given
 	var b strings.Builder
 	for _, c := range cut {
 		b.WriteString("the North Star's PRs " + c + " stop at GitHub's 1000 a search: the rework window may be short\n")
@@ -268,10 +237,8 @@ func costLines(prs []pr) string {
 		}
 	}
 	cost := map[string]float64{} // merged bead -> sum of its runs
-	data, _ := os.ReadFile(runsFile())
-	for line := range strings.Lines(string(data)) {
-		var r runRecord
-		if json.Unmarshal([]byte(line), &r) == nil && bead[r.Bead] != "" {
+	for _, r := range runs() {
+		if bead[r.Bead] != "" {
 			cost[bead[r.Bead]] += r.Cost
 		}
 	}

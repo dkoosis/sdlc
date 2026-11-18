@@ -19,6 +19,45 @@ const escapeWindow = 30 * 24 * time.Hour
 // escape is a bug fix and a PR it blames, by number.
 type escape struct{ fix, pr int }
 
+// mergedEscapes is every merged PR a fix could name, and the escapes
+// blamed on the PRs on picks from them: the last 500 gh lists, then those
+// merged in the North Star's two 30-day windows. gh lists by creation, so
+// the 500 may end inside the windows: those merged in each are read by
+// merge date, as mergedPRs reads its 14 days, one search a window, as a
+// search returns 1000 at most; cut names each window that hit it. --outcomes
+// and wrap both read merged PRs and their escapes here.
+func mergedEscapes(ctx context.Context, on func(all []pr) []pr) (all []pr, es []escape, cut []string, err error) {
+	const fields = "number,title,mergedAt,body,reviews,comments,headRefName"
+	if err := ghJSON(ctx, &all, "pr", "list", "--state", "merged", "--limit", "500", "--json", fields); err != nil {
+		return nil, nil, nil, err
+	}
+	now := time.Now()
+	day := func(d int) string { return now.AddDate(0, 0, -d).UTC().Format(time.DateOnly) }
+	for _, merged := range []string{"merged:>=" + day(30), "merged:" + day(60) + ".." + day(30)} {
+		var window []pr
+		if err := ghJSON(ctx, &window, "pr", "list", "--state", "merged", "--search", merged, "--limit", "1000", "--json", fields); err != nil {
+			return nil, nil, nil, err
+		}
+		if len(window) == 1000 {
+			cut = append(cut, merged)
+		}
+		for ip := range window {
+			if p := &window[ip]; !slices.ContainsFunc(all, func(q pr) bool { return q.Number == p.Number }) {
+				all = append(all, *p)
+			}
+		}
+	}
+	beads, err := allBeads(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	fixes, err := readFixes(ctx, bugFixes(all, on(all), indexBeads(beads)))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return all, blamed(all, fixes), cut, nil
+}
+
 // blamed is each fix and each of prs it blames, by fix then PR: the PR
 // merged within escapeWindow before the fix and wrote a code line the fix
 // deleted or changed (readFixes).
