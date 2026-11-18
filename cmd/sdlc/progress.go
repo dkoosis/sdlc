@@ -102,8 +102,5 @@ func (p *progress) save() {
 	if merr != nil {
 		return // the pane keeps the last status it could read
 	}
-	_ = os.MkdirAll(filepath.Dir(path), 0o755)
-	if os.WriteFile(path+".tmp", data, 0o600) == nil {
-		_ = os.Rename(path+".tmp", path)
-	}
+	_ = writeWhole(path, data)
 }

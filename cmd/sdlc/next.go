@@ -216,7 +216,7 @@ func sweepGone(actor string) bool {
 // when every open bead is deferred: then the epic is checked, and nothing blocks
 // it (bd blocked lists none).
 func (s state) wakesFirst() (bead, bool) {
-	if len(s.open) == 0 || slices.ContainsFunc(s.open, func(b bead) bool { return b.Status != "deferred" }) {
+	if len(s.open) == 0 || slices.ContainsFunc(s.open, func(b bead) bool { return b.Status != statusDeferred }) {
 		return bead{}, false
 	}
 	return slices.MinFunc(s.open, func(a, b bead) int {

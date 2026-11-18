@@ -112,15 +112,9 @@ func (s Sweep) replayGate(ctx context.Context, out io.Writer, head string, p pr)
 // its error, the first, returned: its replay is unknown.
 func unreplayed(ctx context.Context, p pr, all []bead) (string, error) {
 	var first error
+	byID := indexBeads(all)
 	for _, id := range closes(p.Body) {
-		var b bead
-		found := false
-		for i := range all {
-			if all[i].ID == id {
-				b, found = all[i], true
-				break
-			}
-		}
+		b, found := byID[id]
 		if !found {
 			var err error
 			if b, err = readBead(ctx, id); err != nil && first == nil {

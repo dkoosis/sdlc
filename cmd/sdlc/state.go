@@ -68,15 +68,22 @@ func writeLines(path string, lines [][]string) error {
 		}
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
 	var b strings.Builder
 	for _, f := range lines {
 		b.WriteString(strings.Join(f, "\t") + "\n")
 	}
+	return writeWhole(path, []byte(b.String()))
+}
+
+// writeWhole puts data in path, making its dir: it writes a file beside path
+// and renames it over, so a reader never sees half of it and a failed write
+// leaves the last good file.
+func writeWhole(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(b.String()), 0o600); err != nil {
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)
