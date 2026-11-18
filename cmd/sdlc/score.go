@@ -328,7 +328,7 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 	}
 	for k := range r.variants {
 		v := &r.variants[k]
-		v.state = stateOf(scores[k], k == win, shipped, unshipped)
+		v.state = stateOf(scores[k], k == win, shipped, unshipped, start)
 		if k == win {
 			continue // its PR, or dk, needs its branch
 		}
@@ -355,13 +355,14 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 	return line
 }
 
-// stateOf is the state the row keeps for a scored variant.
-func stateOf(s scored, won bool, shipped, unshipped string) string {
+// stateOf is the state the row keeps for a scored variant: a winner's
+// names its PR and the day it shipped.
+func stateOf(s scored, won bool, shipped, unshipped string, start time.Time) string {
 	switch {
 	case won && unshipped != "":
 		return "unshipped: " + strings.ReplaceAll(unshipped, "\t", " ")
 	case won:
-		return vWon + " " + shipped
+		return vWon + " " + shipped + " " + start.Format(time.DateOnly) // the day its bet starts (R68)
 	case s.why != "":
 		return strings.ReplaceAll(s.why, "\t", " ")
 	}

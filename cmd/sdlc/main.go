@@ -74,6 +74,9 @@ func main() {
 	case "sweep", "sweep <id>":
 		err = cli.Sweep.run(ctx, out)
 	case "health":
+		if cli.Health.DayLine != "" {
+			os.Exit(cli.Health.dayLine(out, os.Stderr))
+		}
 		err = cli.Health.run(ctx, out)
 	case "digest":
 		err = cli.Digest.run(ctx, out)
