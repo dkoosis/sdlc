@@ -47,32 +47,40 @@ func TestNext(t *testing.T) {
 		want   string
 		serves string
 		prs    []pr
+		star   *lastReadings // no epic open, and the last health run's readings
 	}{
-		{"no stage, one bead ready", goal, 3, []bead{ready}, []bead{ready}, "start e.2", "build", nil},
-		{"goal written, still discover", goal, 0, nil, nil, "break the epic into beads", "plan", nil},
-		{"no goal", bead{}, 0, nil, nil, "write the epic's goal", "discover", nil},
-		{"no beads", goal, 0, nil, nil, "break the epic into beads", "plan", nil},
-		{"finish claimed first", goal, 2, []bead{claimed, ready}, []bead{ready}, "continue e.1", "build", nil},
-		{"start ready", goal, 2, []bead{ask, ready}, []bead{ask, ready}, "start e.2", "build", nil},
-		{"ask dk", goal, 2, []bead{blocked, ask}, []bead{ask}, "ask dk e.4", "plan", nil},
-		{"blocked", goal, 1, []bead{blocked}, nil, "blocked", "build", nil},
-		{"blocked and deferred", goal, 2, []bead{blocked, sooner}, nil, "blocked", "build", nil},
-		{"all deferred, none dated", goal, 6, []bead{iced}, nil, "its open beads are all deferred: check", "learn", nil},
-		{"all deferred, one dated: learn, not wait", goal, 6, []bead{sooner}, nil, "check", "learn", nil},
-		{"all closed, no Spec: line", goal, 3, nil, nil, "check the epic against its goal, open its requirements as a PR to SPEC.md for dk when SPEC.md does not hold them yet, then close it", "learn", nil},
-		{"the claimed bead's PR waits on CI: wait, not continue it", goal, 2, []bead{claimed}, nil, "wait for CI on #8", "build", []pr{{Number: 8, Title: "feat: x", Branch: "e.1-a", Checks: running.Checks}}},
-		{"a PR GitHub has not judged, CI running: the bead", goal, 1, []bead{ready}, []bead{ready}, "start e.2", "build", []pr{{Number: 8, Title: "feat: x", Mergeable: "UNKNOWN", Checks: running.Checks}}},
-		{"a green PR that changes the CI workflow: merge it", goal, 1, []bead{blocked}, nil, "merge #7", "ship", []pr{gatePR}},
-		{"a green PR that changes the CI workflow, then one failing CI: merge it first", goal, 1, []bead{ready}, []bead{ready}, "merge #7", "ship", []pr{gatePR, failing}},
-		{"the same bead once its PR is gone: back to build", goal, 1, []bead{blocked}, nil, "blocked", "build", nil},
-		{"a green PR whose findings all have replies: merge", goal, 1, []bead{blocked}, nil, "merge #9", "ship", []pr{{Number: 9, Title: "feat: x", Checks: green, Threads: []thread{answered}}}},
-		{"a green PR with a finding unanswered: answer it", goal, 1, []bead{blocked}, nil, "answer the findings on #9", "test", []pr{{Number: 9, Title: "feat: x", Checks: green, Threads: []thread{answered, unanswered}}}},
+		{"no stage, one bead ready", goal, 3, []bead{ready}, []bead{ready}, "start e.2", "build", nil, nil},
+		{"goal written, still discover", goal, 0, nil, nil, "break the epic into beads", "plan", nil, nil},
+		{"no goal", bead{}, 0, nil, nil, "write the epic's goal", "discover", nil, nil},
+		{"no beads", goal, 0, nil, nil, "break the epic into beads", "plan", nil, nil},
+		{"finish claimed first", goal, 2, []bead{claimed, ready}, []bead{ready}, "continue e.1", "build", nil, nil},
+		{"start ready", goal, 2, []bead{ask, ready}, []bead{ask, ready}, "start e.2", "build", nil, nil},
+		{"ask dk", goal, 2, []bead{blocked, ask}, []bead{ask}, "ask dk e.4", "plan", nil, nil},
+		{"blocked", goal, 1, []bead{blocked}, nil, "blocked", "build", nil, nil},
+		{"blocked and deferred", goal, 2, []bead{blocked, sooner}, nil, "blocked", "build", nil, nil},
+		{"all deferred, none dated", goal, 6, []bead{iced}, nil, "its open beads are all deferred: check", "learn", nil, nil},
+		{"all deferred, one dated: learn, not wait", goal, 6, []bead{sooner}, nil, "check", "learn", nil, nil},
+		{"all closed, no Spec: line", goal, 3, nil, nil, "check the epic against its goal, open its requirements as a PR to SPEC.md for dk when SPEC.md does not hold them yet, then close it", "learn", nil, nil},
+		{"the claimed bead's PR waits on CI: wait, not continue it", goal, 2, []bead{claimed}, nil, "wait for CI on #8", "build", []pr{{Number: 8, Title: "feat: x", Branch: "e.1-a", Checks: running.Checks}}, nil},
+		{"a PR GitHub has not judged, CI running: the bead", goal, 1, []bead{ready}, []bead{ready}, "start e.2", "build", []pr{{Number: 8, Title: "feat: x", Mergeable: "UNKNOWN", Checks: running.Checks}}, nil},
+		{"a green PR that changes the CI workflow: merge it", goal, 1, []bead{blocked}, nil, "merge #7", "ship", []pr{gatePR}, nil},
+		{"a green PR that changes the CI workflow, then one failing CI: merge it first", goal, 1, []bead{ready}, []bead{ready}, "merge #7", "ship", []pr{gatePR, failing}, nil},
+		{"the same bead once its PR is gone: back to build", goal, 1, []bead{blocked}, nil, "blocked", "build", nil, nil},
+		{"a green PR whose findings all have replies: merge", goal, 1, []bead{blocked}, nil, "merge #9", "ship", []pr{{Number: 9, Title: "feat: x", Checks: green, Threads: []thread{answered}}}, nil},
+		{"a green PR with a finding unanswered: answer it", goal, 1, []bead{blocked}, nil, "answer the findings on #9", "test", []pr{{Number: 9, Title: "feat: x", Checks: green, Threads: []thread{answered, unanswered}}}, nil},
+		{"no epic, a worst measure: write the epic against it", bead{}, 0, nil, nil, "no epic is open; worst measure: size: engine lines, 5491 to 12244  →  write the epic against it (/sdlc:epic)", "plan", nil, &lastReadings{worst: "size: engine lines", then: "5491", now: "12244"}},
+		{"no epic, no readings: give the repo the target", bead{}, 0, nil, nil, "no epic is open; no North Star readings  →  give the repo make northstar-readings", "plan", nil, &lastReadings{none: true}},
+		{"no epic, every reading holds: pick the next goal", bead{}, 0, nil, nil, "no epic is open; every reading holds  →  pick the next goal", "plan", nil, &lastReadings{held: true}},
+		{"no epic, nothing to compare yet: pick the next goal", bead{}, 0, nil, nil, "no epic is open  →  pick the next goal", "plan", nil, &lastReadings{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := state{epic: tt.epic, total: tt.total, open: tt.open, ready: tt.ready, prs: tt.prs}
-			got := nextStep(s, true, work{branch: "main"})
-			if !strings.Contains(got.do, tt.want) || got.stage != tt.serves || got.why == "" {
+			if tt.star != nil {
+				s.star = *tt.star
+			}
+			got := nextStep(s, tt.star == nil, work{branch: "main"})
+			if !strings.Contains(got.why+"  →  "+got.do, tt.want) || got.stage != tt.serves || got.why == "" {
 				t.Errorf("next = %+v, want it to contain %q, serve %s and say why", got, tt.want, tt.serves)
 			}
 		})
@@ -191,13 +199,6 @@ esac`)
 		if got := nextStep(s, true, w); got != before {
 			t.Errorf("%s: got %+v, want %+v", name, got, before)
 		}
-	}
-}
-
-// With no epic open, the step is to pick the next goal, at any size of code.
-func TestStarStep(t *testing.T) {
-	if got := starStep().do; got != "pick the next goal" {
-		t.Errorf("got %q", got)
 	}
 }
 

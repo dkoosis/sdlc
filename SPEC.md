@@ -12,7 +12,7 @@ An SDLC is a state machine with a goal. At the start of every session, an agent 
 
 - A pipeline. Work moves back as well as forward (R3).
 - A report that decides or acts. It proposes; the agent and dk decide (R8).
-- Loops for the project and for the single bead. Projects, epics and beads each have a goal, shaping, a breakdown, a build and a check, but we build for the epic first and extend up or down only when use shows the need.
+- Loops for the single bead. A bead has a goal, shaping, a breakdown, a build and a check, as an epic does, but we build for the epic first and extend down only when use shows the need.
 - Carrying sdlc-old over whole. A piece comes across only when it earns its place.
 - False precision in alignment (R10).
 
@@ -145,7 +145,7 @@ So that: "dk's attention": each session starts from the goal, the state and the 
 
 Check: `TestBanner`, `TestScenarioPluginsGoLiveOnMerge`, `TestNoRemote`, `TestLastRecap` and `TestBannerRecapWithoutEpic`; the tests run with no model and no network. Its code health is not in the report yet (Q2).
 
-**R8.** The report MUST propose one next step, with the facts the rule matched and the stage it serves, on one line (R52). It MUST NOT take the step: the agent and dk decide. It MAY close the beads of merged PRs and refresh plugins, and at session start (`--hook`) only, start the weekly digest of rule changes for dk's review queue (R12). Only `sdlc sweep` takes steps without them, and only the ones the report names (R18).
+**R8.** The report MUST propose one next step, with the facts the rule matched and the stage it serves, on one line (R52). It MUST NOT take the step: the agent and dk decide. It MAY close the beads of merged PRs and refresh plugins, and at session start (`--hook`) only, start the weekly digest of rule changes for dk's review queue (R12). Only `sdlc sweep` takes steps without them, and only the ones the report names (R18), and `sdlc health` one: each week it starts a tournament on a repo's worst North Star measure (epic sdlc-h97f). With no epic open, the step names that measure and its two readings from the last health run in the readings ledger (R62), and says to write the epic against it; with no readings for the repo, to give it `make northstar-readings`.
 
 So that: "dk's attention": the report proposes and the agent and dk decide, and each rule change reaches dk once.
 

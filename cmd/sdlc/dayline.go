@@ -51,19 +51,7 @@ func (h Health) dayLine(out, errOut io.Writer) int {
 	}
 	rows, rowsErr := readTournaments()
 	for _, repo := range slices.Sorted(maps.Keys(ledger)) {
-		now, earlier := []ledgerReading{}, []ledgerReading{}
-		for _, r := range ledger[repo] {
-			switch {
-			case r.run.Equal(last):
-				if i := slices.IndexFunc(now, func(n ledgerReading) bool { return n.name == r.name }); i >= 0 {
-					now[i] = r // a second run that day: its reading stands
-				} else {
-					now = append(now, r)
-				}
-			case r.run.Before(last):
-				earlier = append(earlier, r)
-			}
-		}
+		now, earlier := splitRun(ledger[repo], last)
 		if len(now) == 0 {
 			continue // the last run did not read it
 		}

@@ -18,9 +18,10 @@ type state struct {
 	elsewhere   []pr // the open PRs in other repos that close a bead (elsewherePRs)
 	benched     map[string]bool
 	red         string
-	me          string // the bd actor this session claims as (actor)
-	noStar      bool   // the repo has no North Star nug (northStar found none, or only its page's ★)
-	draft       *bead  // the open bead asking dk to weigh in on a drafted North Star (draftBead), or nil
+	me          string       // the bd actor this session claims as (actor)
+	noStar      bool         // the repo has no North Star nug (northStar found none, or only its page's ★)
+	draft       *bead        // the open bead asking dk to weigh in on a drafted North Star (draftBead), or nil
+	star        lastReadings // the last health run's readings of the repo, read only with no epic open (repoStar)
 }
 
 // counts is the epic's beads by where they stand: merged (closed), in
@@ -91,7 +92,7 @@ func nextStep(s state, found bool, w work) step {
 		return n
 	}
 	if !found {
-		return starStep()
+		return starStep(s.star)
 	}
 	return s.next()
 }
@@ -122,9 +123,21 @@ func draftStep(s state) (step, bool) {
 	return step{}, false
 }
 
-// starStep is the step with no epic open: the skill that picks the next goal.
-func starStep() step {
-	return step{stage: stagePlan, do: "pick the next goal", why: "no epic is open", skill: "sdlc:epic"}
+// starStep is the step with no epic open, from the last health run's
+// readings of the repo (R8): write the epic against its worst measure;
+// with no readings, give the repo make northstar-readings; else pick the
+// next goal.
+func starStep(r lastReadings) step {
+	s := step{stage: stagePlan, do: "pick the next goal", why: "no epic is open", skill: "sdlc:epic"}
+	switch {
+	case r.none:
+		s.why, s.do, s.skill = s.why+"; no North Star readings", "give the repo make northstar-readings", ""
+	case r.worst != "":
+		s.why, s.do = s.why+"; worst measure: "+r.worst+", "+r.then+" to "+r.now, "write the epic against it (/sdlc:epic)"
+	case r.held:
+		s.why += "; every reading holds"
+	}
+	return s
 }
 
 // next is the one step toward closing the epic, one exit rule per stage of
