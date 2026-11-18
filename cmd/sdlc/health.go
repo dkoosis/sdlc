@@ -20,17 +20,18 @@ import (
 // judgment reviews run where main's code moved, and their findings land as
 // beads the sweep can build. A repo that did not change costs nothing.
 type Health struct {
-	Root       string  `default:"~/Projects" type:"path" help:"The folder whose */* git repos are reviewed; a *-wt* folder is a worktree copy, not reviewed, and removed once its work is on GitHub."`
-	Days       int     `default:"7" help:"How many days of main's history count."`
-	Lines      int     `default:"100" help:"The fewest code lines changed on main in --days for a repo to be reviewed. Only non-test Go source counts: not tests, config, scripts, docs/, .beads/, testdata/, generated files, or the commits of bots and of chore, ci, build, docs, style and test."`
-	Dollars    float64 `default:"30" help:"The most the whole run may spend, in dollars: it stops before a review when less than $1 is left."`
-	RunDollars float64 `default:"5" help:"The most one review may spend, in dollars."`
-	Arete      float64 `name:"arete-dollars" default:"10" help:"The most one arete review, run once per 28 days a repo, may spend, in dollars."`
-	Bruce      float64 `name:"bruce-dollars" default:"10" help:"The most Bruce, started on a repo's health epic when it holds a bead to build, may spend, in dollars: reviews stop at --dollars less this and less one builder's $5 cap, so he starts and his sweep's builders may spend what is left once his is kept, at least one builder's cap."`
-	Minutes    float64 `default:"30" help:"The longest one review may run, in minutes."`
-	GoReleases string  `name:"go-releases" default:"https://go.dev/dl/?mode=json" help:"Where the newest stable Go is read, for the weekly stay-current bump."`
-	Loops      bool    `help:"Run only the loop check, which stops each loop an agent left waiting on a finished job, in a closed session or repeating a newer loop (launchd runs it every 15 min), and nothing else."`
-	DryRun     bool    `help:"Say which repos are active, what would run in each and where Bruce would start, and what clutter would be cleared and kept, and run no review, remove nothing and file nothing. It still fetches origin, so main is current."`
+	Root            string        `default:"~/Projects" type:"path" help:"The folder whose */* git repos are reviewed; a *-wt* folder is a worktree copy, not reviewed, and removed once its work is on GitHub."`
+	Days            int           `default:"7" help:"How many days of main's history count."`
+	Lines           int           `default:"100" help:"The fewest code lines changed on main in --days for a repo to be reviewed. Only non-test Go source counts: not tests, config, scripts, docs/, .beads/, testdata/, generated files, or the commits of bots and of chore, ci, build, docs, style and test."`
+	Dollars         float64       `default:"30" help:"The most the whole run may spend, in dollars: it stops before a review when less than $1 is left."`
+	RunDollars      float64       `default:"5" help:"The most one review may spend, in dollars."`
+	Arete           float64       `name:"arete-dollars" default:"10" help:"The most one arete review, run once per 28 days a repo, may spend, in dollars."`
+	Bruce           float64       `name:"bruce-dollars" default:"10" help:"The most Bruce, started on a repo's health epic when it holds a bead to build, may spend, in dollars: reviews stop at --dollars less this and less one builder's $5 cap, so he starts and his sweep's builders may spend what is left once his is kept, at least one builder's cap."`
+	Minutes         float64       `default:"30" help:"The longest one review may run, in minutes."`
+	GoReleases      string        `name:"go-releases" default:"https://go.dev/dl/?mode=json" help:"Where the newest stable Go is read, for the weekly stay-current bump."`
+	Loops           bool          `help:"Run only the loop check, which stops each loop an agent left waiting on a finished job, in a closed session or repeating a newer loop (launchd runs it every 15 min), and nothing else."`
+	ReadingsTimeout time.Duration `name:"readings-timeout" default:"3m" hidden:"" help:"How long make northstar-readings may run in a repo: sdlc's own took 78s on 2026-11-18."`
+	DryRun          bool          `help:"Say which repos are active, what would run in each and where Bruce would start, and what clutter would be cleared and kept, and read each repo's North Star but keep no reading, and run no review, remove nothing and file nothing. It still fetches origin, so main is current."`
 
 	fetched map[string]fetched // each repo's fetch this run, by its dir
 }
@@ -145,9 +146,11 @@ func (h Health) run(ctx context.Context, out io.Writer) error {
 		}
 		return err
 	}
-	// The checks, in order: clutter, the weekly reviews, arete, stay current.
-	// Bruce starts after them all, so he builds what every review filed.
+	// The checks, in order: clutter, the North Star readings, the weekly
+	// reviews, arete, stay current. Bruce starts after them all, so he builds
+	// what every review filed.
 	h.clutter(ctx, out, start)
+	h.northStar(ctx, out, start)
 	weeks, state := h.active(ctx, out, start), readHealthState(h.DryRun)
 	var reviewed []repoWeek
 	lintbrush, stop, spent, most := "", "", 0.0, 0.0

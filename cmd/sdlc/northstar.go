@@ -187,7 +187,7 @@ func window(at, now time.Time) int {
 func valueMeasure(s sessions, closed []bead, now time.Time) measure {
 	m := measure{name: "throughput, dk's attention and cost", readings: [3]starReading{
 		{name: "throughput", why: "no session time in the last 30 days", direction: "up", source: "bd closed beads"},
-		{name: "cost", why: "no notional dollar or closed bead in the last 30 days", direction: "down", source: "Claude Code transcripts and bd closed beads"},
+		{name: "cost", why: "no notional dollar or closed bead in the last 30 days", direction: dirDown, source: "Claude Code transcripts and bd closed beads"},
 	}}
 	var hours, dollars [2]float64
 	var beads [2]int
@@ -283,7 +283,7 @@ func valueMeasure(s sessions, closed []bead, now time.Time) measure {
 // never a question's or a reply's text (NFR-11).
 func asksMeasure(s sessions, now time.Time) measure {
 	m := measure{name: "dk's attention: replies that only confirmed", readings: [3]starReading{
-		{name: "dk's attention: replies that only confirmed (%)", why: "no reply of dk's in the last 30 days", direction: "down", source: "Claude Code transcripts"},
+		{name: "dk's attention: replies that only confirmed (%)", why: "no reply of dk's in the last 30 days", direction: dirDown, source: "Claude Code transcripts"},
 	}}
 	var replies, unneeded [2]int
 	for i := range s.ts {
