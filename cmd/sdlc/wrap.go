@@ -1,9 +1,7 @@
 package main
 
 import (
-	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -152,8 +150,8 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 func stillRunning(ctx context.Context, root string) string {
 	var out strings.Builder
 	who := func(pid int) string { return fmt.Sprintf("(pid %d, %s)", pid, hm(elapsed(ctx, pid))) }
-	var p progress
-	if common, _ := commonDir(ctx); readJSON(sweepStatus(common), &p) == nil && p.Ended == nil && p.PID > 0 && alive(p.PID) {
+	common, _ := commonDir(ctx)
+	if p, ok := sweepRunning(common); ok {
 		on := ""
 		if d := p.Doing; d != nil {
 			t, _ := time.Parse(time.RFC3339, d.Since)
@@ -341,142 +339,6 @@ func sessionStart(f string) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-// cleanUp runs, where loto is installed, loto doctor -repair, then tidy on
-// the checkout, and returns what they removed and the work kept that is not
-// on GitHub. The repair goes first, so a dead session's stale lock does not
-// read as a peer. While loto shows another session holding the repo, tidy
-// keeps every worktree and the checked-out branch: the peer may be in one.
-// Otherwise it keeps each worktree loto check --worktree says a live session
-// is in, or cannot place, and a subagent's (branch worktree-agent-*) touched
-// in the last day: no record names a subagent's path, so loto cannot see it.
-// With loto missing, or a check that errors, it keeps the
-// worktree and says why.
-func cleanUp(ctx context.Context, unattended, fetch bool) (removed, unsaved []string, err error) {
-	common, err := commonDir(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	_, lerr := exec.LookPath("loto")
-	var peer string
-	var held []string // worktrees kept because loto cannot say they are free
-	var rerr error
-	if lerr == nil {
-		repair, err := exec.CommandContext(ctx, "loto", "doctor", "-repair").CombinedOutput()
-		if err != nil {
-			msg := oneLine(string(repair))
-			rerr = fmt.Errorf("loto doctor -repair: %w %s", err, msg)
-		} else {
-			removed = doctorRemoved(string(repair))
-		}
-		status, serr := command(ctx, "loto", "status")
-		if serr != nil {
-			return removed, nil, errors.Join(rerr, fmt.Errorf("tidy refused: loto status: %w", serr))
-		}
-		if h := otherHolder(status); h != "" {
-			peer = "no worktree: loto shows another session holding the repo: " + h
-		}
-	}
-	tidied, unsaved, err := tidy(ctx, filepath.Dir(common), func(b, state string) ([]string, error) {
-		heads, err := command(ctx, "gh", "pr", "list", "--head", b, "--state", state, "--json", "headRefOid", "--jq", ".[].headRefOid")
-		return strings.Fields(heads), err
-	}, unattended || peer != "", func(wt, branch string) bool {
-		if lerr != nil {
-			if len(held) == 0 {
-				held = append(held, "every worktree: loto is missing")
-			}
-			return true
-		}
-		if peer != "" {
-			return true
-		}
-		name := cmp.Or(branch, wt)
-		if strings.HasPrefix(branch, "worktree-agent-") && !idle(ctx, wt) {
-			held = append(held, fmt.Sprintf("worktree %s: a subagent's, touched in the last day", name))
-			return true
-		}
-		if _, err := command(ctx, "loto", "check", "--worktree", wt); err != nil {
-			held = append(held, fmt.Sprintf("worktree %s: %v", name, err))
-			return true
-		}
-		return false
-	}, fetch)
-	removed = append(removed, tidied...)
-	unsaved = append(unsaved, held...)
-	if peer != "" {
-		removed = append(removed, peer)
-	}
-	return removed, unsaved, errors.Join(err, rerr)
-}
-
-// idle reports whether no git command has touched worktree wt's index in
-// the last day.
-func idle(ctx context.Context, wt string) bool {
-	index, err := command(ctx, "git", "-C", wt, "rev-parse", "--path-format=absolute", "--git-path", "index")
-	if err != nil {
-		return false
-	}
-	fi, err := os.Stat(index)
-	return err == nil && fi != nil && time.Since(fi.ModTime()) > 24*time.Hour
-}
-
-// doctorRemoved names each lock and worktree stamp loto doctor -repair
-// reclaimed, read from the report it prints: a stale lock row is reclaimed
-// when the report says repaired, a stale stamp only when it says the stamps
-// were repaired too.
-func doctorRemoved(report string) []string {
-	var locks, stamps []string
-	var repaired, stampsRepaired bool
-	for line := range strings.SplitSeq(report, "\n") {
-		f := strings.Fields(line)
-		if len(f) < 2 {
-			continue
-		}
-		switch f[1] {
-		case "stale":
-			if p, ok := between(line, " target=", " owner="); ok {
-				locks = append(locks, "lock "+p)
-			}
-		case "stale_worktree_stamp":
-			if p, ok := between(line, " old=", " locks="); ok {
-				stamps = append(stamps, "stamp "+p)
-			}
-		case "repaired":
-			repaired = true
-		case "repaired-worktree-stamps":
-			stampsRepaired = true
-		}
-	}
-	if !repaired {
-		return nil
-	}
-	if !stampsRepaired {
-		stamps = nil
-	}
-	return append(locks, stamps...)
-}
-
-// between is the part of line after from and before the last to: loto
-// prints paths unquoted, so a path may hold spaces.
-func between(line, from, to string) (string, bool) {
-	_, rest, ok := strings.Cut(line, from)
-	if i := strings.LastIndex(rest, to); ok && i > 0 {
-		return rest[:i], true
-	}
-	return "", false
-}
-
-// otherHolder is the first lock or claim in loto status held by another
-// session, or "" when there is none.
-func otherHolder(status string) string {
-	for line := range strings.Lines(status) {
-		f := strings.Fields(line)
-		if slices.ContainsFunc(f, func(s string) bool { return strings.HasPrefix(s, "owner=") }) && !slices.Contains(f, "self=true") {
-			return strings.Join(f[1:min(3, len(f))], " ")
-		}
-	}
-	return ""
 }
 
 // readGate gathers the gate from bd, git and GitHub.
