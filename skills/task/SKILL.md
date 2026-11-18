@@ -25,6 +25,13 @@ Each line becomes one box in the PR, copied word for word, so one line
 says one thing. Why the work matters is said once, in the Goal and its
 North Star line; a criterion says what to check and stops.
 
+A criterion names what this bead alone makes true. `sdlc ship` runs `make
+check` on every branch and CI runs it again, so that the build and its
+tests pass is already proven for every bead. The proof a criterion asks
+for is the test this work adds, or the one that pins the behaviour it
+moves: "TestLastRecap passes unchanged" costs the builder seconds, where a
+run of every test costs it ten minutes and holds up each bead behind it.
+
 A few lines keep a fixed form, because a tool reads them or because
 leaving them out has gone wrong before:
 
