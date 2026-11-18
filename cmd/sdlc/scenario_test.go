@@ -197,7 +197,7 @@ func newWorld(t *testing.T) *world {
 	slot(t)
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	w := &world{t: t, dir: dir, work: dir + "/work"}
-	w.env = append(os.Environ(), "WORLD="+dir, "HOME="+dir, "HEAVY_LOCK_DIR="+dir+"/heavy.lock", "PATH="+dir+"/bin:"+os.Getenv("PATH"),
+	w.env = append(slices.DeleteFunc(os.Environ(), func(e string) bool { return strings.HasPrefix(e, "MNEMD_SHOW=") }), "WORLD="+dir, "HOME="+dir, "HEAVY_LOCK_DIR="+dir+"/heavy.lock", "PATH="+dir+"/bin:"+os.Getenv("PATH"),
 		"XDG_STATE_HOME="+dir+"/state", "XDG_CONFIG_HOME="+dir+"/config", "CLAUDE_CONFIG_DIR="+dir+"/claude", "SDLC_VAULT="+dir+"/vault",
 		"NO_COLOR=1", "GIT_CONFIG_GLOBAL="+gitConfig, "GIT_CONFIG_NOSYSTEM=1", "SDLC_HEADLESS=", "CLAUDE_CODE_ENTRYPOINT=cli",
 		"CLAUDE_CODE_SESSION_ID=", "CODEX_THREAD_ID=", // a test names its session; the one running the tests is not it
@@ -1569,7 +1569,7 @@ func (w *world) coldReader(reading, verdict string) {
 	r := marshalOrPanic(reading)
 	v := marshalOrPanic(verdict)
 	w.script("claude", noPlugins+`p=$(cat); case "$p" in
-*"You read a title cold"*) echo x >> "$WORLD/reads"; printf %s "$p" > "$WORLD/reading-prompt"; printf '%s\n' '{"type":"result","total_cost_usd":0.04,"result":`+string(r)+`}';;
+*"You read a title cold"*) echo x >> "$WORLD/reads"; echo "${MNEMD_SHOW-unset}" > "$WORLD/mnemd-show"; printf %s "$p" > "$WORLD/reading-prompt"; printf '%s\n' '{"type":"result","total_cost_usd":0.04,"result":`+string(r)+`}';;
 *"You compare a reading"*) echo x >> "$WORLD/reads"; printf %s "$p" > "$WORLD/verdict-prompt"; printf '%s\n' '{"type":"result","total_cost_usd":0.02,"result":`+string(v)+`}';;
 esac`)
 }
@@ -1594,6 +1594,9 @@ func TestScenarioTitle(t *testing.T) {
 	got, err := w.sdlc("", "title", "--parent", epic, "--goal", goal, title)
 	if err != nil || got != "cold read: $0.06, fable: flagged: it reads as a check, and the goal is a report\n  style note: rule 5: non-builder is made up" {
 		t.Fatalf("flagged: %v\n%s", err, got)
+	}
+	if m, _ := os.ReadFile(w.dir + "/mnemd-show"); string(m) != "off\n" {
+		t.Errorf("the cold reader ran with MNEMD_SHOW=%q, want off: mnemd shows it no nugs", m)
 	}
 	if p, _ := os.ReadFile(w.dir + "/reading-prompt"); !strings.Contains(string(p), "epic: Ship it | title: "+title) || !strings.Contains(string(p), "## Orwell's rules") || strings.Contains(string(p), goal) {
 		t.Errorf("first prompt: %s", p)
@@ -2853,7 +2856,7 @@ func sweepMergesAndBuilds(t *testing.T) {
 	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
 	w.write("gh/pr-view-8", pull(8, ""))
 	w.script("claude", `case "$*" in plugin*--json) echo '[{"id":"sdlc@sdlc","enabled":true},{"id":"boot@cc-plugins","enabled":true},{"id":"off@x","enabled":false}]'; exit;; plugin*) exit;; esac
-`+"echo \"$*\" > \"$WORLD/argv\"\necho \"$SDLC_HEADLESS\" > \"$WORLD/headless\"\necho \"$CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS\" > \"$WORLD/bgwait\"\ncat > \"$WORLD/prompt\"\ngit switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-open\"\n")
+`+"echo \"$*\" > \"$WORLD/argv\"\necho \"$SDLC_HEADLESS\" > \"$WORLD/headless\"\necho \"${MNEMD_SHOW-unset}\" > \"$WORLD/mnemd-show\"\necho \"$CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS\" > \"$WORLD/bgwait\"\ncat > \"$WORLD/prompt\"\ngit switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\ncp \"$WORLD/gh/pr-list-built\" \"$WORLD/gh/pr-list-open\"\n")
 	got, err := w.sdlc("", "sweep", "--builder", "haiku", "--dollars", "1.5")
 	if want := "#5 feat: x: merged\n" + bead + " Build it: building, limit 1h30m0s\n" + bead + " Build it: haiku: shipped as #8\n#8 feat: x: merged\nno bead left to build"; err != nil || got != want {
 		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
@@ -2874,6 +2877,9 @@ func sweepMergesAndBuilds(t *testing.T) {
 	// and no banner
 	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), `--strict-mcp-config --settings {"enabledPlugins":{"boot@cc-plugins":false}}`) {
 		t.Errorf("the builder was not started without the plugins it does not use: %s", a)
+	}
+	if m, _ := os.ReadFile(w.dir + "/mnemd-show"); string(m) != "unset\n" {
+		t.Errorf("a builder uses its nugs, so it runs without MNEMD_SHOW, got %q", m)
 	}
 	if h, _ := os.ReadFile(w.dir + "/bgwait"); string(h) != "0\n" {
 		t.Errorf("a builder's background ship must outlive claude -p's wait, so the ceiling is 0, got %q", h)
