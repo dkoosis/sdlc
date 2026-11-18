@@ -1,0 +1,434 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// The states a scored variant ends in, beside "unscored: <why>" and
+// "unshipped: <why>"; the row keeps them, so it records who won (R64).
+const (
+	vWon     = "won"
+	vLost    = "lost"
+	vDropped = "dropped: changed the scorer"
+)
+
+// stopped reports whether each of r's builders has stopped: none waits or builds.
+func (r tRow) stopped() bool {
+	return !slices.ContainsFunc(r.variants, func(v tVariant) bool { return v.state == vPending || v.state == vBuilding })
+}
+
+// testBench is a measure's test bench as the readings at a commit name it.
+type testBench struct{ measure, direction, command string }
+
+// benchesAt is each test bench the readings printed in tree name, not
+// marked broken, and the index of measure's among them, -1 when it has none.
+func (h Health) benchesAt(ctx context.Context, tree, measure string) ([]testBench, int, error) {
+	run, cancel := context.WithTimeout(ctx, h.ReadingsTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(run, "make", "-s", "northstar-readings")
+	cmd.Dir, cmd.WaitDelay = tree, time.Second
+	raw, err := cmd.Output()
+	if err != nil {
+		return nil, -1, fmt.Errorf("make northstar-readings failed: %w", err)
+	}
+	var bs []testBench
+	at := -1
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		f := strings.Split(line, "\t")
+		if len(f) != readingFields {
+			continue
+		}
+		c := strings.TrimSpace(f[6])
+		if c == "" || strings.HasPrefix(c, "broken") {
+			continue
+		}
+		if f[0] == measure {
+			at = len(bs)
+		}
+		bs = append(bs, testBench{f[0], f[2], c})
+	}
+	return bs, at, nil
+}
+
+// benchRun runs a test bench's command in tree with env added, for at most
+// limit, and is what it printed, or why it failed.
+func benchRun(ctx context.Context, tree, command string, limit time.Duration, env ...string) (string, error) {
+	run, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	cmd := exec.CommandContext(run, "sh", "-c", command) // the repo's own make northstar-readings names it
+	cmd.Dir, cmd.WaitDelay, cmd.Env = tree, time.Second, append(os.Environ(), env...)
+	out, err := cmd.Output()
+	if errors.Is(run.Err(), context.DeadlineExceeded) {
+		return "", fmt.Errorf("it ran past %s", limit)
+	}
+	if err != nil {
+		return "", fmt.Errorf("it failed: %w", err)
+	}
+	return string(out), nil
+}
+
+// scoreNumber is the last number in a test bench's output.
+var scoreNumber = regexp.MustCompile(`-?[0-9]+(\.[0-9]+)?`)
+
+// benchScore is the score a test bench prints in tree, with HELD=1 when held.
+func (h Health) benchScore(ctx context.Context, tree, command string, held bool) (float64, error) {
+	var env []string
+	if held {
+		env = append(env, "HELD=1")
+	}
+	out, err := benchRun(ctx, tree, command, h.BenchLimit, env...)
+	if err != nil {
+		return 0, err
+	}
+	all := scoreNumber.FindAllString(out, -1)
+	if len(all) == 0 {
+		return 0, errors.New("it printed no number")
+	}
+	return strconv.ParseFloat(all[len(all)-1], 64)
+}
+
+// benchPaths is each path a test bench's command, its scorer or its cases
+// live in, as BENCH_PATHS=1 makes it print them in tree.
+func (h Health) benchPaths(ctx context.Context, tree, command string) ([]string, error) {
+	out, err := benchRun(ctx, tree, command, h.BenchLimit, "BENCH_PATHS=1")
+	if err != nil {
+		return nil, err
+	}
+	return strings.Fields(out), nil
+}
+
+// heldPath is the path of the held-back cases, as HELD_PATH=1 makes the
+// test bench print it in tree, "" when it prints none.
+func (h Health) heldPath(ctx context.Context, tree, command string) (string, error) {
+	out, err := benchRun(ctx, tree, command, h.BenchLimit, "HELD_PATH=1")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// heldAt is the held-back cases' path of measure's test bench in tree, ""
+// when the readings there name no bench for it.
+func (h Health) heldAt(ctx context.Context, tree, measure string) (string, error) {
+	benches, at, err := h.benchesAt(ctx, tree, measure)
+	if err != nil || at < 0 {
+		return "", err
+	}
+	return h.heldPath(ctx, tree, benches[at].command)
+}
+
+// denyHeld is settings with reads of held, a path in tree, denied, so a
+// builder never sees the held-back cases it is scored on (R64).
+func denyHeld(settings, tree, held string) (string, error) {
+	if held == "" {
+		return settings, nil
+	}
+	if !filepath.IsAbs(held) {
+		held = filepath.Join(tree, held)
+	}
+	var s map[string]any
+	if err := json.Unmarshal([]byte(settings), &s); err != nil {
+		return "", err
+	}
+	// a leading // is a path from the filesystem's root
+	s["permissions"] = map[string]any{"deny": []string{"Read(/" + held + ")", "Read(/" + held + "/**)"}}
+	out, err := json.Marshal(s)
+	return string(out), err
+}
+
+// scored is one entrant's scores: plain and held back, then why it has none
+// or why it cannot win.
+type scored struct {
+	plain, held float64
+	why         string // unscored, dropped or failed: no scores
+	harm        string // a score on another bench against its direction
+}
+
+// scoreTournament scores each built variant of tournament rows[i] and the
+// control, a worktree of its starting commit, on the test bench the
+// readings at that commit name, plain and held back; ships the best held
+// back that beats the control's and harms no other measure's plain score;
+// writes the measurement on the epic, and only then closes and deletes the
+// rest (R64). A control it cannot score leaves the tournament running, for
+// next week's run.
+func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i int, start time.Time) string {
+	r := &rows[i]
+	notScored := func(why string) string {
+		return fmt.Sprintf("North Star: tournament %s not scored: %s.", r.epic, why)
+	}
+	control := filepath.Join(dir, ".claude", "worktrees", r.epic+"-control")
+	_, _ = commandIn(ctx, dir, "git", "worktree", "remove", "--force", control) // one a crashed run left
+	if _, err := commandIn(ctx, dir, "git", "worktree", "add", "-q", "--detach", control, r.commit); err != nil {
+		return notScored("the control's worktree was not made: " + err.Error())
+	}
+	defer func() { _, _ = commandIn(ctx, dir, "git", "worktree", "remove", "--force", control) }()
+	benches, at, err := h.benchesAt(ctx, control, r.measure)
+	switch {
+	case err != nil:
+		return notScored("the readings at " + r.commit[:min(7, len(r.commit))] + " cannot be read: " + err.Error())
+	case at < 0:
+		return notScored("the readings at " + r.commit[:min(7, len(r.commit))] + " name no test bench for " + r.measure)
+	}
+	b := benches[at]
+	guarded, err := h.benchPaths(ctx, control, b.command)
+	if err != nil {
+		return notScored("the test bench's paths cannot be read: " + err.Error())
+	}
+	var ctl scored
+	if ctl.plain, err = h.benchScore(ctx, control, b.command, false); err == nil {
+		ctl.held, err = h.benchScore(ctx, control, b.command, true)
+	}
+	if err != nil {
+		return notScored("the control: " + err.Error())
+	}
+	all, _ := repoBeads(ctx, dir, true)
+	byID := indexBeads(all)
+	scores := make([]scored, len(r.variants))
+	for k, v := range r.variants {
+		s := &scores[k]
+		tree := filepath.Join(dir, ".claude", "worktrees", v.branch)
+		switch {
+		case v.state != vBuilt:
+			s.why = "unscored: its builder did not finish"
+			if why, ok := strings.CutPrefix(v.state, "failed: "); ok {
+				s.why = "unscored: its builder failed: " + why
+			}
+			continue
+		case !exists(tree):
+			s.why = "unscored: its worktree is gone"
+			continue
+		}
+		changed, err := commandIn(ctx, dir, "git", "diff", "--name-only", r.commit, v.branch)
+		if err != nil {
+			s.why = "unscored: its diff cannot be read: " + err.Error()
+			continue
+		}
+		if touches(changed, guarded) {
+			s.why = vDropped
+			continue
+		}
+		if s.plain, err = h.benchScore(ctx, tree, b.command, false); err == nil {
+			s.held, err = h.benchScore(ctx, tree, b.command, true)
+		}
+		if err != nil {
+			s.why = "unscored: " + err.Error()
+		}
+	}
+	// each variant that beats the control held back is held to the
+	// control's plain score on every other bench
+	others := map[int]float64{} // the control's plain score on bench j
+	for j, o := range benches {
+		if j == at {
+			continue
+		}
+		if v, err := h.benchScore(ctx, control, o.command, false); err == nil { // a bench the control cannot score guards nothing
+			others[j] = v
+		}
+	}
+	win := -1
+	for k, v := range r.variants {
+		s := &scores[k]
+		if s.why != "" || against(b.direction, ctl.held, s.held) >= 0 {
+			continue
+		}
+		tree := filepath.Join(dir, ".claude", "worktrees", v.branch)
+		for j, o := range benches {
+			want, ok := others[j]
+			if !ok {
+				continue
+			}
+			got, err := h.benchScore(ctx, tree, o.command, false)
+			if err != nil {
+				s.harm = fmt.Sprintf("%s was not scored: %v", o.measure, err)
+				break
+			}
+			if against(o.direction, want, got) > 0 {
+				moved := "fell"
+				if got > want {
+					moved = "rose"
+				}
+				s.harm = fmt.Sprintf("%s %s to %s from the control's %s", o.measure, moved, figureText(got), figureText(want))
+				break
+			}
+		}
+		if s.harm == "" && (win < 0 || against(b.direction, scores[win].held, s.held) < 0) {
+			win = k
+		}
+	}
+	shipped, unshipped := "", ""
+	if win >= 0 {
+		v := &r.variants[win]
+		shipped, err = h.shipWinner(ctx, dir, byID[v.bead], v.branch, r, scores[win], ctl)
+		if err != nil {
+			unshipped = err.Error()
+		}
+	}
+	// the comment first: no branch is deleted that it does not name
+	text := measurement(start, *r, b, byID, scores, ctl, win, shipped, unshipped)
+	if _, err := commandIn(ctx, dir, "bd", "comments", "add", r.epic, text); err != nil {
+		for k := range r.variants {
+			r.variants[k].state = stateOf(scores[k], k == win, shipped, unshipped)
+		}
+		line := notScored("its measurement was not written, so no variant is deleted: " + err.Error())
+		if err := writeTournaments(rows); err != nil {
+			line += " Its row was not written: " + err.Error() + "."
+		}
+		return line
+	}
+	for k := range r.variants {
+		v := &r.variants[k]
+		v.state = stateOf(scores[k], k == win, shipped, unshipped)
+		if k == win {
+			continue // its PR, or dk, needs its branch
+		}
+		_, _ = commandIn(ctx, dir, "bd", "close", v.bead, "--reason", "sdlc health: lost tournament "+r.epic)
+		_, _ = commandIn(ctx, dir, "git", "worktree", "remove", "--force", filepath.Join(dir, ".claude", "worktrees", v.branch))
+		_, _ = commandIn(ctx, dir, "git", "branch", "-D", v.branch)
+	}
+	r.state = tClosed
+	var line string
+	switch {
+	case win < 0:
+		line = fmt.Sprintf("North Star: tournament %s on %s: the control won; nothing shipped.", r.epic, r.measure)
+		_, _ = commandIn(ctx, dir, "bd", "close", "--force", r.epic, "--reason", "sdlc health: the control won; nothing shipped")
+	case unshipped != "":
+		line = fmt.Sprintf("North Star: tournament %s on %s: %s won, %s against the control's %s; not shipped: %s.", r.epic, r.measure, letter(win), figureText(scores[win].held), figureText(ctl.held), unshipped)
+	default:
+		line = fmt.Sprintf("North Star: tournament %s on %s: %s won, %s against the control's %s; shipped %s.", r.epic, r.measure, letter(win), figureText(scores[win].held), figureText(ctl.held), shipped)
+	}
+	if err := writeTournaments(rows); err != nil {
+		line += " Its row was not written: " + err.Error() + "."
+	}
+	return line
+}
+
+// stateOf is the state the row keeps for a scored variant.
+func stateOf(s scored, won bool, shipped, unshipped string) string {
+	switch {
+	case won && unshipped != "":
+		return "unshipped: " + strings.ReplaceAll(unshipped, "\t", " ")
+	case won:
+		return vWon + " " + shipped
+	case s.why != "":
+		return strings.ReplaceAll(s.why, "\t", " ")
+	}
+	return vLost
+}
+
+// touches reports whether a file of changed, one a line, is or lies under one of paths.
+func touches(changed string, paths []string) bool {
+	for f := range strings.Lines(changed) {
+		f = strings.TrimSpace(f)
+		for _, p := range paths {
+			p = strings.TrimSuffix(strings.TrimPrefix(p, "./"), "/")
+			if f != "" && (f == p || strings.HasPrefix(f, p+"/")) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// letter is variant k's letter in the measurement: A, B, …
+func letter(k int) string {
+	const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	if k < len(letters) {
+		return letters[k : k+1]
+	}
+	return strconv.Itoa(k + 1)
+}
+
+// figureText is a score as the measurement prints it.
+func figureText(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
+
+// measurement is the comment the epic carries: each variant, what it
+// changed and its two scores, the control's, who won and what shipped.
+func measurement(start time.Time, r tRow, b testBench, byID map[string]bead, scores []scored, ctl scored, win int, shipped, unshipped string) string {
+	better := "higher"
+	if b.direction == dirDown {
+		better = "lower"
+	}
+	two := func(s scored) string {
+		return figureText(s.plain) + " plain, " + figureText(s.held) + " held back"
+	}
+	var w strings.Builder
+	fmt.Fprintf(&w, "%s measurement, tournament on %s (held-back cases, %s is better). Control: %s.", start.Format(time.DateOnly), r.measure, better, two(ctl))
+	var deleted []string
+	for k, v := range r.variants {
+		s := scores[k]
+		fmt.Fprintf(&w, " %s, %s: ", letter(k), byID[v.bead].Title)
+		switch {
+		case s.why == vDropped:
+			w.WriteString("changed the scorer, dropped.")
+		case s.why != "":
+			w.WriteString(s.why + ".")
+		case k == win:
+			w.WriteString(two(s) + ", wins.")
+		case s.harm != "":
+			w.WriteString(two(s) + ", but " + s.harm + ".")
+		default:
+			w.WriteString(two(s) + ".")
+		}
+		if k != win {
+			deleted = append(deleted, letter(k))
+		}
+	}
+	switch {
+	case win < 0:
+		w.WriteString(" The control won; nothing shipped.")
+	case unshipped != "":
+		fmt.Fprintf(&w, " %s did not ship: %s; its branch is kept.", letter(win), unshipped)
+	default:
+		fmt.Fprintf(&w, " Shipped: %s as %s.", letter(win), shipped)
+	}
+	if len(deleted) > 0 {
+		fmt.Fprintf(&w, " Deleted: %s.", strings.Join(deleted, ", "))
+	}
+	return w.String()
+}
+
+// prNumber finds a PR's number in what sdlc ship printed.
+var prNumber = regexp.MustCompile(`/pull/([0-9]+)`)
+
+// shipWinner ships the winning variant b from its worktree through sdlc
+// ship, as one PR titled by its bead, and is the PR's "#n".
+func (h Health) shipWinner(ctx context.Context, dir string, b bead, branch string, r *tRow, s, ctl scored) (string, error) {
+	tree := filepath.Join(dir, ".claude", "worktrees", branch)
+	var body strings.Builder
+	fmt.Fprintf(&body, "%s\n\nThe winner of sdlc health's tournament %s on %s: %s held back against the control's %s, and %s plain against %s.\n",
+		strings.TrimSpace(b.Description), r.epic, r.measure, figureText(s.held), figureText(ctl.held), figureText(s.plain), figureText(ctl.plain))
+	if cs := acceptance(b); len(cs) > 0 {
+		body.WriteString("\n## Acceptance\n\n")
+		for _, c := range cs {
+			fmt.Fprintf(&body, "- %s\n", c)
+		}
+	}
+	run, cancel := context.WithTimeout(ctx, variantLimit)
+	defer cancel()
+	cmd := exec.CommandContext(run, "sdlc", "ship", "--closes", b.ID, "--title", "feat: "+b.Title) //nolint:gosec // sdlc and its flags are fixed; the id and title are the bead's, passed as arguments, not to a shell
+	cmd.Dir, cmd.WaitDelay, cmd.Stdin = tree, time.Second, strings.NewReader(body.String())
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		last := strings.TrimSpace(tail(strings.TrimSpace(string(out)), 1))
+		if last == "" {
+			last = err.Error()
+		}
+		return "", errors.New(strings.TrimSuffix(strings.TrimPrefix(last, "not shipped: "), "."))
+	}
+	m := prNumber.FindStringSubmatch(string(out))
+	if m == nil {
+		return "", errors.New("sdlc ship printed no PR")
+	}
+	return "#" + m[1], nil
+}

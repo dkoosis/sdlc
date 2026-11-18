@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -13,7 +15,8 @@ import (
 // tournamentClaude stands in for claude: a first bead's run files
 // $WORLD/variants variant beads (3 unless set) under its epic and closes its
 // bead, keeping its prompt; it fails with $WORLD/first.fails. A builder logs
-// the folder it ran in. Each costs $1.
+// the folder it ran in and its settings, and for "variant N" runs
+// $WORLD/variant-N.sh there and commits what it changed. Each costs $1.
 const tournamentClaude = noPlugins + `p=$(cat); epic=$(printf %s "$p" | sed -n 's/^Epic: //p'); first=$(printf %s "$p" | sed -n 's/^First bead: //p')
 if [ -n "$first" ]; then
   printf %s "$p" > "$WORLD/first.prompt"
@@ -23,12 +26,18 @@ if [ -n "$first" ]; then
   bd close "$first" >/dev/null
 else
   echo "$PWD" >> "$WORLD/builds"
+  while [ $# -gt 0 ]; do [ "$1" = --settings ] && printf '%s\n' "$2" >> "$WORLD/settings"; shift; done
+  n=$(printf %s "$p" | sed -n 's/^Build bead [^ ]* (variant \([0-9]*\)).*/\1/p')
+  [ -e "$WORLD/variant-$n.sh" ] && { sh "$WORLD/variant-$n.sh" && git add -A && git commit -qm "variant $n"; }
 fi
 jq -cn '{type:"result",result:"Done.",total_cost_usd:1}'`
 
 // tournamentWorld is a world whose repo projects/dk/app reads its measure
 // offer precision at 40, against 60 on the ledger 30 days ago, with the
-// evidence command cat evidence and the test bench make bench; it holds an
+// evidence command cat evidence and the test bench sh bench.sh, which
+// prints its paths, its held-back cases' path cases/held, and the score in
+// offer.plain or, with HELD=1, offer.held (none committed, so the control
+// cannot be scored until a test commits them); it holds an
 // earlier tournament on that measure, closed with a measurement comment,
 // and a row of another repo's. It returns the world, the root, the repo
 // and a run of sdlc health.
@@ -42,11 +51,13 @@ func tournamentWorld(t *testing.T) (w *world, app, earlier string, health func(a
 	w.must(w.dir, "mkdir", "-p", root+"/dk")
 	w.must(w.dir, "cp", "-R", w.work, app)
 	w.write("projects/dk/app/Makefile", "northstar-readings:\n\t@cat readings\n")
-	w.write("projects/dk/app/readings", "offer precision\t40\tup\t"+days(0)+"\tgit\tcat evidence\tmake bench\n")
+	w.write("projects/dk/app/readings", "offer precision\t40\tup\t"+days(0)+"\tgit\tcat evidence\tsh bench.sh\n")
 	w.write("projects/dk/app/evidence", "case 17: offered a plan dk had closed\n")
+	w.write("projects/dk/app/bench.sh", benchScript)
 	w.must(app, "git", "add", "-A")
 	w.must(app, "git", "commit", "-q", "-m", "readings")
-	w.write("state/sdlc/health/readings.tsv", days(30)+"\t"+app+"\toffer precision\t60\tup\t"+days(30)+"\tgit\tcat evidence\tmake bench\n")
+	w.must(app, "git", "push", "-q", "origin", "main") // a tournament starts from origin/main
+	w.write("state/sdlc/health/readings.tsv", days(30)+"\t"+app+"\toffer precision\t60\tup\t"+days(30)+"\tgit\tcat evidence\tsh bench.sh\n")
 	old := w.must(app, "bd", "create", "Tournament: offer precision, before", "-t", "epic", "--silent")
 	w.must(app, "bd", "comments", "add", old, "measurement: offer precision 38 to 35 on the bench; the variant that cached offers lost")
 	w.must(app, "bd", "close", old)
@@ -64,6 +75,14 @@ func tournamentWorld(t *testing.T) (w *world, app, earlier string, health func(a
 	}
 	return w, app, earlier, health
 }
+
+// benchScript is tournamentWorld's test bench: sh bench.sh [measure].
+const benchScript = `[ -n "$BENCH_PATHS" ] && { echo bench.sh; echo cases/; exit 0; }
+[ -n "$HELD_PATH" ] && { echo cases/held; exit 0; }
+[ -e hook ] && . ./hook
+m=${1:-offer}
+if [ -n "$HELD" ]; then cat "$m.held"; else cat "$m.plain"; fi
+`
 
 // tournamentEpics is the open epics labelled tournament in the repo at dir.
 func tournamentEpics(t *testing.T, w *world, dir string) []bead {
@@ -130,7 +149,12 @@ func TestScenarioHealthStartsTournament(t *testing.T) {
 	if !strings.HasPrefix(string(rows), earlier) || !strings.Contains(string(rows), app+"\t"+epic+"\toffer precision\t") || strings.Count(string(rows), "\tbuilt") != 3 {
 		t.Errorf("the tournament's rows:\n%s", rows)
 	}
-	if out := health(); !strings.Contains(out, "dk/app: North Star: no tournament: "+epic+" on offer precision is still running.\n") || len(tournamentEpics(t, w, app)) != 1 || len(readLines(w.dir+"/builds")) != 3 {
+	// the world commits no score, so the control cannot be scored and the tournament runs on
+	notScored := "dk/app: North Star: tournament " + epic + " not scored: the control: it failed: exit status 1.\n"
+	if !strings.Contains(out, notScored) {
+		t.Errorf("no line %q:\n%s", notScored, out)
+	}
+	if out := health(); !strings.Contains(out, notScored) || len(tournamentEpics(t, w, app)) != 1 || len(readLines(w.dir+"/builds")) != 3 {
 		t.Errorf("a second run started a second tournament, or did not say why not:\n%s", out)
 	}
 	// dk closes the epic in a week whose worst measure names no bench: its worktrees go
@@ -246,5 +270,239 @@ func TestScenarioSweepSkipsVariant(t *testing.T) {
 	w.script("claude", noPlugins+"touch \"$WORLD/built\"\n")
 	if got, _ := w.sdlc("", "sweep"); !strings.HasSuffix(got, "no bead left to build") || exists(w.dir+"/built") {
 		t.Errorf("the sweep built a variant bead:\n%s", got)
+	}
+}
+
+// fakeShip stands in for sdlc ship, which health runs in the winner's
+// worktree: it logs where it ran and its arguments, and prints its PR; it
+// fails with $WORLD/ship.fails. The real ship is its own scenarios'.
+const fakeShip = `cat > "$WORLD/ship.body"; echo "$PWD $*" >> "$WORLD/ships"
+[ -e "$WORLD/ship.fails" ] && { echo "not shipped: make check failed" >&2; exit 1; }
+echo https://github.com/dk/app/pull/1052`
+
+// scoreWorld is tournamentWorld with the control's scores committed: offer
+// precision 0.6 plain and 0.66 held back, and a second measure, vault hit@5,
+// whose bench reads 0.8; sdlc ship is fakeShip, and each "variant N" whose
+// script is given changes the tree with it.
+func scoreWorld(t *testing.T, variants ...string) (w *world, app string, health func(args ...string) string) {
+	t.Helper()
+	w, app, _, health = tournamentWorld(t)
+	w.script("sdlc", fakeShip)
+	w.write("variants", strconv.Itoa(max(3, len(variants))))
+	for i, v := range variants {
+		if v != "" {
+			w.write("variant-"+strconv.Itoa(i+1)+".sh", v)
+		}
+	}
+	w.write("projects/dk/app/readings", "offer precision\t40\tup\t"+days(0)+"\tgit\tcat evidence\tsh bench.sh\nvault hit@5\t0.8\tup\t"+days(0)+"\tgit\t\tsh bench.sh vault\n")
+	w.write("projects/dk/app/offer.plain", "0.6\n")
+	w.write("projects/dk/app/offer.held", "0.66\n")
+	w.write("projects/dk/app/vault.plain", "0.8\n")
+	w.must(app, "git", "add", "-A")
+	w.must(app, "git", "commit", "-q", "-m", "scores")
+	w.must(app, "git", "push", "-q", "origin", "main")
+	return w, app, health
+}
+
+// epicComments is the text of each comment on bead id.
+func epicComments(t *testing.T, w *world, dir, id string) []string {
+	t.Helper()
+	var cs []struct {
+		Text string `json:"text"`
+	}
+	must(t, json.Unmarshal([]byte(w.must(dir, "bd", "comments", id, "--json")), &cs))
+	texts := make([]string, 0, len(cs))
+	for _, c := range cs {
+		texts = append(texts, c.Text)
+	}
+	return texts
+}
+
+// variantsOf is the variant beads under epic, open or closed.
+func variantsOf(t *testing.T, w *world, dir, epic string) map[string]bead {
+	t.Helper()
+	var bs []bead
+	must(t, json.Unmarshal([]byte(w.must(dir, "bd", "list", "--parent", epic, "--label", "variant", "--all", "--json", "--limit", "0")), &bs))
+	byTitle := map[string]bead{}
+	for i := range bs {
+		byTitle[bs[i].Title] = bs[i]
+	}
+	return byTitle
+}
+
+// TestScenarioHealthScoresTournament: once its builders stop, health scores
+// each variant and the control on the test bench of the starting commit,
+// plain and with HELD=1 (R64). The best held back that beats the control
+// and harms no other measure ships as one PR; one that changed the scorer
+// is dropped unscored; one whose held-back score is best but whose vault
+// hit@5 fell does not win; the rest lose, and their branches, worktrees and
+// beads go. The epic carries one measurement comment naming each, and every
+// builder ran under settings that deny reads of the held-back cases. When
+// no variant beats the control, nothing ships.
+func TestScenarioHealthScoresTournament(t *testing.T) {
+	t.Run("a variant wins", func(t *testing.T) {
+		w, app, health := scoreWorld(t,
+			"echo 0.7 > offer.plain; echo 0.74 > offer.held",
+			"echo 0.69 > offer.held",
+			"echo 0.8 > offer.held; echo 0.7 > vault.plain",
+			"echo '# tuned' >> bench.sh; echo 0.99 > offer.held")
+		out := health()
+		epics := tournamentEpics(t, w, app)
+		if len(epics) != 1 {
+			t.Fatalf("want one tournament, got %v:\n%s", epics, out)
+		}
+		epic := epics[0].ID
+		vs := variantsOf(t, w, app, epic)
+		winner := vs["variant 1"]
+		won := regexp.MustCompile(`dk/app: North Star: tournament ` + epic + ` on offer precision: [A-D] won, 0\.74 against the control's 0\.66; shipped #1052\.\n`)
+		if !won.MatchString(out) {
+			t.Errorf("no line saying variant 1 won and shipped:\n%s", out)
+		}
+		comments := epicComments(t, w, app, epic)
+		if len(comments) != 1 {
+			t.Fatalf("want one measurement comment, got %q", comments)
+		}
+		c := comments[0]
+		for _, want := range []string{
+			days(0) + " measurement, tournament on offer precision (held-back cases, higher is better). Control: 0.6 plain, 0.66 held back.",
+			", variant 1: 0.7 plain, 0.74 held back, wins.",
+			", variant 2: 0.6 plain, 0.69 held back.",
+			", variant 3: 0.6 plain, 0.8 held back, but vault hit@5 fell to 0.7 from the control's 0.8.",
+			", variant 4: changed the scorer, dropped.",
+			" as #1052. Deleted: ",
+		} {
+			if !strings.HasPrefix(c, want) && !strings.Contains(c, want) {
+				t.Errorf("the measurement lacks %q:\n%s", want, c)
+			}
+		}
+		ships := readLines(w.dir + "/ships")
+		tree := app + "/.claude/worktrees/" + branchName(winner)
+		if len(ships) != 1 || strings.Join(ships[0], "\t") != tree+" ship --closes "+winner.ID+" --title feat: variant 1" {
+			t.Errorf("want one ship of variant 1 from its worktree, got %v", ships)
+		}
+		for title, b := range vs {
+			gone := !exists(app+"/.claude/worktrees/"+branchName(b)) && w.must(app, "git", "branch", "--list", branchName(b)) == ""
+			if title == "variant 1" {
+				if gone || b.Status == statusClosed {
+					t.Errorf("the winner's branch, worktree or bead is gone: %+v", b)
+				}
+				continue
+			}
+			if !gone || b.Status != statusClosed {
+				t.Errorf("%s's branch or worktree stays, or its bead is open: %+v", title, b)
+			}
+		}
+		trees := readLines(w.dir + "/builds")
+		settings, _ := os.ReadFile(w.dir + "/settings")
+		for _, b := range trees {
+			if !strings.Contains(string(settings), `"Read(/`+b[0]+`/cases/held)"`) {
+				t.Errorf("the builder in %s may read the held-back cases:\n%s", b[0], settings)
+			}
+		}
+		if len(trees) != 4 {
+			t.Errorf("want 4 builders, got %v", trees)
+		}
+		rows, _ := os.ReadFile(w.dir + "/state/sdlc/health/tournaments.tsv")
+		if !strings.Contains(string(rows), "\t"+winner.ID+"\t"+branchName(winner)+"\twon #1052") || !strings.Contains(string(rows), epic+"\toffer precision\t") {
+			t.Errorf("the row does not record who won:\n%s", rows)
+		}
+	})
+	t.Run("the control wins", func(t *testing.T) {
+		w, app, health := scoreWorld(t, "echo 0.5 > offer.held")
+		out := health()
+		epics := tournamentEpics(t, w, app)
+		if len(epics) != 1 {
+			t.Fatalf("want one tournament, got %v:\n%s", epics, out)
+		}
+		epic := epics[0]
+		if want := "dk/app: North Star: tournament " + epic.ID + " on offer precision: the control won; nothing shipped.\n"; !strings.Contains(out, want) {
+			t.Errorf("no line %q:\n%s", want, out)
+		}
+		if exists(w.dir + "/ships") {
+			t.Error("a variant shipped though none beat the control")
+		}
+		for title, b := range variantsOf(t, w, app, epic.ID) {
+			if b.Status != statusClosed || exists(app+"/.claude/worktrees/"+branchName(b)) {
+				t.Errorf("%s is left: %+v", title, b)
+			}
+		}
+		if c := epicComments(t, w, app, epic.ID); len(c) != 1 || !strings.Contains(c[0], "The control won; nothing shipped. Deleted: A, B, C.") {
+			t.Errorf("the measurement: %q", c)
+		}
+	})
+}
+
+// TestScenarioHealthScoresTournamentFailsSafe: a test bench that exits
+// non-zero, prints no number or runs past its limit leaves that variant
+// unscored, with its reason in the measurement, and the others scored; a
+// ship that fails leaves the winner unshipped with its branch kept; a
+// measurement that cannot be written deletes no branch. Each keeps the
+// tournament's row.
+func TestScenarioHealthScoresTournamentFailsSafe(t *testing.T) {
+	winner := "echo 0.74 > offer.held"
+	tests := []struct {
+		name, first string
+		setup       func(w *world)
+		args        []string
+		said        string // in the measurement
+		line        string // after "tournament <epic> "
+	}{
+		{"exits non-zero", "echo 'exit 3' > hook", nil, nil, ", variant 1: unscored: it failed: exit status 3.", "on offer precision: "},
+		{"no number", "echo none > offer.held", nil, nil, ", variant 1: unscored: it printed no number.", "on offer precision: "},
+		{"past its limit", "echo 'sleep 5' > hook", nil, []string{"--bench-limit", "1s"}, ", variant 1: unscored: it ran past 1s.", "on offer precision: "},
+		{"ship fails", "", func(w *world) { w.write("ship.fails", "") }, nil, " did not ship: make check failed; its branch is kept.", "on offer precision: "},
+		// the real bd cannot be made to fail a write on cue
+		{"comment fails", "", func(w *world) {
+			w.script("bd", `case "$*" in "comments add"*measurement*) echo "bd: database is locked" >&2; exit 1;; esac; PATH=${PATH#"$WORLD/bin:"} exec bd "$@"`)
+		}, nil, "", "not scored: its measurement was not written, so no variant is deleted: "},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w, app, health := scoreWorld(t, tt.first, winner)
+			if tt.setup != nil {
+				tt.setup(w)
+			}
+			out := health(tt.args...)
+			epics := tournamentEpics(t, w, app)
+			if len(epics) != 1 {
+				t.Fatalf("want one tournament, got %v:\n%s", epics, out)
+			}
+			epic := epics[0].ID
+			if want := "dk/app: North Star: tournament " + epic + " " + tt.line; !strings.Contains(out, want) {
+				t.Errorf("no line %q:\n%s", want, out)
+			}
+			rows, _ := os.ReadFile(w.dir + "/state/sdlc/health/tournaments.tsv")
+			if !strings.Contains(string(rows), app+"\t"+epic+"\toffer precision\t") {
+				t.Errorf("the tournament's row is gone:\n%s", rows)
+			}
+			vs := variantsOf(t, w, app, epic)
+			if tt.said == "" { // no measurement: every branch stays
+				if c := epicComments(t, w, app, epic); len(c) != 0 {
+					t.Errorf("a measurement was written: %q", c)
+				}
+				for title, b := range vs {
+					if w.must(app, "git", "branch", "--list", branchName(b)) == "" {
+						t.Errorf("%s's branch was deleted with no measurement written", title)
+					}
+				}
+				return
+			}
+			c := epicComments(t, w, app, epic)
+			if len(c) != 1 || !strings.Contains(c[0], tt.said) {
+				t.Errorf("the measurement lacks %q: %q", tt.said, c)
+			}
+			if tt.name == "ship fails" {
+				if !strings.Contains(out, "; not shipped: make check failed.\n") || !strings.Contains(string(rows), "\tunshipped: make check failed") {
+					t.Errorf("the line or row does not say the winner did not ship:\n%s\n%s", out, rows)
+				}
+				if b := vs["variant 2"]; w.must(app, "git", "branch", "--list", branchName(b)) == "" {
+					t.Error("the unshipped winner's branch was deleted")
+				}
+				return
+			}
+			if !strings.Contains(out, " won, 0.74 against the control's 0.66; shipped #1052.\n") || !strings.Contains(c[0], ", variant 2: 0.6 plain, 0.74 held back, wins.") {
+				t.Errorf("the scored variant did not win beside the unscored one:\n%s\n%s", out, c)
+			}
+		})
 	}
 }

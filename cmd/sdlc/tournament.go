@@ -127,6 +127,12 @@ func (h Health) tournament(ctx context.Context, dir string, w *worstReading, sta
 			}
 			return fmt.Sprintf("North Star: tournament %s ended: dk %s its epic, and its worktrees are removed.", r.epic, status)
 		}
+		if r.state == tRunning && r.stopped() { // its builders have stopped: score it, whatever the week's worst
+			if h.DryRun {
+				return fmt.Sprintf("North Star: would score tournament %s.", r.epic)
+			}
+			return h.scoreTournament(ctx, dir, rows, i, start)
+		}
 		if !benched {
 			return ""
 		}
@@ -134,7 +140,7 @@ func (h Health) tournament(ctx context.Context, dir string, w *worstReading, sta
 			if h.DryRun {
 				return fmt.Sprintf("North Star: would start the builders of held tournament %s.", r.epic)
 			}
-			return h.buildVariants(ctx, dir, rows, i, start)
+			return h.buildThenScore(ctx, dir, rows, i, start)
 		}
 		return fmt.Sprintf("North Star: no tournament: %s on %s is still running.", r.epic, r.measure)
 	}
@@ -220,7 +226,17 @@ func (h Health) tournament(ctx context.Context, dir string, w *worstReading, sta
 	if err := writeTournaments(rows); err != nil {
 		return h.closeTournament(ctx, dir, rows, i, "its variants were not kept: "+err.Error())
 	}
-	return h.buildVariants(ctx, dir, rows, i, start)
+	return h.buildThenScore(ctx, dir, rows, i, start)
+}
+
+// buildThenScore builds tournament rows[i]'s variants, and scores them once
+// every builder has stopped (R64); it is a line for each.
+func (h Health) buildThenScore(ctx context.Context, dir string, rows []tRow, i int, start time.Time) string {
+	line := h.buildVariants(ctx, dir, rows, i, start)
+	if rows[i].state == tRunning && rows[i].stopped() {
+		line += "\n" + h.scoreTournament(ctx, dir, rows, i, start)
+	}
+	return line
 }
 
 // fits reports whether n more builders fit this week's tournament spend
@@ -308,6 +324,20 @@ func (h Health) buildVariants(ctx context.Context, dir string, rows []tRow, i in
 		}
 		return held(why)
 	}
+	// the held-back cases' path, read at the starting commit, which no builder may read
+	var tree0 string
+	for _, t := range trees {
+		tree0 = t
+		break
+	}
+	heldPath, err := h.heldAt(ctx, tree0, r.measure)
+	if err != nil {
+		for k, tree := range trees {
+			r.variants[k].state = vPending
+			_, _ = commandIn(ctx, dir, "git", "worktree", "remove", "--force", tree)
+		}
+		return held("the held-back cases' path cannot be read: " + err.Error())
+	}
 	r.state = tRunning
 	if err := writeTournaments(rows); err != nil { // no builder starts without its row
 		for _, t := range made {
@@ -323,8 +353,12 @@ func (h Health) buildVariants(ctx context.Context, dir string, rows []tRow, i in
 		wg.Go(func() {
 			run, cancel := context.WithTimeout(ctx, variantLimit)
 			defer cancel()
-			ran, err := runLogged(run, tree, healthLog(filepath.Base(filepath.Dir(dir))+"-"+filepath.Base(dir)+"-"+v.bead),
-				claudeArgv(settings, reviewDefault, builderDollars, bypass...), variantPrompt(byID[v.bead], terms), io.Discard, nil)
+			var ran ran
+			denied, err := denyHeld(settings, tree, heldPath)
+			if err == nil {
+				ran, err = runLogged(run, tree, healthLog(filepath.Base(filepath.Dir(dir))+"-"+filepath.Base(dir)+"-"+v.bead),
+					claudeArgv(denied, reviewDefault, builderDollars, bypass...), variantPrompt(byID[v.bead], terms), io.Discard, nil)
+			}
 			if err == nil {
 				err = ran.err
 			}

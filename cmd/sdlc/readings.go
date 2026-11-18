@@ -49,8 +49,10 @@ func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
 	for _, dir := range repos {
 		line, worst := h.repoNorthStar(ctx, dir, start, ledger, bad)
 		h.say(out, start, dir, line)
-		if line := h.tournament(ctx, dir, worst, start); line != "" {
-			h.say(out, start, dir, line)
+		if lines := h.tournament(ctx, dir, worst, start); lines != "" {
+			for line := range strings.SplitSeq(lines, "\n") {
+				h.say(out, start, dir, line)
+			}
 		}
 	}
 }
