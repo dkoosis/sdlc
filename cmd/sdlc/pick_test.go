@@ -31,7 +31,7 @@ func TestPickBeadStandalone(t *testing.T) {
 	if !ok || got.ID != "s-1" {
 		t.Fatalf("got %q %v, want s-1", got.ID, ok)
 	}
-	// a PR in this repo is one awaitCI can wait on; another repo's is not
+	// a PR in this repo is one awaitPRs can wait on; another repo's is not
 	_, ok, skipped := pickBead(st, []bead{inPR, away, alone}, prs, map[string]bool{"s-1": true}, nil)
 	want := []item{{Kind: "bead", ID: "e.1", Outcome: "left", Why: "waits on dk"}, {Kind: "bead", ID: "s-2", Title: "shipped", Outcome: "left", Why: "in PR #7", PR: 7}, {Kind: "bead", ID: "s-3", Title: "shipped there", Outcome: "left", Why: "in PR other#4"}}
 	if ok || !slices.Equal(skipped, want) {
@@ -102,7 +102,7 @@ func TestPickBeadOnePerEpic(t *testing.T) {
 		busy bead
 		prs  []pr
 		why  string
-		pr   int // the PR awaitCI waits on, in this repo alone
+		pr   int // the PR awaitPRs waits on, in this repo alone
 	}{
 		{bead{ID: "e.3", Parent: "e", Status: "in_progress"}, nil, "its epic has e.3 in progress", 0},
 		{bead{ID: "e.3", Parent: "e", Status: "open"}, []pr{{Number: 9, Title: "e.3 done"}}, "its epic has e.3 in PR #9", 9},
