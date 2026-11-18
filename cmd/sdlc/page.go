@@ -408,7 +408,7 @@ func nextLines(ctx context.Context, vault string) string {
 // folder under archive/ or inquiries/ or a dot-folder, by mnemd's rule
 // (subjectPages), which sdlc may not import.
 func subjectFolders(vault string) []string {
-	var folders []string
+	folders := []string{} // never nil, so nilaway accepts the callers that index it
 	for _, top := range []string{"projects", "areas"} {
 		base := filepath.Join(vault, top)
 		_ = filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error { // an unreadable folder lists no subject
