@@ -208,17 +208,8 @@ func newEscapes(ctx context.Context, root, since string) string {
 	}
 	after, _ := time.Parse(time.RFC3339, since)
 	now := time.Now().UTC() // before the reads, so a fix merged during them is listed next time
-	var all []pr            // gh lists by when each opened, so the first 50 are --outcomes' prs
-	// without reviews and comments, which only the escaped PRs need and which make the list slow
-	if err := ghJSON(ctx, &all, "pr", "list", "--state", "merged", "--limit", "500", "--json", "number,title,mergedAt,body"); err != nil {
-		return "escapes not read: " + err.Error() + "\n"
-	}
-	var beads []bead
-	if err := bdJSON(ctx, &beads, "list", "--all", "--limit", "0"); err != nil {
-		return "escapes not read: " + err.Error() + "\n"
-	}
-	byID := indexBeads(beads)
-	read, err := readFixes(ctx, bugFixes(all, all[:min(50, len(all))], byID))
+	// gh lists by when each opened, so the first 50 are --outcomes' prs
+	all, blames, _, err := mergedEscapes(ctx, func(all []pr) []pr { return all[:min(50, len(all))] })
 	if err != nil {
 		return "escapes not read: " + err.Error() + "\n"
 	}
@@ -228,7 +219,7 @@ func newEscapes(ctx context.Context, root, since string) string {
 		byNum[p.Number] = *p
 	}
 	var es []escape
-	for _, e := range blamed(all, read) {
+	for _, e := range blames {
 		if byNum[e.fix].MergedAt.After(after) {
 			es = append(es, e)
 		}
