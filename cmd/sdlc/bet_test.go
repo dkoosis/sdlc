@@ -163,7 +163,8 @@ func TestScenarioHealthSettlesBet(t *testing.T) {
 		}
 		out := health()
 		health()
-		if a := asked(); len(a) != 1 || !strings.Contains(strings.Join(a[0].Labels, ","), "needs-dk") {
+		a := asked()
+		if len(a) != 1 || !strings.Contains(strings.Join(a[0].Labels, ","), "needs-dk") {
 			t.Errorf("want one needs-dk bead titled %q, got %+v:\n%s", title, a, out)
 		}
 		if c := epicComments(t, w, app, epic); len(c) != 0 {
@@ -172,7 +173,29 @@ func TestScenarioHealthSettlesBet(t *testing.T) {
 		if row, _ := os.ReadFile(bets); !strings.Contains(string(row), "\tneeds-dk ") || len(revertBeads(t, w, app)) != 0 {
 			t.Errorf("the row:\n%s", row)
 		}
+		if len(a) != 1 {
+			return
+		}
+		// dk answers: the bet is set aside, and no longer holds the repo's tournaments
+		w.must(app, "bd", "close", a[0].ID)
+		if out := health(); !strings.Contains(out, "dk/app: North Star: bet on #1052 set aside: dk answered "+a[0].ID+".\n") {
+			t.Errorf("the answered bet was not set aside:\n%s", out)
+		}
+		if row, _ := os.ReadFile(bets); !strings.Contains(string(row), "\tset aside\t") || len(revertBeads(t, w, app)) != 0 {
+			t.Errorf("the row:\n%s", row)
+		}
 	})
+}
+
+// TestScenarioHealthBetUnmerged: a shipped winner whose PR has not merged
+// carries its bet, so no tournament starts in its repo (R63).
+func TestScenarioHealthBetUnmerged(t *testing.T) {
+	w, app, _, health := tournamentWorld(t)
+	w.script("gh", `case "$*" in "pr view 1052 "*) echo '{"state":"OPEN","mergedAt":null,"headRefOid":"h1052"}'; exit;; esac; exit 1`)
+	w.write("state/sdlc/health/tournaments.tsv", app+"\tap-1\toffer precision\tabc123\tclosed\tv-1\tv-1-branch\twon #1052 "+days(2)+" 0.74\n")
+	if out := health(); !strings.Contains(out, "dk/app: North Star: no tournament on offer precision: the bet on #1052 is unsettled: its PR has not merged.\n") {
+		t.Errorf("a tournament was not refused with a winner unmerged:\n%s", out)
+	}
 }
 
 // TestScenarioHealthSettlesBetFailsSafe: a reading not read, a bd comment
@@ -195,14 +218,27 @@ func TestScenarioHealthSettlesBetFailsSafe(t *testing.T) {
 		{"unreadable", readingsNow("0.66", "up", "0.8"), func(w *world, _, _ string) {
 			w.write("state/sdlc/health/bets.tsv", "not a row\n")
 		}, "no bet placed or settled: line 1 of "},
+		{"cannot open", readingsNow("0.66", "up", "0.8"), func(w *world, _, _ string) {
+			must(t, os.Chmod(w.dir+"/state/sdlc/health/bets.tsv", 0))
+		}, "no bet placed or settled: open "},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			w, app, epic, bets, health := betWorld(t, tt.now)
+			was, _ := os.ReadFile(bets)
+			must(t, os.WriteFile(bets+".was", was, 0o600))
 			if tt.setup != nil {
 				tt.setup(w, app, epic)
 			}
+			if tt.name == "cannot open" {
+				t.Cleanup(func() { _ = os.Chmod(bets, 0o600) })
+			}
 			before, _ := os.ReadFile(bets)
 			out := health()
+			if tt.name == "cannot open" {
+				// the file it could not open is not written over
+				before, _ = os.ReadFile(bets + ".was")
+				must(t, os.Chmod(bets, 0o600))
+			}
 			if !strings.Contains(out, "dk/app: North Star: "+tt.want) {
 				t.Errorf("no line %q:\n%s", tt.want, out)
 			}

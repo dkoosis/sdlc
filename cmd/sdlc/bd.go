@@ -27,6 +27,7 @@ const (
 	stageTest        = "test"
 	prOpen           = "OPEN"   // a PR's state on GitHub while it is open
 	prMerged         = "MERGED" // a PR's state on GitHub once it merged
+	prClosed         = "CLOSED" // a PR's state on GitHub once it closed unmerged
 )
 
 // bead is the part of a bd issue the engine reads.

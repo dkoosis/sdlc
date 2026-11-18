@@ -3,8 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"math"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -28,6 +31,8 @@ const (
 	betNotHeld = "not held"
 	betNotRead = "not read"
 	betNeedsDK = "needs-dk"
+	betAside   = "set aside" // dk answered its needs-dk bead
+	betVoid    = "void"      // its PR closed unmerged
 )
 
 // bet is one winner's bet: its repo, tournament epic and PR, the day it
@@ -49,12 +54,16 @@ func (b bet) fields() []string {
 
 // settled reports whether the bet is held, not held or not read.
 func (b bet) settled() bool {
-	return b.state == betHeld || b.state == betNotRead || strings.HasPrefix(b.state, betNotHeld)
+	return b.state == betHeld || b.state == betNotRead || b.state == betAside || b.state == betVoid || strings.HasPrefix(b.state, betNotHeld)
 }
 
 // readBets is every bet's row, or why a line cannot be read; then the file
 // is left as it is, for dk to mend.
 func readBets() ([]bet, error) {
+	// a file it cannot open is an error, not no bets, so it is never written over
+	if _, err := os.ReadFile(betsFile()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
 	var bets []bet
 	for i, f := range readLines(betsFile()) {
 		ok := len(f) >= betFields
@@ -86,6 +95,18 @@ func betBlocks(repo, measure string) string {
 	bets, err := readBets()
 	if err != nil {
 		return "the bets cannot be read: " + err.Error()
+	}
+	// a winner shipped carries its bet before its PR merges
+	rows, _ := readTournaments()
+	for _, r := range rows {
+		if r.repo != repo || slices.ContainsFunc(bets, func(b bet) bool { return b.repo == repo && b.epic == r.epic }) {
+			continue
+		}
+		for _, v := range r.variants {
+			if pr, _, ok := wonState(v.state); ok {
+				return fmt.Sprintf("the bet on %s is unsettled: its PR has not merged", pr)
+			}
+		}
 	}
 	for i := range bets {
 		b := &bets[i]
@@ -136,7 +157,7 @@ func (h Health) bets(ctx context.Context, dir string, now, earlier []ledgerReadi
 					if err := writeBets(bets); err != nil {
 						line = fmt.Sprintf("North Star: bet on %s not placed: its row was not written: %v.", pr, err)
 						bets = bets[:len(bets)-1]
-					} else {
+					} else if b.state == betOpen {
 						line += copyBet(ctx, dir, *b)
 					}
 				}
@@ -177,10 +198,24 @@ func (h Health) placeBet(ctx context.Context, dir string, r tRow, pr, score stri
 	if err := json.Unmarshal([]byte(raw), &p); err != nil {
 		return notPlaced("gh printed what it cannot read: " + err.Error())
 	}
-	if p.State != "MERGED" {
+	today := runDay(time.Now())
+	if p.State == prClosed {
+		return fmt.Sprintf("North Star: bet on %s void: its PR closed unmerged.", pr), &bet{
+			repo: realDir(dir), epic: r.epic, pr: pr, merged: today.Format(time.DateOnly), measure: r.measure,
+			check: today.Format(time.DateOnly), commit: p.Head, score: score, state: betVoid,
+		}
+	}
+	if p.State != prMerged {
 		return "", nil // placed when it merges
 	}
-	m, found := readingOf(now, r.measure)
+	merged := runDay(p.MergedAt.Local())
+	check := merged.AddDate(0, 0, betDays)
+	// the readings at the merge: the last run on or before it, else the first after
+	at, run := baseline(append(slices.Clone(earlier), now...), merged)
+	if !run.Before(check) {
+		return notPlaced(fmt.Sprintf("no reading of %s was taken between its merge on %s and %s, so its bet cannot be read", r.measure, merged.Format(time.DateOnly), check.Format(time.DateOnly)))
+	}
+	m, found := readingOf(at, r.measure)
 	if !found {
 		return notPlaced(r.measure + " is not read")
 	}
@@ -188,15 +223,14 @@ func (h Health) placeBet(ctx context.Context, dir string, r tRow, pr, score stri
 	if !ok {
 		return notPlaced(r.measure + " is not read")
 	}
-	merged := runDay(p.MergedAt.Local())
 	sw, known := swingOf(earlier, r.measure, m.direction)
 	b := bet{
 		repo: realDir(dir), epic: r.epic, pr: pr, merged: merged.Format(time.DateOnly),
 		measure: r.measure, direction: m.direction, source: m.source, live: m.value,
 		expected: expected(m.direction, live, sw, known),
-		check:    merged.AddDate(0, 0, betDays).Format(time.DateOnly), commit: p.Head, score: score, state: betOpen,
+		check:    check.Format(time.DateOnly), commit: p.Head, score: score, state: betOpen,
 	}
-	for _, o := range now {
+	for _, o := range at {
 		if _, ok := figure(o.value); ok && o.name != r.measure {
 			b.others = append(b.others, o.name+"="+o.value)
 		}
@@ -308,7 +342,15 @@ func (h Health) settle(ctx context.Context, dir string, bets []bet, i int, now, 
 	}
 	if r := m; r.direction != b.direction || r.source != b.source {
 		if id, asked := strings.CutPrefix(b.state, betNeedsDK); asked {
-			return notSettled("dk has yet to say whether to keep the change, " + strings.TrimSpace(id))
+			id = strings.TrimSpace(id)
+			if epicStatus(ctx, dir, id) != statusClosed {
+				return notSettled("dk has yet to say whether to keep the change, " + id)
+			}
+			if h.DryRun {
+				return fmt.Sprintf("North Star: would set aside the bet on %s: dk answered %s.", b.pr, id)
+			}
+			text := fmt.Sprintf(head, betAside) + fmt.Sprintf("dk answered %s on %s's changed measure, so the bet is not read and nothing is reverted.", id, b.measure)
+			return h.settled(ctx, dir, bets, i, betAside, text, "", "set aside: dk answered "+id)
 		}
 		what := "direction"
 		if r.direction == b.direction {
@@ -438,6 +480,22 @@ func (h Health) settled(ctx context.Context, dir string, bets []bet, i int, stat
 		line += " Its row was not written: " + err.Error() + "."
 	}
 	return line
+}
+
+// baseline is the readings of the last run on or before day among all,
+// else of the first run after it, and that run's day.
+func baseline(all []ledgerReading, day time.Time) ([]ledgerReading, time.Time) {
+	var run time.Time
+	for _, r := range all {
+		switch {
+		case !r.run.After(day) && (run.IsZero() || run.After(day) || r.run.After(run)):
+			run = r.run
+		case r.run.After(day) && (run.IsZero() || (run.After(day) && r.run.Before(run))):
+			run = r.run
+		}
+	}
+	now, _ := splitRun(all, run)
+	return now, run
 }
 
 // readingOf is the reading of name among now, false when none.

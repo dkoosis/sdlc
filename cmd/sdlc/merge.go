@@ -141,7 +141,7 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 		unmet, uerr := unreplayed(ctx, p, nil)
 		p.Unreplayed = unmet
 		w, _, reason := waitsOn(p, threads, benched(time.Now()))
-		if p.State == "CLOSED" {
+		if p.State == prClosed {
 			reason = "it is closed"
 		}
 		if p.State != prMerged && w == onBehind { // a closed PR has no Behind (readPRWith)
@@ -229,7 +229,7 @@ const afterMergeLine = "the PR is merged: stop each monitor and background task 
 // button waits for what sdlc merge waits for.
 func readPR(ctx context.Context, n string) (pr, []thread, error) {
 	p, threads, err := readPRWith(ctx, n, rated)
-	if err == nil && p.State != "CLOSED" && p.State != prMerged {
+	if err == nil && p.State != prClosed && p.State != prMerged {
 		writeGate(ctx, p, threads)
 	}
 	return p, threads, err
