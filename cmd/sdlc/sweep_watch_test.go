@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -114,11 +115,14 @@ func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
 	}
 
 	// Re-armed at the end of a file that keeps growing, as the skill says
-	// when the Monitor expires, the watch's first status line is the running one.
+	// when the Monitor expires, with the last status line 31 minutes ago and
+	// the real 30-minute interval, the watch prints the running line at once.
 	q := filepath.Join(t.TempDir(), "out")
 	must(t, os.WriteFile(q, recorded, 0o644))
-	rearm := strings.Replace(strings.Replace(strings.Replace(blockOf(skill), "<path>", q, 1), "i=1800", "i=2", 1), "n=0", `n=$(wc -l <"$p")`, 1)
-	ctx2, cancel2 := context.WithTimeout(context.Background(), 10*time.Second)
+	must(t, os.WriteFile(q+".start", []byte(strconv.FormatInt(time.Now().Add(-61*time.Minute).Unix(), 10)+"\n"), 0o644))
+	must(t, os.WriteFile(q+".said", []byte(strconv.FormatInt(time.Now().Add(-31*time.Minute).Unix(), 10)+" 1\n"), 0o644))
+	rearm := strings.Replace(strings.Replace(blockOf(skill), "<path>", q, 1), "n=0", `n=$(wc -l <"$p")`, 1)
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel2()
 	cmd2 := exec.CommandContext(ctx2, "sh", "-c", rearm)
 	out2, err := cmd2.StdoutPipe()
@@ -141,7 +145,7 @@ func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
 	cancel2()
 	<-done
 	_ = cmd2.Wait()
-	if err != nil || !running.MatchString(strings.TrimSuffix(first, "\n")) {
+	if err != nil || !running.MatchString(strings.TrimSuffix(first, "\n")) || !strings.HasPrefix(first, "sweep running 61m,") {
 		t.Fatalf("the re-armed watch first printed %q (%v), want the running line", first, err)
 	}
 }

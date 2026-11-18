@@ -15,25 +15,24 @@ line and ends with that one. Then start a Monitor on that path, at its
 longest timeout, and end the turn:
 
 ```sh
-p=<path>; n=0; i=1800; t=$(date +%s); k=$((t+i)); g=
+p=<path>; n=0; i=1800
 [ -s "$p.start" ] || date +%s >"$p.start"; s=$(cat "$p.start")
+[ -s "$p.said" ] || echo "$s 0" >"$p.said"
 while :; do
   l=$(wc -l <"$p")
-  if [ "$l" -gt "$n" ]; then
-    sed -n "$((n+1)),${l}p" "$p" | sed -E "s/$(printf '\033')\[[0-9;]*m//g" | grep -v -e '^  ' -e ': waiting'
-    t=$(date +%s); g=1
-  fi
+  [ "$l" -gt "$n" ] && sed -n "$((n+1)),${l}p" "$p" | sed -E "s/$(printf '\033')\[[0-9;]*m//g" | grep -v -E '^  |: waiting(: | for its CI)'
   n=$l
   grep -q '^sweep exited: ' "$p" && break
-  now=$(date +%s)
-  if [ "$now" -ge "$k" ]; then
-    b=$(grep -E '^[^ ].*: building' "$p" | tail -1 | cut -d' ' -f1)
-    if [ -n "$g" ]; then
+  now=$(date +%s); read a c <"$p.said"
+  if [ "$now" -ge $((a+i)) ]; then
+    t=$(date -r "$p" +%s)
+    b=$(grep -E '^[^ ].*: building, limit ' "$p" | tail -1 | cut -d' ' -f1)
+    if [ "$l" -gt "$c" ]; then
       echo "sweep running $(((now-s)/60))m, at $(date +%H:%M): building ${b:-nothing yet}; it last printed $(((now-t)/60))m ago."
     else
       echo "sweep has printed nothing for $(((now-t)/60))m, at $(date +%H:%M), while building ${b:-nothing yet}: check the Mac is awake and the sweep is running; if both are, wait for the next report."
     fi
-    k=$((k+i)); g=
+    echo "$now $l" >"$p.said"
   fi
   sleep 1
 done
@@ -50,8 +49,9 @@ It exits after the `sweep exited:` line, so nothing is left running; a
 `tail -F` would watch an ended sweep until its timeout. Re-arm the Monitor
 when it expires while the sweep still runs, with `n=$(wc -l <"$p")` so it
 starts at the file's end. The status line counts the sweep's time from the
-first run's start, kept in `<path>.start`, and the 30 minutes from the
-loop's start. If you stop the sweep, stop the Monitor too.
+first run's start, kept in `<path>.start`; `<path>.said` keeps the time
+and line count of the last status line, so a re-armed loop prints a line
+already due at once, and the next comes 30 minutes after the last. If you stop the sweep, stop the Monitor too.
 
 - `sweep ended: …`, then a line for each PR and bead it did: relay them to
   dk as they are. These are the questions left for him.
