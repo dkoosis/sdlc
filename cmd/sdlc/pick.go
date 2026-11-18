@@ -209,10 +209,11 @@ func epicOf(all []bead) map[string]string {
 
 // busyEpics is, for each epic with a bead in progress or in an open PR,
 // that bead and why: a second bead built beside it conflicts on main
-// (sdlc-i5kk.2). A bead tried this sweep, or claimed by a sweep that has
-// ended, holds nothing: its build failed and no one is on it.
-func busyEpics(all []bead, prs []pr, epic map[string]string, tried map[string]bool) map[string][2]string {
-	busy := map[string][2]string{}
+// (sdlc-i5kk.2), and the PR's number when it is in this repo. A bead tried
+// this sweep, or claimed by a sweep that has ended, holds nothing: its
+// build failed and no one is on it.
+func busyEpics(all []bead, prs []pr, epic map[string]string, tried map[string]bool) map[string]busyBy {
+	busy := map[string]busyBy{}
 	for k := range all {
 		b := &all[k]
 		e := epic[b.ID]
@@ -220,12 +221,27 @@ func busyEpics(all []bead, prs []pr, epic map[string]string, tried map[string]bo
 			continue
 		}
 		if p := prFor(prs, b.ID); p != nil {
-			busy[e] = [2]string{b.ID, "in PR " + p.ref()}
+			busy[e] = busyBy{b.ID, "in PR " + p.ref(), localPR(p)}
 		} else if _, ok := busy[e]; !ok && b.Status == "in_progress" && !tried[b.ID] && !sweepGone(b.Assignee) {
-			busy[e] = [2]string{b.ID, "in progress"}
+			busy[e] = busyBy{id: b.ID, why: "in progress"}
 		}
 	}
 	return busy
+}
+
+// busyBy is the bead that holds an epic, why, and its PR in this repo.
+type busyBy struct {
+	id, why string
+	pr      int
+}
+
+// localPR is p's number when p is in this repo, the only PR awaitCI waits
+// on; none for another repo's.
+func localPR(p *pr) int {
+	if p.Elsewhere {
+		return 0
+	}
+	return p.Number
 }
 
 // pickBead chooses from the epic's state first, then from every ready
@@ -234,12 +250,12 @@ func busyEpics(all []bead, prs []pr, epic map[string]string, tried map[string]bo
 func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bead) (bead, bool, []item) {
 	epic := epicOf(all)
 	done, busy := beadsClosed(all), busyEpics(all, prs, epic, tried)
-	sibling := func(b bead) string {
+	sibling := func(b bead) (string, int) {
 		by, ok := busy[epic[b.ID]]
-		if !ok || by[0] == b.ID || b.Type == typeEpic {
-			return ""
+		if !ok || by.id == b.ID || b.Type == typeEpic {
+			return "", 0
 		}
-		return "its epic has " + by[0] + " " + by[1]
+		return "its epic has " + by.id + " " + by.why, by.pr
 	}
 	skip := maps.Clone(tried)
 	if skip == nil {
@@ -248,7 +264,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 	bs := slices.Concat(st.open, ready)
 	for k := range bs {
 		b := &bs[k]
-		if sibling(*b) != "" || prFor(prs, b.ID) != nil || st.heldElsewhere(*b) || slices.Contains(b.Labels, stoppedTwice) {
+		if why, _ := sibling(*b); why != "" || prFor(prs, b.ID) != nil || st.heldElsewhere(*b) || slices.Contains(b.Labels, stoppedTwice) {
 			skip[b.ID] = true
 		}
 	}
@@ -277,12 +293,10 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 		}
 		seen[b.ID] = true
 		why, num := "blocked", 0
+		sib, sibPR := sibling(*b)
 		switch bp := prFor(prs, b.ID); {
 		case bp != nil:
-			why = "in PR " + bp.ref()
-			if !bp.Elsewhere {
-				num = bp.Number // awaitCI waits on a PR in this repo alone
-			}
+			why, num = "in PR "+bp.ref(), localPR(bp)
 		case needsDK(*b):
 			why = "waits on dk"
 		case st.heldElsewhere(*b):
@@ -291,8 +305,8 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 			why = "triaged; waits on dk"
 		case slices.Contains(b.Labels, stoppedTwice):
 			why = "stopped twice; build it in a session"
-		case sibling(*b) != "":
-			why = sibling(*b)
+		case sib != "":
+			why, num = sib, sibPR
 		case b.Status == "deferred":
 			why = "deferred"
 		case b.Type == typeEpic:

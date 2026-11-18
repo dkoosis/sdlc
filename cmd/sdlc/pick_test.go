@@ -102,10 +102,12 @@ func TestPickBeadOnePerEpic(t *testing.T) {
 		busy bead
 		prs  []pr
 		why  string
+		pr   int // the PR awaitCI waits on, in this repo alone
 	}{
-		{bead{ID: "e.3", Parent: "e", Status: "in_progress"}, nil, "its epic has e.3 in progress"},
-		{bead{ID: "e.3", Parent: "e", Status: "open"}, []pr{{Number: 9, Title: "e.3 done"}}, "its epic has e.3 in PR #9"},
-		{bead{ID: "e.4.1", Parent: "e.4", Status: "in_progress"}, nil, "its epic has e.4.1 in progress"},
+		{bead{ID: "e.3", Parent: "e", Status: "in_progress"}, nil, "its epic has e.3 in progress", 0},
+		{bead{ID: "e.3", Parent: "e", Status: "open"}, []pr{{Number: 9, Title: "e.3 done"}}, "its epic has e.3 in PR #9", 9},
+		{bead{ID: "e.3", Parent: "e", Status: "open"}, []pr{{Number: 9, Title: "e.3 done", URL: "https://github.com/o/other/pull/9", Elsewhere: true}}, "its epic has e.3 in PR other#9", 0},
+		{bead{ID: "e.4.1", Parent: "e.4", Status: "in_progress"}, nil, "its epic has e.4.1 in progress", 0},
 	} {
 		all := []bead{{ID: "e", Type: "epic"}, {ID: "f", Type: "epic"}, {ID: "e.4", Parent: "e", Status: "open"}, e1, e2, c.busy, f1}
 		if got, ok, _ := pickBead(state{}, []bead{e1, e2, f1}, c.prs, nil, all); !ok || got.ID != "f.1" {
@@ -115,7 +117,7 @@ func TestPickBeadOnePerEpic(t *testing.T) {
 			t.Errorf("%s, from the epic's state: got %q %v, want f.1", c.why, got.ID, ok)
 		}
 		_, ok, skipped := pickBead(state{}, []bead{e1, e2, f1}, c.prs, map[string]bool{"f.1": true}, all)
-		want := []item{{Kind: "bead", ID: "e.1", Outcome: "left", Why: c.why}, {Kind: "bead", ID: "e.2", Outcome: "left", Why: c.why}}
+		want := []item{{Kind: "bead", ID: "e.1", Outcome: "left", Why: c.why, PR: c.pr}, {Kind: "bead", ID: "e.2", Outcome: "left", Why: c.why, PR: c.pr}}
 		if ok || !slices.Equal(skipped, want) {
 			t.Errorf("got %v %+v, want %+v", ok, skipped, want)
 		}
