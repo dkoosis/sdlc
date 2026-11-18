@@ -53,13 +53,13 @@ func benchEpics(all []bead) []bead {
 	return es
 }
 
-// brokenBets is the index of each bet in repo not held on measure: each
-// marks its test bench broken.
-func brokenBets(bets []bet, repo, measure string) []int {
-	var at []int
+// brokenBets is each bet in repo not held on measure: each marks its test
+// bench broken.
+func brokenBets(bets []bet, repo, measure string) []*bet {
+	var at []*bet
 	for i := range bets {
-		if bets[i].repo == repo && bets[i].measure == measure && strings.HasPrefix(bets[i].state, betNotHeld) {
-			at = append(at, i)
+		if b := &bets[i]; b.repo == repo && b.measure == measure && strings.HasPrefix(b.state, betNotHeld) {
+			at = append(at, b)
 		}
 	}
 	return at
@@ -104,7 +104,7 @@ func (h Health) testBenches(ctx context.Context, dir string, w *worstReading, st
 			} else {
 				var winner *bet
 				if len(broken) > 0 {
-					winner = &bets[broken[len(broken)-1]]
+					winner = broken[len(broken)-1]
 				}
 				line, epic := h.startBenchEpic(ctx, dir, measure, bench != "", winner)
 				lines = append(lines, line)
@@ -308,8 +308,8 @@ func (h Health) judgeBench(ctx context.Context, dir string, e *bead, start time.
 		return notAccepted("the bets cannot be read, so its broken mark stays: " + err.Error())
 	}
 	if at := brokenBets(bets, realDir(dir), measure); len(at) > 0 {
-		for _, i := range at {
-			bets[i].state = betRepaired + strings.TrimPrefix(bets[i].state, betNotHeld)
+		for _, b := range at {
+			b.state = betRepaired + strings.TrimPrefix(b.state, betNotHeld)
 		}
 		if err := writeBets(bets); err != nil {
 			return notAccepted("its broken mark was not cleared: " + err.Error())
