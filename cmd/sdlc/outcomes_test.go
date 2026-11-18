@@ -100,7 +100,7 @@ func TestOutcomesFailsOnUnreadRating(t *testing.T) {
 *statuses*) echo 'HTTP 502' >&2; exit 1;;
 esac`
 	fakeBin(t, dir, "gh", gh)
-	if _, err := outcomes(context.Background()); err == nil || !strings.Contains(err.Error(), "HTTP 502") {
+	if _, err := outcomes(context.Background(), false); err == nil || !strings.Contains(err.Error(), "HTTP 502") {
 		t.Errorf("outcomes with an unread rating: err %v, want gh's HTTP 502", err)
 	}
 }
