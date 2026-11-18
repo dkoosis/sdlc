@@ -32,20 +32,21 @@ const (
 
 // bead is the part of a bd issue the engine reads.
 type bead struct {
-	ID          string   `json:"id"`
-	Title       string   `json:"title"`
-	Description string   `json:"description"`
-	Acceptance  string   `json:"acceptance_criteria"`
-	Status      string   `json:"status"`
-	Assignee    string   `json:"assignee"`
-	Type        string   `json:"issue_type"`
-	Labels      []string `json:"labels"`
-	Parent      string   `json:"parent"`
-	CreatedAt   string   `json:"created_at"`
-	ClosedAt    string   `json:"closed_at"`
-	CloseReason string   `json:"close_reason"`
-	UpdatedAt   string   `json:"updated_at"`
-	DeferUntil  string   `json:"defer_until"`
+	ID          string         `json:"id"`
+	Title       string         `json:"title"`
+	Description string         `json:"description"`
+	Acceptance  string         `json:"acceptance_criteria"`
+	Status      string         `json:"status"`
+	Assignee    string         `json:"assignee"`
+	Type        string         `json:"issue_type"`
+	Labels      []string       `json:"labels"`
+	Parent      string         `json:"parent"`
+	CreatedAt   string         `json:"created_at"`
+	ClosedAt    string         `json:"closed_at"`
+	CloseReason string         `json:"close_reason"`
+	UpdatedAt   string         `json:"updated_at"`
+	DeferUntil  string         `json:"defer_until"`
+	Metadata    map[string]any `json:"metadata"`
 }
 
 // comment is a note on a bead.

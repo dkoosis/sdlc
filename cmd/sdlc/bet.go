@@ -54,7 +54,7 @@ func (b bet) fields() []string {
 
 // settled reports whether the bet is held, not held or not read.
 func (b bet) settled() bool {
-	return b.state == betHeld || b.state == betNotRead || b.state == betAside || b.state == betVoid || strings.HasPrefix(b.state, betNotHeld)
+	return b.state == betHeld || b.state == betNotRead || b.state == betAside || b.state == betVoid || strings.HasPrefix(b.state, betNotHeld) || strings.HasPrefix(b.state, betRepaired)
 }
 
 // readBets is every bet's row, or why a line cannot be read; then the file

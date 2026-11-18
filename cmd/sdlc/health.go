@@ -321,12 +321,8 @@ func (h Health) startBruce(ctx context.Context, wk repoWeek, start time.Time, sp
 	case work == 0:
 		return ""
 	}
-	common, err := commandIn(ctx, wk.dir, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil {
+	if err := sweepBusy(ctx, wk.dir); err != nil {
 		return "Bruce not started on " + epic + ": " + err.Error()
-	}
-	if _, running := sweepRunning(common); running {
-		return "Bruce not started on " + epic + ": a sweep already runs in this repo"
 	}
 	// at exactly his cap left, his sweep could start no builder, and a
 	// whole-run cap of 0 is none. Reviews keep his cap and one builder's, so a
@@ -334,18 +330,46 @@ func (h Health) startBruce(ctx context.Context, wk repoWeek, start time.Time, sp
 	if left := h.Dollars - *spent; left <= h.Bruce {
 		return fmt.Sprintf("Bruce not started on %s: $%.2f left under --dollars, no more than his $%.2f cap", epic, left, h.Bruce)
 	}
+	cost, log, err := h.runBruce(ctx, wk.dir, filepath.Base(filepath.Dir(wk.dir))+"-"+wk.name+"-bruce", epic, h.builders(*spent), start)
+	*spent += cost
+	if err != nil {
+		if log == "" {
+			return "Bruce not started on " + epic + ": " + err.Error()
+		}
+		return fmt.Sprintf("Bruce started on %s, failed (%v), see %s ($%.2f)", epic, err, log, cost)
+	}
+	return fmt.Sprintf("Bruce started on %s ($%.2f)", epic, cost)
+}
+
+// sweepBusy is why Bruce may not start in the repo at dir: a sweep already
+// runs there, or its git folder cannot be read; nil when he may.
+func sweepBusy(ctx context.Context, dir string) error {
+	common, err := commandIn(ctx, dir, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return err
+	}
+	if _, running := sweepRunning(common); running {
+		return errors.New("a sweep already runs in this repo")
+	}
+	return nil
+}
+
+// runBruce runs Bruce on epic in the repo at dir, capped at --bruce-dollars,
+// his sweeps' builders sharing builders dollars, and is what he and they
+// spent, his log, and why he failed; with no log, he did not start.
+func (h Health) runBruce(ctx context.Context, dir, name, epic string, builders float64, start time.Time) (float64, string, error) {
 	settings, err := sdlcOnly(ctx)
 	if err != nil {
-		return "Bruce not started on " + epic + ": " + err.Error()
+		return 0, "", err
 	}
 	argv := claudeArgv(settings, reviewDefault, h.Bruce, bypass...) // Edit and Write allowed: Bruce's sweep builds
-	log := healthLog(filepath.Base(filepath.Dir(wk.dir)) + "-" + wk.name + "-bruce")
+	log := healthLog(name)
 	prompt := "/sdlc:bruce " + epic
 	// his sweeps' builders spend outside his own cap, so they share what is
-	// left under --dollars once his is kept, through one file each adds its
-	// spend to; the env reaches each sweep he starts through him
+	// left once his is kept, through one file each adds its spend to; the
+	// env reaches each sweep he starts through him
 	ledger := log + ".spent"
-	total := strconv.FormatFloat(h.builders(*spent), 'f', -1, 64) // unrounded: 0.001 must not read as 0
+	total := strconv.FormatFloat(builders, 'f', -1, 64) // unrounded: 0.001 must not read as 0
 	env := map[string]string{"SDLC_SWEEP_TOTAL_DOLLARS": total, "SDLC_SWEEP_TOTAL_SPENT": ledger}
 	defer func() {
 		for k := range env {
@@ -354,8 +378,8 @@ func (h Health) startBruce(ctx context.Context, wk repoWeek, start time.Time, sp
 	}()
 	run, cancel := context.WithTimeout(ctx, bruceHours*time.Hour)
 	defer cancel()
-	r, err := runLogged(run, wk.dir, log, argv, prompt, io.Discard, func(f io.Writer) (io.Writer, error) {
-		_, _ = fmt.Fprintf(f, "%s: started %q in %s: %s\n", start.Format(time.RFC3339), prompt, wk.dir, strings.Join(argv, " ")) // what was started, and where
+	r, err := runLogged(run, dir, log, argv, prompt, io.Discard, func(f io.Writer) (io.Writer, error) {
+		_, _ = fmt.Fprintf(f, "%s: started %q in %s: %s\n", start.Format(time.RFC3339), prompt, dir, strings.Join(argv, " ")) // what was started, and where
 		if err := os.WriteFile(ledger, []byte("0"), 0o600); err != nil {
 			return nil, err
 		}
@@ -367,17 +391,10 @@ func (h Health) startBruce(ctx context.Context, wk repoWeek, start time.Time, sp
 		return f, nil
 	})
 	if err != nil {
-		return "Bruce not started on " + epic + ": " + err.Error()
+		return 0, "", err
 	}
-	cost, err := r.cost, r.err
-	// what the builders of every sweep he ran spent counts in his cost and
-	// toward --dollars
-	cost += readSpent(ledger)
-	*spent += cost
-	if err != nil {
-		return fmt.Sprintf("Bruce started on %s, failed (%v), see %s ($%.2f)", epic, err, log, cost)
-	}
-	return fmt.Sprintf("Bruce started on %s ($%.2f)", epic, cost)
+	// what the builders of every sweep he ran spent counts in his cost
+	return r.cost + readSpent(ledger), log, r.err
 }
 
 // healthWork is the id of the open health epic in the repo at dir, "" when
