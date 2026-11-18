@@ -3563,9 +3563,10 @@ case "$p" in "Check epic"*) echo check >> "$WORLD/built"
 	// (sdlc-1ilk), merges the PR and builds the bead. Left for dk after its
 	// rounds of fixes, the PR is named as why the sweep stops.
 	for name, tc := range map[string]struct {
-		failed, unfixed, bead, late bool
-		want                        string
+		failed, unfixed, bead, late, bot bool
+		want                             string
 	}{
+		"a bead waits on its sibling's review bot":      {bot: true, want: "#5 feat: x: waiting for cubic's review, limit 3"},
 		"a bead waits on its sibling's CI":              {want: "#5 feat: x: waiting for its CI, limit 1h0m0s\n#5 feat: x: merged\n"},
 		"a bead waits on its sibling's failed CI":       {failed: true, want: "#5 feat: x: fixing its CI\n#5 feat: x: merged\n"},
 		"a bead waits on its sibling's CI, which fails": {failed: true, late: true, want: "#5 feat: x: waiting for its CI, limit 1h0m0s\n#5 feat: x: fixing its CI\n#5 feat: x: merged\n"},
@@ -3588,6 +3589,12 @@ case "$p" in "Check epic"*) echo check >> "$WORLD/built"
 			view = strings.Replace(view, `"feat"`, `"`+sib+`-note"`, 1)
 			running := strings.Replace(view, `{"status":"COMPLETED","conclusion":"SUCCESS"}`, `{"name":"check","status":"IN_PROGRESS","startedAt":"`+time.Now().UTC().Format(time.RFC3339)+`"}`, 1)
 			failing := strings.Replace(view, `"conclusion":"SUCCESS"`, `"conclusion":"FAILURE"`, 1)
+			if tc.bot { // cubic was asked and has 40s left before it is overdue
+				w.write("state/sdlc/benched.tsv", "copilot\t2999-10-21\n")
+				asked := time.Now().Add(40*time.Second - overdue).UTC().Format(time.RFC3339)
+				view = strings.Replace(view, `"number":5,`, `"number":5,"comments":[{"body":"`+cubic.ask+`","createdAt":"`+asked+`"}],`, 1)
+				running = view
+			}
 			w.write("gh/pr-view-5", running)
 			w.write("gh/pr-view-5-green", view)
 			w.write("gh/pr-list-merged-5", `[{"number":5,"title":"feat: x","baseRefName":"main","body":"Closes: `+sib+`\n"}]`)
@@ -3629,7 +3636,7 @@ case "$p" in "Fix the failing CI"*) `+fix+`;; *) id=$(echo "$p" | sed -n 's/^Bui
 			if err != nil || !strings.Contains(got, tc.want) || !strings.HasPrefix(built(w), b+"\n") {
 				t.Fatalf("want #5's CI seen to, #5 merged and %s built; built %q; got %v\n%s", b, built(w), err, got)
 			}
-			if wd, _ := os.ReadFile(w.dir + "/watched"); !tc.failed && string(wd) != "watched\n" {
+			if wd, _ := os.ReadFile(w.dir + "/watched"); !tc.failed && !tc.bot && string(wd) != "watched\n" {
 				t.Errorf("#5's CI was watched %q, want once", wd)
 			}
 		})

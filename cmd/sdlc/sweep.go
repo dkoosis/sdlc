@@ -360,7 +360,7 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 	bench := benched(time.Now())
 	// a sweep of one id gives a step only to its own beads' PRs (R50)
 	var mine map[int]bool
-	if s.ID != "" {
+	if s.ID != "" && len(nums) > 0 {
 		if mine, err = s.scopePRs(ctx); err != nil {
 			return false, nil, err
 		}
@@ -378,9 +378,18 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 			continue
 		}
 		head := fmt.Sprintf("#%d %s: ", n, p.Title)
-		w, _, why := waitsOn(p, threads, bench)
+		w, b, why := waitsOn(p, threads, bench)
 		do := waitRules[w].sweep
 		ci := w == onRunning || w == onUnknown
+		// a bot asked is waited on until it is overdue, when the next
+		// pass goes on to the next bot in turn (silences)
+		var botDue time.Duration
+		if w == onBot {
+			if _, at := askedAt(p, b); !at.IsZero() {
+				ci = true
+				botDue = time.Until(at.Add(overdue))
+			}
+		}
 		key := p.Head + "#" + strconv.Itoa(n) + " " + do
 		// a fix past its rounds goes to sweepPR, which triages it once (R48)
 		switch said, ok := seen[key]; {
@@ -399,6 +408,19 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 			limit := s.ciLimit()
 			if limit <= 0 {
 				stuck = append(stuck, head+"no time left to wait for its CI: "+why)
+				continue
+			}
+			if w == onBot {
+				limit = max(0, min(limit, botDue))
+				if err := write(out, head+"waiting for "+b.name+"'s review, limit "+limitText(limit)+"\n"); err != nil {
+					return acted, stuck, err
+				}
+				select {
+				case <-ctx.Done():
+					return acted, stuck, ctx.Err()
+				case <-time.After(limit):
+				}
+				acted = true
 				continue
 			}
 			if err := write(out, head+"waiting for its CI, limit "+limitText(limit)+"\n"); err != nil {
