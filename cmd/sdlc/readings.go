@@ -1,0 +1,264 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// readingsLedger holds every repo's North Star readings, one a line, as each
+// health run read them: "<run date><TAB><repo><TAB>" and the seven fields
+// make northstar-readings prints (R62).
+func readingsLedger() string { return filepath.Join(stateDir(), "health", "readings.tsv") }
+
+// readingFields is how many fields make northstar-readings prints a line.
+const readingFields = 7
+
+// dirDown is the direction of a measure that should fall.
+const dirDown = "down"
+
+// ledgerFields is how many fields a ledger line holds: the run's date, the
+// repo, and a reading's seven.
+const ledgerFields = 2 + readingFields
+
+// staleReading is how old a reading's date may be and still count as read.
+const staleReading = 14 * 24 * time.Hour
+
+// ledgerReading is one reading of a repo's measure on a run's date.
+type ledgerReading struct {
+	run                          time.Time
+	name, value, direction, read string
+}
+
+// northStar runs make northstar-readings in each repo that has it, keeps its
+// readings in the ledger unless dry, and says the repo's worst measure.
+func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
+	repos, _ := h.repos()
+	ledger, bad := readLedger()
+	for _, dir := range repos {
+		h.say(out, start, dir, h.repoNorthStar(ctx, dir, start, ledger, bad))
+	}
+}
+
+// repoNorthStar reads the repo at dir's North Star, appends its readings to
+// the ledger unless dry, and is its line. A reading it cannot take appends nothing.
+func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, ledger map[string][]ledgerReading, bad map[string]int) string {
+	mk, err := os.ReadFile(filepath.Join(dir, "Makefile"))
+	if err != nil || !regexp.MustCompile(`(?m)^northstar-readings:`).Match(mk) {
+		return "North Star not read: no make northstar-readings."
+	}
+	repo := realDir(dir)
+	if n, ok := bad[repo]; ok {
+		return fmt.Sprintf("North Star not read: line %d of %s cannot be read.", n, readingsLedger())
+	}
+	if n, ok := bad[""]; ok {
+		return fmt.Sprintf("North Star not read: line %d of %s cannot be read.", n, readingsLedger())
+	}
+	run, cancel := context.WithTimeout(ctx, h.ReadingsTimeout)
+	cmd := exec.CommandContext(run, "make", "-s", "northstar-readings")
+	cmd.Dir, cmd.WaitDelay = dir, time.Second
+	raw, err := cmd.Output() // not trimmed: a line's last field may be empty
+	printed := string(raw)
+	timedOut := errors.Is(run.Err(), context.DeadlineExceeded)
+	cancel()
+	if timedOut {
+		return fmt.Sprintf("North Star not read: make northstar-readings ran past %s.", h.ReadingsTimeout)
+	}
+	if err != nil {
+		why := err.Error()
+		if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
+			why = exit.Error()
+		}
+		return "North Star not read: make northstar-readings failed: " + why + "."
+	}
+	day := start.Format(time.DateOnly)
+	var rows [][]string
+	var now []ledgerReading
+	for line := range strings.SplitSeq(printed, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		f := strings.Split(line, "\t")
+		if len(f) != readingFields {
+			return fmt.Sprintf("North Star not read: make northstar-readings printed a line of %d fields, not %d.", len(f), readingFields)
+		}
+		if _, err := time.Parse(time.DateOnly, f[3]); err != nil {
+			return fmt.Sprintf("North Star not read: make northstar-readings printed a date it cannot read, %q.", f[3])
+		}
+		rows = append(rows, append([]string{day, repo}, f...))
+		now = append(now, ledgerReading{runDay(start), f[0], f[1], f[2], f[3]})
+	}
+	if len(now) == 0 {
+		return "North Star not read: make northstar-readings printed no reading."
+	}
+	if !h.DryRun {
+		if err := appendLedger(rows); err != nil {
+			return "North Star not read: the ledger was not written: " + err.Error() + "."
+		}
+	}
+	return worstLine(now, ledger[repo], start)
+}
+
+// worstLine is the line naming the worst of the readings now, against the
+// repo's earlier ones: the first not read or read over 14 days ago, else the
+// one that moved furthest against its direction since its reading 28 days
+// before, as a share of that reading, with its weekly swing.
+func worstLine(now, earlier []ledgerReading, start time.Time) string {
+	today := runDay(start)
+	for _, r := range now {
+		if why, ok := strings.CutPrefix(r.value, "not read: "); ok {
+			return fmt.Sprintf("North Star: worst: %s, not read: %s.", r.name, strings.TrimSuffix(why, "."))
+		}
+		if read, _ := time.Parse(time.DateOnly, r.read); today.Sub(read) > staleReading {
+			return fmt.Sprintf("North Star: worst: %s, not read: last read %s.", r.name, r.read)
+		}
+	}
+	right, compared, worst, then, most := 0, 0, -1, "", 0.0
+	for i, r := range now {
+		before, ok := monthBefore(earlier, r.name, today)
+		if !ok {
+			continue
+		}
+		a, okA := figure(before.value)
+		b, okB := figure(r.value)
+		if !okA || !okB {
+			continue
+		}
+		compared++
+		move := against(r.direction, a, b)
+		if move <= 0 {
+			right++
+			continue
+		}
+		share := math.Inf(1)
+		if a != 0 {
+			share = move / math.Abs(a)
+		}
+		if worst < 0 || share > most {
+			worst, then, most = i, before.value, share
+		}
+	}
+	if worst < 0 {
+		return "North Star: every reading holds."
+	}
+	r := now[worst]
+	return fmt.Sprintf("North Star: %d of %d readings moving the right way; worst: %s, %s to %s; weekly swing %s.", right, compared, r.name, then, r.value, swing(earlier, r.name, r.direction))
+}
+
+// runDay is the run's date, as the ledger keeps it.
+func runDay(start time.Time) time.Time {
+	day, _ := time.Parse(time.DateOnly, start.Format(time.DateOnly))
+	return day
+}
+
+// monthBefore is the newest of earlier's readings of name 28 to 35 days before day.
+func monthBefore(earlier []ledgerReading, name string, day time.Time) (ledgerReading, bool) {
+	var found ledgerReading
+	ok := false
+	for _, r := range earlier {
+		if age := day.Sub(r.run); r.name == name && age >= 28*24*time.Hour && age <= 35*24*time.Hour && (!ok || r.run.After(found.run)) {
+			found, ok = r, true
+		}
+	}
+	return found, ok
+}
+
+// against is how far a reading moved against direction from a to b, 0 or
+// less when it did not: flat counts a move either way.
+func against(direction string, a, b float64) float64 {
+	switch direction {
+	case "up":
+		return a - b
+	case dirDown:
+		return b - a
+	}
+	return math.Abs(b - a)
+}
+
+// swing is name's largest week-to-week move against direction over earlier,
+// one reading a run date; unknown with fewer than four.
+func swing(earlier []ledgerReading, name, direction string) string {
+	byDay := map[time.Time]float64{}
+	for _, r := range earlier {
+		if v, ok := figure(r.value); ok && r.name == name {
+			byDay[r.run] = v
+		}
+	}
+	if len(byDay) < 4 {
+		return "unknown"
+	}
+	days := slices.SortedFunc(maps.Keys(byDay), time.Time.Compare)
+	most := 0.0
+	for i := 1; i < len(days); i++ {
+		most = max(most, against(direction, byDay[days[i-1]], byDay[days[i]]))
+	}
+	return strconv.FormatFloat(most, 'f', -1, 64)
+}
+
+// number is the first figure in a reading's value: "$3.20" is 3.2, "40%" 40.
+var number = regexp.MustCompile(`-?[0-9][0-9,]*(\.[0-9]+)?`)
+
+// figure is the number a reading's value holds, false when it holds none.
+func figure(value string) (float64, bool) {
+	m := number.FindString(value)
+	if m == "" {
+		return 0, false
+	}
+	v, err := strconv.ParseFloat(strings.ReplaceAll(m, ",", ""), 64)
+	return v, err == nil
+}
+
+// readLedger is each repo's ledger readings, by repo, and the first line it
+// cannot read for a repo, by repo; by "" when the line names no repo, which
+// stops every repo. The file is never rewritten, so dk can mend a bad line.
+func readLedger() (map[string][]ledgerReading, map[string]int) {
+	ledger, bad := map[string][]ledgerReading{}, map[string]int{}
+	data, _ := os.ReadFile(readingsLedger())
+	for i, line := range strings.Split(string(data), "\n") {
+		if line == "" {
+			continue
+		}
+		f := strings.Split(line, "\t")
+		run, err := time.Parse(time.DateOnly, f[0])
+		if len(f) != ledgerFields || err != nil {
+			repo := ""
+			if len(f) >= 2 && filepath.IsAbs(f[1]) {
+				repo = f[1]
+			}
+			if _, ok := bad[repo]; !ok {
+				bad[repo] = i + 1
+			}
+			continue
+		}
+		ledger[f[1]] = append(ledger[f[1]], ledgerReading{run, f[2], f[3], f[4], f[5]})
+	}
+	return ledger, bad
+}
+
+// appendLedger appends rows to the ledger in one write.
+func appendLedger(rows [][]string) error {
+	if err := os.MkdirAll(filepath.Dir(readingsLedger()), 0o755); err != nil {
+		return err
+	}
+	var b strings.Builder
+	for _, r := range rows {
+		b.WriteString(strings.Join(r, "\t") + "\n")
+	}
+	f, err := os.OpenFile(readingsLedger(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(b.String())
+	return errors.Join(err, f.Close())
+}

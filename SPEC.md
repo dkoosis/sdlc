@@ -497,6 +497,16 @@ So that: "cost": routine chores run on Sonnet or opus, not on Fable, where the p
 
 Check: `TestDelegateHook`, `TestDelegateHookOnRecordedTurn`, `TestDelegateHookInstalled`.
 
+**R62.** Each week `sdlc health`, after its clutter check and before its reviews, MUST run `make northstar-readings` in each git repo under `~/Projects/*/*` whose Makefile has that target, keep its readings in a ledger written only by append (`$XDG_STATE_HOME/sdlc/health/readings.tsv`: the run's date, the repo, and the target's seven fields), and name the repo's worst measure (source: dk: dd5266385977; the ranking, the swing and the ledger: mine):
+
+- Worst is the first measure, in the target's order, not read or read over 14 days ago; else the one that moved furthest against its direction since its reading 28 days before (the newest ledger row 28 to 35 days old), as a share of that reading, the target's order breaking a tie; none when no measure moved against its direction. Flat counts a move either way as against.
+- A measure's swing is its largest week-to-week move against its direction over the ledger's earlier rows, unknown with fewer than four; the worst's line gives it.
+- A repo without the target gets one line saying so. A target that fails, runs past 3 minutes (sdlc's own took 78 seconds on 2026-11-18) or prints a line it cannot read, or a ledger line for the repo that cannot be read, appends no row for the repo and its line says why. `--dry-run` prints the lines and appends nothing. It spends no model tokens.
+
+So that: "dk's attention": the measure that most needs work is named each week without dk reading a report.
+
+Check: `TestScenarioHealthReadings`, `TestScenarioHealthReadingsFailSafe`.
+
 
 **R30.** `sdlc --outcomes` MUST count as a fix every merged PR whose title's type is fix, as well as one that closes a bug bead, and blame it on the merged PRs that touched its lines within 30 days before it.
 

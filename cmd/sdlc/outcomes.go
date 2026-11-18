@@ -87,7 +87,7 @@ func outcomes(ctx context.Context, readings bool) (string, error) {
 	value, asks, size := valueMeasure(ss, closed, now), asksMeasure(ss, now), sizeMeasure(ctx, now)
 	if readings {
 		vs, as, zs := value.unread(), asks.unread(), size.unread()
-		minutes := starReading{name: "dk's attention: minutes per closed bead", why: "no reader", direction: "down", source: "none"}
+		minutes := starReading{name: "dk's attention: minutes per closed bead", why: "no reader", direction: dirDown, source: "none"}
 		rs := slices.Concat([]starReading{vs[0], minutes}, as, []starReading{vs[1], reworkReading(prs, rework)}, zs)
 		return readingLines(now.Format(time.DateOnly), rs...), nil
 	}
@@ -133,7 +133,7 @@ func prLines(prs []pr, rework map[int]string) string {
 // reworkReading is the North Star's rework: the share, in percent, of prs
 // (the last 50 merged) that rework reworked.
 func reworkReading(prs []pr, rework map[int]string) starReading {
-	r := starReading{name: "rework (%)", why: "no merged PR", direction: "down", source: "gh merged PRs and git log"}
+	r := starReading{name: "rework (%)", why: "no merged PR", direction: dirDown, source: "gh merged PRs and git log"}
 	if len(prs) > 0 {
 		r.value = strconv.Itoa(len(rework) * 100 / len(prs))
 	}
