@@ -550,6 +550,12 @@ So that: "cost": a month-on-month comparison reads the month that was, not the f
 
 Check: `TestOutcomesNorthStar` sees the ledger's value from 30 days before beside today's, and "no earlier reading" with none 28 to 35 days old.
 
+**R72.** The rework reading of `make northstar-readings` MUST name its test bench, `bin/sdlc rework-bench`, in its seventh field. That command MUST score the review setup in the folder `STATE` names, else the one it runs in: it replays each case, the newest 30, by applying the blamed PR's diff to its base in a scratch clone of its repo and running that setup's `bin/sdlc review --base <base>`, and counts the escape found when a finding names a line the fix changed, within 3 lines. The score, printed alone on the last line, is the mean over the cases run of 1 for an escape found, less 0.02 for each finding beyond three. A case whose diff no longer applies, whose review fails (an exit other than 0 or 1) or whose file cannot be read is skipped and counted; with fewer than ten cases run it prints "not read: fewer than ten cases ran" in place of a score and exits 1. A case is an escape `--outcomes` blames (R30, R36): the PR's diff, its base and the lines of its merge state that the fix deleted or changed, by blame at the fix's parent. `--add` adds a case for each escape in each repo under `~/Projects/dk` with `.beads` that the set lacks, and rewrites none. Cases live under `$XDG_STATE_HOME/sdlc/bench/rework/`, outside every repo, since some come from client repos: those of a PR whose number is a multiple of three in `held/`, scored with `HELD=1`, the rest in `cases/`; `CASES_PATH=1` and `HELD_PATH=1` print the two, `BENCH_PATHS=1` both and the scorer's source (epic sdlc-h97f) (source: dk: 3d937ee756cd; the formula: dk's; 3 lines and the newest 30: mine; the bead sdlc-h97f.13).
+
+So that: "rework": a tournament on rework is scored on the escapes reviews actually missed, and a reviewer that flags everything does not win.
+
+Check: `TestReworkBench`, `TestReworkBenchFailsSafe`, `TestNorthstarReadings`.
+
 
 **R30.** `sdlc --outcomes` MUST count as a fix every merged PR whose title's type is fix, as well as one that closes a bug bead, and blame it on the merged PRs that touched its lines within 30 days before it.
 
