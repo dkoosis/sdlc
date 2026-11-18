@@ -404,15 +404,15 @@ func unansweredMerged(prs []mergedPR, now time.Time) []string {
 // again, reopened for another round, stays open (reopened). Such a PR whose rating called for a bot, with no
 // bot review, says so on the PR (unreviewed); while it cannot, or cannot
 // read the rating, its beads stay open, so the next report tries again. A PR merged into a branch
-// other than main shipped nothing (R2): its beads stay open, and it says
-// so, unless a PR merged into main closes them too. Such a PR is tried for
-// the note while it lacks one, even once main has closed its beads.
+// other than main shipped nothing (R2), so it is passed over; one in
+// another repo, whose default branch may not be main, leaves its beads
+// open and says so, unless a PR merged into main closes them too.
 func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, ok bool) {
 	ok = true
+	merged = slices.DeleteFunc(slices.Clone(merged), func(p pr) bool { return p.Base != branchMain && !p.Elsewhere })
 	type viewed struct {
 		p      pr
 		ids    []string
-		owes   bool   // its note
 		failed string // why its view failed, or ""
 	}
 	vs := make([]viewed, len(merged))
@@ -430,8 +430,7 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 			})
 		}
 		// a PR in another repo is read in full, and noted, by that repo's report
-		v.owes = p.Base != branchMain && len(closes(p.Body)) > 0 && !p.Elsewhere
-		if (len(v.ids) > 0 || v.owes) && !p.Elsewhere {
+		if len(v.ids) > 0 && !p.Elsewhere {
 			wg.Go(func() { // each a round trip, so they run side by side
 				gh, cancel := context.WithTimeout(ctx, sourceWait)
 				defer cancel()
@@ -445,15 +444,11 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 	for k := range vs {
 		v := &vs[k]
 		p, ids := v.p, v.ids
-		// a PR that closes no open bead is only owed its note, which
-		// the next report tries again: its read stops no sweep
-		if v.failed != "" && len(ids) > 0 {
-			said, ok = append(said, fmt.Sprintf("#%d merged, but it is not read: %s", p.Number, v.failed)), false
-		}
 		if v.failed != "" {
+			said, ok = append(said, fmt.Sprintf("#%d merged, but it is not read: %s", p.Number, v.failed)), false
 			continue
 		}
-		if (len(ids) > 0 || v.owes && !settled(p)) && !p.Elsewhere {
+		if len(ids) > 0 && !p.Elsewhere {
 			r, err := rating(ctx, p)
 			if err != nil {
 				said, ok = append(said, fmt.Sprintf("#%d merged, but its rating is not read: %s", p.Number, why(ctx, err))), false
@@ -464,7 +459,7 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 				continue
 			}
 		}
-		if p.Base != branchMain {
+		if p.Base != branchMain { // another repo's, as the filter above leaves only those
 			for _, id := range ids {
 				if !slices.ContainsFunc(merged, func(q pr) bool { return q.Base == branchMain && slices.Contains(closes(q.Body), id) }) {
 					said = append(said, leftOpen(id, p))
