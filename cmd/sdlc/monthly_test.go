@@ -24,7 +24,7 @@ func TestScenarioHealthAsksMonthly(t *testing.T) {
 	w.must(w.dir, "mkdir", "-p", root+"/dk")
 	w.must(w.dir, "cp", "-R", w.work, app)
 	w.write("projects/dk/app/Makefile", "northstar-readings:\n\t@cat readings\n")
-	w.write("projects/dk/app/readings", starLine("size: engine lines", "12244", "flat", "")+starLine("dk minutes per closed bead", "not read: no reader", "down", ""))
+	w.write("projects/dk/app/readings", starLine("size: engine lines", "12244", "flat", "")+starLine("dk minutes per closed bead", "not read: no reader", "down", "")+starLine("cost", "$2", "down", days(15)))
 	w.write("state/sdlc/health/readings.tsv", days(30)+"\t"+app+"\t"+starLine("size: engine lines", "5491", "flat", days(30)))
 	epic := w.must(app, "bd", "create", "Tournament: offer precision moves up", "-t", "epic", "--labels", "tournament", "--silent")
 	first := w.must(app, "bd", "create", "Tournament "+epic+" names its variants", "--parent", epic, "--labels", "tournament,measure-in-doubt", "--silent")
@@ -72,6 +72,7 @@ func TestScenarioHealthAsksMonthly(t *testing.T) {
 	for _, want := range []string{
 		"size: engine lines: 12244, was 5491 a month ago (moving against its direction).\n",
 		"dk minutes per closed bead: not read: no reader.\n",
+		"cost: not read: last read " + days(15) + ".\n",
 		"offer precision: " + epic + "'s first bead doubts this measure: it rewards a nug shown, not a nug used.\n",
 		"Name a measure to rewrite or cut, or say they match.\nWhat would be worth doing that no measure sees?\n",
 	} {

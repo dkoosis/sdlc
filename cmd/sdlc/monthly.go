@@ -91,6 +91,10 @@ func monthlyBody(all []bead, now, earlier []ledgerReading, day, last time.Time) 
 			unread = append(unread, r.name+": "+strings.TrimSuffix(r.value, ".")+".")
 			continue
 		}
+		if read, _ := time.Parse(time.DateOnly, r.read); day.Sub(read) > staleReading { // as worstLine reads it (R62)
+			unread = append(unread, r.name+": not read: last read "+r.read+".")
+			continue
+		}
 		line := r.name + ": " + r.value
 		before, ok := monthBefore(earlier, r.name, day)
 		a, okA := figure(before.value)
