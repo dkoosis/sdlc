@@ -38,8 +38,10 @@ happening" runs Status alone.
    under the same epic, the approved plan as its acceptance.
    Then start `sdlc sweep <epic>` in the background and watch it with a
    Monitor, as `${CLAUDE_PLUGIN_ROOT}/skills/sweep/SKILL.md` runs it. In a
-   session, relay each event to dk in one line, in plain words and Bruce's
-   voice, as it comes; headless (`claude -p` from `sdlc health`), no one
+   session, relay each milestone and each status line the watch prints to
+   dk, one line each, as it comes, and nothing between: the watch drops the
+   builder's narration and the waiting lines so you do not wake for them;
+   headless (`claude -p` from `sdlc health`), no one
    reads the relay, so relay nothing. In a session or headless, mail
    Trixi at each milestone (step 4). Act on the sweep only when it exits, from its lines and `sdlc status <epic>`. Every bead landed:
    close the epic (step 3). It ended with `time's up`: start it again.
@@ -60,7 +62,8 @@ happening" runs Status alone.
    `sdlc wrap --tidy-only`, and close it, `bd close <epic>`, unless the
    sweep's epic check closed it. A bead or check that is not met goes back
    to the sweep as a bead, not to dk.
-4. Report. While the sweep runs, relay its events in a session (step 1).
+4. Report. While the sweep runs, relay each milestone and each status line
+   in a session (step 1), not each event.
    Mail Trixi only at a milestone, not at every event: a PR merged, a bead
    stopped or held, and the two closing messages below. On a hard day
    (step 1) mail no milestone: the closing message names every PR merged,

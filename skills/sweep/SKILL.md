@@ -15,21 +15,43 @@ line and ends with that one. Then start a Monitor on that path, at its
 longest timeout, and end the turn:
 
 ```sh
-p=<path>; n=0
+p=<path>; n=0; i=1800
+[ -s "$p.start" ] || date +%s >"$p.start"; s=$(cat "$p.start")
+[ -s "$p.said" ] || echo "$s 0" >"$p.said"
 while :; do
   l=$(wc -l <"$p")
-  [ "$l" -gt "$n" ] && sed -n "$((n+1)),${l}p" "$p" | sed -E 's/\x1b\[[0-9;]*m//g'
+  [ "$l" -gt "$n" ] && sed -n "$((n+1)),${l}p" "$p" | sed -E "s/$(printf '\033')\[[0-9;]*m//g" | grep -v -E '^  |: waiting(: | for its CI)'
   n=$l
   grep -q '^sweep exited: ' "$p" && break
+  now=$(date +%s); read a c <"$p.said"
+  if [ "$now" -ge $((a+i)) ]; then
+    t=$(date -r "$p" +%s)
+    b=$(grep -E '^[^ ].*: building, limit ' "$p" | tail -1 | cut -d' ' -f1)
+    if [ "$l" -gt "$c" ]; then
+      echo "sweep running $(((now-s)/60))m, at $(date +%H:%M): building ${b:-nothing yet}; it last printed $(((now-t)/60))m ago."
+    else
+      echo "sweep has printed nothing for $(((now-t)/60))m, at $(date +%H:%M), while building ${b:-nothing yet}: check the Mac is awake and the sweep is running; if both are, wait for the next report."
+    fi
+    echo "$now $l" >"$p.said"
+  fi
   sleep 1
 done
 ```
 
+It prints only the milestones: a bead building, a PR shipped, merged, held
+or stopped, and `sweep ended:` and `sweep exited:`. It drops the builder's
+narration (the lines indented two spaces) and the `waiting` lines, which
+stay in the output file. Every 30 minutes (`i=1800`) it prints one status
+line: how long the sweep has run and what it builds, or, when the file has
+not grown since the last, that it has printed nothing. Relay each milestone
+and each status line to dk as it is, one line each, and nothing between.
 It exits after the `sweep exited:` line, so nothing is left running; a
-`tail -F` would watch an ended sweep until its timeout. dk wants to see the
-sweep work: relay each event to him in one line, in plain words, as it comes. Re-arm the Monitor when it expires
-while the sweep still runs, with `n=$(wc -l <"$p")` so it starts at the
-file's end. If you stop the sweep, stop the Monitor too.
+`tail -F` would watch an ended sweep until its timeout. Re-arm the Monitor
+when it expires while the sweep still runs, with `n=$(wc -l <"$p")` so it
+starts at the file's end. The status line counts the sweep's time from the
+first run's start, kept in `<path>.start`; `<path>.said` keeps the time
+and line count of the last status line, so a re-armed loop prints a line
+already due at once, and the next comes 30 minutes after the last. If you stop the sweep, stop the Monitor too.
 
 - `sweep ended: …`, then a line for each PR and bead it did: relay them to
   dk as they are. These are the questions left for him.

@@ -1,0 +1,157 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The sweep's watch, run from skills/sweep/SKILL.md's own sh block, passes
+// Bruce only the milestones, and a status line each interval: "running" while
+// the output file grows, "printed nothing" when it has not (sdlc-jftv). The
+// interval is cut from 30 minutes to 2 seconds.
+func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
+	skill := readRepoFile(t, "skills/sweep/SKILL.md")
+	block := blockOf(skill)
+	if !strings.Contains(block, "i=1800") {
+		t.Fatalf("skills/sweep/SKILL.md's loop sets no 30-minute interval i=1800:\n%s", block)
+	}
+	recorded, err := os.ReadFile(filepath.Join("testdata", "sweep-output.txt"))
+	must(t, err)
+	p := filepath.Join(t.TempDir(), "out")
+	must(t, os.WriteFile(p, recorded, 0o644))
+	block = strings.Replace(strings.Replace(block, "<path>", p, 1), "i=1800", "i=2", 1)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "-c", block)
+	stdout, err := cmd.StdoutPipe()
+	must(t, err)
+	must(t, cmd.Start())
+	lines := make(chan string)
+	go func() {
+		defer close(lines)
+		for s := bufio.NewScanner(stdout); s.Scan(); {
+			lines <- s.Text()
+		}
+	}()
+	next := func() string {
+		select {
+		case l, ok := <-lines:
+			if !ok {
+				t.Fatal("the loop ended early")
+			}
+			return l
+		case <-ctx.Done():
+			t.Fatal("the loop printed nothing in time")
+		}
+		return ""
+	}
+	appendLine := func(l string) {
+		f, err := os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0)
+		must(t, err)
+		_, err = f.WriteString(l + "\n")
+		must(t, err)
+		must(t, f.Close())
+	}
+
+	want := []string{
+		"mn-3ss2.1 mnemd's hooks show no nugs to a run that sets MNEMD_SHOW=off: building, limit 1h30m0s",
+		"mn-3ss2.1 mnemd's hooks show no nugs to a run that sets MNEMD_SHOW=off: opus: shipped as #1034 (11m18s, $0.93, review $0.03)",
+		"#1034 feat: mnemd's hooks show no nugs to a run that sets MNEMD_SHOW=off: merged",
+		"mn-3ss2.2 mnemd's watch no longer fires the 15 intentions it fired most: building, limit 1h30m0s",
+		"mn-3ss2.2 mnemd's watch no longer fires the 15 intentions it fired most: opus: shipped as #1035 (14m50s, $1.30, review $0.06)",
+		"#1035 feat: mnemd's watch no longer fires the 15 intentions it fired most: merged",
+		"mn-3ss2.3 mnemd's hooks show each nug by the claim it makes: building, limit 1h17m33s",
+		"mn-3ss2.3 mnemd's hooks show each nug by the claim it makes: opus: shipped as #1036 (19m32s, $1.84)",
+	}
+	for i, w := range want {
+		if got := next(); got != w {
+			t.Fatalf("milestone %d is %q, want %q", i+1, got, w)
+		}
+	}
+	running := regexp.MustCompile(`^sweep running [0-9]+m, at [0-9]{2}:[0-9]{2}: building mn-3ss2\.3; it last printed [0-9]+m ago\.$`)
+	silent := regexp.MustCompile(`^sweep has printed nothing for [0-9]+m, at [0-9]{2}:[0-9]{2}, while building mn-3ss2\.3: check the Mac is awake and the sweep is running; if both are, wait for the next report\.$`)
+	// The file grew in the first interval.
+	if l := next(); !running.MatchString(l) {
+		t.Fatalf("the first status line is %q, want the running line", l)
+	}
+	// It grows in the second, by a waiting line and a narration line.
+	appendLine("#1036 feat: mnemd's hooks show each nug by the claim it makes: waiting: CI is running: gh pr checks 1036")
+	appendLine("  \x1b[38;5;245mStill waiting.\x1b[0m")
+	if l := next(); !running.MatchString(l) {
+		t.Fatalf("the second status line is %q, want the running line", l)
+	}
+	// It does not grow in the third.
+	if l := next(); !silent.MatchString(l) {
+		t.Fatalf("the third status line is %q, want the silent line", l)
+	}
+	appendLine("sweep exited: 0")
+	var rest []string
+	for l := range lines {
+		rest = append(rest, l)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("the loop did not end on sweep exited: %v", err)
+	}
+	if len(rest) == 0 || rest[len(rest)-1] != "sweep exited: 0" {
+		t.Fatalf("the loop's last lines are %q, want it to end on sweep exited: 0", rest)
+	}
+	for _, l := range rest[:len(rest)-1] {
+		if !silent.MatchString(l) {
+			t.Errorf("the loop printed %q after the silent line", l)
+		}
+	}
+	// The output file still holds every line, narration included.
+	if b, _ := os.ReadFile(p); !strings.Contains(string(b), "  \x1b[38;5;245mStill waiting.") {
+		t.Error("the output file lost a narration line")
+	}
+
+	// Re-armed at the end of a file that keeps growing, as the skill says
+	// when the Monitor expires, with the last status line 31 minutes ago and
+	// the real 30-minute interval, the watch prints the running line at once.
+	q := filepath.Join(t.TempDir(), "out")
+	must(t, os.WriteFile(q, recorded, 0o644))
+	must(t, os.WriteFile(q+".start", []byte(strconv.FormatInt(time.Now().Add(-61*time.Minute).Unix(), 10)+"\n"), 0o644))
+	must(t, os.WriteFile(q+".said", []byte(strconv.FormatInt(time.Now().Add(-31*time.Minute).Unix(), 10)+" 1\n"), 0o644))
+	rearm := strings.Replace(strings.Replace(blockOf(skill), "<path>", q, 1), "n=0", `n=$(wc -l <"$p")`, 1)
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel2()
+	cmd2 := exec.CommandContext(ctx2, "sh", "-c", rearm)
+	out2, err := cmd2.StdoutPipe()
+	must(t, err)
+	must(t, cmd2.Start())
+	p = q // appendLine now writes the re-armed watch's file
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for tick := time.NewTicker(300 * time.Millisecond); ; {
+			select {
+			case <-ctx2.Done():
+				return
+			case <-tick.C:
+				appendLine("  \x1b[38;5;245mStill building.\x1b[0m")
+			}
+		}
+	}()
+	first, err := bufio.NewReader(out2).ReadString('\n')
+	cancel2()
+	<-done
+	_ = cmd2.Wait()
+	if err != nil || !running.MatchString(strings.TrimSuffix(first, "\n")) || !strings.HasPrefix(first, "sweep running 61m,") {
+		t.Fatalf("the re-armed watch first printed %q (%v), want the running line", first, err)
+	}
+}
+
+func blockOf(skill string) string {
+	_, block, _ := strings.Cut(skill, "```sh\n")
+	block, _, _ = strings.Cut(block, "```")
+	return block
+}

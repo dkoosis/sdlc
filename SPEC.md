@@ -433,11 +433,11 @@ So that: "dk's attention": anyone learns where an epic stands from one command.
 
 Check: `TestScenarioStatus`.
 
-**R49.** When dk hands Bruce an epic, or the backlog (every ready bead in the repo), Bruce MUST ask every question that is dk's at once, each as a needs-dk bead with its options and a recommendation, start `sdlc sweep <epic>`, relay each sweep event to dk in one line as it comes when he runs in a session, and end by telling dk that the epic landed, with its PR links, or a question that is his. At each milestone, a PR merged, a bead stopped or held, or one of those two closing messages, and not at every event, Bruce SHOULD mail one line once to Trixi, dk's day-runner agent, in a session or headless, with `mnemd capture` tagged `to/trixi` and `from/bruce`, when `mnemd` is on PATH and silently not otherwise, so dk hears it outside a session. Bruce MUST close the epic only when every bead is merged, the epic's acceptance holds on main and `sdlc status` shows no work stranded (source: dk: 406cd527bb93; dk: 171d5ed9fac0; dk: 780b8879a2bd).
+**R49.** When dk hands Bruce an epic, or the backlog (every ready bead in the repo), Bruce MUST ask every question that is dk's at once, each as a needs-dk bead with its options and a recommendation, start `sdlc sweep <epic>`, relay each milestone and the status line the watch prints every 30 minutes to dk, one line each as it comes and not each sweep event, when he runs in a session, and end by telling dk that the epic landed, with its PR links, or a question that is his. At each milestone, a PR merged, a bead stopped or held, or one of those two closing messages, and not at every event, Bruce SHOULD mail one line once to Trixi, dk's day-runner agent, in a session or headless, with `mnemd capture` tagged `to/trixi` and `from/bruce`, when `mnemd` is on PATH and silently not otherwise, so dk hears it outside a session. Bruce MUST close the epic only when every bead is merged, the epic's acceptance holds on main and `sdlc status` shows no work stranded (source: dk: 406cd527bb93; dk: 171d5ed9fac0; dk: 780b8879a2bd).
 
 So that: "dk's attention": dk works on the epic, not on its beads.
 
-Check: `TestSkillsCarryBruce`.
+Check: `TestSkillsCarryBruce`, `TestSweepWatchRelaysMilestonesAndStatus`.
 
 **R56.** `sdlc health`, run each week by launchd (`deploy/`), MUST give lintbrush's judgment reviews to each git repo under `~/Projects/*/*` whose main changed, and to no other (source: mine, from dk's brief for a weekly repo-health job):
 

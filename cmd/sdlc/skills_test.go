@@ -186,16 +186,19 @@ func TestSkillsCarryBruce(t *testing.T) {
 		return text[i:j]
 	}
 	for part, wants := range map[string][]string{
-		step("1. Intake.", "2. Status."):   {"every question that is dk's at once", "--labels needs-dk", "sdlc sweep <epic>", "in the background", "When dk approves a plan on a needs-dk bead, record his words on it", "the approved plan as its acceptance"},
+		step("1. Intake.", "2. Status."):   {"every question that is dk's at once", "--labels needs-dk", "sdlc sweep <epic>", "in the background", "relay each milestone and each status line the watch prints", "and nothing between", "When dk approves a plan on a needs-dk bead, record his words on it", "the approved plan as its acceptance"},
 		step("2. Status.", "3. Close."):    {"sdlc status <epic>", "`sdlc status` for the backlog", "never the sweep's output file", "in one line", "Say nothing of the beads still waiting unless dk asks"},
 		step("3. Close.", "4. Report."):    {"every bead is merged", "its acceptance holds on main", "`sdlc status <epic>` shows no work not on GitHub"},
-		step("4. Report.", "I merged #11"): {"Mail Trixi only at a milestone, not at every event", "257f1a518473"},
+		step("4. Report.", "I merged #11"): {"relay each milestone and each status line in a session (step 1), not each event", "Mail Trixi only at a milestone, not at every event", "257f1a518473"},
 	} {
 		for _, want := range wants {
 			if !strings.Contains(part, want) {
 				t.Errorf("%.12s lacks %q", part, want)
 			}
 		}
+	}
+	if spec := strings.Join(strings.Fields(readRepoFile(t, "SPEC.md")), " "); !strings.Contains(spec, "relay each milestone and the status line the watch prints every 30 minutes to dk, one line each as it comes and not each sweep event") {
+		t.Error("SPEC.md R49 does not say Bruce relays each milestone and status line, not each event")
 	}
 	for _, m := range []string{"ex-e landed: notes save and list. I merged #11, #12, #13.", "dk, ex-e waits on one call from you. ex-e.11: sync notes on save or on a timer? I recommend on save; nothing is lost if the app dies."} {
 		if !strings.Contains(text, "`"+m+"`") {
