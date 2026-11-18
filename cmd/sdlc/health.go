@@ -318,41 +318,38 @@ func (h Health) startBruce(ctx context.Context, wk repoWeek, start time.Time, sp
 	if err != nil {
 		return "Bruce not started on " + epic + ": " + err.Error()
 	}
-	argv := healthArgv(settings, reviewDefault, h.Bruce) // Edit and Write allowed: Bruce's sweep builds
+	argv := claudeArgv(settings, reviewDefault, h.Bruce, bypass...) // Edit and Write allowed: Bruce's sweep builds
 	log := healthLog(filepath.Base(filepath.Dir(wk.dir)) + "-" + wk.name + "-bruce")
-	_ = os.MkdirAll(filepath.Dir(log), 0o755)
-	f, err := os.Create(log)
-	if err != nil {
-		return "Bruce not started on " + epic + ": " + err.Error()
-	}
-	defer func() { _ = f.Close() }()
 	prompt := "/sdlc:bruce " + epic
-	_, _ = fmt.Fprintf(f, "%s: started %q in %s: %s\n", start.Format(time.RFC3339), prompt, wk.dir, strings.Join(argv, " ")) // what was started, and where
 	// his sweeps' builders spend outside his own cap, so they share what is
 	// left under --dollars once his is kept, through one file each adds its
 	// spend to; the env reaches each sweep he starts through him
 	ledger := log + ".spent"
 	total := strconv.FormatFloat(h.builders(*spent), 'f', -1, 64) // unrounded: 0.001 must not read as 0
-	if err := os.WriteFile(ledger, []byte("0"), 0o600); err != nil {
-		return "Bruce not started on " + epic + ": " + err.Error()
-	}
 	env := map[string]string{"SDLC_SWEEP_TOTAL_DOLLARS": total, "SDLC_SWEEP_TOTAL_SPENT": ledger}
 	defer func() {
 		for k := range env {
 			_ = os.Unsetenv(k)
 		}
 	}()
-	for k, v := range env {
-		if err := os.Setenv(k, v); err != nil {
-			return "Bruce not started on " + epic + ": " + err.Error()
-		}
-	}
 	run, cancel := context.WithTimeout(ctx, bruceHours*time.Hour)
 	defer cancel()
-	_, _, cost, err := headless(run, wk.dir, argv, prompt, f, io.Discard)
-	if cost == 0 {
-		cost = usageCost(log)
+	r, err := runLogged(run, wk.dir, log, argv, prompt, io.Discard, func(f io.Writer) (io.Writer, error) {
+		_, _ = fmt.Fprintf(f, "%s: started %q in %s: %s\n", start.Format(time.RFC3339), prompt, wk.dir, strings.Join(argv, " ")) // what was started, and where
+		if err := os.WriteFile(ledger, []byte("0"), 0o600); err != nil {
+			return nil, err
+		}
+		for k, v := range env {
+			if err := os.Setenv(k, v); err != nil {
+				return nil, err
+			}
+		}
+		return f, nil
+	})
+	if err != nil {
+		return "Bruce not started on " + epic + ": " + err.Error()
 	}
+	cost, err := r.cost, r.err
 	// what the builders of every sweep he ran spent counts in his cost and
 	// toward --dollars
 	cost += readSpent(ledger)
@@ -606,23 +603,18 @@ func (h Health) runReview(ctx context.Context, wk repoWeek, r healthReview, tree
 	if err != nil {
 		return nil, 0, "not run: " + err.Error()
 	}
-	argv := healthArgv(settings, reviewModel(filepath.Join(lintbrush, r.file)), dollars,
-		"--disallowedTools", "Edit", "Write", "NotebookEdit", "Bash(git commit:*)", "Bash(git push:*)", "Bash(bd create:*)", "Bash(gh issue:*)")
+	argv := claudeArgv(settings, reviewModel(filepath.Join(lintbrush, r.file)), dollars,
+		slices.Concat(bypass, []string{"--disallowedTools", "Edit", "Write", "NotebookEdit", "Bash(git commit:*)", "Bash(git push:*)", "Bash(bd create:*)", "Bash(gh issue:*)"})...)
 	log := healthLog(filepath.Base(filepath.Dir(wk.dir)) + "-" + wk.name + "-" + strings.ReplaceAll(r.name, " ", "-"))
-	_ = os.MkdirAll(filepath.Dir(log), 0o755)
-	f, err := os.Create(log)
+	run, cancel := context.WithTimeout(ctx, time.Duration(h.Minutes*float64(time.Minute)))
+	defer cancel()
+	res, err := runLogged(run, tree, log, argv, reviewPrompt(wk, r, lintbrush), io.Discard, nil)
 	if err != nil {
 		return nil, 0, "not run: " + err.Error()
 	}
-	defer func() { _ = f.Close() }()
-	run, cancel := context.WithTimeout(ctx, time.Duration(h.Minutes*float64(time.Minute)))
-	defer cancel()
-	_, result, cost, err := headless(run, tree, argv, reviewPrompt(wk, r, lintbrush), f, io.Discard)
-	if cost == 0 {
-		cost = usageCost(log)
-	}
-	if err != nil {
-		return nil, cost, "failed (" + err.Error() + "), see " + log
+	result, cost := res.result, res.cost
+	if res.err != nil {
+		return nil, cost, "failed (" + res.err.Error() + "), see " + log
 	}
 	fs, err := readHealthFindings(result)
 	if err != nil {
@@ -631,16 +623,11 @@ func (h Health) runReview(ctx context.Context, wk repoWeek, r healthReview, tree
 	return fs, cost, ""
 }
 
-// healthArgv is the headless claude a review or Bruce runs, on model under
-// a cap of dollars, with deny's flags.
-func healthArgv(settings, model string, dollars float64, deny ...string) []string {
-	return slices.Concat([]string{reviewClaude, "-p", "--permission-mode", "bypassPermissions"}, deny,
-		[]string{"--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", settings,
-			reviewModelFlag, model, "--max-budget-usd", strconv.FormatFloat(dollars, 'f', 2, 64)})
-}
+// bypass is the permission mode of a review or Bruce.
+var bypass = []string{"--permission-mode", "bypassPermissions"}
 
-// The command a review runs, its model flag, and the model a lintbrush file
-// that names none runs on.
+// The command rules' digest runs, its model flag, and the model a lintbrush
+// file that names none runs on.
 const reviewClaude, reviewModelFlag, reviewDefault = "claude", "--model", "opus"
 
 // reviewModel is the model the lintbrush file at path names, else opus.
