@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,13 +16,15 @@ import (
 
 // tournamentClaude stands in for claude: a first bead's run files
 // $WORLD/variants variant beads (3 unless set) under its epic and closes its
-// bead, keeping its prompt; it fails with $WORLD/first.fails. A builder logs
+// bead, keeping its prompt; it fails with $WORLD/first.fails, and with
+// $WORLD/doubt it labels its bead measure-in-doubt and closes it with that reason. A builder logs
 // the folder it ran in and its settings, and for "variant N" runs
 // $WORLD/variant-N.sh there and commits what it changed. Each costs $1.
 const tournamentClaude = noPlugins + `p=$(cat); epic=$(printf %s "$p" | sed -n 's/^Epic: //p'); first=$(printf %s "$p" | sed -n 's/^First bead: //p')
 if [ -n "$first" ]; then
   printf %s "$p" > "$WORLD/first.prompt"
   [ -e "$WORLD/first.fails" ] && exit 1
+  [ -e "$WORLD/doubt" ] && { bd update "$first" --add-label measure-in-doubt >/dev/null; bd close "$first" --reason "$(cat "$WORLD/doubt")" >/dev/null; jq -cn '{type:"result",result:"Done.",total_cost_usd:1}'; exit 0; }
   n=$(cat "$WORLD/variants" 2>/dev/null || echo 3); i=0
   while [ "$i" -lt "$n" ]; do i=$((i+1)); bd create "variant $i" -t task --parent "$epic" --labels variant --silent >/dev/null; done
   bd close "$first" >/dev/null
@@ -572,4 +575,108 @@ func TestInTree(t *testing.T) {
 	if got, _ := denyHeld(`{}`, "/r/.claude/worktrees/v-b", inTree(tree, tree+"/cases/held")); !strings.Contains(got, "/r/.claude/worktrees/v-b/cases/held") {
 		t.Errorf("the held-back cases are denied in another worktree: %s", got)
 	}
+}
+
+// TestScenarioHealthPlateau: when the control won the measure's last two
+// tournaments, the next one's first bead is told to read outside the repo
+// before it names its variants, and dk is told why (R67); after one such
+// win, or with a variant's win between, it is not. A first bead closed
+// with the label measure-in-doubt starts no builder, closes the
+// tournament, and the next month's question names the measure.
+func TestScenarioHealthPlateau(t *testing.T) {
+	controlWon := func(app, epic string) string {
+		return app + "\t" + epic + "\toffer precision\tabc123\tclosed\tb1\tbr1\tlost\tb2\tbr2\tunscored: its builder did not finish\n"
+	}
+	tests := []struct {
+		name    string
+		rows    func(app string) string
+		outside bool
+	}{
+		{"won one", func(app string) string { return controlWon(app, "ap-1") }, false},
+		{"won two", func(app string) string {
+			// a tournament closed unscored between them breaks no run
+			return controlWon(app, "ap-1") + app + "\tap-2\toffer precision\tabc123\tclosed\n" + controlWon(app, "ap-3")
+		}, true},
+		{"a variant won between", func(app string) string {
+			return controlWon(app, "ap-1") + app + "\tap-2\toffer precision\tabc123\tclosed\tb1\tbr1\tunshipped: its PR was not opened\tb2\tbr2\tlost\n" + controlWon(app, "ap-3")
+		}, false},
+		{"none compared", func(app string) string {
+			unscored := app + "\tap-%d\toffer precision\tabc123\tclosed\tb1\tbr1\tunscored: its worktree is gone\tb2\tbr2\t" + vDropped + "\n"
+			return fmt.Sprintf(unscored, 1) + fmt.Sprintf(unscored, 2)
+		}, false},
+		{"another measure's", func(app string) string {
+			return controlWon(app, "ap-1") + strings.Replace(controlWon(app, "ap-2"), "offer precision", "cost", 1)
+		}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w, app, earlier, health := tournamentWorld(t)
+			w.write("state/sdlc/health/tournaments.tsv", earlier+tt.rows(app))
+			out := health()
+			epics := tournamentEpics(t, w, app)
+			if len(epics) == 0 {
+				t.Fatalf("no tournament started:\n%s", out)
+			}
+			epic := epics[len(epics)-1].ID
+			prompt, _ := os.ReadFile(w.dir + "/first.prompt")
+			said := "dk/app: North Star: tournament on offer precision started, " + epic + ": the control won the last two, so its first bead reads outside the repo.\n"
+			for _, want := range []string{"read outside the repo", "mnemd recall", "search the web", "name the sources that shaped it", "--add-label measure-in-doubt"} {
+				if strings.Contains(string(prompt), want) != tt.outside {
+					t.Errorf("the first bead's prompt has %q is %v, want %v:\n%s", want, !tt.outside, tt.outside, prompt)
+				}
+			}
+			if strings.Contains(out, said) != tt.outside {
+				t.Errorf("the line %q shown is %v, want %v:\n%s", said, !tt.outside, tt.outside, out)
+			}
+			if len(readLines(w.dir+"/builds")) != 3 {
+				t.Errorf("want 3 builders:\n%s", out)
+			}
+		})
+	}
+	t.Run("measure in doubt", func(t *testing.T) {
+		w, app, earlier, health := tournamentWorld(t)
+		w.write("state/sdlc/health/tournaments.tsv", earlier+tests[1].rows(app))
+		w.write("doubt", "it rewards an offer shown, not one used")
+		out := health()
+		epics := tournamentEpics(t, w, app)
+		epic := epics[len(epics)-1].ID
+		if want := "dk/app: North Star: tournament " + epic + " closed: its first bead doubts offer precision as a measure; that goes to you in the monthly question.\n"; !strings.Contains(out, want) {
+			t.Errorf("no line %q:\n%s", want, out)
+		}
+		if exists(w.dir + "/builds") {
+			t.Error("a builder started on a measure in doubt")
+		}
+		rows, _ := os.ReadFile(w.dir + "/state/sdlc/health/tournaments.tsv")
+		if !strings.Contains(string(rows), app+"\t"+epic+"\toffer precision\t") || !strings.HasSuffix(string(rows), "\tclosed\n") {
+			t.Errorf("the tournament's row is not closed:\n%s", rows)
+		}
+		// this month's question was asked before the tournament; dk answers
+		// it, and next month's names the measure in doubt
+		title := "Do app's North Star readings match what you feel, and what do they miss?"
+		ask := func() *bead {
+			var all []bead
+			must(t, json.Unmarshal([]byte(w.must(app, "bd", "list", "--json", "--limit", "0", "--label", "needs-dk")), &all))
+			for i := range all {
+				if all[i].Title == title {
+					return &all[i]
+				}
+			}
+			return nil
+		}
+		asked := ask()
+		if asked == nil {
+			t.Fatalf("no monthly question this month:\n%s", out)
+		}
+		w.must(app, "bd", "close", asked.ID, "--reason", "they match")
+		now := time.Now()
+		next := time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, time.Local).Format(time.DateOnly)
+		out = health("--today", next)
+		asked = ask()
+		if asked == nil {
+			t.Fatalf("no monthly question next month:\n%s", out)
+		}
+		if want := "offer precision: " + epic + "'s first bead doubts this measure: it rewards an offer shown, not one used."; !strings.Contains(asked.Description, want) {
+			t.Errorf("next month's question lacks %q:\n%s", want, asked.Description)
+		}
+	})
 }
