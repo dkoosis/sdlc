@@ -23,24 +23,24 @@ func TestSweepStep(t *testing.T) {
 		name, want, bot string
 		pr              pr
 	}{
-		{"green, no review due: merge", "merge", "", pr{Checks: green, Score: new(0.1), Files: code}},
-		{"CI running: wait", "wait", "", pr{Score: new(0.1), Files: code}},
-		{"CI failing: fix", "fix", "", pr{Checks: []check{{Conclusion: "FAILURE"}}, Score: new(0.1), Files: code}},
-		{"a bot is due: ask it", "ask", "cubic", pr{Checks: green, Rating: medRated, Score: new(0.5), Files: code}},
-		{"asked: wait for it", "wait", "cubic", pr{Checks: green, Rating: medRated, Score: new(0.5), Files: code, Comments: []say{by("dkoosis", cubic.ask)}}},
-		{"the bot has reviewed, a finding with no reply: fix", "fix", "", pr{Checks: green, Rating: medRated, Score: new(0.5), Files: code, Reviews: []say{by(cubic.login, "")}}},
-		{"the bot asked for changes: fix", "fix", "", pr{Checks: green, Rating: medRated, Score: new(0.5), Files: code, Reviews: []say{by(cubic.login, "")}, ReviewDecision: "CHANGES_REQUESTED"}},
-		{"changes requested, a bot due: fix, not ask", "fix", "", pr{Checks: green, Rating: medRated, Score: new(0.5), Files: code, ReviewDecision: "CHANGES_REQUESTED"}},
-		{"a finding with no reply: fix", "fix", "", pr{Checks: green, Score: new(0.1), Files: code}},
-		{"CI failing, a finding with no reply: fix", "fix", "", pr{Checks: []check{{Conclusion: "FAILURE"}}, Score: new(0.1), Files: code}},
-		{"conflicts with main, only the rating: fix, never wait", "fix", "", pr{Mergeable: "CONFLICTING", Checks: []check{{Context: ratingStatus, State: "SUCCESS"}}, Score: new(0.1), Files: code}},
-		{"mergeability unknown, only the rating: wait", "wait", "", pr{Mergeable: "UNKNOWN", Checks: []check{{Context: ratingStatus, State: "SUCCESS"}}, Score: new(0.1), Files: code}},
-		{"green, behind main: update", "update", "", pr{Checks: green, Score: new(0.1), Files: code, Behind: 1}},
-		{"a check running 2h: dk", "dk", "", pr{Checks: []check{{Name: "check", Status: "IN_PROGRESS", StartedAt: time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339)}}, Score: new(0.1), Files: code}},
-		{"a check running 30m: wait", "wait", "", pr{Checks: []check{{Name: "check", Status: "IN_PROGRESS", StartedAt: time.Now().Add(-30 * time.Minute).UTC().Format(time.RFC3339)}}, Score: new(0.1), Files: code}},
-		{"a check queued, no start: wait", "wait", "", pr{Checks: []check{{Name: "check", Status: "QUEUED", StartedAt: "0001-01-01T00:00:00Z"}}, Score: new(0.1), Files: code}},
+		{"green, no review due: merge", "merge", "", pr{Checks: green, Files: code}},
+		{"CI running: wait", "wait", "", pr{Files: code}},
+		{"CI failing: fix", "fix", "", pr{Checks: []check{{Conclusion: "FAILURE"}}, Files: code}},
+		{"a bot is due: ask it", "ask", "cubic", pr{Checks: green, Rating: medRated, Files: code}},
+		{"asked: wait for it", "wait", "cubic", pr{Checks: green, Rating: medRated, Files: code, Comments: []say{by("dkoosis", cubic.ask)}}},
+		{"the bot has reviewed, a finding with no reply: fix", "fix", "", pr{Checks: green, Rating: medRated, Files: code, Reviews: []say{by(cubic.login, "")}}},
+		{"the bot asked for changes: fix", "fix", "", pr{Checks: green, Rating: medRated, Files: code, Reviews: []say{by(cubic.login, "")}, ReviewDecision: "CHANGES_REQUESTED"}},
+		{"changes requested, a bot due: fix, not ask", "fix", "", pr{Checks: green, Rating: medRated, Files: code, ReviewDecision: "CHANGES_REQUESTED"}},
+		{"a finding with no reply: fix", "fix", "", pr{Checks: green, Files: code}},
+		{"CI failing, a finding with no reply: fix", "fix", "", pr{Checks: []check{{Conclusion: "FAILURE"}}, Files: code}},
+		{"conflicts with main, only the rating: fix, never wait", "fix", "", pr{Mergeable: "CONFLICTING", Checks: []check{{Context: ratingStatus, State: "SUCCESS"}}, Files: code}},
+		{"mergeability unknown, only the rating: wait", "wait", "", pr{Mergeable: "UNKNOWN", Checks: []check{{Context: ratingStatus, State: "SUCCESS"}}, Files: code}},
+		{"green, behind main: update", "update", "", pr{Checks: green, Files: code, Behind: 1}},
+		{"a check running 2h: dk", "dk", "", pr{Checks: []check{{Name: "check", Status: "IN_PROGRESS", StartedAt: time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339)}}, Files: code}},
+		{"a check running 30m: wait", "wait", "", pr{Checks: []check{{Name: "check", Status: "IN_PROGRESS", StartedAt: time.Now().Add(-30 * time.Minute).UTC().Format(time.RFC3339)}}, Files: code}},
+		{"a check queued, no start: wait", "wait", "", pr{Checks: []check{{Name: "check", Status: "QUEUED", StartedAt: "0001-01-01T00:00:00Z"}}, Files: code}},
 		{"the Makefile, green: merge", "merge", "", pr{Checks: green, Files: []file{{Path: "Makefile", Additions: 2}}}},
-		{"a draft, a finding with no reply: skip, never fixed", "skip", "", pr{Draft: true, Checks: green, Score: new(0.1), Files: code}},
+		{"a draft, a finding with no reply: skip, never fixed", "skip", "", pr{Draft: true, Checks: green, Files: code}},
 	}
 	finding := []thread{{Path: "cmd/x.go"}}
 	finding[0].Comments.Nodes = []say{by("", "")}
@@ -52,7 +52,7 @@ func TestSweepStep(t *testing.T) {
 	}
 	// A hung check is named, with how long it has run, on the banner too
 	// (sdlc-sow.33).
-	hung := pr{Number: 7, Title: "feat: x", Checks: []check{{Name: "check", Status: "IN_PROGRESS", StartedAt: time.Now().Add(-3 * time.Hour).UTC().Format(time.RFC3339)}}, Score: new(0.1), Files: code}
+	hung := pr{Number: 7, Title: "feat: x", Checks: []check{{Name: "check", Status: "IN_PROGRESS", StartedAt: time.Now().Add(-3 * time.Hour).UTC().Format(time.RFC3339)}}, Files: code}
 	if got, _ := prNext([]pr{hung}, nil); got.do != "see why CI hangs on #7: gh pr checks 7" || !strings.HasPrefix(got.why, "CI check check has run for 3h without finishing") { //nolint:dupword // the check is named "check"
 		t.Errorf("hung CI on the banner: got %q", got)
 	}

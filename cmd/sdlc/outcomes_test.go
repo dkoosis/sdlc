@@ -14,17 +14,17 @@ import (
 // or a bug fix blames it, within 30 days of its merge (#2's revert comes
 // 40 days on, so not); one both reverted and blamed (#1) is reworked once,
 // and a blamed PR outside the list (#99) is not counted.
-// prLines shows each PR's snipe score, its rating level, a dash where it
+// prLines shows each PR's rating level, a dash where it
 // has none, and what reworked it; then, for each level, how many of its
 // PRs were reworked.
 func TestRework(t *testing.T) {
 	day := func(d int) time.Time { return time.Date(2026, 10, d, 0, 0, 0, 0, time.UTC) }
 	prs := []pr{
-		{Number: 1, Title: "feat: a", MergedAt: day(1), Rating: "high: snipe scores it 0.61 and it changes 50 lines of code"},
-		{Number: 2, Title: "feat: b", MergedAt: day(1), Rating: "low: snipe scores it 0.18 and it changes 40 lines of code"},
-		{Number: 3, Title: "feat: c", MergedAt: day(1), Rating: "medium: snipe could not score it (snipe risk: x) and it changes 9 lines of code"},
+		{Number: 1, Title: "feat: a", MergedAt: day(1), Rating: "high: it changes 50 lines of code"},
+		{Number: 2, Title: "feat: b", MergedAt: day(1), Rating: "low: it changes 40 lines of code"},
+		{Number: 3, Title: "feat: c", MergedAt: day(1), Rating: "medium: it changes 9 lines of code, and it deletes test lines"},
 		{Number: 4, Title: "docs: d", MergedAt: day(1)},
-		{Number: 5, Title: "feat: e", MergedAt: day(1), Rating: "high: snipe scores it 0.50 and it changes 20 lines of code"},
+		{Number: 5, Title: "feat: e", MergedAt: day(1), Rating: "high: it changes 20 lines of code"},
 	}
 	all := append([]pr{
 		{Number: 9, Title: `Revert "feat: a"`, MergedAt: day(3), Body: "Reverts dkoosis/sdlc#1"},
@@ -36,11 +36,11 @@ func TestRework(t *testing.T) {
 		"ddd\x1f" + day(1).Format(time.RFC3339) + "\x1ffeat: b (#2)\x1f\x1e\n"
 	undone := reverts(log, all)
 	es := []escape{{fix: 7, pr: 1}, {fix: 7, pr: 4}, {fix: 7, pr: 99}}
-	want := "#1 feat: a: 0.61 high, reverted by #9\n" +
-		"#2 feat: b: 0.18 low, clean\n" +
-		"#3 feat: c: - medium, reverted by aaa\n" +
-		"#4 docs: d: - -, fixed by #7\n" +
-		"#5 feat: e: 0.50 high, clean\n" +
+	want := "#1 feat: a: high, reverted by #9\n" +
+		"#2 feat: b: low, clean\n" +
+		"#3 feat: c: medium, reverted by aaa\n" +
+		"#4 docs: d: -, fixed by #7\n" +
+		"#5 feat: e: high, clean\n" +
 		"reworked within 30 days: 3 of the last 5\n" +
 		"rated high: 1 of 2 reworked\n" +
 		"rated low: 0 of 1 reworked\n" +

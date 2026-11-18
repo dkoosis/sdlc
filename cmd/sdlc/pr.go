@@ -45,10 +45,6 @@ type pr struct {
 	// while GitHub is still working that out, seconds after a push.
 	Mergeable string `json:"mergeable"`
 	URL       string `json:"url"`
-	// Score is snipe's 0-1 risk score for the diff, nil when it gave none,
-	// and Unscored is why (score, rating.go).
-	Score    *float64 `json:"-"`
-	Unscored string   `json:"-"`
 	// Rating is the rating on the PR's head, "<level>: <why>" (rated,
 	// rating.go); "" when the head carries none.
 	Rating string `json:"-"`

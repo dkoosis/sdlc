@@ -69,32 +69,32 @@ func TestReviewer(t *testing.T) {
 		benched map[string]bool
 		want    string
 	}{
-		{"markdown only: no one", pr{Score: new(0.9), Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
+		{"markdown only: no one", pr{Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
 		{"tests only: no one", pr{Files: []file{{Path: "cmd/sdlc/next_test.go", Additions: 400}}}, nil, ""},
 		{"only deletes test lines, medium: the PR's turn", pr{Number: 1, Files: cuts}, nil, "copilot"},
 		{"only deletes TypeScript test lines: the PR's turn", pr{Number: 1, Files: []file{{Path: "web/app.test.ts", Deletions: 5}}}, nil, "copilot"},
 		{"only rewrites testdata: the PR's turn", pr{Number: 1, Files: []file{{Path: "cmd/x/testdata/out.golden", Additions: 2, Deletions: 2}}}, nil, "copilot"},
-		{"small, deletes test lines, medium: the PR's turn", pr{Number: 2, Score: new(0.1), Files: append(code(24), cuts...)}, nil, "cubic"},
-		{"low and small: no one", pr{Score: new(0.1), Files: code(24)}, nil, ""},
-		{"low: claude, not a bot", pr{Number: 4, Score: new(0.1), Files: code(25)}, nil, "claude"},
-		{"medium: the PR's turn", pr{Number: 4, Score: new(0.3), Files: code(101)}, nil, "cubic"},
-		{"medium, every bot benched: claude", pr{Number: 4, Score: new(0.3), Files: code(101)}, all, "claude"},
-		{"medium, every bot benched, pre-push review: no one", pr{Number: 4, Score: new(0.3), Files: code(101), Body: prePushBody}, all, ""},
-		{"medium, cubic benched: copilot", pr{Number: 4, Score: new(0.3), Files: code(101)}, map[string]bool{"cubic": true}, "copilot"},
+		{"small, deletes test lines, medium: the PR's turn", pr{Number: 2, Files: append(code(24), cuts...)}, nil, "cubic"},
+		{"low and small: no one", pr{Files: code(24)}, nil, ""},
+		{"low: claude, not a bot", pr{Number: 4, Files: code(25)}, nil, "claude"},
+		{"medium: the PR's turn", pr{Number: 4, Files: code(101)}, nil, "cubic"},
+		{"medium, every bot benched: claude", pr{Number: 4, Files: code(101)}, all, "claude"},
+		{"medium, every bot benched, pre-push review: no one", pr{Number: 4, Files: code(101), Body: prePushBody}, all, ""},
+		{"medium, cubic benched: copilot", pr{Number: 4, Files: code(101)}, map[string]bool{"cubic": true}, "copilot"},
 		{"rated medium on the PR, few lines: the PR's turn", pr{Number: 4, Rating: medRated, Files: code(3)}, nil, "cubic"},
-		{"low, every bot benched: claude", pr{Number: 3, Score: new(0.1), Files: code(25)}, all, "claude"},
-		{"low and small, every bot benched: no one", pr{Score: new(0.1), Files: code(24)}, all, ""},
+		{"low, every bot benched: claude", pr{Number: 3, Files: code(25)}, all, "claude"},
+		{"low and small, every bot benched: no one", pr{Files: code(24)}, all, ""},
 		{"a rule, markdown only, every bot benched: no bot", pr{Rules: "R9 in SPEC.md", Files: []file{{Path: "SPEC.md", Additions: 40}}}, all, ""},
 		{"a rule, markdown only: no bot", pr{Rules: "R9 in SPEC.md", Files: []file{{Path: "SPEC.md", Additions: 40}}}, nil, ""},
 		{"SPEC.md with no rule changed: no one", pr{Files: []file{{Path: "SPEC.md", Additions: 40}}}, nil, ""},
 		{"the Makefile, small: no one, as any small change", pr{Number: 7, Files: []file{{Path: "Makefile", Additions: 4}}}, nil, ""},
 		{"no score, with code: medium, the PR's turn", pr{Number: 4, Files: code(400)}, nil, "cubic"},
-		{"low, pre-push review: no one", pr{Number: 4, Score: new(0.1), Files: code(25), Body: prePushBody}, nil, ""},
-		{"low, pre-push review capped with a P2 open: claude", pr{Number: 4, Score: new(0.1), Files: code(25), Body: prePushBody + capOpen + "\n- open cmd/x.go:2 P2: a leak\n"}, nil, "claude"},
-		{"medium, pre-push review, a bot free: the PR's turn", pr{Number: 4, Score: new(0.3), Files: code(101), Body: prePushBody}, nil, "cubic"},
-		{"medium, pre-push named only in prose, every bot benched: claude", pr{Number: 4, Score: new(0.3), Files: code(101), Body: "Ship writes the ## Pre-push review section."}, all, "claude"},
-		{"medium, pre-push review did not run, every bot benched: claude", pr{Number: 4, Score: new(0.3), Files: code(101), Body: "Did it.\n\n## Pre-push review\n\nreview did not run: claude printed no findings to read\nrated medium\n"}, all, "claude"}, //nolint:dupword // pinned output text
-		{"medium, pre-push review, CRLF body, every bot benched: no one", pr{Number: 4, Score: new(0.3), Files: code(101), Body: strings.ReplaceAll(prePushBody, "\n", "\r\n")}, all, ""},
+		{"low, pre-push review: no one", pr{Number: 4, Files: code(25), Body: prePushBody}, nil, ""},
+		{"low, pre-push review capped with a P2 open: claude", pr{Number: 4, Files: code(25), Body: prePushBody + capOpen + "\n- open cmd/x.go:2 P2: a leak\n"}, nil, "claude"},
+		{"medium, pre-push review, a bot free: the PR's turn", pr{Number: 4, Files: code(101), Body: prePushBody}, nil, "cubic"},
+		{"medium, pre-push named only in prose, every bot benched: claude", pr{Number: 4, Files: code(101), Body: "Ship writes the ## Pre-push review section."}, all, "claude"},
+		{"medium, pre-push review did not run, every bot benched: claude", pr{Number: 4, Files: code(101), Body: "Did it.\n\n## Pre-push review\n\nreview did not run: claude printed no findings to read\nrated medium\n"}, all, "claude"}, //nolint:dupword // pinned output text
+		{"medium, pre-push review, CRLF body, every bot benched: no one", pr{Number: 4, Files: code(101), Body: strings.ReplaceAll(prePushBody, "\n", "\r\n")}, all, ""},
 		{"rated high before high went, small: rated again by its lines, no one", pr{Number: 9, Rating: "high: it changes Makefile, which only dk reviews", Files: []file{{Path: "Makefile", Additions: 3}}}, nil, ""},
 		{"rated high before high went, large: rated again by its lines, the PR's turn", pr{Number: 4, Rating: "high: it changes Makefile, which only dk reviews", Files: code(101)}, nil, "cubic"},
 		{"no score, no code: no one", pr{Files: []file{{Path: "README.md", Additions: 400}}}, nil, ""},
@@ -110,7 +110,7 @@ func TestReviewer(t *testing.T) {
 // out-of-budget notice must not pass.
 func TestAwaits(t *testing.T) {
 	rotating(t)
-	high := pr{Rating: medRated, Score: new(0.5), Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}}
+	high := pr{Rating: medRated, Files: []file{{Path: "cmd/sdlc/next.go", Additions: 60}}}
 	with := func(comments, reviews []say) pr {
 		p := high
 		p.Comments, p.Reviews = comments, reviews
@@ -161,7 +161,7 @@ func TestReviewNotes(t *testing.T) {
 	rotating(t)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	now := time.Date(2026, 10, 12, 12, 0, 0, 0, time.Local)
-	quiet := pr{Number: 6, Score: new(0.3), Files: []file{{Path: "cmd/x.go", Additions: 60}}}
+	quiet := pr{Number: 6, Files: []file{{Path: "cmd/x.go", Additions: 60}}}
 	ask := by("dkoosis", cubic.ask)
 	ask.At = now.Add(-3 * time.Hour)
 	quiet.Comments = []say{ask}

@@ -43,9 +43,9 @@ func TestPRNext(t *testing.T) {
 		{"the module map: merge", []pr{{Number: 9, Checks: green, Files: []file{{Path: "docs/module-map.yaml"}}}}, nil, "merge #9", "ship"},
 		{"another doc: merge", []pr{{Number: 9, Checks: green, Files: []file{{Path: "docs/ROADMAP.md"}}}}, nil, "merge #9", "ship"},
 		{"first PR decides", []pr{{Number: 9, Checks: green}, {Number: 8, Checks: failing}}, nil, "merge #9", "ship"},
-		{"rated medium: ask its turn's bot", []pr{{Number: 9, Checks: green, Rating: medRated, Score: new(0.5), Files: risky}}, nil, `ask copilot to review #9: gh pr edit 9 --add-reviewer @copilot`, "test"},
-		{"asked: wait", []pr{{Number: 9, Checks: green, Rating: medRated, Score: new(0.5), Files: risky, Comments: []say{by("dkoosis", cubic.ask)}}}, nil, "wait for cubic's review on #9", "test"},
-		{"reviewed: merge", []pr{{Number: 9, Checks: green, Score: new(0.3), Files: risky, Reviews: []say{by(cubic.login, "")}}}, nil, "merge #9", "ship"},
+		{"rated medium: ask its turn's bot", []pr{{Number: 9, Checks: green, Rating: medRated, Files: risky}}, nil, `ask copilot to review #9: gh pr edit 9 --add-reviewer @copilot`, "test"},
+		{"asked: wait", []pr{{Number: 9, Checks: green, Rating: medRated, Files: risky, Comments: []say{by("dkoosis", cubic.ask)}}}, nil, "wait for cubic's review on #9", "test"},
+		{"reviewed: merge", []pr{{Number: 9, Checks: green, Files: risky, Reviews: []say{by(cubic.login, "")}}}, nil, "merge #9", "ship"},
 		{"conflicts with main, only the rating: rebase", []pr{{Number: 9, Branch: "feat", Mergeable: "CONFLICTING", Checks: []check{{Context: ratingStatus, State: "SUCCESS"}}}}, nil, "rebase feat onto main and push #9", "build"},
 		{"conflicts with main, CI failing: rebase first", []pr{{Number: 9, Branch: "feat", Mergeable: "CONFLICTING", Checks: failing}}, nil, "rebase feat onto main and push", "build"},
 		{"mergeability unknown, only the rating: run again, not 'CI is running'", []pr{{Number: 9, Mergeable: "UNKNOWN", Checks: []check{{Context: ratingStatus, State: "SUCCESS"}}}}, nil, "run sdlc again for #9", "build"},
@@ -84,7 +84,7 @@ func TestWaitsReadOneTable(t *testing.T) {
 		pr   pr
 		want wait
 	}{
-		{"green and quiet", pr{Checks: green, Score: new(0.1), Files: code}, onNothing},
+		{"green and quiet", pr{Checks: green, Files: code}, onNothing},
 		{"a draft", pr{Draft: true, Checks: green, Files: code}, onDraft},
 		{"conflicts with main", pr{Mergeable: "CONFLICTING", Checks: green, Files: code}, onConflicts},
 		{"CI failing", pr{Checks: []check{{Conclusion: "FAILURE"}}, Files: code}, onFailing},
@@ -92,10 +92,10 @@ func TestWaitsReadOneTable(t *testing.T) {
 		{"a check running 2h", pr{Checks: []check{{Name: "check", Status: "IN_PROGRESS", StartedAt: started}}, Files: code}, onHung},
 		{"mergeability unknown, CI running", pr{Mergeable: "UNKNOWN", Files: code}, onUnknown},
 		{"CI running", pr{Files: code}, onRunning},
-		{"a bot is due", pr{Checks: green, Rating: medRated, Score: new(0.5), Files: code}, onAsk},
-		{"the bot was asked", pr{Checks: green, Rating: medRated, Score: new(0.5), Files: code, Comments: []say{by("dkoosis", cubic.ask)}}, onBot},
-		{"a finding with no reply", pr{Checks: green, Score: new(0.1), Files: code, Threads: finding}, onFinding},
-		{"behind main", pr{Checks: green, Score: new(0.1), Files: code, Behind: 1}, onBehind},
+		{"a bot is due", pr{Checks: green, Rating: medRated, Files: code}, onAsk},
+		{"the bot was asked", pr{Checks: green, Rating: medRated, Files: code, Comments: []say{by("dkoosis", cubic.ask)}}, onBot},
+		{"a finding with no reply", pr{Checks: green, Files: code, Threads: finding}, onFinding},
+		{"behind main", pr{Checks: green, Files: code, Behind: 1}, onBehind},
 	}
 	for _, tt := range tests {
 		tt.pr.Number, tt.pr.Title = 9, "feat: x"

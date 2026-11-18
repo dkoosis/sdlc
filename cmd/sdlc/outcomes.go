@@ -123,7 +123,7 @@ func outcomes(ctx context.Context) (string, error) {
 	return b.String(), nil
 }
 
-// prLines is a line for each PR: its snipe score and rating level, and
+// prLines is a line for each PR: its rating level and
 // what reworked it (reworked); a dash where it has none. Then, for each
 // level, how many of its PRs were reworked, so dk can tune the line
 // thresholds (small, large) from evidence.
@@ -132,17 +132,13 @@ func prLines(prs []pr, rework map[int]string) string {
 	rated, redone := map[string]int{}, map[string]int{}
 	for ip := range prs {
 		p := &prs[ip]
-		level, why, _ := strings.Cut(p.Rating, ": ")
+		level, _, _ := strings.Cut(p.Rating, ": ")
 		rated[level]++
 		by, ok := rework[p.Number]
 		if ok {
 			redone[level]++
 		}
-		s := "-"
-		if m := scored.FindStringSubmatch(why); m != nil {
-			s = m[1]
-		}
-		fmt.Fprintf(&b, "#%d %s: %s %s, %s\n", p.Number, p.Title, s, cmp.Or(level, "-"), cmp.Or(by, "clean"))
+		fmt.Fprintf(&b, "#%d %s: %s, %s\n", p.Number, p.Title, cmp.Or(level, "-"), cmp.Or(by, "clean"))
 	}
 	fmt.Fprintf(&b, "reworked within %d days: %d of the last %d\n", int(escapeWindow.Hours()/24), len(rework), len(prs))
 	for _, level := range slices.Sorted(maps.Keys(rated)) {
@@ -152,9 +148,6 @@ func prLines(prs []pr, rework map[int]string) string {
 	}
 	return b.String()
 }
-
-// scored finds the score in a rating's reason (weight, rating.go).
-var scored = regexp.MustCompile(`snipe scores it (\d+\.\d+)`)
 
 // undo is a revert: the PR it reverts, what reverted it and when.
 type undo struct {

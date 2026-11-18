@@ -463,13 +463,12 @@ func (r Review) readBy(ctx context.Context, rd reader) (reading, error) {
 }
 
 // branchPR is the diff of HEAD against base as rate reads a PR: the files
-// it changes, snipe's score and the rules it changes.
+// it changes and the rules it changes.
 func branchPR(ctx context.Context, base string) (pr, error) {
 	p, err := diffFiles(ctx, base)
 	if err != nil {
 		return pr{}, err
 	}
-	p.Score, p.Unscored = score(ctx, base, "HEAD")
 	p.Rules = rules(ctx, base, "HEAD")
 	return p, nil
 }

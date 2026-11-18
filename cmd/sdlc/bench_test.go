@@ -7,7 +7,6 @@ import (
 	"time"
 )
 
-// snipe risk's JSON as its contract shows it; a degraded one merges on green CI, and the banner says why.
 // A bot's own limit notice on a PR benches it until the day the notice
 // names, or a default, with the notice's first line; a later bench is
 // never shortened, and anyone else quoting a notice benches no one.
