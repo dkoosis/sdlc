@@ -175,9 +175,22 @@ func buildPrompt(b bead, stopped, terms string) string {
 		"Test an internal function only for a parser, an injected fault or a race. " +
 		"Add a case to a boundary test before adding a test. " +
 		"Each fake of an external system has a contract test against the real thing, or a stated reason it cannot." + replayed + "\n" +
-		"3. Stage the work, write its message and body with /sdlc:ship, and commit and open the PR: sdlc ship --commit <file> --closes " + b.ID + ". Do not merge it. " + shipGate + "\n" +
+		shipStep(b.ID) +
 		"4. If it cannot be built without a decision from dk, build nothing; add a comment saying what is needed: bd comments add " + b.ID + " \"…\".\n" +
 		"Leave no uncommitted changes.\n" + terms
+}
+
+// shipStep is the step of buildPrompt that ships bead id.
+func shipStep(id string) string {
+	return "3. Stage the work, write its message and body with /sdlc:ship, and commit and open the PR: sdlc ship --commit <file> --closes " + id + ". Do not merge it. " + shipGate + "\n"
+}
+
+// variantPrompt is the sweep's builder prompt for a tournament's variant
+// bead b, told to stop before sdlc ship: sdlc health scores the variants
+// and ships only the winner.
+func variantPrompt(b bead, terms string) string {
+	return strings.Replace(buildPrompt(b, "", terms), shipStep(b.ID),
+		"3. Stop before sdlc ship: commit the work on this branch, and push nothing and open no PR. This bead is one variant of a tournament; sdlc health scores each variant on the measure's test bench and ships only the winner.\n", 1)
 }
 
 // shipGate is what a builder is told of ship's refusals (sdlc-c6t.3).

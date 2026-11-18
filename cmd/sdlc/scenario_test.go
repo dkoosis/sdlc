@@ -137,7 +137,7 @@ echo "✗ stale target=cmd/sdlc/wrap.go owner=abc expires_at=2026-10-13T00:00:00
 echo "✓ repaired"`,
 	// mnemd names the world's North Star, so a banner's Next is the step under test, not drafting one (sdlc-lakc)
 	// and answers page-lines for a folder from $WORLD/pages<folder>.json, as TestPageLinesContract holds it to the real one
-	"mnemd": `[ "$*" = "--json recall --kind project/north-star --limit 0" ] && echo "{\"path\":\"$WORLD/north-star.md\"}"
+	"mnemd": `[ "$*" = "--json recall --kind project/north-star --limit 0" ] && echo "{\"id\":\"ns0001\",\"path\":\"$WORLD/north-star.md\"}"
 # a .hang or .fail file beside a folder's answer is an injected fault, which the real mnemd has no way to raise
 [ "$1 $2" = "page-lines --" ] && [ -e "$WORLD/pages$3.hang" ] && sleep 6
 [ "$1 $2" = "page-lines --" ] && [ -e "$WORLD/pages$3.fail" ] && { echo "mnemd: page-lines: broken" >&2; exit 1; }
