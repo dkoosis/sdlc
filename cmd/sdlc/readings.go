@@ -149,6 +149,9 @@ func worstLine(now, earlier []ledgerReading, start time.Time) string {
 			worst, then, most = i, before.value, share
 		}
 	}
+	if compared == 0 {
+		return "North Star: no reading from 28 days before to compare with yet."
+	}
 	if worst < 0 {
 		return "North Star: every reading holds."
 	}
@@ -209,8 +212,12 @@ func swing(earlier []ledgerReading, name, direction string) string {
 // number is the first figure in a reading's value: "$3.20" is 3.2, "40%" 40.
 var number = regexp.MustCompile(`-?[0-9][0-9,]*(\.[0-9]+)?`)
 
-// figure is the number a reading's value holds, false when it holds none.
+// figure is the number a reading's value holds, false when it holds none
+// or was not read: "not read: no session time in the last 30 days" is no 30.
 func figure(value string) (float64, bool) {
+	if strings.HasPrefix(value, "not read") {
+		return 0, false
+	}
 	m := number.FindString(value)
 	if m == "" {
 		return 0, false
