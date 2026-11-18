@@ -189,8 +189,9 @@ Check: `TestScenarioWrapListsEscapes`.
 
 - It MUST show at session start, after `/clear` and on demand.
 - The whole report, on demand and in the session's context, counts the epic's beads as merged, in review and to build; the banner dk sees at session start does not (R51).
-- At session start, the session's context MUST get the report and nothing else, except as R55 and the next three rules say.
+- At session start, the session's context MUST get the report and nothing else, except as R55 and the next four rules say.
 - At the vault root, the ★ is `dk: daily brief`, linked to today's journal page, no ▶ step shows, and the context MUST also get the daily brief instruction.
+- At the vault root and in the home dir, the context MUST also get each subject's Next line, one line apiece: the folder under `projects/` or `areas/`, the page's nug id, the Next's date and its first sentence, newest first, at most 14 under one heading that says how many of how many show. A face page, a page under `archive/` or `inquiries/`, a page with no Next and one `mnemd page-lines` cannot read in time is left out. The home dir's banner shows nothing, and with no Next listed the hook prints nothing there.
 - The page's notes the context gets (R55) are its Read first links, each as a path or URL Claude can open, and its Owed by dk line, from `mnemd page-lines`; a page with neither adds nothing. dk's banner does not get them: the page holds them for him.
 - In a folder bd does not track (R54), the banner MUST hold only its page's ★, its recap or Standing line (R51), its Next line (R52) and the Todo line, from `mnemd page-lines`, and the context those and the page's notes; nothing when it has no page.
 - In a repo and in a folder bd does not track alike, under the ▶ lines, the banner MUST show `Todo: N`, linked to the RTM address on the page's Tasks line: N is the `owedCount` from `mnemd page-lines`, tasks tagged waiting left out. With no open task, or a count over 36 h old or missing, the line is left out, and when the page has a Tasks line the context says why.
@@ -200,7 +201,7 @@ Check: `TestScenarioWrapListsEscapes`.
 
 So that: "dk's attention": every session starts with the report and nothing else, and dk learns, in a minute a week, what changed in how Claude works for him, in words he reads cold, and is never asked about a change he would not notice.
 
-Check: `TestBanner`, `TestScenarioAnsweredQuestionIsNoWork`, `TestScenarioBannerRules`, `TestReviewQueueContract`, `TestScenarioBannerAsideForAgent`, `TestHookSplitsReport`, `TestHookWithoutBeads`, `TestScenarioBannerFromPage`, `TestPageLinesContract` and `TestScenarioVaultOpensOnDailyBrief`; `hooks/hooks.json` runs it at SessionStart; `bin/sdlc` prints it on demand.
+Check: `TestBanner`, `TestScenarioAnsweredQuestionIsNoWork`, `TestScenarioBannerRules`, `TestReviewQueueContract`, `TestScenarioBannerAsideForAgent`, `TestHookSplitsReport`, `TestHookWithoutBeads`, `TestScenarioBannerFromPage`, `TestPageLinesContract`, `TestScenarioVaultOpensOnDailyBrief` and `TestScenarioStartListsNext`; `hooks/hooks.json` runs it at SessionStart; `bin/sdlc` prints it on demand.
 
 **R13.** The North Star MUST be found through mnemd by kind and project: the nug of kind `project/north-star` whose `project` is the repo's name. The banner MUST show the ★ R53 picks: the nug's headline, linked to the nug in Obsidian, or the star `mnemd page-lines` reads from the folder's page, linked to the page; without either, `north star missing!`. A repo with no nug still gets the step that drafts one, whatever its page shows.
 

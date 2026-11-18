@@ -1,10 +1,12 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -22,6 +25,7 @@ import (
 // twin's. mnemd walks the folders and finds the twin, so sdlc names no page
 // by path (R54).
 type subject struct {
+	ID   string `json:"id"`
 	Path string `json:"path"`
 	Star struct {
 		Text string `json:"text"`
@@ -261,6 +265,9 @@ func pageHook(ctx context.Context, vault string, out io.Writer) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, hookWait)
 	defer cancel()
+	if isVault(vault, dir) || isVault(os.Getenv("HOME"), dir) {
+		return startHook(ctx, vault, dir, out)
+	}
 	p, ok := readPage(ctx, dir)
 	if !ok {
 		return nil
@@ -327,4 +334,96 @@ func pageBanner(p subject, recap, vault, day string, st style, width int) string
 	}
 	line, _ := todo(p, time.Now())
 	return b.String() + todoLine(line, day, st)
+}
+
+// startHook is the SessionStart hook at the vault root or in the home dir,
+// where no one subject's page holds: at the vault root the daily brief's ★
+// and, for the context, its instruction (R12); in either, for the context,
+// each subject's Next line (nextLines); nothing in the home dir when no
+// page has one.
+func startHook(ctx context.Context, vault, dir string, out io.Writer) error {
+	lines := nextLines(ctx, vault)
+	if !isVault(vault, dir) {
+		if lines == "" {
+			return nil
+		}
+		return writeHook(out, "", lines)
+	}
+	star, say := dailyBrief(vault, time.Now())
+	return writeHook(out, "\n"+starBar(star, bannerStyle(), termWidth(ctx)), starBar(star, plain, 80)+say+lines)
+}
+
+// maxNext is how many subjects' Next lines a session start lists.
+const maxNext = 14
+
+// nextLines is, for the context, each subject page's Next line, newest
+// date first and at most maxNext, under one heading: "- dk/sdlc (page
+// ecc0b3aa662b), Next dated 11-22: <its first sentence>", or "" when no
+// page has one. A page mnemd page-lines cannot read within sourceWait is
+// left out.
+func nextLines(ctx context.Context, vault string) string {
+	folders := subjectFolders(vault)
+	pages := make([]subject, len(folders))
+	var wg sync.WaitGroup
+	for i, f := range folders {
+		wg.Go(func() {
+			ctx, cancel := context.WithTimeout(ctx, sourceWait)
+			defer cancel()
+			pages[i], _ = readPage(ctx, f)
+		})
+	}
+	wg.Wait()
+	type row struct{ folder, date, line string }
+	var rows []row
+	for i := range pages {
+		p := &pages[i]
+		if strings.TrimSpace(p.Next.Text) == "" {
+			continue
+		}
+		rel, _ := filepath.Rel(vault, folders[i])
+		name := strings.SplitN(filepath.ToSlash(rel), "/", 2)[1] // the folder under projects/ or areas/
+		line := "- " + name + " (page " + p.ID + "), Next"
+		if d, err := time.Parse(time.DateOnly, p.Next.Date); err == nil {
+			line += " dated " + d.Format("01-02")
+		}
+		next := p.Next
+		next.Text = firstSentence(strings.TrimSpace(next.Text))
+		rows = append(rows, row{name, p.Next.Date, line + ": " + linked(next, p.Path, vault, plain) + "\n"})
+	}
+	if len(rows) == 0 {
+		return ""
+	}
+	slices.SortFunc(rows, func(a, b row) int { return cmp.Or(cmp.Compare(b.date, a.date), cmp.Compare(a.folder, b.folder)) })
+	shown := rows[:min(len(rows), maxNext)]
+	var b strings.Builder
+	fmt.Fprintf(&b, "\nNext steps from dk's subject pages, newest date first (%d of %d shown). Open a page with mnemd recall --id <id>.\n", len(shown), len(rows))
+	for _, r := range shown {
+		b.WriteString(r.line)
+	}
+	return b.String()
+}
+
+// subjectFolders is each folder under the vault's projects/ and areas/
+// that holds a page (_index.md): not the two face pages themselves, nor a
+// folder under archive/ or inquiries/ or a dot-folder, by mnemd's rule
+// (subjectPages), which sdlc may not import.
+func subjectFolders(vault string) []string {
+	var folders []string
+	for _, top := range []string{"projects", "areas"} {
+		base := filepath.Join(vault, top)
+		_ = filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error { // an unreadable folder lists no subject
+			switch {
+			case err != nil:
+				return fs.SkipDir
+			case !d.IsDir() || path == base:
+				return nil
+			case strings.HasPrefix(d.Name(), ".") || d.Name() == "media" || d.Name() == "archive" || d.Name() == "inquiries":
+				return fs.SkipDir
+			case exists(filepath.Join(path, "_index.md")):
+				folders = append(folders, path)
+			}
+			return nil
+		})
+	}
+	return folders
 }

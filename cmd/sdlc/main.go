@@ -171,6 +171,7 @@ func reports(ctx context.Context, cli CLI, root string) (shown, agent string, er
 	var page string
 	if isVault(cli.Vault, root) {
 		star, page = dailyBrief(cli.Vault, time.Now())
+		page += nextLines(ctx, cli.Vault)
 	} else {
 		star = northStar(ctx, root)
 	}
@@ -229,7 +230,7 @@ func journalPage(vault string, now time.Time) string {
 // isVault reports whether the checkout is the vault itself: a session
 // opened there is a day's start, not a repo's.
 func isVault(vault, root string) bool {
-	a, err1 := os.Stat(vault)
+	a, err1 := os.Stat(vault) //nolint:gosec // the vault and home dir are dk's own folders, named by his env
 	b, err2 := os.Stat(root)
 	return err1 == nil && err2 == nil && os.SameFile(a, b)
 }
