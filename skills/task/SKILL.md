@@ -25,14 +25,13 @@ Each line becomes one box in the PR, copied word for word, so one line
 says one thing. Why the work matters is said once, in the Goal and its
 North Star line; a criterion says what to check and stops.
 
-A criterion names what this bead alone makes true. `sdlc ship` runs `make
-check` on every branch and CI runs it again, so the build and the short
-tests are already proven for every bead; the nightly `make audit` runs
-every scenario. The proof a criterion asks for is the test or scenario
-this work adds, or the one that pins the behaviour it moves, which the
-builder runs by name: "TestLastRecap passes unchanged" costs it seconds,
-where a run of every test costs ten minutes and holds up each bead behind
-it.
+A criterion names what this bead alone makes true. `sdlc ship` and CI each
+run `make check`, which proves the build and the short tests for every
+bead; the daily `make audit` runs every scenario. So a criterion asks for
+one test or scenario: the one this work adds, or the one that already
+covers the behaviour it changes, as "TestLastRecap passes unchanged". The
+builder runs it by name, in seconds. A run of every test takes ten minutes
+and holds up each bead behind it.
 
 A few lines keep a fixed form, because a tool reads them or because
 leaving them out has gone wrong before:
