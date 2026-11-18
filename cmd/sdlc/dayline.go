@@ -154,7 +154,7 @@ func runningOn(repo string, rows []tRow, day time.Time) string {
 				continue
 			}
 			shipped, err := time.Parse(time.DateOnly, f[2])
-			if checked := shipped.AddDate(0, 0, betDays); err == nil && !day.After(checked) {
+			if checked := shipped.AddDate(0, 0, betDays); err == nil && !day.Before(shipped) && !day.After(checked) {
 				return fmt.Sprintf("Bet: %s's winner shipped %s, live reading checked %s.", r.epic, shipped.Format("01-02"), checked.Format("01-02"))
 			}
 			return ""

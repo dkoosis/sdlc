@@ -302,11 +302,17 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 	if prior >= 0 { // never a second PR beside the one shipped
 		win = prior
 	}
-	shipped, unshipped := "", ""
+	shipped, unshipped, shipDay := "", "", start.Format(time.DateOnly)
 	if win >= 0 {
 		v := &r.variants[win]
 		if pr, ok := strings.CutPrefix(v.state, vBuilt+" "); ok {
-			shipped = pr // an earlier run shipped it, and its PR may have merged since
+			// an earlier run shipped it, and its PR may have merged since; its
+			// day, when kept, is the day the bet starts
+			var day string
+			shipped, day, _ = strings.Cut(pr, " ")
+			if day != "" {
+				shipDay = day
+			}
 		} else if shipped, err = h.shipWinner(ctx, dir, byID[v.bead], v.branch, r, scores[win], ctl); err != nil {
 			unshipped = err.Error()
 		}
@@ -318,7 +324,7 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 		// scores them again; a winner shipped now keeps its PR
 		line := notScored("its measurement was not written, so no variant is deleted: " + err.Error())
 		if shipped != "" { // kept, so the next run does not ship it again
-			r.variants[win].state = vBuilt + " " + shipped
+			r.variants[win].state = vBuilt + " " + shipped + " " + shipDay
 			line += fmt.Sprintf(" %s shipped as %s.", letter(win), shipped)
 			if err := writeTournaments(rows); err != nil {
 				line += " Its row was not written: " + err.Error() + "."
@@ -328,7 +334,7 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 	}
 	for k := range r.variants {
 		v := &r.variants[k]
-		v.state = stateOf(scores[k], k == win, shipped, unshipped, start)
+		v.state = stateOf(scores[k], k == win, shipped, unshipped, shipDay)
 		if k == win {
 			continue // its PR, or dk, needs its branch
 		}
@@ -357,12 +363,12 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 
 // stateOf is the state the row keeps for a scored variant: a winner's
 // names its PR and the day it shipped.
-func stateOf(s scored, won bool, shipped, unshipped string, start time.Time) string {
+func stateOf(s scored, won bool, shipped, unshipped, shipDay string) string {
 	switch {
 	case won && unshipped != "":
 		return "unshipped: " + strings.ReplaceAll(unshipped, "\t", " ")
 	case won:
-		return vWon + " " + shipped + " " + start.Format(time.DateOnly) // the day its bet starts (R68)
+		return vWon + " " + shipped + " " + shipDay // the day its bet starts (R68)
 	case s.why != "":
 		return strings.ReplaceAll(s.why, "\t", " ")
 	}

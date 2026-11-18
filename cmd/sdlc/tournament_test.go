@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // tournamentClaude stands in for claude: a first bead's run files
@@ -496,7 +497,18 @@ func TestScenarioHealthScoresTournamentFailsSafe(t *testing.T) {
 					b := vs["variant 2"]
 					w.must(app, "git", "worktree", "remove", "--force", app+"/.claude/worktrees/"+branchName(b))
 					w.must(app, "git", "branch", "-D", branchName(b))
+					// the day it shipped is kept, so its bet starts then, not on the rescore's day
+					tsv := w.dir + "/state/sdlc/health/tournaments.tsv"
+					kept, _ := os.ReadFile(tsv)
+					today := "\tbuilt #1052 " + time.Now().Format(time.DateOnly)
+					if !strings.Contains(string(kept), today) {
+						t.Fatalf("the shipped winner's row does not keep its day:\n%s", kept)
+					}
+					w.write("state/sdlc/health/tournaments.tsv", strings.Replace(string(kept), today, "\tbuilt #1052 2026-01-05", 1))
 					out := health()
+					if rows, _ := os.ReadFile(tsv); !strings.Contains(string(rows), "\twon #1052 2026-01-05") {
+						t.Errorf("the rescore did not keep the day the winner shipped:\n%s", rows)
+					}
 					if !strings.Contains(out, " won in an earlier run; shipped #1052.\n") {
 						t.Errorf("the rescore did not keep the shipped winner:\n%s", out)
 					}

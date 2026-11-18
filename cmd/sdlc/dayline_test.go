@@ -64,6 +64,10 @@ func TestHealthDayLine(t *testing.T) {
 	if out != want || errOut != "" || code != 0 {
 		t.Errorf("on a Monday: exit %d, stderr %q, stdout:\n%s\nwant:\n%s", code, errOut, out, want)
 	}
+	// a Monday before the winner shipped: its bet has not started
+	if out, _, _ := dayLine(on(before.AddDate(0, 0, 2))); !strings.Contains(out, "mnemd North Star: capture new, hit@5 new, offer precision new. Nothing running.\n") {
+		t.Errorf("before the winner shipped:\n%s", out)
+	}
 	if out, errOut, code := dayLine(on(monday.AddDate(0, 0, 1))); out != "" || errOut != "" || code != 0 {
 		t.Errorf("on a Tuesday: exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
