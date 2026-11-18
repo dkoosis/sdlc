@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -161,7 +162,9 @@ func askColdJSON(ctx context.Context, prompt string, v any) (float64, error) {
 	if err != nil {
 		return 0, err
 	}
-	_, answer, cost, err := headless(ctx, "", append(argv, "--tools", ""), prompt, io.Discard, io.Discard)
+	// a cold read uses no nugs: mnemd's hooks show it none (sdlc-c1g7)
+	argv = slices.Concat([]string{"env", "MNEMD_SHOW=off"}, argv, []string{"--tools", ""})
+	_, answer, cost, err := headless(ctx, "", argv, prompt, io.Discard, io.Discard)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return 0, fmt.Errorf("claude took longer than %s", coldReadLimit)
