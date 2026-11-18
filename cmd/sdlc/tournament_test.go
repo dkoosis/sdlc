@@ -152,6 +152,7 @@ func TestScenarioHealthTournamentFailsSafe(t *testing.T) {
 		want  string // the line, after the epic's id where it has one
 	}{
 		{"spend", func(*world, string) {}, []string{"--tournament-dollars", "12"}, " held: $11.00 of this week's $12.00 for tournaments is left, under one builder's cap."},
+		{"spend for two", func(w *world, _ string) { w.write("builds-ok", "") }, []string{"--tournament-dollars", "20"}, " waits for next week's spend."},
 		{"two variants", func(w *world, _ string) { w.write("variants", "2") }, nil, " closed: its first bead named 2 variants, and 3 are needed."},
 		{"claude fails", func(w *world, _ string) { w.write("first.fails", "") }, nil, " closed: its first bead failed: exit status 1."},
 		{"no worktree", func(w *world, app string) { w.write("projects/dk/app/.claude/worktrees", "a file, not a folder\n") }, nil, " held: $74.00 of this week's $75.00 for tournaments is left, under one builder's cap. Not made: "},
@@ -172,6 +173,14 @@ func TestScenarioHealthTournamentFailsSafe(t *testing.T) {
 			}
 			out := health(tt.args...)
 			epics := tournamentEpics(t, w, app)
+			if tt.name == "spend for two" {
+				// two of three built; the third is built by the next week's run
+				rows := readLines(w.dir + "/state/sdlc/health/tournaments.tsv")
+				if !strings.Contains(out, tt.want+"\n") || len(readLines(w.dir+"/builds")) != 2 || rows[len(rows)-1][4] != tHeld {
+					t.Errorf("want 2 builds and the tournament held for the third: %v", rows)
+				}
+				return
+			}
 			want := tt.want
 			if len(epics) == 1 {
 				want = "North Star: tournament " + epics[0].ID + tt.want

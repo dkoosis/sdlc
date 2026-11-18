@@ -234,8 +234,12 @@ func (h Health) buildVariants(ctx context.Context, dir string, rows []tRow, i in
 	r := &rows[i]
 	spent := tournamentSpent(start)
 	var todo []int
+	already := 0 // built in an earlier run
 	for k, v := range r.variants {
-		if v.state == vPending && h.fits(spent, len(todo)+1) {
+		switch {
+		case v.state == vBuilt:
+			already++
+		case v.state == vPending && h.fits(spent, len(todo)+1):
 			todo = append(todo, k)
 		}
 	}
@@ -247,8 +251,14 @@ func (h Health) buildVariants(ctx context.Context, dir string, rows []tRow, i in
 		}
 		return line
 	}
-	if len(todo) < fewestBuilt {
+	if already+len(todo) < fewestBuilt {
 		return held()
+	}
+	// read before any worktree or row changes, so a failure here leaves
+	// the tournament held, not running with no builder
+	settings, err := sdlcOnly(ctx)
+	if err != nil {
+		return held() + " Its builders cannot start: " + err.Error() + "."
 	}
 	all, err := repoBeads(ctx, dir, true)
 	if err != nil {
@@ -267,11 +277,11 @@ func (h Health) buildVariants(ctx context.Context, dir string, rows []tRow, i in
 		v.state, trees[k] = vBuilding, tree
 		made = append(made, tree)
 	}
-	if len(trees) < fewestBuilt {
-		for k := range trees {
+	if already+len(trees) < fewestBuilt {
+		for k, tree := range trees {
 			r.variants[k].state = vPending
+			_, _ = commandIn(ctx, dir, "git", "worktree", "remove", "--force", tree)
 		}
-		removeVariantTrees(ctx, dir, *r)
 		line := held()
 		if len(failed) > 0 {
 			line += " Not made: " + failed[0] + "."
@@ -284,10 +294,6 @@ func (h Health) buildVariants(ctx context.Context, dir string, rows []tRow, i in
 			_, _ = commandIn(ctx, dir, "git", "worktree", "remove", "--force", t)
 		}
 		return fmt.Sprintf("North Star: tournament %s: no builder started: its row was not written: %v.", r.epic, err)
-	}
-	settings, err := sdlcOnly(ctx)
-	if err != nil {
-		return fmt.Sprintf("North Star: tournament %s: no builder started: %v.", r.epic, err)
 	}
 	terms := termsPrompt(projectTerms(ctx, h.vault))
 	var mu sync.Mutex
@@ -311,6 +317,11 @@ func (h Health) buildVariants(ctx context.Context, dir string, rows []tRow, i in
 	}
 	wg.Wait()
 	line := fmt.Sprintf("North Star: tournament on %s started, %s: %d variants.", r.measure, r.epic, len(r.variants)+1)
+	// a variant the spend or its worktree left unbuilt waits for next week's run
+	if waiting := slices.IndexFunc(r.variants, func(v tVariant) bool { return v.state == vPending }); waiting >= 0 {
+		r.state = tHeld
+		line += fmt.Sprintf(" %s waits for next week's spend.", r.variants[waiting].bead)
+	}
 	if err := writeTournaments(rows); err != nil {
 		line += " Its row was not written: " + err.Error() + "."
 	}
