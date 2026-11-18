@@ -42,7 +42,7 @@ func (h Health) benchesAt(ctx context.Context, tree, measure string) ([]testBenc
 	if err != nil {
 		return nil, -1, fmt.Errorf("make northstar-readings failed: %w", err)
 	}
-	var bs []testBench
+	bs := []testBench{}
 	at := -1
 	for line := range strings.SplitSeq(string(raw), "\n") {
 		f := strings.Split(line, "\t")
