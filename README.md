@@ -57,6 +57,6 @@ A bead is written for Claude and a PR for dk; the title serves both, within the 
 - `REVIEWERS.md`: the review bots sdlc asks: how each is asked, how its answer arrives, its limit notice, and the rating table.
 - `cmd/sdlc/`: the engine; `bin/sdlc` runs it.
 - `skills/`: one folder for each thing sdlc writes or does that needs judgment, and one for each `sdlc` command dk invokes, so he types `/sdlc:<name>` for everything. The folder name is the skill name (`skills/epic/` is `/sdlc:epic`), one level deep, because Claude Code loads plugin skills only there. Each holds its recipe (`SKILL.md`), what good looks like (`references/exemplar.md`) and any forked template in `assets/`, citing its source. Steps where the same facts always give the same action stay in the engine.
-- `.claude-plugin/`, `hooks/hooks.json`: the plugin and its one hook, the banner at session start.
+- `.claude-plugin/`, `hooks/hooks.json`: the plugin and its two hooks: the banner at session start, and the line that tells a Fable lead to delegate, before each tool call (R60).
 - `~/.config/git/hooks`: the global git hooks, which every repo on dk's machine runs through the global `core.hooksPath`. sdlc owns them: a change to them is a bead here. Their source is in the cc-plugins repo, under `user-hooks/git/`, and `bash user-hooks/install.sh` there installs them. This repo holds no source or installer for them: the change itself is a PR to cc-plugins. `globalhooks_test.go` runs a commit through them.
 - `.beads/`: the epics and beads.
