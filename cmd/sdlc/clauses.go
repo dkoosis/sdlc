@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -218,11 +217,14 @@ func pkgDir(rel string) string {
 // deletes, sorted.
 func changedTests(root, diff string, names []string) []string {
 	var touched []string
-	var spans map[string][2]int // the file's Test funcs, by first and last line
-	for line := range strings.SplitSeq(diff, "\n") {
-		if f, ok := strings.CutPrefix(line, "+++ b/"); ok {
-			spans = map[string][2]int{}
-			src, _ := os.ReadFile(filepath.Join(root, f))
+	path, spans := "", map[string][2]int{} // the file's Test funcs, by first and last line
+	for d := range diffLines(diff) {
+		if d.newPath != path {
+			path, spans = d.newPath, map[string][2]int{}
+			src := []byte{}
+			if path != "" { // a deleted file holds no func
+				src, _ = os.ReadFile(filepath.Join(root, path))
+			}
 			name := "" // the func being read, from its line to its gofmt'd closing brace
 			for i, l := range strings.Split(string(src), "\n") {
 				if m := testFunc.FindStringSubmatch(l); len(m) > 1 && slices.Contains(names, m[1]) {
@@ -232,18 +234,11 @@ func changedTests(root, diff string, names []string) []string {
 					spans[name], name = [2]int{spans[name][0], i + 1}, ""
 				}
 			}
-			continue
 		}
-		if !strings.HasPrefix(line, "@@ -") {
-			continue
-		}
-		var old string
-		start, n := 0, 1 // "+14 @@" is one line
-		_, _ = fmt.Sscanf(line, "@@ -%s +%d,%d", &old, &start, &n)
 		for name, sp := range spans {
-			in := start <= sp[1] && start+n-1 >= sp[0]
-			if n == 0 { // lines deleted after start: inside when the func holds both sides
-				in = sp[0] <= start && start < sp[1]
+			in := sp[0] <= d.new && d.new <= sp[1]
+			if d.sign == '-' { // deleted before d.new: inside when the func holds both sides
+				in = sp[0] <= d.new-1 && d.new-1 < sp[1]
 			}
 			if in && !slices.Contains(touched, name) {
 				touched = append(touched, name)

@@ -179,46 +179,30 @@ type hunk struct{ start, n int }
 
 // changed is, for each file a unified diff changes, its hunks of the
 // changed lines keep takes ("-" or "+" in front), or of every changed line
-// when keep is nil, read from the lines inside each "@@" rather than its
-// header, so git's -U0 and GitHub's diffs, with 3 lines of context, read
-// the same. A new file changes no old line.
+// when keep is nil, read from the lines diffLines numbers, so git's -U0
+// and GitHub's diffs, with 3 lines of context, read the same. A new file
+// changes no old line.
 func changed(diff string, keep func(path, line string) bool) map[string][]hunk {
-	out, path, old := map[string][]hunk{}, "", 0
-	for line := range strings.Lines(diff) {
+	out := map[string][]hunk{}
+	for d := range diffLines(diff) {
+		path, line := d.oldPath, string(d.sign)+d.text
+		if path == "" || d.sign == ' ' || keep != nil && !keep(path, line) {
+			continue
+		}
 		hs := out[path]
 		last := hunk{}
 		if len(hs) > 0 {
 			last = hs[len(hs)-1]
 		}
-		kept := path != "" && (keep == nil || keep(path, line))
 		switch {
-		case strings.HasPrefix(line, "--- a/"):
-			path = strings.TrimSpace(strings.TrimPrefix(line, "--- a/"))
-		case strings.HasPrefix(line, "--- /dev/null"):
-			path = ""
-		case strings.HasPrefix(line, "+++ "):
-		case strings.HasPrefix(line, "@@ -"):
-			start, n := 0, 1 // "@@ -14 +14 @@" is one line
-			_, _ = fmt.Sscanf(line, "@@ -%d,%d", &start, &n)
-			old = start
-			if n == 0 {
-				old++ // a hunk that only adds names the line before it
+		case d.sign == '+':
+			if len(hs) == 0 || last.start+max(last.n, 1) != d.old {
+				out[path] = append(hs, hunk{d.old - 1, 0})
 			}
-		case strings.HasPrefix(line, "-"):
-			switch {
-			case !kept:
-			case len(hs) > 0 && last.n > 0 && last.start+last.n == old:
-				hs[len(hs)-1].n++
-			default:
-				out[path] = append(hs, hunk{old, 1})
-			}
-			old++
-		case strings.HasPrefix(line, "+"):
-			if kept && (len(hs) == 0 || last.start+max(last.n, 1) != old) {
-				out[path] = append(hs, hunk{old - 1, 0})
-			}
+		case len(hs) > 0 && last.n > 0 && last.start+last.n == d.old:
+			hs[len(hs)-1].n++
 		default:
-			old++
+			out[path] = append(hs, hunk{d.old, 1})
 		}
 	}
 	return out

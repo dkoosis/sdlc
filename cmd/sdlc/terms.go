@@ -158,29 +158,22 @@ func avoided(diff string, ts []term) []hit {
 		return nil
 	}
 	var hits []hit
-	path, n, fenced := "", 0, false
-	for line := range strings.Lines(diff) {
-		line = strings.TrimSuffix(line, "\n")
+	hunk, fenced := 0, false
+	for d := range diffLines(diff) {
+		if d.hunk != hunk {
+			hunk, fenced = d.hunk, false
+		}
 		switch {
-		case strings.HasPrefix(line, "+++ "):
-			path = strings.TrimPrefix(strings.TrimPrefix(line, "+++ "), "b/")
-		case strings.HasPrefix(line, "@@ -"):
-			var old string
-			_, _ = fmt.Sscanf(line, "@@ -%s +%d", &old, &n)
-			fenced = false
-		case strings.HasPrefix(line, "+"):
-			text := line[1:]
-			if strings.HasPrefix(strings.TrimSpace(text), "```") {
-				fenced = !fenced
-			} else if strings.HasSuffix(path, ".md") && !fenced {
-				text = codeSpan.ReplaceAllString(text, " ")
-				for _, p := range pats {
-					if p.re.MatchString(text) {
-						hits = append(hits, hit{path, n, p.phrase, p.term})
-					}
+		case d.sign != '+':
+		case strings.HasPrefix(strings.TrimSpace(d.text), "```"):
+			fenced = !fenced
+		case strings.HasSuffix(d.newPath, ".md") && !fenced:
+			text := codeSpan.ReplaceAllString(d.text, " ")
+			for _, p := range pats {
+				if p.re.MatchString(text) {
+					hits = append(hits, hit{d.newPath, d.new, p.phrase, p.term})
 				}
 			}
-			n++
 		}
 	}
 	return hits

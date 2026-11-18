@@ -645,11 +645,10 @@ func unquoted(ctx context.Context, b bead) []string {
 			out = append(out, m[1]+": "+err.Error())
 			continue
 		}
-		_, hunks, _ := strings.Cut(diff, "\n@@") // past the +++ header
-		for line := range strings.Lines(hunks) {
-			raw := strings.TrimRight(strings.TrimPrefix(line, "+"), "\r\n") // a quote may keep the line's indent
+		for d := range diffLines(diff) {
+			raw := strings.TrimRight(d.text, "\r") // a quote may keep the line's indent
 			text := strings.TrimSpace(raw)
-			if strings.HasPrefix(line, "+") && text != "" && !strings.Contains(said, `"`+text+`"`) && !strings.Contains(said, `"`+raw+`"`) {
+			if d.sign == '+' && text != "" && !strings.Contains(said, `"`+text+`"`) && !strings.Contains(said, `"`+raw+`"`) {
 				out = append(out, m[1]+": "+text)
 			}
 		}
