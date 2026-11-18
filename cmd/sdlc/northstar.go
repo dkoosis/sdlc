@@ -213,8 +213,8 @@ func lastMonth(at, now time.Time) bool { return window(at, now) == 0 }
 // says so.
 func valueMeasure(s sessions, closed []bead, earlier []ledgerReading, now time.Time) measure {
 	m := measure{name: "throughput, dk's attention and cost", readings: [3]starReading{
-		{name: "throughput", why: "no session time in the last 30 days", direction: "up", source: "bd closed beads"},
-		{name: "cost", why: "no notional dollar or closed bead in the last 30 days", direction: dirDown, source: "Claude Code transcripts and bd closed beads"},
+		{name: "throughput", why: "no session time in the last 30 days", direction: "up", source: "bd closed beads", bench: "bin/sdlc cost-bench"},
+		{name: "cost", why: "no notional dollar or closed bead in the last 30 days", direction: dirDown, source: "Claude Code transcripts and bd closed beads", bench: "bin/sdlc cost-bench"},
 	}}
 	m.monthAgo(earlier, now, "%s beads closed a week", "$%s a closed bead")
 	var hours, dollars float64

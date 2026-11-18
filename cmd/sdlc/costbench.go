@@ -1,0 +1,312 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"fmt"
+	"hash/fnv"
+	"io"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// CostBench is the cost and throughput measures' test bench (R73): closed
+// beads of sdlc's own repo rebuilt, each in a scratch copy at its PR's
+// parent, by a builder started with the skills and hooks of the setup in the
+// folder STATE names, else this one. Its score is the dollars spent over the
+// beads whose merged PR's tests pass on the rebuild, lower being better.
+type CostBench struct {
+	Add bool `help:"Rebuild the set from the newest closed beads of the repo it runs in, sdlc's own, so no case holds a client's name, whose merged PR added a test and changed under 300 lines: four open and four held back, by a hash of the bead's id; score nothing."`
+}
+
+// costCases is how many cases each half of the set holds: a score is four
+// builds, each up to builderDollars.
+const costCases = 4
+
+// caseLines is the most lines a case's PR may change.
+const caseLines = 300
+
+// costWait is the longest one rebuild may take, its builder and the tests.
+var costWait = 45 * time.Minute
+
+// costCase is one closed bead: the repo at its PR's parent, the bead as
+// written, and its merged PR's test files and the tests in them, the check.
+type costCase struct {
+	Repo   string            `json:"repo"` // the repo's main checkout, which the rebuild clones
+	Bead   string            `json:"bead"`
+	Title  string            `json:"title"`
+	Body   string            `json:"body"` // the bead's description and acceptance criteria
+	PR     int               `json:"pr"`
+	At     time.Time         `json:"at"`   // when the PR merged; --add keeps the newest
+	Base   string            `json:"base"` // the PR's parent commit
+	Tests  map[string]string `json:"tests"`
+	Checks []string          `json:"checks"` // the Test functions in Tests
+}
+
+func costCasesDir() string { return filepath.Join(stateDir(), "bench", "cost", "cases") }
+func costHeldDir() string  { return filepath.Join(stateDir(), "bench", "cost", "held") }
+
+// heldBead says whether bead id's case is held back from builders: by a hash
+// of its id, so a bead's half never changes.
+func heldBead(id string) bool {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(id))
+	return h.Sum32()%2 == 0
+}
+
+func (c CostBench) run(ctx context.Context, out io.Writer) int {
+	switch {
+	case os.Getenv("CASES_PATH") != "":
+		return exitOf(write(out, costCasesDir()+"\n"))
+	case os.Getenv("HELD_PATH") != "":
+		return exitOf(write(out, costHeldDir()+"\n"))
+	case os.Getenv("BENCH_PATHS") != "":
+		return exitOf(write(out, strings.Join([]string{costCasesDir(), costHeldDir(), "cmd/sdlc/costbench.go"}, "\n")+"\n"))
+	case c.Add:
+		here, _ := os.Getwd()
+		said, err := addCostCases(ctx, realDir(here))
+		if err != nil {
+			_ = write(out, "cost bench: "+err.Error()+"\n")
+			return 1
+		}
+		return exitOf(write(out, said))
+	}
+	setup := os.Getenv("STATE")
+	if setup == "" {
+		setup, _ = os.Getwd()
+	}
+	dir := costCasesDir()
+	if os.Getenv("HELD") != "" {
+		dir = costHeldDir()
+	}
+	said, ok := scoreCost(ctx, dir, setup)
+	if write(out, said) != nil || !ok {
+		return 1
+	}
+	return 0
+}
+
+// rebuilt is what one rebuild did: whether the merged PR's tests passed on
+// it, what its builder cost, and why it was skipped.
+type rebuilt struct {
+	passed  bool
+	dollars float64
+	skipped string
+}
+
+// scoreCost rebuilds the cases in dir under the setup and is a line for each
+// case, a summary and the score, the last line, alone: dollars over beads
+// passed. With fewer than four cases, or passes under half of them, it is
+// "not read:" and the reason in place of a score, and false.
+func scoreCost(ctx context.Context, dir, setup string) (string, bool) {
+	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
+	var cases []costCase
+	var unread []string
+	for _, f := range files {
+		var c costCase
+		if readJSON(f, &c) != nil || c.Repo == "" || c.Base == "" || len(c.Checks) == 0 {
+			unread = append(unread, strings.TrimSuffix(filepath.Base(f), ".json"))
+			continue
+		}
+		cases = append(cases, c)
+	}
+	slices.SortFunc(cases, func(a, b costCase) int { return cmp.Or(b.At.Compare(a.At), strings.Compare(a.Bead, b.Bead)) })
+	cases = cases[:min(len(cases), costCases)]
+	rs := make([]rebuilt, len(cases))
+	_ = inParallel(len(cases), func(i int) error {
+		rs[i] = rebuild(ctx, cases[i], setup)
+		return nil
+	})
+	var b strings.Builder
+	for _, u := range unread {
+		fmt.Fprintf(&b, "case %s: skipped: it cannot be read\n", u)
+	}
+	passed, skipped, dollars := 0, len(unread), 0.0
+	for i, r := range rs {
+		dollars += r.dollars // a failed or stopped rebuild was still paid for
+		switch {
+		case r.skipped != "":
+			skipped++
+			fmt.Fprintf(&b, "case %s: skipped: %s, $%.2f\n", cases[i].Bead, r.skipped, r.dollars)
+		case r.passed:
+			passed++
+			fmt.Fprintf(&b, "case %s: passed, $%.2f\n", cases[i].Bead, r.dollars)
+		default:
+			fmt.Fprintf(&b, "case %s: not passed: its merged PR's tests fail, $%.2f\n", cases[i].Bead, r.dollars)
+		}
+	}
+	n := len(cases) + len(unread)
+	fmt.Fprintf(&b, "cost bench: %d cases, %d passed, %d skipped; $%.2f spent\n", n, passed, skipped, dollars)
+	switch {
+	case n < costCases:
+		fmt.Fprintf(&b, "not read: %d cases, and a score needs %d\n", n, costCases)
+		return b.String(), false
+	case 2*passed < n:
+		fmt.Fprintf(&b, "not read: passes %d of %d\n", passed, n)
+		return b.String(), false
+	}
+	b.WriteString(strconv.FormatFloat(dollars/float64(passed), 'f', 2, 64) + "\n")
+	return b.String(), true
+}
+
+// rebuild builds c's bead in a scratch clone of its repo at its base, with
+// no remote, so nothing it does can push or open a PR, by a builder started
+// as the sweep starts one but with the setup's skills and hooks and its
+// bin first on PATH, under one builder's cap. Then the merged PR's tests
+// are put in and run. The clone is removed; the build's log is kept under the
+// state folder, to read why a rebuild failed.
+func rebuild(ctx context.Context, c costCase, setup string) rebuilt {
+	tmp, err := os.MkdirTemp("", "cost-case-")
+	if err != nil {
+		return rebuilt{skipped: err.Error()}
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	tree := filepath.Join(tmp, "tree")
+	if _, err := command(ctx, "git", "clone", "-q", "--no-checkout", c.Repo, tree); err != nil {
+		return rebuilt{skipped: "its repo cannot be cloned"}
+	}
+	if _, err := commandIn(ctx, tree, "git", "checkout", "-q", "--detach", c.Base); err != nil {
+		return rebuilt{skipped: "its parent commit is gone"}
+	}
+	if _, err := commandIn(ctx, tree, "git", "remote", "remove", "origin"); err != nil {
+		return rebuilt{skipped: "its clone's remote cannot be removed"}
+	}
+	settings, err := sdlcOnly(ctx)
+	if err != nil {
+		return rebuilt{skipped: "the plugin list cannot be read: " + oneLine(err.Error())}
+	}
+	run, cancel := context.WithTimeout(ctx, costWait)
+	defer cancel()
+	argv := claudeArgv(settings, reviewDefault, builderDollars, append(slices.Clone(bypass), "--plugin-dir", setup)...)
+	// the setup's bin/sdlc is the one the builder runs
+	argv = slices.Concat([]string{"env", "PATH=" + filepath.Join(setup, "bin") + ":" + os.Getenv("PATH")}, argv)
+	r, err := runLogged(run, tree, filepath.Join(stateDir(), "bench", "cost", "runs", c.Bead+".log"), argv, costPrompt(c), io.Discard, nil)
+	if err == nil {
+		err = r.err
+	}
+	if err != nil {
+		return rebuilt{dollars: r.cost, skipped: "its builder stopped before it finished, at its cap or its time: " + oneLine(err.Error())}
+	}
+	dirs := map[string]bool{}
+	for path, body := range c.Tests {
+		if !filepath.IsLocal(path) {
+			return rebuilt{dollars: r.cost, skipped: "a test file's path leaves the repo: " + path}
+		}
+		_ = os.MkdirAll(filepath.Join(tree, filepath.Dir(path)), 0o755)
+		if err := os.WriteFile(filepath.Join(tree, path), []byte(body), 0o600); err != nil {
+			return rebuilt{dollars: r.cost, skipped: err.Error()}
+		}
+		dirs["./"+filepath.Dir(path)] = true
+	}
+	args := slices.Concat([]string{"test", "-count=1", "-run", "^(" + strings.Join(c.Checks, "|") + ")$"}, slices.Sorted(maps.Keys(dirs)))
+	_, err = commandIn(run, tree, "go", args...)
+	return rebuilt{passed: err == nil, dollars: r.cost}
+}
+
+// costPrompt is the sweep's builder prompt for c's bead, rebuilt in a
+// scratch copy that is thrown away: the bead is closed, so it is not
+// started, and the work is committed here and shipped nowhere.
+func costPrompt(c costCase) string {
+	b := bead{ID: c.Bead, Title: c.Title}
+	p := buildPrompt(b, "", "")
+	p = strings.Replace(p, "1. Start it: sdlc start "+c.Bead+". It prints the bead, claims it and makes its branch from origin/main in the worktree whose path it prints; work there.\n",
+		"1. This folder is a scratch copy of the repo where the bead was built, at the commit before its PR. Work here, on this detached checkout; do not run sdlc start, make no branch or worktree, and run no bd command: the bead is closed, and its record is not yours to change. The bead:\n"+c.Body+"\n", 1)
+	return strings.Replace(p, shipStep(c.Bead),
+		"3. Stop before sdlc ship: commit the work here, and push nothing and open no PR. This copy is a test bench case, scored on the bead's merged tests and then thrown away.\n", 1)
+}
+
+// mergedCase is what --add reads of a merged PR.
+type mergedCase struct {
+	Number      int       `json:"number"`
+	Body        string    `json:"body"`
+	MergedAt    time.Time `json:"mergedAt"`
+	Additions   int       `json:"additions"`
+	Deletions   int       `json:"deletions"`
+	MergeCommit struct {
+		Oid string `json:"oid"`
+	} `json:"mergeCommit"`
+	Files []struct {
+		Path      string `json:"path"`
+		Additions int    `json:"additions"`
+	} `json:"files"`
+}
+
+// touchedTest finds a Go test a diff added or changed: a line adding its
+// func, or a hunk inside it, which git's header names.
+var touchedTest = regexp.MustCompile(`(?m)^(?:\+|@@ .* @@ )func (Test\w+)\(`)
+
+// addCostCases rebuilds the set from the newest closed beads of the repo
+// this runs in, at dir, whose merged PR added a test and changed under caseLines lines:
+// costCases in each half, by heldBead; it removes the cases they replace.
+func addCostCases(ctx context.Context, dir string) (string, error) {
+	var prs []mergedCase
+	gh, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	if err := ghJSON(gh, &prs, "pr", "list", "--state", "merged", "--limit", "100", "--json", "number,body,mergedAt,additions,deletions,mergeCommit,files"); err != nil {
+		return "", err
+	}
+	slices.SortFunc(prs, func(a, b mergedCase) int { return b.MergedAt.Compare(a.MergedAt) })
+	sets := map[bool][]costCase{}
+	for i := range prs {
+		p := &prs[i]
+		ids := closes(p.Body)
+		if len(ids) != 1 || p.Additions+p.Deletions >= caseLines || p.MergeCommit.Oid == "" || len(sets[heldBead(ids[0])]) == costCases {
+			continue
+		}
+		c := costCase{Repo: dir, Bead: ids[0], PR: p.Number, At: p.MergedAt, Base: p.MergeCommit.Oid + "^", Tests: map[string]string{}}
+		for _, f := range p.Files {
+			if !strings.HasSuffix(f.Path, "_test.go") || f.Additions == 0 {
+				continue
+			}
+			body, err := commandIn(ctx, dir, "git", "show", p.MergeCommit.Oid+":"+f.Path)
+			if err != nil {
+				continue
+			}
+			diff, err := commandIn(ctx, dir, "git", "diff", "-U0", p.MergeCommit.Oid+"^", p.MergeCommit.Oid, "--", f.Path)
+			if err != nil {
+				continue
+			}
+			c.Tests[f.Path] = body
+			for _, m := range touchedTest.FindAllStringSubmatch(diff, -1) {
+				if !slices.Contains(c.Checks, m[1]) {
+					c.Checks = append(c.Checks, m[1])
+				}
+			}
+		}
+		if len(c.Checks) == 0 {
+			continue // its PR added no test
+		}
+		var bs []bead
+		if err := bdJSON(ctx, &bs, "-C", dir, "show", c.Bead); err != nil || len(bs) == 0 || bs[0].Status != "closed" {
+			continue
+		}
+		c.Title, c.Body = bs[0].Title, bs[0].Description+"\n\nAcceptance criteria:\n"+bs[0].Acceptance
+		sets[heldBead(c.Bead)] = append(sets[heldBead(c.Bead)], c)
+	}
+	for held, to := range map[bool]string{false: costCasesDir(), true: costHeldDir()} {
+		if err := os.RemoveAll(to); err != nil { // the newest replace the set
+			return "", err
+		}
+		if err := os.MkdirAll(to, 0o700); err != nil {
+			return "", err
+		}
+		for i := range sets[held] {
+			c := &sets[held][i]
+			data, err := json.Marshal(c)
+			if err != nil {
+				return "", err
+			}
+			if err := os.WriteFile(filepath.Join(to, c.Bead+".json"), data, 0o600); err != nil {
+				return "", err
+			}
+		}
+	}
+	return fmt.Sprintf("cost bench: %d cases, %d of them held back\n", len(sets[false])+len(sets[true]), len(sets[true])), nil
+}
