@@ -358,8 +358,7 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 		}
 	}
 	bench := benched(time.Now())
-	// a sweep of one id builds and pushes only to its own beads' PRs (R50):
-	// another's it only waits on, while its CI runs
+	// a sweep of one id gives a step only to its own beads' PRs (R50)
 	var mine map[int]bool
 	if s.ID != "" {
 		if mine, err = s.scopePRs(ctx); err != nil {
@@ -388,7 +387,10 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 		case ok:
 			stuck = append(stuck, head+cmp.Or(said, why))
 			continue
-		case !ci && (mine != nil && !mine[n] || do != "fix" && do != pluginUpdate && do != sweepMerge && do != "ask"):
+		case mine != nil && !mine[n]:
+			stuck = append(stuck, head+"not this sweep's to see to: "+why)
+			continue
+		case !ci && do != "fix" && do != pluginUpdate && do != sweepMerge && do != "ask":
 			stuck = append(stuck, head+why)
 			continue
 		}
