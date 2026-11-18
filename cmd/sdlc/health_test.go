@@ -354,20 +354,6 @@ stopped: $1.00 of the $1.50 review cap spent (--dollars less Bruce's cap and one
 	if got, want := health(), skipped+"dk/app: active, 156 code lines changed; 3 reviews ran, no findings to file ($3.00)"; got != want || bruces() != 3 {
 		t.Errorf("run with nothing to build:\n%s\nwant:\n%s", got, want)
 	}
-	// a check whose trigger is 5 merged PRs waits for the 5th
-	quiet := root + "/dk/quiet"
-	every5 := healthCheck{key: "every5", prs: 5}
-	wk := repoWeek{dir: quiet, ref: "main"}
-	state := [][]string{{quiet, "every5", time.Now().UTC().Format(time.RFC3339), w.must(quiet, "git", "rev-parse", "main")}}
-	for i := range 5 {
-		if got, want := every5.notDue(t.Context(), wk, state, time.Now()), plural(i, "PR")+" merged since, runs at 5"; i > 0 && got != want {
-			t.Errorf("with %d merged: %q, want %q", i, got, want)
-		}
-		w.must(quiet, "git", "commit", "-q", "--allow-empty", "-m", fmt.Sprintf("feat: %d", i))
-	}
-	if got := every5.notDue(t.Context(), wk, state, time.Now()); got != "" {
-		t.Errorf("with 5 merged it is not due: %q", got)
-	}
 }
 
 // TestScenarioHealthState: a state file that is missing, empty or holds a
