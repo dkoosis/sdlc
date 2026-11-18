@@ -346,9 +346,10 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 // left, for CI that runs (sdlc-8cc3), once for each head, so a hung check is
 // not waited on again; it gives a PR the sweep can act on (failing CI, a
 // finding, a conflict, a merge) its step, once for each head and step
-// (sdlc-1ilk). It says whether it acted on any, and names each PR it could
-// not act on, with why: waiting for dk, its rounds of fixes used up, or
-// already seen to at its head.
+// (sdlc-1ilk), when the PR is the sweep's own. It says whether it acted on
+// any, and names each PR it could not act on, with why: another bead's,
+// waiting for dk, its rounds of fixes used up, or already seen to at its
+// head.
 func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen map[string]string, rounds map[int]int) (acted bool, stuck []string, err error) {
 	nums := map[int]bool{}
 	for _, d := range skipped {
@@ -357,6 +358,14 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 		}
 	}
 	bench := benched(time.Now())
+	// a sweep of one id builds and pushes only to its own beads' PRs (R50):
+	// another's it only waits on, while its CI runs
+	var mine map[int]bool
+	if s.ID != "" {
+		if mine, err = s.scopePRs(ctx); err != nil {
+			return false, nil, err
+		}
+	}
 	for _, n := range slices.Sorted(maps.Keys(nums)) {
 		p, threads, err := readPR(ctx, strconv.Itoa(n))
 		if err != nil {
@@ -374,14 +383,12 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 		do := waitRules[w].sweep
 		ci := w == onRunning || w == onUnknown
 		key := p.Head + "#" + strconv.Itoa(n) + " " + do
+		// a fix past its rounds goes to sweepPR, which triages it once (R48)
 		switch said, ok := seen[key]; {
-		case do == "fix" && rounds[n] >= fixRounds:
-			stuck = append(stuck, head+fmt.Sprintf("left for dk after %d rounds of fixes: %s", fixRounds, why))
-			continue
 		case ok:
 			stuck = append(stuck, head+cmp.Or(said, why))
 			continue
-		case !ci && do != "fix" && do != pluginUpdate && do != sweepMerge && do != "ask":
+		case !ci && (mine != nil && !mine[n] || do != "fix" && do != pluginUpdate && do != sweepMerge && do != "ask"):
 			stuck = append(stuck, head+why)
 			continue
 		}

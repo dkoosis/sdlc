@@ -3563,11 +3563,12 @@ case "$p" in "Check epic"*) echo check >> "$WORLD/built"
 	// (sdlc-1ilk), merges the PR and builds the bead. Left for dk after its
 	// rounds of fixes, the PR is named as why the sweep stops.
 	for name, tc := range map[string]struct {
-		failed, unfixed bool
-		want            string
+		failed, unfixed, bead bool
+		want                  string
 	}{
 		"a bead waits on its sibling's CI":        {want: "#5 feat: x: waiting for its CI, limit 1h0m0s\n#5 feat: x: merged\n"},
 		"a bead waits on its sibling's failed CI": {failed: true, want: "#5 feat: x: fixing its CI\n#5 feat: x: merged\n"},
+		"a bead's sweep leaves its sibling's PR":  {failed: true, bead: true, want: "no bead built: #5 feat: x: CI is failing: gh pr checks 5"},
 		"a bead waits on a PR left for dk":        {failed: true, unfixed: true, want: "no bead built: #5 feat: x: left for dk after 2 rounds of fixes: CI is failing: gh pr checks 5"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -3593,6 +3594,9 @@ case "$p" in "Check epic"*) echo check >> "$WORLD/built"
 			if tc.failed {
 				// CI fails between the sweep's first read of #5 and the bead's skip
 				w.write("gh/pr-view-5.next", failing)
+				if tc.bead { // a bead's sweep reads no PR before the skip
+					w.write("gh/pr-view-5", failing)
+				}
 				watch = ""
 				fix := `cp "$WORLD/gh/pr-view-5-green" "$WORLD/gh/pr-view-5"`
 				if tc.unfixed {
@@ -3606,8 +3610,12 @@ case "$p" in "Fix the failing CI"*) `+fix+`;; *) id=$(echo "$p" | sed -n 's/^Bui
 			w.script("gh", `case "$*" in "pr checks 5 --json name,bucket") echo watched >> "$WORLD/watched"; `+watch+`;;
 "pr merge 5"*) cp "$WORLD/gh/pr-list-merged-5" "$WORLD/gh/pr-list-merged"; echo '[]' > "$WORLD/gh/pr-list-open";; esac
 `+fakes["gh"])
-			got, err := w.sdlc("", "sweep", epic)
-			if tc.unfixed {
+			id := epic
+			if tc.bead {
+				id = b
+			}
+			got, err := w.sdlc("", "sweep", id)
+			if tc.unfixed || tc.bead {
 				if err != nil || !strings.HasSuffix(got, tc.want) || built(w) != "" {
 					t.Fatalf("want the sweep to stop naming #5 and why, nothing built; built %q; got %v\n%s", built(w), err, got)
 				}
@@ -3615,6 +3623,9 @@ case "$p" in "Fix the failing CI"*) `+fix+`;; *) id=$(echo "$p" | sed -n 's/^Bui
 			}
 			if err != nil || !strings.Contains(got, tc.want) || !strings.HasPrefix(built(w), b+"\n") {
 				t.Fatalf("want #5's CI seen to, #5 merged and %s built; built %q; got %v\n%s", b, built(w), err, got)
+			}
+			if tc.bead && strings.Contains(got, "fixing its CI") {
+				t.Errorf("a sweep of %s fixed its sibling's PR:\n%s", b, got)
 			}
 			if wd, _ := os.ReadFile(w.dir + "/watched"); !tc.failed && string(wd) != "watched\n" {
 				t.Errorf("#5's CI was watched %q, want once", wd)
