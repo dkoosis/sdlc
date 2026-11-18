@@ -343,8 +343,7 @@ func (r Review) read(ctx context.Context, model string) (reading, error) {
 	if err != nil {
 		return reading{}, err
 	}
-	rd.argv = []string{"claude", "-p", "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob,Bash,Edit,Write", "--allowedTools", proofTools(r.scratch), "--disallowedTools", reviewDeny,
-		"--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", settings, "--model", model}
+	rd.argv = claudeArgv(settings, model, noBudget, "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob,Bash,Edit,Write", "--allowedTools", proofTools(r.scratch), "--disallowedTools", reviewDeny)
 	rd.in, rd.answer = prompt, func(stream io.Reader) (string, float64, string) {
 		_, result, cost := narrate(stream, io.Discard)
 		return result, cost, ""
