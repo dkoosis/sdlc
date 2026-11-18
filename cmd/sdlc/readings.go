@@ -100,7 +100,7 @@ func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, 
 	day := start.Format(time.DateOnly)
 	var rows [][]string
 	var now []ledgerReading
-	var printedRows [][]string
+	printedRows := [][]string{}
 	for line := range strings.SplitSeq(printed, "\n") {
 		if strings.TrimSpace(line) == "" {
 			continue
