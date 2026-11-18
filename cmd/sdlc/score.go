@@ -209,6 +209,11 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 			s.why = "unscored: its worktree is gone"
 			continue
 		}
+		// the bench runs in the worktree, so what is scored must be what is committed
+		if dirty, err := commandIn(ctx, tree, "git", "status", "--porcelain", "--untracked-files=all"); err != nil || dirty != "" {
+			s.why = "unscored: its worktree has uncommitted changes"
+			continue
+		}
 		changed, err := commandIn(ctx, dir, "git", "diff", "--name-only", r.commit, v.branch)
 		if err != nil {
 			s.why = "unscored: its diff cannot be read: " + err.Error()
@@ -277,14 +282,13 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 	// the comment first: no branch is deleted that it does not name
 	text := measurement(start, *r, b, byID, scores, ctl, win, shipped, unshipped)
 	if _, err := commandIn(ctx, dir, "bd", "comments", "add", r.epic, text); err != nil {
-		for k := range r.variants {
-			r.variants[k].state = stateOf(scores[k], k == win, shipped, unshipped)
+		// the row is left as it was, every variant built, so next week's run
+		// scores them again; a winner shipped now ships again to its open PR
+		said := ""
+		if shipped != "" {
+			said = fmt.Sprintf(" %s shipped as %s.", letter(win), shipped)
 		}
-		line := notScored("its measurement was not written, so no variant is deleted: " + err.Error())
-		if err := writeTournaments(rows); err != nil {
-			line += " Its row was not written: " + err.Error() + "."
-		}
-		return line
+		return notScored("its measurement was not written, so no variant is deleted: "+err.Error()) + said
 	}
 	for k := range r.variants {
 		v := &r.variants[k]

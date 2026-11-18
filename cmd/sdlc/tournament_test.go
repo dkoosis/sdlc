@@ -449,6 +449,7 @@ func TestScenarioHealthScoresTournamentFailsSafe(t *testing.T) {
 	}{
 		{"exits non-zero", "echo 'exit 3' > hook", nil, nil, ", variant 1: unscored: it failed: exit status 3.", "on offer precision: "},
 		{"no number", "echo none > offer.held", nil, nil, ", variant 1: unscored: it printed no number.", "on offer precision: "},
+		{"uncommitted", "echo 0.99 > offer.held; git commit -qam held; echo '# tuned' >> bench.sh; exit 1", nil, nil, ", variant 1: unscored: its worktree has uncommitted changes.", "on offer precision: "},
 		{"past its limit", "echo 'sleep 5' > hook", nil, []string{"--bench-limit", "1s"}, ", variant 1: unscored: it ran past 1s.", "on offer precision: "},
 		{"ship fails", "", func(w *world) { w.write("ship.fails", "") }, nil, " did not ship: make check failed; its branch is kept.", "on offer precision: "},
 		// the real bd cannot be made to fail a write on cue
@@ -484,6 +485,14 @@ func TestScenarioHealthScoresTournamentFailsSafe(t *testing.T) {
 					if w.must(app, "git", "branch", "--list", branchName(b)) == "" {
 						t.Errorf("%s's branch was deleted with no measurement written", title)
 					}
+				}
+				// next week's run scores it again: the winner ships again to its PR, not lost
+				w.script("bd", `PATH=${PATH#"$WORLD/bin:"} exec bd "$@"`)
+				if out := health(); !strings.Contains(out, " won, 0.74 against the control's 0.66; shipped #1052.\n") {
+					t.Errorf("the rescore did not ship the winner:\n%s", out)
+				}
+				if b := vs["variant 2"]; w.must(app, "git", "branch", "--list", branchName(b)) == "" {
+					t.Error("the rescore deleted the winner's branch")
 				}
 				return
 			}
