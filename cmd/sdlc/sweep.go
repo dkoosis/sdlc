@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -166,11 +165,10 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 // scopePRs is the open PRs of the beads a sweep of one id works on
 // (inScope); bd's error when it knows no such bead.
 func (s Sweep) scopePRs(ctx context.Context) (map[int]bool, error) {
-	all, err := allBeads(ctx)
+	_, in, err := scope(ctx, s.ID)
 	if err != nil {
 		return nil, err
 	}
-	in := inScope(all, s.ID)
 	if len(in) == 0 {
 		if err := bdJSON(ctx, &[]bead{}, "show", s.ID); err != nil {
 			return nil, err
@@ -339,9 +337,6 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 	return nil
 }
 
-// inLocalPR finds the PR a skipped bead waits on, in this repo.
-var inLocalPR = regexp.MustCompile(`in PR #([0-9]+)$`)
-
 // awaitCI waits, up to --replay and what -t has left, for the CI of each PR
 // a skipped bead waits on, and then gives that PR its step, so a green one
 // merges and its sibling is built in this sweep (sdlc-8cc3). It waits once
@@ -350,9 +345,8 @@ var inLocalPR = regexp.MustCompile(`in PR #([0-9]+)$`)
 func (s Sweep) awaitCI(ctx context.Context, out io.Writer, skipped []item, waited map[string]bool, rounds map[int]int) (bool, error) {
 	nums := map[int]bool{}
 	for _, d := range skipped {
-		if m := inLocalPR.FindStringSubmatch(d.Why); m != nil {
-			n, _ := strconv.Atoi(m[1])
-			nums[n] = true
+		if d.PR != 0 {
+			nums[d.PR] = true
 		}
 	}
 	did := false
@@ -764,11 +758,11 @@ func (s Sweep) scoped(ctx context.Context) ([]bead, map[string]bool) {
 	if s.ID == "" {
 		return nil, nil
 	}
-	all, err := allBeads(ctx)
+	all, in, err := scope(ctx, s.ID)
 	if err != nil {
 		return nil, nil
 	}
-	return all, inScope(all, s.ID)
+	return all, in
 }
 
 // triageRun labels b triaged and has one headless run triage it, why being
