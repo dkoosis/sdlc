@@ -104,5 +104,5 @@ func goPackages(paths []string) []string {
 
 func isDir(p string) bool {
 	info, err := os.Stat(p)
-	return err == nil && info.IsDir()
+	return err == nil && info != nil && info.IsDir()
 }
