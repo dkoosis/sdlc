@@ -212,7 +212,7 @@ func sweepArgs(args []string, left time.Duration) []string {
 // (handOn), and stops while main's CI is red or when a builder leaves the
 // checkout dirty.
 func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) error {
-	tried, shipped, waited := s.status.Tried, map[int]bool{}, map[string]bool{}
+	tried, shipped, waited := s.status.Tried, map[int]bool{}, map[string]string{}
 	s.status.ends(s.end)
 	for left := s.T; left > 0; left = time.Until(s.end) {
 		if err := s.handOn(); err != nil {
@@ -252,11 +252,12 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			return s.stop(out, "", "build stopped: "+err.Error())
 		}
 		if !ok {
-			// a bead left only for a PR whose CI runs waits for it here, so
-			// no session restarts the sweep once it is green (sdlc-8cc3)
-			if waitedOn, err := s.awaitCI(ctx, out, skipped, waited, rounds); err != nil {
+			// a bead left only for an open PR has that PR seen to here, so
+			// no session restarts the sweep to merge it (sdlc-8cc3, sdlc-1ilk)
+			acted, stuck, err := s.awaitPRs(ctx, out, skipped, waited, rounds)
+			if err != nil {
 				return err
-			} else if waitedOn {
+			} else if acted {
 				continue
 			}
 			for _, d := range skipped {
@@ -264,6 +265,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 					return err
 				}
 				s.status.done(d)
+			}
+			if s.ID != "" && len(stuck) > 0 {
+				return s.stop(out, "", "no bead built: "+strings.Join(stuck, "; "))
 			}
 			return s.stop(out, "", "no bead left to build")
 		}
@@ -337,49 +341,107 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 	return nil
 }
 
-// awaitCI waits, up to --replay and what -t has left, for the CI of each PR
-// a skipped bead waits on, and then gives that PR its step, so a green one
-// merges and its sibling is built in this sweep (sdlc-8cc3). It waits once
-// for each PR's head, so a hung check is not waited on again; it says
-// whether it waited on any.
-func (s Sweep) awaitCI(ctx context.Context, out io.Writer, skipped []item, waited map[string]bool, rounds map[int]int) (bool, error) {
+// awaitPRs sees to each open PR a skipped bead waits on, so it merges and
+// the bead is built in this sweep. It waits, up to --replay and what -t has
+// left, for CI that runs (sdlc-8cc3), once for each head, so a hung check is
+// not waited on again; it gives a PR the sweep can act on (failing CI, a
+// finding, a conflict, a merge) its step, once for each head and step
+// (sdlc-1ilk), when the PR is the sweep's own. It says whether it acted on
+// any, and names each PR it could not act on, with why: another bead's,
+// waiting for dk, its rounds of fixes used up, or already seen to at its
+// head.
+func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen map[string]string, rounds map[int]int) (acted bool, stuck []string, err error) {
 	nums := map[int]bool{}
 	for _, d := range skipped {
 		if d.PR != 0 {
 			nums[d.PR] = true
 		}
 	}
-	did := false
+	bench := benched(time.Now())
+	// a sweep of one id gives a step only to its own beads' PRs (R50)
+	var mine map[int]bool
+	if s.ID != "" && len(nums) > 0 {
+		if mine, err = s.scopePRs(ctx); err != nil {
+			return false, nil, err
+		}
+	}
 	for _, n := range slices.Sorted(maps.Keys(nums)) {
 		p, threads, err := readPR(ctx, strconv.Itoa(n))
 		if err != nil {
-			if err := write(out, fmt.Sprintf("#%d: its CI not waited on: not read: %s\n", n, err)); err != nil {
-				return did, err
+			stuck = append(stuck, fmt.Sprintf("#%d: not read: %s", n, err))
+			if err := write(out, fmt.Sprintf("#%d: not seen to: not read: %s\n", n, err)); err != nil {
+				return acted, stuck, err
 			}
 			continue
 		}
 		if p.State != prOpen && p.State != "" {
 			continue
 		}
-		key := p.Head + strconv.Itoa(n)
-		if w, _, _ := waitsOn(p, threads, benched(time.Now())); w != onRunning && w != onUnknown || waited[key] {
+		head := fmt.Sprintf("#%d %s: ", n, p.Title)
+		w, b, why := waitsOn(p, threads, bench)
+		do := waitRules[w].sweep
+		ci := w == onRunning || w == onUnknown
+		// a bot asked is waited on until it is overdue, when the next
+		// pass goes on to the next bot in turn (silences)
+		var botDue time.Duration
+		if w == onBot {
+			if _, at := askedAt(p, b); !at.IsZero() {
+				ci = true
+				botDue = time.Until(at.Add(overdue))
+			}
+		}
+		key := p.Head + "#" + strconv.Itoa(n) + " " + do
+		// a fix past its rounds goes to sweepPR, which triages it once (R48)
+		switch said, ok := seen[key]; {
+		case ok:
+			stuck = append(stuck, head+cmp.Or(said, why))
+			continue
+		case mine != nil && !mine[n]:
+			stuck = append(stuck, head+"not this sweep's to see to: "+why)
+			continue
+		case !ci && do != "fix" && do != pluginUpdate && do != sweepMerge && do != "ask":
+			stuck = append(stuck, head+why)
 			continue
 		}
-		waited[key] = true
-		limit := s.ciLimit()
-		if limit <= 0 {
-			continue
+		seen[key] = ""
+		if ci {
+			limit := s.ciLimit()
+			if limit <= 0 {
+				stuck = append(stuck, head+"no time left to wait for its CI: "+why)
+				continue
+			}
+			if w == onBot {
+				limit = max(0, min(limit, botDue))
+				if err := write(out, head+"waiting for "+b.name+"'s review, limit "+limitText(limit)+"\n"); err != nil {
+					return acted, stuck, err
+				}
+				select {
+				case <-ctx.Done():
+					return acted, stuck, ctx.Err()
+				case <-time.After(limit):
+				}
+				acted = true
+				continue
+			}
+			if err := write(out, head+"waiting for its CI, limit "+limitText(limit)+"\n"); err != nil {
+				return acted, stuck, err
+			}
+			s.watchCI(ctx, strconv.Itoa(n))
 		}
-		if err := write(out, fmt.Sprintf("#%d %s: waiting for its CI, limit %s\n", n, p.Title, limitText(limit))); err != nil {
-			return did, err
+		if err := s.handOn(); err != nil {
+			return acted, stuck, err
 		}
-		s.watchCI(ctx, strconv.Itoa(n))
-		if err := s.sweepPRs(ctx, out, map[int]bool{n: true}, rounds); err != nil {
-			return did, err
+		line, d := s.sweepPR(ctx, out, strconv.Itoa(n), bench, rounds)
+		if err := write(out, line+"\n"); err != nil {
+			return acted, stuck, err
 		}
-		did = true
+		s.status.done(d)
+		if d.Why == "stopped: "+errLeft.Error() {
+			return acted, stuck, errLeft
+		}
+		seen[key], acted = d.Why, true
 	}
-	return did, nil
+	return acted, stuck, nil
 }
 
 // errLeft stops the sweep when a builder leaves uncommitted changes, so dk
