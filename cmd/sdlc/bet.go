@@ -239,9 +239,16 @@ func (h Health) placeBet(ctx context.Context, dir string, r tRow, pr, score stri
 		check:    check.Format(time.DateOnly), commit: p.Head, score: score, state: betOpen,
 	}
 	for _, o := range at {
-		if _, ok := figure(o.value); ok && o.name != r.measure {
-			b.others = append(b.others, o.name+"="+o.value)
+		if o.name == r.measure {
+			continue
 		}
+		// a measure not read at the merge is kept with no figure, so its
+		// settling names it as not checked
+		v := ""
+		if _, ok := figure(o.value); ok {
+			v = o.value
+		}
+		b.others = append(b.others, o.name+"="+v)
 	}
 	if h.DryRun {
 		return fmt.Sprintf("North Star: would place the bet on %s: %s expected %s.", pr, b.measure, b.expected), nil
@@ -368,9 +375,20 @@ func (h Health) settle(ctx context.Context, dir string, bets []bet, i int, now, 
 			return fmt.Sprintf("North Star: would ask dk about the bet on %s: %s changed its %s.", b.pr, b.measure, what)
 		}
 		epic, _, _, err := healthEpicIn(ctx, dir)
+		title := fmt.Sprintf("%s changed its %s under %s's bet: keep the change?", b.measure, what, b.epic)
 		var id string
+		var all []bead
 		if err == nil {
-			id, err = commandIn(ctx, dir, "bd", "create", fmt.Sprintf("%s changed its %s under %s's bet: keep the change?", b.measure, what, b.epic),
+			// a run whose row write failed already asked: ask once
+			all, err = repoBeads(ctx, dir, true)
+		}
+		for j := range all {
+			if all[j].Title == title && all[j].Status != statusClosed {
+				id = all[j].ID
+			}
+		}
+		if err == nil && id == "" {
+			id, err = commandIn(ctx, dir, "bd", "create", title,
 				"--parent", epic, "-t", "task", "-p", "2", "--labels", "needs-dk", "--silent", "--description",
 				fmt.Sprintf("## Goal\n\nThe bet %s carries on %s (%s) was placed when it read %s, from %s; it now reads %s, from %s. Only dk changes a measure or its direction, so sdlc health settles nothing until he says whether to keep the change.",
 					b.pr, b.measure, b.epic, b.direction, b.source, r.direction, r.source),
@@ -392,17 +410,19 @@ func (h Health) settle(ctx context.Context, dir string, bets []bet, i int, now, 
 	for _, pair := range b.others {
 		name, then, _ := cutLast(pair, "=")
 		o, found := readingOf(now, name)
-		if !found {
-			continue
-		}
 		a, okA := figure(then)
 		v, okV := figure(o.value)
-		if !okA || !okV {
+		switch {
+		case !okA:
+			unchecked = append(unchecked, name+" was not checked: it was not read at the merge.")
+			continue
+		case !found || !okV:
+			unchecked = append(unchecked, name+" was not checked: it is not read.")
 			continue
 		}
 		sw, known := swingOf(earlier, name, o.direction)
 		if !known {
-			unchecked = append(unchecked, name)
+			unchecked = append(unchecked, name+" was not checked: its swing is unknown.")
 			continue
 		}
 		if round(against(o.direction, a, v)) > sw {
@@ -419,8 +439,8 @@ func (h Health) settle(ctx context.Context, dir string, bets []bet, i int, now, 
 		}
 		var said strings.Builder
 		said.WriteString(body + " No other measure moved against its direction past its swing.")
-		for _, u := range unchecked { // a measure whose swing is unknown cannot break a bet
-			said.WriteString(" " + u + " was not checked: its swing is unknown.")
+		for _, u := range unchecked { // a measure not checked cannot break a bet, and is named
+			said.WriteString(" " + u)
 		}
 		body = said.String()
 		return h.settled(ctx, dir, bets, i, betHeld, fmt.Sprintf(head, betHeld)+body, "",

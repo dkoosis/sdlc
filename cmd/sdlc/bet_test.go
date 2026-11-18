@@ -115,6 +115,14 @@ func TestScenarioHealthSettlesBet(t *testing.T) {
 			t.Errorf("the row is not held, or a revert was filed:\n%s", row)
 		}
 	})
+	t.Run("held with another measure not read", func(t *testing.T) {
+		w, app, epic, _, health := betWorld(t, readingsNow("0.72", "up", "not read: no vault"))
+		health()
+		want := head + "held. #1052 shipped " + shipped + ". offer precision, live: expected over 0.69, read 0.72. No other measure moved against its direction past its swing. vault hit@5 was not checked: it is not read."
+		if c := epicComments(t, w, app, epic); len(c) != 1 || c[0] != want {
+			t.Errorf("the epic's comments: %q\nwant %q", c, want)
+		}
+	})
 	for _, tt := range []struct{ name, now, past string }{
 		{"not held", readingsNow("0.66", "up", "0.8"), ""},
 		{"another measure past its swing", readingsNow("0.72", "up", "0.7"), " vault hit@5 fell to 0.7 from 0.8, past its swing of 0."},
@@ -161,7 +169,14 @@ func TestScenarioHealthSettlesBet(t *testing.T) {
 			}
 			return found
 		}
+		// the row write fails after dk is asked: the next run asks no second time
+		dir := w.dir + "/state/sdlc/health"
+		must(t, os.Chmod(dir, 0o500))
 		out := health()
+		must(t, os.Chmod(dir, 0o755))
+		if !strings.Contains(out, "Its row was not written") {
+			t.Errorf("the row write did not fail:\n%s", out)
+		}
 		health()
 		a := asked()
 		if len(a) != 1 || !strings.Contains(strings.Join(a[0].Labels, ","), "needs-dk") {
