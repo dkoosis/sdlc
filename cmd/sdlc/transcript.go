@@ -1,0 +1,276 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+// transcript is what sdlc reads of one transcript: its newest recap, a
+// recap with no readable time not being one; the time of each line; each
+// assistant reply; whether a headless claude (entrypoint sdk-cli) wrote
+// it; the questions dk was asked, and whether sdlc:charter or sdlc:triage
+// ran in it. The format is undocumented: one JSON line per event.
+type transcript struct {
+	recap    recap
+	times    []time.Time
+	replies  []reply
+	headless bool
+	answers  []answer
+	grilled  bool
+	helped   bool // sdlc:help loaded or typed: it runs an unlisted skill by reading its SKILL.md
+}
+
+// answer is a reply of dk's: a turn he typed, or his answer to an
+// AskUserQuestion call; when, and whether it only confirmed a
+// recommendation before it (confirmOnly): that call, or assistant text
+// since his last turn that ends in ? or says it recommends.
+type answer struct {
+	at      time.Time
+	confirm bool
+}
+
+// reply is an assistant reply: when, the model, and its tokens (nil when
+// the line carries none). A reply written over several lines is one.
+type reply struct {
+	at    time.Time
+	model string
+	used  *tokens
+}
+
+// tokens is a reply's usage; Cache.Hour is the part of Write cached for
+// an hour.
+type tokens struct {
+	Input  int `json:"input_tokens"`
+	Output int `json:"output_tokens"`
+	Write  int `json:"cache_creation_input_tokens"`
+	Read   int `json:"cache_read_input_tokens"`
+	Cache  struct {
+		Hour int `json:"ephemeral_1h_input_tokens"`
+	} `json:"cache_creation"`
+}
+
+// readTranscript reads the transcript f once. Only a recap or an assistant
+// line is decoded; the others give only their time.
+func readTranscript(f string) (transcript, error) {
+	var t transcript
+	src, err := os.ReadFile(f)
+	if err != nil {
+		return t, err
+	}
+	byID := map[string]int{}
+	pending := map[string]bool{} // each AskUserQuestion call not yet answered, by id
+	var last asked
+	for line := range strings.Lines(string(src)) {
+		var at time.Time
+		if _, rest, ok := strings.Cut(line, `"timestamp":"`); ok {
+			if at, err = time.Parse(time.RFC3339, rest[:strings.IndexByte(rest+`"`, '"')]); err == nil {
+				t.times = append(t.times, at)
+			}
+		}
+		if !t.headless && strings.Contains(line, `"entrypoint":"sdk-cli"`) {
+			t.headless = true
+		}
+		if strings.Contains(line, `"away_summary"`) {
+			var e struct{ Subtype, Content, Timestamp string }
+			if decode(line, &e) == nil && e.Subtype == "away_summary" { // else a reply that quotes it
+				if at, err := time.Parse(time.RFC3339, e.Timestamp); e.Content != "" && err == nil && at.After(t.recap.at) {
+					t.recap = recap{at: at, text: strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(e.Content), "(disable recaps in /config)"))}
+				}
+				continue
+			}
+		}
+		if strings.Contains(line, `"queued_command"`) && strings.Contains(line, `"origin":{"kind":"human"}`) { // a turn dk typed while Claude worked
+			var e struct {
+				Timestamp  string
+				Attachment struct {
+					Type   string
+					Prompt json.RawMessage // a string, or text and image blocks
+				}
+			}
+			if decode(line, &e) == nil && e.Attachment.Type == "queued_command" {
+				if said := toolText(e.Attachment.Prompt); !strings.HasPrefix(said, "<") {
+					at, _ := time.Parse(time.RFC3339, e.Timestamp)
+					t.reply(at, said, &last)
+				}
+				continue
+			}
+		}
+		if strings.Contains(line, `"type":"user"`) && (strings.Contains(line, `"role":"user","content":"`) || strings.Contains(line, `"role":"user","content":[{"type":"text"`) || len(pending) > 0 || strings.Contains(line, "<command-name>/sdlc:")) && t.readTurn(line, pending, &last) {
+			continue
+		}
+		if !strings.Contains(line, `"type":"assistant"`) {
+			continue
+		}
+		var e struct {
+			Type, Timestamp string
+			Message         struct {
+				ID, Model string
+				Usage     *tokens
+				Content   []part
+			}
+		}
+		if decode(line, &e) != nil || e.Type != "assistant" || e.Message.Model == "<synthetic>" { // Claude Code's own note, no model's reply
+			continue
+		}
+		at, _ = time.Parse(time.RFC3339, e.Timestamp)
+		for k := range e.Message.Content {
+			p := &e.Message.Content[k]
+			if p.Type == blockText {
+				last = asked{p.Text, last.recommends || strings.Contains(strings.ToLower(p.Text), "recommend")}
+			}
+			if p.Type != "tool_use" {
+				continue
+			}
+			if p.Name == "AskUserQuestion" {
+				pending[p.ID] = true
+				last = asked{} // the call is the question; text before it is not another
+			}
+			var in struct {
+				Skill string `json:"skill"`
+				Path  string `json:"file_path"`
+			}
+			if (p.Name != "Skill" && p.Name != "Read") || json.Unmarshal(p.Input, &in) != nil {
+				continue
+			}
+			switch {
+			case in.Skill == "sdlc:help":
+				t.helped = true
+			case p.Name == "Read":
+				if t.helped && (strings.HasSuffix(in.Path, "/skills/charter/SKILL.md") || strings.HasSuffix(in.Path, "/skills/triage/SKILL.md")) {
+					t.grilled = true
+				}
+			// sdlc:brief is the retired name of sdlc:charter; old transcripts carry it.
+			case in.Skill == "sdlc:charter" || in.Skill == "sdlc:brief" || in.Skill == "sdlc:triage":
+				t.grilled = true
+			}
+		}
+		r := reply{at: at, model: e.Message.Model, used: e.Message.Usage}
+		if i, ok := byID[e.Message.ID]; ok && e.Message.ID != "" {
+			t.replies[i] = r
+			continue
+		}
+		byID[e.Message.ID] = len(t.replies)
+		t.replies = append(t.replies, r)
+	}
+	return t, nil
+}
+
+// part is a block of a message's content: text, a tool call or its result.
+type part struct {
+	Type      string          `json:"type"`
+	Text      string          `json:"text"`
+	Name      string          `json:"name"`
+	ID        string          `json:"id"`
+	Input     json.RawMessage `json:"input"` // decoded only for Skill and Read, as another tool's may not fit
+	ToolUseID string          `json:"tool_use_id"`
+	Content   json.RawMessage `json:"content"` // a tool result's: a string or text blocks
+}
+
+// asked is what the assistant said since dk's turn: its latest text, and
+// whether any of it said it recommends.
+type asked struct {
+	text       string
+	recommends bool
+}
+
+// readTurn reads a user line: dk's turn, a reply to last, typed or with an
+// image, or the result of a pending AskUserQuestion call. An sdlc:charter or
+// sdlc:triage typed as a command marks the session grilled. A line Claude
+// Code wrote (isMeta, a compaction summary, a command or its output) is not
+// dk's turn.
+// It is false for a line that is not a user line, such as a reply quoting one.
+func (t *transcript) readTurn(line string, pending map[string]bool, last *asked) bool {
+	var e struct {
+		Type, Timestamp  string
+		IsMeta           bool
+		IsCompactSummary bool
+		Message          struct{ Content json.RawMessage }
+	}
+	if decode(line, &e) != nil || e.Type != "user" {
+		return false // an assistant reply that quotes a user line
+	}
+	at, _ := time.Parse(time.RFC3339, e.Timestamp)
+	var said string
+	if json.Unmarshal(e.Message.Content, &said) == nil {
+		if strings.Contains(said, "<command-name>/sdlc:charter<") || strings.Contains(said, "<command-name>/sdlc:brief<") || strings.Contains(said, "<command-name>/sdlc:triage<") {
+			t.grilled = true
+		}
+		t.helped = t.helped || strings.Contains(said, "<command-name>/sdlc:help<")
+		if e.IsMeta || e.IsCompactSummary || strings.HasPrefix(said, "<") || strings.HasPrefix(said, "Another Claude session sent a message") {
+			return true
+		}
+		t.reply(at, said, last)
+		return true
+	}
+	var parts []part
+	if json.Unmarshal(e.Message.Content, &parts) != nil {
+		return true
+	}
+	said = ""
+	var typed strings.Builder
+	for k := range parts {
+		p := &parts[k]
+		if p.Type == "text" {
+			typed.WriteString(p.Text + "\n")
+		}
+		if p.Type != "tool_result" || !pending[p.ToolUseID] {
+			continue
+		}
+		delete(pending, p.ToolUseID)
+		answers := answered.FindAllStringSubmatch(toolText(p.Content), -1)
+		if len(answers) == 0 { // dk interrupted the call: no answer, and his next turn is his reply
+			continue
+		}
+		t.answers = append(t.answers, answer{at: at, confirm: !slices.ContainsFunc(answers, func(a []string) bool { return !strings.Contains(a[1], "(Recommended)") })})
+	}
+	said += typed.String()
+	if len(parts) > 0 && parts[0].Type == "text" && !e.IsMeta && !strings.HasPrefix(said, "[Request interrupted") {
+		t.reply(at, said, last)
+	}
+	return true
+}
+
+// reply records dk's turn said, at at, as an answer to last, and clears last.
+func (t *transcript) reply(at time.Time, said string, last *asked) {
+	recommended := strings.HasSuffix(strings.TrimSpace(last.text), "?") || last.recommends
+	t.answers = append(t.answers, answer{at: at, confirm: recommended && confirmOnly(said)})
+	*last = asked{}
+}
+
+// toolText is a tool result's text: its content is a string, or text blocks.
+func toolText(content json.RawMessage) string {
+	var text string
+	if json.Unmarshal(content, &text) == nil {
+		return text
+	}
+	var blocks []struct {
+		Text string `json:"text"`
+	}
+	_ = json.Unmarshal(content, &blocks)
+	var blockText strings.Builder
+	for _, b := range blocks {
+		blockText.WriteString(b.Text + "\n")
+	}
+	text += blockText.String()
+	return text
+}
+
+// answered finds each answer in an AskUserQuestion result, which reads
+// `"question"="answer"`.
+var answered = regexp.MustCompile(`"="([^"]*)"`)
+
+// confirmOnly is whether dk's answer only confirms: one or two words, each
+// from a short list (epic sdlc-sku).
+func confirmOnly(said string) bool {
+	words := strings.Fields(strings.ToLower(strings.Trim(strings.TrimSpace(said), ".!")))
+	return len(words) > 0 && len(words) <= 2 && !slices.ContainsFunc(words, func(w string) bool {
+		return !slices.Contains([]string{"yes", "agree", "confirm", "approve", "ok", "go"}, strings.Trim(w, ".,!"))
+	})
+}
+
+// blockText is the type of a transcript block that holds text.
+const blockText = "text"
