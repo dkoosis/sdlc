@@ -41,7 +41,7 @@ func TestRework(t *testing.T) {
 		"#3 feat: c: medium, reverted by aaa\n" +
 		"#4 docs: d: -, fixed by #7\n" +
 		"#5 feat: e: high, clean\n" +
-		"reworked within 30 days: 3 of the last 5\n" +
+		"reworked within 30 days: 3 of the last 5 (60%)\n" +
 		"rated high: 1 of 2 reworked\n" +
 		"rated low: 0 of 1 reworked\n" +
 		"rated medium: 1 of 1 reworked\n"
