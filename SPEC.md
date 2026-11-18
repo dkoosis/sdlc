@@ -385,7 +385,7 @@ So that: "size": a growing count is a rough sign that the code may have stopped 
 
 Check: `TestSize` sees each count beside its value 30 days back, `TestOutcomesNorthStar` each saying none with no commit that old.
 
-**R43.** `sdlc --outcomes` MUST print, for the last 30 days and the 30 before of the repo's Claude Code sessions dk was in, how many of dk's replies only confirmed the recommendation before them, outside a charter or triage, and the share of his replies they are. A reply is a turn he typed or an AskUserQuestion answer; a recommendation is that call, or assistant text since his last turn that ends in ? or says it recommends. A transcript it cannot read is skipped and counted, never guessed at; with no reply readable in 60 days the line says no data (epic sdlc-ygyx).
+**R43.** `sdlc --outcomes` MUST print, for the last 30 days of the repo's Claude Code sessions dk was in, how many of dk's replies only confirmed the recommendation before them, outside a charter or triage, and the share of his replies they are. A reply is a turn he typed or an AskUserQuestion answer; a recommendation is that call, or assistant text since his last turn that ends in ? or says it recommends. A transcript it cannot read is skipped and counted, never guessed at; with no reply readable in 30 days the line says no data (epic sdlc-ygyx). Its earlier value is R71's.
 
 So that: "dk's attention": the asks that only confirmed a recommendation are counted, so they can be cut.
 
@@ -506,6 +506,12 @@ Check: `TestDelegateHook`, `TestDelegateHookOnRecordedTurn`, `TestDelegateHookIn
 So that: "dk's attention": the measure that most needs work is named each week without dk reading a report.
 
 Check: `TestScenarioHealthReadings`, `TestScenarioHealthReadingsFailSafe`.
+
+**R71.** `sdlc --outcomes` MUST print beside each North Star measure it reads from Claude Code transcripts (throughput and cost, and dk's replies that only confirmed) the value `sdlc health` kept for it in its ledger (R62) about 30 days before: the newest reading of that measure and repo 28 to 35 days old, or "no earlier reading". It MUST NOT read transcripts for the 30 days before the last 30, since Claude Code deletes them after 30 days (epic sdlc-h97f) (source: mine, from --outcomes printing 338 beads closed in 0.7 session hours for that window on 2026-11-18).
+
+So that: "cost": a month-on-month comparison reads the month that was, not the few transcripts left of it.
+
+Check: `TestOutcomesNorthStar` sees the ledger's value from 30 days before beside today's, and "no earlier reading" with none 28 to 35 days old.
 
 
 **R30.** `sdlc --outcomes` MUST count as a fix every merged PR whose title's type is fix, as well as one that closes a bug bead, and blame it on the merged PRs that touched its lines within 30 days before it.

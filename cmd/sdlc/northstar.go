@@ -13,8 +13,8 @@ import (
 )
 
 // measure is a North Star line: the measure's name and its value over the
-// last 30 days and over the 30 before, or, in none, why it has no data;
-// note is what the reader should know of how it was counted.
+// last 30 days, or, in none, why it has no data, and its value about 30
+// days before; note is what the reader should know of how it was counted.
 type measure struct {
 	name        string
 	now, before string
@@ -63,29 +63,51 @@ func (m *measure) unread() []starReading {
 	return rs
 }
 
-// windows sets now and before to line for the last 30 days (w 0) and the
-// 30 before (w 1); span names the window.
-func (m *measure) windows(line func(w int, span string) string) {
-	m.now, m.before = line(0, "in the last 30 days"), line(1, "in the 30 before")
+// monthAgo sets before to the values sdlc health kept for m's readings
+// about 30 days before now: for each, the newest ledger reading of its
+// name 28 to 35 days old in earlier, put in its form (a format taking the
+// value), or "no earlier reading" when there is none for any (R71).
+// Transcripts are kept 30 days, so they cannot give the month before.
+func (m *measure) monthAgo(earlier []ledgerReading, now time.Time, forms ...string) {
+	var parts []string
+	var read time.Time
+	for i, form := range forms {
+		r, ok := monthBefore(earlier, m.readings[i].name, runDay(now))
+		if !ok {
+			continue
+		}
+		if r.run.After(read) {
+			read = r.run
+		}
+		if why, unread := strings.CutPrefix(r.value, "not read: "); unread {
+			parts = append(parts, m.readings[i].name+" not read ("+why+")")
+			continue
+		}
+		parts = append(parts, fmt.Sprintf(form, r.value))
+	}
+	m.before = "no earlier reading"
+	if len(parts) > 0 {
+		m.before = "about 30 days before, " + strings.Join(parts, ", ") + " (sdlc health, " + read.Format(time.DateOnly) + ")"
+	}
 }
 
 // starLines is a line for each North Star measure in ms, in its order: its
-// value over the last 30 days and the 30 before, and its note, or why it
-// has no data.
+// value over the last 30 days, or why it has no data, its note, and its
+// value about 30 days before.
 func starLines(ms ...measure) string {
 	var b strings.Builder
 	for i := range ms {
 		m := &ms[i]
 		if m.none != "" {
-			fmt.Fprintf(&b, "North Star, %s: no data, %s\n", m.name, m.none)
-			continue
+			fmt.Fprintf(&b, "North Star, %s: no data, %s", m.name, m.none)
+		} else {
+			fmt.Fprintf(&b, "North Star, %s: %s", m.name, m.now)
+			if m.note != "" {
+				fmt.Fprintf(&b, "; %s", m.note)
+			}
 		}
-		fmt.Fprintf(&b, "North Star, %s: %s", m.name, m.now)
 		if m.before != "" {
 			fmt.Fprintf(&b, "; %s", m.before)
-		}
-		if m.note != "" {
-			fmt.Fprintf(&b, "; %s", m.note)
 		}
 		b.WriteString("\n")
 	}
@@ -134,7 +156,7 @@ func (s sessions) withDK(i int) bool {
 }
 
 // readSessions reads each transcript in folder, its sessions' subagents
-// with them, last written in the 60 days before now; one it cannot read is
+// with them, last written in the 30 days before now; one it cannot read is
 // skipped and counted.
 func readSessions(folder string, now time.Time) sessions {
 	var s sessions
@@ -146,7 +168,7 @@ func readSessions(folder string, now time.Time) sessions {
 		switch {
 		case err != nil || !fi.Mode().IsRegular():
 			s.unreadable++
-		case now.Sub(fi.ModTime()) < 60*24*time.Hour: // older holds no line in either window
+		case now.Sub(fi.ModTime()) < 30*24*time.Hour: // older holds no line in the window
 			files = append(files, f)
 		}
 	}
@@ -177,20 +199,25 @@ func window(at, now time.Time) int {
 	return int(age / (30 * 24 * time.Hour))
 }
 
-// valueMeasure is beads closed per session hour and per notional dollar,
-// in the 30 days before now and the 30 before those,
-// over the sessions in s, subagents with them, and the beads in closed. A
-// gap counts in the window of the line that ends it, a reply's tokens in
-// the window of the reply, a bead in that of closed_at. A reply with no
-// usage leaves the dollars with no data, saying why; a model not in prices
-// leaves out only its own replies, and says so.
-func valueMeasure(s sessions, closed []bead, now time.Time) measure {
+// lastMonth reports whether at falls in the 30 days before now.
+func lastMonth(at, now time.Time) bool { return window(at, now) == 0 }
+
+// valueMeasure is beads closed per session hour and per notional dollar
+// in the 30 days before now, over the sessions in s, subagents with them,
+// and the beads in closed, beside the readings sdlc health kept in earlier
+// about 30 days before (monthAgo). A gap counts if the line that ends it
+// is in the window, a reply's tokens if the reply is, a bead if its
+// closed_at is. A reply with no usage leaves the dollars with no data,
+// saying why; a model not in prices leaves out only its own replies, and
+// says so.
+func valueMeasure(s sessions, closed []bead, earlier []ledgerReading, now time.Time) measure {
 	m := measure{name: "throughput, dk's attention and cost", readings: [3]starReading{
 		{name: "throughput", why: "no session time in the last 30 days", direction: "up", source: "bd closed beads"},
 		{name: "cost", why: "no notional dollar or closed bead in the last 30 days", direction: dirDown, source: "Claude Code transcripts and bd closed beads"},
 	}}
-	var hours, dollars [2]float64
-	var beads [2]int
+	m.monthAgo(earlier, now, "%s beads closed a week", "$%s a closed bead")
+	var hours, dollars float64
+	var beads int
 	var noDollars, unpriced []string
 	headless := 0
 	for i := range s.ts {
@@ -200,15 +227,12 @@ func valueMeasure(s sessions, closed []bead, now time.Time) measure {
 		}
 		slices.SortFunc(t.times, time.Time.Compare)
 		for j := 1; j < len(t.times); j++ {
-			if gap := t.times[j].Sub(t.times[j-1]); gap <= gapLimit {
-				if w := window(t.times[j], now); w >= 0 {
-					hours[w] += gap.Hours()
-				}
+			if gap := t.times[j].Sub(t.times[j-1]); gap <= gapLimit && lastMonth(t.times[j], now) {
+				hours += gap.Hours()
 			}
 		}
 		for _, r := range t.replies {
-			w := window(r.at, now)
-			if w < 0 {
+			if !lastMonth(r.at, now) {
 				continue
 			}
 			_, ok := prices[r.model]
@@ -218,45 +242,35 @@ func valueMeasure(s sessions, closed []bead, now time.Time) measure {
 			case !ok:
 				unpriced = append(unpriced, r.model)
 			default:
-				dollars[w] += r.used.price(r.model)
+				dollars += r.used.price(r.model)
 			}
 		}
 	}
 	for ib := range closed {
 		b := &closed[ib]
-		if at, err := time.Parse(time.RFC3339, b.ClosedAt); err == nil {
-			if w := window(at, now); w >= 0 {
-				beads[w]++
-			}
+		if at, err := time.Parse(time.RFC3339, b.ClosedAt); err == nil && lastMonth(at, now) {
+			beads++
 		}
-	}
-	if hours[0]+hours[1] == 0 {
-		m.none = "no session time in the last 60 days"
 	}
 	noDollars = slices.Compact(slices.Sorted(slices.Values(noDollars)))
 	unpriced = slices.Compact(slices.Sorted(slices.Values(unpriced)))
-	m.windows(func(w int, span string) string {
-		if hours[w] == 0 {
-			return "no session time " + span
-		}
-		week := fmt.Sprintf("%.1f", float64(beads[w])*7/30)
-		line := fmt.Sprintf("%d beads closed (%s a week) in %.1f session hours, %.2f an hour", beads[w], week, hours[w], float64(beads[w])/hours[w])
-		if w == 0 {
-			m.readings[0].value = week
-		}
-		if len(noDollars) == 0 && dollars[w] > 0 {
-			line += fmt.Sprintf(", and %.3f a notional dollar ($%.2f notional", float64(beads[w])/dollars[w], dollars[w])
-			if beads[w] > 0 {
-				each := fmt.Sprintf("%.2f", dollars[w]/float64(beads[w]))
-				line += ", $" + each + " a closed bead"
-				if w == 0 {
-					m.readings[1].value = each
-				}
+	if hours == 0 {
+		m.none = "no session time in the last 30 days"
+	} else {
+		week := fmt.Sprintf("%.1f", float64(beads)*7/30)
+		m.readings[0].value = week
+		m.now = fmt.Sprintf("%d beads closed (%s a week) in %.1f session hours, %.2f an hour", beads, week, hours, float64(beads)/hours)
+		if len(noDollars) == 0 && dollars > 0 {
+			m.now += fmt.Sprintf(", and %.3f a notional dollar ($%.2f notional", float64(beads)/dollars, dollars)
+			if beads > 0 {
+				each := fmt.Sprintf("%.2f", dollars/float64(beads))
+				m.now += ", $" + each + " a closed bead"
+				m.readings[1].value = each
 			}
-			line += ")"
+			m.now += ")"
 		}
-		return line + " " + span
-	})
+		m.now += " in the last 30 days"
+	}
 	var notes []string
 	if len(noDollars) > 0 {
 		notes = append(notes, "no data for dollars: "+strings.Join(noDollars, ", "))
@@ -269,33 +283,35 @@ func valueMeasure(s sessions, closed []bead, now time.Time) measure {
 		notes = append(notes, fmt.Sprintf("%d unreadable transcripts skipped", s.unreadable))
 	}
 	if headless > 0 {
-		notes = append(notes, fmt.Sprintf("%d headless sessions counted in their window, as no transcript names the session that started one", headless))
+		notes = append(notes, fmt.Sprintf("%d headless sessions counted, as no transcript names the session that started one", headless))
 	}
 	m.note = strings.Join(notes, "; ")
 	return m
 }
 
 // asksMeasure is dk's replies, and the share of them that only confirmed
-// the recommendation before them, in the 30 days before now and the 30
-// before those, over the sessions in s dk was in: not a subagent's or a
-// headless claude's. A reply in a session where sdlc:charter or sdlc:triage
-// ran never counts as only confirming. It gives counts,
-// never a question's or a reply's text (NFR-11).
-func asksMeasure(s sessions, now time.Time) measure {
+// the recommendation before them, in the 30 days before now, over the
+// sessions in s dk was in: not a subagent's or a headless claude's, beside
+// the reading sdlc health kept in earlier about 30 days before (monthAgo).
+// A reply in a session where sdlc:charter or sdlc:triage ran never counts
+// as only confirming. It gives counts, never a question's or a reply's
+// text (NFR-11).
+func asksMeasure(s sessions, earlier []ledgerReading, now time.Time) measure {
 	m := measure{name: "dk's attention: replies that only confirmed", readings: [3]starReading{
 		{name: "dk's attention: replies that only confirmed (%)", why: "no reply of dk's in the last 30 days", direction: dirDown, source: "Claude Code transcripts"},
 	}}
-	var replies, unneeded [2]int
+	m.monthAgo(earlier, now, "%s%%")
+	var replies, unneeded int
 	for i := range s.ts {
 		t := &s.ts[i]
 		if !s.withDK(i) {
 			continue
 		}
 		for _, a := range t.answers {
-			if w := window(a.at, now); w >= 0 {
-				replies[w]++
+			if lastMonth(a.at, now) {
+				replies++
 				if a.confirm && !t.grilled {
-					unneeded[w]++
+					unneeded++
 				}
 			}
 		}
@@ -303,23 +319,16 @@ func asksMeasure(s sessions, now time.Time) measure {
 	if s.unreadable > 0 {
 		m.note = fmt.Sprintf("%d unreadable transcripts skipped", s.unreadable)
 	}
-	if replies[0]+replies[1] == 0 {
-		m.none = "no reply of dk's in the last 60 days"
+	if replies == 0 {
+		m.none = "no reply of dk's in the last 30 days"
 		if m.note != "" {
 			m.none += "; " + m.note
 		}
 		return m
 	}
-	m.windows(func(w int, span string) string {
-		if replies[w] == 0 {
-			return "no reply " + span
-		}
-		share := strconv.Itoa(unneeded[w] * 100 / replies[w])
-		if w == 0 {
-			m.readings[0].value = share
-		}
-		return fmt.Sprintf("%d of %d replies only confirmed a recommendation (%s%%) %s", unneeded[w], replies[w], share, span)
-	})
+	share := strconv.Itoa(unneeded * 100 / replies)
+	m.readings[0].value = share
+	m.now = fmt.Sprintf("%d of %d replies only confirmed a recommendation (%s%%) in the last 30 days", unneeded, replies, share)
 	return m
 }
 
