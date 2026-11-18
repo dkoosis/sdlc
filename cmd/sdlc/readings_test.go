@@ -1,0 +1,151 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+// readingsWorld is a world whose projects/dk/<name> repos each have a
+// Makefile whose northstar-readings target runs recipe, and the root.
+func readingsWorld(t *testing.T, recipes map[string]string) (*world, string) {
+	t.Helper()
+	w := newWorld(t)
+	root := w.dir + "/projects"
+	for name, recipe := range recipes {
+		dir := root + "/dk/" + name
+		w.must(w.dir, "mkdir", "-p", dir)
+		w.must(dir, "git", "init", "-q", "-b", "main")
+		if recipe != "" {
+			w.write("projects/dk/"+name+"/Makefile", "northstar-readings:\n\t@"+recipe+"\n")
+		} else {
+			w.write("projects/dk/"+name+"/Makefile", "check:\n\t@true\n")
+		}
+	}
+	return w, root
+}
+
+// days is the date n days before today.
+func days(n int) string { return time.Now().AddDate(0, 0, -n).Format(time.DateOnly) }
+
+// starLine is a line of make northstar-readings, read today unless read is set.
+func starLine(name, value, direction, read string) string {
+	if read == "" {
+		read = days(0)
+	}
+	return strings.Join([]string{name, value, direction, read, "git", "bin/sdlc --outcomes", ""}, "\t") + "\n"
+}
+
+// TestScenarioHealthReadings runs sdlc health over repos whose make
+// northstar-readings prints their readings: each run appends them to the
+// ledger, and each repo's line names its worst measure (R62). A reading not
+// read, or read 15 days ago, is worse than one that moved the wrong way; a
+// repo with no target gets the skip line and no row; --dry-run keeps none.
+func TestScenarioHealthReadings(t *testing.T) {
+	w, root := readingsWorld(t, map[string]string{
+		"alpha": "cat readings", "beta": "cat readings", "gamma": "cat readings", "delta": "cat readings", "epsilon": "cat readings", "nomake": "",
+	})
+	releases := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(releases.Close)
+	w.write("projects/dk/alpha/readings", starLine("throughput", "12", "up", "")+starLine("cost", "$2.50", "down", "")+starLine("size: engine lines", "12244", "flat", ""))
+	w.write("projects/dk/beta/readings", starLine("a", "5", "up", "")+starLine("b", "7", "up", days(15)))
+	w.write("projects/dk/gamma/readings", starLine("throughput", "12", "up", "")+starLine("dk minutes per closed bead", "not read: no reader", "down", ""))
+	w.write("projects/dk/delta/readings", starLine("throughput", "12", "up", "")+starLine("cost", "$2", "down", ""))
+	w.write("projects/dk/epsilon/readings", starLine("throughput", "12", "up", ""))
+	alpha, beta, delta := root+"/dk/alpha", root+"/dk/beta", root+"/dk/delta"
+	var ledger strings.Builder
+	for _, row := range []struct {
+		dir     string
+		ago     int
+		name, v string
+	}{
+		{alpha, 30, "throughput", "10"}, {alpha, 30, "cost", "$3.00"}, {alpha, 30, "size: engine lines", "5491"},
+		{alpha, 21, "size: engine lines", "5600"}, {alpha, 14, "size: engine lines", "5900"}, {alpha, 7, "size: engine lines", "6000"},
+		{beta, 29, "a", "10"}, {beta, 29, "b", "7"},
+		// an unread value is no figure: its "30 days" is not a reading of 30
+		{delta, 30, "throughput", "not read: no session time in the last 30 days"}, {delta, 30, "cost", "$3"},
+	} {
+		ledger.WriteString(days(row.ago) + "\t" + row.dir + "\t" + strings.TrimSuffix(starLine(row.name, row.v, "up", days(row.ago)), "\n") + "\n")
+	}
+	w.write("state/sdlc/health/readings.tsv", ledger.String())
+	ledgerPath := w.dir + "/state/sdlc/health/readings.tsv"
+	want := []string{
+		"dk/alpha: North Star: 2 of 3 readings moving the right way; worst: size: engine lines, 5491 to 12244; weekly swing 300.",
+		"dk/beta: North Star: worst: b, not read: last read " + days(15) + ".",
+		"dk/gamma: North Star: worst: dk minutes per closed bead, not read: no reader.",
+		"dk/delta: North Star: every reading holds.",
+		"dk/epsilon: North Star: no reading from 28 days before to compare with yet.",
+		"dk/nomake: North Star not read: no make northstar-readings.",
+	}
+	health := func(args ...string) string {
+		t.Helper()
+		out, err := w.run(w.work, "", sdlcBin, append([]string{"health", "--root", root, "--go-releases", releases.URL}, args...)...)
+		if err != nil {
+			t.Fatalf("sdlc health: %v\n%s", err, out)
+		}
+		for _, line := range want {
+			if !strings.Contains(out, line+"\n") {
+				t.Errorf("no line %q:\n%s", line, out)
+			}
+		}
+		return out
+	}
+	health("--dry-run")
+	if got, _ := os.ReadFile(ledgerPath); string(got) != ledger.String() {
+		t.Errorf("--dry-run changed the ledger:\n%s", got)
+	}
+	health()
+	rows := map[string]int{}
+	for _, l := range readLines(ledgerPath) {
+		if len(l) == 9 && l[0] == days(0) {
+			rows[strings.TrimPrefix(l[1], root+"/dk/")]++
+		}
+	}
+	if rows["alpha"] != 3 || rows["beta"] != 2 || rows["gamma"] != 2 || rows["delta"] != 2 || rows["epsilon"] != 1 || rows["nomake"] != 0 {
+		t.Errorf("today's ledger rows by repo: %v", rows)
+	}
+	if got, _ := os.ReadFile(ledgerPath); !strings.HasPrefix(string(got), ledger.String()) {
+		t.Errorf("the earlier rows were not kept:\n%s", got)
+	}
+}
+
+// TestScenarioHealthReadingsFailSafe: a target that exits non-zero, prints a
+// line of five fields or runs past its time, or a ledger line it cannot
+// read, appends no row for the repo, keeps the earlier rows, and its line
+// says why.
+func TestScenarioHealthReadingsFailSafe(t *testing.T) {
+	tests := []struct{ name, recipe, want string }{
+		{"exits", "exit 2", "North Star not read: make northstar-readings failed: exit status 2."},
+		{"five", "printf 'a\\t1\\tup\\t" + days(0) + "\\tgit\\n'", "North Star not read: make northstar-readings printed a line of 5 fields, not 7."},
+		{"slow", "sleep 10", "North Star not read: make northstar-readings ran past 1s."},
+		{"badledger", "cat readings", "North Star not read: line 2 of "},
+	}
+	recipes := map[string]string{}
+	for _, tt := range tests {
+		recipes[tt.name] = tt.recipe
+	}
+	w, root := readingsWorld(t, recipes)
+	releases := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(releases.Close)
+	w.write("projects/dk/badledger/readings", starLine("a", "1", "up", ""))
+	earlier := days(7) + "\t" + root + "/dk/exits\t" + strings.TrimSuffix(starLine("a", "1", "up", days(7)), "\n") + "\n" +
+		days(7) + "\t" + root + "/dk/badledger\ta\t1\n"
+	w.write("state/sdlc/health/readings.tsv", earlier)
+	out, err := w.run(w.work, "", sdlcBin, "health", "--root", root, "--go-releases", releases.URL, "--readings-timeout", "1s")
+	if err != nil {
+		t.Fatalf("sdlc health: %v\n%s", err, out)
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if !strings.Contains(out, "dk/"+tt.name+": "+tt.want) {
+				t.Errorf("no line says %q:\n%s", tt.want, out)
+			}
+		})
+	}
+	if got, _ := os.ReadFile(w.dir + "/state/sdlc/health/readings.tsv"); string(got) != earlier {
+		t.Errorf("the ledger is not as it was:\n%s", got)
+	}
+}

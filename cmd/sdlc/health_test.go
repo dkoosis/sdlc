@@ -146,6 +146,7 @@ func TestScenarioHealth(t *testing.T) {
 		for l := range strings.SplitSeq(out, "\n") {
 			switch {
 			case strings.Contains(l, ": stay current: "): // TestScenarioStayCurrent's
+			case strings.Contains(l, ": North Star"): // TestScenarioHealthReadings'
 			case clutterLine.MatchString(l):
 				clut = append(clut, l)
 			default:
@@ -298,7 +299,7 @@ dk/app: Bruce started on %s ($3.00)`, epic, plain, asked, w.dir+"/state/sdlc/hea
 		t.Errorf("a review ran in dk's checkout, or its worktree was left:\n%s", runs)
 	}
 	w.script("gh", fakes["gh"]) // sdlc status asks gh more than health's fake answers
-	if got := w.must(app, sdlcBin, "status"); !strings.Contains(got, "health ("+time.Now().Format(time.DateOnly)+"): kept 1 with work not on GitHub; left folder dk/app-wt-1: no origin; active, 156 code lines changed; 3 reviews ran, 2 filed") || !strings.Contains(got, "; arete; 1 review ran") || !strings.Contains(got, "; Bruce started on "+epic+" ($3.00)") {
+	if got := w.must(app, sdlcBin, "status"); !strings.Contains(got, "health ("+time.Now().Format(time.DateOnly)+"): kept 1 with work not on GitHub; left folder dk/app-wt-1: no origin; North Star not read: no make northstar-readings.; active, 156 code lines changed; 3 reviews ran, 2 filed") || !strings.Contains(got, "; arete; 1 review ran") || !strings.Contains(got, "; Bruce started on "+epic+" ($3.00)") {
 		t.Errorf("status:\n%s", got)
 	}
 	w.script("gh", healthGh)
