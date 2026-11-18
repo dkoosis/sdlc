@@ -1,0 +1,56 @@
+mn-3ss2.1 mnemd's hooks show no nugs to a run that sets MNEMD_SHOW=off: building, limit 1h30m0s
+  [38;5;245mReading the dk-marks test, then adding MNEMD_SHOW=off cases to each hook's boundary test.[0m
+  [38;5;245mTool-hook cases written; adding the prompt-hook and dk-marks cases now.[0m
+  [38;5;245mPassing. Confirming the new cases fail without the hook change:[0m
+  [38;5;245mUnder full-suite load the spied call ran past the hook's default budget, and `||` short-circuited `wasCalled` so its marker leaked into the next case. Fixing both.[0m
+  [38;5;245mI built [mn-3ss2.1](http://127.0.0.1:7777/?repo=%2FUsers%2Fdkoosis%2FProjects%2Fdk%2Fmnemd&bead=mn-3ss2.1) and opened [#1034](https://github.com/dkoosis/mnemd/pull/1034), unmerged. `make check` passed, and the pre-push review judged all six acceptance clauses met. CI is still running.[0m
+mn-3ss2.1 mnemd's hooks show no nugs to a run that sets MNEMD_SHOW=off: opus: shipped as #1034 (11m18s, $0.93, review $0.03)
+#1034 feat: mnemd's hooks show no nugs to a run that sets MNEMD_SHOW=off: waiting: CI is running: gh pr checks 1034
+#1034 feat: mnemd's hooks show no nugs to a run that sets MNEMD_SHOW=off: waiting for its CI, limit 1h0m0s
+#1034 feat: mnemd's hooks show no nugs to a run that sets MNEMD_SHOW=off: merged
+mn-3ss2.2 mnemd's watch no longer fires the 15 intentions it fired most: building, limit 1h30m0s
+  [38;5;245mThe 15 intentions are all in the vault. Next I'm checking which garden phases write `when` and how `correct` removes a key, then I'll write the disarm script and its test.[0m
+  [38;5;245m`correct --meta 'when=[]'` drops the key in one write. Checking triage's `when=` use.[0m
+  [38;5;245mTriage only arms new intentions it creates, so nothing re-arms these 15. Writing the script and test now.[0m
+  [38;5;245mNow the table test against the real binary, with faults injected by a wrapper.[0m
+  [38;5;245mrecall's stderr warning lands on the first line. Parsing stdout only.[0m
+  [38;5;245mTest's own body check is wrong for the edited nug; scoping it to disarmed ones.[0m
+  [38;5;245mPasses. Running it on the vault for the 15 (files backed up to /tmp first).[0m
+  [38;5;245mVerifying each acceptance check on the vault.[0m
+  [38;5;245mrecall=0 across the board looks like my check, not the vault; checking one by hand.[0m
+  [38;5;245mRecall works; my parser missed the 4-space quoted YAML. Redoing the check properly.[0m
+  [38;5;245mAll 15 pass: no `when`, same body and kind, no old cue fires them, recall finds each one. Posting the dated epic comment.[0m
+  [38;5;245mFixing the P1: strip CR and BOM in the check, and count an unreadable file as left. Adding a CRLF case to the table.[0m
+  [38;5;245mThe CRLF nug disarms; the test's body split just needs LF. Normalising it.[0m
+  [38;5;245mmnemd keeps the file's CRLF; normalising `got` for the disarmed checks.[0m
+  [38;5;245mGreen. The four "not met" clauses are about the vault, which isn't in the repo; I checked them on the vault, so I'm declining them with reasons.[0m
+  [38;5;245mPR open; adding the journal Log line for the vault change.[0m
+  [38;5;245mThe watch no longer fires the 15 intentions it fired most. I've disarmed all 15 in your vault, and the PR is open: [#1035](https://github.com/dkoosis/mnemd/pull/1035). CI is running and I haven't merged it.[0m
+mn-3ss2.2 mnemd's watch no longer fires the 15 intentions it fired most: opus: shipped as #1035 (14m50s, $1.30, review $0.06)
+#1035 feat: mnemd's watch no longer fires the 15 intentions it fired most: waiting: CI is running: gh pr checks 1035
+#1035 feat: mnemd's watch no longer fires the 15 intentions it fired most: waiting for its CI, limit 1h0m0s
+#1035 feat: mnemd's watch no longer fires the 15 intentions it fired most: merged
+mn-3ss2.3 mnemd's hooks show each nug by the claim it makes: building, limit 1h17m33s
+  [38;5;245mClaimed the bead; reading the two hooks and their tests before writing the case.[0m
+  [38;5;245mRule is clear; checking whether dk's nugs carry a frontmatter `name:` so the fallback reads the right key.[0m
+  [38;5;245mWriting the rule into both hooks now.[0m
+  [38;5;245mPasses. Confirming it fails against the old hooks:[0m
+  [38;5;245mFails on the old hooks, passes on the new. Running the existing hook cases (AC 4):[0m
+  [38;5;245m`sdlc ship` is running make check and the pre-push review; waiting on it.[0m
+  [38;5;245mThe commit landed; the push didn't. Re-running ship without `--commit`, writing to a log, with the longest background limit.[0m
+  [38;5;245mShip is running in the background; I'll report when it ends.[0m
+  [38;5;245mShip ran an hour and printed nothing. Looking for what it waited on.[0m
+  [38;5;245mNo ship is running now, and the log stayed empty, so I can't yet tell whether make check, the test lock or the review held it. Re-running under `script` so its output streams live:[0m
+  [38;5;245mShip is running again under `script`; a check of its output lands in 90 seconds.[0m
+  [38;5;245mUnder `script`, ship has no child process; it sits waiting on stdin, which the pty never closes. Stopping it and running it plain, checking what it runs:[0m
+  [38;5;245mmake check already passed at 8a812f4c; ship is now on the pre-push review.[0m
+  [38;5;245mThe review outlasts each background limit, and stopping the task stops ship. Running it detached with `nohup` and watching the log for its exit:[0m
+  [38;5;245mThe detached ship is on its pre-push review; I'll report its result when it exits.[0m
+  [38;5;245mPR opened. The main review printed nothing; a second, Haiku review posted 2 findings. Reading them:[0m
+  [38;5;245mPasses. Confirming the new lines fail against the hooks at the PR's first commit:[0m
+  [38;5;245mRed at the first commit, green now. Committing the fix and shipping again, detached:[0m
+  [38;5;245mThe second ship (make check, then the branch's second review) is running; I'll report when it exits.[0m
+  [38;5;245mThe PR for [mn-3ss2.3](http://127.0.0.1:7777/?repo=%2FUsers%2Fdkoosis%2FProjects%2Fdk%2Fmnemd&bead=mn-3ss2.3) is open: [#1036](https://github.com/dkoosis/mnemd/pull/1036). I didn't merge it, and CI is still running.[0m
+mn-3ss2.3 mnemd's hooks show each nug by the claim it makes: opus: shipped as #1036 (19m32s, $1.84)
+#1036 feat: mnemd's hooks show each nug by the claim it makes: waiting: CI is running: gh pr checks 1036
+#1036 feat: mnemd's hooks show each nug by the claim it makes: waiting for its CI, limit 57m7s
