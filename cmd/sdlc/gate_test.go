@@ -32,7 +32,7 @@ func TestScenarioGate(t *testing.T) {
 		w.branch()
 		w.git("push", "-q", "origin", "feat:main")
 		w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
-		w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
+		w.write("gh/rating", "medium: it changes 10 lines of code\n")
 		return w
 	}
 	// writes are the gate's status writes on head, in order, as "<state> <description>".

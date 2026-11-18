@@ -143,7 +143,7 @@ Check: `TestSkillsWriteTerseBeads` holds the epic and task skills to both rules.
 
 So that: "dk's attention": each session starts from the goal, the state and the last recap.
 
-Check: `TestBanner`, `TestScenarioPluginsGoLiveOnMerge`, `TestNoRemote`, `TestLastRecap` and `TestBannerRecapWithoutEpic`; the tests run with no model and no network. Snipe's risk score is recorded in each rating's reason, not routed on (R16); its code health is not in the report yet (Q2).
+Check: `TestBanner`, `TestScenarioPluginsGoLiveOnMerge`, `TestNoRemote`, `TestLastRecap` and `TestBannerRecapWithoutEpic`; the tests run with no model and no network. Its code health is not in the report yet (Q2).
 
 **R8.** The report MUST propose one next step, with the facts the rule matched and the stage it serves, on one line (R52). It MUST NOT take the step: the agent and dk decide. It MAY close the beads of merged PRs and refresh plugins, and at session start (`--hook`) only, start the weekly digest of rule changes for dk's review queue (R12). Only `sdlc sweep` takes steps without them, and only the ones the report names (R18).
 
@@ -297,7 +297,7 @@ Goal: maximize value per review dollar. Each PR is rated by how hard it is (R16)
 **R16.** How hard: Each PR MUST be rated medium, low or none, by the table in `REVIEWERS.md` (Rating), and its rating and reason MUST be on the PR as the `sdlc/review` status on its head commit, so a push is rated again. The rating comes from:
 
 - no path: a PR that touches the gate, hooks, settings or the module map is rated like any other, since almost every fix touches one, and a review left to dk only delayed work and cost his attention; a rule change (a numbered rule or question in this file or a bullet in it, or a bullet in `AGENTS.md`) is rated like the rest of the PR, and the reason names the rule, since dk reads it after the merge (R12);
-- otherwise the lines of code it changes: none under 25, low from 25 to 100, medium over 100; snipe's risk score is in the reason but rates nothing (`REVIEWERS.md`, Rating, says why);
+- otherwise the lines of code it changes: none under 25, low from 25 to 100, medium over 100 (`REVIEWERS.md`, Rating, says why);
 - a PR that deletes lines from a test is medium or above.
 
 So that: "cost": review goes where the lines changed predict findings and rework, and a rule change reaches dk.
@@ -518,4 +518,4 @@ Each rule answers a decision that comes up while working. They are judgment, so 
 
 **Q1.** How are the North Star measures instrumented?
 
-**Q2.** How does Snipe's code health become an input to the report (R7)? Its risk score is already recorded in each rating's reason (R16).
+**Q2.** How does Snipe's code health become an input to the report (R7)?

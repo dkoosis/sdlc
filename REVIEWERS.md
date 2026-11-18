@@ -52,7 +52,7 @@ SPEC.md R26 says when the pre-push review reads a scratch copy of the branch and
 | changes under 25 lines of code | none |
 | changes 25 to 100 lines of code | low |
 
-snipe's risk score (`snipe risk`) is in the reason, and `bin/sdlc --outcomes` records it, but no row reads it. Over PRs #331-#390, lines predicted pre-push findings and rework better than the score (Spearman +0.45 and +0.23 against +0.33 and +0.20), and no PR scored 0.50. Under 25 lines, 0 of 27 PRs were reworked; 25 to 100, 3 of 16, and bots added 0.21 findings a PR; over 100, 3 of 9, and bots added 1.1. The cut-offs are `small` and `large` in `rating.go`; move them as `bin/sdlc --outcomes` shows what holds.
+The reason names the lines of code a PR changes, and whether it deletes test lines. Over PRs #331-#390, lines predicted pre-push findings and rework (Spearman +0.45 and +0.23). Under 25 lines, 0 of 27 PRs were reworked; 25 to 100, 3 of 16, and bots added 0.21 findings a PR; over 100, 3 of 9, and bots added 1.1. The cut-offs are `small` and `large` in `rating.go`; move them as `bin/sdlc --outcomes` shows what holds.
 
 ## Facts the routing rests on
 
@@ -60,4 +60,3 @@ snipe's risk score (`snipe risk`) is in the reason, and `bin/sdlc --outcomes` re
 - The Claude review runs on the model the rating names (haiku at low, opus at medium): a fresh claude reads the PR's diff and posts its findings as one review from dk's login whose first line is `Review: claude/<model>`; a reply from dk's login answers a finding.
 - The banner's next step names the command that asks the bot: a PR comment, or for copilot a review request, so copilot's ask is read from the PR's review requests, not its comments.
 - A review is a review object from the bot's login that is not a refusal (copilot's refusal wordings are in the table above). The engine reads no other bot prose. A bot that answers with any other comment has not reviewed. A bot silent 20 minutes after an ask is passed over on that PR (R35) whatever it said, so a new wording is not waited on (#507 waited 15h on a review sdlc misread; #339 waited on a bot run that hung, so the wait is 20 minutes).
-- snipe gives no score when it cannot measure: no changed Go files, a stale or missing index, the branch not fetched, or snipe not installed. The reason then says so; the rating is by lines all the same.

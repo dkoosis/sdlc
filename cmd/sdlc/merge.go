@@ -221,7 +221,7 @@ func bringUp(ctx context.Context, out io.Writer, p pr) error {
 // reports again each time (sdlc-mg6u).
 const afterMergeLine = "the PR is merged: stop each monitor and background task you started for it, then report once"
 
-// readPR reads PR n as merge judges it: its state, its snipe score, its
+// readPR reads PR n as merge judges it: its state, its rating, its
 // review threads, when Copilot was asked, and how far its head is behind main.
 // A head with no rating is rated, and the rating written on it (rated).
 //

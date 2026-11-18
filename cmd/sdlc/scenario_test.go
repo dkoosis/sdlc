@@ -25,7 +25,7 @@ import (
 
 // One scenario per command, for the wiring no unit test reaches: the built
 // sdlc runs in a scratch world of real git with an origin and real bd, with
-// fakes for gh, snipe, loto and mnemd ahead on PATH that answer from canned files and
+// fakes for gh, loto and mnemd ahead on PATH that answer from canned files and
 // log what they were asked. The sweep's builder is a stub claude. Each
 // world runs the real bd about 30 times, so a scenario takes about 10s:
 // make check runs go test -short, which skips them, and make audit runs them.
@@ -129,8 +129,6 @@ case "$1 $2" in
 *) exit 0;;
 esac
 cat "$WORLD/gh/$f" 2>/dev/null || echo '[]'`,
-	"snipe": `[ "$1" = risk ] && echo '{"results":[{"score":0,"degraded":false}]}'
-exit 0`,
 	"loto": `[ "$1" = doctor ] || exit 0
 echo "⚠ enforcement-stats since=24h0m0s ref_refused=0"
 echo "✗ guard=pre-commit-gate unreachable reason=hooksPath-foreign"
@@ -1302,7 +1300,7 @@ func TestScenarioReportNotesMergeWithNoBot(t *testing.T) {
 	_, bead := w.epic()
 	other := w.bd("create", "Other", "--silent")
 	stacked := w.bd("create", "Stacked", "--silent")
-	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
+	w.write("gh/rating", "medium: it changes 10 lines of code\n")
 	// #9's bead stays open, so the next report reads #9 again, now with its note
 	for _, nine := range []string{`"reviews":[]`, `"reviews":[],"comments":[{"body":"Merged with no bot review"}]`} {
 		w.write("gh/pr-list-merged", "["+fmt.Sprintf(merged, 7, bead, `"reviews":[]`)+","+fmt.Sprintf(merged, 8, other, `"reviews":[{"author":{"login":"cubic-dev-ai"}}]`)+","+
@@ -1332,7 +1330,7 @@ func TestScenarioReportRetriesNoteThatFailed(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic()
 	other := w.bd("create", "Other", "--silent")
-	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
+	w.write("gh/rating", "medium: it changes 10 lines of code\n")
 	w.write("gh/pr-list-merged", "["+fmt.Sprintf(merged, 7, "main", bead, "")+","+fmt.Sprintf(merged, 10, "main", other, `{"author":{"login":"cubic-dev-ai"}}`)+","+fmt.Sprintf(merged, 9, "sdlc-4wx-a", other, "")+"]")
 	w.write("gh/comment-fails", "")
 	got, _ := w.sdlc("")
@@ -1417,12 +1415,27 @@ func TestScenarioMergeBehind(t *testing.T) {
 // The rating is on the PR's head commit: merge follows the one it finds
 // there, and a head with none is rated and the rating written.
 func TestScenarioRating(t *testing.T) {
+	for _, snipe := range []bool{true, false} {
+		t.Run(fmt.Sprintf("snipe on PATH %v", snipe), func(t *testing.T) { scenarioRating(t, snipe) })
+	}
+}
+
+// scenarioRating is TestScenarioRating with snipe on PATH or not: rating
+// never runs it, so a PR is rated and merged the same either way.
+func scenarioRating(t *testing.T, snipe bool) {
+	t.Helper()
 	const rated = `{"number":7,"title":"feat: x","headRefName":"feat","headRefOid":"abc","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":""}`
 	w := newWorld(t)
+	if snipe {
+		w.script("snipe", `echo "$*" >> "$WORLD/snipe-calls"; [ "$1" = risk ] && echo '{"results":[{"score":0.9,"degraded":false}]}'
+exit 0`)
+	} else {
+		w.without("snipe")
+	}
 	w.epic()
 	w.branch()
 	w.write("gh/pr-view-7", rated)
-	w.write("gh/rating", "medium: snipe scores it 0.40 and it changes 10 lines of code\n")
+	w.write("gh/rating", "medium: it changes 10 lines of code\n")
 	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "ask copilot to review #7") || strings.Contains(w.calls(), "pr merge") {
 		t.Fatalf("a PR rated medium on its head merged, or the refusal is wrong: %v\n%s", err, got)
 	}
@@ -1434,8 +1447,11 @@ func TestScenarioRating(t *testing.T) {
 	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.Contains(got, "merged #7") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
-	if want := "api repos/{owner}/{repo}/statuses/abc -f state=success -f context=sdlc/review -f description=none: snipe scores it 0.00 and it changes 10 lines of code"; !strings.Contains(w.calls(), want) {
+	if want := "api repos/{owner}/{repo}/statuses/abc -f state=success -f context=sdlc/review -f description=none: it changes 10 lines of code"; !strings.Contains(w.calls(), want) {
 		t.Errorf("the new head was not rated on the PR; want %q in calls:\n%s", want, w.calls())
+	}
+	if _, err := os.Stat(w.dir + "/snipe-calls"); err == nil {
+		t.Error("rating ran snipe")
 	}
 }
 
@@ -1444,8 +1460,6 @@ func TestScenarioShip(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic()
 	w.bd("update", bead, "--acceptance", "ship refuses a bad title.")
-	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.5,"degraded":false}]}'
-exit 0`)
 	w.git("switch", "-q", "-c", bead+"-ship")
 	view := func() {
 		w.write("gh/pr-view-"+bead+"-ship", strings.Replace(strings.Replace(pullMedium(9, ""), `"headRefName":"feat"`, `"headRefName":"`+bead+`-ship"`, 1), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
@@ -1510,8 +1524,6 @@ func TestScenarioShipCommits(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic()
 	w.bd("update", bead, "--acceptance", "ship commits.")
-	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.5,"degraded":false}]}'
-exit 0`)
 	w.git("switch", "-q", "-c", bead+"-commit")
 	msg := w.dir + "/msg"
 	w.write("msg", "feat: ship commits\n\nThe body.\n")
@@ -1647,8 +1659,6 @@ func TestScenarioShipAsksBot(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic()
 	w.bd("update", bead, "--acceptance", "ship asks a bot.")
-	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.5,"degraded":false}]}'
-exit 0`)
 	w.git("switch", "-q", "-c", "feat")
 	w.write("gh/pr-view-feat", strings.Replace(pullMedium(10, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
 	got, err := w.sdlc(shape, "ship", "--closes", bead, "--title", "feat: ship asks a bot")
@@ -1666,8 +1676,6 @@ func gateWorld(t *testing.T, answer string) (*world, string) {
 	w := newWorld(t)
 	_, bead := w.epic()
 	w.bd("update", bead, "--acceptance", "ship reviews first.")
-	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
-exit 0`)
 	w.script("claude", noPlugins+`cat > /dev/null
 cat "$WORLD/answer"`)
 	readAnswers(w, 0.12, answer)
@@ -2524,19 +2532,22 @@ func shipRated(t *testing.T, w *world, files string) (said, rating string) {
 	return said, rating
 }
 
-// The cause of #147-#174's missing ratings: the time to write the rating
-// ran from before snipe scored, so a slow index left the write too little
-// and it failed unsaid. The index here takes 3.5s and the write 2.5s, more
-// than the 6s the write had then (sdlc-sow.19).
-func TestScenarioShipRatesAfterSlowIndex(t *testing.T) {
-	w := newWorld(t)
-	w.script("snipe", `[ "$1" = index ] && sleep 3.5
-[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
-exit 0`)
-	w.write("gh/slow", "")
-	said, rating := shipRated(t, w, `[{"path":"cmd/x.go","additions":101}]`)
-	if strings.Contains(said, "not rated") || !strings.HasPrefix(rating, "medium: snipe scores it 0.30") {
-		t.Errorf("a slow index cost the PR its rating: %q\n%s", rating, said)
+// Ship rates a PR by its lines of code alone, with no snipe on PATH, and a
+// slow write of the rating (2.5s) still lands (sdlc-sow.19, sdlc-b9um.2).
+func TestScenarioShipRatesByLines(t *testing.T) {
+	for _, tt := range []struct{ files, want string }{
+		{`[{"path":"cmd/x.go","additions":40}]`, "low: it changes 40 lines of code"},
+		{`[{"path":"cmd/x.go","additions":30},{"path":"cmd/x_test.go","deletions":4}]`, "medium: it changes 30 lines of code, and it deletes test lines"},
+	} {
+		t.Run(tt.want, func(t *testing.T) {
+			w := newWorld(t)
+			w.without("snipe")
+			w.write("gh/slow", "")
+			said, rating := shipRated(t, w, tt.files)
+			if strings.Contains(said, "not rated") || rating != tt.want {
+				t.Errorf("rating = %q, want %q\n%s", rating, tt.want, said)
+			}
+		})
 	}
 }
 
@@ -2562,7 +2573,7 @@ func TestScenarioShipRefusesUnreviewed(t *testing.T) {
 		if err != nil || !pushed(w, bead) {
 			t.Fatalf("a declined P1 still stopped the push: %v\n%s", err, got)
 		}
-		if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nopus, $0.24: 1 findings, 0 fixed, 1 declined, via cli\nrated medium: snipe scores it 0.30 and it changes 102 lines of code\nsecond-reader did not read: ") || // no dispatch plugin
+		if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nopus, $0.24: 1 findings, 0 fixed, 1 declined, via cli\nrated medium: it changes 102 lines of code\nsecond-reader did not read: ") || // no dispatch plugin
 			!strings.Contains(c, "\n- declined P1 cmd/x.go:2 the gate leaks: it is closed by the caller\n") || strings.Contains(c, "gone") {
 			t.Errorf("the body lacks the rating, the declined finding and its why, or keeps a dropped one; calls:\n%s", c)
 		}
@@ -2656,8 +2667,6 @@ func TestScenarioShipPostsClaudeReview(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			_, bead := w.epic() // no acceptance clause, so the empty diff, rated none, gets no pre-push review
-			w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
-exit 0`)
 			if tt.answer != "" {
 				w.write("answer", tt.answer)
 			}
@@ -2694,7 +2703,7 @@ func TestScenarioMergeTakesPrePush(t *testing.T) {
 	w.branch()
 	w.git("push", "-q", "origin", "feat:main")
 	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
-	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
+	w.write("gh/rating", "medium: it changes 10 lines of code\n")
 	w.write("gh/pr-view-7", strings.Replace(pull(7, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1))
 	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.Contains(got, "merged #7") {
 		t.Fatalf("got %v\n%s", err, got)
@@ -2714,7 +2723,7 @@ func TestScenarioBannerNamesUnansweredFinding(t *testing.T) {
 	w.branch()
 	reviewed := strings.Replace(pull(7, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
 	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
-	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
+	w.write("gh/rating", "medium: it changes 10 lines of code\n")
 	w.write("gh/pr-list-open", "["+reviewed+"]")
 	w.write("gh/pr-view-7", reviewed)
 	w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]},"opener":{"nodes":[{"body":"a wrong sum"}]}}]}}}}}`)
@@ -2802,7 +2811,7 @@ func sweepReplayGatesMerge(t *testing.T) {
 			sub := strings.NewReplacer("@B@", bead, "@SHA@", sha[:7])
 			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 			w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
-			w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
+			w.write("gh/rating", "medium: it changes 10 lines of code\n")
 			view := strings.Replace(pull(5, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n\nCloses: "+bead+"\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
 			view = strings.Replace(view, `"number":5,`, fmt.Sprintf(`"number":5,"headRefOid":%q,"comments":[{"body":%q}],`, sha, sub.Replace(tt.comments)), 1)
 			w.write("gh/pr-view-5", view)
@@ -2840,7 +2849,7 @@ func sweepMergesAndBuilds(t *testing.T) {
 	// #5 is rated medium and sdlc ship opened it: its pre-push review stands
 	// as its review while every bot is benched, so the sweep asks no one (R35)
 	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
-	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
+	w.write("gh/rating", "medium: it changes 10 lines of code\n")
 	w.write("gh/pr-view-5", strings.Replace(pull(5, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1))
 	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
 	w.write("gh/pr-view-8", pull(8, ""))
@@ -3548,7 +3557,7 @@ case "$p" in "Check epic"*) echo check >> "$WORLD/built"
 		sib := w.bd("create", "Note lists", "--parent", epic, "--silent")
 		w.write("gh/pr-list-open", `[{"number":5,"isDraft":false,"title":"feat: x","headRefName":"`+sib+`-note"}]`)
 		w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
-		w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 10 lines of code\n")
+		w.write("gh/rating", "medium: it changes 10 lines of code\n")
 		view := strings.Replace(pull(5, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n\nCloses: "+sib+"\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
 		view = strings.Replace(view, `"feat"`, `"`+sib+`-note"`, 1)
 		running := strings.Replace(view, `{"status":"COMPLETED","conclusion":"SUCCESS"}`, `{"name":"check","status":"IN_PROGRESS","startedAt":"`+time.Now().UTC().Format(time.RFC3339)+`"}`, 1)
@@ -3801,12 +3810,10 @@ func TestScenarioSweepAsksCopilot(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
 	w.branch()
-	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.5,"degraded":false}]}'
-exit 0`)
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pullMedium(5, ""))
 	got, err := w.sdlc("", "sweep", "-t", "0")
-	if err != nil || !strings.HasPrefix(got+"\n", "#5 feat: x: asked copilot: snipe scores it 0.50 and it changes 110 lines of code\n") {
+	if err != nil || !strings.HasPrefix(got+"\n", "#5 feat: x: asked copilot: it changes 110 lines of code\n") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if c := w.calls(); strings.Count(c, "pr edit 5 --add-reviewer @copilot") != 1 || strings.Contains(c, "pr comment") || strings.Contains(c, "pr merge") {
@@ -3822,8 +3829,6 @@ func TestScenarioSweepPassesOverSilentCopilot(t *testing.T) {
 	w := newWorld(t)
 	w.epic()
 	w.branch()
-	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.5,"degraded":false}]}'
-exit 0`)
 	p := strings.TrimSuffix(pullMedium(5, ""), "}") + `,"reviewRequests":[{"login":"` + copilot.login + `"}]}`
 	w.write("gh/pr-list-open", "["+p+"]")
 	w.write("gh/pr-view-5", p)
@@ -3949,7 +3954,7 @@ func TestScenarioSweepPassesOverSilentBot(t *testing.T) {
 			w.epic()
 			w.branch()
 			w.write("gh/pr-list-open", `[{"number":3,"isDraft":false}]`)
-			w.write("gh/rating", "medium: snipe scores it 0.50 and it changes 60 lines of code")
+			w.write("gh/rating", "medium: it changes 60 lines of code")
 			ask := fmt.Sprintf(`,"headRefOid":"abc","comments":[{"author":{"login":"dkoosis"},"body":%q,"createdAt":%q}]}`, cubic.ask, time.Now().Add(-tt.ago).UTC().Format(time.RFC3339))
 			p := strings.Replace(pull(3, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
 			w.write("gh/pr-view-3", strings.TrimSuffix(p, "}")+ask)
@@ -3979,7 +3984,7 @@ func TestScenarioSweepPostsClaudeReview(t *testing.T) {
 	head := strings.TrimSpace(w.git("rev-parse", "feat"))
 	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
 	w.write("gh/pr-list-open", `[{"number":6,"isDraft":false}]`)
-	w.write("gh/rating", "medium: snipe scores it 0.30 and it changes 60 lines of code")
+	w.write("gh/rating", "medium: it changes 60 lines of code")
 	p := strings.Replace(pull(6, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
 	w.write("gh/pr-view-6", strings.TrimSuffix(p, "}")+`,"headRefOid":"`+head+`"}`)
 	e := marshalOrPanic(map[string]any{"type": "result", "duration_ms": 12000, "total_cost_usd": 0.03, "result": `{"findings":0}`})
@@ -4051,7 +4056,7 @@ func TestScenarioSweepBenchesOnLimitNotice(t *testing.T) {
 	w.epic()
 	w.branch()
 	w.write("gh/pr-list-open", `[{"number":6,"isDraft":false}]`)
-	w.write("gh/rating", "medium: snipe scores it 0.50 and it changes 60 lines of code")
+	w.write("gh/rating", "medium: it changes 60 lines of code")
 	at := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
 	notice := "cubic can't start this review because your workspace has reached its monthly review limit.\n\nReviews resume on 23 October 2999."
 	comments := fmt.Sprintf(`,"headRefOid":"abc","comments":[{"author":{"login":"dkoosis"},"body":%q,"createdAt":%q},{"author":{"login":"cubic-dev-ai"},"body":%q,"createdAt":%q}]}`, cubic.ask, at, notice, at)
@@ -4951,20 +4956,22 @@ func (w *world) setPath(p string) {
 	}
 }
 
-// withoutLoto puts a PATH on the world that has every tool the real PATH has
-// except loto.
-func (w *world) withoutLoto() {
+// without puts a PATH on the world that has every tool the real PATH has
+// except name, and drops the world's fake of it.
+func (w *world) without(name string) {
 	bin := w.dir + "/nobin"
 	must(w.t, os.MkdirAll(bin, 0o755))
 	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
 		ents, _ := os.ReadDir(d)
 		for _, e := range ents {
-			if e.Name() != "loto" {
+			if e.Name() != name {
 				_ = os.Symlink(filepath.Join(d, e.Name()), filepath.Join(bin, e.Name()))
 			}
 		}
 	}
-	must(w.t, os.Remove(w.dir+"/bin/loto"))
+	if err := os.Remove(w.dir + "/bin/" + name); err != nil && !os.IsNotExist(err) {
+		w.t.Fatal(err)
+	}
 	w.setPath(w.dir + "/bin:" + bin)
 }
 
@@ -4990,7 +4997,7 @@ func TestScenarioWrapTidyKeepsWorktreesWithoutLoto(t *testing.T) {
 		t.Errorf("loto check errors: kept=%v\n%s", kept(), got)
 	}
 
-	w.withoutLoto()
+	w.without("loto")
 	if got := tidy(); !kept() || !strings.Contains(got, "kept: every worktree: loto is missing") {
 		t.Errorf("loto missing: kept=%v\n%s", kept(), got)
 	}
@@ -5591,8 +5598,6 @@ func TestScenarioReview(t *testing.T) {
 	}
 	// one world: each row reads the branch its file is on
 	w := newWorld(t)
-	w.script("snipe", `[ "$1" = risk ] && echo '{"results":[{"score":0.3,"degraded":false}]}'
-exit 0`)
 	w.script("claude", noPlugins+`cat > "$WORLD/prompt"
 cat "$WORLD/answer"`)
 	for _, tt := range tests {

@@ -2,19 +2,16 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // The routing table: who reviews a change, by the lines of code it
 // changes. Bot review is scarce and costly, and rating exists only to spend
 // it where it pays: over large lines, or any deleted test line, goes to a
 // bot not benched (reviewer); under small lines, to no one, as green CI is
-// enough; between, to the pre-push review alone. snipe's score is in the
-// reason, as --outcomes records it, but no level turns on it.
+// enough; between, to the pre-push review alone.
 //
 // Why these cut-offs: REVIEWERS.md.
 const (
@@ -45,14 +42,11 @@ func (p pr) weight() string {
 	if level, why, ok := strings.Cut(p.Rating, ": "); ok && given(level) {
 		return why
 	}
-	lines := " and it changes " + strconv.Itoa(p.linesIn(code)) + " lines of code"
+	lines := "it changes " + strconv.Itoa(p.linesIn(code)) + " lines of code"
 	if p.cutsTests() {
 		lines += ", and it deletes test lines"
 	}
-	if p.Score == nil {
-		return "snipe could not score it (" + p.Unscored + ")" + lines
-	}
-	return fmt.Sprintf("snipe scores it %.2f", *p.Score) + lines
+	return lines
 }
 
 // rate is p's review level and why: none with no code, or under small
@@ -84,11 +78,10 @@ const ratingStatus = "sdlc/review"
 
 // rating is p with the rating its head commit carries, read and never
 // written: the banner reads PRs this way. A head with none is routed on
-// rate alone, with no score; merge and the sweep rate it (rated) first.
+// rate alone; merge and the sweep rate it (rated) first.
 // The error is gh's, when the head is rated but the read failed.
 func rating(ctx context.Context, p pr) (pr, error) {
 	if !slices.ContainsFunc(p.Checks, func(c check) bool { return c.Context == ratingStatus }) {
-		p.Unscored = "its head is not rated yet; sdlc merge rates it"
 		return p, nil
 	}
 	gh, cancel := context.WithTimeout(ctx, sourceWait)
@@ -108,7 +101,6 @@ func rated(ctx context.Context, p pr) pr {
 		return p
 	}
 	p.RatingUnread = err != nil
-	p.Score, p.Unscored = score(ctx, "origin/main", "origin/"+p.Branch)
 	p.Rules = rules(ctx, "origin/main", "origin/"+p.Branch)
 	gh, cancel := context.WithTimeout(ctx, 2*sourceWait)
 	defer cancel()
@@ -135,56 +127,4 @@ func (p pr) level() string {
 // rated higher than its lines is stale, and is rated again by its lines.
 func given(level string) bool {
 	return level == levelNone || level == "low" || level == levelMedium
-}
-
-// score is snipe's 0-1 risk score for the diff of head against base, or
-// nil and why snipe could not give one: no index, no changed Go files, the
-// branch not fetched, or snipe not installed. The index is refreshed first:
-// snipe heals a stale one only for small changes, and gives no score on the
-// rest. A full rebuild takes longer than sourceWait, so the refresh has indexWait.
-func score(ctx context.Context, base, head string) (*float64, string) {
-	index, cancel := context.WithTimeout(ctx, indexWait)
-	defer cancel()
-	if _, err := command(index, "snipe", "index", "--embed-mode=off"); err != nil {
-		if index.Err() != nil {
-			return nil, "snipe index: no answer in " + indexWait.String()
-		}
-		return nil, "snipe index: " + why(index, err)
-	}
-	ctx, cancel = context.WithTimeout(ctx, sourceWait)
-	defer cancel()
-	base, err := command(ctx, "git", "merge-base", base, head)
-	if err != nil {
-		return nil, head + " is not fetched"
-	}
-	raw, err := command(ctx, "snipe", "risk", base, head, "--format=json")
-	if err != nil {
-		return nil, "snipe risk: " + why(ctx, err)
-	}
-	return risk(raw)
-}
-
-// indexWait is how long snipe may take to refresh its index before a PR
-// goes unscored. Only merge, ship and the sweep score; the banner reads the
-// rating, so this wait never holds it up.
-const indexWait = 60 * time.Second
-
-// risk reads snipe risk's JSON (snipe's docs/contracts/risk-json.md): the
-// score, or nil and snipe's note when it is degraded.
-func risk(raw string) (*float64, string) {
-	var reply struct {
-		Results []struct {
-			Score    *float64 `json:"score"`
-			Degraded bool     `json:"degraded"`
-			Note     string   `json:"note"`
-		} `json:"results"`
-	}
-	if err := decode(raw, &reply); err != nil || len(reply.Results) == 0 {
-		return nil, "snipe risk gave no result"
-	}
-	r := reply.Results[0]
-	if r.Degraded || r.Score == nil {
-		return nil, r.Note
-	}
-	return r.Score, ""
 }
