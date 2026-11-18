@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -599,6 +600,10 @@ func TestScenarioHealthPlateau(t *testing.T) {
 		{"a variant won between", func(app string) string {
 			return controlWon(app, "ap-1") + app + "\tap-2\toffer precision\tabc123\tclosed\tb1\tbr1\tunshipped: its PR was not opened\tb2\tbr2\tlost\n" + controlWon(app, "ap-3")
 		}, false},
+		{"none compared", func(app string) string {
+			unscored := app + "\tap-%d\toffer precision\tabc123\tclosed\tb1\tbr1\tunscored: its worktree is gone\tb2\tbr2\t" + vDropped + "\n"
+			return fmt.Sprintf(unscored, 1) + fmt.Sprintf(unscored, 2)
+		}, false},
 		{"another measure's", func(app string) string {
 			return controlWon(app, "ap-1") + strings.Replace(controlWon(app, "ap-2"), "offer precision", "cost", 1)
 		}, false},
@@ -614,7 +619,7 @@ func TestScenarioHealthPlateau(t *testing.T) {
 			}
 			epic := epics[len(epics)-1].ID
 			prompt, _ := os.ReadFile(w.dir + "/first.prompt")
-			said := "dk/app: North Star: tournament on offer precision started, " + epic + ": the control won the last 2, so its first bead reads outside the repo.\n"
+			said := "dk/app: North Star: tournament on offer precision started, " + epic + ": the control won the last two, so its first bead reads outside the repo.\n"
 			for _, want := range []string{"read outside the repo", "mnemd recall", "search the web", "name the sources that shaped it", "--add-label measure-in-doubt"} {
 				if strings.Contains(string(prompt), want) != tt.outside {
 					t.Errorf("the first bead's prompt has %q is %v, want %v:\n%s", want, !tt.outside, tt.outside, prompt)

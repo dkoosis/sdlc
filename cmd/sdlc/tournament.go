@@ -199,7 +199,7 @@ func (h Health) tournament(ctx context.Context, dir string, w *worstReading, sta
 	plateau := controlWonLast(rows[:i], repo, measure)
 	said := "" // the line saying its first bead reads outside the repo
 	if plateau {
-		said = fmt.Sprintf("North Star: tournament on %s started, %s: the control won the last %d, so its first bead reads outside the repo.\n", measure, epic, plateauRuns)
+		said = fmt.Sprintf("North Star: tournament on %s started, %s: the control won the last %s, so its first bead reads outside the repo.\n", measure, epic, plateauSaid)
 	}
 	firstCtx, cancel := context.WithTimeout(ctx, variantLimit)
 	defer cancel()
@@ -245,12 +245,14 @@ func (h Health) tournament(ctx context.Context, dir string, w *worstReading, sta
 
 // plateauRuns is how many of a measure's last tournaments the control must
 // have won before the next one's first bead reads outside the repo (R67).
-const plateauRuns = 2
+// plateauSaid is plateauRuns as dk reads it.
+const plateauRuns, plateauSaid = 2, "two"
 
 // controlWonLast reports whether the control won each of the last
 // plateauRuns scored tournaments on measure in repo, as rows record them:
-// closed, with every variant scored and none won. A tournament closed
-// before it was scored had no winner and is passed over.
+// closed, with every variant scored, at least one lost to the control and
+// none won. A tournament closed before it was scored, or whose variants
+// none were compared with the control, had no winner and is passed over.
 func controlWonLast(rows []tRow, repo, measure string) bool {
 	won := 0
 	for _, r := range slices.Backward(rows) {
@@ -266,6 +268,9 @@ func controlWonLast(rows []tRow, repo, measure string) bool {
 			return strings.HasPrefix(v.state, vWon) || strings.HasPrefix(v.state, "unshipped")
 		}) {
 			return false
+		}
+		if !slices.ContainsFunc(r.variants, func(v tVariant) bool { return v.state == vLost }) {
+			continue // no variant was compared with the control
 		}
 		if won++; won == plateauRuns {
 			return true
@@ -473,8 +478,8 @@ func firstPrompt(ctx context.Context, dir string, rows []tRow, w worstReading, e
 		b.WriteString("- none\n")
 	}
 	if plateau {
-		fmt.Fprintf(&b, "\nThe control won the last %d tournaments on this measure, so ideas from inside the repo have run out. Before you name a variant, read outside the repo: the vault's research nugs and inquiries on this subject (mnemd recall '<the problem the measure sees>'), and how others solve the same problem (search the web). In each variant bead's description, name the sources that shaped it.\n"+
-			"If what you read shows the measure itself is wrong, file no variant; put it to dk instead: bd update %s --add-label %s, then bd close %s --reason '<why the measure misleads>'. He decides on it in the monthly question.\n", plateauRuns, first, labelInDoubt, first)
+		fmt.Fprintf(&b, "\nThe control won the last %s tournaments on this measure, so ideas from inside the repo have run out. Before you name a variant, read outside the repo: the vault's research nugs and inquiries on this subject (mnemd recall '<the problem the measure sees>'), and how others solve the same problem (search the web). In each variant bead's description, name the sources that shaped it.\n"+
+			"If what you read shows the measure itself is wrong, file no variant; put it to dk instead: bd update %s --add-label %s, then bd close %s --reason '<why the measure misleads>'. He decides on it in the monthly question.\n", plateauSaid, first, labelInDoubt, first)
 	}
 	fmt.Fprintf(&b, "\nFile one bead for each idea for a variant, under the epic, labelled variant: bd create '<what it changes>' -t task --parent %s --labels %s --description '<what it changes, and why it should move the measure>'. "+
 		"File at least %d beside the control, which is the current setup and needs no bead. They must differ in kind, not in degree; one must delete something; file none that a measurement above shows lost. "+
