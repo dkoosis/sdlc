@@ -179,6 +179,15 @@ func TestScenarioHealthTournamentFailsSafe(t *testing.T) {
 				if !strings.Contains(out, tt.want+"\n") || len(readLines(w.dir+"/builds")) != 2 || rows[len(rows)-1][4] != tHeld {
 					t.Errorf("want 2 builds and the tournament held for the third: %v", rows)
 				}
+				// a rerun the spend still does not cover holds it, and says so
+				if out := health("--tournament-dollars", "12"); !strings.Contains(out, " held: ") || strings.Contains(out, " started, ") || len(readLines(w.dir+"/builds")) != 2 {
+					t.Errorf("a rerun with no spend left said it started, or built:\n%s", out)
+				}
+				// next week's spend builds the third, though both earlier builders failed
+				w.script("claude", strings.Replace(tournamentClaude, `echo "$PWD" >> "$WORLD/builds"`, `echo "$PWD" >> "$WORLD/builds"; exit 1`, 1))
+				if out := health(); !strings.Contains(out, " started, ") || len(readLines(w.dir+"/builds")) != 3 {
+					t.Errorf("the held variant was not built once the spend covered it:\n%s", out)
+				}
 				return
 			}
 			want := tt.want

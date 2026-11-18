@@ -234,12 +234,12 @@ func (h Health) buildVariants(ctx context.Context, dir string, rows []tRow, i in
 	r := &rows[i]
 	spent := tournamentSpent(start)
 	var todo []int
-	already := 0 // built in an earlier run
+	already := 0 // whose builder ran in an earlier run, built or failed
 	for k, v := range r.variants {
 		switch {
-		case v.state == vBuilt:
+		case v.state != vPending:
 			already++
-		case v.state == vPending && h.fits(spent, len(todo)+1):
+		case h.fits(spent, len(todo)+1):
 			todo = append(todo, k)
 		}
 	}
@@ -251,7 +251,7 @@ func (h Health) buildVariants(ctx context.Context, dir string, rows []tRow, i in
 		}
 		return line
 	}
-	if already+len(todo) < fewestBuilt {
+	if len(todo) == 0 || already+len(todo) < fewestBuilt {
 		return held()
 	}
 	// read before any worktree or row changes, so a failure here leaves
