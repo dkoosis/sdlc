@@ -190,6 +190,9 @@ func TestScenarioHealthBuildsBenchFailsSafe(t *testing.T) {
 	}{
 		{"gh fails", "gh did not say whether app is public", func(w *world, _, _ string, _ []string) { must(t, os.Remove(w.dir+"/visibility")) }},
 		{"no number", "it printed no number for", func(w *world, _, _ string, _ []string) { w.write("projects/dk/app/nonumber", "") }},
+		{"no control", "the reverted winner ", func(w *world, app, epic string, _ []string) {
+			w.must(app, "bd", "update", epic, "--set-metadata", "control=")
+		}},
 		{"no checkout", "deadbeef cannot be checked out", func(w *world, app, epic string, _ []string) {
 			w.must(app, "bd", "update", epic, "--set-metadata", "bad=deadbeef")
 		}},

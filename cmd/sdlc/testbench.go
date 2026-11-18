@@ -287,7 +287,10 @@ func (h Health) judgeBench(ctx context.Context, dir string, e *bead, start time.
 		why := fmt.Sprintf("it scores the bad state %s at %s, no worse than the good %s at %s", bad, figureText(badScore), good, figureText(goodScore))
 		return failed(fmt.Sprintf("North Star: test bench for %s not accepted: %s.", measure, why), why)
 	}
-	if winner, control := meta(e, "winner"), meta(e, "control"); winner != "" && control != "" {
+	if winner, control := meta(e, "winner"), meta(e, "control"); winner != "" {
+		if control == "" {
+			return notAccepted("the reverted winner " + winner + "'s control is not known, so the repair cannot be checked")
+		}
 		w, err := score(winner)
 		var c float64
 		if err == nil {
