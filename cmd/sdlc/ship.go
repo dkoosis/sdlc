@@ -459,7 +459,7 @@ func checkBase(ctx context.Context, out io.Writer, branch string, open []pr) err
 			return err
 		case p.State == prMerged:
 			return fmt.Errorf("not shipped: #%d for %s already merged: put the new commits on a new branch from origin/main", p.Number, branch)
-		case p.State == "CLOSED":
+		case p.State == prClosed:
 			return fmt.Errorf("not shipped: #%d for %s was closed unmerged: gh pr reopen %[1]d, or ship from a new branch", p.Number, branch)
 		}
 	}

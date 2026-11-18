@@ -367,8 +367,10 @@ func stateOf(s scored, won bool, shipped, unshipped, shipDay string) string {
 	switch {
 	case won && unshipped != "":
 		return "unshipped: " + strings.ReplaceAll(unshipped, "\t", " ")
-	case won:
-		return vWon + " " + shipped + " " + shipDay // the day its bet starts (R68)
+	case won && s.earlier:
+		return vWon + " " + shipped + " " + shipDay
+	case won: // with its held-back score, which its bet names (R65)
+		return vWon + " " + shipped + " " + shipDay + " " + figureText(s.held)
 	case s.why != "":
 		return strings.ReplaceAll(s.why, "\t", " ")
 	}
