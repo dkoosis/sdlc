@@ -41,7 +41,7 @@ func (s Status) run(ctx context.Context, out io.Writer) error {
 	if e := indexBeads(bs.all)[s.ID]; e.Type != typeEpic {
 		return fmt.Errorf("%s is a %s, not an epic: bd show %s says where it stands", s.ID, e.Type, s.ID)
 	}
-	f := facts{ready: map[string]bool{}, dkChild: map[string]bool{}, blocked: map[string][]string{}, branch: map[string]string{}}
+	f := facts{ready: map[string]bool{}, blocked: map[string][]string{}, branch: map[string]string{}}
 	var blocked []struct {
 		ID string   `json:"id"`
 		By []string `json:"blocked_by"`
@@ -52,7 +52,7 @@ func (s Status) run(ctx context.Context, out io.Writer) error {
 	for _, b := range blocked {
 		f.blocked[b.ID] = b.By
 	}
-	if err := ghJSON(ctx, &f.open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,title,headRefName,body"); err != nil {
+	if f.open, f.dkChild, err = openAndDK(ctx, bs.all); err != nil {
 		return err
 	}
 	f.merged, _ = mergedPRs(ctx) // a bead it misses is read alone (beadPR)
@@ -62,9 +62,6 @@ func (s Status) run(ctx context.Context, out io.Writer) error {
 	var mine []bead
 	for i := range bs.all {
 		b := bs.all[i]
-		if needsDK(b) && b.Status != statusClosed {
-			f.dkChild[b.Parent] = true
-		}
 		if in[b.ID] && b.ID != s.ID && (!needsDK(b) || b.Status != statusClosed) {
 			mine = append(mine, b)
 		}
@@ -168,23 +165,34 @@ func plural(n int, thing string) string {
 	return fmt.Sprintf("%d %ss", n, thing)
 }
 
+// openAndDK reads the repo's open PRs, and marks each bead with an open
+// needs-dk bead under it: both Status.run and repoStatus need them.
+func openAndDK(ctx context.Context, all []bead) ([]pr, map[string]bool, error) {
+	var open []pr
+	if err := ghJSON(ctx, &open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,title,headRefName,body"); err != nil {
+		return nil, nil, err
+	}
+	dkChild := map[string]bool{}
+	for i := range all {
+		if needsDK(all[i]) && all[i].Status != statusClosed {
+			dkChild[all[i].Parent] = true
+		}
+	}
+	return open, dkChild, nil
+}
+
 // repoStatus says where the repo stands, changing nothing: first the
 // running sweep's bead, its step and how long it has run, in one line;
 // then each bead still to build, ready and not waiting on dk (its own
 // label or an open needs-dk bead under it), with no PR open; then each
 // epic held for dk's review of its words; then each open PR.
 func repoStatus(ctx context.Context, bs beads, out io.Writer) error {
-	var open []pr
-	if err := ghJSON(ctx, &open, "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,title,headRefName,body"); err != nil {
+	open, dkChild, err := openAndDK(ctx, bs.all)
+	if err != nil {
 		return err
 	}
 	lines := []string{sweepLine(ctx)}
-	byID, dkChild := indexBeads(bs.all), map[string]bool{}
-	for i := range bs.all {
-		if needsDK(bs.all[i]) && bs.all[i].Status != statusClosed {
-			dkChild[bs.all[i].Parent] = true
-		}
-	}
+	byID := indexBeads(bs.all)
 	for i := range bs.ready {
 		b, ok := byID[bs.ready[i].ID]
 		if !ok {

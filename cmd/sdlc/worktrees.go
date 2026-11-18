@@ -31,7 +31,7 @@ func checkedOut(ctx context.Context, branch string) (string, error) {
 
 // worktreeDir is .claude/worktrees/name at the main checkout's root.
 func worktreeDir(ctx context.Context, name string) (string, error) {
-	common, err := command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := commonDir(ctx)
 	return filepath.Join(filepath.Dir(common), ".claude", "worktrees", name), err
 }
 

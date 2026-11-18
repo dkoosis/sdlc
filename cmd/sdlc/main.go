@@ -490,20 +490,21 @@ func northStar(ctx context.Context, root string) link {
 		if decode(line, &nug) != nil {
 			continue
 		}
+		if frontmatter(nug.Path)["project"] != repo {
+			continue
+		}
 		src, err := os.ReadFile(nug.Path)
 		if err != nil {
 			continue
 		}
-		mine, star := false, ""
+		star := ""
 		for l := range strings.Lines(string(src)) {
-			if v, ok := strings.CutPrefix(l, "project:"); ok {
-				mine = strings.Trim(strings.TrimSpace(v), `'"`) == repo
-			}
-			if rest, ok := strings.CutPrefix(l, "★"); ok && star == "" {
+			if rest, ok := strings.CutPrefix(l, "★"); ok {
 				star = strings.Trim(strings.TrimSpace(rest), "*")
+				break
 			}
 		}
-		if mine && star != "" {
+		if star != "" {
 			return link{text: star, url: nugLink(nug.Path)}
 		}
 	}

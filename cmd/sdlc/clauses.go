@@ -178,7 +178,9 @@ func testDirs(root string, names []string) []string {
 		for l := range strings.Lines(string(src)) {
 			if m := testFunc.FindStringSubmatch(l); len(m) > 1 && slices.Contains(names, m[1]) {
 				rel, _ := filepath.Rel(root, path)
-				dirs = append(dirs, pkgDir(rel))
+				if d := pkgDir(rel); d != "" { // a dir go test skips, as _x/, holds no package to name
+					dirs = append(dirs, d)
+				}
 				break
 			}
 		}
@@ -203,13 +205,18 @@ func results(out string) map[string]string {
 	return ran
 }
 
-// pkgDir is the package of the file at rel, a path from the repo root, as
-// go test names it: ./dir/, or ./ at the root.
+// pkgDir is the package of the Go file at rel, a path from the repo root,
+// as goPackages finds it, with a trailing slash: ./dir/, or ./ at the root.
+// A file in no package Go builds gives "".
 func pkgDir(rel string) string {
-	if d := filepath.ToSlash(filepath.Dir(rel)); d != "." {
-		return "./" + d + "/"
+	pkgs := goPackages([]string{filepath.ToSlash(rel)})
+	switch {
+	case len(pkgs) == 0:
+		return ""
+	case pkgs[0] == ".":
+		return "./"
 	}
-	return "./"
+	return pkgs[0] + "/"
 }
 
 // changedTests is each of names whose func, in the branch's copy of its
