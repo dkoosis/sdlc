@@ -105,7 +105,24 @@ func (h Health) benchPaths(ctx context.Context, tree, command string) ([]string,
 	if err != nil {
 		return nil, err
 	}
-	return strings.Fields(out), nil
+	paths := strings.Fields(out)
+	for i, p := range paths {
+		paths[i] = inTree(tree, p)
+	}
+	return paths, nil
+}
+
+// inTree is p relative to tree when p is an absolute path inside it, so it
+// names the same file in every worktree; else p as it is.
+func inTree(tree, p string) string {
+	if !filepath.IsAbs(p) {
+		return p
+	}
+	rel, err := filepath.Rel(tree, p)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
+		return p
+	}
+	return rel
 }
 
 // heldPath is the path of the held-back cases, as HELD_PATH=1 makes the
@@ -125,7 +142,8 @@ func (h Health) heldAt(ctx context.Context, tree, measure string) (string, error
 	if err != nil || at < 0 {
 		return "", err
 	}
-	return h.heldPath(ctx, tree, benches[at].command)
+	held, err := h.heldPath(ctx, tree, benches[at].command)
+	return inTree(tree, held), err
 }
 
 // denyHeld is settings with reads of held, a path in tree, denied, so a
@@ -152,6 +170,7 @@ func denyHeld(settings, tree, held string) (string, error) {
 type scored struct {
 	plain, held float64
 	why         string // unscored, dropped or failed: no scores
+	earlier     bool   // shipped by an earlier run, its worktree since removed: no scores
 	harm        string // a score on another bench against its direction
 }
 
@@ -195,6 +214,12 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 	all, _ := repoBeads(ctx, dir, true)
 	byID := indexBeads(all)
 	scores := make([]scored, len(r.variants))
+	prior := -1 // a variant an earlier run shipped: it won then, and its PR stands
+	for k, v := range r.variants {
+		if strings.HasPrefix(v.state, vBuilt+" #") {
+			prior = k
+		}
+	}
 	for k, v := range r.variants {
 		s := &scores[k]
 		tree := filepath.Join(dir, ".claude", "worktrees", v.branch)
@@ -204,6 +229,9 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 			if why, ok := strings.CutPrefix(v.state, "failed: "); ok {
 				s.why = "unscored: its builder failed: " + why
 			}
+			continue
+		case !exists(tree) && k == prior: // its PR merged and tidy removed it
+			s.earlier = true
 			continue
 		case !exists(tree):
 			s.why = "unscored: its worktree is gone"
@@ -244,7 +272,7 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 	win := -1
 	for k, v := range r.variants {
 		s := &scores[k]
-		if s.why != "" || against(b.direction, ctl.held, s.held) >= 0 {
+		if s.why != "" || s.earlier || against(b.direction, ctl.held, s.held) >= 0 {
 			continue
 		}
 		tree := filepath.Join(dir, ".claude", "worktrees", v.branch)
@@ -270,6 +298,9 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 		if s.harm == "" && (win < 0 || against(b.direction, scores[win].held, s.held) < 0) {
 			win = k
 		}
+	}
+	if prior >= 0 { // never a second PR beside the one shipped
+		win = prior
 	}
 	shipped, unshipped := "", ""
 	if win >= 0 {
@@ -313,6 +344,8 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 		_, _ = commandIn(ctx, dir, "bd", "close", "--force", r.epic, "--reason", "sdlc health: the control won; nothing shipped")
 	case unshipped != "":
 		line = fmt.Sprintf("North Star: tournament %s on %s: %s won, %s against the control's %s; not shipped: %s.", r.epic, r.measure, letter(win), figureText(scores[win].held), figureText(ctl.held), unshipped)
+	case scores[win].earlier:
+		line = fmt.Sprintf("North Star: tournament %s on %s: %s won in an earlier run; shipped %s.", r.epic, r.measure, letter(win), shipped)
 	default:
 		line = fmt.Sprintf("North Star: tournament %s on %s: %s won, %s against the control's %s; shipped %s.", r.epic, r.measure, letter(win), figureText(scores[win].held), figureText(ctl.held), shipped)
 	}
@@ -382,6 +415,8 @@ func measurement(start time.Time, r tRow, b testBench, byID map[string]bead, sco
 			w.WriteString("changed the scorer, dropped.")
 		case s.why != "":
 			w.WriteString(s.why + ".")
+		case k == win && s.earlier:
+			w.WriteString("won in an earlier run, its worktree since removed.")
 		case k == win:
 			w.WriteString(two(s) + ", wins.")
 		case s.harm != "":

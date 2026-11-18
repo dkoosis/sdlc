@@ -456,6 +456,10 @@ func TestScenarioHealthScoresTournamentFailsSafe(t *testing.T) {
 		{"comment fails", "", func(w *world) {
 			w.script("bd", `case "$*" in "comments add"*measurement*) echo "bd: database is locked" >&2; exit 1;; esac; PATH=${PATH#"$WORLD/bin:"} exec bd "$@"`)
 		}, nil, "", "not scored: its measurement was not written, so no variant is deleted: "},
+		// its PR merges and tidy removes its worktree and branch before the rescore
+		{"comment fails, then tidied", "", func(w *world) {
+			w.script("bd", `case "$*" in "comments add"*measurement*) echo "bd: database is locked" >&2; exit 1;; esac; PATH=${PATH#"$WORLD/bin:"} exec bd "$@"`)
+		}, nil, "", "not scored: its measurement was not written, so no variant is deleted: "},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -488,6 +492,22 @@ func TestScenarioHealthScoresTournamentFailsSafe(t *testing.T) {
 				}
 				// next week's run scores it again: the winner keeps its PR, is not shipped again and not lost
 				w.script("bd", `PATH=${PATH#"$WORLD/bin:"} exec bd "$@"`)
+				if tt.name == "comment fails, then tidied" {
+					b := vs["variant 2"]
+					w.must(app, "git", "worktree", "remove", "--force", app+"/.claude/worktrees/"+branchName(b))
+					w.must(app, "git", "branch", "-D", branchName(b))
+					out := health()
+					if !strings.Contains(out, " won in an earlier run; shipped #1052.\n") {
+						t.Errorf("the rescore did not keep the shipped winner:\n%s", out)
+					}
+					if c := epicComments(t, w, app, epic); len(c) != 1 || !strings.Contains(c[0], ", variant 2: won in an earlier run, its worktree since removed.") || strings.Contains(c[0], "Deleted: B") {
+						t.Errorf("the measurement does not name the shipped winner: %q", c)
+					}
+					if ships := readLines(w.dir + "/ships"); len(ships) != 1 {
+						t.Errorf("a second variant shipped: %v", ships)
+					}
+					return
+				}
 				if out := health(); !strings.Contains(out, " won, 0.74 against the control's 0.66; shipped #1052.\n") {
 					t.Errorf("the rescore did not ship the winner:\n%s", out)
 				}
@@ -516,5 +536,28 @@ func TestScenarioHealthScoresTournamentFailsSafe(t *testing.T) {
 				t.Errorf("the scored variant did not win beside the unscored one:\n%s\n%s", out, c)
 			}
 		})
+	}
+}
+
+// A bench may print absolute paths inside the worktree it ran in; each names
+// the same file in every worktree.
+func TestInTree(t *testing.T) {
+	tree := "/r/.claude/worktrees/e-control"
+	for p, want := range map[string]string{
+		"cases/held":                        "cases/held",
+		tree + "/cases/held":                "cases/held",
+		tree + "/bench.sh":                  "bench.sh",
+		"/elsewhere/cases":                  "/elsewhere/cases",
+		"/r/.claude/worktrees/e-control2/x": "/r/.claude/worktrees/e-control2/x",
+	} {
+		if got := inTree(tree, p); got != want {
+			t.Errorf("inTree(%q) = %q, want %q", p, got, want)
+		}
+	}
+	if !touches("cases/a.txt\n", []string{inTree(tree, tree+"/cases/")}) {
+		t.Error("an absolute guarded path does not match the diff")
+	}
+	if got, _ := denyHeld(`{}`, "/r/.claude/worktrees/v-b", inTree(tree, tree+"/cases/held")); !strings.Contains(got, "/r/.claude/worktrees/v-b/cases/held") {
+		t.Errorf("the held-back cases are denied in another worktree: %s", got)
 	}
 }
