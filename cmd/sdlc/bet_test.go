@@ -188,13 +188,23 @@ func TestScenarioHealthSettlesBet(t *testing.T) {
 }
 
 // TestScenarioHealthBetUnmerged: a shipped winner whose PR has not merged
-// carries its bet, so no tournament starts in its repo (R63).
+// carries its bet, so no tournament starts in its repo (R63); one whose PR
+// closed unmerged has its bet voided, and --dry-run writes no row.
 func TestScenarioHealthBetUnmerged(t *testing.T) {
 	w, app, _, health := tournamentWorld(t)
 	w.script("gh", `case "$*" in "pr view 1052 "*) echo '{"state":"OPEN","mergedAt":null,"headRefOid":"h1052"}'; exit;; esac; exit 1`)
 	w.write("state/sdlc/health/tournaments.tsv", app+"\tap-1\toffer precision\tabc123\tclosed\tv-1\tv-1-branch\twon #1052 "+days(2)+" 0.74\n")
 	if out := health(); !strings.Contains(out, "dk/app: North Star: no tournament on offer precision: the bet on #1052 is unsettled: its PR has not merged.\n") {
 		t.Errorf("a tournament was not refused with a winner unmerged:\n%s", out)
+	}
+	// its PR closes unmerged: --dry-run writes nothing; a run voids the bet
+	w.script("gh", `case "$*" in "pr view 1052 "*) echo '{"state":"CLOSED","mergedAt":null,"headRefOid":"h1052"}'; exit;; esac; exit 1`)
+	bets := w.dir + "/state/sdlc/health/bets.tsv"
+	if out := health("--dry-run"); !strings.Contains(out, "dk/app: North Star: would void the bet on #1052: its PR closed unmerged.\n") || exists(bets) {
+		t.Errorf("--dry-run wrote the void bet, or did not say it would:\n%s", out)
+	}
+	if out := health(); !strings.Contains(out, "dk/app: North Star: bet on #1052 void: its PR closed unmerged.\n") || strings.Contains(out, "is unsettled") {
+		t.Errorf("the closed PR's bet was not voided:\n%s", out)
 	}
 }
 

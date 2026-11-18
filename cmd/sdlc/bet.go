@@ -200,6 +200,9 @@ func (h Health) placeBet(ctx context.Context, dir string, r tRow, pr, score stri
 	}
 	today := runDay(time.Now())
 	if p.State == prClosed {
+		if h.DryRun {
+			return fmt.Sprintf("North Star: would void the bet on %s: its PR closed unmerged.", pr), nil
+		}
 		return fmt.Sprintf("North Star: bet on %s void: its PR closed unmerged.", pr), &bet{
 			repo: realDir(dir), epic: r.epic, pr: pr, merged: today.Format(time.DateOnly), measure: r.measure,
 			check: today.Format(time.DateOnly), commit: p.Head, score: score, state: betVoid,
@@ -210,19 +213,24 @@ func (h Health) placeBet(ctx context.Context, dir string, r tRow, pr, score stri
 	}
 	merged := runDay(p.MergedAt.Local())
 	check := merged.AddDate(0, 0, betDays)
-	// the readings at the merge: the last run on or before it, else the first after
-	at, run := baseline(append(slices.Clone(earlier), now...), merged)
-	if !run.Before(check) {
-		return notPlaced(fmt.Sprintf("no reading of %s was taken between its merge on %s and %s, so its bet cannot be read", r.measure, merged.Format(time.DateOnly), check.Format(time.DateOnly)))
+	// the readings at the merge: the last run on or before it that read the
+	// measure, else the first after, which must come before the check date
+	at, run := baseline(append(slices.Clone(earlier), now...), merged, r.measure)
+	if run.IsZero() || !run.Before(check) {
+		why := fmt.Sprintf("%s was not read between its merge on %s and %s", r.measure, merged.Format(time.DateOnly), check.Format(time.DateOnly))
+		if !today.After(check.AddDate(0, 0, betGrace)) {
+			return notPlaced(why)
+		}
+		if h.DryRun {
+			return fmt.Sprintf("North Star: would settle the bet on %s as not read: %s.", pr, why), nil
+		}
+		return fmt.Sprintf("North Star: bet on %s not read: %s, so nothing is reverted.", pr, why), &bet{
+			repo: realDir(dir), epic: r.epic, pr: pr, merged: merged.Format(time.DateOnly), measure: r.measure,
+			check: check.Format(time.DateOnly), commit: p.Head, score: score, state: betNotRead,
+		}
 	}
-	m, found := readingOf(at, r.measure)
-	if !found {
-		return notPlaced(r.measure + " is not read")
-	}
-	live, ok := figure(m.value)
-	if !ok {
-		return notPlaced(r.measure + " is not read")
-	}
+	m, _ := readingOf(at, r.measure)
+	live, _ := figure(m.value)
 	sw, known := swingOf(earlier, r.measure, m.direction)
 	b := bet{
 		repo: realDir(dir), epic: r.epic, pr: pr, merged: merged.Format(time.DateOnly),
@@ -482,17 +490,24 @@ func (h Health) settled(ctx context.Context, dir string, bets []bet, i int, stat
 	return line
 }
 
-// baseline is the readings of the last run on or before day among all,
-// else of the first run after it, and that run's day.
-func baseline(all []ledgerReading, day time.Time) ([]ledgerReading, time.Time) {
+// baseline is the readings of the last run on or before day among all
+// that read measure as a figure, else of the first such run after it, and
+// that run's day, zero when none read it.
+func baseline(all []ledgerReading, day time.Time, measure string) ([]ledgerReading, time.Time) {
 	var run time.Time
 	for _, r := range all {
+		if _, ok := figure(r.value); !ok || r.name != measure {
+			continue
+		}
 		switch {
 		case !r.run.After(day) && (run.IsZero() || run.After(day) || r.run.After(run)):
 			run = r.run
 		case r.run.After(day) && (run.IsZero() || (run.After(day) && r.run.Before(run))):
 			run = r.run
 		}
+	}
+	if run.IsZero() {
+		return nil, run
 	}
 	now, _ := splitRun(all, run)
 	return now, run
