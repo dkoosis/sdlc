@@ -192,9 +192,7 @@ func (h Health) stayCurrent(ctx context.Context, dir, ref, latest string) string
 	if _, err := commandIn(ctx, dir, "git", "remote", "get-url", "origin"); err != nil {
 		return "skipped, no origin to push to"
 	}
-	fetch, cancel := context.WithTimeout(ctx, time.Minute)
-	_, _ = commandIn(fetch, dir, "git", "fetch", "-q", "origin")
-	cancel()
+	_, _ = h.fetch(ctx, dir)
 	open, err := commandIn(ctx, dir, "gh", "pr", "list", "--head", currentBranch, "--state", "open", "--json", "number", "--jq", "length")
 	if err != nil {
 		return "not checked: " + err.Error()
@@ -202,19 +200,11 @@ func (h Health) stayCurrent(ctx context.Context, dir, ref, latest string) string
 	if open != "0" {
 		return "a bump PR is already open"
 	}
-	tmp, err := os.MkdirTemp("", "sdlc-current-")
+	tree, remove, err := scratchTree(ctx, dir, "sdlc-current-", ref)
 	if err != nil {
 		return "not bumped: " + err.Error()
 	}
-	tree := filepath.Join(tmp, filepath.Base(dir))
-	if _, err := commandIn(ctx, dir, "git", "-c", "core.hooksPath=/dev/null", "worktree", "add", "-q", "--detach", tree, ref); err != nil {
-		_ = os.RemoveAll(tmp)
-		return "not bumped: " + err.Error()
-	}
-	defer func() {
-		_, _ = commandIn(context.WithoutCancel(ctx), dir, "git", "worktree", "remove", "--force", tree)
-		_ = os.RemoveAll(tmp)
-	}()
+	defer remove()
 	b, err := h.plan(ctx, tree, latest)
 	switch {
 	case err != nil:
@@ -324,8 +314,8 @@ func (h Health) fileBumpFailure(ctx context.Context, dir string, b bump, failed,
 	if !exists(filepath.Join(dir, ".beads")) {
 		return "no beads to file it in"
 	}
-	var all []bead
-	if err := bdJSON(ctx, &all, "-C", dir, "list", "--all", "--exclude-type", "event", "--limit", "0"); err != nil {
+	all, err := repoBeads(ctx, dir, true)
+	if err != nil {
 		return "not filed: " + err.Error()
 	}
 	for i := range all {

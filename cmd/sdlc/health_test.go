@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
@@ -191,7 +192,16 @@ would spend at most $35.00; --dollars stops the run at $30.00 and its reviews at
 	w.write("answers/effectiveness", `{"findings":[{"title":"PKG/A TESTS ASSERT AT RUN() AND PIN EACH INTERNAL STEP OF THE STORE, SO THEY BREAK ON REFACTORS","severity":"P2","where":"pkg/a/a_test.go:3","problem":"p","fix":"f","dk_question":""},{"title":"a nit","severity":"P3"}]}`)
 	w.write("answers/pass1", `{"findings":[{"title":"pkg/b cache drops a write","severity":"p1 ","where":"pkg/b/b.go:2","problem":"p","fix":"f","dk_question":"Keep the cache or drop it? I recommend drop."}]}`)
 	w.write("answers/arete", "I ran out of budget before the report.")
+	git, err := exec.LookPath("git")
+	must(t, err)
+	w.script("git", `[ "$1" = fetch ] && echo "${PWD##*/}" >> "$WORLD/fetch.log"
+exec `+git+` "$@"`)
 	got := health()
+	// app is cleared, reviewed and kept current, lib and its clone cleared: each is fetched once
+	log, _ := os.ReadFile(w.dir + "/fetch.log")
+	if fetches := slices.Sorted(strings.SplitSeq(strings.TrimSpace(string(log)), "\n")); !slices.Equal(fetches, []string{"app", "lib", "lib-wt-1"}) {
+		t.Errorf("the run fetched, by repo: %q", fetches)
+	}
 	ids := regexp.MustCompile(`filed under (\S+) \((\S+), (\S+) needs dk\)`).FindStringSubmatch(got)
 	if ids == nil {
 		t.Fatalf("first run filed no beads:\n%s", got)
@@ -421,7 +431,13 @@ func TestScenarioHealthFailsSafe(t *testing.T) {
 			func(dir string) { w.must(dir, "git", "remote", "remove", "origin") },
 			func(dir string) bool { return exists(dir + "/.claude/worktrees/m") }},
 		{"nofetch", "dk/nofetch: clutter not checked: fetch failed: ",
-			func(dir string) { w.must(dir, "git", "remote", "set-url", "origin", w.dir+"/gone.git") },
+			func(dir string) { // a Go repo, so stay current reads it after the failed fetch
+				w.write("projects/dk/nofetch/go.mod", "module n\n")
+				w.must(dir, "git", "add", "go.mod")
+				w.must(dir, "git", "commit", "-q", "-m", "go")
+				w.must(dir, "git", "push", "-q", "origin", "main")
+				w.must(dir, "git", "remote", "set-url", "origin", w.dir+"/gone.git")
+			},
 			func(dir string) bool {
 				return exists(dir+"/.claude/worktrees/m") && w.must(dir, "git", "branch", "-r") != ""
 			}},
@@ -513,6 +529,10 @@ func TestScenarioHealthFailsSafe(t *testing.T) {
 	out, err := w.run(w.work, "", sdlcBin, "health", "--root", root, "--go-releases", releases.URL)
 	if err != nil {
 		t.Fatalf("sdlc health: %v\n%s", err, out)
+	}
+	// a failed fetch stops only the clutter check: main is read as it is
+	if !strings.Contains(out, "dk/nofetch: stay current: ") {
+		t.Errorf("stay current skipped the repo whose fetch failed:\n%s", out)
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

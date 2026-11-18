@@ -225,10 +225,7 @@ func (h Health) readied(ctx context.Context, dir string) (t *tidier, prs []prRef
 	if _, err := commandIn(ctx, dir, "git", "remote", "get-url", "origin"); err != nil {
 		return nil, nil, "no origin"
 	}
-	fetch, cancel := context.WithTimeout(ctx, time.Minute)
-	out, err := commandIn(fetch, dir, "git", "fetch", "-q", "--prune", "origin")
-	cancel()
-	if err != nil {
+	if out, err := h.fetch(ctx, dir); err != nil {
 		return nil, nil, "fetch failed: " + lastLine(out, err)
 	}
 	list, err := commandIn(ctx, dir, "gh", "pr", "list", "--state", "all", "--limit", strconv.Itoa(prLimit), "--json", "headRefName,headRefOid,baseRefName,state")
