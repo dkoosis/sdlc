@@ -148,6 +148,9 @@ func (h Health) tournament(ctx context.Context, dir string, w *worstReading, sta
 		return ""
 	}
 	measure := w.fields[0]
+	if why := betBlocks(repo, measure); why != "" {
+		return fmt.Sprintf("North Star: no tournament on %s: %s.", measure, why)
+	}
 	if h.DryRun {
 		return fmt.Sprintf("North Star: would start a tournament on %s.", measure)
 	}

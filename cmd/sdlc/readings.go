@@ -37,8 +37,8 @@ const staleReading = 14 * 24 * time.Hour
 
 // ledgerReading is one reading of a repo's measure on a run's date.
 type ledgerReading struct {
-	run                          time.Time
-	name, value, direction, read string
+	run                                  time.Time
+	name, value, direction, read, source string
 }
 
 // northStar runs make northstar-readings in each repo that has it, keeps its
@@ -49,6 +49,11 @@ func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
 	for _, dir := range repos {
 		line, worst, now := h.repoNorthStar(ctx, dir, start, ledger, bad)
 		h.say(out, start, dir, line)
+		if hasReadings(dir) {
+			for _, said := range h.bets(ctx, dir, now, ledger[realDir(dir)], start) {
+				h.say(out, start, dir, said)
+			}
+		}
 		if len(now) > 0 {
 			if asked := h.askMonthly(ctx, dir, start, now, ledger[realDir(dir)]); asked != "" {
 				h.say(out, start, dir, asked)
@@ -118,7 +123,7 @@ func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, 
 			return fmt.Sprintf("North Star not read: make northstar-readings printed a date it cannot read, %q.", f[3]), nil, nil
 		}
 		rows = append(rows, append([]string{day, repo}, f...))
-		now = append(now, ledgerReading{runDay(start), f[0], f[1], f[2], f[3]})
+		now = append(now, ledgerReading{runDay(start), f[0], f[1], f[2], f[3], f[4]})
 		printedRows = append(printedRows, f)
 	}
 	if len(now) == 0 {
@@ -334,7 +339,7 @@ func readLedger() (map[string][]ledgerReading, map[string]int) {
 			}
 			continue
 		}
-		ledger[f[1]] = append(ledger[f[1]], ledgerReading{run, f[2], f[3], f[4], f[5]})
+		ledger[f[1]] = append(ledger[f[1]], ledgerReading{run, f[2], f[3], f[4], f[5], f[6]})
 	}
 	return ledger, bad
 }

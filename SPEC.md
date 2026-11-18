@@ -526,6 +526,12 @@ So that: "dk's attention": a measure that no longer matches what dk sees, or wor
 
 Check: `TestScenarioHealthAsksMonthly`.
 
+**R65.** When a tournament's winning PR merges, `sdlc health` MUST write its bet as a row in `$XDG_STATE_HOME/sdlc/health/bets.tsv` and copy it to the epic's `bet` metadata, never reading it back from the bead: the measure, its direction and source as read, the live reading then, the reading expected (a move its direction of more than its weekly swing; with the swing unknown, any move its direction) and a check date 28 days after the merge. On its first run on or after that date it MUST settle the bet: held when the measure reads as expected and no other measure moved against its direction by more than its swing since the merge, a measure with an unknown swing named as not checked; else not held, which files one bead under the health epic to revert the PR with git revert, for the sweep, and marks the measure's test bench broken in the same row, which keeps the winner's branch commit. A measure whose direction or source changed settles nothing and files one needs-dk bead; one not read 14 days past the date is settled as not read, nothing reverted. It writes the measurement on the epic before the row, so a failure leaves the bet unsettled. No tournament starts in a repo with an unsettled bet, nor on a test bench marked broken (epic sdlc-h97f) (source: dk: 3d937ee756cd; 28 days and the swing: mine; the bead sdlc-h97f.10).
+
+So that: "rework": a winner the live reading contradicts is reverted, and the test bench that picked it is not trusted again until it is repaired.
+
+Check: `TestScenarioHealthSettlesBet`, `TestScenarioHealthSettlesBetFailsSafe`.
+
 **R71.** `sdlc --outcomes` MUST print beside each North Star measure it reads from Claude Code transcripts (throughput and cost, and dk's replies that only confirmed) the value `sdlc health` kept for it in its ledger (R62) about 30 days before: the newest reading of that measure and repo 28 to 35 days old, or "no earlier reading". It MUST NOT read transcripts for the 30 days before the last 30, since Claude Code deletes them after 30 days (epic sdlc-h97f) (source: mine, from --outcomes printing 338 beads closed in 0.7 session hours for that window on 2026-11-18).
 
 So that: "cost": a month-on-month comparison reads the month that was, not the few transcripts left of it.

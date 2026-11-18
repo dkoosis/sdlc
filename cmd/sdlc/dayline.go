@@ -137,8 +137,8 @@ func runningOn(repo string, rows []tRow, day time.Time) string {
 			continue
 		}
 		for _, v := range r.variants {
-			f := strings.Fields(v.state) // "won #12 2026-11-28"
-			if len(f) != 3 || f[0] != vWon {
+			f := strings.Fields(v.state) // "won #12 2026-11-28 [score]"
+			if len(f) < 3 || f[0] != vWon {
 				continue
 			}
 			shipped, err := time.Parse(time.DateOnly, f[2])
