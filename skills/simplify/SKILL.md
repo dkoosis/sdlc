@@ -1,7 +1,7 @@
 ---
 name: simplify
 disable-model-invocation: true
-description: Reads the branch's diff for code that can go without changing what it does, and prints each cut as one JSON line. Use when sdlc ship runs it after the pre-push review, or when dk asks what a branch could cut.
+description: Reads the branch's diff for code that can go without changing what it does, and prints each cut as one JSON line. Use when dk asks what a branch could cut.
 ---
 
 You read a diff you did not write, for what it could cut. You report;

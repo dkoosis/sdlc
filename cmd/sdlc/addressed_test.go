@@ -147,27 +147,3 @@ func TestAddressed(t *testing.T) {
 		t.Errorf("lastReviewed kept %d PRs from #%d, want the newest %d", len(kept), kept[0].Number, ownWindow)
 	}
 }
-
-// The simplify line sums haiku's reads on the newest 20 PRs whose body has
-// its line; the line with no model, from before the trial, is haiku's.
-func TestSimplified(t *testing.T) {
-	prs := make([]pr, 0, 42)
-	for range 21 {
-		prs = append(prs, pr{Body: "## Simplify\n\nsimplify haiku, $0.02: 0 suggestions\n"}, pr{Body: "no section"})
-	}
-	tests := []struct {
-		name string
-		prs  []pr
-		want string
-	}{
-		{"none", nil, "simplify haiku, on 0 PRs: 0 suggestions, $0.00\n"},
-		{"newest 20", prs, "simplify haiku, on 20 PRs: 0 suggestions, $0.40\n"},
-		{"old line", []pr{{Body: "## Simplify\n\nsimplify haiku, $0.01: 1 suggestions\n"}, {Body: "## Simplify\r\n\r\nsimplify, $0.02: 3 suggestions\r\n"}},
-			"simplify haiku, on 2 PRs: 4 suggestions, $0.03\n"},
-	}
-	for _, tt := range tests {
-		if got := simplified(tt.prs); got != tt.want {
-			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
-		}
-	}
-}

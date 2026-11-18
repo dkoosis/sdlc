@@ -181,31 +181,6 @@ func prePushBy(m []string) string {
 	return prePushName
 }
 
-// simplifyLine finds, in a PR body's Simplify section (simplifySection),
-// each read's model, cost and suggestions. A line with no model, from
-// before the trial on two models, is haiku's.
-var simplifyLine = regexp.MustCompile(`(?m)^simplify(?: (\w+))?, \$(\d+\.\d+): (\d+) suggestions`)
-
-// simplified is the line for haiku's simplify reads on the newest
-// ownWindow PRs of prs (newest first) whose body has its line: how many
-// suggestions it made, and what it cost. A line from another model, left
-// from the model trial, is not counted.
-func simplified(prs []pr) string {
-	n, made, cost := 0, 0, 0.0
-	for ip := range prs {
-		p := &prs[ip]
-		for _, m := range simplifyLine.FindAllStringSubmatch(p.Body, -1) {
-			if cmp.Or(m[1], "haiku") != "haiku" || n == ownWindow {
-				continue
-			}
-			dollars, _ := strconv.ParseFloat(m[2], 64)
-			k, _ := strconv.Atoi(m[3])
-			n, made, cost = n+1, made+k, cost+dollars
-		}
-	}
-	return fmt.Sprintf("simplify haiku, on %d PRs: %d suggestions, $%.2f\n", n, made, cost)
-}
-
 // tally is, for each reviewer with a finding on prs, its findings, how
 // many were addressed and how many declined, and what its reviews cost.
 type tally struct {

@@ -333,7 +333,7 @@ Check: `TestScenarioGate` (the Claude review and its finding waited for), `TestR
 
 So that: "dk's attention": dk sees what each reviewer's review is worth and routes review where it buys the most.
 
-Check: `TestAddressed`, `TestEscapes`, `TestRework`, `TestOutcomesFailsOnUnreadRating`, `TestScenarioReportNotesMergeWithNoBot`, `TestSimplifyRunsFrom25Lines` and `TestSimplified`.
+Check: `TestAddressed`, `TestEscapes`, `TestRework`, `TestOutcomesFailsOnUnreadRating` and `TestScenarioReportNotesMergeWithNoBot`.
 
 **R26.** A change MUST count as done only when the reviewer, an agent that did not build it, has checked it against the bead's acceptance criteria:
 

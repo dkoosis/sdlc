@@ -30,9 +30,7 @@ import (
 // reads the packages the change touches, and its findings stop the ship
 // (preLint, sdlc-xh8u). Given --commit, it
 // first commits what is staged, so the check and the review read that
-// commit; a refusal after it keeps it. After the review, a simplify read on
-// haiku says what the diff could cut. It goes in the body and
-// on stdout, and refuses nothing.
+// commit; a refusal after it keeps it.
 type Ship struct {
 	Commit  string   `type:"existingfile" placeholder:"FILE" help:"A file holding a commit message: commit what is staged with it first."`
 	Closes  []string `required:"" help:"The beads the PR closes, or none."`
@@ -162,24 +160,16 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		_ = write(out, loose.String())
 		return errors.New("not shipped: a golden file adds a line its bead does not quote: quote it on the bead for dk's yes, or ship again with --despite '<path>: <line>: <why it stands>'")
 	}
-	section, reviewed, refused, capped := s.review(ctx, branch, clauses, words.String())
+	section, reviewed, refused := s.review(ctx, branch, clauses, words.String())
 	if refused {
 		_ = write(out, reviewed)
 		return errors.New("not shipped: fix each in a commit, or ship again with --despite '<finding title or clause>: <why it stands>' for each you decline")
 	}
-	var simple string
-	if !capped { // past the cap, a ship spends nothing on a model
-		simple, err = simplify(ctx, "origin/main", branch) // reports; never refuses
-		if err != nil {
-			reviewed += "a simplify read did not happen: " + err.Error() + "\n"
-		}
-		reviewed += simple
-	}
 	var body string
 	if fresh {
-		body = withCloses(strings.TrimSpace(string(text))+"\n\n## Pre-push review\n\n"+section+simple, closes)
+		body = withCloses(strings.TrimSpace(string(text))+"\n\n## Pre-push review\n\n"+section, closes)
 	} else {
-		body = withSection(open[0].Body, section+simple)
+		body = withSection(open[0].Body, section)
 	}
 	if len(open) > 0 { // #689 on mnemd merged while its ship ran
 		if p, _ := finished(ctx, branch, open[0].Number); p.State == prMerged { // a gh error here stops nothing: the push goes
@@ -253,8 +243,8 @@ func shipped(ctx context.Context, branch string, rated pr) string {
 }
 
 // withSection is body with its Pre-push review section's text, up to the
-// next blank line, and the Simplify section right after it, if any,
-// replaced by section; "" when body has no Pre-push review section.
+// next blank line, replaced by section; "" when body has no Pre-push
+// review section.
 func withSection(body, section string) string {
 	const head = "## Pre-push review\n\n"
 	before, after, ok := strings.Cut(body, head)
@@ -264,12 +254,6 @@ func withSection(body, section string) string {
 	rest := "" // what follows the sections
 	if i := strings.Index(after, "\n\n"); i >= 0 {
 		rest = after[i+1:]
-	}
-	if r, ok := strings.CutPrefix(rest, "\n## Simplify\n\n"); ok {
-		rest = ""
-		if i := strings.Index(r, "\n\n"); i >= 0 {
-			rest = r[i+1:]
-		}
 	}
 	return before + head + section + rest
 }

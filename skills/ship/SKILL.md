@@ -67,11 +67,7 @@ to it.
    result to the body as `Pre-push review`; the body you pass holds no
    such section. The review may read a scratch copy of the branch
    and run a proof test there (SPEC.md R26); your branch and worktree do not
-   change. On a diff of 25 code lines or more it
-   then adds a `Simplify` section, and prints it: what the diff could cut,
-   read on haiku, each suggestion prefixed by its model and the read
-   closed by its own line. It blocks nothing; apply the cuts you
-   agree with in a commit and ship again.
+   change.
 9. Tell dk the PR's URL and the next step ship prints. Ship ends with the
    commit's line, the files left uncommitted and that step, and waits for
    nothing.

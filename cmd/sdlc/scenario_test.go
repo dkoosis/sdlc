@@ -1790,8 +1790,8 @@ const proofBody = "Ship gates the push.\n\nMeets R29.\n\n- [x] ship reviews firs
 
 // proofWorld is gateWorld on a Go module, whose claude says where the
 // pre-push review ran and what it was told, and there does what a reader in a
-// scratch copy might: writes a test, and commits it. The simplify read and the
-// PR's own review are left alone. moduled commits go.mod on main.
+// scratch copy might: writes a test, and commits it. The PR's own review is
+// left alone. Each claude's argv goes in claude-argvs. moduled commits go.mod on main.
 func proofWorld(t *testing.T, answer string, moduled bool) (*world, string) {
 	t.Helper()
 	w, bead := gateWorld(t, answer)
@@ -1807,6 +1807,7 @@ func proofWorld(t *testing.T, answer string, moduled bool) (*world, string) {
 		w.write("gh/pr-view-"+bead+"-gate", strings.Replace(view, "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
 	}
 	w.script("claude", noPlugins+`in=$(cat)
+printf '%s\n' "$*" >> "$WORLD/claude-argvs"
 case "$in" in
 *"The branch is feat."*) ;; # the PR's review, after the push
 *"The base is origin/main. The branch is "*)
@@ -2135,6 +2136,9 @@ exec `+realGit+` "$@"`)
 	}
 	t.Run("a second read that cost nothing keeps its line", func(t *testing.T) {
 		w, bead := proofWorld(t, a, true)
+		w.write("work/big.go", "package main\n"+strings.Repeat("var _ = 0\n", 30)) // a diff ship's old simplify read would have read
+		w.git("add", "-A")
+		w.git("commit", "-q", "-m", "more")
 		const consult = "claude/plugins/marketplaces/cc-plugins/plugins/dispatch/scripts/consult.sh.gemini"
 		w.write(consult, "#!/bin/sh\nmkdir -p \"$WORLD/run\"\necho '{\"model\":\"free-model\",\"cost_usd\":0}' > \"$WORLD/run/meta.json\"\necho '{\"findings\":0}'\necho \"→ $WORLD/run\"\n")
 		must(t, os.Chmod(w.dir+"/"+consult, 0o755))
@@ -2143,6 +2147,12 @@ exec `+realGit+` "$@"`)
 		}
 		if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), "\nfree-model, $0.00: 0 findings, 0 fixed, 0 declined, via cli\n") {
 			t.Errorf("a second read whose run cost nothing has no line:\n%s", body)
+		}
+		if body, _ := os.ReadFile(w.dir + "/gh/body"); !strings.Contains(string(body), "## Pre-push review\n\n") || strings.Contains(string(body), "## Simplify") {
+			t.Errorf("the body lacks a Pre-push review section or has a Simplify one:\n%s", body)
+		}
+		if argvs, _ := os.ReadFile(w.dir + "/claude-argvs"); strings.Contains(string(argvs), "--model haiku") {
+			t.Errorf("ship started a haiku claude:\n%s", argvs)
 		}
 	})
 	t.Run("a second read that stops after it printed is priced, and tried again on its own line", func(t *testing.T) {

@@ -103,7 +103,6 @@ func outcomes(ctx context.Context) (string, error) {
 	b.WriteString(costLines(prs))
 	b.WriteString(addressed(own, all, remarks, commits, es))
 	b.WriteString(noReviewer(prs, remarks, es))
-	b.WriteString(simplified(all))
 	b.WriteString(stoppedCost())
 	b.WriteString(triageRuns())
 	var closed []bead

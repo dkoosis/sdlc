@@ -28,9 +28,9 @@ import (
 // findings they made (this read's and those fixed), and how many were fixed and
 // declined, in the form --outcomes reads back (prePush); the next is the
 // branch's rating (reading.rated). Once reviewRounds reads have run on the
-// branch, a rebase or not, it reads nothing and refuses nothing (capped): the
+// branch, a rebase or not, it reads nothing and refuses nothing: the
 // section is the last read's, then each P1 and P2 still open (sdlc-kmjg.9).
-func (s Ship) review(ctx context.Context, branch string, clauses []string, words string) (section, said string, refused, capped bool) {
+func (s Ship) review(ctx context.Context, branch string, clauses []string, words string) (section, said string, refused bool) {
 	answered := reviewPath(branch, ".answered")
 	var st struct {
 		Modes   map[string]*modeReads `json:"Modes"`
@@ -59,7 +59,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 			section += capOpen + "\n" + open.String()
 		}
 		said = fmt.Sprintf("not reviewed: %d rounds ran on %s, so the PR lists what is open\n", st.Rounds, branch)
-		return section, said + open.String(), false, true
+		return section, said + open.String(), false
 	}
 	r := Review{Base: "origin/main", branch: branch, clauses: clauses, words: words, vault: s.vault, proving: true}
 	if st.Read != "" {
@@ -71,10 +71,10 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 	rd, err := r.review(ctx)
 	if err != nil { // an outage refuses nothing, but the section shows each clause unjudged
 		judged, _ := s.judged(clauses, nil)
-		return "review did not run: " + err.Error() + "\n" + rd.rated() + dkLines(st.DK) + judged, "not reviewed: " + err.Error() + "\n", false, false
+		return "review did not run: " + err.Error() + "\n" + rd.rated() + dkLines(st.DK) + judged, "not reviewed: " + err.Error() + "\n", false
 	}
 	if rd.model == "" {
-		return rd.rated() + dkLines(st.DK), "", false, false // nothing ran, so nothing to say but what still waits for dk
+		return rd.rated() + dkLines(st.DK), "", false // nothing ran, so nothing to say but what still waits for dk
 	}
 	st.Rounds++
 	mark := ""
@@ -219,7 +219,7 @@ func (s Ship) review(ctx context.Context, branch string, clauses []string, words
 		_ = os.WriteFile(answered, j, 0o600) // unwritten, they go uncounted
 	}
 	said = found.String() + rd.String() + "\n"
-	return section, said, refused || unmet != "", false
+	return section, said, refused || unmet != ""
 }
 
 // reviewRounds is the pre-push reads a branch gets: a builder stops looping
