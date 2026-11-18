@@ -5717,7 +5717,10 @@ func TestScenarioOutcomes(t *testing.T) {
 func TestScenarioVaultOpensOnDailyBrief(t *testing.T) {
 	w := newWorld(t)
 	const brief = "Before anything else, read projects/dk/daily-brief.md"
-	if got, err := w.sdlc("", "--hook", "--vault", w.work); err != nil || !strings.Contains(got, brief) {
+	// a vault bd tracks lists each subject's Next too (sdlc-fvs1)
+	w.write("work/projects/acme/_index.md", "---\nid: abc123abc123\n---\n")
+	w.write("pages"+w.work+"/projects/acme.json", `{"id":"abc123abc123","path":"`+w.work+`/projects/acme/_index.md","next":{"date":"2026-11-10","text":"send Acme the draft"}}`)
+	if got, err := w.sdlc("", "--hook", "--vault", w.work); err != nil || !strings.Contains(got, brief) || !strings.Contains(got, "- acme (page abc123abc123), Next dated 11-10: send Acme the draft") {
 		t.Errorf("at the vault's root: got %v\n%s", err, got)
 	}
 	if got, err := w.sdlc("", "--hook", "--vault", w.dir); err != nil || strings.Contains(got, brief) {
