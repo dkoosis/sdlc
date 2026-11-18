@@ -75,8 +75,7 @@ type worstReading struct {
 // against its direction, and the readings it took. A reading it cannot take
 // appends nothing.
 func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, ledger map[string][]ledgerReading, bad map[string]int) (string, *worstReading, []ledgerReading) {
-	mk, err := os.ReadFile(filepath.Join(dir, "Makefile"))
-	if err != nil || !regexp.MustCompile(`(?m)^northstar-readings:`).Match(mk) {
+	if !hasReadings(dir) {
 		return "North Star not read: no make northstar-readings.", nil, nil
 	}
 	repo := realDir(dir)
@@ -181,10 +180,69 @@ func worstLine(now, earlier []ledgerReading, start time.Time) (string, int, stri
 		return "North Star: no reading from 28 days before to compare with yet.", -1, ""
 	}
 	if worst < 0 {
-		return "North Star: every reading holds.", -1, ""
+		return everyHolds, -1, ""
 	}
 	r := now[worst]
 	return fmt.Sprintf("North Star: %d of %d readings moving the right way; worst: %s, %s to %s; weekly swing %s.", right, compared, r.name, then, r.value, swing(earlier, r.name, r.direction)), worst, then
+}
+
+// everyHolds is worstLine's line when no reading moved against its direction.
+const everyHolds = "North Star: every reading holds."
+
+// lastReadings is what the last health run that read a repo found (repoStar):
+// no readings and no target to read them, every reading holding, or the
+// worst measure with its reading 28 days before and now. The zero value is
+// none of these.
+type lastReadings struct {
+	none, held       bool
+	worst, then, now string
+}
+
+// repoStar is the repo at dir's North Star as the last health run that read
+// it found, from the readings ledger alone: the banner runs no target.
+func repoStar(dir string) lastReadings {
+	ledger, _ := readLedger() // a line it cannot read is health's to say
+	rows := ledger[realDir(dir)]
+	if len(rows) == 0 {
+		return lastReadings{none: !hasReadings(dir)} // with the target, health has yet to read it
+	}
+	var last time.Time
+	for _, r := range rows {
+		if r.run.After(last) {
+			last = r.run
+		}
+	}
+	now, earlier := splitRun(rows, last)
+	line, worst, then := worstLine(now, earlier, last)
+	if worst >= 0 {
+		return lastReadings{worst: now[worst].name, then: then, now: now[worst].value}
+	}
+	return lastReadings{held: line == everyHolds}
+}
+
+// hasReadings is whether the repo at dir's Makefile has make northstar-readings.
+func hasReadings(dir string) bool {
+	mk, err := os.ReadFile(filepath.Join(dir, "Makefile"))
+	return err == nil && regexp.MustCompile(`(?m)^northstar-readings:`).Match(mk)
+}
+
+// splitRun is rows' readings on the run of day last, a second reading of a
+// measure that day standing, and those from runs before it.
+func splitRun(rows []ledgerReading, last time.Time) (now, earlier []ledgerReading) {
+	now, earlier = []ledgerReading{}, []ledgerReading{}
+	for _, r := range rows {
+		switch {
+		case r.run.Equal(last):
+			if i := slices.IndexFunc(now, func(n ledgerReading) bool { return n.name == r.name }); i >= 0 {
+				now[i] = r
+			} else {
+				now = append(now, r)
+			}
+		case r.run.Before(last):
+			earlier = append(earlier, r)
+		}
+	}
+	return now, earlier
 }
 
 // runDay is the run's date, as the ledger keeps it.

@@ -404,6 +404,9 @@ func report(ctx context.Context, star link) (view, error) {
 	v.drift = drift
 	if common, err := commonDir(ctx); err == nil {
 		v.health = healthNotes(filepath.Dir(common), bs.all, time.Now())
+		if !found {
+			s.star = repoStar(filepath.Dir(common))
+		}
 	}
 	s.noStar, s.draft = star == starMissing || star.page, draftBead(bs.open())
 	v.next = nextStep(s, found, w)
