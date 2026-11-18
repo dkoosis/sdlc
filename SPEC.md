@@ -507,6 +507,16 @@ So that: "dk's attention": the measure that most needs work is named each week w
 
 Check: `TestScenarioHealthReadings`, `TestScenarioHealthReadingsFailSafe`.
 
+**R68.** `sdlc health --day-line <date>` MUST, on a Monday, print one line for each repo the last health run read, for dk's day page, and run nothing else; it reads the readings ledger (R62) and the tournaments file and nothing more, and spends no tokens (epic sdlc-h97f) (source: dk: dd5266385977; the forms: the bead sdlc-h97f.7):
+
+- Each measure is better, worse or same against its direction since its reading 28 days before, new with no reading that old, and not read when its value is not read or it was read over 14 days before the run; then the worst, as R62 names it. A repo with every measure better or same says "every reading holds."
+- The line ends with what runs on its measures: its open tournament, naming its epic so dk can close or defer it; else its newest winner's bet, from the day it shipped until its live reading is checked 28 days on; else "Nothing running." A winner's row keeps the day it shipped.
+- On another day it prints nothing and exits 0; with no run in the 8 days before the date it prints "North Star not read: health last ran on MM-DD." on stderr and exits 1, as mnemd's `scripts/northstar --day-line` does.
+
+So that: "dk's attention": dk reads each repo's North Star and what is being done about its worst measure on the page he already reads, without opening a report.
+
+Check: `TestHealthDayLine`.
+
 **R71.** `sdlc --outcomes` MUST print beside each North Star measure it reads from Claude Code transcripts (throughput and cost, and dk's replies that only confirmed) the value `sdlc health` kept for it in its ledger (R62) about 30 days before: the newest reading of that measure and repo 28 to 35 days old, or "no earlier reading". It MUST NOT read transcripts for the 30 days before the last 30, since Claude Code deletes them after 30 days (epic sdlc-h97f) (source: mine, from --outcomes printing 338 beads closed in 0.7 session hours for that window on 2026-11-18).
 
 So that: "cost": a month-on-month comparison reads the month that was, not the few transcripts left of it.
