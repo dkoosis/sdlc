@@ -538,6 +538,12 @@ So that: "rework": a tournament is scored only on a test bench shown to tell a b
 
 Check: `TestScenarioHealthBuildsBench`, `TestScenarioHealthBuildsBenchFailsSafe`.
 
+**R67.** When the control won each of a measure's last two scored tournaments in a repo, as the tournaments file's rows record it (closed, every variant scored and none won; one closed unscored is passed over), the next tournament's first bead MUST be told, before it names a variant, to read the vault's research nugs and inquiries on the subject (`mnemd recall`) and how others solve the same problem (the web), and to name in each variant bead the sources that shaped it; and the start line MUST say so: "North Star: tournament on <measure> started, <epic>: the control won the last 2, so its first bead reads outside the repo." A first bead that closes labelled `measure-in-doubt`, on a plateau or not, starts no builder and closes the tournament: "North Star: tournament <epic> closed: its first bead doubts <measure> as a measure; that goes to you in the monthly question.", and the next monthly question (R69) names the measure with the bead's close reason. Only dk changes a measure (epic sdlc-h97f) (source: dk: 3d937ee756cd; two tournaments: mine; the bead sdlc-h97f.12).
+
+So that: "cost": a measure whose tournaments keep losing to the control stops spending on ideas from inside the repo, and a measure that misleads goes to dk.
+
+Check: `TestScenarioHealthPlateau`.
+
 **R71.** `sdlc --outcomes` MUST print beside each North Star measure it reads from Claude Code transcripts (throughput and cost, and dk's replies that only confirmed) the value `sdlc health` kept for it in its ledger (R62) about 30 days before: the newest reading of that measure and repo 28 to 35 days old, or "no earlier reading". It MUST NOT read transcripts for the 30 days before the last 30, since Claude Code deletes them after 30 days (epic sdlc-h97f) (source: mine, from --outcomes printing 338 beads closed in 0.7 session hours for that window on 2026-11-18).
 
 So that: "cost": a month-on-month comparison reads the month that was, not the few transcripts left of it.

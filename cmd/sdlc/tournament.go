@@ -196,27 +196,33 @@ func (h Health) tournament(ctx context.Context, dir string, w *worstReading, sta
 	if err != nil {
 		return h.closeTournament(ctx, dir, rows, i, "its first bead did not run: "+err.Error())
 	}
+	plateau := controlWonLast(rows[:i], repo, measure)
+	said := "" // the line saying its first bead reads outside the repo
+	if plateau {
+		said = fmt.Sprintf("North Star: tournament on %s started, %s: the control won the last %d, so its first bead reads outside the repo.\n", measure, epic, plateauRuns)
+	}
 	firstCtx, cancel := context.WithTimeout(ctx, variantLimit)
 	defer cancel()
 	run, err := runLogged(firstCtx, dir, healthLog(filepath.Base(filepath.Dir(dir))+"-"+filepath.Base(dir)+"-"+epic), claudeArgv(settings, reviewDefault, builderDollars, bypass...),
-		firstPrompt(ctx, dir, rows, *w, epic, first), io.Discard, nil)
+		firstPrompt(ctx, dir, rows, *w, epic, first, plateau), io.Discard, nil)
 	if err == nil {
 		err = run.err
 	}
 	addTournamentSpent(start, run.cost)
 	if err != nil {
-		return h.closeTournament(ctx, dir, rows, i, "its first bead failed: "+err.Error())
+		return said + h.closeTournament(ctx, dir, rows, i, "its first bead failed: "+err.Error())
 	}
 	all, err := repoBeads(ctx, dir, true)
 	if err != nil {
-		return h.closeTournament(ctx, dir, rows, i, "its beads cannot be read: "+err.Error())
+		return said + h.closeTournament(ctx, dir, rows, i, "its beads cannot be read: "+err.Error())
 	}
 	var variants []tVariant
-	firstClosed := false
+	firstClosed, doubted := false, false
 	for j := range all {
 		b := &all[j]
 		if b.ID == first {
 			firstClosed = b.Status == statusClosed
+			doubted = slices.Contains(b.Labels, labelInDoubt)
 		}
 		if b.Parent == epic && slices.Contains(b.Labels, labelVariant) && b.Status != statusClosed {
 			variants = append(variants, tVariant{b.ID, branchName(*b), vPending})
@@ -224,15 +230,48 @@ func (h Health) tournament(ctx context.Context, dir string, w *worstReading, sta
 	}
 	switch {
 	case !firstClosed:
-		return h.closeTournament(ctx, dir, rows, i, "its first bead did not close")
+		return said + h.closeTournament(ctx, dir, rows, i, "its first bead did not close")
+	case doubted: // the monthly question puts it to dk, with the bead's close reason (R69)
+		return said + h.closeTournament(ctx, dir, rows, i, "its first bead doubts "+measure+" as a measure; that goes to you in the monthly question")
 	case len(variants) < fewestVariants:
-		return h.closeTournament(ctx, dir, rows, i, fmt.Sprintf("its first bead named %d variants, and %d are needed", len(variants), fewestVariants))
+		return said + h.closeTournament(ctx, dir, rows, i, fmt.Sprintf("its first bead named %d variants, and %d are needed", len(variants), fewestVariants))
 	}
 	rows[i].variants = variants
 	if err := writeTournaments(rows); err != nil {
-		return h.closeTournament(ctx, dir, rows, i, "its variants were not kept: "+err.Error())
+		return said + h.closeTournament(ctx, dir, rows, i, "its variants were not kept: "+err.Error())
 	}
-	return h.buildThenScore(ctx, dir, rows, i, start)
+	return said + h.buildThenScore(ctx, dir, rows, i, start)
+}
+
+// plateauRuns is how many of a measure's last tournaments the control must
+// have won before the next one's first bead reads outside the repo (R67).
+const plateauRuns = 2
+
+// controlWonLast reports whether the control won each of the last
+// plateauRuns scored tournaments on measure in repo, as rows record them:
+// closed, with every variant scored and none won. A tournament closed
+// before it was scored had no winner and is passed over.
+func controlWonLast(rows []tRow, repo, measure string) bool {
+	won := 0
+	for _, r := range slices.Backward(rows) {
+		if r.repo != repo || r.measure != measure || r.state != tClosed || len(r.variants) == 0 {
+			continue
+		}
+		if slices.ContainsFunc(r.variants, func(v tVariant) bool {
+			return v.state == vPending || v.state == vBuilding || strings.HasPrefix(v.state, vBuilt)
+		}) {
+			continue // dk ended it before it was scored
+		}
+		if slices.ContainsFunc(r.variants, func(v tVariant) bool {
+			return strings.HasPrefix(v.state, vWon) || strings.HasPrefix(v.state, "unshipped")
+		}) {
+			return false
+		}
+		if won++; won == plateauRuns {
+			return true
+		}
+	}
+	return false
 }
 
 // buildThenScore builds tournament rows[i]'s variants, and scores them once
@@ -406,8 +445,10 @@ func (h Health) buildVariants(ctx context.Context, dir string, rows []tRow, i in
 
 // firstPrompt is what the first bead's claude is told: the measure and its
 // two readings, the evidence's last 200 lines, and the measurement comments
-// of each closed tournament on the measure in the repo.
-func firstPrompt(ctx context.Context, dir string, rows []tRow, w worstReading, epic, first string) string {
+// of each closed tournament on the measure in the repo. On a plateau, when
+// the control won the measure's last tournaments, it is told to read
+// outside the repo first, and that it may doubt the measure instead (R67).
+func firstPrompt(ctx context.Context, dir string, rows []tRow, w worstReading, epic, first string, plateau bool) string {
 	f := w.fields
 	var b strings.Builder
 	fmt.Fprintf(&b, "Epic: %s\nFirst bead: %s\n\n", epic, first)
@@ -430,6 +471,10 @@ func firstPrompt(ctx context.Context, dir string, rows []tRow, w worstReading, e
 	}
 	if !said {
 		b.WriteString("- none\n")
+	}
+	if plateau {
+		fmt.Fprintf(&b, "\nThe control won the last %d tournaments on this measure, so ideas from inside the repo have run out. Before you name a variant, read outside the repo: the vault's research nugs and inquiries on this subject (mnemd recall '<the problem the measure sees>'), and how others solve the same problem (search the web). In each variant bead's description, name the sources that shaped it.\n"+
+			"If what you read shows the measure itself is wrong, file no variant; put it to dk instead: bd update %s --add-label %s, then bd close %s --reason '<why the measure misleads>'. He decides on it in the monthly question.\n", plateauRuns, first, labelInDoubt, first)
 	}
 	fmt.Fprintf(&b, "\nFile one bead for each idea for a variant, under the epic, labelled variant: bd create '<what it changes>' -t task --parent %s --labels %s --description '<what it changes, and why it should move the measure>'. "+
 		"File at least %d beside the control, which is the current setup and needs no bead. They must differ in kind, not in degree; one must delete something; file none that a measurement above shows lost. "+
