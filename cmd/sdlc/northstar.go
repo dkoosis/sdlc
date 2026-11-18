@@ -20,6 +20,47 @@ type measure struct {
 	now, before string
 	none        string
 	note        string
+	readings    [3]starReading
+}
+
+// starReading is one figure of a measure over the last 30 days, as
+// make northstar-readings prints it: its short name, its value as
+// --outcomes prints it, or, with none, why it was not read, the direction
+// sdlc's North Star wants it to go, and what it is read from.
+type starReading struct {
+	name, value, why, direction, source string
+}
+
+// readingLines is a line for each reading in rs, read on day: the form every
+// repo gives sdlc health, seven tab-separated fields (short name, value or
+// "not read: <why>", direction, date read, source, evidence, test bench).
+// The evidence is --outcomes, which prints the failures behind each value;
+// sdlc has no test bench yet, so that field is empty.
+func readingLines(day string, rs ...starReading) string {
+	var b strings.Builder
+	for _, r := range rs {
+		value := r.value
+		if value == "" {
+			value = "not read: " + r.why
+		}
+		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\tbin/sdlc --outcomes\t\n", r.name, value, r.direction, day, r.source)
+	}
+	return b.String()
+}
+
+// unread is m's readings with why set from m.none where m has no data.
+func (m *measure) unread() []starReading {
+	rs := []starReading{}
+	for _, r := range m.readings {
+		if r.name == "" {
+			continue
+		}
+		if m.none != "" {
+			r.value, r.why = "", m.none
+		}
+		rs = append(rs, r)
+	}
+	return rs
 }
 
 // windows sets now and before to line for the last 30 days (w 0) and the
@@ -33,7 +74,8 @@ func (m *measure) windows(line func(w int, span string) string) {
 // has no data.
 func starLines(ms ...measure) string {
 	var b strings.Builder
-	for _, m := range ms {
+	for i := range ms {
+		m := &ms[i]
 		if m.none != "" {
 			fmt.Fprintf(&b, "North Star, %s: no data, %s\n", m.name, m.none)
 			continue
@@ -143,7 +185,10 @@ func window(at, now time.Time) int {
 // usage leaves the dollars with no data, saying why; a model not in prices
 // leaves out only its own replies, and says so.
 func valueMeasure(s sessions, closed []bead, now time.Time) measure {
-	m := measure{name: "throughput, dk's attention and cost"}
+	m := measure{name: "throughput, dk's attention and cost", readings: [3]starReading{
+		{name: "throughput", why: "no session time in the last 30 days", direction: "up", source: "bd closed beads"},
+		{name: "cost", why: "no notional dollar or closed bead in the last 30 days", direction: "down", source: "Claude Code transcripts and bd closed beads"},
+	}}
 	var hours, dollars [2]float64
 	var beads [2]int
 	var noDollars, unpriced []string
@@ -194,15 +239,28 @@ func valueMeasure(s sessions, closed []bead, now time.Time) measure {
 		if hours[w] == 0 {
 			return "no session time " + span
 		}
-		line := fmt.Sprintf("%d beads closed in %.1f session hours, %.2f an hour", beads[w], hours[w], float64(beads[w])/hours[w])
+		week := fmt.Sprintf("%.1f", float64(beads[w])*7/30)
+		line := fmt.Sprintf("%d beads closed (%s a week) in %.1f session hours, %.2f an hour", beads[w], week, hours[w], float64(beads[w])/hours[w])
+		if w == 0 {
+			m.readings[0].value = week
+		}
 		if len(noDollars) == 0 && dollars[w] > 0 {
-			line += fmt.Sprintf(", and %.3f a notional dollar ($%.2f notional)", float64(beads[w])/dollars[w], dollars[w])
+			line += fmt.Sprintf(", and %.3f a notional dollar ($%.2f notional", float64(beads[w])/dollars[w], dollars[w])
+			if beads[w] > 0 {
+				each := fmt.Sprintf("%.2f", dollars[w]/float64(beads[w]))
+				line += ", $" + each + " a closed bead"
+				if w == 0 {
+					m.readings[1].value = each
+				}
+			}
+			line += ")"
 		}
 		return line + " " + span
 	})
 	var notes []string
 	if len(noDollars) > 0 {
 		notes = append(notes, "no data for dollars: "+strings.Join(noDollars, ", "))
+		m.readings[1].why = "no data for dollars: " + strings.Join(noDollars, ", ")
 	}
 	if len(unpriced) > 0 {
 		notes = append(notes, "dollars leave out the replies of "+strings.Join(unpriced, ", ")+", not in the price table")
@@ -224,7 +282,9 @@ func valueMeasure(s sessions, closed []bead, now time.Time) measure {
 // ran never counts as only confirming. It gives counts,
 // never a question's or a reply's text (NFR-11).
 func asksMeasure(s sessions, now time.Time) measure {
-	m := measure{name: "dk's attention: replies that only confirmed"}
+	m := measure{name: "dk's attention: replies that only confirmed", readings: [3]starReading{
+		{name: "dk's attention: replies that only confirmed (%)", why: "no reply of dk's in the last 30 days", direction: "down", source: "Claude Code transcripts"},
+	}}
 	var replies, unneeded [2]int
 	for i := range s.ts {
 		t := &s.ts[i]
@@ -254,7 +314,11 @@ func asksMeasure(s sessions, now time.Time) measure {
 		if replies[w] == 0 {
 			return "no reply " + span
 		}
-		return fmt.Sprintf("%d of %d replies only confirmed a recommendation (%d%%) %s", unneeded[w], replies[w], unneeded[w]*100/replies[w], span)
+		share := strconv.Itoa(unneeded[w] * 100 / replies[w])
+		if w == 0 {
+			m.readings[0].value = share
+		}
+		return fmt.Sprintf("%d of %d replies only confirmed a recommendation (%s%%) %s", unneeded[w], replies[w], share, span)
 	})
 	return m
 }
@@ -292,7 +356,11 @@ func reworkMeasure(prs []pr, rework map[int]string, now time.Time) measure {
 // sizeMeasure is the system's size at HEAD, each count beside its value at
 // the last commit on main 30 days before now or older (size), from git alone.
 func sizeMeasure(ctx context.Context, now time.Time) measure {
-	m := measure{name: "size"}
+	m := measure{name: "size", readings: [3]starReading{
+		{name: "size: engine lines", direction: "flat", source: "git"},
+		{name: "size: SPEC words", direction: "flat", source: "git"},
+		{name: "size: skills", direction: "flat", source: "git"},
+	}}
 	at, err := size(ctx, "HEAD")
 	if err != nil {
 		m.none = err.Error()
@@ -320,6 +388,9 @@ func sizeMeasure(ctx context.Context, now time.Time) measure {
 		parts[i] = fmt.Sprintf("%d %s (%s)", at[i], name, old)
 	}
 	m.now = strings.Join(parts, ", ")
+	for i, n := range []int{at[0], at[3], at[4]} {
+		m.readings[i].value = strconv.Itoa(n)
+	}
 	return m
 }
 

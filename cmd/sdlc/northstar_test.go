@@ -31,7 +31,7 @@ func TestSize(t *testing.T) {
 		"cmd/sdlc/b_test.go": "package a\n\n// t\n",
 		"README.md":          "# a\n",
 	})
-	m := sizeMeasure(t.Context(), now)
+	m := withoutReadings(sizeMeasure(t.Context(), now))
 	want := measure{
 		name: "size",
 		now:  "6 lines of Go code (2 30 days ago), 2 lines of test Go code (1 30 days ago), 2 requirements (1 30 days ago), 15 words of SPEC.md (7 30 days ago), 2 skills (1 30 days ago)",
@@ -74,16 +74,16 @@ func TestValuePerHour(t *testing.T) {
 	closed := []bead{{ClosedAt: at(2, 0)}, {ClosedAt: at(3, 0)}, {ClosedAt: at(35, 0)}, {ClosedAt: at(70, 0)}, {}}
 	want := measure{
 		name:   "throughput, dk's attention and cost",
-		now:    "2 beads closed in 0.7 session hours, 3.00 an hour, and 0.376 a notional dollar ($5.33 notional) in the last 30 days",
-		before: "1 beads closed in 0.5 session hours, 2.00 an hour, and 0.500 a notional dollar ($2.00 notional) in the 30 before",
+		now:    "2 beads closed (0.5 a week) in 0.7 session hours, 3.00 an hour, and 0.376 a notional dollar ($5.33 notional, $2.66 a closed bead) in the last 30 days",
+		before: "1 beads closed (0.2 a week) in 0.5 session hours, 2.00 an hour, and 0.500 a notional dollar ($2.00 notional, $2.00 a closed bead) in the 30 before",
 		note:   "1 unreadable transcripts skipped; 1 headless sessions counted in their window, as no transcript names the session that started one",
 	}
-	if got := valueMeasure(readSessions(folder, now), closed, now); got != want {
+	if got := valueMeasure(readSessions(folder, now), closed, now); withoutReadings(got) != want {
 		t.Errorf("valueMeasure =\n%+v\nwant\n%+v", got, want)
 	}
 	write("c.jsonl", line(at(3, 0))+said(at(3, 12), "n2", "claude-x-9", opus))
 	got := valueMeasure(readSessions(folder, now), closed, now)
-	if got.now != "2 beads closed in 0.9 session hours, 2.31 an hour, and 0.376 a notional dollar ($5.33 notional) in the last 30 days" {
+	if got.now != "2 beads closed (0.5 a week) in 0.9 session hours, 2.31 an hour, and 0.376 a notional dollar ($5.33 notional, $2.66 a closed bead) in the last 30 days" {
 		t.Errorf("with no price, now = %q", got.now)
 	}
 	if !strings.HasPrefix(got.note, "dollars leave out the replies of claude-x-9, not in the price table; ") {
@@ -91,7 +91,7 @@ func TestValuePerHour(t *testing.T) {
 	}
 	write("d.jsonl", said(at(3, 6), "n1", "claude-opus-5-5", ""))
 	got = valueMeasure(readSessions(folder, now), closed, now)
-	if got.now != "2 beads closed in 0.9 session hours, 2.31 an hour in the last 30 days" {
+	if got.now != "2 beads closed (0.5 a week) in 0.9 session hours, 2.31 an hour in the last 30 days" {
 		t.Errorf("with no usage, now = %q", got.now)
 	}
 	if !strings.HasPrefix(got.note, "no data for dollars: a reply in d.jsonl has no usage; dollars leave out the replies of claude-x-9") {
@@ -182,7 +182,7 @@ func TestUnneededAsks(t *testing.T) {
 		before: "1 of 7 replies only confirmed a recommendation (14%) in the 30 before",
 		note:   "1 unreadable transcripts skipped",
 	}
-	if got := asksMeasure(readSessions(folder, now), now); got != want {
+	if got := asksMeasure(readSessions(folder, now), now); withoutReadings(got) != want {
 		t.Errorf("asksMeasure =\n%+v\nwant\n%+v", got, want)
 	}
 	empty := t.TempDir()
@@ -194,4 +194,11 @@ func TestUnneededAsks(t *testing.T) {
 	if !strings.Contains(line, "North Star, dk's attention: replies that only confirmed: 8 of 17 replies only confirmed a recommendation (47%) in the last 30 days; 1 of 7 replies only confirmed a recommendation (14%) in the 30 before; 1 unreadable transcripts skipped\n") || strings.Contains(line, "Ship it") || strings.Contains(line, "Which") || strings.Contains(line, "recommend the") {
 		t.Errorf("starLines asks line:\n%s", line)
 	}
+}
+
+// withoutReadings is m with its readings cleared: TestNorthstarReadings reads
+// them, through run().
+func withoutReadings(m measure) measure {
+	m.readings = [3]starReading{}
+	return m
 }

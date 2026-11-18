@@ -41,7 +41,7 @@ func TestRework(t *testing.T) {
 		"#3 feat: c: medium, reverted by aaa\n" +
 		"#4 docs: d: -, fixed by #7\n" +
 		"#5 feat: e: high, clean\n" +
-		"reworked within 30 days: 3 of the last 5\n" +
+		"reworked within 30 days: 3 of the last 5 (60%)\n" +
 		"rated high: 1 of 2 reworked\n" +
 		"rated low: 0 of 1 reworked\n" +
 		"rated medium: 1 of 1 reworked\n"
@@ -100,7 +100,7 @@ func TestOutcomesFailsOnUnreadRating(t *testing.T) {
 *statuses*) echo 'HTTP 502' >&2; exit 1;;
 esac`
 	fakeBin(t, dir, "gh", gh)
-	if _, err := outcomes(context.Background()); err == nil || !strings.Contains(err.Error(), "HTTP 502") {
+	if _, err := outcomes(context.Background(), false); err == nil || !strings.Contains(err.Error(), "HTTP 502") {
 		t.Errorf("outcomes with an unread rating: err %v, want gh's HTTP 502", err)
 	}
 }

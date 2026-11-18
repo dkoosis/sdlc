@@ -43,7 +43,7 @@ export GOLANGCI_LINT_CACHE ?= $(CURDIR)/.cache/golangci-lint
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || basename "$(CURDIR)")
 LDFLAGS := -X main.version=$(VERSION)
 
-.PHONY: help check vet lint test race fuzz dupe nilcheck deadcode vuln audit build budget clean deploy
+.PHONY: help check vet lint test race fuzz dupe nilcheck deadcode vuln audit build budget clean deploy northstar-readings
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "%-14s %s\n", $$1, $$2}'
@@ -112,6 +112,9 @@ budget: ## Fail when the repo is past a ceiling (MAX_* above)
 	over always-on "$$(cat AGENTS.md CLAUDE.md | wc -c)" $(MAX_ALWAYS_ON_BYTES); \
 	over go-deps "$$(go list -m -f '{{if not (or .Main .Indirect)}}{{.Path}}{{end}}' all | grep -c .)" $(MAX_GO_DEPS); \
 	exit $$fail
+
+northstar-readings: ## Print sdlc's North Star readings, one a line of seven tab-separated fields, for sdlc health
+	@bin/sdlc --outcomes --readings
 
 deploy: ## Say how sdlc is installed
 	@echo "sdlc has no deploy: merge the PR on GitHub, and the next session's banner installs the plugin's copy, the only sdlc"

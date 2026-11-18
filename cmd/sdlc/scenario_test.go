@@ -6027,3 +6027,84 @@ cp "$WORLD/prs/open/$n.json" "$WORLD/gh/pr-view-$n"; regen; result 0.10`)
 		t.Errorf("sdlc status after the run: %v\n%s", err, status)
 	}
 }
+
+// --outcomes --readings, which make northstar-readings runs, prints eight
+// lines of seven tab-separated fields, one a North Star reading: each value
+// the figure --outcomes prints for its measure, each direction the North
+// Star's; dk minutes per closed bead has no reader, and a measure whose
+// reader has no data is not read, with why (sdlc-h97f.2).
+func TestNorthstarReadings(t *testing.T) {
+	readings := func(w *world) [][]string {
+		cmd := exec.Command(sdlcBin, "--outcomes", "--readings") // untrimmed: the last field is empty
+		cmd.Dir, cmd.Env = w.work, w.env
+		raw, err := cmd.Output()
+		out := string(raw)
+		if err != nil {
+			t.Fatalf("--outcomes --readings: %v\n%s", err, out)
+		}
+		var lines [][]string
+		for l := range strings.Lines(out) {
+			f := strings.Split(strings.TrimSuffix(l, "\n"), "\t")
+			if len(f) != 7 || f[3] != time.Now().Format(time.DateOnly) || f[5] != "bin/sdlc --outcomes" || f[6] != "" {
+				t.Errorf("not seven fields read today with --outcomes as evidence: %q", l)
+			}
+			lines = append(lines, f)
+		}
+		if len(lines) != 8 {
+			t.Fatalf("want eight lines:\n%s", out)
+		}
+		return lines
+	}
+	directions := []string{"up", "down", "down", "down", "down", "flat", "flat", "flat"}
+
+	t.Run("read", func(t *testing.T) { readAll(t, readings, directions) })
+	t.Run("no data", func(t *testing.T) {
+		for i, f := range readings(newWorld(t)) { // each reader has no data, and says why
+			why := map[int]string{0: "no session time in the last 60 days", 2: "no reply of dk's in the last 60 days", 3: "no session time in the last 60 days", 4: "no merged PR"}[i]
+			if f[2] != directions[i] || i != 1 && i < 5 && f[1] != "not read: "+why || i >= 5 && !strings.HasPrefix(f[1], "not read: ") {
+				t.Errorf("with no data, %q: want not read: %s, direction %s", f, why, directions[i])
+			}
+		}
+	})
+}
+
+// readAll is TestNorthstarReadings in a world where every reader has data.
+func readAll(t *testing.T, readings func(*world) [][]string, directions []string) {
+	t.Helper()
+	w := newWorld(t)
+	w.write("work/SPEC.md", "**R1.** It MUST do a.\n")
+	w.write("work/cmd/sdlc/a.go", "package a\n\nfunc A() {}\n")
+	w.write("work/skills/x/SKILL.md", "# x\n")
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "size")
+	w.bd("close", w.bd("create", "A", "--silent"))
+	time.Sleep(time.Second) // a read in the second of the close missed the bead: bd keeps closed_at to the second
+	at := func(m int) string {
+		return time.Now().Add(time.Duration(m-60) * time.Minute).UTC().Format(time.RFC3339)
+	}
+	w.write(strings.TrimPrefix(transcripts(w.dir, w.work), w.dir+"/")+"/s.jsonl",
+		`{"type":"user","timestamp":"`+at(0)+`","message":{"role":"user","content":"go"}}`+"\n"+
+			`{"type":"assistant","timestamp":"`+at(10)+`","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":1000000,"output_tokens":0},"content":[{"type":"text","text":"I recommend the first."}]}}`+"\n"+
+			`{"type":"user","timestamp":"`+at(20)+`","message":{"role":"user","content":"yes"}}`+"\n")
+	merged := time.Now().Add(-time.Hour).Format(time.RFC3339)
+	w.write("gh/pr-list-merged", `[{"number":2,"title":"feat: b","mergedAt":"`+merged+`","body":""},{"number":1,"title":"feat: a","mergedAt":"`+merged+`","body":""}]`)
+	out, err := w.sdlc("", "--outcomes")
+	if err != nil {
+		t.Fatalf("--outcomes: %v\n%s", err, out)
+	}
+	figure := []string{"(%s a week)", "", "(%s%%) in the last 30 days", "$%s a closed bead", "of the last 2 (%s%%)", "size: %s lines of Go code (", ", %s words of SPEC.md", ", %s skills ("}
+	for i, f := range readings(w) {
+		if f[2] != directions[i] {
+			t.Errorf("%s: direction %q, want %q", f[0], f[2], directions[i])
+		}
+		if i == 1 {
+			if f[0] != "dk's attention: minutes per closed bead" || f[1] != "not read: no reader" {
+				t.Errorf("dk minutes: %q", f)
+			}
+			continue
+		}
+		if strings.HasPrefix(f[1], "not read") || !strings.Contains(out, fmt.Sprintf(figure[i], f[1])) {
+			t.Errorf("%s: value %q is not the figure --outcomes prints:\n%s", f[0], f[1], out)
+		}
+	}
+}
