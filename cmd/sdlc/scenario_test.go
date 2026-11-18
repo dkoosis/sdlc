@@ -138,6 +138,9 @@ echo "✓ repaired"`,
 	// mnemd names the world's North Star, so a banner's Next is the step under test, not drafting one (sdlc-lakc)
 	// and answers page-lines for a folder from $WORLD/pages<folder>.json, as TestPageLinesContract holds it to the real one
 	"mnemd": `[ "$*" = "--json recall --kind project/north-star --limit 0" ] && echo "{\"path\":\"$WORLD/north-star.md\"}"
+# a .hang or .fail file beside a folder's answer is an injected fault, which the real mnemd has no way to raise
+[ "$1 $2" = "page-lines --" ] && [ -e "$WORLD/pages$3.hang" ] && sleep 6
+[ "$1 $2" = "page-lines --" ] && [ -e "$WORLD/pages$3.fail" ] && { echo "mnemd: page-lines: broken" >&2; exit 1; }
 [ "$1 $2" = "page-lines --" ] && { cat "$WORLD/pages$3.json" 2>/dev/null || echo '{}'; }
 exit 0`,
 	"claude": noPlugins,
@@ -5719,6 +5722,100 @@ func TestScenarioVaultOpensOnDailyBrief(t *testing.T) {
 	}
 	if got, err := w.sdlc("", "--hook", "--vault", w.dir); err != nil || strings.Contains(got, brief) {
 		t.Errorf("away from the vault: got %v\n%s", err, got)
+	}
+}
+
+// A session at the vault root or in the home dir gets, in its context,
+// each subject page's Next line, newest date first, at most 14 under one
+// heading; the vault root also shows the daily brief's ★ and gives its
+// instruction (R12). A face page, a page under archive/ or inquiries/, one
+// with no Next and one whose page-lines fails or hangs is left out; a
+// headless run gets nothing (sdlc-fvs1).
+func TestScenarioStartListsNext(t *testing.T) {
+	w := newWorld(t)
+	vault := w.dir + "/vault"
+	page := func(folder, id, date, next string) {
+		t.Helper()
+		must(t, os.MkdirAll(vault+"/"+folder, 0o755))
+		w.write("vault/"+folder+"/_index.md", "---\nid: "+id+"\n---\n")
+		lines := `{"id":"` + id + `","path":"` + vault + "/" + folder + `/_index.md"`
+		if next != "" {
+			lines += `,"next":{"date":"` + date + `","text":"` + next + `"}`
+		}
+		w.write("pages"+vault+"/"+folder+".json", lines+"}")
+	}
+	hook := func(dir string, env ...string) (shown, agent, raw string) {
+		t.Helper()
+		cmd := exec.Command(sdlcBin, "--hook")
+		cmd.Dir, cmd.Env = dir, append(slices.Clone(w.env), env...)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("--hook in %s: %v\n%s", dir, err, out)
+		}
+		if len(out) == 0 {
+			return "", "", ""
+		}
+		var h struct {
+			SystemMessage      string `json:"systemMessage"`
+			HookSpecificOutput struct {
+				AdditionalContext string `json:"additionalContext"`
+			} `json:"hookSpecificOutput"`
+		}
+		must(t, json.Unmarshal(out, &h))
+		return escapes.ReplaceAllString(h.SystemMessage, ""), h.HookSpecificOutput.AdditionalContext, string(out)
+	}
+	const brief = "Before anything else, read projects/dk/daily-brief.md"
+	// no subject page holds a Next: the vault root gets R12's star and
+	// instruction alone, and the home dir nothing
+	page("projects/quiet", "aaa000aaa000", "", "")
+	shown, agent, _ := hook(vault)
+	if shown != "\n▌ ★ dk: daily brief\n" || !strings.HasPrefix(agent, "▌ ★ dk: daily brief\n\n"+brief) || strings.Contains(agent, "Next steps") || strings.Contains(shown+agent, "▶") {
+		t.Errorf("vault root, no Next: want the daily brief's ★ and instruction alone:\n%q\ncontext:\n%s", shown, agent)
+	}
+	if _, _, raw := hook(w.dir); raw != "" {
+		t.Errorf("home dir, no Next: want nothing, got %s", raw)
+	}
+	page("projects/dk/sdlc", "ecc0b3aa662b", "2026-11-22", "dk decides whether to keep or cut the two review bots on GitHub, cubic and copilot. Then the sweep resumes.")
+	page("projects/lifund", "dc1f03a6b1d6", "2026-11-17", "Start with the plankton plan: read the spec draft (written 11-17, not yet read by dk; vendor status is not in it yet), then run the sign-in and Neon test on Cloudflare Workers.")
+	page("areas/mom", "9ddd0388bf12", "2026-11-13", "dk retries Vrbo support.")
+	page("projects/acme/archive/old", "bbb000bbb000", "2026-11-30", "an archived Next")
+	page("projects/acme/inquiries/q", "ccc000ccc000", "2026-11-30", "an inquiry's Next")
+	page("projects/broken", "ddd000ddd000", "2026-11-30", "a page mnemd cannot read")
+	w.write("pages"+vault+"/projects/broken.fail", "")
+	page("projects/slow", "eee000eee000", "2026-11-30", "a page mnemd takes too long to read")
+	w.write("pages"+vault+"/projects/slow.hang", "")
+	w.write("pages"+vault+"/projects.json", `{"id":"fff000fff000","path":"`+vault+`/projects/_index.md","next":{"date":"2026-11-30","text":"the face page's Next"}}`)
+	w.write("vault/projects/_index.md", "---\nid: fff000fff000\n---\n")
+	w.write("pages"+vault+"/areas.json", `{"id":"fff111fff111","path":"`+vault+`/areas/_index.md","next":{"date":"2026-11-30","text":"the face page's Next"}}`)
+	w.write("vault/areas/_index.md", "---\nid: fff111fff111\n---\n")
+	const lines = "\nNext steps from dk's subject pages, newest date first (3 of 3 shown). Open a page with mnemd recall --id <id>.\n" +
+		"- dk/sdlc (page ecc0b3aa662b), Next dated 11-22: dk decides whether to keep or cut the two review bots on GitHub, cubic and copilot.\n" +
+		"- lifund (page dc1f03a6b1d6), Next dated 11-17: Start with the plankton plan: read the spec draft (written 11-17, not yet read by dk; vendor status is not in it yet), then run the sign-in and Neon test on Cloudflare Workers.\n" +
+		"- mom (page 9ddd0388bf12), Next dated 11-13: dk retries Vrbo support.\n"
+	shown, agent, _ = hook(vault)
+	if !strings.HasSuffix(agent, lines) || !strings.Contains(agent, brief) || shown != "\n▌ ★ dk: daily brief\n" {
+		t.Errorf("vault root: want the daily brief and the subjects' Next lines:\n%q\ncontext:\n%s\nwant suffix:\n%s", shown, agent, lines)
+	}
+	if shown, agent, _ := hook(w.dir); shown != "" || agent != lines {
+		t.Errorf("home dir: want the same lines in context alone:\n%q\ncontext:\n%s", shown, agent)
+	}
+	if _, _, raw := hook(vault, "SDLC_HEADLESS=1"); raw != "" {
+		t.Errorf("headless at the vault root: want nothing, got %s", raw)
+	}
+	must(t, os.Remove(w.dir+"/pages"+vault+"/projects/slow.hang")) // its wait is shown; the rest need not pay it
+	// 20 subjects with a Next: the 14 newest, ties by folder name
+	for i := range 16 {
+		page(fmt.Sprintf("areas/s%02d", i), fmt.Sprintf("%012d", i), fmt.Sprintf("2026-10-%02d", 10+i/2), "step.")
+	}
+	_, agent, _ = hook(w.dir)
+	var got []string
+	for l := range strings.SplitSeq(strings.TrimSpace(agent), "\n") {
+		got = append(got, strings.SplitN(l, " (", 2)[0])
+	}
+	want := []string{"Next steps from dk's subject pages, newest date first", "- slow", "- dk/sdlc", "- lifund", "- mom",
+		"- s14", "- s15", "- s12", "- s13", "- s10", "- s11", "- s08", "- s09", "- s06", "- s07"}
+	if !slices.Equal(got, want) || !strings.Contains(agent, "(14 of 20 shown)") {
+		t.Errorf("20 subjects: want the heading, 14 of 20, and the 14 newest:\n%s", agent)
 	}
 }
 
