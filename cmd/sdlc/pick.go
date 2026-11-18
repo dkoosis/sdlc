@@ -239,7 +239,7 @@ type busyBy struct {
 	pr      int
 }
 
-// localPR is p's number when p is in this repo, the only PR awaitCI waits
+// localPR is p's number when p is in this repo, the only PR awaitPRs waits
 // on; none for another repo's.
 func localPR(p *pr) int {
 	if p.Elsewhere {

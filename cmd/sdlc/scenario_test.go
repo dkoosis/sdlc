@@ -3558,32 +3558,89 @@ case "$p" in "Check epic"*) echo check >> "$WORLD/built"
 			t.Errorf("the epic %s is still open after one sweep:\n%s", epic, got)
 		}
 	})
-	// the only bead left waits on its sibling's PR while CI runs: the sweep
-	// waits for that CI, merges the PR and builds the bead (sdlc-8cc3)
-	t.Run("a bead waits on its sibling's CI", func(t *testing.T) {
-		w, _, epic, b := setUp(t)
-		sib := w.bd("create", "Note lists", "--parent", epic, "--silent")
-		w.write("gh/pr-list-open", `[{"number":5,"isDraft":false,"title":"feat: x","headRefName":"`+sib+`-note"}]`)
-		w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
-		w.write("gh/rating", "medium: it changes 10 lines of code\n")
-		view := strings.Replace(pull(5, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n\nCloses: "+sib+"\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
-		view = strings.Replace(view, `"feat"`, `"`+sib+`-note"`, 1)
-		running := strings.Replace(view, `{"status":"COMPLETED","conclusion":"SUCCESS"}`, `{"name":"check","status":"IN_PROGRESS","startedAt":"`+time.Now().UTC().Format(time.RFC3339)+`"}`, 1)
-		w.write("gh/pr-view-5", running)
-		w.write("gh/pr-view-5-green", view)
-		w.write("gh/pr-list-merged-5", `[{"number":5,"title":"feat: x","baseRefName":"main","body":"Closes: `+sib+`\n"}]`)
-		// CI goes green while the sweep watches it; the merge lists #5 merged
-		w.script("gh", `case "$*" in "pr checks 5 --json name,bucket") echo watched >> "$WORLD/watched"; cp "$WORLD/gh/pr-view-5-green" "$WORLD/gh/pr-view-5";;
+	// the only bead left waits on its sibling's PR: the sweep waits for its
+	// CI while it runs (sdlc-8cc3), has the builder fix it once it has failed
+	// (sdlc-1ilk), merges the PR and builds the bead. Left for dk after its
+	// rounds of fixes, the PR is named as why the sweep stops.
+	for name, tc := range map[string]struct {
+		failed, unfixed, bead, late, bot bool
+		want                             string
+	}{
+		"a bead waits on its sibling's review bot":      {bot: true, want: "#5 feat: x: waiting for cubic's review, limit 3"},
+		"a bead waits on its sibling's CI":              {want: "#5 feat: x: waiting for its CI, limit 1h0m0s\n#5 feat: x: merged\n"},
+		"a bead waits on its sibling's failed CI":       {failed: true, want: "#5 feat: x: fixing its CI\n#5 feat: x: merged\n"},
+		"a bead waits on its sibling's CI, which fails": {failed: true, late: true, want: "#5 feat: x: waiting for its CI, limit 1h0m0s\n#5 feat: x: fixing its CI\n#5 feat: x: merged\n"},
+		"a bead's sweep leaves its sibling's PR":        {failed: true, bead: true, want: "no bead built: #5 feat: x: not this sweep's to see to: CI is failing: gh pr checks 5"},
+		"a bead waits on a PR left for dk":              {failed: true, unfixed: true, want: "no bead built: #5 feat: x: left for dk after 2 rounds of fixes: CI is failing: gh pr checks 5"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, _, epic, b := setUp(t)
+			sib := w.bd("create", "Note lists", "--parent", epic, "--silent")
+			w.git("switch", "-q", "-c", sib+"-note")
+			w.write("work/cmd/x.go", "package main\n// feat\n")
+			w.git("add", "-A")
+			w.git("commit", "-q", "-m", "feat")
+			w.git("push", "-q", "-u", "origin", sib+"-note")
+			w.git("switch", "-q", "main")
+			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false,"title":"feat: x","headRefName":"`+sib+`-note"}]`)
+			w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
+			w.write("gh/rating", "medium: it changes 10 lines of code\n")
+			view := strings.Replace(pull(5, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n\nCloses: "+sib+"\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
+			view = strings.Replace(view, `"feat"`, `"`+sib+`-note"`, 1)
+			running := strings.Replace(view, `{"status":"COMPLETED","conclusion":"SUCCESS"}`, `{"name":"check","status":"IN_PROGRESS","startedAt":"`+time.Now().UTC().Format(time.RFC3339)+`"}`, 1)
+			failing := strings.Replace(view, `"conclusion":"SUCCESS"`, `"conclusion":"FAILURE"`, 1)
+			if tc.bot { // cubic was asked and has 40s left before it is overdue
+				w.write("state/sdlc/benched.tsv", "copilot\t2999-10-21\n")
+				asked := time.Now().Add(40*time.Second - overdue).UTC().Format(time.RFC3339)
+				view = strings.Replace(view, `"number":5,`, `"number":5,"comments":[{"body":"`+cubic.ask+`","createdAt":"`+asked+`"}],`, 1)
+				running = view
+			}
+			w.write("gh/pr-view-5", running)
+			w.write("gh/pr-view-5-green", view)
+			w.write("gh/pr-list-merged-5", `[{"number":5,"title":"feat: x","baseRefName":"main","body":"Closes: `+sib+`\n"}]`)
+			watch := `cp "$WORLD/gh/pr-view-5-green" "$WORLD/gh/pr-view-5"`
+			if tc.failed {
+				watch = ""
+				switch {
+				case tc.late: // CI fails while the sweep waits on it
+					w.write("gh/pr-view-5-failing", failing)
+					watch = `[ -f "$WORLD/failed" ] || { touch "$WORLD/failed"; cp "$WORLD/gh/pr-view-5-failing" "$WORLD/gh/pr-view-5"; }`
+				case tc.bead: // a bead's sweep reads no PR before the skip
+					w.write("gh/pr-view-5", failing)
+				default: // CI fails between the sweep's first read of #5 and the bead's skip
+					w.write("gh/pr-view-5.next", failing)
+				}
+				fix := `cp "$WORLD/gh/pr-view-5-green" "$WORLD/gh/pr-view-5"`
+				if tc.unfixed {
+					fix = ":"
+				}
+				w.script("claude", noPlugins+`p=$(cat)
+case "$p" in "Fix the failing CI"*) `+fix+`;; *) id=$(echo "$p" | sed -n 's/^Build bead \([^ ]*\).*/\1/p' | head -1); [ -z "$id" ] || { echo "$id" >> "$WORLD/built"; bd close "$id" >/dev/null; };; esac
+`)
+			}
+			// the merge lists #5 merged
+			w.script("gh", `case "$*" in "pr checks 5 --json name,bucket") echo watched >> "$WORLD/watched"; `+watch+`;;
 "pr merge 5"*) cp "$WORLD/gh/pr-list-merged-5" "$WORLD/gh/pr-list-merged"; echo '[]' > "$WORLD/gh/pr-list-open";; esac
 `+fakes["gh"])
-		got, err := w.sdlc("", "sweep", epic)
-		if err != nil || !strings.Contains(got, "#5 feat: x: waiting for its CI, limit 1h0m0s\n#5 feat: x: merged\n") || !strings.HasPrefix(built(w), b+"\n") {
-			t.Fatalf("want #5's CI waited on, #5 merged and %s built; built %q; got %v\n%s", b, built(w), err, got)
-		}
-		if wd, _ := os.ReadFile(w.dir + "/watched"); string(wd) != "watched\n" {
-			t.Errorf("#5's CI was watched %q, want once", wd)
-		}
-	})
+			id := epic
+			if tc.bead {
+				id = b
+			}
+			got, err := w.sdlc("", "sweep", id)
+			if tc.unfixed || tc.bead {
+				if err != nil || !strings.HasSuffix(got, tc.want) || built(w) != "" || tc.bead && strings.Contains(got, "fixing its CI") {
+					t.Fatalf("want the sweep to stop naming #5 and why, nothing built; built %q; got %v\n%s", built(w), err, got)
+				}
+				return
+			}
+			if err != nil || !strings.Contains(got, tc.want) || !strings.HasPrefix(built(w), b+"\n") {
+				t.Fatalf("want #5's CI seen to, #5 merged and %s built; built %q; got %v\n%s", b, built(w), err, got)
+			}
+			if wd, _ := os.ReadFile(w.dir + "/watched"); !tc.failed && !tc.bot && string(wd) != "watched\n" {
+				t.Errorf("#5's CI was watched %q, want once", wd)
+			}
+		})
+	}
 	t.Run("a bead", func(t *testing.T) {
 		w, _, _, b := setUp(t)
 		got, err := w.sdlc("", "sweep", b)
