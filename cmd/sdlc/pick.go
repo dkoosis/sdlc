@@ -307,7 +307,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 			why = "stopped twice; build it in a session"
 		case sib != "":
 			why, num = sib, sibPR
-		case b.Status == "deferred":
+		case b.Status == statusDeferred:
 			why = "deferred"
 		case b.Type == typeEpic:
 			why = "an epic; its beads are the work"
