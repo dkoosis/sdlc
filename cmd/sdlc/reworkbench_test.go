@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // newFile is a diff that adds a.go, three lines long, to the world's work repo.
@@ -51,7 +52,7 @@ func writeCases(w *world, held bool, n int, diff string, at map[string][]int) {
 		if held {
 			pr = 3 * (i + 1)
 		}
-		data, err := json.Marshal(reworkCase{Repo: w.work, PR: pr, Fix: 100 + pr, Base: base, Diff: diff, Lines: at})
+		data, err := json.Marshal(reworkCase{Repo: w.work, PR: pr, Fix: 100 + pr, At: time.Now().Add(-time.Duration(pr) * time.Hour), Base: base, Diff: diff, Lines: at})
 		must(w.t, err)
 		w.write(fmt.Sprintf("%s/work-%d-%d-%s.json", dir, pr, 100+pr, strings.ReplaceAll(fmt.Sprint(slices.Sorted(maps.Keys(at))), "/", "")), string(data))
 	}
@@ -109,6 +110,16 @@ func TestReworkBench(t *testing.T) {
 		if code != 0 || !filepath.IsAbs(p) || !strings.HasPrefix(p, w.dir+"/state/sdlc/bench/rework/") || strings.HasPrefix(p, w.work) {
 			t.Errorf("%s printed %q, exit %d; want a path under the state folder, outside the repo", v, p, code)
 		}
+	}
+	// the newest 30 are by when the fix merged, not its number, which is per
+	// repo: a client repo's fix #5 of today is replayed before work's older ones
+	writeCases(w, false, 25, newFile, map[string][]int{"b.go": {3}})
+	w.must(w.dir, "git", "clone", "-q", w.work, "client")
+	data, err := json.Marshal(reworkCase{Repo: w.dir + "/client", PR: 4, Fix: 5, At: time.Now(), Base: w.git("rev-parse", "HEAD"), Diff: newFile, Lines: map[string][]int{"a.go": {3}}})
+	must(t, err)
+	w.write("state/sdlc/bench/rework/cases/client-4-5.json", string(data))
+	if out, _ := reworkRun(w, "STATE="+names); !strings.Contains(out, "case client-4-5: found") || !strings.Contains(out, "rework bench: 6 older cases not replayed, past the 30 a run replays") {
+		t.Errorf("a newer fix with a lower number from another repo:\n%s", out)
 	}
 	files, err := exec.Command("git", "ls-files").Output()
 	must(t, err)

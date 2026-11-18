@@ -41,6 +41,7 @@ type reworkCase struct {
 	Repo  string           `json:"repo"` // the repo's main checkout, which the replay clones
 	PR    int              `json:"pr"`
 	Fix   int              `json:"fix"`
+	At    time.Time        `json:"at"`   // when the fix merged: PR numbers are per repo, so the newest are picked by this
 	Base  string           `json:"base"` // the commit the PR's diff applies to
 	Diff  string           `json:"diff"`
 	Lines map[string][]int `json:"lines"`
@@ -96,15 +97,16 @@ func exitOf(err error) int {
 	return 0
 }
 
-// scoreCases replays the cases in dir, the newest benchCap, through the
+// scoreCases replays the cases in dir, the benchCap whose fixes merged last, through the
 // review of the setup in the folder setup, and is a line for each case,
 // a summary and the score, the last line, alone; with fewer than
 // benchFloor cases run it is the reason in place of a score, and false.
 func scoreCases(ctx context.Context, dir, setup string) (string, bool) {
 	cases, unread := readCases(dir)
 	slices.SortFunc(cases, func(a, b reworkCase) int {
-		return cmp.Or(cmp.Compare(b.Fix, a.Fix), cmp.Compare(b.PR, a.PR), strings.Compare(a.Repo, b.Repo))
+		return cmp.Or(b.At.Compare(a.At), strings.Compare(a.Repo, b.Repo), cmp.Compare(b.Fix, a.Fix), cmp.Compare(b.PR, a.PR))
 	})
+	past := len(cases) - min(len(cases), benchCap)
 	cases = cases[:min(len(cases), benchCap)]
 	type replay struct {
 		found    bool
@@ -145,6 +147,9 @@ func scoreCases(ctx context.Context, dir, setup string) (string, bool) {
 	}
 	skipped := len(unread) + len(cases) - ran
 	fmt.Fprintf(&b, "rework bench: %d cases ran, %d skipped; %d escapes found, %d findings\n", ran, skipped, found, findings)
+	if past > 0 {
+		fmt.Fprintf(&b, "rework bench: %d older cases not replayed, past the %d a run replays\n", past, benchCap)
+	}
 	if ran < benchFloor {
 		b.WriteString("not read: fewer than ten cases ran\n")
 		return b.String(), false
@@ -283,7 +288,7 @@ func addCases(ctx context.Context, root string) (string, error) {
 // repoCases is a case for each escape --outcomes blames in the repo this
 // runs in, at dir: one whose lines blame can place in the PR's merge.
 func repoCases(ctx context.Context, dir string) ([]reworkCase, error) {
-	_, es, _, err := mergedEscapes(ctx, func(all []pr) []pr { return all })
+	all, es, _, err := mergedEscapes(ctx, func(all []pr) []pr { return all })
 	if err != nil {
 		return nil, err
 	}
@@ -316,7 +321,11 @@ func repoCases(ctx context.Context, dir string) ([]reworkCase, error) {
 		if err != nil {
 			return nil, err
 		}
-		cs = append(cs, reworkCase{Repo: dir, PR: e.pr, Fix: e.fix, Base: prAt + "^", Diff: diff, Lines: lines})
+		var at time.Time
+		if i := slices.IndexFunc(all, func(p pr) bool { return p.Number == e.fix }); i >= 0 {
+			at = all[i].MergedAt
+		}
+		cs = append(cs, reworkCase{Repo: dir, PR: e.pr, Fix: e.fix, At: at, Base: prAt + "^", Diff: diff, Lines: lines})
 	}
 	return cs, nil
 }
