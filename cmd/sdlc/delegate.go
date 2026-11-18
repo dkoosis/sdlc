@@ -77,6 +77,7 @@ func delegateCount(r io.Reader, current string) (int, error) {
 				Type      string `json:"type"`
 				Sidechain bool   `json:"isSidechain"`
 				Meta      bool   `json:"isMeta"`
+				Compact   bool   `json:"isCompactSummary"`
 				Origin    *struct {
 					Kind string `json:"kind"`
 				} `json:"origin"`
@@ -93,7 +94,7 @@ func delegateCount(r io.Reader, current string) (int, error) {
 				return 0, jerr
 			}
 			switch {
-			case e.Sidechain:
+			case e.Sidechain, e.Compact: // a compaction's summary goes on with the turn
 			case e.Type == "user" && dkPrompt(e.Meta, e.Origin != nil, e.Origin != nil && e.Origin.Kind == "human", e.Message.Content):
 				calls, agent, told = 0, false, false
 			case e.Type == "assistant":

@@ -53,6 +53,12 @@ func (s *turnLog) calls(model, tool string, n int, sidechain bool) *turnLog {
 	return s
 }
 
+// compact is Claude Code's summary of the session so far, written mid-turn.
+func (s *turnLog) compact() *turnLog {
+	s.add(map[string]any{"type": "user", "isSidechain": false, "isCompactSummary": true, "message": map[string]any{"role": "user", "content": "This session is being continued from a previous conversation."}})
+	return s
+}
+
 // told is the hook's line, as Claude Code records it in the transcript.
 func (s *turnLog) told() *turnLog {
 	s.add(map[string]any{"type": "attachment", "isSidechain": false, "attachment": map[string]any{"type": "hook_additional_context", "content": []string{fable}, "hookEvent": "PreToolUse"}})
@@ -101,6 +107,8 @@ func TestDelegateHook(t *testing.T) {
 		{"a subagent's call in the lead's session", new(turnLog).prompt().calls(fableModel, "Bash", 20, false), "a2fa7a88d368db7fc", false},
 		{"a notification does not start a turn", new(turnLog).prompt().calls(fableModel, "Bash", 5, false).notify().calls(fableModel, "Bash", 3, false), "", true},
 		{"an earlier turn's calls do not count", new(turnLog).prompt().calls(fableModel, "Bash", 20, false).prompt().calls(fableModel, "Bash", 3, false), "", false},
+		{"a compaction does not start a turn", new(turnLog).prompt().calls(fableModel, "Bash", 5, false).compact().calls(fableModel, "Bash", 3, false), "", true},
+		{"told before a compaction, not again", new(turnLog).prompt().calls(fableModel, "Bash", 8, false).told().compact().calls(fableModel, "Bash", 8, false), "", false},
 		{"once in a turn", new(turnLog).prompt().calls(fableModel, "Bash", 8, false).told().calls(fableModel, "Bash", 1, false), "", false},
 		{"told last turn, told again", new(turnLog).prompt().calls(fableModel, "Bash", 8, false).told().prompt().calls(fableModel, "Bash", 8, false), "", true},
 	} {
