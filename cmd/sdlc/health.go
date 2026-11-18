@@ -31,6 +31,42 @@ type Health struct {
 	GoReleases string  `name:"go-releases" default:"https://go.dev/dl/?mode=json" help:"Where the newest stable Go is read, for the weekly stay-current bump."`
 	Loops      bool    `help:"Run only the loop check, which stops each loop an agent left waiting on a finished job, in a closed session or repeating a newer loop (launchd runs it every 15 min), and nothing else."`
 	DryRun     bool    `help:"Say which repos are active, what would run in each and where Bruce would start, and what clutter would be cleared and kept, and run no review, remove nothing and file nothing. It still fetches origin, so main is current."`
+
+	fetched map[string]fetched // each repo's fetch this run, by its dir
+}
+
+// fetched is one repo's fetch from origin: its output and error.
+type fetched struct {
+	out string
+	err error
+}
+
+// fetch fetches the repo at dir from origin, pruning gone branches, once a
+// run: each later call is the first one's output and error, so the clutter
+// check, the reviews and stay current read one fetch.
+func (h Health) fetch(ctx context.Context, dir string) (string, error) {
+	if f, ok := h.fetched[dir]; ok {
+		return f.out, f.err
+	}
+	fetch, cancel := context.WithTimeout(ctx, time.Minute)
+	out, err := commandIn(fetch, dir, "git", "fetch", "-q", "--prune", "origin")
+	cancel()
+	if h.fetched != nil {
+		h.fetched[dir] = fetched{out, err}
+	}
+	return out, err
+}
+
+// repoBeads is the beads of the repo at dir but its events: the closed ones
+// too when all.
+func repoBeads(ctx context.Context, dir string, all bool) ([]bead, error) {
+	args := []string{"-C", dir, "list", "--exclude-type", "event", "--limit", "0"}
+	if all {
+		args = append(args, "--all")
+	}
+	var beads []bead
+	err := bdJSON(ctx, &beads, args...)
+	return beads, err
 }
 
 // healthEpic is the title of the standing epic each repo's findings land under.
@@ -130,6 +166,7 @@ type healthFinding struct {
 
 func (h Health) run(ctx context.Context, out io.Writer) error {
 	start := time.Now()
+	h.fetched = map[string]fetched{}
 	if h.Loops { // the 15-minute job's check alone; the weekly run leaves processes be
 		loops, err := h.loops(ctx, out, realLoopHost())
 		if err == nil && loops.read && !h.DryRun {
@@ -364,8 +401,8 @@ func (h Health) startBruce(ctx context.Context, wk repoWeek, start time.Time, sp
 // it has none, and how many of its open beads Bruce can build: those not
 // labelled needs-dk.
 func healthWork(ctx context.Context, dir string) (epic string, work int, err error) {
-	var all []bead
-	if err := bdJSON(ctx, &all, "-C", dir, "list", "--exclude-type", "event", "--limit", "0"); err != nil {
+	all, err := repoBeads(ctx, dir, false)
+	if err != nil {
 		return "", 0, err
 	}
 	for i := range all {
@@ -422,9 +459,7 @@ func (h Health) repos() (repos []string, skipped [][2]string) {
 func (h Health) week(ctx context.Context, dir string) (repoWeek, string) {
 	wk := repoWeek{dir: dir, name: filepath.Base(dir), pkgs: map[string]int{}, tested: map[string]bool{}, built: map[string]bool{}}
 	if _, err := commandIn(ctx, dir, "git", "remote", "get-url", "origin"); err == nil {
-		fetch, cancel := context.WithTimeout(ctx, time.Minute)
-		_, _ = commandIn(fetch, dir, "git", "fetch", "-q", "origin") // a stale main is read as it is
-		cancel()
+		_, _ = h.fetch(ctx, dir) // a stale main is read as it is
 	}
 	wk.ref = mainRef(ctx, dir)
 	if wk.ref == "" {
@@ -547,19 +582,11 @@ func (h Health) reviews(wk repoWeek) []healthReview {
 // a weekly job finds arete due again on the 28th day and a failed one is not
 // paid again until then.
 func (h Health) reviewRepo(ctx context.Context, wk repoWeek, c healthCheck, rs []healthReview, lintbrush string, start time.Time, spent *float64) (said string, cost float64, stop string) {
-	tmp, err := os.MkdirTemp("", "sdlc-health-")
+	tree, remove, err := scratchTree(ctx, wk.dir, "sdlc-health-", wk.ref)
 	if err != nil {
 		return "not reviewed: " + err.Error(), 0, ""
 	}
-	tree := filepath.Join(tmp, wk.name)
-	if _, err := commandIn(ctx, wk.dir, "git", "-c", "core.hooksPath=/dev/null", "worktree", "add", "-q", "--detach", tree, wk.ref); err != nil {
-		_ = os.RemoveAll(tmp)
-		return "not reviewed: " + err.Error(), 0, ""
-	}
-	defer func() {
-		_, _ = commandIn(context.WithoutCancel(ctx), wk.dir, "git", "worktree", "remove", "--force", tree)
-		_ = os.RemoveAll(tmp)
-	}()
+	defer remove()
 	var found []healthFinding
 	var notes []string
 	ran := 0
@@ -747,8 +774,8 @@ func (h Health) file(ctx context.Context, wk repoWeek, found []healthFinding) []
 // missing, and the titles of its open beads and of all its beads, as
 // sameTitle has them.
 func healthEpicIn(ctx context.Context, dir string) (epic string, open, ever map[string]bool, err error) {
-	var all []bead
-	if err := bdJSON(ctx, &all, "-C", dir, "list", "--all", "--exclude-type", "event", "--limit", "0"); err != nil {
+	all, err := repoBeads(ctx, dir, true)
+	if err != nil {
 		return "", nil, nil, err
 	}
 	open, ever = map[string]bool{}, map[string]bool{}

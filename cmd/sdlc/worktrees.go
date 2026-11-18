@@ -108,3 +108,22 @@ func worktree(ctx context.Context, name, ref string) (string, error) {
 	}
 	return dir, err
 }
+
+// scratchTree adds a detached worktree of ref, with the repo's hooks off,
+// to a new temp folder named for prefix, for the repo at dir; remove takes
+// it away.
+func scratchTree(ctx context.Context, dir, prefix, ref string) (tree string, remove func(), err error) {
+	tmp, err := os.MkdirTemp("", prefix)
+	if err != nil {
+		return "", nil, err
+	}
+	tree = filepath.Join(tmp, filepath.Base(dir))
+	if _, err := commandIn(ctx, dir, "git", "-c", "core.hooksPath=/dev/null", "worktree", "add", "-q", "--detach", tree, ref); err != nil {
+		_ = os.RemoveAll(tmp)
+		return "", nil, err
+	}
+	return tree, func() {
+		_, _ = commandIn(context.WithoutCancel(ctx), dir, "git", "worktree", "remove", "--force", tree)
+		_ = os.RemoveAll(tmp)
+	}, nil
+}
