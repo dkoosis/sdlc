@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -134,6 +133,17 @@ func TestScenarioHealthStartsTournament(t *testing.T) {
 	if out := health(); !strings.Contains(out, "dk/app: North Star: no tournament: "+epic+" on offer precision is still running.\n") || len(tournamentEpics(t, w, app)) != 1 || len(readLines(w.dir+"/builds")) != 3 {
 		t.Errorf("a second run started a second tournament, or did not say why not:\n%s", out)
 	}
+	// dk closes the epic in a week whose worst measure names no bench: its worktrees go
+	w.must(app, "bd", "close", "--force", epic)
+	w.write("projects/dk/app/readings", "offer precision\t40\tup\t"+days(0)+"\tgit\tcat evidence\t\n")
+	if out := health(); !strings.Contains(out, "dk/app: North Star: tournament "+epic+" ended: dk closed its epic, and its worktrees are removed.\n") {
+		t.Errorf("no line says the closed tournament ended:\n%s", out)
+	}
+	for tree := range trees {
+		if exists(tree) {
+			t.Errorf("a closed tournament's worktree stays: %s", tree)
+		}
+	}
 }
 
 // TestScenarioHealthTournamentFailsSafe: a week's spend that covers fewer
@@ -143,8 +153,6 @@ func TestScenarioHealthStartsTournament(t *testing.T) {
 // builder, and leave no builder without a row, no row without an epic, and
 // the earlier rows kept.
 func TestScenarioHealthTournamentFailsSafe(t *testing.T) {
-	realBd, err := exec.LookPath("bd")
-	must(t, err)
 	tests := []struct {
 		name  string
 		setup func(w *world, app string)
@@ -153,12 +161,15 @@ func TestScenarioHealthTournamentFailsSafe(t *testing.T) {
 	}{
 		{"spend", func(*world, string) {}, []string{"--tournament-dollars", "12"}, " held: $11.00 of this week's $12.00 for tournaments is left, under one builder's cap."},
 		{"spend for two", func(w *world, _ string) { w.write("builds-ok", "") }, []string{"--tournament-dollars", "20"}, " waits for next week's spend."},
+		{"builders fail", func(w *world, _ string) {
+			w.script("claude", strings.Replace(tournamentClaude, `echo "$PWD" >> "$WORLD/builds"`, `echo "$PWD" >> "$WORLD/builds"; exit 1`, 1))
+		}, nil, " held: 0 variants built, and 2 are needed; the rest are tried again next week."},
 		{"two variants", func(w *world, _ string) { w.write("variants", "2") }, nil, " closed: its first bead named 2 variants, and 3 are needed."},
 		{"claude fails", func(w *world, _ string) { w.write("first.fails", "") }, nil, " closed: its first bead failed: exit status 1."},
-		{"no worktree", func(w *world, app string) { w.write("projects/dk/app/.claude/worktrees", "a file, not a folder\n") }, nil, " held: $74.00 of this week's $75.00 for tournaments is left, under one builder's cap. Not made: "},
+		{"no worktree", func(w *world, app string) { w.write("projects/dk/app/.claude/worktrees", "a file, not a folder\n") }, nil, " held: a worktree was not made: "},
 		// the real bd cannot be made to fail a write on cue
 		{"bd fails", func(w *world, _ string) {
-			w.script("bd", `case "$*" in *"-t epic"*tournament*) echo "bd: database is locked" >&2; exit 1;; esac; exec `+realBd+` "$@"`)
+			w.script("bd", `case "$*" in *"-t epic"*tournament*) echo "bd: database is locked" >&2; exit 1;; esac; PATH=${PATH#"$WORLD/bin:"} exec bd "$@"`)
 		}, nil, "North Star: no tournament on offer precision: its epic was not made: "},
 		{"unreadable", func(w *world, _ string) {
 			w.write("state/sdlc/health/tournaments.tsv", "not a row\n")
@@ -196,6 +207,9 @@ func TestScenarioHealthTournamentFailsSafe(t *testing.T) {
 			}
 			if !strings.Contains(out, "dk/app: "+want) {
 				t.Errorf("no line %q:\n%s", want, out)
+			}
+			if tt.name == "builders fail" {
+				return // its builders started, and their rows say failed then pending
 			}
 			if exists(w.dir + "/builds") {
 				t.Errorf("a builder started: %s", w.must(w.dir, "cat", "builds"))
