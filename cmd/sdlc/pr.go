@@ -404,10 +404,12 @@ func unansweredMerged(prs []mergedPR, now time.Time) []string {
 // again, reopened for another round, stays open (reopened). Such a PR whose rating called for a bot, with no
 // bot review, says so on the PR (unreviewed); while it cannot, or cannot
 // read the rating, its beads stay open, so the next report tries again. A PR merged into a branch
-// other than main shipped nothing (R2), so it is passed over.
+// other than main shipped nothing (R2), so it is passed over; one in
+// another repo, whose default branch may not be main, leaves its beads
+// open and says so, unless a PR merged into main closes them too.
 func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, ok bool) {
 	ok = true
-	merged = slices.DeleteFunc(slices.Clone(merged), func(p pr) bool { return p.Base != branchMain })
+	merged = slices.DeleteFunc(slices.Clone(merged), func(p pr) bool { return p.Base != branchMain && !p.Elsewhere })
 	type viewed struct {
 		p      pr
 		ids    []string
@@ -456,6 +458,14 @@ func closeMerged(ctx context.Context, merged []pr, open []bead) (said []string, 
 				said, ok = append(said, err.Error()), false
 				continue
 			}
+		}
+		if p.Base != branchMain { // another repo's, as the filter above leaves only those
+			for _, id := range ids {
+				if !slices.ContainsFunc(merged, func(q pr) bool { return q.Base == branchMain && slices.Contains(closes(q.Body), id) }) {
+					said = append(said, leftOpen(id, p))
+				}
+			}
+			continue
 		}
 		for _, id := range ids {
 			if err := closeBead(ctx, p, id); err != nil {
