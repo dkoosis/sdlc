@@ -27,23 +27,24 @@ import (
 // `sdlc review` has a fresh Claude read the branch; `sdlc title` reads
 // a title cold, as advice; `sdlc ship` opens a PR and `sdlc merge` merges one.
 type CLI struct {
-	Report   struct{}         `cmd:"" default:"1" hidden:""`
-	Wrap     Wrap             `cmd:"" help:"Show what this session changed, for its review; --tidy-only tidies the checkout."`
-	Start    Start            `cmd:"" help:"Start work on a bead: print it, claim it and make its branch from origin/main, named <bead>-<up to four words of its title>, in the worktree .claude/worktrees/<branch>, without changing the main checkout's branch. Refuses, changing nothing, with uncommitted changes, a closed bead or one another has claimed."`
-	Merge    Merge            `cmd:"" help:"Merge a PR that is green and answered."`
-	Title    Title            `cmd:"" help:"Give a title a cold read, as advice: one reader says what the title delivers, a second compares that with --goal. Print the read's cost, whether it is flagged and why, and any style note. Exit 1 only when the title is over 80 characters."`
-	Review   Review           `cmd:"" help:"Have a Claude that wrote none of it read the branch's diff and print the bugs it finds; exit 1 for a P1 or P2, 2 when there is no review."`
-	Ship     Ship             `cmd:"" help:"Push the branch and open its PR from its bead; the PR's body is read from stdin."`
-	Status   Status           `cmd:"" help:"Say where an epic stands, changing nothing: each bead's state and why, its work not on GitHub, and what its runs cost. With no id, where the repo stands: the running sweep's bead and step, the beads still to build and the open PRs."`
-	Sweep    Sweep            `cmd:"" help:"Work while dk is away: merge each open PR that merge allows, ask the bot the routing table names, build the beads the banner would name, one at a time, and say what was done, one line each."`
-	Health   Health           `cmd:"" help:"Review each repo whose main changed: for each git repo under --root/*/* with --lines code lines changed in --days, run lintbrush's test-altitude, test-effectiveness and bug-audit pass 1 on the packages that changed, and arete once per 28 days, and file each real finding as a bead under the repo's health epic. One line a repo, also kept for sdlc status."`
-	Digest   Digest           `cmd:"" hidden:"" help:"File the week's digest of rule changes in dk's review queue, when one is due; a session start runs it."`
-	Delegate Delegate         `cmd:"" hidden:"" help:"As --hook delegate, before each tool call: tell a Fable lead with eight tool calls this turn and no Agent call to hand the rest to a background agent."`
-	Version  kong.VersionFlag `help:"Print the version and exit."`
-	Hook     bool             `help:"Print the report as SessionStart hook JSON."`
-	Outcomes bool             `help:"Print whether changes hold, review is worth its cost and dk's attention is spent well: rework on the last 50 merged PRs, each reviewer's findings and escapes, and each North Star measure over the last 30 days beside its value about 30 days before."`
-	Readings bool             `help:"With --outcomes, print only each North Star reading over the last 30 days, one a line of seven tab-separated fields."`
-	Vault    string           `help:"The vault; a session at its root opens on dk's daily brief." env:"SDLC_VAULT" default:"~/nugbases/dk" type:"path"`
+	Report      struct{}         `cmd:"" default:"1" hidden:""`
+	Wrap        Wrap             `cmd:"" help:"Show what this session changed, for its review; --tidy-only tidies the checkout."`
+	Start       Start            `cmd:"" help:"Start work on a bead: print it, claim it and make its branch from origin/main, named <bead>-<up to four words of its title>, in the worktree .claude/worktrees/<branch>, without changing the main checkout's branch. Refuses, changing nothing, with uncommitted changes, a closed bead or one another has claimed."`
+	Merge       Merge            `cmd:"" help:"Merge a PR that is green and answered."`
+	Title       Title            `cmd:"" help:"Give a title a cold read, as advice: one reader says what the title delivers, a second compares that with --goal. Print the read's cost, whether it is flagged and why, and any style note. Exit 1 only when the title is over 80 characters."`
+	Review      Review           `cmd:"" help:"Have a Claude that wrote none of it read the branch's diff and print the bugs it finds; exit 1 for a P1 or P2, 2 when there is no review."`
+	Ship        Ship             `cmd:"" help:"Push the branch and open its PR from its bead; the PR's body is read from stdin."`
+	Status      Status           `cmd:"" help:"Say where an epic stands, changing nothing: each bead's state and why, its work not on GitHub, and what its runs cost. With no id, where the repo stands: the running sweep's bead and step, the beads still to build and the open PRs."`
+	Sweep       Sweep            `cmd:"" help:"Work while dk is away: merge each open PR that merge allows, ask the bot the routing table names, build the beads the banner would name, one at a time, and say what was done, one line each."`
+	Health      Health           `cmd:"" help:"Review each repo whose main changed: for each git repo under --root/*/* with --lines code lines changed in --days, run lintbrush's test-altitude, test-effectiveness and bug-audit pass 1 on the packages that changed, and arete once per 28 days, and file each real finding as a bead under the repo's health epic. One line a repo, also kept for sdlc status."`
+	Digest      Digest           `cmd:"" hidden:"" help:"File the week's digest of rule changes in dk's review queue, when one is due; a session start runs it."`
+	ReworkBench ReworkBench      `cmd:"" name:"rework-bench" help:"Score the review setup in the folder STATE names, else this one, on the rework test bench: replay past PRs with a known escape through its pre-push review and print the share of escapes its findings miss, plus 0.02 a finding beyond three a case, lower being better; HELD=1 scores the held-back cases, CASES_PATH=1 and HELD_PATH=1 print where they live, --add adds new ones."`
+	Delegate    Delegate         `cmd:"" hidden:"" help:"As --hook delegate, before each tool call: tell a Fable lead with eight tool calls this turn and no Agent call to hand the rest to a background agent."`
+	Version     kong.VersionFlag `help:"Print the version and exit."`
+	Hook        bool             `help:"Print the report as SessionStart hook JSON."`
+	Outcomes    bool             `help:"Print whether changes hold, review is worth its cost and dk's attention is spent well: rework on the last 50 merged PRs, each reviewer's findings and escapes, and each North Star measure over the last 30 days beside its value about 30 days before."`
+	Readings    bool             `help:"With --outcomes, print only each North Star reading over the last 30 days, one a line of seven tab-separated fields."`
+	Vault       string           `help:"The vault; a session at its root opens on dk's daily brief." env:"SDLC_VAULT" default:"~/nugbases/dk" type:"path"`
 }
 
 // version is stamped by the Makefile (-X main.version).
@@ -80,6 +81,8 @@ func main() {
 		err = cli.Health.run(ctx, out)
 	case "digest":
 		err = cli.Digest.run(ctx, out)
+	case "rework-bench":
+		os.Exit(cli.ReworkBench.run(ctx, out))
 	case "delegate":
 		_ = cli.Delegate.run(os.Stdin, out) // a hook that never blocks a call: a failed write exits 0 too
 	default:

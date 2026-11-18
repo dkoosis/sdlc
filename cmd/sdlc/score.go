@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -67,7 +68,10 @@ func benchRun(ctx context.Context, tree, command string, limit time.Duration, en
 	run, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	cmd := exec.CommandContext(run, "sh", "-c", command) // the repo's own make northstar-readings names it
-	cmd.Dir, cmd.WaitDelay, cmd.Env = tree, time.Second, append(os.Environ(), env...)
+	cmd.Dir, cmd.WaitDelay, cmd.Env = tree, time.Second, slices.Concat(os.Environ(), env, []string{"BENCH_LIMIT=" + limit.String()})
+	// Its own process group, so at the limit the reviews it started end with it.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	out, err := cmd.Output()
 	if errors.Is(run.Err(), context.DeadlineExceeded) {
 		return "", fmt.Errorf("it ran past %s", limit)

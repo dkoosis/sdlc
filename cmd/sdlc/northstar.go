@@ -29,13 +29,14 @@ type measure struct {
 // sdlc's North Star wants it to go, and what it is read from.
 type starReading struct {
 	name, value, why, direction, source string
+	bench                               string // the test bench's command; "" for none
 }
 
 // readingLines is a line for each reading in rs, read on day: the form every
 // repo gives sdlc health, seven tab-separated fields (short name, value or
 // "not read: <why>", direction, date read, source, evidence, test bench).
 // The evidence is --outcomes, which prints the failures behind each value;
-// sdlc has no test bench yet, so that field is empty.
+// the test bench is empty for a measure with none.
 func readingLines(day string, rs ...starReading) string {
 	var b strings.Builder
 	for _, r := range rs {
@@ -43,7 +44,7 @@ func readingLines(day string, rs ...starReading) string {
 		if value == "" {
 			value = "not read: " + r.why
 		}
-		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\tbin/sdlc --outcomes\t\n", r.name, value, r.direction, day, r.source)
+		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\tbin/sdlc --outcomes\t%s\n", r.name, value, r.direction, day, r.source, r.bench)
 	}
 	return b.String()
 }
