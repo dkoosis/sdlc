@@ -2873,7 +2873,7 @@ func sweepMergesAndBuilds(t *testing.T) {
 	if p, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(p), "sdlc ship --commit <file> --closes "+bead) {
 		t.Errorf("the builder was not told to ship the bead: %s", p)
 	}
-	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--model haiku --max-budget-usd 1.5") {
+	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--model haiku --max-budget-usd 1.50") {
 		t.Errorf("the builder was not run as haiku with the sweep's dollar limit: %s", a)
 	}
 	// a headless builder starts with sdlc's plugins only, no MCP servers,
@@ -3789,7 +3789,7 @@ func TestScenarioSweepBuilderModel(t *testing.T) {
 echo "$*" > "$WORLD/argv"
 `)
 	_, _ = w.sdlc("", "sweep", "--builder", "haiku")
-	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--model haiku --max-budget-usd 5") {
+	if a, _ := os.ReadFile(w.dir + "/argv"); !strings.Contains(string(a), "--model haiku --max-budget-usd 5.00") {
 		t.Errorf("the builder was not run on haiku: %s", a)
 	}
 }

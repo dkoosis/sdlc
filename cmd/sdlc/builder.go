@@ -31,9 +31,55 @@ func (s Sweep) builder(ctx context.Context) ([]string, error) {
 	if s.triage { // it changes beads only, so its tools forbid code (R48)
 		mode = slices.Concat([]string{"--allowedTools"}, triageTools, []string{"--disallowedTools", "Edit", "Write", "NotebookEdit", "Bash(git push:*)"})
 	}
-	return slices.Concat([]string{"claude", "-p"}, mode, []string{"--output-format", "stream-json", "--verbose",
-		"--strict-mcp-config", "--settings", settings, "--model", s.Builder,
-		"--max-budget-usd", strconv.FormatFloat(s.Dollars, 'f', -1, 64)}), nil
+	return claudeArgv(settings, s.Builder, s.Dollars, mode...), nil
+}
+
+// noBudget is the dollars of a run claudeArgv gives no --max-budget-usd.
+const noBudget = -1
+
+// claudeArgv is every headless claude sdlc starts: claude -p with flags,
+// printing one JSON event a line, with no MCP servers and settings' plugins, on model,
+// and under a cap of dollars unless it is noBudget.
+func claudeArgv(settings, model string, dollars float64, flags ...string) []string {
+	argv := slices.Concat([]string{"claude", "-p"}, flags, []string{"--output-format", "stream-json", "--verbose",
+		"--strict-mcp-config", "--settings", settings, "--model", model})
+	if dollars != noBudget {
+		argv = append(argv, "--max-budget-usd", strconv.FormatFloat(dollars, 'f', 2, 64))
+	}
+	return argv
+}
+
+// ran is what one headless run did: narrate's reading of it, its cost, and
+// why it failed.
+type ran struct {
+	took, result string
+	cost         float64
+	err          error
+}
+
+// runLogged makes log's folder, creates log and runs argv in dir with prompt
+// on stdin, its output to log, through wrap when wrap is not nil, and what it
+// says narrated to out. A run that printed no result is priced from its log.
+// The error says why the log or wrap failed, and then nothing ran.
+func runLogged(ctx context.Context, dir, log string, argv []string, prompt string, out io.Writer, wrap func(io.Writer) (io.Writer, error)) (ran, error) {
+	_ = os.MkdirAll(filepath.Dir(log), 0o755) // Create says why if it failed
+	f, err := os.Create(log)
+	if err != nil {
+		return ran{}, err
+	}
+	defer func() { _ = f.Close() }()
+	var into io.Writer = f
+	if wrap != nil {
+		if into, err = wrap(f); err != nil {
+			return ran{}, err
+		}
+	}
+	var r ran
+	r.took, r.result, r.cost, r.err = headless(ctx, dir, argv, prompt, into, out)
+	if r.cost == 0 { // a run that was stopped printed no result; price what it used
+		r.cost = usageCost(log)
+	}
+	return r, nil
 }
 
 // sdlcOnly is the --settings a headless claude starts with: sdlc's own
@@ -179,13 +225,7 @@ func (s Sweep) runBuilder(ctx context.Context, out io.Writer, dir, name, prompt 
 // caller to keep: a triage run's outcome is known only after it.
 func (s Sweep) headlessRun(ctx context.Context, out io.Writer, dir, name, prompt string) (fail, took string, r runRecord) {
 	log := sweepLog(name)
-	_ = os.MkdirAll(filepath.Dir(log), 0o755) // Create says why if it failed
-	f, err := os.Create(log)
 	r = runRecord{name, "done", 0, time.Now().UTC()}
-	if err != nil {
-		return "not built: " + err.Error(), "", r
-	}
-	defer func() { _ = f.Close() }()
 	limit := time.Duration(s.Minutes * float64(time.Minute))
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -195,16 +235,17 @@ func (s Sweep) headlessRun(ctx context.Context, out io.Writer, dir, name, prompt
 	}
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	var into io.Writer = f
+	var wrap func(io.Writer) (io.Writer, error)
 	if s.Silence > 0 {
 		quiet := time.AfterFunc(s.Silence, func() { stop(errSilent) })
 		defer quiet.Stop()
-		into = heard{f, func() { quiet.Reset(s.Silence) }}
+		wrap = func(f io.Writer) (io.Writer, error) { return heard{f, func() { quiet.Reset(s.Silence) }}, nil }
 	}
-	took, _, cost, err := headless(ctx, dir, argv, prompt, into, out)
-	if cost == 0 { // a builder that was stopped printed no result; price what it used
-		cost = usageCost(log)
+	run, err := runLogged(ctx, dir, log, argv, prompt, out, wrap)
+	if err != nil {
+		return "not built: " + err.Error(), "", r
 	}
+	took, cost, err := run.took, run.cost, run.err
 	if r := reviewCost(log); r > 0 {
 		cost += r
 		took = strings.Replace(took, ")", fmt.Sprintf(", review $%.2f)", r), 1)
@@ -237,7 +278,7 @@ func (h heard) Write(p []byte) (int, error) {
 // errSilent ends a builder's context when it has printed nothing for s.Silence.
 var errSilent = errors.New(wentSilent)
 
-// headless runs argv, a claude -p that prints stream-json, with prompt on
+// headless runs argv, a claude -p from claudeArgv, with prompt on
 // stdin, its output to log as it arrives and what it says narrated to out,
 // and returns what narrate read and why it failed: context.DeadlineExceeded
 // when it ran past ctx's deadline and was stopped.
