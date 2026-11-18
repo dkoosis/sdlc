@@ -398,11 +398,6 @@ func report(ctx context.Context, star link) (view, error) {
 		v.health = healthNotes(filepath.Dir(common), bs.all, time.Now())
 	}
 	s.noStar, s.draft = star == starMissing || star.page, draftBead(bs.open())
-	if !found {
-		if n, err := size(ctx, "HEAD"); err == nil {
-			s.goLines = n[0]
-		}
-	}
 	v.next = nextStep(s, found, w)
 	v.notes = slices.Insert(v.notes, plugins, <-fresh...)
 	for _, n := range []string{g.note, g.mergedNote, g.elsewhereNote} {
