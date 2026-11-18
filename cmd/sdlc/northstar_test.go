@@ -41,9 +41,10 @@ func TestSize(t *testing.T) {
 	}
 }
 
-// Beads closed per session hour and per notional dollar, in each 30-day
-// window. A gap over 30 minutes adds no time; a reply written over two lines
-// counts once; a headless session's time and tokens count in the window, as
+// Beads closed per session hour and per notional dollar in the last 30
+// days; older time, tokens and beads count nowhere. A gap over 30 minutes
+// adds no time; a reply written over two lines counts once; a headless
+// session's time and tokens count, as
 // nothing names its parent; an unreadable transcript is skipped and counted.
 // A model with no price leaves out only its own replies and says so; a reply
 // with no usage leaves the dollars with no data and says why.
@@ -66,7 +67,7 @@ func TestValuePerHour(t *testing.T) {
 	write("a.jsonl", line(at(1, 0))+said(at(1, 10), "m1", "claude-opus-5-5", opus)+said(at(1, 10), "m1", "claude-opus-5-5", opus)+line(at(1, 50))+line(at(1, 60)))
 	// A headless builder's 20 minutes and $1.
 	write("h.jsonl", `{"type":"user","entrypoint":"sdk-cli","timestamp":"`+at(1, 120)+`"}`+"\n"+said(at(1, 140), "m2", "claude-sonnet-5-5", `,"usage":{"output_tokens":100000}`))
-	// 30 minutes, a gap of exactly the limit, and $2 of input and cache read, 40 days back.
+	// 30 minutes, a gap of exactly the limit, and $2 of input and cache read, 40 days back: counted nowhere.
 	write("b.jsonl", line(at(40, 0))+said(at(40, 30), "m3", "claude-fable-5-1", `,"usage":{"input_tokens":100000,"cache_read_input_tokens":1000000}`))
 	// A subagent's cache writes, $0.33 (half cached for an hour), with its session.
 	write("a/subagents/s.jsonl", said(at(1, 0), "m4", "claude-haiku-5-5", `,"usage":{"cache_creation_input_tokens":2000000,"cache_creation":{"ephemeral_1h_input_tokens":1000000}}`)+line(at(1, 0)))
@@ -75,14 +76,14 @@ func TestValuePerHour(t *testing.T) {
 	want := measure{
 		name:   "throughput, dk's attention and cost",
 		now:    "2 beads closed (0.5 a week) in 0.7 session hours, 3.00 an hour, and 0.376 a notional dollar ($5.33 notional, $2.66 a closed bead) in the last 30 days",
-		before: "1 beads closed (0.2 a week) in 0.5 session hours, 2.00 an hour, and 0.500 a notional dollar ($2.00 notional, $2.00 a closed bead) in the 30 before",
-		note:   "1 unreadable transcripts skipped; 1 headless sessions counted in their window, as no transcript names the session that started one",
+		before: "no earlier reading",
+		note:   "1 unreadable transcripts skipped; 1 headless sessions counted, as no transcript names the session that started one",
 	}
-	if got := valueMeasure(readSessions(folder, now), closed, now); withoutReadings(got) != want {
+	if got := valueMeasure(readSessions(folder, now), closed, nil, now); withoutReadings(got) != want {
 		t.Errorf("valueMeasure =\n%+v\nwant\n%+v", got, want)
 	}
 	write("c.jsonl", line(at(3, 0))+said(at(3, 12), "n2", "claude-x-9", opus))
-	got := valueMeasure(readSessions(folder, now), closed, now)
+	got := valueMeasure(readSessions(folder, now), closed, nil, now)
 	if got.now != "2 beads closed (0.5 a week) in 0.9 session hours, 2.31 an hour, and 0.376 a notional dollar ($5.33 notional, $2.66 a closed bead) in the last 30 days" {
 		t.Errorf("with no price, now = %q", got.now)
 	}
@@ -90,7 +91,7 @@ func TestValuePerHour(t *testing.T) {
 		t.Errorf("with no price, note = %q", got.note)
 	}
 	write("d.jsonl", said(at(3, 6), "n1", "claude-opus-5-5", ""))
-	got = valueMeasure(readSessions(folder, now), closed, now)
+	got = valueMeasure(readSessions(folder, now), closed, nil, now)
 	if got.now != "2 beads closed (0.5 a week) in 0.9 session hours, 2.31 an hour in the last 30 days" {
 		t.Errorf("with no usage, now = %q", got.now)
 	}
@@ -99,7 +100,7 @@ func TestValuePerHour(t *testing.T) {
 	}
 }
 
-// dk's replies in each 30-day window, and the share that only confirmed a
+// dk's replies in the last 30 days, and the share that only confirmed a
 // recommendation: a turn he typed and an AskUserQuestion answer are
 // replies; "yes" after text ending in ? or saying it recommends, or the
 // (Recommended) option, only confirms; a longer reply, another option, or a
@@ -155,43 +156,43 @@ func TestUnneededAsks(t *testing.T) {
 		`{"type":"attachment","timestamp":"`+at(7)+`","attachment":{"type":"queued_command","prompt":"<task-notification>done</task-notification>","origin":{"kind":"task-notification"}}}`+"\n"+
 		askQ(5, "t5")+`{"type":"user","timestamp":"`+at(5)+`","message":{"role":"user","content":[{"tool_use_id":"t5","type":"tool_result","content":"[Request interrupted by user for tool use]"}]}}`+"\n"+dk(5, "use B instead, and rename it"))
 	must(t, os.Mkdir(filepath.Join(folder, "z.jsonl"), 0o755))
-	// 40 days back, a charter: 2 replies, none counted.
-	write("b.jsonl", `{"type":"assistant","timestamp":"`+at(40)+`","message":{"id":"s","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"s","name":"Skill","input":{"skill":"sdlc:charter"}}]}}`+"\n"+
-		said(40, "Is that the goal?")+dk(40, "yes")+askQ(41, "t3")+answer(41, "t3", "A (Recommended)"))
-	// A triage typed as a command, 45 days back: 1 reply, not counted.
-	write("c.jsonl", dk(45, "<command-name>/sdlc:triage</command-name>")+said(45, "Merge it?")+dk(45, "approve"))
-	// The retired name, typed as a command in an old session, 46 days back: 1 reply, not counted.
-	write("d.jsonl", dk(46, "<command-name>/sdlc:brief</command-name>")+said(46, "Is that the goal?")+dk(46, "yes"))
-	// A charter run through help, which reads its SKILL.md, 47 days back: 1 reply, not counted.
-	write("e.jsonl", `{"type":"assistant","timestamp":"`+at(47)+`","message":{"id":"h","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"h","name":"Skill","input":{"skill":"sdlc:help"}},{"type":"tool_use","id":"r","name":"Read","input":{"file_path":"/p/sdlc/skills/charter/SKILL.md"}}]}}`+"\n"+
-		said(47, "Is that the goal?")+dk(47, "yes"))
-	// The same with help typed as a command, 48 days back: 1 reply, not counted.
-	write("f.jsonl", dk(48, "<command-name>/sdlc:help</command-name>")+
-		`{"type":"assistant","timestamp":"`+at(48)+`","message":{"id":"r","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"r","name":"Read","input":{"file_path":"/p/sdlc/skills/triage/SKILL.md"}}]}}`+"\n"+
-		said(48, "Is that the goal?")+dk(48, "yes"))
-	// A tool result that quotes the help command is not help, 49 days back: 1 reply, counted.
-	write("g.jsonl", `{"type":"user","timestamp":"`+at(49)+`","message":{"role":"user","content":[{"tool_use_id":"q","type":"tool_result","content":"<command-name>/sdlc:help</command-name>"}]}}`+"\n"+
-		`{"type":"assistant","timestamp":"`+at(49)+`","message":{"id":"r","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"r","name":"Read","input":{"file_path":"/p/sdlc/skills/charter/SKILL.md"}}]}}`+"\n"+
-		said(49, "Is that the goal?")+dk(49, "yes"))
+	// 10 days back, a charter: 2 replies, none counted.
+	write("b.jsonl", `{"type":"assistant","timestamp":"`+at(10)+`","message":{"id":"s","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"s","name":"Skill","input":{"skill":"sdlc:charter"}}]}}`+"\n"+
+		said(10, "Is that the goal?")+dk(10, "yes")+askQ(11, "t3")+answer(11, "t3", "A (Recommended)"))
+	// A triage typed as a command, 15 days back: 1 reply, not counted.
+	write("c.jsonl", dk(15, "<command-name>/sdlc:triage</command-name>")+said(15, "Merge it?")+dk(15, "approve"))
+	// The retired name, typed as a command in an old session, 16 days back: 1 reply, not counted.
+	write("d.jsonl", dk(16, "<command-name>/sdlc:brief</command-name>")+said(16, "Is that the goal?")+dk(16, "yes"))
+	// A charter run through help, which reads its SKILL.md, 17 days back: 1 reply, not counted.
+	write("e.jsonl", `{"type":"assistant","timestamp":"`+at(17)+`","message":{"id":"h","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"h","name":"Skill","input":{"skill":"sdlc:help"}},{"type":"tool_use","id":"r","name":"Read","input":{"file_path":"/p/sdlc/skills/charter/SKILL.md"}}]}}`+"\n"+
+		said(17, "Is that the goal?")+dk(17, "yes"))
+	// The same with help typed as a command, 18 days back: 1 reply, not counted.
+	write("f.jsonl", dk(18, "<command-name>/sdlc:help</command-name>")+
+		`{"type":"assistant","timestamp":"`+at(18)+`","message":{"id":"r","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"r","name":"Read","input":{"file_path":"/p/sdlc/skills/triage/SKILL.md"}}]}}`+"\n"+
+		said(18, "Is that the goal?")+dk(18, "yes"))
+	// A tool result that quotes the help command is not help, 19 days back: 1 reply, counted.
+	write("g.jsonl", `{"type":"user","timestamp":"`+at(19)+`","message":{"role":"user","content":[{"tool_use_id":"q","type":"tool_result","content":"<command-name>/sdlc:help</command-name>"}]}}`+"\n"+
+		`{"type":"assistant","timestamp":"`+at(19)+`","message":{"id":"r","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"r","name":"Read","input":{"file_path":"/p/sdlc/skills/charter/SKILL.md"}}]}}`+"\n"+
+		said(19, "Is that the goal?")+dk(19, "yes"))
 	// No dk: a headless session and a subagent's.
 	write("h.jsonl", `{"type":"user","entrypoint":"sdk-cli","timestamp":"`+at(1)+`"}`+"\n"+said(1, "Ok?")+dk(1, "yes"))
 	write("a/subagents/s.jsonl", said(1, "Ok?")+dk(1, "yes"))
 	want := measure{
 		name:   "dk's attention: replies that only confirmed",
-		now:    "8 of 17 replies only confirmed a recommendation (47%) in the last 30 days",
-		before: "1 of 7 replies only confirmed a recommendation (14%) in the 30 before",
+		now:    "9 of 24 replies only confirmed a recommendation (37%) in the last 30 days",
+		before: "no earlier reading",
 		note:   "1 unreadable transcripts skipped",
 	}
-	if got := asksMeasure(readSessions(folder, now), now); withoutReadings(got) != want {
+	if got := asksMeasure(readSessions(folder, now), nil, now); withoutReadings(got) != want {
 		t.Errorf("asksMeasure =\n%+v\nwant\n%+v", got, want)
 	}
 	empty := t.TempDir()
 	must(t, os.Mkdir(filepath.Join(empty, "z.jsonl"), 0o755))
-	if got := asksMeasure(readSessions(empty, now), now).none; got != "no reply of dk's in the last 60 days; 1 unreadable transcripts skipped" {
+	if got := asksMeasure(readSessions(empty, now), nil, now).none; got != "no reply of dk's in the last 30 days; 1 unreadable transcripts skipped" {
 		t.Errorf("with only an unreadable transcript, none = %q", got)
 	}
-	line := starLines(asksMeasure(readSessions(folder, now), now))
-	if !strings.Contains(line, "North Star, dk's attention: replies that only confirmed: 8 of 17 replies only confirmed a recommendation (47%) in the last 30 days; 1 of 7 replies only confirmed a recommendation (14%) in the 30 before; 1 unreadable transcripts skipped\n") || strings.Contains(line, "Ship it") || strings.Contains(line, "Which") || strings.Contains(line, "recommend the") {
+	line := starLines(asksMeasure(readSessions(folder, now), nil, now))
+	if !strings.Contains(line, "North Star, dk's attention: replies that only confirmed: 9 of 24 replies only confirmed a recommendation (37%) in the last 30 days; 1 unreadable transcripts skipped; no earlier reading\n") || strings.Contains(line, "Ship it") || strings.Contains(line, "Which") || strings.Contains(line, "recommend the") {
 		t.Errorf("starLines asks line:\n%s", line)
 	}
 }

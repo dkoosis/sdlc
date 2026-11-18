@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -84,7 +85,8 @@ func outcomes(ctx context.Context, readings bool) (string, error) {
 		return "", err
 	}
 	ss := readSessions(transcripts(os.Getenv("HOME"), dir), now)
-	value, asks, size := valueMeasure(ss, closed, now), asksMeasure(ss, now), sizeMeasure(ctx, now)
+	earlier := keptReadings(ctx)
+	value, asks, size := valueMeasure(ss, closed, earlier, now), asksMeasure(ss, earlier, now), sizeMeasure(ctx, now)
 	if readings {
 		vs, as, zs := value.unread(), asks.unread(), size.unread()
 		minutes := starReading{name: "dk's attention: minutes per closed bead", why: "no reader", direction: dirDown, source: "none"}
@@ -98,6 +100,18 @@ func outcomes(ctx context.Context, readings bool) (string, error) {
 		size,
 	))
 	return b.String(), nil
+}
+
+// keptReadings is the readings sdlc health kept in its ledger for this
+// repo, by its main checkout's path, as health names it; none when the
+// ledger cannot be read.
+func keptReadings(ctx context.Context) []ledgerReading {
+	common, err := commonDir(ctx)
+	if err != nil {
+		return nil
+	}
+	ledger, _ := readLedger()
+	return ledger[realDir(filepath.Dir(common))]
 }
 
 // prLines is a line for each PR: its rating level and

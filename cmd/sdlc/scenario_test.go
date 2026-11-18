@@ -6060,7 +6060,7 @@ func TestNorthstarReadings(t *testing.T) {
 	t.Run("read", func(t *testing.T) { readAll(t, readings, directions) })
 	t.Run("no data", func(t *testing.T) {
 		for i, f := range readings(newWorld(t)) { // each reader has no data, and says why
-			why := map[int]string{0: "no session time in the last 60 days", 2: "no reply of dk's in the last 60 days", 3: "no session time in the last 60 days", 4: "no merged PR"}[i]
+			why := map[int]string{0: "no session time in the last 30 days", 2: "no reply of dk's in the last 30 days", 3: "no session time in the last 30 days", 4: "no merged PR"}[i]
 			if f[2] != directions[i] || i != 1 && i < 5 && f[1] != "not read: "+why || i >= 5 && !strings.HasPrefix(f[1], "not read: ") {
 				t.Errorf("with no data, %q: want not read: %s, direction %s", f, why, directions[i])
 			}
