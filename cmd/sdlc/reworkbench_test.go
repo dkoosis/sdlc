@@ -200,3 +200,37 @@ func TestEscapedLines(t *testing.T) {
 		t.Errorf("escapedLines = %v, want a.go [4 6]", got)
 	}
 }
+
+// A bench given less time than one review takes, by health's BENCH_LIMIT,
+// starts no review: each case is skipped, so the run ends inside its limit.
+func TestReworkBenchLimit(t *testing.T) {
+	w := newWorld(t)
+	writeCases(w, false, 10, newFile, map[string][]int{"a.go": {3}})
+	out, code := reworkRun(w, "STATE="+fakeSetup(w, "names", "a.go:3"), "BENCH_LIMIT=5m")
+	if code != 1 || !strings.Contains(out, "skipped: no time was left for its review, in the bench's 5m0s") || !strings.Contains(out, "rework bench: 0 cases ran, 10 skipped") {
+		t.Errorf("BENCH_LIMIT=5m: exit %d\n%s", code, out)
+	}
+}
+
+// mergeDiff's patch of a merge that adds a binary file applies to its parent.
+func TestMergeDiffBinary(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("GIT_CONFIG_GLOBAL", gitConfig)
+	git := func(args ...string) string {
+		out, err := command(t.Context(), "git", args...)
+		must(t, err)
+		return out
+	}
+	git("init", "-q", "-b", "main")
+	git("commit", "-q", "--allow-empty", "-m", "base")
+	must(t, os.WriteFile("a.png", []byte{0x89, 'P', 'N', 'G', 0, 1, 2, 0, 3}, 0o644))
+	git("add", "-A")
+	git("commit", "-q", "-m", "feat: a png (#1)")
+	diff, err := mergeDiff(t.Context(), git("rev-parse", "HEAD"))
+	must(t, err)
+	git("checkout", "-q", "--detach", "HEAD^")
+	must(t, os.WriteFile(".git/case.diff", []byte(diff), 0o600))
+	if _, err := command(t.Context(), "git", "apply", "--index", ".git/case.diff"); err != nil {
+		t.Errorf("the patch does not apply: %v\n%s", err, diff)
+	}
+}

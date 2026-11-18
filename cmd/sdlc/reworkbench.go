@@ -34,6 +34,9 @@ const excessFinding = 0.02
 // benchCap is the most cases one score replays: each costs a review.
 const benchCap = 30
 
+// replayWait is the longest one replay's review may take.
+var replayWait = reviewWait + time.Minute
+
 // benchFloor is the fewest cases that must run for a score to be read.
 const benchFloor = 10
 
@@ -84,7 +87,11 @@ func (b ReworkBench) run(ctx context.Context, out io.Writer) int {
 	if os.Getenv("HELD") != "" {
 		dir = heldDir()
 	}
-	said, ok := scoreCases(ctx, dir, setup)
+	limit, err := time.ParseDuration(os.Getenv("BENCH_LIMIT"))
+	if err != nil {
+		limit = 30 * time.Minute // health's default --bench-limit
+	}
+	said, ok := scoreCases(ctx, dir, setup, limit)
 	if write(out, said) != nil || !ok {
 		return 1
 	}
@@ -103,7 +110,10 @@ func exitOf(err error) int {
 // review of the setup in the folder setup, and is a line for each case,
 // a summary and the score, the last line, alone; with fewer than
 // benchFloor cases run it is the reason in place of a score, and false.
-func scoreCases(ctx context.Context, dir, setup string) (string, bool) {
+// It finds its score inside limit, the time health gives a bench (its
+// BENCH_LIMIT): a case whose review could run past it is skipped unstarted.
+func scoreCases(ctx context.Context, dir, setup string, limit time.Duration) (string, bool) {
+	last := time.Now().Add(limit - replayWait - time.Minute) // the last start whose review ends with a minute to spare
 	cases, unread := readCases(dir)
 	slices.SortFunc(cases, func(a, b reworkCase) int {
 		return cmp.Or(b.At.Compare(a.At), strings.Compare(a.Repo, b.Repo), cmp.Compare(b.Fix, a.Fix), cmp.Compare(b.PR, a.PR))
@@ -117,6 +127,10 @@ func scoreCases(ctx context.Context, dir, setup string) (string, bool) {
 	}
 	rs := make([]replay, len(cases))
 	_ = inParallel(len(cases), func(i int) error {
+		if time.Now().After(last) {
+			rs[i].skipped = "no time was left for its review, in the bench's " + limit.String()
+			return nil
+		}
 		found, n, err := replayCase(ctx, cases[i], setup)
 		rs[i] = replay{found, n, ""}
 		if err != nil {
@@ -208,7 +222,7 @@ func replayCase(ctx context.Context, c reworkCase, setup string) (bool, int, err
 	if _, err := commandIn(ctx, tree, "git", "-c", "user.name=sdlc", "-c", "user.email=sdlc@localhost", "commit", "-q", "--no-verify", "-m", fmt.Sprintf("case #%d", c.PR)); err != nil {
 		return false, 0, errors.New("its diff cannot be committed")
 	}
-	run, cancel := context.WithTimeout(ctx, reviewWait+time.Minute)
+	run, cancel := context.WithTimeout(ctx, replayWait)
 	defer cancel()
 	cmd := exec.CommandContext(run, filepath.Join(setup, "bin", "sdlc"), "review", "--base", c.Base) //nolint:gosec // the setup scored is the one health names, as its readings name the command
 	cmd.Dir, cmd.WaitDelay = tree, time.Second
@@ -322,14 +336,25 @@ func repoCases(ctx context.Context, dir string) ([]reworkCase, error) {
 		if len(lines) == 0 {
 			continue
 		}
-		raw, err := exec.CommandContext(ctx, "git", "diff", prAt+"^", prAt).Output() //nolint:gosec // git and its flags are fixed; the commit is a hash from git log. Untrimmed: a patch's last context line may be a blank one
+		diff, err := mergeDiff(ctx, prAt)
 		if err != nil {
-			return nil, fmt.Errorf("git diff %s: %w", prAt, err)
+			return nil, err
 		}
-		diff := string(raw)
 		cs = append(cs, reworkCase{Repo: dir, PR: e.pr, Fix: e.fix, At: mergedAt[e.fix], Base: prAt + "^", Diff: diff, Lines: lines})
 	}
 	return cs, nil
+}
+
+// mergeDiff is the patch the merge commit at made on its first parent, as
+// git apply reads it: binary files whole, and neither a user's external
+// diff nor color in it. Untrimmed: a patch's last context line may be a
+// blank one.
+func mergeDiff(ctx context.Context, at string) (string, error) {
+	raw, err := exec.CommandContext(ctx, "git", "diff", "--binary", "--no-ext-diff", "--no-color", at+"^", at).Output() //nolint:gosec // git and its flags are fixed; the commit is a hash from git log
+	if err != nil {
+		return "", fmt.Errorf("git diff %s: %w", at, err)
+	}
+	return string(raw), nil
 }
 
 // blameHeader finds each line's header in git blame --porcelain: the
