@@ -199,7 +199,7 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 		s := &scores[k]
 		tree := filepath.Join(dir, ".claude", "worktrees", v.branch)
 		switch {
-		case v.state != vBuilt:
+		case v.state != vBuilt && !strings.HasPrefix(v.state, vBuilt+" #"):
 			s.why = "unscored: its builder did not finish"
 			if why, ok := strings.CutPrefix(v.state, "failed: "); ok {
 				s.why = "unscored: its builder failed: " + why
@@ -274,8 +274,9 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 	shipped, unshipped := "", ""
 	if win >= 0 {
 		v := &r.variants[win]
-		shipped, err = h.shipWinner(ctx, dir, byID[v.bead], v.branch, r, scores[win], ctl)
-		if err != nil {
+		if pr, ok := strings.CutPrefix(v.state, vBuilt+" "); ok {
+			shipped = pr // an earlier run shipped it, and its PR may have merged since
+		} else if shipped, err = h.shipWinner(ctx, dir, byID[v.bead], v.branch, r, scores[win], ctl); err != nil {
 			unshipped = err.Error()
 		}
 	}
@@ -283,12 +284,16 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 	text := measurement(start, *r, b, byID, scores, ctl, win, shipped, unshipped)
 	if _, err := commandIn(ctx, dir, "bd", "comments", "add", r.epic, text); err != nil {
 		// the row is left as it was, every variant built, so next week's run
-		// scores them again; a winner shipped now ships again to its open PR
-		said := ""
-		if shipped != "" {
-			said = fmt.Sprintf(" %s shipped as %s.", letter(win), shipped)
+		// scores them again; a winner shipped now keeps its PR
+		line := notScored("its measurement was not written, so no variant is deleted: " + err.Error())
+		if shipped != "" { // kept, so the next run does not ship it again
+			r.variants[win].state = vBuilt + " " + shipped
+			line += fmt.Sprintf(" %s shipped as %s.", letter(win), shipped)
+			if err := writeTournaments(rows); err != nil {
+				line += " Its row was not written: " + err.Error() + "."
+			}
 		}
-		return notScored("its measurement was not written, so no variant is deleted: "+err.Error()) + said
+		return line
 	}
 	for k := range r.variants {
 		v := &r.variants[k]

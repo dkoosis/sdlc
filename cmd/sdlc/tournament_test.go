@@ -486,13 +486,16 @@ func TestScenarioHealthScoresTournamentFailsSafe(t *testing.T) {
 						t.Errorf("%s's branch was deleted with no measurement written", title)
 					}
 				}
-				// next week's run scores it again: the winner ships again to its PR, not lost
+				// next week's run scores it again: the winner keeps its PR, is not shipped again and not lost
 				w.script("bd", `PATH=${PATH#"$WORLD/bin:"} exec bd "$@"`)
 				if out := health(); !strings.Contains(out, " won, 0.74 against the control's 0.66; shipped #1052.\n") {
 					t.Errorf("the rescore did not ship the winner:\n%s", out)
 				}
 				if b := vs["variant 2"]; w.must(app, "git", "branch", "--list", branchName(b)) == "" {
 					t.Error("the rescore deleted the winner's branch")
+				}
+				if ships := readLines(w.dir + "/ships"); len(ships) != 1 {
+					t.Errorf("the winner shipped again: %v", ships)
 				}
 				return
 			}
