@@ -24,14 +24,16 @@ func TestPickBeadStandalone(t *testing.T) {
 	blocked := bead{ID: "e.1", Status: "open", Labels: []string{"needs-dk"}}
 	alone := bead{ID: "s-1", Title: "alone", Status: "open"}
 	inPR := bead{ID: "s-2", Title: "shipped", Status: "open"}
+	away := bead{ID: "s-3", Title: "shipped there", Status: "open"}
 	st := state{open: []bead{blocked}}
-	prs := []pr{{Number: 7, Title: "s-2 shipped"}}
+	prs := []pr{{Number: 7, Title: "s-2 shipped"}, {Number: 4, Title: "s-3 shipped", URL: "https://github.com/o/other/pull/4", Elsewhere: true}}
 	got, ok, _ := pickBead(st, []bead{inPR, alone}, prs, nil, nil)
 	if !ok || got.ID != "s-1" {
 		t.Fatalf("got %q %v, want s-1", got.ID, ok)
 	}
-	_, ok, skipped := pickBead(st, []bead{inPR, alone}, prs, map[string]bool{"s-1": true}, nil)
-	want := []item{{Kind: "bead", ID: "e.1", Outcome: "left", Why: "waits on dk"}, {Kind: "bead", ID: "s-2", Title: "shipped", Outcome: "left", Why: "in PR #7"}}
+	// a PR in this repo is one awaitCI can wait on; another repo's is not
+	_, ok, skipped := pickBead(st, []bead{inPR, away, alone}, prs, map[string]bool{"s-1": true}, nil)
+	want := []item{{Kind: "bead", ID: "e.1", Outcome: "left", Why: "waits on dk"}, {Kind: "bead", ID: "s-2", Title: "shipped", Outcome: "left", Why: "in PR #7", PR: 7}, {Kind: "bead", ID: "s-3", Title: "shipped there", Outcome: "left", Why: "in PR other#4"}}
 	if ok || !slices.Equal(skipped, want) {
 		t.Errorf("got %v %+v, want %+v", ok, skipped, want)
 	}

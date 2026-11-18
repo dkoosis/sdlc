@@ -57,11 +57,10 @@ func closeMergedBeads(ctx context.Context, id string) ([]string, error) {
 	if id != "" { // another epic's PRs and beads are its own sweep's
 		// scope walks closed beads too: an open bead under a closed one, as
 		// triage's split leaves, is still the epic's
-		all, err := allBeads(ctx)
+		_, in, err := scope(ctx, id)
 		if err != nil {
 			return nil, err
 		}
-		in := inScope(all, id)
 		open = slices.DeleteFunc(open, func(b bead) bool { return !in[b.ID] })
 		merged = slices.DeleteFunc(merged, func(p pr) bool {
 			return !slices.ContainsFunc(closes(p.Body), func(c string) bool { return in[c] })
@@ -88,11 +87,19 @@ func closeMergedBeads(ctx context.Context, id string) ([]string, error) {
 // from this repo's PRs alone, since few beads ship from another repo; any
 // other failure of that read stops it.
 func sweepBead(ctx context.Context, out io.Writer, tried map[string]bool, id string) (b bead, ok bool, skipped []item, err error) {
-	bs, err := readBeads(ctx)
-	if err != nil {
+	var bs beads
+	var rerr error
+	read := make(chan struct{})
+	go func() { // side by side, as readBeads reads them
+		rerr = bdJSON(ctx, &bs.ready, "ready", "--limit", "0")
+		close(read)
+	}()
+	all, in, err := scope(ctx, id)
+	<-read
+	if err := errors.Join(err, rerr); err != nil {
 		return bead{}, false, nil, err
 	}
-	in := inScope(bs.all, id)
+	bs.all = all
 	if id != "" {
 		bs.ready = slices.DeleteFunc(bs.ready, func(b bead) bool { return !in[b.ID] })
 	}
@@ -132,6 +139,17 @@ func sweepBead(ctx context.Context, out io.Writer, tried map[string]bool, id str
 	}
 	b, ok, skipped = pickBead(st, bs.ready, prs, tried, bs.all)
 	return b, ok, skipped, nil
+}
+
+// scope is every bead and those a sweep of id works on (inScope), or bd's
+// error. It reads bd each time, since a pass closes and splits beads; every
+// part of the sweep that asks which beads it covers asks here.
+func scope(ctx context.Context, id string) ([]bead, map[string]bool, error) {
+	all, err := allBeads(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return all, inScope(all, id), nil
 }
 
 // inScope is the beads a sweep of id works on: id itself and, for an
@@ -258,10 +276,13 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 			continue
 		}
 		seen[b.ID] = true
-		why := "blocked"
+		why, num := "blocked", 0
 		switch bp := prFor(prs, b.ID); {
 		case bp != nil:
 			why = "in PR " + bp.ref()
+			if !bp.Elsewhere {
+				num = bp.Number // awaitCI waits on a PR in this repo alone
+			}
 		case needsDK(*b):
 			why = "waits on dk"
 		case st.heldElsewhere(*b):
@@ -277,7 +298,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 		case b.Type == typeEpic:
 			why = "an epic; its beads are the work"
 		}
-		skipped = append(skipped, item{Kind: "bead", ID: b.ID, Title: b.Title, Outcome: "left", Why: why})
+		skipped = append(skipped, item{Kind: "bead", ID: b.ID, Title: b.Title, Outcome: "left", Why: why, PR: num})
 	}
 	return bead{}, false, skipped
 }
