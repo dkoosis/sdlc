@@ -42,6 +42,7 @@ type bead struct {
 	Parent      string   `json:"parent"`
 	CreatedAt   string   `json:"created_at"`
 	ClosedAt    string   `json:"closed_at"`
+	CloseReason string   `json:"close_reason"`
 	UpdatedAt   string   `json:"updated_at"`
 	DeferUntil  string   `json:"defer_until"`
 }
