@@ -138,7 +138,7 @@ func (h Health) tournament(ctx context.Context, dir string, w *worstReading, sta
 		}
 		return fmt.Sprintf("North Star: no tournament: %s on %s is still running.", r.epic, r.measure)
 	}
-	if !benched {
+	if w == nil || !benched {
 		return ""
 	}
 	measure := w.fields[0]
