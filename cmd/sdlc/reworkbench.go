@@ -296,7 +296,10 @@ func repoCases(ctx context.Context, dir string) ([]reworkCase, error) {
 	if err != nil {
 		return nil, err
 	}
-	merges := map[int]string{}
+	merges, mergedAt := map[int]string{}, map[int]time.Time{}
+	for i := range all {
+		mergedAt[all[i].Number] = all[i].MergedAt
+	}
 	for line := range strings.Lines(log) {
 		hash, subject, _ := strings.Cut(strings.TrimSpace(line), " ")
 		if m := mergedAs.FindStringSubmatch(subject); m != nil {
@@ -321,11 +324,7 @@ func repoCases(ctx context.Context, dir string) ([]reworkCase, error) {
 		if err != nil {
 			return nil, err
 		}
-		var at time.Time
-		if i := slices.IndexFunc(all, func(p pr) bool { return p.Number == e.fix }); i >= 0 {
-			at = all[i].MergedAt
-		}
-		cs = append(cs, reworkCase{Repo: dir, PR: e.pr, Fix: e.fix, At: at, Base: prAt + "^", Diff: diff, Lines: lines})
+		cs = append(cs, reworkCase{Repo: dir, PR: e.pr, Fix: e.fix, At: mergedAt[e.fix], Base: prAt + "^", Diff: diff, Lines: lines})
 	}
 	return cs, nil
 }
