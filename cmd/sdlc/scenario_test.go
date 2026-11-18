@@ -3597,7 +3597,7 @@ case "$p" in "Check epic"*) echo check >> "$WORLD/built"
 				switch {
 				case tc.late: // CI fails while the sweep waits on it
 					w.write("gh/pr-view-5-failing", failing)
-					watch = `cp "$WORLD/gh/pr-view-5-failing" "$WORLD/gh/pr-view-5"`
+					watch = `[ -f "$WORLD/failed" ] || { touch "$WORLD/failed"; cp "$WORLD/gh/pr-view-5-failing" "$WORLD/gh/pr-view-5"; }`
 				case tc.bead: // a bead's sweep reads no PR before the skip
 					w.write("gh/pr-view-5", failing)
 				default: // CI fails between the sweep's first read of #5 and the bead's skip
@@ -3621,16 +3621,13 @@ case "$p" in "Fix the failing CI"*) `+fix+`;; *) id=$(echo "$p" | sed -n 's/^Bui
 			}
 			got, err := w.sdlc("", "sweep", id)
 			if tc.unfixed || tc.bead {
-				if err != nil || !strings.HasSuffix(got, tc.want) || built(w) != "" {
+				if err != nil || !strings.HasSuffix(got, tc.want) || built(w) != "" || tc.bead && strings.Contains(got, "fixing its CI") {
 					t.Fatalf("want the sweep to stop naming #5 and why, nothing built; built %q; got %v\n%s", built(w), err, got)
 				}
 				return
 			}
 			if err != nil || !strings.Contains(got, tc.want) || !strings.HasPrefix(built(w), b+"\n") {
 				t.Fatalf("want #5's CI seen to, #5 merged and %s built; built %q; got %v\n%s", b, built(w), err, got)
-			}
-			if tc.bead && strings.Contains(got, "fixing its CI") {
-				t.Errorf("a sweep of %s fixed its sibling's PR:\n%s", b, got)
 			}
 			if wd, _ := os.ReadFile(w.dir + "/watched"); !tc.failed && string(wd) != "watched\n" {
 				t.Errorf("#5's CI was watched %q, want once", wd)
