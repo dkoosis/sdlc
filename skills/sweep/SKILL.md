@@ -15,7 +15,8 @@ line and ends with that one. Then start a Monitor on that path, at its
 longest timeout, and end the turn:
 
 ```sh
-p=<path>; n=0; i=1800; s=$(date +%s); t=$s; k=$((s+i)); g=
+p=<path>; n=0; i=1800; t=$(date +%s); k=$((t+i)); g=
+s=$(stat -f %B "$p" 2>/dev/null || stat -c %W "$p")
 while :; do
   l=$(wc -l <"$p")
   if [ "$l" -gt "$n" ]; then
@@ -48,8 +49,8 @@ and each status line to dk as it is, one line each, and nothing between.
 It exits after the `sweep exited:` line, so nothing is left running; a
 `tail -F` would watch an ended sweep until its timeout. Re-arm the Monitor
 when it expires while the sweep still runs, with `n=$(wc -l <"$p")` so it
-starts at the file's end and `s=` the first run's start, so the status line
-counts from the sweep's start. If you stop the sweep, stop the Monitor too.
+starts at the file's end. The status line counts the sweep's time from the
+output file's birth, and the 30 minutes from the loop's start. If you stop the sweep, stop the Monitor too.
 
 - `sweep ended: …`, then a line for each PR and bead it did: relay them to
   dk as they are. These are the questions left for him.

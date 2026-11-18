@@ -18,9 +18,8 @@ import (
 // interval is cut from 30 minutes to 2 seconds.
 func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
 	skill := readRepoFile(t, "skills/sweep/SKILL.md")
-	_, block, ok := strings.Cut(skill, "```sh\n")
-	block, _, _ = strings.Cut(block, "```")
-	if !ok || !strings.Contains(block, "i=1800") {
+	block := blockOf(skill)
+	if !strings.Contains(block, "i=1800") {
 		t.Fatalf("skills/sweep/SKILL.md's loop sets no 30-minute interval i=1800:\n%s", block)
 	}
 	recorded, err := os.ReadFile(filepath.Join("testdata", "sweep-output.txt"))
@@ -113,4 +112,42 @@ func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
 	if b, _ := os.ReadFile(p); !strings.Contains(string(b), "  \x1b[38;5;245mStill waiting.") {
 		t.Error("the output file lost a narration line")
 	}
+
+	// Re-armed at the end of a file that keeps growing, as the skill says
+	// when the Monitor expires, the watch's first status line is the running one.
+	q := filepath.Join(t.TempDir(), "out")
+	must(t, os.WriteFile(q, recorded, 0o644))
+	rearm := strings.Replace(strings.Replace(strings.Replace(blockOf(skill), "<path>", q, 1), "i=1800", "i=2", 1), "n=0", `n=$(wc -l <"$p")`, 1)
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel2()
+	cmd2 := exec.CommandContext(ctx2, "sh", "-c", rearm)
+	out2, err := cmd2.StdoutPipe()
+	must(t, err)
+	must(t, cmd2.Start())
+	p = q // appendLine now writes the re-armed watch's file
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for tick := time.NewTicker(300 * time.Millisecond); ; {
+			select {
+			case <-ctx2.Done():
+				return
+			case <-tick.C:
+				appendLine("  \x1b[38;5;245mStill building.\x1b[0m")
+			}
+		}
+	}()
+	first, err := bufio.NewReader(out2).ReadString('\n')
+	cancel2()
+	<-done
+	_ = cmd2.Wait()
+	if err != nil || !running.MatchString(strings.TrimSuffix(first, "\n")) {
+		t.Fatalf("the re-armed watch first printed %q (%v), want the running line", first, err)
+	}
+}
+
+func blockOf(skill string) string {
+	_, block, _ := strings.Cut(skill, "```sh\n")
+	block, _, _ = strings.Cut(block, "```")
+	return block
 }
