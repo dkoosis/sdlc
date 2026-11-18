@@ -75,8 +75,7 @@ type worstReading struct {
 // against its direction, and the readings it took. A reading it cannot take
 // appends nothing.
 func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, ledger map[string][]ledgerReading, bad map[string]int) (string, *worstReading, []ledgerReading) {
-	mk, err := os.ReadFile(filepath.Join(dir, "Makefile"))
-	if err != nil || !regexp.MustCompile(`(?m)^northstar-readings:`).Match(mk) {
+	if !hasReadings(dir) {
 		return "North Star not read: no make northstar-readings.", nil, nil
 	}
 	repo := realDir(dir)
@@ -191,8 +190,9 @@ func worstLine(now, earlier []ledgerReading, start time.Time) (string, int, stri
 const everyHolds = "North Star: every reading holds."
 
 // lastReadings is what the last health run that read a repo found (repoStar):
-// no readings, every reading holding, or the worst measure with its reading
-// 28 days before and now. The zero value is none of these.
+// no readings and no target to read them, every reading holding, or the
+// worst measure with its reading 28 days before and now. The zero value is
+// none of these.
 type lastReadings struct {
 	none, held       bool
 	worst, then, now string
@@ -204,7 +204,7 @@ func repoStar(dir string) lastReadings {
 	ledger, _ := readLedger() // a line it cannot read is health's to say
 	rows := ledger[realDir(dir)]
 	if len(rows) == 0 {
-		return lastReadings{none: true}
+		return lastReadings{none: !hasReadings(dir)} // with the target, health has yet to read it
 	}
 	var last time.Time
 	for _, r := range rows {
@@ -218,6 +218,12 @@ func repoStar(dir string) lastReadings {
 		return lastReadings{worst: now[worst].name, then: then, now: now[worst].value}
 	}
 	return lastReadings{held: line == everyHolds}
+}
+
+// hasReadings is whether the repo at dir's Makefile has make northstar-readings.
+func hasReadings(dir string) bool {
+	mk, err := os.ReadFile(filepath.Join(dir, "Makefile"))
+	return err == nil && regexp.MustCompile(`(?m)^northstar-readings:`).Match(mk)
 }
 
 // splitRun is rows' readings on the run of day last, a second reading of a
