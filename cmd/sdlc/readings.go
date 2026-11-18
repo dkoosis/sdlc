@@ -59,6 +59,9 @@ func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
 				h.say(out, start, dir, asked)
 			}
 		}
+		for _, said := range h.testBenches(ctx, dir, worst, start) {
+			h.say(out, start, dir, said)
+		}
 		if lines := h.tournament(ctx, dir, worst, start); lines != "" {
 			for line := range strings.SplitSeq(lines, "\n") {
 				h.say(out, start, dir, line)

@@ -151,6 +151,9 @@ func (h Health) tournament(ctx context.Context, dir string, w *worstReading, sta
 	if why := betBlocks(repo, measure); why != "" {
 		return fmt.Sprintf("North Star: no tournament on %s: %s.", measure, why)
 	}
+	if id := openBenchEpic(ctx, dir, measure); id != "" {
+		return fmt.Sprintf("North Star: no tournament on %s: its test bench is not yet accepted, %s.", measure, id)
+	}
 	if h.DryRun {
 		return fmt.Sprintf("North Star: would start a tournament on %s.", measure)
 	}
