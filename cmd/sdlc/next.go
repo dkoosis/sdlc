@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -20,7 +19,6 @@ type state struct {
 	benched     map[string]bool
 	red         string
 	me          string // the bd actor this session claims as (actor)
-	goLines     int    // lines of Go code in cmd/sdlc/, read only when no epic is open (starStep)
 	noStar      bool   // the repo has no North Star nug (northStar found none, or only its page's ★)
 	draft       *bead  // the open bead asking dk to weigh in on a drafted North Star (draftBead), or nil
 }
@@ -93,7 +91,7 @@ func nextStep(s state, found bool, w work) step {
 		return n
 	}
 	if !found {
-		return starStep(s.goLines)
+		return starStep()
 	}
 	return s.next()
 }
@@ -124,23 +122,9 @@ func draftStep(s state) (step, bool) {
 	return step{}, false
 }
 
-// goLook is the count of Go lines past which the banner says the code is
-// worth a look (R42). It is a signal: it stops and holds nothing.
-const goLook = 9000
-
-// starStep is the step with no epic open: the skill that picks the next goal,
-// with the Go line count beside it. Past goLook the step also says the code
-// is worth a look. Only size is read; the rework measure needs GitHub and
-// the banner stays cheap.
-func starStep(goLines int) step {
-	do := "pick the next goal"
-	switch {
-	case goLines > goLook:
-		do = fmt.Sprintf("%d lines of Go code, past %d: look at whether the code is still straightforward and well organized, and %s", goLines, goLook, do)
-	case goLines > 0: // 0 means the read failed
-		do = fmt.Sprintf("%d lines of Go code: %s", goLines, do)
-	}
-	return step{stage: stagePlan, do: do, why: "no epic is open", skill: "sdlc:epic"}
+// starStep is the step with no epic open: the skill that picks the next goal.
+func starStep() step {
+	return step{stage: stagePlan, do: "pick the next goal", why: "no epic is open", skill: "sdlc:epic"}
 }
 
 // next is the one step toward closing the epic, one exit rule per stage of

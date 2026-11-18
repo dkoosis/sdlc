@@ -194,18 +194,10 @@ esac`)
 	}
 }
 
-// With no epic open, the step is to pick the next goal. Past 9,000 lines of
-// Go code it also says the code is worth a look, and opens no epic to cut it
-// (R42).
+// With no epic open, the step is to pick the next goal, at any size of code.
 func TestStarStep(t *testing.T) {
-	if got := starStep(9400).do; got != "9400 lines of Go code, past 9000: look at whether the code is still straightforward and well organized, and pick the next goal" {
-		t.Errorf("past 9000: %q", got)
-	}
-	if got := starStep(9000).do; got != "9000 lines of Go code: pick the next goal" {
-		t.Errorf("at 9000: %q", got)
-	}
-	if got := starStep(0).do; got != "pick the next goal" {
-		t.Errorf("unread: %q", got)
+	if got := starStep().do; got != "pick the next goal" {
+		t.Errorf("got %q", got)
 	}
 }
 
