@@ -178,7 +178,9 @@ func testDirs(root string, names []string) []string {
 		for l := range strings.Lines(string(src)) {
 			if m := testFunc.FindStringSubmatch(l); len(m) > 1 && slices.Contains(names, m[1]) {
 				rel, _ := filepath.Rel(root, path)
-				dirs = append(dirs, pkgDir(rel))
+				if d := pkgDir(rel); d != "" { // a dir go test skips, as _x/, holds no package to name
+					dirs = append(dirs, d)
+				}
 				break
 			}
 		}
