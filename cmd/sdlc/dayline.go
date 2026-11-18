@@ -51,7 +51,7 @@ func (h Health) dayLine(out, errOut io.Writer) int {
 	}
 	rows, rowsErr := readTournaments()
 	for _, repo := range slices.Sorted(maps.Keys(ledger)) {
-		var now, earlier []ledgerReading
+		now, earlier := []ledgerReading{}, []ledgerReading{}
 		for _, r := range ledger[repo] {
 			switch {
 			case r.run.Equal(last):
