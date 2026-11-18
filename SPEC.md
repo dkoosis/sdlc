@@ -488,6 +488,15 @@ So that: "dk's attention": dk never finds stray loops himself.
 
 Check: `TestScenarioHealthLoops`, `TestScenarioHealthLoopsFailSafe`, `TestHealthLoopsBanner`, `TestHealthPlistRunsLoopCheckEvery15Min`.
 
+**R60.** Before each tool call, `sdlc --hook delegate` (a PreToolUse hook in `hooks/hooks.json`) MUST tell a lead session on Fable that has made eight or more tool calls since dk's last prompt, none of them an Agent call, once a turn: "You run on Fable, the costliest model, and made 8 tool calls this turn without an Agent call. If more than two calls remain, hand them to a background agent: Sonnet for mechanical work, opus for prose, design and nug edits." with its count of calls in place of 8 (source: dk, 2026-11-18: "don't burn Fable tokens for routine work"; sdlc-6q05):
+
+- The lead's model is that of its last assistant entry. A turn starts at dk's prompt; a task-notification, another session's message or a compaction's summary does not start one. A subagent's entries, and a call a subagent makes, count for nothing.
+- It never blocks a call: on a missing or unreadable transcript, a bad line or any error it prints nothing and exits 0.
+
+So that: "cost": routine chores run on Sonnet or opus, not on Fable, where the prose rule alone did not hold.
+
+Check: `TestDelegateHook`, `TestDelegateHookOnRecordedTurn`, `TestDelegateHookInstalled`.
+
 
 **R30.** `sdlc --outcomes` MUST count as a fix every merged PR whose title's type is fix, as well as one that closes a bug bead, and blame it on the merged PRs that touched its lines within 30 days before it.
 

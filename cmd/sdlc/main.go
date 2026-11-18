@@ -38,6 +38,7 @@ type CLI struct {
 	Sweep    Sweep            `cmd:"" help:"Work while dk is away: merge each open PR that merge allows, ask the bot the routing table names, build the beads the banner would name, one at a time, and say what was done, one line each."`
 	Health   Health           `cmd:"" help:"Review each repo whose main changed: for each git repo under --root/*/* with --lines code lines changed in --days, run lintbrush's test-altitude, test-effectiveness and bug-audit pass 1 on the packages that changed, and arete once per 28 days, and file each real finding as a bead under the repo's health epic. One line a repo, also kept for sdlc status."`
 	Digest   Digest           `cmd:"" hidden:"" help:"File the week's digest of rule changes in dk's review queue, when one is due; a session start runs it."`
+	Delegate Delegate         `cmd:"" hidden:"" help:"As --hook delegate, before each tool call: tell a Fable lead with eight tool calls this turn and no Agent call to hand the rest to a background agent."`
 	Version  kong.VersionFlag `help:"Print the version and exit."`
 	Hook     bool             `help:"Print the report as SessionStart hook JSON."`
 	Outcomes bool             `help:"Print whether changes hold, review is worth its cost and dk's attention is spent well: rework on the last 50 merged PRs, each reviewer's findings and escapes, and each North Star measure over the last 30 days and the 30 before."`
@@ -75,6 +76,8 @@ func main() {
 		err = cli.Health.run(ctx, out)
 	case "digest":
 		err = cli.Digest.run(ctx, out)
+	case "delegate":
+		_ = cli.Delegate.run(os.Stdin, out) // a hook that never blocks a call: a failed write exits 0 too
 	default:
 		err = run(ctx, cli, out)
 	}
