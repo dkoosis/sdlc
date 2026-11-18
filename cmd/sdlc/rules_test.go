@@ -28,7 +28,7 @@ func TestRuleEdits(t *testing.T) {
 			[]ruleEdit{{"SPEC.md", "+- one", 10}, {"SPEC.md", "+- two", 11}, {"AGENTS.md", "-- old", 2}, {"AGENTS.md", "+- new", 2}}},
 		{"a removed and a changed SPEC.md bullet", "--- a/SPEC.md\n+++ b/SPEC.md\n@@ -12 +11,0 @@\n-- Unless red.\n@@ -20 +19 @@\n-- old bullet\n+- new bullet\n", []ruleEdit{{"SPEC.md", "-- Unless red.", 12}, {"SPEC.md", "-- old bullet", 20}, {"SPEC.md", "+- new bullet", 19}}},
 		{"a deleted file counts under its old path", "--- a/AGENTS.md\n+++ /dev/null\n@@ -1 +0,0 @@\n-- gone\n", []ruleEdit{{"AGENTS.md", "-- gone", 1}}},
-		{"git's own header lines count nowhere", "diff --git a/SPEC.md b/SPEC.md\nindex 1..2 100644\n--- a/SPEC.md\n+++ b/SPEC.md\n@@ -2,0 +3 @@\n+- a\n+- b\n", []ruleEdit{{"SPEC.md", "+- a", 3}, {"SPEC.md", "+- b", 4}}},
+		{"git's own header lines count nowhere", "diff --git a/SPEC.md b/SPEC.md\nindex 1..2 100644\n--- a/SPEC.md\n+++ b/SPEC.md\n@@ -2,0 +3,2 @@\n+- a\n+- b\n", []ruleEdit{{"SPEC.md", "+- a", 3}, {"SPEC.md", "+- b", 4}}},
 		{"another file, prose and a rule outside SPEC.md", "--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-- a\n+- b\n--- a/AGENTS.md\n+++ b/AGENTS.md\n@@ -5 +5 @@\n-**R1.** x\n+plain\n", nil},
 	} {
 		if got := ruleEdits(c.diff); !slices.Equal(got, c.want) {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,7 +14,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -51,37 +51,16 @@ type ruleEdit struct {
 // and AGENTS.md's bullets. A deleted file's lines count under its old path:
 // "+++ /dev/null" names none.
 func ruleEdits(diff string) []ruleEdit {
-	var file string
 	var edits []ruleEdit
-	old, at := 0, 0
-	for line := range strings.Lines(diff) {
-		switch {
-		case strings.HasPrefix(line, "--- a/"), strings.HasPrefix(line, "+++ b/"):
-			file = strings.TrimSpace(line[len("--- a/"):])
-		case strings.HasPrefix(line, "@@"):
-			// "@@ -a,b +c,d @@": the hunk's removed lines start at a, its added at c
-			var minus, plus string
-			_, _ = fmt.Sscanf(line, "@@ -%s +%s", &minus, &plus)
-			minus, _, _ = strings.Cut(minus, ",")
-			plus, _, _ = strings.Cut(plus, ",")
-			old, _ = strconv.Atoi(minus)
-			at, _ = strconv.Atoi(plus)
-		case strings.HasPrefix(line, "---"), strings.HasPrefix(line, "+++"):
-		default:
-			n := at
-			if line[0] == '-' {
-				n = old
-			}
-			if file == "SPEC.md" && ruleLine.MatchString(line) ||
-				(file == "SPEC.md" || file == "AGENTS.md") && (strings.HasPrefix(line, "+- ") || strings.HasPrefix(line, "-- ")) {
-				edits = append(edits, ruleEdit{file, strings.TrimRight(line, "\n"), n})
-			}
-			if line[0] == '+' {
-				at++
-			}
-			if line[0] == '-' {
-				old++
-			}
+	for d := range diffLines(diff) {
+		file, at := cmp.Or(d.newPath, d.oldPath), d.new
+		if d.sign == '-' {
+			at = d.old
+		}
+		line := string(d.sign) + d.text
+		if d.sign != ' ' && (file == "SPEC.md" && ruleLine.MatchString(line) ||
+			(file == "SPEC.md" || file == "AGENTS.md") && (strings.HasPrefix(line, "+- ") || strings.HasPrefix(line, "-- "))) {
+			edits = append(edits, ruleEdit{file, line, at})
 		}
 	}
 	return edits

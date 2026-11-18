@@ -18,16 +18,16 @@ func TestChangedTestsReadsHunkLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	names := []string{"TestA", "TestB", "TestC"}
-	for _, c := range []struct{ hunk, want string }{
-		{"@@ -6,0 +7 @@ func TestA(t *testing.T) {", ""},
-		{"@@ -4 +4 @@ func TestA(t *testing.T) {", "TestA"},
-		{"@@ -10,2 +9,0 @@ func helper() {}", "TestB"},
-		{"@@ -6,2 +5,0 @@ func TestA(t *testing.T) {", ""},
-		{"@@ -9,0 +8 @@ func helper() {}", ""},
-		{"@@ -15 +15 @@ func after() {", ""},
-		{"@@ -0,0 +1,15 @@", "TestA TestB TestC"},
+	for _, c := range []struct{ hunk, lines, want string }{
+		{"@@ -6,0 +7 @@ func TestA(t *testing.T) {", "+x", ""},
+		{"@@ -4 +4 @@ func TestA(t *testing.T) {", "-x\n+y", "TestA"},
+		{"@@ -10,2 +9,0 @@ func helper() {}", "-x\n-y", "TestB"},
+		{"@@ -6,2 +5,0 @@ func TestA(t *testing.T) {", "-x\n-y", ""},
+		{"@@ -9,0 +8 @@ func helper() {}", "+x", ""},
+		{"@@ -15 +15 @@ func after() {", "-x\n+y", ""},
+		{"@@ -0,0 +1,15 @@", strings.Repeat("+x\n", 14) + "+x", "TestA TestB TestC"},
 	} {
-		got := changedTests(dir, "+++ b/x_test.go\n"+c.hunk+"\n", names)
+		got := changedTests(dir, "+++ b/x_test.go\n"+c.hunk+"\n"+c.lines+"\n", names)
 		if strings.Join(got, " ") != c.want {
 			t.Errorf("%s: got %v, want %q", c.hunk, got, c.want)
 		}
