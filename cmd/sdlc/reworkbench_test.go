@@ -73,32 +73,32 @@ func finalLine(out string) string {
 }
 
 // TestReworkBench scores review setups on fake cases of the work repo
-// (R72): ten cases whose fix changed a.go:3 and ten held back whose fix
-// changed a.go:30. A review naming a.go:3 finds every case and no held
-// one, so the worktree and HELD=1 print different numbers; one naming
-// a.go:20 finds none. Ten findings a case score below three that find the
-// same escapes. The cases live under the state folder, outside the repo,
+// (R72), lower being better, as rework is: ten cases whose fix changed
+// a.go:3 and ten held back whose fix changed a.go:30. A review naming
+// a.go:3 finds every case and no held one, so the worktree and HELD=1
+// print different numbers; one naming a.go:20 finds none. Ten findings a
+// case score worse than three that find the same escapes. The cases live under the state folder, outside the repo,
 // and no case file is in this repo's git ls-files.
 func TestReworkBench(t *testing.T) {
 	w := newWorld(t)
 	writeCases(w, false, 10, newFile, map[string][]int{"a.go": {3}})
 	writeCases(w, true, 10, newFile, map[string][]int{"a.go": {30}})
 	names := fakeSetup(w, "names", "a.go:3")
-	if out, code := reworkRun(w, "STATE="+names); code != 0 || finalLine(out) != "1.000" || !strings.Contains(out, "rework bench: 10 cases ran, 0 skipped; 10 escapes found, 10 findings") {
+	if out, code := reworkRun(w, "STATE="+names); code != 0 || finalLine(out) != "0.000" || !strings.Contains(out, "rework bench: 10 cases ran, 0 skipped; 10 escapes found, 10 findings") {
 		t.Errorf("a review naming the fix's line: exit %d\n%s", code, out)
 	}
-	if out, code := reworkRun(w, "STATE="+names, "HELD=1"); code != 0 || finalLine(out) != "0.000" {
+	if out, code := reworkRun(w, "STATE="+names, "HELD=1"); code != 0 || finalLine(out) != "1.000" {
 		t.Errorf("HELD=1, the fix's line not named: exit %d\n%s", code, out)
 	}
-	if out, code := reworkRun(w, "STATE="+fakeSetup(w, "elsewhere", "a.go:20", "main.go:3")); code != 0 || finalLine(out) != "0.000" {
+	if out, code := reworkRun(w, "STATE="+fakeSetup(w, "elsewhere", "a.go:20", "main.go:3")); code != 0 || finalLine(out) != "1.000" {
 		t.Errorf("a review naming other lines: exit %d\n%s", code, out)
 	}
 	three := fakeSetup(w, "three", "a.go:3", "a.go:1", "main.go:1")
 	ten := fakeSetup(w, "ten", "a.go:3", "a.go:1", "main.go:1", "a.go:2", "a.go:4", "a.go:5", "a.go:6", "a.go:7", "a.go:8", "a.go:9")
 	o3, _ := reworkRun(w, "STATE="+three)
 	o10, _ := reworkRun(w, "STATE="+ten)
-	if finalLine(o3) != "1.000" || finalLine(o10) != "0.860" {
-		t.Errorf("three findings a case score %s, ten %s; want 1.000 and 0.860", finalLine(o3), finalLine(o10))
+	if finalLine(o3) != "0.000" || finalLine(o10) != "0.140" { // the score falls as rework does: ten findings score worse
+		t.Errorf("three findings a case score %s, ten %s; want 0.000 and 0.140", finalLine(o3), finalLine(o10))
 	}
 	// with no STATE it scores the setup it runs in: the work repo has no bin/sdlc, so every review fails
 	if out, code := reworkRun(w); code != 1 || !strings.Contains(out, "skipped: the review failed") {
@@ -174,8 +174,8 @@ func TestReworkBenchFailsSafe(t *testing.T) {
 
 // escapedLines, the parser of git blame --porcelain behind --add, keeps
 // each line the fix changed that the blamed PR wrote, at its number in the
-// PR's merge: #2 wrote lines 4 and 5 of a.go, below #1's three; #3 changes
-// both and a line #1 wrote, so #2's escape is a.go 4 and 5.
+// PR's merge: #2 wrote lines 4 and 6 of a.go, each below one of #1's; #3
+// changes all four, so #2's escape is a.go 4 and 6, two groups of blame.
 func TestEscapedLines(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("GIT_CONFIG_GLOBAL", gitConfig)
@@ -191,12 +191,12 @@ func TestEscapedLines(t *testing.T) {
 		return git("rev-parse", "HEAD")
 	}
 	git("init", "-q", "-b", "main")
-	commit("feat: a (#1)", "package a\n\nvar x = 1\n")
-	pr := commit("feat: b (#2)", "package a\n\nvar x = 1\nvar y = 2\nvar z = 3\n")
-	fix := commit("fix: b (#3)", "package a\n\nvar x = 10\nvar y = 20\nvar z = 30\n")
+	commit("feat: a (#1)", "package a\n\nvar x = 1\nvar q = 1\n")
+	pr := commit("feat: b (#2)", "package a\n\nvar x = 1\nvar y = 2\nvar q = 1\nvar z = 3\n")
+	fix := commit("fix: b (#3)", "package a\n\nvar x = 10\nvar y = 20\nvar q = 10\nvar z = 30\n")
 	got, err := escapedLines(t.Context(), fix, pr)
 	must(t, err)
-	if !slices.Equal(got["a.go"], []int{4, 5}) || len(got) != 1 {
-		t.Errorf("escapedLines = %v, want a.go [4 5]", got)
+	if !slices.Equal(got["a.go"], []int{4, 6}) || len(got) != 1 {
+		t.Errorf("escapedLines = %v, want a.go [4 6]", got)
 	}
 }

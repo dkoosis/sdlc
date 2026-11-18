@@ -19,13 +19,15 @@ import (
 
 // ReworkBench is the rework measure's test bench (R72): past PRs with a
 // known escape, replayed through the review setup in the folder STATE names,
-// else the one it runs in, scored by the share of escapes its findings name.
+// else the one it runs in. Its score is the share of escapes its findings
+// miss, plus 0.02 a finding beyond three a case: 1 less dk's score, so it
+// falls as rework does, the direction health reads it in.
 type ReworkBench struct {
 	Add  bool   `help:"Add a case for each escape --outcomes finds in each repo under --root that runs sdlc, and that the set lacks; score nothing."`
 	Root string `default:"~/Projects/dk" type:"path" help:"Where --add looks for repos: each folder under it with .beads and .git."`
 }
 
-// excessFinding is what each finding beyond three on a case takes off the
+// excessFinding is what each finding beyond three on a case adds to the
 // score, so a review that flags everything does not win (dk's formula).
 const excessFinding = 0.02
 
@@ -135,11 +137,11 @@ func scoreCases(ctx context.Context, dir, setup string) (string, bool) {
 		}
 		ran++
 		findings += r.findings
-		v := -excessFinding * float64(max(0, r.findings-3))
+		v := 1 + excessFinding*float64(max(0, r.findings-3))
 		said := "missed"
 		if r.found {
 			found++
-			v++
+			v--
 			said = "found"
 		}
 		sum += v
@@ -197,7 +199,7 @@ func replayCase(ctx context.Context, c reworkCase, setup string) (bool, int, err
 		return false, 0, errors.New("its base cannot be checked out")
 	}
 	patch := filepath.Join(tmp, "case.diff")
-	if err := os.WriteFile(patch, []byte(strings.TrimSuffix(c.Diff, "\n")+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(patch, []byte(c.Diff), 0o600); err != nil {
 		return false, 0, err
 	}
 	if _, err := commandIn(ctx, tree, "git", "apply", "--index", patch); err != nil {
@@ -320,10 +322,11 @@ func repoCases(ctx context.Context, dir string) ([]reworkCase, error) {
 		if len(lines) == 0 {
 			continue
 		}
-		diff, err := command(ctx, "git", "diff", prAt+"^", prAt)
+		raw, err := exec.CommandContext(ctx, "git", "diff", prAt+"^", prAt).Output() //nolint:gosec // git and its flags are fixed; the commit is a hash from git log. Untrimmed: a patch's last context line may be a blank one
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("git diff %s: %w", prAt, err)
 		}
+		diff := string(raw)
 		cs = append(cs, reworkCase{Repo: dir, PR: e.pr, Fix: e.fix, At: mergedAt[e.fix], Base: prAt + "^", Diff: diff, Lines: lines})
 	}
 	return cs, nil
@@ -344,7 +347,7 @@ func escapedLines(ctx context.Context, fixAt, prAt string) (map[string][]int, er
 	}
 	out := map[string][]int{}
 	for path, hunks := range changed(diff, blamable) {
-		args := []string{"blame", "--porcelain", "-w", "-C20"}
+		args := []string{"blame", "--line-porcelain", "-w", "-C20"}
 		for _, h := range hunks {
 			args = append(args, "-L", fmt.Sprintf("%d,%d", h.start, h.start+h.n-1))
 		}
@@ -352,28 +355,18 @@ func escapedLines(ctx context.Context, fixAt, prAt string) (map[string][]int, er
 		if err != nil {
 			return nil, err
 		}
-		// each group of lines starts with a header carrying its count, then
-		// its commit's details and its filename; its other lines' headers follow
-		file, pending := "", []int(nil)
+		// --line-porcelain gives each line its header and its filename;
+		// --porcelain names a commit's file only once
+		n, by := 0, ""
 		for line := range strings.Lines(blame) {
 			line = strings.TrimSuffix(line, "\n")
 			if m := blameHeader.FindStringSubmatch(line); m != nil {
-				if m[3] != "" {
-					file = ""
-				}
-				if n, _ := strconv.Atoi(m[2]); m[1] == prAt && file == "" {
-					pending = append(pending, n)
-				} else if m[1] == prAt {
-					out[file] = append(out[file], n)
-				}
+				n, _ = strconv.Atoi(m[2])
+				by = m[1]
 				continue
 			}
-			if f, ok := strings.CutPrefix(line, "filename "); ok {
-				file = f
-				if len(pending) > 0 {
-					out[file] = append(out[file], pending...)
-					pending = nil
-				}
+			if f, ok := strings.CutPrefix(line, "filename "); ok && by == prAt {
+				out[f] = append(out[f], n)
 			}
 		}
 	}
