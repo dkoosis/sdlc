@@ -517,6 +517,15 @@ So that: "dk's attention": dk reads each repo's North Star and what is being don
 
 Check: `TestHealthDayLine`.
 
+**R69.** `sdlc health` MUST, on its first run of each calendar month, file one needs-dk bead under the health epic of each repo it read North Star readings from, titled "Do <repo>'s North Star readings match what you feel, and what do they miss?", and MUST NOT read dk's answer, which is the bead's close reason (epic sdlc-h97f) (source: dk: dd5266385977; the bead sdlc-h97f.8):
+
+- Its body holds each reading beside the ledger's value a month before (R62), then each measure not read, then each measure a tournament's first bead closed with the label measure-in-doubt since the last question names, then "Name a measure to rewrite or cut, or say they match." and "What would be worth doing that no measure sees?"
+- It files none while an earlier one in that repo is open, none in a month that already has one, open or closed, and none in a repo with no beads; `--dry-run` says it would ask and files nothing. The banner shows it as any health question (R59).
+
+So that: "dk's attention": a measure that no longer matches what dk sees, or work no measure sees, reaches him once a month without his opening a report.
+
+Check: `TestScenarioHealthAsksMonthly`.
+
 **R71.** `sdlc --outcomes` MUST print beside each North Star measure it reads from Claude Code transcripts (throughput and cost, and dk's replies that only confirmed) the value `sdlc health` kept for it in its ledger (R62) about 30 days before: the newest reading of that measure and repo 28 to 35 days old, or "no earlier reading". It MUST NOT read transcripts for the 30 days before the last 30, since Claude Code deletes them after 30 days (epic sdlc-h97f) (source: mine, from --outcomes printing 338 beads closed in 0.7 session hours for that window on 2026-11-18).
 
 So that: "cost": a month-on-month comparison reads the month that was, not the few transcripts left of it.

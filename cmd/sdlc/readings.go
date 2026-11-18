@@ -47,8 +47,13 @@ func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
 	repos, _ := h.repos()
 	ledger, bad := readLedger()
 	for _, dir := range repos {
-		line, worst := h.repoNorthStar(ctx, dir, start, ledger, bad)
+		line, worst, now := h.repoNorthStar(ctx, dir, start, ledger, bad)
 		h.say(out, start, dir, line)
+		if len(now) > 0 {
+			if asked := h.askMonthly(ctx, dir, start, now, ledger[realDir(dir)]); asked != "" {
+				h.say(out, start, dir, asked)
+			}
+		}
 		if lines := h.tournament(ctx, dir, worst, start); lines != "" {
 			for line := range strings.SplitSeq(lines, "\n") {
 				h.say(out, start, dir, line)
@@ -67,18 +72,19 @@ type worstReading struct {
 
 // repoNorthStar reads the repo at dir's North Star, appends its readings to
 // the ledger unless dry, and is its line, and its worst measure when one moved
-// against its direction. A reading it cannot take appends nothing.
-func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, ledger map[string][]ledgerReading, bad map[string]int) (string, *worstReading) {
+// against its direction, and the readings it took. A reading it cannot take
+// appends nothing.
+func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, ledger map[string][]ledgerReading, bad map[string]int) (string, *worstReading, []ledgerReading) {
 	mk, err := os.ReadFile(filepath.Join(dir, "Makefile"))
 	if err != nil || !regexp.MustCompile(`(?m)^northstar-readings:`).Match(mk) {
-		return "North Star not read: no make northstar-readings.", nil
+		return "North Star not read: no make northstar-readings.", nil, nil
 	}
 	repo := realDir(dir)
 	if n, ok := bad[repo]; ok {
-		return fmt.Sprintf("North Star not read: line %d of %s cannot be read.", n, readingsLedger()), nil
+		return fmt.Sprintf("North Star not read: line %d of %s cannot be read.", n, readingsLedger()), nil, nil
 	}
 	if n, ok := bad[""]; ok {
-		return fmt.Sprintf("North Star not read: line %d of %s cannot be read.", n, readingsLedger()), nil
+		return fmt.Sprintf("North Star not read: line %d of %s cannot be read.", n, readingsLedger()), nil, nil
 	}
 	run, cancel := context.WithTimeout(ctx, h.ReadingsTimeout)
 	cmd := exec.CommandContext(run, "make", "-s", "northstar-readings")
@@ -88,14 +94,14 @@ func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, 
 	timedOut := errors.Is(run.Err(), context.DeadlineExceeded)
 	cancel()
 	if timedOut {
-		return fmt.Sprintf("North Star not read: make northstar-readings ran past %s.", h.ReadingsTimeout), nil
+		return fmt.Sprintf("North Star not read: make northstar-readings ran past %s.", h.ReadingsTimeout), nil, nil
 	}
 	if err != nil {
 		why := err.Error()
 		if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
 			why = exit.Error()
 		}
-		return "North Star not read: make northstar-readings failed: " + why + ".", nil
+		return "North Star not read: make northstar-readings failed: " + why + ".", nil, nil
 	}
 	day := start.Format(time.DateOnly)
 	var rows [][]string
@@ -107,28 +113,28 @@ func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, 
 		}
 		f := strings.Split(line, "\t")
 		if len(f) != readingFields {
-			return fmt.Sprintf("North Star not read: make northstar-readings printed a line of %d fields, not %d.", len(f), readingFields), nil
+			return fmt.Sprintf("North Star not read: make northstar-readings printed a line of %d fields, not %d.", len(f), readingFields), nil, nil
 		}
 		if _, err := time.Parse(time.DateOnly, f[3]); err != nil {
-			return fmt.Sprintf("North Star not read: make northstar-readings printed a date it cannot read, %q.", f[3]), nil
+			return fmt.Sprintf("North Star not read: make northstar-readings printed a date it cannot read, %q.", f[3]), nil, nil
 		}
 		rows = append(rows, append([]string{day, repo}, f...))
 		now = append(now, ledgerReading{runDay(start), f[0], f[1], f[2], f[3]})
 		printedRows = append(printedRows, f)
 	}
 	if len(now) == 0 {
-		return "North Star not read: make northstar-readings printed no reading.", nil
+		return "North Star not read: make northstar-readings printed no reading.", nil, nil
 	}
 	if !h.DryRun {
 		if err := appendLedger(rows); err != nil {
-			return "North Star not read: the ledger was not written: " + err.Error() + ".", nil
+			return "North Star not read: the ledger was not written: " + err.Error() + ".", nil, nil
 		}
 	}
 	line, worst, then := worstLine(now, ledger[repo], start)
 	if worst < 0 {
-		return line, nil
+		return line, nil, now
 	}
-	return line, &worstReading{printedRows[worst], then}
+	return line, &worstReading{printedRows[worst], then}, now
 }
 
 // worstLine is the line naming the worst of the readings now, against the
