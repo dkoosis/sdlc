@@ -37,7 +37,7 @@ descriptions do not use context in every session. dk can still type `/sdlc:<name
 | epic → buildable work | `/sdlc:task` |
 | work ready | `/sdlc:ship` |
 | a review of the branch for bugs | `/sdlc:review` (`sdlc review` runs it) |
-| what the branch could cut | `/sdlc:simplify` (unlisted; `sdlc ship` runs it) |
+| what the branch could cut | `/sdlc:simplify` (unlisted; dk asks for it) |
 | an epic, or the backlog, to land while dk is away | `/sdlc:bruce` (unlisted) |
 | open PRs to merge | `/sdlc:sweep` (unlisted) |
 | one PR to merge | `/sdlc:merge` (unlisted) |
