@@ -6092,7 +6092,7 @@ func readAll(t *testing.T, readings func(*world) [][]string, directions []string
 	if err != nil {
 		t.Fatalf("--outcomes: %v\n%s", err, out)
 	}
-	figure := []string{"(%s a week)", "", "(%s%%) in the last 30 days", "$%s a closed bead", "of the last 2 (%s%%)", "%s lines of Go code (", "%s words of SPEC.md", "%s skills ("}
+	figure := []string{"(%s a week)", "", "(%s%%) in the last 30 days", "$%s a closed bead", "of the last 2 (%s%%)", "size: %s lines of Go code (", ", %s words of SPEC.md", ", %s skills ("}
 	for i, f := range readings(w) {
 		if f[2] != directions[i] {
 			t.Errorf("%s: direction %q, want %q", f[0], f[2], directions[i])
