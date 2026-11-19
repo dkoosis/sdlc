@@ -95,7 +95,11 @@ func (c CostBench) run(ctx context.Context, out io.Writer) int {
 	// every rebuild ends before health's limit kills the bench unscored
 	end, cancel := context.WithTimeout(ctx, limit-min(time.Minute, limit/10))
 	defer cancel()
-	said, ok := scoreCost(end, dir, setup, os.Getenv("THROUGHPUT") != "")
+	throughput := os.Getenv("THROUGHPUT") != ""
+	for _, v := range []string{"HELD", "THROUGHPUT", "STATE", "BENCH_LIMIT"} {
+		_ = os.Unsetenv(v) // the bench's own, not the builder's or the case's tests'
+	}
+	said, ok := scoreCost(end, dir, setup, throughput)
 	if write(out, said) != nil || !ok {
 		return 1
 	}
@@ -206,6 +210,24 @@ func rebuild(ctx context.Context, c costCase, setup string) rebuilt {
 	}
 	if err != nil {
 		return rebuilt{dollars: r.cost, skipped: "its builder stopped before it finished, at its cap or its time: " + oneLine(err.Error())}
+	}
+	// the builder's own test files go, so the merged ones alone are the check
+	if _, err := commandIn(run, tree, "git", "add", "-A"); err != nil {
+		return rebuilt{dollars: r.cost, skipped: "its tree cannot be read: " + oneLine(err.Error())}
+	}
+	for filter, undo := range map[string][]string{"A": {"rm", "-q", "--cached", "-f"}, "MD": {"checkout", c.Base, "--"}} {
+		mine, err := commandIn(run, tree, "git", "diff", "--cached", "--name-only", "--diff-filter="+filter, c.Base, "--", "*_test.go")
+		if err != nil {
+			return rebuilt{dollars: r.cost, skipped: "its tree cannot be read: " + oneLine(err.Error())}
+		}
+		for f := range strings.FieldsSeq(mine) {
+			if _, err := commandIn(run, tree, "git", append(undo, f)...); err != nil {
+				return rebuilt{dollars: r.cost, skipped: "its builder's test " + f + " cannot be undone"}
+			}
+			if filter == "A" {
+				_ = os.Remove(filepath.Join(tree, f))
+			}
+		}
 	}
 	dirs := map[string]bool{}
 	for path, body := range c.Tests {

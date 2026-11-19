@@ -22,8 +22,10 @@ p=$(cat)
 while [ $# -gt 0 ]; do [ "$1" = --plugin-dir ] && d=$2; shift; done
 . "$d/build"`
 
-// fixA is a build that makes lib/a.go pass the case's test.
+// fixA is a build that makes lib/a.go pass the case's test, and writes a
+// TestA of its own in another file, which the merged test file would clash with.
 const fixA = `printf 'package lib\n\nfunc A() int { return 1 }\n' > lib/a.go
+printf 'package lib\n\nimport "testing"\n\nfunc TestA(t *testing.T) {}\n' > lib/mine_test.go
 git add -A && git -c user.name=b -c user.email=b@b commit -qm fix
 git checkout -qb mine; git push -q origin mine 2>/dev/null`
 
@@ -57,7 +59,7 @@ func writeCostCases(w *world, held bool, base string, ids ...string) {
 	}
 	for i, id := range ids {
 		data, err := json.Marshal(costCase{Repo: w.work, Bead: id, Title: "A returns 1", Body: "## Goal\n\nA returns 1.", PR: i + 1, At: time.Now().Add(-time.Duration(i) * time.Hour), Base: base,
-			Tests:  map[string]string{"lib/a_test.go": "package lib\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {\n\tif A() != 1 {\n\t\tt.Fatal(A())\n\t}\n}\n"},
+			Tests:  map[string]string{"lib/a_test.go": "package lib\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestA(t *testing.T) {\n\tif A() != 1 || os.Getenv(\"HELD\") != \"\" {\n\t\tt.Fatal(A())\n\t}\n}\n"},
 			Checks: []string{"TestA"}})
 		must(w.t, err)
 		w.write(dir+"/"+id+".json", string(data))
