@@ -32,12 +32,16 @@ type bot struct {
 	page                    string
 	fee                     float64
 	monthly                 bool
+	over                    int // asked only on a PR over this many lines of code
 }
+
+// fits is whether p is big enough for b to be asked on it.
+func (b bot) fits(p pr) bool { return b.over == 0 || p.linesIn(code) > b.over }
 
 var (
 	cubic = bot{name: "cubic", login: "cubic-dev-ai", ask: "@cubic-dev-ai review this PR",
 		limit: regexp.MustCompile(`cubic can.t start this review because (you.ve|your workspace has) reached (its|your) .*review limit`),
-		page:  "https://www.cubic.dev/settings/billing", fee: 40}
+		page:  "https://www.cubic.dev/settings/billing", fee: 40, over: cubicOver}
 	copilot = bot{name: "copilot", login: "copilot-pull-request-reviewer", alias: "Copilot",
 		refuses: regexp.MustCompile(`Copilot was unable to review this pull request because .* quota|Copilot (encountered an error|was unable to review)`),
 		limit:   regexp.MustCompile(`Copilot was unable to review this pull request because .* quota`),
@@ -194,7 +198,8 @@ func (s *say) UnmarshalJSON(data []byte) error {
 }
 
 // reviewer is the bot that reviews p: no one at none. At medium a bot
-// asked keeps the PR, until it is benched; else the PR number's turn among
+// asked keeps the PR, until it is benched; a bot too big for the PR (fits) is
+// passed over; else the PR number's turn among
 // the bots not benched, so PR n takes the (n mod their count)th. With every
 // bot benched, medium, like low, gets no one when sdlc ship's pre-push
 // review ran (prePushed), as it stands as the review (R35), else the Claude
@@ -208,7 +213,7 @@ func reviewer(p pr, benched map[string]bool) string {
 		var free []bot
 		for ib := range rotation {
 			b := &rotation[ib]
-			if benched[b.name] {
+			if benched[b.name] || !b.fits(p) {
 				continue
 			}
 			if b.asked(p) {
@@ -252,7 +257,7 @@ func awaits(p pr, benched map[string]bool, now time.Time) (b bot, asked, ok bool
 	}
 	for ib := range bots {
 		b := &bots[ib]
-		if dated, _ := askedAt(p, *b); dated && !skip[b.name] {
+		if dated, _ := askedAt(p, *b); dated && !skip[b.name] && b.fits(p) {
 			return *b, true, true
 		}
 	}
