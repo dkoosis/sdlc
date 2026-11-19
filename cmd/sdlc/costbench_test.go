@@ -64,9 +64,18 @@ func writeCostCases(w *world, held bool, base string, ids ...string) {
 	}
 }
 
-// costRun runs sdlc cost-bench in the work repo with env, and is what it printed and its exit code.
+// costRun runs sdlc cost-bench in the work repo with env, a "--" entry
+// being a flag, and is what it printed and its exit code.
 func costRun(w *world, env ...string) (string, int) {
-	cmd := exec.Command(sdlcBin, "cost-bench")
+	args := []string{"cost-bench"}
+	env = slices.DeleteFunc(slices.Clone(env), func(e string) bool {
+		if strings.HasPrefix(e, "--") {
+			args = append(args, e)
+			return true
+		}
+		return false
+	})
+	cmd := exec.Command(sdlcBin, args...)
 	cmd.Dir, cmd.Env = w.work, append(slices.Clone(w.env), append([]string{"TMPDIR=" + w.dir + "/tmp"}, env...)...)
 	out, _ := cmd.CombinedOutput()
 	return string(out), cmd.ProcessState.ExitCode()
@@ -97,6 +106,9 @@ echo "{\"type\":\"result\",\"result\":\"done\",\"total_cost_usd\":$c}"`
 	// it passes beads 1 and 2 only; the two that fail still cost
 	half := costSetup(w, "half", `case "$p" in *work-[12]*) `+fixA+`;; esac
 `+charge)
+	if out, code := costRun(w, "STATE="+half, "THROUGHPUT=1"); code != 0 || finalLine(out) != "2" {
+		t.Errorf("THROUGHPUT=1 prints the beads passed, two: exit %d\n%s", code, out)
+	}
 	if out, code := costRun(w, "STATE="+half); code != 0 || finalLine(out) != "1.00" || !strings.Contains(out, "case work-3: not passed: its merged PR's tests fail, $0.50") {
 		t.Errorf("two of four passed, $2.00 spent: exit %d\n%s", code, out)
 	}
@@ -113,6 +125,14 @@ echo "{\"type\":\"result\",\"result\":\"done\",\"total_cost_usd\":$c}"`
 	}
 	if log, _ := os.ReadFile(w.dir + "/gh.log"); strings.Contains(string(log), "pr create") {
 		t.Errorf("a PR was opened:\n%s", log)
+	}
+	// --add that finds too few beads to qualify keeps the set it would replace
+	w.script("gh", `echo '[]'`)
+	if out, code := costRun(w, "--add"); code != 1 || !strings.Contains(out, "so the set is kept") {
+		t.Errorf("--add with nothing qualifying: exit %d\n%s", code, out)
+	}
+	if kept, _ := os.ReadDir(w.dir + "/state/sdlc/bench/cost/held"); len(kept) != 4 {
+		t.Errorf("--add with nothing qualifying left %d held cases, want the 4", len(kept))
 	}
 	for _, v := range []string{"CASES_PATH=1", "HELD_PATH=1"} {
 		out, code := costRun(w, v)
@@ -131,24 +151,31 @@ func TestCostBenchFailsSafe(t *testing.T) {
 	for _, tc := range []struct {
 		name, build, want, line string
 		cases                   func(w *world, base string)
+		env                     []string
 	}{
 		{"parent gone", fixA + "\n" + charge, "not read: passes 1 of 4", "case work-2: skipped: its parent commit is gone",
 			func(w *world, base string) {
 				writeCostCases(w, false, base, "work-1")
 				writeCostCases(w, false, strings.Repeat("0", 40), "work-2", "work-3", "work-4")
-			}},
+			}, nil},
 		{"cap", `echo '{"type":"result","subtype":"error_max_budget_usd","is_error":true,"total_cost_usd":5.02}'; exit 1`, "not read: passes 0 of 4", "case work-1: skipped: its builder stopped before it finished, at its cap or its time",
-			func(w *world, base string) { writeCostCases(w, false, base, "work-1", "work-2", "work-3", "work-4") }},
+			func(w *world, base string) { writeCostCases(w, false, base, "work-1", "work-2", "work-3", "work-4") }, nil},
 		{"under four", fixA + "\n" + charge, "not read: 3 cases, and a score needs 4", "cost bench: 3 cases, 2 passed, 1 skipped",
 			func(w *world, base string) {
 				writeCostCases(w, false, base, "work-1", "work-2")
 				w.write("state/sdlc/bench/cost/cases/torn.json", "{")
-			}},
+			}, nil},
+		{"limit", "sleep 20", "not read: passes 0 of 4", "case work-1: skipped: its builder stopped before it finished, at its cap or its time",
+			func(w *world, base string) { writeCostCases(w, false, base, "work-1", "work-2", "work-3", "work-4") }, []string{"BENCH_LIMIT=3s"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := costWorld(t)
 			tc.cases(w, w.git("rev-parse", "HEAD"))
-			out, code := costRun(w, "STATE="+costSetup(w, "s", tc.build))
+			start := time.Now()
+			out, code := costRun(w, append([]string{"STATE=" + costSetup(w, "s", tc.build)}, tc.env...)...)
+			if tc.name == "limit" && time.Since(start) > 10*time.Second {
+				t.Errorf("BENCH_LIMIT=3s, yet it ran %v", time.Since(start).Round(time.Second))
+			}
 			if code != 1 || finalLine(out) != tc.want || !strings.Contains(out, tc.line) {
 				t.Errorf("exit %d; want %q and %q:\n%s", code, tc.want, tc.line, out)
 			}

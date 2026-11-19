@@ -21,7 +21,9 @@ import (
 // beads of sdlc's own repo rebuilt, each in a scratch copy at its PR's
 // parent, by a builder started with the skills and hooks of the setup in the
 // folder STATE names, else this one. Its score is the dollars spent over the
-// beads whose merged PR's tests pass on the rebuild, lower being better.
+// beads whose merged PR's tests pass on the rebuild, lower being better;
+// with THROUGHPUT=1 it is the beads passed, higher being better, so the
+// throughput reading's bench points the way that measure does.
 type CostBench struct {
 	Add bool `help:"Rebuild the set from the newest closed beads of the repo it runs in, sdlc's own, so no case holds a client's name, whose merged PR added a test and changed under 300 lines: four open and four held back, by a hash of the bead's id; score nothing."`
 }
@@ -86,7 +88,14 @@ func (c CostBench) run(ctx context.Context, out io.Writer) int {
 	if os.Getenv("HELD") != "" {
 		dir = costHeldDir()
 	}
-	said, ok := scoreCost(ctx, dir, setup)
+	limit, err := time.ParseDuration(os.Getenv("BENCH_LIMIT"))
+	if err != nil {
+		limit = 30 * time.Minute // health's default --bench-limit
+	}
+	// every rebuild ends before health's limit kills the bench unscored
+	end, cancel := context.WithTimeout(ctx, limit-min(time.Minute, limit/10))
+	defer cancel()
+	said, ok := scoreCost(end, dir, setup, os.Getenv("THROUGHPUT") != "")
 	if write(out, said) != nil || !ok {
 		return 1
 	}
@@ -105,7 +114,7 @@ type rebuilt struct {
 // case, a summary and the score, the last line, alone: dollars over beads
 // passed. With fewer than four cases, or passes under half of them, it is
 // "not read:" and the reason in place of a score, and false.
-func scoreCost(ctx context.Context, dir, setup string) (string, bool) {
+func scoreCost(ctx context.Context, dir, setup string, throughput bool) (string, bool) {
 	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
 	var cases []costCase
 	var unread []string
@@ -151,6 +160,10 @@ func scoreCost(ctx context.Context, dir, setup string) (string, bool) {
 	case 2*passed < n:
 		fmt.Fprintf(&b, "not read: passes %d of %d\n", passed, n)
 		return b.String(), false
+	}
+	if throughput {
+		fmt.Fprintf(&b, "%d\n", passed)
+		return b.String(), true
 	}
 	b.WriteString(strconv.FormatFloat(dollars/float64(passed), 'f', 2, 64) + "\n")
 	return b.String(), true
@@ -284,11 +297,17 @@ func addCostCases(ctx context.Context, dir string) (string, error) {
 			continue // its PR added no test
 		}
 		var bs []bead
-		if err := bdJSON(ctx, &bs, "-C", dir, "show", c.Bead); err != nil || len(bs) == 0 || bs[0].Status != "closed" {
+		if err := bdJSON(ctx, &bs, "-C", dir, "show", c.Bead); err != nil {
+			return "", fmt.Errorf("bead %s cannot be read, so the set is kept: %w", c.Bead, err)
+		}
+		if len(bs) == 0 || bs[0].Status != "closed" {
 			continue
 		}
 		c.Title, c.Body = bs[0].Title, bs[0].Description+"\n\nAcceptance criteria:\n"+bs[0].Acceptance
 		sets[heldBead(c.Bead)] = append(sets[heldBead(c.Bead)], c)
+	}
+	if len(sets[false]) < costCases || len(sets[true]) < costCases {
+		return "", fmt.Errorf("%d open and %d held cases qualify, and a set needs %d of each, so the set is kept", len(sets[false]), len(sets[true]), costCases)
 	}
 	for held, to := range map[bool]string{false: costCasesDir(), true: costHeldDir()} {
 		if err := os.RemoveAll(to); err != nil { // the newest replace the set

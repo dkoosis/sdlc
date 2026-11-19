@@ -6124,8 +6124,10 @@ func TestNorthstarReadings(t *testing.T) {
 			case len(f) == 0:
 			case f[0] == "rework (%)":
 				bench = "bin/sdlc rework-bench"
-			case strings.HasPrefix(f[0], "cost"), strings.HasPrefix(f[0], "throughput"):
+			case strings.HasPrefix(f[0], "cost"):
 				bench = "bin/sdlc cost-bench"
+			case strings.HasPrefix(f[0], "throughput"):
+				bench = "THROUGHPUT=1 bin/sdlc cost-bench" // the beads passed, higher being better
 			}
 			if len(f) != 7 || f[3] != time.Now().Format(time.DateOnly) || f[5] != "bin/sdlc --outcomes" || f[6] != bench {
 				t.Errorf("not seven fields read today with --outcomes as evidence and the test bench %q: %q", bench, l)
