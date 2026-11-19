@@ -99,7 +99,7 @@ func betBlocks(repo, measure string) string {
 	// a winner shipped carries its bet before its PR merges
 	rows, _ := readTournaments()
 	for _, r := range rows {
-		if r.repo != repo || slices.ContainsFunc(bets, func(b bet) bool { return b.repo == repo && b.epic == r.epic }) {
+		if !unbet(r, repo, bets) {
 			continue
 		}
 		for _, v := range r.variants {
@@ -119,6 +119,11 @@ func betBlocks(repo, measure string) string {
 		}
 	}
 	return ""
+}
+
+// unbet is whether r is a tournament of repo with no bet yet on its epic.
+func unbet(r tRow, repo string, bets []bet) bool {
+	return r.repo == repo && !slices.ContainsFunc(bets, func(b bet) bool { return b.repo == repo && b.epic == r.epic })
 }
 
 // wonState is the PR and held-back score a winner's row state names: "won
@@ -146,7 +151,7 @@ func (h Health) bets(ctx context.Context, dir string, now, earlier []ledgerReadi
 	var lines []string
 	rows, _ := readTournaments() // a line it cannot read is tournament's to say
 	for _, r := range rows {
-		if r.repo != repo || slices.ContainsFunc(bets, func(b bet) bool { return b.repo == repo && b.epic == r.epic }) {
+		if !unbet(r, repo, bets) {
 			continue
 		}
 		for _, v := range r.variants {
