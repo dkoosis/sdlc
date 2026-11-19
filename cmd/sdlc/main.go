@@ -38,6 +38,7 @@ type CLI struct {
 	Sweep       Sweep            `cmd:"" help:"Work while dk is away: merge each open PR that merge allows, ask the bot the routing table names, build the beads the banner would name, one at a time, and say what was done, one line each."`
 	Health      Health           `cmd:"" help:"Review each repo whose main changed: for each git repo under --root/*/* with --lines code lines changed in --days, run lintbrush's test-altitude, test-effectiveness and bug-audit pass 1 on the packages that changed, and arete once per 28 days, and file each real finding as a bead under the repo's health epic. One line a repo, also kept for sdlc status."`
 	Digest      Digest           `cmd:"" hidden:"" help:"File the week's digest of rule changes in dk's review queue, when one is due; a session start runs it."`
+	CostBench   CostBench        `cmd:"" name:"cost-bench" help:"Score the builder setup in the folder STATE names, else this one, on the cost test bench: rebuild four closed beads, each in a scratch copy at its PR's parent, with the setup's skills and hooks, and print the dollars spent over the beads whose merged PR's tests pass, lower being better; HELD=1 scores the held-back four, CASES_PATH=1 and HELD_PATH=1 print where they live, --add swaps in the newest beads that qualify."`
 	ReworkBench ReworkBench      `cmd:"" name:"rework-bench" help:"Score the review setup in the folder STATE names, else this one, on the rework test bench: replay past PRs with a known escape through its pre-push review and print the share of escapes its findings miss, plus 0.02 a finding beyond three a case, lower being better; HELD=1 scores the held-back cases, CASES_PATH=1 and HELD_PATH=1 print where they live, --add adds new ones."`
 	Delegate    Delegate         `cmd:"" hidden:"" help:"As --hook delegate, before each tool call: tell a Fable lead with eight tool calls this turn and no Agent call to hand the rest to a background agent."`
 	Version     kong.VersionFlag `help:"Print the version and exit."`
@@ -81,6 +82,8 @@ func main() {
 		err = cli.Health.run(ctx, out)
 	case "digest":
 		err = cli.Digest.run(ctx, out)
+	case "cost-bench":
+		os.Exit(cli.CostBench.run(ctx, out))
 	case "rework-bench":
 		os.Exit(cli.ReworkBench.run(ctx, out))
 	case "delegate":

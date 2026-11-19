@@ -6102,8 +6102,8 @@ cp "$WORLD/prs/open/$n.json" "$WORLD/gh/pr-view-$n"; regen; result 0.10`)
 }
 
 // --outcomes --readings, which make northstar-readings runs, prints eight
-// lines of seven tab-separated fields, one a North Star reading, rework's
-// naming its test bench in the seventh: each value
+// lines of seven tab-separated fields, one a North Star reading, rework's,
+// cost's and throughput's naming their test bench in the seventh: each value
 // the figure --outcomes prints for its measure, each direction the North
 // Star's; dk minutes per closed bead has no reader, and a measure whose
 // reader has no data is not read, with why (sdlc-h97f.2).
@@ -6119,9 +6119,15 @@ func TestNorthstarReadings(t *testing.T) {
 		var lines [][]string
 		for l := range strings.Lines(out) {
 			f := strings.Split(strings.TrimSuffix(l, "\n"), "\t")
-			bench := "" // only rework has a test bench (R72)
-			if len(f) > 0 && f[0] == "rework (%)" {
+			bench := "" // only rework, cost and throughput have a test bench (R72, R73)
+			switch {
+			case len(f) == 0:
+			case f[0] == "rework (%)":
 				bench = "bin/sdlc rework-bench"
+			case strings.HasPrefix(f[0], "cost"):
+				bench = "bin/sdlc cost-bench"
+			case strings.HasPrefix(f[0], "throughput"):
+				bench = "THROUGHPUT=1 bin/sdlc cost-bench" // the beads passed, higher being better
 			}
 			if len(f) != 7 || f[3] != time.Now().Format(time.DateOnly) || f[5] != "bin/sdlc --outcomes" || f[6] != bench {
 				t.Errorf("not seven fields read today with --outcomes as evidence and the test bench %q: %q", bench, l)
