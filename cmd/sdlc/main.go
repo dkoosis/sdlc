@@ -559,7 +559,7 @@ func command(ctx context.Context, name string, args ...string) (string, error) {
 
 // commandIn is command run in dir; "" is this directory.
 func commandIn(ctx context.Context, dir, name string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := exec.CommandContext(ctx, name, args...) // #nosec G702 -- callers name fixed programs (git, bd, gh); args go as argv, never to a shell
 	cmd.Dir, cmd.WaitDelay = dir, time.Second
 	out, err := cmd.Output()
 	if err != nil {
