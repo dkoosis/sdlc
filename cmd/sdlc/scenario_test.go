@@ -112,7 +112,7 @@ case "$1 $2" in
   n=$(echo "$*" | sed -n 's/.*--limit \([0-9]*\).*/\1/p'); jq -c ".[:${n:-30}]" "$WORLD/gh/pr-list-merged" 2>/dev/null || echo '[]'; exit 0;; esac;;
 "pr view") f=pr-view-$3; [ -e "$WORLD/gh/$f" ] || { jq -e ".[]|select(.number==$3)" "$WORLD/gh/pr-list-merged" 2>/dev/null && exit 0; }; [ -e "$WORLD/gh/$f.next" ] && { cat "$WORLD/gh/$f"; mv "$WORLD/gh/$f.next" "$WORLD/gh/$f"; exit 0; }; grep -qs @HEAD@ "$WORLD/gh/$f" && { sed "s/@HEAD@/$(git rev-parse HEAD)/" "$WORLD/gh/$f"; exit 0; };;
 "pr create") while [ $# -gt 0 ]; do [ "$1" = --body ] && printf %s "$2" > "$WORLD/gh/body"; shift; done; echo https://github.com/o/r/pull/9; exit 0;;
-"pr merge") [ ! -e "$WORLD/gh/merge-fails" ] || exit 1; rm -f "$WORLD"/gh/behind-*; exit;;
+"pr merge") [ ! -e "$WORLD/gh/merge-fails" ] || exit 1; rm -f "$WORLD"/gh/behind-*; f="$WORLD/gh/pr-view-$3"; [ -e "$f" ] && jq -c '.state="MERGED"' "$f" > "$f.m" 2>/dev/null && mv "$f.m" "$f"; rm -f "$f.m"; exit 0;;
 "pr update-branch") [ -e "$WORLD/gh/update-fails" ] && { echo 'merge conflict between base and head (HTTP 422)' >&2; exit 1; }; f="$WORLD/gh/pr-view-$3"; if [ -e "$f.updated" ]; then mv "$f.updated" "$f.next"; echo 0 > "$WORLD/gh/behind-h$3"; else sed "s/\"headRefOid\":\"h$3\"/\"headRefOid\":\"h$3u\"/" "$f" > "$f.u" && mv "$f.u" "$f"; echo 0 > "$WORLD/gh/behind-h$3u"; fi; exit 0;;
 "pr comment") [ ! -e "$WORLD/gh/comment-fails" ]; exit;;
 "run list") f=run-list;;
@@ -2919,10 +2919,10 @@ func TestScenarioSweepHoldsUnpushedCommits(t *testing.T) {
 	w := newWorld(t)
 	w.branch()
 	w.write("gh/pr-list-open", `[{"number":8,"isDraft":false}]`)
-	w.write("gh/pr-view-8", pull(8, ""))
 	merges := func() int { return strings.Count(w.calls(), "pr merge 8") }
 	sweep := func(want string, merged int) {
 		t.Helper()
+		w.write("gh/pr-view-8", pull(8, "")) // open again for each sweep
 		got, err := w.sdlc("", "sweep", "-t", "0")
 		if err != nil || !strings.Contains(got, want) || merges() != merged {
 			t.Fatalf("got %v, %d merges, want %d and %q in:\n%s", err, merges(), merged, want, got)
@@ -4406,6 +4406,48 @@ cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8 &&
 	}
 }
 
+// A backlog sweep waits on the CI of a PR it shipped, has the builder fix it
+// when it fails, then merges it, before it ends, so no second sweep is run
+// by hand to merge it (sdlc-jm9n).
+func TestScenarioSweepMergesWhatItShipsOnceGreen(t *testing.T) {
+	for name, tc := range map[string]struct {
+		failed bool
+		want   string
+	}{
+		"its CI passes": {want: "#8 feat: x: waiting for its CI, limit 1h0m0s\n#8 feat: x: merged\nno bead left to build"},
+		"its CI fails":  {failed: true, want: "#8 feat: x: waiting for its CI, limit 1h0m0s\n#8 feat: x: fixing its CI\n#8 feat: x: merged\nno bead left to build"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			w.write("gh/pr-list-open", `[]`)
+			w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+bead+`-it"}]`)
+			green := strings.Replace(pull(8, ""), `"feat"`, `"`+bead+`-it"`, 1)
+			w.write("gh/pr-view-green", green)
+			w.write("gh/pr-view-failing", strings.Replace(green, `"conclusion":"SUCCESS"`, `"conclusion":"FAILURE"`, 1))
+			w.write("gh/pr-view-built", strings.Replace(green, `{"status":"COMPLETED","conclusion":"SUCCESS"}`, `{"name":"check","status":"IN_PROGRESS","startedAt":"`+time.Now().UTC().Format(time.RFC3339)+`"}`, 1))
+			w.script("claude", noPlugins+`case "$(cat)" in "Fix the failing CI"*) cp "$WORLD/gh/pr-view-green" "$WORLD/gh/pr-view-8"; exit;; esac
+git switch -q -c `+bead+`-it
+git commit -q --allow-empty -m built
+git push -q -u origin `+bead+`-it
+cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8
+`)
+			// CI ends green, or failing the first time it is watched
+			ends := `cp "$WORLD/gh/pr-view-green" "$WORLD/gh/pr-view-8"`
+			if tc.failed {
+				ends = `[ -f "$WORLD/failed" ] || { touch "$WORLD/failed"; cp "$WORLD/gh/pr-view-failing" "$WORLD/gh/pr-view-8"; }`
+			}
+			w.script("gh", `case "$*" in "pr checks 8 --json name,bucket") `+ends+`;;
+"pr merge 8"*) echo '[]' > "$WORLD/gh/pr-list-open";; esac
+`+fakes["gh"])
+			got, err := w.sdlc("", "sweep")
+			if err != nil || !strings.Contains(got, tc.want) {
+				t.Fatalf("want #8's CI seen to and #8 merged before the sweep ends; got %v\n%s", err, got)
+			}
+		})
+	}
+}
+
 // A finding on a PR the sweep shipped that two rounds leave unanswered is
 // left for dk for the rest of the sweep: the next bead built does not give
 // the builder two more rounds on it.
@@ -5482,6 +5524,7 @@ func TestScenarioSweepStopsOnceOutdated(t *testing.T) {
 		t.Errorf("the outdated sweep went on to #6; calls:\n%s", w.calls())
 	}
 	w.write(".claude/plugins/installed_plugins.json", installed("old"))
+	w.write("gh/pr-view-5", pull(5, "")) // open again, for the second sweep
 	w.write(".claude/plugins/cache/sdlc/sdlc/new/bin/sdlc", "#!/bin/sh\necho \"new copy: $*\"\n")
 	w.must(w.dir, "chmod", "+x", root+"new/bin/sdlc")
 	got, err = w.run(w.work, "", exe, "sweep", "-t", "0")

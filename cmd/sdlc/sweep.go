@@ -253,8 +253,16 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		}
 		if !ok {
 			// a bead left only for an open PR has that PR seen to here, so
-			// no session restarts the sweep to merge it (sdlc-8cc3, sdlc-1ilk)
-			acted, stuck, err := s.awaitPRs(ctx, out, skipped, waited, rounds)
+			// no session restarts the sweep to merge it (sdlc-8cc3, sdlc-1ilk);
+			// so has a PR this sweep shipped, whose bead it tried, until its
+			// rounds of fixes are used up and it is left for dk (sdlc-jm9n)
+			wait := slices.Clone(skipped)
+			for n := range shipped {
+				if rounds[n] < fixRounds {
+					wait = append(wait, item{PR: n})
+				}
+			}
+			acted, stuck, err := s.awaitPRs(ctx, out, wait, waited, rounds)
 			if err != nil {
 				return err
 			} else if acted {
@@ -341,8 +349,8 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 	return nil
 }
 
-// awaitPRs sees to each open PR a skipped bead waits on, so it merges and
-// the bead is built in this sweep. It waits, up to --replay and what -t has
+// awaitPRs sees to each open PR a skipped bead waits on, or the sweep
+// shipped, so it merges and the bead is built in this sweep. It waits, up to --replay and what -t has
 // left, for CI that runs (sdlc-8cc3), once for each head, so a hung check is
 // not waited on again; it gives a PR the sweep can act on (failing CI, a
 // finding, a conflict, a merge) its step, once for each head and step
