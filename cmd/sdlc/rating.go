@@ -17,6 +17,9 @@ import (
 const (
 	small = 25
 	large = 100
+	// cubicOver is the lines of code a PR must change over for cubic to be
+	// asked: its quota goes where rework is.
+	cubicOver = 300
 )
 
 // linesIn is the lines p adds and removes in files keep accepts (code, test).

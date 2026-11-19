@@ -44,7 +44,7 @@ func TestPRNext(t *testing.T) {
 		{"another doc: merge", []pr{{Number: 9, Checks: green, Files: []file{{Path: "docs/ROADMAP.md"}}}}, nil, "merge #9", "ship"},
 		{"first PR decides", []pr{{Number: 9, Checks: green}, {Number: 8, Checks: failing}}, nil, "merge #9", "ship"},
 		{"rated medium: ask its turn's bot", []pr{{Number: 9, Checks: green, Rating: medRated, Files: risky}}, nil, `ask copilot to review #9: gh pr edit 9 --add-reviewer @copilot`, "test"},
-		{"asked: wait", []pr{{Number: 9, Checks: green, Rating: medRated, Files: risky, Comments: []say{by("dkoosis", cubic.ask)}}}, nil, "wait for cubic's review on #9", "test"},
+		{"asked: wait", []pr{{Number: 9, Checks: green, Rating: medRated, Files: []file{{Path: "cmd/sdlc/next.go", Additions: cubicOver + 1}}, Comments: []say{by("dkoosis", cubic.ask)}}}, nil, "wait for cubic's review on #9", "test"},
 		{"reviewed: merge", []pr{{Number: 9, Checks: green, Files: risky, Reviews: []say{by(cubic.login, "")}}}, nil, "merge #9", "ship"},
 		{"conflicts with main, only the rating: rebase", []pr{{Number: 9, Branch: "feat", Mergeable: "CONFLICTING", Checks: []check{{Context: ratingStatus, State: "SUCCESS"}}}}, nil, "rebase feat onto main and push #9", "build"},
 		{"conflicts with main, CI failing: rebase first", []pr{{Number: 9, Branch: "feat", Mergeable: "CONFLICTING", Checks: failing}}, nil, "rebase feat onto main and push", "build"},
@@ -75,6 +75,7 @@ func TestWaitsReadOneTable(t *testing.T) {
 	var (
 		green   = []check{{Status: "COMPLETED", Conclusion: "SUCCESS"}}
 		code    = []file{{Path: "cmd/sdlc/next.go", Additions: 10}}
+		big     = []file{{Path: "cmd/sdlc/next.go", Additions: cubicOver + 1}}
 		started = time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339)
 		finding = []thread{{Path: "cmd/x.go"}}
 	)
@@ -92,8 +93,8 @@ func TestWaitsReadOneTable(t *testing.T) {
 		{"a check running 2h", pr{Checks: []check{{Name: "check", Status: "IN_PROGRESS", StartedAt: started}}, Files: code}, onHung},
 		{"mergeability unknown, CI running", pr{Mergeable: "UNKNOWN", Files: code}, onUnknown},
 		{"CI running", pr{Files: code}, onRunning},
-		{"a bot is due", pr{Checks: green, Rating: medRated, Files: code}, onAsk},
-		{"the bot was asked", pr{Checks: green, Rating: medRated, Files: code, Comments: []say{by("dkoosis", cubic.ask)}}, onBot},
+		{"a bot is due", pr{Checks: green, Rating: medRated, Files: big}, onAsk},
+		{"the bot was asked", pr{Checks: green, Rating: medRated, Files: big, Comments: []say{by("dkoosis", cubic.ask)}}, onBot},
 		{"a finding with no reply", pr{Checks: green, Files: code, Threads: finding}, onFinding},
 		{"behind main", pr{Checks: green, Files: code, Behind: 1}, onBehind},
 	}

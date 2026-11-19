@@ -16,7 +16,7 @@ Each fact carries the date it was last seen to be true.
 
 | Reviewer | Ask it with | Paid by | Limit | Usage page | Sees | Turn |
 |---|---|---|---|---|---|---|
-| cubic | `gh pr comment <n> --body "@cubic-dev-ai review this PR"` | Team, one seat, $40/mo | 40,000 reviewed lines a month | https://www.cubic.dev/settings/billing | every repo | 1 |
+| cubic | `gh pr comment <n> --body "@cubic-dev-ai review this PR"` | Team, one seat, $40/mo | 40,000 reviewed lines a month, so it is asked only on a PR over 300 lines of code | https://www.cubic.dev/settings/billing | every repo | 1 |
 | copilot | `gh pr edit <n> --add-reviewer @copilot` | Copilot Pro, $10/mo | 1,500 premium requests a month, resetting on the 1st (2026-10-12) | https://github.com/settings/copilot/features | every repo | 2 |
 | claude | not asked: `bin/sdlc ship` runs it before the push as the pre-push review, and `sdlc review --pr <n>` as the Claude review, where SPEC.md R35 routes a PR to it | dk's Claude Code subscription | a seven-day window, shared with every Claude Code session | https://claude.ai/settings/usage | every repo | - |
 
@@ -56,7 +56,7 @@ The reason names the lines of code a PR changes, and whether it deletes test lin
 
 ## Facts the routing rests on
 
-- Medium gets a bot not benched because a non-Anthropic model exposes defects Claude misses; with every bot benched, medium takes the pre-push review when `sdlc ship` ran one, else a Claude review. Low gets the pre-push review alone. R35 has the exceptions: no bot free, no code changed, a PR opened by hand.
+- Medium gets a bot not benched because a non-Anthropic model exposes defects Claude misses; cubic is asked only on a PR over 300 lines of code (`cubicOver` in `rating.go`): its quota is 40,000 reviewed lines a month and reviewing every medium PR used it up early, and over the last 50 merged PRs the 10 over 300 code lines had 3 reworked against 2 of the 28 smaller medium PRs; with every bot benched, or none that fits, medium takes the pre-push review when `sdlc ship` ran one, else a Claude review. Low gets the pre-push review alone. R35 has the exceptions: no bot free, no code changed, a PR opened by hand.
 - The Claude review runs on the model the rating names (haiku at low, opus at medium): a fresh claude reads the PR's diff and posts its findings as one review from dk's login whose first line is `Review: claude/<model>`; a reply from dk's login answers a finding.
 - The banner's next step names the command that asks the bot: a PR comment, or for copilot a review request, so copilot's ask is read from the PR's review requests, not its comments.
 - A review is a review object from the bot's login that is not a refusal (copilot's refusal wordings are in the table above). The engine reads no other bot prose. A bot that answers with any other comment has not reviewed. A bot silent 20 minutes after an ask is passed over on that PR (R35) whatever it said, so a new wording is not waited on (#507 waited 15h on a review sdlc misread; #339 waited on a bot run that hung, so the wait is 20 minutes).
