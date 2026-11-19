@@ -415,10 +415,10 @@ func pull(n int, body string) string {
 	return fmt.Sprintf(`{"number":%d,"title":"feat: x","headRefName":"feat","baseRefName":"main","statusCheckRollup":%s,"files":[{"path":"cmd/x.go","additions":10}],"body":%q}`, n, green, body)
 }
 
-// pullMedium is pull with 110 lines of code changed, so the PR is rated
+// pullMedium is pull with 310 lines of code changed, so the PR is rated
 // medium and goes to a bot.
 func pullMedium(n int, body string) string {
-	return strings.Replace(pull(n, body), `"additions":10}`, `"additions":110}`, 1)
+	return strings.Replace(pull(n, body), `"additions":10}`, `"additions":310}`, 1)
 }
 
 // An epic whose only bead was a question dk answered has nothing built:
@@ -2833,7 +2833,7 @@ func sweepReplayGatesMerge(t *testing.T) {
 			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 			w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
 			w.write("gh/rating", "medium: it changes 10 lines of code\n")
-			view := strings.Replace(pull(5, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n\nCloses: "+bead+"\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
+			view := strings.Replace(pullMedium(5, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n\nCloses: "+bead+"\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
 			view = strings.Replace(view, `"number":5,`, fmt.Sprintf(`"number":5,"headRefOid":%q,"comments":[{"body":%q}],`, sha, sub.Replace(tt.comments)), 1)
 			w.write("gh/pr-view-5", view)
 			got, err := w.sdlc("", append([]string{"sweep", "-t", "0"}, tt.args...)...)
@@ -3894,7 +3894,7 @@ func TestScenarioSweepAsksCopilot(t *testing.T) {
 	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
 	w.write("gh/pr-view-5", pullMedium(5, ""))
 	got, err := w.sdlc("", "sweep", "-t", "0")
-	if err != nil || !strings.HasPrefix(got+"\n", "#5 feat: x: asked copilot: it changes 110 lines of code\n") {
+	if err != nil || !strings.HasPrefix(got+"\n", "#5 feat: x: asked copilot: it changes 310 lines of code\n") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if c := w.calls(); strings.Count(c, "pr edit 5 --add-reviewer @copilot") != 1 || strings.Contains(c, "pr comment") || strings.Contains(c, "pr merge") {
@@ -4037,7 +4037,7 @@ func TestScenarioSweepPassesOverSilentBot(t *testing.T) {
 			w.write("gh/pr-list-open", `[{"number":3,"isDraft":false}]`)
 			w.write("gh/rating", "medium: it changes 60 lines of code")
 			ask := fmt.Sprintf(`,"headRefOid":"abc","comments":[{"author":{"login":"dkoosis"},"body":%q,"createdAt":%q}]}`, cubic.ask, time.Now().Add(-tt.ago).UTC().Format(time.RFC3339))
-			p := strings.Replace(pull(3, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
+			p := strings.Replace(pullMedium(3, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
 			w.write("gh/pr-view-3", strings.TrimSuffix(p, "}")+ask)
 			got, err := w.sdlc("", "sweep", "-t", "0")
 			if err != nil || !strings.HasPrefix(got, tt.want) {
@@ -4066,7 +4066,7 @@ func TestScenarioSweepPostsClaudeReview(t *testing.T) {
 	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
 	w.write("gh/pr-list-open", `[{"number":6,"isDraft":false}]`)
 	w.write("gh/rating", "medium: it changes 60 lines of code")
-	p := strings.Replace(pull(6, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
+	p := strings.Replace(pullMedium(6, ""), green, green[:len(green)-1]+`,{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
 	w.write("gh/pr-view-6", strings.TrimSuffix(p, "}")+`,"headRefOid":"`+head+`"}`)
 	e := marshalOrPanic(map[string]any{"type": "result", "duration_ms": 12000, "total_cost_usd": 0.03, "result": `{"findings":0}`})
 	w.write("answer", string(e)+"\n")
