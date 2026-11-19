@@ -57,20 +57,20 @@ func (c reworkCase) name() string {
 	return fmt.Sprintf("%s-%d-%d", filepath.Base(c.Repo), c.PR, c.Fix)
 }
 
-// casesDir and heldDir hold the cases, outside every repo: some come from
-// client repos, and sdlc's is public. A PR whose number is a multiple of
-// three is held back from builders.
-func casesDir() string { return filepath.Join(stateDir(), "bench", "rework", "cases") }
-func heldDir() string  { return filepath.Join(stateDir(), "bench", "rework", "held") }
+// reworkCasesDir and reworkHeldDir hold the cases, outside every repo: some
+// come from client repos, and sdlc's is public. A PR whose number is a
+// multiple of three is held back from builders.
+func reworkCasesDir() string { return filepath.Join(stateDir(), "bench", "rework", "cases") }
+func reworkHeldDir() string  { return filepath.Join(stateDir(), "bench", "rework", "held") }
 
 func (b ReworkBench) run(ctx context.Context, out io.Writer) int {
 	switch {
 	case os.Getenv("CASES_PATH") != "":
-		return exitOf(write(out, casesDir()+"\n"))
+		return exitOf(write(out, reworkCasesDir()+"\n"))
 	case os.Getenv("HELD_PATH") != "":
-		return exitOf(write(out, heldDir()+"\n"))
+		return exitOf(write(out, reworkHeldDir()+"\n"))
 	case os.Getenv("BENCH_PATHS") != "":
-		return exitOf(write(out, strings.Join([]string{casesDir(), heldDir(), "cmd/sdlc/reworkbench.go"}, "\n")+"\n"))
+		return exitOf(write(out, strings.Join([]string{reworkCasesDir(), reworkHeldDir(), "cmd/sdlc/reworkbench.go"}, "\n")+"\n"))
 	case b.Add:
 		said, err := addCases(ctx, b.Root)
 		if err != nil {
@@ -83,9 +83,9 @@ func (b ReworkBench) run(ctx context.Context, out io.Writer) int {
 	if setup == "" {
 		setup, _ = os.Getwd()
 	}
-	dir := casesDir()
+	dir := reworkCasesDir()
 	if os.Getenv("HELD") != "" {
-		dir = heldDir()
+		dir = reworkHeldDir()
 	}
 	limit, err := time.ParseDuration(os.Getenv("BENCH_LIMIT"))
 	if err != nil {
@@ -273,9 +273,9 @@ func addCases(ctx context.Context, root string) (string, error) {
 			continue
 		}
 		for _, c := range cs {
-			to := casesDir()
+			to := reworkCasesDir()
 			if c.PR%3 == 0 {
-				to = heldDir()
+				to = reworkHeldDir()
 			}
 			path := filepath.Join(to, c.name()+".json")
 			if _, err := os.Stat(path); err == nil {
@@ -292,7 +292,7 @@ func addCases(ctx context.Context, root string) (string, error) {
 				return "", err
 			}
 			added++
-			if to == heldDir() {
+			if to == reworkHeldDir() {
 				held++
 			}
 		}
