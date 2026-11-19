@@ -297,10 +297,8 @@ func addCostCases(ctx context.Context, dir string) (string, error) {
 			continue // its PR added no test
 		}
 		var bs []bead
-		if err := bdJSON(ctx, &bs, "-C", dir, "show", c.Bead); err != nil {
-			return "", fmt.Errorf("bead %s cannot be read, so the set is kept: %w", c.Bead, err)
-		}
-		if len(bs) == 0 || bs[0].Status != "closed" {
+		// a bead bd cannot read is skipped; with bd down, too few qualify and the set is kept
+		if err := bdJSON(ctx, &bs, "-C", dir, "show", c.Bead); err != nil || len(bs) == 0 || bs[0].Status != "closed" {
 			continue
 		}
 		c.Title, c.Body = bs[0].Title, bs[0].Description+"\n\nAcceptance criteria:\n"+bs[0].Acceptance
