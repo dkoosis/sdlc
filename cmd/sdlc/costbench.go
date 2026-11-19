@@ -80,18 +80,7 @@ func (c CostBench) run(ctx context.Context, out io.Writer) int {
 		}
 		return exitOf(write(out, said))
 	}
-	setup := os.Getenv("STATE")
-	if setup == "" {
-		setup, _ = os.Getwd()
-	}
-	dir := costCasesDir()
-	if os.Getenv("HELD") != "" {
-		dir = costHeldDir()
-	}
-	limit, err := time.ParseDuration(os.Getenv("BENCH_LIMIT"))
-	if err != nil {
-		limit = 30 * time.Minute // health's default --bench-limit
-	}
+	setup, dir, limit := benchInputs(costCasesDir(), costHeldDir())
 	// every rebuild ends before health's limit kills the bench unscored
 	end, cancel := context.WithTimeout(ctx, limit-min(time.Minute, limit/10))
 	defer cancel()

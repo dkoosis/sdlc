@@ -63,6 +63,25 @@ func (c reworkCase) name() string {
 func reworkCasesDir() string { return filepath.Join(stateDir(), "bench", "rework", "cases") }
 func reworkHeldDir() string  { return filepath.Join(stateDir(), "bench", "rework", "held") }
 
+// benchInputs is what a bench run reads from the environment health sets:
+// the builder setup to score (STATE, else here), the cases folder (held when
+// HELD is set) and the time it has (BENCH_LIMIT, else health's default).
+func benchInputs(cases, held string) (setup, dir string, limit time.Duration) {
+	setup = os.Getenv("STATE")
+	if setup == "" {
+		setup, _ = os.Getwd()
+	}
+	dir = cases
+	if os.Getenv("HELD") != "" {
+		dir = held
+	}
+	limit, err := time.ParseDuration(os.Getenv("BENCH_LIMIT"))
+	if err != nil {
+		limit = 30 * time.Minute // health's default --bench-limit
+	}
+	return setup, dir, limit
+}
+
 func (b ReworkBench) run(ctx context.Context, out io.Writer) int {
 	switch {
 	case os.Getenv("CASES_PATH") != "":
@@ -79,18 +98,7 @@ func (b ReworkBench) run(ctx context.Context, out io.Writer) int {
 		}
 		return exitOf(write(out, said))
 	}
-	setup := os.Getenv("STATE")
-	if setup == "" {
-		setup, _ = os.Getwd()
-	}
-	dir := reworkCasesDir()
-	if os.Getenv("HELD") != "" {
-		dir = reworkHeldDir()
-	}
-	limit, err := time.ParseDuration(os.Getenv("BENCH_LIMIT"))
-	if err != nil {
-		limit = 30 * time.Minute // health's default --bench-limit
-	}
+	setup, dir, limit := benchInputs(reworkCasesDir(), reworkHeldDir())
 	said, ok := scoreCases(ctx, dir, setup, limit)
 	if write(out, said) != nil || !ok {
 		return 1
