@@ -4,8 +4,8 @@
 
 - A third state (a skip) read as one of two; a missing record refused, not created, or created by a read; a done record not reopened; a thread answered though a person spoke last.
 - A failed read, miss, refusal or blank reply taken as the answer: a blank folder reported ok; a refused write read as done, a partial one unsent; presence asked by a proxy key; state read from an error's wording; one sentinel for all failures.
-- A model's free text or quote matched exactly; a reply voided for one missing line; a model check forgetting its verdict, or refusing forever.
-- Comparing values rounded for display; a total labelled by its latest run's kind.
+- Model text matched exactly, or by phrase blind to speaker; a reply voided for one missing line; a model check forgetting its verdict, or refusing forever.
+- Comparing display-rounded values; a total labelled by its latest run's kind.
 - An unordered slice's first match, not the extreme; one entry per install read as one per name.
 - A format's special case: `+++ /dev/null` for a deletion; CRLF; JSON unlike its type or after a warning.
 
