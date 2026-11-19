@@ -18,6 +18,7 @@ func TestSweepStep(t *testing.T) {
 	var (
 		green = []check{{Status: "COMPLETED", Conclusion: "SUCCESS"}}
 		code  = []file{{Path: "cmd/sdlc/next.go", Additions: 10}}
+		big   = []file{{Path: "cmd/sdlc/next.go", Additions: cubicOver + 1}}
 	)
 	tests := []struct {
 		name, want, bot string
@@ -26,8 +27,8 @@ func TestSweepStep(t *testing.T) {
 		{"green, no review due: merge", "merge", "", pr{Checks: green, Files: code}},
 		{"CI running: wait", "wait", "", pr{Files: code}},
 		{"CI failing: fix", "fix", "", pr{Checks: []check{{Conclusion: "FAILURE"}}, Files: code}},
-		{"a bot is due: ask it", "ask", "cubic", pr{Checks: green, Rating: medRated, Files: code}},
-		{"asked: wait for it", "wait", "cubic", pr{Checks: green, Rating: medRated, Files: code, Comments: []say{by("dkoosis", cubic.ask)}}},
+		{"a bot is due: ask it", "ask", "cubic", pr{Checks: green, Rating: medRated, Files: big}},
+		{"asked: wait for it", "wait", "cubic", pr{Checks: green, Rating: medRated, Files: big, Comments: []say{by("dkoosis", cubic.ask)}}},
 		{"the bot has reviewed, a finding with no reply: fix", "fix", "", pr{Checks: green, Rating: medRated, Files: code, Reviews: []say{by(cubic.login, "")}}},
 		{"the bot asked for changes: fix", "fix", "", pr{Checks: green, Rating: medRated, Files: code, Reviews: []say{by(cubic.login, "")}, ReviewDecision: "CHANGES_REQUESTED"}},
 		{"changes requested, a bot due: fix, not ask", "fix", "", pr{Checks: green, Rating: medRated, Files: code, ReviewDecision: "CHANGES_REQUESTED"}},
