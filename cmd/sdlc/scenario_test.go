@@ -3586,8 +3586,8 @@ case "$p" in "Check epic"*) echo check >> "$WORLD/built"
 		"a bead waits on its sibling's CI":              {want: "#5 feat: x: waiting for its CI, limit 1h0m0s\n#5 feat: x: merged\n"},
 		"a bead waits on its sibling's failed CI":       {failed: true, want: "#5 feat: x: fixing its CI\n#5 feat: x: merged\n"},
 		"a bead waits on its sibling's CI, which fails": {failed: true, late: true, want: "#5 feat: x: waiting for its CI, limit 1h0m0s\n#5 feat: x: fixing its CI\n#5 feat: x: merged\n"},
-		"a bead's sweep leaves its sibling's PR":        {failed: true, bead: true, want: "no bead built: #5 feat: x: not this sweep's to see to: CI is failing: gh pr checks 5"},
-		"a bead waits on a PR left for dk":              {failed: true, unfixed: true, want: "no bead built: #5 feat: x: left for dk after 2 rounds of fixes: CI is failing: gh pr checks 5"},
+		"a bead's sweep leaves its sibling's PR":        {failed: true, bead: true, want: "no bead left to build: #5 feat: x: not this sweep's to see to: CI is failing: gh pr checks 5"},
+		"a bead waits on a PR left for dk":              {failed: true, unfixed: true, want: "no bead left to build: #5 feat: x: left for dk after 2 rounds of fixes: CI is failing: gh pr checks 5"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, _, epic, b := setUp(t)

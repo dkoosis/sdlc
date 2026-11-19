@@ -275,7 +275,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 				s.status.done(d)
 			}
 			if s.ID != "" && len(stuck) > 0 {
-				return s.stop(out, "", "no bead built: "+strings.Join(stuck, "; "))
+				return s.stop(out, "", "no bead left to build: "+strings.Join(stuck, "; "))
 			}
 			return s.stop(out, "", "no bead left to build")
 		}
