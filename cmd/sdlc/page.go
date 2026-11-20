@@ -94,9 +94,9 @@ func rtmLink(p subject) string {
 // does or the page is missing. A line names the client when its words hold
 // one of the names the page gives (clientNames) whole, so a title that
 // names the client some other way, or by part of a person's name, is left
-// out, not guessed at. A person's name followed by a word with a capital,
-// as "Jane" in "Jane Smith", is part of another name, so it does not
-// count. A Prep line, an italic line (Sunrise) and a done one, an
+// out, not guessed at. A person's name beside a word with a capital, as
+// "Jane" in "Jane Smith" or "Mary Jane", is part of another name, so it
+// does not count (holds). A Prep line, an italic line (Sunrise) and a done one, an
 // activity logged with ✓, are not meetings. Wikilinks show their text and
 // #tags are dropped.
 func meeting(p subject, vault string, now time.Time) string {
@@ -153,18 +153,18 @@ func clientNames(p subject, vault string) []name {
 }
 
 // holds says whether title's words hold n's, in order and side by side,
-// with case ignored; a person's name must not run on into a word with a
-// capital.
+// with case ignored. A person's name must not run on into a word with a
+// capital either side, "Jane Smith" or "Mary Jane", but for the title's
+// first word, which has one anyway ("Call Jane").
 func holds(title []string, n name) bool {
+	capital := func(i int) bool {
+		r, _ := utf8.DecodeRuneInString(title[i])
+		return unicode.IsUpper(r)
+	}
 	for i := 0; i+len(n.words) <= len(title); i++ {
-		if !slices.EqualFunc(title[i:i+len(n.words)], n.words, strings.EqualFold) {
-			continue
-		}
 		next := i + len(n.words)
-		if !n.person || next == len(title) {
-			return true
-		}
-		if r, _ := utf8.DecodeRuneInString(title[next]); !unicode.IsUpper(r) {
+		if slices.EqualFunc(title[i:next], n.words, strings.EqualFold) &&
+			(!n.person || (i < 2 || !capital(i-1)) && (next == len(title) || !capital(next))) {
 			return true
 		}
 	}
