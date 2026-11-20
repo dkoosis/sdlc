@@ -137,3 +137,39 @@ func TestStandingGivesUpOnHungMnemd(t *testing.T) {
 		t.Errorf("got %q after %s, want nothing within sourceWait", got, time.Since(start))
 	}
 }
+
+// The scenarios' fake mnemd answers recall --tag to/bruce with one JSON line
+// a nug, its id and path among the fields, as the real one does; and a nug
+// Bruce has handled, re-tagged seen/bruce as his skill says, is no longer
+// among them (sdlc-d8t5). CI installs no mnemd, so there it is skipped.
+func TestRecallTagContract(t *testing.T) {
+	mnemd, err := exec.LookPath("mnemd")
+	if err != nil {
+		t.Skip("no mnemd on PATH: CI does not install it")
+	}
+	env := append(os.Environ(), "MNEMD_NUGBASE="+t.TempDir(), "MNEMD_HOST=contract-test")
+	run := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command(mnemd, append([]string{"--json"}, args...)...)
+		cmd.Env = env
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("mnemd %v: %v %s", args, err, out)
+		}
+		return string(out)
+	}
+	type nug struct {
+		ID   string `json:"id"`
+		Path string `json:"path"`
+		Hash string `json:"hash"`
+	}
+	var kept, handled nug
+	must(t, json.Unmarshal([]byte(run("capture", "--kind", "log", "--meta", "tags=to/bruce", "--meta", "tags=from/trixi", "sdlc ship names the PR")), &kept))
+	must(t, json.Unmarshal([]byte(run("capture", "--kind", "log", "--meta", "tags=to/bruce", "mnemd recall finds more")), &handled))
+	run("correct", "--if-hash", handled.Hash, "--meta", "tags-=to/bruce", "--meta", "tags+=seen/bruce", handled.ID)
+	var got nug
+	lines := run("recall", "--tag", "to/bruce", "--limit", "0")
+	if err := json.Unmarshal([]byte(lines), &got); err != nil || got.ID != kept.ID || filepath.Base(got.Path) != "sdlc-ship-names-the-pr.md" {
+		t.Errorf("mnemd recall --tag to/bruce = %v %s, want only %s, at sdlc-ship-names-the-pr.md", err, lines, kept.ID)
+	}
+}

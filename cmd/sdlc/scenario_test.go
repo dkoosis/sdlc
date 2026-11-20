@@ -142,6 +142,8 @@ echo "✓ repaired"`,
 [ "$1 $2" = "page-lines --" ] && [ -e "$WORLD/pages$3.hang" ] && sleep 6
 [ "$1 $2" = "page-lines --" ] && [ -e "$WORLD/pages$3.fail" ] && { echo "mnemd: page-lines: broken" >&2; exit 1; }
 [ "$1 $2" = "page-lines --" ] && { cat "$WORLD/pages$3.json" 2>/dev/null || echo '{}'; }
+# and the nugs tagged to/bruce from $WORLD/to-bruce.jsonl, as TestRecallTagContract holds it to the real one
+[ "$*" = "--json recall --tag to/bruce --limit 0" ] && cat "$WORLD/to-bruce.jsonl" 2>/dev/null
 exit 0`,
 	"claude": noPlugins,
 	// mnemd-refine ask files a question in $3's review queue under mnemd's four headings, as
@@ -3340,6 +3342,18 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 	if got, err := w.sdlc("", "status"); err != nil || got != "sweep: none running\nto build: ex-e.4 note body keeps line breaks\nto build: ox-1 another epic's bead\nex-e waits on dk: review the words it shows the client's user (7 lines)\nopen PR: #12 feat: notes list shows newest first" {
 		t.Errorf("sdlc status with no sweep: %v\n%s", err, got)
 	}
+	// a nug tagged to/bruce that no bead cites is a proposal for Bruce; one a
+	// bead cites is handled, and so is one Bruce re-tagged seen/bruce, which
+	// mnemd no longer finds under to/bruce
+	w.write("to-bruce.jsonl", `{"id":"aaa111aaa111","path":"/v/inbox/sdlc-ship-names-the-pr.md","kind":"log","tags":["to/bruce","from/trixi"]}
+{"id":"bbb222bbb222","path":"/v/inbox/cited-already.md","kind":"log","tags":["to/bruce"]}
+`)
+	all, _ := os.ReadFile(w.dir + "/bd/all")
+	w.write("bd/all", strings.Replace(string(all), `"title":"another epic's bead"`, `"title":"another epic's bead","description":"from nug bbb222bbb222"`, 1))
+	if got, err := w.sdlc("", "status"); err != nil || !strings.HasSuffix(got, "\nopen PR: #12 feat: notes list shows newest first\nproposal for Bruce: nug aaa111aaa111 sdlc ship names the pr") {
+		t.Errorf("sdlc status with a proposal for Bruce: %v\n%s", err, got)
+	}
+	must(t, os.Remove(w.dir+"/to-bruce.jsonl"))
 	common, err := exec.Command("git", "-C", w.work, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
 	must(t, err)
 	since := time.Now().Add(-12*time.Minute - 30*time.Second).Format(time.RFC3339)
