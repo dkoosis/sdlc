@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -262,13 +263,18 @@ func sweepLine(ctx context.Context) string {
 // each: what Trixi proposes for a skill dk manages, that Bruce has not yet
 // turned into a bead or declined (sdlc-d8t5). Bruce re-tags a nug he has
 // handled seen/bruce, so mnemd no longer finds it, even when its bead is in
-// another repo. None when mnemd is absent or does not answer in sourceWait.
+// another repo. None on a machine with no mnemd; when mnemd fails or does
+// not answer in sourceWait, one line says the proposals are unknown, so a
+// failed read is not taken for none.
 func proposals(ctx context.Context, all []bead) []string {
+	if _, err := exec.LookPath("mnemd"); err != nil {
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
 	raw, err := command(ctx, "mnemd", "--json", "recall", "--tag", "to/bruce", "--limit", "0")
 	if err != nil {
-		return nil
+		return []string{"proposals for Bruce: unknown, mnemd did not answer: " + err.Error()}
 	}
 	var lines []string
 	for l := range strings.Lines(raw) {

@@ -143,6 +143,8 @@ echo "✓ repaired"`,
 [ "$1 $2" = "page-lines --" ] && [ -e "$WORLD/pages$3.fail" ] && { echo "mnemd: page-lines: broken" >&2; exit 1; }
 [ "$1 $2" = "page-lines --" ] && { cat "$WORLD/pages$3.json" 2>/dev/null || echo '{}'; }
 # and the nugs tagged to/bruce from $WORLD/to-bruce.jsonl, as TestRecallTagContract holds it to the real one
+# (a to-bruce.fail beside it is an injected fault)
+[ "$*" = "--json recall --tag to/bruce --limit 0" ] && [ -e "$WORLD/to-bruce.fail" ] && { echo "mnemd: recall: broken" >&2; exit 1; }
 [ "$*" = "--json recall --tag to/bruce --limit 0" ] && cat "$WORLD/to-bruce.jsonl" 2>/dev/null
 exit 0`,
 	"claude": noPlugins,
@@ -3353,6 +3355,12 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 	if got, err := w.sdlc("", "status"); err != nil || !strings.HasSuffix(got, "\nopen PR: #12 feat: notes list shows newest first\nproposal for Bruce: nug aaa111aaa111 sdlc ship names the pr") {
 		t.Errorf("sdlc status with a proposal for Bruce: %v\n%s", err, got)
 	}
+	// a failed read is not taken for no proposals
+	w.write("to-bruce.fail", "")
+	if got, err := w.sdlc("", "status"); err != nil || !strings.Contains(got, "\nproposals for Bruce: unknown, mnemd did not answer: ") || strings.Contains(got, "aaa111aaa111") {
+		t.Errorf("sdlc status with mnemd failing: %v\n%s", err, got)
+	}
+	must(t, os.Remove(w.dir+"/to-bruce.fail"))
 	must(t, os.Remove(w.dir+"/to-bruce.jsonl"))
 	common, err := exec.Command("git", "-C", w.work, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
 	must(t, err)
