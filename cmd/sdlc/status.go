@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -185,7 +187,8 @@ func openAndDK(ctx context.Context, all []bead) ([]pr, map[string]bool, error) {
 // running sweep's bead, its step and how long it has run, in one line;
 // then each bead still to build, ready and not waiting on dk (its own
 // label or an open needs-dk bead under it), with no PR open; then each
-// epic held for dk's review of its words; then each open PR.
+// epic held for dk's review of its words; then each open PR; then each
+// proposal for Bruce.
 func repoStatus(ctx context.Context, bs beads, out io.Writer) error {
 	open, dkChild, err := openAndDK(ctx, bs.all)
 	if err != nil {
@@ -213,6 +216,7 @@ func repoStatus(ctx context.Context, bs beads, out io.Writer) error {
 	for i := range open {
 		lines = append(lines, "open PR: "+open[i].ref()+" "+open[i].Title)
 	}
+	lines = append(lines, proposals(ctx, bs.all)...)
 	if common, err := commonDir(ctx); err == nil {
 		if h := healthLine(filepath.Dir(common)); h != "" {
 			lines = append(lines, h)
@@ -253,4 +257,38 @@ func sweepLine(ctx context.Context) string {
 		step += fmt.Sprintf(", %d min so far", int(time.Since(since).Minutes()))
 	}
 	return "sweep: " + step
+}
+
+// proposals are the nugs tagged to/bruce that no bead here cites, one line
+// each: what Trixi proposes for a skill dk manages, that Bruce has not yet
+// turned into a bead or declined (sdlc-d8t5). Bruce re-tags a nug he has
+// handled seen/bruce, so mnemd no longer finds it, even when its bead is in
+// another repo. None on a machine with no mnemd; when mnemd fails or does
+// not answer in sourceWait, one line says the proposals are unknown, so a
+// failed read is not taken for none.
+func proposals(ctx context.Context, all []bead) []string {
+	if _, err := exec.LookPath("mnemd"); err != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, sourceWait)
+	defer cancel()
+	raw, err := command(ctx, "mnemd", "--json", "recall", "--tag", "to/bruce", "--limit", "0")
+	if err != nil {
+		return []string{"proposals for Bruce: unknown, mnemd did not answer: " + err.Error()}
+	}
+	var lines []string
+	for l := range strings.Lines(raw) {
+		var n struct {
+			ID   string `json:"id"`
+			Path string `json:"path"`
+		}
+		if json.Unmarshal([]byte(l), &n) != nil || n.ID == "" || slices.ContainsFunc(all, func(b bead) bool {
+			return strings.Contains(b.Title+b.Description+b.Acceptance, n.ID)
+		}) {
+			continue
+		}
+		name := strings.ReplaceAll(strings.TrimSuffix(filepath.Base(n.Path), ".md"), "-", " ")
+		lines = append(lines, "proposal for Bruce: nug "+n.ID+" "+name)
+	}
+	return lines
 }

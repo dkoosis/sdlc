@@ -25,6 +25,15 @@ happening" runs Status alone.
    step 4 then holds the milestone mail. Read the epic, `bd show <epic>`, its beads,
    `bd list --parent <epic> --all`, and the North Star `sdlc` prints.
    With no epic, read `bd ready` and each ready bead's epic instead.
+   Then take the proposals for Bruce: each `proposal for Bruce: nug <id>`
+   line of `sdlc status` is a nug tagged to/bruce that no bead cites, most
+   often Trixi proposing a change to a skill dk manages. Read it, `mnemd
+   recall --id <id>`, and file a bead for it with `/sdlc:task` in the repo
+   whose code it changes, citing the nug as `from nug <id>` in the
+   description; or, when it should not be built, tell dk why in one line
+   (step 4). Then mark it handled so it is not picked up again, with the
+   hash that recall printed: `mnemd correct --if-hash <hash> --meta
+   'tags-=to/bruce' --meta 'tags+=seen/bruce' <id>`.
    Check each bead can be built without guessing; write a missing task
    bead with `/sdlc:task`. Settle what the North Star and dk's decisions
    settle (SPEC.md R6). Ask every question that is dk's at once, each as a
