@@ -94,9 +94,11 @@ func rtmLink(p subject) string {
 // does or the page is missing. A line names the client when its words hold
 // one of the names the page gives (clientNames) whole, so a title that
 // names the client some other way, or by part of a person's name, is left
-// out, not guessed at. A Prep line, an italic line (Sunrise) and a done
-// one, an activity logged with ✓, are not meetings. Wikilinks show their
-// text and #tags are dropped.
+// out, not guessed at. A person's name followed by a word with a capital,
+// as "Jane" in "Jane Smith", is part of another name, so it does not
+// count. A Prep line, an italic line (Sunrise) and a done one, an
+// activity logged with ✓, are not meetings. Wikilinks show their text and
+// #tags are dropped.
 func meeting(p subject, vault string, now time.Time) string {
 	names := clientNames(p, vault)
 	src, err := os.ReadFile(journalPage(vault, now))
@@ -111,43 +113,58 @@ func meeting(p subject, vault string, now time.Time) string {
 			continue
 		}
 		text := wikilink.ReplaceAllString(m[2], "$1")
-		title := words(text)
-		if slices.ContainsFunc(names, func(n []string) bool { return holds(title, n) }) {
+		title := strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' })
+		if slices.ContainsFunc(names, func(n name) bool { return holds(title, n) }) {
 			return m[1] + " " + strings.Join(slices.DeleteFunc(strings.Fields(text), func(f string) bool { return strings.HasPrefix(f, "#") }), " ")
 		}
 	}
 	return ""
 }
 
-// clientNames is each name p's page gives its client, as words: the
-// client's folder under projects/, the RTM tag on p's Tasks line, and for
-// each person its People line links to, the name the link shows ("Jane")
-// and the name of their nug ("jane-doe", Jane Doe).
-func clientNames(p subject, vault string) [][]string {
-	var names [][]string
+// name is one name a page gives its client, as lower-case words; person
+// when it names one of its people.
+type name struct {
+	words  []string
+	person bool
+}
+
+// clientNames is each name p's page gives its client: the client's folder
+// under projects/, the RTM tag on p's Tasks line, and for each person its
+// People line links to, the name the link shows ("Jane") and the name of
+// their nug ("jane-doe", Jane Doe).
+func clientNames(p subject, vault string) []name {
+	var names []name
 	if rel, err := filepath.Rel(filepath.Join(vault, "projects"), filepath.Dir(p.Path)); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
-		names = append(names, []string{strings.ToLower(strings.Split(filepath.ToSlash(rel), "/")[0])})
+		names = append(names, name{words: []string{strings.ToLower(strings.Split(filepath.ToSlash(rel), "/")[0])}})
 	}
 	u, _ := url.PathUnescape(rtmLink(p))
 	if _, tag, ok := strings.Cut(u, "tag:"); ok && len(words(tag)) > 0 {
-		names = append(names, words(tag)[:1])
+		names = append(names, name{words: words(tag)[:1]})
 	}
 	for _, l := range p.People.Links {
 		nug := strings.TrimSuffix(filepath.Base(l.Target), ".md")
-		for _, n := range [][]string{words(l.Text), words(strings.ReplaceAll(nug, "-", " "))} {
-			if len(n) > 0 {
-				names = append(names, n)
+		for _, w := range [][]string{words(l.Text), words(strings.ReplaceAll(nug, "-", " "))} {
+			if len(w) > 0 {
+				names = append(names, name{words: w, person: true})
 			}
 		}
 	}
 	return names
 }
 
-// holds says whether title's words hold name's words, in order and side
-// by side.
-func holds(title, name []string) bool {
-	for i := 0; i+len(name) <= len(title); i++ {
-		if slices.Equal(title[i:i+len(name)], name) {
+// holds says whether title's words hold n's, in order and side by side,
+// with case ignored; a person's name must not run on into a word with a
+// capital.
+func holds(title []string, n name) bool {
+	for i := 0; i+len(n.words) <= len(title); i++ {
+		if !slices.EqualFunc(title[i:i+len(n.words)], n.words, strings.EqualFold) {
+			continue
+		}
+		next := i + len(n.words)
+		if !n.person || next == len(title) {
+			return true
+		}
+		if r, _ := utf8.DecodeRuneInString(title[next]); !unicode.IsUpper(r) {
 			return true
 		}
 	}
