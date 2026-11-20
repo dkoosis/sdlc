@@ -751,6 +751,11 @@ func TestScenarioBannerFromPage(t *testing.T) {
 		{"a meeting and no open task", fresh("0"), meeting, "send Acme the draft\n  14:00 Check-in with Acme\n", ""},
 		{"no open task or meeting", fresh("0"), "- **15:00** Gym\n", "", ""},
 		{"another client's meeting", fresh("0"), "- **14:00** Check-in with Globex\n", "", ""},
+		// a person on the page's People line, by the name their nug gives or the short name the page gives, names the client; another subject's person or part of a name does not (sdlc-9jgy)
+		{"a meeting with a person on the People line", fresh("0"), "- **13:00** Call with Doe\n- **14:00** Call with Jane Doe\n", "send Acme the draft\n  14:00 Call with Jane Doe\n", ""},
+		{"a meeting by the page's short name", fresh("0"), "- **14:00** Lunch with [[entities/person/jane-doe|Jane]]\n", "send Acme the draft\n  14:00 Lunch with Jane\n", ""},
+		{"a meeting with Bo Ray", fresh("0"), "- **14:00** Bo Ray: sign-off\n", "send Acme the draft\n  14:00 Bo Ray: sign-off\n", ""},
+		{"another subject's person", fresh("0"), "- **14:00** Call with [[entities/person/pat-lee|Pat]]\n- **15:00** Bo's party\n- **16:00** Call with Jane Smith\n- **17:00** Call with Mary Jane\n- **18:00** Order a plain jane salad\n", "", ""},
 		{"a Prep line and an italic line", fresh("0"), "- **06:56** *Sunrise over Acme*\n- **09:00** Prep: Check-in with Acme\n", "", ""},
 		{"no journal page", fresh("0"), "", "", ""},
 		{"no count", "", "", "", "Todo line left out: mnemd page-lines read no RTM count; RTM's feed nug"},

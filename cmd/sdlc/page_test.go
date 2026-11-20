@@ -17,11 +17,12 @@ import (
 const (
 	acmeIndex = "---\nid: abc123abc123\n---\n# Acme\n★ Acme ships its draft\n\n## Now\n- **Next** (2026-11-10): send Acme the draft\n- **Owed by dk** (2026-11-09): the logo files\n" +
 		"- **Tasks**: what dk owes is in [RTM under +acme](https://www.rememberthemilk.com/app/#search/tag%3A%2Bacme).\n\n" +
-		"## Before you act\n- **Read first**: [the brief](projects/acme/brief.md), then [[projects/acme/people#Roles|who is who]], [the board](https://example.com/b) and [the scope](#Scope).\n"
+		"## Before you act\n- **People**: [[entities/person/jane-doe|Jane]] wants the meaning first; [Bo Ray](entities/person/bo-ray.md) signs.\n- **Read first**: [the brief](projects/acme/brief.md), then [[projects/acme/people#Roles|who is who]], [the board](https://example.com/b) and [the scope](#Scope).\n"
 	acmeLines = `{"id":"abc123abc123","path":"%s","star":{"text":"Acme ships its draft"},"next":{"date":"2026-11-10","text":"send Acme the draft"},` +
 		`"owed":{"date":"2026-11-09","text":"the logo files"},"readFirst":[{"text":"the brief","target":"projects/acme/brief.md"},` +
 		`{"text":"who is who","target":"projects/acme/people#Roles"},{"text":"the board","target":"https://example.com/b"},{"text":"the scope","target":"#Scope"}],` +
 		`"tasks":{"text":"what dk owes is in [RTM under +acme](https://www.rememberthemilk.com/app/#search/tag%%3A%%2Bacme).","links":[{"text":"RTM under +acme","target":"https://www.rememberthemilk.com/app/#search/tag%%3A%%2Bacme"}]},` +
+		`"people":{"text":"[[entities/person/jane-doe|Jane]] wants the meaning first; [Bo Ray](entities/person/bo-ray.md) signs.","links":[{"text":"Jane","target":"entities/person/jane-doe"},{"text":"Bo Ray","target":"entities/person/bo-ray.md"}]},` +
 		`"owedCount":{"count":2,"tag":"+acme","asOf":"2026-11-01T12:00:00Z"}}`
 	// RTM's feed, as rtm-feed writes it: two open +acme tasks, one waiting, one not acme's
 	rtmFeed   = "---\nid: bdd93fe3e208\nkind: log\n---\n# dk's open RTM tasks\n\n- send the logo; tags: +acme\n- book the call; tags: +acme, -work\n- Acme's reply; tags: +acme, waiting\n- other; tags: +other\n"

@@ -35,6 +35,9 @@ type subject struct {
 	Owed      dated      `json:"owed"`
 	ReadFirst []pageLink `json:"readFirst"`
 	Tasks     dated      `json:"tasks"`
+	// People is the People line under Before you act, its links only
+	// those to a person's nug.
+	People dated `json:"people"`
 	// OwedCount is how many open tasks the Tasks line's RTM tag holds,
 	// waiting ones left out, as of RTM's feed's last run; nil when mnemd
 	// could not count them.
@@ -88,22 +91,16 @@ func rtmLink(p subject) string {
 
 // meeting is the first line of today's Schedule, on the vault's journal
 // page, that names p's client, "14:00 Check-in with Acme", or "" when none
-// does or the page is missing. A line names the client when one of its
-// words is the client's folder under projects/ or the RTM tag on p's Tasks
-// line: names the page already gives, so a title that names the client
-// some other way is left out, not guessed at. A Prep line, an italic
-// line (Sunrise) and a done one, an activity logged with ✓, are not
-// meetings. Wikilinks show their text and #tags are
-// dropped.
+// does or the page is missing. A line names the client when its words hold
+// one of the names the page gives (clientNames) whole, so a title that
+// names the client some other way, or by part of a person's name, is left
+// out, not guessed at. A person's name beside a word with a capital, as
+// "Jane" in "Jane Smith" or "Mary Jane", is part of another name, so it
+// does not count (holds). A Prep line, an italic line (Sunrise) and a done one, an
+// activity logged with ✓, are not meetings. Wikilinks show their text and
+// #tags are dropped.
 func meeting(p subject, vault string, now time.Time) string {
-	names := map[string]bool{}
-	if rel, err := filepath.Rel(filepath.Join(vault, "projects"), filepath.Dir(p.Path)); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
-		names[strings.ToLower(strings.Split(filepath.ToSlash(rel), "/")[0])] = true
-	}
-	u, _ := url.PathUnescape(rtmLink(p))
-	if _, tag, ok := strings.Cut(u, "tag:"); ok && len(words(tag)) > 0 {
-		names[words(tag)[0]] = true
-	}
+	names := clientNames(p, vault)
 	src, err := os.ReadFile(journalPage(vault, now))
 	if err != nil || len(names) == 0 {
 		return ""
@@ -116,11 +113,63 @@ func meeting(p subject, vault string, now time.Time) string {
 			continue
 		}
 		text := wikilink.ReplaceAllString(m[2], "$1")
-		if slices.ContainsFunc(words(text), func(w string) bool { return names[w] }) {
+		title := strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' })
+		if slices.ContainsFunc(names, func(n name) bool { return holds(title, n) }) {
 			return m[1] + " " + strings.Join(slices.DeleteFunc(strings.Fields(text), func(f string) bool { return strings.HasPrefix(f, "#") }), " ")
 		}
 	}
 	return ""
+}
+
+// name is one name a page gives its client, as lower-case words; person
+// when it names one of its people.
+type name struct {
+	words  []string
+	person bool
+}
+
+// clientNames is each name p's page gives its client: the client's folder
+// under projects/, the RTM tag on p's Tasks line, and for each person its
+// People line links to, the name the link shows ("Jane") and the name of
+// their nug ("jane-doe", Jane Doe).
+func clientNames(p subject, vault string) []name {
+	var names []name
+	if rel, err := filepath.Rel(filepath.Join(vault, "projects"), filepath.Dir(p.Path)); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+		names = append(names, name{words: []string{strings.ToLower(strings.Split(filepath.ToSlash(rel), "/")[0])}})
+	}
+	u, _ := url.PathUnescape(rtmLink(p))
+	if _, tag, ok := strings.Cut(u, "tag:"); ok && len(words(tag)) > 0 {
+		names = append(names, name{words: words(tag)[:1]})
+	}
+	for _, l := range p.People.Links {
+		nug := strings.TrimSuffix(filepath.Base(l.Target), ".md")
+		for _, w := range [][]string{words(l.Text), words(strings.ReplaceAll(nug, "-", " "))} {
+			if len(w) > 0 {
+				names = append(names, name{words: w, person: true})
+			}
+		}
+	}
+	return names
+}
+
+// holds says whether title's words hold n's, in order and side by side,
+// with case ignored. A person's name must start with a capital, so "Bill"
+// is not "Pay the bill", and must not run on into a word with a capital
+// either side, "Jane Smith" or "Mary Jane", but for the title's first
+// word, which has one anyway ("Call Jane").
+func holds(title []string, n name) bool {
+	capital := func(i int) bool {
+		r, _ := utf8.DecodeRuneInString(title[i])
+		return unicode.IsUpper(r)
+	}
+	for i := 0; i+len(n.words) <= len(title); i++ {
+		next := i + len(n.words)
+		if slices.EqualFunc(title[i:next], n.words, strings.EqualFold) &&
+			(!n.person || capital(i) && (i < 2 || !capital(i-1)) && (next == len(title) || !capital(next))) {
+			return true
+		}
+	}
+	return false
 }
 
 // scheduleLine is a Schedule line, "- **14:00** Check-in with Acme" or
