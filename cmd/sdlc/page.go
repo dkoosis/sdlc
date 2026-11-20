@@ -153,9 +153,10 @@ func clientNames(p subject, vault string) []name {
 }
 
 // holds says whether title's words hold n's, in order and side by side,
-// with case ignored. A person's name must not run on into a word with a
-// capital either side, "Jane Smith" or "Mary Jane", but for the title's
-// first word, which has one anyway ("Call Jane").
+// with case ignored. A person's name must start with a capital, so "Bill"
+// is not "Pay the bill", and must not run on into a word with a capital
+// either side, "Jane Smith" or "Mary Jane", but for the title's first
+// word, which has one anyway ("Call Jane").
 func holds(title []string, n name) bool {
 	capital := func(i int) bool {
 		r, _ := utf8.DecodeRuneInString(title[i])
@@ -164,7 +165,7 @@ func holds(title []string, n name) bool {
 	for i := 0; i+len(n.words) <= len(title); i++ {
 		next := i + len(n.words)
 		if slices.EqualFunc(title[i:next], n.words, strings.EqualFold) &&
-			(!n.person || (i < 2 || !capital(i-1)) && (next == len(title) || !capital(next))) {
+			(!n.person || capital(i) && (i < 2 || !capital(i-1)) && (next == len(title) || !capital(next))) {
 			return true
 		}
 	}
