@@ -21,16 +21,17 @@
 
 ## Half-done work, others' edits
 
-- An error-path cleanup destroying earlier work, or handling one of two copies; a retry, resume or staleness gate misreading half-done writes (a failed write's orphans).
+- An error-path cleanup destroying earlier work, or handling one of two copies; a retry, resume or staleness gate misreading half-done writes.
 - A slow read, optional step or denied tool ending the run; an early exit resetting others' state or skipping side effects.
 - A generated file overwritten unchecked against its last write; an "edited since" check on the body alone; a cleanup dropping what another rule needs; a schema rebuild erasing a table; undoing a recorded decision.
+- Claude's naming rule run on a person's text: dk's title renamed.
 
 ## A fix that reaches too little
 
 - A fix at one site where the flaw reaches peers, upstream, or its class, as a wait or filter one mode lacks; a block copied, not shared; dropping output a reader awaits.
 - A switch or blank setting defaulting to action, not hold: a blank key sent; a gate missing a GitHub-enforced state.
 - A per-pass cap, not a total; a capped read or run (a prompt's head) taken as complete.
-- A check warning where it should refuse, or refusing its own case (a repeat), its advice or the spec's; a skip flag where nothing proves a person answered.
+- A check warning where it should refuse, or refusing its own case, advice or spec; a skip flag where nothing proves a person answered.
 - A fallback, second path or exempt input skipping a required render, check or review.
 - Searching one of two lists, hosts or fields an event lands in; trapping SIGTERM, not SIGHUP.
 - A rule run on names, tags or words the folder, structure or language fixes; identity by position or a reused key; a key coarser than its owner; an empty id meaning all; a lookup tied to one harness or copy.
@@ -54,6 +55,6 @@
 
 - A stop sending users to a person, a fix they cannot make, or no cause; a diagnosis where the fix is known.
 - "Watch" where an action is due; every cause treated alike; a startup dropping its fix's tools.
-- A warning on no data; a complaint repeated each pass; one warnings list for log and person; a failure only logged; a claim or help line made false, or true of one path; a term replaced at some sites or by an unapproved one.
+- A warning on no data; a complaint repeated each pass; one warnings list for log and person; a failure only logged; a claim or help line made false, or true of one path; a term replaced partly or without approval.
 - A prompt listing bans, not a target and example; a fixed-width clip; one layer's error shown as another's; one flow's words in another, as "filed" when dry; raw internals shown.
 - A status passing for a check never run, or claiming beyond its source; a headline built from two inputs.
