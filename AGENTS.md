@@ -26,4 +26,4 @@ The metric is `bin/sdlc --outcomes` (SPEC.md R36).
 
 ## Parts
 
-`cmd/sdlc/` is the engine; `bin/sdlc --help` lists its commands, and `bin/sdlc` rebuilds it when the source is newer. `make check` runs vet, lint, nilcheck, test, build and budget, offline once nilaway's cached.
+`cmd/sdlc/` is the engine; `bin/sdlc --help` lists its commands, and `bin/sdlc` rebuilds it when the source is newer. `make check` is the gate (`make help`), offline once nilaway and jscpd are cached.
