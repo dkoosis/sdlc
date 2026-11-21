@@ -5,7 +5,7 @@ The spec is `SPEC.md`. Its decision rules apply here. Go, Kong and the standard 
 ## Working
 
 - Straightforward, well-organized code: reuse before adding. Plain functions and structs; nothing for later. One way to do each thing.
-- Add no reviewer, review mode or check until `--outcomes` shows rework at 4 of the last 50 PRs or less.
+- Add no reviewer, review mode, check, or line in findings.md or the Review section, until `--outcomes` shows rework at 4 of the last 50 PRs or less.
 - The North Star's five measures steer all work; a new rule or check names one. Want a sixth? Reread them.
 - Title each bead by `skills/task/references/title.md`. Its PR and its commit use the same title.
 - Don't `git log` after a commit, or `diff --stat` before `diff`.
@@ -21,8 +21,6 @@ The reviewer reads this section. Check the diff against the bead's acceptance cr
 - `Makefile`, `.golangci*`, `.github/`: the gate is ferret's lint set and bugclasses rules. Extras must pay (spec rule 6).
 - A raised ceiling in the `Makefile` that its bead does not justify: flag it.
 - `cmd/sdlc/`: the report and the next step stay true to bd and git; nothing added for later.
-
-The metric is `bin/sdlc --outcomes` (SPEC.md R36).
 
 ## Parts
 
