@@ -28,8 +28,10 @@ Two readers): three fields and a numbered list. The exemplar is
    `skills/review/references/findings.md` already names its kind, a hard
    stop catches it (a test, a lint rule, a ship refusal) or that line's
    example is sharpened, and the line is not widened; a kind no line names
-   gets one, within 1,000 words, only while `sdlc --outcomes` shows rework
-   at 4 of the last 50 PRs or less; above that, a hard stop.
+   gets one, within 1,000 words. A lint rule, a ship refusal or a new line
+   comes only while `sdlc --outcomes` shows rework at 4 of the last 50 PRs
+   or less; above that, a hard stop is a test that fails on that escape,
+   and a new kind gets one.
 6. Create it and lint it:
 
        bd create --type bug [--parent <epic>] --title "…" \
