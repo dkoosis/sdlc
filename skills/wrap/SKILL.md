@@ -12,7 +12,8 @@ each as the step wrap prints says: a kind a line in
 sharper example on that line, not a wider line; only a new kind gets a line,
 within the file's 1,000-word cap. A lint rule, a ship refusal or a new line
 comes only while `sdlc --outcomes` shows rework at 4 of the last 50 PRs or
-less; above that, the hard stop is a test that fails on that escape.
+less; above that, a hard stop is a test that fails on that escape, and a
+new kind gets one.
 
 In a nugbase (the working directory holds `.mnemd/`), run `/nuglint` next
 and fix what it finds. The vault has no CI, so wrap is where its drift is
