@@ -1,8 +1,8 @@
 # sdlc Makefile
 #
-# check   — vet + lint + nilcheck + test + build + budget. Pre-commit; required in CI; no network
-#           once nilaway is in the module cache.
-# audit   — check (nilcheck with it) + race + fuzz + dupe + deadcode + vuln (ferret's, plus deadcode); the race run
+# check   — vet + lint + nilcheck + test + dupe + build + budget. Pre-commit; required in CI; no network
+#           once nilaway and jscpd are cached.
+# audit   — check (nilcheck and dupe with it) + race + fuzz + deadcode + vuln (ferret's, plus deadcode); the race run
 #           takes the scenarios too. CI runs it daily on main.
 #
 # The gate is ferret's (bead sdlc-bocv): .golangci.yml and .golangci-rules/ are copies,
@@ -48,7 +48,7 @@ LDFLAGS := -X main.version=$(VERSION)
 help: ## List targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "%-14s %s\n", $$1, $$2}'
 
-check: vet lint nilcheck test build budget ## Fast gate: vet + lint + nilcheck + test + build + budget; no network once nilaway is cached
+check: vet lint nilcheck test dupe build budget ## Fast gate: vet + lint + nilcheck + test + dupe + build + budget; no network once nilaway and jscpd are cached
 	@echo "=== check pass ==="
 
 vet: ## go vet
@@ -81,7 +81,8 @@ fuzz: ## Fuzz every Fuzz test (FUZZTIME=10s each)
 		done; \
 	done
 
-# These three run only in audit. Each fetches its pinned tool, so each needs the network.
+# check runs dupe, so a PR with copied code fails its own CI, not main's daily audit (sdlc-npvd).
+# npx fetches jscpd once; after that it runs from npx's cache with no network.
 dupe: ## Fail on code copied within production code (jscpd, pinned; tests may repeat setup)
 	$(HEAVY) npx --yes jscpd@$(JSCPD_VER) . --silent --exit-code 1 --reporters console --ignore '**/*_test.go,**/.claude/**,**/.bin/**,**/.cache/**,**/.beads/**'
 
@@ -90,6 +91,7 @@ dupe: ## Fail on code copied within production code (jscpd, pinned; tests may re
 nilcheck: ## Run nilaway (pinned); part of check
 	$(HEAVY) go run go.uber.org/nilaway/cmd/nilaway@$(NILAWAY_VER) -include-pkgs=github.com/dkoosis/sdlc ./...
 
+# deadcode and vuln run only in audit. Each fetches its pinned tool, so each needs the network.
 # deadcode lists each function no path from main reaches, and exits 0 either way,
 # so the target fails on any output.
 deadcode: ## Fail on any function unreachable from main (deadcode, pinned)
@@ -100,7 +102,7 @@ deadcode: ## Fail on any function unreachable from main (deadcode, pinned)
 vuln: ## Scan for known vulnerabilities (govulncheck, pinned)
 	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VER) ./...
 
-audit: check race fuzz dupe deadcode vuln ## Exhaustive gate: check (nilcheck with it) + race + fuzz + dupe + deadcode + vuln
+audit: check race fuzz deadcode vuln ## Exhaustive gate: check (nilcheck and dupe with it) + race + fuzz + deadcode + vuln
 	@echo "=== audit pass ==="
 
 build: ## Build .bin/sdlc, which bin/sdlc runs (version-stamped)
