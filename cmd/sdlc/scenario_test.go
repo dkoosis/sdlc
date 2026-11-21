@@ -3628,7 +3628,11 @@ case "$p" in "Check epic"*) echo check >> "$WORLD/built"
 			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false,"title":"feat: x","headRefName":"`+sib+`-note"}]`)
 			w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
 			w.write("gh/rating", "medium: it changes 10 lines of code\n")
-			view := strings.Replace(pull(5, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n\nCloses: "+sib+"\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
+			mk := pull
+			if tc.bot { // cubic reviews only a PR over 300 lines of code
+				mk = pullMedium
+			}
+			view := strings.Replace(mk(5, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n\nCloses: "+sib+"\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
 			view = strings.Replace(view, `"feat"`, `"`+sib+`-note"`, 1)
 			running := strings.Replace(view, `{"status":"COMPLETED","conclusion":"SUCCESS"}`, `{"name":"check","status":"IN_PROGRESS","startedAt":"`+time.Now().UTC().Format(time.RFC3339)+`"}`, 1)
 			failing := strings.Replace(view, `"conclusion":"SUCCESS"`, `"conclusion":"FAILURE"`, 1)
