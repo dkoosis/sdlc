@@ -10,7 +10,8 @@ review escape since the last wrap, with who reviewed the PR it escaped. Answer
 each as the step wrap prints says: a kind a line in
 `skills/review/references/findings.md` already names gets a hard stop or a
 sharper example on that line, not a wider line; only a new kind gets a line,
-within the file's 1,000-word cap.
+within the file's 1,000-word cap, and only while `sdlc --outcomes` shows
+rework at 4 of the last 50 PRs or less; above that, a hard stop.
 
 In a nugbase (the working directory holds `.mnemd/`), run `/nuglint` next
 and fix what it finds. The vault has no CI, so wrap is where its drift is
