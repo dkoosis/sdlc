@@ -139,6 +139,22 @@ func TestSweepBuildsByDefault(t *testing.T) {
 	}
 }
 
+// A line added to always-on context is listed by wrap and reaches dk after
+// merge through the review queue (R12); no step waits on dk's PR review.
+func TestWrapSendsAlwaysOnLinesToReviewQueue(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("skills", "wrap", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(data)
+	if strings.Contains(body, "reviews its PR") {
+		t.Error("skills/wrap/SKILL.md: dk no longer reviews a PR before merge; an always-on line reaches him through the review queue")
+	}
+	if !strings.Contains(body, "review queue") {
+		t.Error("skills/wrap/SKILL.md: say an always-on line reaches dk after merge through the review queue (R12)")
+	}
+}
+
 // frontmatter returns the name and description between the opening --- lines.
 func frontmatter(s string) (name, desc string) {
 	rest, ok := strings.CutPrefix(s, "---\n")
