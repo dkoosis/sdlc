@@ -91,8 +91,6 @@ Check: `skills/task/references/title.md` states the rule. `TestScenarioTitle` gi
 
 So that: "rework": a model that did not write the title catches one that names a part for the whole before it misleads a builder.
 
-Check: `TestScenarioTitle` sees what each reader is shown, a flagged title, a pass, an answer with no reading or verdict and a failed read each exit 0 and say so, and a title of 81 characters exit 1 with no read. `TestTitleFault` holds the length and type.
-
 **R37.** A project's words MUST be its term nugs, `projects/dk/<repo>/terms/<word>.md` in the vault, one per word: the word, one line of meaning, and an `Avoid:` line of phrases wrong in every context. No file in the repo copies them.
 
 - The pre-push review and the sweep's builder MUST get the project's terms, one line each.
@@ -128,8 +126,6 @@ So that: "rework": a passing remark does not harden into a rule that dk then rev
 - where the last session left off: its last recap, dated.
 
 So that: "dk's attention": each session starts from the goal, the state and the last recap.
-
-Check: `TestBanner`, `TestScenarioPluginsGoLiveOnMerge`, `TestNoRemote`, `TestLastRecap` and `TestBannerRecapWithoutEpic`; the tests run with no model and no network. Its code health is not in the report yet (Q2).
 
 **R8.** The report MUST propose one next step, with the facts the rule matched and the stage it serves, on one line (R52). It MUST NOT take the step: the agent and dk decide. It MAY close the beads of merged PRs and refresh plugins, and at session start (`--hook`) only, start the weekly digest of rule changes for dk's review queue (R12). Only `sdlc sweep` takes steps without them, and only the ones the report names (R18), and `sdlc health` one: each week it starts a tournament on a repo's worst North Star measure (epic sdlc-h97f). With no epic open, the step names that measure and its two readings from the last health run in the readings ledger (R62), and says to write the epic against it; with no readings for the repo, to give it `make northstar-readings`.
 
@@ -199,8 +195,6 @@ So that: "dk's attention": every session opens on a step dk can check against th
 
 So that: "dk's attention": every session starts aimed at one goal, written once.
 
-Check: `TestScenarioBanner`, with mnemd faked, for a subject with a North Star nug and one without; `TestPageLinesContract`.
-
 **R54.** The banner MUST show in every subject's folder: in a nugbase folder its page is the nearest `_index.md` at or above the session's folder, and in a repo it is the twin folder's. A repo bd does not track still gets the banner when it has a page (source: dk: be146010a858).
 
 So that: "dk's attention": work with no code opens the same way.
@@ -223,8 +217,6 @@ So that: "dk's attention": Claude names what dk does not see and reads first wha
 - One of those steps failing MUST NOT stop the others.
 
 So that: "dk's attention": a green, answered PR merges without dk, even when other merges put it behind main, and only a PR he reviews reaches him, after its bot.
-
-Check: `TestMergeRefusal` has one row for each refusal and for the merge; `TestScenarioGate` for a PR left for dk and his go; `TestScenarioMergeBehind`; `TestScenarioMergeAlreadyMerged`; `TestLandKeepsGoing`; `TestBehind` and `TestScenarioPluginsGoLiveOnMerge` for the plugin refresh.
 
 **R15.** `sdlc ship`, when called, MUST push the branch and open its PR in one call:
 
@@ -289,8 +281,6 @@ Bots take turns by PR number among those that qualify, and a bot asked keeps the
 
 So that: "cost": each PR gets one reviewer, the best free for its rating.
 
-Check: `TestScenarioGate` (the Claude review and its finding waited for), `TestReviewer`, `TestScenarioShipPostsClaudeReview`, `TestScenarioBannerAsideForAgent`, `TestScenarioSweepAnswersFindings`, `TestScenarioSweep`, `TestScenarioSweepAsksCopilot`, `TestScenarioSweepPassesOverSilentCopilot` and `TestScenarioSweepPassesOverSilentBot`.
-
 **R36.** `sdlc --outcomes` MUST show the rework rate by rating and, for each reviewer, one line over one window, the last 20 merged PRs it reviewed: its addressed rate, cost per addressed finding and escape ratio, all over the same reviewed PRs. The reviewer block MUST state that window once, in a header line, and each line MUST print its own count of PRs. A line on fewer than 10 PRs MUST say "too few to judge" in place of its figures. Each line MUST name the path the reviews came by (github-app, cli or harness, read from the pre-push line and the Claude review's first line; unrecorded on an older line), and a reviewer whose window holds more than one path MUST get a line for each. A PR merged without the reviewer its rating called for, because none was free, MUST get a one-line note saying so.
 
 So that: "dk's attention": dk sees what each reviewer's review is worth and routes review where it buys the most.
@@ -347,8 +337,6 @@ So that: "dk's attention": the asks that only confirmed a recommendation are cou
 **R46.** Gate: sdlc SHOULD write the commit status `sdlc/gate` on each open PR's head whenever it reads the PR (`sdlc merge`, the sweep, `sdlc review --pr`, and after a review is posted): failure while the PR's review (R35) is due, a finding on it has no reply or resolution, or a review left it for dk and he has not said go (R14), with the reason in its words, success otherwise, never pending, since nothing turns it but sdlc's next read and a pending gate holds `gh pr checks --watch` forever, with the words in `cmd/sdlc/testdata/gate.golden`. Each repo's main SHOULD require `sdlc/gate`, with `enforce_admins` on, so GitHub refuses the merge by any path, dk's own included; the rating's `sdlc/review` status (R16) is not the gate and stays as it is. A head sdlc has not read has no gate and cannot merge. A read of the threads or the rating that failed, or a write that failed, MUST NOT write success, and stops nothing else. The gate is not CI: a failing gate does not make a PR's CI failing, and sdlc's own watch on CI does not wait on it. (source: mine, from a merge on GitHub that landed a PR before its Claude review was posted).
 
 So that: "rework": a review's findings are answered before the merge, not after it in a second PR.
-
-Check: `TestScenarioGate` for the failure and success states, a pending gate written before turned to failure, a new head, the failed reads and write, a paid bot's turn and a gate not written again in its state, `TestScenarioGateAtRatingTime` for a PR rated none as ship rates it, `TestScenarioSweepPostsClaudeReview` for the rewrite after a post, and `TestPRNext` for a pending or failing gate that is not CI running or failing.
 
 ### Working while dk is away
 
@@ -480,8 +468,6 @@ So that: "cost": a measure whose tournaments keep losing to the control stops sp
 **R71.** `sdlc --outcomes` MUST print beside each North Star measure it reads from Claude Code transcripts (throughput and cost, and dk's replies that only confirmed) the value `sdlc health` kept for it in its ledger (R62) about 30 days before: the newest reading of that measure and repo 28 to 35 days old, or "no earlier reading". It MUST NOT read transcripts for the 30 days before the last 30, since Claude Code deletes them after 30 days (epic sdlc-h97f) (source: mine, from --outcomes printing 338 beads closed in 0.7 session hours for that window on 2026-11-18).
 
 So that: "cost": a month-on-month comparison reads the month that was, not the few transcripts left of it.
-
-Check: `TestOutcomesNorthStar` sees the ledger's value from 30 days before beside today's, and "no earlier reading" with none 28 to 35 days old.
 
 **R72.** The rework reading of `make northstar-readings` MUST name its test bench, `bin/sdlc rework-bench`, in its seventh field. That command MUST score the review setup in the folder `STATE` names, else the one it runs in: it replays the 30 cases whose fixes merged last (PR numbers are per repo), by applying the blamed PR's diff to its base in a scratch clone of its repo and running that setup's `bin/sdlc review --base <base>`, and counts the escape found when a finding names a line the fix changed, within 3 lines. The score, printed alone on the last line, is the mean over the cases run of 1 for an escape missed, plus 0.02 for each finding beyond three: 1 less the share found less the 0.02s, so it falls as rework does, the direction its reading gives. A case whose diff no longer applies, whose review fails (an exit other than 0 or 1) or whose file cannot be read is skipped and counted; with fewer than ten cases run it prints "not read: fewer than ten cases ran" in place of a score and exits 1. A case is an escape `--outcomes` blames (R30, R36): the PR's diff, its base and the lines of its merge state that the fix deleted or changed, by blame at the fix's parent. `--add` adds a case for each escape in each repo under `~/Projects/dk` with `.beads` that the set lacks, and rewrites none. Cases live under `$XDG_STATE_HOME/sdlc/bench/rework/`, outside every repo, since some come from client repos: those of a PR whose number is a multiple of three in `held/`, scored with `HELD=1`, the rest in `cases/`; `CASES_PATH=1` and `HELD_PATH=1` print the two, `BENCH_PATHS=1` both and the scorer's source (epic sdlc-h97f) (source: dk: 3d937ee756cd; the formula: dk's; 3 lines and the last 30: mine; the bead sdlc-h97f.13).
 
