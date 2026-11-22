@@ -10,8 +10,15 @@ import (
 )
 
 // Each Test… name on a SPEC.md Check: line has its function in cmd/sdlc/ or
-// the repo root's tests (R34), so the spec cites no test that is not there.
+// the repo root's tests (R34), so the spec cites no test that is not there,
+// and no Check: line only lists tests, which an agent finds by searching them.
 func TestSpecChecksExist(t *testing.T) {
+	if got := listOnlyChecks("Check: `TestA` and `TestB`.\nCheck: `TestA`; `bd ready` lists it.\n"); !slices.Equal(got, []string{"Check: `TestA` and `TestB`."}) {
+		t.Errorf("a Check that only lists tests: got %q", got)
+	}
+	for _, line := range listOnlyChecks(readRepoFile(t, "SPEC.md")) {
+		t.Errorf("SPEC.md's %q only lists tests; cut it", line)
+	}
 	planted := missingTests("Check: `TestHere` and TestGone.\nTestNotACheck\n", "func TestHere(t *testing.T) {}\n")
 	if !slices.Equal(planted, []string{"TestGone"}) {
 		t.Errorf("a Check naming an absent test: missing %v, want [TestGone]", planted)
@@ -49,4 +56,17 @@ func missingTests(spec, src string) []string {
 		}
 	}
 	return missing
+}
+
+// listOnlyChecks lists each Check: line of spec that holds nothing but test
+// names joined by commas, semicolons and "and".
+func listOnlyChecks(spec string) []string {
+	rest := regexp.MustCompile("`?\\bTest[A-Z]\\w*`?|\\band\\b|[\\s.,;]")
+	var only []string
+	for line := range strings.SplitSeq(spec, "\n") {
+		if body, ok := strings.CutPrefix(line, "Check:"); ok && rest.ReplaceAllString(body, "") == "" {
+			only = append(only, line)
+		}
+	}
+	return only
 }
