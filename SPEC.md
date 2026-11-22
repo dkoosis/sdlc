@@ -125,6 +125,8 @@ So that: "rework": a passing remark does not harden into a rule that dk then rev
 - the state: each epic's stage, its artifacts and beads, and code health and activity (Snipe, Git, GitHub);
 - where the last session left off: its last recap, dated.
 
+It does not read code health yet (Q2).
+
 So that: "dk's attention": each session starts from the goal, the state and the last recap.
 
 **R8.** The report MUST propose one next step, with the facts the rule matched and the stage it serves, on one line (R52). It MUST NOT take the step: the agent and dk decide. It MAY close the beads of merged PRs and refresh plugins, and at session start (`--hook`) only, start the weekly digest of rule changes for dk's review queue (R12). Only `sdlc sweep` takes steps without them, and only the ones the report names (R18), and `sdlc health` one: each week it starts a tournament on a repo's worst North Star measure (epic sdlc-h97f). With no epic open, the step names that measure and its two readings from the last health run in the readings ledger (R62), and says to write the epic against it; with no readings for the repo, to give it `make northstar-readings`.
