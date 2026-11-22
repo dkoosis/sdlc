@@ -114,6 +114,10 @@ echo "{\"type\":\"result\",\"result\":\"done\",\"total_cost_usd\":$c}"`
 	if out, code := costRun(w, "STATE="+half); code != 0 || finalLine(out) != "1.00" || !strings.Contains(out, "case work-3: not passed: its merged PR's tests fail, $0.50") {
 		t.Errorf("two of four passed, $2.00 spent: exit %d\n%s", code, out)
 	}
+	// a failed case's log ends with its go test output, to read why
+	if log, _ := os.ReadFile(w.dir + "/state/sdlc/bench/cost/runs/work-3.log"); !strings.HasSuffix(strings.TrimSpace(string(log)), "FAIL") || !strings.Contains(string(log), "--- FAIL: TestA") {
+		t.Errorf("work-3's log does not end with its go test output:\n%s", log)
+	}
 	one := costSetup(w, "one", `case "$p" in *work-1*) `+fixA+`;; esac
 `+charge)
 	if out, code := costRun(w, "STATE="+one); code != 1 || finalLine(out) != "not read: passes 1 of 4" || !strings.Contains(out, "$2.00 spent") {
@@ -185,5 +189,65 @@ func TestCostBenchFailsSafe(t *testing.T) {
 				t.Errorf("a capped builder's dollars do not count:\n%s", out)
 			}
 		})
+	}
+}
+
+// TestCostBenchAdd: --add run from a worktree of the repo records the main
+// checkout as each case's repo, since a worktree is removed once its branch
+// ships, and makes no case of a merged PR whose tests call a function it
+// added, which no build can pass (R73).
+func TestCostBenchAdd(t *testing.T) {
+	w := costWorld(t)
+	var prs []string
+	add := func(n int, id string, files map[string]string) {
+		for f, body := range files {
+			w.write("work/"+f, body)
+		}
+		w.git("add", "-A")
+		w.git("commit", "-q", "-m", id)
+		prs = append(prs, fmt.Sprintf(`{"number":%d,"body":"Closes: %s\n","mergedAt":"2026-11-%02dT00:00:00Z","additions":9,"deletions":0,"mergeCommit":{"oid":"%s"},"files":[{"path":"lib/t%d_test.go","additions":9}]}`,
+			n, id, n, w.git("rev-parse", "HEAD"), n))
+	}
+	test := func(n int, call string) string {
+		return fmt.Sprintf("package lib\n\nimport \"testing\"\n\nfunc Test%d(t *testing.T) {\n\tif %s() != 1 {\n\t\tt.Fatal()\n\t}\n}\n", n, call)
+	}
+	halves := map[bool]int{}
+	n := 0
+	for halves[false] < costCases || halves[true] < costCases {
+		id := w.bd("create", fmt.Sprintf("Bead %d", n), "--silent")
+		w.bd("close", id)
+		if halves[heldBead(id)] == costCases {
+			continue
+		}
+		halves[heldBead(id)]++
+		n++
+		add(n, id, map[string]string{fmt.Sprintf("lib/t%d_test.go", n): test(n, "A")})
+	}
+	// the newest PR's test calls B, which the same PR added
+	bad := w.bd("create", "B returns 1", "--silent")
+	w.bd("close", bad)
+	n++
+	add(n, bad, map[string]string{"lib/b.go": "package lib\n\nfunc B() int { return 1 }\n", fmt.Sprintf("lib/t%d_test.go", n): test(n, "B")})
+	w.write("gh/pr-list-merged", "["+strings.Join(prs, ",")+"]")
+	w.git("worktree", "add", "-q", w.dir+"/wt")
+	cmd := exec.Command(sdlcBin, "cost-bench", "--add")
+	cmd.Dir, cmd.Env = w.dir+"/wt", append(slices.Clone(w.env), "TMPDIR="+w.dir+"/tmp")
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "cost bench: 8 cases, 4 of them held back") {
+		t.Fatalf("--add from a worktree: %v\n%s", err, out)
+	}
+	files, _ := filepath.Glob(w.dir + "/state/sdlc/bench/cost/*/*.json")
+	if len(files) != 2*costCases {
+		t.Errorf("--add wrote %d case files, want %d", len(files), 2*costCases)
+	}
+	for _, f := range files {
+		var c costCase
+		must(t, readJSON(f, &c))
+		if c.Repo != w.work {
+			t.Errorf("case %s's repo is %q, want the main checkout %q", c.Bead, c.Repo, w.work)
+		}
+		if c.Bead == bad {
+			t.Errorf("PR of %s, whose test calls a function absent at its parent, was made a case", bad)
+		}
 	}
 }

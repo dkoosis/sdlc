@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"io"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -72,8 +74,13 @@ func (c CostBench) run(ctx context.Context, out io.Writer) int {
 	case os.Getenv("BENCH_PATHS") != "":
 		return exitOf(write(out, strings.Join([]string{costCasesDir(), costHeldDir(), "cmd/sdlc/costbench.go"}, "\n")+"\n"))
 	case c.Add:
-		here, _ := os.Getwd()
-		said, err := addCostCases(ctx, realDir(here))
+		// the main checkout, which outlives the worktree --add may run in
+		common, err := commonDir(ctx)
+		if err != nil {
+			_ = write(out, "cost bench: "+err.Error()+"\n")
+			return 1
+		}
+		said, err := addCostCases(ctx, realDir(filepath.Dir(common)))
 		if err != nil {
 			_ = write(out, "cost bench: "+err.Error()+"\n")
 			return 1
@@ -218,20 +225,63 @@ func rebuild(ctx context.Context, c costCase, setup string) rebuilt {
 			}
 		}
 	}
+	dirs, err := putTests(tree, c.Tests)
+	if err != nil {
+		return rebuilt{dollars: r.cost, skipped: err.Error()}
+	}
+	// the tests' output ends the log, so a case that fails says why
+	cmd := exec.CommandContext(run, "go", slices.Concat([]string{"test", "-count=1", "-run", "^(" + strings.Join(c.Checks, "|") + ")$"}, dirs)...) // #nosec G204 -- go, with argv never given to a shell
+	cmd.Dir, cmd.WaitDelay = tree, time.Second
+	said, err := cmd.CombinedOutput()
+	if f, ferr := os.OpenFile(filepath.Join(stateDir(), "bench", "cost", "runs", c.Bead+".log"), os.O_APPEND|os.O_WRONLY, 0o600); ferr == nil {
+		_, _ = f.Write(append([]byte("\n"), said...))
+		_ = f.Close()
+	}
+	return rebuilt{passed: err == nil, dollars: r.cost}
+}
+
+// putTests writes tests, a merged PR's test files by path, into tree, and is
+// the folders they are in, as go test names them.
+func putTests(tree string, tests map[string]string) ([]string, error) {
 	dirs := map[string]bool{}
-	for path, body := range c.Tests {
+	for path, body := range tests {
 		if !filepath.IsLocal(path) {
-			return rebuilt{dollars: r.cost, skipped: "a test file's path leaves the repo: " + path}
+			return nil, errors.New("a test file's path leaves the repo: " + path)
 		}
 		_ = os.MkdirAll(filepath.Join(tree, filepath.Dir(path)), 0o755)
 		if err := os.WriteFile(filepath.Join(tree, path), []byte(body), 0o600); err != nil {
-			return rebuilt{dollars: r.cost, skipped: err.Error()}
+			return nil, err
 		}
 		dirs["./"+filepath.Dir(path)] = true
 	}
-	args := slices.Concat([]string{"test", "-count=1", "-run", "^(" + strings.Join(c.Checks, "|") + ")$"}, slices.Sorted(maps.Keys(dirs)))
-	_, err = commandIn(run, tree, "go", args...)
-	return rebuilt{passed: err == nil, dollars: r.cost}
+	return slices.Sorted(maps.Keys(dirs)), nil
+}
+
+// compilesAtParent says whether c's merged tests compile in the repo at dir
+// at c's parent. Tests that call what their PR added do not, and no build
+// can pass them, so such a PR makes no case.
+func compilesAtParent(ctx context.Context, dir string, c costCase) bool {
+	tmp, err := os.MkdirTemp("", "cost-add-")
+	if err != nil {
+		return false
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	tree := filepath.Join(tmp, "tree")
+	if _, err := commandIn(ctx, dir, "git", "archive", "-o", filepath.Join(tmp, "parent.tar"), c.Base); err != nil {
+		return false
+	}
+	if err := os.Mkdir(tree, 0o755); err != nil {
+		return false
+	}
+	if _, err := commandIn(ctx, tree, "tar", "-xf", filepath.Join(tmp, "parent.tar")); err != nil {
+		return false
+	}
+	dirs, err := putTests(tree, c.Tests)
+	if err != nil {
+		return false
+	}
+	_, err = commandIn(ctx, tree, "go", append([]string{"test", "-count=1", "-run", "^$"}, dirs...)...)
+	return err == nil
 }
 
 // costPrompt is the sweep's builder prompt for c's bead, rebuilt in a
@@ -310,6 +360,9 @@ func addCostCases(ctx context.Context, dir string) (string, error) {
 		var bs []bead
 		// a bead bd cannot read is skipped; with bd down, too few qualify and the set is kept
 		if err := bdJSON(ctx, &bs, "-C", dir, "show", c.Bead); err != nil || len(bs) == 0 || bs[0].Status != "closed" {
+			continue
+		}
+		if !compilesAtParent(ctx, dir, c) {
 			continue
 		}
 		c.Title, c.Body = bs[0].Title, bs[0].Description+"\n\nAcceptance criteria:\n"+bs[0].Acceptance
