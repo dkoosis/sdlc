@@ -35,8 +35,6 @@ Discover → Plan → Build → Test → Ship → Learn
 
 So that: "dk's attention": one fixed map tells a session where each epic stands and which step moves it on.
 
-Check: `TestScenarioBanner` finds the stage in the report's Next; `TestNext` holds every stage's rule.
-
 **R2.** An epic MUST sit at the last stage in this table whose last column holds; the engine reads those facts and no others:
 
 | Stage | Done when… | The epic is in it while |
@@ -50,8 +48,6 @@ Check: `TestScenarioBanner` finds the stage in the report's Next; `TestNext` hol
 
 So that: "dk's attention": the stage is read from facts the engine can see, so no one has to say it.
 
-Check: `TestNext` holds one exit rule per stage.
-
 **R3.** An epic MAY move back a stage as well as forward: planning can send it back to discovery. The stage is read from the artifacts (R2) each time the report runs, and the engine MUST NOT store it anywhere: a stored copy and the facts disagree, and the map lies.
 
 So that: "dk's attention": a stage read fresh each time cannot disagree with the facts and send a session to the wrong work.
@@ -61,8 +57,6 @@ Check: `TestNext` moves an epic back to build when its bead's PR is gone; `bd se
 **R4.** The banner shows the stage the facts support and names work as the next step, never a stage to set. Where a step commits something hard to undo, dk MUST be asked first (decision rule 2).
 
 So that: "dk's attention": the banner names work to do, and only a step hard to undo waits on dk.
-
-Check: `TestNext` shows the stage the facts support and names work.
 
 ### The plan
 
@@ -97,8 +91,6 @@ Check: `skills/task/references/title.md` states the rule. `TestScenarioTitle` gi
 
 So that: "rework": a model that did not write the title catches one that names a part for the whole before it misleads a builder.
 
-Check: `TestScenarioTitle` sees what each reader is shown, a flagged title, a pass, an answer with no reading or verdict and a failed read each exit 0 and say so, and a title of 81 characters exit 1 with no read. `TestTitleFault` holds the length and type.
-
 **R37.** A project's words MUST be its term nugs, `projects/dk/<repo>/terms/<word>.md` in the vault, one per word: the word, one line of meaning, and an `Avoid:` line of phrases wrong in every context. No file in the repo copies them.
 
 - The pre-push review and the sweep's builder MUST get the project's terms, one line each.
@@ -108,13 +100,9 @@ Check: `TestScenarioTitle` sees what each reader is shown, a flagged title, a pa
 
 So that: "size": each word means one thing and lives in one place.
 
-Check: `TestTermsPrompt`, `TestNoTerms` and `TestShipVocabulary`.
-
 **R23.** A task bead's body MUST be written for Claude: its goal, the North Star measure it moves, what it does not cover, and the facts the repo does not state, as fields and bullets, not paragraphs. Each acceptance criterion MUST be one plain sentence naming what a builder will see when it holds; why the work matters is said once, in the Goal and its North Star measure, not in each criterion.
 
 So that: "rework": any Claude given the bead alone builds the right thing without asking.
-
-Check: `TestSkillsWriteTerseBeads` holds the task exemplar to paragraphs of two sentences or fewer, and its acceptance criteria to lines with no "so that" and no source.
 
 **R44.** A bead whose change adds or alters lines a person reads MUST quote each line exactly, as it will appear, in its body's `## Lines dk reads` section, and name the golden file that pins them in a `Golden: <path>` line there when the repo has one. Before dk is shown the lines, a fresh agent given only the lines and who reads each MUST say in its own words what each tells its reader, and a line it misreads or stumbles on MUST be rewritten. The agent writes the lines and the build does not wait on dk; he corrects the wording afterwards, in the PR or in use.
 
@@ -125,13 +113,9 @@ Check: `TestSkillsWriteTerseBeads` holds the task exemplar to paragraphs of two 
 
 So that: "dk's attention": no build waits on dk for wording, a line reaches him already plain, and a line he would change is one place, quoted, to correct.
 
-Check: `TestSkillsWriteTerseBeads` and `TestScenarioShipKnowsAFinding`.
-
 **R45.** Each requirement MUST end with its source: `(source: dk: <decision id>)` for a settled decision, `(source: dk said: "<quote>", <date>)` for a remark, or `(source: mine)` for Claude's own observation. A task bead MUST name its source once, in a `Source:` line under its Goal, in the same three forms. Only a `dk:` source makes a MUST; a remark or an observation is proposed until dk rules. A bead that changes a contract (schema, relations, SPEC, rules) MUST cite `Follows: <id>` or `Reopens: <id>` after searching the decisions on its topic, and a Reopens MUST wait for dk's ruling on the substance (decision 0ae5f010711e).
 
 So that: "rework": a passing remark does not harden into a rule that dk then reverses.
-
-Check: `TestSkillsWriteTerseBeads` holds the epic and task skills to both rules.
 
 ### The engine
 
@@ -141,27 +125,21 @@ Check: `TestSkillsWriteTerseBeads` holds the epic and task skills to both rules.
 - the state: each epic's stage, its artifacts and beads, and code health and activity (Snipe, Git, GitHub);
 - where the last session left off: its last recap, dated.
 
-So that: "dk's attention": each session starts from the goal, the state and the last recap.
+It does not read code health yet (Q2).
 
-Check: `TestBanner`, `TestScenarioPluginsGoLiveOnMerge`, `TestNoRemote`, `TestLastRecap` and `TestBannerRecapWithoutEpic`; the tests run with no model and no network. Its code health is not in the report yet (Q2).
+So that: "dk's attention": each session starts from the goal, the state and the last recap.
 
 **R8.** The report MUST propose one next step, with the facts the rule matched and the stage it serves, on one line (R52). It MUST NOT take the step: the agent and dk decide. It MAY close the beads of merged PRs and refresh plugins, and at session start (`--hook`) only, start the weekly digest of rule changes for dk's review queue (R12). Only `sdlc sweep` takes steps without them, and only the ones the report names (R18), and `sdlc health` one: each week it starts a tournament on a repo's worst North Star measure (epic sdlc-h97f). With no epic open, the step names that measure and its two readings from the last health run in the readings ledger (R62), and says to write the epic against it; with no readings for the repo, to give it `make northstar-readings`.
 
 So that: "dk's attention": the report proposes and the agent and dk decide, and each rule change reaches dk once.
 
-Check: `TestNext`, `TestScenarioBannerRules`, `TestScenarioBannerStart`.
-
 **R24.** The engine MUST NOT steer by words in a bead's body or comments, except the handoff, which sdlc wrap writes.
 
 So that: "rework": a word in a comment cannot steer the next step.
 
-Check: `TestNext` and `TestScenarioNextIgnoresQuestion` show a comment's words do not steer the next step.
-
 **R34.** A unit test MUST fail when a Test… name in a SPEC.md Check: line has no matching function in `cmd/sdlc/` or the repo root's tests.
 
 So that: "rework": no Check line names a test that does not exist, so no requirement looks proven when it is not.
-
-Check: `TestSpecChecksExist`.
 
 ### Alignment
 
@@ -180,8 +158,6 @@ Check: `skills/epic/assets/template.md` has the `North Star measure:` line; `Tes
 **R33.** `sdlc wrap` MUST list each escape new since the last wrap, with the bot or model that missed it, and name, as a step, the answer to each: when a line in `skills/review/references/findings.md` already names its bug class, a hard stop that catches it (a test, a lint rule, a ship refusal) or a sharper example on that line, and never a wider line; only a class no line names adds a line, with the file kept within 1,000 words. A lint rule, a ship refusal or a new line comes only while `--outcomes` shows rework at 4 of the last 50 PRs or less (AGENTS.md); above that, a hard stop is a test that fails on that escape, and a new class gets one. A fix in sdlc that finds an escape gives that answer in the same PR, and wrap's step catches what a fix missed.
 
 So that: "rework": an escape of a known class is refused by a check, not left to a reviewer reading a longer line, and a new class is one the reviewer looks for next time; "size": findings.md does not grow a line per escape.
-
-Check: `TestScenarioWrapListsEscapes`.
 
 ### Where things live
 
@@ -213,31 +189,21 @@ Check: `TestBanner`, with mnemd faked; `TestScenarioBanner` and `TestScenarioBan
 
 So that: "dk's attention": dk reads the banner, which he did not while it listed the facts.
 
-Check: `TestShortBanner`, `TestScenarioBannerStart` and `TestScenarioBannerFromPage`.
-
 **R52.** The report MUST print each step on one line, `▶ <stage> · <facts>  →  <step>`: the stage it serves, the facts of the work that the rule matched, worded as what is so and not as a reason, then the step. No separate why line. In a repo the banner's ▶ lines MUST be the steps the report proposes, word for word. In a folder with no beads the facts MUST name the subject's page and the date of its Next line, and the step is that line; the engine MUST NOT read a stage from a page (R3, R24) (source: dk: be146010a858; the one-line form: dk approved it as the banner's words; the page's line and its date: mine).
 
 So that: "dk's attention": every session opens on a step dk can check against the state he believes the work is in, and a step read from a page is not taken for one read from facts.
-
-Check: `TestNext`, `TestScenarioBannerStart` and `TestScenarioBannerFromPage`.
 
 **R53.** The ★ MUST be the headline of the subject's North Star nug when it has one (R13), else the line that starts with `★ ` directly under the title of the subject's page, else the page's Goal bullet. In a folder bd does not track the banner reads its page alone, and at the vault root the ★ is the daily brief (R12) (source: dk: be146010a858).
 
 So that: "dk's attention": every session starts aimed at one goal, written once.
 
-Check: `TestScenarioBanner`, with mnemd faked, for a subject with a North Star nug and one without; `TestPageLinesContract`.
-
 **R54.** The banner MUST show in every subject's folder: in a nugbase folder its page is the nearest `_index.md` at or above the session's folder, and in a repo it is the twin folder's. A repo bd does not track still gets the banner when it has a page (source: dk: be146010a858).
 
 So that: "dk's attention": work with no code opens the same way.
 
-Check: `TestScenarioBannerFromPage` and `TestHookWithoutBeads`.
-
 **R55.** At session start the session's context MUST get the report (R12), and the subject page's read-first links and who owes what (source: mine).
 
 So that: "dk's attention": Claude names what dk does not see and reads first what the page says to.
-
-Check: `TestScenarioBannerAsideForAgent` and `TestScenarioBannerFromPage`.
 
 ### Shipping and merging
 
@@ -253,8 +219,6 @@ Check: `TestScenarioBannerAsideForAgent` and `TestScenarioBannerFromPage`.
 - One of those steps failing MUST NOT stop the others.
 
 So that: "dk's attention": a green, answered PR merges without dk, even when other merges put it behind main, and only a PR he reviews reaches him, after its bot.
-
-Check: `TestMergeRefusal` has one row for each refusal and for the merge; `TestScenarioGate` for a PR left for dk and his go; `TestScenarioMergeBehind`; `TestScenarioMergeAlreadyMerged`; `TestLandKeepsGoing`; `TestBehind` and `TestScenarioPluginsGoLiveOnMerge` for the plugin refresh.
 
 **R15.** `sdlc ship`, when called, MUST push the branch and open its PR in one call:
 
@@ -272,14 +236,9 @@ Check: `TestMergeRefusal` has one row for each refusal and for the merge; `TestS
 
 So that: "throughput": one call ships without walking git by hand, and every PR body reads the same way for dk.
 
-Check: `TestScenarioShipKnowsAFinding`, `TestTitleFault`, `TestScenarioShip`, `TestScenarioShipCommits`, `TestScenarioShipRefusesBadBodyBeforePushing` and `TestScenarioShipStopsAtTwoRounds`.
-
 **R27.** `sdlc start <bead>`, when called, MUST print the bead, claim it, and make its branch from origin/main named `<bead id>-<a few words of its title>`, in one call. It MUST check the branch out in the worktree `.claude/worktrees/<branch>`, never in the main checkout, and print the worktree's path. When that branch already exists, it MUST take it up there and keep its commits. It MUST refuse, and change nothing, when the checkout or the branch's worktree has uncommitted changes, the bead is closed, or another has claimed it.
 
 So that: "throughput": one call replaces the five steps sessions did by hand, and a session never puts its branch in the shared checkout.
-
-Check: `TestScenarioStart`, `TestScenarioStartResumes`, `TestScenarioStartInSweptWorktree`, `TestScenarioStartTakesUpCheckedOutBranch`, `TestScenarioStartRefuses` and `TestScenarioStartRefusesMainOnBranch`.
-
 
 **R29.** Before it pushes, `sdlc ship` MUST test the clauses the PR body ticks:
 
@@ -288,8 +247,6 @@ Check: `TestScenarioStart`, `TestScenarioStartResumes`, `TestScenarioStartInSwep
 - A run that cannot start refuses nothing and says so.
 
 So that: "rework": a PR's clause tests ran on its branch and fail without the change.
-
-Check: `TestScenarioShipRunsClauseTests` sees a red test refused; `TestScenarioShipRedBeforeGreen` sees a test that passes on main refused, declined, and shipped when the run fails to start.
 
 ### Review
 
@@ -314,8 +271,6 @@ The session's context MUST say when a bot is benched, with the cause and what to
 
 So that: "cost": no ask goes to a benched bot.
 
-Check: `TestBenchNotices`, `TestBotNotes`, `TestScenarioBannerAsideForAgent` and `TestScenarioSweepBenchesOnLimitNotice`.
-
 **R35.** Who reviews: Each PR MUST get at most one reviewer: the best one free for its rating.
 
 - none: no one; green CI is enough.
@@ -328,13 +283,9 @@ Bots take turns by PR number among those that qualify, and a bot asked keeps the
 
 So that: "cost": each PR gets one reviewer, the best free for its rating.
 
-Check: `TestScenarioGate` (the Claude review and its finding waited for), `TestReviewer`, `TestScenarioShipPostsClaudeReview`, `TestScenarioBannerAsideForAgent`, `TestScenarioSweepAnswersFindings`, `TestScenarioSweep`, `TestScenarioSweepAsksCopilot`, `TestScenarioSweepPassesOverSilentCopilot` and `TestScenarioSweepPassesOverSilentBot`.
-
 **R36.** `sdlc --outcomes` MUST show the rework rate by rating and, for each reviewer, one line over one window, the last 20 merged PRs it reviewed: its addressed rate, cost per addressed finding and escape ratio, all over the same reviewed PRs. The reviewer block MUST state that window once, in a header line, and each line MUST print its own count of PRs. A line on fewer than 10 PRs MUST say "too few to judge" in place of its figures. Each line MUST name the path the reviews came by (github-app, cli or harness, read from the pre-push line and the Claude review's first line; unrecorded on an older line), and a reviewer whose window holds more than one path MUST get a line for each. A PR merged without the reviewer its rating called for, because none was free, MUST get a one-line note saying so.
 
 So that: "dk's attention": dk sees what each reviewer's review is worth and routes review where it buys the most.
-
-Check: `TestAddressed`, `TestEscapes`, `TestRework`, `TestOutcomesFailsOnUnreadRating` and `TestScenarioReportNotesMergeWithNoBot`.
 
 **R26.** A change MUST count as done only when the reviewer, an agent that did not build it, has checked it against the bead's acceptance criteria:
 
@@ -357,8 +308,6 @@ Check: `TestScenarioShipKnowsAFinding`, `TestFindings`: the pre-push review judg
 **R38.** A builder MUST test at the highest boundary that proves the behaviour: the binary's `run()`, else the exported API. It MUST test an internal function only for a parser, an injected fault or a race, and MUST add a case to a boundary test before adding a test.
 
 So that: "cost": fewer tests, at the boundary, hold coverage with fewer lines and tokens.
-
-Check: `TestBuildPrompt` finds the rule in what a builder is told, and `TestSkillsCarryTheBoundaryRule` finds it in `skills/task` and `skills/review`.
 
 **R39.** Each fake of an external system MUST have a contract test against the real thing, or a stated reason it cannot.
 
@@ -383,19 +332,13 @@ Check: `TestBuildPrompt` and `TestFixPromptFitsTheWait` find only targeted tests
 
 So that: "size": a growing count is a rough sign that the code may have stopped being straightforward and well organized, so someone looks at the code; the count stops nothing by itself.
 
-Check: `TestSize` sees each count beside its value 30 days back, `TestOutcomesNorthStar` each saying none with no commit that old.
-
 **R43.** `sdlc --outcomes` MUST print, for the last 30 days of the repo's Claude Code sessions dk was in, how many of dk's replies only confirmed the recommendation before them, outside a charter or triage, and the share of his replies they are. A reply is a turn he typed or an AskUserQuestion answer; a recommendation is that call, or assistant text since his last turn that ends in ? or says it recommends. A transcript it cannot read is skipped and counted, never guessed at; with no reply readable in 30 days the line says no data (epic sdlc-ygyx). Its earlier value is R71's.
 
 So that: "dk's attention": the asks that only confirmed a recommendation are counted, so they can be cut.
 
-Check: `TestUnneededAsks` sees a bare "yes" after a recommendation counted and a reply that adds a decision not, and `TestOutcomesNorthStar` the no-data line.
-
 **R46.** Gate: sdlc SHOULD write the commit status `sdlc/gate` on each open PR's head whenever it reads the PR (`sdlc merge`, the sweep, `sdlc review --pr`, and after a review is posted): failure while the PR's review (R35) is due, a finding on it has no reply or resolution, or a review left it for dk and he has not said go (R14), with the reason in its words, success otherwise, never pending, since nothing turns it but sdlc's next read and a pending gate holds `gh pr checks --watch` forever, with the words in `cmd/sdlc/testdata/gate.golden`. Each repo's main SHOULD require `sdlc/gate`, with `enforce_admins` on, so GitHub refuses the merge by any path, dk's own included; the rating's `sdlc/review` status (R16) is not the gate and stays as it is. A head sdlc has not read has no gate and cannot merge. A read of the threads or the rating that failed, or a write that failed, MUST NOT write success, and stops nothing else. The gate is not CI: a failing gate does not make a PR's CI failing, and sdlc's own watch on CI does not wait on it. (source: mine, from a merge on GitHub that landed a PR before its Claude review was posted).
 
 So that: "rework": a review's findings are answered before the merge, not after it in a second PR.
-
-Check: `TestScenarioGate` for the failure and success states, a pending gate written before turned to failure, a new head, the failed reads and write, a paid bot's turn and a gate not written again in its state, `TestScenarioGateAtRatingTime` for a PR rated none as ship rates it, `TestScenarioSweepPostsClaudeReview` for the rewrite after a post, and `TestPRNext` for a pending or failing gate that is not CI running or failing.
 
 ### Working while dk is away
 
@@ -414,31 +357,21 @@ Check: `TestScenarioGate` for the failure and success states, a pending gate wri
 
 So that: "throughput": PRs and beads move while dk is away, within limits on beads, minutes and dollars.
 
-Check: `TestSweepStep`, `TestToBuild`, `TestScenarioSweep`, `TestScenarioSweepUpdatesBehind`, `TestScenarioSweepAnswersFindings`, `TestScenarioSweepKeepsRoundsAcrossBeads`, `TestScenarioSweepTimeLimit`, `TestScenarioSweepKeepsStoppedWork`, `TestScenarioSweepKeepsStoppedFix`, `TestScenarioSweepHoldsUnpushedCommits`, `TestScenarioSweepStoppedMidRebase`, `TestScenarioSweepShorterThanLimit`, `TestScenarioSweepSilentBuilder`, `TestRunBuilderStopsChildren`, `TestScenarioSweepPassesOverSilentBot` and `TestScenarioSweepBenchesOnLimitNotice`.
-
 **R50.** `sdlc sweep <id>`, given an epic's id, MUST give its steps only to that epic's beads and their PRs, the epic's own check included, and stop when none is left; given a bead's id, only to that bead and its PR. Without an id it MUST work as R18 says. A sweep of one epic stopped and started again MUST NOT build a second time a bead it already shipped (source: dk: 406cd527bb93; dk: 171d5ed9fac0).
 
 So that: "dk's attention": dk hands over an epic, not each bead.
-
-Check: `TestScenarioSweepOneEpic`.
 
 **R48.** In a sweep of one epic, a bead stopped twice, or a PR whose findings are still open after two rounds, SHOULD be escalated to Bruce before dk: one headless Claude run triages it, as the triage skill settles a thing that waits on dk, with tools that let it read anything and change only beads (bd, and sdlc and git commands that change nothing; no Edit, no Write, no push). The triage MAY sharpen the bead, split it, queue it again, or escalate a question to dk as a needs-dk child bead with options and a recommendation. The sweep SHOULD read what it did from bead status and labels only (R24). A bead that stops again after its triage SHOULD be escalated to dk, and the sweep goes on. Each triage run SHOULD be recorded in the run records with its cost and outcome, settled or escalated, and `sdlc --outcomes` SHOULD count them. A sweep with no id is unchanged (source: mine, design 571046e7d3a8).
 
 So that: "dk's attention": an exception an agent can settle never reaches dk.
 
-Check: `TestScenarioSweepTriage`.
-
 **R47.** `sdlc status <epic>` MUST print, in plain words and with no requirement numbers, each of the epic's beads as landed, in review, building, stopped (with the reason its stop note gives), waiting on dk, ready or blocked; each branch or worktree of the epic whose work is not on GitHub; and the cost so far from the sweep's run records. Where the facts do not settle a state it MUST print "unknown"; a claim held by a sweep that has ended reads as free. It MUST change nothing (source: dk: 406cd527bb93). `sdlc status` with no id MUST print, changing nothing, the running sweep's bead, its step and how long it has run in one line, else that none runs; each ready bead not waiting on dk and with no open PR; and each open PR (source: sdlc-02xg); and each nug tagged to/bruce that no bead cites, as a proposal for Bruce (source: sdlc-d8t5).
 
 So that: "dk's attention": anyone learns where an epic stands from one command.
 
-Check: `TestScenarioStatus`.
-
 **R49.** When dk hands Bruce an epic, or the backlog (every ready bead in the repo), Bruce MUST ask every question that is dk's at once, each as a needs-dk bead with its options and a recommendation, start `sdlc sweep <epic>`, relay each milestone and the status line the watch prints every 30 minutes to dk, one line each as it comes and not each sweep event, when he runs in a session, and end by telling dk that the epic landed, with its PR links, or a question that is his. At each milestone, a PR merged, a bead stopped or held, or one of those two closing messages, and not at every event, Bruce SHOULD mail one line once to Trixi, dk's day-runner agent, in a session or headless, with `mnemd capture` tagged `to/trixi` and `from/bruce`, when `mnemd` is on PATH and silently not otherwise, so dk hears it outside a session. Bruce MUST close the epic only when every bead is merged, the epic's acceptance holds on main and `sdlc status` shows no work stranded (source: dk: 406cd527bb93; dk: 171d5ed9fac0; dk: 780b8879a2bd).
 
 So that: "dk's attention": dk works on the epic, not on its beads.
-
-Check: `TestSkillsCarryBruce`, `TestSweepWatchRelaysMilestonesAndStatus`.
 
 **R56.** `sdlc health`, run each week by launchd (`deploy/`), MUST give lintbrush's judgment reviews to each git repo under `~/Projects/*/*` whose main changed, and to no other (source: mine, from dk's brief for a weekly repo-health job):
 
@@ -452,8 +385,6 @@ Check: `TestSkillsCarryBruce`, `TestSweepWatchRelaysMilestonesAndStatus`.
 
 So that: "dk's attention": judgment reviews run where code changed without dk asking, their findings become beads the sweep builds, and dk hears only the choices that are his; a repo that did not change costs nothing.
 
-Check: `TestScenarioHealth`.
-
 **R57.** `sdlc health` MUST also keep every Go repo under `~/Projects/*/*` current, active or not, each week, and MUST bump nothing across a major version (source: dk: "if we can bump to current without issues, as a rule, we should"):
 
 - A repo is behind when the newest stable Go (go.dev/dl, `--go-releases`) is newer than go.mod's `toolchain` line (its `go` line when it has none), or a direct dependency has a minor or patch release (`go list -m -u`); a prerelease, an `+incompatible` version and a new major version do not count. A repo that is not Go, has no main or has no origin is left alone.
@@ -464,8 +395,6 @@ Check: `TestScenarioHealth`.
 
 So that: "dk's attention": a repo never falls behind on Go or its dependencies for want of a person to bump it, and one it cannot bump leaves a bead instead of a silent gap.
 
-Check: `TestScenarioStayCurrent`.
-
 **R58.** `sdlc health` MUST also clear, in every git repo under `~/Projects/*/*`, changed or not, the clutter whose work is already on GitHub, and MUST keep and ask dk about the rest (source: mine, from sdlc-6oce.1):
 
 - It clears worktrees and local branches as `tidy` does, never switching the checked-out branch; a worktree whose branch has an open PR, or no merged or closed PR and an upstream still there, may be in use and stays. It deletes an origin branch whose PR merged or closed, with none open, that holds no commit main lacks, but not one an open PR is based on. It drops a stash whose changes are already in origin/main, the origin branch it was made on, or a merged PR of that branch. It removes a `*-wt*` clone with no uncommitted change, stash, worktree or commit off GitHub, and a folder under the root, or under one of its folders, that is no repo and holds no file (a `.DS_Store` is none).
@@ -474,8 +403,6 @@ Check: `TestScenarioStayCurrent`.
 - Each repo's line, "cleared 3 worktrees, 2 branches, 1 stash and 1 folder; kept 1 with work not on GitHub", a zero count left out, goes to the health log. `--dry-run` names what would be cleared and kept and removes nothing.
 
 So that: "dk's attention": dk clears no clutter himself, and is asked only where work could be lost.
-
-Check: `TestScenarioHealth`, `TestScenarioHealthFailsSafe`.
 
 **R59a.** `sdlc health --loops`, run every 15 minutes by its own launchd job (`deploy/`), MUST stop with SIGTERM each loop an agent left that waits on a process already gone, belongs to a session that has ended, or repeats a newer live loop's command, and MUST leave every other process running (source: dk, 2026-11-15: "We must do something to actually reliably spot this and prevent it"; sdlc-6oce.8):
 
@@ -486,8 +413,6 @@ Check: `TestScenarioHealth`, `TestScenarioHealthFailsSafe`.
 
 So that: "dk's attention": dk never finds stray loops himself.
 
-Check: `TestScenarioHealthLoops`, `TestScenarioHealthLoopsFailSafe`, `TestHealthLoopsBanner`, `TestHealthPlistRunsLoopCheckEvery15Min`.
-
 **R60.** Before each tool call, `sdlc --hook delegate` (a PreToolUse hook in `hooks/hooks.json`) MUST tell a lead session on Fable that has made eight or more tool calls since dk's last prompt, none of them an Agent call, once a turn: "You run on Fable, the costliest model, and made 8 tool calls this turn without an Agent call. If more than two calls remain, hand them to a background agent: Sonnet for mechanical work, opus for prose, design and nug edits." with its count of calls in place of 8 (source: dk, 2026-11-18: "don't burn Fable tokens for routine work"; sdlc-6q05):
 
 - The lead's model is that of its last assistant entry. A turn starts at dk's prompt; a task-notification, another session's message or a compaction's summary does not start one. A subagent's entries, and a call a subagent makes, count for nothing.
@@ -495,13 +420,9 @@ Check: `TestScenarioHealthLoops`, `TestScenarioHealthLoopsFailSafe`, `TestHealth
 
 So that: "cost": routine chores run on Sonnet or opus, not on Fable, where the prose rule alone did not hold.
 
-Check: `TestDelegateHook`, `TestDelegateHookOnRecordedTurn`, `TestDelegateHookInstalled`.
-
 **R61.** A repo that runs sdlc SHOULD answer `make northstar-readings` with one tab-separated line a reading, seven fields: the measure's short name; its value, one number, or `not read: <why>`; its direction (up, down or flat); the date read; its source; its evidence, a command or file that prints the failures behind the value; and its test bench, a command, else empty. Run in a worktree of the repo, the test bench command prints one number on its last line, the worktree's score on the open cases, and with `HELD=1` its score on the cases held back; with `HELD_PATH=1` it prints the held-back cases' path, with `CASES_PATH=1` the open cases' path, and with `BENCH_PATHS=1` each path its command, scorer and cases live in (R64, R66). sdlc's own target runs `bin/sdlc --outcomes --readings`, one line for each measure `--outcomes` reads (epic sdlc-h97f) (source: mine; the bead sdlc-h97f.2).
 
 So that: "dk's attention": one command tells any reader where a repo's North Star stands and how a change to it is scored.
-
-Check: `TestNorthstarReadings`.
 
 **R62.** Each week `sdlc health`, after its clutter check and before its reviews, MUST run `make northstar-readings` in each git repo under `~/Projects/*/*` whose Makefile has that target, keep its readings in a ledger written only by append (`$XDG_STATE_HOME/sdlc/health/readings.tsv`: the run's date, the repo, and the target's seven fields), and name the repo's worst measure (source: dk: dd5266385977; the ranking, the swing and the ledger: mine):
 
@@ -511,19 +432,13 @@ Check: `TestNorthstarReadings`.
 
 So that: "dk's attention": the measure that most needs work is named each week without dk reading a report.
 
-Check: `TestScenarioHealthReadings`, `TestScenarioHealthReadingsFailSafe`.
-
 **R63.** When a repo's worst measure (R62) has a test bench not marked broken, and the repo has no tournament running, no unsettled bet (R65) and no open test-bench epic on the measure (R66), `sdlc health` MUST start a tournament on it without asking dk: an epic labelled `tournament` whose `charter` metadata is the North Star nug's id, a row in `$XDG_STATE_HOME/sdlc/health/tournaments.tsv` naming the commit it starts from, and a first bead, one headless claude, that reads the measure's two readings, the last 200 lines of its evidence and the measurement comments of earlier tournaments on it, and files one bead labelled `variant` for each variant. There MUST be at least four variants that differ in kind, not degree: the current setup as the control, which needs no bead, and one that deletes something among them; a first bead that fails, does not close or names fewer than three variant beads closes the tournament. Health then starts one builder for each variant bead at once, each in its own worktree on its own branch at the starting commit, none merged; the sweep builds no variant bead. Tournaments MAY spend `--tournament-dollars` ($75) a week across every repo, apart from `--dollars`; health MUST start no builder that the week's amount left, less one builder's $5 cap, does not cover, and holds a tournament with fewer than two built variants beside the control for the next week's run. When dk closes or defers its epic, the next run ends the tournament and removes its worktrees (epic sdlc-h97f) (source: dk: dd5266385977; four variants, the control and the deleting variant: dk: 3d937ee756cd; the bead sdlc-h97f.5).
 
 So that: "rework" and "cost": several ideas of different kinds are tried on one measure for the price of finding out, and none ships untested.
 
-Check: `TestScenarioHealthStartsTournament`.
-
 **R64.** When a tournament's builders have stopped, `sdlc health` MUST score each built variant and the control, a detached worktree of the starting commit, on the measure's test bench as the readings at that commit name it, open and held-back cases, each run of the bench stopped at 30 minutes (`--bench-limit`); and MUST drop a variant whose branch changes a path the bench's `BENCH_PATHS=1` names: its command, scorer or cases. A variant whose worktree has uncommitted changes, or whose bench run fails, runs past its limit or prints no number, is unscored and its line says why. A builder's run MUST be denied reads of the held-back cases (`HELD_PATH=1`). The winner is the variant with the best held-back score, and only when that beats the control's and, on every other test bench the readings name, its plain score is no further against that measure's direction than the control's. Health MUST ship the winner as one PR through `sdlc ship`, reviewed and merged as any PR, then write one dated measurement comment on the epic: each variant, what it changed, its two scores or why it has none, and which won or that the control did; and only then close every other variant's bead and delete its branch and worktree. With the comment not written, nothing is deleted; with the control the winner, nothing ships; a control it cannot score leaves the tournament for the next week's run (epic sdlc-h97f) (source: dk: 3d937ee756cd; the bead sdlc-h97f.6).
 
 So that: "rework": only a change shown to beat the current setup on cases its builder never saw reaches main, and what lost leaves a record and no code.
-
-Check: `TestScenarioHealthScoresTournament`, `TestScenarioHealthScoresTournamentFailsSafe`.
 
 **R68.** `sdlc health --day-line <date>` MUST, on a Monday, print one line for each repo the last health run read, for dk's day page, and run nothing else; it reads the readings ledger (R62) and the tournaments file and nothing more, and spends no tokens (epic sdlc-h97f) (source: dk: dd5266385977; the forms: the bead sdlc-h97f.7):
 
@@ -533,8 +448,6 @@ Check: `TestScenarioHealthScoresTournament`, `TestScenarioHealthScoresTournament
 
 So that: "dk's attention": dk reads each repo's North Star and what is being done about its worst measure on the page he already reads, without opening a report.
 
-Check: `TestHealthDayLine`.
-
 **R69.** `sdlc health` MUST, on its first run of each calendar month, file one needs-dk bead under the health epic of each repo it read North Star readings from, titled "Do <repo>'s North Star readings match what you feel, and what do they miss?", and MUST NOT read dk's answer, which is the bead's close reason (epic sdlc-h97f) (source: dk: dd5266385977; the bead sdlc-h97f.8):
 
 - Its body holds each reading beside the ledger's value a month before (R62), then each measure not read, then each measure a tournament's first bead closed with the label measure-in-doubt since the last question names, then "Name a measure to rewrite or cut, or say they match." and "What would be worth doing that no measure sees?"
@@ -542,57 +455,37 @@ Check: `TestHealthDayLine`.
 
 So that: "dk's attention": a measure that no longer matches what dk sees, or work no measure sees, reaches him once a month without his opening a report.
 
-Check: `TestScenarioHealthAsksMonthly`.
-
 **R65.** When a tournament's winning PR merges, `sdlc health` MUST write its bet as a row in `$XDG_STATE_HOME/sdlc/health/bets.tsv` and copy it to the epic's `bet` metadata, never reading it back from the bead: the measure, its direction and source as read, the live reading then, the reading expected (a move its direction of more than its weekly swing; with the swing unknown, any move its direction) and a check date 28 days after the merge. On its first run on or after that date it MUST settle the bet: held when the measure reads as expected and no other measure moved against its direction by more than its swing since the merge, a measure with an unknown swing named as not checked; else not held, which files one bead under the health epic to revert the PR with git revert, for the sweep, and marks the measure's test bench broken in the same row, which keeps the winner's branch commit. A measure whose direction or source changed settles nothing and files one needs-dk bead, and the bet is set aside once dk closes it; one not read 14 days past the date is settled as not read, nothing reverted. It writes the measurement on the epic before the row, so a failure leaves the bet unsettled. No tournament starts in a repo with an unsettled bet, a shipped winner's unmerged PR counting as one, nor on a test bench marked broken (epic sdlc-h97f) (source: dk: 3d937ee756cd; 28 days and the swing: mine; the bead sdlc-h97f.10).
 
 So that: "rework": a winner the live reading contradicts is reverted, and the test bench that picked it is not trusted again until it is repaired.
-
-Check: `TestScenarioHealthSettlesBet`, `TestScenarioHealthSettlesBetFailsSafe`.
 
 **R66.** When a repo's worst measure has no test bench in its reading, or one marked broken (a bet not held on it, or a seventh field that starts with `broken`), `sdlc health` MUST start an epic labelled `test-bench` to build or repair it in place of a tournament, with a first bead that asks for a fixed set of real past cases, a part held back at a path outside the repo, a scorer of the setup in the folder `STATE` names, a way to add new real cases, and one known bad past state and one known good one, commits it names in the epic's `bad` and `good` metadata; and MUST start Bruce on the epic while it holds a bead to build, his cost counted under `--tournament-dollars`. No second such epic starts on a measure with one open, and no tournament starts on it. At each later run whose readings name the test bench, it MUST refuse one whose cases path (`CASES_PATH=1`) sits inside a repo `gh repo view` calls public unless the epic's `cases` metadata is `public`, and accept it only when it scores the bad state worse than the good and, for a repair, the reverted winner no better than its tournament's control, each state in a detached worktree. Accepted, the epic closes and each bet not held on the measure becomes `repaired`, clearing the broken mark; a check that fails files one bead under the epic saying which; a gh call that fails, a score it does not print or a state that cannot be checked out leaves it not accepted and the mark kept, and says why (epic sdlc-h97f) (source: dk: 3d937ee756cd; the two checks: mine; the bead sdlc-h97f.11).
 
 So that: "rework": a tournament is scored only on a test bench shown to tell a bad setup from a good one.
 
-Check: `TestScenarioHealthBuildsBench`, `TestScenarioHealthBuildsBenchFailsSafe`.
-
 **R67.** When the control won each of a measure's last two scored tournaments in a repo, as the tournaments file's rows record it (closed, every variant scored, at least one lost to the control and none won; one closed before any variant was compared with the control is passed over), the next tournament's first bead MUST be told, before it names a variant, to read the vault's research nugs and inquiries on the subject (`mnemd recall`) and how others solve the same problem (the web), and to name in each variant bead the sources that shaped it; and the start line MUST say so: "North Star: tournament on <measure> started, <epic>: the control won the last two, so its first bead reads outside the repo." A first bead that closes labelled `measure-in-doubt`, on a plateau or not, starts no builder and closes the tournament: "North Star: tournament <epic> closed: its first bead doubts <measure> as a measure; that goes to you in the monthly question.", and the next monthly question (R69) names the measure with the bead's close reason. Only dk changes a measure (epic sdlc-h97f) (source: dk: 3d937ee756cd; two tournaments: mine; the bead sdlc-h97f.12).
 
 So that: "cost": a measure whose tournaments keep losing to the control stops spending on ideas from inside the repo, and a measure that misleads goes to dk.
-
-Check: `TestScenarioHealthPlateau`.
 
 **R71.** `sdlc --outcomes` MUST print beside each North Star measure it reads from Claude Code transcripts (throughput and cost, and dk's replies that only confirmed) the value `sdlc health` kept for it in its ledger (R62) about 30 days before: the newest reading of that measure and repo 28 to 35 days old, or "no earlier reading". It MUST NOT read transcripts for the 30 days before the last 30, since Claude Code deletes them after 30 days (epic sdlc-h97f) (source: mine, from --outcomes printing 338 beads closed in 0.7 session hours for that window on 2026-11-18).
 
 So that: "cost": a month-on-month comparison reads the month that was, not the few transcripts left of it.
 
-Check: `TestOutcomesNorthStar` sees the ledger's value from 30 days before beside today's, and "no earlier reading" with none 28 to 35 days old.
-
 **R72.** The rework reading of `make northstar-readings` MUST name its test bench, `bin/sdlc rework-bench`, in its seventh field. That command MUST score the review setup in the folder `STATE` names, else the one it runs in: it replays the 30 cases whose fixes merged last (PR numbers are per repo), by applying the blamed PR's diff to its base in a scratch clone of its repo and running that setup's `bin/sdlc review --base <base>`, and counts the escape found when a finding names a line the fix changed, within 3 lines. The score, printed alone on the last line, is the mean over the cases run of 1 for an escape missed, plus 0.02 for each finding beyond three: 1 less the share found less the 0.02s, so it falls as rework does, the direction its reading gives. A case whose diff no longer applies, whose review fails (an exit other than 0 or 1) or whose file cannot be read is skipped and counted; with fewer than ten cases run it prints "not read: fewer than ten cases ran" in place of a score and exits 1. A case is an escape `--outcomes` blames (R30, R36): the PR's diff, its base and the lines of its merge state that the fix deleted or changed, by blame at the fix's parent. `--add` adds a case for each escape in each repo under `~/Projects/dk` with `.beads` that the set lacks, and rewrites none. Cases live under `$XDG_STATE_HOME/sdlc/bench/rework/`, outside every repo, since some come from client repos: those of a PR whose number is a multiple of three in `held/`, scored with `HELD=1`, the rest in `cases/`; `CASES_PATH=1` and `HELD_PATH=1` print the two, `BENCH_PATHS=1` both and the scorer's source (epic sdlc-h97f) (source: dk: 3d937ee756cd; the formula: dk's; 3 lines and the last 30: mine; the bead sdlc-h97f.13).
 
 So that: "rework": a tournament on rework is scored on the escapes reviews actually missed, and a reviewer that flags everything does not win.
-
-Check: `TestReworkBench`, `TestReworkBenchFailsSafe`, `TestNorthstarReadings`.
-
 
 **R73.** The cost and throughput readings of `make northstar-readings` MUST name their test bench in their seventh field: `bin/sdlc cost-bench` for cost, and `THROUGHPUT=1 bin/sdlc cost-bench` for throughput, whose score is the cases passed, higher being better, so each bench points the way its measure does. That command MUST score the builder setup in the folder `STATE` names, else the one it runs in: it rebuilds the four newest cases, each in a scratch clone of its repo at its PR's parent with no remote, by a builder started as the sweep starts one, with the setup as `--plugin-dir`, its `bin` first on `PATH` and one builder's cap, told to commit there and ship nothing, and without the bench's own `HELD`, `THROUGHPUT`, `STATE` and `BENCH_LIMIT`; it then undoes the builder's own test files, puts in the merged PR's test files and runs the tests the PR added or changed, and the case passes when they pass. The score, printed alone on the last line, is the dollars spent over the cases passed, a failed or stopped rebuild's dollars counted. A case whose parent commit is gone, whose builder stops at its cap, its time or the end of the bench's `BENCH_LIMIT`, which every rebuild ends before, or whose file cannot be read is skipped and counted; with fewer than four cases it prints "not read: <n> cases, and a score needs 4", and with passes under half "not read: passes <p> of <n>", in place of a score, and exits 1. Each scratch clone is removed, and its builder's log kept as `runs/<bead>.log` beside the cases. A case is a closed bead of sdlc's own repo whose merged PR added a test and changed under 300 lines: the bead as written, the PR's parent, its test files and the tests it touched. `--add` replaces the set with the newest that qualify, skipping a bead bd cannot read, and keeps it, exiting 1, when fewer than four qualify in either half, four in each half, by an FNV hash of the bead's id: those of an even hash in `held/`, scored with `HELD=1`, the rest in `cases/`, under `$XDG_STATE_HOME/sdlc/bench/cost/`, since a bead's body may quote dk; `CASES_PATH=1`, `HELD_PATH=1` and `BENCH_PATHS=1` print them (epic sdlc-h97f) (source: dk: 3d937ee756cd; the bead sdlc-h97f.14).
 
 So that: "cost": a tournament on cost or throughput is scored on what real beads cost to build under each setup, and a setup that builds cheaply but wrongly does not win.
 
-Check: `TestCostBench`, `TestCostBenchFailsSafe`, `TestNorthstarReadings`.
-
-
 **R30.** `sdlc --outcomes` MUST count as a fix every merged PR whose title's type is fix, as well as one that closes a bug bead, and blame it on the merged PRs that touched its lines within 30 days before it.
 
 So that: "rework": the rework rate counts every fix, so the measure is true.
 
-Check: `TestBugFixesByTitle`.
-
 **R31.** The banner and `sdlc sweep` MUST read the last run on main of check.yml and of each workflow that runs on a schedule, as another repo's daily `audit.yml`. When one is red, the banner's Next MUST be to fix main, with the failing job's name, and the sweep MUST build nothing and say so. A read that fails changes neither.
 
 So that: "rework": no bead is built on a red main, and fixing main is the next step.
-
-Check: `TestMainRed`, `TestScenarioSweepStopsOnRedMain`.
 
 ## Decision rules
 
