@@ -30,8 +30,10 @@ sentence:
 
 For each change wrap listed, apply the five lenses and say keep, simplify
 or delete, with one reason; then do it. A line added to always-on context
-is listed, not refused: dk reads it after merge, in the weekly digest of
-rule changes in his review queue (R12). Then tell dk, in a few lines:
+is listed, not refused. dk reads an `AGENTS.md` line after merge, in the
+weekly digest of rule changes in his review queue (R12); that digest skips
+`CLAUDE.md` and `.claude/rules`, so name each line added there in the reply.
+Then tell dk, in a few lines:
 
 1. What was added, and what was removed or refused?
 2. Does the epic still serve the North Star? Name the measure it moves. Do its beads add up to its goal? Is any bead under it deferred with no date or owner? Close it or date it.
