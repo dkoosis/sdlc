@@ -374,7 +374,11 @@ func land(ctx context.Context, p pr) (string, error) {
 		if try == mergeTries || !strings.Contains(err.Error(), "--admin") { //nolint:gocritic // gh reports the refusal only as text
 			return "", err
 		}
-		time.Sleep(mergeWait)
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(mergeWait):
+		}
 	}
 	return settle(ctx, p, fmt.Sprintf("merged #%s %s\n", n, p.Title))
 }
