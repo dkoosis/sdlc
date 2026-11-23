@@ -42,8 +42,9 @@ func starLine(name, value, direction, read string) string {
 // TestScenarioHealthReadings runs sdlc health over repos whose make
 // northstar-readings prints their readings: each run appends them to the
 // ledger, and each repo's line names its worst measure (R62). A reading not
-// read, or read 15 days ago, is worse than one that moved the wrong way; a
-// repo with no target gets the skip line and no row; --dry-run keeps none.
+// read, or read 15 days ago, is named and ranked with none, so the others
+// are still ranked; a repo with no target gets the skip line and no row;
+// --dry-run keeps none.
 func TestScenarioHealthReadings(t *testing.T) {
 	w, root := readingsWorld(t, map[string]string{
 		"alpha": "cat readings", "beta": "cat readings", "gamma": "cat readings", "delta": "cat readings", "epsilon": "cat readings", "nomake": "",
@@ -74,8 +75,8 @@ func TestScenarioHealthReadings(t *testing.T) {
 	ledgerPath := w.dir + "/state/sdlc/health/readings.tsv"
 	want := []string{
 		"dk/alpha: North Star: 2 of 3 readings moving the right way; worst: size: engine lines, 5491 to 12244; weekly swing 300.",
-		"dk/beta: North Star: worst: b, not read: last read " + days(15) + ".",
-		"dk/gamma: North Star: worst: dk minutes per closed bead, not read: no reader.",
+		"dk/beta: North Star: not read: b (last read " + days(15) + "); 0 of 1 readings moving the right way; worst: a, 10 to 5; weekly swing unknown.",
+		"dk/gamma: North Star: not read: dk minutes per closed bead (no reader); no reading from 28 days before to compare with yet.",
 		"dk/delta: North Star: every reading holds.",
 		"dk/epsilon: North Star: no reading from 28 days before to compare with yet.",
 		"dk/nomake: North Star not read: no make northstar-readings.",
@@ -109,6 +110,48 @@ func TestScenarioHealthReadings(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(ledgerPath); !strings.HasPrefix(string(got), ledger.String()) {
 		t.Errorf("the earlier rows were not kept:\n%s", got)
+	}
+}
+
+// TestScenarioHealthCutsStalledLoop: a loop line whose measure did not move
+// its way in 28 days files one bead naming the loop a candidate to cut, and a
+// second run files no second; a loop whose measure moved, and a leading
+// reading, file none and are never the worst measure (R62).
+func TestScenarioHealthCutsStalledLoop(t *testing.T) {
+	w, root := readingsWorld(t, map[string]string{})
+	releases := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(releases.Close)
+	dir := root + "/dk/app"
+	w.must(w.dir, "mkdir", "-p", root+"/dk")
+	w.must(w.dir, "cp", "-R", w.work, dir)
+	w.write("projects/dk/app/Makefile", "northstar-readings:\n\t@cat readings\n")
+	w.write("projects/dk/app/readings", starLine("hit@5", "0.8", "up", "")+starLine("loop: tend", "0.7", "up", "")+starLine("loop: learn", "0.3", "down", "")+starLine("lead: landed", "1", "up", ""))
+	var ledger strings.Builder
+	for _, r := range [][2]string{{"hit@5", "0.7"}, {"loop: tend", "0.7"}, {"loop: learn", "0.5"}, {"lead: landed", "100"}} {
+		ledger.WriteString(days(30) + "\t" + dir + "\t" + strings.TrimSuffix(starLine(r[0], r[1], "up", days(30)), "\n") + "\n")
+	}
+	w.write("state/sdlc/health/readings.tsv", ledger.String())
+	health := func() string {
+		t.Helper()
+		out, err := w.run(w.work, "", sdlcBin, "health", "--root", root, "--go-releases", releases.URL)
+		if err != nil {
+			t.Fatalf("sdlc health: %v\n%s", err, out)
+		}
+		return out
+	}
+	out := health()
+	title := "The tend loop moves its measure in 4 weeks, or is cut"
+	if !strings.Contains(out, "dk/app: North Star: every reading holds.\n") {
+		t.Errorf("a loop or leading line was ranked as a measure:\n%s", out)
+	}
+	if !strings.Contains(out, "dk/app: North Star: the tend loop's measure did not move its way in 28 days (0.7 to 0.7): filed ") || strings.Contains(out, "learn loop") {
+		t.Errorf("no cut bead for tend alone:\n%s", out)
+	}
+	if again := health(); !strings.Contains(again, "already open.") {
+		t.Errorf("second run:\n%s", again)
+	}
+	if n := strings.Count(w.must(dir, "bd", "list", "--all", "--json", "--limit", "0"), title); n != 1 {
+		t.Errorf("the loop was filed %d times", n)
 	}
 }
 

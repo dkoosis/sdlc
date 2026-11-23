@@ -66,26 +66,21 @@ func (h Health) dayLine(out, errOut io.Writer) int {
 	return 0
 }
 
-// readingsSaid is how each of the last run's readings moved since 28 days
-// before, and the worst, or "every reading holds." when none is worse, new
+// readingsSaid is how each of the last run's measures moved since 28 days
+// before, and the worst as worstLine ranks it, or "every reading holds." when none is worse, new
 // or not read.
 func readingsSaid(now, earlier []ledgerReading, last time.Time) string {
-	said, notRead, held := make([]string, len(now)), "", true
+	now = measuresOf(now)
+	said, held := make([]string, len(now)), true
 	for i, r := range now {
 		move := moved(r, earlier, last)
 		said[i] = r.name + " " + move
-		if move == "not read" && notRead == "" {
-			notRead = r.name
-		}
 		held = held && (move == "better" || move == "same")
 	}
 	if held {
 		return "every reading holds."
 	}
 	line := strings.Join(said, ", ") + "."
-	if notRead != "" {
-		return line + " Worst: " + notRead + "."
-	}
 	if _, worst, then := worstLine(now, earlier, last); worst >= 0 {
 		line += fmt.Sprintf(" Worst: %s, %s to %s.", now[worst].name, then, now[worst].value)
 	}
