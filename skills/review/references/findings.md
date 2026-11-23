@@ -5,8 +5,8 @@
 - A third state (a skip) read as one of two; a missing record refused, not created, or created by a read; a done record not reopened; a thread answered though a person spoke last.
 - A failed read, miss, refusal or blank reply taken as the answer: a blank folder reported ok; a refused write read as done, a partial one unsent; presence asked by a proxy key; state read from an error's wording; one sentinel for all failures.
 - Model text matched exactly, or by phrase blind to speaker; a reply voided for one missing line; a model check forgetting its verdict, or refusing forever.
-- Comparing display-rounded values; a total labelled by its latest run's kind.
-- An unordered slice's first match, not the extreme; one entry per install read as one per name.
+- Comparing display-rounded values.
+- An unordered slice's first match, not the extreme.
 - A format's special case: `+++ /dev/null` for a deletion; CRLF; JSON unlike its type or after a warning.
 
 ## Snapshots, order, processes
@@ -15,8 +15,8 @@
 - A write by key or check-then-insert left unguarded; a check discarding what it read.
 - A state shown, not written back; one value with two writers or homes; one string printed, another recorded.
 - A step reported or run before its dependency; a CLI wait returning at once; a package var spawning or writing at init.
-- A fixed limit on growing work or a loop; a child timed only in total; a client timeout under the lock wait; a human step in a call the host can cut; a gate varying with load.
-- A child left in the caller's group, unwaited, or outliving its hold; a lock outliving its holder or target; a commitless branch read as shipped.
+- A fixed limit on growing work or a loop; a child timed only in total; a client timeout under the lock wait; a gate varying with load.
+- A child left in the caller's group, unwaited, or outliving its hold; a lock outliving its holder or target.
 - A shared helper changed for one caller, breaking others and old data.
 
 ## Half-done work, others' edits
@@ -36,7 +36,7 @@
 - Searching one of two lists, hosts or fields an event lands in; trapping SIGTERM, not SIGHUP.
 - A rule run on names, tags or words the folder, structure or language fixes; identity by position or a reused key; a key coarser than its owner; an empty id meaning all; a lookup tied to one harness or copy.
 - A figure gated by an unrelated switch; a replay filtering input unlike the code; blame on lines a release rewrites or split moved.
-- A path that never asks its repo, or hard-codes the tool's own; a readiness check ignoring the far side.
+- A path that never asks its repo, or hard-codes the tool's own or one host's spelling (`~/Projects` where trixi has `~/projects`); a readiness check ignoring the far side.
 
 ## Tests that prove less
 
@@ -46,7 +46,7 @@
 
 - The wrong escaper for the context; a raw value in a quoted scalar; user text to a flag parser without `--`.
 - An unquoted shell path or bare one under `nullglob`; `$([[ -f x ]] && …)` under `set -e`; a command or flag macOS lacks: `timeout`, GNU `sed -i`; `$tmp` trusted after a failed `mktemp`.
-- A hand-written scanner where a parser exists, or one layout assumed (a bare heading); a format's syntax read as one scalar, or a list rebuilt from plain items.
+- A hand-written scanner where a parser exists, or one layout assumed (a bare heading; a `Log · N` header required when a page's reads `Log`); a format's syntax read as one scalar, or a list rebuilt from plain items.
 - A secret written before its mode; a resolved-path check missing a symlink, as `/var`; a schema, rule or endpoint admitting a shape no client sends.
 - A count or reading with no floor; an escape not escaping itself, or a delimiter users type; a built file the format never seeks or lists, or sync never carries; a stale installed copy.
 - A thing reached by path, not stable id; state migrated field by field.
@@ -54,7 +54,7 @@
 ## Words reaching a person
 
 - A stop sending users to a person, a fix they cannot make, or no cause; a diagnosis where the fix is known.
-- "Watch" where an action is due; every cause treated alike; a startup dropping its fix's tools.
+- "Watch" where an action is due; every cause treated alike.
 - A warning on no data; a complaint repeated each pass; one warnings list for log and person; a failure only logged; a claim or help line made false, or true of one path; a term replaced partly or without approval.
 - A prompt listing bans, not a target and example; a fixed-width clip; one layer's error shown as another's; one flow's words in another, as "filed" when dry; raw internals shown.
 - A status passing for a check never run, or claiming beyond its source; a headline built from two inputs.
