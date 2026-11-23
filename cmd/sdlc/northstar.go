@@ -203,20 +203,20 @@ func window(at, now time.Time) int {
 // lastMonth reports whether at falls in the 30 days before now.
 func lastMonth(at, now time.Time) bool { return window(at, now) == 0 }
 
-// valueMeasure is beads closed per session hour and per notional dollar
-// in the 30 days before now, over the sessions in s, subagents with them,
-// and the beads in closed, beside the readings sdlc health kept in earlier
-// about 30 days before (monthAgo). A gap counts if the line that ends it
-// is in the window, a reply's tokens if the reply is, a bead if its
+// valueMeasure is beads closed per session hour, dk's minutes (dkMinutes)
+// and notional dollars per closed bead in the 30 days before now, over the
+// sessions in s, subagents with them, and the beads in closed, beside the
+// readings sdlc health kept in earlier about 30 days before (monthAgo). A
+// gap counts if the line that ends it is in the window, a reply's tokens if the reply is, a bead if its
 // closed_at is. A reply with no usage leaves the dollars with no data,
 // saying why; a model not in prices leaves out only its own replies, and
 // says so.
 func valueMeasure(s sessions, closed []bead, earlier []ledgerReading, now time.Time) measure {
-	m := measure{name: "throughput, dk's attention and cost", readings: [3]starReading{
-		{name: "throughput", why: "no session time in the last 30 days", direction: "up", source: "bd closed beads", bench: "THROUGHPUT=1 bin/sdlc cost-bench"},
+	m := measure{name: "dk's attention and cost", readings: [3]starReading{
+		{name: "dk's attention: minutes per closed bead", why: "no closed bead in the last 30 days", direction: dirDown, source: "Claude Code transcripts and bd closed beads"},
 		{name: "cost", why: "no notional dollar or closed bead in the last 30 days", direction: dirDown, source: "Claude Code transcripts and bd closed beads", bench: "bin/sdlc cost-bench"},
 	}}
-	m.monthAgo(earlier, now, "%s beads closed a week", "$%s a closed bead")
+	m.monthAgo(earlier, now, "%s of dk's minutes a closed bead", "$%s a closed bead")
 	var hours, dollars float64
 	var beads int
 	var noDollars, unpriced []string
@@ -258,9 +258,11 @@ func valueMeasure(s sessions, closed []bead, earlier []ledgerReading, now time.T
 	if hours == 0 {
 		m.none = "no session time in the last 30 days"
 	} else {
-		week := fmt.Sprintf("%.1f", float64(beads)*7/30)
-		m.readings[0].value = week
-		m.now = fmt.Sprintf("%d beads closed (%s a week) in %.1f session hours, %.2f an hour", beads, week, hours, float64(beads)/hours)
+		m.now = fmt.Sprintf("%d beads closed in %.1f session hours, %.2f an hour", beads, hours, float64(beads)/hours)
+		if beads > 0 {
+			m.readings[0].value = fmt.Sprintf("%.1f", dkMinutes(s, now)/float64(beads))
+			m.now += ", " + m.readings[0].value + " of dk's minutes a closed bead"
+		}
 		if len(noDollars) == 0 && dollars > 0 {
 			m.now += fmt.Sprintf(", and %.3f a notional dollar ($%.2f notional", float64(beads)/dollars, dollars)
 			if beads > 0 {
@@ -288,6 +290,37 @@ func valueMeasure(s sessions, closed []bead, earlier []ledgerReading, now time.T
 	}
 	m.note = strings.Join(notes, "; ")
 	return m
+}
+
+// replyCap is the most of one gap, from Claude's reply to dk's next, that
+// counts as dk's time: a reply read on return from a break still costs a
+// read, and the rest of a longer gap is time away.
+const replyCap = 10 * time.Minute
+
+// dkMinutes is dk's minutes in the 30 days before now over the sessions in
+// s he was in: for each reply of his, the time since Claude's last reply
+// before it, at most replyCap. A reply with none before it, a session's
+// first prompt, counts nothing; agent time is cost, not this.
+func dkMinutes(s sessions, now time.Time) float64 {
+	var spent time.Duration
+	for i := range s.ts {
+		t := &s.ts[i]
+		if !s.withDK(i) {
+			continue
+		}
+		said := make([]time.Time, 0, len(t.replies))
+		for _, r := range t.replies {
+			said = append(said, r.at)
+		}
+		slices.SortFunc(said, time.Time.Compare)
+		for _, a := range t.answers {
+			j, _ := slices.BinarySearchFunc(said, a.at, time.Time.Compare)
+			if j > 0 && lastMonth(a.at, now) {
+				spent += min(a.at.Sub(said[j-1]), replyCap)
+			}
+		}
+	}
+	return spent.Minutes()
 }
 
 // asksMeasure is dk's replies, and the share of them that only confirmed
@@ -336,7 +369,7 @@ func asksMeasure(s sessions, earlier []ledgerReading, now time.Time) measure {
 // reworkMeasure is the share of prs reworked (rework), by when each merged:
 // in the 30 days before now, and in the 30 before those.
 func reworkMeasure(prs []pr, rework map[int]string, now time.Time) measure {
-	m := measure{name: "rework"}
+	m := measure{name: "rework, DORA's deployment rework rate"}
 	var redone, total [2]int
 	for ip := range prs {
 		p := &prs[ip]
@@ -360,6 +393,66 @@ func reworkMeasure(prs []pr, rework map[int]string, now time.Time) measure {
 	if total[1] > 0 {
 		m.before = fmt.Sprintf("%d of %d in the 30 before", redone[1], total[1])
 	}
+	return m
+}
+
+// merge is a PR merged to main: when, and its first commit's author date.
+type merge struct {
+	MergedAt time.Time `json:"mergedAt"`
+	Commits  struct {
+		Nodes []struct {
+			Commit struct {
+				Authored time.Time `json:"authoredDate"`
+			} `json:"commit"`
+		} `json:"nodes"`
+	} `json:"commits"`
+}
+
+// merges is each PR merged to main in the 30 days before now, with its
+// first commit: one GraphQL search, as gh pr list --json commits asks
+// GitHub for more nodes than it allows.
+func merges(ctx context.Context, now time.Time) ([]merge, error) {
+	q := "repo:{owner}/{repo} is:pr is:merged base:" + branchMain + " merged:>=" + now.AddDate(0, 0, -30).UTC().Format(time.DateOnly)
+	return searchPRs[merge](ctx, q, "mergedAt commits(first: 1) { nodes { commit { authoredDate } } }")
+}
+
+// deliveryMeasure is DORA's deployment frequency, PRs merged to main a
+// week, and lead time for changes, the median hours from a PR's first
+// commit to its merge, over ms merged in the 30 days before now, beside the
+// readings sdlc health kept in earlier about 30 days before (monthAgo). A
+// merge is our deploy: the next session installs it.
+func deliveryMeasure(ms []merge, earlier []ledgerReading, now time.Time) measure {
+	m := measure{name: "deployment frequency and lead time for changes", readings: [3]starReading{
+		{name: "deployment frequency", direction: "up", source: "gh merged PRs", bench: "THROUGHPUT=1 bin/sdlc cost-bench"},
+		{name: "lead time for changes (hours)", direction: dirDown, source: "gh merged PRs and their first commits"},
+	}}
+	m.monthAgo(earlier, now, "%s PRs merged a week", "%s hours lead time")
+	var leads []float64
+	n := 0
+	for i := range ms {
+		g := &ms[i]
+		if !lastMonth(g.MergedAt, now) {
+			continue
+		}
+		n++
+		if c := g.Commits.Nodes; len(c) > 0 {
+			leads = append(leads, g.MergedAt.Sub(c[0].Commit.Authored).Hours())
+		}
+	}
+	if n == 0 {
+		m.none = "no PR merged to main in the last 30 days"
+		return m
+	}
+	m.readings[0].value = fmt.Sprintf("%.1f", float64(n)*7/30)
+	m.now = fmt.Sprintf("%d PRs merged to main (%s a week) in the last 30 days", n, m.readings[0].value)
+	if len(leads) == 0 {
+		m.readings[1].why = "no merged PR has a commit"
+		return m
+	}
+	slices.Sort(leads)
+	median := (leads[(len(leads)-1)/2] + leads[len(leads)/2]) / 2
+	m.readings[1].value = fmt.Sprintf("%.1f", median)
+	m.now += fmt.Sprintf(", %s hours from first commit to merge, the median of %d", m.readings[1].value, len(leads))
 	return m
 }
 

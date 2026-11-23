@@ -118,7 +118,7 @@ case "$1 $2" in
 "run list") f=run-list;;
 "run view") f=run-view-$3;;
 "api --method") cat >> "$WORLD/gh/posted"; echo >> "$WORLD/gh/posted"; exit 0;;
-"api graphql") f=threads; case "$*" in *ReviewRequestedEvent*) f=requested;; *is:merged*-repo:*) f=elsewhere-merged;; *-repo:*) f=elsewhere;; *"search("*) f=merged-threads;; esac
+"api graphql") f=threads; case "$*" in *authoredDate*) jq -c '[{data:{search:{nodes:[.[]|select(.mergedAt)|{mergedAt,commits:{nodes:[{commit:{authoredDate:(.firstCommit // .mergedAt)}}]}}]}}}]' "$WORLD/gh/pr-list-merged" 2>/dev/null || echo '[]'; exit 0;; *ReviewRequestedEvent*) f=requested;; *is:merged*-repo:*) f=elsewhere-merged;; *-repo:*) f=elsewhere;; *"search("*) f=merged-threads;; esac
   [ $f = elsewhere ] && [ -e "$WORLD/gh/elsewhere-slow" ] && { echo 'net/http: TLS handshake timeout' >&2; exit 1; }
   [ $f = threads ] && [ -e "$WORLD/gh/threads-hang" ] && sleep 30; [ $f = threads ] && [ -e "$WORLD/gh/threads-fails" ] && { echo 'HTTP 502' >&2; exit 1; };;
 "api --paginate") n=${4#*/pulls/}; f=${4##*/}-${n%%/*};;
@@ -5858,7 +5858,7 @@ func TestScenarioWrapTidyFetchesMergedHead(t *testing.T) {
 func TestScenarioOutcomes(t *testing.T) {
 	w := newWorld(t)
 	got, err := w.sdlc("", "--outcomes")
-	if err != nil || !strings.Contains(got, "reworked within 30 days: 0 of the last 0") || !strings.Contains(got, "North Star, rework:") {
+	if err != nil || !strings.Contains(got, "reworked within 30 days: 0 of the last 0") || !strings.Contains(got, "North Star, rework, DORA's deployment rework rate:") || !strings.Contains(got, "North Star, deployment frequency and lead time for changes:") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if strings.Contains(got, "proposed step taken") {
@@ -6175,12 +6175,12 @@ cp "$WORLD/prs/open/$n.json" "$WORLD/gh/pr-view-$n"; regen; result 0.10`)
 	}
 }
 
-// --outcomes --readings, which make northstar-readings runs, prints eight
+// --outcomes --readings, which make northstar-readings runs, prints nine
 // lines of seven tab-separated fields, one a North Star reading, rework's,
-// cost's and throughput's naming their test bench in the seventh: each value
-// the figure --outcomes prints for its measure, each direction the North
-// Star's; dk minutes per closed bead has no reader, and a measure whose
-// reader has no data is not read, with why (sdlc-h97f.2).
+// cost's and deployment frequency's naming their test bench in the seventh:
+// each value the figure --outcomes prints for its measure, each direction
+// the North Star's; a measure whose reader has no data is not read, with
+// why (sdlc-h97f.2, sdlc-iu1g).
 func TestNorthstarReadings(t *testing.T) {
 	readings := func(w *world) [][]string {
 		cmd := exec.Command(sdlcBin, "--outcomes", "--readings") // untrimmed: the last field is empty
@@ -6193,14 +6193,14 @@ func TestNorthstarReadings(t *testing.T) {
 		var lines [][]string
 		for l := range strings.Lines(out) {
 			f := strings.Split(strings.TrimSuffix(l, "\n"), "\t")
-			bench := "" // only rework, cost and throughput have a test bench (R72, R73)
+			bench := "" // only rework, cost and deployment frequency have a test bench (R72, R73)
 			switch {
 			case len(f) == 0:
 			case f[0] == "rework (%)":
 				bench = "bin/sdlc rework-bench"
 			case strings.HasPrefix(f[0], "cost"):
 				bench = "bin/sdlc cost-bench"
-			case strings.HasPrefix(f[0], "throughput"):
+			case f[0] == "deployment frequency":
 				bench = "THROUGHPUT=1 bin/sdlc cost-bench" // the beads passed, higher being better
 			}
 			if len(f) != 7 || f[3] != time.Now().Format(time.DateOnly) || f[5] != "bin/sdlc --outcomes" || f[6] != bench {
@@ -6208,18 +6208,18 @@ func TestNorthstarReadings(t *testing.T) {
 			}
 			lines = append(lines, f)
 		}
-		if len(lines) != 8 {
-			t.Fatalf("want eight lines:\n%s", out)
+		if len(lines) != 9 {
+			t.Fatalf("want nine lines:\n%s", out)
 		}
 		return lines
 	}
-	directions := []string{"up", "down", "down", "down", "down", "flat", "flat", "flat"}
+	directions := []string{"up", "down", "down", "down", "down", "down", "flat", "flat", "flat"}
 
 	t.Run("read", func(t *testing.T) { readAll(t, readings, directions) })
 	t.Run("no data", func(t *testing.T) {
 		for i, f := range readings(newWorld(t)) { // each reader has no data, and says why
-			why := map[int]string{0: "no session time in the last 30 days", 2: "no reply of dk's in the last 30 days", 3: "no session time in the last 30 days", 4: "no merged PR"}[i]
-			if f[2] != directions[i] || i != 1 && i < 5 && f[1] != "not read: "+why || i >= 5 && !strings.HasPrefix(f[1], "not read: ") {
+			why := map[int]string{0: "no PR merged to main in the last 30 days", 1: "no PR merged to main in the last 30 days", 2: "no session time in the last 30 days", 3: "no reply of dk's in the last 30 days", 4: "no session time in the last 30 days", 5: "no merged PR"}[i]
+			if f[2] != directions[i] || i < 6 && f[1] != "not read: "+why || i >= 6 && !strings.HasPrefix(f[1], "not read: ") {
 				t.Errorf("with no data, %q: want not read: %s, direction %s", f, why, directions[i])
 			}
 		}
@@ -6243,23 +6243,22 @@ func readAll(t *testing.T, readings func(*world) [][]string, directions []string
 	w.write(strings.TrimPrefix(transcripts(w.dir, w.work), w.dir+"/")+"/s.jsonl",
 		`{"type":"user","timestamp":"`+at(0)+`","message":{"role":"user","content":"go"}}`+"\n"+
 			`{"type":"assistant","timestamp":"`+at(10)+`","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":1000000,"output_tokens":0},"content":[{"type":"text","text":"I recommend the first."}]}}`+"\n"+
-			`{"type":"user","timestamp":"`+at(20)+`","message":{"role":"user","content":"yes"}}`+"\n")
+			`{"type":"user","timestamp":"`+at(35)+`","message":{"role":"user","content":"yes"}}`+"\n") // 25 minutes after the reply: 10 count
 	merged := time.Now().Add(-time.Hour).Format(time.RFC3339)
-	w.write("gh/pr-list-merged", `[{"number":2,"title":"feat: b","mergedAt":"`+merged+`","body":""},{"number":1,"title":"feat: a","mergedAt":"`+merged+`","body":""}]`)
+	first := time.Now().Add(-4 * time.Hour).Format(time.RFC3339) // the fake gh takes a PR's first commit as its merge when it names none
+	w.write("gh/pr-list-merged", `[{"number":2,"title":"feat: b","mergedAt":"`+merged+`","firstCommit":"`+first+`","body":""},{"number":1,"title":"feat: a","mergedAt":"`+merged+`","body":""}]`)
 	out, err := w.sdlc("", "--outcomes")
 	if err != nil {
 		t.Fatalf("--outcomes: %v\n%s", err, out)
 	}
-	figure := []string{"(%s a week)", "", "(%s%%) in the last 30 days", "$%s a closed bead", "of the last 2 (%s%%)", "size: %s lines of Go code (", ", %s words of SPEC.md", ", %s skills ("}
-	for i, f := range readings(w) {
+	figure := []string{"(%s a week)", ", %s hours from first commit to merge, the median of 2", ", %s of dk's minutes a closed bead", "(%s%%) in the last 30 days", "$%s a closed bead", "of the last 2 (%s%%)", "size: %s lines of Go code (", ", %s words of SPEC.md", ", %s skills ("}
+	read := readings(w)
+	if read[1][1] != "1.5" || read[2][1] != "10.0" { // the median of 3 hours and none; one gap of 25 minutes, capped at 10
+		t.Errorf("lead time %q and dk's minutes %q, want 1.5 and 10.0", read[1][1], read[2][1])
+	}
+	for i, f := range read {
 		if f[2] != directions[i] {
 			t.Errorf("%s: direction %q, want %q", f[0], f[2], directions[i])
-		}
-		if i == 1 {
-			if f[0] != "dk's attention: minutes per closed bead" || f[1] != "not read: no reader" {
-				t.Errorf("dk minutes: %q", f)
-			}
-			continue
 		}
 		if strings.HasPrefix(f[1], "not read") || !strings.Contains(out, fmt.Sprintf(figure[i], f[1])) {
 			t.Errorf("%s: value %q is not the figure --outcomes prints:\n%s", f[0], f[1], out)

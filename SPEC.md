@@ -62,7 +62,7 @@ So that: "dk's attention": the banner names work to do, and only a step hard to 
 
 **R5.** Each piece of a plan MUST be either settled (an agent can build it without guessing) or open (it has a named question). Readiness is per piece, not all or nothing: settled pieces MUST move forward while open ones wait.
 
-So that: "throughput": settled pieces get built while an open one waits, so one question stalls nothing else.
+So that: "deployment frequency": settled pieces get built while an open one waits, so one question stalls nothing else.
 
 Check: `TestScenarioSweepStatus` builds the settled bead while a `needs-dk` one waits; `bd ready` lists it.
 
@@ -234,11 +234,11 @@ So that: "dk's attention": a green, answered PR merges without dk, even when oth
 - Run again on a branch whose PR is open, it MUST push to that PR.
 - Run again on such a branch with a body, it MUST check the body the same way and replace the PR's body.
 
-So that: "throughput": one call ships without walking git by hand, and every PR body reads the same way for dk.
+So that: "deployment frequency": one call ships without walking git by hand, and every PR body reads the same way for dk.
 
 **R27.** `sdlc start <bead>`, when called, MUST print the bead, claim it, and make its branch from origin/main named `<bead id>-<a few words of its title>`, in one call. It MUST check the branch out in the worktree `.claude/worktrees/<branch>`, never in the main checkout, and print the worktree's path. When that branch already exists, it MUST take it up there and keep its commits. It MUST refuse, and change nothing, when the checkout or the branch's worktree has uncommitted changes, the bead is closed, or another has claimed it.
 
-So that: "throughput": one call replaces the five steps sessions did by hand, and a session never puts its branch in the shared checkout.
+So that: "deployment frequency": one call replaces the five steps sessions did by hand, and a session never puts its branch in the shared checkout.
 
 **R29.** Before it pushes, `sdlc ship` MUST test the clauses the PR body ticks:
 
@@ -324,7 +324,7 @@ Check: `TestBuildPrompt` and `TestSkillsCarryTheBoundaryRule` find the rule wher
 - A later push MUST re-prove only what it changes: its pre-push review gets a scratch copy only by R26's last-read rule, and red before green runs only the clause tests it changes or no earlier ship judged (R29).
 - An agent that checks merged work MUST take its proof from what CI and the PRs recorded, and run no suite.
 
-So that: "cost" and "throughput": a PR pays each full run and each proof once, and a batch pays the scenarios once a day, with every failure still caught by CI, the daily audit or the next push.
+So that: "cost" and "deployment frequency": a PR pays each full run and each proof once, and a batch pays the scenarios once a day, with every failure still caught by CI, the daily audit or the next push.
 
 Check: `TestBuildPrompt` and `TestFixPromptFitsTheWait` find only targeted tests in what builders are told; `TestScenariosRunDailyNotOnPRs`: `.github/workflows/check.yml` runs `make audit` on `schedule` and `workflow_dispatch` only and cancels a run a newer one of the same event and ref replaces, and a failed daily run makes "fix main" the banner's next step until the next push run finishes; `TestScenarioShipProvesInAScratchCopy` and `TestScenarioShipRedBeforeGreen` for a later push; `TestScenarioShipLintsBeforeCommit` for the lint before the commit; `TestCheckPrompt` for the epic check.
 
@@ -355,7 +355,7 @@ So that: "rework": a review's findings are answered before the merge, not after 
 - It MUST print one line for each PR and bead: what it did, or why it did not.
 - Given an epic's or a bead's id, it works only on that epic or bead (R50), and R48 changes what it does with a bead stopped twice or a PR after two rounds of fixes.
 
-So that: "throughput": PRs and beads move while dk is away, within limits on beads, minutes and dollars.
+So that: "deployment frequency": PRs and beads move while dk is away, within limits on beads, minutes and dollars.
 
 **R50.** `sdlc sweep <id>`, given an epic's id, MUST give its steps only to that epic's beads and their PRs, the epic's own check included, and stop when none is left; given a bead's id, only to that bead and its PR. Without an id it MUST work as R18 says. A sweep of one epic stopped and started again MUST NOT build a second time a bead it already shipped (source: dk: 406cd527bb93; dk: 171d5ed9fac0).
 
@@ -468,7 +468,7 @@ So that: "rework": a tournament is scored only on a test bench shown to tell a b
 
 So that: "cost": a measure whose tournaments keep losing to the control stops spending on ideas from inside the repo, and a measure that misleads goes to dk.
 
-**R71.** `sdlc --outcomes` MUST print beside each North Star measure it reads from Claude Code transcripts (throughput and cost, and dk's replies that only confirmed) the value `sdlc health` kept for it in its ledger (R62) about 30 days before: the newest reading of that measure and repo 28 to 35 days old, or "no earlier reading". It MUST NOT read transcripts for the 30 days before the last 30, since Claude Code deletes them after 30 days (epic sdlc-h97f) (source: mine, from --outcomes printing 338 beads closed in 0.7 session hours for that window on 2026-11-18).
+**R71.** `sdlc --outcomes` MUST print beside each North Star measure it reads from Claude Code transcripts (dk's minutes per closed bead, cost, and dk's replies that only confirmed) the value `sdlc health` kept for it in its ledger (R62) about 30 days before: the newest reading of that measure and repo 28 to 35 days old, or "no earlier reading". It MUST NOT read transcripts for the 30 days before the last 30, since Claude Code deletes them after 30 days (epic sdlc-h97f) (source: mine, from --outcomes printing 338 beads closed in 0.7 session hours for that window on 2026-11-18).
 
 So that: "cost": a month-on-month comparison reads the month that was, not the few transcripts left of it.
 
@@ -476,9 +476,21 @@ So that: "cost": a month-on-month comparison reads the month that was, not the f
 
 So that: "rework": a tournament on rework is scored on the escapes reviews actually missed, and a reviewer that flags everything does not win.
 
-**R73.** The cost and throughput readings of `make northstar-readings` MUST name their test bench in their seventh field: `bin/sdlc cost-bench` for cost, and `THROUGHPUT=1 bin/sdlc cost-bench` for throughput, whose score is the cases passed, higher being better, so each bench points the way its measure does. That command MUST score the builder setup in the folder `STATE` names, else the one it runs in: it rebuilds the four newest cases, each in a scratch clone of its repo at its PR's parent with no remote, by a builder started as the sweep starts one, with the setup as `--plugin-dir`, its `bin` first on `PATH` and one builder's cap, told to commit there and ship nothing, and without the bench's own `HELD`, `THROUGHPUT`, `STATE` and `BENCH_LIMIT`; it then undoes the builder's own test files, puts in the merged PR's test files and runs the tests the PR added or changed, and the case passes when they pass. The score, printed alone on the last line, is the dollars spent over the cases passed, a failed or stopped rebuild's dollars counted. A case whose parent commit is gone, whose builder stops at its cap, its time or the end of the bench's `BENCH_LIMIT`, which every rebuild ends before, or whose file cannot be read is skipped and counted; with fewer than four cases it prints "not read: <n> cases, and a score needs 4", and with passes under half "not read: passes <p> of <n>", in place of a score, and exits 1. Each scratch clone is removed, and its builder's log kept as `runs/<bead>.log` beside the cases, ending with the output of the merged PR's tests, so a case that fails says why. A case is a closed bead of sdlc's own repo whose merged PR added a test and changed under 300 lines: the bead as written, the PR's parent, its test files and the tests it touched. `--add` records the repo's main checkout as each case's repo, not the worktree it may run in, which is removed once its branch ships. It replaces the set with the newest that qualify, skipping a bead bd cannot read and a PR whose merged tests do not compile at its parent, as tests that call a function the PR added do not, since no build can pass them, and keeps it, exiting 1, when fewer than four qualify in either half, four in each half, by an FNV hash of the bead's id: those of an even hash in `held/`, scored with `HELD=1`, the rest in `cases/`, under `$XDG_STATE_HOME/sdlc/bench/cost/`, since a bead's body may quote dk; `CASES_PATH=1`, `HELD_PATH=1` and `BENCH_PATHS=1` print them (epic sdlc-h97f) (source: dk: 3d937ee756cd; the bead sdlc-h97f.14).
+**R73.** The cost and deployment frequency readings of `make northstar-readings` MUST name their test bench in their seventh field: `bin/sdlc cost-bench` for cost, and `THROUGHPUT=1 bin/sdlc cost-bench` for deployment frequency, whose score is the cases passed, each a change ready to merge, higher being better, so each bench points the way its measure does. That command MUST score the builder setup in the folder `STATE` names, else the one it runs in: it rebuilds the four newest cases, each in a scratch clone of its repo at its PR's parent with no remote, by a builder started as the sweep starts one, with the setup as `--plugin-dir`, its `bin` first on `PATH` and one builder's cap, told to commit there and ship nothing, and without the bench's own `HELD`, `THROUGHPUT`, `STATE` and `BENCH_LIMIT`; it then undoes the builder's own test files, puts in the merged PR's test files and runs the tests the PR added or changed, and the case passes when they pass. The score, printed alone on the last line, is the dollars spent over the cases passed, a failed or stopped rebuild's dollars counted. A case whose parent commit is gone, whose builder stops at its cap, its time or the end of the bench's `BENCH_LIMIT`, which every rebuild ends before, or whose file cannot be read is skipped and counted; with fewer than four cases it prints "not read: <n> cases, and a score needs 4", and with passes under half "not read: passes <p> of <n>", in place of a score, and exits 1. Each scratch clone is removed, and its builder's log kept as `runs/<bead>.log` beside the cases, ending with the output of the merged PR's tests, so a case that fails says why. A case is a closed bead of sdlc's own repo whose merged PR added a test and changed under 300 lines: the bead as written, the PR's parent, its test files and the tests it touched. `--add` records the repo's main checkout as each case's repo, not the worktree it may run in, which is removed once its branch ships. It replaces the set with the newest that qualify, skipping a bead bd cannot read and a PR whose merged tests do not compile at its parent, as tests that call a function the PR added do not, since no build can pass them, and keeps it, exiting 1, when fewer than four qualify in either half, four in each half, by an FNV hash of the bead's id: those of an even hash in `held/`, scored with `HELD=1`, the rest in `cases/`, under `$XDG_STATE_HOME/sdlc/bench/cost/`, since a bead's body may quote dk; `CASES_PATH=1`, `HELD_PATH=1` and `BENCH_PATHS=1` print them (epic sdlc-h97f) (source: dk: 3d937ee756cd; the bead sdlc-h97f.14).
 
-So that: "cost": a tournament on cost or throughput is scored on what real beads cost to build under each setup, and a setup that builds cheaply but wrongly does not win.
+So that: "cost": a tournament on cost or deployment frequency is scored on what real beads cost to build under each setup, and a setup that builds cheaply but wrongly does not win.
+
+**R74.** `sdlc --outcomes` MUST read sdlc's North Star measures over the 30 days before it runs, DORA's definitions where DORA has one (the bead sdlc-iu1g) (source: dk approved the set; each cap and window: mine):
+
+- deployment frequency: PRs merged to main a week. A merge is our deploy, as the next session installs it.
+- lead time for changes: the median hours from a PR's first commit, by its author date, to its merge.
+- rework: DORA's deployment rework rate, the share of the last 50 merged PRs reworked (R30, R36).
+- dk's attention: dk's minutes per closed bead, read from Claude Code transcripts of sessions he was in: for each reply of his, the time since Claude's last reply before it, at most 10 minutes, as a reply read on return from a break still costs a read; agent time is cost, not this. And the share of his replies that only confirmed a recommendation.
+- cost and size, as R71 and `sizeMeasure` read them.
+
+DORA's failed deployment recovery time is not read: a bad merge here is fixed by the next bead, and rework counts it.
+
+So that: "dk's attention": each measure means what its name means outside sdlc, and dk's own minutes are read, not guessed.
 
 **R30.** `sdlc --outcomes` MUST count as a fix every merged PR whose title's type is fix, as well as one that closes a bug bead, and blame it on the merged PRs that touched its lines within 30 days before it.
 

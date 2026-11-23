@@ -69,7 +69,7 @@ func commitOn(t *testing.T, at time.Time, files map[string]string) {
 // Rework counts the PRs merged in each 30-day window and the reworked
 // among them (#3, 70 days back, is in neither); a measure with no input,
 // no session time or Next, transcripts not read or no commit 30 days old, says
-// so, never 0. Throughput and replies are read from transcripts for the last
+// so, never 0. dk's minutes and replies are read from transcripts for the last
 // 30 days only, and print beside them the newest reading sdlc health kept
 // 28 to 35 days before (30 days, not 33, 20 or 40), or "no earlier reading".
 func TestOutcomesNorthStar(t *testing.T) {
@@ -81,18 +81,20 @@ func TestOutcomesNorthStar(t *testing.T) {
 	commitOn(t, now.AddDate(0, 0, -1), map[string]string{"SPEC.md": "**R1.** It MUST do a.\n", "cmd/sdlc/a.go": "package a\n", "skills/x/SKILL.md": "# x\n"})
 	ago := func(d int) time.Time { return now.AddDate(0, 0, -d) }
 	prs := []pr{{Number: 1, MergedAt: ago(2)}, {Number: 2, MergedAt: ago(40)}, {Number: 3, MergedAt: ago(70)}, {Number: 4, MergedAt: ago(45)}}
-	got := starLines(valueMeasure(sessions{}, nil, nil, now), reworkMeasure(prs, map[int]string{1: "fixed by #9", 2: "fixed by #9", 3: "fixed by #9"}, now), asksMeasure(sessions{}, nil, now), sizeMeasure(t.Context(), now))
-	want := "North Star, throughput, dk's attention and cost: no data, no session time in the last 30 days; no earlier reading\n" +
-		"North Star, rework: 1 of 1 PRs reworked in the last 30 days; 1 of 2 in the 30 before\n" +
+	got := starLines(deliveryMeasure(nil, nil, now), valueMeasure(sessions{}, nil, nil, now), reworkMeasure(prs, map[int]string{1: "fixed by #9", 2: "fixed by #9", 3: "fixed by #9"}, now), asksMeasure(sessions{}, nil, now), sizeMeasure(t.Context(), now))
+	want := "North Star, deployment frequency and lead time for changes: no data, no PR merged to main in the last 30 days; no earlier reading\n" +
+		"North Star, dk's attention and cost: no data, no session time in the last 30 days; no earlier reading\n" +
+		"North Star, rework, DORA's deployment rework rate: 1 of 1 PRs reworked in the last 30 days; 1 of 2 in the 30 before\n" +
 		"North Star, dk's attention: replies that only confirmed: no data, no reply of dk's in the last 30 days; no earlier reading\n" +
 		"North Star, size: 1 lines of Go code (none 30 days ago), 0 lines of test Go code (none 30 days ago), 1 requirements (none 30 days ago), 5 words of SPEC.md (none 30 days ago), 1 skills (none 30 days ago)\n"
 	if got != want {
 		t.Errorf("starLines =\n%s\nwant\n%s", got, want)
 	}
-	// An hour's session 2 days back with 1 of 2 replies only confirming, and
-	// one 40 days back, past the 30 transcripts are kept, that counts nowhere.
+	// An hour's session 2 days back with 1 of 2 replies only confirming, 4
+	// and 12 minutes after Claude's (12 counted as 10), and one 40 days back,
+	// past the 30 transcripts are kept, that counts nowhere.
 	ss := sessions{files: []string{"a.jsonl", "b.jsonl"}, ts: []transcript{
-		{times: []time.Time{ago(2), ago(2).Add(30 * time.Minute), ago(2).Add(time.Hour)}, answers: []answer{{at: ago(2), confirm: true}, {at: ago(2)}}},
+		{times: []time.Time{ago(2), ago(2).Add(30 * time.Minute), ago(2).Add(time.Hour)}, replies: []reply{{at: ago(2).Add(-4 * time.Minute), model: "claude-opus-5-5", used: &tokens{}}, {at: ago(2).Add(18 * time.Minute), model: "claude-opus-5-5", used: &tokens{}}}, answers: []answer{{at: ago(2), confirm: true}, {at: ago(2).Add(30 * time.Minute)}}},
 		{times: []time.Time{ago(40), ago(40).Add(30 * time.Minute)}, answers: []answer{{at: ago(40), confirm: true}}},
 	}}
 	closed := []bead{{ClosedAt: ago(3).Format(time.RFC3339)}, {ClosedAt: ago(4).Format(time.RFC3339)}, {ClosedAt: ago(40).Format(time.RFC3339)}}
@@ -101,16 +103,31 @@ func TestOutcomesNorthStar(t *testing.T) {
 	}
 	const asks = "dk's attention: replies that only confirmed (%)"
 	ledger := []ledgerReading{
-		kept(40, "throughput", "9.9"), kept(33, "throughput", "8.8"), kept(30, "throughput", "0.2"), kept(20, "throughput", "7.7"),
+		kept(40, "deployment frequency", "9.9"), kept(33, "deployment frequency", "8.8"), kept(30, "deployment frequency", "0.2"), kept(20, "deployment frequency", "7.7"),
 		kept(30, "cost", "2.00"), kept(30, asks, "14"), kept(20, asks, "77"),
 	}
-	got = starLines(valueMeasure(ss, closed, ledger, now), asksMeasure(ss, ledger, now))
-	want = "North Star, throughput, dk's attention and cost: 2 beads closed (0.5 a week) in 1.0 session hours, 2.00 an hour in the last 30 days; about 30 days before, 0.2 beads closed a week, $2.00 a closed bead (sdlc health, 2026-09-24)\n" +
+	// Three PRs merged to main in the last 30 days, 2, 6 and 1 hours after
+	// their first commits, and one 40 days back that counts nowhere.
+	merged := func(d, hours int) merge {
+		var g merge
+		g.MergedAt = ago(d)
+		g.Commits.Nodes = make([]struct {
+			Commit struct {
+				Authored time.Time `json:"authoredDate"`
+			} `json:"commit"`
+		}, 1)
+		g.Commits.Nodes[0].Commit.Authored = ago(d).Add(-time.Duration(hours) * time.Hour)
+		return g
+	}
+	ms := []merge{merged(1, 2), merged(5, 6), merged(9, 1), merged(40, 100)}
+	got = starLines(deliveryMeasure(ms, ledger, now), valueMeasure(ss, closed, ledger, now), asksMeasure(ss, ledger, now))
+	want = "North Star, deployment frequency and lead time for changes: 3 PRs merged to main (0.7 a week) in the last 30 days, 2.0 hours from first commit to merge, the median of 3; about 30 days before, 0.2 PRs merged a week (sdlc health, 2026-09-24)\n" +
+		"North Star, dk's attention and cost: 2 beads closed in 1.0 session hours, 2.00 an hour, 7.0 of dk's minutes a closed bead in the last 30 days; about 30 days before, $2.00 a closed bead (sdlc health, 2026-09-24)\n" +
 		"North Star, dk's attention: replies that only confirmed: 1 of 2 replies only confirmed a recommendation (50%) in the last 30 days; about 30 days before, 14% (sdlc health, 2026-09-24)\n"
 	if got != want {
 		t.Errorf("starLines with kept readings =\n%s\nwant\n%s", got, want)
 	}
-	got = starLines(valueMeasure(ss, closed, ledger[3:4], now), asksMeasure(ss, ledger[6:], now))
+	got = starLines(deliveryMeasure(ms, ledger[3:4], now), valueMeasure(ss, closed, ledger[3:4], now), asksMeasure(ss, ledger[6:], now))
 	for line := range strings.Lines(got) {
 		if !strings.HasSuffix(line, "; no earlier reading\n") {
 			t.Errorf("with no reading 28 to 35 days old, line = %q, want it to end \"no earlier reading\"", line)
