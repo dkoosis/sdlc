@@ -768,6 +768,15 @@ func TestLastHealthKeepsWeekly(t *testing.T) {
 	if date, lines := lastHealth("/r"); date != "2026-11-23" || len(lines) != 1 || strings.Contains(lines[0], nightlyLine) {
 		t.Errorf("with no weekly run: %s %q", date, lines)
 	}
+	// a weekly run that stopped over 14 days before the newest night hides no night
+	log("2026-11-01\t/r\tactive, 3 code lines changed", night2)
+	if date, lines := lastHealth("/r"); date != "2026-11-24" || len(lines) != 1 || lines[0] != "North Star: tournament on b started, t-2: 4 variants." {
+		t.Errorf("a stale weekly run hides the night: %s %q", date, lines)
+	}
+	now, _ := time.ParseInLocation(time.DateOnly, "2026-11-25", time.Local)
+	if notes := healthNotes("/r", nil, now); len(notes) != 1 || !strings.Contains(notes[0][0], "health (11-24): North Star: tournament on b started") {
+		t.Errorf("the banner's health note: %q", notes)
+	}
 }
 
 // TestByTurn: the measure whose last tournament in the repo is oldest goes

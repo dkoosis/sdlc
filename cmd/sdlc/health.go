@@ -881,7 +881,8 @@ const nightlyLine = "nightly: "
 // lastHealth is the last date the health log holds a weekly run's lines
 // for the repo at dir, and those lines, then the lines of the newest
 // nightly tournament run after it, each with its date; "" when it holds
-// none. With no weekly run yet, it is the newest nightly run's date and lines.
+// none. With no weekly run yet, or one over healthStale older than the
+// newest night, it is the newest nightly run's date and lines.
 func lastHealth(dir string) (date string, lines []string) {
 	dir = realDir(dir)
 	var night string
@@ -902,7 +903,10 @@ func lastHealth(dir string) (date string, lines []string) {
 		}
 		lines = append(lines, l[2])
 	}
-	if date == "" {
+	// a weekly run gone stale beside the nights after it must not hide them (healthStale)
+	was, err1 := time.Parse(time.DateOnly, date)
+	at, err2 := time.Parse(time.DateOnly, night)
+	if date == "" || (err1 == nil && err2 == nil && at.Sub(was) > healthStale) {
 		return night, nightly
 	}
 	for _, said := range nightly {
