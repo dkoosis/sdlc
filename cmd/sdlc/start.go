@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"unicode"
@@ -164,16 +165,19 @@ func lock(name string, how int) (*os.File, error) {
 // made. A bead reopened after its PR merged or closed gets the next round's
 // name, branchName-2, -3 and on, as ship refuses a head whose PR is done
 // and the pre-push review keeps its state by branch name (sdlc-v2y3.2);
-// prFor and beadPR still find the PR by the bead id. A branch with no done
-// PR is taken up if it is here, else made. A gh that cannot answer ends the
-// search at the name it reached.
+// prFor and beadPR still find the PR by the bead id. A name with an open
+// PR, or with none, is taken up if its branch is here, else made. A gh that
+// cannot answer ends the search at the name it reached.
 func roundName(ctx context.Context, b bead) (string, bool) {
 	for n := 1; ; n++ {
 		name := branchName(b)
 		if n > 1 {
 			name = fmt.Sprintf("%s-%d", name, n)
 		}
-		if p, err := finished(ctx, name, 0); err != nil || p.Number == 0 {
+		var all []pr
+		err := ghJSON(ctx, &all, "pr", "list", "--state", "all", "--head", name, "--json", "number,state")
+		open := slices.ContainsFunc(all, func(p pr) bool { return p.State == prOpen })
+		if err != nil || open || len(all) == 0 {
 			_, err := command(ctx, "git", "rev-parse", "--verify", "-q", "refs/heads/"+name)
 			return name, err != nil
 		}

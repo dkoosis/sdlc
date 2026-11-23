@@ -248,3 +248,16 @@ func TestScenarioStartReopened(t *testing.T) {
 		t.Errorf("ship on the new round's branch: %v\n%s", err, got)
 	}
 }
+
+// A branch with an open PR beside its merged one is taken up, not left for
+// a new round: ship still ships it (sdlc-v2y3.2).
+func TestScenarioStartKeepsOpenPR(t *testing.T) {
+	w, bead := gateWorld(t, `{"findings":0}`)
+	w.git("switch", "-q", "main")
+	old := bead + "-build-it"
+	w.write("gh/head-"+old, `[{"number":5,"state":"MERGED"},{"number":8,"state":"OPEN"}]`)
+	out, err := w.sdlc("", "start", bead)
+	if err != nil || !strings.Contains(out, "on branch "+old+", from") {
+		t.Errorf("start left a branch with an open PR: %v\n%s", err, out)
+	}
+}

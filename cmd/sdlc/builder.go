@@ -391,8 +391,10 @@ func stopNotes(ctx context.Context, id string) (last string, counted int) {
 // had the full limit, so its stop does not count. It returns what the
 // sweep's line says of it; changed files it leaves stop the sweep.
 func keep(ctx context.Context, dir string, b bead, why string, stops int, short bool) string {
-	ctx = context.WithoutCancel(ctx) // a sweep stopped at its own end still keeps the work
-	err := commitStopped(ctx, dir, startName(ctx, b), "wip: "+b.ID+" "+why, false)
+	ctx = context.WithoutCancel(ctx)                          // a sweep stopped at its own end still keeps the work
+	named, cancel := context.WithTimeout(ctx, 30*time.Second) // a stalled gh does not hold the sweep's end
+	err := commitStopped(ctx, dir, startName(named, b), "wip: "+b.ID+" "+why, false)
+	cancel()
 	did := "it changed nothing"
 	if err != nil {
 		did = "its work not kept: " + firstLine(err.Error(), 199)
