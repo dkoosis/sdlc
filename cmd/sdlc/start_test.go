@@ -220,3 +220,44 @@ func TestScenarioStartIgnoresWordsLabel(t *testing.T) {
 		t.Errorf("a bead with the old words label did not start: %v\n%s", err, out)
 	}
 }
+
+// A bead reopened after its PR merged starts on the next round's branch,
+// so ship does not refuse it as merged and its pre-push review reads, not
+// the earlier round's capped state (sdlc-v2y3.2).
+func TestScenarioStartReopened(t *testing.T) {
+	w, bead := gateWorld(t, `{"findings":0}`)
+	w.git("switch", "-q", "main")
+	old := bead + "-build-it"
+	w.write("gh/head-"+old, `[{"number":5,"state":"MERGED"}]`)
+	w.write("state/sdlc/review/"+old+".answered", `{"Rounds":2,"Section":"the earlier round's"}`)
+	out, err := w.sdlc("", "start", bead)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	name := old + "-2"
+	dir := w.work + "/.claude/worktrees/" + name
+	if !strings.Contains(out, "on branch "+name+", from origin/main, in "+dir) {
+		t.Fatalf("start does not make the next round's branch: got\n%s", out)
+	}
+	w.write("work/.claude/worktrees/"+name+"/cmd/x.go", "package main\n// again\n")
+	w.must(dir, "git", "add", "-A")
+	w.must(dir, "git", "commit", "-q", "-m", "again")
+	w.write("gh/pr-view-"+name, strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.must(dir, "git", "rev-parse", "HEAD")+`",`, 1))
+	got, err := w.run(dir, shape, sdlcBin, "ship", "--closes", bead, "--title", "fix: it again")
+	if err != nil || strings.Contains(got, "already merged") || strings.Contains(got, "rounds ran") || !strings.Contains(got, "pull/9\nreview: $0.12") {
+		t.Errorf("ship on the new round's branch: %v\n%s", err, got)
+	}
+}
+
+// A branch with an open PR beside its merged one is taken up, not left for
+// a new round: ship still ships it (sdlc-v2y3.2).
+func TestScenarioStartKeepsOpenPR(t *testing.T) {
+	w, bead := gateWorld(t, `{"findings":0}`)
+	w.git("switch", "-q", "main")
+	old := bead + "-build-it"
+	w.write("gh/head-"+old, `[{"number":5,"state":"MERGED"},{"number":8,"state":"OPEN"}]`)
+	out, err := w.sdlc("", "start", bead)
+	if err != nil || !strings.Contains(out, "on branch "+old+", from") {
+		t.Errorf("start left a branch with an open PR: %v\n%s", err, out)
+	}
+}

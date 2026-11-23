@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"unicode"
@@ -35,9 +36,7 @@ func (s Start) run(ctx context.Context, out io.Writer) error {
 	}
 	// a branch an earlier start made, whose work did not reach a PR, is
 	// taken up again with its commits, and needs nothing from origin
-	name := branchName(b)
-	_, err = command(ctx, "git", "rev-parse", "--verify", "-q", "refs/heads/"+name)
-	made := err != nil
+	name, made := roundName(ctx, b)
 	base, said := "origin/main", "from origin/main"
 	if !made {
 		said = "which it already had"
@@ -162,6 +161,29 @@ func lock(name string, how int) (*os.File, error) {
 	return f, nil
 }
 
+// roundName is the branch b is started on, and whether it is still to be
+// made. A bead reopened after its PR merged or closed gets the next round's
+// name, branchName-2, -3 and on, as ship refuses a head whose PR is done
+// and the pre-push review keeps its state by branch name (sdlc-v2y3.2);
+// prFor and beadPR still find the PR by the bead id. A name with an open
+// PR, or with none, is taken up if its branch is here, else made. A gh that
+// cannot answer ends the search at the name it reached.
+func roundName(ctx context.Context, b bead) (string, bool) {
+	for n := 1; ; n++ {
+		name := branchName(b)
+		if n > 1 {
+			name = fmt.Sprintf("%s-%d", name, n)
+		}
+		var all []pr
+		err := ghJSON(ctx, &all, "pr", "list", "--state", "all", "--head", name, "--json", "number,state")
+		open := slices.ContainsFunc(all, func(p pr) bool { return p.State == prOpen })
+		if err != nil || open || len(all) == 0 {
+			_, err := command(ctx, "git", "rev-parse", "--verify", "-q", "refs/heads/"+name)
+			return name, err != nil
+		}
+	}
+}
+
 // branchName is the bead's id and up to four words of its title, lower
 // case, letters and digits only, so the banner finds its PR (prFor).
 func branchName(b bead) string {
@@ -169,4 +191,11 @@ func branchName(b bead) string {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	})
 	return strings.Join(append([]string{b.ID}, words[:min(4, len(words))]...), "-")
+}
+
+// startName is the branch sdlc start would put b on, so a sweep's worktree
+// is the one its builder's start takes up.
+func startName(ctx context.Context, b bead) string {
+	name, _ := roundName(ctx, b)
+	return name
 }
