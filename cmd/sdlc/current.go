@@ -311,22 +311,6 @@ func (h Health) landBump(ctx context.Context, tree, pr string) string {
 // fileBumpFailure files one bead in the repo with the failure, unless an open
 // bead has the title already.
 func (h Health) fileBumpFailure(ctx context.Context, dir string, b bump, failed, log string) string {
-	if !exists(filepath.Join(dir, ".beads")) {
-		return "no beads to file it in"
-	}
-	all, err := repoBeads(ctx, dir, true)
-	if err != nil {
-		return "not filed: " + err.Error()
-	}
-	for i := range all {
-		if x := &all[i]; x.Status != statusClosed && sameTitle(x.Title) == sameTitle(bumpFailTitle) {
-			return x.ID + " already open"
-		}
-	}
 	body := "## Goal\n\nThe weekly sdlc health bump of " + b.String() + " broke at `" + failed + "`, so the repo stays on its old toolchain and dependencies until this is fixed.\n\nLast output:\n\n```\n" + tail(log, 40) + "\n```\n\nFound by: sdlc health, " + time.Now().Format(time.DateOnly)
-	id, err := commandIn(ctx, dir, "bd", "create", bumpFailTitle, "-t", "task", "-p", "2", "--silent", "--description", body)
-	if err != nil {
-		return "not filed: " + err.Error()
-	}
-	return "filed " + id
+	return h.fileOnce(ctx, dir, bumpFailTitle, body)
 }

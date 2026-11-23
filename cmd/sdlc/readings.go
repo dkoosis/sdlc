@@ -54,7 +54,10 @@ func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
 				h.say(out, start, dir, said)
 			}
 		}
-		if len(now) > 0 {
+		for _, said := range h.cutStalledLoops(ctx, dir, now, ledger[realDir(dir)], start) {
+			h.say(out, start, dir, said)
+		}
+		if now := measuresOf(now); len(now) > 0 {
 			if asked := h.askMonthly(ctx, dir, start, now, ledger[realDir(dir)]); asked != "" {
 				h.say(out, start, dir, asked)
 			}
@@ -145,22 +148,29 @@ func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, 
 }
 
 // worstLine is the line naming the worst of the readings now, against the
-// repo's earlier ones: the first not read or read over 14 days ago, else the
-// one that moved furthest against its direction since its reading 28 days
-// before, as a share of that reading, with its weekly swing. It is also the
-// index in now of the one that moved, -1 when none did, and its value then.
+// repo's earlier ones: the one that moved furthest against its direction since
+// its reading 28 days before, as a share of that reading, with its weekly
+// swing. A reading not read or read over 14 days ago is named first and
+// ranked with none, so one measure with no reader stops no work on the
+// others. Loop and leading lines (isMeasure) are no measures and are passed
+// over. It is also the index in now of the one that moved, -1 when none did,
+// and its value then.
 func worstLine(now, earlier []ledgerReading, start time.Time) (string, int, string) {
 	today := runDay(start)
-	for _, r := range now {
-		if why, ok := strings.CutPrefix(r.value, "not read: "); ok {
-			return fmt.Sprintf("North Star: worst: %s, not read: %s.", r.name, strings.TrimSuffix(why, ".")), -1, ""
-		}
-		if read, _ := time.Parse(time.DateOnly, r.read); today.Sub(read) > staleReading {
-			return fmt.Sprintf("North Star: worst: %s, not read: last read %s.", r.name, r.read), -1, ""
-		}
-	}
+	var unread []string
 	right, compared, worst, then, most := 0, 0, -1, "", 0.0
 	for i, r := range now {
+		if !isMeasure(r.name) {
+			continue
+		}
+		if why, ok := strings.CutPrefix(r.value, "not read: "); ok {
+			unread = append(unread, fmt.Sprintf("%s (%s)", r.name, strings.TrimSuffix(why, ".")))
+			continue
+		}
+		if read, _ := time.Parse(time.DateOnly, r.read); today.Sub(read) > staleReading {
+			unread = append(unread, fmt.Sprintf("%s (last read %s)", r.name, r.read))
+			continue
+		}
 		before, ok := monthBefore(earlier, r.name, today)
 		if !ok {
 			continue
@@ -184,14 +194,38 @@ func worstLine(now, earlier []ledgerReading, start time.Time) (string, int, stri
 			worst, then, most = i, before.value, share
 		}
 	}
+	prefix := "North Star: "
+	if len(unread) > 0 {
+		prefix += "not read: " + strings.Join(unread, ", ") + "; "
+	}
 	if compared == 0 {
-		return "North Star: no reading from 28 days before to compare with yet.", -1, ""
+		return prefix + "no reading from 28 days before to compare with yet.", -1, ""
 	}
 	if worst < 0 {
+		if len(unread) > 0 {
+			return prefix + "every other reading holds.", -1, ""
+		}
 		return everyHolds, -1, ""
 	}
 	r := now[worst]
-	return fmt.Sprintf("North Star: %d of %d readings moving the right way; worst: %s, %s to %s; weekly swing %s.", right, compared, r.name, then, r.value, swing(earlier, r.name, r.direction)), worst, then
+	return fmt.Sprintf("%s%d of %d readings moving the right way; worst: %s, %s to %s; weekly swing %s.", prefix, right, compared, r.name, then, r.value, swing(earlier, r.name, r.direction)), worst, then
+}
+
+// Lines of make northstar-readings that are no measure (R61): a loop, whose
+// value is that of the measure it is meant to move, and a leading reading.
+const (
+	loopPrefix = "loop: "
+	leadPrefix = "lead: "
+)
+
+// isMeasure is whether a readings line named name is a North Star measure.
+func isMeasure(name string) bool {
+	return !strings.HasPrefix(name, loopPrefix) && !strings.HasPrefix(name, leadPrefix)
+}
+
+// measuresOf is the readings in rs that are measures.
+func measuresOf(rs []ledgerReading) []ledgerReading {
+	return slices.DeleteFunc(slices.Clone(rs), func(r ledgerReading) bool { return !isMeasure(r.name) })
 }
 
 // everyHolds is worstLine's line when no reading moved against its direction.
