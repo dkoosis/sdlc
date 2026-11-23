@@ -6,7 +6,7 @@ The spec is `SPEC.md`. Its decision rules apply here. Go, Kong and the standard 
 
 - Straightforward, well-organized code: reuse before adding. Plain functions and structs; nothing for later. One way to do each thing.
 - Add no reviewer, review mode, check, or line in findings.md or the Review section, until `--outcomes` shows rework at 4 of the last 50 PRs or less.
-- The North Star's five measures steer all work; a new rule or check names one. Want a sixth? Reread them.
+- The North Star's six measures steer all work; a new rule or check names one. Want a seventh? Reread them.
 - Title each bead by `skills/task/references/title.md`. Its PR and its commit use the same title.
 - Don't `git log` after a commit, or `diff --stat` before `diff`.
 - Only merged work is installed. Agents merge every PR that is green, reviewed and has every finding answered, unasked; dk merges nothing and runs nothing locally; the next session's report installs it.

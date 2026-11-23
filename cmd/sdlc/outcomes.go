@@ -86,14 +86,19 @@ func outcomes(ctx context.Context, readings bool) (string, error) {
 	}
 	ss := readSessions(transcripts(os.Getenv("HOME"), dir), now)
 	earlier := keptReadings(ctx)
+	ms, err := merges(ctx, now)
+	if err != nil {
+		return "", err
+	}
+	delivery := deliveryMeasure(ms, earlier, now)
 	value, asks, size := valueMeasure(ss, closed, earlier, now), asksMeasure(ss, earlier, now), sizeMeasure(ctx, now)
 	if readings {
-		vs, as, zs := value.unread(), asks.unread(), size.unread()
-		minutes := starReading{name: "dk's attention: minutes per closed bead", why: "no reader", direction: dirDown, source: "none"}
-		rs := slices.Concat([]starReading{vs[0], minutes}, as, []starReading{vs[1], reworkReading(prs, rework)}, zs)
+		vs := value.unread()
+		rs := slices.Concat(delivery.unread(), vs[:1], asks.unread(), []starReading{vs[1], reworkReading(prs, rework)}, size.unread())
 		return readingLines(now.Format(time.DateOnly), rs...), nil
 	}
 	b.WriteString(starLines(
+		delivery,
 		value,
 		reworkMeasure(recent, reworked(recent, undone, es), now),
 		asks,

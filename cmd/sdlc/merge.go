@@ -363,11 +363,31 @@ func land(ctx context.Context, p pr) (string, error) {
 	// enterprise checkout merges on its own host. --match-head-commit merges
 	// only the head waitsOn judged; gh refuses one pushed since (R41).
 	repo, _, _ := strings.Cut(strings.TrimPrefix(p.URL, "https://"), "/pull/")
-	if _, err := command(ctx, "gh", "pr", "merge", n, "--squash", "--delete-branch", "--repo", repo, "--match-head-commit", p.Head); err != nil {
-		return "", err
+	// GitHub takes a moment to count a gate just written toward main's
+	// required checks, and refuses a merge asked for in that moment with
+	// its --admin words: ask again, never with --admin.
+	for try := 1; ; try++ {
+		_, err := command(ctx, "gh", "pr", "merge", n, "--squash", "--delete-branch", "--repo", repo, "--match-head-commit", p.Head)
+		if err == nil {
+			break
+		}
+		if try == mergeTries || !strings.Contains(err.Error(), "--admin") { //nolint:gocritic // gh reports the refusal only as text
+			return "", err
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(mergeWait):
+		}
 	}
 	return settle(ctx, p, fmt.Sprintf("merged #%s %s\n", n, p.Title))
 }
+
+// mergeTries is how many times land asks GitHub for a merge it refuses
+// with its --admin words; mergeWait is how long it waits between them.
+const mergeTries = 3
+
+var mergeWait = 5 * time.Second
 
 // settle closes the beads a merged p closes, if it merged into main, and
 // fast-forwards main; a failed step does not stop the rest.
