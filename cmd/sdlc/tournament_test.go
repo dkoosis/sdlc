@@ -577,10 +577,11 @@ func TestInTree(t *testing.T) {
 	}
 }
 
-// TestScenarioHealthPlateau: when the control won the measure's last two
-// tournaments, the next one's first bead is told to read outside the repo
-// before it names its variants, and dk is told why (R67); after one such
-// win, or with a variant's win between, it is not. A first bead closed
+// TestScenarioHealthPlateau: every tournament's first bead is told to read
+// outside the repo before it names its variants; when the control won the
+// measure's last two tournaments, it is also told it may doubt the measure,
+// and dk is told why (R67); after one such win, or with a variant's win
+// between, it is not. A first bead closed
 // with the label measure-in-doubt starts no builder, closes the
 // tournament, and the next month's question names the measure.
 func TestScenarioHealthPlateau(t *testing.T) {
@@ -590,7 +591,7 @@ func TestScenarioHealthPlateau(t *testing.T) {
 	tests := []struct {
 		name    string
 		rows    func(app string) string
-		outside bool
+		outside bool // the control won the last two
 	}{
 		{"won one", func(app string) string { return controlWon(app, "ap-1") }, false},
 		{"won two", func(app string) string {
@@ -619,11 +620,14 @@ func TestScenarioHealthPlateau(t *testing.T) {
 			}
 			epic := epics[len(epics)-1].ID
 			prompt, _ := os.ReadFile(w.dir + "/first.prompt")
-			said := "dk/app: North Star: tournament on offer precision started, " + epic + ": the control won the last two, so its first bead reads outside the repo.\n"
-			for _, want := range []string{"read outside the repo", "mnemd recall", "search the web", "name the sources that shaped it", "--add-label measure-in-doubt"} {
-				if strings.Contains(string(prompt), want) != tt.outside {
-					t.Errorf("the first bead's prompt has %q is %v, want %v:\n%s", want, !tt.outside, tt.outside, prompt)
+			said := "dk/app: North Star: tournament on offer precision started, " + epic + ": the control won the last two, so its first bead may doubt the measure.\n"
+			for _, want := range []string{"read outside the repo", "mnemd recall", "search the web", "name the sources that shaped it"} {
+				if !strings.Contains(string(prompt), want) {
+					t.Errorf("the first bead's prompt lacks %q:\n%s", want, prompt)
 				}
+			}
+			if want := "--add-label measure-in-doubt"; strings.Contains(string(prompt), want) != tt.outside {
+				t.Errorf("the first bead's prompt has %q is %v, want %v:\n%s", want, !tt.outside, tt.outside, prompt)
 			}
 			if strings.Contains(out, said) != tt.outside {
 				t.Errorf("the line %q shown is %v, want %v:\n%s", said, !tt.outside, tt.outside, out)
