@@ -66,11 +66,11 @@ func brokenBets(bets []bet, repo, measure string) []*bet {
 }
 
 // testBenches judges each open test-bench epic in the repo at dir whose
-// builder named its bad and good states; starts one on the worst measure w
+// builder named its bad and good states; starts one on each measure of worse
 // when its reading names no test bench or one marked broken and none is
 // open on it; and starts Bruce on each open one that holds a bead to build,
 // under the week's tournament spend (R66). It is a line for each.
-func (h Health) testBenches(ctx context.Context, dir string, w *worstReading, start time.Time) []string {
+func (h Health) testBenches(ctx context.Context, dir string, worse []worstReading, start time.Time) []string {
 	all, err := repoBeads(ctx, dir, false)
 	if err != nil {
 		return []string{"North Star: no test bench judged or started: its beads cannot be read: " + err.Error() + "."}
@@ -91,12 +91,12 @@ func (h Health) testBenches(ctx context.Context, dir string, w *worstReading, st
 		}
 		open[meta(e, "measure")] = e.ID
 	}
-	if w != nil {
+	bets, err := readBets()
+	if err != nil && len(worse) > 0 {
+		return append(lines, "North Star: no test bench started: the bets cannot be read: "+err.Error()+".")
+	}
+	for _, w := range worse {
 		measure, bench := w.fields[0], strings.TrimSpace(w.fields[6])
-		bets, err := readBets()
-		if err != nil {
-			return append(lines, "North Star: no test bench started: the bets cannot be read: "+err.Error()+".")
-		}
 		broken := brokenBets(bets, realDir(dir), measure)
 		if bench == "" || strings.HasPrefix(bench, "broken") || len(broken) > 0 {
 			if id, ok := open[measure]; ok {

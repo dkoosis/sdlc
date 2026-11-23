@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -47,7 +48,8 @@ func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
 	repos, _ := h.repos()
 	ledger, bad := readLedger()
 	for _, dir := range repos {
-		line, worst, now := h.repoNorthStar(ctx, dir, start, ledger, bad)
+		line, worse, now := h.repoNorthStar(ctx, dir, start, ledger, bad)
+		worst, unbenched := tournamentOn(worse)
 		h.say(out, start, dir, line)
 		if hasReadings(dir) {
 			for _, said := range h.bets(ctx, dir, now, ledger[realDir(dir)], start) {
@@ -62,7 +64,7 @@ func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
 				h.say(out, start, dir, asked)
 			}
 		}
-		for _, said := range h.testBenches(ctx, dir, worst, start) {
+		for _, said := range h.testBenches(ctx, dir, unbenched, start) {
 			h.say(out, start, dir, said)
 		}
 		if lines := h.tournament(ctx, dir, worst, start); lines != "" {
@@ -85,7 +87,7 @@ type worstReading struct {
 // the ledger unless dry, and is its line, and its worst measure when one moved
 // against its direction, and the readings it took. A reading it cannot take
 // appends nothing.
-func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, ledger map[string][]ledgerReading, bad map[string]int) (string, *worstReading, []ledgerReading) {
+func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, ledger map[string][]ledgerReading, bad map[string]int) (string, []worstReading, []ledgerReading) {
 	if !hasReadings(dir) {
 		return "North Star not read: no make northstar-readings.", nil, nil
 	}
@@ -140,11 +142,31 @@ func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, 
 			return "North Star not read: the ledger was not written: " + err.Error() + ".", nil, nil
 		}
 	}
-	line, worst, then := worstLine(now, ledger[repo], start)
-	if worst < 0 {
-		return line, nil, now
+	line, moves := rankLine(now, ledger[repo], start)
+	worse := make([]worstReading, 0, len(moves))
+	for _, m := range moves {
+		worse = append(worse, worstReading{printedRows[m.i], m.then})
 	}
-	return line, &worstReading{printedRows[worst], then}, now
+	return line, worse, now
+}
+
+// benched is whether w's reading names a test bench not marked broken.
+func (w worstReading) benched() bool {
+	bench := strings.TrimSpace(w.fields[6])
+	return bench != "" && !strings.HasPrefix(bench, "broken")
+}
+
+// tournamentOn is the worst of worse whose reading names a test bench, and
+// the worse ones before it, which have none (R63): a worst measure with no
+// bench gets one built and stops no tournament on the next. When none has a
+// bench, it is nil and every one of worse.
+func tournamentOn(worse []worstReading) (*worstReading, []worstReading) {
+	for i := range worse {
+		if worse[i].benched() {
+			return &worse[i], worse[:i+1]
+		}
+	}
+	return nil, worse
 }
 
 // worstLine is the line naming the worst of the readings now, against the
@@ -156,9 +178,28 @@ func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, 
 // over. It is also the index in now of the one that moved, -1 when none did,
 // and its value then.
 func worstLine(now, earlier []ledgerReading, start time.Time) (string, int, string) {
+	line, moves := rankLine(now, earlier, start)
+	if len(moves) == 0 {
+		return line, -1, ""
+	}
+	return line, moves[0].i, moves[0].then
+}
+
+// move is a reading in now that moved against its direction: its index, its
+// value 28 days before and how far it moved as a share of that value.
+type move struct {
+	i     int
+	then  string
+	share float64
+}
+
+// rankLine is worstLine's line and every reading that moved against its
+// direction, the worst first.
+func rankLine(now, earlier []ledgerReading, start time.Time) (string, []move) {
 	today := runDay(start)
 	var unread []string
-	right, compared, worst, then, most := 0, 0, -1, "", 0.0
+	var moves []move
+	right, compared := 0, 0
 	for i, r := range now {
 		if !isMeasure(r.name) {
 			continue
@@ -181,34 +222,33 @@ func worstLine(now, earlier []ledgerReading, start time.Time) (string, int, stri
 			continue
 		}
 		compared++
-		move := against(r.direction, a, b)
-		if move <= 0 {
+		by := against(r.direction, a, b)
+		if by <= 0 {
 			right++
 			continue
 		}
 		share := math.Inf(1)
 		if a != 0 {
-			share = move / math.Abs(a)
+			share = by / math.Abs(a)
 		}
-		if worst < 0 || share > most {
-			worst, then, most = i, before.value, share
-		}
+		moves = append(moves, move{i, before.value, share})
 	}
+	slices.SortStableFunc(moves, func(a, b move) int { return cmp.Compare(b.share, a.share) })
 	prefix := "North Star: "
 	if len(unread) > 0 {
 		prefix += "not read: " + strings.Join(unread, ", ") + "; "
 	}
 	if compared == 0 {
-		return prefix + "no reading from 28 days before to compare with yet.", -1, ""
+		return prefix + "no reading from 28 days before to compare with yet.", nil
 	}
-	if worst < 0 {
+	if len(moves) == 0 {
 		if len(unread) > 0 {
-			return prefix + "every other reading holds.", -1, ""
+			return prefix + "every other reading holds.", nil
 		}
-		return everyHolds, -1, ""
+		return everyHolds, nil
 	}
-	r := now[worst]
-	return fmt.Sprintf("%s%d of %d readings moving the right way; worst: %s, %s to %s; weekly swing %s.", prefix, right, compared, r.name, then, r.value, swing(earlier, r.name, r.direction)), worst, then
+	r := now[moves[0].i]
+	return fmt.Sprintf("%s%d of %d readings moving the right way; worst: %s, %s to %s; weekly swing %s.", prefix, right, compared, r.name, moves[0].then, r.value, swing(earlier, r.name, r.direction)), moves
 }
 
 // Lines of make northstar-readings that are no measure (R61): a loop, whose
