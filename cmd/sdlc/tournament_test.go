@@ -9,9 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -742,40 +742,47 @@ func TestScenarioHealthTournamentsNightly(t *testing.T) {
 	}
 }
 
-// TestLastHealthKeepsWeekly: a nightly tournament run's lines add to the
+// TestHealthNoteKeepsWeekly: a nightly tournament run's lines add to the
 // last weekly run's in the banner and replace none; a weekly run after
-// them stands alone, and with no weekly run the newest night's lines show.
-func TestLastHealthKeepsWeekly(t *testing.T) {
+// them stands alone; and each is judged stale alone, so a weekly run that
+// stopped hides no night, and with no weekly run the newest night shows.
+func TestHealthNoteKeepsWeekly(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
 	must(t, os.MkdirAll(dir+"/sdlc/health", 0o755))
-	log := func(lines ...string) {
+	note := func(today string, lines ...string) string {
+		t.Helper()
 		must(t, os.WriteFile(healthLogFile(), []byte(strings.Join(lines, "\n")+"\n"), 0o600))
+		now, _ := time.ParseInLocation(time.DateOnly, today, time.Local)
+		notes := healthNotes("/r", nil, now)
+		if len(notes) == 0 {
+			return ""
+		}
+		return notes[0][0]
 	}
-	weekly := "2026-11-22\t/r\tactive, 300 code lines changed; 2 findings filed ($1.00)"
+	weekly := "2026-11-22\t/r\tactive, 300 code lines changed"
 	night1 := "2026-11-23\t/r\t" + nightlyLine + "North Star: tournament t-1 on a: the control won; nothing shipped."
 	night2 := "2026-11-24\t/r\t" + nightlyLine + "North Star: tournament on b started, t-2: 4 variants."
-	log(weekly, night1, night2, "2026-11-24\t/other\t"+nightlyLine+"North Star: no tournament")
-	date, lines := lastHealth("/r")
-	if want := []string{"active, 300 code lines changed; 2 findings filed ($1.00)", "11-24 North Star: tournament on b started, t-2: 4 variants."}; date != "2026-11-22" || !slices.Equal(lines, want) {
-		t.Errorf("lastHealth = %s %q, want 2026-11-22 %q", date, lines, want)
+	other := "2026-11-24\t/other\t" + nightlyLine + "North Star: no tournament"
+	for _, tt := range []struct {
+		name, today string
+		log         []string
+		want        string
+	}{
+		{"the newest night follows the weekly run", "2026-11-25", []string{weekly, night1, night2, other}, "health (11-22): active, 300 code lines changed; 11-24 North Star: tournament on b started, t-2: 4 variants."},
+		{"a weekly run after the nights stands alone", "2026-11-30", []string{weekly, night1, "2026-11-29\t/r\tactive, 10 code lines changed"}, "health (11-29): active, 10 code lines changed"},
+		{"no weekly run", "2026-11-25", []string{night1}, "health (11-23): North Star: tournament t-1 on a: the control won; nothing shipped."},
+		{"a stale weekly run hides no night", "2026-11-25", []string{"2026-11-01\t/r\tactive, 3 code lines changed", night2}, "health (11-24): North Star: tournament on b started, t-2: 4 variants."},
+		{"a weekly run 14 days before the night, read a day later", "2026-12-07", []string{weekly, "2026-12-06\t/r\t" + nightlyLine + "North Star: tournament on b started, t-2: 4 variants."}, "health (12-06): North Star: tournament on b started, t-2: 4 variants."},
+		{"both stale", "2027-01-30", []string{weekly, night1}, ""},
+	} {
+		if got := note(tt.today, tt.log...); got != tt.want {
+			t.Errorf("%s: the note is %q, want %q", tt.name, got, tt.want)
+		}
 	}
-	log(weekly, night1, "2026-11-29\t/r\tactive, 10 code lines changed")
-	if date, lines := lastHealth("/r"); date != "2026-11-29" || len(lines) != 1 {
-		t.Errorf("a weekly run after the nights does not stand alone: %s %q", date, lines)
-	}
-	log(night1)
-	if date, lines := lastHealth("/r"); date != "2026-11-23" || len(lines) != 1 || strings.Contains(lines[0], nightlyLine) {
-		t.Errorf("with no weekly run: %s %q", date, lines)
-	}
-	// a weekly run that stopped over 14 days before the newest night hides no night
-	log("2026-11-01\t/r\tactive, 3 code lines changed", night2)
-	if date, lines := lastHealth("/r"); date != "2026-11-24" || len(lines) != 1 || lines[0] != "North Star: tournament on b started, t-2: 4 variants." {
-		t.Errorf("a stale weekly run hides the night: %s %q", date, lines)
-	}
-	now, _ := time.ParseInLocation(time.DateOnly, "2026-11-25", time.Local)
-	if notes := healthNotes("/r", nil, now); len(notes) != 1 || !strings.Contains(notes[0][0], "health (11-24): North Star: tournament on b started") {
-		t.Errorf("the banner's health note: %q", notes)
+	must(t, os.WriteFile(healthLogFile(), []byte(weekly+"\n"+night2+"\n"), 0o600))
+	if got, want := healthLine("/r"), "health (2026-11-22): active, 300 code lines changed; 11-24 North Star: tournament on b started, t-2: 4 variants."; got != want {
+		t.Errorf("sdlc status's line is %q, want %q", got, want)
 	}
 }
 
@@ -820,5 +827,29 @@ func TestTournamentsPlist(t *testing.T) {
 	install, err := os.ReadFile("../../deploy/install.sh")
 	if err != nil || !strings.Contains(string(install), "com.dk.sdlc-tournaments") {
 		t.Errorf("install.sh does not load the plist (%v)", err)
+	}
+}
+
+// TestScenarioHealthTournamentOneAtATime: while one health run is on the
+// tournament step, a second starts no tournament and says why: the weekly
+// and the nightly job can start together, and each writes the rows and the
+// week's spend.
+func TestScenarioHealthTournamentOneAtATime(t *testing.T) {
+	w, app, earlier, health := tournamentWorld(t)
+	path := w.dir + "/state/sdlc/locks/tournaments.lock"
+	must(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	held, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	must(t, err)
+	must(t, syscall.Flock(int(held.Fd()), syscall.LOCK_EX))
+	out := health("--tournaments", app)
+	if want := "dk/app: North Star: no tournament: another health run is on the tournament step."; !strings.Contains(out, want) {
+		t.Errorf("no line %q:\n%s", want, out)
+	}
+	if rows, _ := os.ReadFile(w.dir + "/state/sdlc/health/tournaments.tsv"); string(rows) != earlier || len(tournamentEpics(t, w, app)) != 0 {
+		t.Errorf("a second run started a tournament:\n%s", rows)
+	}
+	must(t, held.Close())
+	if out := health("--tournaments", app); len(tournamentEpics(t, w, app)) != 1 {
+		t.Errorf("no tournament started once the step was free:\n%s", out)
 	}
 }

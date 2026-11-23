@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -103,6 +104,16 @@ func writeTournaments(rows []tRow) error {
 // did, "" when there is nothing to say.
 func (h Health) tournament(ctx context.Context, dir string, cands []worstReading, start time.Time) string {
 	benched := len(cands) > 0 // a measure with no bench gets one built first (sibling of R63)
+	if !h.DryRun {
+		// one health run at a time is on the tournament step: the weekly and
+		// the nightly job can start together, and each reads and writes the
+		// rows and the week's spend
+		held, err := lock("tournaments", syscall.LOCK_EX|syscall.LOCK_NB)
+		if err != nil {
+			return "North Star: no tournament: another health run is on the tournament step."
+		}
+		defer func() { _ = held.Close() }()
+	}
 	rows, err := readTournaments()
 	if err != nil {
 		if !benched {

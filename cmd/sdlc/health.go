@@ -867,11 +867,7 @@ func appendHealthLog(start time.Time, dir, line string) {
 // healthLine is the lines the health log holds for the repo at dir from its
 // last date, the weekly reviews' and arete's, as sdlc status prints them, or "".
 func healthLine(dir string) string {
-	date, lines := lastHealth(dir)
-	if date == "" {
-		return ""
-	}
-	return "health (" + date + "): " + strings.Join(lines, "; ")
+	return healthSaid(lastHealth(dir))
 }
 
 // nightlyLine starts a health log line the nightly tournament run wrote
@@ -879,14 +875,10 @@ func healthLine(dir string) string {
 const nightlyLine = "nightly: "
 
 // lastHealth is the last date the health log holds a weekly run's lines
-// for the repo at dir, and those lines, then the lines of the newest
-// nightly tournament run after it, each with its date; "" when it holds
-// none. With no weekly run yet, or one over healthStale older than the
-// newest night, it is the newest nightly run's date and lines.
-func lastHealth(dir string) (date string, lines []string) {
+// for the repo at dir, and those lines; then the date and lines of the
+// newest nightly tournament run after it. Each date is "" with none.
+func lastHealth(dir string) (date string, lines []string, night string, nightly []string) {
 	dir = realDir(dir)
-	var night string
-	var nightly []string
 	for _, l := range readLines(healthLogFile()) {
 		if len(l) != 3 || l[1] != dir {
 			continue
@@ -903,16 +895,27 @@ func lastHealth(dir string) (date string, lines []string) {
 		}
 		lines = append(lines, l[2])
 	}
-	// a weekly run gone stale beside the nights after it must not hide them (healthStale)
-	was, err1 := time.Parse(time.DateOnly, date)
-	at, err2 := time.Parse(time.DateOnly, night)
-	if date == "" || (err1 == nil && err2 == nil && at.Sub(was) > healthStale) {
-		return night, nightly
+	return date, lines, night, nightly
+}
+
+// healthSaid is the health note of a weekly run on date and a nightly run
+// on night, each left out when its date is "": "health (<date>): <the
+// weekly lines>; 11-24 <a nightly line>", the night's date in the head
+// when it stands alone. It is "" with neither.
+func healthSaid(date string, lines []string, night string, nightly []string) string {
+	switch {
+	case date == "" && night == "":
+		return ""
+	case date == "":
+		return "health (" + night + "): " + strings.Join(nightly, "; ")
 	}
-	for _, said := range nightly {
-		lines = append(lines, night[min(5, len(night)):]+" "+said) // "11-24 North Star: …"
+	said := slices.Clone(lines)
+	if night != "" {
+		for _, l := range nightly {
+			said = append(said, night[max(0, len(night)-5):]+" "+l) // 2026-11-24 is 11-24
+		}
 	}
-	return date, lines
+	return "health (" + date + "): " + strings.Join(said, "; ")
 }
 
 // healthStale is how old a health run may be and still show in the banner:
@@ -931,10 +934,18 @@ func healthNotes(dir string, all []bead, now time.Time) [][2]string {
 	if loops := loopNote(now); loops != "" {
 		notes = append(notes, [2]string{loops})
 	}
-	if date, lines := lastHealth(dir); date != "" {
-		if t, err := time.ParseInLocation(time.DateOnly, date, time.Local); err == nil && now.Sub(t) <= healthStale {
-			notes = append(notes, [2]string{"health (" + t.Format("01-02") + "): " + strings.Join(lines, "; ")})
+	// the weekly run and the newest night after it are each judged alone,
+	// so a weekly run gone stale hides no night
+	date, lines, night, nightly := lastHealth(dir)
+	fresh := func(d string) string { // the date as the banner shows it, "" when stale or none
+		t, err := time.ParseInLocation(time.DateOnly, d, time.Local)
+		if err != nil || now.Sub(t) > healthStale {
+			return ""
 		}
+		return t.Format("01-02")
+	}
+	if said := healthSaid(fresh(date), lines, fresh(night), nightly); said != "" {
+		notes = append(notes, [2]string{said})
 	}
 	epics := map[string]bool{}
 	for i := range all {
