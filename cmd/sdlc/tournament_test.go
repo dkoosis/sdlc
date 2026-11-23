@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -477,14 +478,30 @@ func TestScenarioHealthNearMiss(t *testing.T) {
 	// the next tournament on the measure: vault hit@5 names no bench now, so offer precision's turn comes
 	w.write("projects/dk/app/readings", "offer precision\t40\tup\t"+days(0)+"\tgit\tcat evidence\tsh bench.sh\n")
 	must(t, os.Remove(w.dir+"/variant-2.sh"))
+	// a tournament whose follow-up bead bd refuses is scored without it, and the near miss waits for the next
+	bd, err := exec.LookPath("bd")
+	must(t, err)
+	w.script("bd", `case "$*" in *"Second round"*) exit 1;; esac; exec `+bd+` "$@"`)
+	out = health()
+	rows, _ = os.ReadFile(w.dir + "/state/sdlc/health/tournaments.tsv")
+	if _, err := w.run(app, "", "git", "rev-parse", "--verify", "--quiet", "refs/heads/"+branchName(near)); err != nil || !strings.Contains(string(rows), "\tnear miss: "+harm) || len(tournamentEpics(t, w, app)) != 2 {
+		t.Fatalf("a tournament with no follow-up cost the near miss its branch (%v):\n%s\n%s", err, rows, out)
+	}
+	second := map[string]bool{} // the two so far: the third is the one beside them
+	for _, e := range tournamentEpics(t, w, app) {
+		second[e.ID] = true
+	}
+	w.script("bd", `exec `+bd+` "$@"`)
 	out = health()
 	epics = tournamentEpics(t, w, app)
-	if len(epics) != 2 {
-		t.Fatalf("want a second tournament, got %v:\n%s", epics, out)
+	if len(epics) != 3 {
+		t.Fatalf("want a third tournament, got %v:\n%s", epics, out)
 	}
-	next := epics[0].ID
-	if next == epic {
-		next = epics[1].ID
+	next := ""
+	for _, e := range epics {
+		if !second[e.ID] {
+			next = e.ID
+		}
 	}
 	follow, ok := variantsOf(t, w, app, next)["Second round: variant 2"]
 	if !ok || !slices.Contains(follow.Labels, labelFollowUp) || !strings.Contains(follow.Description, ".."+branchName(near)) || !strings.Contains(follow.Description, harm) {

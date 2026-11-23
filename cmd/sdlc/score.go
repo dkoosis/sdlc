@@ -361,9 +361,11 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 		_, _ = commandIn(ctx, dir, "bd", "close", v.bead, "--reason", "sdlc health: lost tournament "+r.epic)
 		_, _ = commandIn(ctx, dir, "git", "branch", "-D", v.branch)
 	}
-	// an earlier near miss on the measure has had its round in this one
+	// an earlier near miss on the measure has had its round in this one,
+	// when this one held its follow-up; with none filed, it waits for the next
+	followed := slices.ContainsFunc(r.variants, func(v tVariant) bool { return slices.Contains(byID[v.bead].Labels, labelFollowUp) })
 	for j := range rows[:i] {
-		if rows[j].repo != r.repo || rows[j].measure != r.measure {
+		if !followed || rows[j].repo != r.repo || rows[j].measure != r.measure {
 			continue
 		}
 		for k := range rows[j].variants {
