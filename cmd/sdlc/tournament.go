@@ -215,6 +215,7 @@ func (h Health) tournament(ctx context.Context, dir string, cands []worstReading
 	if err != nil {
 		return h.closeTournament(ctx, dir, rows, i, "its first bead did not run: "+err.Error())
 	}
+	follow := h.followUp(ctx, dir, rows[:i], repo, measure, epic)
 	plateau := controlWonLast(rows[:i], repo, measure)
 	said := "" // the line saying its first bead may doubt the measure
 	if plateau {
@@ -223,7 +224,7 @@ func (h Health) tournament(ctx context.Context, dir string, cands []worstReading
 	firstCtx, cancel := context.WithTimeout(ctx, variantLimit)
 	defer cancel()
 	run, err := runLogged(firstCtx, dir, healthLog(filepath.Base(filepath.Dir(dir))+"-"+filepath.Base(dir)+"-"+epic), claudeArgv(settings, reviewDefault, builderDollars, bypass...),
-		firstPrompt(ctx, dir, rows, *w, epic, first, plateau), io.Discard, nil)
+		firstPrompt(ctx, dir, rows, *w, epic, first, follow, plateau), io.Discard, nil)
 	if err == nil {
 		err = run.err
 	}
@@ -260,6 +261,48 @@ func (h Health) tournament(ctx context.Context, dir string, cands []worstReading
 		return said + h.closeTournament(ctx, dir, rows, i, "its variants were not kept: "+err.Error())
 	}
 	return said + h.buildThenScore(ctx, dir, rows, i, start)
+}
+
+// followUp files, under the new tournament's epic, the variant bead that
+// gives the measure's near miss its one more round (R64): the newest
+// variant of an earlier tournament on measure in repo that beat the control
+// held back and was refused for pushing another bench the wrong way, whose
+// branch still stands. Its builder starts from that branch's work and is
+// to keep the gain without the harm. It is the bead's id, "" with no near
+// miss or when the bead was not made, which costs the near miss nothing:
+// the next tournament on the measure tries again.
+func (h Health) followUp(ctx context.Context, dir string, earlier []tRow, repo, measure, epic string) string {
+	for _, r := range slices.Backward(earlier) {
+		if r.repo != repo || r.measure != measure {
+			continue
+		}
+		for _, v := range r.variants {
+			harm, ok := strings.CutPrefix(v.state, vNear+": ")
+			if !ok {
+				continue
+			}
+			if _, err := commandIn(ctx, dir, "git", "rev-parse", "--verify", "--quiet", "refs/heads/"+v.branch); err != nil {
+				continue // its branch is gone
+			}
+			was := v.bead
+			if all, err := repoBeads(ctx, dir, true); err == nil {
+				if t := indexBeads(all)[v.bead].Title; t != "" {
+					was = t
+				}
+			}
+			id, err := commandIn(ctx, dir, "bd", "create", "Second round: "+was, "-t", "task", "-p", "2", "--parent", epic,
+				"--labels", labelVariant+","+labelFollowUp, "--silent", "--description",
+				"## Goal\n\nKeep the gain of an earlier variant without the harm it was refused for.\n\n"+
+					"In tournament "+r.epic+" the variant "+v.bead+" (\""+was+"\") beat the control on "+measure+"'s held-back cases, and was refused only because "+harm+". "+
+					"Its work is on the branch "+v.branch+". Start from it: in this worktree run git cherry-pick "+r.commit+".."+v.branch+" and settle any conflict so the earlier change stands on today's code. "+
+					"Then change it so that "+measure+" keeps its gain and the other measure does not move the wrong way.")
+			if err != nil {
+				return ""
+			}
+			return id
+		}
+	}
+	return ""
 }
 
 // byTurn is cands in the order their turn comes: the measure whose last
@@ -305,7 +348,7 @@ func controlWonLast(rows []tRow, repo, measure string) bool {
 		}) {
 			return false
 		}
-		if !slices.ContainsFunc(r.variants, func(v tVariant) bool { return v.state == vLost }) {
+		if !slices.ContainsFunc(r.variants, func(v tVariant) bool { return v.state == vLost || strings.HasPrefix(v.state, vNear) }) {
 			continue // no variant was compared with the control
 		}
 		if won++; won == plateauRuns {
@@ -490,7 +533,7 @@ func (h Health) buildVariants(ctx context.Context, dir string, rows []tRow, i in
 // outside the repo before it names a variant, every time; on a plateau,
 // when the control won the measure's last tournaments, that it may doubt
 // the measure instead (R67).
-func firstPrompt(ctx context.Context, dir string, rows []tRow, w worstReading, epic, first string, plateau bool) string {
+func firstPrompt(ctx context.Context, dir string, rows []tRow, w worstReading, epic, first, follow string, plateau bool) string {
 	f := w.fields
 	var b strings.Builder
 	fmt.Fprintf(&b, "Epic: %s\nFirst bead: %s\n\n", epic, first)
@@ -525,6 +568,9 @@ func firstPrompt(ctx context.Context, dir string, rows []tRow, w worstReading, e
 	fmt.Fprintf(&b, "\nFile one bead for each idea for a variant, under the epic, labelled variant: bd create '<what it changes>' -t task --parent %s --labels %s --description '<what it changes, and why it should move the measure>'. "+
 		"File at least %d beside the control, which is the current setup and needs no bead. They must differ in kind, not in degree; one must delete something; file none that a measurement above shows lost. "+
 		"Change no code. Then close your bead: bd close %s.\n", epic, labelVariant, fewestVariants, first)
+	if follow != "" {
+		fmt.Fprintf(&b, "sdlc health has already filed one variant, %s, the second round of an earlier near miss: leave it as it is, count it for none of yours, and file none like it.\n", follow)
+	}
 	return b.String()
 }
 

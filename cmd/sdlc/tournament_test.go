@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -438,6 +439,82 @@ func TestScenarioHealthScoresTournament(t *testing.T) {
 			t.Errorf("the measurement: %q", c)
 		}
 	})
+}
+
+// TestScenarioHealthNearMiss: when the control wins and a variant beat it
+// held back but pushed another bench the wrong way, its branch is kept and
+// its row says why; the next tournament on the measure holds a variant
+// bead, filed by health, that starts from that branch, and once that
+// tournament is scored the earlier branch is deleted (R64).
+func TestScenarioHealthNearMiss(t *testing.T) {
+	w, app, health := scoreWorld(t, "echo 0.5 > offer.held", "echo 0.8 > offer.held; echo 0.7 > vault.plain")
+	out := health()
+	epics := tournamentEpics(t, w, app)
+	if len(epics) != 1 {
+		t.Fatalf("want one tournament, got %v:\n%s", epics, out)
+	}
+	epic := epics[0].ID
+	near := variantsOf(t, w, app, epic)["variant 2"]
+	harm := "vault hit@5 fell to 0.7 from the control's 0.8"
+	if want := "dk/app: North Star: tournament " + epic + " on offer precision: the control won; nothing shipped.\n"; !strings.Contains(out, want) {
+		t.Errorf("no line %q:\n%s", want, out)
+	}
+	if c := epicComments(t, w, app, epic); len(c) != 1 || !strings.Contains(c[0], ", but "+harm+"; its branch is kept for one more round.") || !regexp.MustCompile(`shipped\. Deleted: [A-C], [A-C]\.$`).MatchString(c[0]) {
+		t.Errorf("the measurement: %q", c)
+	}
+	rows, _ := os.ReadFile(w.dir + "/state/sdlc/health/tournaments.tsv")
+	if !strings.Contains(string(rows), "\t"+near.ID+"\t"+branchName(near)+"\tnear miss: "+harm) {
+		t.Errorf("the row does not name the near miss:\n%s", rows)
+	}
+	if _, err := w.run(app, "", "git", "rev-parse", "--verify", "--quiet", "refs/heads/"+branchName(near)); err != nil || near.Status != statusClosed || exists(app+"/.claude/worktrees/"+branchName(near)) {
+		t.Errorf("the near miss's branch is not kept, its bead not closed or its worktree left: %v %+v", err, near)
+	}
+	for title, b := range variantsOf(t, w, app, epic) {
+		if _, err := w.run(app, "", "git", "rev-parse", "--verify", "--quiet", "refs/heads/"+branchName(b)); (err == nil) != (title == "variant 2") {
+			t.Errorf("%s: its branch stands is %v", title, err == nil)
+		}
+	}
+	// the next tournament on the measure: vault hit@5 names no bench now, so offer precision's turn comes
+	w.write("projects/dk/app/readings", "offer precision\t40\tup\t"+days(0)+"\tgit\tcat evidence\tsh bench.sh\n")
+	must(t, os.Remove(w.dir+"/variant-2.sh"))
+	out = health()
+	epics = tournamentEpics(t, w, app)
+	if len(epics) != 2 {
+		t.Fatalf("want a second tournament, got %v:\n%s", epics, out)
+	}
+	next := epics[0].ID
+	if next == epic {
+		next = epics[1].ID
+	}
+	follow, ok := variantsOf(t, w, app, next)["Second round: variant 2"]
+	if !ok || !slices.Contains(follow.Labels, labelFollowUp) || !strings.Contains(follow.Description, ".."+branchName(near)) || !strings.Contains(follow.Description, harm) {
+		t.Fatalf("no follow-up variant that starts from the near miss's branch: %+v\n%s", follow, out)
+	}
+	if prompt, _ := os.ReadFile(w.dir + "/first.prompt"); !strings.Contains(string(prompt), "has already filed one variant, "+follow.ID) {
+		t.Errorf("the first bead was not told of the follow-up:\n%s", prompt)
+	}
+	rows, _ = os.ReadFile(w.dir + "/state/sdlc/health/tournaments.tsv")
+	if strings.Contains(string(rows), "near miss") {
+		t.Errorf("the near miss is kept past its one more round:\n%s", rows)
+	}
+	if _, err := w.run(app, "", "git", "rev-parse", "--verify", "--quiet", "refs/heads/"+branchName(near)); err == nil {
+		t.Errorf("the near miss's branch stands after its round:\n%s", out)
+	}
+}
+
+// TestNearMiss: the near miss kept is the best held back of the variants
+// refused for another bench's score, only when the control won, and never
+// a follow-up (R64).
+func TestNearMiss(t *testing.T) {
+	r := tRow{variants: []tVariant{{bead: "a"}, {bead: "b"}, {bead: "c"}, {bead: "d"}}}
+	scores := []scored{{held: 0.7, near: true, harm: "x fell"}, {held: 0.9, near: true, harm: "x fell"}, {held: 0.95, harm: "x was not scored: it failed"}, {held: 0.99, near: true, harm: "x fell"}}
+	byID := map[string]bead{"d": {Labels: []string{labelVariant, labelFollowUp}}}
+	if got := nearMiss(r, scores, byID, "up", -1); got != 1 {
+		t.Errorf("nearMiss = %d, want 1: the best held back, not the follow-up nor the one a bench did not score", got)
+	}
+	if got := nearMiss(r, scores, byID, "up", 0); got != -1 {
+		t.Errorf("nearMiss = %d with a winner, want -1", got)
+	}
 }
 
 // TestScenarioHealthScoresTournamentFailsSafe: a test bench that exits
