@@ -292,7 +292,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 				continue
 			}
 		}
-		doing, work, name := "building, limit "+limitText(time.Duration(s.Minutes*float64(time.Minute))), s.built, branchName(b)
+		doing, work, name := "building, limit "+limitText(time.Duration(s.Minutes*float64(time.Minute))), s.built, startName(ctx, b)
 		if b.Type == typeEpic {
 			doing, work, name = "checking", s.checked, b.ID+"-check"
 		}

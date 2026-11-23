@@ -392,7 +392,7 @@ func stopNotes(ctx context.Context, id string) (last string, counted int) {
 // sweep's line says of it; changed files it leaves stop the sweep.
 func keep(ctx context.Context, dir string, b bead, why string, stops int, short bool) string {
 	ctx = context.WithoutCancel(ctx) // a sweep stopped at its own end still keeps the work
-	err := commitStopped(ctx, dir, branchName(b), "wip: "+b.ID+" "+why, false)
+	err := commitStopped(ctx, dir, startName(ctx, b), "wip: "+b.ID+" "+why, false)
 	did := "it changed nothing"
 	if err != nil {
 		did = "its work not kept: " + firstLine(err.Error(), 199)
