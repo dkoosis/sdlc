@@ -112,7 +112,7 @@ case "$1 $2" in
   n=$(echo "$*" | sed -n 's/.*--limit \([0-9]*\).*/\1/p'); jq -c ".[:${n:-30}]" "$WORLD/gh/pr-list-merged" 2>/dev/null || echo '[]'; exit 0;; esac;;
 "pr view") f=pr-view-$3; [ -e "$WORLD/gh/$f" ] || { jq -e ".[]|select(.number==$3)" "$WORLD/gh/pr-list-merged" 2>/dev/null && exit 0; }; [ -e "$WORLD/gh/$f.next" ] && { cat "$WORLD/gh/$f"; mv "$WORLD/gh/$f.next" "$WORLD/gh/$f"; exit 0; }; grep -qs @HEAD@ "$WORLD/gh/$f" && { sed "s/@HEAD@/$(git rev-parse HEAD)/" "$WORLD/gh/$f"; exit 0; };;
 "pr create") while [ $# -gt 0 ]; do [ "$1" = --body ] && printf %s "$2" > "$WORLD/gh/body"; shift; done; echo https://github.com/o/r/pull/9; exit 0;;
-"pr merge") [ ! -e "$WORLD/gh/merge-fails" ] || exit 1; rm -f "$WORLD"/gh/behind-*; f="$WORLD/gh/pr-view-$3"; [ -e "$f" ] && jq -c '.state="MERGED"' "$f" > "$f.m" 2>/dev/null && mv "$f.m" "$f"; rm -f "$f.m"; exit 0;;
+"pr merge") [ ! -e "$WORLD/gh/merge-fails" ] || exit 1; if [ -s "$WORLD/gh/merge-refused" ]; then sed -i.bak 1d "$WORLD/gh/merge-refused"; echo 'To use administrator privileges to immediately merge the pull request, add the ` + "`--admin`" + ` flag.' >&2; exit 1; fi; rm -f "$WORLD"/gh/behind-*; f="$WORLD/gh/pr-view-$3"; [ -e "$f" ] && jq -c '.state="MERGED"' "$f" > "$f.m" 2>/dev/null && mv "$f.m" "$f"; rm -f "$f.m"; exit 0;;
 "pr update-branch") [ -e "$WORLD/gh/update-fails" ] && { echo 'merge conflict between base and head (HTTP 422)' >&2; exit 1; }; f="$WORLD/gh/pr-view-$3"; if [ -e "$f.updated" ]; then mv "$f.updated" "$f.next"; echo 0 > "$WORLD/gh/behind-h$3"; else sed "s/\"headRefOid\":\"h$3\"/\"headRefOid\":\"h$3u\"/" "$f" > "$f.u" && mv "$f.u" "$f"; echo 0 > "$WORLD/gh/behind-h$3u"; fi; exit 0;;
 "pr comment") [ ! -e "$WORLD/gh/comment-fails" ]; exit;;
 "run list") f=run-list;;
@@ -1124,6 +1124,34 @@ esac`)
 	// cc-plugins' commit check takes these types, and no others.
 	if got := w.git("log", "-1", "--format=%s", "origin/try"); !regexp.MustCompile(`^(feat|fix|docs|chore|refactor|test|perf|ci)!?: .`).MatchString(got) {
 		t.Errorf("the bump commit's subject fails cc-plugins' commit check: %s", got)
+	}
+}
+
+// GitHub refuses a merge asked for just after its gate was written, with
+// its --admin words: sdlc merge asks again, and merges when GitHub allows
+// it; a third refusal stops it, and it never passes --admin.
+func TestScenarioMergeAsksAgain(t *testing.T) {
+	wait := mergeWait
+	mergeWait = 0
+	t.Cleanup(func() { mergeWait = wait })
+	w := newWorld(t)
+	w.epic()
+	w.branch()
+	w.write("gh/pr-view-7", pull(7, ""))
+	w.git("push", "-q", "origin", "feat:main")
+	w.write("gh/merge-refused", "1\n2\n3\n")
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "--admin") {
+		t.Errorf("three refusals did not stop the merge: %v\n%s", err, got)
+	}
+	if n := strings.Count(w.calls(), "pr merge 7"); n != 3 {
+		t.Errorf("gh was asked to merge %d times, want 3", n)
+	}
+	w.write("gh/merge-refused", "1\n2\n")
+	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.HasPrefix(got, "merged #7 feat: x\n") {
+		t.Errorf("a merge refused twice was not asked for a third time: %v\n%s", err, got)
+	}
+	if strings.Contains(w.calls(), "pr merge 7 --admin") || strings.Contains(w.calls(), " --admin") {
+		t.Errorf("gh was passed --admin:\n%s", w.calls())
 	}
 }
 

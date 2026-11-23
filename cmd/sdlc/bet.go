@@ -89,8 +89,9 @@ func writeBets(bets []bet) error {
 }
 
 // betBlocks is why no tournament may start on measure in repo, "" when one
-// may: a bet in the repo still unsettled, the measure's test bench marked
-// broken by a bet not held, or a bets file it cannot read (R63, R65).
+// may: a bet on the measure still unsettled, its test bench marked broken
+// by a bet not held, or a bets file it cannot read (R63, R65). A bet on
+// another measure of the repo stops nothing here.
 func betBlocks(repo, measure string) string {
 	bets, err := readBets()
 	if err != nil {
@@ -99,7 +100,7 @@ func betBlocks(repo, measure string) string {
 	// a winner shipped carries its bet before its PR merges
 	rows, _ := readTournaments()
 	for _, r := range rows {
-		if !unbet(r, repo, bets) {
+		if r.measure != measure || !unbet(r, repo, bets) {
 			continue
 		}
 		for _, v := range r.variants {
@@ -111,10 +112,10 @@ func betBlocks(repo, measure string) string {
 	for i := range bets {
 		b := &bets[i]
 		switch {
-		case b.repo != repo:
+		case b.repo != repo || b.measure != measure:
 		case !b.settled():
 			return fmt.Sprintf("the bet on %s is unsettled until %s", b.pr, b.check)
-		case b.measure == measure && strings.HasPrefix(b.state, betNotHeld):
+		case strings.HasPrefix(b.state, betNotHeld):
 			return fmt.Sprintf("its test bench is marked broken: the bet on %s did not hold", b.pr)
 		}
 	}

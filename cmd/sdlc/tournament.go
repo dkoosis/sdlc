@@ -197,9 +197,9 @@ func (h Health) tournament(ctx context.Context, dir string, w *worstReading, sta
 		return h.closeTournament(ctx, dir, rows, i, "its first bead did not run: "+err.Error())
 	}
 	plateau := controlWonLast(rows[:i], repo, measure)
-	said := "" // the line saying its first bead reads outside the repo
+	said := "" // the line saying its first bead may doubt the measure
 	if plateau {
-		said = fmt.Sprintf("North Star: tournament on %s started, %s: the control won the last %s, so its first bead reads outside the repo.\n", measure, epic, plateauSaid)
+		said = fmt.Sprintf("North Star: tournament on %s started, %s: the control won the last %s, so its first bead may doubt the measure.\n", measure, epic, plateauSaid)
 	}
 	firstCtx, cancel := context.WithTimeout(ctx, variantLimit)
 	defer cancel()
@@ -244,7 +244,7 @@ func (h Health) tournament(ctx context.Context, dir string, w *worstReading, sta
 }
 
 // plateauRuns is how many of a measure's last tournaments the control must
-// have won before the next one's first bead reads outside the repo (R67).
+// have won before the next one's first bead may doubt the measure (R67).
 // plateauSaid is plateauRuns as dk reads it.
 const plateauRuns, plateauSaid = 2, "two"
 
@@ -450,9 +450,10 @@ func (h Health) buildVariants(ctx context.Context, dir string, rows []tRow, i in
 
 // firstPrompt is what the first bead's claude is told: the measure and its
 // two readings, the evidence's last 200 lines, and the measurement comments
-// of each closed tournament on the measure in the repo. On a plateau, when
-// the control won the measure's last tournaments, it is told to read
-// outside the repo first, and that it may doubt the measure instead (R67).
+// of each closed tournament on the measure in the repo. It is told to read
+// outside the repo before it names a variant, every time; on a plateau,
+// when the control won the measure's last tournaments, that it may doubt
+// the measure instead (R67).
 func firstPrompt(ctx context.Context, dir string, rows []tRow, w worstReading, epic, first string, plateau bool) string {
 	f := w.fields
 	var b strings.Builder
@@ -477,9 +478,9 @@ func firstPrompt(ctx context.Context, dir string, rows []tRow, w worstReading, e
 	if !said {
 		b.WriteString("- none\n")
 	}
+	b.WriteString("\nBefore you name a variant, read outside the repo: the vault's research nugs and inquiries on this subject (mnemd recall '<the problem the measure sees>'), and how others solve the same problem (search the web). In each variant bead's description, name the sources that shaped it.\n")
 	if plateau {
-		fmt.Fprintf(&b, "\nThe control won the last %s tournaments on this measure, so ideas from inside the repo have run out. Before you name a variant, read outside the repo: the vault's research nugs and inquiries on this subject (mnemd recall '<the problem the measure sees>'), and how others solve the same problem (search the web). In each variant bead's description, name the sources that shaped it.\n"+
-			"If what you read shows the measure itself is wrong, file no variant; put it to dk instead: bd update %s --add-label %s, then bd close %s --reason '<why the measure misleads>'. He decides on it in the monthly question.\n", plateauSaid, first, labelInDoubt, first)
+		fmt.Fprintf(&b, "The control won the last %s tournaments on this measure. If what you read shows the measure itself is wrong, file no variant; put it to dk instead: bd update %s --add-label %s, then bd close %s --reason '<why the measure misleads>'. He decides on it in the monthly question.\n", plateauSaid, first, labelInDoubt, first)
 	}
 	fmt.Fprintf(&b, "\nFile one bead for each idea for a variant, under the epic, labelled variant: bd create '<what it changes>' -t task --parent %s --labels %s --description '<what it changes, and why it should move the measure>'. "+
 		"File at least %d beside the control, which is the current setup and needs no bead. They must differ in kind, not in degree; one must delete something; file none that a measurement above shows lost. "+
