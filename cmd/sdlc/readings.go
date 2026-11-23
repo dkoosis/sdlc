@@ -43,13 +43,32 @@ type ledgerReading struct {
 }
 
 // northStar runs make northstar-readings in each repo that has it, keeps its
-// readings in the ledger unless dry, and says the repo's worst measure.
+// readings in the ledger unless dry, and says the repo's worst measure. With
+// --tournaments it reads only the repos named, keeps no reading, since the
+// ledger's rows are a week apart (R62), and runs the tournament step alone.
 func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
 	repos, _ := h.repos()
+	nightly := len(h.Tournaments) > 0
+	if nightly {
+		repos = h.Tournaments
+	}
 	ledger, bad := readLedger()
 	for _, dir := range repos {
-		line, worse, now := h.repoNorthStar(ctx, dir, start, ledger, bad)
-		worst, unbenched := tournamentOn(worse)
+		if nightly {
+			_, _ = h.fetch(ctx, dir) // a tournament starts from origin/main
+		}
+		line, worse, cands, now := h.repoNorthStar(ctx, dir, start, ledger, bad)
+		if nightly {
+			if lines := h.tournament(ctx, dir, cands, start); lines != "" {
+				for line := range strings.SplitSeq(lines, "\n") {
+					h.say(out, start, dir, line)
+				}
+			} else if !hasReadings(dir) || len(now) == 0 {
+				h.say(out, start, dir, line) // why it has no readings
+			}
+			continue
+		}
+		unbenched := unbenchedWorst(worse)
 		h.say(out, start, dir, line)
 		if hasReadings(dir) {
 			for _, said := range h.bets(ctx, dir, now, ledger[realDir(dir)], start) {
@@ -67,7 +86,7 @@ func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
 		for _, said := range h.testBenches(ctx, dir, unbenched, start) {
 			h.say(out, start, dir, said)
 		}
-		if lines := h.tournament(ctx, dir, worst, start); lines != "" {
+		if lines := h.tournament(ctx, dir, cands, start); lines != "" {
 			for line := range strings.SplitSeq(lines, "\n") {
 				h.say(out, start, dir, line)
 			}
@@ -83,20 +102,51 @@ type worstReading struct {
 	then   string
 }
 
+// tournamentMeasures is each measure of now a tournament may run on: one read, with a
+// figure and a test bench not marked broken, whether or not it moved
+// against its direction. Those that moved come first, the worst first, then
+// the rest in the target's order, each with its value 28 days before, ""
+// with none.
+func tournamentMeasures(now []ledgerReading, printed [][]string, moves []move, earlier []ledgerReading, start time.Time) []worstReading {
+	today := runDay(start)
+	var out []worstReading
+	add := func(i int, then string) {
+		if w := (worstReading{printed[i], then}); w.benched() {
+			out = append(out, w)
+		}
+	}
+	moved := map[int]bool{}
+	for _, m := range moves {
+		moved[m.i] = true
+		add(m.i, m.then)
+	}
+	for i, r := range now {
+		_, ok := figure(r.value)
+		read, _ := time.Parse(time.DateOnly, r.read)
+		if moved[i] || !isMeasure(r.name) || !ok || today.Sub(read) > staleReading {
+			continue
+		}
+		before, _ := monthBefore(earlier, r.name, today)
+		add(i, before.value)
+	}
+	return out
+}
+
 // repoNorthStar reads the repo at dir's North Star, appends its readings to
-// the ledger unless dry, and is its line, and its worst measure when one moved
-// against its direction, and the readings it took. A reading it cannot take
-// appends nothing.
-func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, ledger map[string][]ledgerReading, bad map[string]int) (string, []worstReading, []ledgerReading) {
+// the ledger unless dry or run with --tournaments, and is its line, the
+// measures that moved against their direction, the worst first, each
+// measure a tournament may run on (tournamentMeasures), and the readings it took. A
+// reading it cannot take appends nothing.
+func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, ledger map[string][]ledgerReading, bad map[string]int) (string, []worstReading, []worstReading, []ledgerReading) {
 	if !hasReadings(dir) {
-		return "North Star not read: no make northstar-readings.", nil, nil
+		return "North Star not read: no make northstar-readings.", nil, nil, nil
 	}
 	repo := realDir(dir)
 	if n, ok := bad[repo]; ok {
-		return fmt.Sprintf("North Star not read: line %d of %s cannot be read.", n, readingsLedger()), nil, nil
+		return fmt.Sprintf("North Star not read: line %d of %s cannot be read.", n, readingsLedger()), nil, nil, nil
 	}
 	if n, ok := bad[""]; ok {
-		return fmt.Sprintf("North Star not read: line %d of %s cannot be read.", n, readingsLedger()), nil, nil
+		return fmt.Sprintf("North Star not read: line %d of %s cannot be read.", n, readingsLedger()), nil, nil, nil
 	}
 	run, cancel := context.WithTimeout(ctx, h.ReadingsTimeout)
 	cmd := exec.CommandContext(run, "make", "-s", "northstar-readings")
@@ -106,14 +156,14 @@ func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, 
 	timedOut := errors.Is(run.Err(), context.DeadlineExceeded)
 	cancel()
 	if timedOut {
-		return fmt.Sprintf("North Star not read: make northstar-readings ran past %s.", h.ReadingsTimeout), nil, nil
+		return fmt.Sprintf("North Star not read: make northstar-readings ran past %s.", h.ReadingsTimeout), nil, nil, nil
 	}
 	if err != nil {
 		why := err.Error()
 		if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
 			why = exit.Error()
 		}
-		return "North Star not read: make northstar-readings failed: " + why + ".", nil, nil
+		return "North Star not read: make northstar-readings failed: " + why + ".", nil, nil, nil
 	}
 	day := start.Format(time.DateOnly)
 	var rows [][]string
@@ -125,21 +175,21 @@ func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, 
 		}
 		f := strings.Split(line, "\t")
 		if len(f) != readingFields {
-			return fmt.Sprintf("North Star not read: make northstar-readings printed a line of %d fields, not %d.", len(f), readingFields), nil, nil
+			return fmt.Sprintf("North Star not read: make northstar-readings printed a line of %d fields, not %d.", len(f), readingFields), nil, nil, nil
 		}
 		if _, err := time.Parse(time.DateOnly, f[3]); err != nil {
-			return fmt.Sprintf("North Star not read: make northstar-readings printed a date it cannot read, %q.", f[3]), nil, nil
+			return fmt.Sprintf("North Star not read: make northstar-readings printed a date it cannot read, %q.", f[3]), nil, nil, nil
 		}
 		rows = append(rows, append([]string{day, repo}, f...))
 		now = append(now, ledgerReading{runDay(start), f[0], f[1], f[2], f[3], f[4]})
 		printedRows = append(printedRows, f)
 	}
 	if len(now) == 0 {
-		return "North Star not read: make northstar-readings printed no reading.", nil, nil
+		return "North Star not read: make northstar-readings printed no reading.", nil, nil, nil
 	}
-	if !h.DryRun {
+	if !h.DryRun && len(h.Tournaments) == 0 {
 		if err := appendLedger(rows); err != nil {
-			return "North Star not read: the ledger was not written: " + err.Error() + ".", nil, nil
+			return "North Star not read: the ledger was not written: " + err.Error() + ".", nil, nil, nil
 		}
 	}
 	line, moves := rankLine(now, ledger[repo], start)
@@ -147,7 +197,7 @@ func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, 
 	for _, m := range moves {
 		worse = append(worse, worstReading{printedRows[m.i], m.then})
 	}
-	return line, worse, now
+	return line, worse, tournamentMeasures(now, printedRows, moves, ledger[repo], start), now
 }
 
 // benched is whether w's reading names a test bench not marked broken.
@@ -156,17 +206,17 @@ func (w worstReading) benched() bool {
 	return bench != "" && !strings.HasPrefix(bench, "broken")
 }
 
-// tournamentOn is the worst of worse whose reading names a test bench, and
-// the worse ones before it, which have none (R63): a worst measure with no
-// bench gets one built and stops no tournament on the next. When none has a
-// bench, it is nil and every one of worse.
-func tournamentOn(worse []worstReading) (*worstReading, []worstReading) {
+// unbenchedWorst is the measures of worse from the worst down to the first
+// whose reading names a test bench (R63): a worse measure with no bench
+// gets one built and stops no tournament on the others. When none has a
+// bench, it is every one of worse.
+func unbenchedWorst(worse []worstReading) []worstReading {
 	for i := range worse {
 		if worse[i].benched() {
-			return &worse[i], worse[:i+1]
+			return worse[:i+1]
 		}
 	}
-	return nil, worse
+	return worse
 }
 
 // worstLine is the line naming the worst of the readings now, against the

@@ -29,6 +29,7 @@ type Health struct {
 	Bruce           float64       `name:"bruce-dollars" default:"10" help:"The most Bruce, started on a repo's health epic when it holds a bead to build, may spend, in dollars: reviews stop at --dollars less this and less one builder's $5 cap, so he starts and his sweep's builders may spend what is left once his is kept, at least one builder's cap."`
 	Minutes         float64       `default:"30" help:"The longest one review may run, in minutes."`
 	GoReleases      string        `name:"go-releases" default:"https://go.dev/dl/?mode=json" help:"Where the newest stable Go is read, for the weekly stay-current bump."`
+	Tournaments     []string      `name:"tournaments" placeholder:"REPO" help:"Run only the tournament step, in each repo named: read its North Star, keep no reading, and score, go on with or start its tournament while --tournament-dollars covers it (launchd runs it each night, R63). No review, clutter check or bump runs."`
 	Loops           bool          `help:"Run only the loop check, which stops each loop an agent left waiting on a finished job, in a closed session or repeating a newer loop (launchd runs it every 15 min), and nothing else."`
 	ReadingsTimeout time.Duration `name:"readings-timeout" default:"3m" hidden:"" help:"How long make northstar-readings may run in a repo: sdlc's own took 78s on 2026-11-18."`
 	DayLine         string        `name:"day-line" placeholder:"DATE" help:"Run nothing: on a Monday, print one line for each repo the last run read, for dk's day page: each North Star measure better, worse, same, new or not read since 28 days before, the worst, and the tournament or bet on it. Nothing on another day; with no run in the 8 days before DATE, a line on stderr and exit 1."`
@@ -151,6 +152,10 @@ func (h Health) run(ctx context.Context, out io.Writer) error {
 			err = saveLoops(loops, start) // what the banner shows
 		}
 		return err
+	}
+	if len(h.Tournaments) > 0 { // the nightly job's tournament step alone
+		h.northStar(ctx, out, start)
+		return nil
 	}
 	// The checks, in order: clutter, the North Star readings, the weekly
 	// reviews, arete, stay current. Bruce starts after them all, so he builds
@@ -435,6 +440,9 @@ func (h Health) say(out io.Writer, start time.Time, dir, line string) {
 	}
 	_ = write(out, rel+": "+line+"\n")
 	if !h.DryRun {
+		if len(h.Tournaments) > 0 {
+			line = nightlyLine + line
+		}
 		appendHealthLog(start, dir, line)
 	}
 }
@@ -859,27 +867,55 @@ func appendHealthLog(start time.Time, dir, line string) {
 // healthLine is the lines the health log holds for the repo at dir from its
 // last date, the weekly reviews' and arete's, as sdlc status prints them, or "".
 func healthLine(dir string) string {
-	date, lines := lastHealth(dir)
-	if date == "" {
-		return ""
-	}
-	return "health (" + date + "): " + strings.Join(lines, "; ")
+	return healthSaid(lastHealth(dir))
 }
 
-// lastHealth is the last date the health log holds for the repo at dir,
-// and its lines from that date; "" when it holds none.
-func lastHealth(dir string) (date string, lines []string) {
+// nightlyLine starts a health log line the nightly tournament run wrote
+// (--tournaments): it adds to the last weekly run's lines and replaces none.
+const nightlyLine = "nightly: "
+
+// lastHealth is the last date the health log holds a weekly run's lines
+// for the repo at dir, and those lines; then the date and lines of the
+// newest nightly tournament run after it. Each date is "" with none.
+func lastHealth(dir string) (date string, lines []string, night string, nightly []string) {
 	dir = realDir(dir)
 	for _, l := range readLines(healthLogFile()) {
 		if len(l) != 3 || l[1] != dir {
 			continue
 		}
+		if said, ok := strings.CutPrefix(l[2], nightlyLine); ok {
+			if l[0] != night {
+				night, nightly = l[0], nil
+			}
+			nightly = append(nightly, said)
+			continue
+		}
 		if l[0] != date {
-			date, lines = l[0], nil
+			date, lines, night, nightly = l[0], nil, "", nil // a weekly run stands in place of the nights before it
 		}
 		lines = append(lines, l[2])
 	}
-	return date, lines
+	return date, lines, night, nightly
+}
+
+// healthSaid is the health note of a weekly run on date and a nightly run
+// on night, each left out when its date is "": "health (<date>): <the
+// weekly lines>; 11-24 <a nightly line>", the night's date in the head
+// when it stands alone. It is "" with neither.
+func healthSaid(date string, lines []string, night string, nightly []string) string {
+	switch {
+	case date == "" && night == "":
+		return ""
+	case date == "":
+		return "health (" + night + "): " + strings.Join(nightly, "; ")
+	}
+	said := slices.Clone(lines)
+	if night != "" {
+		for _, l := range nightly {
+			said = append(said, night[max(0, len(night)-5):]+" "+l) // 2026-11-24 is 11-24
+		}
+	}
+	return "health (" + date + "): " + strings.Join(said, "; ")
 }
 
 // healthStale is how old a health run may be and still show in the banner:
@@ -898,10 +934,18 @@ func healthNotes(dir string, all []bead, now time.Time) [][2]string {
 	if loops := loopNote(now); loops != "" {
 		notes = append(notes, [2]string{loops})
 	}
-	if date, lines := lastHealth(dir); date != "" {
-		if t, err := time.ParseInLocation(time.DateOnly, date, time.Local); err == nil && now.Sub(t) <= healthStale {
-			notes = append(notes, [2]string{"health (" + t.Format("01-02") + "): " + strings.Join(lines, "; ")})
+	// the weekly run and the newest night after it are each judged alone,
+	// so a weekly run gone stale hides no night
+	date, lines, night, nightly := lastHealth(dir)
+	fresh := func(d string) string { // the date as the banner shows it, "" when stale or none
+		t, err := time.ParseInLocation(time.DateOnly, d, time.Local)
+		if err != nil || now.Sub(t) > healthStale {
+			return ""
 		}
+		return t.Format("01-02")
+	}
+	if said := healthSaid(fresh(date), lines, fresh(night), nightly); said != "" {
+		notes = append(notes, [2]string{said})
 	}
 	epics := map[string]bool{}
 	for i := range all {

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -93,17 +94,26 @@ func writeTournaments(rows []tRow) error {
 	return writeLines(tournamentsFile(), lines)
 }
 
-// tournament starts a tournament on the repo at dir's worst measure w when
-// its reading names a test bench not marked broken, and the repo has none
-// running; it goes on with one held for spend, ends one whose epic dk
-// closed or deferred whatever the week's worst (w is nil when none moved),
-// and is the line saying what it did, "" when there is nothing to say.
-func (h Health) tournament(ctx context.Context, dir string, w *worstReading, start time.Time) string {
-	bench := ""
-	if w != nil {
-		bench = strings.TrimSpace(w.fields[6])
+// tournament starts a tournament in the repo at dir, when it has none
+// running, on the measure of cands whose turn it is (R63): cands are its
+// measures with a test bench not marked broken, and the one whose last
+// tournament is oldest goes first, the order of cands breaking a tie; a
+// measure with an unsettled bet or an open test-bench epic is passed over.
+// It goes on with a tournament held for spend, ends one whose epic dk
+// closed or deferred whatever cands holds, and is the line saying what it
+// did, "" when there is nothing to say.
+func (h Health) tournament(ctx context.Context, dir string, cands []worstReading, start time.Time) string {
+	benched := len(cands) > 0 // a measure with no bench gets one built first (sibling of R63)
+	if !h.DryRun {
+		// one health run at a time is on the tournament step: the weekly and
+		// the nightly job can start together, and each reads and writes the
+		// rows and the week's spend
+		held, err := lock("tournaments", syscall.LOCK_EX|syscall.LOCK_NB)
+		if err != nil {
+			return "North Star: no tournament: another health run is on the tournament step."
+		}
+		defer func() { _ = held.Close() }()
 	}
-	benched := bench != "" && !strings.HasPrefix(bench, "broken") // a measure with no bench gets one built first (sibling of R63)
 	rows, err := readTournaments()
 	if err != nil {
 		if !benched {
@@ -144,16 +154,25 @@ func (h Health) tournament(ctx context.Context, dir string, w *worstReading, sta
 		}
 		return fmt.Sprintf("North Star: no tournament: %s on %s is still running.", r.epic, r.measure)
 	}
-	if w == nil || !benched {
-		return ""
+	var w *worstReading
+	blocked := "" // why the first measure in turn gets none
+	for i, c := range byTurn(cands, rows, repo) {
+		why := betBlocks(repo, c.fields[0])
+		if id := openBenchEpic(ctx, dir, c.fields[0]); why == "" && id != "" {
+			why = "its test bench is not yet accepted, " + id
+		}
+		if why == "" {
+			w = &c
+			break
+		}
+		if i == 0 {
+			blocked = fmt.Sprintf("North Star: no tournament on %s: %s.", c.fields[0], why)
+		}
 	}
-	measure := w.fields[0]
-	if why := betBlocks(repo, measure); why != "" {
-		return fmt.Sprintf("North Star: no tournament on %s: %s.", measure, why)
+	if w == nil {
+		return blocked
 	}
-	if id := openBenchEpic(ctx, dir, measure); id != "" {
-		return fmt.Sprintf("North Star: no tournament on %s: its test bench is not yet accepted, %s.", measure, id)
-	}
+	measure, bench := w.fields[0], strings.TrimSpace(w.fields[6])
 	if h.DryRun {
 		return fmt.Sprintf("North Star: would start a tournament on %s.", measure)
 	}
@@ -241,6 +260,23 @@ func (h Health) tournament(ctx context.Context, dir string, w *worstReading, sta
 		return said + h.closeTournament(ctx, dir, rows, i, "its variants were not kept: "+err.Error())
 	}
 	return said + h.buildThenScore(ctx, dir, rows, i, start)
+}
+
+// byTurn is cands in the order their turn comes: the measure whose last
+// tournament in repo is oldest first, one that never had one before all,
+// and the order of cands among equals, so no measure takes every night.
+func byTurn(cands []worstReading, rows []tRow, repo string) []worstReading {
+	last := func(c worstReading) int { // the index of its newest row, -1 with none
+		for i, r := range slices.Backward(rows) {
+			if r.repo == repo && r.measure == c.fields[0] {
+				return i
+			}
+		}
+		return -1
+	}
+	turn := slices.Clone(cands)
+	slices.SortStableFunc(turn, func(a, b worstReading) int { return last(a) - last(b) })
+	return turn
 }
 
 // plateauRuns is how many of a measure's last tournaments the control must
@@ -428,13 +464,13 @@ func (h Health) buildVariants(ctx context.Context, dir string, rows []tRow, i in
 			built++
 		}
 	}
-	if built < fewestBuilt { // the failed ones are tried again next week
+	if built < fewestBuilt { // the failed ones are tried again at the next run
 		for k := range r.variants {
 			if strings.HasPrefix(r.variants[k].state, "failed") {
 				r.variants[k].state = vPending
 			}
 		}
-		return held(fmt.Sprintf("%d variants built, and %d are needed; the rest are tried again next week", built, fewestBuilt))
+		return held(fmt.Sprintf("%d variants built, and %d are needed; the rest are tried again at the next run", built, fewestBuilt))
 	}
 	line := fmt.Sprintf("North Star: tournament on %s started, %s: %d variants.", r.measure, r.epic, len(r.variants)+1)
 	// a variant the spend or its worktree left unbuilt waits for next week's run
@@ -458,7 +494,11 @@ func firstPrompt(ctx context.Context, dir string, rows []tRow, w worstReading, e
 	f := w.fields
 	var b strings.Builder
 	fmt.Fprintf(&b, "Epic: %s\nFirst bead: %s\n\n", epic, first)
-	fmt.Fprintf(&b, "You are the first bead of sdlc health's tournament %s in %s, on its North Star measure %q (it should move %s). It read %s 28 days ago and reads %s now. Its test bench is `%s`.\n\n", epic, filepath.Base(dir), f[0], f[2], w.then, f[1], f[6])
+	then := "It had no reading 28 days ago"
+	if w.then != "" {
+		then = "It read " + w.then + " 28 days ago"
+	}
+	fmt.Fprintf(&b, "You are the first bead of sdlc health's tournament %s in %s, on its North Star measure %q (it should move %s). %s and reads %s now. Its test bench is `%s`.\n\n", epic, filepath.Base(dir), f[0], f[2], then, f[1], f[6])
 	fmt.Fprintf(&b, "The evidence behind the value, `%s`, its last %d lines:\n\n%s\n\n", f[5], evidenceLines, evidence(ctx, dir, f[5]))
 	b.WriteString("What earlier tournaments on this measure measured:\n\n")
 	said := false
