@@ -125,9 +125,9 @@ func TestScenarioHealthCutsStalledLoop(t *testing.T) {
 	w.must(w.dir, "mkdir", "-p", root+"/dk")
 	w.must(w.dir, "cp", "-R", w.work, dir)
 	w.write("projects/dk/app/Makefile", "northstar-readings:\n\t@cat readings\n")
-	w.write("projects/dk/app/readings", starLine("hit@5", "0.8", "up", "")+starLine("loop: tend", "0.7", "up", "")+starLine("loop: learn", "0.3", "down", "")+starLine("lead: landed", "1", "up", ""))
+	w.write("projects/dk/app/readings", starLine("hit@5", "0.8", "up", "")+starLine("loop: tend", "0.7", "up", "")+starLine("loop: learn", "0.3", "down", "")+starLine("lead: landed", "1", "up", "")+starLine("loop: stale", "0.7", "up", days(20)))
 	var ledger strings.Builder
-	for _, r := range [][2]string{{"hit@5", "0.7"}, {"loop: tend", "0.7"}, {"loop: learn", "0.5"}, {"lead: landed", "100"}} {
+	for _, r := range [][2]string{{"hit@5", "0.7"}, {"loop: tend", "0.7"}, {"loop: learn", "0.5"}, {"lead: landed", "100"}, {"loop: stale", "0.7"}} {
 		ledger.WriteString(days(30) + "\t" + dir + "\t" + strings.TrimSuffix(starLine(r[0], r[1], "up", days(30)), "\n") + "\n")
 	}
 	w.write("state/sdlc/health/readings.tsv", ledger.String())
@@ -144,7 +144,7 @@ func TestScenarioHealthCutsStalledLoop(t *testing.T) {
 	if !strings.Contains(out, "dk/app: North Star: every reading holds.\n") {
 		t.Errorf("a loop or leading line was ranked as a measure:\n%s", out)
 	}
-	if !strings.Contains(out, "dk/app: North Star: the tend loop's measure did not move its way in 28 days (0.7 to 0.7): filed ") || strings.Contains(out, "learn loop") {
+	if !strings.Contains(out, "dk/app: North Star: the tend loop's measure did not move its way in 28 days (0.7 to 0.7): filed ") || strings.Contains(out, "learn loop") || strings.Contains(out, "stale loop") {
 		t.Errorf("no cut bead for tend alone:\n%s", out)
 	}
 	if again := health(); !strings.Contains(again, "already open.") {

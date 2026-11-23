@@ -11,7 +11,8 @@ import (
 // cutStalledLoops files one bead in the repo at dir for each loop line of now
 // (loopPrefix) whose value, the measure the loop is meant to move, has not
 // moved its way since its reading 28 days before: the loop is a candidate to
-// cut (R62). A loop with no month-old reading, or no figure, is passed over.
+// cut (R62). A loop with no month-old reading, no figure, or read over 14
+// days ago (its value stood still because nothing read it) is passed over.
 // It is a line for each.
 func (h Health) cutStalledLoops(ctx context.Context, dir string, now, earlier []ledgerReading, start time.Time) []string {
 	today := runDay(start)
@@ -24,7 +25,8 @@ func (h Health) cutStalledLoops(ctx context.Context, dir string, now, earlier []
 		before, found := monthBefore(earlier, r.name, today)
 		a, okA := figure(before.value)
 		b, okB := figure(r.value)
-		if !found || !okA || !okB || against(r.direction, a, b) < 0 {
+		read, err := time.Parse(time.DateOnly, r.read)
+		if err != nil || today.Sub(read) > staleReading || !found || !okA || !okB || against(r.direction, a, b) < 0 {
 			continue
 		}
 		title := "The " + loop + " loop moves its measure in 4 weeks, or is cut"
