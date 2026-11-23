@@ -29,6 +29,7 @@ type Health struct {
 	Bruce           float64       `name:"bruce-dollars" default:"10" help:"The most Bruce, started on a repo's health epic when it holds a bead to build, may spend, in dollars: reviews stop at --dollars less this and less one builder's $5 cap, so he starts and his sweep's builders may spend what is left once his is kept, at least one builder's cap."`
 	Minutes         float64       `default:"30" help:"The longest one review may run, in minutes."`
 	GoReleases      string        `name:"go-releases" default:"https://go.dev/dl/?mode=json" help:"Where the newest stable Go is read, for the weekly stay-current bump."`
+	Tournaments     []string      `name:"tournaments" placeholder:"REPO" help:"Run only the tournament step, in each repo named: read its North Star, keep no reading, and score, go on with or start its tournament while --tournament-dollars covers it (launchd runs it each night, R63). No review, clutter check or bump runs."`
 	Loops           bool          `help:"Run only the loop check, which stops each loop an agent left waiting on a finished job, in a closed session or repeating a newer loop (launchd runs it every 15 min), and nothing else."`
 	ReadingsTimeout time.Duration `name:"readings-timeout" default:"3m" hidden:"" help:"How long make northstar-readings may run in a repo: sdlc's own took 78s on 2026-11-18."`
 	DayLine         string        `name:"day-line" placeholder:"DATE" help:"Run nothing: on a Monday, print one line for each repo the last run read, for dk's day page: each North Star measure better, worse, same, new or not read since 28 days before, the worst, and the tournament or bet on it. Nothing on another day; with no run in the 8 days before DATE, a line on stderr and exit 1."`
@@ -151,6 +152,10 @@ func (h Health) run(ctx context.Context, out io.Writer) error {
 			err = saveLoops(loops, start) // what the banner shows
 		}
 		return err
+	}
+	if len(h.Tournaments) > 0 { // the nightly job's tournament step alone
+		h.northStar(ctx, out, start)
+		return nil
 	}
 	// The checks, in order: clutter, the North Star readings, the weekly
 	// reviews, arete, stay current. Bruce starts after them all, so he builds

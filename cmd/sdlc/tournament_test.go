@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -191,7 +192,7 @@ func TestScenarioHealthTournamentFailsSafe(t *testing.T) {
 		{"spend for two", func(w *world, _ string) { w.write("builds-ok", "") }, []string{"--tournament-dollars", "20"}, " waits for next week's spend."},
 		{"builders fail", func(w *world, _ string) {
 			w.script("claude", strings.Replace(tournamentClaude, `echo "$PWD" >> "$WORLD/builds"`, `echo "$PWD" >> "$WORLD/builds"; exit 1`, 1))
-		}, nil, " held: 0 variants built, and 2 are needed; the rest are tried again next week."},
+		}, nil, " held: 0 variants built, and 2 are needed; the rest are tried again at the next run."},
 		{"two variants", func(w *world, _ string) { w.write("variants", "2") }, nil, " closed: its first bead named 2 variants, and 3 are needed."},
 		{"claude fails", func(w *world, _ string) { w.write("first.fails", "") }, nil, " closed: its first bead failed: exit status 1."},
 		{"no worktree", func(w *world, app string) { w.write("projects/dk/app/.claude/worktrees", "a file, not a folder\n") }, nil, " held: a worktree was not made: "},
@@ -286,11 +287,13 @@ echo https://github.com/dk/app/pull/1052`
 
 // scoreWorld is tournamentWorld with the control's scores committed: offer
 // precision 0.6 plain and 0.66 held back, and a second measure, vault hit@5,
-// whose bench reads 0.8; sdlc ship is fakeShip, and each "variant N" whose
+// whose bench reads 0.8 and which had the last tournament; sdlc ship is fakeShip, and each "variant N" whose
 // script is given changes the tree with it.
 func scoreWorld(t *testing.T, variants ...string) (w *world, app string, health func(args ...string) string) {
 	t.Helper()
-	w, app, _, health = tournamentWorld(t)
+	w, app, earlier, health := tournamentWorld(t)
+	// vault hit@5 had the newest tournament, so offer precision's turn comes first (R63)
+	w.write("state/sdlc/health/tournaments.tsv", earlier+app+"\tap-0\tvault hit@5\tabc123\tclosed\n")
 	w.script("sdlc", fakeShip)
 	w.write("variants", strconv.Itoa(max(3, len(variants))))
 	for i, v := range variants {
@@ -701,5 +704,80 @@ func TestScenarioHealthTournamentSkipsUnbenched(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("no line %q:\n%s", want, out)
 		}
+	}
+}
+
+// TestScenarioHealthTournamentsNightly: sdlc health --tournaments <repo>
+// runs the tournament step alone in the repo named (R63): it keeps no
+// reading in the ledger and runs no other check, and starts a tournament on
+// the measure whose turn it is, here one that holds and never had one,
+// before the worse one whose last tournament is on the rows.
+func TestScenarioHealthTournamentsNightly(t *testing.T) {
+	w, app, _, health := tournamentWorld(t)
+	w.write("projects/dk/app/readings", "offer precision\t40\tup\t"+days(0)+"\tgit\tcat evidence\tsh bench.sh\nvault hit@5\t0.8\tup\t"+days(0)+"\tgit\tcat evidence\tsh bench.sh vault\n")
+	ledger, _ := os.ReadFile(w.dir + "/state/sdlc/health/readings.tsv")
+	out := health("--tournaments", app)
+	epics := tournamentEpics(t, w, app)
+	if len(epics) != 1 {
+		t.Fatalf("want one tournament epic, got %v:\n%s", epics, out)
+	}
+	if want := "dk/app: North Star: tournament on vault hit@5 started, " + epics[0].ID + ": 4 variants.\n"; !strings.Contains(out, want) {
+		t.Errorf("no line %q:\n%s", want, out)
+	}
+	prompt, _ := os.ReadFile(w.dir + "/first.prompt")
+	if want := "It had no reading 28 days ago and reads 0.8 now"; !strings.Contains(string(prompt), want) {
+		t.Errorf("the first bead's prompt lacks %q:\n%s", want, prompt)
+	}
+	if now, _ := os.ReadFile(w.dir + "/state/sdlc/health/readings.tsv"); !bytes.Equal(now, ledger) {
+		t.Errorf("the nightly run kept a reading:\n%s", now)
+	}
+	for _, other := range []string{"stay current", "skipped,", "clutter", "active,"} {
+		if strings.Contains(out, other) {
+			t.Errorf("the nightly run ran another check (%q):\n%s", other, out)
+		}
+	}
+}
+
+// TestByTurn: the measure whose last tournament in the repo is oldest goes
+// first, one that never had one before all, and the order given breaks a
+// tie; another repo's rows count for nothing.
+func TestByTurn(t *testing.T) {
+	c := func(names ...string) []worstReading {
+		out := make([]worstReading, len(names))
+		for i, n := range names {
+			out[i] = worstReading{fields: []string{n}}
+		}
+		return out
+	}
+	rows := []tRow{{repo: "/r", measure: "a"}, {repo: "/r", measure: "b"}, {repo: "/other", measure: "c"}, {repo: "/r", measure: "a"}}
+	got := make([]string, 0, 4)
+	for _, w := range byTurn(c("a", "b", "c", "d"), rows, "/r") {
+		got = append(got, w.fields[0])
+	}
+	if want := "c d b a"; strings.Join(got, " ") != want {
+		t.Errorf("byTurn = %v, want %s", got, want)
+	}
+}
+
+// TestTournamentsPlist: a launchd job of its own runs sdlc health
+// --tournaments on a repo each night but the weekly run's, and install.sh
+// loads it.
+func TestTournamentsPlist(t *testing.T) {
+	raw, err := os.ReadFile("../../deploy/com.dk.sdlc-tournaments.plist")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plist := string(raw)
+	for _, re := range []string{`<string>health</string>\s*<string>--tournaments</string>\s*<string>@HOME@/`, `<string>com\.dk\.sdlc-tournaments</string>`} {
+		if !regexp.MustCompile(re).MatchString(plist) {
+			t.Errorf("the plist lacks %s", re)
+		}
+	}
+	if n := strings.Count(plist, "<key>Weekday</key>"); n != 6 || regexp.MustCompile(`<key>Weekday</key>\s*<integer>1</integer>`).MatchString(plist) {
+		t.Errorf("want six nights and not Monday's, which follows the weekly run; got %d", n)
+	}
+	install, err := os.ReadFile("../../deploy/install.sh")
+	if err != nil || !strings.Contains(string(install), "com.dk.sdlc-tournaments") {
+		t.Errorf("install.sh does not load the plist (%v)", err)
 	}
 }
