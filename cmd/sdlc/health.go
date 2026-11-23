@@ -440,6 +440,9 @@ func (h Health) say(out io.Writer, start time.Time, dir, line string) {
 	}
 	_ = write(out, rel+": "+line+"\n")
 	if !h.DryRun {
+		if len(h.Tournaments) > 0 {
+			line = nightlyLine + line
+		}
 		appendHealthLog(start, dir, line)
 	}
 }
@@ -871,18 +874,39 @@ func healthLine(dir string) string {
 	return "health (" + date + "): " + strings.Join(lines, "; ")
 }
 
-// lastHealth is the last date the health log holds for the repo at dir,
-// and its lines from that date; "" when it holds none.
+// nightlyLine starts a health log line the nightly tournament run wrote
+// (--tournaments): it adds to the last weekly run's lines and replaces none.
+const nightlyLine = "nightly: "
+
+// lastHealth is the last date the health log holds a weekly run's lines
+// for the repo at dir, and those lines, then the lines of the newest
+// nightly tournament run after it, each with its date; "" when it holds
+// none. With no weekly run yet, it is the newest nightly run's date and lines.
 func lastHealth(dir string) (date string, lines []string) {
 	dir = realDir(dir)
+	var night string
+	var nightly []string
 	for _, l := range readLines(healthLogFile()) {
 		if len(l) != 3 || l[1] != dir {
 			continue
 		}
+		if said, ok := strings.CutPrefix(l[2], nightlyLine); ok {
+			if l[0] != night {
+				night, nightly = l[0], nil
+			}
+			nightly = append(nightly, said)
+			continue
+		}
 		if l[0] != date {
-			date, lines = l[0], nil
+			date, lines, night, nightly = l[0], nil, "", nil // a weekly run stands in place of the nights before it
 		}
 		lines = append(lines, l[2])
+	}
+	if date == "" {
+		return night, nightly
+	}
+	for _, said := range nightly {
+		lines = append(lines, night[min(5, len(night)):]+" "+said) // "11-24 North Star: …"
 	}
 	return date, lines
 }

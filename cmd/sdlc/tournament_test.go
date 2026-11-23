@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -731,10 +732,41 @@ func TestScenarioHealthTournamentsNightly(t *testing.T) {
 	if now, _ := os.ReadFile(w.dir + "/state/sdlc/health/readings.tsv"); !bytes.Equal(now, ledger) {
 		t.Errorf("the nightly run kept a reading:\n%s", now)
 	}
+	if log, _ := os.ReadFile(w.dir + "/state/sdlc/health/log.tsv"); !strings.Contains(string(log), "\t"+nightlyLine+"North Star: tournament on vault hit@5 started, ") {
+		t.Errorf("the nightly run's log lines are not marked as its own:\n%s", log)
+	}
 	for _, other := range []string{"stay current", "skipped,", "clutter", "active,"} {
 		if strings.Contains(out, other) {
 			t.Errorf("the nightly run ran another check (%q):\n%s", other, out)
 		}
+	}
+}
+
+// TestLastHealthKeepsWeekly: a nightly tournament run's lines add to the
+// last weekly run's in the banner and replace none; a weekly run after
+// them stands alone, and with no weekly run the newest night's lines show.
+func TestLastHealthKeepsWeekly(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	must(t, os.MkdirAll(dir+"/sdlc/health", 0o755))
+	log := func(lines ...string) {
+		must(t, os.WriteFile(healthLogFile(), []byte(strings.Join(lines, "\n")+"\n"), 0o600))
+	}
+	weekly := "2026-11-22\t/r\tactive, 300 code lines changed; 2 findings filed ($1.00)"
+	night1 := "2026-11-23\t/r\t" + nightlyLine + "North Star: tournament t-1 on a: the control won; nothing shipped."
+	night2 := "2026-11-24\t/r\t" + nightlyLine + "North Star: tournament on b started, t-2: 4 variants."
+	log(weekly, night1, night2, "2026-11-24\t/other\t"+nightlyLine+"North Star: no tournament")
+	date, lines := lastHealth("/r")
+	if want := []string{"active, 300 code lines changed; 2 findings filed ($1.00)", "11-24 North Star: tournament on b started, t-2: 4 variants."}; date != "2026-11-22" || !slices.Equal(lines, want) {
+		t.Errorf("lastHealth = %s %q, want 2026-11-22 %q", date, lines, want)
+	}
+	log(weekly, night1, "2026-11-29\t/r\tactive, 10 code lines changed")
+	if date, lines := lastHealth("/r"); date != "2026-11-29" || len(lines) != 1 {
+		t.Errorf("a weekly run after the nights does not stand alone: %s %q", date, lines)
+	}
+	log(night1)
+	if date, lines := lastHealth("/r"); date != "2026-11-23" || len(lines) != 1 || strings.Contains(lines[0], nightlyLine) {
+		t.Errorf("with no weekly run: %s %q", date, lines)
 	}
 }
 
