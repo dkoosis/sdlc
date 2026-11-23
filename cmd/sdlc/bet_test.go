@@ -284,3 +284,30 @@ func TestScenarioHealthSettlesBetFailsSafe(t *testing.T) {
 		})
 	}
 }
+
+// TestBetBlocksItsMeasure: an unsettled bet, or a winner whose PR has not
+// merged, stops a tournament on its own measure and on no other measure of
+// the repo; a bet not held marks only its own test bench broken (R65).
+func TestBetBlocksItsMeasure(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	must(t, os.MkdirAll(dir+"/sdlc/health", 0o755))
+	bet := func(pr, measure, state string) string {
+		return "/r\te-" + pr + "\t#" + pr + "\t2026-11-01\t" + measure + "\tup\tgit\t0.6\tover 0.6\t2026-11-29\th\t0.7\t" + state + "\n"
+	}
+	must(t, os.WriteFile(betsFile(), []byte(bet("1", "offer precision", betOpen)+bet("2", "miss rate", betNotHeld+" r-1")), 0o600))
+	must(t, os.WriteFile(tournamentsFile(), []byte("/r\te-3\tcapture latency\tabc\tclosed\tv-1\tv-1-b\twon #3 2026-11-20 0.9\n"), 0o600))
+	for measure, want := range map[string]string{
+		"offer precision": "the bet on #1 is unsettled until 2026-11-29",
+		"miss rate":       "its test bench is marked broken: the bet on #2 did not hold",
+		"capture latency": "the bet on #3 is unsettled: its PR has not merged",
+		"vault hit@5":     "",
+	} {
+		if got := betBlocks("/r", measure); got != want {
+			t.Errorf("betBlocks(%q) = %q, want %q", measure, got, want)
+		}
+	}
+	if got := betBlocks("/other", "offer precision"); got != "" {
+		t.Errorf("a bet in another repo blocks: %q", got)
+	}
+}
