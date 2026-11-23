@@ -680,3 +680,22 @@ func TestScenarioHealthPlateau(t *testing.T) {
 		}
 	})
 }
+
+// TestScenarioHealthTournamentSkipsUnbenched: a worst measure with no test
+// bench gets one started and stops no tournament on the worst measure that
+// has one (R63).
+func TestScenarioHealthTournamentSkipsUnbenched(t *testing.T) {
+	w, app, _, health := tournamentWorld(t)
+	w.write("projects/dk/app/readings", "said twice\t30\tdown\t"+days(0)+"\tgit\t\t\noffer precision\t40\tup\t"+days(0)+"\tgit\tcat evidence\tsh bench.sh\n")
+	w.write("state/sdlc/health/readings.tsv", days(30)+"\t"+app+"\tsaid twice\t10\tdown\t"+days(30)+"\tgit\t\t\n"+days(30)+"\t"+app+"\toffer precision\t60\tup\t"+days(30)+"\tgit\tcat evidence\tsh bench.sh\n")
+	out := health("--dry-run")
+	for _, want := range []string{
+		"worst: said twice, 10 to 30",
+		"dk/app: North Star: would start an epic to build or repair the test bench of said twice.\n",
+		"dk/app: North Star: would start a tournament on offer precision.\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no line %q:\n%s", want, out)
+		}
+	}
+}
