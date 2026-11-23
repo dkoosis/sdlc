@@ -19,13 +19,13 @@ import (
 	"time"
 )
 
-// CostBench is the cost and throughput measures' test bench (R73): closed
+// CostBench is the cost and deployment frequency measures' test bench (R73): closed
 // beads of sdlc's own repo rebuilt, each in a scratch copy at its PR's
 // parent, by a builder started with the skills and hooks of the setup in the
 // folder STATE names, else this one. Its score is the dollars spent over the
 // beads whose merged PR's tests pass on the rebuild, lower being better;
 // with THROUGHPUT=1 it is the beads passed, higher being better, so the
-// throughput reading's bench points the way that measure does.
+// deployment frequency reading's bench points the way that measure does.
 type CostBench struct {
 	Add bool `help:"Rebuild the set from the newest closed beads of the repo it runs in, sdlc's own, so no case holds a client's name, whose merged PR added a test and changed under 300 lines: four open and four held back, by a hash of the bead's id; score nothing."`
 }

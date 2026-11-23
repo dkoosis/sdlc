@@ -1,10 +1,10 @@
 # Exemplar: a North Star (sdlc)
 
-**Why this one:** one sentence of purpose and five measures that each have a
+**Why this one:** one sentence of purpose and six measures that each have a
 definition, a unit and a direction. Nothing else: no rules, no description of the project.
 Decision rules live in the repo's spec, never here.
 
-*Source: sdlc's own North Star, v2, approved 2026-11-03.*
+*Source: sdlc's own North Star, v2, approved 2026-11-03; its measures took DORA's definitions in sdlc-iu1g.*
 
 ---
 
@@ -16,8 +16,9 @@ Decision rules live in the repo's spec, never here.
 
 | Measure | Definition | Goal |
 |---|---|---|
-| throughput | beads closed and merged per week | ↑ |
-| dk's attention | dk minutes per closed bead, and replies that only confirmed the recommendation | ↓ |
+| deployment frequency | PRs merged to main per week (DORA; a merge is our deploy) | ↑ |
+| lead time for changes | median hours from a PR's first commit to its merge (DORA) | ↓ |
+| dk's attention | dk minutes per closed bead (from Claude's reply to dk's next, at most 10 minutes each), and replies that only confirmed the recommendation | ↓ |
 | cost | tokens per closed bead, priced notionally | ↓ |
-| rework | share of the last 50 merged PRs needing a fix within 30 days | ↓ |
+| rework | share of the last 50 merged PRs needing a fix within 30 days (DORA's deployment rework rate) | ↓ |
 | size | engine lines, SPEC words and skills | ↓ or flat |

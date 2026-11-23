@@ -74,8 +74,8 @@ func TestValuePerHour(t *testing.T) {
 	must(t, os.Mkdir(filepath.Join(folder, "unreadable.jsonl"), 0o755))
 	closed := []bead{{ClosedAt: at(2, 0)}, {ClosedAt: at(3, 0)}, {ClosedAt: at(35, 0)}, {ClosedAt: at(70, 0)}, {}}
 	want := measure{
-		name:   "throughput, dk's attention and cost",
-		now:    "2 beads closed (0.5 a week) in 0.7 session hours, 3.00 an hour, and 0.376 a notional dollar ($5.33 notional, $2.66 a closed bead) in the last 30 days",
+		name:   "dk's attention and cost",
+		now:    "2 beads closed in 0.7 session hours, 3.00 an hour, 0.0 of dk's minutes a closed bead, and 0.376 a notional dollar ($5.33 notional, $2.66 a closed bead) in the last 30 days",
 		before: "no earlier reading",
 		note:   "1 unreadable transcripts skipped; 1 headless sessions counted, as no transcript names the session that started one",
 	}
@@ -84,7 +84,7 @@ func TestValuePerHour(t *testing.T) {
 	}
 	write("c.jsonl", line(at(3, 0))+said(at(3, 12), "n2", "claude-x-9", opus))
 	got := valueMeasure(readSessions(folder, now), closed, nil, now)
-	if got.now != "2 beads closed (0.5 a week) in 0.9 session hours, 2.31 an hour, and 0.376 a notional dollar ($5.33 notional, $2.66 a closed bead) in the last 30 days" {
+	if got.now != "2 beads closed in 0.9 session hours, 2.31 an hour, 0.0 of dk's minutes a closed bead, and 0.376 a notional dollar ($5.33 notional, $2.66 a closed bead) in the last 30 days" {
 		t.Errorf("with no price, now = %q", got.now)
 	}
 	if !strings.HasPrefix(got.note, "dollars leave out the replies of claude-x-9, not in the price table; ") {
@@ -92,7 +92,7 @@ func TestValuePerHour(t *testing.T) {
 	}
 	write("d.jsonl", said(at(3, 6), "n1", "claude-opus-5-5", ""))
 	got = valueMeasure(readSessions(folder, now), closed, nil, now)
-	if got.now != "2 beads closed (0.5 a week) in 0.9 session hours, 2.31 an hour in the last 30 days" {
+	if got.now != "2 beads closed in 0.9 session hours, 2.31 an hour, 0.0 of dk's minutes a closed bead in the last 30 days" {
 		t.Errorf("with no usage, now = %q", got.now)
 	}
 	if !strings.HasPrefix(got.note, "no data for dollars: a reply in d.jsonl has no usage; dollars leave out the replies of claude-x-9") {
