@@ -486,7 +486,8 @@ So that: "cost": a tournament on cost or deployment frequency is scored on what 
 - lead time for changes: the median hours from a PR's first commit, by its author date, to its merge.
 - rework: DORA's deployment rework rate, the share of the last 50 merged PRs reworked (R30, R36).
 - dk's attention: dk's minutes per closed bead, read from Claude Code transcripts of sessions he was in: for each reply of his, the time since Claude's last reply before it, at most 10 minutes, as a reply read on return from a break still costs a read; agent time is cost, not this. And the share of his replies that only confirmed a recommendation.
-- cost and size, as R71 and `sizeMeasure` read them.
+- cost: tokens per closed bead, priced notionally at list prices.
+- size: engine lines, SPEC words and skills, a guardrail held flat.
 
 DORA's failed deployment recovery time is not read: a bad merge here is fixed by the next bead, and rework counts it.
 

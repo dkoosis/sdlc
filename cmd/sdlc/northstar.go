@@ -299,7 +299,7 @@ const replyCap = 10 * time.Minute
 
 // dkMinutes is dk's minutes in the 30 days before now over the sessions in
 // s he was in: for each reply of his, the time since Claude's last reply
-// before it, at most replyCap. A reply with none before it, a session's
+// before it or his own reply after that, at most replyCap. A reply with none before it, a session's
 // first prompt, counts nothing; agent time is cost, not this.
 func dkMinutes(s sessions, now time.Time) float64 {
 	var spent time.Duration
@@ -313,14 +313,29 @@ func dkMinutes(s sessions, now time.Time) float64 {
 			said = append(said, r.at)
 		}
 		slices.SortFunc(said, time.Time.Compare)
+		his := make([]time.Time, 0, len(t.answers))
 		for _, a := range t.answers {
-			j, _ := slices.BinarySearchFunc(said, a.at, time.Time.Compare)
-			if j > 0 && lastMonth(a.at, now) {
-				spent += min(a.at.Sub(said[j-1]), replyCap)
+			his = append(his, a.at)
+		}
+		slices.SortFunc(his, time.Time.Compare)
+		var prev time.Time // dk's reply before this one: a wait is counted once
+		for _, at := range his {
+			j, _ := slices.BinarySearchFunc(said, at, time.Time.Compare)
+			if j > 0 && lastMonth(at, now) {
+				spent += min(at.Sub(later(said[j-1], prev)), replyCap)
 			}
+			prev = at
 		}
 	}
 	return spent.Minutes()
+}
+
+// later is the later of a and b.
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 // asksMeasure is dk's replies, and the share of them that only confirmed

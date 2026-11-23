@@ -91,10 +91,11 @@ func TestOutcomesNorthStar(t *testing.T) {
 		t.Errorf("starLines =\n%s\nwant\n%s", got, want)
 	}
 	// An hour's session 2 days back with 1 of 2 replies only confirming, 4
-	// and 12 minutes after Claude's (12 counted as 10), and one 40 days back,
+	// and 12 minutes after Claude's (12 counted as 10), a third 3 minutes
+	// after the second with no reply between (3, not 15), and one 40 days back,
 	// past the 30 transcripts are kept, that counts nowhere.
 	ss := sessions{files: []string{"a.jsonl", "b.jsonl"}, ts: []transcript{
-		{times: []time.Time{ago(2), ago(2).Add(30 * time.Minute), ago(2).Add(time.Hour)}, replies: []reply{{at: ago(2).Add(-4 * time.Minute), model: "claude-opus-5-5", used: &tokens{}}, {at: ago(2).Add(18 * time.Minute), model: "claude-opus-5-5", used: &tokens{}}}, answers: []answer{{at: ago(2), confirm: true}, {at: ago(2).Add(30 * time.Minute)}}},
+		{times: []time.Time{ago(2), ago(2).Add(30 * time.Minute), ago(2).Add(time.Hour)}, replies: []reply{{at: ago(2).Add(-4 * time.Minute), model: "claude-opus-5-5", used: &tokens{}}, {at: ago(2).Add(18 * time.Minute), model: "claude-opus-5-5", used: &tokens{}}}, answers: []answer{{at: ago(2), confirm: true}, {at: ago(2).Add(30 * time.Minute)}, {at: ago(2).Add(33 * time.Minute)}}},
 		{times: []time.Time{ago(40), ago(40).Add(30 * time.Minute)}, answers: []answer{{at: ago(40), confirm: true}}},
 	}}
 	closed := []bead{{ClosedAt: ago(3).Format(time.RFC3339)}, {ClosedAt: ago(4).Format(time.RFC3339)}, {ClosedAt: ago(40).Format(time.RFC3339)}}
@@ -122,8 +123,8 @@ func TestOutcomesNorthStar(t *testing.T) {
 	ms := []merge{merged(1, 2), merged(5, 6), merged(9, 1), merged(40, 100)}
 	got = starLines(deliveryMeasure(ms, ledger, now), valueMeasure(ss, closed, ledger, now), asksMeasure(ss, ledger, now))
 	want = "North Star, deployment frequency and lead time for changes: 3 PRs merged to main (0.7 a week) in the last 30 days, 2.0 hours from first commit to merge, the median of 3; about 30 days before, 0.2 PRs merged a week (sdlc health, 2026-09-24)\n" +
-		"North Star, dk's attention and cost: 2 beads closed in 1.0 session hours, 2.00 an hour, 7.0 of dk's minutes a closed bead in the last 30 days; about 30 days before, $2.00 a closed bead (sdlc health, 2026-09-24)\n" +
-		"North Star, dk's attention: replies that only confirmed: 1 of 2 replies only confirmed a recommendation (50%) in the last 30 days; about 30 days before, 14% (sdlc health, 2026-09-24)\n"
+		"North Star, dk's attention and cost: 2 beads closed in 1.0 session hours, 2.00 an hour, 8.5 of dk's minutes a closed bead in the last 30 days; about 30 days before, $2.00 a closed bead (sdlc health, 2026-09-24)\n" +
+		"North Star, dk's attention: replies that only confirmed: 1 of 3 replies only confirmed a recommendation (33%) in the last 30 days; about 30 days before, 14% (sdlc health, 2026-09-24)\n"
 	if got != want {
 		t.Errorf("starLines with kept readings =\n%s\nwant\n%s", got, want)
 	}
