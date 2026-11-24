@@ -136,7 +136,7 @@ func (t *tidier) worktrees() error {
 		}
 		if inUse {
 			if unstarted {
-				t.kept = append(t.kept, fmt.Sprintf("worktree %s: branch %s has no commit and no PR, and its bead is not known to be closed", wt, branch))
+				t.kept = append(t.kept, fmt.Sprintf("worktree %s: branch %s has no commit of its own, and its bead is not known to be closed", wt, branch))
 			}
 			t.held = append(t.held, branch)
 			continue
