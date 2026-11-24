@@ -65,7 +65,7 @@ func TestTidyStaleLocksAndEmptyAgentBranches(t *testing.T) {
 			return heads[b], nil
 		}
 		return nil, nil
-	}, true, nil, false)
+	}, true, nil, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestTidyKeepsWorktreeOfBranchWithNoCommit(t *testing.T) {
 	if err := os.WriteFile(edit, []byte("two\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	removed, _, err := tidy(t.Context(), work, func(string, string) ([]string, error) { return nil, nil }, true, nil, false)
+	removed, _, err := tidy(t.Context(), work, func(string, string) ([]string, error) { return nil, nil }, true, nil, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,5 +174,33 @@ func TestTidyKeepsWorktreeOfBranchWithNoCommit(t *testing.T) {
 		if _, err := os.Stat(p); err != nil {
 			t.Errorf("%s was removed: %v (removed = %q)", p, err, removed)
 		}
+	}
+}
+
+// A branch with no commit and no PR whose bead is closed goes, worktree and
+// branch; one whose bead is open stays, and tidy says why.
+func TestTidyClearsUnstartedBranchOfClosedBead(t *testing.T) {
+	t.Parallel()
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	origin, work := root+"/origin.git", root+"/work"
+	gitIn(t, root, "init", "-q", "--bare", "-b", "main", origin)
+	gitIn(t, root, "clone", "-q", origin, work)
+	gitIn(t, work, "commit", "-q", "--allow-empty", "-m", "one")
+	gitIn(t, work, "push", "-q", "origin", "main")
+	for _, b := range []string{"sdlc-done-a-title", "sdlc-open-a-title"} {
+		gitIn(t, work, "worktree", "add", "-q", work+"/.claude/worktrees/"+b, "-b", b, "origin/main")
+	}
+	closed := func(b string) bool { return strings.HasPrefix(b, "sdlc-done-") }
+	removed, kept, err := tidy(t.Context(), work, func(string, string) ([]string, error) { return nil, nil }, true, nil, false, closed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"worktree " + work + "/.claude/worktrees/sdlc-done-a-title", "branch sdlc-done-a-title"} {
+		if !slices.Contains(removed, want) {
+			t.Errorf("removed = %q, want %q", removed, want)
+		}
+	}
+	if len(kept) != 1 || !strings.Contains(kept[0], "sdlc-open-a-title has no commit of its own, and its bead is not known to be closed") {
+		t.Errorf("kept = %q, want one line naming sdlc-open-a-title", kept)
 	}
 }
