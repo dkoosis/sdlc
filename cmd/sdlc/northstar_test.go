@@ -41,7 +41,7 @@ func TestSize(t *testing.T) {
 	}
 }
 
-// Beads closed per session hour and per notional dollar in the last 30
+// Beads closed per session hour and per list-price dollar in the last 30
 // days; older time, tokens and beads count nowhere. A gap over 30 minutes
 // adds no time; a reply written over two lines counts once; a headless
 // session's time and tokens count, as
@@ -75,7 +75,7 @@ func TestValuePerHour(t *testing.T) {
 	closed := []bead{{ClosedAt: at(2, 0)}, {ClosedAt: at(3, 0)}, {ClosedAt: at(35, 0)}, {ClosedAt: at(70, 0)}, {}}
 	want := measure{
 		name:   "dk's attention and cost",
-		now:    "2 beads closed in 0.7 session hours, 3.00 an hour, 0.0 of dk's minutes a closed bead, and 0.376 a notional dollar ($5.33 notional, $2.66 a closed bead) in the last 30 days",
+		now:    "2 beads closed in 0.7 session hours, 3.00 an hour, 0.0 of dk's minutes a closed bead (p90 0.0), and 0.376 a list-price dollar ($5.33 at API list price, not dk's bill, $2.66 a closed bead) in the last 30 days",
 		before: "no earlier reading",
 		note:   "1 unreadable transcripts skipped; 1 headless sessions counted, as no transcript names the session that started one",
 	}
@@ -84,7 +84,7 @@ func TestValuePerHour(t *testing.T) {
 	}
 	write("c.jsonl", line(at(3, 0))+said(at(3, 12), "n2", "claude-x-9", opus))
 	got := valueMeasure(readSessions(folder, now), closed, nil, now)
-	if got.now != "2 beads closed in 0.9 session hours, 2.31 an hour, 0.0 of dk's minutes a closed bead, and 0.376 a notional dollar ($5.33 notional, $2.66 a closed bead) in the last 30 days" {
+	if got.now != "2 beads closed in 0.9 session hours, 2.31 an hour, 0.0 of dk's minutes a closed bead (p90 0.0), and 0.376 a list-price dollar ($5.33 at API list price, not dk's bill, $2.66 a closed bead) in the last 30 days" {
 		t.Errorf("with no price, now = %q", got.now)
 	}
 	if !strings.HasPrefix(got.note, "dollars leave out the replies of claude-x-9, not in the price table; ") {
@@ -92,7 +92,7 @@ func TestValuePerHour(t *testing.T) {
 	}
 	write("d.jsonl", said(at(3, 6), "n1", "claude-opus-5-5", ""))
 	got = valueMeasure(readSessions(folder, now), closed, nil, now)
-	if got.now != "2 beads closed in 0.9 session hours, 2.31 an hour, 0.0 of dk's minutes a closed bead in the last 30 days" {
+	if got.now != "2 beads closed in 0.9 session hours, 2.31 an hour, 0.0 of dk's minutes a closed bead (p90 0.0) in the last 30 days" {
 		t.Errorf("with no usage, now = %q", got.now)
 	}
 	if !strings.HasPrefix(got.note, "no data for dollars: a reply in d.jsonl has no usage; dollars leave out the replies of claude-x-9") {

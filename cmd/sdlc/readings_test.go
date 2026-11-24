@@ -192,3 +192,27 @@ func TestScenarioHealthReadingsFailSafe(t *testing.T) {
 		t.Errorf("the ledger is not as it was:\n%s", got)
 	}
 }
+
+// A guardrail, a measure held flat, gets no tournament and no test-bench
+// epic, though it moved and names a bench: it has no better way to go.
+func TestGuardrailGetsNoTournament(t *testing.T) {
+	start := time.Date(2026, 11, 22, 0, 0, 0, 0, time.UTC)
+	day := start.Format(time.DateOnly)
+	printed := [][]string{
+		{"deployment frequency", "1 flags, 20.0 PRs merged a week", "flat", day, "gh", "e", "sh bench.sh"},
+		{"size: engine lines", "15472", "flat", day, "git", "e", ""},
+		{"cost", "4.02", "down", day, "t", "e", "bin/sdlc cost-bench"},
+	}
+	now := make([]ledgerReading, 0, len(printed))
+	for _, f := range printed {
+		now = append(now, ledgerReading{runDay(start), f[0], f[1], f[2], f[3], f[4]})
+	}
+	moves := []move{{0, "0 flags", 1}, {1, "15000", 0.03}}
+	if got := tournamentMeasures(now, printed, moves, nil, start); len(got) != 1 || got[0].fields[0] != "cost" {
+		t.Errorf("tournament measures = %v, want cost alone", got)
+	}
+	worse := []worstReading{{printed[0], "0 flags"}, {printed[1], "15000"}}
+	if got := unbenchedWorst(worse); len(got) != 0 {
+		t.Errorf("unbenched worst = %v, want none: guardrails get no test bench", got)
+	}
+}

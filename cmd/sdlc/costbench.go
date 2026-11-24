@@ -19,13 +19,11 @@ import (
 	"time"
 )
 
-// CostBench is the cost and deployment frequency measures' test bench (R73): closed
+// CostBench is the cost measure's test bench (R73): closed
 // beads of sdlc's own repo rebuilt, each in a scratch copy at its PR's
 // parent, by a builder started with the skills and hooks of the setup in the
 // folder STATE names, else this one. Its score is the dollars spent over the
-// beads whose merged PR's tests pass on the rebuild, lower being better;
-// with THROUGHPUT=1 it is the beads passed, higher being better, so the
-// deployment frequency reading's bench points the way that measure does.
+// beads whose merged PR's tests pass on the rebuild, lower being better.
 type CostBench struct {
 	Add bool `help:"Rebuild the set from the newest closed beads of the repo it runs in, sdlc's own, so no case holds a client's name, whose merged PR added a test and changed under 300 lines: four open and four held back, by a hash of the bead's id; score nothing."`
 }
@@ -91,11 +89,10 @@ func (c CostBench) run(ctx context.Context, out io.Writer) int {
 	// every rebuild ends before health's limit kills the bench unscored
 	end, cancel := context.WithTimeout(ctx, limit-min(time.Minute, limit/10))
 	defer cancel()
-	throughput := os.Getenv("THROUGHPUT") != ""
-	for _, v := range []string{"HELD", "THROUGHPUT", "STATE", "BENCH_LIMIT"} {
+	for _, v := range []string{"HELD", "STATE", "BENCH_LIMIT"} {
 		_ = os.Unsetenv(v) // the bench's own, not the builder's or the case's tests'
 	}
-	said, ok := scoreCost(end, dir, setup, throughput)
+	said, ok := scoreCost(end, dir, setup)
 	if write(out, said) != nil || !ok {
 		return 1
 	}
@@ -114,7 +111,7 @@ type rebuilt struct {
 // case, a summary and the score, the last line, alone: dollars over beads
 // passed. With fewer than four cases, or passes under half of them, it is
 // "not read:" and the reason in place of a score, and false.
-func scoreCost(ctx context.Context, dir, setup string, throughput bool) (string, bool) {
+func scoreCost(ctx context.Context, dir, setup string) (string, bool) {
 	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
 	var cases []costCase
 	var unread []string
@@ -160,10 +157,6 @@ func scoreCost(ctx context.Context, dir, setup string, throughput bool) (string,
 	case 2*passed < n:
 		fmt.Fprintf(&b, "not read: passes %d of %d\n", passed, n)
 		return b.String(), false
-	}
-	if throughput {
-		fmt.Fprintf(&b, "%d\n", passed)
-		return b.String(), true
 	}
 	b.WriteString(strconv.FormatFloat(dollars/float64(passed), 'f', 2, 64) + "\n")
 	return b.String(), true

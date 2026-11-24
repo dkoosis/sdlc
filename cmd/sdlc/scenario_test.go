@@ -118,7 +118,7 @@ case "$1 $2" in
 "run list") f=run-list;;
 "run view") f=run-view-$3;;
 "api --method") cat >> "$WORLD/gh/posted"; echo >> "$WORLD/gh/posted"; exit 0;;
-"api graphql") f=threads; case "$*" in *authoredDate*) jq -c '[{data:{search:{nodes:[.[]|select(.mergedAt)|{mergedAt,commits:{nodes:[{commit:{authoredDate:(.firstCommit // .mergedAt)}}]}}]}}}]' "$WORLD/gh/pr-list-merged" 2>/dev/null || echo '[]'; exit 0;; *ReviewRequestedEvent*) f=requested;; *is:merged*-repo:*) f=elsewhere-merged;; *-repo:*) f=elsewhere;; *"search("*) f=merged-threads;; esac
+"api graphql") f=threads; case "$*" in *authoredDate*) jq -c '[{data:{search:{nodes:[.[]|select(.mergedAt)|{mergedAt,commits:{nodes:[{commit:{authoredDate:(.firstCommit // .mergedAt)}}]},files:{nodes:[(.files // [])[]|{path}]}}]}}}]' "$WORLD/gh/pr-list-merged" 2>/dev/null || echo '[]'; exit 0;; *ReviewRequestedEvent*) f=requested;; *is:merged*-repo:*) f=elsewhere-merged;; *-repo:*) f=elsewhere;; *"search("*) f=merged-threads;; esac
   [ $f = elsewhere ] && [ -e "$WORLD/gh/elsewhere-slow" ] && { echo 'net/http: TLS handshake timeout' >&2; exit 1; }
   [ $f = threads ] && [ -e "$WORLD/gh/threads-hang" ] && sleep 30; [ $f = threads ] && [ -e "$WORLD/gh/threads-fails" ] && { echo 'HTTP 502' >&2; exit 1; };;
 "api --paginate") n=${4#*/pulls/}; f=${4##*/}-${n%%/*};;
@@ -6204,8 +6204,9 @@ cp "$WORLD/prs/open/$n.json" "$WORLD/gh/pr-view-$n"; regen; result 0.10`)
 }
 
 // --outcomes --readings, which make northstar-readings runs, prints nine
-// lines of seven tab-separated fields, one a North Star reading, rework's,
-// cost's and deployment frequency's naming their test bench in the seventh:
+// lines of seven tab-separated fields, one a North Star reading, rework's
+// and cost's naming their test bench in the seventh, deployment frequency's
+// a flat guardrail with none:
 // each value the figure --outcomes prints for its measure, each direction
 // the North Star's; a measure whose reader has no data is not read, with
 // why (sdlc-h97f.2, sdlc-iu1g).
@@ -6221,15 +6222,13 @@ func TestNorthstarReadings(t *testing.T) {
 		var lines [][]string
 		for l := range strings.Lines(out) {
 			f := strings.Split(strings.TrimSuffix(l, "\n"), "\t")
-			bench := "" // only rework, cost and deployment frequency have a test bench (R72, R73)
+			bench := "" // only rework and cost have a test bench (R72, R73)
 			switch {
 			case len(f) == 0:
 			case f[0] == "rework (%)":
 				bench = "bin/sdlc rework-bench"
 			case strings.HasPrefix(f[0], "cost"):
 				bench = "bin/sdlc cost-bench"
-			case f[0] == "deployment frequency":
-				bench = "THROUGHPUT=1 bin/sdlc cost-bench" // the beads passed, higher being better
 			}
 			if len(f) != 7 || f[3] != time.Now().Format(time.DateOnly) || f[5] != "bin/sdlc --outcomes" || f[6] != bench {
 				t.Errorf("not seven fields read today with --outcomes as evidence and the test bench %q: %q", bench, l)
@@ -6241,7 +6240,7 @@ func TestNorthstarReadings(t *testing.T) {
 		}
 		return lines
 	}
-	directions := []string{"up", "down", "down", "down", "down", "down", "flat", "flat", "flat"}
+	directions := []string{"flat", "down", "down", "down", "down", "down", "flat", "flat", "flat"}
 
 	t.Run("read", func(t *testing.T) { readAll(t, readings, directions) })
 	t.Run("no data", func(t *testing.T) {
@@ -6279,7 +6278,7 @@ func readAll(t *testing.T, readings func(*world) [][]string, directions []string
 	if err != nil {
 		t.Fatalf("--outcomes: %v\n%s", err, out)
 	}
-	figure := []string{"(%s a week)", ", %s hours from first commit to merge, the median of 2", ", %s of dk's minutes a closed bead", "(%s%%) in the last 30 days", "$%s a closed bead", "of the last 2 (%s%%)", "size: %s lines of Go code (", ", %s words of SPEC.md", ", %s skills ("}
+	figure := []string{"(%s a week) in the last 30 days", ", %s hours from first commit to merge, the median of 2", ", %s of dk's minutes a closed bead", "(%s%%) in the last 30 days", "$%s a closed bead", "of the last 2 (%s%%)", "size: %s lines of Go code (", ", %s words of SPEC.md", ", %s skills ("}
 	read := readings(w)
 	if read[1][1] != "1.5" || read[2][1] != "10.0" { // the median of 3 hours and none; one gap of 25 minutes, capped at 10
 		t.Errorf("lead time %q and dk's minutes %q, want 1.5 and 10.0", read[1][1], read[2][1])
@@ -6288,7 +6287,11 @@ func readAll(t *testing.T, readings func(*world) [][]string, directions []string
 		if f[2] != directions[i] {
 			t.Errorf("%s: direction %q, want %q", f[0], f[2], directions[i])
 		}
-		if strings.HasPrefix(f[1], "not read") || !strings.Contains(out, fmt.Sprintf(figure[i], f[1])) {
+		v := f[1]
+		if i == 0 { // deployment frequency: its flags, then the rate --outcomes prints
+			_, v, _ = strings.Cut(strings.TrimSuffix(v, " PRs merged a week"), " flags, ")
+		}
+		if strings.HasPrefix(f[1], "not read") || !strings.Contains(out, fmt.Sprintf(figure[i], v)) {
 			t.Errorf("%s: value %q is not the figure --outcomes prints:\n%s", f[0], f[1], out)
 		}
 	}

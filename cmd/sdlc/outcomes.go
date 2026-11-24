@@ -104,6 +104,7 @@ func outcomes(ctx context.Context, readings bool) (string, error) {
 		asks,
 		size,
 	))
+	b.WriteString(costliest(ss, closed, now))
 	return b.String(), nil
 }
 

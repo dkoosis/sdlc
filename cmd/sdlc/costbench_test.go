@@ -108,9 +108,6 @@ echo "{\"type\":\"result\",\"result\":\"done\",\"total_cost_usd\":$c}"`
 	// it passes beads 1 and 2 only; the two that fail still cost
 	half := costSetup(w, "half", `case "$p" in *work-[12]*) `+fixA+`;; esac
 `+charge)
-	if out, code := costRun(w, "STATE="+half, "THROUGHPUT=1"); code != 0 || finalLine(out) != "2" {
-		t.Errorf("THROUGHPUT=1 prints the beads passed, two: exit %d\n%s", code, out)
-	}
 	if out, code := costRun(w, "STATE="+half); code != 0 || finalLine(out) != "1.00" || !strings.Contains(out, "case work-3: not passed: its merged PR's tests fail, $0.50") {
 		t.Errorf("two of four passed, $2.00 spent: exit %d\n%s", code, out)
 	}

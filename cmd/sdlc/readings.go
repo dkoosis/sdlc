@@ -29,6 +29,9 @@ const readingFields = 7
 // dirDown is the direction of a measure that should fall.
 const dirDown = "down"
 
+// dirFlat is the direction of a guardrail, a measure that should hold.
+const dirFlat = "flat"
+
 // ledgerFields is how many fields a ledger line holds: the run's date, the
 // repo, and a reading's seven.
 const ledgerFields = 2 + readingFields
@@ -103,7 +106,7 @@ type worstReading struct {
 }
 
 // tournamentMeasures is each measure of now a tournament may run on: one read, with a
-// figure and a test bench not marked broken, whether or not it moved
+// figure and a test bench not marked broken, not a guardrail, whether or not it moved
 // against its direction. Those that moved come first, the worst first, then
 // the rest in the target's order, each with its value 28 days before, ""
 // with none.
@@ -111,7 +114,7 @@ func tournamentMeasures(now []ledgerReading, printed [][]string, moves []move, e
 	today := runDay(start)
 	var out []worstReading
 	add := func(i int, then string) {
-		if w := (worstReading{printed[i], then}); w.benched() {
+		if w := (worstReading{printed[i], then}); w.benched() && !w.guardrail() {
 			out = append(out, w)
 		}
 	}
@@ -206,11 +209,16 @@ func (w worstReading) benched() bool {
 	return bench != "" && !strings.HasPrefix(bench, "broken")
 }
 
-// unbenchedWorst is the measures of worse from the worst down to the first
-// whose reading names a test bench (R63): a worse measure with no bench
+// guardrail is whether w's measure is held flat, a guardrail: no tournament
+// or test bench moves it, as it has no better way to go.
+func (w worstReading) guardrail() bool { return w.fields[2] == dirFlat }
+
+// unbenchedWorst is the measures of worse, guardrails aside, from the worst down to the
+// first whose reading names a test bench (R63): a worse measure with no bench
 // gets one built and stops no tournament on the others. When none has a
 // bench, it is every one of worse.
 func unbenchedWorst(worse []worstReading) []worstReading {
+	worse = slices.DeleteFunc(slices.Clone(worse), worstReading.guardrail)
 	for i := range worse {
 		if worse[i].benched() {
 			return worse[:i+1]
