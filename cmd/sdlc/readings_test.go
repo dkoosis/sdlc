@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -214,5 +215,51 @@ func TestGuardrailGetsNoTournament(t *testing.T) {
 	worse := []worstReading{{printed[0], "0 flags"}, {printed[1], "15000"}}
 	if got := unbenchedWorst(worse); len(got) != 0 {
 		t.Errorf("unbenched worst = %v, want none: guardrails get no test bench", got)
+	}
+}
+
+// TestScenarioHealthEpicProgress: the weekly run names each epic closed in
+// the last 7 days beside the readings its measure line names, from the
+// newest ledger reading on or before the day it started to now, and counts
+// the PRs merged that week whose epic moved no measure.
+func TestScenarioHealthEpicProgress(t *testing.T) {
+	w, root := readingsWorld(t, map[string]string{})
+	releases := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(releases.Close)
+	dir := root + "/dk/app"
+	w.must(w.dir, "mkdir", "-p", root+"/dk")
+	w.must(w.dir, "cp", "-R", w.work, dir)
+	w.write("projects/dk/app/Makefile", "northstar-readings:\n\t@cat readings\n")
+	w.write("projects/dk/app/readings", starLine("rework (%)", "10", "down", "")+starLine("cost", "4", "down", "")+starLine("lead time for changes (hours)", "2", "down", ""))
+	var ledger strings.Builder
+	for _, r := range [][3]string{{"9", "rework (%)", "20"}, {"40", "rework (%)", "50"}, {"9", "cost", "3"}} {
+		ago, _ := strconv.Atoi(r[0])
+		ledger.WriteString(days(ago) + "\t" + dir + "\t" + strings.TrimSuffix(starLine(r[1], r[2], "down", days(ago)), "\n") + "\n")
+	}
+	w.write("state/sdlc/health/readings.tsv", ledger.String())
+	epic := func(title, body string) (string, string) {
+		id := w.must(dir, "bd", "create", title, "-t", "epic", "--description", body, "--silent")
+		kid := w.must(dir, "bd", "create", "work on "+title, "--parent", id, "--silent")
+		w.must(dir, "bd", "close", kid)
+		w.must(dir, "bd", "close", id)
+		return id, kid
+	}
+	rework, reworkKid := epic("Fewer fixes", "## Goal\n\nx\n\nNorth Star measure: rework, and lead time for changes")
+	cost, costKid := epic("Cheaper builds", "## Goal\n\nx\n\nNorth Star measure: cost")
+	none, _ := epic("No measure", "## Goal\n\nx")
+	w.write("gh/pr-list-merged", `[{"number":3,"body":"Closes: `+reworkKid+`"},{"number":2,"body":"Closes: `+costKid+`"},{"number":1,"body":"Closes: none"}]`)
+	out, err := w.run(w.work, "", sdlcBin, "health", "--root", root, "--go-releases", releases.URL)
+	if err != nil {
+		t.Fatalf("sdlc health: %v\n%s", err, out)
+	}
+	for _, want := range []string{
+		"dk/app: North Star: " + rework + " closed, named rework (%) 20 to 10, its way; lead time for changes (hours): no reading when it started.\n",
+		"dk/app: North Star: " + cost + " closed, named cost 3 to 4, against its way.\n",
+		"dk/app: North Star: " + none + " closed, names no measure health reads.\n",
+		"dk/app: North Star: 1 of 3 PRs merged in the last 7 days went to epics that moved no measure.\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no line %q:\n%s", want, out)
+		}
 	}
 }
