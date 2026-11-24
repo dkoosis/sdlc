@@ -3,10 +3,10 @@
 <!-- install.sh fills @HOME@ and loads this into ~/Library/LaunchAgents. It runs
      the sdlc that is merged: the plugin's marketplace checkout, which bin/sdlc
      rebuilds when its source is newer. It names each repo that gets a
-     tournament on nights between the weekly runs: one whose test benches
-     spend no model dollars, since a bench's spend is not counted under
-     --tournament-dollars (SPEC.md R63). Not Monday at 02:00: Sunday's weekly
-     run has just run every repo's tournament step. -->
+     tournament on nights between the weekly runs; what its builders and its
+     test benches spend counts under --tournament-dollars (SPEC.md R63). Not
+     Monday at 02:00: Sunday's weekly run has just run every repo's
+     tournament step. -->
 <plist version="1.0">
 <dict>
 	<key>Label</key>

@@ -33,7 +33,7 @@ func fakeSetup(w *world, name string, findings ...string) string {
 	for _, f := range findings {
 		fmt.Fprintf(&b, "echo 'P2 %s bug'\n", f)
 	}
-	b.WriteString("echo 'review: $0.10 1m, sonnet: n findings'\nexit 1\n")
+	b.WriteString("echo 'review: $0.10 1m, sonnet: 1 findings'\nexit 1\n")
 	w.write("setups/"+name+"/bin/sdlc", b.String())
 	must(w.t, os.Chmod(w.dir+"/setups/"+name+"/bin/sdlc", 0o755))
 	return w.dir + "/setups/" + name
@@ -84,8 +84,12 @@ func TestReworkBench(t *testing.T) {
 	writeCases(w, false, 10, newFile, map[string][]int{"a.go": {3}})
 	writeCases(w, true, 10, newFile, map[string][]int{"a.go": {30}})
 	names := fakeSetup(w, "names", "a.go:3")
-	if out, code := reworkRun(w, "STATE="+names); code != 0 || finalLine(out) != "0.000" || !strings.Contains(out, "rework bench: 10 cases ran, 0 skipped; 10 escapes found, 10 findings") {
+	if out, code := reworkRun(w, "STATE="+names, "BENCH_SPENT="+w.dir+"/spent"); code != 0 || finalLine(out) != "0.000" || !strings.Contains(out, "rework bench: 10 cases ran, 0 skipped; 10 escapes found, 10 findings") {
 		t.Errorf("a review naming the fix's line: exit %d\n%s", code, out)
+	}
+	// each review's closing line says $0.10, and the bench tells health the sum (R61)
+	if got := readSpent(w.dir + "/spent"); got < 0.99 || got > 1.01 {
+		t.Errorf("BENCH_SPENT holds %v after ten reviews at $0.10; want 1", got)
 	}
 	if out, code := reworkRun(w, "STATE="+names, "HELD=1"); code != 0 || finalLine(out) != "1.000" {
 		t.Errorf("HELD=1, the fix's line not named: exit %d\n%s", code, out)

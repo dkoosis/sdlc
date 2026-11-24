@@ -161,6 +161,9 @@ func (h Health) tournament(ctx context.Context, dir string, cands []worstReading
 		if id := openBenchEpic(ctx, dir, c.fields[0]); why == "" && id != "" {
 			why = "its test bench is not yet accepted, " + id
 		}
+		if why == "" { // the control and the fewest variants a first bead may name, each scored twice
+			why = h.uncovered(repo, strings.TrimSpace(c.fields[6]), 2*(1+fewestVariants), nil, start)
+		}
 		if why == "" {
 			w = &c
 			break

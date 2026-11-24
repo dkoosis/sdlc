@@ -89,10 +89,11 @@ func (c CostBench) run(ctx context.Context, out io.Writer) int {
 	// every rebuild ends before health's limit kills the bench unscored
 	end, cancel := context.WithTimeout(ctx, limit-min(time.Minute, limit/10))
 	defer cancel()
-	for _, v := range []string{"HELD", "STATE", "BENCH_LIMIT"} {
+	spent := &spentFile{path: os.Getenv("BENCH_SPENT")}
+	for _, v := range []string{"HELD", "STATE", "BENCH_LIMIT", "BENCH_SPENT"} {
 		_ = os.Unsetenv(v) // the bench's own, not the builder's or the case's tests'
 	}
-	said, ok := scoreCost(end, dir, setup)
+	said, ok := scoreCost(end, dir, setup, spent)
 	if write(out, said) != nil || !ok {
 		return 1
 	}
@@ -110,8 +111,9 @@ type rebuilt struct {
 // scoreCost rebuilds the cases in dir under the setup and is a line for each
 // case, a summary and the score, the last line, alone: dollars over beads
 // passed. With fewer than four cases, or passes under half of them, it is
-// "not read:" and the reason in place of a score, and false.
-func scoreCost(ctx context.Context, dir, setup string) (string, bool) {
+// "not read:" and the reason in place of a score, and false. Each rebuild's
+// dollars are added to spent as it ends, for health's count (R61).
+func scoreCost(ctx context.Context, dir, setup string, spent *spentFile) (string, bool) {
 	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
 	var cases []costCase
 	var unread []string
@@ -128,6 +130,7 @@ func scoreCost(ctx context.Context, dir, setup string) (string, bool) {
 	rs := make([]rebuilt, len(cases))
 	_ = inParallel(len(cases), func(i int) error {
 		rs[i] = rebuild(ctx, cases[i], setup)
+		spent.add(rs[i].dollars)
 		return nil
 	})
 	var b strings.Builder

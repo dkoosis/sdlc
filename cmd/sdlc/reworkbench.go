@@ -99,7 +99,7 @@ func (b ReworkBench) run(ctx context.Context, out io.Writer) int {
 		return exitOf(write(out, said))
 	}
 	setup, dir, limit := benchInputs(reworkCasesDir(), reworkHeldDir())
-	said, ok := scoreCases(ctx, dir, setup, limit)
+	said, ok := scoreCases(ctx, dir, setup, limit, &spentFile{path: os.Getenv("BENCH_SPENT")})
 	if write(out, said) != nil || !ok {
 		return 1
 	}
@@ -120,7 +120,8 @@ func exitOf(err error) int {
 // benchFloor cases run it is the reason in place of a score, and false.
 // It finds its score inside limit, the time health gives a bench (its
 // BENCH_LIMIT): a case whose review could run past it is skipped unstarted.
-func scoreCases(ctx context.Context, dir, setup string, limit time.Duration) (string, bool) {
+// What each review says it cost is added to spent, for health's count (R61).
+func scoreCases(ctx context.Context, dir, setup string, limit time.Duration, spent *spentFile) (string, bool) {
 	last := time.Now().Add(limit - replayWait - time.Minute) // the last start whose review ends with a minute to spare
 	cases, unread := readCases(dir)
 	slices.SortFunc(cases, func(a, b reworkCase) int {
@@ -139,7 +140,7 @@ func scoreCases(ctx context.Context, dir, setup string, limit time.Duration) (st
 			rs[i].skipped = "no time was left for its review, in the bench's " + limit.String()
 			return nil
 		}
-		found, n, err := replayCase(ctx, cases[i], setup)
+		found, n, err := replayCase(ctx, cases[i], setup, spent)
 		rs[i] = replay{found, n, ""}
 		if err != nil {
 			rs[i].skipped = err.Error()
@@ -206,8 +207,9 @@ var printedFinding = regexp.MustCompile(`(?m)^\S+ (\S+):(\d+) `)
 // replayCase applies c's diff to its base in a scratch clone and runs the
 // setup's pre-push review on it: whether a finding names a line the fix
 // changed (within 3 lines, as near reads it), and how many findings it
-// made; an error is why the case was skipped.
-func replayCase(ctx context.Context, c reworkCase, setup string) (bool, int, error) {
+// made; an error is why the case was skipped. The dollars in the review's
+// closing line are added to spent, whether or not the review found anything.
+func replayCase(ctx context.Context, c reworkCase, setup string, spent *spentFile) (bool, int, error) {
 	tmp, err := os.MkdirTemp("", "rework-case-")
 	if err != nil {
 		return false, 0, err
@@ -235,6 +237,10 @@ func replayCase(ctx context.Context, c reworkCase, setup string) (bool, int, err
 	cmd := exec.CommandContext(run, filepath.Join(setup, "bin", "sdlc"), "review", "--base", c.Base) //nolint:gosec // the setup scored is the one health names, as its readings name the command
 	cmd.Dir, cmd.WaitDelay = tree, time.Second
 	raw, err := cmd.Output()
+	for _, m := range reviewLine.FindAllStringSubmatch(string(raw), -1) {
+		paid, _ := strconv.ParseFloat(m[1]+m[2], 64) // one of the two is empty
+		spent.add(paid)
+	}
 	if exit := (*exec.ExitError)(nil); err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) { // 1 is a P1 or P2 found
 		return false, 0, fmt.Errorf("the review failed: %s", oneLine(err.Error()))
 	}

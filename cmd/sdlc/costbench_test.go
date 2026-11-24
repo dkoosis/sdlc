@@ -99,8 +99,11 @@ func TestCostBench(t *testing.T) {
 echo "{\"type\":\"result\",\"result\":\"done\",\"total_cost_usd\":$c}"`
 	good := costSetup(w, "good", fixA+"\n"+charge)
 	branches := w.git("branch", "-a")
-	if out, code := costRun(w, "STATE="+good); code != 0 || finalLine(out) != "0.50" || !strings.Contains(out, "cost bench: 4 cases, 4 passed, 0 skipped; $2.00 spent") {
+	if out, code := costRun(w, "STATE="+good, "BENCH_SPENT="+w.dir+"/spent"); code != 0 || finalLine(out) != "0.50" || !strings.Contains(out, "cost bench: 4 cases, 4 passed, 0 skipped; $2.00 spent") {
 		t.Errorf("a setup passing each case at $0.50: exit %d\n%s", code, out)
+	}
+	if got := readSpent(w.dir + "/spent"); got != 2 { // the bench tells health what its builders cost (R61)
+		t.Errorf("BENCH_SPENT holds %v after four builds at $0.50; want 2", got)
 	}
 	if out, code := costRun(w, "STATE="+good, "HELD=1"); code != 0 || finalLine(out) != "1.00" {
 		t.Errorf("HELD=1, $1.00 a case: exit %d\n%s", code, out)
