@@ -22,7 +22,15 @@ const (
 	vWon     = "won"
 	vLost    = "lost"
 	vDropped = "dropped: changed the scorer"
+	// vNear starts the state of a near miss: "near miss: <the harm>". It beat
+	// the control held back and was refused only for pushing another bench
+	// the wrong way; its branch is kept for one more round (R64).
+	vNear = "near miss"
 )
+
+// labelFollowUp marks the variant bead health files for a near miss's
+// second round: refused again, it is not kept for a third.
+const labelFollowUp = "follow-up"
 
 // stopped reports whether each of r's builders has stopped: none waits or builds.
 func (r tRow) stopped() bool {
@@ -175,7 +183,8 @@ type scored struct {
 	plain, held float64
 	why         string // unscored, dropped or failed: no scores
 	earlier     bool   // shipped by an earlier run, its worktree since removed: no scores
-	harm        string // a score on another bench against its direction
+	harm        string // a score on another bench against its direction, or why that bench was not scored
+	near        bool   // the harm is a score that moved: a near miss
 }
 
 // scoreTournament scores each built variant of tournament rows[i] and the
@@ -295,7 +304,7 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 				if got > want {
 					moved = "rose"
 				}
-				s.harm = fmt.Sprintf("%s %s to %s from the control's %s", o.measure, moved, figureText(got), figureText(want))
+				s.harm, s.near = fmt.Sprintf("%s %s to %s from the control's %s", o.measure, moved, figureText(got), figureText(want)), true
 				break
 			}
 		}
@@ -306,6 +315,7 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 	if prior >= 0 { // never a second PR beside the one shipped
 		win = prior
 	}
+	keep := nearMiss(*r, scores, byID, b.direction, win)
 	shipped, unshipped, shipDay := "", "", start.Format(time.DateOnly)
 	if win >= 0 {
 		v := &r.variants[win]
@@ -322,7 +332,7 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 		}
 	}
 	// the comment first: no branch is deleted that it does not name
-	text := measurement(start, *r, b, byID, scores, ctl, win, shipped, unshipped)
+	text := measurement(start, *r, b, byID, scores, ctl, win, keep, shipped, unshipped)
 	if _, err := commandIn(ctx, dir, "bd", "comments", "add", r.epic, text); err != nil {
 		// the row is left as it was, every variant built, so next week's run
 		// scores them again; a winner shipped now keeps its PR
@@ -342,9 +352,35 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 		if k == win {
 			continue // its PR, or dk, needs its branch
 		}
-		_, _ = commandIn(ctx, dir, "bd", "close", v.bead, "--reason", "sdlc health: lost tournament "+r.epic)
 		_, _ = commandIn(ctx, dir, "git", "worktree", "remove", "--force", filepath.Join(dir, ".claude", "worktrees", v.branch))
+		if k == keep { // the next tournament on the measure starts a variant from its branch
+			v.state = vNear + ": " + strings.ReplaceAll(scores[k].harm, "\t", " ")
+			_, _ = commandIn(ctx, dir, "bd", "close", v.bead, "--reason", "sdlc health: a near miss in tournament "+r.epic+", its branch kept for one more round")
+			continue
+		}
+		_, _ = commandIn(ctx, dir, "bd", "close", v.bead, "--reason", "sdlc health: lost tournament "+r.epic)
 		_, _ = commandIn(ctx, dir, "git", "branch", "-D", v.branch)
+	}
+	// an earlier near miss on the measure has had its round in this one
+	// when this one held its follow-up, whose bead names its branch
+	// (followUp); one with none filed waits for the next
+	var followed []string
+	for _, v := range r.variants {
+		if fb := byID[v.bead]; slices.Contains(fb.Labels, labelFollowUp) {
+			followed = append(followed, fb.Description)
+		}
+	}
+	for j := range rows[:i] {
+		if rows[j].repo != r.repo || rows[j].measure != r.measure {
+			continue
+		}
+		for k := range rows[j].variants {
+			v := &rows[j].variants[k]
+			if strings.HasPrefix(v.state, vNear) && slices.ContainsFunc(followed, func(d string) bool { return strings.Contains(d, ".."+v.branch+" ") }) {
+				_, _ = commandIn(ctx, dir, "git", "branch", "-D", v.branch)
+				v.state = vLost
+			}
+		}
 	}
 	r.state = tClosed
 	var line string
@@ -363,6 +399,23 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 		line += " Its row was not written: " + err.Error() + "."
 	}
 	return line
+}
+
+// nearMiss is the variant of r whose branch is kept for one more round
+// (R64), -1 with none: when the control won (win is -1), the best held
+// back of those that beat it and were refused for pushing another bench
+// the wrong way. A follow-up, itself a second round, is never kept.
+func nearMiss(r tRow, scores []scored, byID map[string]bead, direction string, win int) int {
+	keep, best := -1, 0.0
+	if win >= 0 {
+		return keep
+	}
+	for k, v := range r.variants {
+		if s := scores[k]; s.near && !slices.Contains(byID[v.bead].Labels, labelFollowUp) && (keep < 0 || against(direction, best, s.held) < 0) {
+			keep, best = k, s.held
+		}
+	}
+	return keep
 }
 
 // stateOf is the state the row keeps for a scored variant: a winner's
@@ -408,8 +461,9 @@ func letter(k int) string {
 func figureText(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 
 // measurement is the comment the epic carries: each variant, what it
-// changed and its two scores, the control's, who won and what shipped.
-func measurement(start time.Time, r tRow, b testBench, byID map[string]bead, scores []scored, ctl scored, win int, shipped, unshipped string) string {
+// changed and its two scores, the control's, who won and what shipped, and
+// the near miss kept, variant keep, -1 with none.
+func measurement(start time.Time, r tRow, b testBench, byID map[string]bead, scores []scored, ctl scored, win, keep int, shipped, unshipped string) string {
 	better := "higher"
 	if b.direction == dirDown {
 		better = "lower"
@@ -432,12 +486,14 @@ func measurement(start time.Time, r tRow, b testBench, byID map[string]bead, sco
 			w.WriteString("won in an earlier run, its worktree since removed.")
 		case k == win:
 			w.WriteString(two(s) + ", wins.")
+		case k == keep:
+			w.WriteString(two(s) + ", but " + s.harm + "; its branch is kept for one more round.")
 		case s.harm != "":
 			w.WriteString(two(s) + ", but " + s.harm + ".")
 		default:
 			w.WriteString(two(s) + ".")
 		}
-		if k != win {
+		if k != win && k != keep {
 			deleted = append(deleted, letter(k))
 		}
 	}
