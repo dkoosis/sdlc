@@ -160,16 +160,21 @@ func (h Health) scoringRun(ctx context.Context, repo, tree, command string, star
 // uncovered is why the n scoring runs a tournament still needs on its own
 // test bench, and two on each other bench, are not started: by what a run
 // of each last spent, they cost more than the week's tournament dollars
-// have left. It is "" when they fit, as they do for benches that spend none.
-func (h Health) uncovered(repo string, own string, n int, others []string, start time.Time) string {
+// have left. It is "" when they fit, as they do for benches that spend
+// none. never says they cost more than a whole week's amount, so no later
+// run can pay either.
+func (h Health) uncovered(repo, own string, n int, others []string, start time.Time) (why string, never bool) {
 	need := float64(n) * benchCost(repo, own)
 	for _, o := range others {
 		need += 2 * benchCost(repo, o) // the control and one variant that beats it
 	}
-	if left := h.left(start); need > 0 && need > left {
-		return fmt.Sprintf("scoring it would cost about $%.2f, and $%.2f of this week's $%.2f for tournaments is left", need, max(left, 0), h.Tournament)
+	switch left := h.left(start); {
+	case need > 0 && need > h.Tournament:
+		return fmt.Sprintf("scoring it would cost about $%.2f, more than a week's $%.2f for tournaments", need, h.Tournament), true
+	case need > 0 && need > left:
+		return fmt.Sprintf("scoring it would cost about $%.2f, and $%.2f of this week's $%.2f for tournaments is left", need, max(left, 0), h.Tournament), false
 	}
-	return ""
+	return "", false
 }
 
 // benchScore is the score repo's test bench prints in tree, with HELD=1 when held.
@@ -310,14 +315,27 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 			rest = append(rest, o.command)
 		}
 	}
-	if why := h.uncovered(r.repo, b.command, 2*(1+built), rest, start); why != "" {
-		return notScored(why + "; it waits for a run that can pay")
+	// waits is the line when the scoring cannot be paid for, "" when it
+	// can: the tournament waits for a run that can pay, or is closed when a
+	// whole week's dollars could not, so it does not hold the repo's other
+	// measures back for good
+	waits := func() string {
+		switch why, never := h.uncovered(r.repo, b.command, 2*(1+built), rest, start); {
+		case never:
+			return h.closeTournament(ctx, dir, rows, i, why)
+		case why != "":
+			return notScored(why + "; it waits for a run that can pay")
+		}
+		return ""
+	}
+	if line := waits(); line != "" {
+		return line
 	}
 	var ctl scored
 	if ctl.plain, err = h.benchScore(ctx, r.repo, control, b.command, false, start); err == nil {
 		// a bench scored for the first time has only now said what a run costs
-		if why := h.uncovered(r.repo, b.command, 2*(1+built)-1, rest, start); why != "" {
-			return notScored(why + "; it waits for a run that can pay")
+		if line := waits(); line != "" {
+			return line
 		}
 		ctl.held, err = h.benchScore(ctx, r.repo, control, b.command, true, start)
 	}
