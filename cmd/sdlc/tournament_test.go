@@ -467,18 +467,19 @@ func TestScenarioHealthCountsBenchSpend(t *testing.T) {
 	t.Run("scoring waits for dollars", func(t *testing.T) {
 		w, app, health := spendWorld(t, "5")
 		// the first bead and three builders cost $4; the control's first run
-		// says a run costs $5, and the eight a scoring needs do not fit $31
+		// says a run costs $5, and the seven still to pay do not fit $31
 		out := health("--tournament-dollars", "40")
 		epics := tournamentEpics(t, w, app)
 		if len(epics) != 1 {
 			t.Fatalf("want one tournament, got %v:\n%s", epics, out)
 		}
 		epic := epics[0].ID
-		wait := "dk/app: North Star: tournament " + epic + " not scored: scoring it would cost about $40.00, and $31.00 of this week's $40.00 for tournaments is left; it waits for a run that can pay.\n"
+		wait := "dk/app: North Star: tournament " + epic + " not scored: scoring it would cost about $35.00, and $31.00 of this week's $40.00 for tournaments is left; it waits for a run that can pay.\n"
 		if !strings.Contains(out, wait) || spent(w) != 9 {
 			t.Errorf("no line %q, or the week's spend is %v, not 9:\n%s", wait, spent(w), out)
 		}
-		// the next run knows the cost before it pays for any of it
+		// the next run knows the cost of all eight before it pays for any
+		wait = strings.Replace(wait, "$35.00", "$40.00", 1)
 		if out := health("--tournament-dollars", "40"); !strings.Contains(out, wait) || spent(w) != 9 {
 			t.Errorf("no line %q, or the week's spend is %v, not 9:\n%s", wait, spent(w), out)
 		}

@@ -157,20 +157,21 @@ func (h Health) scoringRun(ctx context.Context, repo, tree, command string, star
 	return out, err
 }
 
-// uncovered is why the n scoring runs a tournament still needs on its own
-// test bench, and two on each other bench, are not started: by what a run
-// of each last spent, they cost more than the week's tournament dollars
-// have left. It is "" when they fit, as they do for benches that spend
-// none. never says they cost more than a whole week's amount, so no later
-// run can pay either.
-func (h Health) uncovered(repo, own string, n int, others []string, start time.Time) (why string, never bool) {
-	need := float64(n) * benchCost(repo, own)
+// uncovered is why the scoring runs a tournament still needs are not
+// started: n on its own test bench, paid of them paid for already, and two
+// on each other bench. By what a run of each last spent, the ones still to
+// pay cost more than the week's tournament dollars have left. It is ""
+// when they fit, as they do for benches that spend none. never says all of
+// them cost more than a whole week's amount, so no later run can pay either.
+func (h Health) uncovered(repo, own string, n, paid int, others []string, start time.Time) (why string, never bool) {
+	run, rest := benchCost(repo, own), 0.0
 	for _, o := range others {
-		need += 2 * benchCost(repo, o) // the control and one variant that beats it
+		rest += 2 * benchCost(repo, o) // the control and one variant that beats it
 	}
+	all, need := float64(n)*run+rest, float64(n-paid)*run+rest
 	switch left := h.left(start); {
-	case need > 0 && need > h.Tournament:
-		return fmt.Sprintf("scoring it would cost about $%.2f, more than a week's $%.2f for tournaments", need, h.Tournament), true
+	case all > 0 && all > h.Tournament:
+		return fmt.Sprintf("scoring it would cost about $%.2f, more than a week's $%.2f for tournaments", all, h.Tournament), true
 	case need > 0 && need > left:
 		return fmt.Sprintf("scoring it would cost about $%.2f, and $%.2f of this week's $%.2f for tournaments is left", need, max(left, 0), h.Tournament), false
 	}
@@ -319,8 +320,8 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 	// can: the tournament waits for a run that can pay, or is closed when a
 	// whole week's dollars could not, so it does not hold the repo's other
 	// measures back for good
-	waits := func() string {
-		switch why, never := h.uncovered(r.repo, b.command, 2*(1+built), rest, start); {
+	waits := func(paid int) string {
+		switch why, never := h.uncovered(r.repo, b.command, 2*(1+built), paid, rest, start); {
 		case never:
 			return h.closeTournament(ctx, dir, rows, i, why)
 		case why != "":
@@ -328,13 +329,13 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 		}
 		return ""
 	}
-	if line := waits(); line != "" {
+	if line := waits(0); line != "" {
 		return line
 	}
 	var ctl scored
 	if ctl.plain, err = h.benchScore(ctx, r.repo, control, b.command, false, start); err == nil {
 		// a bench scored for the first time has only now said what a run costs
-		if line := waits(); line != "" {
+		if line := waits(1); line != "" {
 			return line
 		}
 		ctl.held, err = h.benchScore(ctx, r.repo, control, b.command, true, start)
