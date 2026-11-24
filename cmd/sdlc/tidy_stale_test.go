@@ -200,7 +200,7 @@ func TestTidyClearsUnstartedBranchOfClosedBead(t *testing.T) {
 			t.Errorf("removed = %q, want %q", removed, want)
 		}
 	}
-	if len(kept) != 1 || !strings.Contains(kept[0], "sdlc-open-a-title has no commit and no PR, and its bead is not closed") {
+	if len(kept) != 1 || !strings.Contains(kept[0], "sdlc-open-a-title has no commit and no PR, and its bead is not known to be closed") {
 		t.Errorf("kept = %q, want one line naming sdlc-open-a-title", kept)
 	}
 }
