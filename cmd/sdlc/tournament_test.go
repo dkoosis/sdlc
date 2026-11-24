@@ -492,10 +492,19 @@ func TestScenarioHealthNearMiss(t *testing.T) {
 		second[e.ID] = true
 	}
 	w.script("bd", `exec `+bd+` "$@"`)
+	// the follow-up health files is none of the first bead's three: two of its own are too few
+	w.write("variants", "2")
+	if out := health(); !strings.Contains(out, "its first bead named 2 variants, and 3 are needed") {
+		t.Fatalf("a first bead that named two variants beside the follow-up was let through:\n%s", out)
+	}
+	for _, e := range tournamentEpics(t, w, app) {
+		second[e.ID] = true
+	}
+	w.write("variants", "3")
 	out = health()
 	epics = tournamentEpics(t, w, app)
-	if len(epics) != 3 {
-		t.Fatalf("want a third tournament, got %v:\n%s", epics, out)
+	if len(epics) != 4 {
+		t.Fatalf("want a fourth tournament, got %v:\n%s", epics, out)
 	}
 	next := ""
 	for _, e := range epics {

@@ -248,13 +248,17 @@ func (h Health) tournament(ctx context.Context, dir string, cands []worstReading
 			variants = append(variants, tVariant{b.ID, branchName(*b), vPending})
 		}
 	}
+	own := len(variants)
+	if slices.ContainsFunc(variants, func(v tVariant) bool { return v.bead == follow }) {
+		own--
+	}
 	switch {
 	case !firstClosed:
 		return said + h.closeTournament(ctx, dir, rows, i, "its first bead did not close")
 	case doubted: // the monthly question puts it to dk, with the bead's close reason (R69)
 		return said + h.closeTournament(ctx, dir, rows, i, "its first bead doubts "+measure+" as a measure; that goes to you in the monthly question")
-	case len(variants) < fewestVariants:
-		return said + h.closeTournament(ctx, dir, rows, i, fmt.Sprintf("its first bead named %d variants, and %d are needed", len(variants), fewestVariants))
+	case own < fewestVariants: // the follow-up health filed is none of the first bead's
+		return said + h.closeTournament(ctx, dir, rows, i, fmt.Sprintf("its first bead named %d variants, and %d are needed", own, fewestVariants))
 	}
 	rows[i].variants = variants
 	if err := writeTournaments(rows); err != nil {
