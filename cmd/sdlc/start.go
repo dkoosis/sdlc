@@ -167,7 +167,8 @@ func lock(name string, how int) (*os.File, error) {
 // and the pre-push review keeps its state by branch name (sdlc-v2y3.2);
 // prFor and beadPR still find the PR by the bead id. A name with an open
 // PR, or with none, is taken up if its branch is here, else made. A gh that
-// cannot answer ends the search at the name it reached.
+// cannot answer ends the search at the name it reached, as does the ninth
+// round: a gh that lists a done PR for every name must not hold the caller.
 func roundName(ctx context.Context, b bead) (string, bool) {
 	for n := 1; ; n++ {
 		name := branchName(b)
@@ -177,7 +178,7 @@ func roundName(ctx context.Context, b bead) (string, bool) {
 		var all []pr
 		err := ghJSON(ctx, &all, "pr", "list", "--state", "all", "--head", name, "--json", "number,state")
 		open := slices.ContainsFunc(all, func(p pr) bool { return p.State == prOpen })
-		if err != nil || open || len(all) == 0 {
+		if err != nil || open || len(all) == 0 || n == 9 {
 			_, err := command(ctx, "git", "rev-parse", "--verify", "-q", "refs/heads/"+name)
 			return name, err != nil
 		}
