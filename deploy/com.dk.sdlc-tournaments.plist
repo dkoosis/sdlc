@@ -17,6 +17,8 @@
 		<string>health</string>
 		<string>--tournaments</string>
 		<string>@HOME@/Projects/dk/mnemd</string>
+		<string>--tournaments</string>
+		<string>@HOME@/Projects/dk/sdlc</string>
 	</array>
 	<key>StartCalendarInterval</key>
 	<array>
