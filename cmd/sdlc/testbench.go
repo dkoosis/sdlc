@@ -264,7 +264,7 @@ func (h Health) judgeBench(ctx context.Context, dir string, e *bead, start time.
 			return 0, fmt.Errorf("%s cannot be checked out: %w", commit, err)
 		}
 		defer func() { _, _ = commandIn(ctx, dir, "git", "worktree", "remove", "--force", tree) }()
-		out, err := benchRun(ctx, dir, tb.command, h.BenchLimit, "STATE="+tree)
+		out, err := h.scoringRun(ctx, realDir(dir), dir, tb.command, false, start, "STATE="+tree)
 		if err != nil {
 			return 0, fmt.Errorf("it did not score %s: %w", commit, err)
 		}

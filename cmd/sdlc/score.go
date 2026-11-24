@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -93,13 +94,108 @@ func benchRun(ctx context.Context, tree, command string, limit time.Duration, en
 // scoreNumber is the last number in a test bench's output.
 var scoreNumber = regexp.MustCompile(`-?[0-9]+(\.[0-9]+)?`)
 
-// benchScore is the score a test bench prints in tree, with HELD=1 when held.
-func (h Health) benchScore(ctx context.Context, tree, command string, held bool) (float64, error) {
-	var env []string
+// errUncovered is why a scoring run of a test bench did not start: what one
+// run of it last spent is more than the week's tournament dollars have left.
+var errUncovered = errors.New("this week's tournament dollars do not cover a run of it")
+
+// spentFile is the file health names in BENCH_SPENT for one scoring run of a
+// test bench; a bench that spends model dollars adds each cost to it as it
+// is paid, so a run stopped at its limit has still said what it spent (R61).
+type spentFile struct {
+	mu   sync.Mutex
+	path string // "" when health named none: nothing is kept
+}
+
+func (f *spentFile) add(dollars float64) {
+	if f.path == "" || dollars <= 0 {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_ = os.WriteFile(f.path, []byte(strconv.FormatFloat(readSpent(f.path)+dollars, 'f', -1, 64)), 0o600)
+}
+
+// benchCostKey is the health state's key for what one scoring run of the
+// test bench command last spent in a repo, on the open cases or those held
+// back: the two may cost differently.
+func benchCostKey(command string, held bool) string {
+	if held {
+		return "bench spent held: " + command
+	}
+	return "bench spent: " + command
+}
+
+// benchCost is what one scoring run of the test bench command last spent in
+// repo, in dollars: 0 for a bench that spends none, or that has not yet
+// run. Such a bench is never held back: its first run is how its cost is
+// learned, and a bench that costs nothing must not wait on the week's dollars.
+func benchCost(repo, command string, held bool) float64 {
+	_, dollars := stateAt(readLines(healthState()), repo, benchCostKey(command, held))
+	cost, _ := strconv.ParseFloat(dollars, 64)
+	return cost
+}
+
+// left is what this week's tournament dollars have left at start.
+func (h Health) left(start time.Time) float64 { return h.Tournament - tournamentSpent(start) }
+
+// scoringRun runs repo's test bench command in tree to score it, with
+// HELD=1 when held, and is what it printed. What the bench says it spent
+// (BENCH_SPENT) is added to the week's tournament spend, failed or not, and
+// kept as what one such run costs. A run that figure says the week's amount
+// left does not cover does not start (errUncovered) (R63).
+func (h Health) scoringRun(ctx context.Context, repo, tree, command string, held bool, start time.Time, env ...string) (string, error) {
+	cost := benchCost(repo, command, held)
+	if cost > 0 && cost > h.left(start) {
+		return "", errUncovered
+	}
+	f, err := os.CreateTemp("", "bench-spent-")
+	if err != nil {
+		return "", err
+	}
+	_ = f.Close()
+	defer func() { _ = os.Remove(f.Name()) }()
 	if held {
 		env = append(env, "HELD=1")
 	}
-	out, err := benchRun(ctx, tree, command, h.BenchLimit, env...)
+	out, err := benchRun(ctx, tree, command, h.BenchLimit, append(env, "BENCH_SPENT="+f.Name())...)
+	spent := readSpent(f.Name())
+	if spent > 0 {
+		addTournamentSpent(start, spent)
+	}
+	if err == nil && spent != cost || spent > cost { // a run that failed early says too little of what one costs
+		_ = setStateAt(repo, benchCostKey(command, held), start, strconv.FormatFloat(spent, 'f', -1, 64))
+	}
+	return out, err
+}
+
+// uncovered is why the scoring a tournament still needs is not started: by
+// what a run of each bench last spent, it costs more than the week's
+// tournament dollars have left. The scoring is a run on the open cases and
+// one on those held back for each of entrants, the control and the
+// variants, on its own test bench, and at the most one on the open cases of
+// each other bench for each, since every variant may beat the control;
+// paid is what of that is paid for already. It is "" when the rest fits, as
+// it does for benches that spend none. never says the whole costs more than
+// a week's amount, so no later run can pay either.
+func (h Health) uncovered(repo, own string, entrants int, paid float64, others []string, start time.Time) (why string, never bool) {
+	each := benchCost(repo, own, false) + benchCost(repo, own, true)
+	for _, o := range others {
+		each += benchCost(repo, o, false)
+	}
+	all := float64(entrants) * each
+	need := all - paid
+	switch left := h.left(start); {
+	case all > h.Tournament:
+		return fmt.Sprintf("scoring it would cost about $%.2f, more than a week's $%.2f for tournaments", all, h.Tournament), true
+	case need > 0 && need > left:
+		return fmt.Sprintf("scoring it would cost about $%.2f, and $%.2f of this week's $%.2f for tournaments is left", need, max(left, 0), h.Tournament), false
+	}
+	return "", false
+}
+
+// benchScore is the score repo's test bench prints in tree, with HELD=1 when held.
+func (h Health) benchScore(ctx context.Context, repo, tree, command string, held bool, start time.Time) (float64, error) {
+	out, err := h.scoringRun(ctx, repo, tree, command, held, start)
 	if err != nil {
 		return 0, err
 	}
@@ -217,9 +313,52 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 	if err != nil {
 		return notScored("the test bench's paths cannot be read: " + err.Error())
 	}
+	// the week's dollars must cover the scoring before any of it is paid for
+	entrants := 1 // the control
+	for _, v := range r.variants {
+		if v.state == vBuilt {
+			entrants++
+		}
+	}
+	var rest []string
+	for j, o := range benches {
+		if j != at {
+			rest = append(rest, o.command)
+		}
+	}
+	// unpaid is the line when the scoring cannot be paid for, "" when it
+	// can: the tournament waits for a run that can pay, or is closed when a
+	// whole week's dollars could not, so it does not hold the repo's other
+	// measures back for good. paid says which of the control's two runs
+	// are paid for already.
+	unpaid := func(paid ...bool) string {
+		done := 0.0
+		for _, held := range paid {
+			done += benchCost(r.repo, b.command, held)
+		}
+		switch why, never := h.uncovered(r.repo, b.command, entrants, done, rest, start); {
+		case never:
+			return h.closeTournament(ctx, dir, rows, i, why)
+		case why != "":
+			return notScored(why + "; it waits for a run that can pay")
+		}
+		return ""
+	}
+	if line := unpaid(); line != "" {
+		return line
+	}
+	// a bench scored for the first time says what a run costs only as each
+	// of the control's runs ends, so the question is put again after each
 	var ctl scored
-	if ctl.plain, err = h.benchScore(ctx, control, b.command, false); err == nil {
-		ctl.held, err = h.benchScore(ctx, control, b.command, true)
+	if ctl.plain, err = h.benchScore(ctx, r.repo, control, b.command, false, start); err == nil {
+		if line := unpaid(false); line != "" {
+			return line
+		}
+		if ctl.held, err = h.benchScore(ctx, r.repo, control, b.command, true, start); err == nil {
+			if line := unpaid(false, true); line != "" {
+				return line
+			}
+		}
 	}
 	if err != nil {
 		return notScored("the control: " + err.Error())
@@ -264,8 +403,11 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 			s.why = vDropped
 			continue
 		}
-		if s.plain, err = h.benchScore(ctx, tree, b.command, false); err == nil {
-			s.held, err = h.benchScore(ctx, tree, b.command, true)
+		if s.plain, err = h.benchScore(ctx, r.repo, tree, b.command, false, start); err == nil {
+			s.held, err = h.benchScore(ctx, r.repo, tree, b.command, true, start)
+		}
+		if errors.Is(err, errUncovered) { // no variant loses for want of dollars
+			return notScored(letter(k) + ": " + err.Error() + "; it waits for a run that can pay")
 		}
 		if err != nil {
 			s.why = "unscored: " + err.Error()
@@ -278,7 +420,11 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 		if j == at {
 			continue
 		}
-		if v, err := h.benchScore(ctx, control, o.command, false); err == nil { // a bench the control cannot score guards nothing
+		v, err := h.benchScore(ctx, r.repo, control, o.command, false, start)
+		if errors.Is(err, errUncovered) { // no winner ships past a bench left unscored for want of dollars
+			return notScored(o.measure + ": " + err.Error() + "; it waits for a run that can pay")
+		}
+		if err == nil { // a bench the control cannot score guards nothing
 			others[j] = v
 		}
 	}
@@ -294,7 +440,10 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 			if !ok {
 				continue
 			}
-			got, err := h.benchScore(ctx, tree, o.command, false)
+			got, err := h.benchScore(ctx, r.repo, tree, o.command, false, start)
+			if errors.Is(err, errUncovered) {
+				return notScored(o.measure + ": " + err.Error() + "; it waits for a run that can pay")
+			}
 			if err != nil {
 				s.harm = fmt.Sprintf("%s was not scored: %v", o.measure, err)
 				break

@@ -442,6 +442,105 @@ func TestScenarioHealthScoresTournament(t *testing.T) {
 	})
 }
 
+// TestScenarioHealthCountsBenchSpend: what a test bench says it spent on a
+// scoring run (BENCH_SPENT) counts under --tournament-dollars with the
+// builders' (R63). A tournament whose scoring the week's amount left does
+// not cover is not scored and loses no variant, and a later run that can
+// pay scores it; one a whole week's amount could not score is closed; and
+// a bench known to cost that much gets no tournament started.
+func TestScenarioHealthCountsBenchSpend(t *testing.T) {
+	spent := func(w *world) float64 {
+		_, v := stateAt(readLines(w.dir+"/state/sdlc/health/state.tsv"), "tournaments", "spent")
+		f, _ := strconv.ParseFloat(v, 64)
+		return f
+	}
+	// spendWorld is scoreWorld with a bench that spends dollars a run
+	spendWorld := func(t *testing.T, dollars string) (*world, string, func(args ...string) string) {
+		t.Helper()
+		w, app, health := scoreWorld(t, "echo 0.74 > offer.held")
+		w.write("projects/dk/app/hook", `[ -n "$BENCH_SPENT" ] && echo `+dollars+` > "$BENCH_SPENT"`+"\n")
+		w.must(app, "git", "add", "-A")
+		w.must(app, "git", "commit", "-q", "-m", "a bench that spends")
+		w.must(app, "git", "push", "-q", "origin", "main")
+		return w, app, health
+	}
+	t.Run("scoring waits for dollars", func(t *testing.T) {
+		w, app, health := spendWorld(t, "5")
+		// the first bead and three builders cost $4; the control's two runs
+		// say a run costs $5, and the six still to pay do not fit $26
+		out := health("--tournament-dollars", "40")
+		epics := tournamentEpics(t, w, app)
+		if len(epics) != 1 {
+			t.Fatalf("want one tournament, got %v:\n%s", epics, out)
+		}
+		epic := epics[0].ID
+		wait := "dk/app: North Star: tournament " + epic + " not scored: scoring it would cost about $30.00, and $26.00 of this week's $40.00 for tournaments is left; it waits for a run that can pay.\n"
+		if !strings.Contains(out, wait) || spent(w) != 14 {
+			t.Errorf("no line %q, or the week's spend is %v, not 14:\n%s", wait, spent(w), out)
+		}
+		// the next run knows the cost of all eight before it pays for any
+		wait = strings.Replace(wait, "$30.00", "$40.00", 1)
+		if out := health("--tournament-dollars", "40"); !strings.Contains(out, wait) || spent(w) != 14 {
+			t.Errorf("no line %q, or the week's spend is %v, not 14:\n%s", wait, spent(w), out)
+		}
+		for title, b := range variantsOf(t, w, app, epic) {
+			if b.Status == statusClosed || w.must(app, "git", "branch", "--list", branchName(b)) == "" {
+				t.Errorf("%s lost for want of dollars: %+v", title, b)
+			}
+		}
+		// with dollars enough it is scored: eight runs on its bench, and the
+		// control and the variant that beat it on the other
+		out = health("--tournament-dollars", "200")
+		if !strings.Contains(out, "tournament "+epic+" on offer precision: ") || !strings.Contains(out, " won, 0.74 against the control's 0.66; shipped ") || spent(w) != 64 {
+			t.Errorf("not scored once the dollars cover it, or the week's spend is %v, not 64:\n%s", spent(w), out)
+		}
+	})
+	t.Run("no week can pay", func(t *testing.T) {
+		w, app, health := spendWorld(t, "10")
+		out := health()
+		epics := tournamentEpics(t, w, app)
+		if len(epics) != 1 {
+			t.Fatalf("want one tournament, got %v:\n%s", epics, out)
+		}
+		closed := "dk/app: North Star: tournament " + epics[0].ID + " closed: scoring it would cost about $80.00, more than a week's $75.00 for tournaments.\n"
+		if !strings.Contains(out, closed) || epics[0].Status != statusClosed || spent(w) != 24 {
+			t.Errorf("no line %q, its epic is %s, or the week's spend is %v, not 24:\n%s", closed, epics[0].Status, spent(w), out)
+		}
+	})
+	// a variant whose runs cost six times the control's runs the week dry
+	// part-way: no variant is scored, lost or deleted for that
+	t.Run("a run part-way is not covered", func(t *testing.T) {
+		w, app, health := spendWorld(t, "5")
+		w.write("variant-1.sh", `echo '[ -n "$BENCH_SPENT" ] && echo 30 > "$BENCH_SPENT"' > hook; echo 0.74 > offer.held`)
+		out := health("--tournament-dollars", "100")
+		epics := tournamentEpics(t, w, app)
+		if len(epics) != 1 {
+			t.Fatalf("want one tournament, got %v:\n%s", epics, out)
+		}
+		epic := epics[0].ID
+		if !regexp.MustCompile(`tournament ` + epic + ` not scored: [^\n]*: this week's tournament dollars do not cover a run of it; it waits for a run that can pay\.\n`).MatchString(out) {
+			t.Errorf("no line saying a run was not covered:\n%s", out)
+		}
+		if c := epicComments(t, w, app, epic); len(c) != 0 {
+			t.Errorf("a measurement was written: %q", c)
+		}
+		for title, b := range variantsOf(t, w, app, epic) {
+			if b.Status == statusClosed || w.must(app, "git", "branch", "--list", branchName(b)) == "" {
+				t.Errorf("%s lost for want of dollars: %+v", title, b)
+			}
+		}
+	})
+	t.Run("no start", func(t *testing.T) {
+		w, app, _, health := tournamentWorld(t)
+		at := time.Now().UTC().Format(time.RFC3339)
+		w.write("state/sdlc/health/state.tsv", app+"\t"+benchCostKey("sh bench.sh", false)+"\t"+at+"\t10\n"+app+"\t"+benchCostKey("sh bench.sh", true)+"\t"+at+"\t10\n")
+		want := "dk/app: North Star: no tournament on offer precision: scoring it would cost about $80.00, more than a week's $75.00 for tournaments.\n"
+		if out := health(); !strings.Contains(out, want) || len(tournamentEpics(t, w, app)) != 0 {
+			t.Errorf("no line %q, or a tournament started:\n%s", want, out)
+		}
+	})
+}
+
 // TestScenarioHealthNearMiss: when the control wins and a variant beat it
 // held back but pushed another bench the wrong way, its branch is kept and
 // its row says why; the next tournament on the measure holds a variant
