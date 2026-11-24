@@ -73,6 +73,11 @@ func (h Health) northStar(ctx context.Context, out io.Writer, start time.Time) {
 		}
 		unbenched := unbenchedWorst(worse)
 		h.say(out, start, dir, line)
+		if len(now) > 0 {
+			for _, said := range progressLines(ctx, dir, now, ledger[realDir(dir)], start) {
+				h.say(out, start, dir, said)
+			}
+		}
 		if hasReadings(dir) {
 			for _, said := range h.bets(ctx, dir, now, ledger[realDir(dir)], start) {
 				h.say(out, start, dir, said)
