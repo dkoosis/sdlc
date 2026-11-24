@@ -41,12 +41,14 @@ func moveOf(e *bead, now, earlier []ledgerReading) epicMove {
 		}
 		// a name under the same measure as the one before drops that measure
 		name := r.name
-		if group, rest, ok := strings.Cut(r.name, ": "); ok {
-			if group == last {
-				name = rest
-			}
-			last = group
+		group, rest, ok := strings.Cut(r.name, ": ")
+		if ok && group == last {
+			name = rest
 		}
+		if !ok {
+			group = ""
+		}
+		last = group
 		var then ledgerReading
 		found := false
 		for _, k := range earlier {
