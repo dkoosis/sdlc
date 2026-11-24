@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -124,6 +125,7 @@ type repoWeek struct {
 	lines               int            // code lines changed, bots' commits left out
 	pkgs                map[string]int // Go package dir → lines changed in it
 	tested, built       map[string]bool
+	changed             map[string][]string // Go package dir → Test funcs the week added or edited there
 	goRepo, beads       bool
 }
 
@@ -465,7 +467,7 @@ func (h Health) repos() (repos []string, skipped [][2]string) {
 
 // week reads what dir's main did in the window, or why the repo is skipped.
 func (h Health) week(ctx context.Context, dir string) (repoWeek, string) {
-	wk := repoWeek{dir: dir, name: filepath.Base(dir), pkgs: map[string]int{}, tested: map[string]bool{}, built: map[string]bool{}}
+	wk := repoWeek{dir: dir, name: filepath.Base(dir), pkgs: map[string]int{}, tested: map[string]bool{}, built: map[string]bool{}, changed: map[string][]string{}}
 	if _, err := commandIn(ctx, dir, "git", "remote", "get-url", "origin"); err == nil {
 		_, _ = h.fetch(ctx, dir) // a stale main is read as it is
 	}
@@ -502,6 +504,8 @@ func (h Health) week(ctx context.Context, dir string) (repoWeek, string) {
 			wk.pkgs[filepath.Dir(p)] += added + deleted
 		}
 	}
+	patch, _ := commandIn(ctx, dir, "git", "log", wk.ref, "--since="+strconv.Itoa(h.Days)+".days", "--no-merges", "-p", "-U0", "--format=", "--", "*_test.go")
+	wk.changed = weekTests(patch)
 	files, err := commandIn(ctx, dir, "git", "ls-tree", "-r", "--name-only", wk.ref)
 	if err != nil {
 		return wk, "git ls-tree failed: " + err.Error()
@@ -527,6 +531,41 @@ func (h Health) week(ctx context.Context, dir string) (repoWeek, string) {
 		return wk, fmt.Sprintf("no beads to file findings in (%d code lines changed)", wk.lines)
 	}
 	return wk, ""
+}
+
+// weekTests reads a -U0 patch of _test.go files for the Test funcs it adds
+// or edits: a "+func TestX(" line, or a hunk whose header names TestX as the
+// func it sits in. Each is listed under its package dir, sorted.
+func weekTests(patch string) map[string][]string {
+	set := map[string]map[string]bool{}
+	dir := ""
+	for l := range strings.SplitSeq(patch, "\n") {
+		var rest string
+		switch {
+		case strings.HasPrefix(l, "+++ b/"):
+			dir = filepath.Dir(strings.TrimPrefix(l, "+++ b/"))
+			continue
+		case strings.HasPrefix(l, "+func "):
+			rest = l[len("+func "):]
+		case strings.HasPrefix(l, "@@"):
+			_, h, _ := strings.Cut(strings.TrimPrefix(l, "@@"), "@@")
+			rest = strings.TrimSpace(h)
+			rest = strings.TrimPrefix(rest, "func ")
+		default:
+			continue
+		}
+		if name, _, ok := strings.Cut(rest, "("); ok && strings.HasPrefix(name, "Test") && name != "TestMain" && dir != "" {
+			if set[dir] == nil {
+				set[dir] = map[string]bool{}
+			}
+			set[dir][name] = true
+		}
+	}
+	out := map[string][]string{}
+	for d, names := range set {
+		out[d] = slices.Sorted(maps.Keys(names))
+	}
+	return out
 }
 
 // goPackage reports whether the go tool builds dir: it skips a directory
@@ -555,8 +594,10 @@ func newPath(p string) string {
 	return p
 }
 
-// reviews is what runs in wk each week: test-altitude and test-effectiveness
-// on the three most-changed packages with tests, and pass 1 of the bug audit
+// reviews is what runs in wk each week: test-effectiveness on the three
+// most-changed packages with tests, test-altitude on those among them with
+// Test funcs the week added or edited, and only on those funcs (the whole
+// package outruns the review's cap), and pass 1 of the bug audit
 // on the auditPkgs most-changed packages that still have code.
 func (h Health) reviews(wk repoWeek) []healthReview {
 	pkgs := make([]string, 0, len(wk.pkgs))
@@ -564,10 +605,13 @@ func (h Health) reviews(wk repoWeek) []healthReview {
 		pkgs = append(pkgs, p)
 	}
 	slices.SortFunc(pkgs, func(a, b string) int { return cmp.Or(cmp.Compare(wk.pkgs[b], wk.pkgs[a]), strings.Compare(a, b)) })
-	var tested, built []string
+	var tested, built, altitude []string
 	for _, p := range pkgs {
 		if wk.tested[p] && len(tested) < 3 {
 			tested = append(tested, "./"+p)
+			if t := wk.changed[p]; len(t) > 0 { // test-altitude reads only the tests the week touched
+				altitude = append(altitude, "./"+p+` with TEST_ALTITUDE_TESTS="`+strings.Join(t, " ")+`" set`)
+			}
 		}
 		if wk.built[p] && len(built) < auditPkgs {
 			built = append(built, "./"+p)
@@ -575,8 +619,10 @@ func (h Health) reviews(wk repoWeek) []healthReview {
 	}
 	var rs []healthReview
 	if len(tested) > 0 {
-		rs = append(rs, healthReview{"test-altitude", "linters/test-altitude.md", strings.Join(tested, " "), tested},
-			healthReview{"test-effectiveness", "linters/test-effectiveness.md", strings.Join(tested, " "), tested})
+		if len(altitude) > 0 {
+			rs = append(rs, healthReview{"test-altitude", "linters/test-altitude.md", strings.Join(altitude, "; "), tested})
+		}
+		rs = append(rs, healthReview{"test-effectiveness", "linters/test-effectiveness.md", strings.Join(tested, " "), tested})
 	}
 	if len(built) > 0 {
 		rs = append(rs, healthReview{"bug-audit pass 1", "agents/pass1-correctness.md", strings.Join(built, " "), built})
