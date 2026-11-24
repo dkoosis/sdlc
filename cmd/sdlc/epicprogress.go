@@ -32,11 +32,20 @@ func moveOf(e *bead, now, earlier []ledgerReading) epicMove {
 	line := strings.ToLower(m[1])
 	created, _ := time.Parse(time.RFC3339, e.CreatedAt)
 	start := runDay(created)
+	last := ""
 	for _, r := range measuresOf(now) {
 		base, _, _ := strings.Cut(r.name, ":")
 		base, _, _ = strings.Cut(base, " (")
 		if !strings.Contains(line, strings.ToLower(base)) {
 			continue
+		}
+		// a name under the same measure as the one before drops that measure
+		name := r.name
+		if group, rest, ok := strings.Cut(r.name, ": "); ok {
+			if group == last {
+				name = rest
+			}
+			last = group
 		}
 		var then ledgerReading
 		found := false
@@ -49,9 +58,9 @@ func moveOf(e *bead, now, earlier []ledgerReading) epicMove {
 		b, okB := figure(r.value)
 		switch {
 		case !found || !okA:
-			em.parts = append(em.parts, r.name+": no reading when it started")
+			em.parts = append(em.parts, name+": no reading when it started")
 		case !okB:
-			em.parts = append(em.parts, r.name+": not read now")
+			em.parts = append(em.parts, name+": not read now")
 		default:
 			way := "held"
 			if by := against(r.direction, a, b); by < 0 {
@@ -59,7 +68,7 @@ func moveOf(e *bead, now, earlier []ledgerReading) epicMove {
 			} else if by > 0 {
 				way = "against its way"
 			}
-			em.parts = append(em.parts, fmt.Sprintf("%s %s to %s, %s", r.name, then.value, r.value, way))
+			em.parts = append(em.parts, fmt.Sprintf("%s %s to %s, %s", name, then.value, r.value, way))
 		}
 	}
 	return em
@@ -98,14 +107,28 @@ func progressLines(ctx context.Context, dir string, now, earlier []ledgerReading
 		return append(lines, "North Star: merged PRs not read, so their epics' progress is not counted: "+err.Error()+".")
 	}
 	byID, of := indexBeads(all), epicOf(all)
-	churn := 0
+	// a PR counts when a bead it closes has an epic, or is one; churn when
+	// one of those epics moved nothing
+	churn, counted := 0, 0
 	for ip := range prs {
+		var epics []string
 		for _, id := range closes(prs[ip].Body) {
-			if p, ok := of[id]; ok && !moveOf(new(byID[p]), now, earlier).moved {
+			if p, ok := of[id]; ok {
+				epics = append(epics, p)
+			} else if byID[id].Type == typeEpic {
+				epics = append(epics, id)
+			}
+		}
+		if len(epics) == 0 {
+			continue
+		}
+		counted++
+		for _, p := range epics {
+			if !moveOf(new(byID[p]), now, earlier).moved {
 				churn++
 				break
 			}
 		}
 	}
-	return append(lines, fmt.Sprintf("North Star: %d of %d PRs merged in the last 7 days went to epics that moved no measure.", churn, len(prs)))
+	return append(lines, fmt.Sprintf("North Star: %d of %d PRs merged in the last 7 days went to epics that moved no measure.", churn, counted))
 }

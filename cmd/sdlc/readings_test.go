@@ -230,9 +230,9 @@ func TestScenarioHealthEpicProgress(t *testing.T) {
 	w.must(w.dir, "mkdir", "-p", root+"/dk")
 	w.must(w.dir, "cp", "-R", w.work, dir)
 	w.write("projects/dk/app/Makefile", "northstar-readings:\n\t@cat readings\n")
-	w.write("projects/dk/app/readings", starLine("rework (%)", "10", "down", "")+starLine("cost", "4", "down", "")+starLine("lead time for changes (hours)", "2", "down", ""))
+	w.write("projects/dk/app/readings", starLine("rework (%)", "10", "down", "")+starLine("dk's attention: minutes per closed bead", "4.1", "down", "")+starLine("dk's attention: replies that only confirmed (%)", "3", "down", "")+starLine("cost", "4", "down", "")+starLine("lead time for changes (hours)", "2", "down", ""))
 	var ledger strings.Builder
-	for _, r := range [][3]string{{"9", "rework (%)", "20"}, {"40", "rework (%)", "50"}, {"9", "cost", "3"}} {
+	for _, r := range [][3]string{{"9", "rework (%)", "20"}, {"40", "rework (%)", "50"}, {"9", "cost", "3"}, {"9", "dk's attention: minutes per closed bead", "6.2"}, {"9", "dk's attention: replies that only confirmed (%)", "3"}} {
 		ago, _ := strconv.Atoi(r[0])
 		ledger.WriteString(days(ago) + "\t" + dir + "\t" + strings.TrimSuffix(starLine(r[1], r[2], "down", days(ago)), "\n") + "\n")
 	}
@@ -245,16 +245,16 @@ func TestScenarioHealthEpicProgress(t *testing.T) {
 		return id, kid
 	}
 	rework, reworkKid := epic("Fewer fixes", "## Goal\n\nx\n\nNorth Star measure: rework, and lead time for changes")
-	cost, costKid := epic("Cheaper builds", "## Goal\n\nx\n\nNorth Star measure: cost")
+	cost, costKid := epic("Cheaper builds", "## Goal\n\nx\n\nNorth Star measure: dk's attention, and cost")
 	none, _ := epic("No measure", "## Goal\n\nx")
-	w.write("gh/pr-list-merged", `[{"number":3,"body":"Closes: `+reworkKid+`"},{"number":2,"body":"Closes: `+costKid+`"},{"number":1,"body":"Closes: none"}]`)
+	w.write("gh/pr-list-merged", `[{"number":3,"body":"Closes: `+reworkKid+`"},{"number":2,"body":"Closes: `+costKid+`"},{"number":1,"body":"Closes: none"},{"number":4,"body":"Closes: `+none+`"}]`)
 	out, err := w.run(w.work, "", sdlcBin, "health", "--root", root, "--go-releases", releases.URL)
 	if err != nil {
 		t.Fatalf("sdlc health: %v\n%s", err, out)
 	}
 	for _, want := range []string{
 		"dk/app: North Star: " + rework + " closed, named rework (%) 20 to 10, its way; lead time for changes (hours): no reading when it started.\n",
-		"dk/app: North Star: " + cost + " closed, named cost 3 to 4, against its way.\n",
+		"dk/app: North Star: " + cost + " closed, named dk's attention: minutes per closed bead 6.2 to 4.1, its way; replies that only confirmed (%) 3 to 3, held; cost 3 to 4, against its way.\n",
 		"dk/app: North Star: " + none + " closed, names no measure health reads.\n",
 		"dk/app: North Star: 1 of 3 PRs merged in the last 7 days went to epics that moved no measure.\n",
 	} {
