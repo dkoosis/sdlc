@@ -122,8 +122,8 @@ func TestOutcomesNorthStar(t *testing.T) {
 	}
 	ms := []merge{merged(1, 2), merged(5, 6), merged(9, 1), merged(40, 100)}
 	got = starLines(deliveryMeasure(ms, ledger, now), valueMeasure(ss, closed, ledger, now), asksMeasure(ss, ledger, now))
-	want = "North Star, deployment frequency and lead time for changes: 3 PRs merged to main (0.7 a week) in the last 30 days, 2.0 hours from first commit to merge, the median of 3; about 30 days before, 0.2 PRs merged a week (sdlc health, 2026-09-24)\n" +
-		"North Star, dk's attention and cost: 2 beads closed in 1.0 session hours, 2.00 an hour, 8.5 of dk's minutes a closed bead in the last 30 days; about 30 days before, $2.00 a closed bead (sdlc health, 2026-09-24)\n" +
+	want = "North Star, deployment frequency and lead time for changes: 3 PRs merged to main (0.7 a week) in the last 30 days, 2.0 hours from first commit to merge, the median of 3; guardrail: 2 PRs merged in the last 7 days, over twice the 0.3 a week of the 21 days before; about 30 days before, deployment frequency 0.2 (sdlc health, 2026-09-24)\n" +
+		"North Star, dk's attention and cost: 2 beads closed in 1.0 session hours, 2.00 an hour, 8.5 of dk's minutes a closed bead (p90 0.0) in the last 30 days; about 30 days before, $2.00 a closed bead at list price (sdlc health, 2026-09-24)\n" +
 		"North Star, dk's attention: replies that only confirmed: 1 of 3 replies only confirmed a recommendation (33%) in the last 30 days; about 30 days before, 14% (sdlc health, 2026-09-24)\n"
 	if got != want {
 		t.Errorf("starLines with kept readings =\n%s\nwant\n%s", got, want)
@@ -136,6 +136,42 @@ func TestOutcomesNorthStar(t *testing.T) {
 	}
 	if got := reworkMeasure(prs[2:3], nil, now); got.none != "no PR merged in the last 60 days" {
 		t.Errorf("rework with no PR in 60 days = %+v, want no data", got)
+	}
+	// Deployment frequency is a flat guardrail with no test bench. Twelve
+	// PRs, three a week: no sharp change. sweep.go is in 8 of 12 PRs, a
+	// hotspot; SPEC.md and a test file, in all 12, are not.
+	steady := make([]merge, 0, 12)
+	for i := range 12 {
+		g := merged(1+i*2, 1)
+		for _, p := range []string{"SPEC.md", "cmd/sdlc/a_test.go", "cmd/sdlc/sweep.go"}[:2+min(1, max(0, 8-i))] {
+			g.Files.Nodes = append(g.Files.Nodes, struct {
+				Path string `json:"path"`
+			}{p})
+		}
+		steady = append(steady, g)
+	}
+	d := deliveryMeasure(steady, nil, now)
+	if r := d.readings[0]; r.direction != "flat" || r.bench != "" || r.value != "1 flags, 2.8 PRs merged a week" {
+		t.Errorf("deployment frequency reading = %+v, want flat, no bench, 1 flag", r)
+	}
+	if !strings.HasSuffix(d.now, "; guardrail: cmd/sdlc/sweep.go changed by 8 of 12 merged PRs (66%), more than a quarter") {
+		t.Errorf("hotspot: %q", d.now)
+	}
+	if d := deliveryMeasure(steady[1:], nil, now); !strings.HasSuffix(d.now, "; guardrail: no sharp change, no file in more than a quarter of merged PRs") {
+		t.Errorf("no flag: %q", d.now)
+	}
+	if d := deliveryMeasure(steady[3:], nil, now); !strings.Contains(d.now, "; guardrail: 0 PRs merged in the last 7 days, under half the 3.0 a week of the 21 days before") {
+		t.Errorf("a quiet week: %q", d.now)
+	}
+	// dk's 17 minutes in the session 2 days back go to the two beads closed
+	// while it ran, 8.5 each; the bead closed 3 days back, in no session of
+	// his, has none. The p90 is of all three.
+	inSession := []bead{{ID: "x-1", ClosedAt: ago(2).Add(10 * time.Minute).Format(time.RFC3339)}, {ID: "x-2", ClosedAt: ago(2).Add(50 * time.Minute).Format(time.RFC3339)}, {ID: "x-3", ClosedAt: ago(3).Format(time.RFC3339)}}
+	if got := valueMeasure(ss, inSession, nil, now).now; !strings.Contains(got, "5.7 of dk's minutes a closed bead (p90 8.5)") {
+		t.Errorf("p90: %q", got)
+	}
+	if got := costliest(ss, inSession, now); got != "North Star, dk's costliest beads in the last 7 days: x-1 8.5 minutes, x-2 8.5\n" {
+		t.Errorf("costliest = %q", got)
 	}
 }
 

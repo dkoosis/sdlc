@@ -1,8 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -204,7 +206,7 @@ func window(at, now time.Time) int {
 func lastMonth(at, now time.Time) bool { return window(at, now) == 0 }
 
 // valueMeasure is beads closed per session hour, dk's minutes (dkMinutes)
-// and notional dollars per closed bead in the 30 days before now, over the
+// and list-price dollars per closed bead in the 30 days before now, over the
 // sessions in s, subagents with them, and the beads in closed, beside the
 // readings sdlc health kept in earlier about 30 days before (monthAgo). A
 // gap counts if the line that ends it is in the window, a reply's tokens if the reply is, a bead if its
@@ -214,9 +216,9 @@ func lastMonth(at, now time.Time) bool { return window(at, now) == 0 }
 func valueMeasure(s sessions, closed []bead, earlier []ledgerReading, now time.Time) measure {
 	m := measure{name: "dk's attention and cost", readings: [3]starReading{
 		{name: "dk's attention: minutes per closed bead", why: "no closed bead in the last 30 days", direction: dirDown, source: "Claude Code transcripts and bd closed beads"},
-		{name: "cost", why: "no notional dollar or closed bead in the last 30 days", direction: dirDown, source: "Claude Code transcripts and bd closed beads", bench: "bin/sdlc cost-bench"},
+		{name: "cost", why: "no list-price dollar or closed bead in the last 30 days", direction: dirDown, source: "Claude Code transcripts priced at API list rates, not dk's bill, and bd closed beads", bench: "bin/sdlc cost-bench"},
 	}}
-	m.monthAgo(earlier, now, "%s of dk's minutes a closed bead", "$%s a closed bead")
+	m.monthAgo(earlier, now, "%s of dk's minutes a closed bead", "$%s a closed bead at list price")
 	var hours, dollars float64
 	var beads int
 	var noDollars, unpriced []string
@@ -262,9 +264,10 @@ func valueMeasure(s sessions, closed []bead, earlier []ledgerReading, now time.T
 		if beads > 0 {
 			m.readings[0].value = fmt.Sprintf("%.1f", dkMinutes(s, now)/float64(beads))
 			m.now += ", " + m.readings[0].value + " of dk's minutes a closed bead"
+			m.now += fmt.Sprintf(" (p90 %.1f)", p90(slices.Collect(maps.Values(beadMinutes(s, closed, now)))))
 		}
 		if len(noDollars) == 0 && dollars > 0 {
-			m.now += fmt.Sprintf(", and %.3f a notional dollar ($%.2f notional", float64(beads)/dollars, dollars)
+			m.now += fmt.Sprintf(", and %.3f a list-price dollar ($%.2f at API list price, not dk's bill", float64(beads)/dollars, dollars)
 			if beads > 0 {
 				each := fmt.Sprintf("%.2f", dollars/float64(beads))
 				m.now += ", $" + each + " a closed bead"
@@ -298,36 +301,113 @@ func valueMeasure(s sessions, closed []bead, earlier []ledgerReading, now time.T
 const replyCap = 10 * time.Minute
 
 // dkMinutes is dk's minutes in the 30 days before now over the sessions in
-// s he was in: for each reply of his, the time since Claude's last reply
-// before it or his own reply after that, at most replyCap. A reply with none before it, a session's
-// first prompt, counts nothing; agent time is cost, not this.
+// s he was in (sessionMinutes).
 func dkMinutes(s sessions, now time.Time) float64 {
 	var spent time.Duration
+	for i := range s.ts {
+		if s.withDK(i) {
+			spent += sessionMinutes(&s.ts[i], now)
+		}
+	}
+	return spent.Minutes()
+}
+
+// sessionMinutes is dk's time in the 30 days before now in session t: for
+// each reply of his, the time since Claude's last reply before it or his
+// own reply after that, at most replyCap. A reply with none before it, a
+// session's first prompt, counts nothing; agent time is cost, not this.
+func sessionMinutes(t *transcript, now time.Time) time.Duration {
+	var spent time.Duration
+	said := make([]time.Time, 0, len(t.replies))
+	for _, r := range t.replies {
+		said = append(said, r.at)
+	}
+	slices.SortFunc(said, time.Time.Compare)
+	his := make([]time.Time, 0, len(t.answers))
+	for _, a := range t.answers {
+		his = append(his, a.at)
+	}
+	slices.SortFunc(his, time.Time.Compare)
+	var prev time.Time // dk's reply before this one: a wait is counted once
+	for _, at := range his {
+		j, _ := slices.BinarySearchFunc(said, at, time.Time.Compare)
+		if j > 0 && lastMonth(at, now) {
+			spent += min(at.Sub(later(said[j-1], prev)), replyCap)
+		}
+		prev = at
+	}
+	return spent
+}
+
+// beadMinutes is dk's minutes for each bead in closed that closed in the 30 days
+// before now, by id: each session of his split evenly among the beads
+// closed while it ran, between two of its lines at most gapLimit apart; 0
+// for a bead closed in none.
+func beadMinutes(s sessions, closed []bead, now time.Time) map[string]float64 {
+	out := map[string]float64{}
+	at := map[string]time.Time{}
+	for i := range closed {
+		if c, err := time.Parse(time.RFC3339, closed[i].ClosedAt); err == nil && lastMonth(c, now) {
+			out[closed[i].ID], at[closed[i].ID] = 0, c
+		}
+	}
 	for i := range s.ts {
 		t := &s.ts[i]
 		if !s.withDK(i) {
 			continue
 		}
-		said := make([]time.Time, 0, len(t.replies))
-		for _, r := range t.replies {
-			said = append(said, r.at)
-		}
-		slices.SortFunc(said, time.Time.Compare)
-		his := make([]time.Time, 0, len(t.answers))
-		for _, a := range t.answers {
-			his = append(his, a.at)
-		}
-		slices.SortFunc(his, time.Time.Compare)
-		var prev time.Time // dk's reply before this one: a wait is counted once
-		for _, at := range his {
-			j, _ := slices.BinarySearchFunc(said, at, time.Time.Compare)
-			if j > 0 && lastMonth(at, now) {
-				spent += min(at.Sub(later(said[j-1], prev)), replyCap)
+		times := slices.SortedFunc(slices.Values(t.times), time.Time.Compare)
+		var in []string
+		for id, c := range at {
+			if j, found := slices.BinarySearchFunc(times, c, time.Time.Compare); found || j > 0 && j < len(times) && times[j].Sub(times[j-1]) <= gapLimit {
+				in = append(in, id)
 			}
-			prev = at
+		}
+		if len(in) == 0 {
+			continue
+		}
+		share := sessionMinutes(t, now).Minutes() / float64(len(in))
+		for _, id := range in {
+			out[id] += share
 		}
 	}
-	return spent.Minutes()
+	return out
+}
+
+// p90 is the 90th percentile of vs by nearest rank; 0 for none.
+func p90(vs []float64) float64 {
+	if len(vs) == 0 {
+		return 0
+	}
+	vs = slices.Sorted(slices.Values(vs))
+	return vs[(len(vs)*9+9)/10-1]
+}
+
+// costliest is the line naming the three beads in closed that closed in the 7
+// days before now that took the most of dk's minutes (beadMinutes), each
+// with its minutes; "" when none took any.
+func costliest(s sessions, closed []bead, now time.Time) string {
+	per := beadMinutes(s, closed, now)
+	var ids []string
+	for i := range closed {
+		b := &closed[i]
+		if c, err := time.Parse(time.RFC3339, b.ClosedAt); err == nil && now.Sub(c) < 7*24*time.Hour && per[b.ID] > 0 {
+			ids = append(ids, b.ID)
+		}
+	}
+	slices.SortFunc(ids, func(a, b string) int { return cmp.Or(cmp.Compare(per[b], per[a]), strings.Compare(a, b)) })
+	if len(ids) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, 3)
+	for i, id := range ids[:min(3, len(ids))] {
+		unit := ""
+		if i == 0 {
+			unit = " minutes"
+		}
+		parts = append(parts, fmt.Sprintf("%s %.1f%s", id, per[id], unit))
+	}
+	return "North Star, dk's costliest beads in the last 7 days: " + strings.Join(parts, ", ") + "\n"
 }
 
 // later is the later of a and b.
@@ -411,7 +491,8 @@ func reworkMeasure(prs []pr, rework map[int]string, now time.Time) measure {
 	return m
 }
 
-// merge is a PR merged to main: when, and its first commit's author date.
+// merge is a PR merged to main: when, its first commit's author date and
+// the files it changed.
 type merge struct {
 	MergedAt time.Time `json:"mergedAt"`
 	Commits  struct {
@@ -421,63 +502,124 @@ type merge struct {
 			} `json:"commit"`
 		} `json:"nodes"`
 	} `json:"commits"`
+	Files struct {
+		Nodes []struct {
+			Path string `json:"path"`
+		} `json:"nodes"`
+	} `json:"files"`
 }
 
 // merges is each PR merged to main in the 30 days before now, with its
-// first commit: one GraphQL search, as gh pr list --json commits asks
-// GitHub for more nodes than it allows.
+// first commit and its files: one GraphQL search, as gh pr list --json
+// commits asks GitHub for more nodes than it allows.
 func merges(ctx context.Context, now time.Time) ([]merge, error) {
 	q := "repo:{owner}/{repo} is:pr is:merged base:" + branchMain + " merged:>=" + now.AddDate(0, 0, -30).UTC().Format(time.DateOnly)
-	return searchPRs[merge](ctx, q, "mergedAt commits(first: 1) { nodes { commit { authoredDate } } }")
+	return searchPRs[merge](ctx, q, "mergedAt commits(first: 1) { nodes { commit { authoredDate } } } files(first: 100) { nodes { path } }")
 }
 
 // deliveryMeasure is DORA's deployment frequency, PRs merged to main a
 // week, and lead time for changes, the median hours from a PR's first
 // commit to its merge, over ms merged in the 30 days before now, beside the
 // readings sdlc health kept in earlier about 30 days before (monthAgo). A
-// merge is our deploy: the next session installs it.
+// merge is our deploy: the next session installs it. Deployment frequency
+// is a guardrail, held flat: its reading's value starts with the count of
+// its flags (guardrail), so health ranks it only when one is raised or
+// cleared, and it has no test bench.
 func deliveryMeasure(ms []merge, earlier []ledgerReading, now time.Time) measure {
 	m := measure{name: "deployment frequency and lead time for changes", readings: [3]starReading{
-		{name: "deployment frequency", direction: "up", source: "gh merged PRs", bench: "THROUGHPUT=1 bin/sdlc cost-bench"},
+		{name: "deployment frequency", direction: dirFlat, source: "gh merged PRs and their files"},
 		{name: "lead time for changes (hours)", direction: dirDown, source: "gh merged PRs and their first commits"},
 	}}
-	m.monthAgo(earlier, now, "%s PRs merged a week", "%s hours lead time")
+	m.monthAgo(earlier, now, "deployment frequency %s", "%s hours lead time")
 	var leads []float64
-	n := 0
+	var recent []merge
 	for i := range ms {
 		g := &ms[i]
 		if !lastMonth(g.MergedAt, now) {
 			continue
 		}
-		n++
+		recent = append(recent, *g)
 		if c := g.Commits.Nodes; len(c) > 0 {
 			leads = append(leads, g.MergedAt.Sub(c[0].Commit.Authored).Hours())
 		}
 	}
+	n := len(recent)
 	if n == 0 {
 		m.none = "no PR merged to main in the last 30 days"
 		return m
 	}
-	m.readings[0].value = fmt.Sprintf("%.1f", float64(n)*7/30)
-	m.now = fmt.Sprintf("%d PRs merged to main (%s a week) in the last 30 days", n, m.readings[0].value)
+	rate := fmt.Sprintf("%.1f", float64(n)*7/30)
+	flags := guardrail(recent, now)
+	m.readings[0].value = fmt.Sprintf("%d flags, %s PRs merged a week", len(flags), rate)
+	m.now = fmt.Sprintf("%d PRs merged to main (%s a week) in the last 30 days", n, rate)
 	if len(leads) == 0 {
 		m.readings[1].why = "no merged PR has a commit"
-		return m
+	} else {
+		slices.Sort(leads)
+		median := (leads[(len(leads)-1)/2] + leads[len(leads)/2]) / 2
+		m.readings[1].value = fmt.Sprintf("%.1f", median)
+		m.now += fmt.Sprintf(", %s hours from first commit to merge, the median of %d", m.readings[1].value, len(leads))
 	}
-	slices.Sort(leads)
-	median := (leads[(len(leads)-1)/2] + leads[len(leads)/2]) / 2
-	m.readings[1].value = fmt.Sprintf("%.1f", median)
-	m.now += fmt.Sprintf(", %s hours from first commit to merge, the median of %d", m.readings[1].value, len(leads))
+	if len(flags) == 0 {
+		flags = []string{"no sharp change, no file in more than a quarter of merged PRs"}
+	}
+	m.now += "; guardrail: " + strings.Join(flags, "; ")
 	return m
 }
+
+// guardrail is deployment frequency's flags over ms, the PRs merged in the
+// 30 days before now: a sharp change, when the last 7 days' merges are
+// under half or over twice the weekly mean of the 21 days before them; and
+// a hotspot, when the file the most of ms changed, test files and SPEC.md
+// aside, as every bead touches them, was changed by more than a quarter of
+// them and at least hotspotPRs.
+func guardrail(ms []merge, now time.Time) []string {
+	var flags []string
+	week, before := 0, 0
+	byPath := map[string]int{}
+	for i := range ms {
+		switch age := now.Sub(ms[i].MergedAt); {
+		case age < 7*24*time.Hour:
+			week++
+		case age < 28*24*time.Hour:
+			before++
+		}
+		for _, f := range ms[i].Files.Nodes {
+			if !strings.HasSuffix(f.Path, "_test.go") && f.Path != "SPEC.md" {
+				byPath[f.Path]++
+			}
+		}
+	}
+	mean := float64(before) / 3
+	switch w := float64(week); {
+	case w < mean/2:
+		flags = append(flags, fmt.Sprintf("%d PRs merged in the last 7 days, under half the %.1f a week of the 21 days before", week, mean))
+	case w > 2*mean:
+		flags = append(flags, fmt.Sprintf("%d PRs merged in the last 7 days, over twice the %.1f a week of the 21 days before", week, mean))
+	}
+	top, most := "", 0
+	for path, c := range byPath {
+		if c > most || c == most && path < top {
+			top, most = path, c
+		}
+	}
+	if most >= hotspotPRs && 4*most > len(ms) {
+		flags = append(flags, fmt.Sprintf("%s changed by %d of %d merged PRs (%d%%), more than a quarter", top, most, len(ms), most*100/len(ms)))
+	}
+	return flags
+}
+
+// hotspotPRs is the fewest merged PRs one file must be in to be a hotspot:
+// in a quiet month, 2 of 5 is no pile-up.
+const hotspotPRs = 8
 
 // sizeMeasure is the system's size at HEAD, each count beside its value at
 // the last commit on main 30 days before now or older (size), from git alone.
 func sizeMeasure(ctx context.Context, now time.Time) measure {
 	m := measure{name: "size", readings: [3]starReading{
-		{name: "size: engine lines", direction: "flat", source: "git"},
-		{name: "size: SPEC words", direction: "flat", source: "git"},
-		{name: "size: skills", direction: "flat", source: "git"},
+		{name: "size: engine lines", direction: dirFlat, source: "git"},
+		{name: "size: SPEC words", direction: dirFlat, source: "git"},
+		{name: "size: skills", direction: dirFlat, source: "git"},
 	}}
 	at, err := size(ctx, "HEAD")
 	if err != nil {

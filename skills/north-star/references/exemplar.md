@@ -16,9 +16,9 @@ Decision rules live in the repo's spec, never here.
 
 | Measure | Definition | Goal |
 |---|---|---|
-| deployment frequency | PRs merged to main per week (DORA; a merge is our deploy) | ↑ |
+| deployment frequency | PRs merged to main per week (DORA; a merge is our deploy); a guardrail, flagging only a sharp weekly change or merges piling on one file | flat |
 | lead time for changes | median hours from a PR's first commit to its merge (DORA) | ↓ |
 | dk's attention | dk minutes per closed bead (from Claude's reply to dk's next, at most 10 minutes each), and replies that only confirmed the recommendation | ↓ |
-| cost | tokens per closed bead, priced notionally | ↓ |
+| cost | list-price dollars per closed bead (tokens at API list rates, not the subscription bill) | ↓ |
 | rework | share of the last 50 merged PRs needing a fix within 30 days (DORA's deployment rework rate) | ↓ |
 | size | engine lines, SPEC words and skills | ↓ or flat |
