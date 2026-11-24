@@ -361,15 +361,22 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 		_, _ = commandIn(ctx, dir, "bd", "close", v.bead, "--reason", "sdlc health: lost tournament "+r.epic)
 		_, _ = commandIn(ctx, dir, "git", "branch", "-D", v.branch)
 	}
-	// an earlier near miss on the measure has had its round in this one,
-	// when this one held its follow-up; with none filed, it waits for the next
-	followed := slices.ContainsFunc(r.variants, func(v tVariant) bool { return slices.Contains(byID[v.bead].Labels, labelFollowUp) })
+	// an earlier near miss on the measure has had its round in this one
+	// when this one held its follow-up, whose bead names its branch
+	// (followUp); one with none filed waits for the next
+	var followed []string
+	for _, v := range r.variants {
+		if fb := byID[v.bead]; slices.Contains(fb.Labels, labelFollowUp) {
+			followed = append(followed, fb.Description)
+		}
+	}
 	for j := range rows[:i] {
-		if !followed || rows[j].repo != r.repo || rows[j].measure != r.measure {
+		if rows[j].repo != r.repo || rows[j].measure != r.measure {
 			continue
 		}
 		for k := range rows[j].variants {
-			if v := &rows[j].variants[k]; strings.HasPrefix(v.state, vNear) {
+			v := &rows[j].variants[k]
+			if strings.HasPrefix(v.state, vNear) && slices.ContainsFunc(followed, func(d string) bool { return strings.Contains(d, ".."+v.branch+" ") }) {
 				_, _ = commandIn(ctx, dir, "git", "branch", "-D", v.branch)
 				v.state = vLost
 			}
