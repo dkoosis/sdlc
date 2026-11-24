@@ -71,7 +71,7 @@ func TestTidy(t *testing.T) {
 	git(work, "add", "f")
 	git(work, "stash", "-q")
 
-	removed, unsaved, err := tidy(ctx, work, func(b, _ string) ([]string, error) { return heads[b], nil }, false, nil, true)
+	removed, unsaved, err := tidy(ctx, work, func(b, _ string) ([]string, error) { return heads[b], nil }, false, nil, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestTidy(t *testing.T) {
 
 	// With no remote, tidy keeps nothing back.
 	git(work, "remote", "remove", "origin")
-	removed, unsaved, err = tidy(ctx, work, func(string, string) ([]string, error) { return nil, nil }, false, nil, true)
+	removed, unsaved, err = tidy(ctx, work, func(string, string) ([]string, error) { return nil, nil }, false, nil, true, nil)
 	if err != nil || len(unsaved) != 0 || !slices.Equal(removed, []string{"nothing: no remote to tidy against"}) {
 		t.Errorf("no remote: removed %q, unsaved %q, err %v", removed, unsaved, err)
 	}
@@ -153,7 +153,7 @@ func TestTidySavesWorkOfDoneWorktrees(t *testing.T) {
 		}
 		return nil, nil
 	}
-	removed, kept, err := tidy(ctx, work, byState, true, nil, true)
+	removed, kept, err := tidy(ctx, work, byState, true, nil, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestTidySavesWorkOfDoneWorktrees(t *testing.T) {
 	if err := os.WriteFile(wt+"/wip.txt", []byte("again"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = tidy(ctx, work, byState, true, nil, true); err != nil {
+	if _, _, err = tidy(ctx, work, byState, true, nil, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := git(work, "show", "refs/wip/merged:wip.txt"); got != "again" {

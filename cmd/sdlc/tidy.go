@@ -31,6 +31,7 @@ type tidier struct {
 	unforced      bool                         // remove a worktree only as git allows, with no --force
 	refused       [][2]string                  // each worktree git would not remove unforced, and why
 	occupied      func(wt, branch string) bool // a session may be in worktree wt, on branch
+	closed        func(branch string) bool     // the bead the branch is named for is closed (nil: none)
 	here          string                       // the worktree tidy runs in
 	fetch         bool
 	dry           bool // say what would go, and change nothing
@@ -54,8 +55,8 @@ func (t *tidier) git(args ...string) (string, error) {
 // says a session may be in (nil: none). Unattended, it never switches the
 // checked-out branch, so a merged branch that is checked out stays. Without
 // fetch, it tidies against origin as last fetched.
-func tidy(ctx context.Context, dir string, prs func(branch, state string) ([]string, error), unattended bool, occupied func(wt, branch string) bool, fetch bool) (removed, unsaved []string, err error) {
-	t := &tidier{ctx: ctx, dir: dir, prs: prs, unattended: unattended, occupied: occupied, fetch: fetch}
+func tidy(ctx context.Context, dir string, prs func(branch, state string) ([]string, error), unattended bool, occupied func(wt, branch string) bool, fetch bool, closed func(branch string) bool) (removed, unsaved []string, err error) {
+	t := &tidier{ctx: ctx, dir: dir, prs: prs, unattended: unattended, occupied: occupied, fetch: fetch, closed: closed}
 	t.here, _ = repoRoot(ctx)
 	remotes, rerr := t.git("remote")
 	if rerr != nil {
@@ -106,7 +107,9 @@ func (t *tidier) worktrees() error {
 			}
 			continue
 		}
-		inUse := locked && lockLive(reason) || wt == t.here || t.occupied != nil && t.occupied(wt, branch) || t.unstarted(wt, branch)
+		inUse := locked && lockLive(reason) || wt == t.here || t.occupied != nil && t.occupied(wt, branch)
+		unstarted := !inUse && t.unstarted(wt, branch)
+		inUse = inUse || unstarted
 		// a worktree tidy cannot read may hold work: keep it (NFR-12)
 		dirty, err := command(t.ctx, "git", "-C", wt, "status", "--porcelain")
 		if err != nil {
@@ -132,6 +135,9 @@ func (t *tidier) worktrees() error {
 			continue
 		}
 		if inUse {
+			if unstarted {
+				t.kept = append(t.kept, fmt.Sprintf("worktree %s: branch %s has no commit and no PR, and its bead is not closed", wt, branch))
+			}
 			t.held = append(t.held, branch)
 			continue
 		}
@@ -160,7 +166,24 @@ func (t *tidier) worktrees() error {
 // just begun.
 func (t *tidier) unstarted(wt, branch string) bool {
 	n, err := t.git("rev-list", "--count", branch, "--not", "origin/main")
-	return branch != "" && err == nil && n == "0" && !t.done(wt, branch)
+	return branch != "" && err == nil && n == "0" && !t.done(wt, branch) && !t.beadClosed(branch)
+}
+
+// beadClosed reports whether the bead branch is named for, <prefix>-<id>-…,
+// is closed: nothing more is coming from a branch with no commit.
+func (t *tidier) beadClosed(branch string) bool {
+	return t.closed != nil && t.closed(branch)
+}
+
+// branchBeadClosed reads branch's bead from bd in dir: the first two
+// dash-separated words of the name.
+func branchBeadClosed(ctx context.Context, dir, branch string) bool {
+	f := strings.SplitN(branch, "-", 3)
+	if len(f) < 3 {
+		return false
+	}
+	var bs []bead
+	return bdJSON(ctx, &bs, "-C", dir, "show", f[0]+"-"+f[1]) == nil && len(bs) == 1 && bs[0].Status == statusClosed
 }
 
 // lockLive reports whether a worktree lock may belong to a running process.
@@ -286,6 +309,15 @@ func (t *tidier) branches() error {
 		n, _ := t.git("rev-list", "--count", name, "--not", "--remotes")
 		if strings.HasPrefix(name, "worktree-agent-") && n == "0" && !slices.Contains(t.held, name) && !strings.Contains(trees+"\n", "branch refs/heads/"+name+"\n") {
 			// an agent's branch with nothing beyond origin/main and no worktree
+			if _, err := t.git("merge-base", "--is-ancestor", name, "origin/main"); err == nil {
+				if err := t.delete(name); err != nil {
+					return err
+				}
+				continue
+			}
+		}
+		if n == "0" && len(heads[i]) == 0 && t.beadClosed(name) && !slices.Contains(t.held, name) {
+			// no commit of its own and its bead closed: nothing is coming from it
 			if _, err := t.git("merge-base", "--is-ancestor", name, "origin/main"); err == nil {
 				if err := t.delete(name); err != nil {
 					return err
@@ -430,7 +462,7 @@ func cleanUp(ctx context.Context, unattended, fetch bool) (removed, unsaved []st
 			return true
 		}
 		return false
-	}, fetch)
+	}, fetch, func(b string) bool { return branchBeadClosed(ctx, filepath.Dir(common), b) })
 	removed = append(removed, tidied...)
 	unsaved = append(unsaved, held...)
 	if peer != "" {
