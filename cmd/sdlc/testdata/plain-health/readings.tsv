@@ -1,0 +1,30 @@
+2026-11-15	/r	subject page actionability	not read: no history	up	2026-11-15	backfilled		
+2026-11-15	/r	repeat correction rate	0.623	down	2026-11-15	backfilled from the patterns store (northstar --day-line 2026-11-16)	logs/health/corrections.jsonl in the vault	
+2026-11-15	/r	relapses	not read: no history	down	2026-11-15	backfilled		
+2026-11-15	/r	capture p95 latency (ms)	31.8	down	2026-11-15	backfilled from src	src	
+2026-11-15	/r	vault top-5 hit rate	0.808	up	2026-11-15	backfilled from src	src	make bench-vault
+2026-11-15	/r	offer precision	0.692	up	2026-11-12	backfilled from src	src	make bench-offer-precision
+2026-11-15	/r	offer coverage	0.147	up	2026-11-12	backfilled from src	src	make bench-offer-recall
+2026-11-15	/r	audited miss rate	0.579	down	2026-11-13	backfilled from src	src	make bench-miss
+2026-11-15	/r	plain-Markdown share	not read: no history	up	2026-11-15	backfilled		
+2026-11-15	/r	lead: garden landed per night	not read: no reading in the 7 days to 2026-11-15	up	2026-11-15	backfilled from src	src	
+2026-11-15	/r	lead: friction signals per day	not read: no reading in the 7 days to 2026-11-15	down	2026-11-15	backfilled from src	src	
+2026-11-15	/r	loop: garden tending	0.808	up	2026-11-15	backfilled from the vault hit@5 line		
+2026-11-15	/r	loop: now phase	not read: no history	up	2026-11-15	backfilled from the subject pages line		
+2026-11-15	/r	loop: learn	0.623	down	2026-11-15	backfilled from the repeat correction rate line		
+2026-11-15	/r	loop: triage	0.623	down	2026-11-15	backfilled from the repeat correction rate line		
+2026-11-23	/r	subject page actionability	0.625	up	2026-11-23	src	bash scripts/northstar --short-pages	
+2026-11-23	/r	repeat correction rate	0.302	down	2026-11-23	src	logs/health/corrections.jsonl in the vault	
+2026-11-23	/r	relapses	not read: no held bet names a pattern	down	2026-11-23	bd	logs/health/corrections.jsonl in the vault	
+2026-11-23	/r	capture p95 latency (ms)	25.1	down	2026-11-23	src	src	
+2026-11-23	/r	vault top-5 hit rate	0.680	up	2026-11-23	src	src	make bench-vault
+2026-11-23	/r	offer precision	0.504	up	2026-11-23	src	src	make bench-offer-precision
+2026-11-23	/r	offer coverage	0.182	up	2026-11-23	src	src	make bench-offer-recall
+2026-11-23	/r	audited miss rate	0.5	down	2026-11-23	src	src	make bench-miss
+2026-11-23	/r	plain-Markdown share	not read: no reader	up	2026-11-23			
+2026-11-23	/r	lead: garden landed per night	93	up	2026-11-22	src	ssh trixi mnemd garden --list	
+2026-11-23	/r	lead: friction signals per day	22.3	down	2026-11-22	src	the learn report in reference/claude/	
+2026-11-23	/r	loop: garden tending	0.680	up	2026-11-23	trixi mnemd-garden: lint cull tags distill enrich split name hub persons verify dk-marks	src	
+2026-11-23	/r	loop: now phase	0.625	up	2026-11-23	trixi nightly-job: scripts/now-nightly, the now phase	bash scripts/northstar --short-pages	
+2026-11-23	/r	loop: learn	0.302	down	2026-11-23	trixi nightly-job: scripts/now-nightly, the learn phase, one fix a night	src	
+2026-11-23	/r	loop: triage	0.302	down	2026-11-23	trixi mnemd-garden: the triage phase, a bead a friction cause	src	

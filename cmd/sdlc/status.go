@@ -18,7 +18,8 @@ import (
 // With no id it says where the repo stands (repoStatus). It reads open PRs
 // itself, not with openPRs, whose rating posts a status.
 type Status struct {
-	ID string `arg:"" optional:"" help:"The epic's id; with none, the repo: the running sweep's bead and step, the beads still to build and the open PRs."`
+	ID      string `arg:"" optional:"" help:"The epic's id; with none, the repo: the running sweep's bead and step, the beads still to build and the open PRs."`
+	Verbose bool   `short:"v" help:"With no id, the last health run's every line, with its ids and measure names, after the plain health note."`
 }
 
 // facts is what Status reads once, for every bead's state.
@@ -35,7 +36,7 @@ func (s Status) run(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	if s.ID == "" {
-		return repoStatus(ctx, bs, out)
+		return repoStatus(ctx, bs, out, s.Verbose)
 	}
 	in := inScope(bs.all, s.ID)
 	if len(in) == 0 {
@@ -190,7 +191,7 @@ func openAndDK(ctx context.Context, all []bead) ([]pr, map[string]bool, error) {
 // label or an open needs-dk bead under it), with no PR open; then each
 // epic held for dk's review of its words; then each open PR; then each
 // proposal for Bruce.
-func repoStatus(ctx context.Context, bs beads, out io.Writer) error {
+func repoStatus(ctx context.Context, bs beads, out io.Writer, verbose bool) error {
 	open, dkChild, err := openAndDK(ctx, bs.all)
 	if err != nil {
 		return err
@@ -220,7 +221,12 @@ func repoStatus(ctx context.Context, bs beads, out io.Writer) error {
 	}
 	lines = append(lines, proposals(ctx, bs.all)...)
 	if common, err := commonDir(ctx); err == nil {
-		if h := healthLine(filepath.Dir(common)); h != "" {
+		repo := filepath.Dir(common)
+		plain := plainHealth(repo, time.Now())
+		if plain != "" {
+			lines = append(lines, "health: "+plain)
+		}
+		if h := healthLine(repo); h != "" && (plain == "" || verbose) {
 			lines = append(lines, h)
 		}
 	}

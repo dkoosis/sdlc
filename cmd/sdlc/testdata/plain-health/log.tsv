@@ -1,0 +1,7 @@
+2026-11-23	/r	North Star: not read: solved mistakes (no held bet names a pattern), plain markdown (no reader); 0 of 1 readings moving the right way; worst: vault hit@5, 0.800 to 0.680; weekly swing 0.05500000000000005.
+2026-11-23	/r	North Star: the garden tending loop's measure did not move its way in 28 days (0.800 to 0.680): filed mn-xj0o.
+2026-11-23	/r	North Star: tournament on vault hit@5 started, mn-3w1s: 5 variants.
+2026-11-23	/r	North Star: tournament mn-3w1s on vault hit@5: the control won; nothing shipped.
+2026-11-24	/r	nightly: North Star: no tournament on offer precision: mnemd did not answer: mnemd --json recall --kind project/north-star --limit 0: exit status 2: mnemd: open nugbase: nugbase: no root directory — pass --nugbase <dir> before the verb, or set $MNEMD_NUGBASE.
+2026-11-25	/r	nightly: North Star: tournament on offer precision started, mn-0ajz: 5 variants.
+2026-11-25	/r	nightly: North Star: tournament mn-0ajz on offer precision: the control won; nothing shipped.
