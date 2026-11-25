@@ -444,6 +444,13 @@ func TestScenarioHealthScoresTournament(t *testing.T) {
 			t.Errorf("the measurement: %q", c)
 		}
 	})
+	t.Run("a guard with three earlier readings has no swing", func(t *testing.T) {
+		// this run's own reading makes four in the ledger, and is not counted
+		_, _, epic, out := guard(t, "0.85", "0.7", "0.8")
+		if want := "dk/app: North Star: tournament " + epic + " on offer precision: the control won; nothing shipped.\n"; !strings.Contains(out, want) {
+			t.Errorf("no line %q:\n%s", want, out)
+		}
+	})
 	t.Run("a guard falls past its swing", func(t *testing.T) {
 		w, app, epic, out := guard(t, "0.8", "0.78", "0.8", "0.8") // a swing of 0.02
 		if want := "dk/app: North Star: tournament " + epic + " on offer precision: the control won; nothing shipped.\n"; !strings.Contains(out, want) {

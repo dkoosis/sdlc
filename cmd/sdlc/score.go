@@ -432,8 +432,10 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 	}
 	// a guard's dip within its weekly swing on the ledger is noise, not
 	// harm; with fewer than four readings its swing is unknown and any dip
-	// is harm
+	// is harm. Only earlier runs' readings count: this run's own is
+	// already in the ledger
 	ledger, _ := readLedger()
+	_, earlier := splitRun(ledger[r.repo], runDay(start))
 	win := -1
 	for k, v := range r.variants {
 		s := &scores[k]
@@ -462,7 +464,7 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 				moved = "rose"
 			}
 			move := fmt.Sprintf("%s %s to %s from the control's %s", o.measure, moved, figureText(got), figureText(want))
-			if noise, known := swingOf(ledger[r.repo], o.measure, o.direction); known && round(against(o.direction, want, got)) <= noise {
+			if noise, known := swingOf(earlier, o.measure, o.direction); known && round(against(o.direction, want, got)) <= noise {
 				if s.noise != "" {
 					s.noise += "; "
 				}
