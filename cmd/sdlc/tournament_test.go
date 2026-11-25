@@ -19,8 +19,9 @@ import (
 )
 
 // tournamentClaude stands in for claude: a first bead's run files
-// $WORLD/variants variant beads (3 unless set) under its epic and closes its
-// bead, keeping its prompt; it fails with $WORLD/first.fails, and with
+// $WORLD/variants variant beads (3 unless set) under its epic, each with a
+// hypothesis that offer precision goes up but the first $WORLD/unstated,
+// and closes its bead, keeping its prompt; it fails with $WORLD/first.fails, and with
 // $WORLD/doubt it labels its bead measure-in-doubt and closes it with that reason. A builder logs
 // the folder it ran in, its settings and its prompt, and for "variant N" runs
 // $WORLD/variant-N.sh there and commits what it changed. Each costs $1.
@@ -30,7 +31,8 @@ if [ -n "$first" ]; then
   [ -e "$WORLD/first.fails" ] && exit 1
   [ -e "$WORLD/doubt" ] && { bd update "$first" --add-label measure-in-doubt >/dev/null; bd close "$first" --reason "$(cat "$WORLD/doubt")" >/dev/null; jq -cn '{type:"result",result:"Done.",total_cost_usd:1}'; exit 0; }
   n=$(cat "$WORLD/variants" 2>/dev/null || echo 3); i=0
-  while [ "$i" -lt "$n" ]; do i=$((i+1)); bd create "variant $i" -t task --parent "$epic" --labels variant --silent >/dev/null; done
+  while [ "$i" -lt "$n" ]; do i=$((i+1)); d="Hypothesis: offer precision up, because it is variant $i."; [ "$i" -le "$(cat "$WORLD/unstated" 2>/dev/null || echo 0)" ] && d="what it changes"
+    bd create "variant $i" -t task --parent "$epic" --labels variant --description "$d" --silent >/dev/null; done
   bd close "$first" >/dev/null
 else
   echo "$PWD" >> "$WORLD/builds"; printf %s "$p" > "$WORLD/variant.prompt"
@@ -98,6 +100,21 @@ func tournamentEpics(t *testing.T, w *world, dir string) []bead {
 	var epics []bead
 	must(t, json.Unmarshal([]byte(w.must(dir, "bd", "list", "--type", "epic", "--label", "tournament", "--all", "--json", "--limit", "0")), &epics))
 	return epics
+}
+
+// TestScenarioHealthNeedsHypotheses: a variant bead whose description names
+// no hypothesis gets no builder; with too few left, the tournament closes
+// and says so (R63).
+func TestScenarioHealthNeedsHypotheses(t *testing.T) {
+	w, _, _, health := tournamentWorld(t)
+	w.write("unstated", "1")
+	out := health()
+	if !strings.Contains(out, "its first bead named 2 variants with a hypothesis, and 3 are needed; 1 named none") || exists(w.dir+"/builds") {
+		t.Errorf("a variant with no hypothesis was let through, or a builder ran:\n%s", out)
+	}
+	if p, _ := os.ReadFile(w.dir + "/first.prompt"); !strings.Contains(string(p), "Hypothesis: <the score it expects to move> <up or down>, because <why") {
+		t.Errorf("the first bead is not told to name each variant's hypothesis:\n%s", p)
+	}
 }
 
 // TestScenarioHealthStartsTournament: a repo whose worst measure names a test
@@ -196,7 +213,7 @@ func TestScenarioHealthTournamentFailsSafe(t *testing.T) {
 		{"builders fail", func(w *world, _ string) {
 			w.script("claude", strings.Replace(tournamentClaude, `echo "$PWD" >> "$WORLD/builds"`, `echo "$PWD" >> "$WORLD/builds"; exit 1`, 1))
 		}, nil, " held: 0 variants built, and 2 are needed; the rest are tried again at the next run."},
-		{"two variants", func(w *world, _ string) { w.write("variants", "2") }, nil, " closed: its first bead named 2 variants, and 3 are needed."},
+		{"two variants", func(w *world, _ string) { w.write("variants", "2") }, nil, " closed: its first bead named 2 variants with a hypothesis, and 3 are needed."},
 		{"claude fails", func(w *world, _ string) { w.write("first.fails", "") }, nil, " closed: its first bead failed: exit status 1."},
 		{"no worktree", func(w *world, app string) { w.write("projects/dk/app/.claude/worktrees", "a file, not a folder\n") }, nil, " held: a worktree was not made: "},
 		// the real bd cannot be made to fail a write on cue
@@ -376,10 +393,10 @@ func TestScenarioHealthScoresTournament(t *testing.T) {
 		c := comments[0]
 		for _, want := range []string{
 			days(0) + " measurement, tournament on offer precision (held-back cases, higher is better). Control: 0.6 plain, 0.66 held back.",
-			", variant 1: 0.7 plain, 0.74 held back, wins. Its changes to the scorer were undone before it was scored.",
-			", variant 2: 0.6 plain, 0.69 held back.",
+			", variant 1: 0.7 plain, 0.74 held back, wins. Its changes to the scorer were undone before it was scored. It expected up; its hypothesis held.",
+			", variant 2: 0.6 plain, 0.69 held back. It expected up; its hypothesis held.",
 			", variant 3: 0.6 plain, 0.8 held back, but vault hit@5 fell to 0.7 from the control's 0.8.",
-			", variant 4: 0.6 plain, 0.66 held back. Its changes to the scorer were undone before it was scored.",
+			", variant 4: 0.6 plain, 0.66 held back. Its changes to the scorer were undone before it was scored. It expected up; its hypothesis did not hold: no change beyond the noise of 0.",
 			" as #1052. Deleted: ",
 		} {
 			if !strings.HasPrefix(c, want) && !strings.Contains(c, want) {
@@ -388,6 +405,9 @@ func TestScenarioHealthScoresTournament(t *testing.T) {
 		}
 		if p, _ := os.ReadFile(w.dir + "/variant.prompt"); !strings.Contains(string(p), "The test bench's command, scorer and cases are bench.sh, cases/. Change none of them") {
 			t.Errorf("the builder is not told which paths are the scorer:\n%s", p)
+		}
+		if !regexp.MustCompile(`\nFor the code: build on [A-D], [A-D], [A-D], whose hypothesis held; stop trying the ideas of [A-D], whose hypothesis did not hold\.\n`).MatchString(c) {
+			t.Errorf("the measurement says nothing of what its hypotheses mean for the code:\n%s", c)
 		}
 		ships := readLines(w.dir + "/ships")
 		tree := app + "/.claude/worktrees/" + branchName(winner)
@@ -552,7 +572,7 @@ func TestScenarioHealthCountsBenchSpend(t *testing.T) {
 	})
 	t.Run("no week can pay", func(t *testing.T) {
 		w, app, health := spendWorld(t, "10")
-		out := health()
+		out := health("--tournament-dollars", "75")
 		epics := tournamentEpics(t, w, app)
 		if len(epics) != 1 {
 			t.Fatalf("want one tournament, got %v:\n%s", epics, out)
@@ -590,7 +610,7 @@ func TestScenarioHealthCountsBenchSpend(t *testing.T) {
 		at := time.Now().UTC().Format(time.RFC3339)
 		w.write("state/sdlc/health/state.tsv", app+"\t"+benchCostKey("sh bench.sh", false)+"\t"+at+"\t10\n"+app+"\t"+benchCostKey("sh bench.sh", true)+"\t"+at+"\t10\n")
 		want := "dk/app: North Star: no tournament on offer precision: scoring it would cost about $80.00, more than a week's $75.00 for tournaments.\n"
-		if out := health(); !strings.Contains(out, want) || len(tournamentEpics(t, w, app)) != 0 {
+		if out := health("--tournament-dollars", "75"); !strings.Contains(out, want) || len(tournamentEpics(t, w, app)) != 0 {
 			t.Errorf("no line %q, or a tournament started:\n%s", want, out)
 		}
 	})
@@ -614,7 +634,7 @@ func TestScenarioHealthNearMiss(t *testing.T) {
 	if want := "dk/app: North Star: tournament " + epic + " on offer precision: the control won; nothing shipped.\n"; !strings.Contains(out, want) {
 		t.Errorf("no line %q:\n%s", want, out)
 	}
-	if c := epicComments(t, w, app, epic); len(c) != 1 || !strings.Contains(c[0], ", but "+harm+"; its branch is kept for one more round.") || !regexp.MustCompile(`shipped\. Deleted: [A-C], [A-C]\.$`).MatchString(c[0]) {
+	if c := epicComments(t, w, app, epic); len(c) != 1 || !strings.Contains(c[0], ", but "+harm+"; its branch is kept for one more round.") || !regexp.MustCompile(`(?m)shipped\. Deleted: [A-C], [A-C]\.$`).MatchString(c[0]) {
 		t.Errorf("the measurement: %q", c)
 	}
 	rows, _ := os.ReadFile(w.dir + "/state/sdlc/health/tournaments.tsv")
@@ -641,6 +661,10 @@ func TestScenarioHealthNearMiss(t *testing.T) {
 	if _, err := w.run(app, "", "git", "rev-parse", "--verify", "--quiet", "refs/heads/"+branchName(near)); err != nil || !strings.Contains(string(rows), "\tnear miss: "+harm) || len(tournamentEpics(t, w, app)) != 2 {
 		t.Fatalf("a tournament with no follow-up cost the near miss its branch (%v):\n%s\n%s", err, rows, out)
 	}
+	// the first tournament's measurement, hypotheses and all, reaches the next one's first bead
+	if prompt, _ := os.ReadFile(w.dir + "/first.prompt"); !strings.Contains(string(prompt), "For the code: build on ") || !strings.Contains(string(prompt), "It expected up; its hypothesis did not hold: the score moved the opposite way.") {
+		t.Errorf("the next first bead does not read whether the hypotheses held:\n%s", prompt)
+	}
 	second := map[string]bool{} // the two so far: the third is the one beside them
 	for _, e := range tournamentEpics(t, w, app) {
 		second[e.ID] = true
@@ -648,7 +672,7 @@ func TestScenarioHealthNearMiss(t *testing.T) {
 	w.script("bd", `exec `+bd+` "$@"`)
 	// the follow-up health files is none of the first bead's three: two of its own are too few
 	w.write("variants", "2")
-	if out := health(); !strings.Contains(out, "its first bead named 2 variants, and 3 are needed") {
+	if out := health(); !strings.Contains(out, "its first bead named 2 variants with a hypothesis, and 3 are needed") {
 		t.Fatalf("a first bead that named two variants beside the follow-up was let through:\n%s", out)
 	}
 	for _, e := range tournamentEpics(t, w, app) {
