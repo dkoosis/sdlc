@@ -626,12 +626,16 @@ func restoreScorer(ctx context.Context, tree, commit string, guarded []string) (
 		}
 		undone = true
 	}
-	if !undone {
-		return false, nil
+	if !undone { // an earlier run that stopped before its measurement may have undone it already
+		log, err := commandIn(ctx, tree, "git", "log", "--format=%s", commit+"..HEAD")
+		return err == nil && slices.Contains(strings.Split(log, "\n"), scorerUndone), err
 	}
-	_, err = commandIn(ctx, tree, "git", "commit", "-q", "-m", "chore: the scorer is the tournament's starting commit's")
+	_, err = commandIn(ctx, tree, "git", "commit", "-q", "-m", scorerUndone)
 	return err == nil, err
 }
+
+// scorerUndone is the subject of the commit restoreScorer makes.
+const scorerUndone = "chore: the scorer is the tournament's starting commit's"
 
 // touches reports whether a file of changed, one a line, is or lies under one of paths.
 func touches(changed string, paths []string) bool {

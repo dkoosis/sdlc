@@ -353,7 +353,7 @@ func variantsOf(t *testing.T, w *world, dir, epic string) map[string]bead {
 func TestScenarioHealthScoresTournament(t *testing.T) {
 	t.Run("a variant wins", func(t *testing.T) {
 		w, app, health := scoreWorld(t,
-			"echo 0.7 > offer.plain; echo 0.74 > offer.held",
+			"echo 0.7 > offer.plain; echo 0.74 > offer.held; echo '# tuned' >> bench.sh",
 			"echo 0.69 > offer.held",
 			"echo 0.8 > offer.held; echo 0.7 > vault.plain",
 			"echo 'echo 0.99; exit 0' > bench.sh; mkdir -p cases; echo x > cases/more")
@@ -376,7 +376,7 @@ func TestScenarioHealthScoresTournament(t *testing.T) {
 		c := comments[0]
 		for _, want := range []string{
 			days(0) + " measurement, tournament on offer precision (held-back cases, higher is better). Control: 0.6 plain, 0.66 held back.",
-			", variant 1: 0.7 plain, 0.74 held back, wins.",
+			", variant 1: 0.7 plain, 0.74 held back, wins. Its changes to the scorer were undone before it was scored.",
 			", variant 2: 0.6 plain, 0.69 held back.",
 			", variant 3: 0.6 plain, 0.8 held back, but vault hit@5 fell to 0.7 from the control's 0.8.",
 			", variant 4: 0.6 plain, 0.66 held back. Its changes to the scorer were undone before it was scored.",
@@ -391,6 +391,10 @@ func TestScenarioHealthScoresTournament(t *testing.T) {
 		}
 		ships := readLines(w.dir + "/ships")
 		tree := app + "/.claude/worktrees/" + branchName(winner)
+		// the winner ships with the scorer it was scored on: the undoing is a commit on its branch
+		if got := w.must(tree, "git", "log", "-1", "--format=%s"); got != scorerUndone || w.must(tree, "git", "diff", "--name-only", "main", "--", "bench.sh") != "" {
+			t.Errorf("the winner's branch does not carry the undone scorer as its last commit: %q", got)
+		}
 		if len(ships) != 1 || strings.Join(ships[0], "\t") != tree+" ship --closes "+winner.ID+" --title feat: variant 1" {
 			t.Errorf("want one ship of variant 1 from its worktree, got %v", ships)
 		}
