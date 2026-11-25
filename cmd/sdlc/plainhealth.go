@@ -61,11 +61,12 @@ func plainHealth(dir string, now time.Time) string {
 
 // plainMeasure is the sentence said for the reading of name in thisRun,
 // with the last run's reading of it up to 14 days before last; "" when
-// thisRun holds no figure for it.
+// thisRun holds no figure for it read within staleReading of its run.
 func plainMeasure(said, name string, thisRun, earlier []ledgerReading, last time.Time) string {
 	pct := func(rs []ledgerReading, from time.Time) (int, bool) {
 		for _, r := range slices.Backward(rs) {
-			if r.name == name && !r.run.Before(from) {
+			read, err := time.Parse(time.DateOnly, r.read)
+			if r.name == name && !r.run.Before(from) && err == nil && r.run.Sub(read) <= staleReading {
 				if v, ok := figure(r.value); ok {
 					return int(math.Round(v * 100)), true
 				}
@@ -86,8 +87,8 @@ func plainMeasure(said, name string, thisRun, earlier []ledgerReading, last time
 
 // plainNight is what the newest nightly tournament run said of the repo
 // at dir, if it ran today or yesterday: how many variants were tried
-// against the control and whether one beat it; "" when it started or
-// ended none.
+// against the control and whether one beat it, or that none could run;
+// "" when it said nothing of a tournament.
 func plainNight(dir string, now time.Time) string {
 	_, _, night, nightly := lastHealth(dir)
 	t, err := time.ParseInLocation(time.DateOnly, night, time.Local)
@@ -104,6 +105,7 @@ func plainNight(dir string, now time.Time) string {
 		}
 	}
 	var started, ended string
+	failed := false
 	var n int
 	for _, l := range nightly {
 		if m := tourEnded.FindStringSubmatch(l); m != nil {
@@ -118,6 +120,8 @@ func plainNight(dir string, now time.Time) string {
 			}
 		} else if m := tourStarted.FindStringSubmatch(l); m != nil {
 			started = m[1]
+		} else if strings.HasPrefix(l, "North Star: no tournament on ") {
+			failed = true
 		}
 	}
 	switch {
@@ -129,6 +133,8 @@ func plainNight(dir string, now time.Time) string {
 		return fmt.Sprintf("Last night %d experiments started.", tried[started])
 	case started != "":
 		return "Last night an experiment started."
+	case failed:
+		return "Last night no experiment ran; sdlc status -v says why."
 	}
 	return ""
 }

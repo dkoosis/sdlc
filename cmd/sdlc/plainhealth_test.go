@@ -3,13 +3,16 @@ package main
 import (
 	"os"
 	"regexp"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
 
 // TestPlainHealth: from a week of mnemd's real readings and health log, the
 // banner's health note is three plain sentences with no bead id, PR number
-// or measure name; last night's sentence goes after two days; and a ledger
+// or measure name; a night that failed says so; last night's sentence goes
+// after two days; and a ledger
 // gone stale gives the detailed note back.
 func TestPlainHealth(t *testing.T) {
 	dir := t.TempDir()
@@ -39,6 +42,13 @@ func TestPlainHealth(t *testing.T) {
 	}
 	if got := note("2026-11-28"); got != week {
 		t.Errorf("three days on, the note is %q, want %q", got, week)
+	}
+	logged, err := os.ReadFile(dir + "/sdlc/health/log.tsv")
+	must(t, err)
+	before := strings.Join(slices.DeleteFunc(strings.Split(string(logged), "\n"), func(l string) bool { return strings.HasPrefix(l, "2026-11-25") }), "\n")
+	must(t, os.WriteFile(dir+"/sdlc/health/log.tsv", []byte(before), 0o600))
+	if got, want := note("2026-11-24"), week+" Last night no experiment ran; sdlc status -v says why."; got != want {
+		t.Errorf("after a night that failed, the note is %q, want %q", got, want)
 	}
 	if got := note("2026-12-20"); regexp.MustCompile(`^health: `).MatchString(got) {
 		t.Errorf("a stale ledger still gives the plain note: %q", got)
