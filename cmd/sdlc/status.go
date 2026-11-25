@@ -7,6 +7,7 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -213,6 +214,7 @@ func repoStatus(ctx context.Context, bs beads, out io.Writer) error {
 			}
 		}
 	}
+	lines = append(lines, uncheckedCuts(bs.all)...)
 	for i := range open {
 		lines = append(lines, "open PR: "+open[i].ref()+" "+open[i].Title)
 	}
@@ -223,6 +225,39 @@ func repoStatus(ctx context.Context, bs beads, out io.Writer) error {
 		}
 	}
 	return write(out, strings.Join(lines, "\n")+"\n")
+}
+
+// cutWord is a recommendation to stop, cut or remove something.
+var cutWord = regexp.MustCompile(`(?i)\b(stop|cut|remove|drop|delete|retire|revert|disable|kill|abandon|turn off|sunset|decommission|prune|not worth)`)
+
+// skepticLine is the result of a skeptic's read of a cut's evidence at its
+// source, as the bruce and triage skills write it.
+var skepticLine = regexp.MustCompile(`(?im)^Skeptic: (stood|fell)\b`)
+
+// uncheckedCuts is a line for each open needs-dk bead whose title, or the
+// recommendation in its description, would stop, cut or remove something,
+// and which no skeptic let stand: with no Skeptic line no one has tried to
+// refute it from its evidence at the source, and a cut that fell is not sent.
+func uncheckedCuts(all []bead) []string {
+	var out []string
+	for i := range all {
+		b := all[i]
+		if !needsDK(b) || b.Status == statusClosed {
+			continue
+		}
+		_, rec, _ := strings.Cut(strings.ToLower(b.Description), "recommend")
+		if !cutWord.MatchString(b.Title) && !cutWord.MatchString(rec) {
+			continue
+		}
+		// the latest Skeptic line decides
+		switch m := skepticLine.FindAllStringSubmatch(b.Description, -1); {
+		case m == nil:
+			out = append(out, "unchecked cut: "+b.ID+" "+b.Title+": no Skeptic line, so no skeptic has read its evidence at the source")
+		case strings.EqualFold(m[len(m)-1][1], "fell"):
+			out = append(out, "unchecked cut: "+b.ID+" "+b.Title+": its skeptic says it fell, so it is not sent")
+		}
+	}
+	return out
 }
 
 // sweepRunning is the status of the sweep running in the repo whose common

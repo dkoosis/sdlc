@@ -197,6 +197,16 @@ func TestSkillsCarryBruce(t *testing.T) {
 			}
 		}
 	}
+	// a recommended cut survives a skeptic who read its evidence at the
+	// source before it reaches dk, in Bruce and in triage alike
+	for _, f := range []string{"skills/bruce/SKILL.md", "skills/triage/SKILL.md"} {
+		body := strings.Join(strings.Fields(readRepoFile(t, f)), " ")
+		for _, want := range []string{"Give a fresh agent only the claim and where its evidence lives", "not your reasoning", "`Skeptic: stood | fell, <what it read>, confidence <n>%`", "about 75%", "`Skeptic: fell, read garden.jsonl: every failure is one expired login, confidence 90%`"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s lacks %q", f, want)
+			}
+		}
+	}
 	if spec := strings.Join(strings.Fields(readRepoFile(t, "SPEC.md")), " "); !strings.Contains(spec, "relay each milestone and the status line the watch prints every 30 minutes to dk, one line each as it comes and not each sweep event") {
 		t.Error("SPEC.md R49 does not say Bruce relays each milestone and status line, not each event")
 	}

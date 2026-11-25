@@ -39,6 +39,20 @@ its nug under the vault's `_review/`).
      pending proposal at a terminal and `--accept-all` takes them all;
      dk's tick on `accept` in the nug accepts, deleting the note declines,
      and the next garden pass reads either. So a proposal gets the sitrep.
+
+   Before you act on, or recommend, stopping, cutting or removing
+   something, or closing it as not worth it, test the cut. Give a fresh
+   agent only the claim and where its evidence lives (the bead, the log,
+   the test's own figures), not your reasoning, and tell it to refute the
+   claim from that source. It returns one line, which goes in the bead's
+   description: `Skeptic: stood | fell, <what it read>, confidence <n>%`.
+   A cut that fell is not made or recommended. One that stood at about 75%
+   on evidence the skeptic checked, make and report in one line; below
+   that, say what you would need to know, and find it. Example: a sitrep
+   would have cut the garden phases, since they failed most nights. The
+   skeptic read `garden.jsonl` and found one cause, an expired login, so
+   the cut fell:
+   `Skeptic: fell, read garden.jsonl: every failure is one expired login, confidence 90%`.
 4. Not settled: a sitrep of at most ~10 lines: what it is and what it
    waits on; what each source says, or that it is silent; the options and
    their tradeoffs; last, a recommendation. dk answers in chat; carry his
