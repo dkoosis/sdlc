@@ -236,18 +236,24 @@ var skepticLine = regexp.MustCompile(`(?im)^Skeptic: (stood|fell)\b`)
 
 // uncheckedCuts is a line for each open needs-dk bead whose title, or the
 // recommendation in its description, would stop, cut or remove something,
-// and which has no Skeptic line: no skeptic has tried to refute it from its
-// evidence at the source, so it may not stand once dk presses.
+// and which no skeptic let stand: with no Skeptic line no one has tried to
+// refute it from its evidence at the source, and a cut that fell is not sent.
 func uncheckedCuts(all []bead) []string {
 	var out []string
 	for i := range all {
 		b := all[i]
-		if !needsDK(b) || b.Status == statusClosed || skepticLine.MatchString(b.Description) {
+		if !needsDK(b) || b.Status == statusClosed {
 			continue
 		}
 		_, rec, _ := strings.Cut(strings.ToLower(b.Description), "recommend")
-		if cutWord.MatchString(b.Title) || cutWord.MatchString(rec) {
+		if !cutWord.MatchString(b.Title) && !cutWord.MatchString(rec) {
+			continue
+		}
+		switch m := skepticLine.FindStringSubmatch(b.Description); {
+		case m == nil:
 			out = append(out, "unchecked cut: "+b.ID+" "+b.Title+": no Skeptic line, so no skeptic has read its evidence at the source")
+		case m[1] == "fell":
+			out = append(out, "unchecked cut: "+b.ID+" "+b.Title+": its skeptic says it fell, so it is not sent")
 		}
 	}
 	return out

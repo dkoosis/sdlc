@@ -49,7 +49,7 @@ happening" runs Status alone.
    A cut that fell is not sent. One that stood at about 75% on evidence the
    skeptic checked, make the cut yourself and tell dk in one line; below that, say
    what you would need to know, and find it. `sdlc status` flags a needs-dk
-   bead that recommends a cut and has no Skeptic line. Example: Bruce would
+   bead that recommends a cut with no Skeptic line, or one that fell. Example: Bruce would
    have cut the garden phases, since they failed most nights. The skeptic read `garden.jsonl`
    and found one cause, an expired login, so the cut fell:
    `Skeptic: fell, read garden.jsonl: every failure is one expired login, confidence 90%`.
