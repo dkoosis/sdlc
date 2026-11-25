@@ -41,6 +41,7 @@ type Health struct {
 
 	fetched map[string]fetched // each repo's fetch this run, by its dir
 	vault   string             // where the project's terms are read (--vault)
+	failed  *[]string          // the lines said this run that hold a job failure mark, when kept
 }
 
 // fetched is one repo's fetch from origin: its output and error.
@@ -151,10 +152,18 @@ func (h Health) run(ctx context.Context, out io.Writer) error {
 		if err == nil && loops.read && !h.DryRun {
 			err = saveLoops(loops, start) // what the banner shows
 		}
+		if jerr := h.jobs(ctx, out, realJobHost()); jerr != nil { // the same job checks dk's other jobs
+			_ = write(out, "job check: "+jerr.Error()+"\n")
+		}
 		return err
 	}
 	if len(h.Tournaments) > 0 { // the nightly job's tournament step alone
+		var failed []string
+		h.failed = &failed
 		h.northStar(ctx, out, start)
+		if len(failed) > 0 { // so launchd records the failure, and the job check tells dk
+			return fmt.Errorf("the tournament step failed in %d repos: %s", len(failed), strings.Join(failed, "; "))
+		}
 		return nil
 	}
 	// The checks, in order: clutter, the North Star readings, the weekly
@@ -439,6 +448,14 @@ func (h Health) say(out io.Writer, start time.Time, dir, line string) {
 		rel = dir
 	}
 	_ = write(out, rel+": "+line+"\n")
+	if h.failed != nil {
+		for _, mark := range jobFailMarks {
+			if strings.Contains(line, mark) {
+				*h.failed = append(*h.failed, rel+": "+line)
+				break
+			}
+		}
+	}
 	if !h.DryRun {
 		if len(h.Tournaments) > 0 {
 			line = nightlyLine + line
@@ -930,7 +947,7 @@ const healthStale = 14 * 24 * time.Hour
 // neither, so the banner grows only when there is something to say. Each
 // is a note and its tail, the count, which a clipped line keeps.
 func healthNotes(dir string, all []bead, now time.Time) [][2]string {
-	var notes [][2]string
+	notes := jobNotes() // a failing job first: dk learns of it nowhere else
 	if loops := loopNote(now); loops != "" {
 		notes = append(notes, [2]string{loops})
 	}
