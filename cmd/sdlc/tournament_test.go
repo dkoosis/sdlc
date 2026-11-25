@@ -1148,17 +1148,20 @@ func TestScenarioHealthTournamentsExitOnNoAnswer(t *testing.T) {
 }
 
 // TestHypothesis: a variant bead's hypothesis line is read in the forms a
-// model writes it, and its direction only from the claim before because.
+// model writes it, its direction only from the claim before because, and
+// only when that claim names the tournament's measure.
 func TestHypothesis(t *testing.T) {
 	for _, tt := range []struct{ line, want string }{
 		{"Hypothesis: offer precision up, because it is variant 1.", "up"},
-		{"**Hypothesis:** rework rate down, because fewer misses", dirDown},
-		{"- Hypothesis: cost Down, because it deletes a reviewer", dirDown},
-		{"Hypothesis: rework rate falls, because reviewers catch it up front", dirDown},
-		{"Hypothesis: it helps, because up is good", ""},
+		{"**Hypothesis:** offer precision down, because fewer misses", dirDown},
+		{"- Hypothesis: Offer Precision Down, because it deletes a reviewer", dirDown},
+		{"Hypothesis: offer precision falls, because reviewers catch it up front", dirDown},
+		{"Hypothesis: offer precision increases, because fewer false offers", "up"},
+		{"Hypothesis: cost down, because it deletes a reviewer", ""},
+		{"Hypothesis: offer precision helps, because up is good", ""},
 		{"what it changes", ""},
 	} {
-		got, ok := hypothesis(bead{Description: "what it changes\n\n" + tt.line})
+		got, ok := hypothesis(bead{Description: "what it changes\n\n" + tt.line}, "offer precision")
 		if got != tt.want || ok != (tt.want != "") {
 			t.Errorf("%q: got %q %v, want %q", tt.line, got, ok, tt.want)
 		}

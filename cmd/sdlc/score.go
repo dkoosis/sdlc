@@ -663,22 +663,24 @@ func implication(held, failed []string) string {
 const hypothesisPrefix = "Hypothesis:"
 
 // hypothesis is the direction, up or down, that variant bead b's hypothesis
-// expects the tournament's measure to move, and whether it names one: a
+// expects measure, the tournament's, to move, and whether it names one: a
 // line that starts hypothesisPrefix, in any case and under markdown's list
-// or bold marks, and names a direction before its because.
-func hypothesis(b bead) (string, bool) {
+// or bold marks, whose claim before its because names measure and a
+// direction. A hypothesis on another score is none: this bench cannot judge it.
+func hypothesis(b bead, measure string) (string, bool) {
 	for line := range strings.Lines(b.Description) {
 		line = strings.ToLower(strings.ReplaceAll(strings.TrimLeft(line, " \t-*>#"), "*", ""))
 		rest, ok := strings.CutPrefix(line, strings.ToLower(hypothesisPrefix))
 		claim, _, because := strings.Cut(rest, "because")
-		if !ok || !because {
+		if !ok || !because || !strings.Contains(claim, strings.ToLower(measure)) {
 			continue
 		}
+		claim = strings.Replace(claim, strings.ToLower(measure), "", 1)
 		for _, w := range strings.FieldsFunc(claim, func(r rune) bool { return r == ' ' || r == ',' || r == '.' || r == ':' }) {
 			switch w {
-			case "up", "rises", "rise", "higher":
+			case "up", "rises", "rise", "higher", "increases", "increase", "grows":
 				return "up", true
-			case dirDown, "falls", "fall", "lower":
+			case dirDown, "falls", "fall", "lower", "decreases", "decrease", "drops", "drop", "reduces":
 				return dirDown, true
 			}
 		}
@@ -766,7 +768,7 @@ func measurement(start time.Time, r tRow, b testBench, byID map[string]bead, sco
 		if s.restored && s.why == "" && !s.earlier {
 			w.WriteString(" Its changes to the scorer were undone before it was scored.")
 		}
-		switch expect, ok := hypothesis(byID[v.bead]); {
+		switch expect, ok := hypothesis(byID[v.bead], r.measure); {
 		case s.why != "" || s.earlier:
 		case !ok:
 			w.WriteString(" It named no hypothesis.")

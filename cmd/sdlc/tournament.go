@@ -255,7 +255,7 @@ func (h Health) tournament(ctx context.Context, dir string, cands []worstReading
 		}
 		// a variant bead that names no hypothesis tests nothing, and gets no builder
 		if b.Parent == epic && slices.Contains(b.Labels, labelVariant) && b.Status != statusClosed {
-			if _, ok := hypothesis(*b); ok {
+			if _, ok := hypothesis(*b, measure); ok {
 				variants = append(variants, tVariant{b.ID, branchName(*b), vPending})
 			} else {
 				unstated++
