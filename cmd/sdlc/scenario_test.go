@@ -4405,20 +4405,61 @@ func TestScenarioSweepLeavesBranchCheckedOutElsewhere(t *testing.T) {
 	}
 }
 
-// A sweep stopped by SIGTERM while its builder has left changes stops on
-// them, kept on the builder's branch in its worktree: a cancelled git
-// status is not read as a clean tree (sdlc-8okz.4).
+// A sweep stopped by SIGTERM, or by SIGHUP as its session quits, while its
+// builder has left changes stops on them, kept on the builder's branch in
+// its worktree: a cancelled git status is not read as a clean tree
+// (sdlc-8okz.4). The next sweep commits them there, notes the bead and
+// builds on from them (sdlc-5290).
 func TestScenarioSweepStopsOnChangesAfterCancel(t *testing.T) {
-	w := newWorld(t)
-	_, bead := w.epic()
-	w.script("claude", noPlugins+"cat > /dev/null\ngit switch -q -c "+bead+"-it\necho '// unsaved' >> main.go\nkill -TERM $PPID; sleep 10\n")
-	got, _ := w.sdlc("", "sweep") // a stopped sweep ends in error
-	if !strings.Contains(got, "stopped: the builder left uncommitted changes") {
-		t.Errorf("the sweep did not stop on the builder's changes:\n%s", got)
+	for _, sig := range []string{"TERM", "HUP"} {
+		t.Run(sig, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			w.script("claude", noPlugins+`[ -e "$WORLD/second" ] && { cat > "$WORLD/prompt"; exit 0; }
+touch "$WORLD/second"; cat > /dev/null
+git switch -q -c `+bead+`-it
+echo '// unsaved' >> main.go
+kill -`+sig+` $PPID; sleep 10
+`)
+			got, _ := w.sdlc("", "sweep") // a stopped sweep ends in error
+			if !strings.Contains(got, "stopped: the builder left uncommitted changes") {
+				t.Fatalf("the sweep did not stop on the builder's changes:\n%s", got)
+			}
+			tree := w.work + "/.claude/worktrees/" + bead + "-build-it"
+			if b := w.must(tree, "git", "branch", "--show-current"); b != bead+"-it" {
+				t.Errorf("the builder's worktree is on %q, want the builder's branch", b)
+			}
+			got, err := w.sdlc("", "sweep", bead)
+			if err != nil || strings.Contains(got, "has uncommitted changes") {
+				t.Fatalf("the next sweep did not take the bead up: %v\n%s", err, got)
+			}
+			if msg := w.must(tree, "git", "log", "-1", "--format=%s", "--", "main.go"); msg != "wip: "+bead+" "+sweepEnded {
+				t.Errorf("the builder's change is in %q, want the wip commit", msg)
+			}
+			if notes := w.bd("comments", bead, "--json"); !strings.Contains(notes, sweepEnded+", so not counted: it changed main.go, kept on "+bead+"-it.") {
+				t.Errorf("no note on %s says its work was kept:\n%s", bead, notes)
+			}
+			if p, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(p), "An earlier builder was stopped") {
+				t.Errorf("the next builder was not told to go on from the kept work:\n%s", p)
+			}
+		})
 	}
-	if b := w.must(w.work+"/.claude/worktrees/"+bead+"-build-it", "git", "branch", "--show-current"); b != bead+"-it" {
-		t.Errorf("the builder's worktree is on %q, want the builder's branch", b)
-	}
+	// a worktree a session made is left to it, though an ended sweep holds the bead
+	t.Run("not a sweep's worktree", func(t *testing.T) {
+		w := newWorld(t)
+		_, bead := w.epic()
+		tree := w.work + "/.claude/worktrees/" + bead + "-build-it"
+		w.git("worktree", "add", "-q", "-b", bead+"-it", tree)
+		w.write("work/.claude/worktrees/"+bead+"-build-it/main.go", "// a session's\n")
+		w.must(w.work, "env", "BEADS_ACTOR=sweep-999999", "bd", "update", bead, "--claim")
+		got, _ := w.sdlc("", "sweep", bead)
+		if !strings.Contains(got, "not built: "+tree+" has uncommitted changes") {
+			t.Errorf("the sweep did not leave the session's worktree:\n%s", got)
+		}
+		if st := w.must(tree, "git", "status", "--porcelain", "--untracked-files=no"); st == "" {
+			t.Error("the session's changes were committed")
+		}
+	})
 }
 
 // A fix whose builder leaves changes stops the sweep there, with the
