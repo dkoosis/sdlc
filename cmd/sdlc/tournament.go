@@ -257,8 +257,9 @@ func (h Health) tournament(ctx context.Context, dir string, cands []worstReading
 		if b.Parent == epic && slices.Contains(b.Labels, labelVariant) && b.Status != statusClosed {
 			if _, ok := hypothesis(*b, measure); ok {
 				variants = append(variants, tVariant{b.ID, branchName(*b), vPending})
-			} else {
+			} else { // closed, so no open variant bead outlives its tournament
 				unstated++
+				_, _ = commandIn(ctx, dir, "bd", "close", b.ID, "--reason", "sdlc health: it names no hypothesis on "+measure+", so it gets no builder")
 			}
 		}
 	}

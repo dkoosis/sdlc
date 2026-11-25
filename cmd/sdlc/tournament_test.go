@@ -106,11 +106,16 @@ func tournamentEpics(t *testing.T, w *world, dir string) []bead {
 // no hypothesis gets no builder; with too few left, the tournament closes
 // and says so (R63).
 func TestScenarioHealthNeedsHypotheses(t *testing.T) {
-	w, _, _, health := tournamentWorld(t)
+	w, app, _, health := tournamentWorld(t)
 	w.write("unstated", "1")
 	out := health()
 	if !strings.Contains(out, "its first bead named 2 variants with a hypothesis, and 3 are needed; 1 named none") || exists(w.dir+"/builds") {
 		t.Errorf("a variant with no hypothesis was let through, or a builder ran:\n%s", out)
+	}
+	for _, e := range tournamentEpics(t, w, app) {
+		if b := variantsOf(t, w, app, e.ID)["variant 1"]; b.Status != statusClosed {
+			t.Errorf("the variant with no hypothesis stays open: %+v", b)
+		}
 	}
 	if p, _ := os.ReadFile(w.dir + "/first.prompt"); !strings.Contains(string(p), "Hypothesis: offer precision <up or down>, because <why") {
 		t.Errorf("the first bead is not told to name each variant's hypothesis:\n%s", p)
