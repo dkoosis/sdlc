@@ -213,18 +213,25 @@ func lastFileLine(path string) string {
 // loggedFailures is, for each sdlc job that writes the health log, the
 // failure line its newest run logged: the nightly tournament run's lines
 // are com.dk.sdlc-tournaments', the others the weekly com.dk.sdlc-health's.
-// Only today's runs count: the nightly run logs nothing when it succeeds
-// with no tournament due, so yesterday's failure says nothing of today.
+// A run counts until the job is next due: the nightly run's on its own
+// date only, since it logs nothing when it succeeds with no tournament due,
+// and the weekly run's for 7 days, since it starts at 22:00 and runs past midnight.
 func loggedFailures(now time.Time) map[string]string {
 	date, failed := map[string]string{}, map[string]string{}
-	today := now.Format(time.DateOnly)
+	from := map[string]string{
+		"com.dk.sdlc-tournaments": now.Format(time.DateOnly),
+		"com.dk.sdlc-health":      now.AddDate(0, 0, -6).Format(time.DateOnly),
+	}
 	for _, l := range readLines(healthLogFile()) {
-		if len(l) != 3 || l[0] != today {
+		if len(l) != 3 {
 			continue
 		}
 		job, said := "com.dk.sdlc-health", l[2]
 		if s, ok := strings.CutPrefix(said, nightlyLine); ok {
 			job, said = "com.dk.sdlc-tournaments", s
+		}
+		if l[0] < from[job] {
+			continue
 		}
 		if l[0] != date[job] {
 			date[job] = l[0]

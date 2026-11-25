@@ -51,6 +51,7 @@ func TestHealthJobs(t *testing.T) {
 		"com.pick.update-prices": "\tpath = " + jobPlist(t, dir, "com.pick.update-prices", daily, now.Add(-time.Hour)) + "\n\truns = 0\n\tlast exit code = (never exited)\n", // loaded an hour ago: not due yet
 		"com.apple.thing":        "\tpath = /nowhere\n\truns = 1\n\tlast exit code = 3\n",
 	}
+	jobs["com.dk.sdlc-health"] = "\tpath = " + jobPlist(t, dir, "com.dk.sdlc-health", `<key>StartCalendarInterval</key><dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>22</integer></dict>`, old) + "\n\truns = 3\n\tlast exit code = 0\n"
 	var lb strings.Builder
 	lb.WriteString("PID\tStatus\tLabel\n")
 	for label := range jobs {
@@ -58,6 +59,8 @@ func TestHealthJobs(t *testing.T) {
 	}
 	list := lb.String()
 	appendHealthLog(now, "/Users/dk/Projects/dk/sdlc", nightlyLine+"North Star: no tournament on cost: mnemd did not answer: exit status 2")
+	// the weekly run starts Sunday 22:00 and logs past midnight under its start's date
+	appendHealthLog(now.AddDate(0, 0, -1), "/Users/dk/Projects/dk/mnemd", "North Star: mnemd did not answer: exit status 2")
 	var sent []string
 	host := jobHost{
 		list:   func(context.Context) (string, error) { return list, nil },
@@ -75,6 +78,7 @@ func TestHealthJobs(t *testing.T) {
 	check()
 	want := []string{
 		"com.dk.journal-nightly failing since 2026-11-24: has not fired since " + old.Format("01-02 15:04") + ", though due every 24h0m0s",
+		"com.dk.sdlc-health failing since 2026-11-24: mnemd: North Star: mnemd did not answer: exit status 2",
 		"com.dk.sdlc-tournaments failing since 2026-11-24: sdlc: North Star: no tournament on cost: mnemd did not answer: exit status 2",
 		"com.mnemd.nightly failing since 2026-11-24: exit 1: nightly: gog: token expired",
 	}
@@ -90,14 +94,14 @@ func TestHealthJobs(t *testing.T) {
 
 	// the same day, a second check tells him nothing again
 	sent = nil
-	if out := check(); len(sent) != 0 || strings.Count(out, "failing since") != 3 {
+	if out := check(); len(sent) != 0 || strings.Count(out, "failing since") != 4 {
 		t.Errorf("a second check sent %q, said:\n%s", sent, out)
 	}
 
 	// the banner shows them first
 	notes := healthNotes(t.TempDir(), nil, now)
-	said := make([]string, 0, 3)
-	for _, n := range notes[:min(3, len(notes))] {
+	said := make([]string, 0, 4)
+	for _, n := range notes[:min(4, len(notes))] {
 		said = append(said, n[0])
 	}
 	slices.Sort(said)
@@ -118,6 +122,9 @@ func TestHealthJobs(t *testing.T) {
 		if strings.HasPrefix(s, "com.dk.sdlc-tournaments") {
 			t.Errorf("a nightly run that failed yesterday was told again: %q", s)
 		}
+	}
+	if !slices.Contains(sent, "com.dk.sdlc-health failing since 2026-11-24: mnemd: North Star: mnemd did not answer: exit status 2") {
+		t.Errorf("the next day, the weekly run's failure was not told again: %q", sent)
 	}
 	if !slices.Contains(sent, "com.dk.journal-nightly failing since 2026-11-24: has not fired since "+old.Format("01-02 15:04")+", though due every 24h0m0s") {
 		t.Errorf("the next day, a job still failing was not told again: %q", sent)
