@@ -120,7 +120,7 @@ func plainNight(dir string, now time.Time) string {
 			}
 		} else if m := tourStarted.FindStringSubmatch(l); m != nil {
 			started = m[1]
-		} else if strings.HasPrefix(l, "North Star: no tournament on ") {
+		} else if strings.HasPrefix(l, "North Star: no tournament") {
 			failed = true
 		}
 	}
