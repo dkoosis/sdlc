@@ -228,7 +228,7 @@ func repoStatus(ctx context.Context, bs beads, out io.Writer) error {
 }
 
 // cutWord is a recommendation to stop, cut or remove something.
-var cutWord = regexp.MustCompile(`(?i)\b(stop|cut|remove|drop|delete|retire|revert|not worth)`)
+var cutWord = regexp.MustCompile(`(?i)\b(stop|cut|remove|drop|delete|retire|revert|disable|kill|abandon|turn off|sunset|decommission|prune|not worth)`)
 
 // skepticLine is the result of a skeptic's read of a cut's evidence at its
 // source, as the bruce and triage skills write it.

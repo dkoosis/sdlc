@@ -3398,9 +3398,9 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 	// a needs-dk bead that recommends a cut is flagged until a skeptic has
 	// read its evidence: a Skeptic line in its description
 	all, _ = os.ReadFile(w.dir + "/bd/all")
-	cut := `,{"id":"ox-2.2","title":"stop the garden phases?","status":"open","parent":"ox-2","issue_type":"task","labels":["needs-dk"],"description":"keep or stop; I recommend we stop them: they fail most nights"}]`
+	cut := `,{"id":"ox-2.2","title":"keep the garden phases?","status":"open","parent":"ox-2","issue_type":"task","labels":["needs-dk"],"description":"keep or stop; I recommend we disable them: they fail most nights"}]`
 	w.write("bd/all", strings.TrimSuffix(string(all), "]")+cut)
-	if got, err := w.sdlc("", "status"); err != nil || !strings.Contains(got, "\nunchecked cut: ox-2.2 stop the garden phases?: no Skeptic line, so no skeptic has read its evidence at the source") || strings.Contains(got, "unchecked cut: ox-2.1") {
+	if got, err := w.sdlc("", "status"); err != nil || !strings.Contains(got, "\nunchecked cut: ox-2.2 keep the garden phases?: no Skeptic line, so no skeptic has read its evidence at the source") || strings.Contains(got, "unchecked cut: ox-2.1") {
 		t.Errorf("sdlc status with a cut no skeptic read: %v\n%s", err, got)
 	}
 	w.write("bd/all", strings.TrimSuffix(string(all), "]")+strings.Replace(cut, `most nights"`, `most nights\nSkeptic: stood, read garden.jsonl, confidence 80%"`, 1))
@@ -3408,7 +3408,7 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 		t.Errorf("sdlc status flags a cut whose skeptic let it stand: %v\n%s", err, got)
 	}
 	w.write("bd/all", strings.TrimSuffix(string(all), "]")+strings.Replace(cut, `most nights"`, `most nights\nSkeptic: stood, read the bead, confidence 60%\nSkeptic: Fell, read garden.jsonl: every failure is one expired login, confidence 90%"`, 1))
-	if got, err := w.sdlc("", "status"); err != nil || !strings.Contains(got, "\nunchecked cut: ox-2.2 stop the garden phases?: its skeptic says it fell, so it is not sent") {
+	if got, err := w.sdlc("", "status"); err != nil || !strings.Contains(got, "\nunchecked cut: ox-2.2 keep the garden phases?: its skeptic says it fell, so it is not sent") {
 		t.Errorf("sdlc status with a cut whose skeptic says it fell: %v\n%s", err, got)
 	}
 	w.write("bd/all", string(all))
