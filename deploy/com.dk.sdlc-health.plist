@@ -25,6 +25,8 @@
 	<dict>
 		<key>PATH</key>
 		<string>@HOME@/.local/bin:/opt/homebrew/bin:/usr/local/bin:@HOME@/go/bin:/usr/bin:/bin</string>
+		<key>MNEMD_NUGBASE</key>
+		<string>@HOME@/nugbases/dk</string>
 	</dict>
 	<key>StandardOutPath</key>
 	<string>@HOME@/.local/state/sdlc/health/launchd.log</string>
