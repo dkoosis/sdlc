@@ -663,17 +663,23 @@ func implication(held, failed []string) string {
 const hypothesisPrefix = "Hypothesis:"
 
 // hypothesis is the direction, up or down, that variant bead b's hypothesis
-// expects its score to move, and whether it names one: a line starting
-// hypothesisPrefix that holds the word up or down and a because.
+// expects the tournament's measure to move, and whether it names one: a
+// line that starts hypothesisPrefix, in any case and under markdown's list
+// or bold marks, and names a direction before its because.
 func hypothesis(b bead) (string, bool) {
 	for line := range strings.Lines(b.Description) {
-		rest, ok := strings.CutPrefix(strings.TrimSpace(line), hypothesisPrefix)
-		if !ok || !strings.Contains(rest, "because") {
+		line = strings.ToLower(strings.ReplaceAll(strings.TrimLeft(line, " \t-*>#"), "*", ""))
+		rest, ok := strings.CutPrefix(line, strings.ToLower(hypothesisPrefix))
+		claim, _, because := strings.Cut(rest, "because")
+		if !ok || !because {
 			continue
 		}
-		for _, w := range strings.FieldsFunc(rest, func(r rune) bool { return r == ' ' || r == ',' || r == '.' }) {
-			if w == "up" || w == dirDown {
-				return w, true
+		for _, w := range strings.FieldsFunc(claim, func(r rune) bool { return r == ' ' || r == ',' || r == '.' || r == ':' }) {
+			switch w {
+			case "up", "rises", "rise", "higher":
+				return "up", true
+			case dirDown, "falls", "fall", "lower":
+				return dirDown, true
 			}
 		}
 	}

@@ -112,7 +112,7 @@ func TestScenarioHealthNeedsHypotheses(t *testing.T) {
 	if !strings.Contains(out, "its first bead named 2 variants with a hypothesis, and 3 are needed; 1 named none") || exists(w.dir+"/builds") {
 		t.Errorf("a variant with no hypothesis was let through, or a builder ran:\n%s", out)
 	}
-	if p, _ := os.ReadFile(w.dir + "/first.prompt"); !strings.Contains(string(p), "Hypothesis: <the score it expects to move> <up or down>, because <why") {
+	if p, _ := os.ReadFile(w.dir + "/first.prompt"); !strings.Contains(string(p), "Hypothesis: offer precision <up or down>, because <why") {
 		t.Errorf("the first bead is not told to name each variant's hypothesis:\n%s", p)
 	}
 }
@@ -1144,5 +1144,23 @@ func TestScenarioHealthTournamentsExitOnNoAnswer(t *testing.T) {
 	out, err := w.run(w.work, "", sdlcBin, "health", "--root", w.dir+"/projects", "--tournaments", app)
 	if err == nil || !strings.Contains(out, "did not answer") {
 		t.Errorf("want a non-zero exit naming the failure, got err %v:\n%s", err, out)
+	}
+}
+
+// TestHypothesis: a variant bead's hypothesis line is read in the forms a
+// model writes it, and its direction only from the claim before because.
+func TestHypothesis(t *testing.T) {
+	for _, tt := range []struct{ line, want string }{
+		{"Hypothesis: offer precision up, because it is variant 1.", "up"},
+		{"**Hypothesis:** rework rate down, because fewer misses", dirDown},
+		{"- Hypothesis: cost Down, because it deletes a reviewer", dirDown},
+		{"Hypothesis: rework rate falls, because reviewers catch it up front", dirDown},
+		{"Hypothesis: it helps, because up is good", ""},
+		{"what it changes", ""},
+	} {
+		got, ok := hypothesis(bead{Description: "what it changes\n\n" + tt.line})
+		if got != tt.want || ok != (tt.want != "") {
+			t.Errorf("%q: got %q %v, want %q", tt.line, got, ok, tt.want)
+		}
 	}
 }

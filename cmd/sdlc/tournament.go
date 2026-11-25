@@ -588,10 +588,10 @@ func firstPrompt(ctx context.Context, dir string, rows []tRow, w worstReading, e
 	if plateau {
 		fmt.Fprintf(&b, "The control won the last %s tournaments on this measure. If what you read shows the measure itself is wrong, file no variant; put it to dk instead: bd update %s --add-label %s, then bd close %s --reason '<why the measure misleads>'. He decides on it in the monthly question.\n", plateauSaid, first, labelInDoubt, first)
 	}
-	fmt.Fprintf(&b, "\nFile one bead for each idea for a variant, under the epic, labelled variant: bd create '<what it changes>' -t task --parent %s --labels %s --description '<what it changes>\n\n%s <the score it expects to move> <up or down>, because <why: the educated guess, and the sources behind it>'. "+
-		"The %s line is the variant's hypothesis, which its measurement will say held or not; health builds no variant without one. "+
+	fmt.Fprintf(&b, "\nFile one bead for each idea for a variant, under the epic, labelled variant: bd create '<what it changes>' -t task --parent %s --labels %s --description '<what it changes>\n\n%s %s <up or down>, because <why: the educated guess, and the sources behind it>'. "+
+		"The %s line is the variant's hypothesis: which way it expects %s's held-back score on the test bench to move, which its measurement will say held or not; health builds no variant without one. "+
 		"File at least %d beside the control, which is the current setup and needs no bead. They must differ in kind, not in degree; one must delete something; file none whose hypothesis a measurement above shows did not hold, and build on one that held. "+
-		"Change no code. Then close your bead: bd close %s.\n", epic, labelVariant, hypothesisPrefix, hypothesisPrefix, fewestVariants, first)
+		"Change no code. Then close your bead: bd close %s.\n", epic, labelVariant, hypothesisPrefix, f[0], hypothesisPrefix, f[0], fewestVariants, first)
 	if follow != "" {
 		fmt.Fprintf(&b, "sdlc health has already filed one variant, %s, the second round of an earlier near miss: leave it as it is, count it for none of yours, and file none like it.\n", follow)
 	}
