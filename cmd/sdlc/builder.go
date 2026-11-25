@@ -451,7 +451,10 @@ func takeUp(ctx context.Context, name string, b bead) error {
 	if err != nil {
 		return err
 	}
-	note := sweepEnded + ", so not counted: " + did + "."
+	// no comma after sweepEnded: stopNotes counts a note that starts with a
+	// stop's words, a comma, and holds " of 2: ", as what the builder last
+	// said may
+	note := sweepEnded + " before its builder finished, so not counted: " + did + "."
 	if said := lastSaid(sweepLog(b.ID)); said != "" {
 		note += " It last said: " + said
 	}

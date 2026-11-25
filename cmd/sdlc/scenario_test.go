@@ -4419,6 +4419,7 @@ func TestScenarioSweepStopsOnChangesAfterCancel(t *testing.T) {
 touch "$WORLD/second"; cat > /dev/null
 git switch -q -c `+bead+`-it
 echo '// unsaved' >> main.go
+printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"Step 1 of 2: writing the test."}]}}'
 kill -`+sig+` $PPID; sleep 10
 `)
 			got, _ := w.sdlc("", "sweep") // a stopped sweep ends in error
@@ -4436,8 +4437,10 @@ kill -`+sig+` $PPID; sleep 10
 			if msg := w.must(tree, "git", "log", "-1", "--format=%s", "--", "main.go"); msg != "wip: "+bead+" "+sweepEnded {
 				t.Errorf("the builder's change is in %q, want the wip commit", msg)
 			}
-			if notes := w.bd("comments", bead, "--json"); !strings.Contains(notes, sweepEnded+", so not counted: it changed main.go, kept on "+bead+"-it.") {
-				t.Errorf("no note on %s says its work was kept:\n%s", bead, notes)
+			// what the builder last said holds " of 2: ", which a note that
+			// starts with the stop and a comma would count toward stopped twice
+			if notes := w.bd("comments", bead, "--json"); !strings.Contains(notes, sweepEnded+" before its builder finished, so not counted: it changed main.go, kept on "+bead+"-it. It last said: Step 1 of 2: writing the test.") {
+				t.Errorf("no note on %s says its work was kept, uncounted:\n%s", bead, notes)
 			}
 			if p, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(p), "An earlier builder was stopped") {
 				t.Errorf("the next builder was not told to go on from the kept work:\n%s", p)
