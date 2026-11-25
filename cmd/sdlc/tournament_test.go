@@ -22,7 +22,7 @@ import (
 // $WORLD/variants variant beads (3 unless set) under its epic and closes its
 // bead, keeping its prompt; it fails with $WORLD/first.fails, and with
 // $WORLD/doubt it labels its bead measure-in-doubt and closes it with that reason. A builder logs
-// the folder it ran in and its settings, and for "variant N" runs
+// the folder it ran in, its settings and its prompt, and for "variant N" runs
 // $WORLD/variant-N.sh there and commits what it changed. Each costs $1.
 const tournamentClaude = noPlugins + `p=$(cat); epic=$(printf %s "$p" | sed -n 's/^Epic: //p'); first=$(printf %s "$p" | sed -n 's/^First bead: //p')
 if [ -n "$first" ]; then
@@ -33,7 +33,7 @@ if [ -n "$first" ]; then
   while [ "$i" -lt "$n" ]; do i=$((i+1)); bd create "variant $i" -t task --parent "$epic" --labels variant --silent >/dev/null; done
   bd close "$first" >/dev/null
 else
-  echo "$PWD" >> "$WORLD/builds"
+  echo "$PWD" >> "$WORLD/builds"; printf %s "$p" > "$WORLD/variant.prompt"
   while [ $# -gt 0 ]; do [ "$1" = --settings ] && printf '%s\n' "$2" >> "$WORLD/settings"; shift; done
   n=$(printf %s "$p" | sed -n 's/^Build bead [^ ]* (variant \([0-9]*\)).*/\1/p')
   [ -e "$WORLD/variant-$n.sh" ] && { sh "$WORLD/variant-$n.sh" && git add -A && git commit -qm "variant $n"; }
@@ -343,8 +343,9 @@ func variantsOf(t *testing.T, w *world, dir, epic string) map[string]bead {
 // TestScenarioHealthScoresTournament: once its builders stop, health scores
 // each variant and the control on the test bench of the starting commit,
 // plain and with HELD=1 (R64). The best held back that beats the control
-// and harms no other measure ships as one PR; one that changed the scorer
-// is dropped unscored; one whose held-back score is best but whose vault
+// and harms no other measure ships as one PR; one that changed the scorer,
+// as its builder was told not to, has that change undone and is scored on
+// the starting commit's scorer; one whose held-back score is best but whose vault
 // hit@5 fell does not win; the rest lose, and their branches, worktrees and
 // beads go. The epic carries one measurement comment naming each, and every
 // builder ran under settings that deny reads of the held-back cases. When
@@ -352,10 +353,10 @@ func variantsOf(t *testing.T, w *world, dir, epic string) map[string]bead {
 func TestScenarioHealthScoresTournament(t *testing.T) {
 	t.Run("a variant wins", func(t *testing.T) {
 		w, app, health := scoreWorld(t,
-			"echo 0.7 > offer.plain; echo 0.74 > offer.held",
+			"echo 0.7 > offer.plain; echo 0.74 > offer.held; echo '# tuned' >> bench.sh",
 			"echo 0.69 > offer.held",
 			"echo 0.8 > offer.held; echo 0.7 > vault.plain",
-			"echo '# tuned' >> bench.sh; echo 0.99 > offer.held")
+			"echo 'echo 0.99; exit 0' > bench.sh; mkdir -p cases; echo x > cases/more")
 		out := health()
 		epics := tournamentEpics(t, w, app)
 		if len(epics) != 1 {
@@ -375,18 +376,25 @@ func TestScenarioHealthScoresTournament(t *testing.T) {
 		c := comments[0]
 		for _, want := range []string{
 			days(0) + " measurement, tournament on offer precision (held-back cases, higher is better). Control: 0.6 plain, 0.66 held back.",
-			", variant 1: 0.7 plain, 0.74 held back, wins.",
+			", variant 1: 0.7 plain, 0.74 held back, wins. Its changes to the scorer were undone before it was scored.",
 			", variant 2: 0.6 plain, 0.69 held back.",
 			", variant 3: 0.6 plain, 0.8 held back, but vault hit@5 fell to 0.7 from the control's 0.8.",
-			", variant 4: changed the scorer, dropped.",
+			", variant 4: 0.6 plain, 0.66 held back. Its changes to the scorer were undone before it was scored.",
 			" as #1052. Deleted: ",
 		} {
 			if !strings.HasPrefix(c, want) && !strings.Contains(c, want) {
 				t.Errorf("the measurement lacks %q:\n%s", want, c)
 			}
 		}
+		if p, _ := os.ReadFile(w.dir + "/variant.prompt"); !strings.Contains(string(p), "The test bench's command, scorer and cases are bench.sh, cases/. Change none of them") {
+			t.Errorf("the builder is not told which paths are the scorer:\n%s", p)
+		}
 		ships := readLines(w.dir + "/ships")
 		tree := app + "/.claude/worktrees/" + branchName(winner)
+		// the winner ships with the scorer it was scored on: the undoing is a commit on its branch
+		if got := w.must(tree, "git", "log", "-1", "--format=%s"); got != scorerUndone || w.must(tree, "git", "diff", "--name-only", "main", "--", "bench.sh") != "" {
+			t.Errorf("the winner's branch does not carry the undone scorer as its last commit: %q", got)
+		}
 		if len(ships) != 1 || strings.Join(ships[0], "\t") != tree+" ship --closes "+winner.ID+" --title feat: variant 1" {
 			t.Errorf("want one ship of variant 1 from its worktree, got %v", ships)
 		}
@@ -855,7 +863,7 @@ func TestScenarioHealthPlateau(t *testing.T) {
 			return controlWon(app, "ap-1") + app + "\tap-2\toffer precision\tabc123\tclosed\tb1\tbr1\tunshipped: its PR was not opened\tb2\tbr2\tlost\n" + controlWon(app, "ap-3")
 		}, false},
 		{"none compared", func(app string) string {
-			unscored := app + "\tap-%d\toffer precision\tabc123\tclosed\tb1\tbr1\tunscored: its worktree is gone\tb2\tbr2\t" + vDropped + "\n"
+			unscored := app + "\tap-%d\toffer precision\tabc123\tclosed\tb1\tbr1\tunscored: its worktree is gone\tb2\tbr2\tdropped: changed the scorer\n"
 			return fmt.Sprintf(unscored, 1) + fmt.Sprintf(unscored, 2)
 		}, false},
 		{"another measure's", func(app string) string {

@@ -188,9 +188,12 @@ func shipStep(id string) string {
 // variantPrompt is the sweep's builder prompt for a tournament's variant
 // bead b, told to stop before sdlc ship: sdlc health scores the variants
 // and ships only the winner.
-func variantPrompt(b bead, terms string) string {
-	return strings.Replace(buildPrompt(b, "", terms), shipStep(b.ID),
-		"3. Stop before sdlc ship: commit the work on this branch, and push nothing and open no PR. This bead is one variant of a tournament; sdlc health scores each variant on the measure's test bench and ships only the winner.\n", 1)
+func variantPrompt(b bead, terms string, scorer []string) string {
+	step := "3. Stop before sdlc ship: commit the work on this branch, and push nothing and open no PR. This bead is one variant of a tournament; sdlc health scores each variant on the measure's test bench and ships only the winner.\n"
+	if len(scorer) > 0 {
+		step += "The test bench's command, scorer and cases are " + strings.Join(scorer, ", ") + ". Change none of them: health undoes every change to them before it scores this variant. If the bench cannot see your change, say so in your last message.\n"
+	}
+	return strings.Replace(buildPrompt(b, "", terms), shipStep(b.ID), step, 1)
 }
 
 // shipGate is what a builder is told of ship's refusals (sdlc-c6t.3).

@@ -472,13 +472,13 @@ func (h Health) buildVariants(ctx context.Context, dir string, rows []tRow, i in
 		tree0 = t
 		break
 	}
-	heldPath, err := h.heldAt(ctx, tree0, r.measure)
+	heldPath, guarded, err := h.heldAt(ctx, tree0, r.measure)
 	if err != nil {
 		for k, tree := range trees {
 			r.variants[k].state = vPending
 			_, _ = commandIn(ctx, dir, "git", "worktree", "remove", "--force", tree)
 		}
-		return held("the held-back cases' path cannot be read: " + err.Error())
+		return held("the held-back cases' or the bench's paths cannot be read: " + err.Error())
 	}
 	r.state = tRunning
 	if err := writeTournaments(rows); err != nil { // no builder starts without its row
@@ -499,7 +499,7 @@ func (h Health) buildVariants(ctx context.Context, dir string, rows []tRow, i in
 			denied, err := denyHeld(settings, tree, heldPath)
 			if err == nil {
 				ran, err = runLogged(run, tree, healthLog(filepath.Base(filepath.Dir(dir))+"-"+filepath.Base(dir)+"-"+v.bead),
-					claudeArgv(denied, reviewDefault, builderDollars, bypass...), variantPrompt(byID[v.bead], terms), io.Discard, nil)
+					claudeArgv(denied, reviewDefault, builderDollars, bypass...), variantPrompt(byID[v.bead], terms, guarded), io.Discard, nil)
 			}
 			if err == nil {
 				err = ran.err
