@@ -20,9 +20,8 @@ import (
 // The states a scored variant ends in, beside "unscored: <why>" and
 // "unshipped: <why>"; the row keeps them, so it records who won (R64).
 const (
-	vWon     = "won"
-	vLost    = "lost"
-	vDropped = "dropped: changed the scorer"
+	vWon  = "won"
+	vLost = "lost"
 	// vNear starts the state of a near miss: "near miss: <the harm>". It beat
 	// the control held back and was refused only for pushing another bench
 	// the wrong way; its branch is kept for one more round (R64).
@@ -244,14 +243,18 @@ func (h Health) heldPath(ctx context.Context, tree, command string) (string, err
 }
 
 // heldAt is the held-back cases' path of measure's test bench in tree, ""
-// when the readings there name no bench for it.
-func (h Health) heldAt(ctx context.Context, tree, measure string) (string, error) {
+// when the readings there name no bench for it, and the paths its command,
+// scorer and cases live in (BENCH_PATHS=1), which its builders are told.
+func (h Health) heldAt(ctx context.Context, tree, measure string) (held string, guarded []string, err error) {
 	benches, at, err := h.benchesAt(ctx, tree, measure)
 	if err != nil || at < 0 {
-		return "", err
+		return "", nil, err
 	}
-	held, err := h.heldPath(ctx, tree, benches[at].command)
-	return inTree(tree, held), err
+	if held, err = h.heldPath(ctx, tree, benches[at].command); err != nil {
+		return "", nil, err
+	}
+	guarded, err = h.benchPaths(ctx, tree, benches[at].command)
+	return inTree(tree, held), guarded, err
 }
 
 // denyHeld is settings with reads of held, a path in tree, denied, so a
@@ -277,7 +280,8 @@ func denyHeld(settings, tree, held string) (string, error) {
 // or why it cannot win.
 type scored struct {
 	plain, held float64
-	why         string // unscored, dropped or failed: no scores
+	why         string // unscored or failed: no scores
+	restored    bool   // its changes to the scorer were undone before it was scored
 	earlier     bool   // shipped by an earlier run, its worktree since removed: no scores
 	harm        string // a score on another bench against its direction, or why that bench was not scored
 	near        bool   // the harm is a score that moved: a near miss
@@ -396,13 +400,10 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 			s.why = "unscored: its worktree has uncommitted changes"
 			continue
 		}
-		changed, err := commandIn(ctx, dir, "git", "diff", "--name-only", r.commit, v.branch)
-		if err != nil {
-			s.why = "unscored: its diff cannot be read: " + err.Error()
-			continue
-		}
-		if touches(changed, guarded) {
-			s.why = vDropped
+		// what it changed of the scorer is undone on its branch, so it is
+		// scored, and may ship, with the starting commit's scorer
+		if s.restored, err = restoreScorer(ctx, tree, r.commit, guarded); err != nil {
+			s.why = "unscored: its changes to the scorer were not undone: " + err.Error()
 			continue
 		}
 		if s.plain, err = h.benchScore(ctx, r.repo, tree, b.command, false, start); err == nil {
@@ -600,6 +601,38 @@ func stateOf(s scored, won bool, shipped, unshipped, shipDay string) string {
 	return vLost
 }
 
+// restoreScorer undoes, in the variant worktree tree, each change since
+// commit to a path the bench guards (BENCH_PATHS=1) and commits the undoing
+// on its branch, so the variant cannot score itself; it reports whether
+// there was any. A variant that needed its scorer change no longer builds
+// or scores, and its bench run says why.
+func restoreScorer(ctx context.Context, tree, commit string, guarded []string) (bool, error) {
+	changed, err := commandIn(ctx, tree, "git", "diff", "--name-only", "--no-renames", commit, "HEAD")
+	if err != nil {
+		return false, err
+	}
+	undone := false
+	for f := range strings.Lines(changed) {
+		f = strings.TrimSpace(f)
+		if !touches(f, guarded) {
+			continue
+		}
+		undo := []string{"rm", "-q", "-f", "--", f} // a file it added
+		if _, err := commandIn(ctx, tree, "git", "cat-file", "-e", commit+":"+f); err == nil {
+			undo = []string{"checkout", commit, "--", f}
+		}
+		if _, err := commandIn(ctx, tree, "git", undo...); err != nil {
+			return false, err
+		}
+		undone = true
+	}
+	if !undone {
+		return false, nil
+	}
+	_, err = commandIn(ctx, tree, "git", "commit", "-q", "-m", "chore: the scorer is the tournament's starting commit's")
+	return err == nil, err
+}
+
 // touches reports whether a file of changed, one a line, is or lies under one of paths.
 func touches(changed string, paths []string) bool {
 	for f := range strings.Lines(changed) {
@@ -644,8 +677,6 @@ func measurement(start time.Time, r tRow, b testBench, byID map[string]bead, sco
 		s := scores[k]
 		fmt.Fprintf(&w, " %s, %s: ", letter(k), byID[v.bead].Title)
 		switch {
-		case s.why == vDropped:
-			w.WriteString("changed the scorer, dropped.")
 		case s.why != "":
 			w.WriteString(s.why + ".")
 		case k == win && s.earlier:
@@ -660,6 +691,9 @@ func measurement(start time.Time, r tRow, b testBench, byID map[string]bead, sco
 			w.WriteString(two(s) + ", but " + s.harm + ".")
 		default:
 			w.WriteString(two(s) + ".")
+		}
+		if s.restored && s.why == "" && !s.earlier {
+			w.WriteString(" Its changes to the scorer were undone before it was scored.")
 		}
 		if k != win && k != keep {
 			deleted = append(deleted, letter(k))
