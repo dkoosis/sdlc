@@ -55,6 +55,15 @@ func TestPlainHealth(t *testing.T) {
 	if got, want := note("2026-11-24"), week+" Last night no experiment ran; sdlc status -v says why."; got != want {
 		t.Errorf("after a night the tournament step stopped early, the note is %q, want %q", got, want)
 	}
+	running := regexp.MustCompile(`no tournament on offer precision: .*`).ReplaceAllString(before, "no tournament: t-1 on offer precision is still running.")
+	must(t, os.WriteFile(dir+"/sdlc/health/log.tsv", []byte(running), 0o600))
+	if got, want := note("2026-11-24"), week+" Last night's experiments were still being built."; got != want {
+		t.Errorf("while a tournament runs, the note is %q, want %q", got, want)
+	}
+	must(t, os.WriteFile(dir+"/sdlc/health/log.tsv", []byte(before+"\n2026-11-30\t/r\tNorth Star: not read: the target failed\n"), 0o600))
+	if got := note("2026-11-30"); strings.HasPrefix(got, "health: ") {
+		t.Errorf("a weekly run that read nothing still gives last week's figures: %q", got)
+	}
 	if got := note("2026-12-20"); regexp.MustCompile(`^health: `).MatchString(got) {
 		t.Errorf("a stale ledger still gives the plain note: %q", got)
 	}

@@ -39,7 +39,10 @@ func plainHealth(dir string, now time.Time) string {
 			last = r.run
 		}
 	}
-	if last.IsZero() || now.Sub(last) > healthStale {
+	// a weekly run newer than the ledger's last row read nothing: the
+	// detailed note says why, and last week's figures are not this week's
+	weekly, _, _, _ := lastHealth(dir)
+	if last.IsZero() || now.Sub(last) > healthStale || weekly > last.Format(time.DateOnly) {
 		return ""
 	}
 	thisRun, earlier := splitRun(rows, last)
@@ -105,7 +108,7 @@ func plainNight(dir string, now time.Time) string {
 		}
 	}
 	var started, ended string
-	failed := false
+	failed, running := false, false
 	var n int
 	for _, l := range nightly {
 		if m := tourEnded.FindStringSubmatch(l); m != nil {
@@ -121,7 +124,8 @@ func plainNight(dir string, now time.Time) string {
 		} else if m := tourStarted.FindStringSubmatch(l); m != nil {
 			started = m[1]
 		} else if strings.HasPrefix(l, "North Star: no tournament") {
-			failed = true
+			failed = failed || !strings.HasSuffix(l, " is still running.")
+			running = running || strings.HasSuffix(l, " is still running.")
 		}
 	}
 	switch {
@@ -133,6 +137,8 @@ func plainNight(dir string, now time.Time) string {
 		return fmt.Sprintf("Last night %d experiments started.", tried[started])
 	case started != "":
 		return "Last night an experiment started."
+	case running:
+		return "Last night's experiments were still being built."
 	case failed:
 		return "Last night no experiment ran; sdlc status -v says why."
 	}
