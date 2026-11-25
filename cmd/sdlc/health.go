@@ -962,7 +962,9 @@ func healthNotes(dir string, all []bead, now time.Time) [][2]string {
 		}
 		return t.Format("01-02")
 	}
-	if said := healthSaid(fresh(date), lines, fresh(night), nightly); said != "" {
+	if plain := plainHealth(dir, now); plain != "" {
+		notes = append(notes, [2]string{"health: " + plain})
+	} else if said := healthSaid(fresh(date), lines, fresh(night), nightly); said != "" {
 		notes = append(notes, [2]string{said})
 	}
 	epics := map[string]bool{}
