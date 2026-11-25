@@ -3407,7 +3407,7 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 	if got, err := w.sdlc("", "status"); err != nil || strings.Contains(got, "unchecked cut") {
 		t.Errorf("sdlc status flags a cut whose skeptic let it stand: %v\n%s", err, got)
 	}
-	w.write("bd/all", strings.TrimSuffix(string(all), "]")+strings.Replace(cut, `most nights"`, `most nights\nSkeptic: fell, read garden.jsonl: every failure is one expired login, confidence 90%"`, 1))
+	w.write("bd/all", strings.TrimSuffix(string(all), "]")+strings.Replace(cut, `most nights"`, `most nights\nSkeptic: stood, read the bead, confidence 60%\nSkeptic: Fell, read garden.jsonl: every failure is one expired login, confidence 90%"`, 1))
 	if got, err := w.sdlc("", "status"); err != nil || !strings.Contains(got, "\nunchecked cut: ox-2.2 stop the garden phases?: its skeptic says it fell, so it is not sent") {
 		t.Errorf("sdlc status with a cut whose skeptic says it fell: %v\n%s", err, got)
 	}

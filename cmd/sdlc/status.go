@@ -249,10 +249,11 @@ func uncheckedCuts(all []bead) []string {
 		if !cutWord.MatchString(b.Title) && !cutWord.MatchString(rec) {
 			continue
 		}
-		switch m := skepticLine.FindStringSubmatch(b.Description); {
+		// the latest Skeptic line decides
+		switch m := skepticLine.FindAllStringSubmatch(b.Description, -1); {
 		case m == nil:
 			out = append(out, "unchecked cut: "+b.ID+" "+b.Title+": no Skeptic line, so no skeptic has read its evidence at the source")
-		case m[1] == "fell":
+		case strings.EqualFold(m[len(m)-1][1], "fell"):
 			out = append(out, "unchecked cut: "+b.ID+" "+b.Title+": its skeptic says it fell, so it is not sent")
 		}
 	}
