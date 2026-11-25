@@ -354,7 +354,7 @@ const wentSilent = "stopped when it went silent"
 // stopOf is the limit that stopped a builder whose runBuilder said fail, or
 // "" for none.
 func stopOf(fail string) string {
-	for _, why := range []string{atLimit, wentSilent} {
+	for _, why := range []string{atLimit, wentSilent, sweepEnded} {
 		if strings.HasPrefix(fail, why) {
 			return why
 		}
@@ -393,16 +393,8 @@ func stopNotes(ctx context.Context, id string) (last string, counted int) {
 func keep(ctx context.Context, dir string, b bead, why string, stops int, short bool) string {
 	ctx = context.WithoutCancel(ctx)                          // a sweep stopped at its own end still keeps the work
 	named, cancel := context.WithTimeout(ctx, 30*time.Second) // a stalled gh does not hold the sweep's end
-	err := commitStopped(ctx, dir, startName(named, b), "wip: "+b.ID+" "+why, false)
+	did, _ := kept(ctx, dir, startName(named, b), b, why)
 	cancel()
-	did := "it changed nothing"
-	if err != nil {
-		did = "its work not kept: " + firstLine(err.Error(), 199)
-	} else if on, _ := command(ctx, "git", "-C", dir, "branch", "--show-current"); on != "" {
-		if files, _ := command(ctx, "git", "-C", dir, "diff", "--name-only", "refs/remotes/origin/main...HEAD"); files != "" {
-			did = "it changed " + strings.ReplaceAll(files, "\n", ", ") + ", kept on " + on
-		}
-	}
 	note := fmt.Sprintf("%s, %d of 2: %s.", why, stops+1, did)
 	if short {
 		note = why + " the sweep had left, so not counted: " + did + "."
@@ -422,6 +414,52 @@ func keep(ctx context.Context, dir string, b bead, why string, stops int, short 
 		return line + "; not reopened: " + err.Error()
 	}
 	return line
+}
+
+// kept commits what b's builder, stopped by why, left in dir, on branch
+// when it was on none, and says what the branch now changes.
+func kept(ctx context.Context, dir, branch string, b bead, why string) (string, error) {
+	if err := commitStopped(ctx, dir, branch, "wip: "+b.ID+" "+why, false); err != nil {
+		return "its work not kept: " + firstLine(err.Error(), 199), err
+	}
+	if on, _ := command(ctx, "git", "-C", dir, "branch", "--show-current"); on != "" {
+		if files, _ := command(ctx, "git", "-C", dir, "diff", "--name-only", "refs/remotes/origin/main...HEAD"); files != "" {
+			return "it changed " + strings.ReplaceAll(files, "\n", ", ") + ", kept on " + on, nil
+		}
+	}
+	return "it changed nothing", nil
+}
+
+// sweepEnded starts the note takeUp leaves on a bead whose sweep ended
+// while its builder ran.
+const sweepEnded = "stopped when its sweep ended"
+
+// takeUp keeps what the builder of a sweep that has ended left for b in
+// the worktree named name, as keep does, and notes it on b, so the next
+// builder goes on from it. It does so only in a worktree a sweep made,
+// for a bead that ended sweep held: one any session made, or a live actor
+// holds, is left. The caller holds the worktree's lock and b's claim.
+func takeUp(ctx context.Context, name string, b bead) error {
+	if b.Status != statusInProgress || !sweepGone(b.Assignee) {
+		return nil
+	}
+	dir, err := worktreeDir(ctx, name)
+	if _, missing := os.Stat(dir); err != nil || missing != nil || !swept(dir) || !leftChanges(ctx, dir) {
+		return err
+	}
+	did, err := kept(ctx, dir, name, b, sweepEnded)
+	if err != nil {
+		return err
+	}
+	// no comma after sweepEnded: stopNotes counts a note that starts with a
+	// stop's words, a comma, and holds " of 2: ", as what the builder last
+	// said may
+	note := sweepEnded + " before its builder finished, so not counted: " + did + "."
+	if said := lastSaid(sweepLog(b.ID)); said != "" {
+		note += " It last said: " + said
+	}
+	_, err = command(ctx, "bd", "comments", "add", b.ID, note)
+	return err
 }
 
 // fixStops is how many wip commits builders fixing a PR a limit stopped left

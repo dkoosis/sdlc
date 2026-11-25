@@ -65,8 +65,9 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	}
 	defer func() { _ = held.Close() }()
 	// a builder runs in its own process group, out of reach of the terminal's
-	// ^C, so the sweep stops it when it is stopped itself
-	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	// ^C, so the sweep stops it when it is stopped itself, as when the
+	// session it runs under quits (SIGHUP)
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	// its builders claim as this sweep, so bd refuses another sweep the same bead
 	if err := os.Setenv("BEADS_ACTOR", "sweep-"+strconv.Itoa(os.Getpid())); err != nil {
@@ -306,8 +307,10 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		held, err := lock("worktree-"+name, syscall.LOCK_EX|syscall.LOCK_NB)
 		if err != nil {
 			err = errors.New("another sweep is working in it")
-		} else if dir, err = worktree(ctx, name, "main"); err == nil {
-			said, n, ok = work(ctx, out, dir, b)
+		} else if err = takeUp(ctx, name, b); err == nil {
+			if dir, err = worktree(ctx, name, "main"); err == nil {
+				said, n, ok = work(ctx, out, dir, b)
+			}
 		}
 		if err != nil {
 			said = "not built: " + err.Error()
