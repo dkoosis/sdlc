@@ -50,6 +50,11 @@ func TestPlainHealth(t *testing.T) {
 	if got, want := note("2026-11-24"), week+" Last night no experiment ran; sdlc status -v says why."; got != want {
 		t.Errorf("after a night that failed, the note is %q, want %q", got, want)
 	}
+	bare := strings.Replace(before, "no tournament on offer precision: mnemd did not answer", "no tournament: tournaments: unexpected EOF", 1)
+	must(t, os.WriteFile(dir+"/sdlc/health/log.tsv", []byte(bare), 0o600))
+	if got, want := note("2026-11-24"), week+" Last night no experiment ran; sdlc status -v says why."; got != want {
+		t.Errorf("after a night the tournament step stopped early, the note is %q, want %q", got, want)
+	}
 	if got := note("2026-12-20"); regexp.MustCompile(`^health: `).MatchString(got) {
 		t.Errorf("a stale ledger still gives the plain note: %q", got)
 	}
