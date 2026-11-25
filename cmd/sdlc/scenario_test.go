@@ -3395,6 +3395,19 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 	}
 	must(t, os.Remove(w.dir+"/to-bruce.fail"))
 	must(t, os.Remove(w.dir+"/to-bruce.jsonl"))
+	// a needs-dk bead that recommends a cut is flagged until a skeptic has
+	// read its evidence: a Skeptic line in its description
+	all, _ = os.ReadFile(w.dir + "/bd/all")
+	cut := `,{"id":"ox-2.2","title":"stop the garden phases?","status":"open","parent":"ox-2","issue_type":"task","labels":["needs-dk"],"description":"keep or stop; I recommend we stop them: they fail most nights"}]`
+	w.write("bd/all", strings.TrimSuffix(string(all), "]")+cut)
+	if got, err := w.sdlc("", "status"); err != nil || !strings.Contains(got, "\nunchecked cut: ox-2.2 stop the garden phases?: no Skeptic line, so no skeptic has read its evidence at the source") || strings.Contains(got, "unchecked cut: ox-2.1") {
+		t.Errorf("sdlc status with a cut no skeptic read: %v\n%s", err, got)
+	}
+	w.write("bd/all", strings.TrimSuffix(string(all), "]")+strings.Replace(cut, `most nights"`, `most nights\nSkeptic: stood, read garden.jsonl, confidence 80%"`, 1))
+	if got, err := w.sdlc("", "status"); err != nil || strings.Contains(got, "unchecked cut") {
+		t.Errorf("sdlc status flags a cut with a Skeptic line: %v\n%s", err, got)
+	}
+	w.write("bd/all", string(all))
 	common, err := exec.Command("git", "-C", w.work, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
 	must(t, err)
 	since := time.Now().Add(-12*time.Minute - 30*time.Second).Format(time.RFC3339)

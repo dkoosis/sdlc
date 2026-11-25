@@ -40,6 +40,19 @@ happening" runs Status alone.
    needs-dk bead under the bead it holds, with the options and your
    recommendation:
    `bd create "<question>" --parent <bead> --labels needs-dk --description "<options; I recommend …>"`.
+   Before a needs-dk bead or a message recommends stopping, cutting or
+   removing something, or closing it as not worth it, test the cut. Give a
+   fresh agent only the claim and where its evidence lives (the bead, the
+   log, the test's own figures), not your reasoning, and tell it to refute
+   the claim from that source. It returns one line, which goes in the
+   bead's description: `Skeptic: stood | fell, <what it read>, confidence <n>%`.
+   A cut that fell is not sent. One that stood at about 75% on evidence the
+   skeptic checked, make the cut yourself and tell dk in one line; below that, say
+   what you would need to know, and find it. `sdlc status` flags a needs-dk
+   bead that recommends a cut and has no Skeptic line. Example: Bruce would
+   have cut the garden phases, since they failed most nights. The skeptic read `garden.jsonl`
+   and found one cause, an expired login, so the cut fell:
+   `Skeptic: fell, read garden.jsonl: every failure is one expired login, confidence 90%`.
    When dk answers in the session before the bead exists, file nothing:
    act on his answer. When dk approves a plan on a needs-dk bead, record
    his words on it, `bd comments add <bead> "dk approved: <his words>"`,
