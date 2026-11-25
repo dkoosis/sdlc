@@ -281,12 +281,14 @@ type scored struct {
 	earlier     bool   // shipped by an earlier run, its worktree since removed: no scores
 	harm        string // a score on another bench against its direction, or why that bench was not scored
 	near        bool   // the harm is a score that moved: a near miss
+	noise       string // a score on another bench that moved against its direction within its weekly swing
 }
 
 // scoreTournament scores each built variant of tournament rows[i] and the
 // control, a worktree of its starting commit, on the test bench the
 // readings at that commit name, plain and held back; ships the best held
-// back that beats the control's and harms no other measure's plain score;
+// back that beats the control's and harms no other measure's plain score
+// by more than that measure's weekly swing on the ledger;
 // writes the measurement on the epic, and only then closes and deletes the
 // rest (R64). A control it cannot score leaves the tournament running, for
 // next week's run.
@@ -428,6 +430,10 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 			others[j] = v
 		}
 	}
+	// a guard's dip within its weekly swing on the ledger is noise, not
+	// harm; with fewer than four readings its swing is unknown and any dip
+	// is harm
+	ledger, _ := readLedger()
 	win := -1
 	for k, v := range r.variants {
 		s := &scores[k]
@@ -448,14 +454,23 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 				s.harm = fmt.Sprintf("%s was not scored: %v", o.measure, err)
 				break
 			}
-			if against(o.direction, want, got) > 0 {
-				moved := "fell"
-				if got > want {
-					moved = "rose"
-				}
-				s.harm, s.near = fmt.Sprintf("%s %s to %s from the control's %s", o.measure, moved, figureText(got), figureText(want)), true
-				break
+			if against(o.direction, want, got) <= 0 {
+				continue
 			}
+			moved := "fell"
+			if got > want {
+				moved = "rose"
+			}
+			move := fmt.Sprintf("%s %s to %s from the control's %s", o.measure, moved, figureText(got), figureText(want))
+			if noise, known := swingOf(ledger[r.repo], o.measure, o.direction); known && round(against(o.direction, want, got)) <= noise {
+				if s.noise != "" {
+					s.noise += "; "
+				}
+				s.noise += move + ", within its weekly swing of " + figureText(noise)
+				continue
+			}
+			s.harm, s.near = move, true
+			break
 		}
 		if s.harm == "" && (win < 0 || against(b.direction, scores[win].held, s.held) < 0) {
 			win = k
@@ -633,6 +648,8 @@ func measurement(start time.Time, r tRow, b testBench, byID map[string]bead, sco
 			w.WriteString(s.why + ".")
 		case k == win && s.earlier:
 			w.WriteString("won in an earlier run, its worktree since removed.")
+		case k == win && s.noise != "":
+			w.WriteString(two(s) + ", wins; " + s.noise + ".")
 		case k == win:
 			w.WriteString(two(s) + ", wins.")
 		case k == keep:

@@ -417,6 +417,46 @@ func TestScenarioHealthScoresTournament(t *testing.T) {
 			t.Errorf("the row does not record who won:\n%s", rows)
 		}
 	})
+	// a guard measure's dip is held to its weekly swing on the ledger: within
+	// it the variant wins, past it the variant is a near miss kept one more round
+	guard := func(t *testing.T, readings ...string) (w *world, app, epic, out string) {
+		t.Helper()
+		w, app, health := scoreWorld(t, "echo 0.8 > offer.held; echo 0.7 > vault.plain")
+		ledger, _ := os.ReadFile(w.dir + "/state/sdlc/health/readings.tsv")
+		for i, v := range readings {
+			ago := days(7 * (len(readings) - i))
+			ledger = append(ledger, ago+"\t"+app+"\tvault hit@5\t"+v+"\tup\t"+ago+"\tgit\t\tsh bench.sh vault\n"...)
+		}
+		w.write("state/sdlc/health/readings.tsv", string(ledger))
+		out = health()
+		epics := tournamentEpics(t, w, app)
+		if len(epics) != 1 {
+			t.Fatalf("want one tournament, got %v:\n%s", epics, out)
+		}
+		return w, app, epics[0].ID, out
+	}
+	t.Run("a guard dips within its swing", func(t *testing.T) {
+		w, app, epic, out := guard(t, "0.85", "0.7", "0.8", "0.8") // a swing of 0.15
+		if !regexp.MustCompile(`tournament ` + epic + ` on offer precision: [A-D] won, 0\.8 against the control's 0\.66; shipped #1052\.\n`).MatchString(out) {
+			t.Errorf("no line saying variant 1 won and shipped:\n%s", out)
+		}
+		if c := epicComments(t, w, app, epic); len(c) != 1 || !strings.Contains(c[0], ", variant 1: 0.6 plain, 0.8 held back, wins; vault hit@5 fell to 0.7 from the control's 0.8, within its weekly swing of 0.15.") {
+			t.Errorf("the measurement: %q", c)
+		}
+	})
+	t.Run("a guard falls past its swing", func(t *testing.T) {
+		w, app, epic, out := guard(t, "0.8", "0.78", "0.8", "0.8") // a swing of 0.02
+		if want := "dk/app: North Star: tournament " + epic + " on offer precision: the control won; nothing shipped.\n"; !strings.Contains(out, want) {
+			t.Errorf("no line %q:\n%s", want, out)
+		}
+		near := variantsOf(t, w, app, epic)["variant 1"]
+		if _, err := w.run(app, "", "git", "rev-parse", "--verify", "--quiet", "refs/heads/"+branchName(near)); err != nil || exists(w.dir+"/ships") {
+			t.Errorf("the variant shipped, or its branch was not kept for one more round: %v\n%s", err, out)
+		}
+		if c := epicComments(t, w, app, epic); len(c) != 1 || !strings.Contains(c[0], ", but vault hit@5 fell to 0.7 from the control's 0.8; its branch is kept for one more round.") {
+			t.Errorf("the measurement: %q", c)
+		}
+	})
 	t.Run("the control wins", func(t *testing.T) {
 		w, app, health := scoreWorld(t, "echo 0.5 > offer.held")
 		out := health()
