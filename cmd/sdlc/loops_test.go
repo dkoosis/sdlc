@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -266,6 +267,38 @@ func TestHealthPlistRunsLoopCheckEvery15Min(t *testing.T) {
 	install, err := os.ReadFile("../../deploy/install.sh")
 	if err != nil || !strings.Contains(string(install), "com.dk.sdlc-health-loops") {
 		t.Errorf("install.sh does not load the loop check's plist (%v)", err)
+	}
+}
+
+// TestHealthPlistsFindTheVault: each launchd job in deploy/ that runs sdlc
+// health sets MNEMD_NUGBASE, since launchd passes no shell environment and
+// mnemd cannot find the vault without it; install.sh loads each job.
+func TestHealthPlistsFindTheVault(t *testing.T) {
+	plists, err := filepath.Glob("../../deploy/*.plist")
+	if err != nil || len(plists) == 0 {
+		t.Fatalf("no plists in deploy/ (%v)", err)
+	}
+	install, err := os.ReadFile("../../deploy/install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := regexp.MustCompile(`(?s)<key>EnvironmentVariables</key>\s*<dict>(.*?)</dict>`)
+	vault := regexp.MustCompile(`<key>MNEMD_NUGBASE</key>\s*<string>@HOME@/nugbases/dk</string>`)
+	for _, p := range plists {
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), "<string>health</string>") {
+			continue
+		}
+		label := strings.TrimSuffix(filepath.Base(p), ".plist")
+		if m := env.FindStringSubmatch(string(raw)); len(m) < 2 || !vault.MatchString(m[1]) {
+			t.Errorf("%s runs sdlc health but sets no MNEMD_NUGBASE=@HOME@/nugbases/dk", label)
+		}
+		if !strings.Contains(string(install), label) {
+			t.Errorf("install.sh does not load %s", label)
+		}
 	}
 }
 
