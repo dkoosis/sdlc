@@ -413,6 +413,14 @@ So that: "dk's attention": dk clears no clutter himself, and is asked only where
 
 So that: "dk's attention": dk never finds stray loops himself.
 
+**R59b.** The same 15-minute run MUST check each launchd job labelled `com.dk.*`, `com.mnemd.*`, `com.trixi.*` or `com.pick.*` and send dk one Telegram line, once per job per day, for each that is bad, through mnemd's laptop notifier (`~/.local/libexec/mnemd/notify-via-trixi`) (source: an audit of dk's scheduled jobs, 2026-11-24; sdlc-v2y3.8):
+
+- A job is bad when launchctl's last exit code is not 0; when it has not run (runs 0) for one period of its `StartInterval` or `StartCalendarInterval`, plus 2 hours, since its plist was written or the Mac booted, whichever is later; or when its health-log run holds "did not answer", the nightly run's of today, the weekly run's of the last 7 days (`nightly:` lines are `com.dk.sdlc-tournaments`', the rest `com.dk.sdlc-health`'s).
+- The line is "<label> failing since <date>: <why>", the why a non-zero exit's last stderr line that the health run did not print itself, or the logged line. Several `Weekday` dicts are one schedule, its period the longest gap between them. The banner shows the same lines before its other health notes. A job that recovers sends nothing and leaves the banner.
+- `sdlc health --tournaments` exits non-zero when a repo's run says "did not answer".
+
+So that: "dk's attention": dk learns of a failed or silent job the day it happens, without asking.
+
 **R60.** Before each tool call, `sdlc --hook delegate` (a PreToolUse hook in `hooks/hooks.json`) MUST tell a lead session on Fable that has made eight or more tool calls since dk's last prompt, none of them an Agent call, once a turn: "You run on Fable, the costliest model, and made 8 tool calls this turn without an Agent call. If more than two calls remain, hand them to a background agent: Sonnet for mechanical work, opus for prose, design and nug edits." with its count of calls in place of 8 (source: dk, 2026-11-18: "don't burn Fable tokens for routine work"; sdlc-6q05):
 
 - The lead's model is that of its last assistant entry. A turn starts at dk's prompt; a task-notification, another session's message or a compaction's summary does not start one. A subagent's entries, and a call a subagent makes, count for nothing.

@@ -1102,3 +1102,15 @@ func TestScenarioHealthTournamentOneAtATime(t *testing.T) {
 		t.Errorf("no tournament started once the step was free:\n%s", out)
 	}
 }
+
+// TestScenarioHealthTournamentsExitOnNoAnswer: a nightly run whose repo
+// logs "did not answer" exits non-zero, so launchd keeps the failure and
+// the job check tells dk (sdlc-v2y3.8); 11-24's run exited 0.
+func TestScenarioHealthTournamentsExitOnNoAnswer(t *testing.T) {
+	w, app, _, _ := tournamentWorld(t)
+	w.script("mnemd", `echo "mnemd: open nugbase: no root directory" >&2; exit 2`)
+	out, err := w.run(w.work, "", sdlcBin, "health", "--root", w.dir+"/projects", "--tournaments", app)
+	if err == nil || !strings.Contains(out, "did not answer") {
+		t.Errorf("want a non-zero exit naming the failure, got err %v:\n%s", err, out)
+	}
+}
