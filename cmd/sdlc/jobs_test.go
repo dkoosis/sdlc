@@ -60,7 +60,7 @@ func TestHealthJobs(t *testing.T) {
 	list := lb.String()
 	appendHealthLog(now, "/Users/dk/Projects/dk/sdlc", nightlyLine+"North Star: no tournament on cost: mnemd did not answer: exit status 2")
 	// the weekly run starts Sunday 22:00 and logs past midnight under its start's date
-	appendHealthLog(now.AddDate(0, 0, -1), "/Users/dk/Projects/dk/mnemd", "North Star: mnemd did not answer: exit status 2")
+	appendHealthLog(now.AddDate(0, 0, -2), "/Users/dk/Projects/dk/mnemd", "North Star: mnemd did not answer: exit status 2")
 	var sent []string
 	host := jobHost{
 		list:   func(context.Context) (string, error) { return list, nil },
@@ -90,6 +90,11 @@ func TestHealthJobs(t *testing.T) {
 	// the nightly tournaments job fires six nights a week: due daily, two days over its night off
 	if p := jobPeriod(context.Background(), "../../deploy/com.dk.sdlc-tournaments.plist"); p != 48*time.Hour {
 		t.Errorf("the tournaments job's period is %v, want 48h", p)
+	}
+
+	// a monthly job on a day some months lack is due at most every 62 days
+	if p := jobPeriod(context.Background(), jobPlist(t, dir, "com.dk.monthly", `<key>StartCalendarInterval</key><dict><key>Day</key><integer>31</integer></dict>`, old)); p != 62*24*time.Hour {
+		t.Errorf("a Day 31 job's period is %v, want 62 days", p)
 	}
 
 	// the same day, a second check tells him nothing again
@@ -133,6 +138,27 @@ func TestHealthJobs(t *testing.T) {
 		if strings.HasPrefix(n[0], "com.mnemd.nightly") {
 			t.Errorf("a recovered job stays in the banner: %q", n[0])
 		}
+	}
+
+	// the next Sunday morning, before the weekly run starts at 22:00, its last failure still stands
+	now, sent = time.Date(2026, 11, 29, 9, 0, 0, 0, time.Local), nil
+	if out := check(); !strings.Contains(out, "com.dk.sdlc-health failing since") {
+		t.Errorf("the weekly run's failure cleared before its next run:\n%s", out)
+	}
+}
+
+// TestHealthLoopsJobCheckFails: when the job check cannot read launchd,
+// the 15-minute run exits with its error, so launchd records the failure.
+func TestHealthLoopsJobCheckFails(t *testing.T) {
+	bin := t.TempDir()
+	for _, name := range []string{"ps", "launchctl"} {
+		must(t, os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nexit 1\n"), 0o755))
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	err := Health{Loops: true, DryRun: true}.run(context.Background(), &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "launchctl") {
+		t.Errorf("a failed launchctl list returned %v", err)
 	}
 }
 

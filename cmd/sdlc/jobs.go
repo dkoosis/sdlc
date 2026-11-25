@@ -169,6 +169,8 @@ func jobPeriod(ctx context.Context, path string) time.Duration {
 		switch {
 		case has(c, "Month"):
 			d = 366 * 24 * time.Hour
+		case has(c, "Day") && c["Day"] > 28: // a month without the day is skipped: Aug 31 to Oct 31 is 61 days
+			d = 62 * 24 * time.Hour
 		case has(c, "Day"):
 			d = 31 * 24 * time.Hour
 		case has(c, "Weekday"):
@@ -215,12 +217,13 @@ func lastFileLine(path string) string {
 // are com.dk.sdlc-tournaments', the others the weekly com.dk.sdlc-health's.
 // A run counts until the job is next due: the nightly run's on its own
 // date only, since it logs nothing when it succeeds with no tournament due,
-// and the weekly run's for 7 days, since it starts at 22:00 and runs past midnight.
+// and the weekly run's through its next start: it logs under the date it
+// starts, a Sunday 22:00, and runs past midnight.
 func loggedFailures(now time.Time) map[string]string {
 	date, failed := map[string]string{}, map[string]string{}
 	from := map[string]string{
 		"com.dk.sdlc-tournaments": now.Format(time.DateOnly),
-		"com.dk.sdlc-health":      now.AddDate(0, 0, -6).Format(time.DateOnly),
+		"com.dk.sdlc-health":      now.AddDate(0, 0, -7).Format(time.DateOnly),
 	}
 	for _, l := range readLines(healthLogFile()) {
 		if len(l) != 3 {

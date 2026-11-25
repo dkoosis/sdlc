@@ -154,6 +154,7 @@ func (h Health) run(ctx context.Context, out io.Writer) error {
 		}
 		if jerr := h.jobs(ctx, out, realJobHost()); jerr != nil { // the same job checks dk's other jobs
 			_ = write(out, "job check: "+jerr.Error()+"\n")
+			err = errors.Join(err, jerr) // so launchd records that the check went blind
 		}
 		return err
 	}
