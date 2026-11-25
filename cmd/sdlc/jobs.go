@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -146,6 +147,22 @@ func jobPeriod(ctx context.Context, path string) time.Duration {
 		}
 		cals = []map[string]int{one}
 	}
+	// several weekday dicts are one schedule: its period is the longest gap between them
+	var days []int
+	for _, c := range cals {
+		if has(c, "Weekday") && !has(c, "Day") && !has(c, "Month") {
+			days = append(days, c["Weekday"]%7)
+		}
+	}
+	if len(days) > 1 && len(days) == len(cals) {
+		slices.Sort(days)
+		days = slices.Compact(days)
+		gap := days[0] + 7 - days[len(days)-1]
+		for i := 1; i < len(days); i++ {
+			gap = max(gap, days[i]-days[i-1])
+		}
+		return time.Duration(gap) * 24 * time.Hour
+	}
 	var least time.Duration
 	for _, c := range cals {
 		d := time.Minute
@@ -170,7 +187,12 @@ func jobPeriod(ctx context.Context, path string) time.Duration {
 
 func has(m map[string]int, k string) bool { _, ok := m[k]; return ok }
 
-// lastFileLine is the last line of the file at path that is not blank, "" with none.
+// ownLine is a line the 15-minute health run prints: sdlc's jobs share one
+// launchd log, so the job check must not read its own output as a job's error.
+var ownLine = regexp.MustCompile(`^(com\.\S+ failing since |would tell dk: |could not tell dk: |job check: |(would: )?Stopped a |No loops stopped: |Left pid )`)
+
+// lastFileLine is the last line of the file at path that is not blank and
+// not the health run's own, "" with none.
 func lastFileLine(path string) string {
 	f, err := os.Open(path)
 	if err != nil {
@@ -181,7 +203,7 @@ func lastFileLine(path string) string {
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
 	for sc.Scan() {
-		if l := strings.TrimSpace(sc.Text()); l != "" {
+		if l := strings.TrimSpace(sc.Text()); l != "" && !ownLine.MatchString(l) {
 			last = l
 		}
 	}
@@ -191,12 +213,13 @@ func lastFileLine(path string) string {
 // loggedFailures is, for each sdlc job that writes the health log, the
 // failure line its newest run logged: the nightly tournament run's lines
 // are com.dk.sdlc-tournaments', the others the weekly com.dk.sdlc-health's.
-// A run before yesterday is stale: the job has had its chance to run again.
+// Only today's runs count: the nightly run logs nothing when it succeeds
+// with no tournament due, so yesterday's failure says nothing of today.
 func loggedFailures(now time.Time) map[string]string {
 	date, failed := map[string]string{}, map[string]string{}
-	since := now.AddDate(0, 0, -1).Format(time.DateOnly)
+	today := now.Format(time.DateOnly)
 	for _, l := range readLines(healthLogFile()) {
-		if len(l) != 3 || l[0] < since {
+		if len(l) != 3 || l[0] != today {
 			continue
 		}
 		job, said := "com.dk.sdlc-health", l[2]

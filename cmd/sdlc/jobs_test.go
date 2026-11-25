@@ -41,7 +41,7 @@ func TestHealthJobs(t *testing.T) {
 	old := now.Add(-10 * 24 * time.Hour)
 	daily := `<key>StartCalendarInterval</key><dict><key>Hour</key><integer>2</integer><key>Minute</key><integer>0</integer></dict>`
 	nightlyErr := filepath.Join(dir, "nightly.log")
-	must(t, os.WriteFile(nightlyErr, []byte("starting\nnightly: gog: token expired\n\n"), 0o644))
+	must(t, os.WriteFile(nightlyErr, []byte("starting\nnightly: gog: token expired\n\ncom.mnemd.nightly failing since 2026-11-23: exit 1: an earlier check in the shared log\nStopped a loop waiting on pid 4: that job finished.\n"), 0o644))
 	jobs := map[string]string{ // label → launchctl print
 		"com.mnemd.nightly":       "\tpath = " + jobPlist(t, dir, "com.mnemd.nightly", daily, old) + "\n\tstderr path = " + nightlyErr + "\n\truns = 2\n\tlast exit code = 1\n",
 		"com.dk.journal-nightly":  "\tpath = " + jobPlist(t, dir, "com.dk.journal-nightly", daily, old) + "\n\truns = 0\n\tlast exit code = (never exited)\n",
@@ -83,6 +83,11 @@ func TestHealthJobs(t *testing.T) {
 		t.Errorf("told dk:\n%s\nwant:\n%s", strings.Join(sent, "\n"), strings.Join(want, "\n"))
 	}
 
+	// the nightly tournaments job fires six nights a week: due daily, two days over its night off
+	if p := jobPeriod(context.Background(), "../../deploy/com.dk.sdlc-tournaments.plist"); p != 48*time.Hour {
+		t.Errorf("the tournaments job's period is %v, want 48h", p)
+	}
+
 	// the same day, a second check tells him nothing again
 	sent = nil
 	if out := check(); len(sent) != 0 || strings.Count(out, "failing since") != 3 {
@@ -107,6 +112,11 @@ func TestHealthJobs(t *testing.T) {
 	for _, s := range sent {
 		if strings.HasPrefix(s, "com.mnemd.nightly") {
 			t.Errorf("a recovered job sent %q", s)
+		}
+	}
+	for _, s := range sent { // the nightly run logs nothing when it succeeds; yesterday's failure is not today's
+		if strings.HasPrefix(s, "com.dk.sdlc-tournaments") {
+			t.Errorf("a nightly run that failed yesterday was told again: %q", s)
 		}
 	}
 	if !slices.Contains(sent, "com.dk.journal-nightly failing since 2026-11-24: has not fired since "+old.Format("01-02 15:04")+", though due every 24h0m0s") {
