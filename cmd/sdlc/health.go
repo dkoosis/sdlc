@@ -37,7 +37,7 @@ type Health struct {
 	DryRun          bool          `help:"Say which repos are active, what would run in each and where Bruce would start, and what clutter would be cleared and kept, and read each repo's North Star but keep no reading, and run no review, remove nothing and file nothing. It still fetches origin, so main is current."`
 
 	BenchLimit time.Duration `name:"bench-limit" default:"30m" hidden:"" help:"How long one run of a test bench may take when health scores a tournament (R64)."`
-	Tournament float64       `name:"tournament-dollars" default:"75" help:"The most tournaments on North Star measures may spend in a week, across every repo, in dollars, apart from --dollars, what their test benches spend with the builders': no builder starts that this, less one builder's $5 cap, does not cover, and no scoring it does not cover (R63)."`
+	Tournament float64       `name:"tournament-dollars" default:"100" help:"The most tournaments on North Star measures may spend in a week, across every repo, in dollars, apart from --dollars, what their test benches spend with the builders': no builder starts that this, less one builder's $5 cap, does not cover, and no scoring it does not cover (R63)."`
 
 	fetched map[string]fetched // each repo's fetch this run, by its dir
 	vault   string             // where the project's terms are read (--vault)

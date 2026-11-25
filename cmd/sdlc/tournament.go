@@ -224,7 +224,7 @@ func (h Health) tournament(ctx context.Context, dir string, cands []worstReading
 	if err != nil {
 		return h.closeTournament(ctx, dir, rows, i, "its first bead did not run: "+err.Error())
 	}
-	follow := h.followUp(ctx, dir, rows[:i], repo, measure, epic)
+	follow := h.followUp(ctx, dir, rows[:i], repo, measure, w.fields[2], epic)
 	plateau := controlWonLast(rows[:i], repo, measure)
 	said := "" // the line saying its first bead may doubt the measure
 	if plateau {
@@ -246,15 +246,21 @@ func (h Health) tournament(ctx context.Context, dir string, cands []worstReading
 		return said + h.closeTournament(ctx, dir, rows, i, "its beads cannot be read: "+err.Error())
 	}
 	var variants []tVariant
-	firstClosed, doubted := false, false
+	firstClosed, doubted, unstated := false, false, 0
 	for j := range all {
 		b := &all[j]
 		if b.ID == first {
 			firstClosed = b.Status == statusClosed
 			doubted = slices.Contains(b.Labels, labelInDoubt)
 		}
+		// a variant bead that names no hypothesis tests nothing, and gets no builder
 		if b.Parent == epic && slices.Contains(b.Labels, labelVariant) && b.Status != statusClosed {
-			variants = append(variants, tVariant{b.ID, branchName(*b), vPending})
+			if _, ok := hypothesis(*b, measure); ok {
+				variants = append(variants, tVariant{b.ID, branchName(*b), vPending})
+			} else { // closed, so no open variant bead outlives its tournament
+				unstated++
+				_, _ = commandIn(ctx, dir, "bd", "close", b.ID, "--reason", "sdlc health: it names no hypothesis on "+measure+", so it gets no builder")
+			}
 		}
 	}
 	own := len(variants)
@@ -267,7 +273,11 @@ func (h Health) tournament(ctx context.Context, dir string, cands []worstReading
 	case doubted: // the monthly question puts it to dk, with the bead's close reason (R69)
 		return said + h.closeTournament(ctx, dir, rows, i, "its first bead doubts "+measure+" as a measure; that goes to you in the monthly question")
 	case own < fewestVariants: // the follow-up health filed is none of the first bead's
-		return said + h.closeTournament(ctx, dir, rows, i, fmt.Sprintf("its first bead named %d variants, and %d are needed", own, fewestVariants))
+		why := fmt.Sprintf("its first bead named %d variants with a hypothesis, and %d are needed", own, fewestVariants)
+		if unstated > 0 {
+			why += fmt.Sprintf("; %d named none", unstated)
+		}
+		return said + h.closeTournament(ctx, dir, rows, i, why)
 	}
 	rows[i].variants = variants
 	if err := writeTournaments(rows); err != nil {
@@ -284,7 +294,7 @@ func (h Health) tournament(ctx context.Context, dir string, cands []worstReading
 // to keep the gain without the harm. It is the bead's id, "" with no near
 // miss or when the bead was not made, which costs the near miss nothing:
 // the next tournament on the measure tries again.
-func (h Health) followUp(ctx context.Context, dir string, earlier []tRow, repo, measure, epic string) string {
+func (h Health) followUp(ctx context.Context, dir string, earlier []tRow, repo, measure, direction, epic string) string {
 	for _, r := range slices.Backward(earlier) {
 		if r.repo != repo || r.measure != measure {
 			continue
@@ -308,7 +318,8 @@ func (h Health) followUp(ctx context.Context, dir string, earlier []tRow, repo, 
 				"## Goal\n\nKeep the gain of an earlier variant without the harm it was refused for.\n\n"+
 					"In tournament "+r.epic+" the variant "+v.bead+" (\""+was+"\") beat the control on "+measure+"'s held-back cases, and was refused only because "+harm+". "+
 					"Its work is on the branch "+v.branch+". Start from it: in this worktree run git cherry-pick "+r.commit+".."+v.branch+" and settle any conflict so the earlier change stands on today's code. "+
-					"Then change it so that "+measure+" keeps its gain and the other measure does not move the wrong way.")
+					"Then change it so that "+measure+" keeps its gain and the other measure does not move the wrong way.\n\n"+
+					hypothesisPrefix+" "+measure+" "+direction+", because the earlier variant moved it so and only its harm is changed.")
 			if err != nil {
 				return ""
 			}
@@ -578,9 +589,10 @@ func firstPrompt(ctx context.Context, dir string, rows []tRow, w worstReading, e
 	if plateau {
 		fmt.Fprintf(&b, "The control won the last %s tournaments on this measure. If what you read shows the measure itself is wrong, file no variant; put it to dk instead: bd update %s --add-label %s, then bd close %s --reason '<why the measure misleads>'. He decides on it in the monthly question.\n", plateauSaid, first, labelInDoubt, first)
 	}
-	fmt.Fprintf(&b, "\nFile one bead for each idea for a variant, under the epic, labelled variant: bd create '<what it changes>' -t task --parent %s --labels %s --description '<what it changes, and why it should move the measure>'. "+
-		"File at least %d beside the control, which is the current setup and needs no bead. They must differ in kind, not in degree; one must delete something; file none that a measurement above shows lost. "+
-		"Change no code. Then close your bead: bd close %s.\n", epic, labelVariant, fewestVariants, first)
+	fmt.Fprintf(&b, "\nFile one bead for each idea for a variant, under the epic, labelled variant: bd create '<what it changes>' -t task --parent %s --labels %s --description '<what it changes>\n\n%s %s <up or down>, because <why: the educated guess, and the sources behind it>'. "+
+		"The %s line is the variant's hypothesis: which way it expects %s's held-back score on the test bench to move, which its measurement will say held or not; health builds no variant without one. "+
+		"File at least %d beside the control, which is the current setup and needs no bead. They must differ in kind, not in degree; one must delete something; file none whose hypothesis a measurement above shows did not hold, and build on one that held. "+
+		"Change no code. Then close your bead: bd close %s.\n", epic, labelVariant, hypothesisPrefix, f[0], hypothesisPrefix, f[0], fewestVariants, first)
 	if follow != "" {
 		fmt.Fprintf(&b, "sdlc health has already filed one variant, %s, the second round of an earlier near miss: leave it as it is, count it for none of yours, and file none like it.\n", follow)
 	}

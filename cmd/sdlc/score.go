@@ -499,7 +499,8 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 		}
 	}
 	// the comment first: no branch is deleted that it does not name
-	text := measurement(start, *r, b, byID, scores, ctl, win, keep, shipped, unshipped)
+	noise, _ := swingOf(earlier, r.measure, b.direction) // 0 when unknown: any move counts
+	text := measurement(start, *r, b, byID, scores, ctl, win, keep, shipped, unshipped, noise)
 	if _, err := commandIn(ctx, dir, "bd", "comments", "add", r.epic, text); err != nil {
 		// the row is left as it was, every variant built, so next week's run
 		// scores them again; a winner shipped now keeps its PR
@@ -637,6 +638,74 @@ func restoreScorer(ctx context.Context, tree, commit string, guarded []string) (
 // scorerUndone is the subject of the commit restoreScorer makes.
 const scorerUndone = "chore: the scorer is the tournament's starting commit's"
 
+// implication is the measurement's one line on what its hypotheses mean
+// for the code, for the next tournament's first bead, which reads it:
+// build on the variants whose hypothesis held, stop trying those whose did not.
+func implication(held, failed []string) string {
+	var said []string
+	if len(held) > 0 {
+		said = append(said, "build on "+strings.Join(held, ", ")+", whose hypothesis held")
+	}
+	if len(failed) > 0 {
+		said = append(said, "stop trying the ideas of "+strings.Join(failed, ", ")+", whose hypothesis did not hold")
+	}
+	if len(held) == 0 {
+		said = append(said, "try a change of another kind")
+	}
+	if len(held)+len(failed) == 0 {
+		return "no hypothesis was tested; try a change of another kind."
+	}
+	return strings.Join(said, "; ") + "."
+}
+
+// hypothesisPrefix starts the line of a variant bead's description that
+// names its hypothesis: the score it expects to move, up or down, and why.
+const hypothesisPrefix = "Hypothesis:"
+
+// hypothesis is the direction, up or down, that variant bead b's hypothesis
+// expects measure, the tournament's, to move, and whether it names one: a
+// line that starts hypothesisPrefix, in any case and under markdown's list
+// or bold marks, whose claim before its because names measure and a
+// direction. A hypothesis on another score is none: this bench cannot judge it.
+func hypothesis(b bead, measure string) (string, bool) {
+	for line := range strings.Lines(b.Description) {
+		line = strings.ToLower(strings.ReplaceAll(strings.TrimLeft(line, " \t-*>#"), "*", ""))
+		rest, ok := strings.CutPrefix(line, strings.ToLower(hypothesisPrefix))
+		claim, _, because := strings.Cut(rest, "because")
+		if !ok || !because || !strings.Contains(claim, strings.ToLower(measure)) {
+			continue
+		}
+		claim = strings.Replace(claim, strings.ToLower(measure), "", 1)
+		for _, w := range strings.FieldsFunc(claim, func(r rune) bool { return r == ' ' || r == ',' || r == '.' || r == ':' }) {
+			switch w {
+			case "up", "rises", "rise", "higher", "increases", "increase", "grows":
+				return "up", true
+			case dirDown, "falls", "fall", "lower", "decreases", "decrease", "drops", "drop", "reduces":
+				return dirDown, true
+			}
+		}
+	}
+	return "", false
+}
+
+// hypothesisHeld is whether a variant's hypothesis held on its held-back score
+// against the control's: moved its expected way by more than noise, the
+// measure's weekly swing (0 when unknown), moved the opposite way, or did
+// not move beyond noise. held is 1, -1 or 0 in that order.
+func hypothesisHeld(expect string, ctl, got, noise float64) (string, int) {
+	moved := round(got - ctl)
+	if expect == dirDown {
+		moved = -moved
+	}
+	switch {
+	case moved > noise:
+		return "its hypothesis held", 1
+	case moved < -noise:
+		return "its hypothesis did not hold: the score moved the opposite way", -1
+	}
+	return "its hypothesis did not hold: no change beyond the noise of " + figureText(noise), 0
+}
+
 // touches reports whether a file of changed, one a line, is or lies under one of paths.
 func touches(changed string, paths []string) bool {
 	for f := range strings.Lines(changed) {
@@ -666,7 +735,7 @@ func figureText(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 // measurement is the comment the epic carries: each variant, what it
 // changed and its two scores, the control's, who won and what shipped, and
 // the near miss kept, variant keep, -1 with none.
-func measurement(start time.Time, r tRow, b testBench, byID map[string]bead, scores []scored, ctl scored, win, keep int, shipped, unshipped string) string {
+func measurement(start time.Time, r tRow, b testBench, byID map[string]bead, scores []scored, ctl scored, win, keep int, shipped, unshipped string, noise float64) string {
 	better := "higher"
 	if b.direction == dirDown {
 		better = "lower"
@@ -676,7 +745,7 @@ func measurement(start time.Time, r tRow, b testBench, byID map[string]bead, sco
 	}
 	var w strings.Builder
 	fmt.Fprintf(&w, "%s measurement, tournament on %s (held-back cases, %s is better). Control: %s.", start.Format(time.DateOnly), r.measure, better, two(ctl))
-	var deleted []string
+	var deleted, keepOn, stop []string
 	for k, v := range r.variants {
 		s := scores[k]
 		fmt.Fprintf(&w, " %s, %s: ", letter(k), byID[v.bead].Title)
@@ -699,6 +768,19 @@ func measurement(start time.Time, r tRow, b testBench, byID map[string]bead, sco
 		if s.restored && s.why == "" && !s.earlier {
 			w.WriteString(" Its changes to the scorer were undone before it was scored.")
 		}
+		switch expect, ok := hypothesis(byID[v.bead], r.measure); {
+		case s.why != "" || s.earlier:
+		case !ok:
+			w.WriteString(" It named no hypothesis.")
+		default:
+			said, held := hypothesisHeld(expect, ctl.held, s.held, noise)
+			fmt.Fprintf(&w, " It expected %s; %s.", expect, said)
+			if held > 0 {
+				keepOn = append(keepOn, letter(k))
+			} else {
+				stop = append(stop, letter(k))
+			}
+		}
 		if k != win && k != keep {
 			deleted = append(deleted, letter(k))
 		}
@@ -714,6 +796,7 @@ func measurement(start time.Time, r tRow, b testBench, byID map[string]bead, sco
 	if len(deleted) > 0 {
 		fmt.Fprintf(&w, " Deleted: %s.", strings.Join(deleted, ", "))
 	}
+	w.WriteString("\nFor the code: " + implication(keepOn, stop) + "\n")
 	return w.String()
 }
 
