@@ -212,19 +212,21 @@ func lastFileLine(path string) string {
 	return last
 }
 
+// loggedFailure is the failure line a job's newest logged run holds, and
+// that run's date.
+type loggedFailure struct{ why, date string }
+
 // loggedFailures is, for each sdlc job that writes the health log, the
 // failure line its newest run logged: the nightly tournament run's lines
 // are com.dk.sdlc-tournaments', the others the weekly com.dk.sdlc-health's.
-// A run counts until the job is next due: the nightly run's on its own
-// date only, since it logs nothing when it succeeds with no tournament due,
-// and the weekly run's through its next start: it logs under the date it
-// starts, a Sunday 22:00, and runs past midnight.
-func loggedFailures(now time.Time) map[string]string {
-	date, failed := map[string]string{}, map[string]string{}
-	from := map[string]string{
-		"com.dk.sdlc-tournaments": now.Format(time.DateOnly),
-		"com.dk.sdlc-health":      now.AddDate(0, 0, -7).Format(time.DateOnly),
-	}
+// The weekly run's failure stands until a later run logs, whatever the
+// date: it logs under the date it starts, a Sunday 22:00, runs past
+// midnight, and a Sunday the Mac is off it does not run at all. The nightly
+// run's counts on its own date only, since it logs nothing when it succeeds
+// with no tournament due.
+func loggedFailures(now time.Time) map[string]loggedFailure {
+	date, failed := map[string]string{}, map[string]loggedFailure{}
+	from := map[string]string{"com.dk.sdlc-tournaments": now.Format(time.DateOnly)}
 	for _, l := range readLines(healthLogFile()) {
 		if len(l) != 3 {
 			continue
@@ -242,18 +244,19 @@ func loggedFailures(now time.Time) map[string]string {
 		}
 		for _, mark := range jobFailMarks {
 			if _, seen := failed[job]; !seen && strings.Contains(said, mark) {
-				failed[job] = filepath.Base(l[1]) + ": " + said
+				failed[job] = loggedFailure{filepath.Base(l[1]) + ": " + said, l[0]}
 			}
 		}
 	}
 	return failed
 }
 
-// badJob is one job the check found failing.
-type badJob struct{ label, why string }
+// badJob is one job the check found failing: since is the date of the run
+// that failed, "" when nothing says it.
+type badJob struct{ label, why, since string }
 
 // jobsFile holds each failing job: "<label><TAB><since><TAB><sent><TAB><why>",
-// since the date it was first found failing, sent the date dk was last told.
+// since the date of its failed run, else the date it was first found failing, sent the date dk was last told.
 func jobsFile() string { return filepath.Join(stateDir(), "health", "jobs.tsv") }
 
 // jobs checks each of dk's launchd jobs, tells dk of each newly failing
@@ -283,20 +286,32 @@ func (h Health) jobs(ctx context.Context, out io.Writer, host jobHost) error {
 		j := parseLaunchdJob(raw)
 		switch period := jobPeriod(ctx, j.plist); {
 		case j.exit != "" && j.exit != "0" && !strings.HasPrefix(j.exit, "("):
-			why := "exit " + j.exit
+			why, since := "exit "+j.exit, ""
 			if l := lastFileLine(j.stderr); l != "" {
 				why += ": " + l
 			}
-			bad = append(bad, badJob{label, why})
-		case logged[label] != "":
-			bad = append(bad, badJob{label, logged[label]})
+			// the failed run's last write, when it is less than a period, less
+			// the grace, ago (after boot for a job on no clock): a run that wrote
+			// nothing leaves the run before's write, a period or more back
+			after := booted
+			if window := period - jobGrace; window > 0 {
+				after = now.Add(-window)
+			} else if period > 0 {
+				after = now.Add(-period / 2)
+			}
+			if st, err := os.Stat(j.stderr); err == nil && st.ModTime().After(after) {
+				since = st.ModTime().Format(time.DateOnly)
+			}
+			bad = append(bad, badJob{label, why, since})
+		case logged[label].why != "":
+			bad = append(bad, badJob{label, logged[label].why, logged[label].date})
 		case j.runs == 0 && period > 0:
 			from := booted
 			if st, err := os.Stat(j.plist); err == nil && st.ModTime().After(from) {
 				from = st.ModTime()
 			}
 			if now.Sub(from) > period+jobGrace {
-				bad = append(bad, badJob{label, fmt.Sprintf("has not fired since %s, though due every %s", from.Format("01-02 15:04"), period)})
+				bad = append(bad, badJob{label: label, why: fmt.Sprintf("has not fired since %s, though due every %s", from.Format("01-02 15:04"), period)})
 			}
 		}
 	}
@@ -327,6 +342,9 @@ func (h Health) tell(ctx context.Context, out io.Writer, host jobHost, now time.
 		since, sent := today, ""
 		if l, ok := was[b.label]; ok {
 			since, sent = l[1], l[2]
+		}
+		if b.since != "" && b.since < since { // the failed run's date, not the day the check first saw it
+			since = b.since
 		}
 		line := fmt.Sprintf("%s failing since %s: %s", b.label, since, b.why)
 		if h.DryRun {
