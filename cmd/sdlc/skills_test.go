@@ -158,14 +158,14 @@ func readRepoFile(t *testing.T, name string) string {
 	return string(b)
 }
 
-// Bruce is unlisted, states his goal first, takes an epic or the whole
+// Bruce is listed, so dk can address him by name, states his goal first, takes an epic or the whole
 // backlog, and runs intake, status, close and report in that order; an
 // approved plan becomes a build task, and status is one line (sdlc-02xg); his two messages to dk name no requirement (R49).
 func TestSkillsCarryBruce(t *testing.T) {
 	skill := readRepoFile(t, "skills/bruce/SKILL.md")
 	text := strings.Join(strings.Fields(skill), " ")
-	if !strings.Contains(skill, "\ndisable-model-invocation: true\n") {
-		t.Error("skills/bruce/SKILL.md is listed: it lacks disable-model-invocation: true")
+	if strings.Contains(skill, "\ndisable-model-invocation: true\n") {
+		t.Error("skills/bruce/SKILL.md is unlisted: dk cannot address Bruce by name")
 	}
 	if help := readRepoFile(t, "skills/help/SKILL.md"); !strings.Contains(help, "(bruce)") || !strings.Contains(help, "`/sdlc:bruce`") {
 		t.Error("skills/help/SKILL.md does not name bruce")
