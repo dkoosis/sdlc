@@ -1064,16 +1064,19 @@ func restartCI(ctx context.Context, n string) error {
 const ciStuck = "no CI started on its head: closed and reopened it to start it"
 
 // stuckCI says whether p is level with main and its head shows no CI,
-// though the head is older than checksWait and the repo's CI runs on PRs.
-// A sweep that ran out of time while it watched the CI of a PR it brought
-// up to main restarted none, and the PR, no longer behind main, never takes
-// that path again; a head with no CI reads as running, so without a restart
-// it waits forever (sdlc-o5na). A head whose age is not read is not stuck.
+// though sdlc first read the head over checksWait ago and the repo's CI runs
+// on every PR. A sweep that ran out of time while it watched the CI of a PR
+// it brought up to main restarted none, and the PR, no longer behind main,
+// never takes that path again; a head with no CI reads as running, so
+// without a restart it waits forever (sdlc-o5na). The head's age is its
+// oldest status's, the rating sdlc writes on the first read of a head: a
+// commit's own date says nothing of when it was pushed. A head whose age is
+// not read is not stuck.
 func stuckCI(ctx context.Context, p pr) bool {
 	if p.hasCI() || p.Behind > 0 || p.Mergeable == "CONFLICTING" || p.Head == "" || !ciOnPRs(ctx) {
 		return false
 	}
-	raw, err := command(ctx, "gh", "api", "repos/{owner}/{repo}/commits/"+p.Head, "--jq", ".commit.committer.date")
+	raw, err := command(ctx, "gh", "api", "repos/{owner}/{repo}/commits/"+p.Head+"/statuses", "--jq", ".[-1].created_at // empty")
 	if err != nil {
 		return false
 	}
@@ -1081,15 +1084,20 @@ func stuckCI(ctx context.Context, p pr) bool {
 	return err == nil && time.Since(at) > checksWait
 }
 
-// ciOnPRs says whether a workflow of the checkout runs on pull requests.
+// ciOnPRs says whether a workflow of the checkout runs on every pull
+// request: one filtered by paths may run on none of a PR's files, and a
+// reopen would start nothing.
 func ciOnPRs(ctx context.Context) bool {
 	root, err := repoRoot(ctx)
-	return err == nil && workflowMatches(root, onPullRequest)
+	return err == nil && workflowMatches(root, func(b []byte) bool { return onPullRequest.Match(b) && !pathFiltered.Match(b) })
 }
 
 // onPullRequest finds a workflow's pull_request trigger: a key under on, or
 // a name in on's list.
 var onPullRequest = regexp.MustCompile(`(?m)^\s+-?\s*pull_request(?:_target)?\s*:?\s*$|^on:.*\bpull_request\b`)
+
+// pathFiltered finds a trigger's paths or paths-ignore filter.
+var pathFiltered = regexp.MustCompile(`(?m)^\s+paths(?:-ignore)?\s*:`)
 
 // reopenTries is how often restartCI asks GitHub to reopen a PR it closed,
 // reopenPause apart.

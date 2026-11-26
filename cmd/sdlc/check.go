@@ -232,13 +232,14 @@ func queue() (ahead int, leave func()) {
 
 // ciChecks reports whether a CI workflow of the checkout at root runs make
 // check, so a ship that skips it leaves it to CI.
-func ciChecks(root string) bool { return workflowMatches(root, runsCheck) }
+func ciChecks(root string) bool { return workflowMatches(root, runsCheck.Match) }
 
-// workflowMatches says whether a workflow of the checkout at root matches re.
-func workflowMatches(root string, re *regexp.Regexp) bool {
+// workflowMatches says whether a workflow of the checkout at root is one
+// that match says yes to.
+func workflowMatches(root string, match func([]byte) bool) bool {
 	files, _ := filepath.Glob(filepath.Join(root, ".github", "workflows", "*.y*ml"))
 	for _, f := range files {
-		if b, err := os.ReadFile(f); err == nil && re.Match(b) {
+		if b, err := os.ReadFile(f); err == nil && match(b) {
 			return true
 		}
 	}
