@@ -2863,6 +2863,7 @@ func TestScenarioSweep(t *testing.T) {
 func sweepReplayGatesMerge(t *testing.T) {
 	for name, tt := range map[string]struct {
 		before, exit, comments string
+		replay                 string // the Replay line, else one that runs before and exit
 		args                   []string
 		ran, met, merged       bool
 		want                   string
@@ -2876,11 +2877,17 @@ func sweepReplayGatesMerge(t *testing.T) {
 		"past its limit is left":              {exit: "$(sleep 30; echo 0)", args: []string{"--replay", "1s"}, ran: true, want: "left for dk: the replay of @B@ missed its criteria: stopped at its limit, 1s"},
 		"a reading at its head stands":        {exit: "0", comments: "Replay of @B@ at @SHA@: missed its criteria", want: "left for dk: the replay of @B@ missed its criteria at its head"},
 		"a reading at an older head does not": {exit: "0", comments: "Replay of @B@ at 0123456: missed its criteria", ran: true, merged: true, want: "replay of @B@ met; merged"},
+		// cc-plugins #620 and #622: prose on the Replay line is not run as shell
+		"prose names no command and is held": {replay: "Replay: the comment's command exits 0 when the cut holds", want: "left for dk: the Replay line of @B@ names no command in backticks, so none ran: the comment's command exits 0 when the cut holds"},
+		"prose after the command is not run": {replay: "Replay: `pwd > \"$WORLD/replayed\"; echo precision 0.670; exit 0` exits 0 when precision holds", ran: true, merged: true, want: "replay of @B@ met; merged"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			_, bead := w.epic()
-			w.bd("update", bead, "--acceptance", "- [ ] precision holds at 0.76.\nReplay: `"+tt.before+"pwd > \"$WORLD/replayed\"; echo precision 0.670; exit "+tt.exit+"`")
+			if tt.replay == "" {
+				tt.replay = "Replay: `" + tt.before + "pwd > \"$WORLD/replayed\"; echo precision 0.670; exit " + tt.exit + "`"
+			}
+			w.bd("update", bead, "--acceptance", "- [ ] precision holds at 0.76.\n"+tt.replay)
 			w.branch()
 			sha := w.git("rev-parse", "feat")
 			sub := strings.NewReplacer("@B@", bead, "@SHA@", sha[:7])

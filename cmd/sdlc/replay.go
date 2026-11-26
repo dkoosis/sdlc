@@ -25,17 +25,30 @@ import (
 // a limit of its own, posts the reading on the PR, and merges only a PR
 // whose head met it (sdlc-e5w7). mn-phvx.4 shipped
 // as mnemd #747 before its replay, which then showed precision fall from
-// 0.762 to 0.670.
-var replayLine = regexp.MustCompile("(?m)^[ \t]*(?:[-*] (?:\\[[ x]\\] )?)?Replay: *`?([^`\n]*[^`\n \t])`?[ \t]*$")
+// 0.762 to 0.670. The command is the line's first span in backticks, so
+// prose after it is read as prose; a line with none names no command, and
+// the sweep holds its PR rather than run prose as shell (sdlc-nk2y).
+var (
+	replayLine = regexp.MustCompile("(?m)^[ \t]*(?:[-*] (?:\\[[ x]\\] )?)?Replay:(.*)$")
+	backticked = regexp.MustCompile("`([^`\n]+)`")
+)
 
-// replayOf is the replay command bead b names, "" for none.
-func replayOf(b bead) string {
+// replayOf is the replay command bead b names, "" for none. A Replay line
+// with no command in backticks is returned as prose, its text.
+func replayOf(b bead) (cmd, prose string) {
 	for _, text := range []string{b.Acceptance, b.Description} {
-		if m := replayLine.FindStringSubmatch(text); m != nil {
-			return m[1]
+		m := replayLine.FindStringSubmatch(text)
+		if m == nil {
+			continue
+		}
+		if c := backticked.FindStringSubmatch(m[1]); len(c) == 2 && strings.TrimSpace(c[1]) != "" {
+			return strings.TrimSpace(c[1]), ""
+		}
+		if rest := strings.TrimSpace(m[1]); rest != "" {
+			return "", rest
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // replayMark is the head of a reading's comment on the PR: the bead, the
@@ -70,7 +83,10 @@ func (s Sweep) replayGate(ctx context.Context, out io.Writer, head string, p pr)
 		if err != nil {
 			return said, ran, "its bead " + id + " not read for a replay: " + err.Error()
 		}
-		cmd := replayOf(b)
+		cmd, prose := replayOf(b)
+		if prose != "" {
+			return said, ran, "the Replay line of " + id + " names no command in backticks, so none ran: " + prose
+		}
 		if cmd == "" {
 			continue
 		}
@@ -121,7 +137,7 @@ func unreplayed(ctx context.Context, p pr, all []bead) (string, error) {
 				first = errors.New("its bead " + id + " not read for a replay: " + err.Error())
 			}
 		}
-		if replayOf(b) != "" && lastReading(p, id) != "met" {
+		if cmd, prose := replayOf(b); (cmd != "" || prose != "") && lastReading(p, id) != "met" {
 			return id, first
 		}
 	}
