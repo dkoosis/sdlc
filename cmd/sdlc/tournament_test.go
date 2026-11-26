@@ -20,7 +20,7 @@ import (
 
 // tournamentClaude stands in for claude: a first bead's run files
 // $WORLD/variants variant beads (3 unless set) under its epic, each with a
-// hypothesis that offer precision goes up but the first $WORLD/unstated,
+// hypothesis that the measure its prompt names goes up but the first $WORLD/unstated,
 // and closes its bead, keeping its prompt; it fails with $WORLD/first.fails, and with
 // $WORLD/doubt it labels its bead measure-in-doubt and closes it with that reason. A builder logs
 // the folder it ran in, its settings and its prompt, and for "variant N" runs
@@ -30,8 +30,8 @@ if [ -n "$first" ]; then
   printf %s "$p" > "$WORLD/first.prompt"
   [ -e "$WORLD/first.fails" ] && exit 1
   [ -e "$WORLD/doubt" ] && { bd update "$first" --add-label measure-in-doubt >/dev/null; bd close "$first" --reason "$(cat "$WORLD/doubt")" >/dev/null; jq -cn '{type:"result",result:"Done.",total_cost_usd:1}'; exit 0; }
-  n=$(cat "$WORLD/variants" 2>/dev/null || echo 3); i=0
-  while [ "$i" -lt "$n" ]; do i=$((i+1)); d="Hypothesis: offer precision up, because it is variant $i."; [ "$i" -le "$(cat "$WORLD/unstated" 2>/dev/null || echo 0)" ] && d="what it changes"
+  n=$(cat "$WORLD/variants" 2>/dev/null || echo 3); i=0; m=$(printf %s "$p" | sed -n 's/.*Hypothesis: \(.*\) <up or down>.*/\1/p' | head -1)
+  while [ "$i" -lt "$n" ]; do i=$((i+1)); d="Hypothesis: $m up, because it is variant $i."; [ "$i" -le "$(cat "$WORLD/unstated" 2>/dev/null || echo 0)" ] && d="what it changes"
     bd create "variant $i" -t task --parent "$epic" --labels variant --description "$d" --silent >/dev/null; done
   bd close "$first" >/dev/null
 else
