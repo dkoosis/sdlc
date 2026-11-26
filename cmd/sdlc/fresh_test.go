@@ -48,16 +48,34 @@ func TestFindings(t *testing.T) {
 }
 
 // A claude past its limit is stopped, and says so; review then exits 2
-// with that reason (reviewWait is 10 minutes; the limit here is short).
+// with that reason (reviewWait is 10 minutes; the limit here is short). One
+// that ignores SIGTERM is stopped WaitDelay later, and so is one whose limit
+// passed on the wall clock while the Mac slept, which Go's timers there do not
+// count (sdlc-7b1c).
 func TestHeadlessStopsAtLimit(t *testing.T) {
-	dir := t.TempDir()
-	fakeBins(t, dir, map[string]string{"claude": "sleep 300"})
-	start := time.Now()
-	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
-	defer cancel()
-	_, _, _, err := headless(ctx, "", []string{"claude", "-p"}, "", io.Discard, io.Discard)
-	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 15*time.Second {
-		t.Errorf("got %v after %s", err, time.Since(start))
+	for _, tt := range []struct {
+		name, claude string
+		limit, slept time.Duration
+	}{
+		{"past its limit", "sleep 300", 200 * time.Millisecond, 0},
+		{"ignoring SIGTERM", "trap '' TERM; sleep 300", 200 * time.Millisecond, 0},
+		{"slept past its limit", "trap '' TERM; sleep 300", time.Hour, 2 * time.Hour},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			fakeBins(t, dir, map[string]string{"claude": tt.claude})
+			start := time.Now()
+			ctx, cancel := context.WithTimeout(t.Context(), tt.limit)
+			defer cancel()
+			if tt.slept > 0 {
+				wallNow = func() time.Time { return time.Now().Add(tt.slept) }
+				defer func() { wallNow = time.Now }()
+			}
+			_, _, _, err := headless(ctx, "", []string{"claude", "-p"}, "", io.Discard, io.Discard)
+			if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 15*time.Second {
+				t.Errorf("got %v after %s", err, time.Since(start))
+			}
+		})
 	}
 }
 

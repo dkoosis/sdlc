@@ -48,7 +48,13 @@ type reader struct {
 }
 
 // reviewWait is the longest a review may run before it is stopped.
-var reviewWait = 10 * time.Minute
+// SDLC_REVIEW_WAIT, a test's, shortens it.
+var reviewWait = func() time.Duration {
+	if d, err := time.ParseDuration(os.Getenv("SDLC_REVIEW_WAIT")); err == nil {
+		return d
+	}
+	return 10 * time.Minute
+}()
 
 // reviewModels is the model that reads a diff at each rating (sdlc-c6t); a
 // diff rated none gets no review. Medium gets opus: its PRs were reworked
@@ -431,19 +437,21 @@ func consulted(estimate float64) func(io.Reader) (string, float64, string) {
 // with what it had cost by then.
 func (r Review) readBy(ctx context.Context, rd reader) (reading, error) {
 	// the log is named for what is read: the branch, or in a detached
-	// worktree of a PR's head (claudeReviewAt), its commit
+	// worktree of a PR's head (claudeReviewAt), its commit; and for when,
+	// so a later read of the branch keeps a hung read's log (sdlc-7b1c)
 	dir := cmp.Or(r.dir, ".")
 	name, _ := command(ctx, "git", "-C", dir, "branch", "--show-current")
 	if name == "" {
 		name, _ = command(ctx, "git", "-C", dir, "rev-parse", "--short", "HEAD")
 	}
-	log := reviewPath(name, rd.ext)
+	start := time.Now()
+	log := reviewPath(name+start.Format("-20060102-150405.000"), rd.ext)
+	pruneLogs(filepath.Dir(log), start.Add(-logsKept))
 	f, err := os.Create(log)
 	if err != nil {
 		return reading{}, err
 	}
 	defer func() { _ = f.Close() }()
-	start := time.Now()
 	var result, ranOn string
 	var cost float64
 	err = spawn(ctx, r.dir, rd.argv, rd.in, f, func(stream io.Reader) { result, cost, ranOn = rd.answer(stream) })
@@ -459,6 +467,22 @@ func (r Review) readBy(ctx context.Context, rd reader) (reading, error) {
 		return reading{model: model, cost: cost}, errors.New(rd.name + " printed no findings to read, see " + log)
 	}
 	return reading{findings: fs, verdicts: vs, model: model, mark: rd.mark, cost: cost, took: time.Since(start).Round(time.Second)}, nil
+}
+
+// logsKept is how long a read's log is kept.
+const logsKept = 30 * 24 * time.Hour
+
+// pruneLogs removes the logs in dir last written before cutoff, the first
+// read's and the second's, so a log a read keeps does not stay for good. The
+// .red and .answered files there are state, and stay.
+func pruneLogs(dir string, cutoff time.Time) {
+	logs, _ := filepath.Glob(filepath.Join(dir, "*.log"))
+	second, _ := filepath.Glob(filepath.Join(dir, "*.second"))
+	for _, l := range append(logs, second...) {
+		if fi, err := os.Stat(l); err == nil && fi.ModTime().Before(cutoff) {
+			_ = os.Remove(l)
+		}
+	}
 }
 
 // branchPR is the diff of HEAD against base as rate reads a PR: the files
