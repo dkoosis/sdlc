@@ -45,7 +45,7 @@ func TestHealthJobs(t *testing.T) {
 	daily := `<key>StartCalendarInterval</key><dict><key>Hour</key><integer>2</integer><key>Minute</key><integer>0</integer></dict>`
 	nightlyErr := filepath.Join(dir, "nightly.log")
 	must(t, os.WriteFile(nightlyErr, []byte("starting\nnightly: gog: token expired\n\ncom.mnemd.nightly failing since 2026-11-23: exit 1: an earlier check in the shared log\nStopped a loop waiting on pid 4: that job finished.\n"), 0o644))
-	failedAt := time.Date(2026, 11, 23, 7, 8, 0, 0, time.Local) // the nightly run failed the day before the check first saw it
+	failedAt := time.Date(2026, 11, 23, 20, 0, 0, 0, time.Local) // the nightly run failed the day before the check first saw it
 	must(t, os.Chtimes(nightlyErr, failedAt, failedAt))
 	jobs := map[string]string{ // label → launchctl print
 		"com.mnemd.nightly":       "\tpath = " + jobPlist(t, dir, "com.mnemd.nightly", daily, old) + "\n\tstderr path = " + nightlyErr + "\n\truns = 2\n\tlast exit code = 1\n",
@@ -164,10 +164,12 @@ func TestHealthJobs(t *testing.T) {
 		t.Errorf("the weekly run's failure stands after a run that logged none:\n%s", out)
 	}
 
-	// a run that fails and writes nothing to stderr is not dated from an older run's write
+	// a run that fails and writes nothing to stderr is not dated from the run before's write
 	jobs["com.mnemd.nightly"] = strings.Replace(jobs["com.mnemd.nightly"], "last exit code = 0", "last exit code = 1", 1)
+	before := now.Add(-24*time.Hour + 5*time.Minute) // yesterday's run wrote a warning, a day less 5 minutes ago
+	must(t, os.Chtimes(nightlyErr, before, before))
 	if out := check(); !strings.Contains(out, "com.mnemd.nightly failing since 2026-12-07: exit 1") {
-		t.Errorf("a failure was dated from a stale stderr log:\n%s", out)
+		t.Errorf("a failure was dated from the run before's stderr write:\n%s", out)
 	}
 }
 

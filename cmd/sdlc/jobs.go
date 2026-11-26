@@ -290,11 +290,14 @@ func (h Health) jobs(ctx context.Context, out io.Writer, host jobHost) error {
 			if l := lastFileLine(j.stderr); l != "" {
 				why += ": " + l
 			}
-			// the failed run's last write, when it is since the job's last due
-			// time or boot: a run that wrote nothing leaves an older run's date
+			// the failed run's last write, when it is less than a period, less
+			// the grace, ago (after boot for a job on no clock): a run that wrote
+			// nothing leaves the run before's write, a period or more back
 			after := booted
-			if period > 0 {
-				after = now.Add(-period - jobGrace)
+			if window := period - jobGrace; window > 0 {
+				after = now.Add(-window)
+			} else if period > 0 {
+				after = now.Add(-period / 2)
 			}
 			if st, err := os.Stat(j.stderr); err == nil && st.ModTime().After(after) {
 				since = st.ModTime().Format(time.DateOnly)
