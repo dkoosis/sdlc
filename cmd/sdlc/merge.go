@@ -33,8 +33,8 @@ const dkSaid = "dk said go on "
 var dkLine = regexp.MustCompile(`(?m)^- (?:\S+ )?dk (\S+):\d+ (.+)$`)
 
 // doNotMerge is a line that says not to merge: "Do not merge", "Don't
-// merge until", "DO NOT MERGE".
-var doNotMerge = regexp.MustCompile(`(?i)^(?:do not|don't|don’t|dont) merge\b`)
+// merge until", "DO NOT MERGE", "Please don't merge".
+var doNotMerge = regexp.MustCompile(`(?i)^(?:please,? )?(?:do not|don't|don’t|dont) merge\b`)
 
 // holdLine is the PR body's opening line, its emphasis dropped, when it says
 // not to merge, else "": the author held the PR until dk acts, as
@@ -42,7 +42,7 @@ var doNotMerge = regexp.MustCompile(`(?i)^(?:do not|don't|don’t|dont) merge\b`
 // body may quote one.
 func holdLine(body string) string {
 	for l := range strings.SplitSeq(body, "\n") {
-		l = strings.TrimSpace(strings.TrimLeft(strings.ReplaceAll(strings.ReplaceAll(l, "**", ""), "__", ""), "#> \t"))
+		l = strings.TrimSpace(strings.TrimLeft(strings.ReplaceAll(strings.ReplaceAll(l, "**", ""), "__", ""), "#>*_ \t"))
 		if l == "" {
 			continue
 		}

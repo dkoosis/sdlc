@@ -43,6 +43,8 @@ func TestSweepStep(t *testing.T) {
 		{"the Makefile, green: merge", "merge", "", pr{Checks: green, Files: []file{{Path: "Makefile", Additions: 2}}}},
 		{"a draft, a finding with no reply: skip, never fixed", "skip", "", pr{Draft: true, Checks: green, Files: code}},
 		{"green, behind main, its body says not to merge: dk", "dk", "", pr{Checks: green, Files: code, Behind: 1, Body: hold554 + "\n\n- `broker/wrangler.toml`"}},
+		{"green, its body opens in italics not to merge: dk", "dk", "", pr{Checks: green, Files: code, Body: "_Do not merge until dk acts._"}},
+		{"green, its body asks please don't merge: dk", "dk", "", pr{Checks: green, Files: code, Body: "> *Please don't merge until dk acts*"}},
 		{"green, a later line says not to merge: merge", "merge", "", pr{Checks: green, Files: code, Body: "Fixes the sum.\n\nDo not merge it twice."}},
 	}
 	finding := []thread{{Path: "cmd/x.go"}}
