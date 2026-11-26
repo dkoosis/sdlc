@@ -59,6 +59,9 @@ type pr struct {
 	// Unreplayed is a bead it closes whose replay has no met reading at its
 	// head, "" for none (unreplayed).
 	Unreplayed string `json:"-"`
+	// ReplayProse is true when that bead's Replay line names no command in
+	// backticks, so no sweep can run it (sdlc-nk2y).
+	ReplayProse bool `json:"-"`
 	// RatingUnread is true when the head's rating exists but GitHub did not
 	// give it, so the gate is not written.
 	RatingUnread bool `json:"-"`

@@ -49,6 +49,7 @@ const (
 	onBehind         // its head is behind main
 	onReplay         // a bead it closes names a replay with no reading at its head
 	onMissed         // that replay's reading at its head missed its criteria
+	onProse          // that bead's Replay line names no command in backticks
 )
 
 // waitRule is what sdlc does with a PR that waits on one thing: the
@@ -77,6 +78,10 @@ var waitRules = [...]waitRule{
 	// the sweep does not run a missed replay again at the same head
 	onMissed: {sweep: "dk", step: func(p pr, n string, _ bot, _ string) step {
 		return step{stage: stageBuild, do: "fix #" + n + " so the replay of " + p.Unreplayed + " meets its criteria, and push", why: "#" + n + "'s replay of " + p.Unreplayed + " missed its criteria"}
+	}},
+	// the sweep holds it too (replayGate): only a bead with a command can run
+	onProse: {sweep: "dk", step: func(p pr, n string, _ bot, _ string) step {
+		return step{stage: stageBuild, do: "put the command on " + p.Unreplayed + "'s Replay line in backticks with bd update " + p.Unreplayed, why: "#" + n + "'s bead " + p.Unreplayed + " names its replay in prose"}
 	}},
 	onDraft: {sweep: "skip", step: func(_ pr, n string, _ bot, _ string) step {
 		return step{stage: stageBuild, do: "finish #" + n + " and mark it ready: gh pr ready " + n, why: "#" + n + " is a draft"}
@@ -177,6 +182,9 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (w wait, b bot, wh
 	}
 	if p.Behind > 0 {
 		return onBehind, bot{}, fmt.Sprintf("it is %d commits behind main, so its CI did not run on main as it is: sdlc merge %s brings it up to main", p.Behind, n)
+	}
+	if p.Unreplayed != "" && p.ReplayProse {
+		return onProse, bot{}, "the Replay line of " + p.Unreplayed + " names no command in backticks, so no sweep can run it: put the command in backticks"
 	}
 	if p.Unreplayed != "" && lastReading(p, p.Unreplayed) == "missed" {
 		return onMissed, bot{}, "the replay of " + p.Unreplayed + " missed its criteria at its head: the sweep replays it after a push"

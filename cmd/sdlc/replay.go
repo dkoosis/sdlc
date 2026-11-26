@@ -125,8 +125,9 @@ func (s Sweep) replayGate(ctx context.Context, out io.Writer, head string, p pr)
 // reading at p's head, as sdlc merge runs no replay. Each bead is taken from
 // all, the beads the banner has read, else read with readBead, as one of the
 // repo beside this one (sdlc-qzd0). A bead it cannot read is passed over and
-// its error, the first, returned: its replay is unknown.
-func unreplayed(ctx context.Context, p pr, all []bead) (string, error) {
+// its error, the first, returned: its replay is unknown. prose is true when
+// that bead's Replay line names no command, which no sweep can run.
+func unreplayed(ctx context.Context, p pr, all []bead) (id string, prose bool, err error) {
 	var first error
 	byID := indexBeads(all)
 	for _, id := range closes(p.Body) {
@@ -137,11 +138,11 @@ func unreplayed(ctx context.Context, p pr, all []bead) (string, error) {
 				first = errors.New("its bead " + id + " not read for a replay: " + err.Error())
 			}
 		}
-		if cmd, prose := replayOf(b); (cmd != "" || prose != "") && lastReading(p, id) != "met" {
-			return id, first
+		if cmd, text := replayOf(b); (cmd != "" || text != "") && lastReading(p, id) != "met" {
+			return id, text != "", first
 		}
 	}
-	return "", first
+	return "", false, first
 }
 
 // readBead reads bead id here, else in the repo beside this one that holds
