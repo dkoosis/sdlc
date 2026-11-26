@@ -24,7 +24,7 @@
 - An error-path cleanup destroying earlier work, or handling one of two copies; a retry, resume or staleness gate misreading half-done writes.
 - A slow read, optional step or denied tool ending the run; an early exit resetting others' state or skipping side effects.
 - A generated file overwritten unchecked against its last write; an "edited since" check on the body alone; a cleanup dropping what another rule needs; a schema rebuild erasing a table; undoing a recorded decision.
-- Claude's naming rule run on a person's text: dk's title renamed.
+- Claude's naming rule run on dk's text, renaming his title.
 
 ## A fix that reaches too little
 
@@ -32,24 +32,24 @@
 - A switch or blank setting defaulting to action, not hold: a blank key sent; a gate missing a GitHub-enforced state.
 - A per-pass cap, not a total; a capped read or run (a prompt's head) taken as complete.
 - A check warning where it should refuse, or refusing its own case, advice or spec; a skip flag where nothing proves a person answered.
-- A fallback, second path or exempt input skipping a required render, check or review.
+- A fallback, second path or exempt input skipping a required render, check or review: a model route skipping the client-code guard.
 - Searching one of two lists, hosts or fields an event lands in; trapping SIGTERM, not SIGHUP.
 - A rule run on names, tags or words the folder, structure or language fixes; identity by position or a reused key; a key coarser than its owner; an empty id meaning all; a lookup tied to one harness or copy.
 - A figure gated by an unrelated switch; a replay filtering input unlike the code; blame on lines a release rewrites or split moved.
-- A path that never asks its repo, or hard-codes the tool's own or one host's spelling (`~/Projects` where trixi has `~/projects`); a readiness check ignoring the far side.
+- A path that never asks its repo, or hard-codes the tool's own or one host's spelling (`~/Projects`, not trixi's `~/projects`); a readiness check ignoring the far side.
 
 ## Tests that prove less
 
-- A test sleeping, then checking a process died; one reaching the real home or screen; an old test passing on a new guard's refusal; an old rule expected in tests CI skips; testing the href, not the click; a fake ignoring the real key; skipping the schema check.
+- A test sleeping, then checking a process died; one reaching the real home or screen; an old test passing on a new guard's refusal; an old rule expected in tests CI skips; testing the href, not the click; a fake ignoring the real key; a fixture of the code's guess (maskEvents as events, not sessions); skipping the schema check.
 
 ## Input, formats, built files
 
 - The wrong escaper for the context; a raw value in a quoted scalar; user text to a flag parser without `--`.
 - An unquoted shell path or bare one under `nullglob`; `$([[ -f x ]] && …)` under `set -e`; a command or flag macOS lacks: `timeout`, GNU `sed -i`; `$tmp` trusted after a failed `mktemp`.
-- A hand-written scanner where a parser exists, or one layout assumed (a bare heading; a `Log · N` header required when a page's reads `Log`); a format's syntax read as one scalar, or a list rebuilt from plain items.
+- A hand-written scanner where a parser exists, or one layout assumed (a bare heading, a required `Log · N` header); a format's syntax read as one scalar, or a list rebuilt from plain items.
 - A secret written before its mode; a resolved-path check missing a symlink, as `/var`; a schema, rule or endpoint admitting a shape no client sends.
 - A count or reading with no floor; an escape not escaping itself, or a delimiter users type; a built file the format never seeks or lists, or sync never carries; a stale installed copy.
-- A thing reached by path, not stable id; state migrated field by field.
+- A thing reached by path, not stable id, as a build mark naming its source path; state migrated field by field.
 
 ## Words reaching a person
 
