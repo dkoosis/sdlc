@@ -87,6 +87,15 @@ type check struct {
 	State      string `json:"state"`
 }
 
+// notCI says whether c is one of sdlc's own statuses, the rating
+// (ratingStatus) or the gate (gateStatus), not a check CI ran.
+func notCI(c check) bool { return c.Context == ratingStatus || c.Context == gateStatus }
+
+// hasCI says whether any check on the PR's head is CI's, not sdlc's own.
+func (p pr) hasCI() bool {
+	return slices.ContainsFunc(p.Checks, func(c check) bool { return !notCI(c) })
+}
+
 // ci is the PR's checks in one word: failing, running or green. A PR with
 // no checks yet is running: main requires the check job. A run that a newer
 // run of the same check replaced is not read: GitHub cancels the first of
@@ -94,8 +103,7 @@ type check struct {
 // (ratingStatus) and the gate (gateStatus) are not checks: a PR that has only
 // them is still running, and a failing gate does not make its CI fail.
 func (p pr) ci() string {
-	notCI := func(c check) bool { return c.Context == ratingStatus || c.Context == gateStatus }
-	running := !slices.ContainsFunc(p.Checks, func(c check) bool { return !notCI(c) })
+	running := !p.hasCI()
 	for _, c := range p.Checks {
 		switch {
 		case notCI(c):
