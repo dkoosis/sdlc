@@ -99,7 +99,7 @@ func (s Status) run(ctx context.Context, out io.Writer) error {
 }
 
 // state is where b stands, the first that holds: landed, in review, waiting
-// on dk, building, stopped, ready, blocked; else unknown, with what is
+// on dk, building, stopped, ready, blocked, deferred to a date; else unknown, with what is
 // missing. A claim held by a sweep that has ended is free.
 func (f facts) state(ctx context.Context, b bead) string {
 	if b.Status == statusClosed {
@@ -134,8 +134,19 @@ func (f facts) state(ctx context.Context, b bead) string {
 		return "ready"
 	case b.Status == statusInProgress:
 		return "unknown: in progress, but no claim, branch or worktree"
+	case b.DeferUntil != "":
+		return "deferred until " + deferDate(b.DeferUntil)
 	}
 	return "unknown: " + b.Status + ", but neither ready nor blocked"
+}
+
+// deferDate is a bead's defer_until as the local day bd shows, else its
+// first ten characters.
+func deferDate(until string) string {
+	if t, err := time.Parse(time.RFC3339, until); err == nil {
+		return t.Local().Format(time.DateOnly)
+	}
+	return until[:min(len(until), 10)]
 }
 
 // stranded is a line for each worktree, the main checkout too, on a branch
