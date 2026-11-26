@@ -33,8 +33,9 @@ const dkSaid = "dk said go on "
 var dkLine = regexp.MustCompile(`(?m)^- (?:\S+ )?dk (\S+):\d+ (.+)$`)
 
 // doNotMerge is a line that says not to merge: "Do not merge", "Don't
-// merge until", "DO NOT MERGE", "Please don't merge".
-var doNotMerge = regexp.MustCompile(`(?i)^(?:please,? )?(?:do not|don't|don’t|dont) merge\b`)
+// merge until", "DO NOT MERGE", "Please don't merge", after any marks and
+// one label ("⚠️ Warning: Do not merge").
+var doNotMerge = regexp.MustCompile(`(?i)^[^\pL]*(?:\pL+:[^\pL]*)?(?:please,? )?(?:do not|don't|don’t|dont) merge\b`)
 
 // holdLine is the PR body's opening line, its emphasis dropped, when it says
 // not to merge, else "": the author held the PR until dk acts, as
