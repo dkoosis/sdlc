@@ -1998,19 +1998,27 @@ case "$in" in
 esac
 cat "$WORLD/answer"`)
 	w.env = append(w.env, "SDLC_REVIEW_WAIT=1s")
-	stale := w.dir + "/state/sdlc/review/old.log" // a read's log past logsKept is removed
-	w.write("state/sdlc/review/old.log", "old")
-	must(t, os.Chtimes(stale, time.Now().Add(-31*24*time.Hour), time.Now().Add(-31*24*time.Hour)))
+	old := time.Now().Add(-31 * 24 * time.Hour) // a read's log past logsKept is removed, its state kept
+	for _, f := range []string{"old.log", "old.second", "old.answered"} {
+		w.write("state/sdlc/review/"+f, "old")
+		must(t, os.Chtimes(w.dir+"/state/sdlc/review/"+f, old, old))
+	}
 	for i := range 2 {
 		start := time.Now()
 		got, _ := w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push")
-		if took := time.Since(start); !strings.Contains(got, "stopped at the time limit (1s)") || took > 30*time.Second {
+		if took := time.Since(start); !strings.Contains(got, "stopped at the time limit (1s)") || took > time.Second+10*time.Second+5*time.Second { // reviewWait, WaitDelay, and ship's own steps
 			t.Fatalf("read %d of a claude that ignores SIGTERM did not stop at the limit, after %s:\n%s", i+1, took, got)
 		}
 	}
 	logs, _ := filepath.Glob(w.dir + "/state/sdlc/review/*.log") // a scratch copy is detached: named for the head's commit
 	if len(logs) != 2 {
 		t.Fatalf("two reads of the branch and a stale log left %d logs, want the reads' 2: %v", len(logs), logs)
+	}
+	if _, err := os.Stat(w.dir + "/state/sdlc/review/old.second"); err == nil {
+		t.Error("a second read's log past logsKept was kept")
+	}
+	if _, err := os.Stat(w.dir + "/state/sdlc/review/old.answered"); err != nil {
+		t.Errorf("pruning removed ship's state: %v", err)
 	}
 	for _, l := range logs {
 		if b, _ := os.ReadFile(l); !strings.Contains(string(b), "hung") {
