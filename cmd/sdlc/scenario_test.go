@@ -125,7 +125,7 @@ case "$1 $2" in
   [ $f = threads ] && [ -e "$WORLD/gh/threads-hang" ] && sleep 30; [ $f = threads ] && [ -e "$WORLD/gh/threads-fails" ] && { echo 'HTTP 502' >&2; exit 1; };;
 "api --paginate") n=${4#*/pulls/}; f=${4##*/}-${n%%/*};;
 "api -H") f=diff-${4##*/};;
-"api repos/"*/statuses) case "$*" in *sdlc/gate*) cat "$WORLD/gh/gate" 2>/dev/null; exit 0;; esac; [ ! -e "$WORLD/gh/rating-fails" ] || exit 1; [ -e "$WORLD/gh/rating-fails.next" ] && mv "$WORLD/gh/rating-fails.next" "$WORLD/gh/rating-fails"; cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
+"api repos/"*/statuses) case "$*" in *created_at*) s=${2%/statuses}; cat "$WORLD/gh/first-status-${s##*/}" 2>/dev/null; exit 0;; *sdlc/gate*) cat "$WORLD/gh/gate" 2>/dev/null; exit 0;; esac; [ ! -e "$WORLD/gh/rating-fails" ] || exit 1; [ -e "$WORLD/gh/rating-fails.next" ] && mv "$WORLD/gh/rating-fails.next" "$WORLD/gh/rating-fails"; cat "$WORLD/gh/rating" 2>/dev/null; exit 0;;
 "api repos/"*/statuses/*) [ -e "$WORLD/gh/slow" ] && sleep 2.5; [ -e "$WORLD/gh/status-fails" ] && exit 1; exit 0;;
 "api repos/"*/compare/*) cat "$WORLD/gh/behind-${2##*...}" 2>/dev/null || cat "$WORLD/gh/behind" 2>/dev/null || echo 0; exit 0;;
 *) exit 0;;
@@ -4102,6 +4102,62 @@ func TestScenarioSweepRestartsCI(t *testing.T) {
 	want := "#5 feat: x: bringing it up to main and waiting for its CI\n#5 feat: x: no CI started on its new head: closed and reopened it to start it\n#5 feat: x: merged\n"
 	if err != nil || !strings.HasPrefix(got+"\n", want) {
 		t.Fatalf("got %v\n%s\nwant\n%s\ncalls:\n%s", err, got, want, w.calls())
+	}
+}
+
+// A sweep that ran out of time after bringing a PR up to main restarted no
+// CI, and the PR, no longer behind main, never took that path again: a head
+// with no CI reads as running, so it waited forever (sdlc-o5na). A later
+// sweep closes and reopens a PR level with main whose head is older than
+// checksWait and shows no CI, when the repo's CI runs on every PR, and
+// merges it once CI is green. A head first read less than that ago, or a
+// repo whose CI does not run on PRs or runs only on some paths, is waited on
+// as before.
+func TestScenarioSweepRestartsStuckCI(t *testing.T) {
+	old := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
+	onPRs := "on:\n  push:\n    branches: [main]\n  pull_request:\n"
+	for name, c := range map[string]struct {
+		at, workflow, wait string
+		restarts, before   bool
+	}{
+		// a reopen that started no CI is not repeated: the PR goes to dk
+		"a head restarted before": {at: old, workflow: onPRs, wait: "1s", before: true},
+		"an old head":             {at: old, workflow: onPRs, wait: "1s", restarts: true},
+		// a wait of a minute, so a slow machine does not age the head past it
+		"a head first read a moment ago":              {at: time.Now().UTC().Format(time.RFC3339), workflow: onPRs, wait: "1m"},
+		"a repo whose CI skips its PRs":               {at: old, workflow: "on:\n  push:\n    branches: [main]\n", wait: "1s"},
+		"a repo whose CI runs on some paths":          {at: old, workflow: onPRs + "    paths: ['cmd/y/**']\n", wait: "1s"},
+		"a repo that filters only its pushes by path": {at: old, workflow: "on:\n  push:\n    branches: [main]\n    paths: ['docs/**']\n  pull_request:\n", wait: "1s", restarts: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			w.branch()
+			w.write("work/.github/workflows/check.yml", c.workflow)
+			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+			green5 := strings.Replace(pull(5, ""), `"number":5`, `"number":5,"headRefOid":"h5","mergeable":"MERGEABLE"`, 1)
+			w.write("gh/pr-view-5", strings.Replace(green5, green, `[{"context":"sdlc/review","state":"SUCCESS"}]`, 1))
+			w.write("gh/pr-view-5.reopened", green5)
+			w.write("gh/first-status-h5", c.at+"\n")
+			if c.before {
+				w.write("state/sdlc/ci-restarted", "h4\nh5\n")
+			}
+			w.env = append(w.env, "SDLC_CHECKS_WAIT="+c.wait)
+			got, err := w.sdlc("", "sweep", "-t", "0")
+			want := "#5 feat: x: waiting: CI is running: gh pr checks 5\n"
+			switch {
+			case c.restarts:
+				want = "#5 feat: x: " + ciStuck + "\n#5 feat: x: merged\n"
+			case c.before:
+				want = "#5 feat: x: left for dk: no CI started on its head, though sdlc closed and reopened it: gh pr checks 5\n"
+			}
+			if err != nil || !strings.HasPrefix(got+"\n", want) {
+				t.Fatalf("got %v\n%s\nwant\n%s\ncalls:\n%s", err, got, want, w.calls())
+			}
+			if closed := strings.Contains(w.calls(), "pr close 5"); closed != c.restarts {
+				t.Errorf("closed #5: %v, want %v; calls:\n%s", closed, c.restarts, w.calls())
+			}
+		})
 	}
 }
 
