@@ -703,7 +703,11 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 	do, b, why := sweepStep(p, threads, bench)
 	restarted := false
 	stuck := func() {
-		if do == sweepWait && !restarted && stuckCI(ctx, p) {
+		switch {
+		case do != sweepWait || restarted || !stuckCI(ctx, p):
+		case slices.Contains(restartedHeads(), p.Head):
+			do = ciLeft
+		default:
 			do = "restart"
 		}
 	}
@@ -712,6 +716,10 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		switch {
 		case do == "restart":
 			restarted = true
+			heads := append(restartedHeads(), p.Head)
+			if err := writeLines(restartedFile(), lines(heads[max(0, len(heads)-restartsKept):])); err != nil {
+				return said("failed", "no CI started on its head, and its restart is not recorded: "+err.Error())
+			}
 			if err := restartCI(ctx, n); err != nil {
 				return said("failed", "no CI started on its head: "+err.Error())
 			}
@@ -816,6 +824,8 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		return said("waiting", "asked "+b.name+": "+p.weight())
 	case sweepWait:
 		return said("waiting", "waiting: "+why)
+	case ciLeft:
+		return said("left", "left for dk: no CI started on its head, though sdlc closed and reopened it: gh pr checks "+n)
 	case "skip":
 		return said("skipped", "skipped: "+why)
 	}
@@ -1062,6 +1072,38 @@ func restartCI(ctx context.Context, n string) error {
 // ciStuck is the line sdlc writes when it closes and reopens a PR level
 // with main whose head has shown no CI for longer than checksWait.
 const ciStuck = "no CI started on its head: closed and reopened it to start it"
+
+// ciLeft is the sweep's step for a PR whose head showed no CI even after
+// sdlc closed and reopened it: a second reopen would start none either, so
+// the PR goes to dk.
+const ciLeft = "ci-left"
+
+// restartedFile holds the heads sdlc has closed and reopened a PR on to
+// start its CI, one a line, the newest restartsKept, so a reopen that
+// starts nothing is not repeated each sweep.
+func restartedFile() string { return filepath.Join(stateDir(), "ci-restarted") }
+
+// restartsKept is how many restarted heads restartedFile keeps.
+const restartsKept = 200
+
+// restartedHeads is the heads in restartedFile.
+func restartedHeads() []string {
+	ls := readLines(restartedFile())
+	heads := make([]string, 0, len(ls))
+	for _, l := range ls {
+		heads = append(heads, l[0])
+	}
+	return heads
+}
+
+// lines is each of ss as a line of one field, for writeLines.
+func lines(ss []string) [][]string {
+	out := make([][]string, len(ss))
+	for i, s := range ss {
+		out[i] = []string{s}
+	}
+	return out
+}
 
 // stuckCI says whether p is level with main and its head shows no CI,
 // though sdlc first read the head over checksWait ago and the repo's CI runs

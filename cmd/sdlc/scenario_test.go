@@ -4105,9 +4105,11 @@ func TestScenarioSweepRestartsStuckCI(t *testing.T) {
 	onPRs := "on:\n  push:\n    branches: [main]\n  pull_request:\n"
 	for name, c := range map[string]struct {
 		at, workflow, wait string
-		restarts           bool
+		restarts, before   bool
 	}{
-		"an old head": {at: old, workflow: onPRs, wait: "1s", restarts: true},
+		// a reopen that started no CI is not repeated: the PR goes to dk
+		"a head restarted before": {at: old, workflow: onPRs, wait: "1s", before: true},
+		"an old head":             {at: old, workflow: onPRs, wait: "1s", restarts: true},
 		// a wait of a minute, so a slow machine does not age the head past it
 		"a head first read a moment ago":              {at: time.Now().UTC().Format(time.RFC3339), workflow: onPRs, wait: "1m"},
 		"a repo whose CI skips its PRs":               {at: old, workflow: "on:\n  push:\n    branches: [main]\n", wait: "1s"},
@@ -4124,11 +4126,17 @@ func TestScenarioSweepRestartsStuckCI(t *testing.T) {
 			w.write("gh/pr-view-5", strings.Replace(green5, green, `[{"context":"sdlc/review","state":"SUCCESS"}]`, 1))
 			w.write("gh/pr-view-5.reopened", green5)
 			w.write("gh/first-status-h5", c.at+"\n")
+			if c.before {
+				w.write("state/sdlc/ci-restarted", "h4\nh5\n")
+			}
 			w.env = append(w.env, "SDLC_CHECKS_WAIT="+c.wait)
 			got, err := w.sdlc("", "sweep", "-t", "0")
 			want := "#5 feat: x: waiting: CI is running: gh pr checks 5\n"
-			if c.restarts {
+			switch {
+			case c.restarts:
 				want = "#5 feat: x: " + ciStuck + "\n#5 feat: x: merged\n"
+			case c.before:
+				want = "#5 feat: x: left for dk: no CI started on its head, though sdlc closed and reopened it: gh pr checks 5\n"
 			}
 			if err != nil || !strings.HasPrefix(got+"\n", want) {
 				t.Fatalf("got %v\n%s\nwant\n%s\ncalls:\n%s", err, got, want, w.calls())
