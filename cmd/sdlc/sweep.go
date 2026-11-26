@@ -1089,15 +1089,47 @@ func stuckCI(ctx context.Context, p pr) bool {
 // reopen would start nothing.
 func ciOnPRs(ctx context.Context) bool {
 	root, err := repoRoot(ctx)
-	return err == nil && workflowMatches(root, func(b []byte) bool { return onPullRequest.Match(b) && !pathFiltered.Match(b) })
+	return err == nil && workflowMatches(root, onEveryPR)
 }
 
-// onPullRequest finds a workflow's pull_request trigger: a key under on, or
-// a name in on's list.
-var onPullRequest = regexp.MustCompile(`(?m)^\s+-?\s*pull_request(?:_target)?\s*:?\s*$|^on:.*\bpull_request\b`)
+// onEveryPR says whether workflow b has a pull_request trigger, as a name
+// in on's list or a key under on with no paths or paths-ignore filter
+// beneath it. A filter on another trigger, as push, does not count.
+func onEveryPR(b []byte) bool {
+	lines := strings.Split(string(b), "\n")
+	for i, l := range lines {
+		if onList.MatchString(l) {
+			return true
+		}
+		if !onKey.MatchString(l) {
+			continue
+		}
+		indent := len(l) - len(strings.TrimLeft(l, " \t-"))
+		filtered := false
+		for _, under := range lines[i+1:] {
+			if strings.TrimSpace(under) == "" {
+				continue
+			}
+			if len(under)-len(strings.TrimLeft(under, " \t")) <= indent {
+				break
+			}
+			filtered = filtered || pathFilter.MatchString(under)
+		}
+		if !filtered {
+			return true
+		}
+	}
+	return false
+}
 
-// pathFiltered finds a trigger's paths or paths-ignore filter.
-var pathFiltered = regexp.MustCompile(`(?m)^\s+paths(?:-ignore)?\s*:`)
+var (
+	// onList finds pull_request named in an on: line, as on: [push, pull_request].
+	onList = regexp.MustCompile(`^on:.*\bpull_request\b`)
+	// onKey finds a pull_request trigger as a key, or a list item, under on.
+	onKey = regexp.MustCompile(`^\s+-?\s*pull_request(?:_target)?\s*:?\s*$`)
+	// pathFilter finds a trigger's paths or paths-ignore filter.
+	pathFilter = regexp.MustCompile(`^\s+paths(?:-ignore)?\s*:`)
+)
 
 // reopenTries is how often restartCI asks GitHub to reopen a PR it closed,
 // reopenPause apart.

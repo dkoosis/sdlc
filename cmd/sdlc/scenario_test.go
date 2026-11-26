@@ -4104,12 +4104,15 @@ func TestScenarioSweepRestartsStuckCI(t *testing.T) {
 	old := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
 	onPRs := "on:\n  push:\n    branches: [main]\n  pull_request:\n"
 	for name, c := range map[string]struct {
-		at, workflow string
-		restarts     bool
+		at, workflow, wait string
+		restarts           bool
 	}{
-		"an old head":                   {at: old, workflow: onPRs, restarts: true},
-		"a head pushed a moment ago":    {at: time.Now().UTC().Format(time.RFC3339), workflow: onPRs},
-		"a repo whose CI skips its PRs": {at: old, workflow: "on:\n  push:\n    branches: [main]\n"},
+		"an old head": {at: old, workflow: onPRs, wait: "1s", restarts: true},
+		// a wait of a minute, so a slow machine does not age the head past it
+		"a head first read a moment ago":              {at: time.Now().UTC().Format(time.RFC3339), workflow: onPRs, wait: "1m"},
+		"a repo whose CI skips its PRs":               {at: old, workflow: "on:\n  push:\n    branches: [main]\n", wait: "1s"},
+		"a repo whose CI runs on some paths":          {at: old, workflow: onPRs + "    paths: ['cmd/y/**']\n", wait: "1s"},
+		"a repo that filters only its pushes by path": {at: old, workflow: "on:\n  push:\n    branches: [main]\n    paths: ['docs/**']\n  pull_request:\n", wait: "1s", restarts: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -4121,7 +4124,7 @@ func TestScenarioSweepRestartsStuckCI(t *testing.T) {
 			w.write("gh/pr-view-5", strings.Replace(green5, green, `[{"context":"sdlc/review","state":"SUCCESS"}]`, 1))
 			w.write("gh/pr-view-5.reopened", green5)
 			w.write("gh/first-status-h5", c.at+"\n")
-			w.env = append(w.env, "SDLC_CHECKS_WAIT=1s")
+			w.env = append(w.env, "SDLC_CHECKS_WAIT="+c.wait)
 			got, err := w.sdlc("", "sweep", "-t", "0")
 			want := "#5 feat: x: waiting: CI is running: gh pr checks 5\n"
 			if c.restarts {
