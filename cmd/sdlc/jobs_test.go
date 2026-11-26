@@ -171,6 +171,28 @@ func TestHealthJobs(t *testing.T) {
 	if out := check(); !strings.Contains(out, "com.mnemd.nightly failing since 2026-12-07: exit 1") {
 		t.Errorf("a failure was dated from the run before's stderr write:\n%s", out)
 	}
+
+	// sdlc's three jobs, as deploy/ installs them, each log to their own file:
+	// the weekly run fails, then the nightly and 15-minute runs write after it,
+	// and the weekly job quotes its own line
+	sdlcJobs := []string{"com.dk.sdlc-health", "com.dk.sdlc-tournaments", "com.dk.sdlc-health-loops"}
+	for _, label := range sdlcJobs {
+		raw, err := command(context.Background(), "plutil", "-extract", "StandardErrorPath", "raw", "-o", "-", "../../deploy/"+label+".plist")
+		must(t, err)
+		path := strings.ReplaceAll(strings.TrimSpace(raw), "@HOME@", dir)
+		must(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		must(t, err)
+		_, err = f.WriteString(label + " wrote this\n")
+		must(t, err)
+		must(t, f.Close())
+		if label == "com.dk.sdlc-health" {
+			jobs[label] = strings.Replace(jobs[label], "last exit code = 0", "stderr path = "+path+"\n\tlast exit code = 1", 1)
+		}
+	}
+	if out := check(); !strings.Contains(out, "com.dk.sdlc-health failing since 2026-12-07: exit 1: com.dk.sdlc-health wrote this\n") {
+		t.Errorf("the failed weekly job did not quote its own line:\n%s", out)
+	}
 }
 
 // TestHealthLoopsJobCheckFails: when the job check cannot read launchd,
