@@ -138,8 +138,8 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 			return err
 		}
 		benchNotices(p, time.Now())
-		unmet, uerr := unreplayed(ctx, p, nil)
-		p.Unreplayed = unmet
+		unmet, prose, uerr := unreplayed(ctx, p, nil)
+		p.Unreplayed, p.ReplayProse = unmet, prose
 		w, _, reason := waitsOn(p, threads, benched(time.Now()))
 		if p.State == prClosed {
 			reason = "it is closed"
