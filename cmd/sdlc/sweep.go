@@ -1084,16 +1084,7 @@ func stuckCI(ctx context.Context, p pr) bool {
 // ciOnPRs says whether a workflow of the checkout runs on pull requests.
 func ciOnPRs(ctx context.Context) bool {
 	root, err := repoRoot(ctx)
-	if err != nil {
-		return false
-	}
-	files, _ := filepath.Glob(filepath.Join(root, ".github", "workflows", "*.y*ml"))
-	for _, f := range files {
-		if b, err := os.ReadFile(f); err == nil && onPullRequest.Match(b) {
-			return true
-		}
-	}
-	return false
+	return err == nil && workflowMatches(root, onPullRequest)
 }
 
 // onPullRequest finds a workflow's pull_request trigger: a key under on, or
