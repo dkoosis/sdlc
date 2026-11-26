@@ -66,6 +66,9 @@ type waitRule struct {
 // sweepMerge is the sweep's action on a PR it may merge (sweepPR).
 const sweepMerge = "merge"
 
+// sweepWait is the sweep's step for a PR it leaves to wait.
+const sweepWait = "wait"
+
 // waitRules is the one table the banner, waits and the sweep read.
 var waitRules = [...]waitRule{
 	onNothing: {sweep: sweepMerge, title: true, step: func(_ pr, n string, _ bot, _ string) step {
@@ -101,16 +104,16 @@ var waitRules = [...]waitRule{
 	onHung: {sweep: "dk", title: true, step: func(p pr, n string, _ bot, _ string) step {
 		return step{stage: stageBuild, do: "see why CI hangs on #" + n + ": gh pr checks " + n, why: p.hung(time.Now())}
 	}},
-	onUnknown: {sweep: "wait", idle: true, title: true, step: func(_ pr, n string, _ bot, _ string) step {
+	onUnknown: {sweep: sweepWait, idle: true, title: true, step: func(_ pr, n string, _ bot, _ string) step {
 		return step{stage: stageBuild, do: "run sdlc again for #" + n, why: "GitHub has not checked #" + n + " against main"}
 	}},
-	onRunning: {sweep: "wait", idle: true, title: true, step: func(_ pr, n string, _ bot, _ string) step {
+	onRunning: {sweep: sweepWait, idle: true, title: true, step: func(_ pr, n string, _ bot, _ string) step {
 		return step{stage: stageBuild, do: "wait for CI on #" + n, why: "CI is running on #" + n}
 	}},
 	onAsk: {sweep: "ask", title: true, step: func(p pr, _ string, b bot, _ string) step {
 		return reviewStep(p, b, false)
 	}},
-	onBot: {sweep: "wait", idle: true, title: true, step: func(p pr, _ string, b bot, _ string) step {
+	onBot: {sweep: sweepWait, idle: true, title: true, step: func(p pr, _ string, b bot, _ string) step {
 		return reviewStep(p, b, true)
 	}},
 	onFinding: {sweep: "fix", title: true, step: func(_ pr, n string, _ bot, why string) step {

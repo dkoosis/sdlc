@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -700,8 +701,32 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		return head + why, item{Kind: "pr", ID: n, Title: p.Title, Outcome: outcome, Why: why, PR: p.Number}
 	}
 	do, b, why := sweepStep(p, threads, bench)
-	for updated := false; do == "fix" || do == "update"; {
+	restarted := false
+	stuck := func() {
 		switch {
+		case do != sweepWait || restarted || !stuckCI(ctx, p):
+		case slices.Contains(restartedHeads(), p.Head):
+			do = ciLeft
+		default:
+			do = "restart"
+		}
+	}
+	stuck()
+	for updated := false; do == "fix" || do == "update" || do == "restart"; {
+		switch {
+		case do == "restart":
+			restarted = true
+			heads := append(restartedHeads(), p.Head)
+			if err := writeLines(restartedFile(), lines(heads[max(0, len(heads)-restartsKept):])); err != nil {
+				return said("failed", "no CI started on its head, and its restart is not recorded: "+err.Error())
+			}
+			if err := restartCI(ctx, n); err != nil {
+				return said("failed", "no CI started on its head: "+err.Error())
+			}
+			if err := write(out, head+ciStuck+"\n"); err != nil {
+				return said("failed", err.Error())
+			}
+			s.watchCI(ctx, n)
 		case do == "update" && updated: // main moved again while its CI ran
 			return said("waiting", "brought up to main; its CI runs again")
 		case do == "update":
@@ -759,6 +784,7 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			return said("failed", "not read: "+err.Error())
 		}
 		do, b, why = sweepStep(p, threads, bench)
+		stuck()
 	}
 	switch do {
 	case sweepMerge:
@@ -796,8 +822,10 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			return said("failed", "not asked: "+err.Error())
 		}
 		return said("waiting", "asked "+b.name+": "+p.weight())
-	case "wait":
+	case sweepWait:
 		return said("waiting", "waiting: "+why)
+	case ciLeft:
+		return said("left", "left for dk: no CI started on its head, though sdlc closed and reopened it: gh pr checks "+n)
 	case "skip":
 		return said("skipped", "skipped: "+why)
 	}
@@ -1040,6 +1068,110 @@ func restartCI(ctx context.Context, n string) error {
 	}
 	return fmt.Errorf("closed, but not reopened, so dk must reopen it: gh pr reopen %s: %w", n, err)
 }
+
+// ciStuck is the line sdlc writes when it closes and reopens a PR level
+// with main whose head has shown no CI for longer than checksWait.
+const ciStuck = "no CI started on its head: closed and reopened it to start it"
+
+// ciLeft is the sweep's step for a PR whose head showed no CI even after
+// sdlc closed and reopened it: a second reopen would start none either, so
+// the PR goes to dk.
+const ciLeft = "ci-left"
+
+// restartedFile holds the heads sdlc has closed and reopened a PR on to
+// start its CI, one a line, the newest restartsKept, so a reopen that
+// starts nothing is not repeated each sweep.
+func restartedFile() string { return filepath.Join(stateDir(), "ci-restarted") }
+
+// restartsKept is how many restarted heads restartedFile keeps.
+const restartsKept = 200
+
+// restartedHeads is the heads in restartedFile.
+func restartedHeads() []string {
+	ls := readLines(restartedFile())
+	heads := make([]string, 0, len(ls))
+	for _, l := range ls {
+		heads = append(heads, l[0])
+	}
+	return heads
+}
+
+// lines is each of ss as a line of one field, for writeLines.
+func lines(ss []string) [][]string {
+	out := make([][]string, len(ss))
+	for i, s := range ss {
+		out[i] = []string{s}
+	}
+	return out
+}
+
+// stuckCI says whether p is level with main and its head shows no CI,
+// though sdlc first read the head over checksWait ago and the repo's CI runs
+// on every PR. A sweep that ran out of time while it watched the CI of a PR
+// it brought up to main restarted none, and the PR, no longer behind main,
+// never takes that path again; a head with no CI reads as running, so
+// without a restart it waits forever (sdlc-o5na). The head's age is its
+// oldest status's, the rating sdlc writes on the first read of a head: a
+// commit's own date says nothing of when it was pushed. A head whose age is
+// not read is not stuck.
+func stuckCI(ctx context.Context, p pr) bool {
+	if p.hasCI() || p.Behind > 0 || p.Mergeable == "CONFLICTING" || p.Head == "" || !ciOnPRs(ctx) {
+		return false
+	}
+	raw, err := command(ctx, "gh", "api", "repos/{owner}/{repo}/commits/"+p.Head+"/statuses", "--jq", ".[-1].created_at // empty")
+	if err != nil {
+		return false
+	}
+	at, err := time.Parse(time.RFC3339, strings.TrimSpace(raw))
+	return err == nil && time.Since(at) > checksWait
+}
+
+// ciOnPRs says whether a workflow of the checkout runs on every pull
+// request: one filtered by paths may run on none of a PR's files, and a
+// reopen would start nothing.
+func ciOnPRs(ctx context.Context) bool {
+	root, err := repoRoot(ctx)
+	return err == nil && workflowMatches(root, onEveryPR)
+}
+
+// onEveryPR says whether workflow b has a pull_request trigger, as a name
+// in on's list or a key under on with no paths or paths-ignore filter
+// beneath it. A filter on another trigger, as push, does not count.
+func onEveryPR(b []byte) bool {
+	lines := strings.Split(string(b), "\n")
+	for i, l := range lines {
+		if onList.MatchString(l) {
+			return true
+		}
+		if !onKey.MatchString(l) {
+			continue
+		}
+		indent := len(l) - len(strings.TrimLeft(l, " \t-"))
+		filtered := false
+		for _, under := range lines[i+1:] {
+			if strings.TrimSpace(under) == "" {
+				continue
+			}
+			if len(under)-len(strings.TrimLeft(under, " \t")) <= indent {
+				break
+			}
+			filtered = filtered || pathFilter.MatchString(under)
+		}
+		if !filtered {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	// onList finds pull_request named in an on: line, as on: [push, pull_request].
+	onList = regexp.MustCompile(`^on:.*\bpull_request\b`)
+	// onKey finds a pull_request trigger as a key, or a list item, under on.
+	onKey = regexp.MustCompile(`^\s+-?\s*pull_request(?:_target)?\s*:?\s*$`)
+	// pathFilter finds a trigger's paths or paths-ignore filter.
+	pathFilter = regexp.MustCompile(`^\s+paths(?:-ignore)?\s*:`)
+)
 
 // reopenTries is how often restartCI asks GitHub to reopen a PR it closed,
 // reopenPause apart.
