@@ -19,18 +19,17 @@ concurrency:
 
 jobs:
   # Always triggers, never paths/paths-ignore: a skipped workflow never reports
-  # the required check context. detect decides docs-only on a PR; check skips
-  # its steps and still reports green. Scheduled and dispatched runs are audits
-  # and always run.
-  detect:
+  # the required check context. The detect step decides docs-only on a PR; the
+  # steps after it skip and check still reports green. Scheduled and dispatched
+  # runs are audits and always run. One job, so a docs-only PR bills one run.
+  check:
     runs-on: ubuntu-latest
-    outputs:
-      run_check: ${{ steps.diff.outputs.run_check }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - id: diff
+      - id: detect
         run: |
           set -euo pipefail
           if [ "${{ github.event_name }}" != "pull_request" ]; then
@@ -47,42 +46,31 @@ jobs:
           # SPEC.md, README.md, AGENTS.md, CLAUDE.md and REVIEWERS.md are inputs
           # of make check's tests and budget, so they run the gate.
           # Keep in step with docsSet and gateInputs in cmd/sdlc/ship.go.
-          # the diff is read first, so a failed git diff fails detect (and the
-          # gate runs) instead of reading as an empty, docs-only diff
+          # the diff is read first, so a failed git diff fails the detect step and the
+          # job (check goes red) instead of reading as an empty, docs-only diff
           changed="$(git diff --name-only --no-renames "$base" "$head")"
           run_check="$(printf '%s\n' "$changed" | awk '
             $0 !~ /(\.md$|^docs\/|^\.beads\/|^\.claude\/|^\.gitignore$|^LICENSE$)/ { print "true" }
             $0 ~ /^(skills\/|SPEC\.md$|README\.md$|AGENTS\.md$|CLAUDE\.md$|REVIEWERS\.md$)/ { print "true" }
           ' | sort -u)"
           echo "run_check=${run_check:-false}" >> "$GITHUB_OUTPUT"
-
-  check:
-    needs: detect
-    # a failed or skipped detect must not skip the gate: run it unless detect
-    # succeeded and said docs-only
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
       - name: docs-only, skip the gate
-        if: needs.detect.result == 'success' && needs.detect.outputs.run_check == 'false'
+        if: steps.detect.outputs.run_check == 'false'
         run: echo "Only docs changed; reporting check without running the gate."
-      - uses: actions/checkout@v4
-        if: (needs.detect.result != 'success' || needs.detect.outputs.run_check != 'false')
       - uses: actions/setup-go@v5
-        if: (needs.detect.result != 'success' || needs.detect.outputs.run_check != 'false')
+        if: steps.detect.outputs.run_check != 'false'
         with:
           go-version: '1.27'
           check-latest: true
       - name: golangci-lint (latest)
-        if: (needs.detect.result != 'success' || needs.detect.outputs.run_check != 'false')
+        if: steps.detect.outputs.run_check != 'false'
         run: |
           set -euo pipefail
           curl -sSfL --retry 3 https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh \
             | sh -s -- -b "$(go env GOPATH)/bin"
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: bd (the scenarios run the real one; the release dk runs, checked by its sha256)
-        if: (needs.detect.result != 'success' || needs.detect.outputs.run_check != 'false') && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        if: steps.detect.outputs.run_check != 'false' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: |
           set -euo pipefail
           curl -sSfL --retry 3 -o /tmp/bd.tgz https://github.com/steveyegge/beads/releases/download/v1.3.0/beads_1.3.0_linux_amd64.tar.gz
@@ -90,7 +78,7 @@ jobs:
           tar -xzf /tmp/bd.tgz -C "$(go env GOPATH)/bin" bd
           bd version
       - run: make check
-        if: (needs.detect.result != 'success' || needs.detect.outputs.run_check != 'false') && (github.event_name == 'push' || github.event_name == 'pull_request')
+        if: steps.detect.outputs.run_check != 'false' && (github.event_name == 'push' || github.event_name == 'pull_request')
       # Skip the full audit when main has not moved since its last green
       # scheduled run (push runs never ran the audit, so only the schedule
       # counts); vuln still runs, since new advisories can hit unchanged code.

@@ -102,13 +102,13 @@ func makeCheck(ctx context.Context, out io.Writer, root string) error {
 }
 
 // docsSet is repo-standard's docs-only set (rule ci-docs-skip), the same
-// pattern as the repo's CI detect job in .github/workflows/check.yml: a diff
+// pattern as the repo's CI detect step in .github/workflows/check.yml: a diff
 // whose every path matches it runs no make check.
 var docsSet = regexp.MustCompile(`(\.md$|^docs/|^\.beads/|^\.claude/|^\.gitignore$|^LICENSE$)`)
 
 // gateInputs are paths in the docs set that make check reads: skill text,
 // the spec and the always-on files are inputs of its tests and budget, so a
-// change to one is not docs. Keep it in step with check.yml's detect job.
+// change to one is not docs. Keep it in step with check.yml's detect step.
 var gateInputs = regexp.MustCompile(`^(skills/|SPEC\.md$|README\.md$|AGENTS\.md$|CLAUDE\.md$|REVIEWERS\.md$)`)
 
 // docsOnly reports whether every path is docs: in the docs set and not an
