@@ -719,6 +719,14 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 				return said("waiting", fmt.Sprintf("brought up to main, but its head on GitHub is still %s after %s", p.Head, checksWait))
 			}
 			s.watchCI(ctx, n) // the read below says what CI said
+			if restarted, err := restartCI(ctx, n, p); err != nil {
+				return said("failed", "brought up to main, but no CI started on its new head, and it was not closed and reopened to start it: "+err.Error())
+			} else if restarted {
+				if err := write(out, head+ciRestarted+"\n"); err != nil {
+					return said("failed", err.Error())
+				}
+				s.watchCI(ctx, n)
+			}
 			updated = true
 		case rounds[p.Number] >= fixRounds:
 			left := fmt.Sprintf("left for dk after %d rounds of fixes: %s", fixRounds, why)
@@ -996,6 +1004,36 @@ func waitForNewHead(ctx context.Context, n, old string) (bool, error) {
 		case <-time.After(newHeadPoll):
 		}
 	}
+}
+
+// ciRestarted is the line sdlc writes when it closes and reopens a PR to
+// start the CI that its update did not.
+const ciRestarted = "no CI started on its new head: closed and reopened it to start it"
+
+// restartCI closes and reopens PR n when its head, brought up to main, shows
+// no CI though the head before it, before, had some, and says whether it did.
+// GitHub at times fires no pull_request event for the merge commit gh pr
+// update-branch makes, so the required checks never report and the merge is
+// refused; reopening the PR fires one (sdlc-x8n7). It is read once the watch
+// for checks to show has ended, so a CI merely slow to show is not restarted.
+func restartCI(ctx context.Context, n string, before pr) (bool, error) {
+	if !before.hasCI() {
+		return false, nil // a repo with no CI has none to start
+	}
+	var now pr
+	if err := ghJSON(ctx, &now, "pr", "view", n, "--json", "statusCheckRollup"); err != nil {
+		return false, err
+	}
+	if now.hasCI() {
+		return false, nil
+	}
+	if _, err := command(ctx, "gh", "pr", "close", n); err != nil {
+		return false, err
+	}
+	if _, err := command(ctx, "gh", "pr", "reopen", n); err != nil {
+		return false, fmt.Errorf("closed, but not reopened, so dk must reopen it: %w", err)
+	}
+	return true, nil
 }
 
 // checkRun is one check as gh pr checks --json gives it.

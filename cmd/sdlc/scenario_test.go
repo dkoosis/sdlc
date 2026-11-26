@@ -115,6 +115,7 @@ case "$1 $2" in
 "pr merge") [ ! -e "$WORLD/gh/merge-fails" ] || exit 1; if [ -s "$WORLD/gh/merge-refused" ]; then sed -i.bak 1d "$WORLD/gh/merge-refused"; echo 'To use administrator privileges to immediately merge the pull request, add the ` + "`--admin`" + ` flag.' >&2; exit 1; fi; rm -f "$WORLD"/gh/behind-*; f="$WORLD/gh/pr-view-$3"; [ -e "$f" ] && jq -c '.state="MERGED"' "$f" > "$f.m" 2>/dev/null && mv "$f.m" "$f"; rm -f "$f.m"; exit 0;;
 "pr update-branch") [ -e "$WORLD/gh/update-fails" ] && { echo 'merge conflict between base and head (HTTP 422)' >&2; exit 1; }; f="$WORLD/gh/pr-view-$3"; if [ -e "$f.updated" ]; then mv "$f.updated" "$f.next"; echo 0 > "$WORLD/gh/behind-h$3"; else sed "s/\"headRefOid\":\"h$3\"/\"headRefOid\":\"h$3u\"/" "$f" > "$f.u" && mv "$f.u" "$f"; echo 0 > "$WORLD/gh/behind-h$3u"; fi; exit 0;;
 "pr comment") [ ! -e "$WORLD/gh/comment-fails" ]; exit;;
+"pr reopen") f="$WORLD/gh/pr-view-$3"; [ -e "$f.reopened" ] && mv "$f.reopened" "$f"; exit 0;;
 "run list") f=run-list;;
 "run view") f=run-view-$3;;
 "api --method") cat >> "$WORLD/gh/posted"; echo >> "$WORLD/gh/posted"; exit 0;;
@@ -1430,12 +1431,14 @@ func TestScenarioReportSkipsNoteWhenRatingFails(t *testing.T) {
 func TestScenarioMergeBehind(t *testing.T) {
 	updated := strings.Replace(pull(7, ""), `"number":7`, `"number":7,"headRefOid":"h7"`, 1)
 	for name, tt := range map[string]struct {
-		updated, fails string
-		want           string
+		updated, reopened, fails string
+		want                     string
 	}{
-		"passes":    {updated: updated, want: "#7 is 3 commits behind main: bringing it up to main and waiting for its CI\nmerged #7 feat: x"},
-		"CI fails":  {updated: strings.Replace(updated, "SUCCESS", "FAILURE", 1), want: "#7 not merged: CI is failing: gh pr checks 7"},
-		"conflicts": {fails: "update-fails", want: "#7 not merged: not brought up to main: gh pr update-branch 7: exit status 1: merge conflict between base and head"},
+		"passes": {updated: updated, want: "#7 is 3 commits behind main: bringing it up to main and waiting for its CI\nmerged #7 feat: x"},
+		// GitHub started no CI on the new head until the PR was reopened (sdlc-x8n7)
+		"no CI starts": {updated: strings.Replace(updated, green, `[{"context":"sdlc/review","state":"SUCCESS"}]`, 1), reopened: updated, want: "#7: no CI started on its new head: closed and reopened it to start it\nmerged #7 feat: x"},
+		"CI fails":     {updated: strings.Replace(updated, "SUCCESS", "FAILURE", 1), want: "#7 not merged: CI is failing: gh pr checks 7"},
+		"conflicts":    {fails: "update-fails", want: "#7 not merged: not brought up to main: gh pr update-branch 7: exit status 1: merge conflict between base and head"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -1446,22 +1449,29 @@ func TestScenarioMergeBehind(t *testing.T) {
 			if tt.updated != "" {
 				w.write("gh/pr-view-7.updated", tt.updated)
 			}
+			if tt.reopened != "" {
+				w.write("gh/pr-view-7.reopened", tt.reopened)
+			}
 			if tt.fails != "" {
 				w.write("gh/"+tt.fails, "")
 			}
 			got, err := w.sdlc("", "merge", "7")
-			if !strings.Contains(got, tt.want) || (err == nil) != (name == "passes") {
+			passes := tt.reopened != "" || name == "passes"
+			if !strings.Contains(got, tt.want) || (err == nil) != passes {
 				t.Fatalf("got %v\n%s\nwant %q", err, got, tt.want)
 			}
 			c := w.calls()
 			if !strings.Contains(c, "/compare/main...abc") || !strings.Contains(c, "pr update-branch 7") {
 				t.Errorf("merge did not compare the head with main and bring it up; calls:\n%s", c)
 			}
-			if merged := strings.Contains(c, "pr merge 7"); merged != (name == "passes") {
+			if merged := strings.Contains(c, "pr merge 7"); merged != passes {
 				t.Errorf("merged %v; calls:\n%s", merged, c)
 			}
-			if _, after, _ := strings.Cut(c, "pr update-branch 7"); name == "passes" && !strings.Contains(after, "pr checks 7 --json") {
+			if _, after, _ := strings.Cut(c, "pr update-branch 7"); passes && !strings.Contains(after, "pr checks 7 --json") {
 				t.Errorf("merge did not watch the new head's checks; calls:\n%s", c)
+			}
+			if reopened := strings.Contains(c, "pr close 7\npr reopen 7"); reopened != (tt.reopened != "") {
+				t.Errorf("closed and reopened %v; calls:\n%s", reopened, c)
 			}
 		})
 	}
@@ -4046,6 +4056,28 @@ func TestScenarioSweepWaitsForNewHead(t *testing.T) {
 	want := "#5 feat: x: bringing it up to main and waiting for its CI\n#5 feat: x: merged\n"
 	if err != nil || !strings.HasPrefix(got+"\n", want) {
 		t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
+	}
+}
+
+// GitHub at times starts no CI on the head gh pr update-branch makes, so the
+// required checks never report and the merge is refused. The sweep closes
+// and reopens such a PR, which starts its CI, and merges it once CI is green
+// (sdlc-x8n7). Here the new head h5u shows only sdlc's rating until reopened.
+func TestScenarioSweepRestartsCI(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch()
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+	green5 := strings.Replace(pull(5, ""), `"number":5`, `"number":5,"headRefOid":"h5u"`, 1)
+	w.write("gh/pr-view-5", strings.Replace(green5, "h5u", "h5", 1))
+	w.write("gh/pr-view-5.updated", strings.Replace(green5, green, `[{"context":"sdlc/review","state":"SUCCESS"}]`, 1))
+	w.write("gh/pr-view-5.reopened", green5)
+	w.write("gh/behind", "1\n")
+	w.write("gh/behind-h5u", "0\n")
+	got, err := w.sdlc("", "sweep", "-t", "0")
+	want := "#5 feat: x: bringing it up to main and waiting for its CI\n#5 feat: x: no CI started on its new head: closed and reopened it to start it\n#5 feat: x: merged\n"
+	if err != nil || !strings.HasPrefix(got+"\n", want) {
+		t.Fatalf("got %v\n%s\nwant\n%s\ncalls:\n%s", err, got, want, w.calls())
 	}
 }
 
