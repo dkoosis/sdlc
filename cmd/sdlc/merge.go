@@ -32,8 +32,32 @@ const dkSaid = "dk said go on "
 // section lists it: "- [model ]dk <path>:<line> <reason>".
 var dkLine = regexp.MustCompile(`(?m)^- (?:\S+ )?dk (\S+):\d+ (.+)$`)
 
+// doNotMerge is a line that says not to merge: "Do not merge", "Don't
+// merge until", "DO NOT MERGE", "Please don't merge", after any marks and
+// one label ("⚠️ Warning: Do not merge").
+var doNotMerge = regexp.MustCompile(`(?i)^[^\pL]*(?:\pL+:[^\pL]*)?(?:please,? )?(?:do not|don't|don’t|dont) merge\b`)
+
+// holdLine is the PR body's opening line, its emphasis dropped, when it says
+// not to merge, else "": the author held the PR until dk acts, as
+// a client PR's author did (sdlc-vwhn). A later line holds nothing, as a
+// body may quote one.
+func holdLine(body string) string {
+	for l := range strings.SplitSeq(body, "\n") {
+		l = strings.TrimSpace(strings.TrimLeft(strings.ReplaceAll(strings.ReplaceAll(l, "**", ""), "__", ""), "#>*_ \t"))
+		if l == "" {
+			continue
+		}
+		if doNotMerge.MatchString(l) {
+			return l
+		}
+		return ""
+	}
+	return ""
+}
+
 // forDK is the reason a review gave for dk to judge the PR before it
-// merges, or "" when none did or dk has said go (dkSaid): a review thread of
+// merges, or "" when none did or dk has said go (dkSaid): a body that opens
+// with a do-not-merge line (holdLine), a review thread of
 // severity dk, resolved or not, or a pre-push finding of severity dk in the body.
 func (p pr) forDK(threads []thread) string {
 	if w := p.dkWaits(threads); len(w) > 0 {
@@ -42,9 +66,13 @@ func (p pr) forDK(threads []thread) string {
 	return ""
 }
 
-// dkWaits is each reason forDK reads that dk has not said go on.
+// dkWaits is each reason forDK reads that dk has not said go on: the body's
+// hold line (holdLine), then each finding for dk.
 func (p pr) dkWaits(threads []thread) []string {
 	var reasons []string
+	if line := holdLine(p.Body); line != "" {
+		reasons = append(reasons, line)
+	}
 	for _, t := range threads {
 		if why := t.forDK(); why != "" { // resolving its thread is not his go: only dkSaid is
 			reasons = append(reasons, why)
