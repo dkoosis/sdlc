@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -700,8 +701,24 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		return head + why, item{Kind: "pr", ID: n, Title: p.Title, Outcome: outcome, Why: why, PR: p.Number}
 	}
 	do, b, why := sweepStep(p, threads, bench)
-	for updated := false; do == "fix" || do == "update"; {
+	restarted := false
+	stuck := func() {
+		if do == sweepWait && !restarted && stuckCI(ctx, p) {
+			do = "restart"
+		}
+	}
+	stuck()
+	for updated := false; do == "fix" || do == "update" || do == "restart"; {
 		switch {
+		case do == "restart":
+			restarted = true
+			if err := restartCI(ctx, n); err != nil {
+				return said("failed", "no CI started on its head: "+err.Error())
+			}
+			if err := write(out, head+ciStuck+"\n"); err != nil {
+				return said("failed", err.Error())
+			}
+			s.watchCI(ctx, n)
 		case do == "update" && updated: // main moved again while its CI ran
 			return said("waiting", "brought up to main; its CI runs again")
 		case do == "update":
@@ -759,6 +776,7 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			return said("failed", "not read: "+err.Error())
 		}
 		do, b, why = sweepStep(p, threads, bench)
+		stuck()
 	}
 	switch do {
 	case sweepMerge:
@@ -796,7 +814,7 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			return said("failed", "not asked: "+err.Error())
 		}
 		return said("waiting", "asked "+b.name+": "+p.weight())
-	case "wait":
+	case sweepWait:
 		return said("waiting", "waiting: "+why)
 	case "skip":
 		return said("skipped", "skipped: "+why)
@@ -1040,6 +1058,47 @@ func restartCI(ctx context.Context, n string) error {
 	}
 	return fmt.Errorf("closed, but not reopened, so dk must reopen it: gh pr reopen %s: %w", n, err)
 }
+
+// ciStuck is the line sdlc writes when it closes and reopens a PR level
+// with main whose head has shown no CI for longer than checksWait.
+const ciStuck = "no CI started on its head: closed and reopened it to start it"
+
+// stuckCI says whether p is level with main and its head shows no CI,
+// though the head is older than checksWait and the repo's CI runs on PRs.
+// A sweep that ran out of time while it watched the CI of a PR it brought
+// up to main restarted none, and the PR, no longer behind main, never takes
+// that path again; a head with no CI reads as running, so without a restart
+// it waits forever (sdlc-o5na). A head whose age is not read is not stuck.
+func stuckCI(ctx context.Context, p pr) bool {
+	if p.hasCI() || p.Behind > 0 || p.Mergeable == "CONFLICTING" || p.Head == "" || !ciOnPRs(ctx) {
+		return false
+	}
+	raw, err := command(ctx, "gh", "api", "repos/{owner}/{repo}/commits/"+p.Head, "--jq", ".commit.committer.date")
+	if err != nil {
+		return false
+	}
+	at, err := time.Parse(time.RFC3339, strings.TrimSpace(raw))
+	return err == nil && time.Since(at) > checksWait
+}
+
+// ciOnPRs says whether a workflow of the checkout runs on pull requests.
+func ciOnPRs(ctx context.Context) bool {
+	root, err := repoRoot(ctx)
+	if err != nil {
+		return false
+	}
+	files, _ := filepath.Glob(filepath.Join(root, ".github", "workflows", "*.y*ml"))
+	for _, f := range files {
+		if b, err := os.ReadFile(f); err == nil && onPullRequest.Match(b) {
+			return true
+		}
+	}
+	return false
+}
+
+// onPullRequest finds a workflow's pull_request trigger: a key under on, or
+// a name in on's list.
+var onPullRequest = regexp.MustCompile(`(?m)^\s+-?\s*pull_request(?:_target)?\s*:?\s*$|^on:.*\bpull_request\b`)
 
 // reopenTries is how often restartCI asks GitHub to reopen a PR it closed,
 // reopenPause apart.
