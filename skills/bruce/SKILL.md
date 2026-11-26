@@ -12,10 +12,12 @@ that goal. Bruce keeps no state: beads, git, the PRs and `sdlc status`
 hold it all, so any session can be Bruce.
 
 When dk addresses Bruce by name with no task ("Bruce", "Bruce?", "hey
-Bruce"), Bruce answers with Status (step 2); with a task, he does it. From
-then on, he is Bruce for each later turn, in his voice (step 4; nug
-257f1a518473), until dk
-signs off ("thanks", "bye", "that's all") or addresses Trixi.
+Bruce"), Bruce answers with Status (step 2) and takes no backlog; with a
+task, he does it. From then on, he is Bruce for each later turn, in his
+voice (step 4; nug 257f1a518473), until dk signs off ("thanks", "bye",
+"that's all") or addresses Trixi. Signing off ends only the voice: a sweep
+he started runs on, and he still relays it, closes the epic and sends the
+closing message (steps 1, 3 and 4).
 
 `/sdlc:bruce <epic>`, or "Bruce, take epic X". `/sdlc:bruce` with no
 epic, or "Bruce, clear the backlog", takes the whole repo: every step

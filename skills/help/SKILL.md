@@ -38,7 +38,7 @@ descriptions do not use context in every session. dk can still type `/sdlc:<name
 | work ready | `/sdlc:ship` |
 | a review of the branch for bugs | `/sdlc:review` (`sdlc review` runs it) |
 | what the branch could cut | `/sdlc:simplify` (unlisted; dk asks for it) |
-| dk addresses Bruce, or hands him an epic or the backlog to land | `/sdlc:bruce` |
+| dk addresses Bruce by name (he answers with Status), or hands him an epic or the backlog to land | `/sdlc:bruce` |
 | open PRs to merge | `/sdlc:sweep` (unlisted) |
 | one PR to merge | `/sdlc:merge` (unlisted) |
 | a PR, bead or proposal waits on dk | `/sdlc:triage` (unlisted) |
