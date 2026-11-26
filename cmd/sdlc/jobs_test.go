@@ -31,6 +31,9 @@ func jobPlist(t *testing.T, dir, label, sched string, at time.Time) string {
 // "did not answer" though it exited 0; not of a healthy job or of another
 // vendor's. A second check the same day tells him nothing again; a job that
 // recovers sends nothing and leaves the banner, which shows the rest first.
+// Each is failing since the date of the run that failed, where the health
+// log's line or the job's stderr log gives one. The weekly run's logged
+// failure stands, whatever the date, until a later weekly run logs.
 func TestHealthJobs(t *testing.T) {
 	if _, err := os.Stat("/usr/bin/plutil"); err != nil {
 		t.Skip("plutil reads the plists: macOS only")
@@ -42,6 +45,8 @@ func TestHealthJobs(t *testing.T) {
 	daily := `<key>StartCalendarInterval</key><dict><key>Hour</key><integer>2</integer><key>Minute</key><integer>0</integer></dict>`
 	nightlyErr := filepath.Join(dir, "nightly.log")
 	must(t, os.WriteFile(nightlyErr, []byte("starting\nnightly: gog: token expired\n\ncom.mnemd.nightly failing since 2026-11-23: exit 1: an earlier check in the shared log\nStopped a loop waiting on pid 4: that job finished.\n"), 0o644))
+	failedAt := time.Date(2026, 11, 23, 7, 8, 0, 0, time.Local) // the nightly run failed the day before the check first saw it
+	must(t, os.Chtimes(nightlyErr, failedAt, failedAt))
 	jobs := map[string]string{ // label → launchctl print
 		"com.mnemd.nightly":       "\tpath = " + jobPlist(t, dir, "com.mnemd.nightly", daily, old) + "\n\tstderr path = " + nightlyErr + "\n\truns = 2\n\tlast exit code = 1\n",
 		"com.dk.journal-nightly":  "\tpath = " + jobPlist(t, dir, "com.dk.journal-nightly", daily, old) + "\n\truns = 0\n\tlast exit code = (never exited)\n",
@@ -78,9 +83,9 @@ func TestHealthJobs(t *testing.T) {
 	check()
 	want := []string{
 		"com.dk.journal-nightly failing since 2026-11-24: has not fired since " + old.Format("01-02 15:04") + ", though due every 24h0m0s",
-		"com.dk.sdlc-health failing since 2026-11-24: mnemd: North Star: mnemd did not answer: exit status 2",
+		"com.dk.sdlc-health failing since 2026-11-22: mnemd: North Star: mnemd did not answer: exit status 2",
 		"com.dk.sdlc-tournaments failing since 2026-11-24: sdlc: North Star: no tournament on cost: mnemd did not answer: exit status 2",
-		"com.mnemd.nightly failing since 2026-11-24: exit 1: nightly: gog: token expired",
+		"com.mnemd.nightly failing since 2026-11-23: exit 1: nightly: gog: token expired",
 	}
 	slices.Sort(sent)
 	if !slices.Equal(sent, want) {
@@ -128,7 +133,7 @@ func TestHealthJobs(t *testing.T) {
 			t.Errorf("a nightly run that failed yesterday was told again: %q", s)
 		}
 	}
-	if !slices.Contains(sent, "com.dk.sdlc-health failing since 2026-11-24: mnemd: North Star: mnemd did not answer: exit status 2") {
+	if !slices.Contains(sent, "com.dk.sdlc-health failing since 2026-11-22: mnemd: North Star: mnemd did not answer: exit status 2") {
 		t.Errorf("the next day, the weekly run's failure was not told again: %q", sent)
 	}
 	if !slices.Contains(sent, "com.dk.journal-nightly failing since 2026-11-24: has not fired since "+old.Format("01-02 15:04")+", though due every 24h0m0s") {
@@ -144,6 +149,19 @@ func TestHealthJobs(t *testing.T) {
 	now, sent = time.Date(2026, 11, 29, 9, 0, 0, 0, time.Local), nil
 	if out := check(); !strings.Contains(out, "com.dk.sdlc-health failing since") {
 		t.Errorf("the weekly run's failure cleared before its next run:\n%s", out)
+	}
+
+	// that Sunday the Mac is off and the run does not fire: on Monday its last failure still stands
+	now = time.Date(2026, 11, 30, 9, 0, 0, 0, time.Local)
+	if out := check(); !strings.Contains(out, "com.dk.sdlc-health failing since 2026-11-22: mnemd: North Star: mnemd did not answer") {
+		t.Errorf("a Sunday's logged failure was dropped on Monday after a missed run:\n%s", out)
+	}
+
+	// the next weekly run logs no failure, and it clears
+	appendHealthLog(time.Date(2026, 12, 6, 22, 0, 0, 0, time.Local), "/Users/dk/Projects/dk/mnemd", "health: ok")
+	now = time.Date(2026, 12, 7, 9, 0, 0, 0, time.Local)
+	if out := check(); strings.Contains(out, "com.dk.sdlc-health failing") {
+		t.Errorf("the weekly run's failure stands after a run that logged none:\n%s", out)
 	}
 }
 
