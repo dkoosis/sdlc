@@ -13,5 +13,5 @@ for label in com.dk.sdlc-health com.dk.sdlc-health-loops com.dk.sdlc-tournaments
 	plutil -lint -s "$plist"
 	launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
 	launchctl bootstrap "gui/$(id -u)" "$plist"
-	echo "✓ $label loaded; log ~/.local/state/sdlc/health/launchd.log"
+	echo "✓ $label loaded; log ~/.local/state/sdlc/health/$label.log"
 done

@@ -23,8 +23,8 @@
 		<string>@HOME@/nugbases/dk</string>
 	</dict>
 	<key>StandardOutPath</key>
-	<string>@HOME@/.local/state/sdlc/health/launchd.log</string>
+	<string>@HOME@/.local/state/sdlc/health/com.dk.sdlc-health-loops.log</string>
 	<key>StandardErrorPath</key>
-	<string>@HOME@/.local/state/sdlc/health/launchd.log</string>
+	<string>@HOME@/.local/state/sdlc/health/com.dk.sdlc-health-loops.log</string>
 </dict>
 </plist>

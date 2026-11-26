@@ -189,8 +189,9 @@ func jobPeriod(ctx context.Context, path string) time.Duration {
 
 func has(m map[string]int, k string) bool { _, ok := m[k]; return ok }
 
-// ownLine is a line the 15-minute health run prints: sdlc's jobs share one
-// launchd log, so the job check must not read its own output as a job's error.
+// ownLine is a line the 15-minute health run prints: each sdlc job logs to
+// its own file, and the 15-minute job's holds the check's own lines, which
+// are not its error.
 var ownLine = regexp.MustCompile(`^(com\.\S+ failing since |would tell dk: |could not tell dk: |job check: |(would: )?Stopped a |No loops stopped: |Left pid )`)
 
 // lastFileLine is the last line of the file at path that is not blank and
