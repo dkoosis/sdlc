@@ -718,10 +718,11 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			} else if !moved {
 				return said("waiting", fmt.Sprintf("brought up to main, but its head on GitHub is still %s after %s", p.Head, checksWait))
 			}
-			s.watchCI(ctx, n) // the read below says what CI said
-			if restarted, err := restartCI(ctx, n, p); err != nil {
-				return said("failed", "brought up to main, but no CI started on its new head, and it was not closed and reopened to start it: "+err.Error())
-			} else if restarted {
+			// the read below says what CI said
+			if none := s.watchCI(ctx, n); none && p.hasCI() {
+				if err := restartCI(ctx, n); err != nil {
+					return said("failed", "brought up to main, but no CI started on its new head: "+err.Error())
+				}
 				if err := write(out, head+ciRestarted+"\n"); err != nil {
 					return said("failed", err.Error())
 				}
@@ -972,8 +973,13 @@ func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bo
 }
 
 // checksWait is how long watchChecks waits for GitHub to show a check on a
-// PR's new head.
-var checksWait = 2 * time.Minute
+// PR's new head. SDLC_CHECKS_WAIT, a test's, shortens it.
+var checksWait = func() time.Duration {
+	if d, err := time.ParseDuration(os.Getenv("SDLC_CHECKS_WAIT")); err == nil {
+		return d
+	}
+	return 2 * time.Minute
+}()
 
 // newHeadPoll is how often waitForNewHead asks whether a PR's head has moved.
 var newHeadPoll = time.Second
@@ -1010,31 +1016,36 @@ func waitForNewHead(ctx context.Context, n, old string) (bool, error) {
 // start the CI that its update did not.
 const ciRestarted = "no CI started on its new head: closed and reopened it to start it"
 
-// restartCI closes and reopens PR n when its head, brought up to main, shows
-// no CI though the head before it, before, had some, and says whether it did.
-// GitHub at times fires no pull_request event for the merge commit gh pr
-// update-branch makes, so the required checks never report and the merge is
-// refused; reopening the PR fires one (sdlc-x8n7). It is read once the watch
-// for checks to show has ended, so a CI merely slow to show is not restarted.
-func restartCI(ctx context.Context, n string, before pr) (bool, error) {
-	if !before.hasCI() {
-		return false, nil // a repo with no CI has none to start
-	}
-	var now pr
-	if err := ghJSON(ctx, &now, "pr", "view", n, "--json", "statusCheckRollup"); err != nil {
-		return false, err
-	}
-	if now.hasCI() {
-		return false, nil
-	}
+// restartCI closes and reopens PR n, which starts the CI its update did
+// not. GitHub at times fires no pull_request event for the merge commit gh
+// pr update-branch makes, so the required checks never report and the merge
+// is refused; reopening the PR fires one (sdlc-x8n7). A caller restarts only
+// a PR whose old head had CI and whose new head showed none in all of
+// watchChecks' wait. A reopen that fails is tried again, since a PR left
+// closed drops out of every later sweep.
+func restartCI(ctx context.Context, n string) error {
 	if _, err := command(ctx, "gh", "pr", "close", n); err != nil {
-		return false, err
+		return err
 	}
-	if _, err := command(ctx, "gh", "pr", "reopen", n); err != nil {
-		return false, fmt.Errorf("closed, but not reopened, so dk must reopen it: %w", err)
+	var err error
+	for range reopenTries {
+		if _, err = command(ctx, "gh", "pr", "reopen", n); err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("closed, but not reopened, so dk must reopen it: %w", ctx.Err())
+		case <-time.After(reopenPause):
+		}
 	}
-	return true, nil
+	return fmt.Errorf("closed, but not reopened, so dk must reopen it: gh pr reopen %s: %w", n, err)
 }
+
+// reopenTries is how often restartCI asks GitHub to reopen a PR it closed,
+// reopenPause apart.
+const reopenTries = 3
+
+var reopenPause = 2 * time.Second
 
 // checkRun is one check as gh pr checks --json gives it.
 type checkRun struct{ Name, Bucket string }
@@ -1044,22 +1055,23 @@ type checkRun struct{ Name, Bucket string }
 // CI, and the watch waits on CI alone. Right after a push GitHub may show no
 // check yet, so it asks again each second until a check shows or checksWait
 // passes. Once checks show, it waits as
-// long as CI runs or ctx lasts.
-func watchChecks(ctx context.Context, n string) {
+// long as CI runs or ctx lasts. It says none when each read it made worked
+// and no check showed in checksWait: no CI started.
+func watchChecks(ctx context.Context, n string) (none bool) {
 	stop := time.Now().Add(checksWait)
 	for {
 		var checks []checkRun
 		err := ghJSON(ctx, &checks, "pr", "checks", n, "--json", "name,bucket")
 		//nolint:gocritic // gh reports no checks only as text; it has no typed error
 		if err != nil && !strings.Contains(err.Error(), "no checks reported") {
-			return // the read after says what CI said
+			return false // the read after says what CI said
 		}
 		checks = slices.DeleteFunc(checks, func(c checkRun) bool { return strings.HasPrefix(c.Name, "sdlc/") })
 		switch {
 		case len(checks) == 0 && time.Now().After(stop):
-			return
+			return true
 		case len(checks) > 0 && !slices.ContainsFunc(checks, func(c checkRun) bool { return c.Bucket == "pending" }):
-			return
+			return false
 		}
 		wait := 10 * time.Second
 		if len(checks) == 0 {
@@ -1067,7 +1079,7 @@ func watchChecks(ctx context.Context, n string) {
 		}
 		select {
 		case <-ctx.Done():
-			return
+			return false
 		case <-time.After(wait):
 		}
 	}
@@ -1083,15 +1095,16 @@ func (s Sweep) ciLimit() time.Duration {
 	return min(s.Replay, time.Until(s.end))
 }
 
-// watchCI waits for PR n's CI as watchChecks does, for ciLimit at most.
-func (s Sweep) watchCI(ctx context.Context, n string) {
+// watchCI waits for PR n's CI as watchChecks does, for ciLimit at most, and
+// says as it does whether no CI started.
+func (s Sweep) watchCI(ctx context.Context, n string) (none bool) {
 	limit := s.ciLimit()
 	if limit <= 0 {
-		return
+		return false
 	}
 	wctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	watchChecks(wctx, n)
+	return watchChecks(wctx, n)
 }
 
 // sweepable is the numbers of the repo's open PRs, drafts left out: the PRs
