@@ -210,9 +210,20 @@ func bringUp(ctx context.Context, out io.Writer, p pr) error {
 		}
 	}
 	// as long as a check may run before waitsOn calls it hung
-	wctx, cancel := context.WithTimeout(ctx, hangsAfter)
-	defer cancel()
-	watchChecks(wctx, n)
+	watch := func() bool {
+		wctx, cancel := context.WithTimeout(ctx, hangsAfter)
+		defer cancel()
+		return watchChecks(wctx, n)
+	}
+	if none := watch(); none && p.hasCI() {
+		if err := restartCI(ctx, n); err != nil {
+			return fmt.Errorf("brought up to main, but no CI started on its new head: %w", err)
+		}
+		if err := write(out, "#"+n+": "+ciRestarted+"\n"); err != nil {
+			return err
+		}
+		watch()
+	}
 	return nil
 }
 
