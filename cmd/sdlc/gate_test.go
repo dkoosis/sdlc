@@ -167,9 +167,9 @@ func TestScenarioGate(t *testing.T) {
 	// a body that opens with a do-not-merge line holds the PR for dk with
 	// that line, until sdlc merge --dk posts his go on it (sdlc-vwhn)
 	t.Run("a body that says not to merge", func(t *testing.T) {
-		line := strings.ReplaceAll(hold554, "**", "") // the line, its emphasis dropped
+		line := strings.ReplaceAll(holdBody, "**", "") // the line, its emphasis dropped
 		w := fresh(t)
-		view := strings.Replace(strings.Replace(fmt.Sprintf(medium, "aaa", reviewed), "{", `{"author":{"login":"dkoosis"},`, 1), `"body":""`, `"body":`+strconv.Quote(hold554+"\n\n- `broker/wrangler.toml`: production `REDIRECT_URI`"), 1)
+		view := strings.Replace(strings.Replace(fmt.Sprintf(medium, "aaa", reviewed), "{", `{"author":{"login":"dkoosis"},`, 1), `"body":""`, `"body":`+strconv.Quote(holdBody+"\n\n- `deploy/config.toml`: production `REDIRECT_URI`"), 1)
 		w.write("gh/pr-view-7", view)
 		if got, err := merge(w); err == nil || !strings.Contains(got, "it waits for dk: "+line) {
 			t.Fatalf("merged a PR whose body says not to merge, or the refusal does not quote it:\n%v\n%s", err, got)
@@ -244,6 +244,6 @@ func TestScenarioGateAtRatingTime(t *testing.T) {
 	}
 }
 
-// hold554 is canopy-payables #554's opening line, which sweep brought up to
-// main to merge before dk had acted on it (sdlc-vwhn).
-const hold554 = "**Do not merge or deploy until dk has added `https://canopy-payables-broker.lifund.org/callback` in the Intuit developer portal (Production keys → Redirect URIs, no trailing slash).** Intuit refuses a redirect_uri it does not list, so deploying first would break every production sign-in."
+// holdBody opens as a client PR's body did when sweep brought it up to main
+// to merge before dk had acted on it (sdlc-vwhn).
+const holdBody = "**Do not merge or deploy until dk has added `https://app.example.com/callback` in the vendor's developer portal.** The vendor refuses a redirect URI it does not list, so deploying first would break every sign-in."

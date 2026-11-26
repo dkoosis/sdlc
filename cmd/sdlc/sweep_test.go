@@ -42,7 +42,7 @@ func TestSweepStep(t *testing.T) {
 		{"a check queued, no start: wait", "wait", "", pr{Checks: []check{{Name: "check", Status: "QUEUED", StartedAt: "0001-01-01T00:00:00Z"}}, Files: code}},
 		{"the Makefile, green: merge", "merge", "", pr{Checks: green, Files: []file{{Path: "Makefile", Additions: 2}}}},
 		{"a draft, a finding with no reply: skip, never fixed", "skip", "", pr{Draft: true, Checks: green, Files: code}},
-		{"green, behind main, its body says not to merge: dk", "dk", "", pr{Checks: green, Files: code, Behind: 1, Body: hold554 + "\n\n- `broker/wrangler.toml`"}},
+		{"green, behind main, its body says not to merge: dk", "dk", "", pr{Checks: green, Files: code, Behind: 1, Body: holdBody + "\n\n- `deploy/config.toml`"}},
 		{"green, its body opens in italics not to merge: dk", "dk", "", pr{Checks: green, Files: code, Body: "_Do not merge until dk acts._"}},
 		{"green, its body asks please don't merge: dk", "dk", "", pr{Checks: green, Files: code, Body: "> *Please don't merge until dk acts*"}},
 		{"green, its body opens with a labelled warning not to merge: dk", "dk", "", pr{Checks: green, Files: code, Body: "⚠️ **Warning:** Do not merge until dk acts"}},

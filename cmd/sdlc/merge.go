@@ -39,7 +39,7 @@ var doNotMerge = regexp.MustCompile(`(?i)^[^\pL]*(?:\pL+:[^\pL]*)?(?:please,? )?
 
 // holdLine is the PR body's opening line, its emphasis dropped, when it says
 // not to merge, else "": the author held the PR until dk acts, as
-// canopy-payables #554 did (sdlc-vwhn). A later line holds nothing, as a
+// a client PR's author did (sdlc-vwhn). A later line holds nothing, as a
 // body may quote one.
 func holdLine(body string) string {
 	for l := range strings.SplitSeq(body, "\n") {
