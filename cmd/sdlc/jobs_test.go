@@ -163,6 +163,12 @@ func TestHealthJobs(t *testing.T) {
 	if out := check(); strings.Contains(out, "com.dk.sdlc-health failing") {
 		t.Errorf("the weekly run's failure stands after a run that logged none:\n%s", out)
 	}
+
+	// a run that fails and writes nothing to stderr is not dated from an older run's write
+	jobs["com.mnemd.nightly"] = strings.Replace(jobs["com.mnemd.nightly"], "last exit code = 0", "last exit code = 1", 1)
+	if out := check(); !strings.Contains(out, "com.mnemd.nightly failing since 2026-12-07: exit 1") {
+		t.Errorf("a failure was dated from a stale stderr log:\n%s", out)
+	}
 }
 
 // TestHealthLoopsJobCheckFails: when the job check cannot read launchd,
