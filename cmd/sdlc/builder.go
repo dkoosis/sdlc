@@ -307,6 +307,8 @@ func headless(ctx context.Context, dir string, argv []string, prompt string, log
 // stdout to read, which reads to its end. The error is
 // context.DeadlineExceeded when ctx's time ran out.
 func spawn(ctx context.Context, dir string, argv []string, in string, log io.Writer, read func(io.Reader)) error {
+	ctx, stop := wallDeadline(ctx)
+	defer stop()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // argv is built by sdlc from its own builder command
 	cmd.Dir = dir                                         // "" is this checkout
 	cmd.Env = append(os.Environ(),
@@ -331,10 +333,43 @@ func spawn(ctx context.Context, dir string, argv []string, in string, log io.Wri
 	}
 	_ = w.Close()
 	<-said
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	if errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
 		err = context.DeadlineExceeded
 	}
 	return err
+}
+
+// wallNow is the clock wallDeadline reads; a test moves it past a deadline,
+// as a Mac that slept through one does.
+var wallNow = time.Now
+
+// wallDeadline is ctx, ended with context.DeadlineExceeded as its cause once
+// the wall clock passes ctx's deadline. Go's timers on macOS do not count time
+// asleep: on 2026-11-26 a pre-push review started at 11:55 with the lid shut
+// ran until 14:49, as its 10 minutes counted only the minutes awake (sdlc-7b1c).
+func wallDeadline(ctx context.Context) (context.Context, func()) {
+	end, ok := ctx.Deadline()
+	if !ok {
+		return ctx, func() {}
+	}
+	end = end.Round(0) // its wall reading alone
+	ctx, cancel := context.WithCancelCause(ctx)
+	go func() {
+		tick := time.NewTicker(time.Second) // a tick due while asleep comes at once on waking
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if !wallNow().Round(0).Before(end) {
+					cancel(context.DeadlineExceeded)
+					return
+				}
+			}
+		}
+	}()
+	return ctx, func() { cancel(nil) }
 }
 
 // atLimit starts what runBuilder says of a builder past s.Minutes, and each

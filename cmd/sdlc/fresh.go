@@ -48,7 +48,13 @@ type reader struct {
 }
 
 // reviewWait is the longest a review may run before it is stopped.
-var reviewWait = 10 * time.Minute
+// SDLC_REVIEW_WAIT, a test's, shortens it.
+var reviewWait = func() time.Duration {
+	if d, err := time.ParseDuration(os.Getenv("SDLC_REVIEW_WAIT")); err == nil {
+		return d
+	}
+	return 10 * time.Minute
+}()
 
 // reviewModels is the model that reads a diff at each rating (sdlc-c6t); a
 // diff rated none gets no review. Medium gets opus: its PRs were reworked
@@ -431,19 +437,20 @@ func consulted(estimate float64) func(io.Reader) (string, float64, string) {
 // with what it had cost by then.
 func (r Review) readBy(ctx context.Context, rd reader) (reading, error) {
 	// the log is named for what is read: the branch, or in a detached
-	// worktree of a PR's head (claudeReviewAt), its commit
+	// worktree of a PR's head (claudeReviewAt), its commit; and for when,
+	// so a later read of the branch keeps a hung read's log (sdlc-7b1c)
 	dir := cmp.Or(r.dir, ".")
 	name, _ := command(ctx, "git", "-C", dir, "branch", "--show-current")
 	if name == "" {
 		name, _ = command(ctx, "git", "-C", dir, "rev-parse", "--short", "HEAD")
 	}
-	log := reviewPath(name, rd.ext)
+	start := time.Now()
+	log := reviewPath(name+start.Format("-20060102-150405.000"), rd.ext)
 	f, err := os.Create(log)
 	if err != nil {
 		return reading{}, err
 	}
 	defer func() { _ = f.Close() }()
-	start := time.Now()
 	var result, ranOn string
 	var cost float64
 	err = spawn(ctx, r.dir, rd.argv, rd.in, f, func(stream io.Reader) { result, cost, ranOn = rd.answer(stream) })

@@ -1986,6 +1986,36 @@ func TestScenarioShipProvesInAScratchCopy(t *testing.T) {
 	})
 }
 
+// A pre-push review in a scratch copy whose claude ignores SIGTERM and runs
+// past reviewWait ends within reviewWait and WaitDelay, and says it stopped at
+// the time limit. Each read keeps its own log, so a later read of the branch
+// leaves a hung read's log (sdlc-7b1c).
+func TestScenarioShipStopsAHungRead(t *testing.T) {
+	w, bead := proofWorld(t, `{"findings":0}`, true)
+	w.script("claude", noPlugins+`in=$(cat)
+case "$in" in
+*"This read has a scratch copy"*) trap '' TERM; echo hung; sleep 300 ;;
+esac
+cat "$WORLD/answer"`)
+	w.env = append(w.env, "SDLC_REVIEW_WAIT=1s")
+	for i := range 2 {
+		start := time.Now()
+		got, _ := w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push")
+		if took := time.Since(start); !strings.Contains(got, "stopped at the time limit (1s)") || took > 30*time.Second {
+			t.Fatalf("read %d of a claude that ignores SIGTERM did not stop at the limit, after %s:\n%s", i+1, took, got)
+		}
+	}
+	logs, _ := filepath.Glob(w.dir + "/state/sdlc/review/*.log") // a scratch copy is detached: named for the head's commit
+	if len(logs) != 2 {
+		t.Fatalf("two reads of the branch left %d logs, want 2: %v", len(logs), logs)
+	}
+	for _, l := range logs {
+		if b, _ := os.ReadFile(l); !strings.Contains(string(b), "hung") {
+			t.Errorf("%s lost its read's output: %q", l, b)
+		}
+	}
+}
+
 // testLines writes a Go test file of n lines under the checkout, with no test
 // in it for ship's red-before-green check to run.
 func (w *world) testLines(path string, n int) {
