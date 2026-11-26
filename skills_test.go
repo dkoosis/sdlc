@@ -52,11 +52,11 @@ func TestSkillsTree(t *testing.T) {
 }
 
 // listed is the skills the session lists: help, and those the engine's banner
-// and sweep prompts send the model to, plus review, which dk's rules name. The
+// and sweep prompts send the model to, plus review, which dk's rules name, and bruce, whom dk addresses by name. The
 // rest set disable-model-invocation, so their descriptions cost no context
 // (cc-plugins epic ccp-78v8), and help reads and runs them; the Skill tool
 // refuses them, so nothing but help may send the model to one.
-var listed = map[string]bool{"help": true, "ship": true, "findings": true, "task": true, "epic": true, "north-star": true, "review": true}
+var listed = map[string]bool{"help": true, "ship": true, "findings": true, "task": true, "epic": true, "north-star": true, "review": true, "bruce": true}
 
 // /sdlc:help is the router over the skills, so it must name every one, and
 // name each unlisted one in its description, where the model looks.

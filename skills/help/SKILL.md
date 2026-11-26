@@ -1,6 +1,6 @@
 ---
 name: help
-description: 'Runs the eight unlisted sdlc skills, and says which sdlc skill fits and where each artifact lives. Use when dk asks to wrap a session (wrap); says sweep, clear the PRs or make progress on the beads (sweep); names one PR to merge (merge); asks what to do with a PR, bead or proposal (triage); when something does not work as specified (bug); an epic needs its why from dk (charter); dk asks what a branch could cut (simplify); or dk hands an epic or the backlog to Bruce (bruce). Also when dk or an agent does not know what is open, which skill to use, or where a thing belongs.'
+description: 'Runs the seven unlisted sdlc skills, and says which sdlc skill fits and where each artifact lives. Use when dk asks to wrap a session (wrap); says sweep, clear the PRs or make progress on the beads (sweep); names one PR to merge (merge); asks what to do with a PR, bead or proposal (triage); when something does not work as specified (bug); an epic needs its why from dk (charter); or dk asks what a branch could cut (simplify). Also when dk addresses Bruce by name or hands him an epic or the backlog (bruce). Also when dk or an agent does not know what is open, which skill to use, or where a thing belongs.'
 ---
 
 The skills marked unlisted below are not in the session's skill list, so their
@@ -11,7 +11,7 @@ descriptions do not use context in every session. dk can still type `/sdlc:<name
   loaded. In the text you read, the arguments token (dollar, ARGUMENTS) means
   what dk asked for. When it names another unlisted skill, run that one the
   same way.
-- A listed skill (ship, findings, task, epic, north-star, review) loads with
+- A listed skill (ship, findings, task, epic, north-star, review, bruce) loads with
   the Skill tool. ✗ The Skill tool for an unlisted one: it refuses it.
 - When dk asks which skill fits, recommend the next thing to type; don't run
   it. Open a skill's `SKILL.md` before saying what it does.
@@ -38,7 +38,7 @@ descriptions do not use context in every session. dk can still type `/sdlc:<name
 | work ready | `/sdlc:ship` |
 | a review of the branch for bugs | `/sdlc:review` (`sdlc review` runs it) |
 | what the branch could cut | `/sdlc:simplify` (unlisted; dk asks for it) |
-| an epic, or the backlog, to land while dk is away | `/sdlc:bruce` (unlisted) |
+| dk addresses Bruce by name (he answers with Status), or hands him an epic or the backlog to land | `/sdlc:bruce` |
 | open PRs to merge | `/sdlc:sweep` (unlisted) |
 | one PR to merge | `/sdlc:merge` (unlisted) |
 | a PR, bead or proposal waits on dk | `/sdlc:triage` (unlisted) |
