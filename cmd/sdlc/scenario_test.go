@@ -1998,6 +1998,9 @@ case "$in" in
 esac
 cat "$WORLD/answer"`)
 	w.env = append(w.env, "SDLC_REVIEW_WAIT=1s")
+	stale := w.dir + "/state/sdlc/review/old.log" // a read's log past logsKept is removed
+	w.write("state/sdlc/review/old.log", "old")
+	must(t, os.Chtimes(stale, time.Now().Add(-31*24*time.Hour), time.Now().Add(-31*24*time.Hour)))
 	for i := range 2 {
 		start := time.Now()
 		got, _ := w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push")
@@ -2007,7 +2010,7 @@ cat "$WORLD/answer"`)
 	}
 	logs, _ := filepath.Glob(w.dir + "/state/sdlc/review/*.log") // a scratch copy is detached: named for the head's commit
 	if len(logs) != 2 {
-		t.Fatalf("two reads of the branch left %d logs, want 2: %v", len(logs), logs)
+		t.Fatalf("two reads of the branch and a stale log left %d logs, want the reads' 2: %v", len(logs), logs)
 	}
 	for _, l := range logs {
 		if b, _ := os.ReadFile(l); !strings.Contains(string(b), "hung") {

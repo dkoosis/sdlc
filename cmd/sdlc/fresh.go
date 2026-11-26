@@ -446,6 +446,7 @@ func (r Review) readBy(ctx context.Context, rd reader) (reading, error) {
 	}
 	start := time.Now()
 	log := reviewPath(name+start.Format("-20060102-150405.000"), rd.ext)
+	pruneLogs(filepath.Dir(log), start.Add(-logsKept))
 	f, err := os.Create(log)
 	if err != nil {
 		return reading{}, err
@@ -466,6 +467,20 @@ func (r Review) readBy(ctx context.Context, rd reader) (reading, error) {
 		return reading{model: model, cost: cost}, errors.New(rd.name + " printed no findings to read, see " + log)
 	}
 	return reading{findings: fs, verdicts: vs, model: model, mark: rd.mark, cost: cost, took: time.Since(start).Round(time.Second)}, nil
+}
+
+// logsKept is how long a read's log is kept.
+const logsKept = 30 * 24 * time.Hour
+
+// pruneLogs removes the logs in dir last written before cutoff, so a log a
+// read keeps does not stay for good.
+func pruneLogs(dir string, cutoff time.Time) {
+	logs, _ := filepath.Glob(filepath.Join(dir, "*.log"))
+	for _, l := range logs {
+		if fi, err := os.Stat(l); err == nil && fi.ModTime().Before(cutoff) {
+			_ = os.Remove(l)
+		}
+	}
 }
 
 // branchPR is the diff of HEAD against base as rate reads a PR: the files
