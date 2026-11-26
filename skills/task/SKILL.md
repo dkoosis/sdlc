@@ -39,11 +39,16 @@ leaving them out has gone wrong before:
 - `Fails safe: …`, when the work writes a file or a store: what a failed
   run leaves, shown by one table of failure inputs. Without it, a failed
   run has replaced the last good file with one holding less.
-- `Replay: <command>`, on a line of its own, when a criterion is read from
-  a measurement longer than a few minutes: a command that exits 0 when the
-  reading meets the criteria. The builder does not run it; the sweep runs
+- ``Replay: `<command>` ``, on a line of its own, when a criterion is read
+  from a measurement longer than a few minutes: a command that exits 0 when
+  the reading meets the criteria. The builder does not run it; the sweep runs
   it on the PR before it merges. Without it, a PR merged before its
-  measurement showed the change made things worse.
+  measurement showed the change made things worse. Write the literal command
+  in backticks, ready to paste into a shell, with no placeholder: the sweep
+  runs the first backticked span and holds the PR when there is none, as
+  "the comment's command exits 0" once held two green PRs. A criterion that
+  can only be read after the merge, as a reading seven days on, goes on the
+  epic's check, not on the bead's Replay: before the merge it can never pass.
 
 ## Lines dk reads
 

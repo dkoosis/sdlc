@@ -164,7 +164,7 @@ func buildPrompt(b bead, stopped, terms string) string {
 		stopped = "An earlier builder was stopped before it finished. Its work is committed on the bead's branch, which sdlc start takes up: read what it did there and go on from it. Its note: " + stopped + "\n"
 	}
 	replayed := ""
-	if cmd := replayOf(b); cmd != "" {
+	if cmd, _ := replayOf(b); cmd != "" {
 		replayed = " Its replay, `" + cmd + "`, is not yours to run: after you ship, the sweep runs it on the PR with its own time limit and merges the PR only when it meets the criteria. Test the code without it."
 	}
 	return "Build bead " + b.ID + " (" + b.Title + ") through to its PR. No one is watching, so ask no questions.\n" + stopped +
