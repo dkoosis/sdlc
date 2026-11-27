@@ -15,7 +15,7 @@ import (
 func TestHealthDayLine(t *testing.T) {
 	w := newWorld(t)
 	monday := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
-	last, before := monday.AddDate(0, 0, -2), monday.AddDate(0, 0, -30)
+	last, before := monday.AddDate(0, 0, -2), monday.AddDate(0, 0, -9)
 	on := func(d time.Time) string { return d.Format(time.DateOnly) }
 	var ledger strings.Builder
 	row := func(run time.Time, repo, name, value, direction string) {
@@ -58,7 +58,7 @@ func TestHealthDayLine(t *testing.T) {
 	}
 	out, errOut, code := dayLine(on(monday))
 	want := "ferret North Star: every reading holds. Nothing running.\n" +
-		"mnemd North Star: capture better, hit@5 same, offer precision worse, said twice new. Worst: offer precision, 0.71 to 0.667. Bet: mn-ab12's winner shipped 11-28, live reading checked 12-26.\n" +
+		"mnemd North Star: capture better, hit@5 same, offer precision worse, said twice new. Worst: offer precision, 0.71 to 0.667. Bet: mn-ab12's winner shipped 11-28, live reading checked 12-05.\n" +
 		"notes North Star: capture better, said twice not read. Nothing running.\n" +
 		"sdlc North Star: throughput better, replies that only confirmed same, cost worse, rework better, size: engine lines worse. Worst: size: engine lines, 5491 to 12244. Tournament: sdlc-ab12, 4 variants being built.\n"
 	if out != want || errOut != "" || code != 0 {

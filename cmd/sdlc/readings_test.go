@@ -64,22 +64,22 @@ func TestScenarioHealthReadings(t *testing.T) {
 		ago     int
 		name, v string
 	}{
-		{alpha, 30, "throughput", "10"}, {alpha, 30, "cost", "$3.00"}, {alpha, 30, "size: engine lines", "5491"},
+		{alpha, 9, "throughput", "10"}, {alpha, 9, "cost", "$3.00"}, {alpha, 28, "size: engine lines", "5491"},
 		{alpha, 21, "size: engine lines", "5600"}, {alpha, 14, "size: engine lines", "5900"}, {alpha, 7, "size: engine lines", "6000"},
-		{beta, 29, "a", "10"}, {beta, 29, "b", "7"},
+		{beta, 9, "a", "10"}, {beta, 9, "b", "7"},
 		// an unread value is no figure: its "30 days" is not a reading of 30
-		{delta, 30, "throughput", "not read: no session time in the last 30 days"}, {delta, 30, "cost", "$3"},
+		{delta, 9, "throughput", "not read: no session time in the last 30 days"}, {delta, 9, "cost", "$3"},
 	} {
 		ledger.WriteString(days(row.ago) + "\t" + row.dir + "\t" + strings.TrimSuffix(starLine(row.name, row.v, "up", days(row.ago)), "\n") + "\n")
 	}
 	w.write("state/sdlc/health/readings.tsv", ledger.String())
 	ledgerPath := w.dir + "/state/sdlc/health/readings.tsv"
 	want := []string{
-		"dk/alpha: North Star: 2 of 3 readings moving the right way; worst: size: engine lines, 5491 to 12244; weekly swing 300.",
+		"dk/alpha: North Star: 2 of 3 readings moving the right way; worst: size: engine lines, 6000 to 12244; weekly swing 300.",
 		"dk/beta: North Star: not read: b (last read " + days(15) + "); 0 of 1 readings moving the right way; worst: a, 10 to 5; weekly swing unknown.",
-		"dk/gamma: North Star: not read: dk minutes per closed bead (no reader); no reading from 28 days before to compare with yet.",
+		"dk/gamma: North Star: not read: dk minutes per closed bead (no reader); no reading from 7 days before to compare with yet.",
 		"dk/delta: North Star: every reading holds.",
-		"dk/epsilon: North Star: no reading from 28 days before to compare with yet.",
+		"dk/epsilon: North Star: no reading from 7 days before to compare with yet.",
 		"dk/nomake: North Star not read: no make northstar-readings.",
 	}
 	health := func(args ...string) string {
@@ -115,7 +115,7 @@ func TestScenarioHealthReadings(t *testing.T) {
 }
 
 // TestScenarioHealthCutsStalledLoop: a loop line whose measure did not move
-// its way in 28 days files one bead naming the loop a candidate to cut, and a
+// its way in 7 days files one bead naming the loop a candidate to cut, and a
 // second run files no second; a loop whose measure moved, and a leading
 // reading, file none and are never the worst measure (R62).
 func TestScenarioHealthCutsStalledLoop(t *testing.T) {
@@ -129,7 +129,7 @@ func TestScenarioHealthCutsStalledLoop(t *testing.T) {
 	w.write("projects/dk/app/readings", starLine("hit@5", "0.8", "up", "")+starLine("loop: tend", "0.7", "up", "")+starLine("loop: learn", "0.3", "down", "")+starLine("lead: landed", "1", "up", "")+starLine("loop: stale", "0.7", "up", days(20)))
 	var ledger strings.Builder
 	for _, r := range [][2]string{{"hit@5", "0.7"}, {"loop: tend", "0.7"}, {"loop: learn", "0.5"}, {"lead: landed", "100"}, {"loop: stale", "0.7"}} {
-		ledger.WriteString(days(30) + "\t" + dir + "\t" + strings.TrimSuffix(starLine(r[0], r[1], "up", days(30)), "\n") + "\n")
+		ledger.WriteString(days(8) + "\t" + dir + "\t" + strings.TrimSuffix(starLine(r[0], r[1], "up", days(8)), "\n") + "\n")
 	}
 	w.write("state/sdlc/health/readings.tsv", ledger.String())
 	health := func() string {
@@ -141,11 +141,11 @@ func TestScenarioHealthCutsStalledLoop(t *testing.T) {
 		return out
 	}
 	out := health()
-	title := "The tend loop moves its measure in 4 weeks, or is cut"
+	title := "The tend loop moves its measure in a week, or is cut"
 	if !strings.Contains(out, "dk/app: North Star: every reading holds.\n") {
 		t.Errorf("a loop or leading line was ranked as a measure:\n%s", out)
 	}
-	if !strings.Contains(out, "dk/app: North Star: the tend loop's measure did not move its way in 28 days (0.7 to 0.7): filed ") || strings.Contains(out, "learn loop") || strings.Contains(out, "stale loop") {
+	if !strings.Contains(out, "dk/app: North Star: the tend loop's measure did not move its way in 7 days (0.7 to 0.7): filed ") || strings.Contains(out, "learn loop") || strings.Contains(out, "stale loop") {
 		t.Errorf("no cut bead for tend alone:\n%s", out)
 	}
 	if again := health(); !strings.Contains(again, "already open.") {

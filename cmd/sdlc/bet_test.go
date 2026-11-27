@@ -38,7 +38,7 @@ func betWorld(t *testing.T, now string) (w *world, app, epic, bets string, healt
 	}
 	w.write("state/sdlc/health/readings.tsv", ledger.String())
 	bets = w.dir + "/state/sdlc/health/bets.tsv"
-	check := time.Now().AddDate(0, 0, 26).Format(time.DateOnly)
+	check := time.Now().AddDate(0, 0, 5).Format(time.DateOnly)
 
 	out := health()
 	if want := "dk/app: North Star: bet on #1052 placed: offer precision, live 0.66, expected over 0.69, read on " + check + ".\n"; !strings.Contains(out, want) {
@@ -93,7 +93,7 @@ func readingsNow(offer, direction, vault string) string {
 
 // TestScenarioHealthSettlesBet: when a tournament's winner merges, health
 // writes its bet as a row and copies it to the epic's bet metadata, read
-// 28 days later; dk's edit to the metadata changes nothing, and no tournament
+// 7 days later; dk's edit to the metadata changes nothing, and no tournament
 // starts while it is unsettled (R65, R63). On its day the bet is held, or not
 // held, which files one revert bead under the health epic and marks the
 // test bench broken; a measure whose direction changed settles nothing and
