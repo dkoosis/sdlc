@@ -49,7 +49,7 @@ func (h Health) benchesAt(ctx context.Context, tree, measure string) ([]testBenc
 	cmd.Dir, cmd.WaitDelay = tree, time.Second
 	raw, err := cmd.Output()
 	if err != nil {
-		return nil, -1, fmt.Errorf("make northstar-readings failed: %w", err)
+		return nil, -1, fmt.Errorf("make northstar-readings failed: %s", exitWhy(err))
 	}
 	bs := []testBench{}
 	at := -1
@@ -85,7 +85,7 @@ func benchRun(ctx context.Context, tree, command string, limit time.Duration, en
 		return "", fmt.Errorf("it ran past %s", limit)
 	}
 	if err != nil {
-		return "", fmt.Errorf("it failed: %w", err)
+		return "", fmt.Errorf("it failed: %s", exitWhy(err))
 	}
 	return string(out), nil
 }

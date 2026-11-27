@@ -167,11 +167,7 @@ func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, 
 		return fmt.Sprintf("North Star not read: make northstar-readings ran past %s.", h.ReadingsTimeout), nil, nil, nil
 	}
 	if err != nil {
-		why := err.Error()
-		if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
-			why = exit.Error()
-		}
-		return "North Star not read: make northstar-readings failed: " + why + ".", nil, nil, nil
+		return "North Star not read: make northstar-readings failed: " + exitWhy(err) + ".", nil, nil, nil
 	}
 	day := start.Format(time.DateOnly)
 	var rows [][]string
