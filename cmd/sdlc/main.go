@@ -572,6 +572,20 @@ func commandIn(ctx context.Context, dir, name string, args ...string) (string, e
 	return strings.TrimSpace(string(out)), nil
 }
 
+// exitWhy is err's text, with the last line of the stderr of the command that
+// failed, make's own "make: ***" line aside: a log that says only "exit
+// status 2" cannot be diagnosed.
+func exitWhy(err error) string {
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		for _, l := range slices.Backward(strings.Split(string(exit.Stderr), "\n")) {
+			if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "make:") {
+				return err.Error() + ": " + l
+			}
+		}
+	}
+	return err.Error()
+}
+
 // repoRoot is the top of the checkout the command runs in.
 func repoRoot(ctx context.Context) (string, error) {
 	return command(ctx, "git", "rev-parse", "--show-toplevel")
