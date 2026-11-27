@@ -113,7 +113,7 @@ type worstReading struct {
 // tournamentMeasures is each measure of now a tournament may run on: one read, with a
 // figure and a test bench not marked broken, not a guardrail, whether or not it moved
 // against its direction. Those that moved come first, the worst first, then
-// the rest in the target's order, each with its value 28 days before, ""
+// the rest in the target's order, each with its value 7 days before, ""
 // with none.
 func tournamentMeasures(now []ledgerReading, printed [][]string, moves []move, earlier []ledgerReading, start time.Time) []worstReading {
 	today := runDay(start)
@@ -134,7 +134,7 @@ func tournamentMeasures(now []ledgerReading, printed [][]string, moves []move, e
 		if moved[i] || !isMeasure(r.name) || !ok || today.Sub(read) > staleReading {
 			continue
 		}
-		before, _ := monthBefore(earlier, r.name, today)
+		before, _ := readingBefore(earlier, r.name, today, compareDays)
 		add(i, before.value)
 	}
 	return out
@@ -230,7 +230,7 @@ func unbenchedWorst(worse []worstReading) []worstReading {
 
 // worstLine is the line naming the worst of the readings now, against the
 // repo's earlier ones: the one that moved furthest against its direction since
-// its reading 28 days before, as a share of that reading, with its weekly
+// its reading 7 days before, as a share of that reading, with its weekly
 // swing. A reading not read or read over 14 days ago is named first and
 // ranked with none, so one measure with no reader stops no work on the
 // others. Loop and leading lines (isMeasure) are no measures and are passed
@@ -245,7 +245,7 @@ func worstLine(now, earlier []ledgerReading, start time.Time) (string, int, stri
 }
 
 // move is a reading in now that moved against its direction: its index, its
-// value 28 days before and how far it moved as a share of that value.
+// value 7 days before and how far it moved as a share of that value.
 type move struct {
 	i     int
 	then  string
@@ -271,7 +271,7 @@ func rankLine(now, earlier []ledgerReading, start time.Time) (string, []move) {
 			unread = append(unread, fmt.Sprintf("%s (last read %s)", r.name, r.read))
 			continue
 		}
-		before, ok := monthBefore(earlier, r.name, today)
+		before, ok := readingBefore(earlier, r.name, today, compareDays)
 		if !ok {
 			continue
 		}
@@ -298,7 +298,7 @@ func rankLine(now, earlier []ledgerReading, start time.Time) (string, []move) {
 		prefix += "not read: " + strings.Join(unread, ", ") + "; "
 	}
 	if compared == 0 {
-		return prefix + "no reading from 28 days before to compare with yet.", nil
+		return prefix + "no reading from 7 days before to compare with yet.", nil
 	}
 	if len(moves) == 0 {
 		if len(unread) > 0 {
@@ -332,7 +332,7 @@ const everyHolds = "North Star: every reading holds."
 
 // lastReadings is what the last health run that read a repo found (repoStar):
 // no readings and no target to read them, every reading holding, or the
-// worst measure with its reading 28 days before and now. The zero value is
+// worst measure with its reading 7 days before and now. The zero value is
 // none of these.
 type lastReadings struct {
 	none, held       bool
@@ -392,12 +392,18 @@ func runDay(start time.Time) time.Time {
 	return day
 }
 
-// monthBefore is the newest of earlier's readings of name 28 to 35 days before day.
-func monthBefore(earlier []ledgerReading, name string, day time.Time) (ledgerReading, bool) {
+// compareDays is how far back a reading is compared (R62): the ledger gets
+// a row a week, so a week back is the shortest window that holds two readings.
+const compareDays = 7
+
+// readingBefore is the newest of earlier's readings of name days to days+7
+// days before day: one ledger row back, since it gets one a week.
+func readingBefore(earlier []ledgerReading, name string, day time.Time, days int) (ledgerReading, bool) {
 	var found ledgerReading
 	ok := false
+	from, to := time.Duration(days)*24*time.Hour, time.Duration(days+7)*24*time.Hour
 	for _, r := range earlier {
-		if age := day.Sub(r.run); r.name == name && age >= 28*24*time.Hour && age <= 35*24*time.Hour && (!ok || r.run.After(found.run)) {
+		if age := day.Sub(r.run); r.name == name && age >= from && age <= to && (!ok || r.run.After(found.run)) {
 			found, ok = r, true
 		}
 	}

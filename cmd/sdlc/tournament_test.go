@@ -67,7 +67,7 @@ func tournamentWorld(t *testing.T) (w *world, app, earlier string, health func(a
 	w.must(app, "git", "add", "-A")
 	w.must(app, "git", "commit", "-q", "-m", "readings")
 	w.must(app, "git", "push", "-q", "origin", "main") // a tournament starts from origin/main
-	w.write("state/sdlc/health/readings.tsv", days(30)+"\t"+app+"\toffer precision\t60\tup\t"+days(30)+"\tgit\tcat evidence\tsh bench.sh\n")
+	w.write("state/sdlc/health/readings.tsv", days(8)+"\t"+app+"\toffer precision\t60\tup\t"+days(8)+"\tgit\tcat evidence\tsh bench.sh\n")
 	old := w.must(app, "bd", "create", "Tournament: offer precision, before", "-t", "epic", "--silent")
 	w.must(app, "bd", "comments", "add", old, "measurement: offer precision 38 to 35 on the bench; the variant that cached offers lost")
 	w.must(app, "bd", "close", old)
@@ -153,7 +153,7 @@ func TestScenarioHealthStartsTournament(t *testing.T) {
 		t.Errorf("the epic's charter metadata is not the North Star nug's id: %+v", shown)
 	}
 	prompt, _ := os.ReadFile(w.dir + "/first.prompt")
-	for _, want := range []string{"case 17: offered a plan dk had closed", "measurement: offer precision 38 to 35", "It read 60 28 days ago and reads 40 now"} {
+	for _, want := range []string{"case 17: offered a plan dk had closed", "measurement: offer precision 38 to 35", "It read 60 7 days ago and reads 40 now"} {
 		if !strings.Contains(string(prompt), want) {
 			t.Errorf("the first bead's prompt lacks %q:\n%s", want, prompt)
 		}
@@ -981,7 +981,7 @@ func TestScenarioHealthPlateau(t *testing.T) {
 func TestScenarioHealthTournamentSkipsUnbenched(t *testing.T) {
 	w, app, _, health := tournamentWorld(t)
 	w.write("projects/dk/app/readings", "said twice\t30\tdown\t"+days(0)+"\tgit\t\t\noffer precision\t40\tup\t"+days(0)+"\tgit\tcat evidence\tsh bench.sh\n")
-	w.write("state/sdlc/health/readings.tsv", days(30)+"\t"+app+"\tsaid twice\t10\tdown\t"+days(30)+"\tgit\t\t\n"+days(30)+"\t"+app+"\toffer precision\t60\tup\t"+days(30)+"\tgit\tcat evidence\tsh bench.sh\n")
+	w.write("state/sdlc/health/readings.tsv", days(8)+"\t"+app+"\tsaid twice\t10\tdown\t"+days(8)+"\tgit\t\t\n"+days(8)+"\t"+app+"\toffer precision\t60\tup\t"+days(8)+"\tgit\tcat evidence\tsh bench.sh\n")
 	out := health("--dry-run")
 	for _, want := range []string{
 		"worst: said twice, 10 to 30",
@@ -1012,7 +1012,7 @@ func TestScenarioHealthTournamentsNightly(t *testing.T) {
 		t.Errorf("no line %q:\n%s", want, out)
 	}
 	prompt, _ := os.ReadFile(w.dir + "/first.prompt")
-	if want := "It had no reading 28 days ago and reads 0.8 now"; !strings.Contains(string(prompt), want) {
+	if want := "It had no reading 7 days ago and reads 0.8 now"; !strings.Contains(string(prompt), want) {
 		t.Errorf("the first bead's prompt lacks %q:\n%s", want, prompt)
 	}
 	if now, _ := os.ReadFile(w.dir + "/state/sdlc/health/readings.tsv"); !bytes.Equal(now, ledger) {

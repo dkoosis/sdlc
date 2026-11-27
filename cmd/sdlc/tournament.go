@@ -561,9 +561,9 @@ func firstPrompt(ctx context.Context, dir string, rows []tRow, w worstReading, e
 	f := w.fields
 	var b strings.Builder
 	fmt.Fprintf(&b, "Epic: %s\nFirst bead: %s\n\n", epic, first)
-	then := "It had no reading 28 days ago"
+	then := "It had no reading 7 days ago"
 	if w.then != "" {
-		then = "It read " + w.then + " 28 days ago"
+		then = "It read " + w.then + " 7 days ago"
 	}
 	fmt.Fprintf(&b, "You are the first bead of sdlc health's tournament %s in %s, on its North Star measure %q (it should move %s). %s and reads %s now. Its test bench is `%s`.\n\n", epic, filepath.Base(dir), f[0], f[2], then, f[1], f[6])
 	fmt.Fprintf(&b, "The evidence behind the value, `%s`, its last %d lines:\n\n%s\n\n", f[5], evidenceLines, evidence(ctx, dir, f[5]))

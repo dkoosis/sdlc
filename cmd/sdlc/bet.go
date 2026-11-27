@@ -186,7 +186,7 @@ func (h Health) bets(ctx context.Context, dir string, now, earlier []ledgerReadi
 }
 
 // placeBet is the bet a winner carries once its PR merged: the live reading
-// of its measure now, the reading expected and the day 28 days after the
+// of its measure now, the reading expected and the day 7 days after the
 // merge; nil with the line saying why when it cannot be placed yet.
 func (h Health) placeBet(ctx context.Context, dir string, r tRow, pr, score string, now, earlier []ledgerReading) (string, *bet) {
 	notPlaced := func(why string) (string, *bet) {

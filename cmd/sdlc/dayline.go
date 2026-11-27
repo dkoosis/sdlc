@@ -15,7 +15,7 @@ import (
 const dayLineStale = 8 * 24 * time.Hour
 
 // betDays is how long after a winner ships its live reading is checked.
-const betDays = 28
+const betDays = 7
 
 // dayLine prints, when h.DayLine is a Monday, one line for each repo the last
 // health run read, for dk's day page (R68): each measure better, worse, same,
@@ -66,7 +66,7 @@ func (h Health) dayLine(out, errOut io.Writer) int {
 	return 0
 }
 
-// readingsSaid is how each of the last run's measures moved since 28 days
+// readingsSaid is how each of the last run's measures moved since 7 days
 // before, and the worst as worstLine ranks it, or "every reading holds." when none is worse, new
 // or not read.
 func readingsSaid(now, earlier []ledgerReading, last time.Time) string {
@@ -87,7 +87,7 @@ func readingsSaid(now, earlier []ledgerReading, last time.Time) string {
 	return line
 }
 
-// moved is r's move since its reading 28 days before the run: better, worse
+// moved is r's move since its reading 7 days before the run: better, worse
 // or same against its direction, new with no reading that old, not read when
 // it was not read or was read over 14 days before the run.
 func moved(r ledgerReading, earlier []ledgerReading, last time.Time) string {
@@ -96,7 +96,7 @@ func moved(r ledgerReading, earlier []ledgerReading, last time.Time) string {
 	if err != nil || last.Sub(read) > staleReading || !ok {
 		return "not read"
 	}
-	before, found := monthBefore(earlier, r.name, last)
+	before, found := readingBefore(earlier, r.name, last, compareDays)
 	a, okA := figure(before.value)
 	if !found || !okA {
 		return "new"

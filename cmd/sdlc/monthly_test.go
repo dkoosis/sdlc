@@ -12,7 +12,7 @@ import (
 // TestScenarioHealthAsksMonthly: the month's first health run files one
 // needs-dk bead under the repo's health epic asking dk whether its North
 // Star readings match what he feels (R69): a line for each reading beside
-// its value a month before, each measure not read and each a tournament's
+// its value a week before, each measure not read and each a tournament's
 // first bead labelled measure-in-doubt names, then the two closing lines.
 // The banner shows it; a second run that month files none, nor a run next
 // month while it is open, nor a run in its month once closed; --dry-run
@@ -25,7 +25,7 @@ func TestScenarioHealthAsksMonthly(t *testing.T) {
 	w.must(w.dir, "cp", "-R", w.work, app)
 	w.write("projects/dk/app/Makefile", "northstar-readings:\n\t@cat readings\n")
 	w.write("projects/dk/app/readings", starLine("size: engine lines", "12244", "flat", "")+starLine("dk minutes per closed bead", "not read: no reader", "down", "")+starLine("cost", "$2", "down", days(15)))
-	w.write("state/sdlc/health/readings.tsv", days(30)+"\t"+app+"\t"+starLine("size: engine lines", "5491", "flat", days(30)))
+	w.write("state/sdlc/health/readings.tsv", days(8)+"\t"+app+"\t"+starLine("size: engine lines", "5491", "flat", days(8)))
 	epic := w.must(app, "bd", "create", "Tournament: offer precision moves up", "-t", "epic", "--labels", "tournament", "--silent")
 	first := w.must(app, "bd", "create", "Tournament "+epic+" names its variants", "--parent", epic, "--labels", "tournament,measure-in-doubt", "--silent")
 	w.must(app, "bd", "close", first, "--reason", "it rewards a nug shown, not a nug used")
@@ -70,7 +70,7 @@ func TestScenarioHealthAsksMonthly(t *testing.T) {
 		t.Errorf("the question is not under the health epic: %+v", parent)
 	}
 	for _, want := range []string{
-		"size: engine lines: 12244, was 5491 a month ago (moving against its direction).\n",
+		"size: engine lines: 12244, was 5491 a week ago (moving against its direction).\n",
 		"dk minutes per closed bead: not read: no reader.\n",
 		"cost: not read: last read " + days(15) + ".\n",
 		"offer precision: " + epic + "'s first bead doubts this measure: it rewards a nug shown, not a nug used.\n",

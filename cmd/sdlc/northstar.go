@@ -75,7 +75,7 @@ func (m *measure) monthAgo(earlier []ledgerReading, now time.Time, forms ...stri
 	var parts []string
 	var read time.Time
 	for i, form := range forms {
-		r, ok := monthBefore(earlier, m.readings[i].name, runDay(now))
+		r, ok := readingBefore(earlier, m.readings[i].name, runDay(now), 28)
 		if !ok {
 			continue
 		}

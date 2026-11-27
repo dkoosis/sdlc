@@ -81,7 +81,7 @@ func (h Health) askMonthly(ctx context.Context, dir string, start time.Time, now
 func sameMonth(a, b time.Time) bool { return a.Year() == b.Year() && a.Month() == b.Month() }
 
 // monthlyBody is the question's body: a line for each reading in now beside
-// its value a month before, then each not read, then each measure a
+// its value a week before, then each not read, then each measure a
 // tournament's first bead closed since the last question doubted, then the
 // two closing lines.
 func monthlyBody(all []bead, now, earlier []ledgerReading, day, last time.Time) string {
@@ -96,16 +96,16 @@ func monthlyBody(all []bead, now, earlier []ledgerReading, day, last time.Time) 
 			continue
 		}
 		line := r.name + ": " + r.value
-		before, ok := monthBefore(earlier, r.name, day)
+		before, ok := readingBefore(earlier, r.name, day, compareDays)
 		a, okA := figure(before.value)
 		b, okB := figure(r.value)
 		switch {
 		case !ok:
-			line += ", no reading a month ago."
+			line += ", no reading a week ago."
 		case !okA || !okB:
-			line += ", was " + before.value + " a month ago."
+			line += ", was " + before.value + " a week ago."
 		default:
-			line += ", was " + before.value + " a month ago (" + movedSaid(against(r.direction, a, b)) + ")."
+			line += ", was " + before.value + " a week ago (" + movedSaid(against(r.direction, a, b)) + ")."
 		}
 		read = append(read, line)
 	}
