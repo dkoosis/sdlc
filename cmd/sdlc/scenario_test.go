@@ -546,6 +546,38 @@ func TestScenarioBanner(t *testing.T) {
 	if got := both(); strings.Contains(got, "! health") {
 		t.Errorf("a run 15 days old and no open question: want no health line:\n%s", got)
 	}
+	// each line of a repo's nightly notes file, after the failing jobs; an
+	// empty file says nothing; one unwritten 36 hours says its check stopped
+	// instead; one that cannot be read says nothing (sdlc-jiyn, R59c)
+	job := "! com.mnemd.nightly failing since 2026-11-26: exit 1\n"
+	w.write("state/sdlc/health/jobs.tsv", "com.mnemd.nightly\t2026-11-26\t2026-11-26\texit 1\n")
+	// a line far wider than the banner, with no count: the session banner wraps it whole
+	line := "mnemd loops: the sample-nightly job ran last night and wrote nothing. Its log says the input folder it reads from is missing (is the sync that fills it still running? That one is yours to check.) It writes nothing until that folder fills."
+	note := "! " + line + "\n"
+	w.write("state/sdlc/health/notes/mnemd.txt", line+"\n")
+	w.write("state/sdlc/health/notes/pick.txt", "")
+	if got := both(); strings.Count(strings.ReplaceAll(got, "\n  ", " "), job+note) != 2 || strings.Count(got, "! ") != 4 {
+		t.Errorf("a notes line: want %q whole after %q in both banners, and nothing for an empty file:\n%s", note, job, got)
+	}
+	notes := filepath.Join(w.dir, "state", "sdlc", "health", "notes")
+	old := now.Add(-49 * time.Hour)
+	must(t, os.Chtimes(filepath.Join(notes, "mnemd.txt"), old, old))
+	stale := "! mnemd's nightly check last ran on " + old.Format(time.DateOnly) + ", two days ago, so these notes may be out of date. Ask Claude to look into it.\n"
+	if got := both(); strings.Count(got, job+stale) != 2 || strings.Contains(got, "sample-nightly") {
+		t.Errorf("a notes file 2 days old: want %q in place of its lines:\n%s", stale, got)
+	}
+	must(t, os.Chmod(filepath.Join(notes, "mnemd.txt"), 0))
+	if got := both(); strings.Contains(got, "mnemd's nightly") || strings.Count(got, job) != 2 || !strings.Contains(got, "▶ ") {
+		t.Errorf("an unreadable notes file: want no note and the other lines:\n%s", got)
+	}
+	must(t, os.Chmod(filepath.Join(notes, "mnemd.txt"), 0o644))
+	must(t, os.Chmod(notes, 0))
+	t.Cleanup(func() { _ = os.Chmod(notes, 0o755) })
+	if got := both(); strings.Contains(got, "mnemd's nightly") || strings.Count(got, job) != 2 || !strings.Contains(got, "▶ ") {
+		t.Errorf("an unreadable notes directory: want no note and the other lines:\n%s", got)
+	}
+	must(t, os.Chmod(notes, 0o755))
+	must(t, os.Remove(filepath.Join(w.dir, "state", "sdlc", "health", "jobs.tsv")))
 	// with no epic open, the step names the worst measure the last health
 	// run read for the repo, and its two readings (sdlc-h97f.9)
 	w.write("north-star.md", "---\nkind: project/north-star\nproject: work\n---\n★ **the work ships**\n")

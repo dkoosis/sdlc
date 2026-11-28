@@ -421,6 +421,14 @@ So that: "dk's attention": dk never finds stray loops himself.
 
 So that: "dk's attention": dk learns of a failed or silent job the day it happens, without asking.
 
+**R59c.** The banner MUST print, in every session, each line of each file `~/.local/state/sdlc/health/notes/<repo>.txt`, "! " before it, after the failing jobs of R59b (source: a job that runs and does nothing should not wait for dk to find it; sdlc-jiyn):
+
+- Each repo's own nightly check writes its file whole, one plain line a note; an empty file means healthy and prints nothing. sdlc judges nothing in it.
+- A file not written in 36 hours prints, in place of its lines, "<repo>'s nightly check last ran on <date>, <n> days ago, so these notes may be out of date. Ask Claude to look into it."
+- A notes directory or file it cannot read prints no note, and the banner's other lines still print.
+
+So that: "dk's attention": a job that ran and did nothing reaches dk where he already looks.
+
 **R60.** Before each tool call, `sdlc --hook delegate` (a PreToolUse hook in `hooks/hooks.json`) MUST tell a lead session on Fable that has made eight or more tool calls since dk's last prompt, none of them an Agent call, once a turn: "You run on Fable, the costliest model, and made 8 tool calls this turn without an Agent call. If more than two calls remain, hand them to a background agent: Sonnet for mechanical work, opus for prose, design and nug edits." with its count of calls in place of 8 (source: dk, 2026-11-18: "don't burn Fable tokens for routine work"; sdlc-6q05):
 
 - The lead's model is that of its last assistant entry. A turn starts at dk's prompt; a task-notification, another session's message or a compaction's summary does not start one. A subagent's entries, and a call a subagent makes, count for nothing.
