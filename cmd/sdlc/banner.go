@@ -157,7 +157,7 @@ func banner(v view, st style, width int) string {
 // Star, wrapped under the bar; the last recap, dimmed and wrapped, else the
 // page's standing line (reports); ! the first note (an old copy, a source
 // that could not answer) and how many more, dimmed, but not the bot notes
-// and leftovers (aside), then the health lines (healthNotes); and the ▶ lines (stepLines). The epic, branch and
+// and leftovers (aside), then the health lines (healthNotes), each wrapped whole unless it has a count to keep; and the ▶ lines (stepLines). The epic, branch and
 // PR lines stay in the whole report, which the session's context gets and
 // bare sdlc prints, so dk's attention goes to the goal and the step. A part
 // with nothing to say is left out. Under the ▶ lines, the Todo line
@@ -180,6 +180,10 @@ func short(v view, st style, width int) string {
 		b.WriteString(st.dim(clip("! "+notes[0], width-len(count))+count) + "\n")
 	}
 	for _, n := range v.health {
+		if n[1] == "" { // nothing to keep at its end: dk reads it whole
+			b.WriteString(st.dim("! "+wrap(n[0], width-2, "  ")) + "\n")
+			continue
+		}
 		b.WriteString(st.dim(clip("! "+n[0], width-len(n[1]))+n[1]) + "\n")
 	}
 	return b.String() + stepLines(v, st, width) + todoLine(v.todo, v.meeting, st)

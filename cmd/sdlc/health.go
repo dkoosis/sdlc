@@ -940,8 +940,9 @@ func healthSaid(date string, lines []string, night string, nightly []string) str
 // an older result would be read as today's.
 const healthStale = 14 * 24 * time.Hour
 
-// healthNotes is what the banner says of the repo at dir's health, at most
-// two lines (R59): its last health run, "health (11-15): 2 findings filed;
+// healthNotes is what the banner says of health: the failing jobs
+// (jobNotes), each repo's nightly notes (repoNotes) and the waiting loops
+// (loopNote), then of the repo at dir, at most two lines (R59): its last health run, "health (11-15): 2 findings filed;
 // cleared 3 worktrees", unless older than healthStale; and the oldest open
 // needs-dk bead under its health epic, "health waits on you: sdlc-ab1
 // old-spike: keep or delete? (and 2 more: sdlc status)". None when it has
@@ -949,6 +950,7 @@ const healthStale = 14 * 24 * time.Hour
 // is a note and its tail, the count, which a clipped line keeps.
 func healthNotes(dir string, all []bead, now time.Time) [][2]string {
 	notes := jobNotes() // a failing job first: dk learns of it nowhere else
+	notes = append(notes, repoNotes(now)...)
 	if loops := loopNote(now); loops != "" {
 		notes = append(notes, [2]string{loops})
 	}
