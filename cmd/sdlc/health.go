@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -222,7 +223,7 @@ func (h Health) run(ctx context.Context, out io.Writer) error {
 	}
 	if h.DryRun {
 		for _, wk := range reviewed {
-			if epic, work, err := healthWork(ctx, wk.dir); err == nil && work > 0 {
+			if epic, work, err := healthWork(ctx, wk.dir, true); err == nil && work > 0 {
 				h.say(out, start, wk.dir, fmt.Sprintf("would start Bruce on %s: %s to build", epic, plural(work, "bead")))
 			}
 		}
@@ -329,7 +330,7 @@ func (h Health) builders(spent float64) float64 { return h.Dollars - spent - h.B
 // there and his cap is left under --dollars; it says what it did, or "" when
 // there is nothing for him to build.
 func (h Health) startBruce(ctx context.Context, wk repoWeek, start time.Time, spent *float64) string {
-	epic, work, err := healthWork(ctx, wk.dir)
+	epic, work, err := healthWork(ctx, wk.dir, false)
 	switch {
 	case err != nil:
 		return "Bruce not started: " + err.Error()
@@ -414,7 +415,10 @@ func (h Health) runBruce(ctx context.Context, dir, name, epic string, builders f
 
 // healthWork is the id of the open health epic in the repo at dir, "" when
 // it has none, and how many of its open beads Bruce can build (buildable).
-func healthWork(ctx context.Context, dir string) (epic string, work int, err error) {
+// First it closes each question whose hold ended on GitHub (endHolds), so
+// a PR dk merged or closed without answering stops blocking its bead; a dry
+// run closes none but counts as if it had.
+func healthWork(ctx context.Context, dir string, dryRun bool) (epic string, work int, err error) {
 	all, err := repoBeads(ctx, dir, false)
 	if err != nil {
 		return "", 0, err
@@ -424,12 +428,96 @@ func healthWork(ctx context.Context, dir string) (epic string, work int, err err
 			epic = all[i].ID
 		}
 	}
+	if epic == "" {
+		return "", 0, nil
+	}
+	if err := endHolds(ctx, dir, all, epic, dryRun); err != nil {
+		return epic, 0, err
+	}
 	for i := range all {
-		if epic != "" && all[i].Parent == epic && buildable(all, all[i]) {
+		if all[i].Parent == epic && buildable(all, all[i]) {
 			work++
 		}
 	}
 	return epic, work, nil
+}
+
+// heldPRs are the PRs a closing question holds: the #12 its title opens
+// with, as the sweep's entry for a PR does ("#12 its title: left for dk: …"),
+// after the "no bead left to build: " its last line puts first, and the #13
+// of each further "; #13 …" entry that line joins on. A PR the question only
+// cites, inside an entry or in its description, is not one.
+func heldPRs(title string) []string {
+	var ns []string
+	for i, e := range strings.Split(strings.TrimPrefix(title, "no bead left to build: "), "; ") {
+		if m := heldPR.FindStringSubmatch(e); m != nil {
+			ns = append(ns, m[1])
+		} else if i == 0 {
+			return nil
+		}
+	}
+	return ns
+}
+
+var heldPR = regexp.MustCompile(`^#(\d+)\b`)
+
+// endHolds closes each open needs-dk question under a bead of epic whose
+// held PRs (heldPRs) are each now merged or closed on GitHub, and every open
+// needs-dk copy with its title under another bead of epic, with "hold ended:
+// PR #n merged" (or closed, one clause per PR) as the reason, marking each
+// closed in all. A PR gh cannot read, or one still open, leaves its question
+// open.
+func endHolds(ctx context.Context, dir string, all []bead, epic string, dryRun bool) error {
+	under := map[string]bool{}
+	for i := range all {
+		if b := &all[i]; b.Parent == epic && b.Status != statusClosed {
+			under[b.ID] = true
+		}
+	}
+	states := map[string]string{}
+	ended := map[string]string{} // a question's title: how its hold ended
+	for i := range all {
+		q := &all[i]
+		if !under[q.Parent] || q.Status == statusClosed || !needsDK(*q) {
+			continue
+		}
+		ns := heldPRs(q.Title)
+		var hows []string
+		for _, n := range ns {
+			if _, read := states[n]; !read {
+				var p struct {
+					State string `json:"state"`
+				}
+				if raw, err := commandIn(ctx, dir, "gh", "pr", "view", n, "--json", "state"); err == nil && json.Unmarshal([]byte(raw), &p) == nil {
+					states[n] = p.State
+				} else {
+					states[n] = ""
+				}
+			}
+			s := states[n]
+			if s != prMerged && s != prClosed {
+				hows = nil
+				break
+			}
+			hows = append(hows, "PR #"+n+" "+strings.ToLower(s))
+		}
+		if len(hows) > 0 {
+			ended[q.Title] = "hold ended: " + strings.Join(hows, ", ")
+		}
+	}
+	for i := range all {
+		how, ok := ended[all[i].Title]
+		if !ok || !under[all[i].Parent] || all[i].Status == statusClosed || !needsDK(all[i]) {
+			continue
+		}
+		if !dryRun {
+			if _, err := commandIn(ctx, dir, "bd", "close", all[i].ID, "--reason", how); err != nil {
+				return fmt.Errorf("closing %s (%s): %w", all[i].ID, how, err)
+			}
+		}
+		all[i].Status = statusClosed
+	}
+	return nil
 }
 
 // buildable says whether Bruce can build b: it is open, not labelled
