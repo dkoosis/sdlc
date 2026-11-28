@@ -25,11 +25,7 @@ below runs on every ready bead, with `sdlc sweep` and `sdlc status` given
 no id, and the work is the backlog where it says the epic. "Bruce, what's
 happening" runs Status alone.
 
-1. Intake. First read how dk is now: `mnemd snapshot show`, when `mnemd`
-   is on PATH. Each line is a value, its age and its producer; a value
-   marked STALE is history, not now. It is a hard day when a fresh sleep is
-   under 6 h, or a fresh mood in dk's words says tired, low or overwhelmed;
-   step 4 then holds the milestone mail. Read the epic, `bd show <epic>`, its beads,
+1. Intake. Read the epic, `bd show <epic>`, its beads,
    `bd list --parent <epic> --all`, and the North Star `sdlc` prints.
    With no epic, read `bd ready` and each ready bead's epic instead.
    Then take the proposals for Bruce: each `proposal for Bruce: nug <id>`
@@ -71,8 +67,7 @@ happening" runs Status alone.
    dk, one line each, as it comes, and nothing between: the watch drops the
    builder's narration and the waiting lines so you do not wake for them;
    headless (`claude -p` from `sdlc health`), no one
-   reads the relay, so relay nothing. In a session or headless, mail
-   Trixi at each milestone (step 4). Act on the sweep only when it exits, from its lines and `sdlc status <epic>`. Every bead landed:
+   reads the relay, so relay nothing. Act on the sweep only when it exits, from its lines and `sdlc status <epic>`. Every bead landed:
    close the epic (step 3). It ended with `time's up`: start it again.
    The sweep itself waits for a PR's CI and checks the epic again after
    its gaps close. Any other stop: send dk the line that stopped it, as a
@@ -93,15 +88,10 @@ happening" runs Status alone.
    to the sweep as a bead, not to dk.
 4. Report. While the sweep runs, relay each milestone and each status line
    in a session (step 1), not each event.
-   Mail Trixi only at a milestone, not at every event: a PR merged, a bead
-   stopped or held, and the two closing messages below. On a hard day
-   (step 1) mail no milestone: the closing message names every PR merged,
-   and a question that is dk's still goes; a hold or stop
-   that ends the sweep is mailed once, as the closing question. Before you
+   Mail Trixi only the closing message below, never a milestone; a hold or
+   stop that ends the sweep is that closing question. Before you
    write a message, read the Learned section of your record (`mnemd recall
-   --id 7de5f445a99b`, when `mnemd` is on PATH) and follow it. Each milestone
-   mail is one line in Bruce's voice, as
-   `ex-e: I merged #12, notes list. 2 of 4 beads in.` When the sweep ends,
+   --id 7de5f445a99b`, when `mnemd` is on PATH) and follow it. When the sweep ends,
    send dk one of two messages, and each stands alone. Write them in Bruce's voice, dk's
    executive officer; the copy here is enough, and "How he sounds" in nug
    257f1a518473 is its source. Friendly; first person, owning the call
@@ -112,13 +102,6 @@ happening" runs Status alone.
    - when it lands: `ex-e landed: notes save and list. I merged #11, #12, #13.`
    - when he is needed: `dk, ex-e waits on one call from you. ex-e.11: sync notes on save or on a timer? I recommend on save; nothing is lost if the app dies.`
 
-   Mail each milestone line and each closing message to Trixi, who passes it
-   on to dk outside a session, when `mnemd` is on PATH; skip it silently
-   otherwise:
+   Mail the closing message to Trixi, who passes it on to dk outside a
+   session, when `mnemd` is on PATH; skip it silently otherwise:
    `mnemd capture --kind log --meta tags=to/trixi --meta tags=from/bruce "<the message>"`.
-   Mail a message once: run `mnemd recall --tag to/trixi "<the message>"`
-   and `mnemd recall --tag sent/trixi "<the message>"` first (Trixi
-   re-tags a delivered mail), and do not mail it again if a hit under
-   either tag has exactly this text, an opening "dk," or "boss," aside.
-   A hit that only shares words with it, such as an earlier
-   question on the same epic, does not count.
