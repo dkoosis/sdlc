@@ -376,6 +376,8 @@ stopped: $1.00 of the $1.50 review cap spent (--dollars less Bruce's cap and one
 	// question and its copy under another bead, and starts Bruce on the work
 	other := strings.TrimSpace(w.must(app, "bd", "create", "--silent", "other", "--parent", epic))
 	copied := strings.TrimSpace(w.must(app, "bd", "create", "--silent", "no bead left to build: #12 add retry: left for dk: which way?", "--parent", other, "--labels", "needs-dk"))
+	both := "no bead left to build: #12 add retry: left for dk: x; #13 drop cache: left for dk: y"
+	strand := strings.TrimSpace(w.must(app, "bd", "create", "--silent", both, "--parent", other, "--labels", "needs-dk"))
 	w.write("gh/pr-12", `{"state":"MERGED"}`)
 	must(t, os.Remove(w.dir+"/bruce.asks"))
 	land()
@@ -387,6 +389,9 @@ stopped: $1.00 of the $1.50 review cap spent (--dollars less Bruce's cap and one
 	for _, q := range qs {
 		if q.Title == "no bead left to build: #12 add retry: left for dk: which way?" && (q.Status != statusClosed || q.CloseReason != "hold ended: PR #12 merged") {
 			t.Errorf("question %s (copy %s) is %s, closed for %q", q.ID, copied, q.Status, q.CloseReason)
+		}
+		if q.ID == strand && q.Status == statusClosed { // #13 still holds it
+			t.Errorf("question %s naming #12 and the open #13 closed for %q", q.ID, q.CloseReason)
 		}
 	}
 }

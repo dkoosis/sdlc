@@ -442,17 +442,31 @@ func healthWork(ctx context.Context, dir string, dryRun bool) (epic string, work
 	return epic, work, nil
 }
 
-// heldPR is the PR a closing question holds: the #12 its title opens with,
-// as the sweep's entry for a PR does ("#12 its title: left for dk: …"),
-// after the "no bead left to build: " its last line puts first. A PR the
-// question only cites, in its title's rest or its description, is not it.
-var heldPR = regexp.MustCompile(`^(?:no bead left to build: )?#(\d+)\b`)
+// heldPRs are the PRs a closing question holds: the #12 its title opens
+// with, as the sweep's entry for a PR does ("#12 its title: left for dk: …"),
+// after the "no bead left to build: " its last line puts first, and the #13
+// of each further "; #13 …" entry that line joins on. A PR the question only
+// cites, inside an entry or in its description, is not one.
+func heldPRs(title string) []string {
+	var ns []string
+	for i, e := range strings.Split(strings.TrimPrefix(title, "no bead left to build: "), "; ") {
+		if m := heldPR.FindStringSubmatch(e); m != nil {
+			ns = append(ns, m[1])
+		} else if i == 0 {
+			return nil
+		}
+	}
+	return ns
+}
+
+var heldPR = regexp.MustCompile(`^#(\d+)\b`)
 
 // endHolds closes each open needs-dk question under a bead of epic whose
-// title opens with a PR now merged or closed on GitHub (heldPR), and every
-// open needs-dk copy with its title under another bead of epic, with "hold
-// ended: PR #n merged" (or closed) as the reason, marking each closed in
-// all. A PR gh cannot read leaves its question open.
+// held PRs (heldPRs) are each now merged or closed on GitHub, and every open
+// needs-dk copy with its title under another bead of epic, with "hold ended:
+// PR #n merged" (or closed, one clause per PR) as the reason, marking each
+// closed in all. A PR gh cannot read, or one still open, leaves its question
+// open.
 func endHolds(ctx context.Context, dir string, all []bead, epic string, dryRun bool) error {
 	under := map[string]bool{}
 	for i := range all {
@@ -467,23 +481,28 @@ func endHolds(ctx context.Context, dir string, all []bead, epic string, dryRun b
 		if !under[q.Parent] || q.Status == statusClosed || !needsDK(*q) {
 			continue
 		}
-		m := heldPR.FindStringSubmatch(q.Title)
-		if m == nil {
-			continue
-		}
-		n := m[1]
-		if _, read := states[n]; !read {
-			var p struct {
-				State string `json:"state"`
+		ns := heldPRs(q.Title)
+		var hows []string
+		for _, n := range ns {
+			if _, read := states[n]; !read {
+				var p struct {
+					State string `json:"state"`
+				}
+				if raw, err := commandIn(ctx, dir, "gh", "pr", "view", n, "--json", "state"); err == nil && json.Unmarshal([]byte(raw), &p) == nil {
+					states[n] = p.State
+				} else {
+					states[n] = ""
+				}
 			}
-			if raw, err := commandIn(ctx, dir, "gh", "pr", "view", n, "--json", "state"); err == nil && json.Unmarshal([]byte(raw), &p) == nil {
-				states[n] = p.State
-			} else {
-				states[n] = ""
+			s := states[n]
+			if s != prMerged && s != prClosed {
+				hows = nil
+				break
 			}
+			hows = append(hows, "PR #"+n+" "+strings.ToLower(s))
 		}
-		if s := states[n]; s == prMerged || s == prClosed {
-			ended[q.Title] = "hold ended: PR #" + n + " " + strings.ToLower(s)
+		if len(hows) > 0 {
+			ended[q.Title] = "hold ended: " + strings.Join(hows, ", ")
 		}
 	}
 	for i := range all {
