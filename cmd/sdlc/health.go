@@ -443,9 +443,10 @@ func healthWork(ctx context.Context, dir string, dryRun bool) (epic string, work
 }
 
 // heldPR is the PR a closing question holds: the #12 its title opens with,
-// as the sweep's line for a PR does ("#12 its title: left for dk: …"). A PR
-// the question only cites, in its title's rest or its description, is not it.
-var heldPR = regexp.MustCompile(`^#(\d+)\b`)
+// as the sweep's entry for a PR does ("#12 its title: left for dk: …"),
+// after the "no bead left to build: " its last line puts first. A PR the
+// question only cites, in its title's rest or its description, is not it.
+var heldPR = regexp.MustCompile(`^(?:no bead left to build: )?#(\d+)\b`)
 
 // endHolds closes each open needs-dk question under a bead of epic whose
 // title opens with a PR now merged or closed on GitHub (heldPR), and every

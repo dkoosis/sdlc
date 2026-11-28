@@ -26,7 +26,7 @@ echo "$r $PWD" >> "$WORLD/claude.runs"
 [ "$r" = bruce ] && echo "${SDLC_SWEEP_TOTAL_DOLLARS:-none}" >> "$WORLD/bruce.cap"
 [ "$r" = bruce ] && printf 2 > "$SDLC_SWEEP_TOTAL_SPENT" # his sweeps' builders spent $2
 # with $WORLD/bruce.asks naming a bead, he asks dk under it about a held PR and mails Trixi the question
-if [ "$r" = bruce ] && [ -s "$WORLD/bruce.asks" ]; then bd create -q "#12 add retry: left for dk: which way?" --parent "$(cat "$WORLD/bruce.asks")" --labels needs-dk --description "I recommend a; PR #7 is background." >/dev/null; echo asked >> "$WORLD/trixi.mail"; fi
+if [ "$r" = bruce ] && [ -s "$WORLD/bruce.asks" ]; then bd create -q "no bead left to build: #12 add retry: left for dk: which way?" --parent "$(cat "$WORLD/bruce.asks")" --labels needs-dk --description "I recommend a; PR #7 is background." >/dev/null; echo asked >> "$WORLD/trixi.mail"; fi
 jq -cn --arg a "$(cat "$WORLD/answers/$r" 2>/dev/null || echo '{"findings":[]}')" '{type:"result",result:("Done.\n"+$a),total_cost_usd:1}'`
 
 // healthGh stands in for gh: a repo's PRs are $WORLD/gh/prs-<its folder>,
@@ -375,7 +375,7 @@ stopped: $1.00 of the $1.50 review cap spent (--dollars less Bruce's cap and one
 	// dk merges the held PR without answering: the next pass closes the
 	// question and its copy under another bead, and starts Bruce on the work
 	other := strings.TrimSpace(w.must(app, "bd", "create", "--silent", "other", "--parent", epic))
-	copied := strings.TrimSpace(w.must(app, "bd", "create", "--silent", "#12 add retry: left for dk: which way?", "--parent", other, "--labels", "needs-dk"))
+	copied := strings.TrimSpace(w.must(app, "bd", "create", "--silent", "no bead left to build: #12 add retry: left for dk: which way?", "--parent", other, "--labels", "needs-dk"))
 	w.write("gh/pr-12", `{"state":"MERGED"}`)
 	must(t, os.Remove(w.dir+"/bruce.asks"))
 	land()
@@ -385,7 +385,7 @@ stopped: $1.00 of the $1.50 review cap spent (--dollars less Bruce's cap and one
 	var qs []bead
 	must(t, json.Unmarshal([]byte(w.must(app, "bd", "list", "--all", "--json", "--limit", "0", "--label", "needs-dk")), &qs))
 	for _, q := range qs {
-		if q.Title == "#12 add retry: left for dk: which way?" && (q.Status != statusClosed || q.CloseReason != "hold ended: PR #12 merged") {
+		if q.Title == "no bead left to build: #12 add retry: left for dk: which way?" && (q.Status != statusClosed || q.CloseReason != "hold ended: PR #12 merged") {
 			t.Errorf("question %s (copy %s) is %s, closed for %q", q.ID, copied, q.Status, q.CloseReason)
 		}
 	}
