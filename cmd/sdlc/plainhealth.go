@@ -12,12 +12,16 @@ import (
 
 // plainMeasures says a North Star measure in words dk can check against
 // what he sees, without its name: each a reading as a share, filled with
-// this week's and last week's percent. A repo none of whose measures is
-// here keeps the detailed health note.
+// the last run's percent, which reads last week. A repo none of whose
+// measures is here keeps the detailed health note.
 var plainMeasures = []struct{ name, said string }{
-	{"vault top-5 hit rate", "Search found the right note %d%% of the time this week"},
-	{"repeat correction rate", "Of your corrections to Claude, %d%% repeated an earlier one this week"},
+	{"vault top-5 hit rate", "Search found the right note on %d%% of the test questions last week"},
+	{"repeat correction rate", "Of your corrections to Claude last week, %d%% repeated an earlier one"},
 }
+
+// questionSet is the set word a bench reading's value carries after its
+// figure: "0.819 set 3fa2c1d0" was read on question set 3fa2c1d0.
+var questionSet = regexp.MustCompile(`\bset ([0-9a-f]{8})\b`)
 
 var (
 	tourStarted = regexp.MustCompile(`^North Star: tournament on .+ started, ([^:]+):(?: (\d+) variants)?`)
@@ -65,25 +69,36 @@ func plainHealth(dir string, now time.Time) string {
 // plainMeasure is the sentence said for the reading of name in thisRun,
 // with the last run's reading of it up to 14 days before last; "" when
 // thisRun holds no figure for it read within staleReading of its run.
+// Two readings on different question sets are not compared: the move
+// would be the bench's, not the measure's. A reading with no set word
+// compares with any.
 func plainMeasure(said, name string, thisRun, earlier []ledgerReading, last time.Time) string {
-	pct := func(rs []ledgerReading, from time.Time) (int, bool) {
+	pct := func(rs []ledgerReading, from time.Time) (int, string, bool) {
 		for _, r := range slices.Backward(rs) {
 			read, err := time.Parse(time.DateOnly, r.read)
 			if r.name == name && !r.run.Before(from) && err == nil && r.run.Sub(read) <= staleReading {
 				if v, ok := figure(r.value); ok {
-					return int(math.Round(v * 100)), true
+					var set string
+					if m := questionSet.FindStringSubmatch(r.value); m != nil {
+						set = m[1]
+					}
+					return int(math.Round(v * 100)), set, true
 				}
 			}
 		}
-		return 0, false
+		return 0, "", false
 	}
-	now, ok := pct(thisRun, last)
+	now, nowSet, ok := pct(thisRun, last)
 	if !ok {
 		return ""
 	}
 	s := fmt.Sprintf(said, now)
-	if then, ok := pct(earlier, last.Add(-healthStale)); ok {
-		s += fmt.Sprintf(", %d%% last week", then)
+	if then, thenSet, ok := pct(earlier, last.Add(-healthStale)); ok {
+		if nowSet != "" && thenSet != "" && nowSet != thenSet {
+			s += "; the questions changed since the week before, so there is no comparison"
+		} else {
+			s += fmt.Sprintf(", %d%% the week before", then)
+		}
 	}
 	return s + "."
 }

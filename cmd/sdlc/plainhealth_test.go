@@ -13,7 +13,9 @@ import (
 // banner's health note is three plain sentences with no bead id, PR number
 // or measure name; a night that failed says so; last night's sentence goes
 // after two days; and a ledger
-// gone stale gives the detailed note back.
+// gone stale gives the detailed note back. A hit rate read on a changed
+// question set says so in place of a comparison; on the same set, or with
+// no set word, it compares.
 func TestPlainHealth(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
@@ -32,8 +34,8 @@ func TestPlainHealth(t *testing.T) {
 		}
 		return notes[0][0]
 	}
-	const week = "health: Search found the right note 68% of the time this week, 81% last week. " +
-		"Of your corrections to Claude, 30% repeated an earlier one this week, 62% last week."
+	const repeat = "Of your corrections to Claude last week, 30% repeated an earlier one, 62% the week before."
+	const week = "health: Search found the right note on 68% of the test questions last week, 81% the week before. " + repeat
 	if got, want := note("2026-11-25"), week+" Last night 4 experiments ran; none beat what we have."; got != want {
 		t.Errorf("the note is\n%q, want\n%q", got, want)
 	}
@@ -43,6 +45,20 @@ func TestPlainHealth(t *testing.T) {
 	if got := note("2026-11-28"); got != week {
 		t.Errorf("three days on, the note is %q, want %q", got, week)
 	}
+	readings, err := os.ReadFile(dir + "/sdlc/health/readings.tsv")
+	must(t, err)
+	for _, c := range []struct{ was, now, want string }{
+		{"0.740 set 3fa2c1d0", "0.819 set 9b07e4aa", "Search found the right note on 82% of the test questions last week; the questions changed since the week before, so there is no comparison."},
+		{"0.740 set 3fa2c1d0", "0.819 set 3fa2c1d0", "Search found the right note on 82% of the test questions last week, 74% the week before."},
+	} {
+		sets := strings.Replace(string(readings), "vault top-5 hit rate\t0.808", "vault top-5 hit rate\t"+c.was, 1)
+		sets = strings.Replace(sets, "vault top-5 hit rate\t0.680", "vault top-5 hit rate\t"+c.now, 1)
+		must(t, os.WriteFile(dir+"/sdlc/health/readings.tsv", []byte(sets), 0o600))
+		if got, want := note("2026-11-28"), "health: "+c.want+" "+repeat; got != want {
+			t.Errorf("with hit rates %q then %q, the note is\n%q, want\n%q", c.was, c.now, got, want)
+		}
+	}
+	must(t, os.WriteFile(dir+"/sdlc/health/readings.tsv", readings, 0o600))
 	logged, err := os.ReadFile(dir + "/sdlc/health/log.tsv")
 	must(t, err)
 	before := strings.Join(slices.DeleteFunc(strings.Split(string(logged), "\n"), func(l string) bool { return strings.HasPrefix(l, "2026-11-25") }), "\n")
