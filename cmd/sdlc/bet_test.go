@@ -156,6 +156,21 @@ func TestScenarioHealthSettlesBet(t *testing.T) {
 			}
 		})
 	}
+	t.Run("questions changed", func(t *testing.T) {
+		w, app, epic, bets, health := betWorld(t, readingsNow("0.72 set bbbbbbbb", "up", "0.8"))
+		row, _ := os.ReadFile(bets)
+		w.write("state/sdlc/health/bets.tsv", strings.Replace(string(row), "\tgit\t0.66\t", "\tgit\t0.66 set aaaaaaaa\t", 1))
+		out := health()
+		if want := "dk/app: North Star: bet on #1052 not settled: offer precision was read on other questions than at the merge.\n"; !strings.Contains(out, want) {
+			t.Errorf("no line %q:\n%s", want, out)
+		}
+		if c := epicComments(t, w, app, epic); len(c) != 0 {
+			t.Errorf("a bet was settled across a change of questions: %q", c)
+		}
+		if row, _ := os.ReadFile(bets); !strings.Contains(string(row), "\topen") || len(revertBeads(t, w, app)) != 0 {
+			t.Errorf("the row:\n%s", row)
+		}
+	})
 	t.Run("direction changed", func(t *testing.T) {
 		w, app, epic, bets, health := betWorld(t, readingsNow("0.72", "down", "0.8"))
 		title := "offer precision changed its direction under " + epic + "'s bet: keep the change?"

@@ -63,6 +63,8 @@ func moveOf(e *bead, now, earlier []ledgerReading) epicMove {
 			em.parts = append(em.parts, name+": no reading when it started")
 		case !okB:
 			em.parts = append(em.parts, name+": not read now")
+		case !sameSet(then.value, r.value):
+			em.parts = append(em.parts, name+": its questions changed since it started")
 		default:
 			way := "held"
 			if by := against(r.direction, a, b); by < 0 {

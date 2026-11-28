@@ -345,8 +345,11 @@ func (h Health) settle(ctx context.Context, dir string, bets []bet, i int, now, 
 		read, ok = figure(m.value)
 		ok = ok && today.Sub(readOn) <= staleReading
 	}
+	why := b.measure + " is not read"
+	if ok && !sameSet(b.live, m.value) { // a move across question sets is the bench's
+		ok, why = false, b.measure+" was read on other questions than at the merge"
+	}
 	if !ok {
-		why := b.measure + " is not read"
 		if found {
 			if v, cut := strings.CutPrefix(m.value, "not read: "); cut {
 				why += ": " + strings.TrimSuffix(v, ".")
@@ -424,6 +427,9 @@ func (h Health) settle(ctx context.Context, dir string, bets []bet, i int, now, 
 			continue
 		case !found || !okV:
 			unchecked = append(unchecked, name+" was not checked: it is not read.")
+			continue
+		case !sameSet(then, o.value):
+			unchecked = append(unchecked, name+" was not checked: its questions changed since the merge.")
 			continue
 		}
 		sw, known := swingOf(earlier, name, o.direction)

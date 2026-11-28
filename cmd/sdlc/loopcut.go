@@ -26,7 +26,7 @@ func (h Health) cutStalledLoops(ctx context.Context, dir string, now, earlier []
 		a, okA := figure(before.value)
 		b, okB := figure(r.value)
 		read, err := time.Parse(time.DateOnly, r.read)
-		if err != nil || today.Sub(read) > staleReading || !found || !okA || !okB || against(r.direction, a, b) < 0 {
+		if err != nil || today.Sub(read) > staleReading || !found || !okA || !okB || !sameSet(before.value, r.value) || against(r.direction, a, b) < 0 {
 			continue
 		}
 		title := "The " + loop + " loop moves its measure in a week, or is cut"
