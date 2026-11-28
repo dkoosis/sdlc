@@ -25,13 +25,15 @@ case "$p" in *test-altitude.md*) r=altitude;; *test-effectiveness.md*) r=effecti
 echo "$r $PWD" >> "$WORLD/claude.runs"
 [ "$r" = bruce ] && echo "${SDLC_SWEEP_TOTAL_DOLLARS:-none}" >> "$WORLD/bruce.cap"
 [ "$r" = bruce ] && printf 2 > "$SDLC_SWEEP_TOTAL_SPENT" # his sweeps' builders spent $2
-# with $WORLD/bruce.asks naming a bead, he asks dk under it and mails Trixi the question
-if [ "$r" = bruce ] && [ -s "$WORLD/bruce.asks" ]; then bd create -q "Which way?" --parent "$(cat "$WORLD/bruce.asks")" --labels needs-dk --description "I recommend a." >/dev/null; echo asked >> "$WORLD/trixi.mail"; fi
+# with $WORLD/bruce.asks naming a bead, he asks dk under it about a held PR and mails Trixi the question
+if [ "$r" = bruce ] && [ -s "$WORLD/bruce.asks" ]; then bd create -q "PR #12 held for dk: which way?" --parent "$(cat "$WORLD/bruce.asks")" --labels needs-dk --description "I recommend a." >/dev/null; echo asked >> "$WORLD/trixi.mail"; fi
 jq -cn --arg a "$(cat "$WORLD/answers/$r" 2>/dev/null || echo '{"findings":[]}')" '{type:"result",result:("Done.\n"+$a),total_cost_usd:1}'`
 
-// healthGh stands in for gh: a repo's PRs are $WORLD/gh/prs-<its folder>.
+// healthGh stands in for gh: a repo's PRs are $WORLD/gh/prs-<its folder>,
+// and PR n's state $WORLD/gh/pr-<n>, else open.
 const healthGh = `echo "$*" >> "$WORLD/gh.log"
-case "$*" in "pr list --state all --limit"*) cat "$WORLD/gh/prs-$(basename "$PWD")" 2>/dev/null || echo '[]';; esac`
+case "$*" in "pr list --state all --limit"*) cat "$WORLD/gh/prs-$(basename "$PWD")" 2>/dev/null || echo '[]';;
+"pr view "*" --json state") cat "$WORLD/gh/pr-$3" 2>/dev/null || echo '{"state":"OPEN"}';; esac`
 
 // clutterLine is a line of the clutter check's.
 var clutterLine = regexp.MustCompile(`^[^:]+: (would clear|would keep|cleared|kept|left|clutter not checked)\b`)
@@ -41,7 +43,8 @@ var clutterLine = regexp.MustCompile(`^[^:]+: (would clear|would keep|cleared|ke
 // budget in a scratch worktree, real findings land once under the health
 // epic, arete waits 28 days, the cap stops the run, and sdlc status shows
 // the repo's last line (R56). Bruce then starts on the health epic where it
-// holds a bead to build, once, under his own cap. In every repo, changed or not, the clutter
+// holds a bead to build, once, under his own cap, and again once the PR
+// his open question held merged, which closes it and its copy. In every repo, changed or not, the clutter
 // check clears what is on GitHub and asks dk about the rest, once.
 func TestScenarioHealth(t *testing.T) {
 	w := newWorld(t)
@@ -367,6 +370,23 @@ stopped: $1.00 of the $1.50 review cap spent (--dollars less Bruce's cap and one
 	}
 	if mail, _ := os.ReadFile(w.dir + "/trixi.mail"); bruces() != 4 || string(mail) != "asked\n" {
 		t.Errorf("two passes with one open question started Bruce %d times in all and mailed Trixi %q", bruces(), mail)
+	}
+	// dk merges the held PR without answering: the next pass closes the
+	// question and its copy under another bead, and starts Bruce on the work
+	other := strings.TrimSpace(w.must(app, "bd", "create", "--silent", "other", "--parent", epic))
+	copied := strings.TrimSpace(w.must(app, "bd", "create", "--silent", "PR #12 held for dk: which way?", "--parent", other, "--labels", "needs-dk"))
+	w.write("gh/pr-12", `{"state":"MERGED"}`)
+	must(t, os.Remove(w.dir+"/bruce.asks"))
+	land()
+	if got := health(); !strings.HasSuffix(got, "\ndk/app: Bruce started on "+epic+" ($3.00)") || bruces() != 5 {
+		t.Errorf("a pass after the held PR merged started Bruce %d times in all:\n%s", bruces(), got)
+	}
+	var qs []bead
+	must(t, json.Unmarshal([]byte(w.must(app, "bd", "list", "--all", "--json", "--limit", "0", "--label", "needs-dk")), &qs))
+	for _, q := range qs {
+		if q.Title == "PR #12 held for dk: which way?" && (q.Status != statusClosed || q.CloseReason != "hold ended: PR #12 merged") {
+			t.Errorf("question %s (copy %s) is %s, closed for %q", q.ID, copied, q.Status, q.CloseReason)
+		}
 	}
 }
 
