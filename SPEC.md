@@ -421,7 +421,7 @@ So that: "dk's attention": dk never finds stray loops himself.
 
 So that: "dk's attention": dk learns of a failed or silent job the day it happens, without asking.
 
-**R59c.** The banner MUST print, in every session, each line of each file `~/.local/state/sdlc/health/notes/<repo>.txt`, "! " before it, after the failing jobs of R59b (source: dk, 2026-11-27: "we won't discover these same surprises tomorrow"; sdlc-jiyn):
+**R59c.** The banner MUST print, in every session, each line of each file `~/.local/state/sdlc/health/notes/<repo>.txt`, "! " before it, after the failing jobs of R59b (source: a job that runs and does nothing should not wait for dk to find it; sdlc-jiyn):
 
 - Each repo's own nightly check writes its file whole, one plain line a note; an empty file means healthy and prints nothing. sdlc judges nothing in it.
 - A file not written in 36 hours prints, in place of its lines, "<repo>'s nightly check last ran on <date>, <n> days ago, so these notes may be out of date. Ask Claude to look into it."
