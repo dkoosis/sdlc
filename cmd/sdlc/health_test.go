@@ -25,6 +25,8 @@ case "$p" in *test-altitude.md*) r=altitude;; *test-effectiveness.md*) r=effecti
 echo "$r $PWD" >> "$WORLD/claude.runs"
 [ "$r" = bruce ] && echo "${SDLC_SWEEP_TOTAL_DOLLARS:-none}" >> "$WORLD/bruce.cap"
 [ "$r" = bruce ] && printf 2 > "$SDLC_SWEEP_TOTAL_SPENT" # his sweeps' builders spent $2
+# with $WORLD/bruce.asks naming a bead, he asks dk under it and mails Trixi the question
+if [ "$r" = bruce ] && [ -s "$WORLD/bruce.asks" ]; then bd create -q "Which way?" --parent "$(cat "$WORLD/bruce.asks")" --labels needs-dk --description "I recommend a." >/dev/null; echo asked >> "$WORLD/trixi.mail"; fi
 jq -cn --arg a "$(cat "$WORLD/answers/$r" 2>/dev/null || echo '{"findings":[]}')" '{type:"result",result:("Done.\n"+$a),total_cost_usd:1}'`
 
 // healthGh stands in for gh: a repo's PRs are $WORLD/gh/prs-<its folder>.
@@ -354,6 +356,17 @@ stopped: $1.00 of the $1.50 review cap spent (--dollars less Bruce's cap and one
 	}
 	if got, want := health(), skipped+"dk/app: active, 156 code lines changed; 3 reviews ran, no findings to file ($3.00)"; got != want || bruces() != 3 {
 		t.Errorf("run with nothing to build:\n%s\nwant:\n%s", got, want)
+	}
+	// Bruce asks dk under a bead he holds and mails Trixi; the next pass,
+	// that question still open, starts him not again, so she gets one mail
+	held := strings.TrimSpace(w.must(app, "bd", "create", "--silent", "held", "--parent", epic))
+	w.write("bruce.asks", held)
+	for range 2 {
+		land()
+		health()
+	}
+	if mail, _ := os.ReadFile(w.dir + "/trixi.mail"); bruces() != 4 || string(mail) != "asked\n" {
+		t.Errorf("two passes with one open question started Bruce %d times in all and mailed Trixi %q", bruces(), mail)
 	}
 }
 
