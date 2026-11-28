@@ -32,6 +32,9 @@ type progress struct {
 	ledger string          // --total-spent: the file each spend is added to as well
 }
 
+// kindBead is an item's kind for a bead.
+const kindBead = "bead"
+
 // item is a PR or bead the sweep is on, with when it started, or is done
 // with, with its outcome: merged, shipped, checked, waiting, left or failed.
 type item struct {

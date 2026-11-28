@@ -72,14 +72,25 @@ func TestBuildPrompt(t *testing.T) {
 }
 
 // The checker is told the epic, to judge each criterion and the North Star
-// measure with proof from what CI recorded, running no suite, and the three
-// ways to end; no builder's log.
+// measure with proof from what CI recorded, running no suite, and the ways
+// to end; in step 4 it closes the epic only once its record shows its work
+// has run since the merge, naming who or what reads it, and else keeps it
+// open with a dated comment (sdlc-qbyb); no builder's log.
 func TestCheckPrompt(t *testing.T) {
 	p := checkPrompt(bead{ID: "e", Title: "goal"})
 	for _, want := range []string{"bd show e", "each acceptance criterion", "North Star measure", "proof", "run no test suite", "bd close e", "--parent e", "--labels needs-dk", "Edit no code"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("the prompt lacks %q", want)
 		}
+	}
+	_, step4, _ := strings.Cut(p, "\n4. ")
+	for _, want := range []string{"run for real at least once since its merge", "record", "who or what reads its output", `bd comments add e "kept open until <YYYY-MM-DD>: `, `"Nothing reads it" or "it landed nothing" is a reason to ask why, never by itself to close or cut`} {
+		if !strings.Contains(step4, want) {
+			t.Errorf("step 4 lacks %q:\n%s", want, step4)
+		}
+	}
+	if ran, closes := strings.Index(step4, "If it has run"), strings.Index(step4, "bd close e"); ran < 0 || closes < ran {
+		t.Errorf("step 4 closes the epic before it asks whether its work has run:\n%s", step4)
 	}
 	if strings.Contains(p, ".log") {
 		t.Errorf("the prompt names a builder's transcript:\n%s", p)

@@ -81,10 +81,18 @@ happening" runs Status alone.
 3. Close. For the backlog: each epic whose beads all landed closes as
    below; the backlog is done when `sdlc status` names no bead to build
    and no open PR. The epic closes only when every bead is merged, its acceptance
-   holds on main, with proof from CI and the merged PRs (SPEC.md R40), and
-   `sdlc status <epic>` shows no work not on GitHub. Then tidy,
-   `sdlc wrap --tidy-only`, and close it, `bd close <epic>`, unless the
-   sweep's epic check closed it. A bead or check that is not met goes back
+   holds on main, with proof from CI and the merged PRs (SPEC.md R40),
+   what it built has run for real at least once since its merge, shown
+   in its own record (a log or ledger row, a file it wrote, a report
+   line, a hook firing), and `sdlc status <epic>` shows no work not on
+   GitHub. Then tidy, `sdlc wrap --tidy-only`, and close it, its note
+   naming who or what reads its output (dk, Trixi, a report, a hook,
+   another phase), `bd close <epic> --reason "…"`, unless the sweep's
+   epic check closed it. "Nothing reads it" or "it landed nothing" is a
+   reason to ask why, never by itself to close or cut. An epic whose work
+   has not run yet stays open with a dated comment: `bd comments add
+   <epic> "kept open until <YYYY-MM-DD>: <what has not run, and when it
+   will>"`; the sweep checks it again on that day. A bead or check that is not met goes back
    to the sweep as a bead, not to dk.
 4. Report. While the sweep runs, relay each milestone and each status line
    in a session (step 1), not each event.
