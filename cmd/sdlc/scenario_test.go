@@ -3121,6 +3121,43 @@ case "$p" in "Check epic"*) echo "$p" > "$WORLD/check-prompt"; echo >> "$WORLD/c
 	}
 }
 
+// An epic whose checker finds its work has not yet run is kept open with a
+// dated comment, which the sweep prints as still open, and it gets no check
+// before that date; a comment whose date does not parse is a check that did
+// nothing, and the next sweep checks the epic again (sdlc-qbyb).
+func TestScenarioSweepKeepsEpicOpen(t *testing.T) {
+	w := newWorld(t)
+	epic, bead := w.epic()
+	w.bd("close", bead)
+	w.write("gh/pr-list-open", `[]`)
+	w.write("kept", "kept open until "+time.Now().AddDate(0, 0, 2).Format(time.DateOnly)+": the learn pass has not run since the epic merged.")
+	w.script("claude", noPlugins+`p=$(cat)
+case "$p" in "Check epic"*) echo >> "$WORLD/checks"; bd comments add `+epic+` "$(cat "$WORLD/kept")" >/dev/null;; esac
+`)
+	checks := func() int {
+		c, _ := os.ReadFile(w.dir + "/checks")
+		return len(c)
+	}
+	got, err := w.sdlc("", "sweep")
+	if want := epic + " Ship it: opus: still open: the learn pass has not run since the epic merged.\n"; err != nil || !strings.Contains(got, want) || checks() != 1 {
+		t.Fatalf("got %v, %d checks\n%s\nwant one check and\n%s", err, checks(), got, want)
+	}
+	got, err = w.sdlc("", "sweep")
+	if err != nil || checks() != 1 || !strings.Contains(got, epic+" Ship it: skipped, kept open until ") {
+		t.Fatalf("an epic kept open until a later day was checked again before it: %v, %d checks\n%s", err, checks(), got)
+	}
+
+	w.write("kept", "kept open until the pass runs: the learn pass has not run.")
+	w.bd("comments", "add", epic, "kept open until soon: the learn pass has not run.")
+	got, _ = w.sdlc("", "sweep")
+	if want := epic + " Ship it: opus: checked, but neither closed nor filed a bead"; !strings.Contains(got, want) || checks() != 2 {
+		t.Fatalf("got %d checks\n%s\nwant a second check and\n%s", checks(), got, want)
+	}
+	if _, err = w.sdlc("", "sweep"); checks() != 3 {
+		t.Errorf("an epic whose comment names no date was not checked again: %v, %d checks", err, checks())
+	}
+}
+
 // wordsWorld is a world whose epic's one bead names card.txt as its golden
 // file and has merged as #11, which added card.txt's three lines; voice, when
 // not "", is docs/voice.md on main. claude, as the cold reader, answers

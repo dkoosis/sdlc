@@ -141,8 +141,42 @@ func sweepBead(ctx context.Context, out io.Writer, tried map[string]bool, id str
 	if found {
 		st = epicState(st.me, epic, bs)
 	}
+	// an epic its checker kept open until a date is checked again on it
+	tried, kept := keptEpics(ctx, bs.all, tried, time.Now().Format(time.DateOnly))
 	b, ok, skipped = pickBead(st, bs.ready, prs, tried, bs.all)
+	if !ok {
+		skipped = append(skipped, kept...)
+	}
 	return b, ok, skipped, nil
+}
+
+// keptEpics is tried with each open epic whose beads have all closed and
+// whose newest kept-open comment names a day after today added, and those
+// epics as left; a comment whose date does not parse keeps none.
+func keptEpics(ctx context.Context, all []bead, tried map[string]bool, today string) (map[string]bool, []item) {
+	done := beadsClosed(all)
+	var left []item
+	for k := range all {
+		e := &all[k]
+		if e.Type != typeEpic || e.Status == statusClosed || !done[e.ID] || tried[e.ID] {
+			continue
+		}
+		var cs []comment
+		_ = bdJSON(ctx, &cs, "comments", e.ID) // none read is checked
+		day, _, ok := keptUntil(keptOpen(cs, time.Time{}))
+		if !ok || day <= today {
+			continue
+		}
+		if len(left) == 0 {
+			tried = maps.Clone(tried)
+			if tried == nil {
+				tried = map[string]bool{}
+			}
+		}
+		tried[e.ID] = true
+		left = append(left, item{Kind: kindBead, ID: e.ID, Title: e.Title, Outcome: "left", Why: "kept open until " + day})
+	}
+	return tried, left
 }
 
 // scope is every bead and those a sweep of id works on (inScope), or bd's
@@ -316,7 +350,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 		case b.Type == typeEpic:
 			why = "an epic; its beads are the work"
 		}
-		skipped = append(skipped, item{Kind: "bead", ID: b.ID, Title: b.Title, Outcome: "left", Why: why, PR: num})
+		skipped = append(skipped, item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: "left", Why: why, PR: num})
 	}
 	return bead{}, false, skipped
 }

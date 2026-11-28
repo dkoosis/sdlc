@@ -243,7 +243,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			if err := write(out, b.ID+" "+b.Title+": triaged: "+said+"\n"); err != nil {
 				return err
 			}
-			s.status.done(item{Kind: "bead", ID: b.ID, Title: b.Title, Outcome: "triaged", Why: said})
+			s.status.done(item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: "triaged", Why: said})
 			if settled {
 				delete(tried, b.ID) // built again, from its branch
 			}
@@ -286,7 +286,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		// that picked it too passes it over (bd refuses its claim)
 		if b.Type != typeEpic {
 			if err := claim(ctx, b); err != nil {
-				d := item{Kind: "bead", ID: b.ID, Title: b.Title, Outcome: "left", Why: "not claimed: " + err.Error()}
+				d := item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: "left", Why: "not claimed: " + err.Error()}
 				if err := write(out, b.ID+" "+b.Title+": skipped, "+d.Why+"\n"); err != nil {
 					return err
 				}
@@ -301,7 +301,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		if err := write(out, b.ID+" "+b.Title+": "+doing+"\n"); err != nil {
 			return err
 		}
-		s.status.doing("bead", b.ID, b.Title)
+		s.status.doing(kindBead, b.ID, b.Title)
 		said, n, ok, dir := "", 0, false, ""
 		// a sweep that holds the worktree's lock is working in it: an epic
 		// has no claim, so this alone stops a second check of it
@@ -320,7 +320,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			_ = held.Close()
 		}
 		line := b.ID + " " + b.Title + ": " + s.Builder + ": " + said
-		d := item{Kind: "bead", ID: b.ID, Title: b.Title, Outcome: "shipped", PR: n}
+		d := item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: "shipped", PR: n}
 		switch {
 		case !ok:
 			d.Outcome, d.Why = "failed", said
@@ -621,6 +621,7 @@ func (s Sweep) checked(ctx context.Context, out io.Writer, dir string, e bead) (
 	if said, ok := reviewWords(ctx, dir, e, all); said != "" {
 		return said, 0, ok
 	}
+	began := time.Now().Truncate(time.Second)
 	fail, took := s.runBuilder(ctx, out, dir, e.ID+"-check", checkPrompt(e))
 	if fail != "" {
 		return fail, 0, false
@@ -629,7 +630,9 @@ func (s Sweep) checked(ctx context.Context, out io.Writer, dir string, e bead) (
 	if err != nil {
 		return "checked, but not read back: " + err.Error(), 0, false
 	}
-	said, ok := checkSaid(e.ID, all)
+	var cs []comment
+	_ = bdJSON(ctx, &cs, "comments", e.ID) // none read is no epic kept open
+	said, ok := checkSaid(e.ID, all, keptOpen(cs, began))
 	n := 0
 	prs, _ := openPRs(ctx)
 	if ep := prFor(prs, e.ID); ep != nil {
@@ -639,10 +642,38 @@ func (s Sweep) checked(ctx context.Context, out io.Writer, dir string, e bead) (
 	return said + took, n, ok
 }
 
-// checkSaid is what a check of epic id decided, from bd's beads after it:
-// closed, the open beads under it as gaps filed or questions for dk, or
-// that it did neither.
-func checkSaid(id string, all []bead) (string, bool) {
+// keptPrefix opens the comment a checker leaves on an epic whose work has
+// not yet run once since it merged: kept open until <YYYY-MM-DD>: <why>.
+const keptPrefix = "kept open until "
+
+// keptOpen is the newest comment in cs, written at or after since, that
+// keeps its epic open until a date, else "".
+func keptOpen(cs []comment, since time.Time) string {
+	kept := ""
+	for _, c := range cs {
+		at, err := time.Parse(time.RFC3339, c.CreatedAt)
+		if err == nil && !at.Before(since) && strings.HasPrefix(c.Text, keptPrefix) {
+			kept = c.Text
+		}
+	}
+	return kept
+}
+
+// keptUntil is the date a kept-open comment names and what follows it;
+// ok is false for a comment whose date does not parse.
+func keptUntil(text string) (day, why string, ok bool) {
+	day, why, found := strings.Cut(strings.TrimPrefix(text, keptPrefix), ": ")
+	if _, err := time.Parse(time.DateOnly, day); !strings.HasPrefix(text, keptPrefix) || !found || err != nil {
+		return "", "", false
+	}
+	return day, strings.TrimSpace(why), true
+}
+
+// checkSaid is what a check of epic id decided, from bd's beads after it
+// and the kept-open comment it wrote, if any: closed, the open beads under
+// it as gaps filed or questions for dk, still open until its work has run,
+// or that it did none of these.
+func checkSaid(id string, all []bead, kept string) (string, bool) {
 	var gaps, held []string
 	closed := false
 	for k := range all {
@@ -666,6 +697,9 @@ func checkSaid(id string, all []bead) (string, bool) {
 	}
 	if len(held) > 0 {
 		said = append(said, "held for dk: "+strings.Join(held, "; "))
+	}
+	if _, why, ok := keptUntil(kept); ok && !closed {
+		said = append(said, "still open: "+why)
 	}
 	if len(said) == 0 {
 		return "checked, but neither closed nor filed a bead, see " + sweepLog(id+"-check"), false
