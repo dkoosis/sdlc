@@ -413,8 +413,7 @@ func (h Health) runBruce(ctx context.Context, dir, name, epic string, builders f
 }
 
 // healthWork is the id of the open health epic in the repo at dir, "" when
-// it has none, and how many of its open beads Bruce can build: those not
-// labelled needs-dk.
+// it has none, and how many of its open beads Bruce can build (buildable).
 func healthWork(ctx context.Context, dir string) (epic string, work int, err error) {
 	all, err := repoBeads(ctx, dir, false)
 	if err != nil {
@@ -426,11 +425,20 @@ func healthWork(ctx context.Context, dir string) (epic string, work int, err err
 		}
 	}
 	for i := range all {
-		if epic != "" && all[i].Parent == epic && all[i].Status != statusClosed && !needsDK(all[i]) {
+		if epic != "" && all[i].Parent == epic && buildable(all, all[i]) {
 			work++
 		}
 	}
 	return epic, work, nil
+}
+
+// buildable says whether Bruce can build b: it is open, not labelled
+// needs-dk, and waits on no open needs-dk question under it, which he asked
+// and mailed already, so starting him again would mail it again (sdlc-620r).
+func buildable(all []bead, b bead) bool {
+	return b.Status != statusClosed && !needsDK(b) && !slices.ContainsFunc(all, func(q bead) bool {
+		return q.Parent == b.ID && q.Status != statusClosed && needsDK(q)
+	})
 }
 
 // reviewNames is each review and what it reads, for a dry run's line.

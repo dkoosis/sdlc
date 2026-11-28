@@ -381,7 +381,7 @@ func benchBead(ctx context.Context, dir string, e *bead, measure, why string) (s
 // covers his cap; his cost counts under it. It is the line, "" when there
 // is nothing to build.
 func (h Health) benchBruce(ctx context.Context, dir, id string, all []bead, start time.Time) string {
-	if !slices.ContainsFunc(all, func(b bead) bool { return b.Parent == id && b.Status != statusClosed && !needsDK(b) }) {
+	if !slices.ContainsFunc(all, func(b bead) bool { return b.Parent == id && buildable(all, b) }) {
 		return ""
 	}
 	not := func(why string) string { return fmt.Sprintf("North Star: Bruce not started on %s: %s.", id, why) }
