@@ -3146,6 +3146,13 @@ case "$p" in "Check epic"*) echo >> "$WORLD/checks"; bd comments add `+epic+` "$
 	if err != nil || checks() != 1 || !strings.Contains(got, epic+" Ship it: skipped, kept open until ") {
 		t.Fatalf("an epic kept open until a later day was checked again before it: %v, %d checks\n%s", err, checks(), got)
 	}
+	// a bd that cannot read the comments holds the check: it may be before the day
+	w.script("bd", `case "$*" in "comments `+epic+` --json") echo "bd: database is locked" >&2; exit 1;; esac; PATH=${PATH#"$WORLD/bin:"} exec bd "$@"`)
+	got, err = w.sdlc("", "sweep")
+	if err != nil || checks() != 1 || !strings.Contains(got, epic+" Ship it: skipped, its comments not read: ") {
+		t.Fatalf("an epic whose comments were not read was checked: %v, %d checks\n%s", err, checks(), got)
+	}
+	must(t, os.Remove(w.dir+"/bin/bd"))
 
 	w.write("kept", "kept open until the pass runs: the learn pass has not run.")
 	w.bd("comments", "add", epic, "kept open until soon: the learn pass has not run.")

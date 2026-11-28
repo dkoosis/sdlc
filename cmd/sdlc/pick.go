@@ -141,8 +141,13 @@ func sweepBead(ctx context.Context, out io.Writer, tried map[string]bool, id str
 	if found {
 		st = epicState(st.me, epic, bs)
 	}
-	// an epic its checker kept open until a date is checked again on it
-	tried, kept := keptEpics(ctx, bs.all, tried, time.Now().Format(time.DateOnly))
+	// an epic its checker kept open until a date is checked again on it;
+	// a sweep of one id keeps only its own
+	cands := bs.all
+	if id != "" {
+		cands = slices.DeleteFunc(slices.Clone(bs.all), func(b bead) bool { return !in[b.ID] })
+	}
+	tried, kept := keptEpics(ctx, bs.all, cands, prs, tried, time.Now().Format(time.DateOnly))
 	b, ok, skipped = pickBead(st, bs.ready, prs, tried, bs.all)
 	if !ok {
 		skipped = append(skipped, kept...)
@@ -150,21 +155,27 @@ func sweepBead(ctx context.Context, out io.Writer, tried map[string]bool, id str
 	return b, ok, skipped, nil
 }
 
-// keptEpics is tried with each open epic whose beads have all closed and
-// whose newest kept-open comment names a day after today added, and those
-// epics as left; a comment whose date does not parse keeps none.
-func keptEpics(ctx context.Context, all []bead, tried map[string]bool, today string) (map[string]bool, []item) {
+// keptEpics is tried with each epic of cands added that is open, has all
+// its beads in all closed and whose newest kept-open comment names a day
+// after today, and those epics as left, each with its open PR in prs; a
+// comment whose date does not parse keeps none. An epic whose comments bd
+// cannot read is left for this pass, so no check runs before its day.
+func keptEpics(ctx context.Context, all, cands []bead, prs []pr, tried map[string]bool, today string) (map[string]bool, []item) {
 	done := beadsClosed(all)
 	var left []item
-	for k := range all {
-		e := &all[k]
+	for k := range cands {
+		e := &cands[k]
 		if e.Type != typeEpic || e.Status == statusClosed || !done[e.ID] || tried[e.ID] {
 			continue
 		}
 		var cs []comment
-		_ = bdJSON(ctx, &cs, "comments", e.ID) // none read is checked
-		day, _, ok := keptUntil(keptOpen(cs, time.Time{}))
-		if !ok || day <= today {
+		why := ""
+		if err := bdJSON(ctx, &cs, "comments", e.ID); err != nil {
+			why = "its comments not read: " + err.Error()
+		} else if day, _, ok := keptUntil(keptOpen(cs, time.Time{})); ok && day > today {
+			why = "kept open until " + day
+		}
+		if why == "" {
 			continue
 		}
 		if len(left) == 0 {
@@ -174,7 +185,11 @@ func keptEpics(ctx context.Context, all []bead, tried map[string]bool, today str
 			}
 		}
 		tried[e.ID] = true
-		left = append(left, item{Kind: kindBead, ID: e.ID, Title: e.Title, Outcome: "left", Why: "kept open until " + day})
+		d := item{Kind: kindBead, ID: e.ID, Title: e.Title, Outcome: "left", Why: why}
+		if p := prFor(prs, e.ID); p != nil {
+			d.Why, d.PR = why+"; in PR "+p.ref(), localPR(p)
+		}
+		left = append(left, d)
 	}
 	return tried, left
 }
