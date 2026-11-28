@@ -71,8 +71,9 @@ happening" runs Status alone.
    close the epic (step 3). It ended with `time's up`: start it again.
    The sweep itself waits for a PR's CI and checks the epic again after
    its gaps close. Any other stop (a PR held for dk, say): file the line
-   that stopped it as a needs-dk bead, under the bead it holds, else under
-   each open bead of the epic it leaves unbuilt, with the options and
+   that stopped it as a needs-dk bead, under the bead it holds and under
+   each other open bead of the epic it leaves unbuilt, a bead that waits
+   on the held one among them, with the options and
    your recommendation, then send it to dk as a question that is his
    (step 4). `sdlc health` starts Bruce again
    only on work that waits on no open needs-dk bead, so each closing
