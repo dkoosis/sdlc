@@ -44,11 +44,12 @@ func starLine(name, value, direction, read string) string {
 // northstar-readings prints their readings: each run appends them to the
 // ledger, and each repo's line names its worst measure (R62). A reading not
 // read, or read 15 days ago, is named and ranked with none, so the others
-// are still ranked; a repo with no target gets the skip line and no row;
+// are still ranked; two readings on different question sets are not
+// compared; a repo with no target gets the skip line and no row;
 // --dry-run keeps none.
 func TestScenarioHealthReadings(t *testing.T) {
 	w, root := readingsWorld(t, map[string]string{
-		"alpha": "cat readings", "beta": "cat readings", "gamma": "cat readings", "delta": "cat readings", "epsilon": "cat readings", "nomake": "",
+		"alpha": "cat readings", "beta": "cat readings", "gamma": "cat readings", "delta": "cat readings", "epsilon": "cat readings", "zeta": "cat readings", "nomake": "",
 	})
 	releases := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(releases.Close)
@@ -57,7 +58,9 @@ func TestScenarioHealthReadings(t *testing.T) {
 	w.write("projects/dk/gamma/readings", starLine("throughput", "12", "up", "")+starLine("dk minutes per closed bead", "not read: no reader", "down", ""))
 	w.write("projects/dk/delta/readings", starLine("throughput", "12", "up", "")+starLine("cost", "$2", "down", ""))
 	w.write("projects/dk/epsilon/readings", starLine("throughput", "12", "up", ""))
-	alpha, beta, delta := root+"/dk/alpha", root+"/dk/beta", root+"/dk/delta"
+	// a fall on changed questions is the bench's move, not the measure's
+	w.write("projects/dk/zeta/readings", starLine("throughput", "12", "up", "")+starLine("hit@5", "0.5 set bbbbbbbb", "up", ""))
+	alpha, beta, delta, zeta := root+"/dk/alpha", root+"/dk/beta", root+"/dk/delta", root+"/dk/zeta"
 	var ledger strings.Builder
 	for _, row := range []struct {
 		dir     string
@@ -69,6 +72,7 @@ func TestScenarioHealthReadings(t *testing.T) {
 		{beta, 9, "a", "10"}, {beta, 9, "b", "7"},
 		// an unread value is no figure: its "30 days" is not a reading of 30
 		{delta, 9, "throughput", "not read: no session time in the last 30 days"}, {delta, 9, "cost", "$3"},
+		{zeta, 9, "throughput", "10"}, {zeta, 9, "hit@5", "0.9 set aaaaaaaa"},
 	} {
 		ledger.WriteString(days(row.ago) + "\t" + row.dir + "\t" + strings.TrimSuffix(starLine(row.name, row.v, "up", days(row.ago)), "\n") + "\n")
 	}
@@ -80,6 +84,7 @@ func TestScenarioHealthReadings(t *testing.T) {
 		"dk/gamma: North Star: not read: dk minutes per closed bead (no reader); no reading from 7 days before to compare with yet.",
 		"dk/delta: North Star: every reading holds.",
 		"dk/epsilon: North Star: no reading from 7 days before to compare with yet.",
+		"dk/zeta: North Star: every reading holds.",
 		"dk/nomake: North Star not read: no make northstar-readings.",
 	}
 	health := func(args ...string) string {
@@ -106,7 +111,7 @@ func TestScenarioHealthReadings(t *testing.T) {
 			rows[strings.TrimPrefix(l[1], root+"/dk/")]++
 		}
 	}
-	if rows["alpha"] != 3 || rows["beta"] != 2 || rows["gamma"] != 2 || rows["delta"] != 2 || rows["epsilon"] != 1 || rows["nomake"] != 0 {
+	if rows["alpha"] != 3 || rows["beta"] != 2 || rows["gamma"] != 2 || rows["delta"] != 2 || rows["epsilon"] != 1 || rows["zeta"] != 2 || rows["nomake"] != 0 {
 		t.Errorf("today's ledger rows by repo: %v", rows)
 	}
 	if got, _ := os.ReadFile(ledgerPath); !strings.HasPrefix(string(got), ledger.String()) {

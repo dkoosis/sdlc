@@ -345,8 +345,12 @@ func (h Health) settle(ctx context.Context, dir string, bets []bet, i int, now, 
 		read, ok = figure(m.value)
 		ok = ok && today.Sub(readOn) <= staleReading
 	}
+	why, unread := b.measure+" is not read", "was not read"
+	if ok && !sameSet(b.live, m.value) { // a move across question sets is the bench's
+		ok, unread = false, "was read only on other questions than at the merge"
+		why = b.measure + " " + unread
+	}
 	if !ok {
-		why := b.measure + " is not read"
 		if found {
 			if v, cut := strings.CutPrefix(m.value, "not read: "); cut {
 				why += ": " + strings.TrimSuffix(v, ".")
@@ -358,8 +362,8 @@ func (h Health) settle(ctx context.Context, dir string, bets []bet, i int, now, 
 		if h.DryRun {
 			return fmt.Sprintf("North Star: would settle the bet on %s as not read.", b.pr)
 		}
-		text := fmt.Sprintf(head, betNotRead) + fmt.Sprintf("%s was not read in the %d days past %s, so nothing is reverted.", b.measure, betGrace, b.check)
-		return h.settled(ctx, dir, bets, i, betNotRead, text, "", fmt.Sprintf("not read: %s was not read in the %d days past %s", b.measure, betGrace, b.check))
+		text := fmt.Sprintf(head, betNotRead) + fmt.Sprintf("%s %s in the %d days past %s, so nothing is reverted.", b.measure, unread, betGrace, b.check)
+		return h.settled(ctx, dir, bets, i, betNotRead, text, "", fmt.Sprintf("not read: %s %s in the %d days past %s", b.measure, unread, betGrace, b.check))
 	}
 	if r := m; r.direction != b.direction || r.source != b.source {
 		if id, asked := strings.CutPrefix(b.state, betNeedsDK); asked {
@@ -424,6 +428,9 @@ func (h Health) settle(ctx context.Context, dir string, bets []bet, i int, now, 
 			continue
 		case !found || !okV:
 			unchecked = append(unchecked, name+" was not checked: it is not read.")
+			continue
+		case !sameSet(then, o.value):
+			unchecked = append(unchecked, name+" was not checked: its questions changed since the merge.")
 			continue
 		}
 		sw, known := swingOf(earlier, name, o.direction)
