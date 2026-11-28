@@ -70,8 +70,13 @@ happening" runs Status alone.
    reads the relay, so relay nothing. Act on the sweep only when it exits, from its lines and `sdlc status <epic>`. Every bead landed:
    close the epic (step 3). It ended with `time's up`: start it again.
    The sweep itself waits for a PR's CI and checks the epic again after
-   its gaps close. Any other stop: send dk the line that stopped it, as a
-   question that is his (step 4).
+   its gaps close. Any other stop (a PR held for dk, say): file the line
+   that stopped it as a needs-dk bead, under the bead it holds, else under
+   each open bead of the epic it leaves unbuilt, with the options and
+   your recommendation, then send it to dk as a question that is his
+   (step 4). `sdlc health` starts Bruce again
+   only on work that waits on no open needs-dk bead, so each closing
+   question reaches Trixi once.
 2. Status. Run `sdlc status <epic>`, or `sdlc status` for the backlog,
    never the sweep's output file. Answer dk in one line from its first:
    the bead, how long it has run and what it is doing now, as
@@ -97,7 +102,8 @@ happening" runs Status alone.
 4. Report. While the sweep runs, relay each milestone and each status line
    in a session (step 1), not each event.
    Mail Trixi only the closing message below, never a milestone; a hold or
-   stop that ends the sweep is that closing question. Before you
+   stop that ends the sweep is that closing question, filed as a needs-dk
+   bead first (step 1). Before you
    write a message, read the Learned section of your record (`mnemd recall
    --id 7de5f445a99b`, when `mnemd` is on PATH) and follow it. When the sweep ends,
    send dk one of two messages, and each stands alone. Write them in Bruce's voice, dk's
