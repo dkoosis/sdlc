@@ -551,19 +551,19 @@ func TestScenarioBanner(t *testing.T) {
 	// instead; one that cannot be read says nothing (sdlc-jiyn, R59c)
 	job := "! com.mnemd.nightly failing since 2026-11-26: exit 1\n"
 	w.write("state/sdlc/health/jobs.tsv", "com.mnemd.nightly\t2026-11-26\t2026-11-26\texit 1\n")
-	// dk's own line, wider than the banner: the session banner wraps it whole
-	line := "mnemd loops: photos-nightly ran on 2026-11-27 and wrote nothing. Its log says: no photos folder at My Drive/nugbase-artifacts/photos (is Autosync mirroring the phone to Drive? That one is yours to check.) It writes nothing until that folder fills."
-	photos := "! " + line + "\n"
+	// a line far wider than the banner, with no count: the session banner wraps it whole
+	line := "mnemd loops: the sample-nightly job ran last night and wrote nothing. Its log says the input folder it reads from is missing (is the sync that fills it still running? That one is yours to check.) It writes nothing until that folder fills."
+	note := "! " + line + "\n"
 	w.write("state/sdlc/health/notes/mnemd.txt", line+"\n")
 	w.write("state/sdlc/health/notes/pick.txt", "")
-	if got := both(); strings.Count(strings.ReplaceAll(got, "\n  ", " "), job+photos) != 2 || strings.Count(got, "! ") != 4 {
-		t.Errorf("a notes line: want %q whole after %q in both banners, and nothing for an empty file:\n%s", photos, job, got)
+	if got := both(); strings.Count(strings.ReplaceAll(got, "\n  ", " "), job+note) != 2 || strings.Count(got, "! ") != 4 {
+		t.Errorf("a notes line: want %q whole after %q in both banners, and nothing for an empty file:\n%s", note, job, got)
 	}
 	notes := filepath.Join(w.dir, "state", "sdlc", "health", "notes")
 	old := now.Add(-49 * time.Hour)
 	must(t, os.Chtimes(filepath.Join(notes, "mnemd.txt"), old, old))
 	stale := "! mnemd's nightly check last ran on " + old.Format(time.DateOnly) + ", two days ago, so these notes may be out of date. Ask Claude to look into it.\n"
-	if got := both(); strings.Count(got, job+stale) != 2 || strings.Contains(got, "photos-nightly") {
+	if got := both(); strings.Count(got, job+stale) != 2 || strings.Contains(got, "sample-nightly") {
 		t.Errorf("a notes file 2 days old: want %q in place of its lines:\n%s", stale, got)
 	}
 	must(t, os.Chmod(filepath.Join(notes, "mnemd.txt"), 0))
