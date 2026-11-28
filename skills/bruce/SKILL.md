@@ -75,7 +75,8 @@ happening" runs Status alone.
    each other open bead of the epic it leaves unbuilt, a bead that waits
    on the held one among them, with the options and
    your recommendation, then send it to dk as a question that is his
-   (step 4). `sdlc health` starts Bruce again
+   (step 4). Give each copy the same title; when dk answers, close the
+   copies with the one he answered. `sdlc health` starts Bruce again
    only on work that waits on no open needs-dk bead, so each closing
    question reaches Trixi once.
 2. Status. Run `sdlc status <epic>`, or `sdlc status` for the backlog,
