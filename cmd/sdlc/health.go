@@ -442,13 +442,16 @@ func healthWork(ctx context.Context, dir string, dryRun bool) (epic string, work
 	return epic, work, nil
 }
 
-// heldPR is a PR a question names: #12, or a URL's /pull/12.
-var heldPR = regexp.MustCompile(`(?:#|/pull/)(\d+)\b`)
+// heldPR is the PR a closing question holds: the #12 its title opens with,
+// as the sweep's line for a PR does ("#12 its title: left for dk: …"). A PR
+// the question only cites, in its title's rest or its description, is not it.
+var heldPR = regexp.MustCompile(`^#(\d+)\b`)
 
-// endHolds closes each open needs-dk question under a bead of epic that
-// names a PR now merged or closed on GitHub, and every open needs-dk copy
-// with its title under another bead of epic, with "hold ended: PR #n merged" (or closed) as the reason,
-// marking each closed in all. A PR gh cannot read leaves its question open.
+// endHolds closes each open needs-dk question under a bead of epic whose
+// title opens with a PR now merged or closed on GitHub (heldPR), and every
+// open needs-dk copy with its title under another bead of epic, with "hold
+// ended: PR #n merged" (or closed) as the reason, marking each closed in
+// all. A PR gh cannot read leaves its question open.
 func endHolds(ctx context.Context, dir string, all []bead, epic string, dryRun bool) error {
 	under := map[string]bool{}
 	for i := range all {
@@ -463,22 +466,23 @@ func endHolds(ctx context.Context, dir string, all []bead, epic string, dryRun b
 		if !under[q.Parent] || q.Status == statusClosed || !needsDK(*q) {
 			continue
 		}
-		for _, m := range heldPR.FindAllStringSubmatch(q.Title+"\n"+q.Description, -1) {
-			n := m[1]
-			if _, read := states[n]; !read {
-				var p struct {
-					State string `json:"state"`
-				}
-				if raw, err := commandIn(ctx, dir, "gh", "pr", "view", n, "--json", "state"); err == nil && json.Unmarshal([]byte(raw), &p) == nil {
-					states[n] = p.State
-				} else {
-					states[n] = ""
-				}
+		m := heldPR.FindStringSubmatch(q.Title)
+		if m == nil {
+			continue
+		}
+		n := m[1]
+		if _, read := states[n]; !read {
+			var p struct {
+				State string `json:"state"`
 			}
-			if s := states[n]; s == prMerged || s == prClosed {
-				ended[q.Title] = "hold ended: PR #" + n + " " + strings.ToLower(s)
-				break
+			if raw, err := commandIn(ctx, dir, "gh", "pr", "view", n, "--json", "state"); err == nil && json.Unmarshal([]byte(raw), &p) == nil {
+				states[n] = p.State
+			} else {
+				states[n] = ""
 			}
+		}
+		if s := states[n]; s == prMerged || s == prClosed {
+			ended[q.Title] = "hold ended: PR #" + n + " " + strings.ToLower(s)
 		}
 	}
 	for i := range all {
