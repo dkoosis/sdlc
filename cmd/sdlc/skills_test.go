@@ -189,7 +189,7 @@ func TestSkillsCarryBruce(t *testing.T) {
 		step("1. Intake.", "2. Status."):   {"every question that is dk's at once", "--labels needs-dk", "sdlc sweep <epic>", "in the background", "relay each milestone and each status line the watch prints", "and nothing between", "When dk approves a plan on a needs-dk bead, record his words on it", "the approved plan as its acceptance"},
 		step("2. Status.", "3. Close."):    {"sdlc status <epic>", "`sdlc status` for the backlog", "never the sweep's output file", "in one line", "Say nothing of the beads still waiting unless dk asks"},
 		step("3. Close.", "4. Report."):    {"every bead is merged", "its acceptance holds on main", "`sdlc status <epic>` shows no work not on GitHub"},
-		step("4. Report.", "I merged #11"): {"relay each milestone and each status line in a session (step 1), not each event", "Mail Trixi only at a milestone, not at every event", "257f1a518473"},
+		step("4. Report.", "I merged #11"): {"relay each milestone and each status line in a session (step 1), not each event", "Mail Trixi only the closing message below, never a milestone", "257f1a518473"},
 	} {
 		for _, want := range wants {
 			if !strings.Contains(part, want) {
