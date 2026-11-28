@@ -551,11 +551,13 @@ func TestScenarioBanner(t *testing.T) {
 	// instead; one that cannot be read says nothing (sdlc-jiyn, R59c)
 	job := "! com.mnemd.nightly failing since 2026-11-26: exit 1\n"
 	w.write("state/sdlc/health/jobs.tsv", "com.mnemd.nightly\t2026-11-26\t2026-11-26\texit 1\n")
-	photos := "! mnemd loops: photos-nightly ran on 2026-11-27 and wrote nothing.\n"
-	w.write("state/sdlc/health/notes/mnemd.txt", "mnemd loops: photos-nightly ran on 2026-11-27 and wrote nothing.\n")
+	// dk's own line, wider than the banner: the session banner wraps it whole
+	line := "mnemd loops: photos-nightly ran on 2026-11-27 and wrote nothing. Its log says: no photos folder at My Drive/nugbase-artifacts/photos (is Autosync mirroring the phone to Drive? That one is yours to check.) It writes nothing until that folder fills."
+	photos := "! " + line + "\n"
+	w.write("state/sdlc/health/notes/mnemd.txt", line+"\n")
 	w.write("state/sdlc/health/notes/pick.txt", "")
-	if got := both(); strings.Count(got, job+photos) != 2 || strings.Count(got, "! ") != 4 {
-		t.Errorf("a notes line: want %q after %q in both banners, and nothing for an empty file:\n%s", photos, job, got)
+	if got := both(); strings.Count(strings.ReplaceAll(got, "\n  ", " "), job+photos) != 2 || strings.Count(got, "! ") != 4 {
+		t.Errorf("a notes line: want %q whole after %q in both banners, and nothing for an empty file:\n%s", photos, job, got)
 	}
 	notes := filepath.Join(w.dir, "state", "sdlc", "health", "notes")
 	old := now.Add(-49 * time.Hour)
