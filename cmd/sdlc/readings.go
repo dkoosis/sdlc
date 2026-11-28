@@ -277,7 +277,7 @@ func rankLine(now, earlier []ledgerReading, start time.Time) (string, []move) {
 		}
 		a, okA := figure(before.value)
 		b, okB := figure(r.value)
-		if !okA || !okB {
+		if !okA || !okB || !sameSet(before.value, r.value) {
 			continue
 		}
 		compared++

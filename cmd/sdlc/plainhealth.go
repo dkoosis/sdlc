@@ -66,6 +66,14 @@ func plainHealth(dir string, now time.Time) string {
 	return strings.Join(said, " ")
 }
 
+// sameSet is whether two readings' values may be compared: both carry the
+// same set word, or either carries none. A move between two question sets
+// would be the bench's, not the measure's.
+func sameSet(a, b string) bool {
+	x, y := questionSet.FindStringSubmatch(a), questionSet.FindStringSubmatch(b)
+	return x == nil || y == nil || x[1] == y[1]
+}
+
 // plainMeasure is the sentence said for the reading of name in thisRun,
 // with the last run's reading of it up to 14 days before last; "" when
 // thisRun holds no figure for it read within staleReading of its run.
@@ -73,28 +81,24 @@ func plainHealth(dir string, now time.Time) string {
 // would be the bench's, not the measure's. A reading with no set word
 // compares with any.
 func plainMeasure(said, name string, thisRun, earlier []ledgerReading, last time.Time) string {
-	pct := func(rs []ledgerReading, from time.Time) (int, string, bool) {
+	pct := func(rs []ledgerReading, from time.Time) (int, string, bool) { // its percent and value
 		for _, r := range slices.Backward(rs) {
 			read, err := time.Parse(time.DateOnly, r.read)
 			if r.name == name && !r.run.Before(from) && err == nil && r.run.Sub(read) <= staleReading {
 				if v, ok := figure(r.value); ok {
-					var set string
-					if m := questionSet.FindStringSubmatch(r.value); m != nil {
-						set = m[1]
-					}
-					return int(math.Round(v * 100)), set, true
+					return int(math.Round(v * 100)), r.value, true
 				}
 			}
 		}
 		return 0, "", false
 	}
-	now, nowSet, ok := pct(thisRun, last)
+	now, nowValue, ok := pct(thisRun, last)
 	if !ok {
 		return ""
 	}
 	s := fmt.Sprintf(said, now)
-	if then, thenSet, ok := pct(earlier, last.Add(-healthStale)); ok {
-		if nowSet != "" && thenSet != "" && nowSet != thenSet {
+	if then, thenValue, ok := pct(earlier, last.Add(-healthStale)); ok {
+		if !sameSet(nowValue, thenValue) {
 			s += "; the questions changed since the week before, so there is no comparison"
 		} else {
 			s += fmt.Sprintf(", %d%% the week before", then)

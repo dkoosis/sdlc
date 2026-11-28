@@ -104,6 +104,8 @@ func monthlyBody(all []bead, now, earlier []ledgerReading, day, last time.Time) 
 			line += ", no reading a week ago."
 		case !okA || !okB:
 			line += ", was " + before.value + " a week ago."
+		case !sameSet(before.value, r.value):
+			line += ", was " + before.value + " a week ago, on other questions."
 		default:
 			line += ", was " + before.value + " a week ago (" + movedSaid(against(r.direction, a, b)) + ")."
 		}

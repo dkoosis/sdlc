@@ -88,7 +88,8 @@ func readingsSaid(now, earlier []ledgerReading, last time.Time) string {
 }
 
 // moved is r's move since its reading 7 days before the run: better, worse
-// or same against its direction, new with no reading that old, not read when
+// or same against its direction, new with no reading that old on the same
+// question set, not read when
 // it was not read or was read over 14 days before the run.
 func moved(r ledgerReading, earlier []ledgerReading, last time.Time) string {
 	read, err := time.Parse(time.DateOnly, r.read)
@@ -98,7 +99,7 @@ func moved(r ledgerReading, earlier []ledgerReading, last time.Time) string {
 	}
 	before, found := readingBefore(earlier, r.name, last, compareDays)
 	a, okA := figure(before.value)
-	if !found || !okA {
+	if !found || !okA || !sameSet(before.value, r.value) {
 		return "new"
 	}
 	switch m := against(r.direction, a, b); {
