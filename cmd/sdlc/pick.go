@@ -141,8 +141,57 @@ func sweepBead(ctx context.Context, out io.Writer, tried map[string]bool, id str
 	if found {
 		st = epicState(st.me, epic, bs)
 	}
+	// an epic its checker kept open until a date is checked again on it;
+	// a sweep of one id keeps only its own
+	cands := bs.all
+	if id != "" {
+		cands = slices.DeleteFunc(slices.Clone(bs.all), func(b bead) bool { return !in[b.ID] })
+	}
+	tried, kept := keptEpics(ctx, bs.all, cands, prs, tried, time.Now().Format(time.DateOnly))
 	b, ok, skipped = pickBead(st, bs.ready, prs, tried, bs.all)
+	if !ok {
+		skipped = append(skipped, kept...)
+	}
 	return b, ok, skipped, nil
+}
+
+// keptEpics is tried with each epic of cands added that is open, has all
+// its beads in all closed and whose newest kept-open comment names a day
+// after today, and those epics as left, each with its open PR in prs; a
+// comment whose date does not parse keeps none. An epic whose comments bd
+// cannot read is left for this pass, so no check runs before its day.
+func keptEpics(ctx context.Context, all, cands []bead, prs []pr, tried map[string]bool, today string) (map[string]bool, []item) {
+	done := beadsClosed(all)
+	var left []item
+	for k := range cands {
+		e := &cands[k]
+		if e.Type != typeEpic || e.Status == statusClosed || !done[e.ID] || tried[e.ID] {
+			continue
+		}
+		var cs []comment
+		why := ""
+		if err := bdJSON(ctx, &cs, "comments", e.ID); err != nil {
+			why = "its comments not read: " + err.Error()
+		} else if day, _, ok := keptUntil(keptOpen(cs, time.Time{})); ok && day > today {
+			why = "kept open until " + day
+		}
+		if why == "" {
+			continue
+		}
+		if len(left) == 0 {
+			tried = maps.Clone(tried)
+			if tried == nil {
+				tried = map[string]bool{}
+			}
+		}
+		tried[e.ID] = true
+		d := item{Kind: kindBead, ID: e.ID, Title: e.Title, Outcome: "left", Why: why}
+		if p := prFor(prs, e.ID); p != nil {
+			d.Why, d.PR = why+"; in PR "+p.ref(), localPR(p)
+		}
+		left = append(left, d)
+	}
+	return tried, left
 }
 
 // scope is every bead and those a sweep of id works on (inScope), or bd's
@@ -316,7 +365,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 		case b.Type == typeEpic:
 			why = "an epic; its beads are the work"
 		}
-		skipped = append(skipped, item{Kind: "bead", ID: b.ID, Title: b.Title, Outcome: "left", Why: why, PR: num})
+		skipped = append(skipped, item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: "left", Why: why, PR: num})
 	}
 	return bead{}, false, skipped
 }

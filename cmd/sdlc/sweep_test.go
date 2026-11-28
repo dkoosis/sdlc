@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -165,5 +166,35 @@ func TestFixLeavesHeldWorktree(t *testing.T) {
 	defer func() { _ = held.Close() }()
 	if got := (Sweep{}).fix(t.Context(), io.Discard, pr{Number: 5, Branch: "feat"}); got != "another sweep is working on its branch" {
 		t.Errorf("fix got %q", got)
+	}
+}
+
+// What a check decided, read from bd after it: an epic its checker kept
+// open with a dated comment is still open, and ok; a comment whose date
+// does not parse is a check that did nothing (sdlc-qbyb).
+func TestCheckSaid(t *testing.T) {
+	const why = "the learn pass has not run since the epic merged. The check runs again on 2026-11-29, when the pass is next due."
+	open := []bead{{ID: "mn-qsn7", Type: typeEpic, Status: "open"}, {ID: "mn-qsn7.1", Parent: "mn-qsn7", Status: statusClosed}}
+	closed := []bead{{ID: "mn-qsn7", Type: typeEpic, Status: statusClosed}}
+	gap := append(slices.Clone(open), bead{ID: "mn-qsn7.2", Parent: "mn-qsn7", Status: "open"})
+	for name, c := range map[string]struct {
+		all  []bead
+		kept string
+		said string
+		ok   bool
+	}{
+		"kept open":      {open, "kept open until 2026-11-29: " + why, "still open: " + why, true},
+		"date unparsed":  {open, "kept open until soon: " + why, "checked, but neither closed nor filed a bead, see ", false},
+		"no date at all": {open, "kept open until the pass runs", "checked, but neither closed nor filed a bead, see ", false},
+		"nothing":        {open, "", "checked, but neither closed nor filed a bead, see ", false},
+		"closed":         {closed, "", "closed", true},
+		"gap filed":      {gap, "", "gaps filed: mn-qsn7.2", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			said, ok := checkSaid("mn-qsn7", c.all, c.kept)
+			if !strings.HasPrefix(said, c.said) || ok != c.ok {
+				t.Errorf("got %q, %v; want %q, %v", said, ok, c.said, c.ok)
+			}
+		})
 	}
 }
