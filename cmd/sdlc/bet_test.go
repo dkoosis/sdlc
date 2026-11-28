@@ -161,14 +161,22 @@ func TestScenarioHealthSettlesBet(t *testing.T) {
 		row, _ := os.ReadFile(bets)
 		w.write("state/sdlc/health/bets.tsv", strings.Replace(string(row), "\tgit\t0.66\t", "\tgit\t0.66 set aaaaaaaa\t", 1))
 		out := health()
-		if want := "dk/app: North Star: bet on #1052 not settled: offer precision was read on other questions than at the merge.\n"; !strings.Contains(out, want) {
+		if want := "dk/app: North Star: bet on #1052 not settled: offer precision was read only on other questions than at the merge.\n"; !strings.Contains(out, want) {
 			t.Errorf("no line %q:\n%s", want, out)
 		}
 		if c := epicComments(t, w, app, epic); len(c) != 0 {
 			t.Errorf("a bet was settled across a change of questions: %q", c)
 		}
-		if row, _ := os.ReadFile(bets); !strings.Contains(string(row), "\topen") || len(revertBeads(t, w, app)) != 0 {
+		row, _ = os.ReadFile(bets)
+		if !strings.Contains(string(row), "\topen") || len(revertBeads(t, w, app)) != 0 {
 			t.Errorf("the row:\n%s", row)
+		}
+		// past its grace days with no reading on the same questions: not read, and said so
+		w.write("state/sdlc/health/bets.tsv", strings.Replace(string(row), "\t"+days(0)+"\t", "\t"+days(20)+"\t", 1))
+		health()
+		want := head + "not read. #1052 shipped " + shipped + ". offer precision was read only on other questions than at the merge in the 14 days past " + days(20) + ", so nothing is reverted."
+		if c := epicComments(t, w, app, epic); len(c) != 1 || c[0] != want || len(revertBeads(t, w, app)) != 0 {
+			t.Errorf("the epic's comments: %q\nwant %q", c, want)
 		}
 	})
 	t.Run("direction changed", func(t *testing.T) {
