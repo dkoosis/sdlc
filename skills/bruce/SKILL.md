@@ -76,7 +76,10 @@ happening" runs Status alone.
    on the held one among them, with the options and
    your recommendation, then send it to dk as a question that is his
    (step 4). Give each copy the same title; when dk answers, close the
-   copies with the one he answered. `sdlc health` starts Bruce again
+   copies with the one he answered. When the hold ends without his
+   answer (the held PR merged or closed on GitHub), close the question
+   and every copy, `bd close <bead> --reason "hold ended: <how>"`; each
+   time you start, close those first. `sdlc health` starts Bruce again
    only on work that waits on no open needs-dk bead, so each closing
    question reaches Trixi once.
 2. Status. Run `sdlc status <epic>`, or `sdlc status` for the backlog,
