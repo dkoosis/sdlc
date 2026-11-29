@@ -307,7 +307,7 @@ func TestHealthDue(t *testing.T) {
 		started = nil
 		h := Health{Due: true, Tournaments: []string{"/r/mnemd", "/r/sdlc"},
 			clock: func() time.Time { return time.Date(2026, 11, day, hour, minute, 0, 0, time.Local) },
-			spawn: func(args []string, log string) error {
+			spawn: func(_ string, args []string, log string) error {
 				started = append(started, strings.TrimSpace(strings.Join(args, " ")+" > "+filepath.Base(log)))
 				return nil
 			}}
@@ -389,4 +389,29 @@ func TestScenarioHealthLoopsFollowUp(t *testing.T) {
 	if err != nil || len(*stopped) != 0 || out.Len() != 0 || res.running != 0 {
 		t.Errorf("a loop that ended itself: stopped %v, said %q, %+v (%v)", *stopped, out.String(), res, err)
 	}
+}
+
+// TestHealthDueRunCrashes: a run --due started that dies, by a kill here,
+// is the job's failure the job check reads, though launchd saw only the
+// 15-minute job exit 0.
+func TestHealthDueRunCrashes(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	exe := filepath.Join(t.TempDir(), "sdlc")
+	must(t, os.WriteFile(exe, []byte("#!/bin/sh\necho \"ran $*\"\nkill -9 $$\n"), 0o755))
+	must(t, spawnRun(exe, "nightly", []string{"--tournaments", "/r/sdlc"}, scheduledLog("nightly")))
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if f := loggedFailures(time.Now()); strings.Contains(f["com.dk.sdlc-health"].why, "nightly: ") {
+			if want := "the nightly run failed: exit 137"; !strings.Contains(f["com.dk.sdlc-health"].why, want) {
+				t.Errorf("logged %q, want %q", f["com.dk.sdlc-health"].why, want)
+			}
+			if out, _ := os.ReadFile(scheduledLog("nightly")); !strings.Contains(string(out), "ran health --tournaments /r/sdlc") {
+				t.Errorf("the run's log holds %q", out)
+			}
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Error("a killed run logged no failure")
 }

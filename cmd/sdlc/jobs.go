@@ -27,9 +27,11 @@ var jobPrefixes = []string{"com.dk.", "com.mnemd.", "com.trixi.", "com.pick."}
 
 // jobFailMarks is the text a job's own logged run holds when it failed,
 // whatever its exit code.
-var jobFailMarks = []string{"did not answer", weeklyFailed}
+var jobFailMarks = []string{"did not answer", " run failed: "}
 
-// weeklyFailed starts the health log line of a weekly run that failed.
+// weeklyFailed starts the health log line of a weekly run that returned an
+// error; spawnHealth logs "the <run> run failed: exit <code>" for any run
+// that exits non-zero.
 const weeklyFailed = "the weekly run failed: "
 
 // jobGrace is how late past its period a job may fire and still be on time:
@@ -229,14 +231,14 @@ type loggedFailure struct{ why, date string }
 // it succeeds with no tournament due.
 func loggedFailures(now time.Time) map[string]loggedFailure {
 	date, failed := map[string]string{}, map[string]loggedFailure{}
-	from := map[string]string{"nightly": now.Format(time.DateOnly)}
+	from := map[string]string{nightlyRun: now.Format(time.DateOnly)}
 	for _, l := range readLines(healthLogFile()) {
 		if len(l) != 3 {
 			continue
 		}
-		run, said := "weekly", l[2]
+		run, said := weeklyRun, l[2]
 		if s, ok := strings.CutPrefix(said, nightlyLine); ok {
-			run, said = "nightly", s
+			run, said = nightlyRun, s
 		}
 		if l[0] < from[run] {
 			continue
@@ -251,7 +253,7 @@ func loggedFailures(now time.Time) map[string]loggedFailure {
 			}
 		}
 	}
-	w, n := failed["weekly"], failed["nightly"]
+	w, n := failed[weeklyRun], failed[nightlyRun]
 	switch {
 	case w.why != "" && n.why != "":
 		return map[string]loggedFailure{sdlcJob: {w.why + "; nightly: " + n.why, w.date}}

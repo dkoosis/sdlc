@@ -42,16 +42,25 @@ func (s runClock) last(now time.Time) time.Time {
 	return time.Time{}
 }
 
-// spawner starts sdlc health with args, apart from this run, its output appended to log.
-type spawner func(args []string, log string) error
+// spawner starts sdlc health with args as the run key, apart from this
+// run, its output appended to log.
+type spawner func(key string, args []string, log string) error
 
 // spawnHealth starts sdlc health in a session of its own, so it outlives
-// the 15-minute job, which launchd does not fire again while it runs.
-func spawnHealth(args []string, log string) error {
+// the 15-minute job, which launchd does not fire again while it runs. A
+// shell waits on it and logs a run that exits non-zero, by a panic or a
+// kill too, in the health log, where the job check reads it: launchd sees
+// only the 15-minute job's exit.
+func spawnHealth(key string, args []string, log string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
+	return spawnRun(exe, key, args, log)
+}
+
+// spawnRun is spawnHealth with exe as sdlc, so a test can run a crash.
+func spawnRun(exe, key string, args []string, log string) error {
 	if err := os.MkdirAll(filepath.Dir(log), 0o755); err != nil {
 		return err
 	}
@@ -60,7 +69,13 @@ func spawnHealth(args []string, log string) error {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	cmd := exec.CommandContext(context.Background(), exe, append([]string{"health"}, args...)...) // no context ends it: it outlives this run
+	prefix := ""
+	if key == nightlyRun {
+		prefix = nightlyLine
+	}
+	const wait = `"$@"; c=$?; [ "$c" -eq 0 ] || printf '%s\t%s\t%sthe %s run failed: exit %s\n' "$D" "$R" "$P" "$K" "$c" >>"$L"; exit "$c"`
+	cmd := exec.CommandContext(context.Background(), "/bin/sh", append([]string{"-c", wait, "sh", exe, "health"}, args...)...) //nolint:gosec // this binary and its own flags; no context ends it: it outlives this run
+	cmd.Env = append(os.Environ(), "D="+time.Now().Format(time.DateOnly), "R="+realDir(stateDir()), "P="+prefix, "K="+key, "L="+healthLogFile())
 	cmd.Stdout, cmd.Stderr = f, f
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
@@ -84,8 +99,8 @@ func (h Health) scheduled(out io.Writer, now time.Time, spawn spawner) error {
 		key  string
 		at   runClock
 		args []string
-	}{{"weekly", weeklyAt, nil}, {"nightly", nightlyAt, tournamentArgs(h.Tournaments)}} {
-		if len(r.args) == 0 && r.key == "nightly" {
+	}{{weeklyRun, weeklyAt, nil}, {nightlyRun, nightlyAt, tournamentArgs(h.Tournaments)}} {
+		if len(r.args) == 0 && r.key == nightlyRun {
 			continue // no repo named
 		}
 		started, _ := stateAt(state, "scheduled", r.key)
@@ -105,7 +120,7 @@ func (h Health) scheduled(out io.Writer, now time.Time, spawn spawner) error {
 		if started.IsZero() {
 			continue
 		}
-		if err := spawn(r.args, scheduledLog(r.key)); err != nil {
+		if err := spawn(r.key, r.args, scheduledLog(r.key)); err != nil {
 			errs = append(errs, fmt.Errorf("the %s run did not start: %w", r.key, err))
 			continue
 		}
@@ -121,3 +136,9 @@ func tournamentArgs(repos []string) []string {
 	}
 	return args
 }
+
+// The runs --due starts, by their keys in the state file and their logs' names.
+const (
+	weeklyRun  = "weekly"
+	nightlyRun = "nightly"
+)
