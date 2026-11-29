@@ -42,6 +42,7 @@ type CLI struct {
 	CostBench   CostBench        `cmd:"" name:"cost-bench" help:"Score the builder setup in the folder STATE names, else this one, on the cost test bench: rebuild four closed beads, each in a scratch copy at its PR's parent, with the setup's skills and hooks, and print the dollars spent over the beads whose merged PR's tests pass, lower being better; HELD=1 scores the held-back four, CASES_PATH=1 and HELD_PATH=1 print where they live, --add swaps in the newest beads that qualify."`
 	ReworkBench ReworkBench      `cmd:"" name:"rework-bench" help:"Score the review setup in the folder STATE names, else this one, on the rework test bench: replay past PRs with a known escape through its pre-push review and print the share of escapes its findings miss, plus 0.02 a finding beyond three a case, lower being better; HELD=1 scores the held-back cases, CASES_PATH=1 and HELD_PATH=1 print where they live, --add adds new ones."`
 	Delegate    Delegate         `cmd:"" hidden:"" help:"As --hook delegate, before each tool call: tell a Fable lead with eight tool calls this turn and no Agent call to hand the rest to a background agent."`
+	Wip         Wip              `cmd:"" hidden:"" help:"As --hook wip, each time a turn ends: save a worktree's uncommitted files to refs/wip/<branch>, changing nothing else."`
 	Version     kong.VersionFlag `help:"Print the version and exit."`
 	Hook        bool             `help:"Print the report as SessionStart hook JSON."`
 	Outcomes    bool             `help:"Print whether changes hold, review is worth its cost and dk's attention is spent well: rework on the last 50 merged PRs, each reviewer's findings and escapes, and each North Star measure over the last 30 days beside its value about 30 days before."`
@@ -89,6 +90,8 @@ func main() {
 		os.Exit(cli.ReworkBench.run(ctx, out))
 	case "delegate":
 		_ = cli.Delegate.run(os.Stdin, out) // a hook that never blocks a call: a failed write exits 0 too
+	case "wip":
+		cli.Wip.run(ctx, os.Stdin) // a Stop hook that never fails a turn: it prints nothing and exits 0
 	default:
 		err = run(ctx, cli, out)
 	}

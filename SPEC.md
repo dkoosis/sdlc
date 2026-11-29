@@ -436,6 +436,14 @@ So that: "dk's attention": a job that ran and did nothing reaches dk where he al
 
 So that: "cost": routine chores run on Sonnet or opus, not on Fable, where the prose rule alone did not hold.
 
+**R75.** Each time a turn ends, `sdlc --hook wip` (a Stop hook in `hooks/hooks.json`, 5-second timeout) MUST save the uncommitted files of the worktree it runs in, untracked ones too, to `refs/wip/<branch>`, when that worktree is in `.claude/worktrees/` of its main checkout and on a branch (source: Claude recommended "Work in progress cannot be lost"; dk approved filing it, 2026-11-28; sdlc-6z12.4):
+
+- It works locally, with no network, and pushes `refs/wip` nowhere. It saves the index too, so a staged version that differs from the worktree's is kept. A save whose files and index match the last save adds none; a new one has the last as a parent, and a save made meanwhile is never overwritten.
+- It leaves the worktree's files and index as it found them. A save that fails (a nested repo, an unmerged index, a ref it cannot update, a folder that is no repo) changes nothing. It prints nothing and exits 0.
+- A save does not keep a worktree, or a `*-wt*` clone, from `sdlc health`'s clutter check: only files not on GitHub do.
+
+So that: "dk's attention": a session that dies loses nothing, and no one rebuilds lost work.
+
 **R61.** A repo that runs sdlc SHOULD answer `make northstar-readings` with one tab-separated line a reading, seven fields: the measure's short name; its value, one number, or `not read: <why>`; its direction (up, down or flat); the date read; its source; its evidence, a command or file that prints the failures behind the value; and its test bench, a command, else empty. Lines for a loop or a leading reading take the same form (R62). Run in a worktree of the repo, the test bench command prints one number on its last line, the worktree's score on the open cases, and with `HELD=1` its score on the cases held back; with `HELD_PATH=1` it prints the held-back cases' path, with `CASES_PATH=1` the open cases' path, and with `BENCH_PATHS=1` each path its command, scorer and cases live in (R64, R66). On each run that scores, health names a file in `BENCH_SPENT`; a test bench that spends model dollars adds to it the dollars the run spent, each as it is paid, so a run stopped at its limit has said what it cost (R63). sdlc's own target runs `bin/sdlc --outcomes --readings`, one line for each measure `--outcomes` reads (epic sdlc-h97f) (source: mine; the bead sdlc-h97f.2; `BENCH_SPENT`: dk's ruling that what a bench spends counts under the week's tournament dollars; the bead sdlc-26zq).
 
 So that: "dk's attention": one command tells any reader where a repo's North Star stands and how a change to it is scored.

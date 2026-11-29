@@ -189,8 +189,8 @@ func TestTidySavesWorkOfDoneWorktrees(t *testing.T) {
 	if got := git(work, "show", "refs/wip/merged:wip.txt"); got != "again" {
 		t.Errorf("refs/wip/merged:wip.txt = %q, want again", got)
 	}
-	if got := git(work, "show", "refs/wip/merged^2:wip.txt"); got != "merged" {
-		t.Errorf("refs/wip/merged^2:wip.txt = %q, want the first save, merged", got)
+	if got := git(work, "show", "refs/wip/merged^3:wip.txt"); got != "merged" {
+		t.Errorf("refs/wip/merged^3:wip.txt = %q, want the first save, merged", got)
 	}
 }
 
