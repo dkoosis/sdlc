@@ -105,18 +105,28 @@ func TestPickBeadEpicHeldBy(t *testing.T) {
 		child bead
 		why   string
 		tried map[string]bool
+		me    string
 	}{
-		{bead{ID: "q.14", Parent: "q", Status: "deferred", DeferUntil: "2026-11-30T12:00:00"}, "nothing to build: q.14 deferred to 2026-11-30", nil},
-		{bead{ID: "q.11", Parent: "q", Status: "in_progress", Assignee: me, LeaseUntil: expired}, "nothing to build: q.11 claimed by " + me + " (lease expired 15h ago)", nil},
-		{bead{ID: "q.1", Parent: "q", Status: "open"}, "nothing to build: q.1 tried this sweep, not built", map[string]bool{"q.1": true}},
-		{bead{ID: "q.2", Parent: "q", Status: "in_progress", Assignee: "dk"}, "nothing to build: q.2 claimed by dk", map[string]bool{"q.2": true}},
+		{bead{ID: "q.14", Parent: "q", Status: "deferred", DeferUntil: "2026-11-30T12:00:00"}, "nothing to build: q.14 deferred to 2026-11-30", nil, ""},
+		{bead{ID: "q.11", Parent: "q", Status: "in_progress", Assignee: me, LeaseUntil: expired}, "nothing to build: q.11 claimed by " + me + " (lease expired 15h ago)", nil, ""},
+		{bead{ID: "q.1", Parent: "q", Status: "open"}, "nothing to build: q.1 tried this sweep, not built", map[string]bool{"q.1": true}, ""},
+		{bead{ID: "q.2", Parent: "q", Status: "in_progress", Assignee: "dk"}, "nothing to build: q.2 claimed by dk", map[string]bool{"q.2": true}, ""},
+		{bead{ID: "q.3", Parent: "q", Status: "in_progress", Assignee: me}, "nothing to build: q.3 tried this sweep, not built", map[string]bool{"q.3": true}, me},
 	} {
 		e := bead{ID: "q", Title: "goal", Type: "epic", Status: "open"}
-		_, ok, skipped := pickBead(state{}, []bead{e}, nil, c.tried, []bead{e, c.child})
+		_, ok, skipped := pickBead(state{me: c.me}, []bead{e}, nil, c.tried, []bead{e, c.child})
 		want := []item{{Kind: "bead", ID: "q", Title: "goal", Outcome: "left", Why: c.why}}
 		if ok || !slices.Equal(skipped, want) {
 			t.Errorf("got %v %+v, want %+v", ok, skipped, want)
 		}
+	}
+	// A ready child that waits only on its sibling's PR names that sibling.
+	e := bead{ID: "q", Title: "goal", Type: "epic", Status: "open"}
+	q1, q2 := bead{ID: "q.1", Parent: "q", Status: "open"}, bead{ID: "q.2", Parent: "q", Status: "open"}
+	_, ok, skipped := pickBead(state{}, []bead{e}, []pr{{Number: 9, Title: "q.1 done"}}, nil, []bead{e, q1, q2})
+	want := []item{{Kind: "bead", ID: "q", Title: "goal", Outcome: "left", Why: "nothing to build: q.1 in PR #9; q.2 waits on q.1"}}
+	if ok || !slices.Equal(skipped, want) {
+		t.Errorf("got %v %+v, want %+v", ok, skipped, want)
 	}
 }
 

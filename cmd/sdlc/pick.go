@@ -357,7 +357,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 			return "in PR " + bp.ref(), localPR(bp)
 		case needsDK(b):
 			return "waits on dk", 0
-		case b.Status == statusInProgress && b.Assignee != "" && (st.heldElsewhere(b) || inEpic):
+		case b.Status == statusInProgress && b.Assignee != "" && (st.heldElsewhere(b) || inEpic && (!tried[b.ID] || b.Assignee != st.me)):
 			return "claimed by " + b.Assignee + lease(b.LeaseUntil, time.Now()), 0
 		case tried[b.ID]:
 			return "tried this sweep, not built", 0
@@ -367,6 +367,8 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 			return "stopped twice; build it in a session", 0
 		case sib != "" && !inEpic:
 			return sib, sibPR
+		case sib != "":
+			return "waits on " + busy[epic[b.ID]].id, 0
 		case b.Status == statusDeferred && b.DeferUntil != "":
 			return "deferred to " + deferDate(b.DeferUntil), 0
 		case b.Status == statusDeferred:
