@@ -208,3 +208,10 @@ func startName(ctx context.Context, b bead) string {
 	name, _ := roundName(ctx, b)
 	return name
 }
+
+// sdlc start is one of the commands; its place orders --help.
+var _ = addCommand(20, "start", "Start work on a bead: print it, claim it and make its branch from origin/main, named <bead>-<up to four words of its title>, in the worktree .claude/worktrees/<branch>, without changing the main checkout's branch. Refuses, changing nothing, with uncommitted changes, a closed bead or one another has claimed.", func() cmd { return &Start{} })
+
+func (s Start) do(ctx context.Context, e env) int {
+	return fail(e, s.run(ctx, e.out))
+}

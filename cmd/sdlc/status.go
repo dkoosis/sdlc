@@ -344,3 +344,10 @@ func proposals(ctx context.Context, all []bead) []string {
 	}
 	return lines
 }
+
+// sdlc status is one of the commands; its place orders --help.
+var _ = addCommand(70, "status", "Say where an epic stands, changing nothing: each bead's state and why, its work not on GitHub, and what its runs cost. With no id, where the repo stands: the running sweep's bead and step, the beads still to build and the open PRs.", func() cmd { return &Status{} })
+
+func (s Status) do(ctx context.Context, e env) int {
+	return fail(e, s.run(ctx, e.out))
+}

@@ -1,0 +1,128 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+func decode(raw string, v any) error {
+	if err := json.Unmarshal([]byte(raw), v); err != nil {
+		return fmt.Errorf("json: %w", err)
+	}
+	return nil
+}
+
+// readJSON decodes the JSON file at path into v.
+func readJSON(path string, v any) error {
+	data, err := os.ReadFile(path) //nolint:gosec // path is the caller's own file, named on dk's command line or built by sdlc
+	if err != nil {
+		return err
+	}
+	return decode(string(data), v)
+}
+
+// ghJSON runs a gh command and decodes its output into v.
+func ghJSON(ctx context.Context, v any, args ...string) error {
+	raw, err := command(ctx, "gh", args...)
+	if err != nil {
+		return err
+	}
+	return decode(raw, v)
+}
+
+// command runs a program and returns its trimmed output. Once ctx ends, it
+// waits at most a second for the program's children to let go of its output.
+func command(ctx context.Context, name string, args ...string) (string, error) {
+	return commandIn(ctx, "", name, args...)
+}
+
+// commandIn is command run in dir; "" is this directory.
+func commandIn(ctx context.Context, dir, name string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, name, args...) // #nosec G702 -- callers name fixed programs (git, bd, gh); args go as argv, never to a shell
+	cmd.Dir, cmd.WaitDelay = dir, time.Second
+	out, err := cmd.Output()
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && len(exit.Stderr) > 0 {
+			return "", fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(exit.Stderr)))
+		}
+		return "", fmt.Errorf("%s %s: %w", name, strings.Join(args, " "), err)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// makeLine is make's own error line, "make: ***" or a sub-make's "make[1]: ***".
+var makeLine = regexp.MustCompile(`^\w*make(\[\d+\])?: `)
+
+// exitWhy is err's text, with the last line of the stderr of the command that
+// failed, make's own "make: ***" line aside: a log that says only "exit
+// status 2" cannot be diagnosed.
+func exitWhy(err error) string {
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		for _, l := range slices.Backward(strings.Split(string(exit.Stderr), "\n")) {
+			if l = strings.TrimSpace(l); l != "" && !makeLine.MatchString(l) {
+				return err.Error() + ": " + l
+			}
+		}
+	}
+	return err.Error()
+}
+
+// repoRoot is the top of the checkout the command runs in.
+func repoRoot(ctx context.Context) (string, error) {
+	return command(ctx, "git", "rev-parse", "--show-toplevel")
+}
+
+// commonDir is the checkout's shared .git directory, the same from every
+// worktree.
+func commonDir(ctx context.Context) (string, error) {
+	return command(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+}
+
+// oneLine is s with each run of whitespace, newlines too, as one space.
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+func write(out io.Writer, s string) error {
+	if _, err := io.WriteString(out, s); err != nil {
+		return fmt.Errorf("write: %w", err)
+	}
+	return nil
+}
+
+// frontmatter is the key: value lines between a note's opening --- lines,
+// quotes trimmed; empty when the note is missing or has none.
+func frontmatter(path string) map[string]string {
+	fm := map[string]string{}
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return fm
+	}
+	rest, ok := strings.CutPrefix(string(src), "---\n")
+	if !ok {
+		return fm
+	}
+	for line := range strings.Lines(rest) {
+		line = strings.TrimSpace(line)
+		if line == "---" {
+			break
+		}
+		if k, v, ok := strings.Cut(line, ":"); ok {
+			fm[k] = strings.Trim(strings.TrimSpace(v), `'"`)
+		}
+	}
+	return fm
+}

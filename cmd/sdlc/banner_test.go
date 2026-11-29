@@ -162,7 +162,7 @@ func TestHookWithoutBeads(t *testing.T) {
 			}
 		}
 		var out strings.Builder
-		err := run(t.Context(), CLI{Hook: true}, &out)
+		err := runReport(t.Context(), CLI{Hook: true}, &out)
 		got := out.String()
 		if err != nil || got != "" {
 			t.Errorf("git=%v: run = %v, printed %q; want nothing", git, err, got)

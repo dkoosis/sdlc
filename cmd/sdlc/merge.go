@@ -579,3 +579,10 @@ func closes(body string) []string {
 	}
 	return ids
 }
+
+// sdlc merge is one of the commands; its place orders --help.
+var _ = addCommand(30, "merge", "Merge a PR that is green and answered.", func() cmd { return &Merge{} })
+
+func (m Merge) do(ctx context.Context, e env) int {
+	return fail(e, m.run(ctx, e.out))
+}

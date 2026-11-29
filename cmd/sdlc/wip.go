@@ -156,3 +156,11 @@ func saveWIP(ctx context.Context, wt, branch string) error {
 	_, err = git("update-ref", ref, sha, prev) // prev is "" when there was none: the ref must not exist yet
 	return err
 }
+
+// sdlc wip is one of the commands; its place orders --help.
+var _ = addCommand(140, "wip", "As --hook wip, each time a turn ends: save a worktree's uncommitted files to refs/wip/<branch>, changing nothing else.", func() cmd { return &Wip{} }, `hidden:""`)
+
+func (w Wip) do(ctx context.Context, e env) int {
+	w.run(ctx, e.in) // a Stop hook that never fails a turn: it prints nothing and exits 0
+	return 0
+}
