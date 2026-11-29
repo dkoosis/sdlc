@@ -71,10 +71,12 @@ func TestWipHookSavesWorktree(t *testing.T) {
 	writeFile(t, wt+"/new.txt", "new\n")
 	writeFile(t, wt+"/s.txt", "staged\n")
 	gitIn(t, wt, "add", "s.txt")
+	writeFile(t, wt+"/later.txt", "later\n")
+	gitIn(t, wt, "add", "-N", "later.txt") // intent to add: in the index, with no blob
 	before := gitIn(t, wt, "status", "--porcelain")
 	wipHook(t, wt+"/.") // the hook's cwd may be any folder of the worktree
 	stat := gitIn(t, wt, "show", "--stat", "--format=", "refs/wip/b")
-	for _, f := range []string{"a.txt", "new.txt", "s.txt"} {
+	for _, f := range []string{"a.txt", "new.txt", "s.txt", "later.txt"} {
 		if !strings.Contains(stat, f) {
 			t.Errorf("git show --stat refs/wip/b = %q, want %s in it", stat, f)
 		}
@@ -142,43 +144,49 @@ func TestWipHookFailsSafe(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name  string
-		setup func(t *testing.T, repo, wt string)
+		setup func(t *testing.T, repo, wt string) string // the turn's cwd
 	}{
-		{"nested repo", func(t *testing.T, _, wt string) {
+		{"nested repo", func(t *testing.T, _, wt string) string {
 			t.Helper()
 			gitIn(t, wt, "init", "-q", "sub")
 			gitIn(t, wt+"/sub", "commit", "-q", "--allow-empty", "-m", "sub")
 			writeFile(t, wt+"/a.txt", "changed\n")
+			return wt
 		}},
-		{"git write-tree fails", func(t *testing.T, repo, wt string) {
+		{"git write-tree fails", func(t *testing.T, repo, wt string) string {
 			t.Helper()
-			// an unmerged index has no tree to write
-			writeFile(t, wt+"/a.txt", "theirs\n")
-			gitIn(t, wt, "commit", "-q", "-am", "b's a")
-			writeFile(t, repo+"/a.txt", "ours\n")
-			gitIn(t, repo, "commit", "-q", "-am", "main's a")
-			if _, err := command(t.Context(), "git", "-C", wt, "-c", "user.email=a@b", "-c", "user.name=a", "merge", "-q", "main"); err == nil {
-				t.Fatal("the merge did not conflict")
-			}
-			writeFile(t, wt+"/new.txt", "new\n")
+			// a deletion needs no new blob, only a new tree, which the
+			// read-only object store refuses
+			writeFile(t, wt+"/s.txt", "s\n")
+			gitIn(t, wt, "add", "s.txt")
+			gitIn(t, wt, "commit", "-q", "-m", "s")
+			must(t, os.Remove(wt+"/s.txt"))
+			chmodAll(t, repo+"/.git/objects", 0o555)
+			return wt
 		}},
-		{"ref update fails", func(t *testing.T, repo, wt string) {
+		{"ref update fails", func(t *testing.T, repo, wt string) string {
 			t.Helper()
 			writeFile(t, wt+"/a.txt", "changed\n")
 			wipHook(t, wt)
 			writeFile(t, wt+"/a.txt", "changed again\n")
 			writeFile(t, wt+"/new.txt", "new\n")
 			writeFile(t, repo+"/.git/refs/wip/b.lock", "") // another update holds the ref
+			return wt
+		}},
+		{"cwd not a repo", func(t *testing.T, _, wt string) string {
+			t.Helper()
+			writeFile(t, wt+"/a.txt", "changed\n")
+			return t.TempDir()
 		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			repo, wt := wipRepo(t)
-			tt.setup(t, repo, wt)
+			cwd := tt.setup(t, repo, wt)
 			a, _ := os.ReadFile(wt + "/a.txt")
 			before := wipState(t, wt)
-			wipHook(t, wt)
+			wipHook(t, cwd)
 			if after := wipState(t, wt); after != before {
 				t.Errorf("after the failed save:\n%s\nwant as before:\n%s", after, before)
 			}
@@ -187,9 +195,26 @@ func TestWipHookFailsSafe(t *testing.T) {
 			}
 		})
 	}
-	t.Run("cwd not a repo", func(t *testing.T) {
-		t.Parallel()
-		wipHook(t, t.TempDir())
+}
+
+// chmodAll sets mode on dir and each folder in it, and puts it back when
+// the test ends, so the temp dir can go.
+func chmodAll(t *testing.T, dir string, mode os.FileMode) {
+	t.Helper()
+	var dirs []string
+	must(t, filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			dirs = append(dirs, p)
+		}
+		return err
+	}))
+	for _, d := range dirs {
+		must(t, os.Chmod(d, mode))
+	}
+	t.Cleanup(func() {
+		for _, d := range dirs {
+			_ = os.Chmod(d, 0o755)
+		}
 	})
 }
 

@@ -4,7 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -64,46 +68,71 @@ func sdlcWorktree(ctx context.Context, dir string) (wt, branch string, ok bool) 
 }
 
 // saveWIP saves worktree wt's uncommitted changes, untracked files too, as a
-// stash commit at refs/wip/<branch>, which outlives the worktree. An earlier
-// save there stays reachable, as a parent of the new one; when the files
-// match the last save, none is added. The worktree's
-// files and index are left as they were, on success or failure. A nested
-// repo, new or committed, which a stash holds only as a pointer, is not
-// saved.
-func saveWIP(ctx context.Context, wt, branch string) (err error) {
+// commit at refs/wip/<branch> on top of HEAD, which outlives the worktree. An
+// earlier save there stays reachable, as the new one's second parent; when the
+// files match the last save, none is added. The tree is built in a scratch
+// copy of the index, so the worktree's files and index are never touched: a
+// save cut off, or a git command run beside it, finds them as they were. A
+// nested repo, new or committed, which a commit holds only as a pointer, is
+// not saved.
+func saveWIP(ctx context.Context, wt, branch string) error {
 	git := func(args ...string) (string, error) {
 		return command(ctx, "git", append([]string{"-C", wt}, args...)...)
 	}
-	index, err := git("write-tree")
+	index, err := git("rev-parse", "--path-format=absolute", "--git-path", "index")
 	if err != nil {
 		return err
 	}
-	// restore the index with a context of its own, so a timeout that ends the
-	// save does not also stop the restore
-	defer func() { _, _ = command(context.WithoutCancel(ctx), "git", "-C", wt, "read-tree", index) }()
-	if _, err = git("add", "-A"); err != nil {
+	scratch, err := os.MkdirTemp("", "sdlc-wip")
+	if err != nil {
 		return err
 	}
-	if stage, err := git("ls-files", "--stage"); err != nil || strings.HasPrefix(stage, "160000 ") || strings.Contains(stage, "\n160000 ") {
+	defer func() { _ = os.RemoveAll(scratch) }()
+	tmp := filepath.Join(scratch, "index")
+	if b, err := os.ReadFile(index); err == nil {
+		if err := os.WriteFile(tmp, b, 0o600); err != nil { //nolint:gosec // tmp is in a folder MkdirTemp made
+			return err
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	staged := func(args ...string) (string, error) {
+		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", wt}, args...)...) // #nosec G204 -- git with fixed args, as argv, never a shell
+		cmd.Env, cmd.WaitDelay = append(os.Environ(), "GIT_INDEX_FILE="+tmp), time.Second
+		out, err := cmd.Output()
+		if err != nil {
+			return "", fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
+		}
+		return strings.TrimSpace(string(out)), nil
+	}
+	if _, err := staged("add", "-A"); err != nil {
+		return err
+	}
+	if stage, err := staged("ls-files", "--stage"); err != nil || strings.HasPrefix(stage, "160000 ") || strings.Contains(stage, "\n160000 ") {
 		return errors.New("a nested repo a save would not hold")
 	}
-	sha, err := git("stash", "create")
-	if err != nil || sha == "" {
+	tree, err := staged("write-tree")
+	if err != nil {
 		return err
 	}
 	ref := "refs/wip/" + branch
-	if prev, err := git("rev-parse", "-q", "--verify", ref); err == nil {
-		if tree, _ := git("rev-parse", sha+"^{tree}"); tree != "" {
-			if last, _ := git("rev-parse", prev+"^{tree}"); last == tree {
-				return nil
-			}
-		}
-		if sha, err = git("commit-tree", sha+"^{tree}", "-p", sha, "-p", prev, "-m", "wip "+branch); err != nil {
-			return err
-		}
+	args := []string{"commit-tree", tree, "-m", "wip " + branch}
+	head, herr := git("rev-parse", "-q", "--verify", "HEAD")
+	if herr == nil {
+		args = append(args, "-p", head)
 	}
-	if _, err = git("update-ref", ref, sha); err != nil {
+	if prev, err := git("rev-parse", "-q", "--verify", ref); err == nil {
+		if last, _ := git("rev-parse", prev+"^{tree}"); last == tree {
+			return nil
+		}
+		args = append(args, "-p", prev)
+	} else if base, _ := git("rev-parse", "-q", "--verify", "HEAD^{tree}"); base == tree {
+		return nil // nothing differs from HEAD
+	}
+	sha, err := git(args...)
+	if err != nil {
 		return err
 	}
-	return nil
+	_, err = git("update-ref", ref, sha)
+	return err
 }
