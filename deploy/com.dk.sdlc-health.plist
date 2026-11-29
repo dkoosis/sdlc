@@ -1,26 +1,27 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- install.sh fills @HOME@ and loads this into ~/Library/LaunchAgents. It runs
-     the sdlc that is merged: the plugin's marketplace checkout, which bin/sdlc
-     rebuilds when its source is newer. -->
+<!-- install.sh fills @HOME@ and loads this into ~/Library/LaunchAgents. It is
+     sdlc's one launchd job: every 15 min bin/sdlc-health runs the loop check
+     and starts whichever is due of the nightly tournament step, in the repos
+     named here, and the weekly run (sdlc health --due). It runs the sdlc that
+     is merged: the plugin's marketplace checkout, which bin/sdlc rebuilds when
+     its source is newer. The runs it starts outlive it: AbandonProcessGroup. -->
 <plist version="1.0">
 <dict>
 	<key>Label</key>
 	<string>com.dk.sdlc-health</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>@HOME@/.claude/plugins/marketplaces/sdlc/bin/sdlc</string>
-		<string>health</string>
+		<string>@HOME@/.claude/plugins/marketplaces/sdlc/bin/sdlc-health</string>
+		<string>--tournaments</string>
+		<string>@HOME@/Projects/dk/mnemd</string>
+		<string>--tournaments</string>
+		<string>@HOME@/Projects/dk/sdlc</string>
 	</array>
-	<key>StartCalendarInterval</key>
-	<dict>
-		<key>Weekday</key>
-		<integer>0</integer>
-		<key>Hour</key>
-		<integer>22</integer>
-		<key>Minute</key>
-		<integer>0</integer>
-	</dict>
+	<key>StartInterval</key>
+	<integer>900</integer>
+	<key>AbandonProcessGroup</key>
+	<true/>
 	<key>EnvironmentVariables</key>
 	<dict>
 		<key>PATH</key>

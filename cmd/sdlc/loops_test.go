@@ -247,31 +247,100 @@ func TestHealthLoopsBanner(t *testing.T) {
 	}
 }
 
-// TestHealthPlistRunsLoopCheckEvery15Min: a launchd job of its own runs
-// sdlc health --loops every 900 seconds, so loops stop within 15 minutes
-// whether or not a repo changed.
-func TestHealthPlistRunsLoopCheckEvery15Min(t *testing.T) {
-	raw, err := os.ReadFile("../../deploy/com.dk.sdlc-health-loops.plist")
+// TestHealthPlist: deploy/ holds one launchd job, com.dk.sdlc-health, whose
+// program is bin/sdlc-health, so Login Items lists one sdlc-health: it
+// wakes every 900 seconds and runs sdlc health --due, naming the nightly
+// tournament step's repos. install.sh loads it and boots out and removes
+// the three jobs it replaced.
+func TestHealthPlist(t *testing.T) {
+	plists, _ := filepath.Glob("../../deploy/*.plist")
+	if len(plists) != 1 || filepath.Base(plists[0]) != "com.dk.sdlc-health.plist" {
+		t.Fatalf("deploy/ holds %v, want com.dk.sdlc-health.plist alone", plists)
+	}
+	raw, err := os.ReadFile(plists[0])
 	if err != nil {
 		t.Fatal(err)
 	}
 	plist := string(raw)
-	for _, re := range []string{`<key>StartInterval</key>\s*<integer>900</integer>`, `<string>health</string>\s*<string>--loops</string>`, `<string>com\.dk\.sdlc-health-loops</string>`} {
+	for _, re := range []string{
+		`<key>ProgramArguments</key>\s*<array>\s*<string>@HOME@/\.claude/plugins/marketplaces/sdlc/bin/sdlc-health</string>\s*<string>--tournaments</string>\s*<string>@HOME@/`,
+		`<key>StartInterval</key>\s*<integer>900</integer>`,
+		`<key>AbandonProcessGroup</key>\s*<true/>`,
+	} {
 		if !regexp.MustCompile(re).MatchString(plist) {
 			t.Errorf("the plist lacks %s", re)
 		}
 	}
 	if strings.Contains(plist, "StartCalendarInterval") {
-		t.Error("the loop check runs on an interval, not weekly")
+		t.Error("the job wakes on an interval; sdlc health --due keeps the calendar")
+	}
+	exe, err := os.Stat("../../bin/sdlc-health")
+	if err != nil || exe.Mode()&0o111 == 0 {
+		t.Fatalf("bin/sdlc-health is not an executable (%v)", err)
+	}
+	if wrapper, _ := os.ReadFile("../../bin/sdlc-health"); !strings.Contains(string(wrapper), `/sdlc" health --due "$@"`) {
+		t.Errorf("bin/sdlc-health does not run sdlc health --due:\n%s", wrapper)
 	}
 	install, err := os.ReadFile("../../deploy/install.sh")
-	if err != nil || !strings.Contains(string(install), "com.dk.sdlc-health-loops") {
-		t.Errorf("install.sh does not load the loop check's plist (%v)", err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`for old in com\.dk\.sdlc-health-loops com\.dk\.sdlc-tournaments com\.dk\.sdlc-health; do\s*launchctl bootout "gui/\$\(id -u\)/\$old"[^\n]*\n\s*rm -f "\$HOME/Library/LaunchAgents/\$old\.plist"`).Match(install) {
+		t.Error("install.sh does not boot out and remove the three old jobs")
+	}
+}
+
+// TestHealthDue: sdlc health --due, every 15 minutes, runs the loop check
+// and starts each run whose time has come since it last started, once: the
+// weekly run after Sunday 22:00, the tournament step in the repos named
+// after 02:00 each night but Monday's. Its first run starts neither.
+func TestHealthDue(t *testing.T) {
+	bin := t.TempDir()
+	for _, name := range []string{"ps", "launchctl", "sysctl"} {
+		must(t, os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nexit 0\n"), 0o755))
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	var started []string
+	at := func(day, hour, minute int) []string { // a wake at that time on 2026-11-<day>; 22 is a Sunday
+		t.Helper()
+		started = nil
+		h := Health{Due: true, Tournaments: []string{"/r/mnemd", "/r/sdlc"},
+			clock: func() time.Time { return time.Date(2026, 11, day, hour, minute, 0, 0, time.Local) },
+			spawn: func(args []string, log string) error {
+				started = append(started, strings.TrimSpace(strings.Join(args, " ")+" > "+filepath.Base(log)))
+				return nil
+			}}
+		var out bytes.Buffer
+		if err := h.run(context.Background(), &out); err != nil {
+			t.Fatalf("%d %02d:%02d: %v\n%s", day, hour, minute, err, out.String())
+		}
+		return started
+	}
+	nightly := "--tournaments /r/mnemd --tournaments /r/sdlc > nightly.log"
+	for _, c := range []struct {
+		day, hour, minute int
+		want              []string
+	}{
+		{21, 12, 0, nil},                      // Saturday noon, the first wake: both marked, neither started
+		{21, 12, 15, nil},                     // nothing due
+		{22, 2, 0, []string{nightly}},         // Sunday 02:00
+		{22, 2, 15, nil},                      // once
+		{22, 21, 45, nil},                     // not yet 22:00
+		{22, 22, 0, []string{"> weekly.log"}}, // Sunday 22:00
+		{22, 22, 15, nil},
+		{23, 2, 0, nil},                               // Monday follows the weekly run
+		{25, 9, 0, []string{nightly}},                 // the Mac slept Tuesday: Wednesday's 02:00 was missed, and runs on wake
+		{30, 8, 0, []string{"> weekly.log", nightly}}, // off from Thursday to Monday: each missed run starts once
+	} {
+		if got := at(c.day, c.hour, c.minute); !slices.Equal(got, c.want) {
+			t.Errorf("11-%d %02d:%02d started %q, want %q", c.day, c.hour, c.minute, got, c.want)
+		}
 	}
 }
 
 // TestHealthPlistsFindTheVault: each launchd job in deploy/ that runs sdlc
-// health sets MNEMD_NUGBASE, since launchd passes no shell environment and
+// health, or bin/sdlc-health, sets MNEMD_NUGBASE, since launchd passes no shell environment and
 // mnemd cannot find the vault without it; install.sh loads each job.
 func TestHealthPlistsFindTheVault(t *testing.T) {
 	plists, err := filepath.Glob("../../deploy/*.plist")
@@ -289,7 +358,7 @@ func TestHealthPlistsFindTheVault(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(raw), "<string>health</string>") {
+		if !regexp.MustCompile(`<string>(health|[^<]*/sdlc-health)</string>`).Match(raw) {
 			continue
 		}
 		label := strings.TrimSuffix(filepath.Base(p), ".plist")

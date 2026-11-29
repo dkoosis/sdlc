@@ -27,7 +27,10 @@ var jobPrefixes = []string{"com.dk.", "com.mnemd.", "com.trixi.", "com.pick."}
 
 // jobFailMarks is the text a job's own logged run holds when it failed,
 // whatever its exit code.
-var jobFailMarks = []string{"did not answer"}
+var jobFailMarks = []string{"did not answer", weeklyFailed}
+
+// weeklyFailed starts the health log line of a weekly run that failed.
+const weeklyFailed = "the weekly run failed: "
 
 // jobGrace is how late past its period a job may fire and still be on time:
 // launchd fires a job the Mac slept through on wake.
@@ -192,7 +195,7 @@ func has(m map[string]int, k string) bool { _, ok := m[k]; return ok }
 // ownLine is a line the 15-minute health run prints: each sdlc job logs to
 // its own file, and the 15-minute job's holds the check's own lines, which
 // are not its error.
-var ownLine = regexp.MustCompile(`^(com\.\S+ failing since |would tell dk: |could not tell dk: |job check: |(would: )?Stopped a |No loops stopped: |Left pid )`)
+var ownLine = regexp.MustCompile(`^(com\.\S+ failing since |would tell dk: |could not tell dk: |job check: |(would: )?Stopped a |No loops stopped: |Left pid |Started the \S+ run; |would start the )`)
 
 // lastFileLine is the last line of the file at path that is not blank and
 // not the health run's own, "" with none.
@@ -217,40 +220,51 @@ func lastFileLine(path string) string {
 // that run's date.
 type loggedFailure struct{ why, date string }
 
-// loggedFailures is, for each sdlc job that writes the health log, the
-// failure line its newest run logged: the nightly tournament run's lines
-// are com.dk.sdlc-tournaments', the others the weekly com.dk.sdlc-health's.
-// The weekly run's failure stands until a later run logs, whatever the
-// date: it logs under the date it starts, a Sunday 22:00, runs past
-// midnight, and a Sunday the Mac is off it does not run at all. The nightly
-// run's counts on its own date only, since it logs nothing when it succeeds
-// with no tournament due.
+// loggedFailures is, by launchd job, the failure lines the newest weekly
+// and nightly runs logged; both are com.dk.sdlc-health's, which starts
+// them. The weekly run's failure stands until a later weekly run logs,
+// whatever the date: it logs under the date it starts, a Sunday 22:00,
+// runs past midnight, and a Sunday the Mac is off it does not run at all.
+// The nightly run's counts on its own date only, since it logs nothing when
+// it succeeds with no tournament due.
 func loggedFailures(now time.Time) map[string]loggedFailure {
 	date, failed := map[string]string{}, map[string]loggedFailure{}
-	from := map[string]string{"com.dk.sdlc-tournaments": now.Format(time.DateOnly)}
+	from := map[string]string{"nightly": now.Format(time.DateOnly)}
 	for _, l := range readLines(healthLogFile()) {
 		if len(l) != 3 {
 			continue
 		}
-		job, said := "com.dk.sdlc-health", l[2]
+		run, said := "weekly", l[2]
 		if s, ok := strings.CutPrefix(said, nightlyLine); ok {
-			job, said = "com.dk.sdlc-tournaments", s
+			run, said = "nightly", s
 		}
-		if l[0] < from[job] {
+		if l[0] < from[run] {
 			continue
 		}
-		if l[0] != date[job] {
-			date[job] = l[0]
-			delete(failed, job)
+		if l[0] != date[run] {
+			date[run] = l[0]
+			delete(failed, run)
 		}
 		for _, mark := range jobFailMarks {
-			if _, seen := failed[job]; !seen && strings.Contains(said, mark) {
-				failed[job] = loggedFailure{filepath.Base(l[1]) + ": " + said, l[0]}
+			if _, seen := failed[run]; !seen && strings.Contains(said, mark) {
+				failed[run] = loggedFailure{filepath.Base(l[1]) + ": " + said, l[0]}
 			}
 		}
 	}
-	return failed
+	w, n := failed["weekly"], failed["nightly"]
+	switch {
+	case w.why != "" && n.why != "":
+		return map[string]loggedFailure{sdlcJob: {w.why + "; nightly: " + n.why, w.date}}
+	case w.why != "":
+		return map[string]loggedFailure{sdlcJob: w}
+	case n.why != "":
+		return map[string]loggedFailure{sdlcJob: {"nightly: " + n.why, n.date}}
+	}
+	return nil
 }
+
+// sdlcJob is the label of sdlc's one launchd job (deploy/).
+const sdlcJob = "com.dk.sdlc-health"
 
 // badJob is one job the check found failing: since is the date of the run
 // that failed, "" when nothing says it.
