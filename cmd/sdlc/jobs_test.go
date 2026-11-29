@@ -48,15 +48,13 @@ func TestHealthJobs(t *testing.T) {
 	failedAt := time.Date(2026, 11, 23, 20, 0, 0, 0, time.Local) // the nightly run failed the day before the check first saw it
 	must(t, os.Chtimes(nightlyErr, failedAt, failedAt))
 	jobs := map[string]string{ // label → launchctl print
-		"com.mnemd.nightly":       "\tpath = " + jobPlist(t, dir, "com.mnemd.nightly", daily, old) + "\n\tstderr path = " + nightlyErr + "\n\truns = 2\n\tlast exit code = 1\n",
-		"com.dk.journal-nightly":  "\tpath = " + jobPlist(t, dir, "com.dk.journal-nightly", daily, old) + "\n\truns = 0\n\tlast exit code = (never exited)\n",
-		"com.dk.sdlc-tournaments": "\tpath = " + jobPlist(t, dir, "com.dk.sdlc-tournaments", daily, old) + "\n\truns = 1\n\tlast exit code = 0\n",
-		"com.dk.sdlc-health-loops": "\tpath = " + jobPlist(t, dir, "com.dk.sdlc-health-loops", `<key>StartInterval</key><integer>900</integer>`, old) +
-			"\n\truns = 40\n\tlast exit code = 0\n\tendpoints = {\n\t\tpath = /nested/not/the/job\n\t\tlast exit code = 9\n\t}\n",
+		"com.mnemd.nightly":      "\tpath = " + jobPlist(t, dir, "com.mnemd.nightly", daily, old) + "\n\tstderr path = " + nightlyErr + "\n\truns = 2\n\tlast exit code = 1\n",
+		"com.dk.journal-nightly": "\tpath = " + jobPlist(t, dir, "com.dk.journal-nightly", daily, old) + "\n\truns = 0\n\tlast exit code = (never exited)\n",
 		"com.pick.update-prices": "\tpath = " + jobPlist(t, dir, "com.pick.update-prices", daily, now.Add(-time.Hour)) + "\n\truns = 0\n\tlast exit code = (never exited)\n", // loaded an hour ago: not due yet
 		"com.apple.thing":        "\tpath = /nowhere\n\truns = 1\n\tlast exit code = 3\n",
 	}
-	jobs["com.dk.sdlc-health"] = "\tpath = " + jobPlist(t, dir, "com.dk.sdlc-health", `<key>StartCalendarInterval</key><dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>22</integer></dict>`, old) + "\n\truns = 3\n\tlast exit code = 0\n"
+	jobs["com.dk.sdlc-health"] = "\tpath = " + jobPlist(t, dir, "com.dk.sdlc-health", `<key>StartInterval</key><integer>900</integer>`, old) +
+		"\n\truns = 40\n\tlast exit code = 0\n\tendpoints = {\n\t\tpath = /nested/not/the/job\n\t\tlast exit code = 9\n\t}\n"
 	var lb strings.Builder
 	lb.WriteString("PID\tStatus\tLabel\n")
 	for label := range jobs {
@@ -83,8 +81,7 @@ func TestHealthJobs(t *testing.T) {
 	check()
 	want := []string{
 		"com.dk.journal-nightly failing since 2026-11-24: has not fired since " + old.Format("01-02 15:04") + ", though due every 24h0m0s",
-		"com.dk.sdlc-health failing since 2026-11-22: mnemd: North Star: mnemd did not answer: exit status 2",
-		"com.dk.sdlc-tournaments failing since 2026-11-24: sdlc: North Star: no tournament on cost: mnemd did not answer: exit status 2",
+		"com.dk.sdlc-health failing since 2026-11-22: mnemd: North Star: mnemd did not answer: exit status 2; nightly: sdlc: North Star: no tournament on cost: mnemd did not answer: exit status 2",
 		"com.mnemd.nightly failing since 2026-11-23: exit 1: nightly: gog: token expired",
 	}
 	slices.Sort(sent)
@@ -92,9 +89,13 @@ func TestHealthJobs(t *testing.T) {
 		t.Errorf("told dk:\n%s\nwant:\n%s", strings.Join(sent, "\n"), strings.Join(want, "\n"))
 	}
 
-	// the nightly tournaments job fires six nights a week: due daily, two days over its night off
-	if p := jobPeriod(context.Background(), "../../deploy/com.dk.sdlc-tournaments.plist"); p != 48*time.Hour {
-		t.Errorf("the tournaments job's period is %v, want 48h", p)
+	// a job fired six nights a week is due daily, two days over its night off
+	var sixNights strings.Builder
+	for _, d := range []string{"0", "2", "3", "4", "5", "6"} {
+		sixNights.WriteString("<dict><key>Weekday</key><integer>" + d + "</integer><key>Hour</key><integer>2</integer></dict>")
+	}
+	if p := jobPeriod(context.Background(), jobPlist(t, dir, "com.dk.six-nights", "<key>StartCalendarInterval</key><array>"+sixNights.String()+"</array>", old)); p != 48*time.Hour {
+		t.Errorf("a six-night job's period is %v, want 48h", p)
 	}
 
 	// a monthly job on a day some months lack is due at most every 62 days
@@ -104,14 +105,14 @@ func TestHealthJobs(t *testing.T) {
 
 	// the same day, a second check tells him nothing again
 	sent = nil
-	if out := check(); len(sent) != 0 || strings.Count(out, "failing since") != 4 {
+	if out := check(); len(sent) != 0 || strings.Count(out, "failing since") != 3 {
 		t.Errorf("a second check sent %q, said:\n%s", sent, out)
 	}
 
 	// the banner shows them first
 	notes := healthNotes(t.TempDir(), nil, now)
-	said := make([]string, 0, 4)
-	for _, n := range notes[:min(4, len(notes))] {
+	said := make([]string, 0, 3)
+	for _, n := range notes[:min(3, len(notes))] {
 		said = append(said, n[0])
 	}
 	slices.Sort(said)
@@ -128,11 +129,7 @@ func TestHealthJobs(t *testing.T) {
 			t.Errorf("a recovered job sent %q", s)
 		}
 	}
-	for _, s := range sent { // the nightly run logs nothing when it succeeds; yesterday's failure is not today's
-		if strings.HasPrefix(s, "com.dk.sdlc-tournaments") {
-			t.Errorf("a nightly run that failed yesterday was told again: %q", s)
-		}
-	}
+	// the nightly run logs nothing when it succeeds: yesterday's failure is not today's
 	if !slices.Contains(sent, "com.dk.sdlc-health failing since 2026-11-22: mnemd: North Star: mnemd did not answer: exit status 2") {
 		t.Errorf("the next day, the weekly run's failure was not told again: %q", sent)
 	}
@@ -172,26 +169,23 @@ func TestHealthJobs(t *testing.T) {
 		t.Errorf("a failure was dated from the run before's stderr write:\n%s", out)
 	}
 
-	// sdlc's three jobs, as deploy/ installs them, each log to their own file:
-	// the weekly run fails, then the nightly and 15-minute runs write after it,
-	// and the weekly job quotes its own line
-	sdlcJobs := []string{"com.dk.sdlc-health", "com.dk.sdlc-tournaments", "com.dk.sdlc-health-loops"}
-	for _, label := range sdlcJobs {
-		raw, err := command(context.Background(), "plutil", "-extract", "StandardErrorPath", "raw", "-o", "-", "../../deploy/"+label+".plist")
-		must(t, err)
-		path := strings.ReplaceAll(strings.TrimSpace(raw), "@HOME@", dir)
-		must(t, os.MkdirAll(filepath.Dir(path), 0o755))
-		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-		must(t, err)
-		_, err = f.WriteString(label + " wrote this\n")
-		must(t, err)
-		must(t, f.Close())
-		if label == "com.dk.sdlc-health" {
-			jobs[label] = strings.Replace(jobs[label], "last exit code = 0", "stderr path = "+path+"\n\tlast exit code = 1", 1)
-		}
-	}
+	// sdlc's one job, as deploy/ installs it, logs to its own file; the
+	// 15-minute run's own lines after the failure are not its error
+	raw, err := command(context.Background(), "plutil", "-extract", "StandardErrorPath", "raw", "-o", "-", "../../deploy/com.dk.sdlc-health.plist")
+	must(t, err)
+	path := strings.ReplaceAll(strings.TrimSpace(raw), "@HOME@", dir)
+	must(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	must(t, os.WriteFile(path, []byte("com.dk.sdlc-health wrote this\nStarted the weekly run; log /x/weekly.log\nNo loops stopped: none waiting\n"), 0o644))
+	jobs["com.dk.sdlc-health"] = strings.Replace(jobs["com.dk.sdlc-health"], "last exit code = 0", "stderr path = "+path+"\n\tlast exit code = 1", 1)
 	if out := check(); !strings.Contains(out, "com.dk.sdlc-health failing since 2026-12-07: exit 1: com.dk.sdlc-health wrote this\n") {
-		t.Errorf("the failed weekly job did not quote its own line:\n%s", out)
+		t.Errorf("the failed job did not quote its own line:\n%s", out)
+	}
+	jobs["com.dk.sdlc-health"] = strings.Replace(jobs["com.dk.sdlc-health"], "last exit code = 1", "last exit code = 0", 1)
+
+	// a weekly run the job started, which failed, is the job's failure
+	appendHealthLog(now, dir, weeklyFailed+"lintbrush is not installed")
+	if out := check(); !strings.Contains(out, "com.dk.sdlc-health failing since 2026-12-07: "+filepath.Base(dir)+": "+weeklyFailed+"lintbrush is not installed\n") {
+		t.Errorf("a failed weekly run was not the job's failure:\n%s", out)
 	}
 }
 
@@ -227,7 +221,7 @@ func TestJobHostContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	label := "com.dk.sdlc-health-loops"
+	label := "com.dk.sdlc-health"
 	if !strings.Contains(list, "\t"+label+"\n") {
 		t.Skipf("%s is not loaded here", label)
 	}
@@ -239,7 +233,7 @@ func TestJobHostContract(t *testing.T) {
 	if !strings.HasSuffix(j.plist, label+".plist") || j.exit == "" || j.stderr == "" {
 		t.Errorf("read %+v from:\n%s", j, raw)
 	}
-	if p := jobPeriod(ctx, j.plist); p != 15*time.Minute {
-		t.Errorf("period %v, want 15m", p)
+	if p := jobPeriod(ctx, j.plist); p != 15*time.Minute && p != 168*time.Hour { // 15m once install.sh has loaded the one job, 168h before
+		t.Errorf("period %v from %s, want 15m or 168h", p, j.plist)
 	}
 }

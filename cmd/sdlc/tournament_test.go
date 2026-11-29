@@ -1093,29 +1093,6 @@ func TestByTurn(t *testing.T) {
 	}
 }
 
-// TestTournamentsPlist: a launchd job of its own runs sdlc health
-// --tournaments on a repo each night but the weekly run's, and install.sh
-// loads it.
-func TestTournamentsPlist(t *testing.T) {
-	raw, err := os.ReadFile("../../deploy/com.dk.sdlc-tournaments.plist")
-	if err != nil {
-		t.Fatal(err)
-	}
-	plist := string(raw)
-	for _, re := range []string{`<string>health</string>\s*<string>--tournaments</string>\s*<string>@HOME@/`, `<string>com\.dk\.sdlc-tournaments</string>`} {
-		if !regexp.MustCompile(re).MatchString(plist) {
-			t.Errorf("the plist lacks %s", re)
-		}
-	}
-	if n := strings.Count(plist, "<key>Weekday</key>"); n != 6 || regexp.MustCompile(`<key>Weekday</key>\s*<integer>1</integer>`).MatchString(plist) {
-		t.Errorf("want six nights and not Monday's, which follows the weekly run; got %d", n)
-	}
-	install, err := os.ReadFile("../../deploy/install.sh")
-	if err != nil || !strings.Contains(string(install), "com.dk.sdlc-tournaments") {
-		t.Errorf("install.sh does not load the plist (%v)", err)
-	}
-}
-
 // TestScenarioHealthTournamentOneAtATime: while one health run is on the
 // tournament step, a second starts no tournament and says why: the weekly
 // and the nightly job can start together, and each writes the rows and the

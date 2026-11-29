@@ -31,6 +31,7 @@ type Health struct {
 	Minutes         float64       `default:"30" help:"The longest one review may run, in minutes."`
 	GoReleases      string        `name:"go-releases" default:"https://go.dev/dl/?mode=json" help:"Where the newest stable Go is read, for the weekly stay-current bump."`
 	Tournaments     []string      `name:"tournaments" placeholder:"REPO" help:"Run only the tournament step, in each repo named: read its North Star, keep no reading, and score, go on with or start its tournament while --tournament-dollars covers it (launchd runs it each night, R63). No review, clutter check or bump runs."`
+	Due             bool          `help:"Run the loop check, then start whichever of the nightly tournament step, in the repos --tournaments names, and the weekly run is due: the weekly run after Sunday 22:00, the tournament step after 02:00 each night but Monday's, each once (launchd's one sdlc-health job runs it every 15 min). The first run marks both started and starts neither."`
 	Loops           bool          `help:"Run only the loop check, which stops each loop an agent left waiting on a finished job, in a closed session or repeating a newer loop (launchd runs it every 15 min), and nothing else."`
 	ReadingsTimeout time.Duration `name:"readings-timeout" default:"3m" hidden:"" help:"How long make northstar-readings may run in a repo: sdlc's own took 78s on 2026-11-18."`
 	DayLine         string        `name:"day-line" placeholder:"DATE" help:"Run nothing: on a Monday, print one line for each repo the last run read, for dk's day page: each North Star measure better, worse, same, new or not read since 7 days before, the worst, and the tournament or bet on it. Nothing on another day; with no run in the 8 days before DATE, a line on stderr and exit 1."`
@@ -43,6 +44,8 @@ type Health struct {
 	fetched map[string]fetched // each repo's fetch this run, by its dir
 	vault   string             // where the project's terms are read (--vault)
 	failed  *[]string          // the lines said this run that hold a job failure mark, when kept
+	clock   func() time.Time   // when the run starts, time.Now when nil, so a test can run at 02:00
+	spawn   spawner            // starts a run --due finds due, spawnHealth when nil
 }
 
 // fetched is one repo's fetch from origin: its output and error.
@@ -145,10 +148,13 @@ type healthFinding struct {
 	DKQuestion string `json:"dk_question"`
 }
 
-func (h Health) run(ctx context.Context, out io.Writer) error {
+func (h Health) run(ctx context.Context, out io.Writer) (err error) {
 	start := time.Now()
+	if h.clock != nil {
+		start = h.clock()
+	}
 	h.fetched = map[string]fetched{}
-	if h.Loops { // the 15-minute job's check alone; the weekly run leaves processes be
+	if h.Loops || h.Due { // the 15-minute job's check alone; the weekly run leaves processes be
 		loops, err := h.loops(ctx, out, realLoopHost())
 		if err == nil && loops.read && !h.DryRun {
 			err = saveLoops(loops, start) // what the banner shows
@@ -156,6 +162,13 @@ func (h Health) run(ctx context.Context, out io.Writer) error {
 		if jerr := h.jobs(ctx, out, realJobHost()); jerr != nil { // the same job checks dk's other jobs
 			_ = write(out, "job check: "+jerr.Error()+"\n")
 			err = errors.Join(err, jerr) // so launchd records that the check went blind
+		}
+		if h.Due {
+			spawn := h.spawn
+			if spawn == nil {
+				spawn = spawnHealth
+			}
+			err = errors.Join(err, h.scheduled(out, start, spawn))
 		}
 		return err
 	}
@@ -168,6 +181,11 @@ func (h Health) run(ctx context.Context, out io.Writer) error {
 		}
 		return nil
 	}
+	defer func() { // the weekly run starts apart from launchd's job, so its failure is logged for the job check
+		if err != nil && !h.DryRun {
+			appendHealthLog(start, h.Root, weeklyFailed+err.Error())
+		}
+	}()
 	// The checks, in order: clutter, the North Star readings, the weekly
 	// reviews, arete, stay current. Bruce starts after them all, so he builds
 	// what every review filed.

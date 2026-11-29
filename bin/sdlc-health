@@ -1,0 +1,6 @@
+#!/bin/sh
+# bin/sdlc-health is the one launchd job's program (deploy/com.dk.sdlc-health.plist),
+# so Login Items names it sdlc-health: every 15 minutes it runs sdlc health
+# --due, the loop check and whichever of the nightly tournament step and the
+# weekly run is due.
+exec "$(dirname "$0")/sdlc" health --due "$@"
