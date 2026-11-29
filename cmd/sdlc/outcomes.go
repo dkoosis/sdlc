@@ -80,11 +80,11 @@ func outcomes(ctx context.Context, readings bool) (string, error) {
 	if err := bdJSON(ctx, &closed, "list", "--status", "closed", "--closed-after", now.AddDate(0, 0, -60).Format(time.RFC3339), "--limit", "0"); err != nil {
 		return "", err
 	}
-	dir, err := os.Getwd()
+	dir, err := repoRoot(ctx) // a folder below the top names no transcripts
 	if err != nil {
 		return "", err
 	}
-	ss := readSessions(transcripts(os.Getenv("HOME"), dir), now)
+	ss := readSessions(now, repoTranscripts(os.Getenv("HOME"), dir)...)
 	earlier := keptReadings(ctx)
 	ms, err := merges(ctx, now)
 	if err != nil {

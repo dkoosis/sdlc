@@ -79,11 +79,11 @@ func TestValuePerHour(t *testing.T) {
 		before: "no earlier reading",
 		note:   "1 unreadable transcripts skipped; 1 headless sessions counted, as no transcript names the session that started one",
 	}
-	if got := valueMeasure(readSessions(folder, now), closed, nil, now); withoutReadings(got) != want {
+	if got := valueMeasure(readSessions(now, folder), closed, nil, now); withoutReadings(got) != want {
 		t.Errorf("valueMeasure =\n%+v\nwant\n%+v", got, want)
 	}
 	write("c.jsonl", line(at(3, 0))+said(at(3, 12), "n2", "claude-x-9", opus))
-	got := valueMeasure(readSessions(folder, now), closed, nil, now)
+	got := valueMeasure(readSessions(now, folder), closed, nil, now)
 	if got.now != "2 beads closed in 0.9 session hours, 2.31 an hour, 0.0 of dk's minutes a closed bead (p90 0.0), and 0.376 a list-price dollar ($5.33 at API list price, not dk's bill, $2.66 a closed bead) in the last 30 days" {
 		t.Errorf("with no price, now = %q", got.now)
 	}
@@ -91,7 +91,7 @@ func TestValuePerHour(t *testing.T) {
 		t.Errorf("with no price, note = %q", got.note)
 	}
 	write("d.jsonl", said(at(3, 6), "n1", "claude-opus-5-5", ""))
-	got = valueMeasure(readSessions(folder, now), closed, nil, now)
+	got = valueMeasure(readSessions(now, folder), closed, nil, now)
 	if got.now != "2 beads closed in 0.9 session hours, 2.31 an hour, 0.0 of dk's minutes a closed bead (p90 0.0) in the last 30 days" {
 		t.Errorf("with no usage, now = %q", got.now)
 	}
@@ -183,15 +183,15 @@ func TestUnneededAsks(t *testing.T) {
 		before: "no earlier reading",
 		note:   "1 unreadable transcripts skipped",
 	}
-	if got := asksMeasure(readSessions(folder, now), nil, now); withoutReadings(got) != want {
+	if got := asksMeasure(readSessions(now, folder), nil, now); withoutReadings(got) != want {
 		t.Errorf("asksMeasure =\n%+v\nwant\n%+v", got, want)
 	}
 	empty := t.TempDir()
 	must(t, os.Mkdir(filepath.Join(empty, "z.jsonl"), 0o755))
-	if got := asksMeasure(readSessions(empty, now), nil, now).none; got != "no reply of dk's in the last 30 days; 1 unreadable transcripts skipped" {
+	if got := asksMeasure(readSessions(now, empty), nil, now).none; got != "no reply of dk's in the last 30 days; 1 unreadable transcripts skipped" {
 		t.Errorf("with only an unreadable transcript, none = %q", got)
 	}
-	line := starLines(asksMeasure(readSessions(folder, now), nil, now))
+	line := starLines(asksMeasure(readSessions(now, folder), nil, now))
 	if !strings.Contains(line, "North Star, dk's attention: replies that only confirmed: 9 of 24 replies only confirmed a recommendation (37%) in the last 30 days; 1 unreadable transcripts skipped; no earlier reading\n") || strings.Contains(line, "Ship it") || strings.Contains(line, "Which") || strings.Contains(line, "recommend the") {
 		t.Errorf("starLines asks line:\n%s", line)
 	}

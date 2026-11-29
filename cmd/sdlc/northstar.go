@@ -158,16 +158,19 @@ func (s sessions) withDK(i int) bool {
 	return !s.ts[i].headless && filepath.Base(filepath.Dir(s.files[i])) != "subagents"
 }
 
-// readSessions reads each transcript in folder, its sessions' subagents
+// readSessions reads each transcript in folders, its sessions' subagents
 // with them, last written in the 30 days before now; one it cannot read is
 // skipped and counted.
-func readSessions(folder string, now time.Time) sessions {
+func readSessions(now time.Time, folders ...string) sessions {
 	var s sessions
-	top, _ := filepath.Glob(filepath.Join(folder, "*.jsonl"))
-	subs, _ := filepath.Glob(filepath.Join(folder, "*", "subagents", "*.jsonl"))
-	var files []string
-	for _, f := range append(top, subs...) {
-		fi, err := os.Stat(f)
+	var all, files []string
+	for _, folder := range folders {
+		top, _ := filepath.Glob(filepath.Join(folder, "*.jsonl"))
+		subs, _ := filepath.Glob(filepath.Join(folder, "*", "subagents", "*.jsonl"))
+		all = append(append(all, top...), subs...)
+	}
+	for _, f := range all {
+		fi, err := os.Stat(f) //nolint:gosec // a transcript under the user's own ~/.claude/projects
 		switch {
 		case err != nil || !fi.Mode().IsRegular():
 			s.unreadable++

@@ -57,7 +57,7 @@ type tokens struct {
 // line is decoded; the others give only their time.
 func readTranscript(f string) (transcript, error) {
 	var t transcript
-	src, err := os.ReadFile(f)
+	src, err := os.ReadFile(f) //nolint:gosec // a transcript under the user's own ~/.claude/projects
 	if err != nil {
 		return t, err
 	}
