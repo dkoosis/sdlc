@@ -524,6 +524,19 @@ func TestScenarioHealthFailsSafe(t *testing.T) {
 				b, err := os.ReadFile(dir + "/.claude/worktrees/m/f.txt")
 				return err == nil && string(b) == "an edit\n"
 			}},
+		// a turn end saved m's edit to refs/wip, then it was committed and its PR merged: the save keeps nothing
+		{"wipshipped", "dk/wipshipped: cleared 1 worktree and 2 branches",
+			func(dir string) {
+				m := dir + "/.claude/worktrees/m"
+				w.write("projects/dk/wipshipped/.claude/worktrees/m/f.txt", "an edit\n")
+				wipHook(t, m)
+				w.must(m, "git", "commit", "-q", "-am", "the edit")
+				prs, _ := os.ReadFile(w.dir + "/gh/prs-wipshipped")
+				w.write("gh/prs-wipshipped", strings.Replace(string(prs), w.must(dir, "git", "rev-parse", "m^"), w.must(dir, "git", "rev-parse", "m"), 1))
+			},
+			func(dir string) bool {
+				return !exists(dir+"/.claude/worktrees/m") && w.must(dir, "git", "for-each-ref", "refs/wip") != ""
+			}},
 		// gh lists only the newest 1000 PRs: an older open one may be missing, so nothing is cleared
 		{"capped", "dk/capped: clutter not checked: PRs not read: 1000 or more",
 			func(dir string) {

@@ -228,46 +228,16 @@ func (t *tidier) done(wt, branch string) bool {
 	return merr == nil && cerr == nil && t.shipped(branch, append(merged, closed...))
 }
 
-// saveWIP saves worktree wt's uncommitted changes, untracked files too, as a
-// stash commit at refs/wip/<branch>, which outlives the worktree. An earlier
-// save there stays reachable, as a parent of the new one. A nested repo,
-// new or committed, which a stash holds only as a pointer, is not saved:
-// the tree stays, and so does its index.
-func (t *tidier) saveWIP(wt, branch string) (err error) {
-	if t.dry {
-		t.removed = append(t.removed, fmt.Sprintf("changes in worktree %s, saved to refs/wip/%s", wt, branch))
-		return nil
-	}
-	index, err := command(t.ctx, "git", "-C", wt, "write-tree")
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			_, _ = command(t.ctx, "git", "-C", wt, "read-tree", index)
-		}
-	}()
-	if _, err = command(t.ctx, "git", "-C", wt, "add", "-A"); err != nil {
-		return err
-	}
-	if stage, err := command(t.ctx, "git", "-C", wt, "ls-files", "--stage"); err != nil || strings.HasPrefix(stage, "160000 ") || strings.Contains(stage, "\n160000 ") {
-		return errors.New("a nested repo a save would not hold")
-	}
-	sha, err := command(t.ctx, "git", "-C", wt, "stash", "create")
-	if err != nil {
-		return err
-	}
-	ref := "refs/wip/" + branch
-	if prev, err := t.git("rev-parse", "-q", "--verify", ref); err == nil {
-		if sha, err = t.git("commit-tree", sha+"^{tree}", "-p", sha, "-p", prev, "-m", "wip "+branch); err != nil {
+// saveWIP saves worktree wt's uncommitted changes to refs/wip/<branch>
+// (saveWIP, the package's), and names the save among what tidy removed.
+func (t *tidier) saveWIP(wt, branch string) error {
+	if !t.dry {
+		if err := saveWIP(t.ctx, wt, branch); err != nil {
 			return err
 		}
 	}
-	_, err = t.git("update-ref", ref, sha)
-	if err == nil {
-		t.removed = append(t.removed, fmt.Sprintf("changes in worktree %s, saved to refs/wip/%s", wt, branch))
-	}
-	return err
+	t.removed = append(t.removed, fmt.Sprintf("changes in worktree %s, saved to refs/wip/%s", wt, branch))
+	return nil
 }
 
 // changes names the checkout's uncommitted changes and its stash.
