@@ -109,7 +109,7 @@ var docsSet = regexp.MustCompile(`(\.md$|^docs/|^\.beads/|^\.claude/|^\.gitignor
 // gateInputs are paths in the docs set that make check reads: skill text,
 // the spec and the always-on files are inputs of its tests and budget, so a
 // change to one is not docs. Keep it in step with check.yml's detect step.
-var gateInputs = regexp.MustCompile(`^(skills/|SPEC\.md$|README\.md$|AGENTS\.md$|CLAUDE\.md$|REVIEWERS\.md$)`)
+var gateInputs = regexp.MustCompile(`^(skills/|spec/|SPEC\.md$|README\.md$|AGENTS\.md$|CLAUDE\.md$|REVIEWERS\.md$)`)
 
 // docsOnly reports whether every path is docs: in the docs set and not an
 // input of the gate. No paths is not docs.

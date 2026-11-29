@@ -139,11 +139,11 @@ func TestOutcomesNorthStar(t *testing.T) {
 	}
 	// Deployment frequency is a flat guardrail with no test bench. Twelve
 	// PRs, three a week: no sharp change. sweep.go is in 8 of 12 PRs, a
-	// hotspot; SPEC.md and a test file, in all 12, are not.
+	// hotspot; SPEC.md, a requirements file and a test file, in all 12, are not.
 	steady := make([]merge, 0, 12)
 	for i := range 12 {
 		g := merged(1+i*2, 1)
-		for _, p := range []string{"SPEC.md", "cmd/sdlc/a_test.go", "cmd/sdlc/sweep.go"}[:2+min(1, max(0, 8-i))] {
+		for _, p := range []string{"SPEC.md", "spec/review.md", "cmd/sdlc/a_test.go", "cmd/sdlc/sweep.go"}[:3+min(1, max(0, 8-i))] {
 			g.Files.Nodes = append(g.Files.Nodes, struct {
 				Path string `json:"path"`
 			}{p})
