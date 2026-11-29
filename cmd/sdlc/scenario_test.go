@@ -76,10 +76,10 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
+	stop := guardBare()
 	if !testing.Short() {
 		setup(dir)
 	}
-	stop := guardBare()
 	code := m.Run()
 	if flips := stop(); flips > 0 {
 		fmt.Fprintf(os.Stderr, "FAIL: a test set core.bare = true in this checkout's git config; put back to false, flips: %d (sdlc-cfc2)\n", flips)
@@ -93,6 +93,7 @@ func TestMain(m *testing.M) {
 // tests, puts it back to false each time a test sets it true, so the
 // checkout's build never breaks mid-run, and is a stop that returns how many
 // times it did. A run outside a git checkout has nothing to guard.
+// It starts before setup, whose bd init runs git too.
 func guardBare() (stop func() int) {
 	out, err := exec.Command("git", "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
 	if err != nil {
@@ -103,8 +104,9 @@ func guardBare() (stop func() int) {
 		v, _ := exec.Command("git", "config", "-f", config, "--get", "core.bare").Output()
 		return strings.TrimSpace(string(v)) == "true"
 	}
-	if bare() {
-		return func() int { return 0 } // not the tests' doing
+	if bare() { // a checkout the tests run in has a work tree, so true is a flip from before
+		fmt.Fprintln(os.Stderr, "core.bare was true in this checkout's git config as the tests started; put back to false (sdlc-cfc2)")
+		_ = exec.Command("git", "config", "-f", config, "core.bare", "false").Run()
 	}
 	var flips int
 	check := func() {
@@ -157,8 +159,8 @@ func TestTestsLeaveTheCheckoutsGitConfigAlone(t *testing.T) {
 	cmd := exec.Command(os.Args[0], "-test.run", "^TestSize$", "-test.short", "-test.count=1")
 	cmd.Env = append(os.Environ(), "GIT_DIR="+gitDir, "SDLC_CFC2_CHILD=1")
 	out, err := cmd.CombinedOutput()
-	if bare := git(d+"/main", "config", "--get", "core.bare"); bare != "false" {
-		t.Errorf("a test run with GIT_DIR set made the checkout's core.bare %s: %v\n%s", bare, err, out)
+	if bare := git(d+"/main", "config", "--get", "core.bare"); bare != "false" || err != nil {
+		t.Errorf("a test run with GIT_DIR set failed or made the checkout's core.bare %s: %v\n%s", bare, err, out)
 	}
 }
 
