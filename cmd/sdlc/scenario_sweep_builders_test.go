@@ -202,6 +202,22 @@ func TestScenarioSweepNoSlot(t *testing.T) {
 	}
 }
 
+// A triage run is a builder too: with every slot held, none starts.
+func TestScenarioSweepNoSlotTriage(t *testing.T) {
+	w := newWorld(t)
+	id := w.bd("create", "stuck", "--labels", stoppedTwice, "--silent")
+	w.bd("comments", "add", id, "stopped at the time limit, 2 of 2: it changed nothing.")
+	w.script("claude", noPlugins+`touch "$WORLD/built"`)
+	holdSlots(t, w, machineBuilders)
+	got, err := w.sdlc("", "sweep", id)
+	if err != nil || !strings.HasSuffix(got, "no bead built: all 5 builder slots on this machine are held, by other sweeps or sdlc health") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if _, err := os.Stat(w.dir + "/built"); err == nil {
+		t.Error("a triage run started with no slot free")
+	}
+}
+
 // A builder that fails to run frees its slot and its bead: killed, its sweep
 // killed, its worktree not made, or its claim refused.
 func TestScenarioSweepBuilderFailsSafe(t *testing.T) {
@@ -223,6 +239,9 @@ func TestScenarioSweepBuilderFailsSafe(t *testing.T) {
 				return func() {
 					pid, _ := os.ReadFile(w.dir + "/claude.pid")
 					n, _ := strconv.Atoi(strings.TrimSpace(string(pid)))
+					if n <= 1 { // kill(0) would signal the test's own process group
+						w.t.Fatalf("the builder wrote no pid: %q", pid)
+					}
 					_ = syscall.Kill(n, syscall.SIGKILL)
 				}
 			},

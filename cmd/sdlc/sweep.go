@@ -314,8 +314,18 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			continue
 		}
 		if b, ok := s.toTriage(ctx); ok {
+			slot, err := takeSlot() // its headless run is one of the machine's builders
+			if err != nil {
+				if len(building) > 0 && errors.Is(err, errNoSlot) {
+					end(<-ended)
+					continue
+				}
+				stop("no bead built: " + err.Error())
+				continue
+			}
 			last, _ := stopNotes(ctx, b.ID)
 			said, settled, err := s.triageRun(ctx, out, b, "its builders were stopped twice; the last note says: "+last, false)
+			_ = slot.Close()
 			if err != nil { // else the next pass picks the same bead
 				stop("no bead built: " + b.ID + " not triaged: " + err.Error())
 				continue
