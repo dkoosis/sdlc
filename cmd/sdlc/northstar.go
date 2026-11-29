@@ -573,8 +573,8 @@ func deliveryMeasure(ms []merge, earlier []ledgerReading, now time.Time) measure
 // guardrail is deployment frequency's flags over ms, the PRs merged in the
 // 30 days before now: a sharp change, when the last 7 days' merges are
 // under half or over twice the weekly mean of the 21 days before them; and
-// a hotspot, when the file the most of ms changed, test files and SPEC.md
-// aside, as every bead touches them, was changed by more than a quarter of
+// a hotspot, when the file the most of ms changed, test files and the spec (SPEC.md,
+// spec/) aside, as every bead touches them, was changed by more than a quarter of
 // them and at least hotspotPRs.
 func guardrail(ms []merge, now time.Time) []string {
 	var flags []string
@@ -588,7 +588,7 @@ func guardrail(ms []merge, now time.Time) []string {
 			before++
 		}
 		for _, f := range ms[i].Files.Nodes {
-			if !strings.HasSuffix(f.Path, "_test.go") && f.Path != "SPEC.md" {
+			if !strings.HasSuffix(f.Path, "_test.go") && f.Path != "SPEC.md" && !strings.HasPrefix(f.Path, "spec/") {
 				byPath[f.Path]++
 			}
 		}
