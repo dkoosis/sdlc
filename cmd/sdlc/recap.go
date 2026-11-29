@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -12,6 +13,16 @@ import (
 // sessions opened in dir: dir with each character not a letter or digit as -.
 func transcripts(home, dir string) string {
 	return filepath.Join(home, ".claude", "projects", regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(dir, "-"))
+}
+
+// repoTranscripts is the transcript folders of every session run in the
+// repo dir is checked out at: its main checkout's and one for each folder
+// that is or was under its .claude/worktrees. Claude Code names a folder
+// by its path alone, so a removed worktree's sessions still count.
+func repoTranscripts(home, dir string) []string {
+	main, _, _ := strings.Cut(dir, string(filepath.Separator)+filepath.Join(".claude", "worktrees")+string(filepath.Separator))
+	trees, _ := filepath.Glob(transcripts(home, filepath.Join(main, ".claude", "worktrees")) + "-*")
+	return append([]string{transcripts(home, main)}, trees...)
 }
 
 // lastRecap is what the banner shows of the last session: the newest recap

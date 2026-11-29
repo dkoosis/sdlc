@@ -6534,7 +6534,8 @@ func TestNorthstarReadings(t *testing.T) {
 	}
 	directions := []string{"flat", "down", "down", "down", "down", "down", "flat", "flat", "flat"}
 
-	t.Run("read", func(t *testing.T) { readAll(t, readings, directions) })
+	t.Run("read", func(t *testing.T) { readAll(t, readings, directions, "") })
+	t.Run("read in a worktree's sessions", func(t *testing.T) { readAll(t, readings, directions, "/.claude/worktrees/b") })
 	t.Run("no data", func(t *testing.T) {
 		for i, f := range readings(newWorld(t)) { // each reader has no data, and says why
 			why := map[int]string{0: "no PR merged to main in the last 30 days", 1: "no PR merged to main in the last 30 days", 2: "no session time in the last 30 days", 3: "no reply of dk's in the last 30 days", 4: "no session time in the last 30 days", 5: "no merged PR"}[i]
@@ -6545,8 +6546,10 @@ func TestNorthstarReadings(t *testing.T) {
 	})
 }
 
-// readAll is TestNorthstarReadings in a world where every reader has data.
-func readAll(t *testing.T, readings func(*world) [][]string, directions []string) {
+// readAll is TestNorthstarReadings in a world where every reader has data,
+// dk's session run in the folder worktree names under the checkout, or in
+// the checkout itself when it is empty.
+func readAll(t *testing.T, readings func(*world) [][]string, directions []string, worktree string) {
 	t.Helper()
 	w := newWorld(t)
 	w.write("work/SPEC.md", "**R1.** It MUST do a.\n")
@@ -6559,7 +6562,7 @@ func readAll(t *testing.T, readings func(*world) [][]string, directions []string
 	at := func(m int) string {
 		return time.Now().Add(time.Duration(m-60) * time.Minute).UTC().Format(time.RFC3339)
 	}
-	w.write(strings.TrimPrefix(transcripts(w.dir, w.work), w.dir+"/")+"/s.jsonl",
+	w.write(strings.TrimPrefix(transcripts(w.dir, w.work+worktree), w.dir+"/")+"/s.jsonl",
 		`{"type":"user","timestamp":"`+at(0)+`","message":{"role":"user","content":"go"}}`+"\n"+
 			`{"type":"assistant","timestamp":"`+at(10)+`","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":1000000,"output_tokens":0},"content":[{"type":"text","text":"I recommend the first."}]}}`+"\n"+
 			`{"type":"user","timestamp":"`+at(35)+`","message":{"role":"user","content":"yes"}}`+"\n") // 25 minutes after the reply: 10 count

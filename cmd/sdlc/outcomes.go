@@ -84,7 +84,7 @@ func outcomes(ctx context.Context, readings bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	ss := readSessions(transcripts(os.Getenv("HOME"), dir), now)
+	ss := readSessions(now, repoTranscripts(os.Getenv("HOME"), dir)...)
 	earlier := keptReadings(ctx)
 	ms, err := merges(ctx, now)
 	if err != nil {
