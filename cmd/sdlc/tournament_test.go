@@ -805,7 +805,7 @@ func TestScenarioHealthScoresTournamentFailsSafe(t *testing.T) {
 					if !strings.Contains(out, " won in an earlier run; shipped #1052.\n") {
 						t.Errorf("the rescore did not keep the shipped winner:\n%s", out)
 					}
-					if c := epicComments(t, w, app, epic); len(c) != 1 || !strings.Contains(c[0], ", variant 2: won in an earlier run, its worktree since removed.") || strings.Contains(c[0], "Deleted: B") {
+					if c := epicComments(t, w, app, epic); len(c) != 1 || !strings.Contains(c[0], ", variant 2: won in an earlier run, its worktree since removed.") || !shippedKept(c[0]) {
 						t.Errorf("the measurement does not name the shipped winner: %q", c)
 					}
 					if ships := readLines(w.dir + "/ships"); len(ships) != 1 {
@@ -1148,4 +1148,15 @@ func TestHypothesis(t *testing.T) {
 			t.Errorf("%q: got %q %v, want %q", tt.line, got, ok, tt.want)
 		}
 	}
+}
+
+// shippedKept says whether a measurement names the variant it shipped and
+// deletes the other two, not the winner: the letters fall in random order.
+func shippedKept(m string) bool {
+	_, after, ok := strings.Cut(m, " Shipped: ")
+	win, _, _ := strings.Cut(after, " ")
+	_, del, _ := strings.Cut(m, " Deleted: ")
+	del, _, _ = strings.Cut(del, ".")
+	a, b, two := strings.Cut(del, ", ")
+	return ok && win != "" && two && a != b && a != win && b != win
 }
