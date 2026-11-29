@@ -221,6 +221,49 @@ fi
 	}
 }
 
+// While a sweep runs, a caffeinate it started keeps the Mac from idle sleep,
+// which stopped builders' clocks on battery; once it exits, none remains
+// (sdlc-ofv7). Only macOS has pmset to read the assertion from.
+func TestScenarioSweepKeepsMacAwake(t *testing.T) {
+	if _, err := exec.LookPath("pmset"); err != nil {
+		t.Skip("no pmset: not macOS")
+	}
+	w := newWorld(t)
+	w.script("gh", `if [ "$1 $2" = "pr list" ] && [ ! -e "$WORLD/release" ]; then
+  touch "$WORLD/running"
+  while [ ! -e "$WORLD/release" ]; do sleep 0.05; done
+fi
+`+fakes["gh"])
+	sweep := exec.Command(sdlcBin, "sweep", "-t", "0")
+	sweep.Dir, sweep.Env = w.work, w.env
+	must(t, sweep.Start())
+	defer time.AfterFunc(time.Minute, func() { _ = sweep.Process.Kill() }).Stop()
+	held := func() bool {
+		out, err := exec.Command("pmset", "-g", "assertions").Output()
+		must(t, err)
+		for a := range strings.SplitSeq(string(out), "\n   pid ") {
+			if strings.Contains(a, "PreventUserIdleSystemSleep") && strings.Contains(a, fmt.Sprintf("Process ID %d\n", sweep.Process.Pid)) {
+				return true
+			}
+		}
+		return false
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for !exists(w.dir+"/running") || !held() {
+		if time.Now().After(deadline) {
+			w.write("release", "")
+			_ = sweep.Wait()
+			t.Fatal("no PreventUserIdleSystemSleep assertion on the running sweep's behalf")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	w.write("release", "")
+	must(t, sweep.Wait())
+	if held() {
+		t.Error("the sweep exited and its PreventUserIdleSystemSleep assertion remains")
+	}
+}
+
 // A sweep run from the plugin cache hands on to the newer sdlc at the first
 // merge that installs one, with the time it has left: the old copy touches
 // no PR after it (sdlc-sow.30, sdlc-we5r). With no bin/sdlc in the newer

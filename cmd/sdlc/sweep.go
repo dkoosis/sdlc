@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"regexp"
@@ -65,6 +66,7 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	defer func() { _ = held.Close() }()
+	defer keepAwake(ctx)()
 	// a builder runs in its own process group, out of reach of the terminal's
 	// ^C, so the sweep stops it when it is stopped itself, as when the
 	// session it runs under quits (SIGHUP)
@@ -95,6 +97,22 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 		s.status.end("time's up")
 	}
 	return err
+}
+
+// keepAwake holds the Mac out of idle sleep while the sweep runs: asleep on
+// battery, builders' clocks ran on while they did no work (sdlc-ofv7). The
+// caffeinate waits on the sweep's pid, so a crash drops the assertion too;
+// the func it returns drops it at once. Where there is no caffeinate, as on
+// Linux, it does nothing.
+func keepAwake(ctx context.Context) func() {
+	cmd := exec.CommandContext(ctx, "caffeinate", "-i", "-w", strconv.Itoa(os.Getpid())) //nolint:gosec // fixed command and flags; the one argument is this process's own pid
+	if cmd.Start() != nil {
+		return func() {}
+	}
+	return func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}
 }
 
 // holdSweep shares a lock across the repo's worktrees. The kernel frees it
