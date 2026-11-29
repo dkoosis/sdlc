@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -68,9 +69,12 @@ func sdlcWorktree(ctx context.Context, dir string) (wt, branch string, ok bool) 
 }
 
 // saveWIP saves worktree wt's uncommitted changes, untracked files too, as a
-// commit at refs/wip/<branch> on top of HEAD, which outlives the worktree. An
-// earlier save there stays reachable, as the new one's second parent; when the
-// files match the last save, none is added. The tree is built in a scratch
+// commit at refs/wip/<branch> on top of HEAD, which outlives the worktree. As
+// in a stash, its second parent holds the index, so a staged version that
+// differs from the worktree's is kept too. An earlier save there stays
+// reachable, as the new one's third parent; when the files and the index
+// match the last save, none is added, and a ref another save moved meanwhile
+// is not overwritten. The tree is built in a scratch
 // copy of the index, so the worktree's files and index are never touched: a
 // save cut off, or a git command run beside it, finds them as they were. A
 // nested repo, new or committed, which a commit holds only as a pointer, is
@@ -105,6 +109,10 @@ func saveWIP(ctx context.Context, wt, branch string) error {
 		}
 		return strings.TrimSpace(string(out)), nil
 	}
+	itree, err := staged("write-tree") // the index as it was: fails on an unmerged one
+	if err != nil {
+		return err
+	}
 	if _, err := staged("add", "-A"); err != nil {
 		return err
 	}
@@ -116,23 +124,35 @@ func saveWIP(ctx context.Context, wt, branch string) error {
 		return err
 	}
 	ref := "refs/wip/" + branch
-	args := []string{"commit-tree", tree, "-m", "wip " + branch}
 	head, herr := git("rev-parse", "-q", "--verify", "HEAD")
+	var parents []string
 	if herr == nil {
-		args = append(args, "-p", head)
+		parents = append(parents, "-p", head)
 	}
-	if prev, err := git("rev-parse", "-q", "--verify", ref); err == nil {
-		if last, _ := git("rev-parse", prev+"^{tree}"); last == tree {
+	prev, perr := git("rev-parse", "-q", "--verify", ref)
+	if perr == nil {
+		last, _ := git("rev-parse", prev+"^{tree}")
+		lastIndex, _ := git("rev-parse", prev+"^"+strconv.Itoa(len(parents)/2+1)+"^{tree}")
+		if last == tree && lastIndex == itree {
 			return nil
 		}
-		args = append(args, "-p", prev)
-	} else if base, _ := git("rev-parse", "-q", "--verify", "HEAD^{tree}"); base == tree {
+	} else if base, _ := git("rev-parse", "-q", "--verify", "HEAD^{tree}"); base == tree && itree == tree {
 		return nil // nothing differs from HEAD
+	} else {
+		prev = ""
 	}
-	sha, err := git(args...)
+	indexCommit, err := git(append([]string{"commit-tree", itree, "-m", "index " + branch}, parents...)...)
 	if err != nil {
 		return err
 	}
-	_, err = git("update-ref", ref, sha)
+	parents = append(parents, "-p", indexCommit)
+	if perr == nil {
+		parents = append(parents, "-p", prev)
+	}
+	sha, err := git(append([]string{"commit-tree", tree, "-m", "wip " + branch}, parents...)...)
+	if err != nil {
+		return err
+	}
+	_, err = git("update-ref", ref, sha, prev) // prev is "" when there was none: the ref must not exist yet
 	return err
 }

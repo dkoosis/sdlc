@@ -438,9 +438,9 @@ So that: "cost": routine chores run on Sonnet or opus, not on Fable, where the p
 
 **R75.** Each time a turn ends, `sdlc --hook wip` (a Stop hook in `hooks/hooks.json`, 5-second timeout) MUST save the uncommitted files of the worktree it runs in, untracked ones too, to `refs/wip/<branch>`, when that worktree is in `.claude/worktrees/` of its main checkout and on a branch (source: Claude recommended "Work in progress cannot be lost"; dk approved filing it, 2026-11-28; sdlc-6z12.4):
 
-- It works locally, with no network, and pushes `refs/wip` nowhere. A save whose files match the last save adds none; a new one has the last as a parent.
+- It works locally, with no network, and pushes `refs/wip` nowhere. It saves the index too, so a staged version that differs from the worktree's is kept. A save whose files and index match the last save adds none; a new one has the last as a parent, and a save made meanwhile is never overwritten.
 - It leaves the worktree's files and index as it found them. A save that fails (a nested repo, an unmerged index, a ref it cannot update, a folder that is no repo) changes nothing. It prints nothing and exits 0.
-- A save does not keep a worktree from `sdlc health`'s clutter check: only files not on GitHub do.
+- A save does not keep a worktree, or a `*-wt*` clone, from `sdlc health`'s clutter check: only files not on GitHub do.
 
 So that: "dk's attention": a session that dies loses nothing, and no one rebuilds lost work.
 

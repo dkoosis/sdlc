@@ -94,8 +94,28 @@ func TestWipHookSavesWorktree(t *testing.T) {
 	}
 	writeFile(t, wt+"/a.txt", "changed again\n")
 	wipHook(t, wt)
-	if got := gitIn(t, wt, "rev-parse", "refs/wip/b^2"); got != first {
-		t.Errorf("refs/wip/b^2 = %s, want the first save, %s", got, first)
+	if got := gitIn(t, wt, "rev-parse", "refs/wip/b^3"); got != first {
+		t.Errorf("refs/wip/b^3 = %s, want the first save, %s", got, first)
+	}
+}
+
+// A staged version that differs from the worktree's is saved, in the save's
+// second parent, even when the worktree's copy is put back to HEAD's.
+func TestWipHookSavesStagedVersion(t *testing.T) {
+	t.Parallel()
+	_, wt := wipRepo(t)
+	writeFile(t, wt+"/a.txt", "staged\n")
+	gitIn(t, wt, "add", "a.txt")
+	writeFile(t, wt+"/a.txt", "a\n") // status MM: the worktree's copy is HEAD's again
+	wipHook(t, wt)
+	if got := gitIn(t, wt, "show", "refs/wip/b^2:a.txt"); got != "staged" {
+		t.Errorf("refs/wip/b^2:a.txt = %q, want the staged version", got)
+	}
+	first := gitIn(t, wt, "rev-parse", "refs/wip/b")
+	gitIn(t, wt, "add", "a.txt") // the index is HEAD's again; the files are unchanged
+	wipHook(t, wt)
+	if got := gitIn(t, wt, "rev-parse", "refs/wip/b^3"); got != first {
+		t.Errorf("a changed index made no new save: refs/wip/b^3 = %q, want %s", got, first)
 	}
 }
 
