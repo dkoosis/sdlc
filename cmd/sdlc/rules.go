@@ -31,7 +31,7 @@ func rules(ctx context.Context, base, head string) string {
 	if err != nil {
 		return ""
 	}
-	diff, _ := command(ctx, "git", "diff", "-U0", "--no-renames", base, head, "--", ":/SPEC.md", ":/AGENTS.md")
+	diff, _ := command(ctx, "git", "diff", "-U0", "--no-renames", base, head, "--", ":/SPEC.md", ":/spec/", ":/AGENTS.md")
 	return rulesIn(diff)
 }
 
@@ -46,8 +46,8 @@ type ruleEdit struct {
 	at         int
 }
 
-// ruleEdits is each rule line a -U0 diff of SPEC.md and AGENTS.md adds or
-// removes, in order: SPEC.md's numbered rules and questions and its bullets,
+// ruleEdits is each rule line a -U0 diff of the spec (SPEC.md and the files
+// under spec/) and AGENTS.md adds or removes, in order: the spec's numbered rules and questions and its bullets,
 // and AGENTS.md's bullets. A deleted file's lines count under its old path:
 // "+++ /dev/null" names none.
 func ruleEdits(diff string) []ruleEdit {
@@ -58,8 +58,9 @@ func ruleEdits(diff string) []ruleEdit {
 			at = d.old
 		}
 		line := string(d.sign) + d.text
-		if d.sign != ' ' && (file == "SPEC.md" && ruleLine.MatchString(line) ||
-			(file == "SPEC.md" || file == "AGENTS.md") && (strings.HasPrefix(line, "+- ") || strings.HasPrefix(line, "-- "))) {
+		spec := file == "SPEC.md" || strings.HasPrefix(file, "spec/")
+		if d.sign != ' ' && (spec && ruleLine.MatchString(line) ||
+			(spec || file == "AGENTS.md") && (strings.HasPrefix(line, "+- ") || strings.HasPrefix(line, "-- "))) {
 			edits = append(edits, ruleEdit{file, line, at})
 		}
 	}
@@ -114,7 +115,7 @@ type ruleCommit struct {
 func rulesSince(ctx context.Context, dir, seen, main string) ([]ruleCommit, error) {
 	ctx, cancel := context.WithTimeout(ctx, sourceWait)
 	defer cancel()
-	out, err := commandIn(ctx, dir, "git", "log", "--reverse", "--no-merges", "-p", "-U0", "--no-renames", "--format=%x00%H%x09%s", seen+".."+main, "--", ":/SPEC.md", ":/AGENTS.md") // from the root, wherever the session is
+	out, err := commandIn(ctx, dir, "git", "log", "--reverse", "--no-merges", "-p", "-U0", "--no-renames", "--format=%x00%H%x09%s", seen+".."+main, "--", ":/SPEC.md", ":/spec/", ":/AGENTS.md") // from the root, wherever the session is
 	if err != nil {
 		if _, known := commandIn(ctx, dir, "git", "cat-file", "-e", seen+"^{commit}"); known != nil && ctx.Err() == nil {
 			return nil, nil // a seen commit this repo lacks: start again from main
@@ -487,4 +488,12 @@ func list(names []string) string {
 		return strings.Join(names, "")
 	}
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// sdlc digest is one of the commands; its place orders --help.
+var _ = addCommand(100, "digest", "File the week's digest of rule changes in dk's review queue, when one is due; a session start runs it.", func() cmd { return &Digest{} }, `hidden:""`)
+
+func (d Digest) do(ctx context.Context, e env) int {
+	d.vault = e.vault
+	return fail(e, d.run(ctx, e.out))
 }

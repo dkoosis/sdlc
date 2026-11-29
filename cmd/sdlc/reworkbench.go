@@ -415,3 +415,10 @@ func escapedLines(ctx context.Context, fixAt, prAt string) (map[string][]int, er
 	}
 	return out, nil
 }
+
+// sdlc rework-bench is one of the commands; its place orders --help.
+var _ = addCommand(120, "rework-bench", "Score the review setup in the folder STATE names, else this one, on the rework test bench: replay past PRs with a known escape through its pre-push review and print the share of escapes its findings miss, plus 0.02 a finding beyond three a case, lower being better; HELD=1 scores the held-back cases, CASES_PATH=1 and HELD_PATH=1 print where they live, --add adds new ones.", func() cmd { return &ReworkBench{} })
+
+func (b ReworkBench) do(ctx context.Context, e env) int {
+	return b.run(ctx, e.out)
+}

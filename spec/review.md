@@ -1,0 +1,91 @@
+# Review
+
+Goal: maximize value per review dollar. Each PR is rated by how hard it is (R16) and goes to one reviewer who is free (R20) and fits its rating (R35).
+
+**R16.** How hard: Each PR MUST be rated medium, low or none, by the table in `REVIEWERS.md` (Rating), and its rating and reason MUST be on the PR as the `sdlc/review` status on its head commit, so a push is rated again. The rating comes from:
+
+- no path: a PR that touches the gate, hooks, settings or the module map is rated like any other, since almost every fix touches one, and a review left to dk only delayed work and cost his attention; a rule change (a numbered rule or question in this file or a bullet in it, or a bullet in `AGENTS.md`) is rated like the rest of the PR, and the reason names the rule, since dk reads it after the merge (R12);
+- otherwise the lines of code it changes: none under 25, low from 25 to 100, medium over 100 (`REVIEWERS.md`, Rating, says why);
+- a PR that deletes lines from a test is medium or above.
+
+So that: "cost": review goes where the lines changed predict findings and rework, and a rule change reaches dk.
+
+Check: `TestScenarioShipRefusesUnreviewed`, `TestScenarioBannerRules` and `TestScenarioRating`; `gh pr checks <n>` shows the rating.
+
+**R20.** Who is free: sdlc MUST know each reviewer's state before it asks one:
+
+- A bot is benched by its limit notice on a PR, until the day the notice names or a default. Only sdlc writes the bench.
+- Claude, as the pre-push review (R26) or a Claude review, is always free.
+
+The session's context MUST say when a bot is benched, with the cause and what to do, on every banner while it holds (R12).
+
+So that: "cost": no ask goes to a benched bot.
+
+**R35.** Who reviews: Each PR MUST get at most one reviewer: the best one free for its rating.
+
+- none: no one; green CI is enough.
+- low: the pre-push review.
+- medium: a bot not benched, else the pre-push review; cubic only above 300 lines of code, since its quota of reviewed lines runs out early on every medium PR and the PRs over 300 lines are where rework is.
+
+Any review MAY leave a PR for dk with one finding of severity `dk` whose title names the reason a reader can check: it makes a decision dk has not made and the North Star cannot settle, reverses one he recorded, changes what he pays or a security posture, or cannot be undone. No path or file list leaves a PR for dk; a PR that touches the Makefile, CI or lint config is reviewed and merged like any other. The finding is not a defect and stops no push; the sweep leaves the PR and moves on, and the banner's step is to brief dk.
+
+Bots take turns by PR number among those that qualify, and a bot asked keeps the PR until it is benched; a bot silent 20 minutes after an ask is passed over on that PR. A PR opened without `sdlc ship` has no pre-push review and gets a Claude review in its place.
+
+So that: "cost": each PR gets one reviewer, the best free for its rating.
+
+**R36.** `sdlc --outcomes` MUST show the rework rate by rating and, for each reviewer, one line over one window, the last 20 merged PRs it reviewed: its addressed rate, cost per addressed finding and escape ratio, all over the same reviewed PRs. The reviewer block MUST state that window once, in a header line, and each line MUST print its own count of PRs. A line on fewer than 10 PRs MUST say "too few to judge" in place of its figures. Each line MUST name the path the reviews came by (github-app, cli or harness, read from the pre-push line and the Claude review's first line; unrecorded on an older line), and a reviewer whose window holds more than one path MUST get a line for each. A PR merged without the reviewer its rating called for, because none was free, MUST get a one-line note saying so.
+
+So that: "dk's attention": dk sees what each reviewer's review is worth and routes review where it buys the most.
+
+**R26.** A change MUST count as done only when the reviewer, an agent that did not build it, has checked it against the bead's acceptance criteria:
+
+- The builder MAY write the tests: the acceptance criteria, then tests, then code, until green.
+- The reviewer MUST start from the acceptance criteria, not the builder's tests.
+- The reviewer MUST judge both the code and whether the tests under- or over-specify each clause.
+- The reviewer's `tests` field MUST say `low:` for a test below the boundary (R38), naming the case to add there, and `under:` naming the boundary case missing.
+- The reviewer MUST read the tests as run, since `make check` runs them just before the pre-push review.
+- The reviewer MAY add independent tests.
+- A pre-push review of a medium diff in a Go repo MUST read a scratch copy of the branch, and MUST write a test there for a suspected P1 or P2 where one can reach it: a passing test drops the finding, and a failing one goes in it. It MUST leave the PR's branch and worktree unchanged; a scratch copy that cannot be made, or a diff that changes over 500 test lines, which that read cannot finish in its limit, MUST give the read-only read, and the section MUST say why. `sdlc --outcomes` MUST report these reads under their own name and count findings with a failing test (`REVIEWERS.md`, The pre-push review's proof tests).
+- A pre-push review after a branch's first MUST read only what changed since the last read reached, and MUST check each earlier finding again; it MUST read a scratch copy only when what changed rates medium, or an open earlier finding has a failing test to run again, and the section MUST say why it had none (R40); an open finding in a file no commit has touched since MUST still stop the push; a rebased branch gets a whole read. A PR review always reads the whole diff.
+- A branch MUST get at most two pre-push reviews, a rebase or not. A third `sdlc ship` MUST push and open or update the PR without a read and without refusing on a finding or a clause, and its section MUST list each P1 and P2 still open, not declined, as `path:line severity: title`; a PR with one open MUST be routed as one with no pre-push review, so a reviewer reads them (sdlc-kmjg.9: builders looped in review to their time limit).
+- The builder MUST NOT change the reviewer's tests or evidence to make the change pass.
+- Tests written first by a separate author are an escalation for high-risk work, not the default.
+
+So that: "rework": the builder cannot certify its own work, and the check does not double each bead's sessions.
+
+Check: `TestScenarioShipKnowsAFinding`, `TestFindings`: the pre-push review judges each acceptance clause, and a clause not met or not judged stops the push unless declined. A verdict that drops the clause's trailing test name is that clause's verdict; one on any other text leaves it not judged (`TestScenarioShipJudgesClauseWithoutTestName`, `TestShipMatchesVerdictWithoutTestName`). A pre-push review that cannot run refuses nothing, as R22's cold read, and the section lists each clause not judged (`TestScenarioShipRefusesUnreviewed`). sdlc ship alone writes the PR body's `Pre-push review` section. `TestScenarioShipReadsOnlyTheChange` shows a later read told the commit and each earlier finding, and a rebase told neither, and a finding left out in an untouched file refusing the push. `TestFindings` accepts a verdict whose `tests` starts `low:`, and `TestSkillsCarryTheBoundaryRule` finds that field in `skills/review`. `TestScenarioShipProvesInAScratchCopy` shows a run leave the branch and worktree unchanged, `TestScenarioShipReadsWithoutAScratchCopy` the read-only read over each failure and over 500 test lines, and `TestAddressed` these reads' own line. `TestScenarioShipStopsAtTwoRounds` shows a third ship push without a read, listing the open P2, and `TestScenarioShipReadsOnlyTheChange` a rebase that does not reset the count.
+
+**R38.** A builder MUST test at the highest boundary that proves the behaviour: the binary's `run()`, else the exported API. It MUST test an internal function only for a parser, an injected fault or a race, and MUST add a case to a boundary test before adding a test.
+
+So that: "cost": fewer tests, at the boundary, hold coverage with fewer lines and tokens.
+
+**R39.** Each fake of an external system MUST have a contract test against the real thing, or a stated reason it cannot.
+
+So that: "rework": a test passes on a fake only while the real system behaves the same.
+
+Check: `TestBuildPrompt` and `TestSkillsCarryTheBoundaryRule` find the rule where builders and reviewers read it; the pre-push review reports a fake that breaks it as `under:` in its clause's verdict.
+
+**R40.** A check MUST run as rarely as still catches its failure while it is cheap to trace, and MUST NOT run again on what has not changed since it last ran:
+
+- A builder or fixer, while it works, MUST run only the tests it writes, touches or sees fail; `sdlc ship`'s `make check` is the one full run before each push, and a ship that another ship is ahead of on the machine's test lock, holding it or waiting, MUST skip it, say so, and leave it to CI, when the repo's CI runs `make check` (`--no-check` does the same by hand).
+- Before it commits, and before `make check`, `sdlc ship` MUST run golangci-lint on only the Go packages the change touches (what is staged with `--commit`, else what the branch changes), when the repo has a golangci-lint config, and MUST stop on its findings; a missing or crashing golangci-lint MUST print one line and not stop the ship. It is not a second `make check`: a lint miss costs seconds, not a full run and a new ship (sdlc-xh8u).
+- CI MUST run the scenario tests daily on main and on demand, and MUST NOT run them on each PR: they take about 4 minutes, and a batch of PRs would pay that for each.
+- CI MUST cancel a run when a newer run of the same event and ref starts: only the newest head's result is read.
+- A later push MUST re-prove only what it changes: its pre-push review gets a scratch copy only by R26's last-read rule, and red before green runs only the clause tests it changes or no earlier ship judged (R29).
+- An agent that checks merged work MUST take its proof from what CI and the PRs recorded, and run no suite.
+
+So that: "cost" and "deployment frequency": a PR pays each full run and each proof once, and a batch pays the scenarios once a day, with every failure still caught by CI, the daily audit or the next push.
+
+Check: `TestBuildPrompt` and `TestFixPromptFitsTheWait` find only targeted tests in what builders are told; `TestScenariosRunDailyNotOnPRs`: `.github/workflows/check.yml` runs `make audit` on `schedule` and `workflow_dispatch` only and cancels a run a newer one of the same event and ref replaces, and a failed daily run makes "fix main" the banner's next step until the next push run finishes; `TestScenarioShipProvesInAScratchCopy` and `TestScenarioShipRedBeforeGreen` for a later push; `TestScenarioShipLintsBeforeCommit` for the lint before the commit; `TestCheckPrompt` for the epic check.
+
+**R42.** `sdlc --outcomes` MUST print sdlc's size: the non-test and the test lines of Go code under `cmd/sdlc/`, comments and blank lines not counted, SPEC.md's numbered requirements and words, and the skills, each beside its value at the last commit on main 30 days old, read from git. The count MUST NOT stop or hold any work (epic sdlc-ygyx) (source: dk: b9c3e5511802).
+
+So that: "size": a growing count is a rough sign that the code may have stopped being straightforward and well organized, so someone looks at the code; the count stops nothing by itself.
+
+**R43.** `sdlc --outcomes` MUST print, for the last 30 days of the repo's Claude Code sessions dk was in, how many of dk's replies only confirmed the recommendation before them, outside a charter or triage, and the share of his replies they are. A reply is a turn he typed or an AskUserQuestion answer; a recommendation is that call, or assistant text since his last turn that ends in ? or says it recommends. A transcript it cannot read is skipped and counted, never guessed at; with no reply readable in 30 days the line says no data (epic sdlc-ygyx). Its earlier value is R71's.
+
+So that: "dk's attention": the asks that only confirmed a recommendation are counted, so they can be cut.
+
+**R46.** Gate: sdlc SHOULD write the commit status `sdlc/gate` on each open PR's head whenever it reads the PR (`sdlc merge`, the sweep, `sdlc review --pr`, and after a review is posted): failure while the PR's review (R35) is due, a finding on it has no reply or resolution, or a review left it for dk and he has not said go (R14), with the reason in its words, success otherwise, never pending, since nothing turns it but sdlc's next read and a pending gate holds `gh pr checks --watch` forever, with the words in `cmd/sdlc/testdata/gate.golden`. Each repo's main SHOULD require `sdlc/gate`, with `enforce_admins` on, so GitHub refuses the merge by any path, dk's own included; the rating's `sdlc/review` status (R16) is not the gate and stays as it is. A head sdlc has not read has no gate and cannot merge. A read of the threads or the rating that failed, or a write that failed, MUST NOT write success, and stops nothing else. The gate is not CI: a failing gate does not make a PR's CI failing, and sdlc's own watch on CI does not wait on it. (source: mine, from a merge on GitHub that landed a PR before its Claude review was posted).
+
+So that: "rework": a review's findings are answered before the merge, not after it in a second PR.

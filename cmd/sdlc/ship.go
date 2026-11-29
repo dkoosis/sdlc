@@ -473,3 +473,11 @@ func checkBase(ctx context.Context, out io.Writer, branch string, open []pr) err
 	}
 	return nil
 }
+
+// sdlc ship is one of the commands; its place orders --help.
+var _ = addCommand(60, "ship", "Push the branch and open its PR from its bead; the PR's body is read from stdin.", func() cmd { return &Ship{} })
+
+func (s Ship) do(ctx context.Context, e env) int {
+	s.vault = e.vault
+	return fail(e, s.run(ctx, e.in, e.out))
+}

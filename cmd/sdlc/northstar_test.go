@@ -10,8 +10,8 @@ import (
 
 // Size counts, at HEAD and at the last commit on main 30 days old, the
 // non-test and test Go lines of code in cmd/sdlc/ (a comment or blank line
-// is not counted; a code line with a trailing comment is), SPEC.md's numbered requirements
-// and words, and the skills, each count beside its old value.
+// is not counted; a code line with a trailing comment is), the spec's numbered requirements
+// and words (SPEC.md and spec/*.md), and the skills, each count beside its old value.
 func TestSize(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("GIT_CONFIG_GLOBAL", gitConfig)
@@ -30,11 +30,12 @@ func TestSize(t *testing.T) {
 		"skills/y/SKILL.md":  "# y\n",
 		"cmd/sdlc/b_test.go": "package a\n\n// t\n",
 		"README.md":          "# a\n",
+		"spec/plan.md":       "**R4.** It MUST do d.\n",
 	})
 	m := withoutReadings(sizeMeasure(t.Context(), now))
 	want := measure{
 		name: "size",
-		now:  "6 lines of Go code (2 30 days ago), 2 lines of test Go code (1 30 days ago), 2 requirements (1 30 days ago), 15 words of SPEC.md (7 30 days ago), 2 skills (1 30 days ago)",
+		now:  "6 lines of Go code (2 30 days ago), 2 lines of test Go code (1 30 days ago), 3 requirements (1 30 days ago), 20 words of SPEC.md (7 30 days ago), 2 skills (1 30 days ago)",
 	}
 	if m != want {
 		t.Errorf("sizeMeasure =\n%+v\nwant\n%+v", m, want)

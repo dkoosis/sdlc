@@ -1468,3 +1468,11 @@ func sweepable(ctx context.Context) ([]int, error) {
 	}
 	return nums, nil
 }
+
+// sdlc sweep is one of the commands; its place orders --help.
+var _ = addCommand(80, "sweep", "Work while dk is away: merge each open PR that merge allows, ask the bot the routing table names, build the beads the banner would name, one at a time, and say what was done, one line each.", func() cmd { return &Sweep{} })
+
+func (s Sweep) do(ctx context.Context, e env) int {
+	s.vault = e.vault
+	return fail(e, s.run(ctx, e.out))
+}

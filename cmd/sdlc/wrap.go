@@ -384,3 +384,10 @@ func sessionChanges(ctx context.Context, since string) (string, error) {
 	}
 	return changes(ctx, base), nil
 }
+
+// sdlc wrap is one of the commands; its place orders --help.
+var _ = addCommand(10, "wrap", "Show what this session changed, for its review; --tidy-only tidies the checkout.", func() cmd { return &Wrap{} })
+
+func (w Wrap) do(ctx context.Context, e env) int {
+	return fail(e, w.run(ctx, e.out))
+}

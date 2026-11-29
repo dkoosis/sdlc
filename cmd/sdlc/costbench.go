@@ -387,3 +387,10 @@ func addCostCases(ctx context.Context, dir string) (string, error) {
 	}
 	return fmt.Sprintf("cost bench: %d cases, %d of them held back\n", len(sets[false])+len(sets[true]), len(sets[true])), nil
 }
+
+// sdlc cost-bench is one of the commands; its place orders --help.
+var _ = addCommand(110, "cost-bench", "Score the builder setup in the folder STATE names, else this one, on the cost test bench: rebuild four closed beads, each in a scratch copy at its PR's parent, with the setup's skills and hooks, and print the dollars spent over the beads whose merged PR's tests pass, lower being better; HELD=1 scores the held-back four, CASES_PATH=1 and HELD_PATH=1 print where they live, --add swaps in the newest beads that qualify.", func() cmd { return &CostBench{} })
+
+func (c CostBench) do(ctx context.Context, e env) int {
+	return c.run(ctx, e.out)
+}
