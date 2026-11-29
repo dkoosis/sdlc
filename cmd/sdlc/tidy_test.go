@@ -193,3 +193,76 @@ func TestTidySavesWorkOfDoneWorktrees(t *testing.T) {
 		t.Errorf("refs/wip/merged^3:wip.txt = %q, want the first save, merged", got)
 	}
 }
+
+// A finished worktree (its PR merged, its tip in the PR's head) goes though
+// occupied says a session may be in it, and occupied is not asked of it; its
+// uncommitted file is saved to refs/wip/<branch>. One with no PR stays. A
+// finished one whose save fails, whose PR query fails, or that holds a nested
+// repo stays, with its files as they were.
+func TestTidyRemovesFinishedWorktreesInUse(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	git := func(dir string, args ...string) string { return gitIn(t, dir, args...) }
+	origin, work := root+"/origin.git", root+"/work"
+	git(root, "init", "-q", "--bare", "-b", "main", origin)
+	git(root, "clone", "-q", origin, work)
+	git(work, "commit", "-q", "--allow-empty", "-m", "one")
+	git(work, "push", "-q", "origin", "main")
+	head := git(work, "rev-parse", "main")
+	wt := func(b string) string { return work + "/.claude/worktrees/" + b }
+	for _, b := range []string{"finished", "unfinished", "savefails", "queryfails", "nested"} {
+		git(work, "worktree", "add", "-q", wt(b), "-b", b, "main")
+		git(wt(b), "push", "-q", "-u", "origin", b)
+		if err := os.WriteFile(wt(b)+"/wip.txt", []byte(b), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(work, "update-ref", "refs/wip/savefails/blocker", head) // refs/wip/savefails cannot be written
+	git(wt("nested"), "init", "-q", "sub")
+	git(wt("nested")+"/sub", "commit", "-q", "--allow-empty", "-m", "sub")
+	failing := []string{"savefails", "queryfails", "nested"}
+	before := map[string]string{}
+	for _, b := range failing {
+		before[b] = git(wt(b), "status", "--porcelain", "--untracked-files=all")
+	}
+	prs := func(b, state string) ([]string, error) {
+		switch {
+		case b == "queryfails" && state == "merged":
+			return nil, errors.New("gh: rate limited")
+		case b == "unfinished" || state != "merged":
+			return nil, nil
+		}
+		return []string{head}, nil
+	}
+	var asked []string
+	occupied := func(w, _ string) bool { asked = append(asked, w); return true }
+	removed, _, err := tidy(ctx, work, prs, true, occupied, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(removed, "worktree "+wt("finished")) || exists(wt("finished")) {
+		t.Errorf("removed = %q, want the finished worktree", removed)
+	}
+	if got := git(work, "show", "refs/wip/finished:wip.txt"); got != "finished" {
+		t.Errorf("refs/wip/finished:wip.txt = %q, want finished", got)
+	}
+	if slices.Contains(asked, wt("finished")) || !slices.Contains(asked, wt("unfinished")) {
+		t.Errorf("occupied asked of %q, want the unfinished worktree and not the finished one", asked)
+	}
+	if !exists(wt("unfinished")) {
+		t.Errorf("the unfinished worktree was removed")
+	}
+	for _, b := range failing {
+		if !exists(wt(b)) {
+			t.Errorf("%s: worktree removed, want it kept", b)
+			continue
+		}
+		if got := git(wt(b), "status", "--porcelain", "--untracked-files=all"); got != before[b] {
+			t.Errorf("%s: status %q, want %q as before", b, got, before[b])
+		}
+		if got, _ := os.ReadFile(wt(b) + "/wip.txt"); string(got) != b {
+			t.Errorf("%s: wip.txt = %q, want %q", b, got, b)
+		}
+	}
+}
