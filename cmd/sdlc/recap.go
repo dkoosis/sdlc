@@ -16,7 +16,7 @@ func transcripts(home, dir string) string {
 }
 
 // repoTranscripts is the transcript folders of every session run in the
-// repo dir is checked out at: its main checkout's and one for each folder
+// repo whose checkout dir tops: its main checkout's and one for each folder
 // that is or was under its .claude/worktrees. Claude Code names a folder
 // by its path alone, so a removed worktree's sessions still count.
 func repoTranscripts(home, dir string) []string {
