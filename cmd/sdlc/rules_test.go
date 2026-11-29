@@ -86,3 +86,31 @@ func TestReviewQueueContract(t *testing.T) {
 		}
 	}
 }
+
+// The rule digest reads a rule changed in a requirements file under spec/,
+// as it reads one in SPEC.md.
+func TestRulesSinceReadsSpecFiles(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("GIT_CONFIG_GLOBAL", gitConfig)
+	_, err := command(t.Context(), "git", "init", "-q", "-b", "main")
+	must(t, err)
+	must(t, os.WriteFile("SPEC.md", []byte("# spec\n"), 0o644))
+	for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "start"}} {
+		_, err := command(t.Context(), "git", args...)
+		must(t, err)
+	}
+	seen, err := command(t.Context(), "git", "rev-parse", "HEAD")
+	must(t, err)
+	must(t, os.MkdirAll("spec", 0o755))
+	must(t, os.WriteFile("spec/sweep.md", []byte("# sweep\n\n**R18.** It MUST sweep.\n"), 0o644))
+	for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "feat: sweep (#7)"}} {
+		_, err := command(t.Context(), "git", args...)
+		must(t, err)
+	}
+	got, err := rulesSince(t.Context(), dir, seen, "main")
+	must(t, err)
+	if len(got) != 1 || got[0].pr != "7" || !slices.Equal(got[0].lines, []string{"+**R18.** It MUST sweep."}) {
+		t.Errorf("rulesSince = %+v, want #7 adding R18", got)
+	}
+}

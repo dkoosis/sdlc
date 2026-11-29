@@ -77,6 +77,7 @@ func TestDocsOnly(t *testing.T) {
 		{"code", []string{"docs/a.md", "cmd/sdlc/ship.go"}, false},
 		{"a skill's text", []string{"skills/review/references/findings.md"}, false},
 		{"the spec", []string{"SPEC.md"}, false},
+		{"a requirements file", []string{"spec/sweep.md"}, false},
 		{"always-on", []string{"AGENTS.md"}, false},
 		{"a workflow", []string{".github/workflows/check.yml"}, false},
 	} {

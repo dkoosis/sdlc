@@ -1,0 +1,42 @@
+# Shipping and merging
+
+**R14.** `sdlc merge <pr>`, when called, MUST merge the PR only when it is ready, and then finish what the merge closes:
+
+- It MUST merge only if CI is green, the PR has every commit on main, the review its rating calls for is done (R16), and every review finding has a reply or a resolution.
+- A PR behind main and otherwise ready it MUST bring up to main (`gh pr update-branch`), wait for its head to move and for the CI on the new head (a new head that shows no CI once that wait ends, though the old head had some, it MUST close and reopen once, since GitHub at times fires no event for the update and only a reopen starts the required checks), and judge it again, up to three times; an update that fails, or CI that fails on the new head, MUST stop it with a non-zero exit that names the cause.
+- It MUST NOT merge a PR a review left for dk (R35) until he says go: `sdlc merge <pr> --dk '<his words>'` posts his words on the PR as `dk said go on <reason>: …` for the one reason its refusal names, so a second reason refuses the merge in turn; a later read takes only such a comment by the PR's author or the repo's owner as his go, not a resolved thread, on that reason alone, and a pre-push finding for dk stays in the PR body through every later read, one that failed included.
+- It MUST refuse a PR closed unmerged.
+- When it refuses, it MUST say why and change nothing but the update above.
+- It MUST NOT merge again a PR already merged outside sdlc.
+- After the merge, or on a PR found already merged, it MUST close the beads the PR closes, fast-forward main, and in sdlc's own repo refresh the installed plugin.
+- One of those steps failing MUST NOT stop the others.
+
+So that: "dk's attention": a green, answered PR merges without dk, even when other merges put it behind main, and only a PR he reviews reaches him, after its bot.
+
+**R15.** `sdlc ship`, when called, MUST push the branch and open its PR in one call:
+
+- Given `--commit <file>`, it MUST first commit what is staged with that file's message.
+- Given `--commit` with nothing staged, it MUST refuse and commit nothing.
+- It MUST refuse while a tracked file has a change the push would not carry: unstaged, or staged without `--commit`.
+- It MUST refuse without `--closes <bead>` or `--closes none`.
+- It MUST refuse a title that is not in the house style.
+- A PR body MUST be written once, for dk, in plain English, from the bead and the diff: what changed, the requirements it meets, and each acceptance clause ticked with its proof.
+- Before it pushes, it MUST refuse a body that lacks one of the bead's acceptance clauses.
+- When it has pushed, it MUST print the commit's line, the files left uncommitted and the PR's next step.
+- It MUST NOT wait for CI or a review.
+- Run again on a branch whose PR is open, it MUST push to that PR.
+- Run again on such a branch with a body, it MUST check the body the same way and replace the PR's body.
+
+So that: "deployment frequency": one call ships without walking git by hand, and every PR body reads the same way for dk.
+
+**R27.** `sdlc start <bead>`, when called, MUST print the bead, claim it, and make its branch from origin/main named `<bead id>-<a few words of its title>`, in one call. It MUST check the branch out in the worktree `.claude/worktrees/<branch>`, never in the main checkout, and print the worktree's path. When that branch already exists, it MUST take it up there and keep its commits. It MUST refuse, and change nothing, when the checkout or the branch's worktree has uncommitted changes, the bead is closed, or another has claimed it.
+
+So that: "deployment frequency": one call replaces the five steps sessions did by hand, and a session never puts its branch in the shared checkout.
+
+**R29.** Before it pushes, `sdlc ship` MUST test the clauses the PR body ticks:
+
+- It MUST run, without -short, each test the ticked clauses name, and refuse on red.
+- It MUST then run each such test added or changed on the branch against origin/main with the branch's test files, and refuse one that passes there, naming it as under-specified, unless `--despite 'tests: <why>'` declines it. A later ship MUST skip one an earlier ship of the branch judged, red or declined, whose lines have not changed since (R40).
+- A run that cannot start refuses nothing and says so.
+
+So that: "rework": a PR's clause tests ran on its branch and fail without the change.

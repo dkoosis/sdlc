@@ -66,7 +66,7 @@ func TestSkillsWriteTerseBeads(t *testing.T) {
 		"skills/task/SKILL.md":               {"`## Lines dk reads`", "Quote each line exactly", "`Golden: <path>`", "a fresh subagent", "in its own words"},
 		"skills/task/references/exemplar.md": {"## Lines dk reads", "Golden: `"},
 		"skills/review/SKILL.md":             {"`Golden: <path>`", "compare each line the diff adds or alters"},
-		"SPEC.md":                            {"**R44.**", "`## Lines dk reads`", `So that: "dk's attention": no build waits on dk for wording`},
+		"spec/plan.md":                       {"**R44.**", "`## Lines dk reads`", `So that: "dk's attention": no build waits on dk for wording`},
 	} {
 		text := strings.Join(strings.Fields(readRepoFile(t, path)), " ")
 		for _, want := range wants {
@@ -207,7 +207,7 @@ func TestSkillsCarryBruce(t *testing.T) {
 			}
 		}
 	}
-	if spec := strings.Join(strings.Fields(readRepoFile(t, "SPEC.md")), " "); !strings.Contains(spec, "relay each milestone and the status line the watch prints every 30 minutes to dk, one line each as it comes and not each sweep event") {
+	if spec := strings.Join(strings.Fields(readSpec(t)), " "); !strings.Contains(spec, "relay each milestone and the status line the watch prints every 30 minutes to dk, one line each as it comes and not each sweep event") {
 		t.Error("SPEC.md R49 does not say Bruce relays each milestone and status line, not each event")
 	}
 	for _, m := range []string{"ex-e landed: notes save and list. I merged #11, #12, #13.", "dk, ex-e waits on one call from you. ex-e.11: sync notes on save or on a timer? I recommend on save; nothing is lost if the app dies."} {

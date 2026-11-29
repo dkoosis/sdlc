@@ -658,7 +658,8 @@ func sizeMeasure(ctx context.Context, now time.Time) measure {
 }
 
 // size is the system's size at rev: the lines of non-test and of test Go code
-// in cmd/sdlc/, neither blank nor starting with //, SPEC.md's numbered requirements and words, and the skills,
+// in cmd/sdlc/, neither blank nor starting with //, the spec's numbered requirements and words (SPEC.md and the
+// requirements files under spec/), and the skills,
 // each a directory under skills/.
 func size(ctx context.Context, rev string) ([5]int, error) {
 	var n [5]int
@@ -672,7 +673,17 @@ func size(ctx context.Context, rev string) ([5]int, error) {
 			n[i] += c
 		}
 	}
-	spec, err := command(ctx, "git", "show", rev+":SPEC.md")
+	files, err := command(ctx, "git", "ls-tree", "--name-only", rev, "spec/")
+	if err != nil {
+		return n, err
+	}
+	blobs := []string{"show", rev + ":SPEC.md"}
+	for f := range strings.FieldsSeq(files) {
+		if strings.HasSuffix(f, ".md") {
+			blobs = append(blobs, rev+":"+f)
+		}
+	}
+	spec, err := command(ctx, "git", blobs...)
 	if err != nil {
 		return n, err
 	}
@@ -684,6 +695,6 @@ func size(ctx context.Context, rev string) ([5]int, error) {
 	return n, nil
 }
 
-// requirement finds a numbered requirement in SPEC.md: "**R12.**" at the
+// requirement finds a numbered requirement in the spec: "**R12.**" at the
 // start of a line.
 var requirement = regexp.MustCompile(`(?m)^\*\*R\d+\.\*\*`)
