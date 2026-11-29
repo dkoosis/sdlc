@@ -41,6 +41,13 @@ var epicID, beadID string
 // With -short there is no world, so it writes only the git config.
 func TestMain(m *testing.M) {
 	flag.Parse()
+	// A hook or git alias that runs the tests hands them GIT_DIR and its kin, which would
+	// point every scratch repo's git at the checkout running them (sdlc-cfc2).
+	for _, kv := range os.Environ() {
+		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "GIT_") {
+			_ = os.Unsetenv(k)
+		}
+	}
 	rotation = nil // read as the binary starts, from this machine's state; a test sets its own
 	dir, err := os.MkdirTemp("", "sdlc-scenarios")
 	sdlcBin, bdTemplate, epicBeads, gitConfig = filepath.Join(dir, ".bin", "sdlc"), filepath.Join(dir, "template"), filepath.Join(dir, "epic", ".beads"), filepath.Join(dir, "gitconfig")
@@ -69,12 +76,92 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
+	stop := guardBare()
 	if !testing.Short() {
 		setup(dir)
 	}
 	code := m.Run()
+	if flips := stop(); flips > 0 {
+		fmt.Fprintf(os.Stderr, "FAIL: a test set core.bare = true in this checkout's git config; put back to false, flips: %d (sdlc-cfc2)\n", flips)
+		code = 1
+	}
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
+}
+
+// guardBare watches core.bare in the git config of the checkout running the
+// tests, puts it back to false each time a test sets it true, so the
+// checkout's build never breaks mid-run, and is a stop that returns how many
+// times it did. A run outside a git checkout has nothing to guard.
+// It starts before setup, whose bd init runs git too.
+func guardBare() (stop func() int) {
+	out, err := exec.Command("git", "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
+	if err != nil {
+		return func() int { return 0 }
+	}
+	config := filepath.Join(strings.TrimSpace(string(out)), "config")
+	bare := func() bool {
+		v, _ := exec.Command("git", "config", "-f", config, "--get", "core.bare").Output()
+		return strings.TrimSpace(string(v)) == "true"
+	}
+	if bare() { // a checkout the tests run in has a work tree, so true is a flip from before
+		fmt.Fprintln(os.Stderr, "core.bare was true in this checkout's git config as the tests started; put back to false (sdlc-cfc2)")
+		_ = exec.Command("git", "config", "-f", config, "core.bare", "false").Run()
+	}
+	var flips int
+	check := func() {
+		if bare() {
+			flips++
+			_ = exec.Command("git", "config", "-f", config, "core.bare", "false").Run()
+		}
+	}
+	done, finished := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(finished)
+		tick := time.NewTicker(200 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				check()
+				return
+			case <-tick.C:
+				check()
+			}
+		}
+	}()
+	return func() int { close(done); <-finished; return flips }
+}
+
+// The tests leave the git config of the checkout running them alone: run from
+// a hook or a git alias in a linked worktree, they inherit GIT_DIR, and each
+// `git init` in a scratch folder would then write core.bare = true into the
+// main checkout's .git/config (sdlc-cfc2). TestSize runs such a git init.
+func TestTestsLeaveTheCheckoutsGitConfigAlone(t *testing.T) {
+	if os.Getenv("SDLC_CFC2_CHILD") != "" {
+		t.Skip("the child run")
+	}
+	d := t.TempDir()
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "core.hooksPath=/dev/null"}, args...)...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git(d, "init", "-q", "main")
+	git(d+"/main", "commit", "-q", "--allow-empty", "-m", "base")
+	git(d+"/main", "worktree", "add", "-q", "--detach", d+"/wt")
+	gitDir := git(d+"/wt", "rev-parse", "--absolute-git-dir")
+	cmd := exec.Command(os.Args[0], "-test.run", "^TestSize$", "-test.short", "-test.count=1")
+	cmd.Env = append(os.Environ(), "GIT_DIR="+gitDir, "SDLC_CFC2_CHILD=1")
+	out, err := cmd.CombinedOutput()
+	if bare := git(d+"/main", "config", "--get", "core.bare"); bare != "false" || err != nil {
+		t.Errorf("a test run with GIT_DIR set failed or made the checkout's core.bare %s: %v\n%s", bare, err, out)
+	}
 }
 
 // setup builds sdlc, the bd template and the epic's beads in dir, or exits.
