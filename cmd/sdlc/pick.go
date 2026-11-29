@@ -330,6 +330,16 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 			return *b, true, nil
 		}
 	}
+	// A bead an ended sweep left in progress is not in bd ready, nor in
+	// st.open when it is under another epic; without this it waits forever
+	// (sdlc-u2y1). claim frees the dead sweep's hold before it builds.
+	for k := range all {
+		b := &all[k]
+		if why, _ := sibling(*b); b.Type != typeEpic && b.Status == statusInProgress && sweepGone(b.Assignee) &&
+			!needsDK(*b) && !skip[b.ID] && why == "" && prFor(prs, b.ID) == nil && !slices.Contains(b.Labels, stoppedTwice) {
+			return *b, true, nil
+		}
+	}
 	bsE := append([]bead{st.epic}, ready...)
 	for k := range bsE {
 		b := &bsE[k]
