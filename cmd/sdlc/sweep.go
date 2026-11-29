@@ -56,6 +56,7 @@ type Sweep struct {
 	Builders int `default:"3" help:"How many builders run at once in this repo, each on a bead of another epic; a sweep of one id runs one. At most 5 run on the machine, across every repo."`
 	status   *progress
 	reserved bool      // a running builder's copy: its cap is among those overTotal counts
+	busy     bool      // builders still run: a newer sdlc waits to take over (handOn)
 	triage   bool      // a triage run's builder (builder)
 	vault    string    // where the project's terms are read (--vault)
 	end      time.Time // when it stops starting beads
@@ -217,7 +218,7 @@ func (s Sweep) scopePRs(ctx context.Context) (map[int]bool, error) {
 // cannot run, with why.
 func (s Sweep) handOn() error {
 	old := selfOutdated()
-	if old == "" {
+	if old == "" || s.busy { // an exec now would orphan the running builders
 		return nil
 	}
 	selfHandOff(sweepArgs(os.Args[1:], time.Until(s.end)))
@@ -264,7 +265,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 	left := false // a builder left changes: that stop names it, over any other
 	end := func(r builderEnd) {
 		delete(building, r.b.ID)
-		dirty, err := s.ended(ctx, out, r, tried, shipped, rounds)
+		sw := s
+		sw.busy = len(building) > 0
+		dirty, err := sw.ended(ctx, out, r, tried, shipped, rounds)
 		switch {
 		case dirty != "" && left: // the stop names the first
 			_ = write(out, dirty+"; "+errLeft.Error()+"\n")

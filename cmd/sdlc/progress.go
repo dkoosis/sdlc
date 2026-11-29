@@ -126,10 +126,12 @@ func (p *progress) spending() (float64, int) {
 	return p.Spent, len(p.Builders)
 }
 
+// spend adds a builder's cost. It runs in the builder's goroutine, so it
+// does not save: save reads Tried and Rounds, which the sweep's loop writes
+// unlocked; built, in that loop, saves once the builder ends.
 func (p *progress) spend(cost float64) {
 	defer p.hold()()
 	p.Spent += cost
-	p.save()
 	if p.ledger != "" && cost > 0 {
 		_ = os.WriteFile(p.ledger, []byte(strconv.FormatFloat(readSpent(p.ledger)+cost, 'f', -1, 64)), 0o600)
 	}
