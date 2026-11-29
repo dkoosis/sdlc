@@ -171,7 +171,7 @@ func TestScenarioWrapNoGitReadsNoEscapes(t *testing.T) {
 }
 
 // wrap --tidy-only --unattended, as the plugin's mod runs it: while loto
-// shows another session holding the repo, it removes no worktree and says so,
+// shows another session holding the repo, it removes no unfinished worktree and says so,
 // and still deletes merged branches. It keeps a clean worktree loto check
 // --worktree refuses (a session with no lock is in it). A finished worktree
 // goes while the peer holds the repo, its untracked file saved to
@@ -194,7 +194,7 @@ func TestScenarioWrapTidyOnlyUnattended(t *testing.T) {
 	}
 	w.script("loto", `[ "$1" = status ] && echo '✓ target=a.go owner=12df epoch=1 mode=exclusive'
 exit 0`)
-	peer := "removed: no worktree: loto shows another session holding the repo: target=a.go owner=12df"
+	peer := "removed: no unfinished worktree: loto shows another session holding the repo: target=a.go owner=12df"
 	done := w.finishedWorktree("done")
 	if got, err := w.sdlc("", "wrap", "--tidy-only", "--unattended"); err != nil || !strings.Contains(got, peer) || !strings.Contains(got, "removed: branch merged") {
 		t.Fatalf("got %v\n%s", err, got)
@@ -256,7 +256,7 @@ func TestScenarioWrapTidyKeepsWorktreesWithoutLoto(t *testing.T) {
 
 	done = w.finishedWorktree("done2")
 	w.without("loto")
-	if got := tidy(); !kept() || !strings.Contains(got, "kept: every worktree: loto is missing") || exists(done) {
+	if got := tidy(); !kept() || !strings.Contains(got, "kept: every unfinished worktree: loto is missing") || exists(done) {
 		t.Errorf("loto missing: kept=%v, finished kept=%v\n%s", kept(), exists(done), got)
 	}
 

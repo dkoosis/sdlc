@@ -441,7 +441,7 @@ func cleanUp(ctx context.Context, unattended, fetch bool) (removed, unsaved []st
 			return removed, nil, errors.Join(rerr, fmt.Errorf("tidy refused: loto status: %w", serr))
 		}
 		if h := otherHolder(status); h != "" {
-			peer = "no worktree: loto shows another session holding the repo: " + h
+			peer = "no unfinished worktree: loto shows another session holding the repo: " + h
 		}
 	}
 	tidied, unsaved, err := tidy(ctx, filepath.Dir(common), func(b, state string) ([]string, error) {
@@ -450,7 +450,7 @@ func cleanUp(ctx context.Context, unattended, fetch bool) (removed, unsaved []st
 	}, unattended || peer != "", func(wt, branch string) bool {
 		if lerr != nil {
 			if len(held) == 0 {
-				held = append(held, "every worktree: loto is missing")
+				held = append(held, "every unfinished worktree: loto is missing")
 			}
 			return true
 		}
