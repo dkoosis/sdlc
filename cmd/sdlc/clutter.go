@@ -437,7 +437,13 @@ func (h Health) clearClone(ctx context.Context, dir string, r *clutterReport) {
 		return
 	}
 	stash, _ := t.git("stash", "list")
-	wip, _ := t.git("for-each-ref", "refs/wip")
+	wip := ""
+	saves, _ := t.git("for-each-ref", "--format=%(objectname)", "refs/wip")
+	for sha := range strings.Lines(saves) {
+		if sha = strings.TrimSpace(sha); sha != "" && !t.wipOnGitHub(sha) {
+			wip = sha
+		}
+	}
 	trees, _ := t.git("worktree", "list", "--porcelain")
 	switch {
 	case stash != "":
@@ -455,6 +461,26 @@ func (h Health) clearClone(ctx context.Context, dir string, r *clutterReport) {
 		}
 		r.folders++
 	}
+}
+
+// wipOnGitHub reports whether the refs/wip save sha holds nothing a branch
+// or remote does not: its index matches its files, and both are the tree of a
+// commit made since the save's HEAD, on a branch or remote. clearClone checks
+// each branch first, so every one left is on GitHub. A save with no HEAD, or
+// a tidy save, whose files differ from its HEAD's, holds work.
+func (t *tidier) wipOnGitHub(sha string) bool {
+	tree, err := t.git("rev-parse", sha+"^{tree}")
+	if err != nil {
+		return false
+	}
+	if index, err := t.git("rev-parse", sha+"^2^{tree}"); err != nil || index != tree {
+		return false
+	}
+	if _, err := t.git("rev-parse", "-q", "--verify", sha+"^1"); err != nil {
+		return false
+	}
+	trees, err := t.git("log", "--format=%T", "--branches", "--remotes", "--not", sha+"^1^@")
+	return err == nil && slices.Contains(strings.Split(trees, "\n"), tree)
 }
 
 // clearFolders removes each folder under the root, or under one of its

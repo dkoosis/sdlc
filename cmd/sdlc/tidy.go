@@ -31,6 +31,7 @@ type tidier struct {
 	unforced      bool                         // remove a worktree only as git allows, with no --force
 	refused       [][2]string                  // each worktree git would not remove unforced, and why
 	occupied      func(wt, branch string) bool // a session may be in worktree wt, on branch
+	guessed       bool                         // occupied is a guess, not asked of a done worktree
 	closed        func(branch string) bool     // the bead the branch is named for is closed (nil: none)
 	here          string                       // the worktree tidy runs in
 	fetch         bool
@@ -51,12 +52,13 @@ func (t *tidier) git(args ...string) (string, error) {
 // first saves to refs/wip/<branch>. With no origin
 // there is nothing to tidy against; tidy says so and touches nothing.
 // It keeps the worktree it runs in, one on a branch with no commit of its own, every one locked by a live process or for
-// no named one (lockLive), and every one occupied
-// says a session may be in (nil: none). Unattended, it never switches the
+// no named one (lockLive), and every one not done that occupied says a
+// session may be in (nil: none): a done worktree goes on that fact, whatever
+// occupied would guess. Unattended, it never switches the
 // checked-out branch, so a merged branch that is checked out stays. Without
 // fetch, it tidies against origin as last fetched.
 func tidy(ctx context.Context, dir string, prs func(branch, state string) ([]string, error), unattended bool, occupied func(wt, branch string) bool, fetch bool, closed func(branch string) bool) (removed, unsaved []string, err error) {
-	t := &tidier{ctx: ctx, dir: dir, prs: prs, unattended: unattended, occupied: occupied, fetch: fetch, closed: closed}
+	t := &tidier{ctx: ctx, dir: dir, prs: prs, unattended: unattended, occupied: occupied, guessed: true, fetch: fetch, closed: closed}
 	t.here, _ = repoRoot(ctx)
 	remotes, rerr := t.git("remote")
 	if rerr != nil {
@@ -107,7 +109,9 @@ func (t *tidier) worktrees() error {
 			}
 			continue
 		}
-		inUse := locked && lockLive(reason) || wt == t.here || t.occupied != nil && t.occupied(wt, branch)
+		inUse := locked && lockLive(reason) || wt == t.here
+		finished := !inUse && t.done(wt, branch)
+		inUse = inUse || (!finished || !t.guessed) && t.occupied != nil && t.occupied(wt, branch)
 		unstarted := !inUse && t.unstarted(wt, branch)
 		inUse = inUse || unstarted
 		// a worktree tidy cannot read may hold work: keep it (NFR-12)
@@ -117,7 +121,7 @@ func (t *tidier) worktrees() error {
 			t.held = append(t.held, branch)
 			continue
 		}
-		if dirty != "" && !inUse && t.done(wt, branch) {
+		if dirty != "" && !inUse && finished {
 			if err = t.saveWIP(wt, branch); err != nil {
 				t.kept = append(t.kept, fmt.Sprintf("worktree %s: %v", wt, err))
 				t.held = append(t.held, branch)
@@ -228,46 +232,16 @@ func (t *tidier) done(wt, branch string) bool {
 	return merr == nil && cerr == nil && t.shipped(branch, append(merged, closed...))
 }
 
-// saveWIP saves worktree wt's uncommitted changes, untracked files too, as a
-// stash commit at refs/wip/<branch>, which outlives the worktree. An earlier
-// save there stays reachable, as a parent of the new one. A nested repo,
-// new or committed, which a stash holds only as a pointer, is not saved:
-// the tree stays, and so does its index.
-func (t *tidier) saveWIP(wt, branch string) (err error) {
-	if t.dry {
-		t.removed = append(t.removed, fmt.Sprintf("changes in worktree %s, saved to refs/wip/%s", wt, branch))
-		return nil
-	}
-	index, err := command(t.ctx, "git", "-C", wt, "write-tree")
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			_, _ = command(t.ctx, "git", "-C", wt, "read-tree", index)
-		}
-	}()
-	if _, err = command(t.ctx, "git", "-C", wt, "add", "-A"); err != nil {
-		return err
-	}
-	if stage, err := command(t.ctx, "git", "-C", wt, "ls-files", "--stage"); err != nil || strings.HasPrefix(stage, "160000 ") || strings.Contains(stage, "\n160000 ") {
-		return errors.New("a nested repo a save would not hold")
-	}
-	sha, err := command(t.ctx, "git", "-C", wt, "stash", "create")
-	if err != nil {
-		return err
-	}
-	ref := "refs/wip/" + branch
-	if prev, err := t.git("rev-parse", "-q", "--verify", ref); err == nil {
-		if sha, err = t.git("commit-tree", sha+"^{tree}", "-p", sha, "-p", prev, "-m", "wip "+branch); err != nil {
+// saveWIP saves worktree wt's uncommitted changes to refs/wip/<branch>
+// (saveWIP, the package's), and names the save among what tidy removed.
+func (t *tidier) saveWIP(wt, branch string) error {
+	if !t.dry {
+		if err := saveWIP(t.ctx, wt, branch); err != nil {
 			return err
 		}
 	}
-	_, err = t.git("update-ref", ref, sha)
-	if err == nil {
-		t.removed = append(t.removed, fmt.Sprintf("changes in worktree %s, saved to refs/wip/%s", wt, branch))
-	}
-	return err
+	t.removed = append(t.removed, fmt.Sprintf("changes in worktree %s, saved to refs/wip/%s", wt, branch))
+	return nil
 }
 
 // changes names the checkout's uncommitted changes and its stash.
@@ -407,13 +381,14 @@ func (t *tidier) moveMain() error {
 // cleanUp runs, where loto is installed, loto doctor -repair, then tidy on
 // the checkout, and returns what they removed and the work kept that is not
 // on GitHub. The repair goes first, so a dead session's stale lock does not
-// read as a peer. While loto shows another session holding the repo, tidy
-// keeps every worktree and the checked-out branch: the peer may be in one.
-// Otherwise it keeps each worktree loto check --worktree says a live session
-// is in, or cannot place, and a subagent's (branch worktree-agent-*) touched
-// in the last day: no record names a subagent's path, so loto cannot see it.
-// With loto missing, or a check that errors, it keeps the
-// worktree and says why.
+// read as a peer. A done worktree (tidier.done) goes, its changes saved,
+// without asking loto. Of the rest: while loto shows another session holding
+// the repo, tidy keeps every worktree and the checked-out branch, as the peer
+// may be in one. Otherwise it keeps each worktree loto check --worktree says
+// a live session is in, or cannot place, and a subagent's (branch
+// worktree-agent-*) touched in the last day: no record names a subagent's
+// path, so loto cannot see it. With loto missing, or a check that errors, it
+// keeps the worktree and says why.
 func cleanUp(ctx context.Context, unattended, fetch bool) (removed, unsaved []string, err error) {
 	common, err := commonDir(ctx)
 	if err != nil {
@@ -436,7 +411,7 @@ func cleanUp(ctx context.Context, unattended, fetch bool) (removed, unsaved []st
 			return removed, nil, errors.Join(rerr, fmt.Errorf("tidy refused: loto status: %w", serr))
 		}
 		if h := otherHolder(status); h != "" {
-			peer = "no worktree: loto shows another session holding the repo: " + h
+			peer = "no unfinished worktree: loto shows another session holding the repo: " + h
 		}
 	}
 	tidied, unsaved, err := tidy(ctx, filepath.Dir(common), func(b, state string) ([]string, error) {
@@ -445,7 +420,7 @@ func cleanUp(ctx context.Context, unattended, fetch bool) (removed, unsaved []st
 	}, unattended || peer != "", func(wt, branch string) bool {
 		if lerr != nil {
 			if len(held) == 0 {
-				held = append(held, "every worktree: loto is missing")
+				held = append(held, "every unfinished worktree: loto is missing")
 			}
 			return true
 		}

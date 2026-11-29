@@ -139,6 +139,15 @@ func TestScenarioHealth(t *testing.T) {
 	w.must(lib, "git", "commit", "-q", "-am", "done")
 	w.must(lib, "git", "push", "-q", "origin", "main")
 	w.must(w.dir, "git", "clone", "-q", w.dir+"/lib.git", root+"/dk/lib-wt-1")
+	// a turn end saved an edit in a worktree of lib-wt-1, a later one saved it
+	// put back, and the worktree went: the save holds nothing, so the clone goes
+	x := root + "/dk/lib-wt-1/.claude/worktrees/x"
+	w.must(root+"/dk/lib-wt-1", "git", "worktree", "add", "-q", x, "-b", "x")
+	w.write("projects/dk/lib-wt-1/.claude/worktrees/x/main.go", "package main\n\n// an edit\n")
+	wipHook(t, x)
+	w.must(x, "git", "checkout", "--", "main.go")
+	wipHook(t, x)
+	w.must(root+"/dk/lib-wt-1", "git", "worktree", "remove", x)
 
 	var clutter string // the clutter check's lines of the last run
 	health := func(args ...string) string {
@@ -523,6 +532,19 @@ func TestScenarioHealthFailsSafe(t *testing.T) {
 			func(dir string) bool {
 				b, err := os.ReadFile(dir + "/.claude/worktrees/m/f.txt")
 				return err == nil && string(b) == "an edit\n"
+			}},
+		// a turn end saved m's edit to refs/wip, then it was committed and its PR merged: the save keeps nothing
+		{"wipshipped", "dk/wipshipped: cleared 1 worktree and 2 branches",
+			func(dir string) {
+				m := dir + "/.claude/worktrees/m"
+				w.write("projects/dk/wipshipped/.claude/worktrees/m/f.txt", "an edit\n")
+				wipHook(t, m)
+				w.must(m, "git", "commit", "-q", "-am", "the edit")
+				prs, _ := os.ReadFile(w.dir + "/gh/prs-wipshipped")
+				w.write("gh/prs-wipshipped", strings.Replace(string(prs), w.must(dir, "git", "rev-parse", "m^"), w.must(dir, "git", "rev-parse", "m"), 1))
+			},
+			func(dir string) bool {
+				return !exists(dir+"/.claude/worktrees/m") && w.must(dir, "git", "for-each-ref", "refs/wip") != ""
 			}},
 		// gh lists only the newest 1000 PRs: an older open one may be missing, so nothing is cleared
 		{"capped", "dk/capped: clutter not checked: PRs not read: 1000 or more",
