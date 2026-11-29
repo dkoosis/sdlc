@@ -154,3 +154,23 @@ func TestPickBeadDeadSweepElsewhere(t *testing.T) {
 		t.Errorf("got %q, want a live sweep's bead left alone", got.ID)
 	}
 }
+
+// A dead sweep's hold is let go whether it left the bead in progress or
+// open with its name still on it (sdlc-u2y1); a live one's, or no one's, is not.
+func TestDeadHold(t *testing.T) {
+	dead, live := "sweep-999999", fmt.Sprintf("sweep-%d", os.Getpid())
+	for _, c := range []struct {
+		b    bead
+		want bool
+	}{
+		{bead{Status: "in_progress", Assignee: dead}, true},
+		{bead{Status: "open", Assignee: dead}, true},
+		{bead{Status: "deferred", Assignee: dead}, false},
+		{bead{Status: "open", Assignee: live}, false},
+		{bead{Status: "open"}, false},
+	} {
+		if got := deadHold(c.b); got != c.want {
+			t.Errorf("deadHold(%+v) = %v, want %v", c.b, got, c.want)
+		}
+	}
+}
