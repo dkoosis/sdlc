@@ -188,7 +188,7 @@ func setup(dir string) {
 var fakes = map[string]string{
 	"gh": `echo "$*" >> "$WORLD/gh.log"
 case "$1 $2" in
-"pr list") case "$*" in *reviewRequests*) [ -e "$WORLD/gh/list-fails" ] && { echo 'HTTP 502: Bad Gateway' >&2; exit 1; };; esac; f=pr-list-open; case "$*" in *"--state all --head"*) f=pr-list-all; [ -e "$WORLD/gh/head-$6" ] && f=head-$6;; *"--state all --search"*) f=pr-list-all;; *--jq*) cat "$WORLD/gh/heads-$4" 2>/dev/null; exit 0;; *merged*) [ -e "$WORLD/gh/merged-fails" ] && { echo 'HTTP 502' >&2; exit 1; }; [ -e "$WORLD/gh/merged-slow" ] && { rm "$WORLD/gh/merged-slow"; echo 'net/http: TLS handshake timeout' >&2; exit 1; }
+"pr list") case "$*" in *reviewRequests*) [ -e "$WORLD/gh/list-fails" ] && { echo 'HTTP 502: Bad Gateway' >&2; exit 1; };; esac; f=pr-list-open; case "$*" in *"--state all --head"*) f=pr-list-all; [ -e "$WORLD/gh/head-$6" ] && f=head-$6;; *"--state all --search"*) f=pr-list-all;; *"--state open --json headRefOid"*) exit 0;; *--jq*) cat "$WORLD/gh/heads-$4" 2>/dev/null; exit 0;; *merged*) [ -e "$WORLD/gh/merged-fails" ] && { echo 'HTTP 502' >&2; exit 1; }; [ -e "$WORLD/gh/merged-slow" ] && { rm "$WORLD/gh/merged-slow"; echo 'net/http: TLS handshake timeout' >&2; exit 1; }
   n=$(echo "$*" | sed -n 's/.*--limit \([0-9]*\).*/\1/p'); jq -c ".[:${n:-30}]" "$WORLD/gh/pr-list-merged" 2>/dev/null || echo '[]'; exit 0;; esac;;
 "pr view") f=pr-view-$3; [ -e "$WORLD/gh/$f" ] || { jq -e ".[]|select(.number==$3)" "$WORLD/gh/pr-list-merged" 2>/dev/null && exit 0; }; [ -e "$WORLD/gh/$f.next" ] && { cat "$WORLD/gh/$f"; mv "$WORLD/gh/$f.next" "$WORLD/gh/$f"; exit 0; }; grep -qs @HEAD@ "$WORLD/gh/$f" && { sed "s/@HEAD@/$(git rev-parse HEAD)/" "$WORLD/gh/$f"; exit 0; };;
 "pr create") while [ $# -gt 0 ]; do [ "$1" = --body ] && printf %s "$2" > "$WORLD/gh/body"; shift; done; echo https://github.com/o/r/pull/9; exit 0;;
@@ -584,6 +584,19 @@ func (w *world) shippedWorktree(name, branch string) {
 	w.git("worktree", "add", "-q", w.dir+"/"+name, "-b", branch, "main")
 	w.must(w.dir+"/"+name, "git", "commit", "-q", "--allow-empty", "-m", "built")
 	w.git("push", "-q", "origin", branch)
+}
+
+// finishedWorktree adds a worktree under .claude/worktrees on a new branch
+// whose merged PR holds its tip, with an untracked wip.txt, and returns its
+// path.
+func (w *world) finishedWorktree(branch string) string {
+	wt := w.work + "/.claude/worktrees/" + branch
+	w.git("worktree", "add", "-q", wt, "-b", branch, "main")
+	w.must(wt, "git", "commit", "-q", "--allow-empty", "-m", "built")
+	w.git("push", "-q", "origin", branch)
+	w.write("gh/heads-"+branch, w.git("rev-parse", branch))
+	w.write(strings.TrimPrefix(wt, w.dir+"/")+"/wip.txt", branch)
+	return wt
 }
 
 // setPath sets the PATH the world's programs run with.
