@@ -15,6 +15,9 @@ import (
 // naming cwd, and fails the test unless it exits 0 and prints nothing.
 func wipHook(t *testing.T, cwd string) {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("a scenario: it runs the built sdlc, which -short does not build")
+	}
 	b, err := json.Marshal(map[string]any{"session_id": "s", "hook_event_name": "Stop", "cwd": cwd, "stop_hook_active": false})
 	must(t, err)
 	cmd := exec.Command(sdlcBin, "--hook", "wip")
