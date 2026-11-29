@@ -39,9 +39,9 @@ func (Wip) run(ctx context.Context, in io.Reader) {
 	if !ok {
 		return
 	}
-	if dirty, err := command(ctx, "git", "-C", wt, "status", "--porcelain"); err != nil || dirty == "" {
-		return
-	}
+	// no git status first: it would take the worktree's index.lock, which a
+	// killed status leaves behind; a clean worktree's tree matches HEAD, and
+	// saveWIP writes nothing for it
 	_ = saveWIP(ctx, wt, branch)
 }
 
