@@ -23,9 +23,8 @@
 ## Half-done work, others' edits
 
 - An error-path cleanup destroying earlier work, or handling one of two copies; a retry, resume or staleness gate misreading half-done writes.
-- A slow read, optional step or denied tool ending the run; an early exit resetting others' state or skipping side effects.
-- A generated file overwritten unchecked against its last write; an "edited since" check on body alone; a cleanup dropping what another rule needs; a schema rebuild erasing a table; undoing a recorded decision.
-- Claude's naming rule renaming dk's title.
+- A slow read, optional step, denied tool or pending mark ending the run; an early exit resetting others' state or skipping side effects.
+- A generated file overwritten unchecked against its last write; an "edited since" check on body alone; a cleanup dropping what another rule needs; a schema rebuild erasing a table; undoing a recorded decision; renaming dk's title.
 
 ## A fix that reaches too little
 
@@ -35,7 +34,7 @@
 - A check warning where it should refuse, or refusing its own case, advice or spec; a skip flag where nothing proves a person answered.
 - A fallback, second path or exempt input skipping a render, check or review.
 - Searching one of two lists, hosts or fields an event lands in; trapping SIGTERM, not SIGHUP.
-- A rule run on names, tags or words the folder, structure or language fixes; identity by position or a reused key; a key coarser than its owner (`.md`, not `id:`); an empty id meaning all; a lookup tied to one harness or copy.
+- A rule run on names, tags or words the folder, structure, language or plain sense fixes ("Orwell's rules"); identity by position or a reused key; a key coarser than its owner (`.md`, not `id:`); an empty id meaning all; a lookup tied to one harness or copy.
 - A figure gated by an unrelated switch; a replay filtering input unlike the code; blame on lines a release rewrites or split moved.
 - A path never asking its repo, or hard-coding the tool's own or one host's spelling (`~/Projects`, not trixi's `~/projects`); a readiness check ignoring the far side.
 
@@ -45,7 +44,7 @@
 
 ## Input, formats, built files
 
-- The wrong escaper for the context; a raw value in a quoted scalar; user text to a flag parser without `--`.
+- The wrong escaper; a raw value in a quoted scalar; user text to a flag parser without `--`.
 - An unquoted shell path or bare one under `nullglob`; `$([[ -f x ]] && …)` under `set -e`; a command or flag macOS lacks: `timeout`, GNU `sed -i`; `$tmp` trusted after a failed `mktemp`.
 - A hand-written scanner where a parser exists, or one layout assumed (a bare heading, `Log · N`, a bare-item qualifier); a format's syntax read as one scalar, or a list rebuilt from plain items.
 - A secret written before its mode; a resolved-path check missing a symlink, as `/var`; a schema, rule or endpoint admitting a shape no client sends.
