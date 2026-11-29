@@ -391,7 +391,7 @@ func (h Health) scoreTournament(ctx context.Context, dir string, rows []tRow, i 
 		case !exists(tree) && k == prior: // its PR merged and tidy removed it
 			s.earlier = true
 			continue
-		case !exists(tree):
+		case !exists(tree) && !restoreTree(ctx, dir, tree, v.branch):
 			s.why = "unscored: its worktree is gone"
 			continue
 		}
@@ -833,4 +833,15 @@ func (h Health) shipWinner(ctx context.Context, dir string, b bead, branch strin
 		return "", errors.New("sdlc ship printed no PR")
 	}
 	return "#" + m[1], nil
+}
+
+// restoreTree adds back, from its branch, a variant's worktree that tidy
+// removed while it was clean and idle: the branch holds its commits, and
+// the scoring runs the bench in the worktree. It says whether tree is there.
+func restoreTree(ctx context.Context, dir, tree, branch string) bool {
+	if branch == "" {
+		return false
+	}
+	_, err := commandIn(ctx, dir, "git", "worktree", "add", "-q", tree, branch)
+	return err == nil && exists(tree)
 }
