@@ -347,6 +347,50 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 			return *b, true, nil
 		}
 	}
+	// why is what holds b; an epic's is what holds each of its open beads
+	// (sdlc-hd0e), so dk sees what to free rather than that it has beads.
+	var why func(b bead, inEpic bool) (string, int)
+	why = func(b bead, inEpic bool) (string, int) {
+		sib, sibPR := sibling(b)
+		switch bp := prFor(prs, b.ID); {
+		case bp != nil:
+			return "in PR " + bp.ref(), localPR(bp)
+		case needsDK(b):
+			return "waits on dk", 0
+		case b.Status == statusInProgress && b.Assignee != "" && (st.heldElsewhere(b) || inEpic && (!tried[b.ID] || b.Assignee != st.me)):
+			return "claimed by " + b.Assignee + lease(b.LeaseUntil, time.Now()), 0
+		case tried[b.ID]:
+			return "tried this sweep, not built", 0
+		case slices.Contains(b.Labels, stoppedTwice) && slices.Contains(b.Labels, triaged):
+			return "triaged; waits on dk", 0
+		case slices.Contains(b.Labels, stoppedTwice):
+			return "stopped twice; build it in a session", 0
+		case sib != "" && !inEpic:
+			return sib, sibPR
+		case sib != "":
+			return "waits on " + busy[epic[b.ID]].id, 0
+		case b.Status == statusDeferred && b.DeferUntil != "":
+			return "deferred to " + deferDate(b.DeferUntil), 0
+		case b.Status == statusDeferred:
+			return "deferred", 0
+		case b.Status == statusInProgress && inEpic:
+			return "in progress", 0
+		case b.Type == typeEpic:
+			var held []string
+			for k := range all {
+				c := &all[k]
+				if epic[c.ID] == b.ID && c.Type != typeEpic && c.Status != statusClosed {
+					w, _ := why(*c, true)
+					held = append(held, c.ID+" "+w)
+				}
+			}
+			if len(held) == 0 {
+				return "nothing to build", 0
+			}
+			return "nothing to build: " + strings.Join(held, "; "), 0
+		}
+		return "blocked", 0
+	}
 	var skipped []item
 	seen := map[string]bool{}
 	for k := range bs {
@@ -355,27 +399,32 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 			continue
 		}
 		seen[b.ID] = true
-		why, num := "blocked", 0
-		sib, sibPR := sibling(*b)
-		switch bp := prFor(prs, b.ID); {
-		case bp != nil:
-			why, num = "in PR "+bp.ref(), localPR(bp)
-		case needsDK(*b):
-			why = "waits on dk"
-		case st.heldElsewhere(*b):
-			why = "claimed by " + b.Assignee
-		case slices.Contains(b.Labels, stoppedTwice) && slices.Contains(b.Labels, triaged):
-			why = "triaged; waits on dk"
-		case slices.Contains(b.Labels, stoppedTwice):
-			why = "stopped twice; build it in a session"
-		case sib != "":
-			why, num = sib, sibPR
-		case b.Status == statusDeferred:
-			why = "deferred"
-		case b.Type == typeEpic:
-			why = "an epic; its beads are the work"
-		}
-		skipped = append(skipped, item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: "left", Why: why, PR: num})
+		w, num := why(*b, false)
+		skipped = append(skipped, item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: "left", Why: w, PR: num})
 	}
 	return bead{}, false, skipped
+}
+
+// lease is when a claim's lease ran out or runs out, from bd's
+// lease_expires_at; none when bd gave none.
+func lease(until string, now time.Time) string {
+	t, err := time.Parse(time.RFC3339, until)
+	if err != nil {
+		return ""
+	}
+	if d := t.Sub(now); d > 0 {
+		return " (lease expires in " + roughly(d) + ")"
+	}
+	return " (lease expired " + roughly(now.Sub(t)) + " ago)"
+}
+
+// roughly is d in its largest whole unit: days, hours, else minutes.
+func roughly(d time.Duration) string {
+	switch {
+	case d >= 48*time.Hour:
+		return fmt.Sprintf("%dd", int(d.Hours()/24))
+	case d >= time.Hour:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	}
+	return fmt.Sprintf("%dm", int(d.Minutes()))
 }
