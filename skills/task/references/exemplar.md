@@ -73,7 +73,7 @@ Source: dk: 64b6e48bae96 (the epic's charter).
 - sdlc-4na already has metadata `charter` and `decision`. sdlc-4wx, sdlc-auh and sdlc-v0s have none; sdlc-v0s says its charter is none, so it stays uncharted. Backfill each open epic in each bd repo under ~/Projects/dk whose body names a charter nug and whose metadata has none: `bd -C <repo> update <epic> --set-metadata charter=<id>`; the PR lists each one.
 - "The banner still shows an epic's charter" (epic AC) means: the banner names /sdlc:task or sdlc for a chartered epic, not /sdlc:charter. Nothing else in the engine reads the charter.
 - No session writes handoffs any more (comment on `comment`, bd.go). `--outcomes` reads old ones; R24 allows that.
-- The epic-list scenario test (cmd/sdlc/scenario_test.go) sets the charter in the body; change it to set metadata.
+- The epic-list scenario test (cmd/sdlc/scenario_sweep_triage_test.go) sets the charter in the body; change it to set metadata.
 
 ## Acceptance Criteria
 

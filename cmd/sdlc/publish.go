@@ -49,9 +49,10 @@ type entry struct {
 // freshen makes every merged plugin change live on this machine, whoever
 // merged it and in whichever repo (cc-plugins, sdlc, lintbrush): it
 // refreshes each marketplace GitHub has news for, updates each installed
-// plugin whose marketplace now names another version, enables it in
-// settings, and checks that the installed version is the marketplace's, one
-// line each. A failure is reported, not fatal. What it installs loads on
+// plugin whose marketplace now names another version, and checks that the installed version is the marketplace's, one
+// line each. A plugin disabled in settings is updated and stays disabled:
+// dk turned it off, and a merge is no reason to turn it back on. A failure is
+// reported, not fatal. What it installs loads on
 // /reload-plugins or in the next session: plugins load before the
 // SessionStart hook runs.
 func freshen(ctx context.Context) []string {
@@ -97,11 +98,6 @@ func freshen(ctx context.Context) []string {
 				said = append(said, fmt.Sprintf("✗ %s not updated to %s: %v", id, v, err))
 				continue
 			}
-			if !have[id].Enabled {
-				if _, err := command(ctx, "claude", "plugin", "enable", id); err != nil {
-					said = append(said, fmt.Sprintf("✗ %s is not enabled: %v", id, err))
-				}
-			}
 			want[id] = v
 		}
 	}
@@ -113,6 +109,8 @@ func freshen(ctx context.Context) []string {
 		switch got := after[id]; {
 		case got.Version != v || !exists(got.Path):
 			said = append(said, fmt.Sprintf("✗ %s is %s, not the merged %s", id, got.Version, v))
+		case !got.Enabled:
+			said = append(said, fmt.Sprintf("updated %s to %s: it stays disabled in settings", id, v))
 		default:
 			said = append(said, fmt.Sprintf("updated %s to %s: /reload-plugins loads it now, or the next session", id, v))
 		}
