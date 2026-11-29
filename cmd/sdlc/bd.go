@@ -46,6 +46,7 @@ type bead struct {
 	CloseReason string         `json:"close_reason"`
 	UpdatedAt   string         `json:"updated_at"`
 	DeferUntil  string         `json:"defer_until"`
+	LeaseUntil  string         `json:"lease_expires_at"`
 	Metadata    map[string]any `json:"metadata"`
 }
 
