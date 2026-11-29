@@ -152,12 +152,12 @@ func stillRunning(ctx context.Context, root string) string {
 	who := func(pid int) string { return fmt.Sprintf("(pid %d, %s)", pid, hm(elapsed(ctx, pid))) }
 	common, _ := commonDir(ctx)
 	if p, ok := sweepRunning(common); ok {
-		on := ""
-		if d := p.Doing; d != nil {
+		var on strings.Builder
+		for _, d := range append(slices.Clone(p.Builders), prStep(p.Doing)...) {
 			t, _ := time.Parse(time.RFC3339, d.Since)
-			on = fmt.Sprintf(", on %s %s for %s", d.Kind, d.ID, hm(time.Since(t)))
+			fmt.Fprintf(&on, ", on %s %s for %s", d.Kind, d.ID, hm(time.Since(t)))
 		}
-		fmt.Fprintf(&out, "still running: sdlc sweep %s%s: stop it or say why it runs on\n", who(p.PID), on)
+		fmt.Fprintf(&out, "still running: sdlc sweep %s%s: stop it or say why it runs on\n", who(p.PID), on.String())
 	}
 	list, _ := command(ctx, "git", "worktree", "list", "--porcelain")
 	for _, wt := range worktrees(list) {

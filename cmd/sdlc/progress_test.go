@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 )
 
@@ -52,4 +53,26 @@ func TestSweepStatusPerRepo(t *testing.T) {
 	if readJSON(sweepStatus("/c/.git"), &p) == nil {
 		t.Error("a repo that never swept read another's")
 	}
+}
+
+// A builder spends in its own goroutine while the sweep's loop writes the
+// beads it tried: spend must not read Tried, or Go aborts the sweep.
+func TestSpendBesideTried(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	x, _ := filepath.EvalSymlinks(t.TempDir())
+	must(t, exec.Command("git", "init", "-q", x).Run())
+	t.Chdir(x)
+	p := newProgress(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 300 {
+			p.spend(0.01)
+		}
+	}()
+	for i := range 300 {
+		p.Tried[strconv.Itoa(i)] = true
+		delete(p.Tried, strconv.Itoa(i-1))
+	}
+	<-done
 }

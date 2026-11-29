@@ -6,8 +6,10 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -16,20 +18,24 @@ import (
 // stays after the sweep, with Ended set. Each repo has its own file
 // (sweepStatus), so one repo's sweep never hides another's.
 type progress struct {
-	PID     int     `json:"pid"`               // a dead pid with no Ended is a sweep that died
-	Repo    string  `json:"repo"`              // the main root of the checkout
-	Common  string  `json:"common"`            // the repo's common dir, which names its status file
-	Session string  `json:"session,omitempty"` // the session that started it
-	Ends    string  `json:"ends,omitempty"`    // RFC 3339: when it starts no more beads; unset until build starts (sdlc-v0s.2)
-	Doing   *item   `json:"doing"`
-	Done    []item  `json:"done"`
-	Spent   float64 `json:"spent"` // the finished builders' cost; one that cannot say adds 0
-	Ended   *string `json:"ended"` // the closing line, as the sweep prints it
+	PID     int    `json:"pid"`               // a dead pid with no Ended is a sweep that died
+	Repo    string `json:"repo"`              // the main root of the checkout
+	Common  string `json:"common"`            // the repo's common dir, which names its status file
+	Session string `json:"session,omitempty"` // the session that started it
+	Ends    string `json:"ends,omitempty"`    // RFC 3339: when it starts no more beads; unset until build starts (sdlc-v0s.2)
+	Doing   *item  `json:"doing"`
+	// Builders are the beads the sweep's builders are on, each since it
+	// started; a PR's step is Doing
+	Builders []item  `json:"builders,omitempty"`
+	Done     []item  `json:"done"`
+	Spent    float64 `json:"spent"` // the finished builders' cost; one that cannot say adds 0
+	Ended    *string `json:"ended"` // the closing line, as the sweep prints it
 	// what the sweep must not do again, which a hand-on carries over: each
 	// PR's rounds of fixes, and the beads it has tried
 	Rounds map[int]int     `json:"rounds,omitempty"`
 	Tried  map[string]bool `json:"tried,omitempty"`
 	ledger string          // --total-spent: the file each spend is added to as well
+	mu     *sync.Mutex     // its builders spend side by side; nil in a copy read back
 }
 
 // kindBead is an item's kind for a bead.
@@ -59,7 +65,7 @@ func sweepStatus(common string) string {
 // spent, fixed and tried.
 func newProgress(ctx context.Context) *progress {
 	common, _ := commonDir(ctx)
-	p := &progress{PID: os.Getpid(), Repo: filepath.Dir(common), Common: common, Session: session(nil), Done: []item{}, Rounds: map[int]int{}, Tried: map[string]bool{}}
+	p := &progress{PID: os.Getpid(), Repo: filepath.Dir(common), Common: common, Session: session(nil), Done: []item{}, Rounds: map[int]int{}, Tried: map[string]bool{}, mu: &sync.Mutex{}}
 	var was progress
 	if readJSON(sweepStatus(common), &was) == nil && was.PID == p.PID && was.Ended == nil {
 		p.Done, p.Spent = append(p.Done, was.Done...), was.Spent
@@ -70,21 +76,75 @@ func newProgress(ctx context.Context) *progress {
 	return p
 }
 
-func (p *progress) ends(t time.Time) { p.Ends = t.Format(time.RFC3339); p.save() }
+func (p *progress) ends(t time.Time) {
+	defer p.hold()()
+	p.Ends = t.Format(time.RFC3339)
+	p.save()
+}
 
 func (p *progress) doing(kind, id, title string) {
+	defer p.hold()()
 	p.Doing = &item{Kind: kind, ID: id, Title: title, Since: time.Now().Format(time.RFC3339)}
 	p.save()
 }
 
-func (p *progress) done(d item) { p.Doing, p.Done = nil, append(p.Done, d); p.save() }
-
-func (p *progress) spend(cost float64) {
-	p.Spent += cost
+func (p *progress) done(d item) {
+	defer p.hold()()
+	p.Doing, p.Done = p.lastBuilder(), append(p.Done, d)
 	p.save()
+}
+
+// building records a builder started on bead id.
+func (p *progress) building(id, title string) {
+	defer p.hold()()
+	p.Builders = append(p.Builders, item{Kind: kindBead, ID: id, Title: title, Since: time.Now().Format(time.RFC3339)})
+	p.Doing = p.lastBuilder()
+	p.save()
+}
+
+// built records d's builder ended, with what came of it.
+func (p *progress) built(d item) {
+	defer p.hold()()
+	p.Builders = slices.DeleteFunc(p.Builders, func(b item) bool { return b.ID == d.ID })
+	p.Doing, p.Done = p.lastBuilder(), append(p.Done, d)
+	p.save()
+}
+
+// lastBuilder is the newest running builder, which Doing shows when no
+// PR's step is on (the /glance pane reads Doing alone); nil when none runs.
+func (p *progress) lastBuilder() *item {
+	if len(p.Builders) == 0 {
+		return nil
+	}
+	d := p.Builders[len(p.Builders)-1]
+	return &d
+}
+
+// spending is what the finished builders spent, and how many run.
+func (p *progress) spending() (float64, int) {
+	defer p.hold()()
+	return p.Spent, len(p.Builders)
+}
+
+// spend adds a builder's cost. It runs in the builder's goroutine, so it
+// does not save: save reads Tried and Rounds, which the sweep's loop writes
+// unlocked; built, in that loop, saves once the builder ends.
+func (p *progress) spend(cost float64) {
+	defer p.hold()()
+	p.Spent += cost
 	if p.ledger != "" && cost > 0 {
 		_ = os.WriteFile(p.ledger, []byte(strconv.FormatFloat(readSpent(p.ledger)+cost, 'f', -1, 64)), 0o600)
 	}
+}
+
+// hold locks p until the func it returns is called; a progress made
+// without newProgress, as a test's, has no lock.
+func (p *progress) hold() func() {
+	if p.mu == nil {
+		return func() {}
+	}
+	p.mu.Lock()
+	return p.mu.Unlock
 }
 
 // readSpent is the dollars the file at path holds, 0 when it holds none.
@@ -94,7 +154,11 @@ func readSpent(path string) float64 {
 	return f
 }
 
-func (p *progress) end(why string) { p.Doing, p.Ended = nil, &why; p.save() }
+func (p *progress) end(why string) {
+	defer p.hold()()
+	p.Doing, p.Builders, p.Ended = nil, nil, &why
+	p.save()
+}
 
 // save writes the file whole, to a temporary file renamed over it, so a
 // reader never sees half of it. A file it cannot write does not stop the
