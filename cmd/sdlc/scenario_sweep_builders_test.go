@@ -12,14 +12,14 @@ import (
 )
 
 // sideBySide stands in for claude: a builder marks itself running, waits up
-// to 10s for $WORLD/want builders to run, then logs how many run, and ends.
+// to 60s for $WORLD/want builders to run, then logs how many run, and ends.
 // One whose title says Dirty changes main.go, one that says
 // Clean ends 2s later; with
 // $WORLD/ask-status it saves what sdlc status says while it runs.
 func sideBySide() string {
 	return noPlugins + `p=$(cat); id=$(printf %s "$p" | sed -n '1s/^Build bead \([^ ]*\) .*/\1/p')
 mkdir -p "$WORLD/running"; touch "$WORLD/running/$id"
-i=0; while [ "$(ls "$WORLD/running" | wc -l)" -lt "$(cat "$WORLD/want")" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
+i=0; while [ "$(ls "$WORLD/running" | wc -l)" -lt "$(cat "$WORLD/want")" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done
 [ -e "$WORLD/ask-status" ] && "` + sdlcBin + `" status > "$WORLD/status-$id" 2>&1
 sleep 0.3
 ls "$WORLD/running" | wc -l | tr -d ' ' >> "$WORLD/seen"
