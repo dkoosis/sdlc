@@ -50,7 +50,8 @@ type spawner func(key string, args []string, log string) error
 // the 15-minute job, which launchd does not fire again while it runs. A
 // shell waits on it and logs a run that exits non-zero, by a panic or a
 // kill too, in the health log, where the job check reads it: launchd sees
-// only the 15-minute job's exit.
+// only the 15-minute job's exit. It logs under the date the run ends, so a
+// nightly run that ends past midnight still counts on the day it is checked.
 func spawnHealth(key string, args []string, log string) error {
 	exe, err := os.Executable()
 	if err != nil {
@@ -73,9 +74,9 @@ func spawnRun(exe, key string, args []string, log string) error {
 	if key == nightlyRun {
 		prefix = nightlyLine
 	}
-	const wait = `"$@"; c=$?; [ "$c" -eq 0 ] || printf '%s\t%s\t%sthe %s run failed: exit %s\n' "$D" "$R" "$P" "$K" "$c" >>"$L"; exit "$c"`
+	const wait = `"$@"; c=$?; [ "$c" -eq 0 ] || printf '%s\t%s\t%sthe %s run failed: exit %s\n' "$(date +%Y-%m-%d)" "$R" "$P" "$K" "$c" >>"$L"; exit "$c"`
 	cmd := exec.CommandContext(context.Background(), "/bin/sh", append([]string{"-c", wait, "sh", exe, "health"}, args...)...) //nolint:gosec // this binary and its own flags; no context ends it: it outlives this run
-	cmd.Env = append(os.Environ(), "D="+time.Now().Format(time.DateOnly), "R="+realDir(stateDir()), "P="+prefix, "K="+key, "L="+healthLogFile())
+	cmd.Env = append(os.Environ(), "R="+realDir(stateDir()), "P="+prefix, "K="+key, "L="+healthLogFile())
 	cmd.Stdout, cmd.Stderr = f, f
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
@@ -90,7 +91,8 @@ func scheduledLog(key string) string { return filepath.Join(stateDir(), "health"
 // scheduled starts the weekly run and the nightly tournament step, in the
 // repos h.Tournaments names, each when its time has come since it last
 // started. A run is marked started before it starts, so the next wake does
-// not start it twice. The first wake marks each and starts none: installing
+// not start it twice, and unmarked when it fails to start, so the next wake
+// tries again. The first wake marks each and starts none: installing
 // the job starts no $30 run.
 func (h Health) scheduled(out io.Writer, now time.Time, spawn spawner) error {
 	state := readLines(healthState())
@@ -122,6 +124,9 @@ func (h Health) scheduled(out io.Writer, now time.Time, spawn spawner) error {
 		}
 		if err := spawn(r.key, r.args, scheduledLog(r.key)); err != nil {
 			errs = append(errs, fmt.Errorf("the %s run did not start: %w", r.key, err))
+			if err := setStateAt("scheduled", r.key, started, ""); err != nil { // so the next wake starts it again
+				errs = append(errs, err)
+			}
 			continue
 		}
 		_ = write(out, fmt.Sprintf("Started the %s run; log %s\n", r.key, scheduledLog(r.key)))

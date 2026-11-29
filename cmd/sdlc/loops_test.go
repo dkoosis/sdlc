@@ -302,17 +302,21 @@ func TestHealthDue(t *testing.T) {
 	t.Setenv("PATH", bin)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	var started []string
+	fail := false
 	at := func(day, hour, minute int) []string { // a wake at that time on 2026-11-<day>; 22 is a Sunday
 		t.Helper()
 		started = nil
 		h := Health{Due: true, Tournaments: []string{"/r/mnemd", "/r/sdlc"},
 			clock: func() time.Time { return time.Date(2026, 11, day, hour, minute, 0, 0, time.Local) },
 			spawn: func(_ string, args []string, log string) error {
+				if fail {
+					return errors.New("fork failed")
+				}
 				started = append(started, strings.TrimSpace(strings.Join(args, " ")+" > "+filepath.Base(log)))
 				return nil
 			}}
 		var out bytes.Buffer
-		if err := h.run(context.Background(), &out); err != nil {
+		if err := h.run(context.Background(), &out); err != nil && !fail {
 			t.Fatalf("%d %02d:%02d: %v\n%s", day, hour, minute, err, out.String())
 		}
 		return started
@@ -336,6 +340,12 @@ func TestHealthDue(t *testing.T) {
 		if got := at(c.day, c.hour, c.minute); !slices.Equal(got, c.want) {
 			t.Errorf("11-%d %02d:%02d started %q, want %q", c.day, c.hour, c.minute, got, c.want)
 		}
+	}
+	fail = true
+	at(31, 3, 0) // Tuesday 12-01: the nightly run fails to start
+	fail = false
+	if got := at(31, 3, 15); !slices.Equal(got, []string{nightly}) {
+		t.Errorf("the wake after a run failed to start started %q, want %q", got, nightly)
 	}
 }
 
@@ -393,16 +403,20 @@ func TestScenarioHealthLoopsFollowUp(t *testing.T) {
 
 // TestHealthDueRunCrashes: a run --due started that dies, by a kill here,
 // is the job's failure the job check reads, though launchd saw only the
-// 15-minute job exit 0.
+// 15-minute job exit 0, under the date it ended.
 func TestHealthDueRunCrashes(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
 	exe := filepath.Join(t.TempDir(), "sdlc")
 	must(t, os.WriteFile(exe, []byte("#!/bin/sh\necho \"ran $*\"\nkill -9 $$\n"), 0o755))
+	bin := t.TempDir() // the run ends on a later day than it started: past midnight
+	must(t, os.WriteFile(filepath.Join(bin, "date"), []byte("#!/bin/sh\necho 2099-01-02\n"), 0o755))
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	must(t, spawnRun(exe, "nightly", []string{"--tournaments", "/r/sdlc"}, scheduledLog("nightly")))
+	ended := time.Date(2099, 1, 2, 0, 30, 0, 0, time.Local)
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		if f := loggedFailures(time.Now()); strings.Contains(f["com.dk.sdlc-health"].why, "nightly: ") {
+		if f := loggedFailures(ended); strings.Contains(f["com.dk.sdlc-health"].why, "nightly: ") {
 			if want := "the nightly run failed: exit 137"; !strings.Contains(f["com.dk.sdlc-health"].why, want) {
 				t.Errorf("logged %q, want %q", f["com.dk.sdlc-health"].why, want)
 			}
