@@ -2506,8 +2506,10 @@ func TestScenarioShipUpdatesPrePushOnEmptyStdin(t *testing.T) {
 	if got, err := w.sdlc("", "ship", "--closes", "none", "--title", "feat: ship gates the push"); err != nil {
 		t.Fatalf("got %v\n%s", err, got)
 	}
-	want := strings.Replace(string(body), "opus, $0.12:", "opus, $0.42:", 1)
-	if want == string(body) || !strings.Contains(w.calls(), "pr edit 9 --body "+want) {
+	// each read's log is named for when it started (sdlc-7b1c), so the failed second read's path differs
+	stamp := regexp.MustCompile(`-\d{8}-\d{6}\.\d{3}\.second`)
+	want := strings.Replace(stamp.ReplaceAllString(string(body), ".second"), "opus, $0.12:", "opus, $0.42:", 1)
+	if want == string(body) || !strings.Contains(stamp.ReplaceAllString(w.calls(), ".second"), "pr edit 9 --body "+want) {
 		t.Errorf("the PR's section does not show the second read's total; want the body\n%s\ncalls:\n%s", want, w.calls())
 	}
 }

@@ -180,7 +180,7 @@ func TestScenarioHealthStartsTournament(t *testing.T) {
 		t.Errorf("the tournament's rows:\n%s", rows)
 	}
 	// the world commits no score, so the control cannot be scored and the tournament runs on
-	notScored := "dk/app: North Star: tournament " + epic + " not scored: the control: it failed: exit status 1.\n"
+	notScored := "dk/app: North Star: tournament " + epic + " not scored: the control: it failed: exit status 1: cat: offer.plain: No such file or directory.\n"
 	if !strings.Contains(out, notScored) {
 		t.Errorf("no line %q:\n%s", notScored, out)
 	}
