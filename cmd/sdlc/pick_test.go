@@ -104,12 +104,14 @@ func TestPickBeadEpicHeldBy(t *testing.T) {
 	for _, c := range []struct {
 		child bead
 		why   string
+		tried map[string]bool
 	}{
-		{bead{ID: "q.14", Parent: "q", Status: "deferred", DeferUntil: "2026-11-30T12:00:00"}, "nothing to build: q.14 deferred to 2026-11-30"},
-		{bead{ID: "q.11", Parent: "q", Status: "in_progress", Assignee: me, LeaseUntil: expired}, "nothing to build: q.11 claimed by " + me + " (lease expired 15h ago)"},
+		{bead{ID: "q.14", Parent: "q", Status: "deferred", DeferUntil: "2026-11-30T12:00:00"}, "nothing to build: q.14 deferred to 2026-11-30", nil},
+		{bead{ID: "q.11", Parent: "q", Status: "in_progress", Assignee: me, LeaseUntil: expired}, "nothing to build: q.11 claimed by " + me + " (lease expired 15h ago)", nil},
+		{bead{ID: "q.1", Parent: "q", Status: "open"}, "nothing to build: q.1 tried this sweep; its build failed", map[string]bool{"q.1": true}},
 	} {
 		e := bead{ID: "q", Title: "goal", Type: "epic", Status: "open"}
-		_, ok, skipped := pickBead(state{}, []bead{e}, nil, nil, []bead{e, c.child})
+		_, ok, skipped := pickBead(state{}, []bead{e}, nil, c.tried, []bead{e, c.child})
 		want := []item{{Kind: "bead", ID: "q", Title: "goal", Outcome: "left", Why: c.why}}
 		if ok || !slices.Equal(skipped, want) {
 			t.Errorf("got %v %+v, want %+v", ok, skipped, want)

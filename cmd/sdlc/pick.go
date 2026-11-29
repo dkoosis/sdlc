@@ -357,6 +357,8 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 			return "in PR " + bp.ref(), localPR(bp)
 		case needsDK(b):
 			return "waits on dk", 0
+		case tried[b.ID]:
+			return "tried this sweep; its build failed", 0
 		case b.Status == statusInProgress && b.Assignee != "" && (st.heldElsewhere(b) || inEpic):
 			return "claimed by " + b.Assignee + lease(b.LeaseUntil, time.Now()), 0
 		case slices.Contains(b.Labels, stoppedTwice) && slices.Contains(b.Labels, triaged):
