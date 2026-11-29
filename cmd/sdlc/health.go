@@ -1121,3 +1121,14 @@ func realDir(dir string) string {
 	}
 	return dir
 }
+
+// sdlc health is one of the commands; its place orders --help.
+var _ = addCommand(90, "health", "Review each repo whose main changed: for each git repo under --root/*/* with --lines code lines changed in --days, run lintbrush's test-altitude, test-effectiveness and bug-audit pass 1 on the packages that changed, and arete once per 28 days, and file each real finding as a bead under the repo's health epic. One line a repo, also kept for sdlc status.", func() cmd { return &Health{} })
+
+func (h Health) do(ctx context.Context, e env) int {
+	h.vault = e.vault
+	if h.DayLine != "" {
+		return h.dayLine(e.out, e.err)
+	}
+	return fail(e, h.run(ctx, e.out))
+}

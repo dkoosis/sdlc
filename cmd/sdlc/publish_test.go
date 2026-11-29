@@ -2,14 +2,13 @@ package main
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/alecthomas/kong"
 )
 
 // Each repo shape names the plugins a PR touched: a marketplace of folders
@@ -178,24 +177,25 @@ func TestSweepArgs(t *testing.T) {
 	if want := []string{"sweep", "-t", "2h", "-t", "41m1s"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	var cli CLI
-	p, err := kong.New(&cli)
-	if err == nil {
-		_, err = p.Parse(got)
+	sweep := func(args []string) (*Sweep, error) {
+		c, err := parse(&CLI{}, args, io.Discard, io.Discard)
+		s, _ := c.(*Sweep)
+		if s == nil {
+			s = &Sweep{}
+		}
+		return s, err
 	}
-	if err != nil || cli.Sweep.T != 41*time.Minute+time.Second {
-		t.Errorf("kong read -t as %v: %v", cli.Sweep.T, err)
+	s, err := sweep(got)
+	if err != nil || s.T != 41*time.Minute+time.Second {
+		t.Errorf("kong read -t as %v: %v", s.T, err)
 	}
 	if got := sweepArgs([]string{"sweep"}, -time.Minute); !slices.Equal(got, []string{"sweep", "-t", "0s"}) {
 		t.Errorf("no time left: got %q", got)
 	}
 	// a sweep of one epic hands on its id with the time it has left
-	cli = CLI{}
-	if p, err = kong.New(&cli); err == nil {
-		_, err = p.Parse(sweepArgs([]string{"sweep", "ex-e"}, time.Hour))
-	}
-	if err != nil || cli.Sweep.ID != "ex-e" || cli.Sweep.T != time.Hour {
-		t.Errorf("the handed-on sweep read id %q, -t %v: %v", cli.Sweep.ID, cli.Sweep.T, err)
+	s, err = sweep(sweepArgs([]string{"sweep", "ex-e"}, time.Hour))
+	if err != nil || s.ID != "ex-e" || s.T != time.Hour {
+		t.Errorf("the handed-on sweep read id %q, -t %v: %v", s.ID, s.T, err)
 	}
 }
 

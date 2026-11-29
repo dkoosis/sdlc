@@ -489,3 +489,11 @@ func list(names []string) string {
 	}
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
+
+// sdlc digest is one of the commands; its place orders --help.
+var _ = addCommand(100, "digest", "File the week's digest of rule changes in dk's review queue, when one is due; a session start runs it.", func() cmd { return &Digest{} }, `hidden:""`)
+
+func (d Digest) do(ctx context.Context, e env) int {
+	d.vault = e.vault
+	return fail(e, d.run(ctx, e.out))
+}

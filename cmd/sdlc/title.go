@@ -176,3 +176,10 @@ func askColdJSON(ctx context.Context, prompt string, v any) (float64, error) {
 	}
 	return cost, nil
 }
+
+// sdlc title is one of the commands; its place orders --help.
+var _ = addCommand(40, "title", "Give a title a cold read, as advice: one reader says what the title delivers, a second compares that with --goal. Print the read's cost, whether it is flagged and why, and any style note. Exit 1 only when the title is over 80 characters.", func() cmd { return &Title{} })
+
+func (t Title) do(ctx context.Context, e env) int {
+	return t.run(ctx, e.out)
+}

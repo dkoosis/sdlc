@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -155,4 +156,12 @@ func dkPrompt(meta, hasOrigin, human bool, content json.RawMessage) bool {
 		text = blocks[0].Text
 	}
 	return !strings.HasPrefix(text, "<task-notification>") && !strings.HasPrefix(text, "<system-reminder>") && !strings.HasPrefix(text, "Another Claude session sent a message")
+}
+
+// sdlc delegate is one of the commands; its place orders --help.
+var _ = addCommand(130, "delegate", "As --hook delegate, before each tool call: tell a Fable lead with eight tool calls this turn and no Agent call to hand the rest to a background agent.", func() cmd { return &Delegate{} }, `hidden:""`)
+
+func (d Delegate) do(_ context.Context, e env) int {
+	_ = d.run(e.in, e.out) // a hook that never blocks a call: a failed write exits 0 too
+	return 0
 }

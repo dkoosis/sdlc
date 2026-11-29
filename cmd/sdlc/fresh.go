@@ -553,3 +553,11 @@ func findings(answer string) (fs []finding, vs []verdict, ok bool) {
 	}
 	return fs, vs, ok
 }
+
+// sdlc review is one of the commands; its place orders --help.
+var _ = addCommand(50, "review", "Have a Claude that wrote none of it read the branch's diff and print the bugs it finds; exit 1 for a P1 or P2, 2 when there is no review.", func() cmd { return &Review{} })
+
+func (r Review) do(ctx context.Context, e env) int {
+	r.vault = e.vault
+	return r.run(ctx, e.out)
+}
