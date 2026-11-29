@@ -1157,5 +1157,6 @@ func shippedKept(m string) bool {
 	win, _, _ := strings.Cut(after, " ")
 	_, del, _ := strings.Cut(m, " Deleted: ")
 	del, _, _ = strings.Cut(del, ".")
-	return ok && win != "" && strings.Count(del, ",") == 1 && !strings.Contains(del, win)
+	a, b, two := strings.Cut(del, ", ")
+	return ok && win != "" && two && a != b && a != win && b != win
 }
