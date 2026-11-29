@@ -32,7 +32,7 @@ rm "$WORLD/running/$id"
 // titled by titles in turn, and returns the beads' ids.
 func (w *world) epics(titles []string, n ...int) []string {
 	w.t.Helper()
-	var ids []string
+	ids := []string{}
 	for k, c := range n {
 		e := w.bd("create", "Epic "+strconv.Itoa(k), "-t", "epic", "--silent")
 		for range c {
