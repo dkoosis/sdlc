@@ -136,13 +136,21 @@ func claim(ctx context.Context, b bead) error {
 	if err != nil {
 		return err
 	}
-	if now.Status == "in_progress" && sweepGone(now.Assignee) {
+	if deadHold(now) {
 		if _, err := command(ctx, "bd", "update", b.ID, "--status", "open", "--assignee", "", "--force"); err != nil {
 			return err
 		}
 	}
 	_, err = command(ctx, "bd", "update", b.ID, "--claim")
 	return err
+}
+
+// deadHold says whether b is held by a sweep that has ended: in progress,
+// or open with the dead sweep still its assignee, as a builder that gave a
+// bead back without clearing it leaves it (sdlc-u2y1); bd refuses to claim
+// either until the hold is let go.
+func deadHold(b bead) bool {
+	return (b.Status == statusInProgress || b.Status == "open") && sweepGone(b.Assignee)
 }
 
 // lock takes flock how on name's lock file in the state directory and
