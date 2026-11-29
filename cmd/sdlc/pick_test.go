@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"os"
 	"slices"
 	"testing"
 )
@@ -135,5 +137,20 @@ func TestPickBeadOnePerEpic(t *testing.T) {
 		if got, ok, _ := pickBead(state{}, []bead{e1}, nil, c.tried, all); !ok || got.ID != "e.1" {
 			t.Errorf("%+v tried %v: got %q %v, want e.1", c.busy, c.tried, got.ID, ok)
 		}
+	}
+}
+
+// A bead a dead sweep left in progress, under an epic the sweep is not on,
+// is built: bd ready leaves it out (sdlc-u2y1). A live sweep's is not.
+func TestPickBeadDeadSweepElsewhere(t *testing.T) {
+	dead := bead{ID: "f.1", Parent: "f", Status: "in_progress", Assignee: "sweep-999999"}
+	all := []bead{{ID: "f", Type: "epic", Status: "open"}, dead}
+	if got, ok, _ := pickBead(state{}, nil, nil, nil, all); !ok || got.ID != "f.1" {
+		t.Errorf("got %q %v, want f.1, an ended sweep's", got.ID, ok)
+	}
+	live := dead
+	live.Assignee = fmt.Sprintf("sweep-%d", os.Getpid())
+	if got, ok, _ := pickBead(state{}, nil, nil, nil, []bead{all[0], live}); ok {
+		t.Errorf("got %q, want a live sweep's bead left alone", got.ID)
 	}
 }
