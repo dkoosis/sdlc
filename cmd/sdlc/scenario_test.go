@@ -1199,7 +1199,7 @@ func TestScenarioMergedFindingUnanswered(t *testing.T) {
 
 // Only merged work is installed (sdlc-b3l): ship deploys nothing, and bumps
 // the version of a plugin its branch changes, once; after a merge, however
-// it was made, the report updates the plugin and enables it.
+// it was made, the report updates the plugin; one dk disabled stays disabled.
 func TestScenarioPluginsGoLiveOnMerge(t *testing.T) {
 	w := newWorld(t)
 	w.write("market/.claude-plugin/marketplace.json", `{"plugins":[{"name":"p","source":"./p"}]}`)
@@ -1211,14 +1211,15 @@ case "$*" in
   "plugin list --json") echo '[{"id":"p@m","version":"'"$(cat "$WORLD/installed")"'","installPath":"'"$WORLD"'","enabled":false}]';;
   "plugin update p@m") cp "$WORLD/market/p/.claude-plugin/plugin.json" "$WORLD/x" && echo 1.0.1 > "$WORLD/installed";;
 esac`)
-	if got, _ := w.sdlc(""); !strings.Contains(got, "updated p@m to 1.0.1") {
-		t.Fatalf("a merged version was not installed:\n%s", got)
+	if got, _ := w.sdlc(""); !strings.Contains(got, "updated p@m to 1.0.1: it stays disabled in settings") {
+		t.Fatalf("a merged version was not installed, or the report does not say it stays disabled:\n%s", got)
 	}
 	log, _ := os.ReadFile(w.dir + "/claude.log")
-	for _, want := range []string{"plugin update p@m\n", "plugin enable p@m\n"} { // market is not a clone: claude refreshes it
-		if !strings.Contains(string(log), want) {
-			t.Errorf("claude never ran %q; ran:\n%s", want, log)
-		}
+	if !strings.Contains(string(log), "plugin update p@m\n") { // market is not a clone: claude refreshes it
+		t.Errorf("claude never ran %q; ran:\n%s", "plugin update p@m", log)
+	}
+	if strings.Contains(string(log), "plugin enable") {
+		t.Errorf("p@m is disabled in settings, but the report enabled it:\n%s", log)
 	}
 	if got, _ := w.sdlc(""); strings.Contains(got, "updated") {
 		t.Errorf("the install is current, but the report updated it again:\n%s", got)
