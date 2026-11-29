@@ -1,0 +1,347 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// GitHub refuses a merge asked for just after its gate was written, with
+// its --admin words: sdlc merge asks again, and merges when GitHub allows
+// it; a third refusal stops it, and it never passes --admin.
+func TestScenarioMergeAsksAgain(t *testing.T) {
+	wait := mergeWait
+	mergeWait = 0
+	t.Cleanup(func() { mergeWait = wait })
+	w := newWorld(t)
+	w.epic()
+	w.branch()
+	w.write("gh/pr-view-7", pull(7, ""))
+	w.git("push", "-q", "origin", "feat:main")
+	w.write("gh/merge-refused", "1\n2\n3\n")
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "--admin") {
+		t.Errorf("three refusals did not stop the merge: %v\n%s", err, got)
+	}
+	if n := strings.Count(w.calls(), "pr merge 7"); n != 3 {
+		t.Errorf("gh was asked to merge %d times, want 3", n)
+	}
+	w.write("gh/merge-refused", "1\n2\n")
+	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.HasPrefix(got, "merged #7 feat: x\n") {
+		t.Errorf("a merge refused twice was not asked for a third time: %v\n%s", err, got)
+	}
+	if strings.Contains(w.calls(), "pr merge 7 --admin") || strings.Contains(w.calls(), " --admin") {
+		t.Errorf("gh was passed --admin:\n%s", w.calls())
+	}
+}
+
+// The bead is claimed by a sweep, not this session: bd refuses a plain close
+// of a bead another actor holds, and a merged PR is the fact (sdlc-4ojl).
+func TestScenarioMerge(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.must(w.work, "env", "BEADS_ACTOR=sweep-1", "bd", "update", bead, "--claim")
+	w.branch()
+	w.write("gh/pr-view-7", pull(7, "What.\n\nCloses: "+bead+"\n"))
+	w.git("push", "-q", "origin", "feat:main") // GitHub squashes the PR into main
+	if got, err := w.sdlc("", "merge", "7"); err != nil || got != "merged #7 feat: x\nclosed "+bead+"\nmain is fast-forwarded\nthe PR is merged: stop each monitor and background task you started for it, then report once" {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if !strings.Contains(w.calls(), "pr merge 7 --squash") {
+		t.Errorf("gh was not asked to squash-merge; calls:\n%s", w.calls())
+	}
+	if w.git("rev-parse", "main") != w.git("rev-parse", "origin/main") {
+		t.Error("local main did not move to origin/main")
+	}
+	if got := w.bd("show", bead, "--json"); !strings.Contains(got, `"status": "closed"`) {
+		t.Errorf("the bead is still open: %s", got)
+	}
+}
+
+// sdlc merge runs no replay, so it lands a PR whose bead names one only
+// once a reading at its head met the criteria. Until then the banner names
+// the sweep's replay, not the merge, or after a missed reading a fix to
+// push, as the sweep does not replay the same head again (sdlc-e5w7).
+func TestScenarioMergeWaitsForReplay(t *testing.T) {
+	for name, tt := range map[string]struct {
+		comment, next, refusal string
+		replay                 string // the Replay line, else "Replay: `exit 0`"
+	}{
+		"no reading is refused":       {"", "ship · #7's replay of @B@ has no reading  →  replay #7: sdlc sweep -t 0", "the replay of @B@ has not met its criteria at its head: sdlc sweep runs it", ""},
+		"a missed reading is refused": {"Replay of @B@ at @SHA@: missed its criteria", "build · #7's replay of @B@ missed its criteria  →  fix #7 so the replay of @B@ meets its criteria, and push", "the replay of @B@ missed its criteria at its head: the sweep replays it after a push", ""},
+		"a met reading merges":        {"Replay of @B@ at @SHA@: met its criteria", "ship · #7 is green, no review pending  →  merge #7: sdlc merge 7", "", ""},
+		// no sweep runs prose, so the banner names the bead's fix, not a sweep (sdlc-nk2y)
+		"a Replay in prose names its fix": {"", "build · #7's bead @B@ names its replay in prose  →  put the command on @B@'s Replay line in backticks with bd update @B@", "the Replay line of @B@ names no command in backticks, so no sweep can run it", "Replay: the command exits 0 when the cut holds"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			if tt.replay == "" {
+				tt.replay = "Replay: `exit 0`"
+			}
+			w.bd("update", bead, "--acceptance", tt.replay)
+			w.branch()
+			sha := w.git("rev-parse", "feat")
+			sub := strings.NewReplacer("@B@", bead, "@SHA@", sha[:7])
+			view := strings.Replace(pull(7, "What.\n\nCloses: "+bead+"\n"), `"number":7,`, fmt.Sprintf(`"number":7,"headRefOid":%q,"comments":[{"body":%q}],`, sha, sub.Replace(tt.comment)), 1)
+			w.write("gh/pr-view-7", view)
+			w.write("gh/pr-list-open", "["+view+"]")
+			banner, _ := w.sdlc("")
+			if want := sub.Replace(tt.next); !strings.Contains(banner, "▶ "+want) {
+				t.Errorf("want the banner's Next %q; got\n%s", want, banner)
+			}
+			got, err := w.sdlc("", "merge", "7")
+			want := tt.refusal == ""
+			if merged := strings.Contains(w.calls(), "pr merge 7"); merged != want || (err == nil) != want {
+				t.Fatalf("want merged %v; got %v\n%s", want, err, got)
+			}
+			if !want && !strings.Contains(got, sub.Replace(tt.refusal)) {
+				t.Errorf("the refusal does not name the replay:\n%s", got)
+			}
+		})
+	}
+}
+
+// A PR here can close a bead held in the repo beside this one (sdlc-qzd0).
+// When that bead names a replay, the banner reads it as merge does, and
+// names the replay, not a merge that merge refuses; such a bead with no
+// replay does not stop the merge (sdlc-e5w7).
+func TestScenarioReplayOfAnotherRepoBead(t *testing.T) {
+	w := newWorld(t)
+	other := w.dir + "/other"
+	w.must(w.dir, "git", "init", "-q", other)
+	w.must(other, "bd", "init", "--quiet", "--setup-exclude", "--non-interactive")
+	bead := strings.TrimSpace(w.must(other, "bd", "create", "x", "--acceptance", "Replay: `exit 0`", "--silent"))
+	w.branch()
+	view := strings.Replace(pull(7, "What.\n\nCloses: "+bead+"\n"), `"number":7,`, fmt.Sprintf(`"number":7,"headRefOid":%q,`, w.git("rev-parse", "feat")), 1)
+	w.write("gh/pr-view-7", view)
+	w.write("gh/pr-list-open", "["+view+"]")
+	if banner, _ := w.sdlc(""); !strings.Contains(banner, "  →  replay #7: sdlc sweep -t 0") {
+		t.Errorf("want the banner to name the replay of %s; got\n%s", bead, banner)
+	}
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "the replay of "+bead+" has not met its criteria at its head") {
+		t.Errorf("merge did not refuse the replay of %s: %v\n%s", bead, err, got)
+	}
+	// such a bead with no replay is read there too, and its PR merges
+	plain := strings.TrimSpace(w.must(other, "bd", "create", "y", "--silent"))
+	w.write("gh/pr-view-7", strings.Replace(view, bead, plain, 1))
+	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.Contains(w.calls(), "pr merge 7") {
+		t.Errorf("merge refused a PR whose bead %s, held beside this repo, names no replay: %v\n%s", plain, err, got)
+	}
+}
+
+// Run from a worktree while main is checked out in the main checkout, merge
+// moves main there, tree and all; git refuses to fetch into it.
+func TestScenarioMergeFromWorktree(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.branch()
+	w.git("worktree", "add", "-q", w.dir+"/wt", "feat")
+	w.write("gh/pr-view-7", pull(7, "What.\n\nCloses: "+bead+"\n"))
+	w.git("push", "-q", "origin", "feat:main")
+	if got, err := w.run(w.dir+"/wt", "", sdlcBin, "merge", "7"); err != nil || !strings.Contains(got, "main is fast-forwarded\n") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if w.git("rev-parse", "main") != w.git("rev-parse", "origin/main") || w.git("status", "--porcelain") != "" {
+		t.Error("main and its tree did not move to origin/main")
+	}
+}
+
+// A PR merged outside sdlc is not merged again: merge says so, closes its
+// beads and fast-forwards main. A closed PR that never merged is refused.
+func TestScenarioMergeAlreadyMerged(t *testing.T) {
+	w := newWorld(t)
+	_, bead := w.epic()
+	w.branch()
+	w.git("push", "-q", "origin", "feat:main") // someone else squashed it into main
+	w.write("gh/pr-view-7", strings.Replace(pull(7, "What.\n\nCloses: "+bead+"\n"), "{", `{"state":"MERGED",`, 1))
+	if got, err := w.sdlc("", "merge", "7"); err != nil || got != "#7 was already merged\nclosed "+bead+"\nmain is fast-forwarded\nthe PR is merged: stop each monitor and background task you started for it, then report once" {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if strings.Contains(w.calls(), "pr merge") {
+		t.Errorf("gh was asked to merge a merged PR; calls:\n%s", w.calls())
+	}
+	if w.git("rev-parse", "main") != w.git("rev-parse", "origin/main") {
+		t.Error("local main did not move to origin/main")
+	}
+	if got := w.bd("show", bead, "--json"); !strings.Contains(got, `"status": "closed"`) {
+		t.Errorf("the bead is still open: %s", got)
+	}
+	w.write("gh/pr-view-8", strings.Replace(pull(8, ""), "{", `{"state":"CLOSED",`, 1))
+	if got, err := w.sdlc("", "merge", "8"); err == nil || !strings.Contains(got, "#8 not merged: it is closed") {
+		t.Fatalf("a closed PR was not refused: %v\n%s", err, got)
+	}
+}
+
+// A PR merged on GitHub whose rating called for a bot, with no bot review,
+// gets the note from the next report, once; one a bot reviewed gets none,
+// nor does one merged into a branch other than main (sdlc-b9um.3). merge
+// finding it already merged, and noted, does not note it again.
+func TestScenarioReportNotesMergeWithNoBot(t *testing.T) {
+	const merged = `{"number":%d,"title":"feat: x","baseRefName":"main","headRefOid":"abc","statusCheckRollup":[{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":"Closes: %s\n",%s}`
+	w := newWorld(t)
+	_, bead := w.epic()
+	other := w.bd("create", "Other", "--silent")
+	stacked := w.bd("create", "Stacked", "--silent")
+	w.write("gh/rating", "medium: it changes 10 lines of code\n")
+	w.write("gh/pr-list-merged", "["+fmt.Sprintf(merged, 7, bead, `"reviews":[]`)+","+fmt.Sprintf(merged, 8, other, `"reviews":[{"author":{"login":"cubic-dev-ai"}}]`)+","+
+		strings.Replace(fmt.Sprintf(merged, 9, stacked, `"reviews":[]`), `"main"`, `"sdlc-4wx-a"`, 1)+"]")
+	for range 2 {
+		if _, err := w.sdlc(""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c := w.calls(); strings.Count(c, "pr comment") != 1 || !strings.Contains(c, "pr comment 7 --body Merged with no bot review\n") {
+		t.Errorf("want one note, on #7; calls:\n%s", c)
+	}
+	w.write("gh/pr-view-7", `{"state":"MERGED",`+strings.TrimPrefix(fmt.Sprintf(merged, 7, bead, `"comments":[{"body":"Merged with no bot review"}]`), "{"))
+	if _, err := w.sdlc("", "merge", "7"); err != nil {
+		t.Fatal(err)
+	}
+	if c := w.calls(); strings.Count(c, "pr comment") != 1 {
+		t.Errorf("merge noted a PR already noted; calls:\n%s", c)
+	}
+}
+
+// A PR that falls behind main after its CI ran green is brought up to main,
+// and merged once the CI on its new head passes; a failing CI or an update
+// that conflicts stops it, named (sdlc-0kq1). GitHub moves the head only
+// after gh pr update-branch returns: the first read after it still shows
+// the old head, abc, and merge waits for the new one, h7, before it watches
+// the checks.
+func TestScenarioMergeBehind(t *testing.T) {
+	updated := strings.Replace(pull(7, ""), `"number":7`, `"number":7,"headRefOid":"h7"`, 1)
+	noCI := strings.Replace(updated, green, `[{"context":"sdlc/review","state":"SUCCESS"}]`, 1)
+	for name, tt := range map[string]struct {
+		updated, reopened, fails string
+		want                     string
+	}{
+		"passes": {updated: updated, want: "#7 is 3 commits behind main: bringing it up to main and waiting for its CI\nmerged #7 feat: x"},
+		// GitHub started no CI on the new head until the PR was reopened (sdlc-x8n7)
+		"no CI starts": {updated: noCI, reopened: updated, want: "#7: no CI started on its new head: closed and reopened it to start it\nmerged #7 feat: x"},
+		"reopen fails": {updated: noCI, reopened: updated, fails: "reopen-fails", want: "#7 not merged: brought up to main, but no CI started on its new head: closed, but not reopened, so dk must reopen it: gh pr reopen 7"},
+		"CI fails":     {updated: strings.Replace(updated, "SUCCESS", "FAILURE", 1), want: "#7 not merged: CI is failing: gh pr checks 7"},
+		"conflicts":    {fails: "update-fails", want: "#7 not merged: not brought up to main: gh pr update-branch 7: exit status 1: merge conflict between base and head"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			w.branch()
+			w.write("gh/pr-view-7", strings.Replace(pull(7, ""), `"number":7`, `"number":7,"headRefOid":"abc"`, 1))
+			w.write("gh/behind", "3\n")
+			if tt.updated != "" {
+				w.write("gh/pr-view-7.updated", tt.updated)
+			}
+			if tt.reopened != "" {
+				w.write("gh/pr-view-7.reopened", tt.reopened)
+			}
+			if tt.fails != "" {
+				w.write("gh/"+tt.fails, "")
+			}
+			w.env = append(w.env, "SDLC_CHECKS_WAIT=1s")
+			got, err := w.sdlc("", "merge", "7")
+			passes := name == "passes" || name == "no CI starts"
+			if !strings.Contains(got, tt.want) || (err == nil) != passes {
+				t.Fatalf("got %v\n%s\nwant %q", err, got, tt.want)
+			}
+			c := w.calls()
+			if !strings.Contains(c, "/compare/main...abc") || !strings.Contains(c, "pr update-branch 7") {
+				t.Errorf("merge did not compare the head with main and bring it up; calls:\n%s", c)
+			}
+			if merged := strings.Contains(c, "pr merge 7"); merged != passes {
+				t.Errorf("merged %v; calls:\n%s", merged, c)
+			}
+			if _, after, _ := strings.Cut(c, "pr update-branch 7"); passes && !strings.Contains(after, "pr checks 7 --json") {
+				t.Errorf("merge did not watch the new head's checks; calls:\n%s", c)
+			}
+			if reopened := strings.Contains(c, "pr close 7\npr reopen 7"); reopened != (tt.reopened != "") {
+				t.Errorf("closed and reopened %v; calls:\n%s", reopened, c)
+			}
+			if tries := strings.Count(c, "pr reopen 7"); tt.fails == "reopen-fails" && tries != reopenTries {
+				t.Errorf("asked to reopen %d times, want %d; calls:\n%s", tries, reopenTries, c)
+			}
+		})
+	}
+}
+
+// The rating is on the PR's head commit: merge follows the one it finds
+// there, and a head with none is rated and the rating written.
+func TestScenarioRating(t *testing.T) {
+	for _, snipe := range []bool{true, false} {
+		t.Run(fmt.Sprintf("snipe on PATH %v", snipe), func(t *testing.T) { scenarioRating(t, snipe) })
+	}
+}
+
+// scenarioRating is TestScenarioRating with snipe on PATH or not: rating
+// never runs it, so a PR is rated and merged the same either way.
+func scenarioRating(t *testing.T, snipe bool) {
+	t.Helper()
+	const rated = `{"number":7,"title":"feat: x","headRefName":"feat","headRefOid":"abc","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}],"files":[{"path":"cmd/x.go","additions":10}],"body":""}`
+	w := newWorld(t)
+	if snipe {
+		w.script("snipe", `echo "$*" >> "$WORLD/snipe-calls"; [ "$1" = risk ] && echo '{"results":[{"score":0.9,"degraded":false}]}'
+exit 0`)
+	} else {
+		w.without("snipe")
+	}
+	w.epic()
+	w.branch()
+	w.write("gh/pr-view-7", rated)
+	w.write("gh/rating", "medium: it changes 10 lines of code\n")
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "ask copilot to review #7") || strings.Contains(w.calls(), "pr merge") {
+		t.Fatalf("a PR rated medium on its head merged, or the refusal is wrong: %v\n%s", err, got)
+	}
+	if c := w.calls(); !strings.Contains(c, "api repos/{owner}/{repo}/commits/abc/statuses") || strings.Contains(c, "context=sdlc/review") {
+		t.Errorf("the rating was not read from the head commit, or it was written again; calls:\n%s", c)
+	}
+	w.write("gh/pr-view-7", strings.Replace(rated, `,{"context":"sdlc/review","state":"SUCCESS"}`, "", 1)) // a new push: the head has no rating
+	w.git("push", "-q", "origin", "feat:main")
+	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.Contains(got, "merged #7") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if want := "api repos/{owner}/{repo}/statuses/abc -f state=success -f context=sdlc/review -f description=none: it changes 10 lines of code"; !strings.Contains(w.calls(), want) {
+		t.Errorf("the new head was not rated on the PR; want %q in calls:\n%s", want, w.calls())
+	}
+	if _, err := os.Stat(w.dir + "/snipe-calls"); err == nil {
+		t.Error("rating ran snipe")
+	}
+}
+
+// merge on a green medium PR that sdlc ship opened merges it with no other
+// review: its pre-push review stands as the review (R35).
+func TestScenarioMergeTakesPrePush(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch()
+	w.git("push", "-q", "origin", "feat:main")
+	w.write("state/sdlc/benched.tsv", "cubic\t2999-10-23\tmonthly limit\ncopilot\t2999-10-21\n")
+	w.write("gh/rating", "medium: it changes 10 lines of code\n")
+	w.write("gh/pr-view-7", strings.Replace(pull(7, "Did it.\n\n## Pre-push review\n\nsonnet, $0.24: 0 findings, 0 fixed, 0 declined\n"), `"SUCCESS"}]`, `"SUCCESS"},{"context":"sdlc/review","state":"SUCCESS"}]`, 1))
+	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.Contains(got, "merged #7") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if strings.Contains(w.calls(), "pr comment 7") {
+		t.Errorf("merge asked a bot or noted no review; calls:\n%s", w.calls())
+	}
+}
+
+// An old copy runs the newest installed one in its place, whatever the
+// command, and a current copy runs itself (sdlc-we5r).
+func TestScenarioOldCopyRunsTheNewest(t *testing.T) {
+	w := newWorld(t)
+	root := w.dir + "/.claude/plugins/cache/sdlc/sdlc/"
+	exe := root + "old/.bin/sdlc"
+	w.must(w.dir, "mkdir", "-p", filepath.Dir(exe))
+	w.must(w.dir, "cp", sdlcBin, exe)
+	w.write(".claude/plugins/cache/sdlc/sdlc/new/bin/sdlc", "#!/bin/sh\necho \"new copy: $*\"\n")
+	w.must(w.dir, "chmod", "+x", root+"new/bin/sdlc")
+	w.write(".claude/plugins/installed_plugins.json", `{"version":2,"plugins":{"sdlc@sdlc":[{"installPath":"`+root+`new","lastUpdated":"2026-10-17T04:45:49.942Z"}]}}`)
+	if got, err := w.run(w.work, "", exe, "merge", "7"); err != nil || got != "new copy: merge 7" {
+		t.Errorf("an old copy: got %v\n%q", err, got)
+	}
+	w.write(".claude/plugins/installed_plugins.json", `{"version":2,"plugins":{"sdlc@sdlc":[{"installPath":"`+root+`old","lastUpdated":"2026-10-17T04:45:49.942Z"}]}}`)
+	if got, _ := w.run(w.work, "", exe, "title", "x"); strings.Contains(got, "new copy") {
+		t.Errorf("the copy installed ran another: %q", got)
+	}
+}

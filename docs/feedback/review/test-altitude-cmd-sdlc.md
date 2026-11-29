@@ -6,8 +6,8 @@ Run 475424729880, 2026-11-15. Report mode; nothing in the tree changed.
 
 The TSV's boundary is not this package's real boundary, in two ways:
 
-1. **The real boundary runs out of process.** The ~120 `TestScenario*` tests drive the built binary: `setup` builds it (`scenario_test.go:97`, `run(".", "go", "build", "-o", sdlcBin, ".")`) and `w.run` execs it (`scenario_test.go:321`, `cmd := exec.Command(name, args...)`). `-coverprofile` sees none of that, so "boundary covers 457 of 5784" means only the in-process tests. A marginal >3 does not mean a scenario misses the code.
-2. **The script picked the wrong tests as boundary.** Only `banner_test.go:165` calls `run(` in process. The script's helper expansion caught `setup`'s local `run(...)` and the like, so white-box tests such as `TestTidy`, `TestTidySavesWorkOfDoneWorktrees`, `TestSimplifyRunsFrom25Lines`, `TestSweepEnds` and `TestWorktreeIgnoresFetchHead` count as boundary. `TestBuildPrompt` landed there because its fixture string holds "the binary's run()". `TestRed` and `TestLong` are not tests at all: they sit inside a fixture string at `scenario_test.go:2274`.
+1. **The real boundary runs out of process.** The ~120 `TestScenario*` tests drive the built binary: `setup` builds it (`scenario_world_test.go:177`, `run(".", "go", "build", "-o", sdlcBin, ".")`) and `w.run` execs it (`scenario_world_test.go:409`, `cmd := exec.Command(name, args...)`). `-coverprofile` sees none of that, so "boundary covers 457 of 5784" means only the in-process tests. A marginal >3 does not mean a scenario misses the code.
+2. **The script picked the wrong tests as boundary.** Only `banner_test.go:165` calls `run(` in process. The script's helper expansion caught `setup`'s local `run(...)` and the like, so white-box tests such as `TestTidy`, `TestTidySavesWorkOfDoneWorktrees`, `TestSimplifyRunsFrom25Lines`, `TestSweepEnds` and `TestWorktreeIgnoresFetchHead` count as boundary. `TestBuildPrompt` landed there because its fixture string holds "the binary's run()". `TestRed` and `TestLong` are not tests at all: they sit inside a fixture string at `scenario_ship_test.go:866`.
 
 So the findings below rest on reading the assertions, not on the marginal numbers. A rerun needs the binary built with `go build -cover` and `GOCOVERDIR` set in `world.env`, with the cover data merged into the boundary profile (out of this linter's scope).
 
@@ -32,7 +32,7 @@ So the findings below rest on reading the assertions, not on the marginal number
 **Tests** — `TestShipDespiteKeepsCommas` (13)
 **Verdict** — CONSOLIDATE
 **Target** — `TestScenarioShipKnowsAFinding`, subtest "a despite declines a reworded finding": give the second ship `"X: it stands, by design"` and assert the section line holds it whole.
-**Evidence** — marginal 0, overlap 100%. Every scenario `ship --despite` already goes through kong's `sep:"none"` tag (`ship.go:39`), but no scenario reason holds a comma. The assertion that would carry it, `scenario_test.go:2192`:
+**Evidence** — marginal 0, overlap 100%. Every scenario `ship --despite` already goes through kong's `sep:"none"` tag (`ship.go:39`), but no scenario reason holds a comma. The assertion that would carry it, `scenario_ship_test.go`:
 `if got := section(w); !strings.Contains(got, "- declined P2 a.go:10 X reworded: it stands\n") {`
 **Diagnosis** — The test pins kong's argv splitting on the `CLI` struct, apart from the PR body where a split reason would show.
 **Why** — The protection is refactor freedom. The scenario proves the reason reaches the PR body whole, which is what dk reads. The inner test proves only the struct field.
@@ -93,8 +93,8 @@ So the findings below rest on reading the assertions, not on the marginal number
 | TestBranchName | start_test.go | 11 | KEEP | small |
 | TestLimitText | builder_test.go | 7 | KEEP | small |
 | TestRuleProse | rules_test.go | 7 | KEEP | small |
-| TestRed | scenario_test.go | 8 | n/a | not a test: a fixture string |
-| TestLong | scenario_test.go | 6 | n/a | not a test: a fixture string |
+| TestRed | scenario_ship_test.go | 8 | n/a | not a test: a fixture string |
+| TestLong | scenario_ship_test.go | 6 | n/a | not a test: a fixture string |
 | TestHookSplitsReport | banner_test.go | 18 | KEEP | not examined (marginal 4; measurement unreliable, see top) |
 | TestStray | publish_test.go | 16 | KEEP | not examined (marginal 4; measurement unreliable, see top) |
 | TestSessionChangesOutsideGit | wrap_test.go | 12 | KEEP | not examined (marginal 4; measurement unreliable, see top) |
