@@ -387,6 +387,7 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 			if len(held) == 0 {
 				return "nothing to build", 0
 			}
+			slices.Sort(held) // by id: bd breaks a tie of equal creation times either way
 			return "nothing to build: " + strings.Join(held, "; "), 0
 		}
 		return "blocked", 0
