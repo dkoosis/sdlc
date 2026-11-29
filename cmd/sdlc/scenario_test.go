@@ -79,9 +79,56 @@ func TestMain(m *testing.M) {
 	if !testing.Short() {
 		setup(dir)
 	}
+	stop := guardBare()
 	code := m.Run()
+	if flips := stop(); flips > 0 {
+		fmt.Fprintf(os.Stderr, "FAIL: a test set core.bare = true in this checkout's git config; put back to false, flips: %d (sdlc-cfc2)\n", flips)
+		code = 1
+	}
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
+}
+
+// guardBare watches core.bare in the git config of the checkout running the
+// tests, puts it back to false each time a test sets it true, so the
+// checkout's build never breaks mid-run, and is a stop that returns how many
+// times it did. A run outside a git checkout has nothing to guard.
+func guardBare() (stop func() int) {
+	out, err := exec.Command("git", "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
+	if err != nil {
+		return func() int { return 0 }
+	}
+	config := filepath.Join(strings.TrimSpace(string(out)), "config")
+	bare := func() bool {
+		v, _ := exec.Command("git", "config", "-f", config, "--get", "core.bare").Output()
+		return strings.TrimSpace(string(v)) == "true"
+	}
+	if bare() {
+		return func() int { return 0 } // not the tests' doing
+	}
+	var flips int
+	check := func() {
+		if bare() {
+			flips++
+			_ = exec.Command("git", "config", "-f", config, "core.bare", "false").Run()
+		}
+	}
+	done, finished := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(finished)
+		tick := time.NewTicker(200 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				check()
+				return
+			case <-tick.C:
+				check()
+			}
+		}
+	}()
+	return func() int { close(done); <-finished; return flips }
 }
 
 // The tests leave the git config of the checkout running them alone: run from
