@@ -18,10 +18,11 @@ type state struct {
 	elsewhere   []pr // the open PRs in other repos that close a bead (elsewherePRs)
 	benched     map[string]bool
 	red         string
-	me          string       // the bd actor this session claims as (actor)
-	noStar      bool         // the repo has no North Star nug (northStar found none, or only its page's ★)
-	draft       *bead        // the open bead asking dk to weigh in on a drafted North Star (draftBead), or nil
-	star        lastReadings // the last health run's readings of the repo, read only with no epic open (repoStar)
+	me          string          // the bd actor this session claims as (actor)
+	noStar      bool            // the repo has no North Star nug (northStar found none, or only its page's ★)
+	draft       *bead           // the open bead asking dk to weigh in on a drafted North Star (draftBead), or nil
+	star        lastReadings    // the last health run's readings of the repo, read only with no epic open (repoStar)
+	building    map[string]bool // the beads this sweep's builders are on, each holding its epic (pickBead)
 }
 
 // counts is the epic's beads by where they stand: merged (closed), in

@@ -507,7 +507,14 @@ func (h Health) buildVariants(ctx context.Context, dir string, rows []tRow, i in
 			run, cancel := context.WithTimeout(ctx, variantLimit)
 			defer cancel()
 			var ran ran
-			denied, err := denyHeld(settings, tree, heldPath)
+			slot, err := waitSlot(run) // its builder is one of the machine's
+			if slot != nil {
+				defer func() { _ = slot.Close() }()
+			}
+			denied := ""
+			if err == nil {
+				denied, err = denyHeld(settings, tree, heldPath)
+			}
 			if err == nil {
 				ran, err = runLogged(run, tree, healthLog(filepath.Base(filepath.Dir(dir))+"-"+filepath.Base(dir)+"-"+v.bead),
 					claudeArgv(denied, reviewDefault, builderDollars, bypass...), variantPrompt(byID[v.bead], terms, guarded), io.Discard, nil)

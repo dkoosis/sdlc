@@ -1,0 +1,287 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// sideBySide stands in for claude: a builder marks itself running, waits up
+// to 10s for $WORLD/want builders to run, then logs how many run, and ends.
+// One whose title says Dirty changes main.go, one that says
+// Clean ends 2s later; with
+// $WORLD/ask-status it saves what sdlc status says while it runs.
+func sideBySide() string {
+	return noPlugins + `p=$(cat); id=$(printf %s "$p" | sed -n '1s/^Build bead \([^ ]*\) .*/\1/p')
+mkdir -p "$WORLD/running"; touch "$WORLD/running/$id"
+i=0; while [ "$(ls "$WORLD/running" | wc -l)" -lt "$(cat "$WORLD/want")" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
+[ -e "$WORLD/ask-status" ] && "` + sdlcBin + `" status > "$WORLD/status-$id" 2>&1
+sleep 0.3
+ls "$WORLD/running" | wc -l | tr -d ' ' >> "$WORLD/seen"
+case "$p" in *Dirty*) echo x >> main.go;; *Clean*) sleep 2;; esac
+rm "$WORLD/running/$id"
+`
+}
+
+// epics makes an epic for each count in n, each with that many ready beads,
+// titled by titles in turn, and returns the beads' ids.
+func (w *world) epics(titles []string, n ...int) []string {
+	w.t.Helper()
+	var ids []string
+	for k, c := range n {
+		e := w.bd("create", "Epic "+strconv.Itoa(k), "-t", "epic", "--silent")
+		for range c {
+			title := "Build " + strconv.Itoa(len(ids))
+			if len(ids) < len(titles) {
+				title = titles[len(ids)]
+			}
+			ids = append(ids, w.bd("create", title, "--parent", e, "--silent"))
+		}
+	}
+	return ids
+}
+
+// outstanding is the most builders the sweep's lines show started and not
+// yet ended.
+func outstanding(out string) int {
+	n, m := 0, 0
+	for l := range strings.Lines(out) {
+		switch {
+		case strings.Contains(l, ": building, limit "):
+			n++
+		case strings.Contains(l, ": opus: "):
+			n--
+		}
+		m = max(m, n)
+	}
+	return m
+}
+
+// most is the most builders seen running at once.
+func (w *world) most() int {
+	data, _ := os.ReadFile(w.dir + "/seen")
+	m := 0
+	for f := range strings.FieldsSeq(string(data)) {
+		n, _ := strconv.Atoi(f)
+		m = max(m, n)
+	}
+	return m
+}
+
+// A sweep runs up to --builders at once, 3 by default, each on a bead of
+// another epic; one of one id runs one; --total-dollars counts each running
+// builder's --dollars (sdlc-6z12.2).
+func TestScenarioSweepBuilders(t *testing.T) {
+	for name, c := range map[string]struct {
+		epics []int
+		args  []string
+		most  int
+	}{
+		"three epics, three builders":   {[]int{1, 1, 1}, nil, 3},
+		"one epic's two beads, not two": {[]int{2, 1}, nil, 2},
+		"--builders 1, one at a time":   {[]int{1, 1, 1}, []string{"--builders", "1"}, 1},
+		"--total-dollars 10, two":       {[]int{1, 1, 1}, []string{"--total-dollars", "10", "--dollars", "5"}, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			ids := w.epics(nil, c.epics...)
+			w.write("want", strconv.Itoa(c.most))
+			w.script("claude", sideBySide())
+			got, err := w.sdlc("", append([]string{"sweep"}, c.args...)...)
+			if err != nil || w.most() != c.most || outstanding(got) != c.most {
+				t.Fatalf("%d builders ran at once, %d by the lines, want %d: %v\n%s", w.most(), outstanding(got), c.most, err, got)
+			}
+			for _, id := range ids {
+				if !strings.Contains(got, id+" Build ") || !strings.Contains(got, ": opus: no PR opened") {
+					t.Errorf("%s was not built:\n%s", id, got)
+				}
+			}
+		})
+	}
+	t.Run("sdlc sweep <epic> runs one", func(t *testing.T) {
+		w := newWorld(t)
+		e := w.bd("create", "Epic", "-t", "epic", "--silent")
+		a := w.bd("create", "A", "--silent")
+		b := w.bd("create", "B", "--silent")
+		w.bd("update", a, "--parent", e)
+		w.bd("update", b, "--parent", e)
+		w.write("want", "2")
+		w.script("claude", sideBySide())
+		got, err := w.sdlc("", "sweep", e)
+		if err != nil || w.most() != 1 || !strings.Contains(got, a+" A: opus: ") || !strings.Contains(got, b+" B: opus: ") {
+			t.Fatalf("%d builders ran at once, want 1, each bead built: %v\n%s", w.most(), err, got)
+		}
+	})
+}
+
+// sdlc status names each running builder's bead and how long it has run.
+func TestScenarioSweepStatusBuilders(t *testing.T) {
+	w := newWorld(t)
+	ids := w.epics(nil, 1, 1)
+	w.write("want", "2")
+	w.write("ask-status", "")
+	w.script("claude", sideBySide())
+	if got, err := w.sdlc("", "sweep"); err != nil {
+		t.Fatalf("%v\n%s", err, got)
+	}
+	st, _ := os.ReadFile(w.dir + "/status-" + ids[0])
+	for _, id := range ids {
+		if !strings.Contains(string(st), "building "+id+" Build ") {
+			t.Errorf("sdlc status did not name %s:\n%s", id, st)
+		}
+	}
+	if n := strings.Count(string(st), " min so far"); n != 2 {
+		t.Errorf("sdlc status gave %d builders' times, want 2:\n%s", n, st)
+	}
+}
+
+// A builder that leaves changes stops new starts; the sweep waits for the
+// one still running and then stops, naming it.
+func TestScenarioSweepBuilderLeavesChanges(t *testing.T) {
+	w := newWorld(t)
+	ids := w.epics([]string{"Dirty", "Clean", "Later"}, 1, 1, 1)
+	w.write("want", "2")
+	w.script("claude", sideBySide())
+	got, err := w.sdlc("", "sweep", "--builders", "2")
+	if err != nil || !strings.HasSuffix(got, "Dirty: opus: no PR opened, see "+w.dir+"/state/sdlc/sweep/"+ids[0]+".log; stopped: the builder left uncommitted changes") {
+		t.Fatalf("the sweep did not stop on the builder's changes: %v\n%s", err, got)
+	}
+	if !strings.Contains(got, ids[1]+" Clean: opus: no PR opened") {
+		t.Errorf("the sweep did not wait for the clean builder:\n%s", got)
+	}
+	if strings.Contains(got, ids[2]) {
+		t.Errorf("a builder started after one left changes:\n%s", got)
+	}
+}
+
+// holdSlots holds the machine's builder slots in w until the test ends.
+func holdSlots(t *testing.T, w *world, n int) {
+	t.Helper()
+	dir := filepath.Join(w.dir, "state", "sdlc", "builders")
+	must(t, os.MkdirAll(dir, 0o755))
+	for k := 1; k <= n; k++ {
+		f, err := os.OpenFile(filepath.Join(dir, "slot-"+strconv.Itoa(k)+".lock"), os.O_CREATE|os.O_RDWR, 0o644)
+		must(t, err)
+		must(t, syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB))
+		t.Cleanup(func() { _ = f.Close() })
+	}
+}
+
+// slotsFree fails unless every builder slot can be taken.
+func slotsFree(t *testing.T, w *world) {
+	t.Helper()
+	for k := 1; k <= machineBuilders; k++ {
+		path := filepath.Join(w.dir, "state", "sdlc", "builders", "slot-"+strconv.Itoa(k)+".lock")
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+		must(t, err)
+		if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+			t.Errorf("slot %d is held: %v", k, err)
+		}
+		_ = f.Close()
+	}
+}
+
+// With every slot on the machine held, a sweep starts no builder and says
+// why.
+func TestScenarioSweepNoSlot(t *testing.T) {
+	w := newWorld(t)
+	w.epics(nil, 1)
+	w.script("claude", noPlugins+`touch "$WORLD/built"`)
+	holdSlots(t, w, machineBuilders)
+	got, err := w.sdlc("", "sweep")
+	if err != nil || !strings.HasSuffix(got, "no bead built: all 5 builder slots on this machine are held, by other sweeps or sdlc health") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if _, err := os.Stat(w.dir + "/built"); err == nil {
+		t.Error("a builder ran with no slot free")
+	}
+}
+
+// A builder that fails to run frees its slot and its bead: killed, its sweep
+// killed, its worktree not made, or its claim refused.
+func TestScenarioSweepBuilderFailsSafe(t *testing.T) {
+	for name, c := range map[string]struct {
+		set    func(w *world, id string) (undo func())
+		sweep  func(w *world) // runs the sweep that fails
+		retake bool           // a later sweep builds the bead
+	}{
+		"builder killed": {
+			set: func(w *world, _ string) func() {
+				w.script("claude", noPlugins+"kill -9 $$")
+				return func() {}
+			},
+			retake: true,
+		},
+		"sweep killed": {
+			set: func(w *world, _ string) func() {
+				w.script("claude", noPlugins+`echo $$ > "$WORLD/claude.pid"; exec sleep 60`)
+				return func() {
+					pid, _ := os.ReadFile(w.dir + "/claude.pid")
+					n, _ := strconv.Atoi(strings.TrimSpace(string(pid)))
+					_ = syscall.Kill(n, syscall.SIGKILL)
+				}
+			},
+			sweep: func(w *world) {
+				cmd := exec.Command(sdlcBin, "sweep")
+				cmd.Dir, cmd.Env = w.work, w.env
+				must(w.t, cmd.Start())
+				for range 300 {
+					if _, err := os.Stat(w.dir + "/claude.pid"); err == nil {
+						break
+					}
+					time.Sleep(100 * time.Millisecond)
+				}
+				must(w.t, cmd.Process.Kill())
+				_ = cmd.Wait()
+			},
+			retake: true,
+		},
+		"worktree not made": {
+			set: func(w *world, _ string) func() {
+				w.script("claude", noPlugins+"cat > /dev/null")
+				url := w.git("remote", "get-url", "origin")
+				w.git("remote", "set-url", "origin", w.dir+"/gone.git")
+				return func() { w.git("remote", "set-url", "origin", url) }
+			},
+			retake: true,
+		},
+		"claim refused": {
+			set: func(w *world, id string) func() {
+				w.script("claude", noPlugins+"cat > /dev/null")
+				w.must(w.work, "env", "BEADS_ACTOR=sweep-1", "bd", "update", id, "--claim")
+				return func() {}
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			id := w.epics(nil, 1)[0]
+			undo := c.set(w, id)
+			if c.sweep != nil {
+				c.sweep(w)
+			} else if got, err := w.sdlc("", "sweep"); err != nil {
+				t.Logf("the sweep: %v\n%s", err, got)
+			}
+			undo()
+			slotsFree(t, w)
+			if !c.retake {
+				if got := w.bd("show", id, "--json"); !strings.Contains(got, `"assignee": "sweep-1"`) {
+					t.Errorf("the sweep took the bead another holds:\n%s", got)
+				}
+				return
+			}
+			w.script("claude", noPlugins+`sed -n 's/^Build bead \([^ ]*\).*/\1/p' >> "$WORLD/built"`)
+			if got, err := w.sdlc("", "sweep"); err != nil {
+				t.Fatalf("the next sweep: %v\n%s", err, got)
+			}
+			if b, _ := os.ReadFile(w.dir + "/built"); string(b) != id+"\n" {
+				t.Errorf("the next sweep built %q, want %s", b, id)
+			}
+		})
+	}
+}

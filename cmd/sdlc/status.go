@@ -295,20 +295,33 @@ func sweepLine(ctx context.Context) string {
 	if err != nil || !running {
 		return "sweep: none running"
 	}
-	if p.Doing == nil {
+	var steps []string
+	for _, d := range append(slices.Clone(p.Builders), prStep(p.Doing)...) {
+		step := "building " + d.ID
+		if d.Kind == "pr" {
+			step = "on PR #" + d.ID
+		}
+		if d.Title != "" {
+			step += " " + d.Title
+		}
+		if since, err := time.Parse(time.RFC3339, d.Since); err == nil {
+			step += fmt.Sprintf(", %d min so far", int(time.Since(since).Minutes()))
+		}
+		steps = append(steps, step)
+	}
+	if len(steps) == 0 {
 		return "sweep: running, between beads"
 	}
-	step := "building " + p.Doing.ID
-	if p.Doing.Kind == "pr" {
-		step = "on PR #" + p.Doing.ID
+	return "sweep: " + strings.Join(steps, "; ")
+}
+
+// prStep is d alone when it is a PR's step, else none: a builder's Doing is
+// among the Builders.
+func prStep(d *item) []item {
+	if d == nil || d.Kind == kindBead {
+		return nil
 	}
-	if p.Doing.Title != "" {
-		step += " " + p.Doing.Title
-	}
-	if since, err := time.Parse(time.RFC3339, p.Doing.Since); err == nil {
-		step += fmt.Sprintf(", %d min so far", int(time.Since(since).Minutes()))
-	}
-	return "sweep: " + step
+	return []item{*d}
 }
 
 // proposals are the nugs tagged to/bruce that no bead here cites, one line

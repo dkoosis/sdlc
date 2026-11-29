@@ -86,7 +86,7 @@ func closeMergedBeads(ctx context.Context, id string) ([]string, error) {
 // PRs in other repos still get no answer, it says so on out and picks
 // from this repo's PRs alone, since few beads ship from another repo; any
 // other failure of that read stops it.
-func sweepBead(ctx context.Context, out io.Writer, tried map[string]bool, id string) (b bead, ok bool, skipped []item, err error) {
+func sweepBead(ctx context.Context, out io.Writer, tried, building map[string]bool, id string) (b bead, ok bool, skipped []item, err error) {
 	var bs beads
 	var rerr error
 	read := make(chan struct{})
@@ -148,6 +148,7 @@ func sweepBead(ctx context.Context, out io.Writer, tried map[string]bool, id str
 		cands = slices.DeleteFunc(slices.Clone(bs.all), func(b bead) bool { return !in[b.ID] })
 	}
 	tried, kept := keptEpics(ctx, bs.all, cands, prs, tried, time.Now().Format(time.DateOnly))
+	st.building = building
 	b, ok, skipped = pickBead(st, bs.ready, prs, tried, bs.all)
 	if !ok {
 		skipped = append(skipped, kept...)
@@ -302,7 +303,17 @@ func localPR(p *pr) int {
 // whose epic already has another bead in progress or in an open PR.
 func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bead) (bead, bool, []item) {
 	epic := epicOf(all)
-	done, busy := beadsClosed(all), busyEpics(all, prs, epic, tried)
+	// a bead this sweep is building holds its epic, though it is tried
+	idle := maps.Clone(tried)
+	for id := range st.building {
+		delete(idle, id)
+	}
+	done, busy := beadsClosed(all), busyEpics(all, prs, epic, idle)
+	for k := range all { // an epic being checked holds the gaps it files
+		if e := &all[k]; e.Type == typeEpic && st.building[e.ID] {
+			busy[e.ID] = busyBy{id: e.ID, why: "being checked"}
+		}
+	}
 	sibling := func(b bead) (string, int) {
 		by, ok := busy[epic[b.ID]]
 		if !ok || by.id == b.ID || b.Type == typeEpic {

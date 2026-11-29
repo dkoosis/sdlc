@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -26,8 +27,8 @@ import (
 const builderDollars = 5
 
 // Sweep works while dk is away: it gives each open PR the step merge and
-// the banner give it, then builds the beads the banner would name, one at a
-// time, and says what it did, one line each (epic sdlc-4w6).
+// the banner give it, then builds the beads the banner would name, up to
+// --builders at once, and says what it did, one line each (epic sdlc-4w6).
 type Sweep struct {
 	ID      string        `arg:"" optional:"" help:"An epic's id: work only on its beads and their PRs, check the epic once they close, and stop; or a bead's id: only that bead and its PR."`
 	T       time.Duration `name:"time" short:"t" default:"2h" help:"How long the sweep keeps starting beads; 0 merges PRs and builds nothing."`
@@ -50,11 +51,15 @@ type Sweep struct {
 	// (sdlc-e5w7; dk declined an hour for the build).
 	Replay  time.Duration `default:"60m" help:"The longest the replay a bead names may run before its PR merges, and the longest the sweep waits for a PR's CI that holds back the last bead."`
 	Builder string        `default:"opus" enum:"opus,fable,sonnet,haiku" help:"The model Claude Code builds on: opus by default, good enough for everyday coding at less than fable; fable for tougher work; sonnet or haiku for less."`
-	status  *progress
-	triage  bool      // a triage run's builder (builder)
-	vault   string    // where the project's terms are read (--vault)
-	end     time.Time // when it stops starting beads
-	full    float64   // the longest this sweep can give a builder; build gives less near end
+	// Builders is how many build at once in this repo; the machine runs at
+	// most machineBuilders in all.
+	Builders int `default:"3" help:"How many builders run at once in this repo, each on a bead of another epic; a sweep of one id runs one. At most 5 run on the machine, across every repo."`
+	status   *progress
+	reserved bool      // a running builder's copy: its cap is among those overTotal counts
+	triage   bool      // a triage run's builder (builder)
+	vault    string    // where the project's terms are read (--vault)
+	end      time.Time // when it stops starting beads
+	full     float64   // the longest this sweep can give a builder; build gives less near end
 }
 
 func (s Sweep) run(ctx context.Context, out io.Writer) error {
@@ -225,41 +230,96 @@ func sweepArgs(args []string, left time.Duration) []string {
 	return append(slices.Clone(args), "-t", max(left, 0).Round(time.Second).String())
 }
 
-// build builds the next bead, one at a time in its own worktree, while s.T
-// has time left; a builder gets the shorter of s.Minutes and what is left.
+// build builds the next beads, each in its own worktree, while s.T has
+// time left: up to --builders at once, each of another epic, one at a time
+// for a sweep of one id, and each in one of the machine's builder slots
+// (takeSlot). A builder gets the shorter of s.Minutes and what is left.
 // After each bead it gives its shipped PRs their step again, so findings
-// left while it ran are answered (sdlc-sow.22). It hands on to a newer sdlc
-// (handOn), and stops while main's CI is red or when a builder leaves the
-// checkout dirty.
+// left while it ran are answered (sdlc-sow.22). Between builders it hands
+// on to a newer sdlc (handOn). It starts none while main's CI is red or
+// once a builder leaves its worktree dirty, and stops once those running
+// have ended.
 func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) error {
+	out = &syncWriter{w: out} // builders narrate side by side
 	tried, shipped, waited := s.status.Tried, map[int]bool{}, map[string]string{}
 	s.status.ends(s.end)
-	for left := s.T; left > 0; left = time.Until(s.end) {
-		if err := s.handOn(); err != nil {
-			return err
+	most := max(s.Builders, 1)
+	if s.ID != "" {
+		most = 1 // one epic's beads build one after another
+	}
+	building, ended := map[string]bool{}, make(chan builderEnd)
+	// halt is how the sweep ends once it starts no more builders; it runs
+	// once those running have ended
+	var halt func() error
+	stop := func(why string) {
+		if halt == nil {
+			halt = func() error { return s.stop(out, "", why) }
 		}
-		s.Minutes = min(s.Minutes, left.Minutes())
+	}
+	fail := func(err error) {
+		if halt == nil {
+			halt = func() error { return err }
+		}
+	}
+	left := false // a builder left changes: that stop names it, over any other
+	end := func(r builderEnd) {
+		delete(building, r.b.ID)
+		dirty, err := s.ended(ctx, out, r, tried, shipped, rounds)
+		switch {
+		case dirty != "" && left: // the stop names the first
+			_ = write(out, dirty+"; "+errLeft.Error()+"\n")
+		case dirty != "":
+			halt = func() error { return s.stop(out, dirty+"; ", "stopped: "+errLeft.Error()) }
+			left = true
+		case err != nil:
+			fail(err)
+		}
+	}
+	for rest := s.T; ; rest = time.Until(s.end) {
+		if halt != nil || rest <= 0 || len(building) >= most {
+			if len(building) == 0 {
+				break
+			}
+			end(<-ended)
+			continue
+		}
+		if len(building) == 0 { // a newer sdlc takes over only between builders
+			if err := s.handOn(); err != nil {
+				return err
+			}
+		}
+		s.Minutes = min(s.Minutes, rest.Minutes())
 		closed, err := closeMergedBeads(ctx, s.ID)
 		if err := write(out, strings.Join(append(closed, ""), "\n")); err != nil {
-			return err
+			fail(err)
+			continue
 		}
 		if err != nil {
-			return s.stop(out, "", "no bead built: "+err.Error())
+			stop("no bead built: " + err.Error())
+			continue
 		}
 		if job := mainRed(ctx); job != "" {
-			return s.stop(out, "", "no bead built: main is red: "+redMain(job))
+			stop("no bead built: main is red: " + redMain(job))
+			continue
 		}
 		if why := s.overTotal(); why != "" {
-			return s.stop(out, "", "no bead built: "+why)
+			if len(building) > 0 { // a running builder's cap counts until it ends
+				end(<-ended)
+				continue
+			}
+			stop("no bead built: " + why)
+			continue
 		}
 		if b, ok := s.toTriage(ctx); ok {
 			last, _ := stopNotes(ctx, b.ID)
 			said, settled, err := s.triageRun(ctx, out, b, "its builders were stopped twice; the last note says: "+last, false)
 			if err != nil { // else the next pass picks the same bead
-				return s.stop(out, "", "no bead built: "+b.ID+" not triaged: "+err.Error())
+				stop("no bead built: " + b.ID + " not triaged: " + err.Error())
+				continue
 			}
 			if err := write(out, b.ID+" "+b.Title+": triaged: "+said+"\n"); err != nil {
-				return err
+				fail(err)
+				continue
 			}
 			s.status.done(item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: "triaged", Why: said})
 			if settled {
@@ -267,11 +327,27 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			}
 			continue
 		}
-		b, ok, skipped, err := sweepBead(ctx, out, tried, s.ID)
+		slot, err := takeSlot()
 		if err != nil {
-			return s.stop(out, "", "build stopped: "+err.Error())
+			if len(building) > 0 && errors.Is(err, errNoSlot) {
+				end(<-ended)
+				continue
+			}
+			stop("no bead built: " + err.Error())
+			continue
+		}
+		b, ok, skipped, err := sweepBead(ctx, out, tried, building, s.ID)
+		if err != nil {
+			_ = slot.Close()
+			stop("build stopped: " + err.Error())
+			continue
 		}
 		if !ok {
+			_ = slot.Close()
+			if len(building) > 0 { // an ending builder may free its epic's next bead
+				end(<-ended)
+				continue
+			}
 			// a bead left only for an open PR has that PR seen to here, so
 			// no session restarts the sweep to merge it (sdlc-8cc3, sdlc-1ilk);
 			// so has a PR this sweep shipped, whose bead it tried, until its
@@ -304,71 +380,134 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		// that picked it too passes it over (bd refuses its claim)
 		if b.Type != typeEpic {
 			if err := claim(ctx, b); err != nil {
+				_ = slot.Close()
 				d := item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: "left", Why: "not claimed: " + err.Error()}
 				if err := write(out, b.ID+" "+b.Title+": skipped, "+d.Why+"\n"); err != nil {
-					return err
+					fail(err)
+					continue
 				}
 				s.status.done(d)
 				continue
 			}
 		}
-		doing, work, name := "building, limit "+limitText(time.Duration(s.Minutes*float64(time.Minute))), s.built, startName(ctx, b)
+		doing, name := "building, limit "+limitText(time.Duration(s.Minutes*float64(time.Minute))), startName(ctx, b)
 		if b.Type == typeEpic {
-			doing, work, name = "checking", s.checked, b.ID+"-check"
+			doing, name = "checking", b.ID+"-check"
 		}
 		if err := write(out, b.ID+" "+b.Title+": "+doing+"\n"); err != nil {
-			return err
+			_ = slot.Close()
+			fail(err)
+			continue
 		}
-		s.status.doing(kindBead, b.ID, b.Title)
-		said, n, ok, dir := "", 0, false, ""
-		// a sweep that holds the worktree's lock is working in it: an epic
-		// has no claim, so this alone stops a second check of it
-		held, err := lock("worktree-"+name, syscall.LOCK_EX|syscall.LOCK_NB)
+		s.status.building(b.ID, b.Title)
+		building[b.ID] = true
+		// the worktree is made here, one at a time, as git locks the repo's
+		// config to add one; the builder runs beside the others
+		held, dir, err := s.workIn(ctx, name, b)
 		if err != nil {
-			err = errors.New("another sweep is working in it")
-		} else if err = takeUp(ctx, name, b); err == nil {
-			if dir, err = worktree(ctx, name, "main"); err == nil {
-				said, n, ok = work(ctx, out, dir, b)
-			}
+			_ = slot.Close()
+			end(builderEnd{b: b, said: "not built: " + err.Error()})
+			continue
 		}
-		if err != nil {
-			said = "not built: " + err.Error()
-		}
-		if held != nil {
-			_ = held.Close()
-		}
-		line := b.ID + " " + b.Title + ": " + s.Builder + ": " + said
-		d := item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: "shipped", PR: n}
-		switch {
-		case !ok:
-			d.Outcome, d.Why = "failed", said
-		case b.Type == typeEpic:
-			d.Outcome, d.Why = "checked", said
-			if strings.Contains(said, "gaps filed: ") {
-				delete(tried, b.ID) // checked again once its gaps close (sdlc-8cc3)
-			}
-		}
-		if err == nil && leftChanges(ctx, dir) {
-			s.status.done(d)
-			return s.stop(out, line+"; ", "stopped: "+errLeft.Error())
-		}
-		if err := write(out, line+"\n"); err != nil {
-			return err
-		}
-		s.status.done(d)
-		if n != 0 {
-			shipped[n] = true
-		}
-		if len(shipped) > 0 {
-			if err := s.sweepPRs(ctx, out, shipped, rounds); err != nil {
-				return err
-			}
-		}
+		sw := s
+		sw.reserved = true // its cap is counted among those running
+		go func() {
+			defer func() { _ = slot.Close(); _ = held.Close() }()
+			ended <- sw.runOne(ctx, out, b, dir)
+		}()
+	}
+	if halt != nil {
+		return halt()
 	}
 	if s.T > 0 {
 		return s.stop(out, "", "time's up")
 	}
 	return nil
+}
+
+// builderEnd is what came of one builder: what it said, the PR it shipped,
+// whether it did, and whether it left changes in its worktree.
+type builderEnd struct {
+	b    bead
+	said string
+	n    int
+	ok   bool
+	left bool
+}
+
+// workIn holds the lock of b's worktree name, takes b up there and makes
+// the worktree. A sweep that holds the worktree's lock is working in it:
+// an epic has no claim, so this alone stops a second check of it.
+func (s Sweep) workIn(ctx context.Context, name string, b bead) (*os.File, string, error) {
+	held, err := lock("worktree-"+name, syscall.LOCK_EX|syscall.LOCK_NB)
+	if err != nil {
+		return nil, "", errors.New("another sweep is working in it")
+	}
+	dir := ""
+	if err = takeUp(ctx, name, b); err == nil {
+		dir, err = worktree(ctx, name, "main")
+	}
+	if err != nil {
+		_ = held.Close()
+		return nil, "", err
+	}
+	return held, dir, nil
+}
+
+// runOne runs b's builder or checker in dir.
+func (s Sweep) runOne(ctx context.Context, out io.Writer, b bead, dir string) builderEnd {
+	work := s.built
+	if b.Type == typeEpic {
+		work = s.checked
+	}
+	r := builderEnd{b: b}
+	r.said, r.n, r.ok = work(ctx, out, dir, b)
+	r.left = leftChanges(ctx, dir)
+	return r
+}
+
+// ended takes in what came of one builder: it prints its line, records it,
+// and gives its shipped PRs their step again. When the builder left
+// changes it prints nothing and returns the line, for the sweep's last.
+func (s Sweep) ended(ctx context.Context, out io.Writer, r builderEnd, tried map[string]bool, shipped map[int]bool, rounds map[int]int) (string, error) {
+	b := r.b
+	line := b.ID + " " + b.Title + ": " + s.Builder + ": " + r.said
+	d := item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: "shipped", PR: r.n}
+	switch {
+	case !r.ok:
+		d.Outcome, d.Why = "failed", r.said
+	case b.Type == typeEpic:
+		d.Outcome, d.Why = "checked", r.said
+		if strings.Contains(r.said, "gaps filed: ") {
+			delete(tried, b.ID) // checked again once its gaps close (sdlc-8cc3)
+		}
+	}
+	s.status.built(d)
+	if r.left {
+		return line, nil
+	}
+	if err := write(out, line+"\n"); err != nil {
+		return "", err
+	}
+	if r.n != 0 {
+		shipped[r.n] = true
+	}
+	if len(shipped) > 0 {
+		return "", s.sweepPRs(ctx, out, shipped, rounds)
+	}
+	return "", nil
+}
+
+// syncWriter writes to w one Write at a time.
+type syncWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *syncWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }
 
 // awaitPRs sees to each open PR a skipped bead waits on, or the sweep
@@ -486,11 +625,15 @@ var errLeft = errors.New("the builder left uncommitted changes")
 // --total-spent, what every sweep sharing its file did. It is "" when one
 // may, or there is no cap.
 func (s Sweep) overTotal() string {
-	spent := s.status.Spent
+	spent, running := s.status.spending()
+	if s.reserved {
+		running-- // the builder asking is one of them
+	}
 	if s.Spent != "" {
 		spent = max(spent, readSpent(s.Spent)) // a file it cannot read does not forget its own spend
 	}
-	if left := s.Total - spent; s.Total > 0 && left < s.Dollars {
+	// each running builder may yet spend its whole cap
+	if left := s.Total - spent - float64(running)*s.Dollars; s.Total > 0 && left < s.Dollars {
 		return fmt.Sprintf("$%.2f left under --total-dollars, less than one builder's $%.2f cap", max(left, 0), s.Dollars)
 	}
 	return ""
@@ -513,6 +656,11 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 		return "another sweep is working on its branch"
 	}
 	defer func() { _ = held.Close() }()
+	slot, err := takeSlot() // a fix's builder is one of the machine's
+	if err != nil {
+		return "not started: " + err.Error()
+	}
+	defer func() { _ = slot.Close() }()
 	// a worktree a sweep made, as a builder that shipped the branch left it,
 	// is used again; one any other session made is left to it
 	dir, err := checkedOut(ctx, p.Branch)
