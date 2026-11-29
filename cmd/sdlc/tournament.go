@@ -504,13 +504,13 @@ func (h Health) buildVariants(ctx context.Context, dir string, rows []tRow, i in
 	for k, tree := range trees {
 		v := &r.variants[k]
 		wg.Go(func() {
-			run, cancel := context.WithTimeout(ctx, variantLimit)
-			defer cancel()
 			var ran ran
-			slot, err := waitSlot(run) // its builder is one of the machine's
+			slot, err := waitSlot(ctx) // its builder is one of the machine's; the wait is not its run's time
 			if slot != nil {
 				defer func() { _ = slot.Close() }()
 			}
+			run, cancel := context.WithTimeout(ctx, variantLimit)
+			defer cancel()
 			denied := ""
 			if err == nil {
 				denied, err = denyHeld(settings, tree, heldPath)
