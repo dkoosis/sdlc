@@ -173,7 +173,9 @@ func TestScenarioWrapNoGitReadsNoEscapes(t *testing.T) {
 // wrap --tidy-only --unattended, as the plugin's mod runs it: while loto
 // shows another session holding the repo, it removes no worktree and says so,
 // and still deletes merged branches. It keeps a clean worktree loto check
-// --worktree refuses (a session with no lock is in it). With no peer, it
+// --worktree refuses (a session with no lock is in it). A finished worktree
+// goes while the peer holds the repo, its untracked file saved to
+// refs/wip/<branch>. With no peer, it
 // tidies, a worktree on no branch too, names each lock loto doctor reclaimed,
 // and writes no handoff. Where bd does not track the work, it does nothing.
 func TestScenarioWrapTidyOnlyUnattended(t *testing.T) {
@@ -193,8 +195,12 @@ func TestScenarioWrapTidyOnlyUnattended(t *testing.T) {
 	w.script("loto", `[ "$1" = status ] && echo '✓ target=a.go owner=12df epoch=1 mode=exclusive'
 exit 0`)
 	peer := "removed: no worktree: loto shows another session holding the repo: target=a.go owner=12df"
+	done := w.finishedWorktree("done")
 	if got, err := w.sdlc("", "wrap", "--tidy-only", "--unattended"); err != nil || !strings.Contains(got, peer) || !strings.Contains(got, "removed: branch merged") {
 		t.Fatalf("got %v\n%s", err, got)
+	}
+	if exists(done) || w.git("show", "refs/wip/done:wip.txt") != "done" {
+		t.Errorf("a finished worktree is kept while a peer holds the repo, or its file is not in refs/wip/done")
 	}
 	if _, err := os.Stat(w.dir + "/peer"); err != nil {
 		t.Errorf("wrap removed a worktree while a peer held the repo: %v", err)
@@ -221,9 +227,10 @@ exit 0`)
 	}
 }
 
-// wrap --tidy-only keeps every worktree, and says why, when loto is missing
-// or loto check --worktree errors; with loto answering it removes a clean
-// pushed worktree.
+// wrap --tidy-only keeps every unfinished worktree, and says why, when loto
+// is missing or loto check --worktree errors; with loto answering it removes
+// a clean pushed worktree. A finished worktree goes in each case, and loto
+// check --worktree is not run for it.
 func TestScenarioWrapTidyKeepsWorktreesWithoutLoto(t *testing.T) {
 	w := newWorld(t)
 	w.shippedWorktree("peer", "peer")
@@ -237,15 +244,20 @@ func TestScenarioWrapTidyKeepsWorktreesWithoutLoto(t *testing.T) {
 	}
 	kept := func() bool { _, err := os.Stat(w.dir + "/peer"); return err == nil }
 
-	w.script("loto", `[ "$1 $2" = "check --worktree" ] && { echo boom >&2; exit 2; }
+	done := w.finishedWorktree("done")
+	w.script("loto", `[ "$1 $2" = "check --worktree" ] && { echo "$3" >> "$WORLD/loto-checks"; echo boom >&2; exit 2; }
 `+fakes["loto"])
-	if got := tidy(); !kept() || !strings.Contains(got, "kept: worktree peer: loto check --worktree "+w.dir+"/peer") {
-		t.Errorf("loto check errors: kept=%v\n%s", kept(), got)
+	if got := tidy(); !kept() || !strings.Contains(got, "kept: worktree peer: loto check --worktree "+w.dir+"/peer") || exists(done) {
+		t.Errorf("loto check errors: kept=%v, finished kept=%v\n%s", kept(), exists(done), got)
+	}
+	if checks, _ := os.ReadFile(w.dir + "/loto-checks"); strings.Contains(string(checks), done) {
+		t.Errorf("loto check --worktree ran for the finished worktree: %s", checks)
 	}
 
+	done = w.finishedWorktree("done2")
 	w.without("loto")
-	if got := tidy(); !kept() || !strings.Contains(got, "kept: every worktree: loto is missing") {
-		t.Errorf("loto missing: kept=%v\n%s", kept(), got)
+	if got := tidy(); !kept() || !strings.Contains(got, "kept: every worktree: loto is missing") || exists(done) {
+		t.Errorf("loto missing: kept=%v, finished kept=%v\n%s", kept(), exists(done), got)
 	}
 
 	w.script("loto", fakes["loto"])
