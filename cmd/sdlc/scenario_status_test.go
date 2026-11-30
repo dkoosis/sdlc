@@ -140,7 +140,7 @@ comments) cat "$WORLD/bd/comments-$2" 2>/dev/null || echo '[]';; *) exit 1;; esa
 	must(t, err)
 	since := time.Now().Add(-12*time.Minute - 30*time.Second).Format(time.RFC3339)
 	w.write("state/sdlc/sweep/"+strings.ReplaceAll(strings.TrimSpace(string(common)), "/", "%")+".json",
-		fmt.Sprintf(`{"pid":%d,"doing":{"kind":"bead","id":"ex-e.3","title":"note title is trimmed","since":%q},"done":[]}`, os.Getpid(), since))
+		fmt.Sprintf(`{"pid":%d,"builders":[{"kind":"bead","id":"ex-e.3","title":"note title is trimmed","since":%q}],"done":[]}`, os.Getpid(), since))
 	if got, err := w.sdlc("", "status"); err != nil || !strings.HasPrefix(got, "sweep: building ex-e.3 note title is trimmed, 12 min so far\nto build: ") {
 		t.Errorf("sdlc status with a sweep running: %v\n%s", err, got)
 	}

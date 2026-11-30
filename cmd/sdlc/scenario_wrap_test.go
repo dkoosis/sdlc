@@ -366,7 +366,7 @@ func TestScenarioWrapNamesWhatStillRuns(t *testing.T) {
 	}
 	status := w.dir + "/state/sdlc/sweep/" + strings.ReplaceAll(w.git("rev-parse", "--path-format=absolute", "--git-common-dir"), "/", "%") + ".json"
 	sweep := func(pid int, ended string) {
-		w.write(strings.TrimPrefix(status, w.dir+"/"), fmt.Sprintf(`{"pid":%d,"doing":{"kind":"bead","id":"sdlc-x1","since":%q},"ended":%s}`, pid, time.Now().Add(-90*time.Minute).Format(time.RFC3339), ended))
+		w.write(strings.TrimPrefix(status, w.dir+"/"), fmt.Sprintf(`{"pid":%d,"builders":[{"kind":"bead","id":"sdlc-x1","since":%q}],"ended":%s}`, pid, time.Now().Add(-90*time.Minute).Format(time.RFC3339), ended))
 	}
 	running := func(dir string) string {
 		t.Helper()
