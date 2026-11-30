@@ -10,9 +10,11 @@ With no argument, run `sdlc sweep`. With a time (`/sdlc:sweep 30m`, or
 `sdlc sweep -t 0`, which merges PRs and builds nothing.
 
 Run it in the background as `sdlc sweep … 2>&1; echo "sweep exited: $?"`,
-so the output file the Bash tool names when it starts the run holds every
-line and ends with that one. Then start a Monitor on that path, at its
-longest timeout, and end the turn:
+with the Bash tool's longest background timeout (7200000 ms; its
+10-minute default kills the sweep mid-build), so the output file the Bash
+tool names when it starts the run holds every line and ends with that one.
+Then start a Monitor on that path, at its longest timeout, and end the
+turn:
 
 ```sh
 p=<path>; n=0; i=1800
@@ -22,7 +24,7 @@ while :; do
   l=$(wc -l <"$p")
   [ "$l" -gt "$n" ] && sed -n "$((n+1)),${l}p" "$p" | sed -E "s/$(printf '\033')\[[0-9;]*m//g" | grep -v -E '^  |: waiting(: | for its CI)'
   n=$l
-  grep -q '^sweep exited: ' "$p" && break
+  grep -q -E '^(sweep exited: |\[killed\])' "$p" && break
   now=$(date +%s); read a c <"$p.said"
   if [ "$now" -ge $((a+i)) ]; then
     t=$(date -r "$p" +%s)
