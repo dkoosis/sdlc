@@ -28,7 +28,8 @@ type Health struct {
 	RunDollars      float64       `default:"5" help:"The most one review may spend, in dollars."`
 	Arete           float64       `name:"arete-dollars" default:"10" help:"The most one arete review, run once per 28 days a repo, may spend, in dollars."`
 	Bruce           float64       `name:"bruce-dollars" default:"10" help:"The most Bruce, started on a repo's health epic when it holds a bead to build, may spend, in dollars: reviews stop at --dollars less this and less one builder's $5 cap, so he starts and his sweep's builders may spend what is left once his is kept, at least one builder's cap."`
-	Minutes         float64       `default:"30" help:"The longest one review may run, in minutes."`
+	Minutes         float64       `default:"30" help:"The longest one review but test-altitude may run, in minutes."`
+	AltitudeMinutes float64       `name:"altitude-minutes" default:"90" help:"The longest test-altitude may run, in minutes: its script runs each test of a package alone, and on sdlc's cmd/sdlc outran 30 minutes under the weekly run's load."`
 	GoReleases      string        `name:"go-releases" default:"https://go.dev/dl/?mode=json" help:"Where the newest stable Go is read, for the weekly stay-current bump."`
 	Tournaments     []string      `name:"tournaments" placeholder:"REPO" help:"Run only the tournament step, in each repo named: read its North Star, keep no reading, and score, go on with or start its tournament while --tournament-dollars covers it (launchd runs it each night, R63). No review, clutter check or bump runs."`
 	Due             bool          `help:"Run the loop check, then start whichever of the nightly tournament step, in the repos --tournaments names, and the weekly run is due: the weekly run after Sunday 22:00, the tournament step after 02:00 each night but Monday's, each once (launchd's one sdlc-health job runs it every 15 min). The first run marks both started and starts neither."`
@@ -773,7 +774,11 @@ func (h Health) runReview(ctx context.Context, wk repoWeek, r healthReview, tree
 	argv := claudeArgv(settings, reviewModel(filepath.Join(lintbrush, r.file)), dollars,
 		slices.Concat(bypass, []string{"--disallowedTools", "Edit", "Write", "NotebookEdit", "Bash(git commit:*)", "Bash(git push:*)", "Bash(bd create:*)", "Bash(gh issue:*)"})...)
 	log := healthLog(filepath.Base(filepath.Dir(wk.dir)) + "-" + wk.name + "-" + strings.ReplaceAll(r.name, " ", "-"))
-	run, cancel := context.WithTimeout(ctx, time.Duration(h.Minutes*float64(time.Minute)))
+	limit := h.Minutes
+	if r.name == "test-altitude" {
+		limit = h.AltitudeMinutes
+	}
+	run, cancel := context.WithTimeout(ctx, time.Duration(limit*float64(time.Minute)))
 	defer cancel()
 	res, err := runLogged(run, tree, log, argv, reviewPrompt(wk, r, lintbrush), io.Discard, nil)
 	if err != nil {

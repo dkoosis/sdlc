@@ -23,6 +23,7 @@ const healthClaude = `case "$*" in plugin*--json) printf '[{"id":"lintbrush@cc-p
 p=$(cat); echo "$*" >> "$WORLD/claude.argv"
 case "$p" in *test-altitude.md*) r=altitude;; *test-effectiveness.md*) r=effectiveness;; *pass1-correctness.md*) r=pass1;; *arete*) r=arete;; "/sdlc:bruce "*) r=bruce;; esac
 echo "$r $PWD" >> "$WORLD/claude.runs"
+[ -e "$WORLD/slow" ] && [ "$r" != bruce ] && sleep 2 # a review that outlasts a short cap
 [ "$r" = bruce ] && echo "${SDLC_SWEEP_TOTAL_DOLLARS:-none}" >> "$WORLD/bruce.cap"
 [ "$r" = bruce ] && printf 2 > "$SDLC_SWEEP_TOTAL_SPENT" # his sweeps' builders spent $2
 # with $WORLD/bruce.asks naming a bead, he asks dk under it about a held PR and mails Trixi the question
@@ -369,6 +370,15 @@ stopped: $1.00 of the $1.50 review cap spent (--dollars less Bruce's cap and one
 	if got, want := health(), skipped+"dk/app: active, 156 code lines changed; 3 reviews ran, no findings to file ($3.00)"; got != want || bruces() != 3 {
 		t.Errorf("run with nothing to build:\n%s\nwant:\n%s", got, want)
 	}
+	// test-altitude runs to its own cap, longer than another review's: its
+	// script runs each test of a package alone (sdlc-v2y3.5)
+	land()
+	w.write("slow", "")
+	runsDir := w.dir + "/state/sdlc/health/runs/dk-app-"
+	if got, want := health("--minutes", "0.02", "--altitude-minutes", "1"), skipped+"dk/app: active, 156 code lines changed; 3 reviews ran, no findings to file, test-effectiveness failed (context deadline exceeded), see "+runsDir+"test-effectiveness.log, bug-audit pass 1 failed (context deadline exceeded), see "+runsDir+"bug-audit-pass-1.log ($1.00)"; got != want {
+		t.Errorf("run with a short cap:\n%s\nwant:\n%s", got, want)
+	}
+	must(t, os.Remove(w.dir+"/slow"))
 	// Bruce asks dk under a bead he holds and mails Trixi; the next pass,
 	// that question still open, starts him not again, so she gets one mail
 	held := strings.TrimSpace(w.must(app, "bd", "create", "--silent", "held", "--parent", epic))
