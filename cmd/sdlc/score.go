@@ -818,7 +818,15 @@ func (h Health) shipWinner(ctx context.Context, dir string, b bead, branch strin
 	}
 	run, cancel := context.WithTimeout(ctx, variantLimit)
 	defer cancel()
-	cmd := exec.CommandContext(run, "sdlc", "ship", "--closes", b.ID, "--title", "feat: "+b.Title) //nolint:gosec // sdlc and its flags are fixed; the id and title are the bead's, passed as arguments, not to a shell
+	// launchd's PATH need not hold sdlc (it lives in the plugin cache), so
+	// fall back to this binary, which is sdlc.
+	self, err := exec.LookPath("sdlc")
+	if err != nil {
+		if self, err = os.Executable(); err != nil {
+			self = "sdlc"
+		}
+	}
+	cmd := exec.CommandContext(run, self, "ship", "--closes", b.ID, "--title", "feat: "+b.Title)
 	cmd.Dir, cmd.WaitDelay, cmd.Stdin = tree, time.Second, strings.NewReader(body.String())
 	out, err := cmd.CombinedOutput()
 	if err != nil {
