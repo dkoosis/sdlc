@@ -62,7 +62,7 @@ func realJobHost() jobHost {
 			return commandRaw(ctx, "launchctl", "print", fmt.Sprintf("gui/%d/%s", os.Getuid(), label))
 		},
 		booted: func(ctx context.Context) (time.Time, error) {
-			out, err := command(ctx, "sysctl", "-n", "kern.boottime")
+			out, err := command(ctx, "/usr/sbin/sysctl", "-n", "kern.boottime") // by path: launchd's PATH leaves out /usr/sbin
 			if err != nil {
 				return time.Time{}, err
 			}
@@ -287,6 +287,7 @@ func (h Health) jobs(ctx context.Context, out io.Writer, host jobHost) error {
 	booted, err := host.booted(ctx)
 	if err != nil {
 		booted = now // unread, no job is late
+		_ = write(out, "could not read the boot time, so a job that never fired is not reported: "+err.Error()+"\n")
 	}
 	logged := loggedFailures(now)
 	var bad []badJob

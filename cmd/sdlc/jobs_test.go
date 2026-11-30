@@ -187,6 +187,12 @@ func TestHealthJobs(t *testing.T) {
 	if out := check(); !strings.Contains(out, "com.dk.sdlc-health failing since 2026-12-07: "+filepath.Base(dir)+": "+weeklyFailed+"lintbrush is not installed\n") {
 		t.Errorf("a failed weekly run was not the job's failure:\n%s", out)
 	}
+
+	// a boot time it cannot read is said, not taken silently as now
+	host.booted = func(context.Context) (time.Time, error) { return time.Time{}, os.ErrNotExist }
+	if out := check(); !strings.Contains(out, "could not read the boot time") {
+		t.Errorf("an unread boot time was not said:\n%s", out)
+	}
 }
 
 // TestHealthLoopsJobCheckFails: when the job check cannot read launchd,
@@ -212,6 +218,10 @@ func TestJobHostContract(t *testing.T) {
 		t.Skip("launchd is macOS")
 	}
 	ctx := context.Background()
+	// as the job runs it: with deploy/'s PATH, which leaves out /usr/sbin
+	path, err := command(ctx, "plutil", "-extract", "EnvironmentVariables.PATH", "raw", "-o", "-", "../../deploy/com.dk.sdlc-health.plist")
+	must(t, err)
+	t.Setenv("PATH", strings.ReplaceAll(strings.TrimSpace(path), "@HOME@", os.Getenv("HOME")))
 	host := realJobHost()
 	booted, err := host.booted(ctx)
 	if err != nil || time.Since(booted) <= 0 || time.Since(booted) > 3*365*24*time.Hour {
