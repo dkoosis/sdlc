@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -495,12 +496,30 @@ func TestScenarioSweepShorterThanLimit(t *testing.T) {
 	w := newWorld(t)
 	_, bead := w.epic()
 	w.script("claude", noPlugins+"cat > /dev/null\necho x >> main.go\nexec sleep 1000")
-	got, err := w.sdlc("", "sweep", "-t", "600ms")
+	got, err := w.sdlc("", "sweep", "-t", "600ms", "--least", "0")
 	if err != nil || !strings.Contains(got, "stopped at the time limit (600ms)") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if notes := w.bd("comments", bead, "--json"); !strings.Contains(notes, "stopped at the time limit, 1 of 2: ") {
 		t.Errorf("the bead's note: %s", notes)
+	}
+}
+
+// A later bead, started with less than a typical build left of -t, still
+// gets a typical build's time: mn-p8za.19 got 23m17s and was stopped mid
+// review-fix (sdlc-1lc7). --least stands in for its 30 minutes.
+func TestScenarioSweepLaterBuilderGetsTypicalBuild(t *testing.T) {
+	w := newWorld(t)
+	ids := w.epics(nil, 1, 1)
+	w.script("claude", noPlugins+"cat > /dev/null\nsleep 2")
+	got, err := w.sdlc("", "sweep", "-t", "15s", "--least", "14s", "--builders", "1")
+	found := regexp.MustCompile(`building, limit (\S+)`).FindAllStringSubmatch(got, -1)
+	limits := make([]string, 0, len(found))
+	for _, m := range found {
+		limits = append(limits, m[1])
+	}
+	if err != nil || len(limits) != 2 || limits[1] != "14s" {
+		t.Fatalf("got %v, limits %v, want the second of %v to get 14s:\n%s", err, limits, ids, got)
 	}
 }
 
