@@ -155,6 +155,26 @@ func TestWrapSendsAlwaysOnLinesToReviewQueue(t *testing.T) {
 	}
 }
 
+// A wrap's vault-lint counts come from lint runs made at wrap time, the
+// whole vault and the session's own nugs, never an earlier run (sdlc-kll7).
+func TestWrapLintsVaultFreshAndSession(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("skills", "wrap", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(data)
+	for _, want := range []string{
+		"`mnemd lint`",
+		"`mnemd lint --session \"$CLAUDE_CODE_SESSION_ID\"`",
+		"at wrap time",
+		"from those runs alone",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("skills/wrap/SKILL.md: missing %q; wrap must run both lints fresh and report only their counts", want)
+		}
+	}
+}
+
 // frontmatter returns the name and description between the opening --- lines.
 func frontmatter(s string) (name, desc string) {
 	rest, ok := strings.CutPrefix(s, "---\n")
