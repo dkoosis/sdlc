@@ -11,10 +11,10 @@ no session: the nightly `sdlc health` run does them and files what it finds
 as beads.
 
 In a nugbase (the working directory holds `.mnemd/`), lint what this
-session wrote: `mnemd lint --session "$CLAUDE_CODE_SESSION_ID"` on the nugs
-it wrote through mnemd, and `mnemd lint <id>...` on each nug it wrote with
-Write or Edit, which the session ledger misses. Report counts from those
-runs alone, never an earlier run. Fix what they find.
+session wrote, at wrap time: `mnemd lint --session "$CLAUDE_CODE_SESSION_ID"`
+on the nugs it wrote through mnemd, and `mnemd lint <id>...` on each nug it
+wrote with Write or Edit, which the session ledger misses. Report counts
+from those runs alone, never an earlier run. Fix what they find.
 
 Open a task list (TaskCreate) with one item per lens, each carrying its
 sentence:
