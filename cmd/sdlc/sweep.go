@@ -485,6 +485,18 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 	return nil
 }
 
+// unclaim gives b back, open and unassigned, while this sweep still holds
+// it in progress: a builder that ends with no PR leaves the sweep's claim,
+// which bd holds against every other actor until --force (sdlc-tup9). A bead
+// its builder closed, or another actor holds, bd leaves as it is; its
+// refusal, like any other failure, leaves the claim, which claim and pick
+// already treat as free once this sweep has ended.
+func unclaim(ctx context.Context, b bead) {
+	ctx = context.WithoutCancel(ctx) // a sweep stopped by ^C still gives it back
+	_, _ = command(ctx, "bd", "update", b.ID, "--status", "open", "--assignee", "",
+		"--if-assignee", actor(ctx), "--if-status", statusInProgress)
+}
+
 // builderEnd is what came of one builder: what it said, the PR it shipped,
 // whether it did, and whether it left changes in its worktree.
 type builderEnd struct {
@@ -514,7 +526,9 @@ func (s Sweep) workIn(ctx context.Context, name string, b bead) (*os.File, strin
 	return held, dir, nil
 }
 
-// runOne runs b's builder or checker in dir.
+// runOne runs b's builder or checker in dir. A builder that ends with no
+// PR on GitHub and no changes left gives b back (unclaim); one that left changes
+// keeps it held, so the next sweep takes its work up (takeUp).
 func (s Sweep) runOne(ctx context.Context, out io.Writer, b bead, dir string) builderEnd {
 	work := s.built
 	if b.Type == typeEpic {
@@ -523,6 +537,13 @@ func (s Sweep) runOne(ctx context.Context, out io.Writer, b bead, dir string) bu
 	r := builderEnd{b: b}
 	r.said, r.n, r.ok = work(ctx, out, dir, b)
 	r.left = leftChanges(ctx, dir)
+	if !r.ok && !r.left && b.Type != typeEpic {
+		// a builder may open its PR and still fail; only GitHub, read in
+		// full, says no PR holds b's work
+		if p, unread := beadPR(ctx, b, time.Time{}); p == nil && unread == "" {
+			unclaim(ctx, b)
+		}
+	}
 	return r
 }
 
