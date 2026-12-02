@@ -183,8 +183,8 @@ func TestScenarioWrapTidyOnlyPeer(t *testing.T) {
 	w.leaveBranches()
 	w.shippedWorktree("peer", "peer")
 	w.git("worktree", "add", "-q", "--detach", w.dir+"/detached", "main")
-	if got, _ := w.sdlc("", "wrap", "--help"); strings.Contains(got, "unattended") {
-		t.Fatalf("wrap --help lists --unattended:\n%s", got)
+	if got, err := w.sdlc("", "wrap", "--help"); err != nil || !strings.Contains(got, "--tidy-only") || strings.Contains(got, "unattended") {
+		t.Fatalf("wrap --help, want --tidy-only and no --unattended: %v\n%s", err, got)
 	}
 	w.script("loto", `[ "$1" = status ] && echo '✓ target=a.go owner=12df epoch=1 mode=exclusive'
 exit 0`)
