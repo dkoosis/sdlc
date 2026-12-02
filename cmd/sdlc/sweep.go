@@ -1458,14 +1458,16 @@ func watchChecks(ctx context.Context, n string) (none bool) {
 		if err != nil && !strings.Contains(err.Error(), "no checks reported") {
 			return false // the read after says what CI said
 		}
-		// sdlc's own statuses and a bot's skipped check say nothing of CI: a
-		// bot posts its skip seconds after a head moves, before CI shows
-		checks = slices.DeleteFunc(checks, func(c checkRun) bool {
-			return strings.HasPrefix(c.Name, "sdlc/") || c.Bucket == "skipping"
-		})
+		checks = slices.DeleteFunc(checks, func(c checkRun) bool { return strings.HasPrefix(c.Name, "sdlc/") })
+		// a bot posts its skip seconds after a head moves, before CI shows,
+		// so a skip alone ends the wait only once checksWait has passed
+		skips := len(checks) > 0 && !slices.ContainsFunc(checks, func(c checkRun) bool { return c.Bucket != "skipping" })
 		switch {
 		case len(checks) == 0 && time.Now().After(stop):
 			return true
+		case skips && time.Now().After(stop):
+			return false
+		case skips:
 		case len(checks) > 0 && !slices.ContainsFunc(checks, func(c checkRun) bool { return c.Bucket == "pending" }):
 			return false
 		}

@@ -154,12 +154,14 @@ func TestWatchChecksWaitsPastSkipped(t *testing.T) {
 	}
 }
 
-// A PR whose only check is a bot's skip has no CI yet: it is running, and
-// a sweep does not close and reopen it to start CI.
-func TestSkippedCheckIsNotCI(t *testing.T) {
-	p := pr{Checks: []check{{Name: "CodeRabbit", Status: "COMPLETED", Conclusion: "SKIPPED"}}}
-	if p.hasCI() || p.ci() != "running" {
-		t.Errorf("hasCI = %v, ci = %q; want false, running", p.hasCI(), p.ci())
+// A head whose only check stays a bot's skip has CI as before: the wait
+// ends after checksWait without saying no CI started, so nothing restarts it.
+func TestWatchChecksSkipOnly(t *testing.T) {
+	dir := t.TempDir()
+	fakeBins(t, dir, map[string]string{"gh": "echo '[{\"name\":\"CodeRabbit\",\"bucket\":\"skipping\"}]'\n"})
+	shorten(t, &checksWait, 100*time.Millisecond)
+	if none := watchChecks(t.Context(), "5"); none {
+		t.Error("a skip-only head read as no CI started")
 	}
 }
 
