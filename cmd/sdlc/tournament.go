@@ -646,17 +646,23 @@ func removeVariantTrees(ctx context.Context, dir string, r tRow) {
 // northStarID is the id of the repo at dir's North Star nug, found as R13
 // finds it: of kind project/north-star, whose project is the repo's name.
 func northStarID(ctx context.Context, dir string) (string, error) {
+	id, _, err := northStarNug(ctx, dir)
+	return id, err
+}
+
+// northStarNug is the id and path of the repo at dir's North Star nug.
+func northStarNug(ctx context.Context, dir string) (id, path string, err error) {
 	raw, err := command(ctx, "mnemd", "--json", "recall", "--kind", "project/north-star", "--limit", "0")
 	if err != nil {
-		return "", fmt.Errorf("mnemd did not answer: %w", err)
+		return "", "", fmt.Errorf("mnemd did not answer: %w", err)
 	}
 	for line := range strings.Lines(raw) {
 		var nug struct{ ID, Path string }
 		if decode(line, &nug) == nil && nug.ID != "" && frontmatter(nug.Path)["project"] == filepath.Base(dir) {
-			return nug.ID, nil
+			return nug.ID, nug.Path, nil
 		}
 	}
-	return "", errors.New("it has no North Star nug")
+	return "", "", errors.New("it has no North Star nug")
 }
 
 // tournamentWeek is the Monday of start's week, as the spend is kept.

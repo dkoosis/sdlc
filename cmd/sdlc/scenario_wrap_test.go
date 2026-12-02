@@ -26,16 +26,21 @@ func TestScenarioWrap(t *testing.T) {
 	w.git("add", "-A")
 	w.git("commit", "-q", "-m", "added")
 	got, err := w.sdlc("", "wrap")
-	if err != nil || !strings.HasPrefix(got, "wrap, since 2026-01-02T03:04:05Z\nbd lint: no epic is in progress\n") || !strings.Contains(got, "added.go: Added") {
+	if err != nil || !strings.HasPrefix(got, "wrap, since 2026-01-02T03:04:05Z\n") || !strings.Contains(got, "added.go: Added") {
 		t.Fatalf("no epic: got %v\n%s", err, got)
 	}
 	w.write("work/sub/.keep", "")
-	if got, err := w.run(w.work+"/sub", "", sdlcBin, "wrap"); err != nil || !strings.HasPrefix(got, "wrap, since 2026-01-02T03:04:05Z\n") {
+	if got, err := w.run(w.work+"/sub", "", sdlcBin, "wrap"); err != nil || !strings.HasPrefix(got, "wrap, since 2026-01-02T03:04:05Z") {
 		t.Fatalf("run from a subdirectory: got %v\n%s", err, got)
 	}
 	epic, _ := w.epic()
-	if got, err := w.sdlc("", "wrap"); err != nil || strings.Contains(got, "no open beads") || !strings.Contains(got, "beads opened:") || !strings.Contains(got, "added.go: Added") {
+	if got, err := w.sdlc("", "wrap"); err != nil || !strings.Contains(got, "beads opened:") || !strings.Contains(got, "added.go: Added") {
 		t.Fatalf("epic in progress: got %v\n%s", err, got)
+	}
+	// Escapes, bd lint and the epic check are the nightly health run's (sdlc-tj6p).
+	w.write("gh/pr-list-merged", "not json")
+	if got, err := w.sdlc("", "wrap"); err != nil || strings.Contains(got, "bd lint") || strings.Contains(got, "escapes") {
+		t.Errorf("wrap failed or ran a nightly check: %v\n%s", err, got)
 	}
 	if got := w.bd("comments", epic); strings.Contains(got, "handoff") {
 		t.Errorf("wrap wrote a handoff: %s", got)
@@ -103,70 +108,18 @@ func TestScenarioWrapCodex(t *testing.T) {
 	must(t, os.Chmod(w.dir+"/"+rollout, 0o644))
 
 	got, err := w.sdlc("", "wrap")
-	if err != nil || !strings.HasPrefix(got, "wrap, since 2026-01-02T03:04:05Z\n") || !strings.Contains(got, "during.go: During") || strings.Contains(got, "before.go: Before") {
+	if err != nil || !strings.HasPrefix(got, "wrap, since 2026-01-02T03:04:05Z") || !strings.Contains(got, "during.go: During") || strings.Contains(got, "before.go: Before") {
 		t.Fatalf("Codex session: got %v\n%s", err, got)
 	}
 
 	// Codex started from a Claude session's shell, then Claude from Codex's.
 	w.env = append(slices.Clone(base), "CODEX_THREAD_ID="+id, "CLAUDE_CODE_SESSION_ID=s1")
-	if got, err := w.sdlc("", "wrap"); err != nil || !strings.HasPrefix(got, "wrap, since 2026-01-02T03:04:05Z\n") {
+	if got, err := w.sdlc("", "wrap"); err != nil || !strings.HasPrefix(got, "wrap, since 2026-01-02T03:04:05Z") {
 		t.Errorf("Codex inside Claude: got %v\n%s", err, got)
 	}
 	w.write(claude, `{"type":"user","timestamp":"2026-01-03T00:00:00.000Z"}`+"\n")
-	if got, err := w.sdlc("", "wrap"); err != nil || !strings.HasPrefix(got, "wrap, since 2026-01-03T00:00:00Z\n") {
+	if got, err := w.sdlc("", "wrap"); err != nil || !strings.HasPrefix(got, "wrap, since 2026-01-03T00:00:00Z") {
 		t.Errorf("Claude inside Codex: got %v\n%s", err, got)
-	}
-}
-
-// wrap lists each review escape whose fix merged since the repo's last
-// wrap, or with none since the session started, with who reviewed the
-// escaped PR, and the step naming sdlc's findings.md, which this repo lacks:
-// fix #3 changes a line #1 wrote and one #2 wrote, and cubic reviewed #1, so
-// #2, which no one reviewed, escaped no review. A wrap whose read fails
-// records no time; a second wrap lists none (R33).
-func TestScenarioWrapListsEscapes(t *testing.T) {
-	w := newWorld(t)
-	w.env = append(w.env, "CLAUDE_CODE_SESSION_ID=s1")
-	w.write(strings.TrimPrefix(transcripts(w.dir, w.work), w.dir+"/")+"/s1.jsonl", `{"type":"user","timestamp":"2026-01-02T03:04:05.000Z"}`+"\n")
-	for _, c := range []struct{ subject, a, b string }{{"feat: a (#1)", "1", ""}, {"feat: b (#2)", "1", "1"}, {"fix: a (#3)", "2", "2"}} {
-		w.write("work/a.go", "package main\n\nfunc A() int {\n\treturn "+c.a+"\n}\n")
-		if c.b != "" {
-			w.write("work/b.go", "package main\n\nfunc B() int {\n\treturn "+c.b+"\n}\n")
-		}
-		w.git("add", "-A")
-		w.git("commit", "-q", "-m", c.subject)
-	}
-	w.write("gh/merged-fails", "")
-	if got, err := w.sdlc("", "wrap"); err != nil || !strings.Contains(got, "escapes not read") {
-		t.Fatalf("a failed read: got %v\n%s", err, got)
-	}
-	must(t, os.Remove(w.dir+"/gh/merged-fails"))
-	w.write("gh/pr-list-merged", `[{"number":3,"title":"fix: a","mergedAt":"2026-01-03T00:00:00Z"},
-{"number":2,"title":"feat: b","mergedAt":"2026-01-02T00:00:00Z"},
-{"number":1,"title":"feat: a","mergedAt":"2026-01-01T00:00:00Z","reviews":[{"author":{"login":"cubic-dev-ai"},"body":"ok"}]}]`)
-	one, two := "fix #3 blames #1, reviewed by cubic\n", "blames #2"
-	// A kind findings.md already names gets a hard stop or a sharper example, not a wider line;
-	// only a new kind gets a line.
-	step := "step: for each bug, if a line in sdlc's skills/review/references/findings.md already names its kind, do not widen that line: add a hard stop that catches it (a test, a lint rule, a ship refusal) or sharpen that line's example; only a kind no line names gets a line, under its heading, merging or cutting lines to keep the file within 1,000 words; a lint rule, a ship refusal or a new line comes only while sdlc --outcomes shows rework at 4 of the last 50 PRs or less; above that, a hard stop is a test that fails on that escape, and a new kind gets one; edit it in a new worktree of sdlc off origin/main, not sdlc's own checkout"
-	got, err := w.sdlc("", "wrap")
-	if err != nil || !strings.Contains(got, "review escapes since the last wrap:\n  "+one) || strings.Contains(got, two) || !strings.Contains(got, step) || strings.Contains(got, "widen the line") {
-		t.Fatalf("got %v\n%s\nwant the reviewed escape, not the unreviewed one, and\n%s", err, got, step)
-	}
-	if got, err := w.sdlc("", "wrap"); err != nil || strings.Contains(got, "blames") || strings.Contains(got, step) {
-		t.Errorf("a second wrap lists the first's escapes: got %v\n%s", err, got)
-	}
-}
-
-// wrap in a folder with no .git, as a nugbase, reads no PRs: a merged-PR
-// list that cannot be read prints no "escapes not read" line.
-func TestScenarioWrapNoGitReadsNoEscapes(t *testing.T) {
-	w := newWorld(t)
-	w.env = append(w.env, "CLAUDE_CODE_SESSION_ID=s1", "GIT_CEILING_DIRECTORIES="+w.dir)
-	w.must(w.dir, "rm", "-rf", "work/.git")
-	w.write(strings.TrimPrefix(transcripts(w.dir, w.work), w.dir+"/")+"/s1.jsonl", `{"type":"user","timestamp":"2026-01-02T03:04:05.000Z"}`+"\n")
-	w.write("gh/pr-list-merged", "not json")
-	if got, err := w.sdlc("", "wrap"); err != nil || strings.Contains(got, "escapes not read") {
-		t.Fatalf("got %v\n%s\nwant no escapes line", err, got)
 	}
 }
 

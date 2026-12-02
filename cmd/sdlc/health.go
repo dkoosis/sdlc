@@ -184,6 +184,7 @@ func (h Health) run(ctx context.Context, out io.Writer) (err error) {
 		var failed []string
 		h.failed = &failed
 		h.northStar(ctx, out, start)
+		h.nightly(ctx, out, start)
 		if len(failed) > 0 { // so launchd records the failure, and the job check tells dk
 			return fmt.Errorf("the tournament step failed in %d repos: %s", len(failed), strings.Join(failed, "; "))
 		}

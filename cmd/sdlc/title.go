@@ -156,9 +156,15 @@ func readCold(ctx context.Context, star, epic, goal, title string) (reason, note
 // askColdJSON runs the cold reader on prompt and decodes the JSON array in its
 // answer into v, returning what it cost.
 func askColdJSON(ctx context.Context, prompt string, v any) (float64, error) {
+	return askJSON(ctx, coldReadModel, prompt, v)
+}
+
+// askJSON runs model, with no tools and up to $1, on prompt and decodes the
+// JSON array in its answer into v, returning what it cost.
+func askJSON(ctx context.Context, model, prompt string, v any) (float64, error) {
 	ctx, cancel := context.WithTimeout(ctx, coldReadLimit)
 	defer cancel()
-	argv, err := Sweep{Builder: coldReadModel, Dollars: 1}.builder(ctx)
+	argv, err := Sweep{Builder: model, Dollars: 1}.builder(ctx)
 	if err != nil {
 		return 0, err
 	}

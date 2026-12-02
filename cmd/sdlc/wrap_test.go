@@ -25,16 +25,6 @@ func TestSessionStart(t *testing.T) {
 	}
 }
 
-// The gate prints one line per fact.
-func TestGateRender(t *testing.T) {
-	g := gate{lint: "✓ clean", changes: "code:\n  x.go: Do\n"}
-	want := "bd lint: ✓ clean\n" +
-		"code:\n  x.go: Do\n"
-	if got := g.render(); got != want {
-		t.Errorf("render\n got %q\nwant %q", got, want)
-	}
-}
-
 // Outside a git repo, as in a nugbase with no .git, wrap lists no git
 // changes and does not fail; when git itself cannot run, it fails.
 func TestSessionChangesOutsideGit(t *testing.T) {

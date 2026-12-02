@@ -1,28 +1,20 @@
 ---
 name: wrap
 disable-model-invocation: true
-description: Reviews what a session changed, through five lenses, and checks the epic still serves the North Star. Use when dk asks to wrap a session.
+description: Reviews what a session changed, through five lenses, and writes the recap the next banner shows. Use when dk asks to wrap a session.
 ---
 
 Run `sdlc wrap`. It prints what this session changed, from commands and
-not memory, counted from the session's start in its transcript, then each
-review escape since the last wrap, with who reviewed the PR it escaped. Answer
-each as the step wrap prints says: a kind a line in
-`skills/review/references/findings.md` already names gets a hard stop or a
-sharper example on that line, not a wider line; only a new kind gets a line,
-within the file's 1,000-word cap. A lint rule, a ship refusal or a new line
-comes only while `sdlc --outcomes` shows rework at 4 of the last 50 PRs or
-less; above that, a hard stop is a test that fails on that escape, and a
-new kind gets one.
+not memory, counted from the session's start in its transcript. Review
+escapes, `bd lint`, `mnemd lint` on the whole vault and the epic check need
+no session: the nightly `sdlc health` run does them and files what it finds
+as beads.
 
-In a nugbase (the working directory holds `.mnemd/`), run two lints next,
-at wrap time: `mnemd lint` on the whole vault, and
-`mnemd lint --session "$CLAUDE_CODE_SESSION_ID"` on the nugs this session
-wrote through mnemd. Also run `mnemd lint <id>...` on each nug the session
+In a nugbase (the working directory holds `.mnemd/`), lint what this
+session wrote, at wrap time: `mnemd lint --session "$CLAUDE_CODE_SESSION_ID"`
+on the nugs it wrote through mnemd, and `mnemd lint <id>...` on each nug it
 wrote with Write or Edit, which the session ledger misses. Report counts
-from those runs alone, never an earlier run, and say which findings fall on
-this session's nugs. Fix what they find. The vault has no CI, so wrap is
-where its drift is caught.
+from those runs alone, never an earlier run. Fix what they find.
 
 Open a task list (TaskCreate) with one item per lens, each carrying its
 sentence:
@@ -38,10 +30,7 @@ or delete, with one reason; then do it. A line added to always-on context
 is listed, not refused. dk reads an `AGENTS.md` line after merge, in the
 weekly digest of rule changes in his review queue (R12); that digest skips
 `CLAUDE.md` and `.claude/rules`, so name each line added there in the reply.
-Then tell dk, in a few lines:
-
-1. What was added, and what was removed or refused?
-2. Does the epic still serve the North Star? Name the measure it moves. Do its beads add up to its goal? Is any bead under it deferred with no date or owner? Close it or date it.
+Then tell dk, in a few lines, what was added, and what was removed or refused.
 
 An epic you propose that waits on dk's yes goes in bd before the reply:
 the epic, with its goal, and one `needs-dk` child asking him to open it.

@@ -155,8 +155,9 @@ func TestWrapSendsAlwaysOnLinesToReviewQueue(t *testing.T) {
 	}
 }
 
-// A wrap's vault-lint counts come from lint runs made at wrap time, the
-// whole vault and the session's own nugs, never an earlier run (sdlc-kll7).
+// A wrap's vault-lint counts come from lint runs made at wrap time on the
+// session's own nugs, never an earlier run (sdlc-kll7); the whole vault's
+// lint is the nightly health run's (sdlc-tj6p).
 func TestWrapLintsVaultFreshAndSession(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("skills", "wrap", "SKILL.md"))
 	if err != nil {
@@ -164,7 +165,8 @@ func TestWrapLintsVaultFreshAndSession(t *testing.T) {
 	}
 	body := string(data)
 	for _, want := range []string{
-		"`mnemd lint`",
+		"`mnemd lint` on the whole vault",
+		"nightly `sdlc health` run does them",
 		"`mnemd lint --session \"$CLAUDE_CODE_SESSION_ID\"`",
 		"at wrap time",
 		"from those runs alone",

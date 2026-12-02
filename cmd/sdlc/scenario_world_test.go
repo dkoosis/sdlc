@@ -228,6 +228,9 @@ echo "✓ repaired"`,
 # (a to-bruce.fail beside it is an injected fault)
 [ "$*" = "--json recall --tag to/bruce --limit 0" ] && [ -e "$WORLD/to-bruce.fail" ] && { echo "mnemd: recall: broken" >&2; exit 1; }
 [ "$*" = "--json recall --tag to/bruce --limit 0" ] && cat "$WORLD/to-bruce.jsonl" 2>/dev/null
+# and lint's findings from $WORLD/vault-lint, one a line, exiting 1 with any, as mnemd lint --help documents;
+# sdlc reads only its exit code and its lines, so no contract test pins more
+[ "$1" = lint ] && [ -s "$WORLD/vault-lint" ] && { cat "$WORLD/vault-lint"; exit 1; }
 exit 0`,
 	"claude": noPlugins,
 	// mnemd-refine ask files a question in $3's review queue under mnemd's four headings, as

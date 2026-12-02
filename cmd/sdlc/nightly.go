@@ -1,0 +1,381 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// The checks that need no session run each night, after the tournament step,
+// in each repo --tournaments names (sdlc-tj6p): review escapes since the last
+// night, bd lint on the open epics' beads and the epic check, then mnemd lint
+// on the vault. Each says one health line, and what it finds lands as a bead
+// under the repo's health epic, as the weekly reviews' findings do.
+
+// nightFinding is one thing a nightly check found, filed as a bead titled
+// title unless an open bead already has that title.
+type nightFinding struct{ title, body string }
+
+// nightCheck is what one nightly check said and found, and how it records
+// that it read the repo: only once each finding is filed, so a finding whose
+// bead failed is found again the next night.
+type nightCheck struct {
+	said   string
+	found  []nightFinding
+	record func()
+}
+
+// escapeStep is what to do about each review escape (R33).
+const escapeStep = "For each bug, if a line in sdlc's skills/review/references/findings.md already names its kind, do not widen that line: add a hard stop that catches it (a test, a lint rule, a ship refusal) or sharpen that line's example; only a kind no line names gets a line, under its heading, merging or cutting lines to keep the file within 1,000 words; a lint rule, a ship refusal or a new line comes only while sdlc --outcomes shows rework at 4 of the last 50 PRs or less; above that, a hard stop is a test that fails on that escape, and a new kind gets one; edit it in a new worktree of sdlc off origin/main, not sdlc's own checkout, and open the PR with sdlc ship."
+
+// nightly runs the nightly checks in each repo h.Tournaments names. mergedEscapes
+// reads the repo it runs in, so it moves into each and back.
+func (h Health) nightly(ctx context.Context, out io.Writer, start time.Time) {
+	home, err := os.Getwd()
+	if err != nil {
+		return
+	}
+	defer func() { _ = os.Chdir(home) }()
+	for i, dir := range h.Tournaments { // absolute, so a relative path still names it once the run moves
+		if abs, err := filepath.Abs(dir); err == nil {
+			h.Tournaments[i] = abs
+		}
+	}
+	if abs, err := filepath.Abs(h.vault); err == nil && h.vault != "" {
+		h.vault = abs
+	}
+	for _, dir := range h.Tournaments {
+		if err := os.Chdir(dir); err != nil {
+			h.say(out, start, dir, "nightly checks not run: "+err.Error())
+			continue
+		}
+		all, err := repoBeads(ctx, dir, true)
+		if err != nil {
+			h.say(out, start, dir, "nightly checks not run: "+oneLine(err.Error()))
+			continue
+		}
+		for _, check := range []func() nightCheck{
+			func() nightCheck { return h.escapes(ctx, dir, start) },
+			func() nightCheck { said, found := lintEpics(ctx, all); return nightCheck{said, found, nil} },
+			func() nightCheck { return h.epicCheck(ctx, dir, all, start) },
+		} {
+			c := check()
+			filed, ok := h.fileNight(ctx, dir, c.found)
+			if ok && c.record != nil && !h.DryRun {
+				c.record()
+			}
+			h.say(out, start, dir, c.said+filed)
+		}
+	}
+	if len(h.Tournaments) > 0 {
+		if said, found := vaultLint(ctx, h.vault); said != "" {
+			filed, _ := h.fileNight(ctx, h.Tournaments[0], found)
+			h.say(out, start, h.Tournaments[0], said+filed)
+		}
+	}
+}
+
+// fileNight files each finding as a bead under dir's health epic, but one an
+// open bead of the repo has the title of; a fault that still stands once its
+// bead closed is filed again. It says what it filed, and whether each is.
+func (h Health) fileNight(ctx context.Context, dir string, found []nightFinding) (string, bool) {
+	if len(found) == 0 {
+		return "", true
+	}
+	if h.DryRun {
+		return "; would file " + plural(len(found), "bead"), true
+	}
+	epic, open, _, err := healthEpicIn(ctx, dir)
+	if err != nil {
+		return "; not filed: " + oneLine(err.Error()), false
+	}
+	ok := true
+	var made []string
+	for _, f := range found {
+		title := clip(f.title, 80)
+		if open[sameTitle(title)] {
+			continue
+		}
+		open[sameTitle(title)] = true
+		id, err := commandIn(ctx, dir, "bd", "create", title, "--parent", epic, "-t", "task", "-p", "2", "--silent",
+			"--description", "## Goal\n\n"+f.body+"\n\nFound by: sdlc health, nightly, "+time.Now().Format(time.DateOnly),
+			"--acceptance", "What this bead's title names is no longer true.")
+		if err != nil {
+			made, ok = append(made, "not filed ("+oneLine(err.Error())+")"), false
+			continue
+		}
+		made = append(made, id)
+	}
+	if len(made) == 0 {
+		return "; each already filed", true
+	}
+	return fmt.Sprintf("; filed under %s: %s", epic, strings.Join(made, ", ")), ok
+}
+
+// escapes lists each review escape over the last 50 merged PRs, as
+// --outcomes counts them, whose fix merged since the last night's read, with
+// who reviewed the escaped PR. A PR no one reviewed escaped no review. With
+// no night read yet it counts from the repo's last wrap, which listed them
+// before, else from a day before. Its record keeps the time of the read.
+func (h Health) escapes(ctx context.Context, dir string, start time.Time) nightCheck {
+	after, _ := stateAt(readLines(healthState()), dir, "escapes")
+	if after.IsZero() {
+		after = start.AddDate(0, 0, -1)
+		if b, err := os.ReadFile(wrapPath(realDir(dir))); err == nil {
+			if t, err := time.Parse(time.RFC3339, strings.TrimSpace(string(b))); err == nil {
+				after = t
+			}
+		}
+	}
+	now := time.Now().UTC() // before the reads, so a fix merged during them is read next night
+	// gh lists by when each opened, so the first 50 are --outcomes' prs
+	all, blames, _, err := mergedEscapes(ctx, func(all []pr) []pr { return all[:min(50, len(all))] })
+	if err != nil {
+		return nightCheck{said: "review escapes not read: " + oneLine(err.Error())}
+	}
+	byNum := map[int]pr{}
+	for k := range all {
+		byNum[all[k].Number] = all[k]
+	}
+	var es []escape
+	var missed []pr
+	for _, e := range blames {
+		if !byNum[e.fix].MergedAt.After(after) {
+			continue
+		}
+		es = append(es, e)
+		if !slices.ContainsFunc(missed, func(p pr) bool { return p.Number == e.pr }) {
+			missed = append(missed, byNum[e.pr])
+		}
+	}
+	remarks, _, err := readFindings(ctx, missed)
+	if err == nil {
+		err = inParallel(len(missed), func(i int) error {
+			return ghJSON(ctx, &missed[i], "pr", "view", strconv.Itoa(missed[i].Number), "--json", "reviews,comments")
+		})
+	}
+	if err != nil {
+		return nightCheck{said: "review escapes not read: " + oneLine(err.Error())}
+	}
+	for k := range missed {
+		byNum[missed[k].Number] = missed[k]
+	}
+	// readFixes reads local main, so a fix merged on GitHub but not yet on it
+	// is not seen: the read counts only up to main's tip, and that fix is read
+	// the night main has it.
+	if tip, err := command(ctx, "git", "log", "-1", "--format=%cI", "main"); err == nil {
+		if t, err := time.Parse(time.RFC3339, strings.TrimSpace(tip)); err == nil && t.Before(now) {
+			now = t.UTC()
+		}
+	}
+	record := func() { _ = setStateAt(dir, "escapes", now, "") } // a failed write reads these again next night
+	var lines []string
+	var found []nightFinding
+	for _, e := range es {
+		if by := reviewers(byNum[e.pr], remarks[e.pr]); len(by) > 0 {
+			line := fmt.Sprintf("fix #%d blames #%d, reviewed by %s", e.fix, e.pr, strings.Join(by, ", "))
+			lines = append(lines, line)
+			found = append(found, nightFinding{"Review escape: " + line, "Review escape: " + line + ".\n\n" + escapeStep})
+		}
+	}
+	if len(lines) == 0 {
+		return nightCheck{"no review escapes since " + after.Format(time.DateOnly), nil, record}
+	}
+	return nightCheck{"review escapes: " + strings.Join(lines, "; "), found, record}
+}
+
+// openEpics is each open epic in all but the health epic and tournaments,
+// which sdlc writes itself, and each one's beads.
+func openEpics(all []bead) (epics []bead, under map[string][]bead) {
+	under = map[string][]bead{}
+	for i := range all {
+		b := &all[i]
+		if b.Type == typeEpic && b.Status != statusClosed && b.Title != healthEpic && !slices.Contains(b.Labels, "tournament") {
+			epics = append(epics, *b)
+		}
+		if b.Parent != "" {
+			under[b.Parent] = append(under[b.Parent], *b)
+		}
+	}
+	return epics, under
+}
+
+// lintEpics runs bd lint on each open epic and its open beads, and finds one
+// bead for each it faults.
+func lintEpics(ctx context.Context, all []bead) (string, []nightFinding) {
+	epics, under := openEpics(all)
+	var ids []string
+	for i := range epics {
+		ids = append(ids, epics[i].ID)
+		bs := under[epics[i].ID]
+		for j := range bs {
+			if bs[j].Status != statusClosed {
+				ids = append(ids, bs[j].ID)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return "bd lint: no open epic", nil
+	}
+	var r struct {
+		Results []struct {
+			ID      string   `json:"id"`
+			Missing []string `json:"missing"`
+		} `json:"results"`
+	}
+	raw, err := exec.CommandContext(ctx, "bd", append([]string{"lint", "--json"}, ids...)...).Output() //nolint:gosec // ids come from bd's own list
+	if derr := decode(string(raw), &r); derr != nil {
+		return "bd lint not read: " + oneLine(fmt.Sprint(err, derr)), nil
+	}
+	if len(r.Results) == 0 {
+		return fmt.Sprintf("bd lint: %s of open epics clean", plural(len(ids), "bead")), nil
+	}
+	var said []string
+	var found []nightFinding
+	for _, f := range r.Results {
+		line := f.ID + " lacks " + strings.Join(f.Missing, ", ")
+		said = append(said, line)
+		found = append(found, nightFinding{"bd lint: " + line, "bd lint finds " + line + ". Add the section, written from the bead's goal."})
+	}
+	return "bd lint: " + strings.Join(said, "; "), found
+}
+
+// epicCheck finds each bead under an open epic deferred with no date or
+// owner, and asks a model whether the beads of each epic that changed since
+// the last night's check add up to its goal.
+func (h Health) epicCheck(ctx context.Context, dir string, all []bead, start time.Time) nightCheck {
+	epics, under := openEpics(all)
+	if len(epics) == 0 {
+		return nightCheck{said: "epic check: no open epic"}
+	}
+	var record func()
+	var said []string
+	var found []nightFinding
+	for i := range epics {
+		bs := under[epics[i].ID]
+		for j := range bs {
+			if b := &bs[j]; b.Status == "deferred" && b.DeferUntil == "" && b.Assignee == "" {
+				line := b.ID + " under " + epics[i].ID + " is deferred with no date or owner"
+				said = append(said, line)
+				found = append(found, nightFinding{line, line + ". Date it (bd defer --until), give it an owner, or close it."})
+			}
+		}
+	}
+	last, _ := stateAt(readLines(healthState()), dir, "epics")
+	var prompt strings.Builder
+	asked := 0
+	for i := range epics {
+		e := &epics[i]
+		bs := under[e.ID]
+		if !changedAfter(e, last) && !slices.ContainsFunc(bs, func(b bead) bool { return changedAfter(&b, last) }) {
+			continue
+		}
+		asked++
+		fmt.Fprintf(&prompt, "\n## Epic %s: %s\n\n%s\n\nIts beads:\n", e.ID, e.Title, e.Description)
+		for j := range bs {
+			fmt.Fprintf(&prompt, "- %s [%s] %s\n", bs[j].ID, bs[j].Status, bs[j].Title)
+		}
+	}
+	// the epics are judged against the North Star itself, not only for naming
+	// a measure; unread, no epic is said to fail it
+	star := ""
+	if asked > 0 {
+		star = northStarText(ctx, dir, &said)
+		if star != "" {
+			prompt.WriteString("\n## The project's North Star\n\n" + star)
+		}
+	}
+	if asked > 0 && !h.DryRun {
+		var verdicts []struct {
+			Epic      string `json:"epic"`
+			AddsUp    bool   `json:"adds_up"`
+			Why       string `json:"why"`
+			Serves    *bool  `json:"serves"`
+			ServesWhy string `json:"serves_why"`
+		}
+		cost, err := askJSON(ctx, epicCheckModel, epicCheckPrompt+prompt.String(), &verdicts)
+		switch {
+		case err != nil:
+			said = append(said, fmt.Sprintf("goals not read ($%.2f): %s", cost, oneLine(err.Error())))
+		default:
+			record = func() { _ = setStateAt(dir, "epics", start, "") }
+			said = append(said, fmt.Sprintf("%s read ($%.2f)", plural(asked, "epic"), cost))
+			for _, v := range verdicts {
+				if !v.AddsUp && slices.ContainsFunc(epics, func(e bead) bool { return e.ID == v.Epic }) {
+					line := v.Epic + "'s beads do not add up to its goal"
+					said = append(said, line+": "+v.Why)
+					found = append(found, nightFinding{line, line + ": " + v.Why + "\n\nAdd the bead that is missing, cut the one that serves no part of the goal, or rewrite the goal."})
+				}
+				if star != "" && v.Serves != nil && !*v.Serves && slices.ContainsFunc(epics, func(e bead) bool { return e.ID == v.Epic }) {
+					line := v.Epic + " no longer serves the North Star"
+					said = append(said, line+": "+v.ServesWhy)
+					found = append(found, nightFinding{line, line + ": " + v.ServesWhy + "\n\nName the North Star measure it moves, rewrite its goal so it moves one, or ask dk to close it."})
+				}
+			}
+		}
+	} else if asked > 0 {
+		said = append(said, "would read "+plural(asked, "epic")+"'s goal")
+	}
+	if len(said) == 0 {
+		return nightCheck{"epic check: each epic as last read", nil, record}
+	}
+	return nightCheck{"epic check: " + strings.Join(said, "; "), found, record}
+}
+
+// northStarText is the text of the repo at dir's North Star nug, or "" with
+// why it was not read added to said.
+func northStarText(ctx context.Context, dir string, said *[]string) string {
+	_, path, err := northStarNug(ctx, dir)
+	if err == nil {
+		var src []byte
+		if src, err = os.ReadFile(path); err == nil {
+			return string(src)
+		}
+	}
+	*said = append(*said, "North Star not read: "+oneLine(err.Error()))
+	return ""
+}
+
+// changedAfter reports whether b was written after t.
+func changedAfter(b *bead, t time.Time) bool {
+	at, err := time.Parse(time.RFC3339, b.UpdatedAt)
+	return err != nil || at.After(t)
+}
+
+// epicCheckModel reads whether an epic's beads add up to its goal: a judgment
+// a cheaper model makes well, each night.
+const epicCheckModel = "sonnet"
+
+const epicCheckPrompt = `You check epics. For each epic below, read its goal and the titles of its beads, and judge whether the beads, once built, add up to the goal: no part of the goal is left with no bead, and no bead serves none of it. Judge too whether the epic still serves the project's North Star, given at the end: its goal names a measure of that North Star ("North Star measure:") and, once met, would move that measure in its direction; an epic that names no measure, or one the North Star does not hold, does not. Answer with a JSON array alone, one object per epic: [{"epic":"<id>","adds_up":true|false,"why":"<one sentence naming the part of the goal with no bead, or the bead that serves none>","serves":true|false,"serves_why":"<one sentence on the measure it moves, or why it moves none>"}].
+`
+
+// vaultLint runs mnemd lint in the vault, when it is a nugbase, and finds one
+// bead while it faults any nug; the vault has no CI, so this is where its
+// drift is caught. It says nothing when there is no vault.
+func vaultLint(ctx context.Context, vault string) (string, []nightFinding) {
+	if vault == "" {
+		return "", nil
+	}
+	if _, err := os.Stat(filepath.Join(vault, ".mnemd")); err != nil {
+		return "", nil
+	}
+	c := exec.CommandContext(ctx, "mnemd", "lint")
+	c.Dir = vault
+	raw, err := c.Output()
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	switch {
+	case err == nil:
+		return "mnemd lint: the vault is clean", nil
+	case len(raw) == 0:
+		return "mnemd lint did not run: " + oneLine(err.Error()), nil
+	}
+	return fmt.Sprintf("mnemd lint: %s in the vault, first %s", plural(len(lines), "finding"), lines[0]),
+		[]nightFinding{{"The vault passes mnemd lint", "mnemd lint, run in " + vault + ", finds:\n\n" + strings.Join(lines, "\n") + "\n\nFix each nug, then run mnemd lint again."}}
+}
