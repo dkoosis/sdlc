@@ -32,7 +32,7 @@ type Health struct {
 	AltitudeMinutes float64       `name:"altitude-minutes" default:"90" help:"The longest test-altitude may run, in minutes: its script runs each test of a package alone, and on sdlc's cmd/sdlc outran 30 minutes under the weekly run's load."`
 	GoReleases      string        `name:"go-releases" default:"https://go.dev/dl/?mode=json" help:"Where the newest stable Go is read, for the weekly stay-current bump."`
 	Tournaments     []string      `name:"tournaments" placeholder:"REPO" help:"Run only the tournament step, in each repo named: read its North Star, keep no reading, and score, go on with or start its tournament while --tournament-dollars covers it (launchd runs it each night, R63). No review, clutter check or bump runs."`
-	Due             bool          `help:"Run the loop check, then start whichever of the nightly tournament step, in the repos --tournaments names, and the weekly run is due: the weekly run after Sunday 22:00, the tournament step after 02:00 each night but Monday's, each once (launchd's one sdlc-health job runs it every 15 min). The first run marks both started and starts neither."`
+	Due             bool          `help:"Run the loop check, pull each repo's beads from its Dolt remote, then start whichever of the nightly tournament step, in the repos --tournaments names, and the weekly run is due: the weekly run after Sunday 22:00, the tournament step after 02:00 each night but Monday's, each once (launchd's one sdlc-health job runs it every 15 min). The first run marks both started and starts neither."`
 	Loops           bool          `help:"Run only the loop check, which stops each loop an agent left waiting on a finished job, in a closed session or repeating a newer loop (launchd runs it every 15 min), and nothing else."`
 	ReadingsTimeout time.Duration `name:"readings-timeout" default:"3m" hidden:"" help:"How long make northstar-readings may run in a repo: sdlc's own took 78s on 2026-11-18."`
 	DayLine         string        `name:"day-line" placeholder:"DATE" help:"Run nothing: on a Monday, print one line for each repo the last run read, for dk's day page: each North Star measure better, worse, same, new or not read since 7 days before, the worst, and the tournament or bet on it. Nothing on another day; with no run in the 8 days before DATE, a line on stderr and exit 1."`
@@ -165,6 +165,13 @@ func (h Health) run(ctx context.Context, out io.Writer) (err error) {
 			err = errors.Join(err, jerr) // so launchd records that the check went blind
 		}
 		if h.Due {
+			var perr error
+			if !h.DryRun { // a pull merges into bd's database
+				perr = h.pullBeads(ctx)
+			}
+			if perr != nil { // a failed pull is a banner line; only an unwritten line is an error here
+				_ = write(out, "beads pull: "+perr.Error()+"\n")
+			}
 			spawn := h.spawn
 			if spawn == nil {
 				spawn = spawnHealth
