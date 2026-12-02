@@ -437,7 +437,7 @@ func (t *tidier) moveMain() error {
 // worktree-agent-*) touched in the last day: no record names a subagent's
 // path, so loto cannot see it. With loto missing, or a check that errors, it
 // keeps the worktree and says why.
-func cleanUp(ctx context.Context, unattended, fetch bool) (removed, unsaved []string, err error) {
+func cleanUp(ctx context.Context, fetch bool) (removed, unsaved []string, err error) {
 	common, err := commonDir(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -465,7 +465,7 @@ func cleanUp(ctx context.Context, unattended, fetch bool) (removed, unsaved []st
 	tidied, unsaved, err := tidy(ctx, filepath.Dir(common), func(b, state string) ([]string, error) {
 		heads, err := command(ctx, "gh", "pr", "list", "--head", b, "--state", state, "--json", "headRefOid", "--jq", ".[].headRefOid")
 		return strings.Fields(heads), err
-	}, unattended || peer != "", func(wt, branch string) bool {
+	}, peer != "", func(wt, branch string) bool {
 		if lerr != nil {
 			if len(held) == 0 {
 				held = append(held, "every unfinished worktree: loto is missing")

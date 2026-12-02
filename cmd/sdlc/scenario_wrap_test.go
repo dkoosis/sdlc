@@ -170,33 +170,27 @@ func TestScenarioWrapNoGitReadsNoEscapes(t *testing.T) {
 	}
 }
 
-// wrap --tidy-only --unattended, as the plugin's mod runs it: while loto
+// wrap --tidy-only: while loto
 // shows another session holding the repo, it removes no unfinished worktree and says so,
 // and still deletes merged branches. It keeps a clean worktree loto check
 // --worktree refuses (a session with no lock is in it). A finished worktree
 // goes while the peer holds the repo, its untracked file saved to
 // refs/wip/<branch>. With no peer, it
 // tidies, a worktree on no branch too, names each lock loto doctor reclaimed,
-// and writes no handoff. Where bd does not track the work, it does nothing.
-func TestScenarioWrapTidyOnlyUnattended(t *testing.T) {
+// and writes no handoff. Its help offers no --unattended: no caller is left.
+func TestScenarioWrapTidyOnlyPeer(t *testing.T) {
 	w := newWorld(t)
 	w.leaveBranches()
 	w.shippedWorktree("peer", "peer")
 	w.git("worktree", "add", "-q", "--detach", w.dir+"/detached", "main")
-	if err := os.Rename(w.work+"/.beads", w.dir+"/beads"); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := w.sdlc("", "wrap", "--tidy-only", "--unattended"); err != nil || got != "" || !strings.Contains(w.git("branch"), "merged") {
-		t.Fatalf("untracked repo: got %v %q, want nothing done", err, got)
-	}
-	if err := os.Rename(w.dir+"/beads", w.work+"/.beads"); err != nil {
-		t.Fatal(err)
+	if got, err := w.sdlc("", "wrap", "--help"); err != nil || !strings.Contains(got, "--tidy-only") || strings.Contains(got, "unattended") {
+		t.Fatalf("wrap --help, want --tidy-only and no --unattended: %v\n%s", err, got)
 	}
 	w.script("loto", `[ "$1" = status ] && echo '✓ target=a.go owner=12df epoch=1 mode=exclusive'
 exit 0`)
 	peer := "removed: no unfinished worktree: loto shows another session holding the repo: target=a.go owner=12df"
 	done := w.finishedWorktree("done")
-	if got, err := w.sdlc("", "wrap", "--tidy-only", "--unattended"); err != nil || !strings.Contains(got, peer) || !strings.Contains(got, "removed: branch merged") {
+	if got, err := w.sdlc("", "wrap", "--tidy-only"); err != nil || !strings.Contains(got, peer) || !strings.Contains(got, "removed: branch merged") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if exists(done) || w.git("show", "refs/wip/done:wip.txt") != "done" {
@@ -208,14 +202,14 @@ exit 0`)
 	w.assertTidied(t)
 	w.script("loto", `[ "$1 $2" = "check --worktree" ] && [ "$3" = "$WORLD/peer" ] && exit 1
 `+fakes["loto"])
-	if got, err := w.sdlc("", "wrap", "--tidy-only", "--unattended"); err != nil || strings.Contains(got, "worktree "+w.dir+"/peer\n") {
+	if got, err := w.sdlc("", "wrap", "--tidy-only"); err != nil || strings.Contains(got, "worktree "+w.dir+"/peer\n") {
 		t.Fatalf("loto check refuses peer: got %v\n%s", err, got)
 	}
 	if _, err := os.Stat(w.dir + "/peer"); err != nil {
 		t.Errorf("wrap removed a worktree loto check refused: %v", err)
 	}
 	w.script("loto", fakes["loto"])
-	got, err := w.sdlc("", "wrap", "--tidy-only", "--unattended")
+	got, err := w.sdlc("", "wrap", "--tidy-only")
 	if err != nil || !strings.Contains(got, "removed: worktree "+w.dir+"/peer") || strings.Contains(got, "handoff") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
