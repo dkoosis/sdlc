@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -196,6 +198,49 @@ func TestScenarioHealthReadingsFailSafe(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(w.dir + "/state/sdlc/health/readings.tsv"); string(got) != earlier {
 		t.Errorf("the ledger is not as it was:\n%s", got)
+	}
+}
+
+// TestScenarioHealthReadingWithNoDataIsNoFailure: a reading with no data yet
+// is named in the weekly line but does not make the job fail; a reading
+// whose source did not answer is read once more, and counts as the job's
+// failure only when it fails again, or the second run fails (sdlc-0ldn).
+func TestScenarioHealthReadingWithNoDataIsNoFailure(t *testing.T) {
+	w, root := readingsWorld(t, map[string]string{
+		"once":   "test -f tried && cat answered || (touch tried; cat timedout)",
+		"always": "cat timedout",
+		"broke":  "test -f tried && exit 2 || (touch tried; cat timedout)",
+	})
+	releases := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(releases.Close)
+	noData := starLine("relapses", "not read: no held bet names a pattern", "down", "") + starLine("improvements held", "not read: no bet settled yet", "up", "")
+	timedOut := starLine("repeat correction rate", "not read: trixi did not answer in 3 s", "down", "") + noData
+	for _, repo := range []string{"once", "always", "broke"} {
+		w.write("projects/dk/"+repo+"/timedout", timedOut)
+	}
+	w.write("projects/dk/once/answered", starLine("repeat correction rate", "0.12", "down", "")+noData)
+	out, err := w.run(w.work, "", sdlcBin, "health", "--root", root, "--go-releases", releases.URL)
+	if err != nil {
+		t.Fatalf("sdlc health: %v\n%s", err, out)
+	}
+	if want := "dk/once: North Star: not read: relapses (no held bet names a pattern), improvements held (no bet settled yet); no reading from 7 days before to compare with yet.\n"; !strings.Contains(out, want) {
+		t.Errorf("the reading that did not answer was not read again, or the no-data readings not named; want %q:\n%s", want, out)
+	}
+	if want := "dk/always: North Star: not read: repeat correction rate (trixi did not answer in 3 s), relapses"; !strings.Contains(out, want) {
+		t.Errorf("a reading that failed twice was not named; want %q:\n%s", want, out)
+	}
+	if want := "dk/broke: North Star: not read: repeat correction rate (trixi did not answer in 3 s), relapses"; !strings.Contains(out, want) {
+		t.Errorf("a retry that failed lost the first run's readings; want %q:\n%s", want, out)
+	}
+	var failed []string // the logged lines the job check counts as the job's failure
+	for _, l := range readLines(w.dir + "/state/sdlc/health/log.tsv") {
+		if len(l) == 3 && slices.ContainsFunc(jobFailMarks, func(m string) bool { return strings.Contains(l[2], m) }) {
+			failed = append(failed, filepath.Base(l[1])+": "+l[2])
+		}
+	}
+	slices.Sort(failed)
+	if len(failed) != 2 || !strings.HasPrefix(failed[0], "always: North Star: not read: repeat correction rate") || !strings.HasPrefix(failed[1], "broke: North Star: not read: repeat correction rate") {
+		t.Errorf("the job's failures are %q, want the two repos whose source failed and was not read again", failed)
 	}
 }
 
