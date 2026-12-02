@@ -15,12 +15,15 @@ import (
 // to 60s for $WORLD/want builders to run, then logs how many run, and ends.
 // One whose title says Dirty changes main.go, one that says
 // Clean ends 2s later; with
-// $WORLD/ask-status it saves what sdlc status says while it runs.
+// $WORLD/ask-status it saves what sdlc status says while it runs, and waits
+// up to 60s more for the others to save theirs: a slow status read must not
+// find a builder already ended.
 func sideBySide() string {
 	return noPlugins + `p=$(cat); id=$(printf %s "$p" | sed -n '1s/^Build bead \([^ ]*\) .*/\1/p')
-mkdir -p "$WORLD/running"; touch "$WORLD/running/$id"
+mkdir -p "$WORLD/running" "$WORLD/asked"; touch "$WORLD/running/$id"
 i=0; while [ "$(ls "$WORLD/running" | wc -l)" -lt "$(cat "$WORLD/want")" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done
-[ -e "$WORLD/ask-status" ] && "` + sdlcBin + `" status > "$WORLD/status-$id" 2>&1
+if [ -e "$WORLD/ask-status" ]; then "` + sdlcBin + `" status > "$WORLD/status-$id" 2>&1; touch "$WORLD/asked/$id"
+  i=0; while [ "$(ls "$WORLD/asked" | wc -l)" -lt "$(cat "$WORLD/want")" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done; fi
 sleep 0.3
 ls "$WORLD/running" | wc -l | tr -d ' ' >> "$WORLD/seen"
 case "$p" in *Dirty*) echo x >> main.go;; *Clean*) sleep 2;; esac
@@ -126,13 +129,14 @@ func TestScenarioSweepStatusBuilders(t *testing.T) {
 	w.write("want", "2")
 	w.write("ask-status", "")
 	w.script("claude", sideBySide())
-	if got, err := w.sdlc("", "sweep"); err != nil {
+	got, err := w.sdlc("", "sweep")
+	if err != nil {
 		t.Fatalf("%v\n%s", err, got)
 	}
 	st, _ := os.ReadFile(w.dir + "/status-" + ids[0])
 	for _, id := range ids {
 		if !strings.Contains(string(st), "building "+id+" Build ") {
-			t.Errorf("sdlc status did not name %s:\n%s", id, st)
+			t.Errorf("sdlc status did not name %s:\n%s\nthe sweep said:\n%s", id, st, got)
 		}
 	}
 	if n := strings.Count(string(st), " min so far"); n != 2 {
