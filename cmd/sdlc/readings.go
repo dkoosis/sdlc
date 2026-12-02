@@ -158,7 +158,9 @@ func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, 
 	}
 	printed, why := h.readingsOf(ctx, dir)
 	if why == "" && failedReading(printed) { // a source that did not answer gets one more try (sdlc-0ldn)
-		printed, why = h.readingsOf(ctx, dir)
+		if again, whyAgain := h.readingsOf(ctx, dir); whyAgain == "" {
+			printed = again
+		} // a second run that fails keeps the first's readings, its failure named
 	}
 	if why != "" {
 		return why, nil, nil, nil
