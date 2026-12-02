@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -146,7 +147,10 @@ func TestScenarioSweepStatusBuilders(t *testing.T) {
 }
 
 // A builder that leaves changes stops new starts; the sweep waits for the
-// one still running and then stops, naming it.
+// one still running and then stops, naming it. The bead whose builder ended
+// clean with no PR is given back, open and unassigned, so bd lets another
+// actor take it without --force (sdlc-tup9); the one that left changes stays
+// held, so the next sweep keeps its work (takeUp).
 func TestScenarioSweepBuilderLeavesChanges(t *testing.T) {
 	w := newWorld(t)
 	ids := w.epics([]string{"Dirty", "Clean", "Later"}, 1, 1, 1)
@@ -161,6 +165,15 @@ func TestScenarioSweepBuilderLeavesChanges(t *testing.T) {
 	}
 	if strings.Contains(got, ids[2]) {
 		t.Errorf("a builder started after one left changes:\n%s", got)
+	}
+	var dirty, clean []bead
+	must(t, json.Unmarshal([]byte(w.bd("show", ids[0], "--json")), &dirty))
+	must(t, json.Unmarshal([]byte(w.bd("show", ids[1], "--json")), &clean))
+	if dirty[0].Status != statusInProgress || !strings.HasPrefix(dirty[0].Assignee, "sweep-") {
+		t.Errorf("the bead left dirty is %s, held by %q; want in_progress, held by the sweep", dirty[0].Status, dirty[0].Assignee)
+	}
+	if clean[0].Status != "open" || clean[0].Assignee != "" {
+		t.Errorf("the bead built clean with no PR is %s, held by %q; want open, held by no one", clean[0].Status, clean[0].Assignee)
 	}
 }
 

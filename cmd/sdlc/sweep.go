@@ -485,6 +485,18 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 	return nil
 }
 
+// unclaim gives b back, open and unassigned, while this sweep still holds
+// it in progress: a builder that ends with no PR leaves the sweep's claim,
+// which bd holds against every other actor until --force (sdlc-tup9). A bead
+// its builder closed, or another actor holds, bd leaves as it is; its
+// refusal, like any other failure, leaves the claim, which claim and pick
+// already treat as free once this sweep has ended.
+func unclaim(ctx context.Context, b bead) {
+	ctx = context.WithoutCancel(ctx) // a sweep stopped by ^C still gives it back
+	_, _ = command(ctx, "bd", "update", b.ID, "--status", "open", "--assignee", "",
+		"--if-assignee", actor(ctx), "--if-status", statusInProgress)
+}
+
 // builderEnd is what came of one builder: what it said, the PR it shipped,
 // whether it did, and whether it left changes in its worktree.
 type builderEnd struct {
@@ -527,7 +539,8 @@ func (s Sweep) runOne(ctx context.Context, out io.Writer, b bead, dir string) bu
 }
 
 // ended takes in what came of one builder: it prints its line, records it,
-// and gives its shipped PRs their step again. When the builder left
+// gives back the bead of one that shipped nothing (unclaim), and gives its
+// shipped PRs their step again. When the builder left
 // changes it prints nothing and returns the line, for the sweep's last.
 func (s Sweep) ended(ctx context.Context, out io.Writer, r builderEnd, tried map[string]bool, shipped map[int]bool, rounds map[int]int) (string, error) {
 	b := r.b
@@ -545,6 +558,9 @@ func (s Sweep) ended(ctx context.Context, out io.Writer, r builderEnd, tried map
 	s.status.built(d)
 	if r.left {
 		return line, nil
+	}
+	if !r.ok && b.Type != typeEpic {
+		unclaim(ctx, b)
 	}
 	if err := write(out, line+"\n"); err != nil {
 		return "", err
