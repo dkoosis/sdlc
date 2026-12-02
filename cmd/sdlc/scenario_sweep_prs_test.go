@@ -4,8 +4,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -819,6 +822,74 @@ func TestScenarioSweepFixRoundStopsWaitingOnCI(t *testing.T) {
 				t.Errorf("the sweep waited %s on CI, want it to move on", took.Round(time.Second))
 			}
 		})
+	}
+}
+
+// A PR's fix builder waits for one of the machine's builder slots, as
+// build's do: it runs once one frees, and with none free by the sweep's
+// end the PR waits for the next pass, not for dk (sdlc-vcgj).
+func TestScenarioSweepFixWaitsForSlot(t *testing.T) {
+	for name, tt := range map[string]struct {
+		free  time.Duration // when one slot frees; 0, never
+		t     string
+		built bool
+		want  string
+	}{
+		"a slot frees":    {free: 3 * time.Second, t: "30s", built: true, want: "#5 feat: x: answering its review\n#5 feat: x: merged\n"},
+		"no slot by then": {t: "3s", want: "#5 feat: x: waiting: all 5 builder slots on this machine are held, by other sweeps or sdlc health, until the sweep's time was up; its next pass answers it\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			w.branch()
+			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+			w.write("gh/pr-view-5", pull(5, ""))
+			w.write("gh/threads", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
+			// only the fix's builder, not the epic's bead's, marks it built
+			w.script("claude", noPlugins+"grep -q /sdlc:findings || exit 0\ntouch \"$WORLD/built\"\necho '{}' > \"$WORLD/gh/threads\"\n")
+			dir := filepath.Join(w.dir, "state", "sdlc", "builders")
+			must(t, os.MkdirAll(dir, 0o755))
+			var held []*os.File
+			for k := 1; k <= machineBuilders; k++ {
+				f, err := os.OpenFile(filepath.Join(dir, "slot-"+strconv.Itoa(k)+".lock"), os.O_CREATE|os.O_RDWR, 0o644)
+				must(t, err)
+				must(t, syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB))
+				held = append(held, f)
+			}
+			t.Cleanup(func() {
+				for _, f := range held {
+					_ = f.Close()
+				}
+			})
+			if tt.free > 0 {
+				time.AfterFunc(tt.free, func() { _ = held[0].Close() })
+			}
+			got, _ := w.sdlc("", "sweep", "-t", tt.t)
+			if !strings.HasPrefix(got+"\n", tt.want) || strings.Contains(got, "left for dk") {
+				t.Errorf("got\n%s\nwant it to begin\n%s", got, tt.want)
+			}
+			if _, err := os.Stat(w.dir + "/built"); (err == nil) != tt.built {
+				t.Errorf("the fix builder ran: %v, want %v", err == nil, tt.built)
+			}
+		})
+	}
+}
+
+// A fix waiting for a slot holds up no other PR's step: the PRs after it
+// in the pass are stepped first (sdlc-vcgj).
+func TestScenarioSweepFixWaitsAfterOtherPRs(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch()
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false},{"number":6,"isDraft":false}]`)
+	w.write("gh/pr-view-5", strings.Replace(pull(5, ""), "SUCCESS", "FAILURE", 1))
+	w.write("gh/pr-view-6", pull(6, ""))
+	w.script("claude", noPlugins+"cat > /dev/null\n")
+	holdSlots(t, w, machineBuilders)
+	got, _ := w.sdlc("", "sweep", "-t", "3s")
+	merged, waiting := strings.Index(got, "#6 feat: x: merged"), strings.Index(got, "#5 feat: x: waiting: all 5 builder slots")
+	if merged < 0 || waiting < merged {
+		t.Errorf("want #6 merged, then #5 waiting for a slot:\n%s", got)
 	}
 }
 

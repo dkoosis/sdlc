@@ -64,6 +64,7 @@ type Sweep struct {
 	reserved bool      // a running builder's copy: its cap is among those overTotal counts
 	busy     bool      // builders still run: a newer sdlc waits to take over (handOn)
 	triage   bool      // a triage run's builder (builder)
+	noWait   bool      // a PR pass's first round: a fix with no slot free is put off, not waited for
 	vault    string    // where the project's terms are read (--vault)
 	end      time.Time // when it stops starting beads
 	full     float64   // the longest this sweep can give a builder; build gives less near end
@@ -175,6 +176,10 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 	}
 	slices.Sort(nums)
 	bench := benched(time.Now())
+	// a fix with no builder slot free waits for one only once every other
+	// PR has had its step, so one busy machine holds up no merge (sdlc-vcgj)
+	first, later := s, []int{}
+	first.noWait = true
 	for _, n := range nums {
 		if only != nil && !only[n] {
 			continue
@@ -182,14 +187,40 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 		if err := s.handOn(); err != nil {
 			return err
 		}
-		line, d := s.sweepPR(ctx, out, strconv.Itoa(n), bench, rounds)
-		if err := write(out, line+"\n"); err != nil {
+		line, d := first.sweepPR(ctx, out, strconv.Itoa(n), bench, rounds)
+		if d.Outcome == putOff {
+			later = append(later, n)
+			continue
+		}
+		if err := s.sweptPR(out, line, d); err != nil {
 			return err
 		}
-		s.status.done(d)
-		if d.Why == "stopped: "+errLeft.Error() {
-			return errLeft
+	}
+	for _, n := range later {
+		if err := s.handOn(); err != nil {
+			return err
 		}
+		line, d := s.sweepPR(ctx, out, strconv.Itoa(n), bench, rounds)
+		if err := s.sweptPR(out, line, d); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// putOff is the outcome of a PR whose fix found no builder slot free in a
+// PR pass's first round; it is not printed, and the pass comes back to it.
+const putOff = "put off"
+
+// sweptPR prints a PR's line and records it; errLeft once its builder left
+// changes.
+func (s Sweep) sweptPR(out io.Writer, line string, d item) error {
+	if err := write(out, line+"\n"); err != nil {
+		return err
+	}
+	s.status.done(d)
+	if d.Why == "stopped: "+errLeft.Error() {
+		return errLeft
 	}
 	return nil
 }
@@ -489,8 +520,12 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		sw := s
 		sw.reserved = true // its cap is counted among those running
 		go func() {
-			defer func() { _ = slot.Close(); _ = held.Close() }()
-			ended <- sw.runOne(ctx, out, b, dir)
+			defer func() { _ = held.Close() }()
+			r := sw.runOne(ctx, out, b, dir)
+			// its slot frees before it waits to be heard, as its PR's fix
+			// may wait for one
+			_ = slot.Close()
+			ended <- r
 		}()
 	}
 	if halt != nil {
@@ -751,9 +786,11 @@ func (s Sweep) stop(out io.Writer, head, why string) error {
 }
 
 // fix runs the builder on p's branch, in its worktree, to take fixPrompt's
-// task, and waits for CI on what was pushed. It returns why it could not;
-// errLeft's text when the builder left changes.
-func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
+// task, and waits for CI on what was pushed; it prints doing once the
+// builder has its slot. It returns why it could not; errLeft's text when
+// the builder left changes, and errNoSlot's when no slot was free (s.noWait)
+// or none freed by the sweep's end.
+func (s Sweep) fix(ctx context.Context, out io.Writer, p pr, doing string) string {
 	n := strconv.Itoa(p.Number)
 	// the lock is the one build takes for this branch's worktree, so two
 	// sweeps never run builders on one PR at once
@@ -762,11 +799,23 @@ func (s Sweep) fix(ctx context.Context, out io.Writer, p pr) string {
 		return "another sweep is working on its branch"
 	}
 	defer func() { _ = held.Close() }()
-	slot, err := takeSlot() // a fix's builder is one of the machine's
-	if err != nil {
+	// a fix's builder is one of the machine's, and waits for one as build's
+	// do, unless its pass has other PRs to step first
+	var slot *os.File
+	if s.noWait {
+		slot, err = takeSlot()
+	} else {
+		slot, err = s.awaitSlot(ctx)
+	}
+	if errors.Is(err, errNoSlot) {
+		return errNoSlot.Error()
+	} else if err != nil {
 		return "not started: " + err.Error()
 	}
 	defer func() { _ = slot.Close() }()
+	if err := write(out, doing); err != nil {
+		return err.Error()
+	}
 	// a worktree a sweep made, as a builder that shipped the branch left it,
 	// is used again; one any other session made is left to it
 	dir, err := checkedOut(ctx, p.Branch)
@@ -1076,11 +1125,12 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			rounds[p.Number]-- // one more round
 		default:
 			doing, _ := fixPrompt(p)
-			if err := write(out, head+doing+"\n"); err != nil {
-				return said("failed", err.Error())
-			}
-			if fail := s.fix(ctx, out, p); fail == errLeft.Error() {
+			if fail := s.fix(ctx, out, p, head+doing+"\n"); fail == errLeft.Error() {
 				return said("left", "stopped: "+fail)
+			} else if fail == errNoSlot.Error() && s.noWait {
+				return said(putOff, fail)
+			} else if fail == errNoSlot.Error() { // not dk's call (sdlc-vcgj)
+				return said("waiting", "waiting: "+fail+", until the sweep's time was up; its next pass answers it")
 			} else if fail != "" {
 				return said("left", "left for dk: "+fail)
 			}
