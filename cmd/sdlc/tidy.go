@@ -335,8 +335,10 @@ func (t *tidier) branches() error {
 			if err := t.delete(name); err != nil {
 				return err
 			}
-		} else if n != "0" && !slices.Contains(t.ahead, name) {
-			t.kept = append(t.kept, fmt.Sprintf("branch %s: %s commits not on GitHub", name, n))
+		} else if n != "0" {
+			if !slices.Contains(t.ahead, name) {
+				t.kept = append(t.kept, fmt.Sprintf("branch %s: %s commits not on GitHub", name, n))
+			}
 			t.mainUnpushed = t.mainUnpushed || name == branchMain
 		}
 	}

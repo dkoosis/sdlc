@@ -107,6 +107,19 @@ func TestTidy(t *testing.T) {
 		t.Errorf("the worktree with commits not on GitHub was removed: %v", err)
 	}
 
+	// main checked out in a kept worktree, with a commit not on GitHub:
+	// tidy keeps it there and does not try to move main.
+	git(work, "switch", "-q", "-c", "elsewhere")
+	git(work, "worktree", "add", "-q", root+"/m", "main")
+	if err := os.WriteFile(root+"/m/x", []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(root+"/m", "add", "x")
+	git(root+"/m", "commit", "-q", "-m", "x")
+	if _, unsaved, err = tidy(ctx, work, func(string, string) ([]string, error) { return nil, nil }, false, nil, true, nil); err != nil || !strings.Contains(strings.Join(unsaved, "\n"), "worktree "+root+"/m: branch main has 1 commits") {
+		t.Errorf("main ahead in a worktree: unsaved %q, err %v", unsaved, err)
+	}
+
 	// With no remote, tidy keeps nothing back.
 	git(work, "remote", "remove", "origin")
 	removed, unsaved, err = tidy(ctx, work, func(string, string) ([]string, error) { return nil, nil }, false, nil, true, nil)
