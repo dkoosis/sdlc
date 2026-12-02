@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// --outcomes --readings, which make northstar-readings runs, prints nine
+// --outcomes --readings, which make northstar-readings runs, prints six
 // lines of seven tab-separated fields, one a North Star reading, rework's
 // and cost's naming their test bench in the seventh, deployment frequency's
 // a flat guardrail with none:
@@ -40,19 +40,19 @@ func TestNorthstarReadings(t *testing.T) {
 			}
 			lines = append(lines, f)
 		}
-		if len(lines) != 9 {
-			t.Fatalf("want nine lines:\n%s", out)
+		if len(lines) != 6 {
+			t.Fatalf("want six lines, size not among them:\n%s", out)
 		}
 		return lines
 	}
-	directions := []string{"flat", "down", "down", "down", "down", "down", "flat", "flat", "flat"}
+	directions := []string{"flat", "down", "down", "down", "down", "down"}
 
 	t.Run("read", func(t *testing.T) { readAll(t, readings, directions, "") })
 	t.Run("read in a worktree's sessions", func(t *testing.T) { readAll(t, readings, directions, "/.claude/worktrees/b") })
 	t.Run("no data", func(t *testing.T) {
 		for i, f := range readings(newWorld(t)) { // each reader has no data, and says why
 			why := map[int]string{0: "no PR merged to main in the last 30 days", 1: "no PR merged to main in the last 30 days", 2: "no session time in the last 30 days", 3: "no reply of dk's in the last 30 days", 4: "no session time in the last 30 days", 5: "no merged PR"}[i]
-			if f[2] != directions[i] || i < 6 && f[1] != "not read: "+why || i >= 6 && !strings.HasPrefix(f[1], "not read: ") {
+			if f[2] != directions[i] || f[1] != "not read: "+why {
 				t.Errorf("with no data, %q: want not read: %s, direction %s", f, why, directions[i])
 			}
 		}
@@ -65,11 +65,6 @@ func TestNorthstarReadings(t *testing.T) {
 func readAll(t *testing.T, readings func(*world) [][]string, directions []string, worktree string) {
 	t.Helper()
 	w := newWorld(t)
-	w.write("work/SPEC.md", "**R1.** It MUST do a.\n")
-	w.write("work/cmd/sdlc/a.go", "package a\n\nfunc A() {}\n")
-	w.write("work/skills/x/SKILL.md", "# x\n")
-	w.git("add", "-A")
-	w.git("commit", "-q", "-m", "size")
 	w.bd("close", w.bd("create", "A", "--silent"))
 	time.Sleep(time.Second) // a read in the second of the close missed the bead: bd keeps closed_at to the second
 	at := func(m int) string {
@@ -86,7 +81,7 @@ func readAll(t *testing.T, readings func(*world) [][]string, directions []string
 	if err != nil {
 		t.Fatalf("--outcomes: %v\n%s", err, out)
 	}
-	figure := []string{"(%s a week) in the last 30 days", ", %s hours from first commit to merge, the median of 2", ", %s of dk's minutes a closed bead", "(%s%%) in the last 30 days", "$%s a closed bead", "of the last 2 (%s%%)", "size: %s lines of Go code (", ", %s words of SPEC.md", ", %s skills ("}
+	figure := []string{"(%s a week) in the last 30 days", ", %s hours from first commit to merge, the median of 2", ", %s of dk's minutes a closed bead", "(%s%%) in the last 30 days", "$%s a closed bead", "of the last 2 (%s%%)"}
 	read := readings(w)
 	if read[1][1] != "1.5" || read[2][1] != "10.0" { // the median of 3 hours and none; one gap of 25 minutes, capped at 10
 		t.Errorf("lead time %q and dk's minutes %q, want 1.5 and 10.0", read[1][1], read[2][1])

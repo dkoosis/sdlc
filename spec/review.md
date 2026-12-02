@@ -78,10 +78,6 @@ So that: "cost" and "deployment frequency": a PR pays each full run and each pro
 
 Check: `TestBuildPrompt` and `TestFixPromptFitsTheWait` find only targeted tests in what builders are told; `TestScenariosRunDailyNotOnPRs`: `.github/workflows/check.yml` runs `make audit` on `schedule` and `workflow_dispatch` only and cancels a run a newer one of the same event and ref replaces, and a failed daily run makes "fix main" the banner's next step until the next push run finishes; `TestScenarioShipProvesInAScratchCopy` and `TestScenarioShipRedBeforeGreen` for a later push; `TestScenarioShipLintsBeforeCommit` for the lint before the commit; `TestCheckPrompt` for the epic check.
 
-**R42.** `sdlc --outcomes` MUST print sdlc's size: the non-test and the test lines of Go code under `cmd/sdlc/`, comments and blank lines not counted, SPEC.md's numbered requirements and words, and the skills, each beside its value at the last commit on main 30 days old, read from git. The count MUST NOT stop or hold any work (epic sdlc-ygyx) (source: dk: b9c3e5511802).
-
-So that: "size": a growing count is a rough sign that the code may have stopped being straightforward and well organized, so someone looks at the code; the count stops nothing by itself.
-
 **R43.** `sdlc --outcomes` MUST print, for the last 30 days of the repo's Claude Code sessions dk was in, how many of dk's replies only confirmed the recommendation before them, outside a charter or triage, and the share of his replies they are. A reply is a turn he typed or an AskUserQuestion answer; a recommendation is that call, or assistant text since his last turn that ends in ? or says it recommends. A transcript it cannot read is skipped and counted, never guessed at; with no reply readable in 30 days the line says no data (epic sdlc-ygyx). Its earlier value is R71's.
 
 So that: "dk's attention": the asks that only confirmed a recommendation are counted, so they can be cut.

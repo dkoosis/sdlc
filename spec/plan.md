@@ -14,7 +14,7 @@ Check: `bd list --label needs-dk`; `TestNext` has the engine name the question a
 
 **R19.** An epic's body MUST hold its goal, its North Star measure and the SPEC.md requirements it adds or changes, numbered and worded as SPEC.md will read. When the epic closes, those requirements MUST be opened as a PR to SPEC.md.
 
-So that: "size": SPEC.md stays true to what shipped, one PR an epic.
+So that: "dk's attention": SPEC.md stays true to what shipped, one PR an epic, so dk reads what is.
 
 Check: `TestNext` has the engine name the PR as part of closing an epic; `TestSkillsWriteTerseBeads` finds the `## Requirements` section in the epic template.
 
@@ -38,7 +38,7 @@ So that: "rework": a model that did not write the title catches one that names a
 - A diff ship cannot read refuses nothing and says so; a project with no terms folder is not checked.
 - An agent MAY make a term, tagged `proposed`, and use it at once; dk endorses it by removing the tag.
 
-So that: "size": each word means one thing and lives in one place.
+So that: "dk's attention": each word means one thing and lives in one place.
 
 **R23.** A task bead's body MUST be written for Claude: its goal, the North Star measure it moves, what it does not cover, and the facts the repo does not state, as fields and bullets, not paragraphs. Each acceptance criterion MUST be one plain sentence naming what a builder will see when it holds; why the work matters is said once, in the Goal and its North Star measure, not in each criterion.
 
