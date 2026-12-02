@@ -16,7 +16,9 @@ import (
 // The sweep's watch, run from skills/sweep/SKILL.md's own sh block, passes
 // Bruce only the milestones, and a status line each interval: "running" while
 // the output file grows, "printed nothing" when it has not (sdlc-jftv). The
-// interval is cut from 30 minutes to 2 seconds.
+// interval is cut from 30 minutes to 2 seconds. Two builders run side by
+// side and the later one stops first, so the status line names the earlier,
+// which still runs (sdlc-oe6u).
 func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
 	skill := readRepoFile(t, "skills/sweep/SKILL.md")
 	block := blockOf(skill)
@@ -25,6 +27,7 @@ func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
 	}
 	recorded, err := os.ReadFile(filepath.Join("testdata", "sweep-output.txt"))
 	must(t, err)
+	recorded = append(recorded, []byte(twoBuilders)...)
 	p := filepath.Join(t.TempDir(), "out")
 	must(t, os.WriteFile(p, recorded, 0o644))
 	block = strings.Replace(strings.Replace(block, "<path>", p, 1), "i=1800", "i=2", 1)
@@ -71,14 +74,17 @@ func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
 		"#1035 feat: mnemd's watch no longer fires the 15 intentions it fired most: merged",
 		"mn-3ss2.3 mnemd's hooks show each nug by the claim it makes: building, limit 1h17m33s",
 		"mn-3ss2.3 mnemd's hooks show each nug by the claim it makes: opus: shipped as #1036 (19m32s, $1.84)",
+		"mn-0dzi A merged change to mnemd's Go binaries is installed on the Mac within the hour: building, limit 1h30m0s",
+		"mn-pddk The garden tending loop moves its measure in a week, or is cut: building, limit 1h30m0s",
+		"mn-pddk The garden tending loop moves its measure in a week, or is cut: opus: no PR opened, see mn-pddk.log (1m45s, $0.59)",
 	}
 	for i, w := range want {
 		if got := next(); got != w {
 			t.Fatalf("milestone %d is %q, want %q", i+1, got, w)
 		}
 	}
-	running := regexp.MustCompile(`^sweep running [0-9]+m, at [0-9]{2}:[0-9]{2}: building mn-3ss2\.3; it last printed [0-9]+m ago\.$`)
-	silent := regexp.MustCompile(`^sweep has printed nothing for [0-9]+m, at [0-9]{2}:[0-9]{2}, while building mn-3ss2\.3: check the Mac is awake and the sweep is running; if both are, wait for the next report\.$`)
+	running := regexp.MustCompile(`^sweep running [0-9]+m, at [0-9]{2}:[0-9]{2}: building mn-0dzi; it last printed [0-9]+m ago\.$`)
+	silent := regexp.MustCompile(`^sweep has printed nothing for [0-9]+m, at [0-9]{2}:[0-9]{2}, while building mn-0dzi: check the Mac is awake and the sweep is running; if both are, wait for the next report\.$`)
 	// The file grew in the first interval.
 	if l := next(); !running.MatchString(l) {
 		t.Fatalf("the first status line is %q, want the running line", l)
@@ -149,6 +155,15 @@ func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
 		t.Fatalf("the re-armed watch first printed %q (%v), want the running line", first, err)
 	}
 }
+
+// twoBuilders is two builders run side by side: mn-pddk starts after
+// mn-0dzi and stops first, without a PR, while mn-0dzi still builds.
+const twoBuilders = `mn-0dzi A merged change to mnemd's Go binaries is installed on the Mac within the hour: building, limit 1h30m0s
+mn-pddk The garden tending loop moves its measure in a week, or is cut: building, limit 1h30m0s
+  Reading the bead.
+mn-pddk The garden tending loop moves its measure in a week, or is cut: opus: no PR opened, see mn-pddk.log (1m45s, $0.59)
+  Writing the test.
+`
 
 func blockOf(skill string) string {
 	_, block, _ := strings.Cut(skill, "```sh\n")
