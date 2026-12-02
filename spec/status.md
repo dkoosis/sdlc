@@ -27,7 +27,6 @@ So that: "cost": a month-on-month comparison reads the month that was, not the f
 - rework: DORA's deployment rework rate, the share of the last 50 merged PRs reworked (R30, R36).
 - dk's attention: dk's minutes per closed bead, read from Claude Code transcripts of sessions he was in: for each reply of his, the time since Claude's last reply before it, or since his own reply after that, so a wait counts once, at most 10 minutes, as a reply read on return from a break still costs a read; agent time is cost, not this. The reading is the mean; `--outcomes` also prints its p90 over the beads closed, each session's minutes split evenly among the beads closed while it ran, and names the three beads of the last 7 days that took the most. And the share of his replies that only confirmed a recommendation.
 - cost: list-price dollars per closed bead: tokens priced at the API's list rates, not dk's subscription bill, so it tracks effort and costly against cheap model use.
-- size: engine lines, SPEC words and skills, a guardrail held flat.
 
 DORA's failed deployment recovery time is not read: a bad merge here is fixed by the next bead, and rework counts it.
 

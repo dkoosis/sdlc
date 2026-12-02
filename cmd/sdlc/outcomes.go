@@ -91,10 +91,10 @@ func outcomes(ctx context.Context, readings bool) (string, error) {
 		return "", err
 	}
 	delivery := deliveryMeasure(ms, earlier, now)
-	value, asks, size := valueMeasure(ss, closed, earlier, now), asksMeasure(ss, earlier, now), sizeMeasure(ctx, now)
+	value, asks := valueMeasure(ss, closed, earlier, now), asksMeasure(ss, earlier, now)
 	if readings {
 		vs := value.unread()
-		rs := slices.Concat(delivery.unread(), vs[:1], asks.unread(), []starReading{vs[1], reworkReading(prs, rework)}, size.unread())
+		rs := slices.Concat(delivery.unread(), vs[:1], asks.unread(), []starReading{vs[1], reworkReading(prs, rework)})
 		return readingLines(now.Format(time.DateOnly), rs...), nil
 	}
 	b.WriteString(starLines(
@@ -102,7 +102,6 @@ func outcomes(ctx context.Context, readings bool) (string, error) {
 		value,
 		reworkMeasure(recent, reworked(recent, undone, es), now),
 		asks,
-		size,
 	))
 	b.WriteString(costliest(ss, closed, now))
 	return b.String(), nil

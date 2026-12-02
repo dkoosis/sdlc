@@ -7,7 +7,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -615,86 +614,3 @@ func guardrail(ms []merge, now time.Time) []string {
 // hotspotPRs is the fewest merged PRs one file must be in to be a hotspot:
 // in a quiet month, 2 of 5 is no pile-up.
 const hotspotPRs = 8
-
-// sizeMeasure is the system's size at HEAD, each count beside its value at
-// the last commit on main 30 days before now or older (size), from git alone.
-func sizeMeasure(ctx context.Context, now time.Time) measure {
-	m := measure{name: "size", readings: [3]starReading{
-		{name: "size: engine lines", direction: dirFlat, source: "git"},
-		{name: "size: SPEC words", direction: dirFlat, source: "git"},
-		{name: "size: skills", direction: dirFlat, source: "git"},
-	}}
-	at, err := size(ctx, "HEAD")
-	if err != nil {
-		m.none = err.Error()
-		return m
-	}
-	rev, err := command(ctx, "git", "rev-list", "-1", "--first-parent", "--before="+now.AddDate(0, 0, -30).Format(time.RFC3339), branchMain)
-	if err != nil {
-		m.none = err.Error()
-		return m
-	}
-	var then [5]int
-	if rev != "" {
-		if then, err = size(ctx, rev); err != nil {
-			m.none = err.Error()
-			return m
-		}
-	}
-	names := []string{"lines of Go code", "lines of test Go code", "requirements", "words of SPEC.md", "skills"}
-	parts := make([]string, len(names))
-	for i, name := range names {
-		old := "none 30 days ago"
-		if rev != "" {
-			old = fmt.Sprintf("%d 30 days ago", then[i])
-		}
-		parts[i] = fmt.Sprintf("%d %s (%s)", at[i], name, old)
-	}
-	m.now = strings.Join(parts, ", ")
-	for i, n := range []int{at[0], at[3], at[4]} {
-		m.readings[i].value = strconv.Itoa(n)
-	}
-	return m
-}
-
-// size is the system's size at rev: the lines of non-test and of test Go code
-// in cmd/sdlc/, neither blank nor starting with //, the spec's numbered requirements and words (SPEC.md and the
-// requirements files under spec/), and the skills,
-// each a directory under skills/.
-func size(ctx context.Context, rev string) ([5]int, error) {
-	var n [5]int
-	for i, paths := range [][]string{{"cmd/sdlc/*.go", ":!cmd/sdlc/*_test.go"}, {"cmd/sdlc/*_test.go"}} {
-		counts, err := command(ctx, "git", append([]string{"grep", "-c", "-v", "-E", `^[[:space:]]*(//|$)`, rev, "--"}, paths...)...)
-		if err != nil && !strings.Contains(err.Error(), "exit status 1") { //nolint:gocritic // git grep exits 1 for no line of Go code; the error has no type to test
-			return n, err
-		}
-		for line := range strings.Lines(counts) {
-			c, _ := strconv.Atoi(strings.TrimSpace(line[strings.LastIndex(line, ":")+1:]))
-			n[i] += c
-		}
-	}
-	files, err := command(ctx, "git", "ls-tree", "--name-only", rev, "spec/")
-	if err != nil {
-		return n, err
-	}
-	blobs := []string{"show", rev + ":SPEC.md"}
-	for f := range strings.FieldsSeq(files) {
-		if strings.HasSuffix(f, ".md") {
-			blobs = append(blobs, rev+":"+f)
-		}
-	}
-	spec, err := command(ctx, "git", blobs...)
-	if err != nil {
-		return n, err
-	}
-	skills, err := command(ctx, "git", "ls-tree", "-d", "--name-only", rev, "skills/")
-	if err != nil {
-		return n, err
-	}
-	n[2], n[3], n[4] = len(requirement.FindAllString(spec, -1)), len(strings.Fields(spec)), len(strings.Fields(skills))
-	return n, nil
-}
-
-// requirement finds a numbered requirement in the spec: "**R12.**" at the
-// start of a line.
-var requirement = regexp.MustCompile(`(?m)^\*\*R\d+\.\*\*`)
