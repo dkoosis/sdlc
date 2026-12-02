@@ -240,6 +240,85 @@ func (r Review) laterRead() string {
 	return b.String()
 }
 
+// fixesSince and fixesCap bound what priorFixes reads: fix: commits from
+// the last 90 days, on at most this many hunks, as each costs a git log -L.
+const (
+	fixesSince = "90 days ago"
+	fixesCap   = 40
+)
+
+// diffHunk finds a hunk's header in a -U0 diff: its old start and count.
+var diffHunk = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+`)
+
+// priorFixes is what the reviewer is told of the earlier fixes to the lines
+// the diff changes: for each hunk of HEAD against base, read at their merge
+// base, the commits since fixesSince whose subject starts fix: that touched
+// those lines (git log -L), with the charge to check the diff neither undoes
+// nor repeats them; "" when no hunk has one, or git cannot say. A hunk that
+// only adds lines is read at the line before it. Code that was fixed before
+// is where the next bug lands (sdlc-5kht.4).
+func priorFixes(ctx context.Context, dir, base string) string {
+	at, err := commandIn(ctx, dir, "git", "merge-base", base, "HEAD")
+	if err != nil {
+		return ""
+	}
+	diff, err := commandIn(ctx, dir, "git", "diff", "-U0", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", at, "HEAD")
+	if err != nil {
+		return ""
+	}
+	type span struct {
+		path       string
+		start, end int
+	}
+	var spans []span
+	path := ""
+	for line := range strings.Lines(diff) {
+		line = strings.TrimRight(line, "\n")
+		if p, ok := strings.CutPrefix(line, "--- "); ok {
+			path, _ = strings.CutPrefix(p, "a/") // /dev/null, a new file, and a quoted path stay unread
+			if path == p {
+				path = ""
+			}
+			continue
+		}
+		m := diffHunk.FindStringSubmatch(line)
+		if m == nil || path == "" {
+			continue
+		}
+		start, _ := strconv.Atoi(m[1])
+		n := 1
+		if m[2] != "" {
+			n, _ = strconv.Atoi(m[2])
+		}
+		start = max(start, 1)
+		spans = append(spans, span{path, start, start + max(n, 1) - 1})
+	}
+	spans = spans[:min(len(spans), fixesCap)]
+	said := make([]string, len(spans))
+	_ = inParallel(len(spans), func(i int) error {
+		s := spans[i]
+		log, _ := commandIn(ctx, dir, "git", "log", "--no-patch", "--since="+fixesSince, "--format=%h %s",
+			"-L", fmt.Sprintf("%d,%d:%s", s.start, s.end, s.path), at) // a hunk git cannot read names no fix
+		var fixes []string
+		for l := range strings.Lines(log) {
+			hash, subject, _ := strings.Cut(strings.TrimSpace(l), " ")
+			if strings.HasPrefix(subject, "fix:") {
+				fixes = append(fixes, hash+" "+subject)
+			}
+		}
+		if len(fixes) > 0 {
+			said[i] = fmt.Sprintf("- %s:%d-%d: %s\n", s.path, s.start, s.end, strings.Join(fixes, "; "))
+		}
+		return nil
+	})
+	list := strings.Join(said, "")
+	if list == "" {
+		return ""
+	}
+	return "Earlier fixes to the lines this diff changes, each hunk's lines at the base, with the fix: commits since " + fixesSince +
+		" that touched them. Code that was fixed before is where the next bug lands: read each fix (git show), and check the diff neither undoes it nor repeats its mistake on the edge it guarded:\n" + list
+}
+
 // reading is what a review found, on which model, and what it cost.
 type reading struct {
 	findings []finding
@@ -381,6 +460,7 @@ func (r Review) prompt(ctx context.Context) (string, error) {
 	}
 	prompt += "\n" + termsPrompt(projectTerms(ctx, r.vault))
 	prompt += r.laterRead()
+	prompt += priorFixes(ctx, r.dir, r.Base)
 	if r.scratch != "" {
 		prompt += proofSaid(r.scratch)
 	}

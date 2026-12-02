@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -102,5 +103,46 @@ cat "$WORLD/answer"`)
 	}
 	if prompt, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(prompt), "The base is HEAD~1.") {
 		t.Errorf("--base did not reach the prompt:\n%s", prompt)
+	}
+	if prompt, _ := os.ReadFile(w.dir + "/prompt"); strings.Contains(string(prompt), "Earlier fixes") {
+		t.Errorf("a new file has no earlier fixes, but the prompt lists some:\n%s", prompt)
+	}
+
+	// the reviewer is told each fix: commit on the base that touched the lines
+	// a hunk changes, and no other commit, nor a fix to lines it leaves alone
+	w.git("switch", "-q", "main")
+	lines := func(l3, l40 string) string {
+		ls := make([]string, 40)
+		for i := range ls {
+			ls[i] = "// line " + strconv.Itoa(i+1)
+		}
+		ls[2], ls[39] = l3, l40
+		return "package main\n" + strings.Join(ls, "\n") + "\n"
+	}
+	w.write("work/cmd/fixed.go", lines("// a", "// far"))
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "feat: add fixed.go")
+	w.write("work/cmd/fixed.go", lines("// a guarded", "// far"))
+	w.git("commit", "-q", "-am", "fix: guard the empty list")
+	w.write("work/cmd/fixed.go", lines("// a guarded again", "// far fixed"))
+	w.git("commit", "-q", "-am", "refactor: rename a")
+	w.write("work/cmd/fixed.go", lines("// a guarded again", "// far fixed twice"))
+	w.git("commit", "-q", "-am", "fix: far away")
+	w.git("switch", "-q", "-c", "feat-fixed", "main")
+	w.write("work/cmd/fixed.go", lines("// a unguarded", "// far fixed twice"))
+	w.write("work/cmd/new.go", "package main\n"+strings.Repeat("//\n", large)) // big enough to be read
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "feat: touch a fixed line")
+	if got, err := w.sdlc("", "review"); err != nil {
+		t.Errorf("review on a fixed line: got %v\n%s", err, got)
+	}
+	prompt, _ := os.ReadFile(w.dir + "/prompt")
+	if !regexp.MustCompile(`(?m)^- cmd/fixed.go:4-4: [0-9a-f]+ fix: guard the empty list$`).Match(prompt) || !strings.Contains(string(prompt), "neither undoes it nor repeats") {
+		t.Errorf("the prompt lacks the earlier fix to the line the diff changes:\n%s", prompt)
+	}
+	for _, not := range []string{"refactor: rename a", "fix: far away", "feat: add fixed.go"} {
+		if strings.Contains(string(prompt), not) {
+			t.Errorf("the prompt lists %q, which is no fix to a changed line", not)
+		}
 	}
 }
