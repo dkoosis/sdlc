@@ -1458,7 +1458,11 @@ func watchChecks(ctx context.Context, n string) (none bool) {
 		if err != nil && !strings.Contains(err.Error(), "no checks reported") {
 			return false // the read after says what CI said
 		}
-		checks = slices.DeleteFunc(checks, func(c checkRun) bool { return strings.HasPrefix(c.Name, "sdlc/") })
+		// sdlc's own statuses and a bot's skipped check say nothing of CI: a
+		// bot posts its skip seconds after a head moves, before CI shows
+		checks = slices.DeleteFunc(checks, func(c checkRun) bool {
+			return strings.HasPrefix(c.Name, "sdlc/") || c.Bucket == "skipping"
+		})
 		switch {
 		case len(checks) == 0 && time.Now().After(stop):
 			return true

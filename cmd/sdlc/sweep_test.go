@@ -142,6 +142,18 @@ func TestWatchChecksOutlastsChecksWait(t *testing.T) {
 	}
 }
 
+// A bot's skipped check, posted before CI shows on a new head, does not end
+// the watch: GitHub would refuse the merge while CI has not run.
+func TestWatchChecksWaitsPastSkipped(t *testing.T) {
+	dir := t.TempDir()
+	fakeBins(t, dir, map[string]string{"gh": "if [ -e " + dir + "/asked ]; then touch " + dir + "/done; echo '[{\"name\":\"check\",\"bucket\":\"pass\"}]'; else touch " + dir + "/asked; echo '[{\"name\":\"CodeRabbit\",\"bucket\":\"skipping\"}]'; fi\n"})
+	shorten(t, &checksWait, 5*time.Second)
+	watchChecks(t.Context(), "5")
+	if !exists(dir + "/done") {
+		t.Error("the watch ended on a skipped check before CI showed")
+	}
+}
+
 // A sweep's CI wait ends by --replay, or by -t's end when that comes first;
 // -t 0 has no end, so --replay alone bounds it (sdlc-1w03).
 func TestCILimit(t *testing.T) {
