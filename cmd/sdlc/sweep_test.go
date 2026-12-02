@@ -187,7 +187,7 @@ func TestFixLeavesHeldWorktree(t *testing.T) {
 	held, err := lock("worktree-feat", syscall.LOCK_EX|syscall.LOCK_NB)
 	must(t, err)
 	defer func() { _ = held.Close() }()
-	if got := (Sweep{}).fix(t.Context(), io.Discard, pr{Number: 5, Branch: "feat"}); got != "another sweep is working on its branch" {
+	if got := (Sweep{}).fix(t.Context(), io.Discard, pr{Number: 5, Branch: "feat"}, ""); got != "another sweep is working on its branch" {
 		t.Errorf("fix got %q", got)
 	}
 }
