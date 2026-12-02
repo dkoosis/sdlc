@@ -25,17 +25,6 @@ type Wrap struct {
 // emptyTree is git's empty tree, the base when no commit predates the session.
 const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
-// gate is what wrap shows of a session.
-type gate struct {
-	lint    string
-	changes string // each change, by group, for the session to judge
-}
-
-// render lays the gate out one fact per line.
-func (g gate) render() string {
-	return "bd lint: " + g.lint + "\n" + g.changes
-}
-
 // tidied lists what tidy removed and what it kept, each kept line with its reason.
 func tidied(removed, unsaved []string) string {
 	var b strings.Builder
@@ -108,8 +97,9 @@ func tracked(ctx context.Context, since string) string {
 	return group("beads opened", beads) + group("PRs opened or merged", prs)
 }
 
-// wrap prints the gate since the session started: bd lint on the epic's open
-// beads, then each change the session made. --tidy-only only tidies.
+// wrap prints each change the session made since it started. Review
+// escapes, bd lint and the epic check need no session, so the nightly health
+// run does them (nightly.go). --tidy-only only tidies.
 func (w Wrap) run(ctx context.Context, out io.Writer) error {
 	if w.TidyOnly {
 		removed, unsaved, err := cleanUp(ctx, !w.NoFetch)
@@ -122,20 +112,12 @@ func (w Wrap) run(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	bs, err := readBeads(ctx)
-	if err != nil {
-		return err
-	}
-	var s state
-	if epic, _ := bs.epic(); epic.Status == "in_progress" {
-		s = epicState(actor(ctx), epic, bs)
-	}
-	g, err := readGate(ctx, s, since)
+	code, err := sessionChanges(ctx, since)
 	if err != nil {
 		return err
 	}
 	root, _ := repoRoot(ctx)
-	return write(out, "wrap, since "+since+"\n"+g.render()+stillRunning(ctx, root)+newEscapes(ctx, root, since))
+	return write(out, "wrap, since "+since+"\n"+code+tracked(ctx, since)+stillRunning(ctx, root))
 }
 
 // stillRunning names what a wrap would leave running: the repo's sweep, if
@@ -181,73 +163,6 @@ func elapsed(ctx context.Context, pid int) time.Duration {
 		secs = secs*60 + n
 	}
 	return time.Duration(d*86400+secs) * time.Second
-}
-
-// newEscapes lists each review escape over the last 50 merged PRs, as
-// --outcomes counts them, whose fix merged since root's last wrap, or since
-// the session started when root has none, with who reviewed the escaped
-// PR, then the step. A PR no one reviewed escaped no review. Once every
-// read succeeds, it records this wrap's time for the next. When GitHub, bd or git cannot answer, it
-// says so in one line; it never fails wrap. Outside a git repo, as in a
-// nugbase with no .git, there are no PRs and it lists nothing.
-func newEscapes(ctx context.Context, root, since string) string {
-	if root == "" {
-		return ""
-	}
-	last := wrapPath(root)
-	if b, err := os.ReadFile(last); err == nil {
-		since = strings.TrimSpace(string(b))
-	}
-	after, _ := time.Parse(time.RFC3339, since)
-	now := time.Now().UTC() // before the reads, so a fix merged during them is listed next time
-	// gh lists by when each opened, so the first 50 are --outcomes' prs
-	all, blames, _, err := mergedEscapes(ctx, func(all []pr) []pr { return all[:min(50, len(all))] })
-	if err != nil {
-		return "escapes not read: " + err.Error() + "\n"
-	}
-	byNum := map[int]pr{}
-	for k := range all {
-		p := &all[k]
-		byNum[p.Number] = *p
-	}
-	var es []escape
-	for _, e := range blames {
-		if byNum[e.fix].MergedAt.After(after) {
-			es = append(es, e)
-		}
-	}
-	var missed []pr
-	for _, e := range es {
-		if !slices.ContainsFunc(missed, func(p pr) bool { return p.Number == e.pr }) {
-			missed = append(missed, byNum[e.pr])
-		}
-	}
-	remarks, _, err := readFindings(ctx, missed)
-	if err == nil {
-		err = inParallel(len(missed), func(i int) error {
-			return ghJSON(ctx, &missed[i], "pr", "view", strconv.Itoa(missed[i].Number), "--json", "reviews,comments")
-		})
-	}
-	if err != nil {
-		return "escapes not read: " + err.Error() + "\n"
-	}
-	for k := range missed {
-		p := &missed[k]
-		byNum[p.Number] = *p
-	}
-	_ = os.MkdirAll(filepath.Dir(last), 0o755) // a failed write lists these again next wrap
-	_ = os.WriteFile(last, []byte(now.Format(time.RFC3339)+"\n"), 0o600)
-	var lines []string
-	for _, e := range es {
-		if by := reviewers(byNum[e.pr], remarks[e.pr]); len(by) > 0 {
-			lines = append(lines, fmt.Sprintf("fix #%d blames #%d, reviewed by %s", e.fix, e.pr, strings.Join(by, ", ")))
-		}
-	}
-	if len(lines) == 0 {
-		return ""
-	}
-	return group("review escapes since the last wrap", lines) +
-		"step: for each bug, if a line in sdlc's skills/review/references/findings.md already names its kind, do not widen that line: add a hard stop that catches it (a test, a lint rule, a ship refusal) or sharpen that line's example; only a kind no line names gets a line, under its heading, merging or cutting lines to keep the file within 1,000 words; a lint rule, a ship refusal or a new line comes only while sdlc --outcomes shows rework at 4 of the last 50 PRs or less; above that, a hard stop is a test that fails on that escape, and a new kind gets one; edit it in a new worktree of sdlc off origin/main, not sdlc's own checkout, and open the PR with sdlc ship.\n"
 }
 
 // sessionSince is when the session wrap runs in started, from its own
@@ -333,30 +248,6 @@ func sessionStart(f string) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-// readGate gathers the gate from bd, git and GitHub.
-func readGate(ctx context.Context, s state, since string) (gate, error) {
-	var g gate
-	ids := make([]string, len(s.open))
-	for i := range s.open {
-		b := &s.open[i]
-		ids[i] = b.ID
-	}
-	g.lint = "no open beads"
-	if s.epic.ID == "" {
-		g.lint = "no epic is in progress" // wrap lints only the beads of the epic being built
-	}
-	if len(ids) > 0 {
-		out, _ := exec.CommandContext(ctx, "bd", append([]string{"lint"}, ids...)...).CombinedOutput() //nolint:gosec // ids come from bd's own list
-		g.lint = strings.TrimSpace(string(out))
-	}
-	code, err := sessionChanges(ctx, since)
-	if err != nil {
-		return g, err
-	}
-	g.changes = code + tracked(ctx, since)
-	return g, nil
 }
 
 // sessionChanges is changes since the last commit before since. Outside a
