@@ -18,9 +18,8 @@ import (
 // the session changed, for the session to judge. --tidy-only only tidies the
 // checkout; no hook runs it.
 type Wrap struct {
-	TidyOnly   bool `help:"Only tidy the checkout and say what changed. Tidy keeps worktrees locked by a running process and the one it runs in, and every worktree while loto shows another session holding the repo."`
-	Unattended bool `help:"No one is watching: never switch the checked-out branch."`
-	NoFetch    bool `help:"Tidy against origin as last fetched."`
+	TidyOnly bool `help:"Only tidy the checkout and say what changed. Tidy keeps worktrees locked by a running process and the one it runs in, and every worktree while loto shows another session holding the repo."`
+	NoFetch  bool `help:"Tidy against origin as last fetched."`
 }
 
 // emptyTree is git's empty tree, the base when no commit predates the session.
@@ -110,15 +109,10 @@ func tracked(ctx context.Context, since string) string {
 }
 
 // wrap prints the gate since the session started: bd lint on the epic's open
-// beads, then each change the session made. --tidy-only only tidies;
-// unattended, as the plugin's mod runs it in every session, it does nothing
-// outside an sdlc session (sdlcSession).
+// beads, then each change the session made. --tidy-only only tidies.
 func (w Wrap) run(ctx context.Context, out io.Writer) error {
 	if w.TidyOnly {
-		if w.Unattended && !sdlcSession(ctx) {
-			return nil
-		}
-		removed, unsaved, err := cleanUp(ctx, w.Unattended, !w.NoFetch)
+		removed, unsaved, err := cleanUp(ctx, !w.NoFetch)
 		if werr := write(out, tidied(removed, unsaved)); werr != nil {
 			return werr
 		}
