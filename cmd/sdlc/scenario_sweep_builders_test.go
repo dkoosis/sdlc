@@ -196,8 +196,10 @@ func holdSlots(t *testing.T, w *world, n int) {
 // slotsFree fails unless every builder slot can be taken.
 func slotsFree(t *testing.T, w *world) {
 	t.Helper()
+	dir := filepath.Join(w.dir, "state", "sdlc", "builders")
+	must(t, os.MkdirAll(dir, 0o755)) // a sweep that took no slot made none
 	for k := 1; k <= machineBuilders; k++ {
-		path := filepath.Join(w.dir, "state", "sdlc", "builders", "slot-"+strconv.Itoa(k)+".lock")
+		path := filepath.Join(dir, "slot-"+strconv.Itoa(k)+".lock")
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
 		must(t, err)
 		if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
@@ -248,21 +250,21 @@ func TestScenarioSweepWaitsForSlot(t *testing.T) {
 			_ = f.Close()
 		}
 	})
-	got, err := w.sdlc("", "sweep", "-t", "30s")
+	got, err := w.sdlc("", "sweep", "-t", "30m30s")
 	if err != nil || strings.Contains(got, "builder slots on this machine are held") || !strings.Contains(got, id+" ") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if _, err := os.Stat(w.dir + "/built"); err != nil {
 		t.Error("no builder ran once a slot freed")
 	}
-	// freed 6s after the test starts, the builder gets about 24s of the
-	// sweep's 30 plus the sweep's startup; one that did not count the wait
-	// gets about 29s
+	// freed 6s after the test starts, the builder gets about 30m24s of the
+	// sweep's 30m30s plus the sweep's startup; one that did not count the
+	// wait gets about 30m29s. Over 30m, it is above typicalBuild's floor.
 	m := regexp.MustCompile(`building, limit (\S+)`).FindStringSubmatch(got)
 	if m == nil {
 		t.Fatalf("no limit printed:\n%s", got)
 	}
-	if d, err := time.ParseDuration(m[1]); err != nil || d > 28*time.Second {
+	if d, err := time.ParseDuration(m[1]); err != nil || d > 30*time.Minute+28*time.Second {
 		t.Errorf("the builder's limit %s did not count the wait:\n%s", m[1], got)
 	}
 }

@@ -84,7 +84,7 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	}
 	s.status = newProgress(ctx)
 	s.status.ledger = s.Spent
-	s.end, s.full = time.Now().Add(s.T), min(s.Minutes, s.T.Minutes())
+	s.end, s.full = time.Now().Add(s.T), min(s.Minutes, max(s.T, typicalBuild).Minutes())
 	rounds := s.status.Rounds
 	var only map[int]bool // every PR, for a sweep with no id
 	if s.ID != "" {
@@ -104,6 +104,12 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	}
 	return err
 }
+
+// typicalBuild is the least time limit the sweep's end leaves a builder. A
+// limit cut to what -t had left, 23m17s, stopped mn-p8za.19 mid review-fix
+// and its bead needed a second sweep (sdlc-1lc7); of 187 builders' runs to
+// 2026-12-02, nine in ten took 22 minutes or less. Only --minutes sets less.
+const typicalBuild = 30 * time.Minute
 
 // keepAwake holds the Mac out of idle sleep while the sweep runs: asleep on
 // battery, builders' clocks ran on while they did no work (sdlc-ofv7). The
@@ -252,7 +258,9 @@ func (s Sweep) awaitSlot(ctx context.Context) (*os.File, error) {
 // build builds the next beads, each in its own worktree, while s.T has
 // time left: up to --builders at once, each of another epic, one at a time
 // for a sweep of one id, and each in one of the machine's builder slots
-// (takeSlot). A builder gets the shorter of s.Minutes and what is left.
+// (takeSlot). A builder gets the shorter of s.Minutes and what is left,
+// though never less than typicalBuild: -t bounds when beads start, not when
+// they end.
 // After each bead it gives its shipped PRs their step again, so findings
 // left while it ran are answered (sdlc-sow.22). Between builders it hands
 // on to a newer sdlc (handOn). It starts none while main's CI is red or
@@ -347,7 +355,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 				return err
 			}
 		}
-		s.Minutes = min(s.Minutes, rest.Minutes())
+		s.Minutes = min(s.Minutes, max(rest, typicalBuild).Minutes())
 		closed, err := closeMergedBeads(ctx, s.ID)
 		if err := write(out, strings.Join(append(closed, ""), "\n")); err != nil {
 			fail(err)

@@ -56,7 +56,9 @@ func TestScenarioSweep(t *testing.T) {
 	t.Run("merges and builds", sweepMergesAndBuilds)
 	t.Run("a replay gates the merge", sweepReplayGatesMerge)
 	// a builder's limit is --minutes, 90 by default, or what -t has left if
-	// shorter; a bead's estimate neither sets it nor skips the bead (sdlc-kmjg.8)
+	// shorter, though never under a typical build's 30 minutes unless
+	// --minutes says so; a bead's estimate neither sets it nor skips the bead
+	// (sdlc-kmjg.8, sdlc-1lc7)
 	for name, tt := range map[string]struct {
 		estimate string
 		args     []string
@@ -66,6 +68,7 @@ func TestScenarioSweep(t *testing.T) {
 		"an estimate sets no limit":   {"180", []string{"-t", "2h"}, "Build it: building, limit 1h30m0s\n"},
 		"-t shortens the limit":       {"", []string{"-t", "1h"}, "Build it: building, limit 1h0m0s\n"},
 		"--minutes sets the limit":    {"60", []string{"--minutes", "10"}, "Build it: building, limit 10m0s\n"},
+		"-t leaves a typical build":   {"", []string{"-t", "10m"}, "Build it: building, limit 30m0s\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
