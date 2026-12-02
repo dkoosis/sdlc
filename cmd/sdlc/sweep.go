@@ -342,7 +342,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			fail(err)
 		}
 	}
-	for rest := s.T; ; rest = time.Until(s.end) {
+	for rest := time.Until(s.end); ; rest = time.Until(s.end) { // the PR pass used some
 		if halt != nil || rest <= 0 || len(building) >= most {
 			if len(building) == 0 {
 				break
@@ -355,7 +355,6 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 				return err
 			}
 		}
-		s.Minutes = min(s.Minutes, max(rest, s.Least).Minutes())
 		closed, err := closeMergedBeads(ctx, s.ID)
 		if err := write(out, strings.Join(append(closed, ""), "\n")); err != nil {
 			fail(err)
@@ -438,6 +437,13 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			}
 			return s.stop(out, "", "no bead left to build")
 		}
+		// the checks above take time too: -t's end, read again, stops a
+		// start and sets the limit
+		if rest = time.Until(s.end); rest <= 0 {
+			release()
+			continue
+		}
+		s.Minutes = min(s.Minutes, max(rest, s.Least).Minutes())
 		slot, err := take() // picked first, so a sweep with nothing to build waits for no slot
 		if err != nil {
 			noSlot(err)
@@ -503,6 +509,14 @@ func unclaim(ctx context.Context, b bead) {
 	ctx = context.WithoutCancel(ctx) // a sweep stopped by ^C still gives it back
 	_, _ = command(ctx, "bd", "update", b.ID, "--status", "open", "--assignee", "",
 		"--if-assignee", actor(ctx), "--if-status", statusInProgress)
+}
+
+// cutShort says the sweep's end, not the bead, stopped a builder at its
+// limit: the limit was under nine tenths of s.full, the seconds the checks
+// before a start take aside, and over s.Least. A builder given a typical
+// build's time had a fair run, so its stop counts.
+func (s Sweep) cutShort() bool {
+	return s.Minutes < 0.9*s.full && s.Minutes > s.Least.Minutes()
 }
 
 // builderEnd is what came of one builder: what it said, the PR it shipped,
@@ -838,7 +852,7 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	}
 	if why := stopOf(fail); why != "" {
 		// the sweep's end cuts only the time limit short
-		return fail + "; " + keep(ctx, dir, b, why, counted, why == atLimit && s.Minutes < s.full) + seen, 0, false
+		return fail + "; " + keep(ctx, dir, b, why, counted, why == atLimit && s.cutShort()) + seen, 0, false
 	}
 	if fail != "" {
 		return fail + seen, 0, false
