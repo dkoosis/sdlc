@@ -426,12 +426,14 @@ func runDay(start time.Time) time.Time {
 // a row a week, so a week back is the shortest window that holds two readings.
 const compareDays = 7
 
-// readingBefore is the newest of earlier's readings of name days to days+7
-// days before day: one ledger row back, since it gets one a week.
+// readingBefore is the newest of earlier's readings of name days-1 to days+6
+// days before day: one ledger row back, since it gets one a week. Rows are
+// dated by the day they ran, so a run the Mac slept through until Monday is
+// still the week before the next Sunday's, not two weeks before.
 func readingBefore(earlier []ledgerReading, name string, day time.Time, days int) (ledgerReading, bool) {
 	var found ledgerReading
 	ok := false
-	from, to := time.Duration(days)*24*time.Hour, time.Duration(days+7)*24*time.Hour
+	from, to := time.Duration(days-1)*24*time.Hour, time.Duration(days+6)*24*time.Hour
 	for _, r := range earlier {
 		if age := day.Sub(r.run); r.name == name && age >= from && age <= to && (!ok || r.run.After(found.run)) {
 			found, ok = r, true
