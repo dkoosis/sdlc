@@ -240,7 +240,10 @@ func (s Sweep) awaitSlot(ctx context.Context) (*os.File, error) {
 	wctx, cancel := context.WithDeadline(ctx, s.end)
 	defer cancel()
 	f, err := waitSlot(wctx)
-	if err != nil && ctx.Err() != nil {
+	if ctx.Err() != nil { // a slot taken as the sweep is cancelled is let go
+		if f != nil {
+			_ = f.Close()
+		}
 		return nil, ctx.Err()
 	}
 	return f, err
