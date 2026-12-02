@@ -49,6 +49,24 @@ func TestNorthstarReadings(t *testing.T) {
 
 	t.Run("read", func(t *testing.T) { readAll(t, readings, directions, "") })
 	t.Run("read in a worktree's sessions", func(t *testing.T) { readAll(t, readings, directions, "/.claude/worktrees/b") })
+	t.Run("a GitHub call that fails once is read again", func(t *testing.T) { // sdlc-v2y3.15: one 502 or TLS timeout cost a week's reading
+		w := newWorld(t)
+		w.write("gh/merged-slow", "") // the first gh call, the merged PRs, fails once
+		readings(w)
+		if exists(w.dir + "/gh/merged-slow") {
+			t.Error("the merged PRs were never read")
+		}
+	})
+	t.Run("GitHub down still fails the reading", func(t *testing.T) {
+		w := newWorld(t)
+		w.script("gh", "echo 'HTTP 502: Bad Gateway' >&2; exit 1")
+		cmd := exec.Command(sdlcBin, "--outcomes", "--readings")
+		cmd.Dir, cmd.Env = w.work, w.env
+		out, err := cmd.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "HTTP 502") {
+			t.Errorf("--outcomes --readings with GitHub down: err %v, want gh's HTTP 502\n%s", err, out)
+		}
+	})
 	t.Run("attention alone, with GitHub down", func(t *testing.T) { // sdlc-lwz0: mnemd's merged-PR read ran past health's 3 minutes
 		w := newWorld(t)
 		w.bd("close", w.bd("create", "A", "--silent"))
