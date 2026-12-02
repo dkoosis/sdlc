@@ -24,6 +24,7 @@ type tidier struct {
 	prs           func(branch, state string) (heads []string, err error)
 	removed, kept []string
 	held          []string
+	ahead         []string // branches a kept worktree already named for commits not on GitHub
 	dirty         bool
 	current       string
 	mainUnpushed  bool
@@ -51,7 +52,9 @@ func (t *tidier) git(args ...string) (string, error) {
 // or closed, with none open, goes even with uncommitted changes, which tidy
 // first saves to refs/wip/<branch>. With no origin
 // there is nothing to tidy against; tidy says so and touches nothing.
-// It keeps the worktree it runs in, one on a branch with no commit of its own, every one locked by a live process or for
+// It keeps the worktree it runs in, one on a branch with no commit of its own,
+// one not done whose branch has commits on no remote that no merged PR or
+// origin/main holds, every one locked by a live process or for
 // no named one (lockLive), and every one not done that occupied says a
 // session may be in (nil: none): a done worktree goes on that fact, whatever
 // occupied would guess. Unattended, it never switches the
@@ -145,6 +148,13 @@ func (t *tidier) worktrees() error {
 			t.held = append(t.held, branch)
 			continue
 		}
+		if n := t.unshipped(branch); !finished && n != "" {
+			// its owner may be about to ship it, from this folder
+			t.kept = append(t.kept, fmt.Sprintf("worktree %s: branch %s has %s commits not on GitHub", wt, branch, n))
+			t.held = append(t.held, branch)
+			t.ahead = append(t.ahead, branch)
+			continue
+		}
 		if t.dry {
 			t.removed = append(t.removed, "worktree "+wt)
 			continue
@@ -163,6 +173,28 @@ func (t *tidier) worktrees() error {
 		t.removed = append(t.removed, "worktree "+wt)
 	}
 	return nil
+}
+
+// unshipped is the count of branch's commits on no remote, when it has any
+// and no merged PR or origin/main holds them; else "".
+func (t *tidier) unshipped(branch string) string {
+	if branch == "" {
+		return ""
+	}
+	n, err := t.git("rev-list", "--count", "refs/heads/"+branch, "--not", "--remotes", "--")
+	if err != nil {
+		return "unknown" // a count tidy cannot read may hide work: keep it
+	}
+	if n == "0" {
+		return ""
+	}
+	if heads, err := t.prs(branch, "merged"); err == nil && t.shipped(branch, heads) {
+		return ""
+	}
+	if main, err := t.git("rev-parse", "origin/main^{tree}"); err == nil && t.inMain(branch, main) {
+		return ""
+	}
+	return n
 }
 
 // unstarted reports whether wt's branch has no commit beyond origin/main and
@@ -307,7 +339,9 @@ func (t *tidier) branches() error {
 				return err
 			}
 		} else if n != "0" {
-			t.kept = append(t.kept, fmt.Sprintf("branch %s: %s commits not on GitHub", name, n))
+			if !slices.Contains(t.ahead, name) {
+				t.kept = append(t.kept, fmt.Sprintf("branch %s: %s commits not on GitHub", name, n))
+			}
 			t.mainUnpushed = t.mainUnpushed || name == branchMain
 		}
 	}
@@ -336,7 +370,8 @@ func (t *tidier) inMain(branch, main string) bool {
 }
 
 // delete removes a branch, leaving it first for main when it is checked out
-// and someone is there.
+// and someone is there. It keeps the checked-out branch when another
+// worktree has main, as git will not check main out twice.
 func (t *tidier) delete(name string) error {
 	if t.dry {
 		if name != t.current || !t.dirty && !t.unattended {
@@ -345,7 +380,7 @@ func (t *tidier) delete(name string) error {
 		return nil
 	}
 	if name == t.current {
-		if t.dirty || t.unattended {
+		if t.dirty || t.unattended || t.mainElsewhere() {
 			return nil
 		}
 		if _, err := t.git("checkout", "main"); err != nil {
@@ -360,9 +395,22 @@ func (t *tidier) delete(name string) error {
 	return nil
 }
 
-// moveMain moves main up to origin/main unless main holds commits no remote has.
+// mainElsewhere reports whether a worktree has main checked out. The list
+// includes this worktree, so it means another one only while this one is
+// not on main.
+func (t *tidier) mainElsewhere() bool {
+	trees, _ := t.git("worktree", "list", "--porcelain")
+	return strings.Contains(trees+"\n", "branch refs/heads/"+branchMain+"\n")
+}
+
+// moveMain moves main up to origin/main unless main holds commits no remote
+// has or another worktree has it checked out.
 func (t *tidier) moveMain() error {
 	if t.mainUnpushed || t.dry {
+		return nil
+	}
+	// git will not move a branch another worktree has checked out
+	if t.current != branchMain && t.mainElsewhere() {
 		return nil
 	}
 	before, _ := t.git("rev-parse", "main")

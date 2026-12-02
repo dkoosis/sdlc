@@ -156,18 +156,14 @@ func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, 
 	if n, ok := bad[""]; ok {
 		return fmt.Sprintf("North Star not read: line %d of %s cannot be read.", n, readingsLedger()), nil, nil, nil
 	}
-	run, cancel := context.WithTimeout(ctx, h.ReadingsTimeout)
-	cmd := exec.CommandContext(run, "make", "-s", "northstar-readings")
-	cmd.Dir, cmd.WaitDelay = dir, time.Second
-	raw, err := cmd.Output() // not trimmed: a line's last field may be empty
-	printed := string(raw)
-	timedOut := errors.Is(run.Err(), context.DeadlineExceeded)
-	cancel()
-	if timedOut {
-		return fmt.Sprintf("North Star not read: make northstar-readings ran past %s.", h.ReadingsTimeout), nil, nil, nil
+	printed, why := h.readingsOf(ctx, dir)
+	if why == "" && failedReading(printed) { // a source that did not answer gets one more try (sdlc-0ldn)
+		if again, whyAgain := h.readingsOf(ctx, dir); whyAgain == "" {
+			printed = again
+		} // a second run that fails keeps the first's readings, its failure named
 	}
-	if err != nil {
-		return "North Star not read: make northstar-readings failed: " + exitWhy(err) + ".", nil, nil, nil
+	if why != "" {
+		return why, nil, nil, nil
 	}
 	day := start.Format(time.DateOnly)
 	var rows [][]string
@@ -202,6 +198,40 @@ func (h Health) repoNorthStar(ctx context.Context, dir string, start time.Time, 
 		worse = append(worse, worstReading{printedRows[m.i], m.then})
 	}
 	return line, worse, tournamentMeasures(now, printedRows, moves, ledger[repo], start), now
+}
+
+// readingsOf is what make northstar-readings prints in the repo at dir, or
+// the North Star line saying why it printed nothing.
+func (h Health) readingsOf(ctx context.Context, dir string) (printed, why string) {
+	run, cancel := context.WithTimeout(ctx, h.ReadingsTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(run, "make", "-s", "northstar-readings")
+	cmd.Dir, cmd.WaitDelay = dir, time.Second
+	raw, err := cmd.Output() // not trimmed: a line's last field may be empty
+	if errors.Is(run.Err(), context.DeadlineExceeded) {
+		return "", fmt.Sprintf("North Star not read: make northstar-readings ran past %s.", h.ReadingsTimeout)
+	}
+	if err != nil {
+		return "", "North Star not read: make northstar-readings failed: " + exitWhy(err) + "."
+	}
+	return string(raw), ""
+}
+
+// failedReading is whether a line of printed is a reading not read because
+// its source failed, its why holding a job failure mark ("trixi did not
+// answer in 3 s"), as against one with no data yet ("no bet settled yet"),
+// which is no failure.
+func failedReading(printed string) bool {
+	for line := range strings.SplitSeq(printed, "\n") {
+		f := strings.Split(line, "\t")
+		if len(f) < 2 {
+			continue
+		}
+		if why, ok := strings.CutPrefix(f[1], "not read: "); ok && slices.ContainsFunc(jobFailMarks, func(m string) bool { return strings.Contains(why, m) }) {
+			return true
+		}
+	}
+	return false
 }
 
 // benched is whether w's reading names a test bench not marked broken.
@@ -396,12 +426,14 @@ func runDay(start time.Time) time.Time {
 // a row a week, so a week back is the shortest window that holds two readings.
 const compareDays = 7
 
-// readingBefore is the newest of earlier's readings of name days to days+7
-// days before day: one ledger row back, since it gets one a week.
+// readingBefore is the newest of earlier's readings of name days-1 to days+6
+// days before day: one ledger row back, since it gets one a week. Rows are
+// dated by the day they ran, so a run the Mac slept through until Monday is
+// still the week before the next Sunday's, not two weeks before.
 func readingBefore(earlier []ledgerReading, name string, day time.Time, days int) (ledgerReading, bool) {
 	var found ledgerReading
 	ok := false
-	from, to := time.Duration(days)*24*time.Hour, time.Duration(days+7)*24*time.Hour
+	from, to := time.Duration(days-1)*24*time.Hour, time.Duration(days+6)*24*time.Hour
 	for _, r := range earlier {
 		if age := day.Sub(r.run); r.name == name && age >= from && age <= to && (!ok || r.run.After(found.run)) {
 			found, ok = r, true

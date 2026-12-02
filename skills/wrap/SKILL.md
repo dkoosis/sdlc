@@ -15,9 +15,14 @@ comes only while `sdlc --outcomes` shows rework at 4 of the last 50 PRs or
 less; above that, a hard stop is a test that fails on that escape, and a
 new kind gets one.
 
-In a nugbase (the working directory holds `.mnemd/`), run `mnemd lint` next
-and fix what it finds. The vault has no CI, so wrap is where its drift is
-caught.
+In a nugbase (the working directory holds `.mnemd/`), run two lints next,
+at wrap time: `mnemd lint` on the whole vault, and
+`mnemd lint --session "$CLAUDE_CODE_SESSION_ID"` on the nugs this session
+wrote through mnemd. Also run `mnemd lint <id>...` on each nug the session
+wrote with Write or Edit, which the session ledger misses. Report counts
+from those runs alone, never an earlier run, and say which findings fall on
+this session's nugs. Fix what they find. The vault has no CI, so wrap is
+where its drift is caught.
 
 Open a task list (TaskCreate) with one item per lens, each carrying its
 sentence:

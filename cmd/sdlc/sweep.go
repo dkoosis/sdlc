@@ -39,6 +39,12 @@ type Sweep struct {
 	// (sdlc-5cjn). Past a Bash timeout a command moves to the background and the
 	// stream speaks, so reviewWait and clauseWait do not add up to a silence.
 	Silence time.Duration `default:"30m" hidden:"" help:"The longest one builder may print nothing."`
+	// Least is a typical build's time, the one place it is set; tests alone
+	// change it. A limit cut to what -t had left, 23m17s, stopped
+	// mn-p8za.19 mid review-fix and its bead needed a second sweep
+	// (sdlc-1lc7); of 187 builders' runs to 2026-12-02, nine in ten took 22
+	// minutes or less. -t bounds when beads start, not when they end.
+	Least   time.Duration `default:"30m" hidden:"" help:"The least time limit the sweep's end leaves one builder; only --minutes sets less."`
 	Dollars float64       `default:"5" help:"The most one builder may spend, in dollars."`
 	// Total is how sdlc health keeps the sweep Bruce runs within its own
 	// --dollars: it hands the cap down in the environment (sdlc-6oce.9).
@@ -84,7 +90,7 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	}
 	s.status = newProgress(ctx)
 	s.status.ledger = s.Spent
-	s.end, s.full = time.Now().Add(s.T), min(s.Minutes, s.T.Minutes())
+	s.end, s.full = time.Now().Add(s.T), min(s.Minutes, max(s.T, s.Least).Minutes())
 	rounds := s.status.Rounds
 	var only map[int]bool // every PR, for a sweep with no id
 	if s.ID != "" {
@@ -252,7 +258,9 @@ func (s Sweep) awaitSlot(ctx context.Context) (*os.File, error) {
 // build builds the next beads, each in its own worktree, while s.T has
 // time left: up to --builders at once, each of another epic, one at a time
 // for a sweep of one id, and each in one of the machine's builder slots
-// (takeSlot). A builder gets the shorter of s.Minutes and what is left.
+// (takeSlot). A builder gets the shorter of s.Minutes and what is left,
+// though never less than s.Least: -t bounds when beads start, not when
+// they end.
 // After each bead it gives its shipped PRs their step again, so findings
 // left while it ran are answered (sdlc-sow.22). Between builders it hands
 // on to a newer sdlc (handOn). It starts none while main's CI is red or
@@ -292,6 +300,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		case dirty != "":
 			halt = func() error { return s.stop(out, dirty+"; ", "stopped: "+errLeft.Error()) }
 			left = true
+			if len(building) > 0 { // its own line, so the watch stops naming it while the others finish (sdlc-oe6u)
+				_ = write(out, r.b.ID+" "+r.b.Title+": stopped, "+errLeft.Error()+"; the sweep ends when the other builders do\n")
+			}
 		case err != nil:
 			fail(err)
 		}
@@ -334,7 +345,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			fail(err)
 		}
 	}
-	for rest := s.T; ; rest = time.Until(s.end) {
+	for rest := time.Until(s.end); ; rest = time.Until(s.end) { // the PR pass used some
 		if halt != nil || rest <= 0 || len(building) >= most {
 			if len(building) == 0 {
 				break
@@ -347,7 +358,6 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 				return err
 			}
 		}
-		s.Minutes = min(s.Minutes, rest.Minutes())
 		closed, err := closeMergedBeads(ctx, s.ID)
 		if err := write(out, strings.Join(append(closed, ""), "\n")); err != nil {
 			fail(err)
@@ -430,6 +440,13 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			}
 			return s.stop(out, "", "no bead left to build")
 		}
+		// the checks above take time too: -t's end, read again, stops a
+		// start and sets the limit
+		if rest = time.Until(s.end); rest <= 0 {
+			release()
+			continue
+		}
+		s.Minutes = min(s.Minutes, max(rest, s.Least).Minutes())
 		slot, err := take() // picked first, so a sweep with nothing to build waits for no slot
 		if err != nil {
 			noSlot(err)
@@ -485,6 +502,26 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 	return nil
 }
 
+// unclaim gives b back, open and unassigned, while this sweep still holds
+// it in progress: a builder that ends with no PR leaves the sweep's claim,
+// which bd holds against every other actor until --force (sdlc-tup9). A bead
+// its builder closed, or another actor holds, bd leaves as it is; its
+// refusal, like any other failure, leaves the claim, which claim and pick
+// already treat as free once this sweep has ended.
+func unclaim(ctx context.Context, b bead) {
+	ctx = context.WithoutCancel(ctx) // a sweep stopped by ^C still gives it back
+	_, _ = command(ctx, "bd", "update", b.ID, "--status", "open", "--assignee", "",
+		"--if-assignee", actor(ctx), "--if-status", statusInProgress)
+}
+
+// cutShort says the sweep's end, not the bead, stopped a builder at its
+// limit: the limit was under nine tenths of s.full, the seconds the checks
+// before a start take aside, and over s.Least. A builder given a typical
+// build's time had a fair run, so its stop counts.
+func (s Sweep) cutShort() bool {
+	return s.Minutes < 0.9*s.full && s.Minutes > s.Least.Minutes()
+}
+
 // builderEnd is what came of one builder: what it said, the PR it shipped,
 // whether it did, and whether it left changes in its worktree.
 type builderEnd struct {
@@ -514,7 +551,9 @@ func (s Sweep) workIn(ctx context.Context, name string, b bead) (*os.File, strin
 	return held, dir, nil
 }
 
-// runOne runs b's builder or checker in dir.
+// runOne runs b's builder or checker in dir. A builder that ends with no
+// PR on GitHub and no changes left gives b back (unclaim); one that left changes
+// keeps it held, so the next sweep takes its work up (takeUp).
 func (s Sweep) runOne(ctx context.Context, out io.Writer, b bead, dir string) builderEnd {
 	work := s.built
 	if b.Type == typeEpic {
@@ -523,6 +562,13 @@ func (s Sweep) runOne(ctx context.Context, out io.Writer, b bead, dir string) bu
 	r := builderEnd{b: b}
 	r.said, r.n, r.ok = work(ctx, out, dir, b)
 	r.left = leftChanges(ctx, dir)
+	if !r.ok && !r.left && b.Type != typeEpic {
+		// a builder may open its PR and still fail; only GitHub, read in
+		// full, says no PR holds b's work
+		if p, unread := beadPR(ctx, b, time.Time{}); p == nil && unread == "" {
+			unclaim(ctx, b)
+		}
+	}
 	return r
 }
 
@@ -809,7 +855,7 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	}
 	if why := stopOf(fail); why != "" {
 		// the sweep's end cuts only the time limit short
-		return fail + "; " + keep(ctx, dir, b, why, counted, why == atLimit && s.Minutes < s.full) + seen, 0, false
+		return fail + "; " + keep(ctx, dir, b, why, counted, why == atLimit && s.cutShort()) + seen, 0, false
 	}
 	if fail != "" {
 		return fail + seen, 0, false

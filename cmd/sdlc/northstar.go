@@ -67,7 +67,7 @@ func (m *measure) unread() []starReading {
 
 // monthAgo sets before to the values sdlc health kept for m's readings
 // about 30 days before now: for each, the newest ledger reading of its
-// name 28 to 35 days old in earlier, put in its form (a format taking the
+// name 27 to 34 days old in earlier, put in its form (a format taking the
 // value), or "no earlier reading" when there is none for any (R71).
 // Transcripts are kept 30 days, so they cannot give the month before.
 func (m *measure) monthAgo(earlier []ledgerReading, now time.Time, forms ...string) {
