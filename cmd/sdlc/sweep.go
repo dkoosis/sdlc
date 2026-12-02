@@ -294,6 +294,17 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			fail(err)
 		}
 	}
+	// noSlot settles a slot not taken: wait for one of this sweep's own
+	// builders to end, or else for another sweep's slot to free, or stop
+	noSlot := func(err error) {
+		switch {
+		case len(building) > 0 && errors.Is(err, errNoSlot):
+			end(<-ended)
+		case errors.Is(err, errNoSlot) && s.awaitSlot(ctx):
+		default:
+			stop("no bead built: " + err.Error())
+		}
+	}
 	for rest := s.T; ; rest = time.Until(s.end) {
 		if halt != nil || rest <= 0 || len(building) >= most {
 			if len(building) == 0 {
@@ -332,14 +343,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		if b, ok := s.toTriage(ctx); ok {
 			slot, err := takeSlot() // its headless run is one of the machine's builders
 			if err != nil {
-				if len(building) > 0 && errors.Is(err, errNoSlot) {
-					end(<-ended)
-					continue
-				}
-				if errors.Is(err, errNoSlot) && s.awaitSlot(ctx) {
-					continue
-				}
-				stop("no bead built: " + err.Error())
+				noSlot(err)
 				continue
 			}
 			last, _ := stopNotes(ctx, b.ID)
@@ -398,14 +402,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		}
 		slot, err := takeSlot() // picked first, so a sweep with nothing to build waits for no slot
 		if err != nil {
-			if len(building) > 0 && errors.Is(err, errNoSlot) {
-				end(<-ended)
-				continue
-			}
-			if errors.Is(err, errNoSlot) && s.awaitSlot(ctx) {
-				continue
-			}
-			stop("no bead built: " + err.Error())
+			noSlot(err)
 			continue
 		}
 		tried[b.ID] = true
