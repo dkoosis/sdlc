@@ -30,7 +30,9 @@ func TestScenarioSweepBuildsInWorktree(t *testing.T) {
 	if out, err := w.run(w.work, "", "env", "BEADS_ACTOR=sweep-2", "bd", "update", held, "--claim"); err == nil {
 		t.Fatalf("a second actor claimed %s: %s", held, out)
 	}
-	w.script("claude", noPlugins+`sed -n 's/^Build bead \([^ ]*\).*/\1/p' >> "$WORLD/built"
+	w.script("claude", noPlugins+`id=$(sed -n 's/^Build bead \([^ ]*\).*/\1/p')
+echo "$id" >> "$WORLD/built"
+(cd "$WORLD/work" && bd show "$id" --json) > "$WORLD/claimed-$id"
 git switch -q -c built
 git -C "$WORLD/work" branch --show-current > "$WORLD/head"`)
 	if got, err := w.sdlc("", "sweep"); err != nil {
@@ -39,7 +41,7 @@ git -C "$WORLD/work" branch --show-current > "$WORLD/head"`)
 	if b, _ := os.ReadFile(w.dir + "/built"); string(b) != left+"\n"+other+"\n" {
 		t.Errorf("the sweep built %q, want %s and %s", b, left, other)
 	}
-	if got := w.bd("show", other, "--json"); !strings.Contains(got, `"assignee": "sweep-`) {
+	if got, _ := os.ReadFile(w.dir + "/claimed-" + other); !strings.Contains(string(got), `"assignee": "sweep-`) {
 		t.Errorf("the sweep did not claim %s before it built it:\n%s", other, got)
 	}
 	if h, _ := os.ReadFile(w.dir + "/head"); string(h) != "main\n" {

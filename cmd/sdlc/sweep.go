@@ -526,7 +526,9 @@ func (s Sweep) workIn(ctx context.Context, name string, b bead) (*os.File, strin
 	return held, dir, nil
 }
 
-// runOne runs b's builder or checker in dir.
+// runOne runs b's builder or checker in dir. A builder that ends with no
+// PR and no changes left gives b back (unclaim); one that left changes
+// keeps it held, so the next sweep takes its work up (takeUp).
 func (s Sweep) runOne(ctx context.Context, out io.Writer, b bead, dir string) builderEnd {
 	work := s.built
 	if b.Type == typeEpic {
@@ -535,12 +537,14 @@ func (s Sweep) runOne(ctx context.Context, out io.Writer, b bead, dir string) bu
 	r := builderEnd{b: b}
 	r.said, r.n, r.ok = work(ctx, out, dir, b)
 	r.left = leftChanges(ctx, dir)
+	if !r.ok && !r.left && b.Type != typeEpic {
+		unclaim(ctx, b)
+	}
 	return r
 }
 
 // ended takes in what came of one builder: it prints its line, records it,
-// gives back the bead of one that shipped nothing (unclaim), and gives its
-// shipped PRs their step again. When the builder left
+// and gives its shipped PRs their step again. When the builder left
 // changes it prints nothing and returns the line, for the sweep's last.
 func (s Sweep) ended(ctx context.Context, out io.Writer, r builderEnd, tried map[string]bool, shipped map[int]bool, rounds map[int]int) (string, error) {
 	b := r.b
@@ -558,9 +562,6 @@ func (s Sweep) ended(ctx context.Context, out io.Writer, r builderEnd, tried map
 	s.status.built(d)
 	if r.left {
 		return line, nil
-	}
-	if !r.ok && b.Type != typeEpic {
-		unclaim(ctx, b)
 	}
 	if err := write(out, line+"\n"); err != nil {
 		return "", err
