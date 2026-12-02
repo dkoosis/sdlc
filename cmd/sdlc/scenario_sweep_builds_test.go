@@ -533,7 +533,7 @@ func TestScenarioSweepFloorStopCounts(t *testing.T) {
 	first := filepath.Join(w.dir, "first")
 	w.script("claude", noPlugins+"cat > /dev/null\nif mkdir "+first+" 2>/dev/null; then sleep 3; exit 0; fi\necho x >> main.go\nexec sleep 1000")
 	got, err := w.sdlc("", "sweep", "-t", "12s", "--least", "10s", "--builders", "1")
-	if err != nil || strings.Count(got, "building, limit 10s") != 2 || !strings.Contains(got, "stopped at the time limit (10s)") {
+	if err != nil || strings.Count(got, "building, limit") != 2 || !strings.Contains(got, "Build 1: building, limit 10s") || !strings.Contains(got, "stopped at the time limit (10s)") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	notes := w.bd("comments", ids[0], "--json") + w.bd("comments", ids[1], "--json")
