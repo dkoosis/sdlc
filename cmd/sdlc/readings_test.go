@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -46,10 +48,11 @@ func starLine(name, value, direction, read string) string {
 // read, or read 15 days ago, is named and ranked with none, so the others
 // are still ranked; two readings on different question sets are not
 // compared; a repo with no target gets the skip line and no row;
-// --dry-run keeps none.
+// --dry-run keeps none. A row 6 days old, from a run the Mac slept through
+// until Monday, is the week before, not the row 13 days old.
 func TestScenarioHealthReadings(t *testing.T) {
 	w, root := readingsWorld(t, map[string]string{
-		"alpha": "cat readings", "beta": "cat readings", "gamma": "cat readings", "delta": "cat readings", "epsilon": "cat readings", "zeta": "cat readings", "nomake": "",
+		"alpha": "cat readings", "beta": "cat readings", "gamma": "cat readings", "delta": "cat readings", "epsilon": "cat readings", "zeta": "cat readings", "eta": "cat readings", "nomake": "",
 	})
 	releases := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(releases.Close)
@@ -60,7 +63,8 @@ func TestScenarioHealthReadings(t *testing.T) {
 	w.write("projects/dk/epsilon/readings", starLine("throughput", "12", "up", ""))
 	// a fall on changed questions is the bench's move, not the measure's
 	w.write("projects/dk/zeta/readings", starLine("throughput", "12", "up", "")+starLine("hit@5", "0.5 set bbbbbbbb", "up", ""))
-	alpha, beta, delta, zeta := root+"/dk/alpha", root+"/dk/beta", root+"/dk/delta", root+"/dk/zeta"
+	w.write("projects/dk/eta/readings", starLine("throughput", "12", "up", ""))
+	alpha, beta, delta, zeta, eta := root+"/dk/alpha", root+"/dk/beta", root+"/dk/delta", root+"/dk/zeta", root+"/dk/eta"
 	var ledger strings.Builder
 	for _, row := range []struct {
 		dir     string
@@ -73,6 +77,7 @@ func TestScenarioHealthReadings(t *testing.T) {
 		// an unread value is no figure: its "30 days" is not a reading of 30
 		{delta, 9, "throughput", "not read: no session time in the last 30 days"}, {delta, 9, "cost", "$3"},
 		{zeta, 9, "throughput", "10"}, {zeta, 9, "hit@5", "0.9 set aaaaaaaa"},
+		{eta, 13, "throughput", "10"}, {eta, 6, "throughput", "20"},
 	} {
 		ledger.WriteString(days(row.ago) + "\t" + row.dir + "\t" + strings.TrimSuffix(starLine(row.name, row.v, "up", days(row.ago)), "\n") + "\n")
 	}
@@ -85,6 +90,7 @@ func TestScenarioHealthReadings(t *testing.T) {
 		"dk/delta: North Star: every reading holds.",
 		"dk/epsilon: North Star: no reading from 7 days before to compare with yet.",
 		"dk/zeta: North Star: every reading holds.",
+		"dk/eta: North Star: 0 of 1 readings moving the right way; worst: throughput, 20 to 12; weekly swing unknown.",
 		"dk/nomake: North Star not read: no make northstar-readings.",
 	}
 	health := func(args ...string) string {
@@ -111,7 +117,7 @@ func TestScenarioHealthReadings(t *testing.T) {
 			rows[strings.TrimPrefix(l[1], root+"/dk/")]++
 		}
 	}
-	if rows["alpha"] != 3 || rows["beta"] != 2 || rows["gamma"] != 2 || rows["delta"] != 2 || rows["epsilon"] != 1 || rows["zeta"] != 2 || rows["nomake"] != 0 {
+	if rows["alpha"] != 3 || rows["beta"] != 2 || rows["gamma"] != 2 || rows["delta"] != 2 || rows["epsilon"] != 1 || rows["zeta"] != 2 || rows["eta"] != 1 || rows["nomake"] != 0 {
 		t.Errorf("today's ledger rows by repo: %v", rows)
 	}
 	if got, _ := os.ReadFile(ledgerPath); !strings.HasPrefix(string(got), ledger.String()) {
@@ -196,6 +202,49 @@ func TestScenarioHealthReadingsFailSafe(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(w.dir + "/state/sdlc/health/readings.tsv"); string(got) != earlier {
 		t.Errorf("the ledger is not as it was:\n%s", got)
+	}
+}
+
+// TestScenarioHealthReadingWithNoDataIsNoFailure: a reading with no data yet
+// is named in the weekly line but does not make the job fail; a reading
+// whose source did not answer is read once more, and counts as the job's
+// failure only when it fails again, or the second run fails (sdlc-0ldn).
+func TestScenarioHealthReadingWithNoDataIsNoFailure(t *testing.T) {
+	w, root := readingsWorld(t, map[string]string{
+		"once":   "test -f tried && cat answered || (touch tried; cat timedout)",
+		"always": "cat timedout",
+		"broke":  "test -f tried && exit 2 || (touch tried; cat timedout)",
+	})
+	releases := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(releases.Close)
+	noData := starLine("relapses", "not read: no held bet names a pattern", "down", "") + starLine("improvements held", "not read: no bet settled yet", "up", "")
+	timedOut := starLine("repeat correction rate", "not read: trixi did not answer in 3 s", "down", "") + noData
+	for _, repo := range []string{"once", "always", "broke"} {
+		w.write("projects/dk/"+repo+"/timedout", timedOut)
+	}
+	w.write("projects/dk/once/answered", starLine("repeat correction rate", "0.12", "down", "")+noData)
+	out, err := w.run(w.work, "", sdlcBin, "health", "--root", root, "--go-releases", releases.URL)
+	if err != nil {
+		t.Fatalf("sdlc health: %v\n%s", err, out)
+	}
+	if want := "dk/once: North Star: not read: relapses (no held bet names a pattern), improvements held (no bet settled yet); no reading from 7 days before to compare with yet.\n"; !strings.Contains(out, want) {
+		t.Errorf("the reading that did not answer was not read again, or the no-data readings not named; want %q:\n%s", want, out)
+	}
+	if want := "dk/always: North Star: not read: repeat correction rate (trixi did not answer in 3 s), relapses"; !strings.Contains(out, want) {
+		t.Errorf("a reading that failed twice was not named; want %q:\n%s", want, out)
+	}
+	if want := "dk/broke: North Star: not read: repeat correction rate (trixi did not answer in 3 s), relapses"; !strings.Contains(out, want) {
+		t.Errorf("a retry that failed lost the first run's readings; want %q:\n%s", want, out)
+	}
+	var failed []string // the logged lines the job check counts as the job's failure
+	for _, l := range readLines(w.dir + "/state/sdlc/health/log.tsv") {
+		if len(l) == 3 && slices.ContainsFunc(jobFailMarks, func(m string) bool { return strings.Contains(l[2], m) }) {
+			failed = append(failed, filepath.Base(l[1])+": "+l[2])
+		}
+	}
+	slices.Sort(failed)
+	if len(failed) != 2 || !strings.HasPrefix(failed[0], "always: North Star: not read: repeat correction rate") || !strings.HasPrefix(failed[1], "broke: North Star: not read: repeat correction rate") {
+		t.Errorf("the job's failures are %q, want the two repos whose source failed and was not read again", failed)
 	}
 }
 
