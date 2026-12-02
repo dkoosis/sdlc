@@ -21,6 +21,12 @@ So that: "dk's attention": judgment reviews run where code changed without dk as
 
 So that: "dk's attention": dk clears no clutter himself, and is asked only where work could be lost.
 
+**R77.** Tidy (`sdlc wrap`, `sdlc wrap --tidy-only`) MUST remove a worktree whose branch's PR merged or closed with none open and whose tip that PR holds, after saving its uncommitted files to `refs/wip/<branch>`, without asking loto, or guessing from any record, which session is in it (`cleanUp`, `cmd/sdlc/tidy.go`). Only a fact keeps a finished worktree: tidy runs in it, its git lock names a process still running, or its save or PR query fails; then it stays, its files as they were. A worktree that is not finished stays unless loto says it is free (source: Claude recommended: "Finished worktrees are removed on a fact (merged, shipped, saved), not on a guess"; dk approved filing it ("yes file them", 2026-11-28); epic sdlc-6z12).
+
+Check: `sdlc wrap --tidy-only` leaves no worktree whose branch's PR has merged; `TestTidyRemovesFinishedWorktreesInUse` removes a finished worktree that loto calls occupied, and `TestTidySavesWorkOfDoneWorktrees`.
+
+So that: "dk's attention": dk never clears zombie worktrees by hand.
+
 **R59a.** `sdlc health --loops`, run every 15 minutes by sdlc's launchd job (`deploy/`, as `sdlc health --due`), MUST stop with SIGTERM each loop an agent left that waits on a process already gone, belongs to a session that has ended, or repeats a newer live loop's command, and MUST leave every other process running (source: dk, 2026-11-15: "We must do something to actually reliably spot this and prevent it"; sdlc-6oce.8):
 
 - A loop is a shell Claude Code started (`shell-snapshots` in its command) whose command holds `sleep` inside for, while or until, a `tail -f`, or a `sleep` of more than 60 seconds. A builder, `sdlc ship`, `make check` and a shell dk started are none.

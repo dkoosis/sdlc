@@ -3,7 +3,7 @@
 **R18.** `sdlc sweep`, when called, works through the open PRs, then the beads:
 
 - It MUST give each open PR the step `sdlc merge` and the report give it: merge it, ask the reviewer R35 names, have a builder rebase it onto main when it conflicts, fix its CI when it fails, or answer its findings (twice at most), bring a PR behind main up to date (`gh pr update-branch`) and, once its CI has run, give it its step again, skip a draft, or leave it for dk.
-- It MUST then build the beads the report would name next, one at a time, each through to a PR, within its limits on beads, minutes and dollars.
+- It MUST then build the beads the report would name next, several at once as R76 says, each through to a PR, within its limits on beads, minutes and dollars.
 - It MUST NOT merge a PR whose local branch holds commits its head lacks, or a local branch it cannot compare with its head, and MUST say so in the PR's line.
 - It MUST NOT build a bead that waits on a question.
 - Each builder MUST get `--minutes`, 90 by default, or what `-t` has left if shorter; a bead's estimate MUST NOT set its limit or skip it.
@@ -14,6 +14,18 @@
 - Given an epic's or a bead's id, it works only on that epic or bead (R50), and R48 changes what it does with a bead stopped twice or a PR after two rounds of fixes.
 
 So that: "deployment frequency": PRs and beads move while dk is away, within limits on beads, minutes and dollars.
+
+**R76.** `sdlc sweep` MUST run up to `--builders` builders at once in one repo, 3 by default, each on a bead of a different epic; a bead with no epic counts as its own. It MUST keep one bead of an epic in flight at a time (`busyEpics`, `cmd/sdlc/pick.go`), and MUST start no builder while five run across every repo on the machine (`machineBuilders`, `cmd/sdlc/slots.go`). A sweep of one id runs one builder (source: Claude recommended: "About five builders in all, because review is the limit"; dk approved filing it ("yes file them", 2026-11-28); epic sdlc-6z12).
+
+Check: `sdlc sweep` with ready beads in three epics prints three Build lines before the first builder ends; `TestScenarioSweepBuilders`, `TestPickBeadOnePerEpic`, `TestScenarioSweepNoSlot` and `TestScenarioSweepWaitsForSlot`.
+
+So that: "dk's attention": more beads land per hour of dk's review, not more of his time per bead.
+
+**R78.** A PR that conflicts with main MUST go back to its builder to rebase, retest and ship again, never to dk; R18 already sends a CONFLICTING PR to a builder, and this rule names dk's side of it (`fixPrompt`, `cmd/sdlc/builder.go`) (source: Claude recommended: "A PR that conflicts goes back to its builder, never to dk"; dk approved filing it ("yes file them", 2026-11-28); epic sdlc-6z12).
+
+Check: `fixPrompt` (`cmd/sdlc/builder.go`) for a CONFLICTING PR names a rebase; `TestFixPromptFitsTheWait` and `TestSweepStep`.
+
+So that: "dk's attention": dk never rebases a builder's PR.
 
 **R50.** `sdlc sweep <id>`, given an epic's id, MUST give its steps only to that epic's beads and their PRs, the epic's own check included, and stop when none is left; given a bead's id, only to that bead and its PR. Without an id it MUST work as R18 says. A sweep of one epic stopped and started again MUST NOT build a second time a bead it already shipped (source: dk: 406cd527bb93; dk: 171d5ed9fac0).
 
