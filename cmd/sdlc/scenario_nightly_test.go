@@ -12,10 +12,11 @@ import (
 // review escape since its last read with who reviewed the escaped PR (not
 // #2, which no one reviewed), bd lint's findings on open epics, a bead
 // deferred with no date or owner, an epic whose beads do not add up to its
-// goal and mnemd lint's findings on the vault; each is in the health line
-// and lands as a bead under the health epic. A night whose beads fail to
-// file (an injected fault) reads them all again the next night; a second
-// good night files none again and reads no escape twice (sdlc-tj6p).
+// goal or that no longer serves the North Star, and mnemd lint's findings on
+// the vault; each is in the health line and lands as a bead under the health
+// epic. A night whose beads fail to file (an injected fault) reads them all
+// again the next night; a second good night files none again and reads no
+// escape twice (sdlc-tj6p).
 func TestScenarioHealthNightlyChecks(t *testing.T) {
 	w := newWorld(t)
 	for _, c := range []struct{ subject, a, b string }{{"feat: a (#1)", "1", ""}, {"feat: b (#2)", "1", "1"}, {"fix: a (#3)", "2", "2"}} {
@@ -35,7 +36,7 @@ func TestScenarioHealthNightlyChecks(t *testing.T) {
 	iced := w.bd("create", "Ice it", "--parent", epic, "-t", "task", "--acceptance", "x", "--silent")
 	w.bd("defer", iced)
 	w.script("claude", noPlugins+`p=$(cat); case "$p" in *"You check epics"*)
-printf '%s\n' '{"type":"result","total_cost_usd":0.03,"result":"[{\"epic\":\"`+epic+`\",\"adds_up\":false,\"why\":\"no bead ships it\"}]"}';; esac`)
+printf '%s\n' '{"type":"result","total_cost_usd":0.03,"result":"[{\"epic\":\"`+epic+`\",\"adds_up\":false,\"why\":\"no bead ships it\",\"serves\":false,\"serves_why\":\"it moves no measure\"}]"}';; esac`)
 	w.write("vault/.mnemd/.keep", "")
 	w.write("vault-lint", "ab12\tpeople/x.md\tmissing-field\tno kind\n")
 
@@ -62,6 +63,7 @@ exec `+bdPath+` "$@"`)
 		"bd lint: " + epic + " lacks ## Success Criteria",
 		iced + " under " + epic + " is deferred with no date or owner",
 		epic + "'s beads do not add up to its goal: no bead ships it",
+		epic + " no longer serves the North Star: it moves no measure",
 		"mnemd lint: 1 finding in the vault, first ab12",
 	} {
 		if !strings.Contains(out, want) {

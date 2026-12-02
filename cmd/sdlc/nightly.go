@@ -43,6 +43,14 @@ func (h Health) nightly(ctx context.Context, out io.Writer, start time.Time) {
 		return
 	}
 	defer func() { _ = os.Chdir(home) }()
+	for i, dir := range h.Tournaments { // absolute, so a relative path still names it once the run moves
+		if abs, err := filepath.Abs(dir); err == nil {
+			h.Tournaments[i] = abs
+		}
+	}
+	if abs, err := filepath.Abs(h.vault); err == nil && h.vault != "" {
+		h.vault = abs
+	}
 	for _, dir := range h.Tournaments {
 		if err := os.Chdir(dir); err != nil {
 			h.say(out, start, dir, "nightly checks not run: "+err.Error())
@@ -159,6 +167,14 @@ func (h Health) escapes(ctx context.Context, dir string, start time.Time) nightC
 	for k := range missed {
 		byNum[missed[k].Number] = missed[k]
 	}
+	// readFixes reads local main, so a fix merged on GitHub but not yet on it
+	// is not seen: the read counts only up to main's tip, and that fix is read
+	// the night main has it.
+	if tip, err := command(ctx, "git", "log", "-1", "--format=%cI", "main"); err == nil {
+		if t, err := time.Parse(time.RFC3339, strings.TrimSpace(tip)); err == nil && t.Before(now) {
+			now = t.UTC()
+		}
+	}
 	record := func() { _ = setStateAt(dir, "escapes", now, "") } // a failed write reads these again next night
 	var lines []string
 	var found []nightFinding
@@ -269,9 +285,11 @@ func (h Health) epicCheck(ctx context.Context, dir string, all []bead, start tim
 	}
 	if asked > 0 && !h.DryRun {
 		var verdicts []struct {
-			Epic   string `json:"epic"`
-			AddsUp bool   `json:"adds_up"`
-			Why    string `json:"why"`
+			Epic      string `json:"epic"`
+			AddsUp    bool   `json:"adds_up"`
+			Why       string `json:"why"`
+			Serves    *bool  `json:"serves"`
+			ServesWhy string `json:"serves_why"`
 		}
 		cost, err := askJSON(ctx, epicCheckModel, epicCheckPrompt+prompt.String(), &verdicts)
 		switch {
@@ -285,6 +303,11 @@ func (h Health) epicCheck(ctx context.Context, dir string, all []bead, start tim
 					line := v.Epic + "'s beads do not add up to its goal"
 					said = append(said, line+": "+v.Why)
 					found = append(found, nightFinding{line, line + ": " + v.Why + "\n\nAdd the bead that is missing, cut the one that serves no part of the goal, or rewrite the goal."})
+				}
+				if v.Serves != nil && !*v.Serves && slices.ContainsFunc(epics, func(e bead) bool { return e.ID == v.Epic }) {
+					line := v.Epic + " no longer serves the North Star"
+					said = append(said, line+": "+v.ServesWhy)
+					found = append(found, nightFinding{line, line + ": " + v.ServesWhy + "\n\nName the North Star measure it moves, rewrite its goal so it moves one, or ask dk to close it."})
 				}
 			}
 		}
@@ -307,7 +330,7 @@ func changedAfter(b *bead, t time.Time) bool {
 // a cheaper model makes well, each night.
 const epicCheckModel = "sonnet"
 
-const epicCheckPrompt = `You check epics. For each epic below, read its goal and the titles of its beads, and judge whether the beads, once built, add up to the goal: no part of the goal is left with no bead, and no bead serves none of it. Answer with a JSON array alone, one object per epic: [{"epic":"<id>","adds_up":true|false,"why":"<one sentence naming the part of the goal with no bead, or the bead that serves none>"}].
+const epicCheckPrompt = `You check epics. For each epic below, read its goal and the titles of its beads, and judge whether the beads, once built, add up to the goal: no part of the goal is left with no bead, and no bead serves none of it. Judge too whether the epic still serves the project's North Star: its goal names the North Star measure it moves ("North Star measure:") and, once met, would move that measure in its direction; an epic that names no measure does not. Answer with a JSON array alone, one object per epic: [{"epic":"<id>","adds_up":true|false,"why":"<one sentence naming the part of the goal with no bead, or the bead that serves none>","serves":true|false,"serves_why":"<one sentence on the measure it moves, or why it moves none>"}].
 `
 
 // vaultLint runs mnemd lint in the vault, when it is a nugbase, and finds one
