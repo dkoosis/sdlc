@@ -63,6 +63,7 @@ func withGHRetry(ctx context.Context) context.Context {
 
 // commandIn is command run in dir; "" is this directory.
 func commandIn(ctx context.Context, dir, name string, args ...string) (string, error) {
+	began := time.Now()
 	out, err := runIn(ctx, dir, name, args...)
 	outer, ok := ctx.Value(ghOnceMore{}).(context.Context)
 	if err == nil || name != "gh" || !ok || errors.Is(ctx.Err(), context.Canceled) {
@@ -72,8 +73,13 @@ func commandIn(ctx context.Context, dir, name string, args ...string) (string, e
 	case <-outer.Done():
 		return out, err
 	case <-time.After(ghRetryWait):
-		return runIn(outer, dir, name, args...)
 	}
+	if deadline, bounded := ctx.Deadline(); bounded { // the second try has the time the first had
+		var cancel context.CancelFunc
+		outer, cancel = context.WithTimeout(outer, deadline.Sub(began))
+		defer cancel()
+	}
+	return runIn(outer, dir, name, args...)
 }
 
 // runIn runs a program in dir once and returns its trimmed output.

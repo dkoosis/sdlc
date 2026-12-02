@@ -177,3 +177,15 @@ func TestRatingReadAgainPastItsDeadline(t *testing.T) {
 		t.Errorf("rating = %q, %v; want low, read the second time", got.Rating, err)
 	}
 }
+
+// TestRatingReadAgainHasItsOwnDeadline: the second read of a rating that ran
+// past its 3s has 3s too, not the reading's whole time (sdlc-v2y3.15).
+func TestRatingReadAgainHasItsOwnDeadline(t *testing.T) {
+	dir := t.TempDir()
+	fakeBins(t, dir, map[string]string{"gh": "sleep 30"})
+	began := time.Now()
+	_, err := rating(withGHRetry(context.Background()), pr{Head: "abc", Checks: []check{{Context: ratingStatus}}})
+	if took := time.Since(began); err == nil || took > 12*time.Second {
+		t.Errorf("rating with gh stalled: %v after %s, want an error within twice 3s and the 2s wait", err, took)
+	}
+}
