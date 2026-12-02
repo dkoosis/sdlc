@@ -45,9 +45,9 @@
 ## Input, formats, built files
 
 - The wrong escaper; a raw value in a quoted scalar; user text to a flag parser without `--`.
-- An unquoted shell path or bare one under `nullglob`; `$([[ -f x ]] && …)` under `set -e`; a command or flag macOS lacks: `timeout`, GNU `sed -i`; `$tmp` trusted after a failed `mktemp`.
-- A hand-written scanner where a parser exists, or one layout assumed (a bare heading, `Log · N`, a bare-item qualifier); a format's syntax read as one scalar, or a list rebuilt from plain items.
-- A secret written before its mode; a resolved-path check missing a symlink, as `/var`; a schema, rule or endpoint admitting a shape no client sends.
+- An unquoted shell path or bare one under `nullglob`; `$([[ -f x ]] && …)` under `set -e`; a command or flag macOS or a job's PATH lacks: `timeout`, GNU `sed -i`, bare `sdlc`; `$tmp` trusted after a failed `mktemp`.
+- A hand-written scanner where a parser exists, or one layout assumed (a bare heading, a bare-item qualifier); a format's syntax read as one scalar, or a list rebuilt from plain items.
+- A secret written before its mode; a resolved-path check missing a symlink; a schema admitting a shape no client sends.
 - A count or reading with no floor; an escape not escaping itself, or a delimiter users type; a built file the format never seeks or lists, or sync never carries; a stale installed copy.
 - A thing reached by path, not stable id, as a build mark naming its source; state migrated field by field.
 
