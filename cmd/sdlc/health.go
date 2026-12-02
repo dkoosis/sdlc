@@ -165,7 +165,11 @@ func (h Health) run(ctx context.Context, out io.Writer) (err error) {
 			err = errors.Join(err, jerr) // so launchd records that the check went blind
 		}
 		if h.Due {
-			if perr := h.pullBeads(ctx); perr != nil { // a failed pull is a banner line; only an unwritten line is an error here
+			var perr error
+			if !h.DryRun { // a pull merges into bd's database
+				perr = h.pullBeads(ctx)
+			}
+			if perr != nil { // a failed pull is a banner line; only an unwritten line is an error here
 				_ = write(out, "beads pull: "+perr.Error()+"\n")
 			}
 			spawn := h.spawn
