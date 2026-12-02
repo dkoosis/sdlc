@@ -27,9 +27,7 @@ scripts (`make check` has already run).
    when it has one: it says what to check by what changed. The bead whose
    id begins the branch's name holds the acceptance criteria:
    `bd show <id>`.
-3. `references/findings.md` in this skill's folder: the kinds of bug
-   earlier reviews found in this code. Look for each.
-4. The blast radius of each function the diff changes, before you judge
+3. The blast radius of each function the diff changes, before you judge
    it. A change is judged by what calls it, not by its own lines:
 
    | Command | Says |
@@ -39,9 +37,9 @@ scripts (`make check` has already run).
    | `snipe tests <fn>` | the tests that reach it |
    | `snipe pack <fn>` | its definition, callers and callees at once |
 
-5. The code a finding turns on, from the file at its path, not from
+4. The code a finding turns on, from the file at its path, not from
    memory or a search hit. Quote the line in the finding's body.
-6. The words, when you are given a bead's Lines dk reads, or a clause
+5. The words, when you are given a bead's Lines dk reads, or a clause
    names a golden file (`Golden: <path>`): compare each line the diff adds
    or alters in that file with the lines the bead quotes. Report each
    difference as a P2 finding naming the line: the bead quotes other words.
@@ -50,7 +48,7 @@ scripts (`make check` has already run).
 
 When you are told this is a later read, an earlier read judged the branch up
 to the commit you are given. Step 1's diff is `git diff <commit>..HEAD`; skip
-steps 2 and 3. Judge those lines and what they affect, and leave the rest.
+step 2. Judge those lines and what they affect, and leave the rest.
 Read each earlier finding's line at HEAD; print it again, with its title, if
 it still holds, because one you do not print in a file the commits touched
 counts as fixed and no longer stops the push. Judge every clause you are given as usual.

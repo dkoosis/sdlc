@@ -120,7 +120,7 @@ func TestScenarioWrapCodex(t *testing.T) {
 
 // wrap lists each review escape whose fix merged since the repo's last
 // wrap, or with none since the session started, with who reviewed the
-// escaped PR, and the step naming sdlc's findings.md, which this repo lacks:
+// escaped PR, and the step that answers each with a hard stop:
 // fix #3 changes a line #1 wrote and one #2 wrote, and cubic reviewed #1, so
 // #2, which no one reviewed, escaped no review. A wrap whose read fails
 // records no time; a second wrap lists none (R33).
@@ -145,9 +145,8 @@ func TestScenarioWrapListsEscapes(t *testing.T) {
 {"number":2,"title":"feat: b","mergedAt":"2026-01-02T00:00:00Z"},
 {"number":1,"title":"feat: a","mergedAt":"2026-01-01T00:00:00Z","reviews":[{"author":{"login":"cubic-dev-ai"},"body":"ok"}]}]`)
 	one, two := "fix #3 blames #1, reviewed by cubic\n", "blames #2"
-	// A kind findings.md already names gets a hard stop or a sharper example, not a wider line;
-	// only a new kind gets a line.
-	step := "step: for each bug, if a line in sdlc's skills/review/references/findings.md already names its kind, do not widen that line: add a hard stop that catches it (a test, a lint rule, a ship refusal) or sharpen that line's example; only a kind no line names gets a line, under its heading, merging or cutting lines to keep the file within 1,000 words; a lint rule, a ship refusal or a new line comes only while sdlc --outcomes shows rework at 4 of the last 50 PRs or less; above that, a hard stop is a test that fails on that escape, and a new kind gets one; edit it in a new worktree of sdlc off origin/main, not sdlc's own checkout"
+	// Each escape gets a hard stop; the reviewer reads no list of past bug kinds to grow.
+	step := "step: for each bug, add a hard stop that catches it: a test that fails on that escape; a lint rule or a ship refusal comes only while sdlc --outcomes shows rework at 4 of the last 50 PRs or less; edit it in a new worktree of sdlc off origin/main, not sdlc's own checkout"
 	got, err := w.sdlc("", "wrap")
 	if err != nil || !strings.Contains(got, "review escapes since the last wrap:\n  "+one) || strings.Contains(got, two) || !strings.Contains(got, step) || strings.Contains(got, "widen the line") {
 		t.Fatalf("got %v\n%s\nwant the reviewed escape, not the unreviewed one, and\n%s", err, got, step)

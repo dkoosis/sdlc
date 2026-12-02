@@ -106,12 +106,16 @@ func TestConsultContract(t *testing.T) {
 	r := Review{Base: "origin/main", branch: "x", clauses: []string{"ship reviews first.", last}}
 	prompt, err := r.prompt(t.Context())
 	must(t, err)
+	// The reviewer reads no list of bugs earlier reviews missed: it anchors on their kinds.
+	if strings.Contains(prompt, "findings.md") || strings.Contains(prompt, "Bugs reviews missed") {
+		t.Errorf("the prompt carries a list of past bug kinds:\n%s", prompt)
+	}
 	for _, tt := range []struct {
 		argv  []string
 		wants []string
 	}{
 		{[]string{"--job", "pre-push", "--base", "origin/main"}, nil},
-		{r.consultArgv("haiku", prompt)[1:], []string{"## The output", "This skill's references/findings.md:", "The base is origin/main. The branch is x.", "- " + last, "Take every step before you answer"}},
+		{r.consultArgv("haiku", prompt)[1:], []string{"## The output", "The base is origin/main. The branch is x.", "- " + last, "Take every step before you answer"}},
 	} {
 		cmd := exec.Command(consult, append(tt.argv, "--dry-run")...)
 		cmd.Dir = dir

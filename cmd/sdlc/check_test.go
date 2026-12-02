@@ -75,7 +75,7 @@ func TestDocsOnly(t *testing.T) {
 		{"a doc", []string{"docs/loop.d2", "evals/README.md"}, true},
 		{"beads and gitignore", []string{".beads/issues.jsonl", ".gitignore", "LICENSE"}, true},
 		{"code", []string{"docs/a.md", "cmd/sdlc/ship.go"}, false},
-		{"a skill's text", []string{"skills/review/references/findings.md"}, false},
+		{"a skill's text", []string{"skills/review/SKILL.md"}, false},
 		{"the spec", []string{"SPEC.md"}, false},
 		{"a requirements file", []string{"spec/sweep.md"}, false},
 		{"always-on", []string{"AGENTS.md"}, false},

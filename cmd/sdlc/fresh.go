@@ -363,19 +363,14 @@ func (r Review) consultArgv(model, prompt string) []string {
 	return []string{consultScript(), "--job", "pre-push", "--agent", claude.name, "--model", model, "--base", r.Base, "--allowed-tools", reviewTools, prompt}
 }
 
-// prompt is what the reviewer is told: the review skill and its findings.md,
-// the base and branch, the project's terms, what an earlier read found, its
+// prompt is what the reviewer is told: the review skill, the base and branch, the project's terms, what an earlier read found, its
 // scratch copy and the clauses to judge.
 func (r Review) prompt(ctx context.Context) (string, error) {
 	text, err := fs.ReadFile(sdlc.ReviewSkill, "skills/review/SKILL.md")
 	if err != nil {
 		return "", fmt.Errorf("no review skill: %w", err)
 	}
-	refs, err := fs.ReadFile(sdlc.ReviewSkill, "skills/review/references/findings.md")
-	if err != nil {
-		return "", fmt.Errorf("no review skill: %w", err)
-	}
-	prompt := string(text) + "\nThis skill's references/findings.md:\n\n" + string(refs) + "\nThe base is " + r.Base + "."
+	prompt := string(text) + "\nThe base is " + r.Base + "."
 	if r.branch != "" {
 		prompt += " The branch is " + r.branch + "."
 	}
@@ -385,7 +380,7 @@ func (r Review) prompt(ctx context.Context) (string, error) {
 		prompt += proofSaid(r.scratch)
 	}
 	if r.words != "" {
-		prompt += "The lines dk reads, as each bead quotes them (step 6):\n" + r.words
+		prompt += "The lines dk reads, as each bead quotes them (step 5):\n" + r.words
 	}
 	if len(r.clauses) > 0 {
 		prompt += "make check has passed at HEAD. Judge each of these acceptance clauses (Each clause):\n- " + strings.Join(r.clauses, "\n- ") + "\n"

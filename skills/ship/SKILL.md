@@ -30,8 +30,7 @@ to it.
    `bd show <bead id>` and the diff. No Goal or What headings: say what
    changed in two or three sentences, the behavior after the change, and
    what the PR does not do. Name each other repo it mentions and why it
-   is here. Say each bug or term so dk follows it without the code: a
-   `findings.md` line is shorthand for the reviewer, not a PR body.
+   is here. Say each bug or term so dk follows it without the code.
    Then `Meets:` the requirements by number.
 6. Copy the bead's acceptance clauses word for word from
    `bd show <bead id> --json`, one box each: the plain `bd show` renders

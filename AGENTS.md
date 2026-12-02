@@ -5,7 +5,7 @@ The spec is `SPEC.md`. Its decision rules apply here. Go, Kong and the standard 
 ## Working
 
 - Straightforward, well-organized code: reuse before adding. Plain functions and structs; nothing for later. One way to do each thing.
-- Add no reviewer, review mode, check, or line in findings.md or the Review section, until `--outcomes` shows rework at 4 of the last 50 PRs or less.
+- Add no reviewer, review mode, check, list of past bug kinds, or line in the Review section, until `--outcomes` shows rework at 4 of the last 50 PRs or less.
 - The North Star's six measures steer all work; a new rule or check names one. Want a seventh? Reread them.
 - Title each bead by `skills/task/references/title.md`. Its PR and its commit use the same title.
 - Don't `git log` after a commit, or `diff --stat` before `diff`.

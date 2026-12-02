@@ -24,14 +24,10 @@ Two readers): three fields and a numbered list. The exemplar is
 5. Write the acceptance criteria, one clause a line: the right result after
    those same steps, and the test that is red today and green when it is
    fixed. Each clause follows from a requirement in `Meets:`. In sdlc, when
-   the bug got past a merged PR's review, add a clause: when a line in
-   `skills/review/references/findings.md` already names its kind, a hard
-   stop catches it (a test, a lint rule, a ship refusal) or that line's
-   example is sharpened, and the line is not widened; a kind no line names
-   gets one, within 1,000 words. A lint rule, a ship refusal or a new line
+   the bug got past a merged PR's review, add a clause: a hard stop catches
+   it, a test that fails on that escape. A lint rule or a ship refusal
    comes only while `sdlc --outcomes` shows rework at 4 of the last 50 PRs
-   or less; above that, a hard stop is a test that fails on that escape,
-   and a new kind gets one.
+   or less.
 6. Create it and lint it:
 
        bd create --type bug [--parent <epic>] --title "…" \
