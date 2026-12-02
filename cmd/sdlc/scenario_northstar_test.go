@@ -49,6 +49,31 @@ func TestNorthstarReadings(t *testing.T) {
 
 	t.Run("read", func(t *testing.T) { readAll(t, readings, directions, "") })
 	t.Run("read in a worktree's sessions", func(t *testing.T) { readAll(t, readings, directions, "/.claude/worktrees/b") })
+	t.Run("attention alone, with GitHub down", func(t *testing.T) { // sdlc-lwz0: mnemd's merged-PR read ran past health's 3 minutes
+		w := newWorld(t)
+		w.bd("close", w.bd("create", "A", "--silent"))
+		time.Sleep(time.Second) // bd keeps closed_at to the second
+		at := func(m int) string {
+			return time.Now().Add(time.Duration(m-60) * time.Minute).UTC().Format(time.RFC3339)
+		}
+		w.write(strings.TrimPrefix(transcripts(w.dir, w.work), w.dir+"/")+"/s.jsonl",
+			`{"type":"user","timestamp":"`+at(0)+`","message":{"role":"user","content":"go"}}`+"\n"+
+				`{"type":"assistant","timestamp":"`+at(10)+`","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":1,"output_tokens":0},"content":[{"type":"text","text":"I recommend the first."}]}}`+"\n"+
+				`{"type":"user","timestamp":"`+at(35)+`","message":{"role":"user","content":"yes"}}`+"\n")
+		w.script("gh", "echo 'gh: GraphQL timed out' >&2; exit 1") // any read of GitHub fails the run
+		cmd := exec.Command(sdlcBin, "--outcomes", "--readings", "--attention")
+		cmd.Dir, cmd.Env = w.work, w.env
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("--outcomes --readings --attention read GitHub: %v\n%s", err, out)
+		}
+		today := time.Now().Format(time.DateOnly)
+		want := "dk's attention: minutes per closed bead\t10.0\tdown\t" + today + "\tClaude Code transcripts and bd closed beads\tbin/sdlc --outcomes\t\n" +
+			"dk's attention: replies that only confirmed (%)\t50\tdown\t" + today + "\tClaude Code transcripts\tbin/sdlc --outcomes\t\n"
+		if string(out) != want {
+			t.Errorf("--outcomes --readings --attention:\n%q\nwant\n%q", out, want)
+		}
+	})
 	t.Run("no data", func(t *testing.T) {
 		for i, f := range readings(newWorld(t)) { // each reader has no data, and says why
 			why := map[int]string{0: "no PR merged to main in the last 30 days", 1: "no PR merged to main in the last 30 days", 2: "no session time in the last 30 days", 3: "no reply of dk's in the last 30 days", 4: "no session time in the last 30 days", 5: "no merged PR"}[i]
