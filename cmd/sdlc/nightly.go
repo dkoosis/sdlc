@@ -23,6 +23,15 @@ import (
 // title unless an open bead already has that title.
 type nightFinding struct{ title, body string }
 
+// nightCheck is what one nightly check said and found, and how it records
+// that it read the repo: only once each finding is filed, so a finding whose
+// bead failed is found again the next night.
+type nightCheck struct {
+	said   string
+	found  []nightFinding
+	record func()
+}
+
 // escapeStep is what to do about each review escape (R33).
 const escapeStep = "For each bug, if a line in sdlc's skills/review/references/findings.md already names its kind, do not widen that line: add a hard stop that catches it (a test, a lint rule, a ship refusal) or sharpen that line's example; only a kind no line names gets a line, under its heading, merging or cutting lines to keep the file within 1,000 words; a lint rule, a ship refusal or a new line comes only while sdlc --outcomes shows rework at 4 of the last 50 PRs or less; above that, a hard stop is a test that fails on that escape, and a new kind gets one; edit it in a new worktree of sdlc off origin/main, not sdlc's own checkout, and open the PR with sdlc ship."
 
@@ -44,36 +53,42 @@ func (h Health) nightly(ctx context.Context, out io.Writer, start time.Time) {
 			h.say(out, start, dir, "nightly checks not run: "+oneLine(err.Error()))
 			continue
 		}
-		for _, check := range []func() (string, []nightFinding){
-			func() (string, []nightFinding) { return h.escapes(ctx, dir, start) },
-			func() (string, []nightFinding) { return lintEpics(ctx, all) },
-			func() (string, []nightFinding) { return h.epicCheck(ctx, dir, all, start) },
+		for _, check := range []func() nightCheck{
+			func() nightCheck { return h.escapes(ctx, dir, start) },
+			func() nightCheck { said, found := lintEpics(ctx, all); return nightCheck{said, found, nil} },
+			func() nightCheck { return h.epicCheck(ctx, dir, all, start) },
 		} {
-			said, found := check()
-			h.say(out, start, dir, said+h.fileNight(ctx, dir, found))
+			c := check()
+			filed, ok := h.fileNight(ctx, dir, c.found)
+			if ok && c.record != nil && !h.DryRun {
+				c.record()
+			}
+			h.say(out, start, dir, c.said+filed)
 		}
 	}
 	if len(h.Tournaments) > 0 {
 		if said, found := vaultLint(ctx, h.vault); said != "" {
-			h.say(out, start, h.Tournaments[0], said+h.fileNight(ctx, h.Tournaments[0], found))
+			filed, _ := h.fileNight(ctx, h.Tournaments[0], found)
+			h.say(out, start, h.Tournaments[0], said+filed)
 		}
 	}
 }
 
 // fileNight files each finding as a bead under dir's health epic, but one an
 // open bead of the repo has the title of; a fault that still stands once its
-// bead closed is filed again. It says what it filed.
-func (h Health) fileNight(ctx context.Context, dir string, found []nightFinding) string {
+// bead closed is filed again. It says what it filed, and whether each is.
+func (h Health) fileNight(ctx context.Context, dir string, found []nightFinding) (string, bool) {
 	if len(found) == 0 {
-		return ""
+		return "", true
 	}
 	if h.DryRun {
-		return "; would file " + plural(len(found), "bead")
+		return "; would file " + plural(len(found), "bead"), true
 	}
 	epic, open, _, err := healthEpicIn(ctx, dir)
 	if err != nil {
-		return "; not filed: " + oneLine(err.Error())
+		return "; not filed: " + oneLine(err.Error()), false
 	}
+	ok := true
 	var made []string
 	for _, f := range found {
 		title := clip(f.title, 80)
@@ -85,24 +100,23 @@ func (h Health) fileNight(ctx context.Context, dir string, found []nightFinding)
 			"--description", "## Goal\n\n"+f.body+"\n\nFound by: sdlc health, nightly, "+time.Now().Format(time.DateOnly),
 			"--acceptance", "What this bead's title names is no longer true.")
 		if err != nil {
-			made = append(made, "not filed ("+oneLine(err.Error())+")")
+			made, ok = append(made, "not filed ("+oneLine(err.Error())+")"), false
 			continue
 		}
 		made = append(made, id)
 	}
 	if len(made) == 0 {
-		return "; each already filed"
+		return "; each already filed", true
 	}
-	return fmt.Sprintf("; filed under %s: %s", epic, strings.Join(made, ", "))
+	return fmt.Sprintf("; filed under %s: %s", epic, strings.Join(made, ", ")), ok
 }
 
 // escapes lists each review escape over the last 50 merged PRs, as
 // --outcomes counts them, whose fix merged since the last night's read, with
 // who reviewed the escaped PR. A PR no one reviewed escaped no review. With
 // no night read yet it counts from the repo's last wrap, which listed them
-// before, else from a day before. Once every read succeeds it records the
-// time, unless dry.
-func (h Health) escapes(ctx context.Context, dir string, start time.Time) (string, []nightFinding) {
+// before, else from a day before. Its record keeps the time of the read.
+func (h Health) escapes(ctx context.Context, dir string, start time.Time) nightCheck {
 	after, _ := stateAt(readLines(healthState()), dir, "escapes")
 	if after.IsZero() {
 		after = start.AddDate(0, 0, -1)
@@ -116,7 +130,7 @@ func (h Health) escapes(ctx context.Context, dir string, start time.Time) (strin
 	// gh lists by when each opened, so the first 50 are --outcomes' prs
 	all, blames, _, err := mergedEscapes(ctx, func(all []pr) []pr { return all[:min(50, len(all))] })
 	if err != nil {
-		return "review escapes not read: " + oneLine(err.Error()), nil
+		return nightCheck{said: "review escapes not read: " + oneLine(err.Error())}
 	}
 	byNum := map[int]pr{}
 	for k := range all {
@@ -140,14 +154,12 @@ func (h Health) escapes(ctx context.Context, dir string, start time.Time) (strin
 		})
 	}
 	if err != nil {
-		return "review escapes not read: " + oneLine(err.Error()), nil
+		return nightCheck{said: "review escapes not read: " + oneLine(err.Error())}
 	}
 	for k := range missed {
 		byNum[missed[k].Number] = missed[k]
 	}
-	if !h.DryRun {
-		_ = setStateAt(dir, "escapes", now, "") // a failed write reads these again next night
-	}
+	record := func() { _ = setStateAt(dir, "escapes", now, "") } // a failed write reads these again next night
 	var lines []string
 	var found []nightFinding
 	for _, e := range es {
@@ -158,9 +170,9 @@ func (h Health) escapes(ctx context.Context, dir string, start time.Time) (strin
 		}
 	}
 	if len(lines) == 0 {
-		return "no review escapes since " + after.Format(time.DateOnly), nil
+		return nightCheck{"no review escapes since " + after.Format(time.DateOnly), nil, record}
 	}
-	return "review escapes: " + strings.Join(lines, "; "), found
+	return nightCheck{"review escapes: " + strings.Join(lines, "; "), found, record}
 }
 
 // openEpics is each open epic in all but the health epic and tournaments,
@@ -222,11 +234,12 @@ func lintEpics(ctx context.Context, all []bead) (string, []nightFinding) {
 // epicCheck finds each bead under an open epic deferred with no date or
 // owner, and asks a model whether the beads of each epic that changed since
 // the last night's check add up to its goal.
-func (h Health) epicCheck(ctx context.Context, dir string, all []bead, start time.Time) (string, []nightFinding) {
+func (h Health) epicCheck(ctx context.Context, dir string, all []bead, start time.Time) nightCheck {
 	epics, under := openEpics(all)
 	if len(epics) == 0 {
-		return "epic check: no open epic", nil
+		return nightCheck{said: "epic check: no open epic"}
 	}
+	var record func()
 	var said []string
 	var found []nightFinding
 	for i := range epics {
@@ -265,7 +278,7 @@ func (h Health) epicCheck(ctx context.Context, dir string, all []bead, start tim
 		case err != nil:
 			said = append(said, fmt.Sprintf("goals not read ($%.2f): %s", cost, oneLine(err.Error())))
 		default:
-			_ = setStateAt(dir, "epics", start, "")
+			record = func() { _ = setStateAt(dir, "epics", start, "") }
 			said = append(said, fmt.Sprintf("%s read ($%.2f)", plural(asked, "epic"), cost))
 			for _, v := range verdicts {
 				if !v.AddsUp && slices.ContainsFunc(epics, func(e bead) bool { return e.ID == v.Epic }) {
@@ -279,9 +292,9 @@ func (h Health) epicCheck(ctx context.Context, dir string, all []bead, start tim
 		said = append(said, "would read "+plural(asked, "epic")+"'s goal")
 	}
 	if len(said) == 0 {
-		return "epic check: each epic as last read", nil
+		return nightCheck{"epic check: each epic as last read", nil, record}
 	}
-	return "epic check: " + strings.Join(said, "; "), found
+	return nightCheck{"epic check: " + strings.Join(said, "; "), found, record}
 }
 
 // changedAfter reports whether b was written after t.

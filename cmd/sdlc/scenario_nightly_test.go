@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -12,8 +13,9 @@ import (
 // #2, which no one reviewed), bd lint's findings on open epics, a bead
 // deferred with no date or owner, an epic whose beads do not add up to its
 // goal and mnemd lint's findings on the vault; each is in the health line
-// and lands as a bead under the health epic. A second night files none
-// again and reads no escape twice (sdlc-tj6p).
+// and lands as a bead under the health epic. A night whose beads fail to
+// file (an injected fault) reads them all again the next night; a second
+// good night files none again and reads no escape twice (sdlc-tj6p).
 func TestScenarioHealthNightlyChecks(t *testing.T) {
 	w := newWorld(t)
 	for _, c := range []struct{ subject, a, b string }{{"feat: a (#1)", "1", ""}, {"feat: b (#2)", "1", "1"}, {"fix: a (#3)", "2", "2"}} {
@@ -45,6 +47,15 @@ printf '%s\n' '{"type":"result","total_cost_usd":0.03,"result":"[{\"epic\":\"`+e
 		}
 		return out
 	}
+	bdPath, err := exec.LookPath("bd")
+	must(t, err)
+	w.script("bd", `[ "$1" = create ] && [ -e "$WORLD/bd-create.fail" ] && { echo "bd: create: broken" >&2; exit 1; }
+exec `+bdPath+` "$@"`)
+	w.write("bd-create.fail", "")
+	if out := night(); !strings.Contains(out, "fix #3 blames #1") || !strings.Contains(out, "not filed") {
+		t.Fatalf("a night whose beads fail to file:\n%s", out)
+	}
+	must(t, os.Remove(w.dir+"/bd-create.fail"))
 	out := night()
 	for _, want := range []string{
 		"review escapes: fix #3 blames #1, reviewed by cubic",
