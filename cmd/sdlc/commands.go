@@ -14,12 +14,13 @@ import (
 // the report; --hook wraps it as SessionStart hook JSON, for dk and the
 // agent alike. Each command adds itself from its own file (addCommand).
 type CLI struct {
-	Report   struct{}         `cmd:"" default:"1" hidden:""`
-	Version  kong.VersionFlag `help:"Print the version and exit."`
-	Hook     bool             `help:"Print the report as SessionStart hook JSON."`
-	Outcomes bool             `help:"Print whether changes hold, review is worth its cost and dk's attention is spent well: rework on the last 50 merged PRs, each reviewer's findings and escapes, and each North Star measure over the last 30 days beside its value about 30 days before."`
-	Readings bool             `help:"With --outcomes, print only each North Star reading over the last 30 days, one a line of seven tab-separated fields."`
-	Vault    string           `help:"The vault; a session at its root opens on dk's daily brief." env:"SDLC_VAULT" default:"~/nugbases/dk" type:"path"`
+	Report    struct{}         `cmd:"" default:"1" hidden:""`
+	Version   kong.VersionFlag `help:"Print the version and exit."`
+	Hook      bool             `help:"Print the report as SessionStart hook JSON."`
+	Outcomes  bool             `help:"Print whether changes hold, review is worth its cost and dk's attention is spent well: rework on the last 50 merged PRs, each reviewer's findings and escapes, and each North Star measure over the last 30 days beside its value about 30 days before."`
+	Readings  bool             `help:"With --outcomes, print only each North Star reading over the last 30 days, one a line of seven tab-separated fields."`
+	Attention bool             `help:"With --outcomes --readings, print only dk's two attention readings, from transcripts and closed beads, reading no PR from GitHub."`
+	Vault     string           `help:"The vault; a session at its root opens on dk's daily brief." env:"SDLC_VAULT" default:"~/nugbases/dk" type:"path"`
 }
 
 // env is what a command runs with: the streams and the shared flags.

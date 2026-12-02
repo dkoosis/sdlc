@@ -22,8 +22,20 @@ import (
 // whether a revert or a bug fix that blames it came within escapeWindow. A
 // fix is a merged PR titled fix: … or one that closed a bug bead. Last, a
 // line for each North Star measure (starLines). With readings, it is only
-// each North Star reading over the last 30 days, one a line (readingLines).
-func outcomes(ctx context.Context, readings bool) (string, error) {
+// each North Star reading over the last 30 days, one a line (readingLines);
+// with attention too, only dk's two attention readings, read from
+// transcripts and closed beads with no PR read from GitHub, which in a large
+// repo ran past sdlc health's 3 minutes (sdlc-lwz0).
+func outcomes(ctx context.Context, readings, attention bool) (string, error) {
+	if readings && attention {
+		now := time.Now()
+		ss, closed, earlier, err := attentionInputs(ctx, now)
+		if err != nil {
+			return "", err
+		}
+		value, asks := valueMeasure(ss, closed, earlier, now), asksMeasure(ss, earlier, now)
+		return readingLines(now.Format(time.DateOnly), value.unread()[0], asks.unread()[0]), nil
+	}
 	var prs []pr
 	if err := ghJSON(ctx, &prs, "pr", "list", "--state", "merged", "--limit", "50", "--json", "number,title,mergedAt,body,reviews,comments,headRefOid,statusCheckRollup"); err != nil {
 		return "", err
@@ -76,16 +88,10 @@ func outcomes(ctx context.Context, readings bool) (string, error) {
 	b.WriteString(noReviewer(prs, remarks, es))
 	b.WriteString(stoppedCost())
 	b.WriteString(triageRuns())
-	var closed []bead
-	if err := bdJSON(ctx, &closed, "list", "--status", "closed", "--closed-after", now.AddDate(0, 0, -60).Format(time.RFC3339), "--limit", "0"); err != nil {
-		return "", err
-	}
-	dir, err := repoRoot(ctx) // a folder below the top names no transcripts
+	ss, closed, earlier, err := attentionInputs(ctx, now)
 	if err != nil {
 		return "", err
 	}
-	ss := readSessions(now, repoTranscripts(os.Getenv("HOME"), dir)...)
-	earlier := keptReadings(ctx)
 	ms, err := merges(ctx, now)
 	if err != nil {
 		return "", err
@@ -105,6 +111,21 @@ func outcomes(ctx context.Context, readings bool) (string, error) {
 	))
 	b.WriteString(costliest(ss, closed, now))
 	return b.String(), nil
+}
+
+// attentionInputs is what dk's attention readings read: this repo's
+// sessions, the beads closed in the 60 days before now and the readings
+// sdlc health kept.
+func attentionInputs(ctx context.Context, now time.Time) (sessions, []bead, []ledgerReading, error) {
+	var closed []bead
+	if err := bdJSON(ctx, &closed, "list", "--status", "closed", "--closed-after", now.AddDate(0, 0, -60).Format(time.RFC3339), "--limit", "0"); err != nil {
+		return sessions{}, nil, nil, err
+	}
+	dir, err := repoRoot(ctx) // a folder below the top names no transcripts
+	if err != nil {
+		return sessions{}, nil, nil, err
+	}
+	return readSessions(now, repoTranscripts(os.Getenv("HOME"), dir)...), closed, keptReadings(ctx), nil
 }
 
 // keptReadings is the readings sdlc health kept in its ledger for this
