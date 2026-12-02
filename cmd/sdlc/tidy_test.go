@@ -12,7 +12,8 @@ import (
 // tidy removes branches whose PR merged or whose upstream is gone, and
 // leftover worktrees, and a merged branch whose new commits main already has;
 // it keeps and names a stash, an unpushed branch, a merged branch with new
-// commits main lacks, a dirty worktree and a detached commit. It
+// commits main lacks, a dirty worktree, a detached commit and a worktree
+// whose branch has a commit not on GitHub and no merged PR. It
 // keeps a locked worktree, whose work is all on GitHub, without naming it.
 func TestTidy(t *testing.T) {
 	t.Parallel()
@@ -56,6 +57,12 @@ func TestTidy(t *testing.T) {
 	git(work, "worktree", "add", "-q", root+"/leftover", "-b", "leftover", "main")
 	git(root+"/leftover", "commit", "-q", "--allow-empty", "-m", "leftover")
 	git(root+"/leftover", "push", "-q", "-u", "origin", "leftover")
+	git(work, "worktree", "add", "-q", root+"/ahead", "-b", "ahead", "main")
+	if err := os.WriteFile(root+"/ahead/ahead", []byte("ahead"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(root+"/ahead", "add", "ahead")
+	git(root+"/ahead", "commit", "-q", "-m", "ahead") // no PR yet
 	git(work, "worktree", "add", "-q", "--lock", root+"/busy", "-b", "busy", "main")
 	git(work, "switch", "-q", "main")
 	git(work, "push", "-q", "origin", "--delete", "gone")
@@ -81,12 +88,13 @@ func TestTidy(t *testing.T) {
 		}
 	}
 	got := strings.Join(unsaved, "\n")
-	for _, want := range []string{"stash ", "branch unpushed: 1 commits not on GitHub", "branch reused: 1 commits", "changes in worktree " + root + "/held", root + "/detached: 1 commits on no branch"} {
+	for _, want := range []string{"stash ", "branch unpushed: 1 commits not on GitHub", "branch reused: 1 commits", "changes in worktree " + root + "/held", root + "/detached: 1 commits on no branch",
+		"worktree " + root + "/ahead: branch ahead has 1 commits not on GitHub"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("unsaved = %q, want %q", got, want)
 		}
 	}
-	if len(unsaved) != 5 || len(removed) != 5 {
+	if len(unsaved) != 6 || len(removed) != 5 {
 		t.Errorf("removed %q, unsaved %q", removed, unsaved)
 	}
 	if branches := git(work, "branch", "--format=%(refname:short)"); strings.Contains(branches, "merged") || !strings.Contains(branches, "unpushed") {
@@ -94,6 +102,44 @@ func TestTidy(t *testing.T) {
 	}
 	if _, err := os.Stat(root + "/busy"); err != nil {
 		t.Errorf("the locked worktree was removed: %v", err)
+	}
+	if _, err := os.Stat(root + "/ahead"); err != nil {
+		t.Errorf("the worktree with commits not on GitHub was removed: %v", err)
+	}
+
+	// main checked out in a kept worktree, with a commit not on GitHub:
+	// tidy keeps it there and does not try to move main.
+	git(work, "switch", "-q", "-c", "elsewhere")
+	git(work, "worktree", "add", "-q", root+"/m", "main")
+	if err := os.WriteFile(root+"/m/x", []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(root+"/m", "add", "x")
+	git(root+"/m", "commit", "-q", "-m", "x")
+	if _, unsaved, err = tidy(ctx, work, func(string, string) ([]string, error) { return nil, nil }, false, nil, true, nil); err != nil || !strings.Contains(strings.Join(unsaved, "\n"), "worktree "+root+"/m: branch main has 1 commits") {
+		t.Errorf("main ahead in a worktree: unsaved %q, err %v", unsaved, err)
+	}
+	// main behind origin/main in a worktree kept as unstarted: tidy leaves it
+	git(root+"/m", "reset", "-q", "--hard", "HEAD~1")
+	git(work, "commit", "-q", "--allow-empty", "-m", "ahead of main")
+	git(work, "push", "-q", "origin", "elsewhere:main")
+	git(work, "fetch", "-q", "origin")
+	if _, _, err = tidy(ctx, work, func(string, string) ([]string, error) { return nil, nil }, false, nil, true, nil); err != nil {
+		t.Errorf("main behind in a worktree: err %v", err)
+	}
+	// the checked-out branch merged while a kept worktree holds main: tidy
+	// keeps the branch rather than fail to check out main
+	merged := func(b, _ string) ([]string, error) {
+		if b == "elsewhere" {
+			return []string{"merged"}, nil
+		}
+		return nil, nil
+	}
+	if _, _, err = tidy(ctx, work, merged, false, nil, true, nil); err != nil {
+		t.Errorf("merged branch, main held elsewhere: err %v", err)
+	}
+	if cur := git(work, "rev-parse", "--abbrev-ref", "HEAD"); cur != "elsewhere" {
+		t.Errorf("checkout = %q, want elsewhere kept", cur)
 	}
 
 	// With no remote, tidy keeps nothing back.
