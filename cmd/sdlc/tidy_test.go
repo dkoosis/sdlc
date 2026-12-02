@@ -119,6 +119,14 @@ func TestTidy(t *testing.T) {
 	if _, unsaved, err = tidy(ctx, work, func(string, string) ([]string, error) { return nil, nil }, false, nil, true, nil); err != nil || !strings.Contains(strings.Join(unsaved, "\n"), "worktree "+root+"/m: branch main has 1 commits") {
 		t.Errorf("main ahead in a worktree: unsaved %q, err %v", unsaved, err)
 	}
+	// main behind origin/main in a worktree kept as unstarted: tidy leaves it
+	git(root+"/m", "reset", "-q", "--hard", "HEAD~1")
+	git(work, "commit", "-q", "--allow-empty", "-m", "ahead of main")
+	git(work, "push", "-q", "origin", "elsewhere:main")
+	git(work, "fetch", "-q", "origin")
+	if _, _, err = tidy(ctx, work, func(string, string) ([]string, error) { return nil, nil }, false, nil, true, nil); err != nil {
+		t.Errorf("main behind in a worktree: err %v", err)
+	}
 
 	// With no remote, tidy keeps nothing back.
 	git(work, "remote", "remove", "origin")

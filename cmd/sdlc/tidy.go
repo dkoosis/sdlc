@@ -181,8 +181,11 @@ func (t *tidier) unshipped(branch string) string {
 	if branch == "" {
 		return ""
 	}
-	n, err := t.git("rev-list", "--count", branch, "--not", "--remotes")
-	if err != nil || n == "0" {
+	n, err := t.git("rev-list", "--count", "refs/heads/"+branch, "--not", "--remotes", "--")
+	if err != nil {
+		return "unknown" // a count tidy cannot read may hide work: keep it
+	}
+	if n == "0" {
 		return ""
 	}
 	if heads, err := t.prs(branch, "merged"); err == nil && t.shipped(branch, heads) {
@@ -391,10 +394,17 @@ func (t *tidier) delete(name string) error {
 	return nil
 }
 
-// moveMain moves main up to origin/main unless main holds commits no remote has.
+// moveMain moves main up to origin/main unless main holds commits no remote
+// has or another worktree has it checked out.
 func (t *tidier) moveMain() error {
 	if t.mainUnpushed || t.dry {
 		return nil
+	}
+	if t.current != branchMain {
+		// git will not move a branch another worktree has checked out
+		if trees, _ := t.git("worktree", "list", "--porcelain"); strings.Contains(trees+"\n", "branch refs/heads/"+branchMain+"\n") {
+			return nil
+		}
 	}
 	before, _ := t.git("rev-parse", "main")
 	var err error
