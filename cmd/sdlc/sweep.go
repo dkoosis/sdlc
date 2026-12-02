@@ -231,6 +231,22 @@ func sweepArgs(args []string, left time.Duration) []string {
 	return append(slices.Clone(args), "-t", max(left, 0).Round(time.Second).String())
 }
 
+// awaitSlot waits, holding nothing, until one of the machine's builder
+// slots frees or the sweep's time is up, and says whether one freed. A
+// sweep with no builder of its own waits so, or a sweep already running
+// elsewhere would take back each slot it frees and this one would never
+// build. The caller looks again from the top: time has passed.
+func (s Sweep) awaitSlot(ctx context.Context) bool {
+	ctx, cancel := context.WithDeadline(ctx, s.end)
+	defer cancel()
+	f, err := waitSlot(ctx)
+	if err != nil {
+		return false
+	}
+	_ = f.Close()
+	return true
+}
+
 // build builds the next beads, each in its own worktree, while s.T has
 // time left: up to --builders at once, each of another epic, one at a time
 // for a sweep of one id, and each in one of the machine's builder slots
@@ -240,20 +256,6 @@ func sweepArgs(args []string, left time.Duration) []string {
 // on to a newer sdlc (handOn). It starts none while main's CI is red or
 // once a builder leaves its worktree dirty, and stops once those running
 // have ended.
-// slot takes one of the machine's builder slots. While this sweep's own
-// builders run it takes one only if free, since one of theirs ending frees
-// the next; with none running it waits for one until the sweep's time is
-// up, or a sweep already running elsewhere would take back each slot it
-// frees and this one would never build.
-func (s Sweep) slot(ctx context.Context, busy bool) (*os.File, error) {
-	if busy {
-		return takeSlot()
-	}
-	ctx, cancel := context.WithDeadline(ctx, s.end)
-	defer cancel()
-	return waitSlot(ctx)
-}
-
 func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) error {
 	out = &syncWriter{w: out} // builders narrate side by side
 	tried, shipped, waited := s.status.Tried, map[int]bool{}, map[string]string{}
@@ -328,10 +330,13 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			continue
 		}
 		if b, ok := s.toTriage(ctx); ok {
-			slot, err := s.slot(ctx, len(building) > 0) // its headless run is one of the machine's builders
+			slot, err := takeSlot() // its headless run is one of the machine's builders
 			if err != nil {
 				if len(building) > 0 && errors.Is(err, errNoSlot) {
 					end(<-ended)
+					continue
+				}
+				if errors.Is(err, errNoSlot) && s.awaitSlot(ctx) {
 					continue
 				}
 				stop("no bead built: " + err.Error())
@@ -354,23 +359,12 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			}
 			continue
 		}
-		slot, err := s.slot(ctx, len(building) > 0)
-		if err != nil {
-			if len(building) > 0 && errors.Is(err, errNoSlot) {
-				end(<-ended)
-				continue
-			}
-			stop("no bead built: " + err.Error())
-			continue
-		}
 		b, ok, skipped, err := sweepBead(ctx, out, tried, building, s.ID)
 		if err != nil {
-			_ = slot.Close()
 			stop("build stopped: " + err.Error())
 			continue
 		}
 		if !ok {
-			_ = slot.Close()
 			if len(building) > 0 { // an ending builder may free its epic's next bead
 				end(<-ended)
 				continue
@@ -401,6 +395,18 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 				return s.stop(out, "", "no bead left to build: "+strings.Join(stuck, "; "))
 			}
 			return s.stop(out, "", "no bead left to build")
+		}
+		slot, err := takeSlot() // picked first, so a sweep with nothing to build waits for no slot
+		if err != nil {
+			if len(building) > 0 && errors.Is(err, errNoSlot) {
+				end(<-ended)
+				continue
+			}
+			if errors.Is(err, errNoSlot) && s.awaitSlot(ctx) {
+				continue
+			}
+			stop("no bead built: " + err.Error())
+			continue
 		}
 		tried[b.ID] = true
 		// it claims the bead before it makes the worktree, so a second sweep

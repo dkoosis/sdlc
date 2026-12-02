@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -223,7 +224,7 @@ func TestScenarioSweepWaitsForSlot(t *testing.T) {
 		held = append(held, f)
 	}
 	go func() {
-		time.Sleep(2 * time.Second)
+		time.Sleep(6 * time.Second)
 		_ = held[0].Close()
 	}()
 	t.Cleanup(func() {
@@ -237,6 +238,25 @@ func TestScenarioSweepWaitsForSlot(t *testing.T) {
 	}
 	if _, err := os.Stat(w.dir + "/built"); err != nil {
 		t.Error("no builder ran once a slot freed")
+	}
+	// freed 6s in, the builder has at most 24s of the sweep's 30
+	m := regexp.MustCompile(`building, limit (\S+)`).FindStringSubmatch(got)
+	if m == nil {
+		t.Fatalf("no limit printed:\n%s", got)
+	}
+	if d, err := time.ParseDuration(m[1]); err != nil || d > 25*time.Second {
+		t.Errorf("the builder's limit %s did not count the wait:\n%s", m[1], got)
+	}
+}
+
+// A sweep with nothing to build waits for no slot.
+func TestScenarioSweepNothingToBuildNoWait(t *testing.T) {
+	w := newWorld(t)
+	holdSlots(t, w, machineBuilders)
+	start := time.Now()
+	got, err := w.sdlc("", "sweep", "-t", "30s")
+	if err != nil || !strings.Contains(got, "no bead left to build") || time.Since(start) > 20*time.Second {
+		t.Fatalf("took %s: %v\n%s", time.Since(start), err, got)
 	}
 }
 
