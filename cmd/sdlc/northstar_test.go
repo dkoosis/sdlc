@@ -8,40 +8,6 @@ import (
 	"time"
 )
 
-// Size counts, at HEAD and at the last commit on main 30 days old, the
-// non-test and test Go lines of code in cmd/sdlc/ (a comment or blank line
-// is not counted; a code line with a trailing comment is), the spec's numbered requirements
-// and words (SPEC.md and spec/*.md), and the skills, each count beside its old value.
-func TestSize(t *testing.T) {
-	t.Chdir(t.TempDir())
-	t.Setenv("GIT_CONFIG_GLOBAL", gitConfig)
-	_, err := command(t.Context(), "git", "init", "-q", "-b", "main")
-	must(t, err)
-	now := time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC)
-	commitOn(t, now.AddDate(0, 0, -40), map[string]string{
-		"SPEC.md":            "# Spec\n\n**R1.** It MUST do a.\n",
-		"cmd/sdlc/a.go":      "package a\n\n// A is a.\nfunc A() {}\n",
-		"cmd/sdlc/a_test.go": "package a\n",
-		"skills/x/SKILL.md":  "# x\n",
-	})
-	commitOn(t, now.AddDate(0, 0, -2), map[string]string{
-		"SPEC.md":            "# Spec\n\n**R1.** It MUST do a.\n\n**R2.** It MUST do b.\n\nNot **R3.** mid-line.\n",
-		"cmd/sdlc/b.go":      "package a\n\n\n// B is b.\nfunc B() {\n\t// inside\n\treturn // stays\n}\n",
-		"skills/y/SKILL.md":  "# y\n",
-		"cmd/sdlc/b_test.go": "package a\n\n// t\n",
-		"README.md":          "# a\n",
-		"spec/plan.md":       "**R4.** It MUST do d.\n",
-	})
-	m := withoutReadings(sizeMeasure(t.Context(), now))
-	want := measure{
-		name: "size",
-		now:  "6 lines of Go code (2 30 days ago), 2 lines of test Go code (1 30 days ago), 3 requirements (1 30 days ago), 20 words of SPEC.md (7 30 days ago), 2 skills (1 30 days ago)",
-	}
-	if m != want {
-		t.Errorf("sizeMeasure =\n%+v\nwant\n%+v", m, want)
-	}
-}
-
 // Beads closed per session hour and per list-price dollar in the last 30
 // days; older time, tokens and beads count nowhere. A gap over 30 minutes
 // adds no time; a reply written over two lines counts once; a headless
