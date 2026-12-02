@@ -526,14 +526,15 @@ func TestScenarioSweepLaterBuilderGetsTypicalBuild(t *testing.T) {
 
 // A later builder given only the floor had a typical build's time, so its
 // stop at the limit counts toward stopped twice: one not counted at the
-// floor lets later sweeps retry the bead without end (PR #805 review).
+// floor lets later sweeps retry the bead without end (PR #805 review). The
+// first start's limit is the -t time left, 10s or 11s by how soon it starts.
 func TestScenarioSweepFloorStopCounts(t *testing.T) {
 	w := newWorld(t)
 	ids := w.epics(nil, 1, 1)
 	first := filepath.Join(w.dir, "first")
 	w.script("claude", noPlugins+"cat > /dev/null\nif mkdir "+first+" 2>/dev/null; then sleep 3; exit 0; fi\necho x >> main.go\nexec sleep 1000")
 	got, err := w.sdlc("", "sweep", "-t", "12s", "--least", "10s", "--builders", "1")
-	if err != nil || strings.Count(got, "building, limit") != 2 || !strings.Contains(got, "Build 1: building, limit 10s") || !strings.Contains(got, "stopped at the time limit (10s)") {
+	if err != nil || strings.Count(got, "building, limit") != 2 || !strings.HasPrefix(got[strings.LastIndex(got, "building, limit"):], "building, limit 10s") || !strings.Contains(got, "stopped at the time limit (10s)") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	notes := w.bd("comments", ids[0], "--json") + w.bd("comments", ids[1], "--json")
