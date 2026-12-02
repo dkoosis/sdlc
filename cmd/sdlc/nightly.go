@@ -283,6 +283,15 @@ func (h Health) epicCheck(ctx context.Context, dir string, all []bead, start tim
 			fmt.Fprintf(&prompt, "- %s [%s] %s\n", bs[j].ID, bs[j].Status, bs[j].Title)
 		}
 	}
+	// the epics are judged against the North Star itself, not only for naming
+	// a measure; unread, no epic is said to fail it
+	star := ""
+	if asked > 0 {
+		star = northStarText(ctx, dir, &said)
+		if star != "" {
+			prompt.WriteString("\n## The project's North Star\n\n" + star)
+		}
+	}
 	if asked > 0 && !h.DryRun {
 		var verdicts []struct {
 			Epic      string `json:"epic"`
@@ -304,7 +313,7 @@ func (h Health) epicCheck(ctx context.Context, dir string, all []bead, start tim
 					said = append(said, line+": "+v.Why)
 					found = append(found, nightFinding{line, line + ": " + v.Why + "\n\nAdd the bead that is missing, cut the one that serves no part of the goal, or rewrite the goal."})
 				}
-				if v.Serves != nil && !*v.Serves && slices.ContainsFunc(epics, func(e bead) bool { return e.ID == v.Epic }) {
+				if star != "" && v.Serves != nil && !*v.Serves && slices.ContainsFunc(epics, func(e bead) bool { return e.ID == v.Epic }) {
 					line := v.Epic + " no longer serves the North Star"
 					said = append(said, line+": "+v.ServesWhy)
 					found = append(found, nightFinding{line, line + ": " + v.ServesWhy + "\n\nName the North Star measure it moves, rewrite its goal so it moves one, or ask dk to close it."})
@@ -320,6 +329,20 @@ func (h Health) epicCheck(ctx context.Context, dir string, all []bead, start tim
 	return nightCheck{"epic check: " + strings.Join(said, "; "), found, record}
 }
 
+// northStarText is the text of the repo at dir's North Star nug, or "" with
+// why it was not read added to said.
+func northStarText(ctx context.Context, dir string, said *[]string) string {
+	_, path, err := northStarNug(ctx, dir)
+	if err == nil {
+		var src []byte
+		if src, err = os.ReadFile(path); err == nil {
+			return string(src)
+		}
+	}
+	*said = append(*said, "North Star not read: "+oneLine(err.Error()))
+	return ""
+}
+
 // changedAfter reports whether b was written after t.
 func changedAfter(b *bead, t time.Time) bool {
 	at, err := time.Parse(time.RFC3339, b.UpdatedAt)
@@ -330,7 +353,7 @@ func changedAfter(b *bead, t time.Time) bool {
 // a cheaper model makes well, each night.
 const epicCheckModel = "sonnet"
 
-const epicCheckPrompt = `You check epics. For each epic below, read its goal and the titles of its beads, and judge whether the beads, once built, add up to the goal: no part of the goal is left with no bead, and no bead serves none of it. Judge too whether the epic still serves the project's North Star: its goal names the North Star measure it moves ("North Star measure:") and, once met, would move that measure in its direction; an epic that names no measure does not. Answer with a JSON array alone, one object per epic: [{"epic":"<id>","adds_up":true|false,"why":"<one sentence naming the part of the goal with no bead, or the bead that serves none>","serves":true|false,"serves_why":"<one sentence on the measure it moves, or why it moves none>"}].
+const epicCheckPrompt = `You check epics. For each epic below, read its goal and the titles of its beads, and judge whether the beads, once built, add up to the goal: no part of the goal is left with no bead, and no bead serves none of it. Judge too whether the epic still serves the project's North Star, given at the end: its goal names a measure of that North Star ("North Star measure:") and, once met, would move that measure in its direction; an epic that names no measure, or one the North Star does not hold, does not. Answer with a JSON array alone, one object per epic: [{"epic":"<id>","adds_up":true|false,"why":"<one sentence naming the part of the goal with no bead, or the bead that serves none>","serves":true|false,"serves_why":"<one sentence on the measure it moves, or why it moves none>"}].
 `
 
 // vaultLint runs mnemd lint in the vault, when it is a nugbase, and finds one

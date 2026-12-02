@@ -39,8 +39,8 @@ func TestScenarioWrap(t *testing.T) {
 	}
 	// Escapes, bd lint and the epic check are the nightly health run's (sdlc-tj6p).
 	w.write("gh/pr-list-merged", "not json")
-	if got, _ := w.sdlc("", "wrap"); strings.Contains(got, "bd lint") || strings.Contains(got, "escapes") {
-		t.Errorf("wrap ran a nightly check:\n%s", got)
+	if got, err := w.sdlc("", "wrap"); err != nil || strings.Contains(got, "bd lint") || strings.Contains(got, "escapes") {
+		t.Errorf("wrap failed or ran a nightly check: %v\n%s", err, got)
 	}
 	if got := w.bd("comments", epic); strings.Contains(got, "handoff") {
 		t.Errorf("wrap wrote a handoff: %s", got)
