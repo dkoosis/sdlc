@@ -57,7 +57,7 @@ func waitSlot(ctx context.Context) (*os.File, error) {
 		select {
 		case <-ctx.Done():
 			return nil, err
-		case <-time.After(5 * time.Second):
+		case <-time.After(time.Second): // often, so a sweep between its builders' steps does not win each freed slot
 		}
 	}
 }

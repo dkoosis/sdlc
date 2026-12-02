@@ -190,19 +190,53 @@ func slotsFree(t *testing.T, w *world) {
 	}
 }
 
-// With every slot on the machine held, a sweep starts no builder and says
-// why.
+// With every slot on the machine held until its time is up, a sweep starts
+// no builder and says why.
 func TestScenarioSweepNoSlot(t *testing.T) {
 	w := newWorld(t)
 	w.epics(nil, 1)
 	w.script("claude", noPlugins+`touch "$WORLD/built"`)
 	holdSlots(t, w, machineBuilders)
-	got, err := w.sdlc("", "sweep")
+	got, err := w.sdlc("", "sweep", "-t", "2s")
 	if err != nil || !strings.HasSuffix(got, "no bead built: all 5 builder slots on this machine are held, by other sweeps or sdlc health") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
 	if _, err := os.Stat(w.dir + "/built"); err == nil {
 		t.Error("a builder ran with no slot free")
+	}
+}
+
+// A sweep with no builder of its own waits for a slot another sweep holds,
+// and builds once it frees: else a sweep already running would take back
+// each slot it frees.
+func TestScenarioSweepWaitsForSlot(t *testing.T) {
+	w := newWorld(t)
+	id := w.epics(nil, 1)[0]
+	w.script("claude", noPlugins+`touch "$WORLD/built"`)
+	dir := filepath.Join(w.dir, "state", "sdlc", "builders")
+	must(t, os.MkdirAll(dir, 0o755))
+	var held []*os.File
+	for k := 1; k <= machineBuilders; k++ {
+		f, err := os.OpenFile(filepath.Join(dir, "slot-"+strconv.Itoa(k)+".lock"), os.O_CREATE|os.O_RDWR, 0o644)
+		must(t, err)
+		must(t, syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB))
+		held = append(held, f)
+	}
+	go func() {
+		time.Sleep(2 * time.Second)
+		_ = held[0].Close()
+	}()
+	t.Cleanup(func() {
+		for _, f := range held[1:] {
+			_ = f.Close()
+		}
+	})
+	got, err := w.sdlc("", "sweep", "-t", "30s")
+	if err != nil || strings.Contains(got, "builder slots on this machine are held") || !strings.Contains(got, id+" ") {
+		t.Fatalf("got %v\n%s", err, got)
+	}
+	if _, err := os.Stat(w.dir + "/built"); err != nil {
+		t.Error("no builder ran once a slot freed")
 	}
 }
 
@@ -213,7 +247,7 @@ func TestScenarioSweepNoSlotTriage(t *testing.T) {
 	w.bd("comments", "add", id, "stopped at the time limit, 2 of 2: it changed nothing.")
 	w.script("claude", noPlugins+`touch "$WORLD/built"`)
 	holdSlots(t, w, machineBuilders)
-	got, err := w.sdlc("", "sweep", id)
+	got, err := w.sdlc("", "sweep", id, "-t", "2s")
 	if err != nil || !strings.HasSuffix(got, "no bead built: all 5 builder slots on this machine are held, by other sweeps or sdlc health") {
 		t.Fatalf("got %v\n%s", err, got)
 	}

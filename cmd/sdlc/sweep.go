@@ -240,6 +240,20 @@ func sweepArgs(args []string, left time.Duration) []string {
 // on to a newer sdlc (handOn). It starts none while main's CI is red or
 // once a builder leaves its worktree dirty, and stops once those running
 // have ended.
+// slot takes one of the machine's builder slots. While this sweep's own
+// builders run it takes one only if free, since one of theirs ending frees
+// the next; with none running it waits for one until the sweep's time is
+// up, or a sweep already running elsewhere would take back each slot it
+// frees and this one would never build.
+func (s Sweep) slot(ctx context.Context, busy bool) (*os.File, error) {
+	if busy {
+		return takeSlot()
+	}
+	ctx, cancel := context.WithDeadline(ctx, s.end)
+	defer cancel()
+	return waitSlot(ctx)
+}
+
 func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) error {
 	out = &syncWriter{w: out} // builders narrate side by side
 	tried, shipped, waited := s.status.Tried, map[int]bool{}, map[string]string{}
@@ -314,7 +328,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			continue
 		}
 		if b, ok := s.toTriage(ctx); ok {
-			slot, err := takeSlot() // its headless run is one of the machine's builders
+			slot, err := s.slot(ctx, len(building) > 0) // its headless run is one of the machine's builders
 			if err != nil {
 				if len(building) > 0 && errors.Is(err, errNoSlot) {
 					end(<-ended)
@@ -340,7 +354,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			}
 			continue
 		}
-		slot, err := takeSlot()
+		slot, err := s.slot(ctx, len(building) > 0)
 		if err != nil {
 			if len(building) > 0 && errors.Is(err, errNoSlot) {
 				end(<-ended)
