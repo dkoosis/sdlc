@@ -112,6 +112,7 @@ func TestConsultContract(t *testing.T) {
 	}{
 		{[]string{"--job", "pre-push", "--base", "origin/main"}, nil},
 		{r.consultArgv("haiku", prompt)[1:], []string{"## The output", "This skill's references/findings.md:", "The base is origin/main. The branch is x.", "- " + last, "Take every step before you answer"}},
+		{r.gptArgv(prompt)[1:], []string{"## The output", "The base is origin/main. The branch is x.", "- " + last}},
 	} {
 		cmd := exec.Command(consult, append(tt.argv, "--dry-run")...)
 		cmd.Dir = dir

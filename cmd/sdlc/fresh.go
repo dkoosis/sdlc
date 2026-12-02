@@ -21,7 +21,8 @@ import (
 
 // Review has a Claude that wrote none of the branch read its diff against
 // Base, as skills/review tells it, and prints the defects it finds, one a
-// line (sdlc-c6t.2). It posts nothing; its exit status is what an agent, or
+// line (sdlc-c6t.2); beside it codex's GPT reads the same prompt, and its
+// findings join Claude's, a path and line once (sdlc-5kht.3). It posts nothing; its exit status is what an agent, or
 // ship, acts on: 1 for a P1 or P2, 2 when there is no review to read.
 type Review struct {
 	Base    string   `default:"main" help:"The branch the diff is taken against."`
@@ -35,6 +36,7 @@ type Review struct {
 	earlier []seen   // what the earlier reads found, for this one to check again
 	proving bool     // ship's: a medium or high diff is read in a scratch copy, with go test (scratchCopy)
 	scratch string   // the scratch copy this read runs in, which it may write under; "" is a read-only read
+	gpt     bool     // the command's: a GPT read of the same skill runs beside Claude's, and its findings join them (gptRead)
 }
 
 // reader is who reads a diff: its name, the model it reads on and the mark
@@ -182,7 +184,10 @@ func (r Review) run(ctx context.Context, out io.Writer) int {
 			code = 1
 		}
 	}
-	if write(out, b.String()+rd.String()+"\n") != nil {
+	if rd.gpt != "" {
+		rd.gpt += "\n"
+	}
+	if write(out, b.String()+rd.String()+"\n"+rd.gpt) != nil {
 		return 2
 	}
 	return code
@@ -251,6 +256,8 @@ type reading struct {
 	rating   string // "<level>: <why>", as rate gives it: the words of the PR's sdlc/review status
 	proved   bool   // it read in a scratch copy, with go test (Review.proving)
 	readOnly string // why a read meant to have a scratch copy had none; "" when that needs no saying
+	gpt      string // the GPT read's closing line, or why it did not read; "" when none ran (Review.gpt)
+	joined   int    // the findings last in findings that the GPT read added (join)
 }
 
 // rated is the Pre-push review section's rating line, "rated <level>:
@@ -270,7 +277,7 @@ func (rd reading) String() string {
 	if rd.model == "" {
 		return "rated none: no review"
 	}
-	return fmt.Sprintf("review: $%.2f %s, %s: %d findings", rd.cost, rd.took, rd.model, len(rd.findings))
+	return fmt.Sprintf("review: $%.2f %s, %s: %d findings", rd.cost, rd.took, rd.model, len(rd.findings)-rd.joined)
 }
 
 // review runs the reviewer on the diff of HEAD against r.Base, on the
@@ -313,11 +320,67 @@ func (r Review) review(ctx context.Context) (reading, error) {
 	}
 	var rd reading
 	if r.model(level) != "" {
+		var gpt chan gptReading
+		if r.gpt {
+			gpt = make(chan gptReading, 1)
+			go func() { g, err := r.gptRead(ctx); gpt <- gptReading{g, err} }()
+		}
 		rd, err = r.read(ctx, r.model(level))
+		if gpt != nil {
+			rd = rd.join(<-gpt)
+		}
 	}
 	rd.rating = level + ": " + why
 	rd.proved, rd.readOnly = r.scratch != "", readOnly
 	return rd, err
+}
+
+// gptModel names the GPT read when its run names no model: codex's own,
+// in ~/.codex/config.toml.
+const gptModel = "codex"
+
+// gptReading is what the GPT read found, or why it did not read.
+type gptReading struct {
+	rd  reading
+	err error
+}
+
+// gptRead has codex's GPT read the diff through dispatch with the same
+// prompt as Claude's: models of another family miss other defects
+// (sdlc-5kht.3, REVIEWERS.md). Its tools are dispatch's read-only ones.
+// A read that printed anything is priced as the second read is.
+func (r Review) gptRead(ctx context.Context) (reading, error) {
+	ctx, cancel := context.WithTimeout(ctx, reviewWait)
+	defer cancel()
+	prompt, err := r.prompt(ctx)
+	if err != nil {
+		return reading{}, err
+	}
+	return r.readBy(ctx, reader{name: gptModel, model: gptModel, ext: ".second", argv: r.gptArgv(prompt), answer: consulted(0.50)})
+}
+
+// gptArgv is the GPT read through dispatch: the pre-push job on codex, with
+// prompt as its task.
+func (r Review) gptArgv(prompt string) []string {
+	return []string{consultScript(), "--job", "pre-push", "--agent", gptModel, "--base", r.Base, prompt}
+}
+
+// join is rd with the GPT read's findings that name a path and line no
+// earlier finding names, and its closing line, or why it did not read. A
+// GPT read that fails leaves Claude's to stand alone.
+func (rd reading) join(g gptReading) reading {
+	model := cmp.Or(g.rd.model, gptModel)
+	if g.err != nil {
+		rd.gpt = model + " did not read: " + oneLine(g.err.Error())
+		return rd
+	}
+	for _, f := range g.rd.findings {
+		if !slices.ContainsFunc(rd.findings, func(e finding) bool { return e.Path == f.Path && e.Line == f.Line }) {
+			rd.findings, rd.joined = append(rd.findings, f), rd.joined+1
+		}
+	}
+	rd.gpt = g.rd.String()
+	return rd
 }
 
 // model is the model that reads a diff rated level: reviewModels', or
@@ -555,9 +618,9 @@ func findings(answer string) (fs []finding, vs []verdict, ok bool) {
 }
 
 // sdlc review is one of the commands; its place orders --help.
-var _ = addCommand(50, "review", "Have a Claude that wrote none of it read the branch's diff and print the bugs it finds; exit 1 for a P1 or P2, 2 when there is no review.", func() cmd { return &Review{} })
+var _ = addCommand(50, "review", "Have a Claude and a GPT that wrote none of it read the branch's diff and print the bugs they find, a path and line once; exit 1 for a P1 or P2, 2 when there is no review.", func() cmd { return &Review{} })
 
 func (r Review) do(ctx context.Context, e env) int {
-	r.vault = e.vault
+	r.vault, r.gpt = e.vault, true
 	return r.run(ctx, e.out)
 }
