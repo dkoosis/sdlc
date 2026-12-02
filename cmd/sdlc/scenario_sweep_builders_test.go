@@ -196,8 +196,10 @@ func holdSlots(t *testing.T, w *world, n int) {
 // slotsFree fails unless every builder slot can be taken.
 func slotsFree(t *testing.T, w *world) {
 	t.Helper()
+	dir := filepath.Join(w.dir, "state", "sdlc", "builders")
+	must(t, os.MkdirAll(dir, 0o755)) // a sweep that took no slot made none
 	for k := 1; k <= machineBuilders; k++ {
-		path := filepath.Join(w.dir, "state", "sdlc", "builders", "slot-"+strconv.Itoa(k)+".lock")
+		path := filepath.Join(dir, "slot-"+strconv.Itoa(k)+".lock")
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
 		must(t, err)
 		if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
@@ -248,7 +250,7 @@ func TestScenarioSweepWaitsForSlot(t *testing.T) {
 			_ = f.Close()
 		}
 	})
-	got, err := w.sdlc("", "sweep", "-t", "30s")
+	got, err := w.sdlc("", "sweep", "-t", "30s", "--least", "0")
 	if err != nil || strings.Contains(got, "builder slots on this machine are held") || !strings.Contains(got, id+" ") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
