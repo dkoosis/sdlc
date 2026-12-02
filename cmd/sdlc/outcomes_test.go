@@ -54,7 +54,7 @@ func TestRework(t *testing.T) {
 // no session time or Next or transcripts not read, says
 // so, never 0. dk's minutes and replies are read from transcripts for the last
 // 30 days only, and print beside them the newest reading sdlc health kept
-// 28 to 35 days before (30 days, not 33, 20 or 40), or "no earlier reading".
+// 27 to 34 days before (30 days, not 33, 20 or 40), or "no earlier reading".
 func TestOutcomesNorthStar(t *testing.T) {
 	now := time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC)
 	ago := func(d int) time.Time { return now.AddDate(0, 0, -d) }
@@ -108,7 +108,7 @@ func TestOutcomesNorthStar(t *testing.T) {
 	got = starLines(deliveryMeasure(ms, ledger[3:4], now), valueMeasure(ss, closed, ledger[3:4], now), asksMeasure(ss, ledger[6:], now))
 	for line := range strings.Lines(got) {
 		if !strings.HasSuffix(line, "; no earlier reading\n") {
-			t.Errorf("with no reading 28 to 35 days old, line = %q, want it to end \"no earlier reading\"", line)
+			t.Errorf("with no reading 27 to 34 days old, line = %q, want it to end \"no earlier reading\"", line)
 		}
 	}
 	if got := reworkMeasure(prs[2:3], nil, now); got.none != "no PR merged in the last 60 days" {

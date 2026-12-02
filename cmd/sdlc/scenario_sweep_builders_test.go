@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -146,7 +147,10 @@ func TestScenarioSweepStatusBuilders(t *testing.T) {
 }
 
 // A builder that leaves changes stops new starts; the sweep waits for the
-// one still running and then stops, naming it.
+// one still running and then stops, naming it. The bead whose builder ended
+// clean with no PR is given back, open and unassigned, so bd lets another
+// actor take it without --force (sdlc-tup9); the one that left changes stays
+// held, so the next sweep keeps its work (takeUp).
 func TestScenarioSweepBuilderLeavesChanges(t *testing.T) {
 	w := newWorld(t)
 	ids := w.epics([]string{"Dirty", "Clean", "Later"}, 1, 1, 1)
@@ -161,6 +165,18 @@ func TestScenarioSweepBuilderLeavesChanges(t *testing.T) {
 	}
 	if strings.Contains(got, ids[2]) {
 		t.Errorf("a builder started after one left changes:\n%s", got)
+	}
+	var dirty, clean []bead
+	must(t, json.Unmarshal([]byte(w.bd("show", ids[0], "--json")), &dirty))
+	must(t, json.Unmarshal([]byte(w.bd("show", ids[1], "--json")), &clean))
+	if len(dirty) != 1 || len(clean) != 1 {
+		t.Fatalf("bd show gave %d and %d beads, want 1 each", len(dirty), len(clean))
+	}
+	if dirty[0].Status != statusInProgress || !strings.HasPrefix(dirty[0].Assignee, "sweep-") {
+		t.Errorf("the bead left dirty is %s, held by %q; want in_progress, held by the sweep", dirty[0].Status, dirty[0].Assignee)
+	}
+	if clean[0].Status != "open" || clean[0].Assignee != "" {
+		t.Errorf("the bead built clean with no PR is %s, held by %q; want open, held by no one", clean[0].Status, clean[0].Assignee)
 	}
 }
 
@@ -180,8 +196,10 @@ func holdSlots(t *testing.T, w *world, n int) {
 // slotsFree fails unless every builder slot can be taken.
 func slotsFree(t *testing.T, w *world) {
 	t.Helper()
+	dir := filepath.Join(w.dir, "state", "sdlc", "builders")
+	must(t, os.MkdirAll(dir, 0o755)) // a sweep that took no slot made none
 	for k := 1; k <= machineBuilders; k++ {
-		path := filepath.Join(w.dir, "state", "sdlc", "builders", "slot-"+strconv.Itoa(k)+".lock")
+		path := filepath.Join(dir, "slot-"+strconv.Itoa(k)+".lock")
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
 		must(t, err)
 		if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
@@ -232,7 +250,7 @@ func TestScenarioSweepWaitsForSlot(t *testing.T) {
 			_ = f.Close()
 		}
 	})
-	got, err := w.sdlc("", "sweep", "-t", "30s")
+	got, err := w.sdlc("", "sweep", "-t", "30s", "--least", "0")
 	if err != nil || strings.Contains(got, "builder slots on this machine are held") || !strings.Contains(got, id+" ") {
 		t.Fatalf("got %v\n%s", err, got)
 	}
@@ -362,5 +380,27 @@ func TestScenarioSweepBuilderFailsSafe(t *testing.T) {
 				t.Errorf("the next sweep built %q, want %s", b, id)
 			}
 		})
+	}
+}
+
+// A builder that opens its PR and then fails, its worktree clean, keeps its
+// bead held: the PR holds its work, so the sweep gives back only a bead no
+// PR on GitHub names (sdlc-tup9).
+func TestScenarioSweepBuilderFailsAfterItsPR(t *testing.T) {
+	w := newWorld(t)
+	_, id := w.epic()
+	w.script("claude", noPlugins+`printf '[{"number":9,"state":"OPEN","title":"fix: it","headRefName":"x","body":"Closes: `+id+`\\n"}]' > "$WORLD/gh/pr-list-all"
+exit 1`)
+	got, err := w.sdlc("", "sweep")
+	if !strings.Contains(got, "#9 is open on GitHub") {
+		t.Fatalf("the sweep did not see the builder's PR: %v\n%s", err, got)
+	}
+	var b []bead
+	must(t, json.Unmarshal([]byte(w.bd("show", id, "--json")), &b))
+	if len(b) != 1 {
+		t.Fatalf("bd show gave %d beads, want 1", len(b))
+	}
+	if b[0].Status != statusInProgress || !strings.HasPrefix(b[0].Assignee, "sweep-") {
+		t.Errorf("the bead whose PR is open is %s, held by %q; want in_progress, held by the sweep", b[0].Status, b[0].Assignee)
 	}
 }
