@@ -127,6 +127,20 @@ func TestTidy(t *testing.T) {
 	if _, _, err = tidy(ctx, work, func(string, string) ([]string, error) { return nil, nil }, false, nil, true, nil); err != nil {
 		t.Errorf("main behind in a worktree: err %v", err)
 	}
+	// the checked-out branch merged while a kept worktree holds main: tidy
+	// keeps the branch rather than fail to check out main
+	merged := func(b, _ string) ([]string, error) {
+		if b == "elsewhere" {
+			return []string{"merged"}, nil
+		}
+		return nil, nil
+	}
+	if _, _, err = tidy(ctx, work, merged, false, nil, true, nil); err != nil {
+		t.Errorf("merged branch, main held elsewhere: err %v", err)
+	}
+	if cur := git(work, "rev-parse", "--abbrev-ref", "HEAD"); cur != "elsewhere" {
+		t.Errorf("checkout = %q, want elsewhere kept", cur)
+	}
 
 	// With no remote, tidy keeps nothing back.
 	git(work, "remote", "remove", "origin")

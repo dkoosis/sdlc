@@ -370,7 +370,8 @@ func (t *tidier) inMain(branch, main string) bool {
 }
 
 // delete removes a branch, leaving it first for main when it is checked out
-// and someone is there.
+// and someone is there. It keeps the checked-out branch when another
+// worktree has main, as git will not check main out twice.
 func (t *tidier) delete(name string) error {
 	if t.dry {
 		if name != t.current || !t.dirty && !t.unattended {
@@ -379,7 +380,7 @@ func (t *tidier) delete(name string) error {
 		return nil
 	}
 	if name == t.current {
-		if t.dirty || t.unattended {
+		if t.dirty || t.unattended || t.mainElsewhere() {
 			return nil
 		}
 		if _, err := t.git("checkout", "main"); err != nil {
@@ -394,17 +395,23 @@ func (t *tidier) delete(name string) error {
 	return nil
 }
 
+// mainElsewhere reports whether a worktree has main checked out. The list
+// includes this worktree, so it means another one only while this one is
+// not on main.
+func (t *tidier) mainElsewhere() bool {
+	trees, _ := t.git("worktree", "list", "--porcelain")
+	return strings.Contains(trees+"\n", "branch refs/heads/"+branchMain+"\n")
+}
+
 // moveMain moves main up to origin/main unless main holds commits no remote
 // has or another worktree has it checked out.
 func (t *tidier) moveMain() error {
 	if t.mainUnpushed || t.dry {
 		return nil
 	}
-	if t.current != branchMain {
-		// git will not move a branch another worktree has checked out
-		if trees, _ := t.git("worktree", "list", "--porcelain"); strings.Contains(trees+"\n", "branch refs/heads/"+branchMain+"\n") {
-			return nil
-		}
+	// git will not move a branch another worktree has checked out
+	if t.current != branchMain && t.mainElsewhere() {
+		return nil
 	}
 	before, _ := t.git("rev-parse", "main")
 	var err error
