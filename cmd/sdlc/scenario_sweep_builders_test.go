@@ -169,6 +169,9 @@ func TestScenarioSweepBuilderLeavesChanges(t *testing.T) {
 	var dirty, clean []bead
 	must(t, json.Unmarshal([]byte(w.bd("show", ids[0], "--json")), &dirty))
 	must(t, json.Unmarshal([]byte(w.bd("show", ids[1], "--json")), &clean))
+	if len(dirty) != 1 || len(clean) != 1 {
+		t.Fatalf("bd show gave %d and %d beads, want 1 each", len(dirty), len(clean))
+	}
 	if dirty[0].Status != statusInProgress || !strings.HasPrefix(dirty[0].Assignee, "sweep-") {
 		t.Errorf("the bead left dirty is %s, held by %q; want in_progress, held by the sweep", dirty[0].Status, dirty[0].Assignee)
 	}
@@ -375,5 +378,27 @@ func TestScenarioSweepBuilderFailsSafe(t *testing.T) {
 				t.Errorf("the next sweep built %q, want %s", b, id)
 			}
 		})
+	}
+}
+
+// A builder that opens its PR and then fails, its worktree clean, keeps its
+// bead held: the PR holds its work, so the sweep gives back only a bead no
+// PR on GitHub names (sdlc-tup9).
+func TestScenarioSweepBuilderFailsAfterItsPR(t *testing.T) {
+	w := newWorld(t)
+	_, id := w.epic()
+	w.script("claude", noPlugins+`printf '[{"number":9,"state":"OPEN","title":"fix: it","headRefName":"x","body":"Closes: `+id+`\\n"}]' > "$WORLD/gh/pr-list-all"
+exit 1`)
+	got, err := w.sdlc("", "sweep")
+	if !strings.Contains(got, "#9 is open on GitHub") {
+		t.Fatalf("the sweep did not see the builder's PR: %v\n%s", err, got)
+	}
+	var b []bead
+	must(t, json.Unmarshal([]byte(w.bd("show", id, "--json")), &b))
+	if len(b) != 1 {
+		t.Fatalf("bd show gave %d beads, want 1", len(b))
+	}
+	if b[0].Status != statusInProgress || !strings.HasPrefix(b[0].Assignee, "sweep-") {
+		t.Errorf("the bead whose PR is open is %s, held by %q; want in_progress, held by the sweep", b[0].Status, b[0].Assignee)
 	}
 }

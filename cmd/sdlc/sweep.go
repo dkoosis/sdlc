@@ -527,7 +527,7 @@ func (s Sweep) workIn(ctx context.Context, name string, b bead) (*os.File, strin
 }
 
 // runOne runs b's builder or checker in dir. A builder that ends with no
-// PR and no changes left gives b back (unclaim); one that left changes
+// PR on GitHub and no changes left gives b back (unclaim); one that left changes
 // keeps it held, so the next sweep takes its work up (takeUp).
 func (s Sweep) runOne(ctx context.Context, out io.Writer, b bead, dir string) builderEnd {
 	work := s.built
@@ -538,7 +538,11 @@ func (s Sweep) runOne(ctx context.Context, out io.Writer, b bead, dir string) bu
 	r.said, r.n, r.ok = work(ctx, out, dir, b)
 	r.left = leftChanges(ctx, dir)
 	if !r.ok && !r.left && b.Type != typeEpic {
-		unclaim(ctx, b)
+		// a builder may open its PR and still fail; only GitHub, read in
+		// full, says no PR holds b's work
+		if p, unread := beadPR(ctx, b, time.Time{}); p == nil && unread == "" {
+			unclaim(ctx, b)
+		}
 	}
 	return r
 }
