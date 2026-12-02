@@ -154,6 +154,15 @@ func TestWatchChecksWaitsPastSkipped(t *testing.T) {
 	}
 }
 
+// A PR whose only check is a bot's skip has no CI yet: it is running, and
+// a sweep does not close and reopen it to start CI.
+func TestSkippedCheckIsNotCI(t *testing.T) {
+	p := pr{Checks: []check{{Name: "CodeRabbit", Status: "COMPLETED", Conclusion: "SKIPPED"}}}
+	if p.hasCI() || p.ci() != "running" {
+		t.Errorf("hasCI = %v, ci = %q; want false, running", p.hasCI(), p.ci())
+	}
+}
+
 // A sweep's CI wait ends by --replay, or by -t's end when that comes first;
 // -t 0 has no end, so --replay alone bounds it (sdlc-1w03).
 func TestCILimit(t *testing.T) {

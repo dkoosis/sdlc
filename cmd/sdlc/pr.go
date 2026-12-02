@@ -91,8 +91,11 @@ type check struct {
 }
 
 // notCI says whether c is one of sdlc's own statuses, the rating
-// (ratingStatus) or the gate (gateStatus), not a check CI ran.
-func notCI(c check) bool { return c.Context == ratingStatus || c.Context == gateStatus }
+// (ratingStatus) or the gate (gateStatus), or a bot's skipped check: not a
+// check CI ran.
+func notCI(c check) bool {
+	return c.Context == ratingStatus || c.Context == gateStatus || c.Conclusion == "SKIPPED"
+}
 
 // hasCI says whether any check on the PR's head is CI's, not sdlc's own.
 func (p pr) hasCI() bool {
