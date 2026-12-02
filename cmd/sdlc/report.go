@@ -18,6 +18,9 @@ import (
 // runReport is bare sdlc: the report, as hook JSON with --hook, or --outcomes.
 func runReport(ctx context.Context, cli CLI, out io.Writer) error {
 	if cli.Outcomes {
+		if cli.Readings { // sdlc health's weekly reading: one failed gh call is not a week lost
+			ctx = withGHRetry(ctx)
+		}
 		s, err := outcomes(ctx, cli.Readings, cli.Attention)
 		if err != nil {
 			return err

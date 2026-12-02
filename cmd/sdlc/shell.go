@@ -45,8 +45,45 @@ func command(ctx context.Context, name string, args ...string) (string, error) {
 	return commandIn(ctx, "", name, args...)
 }
 
+// ghOnceMore is the context key that has commandIn run a failed gh call once
+// more after ghRetryWait: --outcomes --readings makes many gh calls, and one
+// 502 or TLS timeout among them cost sdlc its weekly North Star reading
+// (sdlc-v2y3.15). Its value is the context the reading began with, which the
+// second call runs under: a source's own short deadline, as rating's 3s,
+// would end before the wait does.
+type ghOnceMore struct{}
+
+// ghRetryWait is how long a failed gh call waits before it runs once more.
+const ghRetryWait = 2 * time.Second
+
+// withGHRetry is ctx, under which each gh call that fails runs once more.
+func withGHRetry(ctx context.Context) context.Context {
+	return context.WithValue(ctx, ghOnceMore{}, ctx)
+}
+
 // commandIn is command run in dir; "" is this directory.
 func commandIn(ctx context.Context, dir, name string, args ...string) (string, error) {
+	began := time.Now()
+	out, err := runIn(ctx, dir, name, args...)
+	outer, ok := ctx.Value(ghOnceMore{}).(context.Context)
+	if err == nil || name != "gh" || !ok || errors.Is(ctx.Err(), context.Canceled) {
+		return out, err // a call cancelled on purpose is not run again
+	}
+	select {
+	case <-outer.Done():
+		return out, err
+	case <-time.After(ghRetryWait):
+	}
+	if deadline, bounded := ctx.Deadline(); bounded { // the second try has the time the first had
+		var cancel context.CancelFunc
+		outer, cancel = context.WithTimeout(outer, deadline.Sub(began))
+		defer cancel()
+	}
+	return runIn(outer, dir, name, args...)
+}
+
+// runIn runs a program in dir once and returns its trimmed output.
+func runIn(ctx context.Context, dir, name string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, name, args...) // #nosec G702 -- callers name fixed programs (git, bd, gh); args go as argv, never to a shell
 	cmd.Dir, cmd.WaitDelay = dir, time.Second
 	out, err := cmd.Output()
