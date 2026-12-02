@@ -16,7 +16,7 @@ So that: "dk's attention": a job that ran and did nothing reaches dk where he al
 
 So that: "rework": the rework rate counts every fix, so the measure is true.
 
-**R71.** `sdlc --outcomes` MUST print beside each North Star measure it reads from Claude Code transcripts (dk's minutes per closed bead, cost, and dk's replies that only confirmed) the value `sdlc health` kept for it in its ledger (R62) about 30 days before: the newest reading of that measure and repo 28 to 35 days old, or "no earlier reading". It MUST NOT read transcripts for the 30 days before the last 30, since Claude Code deletes them after 30 days (epic sdlc-h97f) (source: mine, from --outcomes printing 338 beads closed in 0.7 session hours for that window on 2026-11-18).
+**R71.** `sdlc --outcomes` MUST print beside each North Star measure it reads from Claude Code transcripts (dk's minutes per closed bead, cost, and dk's replies that only confirmed) the value `sdlc health` kept for it in its ledger (R62) about 30 days before: the newest reading of that measure and repo 27 to 34 days old, or "no earlier reading". It MUST NOT read transcripts for the 30 days before the last 30, since Claude Code deletes them after 30 days (epic sdlc-h97f) (source: mine, from --outcomes printing 338 beads closed in 0.7 session hours for that window on 2026-11-18).
 
 So that: "cost": a month-on-month comparison reads the month that was, not the few transcripts left of it.
 
