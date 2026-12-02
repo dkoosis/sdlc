@@ -48,7 +48,9 @@ func command(ctx context.Context, name string, args ...string) (string, error) {
 // ghOnceMore is the context key that has commandIn run a failed gh call once
 // more after ghRetryWait: --outcomes --readings makes many gh calls, and one
 // 502 or TLS timeout among them cost sdlc its weekly North Star reading
-// (sdlc-v2y3.15).
+// (sdlc-v2y3.15). Its value is the context the reading began with, which the
+// second call runs under: a source's own short deadline, as rating's 3s,
+// would end before the wait does.
 type ghOnceMore struct{}
 
 // ghRetryWait is how long a failed gh call waits before it runs once more.
@@ -56,20 +58,22 @@ const ghRetryWait = 2 * time.Second
 
 // withGHRetry is ctx, under which each gh call that fails runs once more.
 func withGHRetry(ctx context.Context) context.Context {
-	return context.WithValue(ctx, ghOnceMore{}, true)
+	return context.WithValue(ctx, ghOnceMore{}, ctx)
 }
 
 // commandIn is command run in dir; "" is this directory.
 func commandIn(ctx context.Context, dir, name string, args ...string) (string, error) {
 	out, err := runIn(ctx, dir, name, args...)
-	if err != nil && name == "gh" && ctx.Value(ghOnceMore{}) != nil {
-		select {
-		case <-ctx.Done():
-		case <-time.After(ghRetryWait):
-			out, err = runIn(ctx, dir, name, args...)
-		}
+	outer, ok := ctx.Value(ghOnceMore{}).(context.Context)
+	if err == nil || name != "gh" || !ok || errors.Is(ctx.Err(), context.Canceled) {
+		return out, err // a call cancelled on purpose is not run again
 	}
-	return out, err
+	select {
+	case <-outer.Done():
+		return out, err
+	case <-time.After(ghRetryWait):
+		return runIn(outer, dir, name, args...)
+	}
 }
 
 // runIn runs a program in dir once and returns its trimmed output.

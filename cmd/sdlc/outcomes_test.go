@@ -164,3 +164,16 @@ esac`
 		t.Errorf("outcomes with an unread rating: err %v, want gh's HTTP 502", err)
 	}
 }
+
+// TestRatingReadAgainPastItsDeadline: under --readings, a rating read that
+// fails late in its 3s is read once more, though the 2s wait runs past
+// that deadline (sdlc-v2y3.15).
+func TestRatingReadAgainPastItsDeadline(t *testing.T) {
+	dir := t.TempDir()
+	fakeBins(t, dir, map[string]string{"gh": `[ -e "` + dir + `/failed" ] && { echo low; exit 0; }; : > "` + dir + `/failed"; sleep 1.5; echo 'HTTP 502' >&2; exit 1`})
+	p := pr{Head: "abc", Checks: []check{{Context: ratingStatus}}}
+	got, err := rating(withGHRetry(context.Background()), p)
+	if err != nil || got.Rating != "low" {
+		t.Errorf("rating = %q, %v; want low, read the second time", got.Rating, err)
+	}
+}
