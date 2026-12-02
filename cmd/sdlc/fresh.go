@@ -33,7 +33,7 @@ type Review struct {
 	vault   string   // where the project's terms are read; "" gives the reviewer none
 	since   string   // the commit an earlier read reached, so this one reads only what came after; "" reads the whole diff
 	earlier []seen   // what the earlier reads found, for this one to check again
-	proving bool     // ship's: a medium or high diff is read in a scratch copy, with go test (scratchCopy)
+	proving bool     // ship's and the bare command's: every read is in a scratch copy, with go test (scratchCopy); a PR's review (--pr) is read-only
 	scratch string   // the scratch copy this read runs in, which it may write under; "" is a read-only read
 }
 
@@ -77,7 +77,8 @@ const reviewDeny = "Bash(git * --output*)"
 // proofTools is what a read in the scratch copy at dir may run beyond
 // reviewTools: go test, and edits under dir alone, which also cover Write (read
 // from a run on 2026-10-31). A test it writes runs as any code does, so this is
-// for ship's own read of dk's branches and no other.
+// for reads of the branch checked out here, ship's and sdlc review's, and not a
+// PR's review (--pr).
 func proofTools(dir string) string {
 	return reviewTools + ",Bash(go test *),Edit(/" + dir + "/**)"
 }
@@ -287,13 +288,15 @@ func (r Review) review(ctx context.Context) (reading, error) {
 		return reading{}, err
 	}
 	level, why := rate(p)
-	readOnly, prove := "", r.proving && level == levelMedium
+	// every read proves its P1s and P2s, whatever the rating: one that must
+	// prove them drops the false ones (sdlc-5kht.5)
+	readOnly, prove := "", r.proving && r.model(level) != ""
 	if prove && r.since != "" && !slices.ContainsFunc(r.earlier, func(e seen) bool { return e.Open && e.Failing }) {
-		// a later read proves only a change that rates medium itself, or an earlier finding's failing test (R40);
+		// a later read proves only a change that has code to read itself, or an earlier finding's failing test (R40);
 		// a branch with no go.mod never had a copy to skip, so its section says nothing of one
 		_, noModule := command(ctx, "git", "cat-file", "-e", "HEAD:go.mod")
 		if d, err := diffFiles(ctx, r.since); noModule == nil && err == nil {
-			if l, _ := rate(d); l != levelMedium {
+			if l, _ := rate(d); l == levelNone {
 				prove, readOnly = false, fmt.Sprintf("a later read of %d code lines since the last, which rate %s, with no earlier finding's failing test to run", d.linesIn(code), l)
 			}
 		}
@@ -558,6 +561,6 @@ func findings(answer string) (fs []finding, vs []verdict, ok bool) {
 var _ = addCommand(50, "review", "Have a Claude that wrote none of it read the branch's diff and print the bugs it finds; exit 1 for a P1 or P2, 2 when there is no review.", func() cmd { return &Review{} })
 
 func (r Review) do(ctx context.Context, e env) int {
-	r.vault = e.vault
+	r.vault, r.proving = e.vault, true // the bare command reads the branch checked out here, as ship does
 	return r.run(ctx, e.out)
 }

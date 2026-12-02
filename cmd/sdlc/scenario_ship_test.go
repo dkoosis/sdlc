@@ -343,6 +343,33 @@ func TestScenarioShipProvesInAScratchCopy(t *testing.T) {
 	if c := w.calls(); !strings.Contains(c, "## Pre-push review\n\nopus+test, $0.24: 1 findings, 0 fixed, 1 declined, 1 with a failing test, via cli\n") {
 		t.Errorf("the section does not count the read apart, with its failing test:\n%s", c)
 	}
+	// a diff rated low or none is read in a scratch copy too, so each P1 and
+	// P2 it suspects is tested before it is printed (sdlc-5kht.5)
+	for _, tt := range []struct{ name, change string }{
+		{"rated low", "package main\n// small\n" + strings.Repeat("//\n", small)},
+		{"rated none, with clauses to judge", "package main\n// small\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w, bead := proofWorld(t, `{"findings":0}`, true)
+			w.git("reset", "-q", "--hard", "origin/main")
+			w.write("work/cmd/x.go", tt.change)
+			w.git("add", "-A")
+			w.git("commit", "-q", "-m", "small")
+			w.write("gh/pr-view-"+bead+"-gate", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
+			got, err := w.sdlc(proofBody, "ship", "--closes", bead, "--title", "feat: ship gates the push")
+			if err != nil {
+				t.Fatalf("the push did not go on: %v\n%s", err, got)
+			}
+			read := func(name string) string { b, _ := os.ReadFile(w.dir + "/" + name); return string(b) }
+			cwd := strings.TrimSpace(read("cwd"))
+			if !strings.Contains(cwd, "sdlc-proof-") || !strings.Contains(read("prompt"), "This read has a scratch copy") || !strings.Contains(read("argv"), "Bash(go test *)") {
+				t.Errorf("the read ran in %s, not a scratch copy with go test:\n%s", cwd, read("argv"))
+			}
+			if c := w.calls(); strings.Contains(c, "no scratch copy") {
+				t.Errorf("the section says the read had no scratch copy:\n%s", c)
+			}
+		})
+	}
 	// the second read had an earlier finding's failing test to run, so it
 	// proved; a later read of a small fix, with none open, reads read-only (R40)
 	t.Run("a later read of a small fix", func(t *testing.T) {
@@ -405,8 +432,8 @@ cat "$WORLD/answer"`)
 
 // Whatever keeps a read from its scratch copy, it reads read-only in the
 // checkout and the push goes on; a fault says why, as does a diff with more test
-// lines than a read with proof tests finishes in its limit, added or deleted. A
-// diff rated below medium never asks for a copy (sdlc-rypz.4, sdlc-rypz.11).
+// lines than a read with proof tests finishes in its limit, added or deleted
+// (sdlc-rypz.4, sdlc-rypz.11).
 func TestScenarioShipReadsWithoutAScratchCopy(t *testing.T) {
 	realGit, err := exec.LookPath("git")
 	must(t, err)
@@ -443,13 +470,6 @@ exec `+realGit+` "$@"`)
 			w.testLines("cmd/x_test.go", proofTestLines+1)
 			w.git("add", "-A")
 			w.git("commit", "-q", "-m", "tests")
-		}},
-		{name: "rated low", moduled: true, set: func(w *world, bead string) {
-			w.git("reset", "-q", "--hard", "origin/main")
-			w.write("work/cmd/x.go", "package main\n// small\n")
-			w.git("add", "-A")
-			w.git("commit", "-q", "-m", "small")
-			w.write("gh/pr-view-"+bead+"-gate", strings.Replace(pull(9, ""), "{", `{"headRefOid":"`+w.git("rev-parse", "HEAD")+`",`, 1))
 		}},
 	}
 	for _, tt := range tests {

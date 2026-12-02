@@ -103,4 +103,24 @@ cat "$WORLD/answer"`)
 	if prompt, _ := os.ReadFile(w.dir + "/prompt"); !strings.Contains(string(prompt), "The base is HEAD~1.") {
 		t.Errorf("--base did not reach the prompt:\n%s", prompt)
 	}
+	// on a Go module, the bare command reads in a scratch copy, with go
+	// test, at every rating, as ship does: the rework bench replays this
+	// command, so it scores the setup that ships (sdlc-5kht.5)
+	w.git("switch", "-q", "-c", "feat-module", "main")
+	w.write("work/go.mod", "module w\n\ngo 1.21\n")
+	w.write("work/cmd/y.go", "package main\n"+strings.Repeat("//\n", small)) // low
+	w.git("add", "-A")
+	w.git("commit", "-q", "-m", "feat")
+	w.script("claude", noPlugins+`printf '%s\n' "$*" > "$WORLD/argv"
+pwd -P > "$WORLD/cwd"
+cat > "$WORLD/prompt"
+cat "$WORLD/answer"`)
+	if got, err := w.sdlc("", "review"); err != nil || !strings.Contains(got, "haiku: 0 findings") {
+		t.Fatalf("a low diff on a module: %v\n%s", err, got)
+	}
+	cwd, _ := os.ReadFile(w.dir + "/cwd")
+	argv, _ := os.ReadFile(w.dir + "/argv")
+	if !strings.Contains(string(cwd), "sdlc-proof-") || !strings.Contains(string(argv), "Bash(go test *)") {
+		t.Errorf("sdlc review read a low diff in %s, not a scratch copy with go test:\n%s", cwd, argv)
+	}
 }
