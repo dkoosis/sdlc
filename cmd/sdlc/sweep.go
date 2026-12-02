@@ -292,6 +292,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		case dirty != "":
 			halt = func() error { return s.stop(out, dirty+"; ", "stopped: "+errLeft.Error()) }
 			left = true
+			if len(building) > 0 { // its own line, so the watch stops naming it while the others finish (sdlc-oe6u)
+				_ = write(out, r.b.ID+" "+r.b.Title+": stopped, "+errLeft.Error()+"; the sweep ends when the other builders do\n")
+			}
 		case err != nil:
 			fail(err)
 		}

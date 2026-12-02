@@ -156,6 +156,12 @@ func TestScenarioSweepBuilderLeavesChanges(t *testing.T) {
 	if err != nil || !strings.HasSuffix(got, "Dirty: opus: no PR opened, see "+w.dir+"/state/sdlc/sweep/"+ids[0]+".log; stopped: the builder left uncommitted changes") {
 		t.Fatalf("the sweep did not stop on the builder's changes: %v\n%s", err, got)
 	}
+	// its own line says it stopped while the clean one still builds, so the
+	// sweep's watch stops naming it (sdlc-oe6u)
+	stopped := ids[0] + " Dirty: stopped, the builder left uncommitted changes; the sweep ends when the other builders do\n"
+	if i, j := strings.Index(got, stopped), strings.Index(got, ids[1]+" Clean: opus: no PR opened"); i < 0 || j < i {
+		t.Errorf("the dirty builder's stop is not its own line before the clean builder ends:\n%s", got)
+	}
 	if !strings.Contains(got, ids[1]+" Clean: opus: no PR opened") {
 		t.Errorf("the sweep did not wait for the clean builder:\n%s", got)
 	}
