@@ -24,6 +24,7 @@ type tidier struct {
 	prs           func(branch, state string) (heads []string, err error)
 	removed, kept []string
 	held          []string
+	ahead         []string // branches a kept worktree already named for commits not on GitHub
 	dirty         bool
 	current       string
 	mainUnpushed  bool
@@ -51,7 +52,9 @@ func (t *tidier) git(args ...string) (string, error) {
 // or closed, with none open, goes even with uncommitted changes, which tidy
 // first saves to refs/wip/<branch>. With no origin
 // there is nothing to tidy against; tidy says so and touches nothing.
-// It keeps the worktree it runs in, one on a branch with no commit of its own, every one locked by a live process or for
+// It keeps the worktree it runs in, one on a branch with no commit of its own,
+// one not done whose branch has commits on no remote that no merged PR or
+// origin/main holds, every one locked by a live process or for
 // no named one (lockLive), and every one not done that occupied says a
 // session may be in (nil: none): a done worktree goes on that fact, whatever
 // occupied would guess. Unattended, it never switches the
@@ -145,6 +148,13 @@ func (t *tidier) worktrees() error {
 			t.held = append(t.held, branch)
 			continue
 		}
+		if n := t.unshipped(branch); !finished && n != "" {
+			// its owner may be about to ship it, from this folder
+			t.kept = append(t.kept, fmt.Sprintf("worktree %s: branch %s has %s commits not on GitHub", wt, branch, n))
+			t.held = append(t.held, branch)
+			t.ahead = append(t.ahead, branch)
+			continue
+		}
 		if t.dry {
 			t.removed = append(t.removed, "worktree "+wt)
 			continue
@@ -163,6 +173,25 @@ func (t *tidier) worktrees() error {
 		t.removed = append(t.removed, "worktree "+wt)
 	}
 	return nil
+}
+
+// unshipped is the count of branch's commits on no remote, when it has any
+// and no merged PR or origin/main holds them; else "".
+func (t *tidier) unshipped(branch string) string {
+	if branch == "" {
+		return ""
+	}
+	n, err := t.git("rev-list", "--count", branch, "--not", "--remotes")
+	if err != nil || n == "0" {
+		return ""
+	}
+	if heads, err := t.prs(branch, "merged"); err == nil && t.shipped(branch, heads) {
+		return ""
+	}
+	if main, err := t.git("rev-parse", "origin/main^{tree}"); err == nil && t.inMain(branch, main) {
+		return ""
+	}
+	return n
 }
 
 // unstarted reports whether wt's branch has no commit beyond origin/main and
@@ -306,7 +335,7 @@ func (t *tidier) branches() error {
 			if err := t.delete(name); err != nil {
 				return err
 			}
-		} else if n != "0" {
+		} else if n != "0" && !slices.Contains(t.ahead, name) {
 			t.kept = append(t.kept, fmt.Sprintf("branch %s: %s commits not on GitHub", name, n))
 			t.mainUnpushed = t.mainUnpushed || name == branchMain
 		}

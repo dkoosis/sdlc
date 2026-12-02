@@ -12,7 +12,8 @@ import (
 // tidy removes branches whose PR merged or whose upstream is gone, and
 // leftover worktrees, and a merged branch whose new commits main already has;
 // it keeps and names a stash, an unpushed branch, a merged branch with new
-// commits main lacks, a dirty worktree and a detached commit. It
+// commits main lacks, a dirty worktree, a detached commit and a worktree
+// whose branch has a commit not on GitHub and no merged PR. It
 // keeps a locked worktree, whose work is all on GitHub, without naming it.
 func TestTidy(t *testing.T) {
 	t.Parallel()
@@ -56,6 +57,12 @@ func TestTidy(t *testing.T) {
 	git(work, "worktree", "add", "-q", root+"/leftover", "-b", "leftover", "main")
 	git(root+"/leftover", "commit", "-q", "--allow-empty", "-m", "leftover")
 	git(root+"/leftover", "push", "-q", "-u", "origin", "leftover")
+	git(work, "worktree", "add", "-q", root+"/ahead", "-b", "ahead", "main")
+	if err := os.WriteFile(root+"/ahead/ahead", []byte("ahead"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(root+"/ahead", "add", "ahead")
+	git(root+"/ahead", "commit", "-q", "-m", "ahead") // no PR yet
 	git(work, "worktree", "add", "-q", "--lock", root+"/busy", "-b", "busy", "main")
 	git(work, "switch", "-q", "main")
 	git(work, "push", "-q", "origin", "--delete", "gone")
@@ -81,12 +88,13 @@ func TestTidy(t *testing.T) {
 		}
 	}
 	got := strings.Join(unsaved, "\n")
-	for _, want := range []string{"stash ", "branch unpushed: 1 commits not on GitHub", "branch reused: 1 commits", "changes in worktree " + root + "/held", root + "/detached: 1 commits on no branch"} {
+	for _, want := range []string{"stash ", "branch unpushed: 1 commits not on GitHub", "branch reused: 1 commits", "changes in worktree " + root + "/held", root + "/detached: 1 commits on no branch",
+		"worktree " + root + "/ahead: branch ahead has 1 commits not on GitHub"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("unsaved = %q, want %q", got, want)
 		}
 	}
-	if len(unsaved) != 5 || len(removed) != 5 {
+	if len(unsaved) != 6 || len(removed) != 5 {
 		t.Errorf("removed %q, unsaved %q", removed, unsaved)
 	}
 	if branches := git(work, "branch", "--format=%(refname:short)"); strings.Contains(branches, "merged") || !strings.Contains(branches, "unpushed") {
@@ -94,6 +102,9 @@ func TestTidy(t *testing.T) {
 	}
 	if _, err := os.Stat(root + "/busy"); err != nil {
 		t.Errorf("the locked worktree was removed: %v", err)
+	}
+	if _, err := os.Stat(root + "/ahead"); err != nil {
+		t.Errorf("the worktree with commits not on GitHub was removed: %v", err)
 	}
 
 	// With no remote, tidy keeps nothing back.
