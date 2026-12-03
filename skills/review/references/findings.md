@@ -16,7 +16,7 @@
 - A state shown, not written back; one value with two writers or homes; one string printed, another recorded.
 - A step reported or run before its dependency; a CLI wait returning at once; a package var spawning or writing at init.
 - A fixed limit on growing work or a loop; a child timed only in total; a client timeout under the lock wait; a gate varying with load.
-- A deadline kept by Go's timer alone, which on macOS misses time the Mac sleeps.
+- A deadline kept by Go's timer alone, which misses time a Mac sleeps.
 - A child left in the caller's group, unwaited, or outliving its hold; a lock outliving its holder or target.
 - A shared helper changed for one caller, breaking others and old data.
 
@@ -35,7 +35,7 @@
 - A fallback, second path or exempt input skipping a render, check or review.
 - Searching one of two lists, hosts or fields an event lands in; trapping SIGTERM, not SIGHUP.
 - A rule run on names, tags or words the folder, structure, language or plain sense fixes ("Orwell's rules"); identity by position or a reused key; a key coarser than its owner (`.md`, not `id:`); an empty id meaning all; a lookup tied to one harness or copy.
-- A figure gated by an unrelated switch; a replay filtering input unlike the code; blame on lines a release rewrites or split moved.
+- A figure or phase gated by an unrelated switch (polish by `GARDEN_JUDGE`, off nightly); a replay filtering unlike the code; blame on lines a release rewrites or split moved.
 - A path never asking its repo, or hard-coding the tool's own or one host's spelling (`~/Projects`, not trixi's `~/projects`); a readiness check ignoring the far side.
 
 ## Tests that prove less
@@ -49,7 +49,7 @@
 - A hand-written scanner where a parser exists, or one layout assumed (a bare heading, a bare-item qualifier); a format's syntax read as one scalar, or a list rebuilt from plain items.
 - A secret written before its mode; a resolved-path check missing a symlink; a schema admitting a shape no client sends.
 - A count or reading with no floor; an escape not escaping itself, or a delimiter users type; a built file the format never seeks or lists, or sync never carries; a stale installed copy.
-- A thing reached by path, not stable id, as a build mark naming its source; state migrated field by field.
+- A thing reached by path, not id, as a build mark naming its source; state migrated field by field.
 
 ## Words reaching a person
 
