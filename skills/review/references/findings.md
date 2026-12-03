@@ -6,14 +6,14 @@
 - A failed read, miss, refusal or blank reply taken as the answer: a blank folder reported ok; a refused write read as done, a partial one unsent; presence asked by a proxy key; state read from an error's wording; one sentinel for all failures.
 - Model text matched exactly, or by phrase blind to speaker; a reply voided for one missing line; a model check forgetting its verdict, or refusing forever.
 - Comparing display-rounded values; an unordered slice's first match, not the extreme.
-- A format's special case: `+++ /dev/null` for a deletion; `away` as a town; CRLF; JSON unlike its type or after a warning.
+- A format's special case: `+++ /dev/null`; `away` as a town; CRLF; JSON unlike its type or after a warning.
 
 ## Snapshots, order, processes
 
 - A read before a loop, prompt, claim or tool rewrite, trusted after; `immutable=1` on a WAL database; an update guarded on id alone; a write by key or check-then-insert left unguarded; a check discarding what it read.
 - A state shown, not written back; one value with two writers or homes; one string printed, another recorded.
 - A step reported or run before its dependency; a CLI wait returning instantly; a package var spawning or writing at init.
-- A fixed limit on growing work or a loop; a child timed only in total; a client timeout under the lock wait; a gate varying with load; a deadline on Go's timer, blind to a Mac's sleep.
+- A fixed limit on growing work or a loop; a child timed only in total; a client timeout under the lock wait; a gate varying with load; Go's timer blind to a Mac's sleep.
 - A child left in the caller's group, unwaited, or outliving its hold; a lock outliving holder or target; a shared helper changed for one caller, breaking others and old data.
 
 ## Half-done work, others' edits
@@ -24,16 +24,16 @@
 ## A fix that reaches too little
 
 - A fix at one site where the flaw reaches peers, upstream, or its class, as a wait or filter one mode lacks; a block copied, not shared; dropping output a reader awaits.
-- A switch or blank setting defaulting to action, not hold: a blank key sent; a gate missing a GitHub-enforced state; a per-pass cap, not a total; a capped read or run (a prompt's head) taken as complete.
+- A switch or blank setting defaulting to action, not hold: a blank key sent; a gate missing GitHub-enforced state; a per-pass cap, not a total; a capped read or run (a prompt's head) taken as complete.
 - A check warning where it should refuse, or refusing its own case, advice, spec or host's forward `[[name]]`; a skip flag where nothing proves a person answered.
-- A fallback, second path or exempt input skipping a render, check or review; searching one of two lists, hosts or fields an event lands in; trapping SIGTERM, not SIGHUP.
+- A fallback, second path or exempt input skipping a check or review; searching one of two lists, hosts or fields an event lands in; trapping SIGTERM, not SIGHUP.
 - A rule run on names, tags or words the folder, structure, language or plain sense fixes ("Orwell's rules"); identity by position or a reused key; a key coarser than its owner (`.md`, not `id:`); an empty id meaning all; a lookup tied to one harness or copy.
-- A figure or phase gated by an unrelated switch (polish by `GARDEN_JUDGE`, off nightly); a replay filtering unlike the code; blame on lines a release rewrites or split moved.
-- A path never asking its repo, or hard-coding the tool's own or one host's spelling (`~/Projects`, not trixi's `~/projects`); a readiness check ignoring the far side.
+- A figure or phase gated by an unrelated switch (polish by `GARDEN_JUDGE`); a replay filtering unlike the code; blame on lines a release rewrites or split moved.
+- A path never asking its repo, or hard-coding the tool's own or one host's spelling (trixi's `~/projects`); a readiness check ignoring the far side.
 
 ## Tests that prove less
 
-- A test sleeping, then checking a process died; one reaching the real home or screen; an old test passing on a new guard's refusal; an old rule expected in tests CI skips; testing the href, not the click; a fake ignoring the real key; a fixture of the code's guess; skipping the schema check.
+- A test sleeping, then checking a process died; one reaching the real home or screen; an old test passing on a new guard's refusal; a rule expected in tests CI skips; testing the href, not the click; a fake ignoring the real key; a fixture guessing like the code; skipping the schema check.
 
 ## Input, formats, built files
 
@@ -41,7 +41,8 @@
 - An unquoted shell path or bare one under `nullglob`; `$([[ -f x ]] && …)` under `set -e`; a command or flag macOS or a job's PATH lacks: `timeout`, GNU `sed -i`, bare `sdlc`; `$tmp` trusted after a failed `mktemp`.
 - A hand-written scanner where a parser exists, or one layout assumed (bare headings, qualifiers only before `;`); a format's syntax read as one scalar; a list rebuilt from plain items.
 - Uncapped output to a capped reader: a 199 KB image to a model.
-- A secret written before its mode; a resolved-path check missing a symlink; a schema admitting a shape no client sends; a count or reading with no floor; an escape not escaping itself, or a delimiter users type; a built file the format never seeks or lists, or sync never carries; a stale installed copy; a thing reached by path, not id, as a build mark naming its source; state migrated field by field.
+- Every key of a shared map copied, not the few meant: a journal into each nug.
+- A secret written before its mode; a resolved-path check missing a symlink; a schema admitting a shape no client sends; a count or reading with no floor; an escape not escaping itself, or a delimiter users type; a built file the format never seeks or lists, or sync never carries; a stale installed copy; a build mark naming its source by path, not id; state migrated field by field.
 
 ## Words reaching a person
 
