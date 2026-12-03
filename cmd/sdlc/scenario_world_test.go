@@ -200,6 +200,7 @@ case "$1 $2" in
 "run list") f=run-list; q=.; case "$*" in *"--status completed"*) q='map(select((.status // "completed") == "completed"))';; esac
   jq -c "$q" "$WORLD/gh/$f" 2>/dev/null || echo '[]'; [ -e "$WORLD/gh/$f.next" ] && mv "$WORLD/gh/$f.next" "$WORLD/gh/$f"; exit 0;;
 "run view") f=run-view-$3;;
+"run rerun") [ ! -e "$WORLD/gh/rerun-fails" ]; exit;;
 "api --method") cat >> "$WORLD/gh/posted"; echo >> "$WORLD/gh/posted"; exit 0;;
 "api graphql") f=threads; case "$*" in *authoredDate*) jq -c '[{data:{search:{nodes:[.[]|select(.mergedAt)|{mergedAt,commits:{nodes:[{commit:{authoredDate:(.firstCommit // .mergedAt)}}]},files:{nodes:[(.files // [])[]|{path}]}}]}}}]' "$WORLD/gh/pr-list-merged" 2>/dev/null || echo '[]'; exit 0;; *ReviewRequestedEvent*) f=requested;; *is:merged*-repo:*) f=elsewhere-merged;; *-repo:*) f=elsewhere;; *"search("*) f=merged-threads;; esac
   [ $f = elsewhere ] && [ -e "$WORLD/gh/elsewhere-slow" ] && { echo 'net/http: TLS handshake timeout' >&2; exit 1; }

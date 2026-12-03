@@ -722,6 +722,19 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 				botDue = time.Until(at.Add(overdue))
 			}
 		}
+		if (w == onHung || w == onFailing) && (mine == nil || mine[n]) { // a stalled run in its scope is rerun once, and its CI waited on (unstick)
+			switch line, blocked, err := unstick(ctx, p); {
+			case err != nil:
+				why = err.Error()
+			case blocked:
+				why = line
+			case line != "":
+				if err := write(out, head+line+"\n"); err != nil {
+					return acted, stuck, err
+				}
+				w, do, ci = onRunning, sweepWait, true
+			}
+		}
 		key := p.Head + "#" + strconv.Itoa(n) + " " + do
 		// a fix past its rounds goes to sweepPR, which triages it once (R48)
 		switch said, ok := seen[key]; {
@@ -1078,6 +1091,16 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		return head + why, item{Kind: "pr", ID: n, Title: p.Title, Outcome: outcome, Why: why, PR: p.Number}
 	}
 	do, b, why := sweepStep(p, threads, bench)
+	if w, _, _ := waitsOn(p, threads, bench); mayUnstick(w) { // a stalled run is rerun once, as sdlc merge does
+		switch line, blocked, err := unstick(ctx, p); {
+		case err != nil:
+			return said("failed", err.Error())
+		case blocked:
+			return said("left", "left for dk: "+line)
+		case line != "":
+			return said("waiting", line)
+		}
+	}
 	restarted := false
 	stuck := func() {
 		switch {

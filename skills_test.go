@@ -16,7 +16,7 @@ var skillPath = regexp.MustCompile("`((?:\\.\\./|assets/|references/)[^`\\s]+\\.
 // Claude Code loads plugin skills only at skills/<name>/SKILL.md, and the
 // skill's name must equal its folder.
 func TestSkillsTree(t *testing.T) {
-	entries, err := os.ReadDir("skills")
+	entries, err := skillEntries("skills")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestHelpNamesEverySkill(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, helpDesc := frontmatter(string(help))
-	entries, err := os.ReadDir("skills")
+	entries, err := skillEntries("skills")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,6 +174,48 @@ func TestWrapLintsVaultFreshAndSession(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("skills/wrap/SKILL.md: missing %q; wrap must run both lints fresh and report only their counts", want)
 		}
+	}
+}
+
+// skillEntries lists dir's entries, less the .DS_Store Finder drops in any
+// folder it opens: git ignores it, so it never ships, and a stray one must not
+// fail make check (sdlc-xcfc).
+func skillEntries(dir string) ([]os.DirEntry, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	kept := entries[:0]
+	for _, e := range entries {
+		if e.Name() != ".DS_Store" {
+			kept = append(kept, e)
+		}
+	}
+	return kept, nil
+}
+
+// A stray .DS_Store in skills/ is not a skill, so the tree checks pass with
+// one there; any other stray file still fails them.
+func TestSkillEntriesSkipsDSStore(t *testing.T) {
+	dir := t.TempDir()
+	for _, f := range []string{".DS_Store", "notes.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, f), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(dir, "ship"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := skillEntries(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 0, len(entries))
+	for _, e := range entries {
+		got = append(got, e.Name())
+	}
+	if strings.Join(got, ",") != "notes.txt,ship" {
+		t.Errorf("skillEntries = %v, want [notes.txt ship]", got)
 	}
 }
 
