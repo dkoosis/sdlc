@@ -411,7 +411,7 @@ func land(ctx context.Context, p pr) (string, error) {
 			break
 		}
 		if try == mergeTries || !strings.Contains(err.Error(), "--admin") { //nolint:gocritic // gh reports the refusal only as text
-			if landed(ctx, n) {
+			if landed(ctx, n, p.Head) {
 				break
 			}
 			return "", err
@@ -425,12 +425,15 @@ func land(ctx context.Context, p pr) (string, error) {
 	return settle(ctx, p, fmt.Sprintf("merged #%s %s\n", n, p.Title))
 }
 
-// landed reports whether GitHub shows PR n merged. gh can fail after GitHub
-// made the merge, as when the connection resets before its reply, so a
-// failed merge is read again before it is reported failed (sdlc-uh5m).
-func landed(ctx context.Context, n string) bool {
+// landed reports whether GitHub shows PR n merged at head, the head land
+// asked it to merge. gh can fail after GitHub made the merge, as when the
+// connection resets before its reply, so a failed merge is read again
+// before it is reported failed (sdlc-uh5m). A PR merged at another head was
+// merged by someone else, after a push waitsOn did not judge: that is not
+// this merge.
+func landed(ctx context.Context, n, head string) bool {
 	var p pr
-	return ghJSON(ctx, &p, "pr", "view", n, "--json", "state") == nil && p.State == prMerged
+	return ghJSON(ctx, &p, "pr", "view", n, "--json", "state,headRefOid") == nil && p.State == prMerged && p.Head == head
 }
 
 // mergeTries is how many times land asks GitHub for a merge it refuses
