@@ -2,7 +2,7 @@
 
 ## State read wrongly
 
-- A third state (a skip) read as one of two; a missing record refused or created by a read; a done record not reopened; a thread answered though a person spoke last.
+- A third state (a skip; `omitempty` hiding empty reads) read as one of two; a missing record refused or created by reading; a done record not reopened; a thread answered after a person's reply.
 - A failed read, miss, refusal or blank reply taken as the answer: a blank folder reported ok; a refused write read as done, a partial one unsent; presence asked by a proxy key; state read from an error's wording; one sentinel for all failures.
 - Model text matched exactly, or by phrase blind to speaker; a reply voided for one missing line; a model check forgetting its verdict, or refusing forever.
 - Comparing display-rounded values; an unordered slice's first match, not the extreme.
@@ -13,7 +13,7 @@
 - A read before a loop, prompt, claim or tool rewrite, trusted after (a stem free at filing); `immutable=1` on a WAL database; an update guarded on id alone; an unguarded keyed write or check-then-insert; a check discarding its read.
 - A state shown, not written back; one value with two writers or homes (two phases deleting a note); one string printed, another recorded.
 - A step reported or run before its dependency; a CLI wait returning instantly; a package var spawning or writing at init.
-- A fixed limit on growing work (every merged PR) or loop; a child timed only in total; a client timeout under lock wait; a gate varying with load; Go's timer blind to Mac sleep.
+- A fixed limit on growing work (every merged PR) or loop; a child timed only in total; a client timeout under lock wait; a gate varying with load; Go timers blind to sleep.
 - A child left in the caller's group, unwaited, or outliving its hold; a lock outliving holder or target; a shared helper changed for one caller, breaking others and old data (delete rewriting linkers a fold hash-checks).
 
 ## Half-done work, others' edits
@@ -48,4 +48,4 @@
 
 - A stop sending users to a person, a fix they cannot make, or no cause; a diagnosis where the fix is known; "watch" when action is due; every cause treated alike.
 - A warning on no data; a complaint repeated each pass; one warnings list for log and person; a failure only logged; a claim or help line made false, or true of one path; a term replaced partly or unapproved.
-- A prompt listing bans, not a target and example; a fixed-width clip; one layer's error shown as another's; one flow's words in another, as "filed" when dry; raw internals shown; a status passing for a check never run, or claiming beyond its source; a headline built from two inputs.
+- A prompt listing bans, not a target and example; a fixed-width clip; one layer's error shown as another's; one flow's words in another, as "filed" when dry; raw internals shown; a status passing for a check never run, or claiming beyond its source; a headline from two inputs.
