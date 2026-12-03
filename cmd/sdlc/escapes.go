@@ -264,9 +264,10 @@ func blamable(path, line string) bool {
 // ("name bool"). The old line still does what it did; the new item exists
 // only because the fix added it, so the PR that wrote the line let no bug
 // through (mnemd's fix #1219 added a field to a literal #988 wrote). So too
-// a Makefile line whose words an added line keeps in order, inserting only
-// targets the diff declares ("name:"), as a new target joins .PHONY
-// (mnemd's fix #1223 added body-links to the line #1206 wrote). An item
+// a Makefile's .PHONY line whose words an added line keeps in order,
+// inserting only targets the diff declares ("name:"): mnemd's fix #1223
+// added body-links to the line #1206 wrote. A prerequisite added to a
+// target's own line changes what it runs, and still blames. An item
 // the fix did not declare, a missing flag or argument, still blames.
 func unextended(diff string) func(path, line string) bool {
 	added := map[string][]string{}
@@ -320,7 +321,7 @@ func unextended(diff string) func(path, line string) bool {
 		}
 		old := strings.TrimSpace(line[1:])
 		return !slices.ContainsFunc(added[path], func(a string) bool {
-			return extends(old, a) || makefile(path) && listed(old, a)
+			return extends(old, a) || makefile(path) && strings.HasPrefix(old, ".PHONY:") && listed(old, a)
 		})
 	}
 }
