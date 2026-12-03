@@ -39,6 +39,6 @@ So that: "dk's attention": an exception an agent can settle never reaches dk.
 
 So that: "dk's attention": dk works on the epic, not on its beads.
 
-**R31.** The banner and `sdlc sweep` MUST read the last run on main of check.yml and of each workflow that runs on a schedule, as another repo's daily `audit.yml`. When one is red, the banner's Next MUST be to fix main, with the failing job's name, and the sweep MUST build nothing and say so. A read that fails changes neither.
+**R31.** The banner and `sdlc sweep` MUST read the last run on main of check.yml and of each workflow that runs on a schedule, as another repo's daily `audit.yml`. When one is red, the banner's Next MUST be to fix main, with the failing job's name, and the sweep MUST build nothing and say so. While a newer run of that workflow on main has not finished, as the fix's push run after a red scheduled run, the sweep MUST say so and wait for it, then read main again, rather than stop. A read that fails changes neither.
 
 So that: "rework": no bead is built on a red main, and fixing main is the next step.

@@ -10,7 +10,8 @@ import (
 
 // GitHub refuses a merge asked for just after its gate was written, with
 // its --admin words: sdlc merge asks again, and merges when GitHub allows
-// it; a third refusal stops it, and it never passes --admin.
+// it; a third refusal stops it, and it never passes --admin. A merge gh
+// reports failed is read again, and reported merged if GitHub made it.
 func TestScenarioMergeAsksAgain(t *testing.T) {
 	wait := mergeWait
 	mergeWait = 0
@@ -33,6 +34,15 @@ func TestScenarioMergeAsksAgain(t *testing.T) {
 	}
 	if strings.Contains(w.calls(), "pr merge 7 --admin") || strings.Contains(w.calls(), " --admin") {
 		t.Errorf("gh was passed --admin:\n%s", w.calls())
+	}
+	// GitHub merged the PR, but gh lost the reply: the PR's state says merged (sdlc-uh5m)
+	w.write("gh/pr-view-7", pull(7, ""))
+	w.write("gh/merge-resets", "")
+	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.HasPrefix(got, "merged #7 feat: x\n") {
+		t.Errorf("a merge gh reported failed after GitHub made it was not reported merged: %v\n%s", err, got)
+	}
+	if n := strings.Count(w.calls(), "pr merge 7"); n != 7 {
+		t.Errorf("gh was asked to merge %d times in all, want 7: a merged PR is not asked again", n)
 	}
 }
 
