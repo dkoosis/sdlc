@@ -5,13 +5,13 @@
 - A third state (a skip; `omitempty` hiding empty reads) read as one of two; a missing record refused or created by reading; a done record not reopened; a thread answered after a person's reply.
 - A failed read, miss, refusal or blank reply taken as the answer: a blank folder reported ok; a refused write read as done, a partial one unsent; presence asked by a proxy key; state read from an error's wording; one sentinel for all failures.
 - Model text matched exactly, or by phrase blind to speaker; a reply voided for one missing line; a model check forgetting its verdict, or refusing forever.
-- Comparing display-rounded values; an unordered slice's first match as the extreme.
+- Comparing display-rounded values; an unordered slice's first match as extreme.
 - A format's special case: `+++ /dev/null`; CRLF; JSON unlike its type or after a warning.
 
 ## Snapshots, order, processes
 
 - A read before a loop, prompt, claim or tool rewrite, trusted after (a stem free at filing); `immutable=1` on a WAL database; an update guarded on id alone; an unguarded keyed write or check-then-insert; a check discarding its read.
-- A state shown, not written back; one value with two writers or homes (two phases deleting a note); one string printed, another recorded.
+- A state shown, not written back; one value with two writers or homes (two phases deleting a note; two hosts pushing one remote); one string printed, another recorded.
 - A step reported or run before its dependency; a CLI wait returning instantly; a package var spawning or writing at init.
 - A fixed limit on growing work or loop; a child timed only in total; a client timeout under lock wait; a gate varying with load; Go timers blind to sleep.
 - A child left in the caller's group, unwaited, or outliving its hold; a lock outliving holder or target; a shared helper changed for one caller, breaking others and old data (delete rewriting linkers a fold hash-checks).
@@ -20,7 +20,7 @@
 
 - An error-path cleanup destroying earlier work, or handling one of two copies; a retry, resume or staleness gate misreading half-done writes.
 - A slow read, optional step, denied tool or pending mark ending the run; an early exit resetting others' state or skipping side effects; a generated file overwritten unchecked against its last write; an "edited since" check on body alone; a cleanup dropping what another rule needs; a schema rebuild erasing a table; undoing a recorded decision; renaming dk's title.
-- An undo restoring the file, not links or attachments its delete changed.
+- An undo restoring the file, not links its delete changed.
 
 ## A fix that reaches too little
 
@@ -30,7 +30,7 @@
 - A fallback, second path or exempt input skipping a check or review (an unowned fault filed by default); searching one of two lists, hosts or fields an event lands in; trapping SIGTERM, not SIGHUP.
 - A rule run on names, tags or words the folder, structure, language or plain sense fixes; identity by position or reused key; a key coarser than its owner (`.md`, not `id:`); an empty id meaning all; a lookup tied to one harness or copy.
 - A figure or phase gated by an unrelated switch; a replay filtering unlike the code; blame on lines a release rewrites or split moved.
-- A path never asking its repo, or hard-coding the tool's or one host's spelling (`~/projects`); a readiness check ignoring the far side.
+- A path never asking its repo, or hard-coding a tool's or host's spelling (`~/projects`); a readiness check ignoring the far side.
 
 ## Tests that prove less
 
