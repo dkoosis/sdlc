@@ -156,9 +156,11 @@ func TestScenarioGate(t *testing.T) {
 		if got, err := merge(w); err == nil || !strings.Contains(got, "it waits for dk: Makefile it costs more; ci.yml it opens a secret") {
 			t.Fatalf("the refusal does not name both reasons for dk:\n%v\n%s", err, got)
 		}
+		// a reason that came after the refusal is not one dk was shown
+		w.write("gh/pr-view-7", strings.Replace(fmt.Sprintf(medium, "aaa", reviewed), `"body":""`, `"body":"- dk Makefile:3 it costs more\n- dk ci.yml:1 it opens a secret\n- dk go.mod:2 it adds a dependency\n"`, 1))
 		_, _ = w.sdlc("", "merge", "7", "--dk", "ship it")
 		if c := w.calls(); strings.Count(c, "pr comment 7") != 2 || !strings.Contains(c, "dk said go on Makefile it costs more: ship it") || !strings.Contains(c, "dk said go on ci.yml it opens a secret: ship it") {
-			t.Errorf("--dk did not post one go on each reason:\n%s", c)
+			t.Errorf("--dk did not post one go on each reason dk was shown, and none on the later one:\n%s", c)
 		}
 	})
 	// a pre-push finding for dk, listed in the PR body, holds it too

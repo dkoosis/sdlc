@@ -89,6 +89,38 @@ func (p pr) dkWaits(threads []thread) []string {
 	})
 }
 
+// showDK records why as the reasons dk was shown for p (dkShownFile),
+// in place of any shown before.
+func showDK(p pr, why []string) {
+	var keep []string
+	for _, l := range readLines(dkShownFile()) {
+		if l[0] != p.URL {
+			keep = append(keep, strings.Join(l, "\t"))
+		}
+	}
+	for _, w := range why {
+		keep = append(keep, p.URL+"\t"+w)
+	}
+	_ = os.MkdirAll(stateDir(), 0o750)
+	_ = os.WriteFile(dkShownFile(), []byte(strings.Join(keep, "\n")+"\n"), 0o600)
+}
+
+// shownToDK is each reason p waits on dk for that a refusal showed him
+// (showDK), or the first reason alone when none did.
+func shownToDK(p pr, threads []thread) []string {
+	waits := p.dkWaits(threads)
+	var shown []string
+	for _, l := range readLines(dkShownFile()) {
+		if len(l) == 2 && l[0] == p.URL && slices.Contains(waits, l[1]) {
+			shown = append(shown, l[1])
+		}
+	}
+	if len(shown) == 0 && len(waits) > 0 {
+		return waits[:1]
+	}
+	return shown
+}
+
 // forDK is the thread's path and reason when its finding is of severity dk
 // ("<mark> · dk · <reason>", as ask posts it), else "".
 func (t thread) forDK() string {
@@ -152,9 +184,10 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		// his words go on each reason the refusal named and he was briefed
-		// on, so one answer clears them all (sdlc-hbxx)
-		for _, why := range p.dkWaits(threads) {
+		// his words go on each reason the last refusal named, which he was
+		// briefed on, so one answer clears them all (sdlc-hbxx); a reason
+		// that came after it refuses the merge in turn, so he sees each
+		for _, why := range shownToDK(p, threads) {
 			if _, err := command(ctx, "gh", "pr", "comment", n, "--body", dkSaid+why+": "+m.DK); err != nil {
 				return fmt.Errorf("#%s not merged: dk's words were not posted: %w", n, err)
 			}
@@ -180,6 +213,9 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 				return fmt.Errorf("#%s not merged: %w", n, err)
 			}
 			continue // the read above says what its CI said
+		}
+		if w == onDK && p.State != prMerged && p.State != prClosed {
+			showDK(p, p.dkWaits(threads))
 		}
 		if p.State != prMerged {
 			if reason == "" && uerr != nil {
