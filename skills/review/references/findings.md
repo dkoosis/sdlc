@@ -39,7 +39,7 @@
 
 - The wrong escaper; a raw value in a quoted scalar; user text to a flag parser without `--`.
 - An unquoted shell path or bare one under `nullglob`; `$([[ -f x ]] && …)` under `set -e`; a command or flag macOS or a job's PATH lacks: `timeout`, GNU `sed -i`, bare `sdlc`; `$tmp` trusted after a failed `mktemp`.
-- A hand-written scanner where a parser exists, or one layout assumed (bare headings or bare-item qualifiers); a format's syntax read as one scalar, or a list rebuilt from plain items.
+- A hand-written scanner where a parser exists, or one layout assumed (bare headings, qualifiers only before `;`); a format's syntax read as one scalar; a list rebuilt from plain items.
 - Uncapped output to a capped reader: a 199 KB image to a model.
 - A secret written before its mode; a resolved-path check missing a symlink; a schema admitting a shape no client sends; a count or reading with no floor; an escape not escaping itself, or a delimiter users type; a built file the format never seeks or lists, or sync never carries; a stale installed copy; a thing reached by path, not id, as a build mark naming its source; state migrated field by field.
 
