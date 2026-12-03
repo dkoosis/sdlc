@@ -14,7 +14,7 @@
 - A state shown, not written back; one value with two writers or homes; one string printed, another recorded.
 - A step reported or run before its dependency; a CLI wait returning instantly; a package var spawning or writing at init.
 - A fixed limit on growing work (every merged PR) or loop; a child timed only in total; a client timeout under lock wait; a gate varying with load; Go's timer blind to Mac sleep.
-- A child left in the caller's group, unwaited, or outliving its hold; a lock outliving holder or target; a shared helper changed for one caller, breaking others and old data (delete rewriting linkers under a fold's later hash check).
+- A child left in the caller's group, unwaited, or outliving its hold; a lock outliving holder or target; a shared helper changed for one caller, breaking others and old data (delete rewriting linkers a fold hash-checks).
 
 ## Half-done work, others' edits
 
@@ -29,7 +29,7 @@
 - A fallback, second path or exempt input skipping a check or review; searching one of two lists, hosts or fields an event lands in; trapping SIGTERM, not SIGHUP.
 - A rule run on names, tags or words the folder, structure, language or plain sense fixes ("Orwell's rules"); identity by position or reused key; a key coarser than its owner (`.md`, not `id:`); an empty id meaning all; a lookup tied to one harness or copy.
 - A figure or phase gated by an unrelated switch (polish by `GARDEN_JUDGE`); a replay filtering unlike the code; blame on lines a release rewrites or split moved.
-- A path never asking its repo, or hard-coding one host's spelling (trixi's `~/projects`); a readiness check ignoring the far side.
+- A path never asking its repo, or hard-coding the tool's own or one host's spelling (trixi's `~/projects`); a readiness check ignoring the far side.
 
 ## Tests that prove less
 
@@ -40,7 +40,7 @@
 - The wrong escaper; a raw value in a quoted scalar; user text to a flag parser without `--`.
 - An unquoted shell path or bare one under `nullglob`; `$([[ -f x ]] && …)` under `set -e`; a command or flag macOS or a job's PATH lacks: `timeout`, GNU `sed -i`, bare `sdlc`; `$tmp` trusted after a failed `mktemp`.
 - A hand-written scanner where a parser exists, or one layout assumed (bare headings, qualifiers only before `;`); a format's syntax read as one scalar; a list rebuilt from plain items.
-- Uncapped output to a capped reader (a 199 KB image).
+- Uncapped output to a capped reader (199 KB images).
 - Every key of a shared map copied, not the few meant: a journal into each nug.
 - A secret written before its mode; a resolved-path check missing a symlink; a schema admitting a shape no client sends; a count or reading with no floor; an escape not escaping itself, or a delimiter users type; a built file the format never seeks or lists, or sync never carries; a stale installed copy; a build mark naming its source by path, not id; state migrated field by field.
 
