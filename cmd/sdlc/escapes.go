@@ -362,11 +362,15 @@ func values(list string) (out []string, all int) {
 			out = append(out, v)
 		}
 	}
-	depth, quote, from := 0, rune(0), 0
+	depth, quote, escaped, from := 0, rune(0), false, 0
 	for i, r := range list {
 		switch {
+		case escaped:
+			escaped = false
+		case quote != 0 && quote != '`' && r == '\\':
+			escaped = true
 		case quote != 0:
-			if r == quote && (quote == '`' || i == 0 || list[i-1] != '\\') {
+			if r == quote {
 				quote = 0
 			}
 		case r == '"' || r == '`' || r == '\'':
