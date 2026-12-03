@@ -181,6 +181,7 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (w wait, b bot, wh
 		}
 	}
 	if why := p.dkWaits(threads); len(why) > 0 { // each at once, so one sdlc merge --dk answers them all
+		showDK(p, why) // --dk answers these, and a reason after them is shown in turn
 		return onDK, bot{}, "it waits for dk: " + strings.Join(why, "; ")
 	}
 	if p.Behind > 0 {

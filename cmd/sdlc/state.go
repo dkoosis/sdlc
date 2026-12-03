@@ -36,7 +36,7 @@ func benchFile() string {
 	return filepath.Join(stateDir(), "benched.tsv")
 }
 
-// dkShownFile holds the reasons sdlc merge last refused a PR on for dk,
+// dkShownFile holds the reasons dk was last shown a PR waits on him for,
 // a line "<PR URL><TAB><reason>" each, so sdlc merge --dk posts his go on
 // those alone and a reason that came after them refuses in turn.
 func dkShownFile() string { return filepath.Join(stateDir(), "dk.shown") }

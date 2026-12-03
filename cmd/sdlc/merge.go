@@ -90,13 +90,18 @@ func (p pr) dkWaits(threads []thread) []string {
 }
 
 // showDK records why as the reasons dk was shown for p (dkShownFile),
-// in place of any shown before.
+// in place of any shown before. It writes only when they change.
 func showDK(p pr, why []string) {
-	var keep []string
+	var keep, had []string
 	for _, l := range readLines(dkShownFile()) {
 		if l[0] != p.URL {
 			keep = append(keep, strings.Join(l, "\t"))
+		} else if len(l) == 2 {
+			had = append(had, l[1])
 		}
+	}
+	if slices.Equal(had, why) {
+		return
 	}
 	for _, w := range why {
 		keep = append(keep, p.URL+"\t"+w)
@@ -105,8 +110,8 @@ func showDK(p pr, why []string) {
 	_ = os.WriteFile(dkShownFile(), []byte(strings.Join(keep, "\n")+"\n"), 0o600)
 }
 
-// shownToDK is each reason p waits on dk for that a refusal showed him
-// (showDK), or the first reason alone when none did.
+// shownToDK is each reason p waits on dk for that a refusal, the banner or
+// a sweep showed him (showDK), or the first reason alone when none did.
 func shownToDK(p pr, threads []thread) []string {
 	waits := p.dkWaits(threads)
 	var shown []string
@@ -213,9 +218,6 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 				return fmt.Errorf("#%s not merged: %w", n, err)
 			}
 			continue // the read above says what its CI said
-		}
-		if w == onDK && p.State != prMerged && p.State != prClosed {
-			showDK(p, p.dkWaits(threads))
 		}
 		if p.State != prMerged {
 			if reason == "" && uerr != nil {
