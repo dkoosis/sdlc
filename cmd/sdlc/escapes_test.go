@@ -195,8 +195,14 @@ func TestEscapes(t *testing.T) {
 	commit("feat: p (#25)", map[string]string{"p.go": "package a\n\nfunc P(dirs []string) {\n\tfor _, dir := range dirs {\n\t\tpull, cancel := context.WithTimeout(ctx, pullTimeout)\n\t\t_, err := run(pull, dir, \"pull\")\n\t\tcancel()\n\t\tuse(err)\n\t}\n}\n"})
 	commit("fix: p (#26)", map[string]string{"p.go": "package a\n\nfunc P(dirs []string) {\n\tfor _, dir := range dirs {\n\t\terr := pullIn(dir)\n\t\tuse(err)\n\t}\n}\n\nfunc pullIn(dir string) error {\n\tpull, cancel := context.WithTimeout(ctx, pullTimeout)\n\tdefer cancel()\n\t_, err := run(pull, dir, \"pull\")\n\treturn err\n}\n"})
 	commit("fix: q (#27)", map[string]string{"p.go": "package a\n\nfunc P(dirs []string) {\n\tfor _, dir := range dirs {\n\t\terr := pullIn(dir)\n\t\tuse(err)\n\t}\n}\n\nfunc pullIn(dir string) error {\n\tpull, cancel := context.WithTimeout(ctx, pullTimeout)\n\t_, err := run(pull, dir, \"pull\")\n\tdefer cancel()\n\treturn err\n}\n"})
-	if m, err := readFixes(t.Context(), []pr{{Number: 26}, {Number: 27}}); err != nil || len(m) != 2 || len(m[0].wrote) != 0 || !slices.Equal(m[1].wrote, []string{"(#26)"}) {
-		t.Fatalf("readFixes = %+v, %v, want #26 to blame no one and #27 to blame #26", m, err)
+	// One line in a new function excuses one old line, not two (#29), and
+	// a lone "}" excuses none (#31).
+	commit("feat: r (#28)", map[string]string{"r.go": "package a\n\nfunc R() {\n\ta()\n\tuse(1)\n" + "\tuse(1)\n\tb()\n}\n"})
+	commit("fix: r (#29)", map[string]string{"r.go": "package a\n\nfunc S() {\n\tuse(1)\n}\n\nfunc R() {\n\ta()\n\tb()\n}\n"})
+	commit("feat: t (#30)", map[string]string{"t.go": "package a\n\nfunc T() {\n\tif a {\n\t\tx()\n\t}\n\ty()\n}\n"})
+	commit("fix: t (#31)", map[string]string{"t.go": "package a\n\nfunc T() {\n\tif a {\n\t\tx()\n\ty()\n}\n\nfunc V() {\n\tif b {\n\t\tz()\n\t}\n}\n"})
+	if m, err := readFixes(t.Context(), []pr{{Number: 26}, {Number: 27}, {Number: 29}, {Number: 31}}); err != nil || len(m) != 4 || len(m[0].wrote) != 0 || !slices.Equal(m[1].wrote, []string{"(#26)"}) || !slices.Equal(m[2].wrote, []string{"(#28)"}) || !slices.Equal(m[3].wrote, []string{"(#30)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #26 to blame no one, #27 to blame #26, #29 to blame #28 and #31 to blame #30", m, err)
 	}
 	fixes = append(fixes, fix{number: 5, at: day(1).AddDate(0, 0, 40), wrote: []string{"(#1)"}})
 	by := func(login string) []say {
