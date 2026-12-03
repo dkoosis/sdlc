@@ -10,10 +10,10 @@
 
 ## Snapshots, order, processes
 
-- A read before a loop, prompt, claim or tool rewrite, trusted after; `immutable=1` on a WAL database; an update guarded on id alone; a write by key or check-then-insert left unguarded; a check discarding what it read.
+- A read before a loop, prompt, claim, tool rewrite or dk's tick, trusted after (a stem free at filing); `immutable=1` on a WAL database; an update guarded on id alone; an unguarded keyed write or check-then-insert; a check discarding its read.
 - A state shown, not written back; one value with two writers or homes; one string printed, another recorded.
 - A step reported or run before its dependency; a CLI wait returning instantly; a package var spawning or writing at init.
-- A fixed limit on growing work or a loop; a child timed only in total; a client timeout under the lock wait; a gate varying with load; Go's timer blind to a Mac's sleep.
+- A fixed limit on growing work or loop; a child timed only in total; a client timeout under the lock wait; a gate varying with load; Go's timer blind to Mac sleep.
 - A child left in the caller's group, unwaited, or outliving its hold; a lock outliving holder or target; a shared helper changed for one caller, breaking others and old data.
 
 ## Half-done work, others' edits
@@ -27,7 +27,7 @@
 - A switch or blank setting defaulting to action, not hold: a blank key sent; a gate missing GitHub-enforced state; a per-pass cap, not a total; a capped read or run (a prompt's head) taken as complete.
 - A check warning where it should refuse, or refusing its own case, advice, spec or host's forward `[[name]]`; a skip flag where nothing proves a person answered.
 - A fallback, second path or exempt input skipping a check or review; searching one of two lists, hosts or fields an event lands in; trapping SIGTERM, not SIGHUP.
-- A rule run on names, tags or words the folder, structure, language or plain sense fixes ("Orwell's rules"); identity by position or a reused key; a key coarser than its owner (`.md`, not `id:`); an empty id meaning all; a lookup tied to one harness or copy.
+- A rule run on names, tags or words the folder, structure, language or plain sense fixes ("Orwell's rules"); identity by position or reused key; a key coarser than its owner (`.md`, not `id:`); an empty id meaning all; a lookup tied to one harness or copy.
 - A figure or phase gated by an unrelated switch (polish by `GARDEN_JUDGE`); a replay filtering unlike the code; blame on lines a release rewrites or split moved.
 - A path never asking its repo, or hard-coding the tool's own or one host's spelling (trixi's `~/projects`); a readiness check ignoring the far side.
 
@@ -46,6 +46,6 @@
 
 ## Words reaching a person
 
-- A stop sending users to a person, a fix they cannot make, or no cause; a diagnosis where the fix is known; "watch" where an action is due; every cause treated alike.
+- A stop sending users to a person, a fix they cannot make, or no cause; a diagnosis where the fix is known; "watch" when action is due; every cause treated alike.
 - A warning on no data; a complaint repeated each pass; one warnings list for log and person; a failure only logged; a claim or help line made false, or true of one path; a term replaced partly or unapproved.
 - A prompt listing bans, not a target and example; a fixed-width clip; one layer's error shown as another's; one flow's words in another, as "filed" when dry; raw internals shown; a status passing for a check never run, or claiming beyond its source; a headline built from two inputs.
