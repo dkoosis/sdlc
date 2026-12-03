@@ -189,6 +189,15 @@ func TestEscapes(t *testing.T) {
 	if h, err := readFixes(t.Context(), []pr{{Number: 22}, {Number: 23}, {Number: 24}}); err != nil || len(h) != 3 || len(h[0].wrote) != 0 || !slices.Equal(h[1].wrote, []string{"(#21)"}) || !slices.Equal(h[2].wrote, []string{"(#23)"}) {
 		t.Fatalf("readFixes = %+v, %v, want #22 to blame no one, #23 to blame #21 and #24 to blame #23", h, err)
 	}
+	// Lines the fix moves into a function it adds, whole or with defer in
+	// front, blame no one (sdlc's fix #801 moved #793's bd dolt pull lines
+	// into doltPull); a line moved within its own function still blames.
+	commit("feat: p (#25)", map[string]string{"p.go": "package a\n\nfunc P(dirs []string) {\n\tfor _, dir := range dirs {\n\t\tpull, cancel := context.WithTimeout(ctx, pullTimeout)\n\t\t_, err := run(pull, dir, \"pull\")\n\t\tcancel()\n\t\tuse(err)\n\t}\n}\n"})
+	commit("fix: p (#26)", map[string]string{"p.go": "package a\n\nfunc P(dirs []string) {\n\tfor _, dir := range dirs {\n\t\terr := pullIn(dir)\n\t\tuse(err)\n\t}\n}\n\nfunc pullIn(dir string) error {\n\tpull, cancel := context.WithTimeout(ctx, pullTimeout)\n\tdefer cancel()\n\t_, err := run(pull, dir, \"pull\")\n\treturn err\n}\n"})
+	commit("fix: q (#27)", map[string]string{"p.go": "package a\n\nfunc P(dirs []string) {\n\tfor _, dir := range dirs {\n\t\terr := pullIn(dir)\n\t\tuse(err)\n\t}\n}\n\nfunc pullIn(dir string) error {\n\tpull, cancel := context.WithTimeout(ctx, pullTimeout)\n\t_, err := run(pull, dir, \"pull\")\n\tdefer cancel()\n\treturn err\n}\n"})
+	if m, err := readFixes(t.Context(), []pr{{Number: 26}, {Number: 27}}); err != nil || len(m) != 2 || len(m[0].wrote) != 0 || !slices.Equal(m[1].wrote, []string{"(#26)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #26 to blame no one and #27 to blame #26", m, err)
+	}
 	fixes = append(fixes, fix{number: 5, at: day(1).AddDate(0, 0, 40), wrote: []string{"(#1)"}})
 	by := func(login string) []say {
 		s := say{}

@@ -272,12 +272,33 @@ func blamable(path, line string) bool {
 // too a Go return an added return in its file keeps, its values the same
 // once zeros are set aside (reshaped): the fix moved it into a function of
 // another shape, and its value is what it was (sdlc's fix #798 moved the
-// "failed: " + exitWhy(err) return #757 wrote into readingsOf).
+// "failed: " + exitWhy(err) return #757 wrote into readingsOf). So too a
+// Go line an added line keeps whole, or with defer in front, inside a
+// function the fix adds (lifted): the fix moved it there, and it does what
+// it did (sdlc's fix #801 moved #793's three bd dolt pull lines into
+// doltPull). A line moved within its function, as a reorder does, still
+// blames.
 func unextended(diff string) func(path, line string) bool {
 	added := map[string][]string{}
 	declared := map[string]bool{}
 	targets, rewritten := map[string]bool{}, map[string]bool{}
+	lifted := map[string][]string{} // by file, the lines added inside a function the fix adds
+	inFunc, last := false, diffLine{}
 	for d := range diffLines(diff) {
+		// A function the fix adds is a run of added lines, from one that
+		// opens "func " to the "}" that closes it at the left margin.
+		if d.sign != '+' || last.sign != '+' || d.hunk != last.hunk {
+			inFunc = false
+		}
+		last = d
+		switch {
+		case d.sign == '+' && strings.HasPrefix(d.text, "func "):
+			inFunc = true
+		case d.sign == '+' && d.text == "}":
+			inFunc = false
+		case d.sign == '+' && inFunc:
+			lifted[d.oldPath] = append(lifted[d.oldPath], strings.TrimSpace(d.text))
+		}
 		if m := makeTarget.FindStringSubmatch(d.text); m != nil && d.sign == '-' && makefile(d.oldPath) {
 			rewritten[m[1]] = true
 		}
@@ -333,7 +354,9 @@ func unextended(diff string) func(path, line string) bool {
 		return !slices.ContainsFunc(added[path], func(a string) bool {
 			return extends(old, a) || makefile(path) && strings.HasPrefix(old, ".PHONY:") && listed(old, a) ||
 				filepath.Ext(path) == ".go" && reshaped(old, a)
-		})
+		}) && !(filepath.Ext(path) == ".go" && slices.ContainsFunc(lifted[path], func(a string) bool {
+			return a == old || a == "defer "+old
+		}))
 	}
 }
 
