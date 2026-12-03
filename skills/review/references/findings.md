@@ -14,9 +14,9 @@
 - A read before a loop, prompt, claim or tool rewrite, trusted after; `immutable=1` on a WAL database; an update guarded on id alone.
 - A write by key or check-then-insert left unguarded; a check discarding what it read.
 - A state shown, not written back; one value with two writers or homes; one string printed, another recorded.
-- A step reported or run before its dependency; a CLI wait returning at once; a package var spawning or writing at init.
+- A step reported or run before its dependency; a CLI wait returning instantly; a package var spawning or writing at init.
 - A fixed limit on growing work or a loop; a child timed only in total; a client timeout under the lock wait; a gate varying with load.
-- A deadline kept by Go's timer alone, which misses time a Mac sleeps.
+- A deadline kept by Go's timer alone, blind to a Mac's sleep.
 - A child left in the caller's group, unwaited, or outliving its hold; a lock outliving its holder or target.
 - A shared helper changed for one caller, breaking others and old data.
 
@@ -31,7 +31,7 @@
 - A fix at one site where the flaw reaches peers, upstream, or its class, as a wait or filter one mode lacks; a block copied, not shared; dropping output a reader awaits.
 - A switch or blank setting defaulting to action, not hold: a blank key sent; a gate missing a GitHub-enforced state.
 - A per-pass cap, not a total; a capped read or run (a prompt's head) taken as complete.
-- A check warning where it should refuse, or refusing its own case, advice or spec; a skip flag where nothing proves a person answered.
+- A check warning where it should refuse, or refusing its own case, advice, spec or host's forward `[[name]]`; a skip flag where nothing proves a person answered.
 - A fallback, second path or exempt input skipping a render, check or review.
 - Searching one of two lists, hosts or fields an event lands in; trapping SIGTERM, not SIGHUP.
 - A rule run on names, tags or words the folder, structure, language or plain sense fixes ("Orwell's rules"); identity by position or a reused key; a key coarser than its owner (`.md`, not `id:`); an empty id meaning all; a lookup tied to one harness or copy.
@@ -46,7 +46,7 @@
 
 - The wrong escaper; a raw value in a quoted scalar; user text to a flag parser without `--`.
 - An unquoted shell path or bare one under `nullglob`; `$([[ -f x ]] && …)` under `set -e`; a command or flag macOS or a job's PATH lacks: `timeout`, GNU `sed -i`, bare `sdlc`; `$tmp` trusted after a failed `mktemp`.
-- A hand-written scanner where a parser exists, or one layout assumed (a bare heading, a bare-item qualifier); a format's syntax read as one scalar, or a list rebuilt from plain items.
+- A hand-written scanner where a parser exists, or one layout assumed (bare headings or bare-item qualifiers); a format's syntax read as one scalar, or a list rebuilt from plain items.
 - A secret written before its mode; a resolved-path check missing a symlink; a schema admitting a shape no client sends.
 - A count or reading with no floor; an escape not escaping itself, or a delimiter users type; a built file the format never seeks or lists, or sync never carries; a stale installed copy.
 - A thing reached by path, not id, as a build mark naming its source; state migrated field by field.
