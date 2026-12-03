@@ -10,7 +10,7 @@
 
 ## Snapshots, order, processes
 
-- A read before a loop, prompt, claim, tool rewrite or dk's tick, trusted after (a stem free at filing); `immutable=1` on a WAL database; an update guarded on id alone; an unguarded keyed write or check-then-insert; a check discarding its read.
+- A read before a loop, prompt, claim or tool rewrite, trusted after (a stem free at filing); `immutable=1` on a WAL database; an update guarded on id alone; an unguarded keyed write or check-then-insert; a check discarding its read.
 - A state shown, not written back; one value with two writers or homes; one string printed, another recorded.
 - A step reported or run before its dependency; a CLI wait returning instantly; a package var spawning or writing at init.
 - A fixed limit on growing work or loop; a child timed only in total; a client timeout under the lock wait; a gate varying with load; Go's timer blind to Mac sleep.
