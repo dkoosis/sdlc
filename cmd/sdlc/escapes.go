@@ -159,8 +159,9 @@ func bugFixes(all, prs []pr, byID map[string]bead) []pr {
 
 // readFixes blames each PR in prs at its squash-merge commit on main, the
 // one whose subject ends "(#N)": the PRs that wrote the code lines it
-// changed or removed (blamable), by blame at its parent, SZZ style. Both
-// the diff and the blame ignore whitespace, so a reindent blames no one.
+// changed or removed (unextended), by blame at its parent, SZZ style. Both
+// the diff and the blame ignore whitespace, so a reindent blames no one,
+// and a line the fix only extended blames no one (unextended).
 // The blame follows a line of 20 letters or more that a split moved to
 // another file back to the PR that wrote it; a shorter one blames the
 // split. A PR with no such commit is skipped.
@@ -191,7 +192,7 @@ func readFixes(ctx context.Context, prs []pr) ([]fix, error) {
 			return nil, err
 		}
 		f := fix{number: p.Number, at: p.MergedAt}
-		for path, hunks := range changed(diff, blamable) {
+		for path, hunks := range changed(diff, unextended(diff)) {
 			args := []string{"blame", "--porcelain", "-w", "-C20"}
 			for _, h := range hunks {
 				args = append(args, "-L", fmt.Sprintf("%d,%d", h.start, h.start+h.n-1))
@@ -254,6 +255,32 @@ func changed(diff string, keep func(path, line string) bool) map[string][]hunk {
 func blamable(path, line string) bool {
 	text := strings.TrimSpace(line[1:])
 	return strings.HasPrefix(line, "-") && code(path) && text != "" && !commented(path, text) && !bumped(path, text)
+}
+
+// unextended is blamable, less each old line diff only extended: an added
+// line in its file keeps all of it and adds items before its closing
+// brackets, as a new field at the end of a literal or a new last argument.
+// The old line still does what it did, so the PR that wrote it let no bug
+// through (mnemd's fix #1219 added a field to a literal #988 wrote).
+func unextended(diff string) func(path, line string) bool {
+	added := map[string][]string{}
+	for d := range diffLines(diff) {
+		if d.sign == '+' {
+			added[d.oldPath] = append(added[d.oldPath], strings.TrimSpace(d.text))
+		}
+	}
+	return func(path, line string) bool {
+		if !blamable(path, line) {
+			return false
+		}
+		old := strings.TrimSpace(line[1:])
+		head := strings.TrimRight(old, ")]},;")
+		tail := old[len(head):]
+		return head == "" || !slices.ContainsFunc(added[path], func(a string) bool {
+			return len(a) > len(old) && strings.HasPrefix(a, head) && strings.HasSuffix(a, tail) &&
+				strings.HasPrefix(a[len(head):len(a)-len(tail)], ",")
+		})
+	}
 }
 
 // code is whether path holds code, not a test or a doc: a fix's change to
