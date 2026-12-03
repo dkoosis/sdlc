@@ -33,7 +33,7 @@
 
 ## Tests that prove less
 
-- A test sleeping, then checking a process died; one reaching the real home or screen; an old test passing on a new guard's refusal; a rule expected in tests CI skips; testing the href, not the click; a fake ignoring the real key; a fixture of the code's guess; skipping the schema check.
+- A test sleeping, then checking a process died; one reaching the real home or screen; an old test passing on a new guard's refusal; a rule expected in tests CI skips; testing the href, not the click; a fake ignoring the real key; a fixture guessing like the code; skipping the schema check.
 
 ## Input, formats, built files
 
@@ -41,7 +41,8 @@
 - An unquoted shell path or bare one under `nullglob`; `$([[ -f x ]] && …)` under `set -e`; a command or flag macOS or a job's PATH lacks: `timeout`, GNU `sed -i`, bare `sdlc`; `$tmp` trusted after a failed `mktemp`.
 - A hand-written scanner where a parser exists, or one layout assumed (bare headings, qualifiers only before `;`); a format's syntax read as one scalar; a list rebuilt from plain items.
 - Uncapped output to a capped reader: a 199 KB image to a model.
-- A secret written before its mode; a resolved-path check missing a symlink; a schema admitting a shape no client sends; every key of a shared map copied, not the few meant (a journal into each nug); a count or reading with no floor; an escape not escaping itself, or a delimiter users type; a built file the format never seeks or lists, or sync never carries; a stale installed copy; a build mark naming its source by path, not id; state migrated field by field.
+- Every key of a shared map copied, not the few meant: a journal into each nug.
+- A secret written before its mode; a resolved-path check missing a symlink; a schema admitting a shape no client sends; a count or reading with no floor; an escape not escaping itself, or a delimiter users type; a built file the format never seeks or lists, or sync never carries; a stale installed copy; a build mark naming its source by path, not id; state migrated field by field.
 
 ## Words reaching a person
 
