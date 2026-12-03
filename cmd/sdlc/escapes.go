@@ -272,8 +272,11 @@ func blamable(path, line string) bool {
 func unextended(diff string) func(path, line string) bool {
 	added := map[string][]string{}
 	declared := map[string]bool{}
-	targets := map[string]bool{}
+	targets, rewritten := map[string]bool{}, map[string]bool{}
 	for d := range diffLines(diff) {
+		if m := makeTarget.FindStringSubmatch(d.text); m != nil && d.sign == '-' && makefile(d.oldPath) {
+			rewritten[m[1]] = true
+		}
 		if d.sign == '+' {
 			a := strings.TrimSpace(d.text)
 			added[d.oldPath] = append(added[d.oldPath], a)
@@ -286,7 +289,8 @@ func unextended(diff string) func(path, line string) bool {
 		}
 	}
 	// listed is whether a keeps old's words in order and each word it
-	// inserts is a target the diff declares.
+	// inserts is a new target the diff declares: one whose old line it did
+	// not rewrite, so the target did not exist before.
 	listed := func(old, a string) bool {
 		ow, aw := strings.Fields(old), strings.Fields(a)
 		if len(aw) <= len(ow) {
@@ -297,7 +301,7 @@ func unextended(diff string) func(path, line string) bool {
 			switch {
 			case i < len(ow) && w == ow[i]:
 				i++
-			case !targets[w]:
+			case !targets[w] || rewritten[w]:
 				return false
 			}
 		}
