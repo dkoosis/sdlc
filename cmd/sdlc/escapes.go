@@ -257,31 +257,54 @@ func blamable(path, line string) bool {
 	return strings.HasPrefix(line, "-") && code(path) && text != "" && !commented(path, text) && !bumped(path, text)
 }
 
-// unextended is blamable, less each old line diff only extended: an added
-// line in its file keeps all of it and adds items before its closing
-// brackets, as a new field at the end of a literal or a new last argument.
-// The old line still does what it did, so the PR that wrote it let no bug
-// through (mnemd's fix #1219 added a field to a literal #988 wrote).
+// unextended is blamable, less each old line diff only extended with a
+// field the same diff declares: an added line in its file keeps all of the
+// old line, which ends in a closing bracket, and inserts ", name…" before
+// that bracket, where name begins another added line as a declaration
+// ("name bool"). The old line still does what it did; the new item exists
+// only because the fix added it, so the PR that wrote the line let no bug
+// through (mnemd's fix #1219 added a field to a literal #988 wrote). An
+// item the fix did not declare, a missing flag or argument, still blames.
 func unextended(diff string) func(path, line string) bool {
 	added := map[string][]string{}
+	declared := map[string]bool{}
 	for d := range diffLines(diff) {
 		if d.sign == '+' {
-			added[d.oldPath] = append(added[d.oldPath], strings.TrimSpace(d.text))
+			a := strings.TrimSpace(d.text)
+			added[d.oldPath] = append(added[d.oldPath], a)
+			if m := declares.FindStringSubmatch(a); m != nil {
+				declared[m[1]] = true
+			}
 		}
+	}
+	extends := func(old, a string) bool {
+		for k := len(old) - 1; k >= 0 && strings.ContainsRune(")]},;", rune(old[k])); k-- {
+			head, tail := old[:k], old[k:]
+			if !strings.ContainsAny(tail, ")]}") || len(a) <= len(old) || !strings.HasPrefix(a, head) || !strings.HasSuffix(a, tail) {
+				continue
+			}
+			if m := appended.FindStringSubmatch(a[len(head) : len(a)-len(tail)]); len(m) > 1 && declared[m[1]] {
+				return true
+			}
+		}
+		return false
 	}
 	return func(path, line string) bool {
 		if !blamable(path, line) {
 			return false
 		}
 		old := strings.TrimSpace(line[1:])
-		head := strings.TrimRight(old, ")]},;")
-		tail := old[len(head):]
-		return head == "" || !slices.ContainsFunc(added[path], func(a string) bool {
-			return len(a) > len(old) && strings.HasPrefix(a, head) && strings.HasSuffix(a, tail) &&
-				strings.HasPrefix(a[len(head):len(a)-len(tail)], ",")
-		})
+		return !slices.ContainsFunc(added[path], func(a string) bool { return extends(old, a) })
 	}
 }
+
+// declares finds the name an added line declares as a struct field or a
+// var does: "name type", m[1] the name.
+var declares = regexp.MustCompile(`^([A-Za-z_]\w*)\s+[*\[\]A-Za-z_]`)
+
+// appended finds the first item text inserted after a list's last one
+// names: ", name" or ", name: value", m[1] the name.
+var appended = regexp.MustCompile(`^,\s*([A-Za-z_]\w*)\b`)
 
 // code is whether path holds code, not a test or a doc: a fix's change to
 // a test or a doc blames no one, and their lines buy no reviewer. A test is

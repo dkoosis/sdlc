@@ -92,8 +92,8 @@ func TestWroteBy(t *testing.T) {
 
 // A bug fix blames, SZZ style, the PR that wrote a code line it deleted
 // or changed: #3 deletes a line #1 wrote; in the same fix it reindents a
-// line, rewords a comment, adds a field to the end of a literal and changes
-// a test, all #2's, changes a line of
+// line, rewords a comment, adds a field it declares to the end of a literal
+// and changes a test, all #2's, changes a line of
 // README.md and SPEC.md and a skill's heading #6 wrote, all docs, as any
 // markdown is, and bumps plugin.json's version, which
 // blame no one. Each blamed pair is listed, and counts against each reviewer of the
@@ -117,7 +117,7 @@ func TestEscapes(t *testing.T) {
 	commit("docs: start (#0)", map[string]string{"README.md": "# a\n\nIt does a.\n", "SPEC.md": "R1 a.\n"})
 	commit("feat: a (#1)", map[string]string{"a.go": "package a\n\nfunc A() int {\n\tx := 1\n\treturn x\n}\n"})
 	commit("feat: b (#2)", map[string]string{
-		"b.go":        "package a\n\n// B is two.\nfunc B() int {\n\treturn 2\n}\n\nvar t = struct{ a, b int }{a: 1}\n",
+		"b.go":        "package a\n\n// B is two.\nfunc B() int {\n\treturn 2\n}\n\ntype T struct {\n\ta int\n}\n\nvar t = T{a: 1}\n",
 		"b_test.go":   "package a\n\nvar y = 1\n",
 		"b.test.ts":   "const y = 1;\n",
 		"plugin.json": "{\n  \"name\": \"b\",\n  \"version\": \"0.1.0\"\n}\n",
@@ -125,7 +125,7 @@ func TestEscapes(t *testing.T) {
 	commit("feat: skill (#6)", map[string]string{"skills/x/SKILL.md": "# x\n\n## Steps\n\n1. Do x.\n"})
 	commit("fix: a (#3)", map[string]string{
 		"a.go":              "package a\n\nfunc A() int {\n\treturn 3\n}\n",
-		"b.go":              "package a\n\n// B is 2.\nfunc B() int {\n    return 2\n}\n\nvar t = struct{ a, b int }{a: 1, b: 2}\n",
+		"b.go":              "package a\n\n// B is 2.\nfunc B() int {\n    return 2\n}\n\ntype T struct {\n\ta int\n\tb int\n}\n\nvar t = T{a: 1, b: 2}\n",
 		"b_test.go":         "package a\n\nvar y = 2\n",
 		"b.test.ts":         "const y = 2;\n",
 		"skills/x/SKILL.md": "# x\n\n## Then\n\n1. Do x.\n",
@@ -146,6 +146,15 @@ func TestEscapes(t *testing.T) {
 	commit("fix: d (#10)", map[string]string{"e.go": "package a\n\nfunc D() string {\n\treturn \"the moved line keeps its first author\"\n}\n"})
 	if moved, err := readFixes(t.Context(), []pr{{Number: 10}}); err != nil || len(moved) != 1 || !slices.Equal(moved[0].wrote, []string{"(#8)"}) {
 		t.Fatalf("readFixes = %+v, %v, want #10 to blame #8 alone", moved, err)
+	}
+	// A field the fix declares, added after a nested call, blames no one; a
+	// flag added to the end of a list, which the fix declares nowhere, blames
+	// the PR that left it out.
+	commit("feat: g (#11)", map[string]string{"g.go": "package a\n\ntype G struct {\n\ta int\n}\n\nvar g = G{a: len(\"x\")}\n\nvar args = []string{\"blame\"}\n"})
+	commit("fix: g (#12)", map[string]string{"g.go": "package a\n\ntype G struct {\n\ta int\n\tb int\n}\n\nvar g = G{a: len(\"x\"), b: 2}\n\nvar args = []string{\"blame\"}\n"})
+	commit("fix: args (#13)", map[string]string{"g.go": "package a\n\ntype G struct {\n\ta int\n\tb int\n}\n\nvar g = G{a: len(\"x\"), b: 2}\n\nvar args = []string{\"blame\", \"-w\"}\n"})
+	if g, err := readFixes(t.Context(), []pr{{Number: 12}, {Number: 13}}); err != nil || len(g) != 2 || len(g[0].wrote) != 0 || !slices.Equal(g[1].wrote, []string{"(#11)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #12 to blame no one and #13 to blame #11", g, err)
 	}
 	fixes = append(fixes, fix{number: 5, at: day(1).AddDate(0, 0, 40), wrote: []string{"(#1)"}})
 	by := func(login string) []say {
