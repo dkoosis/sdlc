@@ -1078,6 +1078,16 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		return head + why, item{Kind: "pr", ID: n, Title: p.Title, Outcome: outcome, Why: why, PR: p.Number}
 	}
 	do, b, why := sweepStep(p, threads, bench)
+	if do == sweepWait || do == "dk" { // a stalled run is rerun once, as sdlc merge does
+		switch line, blocked, err := unstick(ctx, p); {
+		case err != nil:
+			return said("failed", err.Error())
+		case blocked:
+			return said("left", "left for dk: "+line)
+		case line != "":
+			return said("waiting", line)
+		}
+	}
 	restarted := false
 	stuck := func() {
 		switch {

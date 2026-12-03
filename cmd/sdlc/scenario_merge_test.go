@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // GitHub refuses a merge asked for just after its gate was written, with
@@ -353,5 +354,46 @@ func TestScenarioOldCopyRunsTheNewest(t *testing.T) {
 	w.write(".claude/plugins/installed_plugins.json", `{"version":2,"plugins":{"sdlc@sdlc":[{"installPath":"`+root+`old","lastUpdated":"2026-10-17T04:45:49.942Z"}]}}`)
 	if got, _ := w.run(w.work, "", exe, "title", "x"); strings.Contains(got, "new copy") {
 		t.Errorf("the copy installed ran another: %q", got)
+	}
+}
+
+// A required check whose Actions run has sat queued or pending past an hour
+// is cancelled and run again once, and merge says so; the same run stalled
+// again is reported as blocking the PR by name, with no second rerun. A
+// young queued run is left to run (sdlc-atx4).
+func TestScenarioMergeRerunsStalledRun(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch()
+	ago := func(d time.Duration) string { return time.Now().Add(-d).UTC().Format(time.RFC3339) }
+	view := func(checks string) string {
+		return strings.Replace(pull(7, ""), green, checks, 1)
+	}
+	pending := fmt.Sprintf(`[{"name":"skill-tiers","status":"IN_PROGRESS","startedAt":%q,"detailsUrl":"https://github.com/o/r/actions/runs/55/job/9"}]`, ago(6*time.Hour))
+	w.write("gh/pr-view-7", view(pending))
+	got, err := w.sdlc("", "merge", "7")
+	if err == nil || !strings.Contains(got, "CI check skill-tiers sat queued or pending for 6h: cancelled run 55 and ran it again") {
+		t.Fatalf("a run pending 6h was not cancelled and run again: %v\n%s", err, got)
+	}
+	if !strings.Contains(w.calls(), "run cancel 55") || !strings.Contains(w.calls(), "run rerun 55") || strings.Contains(w.calls(), "pr merge 7") {
+		t.Fatalf("want run 55 cancelled and rerun, and no merge; calls:\n%s", w.calls())
+	}
+	got, err = w.sdlc("", "merge", "7")
+	if err == nil || !strings.Contains(got, "blocked by CI check skill-tiers: its run 55 stalled again after sdlc ran it again") {
+		t.Errorf("a rerun that stalled again was not named as blocking: %v\n%s", err, got)
+	}
+	if n := strings.Count(w.calls(), "run rerun 55"); n != 1 {
+		t.Errorf("run 55 was rerun %d times, want once", n)
+	}
+	// a queued run has no start: its run's creation dates it
+	w.write("gh/pr-view-7", view(`[{"name":"lint","status":"QUEUED","detailsUrl":"https://github.com/o/r/actions/runs/56/job/1"}]`))
+	w.write("gh/run-view-56", fmt.Sprintf(`{"createdAt":%q}`, ago(2*time.Hour)))
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "CI check lint sat queued or pending for 2h: cancelled run 56 and ran it again") {
+		t.Errorf("a run queued 2h was not cancelled and run again: %v\n%s", err, got)
+	}
+	w.write("gh/pr-view-7", view(`[{"name":"lint","status":"QUEUED","detailsUrl":"https://github.com/o/r/actions/runs/57/job/1"}]`))
+	w.write("gh/run-view-57", fmt.Sprintf(`{"createdAt":%q}`, ago(10*time.Minute)))
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "CI is running") || strings.Contains(w.calls(), "run cancel 57") {
+		t.Errorf("a run queued 10m was not left to run: %v\n%s", err, got)
 	}
 }
