@@ -92,7 +92,7 @@ func TestBlameLines(t *testing.T) {
 	got := blameLines(blame)
 	want := []blameLine{{sha: sha, file: "x.go", summary: "feat: a thing (#3)", text: "line", orig: 3, final: 7},
 		{sha: strings.Repeat("c", 40), file: "y.go", summary: "fix: no PR", text: "\tsecond", orig: 5, final: 8}}
-	if !slices.Equal(got, want) || mergedAs.FindString(got[0].summary) != "(#3)" || mergedAs.FindString(got[1].summary) != "" {
+	if len(got) != 2 || !slices.Equal(got, want) || mergedAs.FindString(got[0].summary) != "(#3)" || mergedAs.FindString(got[1].summary) != "" {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
