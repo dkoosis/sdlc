@@ -119,8 +119,8 @@ var waitRules = [...]waitRule{
 	onFinding: {sweep: "fix", title: true, step: func(_ pr, n string, _ bot, why string) step {
 		return step{stage: stageTest, do: "answer the findings on #" + n, why: why, skill: "sdlc:findings"}
 	}},
-	onDK: {sweep: "dk", idle: true, title: true, step: func(_ pr, n string, _ bot, why string) step {
-		return step{stage: stageShip, do: "brief dk on #" + n + "; once he says go: sdlc merge " + n + " --dk '<his words>'", why: why}
+	onDK: {sweep: "dk", idle: true, title: true, step: func(p pr, n string, _ bot, why string) step {
+		return step{stage: stageShip, do: "brief dk on #" + n + "; once he says go: " + dkGo(n, p.dkWaits(p.Threads)), why: why}
 	}},
 	onBehind: {sweep: pluginUpdate, title: true, step: func(p pr, n string, _ bot, _ string) step {
 		return step{stage: stageBuild, do: "bring #" + n + " up to main and merge it once its CI passes: sdlc merge " + n, why: fmt.Sprintf("#%s is %d commits behind main", n, p.Behind)}
@@ -180,8 +180,8 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (w wait, b bot, wh
 			return onFinding, bot{}, "the finding on " + t.Path + " by " + t.Comments.Nodes[0].Author.Login + " has no reply and is not resolved"
 		}
 	}
-	if why := p.forDK(threads); why != "" {
-		return onDK, bot{}, "it waits for dk: " + why
+	if why := p.dkWaits(threads); len(why) > 0 { // each at once, so one sdlc merge --dk answers them all
+		return onDK, bot{}, "it waits for dk: " + strings.Join(why, "; ")
 	}
 	if p.Behind > 0 {
 		return onBehind, bot{}, fmt.Sprintf("it is %d commits behind main, so its CI did not run on main as it is: sdlc merge %s brings it up to main", p.Behind, n)
