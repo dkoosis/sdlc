@@ -176,7 +176,7 @@ func isVault(vault, root string) bool {
 func dailyBrief(vault string, now time.Time) (star link, say string) {
 	page := journalPage(vault, now)
 	star = link{text: "dk: daily brief", url: nugLink(page)}
-	say = "\nBefore anything else, read projects/dk/daily-brief.md. Then open the morning with today's page and step 1 of that spec."
+	say = "\nIf dk says good morning or this is the day's first session, read projects/dk/daily-brief.md, then open the morning with today's page and step 1 of that spec. Otherwise skip it.\nWhen dk asks what is open or owed, read journal/_index.md sections \"Needs a reply\" and \"Todo in RTM\" first (its age is the frontmatter dateModified); do not refetch Slack, mail or RTM whole."
 	switch id := frontmatter(page)["id"]; {
 	case !exists(page):
 		say += " Today's page is missing; say so. Once it is built, name it by its nug id in plain prose, so glance links it."
