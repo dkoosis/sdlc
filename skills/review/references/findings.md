@@ -13,7 +13,7 @@
 - A read before a loop, prompt, claim or tool rewrite, trusted after (a stem free at filing); `immutable=1` on a WAL database; an update guarded on id alone; an unguarded keyed write or check-then-insert; a check discarding its read.
 - A state shown, not written back; one value with two writers or homes (two phases deleting a note; two hosts pushing one remote); one string printed, another recorded.
 - A step reported or run before its dependency; a CLI wait returning instantly; a package var spawning or writing at init.
-- A fixed limit on growing work or loop; a child timed only in total; a client timeout under lock wait; a gate varying with load; Go timers blind to sleep.
+- A fixed limit on growing work; a child timed only in total; a client timeout under lock wait; a gate varying with load; timers blind to sleep (a late weekly run).
 - A child left in the caller's group, unwaited, or outliving its hold; a lock outliving holder or target; a shared helper changed for one caller, breaking others and old data (delete rewriting linkers a fold hash-checks).
 
 ## Half-done work, others' edits
@@ -34,7 +34,7 @@
 
 ## Tests that prove less
 
-- A test sleeping, then checking a process died; one reaching real home or screen; an old test passing on a new guard's refusal; a rule expected in tests CI skips; testing the href, not click; a fake ignoring the real key; a fixture guessing like code; skipping the schema check.
+- A test sleeping, then checking a process died; one reaching real home or screen; an old test passing on a new guard's refusal; a rule expected in tests CI skips; testing the href, not click; a fake ignoring the real key; a fixture guessing like code; skipping schema checks.
 
 ## Input, formats, built files
 
