@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -160,7 +161,8 @@ func bugFixes(all, prs []pr, byID map[string]bead) []pr {
 
 // readFixes blames each PR in prs at its squash-merge commit on main, the
 // one whose subject ends "(#N)": the PRs that wrote the code lines it
-// changed or removed (unextended), by blame at its parent, SZZ style. Both
+// changed or removed (unextended), by blame at its parent, SZZ style; of a
+// line it changed in part, the PR that wrote that part (past). Both
 // the diff and the blame ignore whitespace, so a reindent blames no one,
 // and a line the fix only extended blames no one (unextended).
 // The blame follows a line of 20 letters or more that a split moved to
@@ -193,8 +195,9 @@ func readFixes(ctx context.Context, prs []pr) ([]fix, error) {
 			return nil, err
 		}
 		f := fix{number: p.Number, at: p.MergedAt}
+		spans := edits(diff)
 		for path, hunks := range changed(diff, unextended(diff)) {
-			args := []string{"blame", "--porcelain", "-w", "-C20"}
+			args := []string{"blame", "--line-porcelain", "-w", "-C20"}
 			for _, h := range hunks {
 				args = append(args, "-L", fmt.Sprintf("%d,%d", h.start, h.start+h.n-1))
 			}
@@ -202,9 +205,18 @@ func readFixes(ctx context.Context, prs []pr) ([]fix, error) {
 			if err != nil {
 				return nil, err
 			}
-			for _, m := range wroteBy.FindAllStringSubmatch(blame, -1) {
-				f.wrote = append(f.wrote, m[1])
+			var wrote []string
+			for _, l := range blameLines(blame) {
+				if span, ok := spans[path][l.final]; ok {
+					if l, err = past(ctx, hash, path, l, span); err != nil {
+						return nil, err
+					}
+				}
+				if m := mergedAs.FindString(l.summary); m != "" && !slices.Contains(wrote, m) {
+					wrote = append(wrote, m)
+				}
 			}
+			f.wrote = append(f.wrote, wrote...)
 		}
 		fixes = append(fixes, f)
 	}
@@ -476,6 +488,159 @@ func bumped(path, text string) bool {
 	return filepath.Ext(path) == ".json" && strings.HasPrefix(text, `"version":`)
 }
 
-// wroteBy finds, in git blame --porcelain, the "(#N)" that ends the summary
-// of each merge commit that wrote a line.
-var wroteBy = regexp.MustCompile(`(?m)^summary .*(\(#\d+\))$`)
+// blameLine is one line of git blame --line-porcelain: the commit that
+// wrote it, its line there and in the blamed file, the file it was in at
+// that commit, the commit's subject and the line's text.
+type blameLine struct {
+	sha, file, summary, text string
+	orig, final              int
+}
+
+// blameLines reads git blame --line-porcelain, which gives each line its
+// commit's headers in full.
+func blameLines(porcelain string) []blameLine {
+	var out []blameLine
+	var l blameLine
+	for line := range strings.Lines(porcelain) {
+		line = strings.TrimSuffix(line, "\n")
+		if text, ok := strings.CutPrefix(line, "\t"); ok {
+			l.text = text
+			out = append(out, l)
+			l = blameLine{}
+			continue
+		}
+		key, value, _ := strings.Cut(line, " ")
+		switch key {
+		case "summary":
+			l.summary = value
+		case "filename":
+			l.file = value
+		default:
+			if f := strings.Fields(line); len(f) >= 3 && len(f[0]) == 40 && strings.Trim(f[0], "0123456789abcdef") == "" {
+				l.sha = f[0]
+				l.orig, _ = strconv.Atoi(f[1])
+				l.final, _ = strconv.Atoi(f[2])
+			}
+		}
+	}
+	return out
+}
+
+// span is the part of a line a diff changed: its text from lo to hi.
+type span struct{ lo, hi int }
+
+// edited is the part of to that differs from from, once their common
+// start and end are set aside; a pure deletion is an empty span.
+func edited(from, to string) span {
+	p := 0
+	for p < len(from) && p < len(to) && from[p] == to[p] {
+		p++
+	}
+	s := 0
+	for s < len(from)-p && s < len(to)-p && from[len(from)-1-s] == to[len(to)-1-s] {
+		s++
+	}
+	return span{p, len(to) - s}
+}
+
+// touches is whether a and b share a character, or either is empty: an
+// insertion says the line left something out, which its last writer did,
+// and a deletion may have been the bug.
+func (a span) touches(b span) bool {
+	return a.lo == a.hi || b.lo == b.hi || a.lo < b.hi && b.lo < a.hi
+}
+
+// closest is the line of others that keeps most of line, and the part of
+// line that differs from it; ok is false when others is empty.
+func closest(line string, others []string) (from string, e span, ok bool) {
+	keeps := -1
+	for _, o := range others {
+		if d := edited(o, line); len(line)-(d.hi-d.lo) > keeps {
+			from, e, keeps = o, d, len(line)-(d.hi-d.lo)
+		}
+	}
+	return from, e, keeps >= 0
+}
+
+// edits is, for each file of a diff and each old line it changed, not only
+// deleted, the part of that line it changed, against the added line of
+// its hunk that keeps most of it.
+func edits(diff string) map[string]map[int]span {
+	out := map[string]map[int]span{}
+	var olds []diffLine
+	var news []string
+	flush := func() {
+		for _, o := range olds {
+			if _, e, ok := closest(o.text, news); ok {
+				if out[o.oldPath] == nil {
+					out[o.oldPath] = map[int]span{}
+				}
+				out[o.oldPath][o.old] = e
+			}
+		}
+		olds, news = nil, nil
+	}
+	last := 0
+	for d := range diffLines(diff) {
+		if d.hunk != last {
+			flush()
+			last = d.hunk
+		}
+		switch d.sign {
+		case '-':
+			olds = append(olds, d)
+		case '+':
+			news = append(news, d.text)
+		}
+	}
+	flush()
+	return out
+}
+
+// past is who wrote the part of l, a line of path at fix^, that the fix
+// changed (fixed): l's commit when it wrote any of that part, as SZZ
+// blames; else, when it changed only another part of the line, the
+// commit blame finds past it, and so on back. sdlc's fix #805 changed
+// s.Minutes < s.full in a line #514 had only extended with + seen, and
+// #442 before it with why == atLimit &&; #805 blames neither.
+func past(ctx context.Context, fix, path string, l blameLine, fixed span) (blameLine, error) {
+	text, ignored := l.text, []string{}
+	for range 10 {
+		diff, err := command(ctx, "git", "show", "-U0", "-w", "--no-renames", "--format=", l.sha, "--", l.file)
+		if err != nil {
+			return l, err
+		}
+		hunk := 0
+		var olds []string
+		for d := range diffLines(diff) {
+			if d.sign == '+' && d.new == l.orig && d.text == text {
+				hunk = d.hunk
+			}
+		}
+		for d := range diffLines(diff) {
+			if hunk != 0 && d.hunk == hunk && d.sign == '-' {
+				olds = append(olds, d.text)
+			}
+		}
+		from, wrote, ok := closest(text, olds)
+		if !ok || wrote.touches(fixed) {
+			return l, nil // l's commit added the line, or wrote the part fixed
+		}
+		if fixed.lo >= wrote.hi { // the part fixed sits after the commit's change
+			fixed.lo, fixed.hi = fixed.lo+len(from)-len(text), fixed.hi+len(from)-len(text)
+		}
+		text, ignored = from, append(ignored, "--ignore-rev", l.sha)
+		args := append([]string{"blame", "--line-porcelain", "-w", "-C20"}, ignored...)
+		blame, err := command(ctx, "git", append(args, "-L", fmt.Sprintf("%d,%d", l.final, l.final), fix+"^", "--", path)...)
+		if err != nil {
+			return l, err
+		}
+		ls := blameLines(blame)
+		if len(ls) != 1 || slices.Contains(ignored, ls[0].sha) {
+			return l, nil
+		}
+		ls[0].final = l.final
+		l = ls[0]
+	}
+	return l, nil
+}
