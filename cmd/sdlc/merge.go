@@ -207,6 +207,20 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 			}
 			continue // the read above says what its CI said
 		}
+		if p.State != prMerged && p.State != prClosed && mayUnstick(w) {
+			said, blocked, err := unstick(ctx, p)
+			if err != nil {
+				return fmt.Errorf("#%s not merged: %w", n, err)
+			}
+			if blocked {
+				reason = said
+			} else if said != "" {
+				if err := write(out, "#"+n+": "+said+"\n"); err != nil {
+					return err
+				}
+				reason = "its CI runs again: sdlc merge " + n + " once it finishes"
+			}
+		}
 		if p.State != prMerged {
 			if reason == "" && uerr != nil {
 				reason = uerr.Error()
