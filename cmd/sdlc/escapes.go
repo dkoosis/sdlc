@@ -570,32 +570,27 @@ func (a span) touches(b span) bool {
 	return a.lo == a.hi || b.lo == b.hi || a.lo < b.hi && b.lo < a.hi
 }
 
-// closest is the line of others that keeps most of line, and the part of
-// line that differs from it; ok is false when others is empty.
-func closest(line string, others []string) (from string, e span, ok bool) {
-	keeps := -1
-	for _, o := range others {
-		if d := edited(o, line); len(line)-(d.hi-d.lo) > keeps {
-			from, e, keeps = o, d, len(line)-(d.hi-d.lo)
-		}
-	}
-	return from, e, keeps >= 0
+// pair is an old line a diff changed and the line that took its place:
+// its file, its number on each side and its text on each side.
+type pair struct {
+	path     string
+	old, new int
+	from, to string
 }
 
-// edits is, for each file of a diff and each old line it changed, not only
-// deleted, the part of that line it changed, against the added line of
-// its hunk that keeps most of it.
-func edits(diff string) map[string]map[int]span {
-	out := map[string]map[int]span{}
-	var olds []diffLine
-	var news []string
+// pairs is each old line diff changed into one new line: in a hunk that
+// deletes as many lines as it adds, the nth deleted line and the nth
+// added one, blank lines and comments set aside, as blame sets them aside
+// (sdlc's #442 added a comment above the line it changed). A hunk of
+// uneven sides pairs none, so a line it added is not read as another's
+// edit.
+func pairs(diff string) []pair {
+	var out []pair
+	var olds, news []diffLine
 	flush := func() {
-		for _, o := range olds {
-			if _, e, ok := closest(o.text, news); ok {
-				if out[o.oldPath] == nil {
-					out[o.oldPath] = map[int]span{}
-				}
-				out[o.oldPath][o.old] = e
+		if len(olds) == len(news) {
+			for k := range olds {
+				out = append(out, pair{olds[k].oldPath, olds[k].old, news[k].new, olds[k].text, news[k].text})
 			}
 		}
 		olds, news = nil, nil
@@ -606,14 +601,30 @@ func edits(diff string) map[string]map[int]span {
 			flush()
 			last = d.hunk
 		}
+		if text := strings.TrimSpace(d.text); text == "" || commented(d.oldPath, text) {
+			continue
+		}
 		switch d.sign {
 		case '-':
 			olds = append(olds, d)
 		case '+':
-			news = append(news, d.text)
+			news = append(news, d)
 		}
 	}
 	flush()
+	return out
+}
+
+// edits is, for each file of a diff and each old line it changed into
+// one new line (pairs), the part of the old line it changed.
+func edits(diff string) map[string]map[int]span {
+	out := map[string]map[int]span{}
+	for _, p := range pairs(diff) {
+		if out[p.path] == nil {
+			out[p.path] = map[int]span{}
+		}
+		out[p.path][p.old] = edited(p.to, p.from)
+	}
 	return out
 }
 
@@ -630,24 +641,25 @@ func past(ctx context.Context, fix, path string, l blameLine, fixed span) (blame
 		if err != nil {
 			return l, err
 		}
-		hunk := 0
-		var olds []string
-		for d := range diffLines(diff) {
-			if d.sign == '+' && d.new == l.orig && d.text == text {
-				hunk = d.hunk
-			}
+		// blame -w passes over a reindent, so the line may sit at another
+		// indent in l's commit: match it without, and move the part fixed
+		// by the difference
+		ps := pairs(diff)
+		at := slices.IndexFunc(ps, func(p pair) bool {
+			return p.new == l.orig && strings.TrimLeft(p.to, " \t") == strings.TrimLeft(text, " \t")
+		})
+		if at < 0 {
+			return l, nil // l's commit added the line, or changed it with others
 		}
-		for d := range diffLines(diff) {
-			if hunk != 0 && d.hunk == hunk && d.sign == '-' {
-				olds = append(olds, d.text)
-			}
-		}
-		from, wrote, ok := closest(text, olds)
-		if !ok || wrote.touches(fixed) {
-			return l, nil // l's commit added the line, or wrote the part fixed
+		p := ps[at]
+		shift := len(p.to) - len(text)
+		fixed = span{max(fixed.lo+shift, 0), max(fixed.hi+shift, 0)}
+		from, wrote := p.from, edited(p.from, p.to)
+		if wrote.touches(fixed) {
+			return l, nil // l's commit wrote the part fixed
 		}
 		if fixed.lo >= wrote.hi { // the part fixed sits after the commit's change
-			fixed.lo, fixed.hi = fixed.lo+len(from)-len(text), fixed.hi+len(from)-len(text)
+			fixed.lo, fixed.hi = fixed.lo+len(from)-len(p.to), fixed.hi+len(from)-len(p.to)
 		}
 		text, ignored = from, append(ignored, "--ignore-rev", l.sha)
 		args := append([]string{"blame", "--line-porcelain", "-w", "-C20"}, ignored...)

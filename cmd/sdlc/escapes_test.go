@@ -229,6 +229,20 @@ func TestEscapes(t *testing.T) {
 	if got, err := readFixes(t.Context(), []pr{{Number: 37}}); err != nil || len(got) != 1 || !slices.Equal(got[0].wrote, []string{"(#34)", "(#35)"}) {
 		t.Fatalf("readFixes = %+v, %v, want #37 to blame #34 for K and #35 for L", got, err)
 	}
+	// A line a PR added beside one it extended, in one hunk, is that PR's
+	// alone (#40 blames #39); a comment added above the line extended, or
+	// a reindent blame passes over, does not stop the walk back (#44
+	// blames #41, past #42's + seen and #43's if).
+	commit("feat: m (#38)", map[string]string{"m.go": "package a\n\nfunc M() int {\n\treturn alpha(a, b)\n}\n"})
+	commit("feat: log (#39)", map[string]string{"m.go": "package a\n\nfunc M() int {\n\tlog(a, b)\n\treturn alpha(a, b) + seen\n}\n"})
+	commit("fix: log (#40)", map[string]string{"m.go": "package a\n\nfunc M() int {\n\tlog(c, b)\n\treturn alpha(a, b) + seen\n}\n"})
+	commit("feat: n (#41)", map[string]string{"n.go": "package a\n\nfunc N() int {\n\treturn keep(a, b < c), 0\n}\n"})
+	commit("feat: seen (#42)", map[string]string{"n.go": "package a\n\nfunc N() int {\n\t// seen too\n\treturn keep(a, b < c) + seen, 0\n}\n"})
+	commit("feat: if (#43)", map[string]string{"n.go": "package a\n\nfunc N() int {\n\t// seen too\n\tif ok {\n\t\treturn keep(a, b < c) + seen, 0\n\t}\n}\n"})
+	commit("fix: n (#44)", map[string]string{"n.go": "package a\n\nfunc N() int {\n\t// seen too\n\tif ok {\n\t\treturn keep(a, cut()) + seen, 0\n\t}\n}\n"})
+	if got, err := readFixes(t.Context(), []pr{{Number: 40}, {Number: 44}}); err != nil || len(got) != 2 || !slices.Equal(got[0].wrote, []string{"(#39)"}) || !slices.Equal(got[1].wrote, []string{"(#41)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #40 to blame #39 and #44 to blame #41", got, err)
+	}
 	fixes = append(fixes, fix{number: 5, at: day(1).AddDate(0, 0, 40), wrote: []string{"(#1)"}})
 	by := func(login string) []say {
 		s := say{}
