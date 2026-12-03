@@ -2,7 +2,7 @@
 
 ## State read wrongly
 
-- A third state (a skip; `omitempty` hiding an empty read) read as one of two; a missing record refused or created by reading; a done record not reopened; a thread answered though a person spoke last.
+- A third state (a skip; `omitempty` hiding empty reads) read as one of two; a missing record refused or created by reading; a done record not reopened; a thread answered after a person's reply.
 - A failed read, miss, refusal or blank reply taken as the answer: a blank folder reported ok; a refused write read as done, a partial one unsent; presence asked by a proxy key; state read from an error's wording; one sentinel for all failures.
 - Model text matched exactly, or by phrase blind to speaker; a reply voided for one missing line; a model check forgetting its verdict, or refusing forever.
 - Comparing display-rounded values; an unordered slice's first match, not the extreme.
@@ -29,7 +29,7 @@
 - A fallback, second path or exempt input skipping a check or review; searching one of two lists, hosts or fields an event lands in; trapping SIGTERM, not SIGHUP.
 - A rule run on names, tags or words the folder, structure, language or plain sense fixes ("Orwell's rules"); identity by position or reused key; a key coarser than its owner (`.md`, not `id:`); an empty id meaning all; a lookup tied to one harness or copy.
 - A figure or phase gated by an unrelated switch (polish by `GARDEN_JUDGE`); a replay filtering unlike the code; blame on lines a release rewrites or split moved.
-- A path never asking its repo, or hard-coding one host's spelling (`~/projects`); a readiness check ignoring the far side.
+- A path never asking its repo, or hard-coding the tool's or one host's spelling (`~/projects`); a readiness check ignoring the far side.
 
 ## Tests that prove less
 
@@ -48,4 +48,4 @@
 
 - A stop sending users to a person, a fix they cannot make, or no cause; a diagnosis where the fix is known; "watch" when action is due; every cause treated alike.
 - A warning on no data; a complaint repeated each pass; one warnings list for log and person; a failure only logged; a claim or help line made false, or true of one path; a term replaced partly or unapproved.
-- A prompt listing bans, not a target and example; a fixed-width clip; one layer's error shown as another's; one flow's words in another, as "filed" when dry; raw internals shown; a status passing for a check never run, or claiming beyond its source; a headline built from two inputs.
+- A prompt listing bans, not a target and example; a fixed-width clip; one layer's error shown as another's; one flow's words in another, as "filed" when dry; raw internals shown; a status passing for a check never run, or claiming beyond its source; a headline from two inputs.
