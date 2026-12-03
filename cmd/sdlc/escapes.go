@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -195,23 +196,13 @@ func readFixes(ctx context.Context, prs []pr) ([]fix, error) {
 			return nil, err
 		}
 		f := fix{number: p.Number, at: p.MergedAt}
-		spans := edits(diff)
-		for path, hunks := range changed(diff, unextended(diff)) {
-			args := []string{"blame", "--line-porcelain", "-w", "-C20"}
-			for _, h := range hunks {
-				args = append(args, "-L", fmt.Sprintf("%d,%d", h.start, h.start+h.n-1))
-			}
-			blame, err := command(ctx, "git", append(args, hash+"^", "--", path)...)
-			if err != nil {
-				return nil, err
-			}
+		lines, err := fixBlame(ctx, hash, diff)
+		if err != nil {
+			return nil, err
+		}
+		for _, path := range slices.Sorted(maps.Keys(lines)) {
 			var wrote []string
-			for _, l := range blameLines(blame) {
-				if span, ok := spans[path][l.final]; ok {
-					if l, err = past(ctx, hash, path, l, span); err != nil {
-						return nil, err
-					}
-				}
+			for _, l := range lines[path] {
 				if m := mergedAs.FindString(l.summary); m != "" && !slices.Contains(wrote, m) {
 					wrote = append(wrote, m)
 				}
@@ -221,6 +212,35 @@ func readFixes(ctx context.Context, prs []pr) ([]fix, error) {
 		fixes = append(fixes, f)
 	}
 	return fixes, nil
+}
+
+// fixBlame is, for each file diff (the fix merged as hash) changed, the
+// lines it deleted or changed (unextended), each blamed at hash's parent,
+// SZZ style, on the commit that wrote it, or of a line changed in part, on
+// the commit that wrote that part (past). readFixes and the rework bench
+// both blame here, so the bench's cases are the escapes --outcomes counts.
+func fixBlame(ctx context.Context, hash, diff string) (map[string][]blameLine, error) {
+	spans := edits(diff)
+	out := map[string][]blameLine{}
+	for path, hunks := range changed(diff, unextended(diff)) {
+		args := []string{"blame", "--line-porcelain", "-w", "-C20"}
+		for _, h := range hunks {
+			args = append(args, "-L", fmt.Sprintf("%d,%d", h.start, h.start+h.n-1))
+		}
+		blame, err := command(ctx, "git", append(args, hash+"^", "--", path)...)
+		if err != nil {
+			return nil, err
+		}
+		for _, l := range blameLines(blame) {
+			if span, ok := spans[path][l.final]; ok {
+				if l, err = past(ctx, hash, path, l, span); err != nil {
+					return nil, err
+				}
+			}
+			out[path] = append(out[path], l)
+		}
+	}
+	return out, nil
 }
 
 // mergedAs finds the "(#N)" (m[0]; its number is m[1]) that ends a squash-merge commit's subject.

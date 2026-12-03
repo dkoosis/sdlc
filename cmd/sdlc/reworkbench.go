@@ -371,41 +371,24 @@ func mergeDiff(ctx context.Context, at string) (string, error) {
 	return string(raw), nil
 }
 
-// blameHeader finds each line's header in git blame --porcelain: the
-// commit and the line's number in it.
-var blameHeader = regexp.MustCompile(`^([0-9a-f]{40}) (\d+) \d+( \d+)?$`)
-
 // escapedLines is the lines of the merge commit prAt's files that the fix
-// merged as fixAt deleted or changed (unextended), by path: blame at the
-// fix's parent, SZZ style, as readFixes reads it, keeping each line prAt
-// wrote at its number there.
+// merged as fixAt deleted or changed (unextended), by path: blamed as
+// readFixes blames them (fixBlame), keeping each line prAt wrote at its
+// number there.
 func escapedLines(ctx context.Context, fixAt, prAt string) (map[string][]int, error) {
 	diff, err := command(ctx, "git", "diff", "-U0", "-w", "--no-renames", fixAt+"^", fixAt)
 	if err != nil {
 		return nil, err
 	}
+	lines, err := fixBlame(ctx, fixAt, diff)
+	if err != nil {
+		return nil, err
+	}
 	out := map[string][]int{}
-	for path, hunks := range changed(diff, unextended(diff)) {
-		args := []string{"blame", "--line-porcelain", "-w", "-C20"}
-		for _, h := range hunks {
-			args = append(args, "-L", fmt.Sprintf("%d,%d", h.start, h.start+h.n-1))
-		}
-		blame, err := command(ctx, "git", append(args, fixAt+"^", "--", path)...)
-		if err != nil {
-			return nil, err
-		}
-		// --line-porcelain gives each line its header and its filename;
-		// --porcelain names a commit's file only once
-		n, by := 0, ""
-		for line := range strings.Lines(blame) {
-			line = strings.TrimSuffix(line, "\n")
-			if m := blameHeader.FindStringSubmatch(line); m != nil {
-				n, _ = strconv.Atoi(m[2])
-				by = m[1]
-				continue
-			}
-			if f, ok := strings.CutPrefix(line, "filename "); ok && by == prAt {
-				out[f] = append(out[f], n)
+	for _, ls := range lines {
+		for _, l := range ls {
+			if l.sha == prAt {
+				out[l.file] = append(out[l.file], l.orig)
 			}
 		}
 	}
