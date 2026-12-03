@@ -32,6 +32,26 @@ func TestScenarioSweepStopsOnRedMain(t *testing.T) {
 	}
 }
 
+// A failed run on main with a newer run still going, as the fix's push run
+// after a red schedule run, holds the sweep until that run ends: green, the
+// sweep builds the bead; it does not stop on the older failure (sdlc-ulq0).
+func TestScenarioSweepWaitsForRunningMainRun(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.env = append(w.env, "SDLC_RED_POLL=10ms")
+	w.write("gh/run-list", `[{"databaseId":42,"status":"in_progress","conclusion":""},{"databaseId":41,"status":"completed","conclusion":"failure"}]`)
+	w.write("gh/run-list.next", `[{"databaseId":42,"status":"completed","conclusion":"success"},{"databaseId":41,"status":"completed","conclusion":"failure"}]`)
+	w.write("gh/run-view-41", `{"jobs":[{"name":"test","conclusion":"failure"}]}`)
+	w.script("claude", noPlugins+`touch "$WORLD/built"`)
+	got, _ := w.sdlc("", "sweep")
+	if !strings.Contains(got, "main is red: test fails; waiting for its newer run 42 to finish\n") {
+		t.Errorf("the sweep did not say it waits for the running run:\n%s", got)
+	}
+	if !exists(w.dir + "/built") {
+		t.Errorf("the sweep stopped on the older failure instead of building once main went green:\n%s", got)
+	}
+}
+
 // A sweep whose first read of the merged PRs gets no answer in time tries
 // again and builds the bead, and one that cannot read the PRs in other repos
 // after its tries builds from this repo's PRs alone (sdlc-uzf6).

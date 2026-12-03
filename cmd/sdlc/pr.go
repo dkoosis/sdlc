@@ -269,16 +269,24 @@ func readThreads(ctx context.Context, prs []pr, benched map[string]bool) {
 // failed), or "" while each is green or when gh cannot say: a read that
 // fails stops nothing (epic sdlc-gtj, R31; NFR-6).
 func mainRed(ctx context.Context) string {
+	job, _ := mainRedRunning(ctx)
+	return job
+}
+
+// mainRedRunning is mainRed and, when a newer run of the red workflow on
+// main has not finished, that run's ID: the sweep waits for it, since it may
+// be the fix's push run after a red schedule run (sdlc-ulq0).
+func mainRedRunning(ctx context.Context) (job string, running int) {
 	for _, wf := range redWatched(ctx) {
 		// each workflow gets its own wait, so a red audit read third is still read
 		gh, cancel := context.WithTimeout(ctx, sourceWait)
-		job := workflowRed(gh, wf)
+		job, running = workflowRed(gh, wf)
 		cancel()
 		if job != "" {
-			return job
+			return job, running
 		}
 	}
-	return ""
+	return "", 0
 }
 
 // redWatched is check.yml and each other workflow of the repo that runs on a
@@ -303,33 +311,41 @@ func redWatched(ctx context.Context) []string {
 var scheduled = regexp.MustCompile(`(?m)^\s+schedule:`)
 
 // workflowRed is the job that failed in wf's last finished run on main that
-// was not cancelled, wf when no job says, or "".
-func workflowRed(gh context.Context, wf string) string {
+// was not cancelled, wf when no job says, or "", and the ID of the newest
+// run newer than that one that has not finished, or 0.
+func workflowRed(gh context.Context, wf string) (string, int) {
 	type ghRun struct {
 		DatabaseID int `json:"databaseId"`
 		Conclusion string
 	}
 	var runs []ghRun
-	if ghJSON(gh, &runs, "run", "list", "--workflow", wf, "--branch", "main", "--status", "completed", "--limit", "10", "--json", "databaseId,conclusion") != nil {
-		return ""
+	if ghJSON(gh, &runs, "run", "list", "--workflow", wf, "--branch", "main", "--limit", "10", "--json", "databaseId,conclusion") != nil {
+		return "", 0
 	}
 	// a run a newer one cancelled says nothing of main (R40)
 	runs = slices.DeleteFunc(runs, func(r ghRun) bool { return r.Conclusion == "cancelled" })
+	running := 0
+	for len(runs) > 0 && runs[0].Conclusion == "" { // not finished: no conclusion yet
+		if running == 0 {
+			running = runs[0].DatabaseID
+		}
+		runs = runs[1:]
+	}
 	if len(runs) == 0 || runs[0].Conclusion != "failure" {
-		return ""
+		return "", 0
 	}
 	var run struct {
 		Jobs []struct{ Name, Conclusion string }
 	}
 	if ghJSON(gh, &run, "run", "view", strconv.Itoa(runs[0].DatabaseID), "--json", "jobs") != nil {
-		return ""
+		return "", 0
 	}
 	for _, j := range run.Jobs {
 		if j.Conclusion == "failure" {
-			return j.Name
+			return j.Name, running
 		}
 	}
-	return wf
+	return wf, running
 }
 
 // mergedPRs reads the PRs merged in the last 14 days, for the beads they

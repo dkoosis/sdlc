@@ -197,7 +197,8 @@ case "$1 $2" in
 "pr comment") [ ! -e "$WORLD/gh/comment-fails" ]; exit;;
 "pr checks") [ -e "$WORLD/gh/pr-view-$3.reopened" ] && { echo "no checks reported on the 'feat' branch" >&2; exit 1; }; exit 0;;
 "pr reopen") [ -e "$WORLD/gh/reopen-fails" ] && { echo 'HTTP 502' >&2; exit 1; }; f="$WORLD/gh/pr-view-$3"; [ -e "$f.reopened" ] && mv "$f.reopened" "$f"; exit 0;;
-"run list") f=run-list;;
+"run list") f=run-list; q=.; case "$*" in *"--status completed"*) q='map(select((.status // "completed") == "completed"))';; esac
+  jq -c "$q" "$WORLD/gh/$f" 2>/dev/null || echo '[]'; [ -e "$WORLD/gh/$f.next" ] && mv "$WORLD/gh/$f.next" "$WORLD/gh/$f"; exit 0;;
 "run view") f=run-view-$3;;
 "api --method") cat >> "$WORLD/gh/posted"; echo >> "$WORLD/gh/posted"; exit 0;;
 "api graphql") f=threads; case "$*" in *authoredDate*) jq -c '[{data:{search:{nodes:[.[]|select(.mergedAt)|{mergedAt,commits:{nodes:[{commit:{authoredDate:(.firstCommit // .mergedAt)}}]},files:{nodes:[(.files // [])[]|{path}]}}]}}}]' "$WORLD/gh/pr-list-merged" 2>/dev/null || echo '[]'; exit 0;; *ReviewRequestedEvent*) f=requested;; *is:merged*-repo:*) f=elsewhere-merged;; *-repo:*) f=elsewhere;; *"search("*) f=merged-threads;; esac
