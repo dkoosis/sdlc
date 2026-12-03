@@ -198,6 +198,9 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 		if p.State == prClosed {
 			reason = "it is closed"
 		}
+		if w == onDK && p.State != prClosed && p.State != prMerged {
+			reason += "; once he says go: " + dkGo(n)
+		}
 		if p.State != prMerged && w == onBehind { // a closed PR has no Behind (readPRWith)
 			if updates == mergeUpdates {
 				return fmt.Errorf("#%s not merged: main moved again each of the %d times it was brought up to main and its CI ran: sdlc merge %s", n, mergeUpdates, n)
@@ -356,7 +359,9 @@ func gateOf(p pr, threads []thread) (state, text string) {
 		}
 	}
 	if why := p.forDK(threads); why != "" {
-		return gateWaits, "waits for dk: " + why
+		// the command leads the reason, so a long reason cut at statusLen
+		// still names what clears the gate (sdlc-jwvd)
+		return gateWaits, "waits for dk, then " + dkGo(strconv.Itoa(p.Number)) + ": " + why
 	}
 	return "success", "no review or answer due"
 }
@@ -529,6 +534,10 @@ func closeReason(p pr, here bool) string {
 // The refusal ends the error, which starts with the PR's title in --reason.
 var heldBy = regexp.MustCompile(`assignee is "([^"]+)", actor is "[^"]*"; reclaim or use --force to override\s*$`)
 
+// dkGo is the command that records dk's go on PR n and clears its wait for
+// him: the gate, and sdlc merge's refusal.
+func dkGo(n string) string { return "sdlc merge " + n + " --dk '<his words>'" }
+
 // closeBead closes bead id, which the merged p closes. The merge ends a claim
 // on it by a sweep or another session, so a close that claim refuses runs again
 // in the holder's name. It does not use --force, which would also close a
@@ -536,20 +545,35 @@ var heldBy = regexp.MustCompile(`assignee is "([^"]+)", actor is "[^"]*"; reclai
 // A bead this repo's bd does not hold is closed in the repo beside it whose
 // prefix it has, as a cc-plugins PR closes a mnemd bead (sdlc-qzd0).
 func closeBead(ctx context.Context, p pr, id string) error {
-	err := closeIn(ctx, "", p, id)
+	holder, err := closeIn(ctx, "", p, id)
 	if err != nil && !notHere.MatchString(err.Error()) {
-		return fmt.Errorf("#%d merged, but %s is not closed: %w", p.Number, id, err)
+		return fmt.Errorf("#%d merged, but %s is not closed: %w%s", p.Number, id, err, heldStep(holder, "", id))
 	}
 	if err != nil {
 		dir := beadHome(ctx, id)
 		if dir == "" {
 			return fmt.Errorf("#%d merged, but %s is not closed: no repo beside this one holds it: %w", p.Number, id, err)
 		}
-		if err = closeIn(ctx, dir, p, id); err != nil {
-			return fmt.Errorf("#%d merged, but %s is not closed in %s: %w", p.Number, id, dir, err)
+		if holder, err = closeIn(ctx, dir, p, id); err != nil {
+			return fmt.Errorf("#%d merged, but %s is not closed in %s: %w%s", p.Number, id, dir, err, heldStep(holder, dir, id))
 		}
 	}
 	return nil
+}
+
+// heldStep names the close that clears a refused close of id while another
+// actor, most often a finished sweep, still holds it: bd refuses a close in
+// any other name, so a plain bd close after the refusal's own fix fails again
+// (sdlc-jwvd). It is "" for a close no claim stood in.
+func heldStep(holder, dir, id string) string {
+	if holder == "" {
+		return ""
+	}
+	in := ""
+	if dir != "" {
+		in = " -C " + dir
+	}
+	return "; it is still assigned to " + holder + ", so close it in that name once bd's refusal is fixed: bd" + in + " --actor " + holder + " close " + id
 }
 
 // notHere is bd's refusal to close or show a bead this checkout does not
@@ -557,8 +581,9 @@ func closeBead(ctx context.Context, p pr, id string) error {
 var notHere = regexp.MustCompile(`no issue found matching|no beads database found|Issue \S+ not found`)
 
 // closeIn closes id with bd in dir, "" for this checkout, retrying in the
-// holder's name when a claim refuses it.
-func closeIn(ctx context.Context, dir string, p pr, id string) error {
+// holder's name when a claim refuses it. holder is that name, "" when no
+// claim refused it.
+func closeIn(ctx context.Context, dir string, p pr, id string) (holder string, err error) {
 	bd := func(args ...string) error {
 		if dir != "" {
 			args = append([]string{"-C", dir}, args...)
@@ -567,13 +592,14 @@ func closeIn(ctx context.Context, dir string, p pr, id string) error {
 		return err
 	}
 	reason := closeReason(p, dir == "" && !p.Elsewhere)
-	err := bd("close", id, "--reason", reason)
+	err = bd("close", id, "--reason", reason)
 	if err != nil {
 		if m := heldBy.FindStringSubmatch(err.Error()); m != nil {
-			err = bd("--actor", m[1], "close", id, "--reason", reason)
+			holder = m[1]
+			err = bd("--actor", holder, "close", id, "--reason", reason)
 		}
 	}
-	return err
+	return holder, err
 }
 
 // beadHome is the checkout beside this repo's whose bd prefix id has, the
