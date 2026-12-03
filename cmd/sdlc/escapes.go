@@ -302,7 +302,7 @@ func unextended(diff string) func(path, line string) bool {
 			if lifted[d.oldPath] == nil {
 				lifted[d.oldPath] = map[string]int{}
 			}
-			lifted[d.oldPath][strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(d.text), "defer "))]++
+			lifted[d.oldPath][strings.TrimSpace(d.text)]++
 		}
 		if m := makeTarget.FindStringSubmatch(d.text); m != nil && d.sign == '-' && makefile(d.oldPath) {
 			rewritten[m[1]] = true
@@ -352,14 +352,19 @@ func unextended(diff string) func(path, line string) bool {
 		return false
 	}
 	// moved is whether old, a Go line of path, is one a line in a new
-	// function keeps, and spends that line so it excuses no other.
+	// function keeps, whole or behind defer, and spends that line so it
+	// excuses no other. A defer the fix drops still blames.
 	moved := func(path, old string) bool {
-		old = strings.TrimPrefix(old, "defer ")
-		if filepath.Ext(path) != ".go" || lifted[path][old] == 0 {
+		if filepath.Ext(path) != ".go" {
 			return false
 		}
-		lifted[path][old]--
-		return true
+		for _, a := range []string{old, "defer " + old} {
+			if lifted[path][a] > 0 {
+				lifted[path][a]--
+				return true
+			}
+		}
+		return false
 	}
 	return func(path, line string) bool {
 		if !blamable(path, line) {
