@@ -2,4 +2,4 @@ waits for the Claude review: sdlc review --pr 7
 waits for an answer to the finding on cmd/x.go
 no review or answer due
 waits for a bot's review
-waits for dk, then sdlc merge 7 --dk '<his words>': cmd/x.go it reverses a decision he made
+waits for dk, then sdlc merge 7 --dk '<his words>' --on 35644b7a: cmd/x.go it reverses a decision he made

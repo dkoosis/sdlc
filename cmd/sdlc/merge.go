@@ -198,9 +198,6 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 		if p.State == prClosed {
 			reason = "it is closed"
 		}
-		if w == onDK && p.State != prClosed && p.State != prMerged {
-			reason += "; once he says go: " + dkGo(n)
-		}
 		if p.State != prMerged && w == onBehind { // a closed PR has no Behind (readPRWith)
 			if updates == mergeUpdates {
 				return fmt.Errorf("#%s not merged: main moved again each of the %d times it was brought up to main and its CI ran: sdlc merge %s", n, mergeUpdates, n)
@@ -361,7 +358,7 @@ func gateOf(p pr, threads []thread) (state, text string) {
 	if why := p.forDK(threads); why != "" {
 		// the command leads the reason, so a long reason cut at statusLen
 		// still names what clears the gate (sdlc-jwvd)
-		return gateWaits, "waits for dk, then " + dkGo(strconv.Itoa(p.Number)) + ": " + why
+		return gateWaits, "waits for dk, then " + dkGo(strconv.Itoa(p.Number), p.dkWaits(threads)) + ": " + why
 	}
 	return "success", "no review or answer due"
 }
@@ -533,10 +530,6 @@ func closeReason(p pr, here bool) string {
 // heldBy finds the holder in bd's refusal to close a bead another actor holds.
 // The refusal ends the error, which starts with the PR's title in --reason.
 var heldBy = regexp.MustCompile(`assignee is "([^"]+)", actor is "[^"]*"; reclaim or use --force to override\s*$`)
-
-// dkGo is the command that records dk's go on PR n and clears its wait for
-// him: the gate, and sdlc merge's refusal.
-func dkGo(n string) string { return "sdlc merge " + n + " --dk '<his words>'" }
 
 // closeBead closes bead id, which the merged p closes. The merge ends a claim
 // on it by a sweep or another session, so a close that claim refuses runs again
