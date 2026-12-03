@@ -24,7 +24,7 @@
 ## A fix that reaches too little
 
 - A fix at one site where the flaw reaches peers, upstream, or its class, as a wait or filter one mode lacks; a block copied, not shared; dropping output a reader awaits.
-- A switch or blank setting defaulting to action, not hold: a blank key sent; a gate missing a GitHub-enforced state; a per-pass cap, not a total; a capped read or run (a prompt's head) taken as complete.
+- A switch or blank setting defaulting to action, not hold: a blank key sent; a gate missing GitHub-enforced state; a per-pass cap, not a total; a capped read or run (a prompt's head) taken as complete.
 - A check warning where it should refuse, or refusing its own case, advice, spec or host's forward `[[name]]`; a skip flag where nothing proves a person answered.
 - A fallback, second path or exempt input skipping a check or review; searching one of two lists, hosts or fields an event lands in; trapping SIGTERM, not SIGHUP.
 - A rule run on names, tags or words the folder, structure, language or plain sense fixes ("Orwell's rules"); identity by position or a reused key; a key coarser than its owner (`.md`, not `id:`); an empty id meaning all; a lookup tied to one harness or copy.
