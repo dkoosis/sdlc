@@ -53,16 +53,18 @@ func (w Watch) run(ctx context.Context, e env) error {
 		// Only whole lines: the last may still be being written.
 		lines := strings.SplitAfter(string(b[:bytes.LastIndexByte(b, '\n')+1]), "\n")
 		lines = lines[:len(lines)-1]
+		// The end is looked for in the whole file, so a watch re-armed after
+		// it relayed the sweep's last line ends too.
 		ended := false
-		for _, l := range lines[min(st.seen, len(lines)):] {
+		for i, l := range lines {
 			l = ansi.ReplaceAllString(strings.TrimSuffix(l, "\n"), "")
-			if strings.HasPrefix(l, "  ") || waiting.MatchString(l) {
+			ended = ended || sweepEnds.MatchString(l)
+			if i < st.seen || strings.HasPrefix(l, "  ") || waiting.MatchString(l) {
 				continue
 			}
 			if err := write(e.out, l+"\n"); err != nil {
 				return err
 			}
-			ended = ended || sweepEnds.MatchString(l)
 		}
 		st.seen = len(lines)
 		if ended {
@@ -147,5 +149,6 @@ func (w Watch) load() watchState {
 }
 
 func (w Watch) save(st watchState) {
-	_ = os.WriteFile(w.Path+".watch", fmt.Appendf(nil, "%d %d %d %d\n", st.start, st.saidAt, st.saidLines, st.seen), 0o600)
+	// Whole or not at all: a Monitor that expires kills the watch mid-save.
+	_ = writeWhole(w.Path+".watch", fmt.Appendf(nil, "%d %d %d %d\n", st.start, st.saidAt, st.saidLines, st.seen))
 }

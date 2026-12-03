@@ -152,6 +152,13 @@ func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
 	if err != nil || !running.MatchString(strings.TrimSuffix(first, "\n")) || !strings.HasPrefix(first, "sweep running 61m,") {
 		t.Fatalf("the re-armed watch first printed %q (%v), want the running line", first, err)
 	}
+	// Re-armed once more after it relayed sweep exited:, it prints nothing
+	// and ends.
+	out3, exit3 := watch(t, q)
+	rest3, _ := io.ReadAll(out3)
+	if code := <-exit3; code != 0 || len(rest3) != 0 {
+		t.Fatalf("the watch re-armed after the sweep exited printed %q and exited %d, want nothing and 0", rest3, code)
+	}
 }
 
 // twoBuilders is two builders run side by side: mn-pddk starts after
