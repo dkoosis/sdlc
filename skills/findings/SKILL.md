@@ -24,8 +24,9 @@ Stored on GitHub, as a reply in each finding's own thread. The exemplar is
        gh api repos/{owner}/{repo}/pulls/<n>/comments/<comment-id>/replies -f body="…"
 
    A finding of severity `dk` (`· dk ·`, or `- dk` in the body's review
-   section) is not yours to answer: brief dk on its reason and go on. Once he
-   says go, `sdlc merge <n> --dk '<his words>'`. Never resolve its thread.
+   section) is not yours to answer: brief dk on every reason `sdlc merge <n>`
+   names and go on. Once he says go, run the `sdlc merge <n> --dk '<his
+   words>' --on <key>` it prints. Never resolve its thread.
 5. Push the fixes, then run `sdlc`. The PR merges only when no finding is
    left unanswered.
 

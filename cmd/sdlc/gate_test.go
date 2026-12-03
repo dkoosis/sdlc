@@ -148,19 +148,29 @@ func TestScenarioGate(t *testing.T) {
 		}
 	})
 	// the refusal names every reason the PR waits on dk for, and one
-	// sdlc merge --dk posts his go on each, so one answer clears them all
-	// (sdlc-hbxx)
+	// sdlc merge --dk with its key posts his go on each, so one answer clears
+	// them all (sdlc-hbxx); a reason that came after he was shown them
+	// refuses in turn
 	t.Run("two reasons for dk", func(t *testing.T) {
+		const two = `- dk Makefile:3 it costs more\n- dk ci.yml:1 it opens a secret\n`
 		w := fresh(t)
-		w.write("gh/pr-view-7", strings.Replace(fmt.Sprintf(medium, "aaa", reviewed), `"body":""`, `"body":"- dk Makefile:3 it costs more\n- dk ci.yml:1 it opens a secret\n"`, 1))
-		if got, err := merge(w); err == nil || !strings.Contains(got, "it waits for dk: Makefile it costs more; ci.yml it opens a secret") {
-			t.Fatalf("the refusal does not name both reasons for dk:\n%v\n%s", err, got)
+		body := func(b string) string {
+			return strings.Replace(fmt.Sprintf(medium, "aaa", reviewed), `"body":""`, `"body":"`+b+`"`, 1)
 		}
-		// a reason that came after the refusal is not one dk was shown
-		w.write("gh/pr-view-7", strings.Replace(fmt.Sprintf(medium, "aaa", reviewed), `"body":""`, `"body":"- dk Makefile:3 it costs more\n- dk ci.yml:1 it opens a secret\n- dk go.mod:2 it adds a dependency\n"`, 1))
-		_, _ = w.sdlc("", "merge", "7", "--dk", "ship it")
+		w.write("gh/pr-view-7", body(two))
+		got, err := merge(w)
+		on := regexp.MustCompile(`it waits for dk: Makefile it costs more; ci.yml it opens a secret; once he says go: sdlc merge 7 --dk '<his words>' --on (\w+)`).FindStringSubmatch(got)
+		if err == nil || on == nil {
+			t.Fatalf("the refusal does not name both reasons for dk and the command that answers them:\n%v\n%s", err, got)
+		}
+		w.write("gh/pr-view-7", body(two+`- dk go.mod:2 it adds a dependency\n`))
+		if got, err := w.sdlc("", "merge", "7", "--dk", "ship it", "--on", on[1]); err == nil || !strings.Contains(got, "go.mod it adds a dependency") || strings.Contains(w.calls(), "pr comment 7") {
+			t.Fatalf("--dk posted a go on a reason dk was not shown, or did not name it:\n%v\n%s\n%s", err, got, w.calls())
+		}
+		w.write("gh/pr-view-7", body(two))
+		_, _ = w.sdlc("", "merge", "7", "--dk", "ship it", "--on", on[1])
 		if c := w.calls(); strings.Count(c, "pr comment 7") != 2 || !strings.Contains(c, "dk said go on Makefile it costs more: ship it") || !strings.Contains(c, "dk said go on ci.yml it opens a secret: ship it") {
-			t.Errorf("--dk did not post one go on each reason dk was shown, and none on the later one:\n%s", c)
+			t.Errorf("--dk --on did not post one go on each reason:\n%s", c)
 		}
 	})
 	// a pre-push finding for dk, listed in the PR body, holds it too
