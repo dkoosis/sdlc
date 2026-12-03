@@ -156,6 +156,15 @@ func TestEscapes(t *testing.T) {
 	if g, err := readFixes(t.Context(), []pr{{Number: 12}, {Number: 13}}); err != nil || len(g) != 2 || len(g[0].wrote) != 0 || !slices.Equal(g[1].wrote, []string{"(#11)"}) {
 		t.Fatalf("readFixes = %+v, %v, want #12 to blame no one and #13 to blame #11", g, err)
 	}
+	// A Makefile target the fix declares, added to a list of targets an old
+	// line holds, blames no one (mnemd's fix #1223 added body-links to the
+	// .PHONY line #1206 wrote); a name the fix declares nowhere still blames.
+	commit("feat: m (#14)", map[string]string{"Makefile": ".PHONY: a b\n\na:\n\techo a\n"})
+	commit("fix: m (#15)", map[string]string{"Makefile": ".PHONY: a c b\n\na:\n\techo a\n\nc: ## C\n\techo c\n"})
+	commit("fix: n (#16)", map[string]string{"Makefile": ".PHONY: a c b d\n\na:\n\techo a\n\nc: ## C\n\techo c\n"})
+	if m, err := readFixes(t.Context(), []pr{{Number: 15}, {Number: 16}}); err != nil || len(m) != 2 || len(m[0].wrote) != 0 || !slices.Equal(m[1].wrote, []string{"(#15)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #15 to blame no one and #16 to blame #15", m, err)
+	}
 	fixes = append(fixes, fix{number: 5, at: day(1).AddDate(0, 0, 40), wrote: []string{"(#1)"}})
 	by := func(login string) []say {
 		s := say{}
