@@ -387,12 +387,29 @@ func TestScenarioMergeRerunsStalledRun(t *testing.T) {
 	}
 	// a queued run has no start: its run's creation dates it
 	w.write("gh/pr-view-7", view(`[{"name":"lint","status":"QUEUED","detailsUrl":"https://github.com/o/r/actions/runs/56/job/1"}]`))
-	w.write("gh/run-view-56", fmt.Sprintf(`{"createdAt":%q}`, ago(2*time.Hour)))
+	w.write("gh/run-view-56", fmt.Sprintf(`{"createdAt":%q,"startedAt":%q}`, ago(3*time.Hour), ago(2*time.Hour)))
 	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "CI check lint sat queued or pending for 2h: cancelled run 56 and ran it again") {
 		t.Errorf("a run queued 2h was not cancelled and run again: %v\n%s", err, got)
 	}
+	// its rerun, queued again, is dated by the rerun's start, not the run's creation
+	w.write("gh/run-view-56", fmt.Sprintf(`{"createdAt":%q,"startedAt":%q}`, ago(3*time.Hour), ago(time.Minute)))
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "CI is running") {
+		t.Errorf("a rerun queued a minute was not left to run: %v\n%s", err, got)
+	}
+	// a rerun GitHub refused is not recorded, so the next merge tries again
+	w.write("gh/pr-view-7", view(`[{"name":"lint","status":"QUEUED","detailsUrl":"https://github.com/o/r/actions/runs/58/job/1"}]`))
+	w.write("gh/run-view-58", fmt.Sprintf(`{"startedAt":%q}`, ago(2*time.Hour)))
+	w.write("gh/rerun-fails", "")
+	w.env = append(w.env, "SDLC_RERUN_PAUSE=1ms")
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "its run 58 was not run again") {
+		t.Errorf("a refused rerun was not reported: %v\n%s", err, got)
+	}
+	_ = os.Remove(filepath.Join(w.dir, "gh", "rerun-fails"))
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "cancelled run 58 and ran it again") {
+		t.Errorf("a refused rerun was not tried again: %v\n%s", err, got)
+	}
 	w.write("gh/pr-view-7", view(`[{"name":"lint","status":"QUEUED","detailsUrl":"https://github.com/o/r/actions/runs/57/job/1"}]`))
-	w.write("gh/run-view-57", fmt.Sprintf(`{"createdAt":%q}`, ago(10*time.Minute)))
+	w.write("gh/run-view-57", fmt.Sprintf(`{"startedAt":%q}`, ago(10*time.Minute)))
 	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "CI is running") || strings.Contains(w.calls(), "run cancel 57") {
 		t.Errorf("a run queued 10m was not left to run: %v\n%s", err, got)
 	}
