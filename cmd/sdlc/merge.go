@@ -357,8 +357,10 @@ func gateOf(p pr, threads []thread) (state, text string) {
 	}
 	if why := p.forDK(threads); why != "" {
 		// the command leads the reason, so a long reason cut at statusLen
-		// still names what clears the gate (sdlc-jwvd)
-		return gateWaits, "waits for dk, then " + dkGo(strconv.Itoa(p.Number), p.dkWaits(threads)) + ": " + why
+		// still names what clears the gate (sdlc-jwvd). It has no --on key:
+		// without one, sdlc merge --dk posts his go on the first reason alone,
+		// the one the gate shows, and each reason after it waits in turn.
+		return gateWaits, "waits for dk, then sdlc merge " + strconv.Itoa(p.Number) + " --dk '<his words>': " + why
 	}
 	return "success", "no review or answer due"
 }
@@ -562,11 +564,12 @@ func heldStep(holder, dir, id string) string {
 	if holder == "" {
 		return ""
 	}
-	in := ""
+	args := []string{"bd"}
 	if dir != "" {
-		in = " -C " + dir
+		args = append(args, "-C", dir)
 	}
-	return "; it is still assigned to " + holder + ", so close it in that name once bd's refusal is fixed: bd" + in + " --actor " + holder + " close " + id
+	args = append(args, "--actor", holder, "close", id)
+	return "; it is still assigned to " + holder + ", so close it in that name once bd's refusal is fixed: " + shellWords(args)
 }
 
 // notHere is bd's refusal to close or show a bead this checkout does not
