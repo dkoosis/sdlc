@@ -170,6 +170,12 @@ func TestEscapes(t *testing.T) {
 	if m, err := readFixes(t.Context(), []pr{{Number: 15}, {Number: 16}, {Number: 17}, {Number: 19}}); err != nil || len(m) != 4 || len(m[0].wrote) != 0 || !slices.Equal(m[1].wrote, []string{"(#15)"}) || !slices.Equal(m[2].wrote, []string{"(#14)"}) || !slices.Contains(m[3].wrote, "(#17)") {
 		t.Fatalf("readFixes = %+v, %v, want #15 to blame no one, #16 to blame #15, #17 to blame #14 and #19 to blame #17", m, err)
 	}
+	// A target-specific variable for an existing target declares no target:
+	// making that target phony still blames the PR that wrote the .PHONY line.
+	commit("fix: s (#20)", map[string]string{"Makefile": ".PHONY: a c b d e z y\n\na: e b\n\techo a\n\nc: ## C\n\techo c\n\ne:\n\techo e\n\nz: b\n\ny: X=1\n"})
+	if m, err := readFixes(t.Context(), []pr{{Number: 20}}); err != nil || len(m) != 1 || !slices.Contains(m[0].wrote, "(#19)") {
+		t.Fatalf("readFixes = %+v, %v, want #20 to blame #19", m, err)
+	}
 	fixes = append(fixes, fix{number: 5, at: day(1).AddDate(0, 0, 40), wrote: []string{"(#1)"}})
 	by := func(login string) []say {
 		s := say{}

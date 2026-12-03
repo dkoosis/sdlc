@@ -283,7 +283,9 @@ func unextended(diff string) func(path, line string) bool {
 			if m := declares.FindStringSubmatch(a); m != nil {
 				declared[m[1]] = true
 			}
-			if m := makeTarget.FindStringSubmatch(d.text); m != nil && makefile(d.oldPath) {
+			// A rule line declares a target; "name: VAR=value" only sets a
+			// variable for a target that may already exist, so it declares none.
+			if m := makeTarget.FindStringSubmatch(d.text); m != nil && makefile(d.oldPath) && !strings.Contains(d.text, "=") {
 				targets[m[1]] = true
 			}
 		}
