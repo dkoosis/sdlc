@@ -722,7 +722,7 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 				botDue = time.Until(at.Add(overdue))
 			}
 		}
-		if w == onHung { // a stalled run is rerun once, and its CI waited on (unstick)
+		if w == onHung && (mine == nil || mine[n]) { // a stalled run in its scope is rerun once, and its CI waited on (unstick)
 			switch line, blocked, err := unstick(ctx, p); {
 			case err != nil:
 				why = err.Error()
