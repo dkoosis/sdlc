@@ -339,22 +339,25 @@ func unextended(diff string) func(path, line string) bool {
 
 // reshaped is whether a and old are Go returns of the same values once the
 // zeros of each (nil, "", 0, false) are set aside, with one value or more
-// left: return X, nil, nil and return "", X.
+// left, and of a different count, so a function of another shape: return
+// X, nil, nil and return "", X. Two returns of one count with a zero moved,
+// return "x", "" and return "", "x", changed the value, and still blame.
 func reshaped(old, a string) bool {
 	o, ok := strings.CutPrefix(old, "return ")
 	n, ok2 := strings.CutPrefix(a, "return ")
 	if !ok || !ok2 || o == n {
 		return false
 	}
-	ov, nv := values(o), values(n)
-	return len(ov) > 0 && slices.Equal(ov, nv)
+	ov, on := values(o)
+	nv, nn := values(n)
+	return len(ov) > 0 && on != nn && slices.Equal(ov, nv)
 }
 
 // values is the values a return's list names, split at its top-level
-// commas, less each zero.
-func values(list string) []string {
-	var out []string
+// commas, less each zero, and how many it names in all.
+func values(list string) (out []string, all int) {
 	add := func(v string) {
+		all++
 		if v = strings.TrimSpace(v); !slices.Contains([]string{"nil", `""`, "0", "false"}, v) {
 			out = append(out, v)
 		}
@@ -378,7 +381,7 @@ func values(list string) []string {
 		}
 	}
 	add(list[from:])
-	return out
+	return out, all
 }
 
 // makeTarget finds the name a Makefile line declares as a target: "name:" at

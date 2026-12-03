@@ -179,12 +179,14 @@ func TestEscapes(t *testing.T) {
 	// A return the fix moves into a new function, its values kept and only
 	// its zeros reshaped, blames no one (sdlc's fix #798 moved #757's
 	// "failed: " + exitWhy(err) return into readingsOf); a return whose
-	// value the fix changes still blames.
+	// value the fix changes still blames, and so does one whose zero moves
+	// in a return of the same count.
 	commit("feat: h (#21)", map[string]string{"h.go": "package a\n\nfunc H(err error) (string, error, error) {\n\treturn \"not read: \" + why(err) + \".\", nil, nil\n}\n\nfunc I() (string, error) {\n\treturn \"i\", nil\n}\n"})
 	commit("fix: h (#22)", map[string]string{"h.go": "package a\n\nfunc H(err error) (string, error, error) {\n\treturn hOf(err), nil, nil\n}\n\nfunc hOf(err error) (string, string) {\n\treturn \"\", \"not read: \" + why(err) + \".\"\n}\n\nfunc I() (string, error) {\n\treturn \"i\", nil\n}\n"})
-	commit("fix: i (#23)", map[string]string{"h.go": "package a\n\nfunc H(err error) (string, error, error) {\n\treturn hOf(err), nil, nil\n}\n\nfunc hOf(err error) (string, string) {\n\treturn \"\", \"not read: \" + why(err) + \".\"\n}\n\nfunc I() (string, error) {\n\treturn \"\", \"j\"\n}\n"})
-	if h, err := readFixes(t.Context(), []pr{{Number: 22}, {Number: 23}}); err != nil || len(h) != 2 || len(h[0].wrote) != 0 || !slices.Equal(h[1].wrote, []string{"(#21)"}) {
-		t.Fatalf("readFixes = %+v, %v, want #22 to blame no one and #23 to blame #21", h, err)
+	commit("fix: i (#23)", map[string]string{"h.go": "package a\n\nfunc H(err error) (string, error, error) {\n\treturn hOf(err), nil, nil\n}\n\nfunc hOf(err error) (string, string) {\n\treturn \"\", \"not read: \" + why(err) + \".\"\n}\n\nfunc I() (string, error) {\n\treturn \"\", \"j\"\n}\n\nfunc J() (string, string) {\n\treturn \"x\", \"\"\n}\n"})
+	commit("fix: j (#24)", map[string]string{"h.go": "package a\n\nfunc H(err error) (string, error, error) {\n\treturn hOf(err), nil, nil\n}\n\nfunc hOf(err error) (string, string) {\n\treturn \"\", \"not read: \" + why(err) + \".\"\n}\n\nfunc I() (string, error) {\n\treturn \"\", \"j\"\n}\n\nfunc J() (string, string) {\n\treturn \"\", \"x\"\n}\n"})
+	if h, err := readFixes(t.Context(), []pr{{Number: 22}, {Number: 23}, {Number: 24}}); err != nil || len(h) != 3 || len(h[0].wrote) != 0 || !slices.Equal(h[1].wrote, []string{"(#21)"}) || !slices.Equal(h[2].wrote, []string{"(#23)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #22 to blame no one, #23 to blame #21 and #24 to blame #23", h, err)
 	}
 	fixes = append(fixes, fix{number: 5, at: day(1).AddDate(0, 0, 40), wrote: []string{"(#1)"}})
 	by := func(login string) []say {
