@@ -170,3 +170,19 @@ func TestLandKeepsGoing(t *testing.T) {
 		t.Errorf("merged into a branch: got %q", msg)
 	}
 }
+
+// The gate's command posts dk's go on the reason it shows and no other, and
+// the close it names for a held bead quotes a name with a space (sdlc-jwvd).
+func TestGateAndHeldStepNameTheirCommand(t *testing.T) {
+	var a, b thread
+	a.Path, b.Path = "Makefile", "ci.yml"
+	a.Opener.Nodes = []say{{Body: "P2 · dk · it costs more"}}
+	b.Opener.Nodes = []say{{Body: "P2 · dk · it opens a secret"}}
+	_, text := gateOf(pr{Number: 7}, []thread{a, b})
+	if want := "waits for dk, then sdlc merge 7 --dk '<his words>': Makefile it costs more"; text != want {
+		t.Errorf("gate: got %q, want %q", text, want)
+	}
+	if got, want := heldStep("First Last", "/x y", "sdlc-1"), `bd -C "/x y" --actor "First Last" close sdlc-1`; !strings.HasSuffix(got, want) {
+		t.Errorf("heldStep: got %q, want it to end %q", got, want)
+	}
+}
