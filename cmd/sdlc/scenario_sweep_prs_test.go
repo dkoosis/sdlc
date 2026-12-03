@@ -1236,3 +1236,23 @@ func TestScenarioSweepSeesPRMergedOutside(t *testing.T) {
 		})
 	}
 }
+
+// The sweep reruns a required check's Actions run that has sat pending past
+// an hour, as sdlc merge does, and leaves the PR to dk by the check's name
+// once the rerun stalls too (sdlc-atx4).
+func TestScenarioSweepRerunsStalledRun(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch()
+	w.write("gh/pr-list-open", `[{"number":5,"isDraft":false}]`)
+	started := time.Now().Add(-3 * time.Hour).UTC().Format(time.RFC3339)
+	w.write("gh/pr-view-5", strings.Replace(pull(5, ""), green, `[{"name":"skill-tiers","status":"IN_PROGRESS","startedAt":"`+started+`","detailsUrl":"https://github.com/o/r/actions/runs/55/job/9"}]`, 1))
+	got, err := w.sdlc("", "sweep", "-t", "0")
+	if want := "#5 feat: x: CI check skill-tiers sat queued or pending for 3h: cancelled run 55 and ran it again\n"; err != nil || !strings.HasPrefix(got+"\n", want) {
+		t.Fatalf("got %v\n%s\nwant\n%s\ncalls:\n%s", err, got, want, w.calls())
+	}
+	got, err = w.sdlc("", "sweep", "-t", "0")
+	if want := "#5 feat: x: left for dk: blocked by CI check skill-tiers: its run 55 stalled again"; err != nil || !strings.HasPrefix(got, want) {
+		t.Fatalf("got %v\n%s\nwant %s", err, got, want)
+	}
+}

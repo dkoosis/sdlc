@@ -88,6 +88,9 @@ type check struct {
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`
 	State      string `json:"state"`
+	// DetailsURL is a check run's page; an Actions run's names the run
+	// (stalledRun).
+	DetailsURL string `json:"detailsUrl"`
 }
 
 // notCI says whether c is one of sdlc's own statuses, the rating
