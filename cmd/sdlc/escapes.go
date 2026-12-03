@@ -644,14 +644,15 @@ func past(ctx context.Context, fix, path string, l blameLine, fixed span) (blame
 		// blame -w passes over a reindent, so the line may sit at another
 		// indent in l's commit: match it without, and move the part fixed
 		// by the difference
-		ps := pairs(diff)
-		at := slices.IndexFunc(ps, func(p pair) bool {
-			return p.new == l.orig && strings.TrimLeft(p.to, " \t") == strings.TrimLeft(text, " \t")
-		})
-		if at < 0 {
+		var p *pair
+		for _, q := range pairs(diff) {
+			if q.new == l.orig && strings.TrimLeft(q.to, " \t") == strings.TrimLeft(text, " \t") {
+				p = &q
+			}
+		}
+		if p == nil {
 			return l, nil // l's commit added the line, or changed it with others
 		}
-		p := ps[at]
 		shift := len(p.to) - len(text)
 		fixed = span{max(fixed.lo+shift, 0), max(fixed.hi+shift, 0)}
 		from, wrote := p.from, edited(p.from, p.to)
