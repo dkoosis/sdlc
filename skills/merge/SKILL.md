@@ -16,5 +16,5 @@ again.
 
 Tell dk, in one line, only a refusal you cannot clear: checks that are red
 or still running, or a review that left the PR for him (`waits for dk:`),
-with its reason. Once he says go, run `sdlc merge <pr> --dk '<his words>'`. dk merges nothing; a PR that is green, reviewed and
+with every reason it names. Once he says go, run the `sdlc merge <pr> --dk '<his words>' --on <key>` the refusal prints: it posts his go on each. dk merges nothing; a PR that is green, reviewed and
 answered is yours to merge.

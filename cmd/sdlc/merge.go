@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +21,7 @@ import (
 type Merge struct {
 	PR int    `arg:"" help:"The PR's number."`
 	DK string `help:"dk's words saying go on a PR a review left for him; posted on the PR first."`
+	On string `help:"The key the refusal gave for the reasons dk was shown; --dk posts his go on each of them while they are still the PR's reasons, and on the first alone without it."`
 }
 
 // dkSaid begins the PR comment sdlc merge --dk posts, "dk said go on
@@ -89,6 +92,21 @@ func (p pr) dkWaits(threads []thread) []string {
 	})
 }
 
+// dkKey names the list of reasons dk was shown (dkWaits): its hash's
+// first eight hex digits. sdlc merge --dk --on posts his go on every reason
+// only while the PR's reasons still make that key, so a reason that came
+// after he was briefed refuses in turn.
+func dkKey(why []string) string {
+	sum := sha256.Sum256([]byte(strings.Join(why, "\n")))
+	return hex.EncodeToString(sum[:4])
+}
+
+// dkGo is the command that posts dk's go on each of why, the reasons PR n
+// waits on him for.
+func dkGo(n string, why []string) string {
+	return "sdlc merge " + n + " --dk '<his words>' --on " + dkKey(why)
+}
+
 // forDK is the thread's path and reason when its finding is of severity dk
 // ("<mark> · dk · <reason>", as ask posts it), else "".
 func (t thread) forDK() string {
@@ -152,9 +170,17 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		// his words go on the one reason the refusal named and he was briefed
-		// on; a reason after it refuses the merge in turn, so he sees each
-		if why := p.forDK(threads); why != "" {
+		// his words go on the reasons he was briefed on: each the refusal
+		// named (--on its key), so one answer clears them all (sdlc-hbxx), or
+		// the first alone; a reason after them refuses in turn, so he sees each
+		waits := p.dkWaits(threads)
+		switch {
+		case m.On != "" && len(waits) > 0 && m.On != dkKey(waits):
+			return fmt.Errorf("#%s not merged: the reasons it waits on dk for changed since he was shown them; brief him on these: %s; once he says go: %s", n, strings.Join(waits, "; "), dkGo(n, waits))
+		case m.On == "" && len(waits) > 1:
+			waits = waits[:1]
+		}
+		for _, why := range waits {
 			if _, err := command(ctx, "gh", "pr", "comment", n, "--body", dkSaid+why+": "+m.DK); err != nil {
 				return fmt.Errorf("#%s not merged: dk's words were not posted: %w", n, err)
 			}
@@ -184,6 +210,9 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 		if p.State != prMerged {
 			if reason == "" && uerr != nil {
 				reason = uerr.Error()
+			}
+			if w == onDK {
+				reason += "; once he says go: " + dkGo(n, p.dkWaits(threads))
 			}
 			if reason != "" {
 				return fmt.Errorf("#%s not merged: %s", n, reason)
