@@ -408,6 +408,28 @@ func TestScenarioMergeRerunsStalledRun(t *testing.T) {
 	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "cancelled run 58 and ran it again") {
 		t.Errorf("a refused rerun was not tried again: %v\n%s", err, got)
 	}
+	// a run cancelled whose rerun GitHub refused, now CANCELLED and so
+	// failing, is run again on the next merge, and not cancelled twice
+	w.write("gh/pr-view-7", view(`[{"name":"lint","status":"QUEUED","detailsUrl":"https://github.com/o/r/actions/runs/59/job/1"}]`))
+	w.write("gh/run-view-59", fmt.Sprintf(`{"startedAt":%q}`, ago(2*time.Hour)))
+	w.write("gh/rerun-fails", "")
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "gh run rerun 59") {
+		t.Errorf("a refused rerun did not name the command that reruns it: %v\n%s", err, got)
+	}
+	_ = os.Remove(filepath.Join(w.dir, "gh", "rerun-fails"))
+	w.write("gh/pr-view-7", view(fmt.Sprintf(`[{"name":"lint","status":"COMPLETED","conclusion":"CANCELLED","startedAt":%q,"detailsUrl":"https://github.com/o/r/actions/runs/59/job/1"}]`, ago(2*time.Hour))))
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "ran run 59 again") {
+		t.Errorf("a run left cancelled was not run again: %v\n%s", err, got)
+	}
+	if n := strings.Count(w.calls(), "run cancel 59"); n != 1 {
+		t.Errorf("run 59 was cancelled %d times, want once", n)
+	}
+	// a read made before another caller reran the run does not call it stalled again, nor cancel the rerun
+	w.write("gh/pr-view-7", view(pending))
+	w.write("state/sdlc/ci-reruns", fmt.Sprintf("55\t%d\n", time.Now().Add(time.Hour).Unix()))
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "its run 55 runs again since") || strings.Count(w.calls(), "run cancel 55") != 1 {
+		t.Errorf("a run another caller reran was taken as stalled again: %v\n%s", err, got)
+	}
 	w.write("gh/pr-view-7", view(`[{"name":"lint","status":"QUEUED","detailsUrl":"https://github.com/o/r/actions/runs/57/job/1"}]`))
 	w.write("gh/run-view-57", fmt.Sprintf(`{"startedAt":%q}`, ago(10*time.Minute)))
 	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "CI is running") || strings.Contains(w.calls(), "run cancel 57") {

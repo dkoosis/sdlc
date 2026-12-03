@@ -722,7 +722,7 @@ func (s Sweep) awaitPRs(ctx context.Context, out io.Writer, skipped []item, seen
 				botDue = time.Until(at.Add(overdue))
 			}
 		}
-		if w == onHung && (mine == nil || mine[n]) { // a stalled run in its scope is rerun once, and its CI waited on (unstick)
+		if (w == onHung || w == onFailing) && (mine == nil || mine[n]) { // a stalled run in its scope is rerun once, and its CI waited on (unstick)
 			switch line, blocked, err := unstick(ctx, p); {
 			case err != nil:
 				why = err.Error()
@@ -1091,7 +1091,7 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		return head + why, item{Kind: "pr", ID: n, Title: p.Title, Outcome: outcome, Why: why, PR: p.Number}
 	}
 	do, b, why := sweepStep(p, threads, bench)
-	if w, _, _ := waitsOn(p, threads, bench); ciWaits(w) { // a stalled run is rerun once, as sdlc merge does
+	if w, _, _ := waitsOn(p, threads, bench); mayUnstick(w) { // a stalled run is rerun once, as sdlc merge does
 		switch line, blocked, err := unstick(ctx, p); {
 		case err != nil:
 			return said("failed", err.Error())

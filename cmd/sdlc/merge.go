@@ -207,7 +207,7 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 			}
 			continue // the read above says what its CI said
 		}
-		if p.State != prMerged && p.State != prClosed && ciWaits(w) {
+		if p.State != prMerged && p.State != prClosed && mayUnstick(w) {
 			said, blocked, err := unstick(ctx, p)
 			if err != nil {
 				return fmt.Errorf("#%s not merged: %w", n, err)

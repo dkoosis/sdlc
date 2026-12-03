@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
+	"syscall"
 	"time"
 )
 
@@ -54,9 +56,11 @@ func stalledRun(ctx context.Context, p pr, now time.Time) (stall, bool) {
 	return worst, worst.run != ""
 }
 
-// rerunsFile holds the Actions runs sdlc has cancelled and run again
-// because they stalled, one a line, the newest rerunsKept, so a run is
-// rerun once and a second stall goes to dk.
+// rerunsFile holds the Actions runs sdlc has cancelled because they
+// stalled, one a line, the newest rerunsKept: the run, when it was
+// recorded (unix seconds) and, for a run whose rerun GitHub refused,
+// "cancelled". A run rerun once whose stall comes back goes to dk; a run
+// left cancelled is rerun on the next pass (rerunCancelled).
 func rerunsFile() string { return filepath.Join(stateDir(), "ci-reruns") }
 
 // rerunsKept is how many reruns rerunsFile keeps.
@@ -75,25 +79,95 @@ var (
 	}()
 )
 
+// rerun is a line of rerunsFile.
+type rerun struct {
+	run       string
+	at        time.Time
+	cancelled bool
+}
+
+func readReruns() []rerun {
+	ls := readLines(rerunsFile())
+	out := make([]rerun, 0, len(ls))
+	for _, l := range ls {
+		r := rerun{run: l[0]}
+		if len(l) > 1 {
+			if sec, err := strconv.ParseInt(l[1], 10, 64); err == nil {
+				r.at = time.Unix(sec, 0)
+			}
+		}
+		r.cancelled = len(l) > 2 && l[2] == "cancelled"
+		out = append(out, r)
+	}
+	return out
+}
+
+// writeReruns records run, replacing its earlier line, and keeps the
+// newest rerunsKept.
+func writeReruns(rs []rerun, run string, cancelled bool) error {
+	rs = slices.DeleteFunc(slices.Clone(rs), func(r rerun) bool { return r.run == run })
+	rs = append(rs, rerun{run: run, at: time.Now(), cancelled: cancelled})
+	kept := rs[max(0, len(rs)-rerunsKept):]
+	ls := make([][]string, 0, len(kept))
+	for _, r := range kept {
+		l := []string{r.run, strconv.FormatInt(r.at.Unix(), 10)}
+		if r.cancelled {
+			l = append(l, "cancelled")
+		}
+		ls = append(ls, l)
+	}
+	return writeLines(rerunsFile(), ls)
+}
+
+// rerunCancelled is the check of p whose run sdlc cancelled and GitHub
+// would not rerun, which now reads CANCELLED, and false when none does.
+func rerunCancelled(p pr, rs []rerun) (stall, bool) {
+	for _, c := range p.Checks {
+		m := actionsRun.FindStringSubmatch(c.DetailsURL)
+		if m == nil || c.Conclusion != "CANCELLED" ||
+			!slices.ContainsFunc(rs, func(r rerun) bool { return r.run == m[1] && r.cancelled }) ||
+			c.Name != "" && slices.ContainsFunc(p.Checks, func(o check) bool { return o.Name == c.Name && o.StartedAt > c.StartedAt }) {
+			continue
+		}
+		return stall{name: cmp.Or(c.Name, c.Context), run: m[1]}, true
+	}
+	return stall{}, false
+}
+
 // unstick cancels and reruns, once, the Actions run of a required check of p
 // that has sat queued or pending past hangsAfter (sdlc-atx4): a run GitHub
-// lost sits so for hours, and a rerun clears it. It says what it did, or
-// with blocked, that the run stalled again after its rerun, so the PR waits
-// on dk; "" when no run has stalled. Callers ask only while CI runs or
-// hangs (ciWaits).
+// lost sits so for hours, and a rerun clears it. A run it cancelled but
+// GitHub would not rerun is rerun on a later call, though its check now
+// reads CANCELLED. It says what it did, or with blocked, that the run
+// stalled again after its rerun, so the PR waits on dk; "" when no run has
+// stalled. Callers ask while CI runs, hangs or fails (mayUnstick). One
+// caller at a time reads and writes rerunsFile, so two that see the same
+// stall cancel and rerun it once.
 func unstick(ctx context.Context, p pr) (said string, blocked bool, err error) {
-	s, ok := stalledRun(ctx, p, time.Now())
+	now := time.Now() // p was read before now
+	f, err := lock("ci-reruns", syscall.LOCK_EX)
+	if err != nil {
+		return "", false, fmt.Errorf("the CI rerun record is not locked: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	rs := readReruns()
+	s, ok := stalledRun(ctx, p, now)
+	cancel := ok
 	if !ok {
-		return "", false, nil
+		if s, ok = rerunCancelled(p, rs); !ok {
+			return "", false, nil
+		}
 	}
-	var runs []string
-	for _, l := range readLines(rerunsFile()) {
-		runs = append(runs, l[0])
-	}
-	if slices.Contains(runs, s.run) {
+	if i := slices.IndexFunc(rs, func(r rerun) bool { return r.run == s.run }); i >= 0 && !rs[i].cancelled {
+		if rs[i].at.After(now) { // another caller reran it after p was read
+			return fmt.Sprintf("CI check %s: its run %s runs again since %s", s.name, s.run, rs[i].at.Format("15:04")), false, nil
+		}
 		return fmt.Sprintf("blocked by CI check %s: its run %s stalled again after sdlc ran it again, and has sat %dh: gh run view %s", s.name, s.run, int(s.sat.Hours()), s.run), true, nil
 	}
-	_, cerr := command(ctx, "gh", "run", "cancel", s.run) // a run that ended meanwhile is rerun all the same
+	var cerr error
+	if cancel {
+		_, cerr = command(ctx, "gh", "run", "cancel", s.run) // a run that ended meanwhile is rerun all the same
+	}
 	for try := 0; ; try++ {
 		_, err = command(ctx, "gh", "run", "rerun", s.run)
 		if err == nil || try == rerunTries-1 {
@@ -106,12 +180,18 @@ func unstick(ctx context.Context, p pr) (said string, blocked bool, err error) {
 		}
 	}
 	if err != nil {
-		return "", false, fmt.Errorf("CI check %s sat queued or pending for %dh, and its run %s was not run again: %w", s.name, int(s.sat.Hours()), s.run, errors.Join(err, cerr))
+		if cerr == nil { // left cancelled, so the next call reruns it
+			if werr := writeReruns(rs, s.run, true); werr != nil {
+				err = errors.Join(err, werr)
+			}
+		}
+		return "", false, fmt.Errorf("CI check %s stalled, and its run %s was not run again: gh run rerun %s: %w", s.name, s.run, s.run, errors.Join(err, cerr))
 	}
-	// recorded once it ran again, so a rerun GitHub refused is tried again
-	runs = append(runs, s.run)
-	if err := writeLines(rerunsFile(), lines(runs[max(0, len(runs)-rerunsKept):])); err != nil {
+	if err := writeReruns(rs, s.run, false); err != nil {
 		return "", false, fmt.Errorf("CI check %s stalled and its run %s runs again, but the rerun is not recorded: %w", s.name, s.run, err)
+	}
+	if !cancel {
+		return fmt.Sprintf("CI check %s was left cancelled when GitHub would not run it again: ran run %s again", s.name, s.run), false, nil
 	}
 	return fmt.Sprintf("CI check %s sat queued or pending for %dh: cancelled run %s and ran it again", s.name, int(s.sat.Hours()), s.run), false, nil
 }
@@ -119,3 +199,7 @@ func unstick(ctx context.Context, p pr) (said string, blocked bool, err error) {
 // ciWaits says whether w waits on CI that runs, so a stalled run may hold it
 // (unstick).
 func ciWaits(w wait) bool { return w == onHung || w == onRunning || w == onUnknown }
+
+// mayUnstick says whether unstick may act on a PR that waits on w: CI that
+// runs, or that fails because a run sdlc cancelled was not rerun.
+func mayUnstick(w wait) bool { return ciWaits(w) || w == onFailing }
