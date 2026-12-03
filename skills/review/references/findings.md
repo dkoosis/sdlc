@@ -19,7 +19,7 @@
 ## Half-done work, others' edits
 
 - An error-path cleanup destroying earlier work, or handling one of two copies; a retry, resume or staleness gate misreading half-done writes or awaiting one item's reopen.
-- A slow read, optional step, denied tool or pending mark ending the run; an early exit resetting others' state or skipping side effects; a generated file overwritten unchecked against its last write; an "edited since" check on body alone; a cleanup dropping what another rule needs; a schema rebuild erasing a table; undoing a recorded decision; renaming dk's title.
+- A slow read, optional step, denied tool, pending mark or slot others hold ending the run; an early exit resetting others' state or skipping side effects; a generated file overwritten unchecked against its last write; an "edited since" check on body alone; a cleanup dropping what another rule needs; a schema rebuild erasing a table; undoing a recorded decision; renaming dk's title.
 - An undo restoring the file, not links its delete changed.
 
 ## A fix that reaches too little
@@ -28,7 +28,7 @@
 - A switch or blank setting acting, not holding: a blank key sent; a gate missing GitHub-enforced state; a per-pass cap, not a total; a capped read or run taken as complete.
 - A check warning where it should refuse, or refusing its own case, advice, spec or host's forward `[[name]]`; a skip flag where nothing proves a person answered.
 - A fallback, second path or exempt input skipping a check or review (an unowned fault filed by default); searching one of two lists, hosts or fields an event lands in; trapping SIGTERM, not SIGHUP.
-- A rule run on names, tags or words the folder, structure, language or plain sense fixes; identity by position or reused key; a key coarser than its owner (`.md`, not `id:`); an empty id meaning all; a lookup tied to one harness or copy.
+- A rule run on names, tags or words the folder, structure, language or sense fixes; identity by position or reused key; a key coarser than its owner (`.md`, not `id:`); an empty id meaning all; a lookup tied to one harness or copy.
 - A figure or phase gated by an unrelated switch; a replay filtering unlike the code; blame on lines a release rewrites or split moved.
 - A path never asking its repo, or hard-coding a tool's or host's spelling (`~/projects`); a readiness check ignoring the far side.
 
@@ -43,7 +43,7 @@
 - A hand-written scanner where a parser exists, or one layout assumed (bare headings, qualifiers only before `;`); a format's syntax read as one scalar; a list rebuilt from plain items.
 - Uncapped output to a capped reader.
 - Every key of a shared map copied, not those meant: a journal into each nug.
-- A secret written before its mode; a resolved-path check missing a symlink; a schema admitting a shape no client sends; a count or reading with no floor; an escape not escaping itself, or a delimiter users type; a built file the format never seeks or lists, nor sync carries; a stale installed copy; a build mark naming its source by path, not id; state migrated field by field.
+- A secret written before its mode; a resolved-path check missing a symlink; a schema admitting a shape no client sends; a count or reading with no floor; an escape not escaping itself, or a delimiter users type; a built file the format never seeks or lists, nor sync carries; a stale installed copy; a build mark naming its source by path; state migrated field by field.
 
 ## Words reaching a person
 
