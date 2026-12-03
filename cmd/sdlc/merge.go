@@ -411,6 +411,9 @@ func land(ctx context.Context, p pr) (string, error) {
 			break
 		}
 		if try == mergeTries || !strings.Contains(err.Error(), "--admin") { //nolint:gocritic // gh reports the refusal only as text
+			if landed(ctx, n) {
+				break
+			}
 			return "", err
 		}
 		select {
@@ -420,6 +423,14 @@ func land(ctx context.Context, p pr) (string, error) {
 		}
 	}
 	return settle(ctx, p, fmt.Sprintf("merged #%s %s\n", n, p.Title))
+}
+
+// landed reports whether GitHub shows PR n merged. gh can fail after GitHub
+// made the merge, as when the connection resets before its reply, so a
+// failed merge is read again before it is reported failed (sdlc-uh5m).
+func landed(ctx context.Context, n string) bool {
+	var p pr
+	return ghJSON(ctx, &p, "pr", "view", n, "--json", "state") == nil && p.State == prMerged
 }
 
 // mergeTries is how many times land asks GitHub for a merge it refuses
