@@ -147,13 +147,18 @@ func TestScenarioGate(t *testing.T) {
 			t.Fatalf("a resolved thread cleared the wait for dk:\n%s", got)
 		}
 	})
-	// --dk posts his go on the one reason the refusal named, not on a second
+	// the refusal names every reason the PR waits on dk for, and one
+	// sdlc merge --dk posts his go on each, so one answer clears them all
+	// (sdlc-hbxx)
 	t.Run("two reasons for dk", func(t *testing.T) {
 		w := fresh(t)
 		w.write("gh/pr-view-7", strings.Replace(fmt.Sprintf(medium, "aaa", reviewed), `"body":""`, `"body":"- dk Makefile:3 it costs more\n- dk ci.yml:1 it opens a secret\n"`, 1))
+		if got, err := merge(w); err == nil || !strings.Contains(got, "it waits for dk: Makefile it costs more; ci.yml it opens a secret") {
+			t.Fatalf("the refusal does not name both reasons for dk:\n%v\n%s", err, got)
+		}
 		_, _ = w.sdlc("", "merge", "7", "--dk", "ship it")
-		if c := w.calls(); strings.Count(c, "pr comment 7") != 1 || !strings.Contains(c, "dk said go on Makefile it costs more: ship it") {
-			t.Errorf("--dk did not post one go, on the first reason:\n%s", c)
+		if c := w.calls(); strings.Count(c, "pr comment 7") != 2 || !strings.Contains(c, "dk said go on Makefile it costs more: ship it") || !strings.Contains(c, "dk said go on ci.yml it opens a secret: ship it") {
+			t.Errorf("--dk did not post one go on each reason:\n%s", c)
 		}
 	})
 	// a pre-push finding for dk, listed in the PR body, holds it too

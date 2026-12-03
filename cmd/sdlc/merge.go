@@ -152,9 +152,9 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		// his words go on the one reason the refusal named and he was briefed
-		// on; a reason after it refuses the merge in turn, so he sees each
-		if why := p.forDK(threads); why != "" {
+		// his words go on each reason the refusal named and he was briefed
+		// on, so one answer clears them all (sdlc-hbxx)
+		for _, why := range p.dkWaits(threads) {
 			if _, err := command(ctx, "gh", "pr", "comment", n, "--body", dkSaid+why+": "+m.DK); err != nil {
 				return fmt.Errorf("#%s not merged: dk's words were not posted: %w", n, err)
 			}

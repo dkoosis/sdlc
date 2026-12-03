@@ -180,8 +180,8 @@ func waitsOn(p pr, threads []thread, benched map[string]bool) (w wait, b bot, wh
 			return onFinding, bot{}, "the finding on " + t.Path + " by " + t.Comments.Nodes[0].Author.Login + " has no reply and is not resolved"
 		}
 	}
-	if why := p.forDK(threads); why != "" {
-		return onDK, bot{}, "it waits for dk: " + why
+	if why := p.dkWaits(threads); len(why) > 0 { // each at once, so one sdlc merge --dk answers them all
+		return onDK, bot{}, "it waits for dk: " + strings.Join(why, "; ")
 	}
 	if p.Behind > 0 {
 		return onBehind, bot{}, fmt.Sprintf("it is %d commits behind main, so its CI did not run on main as it is: sdlc merge %s brings it up to main", p.Behind, n)
