@@ -19,7 +19,7 @@
 ## Half-done work, others' edits
 
 - An error-path cleanup destroying earlier work, or handling one of two copies; a retry, resume or staleness gate misreading half-done writes or awaiting one item's reopen.
-- A slow read, optional step, denied tool, pending mark or slot others hold ending the run; an early exit resetting others' state or skipping side effects; a generated file overwritten unchecked against its last write; an "edited since" check on body alone; a cleanup dropping what another rule needs; a schema rebuild erasing a table; undoing a recorded decision; renaming dk's title.
+- A once-tried slow source, optional step, denied tool, pending mark or slot others hold ending the run; an early exit resetting others' state or skipping side effects; a generated file overwritten unchecked against its last write; an "edited since" check on body alone; a cleanup dropping what another rule needs; a schema rebuild erasing a table; undoing a recorded decision; renaming dk's title.
 - An undo restoring the file, not links its delete changed.
 
 ## A fix that reaches too little
