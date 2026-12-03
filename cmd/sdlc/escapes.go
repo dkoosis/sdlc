@@ -268,7 +268,11 @@ func blamable(path, line string) bool {
 // inserting only targets the diff declares ("name:"): mnemd's fix #1223
 // added body-links to the line #1206 wrote. A prerequisite added to a
 // target's own line changes what it runs, and still blames. An item
-// the fix did not declare, a missing flag or argument, still blames.
+// the fix did not declare, a missing flag or argument, still blames. So
+// too a Go return an added return in its file keeps, its values the same
+// once zeros are set aside (reshaped): the fix moved it into a function of
+// another shape, and its value is what it was (sdlc's fix #798 moved the
+// "failed: " + exitWhy(err) return #757 wrote into readingsOf).
 func unextended(diff string) func(path, line string) bool {
 	added := map[string][]string{}
 	declared := map[string]bool{}
@@ -327,9 +331,61 @@ func unextended(diff string) func(path, line string) bool {
 		}
 		old := strings.TrimSpace(line[1:])
 		return !slices.ContainsFunc(added[path], func(a string) bool {
-			return extends(old, a) || makefile(path) && strings.HasPrefix(old, ".PHONY:") && listed(old, a)
+			return extends(old, a) || makefile(path) && strings.HasPrefix(old, ".PHONY:") && listed(old, a) ||
+				filepath.Ext(path) == ".go" && reshaped(old, a)
 		})
 	}
+}
+
+// reshaped is whether a and old are Go returns of the same values once the
+// zeros of each (nil, "", 0, false) are set aside, with one value or more
+// left, and of a different count, so a function of another shape: return
+// X, nil, nil and return "", X. Two returns of one count with a zero moved,
+// return "x", "" and return "", "x", changed the value, and still blame.
+func reshaped(old, a string) bool {
+	o, ok := strings.CutPrefix(old, "return ")
+	n, ok2 := strings.CutPrefix(a, "return ")
+	if !ok || !ok2 || o == n {
+		return false
+	}
+	ov, on := values(o)
+	nv, nn := values(n)
+	return len(ov) > 0 && on != nn && slices.Equal(ov, nv)
+}
+
+// values is the values a return's list names, split at its top-level
+// commas, less each zero, and how many it names in all.
+func values(list string) (out []string, all int) {
+	add := func(v string) {
+		all++
+		if v = strings.TrimSpace(v); !slices.Contains([]string{"nil", `""`, "0", "false"}, v) {
+			out = append(out, v)
+		}
+	}
+	depth, quote, escaped, from := 0, rune(0), false, 0
+	for i, r := range list {
+		switch {
+		case escaped:
+			escaped = false
+		case quote != 0 && quote != '`' && r == '\\':
+			escaped = true
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			}
+		case r == '"' || r == '`' || r == '\'':
+			quote = r
+		case strings.ContainsRune("([{", r):
+			depth++
+		case strings.ContainsRune(")]}", r):
+			depth--
+		case r == ',' && depth == 0:
+			add(list[from:i])
+			from = i + 1
+		}
+	}
+	add(list[from:])
+	return out, all
 }
 
 // makeTarget finds the name a Makefile line declares as a target: "name:" at
