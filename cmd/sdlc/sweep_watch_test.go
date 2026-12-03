@@ -3,38 +3,37 @@ package main
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
 
-// The sweep's watch, run from skills/sweep/SKILL.md's own sh block, passes
+// sdlc watch, which skills/sweep/SKILL.md starts in a Monitor, passes
 // Bruce only the milestones, and a status line each interval: "running" while
 // the output file grows, "printed nothing" when it has not (sdlc-jftv). The
 // interval is cut from 30 minutes to 2 seconds. Two builders run side by
 // side and the later one stops first, so the status line names the earlier,
-// which still runs (sdlc-oe6u).
+// which still runs (sdlc-oe6u). Re-armed with the same command after the
+// Monitor expires, it repeats no milestone and keeps its clock (sdlc-w9rh).
 func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
 	skill := readRepoFile(t, "skills/sweep/SKILL.md")
-	block := blockOf(skill)
-	if !strings.Contains(block, "i=1800") {
-		t.Fatalf("skills/sweep/SKILL.md's loop sets no 30-minute interval i=1800:\n%s", block)
+	if block := blockOf(skill); strings.TrimSpace(block) != `sdlc watch "<path>"` {
+		t.Fatalf("skills/sweep/SKILL.md's Monitor command is not sdlc watch \"<path>\":\n%s", block)
 	}
 	recorded, err := os.ReadFile(filepath.Join("testdata", "sweep-output.txt"))
 	must(t, err)
 	recorded = append(recorded, []byte(twoBuilders)...)
 	p := filepath.Join(t.TempDir(), "out")
 	must(t, os.WriteFile(p, recorded, 0o644))
-	block = strings.Replace(strings.Replace(block, "<path>", p, 1), "i=1800", "i=2", 1)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "sh", "-c", block)
+	cmd := exec.CommandContext(ctx, sdlcBin, "watch", p, "--every", "2s")
 	stdout, err := cmd.StdoutPipe()
 	must(t, err)
 	must(t, cmd.Start())
@@ -120,17 +119,19 @@ func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
 		t.Error("the output file lost a narration line")
 	}
 
-	// Re-armed at the end of a file that keeps growing, as the skill says
-	// when the Monitor expires, with the last status line 31 minutes ago and
-	// the real 30-minute interval, the watch prints the running line at once.
+	// Re-armed with the same command when the Monitor expires, on a file
+	// that keeps growing, with every line relayed, the sweep started 61
+	// minutes ago and the last status line 31 minutes ago, the watch repeats
+	// no milestone and prints the running line at once, at the real
+	// 30-minute interval.
 	q := filepath.Join(t.TempDir(), "out")
 	must(t, os.WriteFile(q, recorded, 0o644))
-	must(t, os.WriteFile(q+".start", []byte(strconv.FormatInt(time.Now().Add(-61*time.Minute).Unix(), 10)+"\n"), 0o644))
-	must(t, os.WriteFile(q+".said", []byte(strconv.FormatInt(time.Now().Add(-31*time.Minute).Unix(), 10)+" 1\n"), 0o644))
-	rearm := strings.Replace(strings.Replace(blockOf(skill), "<path>", q, 1), "n=0", `n=$(wc -l <"$p")`, 1)
+	now := time.Now()
+	state := fmt.Sprintf("%d %d 1 %d\n", now.Add(-61*time.Minute).Unix(), now.Add(-31*time.Minute).Unix(), strings.Count(string(recorded), "\n"))
+	must(t, os.WriteFile(q+".watch", []byte(state), 0o644))
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel2()
-	cmd2 := exec.CommandContext(ctx2, "sh", "-c", rearm)
+	cmd2 := exec.CommandContext(ctx2, sdlcBin, "watch", q)
 	out2, err := cmd2.StdoutPipe()
 	must(t, err)
 	must(t, cmd2.Start())
