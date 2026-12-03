@@ -4,8 +4,8 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -33,10 +33,7 @@ func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, sdlcBin, "watch", p, "--every", "2s")
-	stdout, err := cmd.StdoutPipe()
-	must(t, err)
-	must(t, cmd.Start())
+	stdout, exit := watch(t, p, "--every", "2s")
 	lines := make(chan string)
 	go func() {
 		defer close(lines)
@@ -103,8 +100,8 @@ func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
 	for l := range lines {
 		rest = append(rest, l)
 	}
-	if err := cmd.Wait(); err != nil {
-		t.Fatalf("the loop did not end on sweep exited: %v", err)
+	if code := <-exit; code != 0 {
+		t.Fatalf("the loop did not end on sweep exited: exit %d", code)
 	}
 	if len(rest) == 0 || rest[len(rest)-1] != "sweep exited: 0" {
 		t.Fatalf("the loop's last lines are %q, want it to end on sweep exited: 0", rest)
@@ -131,10 +128,7 @@ func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
 	must(t, os.WriteFile(q+".watch", []byte(state), 0o644))
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel2()
-	cmd2 := exec.CommandContext(ctx2, sdlcBin, "watch", q)
-	out2, err := cmd2.StdoutPipe()
-	must(t, err)
-	must(t, cmd2.Start())
+	out2, exit2 := watch(t, q)
 	p = q // appendLine now writes the re-armed watch's file
 	done := make(chan struct{})
 	go func() {
@@ -148,10 +142,13 @@ func TestSweepWatchRelaysMilestonesAndStatus(t *testing.T) {
 			}
 		}
 	}()
-	first, err := bufio.NewReader(out2).ReadString('\n')
+	r2 := bufio.NewReader(out2)
+	first, err := r2.ReadString('\n')
 	cancel2()
 	<-done
-	_ = cmd2.Wait()
+	appendLine("sweep exited: 0")
+	go func() { _, _ = io.Copy(io.Discard, r2) }()
+	<-exit2
 	if err != nil || !running.MatchString(strings.TrimSuffix(first, "\n")) || !strings.HasPrefix(first, "sweep running 61m,") {
 		t.Fatalf("the re-armed watch first printed %q (%v), want the running line", first, err)
 	}
@@ -165,6 +162,20 @@ mn-pddk The garden tending loop moves its measure in a week, or is cut: building
 mn-pddk The garden tending loop moves its measure in a week, or is cut: opus: no PR opened, see mn-pddk.log (1m45s, $0.59)
   Writing the test.
 `
+
+// watch runs sdlc watch through run(), as the binary would, and returns
+// its output and a channel that gets its exit code.
+func watch(t *testing.T, args ...string) (io.Reader, <-chan int) {
+	t.Helper()
+	r, w := io.Pipe()
+	exit := make(chan int, 1)
+	go func() {
+		code := run(append([]string{"watch"}, args...), strings.NewReader(""), w, io.Discard)
+		_ = w.Close()
+		exit <- code
+	}()
+	return r, exit
+}
 
 func blockOf(skill string) string {
 	_, block, _ := strings.Cut(skill, "```sh\n")
