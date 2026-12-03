@@ -263,19 +263,51 @@ func blamable(path, line string) bool {
 // that bracket, where name begins another added line as a declaration
 // ("name bool"). The old line still does what it did; the new item exists
 // only because the fix added it, so the PR that wrote the line let no bug
-// through (mnemd's fix #1219 added a field to a literal #988 wrote). An
-// item the fix did not declare, a missing flag or argument, still blames.
+// through (mnemd's fix #1219 added a field to a literal #988 wrote). So too
+// a Makefile's .PHONY line whose words an added line keeps in order,
+// inserting only targets the diff declares ("name:"): mnemd's fix #1223
+// added body-links to the line #1206 wrote. A prerequisite added to a
+// target's own line changes what it runs, and still blames. An item
+// the fix did not declare, a missing flag or argument, still blames.
 func unextended(diff string) func(path, line string) bool {
 	added := map[string][]string{}
 	declared := map[string]bool{}
+	targets, rewritten := map[string]bool{}, map[string]bool{}
 	for d := range diffLines(diff) {
+		if m := makeTarget.FindStringSubmatch(d.text); m != nil && d.sign == '-' && makefile(d.oldPath) {
+			rewritten[m[1]] = true
+		}
 		if d.sign == '+' {
 			a := strings.TrimSpace(d.text)
 			added[d.oldPath] = append(added[d.oldPath], a)
 			if m := declares.FindStringSubmatch(a); m != nil {
 				declared[m[1]] = true
 			}
+			// A rule line declares a target; "name: VAR=value" only sets a
+			// variable for a target that may already exist, so it declares none.
+			if m := makeTarget.FindStringSubmatch(d.text); m != nil && makefile(d.oldPath) && !strings.Contains(d.text, "=") {
+				targets[m[1]] = true
+			}
 		}
+	}
+	// listed is whether a keeps old's words in order and each word it
+	// inserts is a new target the diff declares: one whose old line it did
+	// not rewrite, so the target did not exist before.
+	listed := func(old, a string) bool {
+		ow, aw := strings.Fields(old), strings.Fields(a)
+		if len(aw) <= len(ow) {
+			return false
+		}
+		i := 0
+		for _, w := range aw {
+			switch {
+			case i < len(ow) && w == ow[i]:
+				i++
+			case !targets[w] || rewritten[w]:
+				return false
+			}
+		}
+		return i == len(ow)
 	}
 	extends := func(old, a string) bool {
 		for k := len(old) - 1; k >= 0 && strings.ContainsRune(")]},;", rune(old[k])); k-- {
@@ -294,8 +326,19 @@ func unextended(diff string) func(path, line string) bool {
 			return false
 		}
 		old := strings.TrimSpace(line[1:])
-		return !slices.ContainsFunc(added[path], func(a string) bool { return extends(old, a) })
+		return !slices.ContainsFunc(added[path], func(a string) bool {
+			return extends(old, a) || makefile(path) && strings.HasPrefix(old, ".PHONY:") && listed(old, a)
+		})
 	}
+}
+
+// makeTarget finds the name a Makefile line declares as a target: "name:" at
+// the line's start, not ":=", m[1] the name.
+var makeTarget = regexp.MustCompile(`^([A-Za-z0-9_.-]+):([^=]|$)`)
+
+// makefile is whether path is a Makefile or a make include (.mk).
+func makefile(path string) bool {
+	return filepath.Base(path) == "Makefile" || filepath.Ext(path) == ".mk"
 }
 
 // declares finds the name an added line declares as a struct field or a
