@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -82,11 +83,17 @@ func TestChanged(t *testing.T) {
 	}
 }
 
-func TestWroteBy(t *testing.T) {
-	blame := "592eb 1 1 2\nauthor dk\nsummary feat: a thing (#3)\nfilename x\n\tline\n592eb 2 2\n\tline\nabcde 5 5 1\nsummary fix: no PR\n\tline\n"
-	m := wroteBy.FindAllStringSubmatch(blame, -1)
-	if len(m) != 1 || m[0][1] != "(#3)" {
-		t.Errorf("got %v, want one match, (#3)", m)
+// blameLines reads each line's commit, place, file and subject from git
+// blame --line-porcelain; a subject with no "(#N)" names no PR.
+func TestBlameLines(t *testing.T) {
+	sha := strings.Repeat("a", 40)
+	blame := sha + " 3 7 1\nauthor dk\nsummary feat: a thing (#3)\nprevious " + strings.Repeat("b", 40) + " x.go\nfilename x.go\n\tline\n" +
+		strings.Repeat("c", 40) + " 5 8\nsummary fix: no PR\nfilename y.go\n\t\tsecond\n"
+	got := blameLines(blame)
+	want := []blameLine{{sha: sha, file: "x.go", summary: "feat: a thing (#3)", text: "line", orig: 3, final: 7},
+		{sha: strings.Repeat("c", 40), file: "y.go", summary: "fix: no PR", text: "\tsecond", orig: 5, final: 8}}
+	if len(got) != 2 || !slices.Equal(got, want) || mergedAs.FindString(got[0].summary) != "(#3)" || mergedAs.FindString(got[1].summary) != "" {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
 
@@ -206,6 +213,35 @@ func TestEscapes(t *testing.T) {
 	commit("fix: u (#33)", map[string]string{"u.go": "package a\n\nfunc U() {\n\tmu.Lock()\n\twork()\n}\n\nfunc W() {\n\tmu.Unlock()\n}\n"})
 	if m, err := readFixes(t.Context(), []pr{{Number: 26}, {Number: 27}, {Number: 29}, {Number: 31}, {Number: 33}}); err != nil || len(m) != 5 || len(m[0].wrote) != 0 || !slices.Equal(m[1].wrote, []string{"(#26)"}) || !slices.Equal(m[2].wrote, []string{"(#28)"}) || !slices.Equal(m[3].wrote, []string{"(#30)"}) || !slices.Equal(m[4].wrote, []string{"(#32)"}) {
 		t.Fatalf("readFixes = %+v, %v, want #26 to blame no one, #27 to blame #26, #29 to blame #28, #31 to blame #30 and #33 to blame #32", m, err)
+	}
+	// A fix that changes a part of a line its last PRs did not write blames
+	// the PR that wrote that part (sdlc's fix #805 changed s.Minutes <
+	// s.full, which #514 had only extended with + seen, and #442 with why ==
+	// atLimit && before it); a fix that changes the part the last PR wrote
+	// blames it.
+	k := func(kx, lx string) string {
+		return "package a\n\nfunc K() string {\n\treturn " + kx + "\n}\n\nfunc L() string {\n\treturn " + lx + "\n}\n"
+	}
+	commit("feat: k (#34)", map[string]string{"k.go": k("keep(a, b < c), 0", "keep(a, b < c), 0")})
+	commit("feat: seen (#35)", map[string]string{"k.go": k("keep(a, b < c) + seen, 0", "keep(a, b < c) + seen, 0")})
+	commit("feat: x (#36)", map[string]string{"k.go": k("keep(x, a, b < c) + seen, 0", "keep(a, b < c) + seen, 0")})
+	commit("fix: k (#37)", map[string]string{"k.go": k("keep(x, a, cut()) + seen, 0", "keep(a, b < c) + said, 0")})
+	if got, err := readFixes(t.Context(), []pr{{Number: 37}}); err != nil || len(got) != 1 || !slices.Equal(got[0].wrote, []string{"(#34)", "(#35)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #37 to blame #34 for K and #35 for L", got, err)
+	}
+	// A line a PR added beside one it extended, in one hunk, is that PR's
+	// alone (#40 blames #39); a comment added above the line extended, or
+	// a reindent blame passes over, does not stop the walk back (#44
+	// blames #41, past #42's + seen and #43's if).
+	commit("feat: m (#38)", map[string]string{"m.go": "package a\n\nfunc M() int {\n\treturn alpha(a, b)\n}\n"})
+	commit("feat: log (#39)", map[string]string{"m.go": "package a\n\nfunc M() int {\n\tlog(a, b)\n\treturn alpha(a, b) + seen\n}\n"})
+	commit("fix: log (#40)", map[string]string{"m.go": "package a\n\nfunc M() int {\n\tlog(c, b)\n\treturn alpha(a, b) + seen\n}\n"})
+	commit("feat: n (#41)", map[string]string{"n.go": "package a\n\nfunc N() int {\n\treturn keep(a, b < c), 0\n}\n"})
+	commit("feat: seen (#42)", map[string]string{"n.go": "package a\n\nfunc N() int {\n\t// seen too\n\treturn keep(a, b < c) + seen, 0\n}\n"})
+	commit("feat: if (#43)", map[string]string{"n.go": "package a\n\nfunc N() int {\n\t// seen too\n\tif ok {\n\t\treturn keep(a, b < c) + seen, 0\n\t}\n}\n"})
+	commit("fix: n (#44)", map[string]string{"n.go": "package a\n\nfunc N() int {\n\t// seen too\n\tif ok {\n\t\treturn keep(a, cut()) + seen, 0\n\t}\n}\n"})
+	if got, err := readFixes(t.Context(), []pr{{Number: 40}, {Number: 44}}); err != nil || len(got) != 2 || !slices.Equal(got[0].wrote, []string{"(#39)"}) || !slices.Equal(got[1].wrote, []string{"(#41)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #40 to blame #39 and #44 to blame #41", got, err)
 	}
 	fixes = append(fixes, fix{number: 5, at: day(1).AddDate(0, 0, 40), wrote: []string{"(#1)"}})
 	by := func(login string) []say {
