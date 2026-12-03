@@ -16,7 +16,7 @@
 - A state shown, not written back; one value with two writers or homes; one string printed, another recorded.
 - A step reported or run before its dependency; a CLI wait returning at once; a package var spawning or writing at init.
 - A fixed limit on growing work or a loop; a child timed only in total; a client timeout under the lock wait; a gate varying with load.
-- A deadline kept by Go's timer alone, which on macOS misses time the Mac sleeps.
+- A deadline kept by Go's timer alone, missing time the Mac sleeps.
 - A child left in the caller's group, unwaited, or outliving its hold; a lock outliving its holder or target.
 - A shared helper changed for one caller, breaking others and old data.
 
@@ -24,7 +24,7 @@
 
 - An error-path cleanup destroying earlier work, or handling one of two copies; a retry, resume or staleness gate misreading half-done writes.
 - A slow read, optional step, denied tool or pending mark ending the run; an early exit resetting others' state or skipping side effects.
-- A generated file overwritten unchecked against its last write; an "edited since" check on body alone; a cleanup dropping what another rule needs; a schema rebuild erasing a table; undoing a recorded decision; renaming dk's title.
+- A generated file overwritten unchecked against its last write; an "edited since" check on body alone; a cleanup or switch dropping a step another rule needs (lint's handoff to a phase switched off); a schema rebuild erasing a table; undoing a recorded decision; renaming dk's title.
 
 ## A fix that reaches too little
 
@@ -34,7 +34,7 @@
 - A check warning where it should refuse, or refusing its own case, advice or spec; a skip flag where nothing proves a person answered.
 - A fallback, second path or exempt input skipping a render, check or review.
 - Searching one of two lists, hosts or fields an event lands in; trapping SIGTERM, not SIGHUP.
-- A rule run on names, tags or words the folder, structure, language or plain sense fixes ("Orwell's rules"); identity by position or a reused key; a key coarser than its owner (`.md`, not `id:`); an empty id meaning all; a lookup tied to one harness or copy.
+- A rule run on names, tags or words the folder, structure, language or plain sense fixes; identity by position or a reused key; a key coarser than its owner (`.md`, not `id:`); an empty id meaning all; a lookup tied to one harness or copy.
 - A figure gated by an unrelated switch; a replay filtering input unlike the code; blame on lines a release rewrites or split moved.
 - A path never asking its repo, or hard-coding the tool's own or one host's spelling (`~/Projects`, not trixi's `~/projects`); a readiness check ignoring the far side.
 
@@ -56,5 +56,5 @@
 - A stop sending users to a person, a fix they cannot make, or no cause; a diagnosis where the fix is known.
 - "Watch" where an action is due; every cause treated alike.
 - A warning on no data; a complaint repeated each pass; one warnings list for log and person; a failure only logged; a claim or help line made false, or true of one path; a term replaced partly or unapproved.
-- A prompt listing bans, not a target and example; a fixed-width clip; one layer's error shown as another's; one flow's words in another, as "filed" when dry; raw internals shown.
+- A prompt listing bans, not a target and example; one layer's error shown as another's; one flow's words in another, as "filed" when dry; raw internals shown.
 - A status passing for a check never run, or claiming beyond its source; a headline built from two inputs.
