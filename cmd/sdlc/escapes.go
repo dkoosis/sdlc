@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // escapeWindow is how long before a bug fix a PR that wrote its lines
@@ -272,12 +273,37 @@ func blamable(path, line string) bool {
 // too a Go return an added return in its file keeps, its values the same
 // once zeros are set aside (reshaped): the fix moved it into a function of
 // another shape, and its value is what it was (sdlc's fix #798 moved the
-// "failed: " + exitWhy(err) return #757 wrote into readingsOf).
+// "failed: " + exitWhy(err) return #757 wrote into readingsOf). So too a
+// Go line an added line keeps whole, or with defer in front, inside a
+// function the fix adds (lifted): the fix moved it there, and it does what
+// it did (sdlc's fix #801 moved #793's three bd dolt pull lines into
+// doltPull). Each added line excuses one old line, and a line with no
+// letter, as a lone "}", none. A line moved within its function, as a
+// reorder does, still blames.
 func unextended(diff string) func(path, line string) bool {
 	added := map[string][]string{}
 	declared := map[string]bool{}
 	targets, rewritten := map[string]bool{}, map[string]bool{}
+	lifted := map[string]map[string]int{} // by file, the lines added inside a function the fix adds, and how many of each
+	inFunc, last := false, diffLine{}
 	for d := range diffLines(diff) {
+		// A function the fix adds is a run of added lines, from one that
+		// opens "func " to the "}" that closes it at the left margin.
+		if d.sign != '+' || last.sign != '+' || d.hunk != last.hunk {
+			inFunc = false
+		}
+		last = d
+		switch {
+		case d.sign == '+' && strings.HasPrefix(d.text, "func "):
+			inFunc = true
+		case d.sign == '+' && d.text == "}":
+			inFunc = false
+		case d.sign == '+' && inFunc && strings.ContainsFunc(d.text, unicode.IsLetter):
+			if lifted[d.oldPath] == nil {
+				lifted[d.oldPath] = map[string]int{}
+			}
+			lifted[d.oldPath][strings.TrimSpace(d.text)]++
+		}
 		if m := makeTarget.FindStringSubmatch(d.text); m != nil && d.sign == '-' && makefile(d.oldPath) {
 			rewritten[m[1]] = true
 		}
@@ -325,6 +351,21 @@ func unextended(diff string) func(path, line string) bool {
 		}
 		return false
 	}
+	// moved is whether old, a Go line of path, is one a line in a new
+	// function keeps, whole or behind defer, and spends that line so it
+	// excuses no other. A defer the fix drops still blames.
+	moved := func(path, old string) bool {
+		if filepath.Ext(path) != ".go" {
+			return false
+		}
+		for _, a := range []string{old, "defer " + old} {
+			if lifted[path][a] > 0 {
+				lifted[path][a]--
+				return true
+			}
+		}
+		return false
+	}
 	return func(path, line string) bool {
 		if !blamable(path, line) {
 			return false
@@ -333,7 +374,7 @@ func unextended(diff string) func(path, line string) bool {
 		return !slices.ContainsFunc(added[path], func(a string) bool {
 			return extends(old, a) || makefile(path) && strings.HasPrefix(old, ".PHONY:") && listed(old, a) ||
 				filepath.Ext(path) == ".go" && reshaped(old, a)
-		})
+		}) && !moved(path, old)
 	}
 }
 
