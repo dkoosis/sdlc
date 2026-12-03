@@ -376,6 +376,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			fail(err)
 		}
 	}
+	waitedRun := 0                                              // the newer run on main the sweep said it waits for
 	for rest := time.Until(s.end); ; rest = time.Until(s.end) { // the PR pass used some
 		if halt != nil || rest <= 0 || len(building) >= most {
 			if len(building) == 0 {
@@ -398,8 +399,28 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			stop("no bead built: " + err.Error())
 			continue
 		}
-		if job := mainRed(ctx); job != "" {
-			stop("no bead built: main is red: " + redMain(job))
+		if job, run := mainRedRunning(ctx); job != "" {
+			if run == 0 {
+				stop("no bead built: main is red: " + redMain(job))
+				continue
+			}
+			// a newer run may be the fix's: wait for it, not stop (sdlc-ulq0)
+			if waitedRun != run {
+				waitedRun = run
+				if err := write(out, fmt.Sprintf("main is red: %s; waiting for its newer run %d to finish\n", redMain(job), run)); err != nil {
+					fail(err)
+					continue
+				}
+			}
+			if len(building) > 0 {
+				end(<-ended)
+				continue
+			}
+			select {
+			case <-ctx.Done():
+				stop("no bead built: main is red: " + redMain(job))
+			case <-time.After(min(redPoll, rest)):
+			}
 			continue
 		}
 		if why := s.overTotal(); why != "" {
@@ -1355,6 +1376,15 @@ func sweepStep(p pr, threads []thread, benched map[string]bool) (do string, b bo
 	w, b, why := waitsOn(p, threads, benched)
 	return waitRules[w].sweep, b, why
 }
+
+// redPoll is how often a sweep reads main's CI again while it waits for a
+// newer run on a red main to finish. SDLC_RED_POLL, a test's, shortens it.
+var redPoll = func() time.Duration {
+	if d, err := time.ParseDuration(os.Getenv("SDLC_RED_POLL")); err == nil {
+		return d
+	}
+	return 30 * time.Second
+}()
 
 // checksWait is how long watchChecks waits for GitHub to show a check on a
 // PR's new head. SDLC_CHECKS_WAIT, a test's, shortens it.
