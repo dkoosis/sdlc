@@ -19,7 +19,7 @@
 ## Half-done work, others' edits
 
 - An error-path cleanup destroying earlier work, or handling one of two copies; a retry, resume or staleness gate misreading half-done writes or awaiting one item's reopen.
-- A slow read, optional step, denied tool, pending mark or slot others hold ending the run; an early exit resetting others' state or skipping side effects; a generated file overwritten unchecked against its last write; an "edited since" check on body alone; a cleanup dropping what another rule needs; a schema rebuild erasing a table; undoing a recorded decision; renaming dk's title.
+- A once-tried slow source, optional step, denied tool, pending mark or slot others hold ending the run; an early exit resetting others' state or skipping side effects; a generated file overwritten unchecked against its last write; an "edited since" check on body alone; a cleanup dropping what another rule needs; a schema rebuild erasing a table; undoing a recorded decision; renaming dk's title.
 - An undo restoring the file, not links its delete changed.
 
 ## A fix that reaches too little
@@ -42,11 +42,11 @@
 - An unquoted shell path or bare one under `nullglob`; `$([[ -f x ]] && …)` under `set -e`; a command or flag macOS or a job's PATH lacks: `timeout`, GNU `sed -i`, bare `sdlc`; `$tmp` trusted after a failed `mktemp`.
 - A hand-written scanner where a parser exists, or one layout assumed (bare headings, qualifiers only before `;`); a format's syntax read as one scalar; a list rebuilt from plain items.
 - Uncapped output to a capped reader.
-- Every key of a shared map copied, not those meant: a journal into each nug.
+- A shared map copied whole: a journal into each nug.
 - A secret written before its mode; a resolved-path check missing a symlink; a schema admitting a shape no client sends; a count or reading with no floor; an escape not escaping itself, or a delimiter users type; a built file the format never seeks or lists, nor sync carries; a stale installed copy; a build mark naming its source by path; state migrated field by field.
 
 ## Words reaching a person
 
 - A stop sending users to a person, a fix they cannot make, or no cause; a diagnosis where the fix is known; "watch" when action is due; every cause treated alike.
-- A warning on no data; a complaint repeated each pass; one warnings list for log and person; a failure only logged; a claim or help line made false, or true of one path; a term replaced partly or unapproved.
+- A warning or failed job on no data yet; a complaint repeated each pass; one warnings list for log and person; a failure only logged; a claim or help line made false, or true of one path; a term replaced partly or unapproved.
 - A prompt listing bans, not a target and example; a fixed-width clip; one layer's error shown as another's; one flow's words in another; raw internals shown; a status passing for a check never run or beyond its source; a headline from two inputs.

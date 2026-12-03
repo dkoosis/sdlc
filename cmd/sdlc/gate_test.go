@@ -113,8 +113,8 @@ func TestScenarioGate(t *testing.T) {
 		w.write("gh/pr-view-7", view)
 		w.write("gh/threads", strings.Replace(fmt.Sprintf(thread, finder), "P2 · a wrong sum", "dk · it reverses a decision he made", 1))
 		got, err := merge(w)
-		if err == nil || !strings.Contains(got, "it waits for dk: "+why) {
-			t.Fatalf("merged a PR left for dk, or the refusal is wrong: %v\n%s", err, got)
+		if err == nil || !strings.Contains(got, "it waits for dk: "+why+"; once he says go: sdlc merge 7 --dk '<his words>'") {
+			t.Fatalf("merged a PR left for dk, or the refusal does not name the command that clears it: %v\n%s", err, got)
 		}
 		last(t, w, "aaa", "failure "+golden[4])
 		_, _ = w.sdlc("", "merge", "7", "--dk", "ship it")

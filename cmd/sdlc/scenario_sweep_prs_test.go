@@ -400,13 +400,14 @@ exec `+bd+` "$@"`)
 }
 
 // A merged PR does not close a parent over its open children, and the refusal
-// leaves its holder's claim (sdlc-4ojl).
+// leaves its holder's claim (sdlc-4ojl). The refusal names the close in the
+// holder's name, since bd refuses one in any other (sdlc-jwvd).
 func TestScenarioMergedParentStaysOpen(t *testing.T) {
 	w := newWorld(t)
 	epic, _ := w.epic()
 	w.bd("update", epic, "--assignee", "sweep-1")
 	w.write("gh/pr-list-merged", `[{"number":181,"title":"fix: y","baseRefName":"main","body":"Closes: `+epic+`\n"}]`)
-	if got, _ := w.sdlc("", "sweep"); !strings.Contains(got, "#181 merged, but "+epic+" is not closed") {
+	if got, _ := w.sdlc("", "sweep"); !strings.Contains(got, "#181 merged, but "+epic+" is not closed") || !strings.Contains(got, "still assigned to sweep-1, so close it in that name once bd's refusal is fixed: bd --actor sweep-1 close "+epic) {
 		t.Fatalf("got\n%s", got)
 	}
 	if s := w.bd("show", epic, "--json"); strings.Contains(s, `"status": "closed"`) || !strings.Contains(s, `"assignee": "sweep-1"`) {
