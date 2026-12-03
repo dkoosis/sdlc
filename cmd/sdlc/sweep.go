@@ -416,6 +416,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 				end(<-ended)
 				continue
 			}
+			release() // it waits on CI, not on a builder: another sweep may take the slot
 			select {
 			case <-ctx.Done():
 				stop("no bead built: main is red: " + redMain(job))
