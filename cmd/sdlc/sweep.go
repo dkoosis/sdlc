@@ -66,7 +66,7 @@ type Sweep struct {
 	triage   bool      // a triage run's builder (builder)
 	noWait   bool      // a PR pass's first round: a fix with no slot free is put off, not waited for
 	ciLater  bool      // a -t 0 PR pass's first round: a PR whose CI runs is put off, and its CI waited for (sdlc-5rqp)
-	waited   bool      // the sweep waited for this PR's CI: one whose CI still runs is skipped
+	waited   bool      // the sweep waited for this PR's CI: one whose CI still runs is skipped, not waited for again
 	vault    string    // where the project's terms are read (--vault)
 	end      time.Time // when it stops starting beads
 	full     float64   // the longest this sweep can give a builder; build gives less near end
@@ -232,6 +232,9 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 			wctx, cancel := context.WithTimeout(ctx, limit)
 			watchChecks(wctx, d.ID)
 			cancel()
+			if err := ctx.Err(); err != nil { // the sweep was stopped mid-wait
+				return err
+			}
 		}
 		line, d := sw.sweepPR(ctx, out, d.ID, bench, rounds)
 		if err := s.sweptPR(out, line, d); err != nil {
@@ -1150,6 +1153,7 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 	}
 	stuck()
 	for updated := false; do == "fix" || do == "update" || do == "restart"; {
+		s.waited = true // each step here waits for CI: CI that runs on after it is not waited for again
 		switch {
 		case do == "restart":
 			restarted = true
@@ -1261,11 +1265,13 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		}
 		return said("waiting", "asked "+b.name+": "+p.weight())
 	case sweepWait:
+		// GitHub may not yet say whether it conflicts while CI runs (onUnknown)
 		switch w, _, _ := waitsOn(p, threads, bench); {
-		case w == onRunning && s.ciLater:
-			return said(ciPutOff, why)
-		case w == onRunning && s.waited:
+		case w != onRunning && w != onUnknown:
+		case s.waited:
 			return said("skipped", "skipped: CI is still running after the wait: gh pr checks "+n)
+		case s.ciLater:
+			return said(ciPutOff, why)
 		}
 		return said("waiting", "waiting: "+why)
 	case ciLeft:
