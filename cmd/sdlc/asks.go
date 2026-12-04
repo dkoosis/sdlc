@@ -338,7 +338,7 @@ func askLines(day time.Time) []string {
 		ids   []string
 		fault string
 	}
-	weeks := map[string]*week{}
+	weeks := map[string]week{}
 	for _, l := range readLines(healthLogFile()) {
 		if len(l) != 3 || !strings.HasPrefix(l[2], "asks: ") {
 			continue
@@ -348,13 +348,10 @@ func askLines(day time.Time) []string {
 			continue
 		}
 		wk := weeks[l[1]]
-		if wk == nil {
-			wk = &week{}
-			weeks[l[1]] = wk
-		}
 		m := askFiledCount.FindStringSubmatch(l[2])
 		if m == nil {
 			wk.fault = l[2]
+			weeks[l[1]] = wk
 			continue
 		}
 		n, _ := strconv.Atoi(m[1])
@@ -362,6 +359,7 @@ func askLines(day time.Time) []string {
 		if m[2] != "" {
 			wk.ids = append(wk.ids, m[2])
 		}
+		weeks[l[1]] = wk
 	}
 	lines := make([]string, 0, len(weeks))
 	for _, dir := range slices.Sorted(maps.Keys(weeks)) {
