@@ -564,8 +564,9 @@ func TestScenarioSweepRestartsStuckCI(t *testing.T) {
 				w.write("state/sdlc/ci-restarted", "h4\nh5\n")
 			}
 			w.env = append(w.env, "SDLC_CHECKS_WAIT="+c.wait)
-			got, err := w.sdlc("", "sweep", "-t", "0")
-			want := "#5 feat: x: waiting: CI is running: gh pr checks 5\n"
+			// a sweep of -t 0 waits --replay for CI that runs (sdlc-5rqp)
+			got, err := w.sdlc("", "sweep", "-t", "0", "--replay", "1s")
+			want := "#5 feat: x: waiting for its CI, limit 1s\n#5 feat: x: skipped: CI is still running, and a sweep of -t 0 waits no longer: gh pr checks 5\n"
 			switch {
 			case c.restarts:
 				want = "#5 feat: x: " + ciStuck + "\n#5 feat: x: merged\n"
@@ -1202,15 +1203,18 @@ cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8 &&
 // ended with no PR open: no wip commit, no note, and the bead not reopened,
 // so no session pushes the branch again (sdlc-a4pe). A PR on its branch
 // that merged before the build began is an earlier round's: the PR the
-// builder opens is the one shipped.
+// builder opens is the one shipped. A read of GitHub that fails after the
+// build is reported as failed, not as no PR opened (sdlc-vzfy).
 func TestScenarioSweepSeesPRMergedOutside(t *testing.T) {
 	merged := func(n int, at, bead string) string {
 		return fmt.Sprintf(`{"number":%d,"state":"MERGED","mergedAt":"%s","headRefName":"%s-it","title":"feat: x","body":"Closes: %s\n"}`, n, at, bead, bead)
 	}
 	for name, tt := range map[string]struct{ earlier, ends, want string }{
-		"stopped":          {"", "exec sleep 1000", "merged as #747; its builder stopped at the time limit"},
-		"ended":            {"", "exit 0", "merged as #747"},
-		"an earlier merge": {"2020-01-02T03:04:05Z", "exit 0", "shipped as #8"},
+		"stopped":           {"", "exec sleep 1000", "merged as #747; its builder stopped at the time limit"},
+		"ended":             {"", "exit 0", "merged as #747"},
+		"an earlier merge":  {"2020-01-02T03:04:05Z", "exit 0", "shipped as #8"},
+		"GitHub unread":     {"", `echo '[]' > "$WORLD/gh/pr-list-all"; touch "$WORLD/gh/open-list-fails"; exit 0`, "not known if a PR opened: GitHub unavailable: HTTP 502"},
+		"both lookups fail": {"", `touch "$WORLD/gh/lookups-fail"; exit 0`, "not known if a PR opened: its PR on GitHub not read: HTTP 502; HTTP 504;"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -1223,6 +1227,11 @@ func TestScenarioSweepSeesPRMergedOutside(t *testing.T) {
 				ship = `printf '[{"number":8,"state":"OPEN","headRefName":"%s-it"}]' ` + bead + ` > "$WORLD/gh/pr-list-open"`
 			}
 			w.script("claude", noPlugins+"git switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\n"+ship+"\n"+tt.ends)
+			// the list of open PRs fails once the builder has ended, as a read past its 3s does
+			// and the two lookups of the bead's PR fail each its own way
+			w.script("gh", `[ -e "$WORLD/gh/open-list-fails" ] && case "$*" in "pr list --state open"*) echo 'HTTP 502' >&2; exit 1;; esac
+[ -e "$WORLD/gh/lookups-fail" ] && case "$*" in "pr list --state all --head"*) echo 'HTTP 502' >&2; exit 1;; "pr list --state all --search"*) echo 'HTTP 504' >&2; exit 1;; esac
+`+fakes["gh"])
 			got, err := w.sdlc("", "sweep", "--minutes", "0.01")
 			if err != nil || !strings.Contains(got, bead+" Build it: opus: "+tt.want) || strings.Contains(got, "kept on") || strings.Contains(got, "no PR opened") {
 				t.Errorf("got %v\n%s\nwant %q", err, got, tt.want)
@@ -1304,6 +1313,65 @@ cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8
 			got, err := w.sdlc("", args...)
 			if err != nil || !strings.Contains(got+"\n", want) || !strings.Contains(w.calls(), "pr merge 8") {
 				t.Fatalf("want #8 merged once its CI passed after the time limit; got %v\n%s\nwant\n%s", err, got, want)
+			}
+		})
+	}
+}
+
+// A sweep of -t 0 merged nothing whose CI still ran: it said 'waiting: CI is
+// running' and exited, so Claude watched each PR's checks and swept again
+// (sdlc-5rqp). It now gives every other PR its step first, then waits, up to
+// --replay in all, for the CI of the PRs it passed over and gives each its
+// step; one whose CI outlasts the wait it says it skipped. A PR its step
+// already waited on, as one brought up to main, is not waited on again.
+func TestScenarioSweepZeroWaitsForCI(t *testing.T) {
+	running := `[{"name":"check","status":"IN_PROGRESS","conclusion":"","startedAt":"` + time.Now().UTC().Format(time.RFC3339) + `"}]`
+	passes := `cp "$WORLD/gh/pr-view-5.green" "$WORLD/gh/pr-view-5"; echo '[{"name":"check","bucket":"pass"}]'`
+	pending := `echo '[{"name":"check","bucket":"pending"}]'`
+	skipped5 := "#5 feat: x: skipped: CI is still running, and a sweep of -t 0 waits no longer: gh pr checks 5\n"
+	for name, c := range map[string]struct {
+		checks, replay, want   string
+		unknown, seven, behind bool
+	}{
+		"its CI passes":  {checks: passes, replay: "1h", want: "#5 feat: x: waiting for its CI, limit 1h0m0s\n#5 feat: x: merged\n"},
+		"its CI runs on": {checks: pending, replay: "1s", want: "#5 feat: x: waiting for its CI, limit 1s\n" + skipped5},
+		// GitHub has not said whether it conflicts while its CI runs
+		"its mergeability is unknown": {checks: passes, replay: "1h", unknown: true, want: "#5 feat: x: waiting for its CI, limit 1h0m0s\n#5 feat: x: merged\n"},
+		// a second running PR shares the one wait, not a wait of its own
+		"two PRs' CI runs on": {checks: pending, replay: "1s", seven: true, want: "#5 feat: x: waiting for its CI, limit 1s\n" + skipped5 + "#7 feat: x: skipped: CI is still running, and a sweep of -t 0 waits no longer: gh pr checks 7\n"},
+		"its update waited":   {checks: pending, replay: "1s", behind: true, want: "#5 feat: x: bringing it up to main and waiting for its CI\n" + skipped5},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			w.branch()
+			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false},{"number":6,"isDraft":false}]`)
+			p5 := strings.Replace(pull(5, ""), green, running, 1)
+			if c.unknown {
+				p5 = strings.Replace(p5, `"number":5`, `"number":5,"mergeable":"UNKNOWN"`, 1)
+			}
+			w.write("gh/pr-view-5", p5)
+			if c.behind { // green, but behind main; brought up to it, its CI runs
+				w.write("gh/pr-view-5", strings.Replace(pull(5, ""), `"number":5`, `"number":5,"headRefOid":"h5"`, 1))
+				w.write("gh/pr-view-5.updated", strings.Replace(p5, `"number":5`, `"number":5,"headRefOid":"h5u"`, 1))
+				w.write("gh/behind-h5", "1\n")
+			}
+			w.write("gh/pr-view-5.green", pull(5, ""))
+			w.write("gh/pr-view-6", pull(6, ""))
+			if c.seven {
+				w.write("gh/pr-list-open", `[{"number":5,"isDraft":false},{"number":6,"isDraft":false},{"number":7,"isDraft":false}]`)
+				w.write("gh/pr-view-7", strings.Replace(pull(7, ""), green, running, 1))
+			}
+			w.script("gh", strings.Replace(fakes["gh"], `"pr comment")`, `"pr checks") `+c.checks+`; exit 0;;
+"pr comment")`, 1))
+			w.env = append(w.env, "SDLC_CHECKS_WAIT=1s")
+			got, err := w.sdlc("", "sweep", "-t", "0", "--replay", c.replay)
+			want := "#6 feat: x: merged\n" + c.want
+			if c.behind { // #5 is put off only while its CI runs; its update comes first
+				want = c.want + "#6 feat: x: merged\n"
+			}
+			if err != nil || !strings.HasPrefix(got+"\n", want) {
+				t.Fatalf("got %v\n%s\nwant\n%s\ncalls:\n%s", err, got, want, w.calls())
 			}
 		})
 	}

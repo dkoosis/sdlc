@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"slices"
@@ -219,5 +220,17 @@ func TestCheckSaid(t *testing.T) {
 				t.Errorf("got %q, %v; want %q, %v", said, ok, c.said, c.ok)
 			}
 		})
+	}
+}
+
+// A builder that left changes keeps its stop though its goroutine failed to
+// write its line: ended returns the line, not the write's error (#863).
+func TestEndedLeftKeepsStopOnWriteError(t *testing.T) {
+	s := Sweep{Builder: "opus", status: &progress{}}
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	r := builderEnd{b: bead{ID: "b", Title: "T"}, said: "no PR opened", left: true, err: errors.New("broken pipe")}
+	line, err := s.ended(t.Context(), io.Discard, r, map[string]bool{}, map[int]bool{}, map[int]int{})
+	if err != nil || line != "b T: opus: no PR opened" {
+		t.Fatalf("got %q, %v", line, err)
 	}
 }

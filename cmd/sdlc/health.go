@@ -35,7 +35,7 @@ type Health struct {
 	Due             bool          `help:"Run the loop check, pull each repo's beads from its Dolt remote, then start whichever of the nightly tournament step, in the repos --tournaments names, and the weekly run is due: the weekly run after Sunday 22:00, the tournament step after 02:00 each night but Monday's, each once (launchd's one sdlc-health job runs it every 15 min). The first run marks both started and starts neither."`
 	Loops           bool          `help:"Run only the loop check, which stops each loop an agent left waiting on a finished job, in a closed session or repeating a newer loop (launchd runs it every 15 min), and nothing else."`
 	ReadingsTimeout time.Duration `name:"readings-timeout" default:"3m" hidden:"" help:"How long make northstar-readings may run in a repo: sdlc's own took 78s on 2026-11-18."`
-	DayLine         string        `name:"day-line" placeholder:"DATE" help:"Run nothing: on a Monday, print one line for each repo the last run read, for dk's day page: each North Star measure better, worse, same, new or not read since 7 days before, the worst, and the tournament or bet on it. Nothing on another day; with no run in the 8 days before DATE, a line on stderr and exit 1."`
+	DayLine         string        `name:"day-line" placeholder:"DATE" help:"Run nothing: on a Monday, print one line for each repo the last run read, for dk's day page: how many asks of dk's the ask check filed, each North Star measure better, worse, same, new or not read since 7 days before, the worst, and the tournament or bet on it. Nothing on another day; with no run in the 8 days before DATE, a line on stderr and exit 1."`
 	Today           string        `hidden:"" placeholder:"DATE" help:"The date the monthly question to dk takes as today, so a test can run in another month."`
 	DryRun          bool          `help:"Say which repos are active, what would run in each and where Bruce would start, and what clutter would be cleared and kept, and read each repo's North Star but keep no reading, and run no review, remove nothing and file nothing. It still fetches origin, so main is current."`
 
@@ -195,8 +195,8 @@ func (h Health) run(ctx context.Context, out io.Writer) (err error) {
 			appendHealthLog(start, h.Root, weeklyFailed+err.Error())
 		}
 	}()
-	// The checks, in order: clutter, the North Star readings, the weekly
-	// reviews, arete, stay current. Bruce starts after them all, so he builds
+	// The checks, in order: clutter, the North Star readings, the ask check,
+	// the weekly reviews, arete, stay current. Bruce starts after them all, so he builds
 	// what every review filed.
 	h.clutter(ctx, out, start)
 	h.northStar(ctx, out, start)
@@ -204,6 +204,7 @@ func (h Health) run(ctx context.Context, out io.Writer) (err error) {
 	var reviewed []repoWeek
 	lintbrush, stop, spent, most := "", "", 0.0, 0.0
 	var failed error
+	h.asks(ctx, out, start, &spent, &most) // what dk asked for that no bead carries (R79)
 	// review runs a review check in each repo where it is due, each review
 	// capped at dollars: key names it in the state file, days is how often it runs.
 	review := func(key, label string, days int, dollars float64, reviews func(repoWeek) []healthReview) {
