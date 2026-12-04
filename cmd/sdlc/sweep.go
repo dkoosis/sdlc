@@ -66,7 +66,8 @@ type Sweep struct {
 	triage   bool      // a triage run's builder (builder)
 	noWait   bool      // a PR pass's first round: a fix with no slot free is put off, not waited for
 	ciLater  bool      // a -t 0 PR pass's first round: a PR whose CI runs is put off, and its CI waited for (sdlc-5rqp)
-	waited   bool      // the sweep waited for this PR's CI: one whose CI still runs is skipped, not waited for again
+	waited   bool      // a -t 0 sweep's wait for this PR's CI is over: one whose CI still runs is skipped
+	ciEnd    time.Time // when a -t 0 sweep's one wait for its PRs' CI ends; zero, not yet begun
 	vault    string    // where the project's terms are read (--vault)
 	end      time.Time // when it stops starting beads
 	full     float64   // the longest this sweep can give a builder; build gives less near end
@@ -224,7 +225,7 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 			return err
 		}
 		sw := s
-		sw.waited = true
+		sw.waited, sw.ciEnd = true, deadline // a later step's own wait, as an update's, keeps to it
 		if limit := time.Until(deadline); limit > 0 {
 			if err := write(out, fmt.Sprintf("#%d %s: waiting for its CI, limit %s\n", d.PR, d.Title, limitText(limit.Round(time.Second)))); err != nil {
 				return err
@@ -1153,7 +1154,7 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 	}
 	stuck()
 	for updated := false; do == "fix" || do == "update" || do == "restart"; {
-		s.waited = true // each step here waits for CI: CI that runs on after it is not waited for again
+		s.waited = true // each step here waits for CI: a -t 0 sweep does not wait for it again
 		switch {
 		case do == "restart":
 			restarted = true
@@ -1267,9 +1268,9 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 	case sweepWait:
 		// GitHub may not yet say whether it conflicts while CI runs (onUnknown)
 		switch w, _, _ := waitsOn(p, threads, bench); {
-		case w != onRunning && w != onUnknown:
+		case w != onRunning && w != onUnknown || s.T != 0:
 		case s.waited:
-			return said("skipped", "skipped: CI is still running after the wait: gh pr checks "+n)
+			return said("skipped", "skipped: CI is still running, and a sweep of -t 0 waits no longer: gh pr checks "+n)
 		case s.ciLater:
 			return said(ciPutOff, why)
 		}
@@ -1684,9 +1685,12 @@ func watchChecks(ctx context.Context, n string) (none bool) {
 
 // ciLimit is how long the sweep waits for a PR's CI: up to --replay and what
 // -t has left. A sweep of -t 0 has no time left to keep, so it waits up to
-// --replay.
+// --replay, and once its one wait for its PRs' CI has begun, to that wait's end.
 func (s Sweep) ciLimit() time.Duration {
 	if s.T == 0 {
+		if !s.ciEnd.IsZero() {
+			return min(s.Replay, time.Until(s.ciEnd))
+		}
 		return s.Replay
 	}
 	return min(s.Replay, time.Until(s.end))

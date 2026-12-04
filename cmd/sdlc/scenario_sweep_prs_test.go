@@ -566,7 +566,7 @@ func TestScenarioSweepRestartsStuckCI(t *testing.T) {
 			w.env = append(w.env, "SDLC_CHECKS_WAIT="+c.wait)
 			// a sweep of -t 0 waits --replay for CI that runs (sdlc-5rqp)
 			got, err := w.sdlc("", "sweep", "-t", "0", "--replay", "1s")
-			want := "#5 feat: x: waiting for its CI, limit 1s\n#5 feat: x: skipped: CI is still running after the wait: gh pr checks 5\n"
+			want := "#5 feat: x: waiting for its CI, limit 1s\n#5 feat: x: skipped: CI is still running, and a sweep of -t 0 waits no longer: gh pr checks 5\n"
 			switch {
 			case c.restarts:
 				want = "#5 feat: x: " + ciStuck + "\n#5 feat: x: merged\n"
@@ -1268,7 +1268,7 @@ func TestScenarioSweepZeroWaitsForCI(t *testing.T) {
 	running := `[{"name":"check","status":"IN_PROGRESS","conclusion":"","startedAt":"` + time.Now().UTC().Format(time.RFC3339) + `"}]`
 	passes := `cp "$WORLD/gh/pr-view-5.green" "$WORLD/gh/pr-view-5"; echo '[{"name":"check","bucket":"pass"}]'`
 	pending := `echo '[{"name":"check","bucket":"pending"}]'`
-	skipped5 := "#5 feat: x: skipped: CI is still running after the wait: gh pr checks 5\n"
+	skipped5 := "#5 feat: x: skipped: CI is still running, and a sweep of -t 0 waits no longer: gh pr checks 5\n"
 	for name, c := range map[string]struct {
 		checks, replay, want   string
 		unknown, seven, behind bool
@@ -1278,7 +1278,7 @@ func TestScenarioSweepZeroWaitsForCI(t *testing.T) {
 		// GitHub has not said whether it conflicts while its CI runs
 		"its mergeability is unknown": {checks: passes, replay: "1h", unknown: true, want: "#5 feat: x: waiting for its CI, limit 1h0m0s\n#5 feat: x: merged\n"},
 		// a second running PR shares the one wait, not a wait of its own
-		"two PRs' CI runs on": {checks: pending, replay: "1s", seven: true, want: "#5 feat: x: waiting for its CI, limit 1s\n" + skipped5 + "#7 feat: x: skipped: CI is still running after the wait: gh pr checks 7\n"},
+		"two PRs' CI runs on": {checks: pending, replay: "1s", seven: true, want: "#5 feat: x: waiting for its CI, limit 1s\n" + skipped5 + "#7 feat: x: skipped: CI is still running, and a sweep of -t 0 waits no longer: gh pr checks 7\n"},
 		"its update waited":   {checks: pending, replay: "1s", behind: true, want: "#5 feat: x: bringing it up to main and waiting for its CI\n" + skipped5},
 	} {
 		t.Run(name, func(t *testing.T) {
