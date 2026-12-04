@@ -10,7 +10,8 @@ import (
 
 // The nightly health run, in each repo --tournaments names, reports each
 // review escape since its last read with who reviewed the escaped PR (not
-// #2, which no one reviewed), bd lint's findings on open epics, a bead
+// #2, which no one reviewed, nor #4, whose fix a model judges a reviewer
+// could not have seen in its diff: it sets that one aside, sdlc-cfuf), bd lint's findings on open epics, a bead
 // deferred with no date or owner, an epic whose beads do not add up to its
 // goal or that no longer serves the North Star (judged against the North
 // Star's own text), and mnemd lint's findings on
@@ -20,24 +21,31 @@ import (
 // escape twice (sdlc-tj6p).
 func TestScenarioHealthNightlyChecks(t *testing.T) {
 	w := newWorld(t)
-	for _, c := range []struct{ subject, a, b string }{{"feat: a (#1)", "1", ""}, {"feat: b (#2)", "1", "1"}, {"fix: a (#3)", "2", "2"}} {
-		w.write("work/a.go", "package main\n\nfunc A() int {\n\treturn "+c.a+"\n}\n")
-		if c.b != "" {
-			w.write("work/b.go", "package main\n\nfunc B() int {\n\treturn "+c.b+"\n}\n")
-		}
+	for _, c := range []struct{ subject, file, name, v string }{
+		{"feat: a (#1)", "a", "A", "1"}, {"feat: b (#2)", "b", "B", "1"}, {"fix: a (#3)", "a", "A", "2"}, {"fix: b (#3)", "b", "B", "2"},
+		{"feat: c (#4)", "c", "C", "1"}, {"fix: c (#5)", "c", "C", "2"},
+	} {
+		w.write("work/"+c.file+".go", "package main\n\nfunc "+c.name+"() int {\n\treturn "+c.v+"\n}\n")
 		w.git("add", "-A")
+		if c.subject == "fix: a (#3)" { // #3 fixes a and b in one commit
+			continue
+		}
 		w.git("commit", "-q", "-m", c.subject)
 	}
 	w.git("push", "-q", "origin", "main")
 	ago := func(h int) string { return time.Now().UTC().Add(-time.Duration(h) * time.Hour).Format(time.RFC3339) }
-	w.write("gh/pr-list-merged", `[{"number":3,"title":"fix: a","mergedAt":"`+ago(1)+`"},
+	w.write("gh/pr-list-merged", `[{"number":5,"title":"fix: c","body":"a setting changed after #4 merged","mergedAt":"`+ago(1)+`"},
+{"number":4,"title":"feat: c","mergedAt":"`+ago(2)+`","reviews":[{"author":{"login":"cubic-dev-ai"},"body":"ok"}]},
+{"number":3,"title":"fix: a","mergedAt":"`+ago(1)+`"},
 {"number":2,"title":"feat: b","mergedAt":"`+ago(2)+`"},
 {"number":1,"title":"feat: a","mergedAt":"`+ago(3)+`","reviews":[{"author":{"login":"cubic-dev-ai"},"body":"ok"}]}]`)
 	epic, _ := w.epic()
 	iced := w.bd("create", "Ice it", "--parent", epic, "-t", "task", "--acceptance", "x", "--silent")
 	w.bd("defer", iced)
 	w.script("claude", noPlugins+`p=$(cat); case "$p" in *"You check epics"*"the work ships"*)
-printf '%s\n' '{"type":"result","total_cost_usd":0.03,"result":"[{\"epic\":\"`+epic+`\",\"adds_up\":false,\"why\":\"no bead ships it\",\"serves\":false,\"serves_why\":\"it moves no measure\"}]"}';; esac`)
+printf '%s\n' '{"type":"result","total_cost_usd":0.03,"result":"[{\"epic\":\"`+epic+`\",\"adds_up\":false,\"why\":\"no bead ships it\",\"serves\":false,\"serves_why\":\"it moves no measure\"}]"}';;
+*"You judge review escapes"*"a setting changed after #4 merged"*"+	return 2"*)
+printf '%s\n' '{"type":"result","total_cost_usd":0.02,"result":"[{\"fix\":3,\"pr\":1,\"seen\":true,\"why\":\"\"},{\"fix\":5,\"pr\":4,\"seen\":false,\"why\":\"a setting outside the repo changed\"}]"}';; esac`)
 	w.write("vault/.mnemd/.keep", "")
 	w.write("vault-lint", "ab12\tpeople/x.md\tmissing-field\tno kind\n")
 
@@ -74,6 +82,9 @@ exec `+bdPath+` "$@"`)
 	if strings.Contains(out, "blames #2") {
 		t.Errorf("an escape no one reviewed was listed:\n%s", out)
 	}
+	if strings.Contains(out, "fix #5 blames #4") || !strings.Contains(out, "set aside as not in its diff: #5 on #4, a setting outside the repo changed") {
+		t.Errorf("an escape no reviewer could have seen in the diff was listed, or not set aside:\n%s", out)
+	}
 	if log, _ := os.ReadFile(w.dir + "/state/sdlc/health/log.tsv"); !strings.Contains(string(log), "nightly: review escapes: fix #3 blames #1") {
 		t.Errorf("the health log holds no nightly escape line:\n%s", log)
 	}
@@ -82,6 +93,9 @@ exec `+bdPath+` "$@"`)
 		if !strings.Contains(filed, want) {
 			t.Errorf("no bead %q filed:\n%s", want, filed)
 		}
+	}
+	if strings.Contains(filed, "blames #4") {
+		t.Errorf("a bead was filed for an escape set aside:\n%s", filed)
 	}
 	out = night()
 	if strings.Contains(out, "filed under") || strings.Contains(out, "blames #1") {
