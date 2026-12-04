@@ -985,19 +985,34 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	if fail != "" {
 		return fail + seen, 0, false
 	}
-	prs, _ := openPRs(ctx)
+	prs, note := openPRs(ctx)
 	if p := prFor(prs, b.ID); p != nil {
 		return fmt.Sprintf("shipped as #%d", p.Number) + took, p.Number, true
 	}
 	// shipped from another repo, the PR is that repo's to review and merge
-	elsewhere, _ := elsewherePRs(ctx)
+	elsewhere, err := elsewherePRs(ctx)
 	if p := prFor(elsewhere, b.ID); p != nil {
 		return "shipped as " + p.ref() + took, 0, true
 	}
 	if p != nil { // open on GitHub, though the list of open PRs missed it
 		return "shipped as " + p.ref() + took, p.Number, true
 	}
-	return "no PR opened, see " + sweepLog(b.ID) + seen + took, 0, false
+	// a read that failed may have missed the PR: say so, not that none
+	// opened, so no one takes a timeout for a builder that shipped nothing
+	// (sdlc-vzfy)
+	var unreads []string
+	for _, u := range []string{unread, note} {
+		if u != "" {
+			unreads = append(unreads, u)
+		}
+	}
+	if err != nil {
+		unreads = append(unreads, err.Error())
+	}
+	if len(unreads) > 0 {
+		return "not known if a PR opened: " + strings.Join(unreads, "; ") + "; see " + sweepLog(b.ID) + took, 0, false
+	}
+	return "no PR opened, see " + sweepLog(b.ID) + took, 0, false
 }
 
 // checked runs a checker on epic e in dir and says what it decided, read back
