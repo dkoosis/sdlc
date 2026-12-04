@@ -167,13 +167,17 @@ func beadPR(ctx context.Context, b bead, since time.Time) (p *pr, unread string)
 	defer cancel()
 	reads := [][]string{{"--head", branchName(b)}, {"--search", `"` + b.ID + `"`}}
 	found := make([]pr, 0, len(reads))
+	var whys []string // each read's failure, once
 	for _, by := range reads {
 		var prs []pr
 		args := append(append([]string{"pr", "list", "--state", "all"}, by...), "--json", "number,state,mergedAt,title,headRefName,body,url")
-		if err := ghJSON(gh, &prs, args...); err != nil {
-			unread = "its PR on GitHub not read: " + why(gh, err)
+		if err := ghJSON(gh, &prs, args...); err != nil && !slices.Contains(whys, why(gh, err)) {
+			whys = append(whys, why(gh, err))
 		}
 		found = append(found, prs...)
+	}
+	if len(whys) > 0 {
+		unread = "its PR on GitHub not read: " + strings.Join(whys, "; ")
 	}
 	for i := range found {
 		switch q := &found[i]; {

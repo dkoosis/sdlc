@@ -1209,10 +1209,11 @@ func TestScenarioSweepSeesPRMergedOutside(t *testing.T) {
 		return fmt.Sprintf(`{"number":%d,"state":"MERGED","mergedAt":"%s","headRefName":"%s-it","title":"feat: x","body":"Closes: %s\n"}`, n, at, bead, bead)
 	}
 	for name, tt := range map[string]struct{ earlier, ends, want string }{
-		"stopped":          {"", "exec sleep 1000", "merged as #747; its builder stopped at the time limit"},
-		"ended":            {"", "exit 0", "merged as #747"},
-		"an earlier merge": {"2020-01-02T03:04:05Z", "exit 0", "shipped as #8"},
-		"GitHub unread":    {"", `echo '[]' > "$WORLD/gh/pr-list-all"; touch "$WORLD/gh/open-list-fails"; exit 0`, "not known if a PR opened: GitHub unavailable: HTTP 502"},
+		"stopped":           {"", "exec sleep 1000", "merged as #747; its builder stopped at the time limit"},
+		"ended":             {"", "exit 0", "merged as #747"},
+		"an earlier merge":  {"2020-01-02T03:04:05Z", "exit 0", "shipped as #8"},
+		"GitHub unread":     {"", `echo '[]' > "$WORLD/gh/pr-list-all"; touch "$WORLD/gh/open-list-fails"; exit 0`, "not known if a PR opened: GitHub unavailable: HTTP 502"},
+		"both lookups fail": {"", `touch "$WORLD/gh/lookups-fail"; exit 0`, "not known if a PR opened: its PR on GitHub not read: HTTP 502; HTTP 504;"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -1226,7 +1227,9 @@ func TestScenarioSweepSeesPRMergedOutside(t *testing.T) {
 			}
 			w.script("claude", noPlugins+"git switch -q -c "+bead+"-it\ngit commit -q --allow-empty -m built\n"+ship+"\n"+tt.ends)
 			// the list of open PRs fails once the builder has ended, as a read past its 3s does
+			// and the two lookups of the bead's PR fail each its own way
 			w.script("gh", `[ -e "$WORLD/gh/open-list-fails" ] && case "$*" in "pr list --state open"*) echo 'HTTP 502' >&2; exit 1;; esac
+[ -e "$WORLD/gh/lookups-fail" ] && case "$*" in "pr list --state all --head"*) echo 'HTTP 502' >&2; exit 1;; "pr list --state all --search"*) echo 'HTTP 504' >&2; exit 1;; esac
 `+fakes["gh"])
 			got, err := w.sdlc("", "sweep", "--minutes", "0.01")
 			if err != nil || !strings.Contains(got, bead+" Build it: opus: "+tt.want) || strings.Contains(got, "kept on") || strings.Contains(got, "no PR opened") {
