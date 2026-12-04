@@ -384,6 +384,22 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			fail(err)
 		}
 	}
+	// timesUp has the PRs it shipped wait for their CI, up to --replay, and
+	// merge, then ends the sweep (sdlc-btnl)
+	timesUp := func() error {
+		open := map[int]bool{}
+		for n := range shipped {
+			if rounds[n] < fixRounds {
+				open[n] = true
+			}
+		}
+		if len(open) > 0 {
+			if err := s.sweepPRs(ctx, out, open, rounds); err != nil {
+				return err
+			}
+		}
+		return s.stop(out, "", "time's up")
+	}
 	waitedRun := 0                                              // the newer run on main the sweep said it waits for
 	for rest := time.Until(s.end); ; rest = time.Until(s.end) { // the PR pass used some
 		if halt != nil || rest <= 0 || len(building) >= most {
@@ -496,6 +512,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 				}
 				s.status.done(d)
 			}
+			if s.T > 0 && s.late() { // its time ran out while it read them
+				return timesUp()
+			}
 			if s.ID != "" && len(stuck) > 0 {
 				return s.stop(out, "", "no bead left to build: "+strings.Join(stuck, "; "))
 			}
@@ -562,20 +581,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		return halt()
 	}
 	if s.T > 0 {
-		// the PRs it shipped wait for their CI, up to --replay, and merge
-		// before it ends (sdlc-btnl)
-		open := map[int]bool{}
-		for n := range shipped {
-			if rounds[n] < fixRounds {
-				open[n] = true
-			}
-		}
-		if len(open) > 0 {
-			if err := s.sweepPRs(ctx, out, open, rounds); err != nil {
-				return err
-			}
-		}
-		return s.stop(out, "", "time's up")
+		return timesUp()
 	}
 	return nil
 }
