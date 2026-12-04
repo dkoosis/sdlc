@@ -1261,15 +1261,17 @@ func TestScenarioSweepRerunsStalledRun(t *testing.T) {
 // A sweep of -t 0 merged nothing whose CI still ran: it said 'waiting: CI is
 // running' and exited, so Claude watched each PR's checks and swept again
 // (sdlc-5rqp). It now gives every other PR its step first, then waits, up to
-// --replay, for the CI of each PR it passed over and gives it its step; one
+// --replay in all, for the CI of the PRs it passed over and gives each its step; one
 // whose CI outlasts --replay it says it skipped.
 func TestScenarioSweepZeroWaitsForCI(t *testing.T) {
 	running := `[{"name":"check","status":"IN_PROGRESS","conclusion":"","startedAt":"` + time.Now().UTC().Format(time.RFC3339) + `"}]`
 	for name, c := range map[string]struct {
 		checks, replay, want string
+		seven                bool
 	}{
-		"its CI passes":  {`cp "$WORLD/gh/pr-view-5.green" "$WORLD/gh/pr-view-5"; echo '[{"name":"check","bucket":"pass"}]'`, "1h", "#5 feat: x: waiting for its CI, limit 1h0m0s\n#5 feat: x: merged\n"},
-		"its CI runs on": {`echo '[{"name":"check","bucket":"pending"}]'`, "1s", "#5 feat: x: waiting for its CI, limit 1s\n#5 feat: x: skipped: CI is still running after the wait: gh pr checks 5\n"},
+		"its CI passes":       {`cp "$WORLD/gh/pr-view-5.green" "$WORLD/gh/pr-view-5"; echo '[{"name":"check","bucket":"pass"}]'`, "1h", "#5 feat: x: waiting for its CI, limit 1h0m0s\n#5 feat: x: merged\n", false},
+		"its CI runs on":      {`echo '[{"name":"check","bucket":"pending"}]'`, "1s", "#5 feat: x: waiting for its CI, limit 1s\n#5 feat: x: skipped: CI is still running after the wait: gh pr checks 5\n", false},
+		"two PRs' CI runs on": {`echo '[{"name":"check","bucket":"pending"}]'`, "1s", "#5 feat: x: waiting for its CI, limit 1s\n#5 feat: x: skipped: CI is still running after the wait: gh pr checks 5\n#7 feat: x: skipped: CI is still running after the wait: gh pr checks 7\n", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -1279,6 +1281,10 @@ func TestScenarioSweepZeroWaitsForCI(t *testing.T) {
 			w.write("gh/pr-view-5", strings.Replace(pull(5, ""), green, running, 1))
 			w.write("gh/pr-view-5.green", pull(5, ""))
 			w.write("gh/pr-view-6", pull(6, ""))
+			if c.seven { // a second running PR shares the one wait, not a wait of its own
+				w.write("gh/pr-list-open", `[{"number":5,"isDraft":false},{"number":6,"isDraft":false},{"number":7,"isDraft":false}]`)
+				w.write("gh/pr-view-7", strings.Replace(pull(7, ""), green, running, 1))
+			}
 			w.script("gh", strings.Replace(fakes["gh"], `"pr comment")`, `"pr checks") `+c.checks+`; exit 0;;
 "pr comment")`, 1))
 			got, err := w.sdlc("", "sweep", "-t", "0", "--replay", c.replay)

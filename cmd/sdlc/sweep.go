@@ -170,9 +170,9 @@ func holdSweep(ctx context.Context) (*os.File, error) {
 // sweepPRs gives each open PR, oldest first, drafts skipped, its step; with
 // only, just the PRs it names. rounds counts each PR's rounds of fixes
 // across the sweep. A merge that installs a newer sdlc hands the sweep to
-// it before the next PR (handOn). A sweep of -t 0 waits, up to --replay, for
-// the CI of each PR whose CI runs once every other PR has had its step, and
-// gives it its step; one whose CI still runs it says it skipped.
+// it before the next PR (handOn). A sweep of -t 0 waits, up to --replay in
+// all, for the CI of each PR whose CI runs once every other PR has had its
+// step, and gives it its step; one whose CI still runs it says it skipped.
 func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, rounds map[int]int) error {
 	nums, err := sweepable(ctx)
 	if err != nil {
@@ -216,16 +216,23 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 			return err
 		}
 	}
+	// the PRs share one wait of --replay, so a sweep with many does not
+	// wait --replay for each in turn
+	deadline := time.Now().Add(s.ciLimit())
 	for _, d := range ciLater {
 		if err := s.handOn(); err != nil {
 			return err
 		}
 		sw := s
 		sw.waited = true
-		if err := write(out, fmt.Sprintf("#%d %s: waiting for its CI, limit %s\n", d.PR, d.Title, limitText(s.ciLimit()))); err != nil {
-			return err
+		if limit := time.Until(deadline); limit > 0 {
+			if err := write(out, fmt.Sprintf("#%d %s: waiting for its CI, limit %s\n", d.PR, d.Title, limitText(limit.Round(time.Second)))); err != nil {
+				return err
+			}
+			wctx, cancel := context.WithTimeout(ctx, limit)
+			watchChecks(wctx, d.ID)
+			cancel()
 		}
-		s.watchCI(ctx, d.ID)
 		line, d := sw.sweepPR(ctx, out, d.ID, bench, rounds)
 		if err := s.sweptPR(out, line, d); err != nil {
 			return err
