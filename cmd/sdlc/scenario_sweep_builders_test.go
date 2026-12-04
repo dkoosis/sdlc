@@ -167,7 +167,7 @@ func TestScenarioSweepBuilderLeavesChanges(t *testing.T) {
 	}
 	// its own line says it stopped while the clean one still builds, so the
 	// sweep's watch stops naming it (sdlc-oe6u)
-	stopped := ids[0] + " Dirty: stopped, the builder left uncommitted changes; the sweep ends when the other builders do\n"
+	stopped := ids[0] + " Dirty: stopped, the builder left uncommitted changes; the sweep starts no more builders\n"
 	if i, j := strings.Index(got, stopped), strings.Index(got, ids[1]+" Clean: opus: no PR opened"); i < 0 || j < i {
 		t.Errorf("the dirty builder's stop is not its own line before the clean builder ends:\n%s", got)
 	}
@@ -413,5 +413,141 @@ exit 1`)
 	}
 	if b[0].Status != statusInProgress || !strings.HasPrefix(b[0].Assignee, "sweep-") {
 		t.Errorf("the bead whose PR is open is %s, held by %q; want in_progress, held by the sweep", b[0].Status, b[0].Assignee)
+	}
+}
+
+// A builder that ends while the sweep answers another builder's PR is no
+// longer named as building: its line prints when it ends, and sdlc status
+// drops it, though the sweep is still in that PR's fix (sdlc-ixe3). Ship
+// ships #8 with a finding; Slow ends only once #8's fix has started, and
+// the fix waits up to 10s for sdlc status to stop naming Slow. When Slow
+// leaves changes, its stop line prints then, and Later, ready in a third
+// epic, is not started once the fix ends.
+func TestScenarioSweepBuilderEndsDuringAnotherPR(t *testing.T) {
+	for name, dirty := range map[string]bool{"clean": false, "left changes": true} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			ids := w.epics([]string{"Ship", "Slow", "Later"}, 1, 1, 1)
+			ship, slow, later := ids[0], ids[1], ids[2]
+			if dirty {
+				w.write("dirty", "")
+			}
+			w.write("gh/pr-list-open", `[]`)
+			w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+ship+`-ship"}]`)
+			w.write("gh/pr-view-built", strings.Replace(pull(8, ""), `"feat"`, `"`+ship+`-ship"`, 1))
+			w.write("gh/threads-built", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
+			w.script("claude", noPlugins+`p=$(cat)
+case "$p" in
+*/sdlc:findings*) touch "$WORLD/fixing"
+  i=0; while [ $i -lt 100 ]; do "`+sdlcBin+`" status > "$WORLD/status-in-fix" 2>&1; grep -q "building `+slow+`" "$WORLD/status-in-fix" || break; sleep 0.1; i=$((i+1)); done
+  echo '{}' > "$WORLD/gh/threads";;
+*Ship*) git switch -q -c `+ship+`-ship
+  git commit -q --allow-empty -m built
+  git push -q -u origin `+ship+`-ship
+  cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8 && cp threads-built threads;;
+*Slow*) i=0; while [ ! -e "$WORLD/fixing" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done
+  [ -e "$WORLD/dirty" ] && echo x >> main.go;;
+esac
+`)
+			got, err := w.sdlc("", "sweep", "--builders", "2")
+			if err != nil && !dirty {
+				t.Fatalf("%v\n%s", err, got)
+			}
+			said := slow + " Slow: opus: "
+			if dirty {
+				said = slow + " Slow: stopped, the builder left uncommitted changes"
+			}
+			ended, merged := strings.Index(got, said), strings.Index(got, "#8 feat: x: merged")
+			if ended < 0 || merged < 0 || ended > merged {
+				t.Errorf("Slow's end line did not print before #8's fix ended:\n%s", got)
+			}
+			st, _ := os.ReadFile(w.dir + "/status-in-fix")
+			if strings.Contains(string(st), "building "+slow) {
+				t.Errorf("sdlc status still names Slow as building during #8's fix:\n%s", st)
+			}
+			if dirty && strings.Contains(got, later+" Later: building") {
+				t.Errorf("a builder started after Slow left changes:\n%s", got)
+			}
+		})
+	}
+}
+
+// Two builders that both leave changes each say so once, and the sweep's
+// stop names the first: the second gets no line of its own again (#863).
+func TestScenarioSweepTwoBuildersLeaveChanges(t *testing.T) {
+	w := newWorld(t)
+	ids := w.epics([]string{"Dirty", "Dirty too"}, 1, 1)
+	w.write("want", "2")
+	w.script("claude", sideBySide())
+	got, err := w.sdlc("", "sweep", "--builders", "2")
+	if err != nil || !strings.HasSuffix(got, "; stopped: the builder left uncommitted changes") {
+		t.Fatalf("the sweep did not stop on the builders' changes: %v\n%s", err, got)
+	}
+	for _, id := range ids {
+		n := 0
+		for l := range strings.SplitSeq(got, "\n") {
+			if strings.HasPrefix(l, id+" ") && strings.Contains(l, "left uncommitted changes") {
+				n++
+			}
+		}
+		if n < 1 || n > 2 {
+			t.Errorf("%s has %d stop lines, want its own and at most the sweep's stop:\n%s", id, n, got)
+		}
+	}
+	if n := strings.Count(got, "left uncommitted changes"); n != 3 {
+		t.Errorf("%d lines say a builder left changes, want each builder's and the sweep's stop:\n%s", n, got)
+	}
+}
+
+// A builder that leaves changes while the loop picks the next bead stops
+// that bead from starting: the loop checks again before it claims (#863).
+// bd ready, the pick's read, waits for Slow to end dirty before it answers.
+func TestScenarioSweepBuilderEndsDuringPick(t *testing.T) {
+	w := newWorld(t)
+	ids := w.epics([]string{"Slow", "Later"}, 1, 1)
+	realBd, err := exec.LookPath("bd")
+	must(t, err)
+	w.script("bd", `if [ "$1" = ready ] && [ -e "$WORLD/started" ] && [ ! -e "$WORLD/go" ]; then touch "$WORLD/go"
+  i=0; while [ ! -e "$WORLD/done" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done; sleep 1; fi
+exec `+realBd+` "$@"`)
+	w.script("claude", noPlugins+`p=$(cat)
+case "$p" in *Slow*) touch "$WORLD/started"
+  i=0; while [ ! -e "$WORLD/go" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done
+  echo x >> main.go; touch "$WORLD/done";;
+esac
+`)
+	got, _ := w.sdlc("", "sweep", "--builders", "2")
+	if !strings.Contains(got, ids[0]+" Slow: stopped, the builder left uncommitted changes") {
+		t.Fatalf("Slow did not stop on its changes:\n%s", got)
+	}
+	if strings.Contains(got, ids[1]+" Later: building") {
+		t.Errorf("Later started after Slow left changes:\n%s", got)
+	}
+}
+
+// A builder that leaves changes while the loop claims the next bead says
+// so only once that bead has started, so no builder starts after its line
+// says none will (#863). bd's claim waits for Slow to end dirty.
+func TestScenarioSweepBuilderEndsDuringClaim(t *testing.T) {
+	w := newWorld(t)
+	ids := w.epics([]string{"Slow", "Later"}, 1, 1)
+	realBd, err := exec.LookPath("bd")
+	must(t, err)
+	w.script("bd", `if [ "$1" = update ] && [ "$3" = --claim ] && [ -e "$WORLD/started" ] && [ ! -e "$WORLD/go" ]; then touch "$WORLD/go"
+  i=0; while [ ! -e "$WORLD/done" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done; sleep 1; fi
+exec `+realBd+` "$@"`)
+	w.script("claude", noPlugins+`p=$(cat)
+case "$p" in *Slow*) touch "$WORLD/started"
+  i=0; while [ ! -e "$WORLD/go" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done
+  echo x >> main.go; touch "$WORLD/done";;
+esac
+`)
+	got, _ := w.sdlc("", "sweep", "--builders", "2")
+	stop := strings.Index(got, ids[0]+" Slow: stopped, the builder left uncommitted changes; the sweep starts no more builders")
+	if stop < 0 {
+		t.Fatalf("Slow did not stop on its changes:\n%s", got)
+	}
+	if later := strings.Index(got, ids[1]+" Later: building"); later > stop {
+		t.Errorf("Later started after Slow's line said no more builders start:\n%s", got)
 	}
 }

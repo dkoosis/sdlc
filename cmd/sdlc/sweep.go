@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -65,6 +66,9 @@ type Sweep struct {
 	busy     bool      // builders still run: a newer sdlc waits to take over (handOn)
 	triage   bool      // a triage run's builder (builder)
 	noWait   bool      // a PR pass's first round: a fix with no slot free is put off, not waited for
+	ciLater  bool      // a -t 0 PR pass's first round: a PR whose CI runs is put off, and its CI waited for (sdlc-5rqp)
+	waited   bool      // a -t 0 sweep's wait for this PR's CI is over: one whose CI still runs is skipped
+	ciEnd    time.Time // when a -t 0 sweep's one wait for its PRs' CI ends; zero, not yet begun
 	vault    string    // where the project's terms are read (--vault)
 	end      time.Time // when it stops starting beads
 	full     float64   // the longest this sweep can give a builder; build gives less near end
@@ -168,7 +172,9 @@ func holdSweep(ctx context.Context) (*os.File, error) {
 // sweepPRs gives each open PR, oldest first, drafts skipped, its step; with
 // only, just the PRs it names. rounds counts each PR's rounds of fixes
 // across the sweep. A merge that installs a newer sdlc hands the sweep to
-// it before the next PR (handOn).
+// it before the next PR (handOn). A sweep of -t 0 waits, up to --replay in
+// all, for the CI of each PR whose CI runs once every other PR has had its
+// step, and gives it its step; one whose CI still runs it says it skipped.
 func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, rounds map[int]int) error {
 	nums, err := sweepable(ctx)
 	if err != nil {
@@ -178,8 +184,11 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 	bench := benched(time.Now())
 	// a fix with no builder slot free waits for one only once every other
 	// PR has had its step, so one busy machine holds up no merge (sdlc-vcgj)
-	first, later := s, []int{}
+	first, later, ciLater := s, []int{}, []item{}
 	first.noWait = true
+	// a sweep of -t 0 builds nothing, so it has no later pass to merge a PR
+	// whose CI still runs: it waits for that CI once the others are seen to
+	first.ciLater = s.T == 0
 	for _, n := range nums {
 		if only != nil && !only[n] {
 			continue
@@ -188,8 +197,12 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 			return err
 		}
 		line, d := first.sweepPR(ctx, out, strconv.Itoa(n), bench, rounds)
-		if d.Outcome == putOff {
+		switch d.Outcome {
+		case putOff:
 			later = append(later, n)
+			continue
+		case ciPutOff:
+			ciLater = append(ciLater, d)
 			continue
 		}
 		if err := s.sweptPR(out, line, d); err != nil {
@@ -205,12 +218,41 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 			return err
 		}
 	}
+	// the PRs share one wait of --replay, so a sweep with many does not
+	// wait --replay for each in turn
+	deadline := time.Now().Add(s.ciLimit())
+	for _, d := range ciLater {
+		if err := s.handOn(); err != nil {
+			return err
+		}
+		sw := s
+		sw.waited, sw.ciEnd = true, deadline // a later step's own wait, as an update's, keeps to it
+		if limit := time.Until(deadline); limit > 0 {
+			if err := write(out, fmt.Sprintf("#%d %s: waiting for its CI, limit %s\n", d.PR, d.Title, limitText(limit.Round(time.Second)))); err != nil {
+				return err
+			}
+			wctx, cancel := context.WithTimeout(ctx, limit)
+			watchChecks(wctx, d.ID)
+			cancel()
+			if err := ctx.Err(); err != nil { // the sweep was stopped mid-wait
+				return err
+			}
+		}
+		line, d := sw.sweepPR(ctx, out, d.ID, bench, rounds)
+		if err := s.sweptPR(out, line, d); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
 // putOff is the outcome of a PR whose fix found no builder slot free in a
 // PR pass's first round; it is not printed, and the pass comes back to it.
 const putOff = "put off"
+
+// ciPutOff is the outcome of a PR whose CI runs in a -t 0 sweep's first
+// round; it is not printed, and the sweep waits for that CI and comes back.
+const ciPutOff = "CI put off"
 
 // sweptPR prints a PR's line and records it; errLeft once its builder left
 // changes.
@@ -320,20 +362,24 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		}
 	}
 	left := false // a builder left changes: that stop names it, over any other
+	// a builder's goroutine sets leftEnded as it ends with changes left, so the
+	// loop starts no builder while its result waits to be taken
+	var leftEnded atomic.Bool
+	// starting is held from the loop's last look at leftEnded until its
+	// builder runs, and a dirty builder takes it before it sets leftEnded:
+	// a builder that ends dirty mid-start says so once that start is done,
+	// so no builder starts after its line says none will
+	var starting sync.Mutex
 	end := func(r builderEnd) {
 		delete(building, r.b.ID)
 		sw := s
 		sw.busy = len(building) > 0
 		dirty, err := sw.ended(ctx, out, r, tried, shipped, rounds)
 		switch {
-		case dirty != "" && left: // the stop names the first
-			_ = write(out, dirty+"; "+errLeft.Error()+"\n")
+		case dirty != "" && left: // the stop names the first; its goroutine printed this one's
 		case dirty != "":
 			halt = func() error { return s.stop(out, dirty+"; ", "stopped: "+errLeft.Error()) }
 			left = true
-			if len(building) > 0 { // its own line, so the watch stops naming it while the others finish (sdlc-oe6u)
-				_ = write(out, r.b.ID+" "+r.b.Title+": stopped, "+errLeft.Error()+"; the sweep ends when the other builders do\n")
-			}
 		case err != nil:
 			fail(err)
 		}
@@ -378,7 +424,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 	}
 	waitedRun := 0                                              // the newer run on main the sweep said it waits for
 	for rest := time.Until(s.end); ; rest = time.Until(s.end) { // the PR pass used some
-		if halt != nil || rest <= 0 || len(building) >= most {
+		if halt != nil || leftEnded.Load() || rest <= 0 || len(building) >= most {
 			if len(building) == 0 {
 				break
 			}
@@ -451,7 +497,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			}
 			s.status.done(item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: "triaged", Why: said})
 			if settled {
-				delete(tried, b.ID) // built again, from its branch
+				s.status.set(func() { delete(tried, b.ID) }) // built again, from its branch
 			}
 			continue
 		}
@@ -505,11 +551,18 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			noSlot(err)
 			continue
 		}
-		tried[b.ID] = true
+		starting.Lock()
+		if leftEnded.Load() { // a builder ended dirty during the checks above
+			starting.Unlock()
+			_ = slot.Close()
+			continue
+		}
+		s.status.set(func() { tried[b.ID] = true })
 		// it claims the bead before it makes the worktree, so a second sweep
 		// that picked it too passes it over (bd refuses its claim)
 		if b.Type != typeEpic {
 			if err := claim(ctx, b); err != nil {
+				starting.Unlock()
 				_ = slot.Close()
 				d := item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: "left", Why: "not claimed: " + err.Error()}
 				if err := write(out, b.ID+" "+b.Title+": skipped, "+d.Why+"\n"); err != nil {
@@ -525,6 +578,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			doing, name = "checking", b.ID+"-check"
 		}
 		if err := write(out, b.ID+" "+b.Title+": "+doing+"\n"); err != nil {
+			starting.Unlock()
 			_ = slot.Close()
 			fail(err)
 			continue
@@ -535,8 +589,11 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		// config to add one; the builder runs beside the others
 		held, dir, err := s.workIn(ctx, name, b)
 		if err != nil {
+			starting.Unlock()
 			_ = slot.Close()
-			end(builderEnd{b: b, said: "not built: " + err.Error()})
+			r := builderEnd{b: b, said: "not built: " + err.Error()}
+			r.err = write(out, s.endLine(r)+"\n")
+			end(r)
 			continue
 		}
 		sw := s
@@ -544,11 +601,27 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		go func() {
 			defer func() { _ = held.Close() }()
 			r := sw.runOne(ctx, out, b, dir)
+			// it says it ended now, not once the loop takes r: the loop may
+			// be on another builder's PR for as long as that PR's fix runs
+			// (sdlc-ixe3)
+			// one that left changes has its own line too, so the watch stops
+			// naming it while the others finish (sdlc-oe6u); its full line
+			// is the sweep's last
+			line := sw.endLine(r)
+			if r.left {
+				starting.Lock()
+				leftEnded.Store(true)
+				starting.Unlock()
+				line = b.ID + " " + b.Title + ": stopped, " + errLeft.Error() + "; the sweep starts no more builders"
+			}
+			r.err = write(out, line+"\n")
+			sw.status.stopped(b.ID)
 			// its slot frees before it waits to be heard, as its PR's fix
 			// may wait for one
 			_ = slot.Close()
 			ended <- r
 		}()
+		starting.Unlock()
 	}
 	if halt != nil {
 		return halt()
@@ -580,13 +653,20 @@ func (s Sweep) cutShort() bool {
 }
 
 // builderEnd is what came of one builder: what it said, the PR it shipped,
-// whether it did, and whether it left changes in its worktree.
+// whether it did, whether it left changes in its worktree, and whether its
+// line, printed as it ended, failed to write.
 type builderEnd struct {
 	b    bead
 	said string
 	n    int
 	ok   bool
 	left bool
+	err  error
+}
+
+// endLine is the line that says what came of r's builder.
+func (s Sweep) endLine(r builderEnd) string {
+	return r.b.ID + " " + r.b.Title + ": " + s.Builder + ": " + r.said
 }
 
 // workIn holds the lock of b's worktree name, takes b up there and makes
@@ -629,12 +709,13 @@ func (s Sweep) runOne(ctx context.Context, out io.Writer, b bead, dir string) bu
 	return r
 }
 
-// ended takes in what came of one builder: it prints its line, records it,
-// and gives its shipped PRs their step again. When the builder left
-// changes it prints nothing and returns the line, for the sweep's last.
+// ended takes in what came of one builder, whose line its goroutine printed
+// as it ended: it records it and gives its shipped PRs their step again.
+// When the builder left changes no line was printed, and it returns the
+// line, for the sweep's last.
 func (s Sweep) ended(ctx context.Context, out io.Writer, r builderEnd, tried map[string]bool, shipped map[int]bool, rounds map[int]int) (string, error) {
 	b := r.b
-	line := b.ID + " " + b.Title + ": " + s.Builder + ": " + r.said
+	line := s.endLine(r)
 	d := item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: "shipped", PR: r.n}
 	switch {
 	case !r.ok:
@@ -642,15 +723,15 @@ func (s Sweep) ended(ctx context.Context, out io.Writer, r builderEnd, tried map
 	case b.Type == typeEpic:
 		d.Outcome, d.Why = "checked", r.said
 		if strings.Contains(r.said, "gaps filed: ") {
-			delete(tried, b.ID) // checked again once its gaps close (sdlc-8cc3)
+			s.status.set(func() { delete(tried, b.ID) }) // checked again once its gaps close (sdlc-8cc3)
 		}
 	}
 	s.status.built(d)
-	if r.left {
+	if r.left { // its stop holds, though its own line did not write
 		return line, nil
 	}
-	if err := write(out, line+"\n"); err != nil {
-		return "", err
+	if r.err != nil {
+		return "", r.err
 	}
 	if r.n != 0 {
 		shipped[r.n] = true
@@ -944,19 +1025,34 @@ func (s Sweep) built(ctx context.Context, out io.Writer, dir string, b bead) (st
 	if fail != "" {
 		return fail + seen, 0, false
 	}
-	prs, _ := openPRs(ctx)
+	prs, note := openPRs(ctx)
 	if p := prFor(prs, b.ID); p != nil {
 		return fmt.Sprintf("shipped as #%d", p.Number) + took, p.Number, true
 	}
 	// shipped from another repo, the PR is that repo's to review and merge
-	elsewhere, _ := elsewherePRs(ctx)
+	elsewhere, err := elsewherePRs(ctx)
 	if p := prFor(elsewhere, b.ID); p != nil {
 		return "shipped as " + p.ref() + took, 0, true
 	}
 	if p != nil { // open on GitHub, though the list of open PRs missed it
 		return "shipped as " + p.ref() + took, p.Number, true
 	}
-	return "no PR opened, see " + sweepLog(b.ID) + seen + took, 0, false
+	// a read that failed may have missed the PR: say so, not that none
+	// opened, so no one takes a timeout for a builder that shipped nothing
+	// (sdlc-vzfy)
+	var unreads []string
+	for _, u := range []string{unread, note} {
+		if u != "" {
+			unreads = append(unreads, u)
+		}
+	}
+	if err != nil {
+		unreads = append(unreads, err.Error())
+	}
+	if len(unreads) > 0 {
+		return "not known if a PR opened: " + strings.Join(unreads, "; ") + "; see " + sweepLog(b.ID) + took, 0, false
+	}
+	return "no PR opened, see " + sweepLog(b.ID) + took, 0, false
 }
 
 // checked runs a checker on epic e in dir and says what it decided, read back
@@ -1113,6 +1209,7 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 	}
 	stuck()
 	for updated := false; do == "fix" || do == "update" || do == "restart"; {
+		s.waited = true // each step here waits for CI: a -t 0 sweep does not wait for it again
 		switch {
 		case do == "restart":
 			restarted = true
@@ -1167,7 +1264,7 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			if err := write(out, head+"triaged: "+line+"\n"); err != nil || !settled {
 				return said("left", left)
 			}
-			rounds[p.Number]-- // one more round
+			s.status.set(func() { rounds[p.Number]-- }) // one more round
 		default:
 			doing, _ := fixPrompt(p)
 			if fail := s.fix(ctx, out, p, head+doing+"\n"); fail == errLeft.Error() {
@@ -1179,7 +1276,7 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			} else if fail != "" {
 				return said("left", "left for dk: "+fail)
 			}
-			rounds[p.Number]++
+			s.status.set(func() { rounds[p.Number]++ })
 		}
 		if p, threads, err = readPR(ctx, n); err != nil {
 			return said("failed", "not read: "+err.Error())
@@ -1224,6 +1321,14 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		}
 		return said("waiting", "asked "+b.name+": "+p.weight())
 	case sweepWait:
+		// GitHub may not yet say whether it conflicts while CI runs (onUnknown)
+		switch w, _, _ := waitsOn(p, threads, bench); {
+		case w != onRunning && w != onUnknown || s.T != 0:
+		case s.waited:
+			return said("skipped", "skipped: CI is still running, and a sweep of -t 0 waits no longer: gh pr checks "+n)
+		case s.ciLater:
+			return said(ciPutOff, why)
+		}
 		return said("waiting", "waiting: "+why)
 	case ciLeft:
 		return said("left", "left for dk: no CI started on its head, though sdlc closed and reopened it: gh pr checks "+n)
@@ -1635,9 +1740,12 @@ func watchChecks(ctx context.Context, n string) (none bool) {
 
 // ciLimit is how long the sweep waits for a PR's CI: up to --replay and what
 // -t has left. A sweep of -t 0 has no time left to keep, so it waits up to
-// --replay.
+// --replay, and once its one wait for its PRs' CI has begun, to that wait's end.
 func (s Sweep) ciLimit() time.Duration {
 	if s.T == 0 {
+		if !s.ciEnd.IsZero() {
+			return min(s.Replay, time.Until(s.ciEnd))
+		}
 		return s.Replay
 	}
 	return min(s.Replay, time.Until(s.end))
