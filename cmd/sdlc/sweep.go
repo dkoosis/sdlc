@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -320,6 +321,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		}
 	}
 	left := false // a builder left changes: that stop names it, over any other
+	// a builder's goroutine sets leftEnded as it ends with changes left, so the
+	// loop starts no builder while its result waits to be taken
+	var leftEnded atomic.Bool
 	end := func(r builderEnd) {
 		delete(building, r.b.ID)
 		sw := s
@@ -375,7 +379,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 	}
 	waitedRun := 0                                              // the newer run on main the sweep said it waits for
 	for rest := time.Until(s.end); ; rest = time.Until(s.end) { // the PR pass used some
-		if halt != nil || rest <= 0 || len(building) >= most {
+		if halt != nil || leftEnded.Load() || rest <= 0 || len(building) >= most {
 			if len(building) == 0 {
 				break
 			}
@@ -551,6 +555,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			// is the sweep's last
 			line := sw.endLine(r)
 			if r.left {
+				leftEnded.Store(true)
 				line = b.ID + " " + b.Title + ": stopped, " + errLeft.Error() + "; the sweep starts no more builders and ends when those running do"
 			}
 			r.err = write(out, line+"\n")

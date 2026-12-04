@@ -415,16 +415,23 @@ exit 1`)
 // longer named as building: its line prints when it ends, and sdlc status
 // drops it, though the sweep is still in that PR's fix (sdlc-ixe3). Ship
 // ships #8 with a finding; Slow ends only once #8's fix has started, and
-// the fix waits up to 10s for sdlc status to stop naming Slow.
+// the fix waits up to 10s for sdlc status to stop naming Slow. When Slow
+// leaves changes, its stop line prints then, and Later, ready in a third
+// epic, is not started once the fix ends.
 func TestScenarioSweepBuilderEndsDuringAnotherPR(t *testing.T) {
-	w := newWorld(t)
-	ids := w.epics([]string{"Ship", "Slow"}, 1, 1)
-	ship, slow := ids[0], ids[1]
-	w.write("gh/pr-list-open", `[]`)
-	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+ship+`-ship"}]`)
-	w.write("gh/pr-view-built", strings.Replace(pull(8, ""), `"feat"`, `"`+ship+`-ship"`, 1))
-	w.write("gh/threads-built", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
-	w.script("claude", noPlugins+`p=$(cat)
+	for name, dirty := range map[string]bool{"clean": false, "left changes": true} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			ids := w.epics([]string{"Ship", "Slow", "Later"}, 1, 1, 1)
+			ship, slow, later := ids[0], ids[1], ids[2]
+			if dirty {
+				w.write("dirty", "")
+			}
+			w.write("gh/pr-list-open", `[]`)
+			w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+ship+`-ship"}]`)
+			w.write("gh/pr-view-built", strings.Replace(pull(8, ""), `"feat"`, `"`+ship+`-ship"`, 1))
+			w.write("gh/threads-built", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
+			w.script("claude", noPlugins+`p=$(cat)
 case "$p" in
 */sdlc:findings*) touch "$WORLD/fixing"
   i=0; while [ $i -lt 100 ]; do "`+sdlcBin+`" status > "$WORLD/status-in-fix" 2>&1; grep -q "building `+slow+`" "$WORLD/status-in-fix" || break; sleep 0.1; i=$((i+1)); done
@@ -433,19 +440,29 @@ case "$p" in
   git commit -q --allow-empty -m built
   git push -q -u origin `+ship+`-ship
   cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8 && cp threads-built threads;;
-*Slow*) i=0; while [ ! -e "$WORLD/fixing" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done;;
+*Slow*) i=0; while [ ! -e "$WORLD/fixing" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done
+  [ -e "$WORLD/dirty" ] && echo x >> main.go;;
 esac
 `)
-	got, err := w.sdlc("", "sweep")
-	if err != nil {
-		t.Fatalf("%v\n%s", err, got)
-	}
-	ended, merged := strings.Index(got, slow+" Slow: opus: "), strings.Index(got, "#8 feat: x: merged")
-	if ended < 0 || merged < 0 || ended > merged {
-		t.Errorf("Slow's end line did not print before #8's fix ended:\n%s", got)
-	}
-	st, _ := os.ReadFile(w.dir + "/status-in-fix")
-	if strings.Contains(string(st), "building "+slow) {
-		t.Errorf("sdlc status still names Slow as building during #8's fix:\n%s", st)
+			got, err := w.sdlc("", "sweep", "--builders", "2")
+			if err != nil && !dirty {
+				t.Fatalf("%v\n%s", err, got)
+			}
+			said := slow + " Slow: opus: "
+			if dirty {
+				said = slow + " Slow: stopped, the builder left uncommitted changes"
+			}
+			ended, merged := strings.Index(got, said), strings.Index(got, "#8 feat: x: merged")
+			if ended < 0 || merged < 0 || ended > merged {
+				t.Errorf("Slow's end line did not print before #8's fix ended:\n%s", got)
+			}
+			st, _ := os.ReadFile(w.dir + "/status-in-fix")
+			if strings.Contains(string(st), "building "+slow) {
+				t.Errorf("sdlc status still names Slow as building during #8's fix:\n%s", st)
+			}
+			if dirty && strings.Contains(got, later+" Later: building") {
+				t.Errorf("a builder started after Slow left changes:\n%s", got)
+			}
+		})
 	}
 }
