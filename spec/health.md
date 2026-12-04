@@ -13,6 +13,16 @@
 
 So that: "dk's attention": judgment reviews run where code changed without dk asking, their findings become beads the sweep builds, and dk hears only the choices that are his; a repo that did not change costs nothing.
 
+**R79.** Each weekly run of `sdlc health` MUST, in each repo with beads where dk typed in a main session in the last `--days`, have a reader that built none of the work, a headless claude on opus with no tools capped at $1, read dk's typed turns of that week (headless sessions, sidechain, meta, compaction-summary and command lines left out, as mnemd's `session-reader condense` leaves them out) beside each open epic's goal and its beads, the repo's open beads and those closed in 30 days, and main's merges of 30 days, and name each ask, or open epic's goal clause, that none of them carries; the second reader takes a clause quoted from an epic's goal as it takes dk's words (source: dk's request that Claude learn from their work together, unasked; the design: mine, sdlc-hd25):
+
+- A second reader, as capped, MUST confirm each ask against the same turns and beads before it is filed.
+- Each confirmed ask MUST be filed as one bead in that repo, labelled `dk-ask`, whose goal quotes dk's words and their date; not when a bead already has its title or quotes its words, so a second run the same week files no duplicate.
+- A repo where dk typed nothing that week costs nothing and says nothing. A repo he typed in gets a line in the health log, "asks: read 2 main sessions; 1 filed (app-x1) ($2.00)"; a confirmed ask that could not be filed, because bd failed or the reader gave it no title or words, is named in it as "not filed (<why>): <title>", never as carried.
+- `--day-line` MUST print on Monday each repo the check read in the 7 days before, with the beads filed by every run of those days: "app asks: 1 filed this week (app-x1)", or "app asks: 0 filed this week: every ask is carried" only when no run failed; else it adds the newest failed line, "app asks: 0 filed this week; then read 1 main session; 0 filed, not filed (<why>): <title> ($2.00)".
+- It does not judge whether built work is good; the reviews do.
+
+So that: "dk's attention": what dk asked for does not drop out of sight because the bead that built part of it covered only that part.
+
 **R58.** `sdlc health` MUST also clear, in every git repo under `~/Projects/*/*`, changed or not, the clutter whose work is already on GitHub, and MUST keep and ask dk about the rest (source: mine, from sdlc-6oce.1):
 
 - It clears worktrees and local branches as `tidy` does, never switching the checked-out branch; a worktree whose branch has an open PR, or no merged or closed PR and an upstream still there, may be in use and stays. It deletes an origin branch whose PR merged or closed, with none open, that holds no commit main lacks, but not one an open PR is based on. It drops a stash whose changes are already in origin/main, the origin branch it was made on, or a merged PR of that branch. It removes a `*-wt*` clone with no uncommitted change, stash, worktree or commit off GitHub, and a folder under the root, or under one of its folders, that is no repo and holds no file (a `.DS_Store` is none).
@@ -45,7 +55,7 @@ So that: "dk's attention": dk never finds stray loops himself.
 
 So that: "dk's attention": dk learns of a failed or silent job the day it happens, without asking.
 
-**R68.** `sdlc health --day-line <date>` MUST, on a Monday, print one line for each repo the last health run read, for dk's day page, and run nothing else; it reads the readings ledger (R62) and the tournaments file and nothing more, and spends no tokens (epic sdlc-h97f) (source: dk: dd5266385977; the forms: the bead sdlc-h97f.7; the 7-day windows: dk, since four-week waits are too long for the pace and attention he has):
+**R68.** `sdlc health --day-line <date>` MUST, on a Monday, print one line for each repo the last health run read, for dk's day page, and run nothing else; it reads the readings ledger (R62), the tournaments file and the health log's ask lines (R79) and nothing more, and spends no tokens (epic sdlc-h97f) (source: dk: dd5266385977; the forms: the bead sdlc-h97f.7; the 7-day windows: dk, since four-week waits are too long for the pace and attention he has):
 
 - Each measure is better, worse or same against its direction since its reading 7 days before, new with no reading that old, and not read when its value is not read or it was read over 14 days before the run; then the worst, as R62 names it. A repo with every measure better or same says "every reading holds."
 - The line ends with what runs on its measures: its open tournament, naming its epic so dk can close or defer it; else its newest winner's bet, from the day it shipped until its live reading is checked 7 days on; else "Nothing running." A winner's row keeps the day it shipped.
