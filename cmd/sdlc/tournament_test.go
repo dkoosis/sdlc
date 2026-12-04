@@ -581,8 +581,9 @@ func TestScenarioHealthCountsBenchSpend(t *testing.T) {
 	t.Run("no week can pay", func(t *testing.T) {
 		w, app, health := spendWorld(t, "10")
 		w.write("variant-2.sh", "echo work > idea.go; exit 1") // its builder commits nothing
-		// and variant 3's left work git cannot commit, so its worktree is kept
-		w.write("variant-3.sh", `echo work > idea.go; touch "$(git rev-parse --git-dir)/index.lock"; exit 1`)
+		// and variant 3's builder left its branch for a detached HEAD, so
+		// its worktree is kept: a commit there would not be pushed
+		w.write("variant-3.sh", "git checkout -q --detach; echo work > idea.go; exit 1")
 		out := health("--tournament-dollars", "75")
 		epics := tournamentEpics(t, w, app)
 		if len(epics) != 1 {

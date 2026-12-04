@@ -402,7 +402,8 @@ func (h Health) fits(spent float64, n int) bool {
 // closeTournament closes tournament rows[i], its epic and its variant
 // beads, and is its line. A variant's branch that holds work is pushed to
 // origin first, with what its builder left uncommitted, so closing it
-// unscored loses nothing; work git cannot commit keeps its worktree, a
+// unscored loses nothing; work git cannot commit, or a worktree whose
+// HEAD has left its branch, keeps its worktree, a
 // branch that cannot be pushed stays local, a bead bd will not close stays
 // open, and the line names each.
 func (h Health) closeTournament(ctx context.Context, dir string, rows []tRow, i int, why string) string {
@@ -415,7 +416,14 @@ func (h Health) closeTournament(ctx context.Context, dir string, rows []tRow, i 
 		// what its builder left uncommitted is committed, or the worktree's
 		// removal loses it; one git cannot commit keeps its worktree
 		tree := filepath.Join(dir, ".claude", "worktrees", v.branch)
-		if left, err := commandIn(ctx, tree, "git", "status", "--porcelain"); err == nil && left != "" {
+		if _, err := os.Stat(tree); err == nil {
+			// a commit on a detached HEAD is not on v.branch, so it is not
+			// pushed; such a worktree is kept, or its work is lost
+			if head, err := commandIn(ctx, tree, "git", "symbolic-ref", "-q", "HEAD"); err != nil || head != "refs/heads/"+v.branch {
+				unsaved = append(unsaved, tree)
+			}
+		}
+		if left, err := commandIn(ctx, tree, "git", "status", "--porcelain"); err == nil && left != "" && !slices.Contains(unsaved, tree) {
 			_, err = commandIn(ctx, tree, "git", "add", "-A")
 			if err == nil {
 				_, err = commandIn(ctx, tree, "git", "commit", "-q", "--no-verify", "-m", "wip: left uncommitted when tournament "+r.epic+" closed")
