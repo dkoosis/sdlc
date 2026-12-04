@@ -70,7 +70,7 @@ func addCommand(place int, name, help string, fresh func() cmd, tags ...string) 
 type exited int
 
 // parse reads args into cli and a fresh copy of each command, and returns
-// the command chosen: bare sdlc is the report.
+// the command chosen: bare sdlc, or any command with --outcomes, is the report.
 func parse(cli *CLI, args []string, out, errOut io.Writer) (cmd, error) {
 	list := slices.SortedStableFunc(slices.Values(commands), func(a, b listed) int { return cmp.Compare(a.place, b.place) })
 	made := map[string]cmd{}
@@ -92,7 +92,9 @@ func parse(cli *CLI, args []string, out, errOut io.Writer) (cmd, error) {
 	kc, err := k.Parse(args)
 	k.FatalIfErrorf(err) // as kong.Parse: the error, then exit 80 through kong.Exit
 
-	if n := kc.Selected(); n != nil && made[n.Name] != nil {
+	// --outcomes is shared, so kong takes it after a command too: it prints
+	// the outcomes and runs no command (sdlc merge 1 --outcomes merges nothing).
+	if n := kc.Selected(); !cli.Outcomes && n != nil && made[n.Name] != nil {
 		return made[n.Name], nil
 	}
 	return bare{cli}, nil
