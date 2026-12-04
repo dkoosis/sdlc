@@ -385,8 +385,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		}
 	}
 	// timesUp has the PRs it shipped wait for their CI, up to --replay, and
-	// merge, then ends the sweep (sdlc-btnl)
-	timesUp := func() error {
+	// merge, then ends the sweep (sdlc-btnl), with why, if any, the PRs
+	// and beads it read were left
+	timesUp := func(why string) error {
 		open := map[int]bool{}
 		for n := range shipped {
 			if rounds[n] < fixRounds {
@@ -397,6 +398,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			if err := s.sweepPRs(ctx, out, open, rounds); err != nil {
 				return err
 			}
+		}
+		if why != "" {
+			return s.stop(out, "", "time's up: "+why)
 		}
 		return s.stop(out, "", "time's up")
 	}
@@ -512,11 +516,15 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 				}
 				s.status.done(d)
 			}
-			if s.T > 0 && s.late() { // its time ran out while it read them
-				return timesUp()
-			}
+			why := ""
 			if s.ID != "" && len(stuck) > 0 {
-				return s.stop(out, "", "no bead left to build: "+strings.Join(stuck, "; "))
+				why = strings.Join(stuck, "; ")
+			}
+			if s.T > 0 && s.late() { // its time ran out while it read them
+				return timesUp(why)
+			}
+			if why != "" {
+				return s.stop(out, "", "no bead left to build: "+why)
 			}
 			return s.stop(out, "", "no bead left to build")
 		}
@@ -581,7 +589,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		return halt()
 	}
 	if s.T > 0 {
-		return timesUp()
+		return timesUp("")
 	}
 	return nil
 }
