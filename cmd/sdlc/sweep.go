@@ -71,6 +71,7 @@ type Sweep struct {
 	// lateWaits is the heads whose CI the sweep waited for once its time
 	// was up, so none is waited for twice
 	lateWaits map[string]bool
+	shipped   map[int]bool // the PRs this sweep's builders shipped
 }
 
 func (s Sweep) run(ctx context.Context, out io.Writer) error {
@@ -95,7 +96,7 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	s.status = newProgress(ctx)
 	s.status.ledger = s.Spent
 	s.end, s.full = time.Now().Add(s.T), min(s.Minutes, max(s.T, s.Least).Minutes())
-	s.lateWaits = map[string]bool{}
+	s.lateWaits, s.shipped = map[string]bool{}, map[int]bool{}
 	rounds := s.status.Rounds
 	var only map[int]bool // every PR, for a sweep with no id
 	if s.ID != "" {
@@ -303,7 +304,10 @@ func (s Sweep) awaitSlot(ctx context.Context) (*os.File, error) {
 // have ended.
 func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) error {
 	out = &syncWriter{w: out} // builders narrate side by side
-	tried, shipped, waited := s.status.Tried, map[int]bool{}, map[string]string{}
+	tried, shipped, waited := s.status.Tried, s.shipped, map[string]string{}
+	if shipped == nil {
+		shipped = map[int]bool{}
+	}
 	s.status.ends(s.end)
 	most := max(s.Builders, 1)
 	if s.ID != "" {
@@ -1127,8 +1131,10 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 	}
 	// once its time is up, or in a sweep of -t 0, no later pass would see
 	// to a PR whose CI runs: it waits for that CI here, up to --replay and
-	// once for each head, so the PR merges in this sweep (sdlc-btnl)
-	if (w == onRunning || w == onUnknown) && p.hasCI() && s.late() && s.lateWaits != nil && !s.lateWaits[p.Head+"#"+n] {
+	// once for each head, so the PR merges in this sweep (sdlc-btnl). A PR
+	// it shipped is waited for though no check has posted yet; another
+	// with no check goes the stuck-CI way below.
+	if (w == onRunning || w == onUnknown) && (p.hasCI() || s.shipped[p.Number]) && s.late() && s.lateWaits != nil && !s.lateWaits[p.Head+"#"+n] {
 		s.lateWaits[p.Head+"#"+n] = true
 		if err := write(out, head+"waiting for its CI, limit "+limitText(s.Replay)+"\n"); err != nil {
 			return said("failed", err.Error())

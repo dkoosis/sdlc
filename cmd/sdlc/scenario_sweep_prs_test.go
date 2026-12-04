@@ -1265,6 +1265,7 @@ func TestScenarioSweepMergesAfterTimeIsUp(t *testing.T) {
 	for name, args := range map[string][]string{
 		"time runs out while it builds": {"sweep", "-t", "5s"},
 		"a sweep of -t 0":               {"sweep", "-t", "0"},
+		"its checks not yet posted":     {"sweep", "-t", "5s", "--builders", "1"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -1276,6 +1277,9 @@ func TestScenarioSweepMergesAfterTimeIsUp(t *testing.T) {
 				return green, strings.Replace(green, `{"status":"COMPLETED","conclusion":"SUCCESS"}`, `{"name":"check","status":"IN_PROGRESS","startedAt":"`+time.Now().UTC().Format(time.RFC3339)+`"}`, 1)
 			}
 			green, built := running(bead + "-it")
+			if len(args) > 3 { // GitHub shows no check on the head it pushed
+				built = strings.Replace(green, `[{"status":"COMPLETED","conclusion":"SUCCESS"}]`, `[]`, 1)
+			}
 			want := "#8 feat: x: waiting for its CI, limit 1h0m0s\n#8 feat: x: merged\ntime's up"
 			if args[2] == "0" { // shipped by an earlier sweep, its CI still running
 				w.branch()
