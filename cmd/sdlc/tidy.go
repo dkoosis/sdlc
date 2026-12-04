@@ -28,13 +28,14 @@ type tidier struct {
 	dirty         bool
 	current       string
 	mainUnpushed  bool
-	unattended    bool                         // never switch the checked-out branch
-	unforced      bool                         // remove a worktree only as git allows, with no --force
-	refused       [][2]string                  // each worktree git would not remove unforced, and why
-	occupied      func(wt, branch string) bool // a session may be in worktree wt, on branch
-	guessed       bool                         // occupied is a guess, not asked of a done worktree
-	closed        func(branch string) bool     // the bead the branch is named for is closed (nil: none)
-	here          string                       // the worktree tidy runs in
+	unattended    bool                                  // never switch the checked-out branch
+	unforced      bool                                  // remove a worktree only as git allows, with no --force
+	refused       [][2]string                           // each worktree git would not remove unforced, and why
+	occupied      func(wt, branch string) bool          // a session may be in worktree wt, on branch
+	guessed       bool                                  // occupied is a guess, not asked of a done worktree
+	closed        func(branch string) bool              // the bead the branch is named for is closed (nil: none)
+	openPRs       func(branch string) ([]string, error) // the numbers of branch's open PRs (nil: not asked)
+	here          string                                // the worktree tidy runs in
 	fetch         bool
 	dry           bool // say what would go, and change nothing
 }
@@ -62,7 +63,12 @@ func (t *tidier) git(args ...string) (string, error) {
 // fetch, it tidies against origin as last fetched.
 func tidy(ctx context.Context, dir string, prs func(branch, state string) ([]string, error), unattended bool, occupied func(wt, branch string) bool, fetch bool, closed func(branch string) bool) (removed, unsaved []string, err error) {
 	t := &tidier{ctx: ctx, dir: dir, prs: prs, unattended: unattended, occupied: occupied, guessed: true, fetch: fetch, closed: closed}
-	t.here, _ = repoRoot(ctx)
+	return t.tidy()
+}
+
+// tidy is the package's tidy, for a tidier already set up.
+func (t *tidier) tidy() (removed, unsaved []string, err error) {
+	t.here, _ = repoRoot(t.ctx)
 	remotes, rerr := t.git("remote")
 	if rerr != nil {
 		return nil, nil, rerr
@@ -148,6 +154,14 @@ func (t *tidier) worktrees() error {
 			t.held = append(t.held, branch)
 			continue
 		}
+		if !finished {
+			if why := t.openPR(branch); why != "" {
+				// its PR is open: dk or a sweep may still work in this folder
+				t.kept = append(t.kept, fmt.Sprintf("worktree %s: branch %s %s", wt, branch, why))
+				t.held = append(t.held, branch)
+				continue
+			}
+		}
 		if n := t.unshipped(branch); !finished && n != "" {
 			// its owner may be about to ship it, from this folder
 			t.kept = append(t.kept, fmt.Sprintf("worktree %s: branch %s has %s commits not on GitHub", wt, branch, n))
@@ -195,6 +209,23 @@ func (t *tidier) unshipped(branch string) string {
 		return ""
 	}
 	return n
+}
+
+// openPR says why branch's worktree stays for its PR: "has open PR #N",
+// or that its open PRs could not be read, which may hide one. "" when it has
+// none, or openPRs is not set.
+func (t *tidier) openPR(branch string) string {
+	if t.openPRs == nil || branch == "" {
+		return ""
+	}
+	nums, err := t.openPRs(branch)
+	if err != nil {
+		return "may have an open PR: " + oneLine(err.Error())
+	}
+	if len(nums) == 0 {
+		return ""
+	}
+	return "has open PR #" + strings.Join(nums, ", #")
 }
 
 // unstarted reports whether wt's branch has no commit beyond origin/main and
@@ -436,7 +467,8 @@ func (t *tidier) moveMain() error {
 // a live session is in, or cannot place, and a subagent's (branch
 // worktree-agent-*) touched in the last day: no record names a subagent's
 // path, so loto cannot see it. With loto missing, or a check that errors, it
-// keeps the worktree and says why.
+// keeps the worktree and says why. It keeps every worktree whose branch has
+// an open PR, or whose open PRs gh cannot list, and names the PR.
 func cleanUp(ctx context.Context, fetch bool) (removed, unsaved []string, err error) {
 	common, err := commonDir(ctx)
 	if err != nil {
@@ -462,10 +494,16 @@ func cleanUp(ctx context.Context, fetch bool) (removed, unsaved []string, err er
 			peer = "no unfinished worktree: loto shows another session holding the repo: " + h
 		}
 	}
-	tidied, unsaved, err := tidy(ctx, filepath.Dir(common), func(b, state string) ([]string, error) {
+	t := &tidier{ctx: ctx, dir: filepath.Dir(common), unattended: peer != "", guessed: true, fetch: fetch}
+	t.prs = func(b, state string) ([]string, error) {
 		heads, err := command(ctx, "gh", "pr", "list", "--head", b, "--state", state, "--json", "headRefOid", "--jq", ".[].headRefOid")
 		return strings.Fields(heads), err
-	}, peer != "", func(wt, branch string) bool {
+	}
+	t.openPRs = func(b string) ([]string, error) {
+		nums, err := command(ctx, "gh", "pr", "list", "--head", b, "--state", "open", "--json", "number", "--jq", ".[].number")
+		return strings.Fields(nums), err
+	}
+	t.occupied = func(wt, branch string) bool {
 		if lerr != nil {
 			if len(held) == 0 {
 				held = append(held, "every unfinished worktree: loto is missing")
@@ -485,7 +523,9 @@ func cleanUp(ctx context.Context, fetch bool) (removed, unsaved []string, err er
 			return true
 		}
 		return false
-	}, fetch, func(b string) bool { return branchBeadClosed(ctx, filepath.Dir(common), b) })
+	}
+	t.closed = func(b string) bool { return branchBeadClosed(ctx, filepath.Dir(common), b) }
+	tidied, unsaved, err := t.tidy()
 	removed = append(removed, tidied...)
 	unsaved = append(unsaved, held...)
 	if peer != "" {

@@ -218,11 +218,18 @@ func TestScenarioWrapTidyKeepsWorktreesWithoutLoto(t *testing.T) {
 // though loto never tracked it, once loto doctor has reclaimed a dead
 // session's lock that would read as a peer; it keeps a subagent's worktree
 // touched in the last day, and removes it once a day has passed. It keeps a
-// locked worktree, as a review reads (sdlc-8okz.5). It forgets
+// locked worktree, as a review reads (sdlc-8okz.5), and one whose branch
+// has an open PR, named with the PR's number, or whose open PRs gh cannot
+// list (sdlc-3wz6). It forgets
 // a worktree whose folder is gone.
 func TestScenarioWrapTidyRemovesFreeWorktrees(t *testing.T) {
 	w := newWorld(t)
 	w.shippedWorktree("free", "free")
+	held := w.work + "/.claude/worktrees/held"
+	w.git("worktree", "add", "-q", held, "-b", "held", "main")
+	w.must(held, "git", "commit", "-q", "--allow-empty", "-m", "built")
+	w.git("push", "-q", "origin", "held")
+	w.write("gh/open-held", "1248")
 	w.shippedWorktree("agent", "worktree-agent-a1")
 	w.git("worktree", "add", "-q", "--lock", "--detach", w.dir+"/sdlc-review-1", "main") // a review reads it
 	w.script("loto", `[ "$1" = status ] && [ ! -e "$WORLD/repaired" ] && echo '✓ target=a.go owner=dead epoch=1 mode=exclusive'
@@ -238,11 +245,18 @@ func TestScenarioWrapTidyRemovesFreeWorktrees(t *testing.T) {
 	if !strings.Contains(got, "kept: worktree worktree-agent-a1: a subagent's, touched in the last day") {
 		t.Errorf("wrap removed a subagent's fresh worktree: got\n%s", got)
 	}
+	if !exists(held) || !strings.Contains(got, "kept: worktree "+held+": branch held has open PR #1248") {
+		t.Errorf("wrap removed the worktree of an open PR, or did not name it: got\n%s", got)
+	}
 	w.git("worktree", "add", "-q", w.dir+"/gone", "-b", "gone", "main")
 	must(t, os.RemoveAll(w.dir+"/gone"))
+	w.write("gh/open-fails", "")
 	if got, err := w.sdlc("", "wrap", "--tidy-only"); err != nil || strings.Contains(got, "gone") || strings.Contains(w.git("worktree", "list"), "/gone") {
 		t.Errorf("worktree whose folder is gone: got %v\n%s", err, got)
+	} else if !exists(held) || !strings.Contains(got, "kept: worktree "+held+": branch held may have an open PR: gh pr list") || !strings.Contains(got, "HTTP 502") {
+		t.Errorf("wrap removed a worktree whose open PRs gh could not list, or did not say why: got\n%s", got)
 	}
+	must(t, os.Remove(w.dir+"/gh/open-fails"))
 	index := w.git("-C", w.dir+"/agent", "rev-parse", "--path-format=absolute", "--git-path", "index")
 	old := time.Now().Add(-25 * time.Hour)
 	must(t, os.Chtimes(strings.TrimSpace(index), old, old))

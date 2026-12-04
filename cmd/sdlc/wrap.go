@@ -18,7 +18,7 @@ import (
 // the session changed, for the session to judge. --tidy-only only tidies the
 // checkout; no hook runs it.
 type Wrap struct {
-	TidyOnly bool `help:"Only tidy the checkout and say what changed. Tidy keeps worktrees locked by a running process and the one it runs in, and every worktree while loto shows another session holding the repo."`
+	TidyOnly bool `help:"Only tidy the checkout and say what changed. Tidy keeps worktrees locked by a running process, the one it runs in, each whose branch has an open PR, and every worktree while loto shows another session holding the repo."`
 	NoFetch  bool `help:"Tidy against origin as last fetched."`
 }
 
