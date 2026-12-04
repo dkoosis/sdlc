@@ -270,7 +270,8 @@ func TestEscapes(t *testing.T) {
 	// two lines with one text, the one the fix changes in value blames its
 	// writer (#55) and the one it carries does not (#54), with grouped
 	// results (running, n int); a return that gains a parameter the
-	// function already had still blames (#58).
+	// function already had still blames (#58), as does one that gains a
+	// name the fix declares only in another function, its caller (#60).
 	v := func(a, b string) string {
 		return "package a\n\nfunc V(x any) string {\n\t" + a + "\n\tuse(s)\n\treturn s\n}\n\nfunc U() string {\n\t" + b + "\n\tuse(t)\n\treturn t\n}\n"
 	}
@@ -282,9 +283,14 @@ func TestEscapes(t *testing.T) {
 	commit("fix: c (#56)", map[string]string{"c.go": "package a\n\nfunc C(x string) (got string, running, n int) {\n\tif x == \"\" {\n\t\treturn \"x\", 0, 0\n\t}\n\treturn \"\", running, n\n}\n"})
 	commit("feat: d (#57)", map[string]string{"d2.go": "package a\n\nfunc D(x string, other int) string {\n\treturn x\n}\n"})
 	commit("fix: d (#58)", map[string]string{"d2.go": "package a\n\nfunc D(x string, other int) (string, int) {\n\treturn x, other\n}\n"})
-	if got, err := readFixes(t.Context(), []pr{{Number: 49}, {Number: 50}, {Number: 52}, {Number: 53}, {Number: 56}, {Number: 58}}); err != nil || len(got) != 6 || len(got[0].wrote) != 0 || !slices.Equal(got[1].wrote, []string{"(#49)"}) ||
-		!slices.Equal(got[2].wrote, []string{"(#51)"}) || !slices.Equal(got[3].wrote, []string{"(#51)"}) || !slices.Equal(got[4].wrote, []string{"(#55)"}) || !slices.Equal(got[5].wrote, []string{"(#57)"}) {
-		t.Fatalf("readFixes = %+v, %v, want #49 to blame no one, #50 #49, #52 and #53 #51, #56 #55 alone and #58 #57", got, err)
+	e := func(ret, call string) string {
+		return "package a\n\nfunc count(xs []string) " + ret + "\n\nfunc caller(xs []string) {\n\t" + call + "\n\tuse(s)\n}\n"
+	}
+	commit("feat: e (#59)", map[string]string{"e.go": e("string {\n\tn := len(xs)\n\tuse(n)\n\treturn xs[0]\n}", "s := count(xs)")})
+	commit("fix: e (#60)", map[string]string{"e.go": e("(string, int) {\n\tn := len(xs)\n\tuse(n)\n\treturn xs[0], n\n}", "s, n := count(xs)")})
+	if got, err := readFixes(t.Context(), []pr{{Number: 49}, {Number: 50}, {Number: 52}, {Number: 53}, {Number: 56}, {Number: 58}, {Number: 60}}); err != nil || len(got) != 7 || len(got[0].wrote) != 0 || !slices.Equal(got[1].wrote, []string{"(#49)"}) ||
+		!slices.Equal(got[2].wrote, []string{"(#51)"}) || !slices.Equal(got[3].wrote, []string{"(#51)"}) || !slices.Equal(got[4].wrote, []string{"(#55)"}) || !slices.Equal(got[5].wrote, []string{"(#57)"}) || !slices.Equal(got[6].wrote, []string{"(#59)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #49 to blame no one, #50 #49, #52 and #53 #51, #56 #55 alone, #58 #57 and #60 #59", got, err)
 	}
 	fixes = append(fixes, fix{number: 5, at: day(1).AddDate(0, 0, 40), wrote: []string{"(#1)"}})
 	by := func(login string) []say {

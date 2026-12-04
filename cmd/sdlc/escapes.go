@@ -222,7 +222,11 @@ func readFixes(ctx context.Context, prs []pr) ([]fix, error) {
 func fixBlame(ctx context.Context, hash, diff string) (map[string][]blameLine, error) {
 	spans := edits(diff)
 	out := map[string][]blameLine{}
-	for path, hunks := range changed(diff, unextended(diff)) {
+	src := func(path string) string {
+		out, _ := command(ctx, "git", "show", hash+":"+path) // a file it cannot read carries nothing
+		return out
+	}
+	for path, hunks := range changed(diff, unextended(diff, src)) {
 		args := []string{"blame", "--line-porcelain", "-w", "-C20"}
 		for _, h := range hunks {
 			args = append(args, "-L", fmt.Sprintf("%d,%d", h.start, h.start+h.n-1))
@@ -325,7 +329,7 @@ func blamable(path, line string) bool {
 // it did; the new value exists only because the fix added it (sdlc's fix
 // #834 carried a running run's ID through the lines #617 wrote). A return
 // that gains a name the fix does not declare still blames.
-func unextended(diff string) func(path, line string, at int) bool {
+func unextended(diff string, src func(path string) string) func(path, line string, at int) bool {
 	added := map[string][]string{}
 	declared := map[string]bool{}
 	targets, rewritten := map[string]bool{}, map[string]bool{}
@@ -334,8 +338,12 @@ func unextended(diff string) func(path, line string, at int) bool {
 	prevHunk := -1
 	runs := map[string][][]string{} // by Go file, each hunk's added lines, trimmed
 	funcs := map[string]bool{}      // the functions the fix adds
-	names := map[string]bool{}      // the names added lines declare
-	had := map[string]bool{}        // the names deleted lines declared
+	type decl struct {
+		path, name string
+		at         int // its line in the fixed file, or the one a deleted line came before
+		added      bool
+	}
+	var decls []decl // each name a changed Go line declares
 	for d := range diffLines(diff) {
 		// A function the fix adds is a run of added lines, from one that
 		// opens "func " to the "}" that closes it at the left margin.
@@ -362,7 +370,7 @@ func unextended(diff string) func(path, line string, at int) bool {
 				funcs[m[1]+m[2]] = true
 			}
 			for _, n := range declaredNames(d.text) {
-				names[n] = true
+				decls = append(decls, decl{d.oldPath, n, d.new, true})
 			}
 			r, t := runs[d.oldPath], strings.TrimSpace(d.text)
 			if d.hunk != prevHunk || len(r) == 0 {
@@ -374,7 +382,7 @@ func unextended(diff string) func(path, line string, at int) bool {
 		}
 		if d.sign == '-' && filepath.Ext(d.oldPath) == ".go" {
 			for _, n := range declaredNames(d.text) {
-				had[n] = true
+				decls = append(decls, decl{d.oldPath, n, d.new, false})
 			}
 		}
 		if d.sign == '+' {
@@ -456,16 +464,44 @@ func unextended(diff string) func(path, line string, at int) bool {
 		}
 		return false
 	}
-	// a name the fix declares is one an added line declares and no
-	// deleted line did
-	for n := range had {
-		delete(names, n)
+	// scope is the line of the function that holds line n of path in the
+	// fixed file: the last "func " line at or above it, or 0.
+	files := map[string][]string{}
+	scope := func(path string, n int) int {
+		if _, ok := files[path]; !ok {
+			files[path] = strings.Split(src(path), "\n")
+		}
+		lines := files[path]
+		for i := min(n, len(lines)); i >= 1; i-- {
+			if strings.HasPrefix(lines[i-1], "func ") {
+				return i
+			}
+		}
+		return 0
+	}
+	// fixNames is the names the fix declares in the function that holds
+	// line n of path: those an added line there declares and no deleted
+	// line there did, so a caller's new name carries nothing into another
+	// function.
+	fixNames := func(path string, n int) map[string]bool {
+		fn, names := scope(path, n), map[string]bool{}
+		for _, d := range decls {
+			if d.path == path && d.added && scope(path, d.at) == fn {
+				names[d.name] = true
+			}
+		}
+		for _, d := range decls {
+			if d.path == path && !d.added && scope(path, d.at) == fn {
+				delete(names, d.name)
+			}
+		}
+		return names
 	}
 	// carries is, by Go file, the number of each old line the diff changed
 	// into one new line only to carry a new value.
 	carries := map[string]map[int]bool{}
 	for _, p := range pairs(diff) {
-		if filepath.Ext(p.path) == ".go" && carried(strings.TrimSpace(p.from), strings.TrimSpace(p.to), names) {
+		if filepath.Ext(p.path) == ".go" && carried(strings.TrimSpace(p.from), strings.TrimSpace(p.to), fixNames(p.path, p.new)) {
 			if carries[p.path] == nil {
 				carries[p.path] = map[int]bool{}
 			}
