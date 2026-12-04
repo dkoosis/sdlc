@@ -2,7 +2,7 @@
 
 ## State read wrongly
 
-- A third state (a skip; `omitempty` hiding empty reads) read as one of two; a missing record refused or created by reading; a done record not reopened; a thread answered after a person's reply.
+- A third state (a skip; an unfinished run; `omitempty` hiding empties) read as one of two; a missing record refused or created by reading; a done record not reopened; a thread answered after a person's reply.
 - A failed read, miss, refusal or blank reply taken as the answer: a blank folder reported ok; a refused write read as done, a partial one unsent; presence asked by proxy key; state read from an error's wording; one sentinel for all failures.
 - Model text matched exactly or by speaker-blind phrase; a reply voided for one missing line; a model check forgetting its verdict, or refusing forever.
 - Comparing display-rounded values; an unordered slice's first match as extreme.
@@ -12,7 +12,7 @@
 
 - A read before a loop, prompt, claim or tool rewrite, trusted after (a stem free at filing); `immutable=1` on a WAL database; an update guarded on id alone; an unguarded keyed write or check-then-insert; a check discarding its read.
 - A state shown, not written back; one value with two writers or homes (two hosts pushing one remote); one string printed, another recorded.
-- A step reported or run before its dependency; a CLI wait returning instantly; a package var spawning or writing at init.
+- A step reported or run before its dependency; an instant CLI wait; a package var spawning or writing at init.
 - A fixed limit on growing work; a child timed only in total; a client timeout under lock wait; a gate varying with load; timers blind to sleep (late weekly runs).
 - A child left in the caller's group, unwaited, or outliving its hold; a lock outliving holder or target; a shared helper changed for one caller, breaking others and old data (delete rewriting linkers a fold hash-checks).
 
