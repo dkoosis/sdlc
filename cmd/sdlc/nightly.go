@@ -219,16 +219,9 @@ func (h Health) escapes(ctx context.Context, dir string, start time.Time) nightC
 // #639, a skill gone stale when Hermes's settings changed). A read that
 // fails sets none aside, and says so.
 func (h Health) unseen(ctx context.Context, es []escape, byNum map[int]pr) (map[escape]string, string) {
-	log, err := command(ctx, "git", "log", branchMain, "--first-parent", "--format=%h %s")
+	merges, err := squashMerges(ctx)
 	if err != nil {
 		return nil, "; not judged: " + oneLine(err.Error())
-	}
-	merges := map[string]string{} // "(#N)" to the commit hash
-	for line := range strings.Lines(log) {
-		hash, subject, _ := strings.Cut(strings.TrimSpace(line), " ")
-		if m := mergedAs.FindStringSubmatch(subject); m != nil {
-			merges[m[0]] = hash
-		}
 	}
 	var prompt strings.Builder
 	for _, e := range es {
