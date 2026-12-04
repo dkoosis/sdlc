@@ -113,8 +113,10 @@ func TestScenarioHealthNeedsHypotheses(t *testing.T) {
 		t.Errorf("a variant with no hypothesis was let through, or a builder ran:\n%s", out)
 	}
 	for _, e := range tournamentEpics(t, w, app) {
-		if b := variantsOf(t, w, app, e.ID)["variant 1"]; b.Status != statusClosed {
-			t.Errorf("the variant with no hypothesis stays open: %+v", b)
+		for title, b := range variantsOf(t, w, app, e.ID) { // the two with one close with the tournament
+			if b.Status != statusClosed {
+				t.Errorf("%s stays open: %+v", title, b)
+			}
 		}
 	}
 	if p, _ := os.ReadFile(w.dir + "/first.prompt"); !strings.Contains(string(p), "Hypothesis: offer precision <up or down>, because <why") {
@@ -578,6 +580,7 @@ func TestScenarioHealthCountsBenchSpend(t *testing.T) {
 	})
 	t.Run("no week can pay", func(t *testing.T) {
 		w, app, health := spendWorld(t, "10")
+		w.write("variant-2.sh", "echo work > idea.go; exit 1") // its builder commits nothing
 		out := health("--tournament-dollars", "75")
 		epics := tournamentEpics(t, w, app)
 		if len(epics) != 1 {
@@ -587,12 +590,18 @@ func TestScenarioHealthCountsBenchSpend(t *testing.T) {
 		if !strings.Contains(out, closed) || epics[0].Status != statusClosed || spent(w) != 24 {
 			t.Errorf("no line %q, its epic is %s, or the week's spend is %v, not 24:\n%s", closed, epics[0].Status, spent(w), out)
 		}
-		// its variants are closed, and the work of variant 1, the one that
-		// committed any, is kept on origin
+		// its variants are closed, and the work of variants 1 and 2, the
+		// one committed and the other left uncommitted, is kept on origin
 		for title, b := range variantsOf(t, w, app, epics[0].ID) {
 			pushed := w.must(app, "git", "ls-remote", "--heads", "origin", branchName(b)) != ""
-			if b.Status != statusClosed || pushed != (title == "variant 1") {
+			if b.Status != statusClosed || pushed != (title != "variant 3") {
 				t.Errorf("%s: pushed %v, status %s", title, pushed, b.Status)
+			}
+			if title == "variant 2" && pushed {
+				w.must(app, "git", "fetch", "-q", "origin", branchName(b))
+				if _, err := w.run(app, "", "git", "cat-file", "-e", "FETCH_HEAD:idea.go"); err != nil {
+					t.Errorf("variant 2's uncommitted idea.go is not on origin")
+				}
 			}
 		}
 	})

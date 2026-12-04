@@ -263,6 +263,7 @@ func (h Health) tournament(ctx context.Context, dir string, cands []worstReading
 			}
 		}
 	}
+	rows[i].variants = variants // so a close below closes them too
 	own := len(variants)
 	if slices.ContainsFunc(variants, func(v tVariant) bool { return v.bead == follow }) {
 		own--
@@ -279,7 +280,6 @@ func (h Health) tournament(ctx context.Context, dir string, cands []worstReading
 		}
 		return said + h.closeTournament(ctx, dir, rows, i, why)
 	}
-	rows[i].variants = variants
 	if err := writeTournaments(rows); err != nil {
 		return said + h.closeTournament(ctx, dir, rows, i, "its variants were not kept: "+err.Error())
 	}
@@ -401,25 +401,37 @@ func (h Health) fits(spent float64, n int) bool {
 
 // closeTournament closes tournament rows[i], its epic and its variant
 // beads, and is its line. A variant's branch that holds work is pushed to
-// origin first, so closing it unscored loses nothing; one that cannot be
-// pushed stays local, and the line names it.
+// origin first, with what its builder left uncommitted, so closing it
+// unscored loses nothing; a branch that cannot be pushed stays local, and a
+// bead bd will not close stays open, and the line names each.
 func (h Health) closeTournament(ctx context.Context, dir string, rows []tRow, i int, why string) string {
 	r := &rows[i]
 	r.state = tClosed
-	var unpushed []string
+	var unpushed, open []string
 	for _, v := range r.variants {
+		// what its builder left uncommitted is committed, or the worktree's removal loses it
+		tree := filepath.Join(dir, ".claude", "worktrees", v.branch)
+		if left, err := commandIn(ctx, tree, "git", "status", "--porcelain"); err == nil && left != "" {
+			_, _ = commandIn(ctx, tree, "git", "add", "-A")
+			_, _ = commandIn(ctx, tree, "git", "commit", "-q", "--no-verify", "-m", "wip: left uncommitted when tournament "+r.epic+" closed")
+		}
 		if at, err := commandIn(ctx, dir, "git", "rev-parse", "--verify", "--quiet", "refs/heads/"+v.branch); err == nil && at != r.commit {
 			if _, err := commandIn(ctx, dir, "git", "push", "-q", "origin", v.branch); err != nil {
 				unpushed = append(unpushed, v.branch)
 			}
 		}
-		_, _ = commandIn(ctx, dir, "bd", "close", v.bead, "--reason", "sdlc health closed tournament "+r.epic+": "+why)
+		if _, err := commandIn(ctx, dir, "bd", "close", v.bead, "--reason", "sdlc health closed tournament "+r.epic+": "+why); err != nil {
+			open = append(open, v.bead)
+		}
 	}
 	_, _ = commandIn(ctx, dir, "bd", "close", "--force", r.epic, "--reason", "sdlc health closed the tournament: "+why)
 	removeVariantTrees(ctx, dir, *r)
 	line := fmt.Sprintf("North Star: tournament %s closed: %s.", r.epic, why)
 	if len(unpushed) > 0 {
 		line += " Not pushed, so kept only here: " + strings.Join(unpushed, ", ") + "."
+	}
+	if len(open) > 0 {
+		line += " Not closed, so close by hand: " + strings.Join(open, ", ") + "."
 	}
 	if err := writeTournaments(rows); err != nil {
 		line += " Its row was not written: " + err.Error() + "."
