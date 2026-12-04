@@ -16,12 +16,13 @@ import (
 )
 
 // healthClaude stands in for claude: lintbrush is installed in the world,
-// and a review, or Bruce, answers from $WORLD/answers/<review>, costing $1,
+// and a review, the ask check's reader (its prompt kept in $WORLD/asks.prompt)
+// or confirmer, or Bruce, answers from $WORLD/answers/<review>, costing $1,
 // and logs its argv, its review and the directory it ran in; Bruce logs the
 // whole-run cap his sweeps are handed, and they spend $2 of it.
 const healthClaude = `case "$*" in plugin*--json) printf '[{"id":"lintbrush@cc-plugins","version":"1","enabled":true,"installPath":"%s/lintbrush","scope":"user"}]' "$WORLD"; exit;; plugin*) exit;; esac
 p=$(cat); echo "$*" >> "$WORLD/claude.argv"
-case "$p" in *test-altitude.md*) r=altitude;; *test-effectiveness.md*) r=effectiveness;; *pass1-correctness.md*) r=pass1;; *arete*) r=arete;; "/sdlc:bruce "*) r=bruce;; esac
+case "$p" in "ASK READER."*) r=asks; printf '%s' "$p" > "$WORLD/asks.prompt";; "ASK CONFIRMER."*) r=confirm;; *test-altitude.md*) r=altitude;; *test-effectiveness.md*) r=effectiveness;; *pass1-correctness.md*) r=pass1;; *arete*) r=arete;; "/sdlc:bruce "*) r=bruce;; esac
 echo "$r $PWD" >> "$WORLD/claude.runs"
 [ -e "$WORLD/slow" ] && [ "$r" != bruce ] && sleep 2 # a review that outlasts a short cap
 [ "$r" = bruce ] && echo "${SDLC_SWEEP_TOTAL_DOLLARS:-none}" >> "$WORLD/bruce.cap"
