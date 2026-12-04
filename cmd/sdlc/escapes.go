@@ -173,16 +173,9 @@ func readFixes(ctx context.Context, prs []pr) ([]fix, error) {
 	if len(prs) == 0 {
 		return nil, nil
 	}
-	log, err := command(ctx, "git", "log", branchMain, "--first-parent", "--format=%h %s")
+	merges, err := squashMerges(ctx)
 	if err != nil {
 		return nil, err
-	}
-	merges := map[string]string{} // "(#N)" to the commit hash
-	for line := range strings.Lines(log) {
-		hash, subject, _ := strings.Cut(strings.TrimSpace(line), " ")
-		if m := mergedAs.FindStringSubmatch(subject); m != nil {
-			merges[m[0]] = hash
-		}
 	}
 	var fixes []fix
 	for ip := range prs {
@@ -212,6 +205,23 @@ func readFixes(ctx context.Context, prs []pr) ([]fix, error) {
 		fixes = append(fixes, f)
 	}
 	return fixes, nil
+}
+
+// squashMerges is each "(#N)" that ends a squash-merge subject on main, to
+// its commit's hash.
+func squashMerges(ctx context.Context) (map[string]string, error) {
+	log, err := command(ctx, "git", "log", branchMain, "--first-parent", "--format=%h %s")
+	if err != nil {
+		return nil, err
+	}
+	merges := map[string]string{}
+	for line := range strings.Lines(log) {
+		hash, subject, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if m := mergedAs.FindStringSubmatch(subject); m != nil {
+			merges[m[0]] = hash
+		}
+	}
+	return merges, nil
 }
 
 // fixBlame is, for each file diff (the fix merged as hash) changed, the
