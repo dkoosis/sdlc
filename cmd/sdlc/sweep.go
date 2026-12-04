@@ -506,6 +506,10 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			noSlot(err)
 			continue
 		}
+		if leftEnded.Load() { // a builder ended dirty during the checks above
+			_ = slot.Close()
+			continue
+		}
 		s.status.set(func() { tried[b.ID] = true })
 		// it claims the bead before it makes the worktree, so a second sweep
 		// that picked it too passes it over (bd refuses its claim)
@@ -556,7 +560,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			line := sw.endLine(r)
 			if r.left {
 				leftEnded.Store(true)
-				line = b.ID + " " + b.Title + ": stopped, " + errLeft.Error() + "; the sweep starts no more builders and ends when those running do"
+				line = b.ID + " " + b.Title + ": stopped, " + errLeft.Error() + "; the sweep starts no more builders"
 			}
 			r.err = write(out, line+"\n")
 			sw.status.stopped(b.ID)
@@ -670,11 +674,11 @@ func (s Sweep) ended(ctx context.Context, out io.Writer, r builderEnd, tried map
 		}
 	}
 	s.status.built(d)
+	if r.left { // its stop holds, though its own line did not write
+		return line, nil
+	}
 	if r.err != nil {
 		return "", r.err
-	}
-	if r.left {
-		return line, nil
 	}
 	if r.n != 0 {
 		shipped[r.n] = true
