@@ -3,7 +3,7 @@
 ## State read wrongly
 
 - A third state (a skip; `omitempty` hiding empty reads) read as one of two; a missing record refused or created by reading; a done record not reopened; a thread answered after a person's reply.
-- A failed read, miss, refusal or blank reply taken as the answer: a blank folder reported ok; a refused write read as done, a partial one unsent; presence asked by a proxy key; state read from an error's wording; one sentinel for all failures.
+- A failed read, miss, refusal or blank reply taken as the answer: a blank folder reported ok; a refused write read as done, a partial one unsent; presence asked by proxy key; state read from an error's wording; one sentinel for all failures.
 - Model text matched exactly or by speaker-blind phrase; a reply voided for one missing line; a model check forgetting its verdict, or refusing forever.
 - Comparing display-rounded values; an unordered slice's first match as extreme.
 - A format's special case: `+++ /dev/null`; CRLF; JSON unlike its type or after a warning.
@@ -24,8 +24,8 @@
 
 ## A fix that reaches too little
 
-- A fix at one site where the flaw reaches peers, upstream, or its class, as a wait or filter one mode lacks; a block copied, not shared; dropping output a reader awaits.
-- A switch or blank setting acting, not holding: a blank key sent; a gate missing GitHub-enforced state; a per-pass cap, not a total; a capped read or run taken as complete.
+- A fix at one site where the flaw reaches peers, upstream, or its class, as a wait or filter one mode lacks; a block copied, not shared (two blame reads); dropping output a reader awaits.
+- A switch or blank setting acting, not holding: a blank key sent; a gate missing GitHub-enforced state; a per-pass cap, not total; a capped read or run taken as complete.
 - A check only warning, or refusing its own case, advice, spec or host's forward `[[name]]`; a skip flag where nothing proves a person answered.
 - A fallback, second path or exempt input skipping a check or review (an unowned fault filed by default); searching one of two lists, hosts or fields; trapping SIGTERM, not SIGHUP.
 - A rule run on names, tags or words the folder, structure, language or sense fixes; identity by position or reused key; a key coarser than its owner (`.md`, not `id:`); an empty id meaning all; a lookup tied to one harness or copy.
@@ -43,7 +43,7 @@
 - A hand-written scanner where a parser exists, or one layout assumed (bare headings, qualifiers only before `;`); a format's syntax read as one scalar; a list rebuilt from plain items.
 - Uncapped output to a capped reader.
 - A shared map copied whole: a journal into each nug.
-- A secret written before its mode; a resolved-path check missing a symlink; a schema admitting a shape no client sends; a count or reading with no floor (a build given what -t left); an escape not escaping itself, or a delimiter users type; a built file the format never seeks or lists, nor sync carries; a stale installed copy; a build mark naming its source by path; state migrated field by field.
+- A secret written before its mode; a resolved-path check missing a symlink; a schema admitting shapes no client sends; a count or reading with no floor (a build given what -t left); an escape not escaping itself, or a delimiter users type; a built file the format never seeks or lists, nor sync carries; a stale installed copy; a build mark naming its source by path; state migrated field by field.
 
 ## Words reaching a person
 
