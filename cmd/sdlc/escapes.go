@@ -338,7 +338,13 @@ func blamable(path, line string) bool {
 // keeps its name and parameters and gains results. The old line does what
 // it did; the new value exists only because the fix added it (sdlc's fix
 // #834 carried a running run's ID through the lines #617 wrote). A return
-// that gains a name the fix does not declare still blames.
+// that gains a name the fix does not declare still blames. Carried too: an
+// if's init that does so; a ":=" turned "=" whose names became results the
+// fix added to the function's line; a format string that only gains verbs
+// at its end for new last items, each a call to a function the fix adds;
+// and a line whose one part the fix names, by an added "name = part" with
+// a name it declares (sdlc's fix #836 threaded a held bead's holder
+// through the lines #503 wrote, and named it in their error).
 func unextended(diff string, src func(path string) string) func(path, line string, at int) bool {
 	added := map[string][]string{}
 	declared := map[string]bool{}
@@ -354,6 +360,8 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 		added      bool
 	}
 	var decls []decl // each name a changed Go line declares
+	type naming struct{ name, part string }
+	namings := map[string][]naming{} // by Go file, each added "name = part"
 	for d := range diffLines(diff) {
 		// A function the fix adds is a run of added lines, from one that
 		// opens "func " to the "}" that closes it at the left margin.
@@ -381,6 +389,9 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 			}
 			for _, n := range declaredNames(d.text) {
 				decls = append(decls, decl{d.oldPath, n, d.new, true})
+			}
+			if m := naming1.FindStringSubmatch(strings.TrimSpace(d.text)); m != nil {
+				namings[d.oldPath] = append(namings[d.oldPath], naming{m[1], m[2]})
 			}
 			r, t := runs[d.oldPath], strings.TrimSpace(d.text)
 			if d.hunk != prevHunk || len(r) == 0 {
@@ -510,19 +521,64 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 	// carries is, by Go file, the number of each old line the diff changed
 	// into one new line only to carry a new value.
 	carries := map[string]map[int]bool{}
-	for _, p := range pairs(diff) {
-		if filepath.Ext(p.path) == ".go" && carried(strings.TrimSpace(p.from), strings.TrimSpace(p.to), fixNames(p.path, p.new)) {
+	// results is, by Go file and the line of a function line the fix
+	// changed, the named results it added there.
+	results := map[string]map[int]map[string]bool{}
+	ps := pairs(diff)
+	for _, p := range ps {
+		_, _, or, ok := funcLists(strings.TrimSpace(p.from))
+		_, _, ar, ok2 := funcLists(strings.TrimSpace(p.to))
+		if !ok || !ok2 || filepath.Ext(p.path) != ".go" {
+			continue
+		}
+		had := declaredNames("func f() (" + strings.Join(or, ", ") + ")")
+		for _, n := range declaredNames("func f() (" + strings.Join(ar, ", ") + ")") {
+			if !slices.Contains(had, n) {
+				if results[p.path] == nil {
+					results[p.path] = map[int]map[string]bool{}
+				}
+				if results[p.path][p.new] == nil {
+					results[p.path][p.new] = map[string]bool{}
+				}
+				results[p.path][p.new][n] = true
+			}
+		}
+	}
+	for _, p := range ps {
+		if filepath.Ext(p.path) != ".go" {
+			continue
+		}
+		from, to, names := strings.TrimSpace(p.from), strings.TrimSpace(p.to), fixNames(p.path, p.new)
+		if carried(from, to, names, results[p.path][scope(p.path, p.new)]) || noted(from, to, func(v string) bool {
+			m := callee.FindString(v)
+			return names[v] || m != "" && funcs[strings.TrimSuffix(m, "(")] && call(v)
+		}) {
 			if carries[p.path] == nil {
 				carries[p.path] = map[int]bool{}
 			}
 			carries[p.path][p.old] = true
 		}
 	}
+	// fixDecl is whether the fix declares name anywhere in path.
+	fixDecl := func(path, name string) bool {
+		return slices.ContainsFunc(decls, func(d decl) bool { return d.added && d.path == path && d.name == name })
+	}
+	// named is whether a line the fix adds is old with one part, each
+	// time it appears, replaced by a name an added line set to it.
+	named := func(path, old string) bool {
+		return slices.ContainsFunc(namings[path], func(n naming) bool {
+			return n.part != n.name && strings.Contains(old, n.part) && fixDecl(path, n.name) &&
+				slices.Contains(added[path], strings.ReplaceAll(old, n.part, n.name))
+		})
+	}
 	return func(path, line string, at int) bool {
 		if !blamable(path, line) || carries[path][at] {
 			return false
 		}
 		old := strings.TrimSpace(line[1:])
+		if filepath.Ext(path) == ".go" && named(path, old) {
+			return false
+		}
 		return !slices.ContainsFunc(added[path], func(a string) bool {
 			return extends(old, a) || makefile(path) && strings.HasPrefix(old, ".PHONY:") && listed(old, a) ||
 				filepath.Ext(path) == ".go" && reshaped(old, a)
@@ -592,8 +648,10 @@ func values(list string) (out []string, all int) {
 // rest of the line the same, gaining only zeros or names (the names the
 // fix declares); or a function line that keeps its name and parameters
 // and gains results. ":=" may turn to "=", as when the names become a
-// function's results.
-func carried(old, a string, names map[string]bool) bool {
+// function's results, and does so carrying nothing when each name is one
+// of results, those the fix added to the function's line. An if's init
+// carries as its assignment does when the rest of the if is the same.
+func carried(old, a string, names, results map[string]bool) bool {
 	if oh, _, or, ok := funcLists(old); ok {
 		ah, _, ar, ok := funcLists(a)
 		return ok && oh == ah && gains(types(or), types(ar), func(string) bool { return true })
@@ -603,18 +661,66 @@ func carried(old, a string, names map[string]bool) bool {
 		n, ok := strings.CutPrefix(a, "return ")
 		return ok && gains(items(o), items(n), fresh)
 	}
-	split := func(s string) (lhs, rhs string, ok bool) {
+	if oi, ok := strings.CutPrefix(old, "if "); ok {
+		ai, ok := strings.CutPrefix(a, "if ")
+		oh, ot, ok1 := strings.Cut(oi, "; ")
+		ah, at, ok2 := strings.Cut(ai, "; ")
+		return ok && ok1 && ok2 && ot == at && carried(oh, ah, names, results)
+	}
+	split := func(s string) (lhs, op, rhs string, ok bool) {
 		for _, op := range []string{" := ", " = "} {
 			if l, r, ok := strings.Cut(s, op); ok {
-				return l, r, true
+				return l, op, r, true
 			}
 		}
-		return "", "", false
+		return "", "", "", false
 	}
-	ol, or, ok := split(old)
-	al, ar, ok2 := split(a)
-	return ok && ok2 && or == ar && call(or) && gains(items(ol), items(al), func(v string) bool { return names[v] })
+	ol, oop, or, ok := split(old)
+	al, aop, ar, ok2 := split(a)
+	if !ok || !ok2 || or != ar || !call(or) {
+		return false
+	}
+	if ol == al && oop == " := " && aop == " = " {
+		return !slices.ContainsFunc(items(al), func(v string) bool { return !results[v] })
+	}
+	return gains(items(ol), items(al), func(v string) bool { return names[v] })
 }
+
+// noted is whether a, a Go line, is old with the call that ends it given
+// new last items, each of which adds takes, and its format string only
+// gaining a verb at its end for each: old's message, whole, with a note
+// after it.
+func noted(old, a string, adds func(string) bool) bool {
+	i := strings.IndexByte(old, '(')
+	for i >= 0 && closing(old[i:]) != len(old)-1-i {
+		j := strings.IndexByte(old[i+1:], '(')
+		if j < 0 {
+			return false
+		}
+		i += j + 1
+	}
+	if i < 0 || len(a) <= len(old) || a[:i] != old[:i] || closing(a[i:]) != len(a)-1-i {
+		return false
+	}
+	oi, ai := items(old[i+1:len(old)-1]), items(a[i+1:len(a)-1])
+	k := slices.IndexFunc(oi, func(v string) bool { return len(v) > 1 && v[0] == '"' && v[len(v)-1] == '"' })
+	if k < 0 || len(ai) <= len(oi) || !slices.Equal(ai[:k], oi[:k]) || !slices.Equal(ai[k+1:len(oi)], oi[k+1:]) {
+		return false
+	}
+	lit, was := ai[k], oi[k]
+	verbs, ok := strings.CutPrefix(lit, was[:len(was)-1])
+	if !ok || !strings.HasSuffix(verbs, `"`) || !formatVerbs.MatchString(strings.TrimSuffix(verbs, `"`)) || strings.Count(verbs, "%") != len(ai)-len(oi) {
+		return false
+	}
+	return !slices.ContainsFunc(ai[len(oi):], func(v string) bool { return !adds(v) })
+}
+
+// formatVerbs is one or more Go format verbs, as "%s%v".
+var formatVerbs = regexp.MustCompile(`^(?:%[a-z])+$`)
+
+// naming1 finds an assignment of one name: m[1] the name, m[2] what it
+// is set to.
+var naming1 = regexp.MustCompile(`^([A-Za-z_]\w*) :?= (.+)$`)
 
 // call is whether rhs, a Go right side, is one function call, as
 // "workflowRed(gh, wf)": the only one whose count of values a fix can
