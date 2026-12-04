@@ -14,7 +14,8 @@ import (
 // typed turns of main sessions only, beside the open epic's goal, the one
 // ask the confirmer stands by is filed once, naming his words and the date,
 // a second run files no duplicate, a run where every ask is carried files
-// nothing, and the Monday line names the count filed.
+// nothing, and the Monday line names the count filed in every run that
+// week and none of the week before.
 func TestScenarioHealthAsks(t *testing.T) {
 	w := newWorld(t)
 	w.script("claude", healthClaude)
@@ -34,6 +35,7 @@ func TestScenarioHealthAsks(t *testing.T) {
 	w.write(sessions+"/main.jsonl", turn(day, "", "keep the reusable scripts the reader finds")+
 		turn(day, "", "<command-name>/clear</command-name>")+
 		turn(day, `"isSidechain":true,`, "sidechain words")+
+		turn(day, `"isCompactSummary":true,`, "a compaction summary")+
 		turn(day.AddDate(0, 0, -10), "", "last month's ask")+
 		`{"type":"assistant","timestamp":"`+day.Format(time.RFC3339)+`","message":{"content":[{"type":"text","text":"claude's words"}]}}`+"\n")
 	w.write(sessions+"/builder.jsonl", `{"entrypoint":"sdk-cli","type":"user","timestamp":"`+day.Format(time.RFC3339)+`","message":{"content":"builder prompt words"}}`+"\n")
@@ -81,7 +83,7 @@ func TestScenarioHealthAsks(t *testing.T) {
 			t.Errorf("the reader was not shown %q:\n%s", in, prompt)
 		}
 	}
-	for _, out := range []string{"/clear", "sidechain words", "last month's ask", "builder prompt words", "claude's words"} {
+	for _, out := range []string{"/clear", "sidechain words", "a compaction summary", "last month's ask", "builder prompt words", "claude's words"} {
 		if strings.Contains(prompt, out) {
 			t.Errorf("the reader was shown %q, not a turn dk typed this week in a main session", out)
 		}
@@ -102,8 +104,18 @@ func TestScenarioHealthAsks(t *testing.T) {
 	for monday.Weekday() != time.Monday {
 		monday = monday.AddDate(0, 0, 1)
 	}
+	// a repo last week's run read, and this week's did not, is not on this Monday's line
+	w.write("state/sdlc/health/log.tsv", readLog(t, w)+monday.AddDate(0, 0, -8).Format(time.DateOnly)+"\t"+root+"/dk/old\tasks: read 1 main session; 1 filed (old-1) ($2.00)\n")
 	out, _ := w.run(app, "", sdlcBin, "health", "--day-line", monday.Format(time.DateOnly)) // no North Star read: exit 1
-	if want := "app asks: read 1 main session; 0 filed: every ask is carried ($1.00)\n"; !strings.HasPrefix(out, want) {
+	if want := "app asks: 1 filed this week (" + bs[0].ID + ")\n"; !strings.HasPrefix(out, want) || strings.Contains(out, "old") {
 		t.Errorf("Monday's line:\n%s\nwant it to start:\n%s", out, want)
 	}
+}
+
+// readLog is the world's health log.
+func readLog(t *testing.T, w *world) string {
+	t.Helper()
+	raw, err := os.ReadFile(w.dir + "/state/sdlc/health/log.tsv")
+	must(t, err)
+	return string(raw)
 }

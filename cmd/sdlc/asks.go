@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -56,8 +57,8 @@ var notAlnum = regexp.MustCompile(`[^a-zA-Z0-9]`)
 
 // dkTurns is what dk typed from since on in the main sessions run in the repo
 // at dir or one of its .claude/worktrees, oldest first, and how many
-// sessions held one. A headless session and sidechain, meta and command
-// lines are left out, as mnemd's session-reader condense leaves them out.
+// sessions held one. A headless session and sidechain, meta, compaction-summary and
+// command lines are left out, as mnemd's session-reader condense leaves them out.
 func dkTurns(dir string, since time.Time) ([]dkTurn, int) {
 	enc := notAlnum.ReplaceAllString(realDir(dir), "-")
 	folders, _ := filepath.Glob(filepath.Join(sessionsRoot(), "*"))
@@ -99,6 +100,7 @@ func sessionTurns(file string, since time.Time) []dkTurn {
 			Entrypoint string    `json:"entrypoint"`
 			Sidechain  bool      `json:"isSidechain"`
 			Meta       bool      `json:"isMeta"`
+			Compact    bool      `json:"isCompactSummary"`
 			Timestamp  time.Time `json:"timestamp"`
 			Message    struct {
 				Content json.RawMessage `json:"content"`
@@ -110,7 +112,7 @@ func sessionTurns(file string, since time.Time) []dkTurn {
 		if l.Entrypoint == "sdk-cli" {
 			return nil // headless: no one typed in it
 		}
-		if l.Type != "user" || l.Sidechain || l.Meta || l.Timestamp.Before(since) {
+		if l.Type != "user" || l.Sidechain || l.Meta || l.Compact || l.Timestamp.Before(since) {
 			continue
 		}
 		var texts []string
@@ -201,14 +203,14 @@ const askReaderPrompt = `ASK READER. You did not build any of this work. Below a
 Name each thing dk asked for in these turns, and each clause of an open epic's goal, that no bead, open or closed, and no merge carries. A bead carries an ask when building it as written would give dk what he asked for; a bead that covers only part of the ask does not carry the rest. Leave out: a question he asked and had answered, a one-off task done in the session itself (a lookup, a message, a fix that merged), an ask he dropped or reversed later in the week, and anything about another repo.
 
 Answer with a JSON array and nothing after it, [] when every ask is carried:
-[{"title":"what will be true once it is built, 80 characters or fewer","words":"dk's words, quoted exactly from one turn","date":"YYYY-MM-DD of that turn","why":"what bead or merge comes closest and what it leaves out"}]
+[{"title":"what will be true once it is built, 80 characters or fewer","words":"dk's words, quoted exactly from one turn, or the clause quoted exactly from the open epic's goal","date":"YYYY-MM-DD of that turn, or of the latest turn for an epic's clause","why":"what bead or merge comes closest and what it leaves out"}]
 
 DK'S TURNS:
 %s
 
 %s`
 
-const askConfirmPrompt = `ASK CONFIRMER. A reader said each numbered ask below, from dk's turns this week in the repo %s, is carried by no bead and no merge. Check each against dk's turns and the repo's epics, beads and merges that follow. An ask stands when dk's words are in his turns as quoted, he asked for it and did not drop it, and no bead or merge listed carries it. Answer with a JSON array of the numbers that stand and nothing after it, [] when none does.
+const askConfirmPrompt = `ASK CONFIRMER. A reader said each numbered ask below, from dk's turns this week or an open epic's goal in the repo %s, is carried by no bead and no merge. Check each against dk's turns and the repo's epics, beads and merges that follow. An ask stands when its words are, as quoted, in one of dk's turns, which asked for it and was not dropped later, or in an open epic's goal, and no bead or merge listed carries it. Answer with a JSON array of the numbers that stand and nothing after it, [] when none does.
 
 ASKS:
 %s
@@ -322,25 +324,58 @@ func askFiled(all []bead, words string) bool {
 	return false
 }
 
-// askLines is the ask check's line for each repo from the last weekly run
-// in the 8 days up to day, as the health log holds them: "<repo> asks: …".
+// askFiledCount reads "; 2 filed (app-x1, app-x2)" in an ask check's line.
+var askFiledCount = regexp.MustCompile(`; (\d+) filed(?: \(([^)]*)\))?`)
+
+// askLines is, for each repo the ask check read in the 7 days up to day,
+// the beads it filed in them all, "<repo> asks: 1 filed this week (app-x1)",
+// or "<repo> asks: 0 filed this week: every ask is carried"; a repo whose
+// only lines filed nothing for a fault shows its last line.
 func askLines(day time.Time) []string {
-	last := map[string][2]string{} // dir → date, line
+	type week struct {
+		read  bool
+		n     int
+		ids   []string
+		fault string
+	}
+	weeks := map[string]*week{}
 	for _, l := range readLines(healthLogFile()) {
 		if len(l) != 3 || !strings.HasPrefix(l[2], "asks: ") {
 			continue
 		}
 		d, err := time.Parse(time.DateOnly, l[0])
-		if err != nil || d.After(day) || day.Sub(d) > dayLineStale {
+		if err != nil || d.After(day) || day.Sub(d) >= 7*24*time.Hour { // last Sunday's run is 8 days back: not this week's
 			continue
 		}
-		if l[0] >= last[l[1]][0] {
-			last[l[1]] = [2]string{l[0], l[2]}
+		wk := weeks[l[1]]
+		if wk == nil {
+			wk = &week{}
+			weeks[l[1]] = wk
+		}
+		m := askFiledCount.FindStringSubmatch(l[2])
+		if m == nil {
+			wk.fault = l[2]
+			continue
+		}
+		n, _ := strconv.Atoi(m[1])
+		wk.read, wk.n = true, wk.n+n
+		if m[2] != "" {
+			wk.ids = append(wk.ids, m[2])
 		}
 	}
-	lines := make([]string, 0, len(last))
-	for _, dir := range slices.Sorted(maps.Keys(last)) {
-		lines = append(lines, filepath.Base(dir)+" "+last[dir][1])
+	lines := make([]string, 0, len(weeks))
+	for _, dir := range slices.Sorted(maps.Keys(weeks)) {
+		wk := weeks[dir]
+		var line string
+		switch {
+		case !wk.read:
+			line = wk.fault
+		case wk.n == 0:
+			line = "asks: 0 filed this week: every ask is carried"
+		default:
+			line = fmt.Sprintf("asks: %d filed this week (%s)", wk.n, strings.Join(wk.ids, ", "))
+		}
+		lines = append(lines, filepath.Base(dir)+" "+line)
 	}
 	return lines
 }
