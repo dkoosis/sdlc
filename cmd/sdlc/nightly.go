@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -121,7 +122,9 @@ func (h Health) fileNight(ctx context.Context, dir string, found []nightFinding)
 
 // escapes lists each review escape over the last 50 merged PRs, as
 // --outcomes counts them, whose fix merged since the last night's read, with
-// who reviewed the escaped PR. A PR no one reviewed escaped no review. With
+// who reviewed the escaped PR. A PR no one reviewed escaped no review, and
+// one whose defect a reviewer could not have seen in its diff (unseen) is set
+// aside, named in the line but filed as no bead. With
 // no night read yet it counts from the repo's last wrap, which listed them
 // before, else from a day before. Its record keeps the time of the read.
 func (h Health) escapes(ctx context.Context, dir string, start time.Time) nightCheck {
@@ -176,20 +179,84 @@ func (h Health) escapes(ctx context.Context, dir string, start time.Time) nightC
 		}
 	}
 	record := func() { _ = setStateAt(dir, "escapes", now, "") } // a failed write reads these again next night
-	var lines []string
-	var found []nightFinding
+	var reviewed []escape
 	for _, e := range es {
-		if by := reviewers(byNum[e.pr], remarks[e.pr]); len(by) > 0 {
-			line := fmt.Sprintf("fix #%d blames #%d, reviewed by %s", e.fix, e.pr, strings.Join(by, ", "))
-			lines = append(lines, line)
-			found = append(found, nightFinding{"Review escape: " + line, "Review escape: " + line + ".\n\n" + escapeStep})
+		if len(reviewers(byNum[e.pr], remarks[e.pr])) > 0 {
+			reviewed = append(reviewed, e)
 		}
 	}
-	if len(lines) == 0 {
-		return nightCheck{"no review escapes since " + after.Format(time.DateOnly), nil, record}
+	unseen, judged := map[escape]string{}, ""
+	if len(reviewed) > 0 && !h.DryRun {
+		unseen, judged = h.unseen(ctx, reviewed, byNum)
 	}
-	return nightCheck{"review escapes: " + strings.Join(lines, "; "), found, record}
+	var lines, aside []string
+	var found []nightFinding
+	for _, e := range reviewed {
+		if why, ok := unseen[e]; ok {
+			aside = append(aside, fmt.Sprintf("#%d on #%d, %s", e.fix, e.pr, why))
+			continue
+		}
+		line := fmt.Sprintf("fix #%d blames #%d, reviewed by %s", e.fix, e.pr, strings.Join(reviewers(byNum[e.pr], remarks[e.pr]), ", "))
+		lines = append(lines, line)
+		found = append(found, nightFinding{"Review escape: " + line, "Review escape: " + line + ".\n\n" + escapeStep})
+	}
+	said := "no review escapes since " + after.Format(time.DateOnly)
+	if len(lines) > 0 {
+		said = "review escapes: " + strings.Join(lines, "; ")
+	}
+	if len(aside) > 0 {
+		said += "; set aside as not in its diff: " + strings.Join(aside, "; ")
+	}
+	return nightCheck{said + judged, found, record}
 }
+
+// unseen asks a model, of each escape in es, whether a reviewer reading the
+// escaped PR's diff when it merged could have seen the defect its fix
+// repairs, and is each it judges could not, with why, and what the read cost
+// (sdlc-cfuf). A defect a change outside the repo made after the merge, or
+// systems the diff did not touch acting together, was no review's to catch
+// (cc-plugins' fix #630, four systems each sending a morning message, and
+// #639, a skill gone stale when Hermes's settings changed). A read that
+// fails sets none aside, and says so; only a verdict of seen false sets one
+// aside.
+func (h Health) unseen(ctx context.Context, es []escape, byNum map[int]pr) (map[escape]string, string) {
+	merges, err := squashMerges(ctx)
+	if err != nil {
+		return nil, "; not judged: " + oneLine(err.Error())
+	}
+	var prompt strings.Builder
+	for _, e := range es {
+		f, p := byNum[e.fix], byNum[e.pr]
+		diff := ""
+		if hash, ok := merges[fmt.Sprintf("(#%d)", e.fix)]; ok {
+			diff, _ = command(ctx, "git", "show", "--format=", "-U3", hash)
+		}
+		fmt.Fprintf(&prompt, "\n## Fix #%d: %s\n\n%s\n\nIts diff:\n%s\n\nIt blames #%d: %s\n\n%s\n",
+			e.fix, f.Title, clip(f.Body, 3000), clip(diff, 6000), e.pr, p.Title, clip(p.Body, 2000))
+	}
+	var verdicts []struct {
+		Fix  int    `json:"fix"`
+		PR   int    `json:"pr"`
+		Seen *bool  `json:"seen"`
+		Why  string `json:"why"`
+	}
+	cost, err := askJSON(ctx, epicCheckModel, escapeJudgePrompt+prompt.String(), &verdicts)
+	if err != nil {
+		return nil, fmt.Sprintf("; not judged ($%.2f): %s", cost, oneLine(err.Error()))
+	}
+	out := map[escape]string{}
+	for _, v := range verdicts {
+		if e := (escape{v.Fix, v.PR}); v.Seen != nil && !*v.Seen && slices.Contains(es, e) {
+			out[e] = cmp.Or(oneLine(v.Why), "the model's verdict")
+		}
+	}
+	return out, fmt.Sprintf(" (judged, $%.2f)", cost)
+}
+
+// escapeJudgePrompt asks whether a reviewer could have seen each escape's
+// defect in the diff of the PR its fix blames.
+const escapeJudgePrompt = `You judge review escapes. Each fix below repaired a defect in code lines an earlier PR wrote, so the fix blames that PR. Judge whether a reviewer reading the blamed PR's diff when it merged could have seen the defect: it was in the lines that PR wrote and what they did then. It could not when the defect came from a change outside the repo after the PR merged (a setting, a tool, a service, a decision made later), from systems the diff did not touch acting together, or when the fix changes what the code should do rather than repairing what it did wrong. Answer with a JSON array alone, one object per fix and PR: [{"fix":<number>,"pr":<number>,"seen":true|false,"why":"<when seen is false, one short clause on what put the defect outside the diff, else \"\">"}].
+`
 
 // openEpics is each open epic in all but the health epic and tournaments,
 // which sdlc writes itself, and each one's beads.
