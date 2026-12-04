@@ -318,7 +318,7 @@ func blamable(path, line string) bool {
 // added "|| ... listed(old, a)" to the return #816 wrote). A condition
 // widened with no new function, as a missed case is, still blames. So too
 // a Go line the fix changes into one new line only to carry a new value
-// (carried): a return or an assignment that keeps its items in order and
+// (carried): a return, or an assignment from a call, that keeps its items in order and
 // gains only zeros or names the fix declares, or a function line that
 // keeps its name and parameters and gains results. The old line does what
 // it did; the new value exists only because the fix added it (sdlc's fix
@@ -535,7 +535,8 @@ func values(list string) (out []string, all int) {
 }
 
 // carried is whether a, a Go line, is old changed only to carry a new
-// value: a return or an assignment whose items a keeps in order, with the
+// value: a return, or an assignment from a function call, whose items a
+// keeps in order, with the
 // rest of the line the same, gaining only zeros or names (the names the
 // fix declares); or a function line that keeps its name and parameters
 // and gains results. ":=" may turn to "=", as when the names become a
@@ -560,8 +561,14 @@ func carried(old, a string, names map[string]bool) bool {
 	}
 	ol, or, ok := split(old)
 	al, ar, ok2 := split(a)
-	return ok && ok2 && or == ar && gains(items(ol), items(al), func(v string) bool { return names[v] })
+	return ok && ok2 && or == ar && funcCall.MatchString(or) && gains(items(ol), items(al), func(v string) bool { return names[v] })
 }
+
+// funcCall matches a Go right side that is one function call, as
+// "workflowRed(gh, wf)": the only one whose count of values a fix can
+// change. A type assertion, an index or a receive that gains ", ok"
+// changes what the line does.
+var funcCall = regexp.MustCompile(`^[A-Za-z_](?:[\w.]*\w)?\(.*\)$`)
 
 // gains is whether to keeps from's items in order and adds one or more,
 // each of which ok takes.
