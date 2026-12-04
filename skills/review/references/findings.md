@@ -47,6 +47,6 @@
 
 ## Words reaching a person
 
-- A stop sending users to a person, a fix beyond them, one cause of several (dk asked thrice) or none; a diagnosis where the fix is known; "watch" when action is due; every cause treated alike.
+- A stop sending users to a person, a fix beyond them, or no cause (naming one hold of three); a diagnosis where the fix is known; "watch" when action is due; every cause treated alike.
 - A warning or failed job on no data yet; a complaint repeated each pass; one warnings list for log and person; a failure only logged; a claim or help line made false, or true of one path; a term replaced partly or unapproved.
 - A prompt listing bans, not a target and example; a fixed-width clip; one layer's error shown as another's; one flow's words in another; raw internals or codes (`2026-W48`) shown; a status passing for a check never run or beyond its source; a headline from two inputs.
