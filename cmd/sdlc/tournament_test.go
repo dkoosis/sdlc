@@ -581,12 +581,15 @@ func TestScenarioHealthCountsBenchSpend(t *testing.T) {
 	t.Run("no week can pay", func(t *testing.T) {
 		w, app, health := spendWorld(t, "10")
 		w.write("variant-2.sh", "echo work > idea.go; exit 1") // its builder commits nothing
+		// and variant 3's left work git cannot commit, so its worktree is kept
+		w.write("variant-3.sh", `echo work > idea.go; touch "$(git rev-parse --git-dir)/index.lock"; exit 1`)
 		out := health("--tournament-dollars", "75")
 		epics := tournamentEpics(t, w, app)
 		if len(epics) != 1 {
 			t.Fatalf("want one tournament, got %v:\n%s", epics, out)
 		}
 		closed := "dk/app: North Star: tournament " + epics[0].ID + " closed: scoring it would cost about $80.00, more than a week's $75.00 for tournaments.\n"
+		closed = strings.TrimSuffix(closed, "\n") + " Not saved, so its worktree is kept: "
 		if !strings.Contains(out, closed) || epics[0].Status != statusClosed || spent(w) != 24 {
 			t.Errorf("no line %q, its epic is %s, or the week's spend is %v, not 24:\n%s", closed, epics[0].Status, spent(w), out)
 		}
@@ -596,6 +599,9 @@ func TestScenarioHealthCountsBenchSpend(t *testing.T) {
 			pushed := w.must(app, "git", "ls-remote", "--heads", "origin", branchName(b)) != ""
 			if b.Status != statusClosed || pushed != (title != "variant 3") {
 				t.Errorf("%s: pushed %v, status %s", title, pushed, b.Status)
+			}
+			if kept := exists(filepath.Join(app, ".claude", "worktrees", branchName(b))); kept != (title == "variant 3") {
+				t.Errorf("%s: worktree kept %v", title, kept)
 			}
 			if title == "variant 2" && pushed {
 				w.must(app, "git", "fetch", "-q", "origin", branchName(b))
