@@ -466,3 +466,56 @@ esac
 		})
 	}
 }
+
+// Two builders that both leave changes each say so once, and the sweep's
+// stop names the first: the second gets no line of its own again (#863).
+func TestScenarioSweepTwoBuildersLeaveChanges(t *testing.T) {
+	w := newWorld(t)
+	ids := w.epics([]string{"Dirty", "Dirty too"}, 1, 1)
+	w.write("want", "2")
+	w.script("claude", sideBySide())
+	got, err := w.sdlc("", "sweep", "--builders", "2")
+	if err != nil || !strings.HasSuffix(got, "; stopped: the builder left uncommitted changes") {
+		t.Fatalf("the sweep did not stop on the builders' changes: %v\n%s", err, got)
+	}
+	for _, id := range ids {
+		n := 0
+		for l := range strings.SplitSeq(got, "\n") {
+			if strings.HasPrefix(l, id+" ") && strings.Contains(l, "left uncommitted changes") {
+				n++
+			}
+		}
+		if n < 1 || n > 2 {
+			t.Errorf("%s has %d stop lines, want its own and at most the sweep's stop:\n%s", id, n, got)
+		}
+	}
+	if n := strings.Count(got, "left uncommitted changes"); n != 3 {
+		t.Errorf("%d lines say a builder left changes, want each builder's and the sweep's stop:\n%s", n, got)
+	}
+}
+
+// A builder that leaves changes while the loop picks the next bead stops
+// that bead from starting: the loop checks again before it claims (#863).
+// bd ready, the pick's read, waits for Slow to end dirty before it answers.
+func TestScenarioSweepBuilderEndsDuringPick(t *testing.T) {
+	w := newWorld(t)
+	ids := w.epics([]string{"Slow", "Later"}, 1, 1)
+	realBd, err := exec.LookPath("bd")
+	must(t, err)
+	w.script("bd", `if [ "$1" = ready ] && [ -e "$WORLD/started" ] && [ ! -e "$WORLD/go" ]; then touch "$WORLD/go"
+  i=0; while [ ! -e "$WORLD/done" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done; sleep 1; fi
+exec `+realBd+` "$@"`)
+	w.script("claude", noPlugins+`p=$(cat)
+case "$p" in *Slow*) touch "$WORLD/started"
+  i=0; while [ ! -e "$WORLD/go" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done
+  echo x >> main.go; touch "$WORLD/done";;
+esac
+`)
+	got, _ := w.sdlc("", "sweep", "--builders", "2")
+	if !strings.Contains(got, ids[0]+" Slow: stopped, the builder left uncommitted changes") {
+		t.Fatalf("Slow did not stop on its changes:\n%s", got)
+	}
+	if strings.Contains(got, ids[1]+" Later: building") {
+		t.Errorf("Later started after Slow left changes:\n%s", got)
+	}
+}

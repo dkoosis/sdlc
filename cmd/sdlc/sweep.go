@@ -330,8 +330,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		sw.busy = len(building) > 0
 		dirty, err := sw.ended(ctx, out, r, tried, shipped, rounds)
 		switch {
-		case dirty != "" && left: // the stop names the first
-			_ = write(out, dirty+"; "+errLeft.Error()+"\n")
+		case dirty != "" && left: // the stop names the first; its goroutine printed this one's
 		case dirty != "":
 			halt = func() error { return s.stop(out, dirty+"; ", "stopped: "+errLeft.Error()) }
 			left = true
