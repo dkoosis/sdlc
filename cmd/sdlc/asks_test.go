@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -110,10 +111,22 @@ func TestScenarioHealthAsks(t *testing.T) {
 	if want := "app asks: 1 filed this week (" + bs[0].ID + ")\n"; !strings.HasPrefix(out, want) || strings.Contains(out, "old") {
 		t.Errorf("Monday's line:\n%s\nwant it to start:\n%s", out, want)
 	}
-	// a run this week that could not file an ask says so, and never that every ask is carried
-	w.write("state/sdlc/health/log.tsv", readLog(t, w)+monday.AddDate(0, 0, -1).Format(time.DateOnly)+"\t"+root+"/dk/lib\tasks: read 1 main session; 0 filed, not filed (exit 1): an ask ($2.00)\n")
+	// a run whose bd create fails, or whose confirmed ask has no title, says each was not filed,
+	// and Monday's line then never says every ask is carried
+	realBd, err := exec.LookPath("bd")
+	must(t, err)
+	w.script("bd", `[ "$1" = create ] && [ -e "$WORLD/bd-fails" ] && { echo 'bd: database locked' >&2; exit 1; }; exec `+realBd+` "$@"`)
+	w.write("bd-fails", "")
+	w.write("answers/asks", fmt.Sprintf(`[{"title":"A new ask bd cannot file","words":"file this one","date":%q,"why":"none"},{"title":"","words":"no title","date":%q,"why":"none"}]`, date, date))
+	w.write("answers/confirm", "[0, 1]")
+	if got, want := health(), "dk/app: asks: read 1 main session; 0 filed, not filed (exit status 1: bd: database locked): A new ask bd cannot file, not filed (no title or words): ask 1 ($2.00)"; got != want {
+		t.Errorf("a run whose filings failed said:\n%s\nwant:\n%s", got, want)
+	}
+	if n := len(filed()); n != 1 {
+		t.Errorf("%d beads after a failed filing, want 1", n)
+	}
 	out, _ = w.run(app, "", sdlcBin, "health", "--day-line", monday.Format(time.DateOnly))
-	if want := "lib asks: 0 filed this week; then read 1 main session; 0 filed, not filed (exit 1): an ask ($2.00)\n"; !strings.Contains(out, want) {
+	if want := "app asks: 1 filed this week (" + bs[0].ID + "); then read 1 main session; 0 filed, not filed (exit status 1: bd: database locked): A new ask bd cannot file, not filed (no title or words): ask 1 ($2.00)\n"; !strings.HasPrefix(out, want) || strings.Contains(out, "every ask is carried") {
 		t.Errorf("Monday's line:\n%s\nwant it to start:\n%s", out, want)
 	}
 }

@@ -5,10 +5,12 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -288,7 +290,12 @@ func (h Health) askRepo(ctx context.Context, dir string, turns []dkTurn, start t
 		}
 		a := found[i]
 		title := clip(strings.TrimSpace(a.Title), 80)
-		if title == "" || strings.TrimSpace(a.Words) == "" || titles[sameTitle(title)] || askFiled(all, a.Words) {
+		if title == "" || strings.TrimSpace(a.Words) == "" {
+			carried--
+			notFiled = append(notFiled, fmt.Sprintf("not filed (no title or words): ask %d", i))
+			continue // a confirmed ask the reader gave no title or words is a fault, not carried
+		}
+		if titles[sameTitle(title)] || askFiled(all, a.Words) {
 			continue // a bead already holds it: this week's earlier run filed it
 		}
 		titles[sameTitle(title)] = true
@@ -296,7 +303,11 @@ func (h Health) askRepo(ctx context.Context, dir string, turns []dkTurn, start t
 		body := fmt.Sprintf("## Goal\n\ndk asked, %s: %q\n\nNo bead or merge carried it: %s\n\nFound by: sdlc health's ask check, %s", a.Date, strings.TrimSpace(a.Words), a.Why, start.Format(time.DateOnly))
 		id, err := commandIn(ctx, dir, "bd", "create", title, "-t", "task", "-p", "2", "--labels", askLabel, "--silent", "--description", body)
 		if err != nil {
-			notFiled = append(notFiled, "not filed ("+err.Error()+"): "+title)
+			why := err.Error()
+			if x, ok := errors.AsType[*exec.ExitError](err); ok {
+				why = exitWhy(x) // not the command: its body, newlines and all, would break the log line
+			}
+			notFiled = append(notFiled, "not filed ("+why+"): "+title)
 			continue
 		}
 		made = append(made, id)
