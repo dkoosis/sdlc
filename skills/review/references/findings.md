@@ -14,7 +14,7 @@
 - A state shown, not written back; one value with two writers or homes (two hosts pushing one remote); one string printed, another recorded.
 - A step reported or run before its dependency; a CLI wait returning instantly; a package var spawning or writing at init.
 - A fixed limit on growing work; a child timed only in total; a client timeout under lock wait; a gate varying with load; timers blind to sleep (late weekly runs).
-- A child left in the caller's group, unwaited, or outliving its hold; a lock outliving its holder; a shared helper changed for one caller, breaking others and old data (delete rewriting linkers a fold hash-checks).
+- A child left in the caller's group, unwaited, or outliving its hold; a lock outliving holder or target; a shared helper changed for one caller, breaking others and old data (delete rewriting linkers a fold hash-checks).
 
 ## Half-done work, others' edits
 
@@ -27,7 +27,7 @@
 - A fix at one site where the flaw reaches peers, upstream, or its class, as a wait or filter one mode lacks; a block copied, not shared (two blame reads); dropping output a reader awaits.
 - A switch or blank setting acting, not holding: a blank key sent; a gate missing GitHub-enforced state; a per-pass cap, not total; a capped read or run taken as complete.
 - A check only warning, or refusing its own case, advice, spec or host's forward `[[name]]`; a skip flag where nothing proves a person answered.
-- A fallback, second path or exempt input skipping a check or review (an unowned fault filed by default); searching one of two lists or hosts; trapping SIGTERM, not SIGHUP.
+- A fallback, second path or exempt input skipping a check or review (an unowned fault filed by default); searching one of two lists, hosts or fields; trapping SIGTERM, not SIGHUP.
 - A rule run on names, tags or words the folder, structure, language or sense fixes; identity by position or reused key; a key coarser than its owner (`.md`, not `id:`); an empty id meaning all; a lookup tied to one harness or copy.
 - A figure or phase gated by an unrelated switch; a replay filtering unlike the code; blame on lines a release rewrites or split moved.
 - A path never asking its repo, or hard-coding a tool's or host's spelling (`~/projects`); a readiness check ignoring the far side.
@@ -47,6 +47,6 @@
 
 ## Words reaching a person
 
-- A stop sending users to a person, a fix beyond them, or no cause (naming one hold of three); a diagnosis where the fix is known; "watch" when action is due; every cause treated alike.
+- A stop sending users to a person, a fix beyond them, or no cause (one hold of three); a diagnosis where the fix is known; "watch" when action is due; every cause treated alike.
 - A warning or failed job on no data yet; a complaint repeated each pass; one warnings list for log and person; a failure only logged; a claim or help line made false, or true of one path; a term replaced partly or unapproved.
 - A prompt listing bans, not a target and example; a fixed-width clip; one layer's error shown as another's; one flow's words in another; raw internals or codes (`2026-W48`) shown; a status passing for a check never run or beyond its source; a headline from two inputs.
