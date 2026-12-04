@@ -243,6 +243,16 @@ func TestEscapes(t *testing.T) {
 	if got, err := readFixes(t.Context(), []pr{{Number: 40}, {Number: 44}}); err != nil || len(got) != 2 || !slices.Equal(got[0].wrote, []string{"(#39)"}) || !slices.Equal(got[1].wrote, []string{"(#41)"}) {
 		t.Fatalf("readFixes = %+v, %v, want #40 to blame #39 and #44 to blame #41", got, err)
 	}
+	// A condition a fix widens with "|| x" that calls a function the same
+	// fix adds, even split over lines, blames no one (sdlc's fix #817 added
+	// "|| ... listed(old, a)" to the return #816 wrote, and added listed);
+	// one widened with a name the fix does not add still blames (#47).
+	commit("feat: w (#45)", map[string]string{"w.go": "package a\n\nfunc W(a []int) bool {\n\tif a == nil {\n\t\treturn false\n\t}\n\treturn !any(a, func(b int) bool { return has(b) })\n}\n"})
+	commit("fix: w (#46)", map[string]string{"w.go": "package a\n\nfunc W(a []int) bool {\n\tif a == nil {\n\t\treturn false\n\t}\n\treturn !any(a, func(b int) bool {\n\t\treturn has(b) || b > 0 && fresh(b)\n\t})\n}\n\nfunc fresh(b int) bool {\n\treturn b > 1\n}\n"})
+	commit("fix: w (#47)", map[string]string{"w.go": "package a\n\nfunc W(a []int) bool {\n\tif a == nil || len(a) == 0 {\n\t\treturn false\n\t}\n\treturn !any(a, func(b int) bool {\n\t\treturn has(b) || b > 0 && fresh(b)\n\t})\n}\n\nfunc fresh(b int) bool {\n\treturn b > 1\n}\n"})
+	if got, err := readFixes(t.Context(), []pr{{Number: 46}, {Number: 47}}); err != nil || len(got) != 2 || len(got[0].wrote) != 0 || !slices.Equal(got[1].wrote, []string{"(#45)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #46 to blame no one and #47 to blame #45", got, err)
+	}
 	fixes = append(fixes, fix{number: 5, at: day(1).AddDate(0, 0, 40), wrote: []string{"(#1)"}})
 	by := func(login string) []say {
 		s := say{}

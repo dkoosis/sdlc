@@ -311,13 +311,21 @@ func blamable(path, line string) bool {
 // it did (sdlc's fix #801 moved #793's three bd dolt pull lines into
 // doltPull). Each added line excuses one old line, and a line with no
 // letter, as a lone "}", none. A line moved within its function, as a
-// reorder does, still blames.
+// reorder does, still blames. So too a Go line the added lines of one hunk,
+// read as one line, keep whole but for "|| x" inserted, where x calls a
+// function the fix adds (widened): the old condition holds where it did,
+// and the new case exists only because the fix added it (sdlc's fix #817
+// added "|| ... listed(old, a)" to the return #816 wrote). A condition
+// widened with no new function, as a missed case is, still blames.
 func unextended(diff string) func(path, line string) bool {
 	added := map[string][]string{}
 	declared := map[string]bool{}
 	targets, rewritten := map[string]bool{}, map[string]bool{}
 	lifted := map[string]map[string]int{} // by file, the lines added inside a function the fix adds, and how many of each
 	inFunc, last := false, diffLine{}
+	prevHunk := -1
+	runs := map[string][][]string{} // by Go file, each hunk's added lines, trimmed
+	funcs := map[string]bool{}      // the functions the fix adds
 	for d := range diffLines(diff) {
 		// A function the fix adds is a run of added lines, from one that
 		// opens "func " to the "}" that closes it at the left margin.
@@ -338,6 +346,17 @@ func unextended(diff string) func(path, line string) bool {
 		}
 		if m := makeTarget.FindStringSubmatch(d.text); m != nil && d.sign == '-' && makefile(d.oldPath) {
 			rewritten[m[1]] = true
+		}
+		if d.sign == '+' && filepath.Ext(d.oldPath) == ".go" {
+			if m := newFunc.FindStringSubmatch(d.text); m != nil {
+				funcs[m[1]+m[2]] = true
+			}
+			r := runs[d.oldPath]
+			if d.hunk != prevHunk || len(r) == 0 {
+				r = append(r, nil)
+			}
+			r[len(r)-1] = append(r[len(r)-1], strings.TrimSpace(d.text))
+			runs[d.oldPath], prevHunk = r, d.hunk
 		}
 		if d.sign == '+' {
 			a := strings.TrimSpace(d.text)
@@ -383,6 +402,26 @@ func unextended(diff string) func(path, line string) bool {
 		}
 		return false
 	}
+	// widened is whether a keeps old whole but for "|| x" inserted, where
+	// x calls a function the fix adds.
+	widened := func(old, a string) bool {
+		if a == "" || a[0] != old[0] {
+			return false
+		}
+		p := 0
+		for p < len(old) && p < len(a) && old[p] == a[p] {
+			p++
+		}
+		q := 0
+		for q < len(old)-p && old[len(old)-1-q] == a[len(a)-1-q] {
+			q++
+		}
+		if p+q != len(old) || len(a) <= len(old) {
+			return false
+		}
+		x, ok := strings.CutPrefix(strings.TrimSpace(a[p:len(a)-q]), "||")
+		return ok && slices.ContainsFunc(called.FindAllStringSubmatch(x, -1), func(m []string) bool { return funcs[m[1]] })
+	}
 	// moved is whether old, a Go line of path, is one a line in a new
 	// function keeps, whole or behind defer, and spends that line so it
 	// excuses no other. A defer the fix drops still blames.
@@ -406,9 +445,32 @@ func unextended(diff string) func(path, line string) bool {
 		return !slices.ContainsFunc(added[path], func(a string) bool {
 			return extends(old, a) || makefile(path) && strings.HasPrefix(old, ".PHONY:") && listed(old, a) ||
 				filepath.Ext(path) == ".go" && reshaped(old, a)
-		}) && !moved(path, old)
+		}) && !split(runs[path], old, widened) && !moved(path, old)
 	}
 }
+
+// split is whether some run of up to 10 lines in one hunk of runs, read
+// as one line, is one that is (old, a), so a line the fix split over
+// several still matches.
+func split(runs [][]string, old string, is func(old, a string) bool) bool {
+	for _, r := range runs {
+		for i := range r {
+			for j := i + 1; j <= min(i+10, len(r)); j++ {
+				if is(old, strings.Join(r[i:j], " ")) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// newFunc finds the name of a Go function an added line declares, at the
+// left margin as "func name(" or inside one as "name := func(": m[1]+m[2].
+var newFunc = regexp.MustCompile(`^(?:func (?:\([^)]*\) )?([A-Za-z_]\w*)\(|\s*([A-Za-z_]\w*) := func\()`)
+
+// called finds each name a Go expression calls: m[1] in "name(".
+var called = regexp.MustCompile(`\b([A-Za-z_]\w*)\(`)
 
 // reshaped is whether a and old are Go returns of the same values once the
 // zeros of each (nil, "", 0, false) are set aside, with one value or more
