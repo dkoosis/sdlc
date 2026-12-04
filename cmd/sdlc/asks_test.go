@@ -110,6 +110,12 @@ func TestScenarioHealthAsks(t *testing.T) {
 	if want := "app asks: 1 filed this week (" + bs[0].ID + ")\n"; !strings.HasPrefix(out, want) || strings.Contains(out, "old") {
 		t.Errorf("Monday's line:\n%s\nwant it to start:\n%s", out, want)
 	}
+	// a run this week that could not file an ask says so, and never that every ask is carried
+	w.write("state/sdlc/health/log.tsv", readLog(t, w)+monday.AddDate(0, 0, -1).Format(time.DateOnly)+"\t"+root+"/dk/lib\tasks: read 1 main session; 0 filed, not filed (exit 1): an ask ($2.00)\n")
+	out, _ = w.run(app, "", sdlcBin, "health", "--day-line", monday.Format(time.DateOnly))
+	if want := "lib asks: 0 filed this week; then read 1 main session; 0 filed, not filed (exit 1): an ask ($2.00)\n"; !strings.Contains(out, want) {
+		t.Errorf("Monday's line:\n%s\nwant it to start:\n%s", out, want)
+	}
 }
 
 // readLog is the world's health log.

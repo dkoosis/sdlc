@@ -329,8 +329,9 @@ var askFiledCount = regexp.MustCompile(`; (\d+) filed(?: \(([^)]*)\))?`)
 
 // askLines is, for each repo the ask check read in the 7 days up to day,
 // the beads it filed in them all, "<repo> asks: 1 filed this week (app-x1)",
-// or "<repo> asks: 0 filed this week: every ask is carried"; a repo whose
-// only lines filed nothing for a fault shows its last line.
+// or "<repo> asks: 0 filed this week: every ask is carried"; the newest
+// line that failed to read or to file is added, so a fault is never read as
+// every ask carried.
 func askLines(day time.Time) []string {
 	type week struct {
 		read  bool
@@ -349,8 +350,10 @@ func askLines(day time.Time) []string {
 		}
 		wk := weeks[l[1]]
 		m := askFiledCount.FindStringSubmatch(l[2])
+		if m == nil || strings.Contains(l[2], "not filed (") {
+			wk.fault = strings.TrimPrefix(l[2], "asks: ") // the newest fault is shown
+		}
 		if m == nil {
-			wk.fault = l[2]
 			weeks[l[1]] = wk
 			continue
 		}
@@ -367,11 +370,16 @@ func askLines(day time.Time) []string {
 		var line string
 		switch {
 		case !wk.read:
-			line = wk.fault
-		case wk.n == 0:
+			line = "asks: " + wk.fault
+		case wk.n == 0 && wk.fault == "":
 			line = "asks: 0 filed this week: every ask is carried"
+		case wk.n == 0:
+			line = "asks: 0 filed this week"
 		default:
 			line = fmt.Sprintf("asks: %d filed this week (%s)", wk.n, strings.Join(wk.ids, ", "))
+		}
+		if wk.read && wk.fault != "" {
+			line += "; then " + wk.fault
 		}
 		lines = append(lines, filepath.Base(dir)+" "+line)
 	}
