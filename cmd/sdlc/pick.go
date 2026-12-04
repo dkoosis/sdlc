@@ -314,6 +314,15 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 			busy[e.ID] = busyBy{id: e.ID, why: "being checked"}
 		}
 	}
+	// a bead this sweep is building holds its epic until the sweep hears
+	// its builder end, though the builder gave it back to bd before then
+	for id := range st.building {
+		if e, ok := epic[id]; ok {
+			if _, held := busy[e]; !held {
+				busy[e] = busyBy{id: id, why: "being built"}
+			}
+		}
+	}
 	sibling := func(b bead) (string, int) {
 		by, ok := busy[epic[b.ID]]
 		if !ok || by.id == b.ID || b.Type == typeEpic {

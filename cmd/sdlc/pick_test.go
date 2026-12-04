@@ -173,6 +173,12 @@ func TestPickBeadOnePerEpic(t *testing.T) {
 			t.Errorf("%+v tried %v: got %q %v, want e.1", c.busy, c.tried, got.ID, ok)
 		}
 	}
+	// A bead this sweep still counts as building holds its epic, though its
+	// builder gave it back to bd before the sweep heard it end.
+	all := []bead{{ID: "e", Type: "epic"}, e1, {ID: "e.3", Parent: "e", Status: "open"}}
+	if got, ok, _ := pickBead(state{building: map[string]bool{"e.3": true}}, []bead{e1}, nil, map[string]bool{"e.3": true}, all); ok {
+		t.Errorf("e.3 building, given back: got %q, want none", got.ID)
+	}
 }
 
 // A bead a dead sweep left in progress, under an epic the sweep is not on,
