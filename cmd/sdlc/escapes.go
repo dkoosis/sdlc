@@ -351,11 +351,12 @@ func unextended(diff string) func(path, line string) bool {
 			if m := newFunc.FindStringSubmatch(d.text); m != nil {
 				funcs[m[1]+m[2]] = true
 			}
-			r := runs[d.oldPath]
+			r, t := runs[d.oldPath], strings.TrimSpace(d.text)
 			if d.hunk != prevHunk || len(r) == 0 {
-				r = append(r, nil)
+				r = append(r, []string{t})
+			} else {
+				r[len(r)-1] = append(r[len(r)-1], t)
 			}
-			r[len(r)-1] = append(r[len(r)-1], strings.TrimSpace(d.text))
 			runs[d.oldPath], prevHunk = r, d.hunk
 		}
 		if d.sign == '+' {
