@@ -313,9 +313,19 @@ func TestEscapes(t *testing.T) {
 	commit("fix: h (#62)", map[string]string{"h1.go": fixed("not closed in %s: %w%s", "m[1]")})
 	commit("fix: h (#63)", map[string]string{"h2.go": fixed("not closed in %s, %w%s", "m[1]")})
 	commit("fix: h (#64)", map[string]string{"h3.go": fixed("not closed in %s: %w%s", "m[2]")})
-	if got, err := readFixes(t.Context(), []pr{{Number: 62}, {Number: 63}, {Number: 64}}); err != nil || len(got) != 3 || len(got[0].wrote) != 0 ||
-		!slices.Equal(got[1].wrote, []string{"(#61)"}) || !slices.Equal(got[2].wrote, []string{"(#61)"}) {
-		t.Fatalf("readFixes = %+v, %v, want #62 to blame no one, #63 and #64 #61", got, err)
+	// A name the fix then counts up (#66), or an if's init turned "=" to
+	// set a result it shadowed (#67), changes what the line does and
+	// still blames #65.
+	commit("feat: k (#65)", map[string]string{
+		"k1.go": "package a\n\nfunc count(xs []int) int {\n\tfor range xs {\n\t\tuse()\n\t}\n\treturn 0\n}\n",
+		"k2.go": "package a\n\nfunc check() error {\n\tif err := run(); err != nil {\n\t\tlog(err)\n\t}\n\treturn nil\n}\n",
+	})
+	commit("fix: k (#66)", map[string]string{"k1.go": "package a\n\nfunc count(xs []int) int {\n\tfor range xs {\n\t\tuse()\n\t\tn++\n\t}\n\tn := 0\n\treturn n\n}\n"})
+	commit("fix: k (#67)", map[string]string{"k2.go": "package a\n\nfunc check() (err error) {\n\tif err = run(); err != nil {\n\t\tlog(err)\n\t}\n\treturn nil\n}\n"})
+	if got, err := readFixes(t.Context(), []pr{{Number: 62}, {Number: 63}, {Number: 64}, {Number: 66}, {Number: 67}}); err != nil || len(got) != 5 || len(got[0].wrote) != 0 ||
+		!slices.Equal(got[1].wrote, []string{"(#61)"}) || !slices.Equal(got[2].wrote, []string{"(#61)"}) ||
+		!slices.Equal(got[3].wrote, []string{"(#65)"}) || !slices.Equal(got[4].wrote, []string{"(#65)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #62 to blame no one, #63 and #64 #61, #66 and #67 #65", got, err)
 	}
 	fixes = append(fixes, fix{number: 5, at: day(1).AddDate(0, 0, 40), wrote: []string{"(#1)"}})
 	by := func(login string) []say {

@@ -360,7 +360,10 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 		added      bool
 	}
 	var decls []decl // each name a changed Go line declares
-	type naming struct{ name, part string }
+	type naming struct {
+		name, part string
+		at         int // its line in the fixed file
+	}
 	namings := map[string][]naming{} // by Go file, each added "name = part"
 	for d := range diffLines(diff) {
 		// A function the fix adds is a run of added lines, from one that
@@ -391,7 +394,7 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 				decls = append(decls, decl{d.oldPath, n, d.new, true})
 			}
 			if m := naming1.FindStringSubmatch(strings.TrimSpace(d.text)); m != nil {
-				namings[d.oldPath] = append(namings[d.oldPath], naming{m[1], m[2]})
+				namings[d.oldPath] = append(namings[d.oldPath], naming{m[1], m[2], d.new})
 			}
 			r, t := runs[d.oldPath], strings.TrimSpace(d.text)
 			if d.hunk != prevHunk || len(r) == 0 {
@@ -559,16 +562,28 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 			carries[p.path][p.old] = true
 		}
 	}
-	// fixDecl is whether the fix declares name anywhere in path.
-	fixDecl := func(path, name string) bool {
-		return slices.ContainsFunc(decls, func(d decl) bool { return d.added && d.path == path && d.name == name })
-	}
-	// named is whether a line the fix adds is old with one part, each
-	// time it appears, replaced by a name an added line set to it.
+	// named is whether the line after an added "name = part" is old
+	// with part, each time it appears, replaced by name, where the fix
+	// declares name in that function and sets it nowhere else there: the
+	// name holds what part was. A name the fix sets again, as a count, or
+	// declares elsewhere still blames.
 	named := func(path, old string) bool {
 		return slices.ContainsFunc(namings[path], func(n naming) bool {
-			return n.part != n.name && strings.Contains(old, n.part) && fixDecl(path, n.name) &&
-				slices.Contains(added[path], strings.ReplaceAll(old, n.part, n.name))
+			if n.part == n.name || !strings.Contains(old, n.part) || !fixNames(path, n.at)[n.name] {
+				return false
+			}
+			lines := files[path] // scope, through fixNames, has read it
+			fn := scope(path, n.at)
+			if n.at >= len(lines) || strings.TrimSpace(lines[n.at]) != strings.ReplaceAll(old, n.part, n.name) {
+				return false
+			}
+			sets := 0
+			for i := fn; i < len(lines) && !strings.HasPrefix(lines[i], "func "); i++ {
+				if assigns(strings.TrimSpace(lines[i]), n.name) {
+					sets++
+				}
+			}
+			return sets == 1
 		})
 	}
 	return func(path, line string, at int) bool {
@@ -665,7 +680,9 @@ func carried(old, a string, names, results map[string]bool) bool {
 		ai, ok := strings.CutPrefix(a, "if ")
 		oh, ot, ok1 := strings.Cut(oi, "; ")
 		ah, at, ok2 := strings.Cut(ai, "; ")
-		return ok && ok1 && ok2 && ot == at && carried(oh, ah, names, results)
+		// an init's ":=" declares in the if's own scope, so turning it
+		// to "=" sets a result it shadowed: it gets no results.
+		return ok && ok1 && ok2 && ot == at && carried(oh, ah, names, nil)
 	}
 	split := func(s string) (lhs, op, rhs string, ok bool) {
 		for _, op := range []string{" := ", " = "} {
@@ -714,6 +731,26 @@ func noted(old, a string, adds func(string) bool) bool {
 	}
 	return !slices.ContainsFunc(ai[len(oi):], func(v string) bool { return !adds(v) })
 }
+
+// assigns is whether line, a Go statement, sets name: as one of the names
+// before "=" or ":=", for and if inits too, or by "++", "--" or an
+// operator's "=".
+func assigns(line, name string) bool {
+	for _, kw := range []string{"for ", "if ", "} else if "} {
+		line = strings.TrimPrefix(line, kw)
+	}
+	for _, op := range []string{" := ", " = "} {
+		if l, _, ok := strings.Cut(line, op); ok && slices.Contains(items(l), name) {
+			return true
+		}
+	}
+	rest, ok := strings.CutPrefix(line, name)
+	rest = strings.TrimSpace(rest)
+	return ok && (rest == "++" || rest == "--" || opAssign.MatchString(rest))
+}
+
+// opAssign finds an operator's assignment, as "+= 1" or "<<= n".
+var opAssign = regexp.MustCompile(`^(?:[-+*/%|^]|&\^?|<<|>>)= `)
 
 // formatVerbs is one or more Go format verbs, as "%s%v".
 var formatVerbs = regexp.MustCompile(`^(?:%[a-z])+$`)
