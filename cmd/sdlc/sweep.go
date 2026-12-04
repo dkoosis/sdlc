@@ -65,6 +65,8 @@ type Sweep struct {
 	busy     bool      // builders still run: a newer sdlc waits to take over (handOn)
 	triage   bool      // a triage run's builder (builder)
 	noWait   bool      // a PR pass's first round: a fix with no slot free is put off, not waited for
+	ciLater  bool      // a -t 0 PR pass's first round: a PR whose CI runs is put off, and its CI waited for (sdlc-5rqp)
+	waited   bool      // the sweep waited for this PR's CI: one whose CI still runs is skipped
 	vault    string    // where the project's terms are read (--vault)
 	end      time.Time // when it stops starting beads
 	full     float64   // the longest this sweep can give a builder; build gives less near end
@@ -168,7 +170,9 @@ func holdSweep(ctx context.Context) (*os.File, error) {
 // sweepPRs gives each open PR, oldest first, drafts skipped, its step; with
 // only, just the PRs it names. rounds counts each PR's rounds of fixes
 // across the sweep. A merge that installs a newer sdlc hands the sweep to
-// it before the next PR (handOn).
+// it before the next PR (handOn). A sweep of -t 0 waits, up to --replay, for
+// the CI of each PR whose CI runs once every other PR has had its step, and
+// gives it its step; one whose CI still runs it says it skipped.
 func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, rounds map[int]int) error {
 	nums, err := sweepable(ctx)
 	if err != nil {
@@ -178,8 +182,11 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 	bench := benched(time.Now())
 	// a fix with no builder slot free waits for one only once every other
 	// PR has had its step, so one busy machine holds up no merge (sdlc-vcgj)
-	first, later := s, []int{}
+	first, later, ciLater := s, []int{}, []item{}
 	first.noWait = true
+	// a sweep of -t 0 builds nothing, so it has no later pass to merge a PR
+	// whose CI still runs: it waits for that CI once the others are seen to
+	first.ciLater = s.T == 0
 	for _, n := range nums {
 		if only != nil && !only[n] {
 			continue
@@ -188,8 +195,12 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 			return err
 		}
 		line, d := first.sweepPR(ctx, out, strconv.Itoa(n), bench, rounds)
-		if d.Outcome == putOff {
+		switch d.Outcome {
+		case putOff:
 			later = append(later, n)
+			continue
+		case ciPutOff:
+			ciLater = append(ciLater, d)
 			continue
 		}
 		if err := s.sweptPR(out, line, d); err != nil {
@@ -205,12 +216,31 @@ func (s Sweep) sweepPRs(ctx context.Context, out io.Writer, only map[int]bool, r
 			return err
 		}
 	}
+	for _, d := range ciLater {
+		if err := s.handOn(); err != nil {
+			return err
+		}
+		sw := s
+		sw.waited = true
+		if err := write(out, fmt.Sprintf("#%d %s: waiting for its CI, limit %s\n", d.PR, d.Title, limitText(s.ciLimit()))); err != nil {
+			return err
+		}
+		s.watchCI(ctx, d.ID)
+		line, d := sw.sweepPR(ctx, out, d.ID, bench, rounds)
+		if err := s.sweptPR(out, line, d); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
 // putOff is the outcome of a PR whose fix found no builder slot free in a
 // PR pass's first round; it is not printed, and the pass comes back to it.
 const putOff = "put off"
+
+// ciPutOff is the outcome of a PR whose CI runs in a -t 0 sweep's first
+// round; it is not printed, and the sweep waits for that CI and comes back.
+const ciPutOff = "CI put off"
 
 // sweptPR prints a PR's line and records it; errLeft once its builder left
 // changes.
@@ -1224,6 +1254,12 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		}
 		return said("waiting", "asked "+b.name+": "+p.weight())
 	case sweepWait:
+		switch w, _, _ := waitsOn(p, threads, bench); {
+		case w == onRunning && s.ciLater:
+			return said(ciPutOff, why)
+		case w == onRunning && s.waited:
+			return said("skipped", "skipped: CI is still running after the wait: gh pr checks "+n)
+		}
 		return said("waiting", "waiting: "+why)
 	case ciLeft:
 		return said("left", "left for dk: no CI started on its head, though sdlc closed and reopened it: gh pr checks "+n)

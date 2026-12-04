@@ -564,8 +564,9 @@ func TestScenarioSweepRestartsStuckCI(t *testing.T) {
 				w.write("state/sdlc/ci-restarted", "h4\nh5\n")
 			}
 			w.env = append(w.env, "SDLC_CHECKS_WAIT="+c.wait)
-			got, err := w.sdlc("", "sweep", "-t", "0")
-			want := "#5 feat: x: waiting: CI is running: gh pr checks 5\n"
+			// a sweep of -t 0 waits --replay for CI that runs (sdlc-5rqp)
+			got, err := w.sdlc("", "sweep", "-t", "0", "--replay", "1s")
+			want := "#5 feat: x: waiting for its CI, limit 1s\n#5 feat: x: skipped: CI is still running after the wait: gh pr checks 5\n"
 			switch {
 			case c.restarts:
 				want = "#5 feat: x: " + ciStuck + "\n#5 feat: x: merged\n"
@@ -1254,5 +1255,37 @@ func TestScenarioSweepRerunsStalledRun(t *testing.T) {
 	got, err = w.sdlc("", "sweep", "-t", "0")
 	if want := "#5 feat: x: left for dk: blocked by CI check skill-tiers: its run 55 stalled again"; err != nil || !strings.HasPrefix(got, want) {
 		t.Fatalf("got %v\n%s\nwant %s", err, got, want)
+	}
+}
+
+// A sweep of -t 0 merged nothing whose CI still ran: it said 'waiting: CI is
+// running' and exited, so Claude watched each PR's checks and swept again
+// (sdlc-5rqp). It now gives every other PR its step first, then waits, up to
+// --replay, for the CI of each PR it passed over and gives it its step; one
+// whose CI outlasts --replay it says it skipped.
+func TestScenarioSweepZeroWaitsForCI(t *testing.T) {
+	running := `[{"name":"check","status":"IN_PROGRESS","conclusion":"","startedAt":"` + time.Now().UTC().Format(time.RFC3339) + `"}]`
+	for name, c := range map[string]struct {
+		checks, replay, want string
+	}{
+		"its CI passes":  {`cp "$WORLD/gh/pr-view-5.green" "$WORLD/gh/pr-view-5"; echo '[{"name":"check","bucket":"pass"}]'`, "1h", "#5 feat: x: waiting for its CI, limit 1h0m0s\n#5 feat: x: merged\n"},
+		"its CI runs on": {`echo '[{"name":"check","bucket":"pending"}]'`, "1s", "#5 feat: x: waiting for its CI, limit 1s\n#5 feat: x: skipped: CI is still running after the wait: gh pr checks 5\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.epic()
+			w.branch()
+			w.write("gh/pr-list-open", `[{"number":5,"isDraft":false},{"number":6,"isDraft":false}]`)
+			w.write("gh/pr-view-5", strings.Replace(pull(5, ""), green, running, 1))
+			w.write("gh/pr-view-5.green", pull(5, ""))
+			w.write("gh/pr-view-6", pull(6, ""))
+			w.script("gh", strings.Replace(fakes["gh"], `"pr comment")`, `"pr checks") `+c.checks+`; exit 0;;
+"pr comment")`, 1))
+			got, err := w.sdlc("", "sweep", "-t", "0", "--replay", c.replay)
+			want := "#6 feat: x: merged\n" + c.want
+			if err != nil || !strings.HasPrefix(got+"\n", want) {
+				t.Fatalf("got %v\n%s\nwant\n%s\ncalls:\n%s", err, got, want, w.calls())
+			}
+		})
 	}
 }
