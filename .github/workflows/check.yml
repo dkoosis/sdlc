@@ -70,7 +70,7 @@ jobs:
             | sh -s -- -b "$(go env GOPATH)/bin"
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: bd (the scenarios run the real one; the release dk runs, checked by its sha256)
-        if: steps.detect.outputs.run_check != 'false' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        if: steps.detect.outputs.run_check != 'false'
         run: |
           set -euo pipefail
           curl -sSfL --retry 3 -o /tmp/bd.tgz https://github.com/steveyegge/beads/releases/download/v1.3.0/beads_1.3.0_linux_amd64.tar.gz
@@ -79,6 +79,10 @@ jobs:
           bd version
       - run: make check
         if: steps.detect.outputs.run_check != 'false' && (github.event_name == 'push' || github.event_name == 'pull_request')
+      # A PR that changes code runs the scenarios too (no race, to keep it short),
+      # so one that changes their output fails its own CI, not main overnight (R40).
+      - run: make scenarios
+        if: steps.detect.outputs.run_check != 'false' && github.event_name == 'pull_request'
       # Skip the full audit when main has not moved since its last green
       # scheduled run (push runs never ran the audit, so only the schedule
       # counts); vuln still runs, since new advisories can hit unchanged code.
@@ -99,7 +103,7 @@ jobs:
           fi
           echo "audit path: $why"
           echo "full=$full" >> "$GITHUB_OUTPUT"
-      - run: make audit # daily and on demand; a PR gets make check only
+      - run: make audit # daily and on demand; a PR gets make check and the scenarios
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && steps.gate.outputs.full == 'true')
       - run: make vuln # unchanged main: vuln only
         if: github.event_name == 'schedule' && steps.gate.outputs.full != 'true'

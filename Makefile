@@ -43,7 +43,7 @@ export GOLANGCI_LINT_CACHE ?= $(CURDIR)/.cache/golangci-lint
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || basename "$(CURDIR)")
 LDFLAGS := -X main.version=$(VERSION)
 
-.PHONY: help check vet lint test race fuzz dupe nilcheck deadcode vuln audit build budget clean deploy northstar-readings
+.PHONY: help check vet lint test scenarios race fuzz dupe nilcheck deadcode vuln audit build budget clean deploy northstar-readings
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "%-14s %s\n", $$1, $$2}'
@@ -58,9 +58,14 @@ lint: ## golangci-lint, whatever version is installed
 	$(HEAVY) golangci-lint run ./...
 
 # -short skips the scenarios: each runs the real bd about 30 times, and all
-# of them take about 4 minutes. audit runs them.
+# of them take about 4 minutes. CI runs them on each PR (scenarios) and daily (audit).
 test: ## go test -short: the unit tests, not the scenarios
 	$(HEAVY) go test -short $(if $(CI),-count=1,) ./...
+
+# Every test, the scenarios too, without the race detector: what CI runs on each PR
+# that changes code, after check, so a PR that changes their output fails its own CI.
+scenarios: ## Every test, the scenarios too, no race (about 4 minutes); CI runs it on each PR
+	$(HEAVY) go test -count=1 -timeout 30m ./...
 
 # Every test, the scenarios too, under the race detector, uncached. go test's default
 # 10m timeout panics when several worktrees run this at once (sdlc-74o): the scenarios
