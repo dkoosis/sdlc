@@ -399,13 +399,28 @@ func (h Health) fits(spent float64, n int) bool {
 	return spent+float64(n)*builderDollars <= h.Tournament-builderDollars
 }
 
-// closeTournament closes tournament rows[i] and its epic, and is its line.
+// closeTournament closes tournament rows[i], its epic and its variant
+// beads, and is its line. A variant's branch that holds work is pushed to
+// origin first, so closing it unscored loses nothing; one that cannot be
+// pushed stays local, and the line names it.
 func (h Health) closeTournament(ctx context.Context, dir string, rows []tRow, i int, why string) string {
 	r := &rows[i]
 	r.state = tClosed
+	var unpushed []string
+	for _, v := range r.variants {
+		if at, err := commandIn(ctx, dir, "git", "rev-parse", "--verify", "--quiet", "refs/heads/"+v.branch); err == nil && at != r.commit {
+			if _, err := commandIn(ctx, dir, "git", "push", "-q", "origin", v.branch); err != nil {
+				unpushed = append(unpushed, v.branch)
+			}
+		}
+		_, _ = commandIn(ctx, dir, "bd", "close", v.bead, "--reason", "sdlc health closed tournament "+r.epic+": "+why)
+	}
 	_, _ = commandIn(ctx, dir, "bd", "close", "--force", r.epic, "--reason", "sdlc health closed the tournament: "+why)
 	removeVariantTrees(ctx, dir, *r)
 	line := fmt.Sprintf("North Star: tournament %s closed: %s.", r.epic, why)
+	if len(unpushed) > 0 {
+		line += " Not pushed, so kept only here: " + strings.Join(unpushed, ", ") + "."
+	}
 	if err := writeTournaments(rows); err != nil {
 		line += " Its row was not written: " + err.Error() + "."
 	}
