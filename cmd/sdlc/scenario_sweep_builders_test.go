@@ -519,3 +519,30 @@ esac
 		t.Errorf("Later started after Slow left changes:\n%s", got)
 	}
 }
+
+// A builder that leaves changes while the loop claims the next bead says
+// so only once that bead has started, so no builder starts after its line
+// says none will (#863). bd's claim waits for Slow to end dirty.
+func TestScenarioSweepBuilderEndsDuringClaim(t *testing.T) {
+	w := newWorld(t)
+	ids := w.epics([]string{"Slow", "Later"}, 1, 1)
+	realBd, err := exec.LookPath("bd")
+	must(t, err)
+	w.script("bd", `if [ "$1" = update ] && [ "$3" = --claim ] && [ -e "$WORLD/started" ] && [ ! -e "$WORLD/go" ]; then touch "$WORLD/go"
+  i=0; while [ ! -e "$WORLD/done" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done; sleep 1; fi
+exec `+realBd+` "$@"`)
+	w.script("claude", noPlugins+`p=$(cat)
+case "$p" in *Slow*) touch "$WORLD/started"
+  i=0; while [ ! -e "$WORLD/go" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done
+  echo x >> main.go; touch "$WORLD/done";;
+esac
+`)
+	got, _ := w.sdlc("", "sweep", "--builders", "2")
+	stop := strings.Index(got, ids[0]+" Slow: stopped, the builder left uncommitted changes; the sweep starts no more builders")
+	if stop < 0 {
+		t.Fatalf("Slow did not stop on its changes:\n%s", got)
+	}
+	if later := strings.Index(got, ids[1]+" Later: building"); later > stop {
+		t.Errorf("Later started after Slow's line said no more builders start:\n%s", got)
+	}
+}

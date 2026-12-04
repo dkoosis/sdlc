@@ -324,6 +324,11 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 	// a builder's goroutine sets leftEnded as it ends with changes left, so the
 	// loop starts no builder while its result waits to be taken
 	var leftEnded atomic.Bool
+	// starting is held from the loop's last look at leftEnded until its
+	// builder runs, and a dirty builder takes it before it sets leftEnded:
+	// a builder that ends dirty mid-start says so once that start is done,
+	// so no builder starts after its line says none will
+	var starting sync.Mutex
 	end := func(r builderEnd) {
 		delete(building, r.b.ID)
 		sw := s
@@ -505,7 +510,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			noSlot(err)
 			continue
 		}
+		starting.Lock()
 		if leftEnded.Load() { // a builder ended dirty during the checks above
+			starting.Unlock()
 			_ = slot.Close()
 			continue
 		}
@@ -514,6 +521,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		// that picked it too passes it over (bd refuses its claim)
 		if b.Type != typeEpic {
 			if err := claim(ctx, b); err != nil {
+				starting.Unlock()
 				_ = slot.Close()
 				d := item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: "left", Why: "not claimed: " + err.Error()}
 				if err := write(out, b.ID+" "+b.Title+": skipped, "+d.Why+"\n"); err != nil {
@@ -529,6 +537,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			doing, name = "checking", b.ID+"-check"
 		}
 		if err := write(out, b.ID+" "+b.Title+": "+doing+"\n"); err != nil {
+			starting.Unlock()
 			_ = slot.Close()
 			fail(err)
 			continue
@@ -539,6 +548,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		// config to add one; the builder runs beside the others
 		held, dir, err := s.workIn(ctx, name, b)
 		if err != nil {
+			starting.Unlock()
 			_ = slot.Close()
 			r := builderEnd{b: b, said: "not built: " + err.Error()}
 			r.err = write(out, s.endLine(r)+"\n")
@@ -558,7 +568,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			// is the sweep's last
 			line := sw.endLine(r)
 			if r.left {
+				starting.Lock()
 				leftEnded.Store(true)
+				starting.Unlock()
 				line = b.ID + " " + b.Title + ": stopped, " + errLeft.Error() + "; the sweep starts no more builders"
 			}
 			r.err = write(out, line+"\n")
@@ -568,6 +580,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			_ = slot.Close()
 			ended <- r
 		}()
+		starting.Unlock()
 	}
 	if halt != nil {
 		return halt()
