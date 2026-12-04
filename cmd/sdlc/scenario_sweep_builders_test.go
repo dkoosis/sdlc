@@ -162,7 +162,7 @@ func TestScenarioSweepBuilderLeavesChanges(t *testing.T) {
 	}
 	// its own line says it stopped while the clean one still builds, so the
 	// sweep's watch stops naming it (sdlc-oe6u)
-	stopped := ids[0] + " Dirty: stopped, the builder left uncommitted changes; the sweep ends when the other builders do\n"
+	stopped := ids[0] + " Dirty: stopped, the builder left uncommitted changes; the sweep starts no more builders and ends when those running do\n"
 	if i, j := strings.Index(got, stopped), strings.Index(got, ids[1]+" Clean: opus: no PR opened"); i < 0 || j < i {
 		t.Errorf("the dirty builder's stop is not its own line before the clean builder ends:\n%s", got)
 	}

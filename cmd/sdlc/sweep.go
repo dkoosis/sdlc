@@ -331,9 +331,6 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		case dirty != "":
 			halt = func() error { return s.stop(out, dirty+"; ", "stopped: "+errLeft.Error()) }
 			left = true
-			if len(building) > 0 { // its own line, so the watch stops naming it while the others finish (sdlc-oe6u)
-				_ = write(out, r.b.ID+" "+r.b.Title+": stopped, "+errLeft.Error()+"; the sweep ends when the other builders do\n")
-			}
 		case err != nil:
 			fail(err)
 		}
@@ -536,7 +533,9 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		held, dir, err := s.workIn(ctx, name, b)
 		if err != nil {
 			_ = slot.Close()
-			end(builderEnd{b: b, said: "not built: " + err.Error()})
+			r := builderEnd{b: b, said: "not built: " + err.Error()}
+			r.err = write(out, s.endLine(r)+"\n")
+			end(r)
 			continue
 		}
 		sw := s
@@ -547,9 +546,14 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			// it says it ended now, not once the loop takes r: the loop may
 			// be on another builder's PR for as long as that PR's fix runs
 			// (sdlc-ixe3)
-			if !r.left {
-				r.err = write(out, sw.endLine(r)+"\n")
+			// one that left changes has its own line too, so the watch stops
+			// naming it while the others finish (sdlc-oe6u); its full line
+			// is the sweep's last
+			line := sw.endLine(r)
+			if r.left {
+				line = b.ID + " " + b.Title + ": stopped, " + errLeft.Error() + "; the sweep starts no more builders and ends when those running do"
 			}
+			r.err = write(out, line+"\n")
 			sw.status.stopped(b.ID)
 			// its slot frees before it waits to be heard, as its PR's fix
 			// may wait for one
@@ -661,11 +665,11 @@ func (s Sweep) ended(ctx context.Context, out io.Writer, r builderEnd, tried map
 		}
 	}
 	s.status.built(d)
-	if r.left {
-		return line, nil
-	}
 	if r.err != nil {
 		return "", r.err
+	}
+	if r.left {
+		return line, nil
 	}
 	if r.n != 0 {
 		shipped[r.n] = true
