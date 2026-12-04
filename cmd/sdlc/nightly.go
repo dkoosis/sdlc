@@ -217,7 +217,8 @@ func (h Health) escapes(ctx context.Context, dir string, start time.Time) nightC
 // systems the diff did not touch acting together, was no review's to catch
 // (cc-plugins' fix #630, four systems each sending a morning message, and
 // #639, a skill gone stale when Hermes's settings changed). A read that
-// fails sets none aside, and says so.
+// fails sets none aside, and says so; only a verdict of seen false sets one
+// aside.
 func (h Health) unseen(ctx context.Context, es []escape, byNum map[int]pr) (map[escape]string, string) {
 	merges, err := squashMerges(ctx)
 	if err != nil {
@@ -236,7 +237,7 @@ func (h Health) unseen(ctx context.Context, es []escape, byNum map[int]pr) (map[
 	var verdicts []struct {
 		Fix  int    `json:"fix"`
 		PR   int    `json:"pr"`
-		Seen bool   `json:"seen"`
+		Seen *bool  `json:"seen"`
 		Why  string `json:"why"`
 	}
 	cost, err := askJSON(ctx, epicCheckModel, escapeJudgePrompt+prompt.String(), &verdicts)
@@ -245,7 +246,7 @@ func (h Health) unseen(ctx context.Context, es []escape, byNum map[int]pr) (map[
 	}
 	out := map[escape]string{}
 	for _, v := range verdicts {
-		if e := (escape{v.Fix, v.PR}); !v.Seen && slices.Contains(es, e) {
+		if e := (escape{v.Fix, v.PR}); v.Seen != nil && !*v.Seen && slices.Contains(es, e) {
 			out[e] = cmp.Or(oneLine(v.Why), "the model's verdict")
 		}
 	}
