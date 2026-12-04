@@ -50,6 +50,15 @@ func TestScenarioOutcomes(t *testing.T) {
 	if strings.Contains(got, "proposed step taken") {
 		t.Errorf("--outcomes still scores handoffs:\n%s", got)
 	}
+	// --outcomes after a command prints the outcomes and runs no command:
+	// sdlc merge 1 --outcomes merges nothing (sdlc-84cp)
+	after, err := w.sdlc("", "merge", "1", "--outcomes")
+	if err != nil || !strings.Contains(after, "reworked within 30 days: 0 of the last 0") {
+		t.Errorf("merge 1 --outcomes did not print the outcomes: %v\n%s", err, after)
+	}
+	if c := w.calls(); strings.Contains(c, "pr merge") || strings.Contains(c, "pr view 1") {
+		t.Errorf("merge 1 --outcomes ran merge:\n%s", c)
+	}
 }
 
 // --outcomes counts the beads the last merged PRs closed and what each cost
