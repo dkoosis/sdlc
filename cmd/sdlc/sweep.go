@@ -451,7 +451,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			}
 			s.status.done(item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: "triaged", Why: said})
 			if settled {
-				delete(tried, b.ID) // built again, from its branch
+				s.status.set(func() { delete(tried, b.ID) }) // built again, from its branch
 			}
 			continue
 		}
@@ -505,7 +505,7 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 			noSlot(err)
 			continue
 		}
-		tried[b.ID] = true
+		s.status.set(func() { tried[b.ID] = true })
 		// it claims the bead before it makes the worktree, so a second sweep
 		// that picked it too passes it over (bd refuses its claim)
 		if b.Type != typeEpic {
@@ -544,6 +544,13 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		go func() {
 			defer func() { _ = held.Close() }()
 			r := sw.runOne(ctx, out, b, dir)
+			// it says it ended now, not once the loop takes r: the loop may
+			// be on another builder's PR for as long as that PR's fix runs
+			// (sdlc-ixe3)
+			if !r.left {
+				r.err = write(out, sw.endLine(r)+"\n")
+			}
+			sw.status.stopped(b.ID)
 			// its slot frees before it waits to be heard, as its PR's fix
 			// may wait for one
 			_ = slot.Close()
@@ -580,13 +587,20 @@ func (s Sweep) cutShort() bool {
 }
 
 // builderEnd is what came of one builder: what it said, the PR it shipped,
-// whether it did, and whether it left changes in its worktree.
+// whether it did, whether it left changes in its worktree, and whether its
+// line, printed as it ended, failed to write.
 type builderEnd struct {
 	b    bead
 	said string
 	n    int
 	ok   bool
 	left bool
+	err  error
+}
+
+// endLine is the line that says what came of r's builder.
+func (s Sweep) endLine(r builderEnd) string {
+	return r.b.ID + " " + r.b.Title + ": " + s.Builder + ": " + r.said
 }
 
 // workIn holds the lock of b's worktree name, takes b up there and makes
@@ -629,12 +643,13 @@ func (s Sweep) runOne(ctx context.Context, out io.Writer, b bead, dir string) bu
 	return r
 }
 
-// ended takes in what came of one builder: it prints its line, records it,
-// and gives its shipped PRs their step again. When the builder left
-// changes it prints nothing and returns the line, for the sweep's last.
+// ended takes in what came of one builder, whose line its goroutine printed
+// as it ended: it records it and gives its shipped PRs their step again.
+// When the builder left changes no line was printed, and it returns the
+// line, for the sweep's last.
 func (s Sweep) ended(ctx context.Context, out io.Writer, r builderEnd, tried map[string]bool, shipped map[int]bool, rounds map[int]int) (string, error) {
 	b := r.b
-	line := b.ID + " " + b.Title + ": " + s.Builder + ": " + r.said
+	line := s.endLine(r)
 	d := item{Kind: kindBead, ID: b.ID, Title: b.Title, Outcome: "shipped", PR: r.n}
 	switch {
 	case !r.ok:
@@ -642,15 +657,15 @@ func (s Sweep) ended(ctx context.Context, out io.Writer, r builderEnd, tried map
 	case b.Type == typeEpic:
 		d.Outcome, d.Why = "checked", r.said
 		if strings.Contains(r.said, "gaps filed: ") {
-			delete(tried, b.ID) // checked again once its gaps close (sdlc-8cc3)
+			s.status.set(func() { delete(tried, b.ID) }) // checked again once its gaps close (sdlc-8cc3)
 		}
 	}
 	s.status.built(d)
 	if r.left {
 		return line, nil
 	}
-	if err := write(out, line+"\n"); err != nil {
-		return "", err
+	if r.err != nil {
+		return "", r.err
 	}
 	if r.n != 0 {
 		shipped[r.n] = true
@@ -1167,7 +1182,7 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			if err := write(out, head+"triaged: "+line+"\n"); err != nil || !settled {
 				return said("left", left)
 			}
-			rounds[p.Number]-- // one more round
+			s.status.set(func() { rounds[p.Number]-- }) // one more round
 		default:
 			doing, _ := fixPrompt(p)
 			if fail := s.fix(ctx, out, p, head+doing+"\n"); fail == errLeft.Error() {
@@ -1179,7 +1194,7 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 			} else if fail != "" {
 				return said("left", "left for dk: "+fail)
 			}
-			rounds[p.Number]++
+			s.status.set(func() { rounds[p.Number]++ })
 		}
 		if p, threads, err = readPR(ctx, n); err != nil {
 			return said("failed", "not read: "+err.Error())

@@ -15,9 +15,9 @@
 
 So that: "deployment frequency": PRs and beads move while dk is away, within limits on beads, minutes and dollars.
 
-**R76.** `sdlc sweep` MUST run up to `--builders` builders at once in one repo, 3 by default, each on a bead of a different epic; a bead with no epic counts as its own. It MUST keep one bead of an epic in flight at a time (`busyEpics`, `cmd/sdlc/pick.go`), and MUST start no builder while five run across every repo on the machine (`machineBuilders`, `cmd/sdlc/slots.go`). A sweep of one id runs one builder (source: Claude recommended: "About five builders in all, because review is the limit"; dk approved filing it ("yes file them", 2026-11-28); epic sdlc-6z12).
+**R76.** `sdlc sweep` MUST run up to `--builders` builders at once in one repo, 3 by default, each on a bead of a different epic; a bead with no epic counts as its own. It MUST keep one bead of an epic in flight at a time (`busyEpics`, `cmd/sdlc/pick.go`), and MUST start no builder while five run across every repo on the machine (`machineBuilders`, `cmd/sdlc/slots.go`). It MUST print a builder's line, and `sdlc status` MUST stop naming its bead as building, when that builder ends, even while the sweep is on another builder's PR (sdlc-ixe3). A sweep of one id runs one builder (source: Claude recommended: "About five builders in all, because review is the limit"; dk approved filing it ("yes file them", 2026-11-28); epic sdlc-6z12).
 
-Check: `sdlc sweep` with ready beads in three epics prints three Build lines before the first builder ends; `TestScenarioSweepBuilders`, `TestPickBeadOnePerEpic`, `TestScenarioSweepNoSlot`, `TestScenarioSweepWaitsForSlot` and `TestScenarioSweepFixWaitsForSlot`.
+Check: `sdlc sweep` with ready beads in three epics prints three Build lines before the first builder ends; `TestScenarioSweepBuilders`, `TestPickBeadOnePerEpic`, `TestScenarioSweepNoSlot`, `TestScenarioSweepWaitsForSlot`, `TestScenarioSweepFixWaitsForSlot` and `TestScenarioSweepBuilderEndsDuringAnotherPR`.
 
 So that: "dk's attention": more beads land per hour of dk's review, not more of his time per bead.
 

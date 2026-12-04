@@ -410,3 +410,42 @@ exit 1`)
 		t.Errorf("the bead whose PR is open is %s, held by %q; want in_progress, held by the sweep", b[0].Status, b[0].Assignee)
 	}
 }
+
+// A builder that ends while the sweep answers another builder's PR is no
+// longer named as building: its line prints when it ends, and sdlc status
+// drops it, though the sweep is still in that PR's fix (sdlc-ixe3). Ship
+// ships #8 with a finding; Slow ends only once #8's fix has started, and
+// the fix waits up to 10s for sdlc status to stop naming Slow.
+func TestScenarioSweepBuilderEndsDuringAnotherPR(t *testing.T) {
+	w := newWorld(t)
+	ids := w.epics([]string{"Ship", "Slow"}, 1, 1)
+	ship, slow := ids[0], ids[1]
+	w.write("gh/pr-list-open", `[]`)
+	w.write("gh/pr-list-built", `[{"number":8,"headRefName":"`+ship+`-ship"}]`)
+	w.write("gh/pr-view-built", strings.Replace(pull(8, ""), `"feat"`, `"`+ship+`-ship"`, 1))
+	w.write("gh/threads-built", `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false,"path":"cmd/x.go","comments":{"nodes":[{"author":{"login":"cubic-dev-ai"}}]}}]}}}}}`)
+	w.script("claude", noPlugins+`p=$(cat)
+case "$p" in
+*/sdlc:findings*) touch "$WORLD/fixing"
+  i=0; while [ $i -lt 100 ]; do "`+sdlcBin+`" status > "$WORLD/status-in-fix" 2>&1; grep -q "building `+slow+`" "$WORLD/status-in-fix" || break; sleep 0.1; i=$((i+1)); done
+  echo '{}' > "$WORLD/gh/threads";;
+*Ship*) git switch -q -c `+ship+`-ship
+  git commit -q --allow-empty -m built
+  git push -q -u origin `+ship+`-ship
+  cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8 && cp threads-built threads;;
+*Slow*) i=0; while [ ! -e "$WORLD/fixing" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done;;
+esac
+`)
+	got, err := w.sdlc("", "sweep")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, got)
+	}
+	ended, merged := strings.Index(got, slow+" Slow: opus: "), strings.Index(got, "#8 feat: x: merged")
+	if ended < 0 || merged < 0 || ended > merged {
+		t.Errorf("Slow's end line did not print before #8's fix ended:\n%s", got)
+	}
+	st, _ := os.ReadFile(w.dir + "/status-in-fix")
+	if strings.Contains(string(st), "building "+slow) {
+		t.Errorf("sdlc status still names Slow as building during #8's fix:\n%s", st)
+	}
+}
