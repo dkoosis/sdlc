@@ -110,6 +110,27 @@ func (p *progress) built(d item) {
 	p.save()
 }
 
+// stopped records bead id's builder ended, before the sweep's loop takes
+// in what came of it (built): that loop may be on another builder's PR for
+// as long as its fix runs, and the builder is no longer building
+// (sdlc-ixe3). It runs in the builder's goroutine, so the loop writes Tried
+// and Rounds, which save reads, under the lock (set).
+func (p *progress) stopped(id string) {
+	defer p.hold()()
+	p.Builders = slices.DeleteFunc(p.Builders, func(b item) bool { return b.ID == id })
+	if p.Doing == nil || p.Doing.Kind == kindBead {
+		p.Doing = p.lastBuilder()
+	}
+	p.save()
+}
+
+// set runs f, which writes Tried or Rounds, under p's lock, so a builder's
+// goroutine that saves p never reads them as they change.
+func (p *progress) set(f func()) {
+	defer p.hold()()
+	f()
+}
+
 // lastBuilder is the newest running builder, which Doing shows when no
 // PR's step is on (the /glance pane reads Doing alone); nil when none runs.
 func (p *progress) lastBuilder() *item {
@@ -126,9 +147,8 @@ func (p *progress) spending() (float64, int) {
 	return p.Spent, len(p.Builders)
 }
 
-// spend adds a builder's cost. It runs in the builder's goroutine, so it
-// does not save: save reads Tried and Rounds, which the sweep's loop writes
-// unlocked; built, in that loop, saves once the builder ends.
+// spend adds a builder's cost. It runs in the builder's goroutine and does
+// not save: stopped, once the builder ends, does.
 func (p *progress) spend(cost float64) {
 	defer p.hold()()
 	p.Spent += cost
