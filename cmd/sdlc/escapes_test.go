@@ -253,6 +253,21 @@ func TestEscapes(t *testing.T) {
 	if got, err := readFixes(t.Context(), []pr{{Number: 46}, {Number: 47}}); err != nil || len(got) != 2 || len(got[0].wrote) != 0 || !slices.Equal(got[1].wrote, []string{"(#45)"}) {
 		t.Fatalf("readFixes = %+v, %v, want #46 to blame no one and #47 to blame #45", got, err)
 	}
+	// A line a fix changes only to carry a new value, a return or an
+	// assignment that gains names the fix declares or zeros, or a function
+	// that gains a result, blames no one (sdlc's fix #834 carried a running
+	// run's ID through the lines #617 wrote); a return that gains a name
+	// the fix does not declare still blames (#50).
+	carry := func(f, g string) string {
+		return "package a\n\nvar other = 1\n\nfunc F(xs []string) string {\n" + f + "\n}\n\nfunc g(x string) " + g + "\n}\n"
+	}
+	running := "\tjob, _ := fRunning(xs)\n\treturn job\n}\n\nfunc fRunning(xs []string) (job string, running int) {\n\tfor _, x := range xs {\n\t\tjob, running = g(x)\n\t\tif job != \"\" {\n\t\t\treturn job, running\n\t\t}\n\t}\n\treturn \"\", 0"
+	commit("feat: f (#48)", map[string]string{"f.go": carry("\tfor _, x := range xs {\n\t\tjob := g(x)\n\t\tif job != \"\" {\n\t\t\treturn job\n\t\t}\n\t}\n\treturn \"\"", "string {\n\treturn x")})
+	commit("fix: f (#49)", map[string]string{"f.go": carry(running, "(string, int) {\n\treturn x, 0")})
+	commit("fix: g (#50)", map[string]string{"f.go": carry(running, "(string, int) {\n\treturn x, 0, other")})
+	if got, err := readFixes(t.Context(), []pr{{Number: 49}, {Number: 50}}); err != nil || len(got) != 2 || len(got[0].wrote) != 0 || !slices.Equal(got[1].wrote, []string{"(#49)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #49 to blame no one and #50 to blame #49", got, err)
+	}
 	fixes = append(fixes, fix{number: 5, at: day(1).AddDate(0, 0, 40), wrote: []string{"(#1)"}})
 	by := func(login string) []say {
 		s := say{}
