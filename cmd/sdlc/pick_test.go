@@ -179,6 +179,13 @@ func TestPickBeadOnePerEpic(t *testing.T) {
 	if got, ok, _ := pickBead(state{building: map[string]bool{"e.3": true}}, []bead{e1}, nil, map[string]bool{"e.3": true}, all); ok {
 		t.Errorf("e.3 building, given back: got %q, want none", got.ID)
 	}
+	// A gap the epic's checker filed after bd list was read, so bd ready
+	// alone shows it, is held by the epic being checked.
+	gap := bead{ID: "e.5", Parent: "e", Status: "open"}
+	all = []bead{{ID: "e", Type: "epic"}}
+	if got, ok, _ := pickBead(state{building: map[string]bool{"e": true}}, []bead{gap}, nil, map[string]bool{"e": true}, all); ok {
+		t.Errorf("e being checked, its gap in bd ready alone: got %q, want none", got.ID)
+	}
 }
 
 // A bead a dead sweep left in progress, under an epic the sweep is not on,

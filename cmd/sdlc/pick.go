@@ -302,7 +302,13 @@ func localPR(p *pr) int {
 // bead, then an epic whose beads have all closed. It passes over a bead
 // whose epic already has another bead in progress or in an open PR.
 func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bead) (bead, bool, []item) {
-	epic := epicOf(all)
+	// a bead filed after bd list was read, as a checker files its gaps, is
+	// in bd ready alone, which is read beside it; its epic holds it too
+	known := indexBeads(all)
+	epic := epicOf(slices.Concat(all, slices.DeleteFunc(slices.Clone(ready), func(b bead) bool {
+		_, ok := known[b.ID]
+		return ok
+	})))
 	// a bead this sweep is building holds its epic, though it is tried
 	idle := maps.Clone(tried)
 	for id := range st.building {
