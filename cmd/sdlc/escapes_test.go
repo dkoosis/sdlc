@@ -257,8 +257,7 @@ func TestEscapes(t *testing.T) {
 	// assignment that gains names the fix declares or zeros, or a function
 	// that gains a result, blames no one (sdlc's fix #834 carried a running
 	// run's ID through the lines #617 wrote); a return that gains a name
-	// the fix does not declare still blames (#50), as does a type
-	// assertion that gains ", ok" (#52).
+	// the fix does not declare still blames (#50).
 	carry := func(f, g string) string {
 		return "package a\n\nvar other = 1\n\nfunc F(xs []string) string {\n" + f + "\n}\n\nfunc g(x string) " + g + "\n}\n"
 	}
@@ -266,10 +265,26 @@ func TestEscapes(t *testing.T) {
 	commit("feat: f (#48)", map[string]string{"f.go": carry("\tfor _, x := range xs {\n\t\tjob := g(x)\n\t\tif job != \"\" {\n\t\t\treturn job\n\t\t}\n\t}\n\treturn \"\"", "string {\n\treturn x")})
 	commit("fix: f (#49)", map[string]string{"f.go": carry(running, "(string, int) {\n\treturn x, 0")})
 	commit("fix: g (#50)", map[string]string{"f.go": carry(running, "(string, int) {\n\treturn x, 0, other")})
-	commit("feat: v (#51)", map[string]string{"v.go": "package a\n\nfunc V(x any) string {\n\ts := x.(string)\n\treturn s\n}\n"})
-	commit("fix: v (#52)", map[string]string{"v.go": "package a\n\nfunc V(x any) string {\n\ts, ok := x.(string)\n\tif !ok {\n\t\treturn \"\"\n\t}\n\treturn s\n}\n"})
-	if got, err := readFixes(t.Context(), []pr{{Number: 49}, {Number: 50}, {Number: 52}}); err != nil || len(got) != 3 || len(got[0].wrote) != 0 || !slices.Equal(got[1].wrote, []string{"(#49)"}) || !slices.Equal(got[2].wrote, []string{"(#51)"}) {
-		t.Fatalf("readFixes = %+v, %v, want #49 to blame no one, #50 to blame #49 and #52 to blame #51", got, err)
+	// A type assertion that gains ", ok", on a name (#52) or on a call's
+	// result (#53), changes what the line does and still blames #51. Of
+	// two lines with one text, the one the fix changes in value blames its
+	// writer (#55) and the one it carries does not (#54), with grouped
+	// results (running, n int); a return that gains a parameter the
+	// function already had still blames (#58).
+	v := func(a, b string) string {
+		return "package a\n\nfunc V(x any) string {\n\t" + a + "\n\tuse(s)\n\treturn s\n}\n\nfunc U() string {\n\t" + b + "\n\tuse(t)\n\treturn t\n}\n"
+	}
+	commit("feat: v (#51)", map[string]string{"v.go": v("s := x.(string)", "t := f().(string)")})
+	commit("fix: v (#52)", map[string]string{"v.go": v("s, ok := x.(string)", "t := f().(string)")})
+	commit("fix: u (#53)", map[string]string{"v.go": v("s, ok := x.(string)", "t, ok := f().(string)")})
+	commit("feat: c (#54)", map[string]string{"c.go": "package a\n\nfunc C(x string) string {\n\treturn \"\"\n}\n"})
+	commit("feat: c (#55)", map[string]string{"c.go": "package a\n\nfunc C(x string) string {\n\tif x == \"\" {\n\t\treturn \"\"\n\t}\n\treturn \"\"\n}\n"})
+	commit("fix: c (#56)", map[string]string{"c.go": "package a\n\nfunc C(x string) (got string, running, n int) {\n\tif x == \"\" {\n\t\treturn \"x\", 0, 0\n\t}\n\treturn \"\", running, n\n}\n"})
+	commit("feat: d (#57)", map[string]string{"d2.go": "package a\n\nfunc D(x string, other int) string {\n\treturn x\n}\n"})
+	commit("fix: d (#58)", map[string]string{"d2.go": "package a\n\nfunc D(x string, other int) (string, int) {\n\treturn x, other\n}\n"})
+	if got, err := readFixes(t.Context(), []pr{{Number: 49}, {Number: 50}, {Number: 52}, {Number: 53}, {Number: 56}, {Number: 58}}); err != nil || len(got) != 6 || len(got[0].wrote) != 0 || !slices.Equal(got[1].wrote, []string{"(#49)"}) ||
+		!slices.Equal(got[2].wrote, []string{"(#51)"}) || !slices.Equal(got[3].wrote, []string{"(#51)"}) || !slices.Equal(got[4].wrote, []string{"(#55)"}) || !slices.Equal(got[5].wrote, []string{"(#57)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #49 to blame no one, #50 #49, #52 and #53 #51, #56 #55 alone and #58 #57", got, err)
 	}
 	fixes = append(fixes, fix{number: 5, at: day(1).AddDate(0, 0, 40), wrote: []string{"(#1)"}})
 	by := func(login string) []say {

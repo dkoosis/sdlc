@@ -251,15 +251,16 @@ var mergedAs = regexp.MustCompile(`\(#(\d+)\)$`)
 type hunk struct{ start, n int }
 
 // changed is, for each file a unified diff changes, its hunks of the
-// changed lines keep takes ("-" or "+" in front), or of every changed line
+// changed lines keep takes ("-" or "+" in front, with its old line
+// number), or of every changed line
 // when keep is nil, read from the lines diffLines numbers, so git's -U0
 // and GitHub's diffs, with 3 lines of context, read the same. A new file
 // changes no old line.
-func changed(diff string, keep func(path, line string) bool) map[string][]hunk {
+func changed(diff string, keep func(path, line string, old int) bool) map[string][]hunk {
 	out := map[string][]hunk{}
 	for d := range diffLines(diff) {
 		path, line := d.oldPath, string(d.sign)+d.text
-		if path == "" || d.sign == ' ' || keep != nil && !keep(path, line) {
+		if path == "" || d.sign == ' ' || keep != nil && !keep(path, line, d.old) {
 			continue
 		}
 		hs := out[path]
@@ -324,7 +325,7 @@ func blamable(path, line string) bool {
 // it did; the new value exists only because the fix added it (sdlc's fix
 // #834 carried a running run's ID through the lines #617 wrote). A return
 // that gains a name the fix does not declare still blames.
-func unextended(diff string) func(path, line string) bool {
+func unextended(diff string) func(path, line string, at int) bool {
 	added := map[string][]string{}
 	declared := map[string]bool{}
 	targets, rewritten := map[string]bool{}, map[string]bool{}
@@ -333,7 +334,8 @@ func unextended(diff string) func(path, line string) bool {
 	prevHunk := -1
 	runs := map[string][][]string{} // by Go file, each hunk's added lines, trimmed
 	funcs := map[string]bool{}      // the functions the fix adds
-	names := map[string]bool{}      // the names the fix declares
+	names := map[string]bool{}      // the names added lines declare
+	had := map[string]bool{}        // the names deleted lines declared
 	for d := range diffLines(diff) {
 		// A function the fix adds is a run of added lines, from one that
 		// opens "func " to the "}" that closes it at the left margin.
@@ -369,6 +371,11 @@ func unextended(diff string) func(path, line string) bool {
 				r[len(r)-1] = append(r[len(r)-1], t)
 			}
 			runs[d.oldPath], prevHunk = r, d.hunk
+		}
+		if d.sign == '-' && filepath.Ext(d.oldPath) == ".go" {
+			for _, n := range declaredNames(d.text) {
+				had[n] = true
+			}
 		}
 		if d.sign == '+' {
 			a := strings.TrimSpace(d.text)
@@ -449,28 +456,27 @@ func unextended(diff string) func(path, line string) bool {
 		}
 		return false
 	}
-	// carries is, by Go file, each old line the diff changed into one new
-	// line only to carry a new value, and how many of it: each pair
-	// excuses one old line.
-	carries := map[string]map[string]int{}
+	// a name the fix declares is one an added line declares and no
+	// deleted line did
+	for n := range had {
+		delete(names, n)
+	}
+	// carries is, by Go file, the number of each old line the diff changed
+	// into one new line only to carry a new value.
+	carries := map[string]map[int]bool{}
 	for _, p := range pairs(diff) {
-		from, to := strings.TrimSpace(p.from), strings.TrimSpace(p.to)
-		if filepath.Ext(p.path) == ".go" && carried(from, to, names) {
+		if filepath.Ext(p.path) == ".go" && carried(strings.TrimSpace(p.from), strings.TrimSpace(p.to), names) {
 			if carries[p.path] == nil {
-				carries[p.path] = map[string]int{}
+				carries[p.path] = map[int]bool{}
 			}
-			carries[p.path][from]++
+			carries[p.path][p.old] = true
 		}
 	}
-	return func(path, line string) bool {
-		if !blamable(path, line) {
+	return func(path, line string, at int) bool {
+		if !blamable(path, line) || carries[path][at] {
 			return false
 		}
 		old := strings.TrimSpace(line[1:])
-		if carries[path][old] > 0 {
-			carries[path][old]--
-			return false
-		}
 		return !slices.ContainsFunc(added[path], func(a string) bool {
 			return extends(old, a) || makefile(path) && strings.HasPrefix(old, ".PHONY:") && listed(old, a) ||
 				filepath.Ext(path) == ".go" && reshaped(old, a)
@@ -542,9 +548,9 @@ func values(list string) (out []string, all int) {
 // and gains results. ":=" may turn to "=", as when the names become a
 // function's results.
 func carried(old, a string, names map[string]bool) bool {
-	if oh, or, ok := funcResults(old); ok {
-		ah, ar, ok := funcResults(a)
-		return ok && oh == ah && gains(or, ar, func(string) bool { return true })
+	if oh, _, or, ok := funcLists(old); ok {
+		ah, _, ar, ok := funcLists(a)
+		return ok && oh == ah && gains(types(or), types(ar), func(string) bool { return true })
 	}
 	fresh := func(v string) bool { return zero(v) || names[v] }
 	if o, ok := strings.CutPrefix(old, "return "); ok {
@@ -561,14 +567,20 @@ func carried(old, a string, names map[string]bool) bool {
 	}
 	ol, or, ok := split(old)
 	al, ar, ok2 := split(a)
-	return ok && ok2 && or == ar && funcCall.MatchString(or) && gains(items(ol), items(al), func(v string) bool { return names[v] })
+	return ok && ok2 && or == ar && call(or) && gains(items(ol), items(al), func(v string) bool { return names[v] })
 }
 
-// funcCall matches a Go right side that is one function call, as
+// call is whether rhs, a Go right side, is one function call, as
 // "workflowRed(gh, wf)": the only one whose count of values a fix can
-// change. A type assertion, an index or a receive that gains ", ok"
-// changes what the line does.
-var funcCall = regexp.MustCompile(`^[A-Za-z_](?:[\w.]*\w)?\(.*\)$`)
+// change. A type assertion, an index or a receive that gains ", ok",
+// even on a call's result as f().(string), changes what the line does.
+func call(rhs string) bool {
+	m := callee.FindStringIndex(rhs)
+	return len(m) == 2 && m[1]-1+closing(rhs[m[1]-1:]) == len(rhs)-1
+}
+
+// callee finds a Go call's name and its opening parenthesis.
+var callee = regexp.MustCompile(`^[A-Za-z_](?:[\w.]*\w)?\(`)
 
 // gains is whether to keeps from's items in order and adds one or more,
 // each of which ok takes.
@@ -588,35 +600,55 @@ func gains(from, to []string, ok func(string) bool) bool {
 	return i == len(from)
 }
 
-// funcResults is a Go function line split into its head, through its
-// parameters' closing parenthesis, and its results, one item a result.
-func funcResults(line string) (head string, results []string, ok bool) {
+// funcLists is a Go function line split into its head, through its
+// parameters' closing parenthesis, its parameters and its results, one
+// item each.
+func funcLists(line string) (head string, params, results []string, ok bool) {
 	rest, ok := strings.CutPrefix(line, "func ")
 	if !ok {
-		return "", nil, false
+		return "", nil, nil, false
 	}
 	at := len("func ")
 	if strings.HasPrefix(rest, "(") { // a method's receiver
 		end := closing(rest)
 		if end < 0 {
-			return "", nil, false
+			return "", nil, nil, false
 		}
 		at += end + 1
 	}
 	open := strings.IndexByte(line[at:], '(')
 	if open < 0 {
-		return "", nil, false
+		return "", nil, nil, false
 	}
 	end := closing(line[at+open:])
 	if end < 0 {
-		return "", nil, false
+		return "", nil, nil, false
 	}
+	params = items(line[at+open+1 : at+open+end])
 	at += open + end + 1
 	res := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(line[at:]), "{"))
 	if r, ok := strings.CutPrefix(res, "("); ok {
 		res = strings.TrimSuffix(r, ")")
 	}
-	return line[:at], items(res), true
+	return line[:at], params, items(res), true
+}
+
+// types is the type of each item of a Go parameter or result list: a
+// named list's item is "name type", and a name grouped with the next, as
+// running in "running, n int", takes its type.
+func types(list []string) []string {
+	if !slices.ContainsFunc(list, func(v string) bool { return len(strings.Fields(v)) > 1 }) {
+		return list
+	}
+	out := make([]string, len(list))
+	next := ""
+	for i := len(list) - 1; i >= 0; i-- {
+		if f := strings.Fields(list[i]); len(f) > 1 {
+			next = strings.Join(f[1:], " ")
+		}
+		out[i] = next
+	}
+	return out
 }
 
 // closing is the index of the parenthesis that closes the one s opens
@@ -636,8 +668,9 @@ func closing(s string) int {
 	return -1
 }
 
-// declaredNames is each name a Go line declares: before ":=", after var, or a
-// function's parameter or named result.
+// declaredNames is each name a Go line declares: before ":=", after var,
+// or a function's parameter or named result, grouped ones as "a, b int"
+// too.
 func declaredNames(line string) []string {
 	var out []string
 	if m := shortDecl.FindStringSubmatch(line); m != nil {
@@ -646,9 +679,14 @@ func declaredNames(line string) []string {
 	if m := varDecl.FindStringSubmatch(line); m != nil {
 		out = append(out, m[1])
 	}
-	if strings.HasPrefix(line, "func ") {
-		for _, m := range param.FindAllStringSubmatch(line, -1) {
-			out = append(out, m[1])
+	if _, params, results, ok := funcLists(line); ok {
+		for _, list := range [][]string{params, results} {
+			// a list is named when any of its items holds a name and a type
+			if slices.ContainsFunc(list, func(v string) bool { return len(strings.Fields(v)) > 1 }) {
+				for _, v := range list {
+					out = append(out, strings.Fields(v)[0])
+				}
+			}
 		}
 	}
 	return out
@@ -659,10 +697,6 @@ var shortDecl = regexp.MustCompile(`((?:[A-Za-z_]\w*\s*,\s*)*[A-Za-z_]\w*)\s*:=`
 
 // varDecl finds the name a Go var declares: m[1].
 var varDecl = regexp.MustCompile(`^\s*var ([A-Za-z_]\w*)\b`)
-
-// param finds each name a function line gives a parameter or a result:
-// m[1] in "(name type" or ", name type".
-var param = regexp.MustCompile(`[(,]\s*([A-Za-z_]\w*)\s+[*\[\]A-Za-z_]`)
 
 // items is a list split at its top-level commas, each item trimmed; an
 // empty list has none.
