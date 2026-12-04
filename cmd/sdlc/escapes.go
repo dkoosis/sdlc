@@ -720,11 +720,25 @@ func noted(old, a string, adds func(string) bool) bool {
 		return false
 	}
 	oi, ai := items(old[i+1:len(old)-1]), items(a[i+1:len(a)-1])
-	k := slices.IndexFunc(oi, func(v string) bool { return len(v) > 1 && v[0] == '"' && v[len(v)-1] == '"' })
-	if k < 0 || len(ai) <= len(oi) || !slices.Equal(ai[:k], oi[:k]) || !slices.Equal(ai[k+1:len(oi)], oi[k+1:]) {
+	k, was := -1, ""
+	for j, v := range oi {
+		if len(v) > 1 && v[0] == '"' && v[len(v)-1] == '"' {
+			k, was = j, v
+			break
+		}
+	}
+	if k < 0 || len(ai) <= len(oi) {
 		return false
 	}
-	lit, was := ai[k], oi[k]
+	lit := ""
+	for j, v := range ai {
+		switch {
+		case j == k:
+			lit = v
+		case j < len(oi) && v != oi[j]:
+			return false
+		}
+	}
 	verbs, ok := strings.CutPrefix(lit, was[:len(was)-1])
 	if !ok || !strings.HasSuffix(verbs, `"`) || !formatVerbs.MatchString(strings.TrimSuffix(verbs, `"`)) || strings.Count(verbs, "%") != len(ai)-len(oi) {
 		return false
