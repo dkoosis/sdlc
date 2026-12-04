@@ -19,8 +19,9 @@ const betDays = 7
 
 // dayLine prints, when h.DayLine is a Monday, one line for each repo the last
 // health run read, for dk's day page (R68): each measure better, worse, same,
-// new or not read, the worst, and the tournament or bet running on it. It
-// reads the ledger and the tournaments file and nothing else, and follows
+// new or not read, the worst, and the tournament or bet running on it; first,
+// the ask check's line for each repo it read (R79). It reads the ledger, the
+// tournaments file and the health log and nothing else, and follows
 // mnemd's scripts/northstar --day-line: nothing on another day, and with no
 // run in the 8 days before, a line on stderr and exit 1.
 func (h Health) dayLine(out, errOut io.Writer) int {
@@ -31,6 +32,9 @@ func (h Health) dayLine(out, errOut io.Writer) int {
 	}
 	if day.Weekday() != time.Monday {
 		return 0
+	}
+	for _, l := range askLines(day) { // the ask check's count, read or not the North Star (R79)
+		_, _ = fmt.Fprintln(out, l)
 	}
 	ledger, _ := readLedger() // a line it cannot read is health's to say
 	var last time.Time
