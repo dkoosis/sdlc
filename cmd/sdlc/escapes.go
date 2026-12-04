@@ -642,8 +642,8 @@ func types(list []string) []string {
 	}
 	out := make([]string, len(list))
 	next := ""
-	for i := len(list) - 1; i >= 0; i-- {
-		if f := strings.Fields(list[i]); len(f) > 1 {
+	for i, v := range slices.Backward(list) {
+		if f := strings.Fields(v); len(f) > 1 {
 			next = strings.Join(f[1:], " ")
 		}
 		out[i] = next
