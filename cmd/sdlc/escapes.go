@@ -348,9 +348,10 @@ func blamable(path, line string) bool {
 // function the fix adds (widened): the old condition holds where it did,
 // and the new case exists only because the fix added it (sdlc's fix #817
 // added "|| ... listed(old, a)" to the return #816 wrote), or narrowed by
-// "&& x" so (sdlc's fix #843 added "&& !moved(path, old)" to the "})" #817
-// wrote). A condition changed with no new function, as a missed case is,
-// still blames. So too
+// "&& x" so: the case x sets apart is one only the fix's new function
+// names, which the old line's author had no word for (sdlc's fix #843
+// added "&& !moved(path, old)" to the "})" #817 wrote). A condition
+// changed with no new function, as a missed case is, still blames. So too
 // a Go line the fix changes into one new line only to carry a new value
 // (carried): a return, or an assignment from a call, that keeps its items in order and
 // gains only zeros or names the fix declares, or a function line that
