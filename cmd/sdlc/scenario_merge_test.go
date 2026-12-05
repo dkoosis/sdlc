@@ -446,32 +446,22 @@ func TestScenarioMergeWaitsForCI(t *testing.T) {
 	w.branch()
 	running := strings.Replace(pull(7, ""), green, fmt.Sprintf(`[{"name":"test","status":"IN_PROGRESS","startedAt":%q}]`, time.Now().UTC().Format(time.RFC3339)), 1)
 	w.write("gh/pr-view-7", running)
-	w.env = append(w.env, "SDLC_CI_POLL=50ms")
-	if got, err := w.sdlc("", "merge", "7", "--wait", "300ms"); err == nil || !strings.Contains(got, "#7 not merged: its CI still runs after 300ms, the limit --wait set: sdlc merge 7 --wait 1h") || strings.Contains(w.calls(), "pr merge 7") {
+	w.env = append(w.env, "SDLC_CI_POLL=50ms", "SDLC_CHECKS_WAIT=100ms")
+	if got, err := w.sdlc("", "merge", "7", "--wait", "300ms"); err == nil || !strings.Contains(got, "#7 not merged: its CI still runs after 300ms, the limit --wait set: sdlc merge 7 --wait 1h0m0s") || strings.Contains(w.calls(), "pr merge 7") {
 		t.Fatalf("CI running past --wait was not reported as such: %v\n%s", err, got)
 	}
-	// a head with no CI check is not waited on: no CI started, so a longer wait cannot help
+	// a head that shows no check in checksWait is refused then: no CI started, so a longer wait cannot help
 	w.write("gh/pr-view-7", strings.Replace(pull(7, ""), green, `[]`, 1))
-	if got, err := w.sdlc("", "merge", "7"); err == nil || strings.Contains(got, "waiting for it") || strings.Contains(got, "--wait") {
-		t.Fatalf("a PR with no CI was waited on: %v\n%s", err, got)
+	w.write("gh/pr-view-7.reopened", "")
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "#7 not merged: CI is running") || strings.Contains(got, "--wait") {
+		t.Fatalf("a PR with no CI was not refused once checksWait passed: %v\n%s", err, got)
 	}
-	w.write("gh/pr-view-7", running)
-	view := filepath.Join(w.dir, "gh", "pr-view-7")
-	done := make(chan error, 1)
-	go func() { // CI finishes while merge waits
-		time.Sleep(time.Second)
-		if err := os.WriteFile(view+".new", []byte(pull(7, "")), 0o600); err != nil {
-			done <- err
-			return
-		}
-		done <- os.Rename(view+".new", view)
-	}()
+	_ = os.Remove(filepath.Join(w.dir, "gh", "pr-view-7.reopened"))
+	// a head pushed just now shows no check at first; its CI then goes green, and merge merges
+	w.write("gh/pr-view-7", strings.Replace(pull(7, ""), green, `[]`, 1))
+	w.write("gh/pr-view-7.next", pull(7, ""))
 	w.git("push", "-q", "origin", "feat:main")
-	got, err := w.sdlc("", "merge", "7")
-	if werr := <-done; werr != nil {
-		t.Fatal(werr)
-	}
-	if err != nil || !strings.HasPrefix(got, "#7: CI is running: waiting for it, limit 30m0s\nmerged #7 feat: x\n") {
+	if got, err := w.sdlc("", "merge", "7"); err != nil || !strings.HasPrefix(got, "#7: CI is running: waiting for it, limit 30m0s\nmerged #7 feat: x\n") {
 		t.Fatalf("merge did not wait for CI and merge: %v\n%s", err, got)
 	}
 }
