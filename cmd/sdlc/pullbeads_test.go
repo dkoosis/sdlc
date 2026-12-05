@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,8 +12,9 @@ import (
 )
 
 // TestPullBeads: the 15-minute job pulls each repo's beads, so a bead
-// trixi filed shows here; the repos it could not pull are one banner line,
-// gone once a run pulls them all.
+// trixi filed shows here, then pushes them, so a bead closed here reaches
+// trixi; the repos it could not pull or push are one banner line, gone once
+// a run syncs them all.
 func TestPullBeads(t *testing.T) {
 	root, bin := t.TempDir(), t.TempDir()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
@@ -21,8 +23,9 @@ func TestPullBeads(t *testing.T) {
 	// bd answers by the repo it runs in, as bd 1.3.0 does. A remote whose
 	// main is stale, still tracking the events table bd has since dropped,
 	// stomps on pull until a push brings it level (ferret, 2026-12-02); a
-	// remote that has moved on refuses the push. No contract test: it needs
-	// a Dolt remote left in that state by an older bd.
+	// remote that has moved on refuses the push. No contract test for the
+	// stomp: it needs a Dolt remote left in that state by an older bd;
+	// TestPullBeadsPushesAClose runs the plain pull and push on the real bd.
 	must(t, os.WriteFile(filepath.Join(bin, "bd"), []byte(`#!/bin/sh
 repo=$(basename "$PWD")
 case "$*" in
@@ -30,6 +33,7 @@ case "$*" in
 	echo "$repo push" >>"$PULL_CALLS"
 	case $repo in
 	stale) touch "$PWD/pushed"; echo "Push complete." ;;
+	ok|unpushed) echo "Push complete." ;;
 	*) echo "Error: failed to push: non-fast-forward" >&2; exit 1 ;;
 	esac
 	exit 0 ;;
@@ -39,7 +43,7 @@ esac
 echo "$repo" >>"$PULL_CALLS"
 [ -e "$PWD/pushed" ] && { echo "Pull complete."; exit 0; }
 case $repo in
-ok) echo "Pull complete." ;;
+ok|rejected) echo "Pull complete." ;;
 stale|stomp|stomp2) printf 'Error: merge origin/main: Error 1105: error: local changes would be stomped by merge:\n\tevents\n Please commit your changes before you merge.\n' >&2; exit 1 ;;
 offline) echo "Error: fetch from origin/main: dial tcp: lookup github.com: no such host" >&2; exit 1 ;;
 noremote) echo "Error: fetch from origin/main: Error 1105: no remote" >&2; exit 1 ;;
@@ -55,7 +59,7 @@ esac
 			must(t, os.MkdirAll(filepath.Join(dir, ".beads", "embeddeddolt"), 0o755))
 		}
 	}
-	for _, r := range []string{"ok", "stale", "stomp", "stomp2", "offline", "noremote", "unpushed", "mnemd-wt1"} {
+	for _, r := range []string{"ok", "rejected", "stale", "stomp", "stomp2", "offline", "noremote", "unpushed", "mnemd-wt1"} {
 		repo(r, true)
 	}
 	repo("nodb", false) // a repo with no bd database is not pulled
@@ -64,12 +68,14 @@ esac
 
 	got, _ := os.ReadFile(calls)
 	// sorted by the glob; no worktree copy, no repo without a database; a
-	// stomped pull pushes, then pulls again once the push took
-	want := strings.Join([]string{"noremote", "offline", "ok", "stale", "stale push", "stale", "stomp", "stomp push", "stomp2", "stomp2 push", "unpushed"}, "\n") + "\n"
+	// pulled repo pushes, as does one whose remote has nothing yet; a
+	// stomped pull pushes, then pulls again once the push took, and does not
+	// push twice
+	want := strings.Join([]string{"noremote", "offline", "ok", "ok push", "rejected", "rejected push", "stale", "stale push", "stale", "stomp", "stomp push", "stomp2", "stomp2 push", "unpushed", "unpushed push"}, "\n") + "\n"
 	if string(got) != want {
 		t.Errorf("pulled in %q, want %q", got, want)
 	}
-	line := "beads not pulled in 3 repos, so a bead filed on trixi may be missing here: offline: fetch from origin/main: dial tcp: lookup github.com: no such host; stomp, stomp2: local changes would be stomped by merge: events Please commit your changes before you merge. Ask Claude to look into it."
+	line := "beads not synced in 4 repos, so a bead filed or closed on trixi or this Mac may not show on the other: offline: fetch from origin/main: dial tcp: lookup github.com: no such host; rejected: push: failed to push: non-fast-forward; stomp, stomp2: local changes would be stomped by merge: events Please commit your changes before you merge. Ask Claude to look into it."
 	if notes := repoNotes(time.Now()); !slices.Equal(notes, [][2]string{{line}}) {
 		t.Errorf("banner notes %q, want %q", notes, line)
 	}
@@ -77,6 +83,7 @@ esac
 	must(t, os.RemoveAll(filepath.Join(root, "dk", "offline")))
 	must(t, os.RemoveAll(filepath.Join(root, "dk", "stomp")))
 	must(t, os.RemoveAll(filepath.Join(root, "dk", "stomp2")))
+	must(t, os.RemoveAll(filepath.Join(root, "dk", "rejected")))
 	must(t, h.pullBeads(context.Background()))
 	if exists(pullNotesFile()) {
 		t.Errorf("every repo pulled, yet %s is still there", pullNotesFile())
@@ -87,6 +94,52 @@ esac
 	must(t, Health{Root: filepath.Join(root, "gone")}.pullBeads(context.Background()))
 	if !exists(pullNotesFile()) {
 		t.Errorf("an unread Root cleared the banner line")
+	}
+}
+
+// TestPullBeadsPushesAClose: a bead closed on this Mac reaches its Dolt
+// remote on the next 15-minute run, as trixi's pull reads it. Runs the real
+// bd against a file remote.
+func TestPullBeadsPushesAClose(t *testing.T) {
+	if _, err := exec.LookPath("bd"); err != nil {
+		t.Skip("bd not installed")
+	}
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("BD_NON_INTERACTIVE", "1")
+	tmp := t.TempDir()
+	root, remote := filepath.Join(tmp, "root"), "file://"+filepath.Join(tmp, "remote")
+	mac, trixi := filepath.Join(root, "dk", "mac"), filepath.Join(tmp, "trixi")
+	ctx := context.Background()
+	bd := func(dir string, args ...string) string {
+		t.Helper()
+		out, err := commandIn(ctx, dir, "bd", args...)
+		if err != nil {
+			t.Fatalf("bd %v in %s: %v", args, dir, err)
+		}
+		return strings.TrimSpace(out)
+	}
+	for _, dir := range []string{mac, trixi} {
+		must(t, os.MkdirAll(dir, 0o755))
+		if _, err := commandIn(ctx, dir, "git", "init", "-q"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bd(mac, "init", "--prefix", "t", "-q", "--non-interactive")
+	bd(mac, "dolt", "remote", "add", "origin", remote)
+	id := bd(mac, "create", "a bug", "--silent")
+	bd(mac, "dolt", "push")
+	must(t, os.MkdirAll(filepath.Join(trixi, ".beads"), 0o755))
+	must(t, os.WriteFile(filepath.Join(trixi, ".beads", "config.yaml"), []byte("sync:\n  remote: \""+remote+"\"\n"), 0o644))
+	bd(trixi, "bootstrap", "--yes")
+
+	bd(mac, "close", id)
+	must(t, Health{Root: root}.pullBeads(ctx))
+	bd(trixi, "dolt", "pull")
+	if got := bd(trixi, "show", id, "--json"); !strings.Contains(got, `"status": "closed"`) {
+		t.Errorf("trixi reads %s as %s, want closed", id, got)
+	}
+	if exists(pullNotesFile()) {
+		t.Errorf("synced, yet %s is there", pullNotesFile())
 	}
 }
 
