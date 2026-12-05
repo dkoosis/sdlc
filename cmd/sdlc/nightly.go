@@ -122,7 +122,8 @@ func (h Health) fileNight(ctx context.Context, dir string, found []nightFinding)
 
 // escapes lists each review escape over the last 50 merged PRs, as
 // --outcomes counts them, whose fix merged since the last night's read, with
-// who reviewed the escaped PR. A PR no one reviewed escaped no review, and
+// who reviewed the escaped PR; a fix that blames several PRs is one escape,
+// one line and one bead. A PR no one reviewed escaped no review, and
 // one whose defect a reviewer could not have seen in its diff (unseen) is set
 // aside, named in the line but filed as no bead. With
 // no night read yet it counts from the repo's last wrap, which listed them
@@ -191,14 +192,30 @@ func (h Health) escapes(ctx context.Context, dir string, start time.Time) nightC
 	}
 	var lines, aside []string
 	var found []nightFinding
+	var fixes []int
+	blamed := map[int][]string{} // one escape per fix, however many PRs it blames (sdlc-5t2x)
 	for _, e := range reviewed {
 		if why, ok := unseen[e]; ok {
 			aside = append(aside, fmt.Sprintf("#%d on #%d, %s", e.fix, e.pr, why))
 			continue
 		}
-		line := fmt.Sprintf("fix #%d blames #%d, reviewed by %s", e.fix, e.pr, strings.Join(reviewers(byNum[e.pr], remarks[e.pr]), ", "))
+		if _, ok := blamed[e.fix]; !ok {
+			fixes = append(fixes, e.fix)
+		}
+		blamed[e.fix] = append(blamed[e.fix], fmt.Sprintf("#%d\x00%s", e.pr, strings.Join(reviewers(byNum[e.pr], remarks[e.pr]), ", ")))
+	}
+	for _, fix := range fixes {
+		line := fmt.Sprintf("fix #%d blames %s", fix, blamedPRs(blamed[fix]))
 		lines = append(lines, line)
-		found = append(found, nightFinding{"Review escape: " + line, "Review escape: " + line + ".\n\n" + escapeStep})
+		title := line
+		if len(blamed[fix]) > 1 { // the PR numbers, not reviewers, must survive the title's clip
+			nums := make([]string, len(blamed[fix]))
+			for i, p := range blamed[fix] {
+				nums[i], _, _ = strings.Cut(p, "\x00")
+			}
+			title = fmt.Sprintf("fix #%d blames %s", fix, strings.Join(nums, ", "))
+		}
+		found = append(found, nightFinding{"Review escape: " + title, "Review escape: " + line + ".\n\n" + escapeStep})
 	}
 	said := "no review escapes since " + after.Format(time.DateOnly)
 	if len(lines) > 0 {
@@ -208,6 +225,21 @@ func (h Health) escapes(ctx context.Context, dir string, start time.Time) nightC
 		said += "; set aside as not in its diff: " + strings.Join(aside, "; ")
 	}
 	return nightCheck{said + judged, found, record}
+}
+
+// blamedPRs names the PRs one fix blames, each "#n\x00reviewers": one as
+// "#1, reviewed by cubic", more as "#1 (reviewed by cubic) and #6 (reviewed
+// by copilot)".
+func blamedPRs(prs []string) string {
+	if len(prs) == 1 {
+		return strings.Replace(prs[0], "\x00", ", reviewed by ", 1)
+	}
+	named := make([]string, len(prs))
+	for i, p := range prs {
+		num, by, _ := strings.Cut(p, "\x00")
+		named[i] = num + " (reviewed by " + by + ")"
+	}
+	return strings.Join(named[:len(named)-1], ", ") + " and " + named[len(named)-1]
 }
 
 // unseen asks a model, of each escape in es, whether a reviewer reading the
