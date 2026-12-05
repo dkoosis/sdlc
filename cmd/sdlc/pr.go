@@ -244,7 +244,7 @@ func searchElsewhere(ctx context.Context, state string) ([]pr, error) {
 	}
 	q := `user:{owner} is:pr ` + state + ` -repo:{owner}/{repo} ` + closing
 	// the fields a Closes line and prFor read
-	prs, err := searchPRs[pr](ctx, q, "number title body url headRefName baseRefName mergedAt")
+	prs, err := searchPRs[pr](ctx, q, "number title body url headRefName headRefOid baseRefName mergedAt")
 	for i := range prs {
 		prs[i].Elsewhere = true
 	}
