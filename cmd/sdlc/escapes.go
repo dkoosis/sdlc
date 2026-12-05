@@ -338,10 +338,13 @@ func blamable(path, line string) bool {
 // once zeros are set aside (reshaped): the fix moved it into a function of
 // another shape, and its value is what it was (sdlc's fix #798 moved the
 // "failed: " + exitWhy(err) return #757 wrote into readingsOf). So too a
-// Go line an added line keeps whole, or with defer in front, inside a
-// function the fix adds (lifted): the fix moved it there, and it does what
-// it did (sdlc's fix #801 moved #793's three bd dolt pull lines into
-// doltPull). Each added line excuses one old line, and a line with no
+// Go line a line of the fixed file keeps whole, or with defer in front,
+// inside a function the fix adds (lifted): the fix moved it there, and it
+// does what it did (sdlc's fix #801 moved #793's three bd dolt pull lines
+// into doltPull), in its own file or another, even where git kept the new
+// function's copy as an unchanged line (sdlc's fix #845 moved #816's
+// changed(diff, unextended(diff)) loop from reworkbench.go into fixBlame,
+// which took over readFixes' own copy). Each such line excuses one old line, and a line with no
 // letter, as a lone "}", none. A line moved within its function, as a
 // reorder does, still blames. So too a Go line the added lines of one hunk,
 // read as one line, keep whole but for "|| x" inserted, where x calls a
@@ -369,8 +372,8 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 	added := map[string][]string{}
 	declared := map[string]bool{}
 	targets, rewritten := map[string]bool{}, map[string]bool{}
-	lifted := map[string]map[string]int{} // by file, the lines added inside a function the fix adds, and how many of each
-	inFunc, last := false, diffLine{}
+	lifted := map[string]int{}     // the lines inside a function the fix adds, in any file, and how many of each
+	newFuncs := map[string][]int{} // by Go file, the line of each "func " the fix adds, in the fixed file
 	prevHunk := -1
 	runs := map[string][][]string{} // by Go file, each hunk's added lines, trimmed
 	funcs := map[string]bool{}      // the functions the fix adds
@@ -386,22 +389,8 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 	}
 	namings := map[string][]naming{} // by Go file, each added "name = part"
 	for d := range diffLines(diff) {
-		// A function the fix adds is a run of added lines, from one that
-		// opens "func " to the "}" that closes it at the left margin.
-		if d.sign != '+' || last.sign != '+' || d.hunk != last.hunk {
-			inFunc = false
-		}
-		last = d
-		switch {
-		case d.sign == '+' && strings.HasPrefix(d.text, "func "):
-			inFunc = true
-		case d.sign == '+' && d.text == "}":
-			inFunc = false
-		case d.sign == '+' && inFunc && strings.ContainsFunc(d.text, unicode.IsLetter):
-			if lifted[d.oldPath] == nil {
-				lifted[d.oldPath] = map[string]int{}
-			}
-			lifted[d.oldPath][strings.TrimSpace(d.text)]++
+		if d.sign == '+' && strings.HasPrefix(d.text, "func ") && filepath.Ext(d.newPath) == ".go" {
+			newFuncs[d.newPath] = append(newFuncs[d.newPath], d.new)
 		}
 		if m := makeTarget.FindStringSubmatch(d.text); m != nil && d.sign == '-' && makefile(d.oldPath) {
 			rewritten[m[1]] = true
@@ -439,6 +428,22 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 			// variable for a target that may already exist, so it declares none.
 			if m := makeTarget.FindStringSubmatch(d.text); m != nil && makefile(d.oldPath) && !strings.Contains(d.text, "=") {
 				targets[m[1]] = true
+			}
+		}
+	}
+	// A function the fix adds runs from its added "func " line to the "}"
+	// that closes it at the left margin, read in the fixed file: git may
+	// line an old line up with its copy there, so the copy is not added.
+	for path, at := range newFuncs {
+		lines := strings.Split(src(path), "\n")
+		for _, n := range at {
+			if n < 1 || n > len(lines) || strings.HasSuffix(lines[n-1], "}") {
+				continue // a function on one line moves no line into itself
+			}
+			for i := n; i < len(lines) && lines[i] != "}" && !strings.HasPrefix(lines[i], "func "); i++ {
+				if strings.ContainsFunc(lines[i], unicode.IsLetter) {
+					lifted[strings.TrimSpace(lines[i])]++
+				}
 			}
 		}
 	}
@@ -498,15 +503,15 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 		return ok && slices.ContainsFunc(called.FindAllStringSubmatch(x, -1), func(m []string) bool { return funcs[m[1]] })
 	}
 	// moved is whether old, a Go line of path, is one a line in a new
-	// function keeps, whole or behind defer, and spends that line so it
+	// function, in any Go file, keeps, whole or behind defer, and spends that line so it
 	// excuses no other. A defer the fix drops still blames.
 	moved := func(path, old string) bool {
 		if filepath.Ext(path) != ".go" {
 			return false
 		}
 		for _, a := range []string{old, "defer " + old} {
-			if lifted[path][a] > 0 {
-				lifted[path][a]--
+			if lifted[a] > 0 {
+				lifted[a]--
 				return true
 			}
 		}
