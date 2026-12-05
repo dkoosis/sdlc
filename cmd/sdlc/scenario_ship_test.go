@@ -853,14 +853,14 @@ func TestScenarioShipUpdatesPrePushOnEmptyStdin(t *testing.T) {
 	// the PR's own body, as gh gives it, piped back with an edit: ship drops
 	// the section and Closes line it wrote and writes them once (sdlc-ofbz)
 	readAnswers(w, 0.30, `{"findings":0}`)
-	edited := strings.Replace(string(body), "Meets R1.", "Meets R2.", 1)
+	edited := strings.Replace(string(body), "Meets R1.", "Meets R2.", 1) + "Closes: sdlc-old\n" // a bead this run no longer names
 	got, err := w.sdlc(edited, "ship", "--closes", bead, "--title", "feat: ship gates the push")
 	if err != nil {
 		t.Fatalf("ship refused the body it wrote earlier: %v\n%s", err, got)
 	}
 	calls := w.calls()
 	last := calls[strings.LastIndex(calls, "pr edit 9 --body "):]
-	if !strings.Contains(last, "Meets R2.") || strings.Count(last, "## Pre-push review") != 1 || strings.Count(last, "Closes: "+bead) != 1 {
+	if !strings.Contains(last, "Meets R2.") || strings.Count(last, "## Pre-push review") != 1 || strings.Count(last, "Closes: "+bead) != 1 || strings.Contains(last, "sdlc-old") {
 		t.Errorf("want the edited body with one section and one Closes line; got\n%s", last)
 	}
 }

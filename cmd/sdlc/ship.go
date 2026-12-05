@@ -264,7 +264,8 @@ func withSection(body, section string) string {
 
 // withoutShipped is a body a re-run is given without what ship wrote into it
 // earlier: its Pre-push review section, up to the blank line that ends it,
-// and the Closes line of each bead it closes, which ship writes again.
+// and, when this run names the beads it closes, every Closes line, which
+// ship writes again from them.
 func withoutShipped(text string, closes []bead) string {
 	if before, after, ok := strings.Cut("\n"+text, "\n## Pre-push review\n"); ok {
 		after = strings.TrimLeft(after, "\n")
@@ -274,12 +275,10 @@ func withoutShipped(text string, closes []bead) string {
 		}
 		text = before + rest
 	}
-	return closesLine.ReplaceAllStringFunc(text, func(l string) string {
-		if slices.ContainsFunc(closes, func(b bead) bool { return closesLine.FindStringSubmatch(l)[1] == b.ID }) {
-			return ""
-		}
-		return l
-	})
+	if len(closes) == 0 { // --closes none: the writer's Closes lines stand
+		return text
+	}
+	return closesLine.ReplaceAllString(text, "")
 }
 
 // bumpPlugins readies each plugin the branch changes, in the checkout at
