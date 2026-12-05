@@ -154,6 +154,11 @@ func TestScenarioSweepStatusBuilders(t *testing.T) {
 func TestScenarioSweepBuilderLeavesChanges(t *testing.T) {
 	w := newWorld(t)
 	ids := w.epics([]string{"Dirty", "Clean", "Later"}, 1, 1, 1)
+	// bd ready lists by priority alone, and beads made in one second tie in
+	// any order, so Later could start in Clean's place
+	for k, id := range ids {
+		w.bd("update", id, "--priority", strconv.Itoa(k+1))
+	}
 	w.write("want", "2")
 	w.script("claude", sideBySide())
 	got, err := w.sdlc("", "sweep", "--builders", "2")

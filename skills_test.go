@@ -241,21 +241,53 @@ func frontmatter(s string) (name, desc string) {
 	return name, desc
 }
 
-// CI runs the scenarios daily and on demand, not on a PR or a push, and a
-// newer run of the same event and ref cancels the older (R40).
-func TestScenariosRunDailyNotOnPRs(t *testing.T) {
+// CI runs the scenarios (no race) on each PR that changes code, after make
+// check, and the full audit daily and on demand; a newer run of the same event
+// and ref cancels the older (R40).
+func TestScenariosRunOnPRsAndDaily(t *testing.T) {
 	b, err := os.ReadFile(".github/workflows/check.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, after, ok := strings.Cut(string(b), "- run: make audit")
-	cond, _, _ := strings.Cut(after, "\n      - ")
-	// Only the schedule (once the skip-unchanged gate says full) and a manual run reach the audit.
-	cond = strings.TrimSpace(cond)
-	if !ok || cond != "# daily and on demand; a PR gets make check only\n        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && steps.gate.outputs.full == 'true')" {
-		t.Errorf("check.yml runs make audit on more than the schedule and by hand:\n%s", cond)
+	wf := string(b)
+	step := func(run string) string {
+		_, after, ok := strings.Cut(wf, "- run: "+run+"\n")
+		if !ok {
+			t.Fatalf("check.yml has no step %q", run)
+		}
+		cond, _, _ := strings.Cut(after, "\n")
+		return strings.TrimSpace(cond)
 	}
-	if !strings.Contains(string(b), "group: check-${{ github.event_name }}-${{ github.ref }}\n  cancel-in-progress: true") {
+	if got, want := step("make check"), "if: steps.detect.outputs.run_check != 'false' && (github.event_name == 'push' || github.event_name == 'pull_request')"; got != want {
+		t.Errorf("make check runs on:\n%s\nwant:\n%s", got, want)
+	}
+	// A PR that changes code runs the scenarios, after make check, so a PR that
+	// changes their output fails its own CI, not main's next daily run (sdlc-nvr4).
+	if got, want := step("make scenarios"), "if: steps.detect.outputs.run_check != 'false' && github.event_name == 'pull_request'"; got != want {
+		t.Errorf("make scenarios runs on:\n%s\nwant:\n%s", got, want)
+	}
+	if strings.Index(wf, "- run: make scenarios") < strings.Index(wf, "- run: make check") {
+		t.Error("check.yml runs the scenarios before make check")
+	}
+	// The scenarios run the real bd, so a PR installs it too.
+	_, bd, _ := strings.Cut(wf, "- name: bd ")
+	if !strings.Contains(bd, "if: steps.detect.outputs.run_check != 'false'\n") {
+		t.Errorf("check.yml does not install bd for each run that runs the scenarios:\n%.200s", bd)
+	}
+	mk, err := os.ReadFile("Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rule, _ := strings.Cut(string(mk), "\nscenarios:")
+	recipe, _, _ := strings.Cut(rule, "\n\n")
+	if !strings.Contains(recipe, "go test ") || strings.Contains(recipe, "-race") || strings.Contains(recipe, "-short") {
+		t.Errorf("make scenarios is not every test without -race and -short:\n%s", recipe)
+	}
+	// Only the schedule (once the skip-unchanged gate says full) and a manual run reach the audit.
+	if got := step("make audit # daily and on demand; a PR gets make check and the scenarios"); got != "if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && steps.gate.outputs.full == 'true')" {
+		t.Errorf("check.yml runs make audit on more than the schedule and by hand:\n%s", got)
+	}
+	if !strings.Contains(wf, "group: check-${{ github.event_name }}-${{ github.ref }}\n  cancel-in-progress: true") {
 		t.Error("check.yml does not cancel a run a newer one of the same event and ref replaces")
 	}
 }
