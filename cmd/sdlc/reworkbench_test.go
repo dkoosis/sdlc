@@ -179,7 +179,8 @@ func TestReworkBenchFailsSafe(t *testing.T) {
 // escapedLines, the parser of git blame --porcelain behind --add, keeps
 // each line the fix changed that the blamed PR wrote, at its number in the
 // PR's merge: #2 wrote lines 4 and 6 of a.go, each below one of #1's; #3
-// changes all four, so #2's escape is a.go 4 and 6, two groups of blame.
+// changes all four, so #2's escape is a.go 4 and 6, two groups of blame;
+// of a line a fix changed in part, the PR that wrote that part.
 func TestEscapedLines(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("GIT_CONFIG_GLOBAL", gitConfig)
@@ -202,6 +203,19 @@ func TestEscapedLines(t *testing.T) {
 	must(t, err)
 	if !slices.Equal(got["a.go"], []int{4, 6}) || len(got) != 1 {
 		t.Errorf("escapedLines = %v, want a.go [4 6]", got)
+	}
+	// The bench blames as --outcomes does (fixBlame), not by a copy of it:
+	// #698's copy kept blaming a line's last writer after readFixes learned
+	// better, and #845 had to fix both. #6 changes b < c, which #4 wrote
+	// and #5 only extended with + seen, so the escape is #4's, not #5's.
+	k := commit("feat: k (#4)", "package a\n\nvar k = keep(a, b < c)\n")
+	seen := commit("feat: seen (#5)", "package a\n\nvar k = keep(a, b < c) + seen\n")
+	cut := commit("fix: k (#6)", "package a\n\nvar k = keep(a, cut()) + seen\n")
+	if got, err := escapedLines(t.Context(), cut, seen); err != nil || len(got) != 0 {
+		t.Errorf("escapedLines(#6, #5) = %v, %v, want none: #5 only extended the line", got, err)
+	}
+	if got, err := escapedLines(t.Context(), cut, k); err != nil || !slices.Equal(got["a.go"], []int{3}) || len(got) != 1 {
+		t.Errorf("escapedLines(#6, #4) = %v, %v, want a.go [3]", got, err)
 	}
 }
 

@@ -113,8 +113,10 @@ func TestScenarioHealthNeedsHypotheses(t *testing.T) {
 		t.Errorf("a variant with no hypothesis was let through, or a builder ran:\n%s", out)
 	}
 	for _, e := range tournamentEpics(t, w, app) {
-		if b := variantsOf(t, w, app, e.ID)["variant 1"]; b.Status != statusClosed {
-			t.Errorf("the variant with no hypothesis stays open: %+v", b)
+		for title, b := range variantsOf(t, w, app, e.ID) { // the two with one close with the tournament
+			if b.Status != statusClosed {
+				t.Errorf("%s stays open: %+v", title, b)
+			}
 		}
 	}
 	if p, _ := os.ReadFile(w.dir + "/first.prompt"); !strings.Contains(string(p), "Hypothesis: offer precision <up or down>, because <why") {
@@ -526,7 +528,8 @@ func TestScenarioHealthScoresTournament(t *testing.T) {
 // scoring run (BENCH_SPENT) counts under --tournament-dollars with the
 // builders' (R63). A tournament whose scoring the week's amount left does
 // not cover is not scored and loses no variant, and a later run that can
-// pay scores it; one a whole week's amount could not score is closed; and
+// pay scores it; one a whole week's amount could not score is closed, with
+// its variant beads, and their branches pushed to origin; and
 // a bench known to cost that much gets no tournament started.
 func TestScenarioHealthCountsBenchSpend(t *testing.T) {
 	spent := func(w *world) float64 {
@@ -577,14 +580,36 @@ func TestScenarioHealthCountsBenchSpend(t *testing.T) {
 	})
 	t.Run("no week can pay", func(t *testing.T) {
 		w, app, health := spendWorld(t, "10")
+		w.write("variant-2.sh", "echo work > idea.go; exit 1") // its builder commits nothing
+		// and variant 3's builder left its branch for a detached HEAD, so
+		// its worktree is kept: a commit there would not be pushed
+		w.write("variant-3.sh", "git checkout -q --detach; echo work > idea.go; exit 1")
 		out := health("--tournament-dollars", "75")
 		epics := tournamentEpics(t, w, app)
 		if len(epics) != 1 {
 			t.Fatalf("want one tournament, got %v:\n%s", epics, out)
 		}
 		closed := "dk/app: North Star: tournament " + epics[0].ID + " closed: scoring it would cost about $80.00, more than a week's $75.00 for tournaments.\n"
+		closed = strings.TrimSuffix(closed, "\n") + " Not saved, so its worktree is kept: "
 		if !strings.Contains(out, closed) || epics[0].Status != statusClosed || spent(w) != 24 {
 			t.Errorf("no line %q, its epic is %s, or the week's spend is %v, not 24:\n%s", closed, epics[0].Status, spent(w), out)
+		}
+		// its variants are closed, and the work of variants 1 and 2, the
+		// one committed and the other left uncommitted, is kept on origin
+		for title, b := range variantsOf(t, w, app, epics[0].ID) {
+			pushed := w.must(app, "git", "ls-remote", "--heads", "origin", branchName(b)) != ""
+			if b.Status != statusClosed || pushed != (title != "variant 3") {
+				t.Errorf("%s: pushed %v, status %s", title, pushed, b.Status)
+			}
+			if kept := exists(filepath.Join(app, ".claude", "worktrees", branchName(b))); kept != (title == "variant 3") {
+				t.Errorf("%s: worktree kept %v", title, kept)
+			}
+			if title == "variant 2" && pushed {
+				w.must(app, "git", "fetch", "-q", "origin", branchName(b))
+				if _, err := w.run(app, "", "git", "cat-file", "-e", "FETCH_HEAD:idea.go"); err != nil {
+					t.Errorf("variant 2's uncommitted idea.go is not on origin")
+				}
+			}
 		}
 	})
 	// a variant whose runs cost six times the control's runs the week dry

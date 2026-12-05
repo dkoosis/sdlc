@@ -166,9 +166,9 @@ func bugFixes(all, prs []pr, byID map[string]bead) []pr {
 // line it changed in part, the PR that wrote that part (past). Both
 // the diff and the blame ignore whitespace, so a reindent blames no one,
 // and a line the fix only extended blames no one (unextended).
-// The blame follows a line of 20 letters or more that a split moved to
-// another file back to the PR that wrote it; a shorter one blames the
-// split. A PR with no such commit is skipped.
+// The blame follows a line that a split moved to another file, in a block
+// of 20 letters or more counting blamePad lines either side, back to the
+// PR that wrote it. A PR with no such commit is skipped.
 func readFixes(ctx context.Context, prs []pr) ([]fix, error) {
 	if len(prs) == 0 {
 		return nil, nil
@@ -237,17 +237,30 @@ func fixBlame(ctx context.Context, hash, diff string) (map[string][]blameLine, e
 		return out
 	}
 	for path, hunks := range changed(diff, unextended(diff, src)) {
+		// blame -C finds a move only in a block of 20 letters or more of the
+		// lines it is asked about, so each run is blamed with blamePad lines
+		// either side and only its own lines are kept: a short line a split
+		// moved inside a longer block blames the PR that wrote it (sdlc's
+		// fix #838 blamed #786's move of `return star, say + "\n"`).
+		old, _ := command(ctx, "git", "show", hash+"^:"+path) // a file it cannot read is blamed unpadded
+		last := strings.Count(old, "\n")
 		args := []string{"blame", "--line-porcelain", "-w", "-C20"}
+		var asked [][2]int
 		for _, h := range hunks {
-			args = append(args, "-L", fmt.Sprintf("%d,%d", h.start, h.start+h.n-1))
+			lo, hi := min(h.start, h.start+h.n-1), max(h.start, h.start+h.n-1)
+			asked = append(asked, [2]int{lo, hi})
+			args = append(args, "-L", padded(lo, hi, last))
 		}
 		blame, err := command(ctx, "git", append(args, hash+"^", "--", path)...)
 		if err != nil {
 			return nil, err
 		}
 		for _, l := range blameLines(blame) {
+			if !slices.ContainsFunc(asked, func(r [2]int) bool { return l.final >= r[0] && l.final <= r[1] }) {
+				continue
+			}
 			if span, ok := spans[path][l.final]; ok {
-				if l, err = past(ctx, hash, path, l, span); err != nil {
+				if l, err = past(ctx, l, span); err != nil {
 					return nil, err
 				}
 			}
@@ -256,6 +269,14 @@ func fixBlame(ctx context.Context, hash, diff string) (map[string][]blameLine, e
 	}
 	return out, nil
 }
+
+// movedLetters is how many letters a line needs to count as moved into a
+// new function in another file: the bar blame -C20 sets for a moved block.
+const movedLetters = 20
+
+// blamePad is how many lines either side of a changed run fixBlame blames
+// with it, so blame -C sees the block a split moved it in.
+const blamePad = 5
 
 // mergedAs finds the "(#N)" (m[0]; its number is m[1]) that ends a squash-merge commit's subject.
 var mergedAs = regexp.MustCompile(`\(#(\d+)\)$`)
@@ -321,17 +342,23 @@ func blamable(path, line string) bool {
 // once zeros are set aside (reshaped): the fix moved it into a function of
 // another shape, and its value is what it was (sdlc's fix #798 moved the
 // "failed: " + exitWhy(err) return #757 wrote into readingsOf). So too a
-// Go line an added line keeps whole, or with defer in front, inside a
-// function the fix adds (lifted): the fix moved it there, and it does what
-// it did (sdlc's fix #801 moved #793's three bd dolt pull lines into
-// doltPull). Each added line excuses one old line, and a line with no
+// Go line a line of the fixed file keeps whole, or with defer in front,
+// inside a function the fix adds (lifted): the fix moved it there, and it
+// does what it did (sdlc's fix #801 moved #793's three bd dolt pull lines
+// into doltPull), in its own file or another, even where git kept the new
+// function's copy as an unchanged line (sdlc's fix #845 moved #816's
+// changed(diff, unextended(diff)) loop from reworkbench.go into fixBlame,
+// which took over readFixes' own copy). Each such line excuses one old line, and a line with no
 // letter, as a lone "}", none. A line moved within its function, as a
 // reorder does, still blames. So too a Go line the added lines of one hunk,
 // read as one line, keep whole but for "|| x" inserted, where x calls a
 // function the fix adds (widened): the old condition holds where it did,
 // and the new case exists only because the fix added it (sdlc's fix #817
-// added "|| ... listed(old, a)" to the return #816 wrote). A condition
-// widened with no new function, as a missed case is, still blames. So too
+// added "|| ... listed(old, a)" to the return #816 wrote), or narrowed by
+// "&& x" so: the case x sets apart is one only the fix's new function
+// names, which the old line's author had no word for (sdlc's fix #843
+// added "&& !moved(path, old)" to the "})" #817 wrote). A condition
+// changed with no new function, as a missed case is, still blames. So too
 // a Go line the fix changes into one new line only to carry a new value
 // (carried): a return, or an assignment from a call, that keeps its items in order and
 // gains only zeros or names the fix declares, or a function line that
@@ -349,8 +376,13 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 	added := map[string][]string{}
 	declared := map[string]bool{}
 	targets, rewritten := map[string]bool{}, map[string]bool{}
-	lifted := map[string]map[string]int{} // by file, the lines added inside a function the fix adds, and how many of each
-	inFunc, last := false, diffLine{}
+	lifted := map[string]map[string]int{} // by Go file, the lines inside a function the fix adds, and how many of each
+	type funcAt struct {
+		name string
+		at   int // its "func " line in the fixed file
+	}
+	newFuncs := map[string][]funcAt{} // by Go file, each "func " line the fix adds
+	gone := map[string]bool{}         // each Go file and function name a deleted "func " line held
 	prevHunk := -1
 	runs := map[string][][]string{} // by Go file, each hunk's added lines, trimmed
 	funcs := map[string]bool{}      // the functions the fix adds
@@ -366,22 +398,13 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 	}
 	namings := map[string][]naming{} // by Go file, each added "name = part"
 	for d := range diffLines(diff) {
-		// A function the fix adds is a run of added lines, from one that
-		// opens "func " to the "}" that closes it at the left margin.
-		if d.sign != '+' || last.sign != '+' || d.hunk != last.hunk {
-			inFunc = false
-		}
-		last = d
-		switch {
-		case d.sign == '+' && strings.HasPrefix(d.text, "func "):
-			inFunc = true
-		case d.sign == '+' && d.text == "}":
-			inFunc = false
-		case d.sign == '+' && inFunc && strings.ContainsFunc(d.text, unicode.IsLetter):
-			if lifted[d.oldPath] == nil {
-				lifted[d.oldPath] = map[string]int{}
+		if m := newFunc.FindStringSubmatch(d.text); len(m) > 1 && m[1] != "" && filepath.Ext(d.oldPath+d.newPath) == ".go" {
+			switch d.sign {
+			case '+':
+				newFuncs[d.newPath] = append(newFuncs[d.newPath], funcAt{m[1], d.new})
+			case '-':
+				gone[d.oldPath+" "+m[1]] = true
 			}
-			lifted[d.oldPath][strings.TrimSpace(d.text)]++
 		}
 		if m := makeTarget.FindStringSubmatch(d.text); m != nil && d.sign == '-' && makefile(d.oldPath) {
 			rewritten[m[1]] = true
@@ -422,6 +445,28 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 			}
 		}
 	}
+	// A function the fix adds runs from its added "func " line to the "}"
+	// that closes it at the left margin, read in the fixed file: git may
+	// line an old line up with its copy there, so the copy is not added. A
+	// function whose "func " line the fix only changed, as a new result, is
+	// not new, and its body moved nowhere.
+	for path, fs := range newFuncs {
+		lines := strings.Split(src(path), "\n")
+		for _, f := range fs {
+			n := f.at
+			if gone[path+" "+f.name] || n < 1 || n > len(lines) || strings.HasSuffix(lines[n-1], "}") {
+				continue // nor does a function on one line hold a line moved into it
+			}
+			for i := n; i < len(lines) && lines[i] != "}" && !strings.HasPrefix(lines[i], "func "); i++ {
+				if strings.ContainsFunc(lines[i], unicode.IsLetter) {
+					if lifted[path] == nil {
+						lifted[path] = map[string]int{}
+					}
+					lifted[path][strings.TrimSpace(lines[i])]++
+				}
+			}
+		}
+	}
 	// listed is whether a keeps old's words in order and each word it
 	// inserts is a new target the diff declares: one whose old line it did
 	// not rewrite, so the target did not exist before.
@@ -453,8 +498,8 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 		}
 		return false
 	}
-	// widened is whether a keeps old whole but for "|| x" inserted, where
-	// x calls a function the fix adds.
+	// widened is whether a keeps old whole but for "|| x" or "&& x"
+	// inserted, where x calls a function the fix adds.
 	widened := func(old, a string) bool {
 		if a == "" || a[0] != old[0] {
 			return false
@@ -470,20 +515,44 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 		if p+q != len(old) || len(a) <= len(old) {
 			return false
 		}
-		x, ok := strings.CutPrefix(strings.TrimSpace(a[p:len(a)-q]), "||")
+		in := strings.TrimSpace(a[p : len(a)-q])
+		x, ok := strings.CutPrefix(in, "||")
+		if !ok {
+			x, ok = strings.CutPrefix(in, "&&")
+		}
 		return ok && slices.ContainsFunc(called.FindAllStringSubmatch(x, -1), func(m []string) bool { return funcs[m[1]] })
 	}
 	// moved is whether old, a Go line of path, is one a line in a new
 	// function keeps, whole or behind defer, and spends that line so it
-	// excuses no other. A defer the fix drops still blames.
+	// excuses no other. A defer the fix drops still blames. A line in
+	// another file's new function counts only with movedLetters letters or
+	// more, the block blame -C20 takes for a move, so a common short line
+	// such as "return err" does not match a stranger's.
 	moved := func(path, old string) bool {
 		if filepath.Ext(path) != ".go" {
 			return false
+		}
+		letters := 0
+		for _, r := range old {
+			if unicode.IsLetter(r) {
+				letters++
+			}
 		}
 		for _, a := range []string{old, "defer " + old} {
 			if lifted[path][a] > 0 {
 				lifted[path][a]--
 				return true
+			}
+		}
+		if letters < movedLetters {
+			return false
+		}
+		for _, other := range slices.Sorted(maps.Keys(lifted)) {
+			for _, a := range []string{old, "defer " + old} {
+				if lifted[other][a] > 0 {
+					lifted[other][a]--
+					return true
+				}
 			}
 		}
 		return false
@@ -1103,14 +1172,14 @@ func edits(diff string) map[string]map[int]span {
 	return out
 }
 
-// past is who wrote the part of l, a line of path at fix^, that the fix
+// past is who wrote the part of l, a line at a fix's parent, that the fix
 // changed (fixed): l's commit when it wrote any of that part, as SZZ
 // blames; else, when it changed only another part of the line, the
 // commit blame finds past it, and so on back. sdlc's fix #805 changed
 // s.Minutes < s.full in a line #514 had only extended with + seen, and
 // #442 before it with why == atLimit &&; #805 blames neither.
-func past(ctx context.Context, fix, path string, l blameLine, fixed span) (blameLine, error) {
-	text, ignored := l.text, []string{}
+func past(ctx context.Context, l blameLine, fixed span) (blameLine, error) {
+	text := l.text
 	for range 10 {
 		diff, err := command(ctx, "git", "show", "-U0", "-w", "--no-renames", "--format=", l.sha, "--", l.file)
 		if err != nil {
@@ -1137,18 +1206,35 @@ func past(ctx context.Context, fix, path string, l blameLine, fixed span) (blame
 		if fixed.lo >= wrote.hi { // the part fixed sits after the commit's change
 			fixed.lo, fixed.hi = fixed.lo+len(from)-len(p.to), fixed.hi+len(from)-len(p.to)
 		}
-		text, ignored = from, append(ignored, "--ignore-rev", l.sha)
-		args := append([]string{"blame", "--line-porcelain", "-w", "-C20"}, ignored...)
-		blame, err := command(ctx, "git", append(args, "-L", fmt.Sprintf("%d,%d", l.final, l.final), fix+"^", "--", path)...)
+		// blame the line as it stood before l's commit, at that commit's
+		// parent, so -C20 follows a split that moved it there; blame with
+		// --ignore-rev at the fix's parent does not (sdlc's fix #845 stepped
+		// past #515's -C20 and blamed #511's move of the line)
+		text = from
+		prior, err := command(ctx, "git", "show", l.sha+"^:"+p.path)
+		if err != nil {
+			return l, err
+		}
+		blame, err := command(ctx, "git", "blame", "--line-porcelain", "-w", "-C20",
+			"-L", padded(p.old, p.old, strings.Count(prior, "\n")), l.sha+"^", "--", p.path)
 		if err != nil {
 			return l, err
 		}
 		ls := blameLines(blame)
-		if len(ls) != 1 || slices.Contains(ignored, ls[0].sha) {
+		i := slices.IndexFunc(ls, func(b blameLine) bool { return b.final == p.old })
+		if i < 0 || i >= len(ls) {
 			return l, nil
 		}
-		ls[0].final = l.final
-		l = ls[0]
+		next := ls[i]
+		next.final = l.final
+		l = next
 	}
 	return l, nil
+}
+
+// padded is the -L range of lines lo to hi with blamePad lines either
+// side, clamped to a file of last lines, so blame -C sees the block a
+// split moved them in.
+func padded(lo, hi, last int) string {
+	return fmt.Sprintf("%d,%d", max(min(lo, 1), lo-blamePad), max(hi, min(last, hi+blamePad)))
 }

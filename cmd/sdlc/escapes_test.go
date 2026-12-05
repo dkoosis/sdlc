@@ -154,6 +154,29 @@ func TestEscapes(t *testing.T) {
 	if moved, err := readFixes(t.Context(), []pr{{Number: 10}}); err != nil || len(moved) != 1 || !slices.Equal(moved[0].wrote, []string{"(#8)"}) {
 		t.Fatalf("readFixes = %+v, %v, want #10 to blame #8 alone", moved, err)
 	}
+	// A short line a split moved, inside a block it moved whole, blames the
+	// PR that wrote it too (sdlc's fix #838 changed `return star, say + "\n"`,
+	// which #786 moved from main.go to report.go, and blamed #786).
+	kept := "package a\n\nfunc K() string {\n\tsay := \"the moved block keeps its author\"\n\tsay += \"and so does each line in it\"\n\treturn say\n}\n"
+	commit("feat: k (#90)", map[string]string{"k.go": kept})
+	commit("refactor: split k (#91)", map[string]string{"k.go": "package a\n", "l.go": kept})
+	commit("fix: k (#92)", map[string]string{"l.go": strings.Replace(kept, "return say\n", "return say + \".\"\n", 1)})
+	if moved, err := readFixes(t.Context(), []pr{{Number: 92}}); err != nil || len(moved) != 1 || !slices.Equal(moved[0].wrote, []string{"(#90)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #92 to blame #90 alone, not the split #91", moved, err)
+	}
+	// A fix to a part of a line, which a split moved and a later PR only
+	// extended, steps back past that PR and through the split to the PR
+	// that wrote the part (sdlc's fix #845 changed the start of a line #515
+	// had extended with -C20 after #511 moved it, and blamed #511).
+	m := "package a\n\nfunc M() []string {\n\targs := []string{\"blame\", \"--porcelain\", \"-w\"}\n\treturn args\n}\n"
+	commit("feat: m (#93)", map[string]string{"m.go": m})
+	commit("refactor: split m (#94)", map[string]string{"m.go": "package a\n", "n.go": m})
+	m = strings.Replace(m, `"-w"}`, `"-w", "-C20"}`, 1)
+	commit("fix: m (#95)", map[string]string{"n.go": m})
+	commit("fix: m (#96)", map[string]string{"n.go": strings.Replace(m, `"blame"`, `"annotate"`, 1)})
+	if moved, err := readFixes(t.Context(), []pr{{Number: 96}}); err != nil || len(moved) != 1 || !slices.Equal(moved[0].wrote, []string{"(#93)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #96 to blame #93 alone, not #95 nor the split #94", moved, err)
+	}
 	// A field the fix declares, added after a nested call, blames no one; a
 	// flag added to the end of a list, which the fix declares nowhere, blames
 	// the PR that left it out.
@@ -214,6 +237,46 @@ func TestEscapes(t *testing.T) {
 	if m, err := readFixes(t.Context(), []pr{{Number: 26}, {Number: 27}, {Number: 29}, {Number: 31}, {Number: 33}}); err != nil || len(m) != 5 || len(m[0].wrote) != 0 || !slices.Equal(m[1].wrote, []string{"(#26)"}) || !slices.Equal(m[2].wrote, []string{"(#28)"}) || !slices.Equal(m[3].wrote, []string{"(#30)"}) || !slices.Equal(m[4].wrote, []string{"(#32)"}) {
 		t.Fatalf("readFixes = %+v, %v, want #26 to blame no one, #27 to blame #26, #29 to blame #28, #31 to blame #30 and #33 to blame #32", m, err)
 	}
+	// So too a line the fix moves into a function it adds in another file,
+	// even where git keeps that function's copy as an unchanged line
+	// (sdlc's fix #845 moved #816's "for path, hunks := range
+	// changed(diff, unextended(diff))" from reworkbench.go into fixBlame,
+	// which took over readFixes' own copy); a line moved into a function
+	// another file already has still blames (#199), as does a short line
+	// whose like is in another file's new function (#201), and a line whose
+	// like is in a function the fix only changed the signature of (#202).
+	movedGo := func(body string) string {
+		return "package a\n\nfunc E(xs []string) {\n\tbegin(xs)\n" + body + "\tend(xs)\n}\n"
+	}
+	commit("feat: c (#197)", map[string]string{
+		"c.go":     "package a\n\nfunc C(xs []string) {\n\tuse(changedLines(xs, unextended(xs)))\n\tdone(xs)\n}\n",
+		"moved.go": movedGo("\tuse(changedLines(xs, unextended(xs)))\n"),
+	})
+	commit("fix: c (#198)", map[string]string{
+		"c.go":     "package a\n\nfunc C(xs []string) {\n\tshared(xs)\n\tdone(xs)\n}\n",
+		"moved.go": movedGo("\tshared(xs)\n}\n\nfunc shared(xs []string) {\n\tuse(changedLines(xs, unextended(xs)))\n"),
+	})
+	commit("fix: c (#199)", map[string]string{
+		"c.go":     "package a\n\nfunc C(xs []string) {\n\tshared(xs)\n}\n",
+		"moved.go": movedGo("\tshared(xs)\n}\n\nfunc shared(xs []string) {\n\tuse(changedLines(xs, unextended(xs)))\n\tdone(xs)\n"),
+	})
+	if m, err := readFixes(t.Context(), []pr{{Number: 198}, {Number: 199}}); err != nil || len(m) != 2 || len(m[0].wrote) != 0 || !slices.Equal(m[1].wrote, []string{"(#197)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #198 to blame no one and #199 to blame #197", m, err)
+	}
+	commit("feat: g (#200)", map[string]string{
+		"g.go": "package a\n\nfunc G(xs []string) {\n\twork(xs)\n\tdone(xs)\n}\n\nfunc H(xs []string) {\n\tuse(xs)\n}\n",
+		"h.go": "package a\n\nfunc I(xs []string) {\n\tstep(xs)\n}\n",
+	})
+	commit("fix: g (#201)", map[string]string{
+		"g.go": "package a\n\nfunc G(xs []string) {\n\tdone(xs)\n}\n\nfunc H(xs []string) {\n\tuse(xs)\n}\n",
+		"h.go": "package a\n\nfunc I(xs []string) {\n\tstep(xs)\n}\n\nfunc J(xs []string) {\n\twork(xs)\n}\n",
+	})
+	commit("fix: h (#202)", map[string]string{
+		"g.go": "package a\n\nfunc G(xs []string) {\n}\n\nfunc H(xs []string) error {\n\tuse(xs)\n\tdone(xs)\n}\n",
+	})
+	if m, err := readFixes(t.Context(), []pr{{Number: 201}, {Number: 202}}); err != nil || len(m) != 2 || !slices.Equal(m[0].wrote, []string{"(#200)"}) || !slices.Equal(m[1].wrote, []string{"(#200)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #201 and #202 to blame #200", m, err)
+	}
 	// A fix that changes a part of a line its last PRs did not write blames
 	// the PR that wrote that part (sdlc's fix #805 changed s.Minutes <
 	// s.full, which #514 had only extended with + seen, and #442 with why ==
@@ -252,6 +315,16 @@ func TestEscapes(t *testing.T) {
 	commit("fix: w (#47)", map[string]string{"w.go": "package a\n\nfunc W(a []int) bool {\n\tif a == nil || len(a) == 0 {\n\t\treturn false\n\t}\n\treturn !any(a, func(b int) bool {\n\t\treturn has(b) || b > 0 && fresh(b)\n\t})\n}\n\nfunc fresh(b int) bool {\n\treturn b > 1\n}\n"})
 	if got, err := readFixes(t.Context(), []pr{{Number: 46}, {Number: 47}}); err != nil || len(got) != 2 || len(got[0].wrote) != 0 || !slices.Equal(got[1].wrote, []string{"(#45)"}) {
 		t.Fatalf("readFixes = %+v, %v, want #46 to blame no one and #47 to blame #45", got, err)
+	}
+	// So too a condition a fix narrows with "&& x", x a call to a function
+	// it adds (sdlc's fix #843 added "&& !moved(path, old)" to the "})" #817
+	// wrote, and added moved); one narrowed with no new function still
+	// blames (#196).
+	commit("feat: x (#194)", map[string]string{"x.go": "package a\n\nfunc X(a []int) bool {\n\treturn !any(a, func(b int) bool {\n\t\treturn has(b)\n\t})\n}\n"})
+	commit("fix: x (#195)", map[string]string{"x.go": "package a\n\nfunc X(a []int) bool {\n\tstale := func(a []int) bool { return len(a) > 9 }\n\treturn !any(a, func(b int) bool {\n\t\treturn has(b)\n\t}) && !stale(a)\n}\n"})
+	commit("fix: x (#196)", map[string]string{"x.go": "package a\n\nfunc X(a []int) bool {\n\tstale := func(a []int) bool { return len(a) > 9 }\n\treturn !any(a, func(b int) bool {\n\t\treturn has(b)\n\t}) && !stale(a) && len(a) > 0\n}\n"})
+	if got, err := readFixes(t.Context(), []pr{{Number: 195}, {Number: 196}}); err != nil || len(got) != 2 || len(got[0].wrote) != 0 || !slices.Equal(got[1].wrote, []string{"(#195)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #195 to blame no one and #196 to blame #195", got, err)
 	}
 	// A line a fix changes only to carry a new value, a return or an
 	// assignment that gains names the fix declares or zeros, or a function
