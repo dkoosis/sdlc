@@ -154,6 +154,16 @@ func TestEscapes(t *testing.T) {
 	if moved, err := readFixes(t.Context(), []pr{{Number: 10}}); err != nil || len(moved) != 1 || !slices.Equal(moved[0].wrote, []string{"(#8)"}) {
 		t.Fatalf("readFixes = %+v, %v, want #10 to blame #8 alone", moved, err)
 	}
+	// A short line a split moved, inside a block it moved whole, blames the
+	// PR that wrote it too (sdlc's fix #838 changed `return star, say + "\n"`,
+	// which #786 moved from main.go to report.go, and blamed #786).
+	kept := "package a\n\nfunc K() string {\n\tsay := \"the moved block keeps its author\"\n\tsay += \"and so does each line in it\"\n\treturn say\n}\n"
+	commit("feat: k (#90)", map[string]string{"k.go": kept})
+	commit("refactor: split k (#91)", map[string]string{"k.go": "package a\n", "l.go": kept})
+	commit("fix: k (#92)", map[string]string{"l.go": strings.Replace(kept, "return say\n", "return say + \".\"\n", 1)})
+	if moved, err := readFixes(t.Context(), []pr{{Number: 92}}); err != nil || len(moved) != 1 || !slices.Equal(moved[0].wrote, []string{"(#90)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #92 to blame #90 alone, not the split #91", moved, err)
+	}
 	// A field the fix declares, added after a nested call, blames no one; a
 	// flag added to the end of a list, which the fix declares nowhere, blames
 	// the PR that left it out.

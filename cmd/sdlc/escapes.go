@@ -166,9 +166,9 @@ func bugFixes(all, prs []pr, byID map[string]bead) []pr {
 // line it changed in part, the PR that wrote that part (past). Both
 // the diff and the blame ignore whitespace, so a reindent blames no one,
 // and a line the fix only extended blames no one (unextended).
-// The blame follows a line of 20 letters or more that a split moved to
-// another file back to the PR that wrote it; a shorter one blames the
-// split. A PR with no such commit is skipped.
+// The blame follows a line that a split moved to another file, in a block
+// of 20 letters or more counting blamePad lines either side, back to the
+// PR that wrote it. A PR with no such commit is skipped.
 func readFixes(ctx context.Context, prs []pr) ([]fix, error) {
 	if len(prs) == 0 {
 		return nil, nil
@@ -237,15 +237,28 @@ func fixBlame(ctx context.Context, hash, diff string) (map[string][]blameLine, e
 		return out
 	}
 	for path, hunks := range changed(diff, unextended(diff, src)) {
+		// blame -C finds a move only in a block of 20 letters or more of the
+		// lines it is asked about, so each run is blamed with blamePad lines
+		// either side and only its own lines are kept: a short line a split
+		// moved inside a longer block blames the PR that wrote it (sdlc's
+		// fix #838 blamed #786's move of `return star, say + "\n"`).
+		old, _ := command(ctx, "git", "show", hash+"^:"+path) // a file it cannot read is blamed unpadded
+		last := strings.Count(old, "\n")
 		args := []string{"blame", "--line-porcelain", "-w", "-C20"}
+		var asked [][2]int
 		for _, h := range hunks {
-			args = append(args, "-L", fmt.Sprintf("%d,%d", h.start, h.start+h.n-1))
+			lo, hi := min(h.start, h.start+h.n-1), max(h.start, h.start+h.n-1)
+			asked = append(asked, [2]int{lo, hi})
+			args = append(args, "-L", fmt.Sprintf("%d,%d", max(min(lo, 1), lo-blamePad), max(hi, min(last, hi+blamePad))))
 		}
 		blame, err := command(ctx, "git", append(args, hash+"^", "--", path)...)
 		if err != nil {
 			return nil, err
 		}
 		for _, l := range blameLines(blame) {
+			if !slices.ContainsFunc(asked, func(r [2]int) bool { return l.final >= r[0] && l.final <= r[1] }) {
+				continue
+			}
 			if span, ok := spans[path][l.final]; ok {
 				if l, err = past(ctx, hash, path, l, span); err != nil {
 					return nil, err
@@ -256,6 +269,10 @@ func fixBlame(ctx context.Context, hash, diff string) (map[string][]blameLine, e
 	}
 	return out, nil
 }
+
+// blamePad is how many lines either side of a changed run fixBlame blames
+// with it, so blame -C sees the block a split moved it in.
+const blamePad = 5
 
 // mergedAs finds the "(#N)" (m[0]; its number is m[1]) that ends a squash-merge commit's subject.
 var mergedAs = regexp.MustCompile(`\(#(\d+)\)$`)
