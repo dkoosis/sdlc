@@ -226,7 +226,7 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 				reason = "its CI runs again: sdlc merge " + n + " once it finishes"
 			}
 		}
-		if p.State != prMerged && p.State != prClosed && (w == onRunning || w == onUnknown) && !unstuck { // it waits for CI itself, so no caller polls (sdlc-tew5)
+		if p.State != prMerged && p.State != prClosed && (w == onRunning || w == onUnknown) && p.hasCI() && !unstuck { // it waits for CI itself, so no caller polls (sdlc-tew5)
 			left := time.Until(ciEnd)
 			if left <= 0 {
 				if m.Wait == 0 {

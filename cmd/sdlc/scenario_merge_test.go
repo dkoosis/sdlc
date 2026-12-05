@@ -450,6 +450,12 @@ func TestScenarioMergeWaitsForCI(t *testing.T) {
 	if got, err := w.sdlc("", "merge", "7", "--wait", "300ms"); err == nil || !strings.Contains(got, "#7 not merged: its CI still runs after 300ms, the limit --wait set: sdlc merge 7 --wait 1h") || strings.Contains(w.calls(), "pr merge 7") {
 		t.Fatalf("CI running past --wait was not reported as such: %v\n%s", err, got)
 	}
+	// a head with no CI check is not waited on: no CI started, so a longer wait cannot help
+	w.write("gh/pr-view-7", strings.Replace(pull(7, ""), green, `[]`, 1))
+	if got, err := w.sdlc("", "merge", "7"); err == nil || strings.Contains(got, "waiting for it") || strings.Contains(got, "--wait") {
+		t.Fatalf("a PR with no CI was waited on: %v\n%s", err, got)
+	}
+	w.write("gh/pr-view-7", running)
 	view := filepath.Join(w.dir, "gh", "pr-view-7")
 	done := make(chan error, 1)
 	go func() { // CI finishes while merge waits
