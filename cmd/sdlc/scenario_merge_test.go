@@ -453,10 +453,15 @@ func TestScenarioMergeWaitsForCI(t *testing.T) {
 	// a head that shows no check in checksWait is refused then: no CI started, so a longer wait cannot help
 	w.write("gh/pr-view-7", strings.Replace(pull(7, ""), green, `[]`, 1))
 	w.write("gh/pr-view-7.reopened", "")
-	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "#7 not merged: CI is running") || strings.Contains(got, "--wait") {
+	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "#7 not merged: no CI check showed on its head in 100ms, so no CI started") || strings.Contains(got, "--wait") {
 		t.Fatalf("a PR with no CI was not refused once checksWait passed: %v\n%s", err, got)
 	}
 	_ = os.Remove(filepath.Join(w.dir, "gh", "pr-view-7.reopened"))
+	// a --wait that ends before checksWait on a head with no check says no check showed, not that CI runs
+	w.env = append(w.env, "SDLC_CHECKS_WAIT=1h")
+	if got, err := w.sdlc("", "merge", "7", "--wait", "300ms"); err == nil || !strings.Contains(got, "#7 not merged: no CI check showed on its head in 300ms") {
+		t.Fatalf("a short wait on a head with no check said CI runs: %v\n%s", err, got)
+	}
 	// a head pushed just now shows no check at first; its CI then goes green, and merge merges
 	w.write("gh/pr-view-7", strings.Replace(pull(7, ""), green, `[]`, 1))
 	w.write("gh/pr-view-7.next", pull(7, ""))

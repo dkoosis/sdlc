@@ -232,6 +232,9 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 				if m.Wait == 0 {
 					return fmt.Errorf("#%s not merged: %s", n, reason)
 				}
+				if !p.hasCI() {
+					return fmt.Errorf("#%s not merged: no CI check showed on its head in %s: gh pr checks %s", n, limitText(m.Wait), n)
+				}
 				return fmt.Errorf("#%s not merged: its CI still runs after %s, the limit --wait set: sdlc merge %s --wait %s", n, limitText(m.Wait), n, limitText(max(2*m.Wait, time.Hour)))
 			}
 			if !waited {
@@ -244,7 +247,7 @@ func (m Merge) run(ctx context.Context, out io.Writer) error {
 			none := watchChecks(wctx, n)
 			cancel()
 			if none && !p.hasCI() { // no check showed in checksWait: no CI started, and a longer wait cannot help
-				return fmt.Errorf("#%s not merged: %s", n, reason)
+				return fmt.Errorf("#%s not merged: no CI check showed on its head in %s, so no CI started: gh pr checks %s", n, limitText(checksWait), n)
 			}
 			select { // watchChecks ends at once when gh is not read, so the next read waits ciPoll
 			case <-ctx.Done():
