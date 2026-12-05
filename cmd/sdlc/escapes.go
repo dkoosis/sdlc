@@ -525,7 +525,7 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 			if !ok {
 				x, ok = strings.CutPrefix(in, "&&")
 			}
-			ok = ok && strings.Count(a[:s], `"`)%2 == 0 && strings.Count(a[:s], "`")%2 == 0
+			ok = ok && !inLiteral(a[:s])
 			if ok {
 				return slices.ContainsFunc(called.FindAllStringSubmatch(x, -1), func(m []string) bool { return funcs[m[1]] })
 			}
@@ -696,6 +696,22 @@ func split(runs [][]string, old string, is func(old, a string) bool) bool {
 		}
 	}
 	return false
+}
+
+// inLiteral is whether Go code ends inside a string or rune literal.
+func inLiteral(code string) bool {
+	var open byte // the quote that opened the literal it is in, or 0
+	for i := 0; i < len(code); i++ {
+		switch c := code[i]; {
+		case open == 0 && (c == '"' || c == '\'' || c == '`'):
+			open = c
+		case open != 0 && open != '`' && c == '\\':
+			i++
+		case c == open:
+			open = 0
+		}
+	}
+	return open != 0
 }
 
 // newFunc finds the name of a Go function an added line declares, at the
