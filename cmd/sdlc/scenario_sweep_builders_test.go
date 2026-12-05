@@ -246,13 +246,12 @@ func sweepUntilWaiting(t *testing.T, w *world, args ...string) {
 	out, err := cmd.StdoutPipe()
 	must(t, err)
 	must(t, cmd.Start())
-	// a sweep that never says so is killed, which closes its output and
-	// fails the test
-	defer time.AfterFunc(2*time.Minute, func() { _ = cmd.Process.Kill() }).Stop()
+	// no limit of its own: a sweep that ends without the line fails the
+	// test, and one that hangs is go test's -timeout to end
 	var got []string
 	for sc := bufio.NewScanner(out); sc.Scan(); {
 		got = append(got, sc.Text())
-		if strings.HasPrefix(sc.Text(), "no builder slot free on this machine: waiting for one until ") {
+		if strings.HasPrefix(sc.Text(), "next bead: waiting: no builder slot free on this machine until ") {
 			must(t, cmd.Process.Signal(os.Interrupt))
 			_, _ = io.Copy(io.Discard, out)
 			_ = cmd.Wait()
