@@ -249,7 +249,7 @@ func fixBlame(ctx context.Context, hash, diff string) (map[string][]blameLine, e
 		for _, h := range hunks {
 			lo, hi := min(h.start, h.start+h.n-1), max(h.start, h.start+h.n-1)
 			asked = append(asked, [2]int{lo, hi})
-			args = append(args, "-L", fmt.Sprintf("%d,%d", max(min(lo, 1), lo-blamePad), max(hi, min(last, hi+blamePad))))
+			args = append(args, "-L", padded(lo, hi, last))
 		}
 		blame, err := command(ctx, "git", append(args, hash+"^", "--", path)...)
 		if err != nil {
@@ -260,7 +260,7 @@ func fixBlame(ctx context.Context, hash, diff string) (map[string][]blameLine, e
 				continue
 			}
 			if span, ok := spans[path][l.final]; ok {
-				if l, err = past(ctx, hash, path, l, span); err != nil {
+				if l, err = past(ctx, l, span); err != nil {
 					return nil, err
 				}
 			}
@@ -1127,14 +1127,14 @@ func edits(diff string) map[string]map[int]span {
 	return out
 }
 
-// past is who wrote the part of l, a line of path at fix^, that the fix
+// past is who wrote the part of l, a line at a fix's parent, that the fix
 // changed (fixed): l's commit when it wrote any of that part, as SZZ
 // blames; else, when it changed only another part of the line, the
 // commit blame finds past it, and so on back. sdlc's fix #805 changed
 // s.Minutes < s.full in a line #514 had only extended with + seen, and
 // #442 before it with why == atLimit &&; #805 blames neither.
-func past(ctx context.Context, fix, path string, l blameLine, fixed span) (blameLine, error) {
-	text, ignored := l.text, []string{}
+func past(ctx context.Context, l blameLine, fixed span) (blameLine, error) {
+	text := l.text
 	for range 10 {
 		diff, err := command(ctx, "git", "show", "-U0", "-w", "--no-renames", "--format=", l.sha, "--", l.file)
 		if err != nil {
@@ -1161,18 +1161,34 @@ func past(ctx context.Context, fix, path string, l blameLine, fixed span) (blame
 		if fixed.lo >= wrote.hi { // the part fixed sits after the commit's change
 			fixed.lo, fixed.hi = fixed.lo+len(from)-len(p.to), fixed.hi+len(from)-len(p.to)
 		}
-		text, ignored = from, append(ignored, "--ignore-rev", l.sha)
-		args := append([]string{"blame", "--line-porcelain", "-w", "-C20"}, ignored...)
-		blame, err := command(ctx, "git", append(args, "-L", fmt.Sprintf("%d,%d", l.final, l.final), fix+"^", "--", path)...)
+		// blame the line as it stood before l's commit, at that commit's
+		// parent, so -C20 follows a split that moved it there; blame with
+		// --ignore-rev at the fix's parent does not (sdlc's fix #845 stepped
+		// past #515's -C20 and blamed #511's move of the line)
+		text = from
+		prior, err := command(ctx, "git", "show", l.sha+"^:"+p.path)
 		if err != nil {
 			return l, err
 		}
-		ls := blameLines(blame)
-		if len(ls) != 1 || slices.Contains(ignored, ls[0].sha) {
+		blame, err := command(ctx, "git", "blame", "--line-porcelain", "-w", "-C20",
+			"-L", padded(p.old, p.old, strings.Count(prior, "\n")), l.sha+"^", "--", p.path)
+		if err != nil {
+			return l, err
+		}
+		i := slices.IndexFunc(blameLines(blame), func(b blameLine) bool { return b.final == p.old })
+		if i < 0 {
 			return l, nil
 		}
-		ls[0].final = l.final
-		l = ls[0]
+		next := blameLines(blame)[i]
+		next.final = l.final
+		l = next
 	}
 	return l, nil
+}
+
+// padded is the -L range of lines lo to hi with blamePad lines either
+// side, clamped to a file of last lines, so blame -C sees the block a
+// split moved them in.
+func padded(lo, hi, last int) string {
+	return fmt.Sprintf("%d,%d", max(min(lo, 1), lo-blamePad), max(hi, min(last, hi+blamePad)))
 }
