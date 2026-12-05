@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -92,7 +93,8 @@ func TestStray(t *testing.T) {
 	for onPath, want := range map[string]string{
 		"/usr/local/bin/sdlc": "a stray sdlc at /usr/local/bin/sdlc runs in place of the plugin's and goes stale: delete it",
 		home + "/.claude/plugins/cache/sdlc/sdlc/ed9671c/bin/sdlc": "",
-		"": "",
+		home + "/.local/bin/sdlc":                                  "", // the launcher
+		"":                                                         "",
 	} {
 		if got := stray(exe, onPath, home); got != want {
 			t.Errorf("%q: got %q, want %q", onPath, got, want)
@@ -100,6 +102,59 @@ func TestStray(t *testing.T) {
 	}
 	if got := stray(home+"/Projects/dk/sdlc/.bin/sdlc", "/usr/local/bin/sdlc", home); got != "" {
 		t.Errorf("a checkout: got %q", got)
+	}
+}
+
+// A session whose plugin copy Claude Code deleted still runs sdlc: the
+// hook's launcher runs the copy installed now, skipping orphaned ones, and
+// with none says how to install it (sdlc-xduf).
+func TestLauncher(t *testing.T) {
+	home := t.TempDir()
+	cache := filepath.Join(home, ".claude", "plugins", "cache", "sdlc", "sdlc")
+	copyAt := func(name, say string, orphaned bool) {
+		bin := filepath.Join(cache, name, "bin", "sdlc")
+		if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(bin, []byte("#!/bin/sh\necho "+say+" \"$@\"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if orphaned {
+			if err := os.WriteFile(filepath.Join(cache, name, ".orphaned_at"), []byte("1"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := launcher("/Users/dk/Projects/dk/sdlc/.bin/sdlc", home); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(launcherPath(home)); err == nil {
+		t.Fatal("a checkout wrote a launcher")
+	}
+	copyAt("old", "old", false)
+	if err := launcher(filepath.Join(cache, "old", ".bin", "sdlc"), home); err != nil {
+		t.Fatal(err)
+	}
+	copyAt("old", "old", true) // an update orphans it, then deletes it
+	copyAt("new", "new", false)
+	if err := os.RemoveAll(filepath.Join(cache, "old")); err != nil {
+		t.Fatal(err)
+	}
+	copyAt("older", "older", true)
+	sdlc := exec.Command(launcherPath(home), "wrap")
+	if out, err := sdlc.CombinedOutput(); err != nil || string(out) != "new wrap\n" {
+		t.Errorf("with a newer copy installed: %q, %v; want the new copy's", out, err)
+	}
+	for _, d := range []string{"new", "older"} {
+		if err := os.RemoveAll(filepath.Join(cache, d)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sdlc = exec.Command(launcherPath(home), "wrap")
+	out, err := sdlc.CombinedOutput()
+	want := "sdlc is not installed on this Mac: run claude plugin install sdlc@sdlc, then restart Claude Code\n"
+	if code := sdlc.ProcessState.ExitCode(); string(out) != want || code != 127 {
+		t.Errorf("with no copy: %q, exit %d, %v; want %q, exit 127", out, code, err, want)
 	}
 }
 

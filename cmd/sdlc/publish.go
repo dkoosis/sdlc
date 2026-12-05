@@ -314,13 +314,63 @@ func selfHandOff(args []string) {
 
 // stray says that the sdlc on PATH, onPath, is a copy apart from the
 // plugin, which shadows the plugin's and goes stale, or is "". exe runs
-// from the plugin cache under home; a run from a checkout is never shadowed.
+// from the plugin cache under home; a run from a checkout is never shadowed,
+// and the launcher runs the plugin's copy.
 func stray(exe, onPath, home string) string {
 	cache := filepath.Join(home, ".claude", "plugins", "cache") + string(filepath.Separator)
-	if !strings.HasPrefix(exe, cache) || onPath == "" || strings.HasPrefix(onPath, cache) {
+	if !strings.HasPrefix(exe, cache) || onPath == "" || strings.HasPrefix(onPath, cache) || onPath == launcherPath(home) {
 		return ""
 	}
 	return "a stray sdlc at " + onPath + " runs in place of the plugin's and goes stale: delete it"
+}
+
+// launcherScript runs the copy of the plugin under cache installed now:
+// the newest one Claude Code has not marked orphaned. Its words name plugin,
+// as plugin@market, for the install command when there is none.
+const launcherScript = `#!/bin/sh
+# sdlc's launcher, which the sdlc plugin's session hook writes. Claude Code
+# deletes a plugin's old copy while sessions still have its bin/ on PATH, so
+# this runs the copy installed now, whichever session calls it.
+cache=%q
+for d in $(ls -t "$cache" 2>/dev/null); do
+	if [ ! -e "$cache/$d/.orphaned_at" ] && [ -x "$cache/$d/bin/sdlc" ]; then
+		exec "$cache/$d/bin/sdlc" "$@"
+	fi
+done
+echo "sdlc is not installed on this Mac: run claude plugin install %s, then restart Claude Code" >&2
+exit 127
+`
+
+// launcherPath is where launcher writes: ~/.local/bin, which dk's PATH
+// names before the plugin's bin/.
+func launcherPath(home string) string {
+	return filepath.Join(home, ".local", "bin", "sdlc")
+}
+
+// launcher writes the launcher (launcherScript) for the plugin copy exe
+// runs from, under home's plugin cache, unless it is there already; an exe
+// run from a checkout writes none. A session whose copy Claude Code deleted
+// still finds sdlc through it (sdlc-xduf).
+func launcher(exe, home string) error {
+	cache := filepath.Join(home, ".claude", "plugins", "cache") + string(filepath.Separator)
+	rel, ok := strings.CutPrefix(exe, cache)
+	parts := strings.Split(rel, string(filepath.Separator))
+	if !ok || len(parts) < 3 {
+		return nil
+	}
+	script := fmt.Sprintf(launcherScript, filepath.Join(cache, parts[0], parts[1]), parts[1]+"@"+parts[0])
+	path := launcherPath(home)
+	if old, err := os.ReadFile(path); err == nil && string(old) == script {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	tmp := path + ".new"
+	if err := os.WriteFile(tmp, []byte(script), 0o755); err != nil { //nolint:gosec // a launcher must be executable
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 // selfOutdated is outdated for the running sdlc.
