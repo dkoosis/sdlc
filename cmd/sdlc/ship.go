@@ -18,7 +18,9 @@ import (
 
 // Ship pushes the branch and opens its PR from its bead (SPEC.md, R15).
 // Run again on a branch whose PR is open, it pushes and, given a body,
-// checks it and replaces the PR's; given none, it replaces the body's
+// checks it and replaces the PR's, first dropping the Pre-push review
+// section and Closes lines it wrote, so the PR's own body may be given back
+// (sdlc-ofbz); given none, it replaces the body's
 // Pre-push review section. It pushes nothing while make check fails
 // or a test a ticked clause names fails (clauseTests), or passes on
 // origin/main though the branch adds or changes it (redFirst), or a line it
@@ -91,6 +93,10 @@ func (s Ship) run(ctx context.Context, in io.Reader, out io.Writer) (err error) 
 		return fmt.Errorf("read the PR body from stdin: %w", err)
 	}
 	fresh := len(open) == 0 || strings.TrimSpace(string(text)) != "" // the session wrote the body
+	// the PR's own body, piped back, holds what ship wrote
+	if fresh && len(open) > 0 {
+		text = []byte(withoutShipped(string(text), closes))
+	}
 	if fresh {
 		err = checkBody(string(text), closes)
 	}
@@ -254,6 +260,26 @@ func withSection(body, section string) string {
 		rest = after[i+1:]
 	}
 	return before + head + section + rest
+}
+
+// withoutShipped is a body a re-run is given without what ship wrote into it
+// earlier: its Pre-push review section, up to the blank line that ends it,
+// and the Closes line of each bead it closes, which ship writes again.
+func withoutShipped(text string, closes []bead) string {
+	if before, after, ok := strings.Cut("\n"+text, "\n## Pre-push review\n"); ok {
+		after = strings.TrimLeft(after, "\n")
+		rest := "" // what follows the section
+		if i := strings.Index(after, "\n\n"); i >= 0 {
+			rest = after[i:]
+		}
+		text = before + rest
+	}
+	return closesLine.ReplaceAllStringFunc(text, func(l string) string {
+		if slices.ContainsFunc(closes, func(b bead) bool { return closesLine.FindStringSubmatch(l)[1] == b.ID }) {
+			return ""
+		}
+		return l
+	})
 }
 
 // bumpPlugins readies each plugin the branch changes, in the checkout at

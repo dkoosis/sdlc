@@ -850,6 +850,19 @@ func TestScenarioShipUpdatesPrePushOnEmptyStdin(t *testing.T) {
 	if want == string(body) || !strings.Contains(stamp.ReplaceAllString(w.calls(), ".second"), "pr edit 9 --body "+want) {
 		t.Errorf("the PR's section does not show the second read's total; want the body\n%s\ncalls:\n%s", want, w.calls())
 	}
+	// the PR's own body, as gh gives it, piped back with an edit: ship drops
+	// the section and Closes line it wrote and writes them once (sdlc-ofbz)
+	readAnswers(w, 0.30, `{"findings":0}`)
+	edited := strings.Replace(string(body), "Meets R1.", "Meets R2.", 1)
+	got, err := w.sdlc(edited, "ship", "--closes", bead, "--title", "feat: ship gates the push")
+	if err != nil {
+		t.Fatalf("ship refused the body it wrote earlier: %v\n%s", err, got)
+	}
+	calls := w.calls()
+	last := calls[strings.LastIndex(calls, "pr edit 9 --body "):]
+	if !strings.Contains(last, "Meets R2.") || strings.Count(last, "## Pre-push review") != 1 || strings.Count(last, "Closes: "+bead) != 1 {
+		t.Errorf("want the edited body with one section and one Closes line; got\n%s", last)
+	}
 }
 
 // Before the push, ship runs each test a ticked clause names, without
