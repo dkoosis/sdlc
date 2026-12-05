@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -227,13 +229,38 @@ func TestScenarioSweepNoSlot(t *testing.T) {
 	w.epics(nil, 1)
 	w.script("claude", noPlugins+`touch "$WORLD/built"`)
 	holdSlots(t, w, machineBuilders)
-	got, err := w.sdlc("", "sweep", "-t", "2s")
-	if err != nil || !strings.HasSuffix(got, "no bead built: all 5 builder slots on this machine are held, by other sweeps or sdlc health") {
-		t.Fatalf("got %v\n%s", err, got)
-	}
+	sweepUntilWaiting(t, w, "sweep")
 	if _, err := os.Stat(w.dir + "/built"); err == nil {
 		t.Error("a builder ran with no slot free")
 	}
+}
+
+// sweepUntilWaiting runs a sweep of args with an hour's limit until it says
+// it waits for a builder slot, then stops it: the line comes once the sweep
+// reaches its slot check, however long a loaded machine takes to get there,
+// where a short limit would end first and say only "time's up".
+func sweepUntilWaiting(t *testing.T, w *world, args ...string) {
+	t.Helper()
+	cmd := exec.Command(sdlcBin, append(args, "-t", "1h")...)
+	cmd.Dir, cmd.Env = w.work, w.env
+	out, err := cmd.StdoutPipe()
+	must(t, err)
+	must(t, cmd.Start())
+	// a sweep that never says so is killed, which closes its output and
+	// fails the test
+	defer time.AfterFunc(2*time.Minute, func() { _ = cmd.Process.Kill() }).Stop()
+	var got []string
+	for sc := bufio.NewScanner(out); sc.Scan(); {
+		got = append(got, sc.Text())
+		if strings.HasPrefix(sc.Text(), "no builder slot free on this machine: waiting for one until ") {
+			must(t, cmd.Process.Signal(os.Interrupt))
+			_, _ = io.Copy(io.Discard, out)
+			_ = cmd.Wait()
+			return
+		}
+	}
+	_ = cmd.Wait()
+	t.Fatalf("the sweep did not say it waits for a slot:\n%s", strings.Join(got, "\n"))
 }
 
 // A sweep with no builder of its own waits for a slot another sweep holds,
@@ -298,10 +325,7 @@ func TestScenarioSweepNoSlotTriage(t *testing.T) {
 	w.bd("comments", "add", id, "stopped at the time limit, 2 of 2: it changed nothing.")
 	w.script("claude", noPlugins+`touch "$WORLD/built"`)
 	holdSlots(t, w, machineBuilders)
-	got, err := w.sdlc("", "sweep", id, "-t", "2s")
-	if err != nil || !strings.HasSuffix(got, "no bead built: all 5 builder slots on this machine are held, by other sweeps or sdlc health") {
-		t.Fatalf("got %v\n%s", err, got)
-	}
+	sweepUntilWaiting(t, w, "sweep", id)
 	if _, err := os.Stat(w.dir + "/built"); err == nil {
 		t.Error("a triage run started with no slot free")
 	}
