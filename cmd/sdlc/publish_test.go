@@ -110,7 +110,7 @@ func TestStray(t *testing.T) {
 // folder changed last, and with none there says how to install it
 // (sdlc-xduf).
 func TestLauncher(t *testing.T) {
-	home := t.TempDir()
+	home := filepath.Join(t.TempDir(), "J Doe")
 	plugins := filepath.Join(home, ".claude", "plugins")
 	cache := filepath.Join(plugins, "cache", "sdlc", "sdlc")
 	copyAt := func(name string) {

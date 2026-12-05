@@ -333,6 +333,9 @@ const launcherScript = `#!/bin/sh
 # deletes a plugin's old copy while sessions still have its bin/ on PATH, so
 # this runs the copy installed now, whichever session calls it.
 cache=%q
+set -f
+IFS='
+'
 for d in $(grep -o '"installPath": *"[^"]*"' %q 2>/dev/null | sed 's/.*"\([^"]*\)"$/\1/'); do
 	case "$d" in "$cache"/*) [ -x "$d/bin/sdlc" ] && exec "$d/bin/sdlc" "$@" ;; esac
 done
@@ -366,11 +369,22 @@ func launcher(exe, home string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	tmp := path + ".new"
-	if err := os.WriteFile(tmp, []byte(script), 0o755); err != nil { //nolint:gosec // a launcher must be executable
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".sdlc-*") // one each, as parallel sessions' hooks write at once
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if _, err := tmp.WriteString(script); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp.Name(), 0o755); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // selfOutdated is outdated for the running sdlc.
