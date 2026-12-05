@@ -932,17 +932,21 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 	prs, rerr := elsewherePRs(ctx)
 	if rerr != nil { // none to merge; a later pass or sweep reads them again
 		stuck = append(stuck, rerr.Error())
+		if err := write(out, rerr.Error()+"\n"); err != nil {
+			return false, stuck, err
+		}
 	}
-	// a PR merged here closes a bead this repo holds: the search matches
-	// words, not ids; a sweep of one id merges only its own beads' (R50)
+	// a PR merged here closes an open bead this repo holds: the search
+	// matches words, not ids; a sweep of one id merges only its own
+	// beads' (R50)
 	all, in, err := scope(ctx, s.ID)
 	if err != nil {
 		return false, nil, err
 	}
-	if s.ID == "" {
-		in = map[string]bool{}
-		for k := range all {
-			in[all[k].ID] = true
+	open := map[string]bool{}
+	for k := range all {
+		if b := &all[k]; b.Status != statusClosed && (s.ID == "" || in[b.ID]) {
+			open[b.ID] = true
 		}
 	}
 	self, err := os.Executable()
@@ -951,7 +955,7 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 	}
 	for i := range prs {
 		p := &prs[i]
-		if !slices.ContainsFunc(closes(p.Body), func(id string) bool { return in[id] }) {
+		if !slices.ContainsFunc(closes(p.Body), func(id string) bool { return open[id] }) {
 			continue
 		}
 		head := p.ref() + " " + p.Title + ": "
@@ -964,6 +968,9 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 		if dir == "" {
 			seen[key] = "not merged: no checkout of its repo beside this one"
 			stuck = append(stuck, head+seen[key])
+			if err := write(out, head+seen[key]+"\n"); err != nil {
+				return landed, stuck, err
+			}
 			continue
 		}
 		if limit := s.ciLimit(); limit > 0 {

@@ -34,6 +34,8 @@ func TestScenarioBeadPRInAnotherRepo(t *testing.T) {
 	w.script("claude", noPlugins+"touch \"$WORLD/built\"\n")
 	if got, _ := w.sdlc("", "sweep"); !strings.HasSuffix(got, "no bead left to build") || exists(w.dir+"/built") {
 		t.Errorf("the next sweep built a bead whose PR is open in another repo:\n%s", got)
+	} else if !strings.Contains(got, "plugins#12 fix: x: not merged: no checkout of its repo beside this one\n") {
+		t.Errorf("the sweep does not say why it left the PR in another repo:\n%s", got)
 	}
 	if got, err := w.start(); err != nil || !strings.Contains(got, "1 in review · 0 to build") || !strings.Contains(strings.Join(strings.Fields(got), " "), "wait for plugins#12: fix: x") { // the ▶ line wraps under its facts
 		t.Errorf("the banner would build a bead whose PR is open in another repo: %v\n%s", err, got)
