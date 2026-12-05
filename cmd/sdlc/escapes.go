@@ -347,8 +347,10 @@ func blamable(path, line string) bool {
 // read as one line, keep whole but for "|| x" inserted, where x calls a
 // function the fix adds (widened): the old condition holds where it did,
 // and the new case exists only because the fix added it (sdlc's fix #817
-// added "|| ... listed(old, a)" to the return #816 wrote). A condition
-// widened with no new function, as a missed case is, still blames. So too
+// added "|| ... listed(old, a)" to the return #816 wrote), or narrowed by
+// "&& x" so (sdlc's fix #843 added "&& !moved(path, old)" to the "})" #817
+// wrote). A condition changed with no new function, as a missed case is,
+// still blames. So too
 // a Go line the fix changes into one new line only to carry a new value
 // (carried): a return, or an assignment from a call, that keeps its items in order and
 // gains only zeros or names the fix declares, or a function line that
@@ -470,8 +472,8 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 		}
 		return false
 	}
-	// widened is whether a keeps old whole but for "|| x" inserted, where
-	// x calls a function the fix adds.
+	// widened is whether a keeps old whole but for "|| x" or "&& x"
+	// inserted, where x calls a function the fix adds.
 	widened := func(old, a string) bool {
 		if a == "" || a[0] != old[0] {
 			return false
@@ -487,7 +489,11 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 		if p+q != len(old) || len(a) <= len(old) {
 			return false
 		}
-		x, ok := strings.CutPrefix(strings.TrimSpace(a[p:len(a)-q]), "||")
+		in := strings.TrimSpace(a[p : len(a)-q])
+		x, ok := strings.CutPrefix(in, "||")
+		if !ok {
+			x, ok = strings.CutPrefix(in, "&&")
+		}
 		return ok && slices.ContainsFunc(called.FindAllStringSubmatch(x, -1), func(m []string) bool { return funcs[m[1]] })
 	}
 	// moved is whether old, a Go line of path, is one a line in a new

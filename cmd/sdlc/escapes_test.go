@@ -263,6 +263,16 @@ func TestEscapes(t *testing.T) {
 	if got, err := readFixes(t.Context(), []pr{{Number: 46}, {Number: 47}}); err != nil || len(got) != 2 || len(got[0].wrote) != 0 || !slices.Equal(got[1].wrote, []string{"(#45)"}) {
 		t.Fatalf("readFixes = %+v, %v, want #46 to blame no one and #47 to blame #45", got, err)
 	}
+	// So too a condition a fix narrows with "&& x", x a call to a function
+	// it adds (sdlc's fix #843 added "&& !moved(path, old)" to the "})" #817
+	// wrote, and added moved); one narrowed with no new function still
+	// blames (#196).
+	commit("feat: x (#194)", map[string]string{"x.go": "package a\n\nfunc X(a []int) bool {\n\treturn !any(a, func(b int) bool {\n\t\treturn has(b)\n\t})\n}\n"})
+	commit("fix: x (#195)", map[string]string{"x.go": "package a\n\nfunc X(a []int) bool {\n\tstale := func(a []int) bool { return len(a) > 9 }\n\treturn !any(a, func(b int) bool {\n\t\treturn has(b)\n\t}) && !stale(a)\n}\n"})
+	commit("fix: x (#196)", map[string]string{"x.go": "package a\n\nfunc X(a []int) bool {\n\tstale := func(a []int) bool { return len(a) > 9 }\n\treturn !any(a, func(b int) bool {\n\t\treturn has(b)\n\t}) && !stale(a) && len(a) > 0\n}\n"})
+	if got, err := readFixes(t.Context(), []pr{{Number: 195}, {Number: 196}}); err != nil || len(got) != 2 || len(got[0].wrote) != 0 || !slices.Equal(got[1].wrote, []string{"(#195)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #195 to blame no one and #196 to blame #195", got, err)
+	}
 	// A line a fix changes only to carry a new value, a return or an
 	// assignment that gains names the fix declares or zeros, or a function
 	// that gains a result, blames no one (sdlc's fix #834 carried a running
