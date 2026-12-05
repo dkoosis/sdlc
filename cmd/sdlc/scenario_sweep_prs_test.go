@@ -1266,6 +1266,58 @@ func TestScenarioSweepRerunsStalledRun(t *testing.T) {
 	}
 }
 
+// A PR whose CI finishes after the sweep's time is up merges in that sweep:
+// a timed sweep whose builder ships as time runs out waits for its CI, up to
+// --replay, before it prints time's up, and so does a sweep of -t 0
+// (sdlc-btnl).
+func TestScenarioSweepMergesAfterTimeIsUp(t *testing.T) {
+	for name, args := range map[string][]string{
+		"time runs out while it builds": {"sweep", "-t", "5s"},
+		"a sweep of -t 0":               {"sweep", "-t", "0"},
+		"its checks not yet posted":     {"sweep", "-t", "5s", "--builders", "1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			_, bead := w.epic()
+			w.write("gh/pr-list-open", `[]`)
+			w.write("gh/pr-list-built", `[{"number":8,"isDraft":false,"headRefName":"`+bead+`-it"}]`)
+			running := func(branch string) (green, run string) {
+				green = strings.Replace(pull(8, ""), `"feat"`, `"`+branch+`"`, 1)
+				return green, strings.Replace(green, `{"status":"COMPLETED","conclusion":"SUCCESS"}`, `{"name":"check","status":"IN_PROGRESS","startedAt":"`+time.Now().UTC().Format(time.RFC3339)+`"}`, 1)
+			}
+			green, built := running(bead + "-it")
+			if len(args) > 3 { // GitHub shows no check on the head it pushed
+				built = strings.Replace(green, `[{"status":"COMPLETED","conclusion":"SUCCESS"}]`, `[]`, 1)
+			}
+			want := "#8 feat: x: waiting for its CI, limit 1h0m0s\n#8 feat: x: merged\ntime's up"
+			if args[2] == "0" { // shipped by an earlier sweep, its CI still running
+				w.branch()
+				w.write("gh/pr-list-open", `[{"number":8,"isDraft":false}]`)
+				green, built = running("feat")
+				w.write("gh/pr-view-8", built)
+				want = "#8 feat: x: waiting for its CI, limit 1h0m0s\n#8 feat: x: merged\n"
+			}
+			w.write("gh/pr-view-green", green)
+			w.write("gh/pr-view-built", built)
+			// the builder ships as the sweep's time runs out
+			w.script("claude", noPlugins+`sleep 5
+git switch -q -c `+bead+`-it
+git commit -q --allow-empty -m built
+git push -q -u origin `+bead+`-it
+cd "$WORLD/gh" && cp pr-list-built pr-list-open && cp pr-view-built pr-view-8
+`)
+			// CI finishes once watched, after the time limit
+			w.script("gh", `case "$*" in "pr checks 8 --json name,bucket") cp "$WORLD/gh/pr-view-green" "$WORLD/gh/pr-view-8"; echo '[{"name":"check","bucket":"pass"}]'; exit 0;;
+"pr merge 8"*) echo '[]' > "$WORLD/gh/pr-list-open";; esac
+`+fakes["gh"])
+			got, err := w.sdlc("", args...)
+			if err != nil || !strings.Contains(got+"\n", want) || !strings.Contains(w.calls(), "pr merge 8") {
+				t.Fatalf("want #8 merged once its CI passed after the time limit; got %v\n%s\nwant\n%s", err, got, want)
+			}
+		})
+	}
+}
+
 // A sweep of -t 0 merged nothing whose CI still ran: it said 'waiting: CI is
 // running' and exited, so Claude watched each PR's checks and swept again
 // (sdlc-5rqp). It now gives every other PR its step first, then waits, up to

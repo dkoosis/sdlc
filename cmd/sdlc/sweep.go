@@ -56,7 +56,7 @@ type Sweep struct {
 	// Replay is a replay's own limit: it runs after its builder, so a
 	// measurement of ~40 minutes neither shares nor lengthens the build's
 	// (sdlc-e5w7; dk declined an hour for the build).
-	Replay  time.Duration `default:"60m" help:"The longest the replay a bead names may run before its PR merges, and the longest the sweep waits for a PR's CI that holds back the last bead."`
+	Replay  time.Duration `default:"60m" help:"The longest the replay a bead names may run before its PR merges, and the longest the sweep waits for a PR's CI that holds back the last bead, or, once its time is up or in a sweep of -t 0, for each PR's running CI."`
 	Builder string        `default:"opus" enum:"opus,fable,sonnet,haiku" help:"The model Claude Code builds on: opus by default, good enough for everyday coding at less than fable; fable for tougher work; sonnet or haiku for less."`
 	// Builders is how many build at once in this repo; the machine runs at
 	// most machineBuilders in all.
@@ -72,6 +72,10 @@ type Sweep struct {
 	vault    string    // where the project's terms are read (--vault)
 	end      time.Time // when it stops starting beads
 	full     float64   // the longest this sweep can give a builder; build gives less near end
+	// lateWaits is the heads whose CI the sweep waited for once its time
+	// was up, so none is waited for twice
+	lateWaits map[string]bool
+	shipped   map[int]bool // the PRs this sweep's builders shipped
 }
 
 func (s Sweep) run(ctx context.Context, out io.Writer) error {
@@ -96,6 +100,7 @@ func (s Sweep) run(ctx context.Context, out io.Writer) error {
 	s.status = newProgress(ctx)
 	s.status.ledger = s.Spent
 	s.end, s.full = time.Now().Add(s.T), min(s.Minutes, max(s.T, s.Least).Minutes())
+	s.lateWaits, s.shipped = map[string]bool{}, map[int]bool{}
 	rounds := s.status.Rounds
 	var only map[int]bool // every PR, for a sweep with no id
 	if s.ID != "" {
@@ -341,7 +346,10 @@ func (s Sweep) awaitSlot(ctx context.Context) (*os.File, error) {
 // have ended.
 func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) error {
 	out = &syncWriter{w: out} // builders narrate side by side
-	tried, shipped, waited := s.status.Tried, map[int]bool{}, map[string]string{}
+	tried, shipped, waited := s.status.Tried, s.shipped, map[string]string{}
+	if shipped == nil {
+		shipped = map[int]bool{}
+	}
 	s.status.ends(s.end)
 	most := max(s.Builders, 1)
 	if s.ID != "" {
@@ -421,6 +429,26 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		default:
 			fail(err)
 		}
+	}
+	// timesUp has the PRs it shipped wait for their CI, up to --replay, and
+	// merge, then ends the sweep (sdlc-btnl), with why, if any, the PRs
+	// and beads it read were left
+	timesUp := func(why string) error {
+		open := map[int]bool{}
+		for n := range shipped {
+			if rounds[n] < fixRounds {
+				open[n] = true
+			}
+		}
+		if len(open) > 0 {
+			if err := s.sweepPRs(ctx, out, open, rounds); err != nil {
+				return err
+			}
+		}
+		if why != "" {
+			return s.stop(out, "", "time's up: "+why)
+		}
+		return s.stop(out, "", "time's up")
 	}
 	waitedRun := 0                                              // the newer run on main the sweep said it waits for
 	for rest := time.Until(s.end); ; rest = time.Until(s.end) { // the PR pass used some
@@ -534,8 +562,15 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 				}
 				s.status.done(d)
 			}
+			why := ""
 			if s.ID != "" && len(stuck) > 0 {
-				return s.stop(out, "", "no bead left to build: "+strings.Join(stuck, "; "))
+				why = strings.Join(stuck, "; ")
+			}
+			if s.late() { // its time ran out while it read them
+				return timesUp(why)
+			}
+			if why != "" {
+				return s.stop(out, "", "no bead left to build: "+why)
 			}
 			return s.stop(out, "", "no bead left to build")
 		}
@@ -627,9 +662,15 @@ func (s Sweep) build(ctx context.Context, out io.Writer, rounds map[int]int) err
 		return halt()
 	}
 	if s.T > 0 {
-		return s.stop(out, "", "time's up")
+		return timesUp("")
 	}
 	return nil
+}
+
+// late says a timed sweep's time is up: no later pass will see to a PR. A
+// sweep of -t 0 waits for its PRs' CI in sweepPRs instead (sdlc-5rqp).
+func (s Sweep) late() bool {
+	return s.T > 0 && !time.Now().Before(s.end)
 }
 
 // unclaim gives b back, open and unassigned, while this sweep still holds
@@ -1187,7 +1228,8 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		return head + why, item{Kind: "pr", ID: n, Title: p.Title, Outcome: outcome, Why: why, PR: p.Number}
 	}
 	do, b, why := sweepStep(p, threads, bench)
-	if w, _, _ := waitsOn(p, threads, bench); mayUnstick(w) { // a stalled run is rerun once, as sdlc merge does
+	w, _, _ := waitsOn(p, threads, bench)
+	if mayUnstick(w) { // a stalled run is rerun once, as sdlc merge does
 		switch line, blocked, err := unstick(ctx, p); {
 		case err != nil:
 			return said("failed", err.Error())
@@ -1196,6 +1238,24 @@ func (s Sweep) sweepPR(ctx context.Context, out io.Writer, n string, bench map[s
 		case line != "":
 			return said("waiting", line)
 		}
+	}
+	// once a timed sweep's time is up, no later pass would see to a PR
+	// whose CI runs: it waits for that CI here, up to --replay and
+	// once for each head, so the PR merges in this sweep (sdlc-btnl). A PR
+	// it shipped is waited for though no check has posted yet; another
+	// with no check goes the stuck-CI way below.
+	if (w == onRunning || w == onUnknown) && (p.hasCI() || s.shipped[p.Number]) && s.late() && s.lateWaits != nil && !s.lateWaits[p.Head+"#"+n] {
+		s.lateWaits[p.Head+"#"+n] = true
+		if err := write(out, head+"waiting for its CI, limit "+limitText(s.Replay)+"\n"); err != nil {
+			return said("failed", err.Error())
+		}
+		wctx, cancel := context.WithTimeout(ctx, s.Replay)
+		watchChecks(wctx, n)
+		cancel()
+		if p, threads, err = readPR(ctx, n); err != nil {
+			return said("failed", "not read: "+err.Error())
+		}
+		do, b, why = sweepStep(p, threads, bench)
 	}
 	restarted := false
 	stuck := func() {

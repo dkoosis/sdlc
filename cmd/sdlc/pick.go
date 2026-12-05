@@ -320,11 +320,12 @@ func pickBead(st state, ready []bead, prs []pr, tried map[string]bool, all []bea
 			busy[e.ID] = busyBy{id: e.ID, why: "being checked"}
 		}
 	}
-	// a bead this sweep is building holds its epic until the sweep hears
-	// its builder end, though the builder gave it back to bd before then
-	for id := range st.building {
-		if e, ok := epic[id]; ok {
-			if _, held := busy[e]; !held {
+	// a bead this sweep builds holds its epic until the sweep has taken in
+	// its end: its builder gives it back, open, before then (runOne), and a
+	// sibling started in that gap would build beside it (sdlc-4nv3)
+	for _, id := range slices.Sorted(maps.Keys(st.building)) {
+		if e := epic[id]; e != "" {
+			if _, ok := busy[e]; !ok {
 				busy[e] = busyBy{id: id, why: "being built"}
 			}
 		}

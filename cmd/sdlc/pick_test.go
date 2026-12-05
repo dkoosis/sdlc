@@ -132,28 +132,32 @@ func TestPickBeadEpicHeldBy(t *testing.T) {
 
 // A sweep builds one bead per epic at a time: while a bead of an epic is
 // in progress or in an open PR, its other ready beads wait, and a ready
-// bead from another epic is built (sdlc-i5kk.2).
+// bead from another epic is built (sdlc-i5kk.2). A bead this sweep is still
+// building holds its epic though its builder already gave it back, open
+// (sdlc-4nv3).
 func TestPickBeadOnePerEpic(t *testing.T) {
 	e1, e2, f1 := bead{ID: "e.1", Parent: "e", Status: "open"}, bead{ID: "e.2", Parent: "e", Status: "open"}, bead{ID: "f.1", Parent: "f", Status: "open"}
 	for _, c := range []struct {
-		busy bead
-		prs  []pr
-		why  string
-		pr   int // the PR awaitPRs waits on, in this repo alone
+		busy     bead
+		prs      []pr
+		why      string
+		pr       int // the PR awaitPRs waits on, in this repo alone
+		building map[string]bool
 	}{
-		{bead{ID: "e.3", Parent: "e", Status: "in_progress"}, nil, "its epic has e.3 in progress", 0},
-		{bead{ID: "e.3", Parent: "e", Status: "open"}, []pr{{Number: 9, Title: "e.3 done"}}, "its epic has e.3 in PR #9", 9},
-		{bead{ID: "e.3", Parent: "e", Status: "open"}, []pr{{Number: 9, Title: "e.3 done", URL: "https://github.com/o/other/pull/9", Elsewhere: true}}, "its epic has e.3 in PR other#9", 0},
-		{bead{ID: "e.4.1", Parent: "e.4", Status: "in_progress"}, nil, "its epic has e.4.1 in progress", 0},
+		{bead{ID: "e.3", Parent: "e", Status: "in_progress"}, nil, "its epic has e.3 in progress", 0, nil},
+		{bead{ID: "e.3", Parent: "e", Status: "open"}, []pr{{Number: 9, Title: "e.3 done"}}, "its epic has e.3 in PR #9", 9, nil},
+		{bead{ID: "e.3", Parent: "e", Status: "open"}, []pr{{Number: 9, Title: "e.3 done", URL: "https://github.com/o/other/pull/9", Elsewhere: true}}, "its epic has e.3 in PR other#9", 0, nil},
+		{bead{ID: "e.4.1", Parent: "e.4", Status: "in_progress"}, nil, "its epic has e.4.1 in progress", 0, nil},
+		{bead{ID: "e.3", Parent: "e", Status: "open"}, nil, "its epic has e.3 being built", 0, map[string]bool{"e.3": true}},
 	} {
 		all := []bead{{ID: "e", Type: "epic"}, {ID: "f", Type: "epic"}, {ID: "e.4", Parent: "e", Status: "open"}, e1, e2, c.busy, f1}
-		if got, ok, _ := pickBead(state{}, []bead{e1, e2, f1}, c.prs, nil, all); !ok || got.ID != "f.1" {
+		if got, ok, _ := pickBead(state{building: c.building}, []bead{e1, e2, f1}, c.prs, nil, all); !ok || got.ID != "f.1" {
 			t.Errorf("%s: got %q %v, want f.1", c.why, got.ID, ok)
 		}
-		if got, ok, _ := pickBead(state{open: []bead{e1, e2}, ready: []bead{e1, e2}}, []bead{e1, e2, f1}, c.prs, nil, all); !ok || got.ID != "f.1" {
+		if got, ok, _ := pickBead(state{open: []bead{e1, e2}, ready: []bead{e1, e2}, building: c.building}, []bead{e1, e2, f1}, c.prs, nil, all); !ok || got.ID != "f.1" {
 			t.Errorf("%s, from the epic's state: got %q %v, want f.1", c.why, got.ID, ok)
 		}
-		_, ok, skipped := pickBead(state{}, []bead{e1, e2, f1}, c.prs, map[string]bool{"f.1": true}, all)
+		_, ok, skipped := pickBead(state{building: c.building}, []bead{e1, e2, f1}, c.prs, map[string]bool{"f.1": true}, all)
 		want := []item{{Kind: "bead", ID: "e.1", Outcome: "left", Why: c.why, PR: c.pr}, {Kind: "bead", ID: "e.2", Outcome: "left", Why: c.why, PR: c.pr}}
 		if ok || !slices.Equal(skipped, want) {
 			t.Errorf("got %v %+v, want %+v", ok, skipped, want)
@@ -173,16 +177,10 @@ func TestPickBeadOnePerEpic(t *testing.T) {
 			t.Errorf("%+v tried %v: got %q %v, want e.1", c.busy, c.tried, got.ID, ok)
 		}
 	}
-	// A bead this sweep still counts as building holds its epic, though its
-	// builder gave it back to bd before the sweep heard it end.
-	all := []bead{{ID: "e", Type: "epic"}, e1, {ID: "e.3", Parent: "e", Status: "open"}}
-	if got, ok, _ := pickBead(state{building: map[string]bool{"e.3": true}}, []bead{e1}, nil, map[string]bool{"e.3": true}, all); ok {
-		t.Errorf("e.3 building, given back: got %q, want none", got.ID)
-	}
 	// A gap the epic's checker filed after bd list was read, so bd ready
 	// alone shows it, is held by the epic being checked.
 	gap := bead{ID: "e.5", Parent: "e", Status: "open"}
-	all = []bead{{ID: "e", Type: "epic"}}
+	all := []bead{{ID: "e", Type: "epic"}}
 	if got, ok, _ := pickBead(state{building: map[string]bool{"e": true}}, []bead{gap}, nil, map[string]bool{"e": true}, all); ok {
 		t.Errorf("e being checked, its gap in bd ready alone: got %q, want none", got.ID)
 	}
