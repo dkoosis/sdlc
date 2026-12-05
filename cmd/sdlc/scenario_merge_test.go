@@ -393,7 +393,7 @@ func TestScenarioMergeRerunsStalledRun(t *testing.T) {
 	}
 	// its rerun, queued again, is dated by the rerun's start, not the run's creation
 	w.write("gh/run-view-56", fmt.Sprintf(`{"createdAt":%q,"startedAt":%q}`, ago(3*time.Hour), ago(time.Minute)))
-	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "CI is running") {
+	if got, err := w.sdlc("", "merge", "7", "--wait", "0"); err == nil || !strings.Contains(got, "CI is running") {
 		t.Errorf("a rerun queued a minute was not left to run: %v\n%s", err, got)
 	}
 	// a rerun GitHub refused is not recorded, so the next merge tries again
@@ -432,7 +432,40 @@ func TestScenarioMergeRerunsStalledRun(t *testing.T) {
 	}
 	w.write("gh/pr-view-7", view(`[{"name":"lint","status":"QUEUED","detailsUrl":"https://github.com/o/r/actions/runs/57/job/1"}]`))
 	w.write("gh/run-view-57", fmt.Sprintf(`{"startedAt":%q}`, ago(10*time.Minute)))
-	if got, err := w.sdlc("", "merge", "7"); err == nil || !strings.Contains(got, "CI is running") || strings.Contains(w.calls(), "run cancel 57") {
+	if got, err := w.sdlc("", "merge", "7", "--wait", "0"); err == nil || !strings.Contains(got, "CI is running") || strings.Contains(w.calls(), "run cancel 57") {
 		t.Errorf("a run queued 10m was not left to run: %v\n%s", err, got)
+	}
+}
+
+// sdlc merge on a PR whose CI still runs waits for it, up to --wait, and
+// then merges, so no caller writes a loop around it; past --wait it says so
+// in one line and exits non-zero (sdlc-tew5).
+func TestScenarioMergeWaitsForCI(t *testing.T) {
+	w := newWorld(t)
+	w.epic()
+	w.branch()
+	running := strings.Replace(pull(7, ""), green, fmt.Sprintf(`[{"name":"test","status":"IN_PROGRESS","startedAt":%q}]`, time.Now().UTC().Format(time.RFC3339)), 1)
+	w.write("gh/pr-view-7", running)
+	w.env = append(w.env, "SDLC_CI_POLL=50ms")
+	if got, err := w.sdlc("", "merge", "7", "--wait", "300ms"); err == nil || !strings.Contains(got, "#7 not merged: its CI still runs after 300ms, the limit --wait set: sdlc merge 7 --wait 1h") || strings.Contains(w.calls(), "pr merge 7") {
+		t.Fatalf("CI running past --wait was not reported as such: %v\n%s", err, got)
+	}
+	view := filepath.Join(w.dir, "gh", "pr-view-7")
+	done := make(chan error, 1)
+	go func() { // CI finishes while merge waits
+		time.Sleep(time.Second)
+		if err := os.WriteFile(view+".new", []byte(pull(7, "")), 0o600); err != nil {
+			done <- err
+			return
+		}
+		done <- os.Rename(view+".new", view)
+	}()
+	w.git("push", "-q", "origin", "feat:main")
+	got, err := w.sdlc("", "merge", "7")
+	if werr := <-done; werr != nil {
+		t.Fatal(werr)
+	}
+	if err != nil || !strings.HasPrefix(got, "#7: CI is running: waiting for it, limit 30m0s\nmerged #7 feat: x\n") {
+		t.Fatalf("merge did not wait for CI and merge: %v\n%s", err, got)
 	}
 }
