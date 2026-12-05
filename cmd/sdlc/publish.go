@@ -324,18 +324,17 @@ func stray(exe, onPath, home string) string {
 	return "a stray sdlc at " + onPath + " runs in place of the plugin's and goes stale: delete it"
 }
 
-// launcherScript runs the copy of the plugin under cache installed now:
-// the newest one Claude Code has not marked orphaned. Its words name plugin,
-// as plugin@market, for the install command when there is none.
+// launcherScript runs the copy of the plugin installed now: the first
+// installPath under cache in installed (installed_plugins.json) whose
+// bin/sdlc is there, the file newer and handOff read. Its words name the
+// plugin, as plugin@market, for the install command when there is none.
 const launcherScript = `#!/bin/sh
 # sdlc's launcher, which the sdlc plugin's session hook writes. Claude Code
 # deletes a plugin's old copy while sessions still have its bin/ on PATH, so
 # this runs the copy installed now, whichever session calls it.
 cache=%q
-for d in $(ls -t "$cache" 2>/dev/null); do
-	if [ ! -e "$cache/$d/.orphaned_at" ] && [ -x "$cache/$d/bin/sdlc" ]; then
-		exec "$cache/$d/bin/sdlc" "$@"
-	fi
+for d in $(grep -o '"installPath": *"[^"]*"' %q 2>/dev/null | sed 's/.*"\([^"]*\)"$/\1/'); do
+	case "$d" in "$cache"/*) [ -x "$d/bin/sdlc" ] && exec "$d/bin/sdlc" "$@" ;; esac
 done
 echo "sdlc is not installed on this Mac: run claude plugin install %s, then restart Claude Code" >&2
 exit 127
@@ -358,7 +357,8 @@ func launcher(exe, home string) error {
 	if !ok || len(parts) < 3 {
 		return nil
 	}
-	script := fmt.Sprintf(launcherScript, filepath.Join(cache, parts[0], parts[1]), parts[1]+"@"+parts[0])
+	installed := filepath.Join(home, ".claude", "plugins", "installed_plugins.json")
+	script := fmt.Sprintf(launcherScript, filepath.Join(cache, parts[0], parts[1]), installed, parts[1]+"@"+parts[0])
 	path := launcherPath(home)
 	if old, err := os.ReadFile(path); err == nil && string(old) == script {
 		return nil

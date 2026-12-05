@@ -106,23 +106,20 @@ func TestStray(t *testing.T) {
 }
 
 // A session whose plugin copy Claude Code deleted still runs sdlc: the
-// hook's launcher runs the copy installed now, skipping orphaned ones, and
-// with none says how to install it (sdlc-xduf).
+// hook's launcher runs the copy installed_plugins.json names now, whichever
+// folder changed last, and with none there says how to install it
+// (sdlc-xduf).
 func TestLauncher(t *testing.T) {
 	home := t.TempDir()
-	cache := filepath.Join(home, ".claude", "plugins", "cache", "sdlc", "sdlc")
-	copyAt := func(name, say string, orphaned bool) {
+	plugins := filepath.Join(home, ".claude", "plugins")
+	cache := filepath.Join(plugins, "cache", "sdlc", "sdlc")
+	copyAt := func(name string) {
 		bin := filepath.Join(cache, name, "bin", "sdlc")
 		if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(bin, []byte("#!/bin/sh\necho "+say+" \"$@\"\n"), 0o755); err != nil {
+		if err := os.WriteFile(bin, []byte("#!/bin/sh\necho "+name+" \"$@\"\n"), 0o755); err != nil {
 			t.Fatal(err)
-		}
-		if orphaned {
-			if err := os.WriteFile(filepath.Join(cache, name, ".orphaned_at"), []byte("1"), 0o644); err != nil {
-				t.Fatal(err)
-			}
 		}
 	}
 	if err := launcher("/Users/dk/Projects/dk/sdlc/.bin/sdlc", home); err != nil {
@@ -131,24 +128,25 @@ func TestLauncher(t *testing.T) {
 	if _, err := os.Stat(launcherPath(home)); err == nil {
 		t.Fatal("a checkout wrote a launcher")
 	}
-	copyAt("old", "old", false)
-	if err := launcher(filepath.Join(cache, "old", ".bin", "sdlc"), home); err != nil {
+	copyAt("gone")
+	if err := launcher(filepath.Join(cache, "gone", ".bin", "sdlc"), home); err != nil {
 		t.Fatal(err)
 	}
-	copyAt("old", "old", true) // an update orphans it, then deletes it
-	copyAt("new", "new", false)
-	if err := os.RemoveAll(filepath.Join(cache, "old")); err != nil {
+	if err := os.RemoveAll(filepath.Join(cache, "gone")); err != nil { // an update deletes the session's copy
 		t.Fatal(err)
 	}
-	copyAt("older", "older", true)
+	copyAt("new")
+	copyAt("old") // changed last, as a first build of .bin/ does, but no longer installed
+	json := "{\n  \"version\": 2,\n  \"plugins\": {\n    \"other@x\": [{\"installPath\": \"/elsewhere/a\"}],\n    \"sdlc@sdlc\": [\n      {\n        \"scope\": \"user\",\n        \"installPath\": \"" + filepath.Join(cache, "new") + "\"\n      }\n    ]\n  }\n}\n"
+	if err := os.WriteFile(filepath.Join(plugins, "installed_plugins.json"), []byte(json), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	sdlc := exec.Command(launcherPath(home), "wrap")
 	if out, err := sdlc.CombinedOutput(); err != nil || string(out) != "new wrap\n" {
 		t.Errorf("with a newer copy installed: %q, %v; want the new copy's", out, err)
 	}
-	for _, d := range []string{"new", "older"} {
-		if err := os.RemoveAll(filepath.Join(cache, d)); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.RemoveAll(filepath.Join(cache, "new")); err != nil {
+		t.Fatal(err)
 	}
 	sdlc = exec.Command(launcherPath(home), "wrap")
 	out, err := sdlc.CombinedOutput()
