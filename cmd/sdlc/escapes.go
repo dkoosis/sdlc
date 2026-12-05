@@ -1175,11 +1175,12 @@ func past(ctx context.Context, l blameLine, fixed span) (blameLine, error) {
 		if err != nil {
 			return l, err
 		}
-		i := slices.IndexFunc(blameLines(blame), func(b blameLine) bool { return b.final == p.old })
-		if i < 0 {
+		ls := blameLines(blame)
+		i := slices.IndexFunc(ls, func(b blameLine) bool { return b.final == p.old })
+		if i < 0 || i >= len(ls) {
 			return l, nil
 		}
-		next := blameLines(blame)[i]
+		next := ls[i]
 		next.final = l.final
 		l = next
 	}
