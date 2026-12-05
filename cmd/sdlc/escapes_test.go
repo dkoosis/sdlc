@@ -164,6 +164,19 @@ func TestEscapes(t *testing.T) {
 	if moved, err := readFixes(t.Context(), []pr{{Number: 92}}); err != nil || len(moved) != 1 || !slices.Equal(moved[0].wrote, []string{"(#90)"}) {
 		t.Fatalf("readFixes = %+v, %v, want #92 to blame #90 alone, not the split #91", moved, err)
 	}
+	// A fix to a part of a line, which a split moved and a later PR only
+	// extended, steps back past that PR and through the split to the PR
+	// that wrote the part (sdlc's fix #845 changed the start of a line #515
+	// had extended with -C20 after #511 moved it, and blamed #511).
+	m := "package a\n\nfunc M() []string {\n\targs := []string{\"blame\", \"--porcelain\", \"-w\"}\n\treturn args\n}\n"
+	commit("feat: m (#93)", map[string]string{"m.go": m})
+	commit("refactor: split m (#94)", map[string]string{"m.go": "package a\n", "n.go": m})
+	m = strings.Replace(m, `"-w"}`, `"-w", "-C20"}`, 1)
+	commit("fix: m (#95)", map[string]string{"n.go": m})
+	commit("fix: m (#96)", map[string]string{"n.go": strings.Replace(m, `"blame"`, `"annotate"`, 1)})
+	if moved, err := readFixes(t.Context(), []pr{{Number: 96}}); err != nil || len(moved) != 1 || !slices.Equal(moved[0].wrote, []string{"(#93)"}) {
+		t.Fatalf("readFixes = %+v, %v, want #96 to blame #93 alone, not #95 nor the split #94", moved, err)
+	}
 	// A field the fix declares, added after a nested call, blames no one; a
 	// flag added to the end of a list, which the fix declares nowhere, blames
 	// the PR that left it out.
