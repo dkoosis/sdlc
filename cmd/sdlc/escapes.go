@@ -270,6 +270,10 @@ func fixBlame(ctx context.Context, hash, diff string) (map[string][]blameLine, e
 	return out, nil
 }
 
+// movedLetters is how many letters a line needs to count as moved into a
+// new function in another file: the bar blame -C20 sets for a moved block.
+const movedLetters = 20
+
 // blamePad is how many lines either side of a changed run fixBlame blames
 // with it, so blame -C sees the block a split moved it in.
 const blamePad = 5
@@ -372,8 +376,13 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 	added := map[string][]string{}
 	declared := map[string]bool{}
 	targets, rewritten := map[string]bool{}, map[string]bool{}
-	lifted := map[string]int{}     // the lines inside a function the fix adds, in any file, and how many of each
-	newFuncs := map[string][]int{} // by Go file, the line of each "func " the fix adds, in the fixed file
+	lifted := map[string]map[string]int{} // by Go file, the lines inside a function the fix adds, and how many of each
+	type funcAt struct {
+		name string
+		at   int // its "func " line in the fixed file
+	}
+	newFuncs := map[string][]funcAt{} // by Go file, each "func " line the fix adds
+	gone := map[string]bool{}         // each Go file and function name a deleted "func " line held
 	prevHunk := -1
 	runs := map[string][][]string{} // by Go file, each hunk's added lines, trimmed
 	funcs := map[string]bool{}      // the functions the fix adds
@@ -389,8 +398,13 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 	}
 	namings := map[string][]naming{} // by Go file, each added "name = part"
 	for d := range diffLines(diff) {
-		if d.sign == '+' && strings.HasPrefix(d.text, "func ") && filepath.Ext(d.newPath) == ".go" {
-			newFuncs[d.newPath] = append(newFuncs[d.newPath], d.new)
+		if m := newFunc.FindStringSubmatch(d.text); len(m) > 1 && m[1] != "" && filepath.Ext(d.oldPath+d.newPath) == ".go" {
+			switch d.sign {
+			case '+':
+				newFuncs[d.newPath] = append(newFuncs[d.newPath], funcAt{m[1], d.new})
+			case '-':
+				gone[d.oldPath+" "+m[1]] = true
+			}
 		}
 		if m := makeTarget.FindStringSubmatch(d.text); m != nil && d.sign == '-' && makefile(d.oldPath) {
 			rewritten[m[1]] = true
@@ -433,16 +447,22 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 	}
 	// A function the fix adds runs from its added "func " line to the "}"
 	// that closes it at the left margin, read in the fixed file: git may
-	// line an old line up with its copy there, so the copy is not added.
-	for path, at := range newFuncs {
+	// line an old line up with its copy there, so the copy is not added. A
+	// function whose "func " line the fix only changed, as a new result, is
+	// not new, and its body moved nowhere.
+	for path, fs := range newFuncs {
 		lines := strings.Split(src(path), "\n")
-		for _, n := range at {
-			if n < 1 || n > len(lines) || strings.HasSuffix(lines[n-1], "}") {
-				continue // a function on one line moves no line into itself
+		for _, f := range fs {
+			n := f.at
+			if gone[path+" "+f.name] || n < 1 || n > len(lines) || strings.HasSuffix(lines[n-1], "}") {
+				continue // nor does a function on one line hold a line moved into it
 			}
 			for i := n; i < len(lines) && lines[i] != "}" && !strings.HasPrefix(lines[i], "func "); i++ {
 				if strings.ContainsFunc(lines[i], unicode.IsLetter) {
-					lifted[strings.TrimSpace(lines[i])]++
+					if lifted[path] == nil {
+						lifted[path] = map[string]int{}
+					}
+					lifted[path][strings.TrimSpace(lines[i])]++
 				}
 			}
 		}
@@ -503,16 +523,36 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 		return ok && slices.ContainsFunc(called.FindAllStringSubmatch(x, -1), func(m []string) bool { return funcs[m[1]] })
 	}
 	// moved is whether old, a Go line of path, is one a line in a new
-	// function, in any Go file, keeps, whole or behind defer, and spends that line so it
-	// excuses no other. A defer the fix drops still blames.
+	// function keeps, whole or behind defer, and spends that line so it
+	// excuses no other. A defer the fix drops still blames. A line in
+	// another file's new function counts only with movedLetters letters or
+	// more, the block blame -C20 takes for a move, so a common short line
+	// such as "return err" does not match a stranger's.
 	moved := func(path, old string) bool {
 		if filepath.Ext(path) != ".go" {
 			return false
 		}
+		letters := 0
+		for _, r := range old {
+			if unicode.IsLetter(r) {
+				letters++
+			}
+		}
 		for _, a := range []string{old, "defer " + old} {
-			if lifted[a] > 0 {
-				lifted[a]--
+			if lifted[path][a] > 0 {
+				lifted[path][a]--
 				return true
+			}
+		}
+		if letters < movedLetters {
+			return false
+		}
+		for _, other := range slices.Sorted(maps.Keys(lifted)) {
+			for _, a := range []string{old, "defer " + old} {
+				if lifted[other][a] > 0 {
+					lifted[other][a]--
+					return true
+				}
 			}
 		}
 		return false
