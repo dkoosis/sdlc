@@ -932,8 +932,11 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 	prs, rerr := elsewherePRs(ctx)
 	if rerr != nil { // none to merge; a later pass or sweep reads them again
 		stuck = append(stuck, rerr.Error())
-		if err := write(out, rerr.Error()+"\n"); err != nil {
-			return false, stuck, err
+		if _, said := seen[rerr.Error()]; !said { // once, not each pass
+			seen[rerr.Error()] = ""
+			if err := write(out, rerr.Error()+"\n"); err != nil {
+				return false, stuck, err
+			}
 		}
 	}
 	// a PR merged here closes an open bead this repo holds: the search
@@ -980,11 +983,17 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 			s.watchCI(ctx, p.URL)
 		}
 		said, err := commandIn(ctx, dir, self, "merge", strconv.Itoa(p.Number))
-		if err != nil {
+		// merge fails after GitHub merged it when a later step of settle
+		// fails; the bead it closed holds nothing then
+		var now pr
+		switch {
+		case err == nil:
+			landed = true
+		case ghJSON(ctx, &now, "pr", "view", p.URL, "--json", "state") == nil && now.State == prMerged:
+			said, landed = "merged, but: "+err.Error(), true
+		default:
 			said = "not merged: " + err.Error()
 			stuck = append(stuck, head+said)
-		} else {
-			landed = true
 		}
 		seen[key] = said
 		if err := write(out, head+strings.TrimSpace(said)+"\n"); err != nil {
