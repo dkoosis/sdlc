@@ -933,10 +933,16 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 	if rerr != nil { // none to merge; a later pass or sweep reads them again
 		stuck = append(stuck, rerr.Error())
 	}
-	var in map[string]bool
-	if s.ID != "" { // a sweep of one id merges only its own beads' PRs (R50)
-		if _, in, err = scope(ctx, s.ID); err != nil {
-			return false, nil, err
+	// a PR merged here closes a bead this repo holds: the search matches
+	// words, not ids; a sweep of one id merges only its own beads' (R50)
+	all, in, err := scope(ctx, s.ID)
+	if err != nil {
+		return false, nil, err
+	}
+	if s.ID == "" {
+		in = map[string]bool{}
+		for k := range all {
+			in[all[k].ID] = true
 		}
 	}
 	self, err := os.Executable()
@@ -945,7 +951,7 @@ func (s Sweep) landElsewhere(ctx context.Context, out io.Writer, seen map[string
 	}
 	for i := range prs {
 		p := &prs[i]
-		if s.ID != "" && !slices.ContainsFunc(closes(p.Body), func(id string) bool { return in[id] }) {
+		if !slices.ContainsFunc(closes(p.Body), func(id string) bool { return in[id] }) {
 			continue
 		}
 		head := p.ref() + " " + p.Title + ": "
