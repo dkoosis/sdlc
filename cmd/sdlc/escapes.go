@@ -518,13 +518,14 @@ func unextended(diff string, src func(path string) string) func(path, line strin
 		// An insertion before text it ends with reads as one later: "x && !"
 		// put in after "&& !" is "&& !x" put in before it, as sdlc's fix
 		// #851 put "&& !split(…)" before #843's "&& !moved(…)". Slide the
-		// insertion back until it opens with "||" or "&&".
+		// insertion back until it opens with "||" or "&&" outside a string.
 		for s, e := p, len(a)-q; ; s, e = s-1, e-1 {
 			in := strings.TrimSpace(a[s:e])
 			x, ok := strings.CutPrefix(in, "||")
 			if !ok {
 				x, ok = strings.CutPrefix(in, "&&")
 			}
+			ok = ok && strings.Count(a[:s], `"`)%2 == 0 && strings.Count(a[:s], "`")%2 == 0
 			if ok {
 				return slices.ContainsFunc(called.FindAllStringSubmatch(x, -1), func(m []string) bool { return funcs[m[1]] })
 			}
