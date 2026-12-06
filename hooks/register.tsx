@@ -73,6 +73,8 @@ let cwd = ''
 let links: Links = { root: '' }
 let timer: { cancel: () => void } | undefined
 let last = ''
+// Each session.start's number: a poll or lookup from an earlier one writes nothing and stops.
+let session = 0
 
 /** argv's stdout in the session's directory, or null when it fails. */
 async function run($: Engine, argv: string[], timeoutMs = 5000): Promise<string | null> {
@@ -83,41 +85,43 @@ async function run($: Engine, argv: string[], timeoutMs = 5000): Promise<string 
 }
 
 /** The repo's main checkout (a worktree counts as it) and its GitHub page, for the links. */
-async function locate($: Engine): Promise<void> {
+async function locate($: Engine, mine: number): Promise<void> {
   const [common, remote] = await Promise.all([
     run($, ['git', 'rev-parse', '--path-format=absolute', '--git-common-dir']),
     run($, ['git', 'remote', 'get-url', 'origin']),
   ])
+  if (mine !== session) return
   links = { root: common?.trim().replace(/\/\.git\/?$/, '') ?? '', repoUrl: remote === null ? undefined : githubUrl(remote) }
 }
 
-/** Reads the board once and redraws it when it changed; then waits POLL_MS for the next. */
-async function poll($: Engine): Promise<void> {
-  const self = timer
+/** Reads the board once and redraws it when it changed; then waits POLL_MS for the next, one run at a time. */
+async function poll($: Engine, mine: number): Promise<void> {
+  if (mine !== session) return
   const out = await run($, [`${$.plugin.root}/bin/sdlc`, 'status', '--sweep'], RUN_MS)
+  if (mine !== session) return
   const lines = out === null ? [] : boardOf(out)
   const text = lines.join('\n')
   if (text !== last) {
     last = text
     await update($, board, () => lines)
   }
-  if (timer === self) timer = $.clock.after(POLL_MS, () => void poll($).catch(() => {}))
+  if (mine === session) timer = $.clock.after(POLL_MS, () => void poll($, mine).catch(() => {}))
 }
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
+    const mine = ++session
     timer?.cancel()
     timer = undefined
     cwd = e.cwd
     last = ''
-    if (e.isInteractive) {
-      // A marker, so a session.start that lands mid-poll stops the old chain.
-      timer = { cancel: () => {} }
+    // A new session starts blank: the last one's sweep is not this one's.
+    await update($, board, () => []).catch(() => {})
+    if (e.isInteractive)
       void (async () => {
-        await locate($)
-        await poll($)
+        await locate($, mine)
+        await poll($, mine)
       })().catch(() => {})
-    }
     return next(e)
   })
 

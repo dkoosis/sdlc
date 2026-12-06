@@ -97,6 +97,20 @@ func TestSweepBoard(t *testing.T) {
 	if got := boardRows(p, now); slices.Contains(got, "✓ #800 fix: an old one · merged") {
 		t.Errorf("the board shows a fourth done item: %q", got)
 	}
+	// A PR skipped or put off is not done, and a reason with a command's stderr stays on its row.
+	p = progress{Done: []item{
+		{Kind: "pr", ID: "12", Title: "fix: a", Outcome: ciPutOff, Why: "CI put off: it runs after the batch"},
+		{Kind: "pr", ID: "13", Title: "fix: b", Outcome: "skipped", Why: "skipped: a draft"},
+		{Kind: "pr", ID: "14", Title: "fix: c", Outcome: "failed", Why: "not merged: exit 1\nthe base branch policy prohibits the merge"},
+	}}
+	want = []string{
+		"✗ #14 fix: c: not merged: exit 1 the base branch policy prohibits the merge",
+		"☐ #13 fix: b: skipped: a draft",
+		"☐ #12 fix: a: CI put off: it runs after the batch",
+	}
+	if got := boardRows(p, now); !slices.Equal(got, want) {
+		t.Errorf("board rows:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
 
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	x, _ := filepath.EvalSymlinks(t.TempDir())

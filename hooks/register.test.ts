@@ -118,6 +118,21 @@ test('it reads the board once each poll', async ($, on) => {
   expect(board.runs).toBe(4)
 })
 
+test("a new session clears the last one's board, and a headless one never polls", async ($, on) => {
+  const { clock, board } = rig(on)
+  await start($)
+  await clock.advance(0)
+  const ui = await $.ui.mount(BAND)
+  expect(await ui.find({ type: 'Text', text: /sweep · mnemd/ })).toBeDefined()
+
+  await start($, false)
+  const runs = board.runs
+  await clock.advance(POLL_MS * 3)
+  expect(await ui.find({ type: 'Text', text: /sweep · mnemd/ })).toBeUndefined()
+  expect(board.runs).toBe(runs)
+  await ui.unmount()
+})
+
 test('a headless session never reads the board', async ($, on) => {
   const { clock, board } = rig(on)
   await start($, false)

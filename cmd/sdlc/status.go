@@ -350,7 +350,8 @@ func sweepBoard(ctx context.Context) []string {
 
 // boardRows is a line for each item of p, most urgent first: each held
 // (▲) or failed (✗) one, newest first, with its reason whole; each bead
-// building or PR on its step (▣), and for how long; each PR waiting (☐);
+// building or PR on its step (▣), and for how long; each PR waiting,
+// skipped or put off (☐);
 // the last boardDone done (✓), newest first. Only an item's latest
 // outcome counts, a bead that shipped counts as its PR, and an item in
 // progress shows only as in progress.
@@ -383,20 +384,21 @@ func boardRows(p progress, now time.Time) []string {
 			continue
 		}
 		seen[k] = true
-		ref := k + " " + d.Title
+		// one line each: a reason may hold a command's stderr
+		ref, why := oneLine(k+" "+d.Title), oneLine(d.Why)
 		switch d.Outcome {
 		case outcomeLeft:
-			held = append(held, "▲ "+ref+": "+d.Why)
+			held = append(held, "▲ "+ref+": "+why)
 		case "failed":
-			held = append(held, "✗ "+ref+": "+d.Why)
-		case "waiting":
-			waits = append(waits, "☐ "+ref+": "+d.Why)
-		case "shipped":
-			waits = append(waits, "☐ "+ref+": shipped, its PR waits for its step")
-		default:
+			held = append(held, "✗ "+ref+": "+why)
+		case "merged", "checked", "triaged":
 			if len(done) < boardDone {
 				done = append(done, "✓ "+ref+" · "+d.Outcome)
 			}
+		case "shipped":
+			waits = append(waits, "☐ "+ref+": shipped, its PR waits for its step")
+		default: // waiting, skipped, CI put off: the PR is not done
+			waits = append(waits, "☐ "+ref+": "+why)
 		}
 	}
 	return slices.Concat(held, running, waits, done)
