@@ -21,6 +21,9 @@ func TestScenarioBanner(t *testing.T) {
 	epic, bead := w.epic()
 	loose := w.bd("create", "Loose", "--silent")
 	w.env = append(w.env, "COLUMNS=86") // the report wraps at the context's width, 80
+	// no GitHub to read: its reads each end at sourceWait, and on a loaded
+	// runner one that ran out added a ! line to the banner (sdlc-s6ky)
+	w.git("remote", "remove", "origin")
 	if got, err := w.sdlc("", "--version"); err != nil || got != "dev" {
 		t.Errorf("--version: got %v %q", err, got)
 	}
