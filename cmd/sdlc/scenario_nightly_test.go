@@ -20,7 +20,10 @@ import (
 // epic. A night whose beads fail to file (an injected fault) reads them all
 // again the next night; a second good night files none again and reads no
 // escape twice (sdlc-tj6p). Fix #3 blames #1 and #6, both reviewed: one
-// escape, so one line and one bead (sdlc-5t2x).
+// escape, so one line and one bead (sdlc-5t2x). A bead typed bug but
+// written as a task is retyped task, not filed as lacking Steps to Reproduce,
+// and the epic check sees each bead's goal and the beads elsewhere that name
+// the epic, so a part covered outside it is not called missing (sdlc-xotn).
 func TestScenarioHealthNightlyChecks(t *testing.T) {
 	w := newWorld(t)
 	for _, c := range []struct{ subject, file, name, v string }{
@@ -51,7 +54,11 @@ func TestScenarioHealthNightlyChecks(t *testing.T) {
 	built := w.bd("create", "Built epic", "-t", "epic", "-d", "Ship the other thing.\n\n## Success Criteria\n\n- It ships.", "--silent")
 	done := w.bd("create", "Done part", "--parent", built, "-t", "task", "--acceptance", "x", "--silent")
 	w.bd("close", done)
-	w.script("claude", noPlugins+`p=$(cat); case "$p" in *"You check epics"*"the work ships"*)
+	mistyped := w.bd("create", "Typed bug in error", "--parent", epic, "-t", "bug", "--acceptance", "x", "--silent",
+		"--description", "## Goal\n\nThe settle step reads a fix's bead state.")
+	w.bd("create", "Confirm the lesson was shown", "-t", "task", "--acceptance", "x", "--silent",
+		"--description", "## Goal\n\nThe second half of "+epic+"'s goal.")
+	w.script("claude", noPlugins+`p=$(cat); case "$p" in *"You check epics"*"The settle step reads a fix's bead state"*"Confirm the lesson was shown"*"the work ships"*)
 printf '%s\n' '{"type":"result","total_cost_usd":0.03,"result":"[{\"epic\":\"`+epic+`\",\"adds_up\":false,\"why\":\"no bead ships it\",\"serves\":false,\"serves_why\":\"it moves no measure\"},{\"epic\":\"`+built+`\",\"adds_up\":false,\"why\":\"`+done+` serves none of the goal; cut it\",\"cut\":\"`+done+`\",\"serves\":true,\"serves_why\":\"ok\"}]"}';;
 *"You judge review escapes"*"a setting changed after #4 merged"*"+	return 2"*)
 printf '%s\n' '{"type":"result","total_cost_usd":0.02,"result":"[{\"fix\":3,\"pr\":1,\"seen\":true,\"why\":\"\"},{\"fix\":5,\"pr\":4,\"seen\":false,\"why\":\"a setting outside the repo changed\"}]"}';; esac`)
@@ -71,7 +78,7 @@ printf '%s\n' '{"type":"result","total_cost_usd":0.02,"result":"[{\"fix\":3,\"pr
 	w.script("bd", `[ "$1" = create ] && [ -e "$WORLD/bd-create.fail" ] && { echo "bd: create: broken" >&2; exit 1; }
 exec `+bdPath+` "$@"`)
 	w.write("bd-create.fail", "")
-	if out := night(); !strings.Contains(out, "fix #3 blames #1") || !strings.Contains(out, "not filed") {
+	if out := night(); !strings.Contains(out, "fix #3 blames #1") || !strings.Contains(out, "not filed") || !strings.Contains(out, "retyped task, written as one: "+mistyped) {
 		t.Fatalf("a night whose beads fail to file:\n%s", out)
 	}
 	must(t, os.Remove(w.dir+"/bd-create.fail"))
@@ -111,6 +118,9 @@ exec `+bdPath+` "$@"`)
 	}
 	if strings.Contains(filed, built+"'s beads do not add up") {
 		t.Errorf("a bead was filed asking to cut a closed bead:\n%s", filed)
+	}
+	if strings.Contains(filed, "bd lint: "+mistyped) || !strings.Contains(w.bd("show", mistyped, "--json"), `"issue_type": "task"`) {
+		t.Errorf("a bead typed bug but written as a task was filed as lacking Steps to Reproduce, or not retyped:\n%s", filed)
 	}
 	if strings.Contains(filed, "blames #4") {
 		t.Errorf("a bead was filed for an escape set aside:\n%s", filed)
