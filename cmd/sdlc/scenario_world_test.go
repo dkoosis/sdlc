@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -10,7 +12,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -280,6 +284,7 @@ type world struct {
 	t         *testing.T
 	dir, work string
 	env       []string
+	mu        sync.Mutex // world.run's appends to .pgids
 }
 
 func newWorld(t *testing.T) *world {
@@ -291,6 +296,7 @@ func newWorld(t *testing.T) *world {
 	slot(t)
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	w := &world{t: t, dir: dir, work: dir + "/work"}
+	w.watch()
 	w.env = append(slices.DeleteFunc(os.Environ(), func(e string) bool { return strings.HasPrefix(e, "MNEMD_SHOW=") }), "WORLD="+dir, "HOME="+dir, "HEAVY_LOCK_DIR="+dir+"/heavy.lock", "PATH="+dir+"/bin:"+os.Getenv("PATH"),
 		"XDG_STATE_HOME="+dir+"/state", "XDG_CONFIG_HOME="+dir+"/config", "CLAUDE_CONFIG_DIR="+dir+"/claude", "SDLC_VAULT="+dir+"/vault",
 		"NO_COLOR=1", "GIT_CONFIG_GLOBAL="+gitConfig, "GIT_CONFIG_NOSYSTEM=1", "SDLC_HEADLESS=", "CLAUDE_CODE_ENTRYPOINT=cli",
@@ -409,12 +415,64 @@ func (w *world) script(name, body string) {
 }
 
 // run runs a program in dir with the world's environment and returns its
-// output, stderr included.
+// output, stderr included. The program runs in a process group of its own,
+// killed at the test's deadline and as the world ends (world.watch).
 func (w *world) run(dir, stdin, name string, args ...string) (string, error) {
-	cmd := exec.Command(name, args...)
+	ctx, cancel := context.WithCancel(context.Background())
+	if d, ok := w.t.Deadline(); ok {
+		ctx, cancel = context.WithDeadline(context.Background(), d)
+	}
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir, cmd.Env, cmd.Stdin = dir, w.env, strings.NewReader(stdin)
-	out, err := cmd.CombinedOutput()
-	return strings.TrimSpace(string(out)), err
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+	w.mu.Lock()
+	f, err := os.OpenFile(w.dir+"/.pgids", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err == nil {
+		_, _ = fmt.Fprintln(f, cmd.Process.Pid)
+		_ = f.Close()
+	}
+	w.mu.Unlock()
+	err = cmd.Wait()
+	return strings.TrimSpace(out.String()), err
+}
+
+// endWorld kills, by group, each program world.run started ($D/.pgids) and
+// each process that names the world's folder $D in its arguments, with the
+// rest of its group; never the test's own group $G, which holds go test and
+// whatever ran it.
+const endWorld = `for g in $(cat "$D/.pgids" 2>/dev/null) $(for p in $(pgrep -f "$D/"); do ps -o pgid= -p "$p"; done); do
+  [ "$g" -gt 1 ] && [ "$g" != "$G" ] && kill -KILL -"$g" 2>/dev/null
+done
+pkill -KILL -f "$D/"
+exit 0`
+
+// watch ends the world's processes with its test (sdlc-lwux): t.Cleanup
+// runs endWorld, and a watchdog runs it a second after the test process
+// dies without its cleanup, killed or out of time, as then neither
+// t.Cleanup nor TestMain's RemoveAll runs. The watchdog names the folder
+// only in its environment, so endWorld spares it.
+func (w *world) watch() {
+	env := []string{"D=" + w.dir, "P=" + strconv.Itoa(os.Getpid()), "G=" + strconv.Itoa(syscall.Getpgrp()), "PATH=/usr/bin:/bin"}
+	dog := exec.Command("/bin/sh", "-c", `while kill -0 "$P" 2>/dev/null; do sleep 1; done
+`+endWorld)
+	dog.Env, dog.SysProcAttr = env, &syscall.SysProcAttr{Setpgid: true}
+	must(w.t, dog.Start())
+	w.t.Cleanup(func() {
+		_ = syscall.Kill(-dog.Process.Pid, syscall.SIGKILL)
+		_ = dog.Wait()
+		end := exec.Command("/bin/sh", "-c", endWorld)
+		end.Env = env
+		if out, err := end.CombinedOutput(); err != nil {
+			w.t.Errorf("ending the world's processes: %v\n%s", err, out)
+		}
+	})
 }
 
 func (w *world) must(dir, name string, args ...string) string {
