@@ -21,6 +21,8 @@ func TestScenarioBanner(t *testing.T) {
 	epic, bead := w.epic()
 	loose := w.bd("create", "Loose", "--silent")
 	w.env = append(w.env, "COLUMNS=86") // the report wraps at the context's width, 80
+	// a fake that a loaded runner slows past 3s is still read (sdlc-s6ky)
+	w.env = append(w.env, "SDLC_SOURCE_WAIT=10m")
 	if got, err := w.sdlc("", "--version"); err != nil || got != "dev" {
 		t.Errorf("--version: got %v %q", err, got)
 	}

@@ -143,12 +143,22 @@ func (p pr) ci() string {
 }
 
 // sourceWait is how long a source other than bd may take before the banner
-// goes on without it, well inside the hook's 30s.
-var sourceWait = 3 * time.Second
+// goes on without it, well inside the hook's 30s. SDLC_SOURCE_WAIT, a
+// test's, sets it and mergedWait, so a loaded runner's slow fake is not
+// read as a source that gave no answer (sdlc-s6ky).
+var sourceWait = envWait(3 * time.Second)
 
 // mergedWait is sourceWait for the merged PRs' reads: GitHub takes about 6s
 // to give twenty PRs' checks, files and reviews.
-var mergedWait = 12 * time.Second
+var mergedWait = envWait(12 * time.Second)
+
+// envWait is SDLC_SOURCE_WAIT when it is a duration, else d.
+func envWait(d time.Duration) time.Duration {
+	if w, err := time.ParseDuration(os.Getenv("SDLC_SOURCE_WAIT")); err == nil {
+		return w
+	}
+	return d
+}
 
 // openPRs reads the repo's open PRs from GitHub. When gh cannot answer, it
 // returns a one-line note instead, so the banner still prints.
